@@ -1,0 +1,11 @@
+# Where the pack list comes from. The build fetches each source at its pinned
+# revision, reads every pack zip in `path`, and lists it on the Packs page.
+# To publish newer packs, raise `rev` to a commit on the source's main branch.
+
+[[pack_source]]
+name = "oss-client examples"
+repo = "https://github.com/subspace-foundation/oss-client"
+rev = "71f3c8d26c58359a35f51b6a758d623c62740baf"
+path = "examples"
+# Optional: a README whose "- **Pack name**: text" bullets describe each pack.
+readme = "examples/README.md"

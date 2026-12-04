@@ -1,0 +1,31 @@
+name: CI
+on:
+  push:
+    # Task branches too: pull_request events from some accounts start no runs,
+    # and the required `ci` check is per commit, so a push run satisfies it.
+    branches: [main, "t/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # The ruleset on main requires a check named exactly `ci`.
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Build the site from the pinned pack sources
+        run: python build.py
+      - name: Upload the built site
+        uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: dist/
+          retention-days: 14

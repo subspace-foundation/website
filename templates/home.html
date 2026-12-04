@@ -1,0 +1,41 @@
+<section class="hero">
+  <h1>SubSpace, open and extensible</h1>
+  <p class="lede">Open SubSpace is a vanilla, open-source base for the classic multiplayer space shooter
+  SubSpace: a client and servers anyone can run, where a zone adds features as <strong>packs</strong>,
+  <strong>modules</strong> and <strong>plugins</strong> instead of forking the game. Classic clients and
+  servers keep working.</p>
+  <p><a class="button" href="/packs/">Browse packs</a> <a href="/docs/">Make your own</a></p>
+</section>
+
+<section class="grid">
+  <div>
+    <h2>Packs</h2>
+    <p>A pack is a zip of Lua scripts, sounds and pictures that a zone offers its players. The client
+    downloads it, checks every file's hash, and runs its scripts in a sandbox with a fixed time budget.
+    Packs draw on the HUD, react to kills and chat, play sounds, give ships new art, and talk to the
+    zone on their own channel.</p>
+  </div>
+  <div>
+    <h2>Modules and plugins</h2>
+    <p>Servers get new features the same way: Rust modules in oss-server, and a plugin for the C#
+    SubspaceServer, both speaking the same extension packet and capability handshake.</p>
+  </div>
+  <div>
+    <h2>One contract</h2>
+    <p>The extension spec describes every message and API in plain prose, with conformance vectors that
+    each implementation runs. A client and a server that pass the same vectors work together, whoever
+    wrote them.</p>
+  </div>
+</section>
+
+<section>
+  <h2>The repositories</h2>
+  <ul class="repos">
+    <li><a href="$org/oss-client">oss-client</a>: the game client, with pack support.</li>
+    <li><a href="$org/oss-server">oss-server</a>: a zone server in Rust, with extension modules.</li>
+    <li><a href="$org/oss-core">oss-core</a>: the shared protocol and game code.</li>
+    <li><a href="$org/subspace-extensions">subspace-extensions</a>: the extension spec and conformance vectors.</li>
+    <li><a href="$org/subspaceserver-extensions">subspaceserver-extensions</a>: the plugin for the C# SubspaceServer.</li>
+    <li><a href="$org/website">website</a>: this site.</li>
+  </ul>
+</section>
