@@ -1,0 +1,189 @@
+"""Tests for build.py. Run: python3 -m unittest discover -s tests -v"""
+
+import hashlib
+import json
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import build  # noqa: E402
+
+SOURCE_TOML = """
+[[pack_source]]
+name = "fixture"
+repo = "https://example.org/fixture"
+rev = "0123456789abcdef0123456789abcdef01234567"
+path = "examples"
+readme = "examples/README.md"
+"""
+
+
+def manifest(files, **over):
+    fields = {
+        "pack_id": '"test.hello"',
+        "version": '"1.2.3"',
+        "api_version": "1",
+        "name": '"Hello"',
+        "description": '"Says hello."',
+        "authors": '["Someone"]',
+        "license": '"MIT"',
+    }
+    fields.update(over)
+    lines = [f"{k} = {v}" for k, v in fields.items() if v is not None]
+    if files is not None:
+        lines.append("[files]")
+        lines += [f'"{p}" = "{h}"' for p, h in files.items()]
+    return "\n".join(lines) + "\n"
+
+
+def make_zip(path, files, man=None, extra=None):
+    """files: pack path -> bytes. The manifest lists them with correct hashes unless `man` is given."""
+    if man is None:
+        man = manifest({p: hashlib.sha256(b).hexdigest() for p, b in files.items()})
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("manifest.toml", man)
+        for p, b in {**files, **(extra or {})}.items():
+            z.writestr(p, b)
+
+
+class ReadPack(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def zip(self, *a, **k):
+        p = self.dir / "p.zip"
+        make_zip(p, *a, **k)
+        return p
+
+    def test_good_pack(self):
+        p = build.read_pack(self.zip({"scripts/main.lua": b"print(1)", "sounds/a.wav": b"RIFF",
+                                      "assets/s.png": b"png"},
+                                     man=None))
+        self.assertEqual(p.pack_id, "test.hello")
+        self.assertEqual(p.version, "1.2.3")
+        self.assertEqual(p.scripts, ["scripts/main.lua"])
+        self.assertEqual(p.sounds, ["sounds/a.wav"])
+        self.assertEqual(p.assets, ["assets/s.png"])
+        self.assertEqual(p.sha256, hashlib.sha256((self.dir / "p.zip").read_bytes()).hexdigest())
+        self.assertEqual(p.download, "test.hello-1.2.3.zip")
+
+    def test_hash_mismatch(self):
+        man = manifest({"scripts/main.lua": "0" * 64})
+        with self.assertRaisesRegex(build.PackError, "does not match its hash"):
+            build.read_pack(self.zip({"scripts/main.lua": b"x"}, man=man))
+
+    def test_file_not_listed(self):
+        with self.assertRaisesRegex(build.PackError, "not listed in \\[files\\]"):
+            build.read_pack(self.zip({"scripts/main.lua": b"x"}, extra={"sounds/b.wav": b"y"}))
+
+    def test_file_missing(self):
+        man = manifest({"scripts/main.lua": hashlib.sha256(b"x").hexdigest(),
+                        "sounds/gone.wav": "1" * 64})
+        with self.assertRaisesRegex(build.PackError, "missing"):
+            build.read_pack(self.zip({"scripts/main.lua": b"x"}, man=man))
+
+    def test_no_files_table(self):
+        with self.assertRaisesRegex(build.PackError, "no \\[files\\]"):
+            build.read_pack(self.zip({}, man=manifest(None)))
+
+    def test_required_fields(self):
+        for key in ("pack_id", "version", "api_version", "name"):
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(build.PackError, f"no {key}"):
+                    build.read_pack(self.zip({}, man=manifest({}, **{key: None})))
+
+    def test_bad_values(self):
+        cases = {"pack_id": '"Bad Id"', "version": '"1.0"', "api_version": '"1"', "authors": '"x"'}
+        for key, val in cases.items():
+            with self.subTest(key=key):
+                with self.assertRaises(build.PackError):
+                    build.read_pack(self.zip({}, man=manifest({}, **{key: val})))
+
+    def test_not_a_zip(self):
+        p = self.dir / "p.zip"
+        p.write_bytes(b"nope")
+        with self.assertRaisesRegex(build.PackError, "not a zip"):
+            build.read_pack(p)
+
+
+class Blurbs(unittest.TestCase):
+    def test_bullets_and_continuations(self):
+        text = "intro\n\n- **Hello**: says\n  hello `twice`.\n- **Other**: x\n\nAll packs are fine.\n"
+        self.assertEqual(build.readme_blurbs(text), {"Hello": "says hello `twice`.", "Other": "x"})
+
+    def test_inline_md_escapes(self):
+        self.assertEqual(build.inline_md("a <b> `c<d>` [e](f.md)"),
+                         "a &lt;b&gt; <code>c&lt;d&gt;</code> e")
+
+
+class Build(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = Path(self.tmp.name)
+        self.src = d / "src"
+        ex = self.src / "examples"
+        (ex / "hello").mkdir(parents=True)
+        self.evil = '<script>alert(1)</script>'
+        man = manifest({}, name=f'"Hello {self.evil}"', description='"Desc & \\"quotes\\""')
+        make_zip(ex / "hello.zip", {}, man=man)
+        (ex / "README.md").write_text(f"- **Hello {self.evil}**: does `x` <b>bold</b>.\n")
+        self.sources = d / "sources.toml"
+        self.sources.write_text(SOURCE_TOML)
+        self.out = d / "dist"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_build(self):
+        return build.build(self.out, local=self.src, sources_file=self.sources, cache=self.out.parent / "c")
+
+    def test_pages_and_download(self):
+        packs = self.run_build()
+        self.assertEqual([p.pack_id for p in packs], ["test.hello"])
+        for page in ("index.html", "packs/index.html", "docs/index.html", "404.html",
+                     "static/site.css", "packs/files/test.hello-1.2.3.zip"):
+            self.assertTrue((self.out / page).exists(), page)
+        self.assertEqual((self.out / "packs/files/test.hello-1.2.3.zip").read_bytes(),
+                         (self.src / "examples/hello.zip").read_bytes())
+        data = json.loads((self.out / "packs/packs.json").read_text())
+        self.assertEqual(data["packs"][0]["download"], "/packs/files/test.hello-1.2.3.zip")
+        self.assertTrue(data["packs"][0]["source"].endswith("/tree/" + "0123456789abcdef0123456789abcdef01234567"
+                                                            + "/examples/hello"))
+
+    def test_text_is_escaped(self):
+        self.run_build()
+        page = (self.out / "packs/index.html").read_text()
+        self.assertNotIn(self.evil, page)
+        self.assertNotIn("<b>bold</b>", page)
+        self.assertIn("&lt;script&gt;", page)
+        self.assertIn("<code>x</code>", page)
+        self.assertIn("Desc &amp; &quot;quotes&quot;", page)
+
+    def test_no_external_assets(self):
+        self.run_build()
+        for page in self.out.rglob("*.html"):
+            text = page.read_text()
+            self.assertNotRegex(text, r'(?:src|href)="https?://[^"]*\.(?:css|js|woff2?)"', page.name)
+            self.assertNotIn("<script", text, page.name)
+
+    def test_bad_pack_stops_build(self):
+        z = self.src / "examples/bad.zip"
+        make_zip(z, {"scripts/main.lua": b"x"}, man=manifest({"scripts/main.lua": "0" * 64}, pack_id='"test.bad"'))
+        with self.assertRaises(build.PackError):
+            self.run_build()
+
+    def test_duplicate_pack_id_stops_build(self):
+        make_zip(self.src / "examples/again.zip", {})
+        with self.assertRaisesRegex(build.PackError, "offered twice"):
+            self.run_build()
+
+
+if __name__ == "__main__":
+    unittest.main()
