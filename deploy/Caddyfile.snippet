@@ -14,9 +14,10 @@ hub.example.org {
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Frame-Options DENY
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-		# The site loads nothing from other origins and runs no scripts today.
-		# The pack creator (website#2) will need script-src 'self'; widen it then.
-		Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		# The site loads nothing from other origins. Only the pack creator runs
+		# scripts (its own modules); it reads /create/templates.json and offers
+		# the pack it builds as a blob: download.
+		Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		-Server
 	}
 
@@ -27,8 +28,11 @@ hub.example.org {
 		Cache-Control "public, max-age=86400"
 		Content-Type application/zip
 	}
+	# Stylesheet and scripts keep their names across releases, so browsers
+	# revalidate them (cheap: Caddy answers 304 by ETag) rather than keep a
+	# stale copy after a deploy.
 	@static path /static/*
-	header @static Cache-Control "public, max-age=3600"
+	header @static Cache-Control "no-cache"
 
 	file_server
 

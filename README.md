@@ -14,6 +14,17 @@ python3 -m http.server -d dist 8000
 Python 3.11 or newer, standard library only. `--source DIR` reads the packs from a local checkout
 instead of fetching them (for example `--source ../oss-client`).
 
+## The pack creator
+
+`/create/` builds a pack in the browser: a form for the manifest, a list of files (or a start
+from oss-pack's own templates, fetched at build time), and Build, which hashes every file into
+`[files]`, writes `manifest.toml` and zips it the way `oss-pack pack` does. Nothing is uploaded.
+The code is plain ES modules in `static/create/`: `zip.js` (zip writer), `manifest.js` (the
+pack-format rules with the spec's exact messages, and the TOML writer), `core.js` (`buildPack`,
+no DOM) and `page.js` (the page). Tests: `node --test 'tests/create/*.test.mjs'` (node 22+),
+and `tests/test_create.py` reads a creator-made zip back with Python's `zipfile` and the site's
+own pack checks.
+
 ## How the pack list is made
 
 `sources.toml` pins each source of packs to a commit. The build reads every pack zip there,
@@ -30,7 +41,7 @@ that fails a check stops the build, so the site never offers a pack a client wou
 | `build.py` | the whole build |
 | `sources.toml` | where the packs come from, pinned |
 | `templates/` | page templates (`$name` placeholders) |
-| `static/` | stylesheet and icon, copied as they are |
+| `static/` | stylesheet, icon and the pack creator's modules, copied as they are |
 | `tests/` | `python3 -m unittest discover -s tests` |
 | `deploy/` | Caddy snippet and runbook for serving it on a subdomain |
 

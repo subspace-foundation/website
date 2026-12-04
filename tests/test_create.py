@@ -1,0 +1,61 @@
+"""The pack creator's zips, read by Python's zipfile and the site's own pack checks.
+
+Needs node 22+ on PATH (CI installs it); skipped without it.
+"""
+
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import build  # noqa: E402
+
+NODE = shutil.which("node")
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class CreatorZip(unittest.TestCase):
+    def make(self, mode=""):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out = Path(tmp.name) / "creator.fixture-1.2.3.zip"
+        args = [NODE, str(ROOT / "tests/create/make_pack.mjs"), str(out)] + ([mode] if mode else [])
+        sha = subprocess.run(args, check=True, capture_output=True, text=True).stdout.strip()
+        return out, sha
+
+    def check(self, out, sha):
+        with zipfile.ZipFile(out) as z:
+            self.assertIsNone(z.testzip())  # every CRC and size agrees
+            names = z.namelist()
+            self.assertEqual(names, sorted(names, key=lambda n: n.encode()))
+            for info in z.infolist():
+                self.assertIn(info.compress_type, (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED))
+                self.assertEqual(info.date_time, (1980, 1, 1, 0, 0, 0))
+            m = tomllib.loads(z.read("manifest.toml").decode())
+        self.assertEqual(m["name"], 'Fixture "quoted" \\ pack')
+        self.assertEqual(m["description"], "Made by the website's pack creator code.\nSecond line.")
+        self.assertEqual(m["api_version"], 1)
+        p = build.read_pack(out)  # manifest fields and every [files] hash
+        self.assertEqual(p.sha256, sha)
+        self.assertEqual(p.download, out.name)
+        self.assertEqual(p.scripts, ["scripts/main.lua"])
+        self.assertEqual(p.sounds, ["sounds/tone.wav"])
+
+    def test_deflated(self):
+        out, sha = self.make()
+        self.check(out, sha)
+        with zipfile.ZipFile(out) as z:
+            self.assertEqual(z.getinfo("scripts/main.lua").compress_type, zipfile.ZIP_DEFLATED)
+
+    def test_stored(self):
+        self.check(*self.make("stored"))
+
+
+if __name__ == "__main__":
+    unittest.main()

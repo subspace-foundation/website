@@ -191,13 +191,20 @@ def fetch_source(src: dict, cache: Path) -> Path:
     rev = src["rev"]
     if not re.fullmatch(r"[0-9a-f]{40}", rev):
         raise SystemExit(f"source {src['name']!r}: rev must be a full 40-character commit")
-    dest = cache / re.sub(r"[^A-Za-z0-9_.-]", "_", src["name"]) / rev
+    paths = {src["path"]}
+    if src.get("readme"):
+        paths.add(str(Path(src["readme"]).parent))
+    if src.get("templates"):
+        paths.add(src["templates"])
+    paths = sorted(paths)
+    # The folder names the rev and the paths, so adding a path fetches again.
+    key = hashlib.sha256("\n".join(paths).encode()).hexdigest()[:8]
+    dest = cache / re.sub(r"[^A-Za-z0-9_.-]", "_", src["name"]) / f"{rev}-{key}"
     if (dest / ".done").exists():
         return dest
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
-    paths = sorted({src["path"], *( [str(Path(src["readme"]).parent)] if src.get("readme") else [])})
 
     def git(*args):
         subprocess.run(["git", "-C", str(dest), *args], check=True, stdout=subprocess.DEVNULL)
@@ -209,6 +216,26 @@ def fetch_source(src: dict, cache: Path) -> Path:
     git("checkout", "-q", "FETCH_HEAD")
     (dest / ".done").write_text(rev)
     return dest
+
+
+def collect_templates(sources: list[dict], local: Path | None, cache: Path) -> dict[str, dict[str, str]]:
+    """Pack templates for the creator: {template name: {pack path: text}} from each source's
+    `templates` folder (oss-pack's own templates), so the creator starts packs the same way."""
+    out: dict[str, dict[str, str]] = {}
+    for src in sources:
+        if not src.get("templates"):
+            continue
+        base = local if local else fetch_source(src, cache)
+        folder = base / src["templates"]
+        if not folder.is_dir():
+            raise PackError(f"source {src['name']!r}: no templates folder {src['templates']}")
+        for t in sorted(d for d in folder.iterdir() if d.is_dir()):
+            files = {}
+            for f in sorted(t.rglob("*")):
+                if f.is_file() and not f.name.startswith("."):
+                    files[f.relative_to(t).as_posix()] = f.read_text("utf-8")
+            out[t.name] = files
+    return out
 
 
 def collect_packs(sources: list[dict], local: Path | None, cache: Path) -> list[tuple[Pack, Path]]:
@@ -319,7 +346,7 @@ def pack_card(p: Pack) -> str:
 def render(template: str, title: str, active: str, body: str) -> str:
     base = Template((ROOT / "templates" / "base.html").read_text("utf-8"))
     nav = []
-    for href, label in (("/", "Home"), ("/packs/", "Packs"), ("/docs/", "Docs")):
+    for href, label in (("/", "Home"), ("/packs/", "Packs"), ("/create/", "Create"), ("/docs/", "Docs")):
         cur = ' aria-current="page"' if href == active else ""
         nav.append(f'<a href="{href}"{cur}>{label}</a>')
     page = Template((ROOT / "templates" / template).read_text("utf-8")).substitute(body=body, org=ORG)
@@ -375,12 +402,17 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         shutil.rmtree(out)
     (out / "packs" / "files").mkdir(parents=True)
     (out / "docs").mkdir()
+    (out / "create").mkdir()
     shutil.copytree(ROOT / "static", out / "static")
 
     (out / "index.html").write_text(render("home.html", "Open SubSpace", "/", ""), "utf-8")
     (out / "docs" / "index.html").write_text(render("docs.html", "Docs - Open SubSpace", "/docs/", ""), "utf-8")
     (out / "packs" / "index.html").write_text(
         render("packs.html", "Packs - Open SubSpace", "/packs/", packs_body(packs, sources)), "utf-8")
+    (out / "create" / "index.html").write_text(
+        render("create.html", "Create a pack - Open SubSpace", "/create/", ""), "utf-8")
+    (out / "create" / "templates.json").write_text(
+        json.dumps(collect_templates(sources, local, cache or ROOT / ".cache"), indent=2) + "\n", "utf-8")
     (out / "404.html").write_text(render("404.html", "Not found - Open SubSpace", "", ""), "utf-8")
     for p, z in found:
         shutil.copyfile(z, out / "packs" / "files" / p.download)
