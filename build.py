@@ -229,6 +229,8 @@ def collect_packs(sources: list[dict], local: Path | None, cache: Path) -> list[
                 raise PackError(f"{p.pack_id} is offered twice ({seen[p.pack_id]} and {z.name})")
             seen[p.pack_id] = z.name
             about = blurbs.get(p.name, "")
+            if blurbs and not about:
+                print(f"warning: {src['readme']} has no bullet for {p.name!r}", file=sys.stderr)
             p.about = about[:1].upper() + about[1:]
             p.source_name = src["name"]
             if (folder / z.stem).is_dir():
@@ -353,6 +355,15 @@ def check_links(out: Path) -> None:
         raise SystemExit("broken local links:\n  " + "\n  ".join(bad))
 
 
+def safe_to_replace(out: Path) -> None:
+    """Refuse to delete anything but an earlier build (or an empty folder)."""
+    o = out.resolve()
+    if o == ROOT or o in ROOT.parents or o == Path.home():
+        raise SystemExit(f"refusing to replace {out}: not a build output folder")
+    if any(o.iterdir()) and not (o / "packs" / "packs.json").exists():
+        raise SystemExit(f"refusing to replace {out}: it has files and is not an earlier build")
+
+
 def build(out: Path, local: Path | None = None, sources_file: Path | None = None,
           cache: Path | None = None) -> list[Pack]:
     sources = tomllib.loads((sources_file or ROOT / "sources.toml").read_text("utf-8"))["pack_source"]
@@ -360,6 +371,7 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     packs = [p for p, _ in found]
 
     if out.exists():
+        safe_to_replace(out)
         shutil.rmtree(out)
     (out / "packs" / "files").mkdir(parents=True)
     (out / "docs").mkdir()
@@ -387,6 +399,9 @@ def main(argv=None) -> int:
         packs = build(args.out, args.source)
     except PackError as e:
         print(f"build stopped: {e}", file=sys.stderr)
+        return 1
+    except subprocess.CalledProcessError as e:
+        print(f"build stopped: fetching a pack source failed ({' '.join(e.cmd)})", file=sys.stderr)
         return 1
     print(f"built {args.out} with {plural(len(packs), 'pack')}")
     return 0

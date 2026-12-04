@@ -179,6 +179,19 @@ class Build(unittest.TestCase):
         with self.assertRaises(build.PackError):
             self.run_build()
 
+    def test_refuses_to_replace_a_foreign_folder(self):
+        self.out.mkdir()
+        (self.out / "keep.txt").write_text("not a build")
+        with self.assertRaisesRegex(SystemExit, "not an earlier build"):
+            self.run_build()
+        self.assertTrue((self.out / "keep.txt").exists())
+
+    def test_rebuild_replaces_an_earlier_build(self):
+        self.run_build()
+        (self.out / "stale.txt").write_text("old")
+        self.run_build()
+        self.assertFalse((self.out / "stale.txt").exists())
+
     def test_duplicate_pack_id_stops_build(self):
         make_zip(self.src / "examples/again.zip", {})
         with self.assertRaisesRegex(build.PackError, "offered twice"):
