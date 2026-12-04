@@ -56,3 +56,8 @@ test("closest needs a near match", () => {
   assert.equal(closest("on_tik", new Set(["on_tick", "on_kill"])), "on_tick");
   assert.equal(closest("on_whatever", new Set(["on_tick"])), null);
 });
+
+test("without the API list only the size is checked", () => {
+  assert.deepEqual(scriptWarnings("function on_tik() end\noss.sned('x')\n", []), []);
+  assert.equal(scriptWarnings("x", [], 300000).length, 1);
+});

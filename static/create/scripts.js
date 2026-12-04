@@ -13,6 +13,8 @@ export const SCRIPT_LIMIT = 262144;
 export function scriptWarnings(text, api, bytes = new TextEncoder().encode(text).length) {
   const out = [];
   if (bytes > SCRIPT_LIMIT) out.push(`The script is ${bytes} bytes; scripts may be at most 256 KiB (262144 bytes).`);
+  // Without the API list (api.json didn't load) every name would look unknown: check only the size.
+  if (!api.length) return out;
   const hooks = new Set(api.filter((e) => e.group === "Hooks").map((e) => e.name));
   const fns = new Set(api.filter((e) => e.group !== "Hooks" && e.group !== "Drawing").map((e) => e.name));
   const code = stripComments(text);
