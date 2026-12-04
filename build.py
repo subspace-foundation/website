@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from string import Template
 
+from tools import luals_api
+
 ROOT = Path(__file__).resolve().parent
 ORG = "https://github.com/subspace-foundation"
 
@@ -196,6 +198,8 @@ def fetch_source(src: dict, cache: Path) -> Path:
         paths.add(str(Path(src["readme"]).parent))
     if src.get("templates"):
         paths.add(src["templates"])
+    if src.get("luals"):
+        paths.add(src["luals"])
     paths = sorted(paths)
     # The folder names the rev and the paths, so adding a path fetches again.
     key = hashlib.sha256("\n".join(paths).encode()).hexdigest()[:8]
@@ -236,6 +240,18 @@ def collect_templates(sources: list[dict], local: Path | None, cache: Path) -> d
                     files[f.relative_to(t).as_posix()] = f.read_text("utf-8")
             out[t.name] = files
     return out
+
+
+def collect_api(sources: list[dict], local: Path | None, cache: Path) -> dict:
+    """The creator's API list from the first source with `luals` stubs; empty if none has them."""
+    for src in sources:
+        if src.get("luals"):
+            base = local if local else fetch_source(src, cache)
+            try:
+                return luals_api.build_api(base / src["luals"])
+            except (OSError, ValueError) as e:
+                raise PackError(f"source {src['name']!r}: {e}") from None
+    return {"versions": [], "entries": []}
 
 
 def collect_packs(sources: list[dict], local: Path | None, cache: Path) -> list[tuple[Pack, Path]]:
@@ -413,6 +429,8 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         render("create.html", "Create a pack - Open SubSpace", "/create/", ""), "utf-8")
     (out / "create" / "templates.json").write_text(
         json.dumps(collect_templates(sources, local, cache or ROOT / ".cache"), indent=2) + "\n", "utf-8")
+    (out / "create" / "api.json").write_text(
+        json.dumps(collect_api(sources, local, cache or ROOT / ".cache"), indent=2) + "\n", "utf-8")
     (out / "404.html").write_text(render("404.html", "Not found - Open SubSpace", "", ""), "utf-8")
     for p, z in found:
         shutil.copyfile(z, out / "packs" / "files" / p.download)

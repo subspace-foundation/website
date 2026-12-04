@@ -5,6 +5,7 @@
 import { buildPack } from "./core.js";
 import { fieldProblems, pathProblem, safeName } from "./manifest.js";
 import { initShips } from "./ships.js";
+import { initScripts } from "./scripts.js";
 
 const $ = (id) => document.getElementById(id);
 const say = (text, ok) => { const m = $("msg"); m.textContent = text || ""; m.className = "msg " + (ok ? "ok" : "bad"); };
@@ -13,7 +14,7 @@ const say = (text, ok) => { const m = $("msg"); m.textContent = text || ""; m.cl
 // scripts, sounds) add to the same list through window.packCreator.
 const state = { files: [], sheets: [] };
 let dirty = false, lastUrl = null;
-const listeners = [];
+const listeners = [], beforeBuild = [];
 const setDirty = (d) => { dirty = d; if (d) clearResult(); };
 
 const FIELDS = ["pack_id", "name", "version", "description", "authors", "license", "homepage"];
@@ -121,6 +122,7 @@ function clearResult() {
 }
 
 async function build() {
+  for (const fn of beforeBuild) fn();
   for (const f of FIELDS) $("m-" + f).dataset.shown = "1";
   showFieldProblems();
   clearResult();
@@ -185,6 +187,7 @@ window.packCreator = {
   removeFile,
   setSheets(sheets) { state.sheets = sheets; setDirty(true); renderFiles(); },
   onChange(fn) { listeners.push(fn); },
+  beforeBuild(fn) { beforeBuild.push(fn); },
   sheets: () => state.sheets,
   say,
 };
@@ -192,3 +195,4 @@ window.packCreator = {
 renderFiles();
 loadTemplates();
 initShips(window.packCreator);
+initScripts(window.packCreator);
