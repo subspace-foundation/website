@@ -148,7 +148,7 @@ class Build(unittest.TestCase):
         packs = self.run_build()
         self.assertEqual([p.pack_id for p in packs], ["test.hello"])
         for page in ("index.html", "packs/index.html", "docs/index.html", "404.html", "create/index.html",
-                     "create/templates.json",
+                     "create/templates.json", "create/api.json",
                      "static/site.css", "packs/files/test.hello-1.2.3.zip"):
             self.assertTrue((self.out / page).exists(), page)
         self.assertEqual((self.out / "packs/files/test.hello-1.2.3.zip").read_bytes(),

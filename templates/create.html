@@ -64,6 +64,35 @@ uploaded. The pack is checked against the pack format as you go. Test it with
   </section>
 </div>
 
+<section class="panel scripts">
+  <h2>Scripts</h2>
+  <p class="hint">Edit the pack's Lua here, or start from a template above. <code>scripts/main.lua</code>
+  runs when the pack loads. Nothing runs in the page: try the pack with <code>oss-pack run</code> or in a
+  local zone. For completion and checks while you write, set up an editor with the
+  <a href="https://github.com/subspace-foundation/oss-client/blob/main/crates/oss-pack/luals/README.md">LuaLS stubs</a>.</p>
+  <div class="script-grid">
+    <div class="script-edit">
+      <div class="row">
+        <select id="script-file" aria-label="Script"></select>
+        <input id="script-name" class="narrow wide" placeholder="name.lua" aria-label="New script name" spellcheck="false" autocomplete="off">
+        <button type="button" id="script-new">New script</button>
+        <span id="script-size" class="muted"></span>
+      </div>
+      <p id="script-empty" class="hint">No scripts yet: add one with New script, or start from a template.</p>
+      <div class="editor">
+        <pre id="script-lines" aria-hidden="true"></pre>
+        <textarea id="script-text" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Script text" disabled></textarea>
+      </div>
+      <ul id="script-warnings" class="warnings"></ul>
+    </div>
+    <div class="api">
+      <h3 class="api-title">API <span id="api-version" class="muted"></span></h3>
+      <input id="api-filter" type="search" placeholder="Filter, e.g. kill or draw" aria-label="Filter the API">
+      <div id="api-list" class="api-list"></div>
+    </div>
+  </div>
+</section>
+
 <section class="panel sheets">
   <h2>Ship sheets</h2>
   <p class="hint">A sheet gives a ship new art: its 40 rotation frames, 10 across and 4 down, frame 0

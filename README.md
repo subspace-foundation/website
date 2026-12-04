@@ -22,7 +22,10 @@ from oss-pack's own templates, fetched at build time), and Build, which hashes e
 The code is plain ES modules in `static/create/`: `zip.js` (zip writer), `manifest.js` (the
 pack-format rules with the spec's exact messages, and the TOML writer), `core.js` (`buildPack`,
 no DOM), `ships.js` (ship sheets: load a sheet or turn one picture into 40 frames, pick the
-frame that points up) and `page.js` (the page). Tests: `node --test 'tests/create/*.test.mjs'` (node 22+),
+frame that points up), `scripts.js` (the script editor, its API panel and its typo checks) and
+`page.js` (the page). The API panel's list, `/create/api.json`, is made at build time by
+`tools/luals_api.py` from oss-pack's LuaLS stubs at the pinned revision (`luals` in
+`sources.toml`). Tests: `node --test 'tests/create/*.test.mjs'` (node 22+),
 and `tests/test_create.py` reads a creator-made zip back with Python's `zipfile` and the site's
 own pack checks.
 
@@ -43,6 +46,7 @@ that fails a check stops the build, so the site never offers a pack a client wou
 | `sources.toml` | where the packs come from, pinned |
 | `templates/` | page templates (`$name` placeholders) |
 | `static/` | stylesheet, icon and the pack creator's modules, copied as they are |
+| `tools/` | build helpers (the LuaLS stub reader) |
 | `tests/` | `python3 -m unittest discover -s tests` |
 | `deploy/` | Caddy snippet and runbook for serving it on a subdomain |
 

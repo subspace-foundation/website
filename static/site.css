@@ -113,3 +113,20 @@ input.narrow { width: 6.5em; margin-top: 0; }
 #sheet-view { max-width: 100%; image-rendering: pixelated; background: repeating-conic-gradient(var(--code) 0 25%, var(--card) 0 50%) 0 0 / 16px 16px; border: 1px solid var(--line); border-radius: 6px; cursor: crosshair; }
 #sheet-spin { background: var(--code); border-radius: 8px; image-rendering: pixelated; }
 .sheet-list { margin: 8px 0 0; padding-left: 18px; }
+.panel.scripts { margin-top: 20px; }
+.script-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 16px; }
+@media (max-width: 760px) { .script-grid { grid-template-columns: 1fr; } }
+.editor { display: flex; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); height: 420px; overflow: hidden; }
+.editor pre { margin: 0; padding: 8px 6px; min-width: 3.2em; text-align: right; color: var(--muted); background: var(--code); border-radius: 8px 0 0 8px; overflow: hidden; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; user-select: none; }
+.editor textarea { flex: 1; margin: 0; border: 0; border-radius: 0 8px 8px 0; resize: none; padding: 8px 10px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; overflow: auto; tab-size: 2; }
+.warnings { margin: 8px 0 0; padding-left: 18px; color: #b45309; font-size: 0.88rem; }
+@media (prefers-color-scheme: dark) { .warnings { color: #fbbf24; } }
+.api-title { margin: 0 0 6px; }
+.api input { margin: 0 0 8px; }
+.api-list { height: 380px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
+.api-list h3 { font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+.api-item { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 5px 6px; color: var(--fg); }
+.api-item:hover, .api-item:focus { background: var(--code); }
+.api-item code { background: none; padding: 0; font-size: 0.8rem; word-break: break-word; }
+.api-item span { display: block; color: var(--muted); font-size: 0.8rem; margin-top: 2px; }
+input.narrow.wide { width: 9em; }

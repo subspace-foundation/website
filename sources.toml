@@ -11,3 +11,5 @@ path = "examples"
 readme = "examples/README.md"
 # Optional: a folder of pack templates (one folder each) the pack creator starts from.
 templates = "crates/oss-pack/templates"
+# Optional: oss-pack's LuaLS stubs, for the pack creator's API panel.
+luals = "crates/oss-pack/luals"
