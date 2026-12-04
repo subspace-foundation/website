@@ -126,6 +126,24 @@ uploaded. The pack is checked against the pack format as you go. Test it with
   <p id="sheet-none" class="hint">No sheets in the pack yet.</p>
 </section>
 
+<section class="panel sounds">
+  <h2>Sounds</h2>
+  <p class="hint">Sounds go in <code>sounds/</code> as WAV (PCM, 8, 16 or 24 bit) and a script plays one with
+  <code>oss.sound("sounds/name.wav")</code>. Files the game can't play are refused here with the reason.
+  No recording to hand? Make a tone: they are generated sine waves, free to use.</p>
+  <div class="row">
+    <label class="button-like">Add WAV files<input type="file" id="sound-add" accept=".wav,.wa2,audio/wav" multiple hidden></label>
+  </div>
+  <div class="row">
+    <select id="tone-kind" aria-label="Tone"></select>
+    <button type="button" id="tone-play">Listen</button>
+    <input id="tone-name" class="narrow wide" aria-label="File name for the tone" spellcheck="false" autocomplete="off">
+    <button type="button" id="tone-add">Add tone</button>
+  </div>
+  <ul id="sound-list" class="sound-list"></ul>
+  <p id="sound-none" class="hint">No sounds in the pack yet.</p>
+</section>
+
 <section class="panel build">
   <button type="button" class="button" id="build">Build pack</button>
   <p id="msg" class="msg" role="status"></p>
