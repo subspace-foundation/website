@@ -22,7 +22,8 @@ from oss-pack's own templates, fetched at build time), and Build, which hashes e
 The code is plain ES modules in `static/create/`: `zip.js` (zip writer), `manifest.js` (the
 pack-format rules with the spec's exact messages, and the TOML writer), `core.js` (`buildPack`,
 no DOM), `ships.js` (ship sheets: load a sheet or turn one picture into 40 frames, pick the
-frame that points up), `scripts.js` (the script editor, its API panel and its typo checks) and
+frame that points up), `scripts.js` (the script editor, its API panel and its typo checks), `sounds.js` (WAV checks
+that follow the client's decoder, playback, and generated tones) and
 `page.js` (the page). The API panel's list, `/create/api.json`, is made at build time by
 `tools/luals_api.py` from oss-pack's LuaLS stubs at the pinned revision (`luals` in
 `sources.toml`). Tests: `node --test 'tests/create/*.test.mjs'` (node 22+),

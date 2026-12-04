@@ -61,3 +61,28 @@ class CreatorZip(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class CreatorTones(unittest.TestCase):
+    def test_python_wave_reads_every_tone(self):
+        import base64
+        import io
+        import json
+        import wave
+
+        js = (
+            "import { TONES, wavBytes } from './static/create/sounds.js';"
+            "const out = {};"
+            "for (const k of Object.keys(TONES)) out[k] = Buffer.from(wavBytes(TONES[k].make())).toString('base64');"
+            "console.log(JSON.stringify(out));"
+        )
+        res = subprocess.run([NODE, "--input-type=module", "-e", js], cwd=ROOT, check=True,
+                             capture_output=True, text=True)
+        tones = json.loads(res.stdout)
+        self.assertGreaterEqual(len(tones), 4)
+        for name, b64 in tones.items():
+            with wave.open(io.BytesIO(base64.b64decode(b64))) as w:
+                self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate()), (1, 1, 22050), name)
+                self.assertGreater(w.getnframes(), 1000, name)
+                self.assertEqual(len(w.readframes(w.getnframes())), w.getnframes(), name)

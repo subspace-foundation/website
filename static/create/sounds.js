@@ -1,0 +1,262 @@
+// Sounds for the pack creator: add WAV files, check the client can play them, hear them in the
+// page, and make simple tones so a pack can have sound without recorded audio.
+//
+// The check follows the client's decoder (oss-assets' decode_wave): RIFF/WAVE, a "fmt " and a
+// "data" chunk, PCM (or extensible PCM), 1 to 8 channels, a rate up to 384000 Hz, 8, 16 or 24
+// bits. Sound files play from sounds/ (.wav or .wa2; .wa2 is the same format).
+//
+// Everything down to the DOM section is pure, for node tests.
+
+import { safeName } from "./manifest.js";
+
+const PCM = 1;
+const EXTENSIBLE = 0xfffe;
+const MAX_RATE = 384000;
+const MAX_SAMPLES = 32 * 1024 * 1024;
+export const TONE_RATE = 22050;
+
+/**
+ * Reads a WAV file the way the client does. Returns
+ * `{ ok: true, sampleRate, channels, bits, frames, seconds, pcm }` (pcm is the data chunk) or
+ * `{ ok: false, message }` with a message to show as is.
+ */
+export function readWave(bytes) {
+  const no = (message) => ({ ok: false, message });
+  const tag = (at) => String.fromCharCode(...bytes.subarray(at, at + 4));
+  if (bytes.length < 12 || tag(0) !== "RIFF" || tag(8) !== "WAVE") {
+    return no("This is not a WAV file: it must start with RIFF ... WAVE. Save it as WAV (PCM) and try again.");
+  }
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let fmt = null, pcm = null;
+  let i = 12;
+  while (i + 8 <= bytes.length) {
+    const id = tag(i);
+    const len = dv.getUint32(i + 4, true);
+    const start = i + 8;
+    // Like the client, a chunk whose length runs past the end is cut at the end.
+    const body = bytes.subarray(start, Math.min(start + len, bytes.length));
+    if (id === "fmt ") {
+      if (body.length < 16) return no("The WAV file's format chunk is cut short.");
+      const b = new DataView(body.buffer, body.byteOffset, body.byteLength);
+      let t = b.getUint16(0, true);
+      if (t === EXTENSIBLE && body.length >= 26) t = b.getUint16(24, true);
+      fmt = { tag: t, channels: b.getUint16(2, true), rate: b.getUint32(4, true), bits: b.getUint16(14, true) };
+    } else if (id === "data") {
+      pcm = body;
+    }
+    if (start + len >= bytes.length) break;
+    i = start + len + (len & 1);
+  }
+  if (!fmt) return no("The WAV file has no format chunk.");
+  if (!pcm) return no("The WAV file has no sound data.");
+  if (fmt.tag !== PCM) return no("The WAV file is compressed. The game plays only plain PCM: save it as WAV PCM (8 or 16 bit).");
+  if (fmt.channels < 1 || fmt.channels > 8) return no(`The WAV file has ${fmt.channels} channels; the game plays 1 to 8.`);
+  if (fmt.rate < 1 || fmt.rate > MAX_RATE) return no(`The WAV file's sample rate is ${fmt.rate} Hz; the game plays up to ${MAX_RATE} Hz.`);
+  if (![8, 16, 24].includes(fmt.bits)) return no(`The WAV file has ${fmt.bits}-bit samples; the game plays 8, 16 or 24 bit.`);
+  const size = fmt.bits / 8;
+  const samples = Math.floor(pcm.length / size);
+  if (samples > MAX_SAMPLES) return no("The WAV file is too long for the game to load.");
+  const frames = Math.floor(samples / fmt.channels);
+  if (!frames) return no("The WAV file has no sound in it.");
+  return {
+    ok: true,
+    sampleRate: fmt.rate,
+    channels: fmt.channels,
+    bits: fmt.bits,
+    frames,
+    seconds: frames / fmt.rate,
+    pcm,
+  };
+}
+
+/** The sound as one Float32Array per channel, -1 to 1, for Web Audio. */
+export function waveChannels(w) {
+  const out = Array.from({ length: w.channels }, () => new Float32Array(w.frames));
+  const dv = new DataView(w.pcm.buffer, w.pcm.byteOffset, w.pcm.byteLength);
+  const size = w.bits / 8;
+  for (let f = 0; f < w.frames; f++) {
+    for (let c = 0; c < w.channels; c++) {
+      const at = (f * w.channels + c) * size;
+      // As the client does: keep the top 16 bits.
+      const v = w.bits === 8 ? (w.pcm[at] - 128) * 256 : w.bits === 16 ? dv.getInt16(at, true) : dv.getInt16(at + 1, true);
+      out[c][f] = v / 32768;
+    }
+  }
+  return out;
+}
+
+/** A one-line description, such as "0.54 s, 22050 Hz, 8-bit mono". */
+export function describeWave(w) {
+  const ch = w.channels === 1 ? "mono" : w.channels === 2 ? "stereo" : `${w.channels} channels`;
+  return `${w.seconds.toFixed(2)} s, ${w.sampleRate} Hz, ${w.bits}-bit ${ch}`;
+}
+
+/** One sine note with a 5 ms attack and an exponential fade, like the example packs' tones. */
+export function note(freq, secs, volume = 0.5, decay = 6) {
+  const n = Math.floor(TONE_RATE * secs);
+  const attack = Math.floor(TONE_RATE * 0.005);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / TONE_RATE;
+    const env = Math.min(1, i / attack) * Math.exp(-decay * t);
+    const s = Math.sin(2 * Math.PI * freq * t) + 0.3 * Math.sin(4 * Math.PI * freq * t);
+    out[i] = (volume * env * s) / 1.3;
+  }
+  return out;
+}
+
+/** A rising or falling sine sweep from `f0` to `f1` Hz. */
+export function sweep(f0, f1, secs, volume = 0.4) {
+  const n = Math.floor(TONE_RATE * secs);
+  const out = new Float32Array(n);
+  let phase = 0;
+  const fade = Math.floor(TONE_RATE * 0.01);
+  for (let i = 0; i < n; i++) {
+    const f = f0 + ((f1 - f0) * i) / n;
+    phase += (2 * Math.PI * f) / TONE_RATE;
+    const env = Math.min(1, i / fade, (n - i) / fade);
+    out[i] = volume * env * Math.sin(phase);
+  }
+  return out;
+}
+
+const join = (...parts) => {
+  const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+};
+
+/** The tones on offer: a name for the file, a label, and the samples. */
+export const TONES = {
+  chime: { label: "Chime: three rising notes", make: () => join(note(523.25, 0.12), note(659.25, 0.12), note(783.99, 0.3)) },
+  ding: { label: "Ding: one bell note", make: () => note(880, 0.5, 0.5, 5) },
+  blip: { label: "Blip: a short high blip", make: () => note(1760, 0.08, 0.3, 30) },
+  up: { label: "Up: a rising sweep", make: () => sweep(300, 1200, 0.35) },
+  down: { label: "Down: a falling sweep", make: () => sweep(1200, 300, 0.35) },
+  alarm: { label: "Alarm: two-tone, three times", make: () => join(...Array(3).fill(0).flatMap(() => [sweep(880, 880, 0.12), sweep(660, 660, 0.12)])) },
+};
+
+/** 8-bit unsigned mono PCM WAV at 22050 Hz (the example packs' format) from -1..1 samples. */
+export function wavBytes(samples, rate = TONE_RATE) {
+  const out = new Uint8Array(44 + samples.length + (samples.length & 1));
+  const dv = new DataView(out.buffer);
+  const put = (at, s) => { for (let k = 0; k < 4; k++) out[at + k] = s.charCodeAt(k); };
+  put(0, "RIFF");
+  dv.setUint32(4, out.length - 8, true);
+  put(8, "WAVE");
+  put(12, "fmt ");
+  dv.setUint32(16, 16, true);
+  dv.setUint16(20, PCM, true);
+  dv.setUint16(22, 1, true);
+  dv.setUint32(24, rate, true);
+  dv.setUint32(28, rate, true);
+  dv.setUint16(32, 1, true);
+  dv.setUint16(34, 8, true);
+  put(36, "data");
+  dv.setUint32(40, samples.length, true);
+  for (let i = 0; i < samples.length; i++) out[44 + i] = Math.max(0, Math.min(255, Math.round(128 + 127 * samples[i])));
+  return out;
+}
+
+/** `sounds/<name>.wav` (or .wa2 when the name has it) from what the user typed or the file's name. */
+export function soundPath(name) {
+  let s = safeName(name);
+  if (!/\.(wav|wa2)$/.test(s)) s = s.replace(/\.[^.]*$/, "") + ".wav";
+  if (s === ".wav") s = "sound.wav";
+  return `sounds/${s}`;
+}
+
+/** Whether a pack path is a sound the client plays. */
+export const isSound = (path) => /^sounds\/.+\.(wav|wa2)$/.test(path);
+
+// ---------------------------------------------------------------- DOM
+
+export function initSounds(creator) {
+  const $ = (id) => document.getElementById(id);
+  let ctx = null, playing = null;
+
+  const sel = $("tone-kind");
+  for (const [key, t] of Object.entries(TONES)) {
+    const o = document.createElement("option");
+    o.value = key;
+    o.textContent = t.label;
+    sel.append(o);
+  }
+
+  function play(data) {
+    const w = readWave(data);
+    if (!w.ok) return;
+    ctx ||= new AudioContext();
+    if (playing) { try { playing.stop(); } catch { /* already ended */ } }
+    const buf = ctx.createBuffer(w.channels, w.frames, w.sampleRate);
+    waveChannels(w).forEach((ch, c) => buf.copyToChannel(ch, c));
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start();
+    playing = src;
+  }
+
+  function render() {
+    const list = $("sound-list");
+    list.replaceChildren();
+    const sounds = creator.files().filter((f) => isSound(f.path));
+    for (const f of sounds) {
+      const li = document.createElement("li");
+      const code = document.createElement("code");
+      code.textContent = f.path;
+      const w = readWave(f.data);
+      const info = document.createElement("span");
+      info.className = w.ok ? "muted" : "fieldmsg";
+      info.textContent = w.ok ? describeWave(w) : w.message;
+      li.append(code, " ", info, " ");
+      if (w.ok) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "link";
+        b.textContent = "Play";
+        b.addEventListener("click", () => play(f.data));
+        li.append(b, " ");
+      }
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "link";
+      rm.textContent = "Remove";
+      rm.addEventListener("click", () => creator.removeFile(f.path));
+      li.append(rm);
+      list.append(li);
+    }
+    $("sound-none").hidden = sounds.length > 0;
+  }
+
+  async function addFiles(files) {
+    const bad = [], added = [];
+    for (const file of files) {
+      const data = new Uint8Array(await file.arrayBuffer());
+      const w = readWave(data);
+      if (!w.ok) { bad.push(`${file.name}: ${w.message}`); continue; }
+      const path = soundPath(file.name);
+      creator.putFile(path, data);
+      added.push(path);
+    }
+    const parts = [];
+    if (added.length) parts.push(`Added ${added.join(", ")}.`);
+    if (bad.length) parts.push(`Not added: ${bad.join(" ")}`);
+    creator.say(parts.join(" "), !bad.length);
+  }
+
+  $("sound-add").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
+  $("tone-play").addEventListener("click", () => play(wavBytes(TONES[sel.value].make())));
+  $("tone-add").addEventListener("click", () => {
+    const path = soundPath($("tone-name").value.trim() || sel.value);
+    const existed = creator.files().some((f) => f.path === path);
+    creator.putFile(path, wavBytes(TONES[sel.value].make()));
+    creator.say(`${existed ? "Replaced" : "Added"} ${path}. Play it from a script with oss.sound("${path}").`, true);
+  });
+  sel.addEventListener("change", () => { $("tone-name").placeholder = `${sel.value}.wav`; });
+  $("tone-name").placeholder = `${sel.value}.wav`;
+
+  creator.onChange(render);
+  render();
+}

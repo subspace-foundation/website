@@ -6,6 +6,7 @@ import { buildPack } from "./core.js";
 import { fieldProblems, pathProblem, safeName } from "./manifest.js";
 import { initShips } from "./ships.js";
 import { initScripts } from "./scripts.js";
+import { initSounds } from "./sounds.js";
 
 const $ = (id) => document.getElementById(id);
 const say = (text, ok) => { const m = $("msg"); m.textContent = text || ""; m.className = "msg " + (ok ? "ok" : "bad"); };
@@ -196,3 +197,4 @@ renderFiles();
 loadTemplates();
 initShips(window.packCreator);
 initScripts(window.packCreator);
+initSounds(window.packCreator);
