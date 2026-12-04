@@ -3,7 +3,7 @@
 // node tests and CI's oss-pack check all build packs the same way.
 
 import { writeZip, byteOrder } from "./zip.js";
-import { fieldProblems, pathProblem, writeManifest, LIMITS } from "./manifest.js";
+import { fieldProblems, pathProblem, sheetProblems, writeManifest, LIMITS } from "./manifest.js";
 
 const enc = new TextEncoder();
 
@@ -51,7 +51,7 @@ export function fileProblems(files) {
  * { ok: false, problems: [{ code, where, message }] }.
  */
 export async function buildPack({ meta, files, sheets = [] }, opts = {}) {
-  const problems = [...fieldProblems(meta), ...fileProblems(files)];
+  const problems = [...fieldProblems(meta), ...fileProblems(files), ...sheetProblems(sheets, files.map((f) => f.path))];
   if (problems.length) return { ok: false, problems };
 
   const sorted = [...files].sort((a, b) => byteOrder(a.path, b.path));

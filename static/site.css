@@ -107,3 +107,9 @@ button.link { background: none; border: 0; color: var(--accent); padding: 0; tex
 #result dd { margin: 0; min-width: 0; }
 #result .hash { word-break: break-all; }
 pre { background: var(--code); padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 0.85rem; }
+.panel.sheets { margin-top: 20px; }
+input.narrow { width: 6.5em; margin-top: 0; }
+.sheet-preview { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; margin: 10px 0; }
+#sheet-view { max-width: 100%; image-rendering: pixelated; background: repeating-conic-gradient(var(--code) 0 25%, var(--card) 0 50%) 0 0 / 16px 16px; border: 1px solid var(--line); border-radius: 6px; cursor: crosshair; }
+#sheet-spin { background: var(--code); border-radius: 8px; image-rendering: pixelated; }
+.sheet-list { margin: 8px 0 0; padding-left: 18px; }

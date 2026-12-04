@@ -80,6 +80,28 @@ export function pathProblem(p) {
   return null;
 }
 
+/**
+ * Problems with [[ship_sheet]] entries ([{ id, asset }]) against the pack's file paths. The spec
+ * loads a pack with a bad sheet but never uses the sheet, so the creator refuses to write one.
+ */
+export function sheetProblems(sheets, paths) {
+  const out = [];
+  const seen = new Set();
+  for (const s of sheets) {
+    const where = `ship_sheet ${s.id}`;
+    if (!Number.isInteger(s.id) || s.id < 1 || s.id > 65535)
+      out.push(problem("bad_ship_sheet", "ship_sheet", `Ship sheet id ${s.id} must be a whole number from 1 to 65535.`));
+    else if (seen.has(s.id))
+      out.push(problem("bad_ship_sheet", where, `Ship sheet id ${s.id} is used twice; ids must be unique in the pack.`));
+    seen.add(s.id);
+    if (typeof s.asset !== "string" || !/^assets\/.+\.png$/.test(s.asset) || pathProblem(s.asset))
+      out.push(problem("bad_ship_sheet", where, `Ship sheet ${s.id}'s asset must be a PNG under assets/.`));
+    else if (!paths.includes(s.asset))
+      out.push(problem("bad_ship_sheet", where, `Ship sheet ${s.id}'s asset ${s.asset} is not in the pack.`));
+  }
+  return out;
+}
+
 /** A file name made safe for a pack path: lower case, spaces to "-", other characters dropped. */
 export function safeName(name) {
   const s = name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9._-]/g, "");
