@@ -1,10 +1,10 @@
 // The pack creator page: a form for the manifest, a list of files, and Build, which makes the
 // zip in the browser (core.js) and offers it as a download. Nothing is uploaded anywhere.
-// The small helpers ($, say, the dirty flag and "text goes in with textContent only") follow the
-// arena editor this page grew from.
+// Text from the user goes into the page with textContent only.
 
 import { buildPack } from "./core.js";
 import { fieldProblems, pathProblem, safeName } from "./manifest.js";
+import { initShips } from "./ships.js";
 
 const $ = (id) => document.getElementById(id);
 const say = (text, ok) => { const m = $("msg"); m.textContent = text || ""; m.className = "msg " + (ok ? "ok" : "bad"); };
@@ -13,6 +13,7 @@ const say = (text, ok) => { const m = $("msg"); m.textContent = text || ""; m.cl
 // scripts, sounds) add to the same list through window.packCreator.
 const state = { files: [], sheets: [] };
 let dirty = false, lastUrl = null;
+const listeners = [];
 const setDirty = (d) => { dirty = d; if (d) clearResult(); };
 
 const FIELDS = ["pack_id", "name", "version", "description", "authors", "license", "homepage"];
@@ -83,6 +84,7 @@ function renderFiles() {
     body.append(tr);
   }
   $("filecount").textContent = state.files.length ? `(${state.files.length})` : "";
+  for (const fn of listeners) fn();
 }
 
 function putFile(path, data) {
@@ -103,11 +105,14 @@ function removeFile(path) {
 
 async function addFiles(list) {
   const folder = $("folder").value;
+  const replaced = [];
   for (const file of list) {
     const path = `${folder}/${safeName(file.name)}`;
+    if (state.files.some((f) => f.path === path)) replaced.push(path);
     putFile(path, new Uint8Array(await file.arrayBuffer()));
   }
-  say(list.length ? `Added ${list.length} file(s) to ${folder}/.` : "", true);
+  const also = replaced.length ? ` Replaced ${replaced.join(", ")}: the names are the same once made safe.` : "";
+  say(list.length ? `Added ${list.length} file(s) to ${folder}/.${also}` : "", !replaced.length);
 }
 
 function clearResult() {
@@ -178,10 +183,12 @@ window.packCreator = {
   files: () => state.files,
   putFile,
   removeFile,
-  setSheets(sheets) { state.sheets = sheets; setDirty(true); },
+  setSheets(sheets) { state.sheets = sheets; setDirty(true); renderFiles(); },
+  onChange(fn) { listeners.push(fn); },
   sheets: () => state.sheets,
   say,
 };
 
 renderFiles();
 loadTemplates();
+initShips(window.packCreator);

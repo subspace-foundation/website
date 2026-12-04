@@ -64,6 +64,39 @@ uploaded. The pack is checked against the pack format as you go. Test it with
   </section>
 </div>
 
+<section class="panel sheets">
+  <h2>Ship sheets</h2>
+  <p class="hint">A sheet gives a ship new art: its 40 rotation frames, 10 across and 4 down, frame 0
+  pointing up and each next one 9 degrees further clockwise. A zone gives a ship the sheet with
+  <code>SHIP_VISUAL</code>; clients holding the pack draw it, others draw the stock ship.</p>
+  <div class="row">
+    <select id="sheet-kind" aria-label="What the picture is">
+      <option value="auto">Sheet or single picture</option>
+      <option value="sheet">A finished sheet</option>
+      <option value="picture">One picture, pointing up</option>
+    </select>
+    <label class="button-like">Load picture<input type="file" id="sheet-file" accept="image/png,image/bmp,image/gif,image/webp,image/jpeg" hidden></label>
+  </div>
+  <div class="row" id="sheet-size-row" hidden>
+    <label for="sheet-radius">Ship radius</label>
+    <input id="sheet-radius" type="number" min="4" max="512" placeholder="14" class="narrow">
+    <label for="sheet-size">Frame size</label>
+    <input id="sheet-size" type="number" min="8" max="1024" value="36" class="narrow">
+  </div>
+  <p id="sheet-note" class="hint">Pictures with no transparency have pure black made clear, as the game does.</p>
+  <div class="sheet-preview">
+    <canvas id="sheet-view" width="360" height="144" title="Click the frame that points up"></canvas>
+    <canvas id="sheet-spin" width="96" height="96" aria-label="Spinning preview"></canvas>
+  </div>
+  <div class="row">
+    <label for="sheet-id">Sheet id</label>
+    <input id="sheet-id" type="number" min="1" max="65535" value="1" class="narrow">
+    <button type="button" id="sheet-add" disabled>Add to pack</button>
+  </div>
+  <ul id="sheet-list" class="sheet-list"></ul>
+  <p id="sheet-none" class="hint">No sheets in the pack yet.</p>
+</section>
+
 <section class="panel build">
   <button type="button" class="button" id="build">Build pack</button>
   <p id="msg" class="msg" role="status"></p>

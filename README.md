@@ -21,7 +21,8 @@ from oss-pack's own templates, fetched at build time), and Build, which hashes e
 `[files]`, writes `manifest.toml` and zips it the way `oss-pack pack` does. Nothing is uploaded.
 The code is plain ES modules in `static/create/`: `zip.js` (zip writer), `manifest.js` (the
 pack-format rules with the spec's exact messages, and the TOML writer), `core.js` (`buildPack`,
-no DOM) and `page.js` (the page). Tests: `node --test 'tests/create/*.test.mjs'` (node 22+),
+no DOM), `ships.js` (ship sheets: load a sheet or turn one picture into 40 frames, pick the
+frame that points up) and `page.js` (the page). Tests: `node --test 'tests/create/*.test.mjs'` (node 22+),
 and `tests/test_create.py` reads a creator-made zip back with Python's `zipfile` and the site's
 own pack checks.
 

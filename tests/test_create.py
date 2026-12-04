@@ -41,11 +41,13 @@ class CreatorZip(unittest.TestCase):
         self.assertEqual(m["name"], 'Fixture "quoted" \\ pack')
         self.assertEqual(m["description"], "Made by the website's pack creator code.\nSecond line.")
         self.assertEqual(m["api_version"], 1)
+        self.assertEqual(m["ship_sheet"], [{"id": 1, "asset": "assets/ship-1.png"}])
         p = build.read_pack(out)  # manifest fields and every [files] hash
         self.assertEqual(p.sha256, sha)
         self.assertEqual(p.download, out.name)
         self.assertEqual(p.scripts, ["scripts/main.lua"])
         self.assertEqual(p.sounds, ["sounds/tone.wav"])
+        self.assertEqual(p.ship_sheets, 1)
 
     def test_deflated(self):
         out, sha = self.make()

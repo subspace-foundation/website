@@ -1,0 +1,76 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { sheetGeometry, frameAt, rebasedFrom, frameDegrees, frameForRadius, nextSheetId, FRAMES } from "../../static/create/ships.js";
+import { sheetProblems, writeManifest } from "../../static/create/manifest.js";
+import { buildPack } from "../../static/create/core.js";
+import { png } from "./png.mjs";
+
+test("sheet geometry follows the spec: 10x4 frames of 8 to 1024 pixels, not necessarily square", () => {
+  assert.deepEqual(sheetGeometry(360, 144), { frameWidth: 36, frameHeight: 36 });
+  assert.deepEqual(sheetGeometry(560, 224), { frameWidth: 56, frameHeight: 56 });
+  assert.deepEqual(sheetGeometry(400, 120), { frameWidth: 40, frameHeight: 30 });
+  assert.match(sheetGeometry(36, 36).problem, /divide by 10 and 4/);
+  assert.match(sheetGeometry(70, 28).problem, /8 to 1024/);
+  assert.match(sheetGeometry(10250, 4100).problem, /8 to 1024/);
+});
+
+test("frame n is at column n mod 10, row n div 10", () => {
+  assert.deepEqual(frameAt(0, 36, 36), { x: 0, y: 0 });
+  assert.deepEqual(frameAt(9, 36, 36), { x: 324, y: 0 });
+  assert.deepEqual(frameAt(10, 36, 30), { x: 0, y: 30 });
+  assert.deepEqual(frameAt(39, 40, 30), { x: 360, y: 90 });
+});
+
+test("rebasing keeps the clockwise order and wraps", () => {
+  const order = Array.from({ length: FRAMES }, (_, i) => rebasedFrom(i, 10));
+  assert.equal(order[0], 10);
+  assert.equal(order[29], 39);
+  assert.equal(order[30], 0);
+  assert.deepEqual([...order].sort((a, b) => a - b), Array.from({ length: FRAMES }, (_, i) => i));
+  assert.equal(rebasedFrom(5, 0), 5);
+});
+
+test("frames turn 9 degrees clockwise, a full turn over 40", () => {
+  assert.equal(frameDegrees(0), 0);
+  assert.equal(frameDegrees(10), 90);
+  assert.equal(frameDegrees(FRAMES), 360);
+});
+
+test("frame size from radius, within limits", () => {
+  assert.equal(frameForRadius(14), 28);
+  assert.equal(frameForRadius(28), 56);
+  assert.equal(frameForRadius(2), 8);
+  assert.equal(frameForRadius(900), 1024);
+});
+
+test("next free sheet id", () => {
+  assert.equal(nextSheetId([]), 1);
+  assert.equal(nextSheetId([{ id: 1 }, { id: 3 }]), 2);
+});
+
+test("sheet problems: ids, duplicates, assets", () => {
+  const paths = ["assets/ship-1.png", "assets/a.bmp"];
+  assert.deepEqual(sheetProblems([{ id: 1, asset: "assets/ship-1.png" }], paths), []);
+  const msgs = (s) => sheetProblems(s, paths).map((p) => p.message);
+  assert.match(msgs([{ id: 0, asset: "assets/ship-1.png" }])[0], /1 to 65535/);
+  assert.match(msgs([{ id: "1; evil = true", asset: "assets/ship-1.png" }])[0], /1 to 65535/);
+  assert.match(msgs([{ id: 1.5, asset: "assets/ship-1.png" }])[0], /1 to 65535/);
+  assert.match(msgs([{ id: 1, asset: "assets/ship-1.png" }, { id: 1, asset: "assets/ship-1.png" }])[0], /used twice/);
+  assert.match(msgs([{ id: 2, asset: "assets/a.bmp" }])[0], /PNG under assets/);
+  assert.match(msgs([{ id: 2, asset: "sounds/x.png" }])[0], /PNG under assets/);
+  assert.match(msgs([{ id: 2, asset: "assets/gone.png" }])[0], /not in the pack/);
+});
+
+test("buildPack writes a sheet into the manifest and refuses a bad one", async () => {
+  const meta = { pack_id: "test.ship", version: "1.0.0", name: "Ship", description: "A ship.", authors: [] };
+  const sheet = png(360, 144, () => [0, 200, 200, 255]);
+  const ok = await buildPack({ meta, files: [{ path: "assets/ship-7.png", data: sheet }], sheets: [{ id: 7, asset: "assets/ship-7.png" }] });
+  assert.ok(ok.ok, JSON.stringify(ok.problems));
+  assert.match(ok.manifest, /\[\[ship_sheet\]\]\nid = 7\nasset = "assets\/ship-7.png"/);
+  const bad = await buildPack({ meta, files: [], sheets: [{ id: 7, asset: "assets/ship-7.png" }] });
+  assert.deepEqual(bad.problems.map((p) => p.code), ["bad_ship_sheet"]);
+});
+
+test("the manifest writer only ever sees checked ids", () => {
+  assert.doesNotThrow(() => writeManifest({ pack_id: "a", version: "1.0.0", name: "a", description: "a" }, [], [{ id: 1, asset: "assets/a.png" }]));
+});

@@ -2,6 +2,7 @@
 // checks: node tests/create/make_pack.mjs out.zip [stored]
 import { writeFile } from "node:fs/promises";
 import { buildPack } from "../../static/create/core.js";
+import { png } from "./png.mjs";
 
 const enc = new TextEncoder();
 const [out, mode] = process.argv.slice(2);
@@ -23,7 +24,15 @@ const res = await buildPack({
     { path: "scripts/main.lua", data: enc.encode("function on_load()\n  print('fixture')\nend\n".repeat(20)) },
     { path: "sounds/tone.wav", data: wav },
     { path: "assets/notes.txt", data: enc.encode("x") },
+    // A 10x4 sheet of 36-pixel frames: a wedge per frame, turned 9 degrees each.
+    { path: "assets/ship-1.png", data: png(360, 144, (x, y) => {
+      const n = Math.floor(y / 36) * 10 + Math.floor(x / 36);
+      const dx = (x % 36) - 17.5, dy = (y % 36) - 17.5, a = (n * 9 * Math.PI) / 180;
+      const u = dx * Math.cos(a) + dy * Math.sin(a), v = -dx * Math.sin(a) + dy * Math.cos(a);
+      return v > -14 && v < 12 && Math.abs(u) < (v + 14) / 3 ? [90, 220, 210, 255] : [0, 0, 0, 0];
+    }) },
   ],
+  sheets: [{ id: 1, asset: "assets/ship-1.png" }],
 }, mode === "stored" ? { deflate: async () => null } : {});
 if (!res.ok) { console.error(JSON.stringify(res.problems)); process.exit(1); }
 await writeFile(out, res.zip);
