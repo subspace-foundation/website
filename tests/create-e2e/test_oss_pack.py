@@ -1,0 +1,82 @@
+"""The pack creator's zips put to oss-pack's own validator, the client's pack checks.
+
+Packs come from make_packs.mjs (the creator's modules, run in node). Every good pack must pass
+`oss-pack validate`; every broken one must fail it with the same message the creator gives.
+Set OSS_PACK to the oss-pack binary (CI builds it from oss-client at the pinned revision):
+
+    OSS_PACK=path/to/oss-pack python3 -m unittest discover -s tests/create-e2e -v
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+sys.path.insert(0, str(ROOT))
+import build  # noqa: E402
+
+NODE = shutil.which("node")
+OSS_PACK = os.environ.get("OSS_PACK")
+
+
+@unittest.skipUnless(NODE and OSS_PACK, "needs node and OSS_PACK (the oss-pack binary)")
+class OssPackAcceptsCreatorPacks(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.out = Path(cls.tmp.name)
+        res = subprocess.run([NODE, str(HERE / "make_packs.mjs"), str(cls.out)], cwd=ROOT,
+                             check=True, capture_output=True, text=True)
+        cls.summary = json.loads(res.stdout)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def validate(self, path):
+        return subprocess.run([OSS_PACK, "validate", str(path)], capture_output=True, text=True)
+
+    def test_every_kind_is_made(self):
+        self.assertEqual(set(self.summary["good"]), {"blank", "script", "sound", "sheet", "everything"})
+        self.assertGreaterEqual(len(self.summary["bad"]), 6)
+
+    def test_good_packs_pass(self):
+        for name, info in self.summary["good"].items():
+            with self.subTest(pack=name):
+                path = self.out / "good" / f"{name}.zip"
+                res = self.validate(path)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn(f"valid pack e2e.{name} 1.0.0", res.stdout)
+                self.assertIn(f"{info['files']} file(s)", res.stdout)
+                self.assertIn(info["sha256"], res.stdout)  # oss-pack's identity is the creator's
+                self.assertEqual(build.read_pack(path).sha256, info["sha256"])
+
+    def test_sheet_is_read(self):
+        res = self.validate(self.out / "good" / "sheet.zip")
+        self.assertIn("ship sheet id 7", res.stdout + res.stderr)
+
+    def test_broken_packs_fail_with_the_creators_message(self):
+        for name, info in self.summary["bad"].items():
+            with self.subTest(pack=name):
+                res = self.validate(self.out / "bad" / f"{name}.zip")
+                self.assertNotEqual(res.returncode, 0, f"oss-pack accepted {name}: {res.stdout}")
+                if info["message"]:
+                    self.assertIn(info["message"], res.stderr)
+
+    def test_bad_hash_fails_everywhere(self):
+        # The creator hashes what it zips, so it can't write this pack; the site's own reader
+        # (what the Packs page uses) and oss-pack both refuse it.
+        path = self.out / "bad" / "bad-hash.zip"
+        self.assertIn("does not match its hash in [files]", self.validate(path).stderr)
+        with self.assertRaises(build.PackError):
+            build.read_pack(path)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -26,6 +26,47 @@ jobs:
         run: node --test 'tests/create/*.test.mjs'
       - name: Unit tests (Python; includes creator zips read back by zipfile)
         run: python -m unittest discover -s tests -v
+      # The creator's zips put to oss-pack's own validator, built from oss-client at the
+      # revision sources.toml pins (and oss-core at the commit that revision names), with
+      # oss-client's pinned toolchain. The build is cached per revision.
+      - name: oss-pack pins
+        id: pins
+        run: |
+          rev="$(python -c 'import tomllib; print(next(s["rev"] for s in tomllib.load(open("sources.toml","rb"))["pack_source"] if s["repo"].endswith("/oss-client")))')"
+          echo "client=${rev}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: subspace-foundation/oss-client
+          ref: ${{ steps.pins.outputs.client }}
+          path: _deps/oss-client
+      - name: oss-core and toolchain pins
+        id: core
+        run: |
+          core="$(grep -v '^#' _deps/oss-client/oss-core.rev | head -n 1 | tr -d '[:space:]')"
+          [[ "$core" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad oss-core.rev '${core}'"; exit 1; }
+          rust="$(sed -n 's/^  RUST_PINNED: "\(.*\)"$/\1/p' _deps/oss-client/.github/workflows/ci.yml)"
+          [ -n "$rust" ] || { echo "::error::no RUST_PINNED in oss-client's ci.yml"; exit 1; }
+          echo "rev=${core}" >> "$GITHUB_OUTPUT"
+          echo "rust=${rust}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: subspace-foundation/oss-core
+          ref: ${{ steps.core.outputs.rev }}
+          path: _deps/oss-core
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ steps.core.outputs.rust }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: _deps/oss-client
+          key: oss-pack-${{ steps.pins.outputs.client }}-${{ steps.core.outputs.rev }}
+      - name: Build oss-pack
+        working-directory: _deps/oss-client
+        run: cargo build --release --locked -p oss-pack
+      - name: The creator's packs against oss-pack validate
+        env:
+          OSS_PACK: ${{ github.workspace }}/_deps/oss-client/target/release/oss-pack
+        run: python -m unittest discover -s tests/create-e2e -v
       - name: Build the site from the pinned pack sources
         run: python build.py
       - name: Upload the built site

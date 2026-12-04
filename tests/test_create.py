@@ -59,9 +59,6 @@ class CreatorZip(unittest.TestCase):
         self.check(*self.make("stored"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 @unittest.skipUnless(NODE, "node is not installed")
 class CreatorTones(unittest.TestCase):
@@ -86,3 +83,7 @@ class CreatorTones(unittest.TestCase):
                 self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate()), (1, 1, 22050), name)
                 self.assertGreater(w.getnframes(), 1000, name)
                 self.assertEqual(len(w.readframes(w.getnframes())), w.getnframes(), name)
+
+
+if __name__ == "__main__":
+    unittest.main()
