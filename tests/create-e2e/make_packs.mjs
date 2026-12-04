@@ -1,0 +1,112 @@
+// Makes packs with the pack creator's own modules (no browser), for oss-pack to check:
+//   node tests/create-e2e/make_packs.mjs <out-dir>
+// writes <out-dir>/good/*.zip (packs the creator builds) and <out-dir>/bad/*.zip (broken packs,
+// written past the creator's checks), and prints a JSON summary. Every bad pack is also put to
+// the creator's own checks here, and the script fails if those would have let it through.
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { buildPack, sha256Hex } from "../../static/create/core.js";
+import { writeManifest, LIMITS } from "../../static/create/manifest.js";
+import { writeZip } from "../../static/create/zip.js";
+import { TONES, wavBytes, soundPath } from "../../static/create/sounds.js";
+import { png } from "../create/png.mjs";
+
+const enc = new TextEncoder();
+const out = process.argv[2];
+if (!out) { console.error("usage: make_packs.mjs <out-dir>"); process.exit(2); }
+
+const meta = (id, extra = {}) => ({
+  pack_id: `e2e.${id}`, version: "1.0.0", name: `E2E ${id}`, description: `The creator's ${id} pack.`,
+  authors: ["Open SubSpace contributors"], license: "MIT", homepage: "", ...extra,
+});
+
+const script = { path: "scripts/main.lua", data: enc.encode("function on_load()\n  oss.sound('sounds/chime.wav')\nend\n") };
+const sound = { path: soundPath("chime"), data: wavBytes(TONES.chime.make()) };
+// A 10x4 sheet of 32-pixel frames, a wedge turned 9 degrees per frame.
+const sheetPng = png(320, 128, (x, y) => {
+  const n = Math.floor(y / 32) * 10 + Math.floor(x / 32);
+  const dx = (x % 32) - 15.5, dy = (y % 32) - 15.5, a = (n * 9 * Math.PI) / 180;
+  const u = dx * Math.cos(a) + dy * Math.sin(a), v = -dx * Math.sin(a) + dy * Math.cos(a);
+  return v > -12 && v < 10 && Math.abs(u) < (v + 12) / 3 ? [230, 180, 60, 255] : [0, 0, 0, 0];
+});
+const sheet = { path: "assets/ship-7.png", data: sheetPng };
+
+const GOOD = {
+  blank: { files: [], sheets: [] },
+  script: { files: [script], sheets: [] },
+  sound: { files: [script, sound], sheets: [] },
+  sheet: { files: [sheet], sheets: [{ id: 7, asset: sheet.path }] },
+  everything: {
+    files: [sheet, script, ...Object.keys(TONES).map((k) => ({ path: soundPath(k), data: wavBytes(TONES[k].make()) }))],
+    sheets: [{ id: 7, asset: sheet.path }],
+  },
+};
+
+// A zip with the creator's manifest writer and zip writer but none of its checks.
+async function rawPack(m, files, sheets = [], hashOf = (f) => f.data) {
+  const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : 1));
+  const hashes = [];
+  for (const f of sorted) hashes.push([f.path, await sha256Hex(hashOf(f))]);
+  return writeZip([{ path: "manifest.toml", data: enc.encode(writeManifest(m, hashes, sheets)) }, ...sorted]);
+}
+
+// Each broken pack, and the creator check that refuses it (a problem code from buildPack).
+const BAD = {
+  // A file whose bytes don't match its [files] hash.
+  "bad-hash": {
+    code: null, // the creator hashes what it zips, so it can't write this one: see below
+    zip: () => rawPack(meta("bad-hash"), [script], [], () => enc.encode("something else")),
+  },
+  "script-over-limit": {
+    code: "script_too_large",
+    input: () => ({ meta: meta("big"), files: [{ path: "scripts/main.lua", data: enc.encode("-- " + "x".repeat(LIMITS.script)) }] }),
+  },
+  "bad-path": {
+    code: "unsafe_path",
+    input: () => ({ meta: meta("bad-path"), files: [{ path: "scripts/Main.lua", data: script.data }] }),
+  },
+  "wrong-folder": {
+    code: "unexpected_path",
+    input: () => ({ meta: meta("wrong-folder"), files: [{ path: "music/theme.wav", data: sound.data }] }),
+  },
+  "too-many-files": {
+    code: "too_many_files",
+    input: () => ({ meta: meta("many"), files: Array.from({ length: LIMITS.files }, (_, i) => ({ path: `assets/n${String(i).padStart(3, "0")}.txt`, data: enc.encode(String(i)) })) }),
+  },
+  "bad-version": {
+    code: "invalid_version",
+    input: () => ({ meta: meta("bad-version", { version: "1.0" }), files: [script] }),
+  },
+};
+
+await mkdir(join(out, "good"), { recursive: true });
+await mkdir(join(out, "bad"), { recursive: true });
+const summary = { good: {}, bad: {} };
+
+for (const [name, { files, sheets }] of Object.entries(GOOD)) {
+  const r = await buildPack({ meta: meta(name), files, sheets });
+  if (!r.ok) { console.error(`the creator refused the ${name} pack: ${JSON.stringify(r.problems)}`); process.exit(1); }
+  await writeFile(join(out, "good", `${name}.zip`), r.zip);
+  summary.good[name] = { sha256: r.sha256, files: files.length };
+}
+
+for (const [name, bad] of Object.entries(BAD)) {
+  let zip;
+  if (bad.input) {
+    const { meta: m, files } = bad.input();
+    const r = await buildPack({ meta: m, files, sheets: [] });
+    const codes = r.ok ? [] : r.problems.map((p) => p.code);
+    if (!codes.includes(bad.code)) {
+      console.error(`the creator should refuse ${name} with ${bad.code}, got ${r.ok ? "a pack" : codes.join(", ")}`);
+      process.exit(1);
+    }
+    zip = await rawPack(m, files);
+    // The spec gives the exact message; oss-pack should say the same.
+    summary.bad[name] = { code: bad.code, message: r.problems.find((p) => p.code === bad.code).message };
+  } else {
+    zip = await bad.zip();
+    summary.bad[name] = { code: null, message: null };
+  }
+  await writeFile(join(out, "bad", `${name}.zip`), zip);
+}
+console.log(JSON.stringify(summary, null, 2));

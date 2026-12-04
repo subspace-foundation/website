@@ -29,6 +29,11 @@ that follow the client's decoder, playback, and generated tones) and
 `sources.toml`). Tests: `node --test 'tests/create/*.test.mjs'` (node 22+),
 and `tests/test_create.py` reads a creator-made zip back with Python's `zipfile` and the site's
 own pack checks.
+`tests/create-e2e/` puts the creator's packs to oss-pack itself: `make_packs.mjs` builds a blank
+pack and packs with a script, a sound and a ship sheet (and broken ones the creator refuses),
+and `test_oss_pack.py` runs `oss-pack validate` on each. CI builds oss-pack from oss-client at
+the pinned revision; locally, `OSS_PACK=path/to/oss-pack python3 -m unittest discover -s
+tests/create-e2e`.
 
 ## How the pack list is made
 
