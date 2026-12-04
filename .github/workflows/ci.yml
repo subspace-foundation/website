@@ -19,7 +19,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Unit tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Pack creator tests (node)
+        run: node --test 'tests/create/*.test.mjs'
+      - name: Unit tests (Python; includes creator zips read back by zipfile)
         run: python -m unittest discover -s tests -v
       - name: Build the site from the pinned pack sources
         run: python build.py

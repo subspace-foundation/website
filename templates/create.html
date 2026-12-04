@@ -1,0 +1,80 @@
+<h1>Create a pack</h1>
+<p class="lede">Fill in the details, add files, and build the zip, all in your browser: nothing is
+uploaded. The pack is checked against the pack format as you go. Test it with
+<code>oss-pack validate</code> and a local zone before offering it; <a href="/docs/">Docs</a> has the guides.</p>
+
+<div class="creator">
+  <section class="panel">
+    <h2>Details</h2>
+    <div class="fields">
+      <label for="f-name">Name <span class="req">required</span></label>
+      <input id="f-name" maxlength="64" autocomplete="off" placeholder="Kill Counter">
+      <p class="fieldmsg" id="m-name"></p>
+
+      <label for="f-pack_id">Pack id <span class="req">required</span></label>
+      <input id="f-pack_id" maxlength="64" autocomplete="off" spellcheck="false" placeholder="myzone.kill-counter">
+      <p class="hint">Lowercase letters, digits, ".", "_" and "-". Prefix it with your zone or name so it stays unique.</p>
+      <p class="fieldmsg" id="m-pack_id"></p>
+
+      <label for="f-version">Version <span class="req">required</span></label>
+      <input id="f-version" value="0.1.0" autocomplete="off" spellcheck="false">
+      <p class="hint">Raise it for every change you publish: a zone names a pack by its exact bytes.</p>
+      <p class="fieldmsg" id="m-version"></p>
+
+      <label for="f-description">Description <span class="req">required</span></label>
+      <textarea id="f-description" rows="3" maxlength="280" placeholder="What the pack does, in a sentence or two."></textarea>
+      <p class="fieldmsg" id="m-description"></p>
+
+      <label for="f-authors">Authors</label>
+      <input id="f-authors" autocomplete="off" placeholder="Separate several with commas">
+      <p class="fieldmsg" id="m-authors"></p>
+
+      <label for="f-license">Licence</label>
+      <input id="f-license" maxlength="64" autocomplete="off" spellcheck="false" placeholder="MIT">
+      <p class="hint">An SPDX id such as MIT or GPL-2.0-or-later.</p>
+      <p class="fieldmsg" id="m-license"></p>
+
+      <label for="f-homepage">Homepage</label>
+      <input id="f-homepage" maxlength="256" autocomplete="off" spellcheck="false" placeholder="https://">
+      <p class="fieldmsg" id="m-homepage"></p>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Files <span id="filecount" class="muted"></span></h2>
+    <div class="row">
+      <select id="template" aria-label="Template"></select>
+      <button type="button" id="use-template" disabled>Start from template</button>
+    </div>
+    <table class="filelist">
+      <thead><tr><th>Path</th><th>Size</th><th></th></tr></thead>
+      <tbody id="files"></tbody>
+    </table>
+    <div class="row">
+      <label for="folder">Add to</label>
+      <select id="folder">
+        <option value="scripts">scripts/ (.lua)</option>
+        <option value="sounds">sounds/ (.wav, .wa2)</option>
+        <option value="assets">assets/ (images, data)</option>
+      </select>
+      <label class="button-like">Add files<input type="file" id="add" multiple hidden></label>
+    </div>
+    <p class="hint"><code>scripts/main.lua</code> is the script that runs when the pack loads. File names are
+    made lowercase, with spaces turned into "-".</p>
+  </section>
+</div>
+
+<section class="panel build">
+  <button type="button" class="button" id="build">Build pack</button>
+  <p id="msg" class="msg" role="status"></p>
+  <div id="result" hidden>
+    <p><a id="download" class="button" href="/create/">Download</a></p>
+    <dl>
+      <dt>Identity (SHA-256)</dt><dd><code class="hash" id="r-sha"></code></dd>
+      <dt>Size</dt><dd id="r-size"></dd>
+    </dl>
+    <details><summary>manifest.toml</summary><pre id="r-manifest"></pre></details>
+  </div>
+</section>
+
+<script type="module" src="/static/create/page.js"></script>

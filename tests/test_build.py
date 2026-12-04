@@ -147,7 +147,8 @@ class Build(unittest.TestCase):
     def test_pages_and_download(self):
         packs = self.run_build()
         self.assertEqual([p.pack_id for p in packs], ["test.hello"])
-        for page in ("index.html", "packs/index.html", "docs/index.html", "404.html",
+        for page in ("index.html", "packs/index.html", "docs/index.html", "404.html", "create/index.html",
+                     "create/templates.json",
                      "static/site.css", "packs/files/test.hello-1.2.3.zip"):
             self.assertTrue((self.out / page).exists(), page)
         self.assertEqual((self.out / "packs/files/test.hello-1.2.3.zip").read_bytes(),
@@ -171,7 +172,10 @@ class Build(unittest.TestCase):
         for page in self.out.rglob("*.html"):
             text = page.read_text()
             self.assertNotRegex(text, r'(?:src|href)="https?://[^"]*\.(?:css|js|woff2?)"', page.name)
-            self.assertNotIn("<script", text, page.name)
+            if page.parent.name != "create":
+                self.assertNotIn("<script", text, page.name)
+            for src in __import__("re").findall(r'<script[^>]*src="([^"]+)"', text):
+                self.assertTrue(src.startswith("/static/"), src)
 
     def test_bad_pack_stops_build(self):
         z = self.src / "examples/bad.zip"

@@ -9,3 +9,5 @@ rev = "71f3c8d26c58359a35f51b6a758d623c62740baf"
 path = "examples"
 # Optional: a README whose "- **Pack name**: text" bullets describe each pack.
 readme = "examples/README.md"
+# Optional: a folder of pack templates (one folder each) the pack creator starts from.
+templates = "crates/oss-pack/templates"

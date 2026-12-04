@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Marks static/create/*.js as ES modules for node tests; the site has no npm dependencies."
+}

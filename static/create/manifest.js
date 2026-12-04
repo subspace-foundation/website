@@ -1,0 +1,126 @@
+// Pack manifests: the spec's field and path rules (pack-format page), with its exact messages,
+// and a TOML writer for the fields the creator sets. Pure functions, used by the page and tests.
+
+export const API_VERSION = 1; // the script API the creator writes packs for
+export const LIMITS = {
+  zip: 4194304, // too_large
+  unpacked: 16777216, // too_large_unpacked
+  files: 256, // too_many_files, counting manifest.toml
+  script: 262144, // script_too_large
+  path: 128,
+};
+
+const PACK_ID = /^[a-z0-9._-]{1,64}$/;
+const VERSION_PART = /^(0|[1-9][0-9]*)$/;
+const COMPONENT = /^[a-z0-9._-]+$/;
+const TYPES = {
+  scripts: ["lua"],
+  sounds: ["wav", "wa2"],
+  assets: ["png", "bmp", "bm2", "wav", "wa2", "json", "txt"],
+};
+
+const chars = (s) => [...s].length; // the spec counts Unicode characters
+const problem = (code, where, message) => ({ code, where, message });
+
+export function validVersion(v) {
+  const parts = v.split(".");
+  return parts.length === 3 && parts.every((p) => VERSION_PART.test(p) && Number(p) <= 65535);
+}
+
+/**
+ * Every problem with the creator's fields, in the spec's field order. `meta` has pack_id,
+ * version, name, description, authors (array), and optionally license and homepage ("" = unset).
+ */
+export function fieldProblems(meta) {
+  const out = [];
+  const text = (f, v, lo, hi, required) => {
+    if (v === "" || v == null) {
+      if (required) out.push(problem("missing_field", f, `manifest.toml is missing the required field "${f}".`));
+      return;
+    }
+    if (chars(v) < lo || chars(v) > hi) out.push(problem("bad_length", f, `${f} must be ${lo} to ${hi} characters long.`));
+  };
+  if (!meta.pack_id) out.push(problem("missing_field", "pack_id", 'manifest.toml is missing the required field "pack_id".'));
+  else if (!PACK_ID.test(meta.pack_id))
+    out.push(problem("invalid_pack_id", "pack_id",
+      `pack_id "${meta.pack_id}" is not a valid pack id: use lowercase letters, digits, ".", "_" or "-" (at most 64).`));
+  if (!meta.version) out.push(problem("missing_field", "version", 'manifest.toml is missing the required field "version".'));
+  else if (!validVersion(meta.version))
+    out.push(problem("invalid_version", "version",
+      `version "${meta.version}" is not a version like "1.0.0" (each part at most 65535).`));
+  text("name", meta.name, 1, 64, true);
+  text("description", meta.description, 1, 280, true);
+  const authors = meta.authors || [];
+  if (authors.length > 16) out.push(problem("too_many", "authors", "authors may list at most 16 entries."));
+  if (authors.some((a) => chars(a) < 1 || chars(a) > 64))
+    out.push(problem("bad_length", "authors", "each of authors must be 1 to 64 characters long."));
+  text("license", meta.license, 1, 64, false);
+  if (meta.homepage) {
+    if (chars(meta.homepage) > 256) out.push(problem("bad_length", "homepage", "homepage must be 1 to 256 characters long."));
+    else if (!/^https?:\/\//.test(meta.homepage))
+      out.push(problem("bad_homepage", "homepage", "homepage must be a web address starting with https:// or http://."));
+  }
+  return out;
+}
+
+/** The spec's problem with one pack path, or null. Directory entries are never written. */
+export function pathProblem(p) {
+  const comps = p.split("/");
+  if (new TextEncoder().encode(p).length > LIMITS.path || comps.some((c) => !COMPONENT.test(c) || c === "." || c === ".."))
+    return problem("unsafe_path", p,
+      `${p} is not a valid pack path: use relative paths with "/" and only lowercase letters, digits, ".", "_" and "-".`);
+  if (p === "manifest.toml") return null;
+  const top = comps[0];
+  if (comps.length < 2 || !(top in TYPES))
+    return problem("unexpected_path", p, `${p} is outside manifest.toml, scripts/, assets/ and sounds/.`);
+  const name = comps[comps.length - 1];
+  const dot = name.lastIndexOf(".");
+  const ext = dot < 0 ? "" : name.slice(dot + 1);
+  if (!TYPES[top].includes(ext)) return problem("file_type", p, `${p} has a file type packs may not contain.`);
+  return null;
+}
+
+/** A file name made safe for a pack path: lower case, spaces to "-", other characters dropped. */
+export function safeName(name) {
+  const s = name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9._-]/g, "");
+  return s.replace(/^\.+/, "") || "file";
+}
+
+/** A TOML basic string. */
+export function tomlString(s) {
+  let out = '"';
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    if (ch === '"') out += '\\"';
+    else if (ch === "\\") out += "\\\\";
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\t") out += "\\t";
+    else if (ch === "\r") out += "\\r";
+    else if (c < 0x20 || c === 0x7f) out += "\\u" + c.toString(16).padStart(4, "0");
+    else out += ch;
+  }
+  return out + '"';
+}
+
+/**
+ * manifest.toml for `meta`, the `[[ship_sheet]]` tables in `sheets` ([{ id, asset }]) and the
+ * `[files]` table `files` ([[path, sha256], ...], already in byte order).
+ */
+export function writeManifest(meta, files, sheets = []) {
+  const lines = [
+    "# Made with the Open SubSpace pack creator. Every field is described on the",
+    "# pack-format page of the extension spec; `oss-pack validate` checks them all.",
+    `pack_id = ${tomlString(meta.pack_id)}`,
+    `version = ${tomlString(meta.version)}`,
+    `api_version = ${API_VERSION}`,
+    `name = ${tomlString(meta.name)}`,
+    `description = ${tomlString(meta.description)}`,
+    `authors = [${(meta.authors || []).map(tomlString).join(", ")}]`,
+  ];
+  if (meta.license) lines.push(`license = ${tomlString(meta.license)}`);
+  if (meta.homepage) lines.push(`homepage = ${tomlString(meta.homepage)}`);
+  for (const s of sheets) lines.push("", "[[ship_sheet]]", `id = ${s.id}`, `asset = ${tomlString(s.asset)}`);
+  lines.push("", "[files]");
+  for (const [p, h] of files) lines.push(`${tomlString(p)} = ${tomlString(h)}`);
+  return lines.join("\n") + "\n";
+}
