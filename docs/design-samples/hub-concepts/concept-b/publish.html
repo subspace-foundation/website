@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Publish a pack · Hub · Open SubSpace</title>
+<meta name="description" content="Upload a pack zip, watch the checks run, publish a version.">
+<meta name="theme-color" content="#05060A">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Schibsted+Grotesk:wght@700;800;900&amp;display=swap">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-head">
+  <div class="wrap head-in">
+    <a class="wordmark" href="index.html">Open SubSpace</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav id="nav" class="nav" aria-label="Main">
+      <a href="hub.html" aria-current="page">Hub</a><a href="create.html">Create</a><a href="docs.html">Docs</a>
+      <a class="nav-quiet" href="https://github.com/subspace-foundation">GitHub</a>
+      <a class="btn btn-ghost btn-sm is-disabled" href="#" aria-disabled="true" title="Author accounts are coming">Sign in</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <div class="page-head">
+    <div><h1>Publish a pack</h1><p class="sub">Drop a zip. It runs through the same checks as <code>oss-pack check</code> and the GitHub path, then you publish the version.</p></div>
+    <p class="as"><span class="av">N</span>Publishing as <b>nova</b></p>
+  </div>
+  <div class="steps" aria-label="Progress">
+    <div class="step on"><span class="b">1</span><span class="t">Drop</span></div>
+    <div class="step-line"><i></i></div>
+    <div class="step"><span class="b">2</span><span class="t">Check</span></div>
+    <div class="step-line"><i></i></div>
+    <div class="step"><span class="b">3</span><span class="t">Publish</span></div>
+  </div>
+
+  <section class="pane" id="pane-drop" aria-label="Drop a zip">
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Drop your pack zip, or press Enter to choose a file">
+      <div>
+        <h2>Drop your pack zip</h2>
+        <p class="or"><label class="btn-text" for="zip">or choose a file</label><span aria-hidden="true">·</span><button type="button" class="btn-text" id="sample">use the sample zip</button><span aria-hidden="true">·</span><button type="button" class="btn-text" id="failing">try a failing zip</button></p>
+        <input class="drop-file" type="file" id="zip" accept=".zip,application/zip" tabindex="-1">
+      </div>
+      <ul class="need" aria-label="What the zip needs">
+        <li><b>manifest.toml</b><span>name, pack id, version, API version</span></li>
+        <li><b>Up to 4 MiB</b><span>16 MiB unpacked, 256 files</span></li>
+        <li><b>File types</b><span>.lua scripts, .wav sounds, images</span></li>
+      </ul>
+    </div>
+    <div class="alt">
+      <p><b>Coming from Create?</b> Your build is already loaded when you choose Publish there.</p>
+      <p><b>Prefer GitHub?</b> Connect a repo later and releases publish themselves. Same checks, same badge.</p>
+    </div>
+  </section>
+
+  <section class="pane" id="pane-run" hidden aria-label="Checks">
+    <div class="runbox">
+      <div class="run-stage">
+        <div class="stage">
+          <canvas id="run-canvas" role="img" aria-label="Flag Timer running in the game view"></canvas>
+          <div class="placeholder" id="ph"><div><span class="spin"></span><p id="ph-text">The preview appears when the headless run passes.</p></div></div>
+        </div>
+        <p class="run-file" id="run-file"></p>
+      </div>
+      <div class="run-side">
+        <h2 id="run-id">nova.flag-timer 1.3.0</h2>
+        <p class="report-head">Against API 1 · same checks as <code>oss-pack check</code></p>
+        <div class="report" id="run-checks" aria-live="polite"></div>
+        <p class="verdict" id="verdict" role="status"></p>
+        <button type="button" class="btn btn-ghost" id="again" hidden>Drop another zip</button>
+      </div>
+    </div>
+
+    <section class="summary" id="summary" hidden aria-labelledby="s-name">
+      <div>
+        <h2 id="s-name">Flag Timer</h2>
+        <p class="id"><code>nova.flag-timer</code> · by nova</p>
+        <dl>
+          <dt>Version</dt><dd>1.3.0 <span class="report-link">· was 1.2.0</span></dd>
+          <dt>API</dt><dd>1</dd>
+          <dt>Size</dt><dd>4.3 KiB · 3 files</dd>
+          <dt>Hash</dt><dd class="hash"><code>7c41e0b2…a9d35f18</code><button type="button" class="copy" data-copy="7c41e0b29d6a1f5c3e8b04a7d2c9e61f08b35a4d7e2c19f6b0a83d5e4c7a9d35f18">Copy</button></dd>
+          <dt>Badge</dt><dd><span class="state state-ok"><svg viewBox="0 0 11 12" aria-hidden="true"><path d="M5.5 .6 10.2 2.3v3.4c0 2.9-2 4.9-4.7 5.8C2.8 10.6.8 8.6.8 5.7V2.3Z" fill="currentColor" opacity=".22"/><path d="M5.5 .6 10.2 2.3v3.4c0 2.9-2 4.9-4.7 5.8C2.8 10.6.8 8.6.8 5.7V2.3Z" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="m3.4 6 1.5 1.5 2.8-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>Verified · API 1</span></dd>
+        </dl>
+      </div>
+      <div>
+        <div class="field">
+          <label for="notes">Release notes</label>
+          <textarea id="notes" placeholder="What changed since 1.2.0, in a line or two">Times now count from the first touch, not the pickup. Third flag shown when the arena has one.</textarea>
+          <p class="hint">Zones see this before they move to the new version.</p>
+        </div>
+        <div class="pub">
+          <button type="button" class="btn btn-primary" id="publish" disabled>Publish 1.3.0</button>
+          <span class="note">Zones on 1.2.0 stay on it until they choose to update.</span>
+        </div>
+        <p class="published" id="published" hidden role="status">Published nova.flag-timer 1.3.0 (sample: nothing was uploaded).</p>
+      </div>
+    </section>
+  </section>
+</main>
+<footer class="site-foot">
+  <div class="wrap foot-in">
+    <div class="foot-top">
+      <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="https://github.com/subspace-foundation/oss-client">oss-client</a></li>
+      <li><a href="https://github.com/subspace-foundation/oss-server">oss-server</a></li>
+      <li><a href="https://github.com/subspace-foundation/oss-core">oss-core</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspace-extensions">subspace-extensions</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspaceserver-extensions">subspaceserver-extensions</a></li>
+      <li><a href="https://github.com/subspace-foundation/website">website</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a></li>
+    </ul>
+    <p class="sample"><span class="sample-tag">Sample data</span> Zones, accounts, uploads and invented packs are placeholders until the Hub's back end exists.</p>
+  </div>
+</footer>
+</body>
+</html>

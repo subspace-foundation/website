@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create a pack · Open SubSpace</title>
+<meta name="description" content="Open SubSpace: the open, extensible base for the classic multiplayer space shooter SubSpace.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="page-create">
+<a class="vh" href="#main">Skip to content</a>
+<header class="site-head">
+  <div class="wrap">
+    <a class="wordmark" href="index.html">Open SubSpace</a>
+    <button class="menu-btn" type="button" id="menu-btn" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav class="nav" id="nav" aria-label="Main">
+      <a href="hub.html">Hub</a><a href="create.html" aria-current="page">Create</a><a href="docs.html">Docs</a>
+      <a class="nav-quiet" href="https://github.com/subspace-foundation">GitHub</a>
+      <span class="signin"><a class="btn btn-2" href="#signin" aria-disabled="true" aria-describedby="signin-tip">Sign in</a><span class="tip" role="tooltip" id="signin-tip">Author accounts are coming</span></span>
+    </nav>
+  </div>
+</header>
+<main id="main">
+
+<div class="wrap">
+  <header class="page-head">
+    <h1>Create a pack</h1>
+    <p class="sub">Build a pack in your browser: nothing is uploaded. It is checked against the pack format as you go.</p>
+  </header>
+  <div class="toc-select"><label class="vh" for="toc-sel">Go to section</label>
+    <select id="toc-sel"><option value="s-details">1 Details</option><option value="s-files">2 Files</option><option value="s-scripts">3 Scripts</option><option value="s-sheets">4 Ship sheets</option><option value="s-sounds">5 Sounds</option><option value="s-build">6 Build</option></select>
+  </div>
+  <div class="creator">
+    <nav class="toc" aria-label="Sections">
+      <h2>Contents</h2>
+      <ol id="toc">
+        <li><a href="#s-details" class="on"><span class="tn">1</span>Details<span class="tstate bad" id="t-details">1</span></a></li>
+        <li><a href="#s-files"><span class="tn">2</span>Files<span class="tstate">3</span></a></li>
+        <li><a href="#s-scripts"><span class="tn">3</span>Scripts<span class="tstate ok">OK</span></a></li>
+        <li><a href="#s-sheets"><span class="tn">4</span>Ship sheets<span class="tstate">none</span></a></li>
+        <li><a href="#s-sounds"><span class="tn">5</span>Sounds<span class="tstate">2</span></a></li>
+        <li><a href="#s-build"><span class="tn">6</span>Build<span class="tstate"></span></a></li>
+      </ol>
+    </nav>
+    <div>
+      <section class="cs" id="s-details" aria-labelledby="h-details">
+        <h2 id="h-details"><span class="tn">1</span>Details</h2>
+        <p class="intro">What zone owners see on the Hub. The pack id and version name these exact bytes, so raise the version for every change you publish.</p>
+        <div class="fields">
+          <div class="fld"><label for="f-name">Name <span>required</span></label><input class="input" id="f-name" value="Kill Counter" maxlength="64" autocomplete="off"></div>
+          <div class="fld"><label for="f-id">Pack id <span>required</span></label><input class="input mono" id="f-id" value="nova.kill-counter" maxlength="64" spellcheck="false" autocomplete="off"><p class="hint">Lowercase letters, digits, “.”, “_” and “-”. Prefix it with your name.</p></div>
+          <div class="fld"><label for="f-ver">Version <span>required</span></label><input class="input mono" id="f-ver" value="0.1.0" spellcheck="false" autocomplete="off"></div>
+          <div class="fld"><label for="f-lic">Licence</label><input class="input mono" id="f-lic" value="MIT" spellcheck="false" autocomplete="off"><p class="hint">An SPDX id such as MIT or GPL-2.0-or-later.</p></div>
+          <div class="fld span2 bad" id="fld-desc"><label for="f-desc">Description <span>required</span></label><textarea id="f-desc" rows="3" maxlength="280" placeholder="What the pack does, in a sentence or two." aria-describedby="m-desc"></textarea><p class="err" id="m-desc">Description is required: one or two sentences on what the pack does.</p></div>
+          <div class="fld"><label for="f-auth">Authors</label><input class="input" id="f-auth" value="nova" autocomplete="off"></div>
+          <div class="fld"><label for="f-home">Homepage</label><input class="input" id="f-home" placeholder="https://" spellcheck="false" autocomplete="off"></div>
+        </div>
+      </section>
+
+      <section class="cs files" id="s-files" aria-labelledby="h-files">
+        <h2 id="h-files"><span class="tn">2</span>Files</h2>
+        <p class="intro"><code>scripts/main.lua</code> runs when the pack loads. File names are made lowercase, with spaces turned into “-”.</p>
+        <table class="table">
+          <thead><tr><th>Path</th><th>Kind</th><th class="num">Size</th><th><span class="vh">Remove</span></th></tr></thead>
+          <tbody>
+            <tr><td>scripts/main.lua</td><td class="muted">Script</td><td class="num">1.1 KiB</td><td class="num"><button class="textbtn textbtn-muted" type="button">Remove</button></td></tr>
+            <tr><td>sounds/tick.wav</td><td class="muted">Sound</td><td class="num">4.6 KiB</td><td class="num"><button class="textbtn textbtn-muted" type="button">Remove</button></td></tr>
+            <tr><td>sounds/best.wav</td><td class="muted">Sound</td><td class="num">3.5 KiB</td><td class="num"><button class="textbtn textbtn-muted" type="button">Remove</button></td></tr>
+          </tbody>
+        </table>
+        <div class="row-actions"><button class="btn btn-2 btn-sm" type="button">Add files</button><button class="btn btn-2 btn-sm" type="button">Start from a template</button><span class="hint">manifest.toml is written for you.</span></div>
+      </section>
+
+      <section class="cs" id="s-scripts" aria-labelledby="h-scripts">
+        <h2 id="h-scripts"><span class="tn">3</span>Scripts</h2>
+        <p class="intro">Edit the pack's Lua here. Nothing runs in the page: try it with <code>oss-pack run</code> or in a local zone.</p>
+        <div class="ed-grid">
+          <div class="editor">
+            <div class="ed-bar"><b>scripts/main.lua</b><span>17 lines · 1.1 KiB</span></div>
+            <div class="ed-body"><div class="ed-gut" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17</div><pre class="ed-code" contenteditable="plaintext-only" spellcheck="false" aria-label="Script text" role="textbox" aria-multiline="true"><span class="tk-c">-- Kill Counter: counts your kills this session.</span>
+<span class="tk-k">local</span> kills <span class="tk-k">=</span> <span class="tk-n">0</span>
+<span class="tk-k">local</span> shown_until <span class="tk-k">=</span> <span class="tk-n">0</span>
+
+<span class="tk-k">function</span> <span class="tk-f">on_kill</span>(killer, killed, bounty)
+  <span class="tk-k">if</span> killer <span class="tk-k">==</span> oss.<span class="tk-f">me</span>() <span class="tk-k">then</span>
+    kills <span class="tk-k">=</span> kills <span class="tk-k">+</span> <span class="tk-n">1</span>
+    shown_until <span class="tk-k">=</span> oss.<span class="tk-f">time</span>() <span class="tk-k">+</span> <span class="tk-n">3000</span>
+    oss.<span class="tk-f">sound</span>(<span class="tk-s">"sounds/tick.wav"</span>)
+  <span class="tk-k">end</span>
+<span class="tk-k">end</span>
+
+<span class="tk-k">function</span> <span class="tk-f">on_draw</span>()
+  <span class="tk-k">if</span> oss.<span class="tk-f">time</span>() <span class="tk-k">&lt;</span> shown_until <span class="tk-k">then</span>
+    oss.<span class="tk-f">hud_text</span>(<span class="tk-n">12</span>, <span class="tk-n">40</span>, <span class="tk-s">"Kills: "</span> <span class="tk-k">..</span> kills)
+  <span class="tk-k">end</span>
+<span class="tk-k">end</span></pre></div>
+          </div>
+          <div class="api">
+            <h3>API 1</h3>
+            <label class="vh" for="api-q">Filter the API</label>
+            <input id="api-q" type="search" placeholder="Filter, e.g. kill or draw" autocomplete="off">
+            <ul id="api-list"><li><code>on_kill(killer, killed, bounty)</code><span>A player died. Hook.</span></li><li><code>on_chat(kind, from, text)</code><span>A chat line arrived. Hook.</span></li><li><code>on_draw()</code><span>Each frame, to draw on the HUD. Hook.</span></li><li><code>oss.hud_text(x, y, text)</code><span>Draw text on the HUD this frame.</span></li><li><code>oss.sound(path)</code><span>Play a sound from the pack.</span></li><li><code>oss.me()</code><span>Your player id.</span></li><li><code>oss.time()</code><span>Milliseconds since the arena loaded.</span></li><li><code>oss.players()</code><span>Players in the arena.</span></li><li><code>oss.commands()</code><span>The zone's commands, if it shares them.</span></li><li><code>oss.save(key, value)</code><span>Keep a value between sessions.</span></li></ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="cs" id="s-sheets" aria-labelledby="h-sheets">
+        <h2 id="h-sheets"><span class="tn">4</span>Ship sheets</h2>
+        <p class="intro">A sheet gives a ship new art: 40 rotation frames, 10 across and 4 down, frame 0 pointing up. A zone gives a ship the sheet with <code>SHIP_VISUAL</code>.</p>
+        <div class="sheet-grid">
+          <div class="well well-pad"><div class="well-label"><span>Preview · sheet 1</span><span>36 px frames</span></div><div class="sheet-cv"><canvas id="sheet-cv" role="img" aria-label="A ship sheet: 40 frames of a ship rotating clockwise."></canvas></div></div>
+          <div class="well well-pad spin-wrap"><div class="well-label"><span>In game</span></div><div class="spin-cv"><canvas id="spin-cv" role="img" aria-label="The ship from the sheet, turning as it would in game."></canvas></div></div>
+        </div>
+        <div class="row-actions"><button class="btn btn-2 btn-sm" type="button">Load a picture</button><span class="hint">A finished sheet, or one picture pointing up that is turned into 40 frames. Not in the pack until you add it.</span></div>
+      </section>
+
+      <section class="cs" id="s-sounds" aria-labelledby="h-sounds">
+        <h2 id="h-sounds"><span class="tn">5</span>Sounds</h2>
+        <p class="intro">WAV, PCM 8, 16 or 24 bit. A script plays one with <code>oss.sound("sounds/name.wav")</code>.</p>
+        <ul class="sounds">
+          <li><span class="mono">sounds/tick.wav</span><canvas class="wave" data-seed="3" data-f="880" aria-hidden="true"></canvas><span class="dur">0.12 s</span><button class="btn btn-2 btn-sm" type="button" data-play="880">Listen</button></li>
+          <li><span class="mono">sounds/best.wav</span><canvas class="wave" data-seed="7" data-f="660" aria-hidden="true"></canvas><span class="dur">0.30 s</span><button class="btn btn-2 btn-sm" type="button" data-play="660">Listen</button></li>
+        </ul>
+        <div class="row-actions"><button class="btn btn-2 btn-sm" type="button">Add WAV files</button><button class="btn btn-2 btn-sm" type="button">Make a tone</button></div>
+      </section>
+
+      <section class="cs" id="s-build" aria-labelledby="h-build">
+        <h2 id="h-build"><span class="tn">6</span>Build</h2>
+        <p class="intro">Builds the zip and its identity. Then download it, or hand it to the Hub to run the checks and publish.</p>
+        <div class="build-receipt">
+          <dl>
+            <dt>Pack</dt><dd class="mono" id="b-id">nova.kill-counter · 0.1.0 · API 1</dd>
+            <dt>Files</dt><dd>4 including manifest.toml</dd>
+            <dt>Size</dt><dd>9.2 KiB of 4 MiB</dd>
+            <dt>Identity</dt><dd id="b-hash" class="muted">Built when you press Build pack</dd>
+          </dl>
+          <div class="btns">
+            <button class="btn" type="button" id="build">Build pack</button>
+            <a class="btn btn-2" href="#s-build" id="dl" aria-disabled="true">Download zip</a>
+            <a class="btn btn-2" href="publish.html" id="to-hub" aria-disabled="true">Publish to the Hub</a>
+          </div>
+          <p class="status" id="b-status" role="status"></p>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+<div class="dock">
+  <div class="wrap">
+    <p class="prob" id="prob"><span class="dot" aria-hidden="true"></span><b id="prob-n">1 problem:</b> <a href="#f-desc" id="prob-link">Description is required</a></p>
+    <span class="meta">3 files · 9.2 KiB of 4 MiB</span>
+    <button class="btn" type="button" id="build-dock">Build pack</button>
+  </div>
+</div>
+
+</main>
+<footer class="site-foot">
+  <div class="wrap">
+    <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    <nav class="foot-links" aria-label="Code and spec"><a href="https://github.com/subspace-foundation/oss-client">oss-client</a><a href="https://github.com/subspace-foundation/oss-server">oss-server</a><a href="https://github.com/subspace-foundation/oss-core">oss-core</a><a href="https://github.com/subspace-foundation/subspace-extensions">subspace-extensions</a><a href="https://github.com/subspace-foundation/subspaceserver-extensions">subspaceserver-extensions</a><a href="https://github.com/subspace-foundation/website">website</a><a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a></nav>
+    
+  </div>
+</footer>
+<script src="site.js" defer></script>
+</body>
+</html>

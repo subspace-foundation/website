@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kill Streak · Pack Hub · Open SubSpace</title>
+<meta name="description" content="Open SubSpace: the open, extensible base for the classic multiplayer space shooter SubSpace.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="">
+<a class="vh" href="#main">Skip to content</a>
+<header class="site-head">
+  <div class="wrap">
+    <a class="wordmark" href="index.html">Open SubSpace</a>
+    <button class="menu-btn" type="button" id="menu-btn" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav class="nav" id="nav" aria-label="Main">
+      <a href="hub.html" aria-current="page">Hub</a><a href="create.html">Create</a><a href="docs.html">Docs</a>
+      <a class="nav-quiet" href="https://github.com/subspace-foundation">GitHub</a>
+      <span class="signin"><a class="btn btn-2" href="#signin" aria-disabled="true" aria-describedby="signin-tip">Sign in</a><span class="tip" role="tooltip" id="signin-tip">Author accounts are coming</span></span>
+    </nav>
+  </div>
+</header>
+<main id="main">
+
+<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="hub.html">Hub</a><span aria-hidden="true">/</span><span aria-current="page">Kill Streak</span></nav>
+  <div class="spec">
+    <div class="spec-main">
+      <header>
+        <h1>Kill Streak</h1>
+        <p class="oneline">Counts your kills without dying: a banner and a rising tone from the second in a row. Type <code>!streak</code> in chat to see the arena's streaks.</p>
+      </header>
+      <div>
+        <div class="well well-169" id="pack-well">
+          <canvas id="pack-cv" role="img" aria-label="Kill Streak running: a top-down arena where the player's ship, nova, scores kills in a row and the banner shows the streak."></canvas>
+        </div>
+        <div class="well-cap">
+          <button class="textbtn" type="button" id="tone"><svg class="ico " viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10"/></svg>Hear the tone</button>
+          <span>Live preview · the banner the pack draws, on a sample arena</span>
+        </div>
+      </div>
+
+      <section aria-labelledby="about-h">
+        <h2 id="about-h">About</h2>
+        <div class="prose">
+          <p>Counts kills without dying, from the <code>on_kill</code> hook alone. Your second, third and later kills in a row show a banner and play a rising tone (also made by <code>example-tones.py</code>), and ending someone's streak of three or more says so.</p>
+          <p>Anyone typing <code>!streak</code> in public or team chat shows the arena's current streaks for a few seconds (<code>on_chat</code>).</p>
+        </div>
+      </section>
+
+      <section aria-labelledby="zones-h">
+        <h2 id="zones-h">Used by 2 zones</h2>
+        <ul class="zones">
+          <li><b>Nebula Run</b><span><strong>34</strong> now · 61 peak this week</span></li>
+          <li><b>Night Shift</b><span><strong>9</strong> now · 22 peak this week</span></li>
+        </ul>
+        <p class="note">Zones are listed in order of players now. Every zone using the pack appears here the same way.</p>
+      </section>
+
+      <section aria-labelledby="ver-h">
+        <h2 id="ver-h">Versions</h2>
+        <div class="table-scroll"><table class="table">
+          <thead><tr><th>Version</th><th>Date</th><th>API</th><th class="num">Size</th><th>Hash</th><th>Notes</th></tr></thead>
+          <tbody><tr><td class="mono">1.0.0<span class=current-tag>latest</span></td><td>2026-12-02</td><td>1</td><td class="num">14.9 KiB</td><td><span class="hash"><code title="1de9a4d6f7a768d216b737a61fc520c9581c984effe1296f85ff3f9038393a7e">1de9a4d6…38393a7e</code><button class="copy" type="button" data-copy="1de9a4d6f7a768d216b737a61fc520c9581c984effe1296f85ff3f9038393a7e">Copy</button></span></td><td class="muted">First release</td></tr><tr><td class="mono">0.9.2</td><td>2026-11-24</td><td>1</td><td class="num">6.1 KiB</td><td><span class="hash"><code title="5f0c2b8e91d47a36c0e8b5f2d1a49c7e3b60f8a2d5c19e4b7a03f6d8c2e1b95a">5f0c2b8e…c2e1b95a</code><button class="copy" type="button" data-copy="5f0c2b8e91d47a36c0e8b5f2d1a49c7e3b60f8a2d5c19e4b7a03f6d8c2e1b95a">Copy</button></span></td><td class="muted">Tone rises from the second kill</td></tr><tr><td class="mono">0.9.0</td><td>2026-11-18</td><td>1</td><td class="num">5.8 KiB</td><td><span class="hash"><code title="b83e6d1a04f9c27e5b1d8a3f60c94e2b7d5a18f3c0e6b9d2a47f1c5e8b3d60a9">b83e6d1a…8b3d60a9</code><button class="copy" type="button" data-copy="b83e6d1a04f9c27e5b1d8a3f60c94e2b7d5a18f3c0e6b9d2a47f1c5e8b3d60a9">Copy</button></span></td><td class="muted"><code>!streak</code> command</td></tr></tbody>
+        </table></div>
+      </section>
+
+      <section aria-labelledby="checks" id="checks-sec">
+        <h2 id="checks">Checks</h2>
+        <p class="report-head">Checked 2026-12-02 against API 1 · same checks as <code>oss-pack check</code></p>
+        <div class="report"><details><summary><span class="r-n">1</span><span class="r-name">Manifest</span><span class="r-state r-pass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Passed</span><span class="r-msg">12 fields valid, API 1</span><svg class="ico ico-sm r-tw" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="r-detail"><p>pack_id <code>example.kill-streak</code>, version 1.0.0, api_version 1, licence GPL-2.0-or-later, 4 files listed.</p></div></details><details><summary><span class="r-n">2</span><span class="r-name">Files and hashes</span><span class="r-state r-pass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Passed</span><span class="r-msg">4 files, every SHA-256 matches</span><svg class="ico ico-sm r-tw" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="r-detail"><table><tr><td><code>manifest.toml</code></td><td>612 B</td><td><span class="hash"><code title="9c41d0e2a7b35f18c6e04d9a21b7f3e85a6c0d4b19e2f7a3c58d06b4e1a29f73">9c41d0e2…e1a29f73</code><button class="copy" type="button" data-copy="9c41d0e2a7b35f18c6e04d9a21b7f3e85a6c0d4b19e2f7a3c58d06b4e1a29f73">Copy</button></span></td></tr><tr><td><code>scripts/main.lua</code></td><td>5.2 KiB</td><td><span class="hash"><code title="4b7e19a0c3d6f28e51a9b04c7d2e6f81a3b5c9d0e4f7a2b6c8d1e5f9a0b3c7d2">4b7e19a0…a0b3c7d2</code><button class="copy" type="button" data-copy="4b7e19a0c3d6f28e51a9b04c7d2e6f81a3b5c9d0e4f7a2b6c8d1e5f9a0b3c7d2">Copy</button></span></td></tr><tr><td><code>sounds/streak2.wav</code></td><td>7.4 KiB</td><td><span class="hash"><code title="e2a81f6c09b4d37a5e1c8f20b6d94a73c1e5f8b2d0a6c4e9f3b7d1a5c8e2f064">e2a81f6c…c8e2f064</code><button class="copy" type="button" data-copy="e2a81f6c09b4d37a5e1c8f20b6d94a73c1e5f8b2d0a6c4e9f3b7d1a5c8e2f064">Copy</button></span></td></tr><tr><td><code>sounds/streak3.wav</code></td><td>7.4 KiB</td><td><span class="hash"><code title="71c3e9b5a2d08f4e6c1b7a39d5e20f8c4a6b1d9e3f5c7a02b8d4e6f1a3c9b5d7">71c3e9b5…a3c9b5d7</code><button class="copy" type="button" data-copy="71c3e9b5a2d08f4e6c1b7a39d5e20f8c4a6b1d9e3f5c7a02b8d4e6f1a3c9b5d7">Copy</button></span></td></tr><tr><td><code>sounds/streak4.wav</code></td><td>7.4 KiB</td><td><span class="hash"><code title="a09d3f7b1e5c2a84d6f0b9e3c7a15d2f8b4e6c0a9d3f1b7e5c2a8d4f6b0e9c3a">a09d3f7b…6b0e9c3a</code><button class="copy" type="button" data-copy="a09d3f7b1e5c2a84d6f0b9e3c7a15d2f8b4e6c0a9d3f1b7e5c2a8d4f6b0e9c3a">Copy</button></span></td></tr></table></div></details><details><summary><span class="r-n">3</span><span class="r-name">Content hash</span><span class="r-state r-pass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Passed</span><span class="r-msg"><code>1de9a4d6…38393a7e</code></span><svg class="ico ico-sm r-tw" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="r-detail"><p><span class="hash"><code title="1de9a4d6f7a768d216b737a61fc520c9581c984effe1296f85ff3f9038393a7e">1de9a4d6…38393a7e</code><button class="copy" type="button" data-copy="1de9a4d6f7a768d216b737a61fc520c9581c984effe1296f85ff3f9038393a7e">Copy</button></span> — what a zone pins. A different byte gives a different hash.</p></div></details><details><summary><span class="r-n">4</span><span class="r-name">Scripts (LuaLS, API 1 stubs)</span><span class="r-state r-pass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Passed</span><span class="r-msg">0 errors, 0 warnings</span><svg class="ico ico-sm r-tw" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="r-detail"><p>1 script checked: <code>scripts/main.lua</code>, 148 lines, hooks <code>on_kill</code> and <code>on_chat</code>.</p></div></details><details><summary><span class="r-n">5</span><span class="r-name">Headless run</span><span class="r-state r-pass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Passed</span><span class="r-msg">Loaded in 41 ms, 0 errors, within budget</span><svg class="ico ico-sm r-tw" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="r-detail"><p>Ran in <code>oss-pack run</code> with 200 simulated kills and 40 chat lines. Slowest hook: <code>on_kill</code>, 0.31 ms of its 2 ms budget.</p></div></details><details><summary><span class="r-n">6</span><span class="r-name">Limits</span><span class="r-state r-pass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Passed</span><span class="r-msg">14.9 KiB of 4 MiB, 4 of 256 files, types allowed</span><svg class="ico ico-sm r-tw" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="r-detail"><p>Zip 14.9 KiB of 4 MiB · unpacked 28.1 KiB of 16 MiB · 4 files of 256 · largest script 5.2 KiB of 256 KiB · types .lua, .wav.</p></div></details></div>
+      </section>
+    </div>
+
+    <aside class="margin" aria-label="Pack facts">
+      <div><a class="badge badge-ok" href="#checks" title="Passed every check for API 1. Not a review of quality."><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.8l8.6 3.2v6.3c0 5.4-3.7 9.4-8.6 11-4.9-1.6-8.6-5.6-8.6-11V5z"/><path d="M7.6 12.2l3 3 5.8-6" fill="none" stroke="#E3F2EA" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Verified · API 1</a></div>
+      <a class="btn" href="files/example.kill-streak-1.0.0.zip" download><svg class="ico " viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download zip</a>
+      <p class="later">Add to my zone and Fork arrive with zone accounts.</p>
+      <dl class="facts">
+        <div><dt>Version</dt><dd>1.0.0<span class="sub">2026-12-02</span></dd></div>
+        <div><dt>API</dt><dd>1 – 1</dd></div>
+        <div><dt>Size</dt><dd>14.9 KiB<span class="sub">28.1 KiB unpacked</span></dd></div>
+        <div><dt>Licence</dt><dd>GPL-2.0-or-later</dd></div>
+        <div class="wide"><dt>Hash</dt><dd><span class="hash"><code title="1de9a4d6f7a768d216b737a61fc520c9581c984effe1296f85ff3f9038393a7e">1de9a4d6…38393a7e</code><button class="copy" type="button" data-copy="1de9a4d6f7a768d216b737a61fc520c9581c984effe1296f85ff3f9038393a7e">Copy</button></span></dd></div>
+        <div class="wide"><dt>Pack id</dt><dd class="mono">example.kill-streak</dd></div>
+        <div class="wide"><dt>Author</dt><dd>Open SubSpace contributors</dd></div>
+      </dl>
+      <div class="margin-links">
+        <a class="link" href="https://github.com/subspace-foundation/oss-client/tree/71f3c8d26c58359a35f51b6a758d623c62740baf/examples/kill-streak">Source on GitHub <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16L16 8M9 8h7v7"/></svg></a>
+        <button class="textbtn textbtn-muted" type="button" id="report-btn"><svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4h10l-2 4 2 4H6"/></svg>Report this pack</button>
+        <p class="status" id="report-status" role="status"></p>
+      </div>
+    </aside>
+  </div>
+</div>
+
+</main>
+<footer class="site-foot">
+  <div class="wrap">
+    <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    <nav class="foot-links" aria-label="Code and spec"><a href="https://github.com/subspace-foundation/oss-client">oss-client</a><a href="https://github.com/subspace-foundation/oss-server">oss-server</a><a href="https://github.com/subspace-foundation/oss-core">oss-core</a><a href="https://github.com/subspace-foundation/subspace-extensions">subspace-extensions</a><a href="https://github.com/subspace-foundation/subspaceserver-extensions">subspaceserver-extensions</a><a href="https://github.com/subspace-foundation/website">website</a><a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a></nav>
+    <p class="sample"><b>Sample data</b><span>Zones, accounts, uploads and invented packs are placeholders until the Hub's back end exists.</span></p>
+  </div>
+</footer>
+<script src="site.js" defer></script>
+</body>
+</html>

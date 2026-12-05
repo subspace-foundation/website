@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docs · Open SubSpace</title>
+<meta name="description" content="Open SubSpace: the open, extensible base for the classic multiplayer space shooter SubSpace.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="">
+<a class="vh" href="#main">Skip to content</a>
+<header class="site-head">
+  <div class="wrap">
+    <a class="wordmark" href="index.html">Open SubSpace</a>
+    <button class="menu-btn" type="button" id="menu-btn" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav class="nav" id="nav" aria-label="Main">
+      <a href="hub.html">Hub</a><a href="create.html">Create</a><a href="docs.html" aria-current="page">Docs</a>
+      <a class="nav-quiet" href="https://github.com/subspace-foundation">GitHub</a>
+      <span class="signin"><a class="btn btn-2" href="#signin" aria-disabled="true" aria-describedby="signin-tip">Sign in</a><span class="tip" role="tooltip" id="signin-tip">Author accounts are coming</span></span>
+    </nav>
+  </div>
+</header>
+<main id="main">
+
+<div class="wrap">
+  <header class="page-head">
+    <h1>Docs</h1>
+    <p class="sub">The guides live with the code they describe, so they stay true. Each one opens on GitHub.</p>
+  </header>
+  <section class="docs-group" aria-labelledby="d1"><h2 id="d1">Make a pack</h2><ul class="docs-list">
+    <li><a href="https://github.com/subspace-foundation/oss-client/blob/main/docs/packs.md"><h3>Making a pack</h3><p>Start from a template, check it, try it in the client and a local zone, and make the zip.</p><span class="out">on GitHub <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16L16 8M9 8h7v7"/></svg></span></a></li>
+    <li><a href="https://github.com/subspace-foundation/oss-client/tree/main/crates/oss-pack"><h3>oss-pack</h3><p>The pack tool: new from a template, validate against the spec, run scripts headless, pack the zip.</p><span class="out">on GitHub <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16L16 8M9 8h7v7"/></svg></span></a></li>
+    <li><a href="https://github.com/subspace-foundation/oss-client/blob/main/crates/oss-pack/luals/README.md"><h3>Editor completion</h3><p>Lua language server stubs: completion, hover docs and checks for every hook and oss.* function.</p><span class="out">on GitHub <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16L16 8M9 8h7v7"/></svg></span></a></li>
+    <li><a href="https://github.com/subspace-foundation/oss-client/tree/main/examples"><h3>Example packs</h3><p>The source of every example pack on the Hub, small enough to read in a sitting.</p><span class="out">on GitHub <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16L16 8M9 8h7v7"/></svg></span></a></li>
+  </ul></section>
+  <section class="docs-group" aria-labelledby="d2"><h2 id="d2">Reference</h2><ul class="docs-list">
+    <li><a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md"><h3>Pack format</h3><p>Every manifest field, the hash rules, the limits and the error codes a client reports.</p><span class="out">on GitHub <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16L16 8M9 8h7v7"/></svg></span></a></li>
+    <li><a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/lua-client-api.md"><h3>Client Lua API</h3><p>The hooks and functions a pack's scripts can use, and the sandbox they run in.</p><span class="out">on GitHub <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16L16 8M9 8h7v7"/></svg></span></a></li>
+  </ul></section>
+</div>
+
+</main>
+<footer class="site-foot">
+  <div class="wrap">
+    <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    <nav class="foot-links" aria-label="Code and spec"><a href="https://github.com/subspace-foundation/oss-client">oss-client</a><a href="https://github.com/subspace-foundation/oss-server">oss-server</a><a href="https://github.com/subspace-foundation/oss-core">oss-core</a><a href="https://github.com/subspace-foundation/subspace-extensions">subspace-extensions</a><a href="https://github.com/subspace-foundation/subspaceserver-extensions">subspaceserver-extensions</a><a href="https://github.com/subspace-foundation/website">website</a><a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a></nav>
+    
+  </div>
+</footer>
+<script src="site.js" defer></script>
+</body>
+</html>

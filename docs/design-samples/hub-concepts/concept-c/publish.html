@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Publish a version · Pack Hub · Open SubSpace</title>
+<meta name="description" content="Open SubSpace: the open, extensible base for the classic multiplayer space shooter SubSpace.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="">
+<a class="vh" href="#main">Skip to content</a>
+<header class="site-head">
+  <div class="wrap">
+    <a class="wordmark" href="index.html">Open SubSpace</a>
+    <button class="menu-btn" type="button" id="menu-btn" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav class="nav" id="nav" aria-label="Main">
+      <a href="hub.html" aria-current="page">Hub</a><a href="create.html">Create</a><a href="docs.html">Docs</a>
+      <a class="nav-quiet" href="https://github.com/subspace-foundation">GitHub</a>
+      <span class="signin"><a class="btn btn-2" href="#signin" aria-disabled="true" aria-describedby="signin-tip">Sign in</a><span class="tip" role="tooltip" id="signin-tip">Author accounts are coming</span></span>
+    </nav>
+  </div>
+</header>
+<main id="main">
+
+<div class="wrap">
+  <header class="page-head pub-head">
+    <div>
+      <h1>Publish a version</h1>
+      <p class="sub">Drop a pack zip. It runs the six checks; publish when they pass.</p>
+    </div>
+    <p class="as"><span class="ph">Placeholder</span>Publishing as <b>nova</b></p>
+  </header>
+
+  <div class="drop" id="drop">
+    <span class="drop-ico" aria-hidden="true"><svg class="ico " viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M5 20h14"/></svg></span>
+    <div>
+      <h2>Drop a pack zip here</h2>
+      <p>Up to 4 MiB. Nothing leaves your browser in this sample.</p>
+    </div>
+    <div class="drop-actions">
+      <label class="btn btn-2" for="file">Choose a file</label>
+      <input type="file" id="file" accept=".zip,application/zip">
+      <button class="btn btn-2" type="button" id="sample">Use sample zip</button>
+    </div>
+  </div>
+  <div class="demo-switch"><span>Sample runs:</span>
+    <button class="textbtn" type="button" id="run-pass">nova.flag-timer 1.3.0</button>
+    <button class="textbtn" type="button" id="run-fail">Try a failing zip</button>
+  </div>
+
+  <div class="pub-grid">
+    <section class="receipt" aria-labelledby="rc-title" aria-live="polite">
+      <h2 class="vh" id="rc-title">Check report</h2>
+      <div class="rc-head"><span id="rc-id">nova.flag-timer · 1.3.0 · API 1</span><span class="t" id="rc-time">2026-12-05 14:02</span></div>
+      <ol class="rc-rows" id="rc-rows"></ol>
+      <div class="rc-foot"><span id="rc-result">Result: <b>checking…</b></span><span class="size" id="rc-size"></span></div>
+    </section>
+
+    <div class="pub-side">
+      <div class="field">
+        <label for="notes">Release notes</label>
+        <textarea id="notes" rows="5" placeholder="What changed in this version, in a line or two.">Flags held under 10 seconds no longer flash. Timer moves to the right edge when the radar is large.</textarea>
+        <p class="hint">Shown on the pack page beside the version.</p>
+      </div>
+      <button class="btn" type="button" id="publish" disabled>Publish 1.3.0</button>
+      <p class="status" id="pub-status" role="status"></p>
+      <div class="alt">
+        <p>Publishing makes this version public on the Hub. Versions are never changed after publishing; you ship a new one.</p>
+        <p>Prefer GitHub? Connect a repo later. Same checks, same badge.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+</main>
+<footer class="site-foot">
+  <div class="wrap">
+    <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    <nav class="foot-links" aria-label="Code and spec"><a href="https://github.com/subspace-foundation/oss-client">oss-client</a><a href="https://github.com/subspace-foundation/oss-server">oss-server</a><a href="https://github.com/subspace-foundation/oss-core">oss-core</a><a href="https://github.com/subspace-foundation/subspace-extensions">subspace-extensions</a><a href="https://github.com/subspace-foundation/subspaceserver-extensions">subspaceserver-extensions</a><a href="https://github.com/subspace-foundation/website">website</a><a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a></nav>
+    <p class="sample"><b>Sample data</b><span>Zones, accounts, uploads and invented packs are placeholders until the Hub's back end exists.</span></p>
+  </div>
+</footer>
+<script src="site.js" defer></script>
+</body>
+</html>

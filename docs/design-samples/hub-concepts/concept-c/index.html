@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open SubSpace</title>
+<meta name="description" content="Open SubSpace: the open, extensible base for the classic multiplayer space shooter SubSpace.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="">
+<a class="vh" href="#main">Skip to content</a>
+<header class="site-head">
+  <div class="wrap">
+    <a class="wordmark" href="index.html">Open SubSpace</a>
+    <button class="menu-btn" type="button" id="menu-btn" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav class="nav" id="nav" aria-label="Main">
+      <a href="hub.html">Hub</a><a href="create.html">Create</a><a href="docs.html">Docs</a>
+      <a class="nav-quiet" href="https://github.com/subspace-foundation">GitHub</a>
+      <span class="signin"><a class="btn btn-2" href="#signin" aria-disabled="true" aria-describedby="signin-tip">Sign in</a><span class="tip" role="tooltip" id="signin-tip">Author accounts are coming</span></span>
+    </nav>
+  </div>
+</header>
+<main id="main">
+
+<section class="hero">
+  <div class="wrap">
+    <h1>The open base for SubSpace.</h1>
+    <div class="hero-side">
+      <p class="lede">A client and servers anyone can run for the classic multiplayer space shooter. Zones add
+      <strong>packs</strong>, <strong>modules</strong> and <strong>plugins</strong> instead of forking the game, and
+      classic clients keep working.</p>
+      <div class="actions">
+        <a class="btn" href="hub.html">Browse the Hub</a>
+        <a class="arrow-link" href="create.html">Make a pack <svg class="ico " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section aria-label="Live render of the game">
+  <div class="strip" id="strip">
+    <canvas id="strip-cv" role="img" aria-label="Top-down view of a SubSpace arena: yellow and blue ships fight along a corridor while the Kill Streak and Arena Clock packs draw on the HUD."></canvas>
+  </div>
+  <div class="wrap strip-caption">
+    <span class="live-dot" aria-hidden="true"></span>
+    <span>Live render · two teams · Kill Streak and Arena Clock switched on</span>
+    <button class="textbtn textbtn-muted" type="button" id="strip-pause" aria-pressed="false">Pause</button>
+  </div>
+</section>
+
+<nav class="wrap" aria-label="Where to go">
+  <div class="routes">
+    <a class="route" href="hub.html"><span class="route-n">01</span><span class="route-t">Run a zone</span>
+      <span class="route-d">Find packs for your players and see that each one is Verified for your API version. No GitHub needed.</span><svg class="ico " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+    <a class="route" href="create.html"><span class="route-n">02</span><span class="route-t">Make a pack</span>
+      <span class="route-d">Build one in the browser, or upload a zip you made. The same six checks run either way.</span><svg class="ico " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+    <a class="route" href="https://github.com/subspace-foundation"><span class="route-n">03</span><span class="route-t">Work on the game</span>
+      <span class="route-d">The client, the servers and the extension spec, open on GitHub.</span><svg class="ico " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+  </div>
+</nav>
+
+<section class="wrap section" aria-labelledby="recent-h">
+  <div class="section-head">
+    <h2 id="recent-h">Recently published</h2>
+    <a class="arrow-link" href="hub.html">All 14 packs <svg class="ico " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+  </div>
+  <table class="ledger compact" id="recent">
+    <thead><tr><th scope="col">Pack</th><th scope="col" class="c-chg">Changes</th><th scope="col">State</th><th scope="col" class="c-ver">Version</th><th scope="col" class="c-upd">Updated</th><th scope="col" class="num c-zones">Zones</th><th scope="col" class="num c-size">Size</th></tr></thead>
+  </table>
+</section>
+
+<section class="wrap section" aria-labelledby="verified-h">
+  <div class="verified">
+    <div class="verified-intro">
+      <h2 id="verified-h">What “Verified” means</h2>
+      <p>Every pack runs the same six checks, whether it was uploaded here or published from GitHub. Pass them all and it is <strong>Verified for API 1</strong>.</p>
+      <p>It says the pack passed. It is not a review of quality.</p>
+    </div>
+    <ol class="checks-6"><li><b>Manifest</b><span>Every field is valid and the pack names the API version it needs.</span></li><li><b>Files and hashes</b><span>Each file is listed with its SHA-256, and every hash matches.</span></li><li><b>Content hash</b><span>One hash for the whole pack, so a zone pins exactly these bytes.</span></li><li><b>Scripts</b><span>The Lua passes the language server against that API version's stubs.</span></li><li><b>Headless run</b><span>It loads in a test client with no errors and within its time budget.</span></li><li><b>Limits</b><span>Size, file count and file types stay inside the pack format's limits.</span></li></ol>
+  </div>
+</section>
+
+</main>
+<footer class="site-foot">
+  <div class="wrap">
+    <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    <nav class="foot-links" aria-label="Code and spec"><a href="https://github.com/subspace-foundation/oss-client">oss-client</a><a href="https://github.com/subspace-foundation/oss-server">oss-server</a><a href="https://github.com/subspace-foundation/oss-core">oss-core</a><a href="https://github.com/subspace-foundation/subspace-extensions">subspace-extensions</a><a href="https://github.com/subspace-foundation/subspaceserver-extensions">subspaceserver-extensions</a><a href="https://github.com/subspace-foundation/website">website</a><a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a></nav>
+    
+  </div>
+</footer>
+<script src="site.js" defer></script>
+</body>
+</html>

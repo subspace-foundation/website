@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hub · Open SubSpace</title>
+<meta name="description" content="Packs zones can offer. Every one is checked the same way.">
+<meta name="theme-color" content="#06070B">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&amp;family=Inter+Tight:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="wordmark" href="index.html"><i aria-hidden="true"></i>Open SubSpace</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav class="nav" id="nav" aria-label="Main">
+      <a href="hub.html" aria-current="page">Hub</a>
+      <a href="create.html">Create</a>
+      <a href="docs.html">Docs</a>
+      <a class="gh" href="https://github.com/subspace-foundation">GitHub</a>
+      <button class="signin" type="button" aria-disabled="true" title="Author accounts are coming">Sign in</button>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<section class="page-head hub-head">
+  <div class="wrap">
+    <div>
+      <h1 class="h1">Hub</h1>
+      <p>Packs zones can offer. Every one is checked the same way. Made one? <a class="link" href="publish.html">Publish it</a></p>
+    </div>
+    <div class="search" role="search">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.75" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13 13l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <label class="sr-only" for="q">Search packs</label>
+      <input id="q" type="search" placeholder="Search packs, authors, what they do" autocomplete="off" spellcheck="false">
+      <span class="search-end"><span id="count" aria-live="polite">14 packs</span><kbd>/</kbd></span>
+    </div>
+  </div>
+</section>
+
+<div class="wrap hub-body">
+  <aside class="filters" id="filters" aria-label="Filters">
+    <div class="sheet-head"><b>Filters</b><button type="button" class="btn btn-secondary btn-sm" id="sheet-done">Show packs</button></div>
+    <fieldset class="fgroup">
+      <legend class="label">Changes</legend>
+      <label class="fopt"><input type="checkbox" name="kind" value="HUD"><span class="box"></span>HUD<span class="n"></span></label>
+      <label class="fopt"><input type="checkbox" name="kind" value="Sounds"><span class="box"></span>Sounds<span class="n"></span></label>
+      <label class="fopt"><input type="checkbox" name="kind" value="Ship art"><span class="box"></span>Ship art<span class="n"></span></label>
+      <label class="fopt"><input type="checkbox" name="kind" value="Commands"><span class="box"></span>Commands<span class="n"></span></label>
+    </fieldset>
+    <fieldset class="fgroup">
+      <legend class="label">API version</legend>
+      <label class="fopt"><input type="radio" name="api" value="any" checked><span class="box"></span>Any<span class="n"></span></label>
+      <label class="fopt"><input type="radio" name="api" value="1"><span class="box"></span>API 1<span class="n"></span></label>
+      <label class="fopt"><input type="radio" name="api" value="2"><span class="box"></span>API 2<span class="n"></span></label>
+    </fieldset>
+    <div class="fgroup">
+      <label class="switch"><span>Verified only <span class="n faint num" id="verified-n"></span></span><input type="checkbox" id="verified"><span class="track"></span></label>
+      <p class="fnote">Verified means it passed every check for that API. It is not a review of quality.</p>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+
+  <section aria-labelledby="packs-h">
+    <h2 class="sr-only" id="packs-h">Packs</h2>
+    <div class="list-bar">
+      <label class="sort"><span>Sort</span>
+        <select class="select" id="sort">
+          <option value="relevance">Relevance</option>
+          <option value="updated">Recently updated</option>
+          <option value="zones">Most zones</option>
+        </select>
+      </label>
+      <button type="button" class="btn btn-secondary btn-sm filters-btn" id="filters-btn" aria-controls="filters" aria-expanded="false">Filters</button>
+      <span class="result-count" id="result-count">14 packs</span>
+    </div>
+    <div class="plist" id="hub-list"></div>
+    <div class="empty" id="empty" hidden>
+      <p id="empty-q">No packs match.</p>
+      <div class="acts">
+        <button type="button" class="btn btn-secondary btn-sm" id="clear">Clear the search</button>
+        <a class="arrow-link" href="create.html">Make it yourself <span aria-hidden="true">→</span></a>
+      </div>
+    </div>
+  </section>
+</div>
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    <nav class="links" aria-label="Source and spec">
+      <a href="https://github.com/subspace-foundation/oss-client">oss-client</a>
+      <a href="https://github.com/subspace-foundation/oss-server">oss-server</a>
+      <a href="https://github.com/subspace-foundation/oss-core">oss-core</a>
+      <a href="https://github.com/subspace-foundation/subspace-extensions">subspace-extensions</a>
+      <a href="https://github.com/subspace-foundation/subspaceserver-extensions">subspaceserver-extensions</a>
+      <a href="https://github.com/subspace-foundation/website">website</a>
+      <a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a>
+    </nav>
+    <p class="sample-note"><span class="label">Sample data</span><span>Zones, accounts, uploads and invented packs are placeholders until the Hub's back end exists.</span></p>
+  </div>
+</footer>
+</body>
+</html>

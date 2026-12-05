@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kill Streak · Hub · Open SubSpace</title>
+<meta name="description" content="Kill Streak: a banner and a rising tone from your second kill in a row.">
+<meta name="theme-color" content="#05060A">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Schibsted+Grotesk:wght@700;800;900&amp;display=swap">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-head">
+  <div class="wrap head-in">
+    <a class="wordmark" href="index.html">Open SubSpace</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav id="nav" class="nav" aria-label="Main">
+      <a href="hub.html" aria-current="page">Hub</a><a href="create.html">Create</a><a href="docs.html">Docs</a>
+      <a class="nav-quiet" href="https://github.com/subspace-foundation">GitHub</a>
+      <a class="btn btn-ghost btn-sm is-disabled" href="#" aria-disabled="true" title="Author accounts are coming">Sign in</a>
+    </nav>
+  </div>
+</header>
+<div class="stickybar" id="stickybar" aria-hidden="true">
+  <div class="wrap"><span class="nm">Kill Streak</span><span class="ver">1.0.0</span>
+  <a class="state state-ok" href="#checks" tabindex="-1"><svg viewBox="0 0 11 12" aria-hidden="true"><path d="M5.5 .6 10.2 2.3v3.4c0 2.9-2 4.9-4.7 5.8C2.8 10.6.8 8.6.8 5.7V2.3Z" fill="currentColor" opacity=".22"/><path d="M5.5 .6 10.2 2.3v3.4c0 2.9-2 4.9-4.7 5.8C2.8 10.6.8 8.6.8 5.7V2.3Z" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="m3.4 6 1.5 1.5 2.8-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>Verified · API 1</a>
+  <a class="btn btn-primary btn-sm" href="#" tabindex="-1"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>Download zip</a></div>
+</div>
+<main id="main">
+  <div class="stage-wrap">
+    <div class="wrap">
+      <p class="crumbs"><a href="hub.html">Hub</a><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg><span>Kill Streak</span></p>
+      <div class="stage">
+        <canvas id="stage" role="img" aria-label="Kill Streak running in the game view: the banner counts kills in a row above your ship."></canvas>
+        <div class="stage-ctl"><button type="button" class="stage-btn" id="hear" aria-pressed="false"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path class="ic-fill" d="M5 3.2v9.6L12.6 8Z"/></svg>Hear the tone</button></div>
+        <p class="stage-note">Shown in the game view with Kill Streak on</p>
+      </div>
+    </div>
+  </div>
+  <div class="wrap">
+    <div class="title-row" id="title-row">
+      <div>
+        <h1>Kill Streak</h1>
+        <p class="line">Counts your kills without dying: a banner and a rising tone from the second in a row. Type !streak in chat to see the arena's streaks.</p>
+        <p class="by"><span>by Open SubSpace contributors</span><span><code>example.kill-streak</code></span><span>1.0.0</span><span>Updated 2 Dec 2026</span></p>
+      </div>
+      <div class="get">
+        <div class="get-row">
+          <a class="state state-ok state-lg" href="#checks" title="Passed every check for API 1. Not a review of quality."><svg viewBox="0 0 11 12" aria-hidden="true"><path d="M5.5 .6 10.2 2.3v3.4c0 2.9-2 4.9-4.7 5.8C2.8 10.6.8 8.6.8 5.7V2.3Z" fill="currentColor" opacity=".22"/><path d="M5.5 .6 10.2 2.3v3.4c0 2.9-2 4.9-4.7 5.8C2.8 10.6.8 8.6.8 5.7V2.3Z" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="m3.4 6 1.5 1.5 2.8-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>Verified · API 1</a>
+          <a class="btn btn-primary" href="#" download><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>Download zip</a>
+        </div>
+        <p class="later">Add to my zone and Fork arrive with zone accounts.</p>
+      </div>
+    </div>
+  </div>
+  <nav class="tabs" aria-label="On this page">
+    <div class="wrap"><ul>
+      <li><a href="#overview" aria-current="true">Overview</a></li>
+      <li><a href="#versions">Versions <span class="cnt">3</span></a></li>
+      <li><a href="#checks">Checks <span class="cnt cnt-ok"><svg viewBox="0 0 11 12" aria-hidden="true"><path d="M5.5 .6 10.2 2.3v3.4c0 2.9-2 4.9-4.7 5.8C2.8 10.6.8 8.6.8 5.7V2.3Z" fill="currentColor" opacity=".22"/><path d="M5.5 .6 10.2 2.3v3.4c0 2.9-2 4.9-4.7 5.8C2.8 10.6.8 8.6.8 5.7V2.3Z" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="m3.4 6 1.5 1.5 2.8-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>6/6</span></a></li>
+      <li><a href="#zones">Zones <span class="cnt">2</span></a></li>
+    </ul></div>
+  </nav>
+  <div class="wrap pack-body">
+    <div class="pack-main">
+      <section id="overview" aria-labelledby="h-ov">
+        <h2 id="h-ov">Overview</h2>
+        <div class="prose">
+          <p>Counts kills without dying, from the <code>on_kill</code> hook alone. Your second, third and later kills in a row show a banner and play a rising tone (also made by <code>example-tones.py</code>), and ending someone's streak of three or more says so. Anyone typing <code>!streak</code> in public or team chat shows the arena's current streaks for a few seconds (<code>on_chat</code>).</p>
+          <p>It changes the HUD and plays sounds. It needs nothing from the zone beyond Open SubSpace packs, so it works in any arena.</p>
+        </div>
+        <div class="addit">
+          <h3>Add it to your zone</h3>
+          <ol>
+            <li>Download the zip. Its content hash is its identity, so a zone always serves these exact bytes.</li>
+            <li>Put it in your zone server's packs folder and list it for the arenas you want.</li>
+            <li>Players holding the pack see it when they join. Everyone else plays as before.</li>
+          </ol>
+          <p class="later">Soon: Add to my zone from here, with settings as a form, once zone accounts exist.</p>
+        </div>
+      </section>
+
+      <section id="versions" aria-labelledby="h-ve">
+        <h2 id="h-ve">Versions <span class="aside">A zone pins one exact version</span></h2>
+        <div class="table-scroll">
+        <table class="table">
+          <thead><tr><th>Version</th><th>Date</th><th>API</th><th>Size</th><th>Content hash</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><b>1.0.0</b><span class="latest">Latest</span></td><td>2026-12-02</td><td>1</td><td>14.9 KiB</td><td class="mono">1de9a4d6…38393a7e</td><td>First release</td></tr>
+            <tr><td>0.9.2</td><td class="muted">2026-11-24</td><td>1</td><td>6.1 KiB</td><td class="mono muted">9a07c3e1…5b2d8f64</td><td class="muted">Tone rises from the second kill</td></tr>
+            <tr><td>0.9.0</td><td class="muted">2026-11-18</td><td>1</td><td>5.8 KiB</td><td class="mono muted">f2b84d19…c03e7a51</td><td class="muted">!streak command</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </section>
+
+      <section id="checks" aria-labelledby="h-ch">
+        <h2 id="h-ch">Checks</h2>
+        <p class="report-head">Checked 2026-12-02 against API 1 · the same checks as <code>oss-pack check</code>. Verified means it passed them, not a review of quality.</p>
+        <div class="report"><details class="chk pass"><summary><span class="mk"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="m3 7.4 2.6 2.6L11 4.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="nm">Manifest</span><span class="msg">12 fields valid, API 1</span><span class="st">Passed</span><svg class="tw" viewBox="0 0 14 14" aria-hidden="true"><path d="m5 3 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><div class="det"><p>name, pack_id, version, api_version, description, authors, license, homepage, files, sounds, scripts, min_client</p></div></details><details class="chk pass"><summary><span class="mk"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="m3 7.4 2.6 2.6L11 4.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="nm">Files and hashes</span><span class="msg">4 files, every SHA-256 matches</span><span class="st">Passed</span><svg class="tw" viewBox="0 0 14 14" aria-hidden="true"><path d="m5 3 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><div class="det"><ul class="det-files"><li><span>scripts/main.lua</span><span>5b0e19c2…d4a7f310</span></li><li><span>sounds/streak2.wav</span><span>a81c4f07…9e2b6c15</span></li><li><span>sounds/streak3.wav</span><span>3fd2a6e8…07c1b94d</span></li><li><span>sounds/streak4.wav</span><span>c6e7b012…f58a3d29</span></li></ul></div></details><details class="chk pass"><summary><span class="mk"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="m3 7.4 2.6 2.6L11 4.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="nm">Content hash</span><span class="msg"><code>1de9a4d6…38393a7e</code></span><span class="st">Passed</span><svg class="tw" viewBox="0 0 14 14" aria-hidden="true"><path d="m5 3 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><div class="det"><p>The identity a zone pins. The same bytes always give this hash; any change gives a new one.</p></div></details><details class="chk pass"><summary><span class="mk"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="m3 7.4 2.6 2.6L11 4.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="nm">Scripts (LuaLS, API 1 stubs)</span><span class="msg">0 errors, 0 warnings</span><span class="st">Passed</span><svg class="tw" viewBox="0 0 14 14" aria-hidden="true"><path d="m5 3 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><div class="det"><p>1 script, 96 lines, checked against lua-client-api 0.6.0.</p></div></details><details class="chk pass"><summary><span class="mk"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="m3 7.4 2.6 2.6L11 4.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="nm">Headless run</span><span class="msg">Loaded in 41 ms, 0 errors, within budget</span><span class="st">Passed</span><svg class="tw" viewBox="0 0 14 14" aria-hidden="true"><path d="m5 3 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><div class="det"><p>on_load 2 ms · on_kill 0.3 ms peak · on_chat 0.2 ms peak · on_draw_hud 0.5 ms peak</p></div></details><details class="chk pass"><summary><span class="mk"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="m3 7.4 2.6 2.6L11 4.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="nm">Limits</span><span class="msg">14.9 KiB of 4 MiB, 4 of 256 files, types allowed</span><span class="st">Passed</span><svg class="tw" viewBox="0 0 14 14" aria-hidden="true"><path d="m5 3 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><div class="det"><p>Unpacked 28.1 KiB of 16 MiB. Largest script 3.1 KiB of 256 KiB.</p></div></details></div>
+      </section>
+
+      <section id="zones" aria-labelledby="h-zo">
+        <h2 id="h-zo">Zones using it <span class="aside">Players now / peak this week</span></h2>
+        <div class="zones">
+          <div class="zone"><div><p class="zn">Nebula Run</p><p class="zv">On 1.0.0 since 3 Dec</p></div><svg class="bars" viewBox="0 0 114 32" role="img" aria-label="Players each day this week, peak 61"><rect x="0" y="12" width="12" height="20" rx="2"/><rect x="17" y="6" width="12" height="26" rx="2"/><rect x="34" y="13" width="12" height="19" rx="2"/><rect x="51" y="2" width="12" height="30" rx="2"/><rect x="68" y="9" width="12" height="23" rx="2"/><rect x="85" y="5" width="12" height="27" rx="2"/><rect class="today" x="102" y="15" width="12" height="17" rx="2"/></svg><p class="pl"><b>34</b> <span>/ 61</span></p></div>
+          <div class="zone"><div><p class="zn">Night Shift</p><p class="zv">On 1.0.0 since 2 Dec</p></div><svg class="bars" viewBox="0 0 114 32" role="img" aria-label="Players each day this week, peak 22"><rect x="0" y="16" width="12" height="16" rx="2"/><rect x="17" y="7" width="12" height="25" rx="2"/><rect x="34" y="2" width="12" height="30" rx="2"/><rect x="51" y="12" width="12" height="20" rx="2"/><rect x="68" y="20" width="12" height="12" rx="2"/><rect x="85" y="5" width="12" height="27" rx="2"/><rect class="today" x="102" y="20" width="12" height="12" rx="2"/></svg><p class="pl"><b>9</b> <span>/ 22</span></p></div>
+        </div>
+        <p class="zone-note">Zones are listed in order of players now. A zone appears here when it serves the pack.</p>
+      </section>
+    </div>
+
+    <aside class="facts" aria-label="Pack facts">
+      <dl>
+        <div class="f"><dt>Latest version</dt><dd>1.0.0 <span class="sm">· 2 Dec 2026</span></dd></div>
+        <div class="f"><dt>API range</dt><dd>API 1 to API 1</dd></div>
+        <div class="f"><dt>What it changes</dt><dd>HUD · Sounds</dd></div>
+        <div class="f"><dt>Size</dt><dd>14.9 KiB <span class="sm">· 4 files</span></dd></div>
+        <div class="f"><dt>Licence</dt><dd>GPL-2.0-or-later</dd></div>
+        <div class="f"><dt>Content hash</dt><dd class="hash"><code title="1de9a4d6f7a768d216b737a61fc520c9581c984effe1296f85ff3f9038393a7e">1de9a4d6…38393a7e</code><button type="button" class="copy" data-copy="1de9a4d6f7a768d216b737a61fc520c9581c984effe1296f85ff3f9038393a7e">Copy</button></dd></div>
+        <div class="f"><dt>Author</dt><dd>Open SubSpace contributors</dd></div>
+      </dl>
+      <div class="quiet">
+        <a href="https://github.com/subspace-foundation/oss-client/tree/main/examples/kill-streak">Source on GitHub <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11 11 5M6 4.5h5.5V10"/></svg></a>
+        <a href="#" aria-disabled="true" title="Reporting arrives with accounts">Report this pack</a>
+      </div>
+    </aside>
+  </div>
+</main>
+<footer class="site-foot">
+  <div class="wrap foot-in">
+    <div class="foot-top">
+      <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="https://github.com/subspace-foundation/oss-client">oss-client</a></li>
+      <li><a href="https://github.com/subspace-foundation/oss-server">oss-server</a></li>
+      <li><a href="https://github.com/subspace-foundation/oss-core">oss-core</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspace-extensions">subspace-extensions</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspaceserver-extensions">subspaceserver-extensions</a></li>
+      <li><a href="https://github.com/subspace-foundation/website">website</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a></li>
+    </ul>
+    <p class="sample"><span class="sample-tag">Sample data</span> Zones, accounts, uploads and invented packs are placeholders until the Hub's back end exists.</p>
+  </div>
+</footer>
+</body>
+</html>

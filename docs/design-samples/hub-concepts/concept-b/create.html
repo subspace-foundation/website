@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create a pack · Open SubSpace</title>
+<meta name="description" content="Build a valid Open SubSpace pack in your browser.">
+<meta name="theme-color" content="#05060A">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Schibsted+Grotesk:wght@700;800;900&amp;display=swap">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-head">
+  <div class="wrap head-in">
+    <a class="wordmark" href="index.html">Open SubSpace</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav id="nav" class="nav" aria-label="Main">
+      <a href="hub.html">Hub</a><a href="create.html" aria-current="page">Create</a><a href="docs.html">Docs</a>
+      <a class="nav-quiet" href="https://github.com/subspace-foundation">GitHub</a>
+      <a class="btn btn-ghost btn-sm is-disabled" href="#" aria-disabled="true" title="Author accounts are coming">Sign in</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap" >
+  <div class="toolbar">
+    <h1>Create a pack</h1>
+    <span class="status bad" id="c-status" role="status">1 problem</span>
+    <button type="button" class="btn btn-primary" id="build">Build pack</button>
+  </div>
+  <div class="creator" id="creator">
+    <div>
+      <div class="ctabs" role="tablist" aria-label="Pack sections">
+        <button type="button" role="tab" aria-selected="true" aria-controls="p-details">Details <span class="c" id="t-details"></span></button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="p-files">Files <span class="c" id="t-files"></span></button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="p-scripts">Scripts <span class="c" id="t-scripts"></span></button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="p-sheets">Ship sheets</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="p-sounds">Sounds <span class="c" id="t-sounds"></span></button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="p-build">Build</button>
+      </div>
+
+      <section class="cpanel" id="p-details" role="tabpanel" aria-label="Details">
+        <p class="lead">Everything is built in your browser; nothing is uploaded until you choose Publish.</p>
+        <div class="fields">
+          <div class="field"><label for="f-name">Name <span class="req">required</span></label><input id="f-name" value="Kill Counter" maxlength="64" autocomplete="off"><p class="err"></p></div>
+          <div class="field"><label for="f-id">Pack id <span class="req">required</span></label><input id="f-id" value="myzone.kill-counter" maxlength="64" autocomplete="off" spellcheck="false"><p class="hint">Prefix it with your zone or name so it stays unique.</p><p class="err"></p></div>
+          <div class="field"><label for="f-version">Version <span class="req">required</span></label><input id="f-version" value="0.1.0" autocomplete="off" spellcheck="false"><p class="hint">Raise it for every change you publish.</p><p class="err"></p></div>
+          <div class="field"><label for="f-license">Licence</label><input id="f-license" value="MIT" maxlength="64" autocomplete="off" spellcheck="false"><p class="hint">An SPDX id such as MIT or GPL-2.0-or-later.</p></div>
+          <div class="field wide"><label for="f-desc">Description <span class="req">required</span></label><textarea id="f-desc" rows="3" maxlength="280" placeholder="What the pack does, in a sentence or two."></textarea><p class="err"></p></div>
+          <div class="field wide"><label for="f-authors">Authors</label><input id="f-authors" placeholder="Separate several with commas" autocomplete="off"></div>
+        </div>
+      </section>
+
+      <section class="cpanel" id="p-files" role="tabpanel" aria-label="Files" hidden>
+        <p class="lead"><code>scripts/main.lua</code> runs when the pack loads. File names are made lowercase, with spaces turned into "-".</p>
+        <table class="table files"><thead><tr><th>Path</th><th>Size</th><th></th></tr></thead><tbody id="c-filelist"></tbody></table>
+        <div class="rowx">
+          <label class="sel">Add to <span class="selbox"><select id="folder"><option value="scripts">scripts/ (.lua)</option><option value="sounds">sounds/ (.wav)</option><option value="assets">assets/ (images, data)</option></select></span></label>
+          <label class="btn btn-ghost" for="add-files">Add files</label><input class="file-in" type="file" id="add-files" multiple>
+        </div>
+      </section>
+
+      <section class="cpanel" id="p-scripts" role="tabpanel" aria-label="Scripts" hidden>
+        <div class="editor-grid">
+          <div>
+            <div class="ed-bar"><code>scripts/main.lua</code><span id="ed-size"></span></div>
+            <div class="editor"><pre class="gut" id="gutter" aria-hidden="true"></pre><textarea id="script" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="scripts/main.lua">-- Kill Counter: counts your kills this session.
+local kills = 0
+
+function on_load()
+  oss.bind_key("F8")
+end
+
+function on_kill(ev)
+  local me = oss.me()
+  if me and ev.killer == me.id then
+    kills = kills + 1
+    oss.sound("sounds/chime.wav")
+  end
+end
+
+function on_draw_hud(ui)
+  ui.panel(8, 8, 120, 28)
+  ui.text(16, 16, "Kills: " .. kills)
+end
+</textarea></div>
+            <ul class="warns" id="warns" aria-live="polite"></ul>
+          </div>
+          <div class="api">
+            <div class="api-head"><b>API</b><span>lua-client-api 0.6.0</span><input id="api-filter" type="search" placeholder="Filter, e.g. kill or draw" aria-label="Filter the API"></div>
+            <div class="api-list" id="api-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="cpanel" id="p-sheets" role="tabpanel" aria-label="Ship sheets" hidden>
+        <p class="lead">A sheet gives a ship new art: 40 rotation frames, frame 0 pointing up. Load one picture pointing up and it flies in the preview.</p>
+        <div class="sheet-row">
+          <div class="sheet-frames"><p id="frames-note">No sheet loaded yet.</p><canvas id="frames" hidden aria-label="Rotation frames"></canvas></div>
+          <div class="rowx"><label class="btn btn-ghost" for="sheet-file">Load picture</label><input class="file-in" type="file" id="sheet-file" accept="image/png,image/bmp,image/gif,image/webp,image/jpeg"></div>
+        </div>
+      </section>
+
+      <section class="cpanel" id="p-sounds" role="tabpanel" aria-label="Sounds" hidden>
+        <p class="lead">WAV files (PCM, 8, 16 or 24 bit) in <code>sounds/</code>. No recording to hand? Make a tone: generated sine waves, free to use.</p>
+        <div class="rowx">
+          <span class="selbox"><select id="tone-kind" aria-label="Tone"></select></span>
+          <button type="button" class="btn btn-ghost" id="tone-play"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path class="ic-fill" d="M5 3.2v9.6L12.6 8Z"/></svg>Listen</button>
+        </div>
+        <div class="rowx">
+          <div class="field"><input id="tone-name" placeholder="chime.wav" aria-label="File name for the tone" spellcheck="false" autocomplete="off"></div>
+          <button type="button" class="btn btn-ghost" id="tone-add">Add tone</button>
+        </div>
+        <ul class="snd-list" id="snd-list"></ul>
+      </section>
+
+      <section class="cpanel" id="p-build" role="tabpanel" aria-label="Build" hidden>
+        <p class="lead">Build makes the zip and its identity. Then download it, or hand it to Publish to run the Hub's checks.</p>
+        <div id="build-out" hidden>
+          <div class="build-out">
+            <div class="f"><span>Identity (SHA-256)</span><span class="hash"><code id="b-hash"></code><button type="button" class="copy" id="b-copy" data-copy="">Copy</button></span></div>
+            <div class="f"><span>Size</span><span id="b-size"></span></div>
+          </div>
+          <pre id="b-manifest"></pre>
+          <div class="pub"><a class="btn btn-primary" href="publish.html#run">Publish to the Hub</a><span class="note">Concept: the real creator also offers the zip download here.</span></div>
+        </div>
+      </section>
+    </div>
+
+    <aside class="side" aria-label="Preview and status">
+      <div class="stage">
+        <canvas id="c-stage" role="img" aria-label="Preview: your ship in the game view"></canvas>
+        <span class="ship-tag" id="ship-tag">Stock ship</span>
+        <p class="stage-note">Scripts run in the client, not here</p>
+      </div>
+      <div class="problems"><h2 class="ph">Problems <span id="c-pcount"></span></h2><ul id="c-problems" aria-live="polite"></ul></div>
+      <div class="meter"><div class="row"><span id="c-size"></span><span id="c-files"></span></div><div class="bar"><i id="c-bar"></i></div></div>
+    </aside>
+  </div>
+</main>
+<footer class="site-foot">
+  <div class="wrap foot-in">
+    <div class="foot-top">
+      <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="https://github.com/subspace-foundation/oss-client">oss-client</a></li>
+      <li><a href="https://github.com/subspace-foundation/oss-server">oss-server</a></li>
+      <li><a href="https://github.com/subspace-foundation/oss-core">oss-core</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspace-extensions">subspace-extensions</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspaceserver-extensions">subspaceserver-extensions</a></li>
+      <li><a href="https://github.com/subspace-foundation/website">website</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a></li>
+    </ul>
+    
+  </div>
+</footer>
+</body>
+</html>

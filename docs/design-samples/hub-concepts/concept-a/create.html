@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create a pack · Open SubSpace</title>
+<meta name="description" content="Build a pack in your browser. Nothing is uploaded.">
+<meta name="theme-color" content="#06070B">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&amp;family=Inter+Tight:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="wordmark" href="index.html"><i aria-hidden="true"></i>Open SubSpace</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav class="nav" id="nav" aria-label="Main">
+      <a href="hub.html">Hub</a>
+      <a href="create.html" aria-current="page">Create</a>
+      <a href="docs.html">Docs</a>
+      <a class="gh" href="https://github.com/subspace-foundation">GitHub</a>
+      <button class="signin" type="button" aria-disabled="true" title="Author accounts are coming">Sign in</button>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<section class="page-head cr-head">
+  <div class="wrap">
+    <h1 class="h1">Create a pack</h1>
+    <p>Everything runs in your browser; nothing is uploaded. Each check explains itself as you go.</p>
+  </div>
+</section>
+
+<div class="wrap creator">
+  <nav class="toc" aria-label="Sections">
+    <ol>
+      <li><a href="#s-details" class="active">Details <span class="tick warn" id="tick-details">1</span></a></li>
+      <li><a href="#s-files">Files <span class="tick">3 <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a></li>
+      <li><a href="#s-scripts">Scripts <span class="tick">1 <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a></li>
+      <li><a href="#s-sheets">Ship sheets <span class="tick">0</span></a></li>
+      <li><a href="#s-sounds">Sounds <span class="tick">2 <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a></li>
+      <li><a href="#s-build">Build</a></li>
+    </ol>
+  </nav>
+
+  <div class="cr-main">
+    <section class="cr-sec" id="s-details" aria-labelledby="h-details">
+      <h2 class="h2" id="h-details">Details</h2>
+      <p class="intro">What zone owners see in the Hub, and what the manifest records.</p>
+      <div class="fields">
+        <div class="fld"><label for="f-name">Name <span class="req">required</span></label><input class="field" id="f-name" maxlength="64" autocomplete="off" value="Kill Counter"><p class="fieldmsg" id="m-name"></p></div>
+        <div class="fld"><label for="f-pack_id">Pack id <span class="req">required</span></label><input class="field mono-in" id="f-pack_id" maxlength="64" autocomplete="off" spellcheck="false" value="myzone.kill-counter"><p class="hint">Lowercase letters, digits, ".", "_" and "-". Prefix it with your zone or name.</p><p class="fieldmsg" id="m-pack_id"></p></div>
+        <div class="fld"><label for="f-version">Version <span class="req">required</span></label><input class="field mono-in" id="f-version" value="0.1.0" autocomplete="off" spellcheck="false"><p class="hint">Raise it for every change you publish: a zone names a pack by its exact bytes.</p><p class="fieldmsg" id="m-version"></p></div>
+        <div class="fld"><label for="f-license">Licence</label><input class="field mono-in" id="f-license" maxlength="64" autocomplete="off" spellcheck="false" value="MIT"><p class="hint">An SPDX id such as MIT or GPL-2.0-or-later.</p><p class="fieldmsg" id="m-license"></p></div>
+        <div class="fld full"><label for="f-description">Description <span class="req">required</span></label><textarea class="field" id="f-description" rows="3" maxlength="280" placeholder="What the pack does, in a sentence or two."></textarea><p class="fieldmsg" id="m-description"></p></div>
+        <div class="fld"><label for="f-authors">Authors</label><input class="field" id="f-authors" autocomplete="off" placeholder="Separate several with commas" value="nova"><p class="fieldmsg" id="m-authors"></p></div>
+        <div class="fld"><label for="f-homepage">Homepage</label><input class="field mono-in" id="f-homepage" maxlength="256" autocomplete="off" spellcheck="false" placeholder="https://"><p class="fieldmsg" id="m-homepage"></p></div>
+      </div>
+    </section>
+
+    <section class="cr-sec" id="s-files" aria-labelledby="h-files">
+      <h2 class="h2" id="h-files">Files <span class="muted" id="filecount">· 3</span></h2>
+      <p class="intro"><code>scripts/main.lua</code> runs when the pack loads. File names are made lowercase, with spaces turned into "-".</p>
+      <div class="ctrls">
+        <select class="select" id="template" aria-label="Template"><option>Kill counter (HUD + sound)</option><option>Empty pack</option><option>HUD panel</option><option>Chat command</option></select>
+        <button type="button" class="btn btn-secondary btn-sm" id="use-template" disabled>Start from template</button>
+      </div>
+      <table class="tbl-files">
+        <thead><tr><th>Path</th><th class="r">Size</th><th class="r"><span class="sr-only">Remove</span></th></tr></thead>
+        <tbody id="files">
+          <tr><td>scripts/main.lua</td><td class="r">1.2 KiB</td><td class="r"><button type="button" class="x">Remove</button></td></tr>
+          <tr><td>sounds/kill.wav</td><td class="r">4.0 KiB</td><td class="r"><button type="button" class="x">Remove</button></td></tr>
+          <tr><td>sounds/streak.wav</td><td class="r">4.0 KiB</td><td class="r"><button type="button" class="x">Remove</button></td></tr>
+        </tbody>
+      </table>
+      <div class="ctrls">
+        <label class="tx" for="folder">Add to</label>
+        <select class="select" id="folder"><option value="scripts">scripts/ (.lua)</option><option value="sounds">sounds/ (.wav, .wa2)</option><option value="assets">assets/ (images, data)</option></select>
+        <label class="btn btn-secondary btn-sm" for="add">Add files</label><input type="file" id="add" multiple hidden>
+      </div>
+    </section>
+
+    <section class="cr-sec" id="s-scripts" aria-labelledby="h-scripts">
+      <h2 class="h2" id="h-scripts">Scripts</h2>
+      <p class="intro">Nothing runs in the page: try the pack with <code>oss-pack run</code> or in a local zone. For completion while you write, set up an editor with the <a class="link" href="https://github.com/subspace-foundation/oss-client/blob/main/crates/oss-pack/luals/README.md">LuaLS stubs</a>.</p>
+      <div class="script-grid">
+        <div class="script-edit">
+          <div class="ctrls">
+            <select class="select" id="script-file" aria-label="Script"><option>scripts/main.lua</option></select>
+            <input class="field mono-in" id="script-name" placeholder="name.lua" aria-label="New script name" spellcheck="false" autocomplete="off">
+            <button type="button" class="btn btn-secondary btn-sm" id="script-new">New script</button>
+            <span id="script-size" class="hint">1.2 KiB</span>
+          </div>
+          <div class="editor">
+<pre id="script-lines" aria-hidden="true">1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14</pre><pre class="code" id="script-text" aria-label="Script text" tabindex="0"><span class="tok-c">-- Kill Counter: counts your kills in this arena.</span>
+<span class="tok-k">local</span> kills = <span class="tok-n">0</span>
+
+<span class="tok-k">function</span> <span class="tok-f">on_kill</span>(killer, killed)
+  <span class="tok-k">if</span> killer == oss.<span class="tok-f">me</span>() <span class="tok-k">then</span>
+    kills = kills + <span class="tok-n">1</span>
+    oss.<span class="tok-f">sound</span>(<span class="tok-s">"sounds/kill.wav"</span>)
+  <span class="tok-k">end</span>
+<span class="tok-k">end</span>
+
+<span class="tok-k">function</span> <span class="tok-f">on_draw</span>()
+  oss.<span class="tok-f">hud_text</span>(<span class="tok-n">12</span>, <span class="tok-n">12</span>, <span class="tok-s">"Kills "</span> .. kills)
+<span class="tok-k">end</span></pre>
+          </div>
+          <ul id="script-warnings" class="warns"></ul>
+        </div>
+        <div class="api-box">
+          <h3 class="api-title">API <span id="api-version">version 1</span></h3>
+          <input class="field" id="api-filter" type="search" placeholder="Filter, e.g. kill or draw" aria-label="Filter the API">
+          <div id="api-list" class="api-list">
+            <div>on_kill(killer, killed)<span>A kill in the arena.</span></div>
+            <div>on_chat(from, kind, text)<span>A chat line arrived.</span></div>
+            <div>on_draw()<span>Each frame, to draw HUD.</span></div>
+            <div>oss.me()<span>Your player id.</span></div>
+            <div>oss.hud_text(x, y, s)<span>Draw text on the HUD.</span></div>
+            <div>oss.sound(path)<span>Play a sound in the pack.</span></div>
+            <div>oss.commands()<span>The zone's command list.</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="cr-sec" id="s-sheets" aria-labelledby="h-sheets">
+      <h2 class="h2" id="h-sheets">Ship sheets</h2>
+      <p class="intro">A sheet gives a ship new art: 40 rotation frames, 10 across and 4 down, frame 0 pointing up and each next one 9° further clockwise. A zone gives a ship the sheet with <code>SHIP_VISUAL</code>.</p>
+      <div class="ctrls">
+        <select class="select" id="sheet-kind" aria-label="What the picture is"><option value="auto">Sheet or single picture</option><option value="sheet">A finished sheet</option><option value="picture">One picture, pointing up</option></select>
+        <label class="btn btn-secondary btn-sm" for="sheet-file">Load picture</label><input type="file" id="sheet-file" accept="image/png,image/bmp,image/gif,image/webp,image/jpeg" hidden>
+      </div>
+      <div class="sheet-wrap">
+        <div class="well"><canvas id="sheet-view" title="Click the frame that points up"></canvas></div>
+        <div class="well"><canvas id="sheet-spin" aria-label="Spinning preview"></canvas></div>
+      </div>
+      <div class="ctrls">
+        <label class="tx" for="sheet-id">Sheet id</label>
+        <input class="field mono-in" id="sheet-id" type="number" min="1" max="65535" value="1">
+        <button type="button" class="btn btn-secondary btn-sm" id="sheet-add" disabled>Add to pack</button>
+      </div>
+      <ul id="sheet-list"></ul>
+      <p id="sheet-none" class="hint">No sheets in the pack yet. Pictures with no transparency have pure black made clear, as the game does.</p>
+    </section>
+
+    <section class="cr-sec" id="s-sounds" aria-labelledby="h-sounds">
+      <h2 class="h2" id="h-sounds">Sounds</h2>
+      <p class="intro">WAV in <code>sounds/</code> (PCM, 8, 16 or 24 bit); a script plays one with <code>oss.sound("sounds/name.wav")</code>. No recording to hand? Make a tone: generated sine waves, free to use.</p>
+      <ul id="sound-list">
+        <li class="snd"><span class="p">sounds/kill.wav<span>16-bit mono · 0.18 s</span></span><canvas class="wf" data-seed="4" data-played=".35" aria-hidden="true"></canvas><span class="sz">4.0 KiB</span><button type="button" class="btn btn-secondary btn-sm" data-tone="660">Listen</button></li>
+        <li class="snd"><span class="p">sounds/streak.wav<span>16-bit mono · 0.18 s</span></span><canvas class="wf" data-seed="9" data-decay="1.4" aria-hidden="true"></canvas><span class="sz">4.0 KiB</span><button type="button" class="btn btn-secondary btn-sm" data-tone="523.25">Listen</button></li>
+      </ul>
+      <div class="ctrls">
+        <label class="btn btn-secondary btn-sm" for="sound-add">Add WAV files</label><input type="file" id="sound-add" accept=".wav,.wa2,audio/wav" multiple hidden>
+        <select class="select" id="tone-kind" aria-label="Tone"><option>Rising, three notes</option><option>Single blip</option><option>Falling, two notes</option></select>
+        <button type="button" class="btn-text" id="tone-play" data-tone="587.33">Listen</button>
+        <input class="field mono-in" id="tone-name" aria-label="File name for the tone" spellcheck="false" autocomplete="off" value="rising.wav">
+        <button type="button" class="btn btn-secondary btn-sm" id="tone-add">Add tone</button>
+      </div>
+      <p id="sound-none" class="hint" hidden>No sounds in the pack yet.</p>
+    </section>
+
+    <section class="cr-sec" id="s-build" aria-labelledby="h-build">
+      <h2 class="h2" id="h-build">Build</h2>
+      <p class="intro">Build makes the zip and its identity: the SHA-256 a zone pins. Then download it, or hand it to the Hub to publish; the same six checks run there.</p>
+      <p id="msg" class="hint" role="status"></p>
+    </section>
+  </div>
+
+  <aside class="status" aria-label="Pack status">
+    <p class="pid">myzone.kill-counter</p>
+    <p class="pv">0.1.0 · API 1 · MIT</p>
+    <p class="prob" id="prob-head"><i></i>1 problem</p>
+    <ul class="probs" id="problems"><li>Description is required. <a href="#f-description" id="fix-desc">Fix</a></li></ul>
+    <div class="meter">
+      <div class="row"><span>3 files · 9.2 KiB</span><span>of 4 MiB</span></div>
+      <div class="bar"><i></i></div>
+    </div>
+    <button type="button" class="btn btn-primary" id="build">Build pack</button>
+    <div class="after" id="after" hidden><a class="link" id="download" href="#s-build">Download</a><a class="link" href="publish.html">Publish to the Hub</a></div>
+    <div class="result" id="result" hidden>
+      <dl class="dl">
+        <dt>Identity</dt><dd class="hash"><code id="r-sha">e41b07c2…9fa3d815</code><button type="button" class="copy" data-copy="e41b07c2a9d3f6b1c85e20d47a9b3c16f0e2d8a5b47c19e6d3f0a28c9fa3d815">Copy</button></dd>
+        <dt>Size</dt><dd id="r-size">9.4 KiB</dd>
+      </dl>
+    </div>
+  </aside>
+</div>
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    <nav class="links" aria-label="Source and spec">
+      <a href="https://github.com/subspace-foundation/oss-client">oss-client</a>
+      <a href="https://github.com/subspace-foundation/oss-server">oss-server</a>
+      <a href="https://github.com/subspace-foundation/oss-core">oss-core</a>
+      <a href="https://github.com/subspace-foundation/subspace-extensions">subspace-extensions</a>
+      <a href="https://github.com/subspace-foundation/subspaceserver-extensions">subspaceserver-extensions</a>
+      <a href="https://github.com/subspace-foundation/website">website</a>
+      <a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

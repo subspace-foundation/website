@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open SubSpace: the open base for SubSpace</title>
+<meta name="description" content="Open SubSpace is an open-source base for SubSpace and Continuum. Zones add features as packs.">
+<meta name="theme-color" content="#05060A">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Schibsted+Grotesk:wght@700;800;900&amp;display=swap">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body class="is-home">
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-head">
+  <div class="wrap head-in">
+    <a class="wordmark" href="index.html">Open SubSpace</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav id="nav" class="nav" aria-label="Main">
+      <a href="hub.html">Hub</a><a href="create.html">Create</a><a href="docs.html">Docs</a>
+      <a class="nav-quiet" href="https://github.com/subspace-foundation">GitHub</a>
+      <a class="btn btn-ghost btn-sm is-disabled" href="#" aria-disabled="true" title="Author accounts are coming">Sign in</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero-view" id="hero-view">
+    <canvas id="game" role="img" aria-label="A live game view: your ship flying through an arena with other ships, with three packs switched on: Arena Clock, Kill Streak and Minimap Trails."></canvas>
+    <div class="hud hud-clock" id="hud-clock"><span class="n">1</span><span class="k">In arena</span><span class="row"><b id="clock-time">04:12</b><span class="v" id="clock-seen">5 in view</span></span></div>
+    <div class="hud hud-streak" id="hud-streak"><span class="n">2</span>2 in a row</div>
+    <div class="hud hud-map" id="hud-map"><span class="n">3</span><canvas id="minimap" aria-hidden="true"></canvas></div>
+    <svg class="leaders" id="leaders" aria-hidden="true"></svg>
+    <a class="callout co-clock" data-for="hud-clock" href="pack.html">Arena Clock <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h11M9 3.5 13.5 8 9 12.5"/></svg></a>
+    <a class="callout co-streak" data-for="hud-streak" href="pack.html">Kill Streak <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h11M9 3.5 13.5 8 9 12.5"/></svg></a>
+    <a class="callout co-map" data-for="hud-map" href="pack.html">Minimap Trails <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h11M9 3.5 13.5 8 9 12.5"/></svg></a>
+  </div>
+  <div class="wrap hero-in">
+    <div class="hero-text">
+      <h1 id="hero-title">The open base for SubSpace.</h1>
+      <p class="lede">Zones switch on packs: HUDs, sounds, ship art and commands. Classic clients and servers keep working.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="hub.html">Browse the Hub</a>
+        <a class="go" href="create.html"><span>Make a pack</span><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h11M9 3.5 13.5 8 9 12.5"/></svg></a>
+      </div>
+    </div>
+    <ol class="on-view" aria-label="Packs on in this view">
+      <li class="on-view-label">Packs on in this view:</li>
+      <li><a href="pack.html"><span class="n">1</span>Arena Clock</a></li>
+      <li><a href="pack.html"><span class="n">2</span>Kill Streak</a></li>
+      <li><a href="pack.html"><span class="n">3</span>Minimap Trails</a></li>
+    </ol>
+  </div>
+</section>
+
+<section class="section wrap" aria-labelledby="sw">
+  <div class="sec-head">
+    <h2 id="sw">What zones are switching on</h2>
+    <a class="go" href="hub.html"><span>Browse all 14 packs</span><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h11M9 3.5 13.5 8 9 12.5"/></svg></a>
+  </div>
+  <p class="sec-sub">Every pack runs through the same checks before it is listed. <b>Verified for API 1</b> means it passed them, not that anyone reviewed its quality.</p>
+  <ul class="tiles" id="home-tiles"></ul>
+
+  <nav class="routes" aria-label="Where to next">
+    <a class="route" href="hub.html"><div><h3>Run a zone</h3><p>Find packs, check they are Verified for your API, pin a version.</p></div><span class="arrow"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h11M9 3.5 13.5 8 9 12.5"/></svg></span></a>
+    <a class="route" href="create.html"><div><h3>Make a pack</h3><p>In the browser or from your own editor. The same checks run either way.</p></div><span class="arrow"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h11M9 3.5 13.5 8 9 12.5"/></svg></span></a>
+    <a class="route" href="https://github.com/subspace-foundation"><div><h3>Work on the game</h3><p>Client, servers and spec are open source, on GitHub.</p></div><span class="arrow"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11 11 5M6 4.5h5.5V10"/></svg></span></a>
+  </nav>
+</section>
+</main>
+<footer class="site-foot">
+  <div class="wrap foot-in">
+    <div class="foot-top">
+      <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="https://github.com/subspace-foundation/oss-client">oss-client</a></li>
+      <li><a href="https://github.com/subspace-foundation/oss-server">oss-server</a></li>
+      <li><a href="https://github.com/subspace-foundation/oss-core">oss-core</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspace-extensions">subspace-extensions</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspaceserver-extensions">subspaceserver-extensions</a></li>
+      <li><a href="https://github.com/subspace-foundation/website">website</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a></li>
+    </ul>
+    
+  </div>
+</footer>
+</body>
+</html>

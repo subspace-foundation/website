@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docs · Open SubSpace</title>
+<meta name="description" content="Guides for making packs, and the reference.">
+<meta name="theme-color" content="#06070B">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&amp;family=Inter+Tight:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="wordmark" href="index.html"><i aria-hidden="true"></i>Open SubSpace</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav class="nav" id="nav" aria-label="Main">
+      <a href="hub.html">Hub</a>
+      <a href="create.html">Create</a>
+      <a href="docs.html" aria-current="page">Docs</a>
+      <a class="gh" href="https://github.com/subspace-foundation">GitHub</a>
+      <button class="signin" type="button" aria-disabled="true" title="Author accounts are coming">Sign in</button>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+<section class="page-head">
+  <h1 class="h1">Docs</h1>
+  <p class="lede docs-lede">Everything about making packs lives with the code it describes, so it stays true. Each guide opens on GitHub.</p>
+</section>
+
+<section class="docs-group" aria-labelledby="g-make">
+  <h2 class="label" id="g-make">Make a pack</h2>
+  <a class="doc" href="https://github.com/subspace-foundation/oss-client/blob/main/docs/packs.md"><h3 class="h2">Making a pack</h3><p>Start from a template, check it, try it in the client and a local zone, and make the zip. Covers kills and chat, your ship and the map, saved data, drawing and keys, zone commands, ship sheets and the limits.</p><span class="out">on GitHub ↗</span></a>
+  <a class="doc" href="https://github.com/subspace-foundation/oss-client/tree/main/crates/oss-pack"><h3 class="h2">oss-pack</h3><p>The pack tool: <code>new</code> from a template, <code>validate</code> against the spec, <code>run</code> a pack's scripts headless, and <code>pack</code> the zip a zone serves.</p><span class="out">on GitHub ↗</span></a>
+  <a class="doc" href="https://github.com/subspace-foundation/oss-client/blob/main/crates/oss-pack/luals/README.md"><h3 class="h2">Editor completion</h3><p>Type stubs for the Lua language server: completion, hover docs and checks for every hook and <code>oss.*</code> function, in any editor with LuaLS.</p><span class="out">on GitHub ↗</span></a>
+  <a class="doc" href="https://github.com/subspace-foundation/oss-client/tree/main/examples"><h3 class="h2">Example packs</h3><p>The source of every example pack in the Hub, small enough to read in a sitting.</p><span class="out">on GitHub ↗</span></a>
+</section>
+
+<section class="docs-group" aria-labelledby="g-ref">
+  <h2 class="label" id="g-ref">Reference</h2>
+  <a class="doc" href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md"><h3 class="h2">Pack format</h3><p>The spec: every manifest field, the hash rules, the limits and the error codes a client reports.</p><span class="out">on GitHub ↗</span></a>
+  <a class="doc" href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/lua-client-api.md"><h3 class="h2">Client Lua API</h3><p>The hooks and functions a pack's scripts can use, and the sandbox they run in.</p><span class="out">on GitHub ↗</span></a>
+</section>
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    <nav class="links" aria-label="Source and spec">
+      <a href="https://github.com/subspace-foundation/oss-client">oss-client</a>
+      <a href="https://github.com/subspace-foundation/oss-server">oss-server</a>
+      <a href="https://github.com/subspace-foundation/oss-core">oss-core</a>
+      <a href="https://github.com/subspace-foundation/subspace-extensions">subspace-extensions</a>
+      <a href="https://github.com/subspace-foundation/subspaceserver-extensions">subspaceserver-extensions</a>
+      <a href="https://github.com/subspace-foundation/website">website</a>
+      <a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

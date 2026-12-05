@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hub · Open SubSpace</title>
+<meta name="description" content="Browse and search packs for Open SubSpace zones.">
+<meta name="theme-color" content="#05060A">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Schibsted+Grotesk:wght@700;800;900&amp;display=swap">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-head">
+  <div class="wrap head-in">
+    <a class="wordmark" href="index.html">Open SubSpace</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav id="nav" class="nav" aria-label="Main">
+      <a href="hub.html" aria-current="page">Hub</a><a href="create.html">Create</a><a href="docs.html">Docs</a>
+      <a class="nav-quiet" href="https://github.com/subspace-foundation">GitHub</a>
+      <a class="btn btn-ghost btn-sm is-disabled" href="#" aria-disabled="true" title="Author accounts are coming">Sign in</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <div class="page-head">
+    <div>
+      <h1>Hub</h1>
+      <p class="sub">Packs for Open SubSpace zones. Pick one, check it is Verified for your API, add it to your zone.</p>
+    </div>
+    <div class="side"><a class="go" href="publish.html"><span>Publish a pack</span><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h11M9 3.5 13.5 8 9 12.5"/></svg></a></div>
+  </div>
+  <div class="search" role="search">
+    <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
+    <input id="q" type="search" placeholder="Search 14 packs by name, author or what they do" aria-label="Search packs" autocomplete="off" spellcheck="false">
+    <kbd aria-hidden="true">/</kbd>
+    <button type="button" class="clear" id="q-clear" hidden>Clear</button>
+  </div>
+  <div class="filters">
+    <div class="seg-wrap"><span class="f-label">Changes</span>
+      <div class="seg" role="group" aria-label="What the pack changes">
+        <button type="button" data-kind="all" aria-pressed="true">All</button>
+        <button type="button" data-kind="hud" aria-pressed="false">HUD</button>
+        <button type="button" data-kind="sounds" aria-pressed="false">Sounds</button>
+        <button type="button" data-kind="ship" aria-pressed="false">Ship art</button>
+        <button type="button" data-kind="commands" aria-pressed="false">Commands</button>
+      </div>
+    </div>
+    <label class="sel">API <span class="selbox"><select id="f-api"><option value="">Any</option><option value="1">1</option><option value="2">2</option></select></span></label>
+    <label class="switch"><input type="checkbox" id="f-verified" role="switch"><span class="track"></span>Verified only</label>
+    <label class="sel f-sort">Sort <span class="selbox"><select id="f-sort"><option value="rel">Relevance</option><option value="updated">Recently updated</option><option value="zones">Most zones</option></select></span></label>
+  </div>
+  <div class="result-bar"><p class="count" id="count" aria-live="polite"><b>14</b> packs</p><p class="hint">Hover a preview to see it running</p></div>
+  <ul class="tiles" id="grid"></ul>
+  <div class="empty" id="empty" hidden>
+    <h2 id="empty-title">No packs match.</h2>
+    <p>Try fewer words or filters. If nobody has made it yet, you can.</p>
+    <div class="actions"><button type="button" class="btn btn-ghost" id="empty-clear">Clear the search</button><a class="go" href="create.html"><span>Make it yourself</span><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h11M9 3.5 13.5 8 9 12.5"/></svg></a></div>
+  </div>
+  <noscript><p class="sec-sub">Search and previews need JavaScript. The pack list is also in <a class="link" href="pack.html">each pack's page</a>.</p></noscript>
+</main>
+<footer class="site-foot">
+  <div class="wrap foot-in">
+    <div class="foot-top">
+      <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="https://github.com/subspace-foundation/oss-client">oss-client</a></li>
+      <li><a href="https://github.com/subspace-foundation/oss-server">oss-server</a></li>
+      <li><a href="https://github.com/subspace-foundation/oss-core">oss-core</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspace-extensions">subspace-extensions</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspaceserver-extensions">subspaceserver-extensions</a></li>
+      <li><a href="https://github.com/subspace-foundation/website">website</a></li>
+      <li><a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a></li>
+    </ul>
+    <p class="sample"><span class="sample-tag">Sample data</span> Zones, accounts, uploads and invented packs are placeholders until the Hub's back end exists.</p>
+  </div>
+</footer>
+</body>
+</html>

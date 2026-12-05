@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pack Hub · Open SubSpace</title>
+<meta name="description" content="Open SubSpace: the open, extensible base for the classic multiplayer space shooter SubSpace.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="">
+<a class="vh" href="#main">Skip to content</a>
+<header class="site-head">
+  <div class="wrap">
+    <a class="wordmark" href="index.html">Open SubSpace</a>
+    <button class="menu-btn" type="button" id="menu-btn" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav class="nav" id="nav" aria-label="Main">
+      <a href="hub.html" aria-current="page">Hub</a><a href="create.html">Create</a><a href="docs.html">Docs</a>
+      <a class="nav-quiet" href="https://github.com/subspace-foundation">GitHub</a>
+      <span class="signin"><a class="btn btn-2" href="#signin" aria-disabled="true" aria-describedby="signin-tip">Sign in</a><span class="tip" role="tooltip" id="signin-tip">Author accounts are coming</span></span>
+    </nav>
+  </div>
+</header>
+<main id="main">
+
+<div class="wrap">
+  <header class="page-head hub-top">
+    <div>
+      <h1>Pack Hub</h1>
+      <p class="sub">14 packs. Every one ran the same six checks.</p>
+    </div>
+    <div class="search" role="search">
+      <label class="vh" for="q">Search packs</label>
+      <svg class="ico " viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+      <input id="q" type="search" placeholder="Search packs, authors, ids" autocomplete="off" spellcheck="false">
+      <kbd aria-hidden="true">/</kbd>
+    </div>
+  </header>
+
+  <div class="toolbar" role="group" aria-label="Filters">
+    <p class="count" id="count" aria-live="polite">14 packs</p>
+    <div class="fgroup"><span class="flabel" id="chg-l">Changes</span>
+      <div class="toggles" id="chg" role="group" aria-labelledby="chg-l">
+        <button class="tog" type="button" aria-pressed="false" data-kind="HUD">HUD</button>
+        <button class="tog" type="button" aria-pressed="false" data-kind="Sounds">Sounds</button>
+        <button class="tog" type="button" aria-pressed="false" data-kind="Ship art">Ship art</button>
+        <button class="tog" type="button" aria-pressed="false" data-kind="Commands">Commands</button>
+      </div>
+    </div>
+    <div class="fgroup"><span class="flabel" id="api-l">API</span>
+      <div class="seg" id="api" role="group" aria-labelledby="api-l">
+        <button type="button" aria-pressed="true" data-api="">Any</button>
+        <button type="button" aria-pressed="false" data-api="1">1</button>
+        <button type="button" aria-pressed="false" data-api="2">2</button>
+      </div>
+    </div>
+    <label class="switch"><input type="checkbox" id="vonly"> Verified only</label>
+    <div class="sortsel"><label class="flabel" for="sort">Sort</label>
+      <select id="sort">
+        <option value="rel">Relevance</option>
+        <option value="upd">Recently updated</option>
+        <option value="zones">Most zones</option>
+        <option value="name">Name</option>
+        <option value="size">Size</option>
+      </select>
+    </div>
+  </div>
+
+  <table class="ledger" id="ledger">
+    <caption class="vh">Packs. Click a row to preview it.</caption>
+    <thead><tr>
+      <th scope="col" class="c-pack" data-sort="name"><button type="button">Pack <svg class="sort-ico" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button></th>
+      <th scope="col" class="c-chg">Changes</th>
+      <th scope="col" class="c-state">State</th>
+      <th scope="col" class="c-ver">Version</th>
+      <th scope="col" class="c-upd" data-sort="upd"><button type="button">Updated <svg class="sort-ico" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button></th>
+      <th scope="col" class="num c-zones" data-sort="zones"><button type="button">Zones <svg class="sort-ico" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button></th>
+      <th scope="col" class="num c-size" data-sort="size"><button type="button">Size <svg class="sort-ico" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button></th>
+      <th scope="col" class="c-more"><span class="vh">Preview</span></th>
+    </tr></thead>
+  </table>
+</div>
+
+</main>
+<footer class="site-foot">
+  <div class="wrap">
+    <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    <nav class="foot-links" aria-label="Code and spec"><a href="https://github.com/subspace-foundation/oss-client">oss-client</a><a href="https://github.com/subspace-foundation/oss-server">oss-server</a><a href="https://github.com/subspace-foundation/oss-core">oss-core</a><a href="https://github.com/subspace-foundation/subspace-extensions">subspace-extensions</a><a href="https://github.com/subspace-foundation/subspaceserver-extensions">subspaceserver-extensions</a><a href="https://github.com/subspace-foundation/website">website</a><a href="https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a></nav>
+    <p class="sample"><b>Sample data</b><span>Zones, accounts, uploads and invented packs are placeholders until the Hub's back end exists.</span></p>
+  </div>
+</footer>
+<script src="site.js" defer></script>
+</body>
+</html>
