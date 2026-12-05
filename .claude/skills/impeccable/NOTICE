@@ -1,0 +1,21 @@
+Impeccable 4.13.2 (skill files, engine 0.1.36)
+Copyright Paul Bakaus and the Impeccable contributors
+https://github.com/pbakaus/impeccable
+
+Licensed under the Apache License, Version 2.0 (see LICENSE in this folder).
+
+This folder is a vendored copy of the Impeccable agent skill, taken unmodified from the npm package
+`impeccable@4.13.2` (the same copy the Foundation's other projects carry). The five
+`.claude/agents/impeccable-*.md` files in this repository come from the same package, also
+unmodified. The skill's platform engine binary is not part of this repository: the launcher in
+`scripts/impeccable` downloads it on first use and checks it against `scripts/engine-checksums.txt`.
+
+Telemetry is off for this repository (`.impeccable/config.json`: {"telemetry": false}).
+
+Bundled third-party file:
+- scripts/modern-screenshot.umd.js: modern-screenshot (https://github.com/qq15725/modern-screenshot),
+  MIT licence, as shipped inside the Impeccable package.
+
+Changes made by the SubSpace Foundation: none to these files. The Foundation's own design workflow
+(`.claude/skills/foundation-site-design/`, `.claude/hooks/design-*.mjs`, `design-director` and
+`design-reviewer`) is separate and MIT-licensed with the rest of this repository.

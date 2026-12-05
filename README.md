@@ -35,6 +35,15 @@ and `test_oss_pack.py` runs `oss-pack validate` on each. CI builds oss-pack from
 the pinned revision; locally, `OSS_PACK=path/to/oss-pack python3 -m unittest discover -s
 tests/create-e2e`.
 
+## Design
+
+Page and UI changes go through the design workflow in `.claude/skills/foundation-site-design/`:
+direction and concepts, rendered screenshots, an independent review, and a review record that a
+Stop hook asks for on substantial changes. Who the site is for and its fixed rules are in
+`PRODUCT.md`; tokens, components and the lead's taste rules in `DESIGN.md`; the tools (Impeccable,
+Apache-2.0, vendored with its licence and telemetry off; the Playwright plugin) in
+`docs/design-tools.md`. The gate's tests: `node --test 'tests/design/*.test.mjs'`.
+
 ## How the pack list is made
 
 `sources.toml` pins each source of packs to a commit. The build reads every pack zip there,
@@ -53,9 +62,13 @@ that fails a check stops the build, so the site never offers a pack a client wou
 | `templates/` | page templates (`$name` placeholders) |
 | `static/` | stylesheet, icon and the pack creator's modules, copied as they are |
 | `tools/` | build helpers (the LuaLS stub reader) |
-| `tests/` | `python3 -m unittest discover -s tests` |
+| `tests/` | `python3 -m unittest discover -s tests` and `node --test 'tests/create/*.test.mjs' 'tests/design/*.test.mjs'` |
+| `.claude/`, `PRODUCT.md`, `DESIGN.md`, `docs/design-*` | the design workflow, its brief and its tools |
 | `deploy/` | Caddy snippet and runbook for serving it on a subdomain |
 
 ## Licence
 
 MIT, see [LICENSE](LICENSE). Packs listed on the site keep their own licences, shown with each.
+`.claude/skills/impeccable/` and the `.claude/agents/impeccable-*.md` agents are a vendored copy of
+[Impeccable](https://github.com/pbakaus/impeccable) under the Apache License 2.0; see the `LICENSE`
+and `NOTICE` in that folder.
