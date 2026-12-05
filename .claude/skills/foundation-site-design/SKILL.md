@@ -47,6 +47,16 @@ will not let a substantial change finish without the review record below.
   `layout`, `typeset`, `polish`, `adapt`, `harden`…).
   Detector: `.claude/skills/impeccable/scripts/impeccable detect http://localhost:<port>/<page>`.
   Its PostToolUse/Stop hooks also scan every UI file you edit.
+  **Use Impeccable as a design process, not only as a detector.** A clean detector run says nothing
+  about the lead's taste rules (pills, thin buttons, carets, "active" colour, a techy costume): no rule
+  covers them. On every full-path task:
+  - a new visual world or a new page's concepts: the director follows `reference/new-work.md` and
+    `reference/new-work-world.md`, including `impeccable concept-seed` (no skipping the roll);
+  - before refining: run `reference/critique.md` (its two isolated assessments, A with
+    `reference/critique-rubric.md` and B the detector) on the current pages;
+  - while refining: `reference/polish.md`, plus `typeset.md`, `bolder.md`, `layout.md` where they
+    apply;
+  - record in the PR (and `docs/design-workflow-run.md` for workflow runs) what each step changed.
 - **Agents**: `design-director` (direction + concepts) and `design-reviewer` (independent critique of
   screenshots). Start them with the Agent tool; give them the URL(s), the worktree path, the task slug
   and the round number. The reviewer must be a fresh agent, never you and never the director.
@@ -75,7 +85,9 @@ No director or reviewer needed unless the render shows a problem you can't settl
 1. **Inspect.** Read `PRODUCT.md`, `DESIGN.md`, the issue, and the page's template, CSS and JS.
    Build and serve the site and screenshot the current page at 1440×900, 1280×720 and 390×844. Read them.
 2. **References + direction.** Start `design-director` with the task, URLs and screenshots. It reads
-   `docs/design-refs/README.md`, picks references, writes `.design/<task>/direction.md`.
+   `docs/design-refs/README.md`, picks references, writes `.design/<task>/direction.md`. For a new
+   page or a new visual world it follows Impeccable's `reference/new-work.md` / `new-work-world.md`,
+   including `concept-seed`, and records the seed in the direction.
 3. **Concepts (when warranted).** For a new page or a structural change, ask the director for 2–3
    materially distinct concepts built as `design-demo/<task>/concept-*.html`. Skip concepts for a
    refinement of an existing layout; say so in the record.
@@ -92,7 +104,8 @@ No director or reviewer needed unless the render shows a problem you can't settl
    results, long names) at 1440×900, 1280×720 and 390×844. Read them all. Fix what is obviously wrong
    before review.
 7. **Independent critique.** Start a *new* `design-reviewer` with the URL(s), states to check and
-   round number. It takes its own screenshots and returns a verdict.
+   round number. It takes its own screenshots, scores with Impeccable's critique rubric and returns a
+   verdict. Before the first round, also run Impeccable's critique (above) and polish what it finds.
 8. **Refine.** Fix every must-fix and the should-fixes that are cheap. Re-screenshot.
    Repeat 7–8 **at most 3 rounds in total**. Stop early on `Verdict: ship`. After round 3, stop and
    list what is still open; don't loop.

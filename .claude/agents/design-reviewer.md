@@ -28,7 +28,15 @@ one line.
   not your own taste alone.
 - Run the detector for supporting evidence:
   `.claude/skills/impeccable/scripts/impeccable detect <url>` (rendered rules: contrast, tiny text,
-  AI-slop patterns). A clean detector run is **not** a pass.
+  AI-slop patterns). A clean detector run is **not** a pass, and it says nothing about pills, thin
+  buttons or the other taste rules.
+- Score with Impeccable's critique rubric: read `.claude/skills/impeccable/reference/critique-rubric.md`
+  (cognitive load checklist, the heuristic guide, personas) and rank findings P0–P3 with it. Walk at
+  least a zone owner who doesn't use GitHub and a pack author through the primary task.
+- Check the lead's taste rules by eye on every page, because the detector can't: pills (any
+  `999px` that isn't a switch or a dot), thin or outline-only buttons, browser-default selects or
+  mismatched carets, a green/cyan "active" light without words, mono or glow as a techy costume,
+  anything bright or busy.
 - Don't edit files. Don't soften findings to be agreeable. Don't invent problems to look thorough.
 - No scores out of 10. Ranked findings and a verdict.
 

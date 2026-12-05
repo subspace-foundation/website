@@ -24,6 +24,21 @@ These come from what the lead rejected and what they liked. They are rules, not 
    tools. Say what it does; show it working.
 4. **No links out to videos.** No "Watch on YouTube" buttons, no embedded players. Motion lives on the
    page, rendered live or as a short self-hosted loop.
+5. **No pills** (the lead, 2026-12-05: "pill buttons are too AI"). Buttons, badges, tags, selects and
+   inputs are squared with a small radius (see Space and shape). Only toggle switches and dots are round.
+6. **Solid, substantial controls, never thin or amateur** (rules 6–9 are from the lead's earlier site
+   reviews). A button is a solid key with real weight, an
+   inner edge and a pressed state; no transparent hairline outlines standing in for buttons, no
+   glaring white slabs.
+7. **Site-style dropdowns and carets.** One caret everywhere (10×6, 1.5px stroke, muted), the select's
+   caret in its own cell; no browser-default selects. Menus close on scroll and never float fixed.
+8. **No unexplained "active" colour.** No green or cyan light that means "on" or "selected" without a
+   word beside it. Selection is shown with the raised surface and ink; green is only for passed checks.
+9. **No cliché techy look; nothing bright or busy.** No mono as decoration, no glowing edges, no
+   status-light dots for atmosphere, no neon. Quiet chrome, one bright thing per view.
+
+A clean Impeccable detector run says nothing about rules 1 and 5–9: it has no rule for pills, thin
+buttons or a techy costume. Check them by eye on the render, every time.
 
 A zone-site prototype the lead liked is the reference for *quality and technique*, not for look: don't reuse
 its name, its wordmark treatment (Archivo Expanded at 125% width), its coral "live" red or its layout.
@@ -66,7 +81,9 @@ Dark is the primary theme (the game is played on a black field). A light theme f
 Rules:
 - Verified green means *passed the pipeline for API x.y* and nothing else; never use it for "popular",
   "featured" or decoration.
-- One primary action per view (ink-filled pill); everything else secondary.
+- One primary action per view (the ink key); everything else secondary.
+- The signal colour (`#46E0EE`, chosen in concept A) is for the focus ring and link underlines only,
+  never a "selected" or "live" state.
 - No gradients as fills. Depth comes from the live layer under the content and from surface steps.
   A soft vignette or fade so text reads over a canvas is fine.
 
@@ -84,17 +101,40 @@ Rules:
 
 ## Space and shape
 - Spacing steps: **4, 8, 12, 16, 24, 32, 48, 64, 96**. Section rhythm on long pages 64–112px.
-- Radii: live views and large panels 16–18, inputs and rows 10, buttons and badges pill (999).
-- Elevation by surface step and hairlines, not drop shadows.
+- Radii, one corner family: `--r-s` **3px** (badges, tags, kbd, code, thumbnails), `--r` **4px**
+  (buttons, inputs, selects, search, rows' controls, small boxes), `--r-l` **6px** (panels, the pack
+  list, live stages, cards, the phone filter sheet). `999px` only on toggle switches; `50%` only on dots
+  and radio marks. Nothing else is round.
+- Elevation by surface step and hairlines. Controls get a little depth of their own: a lit top inner
+  edge, a darker base edge and a short soft drop (offset, blurred; never a hard offset block shadow).
 - Page width: full-bleed live sections; text content max ~1200px; reading columns ~70ch.
 
 ## Components (to design in the Hub concepts)
-- **Header**: wordmark "Open SubSpace" (text, no zone mark), nav (Packs/Hub, Create, Docs, GitHub as a
-  quiet text link), later "Sign in" for authors only.
-- **Pack row / card**: live or still preview of the pack's effect, name, one-line description, Verified
-  badge with API range, latest version, zones-using count, size, licence. Scannable in a list of 50.
-- **Verified badge**: "Verified · API 1" style; links to the check report. A failed or outdated pack
-  shows its state in words ("Needs update for API 2"), not a missing badge alone.
+- **Header**: text wordmark **"Foundation"** (the Hub is the home page of the Foundation site; never
+  "Open SubSpace" and never a zone's mark), nav (Packs, Create, Docs, GitHub as a quiet text link),
+  "Sign in" for authors only, as a small secondary key. Leave room in the nav for "Modules" (ASSS
+  modules, later); don't design it yet.
+- **Home = the Hub front**: the live radar hero leads straight into the pack list (heading, a search
+  that opens the browse page, the latest packs in the same columns), then the audience routes. No
+  separate marketing page; room below the list for a later featured zone, not designed yet.
+- **Pack list**: one grid for a head row and every row, so facts sit in real columns:
+  preview · Pack (name, pack id in mono, two-line summary, kinds · author · licence) · Checks · Version
+  · API · Zones · Size · Updated · details caret. Head row 36px, 12px uppercase muted labels; numbers
+  tabular, right-aligned. The details caret opens an inline panel: a larger live preview, pack id,
+  hash, licence, Open and Download. Below 1360px the preview column drops; on phones the row stacks
+  (name, summary, badge, version and zones with their labels). Scannable in a list of 50.
+- **Verified badge**: the words "Verified · API 1" with the **six-checks mark**: six short segments,
+  one per check in the pipeline (manifest, files, content hash, scripts, test run, limits), like a
+  game's segmented meter, each 4×10 with 2px gaps. **Lit always means passed.** Verified: six green
+  segments. Passed this API but not yet the next: six amber segments and the words "Verified · API 1 ·
+  update for API 2". Failed: the passed segments stay green, the failed check keeps its slot in red, and
+  the words name it ("Checks failed · Limits"). Meaning never lives only in a tooltip. A pack whose
+  latest version failed is not offered to zones: its details show why and link the check report, with
+  no Download (decided in round 2; revisit when moderation is designed). On the pack page (and anywhere it stands alone) it sits on a plate:
+  `--r-s` corners, a dark tint of its colour and a 1px edge. In lists the normal case stays quiet: the
+  mark in green, the words in muted ink, no plate, so warnings and failures stand out. It links to the
+  check report and means exactly "passed all six checks for API x.y", never quality or popularity.
+  Variants considered (plot lock, radar blip) are in `docs/design-samples/hub-concepts/concept-a/badges.html`.
 - **Check report**: one row per check (manifest, hashes, LuaLS, headless run, limits), pass/warn/fail
   in words and colour, the message in plain language, expandable detail.
 - **Version list**: version, date, API range, size, hash (copyable, truncated in the middle), notes.
@@ -102,8 +142,15 @@ Rules:
 - **Search and filters**: one search field with instant results; filters for what the pack changes
   (HUD, sounds, ship art, chat/commands), API version, Verified only.
 - **Upload drop zone and publish steps**: drop → checks run live (each row ticks in) → report → publish.
-- **Primary button**: ink pill, dark text, 600 weight. **Secondary**: hairline pill. **Link**: ink with
-  underline offset 4px.
+- **Primary button**: a solid ink key: fill `#DFE3EA`, dark text, 600 weight, 44px (36px small),
+  `--r` corners, border lighter on top and darker below, inset top highlight, inset 2px base shade,
+  a short soft drop; hover lighter, pressed darker with the inset reversed and a 1px sink.
+- **Secondary button**: the same key in the panel colour (`#161C2A`, edges `#2E3752/#262E45/#1B2133`),
+  not a transparent outline. **Disabled**: stays solid (`#232A3A`, text `#B7BECC`) and the reason is
+  written next to it. **Link**: ink with underline offset 4px.
+- **Select**: the secondary key with the caret in its own 32px cell behind a hairline divider.
+- **Search field**: `--r` corners, icon left, only the `/` key hint inside; the result count lives in
+  the list bar, never inside the field.
 - **Code block** (creator, pack page source peek): surface well, mono 14px/1.7, a small syntax palette.
 
 ## Live visuals (rules for canvas and video)

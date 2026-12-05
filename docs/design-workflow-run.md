@@ -40,3 +40,61 @@ from Google Fonts; the built site will self-host them.
   worktree; `impeccable shot` does (now in the skill and both agents).
 - Three concept builders in parallel, each from the director's written brief, took about 17 minutes;
   the shared-rules section of the brief kept the data and components consistent across them.
+
+# Round 1: concept A refined (2026-12-05)
+
+The lead picked **A "Radar Room"**, then asked for: no pill buttons ("too AI"), a personalised Verified
+badge, and Impeccable used as a design process rather than only as a detector. Their earlier site
+preferences (solid buttons, site-style dropdowns and carets, no unexplained "active" green, no cliché
+techy look, nothing bright or busy) were added to the brief. The brand changed during the round: the
+Hub is the home page of the SubSpace Foundation's site, wordmark "Foundation", neutral and upstream
+(room left for ASSS modules and a featured zone later, not designed). Concept pages only; nothing in
+`templates/` or `static/` changed.
+
+| Step | What it did | What it changed |
+|---|---|---|
+| `impeccable context` | Loaded PRODUCT.md and DESIGN.md. | Showed DESIGN.md still specified pill buttons and badges: the concept had followed it. |
+| Critique (`reference/critique.md` + `critique-rubric.md`) | Two isolated assessments on a frozen copy: A, a design review scored with the rubric; B, the detector. | **27/40.** 32 findings, among them pills (P1), no how-to-add steps (P1), jargon for zone owners (P1), search count collision (P1), "API" never explained (P1), unlabelled row facts, cyan used as an "active" light, mono as a techy costume, a stripe of identical green badges, three date formats, five calls to action on the first screen. The detector found 11 source findings, all false positives, and **0** on the rendered pages: it has no rule for pills. |
+| Polish (`reference/polish.md`) | Fixed the system first, then each page. | One corner family (3/4/6px tokens), `999px` only on switches. Solid keys with an inner edge and a pressed state; secondary keys filled, not outlined; the select is the same key with its caret in its own cell; disabled keys stay solid with the reason beside them. Cyan only for focus and link underlines; selection is raised surface and ink. Mono only for ids, versions, hashes and code. Dates unified. |
+| Typeset (`reference/typeset.md`) | Role scale and measure. | 11px labels raised to 12px; the hero headline given a measure that breaks in two lines; row summaries clamp at two lines instead of cutting mid-word; versions always in mono. |
+| Bolder (`reference/bolder.md`) | Considered for the Verified mark only. | The mark carries the pipeline's own meaning instead of a generic shield (below). Nothing else made louder. |
+| Must-fixes and parts of B and C | From round 0. | Search shows only the `/` hint; the count moved to the list bar. The pack list is one grid with column heads (Pack · Checks · Version · API · Zones · Size · Updated) and an expandable detail per row (larger live preview, pack id, hash, licence, Open, Download). Pack id beside the name. "Add it to your zone" steps (placeholder for zone accounts). Zone usage bars. Hash column in versions. HUD callouts on the home radar were already links. Create already had a sticky status bar; its Build section now has its own Build key. |
+| Brand | Neutral. | Wordmark "Foundation", titles "· Foundation", hero "Packs for every SubSpace zone.", nav "Packs". Home is the Hub front: radar hero, then search and the latest packs, then the audience routes. |
+
+**The Verified mark.** Three variants were drawn side by side (`concept-a/badges.html`): A "Six
+checks" (the six checks of the pipeline as six segments, like a game's segmented meter), B "Plot lock"
+(a radar contact in brackets), C "Blip" (the radar ship in its ring). **A was picked**: it is the only
+one that means exactly what Verified means (passed all six checks for this API, not a review of
+quality), and the same glyph shows the other states: lit always means passed, a failed check keeps its
+slot in red and is named in words ("Checks failed · Limits"). In lists it stays quiet (green
+segments, muted words, no plate) so warnings and failures stand out.
+
+**Review.**
+- Round 1 (fresh `design-reviewer`): **revise.** Must-fix: the phone hero clipped its lede and CTA; the
+  mark was too small and its warn state contradicted itself; the active nav underline was still cyan.
+  Should-fix: a badge spilling into the Version column, two names for the same checks, a nested card
+  on the pack page, faint usage bars, Create's empty Build section, phone row meta on two baselines.
+  All fixed.
+- Round 2 (fresh reviewer): **revise.** Must-fix: a failed pack still offered Download; Create's
+  selected ship frame was cyan. Should-fix: the phone meta baseline, long ids wrapping names, the
+  failed badge's dim passed cells, a warn state that lived in a tooltip, DESIGN.md out of step, two
+  Build keys in different states. All fixed. Decided here (the reviewer asked): a pack whose latest
+  version failed is **not offered to zones**; its details say why and link the check report.
+- Round 3 (fresh reviewer, the last): **revise.** Must-fix: two layout collisions introduced in round 2
+  (the warn and failed details squeezed the facts column; the long warn badge overlapped Version).
+  Should-fix: "Verified only" left out the warn pack; the badges page still had old wording and a
+  green "Picked"; the empty state's key said "Clear the search" when a filter was the cause; failed
+  packs ranked first on equal matches. All fixed after the round and checked by the builder at 1440
+  and 1280 with both rows open, **not re-reviewed** (the 3-round limit).
+
+**Still open** (for the build into `templates/` and `static/`, after the name):
+- Docs has nothing for zone owners yet ("Add a pack to your zone", "Which API does my zone run?").
+- How a zone actually adds a pack today is not described; the step box is a placeholder for zone
+  accounts.
+- The sort menu's open list is the OS menu; the build needs a site-style menu.
+- Fonts load from Google Fonts in the concept; the build self-hosts them.
+- Product questions for the lead: whether "update for API N" shows before API N exists; who receives
+  reports; what an author account is.
+
+Screenshots: before `docs/screenshots/hub-concepts/a-*.jpg` (round 0), after `a1-*.jpg` (home, Hub,
+pack page, the Verified variants, publish and its failed state, create, home on a phone).

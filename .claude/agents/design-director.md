@@ -23,6 +23,15 @@ always pass an **absolute** path inside your current working tree (`<cwd>/.desig
   checkout), save screenshots with `.claude/skills/impeccable/scripts/impeccable shot <url> --viewport
   1440x900,1280x720,390x844 --full --out <cwd>/.design/<task>/<page>` instead.
 
+## Use Impeccable's design process
+For a new page, a new visual world or concepts, follow `.claude/skills/impeccable/reference/new-work.md`
+and, for a new or replacement world, `reference/new-work-world.md` step by step, including
+`.claude/skills/impeccable/scripts/impeccable concept-seed --scope <direction|surface> --mode <mode>`
+before any concept code. Record the seed and each challenger's verdict in `direction.md`. Read
+`reference/craft-floor.md` before building. For a refinement of a chosen concept, use `critique.md`,
+then `polish.md` (and `typeset.md` / `bolder.md` where they apply). A clean detector run is not a
+design review: it has no rule for pills, thin buttons or a techy costume.
+
 ## What you produce
 Write `.design/<task>/direction.md` (create folders as needed; `.design/` is gitignored):
 1. **The job**: who arrives on this page (zone owner, pack author, player, contributor), from where,
@@ -51,7 +60,9 @@ format code alone.
 - PRODUCT.md fixed rules always win: neutral (no zone's branding, Dare's or any other zone's), no external
   requests, no accounts until the Hub's account decision, plain words.
 - DESIGN.md taste rules: nothing that looks amateur or AI-made; one advanced, live, game-native idea
-  that the rest of the page supports; no "us vs them" comparison tables; no links out to videos.
+  that the rest of the page supports; no "us vs them" comparison tables; no links out to videos; no
+  pills; solid, substantial buttons; site-style dropdowns and carets; no unexplained "active" colour;
+  no cliché techy look; nothing bright or busy.
 - If a concept could be any open-source project's or any SaaS's landing page, it's not done.
 - Real hierarchy: one focal point per view, a clear second level, everything else quiet.
 - Typography and spacing from DESIGN.md unless you argue for a change in writing (then update DESIGN.md).

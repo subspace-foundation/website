@@ -49,6 +49,7 @@
 
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const fmtDate = (d) => { const [, m, day] = d.split("-"); return MONTHS[+m - 1] + " " + (+day); };
+  const fmtLong = (d) => { const [y, m, day] = d.split("-"); return MONTHS[+m - 1] + " " + (+day) + ", " + y; };
   function fmtSize(b) {
     if (b >= 1048576) return (b / 1048576).toFixed(1) + " MiB";
     const k = b / 1024;
@@ -57,13 +58,29 @@
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const zonesText = (n) => n === 0 ? "No zones yet" : n === 1 ? "1 zone" : n + " zones";
 
-  const SHIELD = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 .6l4.7 1.8v3.3c0 2.8-2 4.8-4.7 5.7C3.3 10.5 1.3 8.5 1.3 5.7V2.4z" fill="currentColor"/><path d="M3.8 6.1l1.5 1.5 2.9-3" fill="none" stroke="#06070B" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  const STATE_TITLE = "Passed every check for API 1. Not a review of quality.";
-  function badge(state) {
-    if (state === "ok") return '<span class="badge badge-ok" title="' + STATE_TITLE + '">' + SHIELD + "Verified · API 1</span>";
-    if (state === "warn") return '<span class="badge badge-warn" title="Passes API 1. Not yet checked against API 2.">Needs update for API 2</span>';
-    return '<span class="badge badge-err" title="The latest upload did not pass every check.">Checks failed</span>';
+  // The Verified mark: the six checks of the pipeline (manifest, files, content hash, scripts,
+  // headless run, limits) as six cells. Lit cells passed; the badge's glyph is the report in small.
+  function vmark(cells) {
+    let r = "";
+    for (let i = 0; i < 6; i++) r += '<rect x="' + (i * 6) + '" y="0" width="4" height="10" rx=".6"' + (cells[i] ? ' class="' + cells[i] + '"' : "") + "/>";
+    return '<svg class="vmark" viewBox="0 0 34 10" aria-hidden="true">' + r + "</svg>";
   }
+  // Lit always means passed. A failed check keeps its slot, in red, and is named in words.
+  const STATE_RANK = { ok: 0, warn: 1, err: 2 };
+  const STATE_TITLE = "Passed all six checks for API 1. Not a review of quality.";
+  function badge(state) {
+    if (state === "ok") return '<span class="badge badge-ok" title="' + STATE_TITLE + '">' + vmark([]) + 'Verified · API 1<span class="sr-only">: passed all six checks. Not a review of quality.</span></span>';
+    if (state === "warn") return '<span class="badge badge-warn">' + vmark([]) + "Verified · API 1 · update for API 2</span>";
+    return '<span class="badge badge-err" title="Failed the Limits check.">' + vmark(["pass", "pass", "pass", "pass", "pass", "bad"]) + 'Checks failed · Limits</span>';
+  }
+  // Placeholder content hash for sample packs (the real one exists only for the example packs).
+  function fakeHash(id) {
+    let h = 2166136261 >>> 0, out = "";
+    for (let k = 0; k < 8; k++) { for (const c of id + k) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } out += h.toString(16).padStart(8, "0"); }
+    return out;
+  }
+  const HASH = { "example.kill-streak": "1de9a4d6f7a768d216b737a61fc520c9581c984effe1296f85ff3f9038393a7e" };
+  const hashOf = (p) => HASH[p.id] || fakeHash(p.id);
 
   /* ------------------------------------------------------- frame loop */
 
@@ -844,7 +861,7 @@
   function mountThumb(canvas) {
     const fn = THUMBS[canvas.dataset.thumb];
     if (!fn) return;
-    const host = canvas.closest("a, .thumb-host") || canvas;
+    const host = canvas.closest("a, .thumb-host, .pitem") || canvas;
     let t = 1.6, f;
     const draw = () => { f = fit(canvas); f.ctx.clearRect(0, 0, f.w, f.h); fn(f.ctx, f.w, f.h, t); };
     draw();
@@ -857,23 +874,59 @@
     host.addEventListener("focus", on); host.addEventListener("blur", off);
   }
 
+  const HEAD_HTML = '<div class="phead" aria-hidden="true"><span></span><span>Pack</span><span>Checks</span><span>Version</span><span>API</span><span class="r">Zones</span><span class="r">Size</span><span class="r">Updated</span><span></span></div>';
   function rowHTML(p) {
-    return '<a class="prow" href="pack.html" data-id="' + p.id + '">' +
+    const h = hashOf(p), xid = "x-" + p.id.replace(/\W/g, "-");
+    return '<div class="pitem" data-id="' + p.id + '"><div class="prow">' +
       '<canvas class="thumb" data-thumb="' + p.thumb + '" aria-hidden="true"></canvas>' +
-      '<div class="prow-main"><h3><span>' + esc(p.name) + '</span><span class="ver">' + p.ver + "</span></h3>" +
+      '<div class="prow-main"><h3><a class="prow-link" href="pack.html">' + esc(p.name) + '</a><span class="pid">' + p.id + "</span></h3>" +
       '<p class="line">' + esc(p.line) + "</p>" +
       '<p class="meta"><span class="kinds">' + p.kinds.join(" · ") + "</span> · " + esc(p.author) + " · " + p.licence + "</p></div>" +
       '<div class="prow-state">' + badge(p.state) + "</div>" +
-      '<div class="prow-facts"><span class="z' + (p.zones ? "" : " none") + '">' + zonesText(p.zones) + '</span><span class="sz">' + fmtSize(p.size) + '</span><span class="up">' + fmtDate(p.updated) + "</span></div></a>";
+      '<span class="c c-ver"><span class="k">Version </span>' + p.ver + "</span>" +
+      '<span class="c c-api"><span class="k">API </span>' + p.api + "</span>" +
+      '<span class="c c-z r' + (p.zones ? "" : " none") + '"><span class="k">Zones </span>' + p.zones + "</span>" +
+      '<span class="c c-sz r">' + fmtSize(p.size) + "</span>" +
+      '<span class="c c-up r"><time datetime="' + p.updated + '" title="' + fmtLong(p.updated) + '">' + fmtDate(p.updated) + "</time></span>" +
+      '<button type="button" class="prow-more" aria-expanded="false" aria-controls="' + xid + '"><span class="sr-only">Details for ' + esc(p.name) + "</span></button></div>" +
+      '<div class="prow-x" id="' + xid + '" hidden>' +
+        '<canvas class="xprev" data-thumb="' + p.thumb + '" aria-hidden="true"></canvas>' +
+        '<dl class="xdl"><dt>Pack id</dt><dd><code>' + p.id + "</code></dd>" +
+        "<dt>Hash</dt><dd><code title=\"" + h + "\">" + h.slice(0, 8) + "…" + h.slice(-8) + "</code></dd>" +
+        "<dt>Licence</dt><dd>" + p.licence + "</dd>" +
+        "<dt>Changes</dt><dd>" + p.kinds.join(", ") + "</dd></dl>" +
+        '<div class="xacts">' + (p.state === "err"
+          ? '<p class="xstate err">Failed the Limits check for API 1: sounds over the size limit. Not offered to zones until a version passes.</p><a class="btn btn-secondary btn-sm" href="pack.html#checks">See the check report</a>'
+          : (p.state === "warn" ? '<p class="xstate warn">Passes all six checks for API 1. Not yet checked against API 2.</p>' : "") +
+            '<a class="btn btn-secondary btn-sm" href="pack.html">Open</a><a class="btn btn-secondary btn-sm" href="pack.html" download>Download · ' + fmtSize(p.size) + "</a>") +
+        "</div></div></div>";
+  }
+  function wireRows(host) {
+    $$("canvas.thumb", host).forEach(mountThumb);
+    $$(".prow-more", host).forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const x = document.getElementById(b.getAttribute("aria-controls"));
+      const open = b.getAttribute("aria-expanded") !== "true";
+      b.setAttribute("aria-expanded", String(open));
+      x.hidden = !open;
+      b.closest(".pitem").classList.toggle("open", open);
+      const c = x.querySelector("canvas.xprev");
+      if (open && c && !c.dataset.on) { c.dataset.on = "1"; c.classList.add("thumb"); mountThumb(c); b.closest(".pitem").dispatchEvent(new Event("pointerenter")); }
+    }));
+    // the whole row opens the pack, except the details button
+    $$(".prow", host).forEach((r) => r.addEventListener("click", (e) => {
+      if (e.target.closest("a, button")) return;
+      r.querySelector(".prow-link").click();
+    }));
   }
 
   /* ------------------------------------------------------- home rows */
 
   const homeRows = $("#home-rows");
   if (homeRows) {
-    const pick = ["example.kill-streak", "nova.flag-timer", "orbit.killfeed-plus", "example.big-ship", "tarn.ball-cam"];
-    homeRows.innerHTML = pick.map((id) => rowHTML(PACKS.find((p) => p.id === id))).join("");
-    $$("canvas.thumb", homeRows).forEach(mountThumb);
+    const pick = PACKS.slice().sort((a, b) => b.updated.localeCompare(a.updated) || a.rank - b.rank).slice(0, 5).map((p) => p.id);
+    homeRows.innerHTML = HEAD_HTML + pick.map((id) => rowHTML(PACKS.find((p) => p.id === id))).join("");
+    wireRows(homeRows);
   }
 
   /* --------------------------------------------------- hub: search */
@@ -882,12 +935,12 @@
   if (hubList) initHub();
 
   function initHub() {
-    const q = $("#q"), count = $("#count"), rc = $("#result-count"), sort = $("#sort"), empty = $("#empty");
+    const q = $("#q"), rc = $("#result-count"), sort = $("#sort"), empty = $("#empty");
     const kindBoxes = $$("input[name=kind]"), apiRadios = $$("input[name=api]"), verified = $("#verified");
     const kindCount = (k) => PACKS.filter((p) => p.kinds.includes(k)).length;
     kindBoxes.forEach((b) => { const n = b.closest("label").querySelector(".n"); if (n) n.textContent = kindCount(b.value); });
     apiRadios.forEach((r) => { const n = r.closest("label").querySelector(".n"); if (n) n.textContent = r.value === "any" ? PACKS.length : PACKS.filter((p) => String(p.api) === r.value && (r.value !== "2")).length; });
-    const vn = $("#verified-n"); if (vn) vn.textContent = PACKS.filter((p) => p.state === "ok").length;
+    const vn = $("#verified-n"); if (vn) vn.textContent = PACKS.filter((p) => p.state !== "err").length;
 
     function score(p, s) {
       if (!s) return 1;
@@ -906,24 +959,26 @@
       let res = PACKS.map((p) => [p, score(p, s)]).filter(([p, sc]) => sc > 0 &&
         (!kinds.length || kinds.some((k) => p.kinds.includes(k))) &&
         (api === "any" || (api === "1" && p.api === 1) || (api === "2" && p.api === 2)) &&
-        (!verified.checked || p.state === "ok"));
+        (!verified.checked || p.state !== "err"));
       const by = sort.value;
       res.sort((a, b) => by === "updated" ? b[0].updated.localeCompare(a[0].updated) || a[0].rank - b[0].rank
         : by === "zones" ? b[0].zones - a[0].zones || a[0].rank - b[0].rank
-          : b[1] - a[1] || a[0].rank - b[0].rank);
+          : b[1] - a[1] || STATE_RANK[a[0].state] - STATE_RANK[b[0].state] || a[0].rank - b[0].rank);
       shown = res.map((r) => r[0]);
       const filtered = s || kinds.length || api !== "any" || verified.checked;
       const label = filtered ? shown.length + " of " + PACKS.length : PACKS.length + " packs";
-      count.textContent = label; rc.textContent = label;
-      hubList.innerHTML = shown.map(rowHTML).join("");
+      rc.textContent = label;
+      hubList.innerHTML = HEAD_HTML + shown.map(rowHTML).join("");
       hubList.hidden = !shown.length;
       empty.hidden = !!shown.length;
       if (!shown.length) {
+        $("#clear").textContent = s ? "Clear the search" : "Clear filters";
         $("#empty-q").textContent = s ? "No packs match “" + q.value.trim() + "”." : api === "2" ? "No pack declares API 2 yet." : "No packs match these filters.";
       }
-      $$("canvas.thumb", hubList).forEach(mountThumb);
+      wireRows(hubList);
       const fc = kinds.length + (api !== "any" ? 1 : 0) + (verified.checked ? 1 : 0);
-      const fb = $("#filters-btn"); if (fb) fb.textContent = fc ? "Filters (" + fc + ")" : "Filters";
+      const fb = $("#filters-btn"); if (fb) fb.textContent = fc ? "Filters · " + fc : "Filters";
+      const cf = $("#clear-f"); if (cf) cf.hidden = !fc;
     }
     q.addEventListener("input", update);
     [...kindBoxes, ...apiRadios, verified, sort].forEach((el) => el.addEventListener("change", update));
@@ -932,8 +987,9 @@
       if (e.key === "Enter" && shown[0]) location.href = "pack.html";
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "/" && document.activeElement !== q && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); }
+      if (e.key === "/" && document.activeElement !== q && !(/textarea|select/i.test(document.activeElement.tagName) || (document.activeElement.tagName === "INPUT" && !/checkbox|radio/.test(document.activeElement.type)))) { e.preventDefault(); q.focus(); }
     });
+    $("#clear-f").addEventListener("click", () => { kindBoxes.forEach((b) => (b.checked = false)); apiRadios.forEach((r) => (r.checked = r.value === "any")); verified.checked = false; update(); });
     $("#clear").addEventListener("click", () => {
       q.value = ""; kindBoxes.forEach((b) => (b.checked = false)); apiRadios.forEach((r) => (r.checked = r.value === "any")); verified.checked = false; update(); q.focus();
     });
@@ -962,7 +1018,7 @@
       run: '<svg class="ic spin" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="1.6"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
       wait: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="#3a4563" stroke-width="1.4" stroke-dasharray="2 2.4"/></svg>',
     };
-    const NAMES = ["Manifest", "Files and hashes", "Content hash", "Scripts", "Headless run", "Limits"];
+    const NAMES = ["Manifest", "Files", "Content hash", "Scripts", "Test run", "Limits"];
     const RUNNING = ["Reading manifest.toml", "Hashing every file", "Computing the canonical hash", "Running LuaLS with the API 1 stubs", "Loading in the headless runner", "Measuring sizes and file types"];
     const SUBJECTS = {
       pass: {
@@ -1030,7 +1086,7 @@
       const id = ++runId;
       const s = SUBJECTS[kind];
       as.textContent = s.by;
-      notes.value = kind === "fail" ? "The loop is re-recorded and the hit sounds are quieter." : "Timers now show per team, and the panel moves out of the way of the radar.";
+      notes.value = "";
       drop.classList.add("compact");
       $("#drop-title").textContent = opts.fileName || s.file;
       $("#drop-sub").textContent = s.size + " · received just now";
@@ -1043,7 +1099,7 @@
       const paint = () => {
         rows.innerHTML = states.map((st, i) => rowHTMLc(i, st, s.rows[i][1], s.rows[i][2])).join("");
         const n = states.filter((x) => x !== "wait" && x !== "run").length;
-        const p = $("#prog"); if (p) p.textContent = n + " of 6";
+        const p = $("#prog"); if (p) { const c = (k) => states.filter((x) => x === k).length; p.textContent = n < 6 ? n + " of 6 checked" : [c("ok") + " passed", c("warn") ? c("warn") + " warning" : "", c("err") ? c("err") + " failed" : ""].filter(Boolean).join(" · "); }
       };
       sum.className = "cl-sum idle"; sum.textContent = "Checks running. This takes a few seconds.";
       const finish = () => {
@@ -1143,9 +1199,11 @@
         for (let i = 1; i < 10; i++) { ctx.moveTo(Math.round(i * cw) + .5, 0); ctx.lineTo(Math.round(i * cw) + .5, h); }
         for (let j = 1; j < 4; j++) { ctx.moveTo(0, Math.round(j * ch) + .5); ctx.lineTo(w, Math.round(j * ch) + .5); }
         ctx.stroke();
+        ctx.fillStyle = "#131826"; ctx.fillRect(1, 1, Math.round(cw) - 1, Math.round(ch) - 1);
+        ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.strokeRect(1.5, 1.5, Math.round(cw) - 2, Math.round(ch) - 2);
         for (let k = 0; k < 40; k++) {
           const cx = (k % 10 + .5) * cw, cy = (Math.floor(k / 10) + .5) * ch;
-          hull(ctx, cx, cy, Math.min(cw, ch) * .32, k * Math.PI * 2 / 40 - Math.PI / 2, k === 0 ? C.signal : "rgba(154,163,181,.55)");
+          hull(ctx, cx, cy, Math.min(cw, ch) * .32, k * Math.PI * 2 / 40 - Math.PI / 2, k === 0 ? C.ink : "rgba(154,163,181,.55)");
         }
       };
       draw();
@@ -1198,7 +1256,8 @@
       probHead.classList.toggle("okst", ok);
       buildBtn.disabled = !ok;
       tickD.className = ok ? "tick" : "tick warn";
-      tickD.innerHTML = ok ? '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' : "1";
+      tickD.textContent = ok ? "" : "1 problem";
+      const b2 = $("#build-2"); if (b2) { b2.disabled = !ok; b2.nextElementSibling.textContent = ok ? "" : "Fix 1 problem first: Description is required."; }
     };
     desc.addEventListener("input", check);
     check();
@@ -1210,4 +1269,10 @@
       $("#msg").textContent = "Built myzone.kill-counter-0.1.0.zip, 9.4 KiB.";
     });
   }
+})();
+
+/* Create: the Build section repeats the status card's action, so the long page doesn't end empty. */
+(function () {
+  const b2 = document.getElementById("build-2"), b = document.getElementById("build");
+  if (b2 && b) b2.addEventListener("click", () => b.click());
 })();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Open SubSpace: the open base for SubSpace</title>
+<title>Foundation: packs for every SubSpace zone</title>
 <meta name="description" content="The open base for SubSpace. Zones add packs, modules and plugins instead of forking the game.">
 <meta name="theme-color" content="#06070B">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -16,14 +16,14 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header over">
   <div class="wrap">
-    <a class="wordmark" href="index.html"><i aria-hidden="true"></i>Open SubSpace</a>
+    <a class="wordmark" href="index.html"><i aria-hidden="true"></i>Foundation</a>
     <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
     <nav class="nav" id="nav" aria-label="Main">
-      <a href="hub.html">Hub</a>
+      <a href="hub.html">Packs</a>
       <a href="create.html">Create</a>
       <a href="docs.html">Docs</a>
       <a class="gh" href="https://github.com/subspace-foundation">GitHub</a>
-      <button class="signin" type="button" aria-disabled="true" title="Author accounts are coming">Sign in</button>
+      <button class="signin btn btn-secondary btn-sm" type="button" aria-disabled="true" title="Author accounts are coming">Sign in</button>
     </nav>
   </div>
 </header>
@@ -32,18 +32,17 @@
   <canvas class="radar" id="radar" aria-label="A simulated arena seen on radar: two teams of ships fight around a flag room while two packs label what they do."></canvas>
   <div class="tags" id="tags"></div>
   <a class="hud-clock" href="pack.html" aria-label="Arena Clock pack, running in the sample arena">
-    <div class="hc-head"><span>Arena Clock</span><span>F9</span></div>
+    <div class="hc-head"><span>Arena Clock</span><span>pack</span></div>
     <div class="hc-row"><span>In arena</span><span id="hc-time">04:12</span></div>
     <div class="hc-row"><span>In view</span><span id="hc-view">7</span></div>
   </a>
   <div class="hero-copy">
     <div class="wrap">
       <div>
-        <h1 class="display" id="hero-title">The open base for SubSpace.</h1>
-        <p class="lede">Zones add packs, modules and plugins instead of forking the game. Classic clients keep working.</p>
+        <h1 class="display" id="hero-title">Packs for every SubSpace zone.</h1>
+        <p class="lede">HUD panels, sounds, ship art and commands that any SubSpace or Continuum zone can offer its players. Build one, check it, share it.</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="hub.html">Browse the Hub</a>
-          <a class="arrow-link" href="create.html">Make a pack <span aria-hidden="true">→</span></a>
+          <a class="btn btn-primary" href="hub.html">Browse packs</a>
         </div>
       </div>
       <p class="sim-note"><span class="live-dot" aria-hidden="true"></span>Simulated arena · 24 ships · 3 packs running</p>
@@ -51,33 +50,38 @@
   </div>
 </section>
 
-<section class="routes" aria-label="Where to go next">
+<section class="front wrap" aria-labelledby="inhub">
+  <div class="front-bar">
+    <h2 class="h2" id="inhub">Packs</h2>
+    <form class="search front-search" role="search" action="hub.html">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.75" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13 13l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <label class="sr-only" for="fq">Search packs</label>
+      <input id="fq" name="q" type="search" placeholder="Search 14 packs" autocomplete="off" spellcheck="false">
+    </form>
+    <p class="head-end"><span class="cap-note">Latest 5, by update</span><a class="arrow-link" href="hub.html">Browse all 14 <span aria-hidden="true">→</span></a></p>
+  </div>
+  <div class="plist" id="home-rows"></div>
+</section>
+
+<div class="section"><section class="routes" aria-label="Where to go next">
   <div class="wrap">
     <div class="route">
-      <h2>Run a zone</h2>
+      <h2>For zone owners</h2>
       <p>Find packs for your players and check each one is Verified for the API your zone runs.</p>
-      <a class="arrow-link" href="hub.html">Open the Hub <span aria-hidden="true">→</span></a>
+      <a class="arrow-link" href="hub.html">Browse packs <span aria-hidden="true">→</span></a>
     </div>
     <div class="route">
-      <h2>Make a pack</h2>
+      <h2>For pack authors</h2>
       <p>Build one in the browser, or upload a zip from your own editor. The same checks run either way.</p>
       <a class="arrow-link" href="create.html">Start in Create <span aria-hidden="true">→</span></a>
     </div>
     <div class="route">
-      <h2>Work on the game</h2>
+      <h2>For developers</h2>
       <p>The client, the server, the core and the spec are open on GitHub, with the issues to pick up.</p>
       <a class="arrow-link" href="https://github.com/subspace-foundation">See the repositories <span aria-hidden="true">→</span></a>
     </div>
   </div>
-</section>
-
-<section class="section wrap" aria-labelledby="inhub">
-  <div class="section-head">
-    <h2 class="h2" id="inhub">In the Hub</h2>
-    <p class="head-end"><span class="count">14 packs</span><a class="arrow-link" href="hub.html">Browse all <span aria-hidden="true">→</span></a></p>
-  </div>
-  <div class="plist" id="home-rows"></div>
-</section>
+</section></div>
 
 <section class="section wrap" aria-labelledby="verified">
   <div class="section-head">
@@ -85,22 +89,22 @@
     <p>Same checks as <code>oss-pack check</code>, for uploads and GitHub alike.</p>
   </div>
   <ol class="rail">
-    <li><h3>Manifest</h3><p>Every field valid, and the API version the pack needs.</p></li>
-    <li><h3>Files &amp; hashes</h3><p>Each file is there and matches its SHA-256.</p></li>
-    <li><h3>Content hash</h3><p>One hash for the whole pack, so a zone pins exact bytes.</p></li>
-    <li><h3>Scripts</h3><p>LuaLS against the stubs for the declared API.</p></li>
-    <li><h3>Headless run</h3><p>Loads without errors, inside the sandbox's time budget.</p></li>
-    <li><h3>Limits</h3><p>Under 4 MiB, at most 256 files, only allowed types.</p></li>
+    <li><h3>Manifest</h3><p>Says what the pack is and which API it needs.</p></li>
+    <li><h3>Files</h3><p>Every file is the one the author uploaded.</p></li>
+    <li><h3>Content hash</h3><p>One fingerprint for the whole pack, so a zone pins exact bytes.</p></li>
+    <li><h3>Scripts</h3><p>Only use what that API offers (checked with LuaLS).</p></li>
+    <li><h3>Test run</h3><p>Loads and runs without errors, and stays fast.</p></li>
+    <li><h3>Limits</h3><p>Under 4 MB, at most 256 files, only allowed types.</p></li>
   </ol>
   <div class="verified-line">
-    <span class="badge badge-ok" title="Passed every check for API 1. Not a review of quality."><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 .6l4.7 1.8v3.3c0 2.8-2 4.8-4.7 5.7C3.3 10.5 1.3 8.5 1.3 5.7V2.4z" fill="currentColor"/><path d="M3.8 6.1l1.5 1.5 2.9-3" fill="none" stroke="#06070B" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Verified · API 1</span>
+    <span class="badge badge-ok" title="Passed all six checks for API 1. Not a review of quality."><svg class="vmark" viewBox="0 0 34 10" aria-hidden="true"><rect x="0" y="0" width="4" height="10" rx=".6"/><rect x="6" y="0" width="4" height="10" rx=".6"/><rect x="12" y="0" width="4" height="10" rx=".6"/><rect x="18" y="0" width="4" height="10" rx=".6"/><rect x="24" y="0" width="4" height="10" rx=".6"/><rect x="30" y="0" width="4" height="10" rx=".6"/></svg>Verified · API 1</span>
     <p>means it passed all six. <span>It is not a review of quality: zone owners still choose what their players get.</span></p>
   </div>
 </section>
 </main>
 <footer class="site-footer">
   <div class="wrap">
-    <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    <p>The SubSpace Foundation’s site is open source. Site code MIT; every pack keeps its own licence.</p>
     <nav class="links" aria-label="Source and spec">
       <a href="https://github.com/subspace-foundation/oss-client">oss-client</a>
       <a href="https://github.com/subspace-foundation/oss-server">oss-server</a>

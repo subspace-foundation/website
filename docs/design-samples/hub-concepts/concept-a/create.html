@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Create a pack · Open SubSpace</title>
+<title>Create a pack · Foundation</title>
 <meta name="description" content="Build a pack in your browser. Nothing is uploaded.">
 <meta name="theme-color" content="#06070B">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -16,14 +16,14 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="wrap">
-    <a class="wordmark" href="index.html"><i aria-hidden="true"></i>Open SubSpace</a>
+    <a class="wordmark" href="index.html"><i aria-hidden="true"></i>Foundation</a>
     <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
     <nav class="nav" id="nav" aria-label="Main">
-      <a href="hub.html">Hub</a>
+      <a href="hub.html">Packs</a>
       <a href="create.html" aria-current="page">Create</a>
       <a href="docs.html">Docs</a>
       <a class="gh" href="https://github.com/subspace-foundation">GitHub</a>
-      <button class="signin" type="button" aria-disabled="true" title="Author accounts are coming">Sign in</button>
+      <button class="signin btn btn-secondary btn-sm" type="button" aria-disabled="true" title="Author accounts are coming">Sign in</button>
     </nav>
   </div>
 </header>
@@ -38,11 +38,11 @@
 <div class="wrap creator">
   <nav class="toc" aria-label="Sections">
     <ol>
-      <li><a href="#s-details" class="active">Details <span class="tick warn" id="tick-details">1</span></a></li>
-      <li><a href="#s-files">Files <span class="tick">3 <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a></li>
-      <li><a href="#s-scripts">Scripts <span class="tick">1 <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a></li>
+      <li><a href="#s-details" class="active">Details <span class="tick warn" id="tick-details">1 problem</span></a></li>
+      <li><a href="#s-files">Files <span class="tick">3</span></a></li>
+      <li><a href="#s-scripts">Scripts <span class="tick">1</span></a></li>
       <li><a href="#s-sheets">Ship sheets <span class="tick">0</span></a></li>
-      <li><a href="#s-sounds">Sounds <span class="tick">2 <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a></li>
+      <li><a href="#s-sounds">Sounds <span class="tick">2</span></a></li>
       <li><a href="#s-build">Build</a></li>
     </ol>
   </nav>
@@ -66,7 +66,7 @@
       <h2 class="h2" id="h-files">Files <span class="muted" id="filecount">· 3</span></h2>
       <p class="intro"><code>scripts/main.lua</code> runs when the pack loads. File names are made lowercase, with spaces turned into "-".</p>
       <div class="ctrls">
-        <select class="select" id="template" aria-label="Template"><option>Kill counter (HUD + sound)</option><option>Empty pack</option><option>HUD panel</option><option>Chat command</option></select>
+        <span class="select-wrap"><select class="select" id="template" aria-label="Template"><option>Kill counter (HUD + sound)</option><option>Empty pack</option><option>HUD panel</option><option>Chat command</option></select></span>
         <button type="button" class="btn btn-secondary btn-sm" id="use-template" disabled>Start from template</button>
       </div>
       <table class="tbl-files">
@@ -79,7 +79,7 @@
       </table>
       <div class="ctrls">
         <label class="tx" for="folder">Add to</label>
-        <select class="select" id="folder"><option value="scripts">scripts/ (.lua)</option><option value="sounds">sounds/ (.wav, .wa2)</option><option value="assets">assets/ (images, data)</option></select>
+        <span class="select-wrap"><select class="select" id="folder"><option value="scripts">scripts/ (.lua)</option><option value="sounds">sounds/ (.wav, .wa2)</option><option value="assets">assets/ (images, data)</option></select></span>
         <label class="btn btn-secondary btn-sm" for="add">Add files</label><input type="file" id="add" multiple hidden>
       </div>
     </section>
@@ -90,7 +90,7 @@
       <div class="script-grid">
         <div class="script-edit">
           <div class="ctrls">
-            <select class="select" id="script-file" aria-label="Script"><option>scripts/main.lua</option></select>
+            <span class="select-wrap"><select class="select" id="script-file" aria-label="Script"><option>scripts/main.lua</option></select></span>
             <input class="field mono-in" id="script-name" placeholder="name.lua" aria-label="New script name" spellcheck="false" autocomplete="off">
             <button type="button" class="btn btn-secondary btn-sm" id="script-new">New script</button>
             <span id="script-size" class="hint">1.2 KiB</span>
@@ -145,7 +145,7 @@
       <h2 class="h2" id="h-sheets">Ship sheets</h2>
       <p class="intro">A sheet gives a ship new art: 40 rotation frames, 10 across and 4 down, frame 0 pointing up and each next one 9° further clockwise. A zone gives a ship the sheet with <code>SHIP_VISUAL</code>.</p>
       <div class="ctrls">
-        <select class="select" id="sheet-kind" aria-label="What the picture is"><option value="auto">Sheet or single picture</option><option value="sheet">A finished sheet</option><option value="picture">One picture, pointing up</option></select>
+        <span class="select-wrap"><select class="select" id="sheet-kind" aria-label="What the picture is"><option value="auto">Sheet or single picture</option><option value="sheet">A finished sheet</option><option value="picture">One picture, pointing up</option></select></span>
         <label class="btn btn-secondary btn-sm" for="sheet-file">Load picture</label><input type="file" id="sheet-file" accept="image/png,image/bmp,image/gif,image/webp,image/jpeg" hidden>
       </div>
       <div class="sheet-wrap">
@@ -170,7 +170,7 @@
       </ul>
       <div class="ctrls">
         <label class="btn btn-secondary btn-sm" for="sound-add">Add WAV files</label><input type="file" id="sound-add" accept=".wav,.wa2,audio/wav" multiple hidden>
-        <select class="select" id="tone-kind" aria-label="Tone"><option>Rising, three notes</option><option>Single blip</option><option>Falling, two notes</option></select>
+        <span class="select-wrap"><select class="select" id="tone-kind" aria-label="Tone"><option>Rising, three notes</option><option>Single blip</option><option>Falling, two notes</option></select></span>
         <button type="button" class="btn-text" id="tone-play" data-tone="587.33">Listen</button>
         <input class="field mono-in" id="tone-name" aria-label="File name for the tone" spellcheck="false" autocomplete="off" value="rising.wav">
         <button type="button" class="btn btn-secondary btn-sm" id="tone-add">Add tone</button>
@@ -181,6 +181,7 @@
     <section class="cr-sec" id="s-build" aria-labelledby="h-build">
       <h2 class="h2" id="h-build">Build</h2>
       <p class="intro">Build makes the zip and its identity: the SHA-256 a zone pins. Then download it, or hand it to the Hub to publish; the same six checks run there.</p>
+      <div class="build-acts"><button type="button" class="btn btn-primary" id="build-2" disabled>Build pack</button><span class="why">Fix 1 problem first: Description is required.</span></div>
       <p id="msg" class="hint" role="status"></p>
     </section>
   </div>
@@ -207,7 +208,7 @@
 </main>
 <footer class="site-footer">
   <div class="wrap">
-    <p>Open SubSpace is open source. Site code MIT; every pack keeps its own licence.</p>
+    <p>The SubSpace Foundation’s site is open source. Site code MIT; every pack keeps its own licence.</p>
     <nav class="links" aria-label="Source and spec">
       <a href="https://github.com/subspace-foundation/oss-client">oss-client</a>
       <a href="https://github.com/subspace-foundation/oss-server">oss-server</a>
