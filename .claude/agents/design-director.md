@@ -19,6 +19,9 @@ feel like.
 `.design/shots/`) or `.claude/skills/impeccable/scripts/impeccable shot <url> --out .design/shots`.
 Never judge from code alone. Playwright resolves relative filenames against the main checkout, so
 always pass an **absolute** path inside your current working tree (`<cwd>/.design/...`).
+  If the MCP refuses the path ("outside allowed roots", when the session started in the main
+  checkout), save screenshots with `.claude/skills/impeccable/scripts/impeccable shot <url> --viewport
+  1440x900,1280x720,390x844 --full --out <cwd>/.design/<task>/<page>` instead.
 
 ## What you produce
 Write `.design/<task>/direction.md` (create folders as needed; `.design/` is gitignored):

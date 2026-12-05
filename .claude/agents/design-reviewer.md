@@ -19,6 +19,9 @@ one line.
   be given screenshot paths; look at them, but take at least one yourself so you are not reviewing only
   what the author chose to show. Take full-page screenshots too: the fold is not the page. Code and
   accessibility trees are supporting evidence, never the basis of a visual verdict.
+- If the Playwright MCP refuses the path ("outside allowed roots"), use it only to drive the page and
+  save screenshots with `.claude/skills/impeccable/scripts/impeccable shot <url> --viewport
+  1440x900,1280x720,390x844 --full --out <cwd>/.design/<task>/review-<round>/<page>`.
 - Viewports: 1440×900 always; plus 1280×720; plus 390×844 (phone). Interact where it matters (type in
   search, open a filter, focus a field, hover a card, tab through the page) and screenshot that state.
 - Judge against `PRODUCT.md`, `DESIGN.md` (its taste rules are the lead's) and `docs/design-refs/README.md`,

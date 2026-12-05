@@ -34,7 +34,13 @@ will not let a substantial change finish without the review record below.
   `browser_click`/`browser_type`/`browser_press_key`, `browser_take_screenshot`. Always give
   `browser_take_screenshot` an **absolute** `filename` inside your worktree, e.g.
   `<worktree>/.design/<task>/after-1440.png` (relative names land in the main checkout). Then `Read`
-  the PNG: you must actually look at it.
+  the PNG: you must actually look at it. If the session was started in the main checkout, the MCP
+  refuses to write outside it ("outside allowed roots"): use it to drive and inspect the page, and
+  take the saved screenshots with Impeccable's `shot` instead (below). Never leave files in the main
+  checkout.
+- **Screenshots without the MCP**: `.claude/skills/impeccable/scripts/impeccable shot <url>
+  --viewport 1440x900,1280x720,390x844 [--full] --out <worktree>/.design/<task>/<page>` writes
+  `<W>x<H>[-full].png` per viewport. Use one `--out` folder per page: the names repeat.
 - **Impeccable** (`.claude/skills/impeccable/`, Apache-2.0, telemetry off): run
   `.claude/skills/impeccable/scripts/impeccable context` once; read `reference/craft-floor.md` before
   any UI edit; use its playbooks by reading the matching `reference/<command>.md` (`critique`, `audit`,
