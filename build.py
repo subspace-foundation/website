@@ -374,7 +374,6 @@ PREVIEWS = {
 # (160x90, the lists), with the pack page's caption. They take the place of the drawn preview.
 SHOTS = {
     "example.voice-menu": ("voice-menu", "Recorded in game: the voice menu, opened with V; each letter picks the next step"),
-    "example.big-ship": ("big-ship", "Recorded in game, in a copy of Wormhole: Javelins drawn with the pack’s larger sheet"),
     "example.kill-streak": ("kill-streak", "Recorded in game: the banner for a third kill in a row"),
 }
 
@@ -413,9 +412,13 @@ def sheet_asset(p: Pack) -> str:
     return next((a for a in p.sheet_assets if SHEET_EXT.search(a)), "")
 
 
+# Packs whose ship sheet is not shown as their preview (the drawn sketch stands in).
+NO_SHEET_PREVIEW = {"example.big-ship"}
+
+
 def sheet_url(p: Pack) -> str:
     """Where that picture is copied, next to the pack's page, for its preview."""
-    a = sheet_asset(p)
+    a = "" if p.pack_id in NO_SHEET_PREVIEW else sheet_asset(p)
     return f"{pack_url(p)}sheet.{SHEET_EXT.search(a).group(1).lower()}" if a else ""
 
 

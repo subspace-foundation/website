@@ -313,6 +313,17 @@ class Build(unittest.TestCase):
                 self.assertTrue((build.ROOT / "static/shots" / f).is_file(), f)
             self.assertTrue(caption.startswith("Recorded in game"), pack_id)
 
+    def test_big_ship_sheet_is_not_its_preview(self):
+        png = b"\x89PNG fake"
+        man = manifest({"assets/s.png": hashlib.sha256(png).hexdigest()}, pack_id='"example.big-ship"', name='"Big Ship"')
+        man = man.replace("[files]", '[[ship_sheet]]\nid = 1\nasset = "assets/s.png"\n\n[files]')
+        make_zip(self.src / "examples/big-ship.zip", {"assets/s.png": png}, man=man)
+        self.run_build()
+        page = (self.out / "packs/example.big-ship/index.html").read_text()
+        self.assertNotIn("data-sheet", page)
+        self.assertIn('data-thumb="ship"', page)
+        self.assertNotIn("example.big-ship", build.SHOTS)
+
     def test_reserved_pack_id_stops_build(self):
         make_zip(self.src / "examples/files.zip", {}, man=manifest({}, pack_id='"files"'))
         with self.assertRaisesRegex(build.PackError, "uses for its own files"):
