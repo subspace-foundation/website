@@ -22,8 +22,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Pack creator tests (node)
-        run: node --test 'tests/create/*.test.mjs'
+      - name: Pack creator and design gate tests (node)
+        run: node --test 'tests/create/*.test.mjs' 'tests/design/*.test.mjs'
       - name: Unit tests (Python; includes creator zips read back by zipfile)
         run: python -m unittest discover -s tests -v
       # The creator's zips put to oss-pack's own validator, built from oss-client at the
