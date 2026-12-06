@@ -509,7 +509,7 @@ def pack_page(p: Pack) -> str:
 
       <section class="pack-sec" id="checks" aria-labelledby="checks-h">
         <div class="sec-head"><h2 class="h2" id="checks-h">Checks</h2><span class="aside">for {esc(p.version)}</span></div>
-        <p class="checked-line">Checked when this site was built, the way a client checks a pack it downloads.</p>
+        <p class="checked-line">Checked when this site was built, the way SubSpace Foundation Client checks a pack it downloads.</p>
         <div class="checks">
           <details class="check check-ok"><summary>{CHECK_ICON}<span class="name">Manifest</span><span class="msg">Required fields present, API {p.api_version}</span></summary>
             <div class="check-detail"><table class="ftable">{manifest_rows}</table></div></details>

@@ -191,6 +191,8 @@ Rules:
 - Static pages: anything dynamic (search) works on `packs.json` in the browser.
 
 ## Do / don't (quick check for reviewers)
+- Do: name our builds as `PRODUCT.md` "Names" says: "SubSpace Foundation Client" / "Server" first
+  on a page, then "Foundation Client" / "Server"; repo links keep their oss-* names.
 - Do: one live, game-made visual per page that the layout is built around.
 - Do: make trust facts (Verified, API range, hash, licence) easy to find and read.
 - Do: give each audience its next step in plain words.

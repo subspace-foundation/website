@@ -29,6 +29,18 @@ browse, add, configure and fork packs, then switch them on from their zone's adm
 publish by web upload or the web editor, or by connecting a GitHub repo through the Foundation's
 GitHub App. Both paths run **the same checks** and earn the same **Verified** badge.
 
+## Names (the lead, 2026-12-06)
+- Our builds are **SubSpace Foundation Client** (native and browser) and **SubSpace Foundation Server**.
+  Use the full name first on a page; "Foundation Client" and "Foundation Server" after that. Never
+  just "the client" when our build is meant.
+- The repositories keep their names (`oss-client`, `oss-server`, `oss-core`), so links and the footer
+  use those.
+- Packs, the browser build and the extension handshake exist only in the Foundation builds and in our
+  module for SubspaceServer, not in upstream oss-client/oss-server or stock SubspaceServer.
+- Download and "host a zone" pages (later) say it plainly: for packs, a zone needs SubSpace Foundation
+  Server, or SubspaceServer with our module, and players need SubSpace Foundation Client. Classic
+  clients still play, without packs.
+
 ## Who uses it
 | Who | Comes for | GitHub? |
 |---|---|---|
