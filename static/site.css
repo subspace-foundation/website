@@ -396,77 +396,69 @@ a.badge-ok:hover { border-color: #3C7A60; }
 
 .hero {
   position: relative;
-  height: min(86vh, 800px);
+  /* the page above the fold is the recording; the pack list starts just below it */
+  height: calc(100vh - 64px);
+  height: calc(100svh - 64px);
   min-height: 560px;
-  overflow: hidden;
-  background: var(--ground) url("/static/poster.svg") center / cover no-repeat;
+  max-height: 1000px;
   isolation: isolate;
 }
-.hero canvas.radar {
-  position: absolute; inset: 0;
-  width: 100%; height: 100%;
-  z-index: 0;
+/* Full-bleed and fixed: the hero's text and every section after it scroll up over the recording,
+   which stays put. Sections after the hero (.over-hero) and the footer are opaque, so it only
+   shows behind the hero. */
+.hero-media {
+  position: fixed;
+  left: 0; right: 0; top: 0;
+  height: 100vh;
+  height: 100lvh;
+  z-index: -1;
+  overflow: hidden;
+  background: var(--ground) url("/static/hero/wormhole.jpg") center / cover no-repeat;
 }
-.hero::before {
+.hero-video {
+  display: block;
+  width: 100%; height: 100%;
+  object-fit: cover;
+  object-position: 50% 45%;
+}
+.hero-media::before {
   content: "";
   position: absolute; inset: 0;
   z-index: 1;
   pointer-events: none;
   background:
-    linear-gradient(to top, #06070B 0%, rgba(6, 7, 11, .86) 26%, rgba(6, 7, 11, .35) 48%, rgba(6, 7, 11, 0) 64%),
-    linear-gradient(to right, rgba(6, 7, 11, .82) 0%, rgba(6, 7, 11, .4) 34%, rgba(6, 7, 11, 0) 56%);
+    linear-gradient(to bottom, rgba(6, 7, 11, .6) 0, rgba(6, 7, 11, 0) 120px),
+    linear-gradient(to right, rgba(6, 7, 11, .72) 0%, rgba(6, 7, 11, .34) 40%, rgba(6, 7, 11, 0) 62%);
 }
+/* site.js dims the recording as the page scrolls over it (--hero-dim, 0 to .8) */
+.hero-media::after {
+  content: "";
+  position: absolute; inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--ground);
+  opacity: var(--hero-dim, 0);
+}
+/* the bottom of the hero darkens into the page, so the copy reads and the list's edge is soft */
 .hero::after {
   content: "";
-  position: absolute; left: 0; right: 0; top: 0; height: 120px;
-  z-index: 1; pointer-events: none;
-  background: linear-gradient(to bottom, rgba(6, 7, 11, .7), rgba(6, 7, 11, 0));
+  position: absolute; left: 0; right: 0; bottom: 0; height: 50%;
+  z-index: 0; pointer-events: none;
+  background: linear-gradient(to top, #06070B 0%, rgba(6, 7, 11, .7) 32%, rgba(6, 7, 11, .25) 68%, rgba(6, 7, 11, 0) 100%);
 }
-.tags { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
-.tag {
-  position: absolute; left: 0; top: 0;
-  display: inline-flex; align-items: center; gap: 7px;
-  height: 24px; padding: 0 9px;
-  border-radius: var(--r-s);
-  background: rgba(12, 15, 22, .9);
-  border: 1px solid var(--line-2);
-  font: 500 12px/1 var(--text);
-  color: var(--ink);
-  white-space: nowrap;
-  pointer-events: auto;
-  transition: border-color .16s var(--ease), opacity .3s linear;
-  will-change: transform;
+.over-hero { position: relative; z-index: 1; background: var(--ground); }
+.site-footer { position: relative; z-index: 1; background: var(--ground); }
+/* On a tall screen a full-height cover would show a quarter of the frame; a shorter band keeps
+   the banners and ships whole, and fades into the page behind the copy. */
+@media (max-aspect-ratio: 4 / 5) {
+  .hero-media {
+    height: 64vh; height: 64lvh;
+    -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent);
+    mask-image: linear-gradient(to bottom, #000 72%, transparent);
+  }
+  .hero-video { object-position: 46% 50%; }
 }
-.tag b { font-weight: 600; }
-.tag .sep { color: var(--faint); }
-.tag:hover { border-color: var(--signal); }
-.tag.fading { opacity: 0; }
-
-.hud-clock {
-  position: absolute;
-  z-index: 3;
-  top: calc(var(--header) + 24px);
-  right: var(--gutter);
-  width: 228px;
-  padding: 12px 14px 13px;
-  border-radius: var(--r);
-  background: rgba(12, 15, 22, .82);
-  border: 1px solid var(--line-2);
-  font: 400 13px/1.55 var(--mono);
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  transition: border-color .16s var(--ease);
-}
-.hud-clock:hover { border-color: var(--signal); }
-.hud-clock .hc-head {
-  display: flex; justify-content: space-between; align-items: center;
-  font: 600 12px/1 var(--text); letter-spacing: .06em; text-transform: uppercase;
-  color: var(--muted);
-  margin-bottom: 8px;
-}
-.hud-clock .hc-head span:last-child { color: var(--faint); letter-spacing: .02em; text-transform: none; font-weight: 500; }
-.hud-clock .hc-row { display: flex; justify-content: space-between; }
-.hud-clock .hc-row span:first-child { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .hero-video { display: none; } }
 
 .hero-copy {
   position: absolute;
@@ -489,13 +481,6 @@ a.badge-ok:hover { border-color: #3C7A60; }
   white-space: nowrap;
   padding-bottom: 12px;
 }
-.live-dot {
-  width: 6px; height: 6px; border-radius: 50%;
-  background: var(--signal);
-  animation: pulse 1.6s ease-in-out infinite;
-}
-@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
-
 .routes {
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -1122,14 +1107,12 @@ a.badge-ok:hover { border-color: #3C7A60; }
 
 @media (max-width: 600px) {
   body { font-size: 16px; }
-  .hero { height: 70vh; min-height: 560px; }
   .hero-copy { bottom: 28px; }
   .hero h1 { font-size: 44px; margin-bottom: 16px; }
   .hero .lede { font-size: 17px; margin-bottom: 24px; }
   .hero-actions { flex-direction: column; align-items: stretch; gap: 12px; }
   .hero-actions .btn { width: 100%; height: 48px; }
   .hero-actions .btn-secondary { border-color: var(--line-2); }
-  .hud-clock { top: calc(var(--header) + 12px); width: 188px; padding: 10px 12px; font-size: 12px; }
   .sim-note { font-size: 12px; white-space: normal; }
   .h1 { font-size: 34px; }
   .h2 { font-size: 22px; }
@@ -1176,7 +1159,6 @@ a.badge-ok:hover { border-color: #3C7A60; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
-  .live-dot { animation: none; }
 }
 
 /* ----------------------------------------------------------- additions */
@@ -1197,13 +1179,6 @@ a.badge-ok:hover { border-color: #3C7A60; }
 .status .prob.okst i { background: var(--ok); }
 .hero h1 { max-width: 18ch; }
 .head-end { display: flex; align-items: baseline; gap: 20px; }
-@media (max-width: 600px) {
-  .hero { height: auto; min-height: 0; padding-top: 46vh; }
-  .hero-copy { position: relative; bottom: auto; padding-bottom: 32px; }
-  .hero::before {
-    background: linear-gradient(to top, #06070B 0%, #06070B 40%, rgba(6, 7, 11, .75) 50%, rgba(6, 7, 11, 0) 62%);
-  }
-}
 .search { width: min(560px, 100%); }
 .hub-head .wrap > * { min-width: 0; }
 @media (max-width: 960px) {
@@ -1237,7 +1212,6 @@ a.badge-ok:hover { border-color: #3C7A60; }
   .snd canvas { grid-column: 1; grid-row: 2; }
   .snd .btn { grid-column: 2; grid-row: 2; }
 }
-.live-dot { animation: none; }
 
 /* ------------------------------------------------------ round 1 additions */
 .pack-id { margin: -6px 0 16px; }
@@ -1263,7 +1237,7 @@ a.badge-ok:hover { border-color: #3C7A60; }
 /* mono only for ids, versions, hashes, code and measured numbers */
 .rail h3 { font: 600 14px/1.3 var(--text); }
 .sim-note, .result-count, .section-head .count, .cl-head .prog, .stage-note { font-family: var(--text); font-variant-numeric: tabular-nums; }
-.wordmark i, .live-dot { display: none; }
+.wordmark i { display: none; }
 .wordmark { gap: 0; }
 /* In lists the normal case stays quiet: the mark in green, the words in muted ink, no plate. */
 .prow-state .badge-ok { background: none; border-color: transparent; padding-left: 0; color: var(--muted); }
@@ -1273,8 +1247,6 @@ a.badge-ok:hover { border-color: #3C7A60; }
 .dl dd a.q { display: block; margin-top: 2px; font-size: 13px; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .dl dd a.q:hover { color: var(--ink); }
 .list-end { display: inline-flex; align-items: center; gap: 16px; }
-.hud-clock { top: calc(var(--header) + 56px); }
-@media (max-width: 480px) { .hud-clock { display: none; } }
 
 /* Verified mark variants page (design review only) */
 .vlede { color: var(--muted); font-size: 17px; max-width: 70ch; margin-top: 12px; }
@@ -1298,8 +1270,7 @@ a.badge-ok:hover { border-color: #3C7A60; }
 .hero h1 { max-width: none; }
 .hero .lede { max-width: 52ch; }
 
-/* Home is the Hub front: the radar hero leads straight into the pack list. */
-@media (min-width: 601px) { .hero { height: min(74vh, 700px); } }
+/* Home is the Hub front: the hero leads straight into the pack list. */
 .front { padding-top: 40px; }
 .front-bar { display: grid; grid-template-columns: auto minmax(0, 420px) 1fr; align-items: center; gap: 32px; padding-bottom: 16px; }
 .front-bar .head-end { justify-self: end; }
@@ -1316,7 +1287,6 @@ a.badge-ok:hover { border-color: #3C7A60; }
 @media (min-width: 861px) and (max-width: 1360px) { .phead, .prow { grid-template-columns: minmax(0, 1fr) 196px 56px 32px 48px 72px 56px 28px; } }
 .prow-state .badge { justify-self: start; }
 .build-acts { margin: 4px 0 12px; }
-@media (max-width: 600px) { .hero { padding-top: 30vh; } }
 @media (max-width: 860px) {
   .prow .c-ver, .prow .c-z { grid-column: 2; display: inline-flex; gap: 6px; align-items: baseline; justify-self: start; text-align: left; }
   .prow .c-z { margin-left: 112px; }
@@ -1569,3 +1539,11 @@ input.narrow.wide { width: 10em; }
 @media (max-width: 860px) { .nav { position: absolute; top: 100%; } }
 .pack-stage { position: relative; }
 .pack-stage canvas[data-sheet] { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; }
+
+/* Hero recording and pack pictures recorded in game */
+.sim-note { display: block; white-space: normal; max-width: 34ch; text-align: right; text-shadow: 0 1px 2px rgba(6, 7, 11, .8); }
+.sim-note a { color: var(--ink); text-decoration: underline; text-decoration-color: rgba(238, 241, 246, .35); text-underline-offset: 3px; }
+.sim-note a:hover { text-decoration-color: var(--ink); }
+@media (max-width: 860px) { .sim-note { text-align: left; max-width: none; } }
+img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
+.pack-stage img.shot { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 0; box-shadow: none; }

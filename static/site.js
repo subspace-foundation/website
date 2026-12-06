@@ -107,70 +107,34 @@
     }
   });
 
-  /* ------------------------------------------------------------ arena */
-
-  const AW = 64, AH = 40;
-  const ARENA = (() => {
-    const g = new Uint8Array(AW * AH);
-    const set = (x, y) => { if (x >= 0 && y >= 0 && x < AW && y < AH) g[y * AW + x] = 1; };
-    const hline = (x0, x1, y) => { for (let x = x0; x <= x1; x++) set(x, y); };
-    const vline = (x, y0, y1) => { for (let y = y0; y <= y1; y++) set(x, y); };
-    const rect = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) hline(x0, x1, y); };
-    hline(0, AW - 1, 0); hline(0, AW - 1, AH - 1); vline(0, 0, AH - 1); vline(AW - 1, 0, AH - 1);
-    // flag room 12x8 with doors on the left and right
-    hline(26, 37, 16); hline(26, 37, 23);
-    vline(26, 16, 18); vline(26, 22, 23); vline(37, 16, 18); vline(37, 22, 23);
-    // four L blocks
-    hline(9, 17, 9); vline(9, 9, 14);
-    hline(46, 54, 9); vline(54, 9, 14);
-    hline(9, 17, 30); vline(9, 25, 30);
-    hline(46, 54, 30); vline(54, 25, 30);
-    // pillars and short walls
-    rect(20, 4, 21, 5); rect(42, 4, 43, 5); rect(20, 34, 21, 35); rect(42, 34, 43, 35);
-    rect(17, 19, 18, 20); rect(45, 19, 46, 20);
-    vline(31, 1, 5); vline(32, 1, 5); vline(31, 34, 38); vline(32, 34, 38);
-    const r = rng(7);
-    for (let i = 0; i < 10; i++) {
-      const x = 3 + Math.floor(r() * 58), y = 3 + Math.floor(r() * 34);
-      if ((x > 23 && x < 40 && y > 13 && y < 26)) continue;
-      set(x, y);
-    }
-    return g;
-  })();
-  const solid = (x, y) => {
-    const ix = Math.floor(x), iy = Math.floor(y);
-    if (ix < 0 || iy < 0 || ix >= AW || iy >= AH) return true;
-    return ARENA[iy * AW + ix] === 1;
-  };
-  const FLAG = { x: 31.5, y: 19.5 };
-
-  function drawWalls(ctx, s, ox, oy, x0 = 0, y0 = 0, x1 = AW, y1 = AH) {
-    ctx.fillStyle = "#121726";
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-      if (ARENA[y * AW + x]) ctx.fillRect(ox + x * s, oy + y * s, s + 0.5, s + 0.5);
-    }
-    ctx.strokeStyle = C.line2;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-      if (!ARENA[y * AW + x]) continue;
-      const px = Math.round(ox + x * s) + 0.5, py = Math.round(oy + y * s) + 0.5;
-      const q = Math.round(s);
-      if (y === 0 || !ARENA[(y - 1) * AW + x]) { ctx.moveTo(px, py); ctx.lineTo(px + q, py); }
-      if (y === AH - 1 || !ARENA[(y + 1) * AW + x]) { ctx.moveTo(px, py + q); ctx.lineTo(px + q, py + q); }
-      if (x === 0 || !ARENA[y * AW + x - 1]) { ctx.moveTo(px, py); ctx.lineTo(px, py + q); }
-      if (x === AW - 1 || !ARENA[y * AW + x + 1]) { ctx.moveTo(px + q, py); ctx.lineTo(px + q, py + q); }
-    }
-    ctx.stroke();
+  /* ------------------------------------------------------ home: hero */
+  // The hero is a muted recording of real play. The script starts it (so it never loads or moves
+  // with reduced motion, or without scripts: the poster stays) and pauses it while it is off screen.
+  const heroMedia = $(".hero-media");
+  if (heroMedia) {
+    let queued = false;
+    const dim = () => {
+      queued = false;
+      const h = $(".hero").offsetHeight || 1;
+      heroMedia.style.setProperty("--hero-dim", Math.min(.8, Math.max(0, scrollY / h) * 1.1).toFixed(3));
+    };
+    window.addEventListener("scroll", () => { if (!queued) { queued = true; requestAnimationFrame(dim); } }, { passive: true });
+    dim();
   }
-  function drawGrid(ctx, s, ox, oy, w, h, every = 4) {
-    ctx.strokeStyle = "rgba(238,241,246,.04)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = 0; x <= AW; x += every) { const px = Math.round(ox + x * s) + 0.5; if (px > -1 && px < w + 1) { ctx.moveTo(px, 0); ctx.lineTo(px, h); } }
-    for (let y = 0; y <= AH; y += every) { const py = Math.round(oy + y * s) + 0.5; if (py > -1 && py < h + 1) { ctx.moveTo(0, py); ctx.lineTo(w, py); } }
-    ctx.stroke();
+  const heroVid = $(".hero-video");
+  if (heroVid && !REDUCED) {
+    let onScreen = true;
+    const sync = () => {
+      if (onScreen && !document.hidden) { heroVid.preload = "auto"; const p = heroVid.play(); if (p) p.catch(() => {}); }
+      else heroVid.pause();
+    };
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver((es) => { onScreen = es[es.length - 1].isIntersecting; sync(); }, { threshold: 0 }).observe($(".hero"));
+    }
+    document.addEventListener("visibilitychange", sync);
+    sync();
   }
+
   function drawShip(ctx, x, y, a, col, L, alpha = 1) {
     ctx.save();
     ctx.translate(x, y);
@@ -186,305 +150,6 @@
     ctx.fill();
     ctx.restore();
   }
-  const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
-  function clearLine(x0, y0, x1, y1) {
-    const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d * 2);
-    for (let i = 1; i < n; i++) if (solid(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)) return false;
-    return true;
-  }
-
-  /* ---------------------------------------------------- home: radar */
-
-  const radar = $("#radar");
-  if (radar) initRadar(radar);
-
-  function initRadar(canvas) {
-    const hero = canvas.closest(".hero");
-    const tagLayer = $("#tags");
-    const R = rng(7);
-    const ships = [];
-    const bullets = [];
-    const rings = [];
-    const labels = [];
-    const flag = { team: -1, since: 0 };
-    let simT = 0;
-
-    function spawnPoint(team) {
-      for (let i = 0; i < 50; i++) {
-        const x = team === 0 ? 2 + R() * 5 : AW - 7 + R() * 5;
-        const y = 2 + R() * (AH - 4);
-        if (!solid(x, y) && !solid(x + .5, y) && !solid(x - .5, y)) return { x, y };
-      }
-      return { x: team === 0 ? 4 : AW - 4, y: AH / 2 };
-    }
-    function openPoint() {
-      for (let i = 0; i < 60; i++) {
-        const x = 12 + R() * 40, y = 4 + R() * 32;
-        if (!solid(x, y)) return { x, y };
-      }
-      return { x: 20, y: 20 };
-    }
-    for (let i = 0; i < 24; i++) {
-      const team = i % 2;
-      const sp = i < 12 ? spawnPoint(team) : openPoint();
-      ships.push({
-        id: i, team, x: sp.x, y: sp.y, px: sp.x, py: sp.y, vx: 0, vy: 0,
-        a: team === 0 ? 0 : Math.PI, pa: 0, alive: true, respawn: 0, cool: R(), streak: 0,
-        wx: 0, wy: 0, wt: 0,
-      });
-    }
-
-    function newWander(s) {
-      if (R() < 0.3) { s.wx = FLAG.x + (R() - .5) * 6; s.wy = FLAG.y + (R() - .5) * 4; }
-      else { const p = openPoint(); s.wx = p.x; s.wy = p.y; }
-      s.wt = 4 + R() * 5;
-    }
-
-    function step(dt) {
-      simT += dt;
-      for (const s of ships) {
-        s.px = s.x; s.py = s.y; s.pa = s.a;
-        if (!s.alive) {
-          s.respawn -= dt;
-          if (s.respawn <= 0) {
-            const p = spawnPoint(s.team);
-            Object.assign(s, { x: p.x, y: p.y, px: p.x, py: p.y, vx: 0, vy: 0, alive: true, a: s.team === 0 ? 0 : Math.PI, streak: 0, wt: 0 });
-            s.pa = s.a;
-          }
-          continue;
-        }
-        let target = null, td = 14;
-        for (const o of ships) {
-          if (!o.alive || o.team === s.team) continue;
-          const d = Math.hypot(o.x - s.x, o.y - s.y);
-          if (d < td && clearLine(s.x, s.y, o.x, o.y)) { td = d; target = o; }
-        }
-        let want;
-        if (target) {
-          want = Math.atan2(target.y - s.y, target.x - s.x);
-          if (td < 3.2) want += (s.id % 2 ? 1 : -1) * 1.2;
-        } else {
-          s.wt -= dt;
-          if (s.wt <= 0 || Math.hypot(s.wx - s.x, s.wy - s.y) < 1.5) newWander(s);
-          want = Math.atan2(s.wy - s.y, s.wx - s.x);
-        }
-        // feelers
-        const f = (off, d) => solid(s.x + Math.cos(s.a + off) * d, s.y + Math.sin(s.a + off) * d);
-        if (f(0, 2.4) || f(0.45, 1.8) || f(-0.45, 1.8)) {
-          const l = f(-0.7, 2.2), r = f(0.7, 2.2);
-          want = s.a + (l && !r ? 1.4 : r && !l ? -1.4 : (s.id % 2 ? 1.6 : -1.6));
-        }
-        const turn = Math.max(-4 * dt, Math.min(4 * dt, angDiff(s.a, want)));
-        s.a += turn;
-        const thrust = Math.abs(angDiff(s.a, want)) < 1 ? 11 : 4;
-        s.vx += Math.cos(s.a) * thrust * dt;
-        s.vy += Math.sin(s.a) * thrust * dt;
-        const sp = Math.hypot(s.vx, s.vy);
-        if (sp > 6) { s.vx *= 6 / sp; s.vy *= 6 / sp; }
-        s.vx *= 0.992; s.vy *= 0.992;
-        const nx = s.x + s.vx * dt;
-        if (solid(nx + Math.sign(s.vx) * 0.4, s.y)) s.vx = -s.vx * 0.6; else s.x = nx;
-        const ny = s.y + s.vy * dt;
-        if (solid(s.x, ny + Math.sign(s.vy) * 0.4)) s.vy = -s.vy * 0.6; else s.y = ny;
-
-        s.cool -= dt;
-        if (target && td < 9 && s.cool <= 0 && Math.abs(angDiff(s.a, Math.atan2(target.y - s.y, target.x - s.x))) < 0.175) {
-          bullets.push({ x: s.x + Math.cos(s.a) * .6, y: s.y + Math.sin(s.a) * .6, vx: s.vx * .4 + Math.cos(s.a) * 18, vy: s.vy * .4 + Math.sin(s.a) * 18, life: .6, team: s.team, owner: s, trail: [] });
-          s.cool = 0.55 + R() * 0.45;
-        }
-        if (Math.hypot(FLAG.x - s.x, FLAG.y - s.y) < 0.9 && flag.team !== s.team) { flag.team = s.team; flag.since = simT; }
-      }
-      for (let i = bullets.length - 1; i >= 0; i--) {
-        const b = bullets[i];
-        b.trail.unshift({ x: b.x, y: b.y });
-        if (b.trail.length > 3) b.trail.pop();
-        b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
-        let dead = b.life <= 0 || solid(b.x, b.y);
-        if (!dead) {
-          for (const o of ships) {
-            if (!o.alive || o.team === b.team) continue;
-            if (Math.hypot(o.x - b.x, o.y - b.y) < 0.6) {
-              o.alive = false; o.respawn = 2.5;
-              rings.push({ x: o.x, y: o.y, col: b.team === 0 ? YELLOW : BLUE, t: 0 });
-              const k = b.owner;
-              if (k.alive) { k.streak++; if (k.streak >= 2) streakLabel(k); }
-              o.streak = 0;
-              dead = true;
-              break;
-            }
-          }
-        }
-        if (dead) bullets.splice(i, 1);
-      }
-      if (!labels.length && Math.floor(simT * 30) % 75 === 0) ensureLabel(2.6);
-      for (let i = rings.length - 1; i >= 0; i--) { rings[i].t += dt; if (rings[i].t > .4) rings.splice(i, 1); }
-      for (let i = labels.length - 1; i >= 0; i--) {
-        const l = labels[i];
-        l.life -= dt;
-        if (!l.ship.alive && l.life > .3) l.life = .3;
-        if (l.life <= 0) { l.el.remove(); labels.splice(i, 1); }
-      }
-    }
-
-    // ---- camera + exclusion zones
-    let W = 1, H = 1, S = 10, OX = 0, OY = 0, ctx, wallsLayer, excl = [];
-    function layout() {
-      const f = fit(canvas);
-      ctx = f.ctx; W = f.w; H = f.h;
-      S = Math.max(W / AW, H / AH) * (W < 600 ? 1.25 : 1);
-      OX = (W - AW * S) / 2;
-      OY = (H - AH * S) / 2;
-      if (W < 600) OY = Math.min(0, Math.max(H - AH * S, H * .3 - FLAG.y * S));
-      wallsLayer = document.createElement("canvas");
-      const d = DPR();
-      wallsLayer.width = Math.round(W * d); wallsLayer.height = Math.round(H * d);
-      const wc = wallsLayer.getContext("2d");
-      wc.setTransform(d, 0, 0, d, 0, 0);
-      drawGrid(wc, S, OX, OY, W, H);
-      drawWalls(wc, S, OX, OY);
-      const hb = hero.getBoundingClientRect();
-      excl = $$(".hero-copy .wrap > *, .hud-clock, .site-header .wrap").map((el) => {
-        const r = el.getBoundingClientRect();
-        return { x0: r.left - hb.left - 24, y0: r.top - hb.top - 24, x1: r.right - hb.left + 24, y1: r.bottom - hb.top + 24 };
-      });
-    }
-    const toScreen = (x, y) => [OX + x * S, OY + y * S];
-    const blocked = (sx, sy, w = 190, h = 30) => sx < 12 || sy < 12 || sx + w > W - 12 || sy + h > H - 12 ||
-      excl.some((r) => sx + w > r.x0 && sx < r.x1 && sy + h > r.y0 && sy < r.y1);
-
-    function makeTag(html) {
-      const a = document.createElement("a");
-      a.className = "tag";
-      a.href = tagLayer.dataset.href || "/packs/";
-      // it moves with the sim, so it is not a tab stop; the list below links the same pack
-      a.tabIndex = -1;
-      a.setAttribute("aria-hidden", "true");
-      a.innerHTML = html;
-      tagLayer.appendChild(a);
-      return a;
-    }
-    function streakLabel(s, life = 1.8) {
-      if (labels.some((l) => l.ship === s)) {
-        const l = labels.find((q) => q.ship === s);
-        l.life = life; l.el.innerHTML = "<b>Kill Streak</b><span class=sep>·</span>" + s.streak + " in a row";
-        return;
-      }
-      if (labels.length >= 1) return;  // one streak label at a time
-      const [sx, sy] = toScreen(s.x, s.y);
-      if (blocked(sx + 18, sy - 30)) return;
-      const el = makeTag("<b>Kill Streak</b><span class=sep>·</span>" + s.streak + " in a row");
-      el.setAttribute("aria-label", "Kill Streak pack: " + s.streak + " kills in a row");
-      labels.push({ ship: s, life, el });
-    }
-
-    let alpha = 1;
-    function render() {
-      ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = C.ground;
-      ctx.fillRect(0, 0, W, H);
-      ctx.drawImage(wallsLayer, 0, 0, W, H);
-      const L = Math.max(12, Math.min(15, S * 0.64));
-      const lerp = (a, b) => a + (b - a) * alpha;
-
-      // flag
-      const [fx, fy] = toScreen(FLAG.x, FLAG.y);
-      const fs = Math.max(6, S * .42);
-      const fcol = flag.team === 0 ? YELLOW : flag.team === 1 ? BLUE : C.muted;
-      ctx.strokeStyle = fcol; ctx.globalAlpha = .35; ctx.lineWidth = 1;
-      ctx.strokeRect(Math.round(fx - fs) + .5, Math.round(fy - fs) + .5, Math.round(fs * 2), Math.round(fs * 2));
-      ctx.globalAlpha = 1; ctx.fillStyle = fcol;
-      ctx.fillRect(Math.round(fx - fs / 2), Math.round(fy - fs / 2), Math.round(fs), Math.round(fs));
-
-      // bullets
-      for (const b of bullets) {
-        const col = b.team === 0 ? YELLOW : BLUE;
-        ctx.fillStyle = col;
-        b.trail.forEach((p, i) => {
-          ctx.globalAlpha = .45 - i * .14;
-          const [x, y] = toScreen(p.x, p.y);
-          ctx.fillRect(x - 1, y - 1, 2, 2);
-        });
-        ctx.globalAlpha = 1;
-        const [x, y] = toScreen(b.x, b.y);
-        ctx.fillRect(x - 1.25, y - 1.25, 2.5, 2.5);
-      }
-      // ships
-      for (const s of ships) {
-        if (!s.alive) continue;
-        const [x, y] = toScreen(lerp(s.px, s.x), lerp(s.py, s.y));
-        drawShip(ctx, x, y, s.pa + angDiff(s.pa, s.a) * alpha, s.team === 0 ? YELLOW : BLUE, L);
-      }
-      // death rings
-      for (const r of rings) {
-        const [x, y] = toScreen(r.x, r.y);
-        const k = r.t / .4;
-        ctx.strokeStyle = r.col; ctx.globalAlpha = 1 - k; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.arc(x, y, 1 + 13 * k, 0, Math.PI * 2); ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-
-      // labels + leaders
-      ctx.strokeStyle = C.line2; ctx.lineWidth = 1;
-      for (const l of labels) {
-        const s = l.ship;
-        const [x, y] = toScreen(lerp(s.px, s.x), lerp(s.py, s.y));
-        const tx = Math.round(x + 18), ty = Math.round(y - 30);
-        l.el.style.transform = "translate(" + tx + "px," + ty + "px)";
-        if (blocked(tx, ty, l.el.offsetWidth || 170, 26) && l.life > .3) l.life = .3;
-        l.el.classList.toggle("fading", l.life < .3);
-        ctx.globalAlpha = l.life < .3 ? l.life / .3 : 1;
-        ctx.beginPath(); ctx.moveTo(x + 4, y - 4); ctx.lineTo(tx, ty + 12); ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    function ensureLabel(life) {
-      if (labels.length) return;
-      const cand = ships.filter((s) => s.alive).map((s) => [s, toScreen(s.x, s.y)])
-        .filter(([, p]) => !blocked(p[0] + 18, p[1] - 30));
-      cand.sort((a, b) => Math.abs(a[1][0] - W * .62) - Math.abs(b[1][0] - W * .62));
-      if (cand[0]) { cand[0][0].streak = Math.max(3, cand[0][0].streak); streakLabel(cand[0][0], life); }
-    }
-
-    layout();
-    const DT = 1 / 30;
-    for (let i = 0; i < (REDUCED ? 300 : 260); i++) step(DT);
-    if (flag.team < 0) { flag.team = 0; }
-    flag.since = simT - 42;
-    ensureLabel(REDUCED ? 999 : 8);
-    render();
-    if (document.fonts) document.fonts.ready.then(() => { layout(); render(); });
-
-    let acc = 0;
-    if (!REDUCED) {
-      addTask(canvas, (dt) => {
-        acc += dt;
-        while (acc >= DT) { step(DT); acc -= DT; }
-        alpha = acc / DT;
-        render();
-      });
-    }
-    let ro = null;
-    if ("ResizeObserver" in window) {
-      let first = true;
-      ro = new ResizeObserver(() => { if (first) { first = false; return; } layout(); render(); });
-      ro.observe(canvas);
-    }
-
-    // Arena Clock HUD overlay
-    const clock = $("#hc-time"), view = $("#hc-view");
-    if (clock) {
-      let sec = 4 * 60 + 12;
-      const upd = () => {
-        clock.textContent = String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
-        const n = Math.max(0, ships.filter((s) => s.alive && Math.abs(s.x - FLAG.x) < 16 && Math.abs(s.y - FLAG.y) < 10).length - 1);
-        view.textContent = n;
-      };
-      upd();
-      if (!REDUCED) setInterval(() => { if (!document.hidden) { sec++; upd(); } }, 1000);
-    }
-  }
-
 
   function roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath();

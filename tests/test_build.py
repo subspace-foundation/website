@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -218,6 +219,58 @@ class Build(unittest.TestCase):
         self.assertEqual((self.out / "packs/test.ship/sheet.png").read_bytes(), png)
         self.assertIn('data-sheet="/packs/test.ship/sheet.png"', (self.out / "packs/test.ship/index.html").read_text())
         self.assertNotIn("data-sheet", (self.out / "packs/test.hello/index.html").read_text())
+
+    def test_hero_is_the_recording(self):
+        # Muted, looping, started by the script (so reduced motion and no-script keep the poster),
+        # WebM first with an MP4 fallback, all the site's own files and small enough for a hero.
+        self.run_build()
+        home = (self.out / "index.html").read_text()
+        video = re.search(r"<video[^>]*>", home).group(0)
+        for attr in ("muted", "loop", "playsinline", 'preload="none"', 'poster="/static/hero/wormhole.jpg"'):
+            self.assertIn(attr, video)
+        self.assertNotIn("autoplay", video)
+        self.assertLess(home.index("wormhole.webm"), home.index("wormhole.mp4"))
+        for name, cap in (("wormhole.webm", 1_600_000), ("wormhole.mp4", 2_000_000), ("wormhole.jpg", 120_000)):
+            f = self.out / "static/hero" / name
+            self.assertTrue(f.is_file(), name)
+            self.assertLess(f.stat().st_size, cap, name)
+        self.assertNotIn('id="radar"', home)
+        # the sections after the hero are one opaque layer that scrolls over it
+        self.assertEqual(home.count('<div class="over-hero">'), 1)
+        self.assertLess(home.index("</section>"), home.index('<div class="over-hero">'))
+        css = (self.out / "static/site.css").read_text()
+        self.assertRegex(css, r"\.hero-media \{[^}]*position: fixed")
+        self.assertRegex(css, r"prefers-reduced-motion: reduce\) \{ \.hero-video \{ display: none")
+
+    def test_hero_note_links_the_packs_it_shows(self):
+        old = build.HERO_PACKS
+        build.HERO_PACKS = ["hello", "lighting"]
+        try:
+            self.run_build()
+        finally:
+            build.HERO_PACKS = old
+        home = (self.out / "index.html").read_text()
+        self.assertIn('with bots: <a href="/packs/test.hello/">', home)
+        self.assertIn(" and Lighting</p>", home)
+
+    def test_csp_allows_the_hero_video(self):
+        snippet = (build.ROOT / "deploy/Caddyfile.snippet").read_text()
+        csp = re.search(r'Content-Security-Policy "([^"]+)"', snippet).group(1)
+        self.assertIn("media-src 'self'", csp)
+
+    def test_shot_preview_replaces_the_sketch(self):
+        man = manifest({}, pack_id='"example.voice-menu"', name='"Voice Menu"')
+        make_zip(self.src / "examples/voice.zip", {}, man=man)
+        self.run_build()
+        page = (self.out / "packs/example.voice-menu/index.html").read_text()
+        self.assertIn('<img class="thumb shot" src="/static/shots/voice-menu.jpg"', page)
+        self.assertIn("Recorded in game", page)
+        self.assertNotIn('data-thumb="menu"', page)
+        self.assertNotIn("A sketch drawn in the page", page)
+        for name in ("index.html", "packs/index.html"):
+            self.assertIn('src="/static/shots/voice-menu-thumb.jpg"', (self.out / name).read_text(), name)
+        for f in ("voice-menu.jpg", "voice-menu-thumb.jpg"):
+            self.assertTrue((self.out / "static/shots" / f).is_file(), f)
 
     def test_reserved_pack_id_stops_build(self):
         make_zip(self.src / "examples/files.zip", {}, man=manifest({}, pack_id='"files"'))

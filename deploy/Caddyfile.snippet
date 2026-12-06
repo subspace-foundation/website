@@ -17,8 +17,9 @@ hub.example.org {
 		# The site loads nothing from other origins: its script, styles, fonts
 		# and pictures are its own files. The pack creator reads
 		# /create/templates.json and offers the pack it builds as a blob:
-		# download. The home page's search is a GET form to /packs/.
-		Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		# download. The home page's search is a GET form to /packs/, and its hero
+		# is a video (WebM, MP4 fallback) from /static/hero/.
+		Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		-Server
 	}
 
