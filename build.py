@@ -364,6 +364,21 @@ PREVIEWS = {
 }
 
 
+# Pictures recorded in game, in static/shots/: <name>.jpg (16:9, the pack page) and <name>-thumb.jpg
+# (160x90, the lists), with the pack page's caption. They take the place of the drawn preview.
+SHOTS = {
+    "example.voice-menu": ("voice-menu", "Recorded in game: the voice menu, opened with V; each letter picks the next step"),
+}
+
+
+def stage_caption(p: Pack) -> str:
+    if p.pack_id in SHOTS:
+        return esc(SHOTS[p.pack_id][1])
+    if sheet_url(p):
+        return "The pack's ship sheet, turning through its 40 frames"
+    return "A sketch drawn in the page, not a recording"
+
+
 def preview(p: Pack) -> str:
     if p.pack_id in PREVIEWS:
         return PREVIEWS[p.pack_id]
@@ -396,7 +411,11 @@ def sheet_url(p: Pack) -> str:
     return f"{pack_url(p)}sheet.{SHEET_EXT.search(a).group(1).lower()}" if a else ""
 
 
-def preview_canvas(p: Pack, cls: str = "thumb") -> str:
+def preview_canvas(p: Pack, cls: str = "thumb", large: bool = False) -> str:
+    if p.pack_id in SHOTS:
+        name = SHOTS[p.pack_id][0] + ("" if large else "-thumb")
+        size = 'width="1280" height="720"' if large else 'width="160" height="90"'
+        return f'<img class="{cls} shot" src="/static/shots/{name}.jpg" {size} alt="" loading="lazy" decoding="async">'
     sheet = sheet_url(p)
     extra = f' data-sheet="{esc(sheet)}"' if sheet else ""
     return f'<canvas class="{cls}" data-thumb="{preview(p)}"{extra} aria-hidden="true"></canvas>'
@@ -506,8 +525,8 @@ def pack_page(p: Pack) -> str:
       <p class="pack-id"><code>{esc(p.pack_id)}</code></p>
       <p class="pack-line">{esc(p.description)}</p>
       <figure class="pack-preview">
-        <div class="pack-stage">{preview_canvas(p)}</div>
-        <figcaption class="stage-cap">{"The pack's ship sheet, turning through its 40 frames" if sheet_url(p) else "A sketch drawn in the page, not a recording"}</figcaption>
+        <div class="pack-stage">{preview_canvas(p, large=True)}</div>
+        <figcaption class="stage-cap">{stage_caption(p)}</figcaption>
       </figure>
     </div>
 
@@ -574,11 +593,19 @@ def wormhole_band(packs: list[Pack]) -> str:
   </div>"""
 
 
-def hero_links(packs: list[Pack]) -> dict[str, str]:
-    """The radar hero shows the Arena Clock and Kill Streak packs at work; link them if they are listed."""
-    ids = {p.pack_id for p in packs}
-    link = lambda pid: f"/packs/{pid}/" if pid in ids else "/packs/"
-    return {"clock_href": link("example.arena-clock"), "streak_href": link("example.kill-streak")}
+# The packs the hero recording shows at work (tools/hero/make-hero.sh has the cuts), in order.
+HERO_PACKS = ["big-ship", "kill-streak", "lighting"]
+
+
+def hero_note(packs: list[Pack]) -> dict[str, str]:
+    """The line under the hero: where it was recorded and which packs it shows, linked if listed."""
+    by_slug = {p.pack_id.rsplit(".", 1)[-1]: p for p in packs}
+    names = []
+    for slug in HERO_PACKS:
+        p = by_slug.get(slug)
+        names.append(f'<a href="/packs/{esc(p.pack_id)}/">{esc(p.name)}</a>' if p
+                     else esc(slug.replace("-", " ").capitalize()))
+    return {"hero_packs": ", ".join(names[:-1]) + " and " + names[-1]}
 
 
 NAV = (("/packs/", "Packs"), ("/create/", "Create"), ("/docs/", "Docs"))
@@ -635,7 +662,7 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
 
     (out / "index.html").write_text(
         render("home.html", "Foundation: packs for every SubSpace zone", "/", home_body(packs), home=True,
-               wormhole=wormhole_band(packs), **hero_links(packs)), "utf-8")
+               wormhole=wormhole_band(packs), **hero_note(packs)), "utf-8")
     (out / "docs" / "index.html").write_text(render("docs.html", "Docs · Foundation", "/docs/", ""), "utf-8")
     (out / "packs" / "index.html").write_text(
         render("packs.html", "Packs · Foundation", "/packs/", packs_body(packs, sources)), "utf-8")

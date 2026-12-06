@@ -51,8 +51,8 @@ that fails a check stops the build, so the site never offers a pack a client wou
 | `build.py` | the whole build |
 | `sources.toml` | where the packs come from, pinned |
 | `templates/` | page templates (`$name` placeholders) |
-| `static/` | stylesheet, icon and the pack creator's modules, copied as they are |
-| `tools/` | build helpers (the LuaLS stub reader; `wormhole_sprite.py`, which makes `static/art/` from the game's art) |
+| `static/` | stylesheet, icon and the pack creator's modules, copied as they are; `hero/` is the home page's recording, `shots/` pictures of packs recorded in game |
+| `tools/` | build helpers (the LuaLS stub reader; `wormhole_sprite.py`, which makes `static/art/` from the game's art; `hero/make-hero.sh`, which cuts `static/hero/` from frame captures of the client) |
 | `tests/` | `python3 -m unittest discover -s tests` |
 | `deploy/` | Caddy snippet and runbook for serving it on a subdomain |
 

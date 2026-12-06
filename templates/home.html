@@ -1,11 +1,10 @@
 <section class="hero" aria-labelledby="hero-title">
-  <canvas class="radar" id="radar" aria-label="A simulated arena seen on radar: two teams of ships fight around a flag room while two packs show what they do."></canvas>
-  <div class="tags" id="tags" data-href="$streak_href"></div>
-  <a class="hud-clock" href="$clock_href" tabindex="-1" aria-label="Arena Clock pack, running in the sample arena">
-    <div class="hc-head"><span>Arena Clock</span><span>pack</span></div>
-    <div class="hc-row"><span>In arena</span><span id="hc-time">04:12</span></div>
-    <div class="hc-row"><span>In view</span><span id="hc-view">7</span></div>
-  </a>
+  <div class="hero-media" aria-hidden="true">
+    <video class="hero-video" muted loop playsinline disablepictureinpicture preload="none" poster="/static/hero/wormhole.jpg" width="1280" height="720">
+      <source src="/static/hero/wormhole.webm" type="video/webm">
+      <source src="/static/hero/wormhole.mp4" type="video/mp4">
+    </video>
+  </div>
   <div class="hero-copy">
     <div class="wrap">
       <div>
@@ -15,11 +14,12 @@
           <a class="btn btn-primary" href="/packs/">Browse packs</a>
         </div>
       </div>
-      <p class="sim-note"><span class="live-dot" aria-hidden="true"></span>Simulated arena · 24 ships · 2 packs running</p>
+      <p class="sim-note">Recorded in a copy of Wormhole, with bots: $hero_packs</p>
     </div>
   </div>
 </section>
 
+<div class="over-hero">
 $body
 
 <div class="section"><section class="routes" aria-label="Where to go next">
@@ -62,3 +62,4 @@ $body
   </ol>
   <p class="rail-note">In the game, Foundation Client runs a pack's scripts in a sandbox with a fixed time budget. <a class="link" href="/docs/">Docs</a> has the pack format and the tools.</p>
 </section>
+</div>
