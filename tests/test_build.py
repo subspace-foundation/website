@@ -311,6 +311,16 @@ class Build(unittest.TestCase):
             self.assertIn(f"<h3>{check}</h3>", packs)
         # our builds are named in full before the short form
         self.assertLess(home.index("SubSpace Foundation Client"), home.index("Foundation Client checks"))
+        first = home.index("Foundation Client")
+        self.assertEqual(home[first - len("SubSpace "):first], "SubSpace ")
+
+    def test_home_hero_says_zones_can_change_the_client(self):
+        self.run_build()
+        home = (self.out / "index.html").read_text()
+        self.assertIn("zones could only change the server.<br> Now they can change the client too.</h1>", home)
+        self.assertIn("Continuum’s client is closed and frozen", home)
+        self.assertIn("classic zones keep working.</p>", home)
+        self.assertIn('class="hero-video"', home)
 
     def test_recorded_shots_exist_for_each_pack_that_names_one(self):
         for pack_id, (name, caption) in build.SHOTS.items():
