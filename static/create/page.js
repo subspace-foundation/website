@@ -131,6 +131,10 @@ async function build() {
   if (!out.ok) {
     const first = out.problems[0];
     say(`${first.message}${out.problems.length > 1 ? ` (and ${out.problems.length - 1} more)` : ""}`, false);
+    // take the author to the first field that needs fixing, where its message is shown
+    const bad = [...document.querySelectorAll(".fields .fieldmsg")].find((m) => m.textContent);
+    const input = bad && $("f-" + bad.id.slice(2));
+    if (input) { input.focus(); input.scrollIntoView({ block: "center" }); }
     return;
   }
   lastUrl = URL.createObjectURL(new Blob([out.zip], { type: "application/zip" }));
@@ -156,7 +160,7 @@ async function loadTemplates() {
     for (const name of Object.keys(all)) {
       const o = document.createElement("option");
       o.value = name;
-      o.textContent = name;
+      o.textContent = name.charAt(0).toUpperCase() + name.slice(1).replace(/[-_]/g, " ") + " template";
       sel.append(o);
     }
     $("use-template").disabled = !sel.options.length;

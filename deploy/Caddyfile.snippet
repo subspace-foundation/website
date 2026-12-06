@@ -14,10 +14,11 @@ hub.example.org {
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Frame-Options DENY
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-		# The site loads nothing from other origins. Only the pack creator runs
-		# scripts (its own modules); it reads /create/templates.json and offers
-		# the pack it builds as a blob: download.
-		Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		# The site loads nothing from other origins: its script, styles, fonts
+		# and pictures are its own files. The pack creator reads
+		# /create/templates.json and offers the pack it builds as a blob:
+		# download. The home page's search is a GET form to /packs/.
+		Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		-Server
 	}
 

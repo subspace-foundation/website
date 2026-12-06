@@ -52,10 +52,13 @@ that fails a check stops the build, so the site never offers a pack a client wou
 | `sources.toml` | where the packs come from, pinned |
 | `templates/` | page templates (`$name` placeholders) |
 | `static/` | stylesheet, icon and the pack creator's modules, copied as they are |
-| `tools/` | build helpers (the LuaLS stub reader) |
+| `tools/` | build helpers (the LuaLS stub reader; `wormhole_sprite.py`, which makes `static/art/` from the game's art) |
 | `tests/` | `python3 -m unittest discover -s tests` |
 | `deploy/` | Caddy snippet and runbook for serving it on a subdomain |
 
 ## Licence
 
 MIT, see [LICENSE](LICENSE). Packs listed on the site keep their own licences, shown with each.
+The fonts in `static/fonts/` are under the SIL Open Font License (texts beside them). The game
+graphics in `static/art/` are SubSpace/Continuum's, not this project's and not under its licence; see
+`static/art/README.md`.
