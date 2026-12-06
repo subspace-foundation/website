@@ -160,6 +160,23 @@ function safeStore() {
 /* ---------------------------------------------------------------- the pages */
 
 /** Wires up the account page in `doc`. `env` is for tests: { fetch, location, store }. */
+/**
+ * Wires a form's submit to `handler` and only then enables its submit button. The pages render every
+ * account form's button disabled, so a submit before this module has loaded (or with it blocked)
+ * cannot post the form, password and all, to the static page: with the default button disabled,
+ * browsers do not submit on Enter either. Returns whether the form was armed.
+ */
+export function armForm(form, handler) {
+  if (!form) return false;
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    handler(ev);
+  });
+  const btn = form.querySelector("button[type=submit]");
+  if (btn) btn.disabled = false;
+  return true;
+}
+
 export function mount(doc = document, env = {}) {
   const root = doc.querySelector("[data-acct]");
   if (!root) return null;
@@ -213,9 +230,7 @@ export function mount(doc = document, env = {}) {
     }
   }
   function onSubmit(form, handler) {
-    if (!form) return;
-    form.addEventListener("submit", (ev) => {
-      ev.preventDefault();
+    armForm(form, () => {
       clear(form);
       busy(form, () => handler(form));
     });

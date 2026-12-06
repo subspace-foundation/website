@@ -102,7 +102,8 @@ class AccountPages(unittest.TestCase):
 
     def test_forms_never_put_a_password_in_a_url(self):
         # A form submitted before the script runs must not GET the page with the password in the
-        # query string (and so in logs and history): every form posts, to the page itself.
+        # query string (and so in logs and history): every form posts, to the page itself, and
+        # cannot be submitted at all until account.js arms it (next test).
         for name in PAGES:
             for tag, a in Elements(self.page(name)).tags:
                 if tag == "form":
@@ -110,6 +111,23 @@ class AccountPages(unittest.TestCase):
                         self.assertEqual(a.get("method"), "post")
                         self.assertNotIn("action", a)
                         self.assertIn("novalidate", a)
+
+    def test_no_form_can_be_submitted_before_the_script_arms_it(self):
+        # Every account form's submit button is rendered disabled, so neither a click nor Enter
+        # submits it natively (no POST of a password to the static page); account.js enables
+        # each button only after taking over its form's submit (armForm, tested under node).
+        seen = 0
+        for name in PAGES:
+            text = self.page(name)
+            for form in re.findall(r"<form\b.*?</form>", text, re.S):
+                buttons = [a for tag, a in Elements(form).tags if tag == "button" and a.get("type") == "submit"]
+                with self.subTest(page=name, form=form[:60]):
+                    self.assertEqual(len(buttons), 1)
+                    self.assertIn("disabled", buttons[0])
+                    seen += 1
+        self.assertGreaterEqual(seen, 9)
+        js = ACCOUNT_JS.read_text()
+        self.assertRegex(js, r"function onSubmit\(form, handler\) \{\s*armForm\(form,")
 
     def test_every_field_has_a_label_and_a_message_slot(self):
         for name in PAGES:

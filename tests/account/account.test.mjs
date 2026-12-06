@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   api, messageFor, fieldFor, tokenFromHash, safeNext, checkName, checkPassword, waitWords, dateWords,
-  rememberPilot, forgetPilot, rememberedPilot, labelKey, mount, HINT_KEY, RULES, PATHS,
+  rememberPilot, forgetPilot, rememberedPilot, labelKey, mount, armForm, HINT_KEY, RULES, PATHS,
 } from "../../static/account.js";
 
 /** A fetch that answers once with `status`, a JSON body (or raw text) and headers; records the call. */
@@ -180,4 +180,21 @@ test("the header key follows the hint: the pilot name, or Sign in", () => {
   assert.equal(attrs.href, "/sign-in/");
   assert.equal(attrs["aria-label"], undefined);
   labelKey(null, "x"); // no document (node): nothing to do
+});
+
+test("a form's button is enabled only once its submit is handled here, never posted", () => {
+  const btn = { disabled: true };
+  let listener = null;
+  const form = {
+    addEventListener: (type, fn) => { if (type === "submit") listener = fn; },
+    querySelector: (s) => (s === "button[type=submit]" ? btn : null),
+  };
+  let handled = 0;
+  assert.equal(armForm(form, () => { handled += 1; }), true);
+  assert.equal(btn.disabled, false);
+  let prevented = false;
+  listener({ preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true, "the browser's own POST is cancelled");
+  assert.equal(handled, 1);
+  assert.equal(armForm(null, () => {}), false);
 });
