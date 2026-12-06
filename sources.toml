@@ -3,10 +3,14 @@
 # To publish newer packs, raise `rev` to a commit on the source's main branch.
 
 [[pack_source]]
-name = "oss-client examples"
+name = "oss-client packs"
 repo = "https://github.com/subspace-foundation/oss-client"
-rev = "71f3c8d26c58359a35f51b6a758d623c62740baf"
+rev = "d37cdb36c2fddaa20de65269dd4e450f802a2e64"
 path = "examples"
+# Optional: list only these zips (by file name without .zip). These are the packs
+# Wormhole serves (its deploy record, packs_commit d37cdb3); the folder's other
+# zips are examples only. A name here with no zip stops the build.
+packs = ["arena-clock", "big-ship", "chimes", "kill-streak", "lighting", "voice-menu"]
 # Optional: a README whose "- **Pack name**: text" bullets describe each pack.
 readme = "examples/README.md"
 # Optional: a folder of pack templates (one folder each) the pack creator starts from.

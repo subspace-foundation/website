@@ -37,7 +37,8 @@ tests/create-e2e`.
 
 ## How the pack list is made
 
-`sources.toml` pins each source of packs to a commit. The build reads every pack zip there,
+`sources.toml` pins each source of packs to a commit. The build reads every pack zip there (or only
+the zips named in the source's `packs`, today the packs Wormhole serves),
 checks it the way a client does (manifest fields, every file listed in `[files]` with the right
 SHA-256), and lists it with its name, description, version, size, contents, licence and hash.
 The download is the exact zip, named `<pack_id>-<version>.zip` as the pack format says. A pack

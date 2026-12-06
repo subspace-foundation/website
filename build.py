@@ -278,6 +278,12 @@ def collect_packs(sources: list[dict], local: Path | None, cache: Path) -> list[
         base = local if local else fetch_source(src, cache)
         folder = base / src["path"]
         zips = sorted(folder.glob("*.zip"))
+        if "packs" in src:
+            wanted = set(src["packs"])
+            missing = sorted(wanted - {z.stem for z in zips})
+            if missing:
+                raise PackError(f"source {src['name']!r}: no zip for {', '.join(missing)} in {src['path']}")
+            zips = [z for z in zips if z.stem in wanted]
         if not zips:
             raise PackError(f"source {src['name']!r}: no pack zips in {src['path']}")
         blurbs = {}
@@ -353,7 +359,7 @@ def inline_md(text: str) -> str:
     return "".join(out)
 
 
-# Drawn previews (static/site.js THUMBS) for the example packs; any other pack gets one by what it holds.
+# Drawn previews (static/site.js THUMBS) for packs with no recording; any other pack gets one by what it holds.
 PREVIEWS = {
     "example.arena-clock": "clock",
     "example.big-ship": "ship",
@@ -368,6 +374,9 @@ PREVIEWS = {
 # (160x90, the lists), with the pack page's caption. They take the place of the drawn preview.
 SHOTS = {
     "example.voice-menu": ("voice-menu", "Recorded in game: the voice menu, opened with V; each letter picks the next step"),
+    "example.big-ship": ("big-ship", "Recorded in game, in a copy of Wormhole: Javelins drawn with the pack’s larger sheet"),
+    "example.kill-streak": ("kill-streak", "Recorded in game: the banner for a third kill in a row"),
+    "example.lighting": ("lighting", "Recorded in game with the pack on: explosions in a fight"),
 }
 
 
