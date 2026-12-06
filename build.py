@@ -376,7 +376,6 @@ SHOTS = {
     "example.voice-menu": ("voice-menu", "Recorded in game: the voice menu, opened with V; each letter picks the next step"),
     "example.big-ship": ("big-ship", "Recorded in game, in a copy of Wormhole: Javelins drawn with the pack’s larger sheet"),
     "example.kill-streak": ("kill-streak", "Recorded in game: the banner for a third kill in a row"),
-    "example.lighting": ("lighting", "Recorded in game with the pack on: explosions in a fight"),
 }
 
 
