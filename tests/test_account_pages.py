@@ -1,0 +1,179 @@
+"""The account pages (sign up, confirm, sign in, forgot, reset, settings) as built.
+
+Their behaviour in the browser is static/account.js, tested under node in tests/account/; these
+tests check what the HTML promises that code and the site service: the pages exist, every form
+field has its message slot, nothing can leak a password into a URL, and every page says what to do
+without scripts.
+"""
+
+import re
+import sys
+import tempfile
+import unittest
+from html.parser import HTMLParser
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build  # noqa: E402
+from test_build import SOURCE_TOML, make_zip, manifest  # noqa: E402
+
+PAGES = {
+    "sign-up/index.html": "sign-up",
+    "sign-up/confirm/index.html": "confirm",
+    "sign-in/index.html": "sign-in",
+    "sign-in/forgot/index.html": "forgot",
+    "sign-in/reset/index.html": "reset",
+    "settings/index.html": "settings",
+}
+# The site service's endpoints (site-service docs/api.md). account.js may call only these.
+API = {
+    ("POST", "/api/accounts"), ("POST", "/api/accounts/verify"), ("POST", "/api/accounts/verify/resend"),
+    ("POST", "/api/sessions"), ("DELETE", "/api/sessions/current"), ("GET", "/api/me"),
+    ("POST", "/api/me/names"), ("DELETE", "/api/me/names/{name}"), ("POST", "/api/me/password"),
+    ("POST", "/api/password/forgot"), ("POST", "/api/password/reset"),
+}
+ACCOUNT_JS = build.ROOT / "static" / "account.js"
+
+
+class Elements(HTMLParser):
+    """Every start tag as (tag, attrs dict), in order."""
+
+    def __init__(self, text):
+        super().__init__()
+        self.tags = []
+        self.feed(text)
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, dict(attrs)))
+
+    def handle_startendtag(self, tag, attrs):
+        self.tags.append((tag, dict(attrs)))
+
+
+class AccountPages(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        d = Path(cls.tmp.name)
+        src = d / "src"
+        (src / "examples").mkdir(parents=True)
+        make_zip(src / "examples/hello.zip", {}, man=manifest({}))
+        (src / "examples/README.md").write_text("")
+        (d / "sources.toml").write_text(SOURCE_TOML)
+        cls.out = d / "dist"
+        build.build(cls.out, local=src, sources_file=d / "sources.toml", cache=d / "c")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def page(self, name):
+        return (self.out / name).read_text("utf-8")
+
+    def test_every_page_is_built_and_names_itself(self):
+        for name, kind in PAGES.items():
+            with self.subTest(page=name):
+                text = self.page(name)
+                self.assertIn(f'data-acct="{kind}"', text)
+                self.assertEqual(text.count("<h1"), 1)
+                self.assertRegex(text, r"<title>[^<]+ · Foundation</title>")
+
+    def test_not_under_account(self):
+        # /account/ belongs to other pages on the hosting site; the Hub's pages must not use it.
+        self.assertFalse((self.out / "account").exists())
+        for name in PAGES:
+            self.assertNotRegex(self.page(name), r'href="/account', name)
+        self.assertNotIn('"/account', ACCOUNT_JS.read_text())
+
+    def test_without_scripts_every_page_says_so(self):
+        nojs = (self.out / "static/nojs.css").read_text()
+        self.assertRegex(nojs, r"\.acct-nojs \{ display: block; \}")
+        self.assertRegex(nojs, r"\.acct-live \{ display: none !important; \}")
+        for name in PAGES:
+            with self.subTest(page=name):
+                text = self.page(name)
+                self.assertIn('class="acct-nojs notice"', text)
+                self.assertIn("needs JavaScript", text)
+                # the forms are inside .acct-live, which nojs.css hides
+                live = text.index('class="acct-live')
+                for m in re.finditer(r"<form\b", text):
+                    self.assertGreater(m.start(), live, name)
+
+    def test_forms_never_put_a_password_in_a_url(self):
+        # A form submitted before the script runs must not GET the page with the password in the
+        # query string (and so in logs and history): every form posts, to the page itself.
+        for name in PAGES:
+            for tag, a in Elements(self.page(name)).tags:
+                if tag == "form":
+                    with self.subTest(page=name, form=a.get("data-form")):
+                        self.assertEqual(a.get("method"), "post")
+                        self.assertNotIn("action", a)
+                        self.assertIn("novalidate", a)
+
+    def test_every_field_has_a_label_and_a_message_slot(self):
+        for name in PAGES:
+            tags = Elements(self.page(name)).tags
+            ids = {a.get("id") for _, a in tags}
+            labels = {a.get("for") for t, a in tags if t == "label"}
+            form = None
+            for tag, a in tags:
+                if tag == "form":
+                    form = a["data-form"]
+                if tag == "input" and a.get("type") != "hidden":
+                    with self.subTest(page=name, input=a.get("id")):
+                        self.assertIn(a["id"], labels)
+                        self.assertTrue(a.get("name"))
+                        self.assertEqual(a["id"], f"{form}-{a['name']}" if form != "resend" else a["id"])
+                        self.assertIn(f"m-{form}-{a['name']}", ids)  # account.js puts the error there
+                        for ref in a.get("aria-describedby", "").split():
+                            self.assertIn(ref, ids)
+
+    def test_password_fields_say_what_they_are_for(self):
+        want = {"current": "current-password", "password": None, "new": "new-password", "again": "new-password"}
+        for name in PAGES:
+            for tag, a in Elements(self.page(name)).tags:
+                if tag == "input" and a.get("type") == "password":
+                    with self.subTest(page=name, field=a["id"]):
+                        auto = want[a["name"]] or ("current-password" if "sign-in" in a["id"] else "new-password")
+                        self.assertEqual(a.get("autocomplete"), auto)
+                        self.assertEqual(a.get("maxlength"), "31")
+
+    def test_header_has_the_account_key(self):
+        home = self.page("index.html")
+        self.assertIn('class="btn btn-secondary btn-sm acct-key" href="/sign-in/">Sign in</a>', home)
+        self.assertNotIn('acct-key" href="/sign-in/" aria-current', home)
+        self.assertIn('acct-key" href="/sign-in/" aria-current="page">', self.page("settings/index.html"))
+
+    def test_only_site_js_and_no_inline_code(self):
+        for name in PAGES:
+            text = self.page(name)
+            self.assertEqual(re.findall(r'<script[^>]*src="([^"]+)"', text), ["/static/site.js"], name)
+            self.assertNotRegex(text, r"<script(?![^>]*\ssrc=)", name)
+            self.assertNotIn(" style=", text, name)
+            self.assertNotRegex(text, r"\son[a-z]+=", name)  # no inline handlers
+        self.assertTrue((self.out / "static/account.js").is_file())
+        self.assertIn('import("/static/account.js")', (self.out / "static/site.js").read_text())
+
+    def test_account_js_calls_only_the_services_endpoints(self):
+        js = ACCOUNT_JS.read_text()
+        used = set()
+        for m in re.finditer(r'call\(\s*[`"](/api/[^`"]*)[`"](?:,\s*\{\s*method:\s*"([A-Z]+)")?', js):
+            path = re.sub(r"\$\{[^}]+\}", "{name}", m.group(1))
+            used.add((m.group(2) or "GET", path))
+        self.assertTrue(used)
+        self.assertLessEqual(used, API, used - API)
+        # every page's own work is reachable: each endpoint but none unused
+        self.assertEqual(used, API)
+
+    def test_copy_is_plain(self):
+        for name in PAGES:
+            text = re.sub(r"<[^>]+>", " ", self.page(name))
+            self.assertNotIn("!", text.replace("<!doctype", ""), name)
+        js = ACCOUNT_JS.read_text()
+        for s in re.findall(r'"([A-Z][^"]{12,})"', js) + re.findall(r"`([A-Z][^`]{12,})`", js):
+            self.assertNotIn("!", s, s)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -621,6 +621,24 @@ def hero_note(packs: list[Pack]) -> dict[str, str]:
 
 NAV = (("/packs/", "Packs"), ("/create/", "Create"), ("/docs/", "Docs"))
 
+# The account pages: (folder in dist/, template in templates/account/, title). They call the site
+# service's JSON API under /api/ on the same origin (subspace-foundation/site-service, docs/api.md),
+# whose emails link to /sign-up/confirm/#t=... and /sign-in/reset/#t=.... Not under /account/: on
+# the hosting site that prefix belongs to older pages, so the Hub's own pages stay clear of it.
+ACCOUNT_PAGES = (
+    ("sign-up", "sign-up.html", "Create an account"),
+    ("sign-up/confirm", "confirm.html", "Confirm your email"),
+    ("sign-in", "sign-in.html", "Sign in"),
+    ("sign-in/forgot", "forgot.html", "Reset your password"),
+    ("sign-in/reset", "reset.html", "Set a new password"),
+    ("settings", "settings.html", "Account"),
+)
+# What an account page says when scripts are off (or its module failed to load): the forms talk
+# to the account service from the browser, so without a script there is nothing they can do.
+ACCOUNT_NOJS = ('<p class="acct-nojs notice">This page needs JavaScript: it talks to the Foundation '
+                'account service from your browser, and nothing is sent without it. Turn JavaScript '
+                'on for this site and reload the page.</p>')
+
 
 def render(template: str, title: str, active: str, body: str, home: bool = False, **extra: str) -> str:
     base = Template((ROOT / "templates" / "base.html").read_text("utf-8"))
@@ -629,6 +647,9 @@ def render(template: str, title: str, active: str, body: str, home: bool = False
         cur = ' aria-current="page"' if active == href or (href != "/" and active.startswith(href)) else ""
         nav.append(f'<a href="{href}"{cur}>{label}</a>')
     nav.append(f'<a class="gh" href="{ORG}">GitHub</a>')
+    on_acct = active.startswith(("/sign-in/", "/sign-up/", "/settings/"))
+    cur = ' aria-current="page"' if on_acct else ""
+    nav.append(f'<a class="btn btn-secondary btn-sm acct-key" href="/sign-in/"{cur}>Sign in</a>')
     page = Template((ROOT / "templates" / template).read_text("utf-8")).substitute(body=body, org=ORG, **extra)
     return base.substitute(title=esc(title), nav="\n      ".join(nav), main=page, org=ORG,
                            header_class=" over" if home else "", main_class="" if home else ' class="page"')
@@ -688,6 +709,11 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     (out / "create" / "api.json").write_text(
         json.dumps(collect_api(sources, local, cache or ROOT / ".cache"), indent=2) + "\n", "utf-8")
     (out / "404.html").write_text(render("404.html", "Not found · Foundation", "", ""), "utf-8")
+    for folder, template, title in ACCOUNT_PAGES:
+        (out / folder).mkdir(parents=True, exist_ok=True)
+        (out / folder / "index.html").write_text(
+            render(f"account/{template}", f"{title} · Foundation", f"/{folder}/", "", nojs=ACCOUNT_NOJS),
+            "utf-8")
     for p, z in found:
         shutil.copyfile(z, out / "packs" / "files" / p.download)
         if sheet_url(p):  # the sheet was hash-checked with the rest of the pack

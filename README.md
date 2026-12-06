@@ -2,7 +2,7 @@
 
 The website for [Open SubSpace](https://github.com/subspace-foundation): what it is, the list of
 packs a zone can offer, and links to the docs for making them. It is a static site with no
-accounts, no tracking and no requests to other sites.
+tracking and no requests to other sites; its account pages call the site service on the same origin.
 
 ## Build
 
@@ -34,6 +34,20 @@ pack and packs with a script, a sound and a ship sheet (and broken ones the crea
 and `test_oss_pack.py` runs `oss-pack validate` on each. CI builds oss-pack from oss-client at
 the pinned revision; locally, `OSS_PACK=path/to/oss-pack python3 -m unittest discover -s
 tests/create-e2e`.
+
+## Accounts
+
+The account pages are `/sign-up/`, `/sign-up/confirm/`, `/sign-in/`, `/sign-in/forgot/`,
+`/sign-in/reset/` and `/settings/` (templates in `templates/account/`). They are static pages; their
+forms talk to the site service ([site-service](https://github.com/subspace-foundation/site-service),
+its `docs/api.md`) under `/api/` on the same origin, so the site's CSP (`connect-src 'self'`) needs
+nothing new. `static/account.js` is their code, an ES module that `site.js` imports only on those
+pages. Without scripts each page says it needs them, and no form can send a password in a URL.
+Not under `/account/`: on the hosting site that prefix belongs to older pages. Tests:
+`node --test 'tests/account/*.test.mjs'` and `tests/test_account_pages.py`.
+
+To try them locally, run the site service (its README) and serve `dist/` and `/api/` from one
+origin, for example with Caddy: `file_server` for `dist/` and `reverse_proxy /api/* 127.0.0.1:8480`.
 
 ## How the pack list is made
 

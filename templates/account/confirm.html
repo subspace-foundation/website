@@ -1,0 +1,36 @@
+<div class="wrap acct" data-acct="confirm">
+<div class="acct-grid">
+  <section class="acct-main" aria-labelledby="acct-h">
+    <h1 class="h1" id="acct-h">Confirm your email</h1>
+    $nojs
+    <div class="acct-live">
+      <p class="acct-state" id="confirm-state" role="status"></p>
+
+      <div class="acct-done" id="confirmed" hidden>
+        <h2 class="h3" tabindex="-1">Email confirmed</h2>
+        <p>Your account is ready, and you are signed in as <strong data-name></strong>.</p>
+        <div class="acts"><a class="btn btn-primary" href="/settings/">Go to your account</a></div>
+      </div>
+
+      <div class="acct-done" id="confirm-again" hidden>
+        <form class="acct-form" data-form="resend" method="post" novalidate>
+          <div class="field">
+            <label for="resend-email">Email address</label>
+            <input id="resend-email" name="email" type="email" autocomplete="email" maxlength="254" spellcheck="false" autocapitalize="off" aria-describedby="m-resend-email">
+            <p class="fieldmsg" id="m-resend-email"></p>
+          </div>
+          <p class="formmsg" role="status" tabindex="-1"></p>
+          <div class="acts"><button class="btn btn-primary" type="submit">Send a new link</button></div>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <aside class="acct-aside" aria-label="About confirming">
+    <dl class="dl acct-dl">
+      <dt>The link</dt><dd>Works once, for <span class="num">48</span> hours</dd>
+      <dt>Already done</dt><dd><a class="link" href="/sign-in/">Sign in</a></dd>
+    </dl>
+  </aside>
+</div>
+</div>
