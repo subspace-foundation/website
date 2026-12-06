@@ -605,7 +605,7 @@ def wormhole_band(packs: list[Pack]) -> str:
 
 
 # The packs the hero recording shows at work (tools/hero/make-hero.sh has the cuts), in order.
-HERO_PACKS = ["big-ship", "kill-streak", "lighting"]
+HERO_PACKS = ["lighting", "kill-streak"]
 
 
 def hero_note(packs: list[Pack]) -> dict[str, str]:

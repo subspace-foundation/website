@@ -253,6 +253,11 @@ class Build(unittest.TestCase):
         self.assertIn('with bots: <a href="/packs/test.hello/">', home)
         self.assertIn(" and Lighting</p>", home)
 
+    def test_hero_does_not_show_big_ship(self):
+        self.assertNotIn("big-ship", build.HERO_PACKS)
+        cuts = (build.ROOT / "tools/hero/make-hero.sh").read_text().split("CUTS=(", 1)[1].split(")", 1)[0]
+        self.assertNotIn("bg2", cuts)
+
     def test_csp_allows_the_hero_video(self):
         snippet = (build.ROOT / "deploy/Caddyfile.snippet").read_text()
         csp = re.search(r'Content-Security-Policy "([^"]+)"', snippet).group(1)
