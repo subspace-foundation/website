@@ -4,10 +4,11 @@ The visual system for every page of the Foundation site. Read `PRODUCT.md` first
 rules). When you change a value in `static/site.css`, change it here in the same PR. References and the
 reasoning behind them: `docs/design-refs/README.md`.
 
-Status (2026-12-05): the shipped site still uses the first, plain stylesheet (system fonts, light/dark,
-teal accent; listed under "Shipped today" at the end). The revamp and the Pack Hub are being designed
-now; the direction, taste rules and component list below are fixed, and the exact tokens are filled
-in from the concept the lead picks. Until then, tokens marked *provisional* are the starting values.
+Status (2026-12-05): concept A "Radar Room" is built into the shipped site (`templates/`,
+`static/site.css`, `static/site.js`): home = the Hub front under the wordmark "Foundation", the pack
+list, a page per pack, Create, Docs and 404, all from real data. The tokens below are concept A's.
+Fonts fall back to system faces until the self-hosted files land in `static/fonts/`. What the shipped
+site does not show yet, and why, is under "Shipped today" at the end.
 
 ## The lead's taste (fixed; from the lead's review of zone-site sketches, 2026-12-04)
 These come from what the lead rejected and what they liked. They are rules, not suggestions.
@@ -123,24 +124,27 @@ Rules:
   tabular, right-aligned. The details caret opens an inline panel: a larger live preview, pack id,
   hash, licence, Open and Download. Below 1360px the preview column drops; on phones the row stacks
   (name, summary, badge, version and zones with their labels). Scannable in a list of 50.
-- **Verified badge**: the words "Verified · API 1" with the **six-checks mark**: six short segments,
-  one per check in the pipeline (manifest, files, content hash, scripts, test run, limits), like a
-  game's segmented meter, each 4×10 with 2px gaps. **Lit always means passed.** Verified: six green
-  segments. Passed this API but not yet the next: six amber segments and the words "Verified · API 1 ·
-  update for API 2". Failed: the passed segments stay green, the failed check keeps its slot in red, and
-  the words name it ("Checks failed · Limits"). Meaning never lives only in a tooltip. A pack whose
+- **Verified mark** (the lead's pick, 2026-12-05): the radar **blip in its range ring**, glyph only.
+  No words beside it: never "Verified", never "API 1". Green (`--ok`), 16px in lists, 20px in a 32px
+  hit area on the pack page, where it links to the check report. Hover and keyboard focus open a
+  site-styled tip (CSS `::after` from `data-tip`, so it works under the CSP; not `title`):
+  "Verified pack: passed every check for the API it needs. Not a review of quality." The same words are
+  its `aria-label` (`role="img"`, `tabindex="0"` when it is not a link). In a list row the tip opens to
+  the right so the list's clip never cuts it. It means exactly "passed every check for that API",
+  never quality or popularity, and it is shown only where that is true: only when the site runs every
+  check (manifest, files, content hash, scripts with LuaLS, a headless run, limits).
+  **States that ask someone to act keep their words** on a plate (`--r-s` corners, a dark tint of
+  their colour, a 1px edge): "Needs update for API 2" in amber with the blip; "Checks failed · Limits"
+  in red with the six-cell report (passed cells green, the failed one red in its slot). A pack whose
   latest version failed is not offered to zones: its details show why and link the check report, with
-  no Download (decided in round 2; revisit when moderation is designed). On the pack page (and anywhere it stands alone) it sits on a plate:
-  `--r-s` corners, a dark tint of its colour and a 1px edge. In lists the normal case stays quiet: the
-  mark in green, the words in muted ink, no plate, so warnings and failures stand out. It links to the
-  check report and means exactly "passed all six checks for API x.y", never quality or popularity.
-  Variants considered (plot lock, radar blip) are in `docs/design-samples/hub-concepts/concept-a/badges.html`.
+  no Download (decided in round 2; revisit when moderation is designed). The candidates (six checks,
+  plot lock, blip) and the states are in `docs/design-samples/hub-concepts/concept-a/badges.html`.
 - **Check report**: one row per check (manifest, hashes, LuaLS, headless run, limits), pass/warn/fail
   in words and colour, the message in plain language, expandable detail.
 - **Version list**: version, date, API range, size, hash (copyable, truncated in the middle), notes.
 - **Zones using it**: zone name and player count; names are equal, no zone gets special styling.
 - **Search and filters**: one search field with instant results; filters for what the pack changes
-  (HUD, sounds, ship art, chat/commands), API version, Verified only.
+  (HUD, sounds, ship art, chat/commands), API version, passed every check.
 - **Upload drop zone and publish steps**: drop → checks run live (each row ticks in) → report → publish.
 - **Primary button**: a solid ink key: fill `#DFE3EA`, dark text, 600 weight, 44px (36px small),
   `--r` corners, border lighter on top and darker below, inset top highlight, inset 2px base shade,
@@ -178,10 +182,11 @@ Rules:
 
 ## Technical constraints that shape design
 - **CSP** (`deploy/Caddyfile.snippet`): `default-src 'none'; script-src 'self'; style-src 'self';
-  img-src 'self'; connect-src 'self'; form-action 'none'`. So: no inline `<style>`, `style=""` or
-  `<script>`; no `data:` images (put the grain/noise SVG in `static/`); add `font-src 'self'` when the
-  fonts land, `media-src 'self'` if video is used, and `form-action 'self'` when upload exists (each
-  in the same PR as the feature).
+  img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'` (the home search is a GET
+  form to `/packs/`). So: no inline `<style>`, `style=""` or `<script>` (the build tests check); no
+  `data:` images (SVGs live in `static/`); add `media-src 'self'` if video is used.
+- **Every page works without the script.** Lists, links and downloads are in the HTML; `static/site.js`
+  adds the radar, the previews, search and sort, and the phone menu (without it the menu shows inline).
 - No external requests, no analytics, no third-party embeds.
 - Static pages: anything dynamic (search) works on `packs.json` in the browser.
 
@@ -192,7 +197,17 @@ Rules:
 - Don't: gradients, glass, icon tiles, emoji, generic card grids, stock illustrations, comparison
   tables, video links, any zone's branding, "Welcome to…" copy.
 
-## Shipped today (before the revamp)
-`static/site.css`: system font stack 16px/1.55; light `--bg #f7f8fa --fg #172033 --muted #556074
---card #fff --line #dde2ea --accent #0f766e`; dark `--bg #0d1320 --fg #e3e8f0 --muted #98a3b5
---card #151d2c --line #263247 --accent #5eead4`; cards radius 12, buttons radius 8; max width 1080px.
+## Shipped today
+Concept A's tokens and components, with only what the real data supports:
+- **Pack rows**: preview · Pack (name, id, summary, contents · authors · licence) · Version · API ·
+  Size. No Checks, Zones or Updated columns: zones, dates and version history do not exist yet.
+- **Pack page**: the facts from the zip (version, API, sizes, contents, licence, SHA-256 and pack id
+  with Copy, authors, source) and a Download key; a "Checks" section with the three checks the build
+  runs (manifest, files and their SHA-256, the pack hash), saying it does not run the scripts.
+- **No Verified mark yet.** `build.py` checks the manifest and every file's hash, the way a client
+  does, and nothing else: no LuaLS, no headless run. The mark stays off until the build runs the full
+  pipeline (oss-pack in CI); a build test fails if a page shows it.
+- **Not shown** because nothing real stands behind them: zones using a pack, accounts, Sign in,
+  upload/publish, "Add to my zone", version history.
+- **Fonts**: Archivo, Inter Tight and JetBrains Mono are named first in the stacks; until their woff2
+  files and OFL licences are in `static/fonts/`, pages use the system faces after them.

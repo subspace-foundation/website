@@ -98,3 +98,57 @@ segments, muted words, no plate) so warnings and failures stand out.
 
 Screenshots: before `docs/screenshots/hub-concepts/a-*.jpg` (round 0), after `a1-*.jpg` (home, Hub,
 pack page, the Verified variants, publish and its failed state, create, home on a phone).
+
+# Round 2: concept A built into the site (2026-12-05)
+
+The lead's word on the mark: ship the blip with the circle around it, say neither "verified" nor
+"api 1", and let a hover explain that it is a verified pack. Then build it.
+
+**The mark.** Variant C "Blip" is now the Verified mark: the glyph alone, green, with a site-styled
+tip on hover and keyboard focus (CSS from `data-tip`, so it works under the CSP) and the same words as
+its `aria-label`: "Verified pack: passed every check for the API it needs. Not a review of quality."
+"Needs update for API 2" and "Checks failed · Limits" keep their words. The concept pages, the badge
+sheet (`concept-a/badges.html`) and `DESIGN.md` are updated.
+
+**The build.** `templates/`, `static/site.css` and a new `static/site.js` (one plain script; every
+page works without it) now carry concept A, with real data only:
+- Home is the Hub front under "Foundation": the radar hero (Arena Clock and Kill Streak, both real
+  packs, linking to their pages; the invented "Flag Timer" tag is gone), then search and every pack,
+  the three audience routes, and "How a pack gets listed" with the three checks the build really runs.
+- `/packs/`: the list with search and sort over the rows in the page (no filters: six packs and no
+  kind metadata). Columns: Version · API · Size; no Zones, Checks or Updated, which have no data yet.
+- `/packs/<id>/`: one page per pack, made by `build.py`: a drawn sketch (labelled as one), About from
+  the examples README, Checks (manifest, files with each SHA-256, the pack hash), and the facts with
+  Copy and Download. Pack ids that would clash with the list's own files are refused.
+- Create: restyled to the system; every id, class the scripts use and function kept.
+- Docs and 404 in the same system. No Sign in, accounts, zones, upload or publish anywhere.
+- CSP: `font-src 'self'` and `form-action 'self'` (the home search is a GET form to `/packs/`).
+
+**Not shown yet: the Verified mark.** `build.py` checks what a client checks (manifest fields, every
+file listed with the right SHA-256) and nothing more: no LuaLS, no headless run. Showing the mark
+would claim checks that did not run, so it stays off until the build runs oss-pack's full pipeline.
+A build test fails if any page shows it.
+
+**Fonts.** Archivo, Inter Tight and JetBrains Mono come first in the font stacks, but the woff2 files
+and their OFL licences are not in `static/fonts/` yet: downloading them waits for the lead's OK. Until
+then pages render in the system faces after them.
+
+**Review** (a fresh `design-reviewer` each round, own screenshots at 1440×900, 1280×720 and 390×844):
+- Round 1: **revise.** Must-fix: the list grid broke between 861 and 1360px (a stale rule hid the preview
+  but kept its column); the 404 had no side margin; phone row facts ran together. Should-fix, all done:
+  a framed preview stage with sketch text capped; Big Ship's doodle replaced by its real ship sheet,
+  turning (copied from the hash-checked zip next to the pack's page); Build pack as the one ink key;
+  empty-state padding; the summary's dead band; "Blank template"; no empty script picker; the Files
+  panel no longer stretching; the moving hero tag out of the tab order; "Copied" in ink; the home
+  search focus ring; no eyebrow on the 404.
+- Round 2: **revise.** Must-fix: the phone menu flashed open on every load (the no-JS menu now comes
+  from a `<noscript>` stylesheet, so the closed drawer is the default). Should-fix, done: after a build
+  only Download is ink; a failed build focuses the first field with a message, and such fields get a
+  red edge; no mid-word breaks in the phone file list; About capped at 68ch; a shorter stage for
+  ship sheets drawn at most 3×; the success line in ink; the HUD card out of the tab order.
+- Round 3: **revise.** Must-fix: the phone menu stayed open on scroll and floated without its header;
+  the ship-sheet stage cropped its canvas. Both fixed (the menu closes on scroll and hangs from its
+  header; the canvas fills the stage) and checked by the builder, not re-reviewed: the round limit.
+  Also fixed: one streak label at a time on the hero, the no-JS menu wraps.
+- Still open: the creator's `manifest.toml` disclosure triangle, focus after a build, plainer
+  per-field error wording, self-hosted fonts, and the Verified mark (needs the full check pipeline).

@@ -147,9 +147,9 @@ class Build(unittest.TestCase):
     def test_pages_and_download(self):
         packs = self.run_build()
         self.assertEqual([p.pack_id for p in packs], ["test.hello"])
-        for page in ("index.html", "packs/index.html", "docs/index.html", "404.html", "create/index.html",
-                     "create/templates.json", "create/api.json",
-                     "static/site.css", "packs/files/test.hello-1.2.3.zip"):
+        for page in ("index.html", "packs/index.html", "packs/test.hello/index.html", "docs/index.html",
+                     "404.html", "create/index.html", "create/templates.json", "create/api.json",
+                     "static/site.css", "static/site.js", "packs/files/test.hello-1.2.3.zip"):
             self.assertTrue((self.out / page).exists(), page)
         self.assertEqual((self.out / "packs/files/test.hello-1.2.3.zip").read_bytes(),
                          (self.src / "examples/hello.zip").read_bytes())
@@ -160,22 +160,57 @@ class Build(unittest.TestCase):
 
     def test_text_is_escaped(self):
         self.run_build()
-        page = (self.out / "packs/index.html").read_text()
-        self.assertNotIn(self.evil, page)
-        self.assertNotIn("<b>bold</b>", page)
-        self.assertIn("&lt;script&gt;", page)
-        self.assertIn("<code>x</code>", page)
-        self.assertIn("Desc &amp; &quot;quotes&quot;", page)
+        for name in ("index.html", "packs/index.html", "packs/test.hello/index.html"):
+            with self.subTest(page=name):
+                page = (self.out / name).read_text()
+                self.assertNotIn(self.evil, page)
+                self.assertNotIn("<b>bold</b>", page)
+                self.assertIn("&lt;script&gt;", page)
+                self.assertIn("Desc &amp; &quot;quotes&quot;", page)
+        # the README blurb (with its `code`) is shown on the pack's own page
+        self.assertIn("<code>x</code>", (self.out / "packs/test.hello/index.html").read_text())
+
+    def test_pack_page_and_rows(self):
+        self.run_build()
+        page = (self.out / "packs/test.hello/index.html").read_text()
+        self.assertIn('href="/packs/files/test.hello-1.2.3.zip" download', page)
+        for name in ("index.html", "packs/index.html"):
+            self.assertIn('href="/packs/test.hello/"', (self.out / name).read_text(), name)
+        self.assertIn('aria-current="page"', page)
+
+    def test_no_check_claims_the_build_does_not_make(self):
+        # The build checks the manifest and file hashes only, so no page shows the Verified mark.
+        self.run_build()
+        for page in self.out.rglob("*.html"):
+            text = page.read_text()
+            self.assertNotIn("Verified", text, page.name)
+            self.assertNotIn("vblip", text, page.name)
+
+    def test_ship_sheet_preview_is_the_packs_own_picture(self):
+        png = b"\x89PNG fake"
+        man = manifest({"assets/s.png": hashlib.sha256(png).hexdigest()}, pack_id='"test.ship"', name='"Ship"')
+        man = man.replace("[files]", '[[ship_sheet]]\nid = 1\nasset = "assets/s.png"\n\n[files]')
+        make_zip(self.src / "examples/ship.zip", {"assets/s.png": png}, man=man)
+        self.run_build()
+        self.assertEqual((self.out / "packs/test.ship/sheet.png").read_bytes(), png)
+        self.assertIn('data-sheet="/packs/test.ship/sheet.png"', (self.out / "packs/test.ship/index.html").read_text())
+        self.assertNotIn("data-sheet", (self.out / "packs/test.hello/index.html").read_text())
+
+    def test_reserved_pack_id_stops_build(self):
+        make_zip(self.src / "examples/files.zip", {}, man=manifest({}, pack_id='"files"'))
+        with self.assertRaisesRegex(build.PackError, "uses for its own files"):
+            self.run_build()
 
     def test_no_external_assets(self):
         self.run_build()
         for page in self.out.rglob("*.html"):
             text = page.read_text()
             self.assertNotRegex(text, r'(?:src|href)="https?://[^"]*\.(?:css|js|woff2?)"', page.name)
-            if page.parent.name != "create":
-                self.assertNotIn("<script", text, page.name)
-            for src in __import__("re").findall(r'<script[^>]*src="([^"]+)"', text):
-                self.assertTrue(src.startswith("/static/"), src)
+            self.assertNotRegex(text, r"<script(?![^>]*\ssrc=)", page.name)  # no inline script
+            self.assertNotIn(" style=", text, page.name)  # no inline style (the CSP forbids both)
+            srcs = __import__("re").findall(r'<script[^>]*src="([^"]+)"', text)
+            want = ["/static/site.js"] + (["/static/create/page.js"] if page.parent.name == "create" else [])
+            self.assertEqual(srcs, want, page.name)
 
     def test_bad_pack_stops_build(self):
         z = self.src / "examples/bad.zip"

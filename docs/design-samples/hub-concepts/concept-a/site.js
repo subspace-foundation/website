@@ -58,7 +58,8 @@
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const zonesText = (n) => n === 0 ? "No zones yet" : n === 1 ? "1 zone" : n + " zones";
 
-  // The Verified mark: the six checks of the pipeline (manifest, files, content hash, scripts,
+  // The Verified mark is the ringed blip, glyph only (see .vok). Failed packs keep the six-cell report:
+  // the six checks of the pipeline (manifest, files, content hash, scripts,
   // headless run, limits) as six cells. Lit cells passed; the badge's glyph is the report in small.
   function vmark(cells) {
     let r = "";
@@ -67,10 +68,9 @@
   }
   // Lit always means passed. A failed check keeps its slot, in red, and is named in words.
   const STATE_RANK = { ok: 0, warn: 1, err: 2 };
-  const STATE_TITLE = "Passed all six checks for API 1. Not a review of quality.";
   function badge(state) {
-    if (state === "ok") return '<span class="badge badge-ok" title="' + STATE_TITLE + '">' + vmark([]) + 'Verified · API 1<span class="sr-only">: passed all six checks. Not a review of quality.</span></span>';
-    if (state === "warn") return '<span class="badge badge-warn">' + vmark([]) + "Verified · API 1 · update for API 2</span>";
+    if (state === "ok") return '<span class="vok" tabindex="0" role="img" aria-label="Verified pack: passed every check for the API it needs. Not a review of quality." data-tip="Verified pack: passed every check for the API it needs. Not a review of quality."><svg class="vblip" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5.1" fill="none" stroke="currentColor" stroke-width="1.2" stroke-opacity=".55"/><path d="M6 2.6l2.7 6.2L6 7.3 3.3 8.8z" fill="currentColor"/></svg></span>';
+    if (state === "warn") return '<span class="badge badge-warn"><svg class="vblip" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5.1" fill="none" stroke="currentColor" stroke-width="1.2" stroke-opacity=".55"/><path d="M6 2.6l2.7 6.2L6 7.3 3.3 8.8z" fill="currentColor"/></svg>Needs update for API 2</span>';
     return '<span class="badge badge-err" title="Failed the Limits check.">' + vmark(["pass", "pass", "pass", "pass", "pass", "bad"]) + 'Checks failed · Limits</span>';
   }
   // Placeholder content hash for sample packs (the real one exists only for the example packs).
@@ -1112,7 +1112,7 @@
           $("#drop-again").textContent = "Choose another file";
         } else {
           sum.className = "cl-sum ok";
-          sum.innerHTML = ICON.ok.replace('class="ic"', "") + "<span>All six checks passed. This version will show <b>Verified · API 1</b>.</span>";
+          sum.innerHTML = ICON.ok.replace('class="ic"', "") + "<span>All six checks passed. This version will show the mark on its page.</span>";
           btn.disabled = false; why.textContent = "";
           setSteps(["done", "done", "now"]);
         }

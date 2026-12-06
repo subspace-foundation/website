@@ -1,41 +1,56 @@
-<section class="hero">
-  <h1>SubSpace, open and extensible</h1>
-  <p class="lede">Open SubSpace is a vanilla, open-source base for the classic multiplayer space shooter
-  SubSpace: a client and servers anyone can run, where a zone adds features as <strong>packs</strong>,
-  <strong>modules</strong> and <strong>plugins</strong> instead of forking the game. Classic clients and
-  servers keep working.</p>
-  <p><a class="button" href="/packs/">Browse packs</a> <a href="/create/">Make your own</a></p>
-</section>
-
-<section class="grid">
-  <div>
-    <h2>Packs</h2>
-    <p>A pack is a zip of Lua scripts, sounds and pictures that a zone offers its players. The client
-    downloads it, checks every file's hash, and runs its scripts in a sandbox with a fixed time budget.
-    Packs draw on the HUD, react to kills and chat, play sounds, give ships new art, and talk to the
-    zone on their own channel.</p>
-  </div>
-  <div>
-    <h2>Modules and plugins</h2>
-    <p>Servers get new features the same way: Rust modules in oss-server, and a plugin for the C#
-    SubspaceServer, both speaking the same extension packet and capability handshake.</p>
-  </div>
-  <div>
-    <h2>One contract</h2>
-    <p>The extension spec describes every message and API in plain prose, with conformance vectors that
-    each implementation runs. A client and a server that pass the same vectors work together, whoever
-    wrote them.</p>
+<section class="hero" aria-labelledby="hero-title">
+  <canvas class="radar" id="radar" aria-label="A simulated arena seen on radar: two teams of ships fight around a flag room while two packs show what they do."></canvas>
+  <div class="tags" id="tags" data-href="$streak_href"></div>
+  <a class="hud-clock" href="$clock_href" tabindex="-1" aria-label="Arena Clock pack, running in the sample arena">
+    <div class="hc-head"><span>Arena Clock</span><span>pack</span></div>
+    <div class="hc-row"><span>In arena</span><span id="hc-time">04:12</span></div>
+    <div class="hc-row"><span>In view</span><span id="hc-view">7</span></div>
+  </a>
+  <div class="hero-copy">
+    <div class="wrap">
+      <div>
+        <h1 class="display" id="hero-title">Packs for every SubSpace zone.</h1>
+        <p class="lede">HUD panels, sounds, ship art and commands that a SubSpace zone can offer its players. Build one, check it, share it.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="/packs/">Browse packs</a>
+        </div>
+      </div>
+      <p class="sim-note"><span class="live-dot" aria-hidden="true"></span>Simulated arena · 24 ships · 2 packs running</p>
+    </div>
   </div>
 </section>
 
-<section>
-  <h2>The repositories</h2>
-  <ul class="repos">
-    <li><a href="$org/oss-client">oss-client</a>: the game client, with pack support.</li>
-    <li><a href="$org/oss-server">oss-server</a>: a zone server in Rust, with extension modules.</li>
-    <li><a href="$org/oss-core">oss-core</a>: the shared protocol and game code.</li>
-    <li><a href="$org/subspace-extensions">subspace-extensions</a>: the extension spec and conformance vectors.</li>
-    <li><a href="$org/subspaceserver-extensions">subspaceserver-extensions</a>: the plugin for the C# SubspaceServer.</li>
-    <li><a href="$org/website">website</a>: this site.</li>
-  </ul>
+$body
+
+<div class="section"><section class="routes" aria-label="Where to go next">
+  <div class="wrap">
+    <div class="route">
+      <h2>For zone owners</h2>
+      <p>Find packs for your players. Each download is the exact zip a zone serves, pinned by its hash.</p>
+      <a class="arrow-link" href="/packs/">Browse packs <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="route">
+      <h2>For pack authors</h2>
+      <p>Build a pack in the browser: details, scripts, ship sheets and sounds, checked as you go.</p>
+      <a class="arrow-link" href="/create/">Start in Create <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="route">
+      <h2>For developers</h2>
+      <p>The client, the server, the core and the spec are open on GitHub, with the issues to pick up.</p>
+      <a class="arrow-link" href="$org">See the repositories <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+</section></div>
+
+<section class="section wrap" aria-labelledby="checks">
+  <div class="section-head">
+    <h2 class="h2" id="checks">How a pack gets listed</h2>
+    <p>Every zip is checked the way a client checks it. A pack that fails is not listed.</p>
+  </div>
+  <ol class="rail rail-3">
+    <li><h3>Manifest</h3><p>Says what the pack is, its version and which API it needs.</p></li>
+    <li><h3>Files</h3><p>Every file is listed, and each one matches its SHA-256.</p></li>
+    <li><h3>Pack hash</h3><p>One SHA-256 for the whole zip, so a zone pins exact bytes.</p></li>
+  </ol>
+  <p class="rail-note">In the game, the client runs a pack's scripts in a sandbox with a fixed time budget. <a class="link" href="/docs/">Docs</a> has the pack format and the tools.</p>
 </section>

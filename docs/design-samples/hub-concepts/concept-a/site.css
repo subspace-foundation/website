@@ -1563,3 +1563,38 @@ input.mono-in { font-family: var(--mono); font-size: 14px; }
 .prow-state .badge { white-space: normal; height: auto; min-height: 24px; padding-top: 5px; padding-bottom: 5px; line-height: 1.25; max-width: 100%; }
 .rail li::before { border-color: var(--line-2); }
 @media (max-width: 860px) { .prow-x { grid-template-columns: 1fr; } }
+
+/* The Verified mark (the lead's pick, 2026-12-05): the radar blip in its range ring, glyph only.
+   No words beside it; hover or keyboard focus shows what it means in a site-styled tip. */
+.vok {
+  position: relative; display: inline-grid; place-items: center;
+  width: 24px; height: 24px; border-radius: var(--r-s);
+  color: var(--ok); cursor: help; outline-offset: 2px;
+}
+.vok .vblip { width: 16px; height: 16px; }
+.vok::after {
+  content: attr(data-tip);
+  position: absolute; z-index: 30; left: 50%; bottom: calc(100% + 8px);
+  width: max-content; max-width: 260px; translate: -50% 4px;
+  padding: 8px 10px; border-radius: var(--r);
+  background: var(--raised); border: 1px solid var(--line-2);
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, .8);
+  font: 500 13px/1.4 var(--text); color: var(--ink); text-align: left; white-space: normal;
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity .14s var(--ease), translate .14s var(--ease), visibility 0s linear .14s;
+}
+.vok:hover::after, .vok:focus-visible::after, .vok.tip-open::after {
+  opacity: 1; visibility: visible; translate: -50% 0;
+  transition: opacity .14s var(--ease), translate .14s var(--ease);
+}
+a.vok:hover { background: var(--ok-dim); }
+.facts .vok, .verified-line .vok { width: 32px; height: 32px; }
+.facts .vok .vblip, .verified-line .vok .vblip { width: 20px; height: 20px; }
+.badge .vblip { width: 12px; height: 12px; }
+@media (prefers-reduced-motion: reduce) { .vok::after { transition: none; } }
+
+/* In a row the tip opens to the right, so the list's rounded clip never cuts it. */
+.prow-state .vok::after { left: calc(100% + 10px); bottom: auto; top: 50%; translate: 4px -50%; }
+.prow-state .vok:hover::after, .prow-state .vok:focus-visible::after, .prow-state .vok.tip-open::after { translate: 0 -50%; }
+/* the badge sheet shows the tip open, in flow */
+.vtip-demo { display: flex; align-items: center; min-height: 80px; padding-top: 64px; }
