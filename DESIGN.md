@@ -216,16 +216,17 @@ Concept A's tokens and components, with only what the real data supports:
 - **Featured zone band** (home): a `--surface` panel split 4:8. Left, on `--ground`, Wormhole's mark:
   the in-game wormhole (`static/art/wormhole.png`, 24 frames of 80 px, one loop every 2.5 s with
   CSS `steps(24)`, scaled in whole pixels with `image-rendering: pixelated`; reduced motion holds
-  frame 1) over the wordmark, "SUBSPACE" tracked in Wormhole's cyan `#6EE7F9` (the guest's own colour,
-  used only inside its mark) and "WORMHOLE" in Archivo 800 caps. Right: the facts as a `.dl` and the
-  primary key. The play page's condensed face is not one of the site's fonts, so the wordmark uses
-  Archivo. Game graphics are credited in the footer: "SubSpace and Continuum graphics belong to their
+  frame 1) over the word "WORMHOLE" in Archivo 800 caps, nothing else (the lead dropped the
+  "SUBSPACE" kicker, 2026-12-06). Right: the facts as a `.dl` and the primary key. The play page's
+  condensed face is not one of the site's fonts, so the word uses Archivo. Game graphics are credited in the footer: "SubSpace and Continuum graphics belong to their
   authors."
-- **The Wormhole mark is one reusable asset** in `static/art/`: `wormhole.png` (the strip),
-  `wormhole-still.png` (frame 1, for an `<img>` or poster) and `wormhole.css` (class `wormhole-mark`,
-  sized with `--wormhole-size` in multiples of 80px, reduced motion holds frame 1). The stylesheet
-  needs nothing from `site.css` and points only beside itself, so Wormhole's play page can copy the
-  three files and use the same mark in its header in place of its ◆. `base.html` links it.
+- **The Wormhole logo is one reusable asset** in `static/art/`: `wormhole.png` (the strip),
+  `wormhole-still.png` (frame 1, for an `<img>` or poster) and `wormhole.css`: `wormhole-logo` (the
+  lockup: `wormhole-mark` over `wormhole-word`, or beside it with `.is-row`) and `wormhole-mark` on
+  its own, sized with `--wormhole-size` in multiples of 80px (the word scales with it; optional
+  `--wormhole-font`, `--wormhole-ink`), reduced motion holds frame 1. The stylesheet needs nothing
+  from `site.css` and points only beside itself, so Wormhole's play page copies the three files and
+  shows the same logo in its header in place of its ◆. `base.html` links it.
 - **Fonts**: Archivo, Inter Tight and JetBrains Mono are self-hosted in `static/fonts/` with their OFL
   licences (the lead approved these three files: latin, variable weight only). Archivo's file has no
   width axis, so the display face renders at normal width; `font-stretch: 112%` waits for a width-axis

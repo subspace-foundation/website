@@ -561,8 +561,7 @@ def wormhole_band(packs: list[Pack]) -> str:
     addr = f"{host}:{WORMHOLE_PORT}"
     return f"""<div class="guest">
     <div class="guest-mark">
-      <span class="wormhole-mark" aria-hidden="true"></span>
-      <h3 class="wh-word"><span class="wh-sub">SubSpace</span> <span class="wh-name">Wormhole</span></h3>
+      <h3 class="wormhole-logo"><span class="wormhole-mark" aria-hidden="true"></span><span class="wormhole-word">Wormhole</span></h3>
     </div>
     <div class="guest-body">
       <p class="guest-lede">An open zone: pick a name and play in your browser, or connect a desktop client. It runs SubSpace&nbsp;Foundation&nbsp;Server.</p>

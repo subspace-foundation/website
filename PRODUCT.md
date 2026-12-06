@@ -44,8 +44,8 @@ GitHub App. Both paths run **the same checks** and earn the same **Verified** ba
 ## Featured zone, no mascot (the lead, 2026-12-06)
 - The site has no mascot. Home features **Wormhole** in one band ("A zone built from packs") as a
   living example of a zone built from packs: a featured guest, not a second hero.
-- The band carries Wormhole's mark (the game's own wormhole, turning, over a "SubSpace Wormhole"
-  wordmark), a solid "Play Wormhole" key, and facts only: an open zone (pick a name and play in the
+- The band carries Wormhole's logo (the game's own wormhole, turning, over the word "Wormhole"; no
+  "SubSpace" kicker, the lead 2026-12-06), a solid "Play Wormhole" key, and facts only: an open zone (pick a name and play in the
   browser), runs SubSpace Foundation Server, the address for desktop clients, and the packs it
   serves, from its live deploy record. Packs with a page here link to it; the rest are plain text.
 - No video, no comparisons, and Wormhole's look stays inside the band.

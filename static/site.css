@@ -997,10 +997,7 @@ a.badge-ok:hover { border-color: #3C7A60; }
   background: var(--ground);
   border-right: 1px solid var(--line);
 }
-.guest-mark .wormhole-mark { --wormhole-size: 240px; }
-.wh-word { display: flex; flex-direction: column; align-items: center; gap: 6px; text-transform: uppercase; line-height: 1; }
-.wh-sub { font: 600 13px/1 var(--text); letter-spacing: .28em; margin-right: -.28em; color: #6EE7F9; }
-.wh-name { font: 800 44px/1 var(--display); letter-spacing: .02em; margin-right: -.02em; color: var(--ink); }
+.guest-mark .wormhole-logo { --wormhole-size: 240px; --wormhole-font: var(--display); --wormhole-ink: var(--ink); }
 .guest-body { display: flex; flex-direction: column; justify-content: center; gap: 28px; padding: 48px 56px 44px; }
 .guest-lede { font-size: 20px; line-height: 1.45; color: var(--ink); max-width: 40ch; text-wrap: pretty; }
 .guest-dl .sub { white-space: nowrap; }
@@ -1015,14 +1012,12 @@ a.badge-ok:hover { border-color: #3C7A60; }
 @media (max-width: 1100px) {
   .guest { grid-template-columns: 1fr; }
   .guest-mark { flex-direction: row; gap: 24px; padding: 28px 32px; border-right: 0; border-bottom: 1px solid var(--line); justify-content: flex-start; }
-  .guest-mark .wormhole-mark { --wormhole-size: 160px; }
-  .wh-word { align-items: flex-start; }
+  .guest-mark .wormhole-logo { --wormhole-size: 160px; flex-direction: row; gap: 24px; }
   .guest-body { padding: 32px; }
 }
 @media (max-width: 560px) {
   .guest-mark { flex-direction: column; align-items: center; gap: 10px; padding: 24px 20px 28px; }
-  .wh-word { align-items: center; }
-  .wh-name { font-size: 34px; }
+  .guest-mark .wormhole-logo { flex-direction: column; gap: 8px; }
   .guest-dl .hash { flex-wrap: nowrap; justify-content: space-between; align-items: center; padding: 8px 4px 8px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--ground); }
   .guest-dl .hash .copy { margin-left: 0; flex: none; }
   .guest-body { padding: 24px 20px 28px; gap: 22px; }

@@ -53,7 +53,10 @@ class Sprite(unittest.TestCase):
         import re
         urls = re.findall(r'url\("?([^")]+)"?\)', css)
         self.assertEqual(urls, ["wormhole.png"])
-        self.assertNotIn("var(--", css.replace("var(--wormhole-size)", ""))
+        self.assertEqual(set(re.findall(r"var\((--[a-z-]+)", css)),
+                         {"--wormhole-size", "--wormhole-font", "--wormhole-ink"})  # its own knobs only
+        self.assertIn(".wormhole-logo", css)
+        self.assertNotIn("SubSpace", css.split("*/", 1)[1])  # the lead: no kicker in the logo
         self.assertIn("prefers-reduced-motion", css)
         for f in ("wormhole.png", "wormhole-still.png"):
             self.assertTrue((art / f).is_file(), f)
