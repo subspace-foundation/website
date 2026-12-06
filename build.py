@@ -29,6 +29,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from string import Template
+from urllib.parse import urlsplit
 
 from tools import luals_api
 
@@ -36,6 +37,10 @@ ROOT = Path(__file__).resolve().parent
 ORG = "https://github.com/subspace-foundation"
 # Featured on home as a zone built from packs. It gets its own domain later: change it here.
 WORMHOLE_URL = "https://wormhole.subspacefoundation.com/"
+WORMHOLE_PORT = 5400  # where desktop clients connect, on the same host
+# The packs Wormhole serves, from its live deploy record (/play/deploy.json, read 2026-12-06).
+# A pack with a page here is linked; any other is named in plain text.
+WORMHOLE_PACKS = ["arena-clock", "chimes", "voice-menu", "big-ship", "kill-streak", "lighting"]
 
 PACK_ID = re.compile(r"^[a-z0-9._-]{1,64}$")
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
@@ -544,6 +549,32 @@ def pack_page(p: Pack) -> str:
 </div>"""
 
 
+def wormhole_band(packs: list[Pack]) -> str:
+    """Home's featured zone: the game's own wormhole, turning, with Wormhole's facts and a way in."""
+    by_slug = {p.pack_id.rsplit(".", 1)[-1]: p for p in packs}
+    names = []
+    for slug in WORMHOLE_PACKS:
+        p = by_slug.get(slug)
+        names.append(f'<a class="link" href="/packs/{esc(p.pack_id)}/">{esc(p.name)}</a>' if p
+                     else esc(slug.replace("-", " ").capitalize()))
+    host = urlsplit(WORMHOLE_URL).hostname
+    addr = f"{host}:{WORMHOLE_PORT}"
+    return f"""<div class="guest">
+    <div class="guest-mark">
+      <span class="wormhole-mark" aria-hidden="true"></span>
+      <h3 class="wh-word"><span class="wh-sub">SubSpace</span> <span class="wh-name">Wormhole</span></h3>
+    </div>
+    <div class="guest-body">
+      <p class="guest-lede">An open zone: pick a name and play in your browser. It runs SubSpace Foundation Server.</p>
+      <dl class="dl guest-dl">
+        <dt>Packs</dt><dd>{", ".join(names)}</dd>
+        <dt>Desktop clients</dt><dd class="hash"><code>{esc(addr)}</code><button type="button" class="copy" data-copy="{esc(addr)}">Copy</button></dd>
+      </dl>
+      <p class="guest-actions"><a class="btn btn-primary" href="{esc(WORMHOLE_URL)}">Play Wormhole <span aria-hidden="true">↗</span></a><span class="guest-host">{esc(host)}</span></p>
+    </div>
+  </div>"""
+
+
 def hero_links(packs: list[Pack]) -> dict[str, str]:
     """The radar hero shows the Arena Clock and Kill Streak packs at work; link them if they are listed."""
     ids = {p.pack_id for p in packs}
@@ -605,7 +636,7 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
 
     (out / "index.html").write_text(
         render("home.html", "Foundation: packs for every SubSpace zone", "/", home_body(packs), home=True,
-               wormhole=esc(WORMHOLE_URL), **hero_links(packs)), "utf-8")
+               wormhole=wormhole_band(packs), **hero_links(packs)), "utf-8")
     (out / "docs" / "index.html").write_text(render("docs.html", "Docs · Foundation", "/docs/", ""), "utf-8")
     (out / "packs" / "index.html").write_text(
         render("packs.html", "Packs · Foundation", "/packs/", packs_body(packs, sources)), "utf-8")

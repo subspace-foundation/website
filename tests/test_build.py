@@ -184,7 +184,22 @@ class Build(unittest.TestCase):
         home = (self.out / "index.html").read_text()
         self.assertEqual(home.count(f'href="{build.WORMHOLE_URL}"'), 1)
         self.assertIn("A zone built from packs", home)
+        self.assertIn(f"wormhole.subspacefoundation.com:{build.WORMHOLE_PORT}</code>", home)
         self.assertEqual((build.ROOT / "templates/home.html").read_text().count("wormhole.subspace"), 0)
+        self.assertTrue((self.out / "static/art/wormhole.png").is_file())
+        self.assertIn("graphics belong to their authors", home)
+
+    def test_wormhole_links_only_packs_listed_here(self):
+        old = build.WORMHOLE_PACKS
+        build.WORMHOLE_PACKS = ["hello", "lighting"]
+        try:
+            self.run_build()
+        finally:
+            build.WORMHOLE_PACKS = old
+        home = (self.out / "index.html").read_text()
+        self.assertIn('<dd><a class="link" href="/packs/test.hello/">', home)
+        self.assertIn(", Lighting</dd>", home)
+        self.assertNotIn("/packs/lighting/", home)
 
     def test_no_check_claims_the_build_does_not_make(self):
         # The build checks the manifest and file hashes only, so no page shows the Verified mark.

@@ -193,7 +193,7 @@ Rules:
 ## Do / don't (quick check for reviewers)
 - Do: name our builds as `PRODUCT.md` "Names" says: "SubSpace Foundation Client" / "Server" first
   on a page, then "Foundation Client" / "Server"; repo links keep their oss-* names.
-- Do: feature Wormhole on home in one neutral band, never as a second hero or with its branding
+- Do: feature Wormhole on home in one band, a guest that never becomes a second hero
   (`PRODUCT.md` "Featured zone, no mascot").
 - Do: one live, game-made visual per page that the layout is built around.
 - Do: make trust facts (Verified, API range, hash, licence) easy to find and read.
@@ -213,6 +213,19 @@ Concept A's tokens and components, with only what the real data supports:
   pipeline (oss-pack in CI); a build test fails if a page shows it.
 - **Not shown** because nothing real stands behind them: zones using a pack, accounts, Sign in,
   upload/publish, "Add to my zone", version history.
+- **Featured zone band** (home): a `--surface` panel split 5:7. Left, on `--ground`, Wormhole's mark:
+  the in-game wormhole (`static/art/wormhole.png`, 24 frames of 80 px, one loop every 2.5 s with
+  CSS `steps(24)`, scaled in whole pixels with `image-rendering: pixelated`; reduced motion holds
+  frame 1) over the wordmark, "SUBSPACE" tracked in Wormhole's cyan `#6EE7F9` (the guest's own colour,
+  used only inside its mark) and "WORMHOLE" in Archivo 800 caps. Right: the facts as a `.dl` and the
+  primary key. The play page's condensed face is not one of the site's fonts, so the wordmark uses
+  Archivo. Game graphics are credited in the footer: "SubSpace and Continuum graphics belong to their
+  authors."
+- **The Wormhole mark is one reusable asset** in `static/art/`: `wormhole.png` (the strip),
+  `wormhole-still.png` (frame 1, for an `<img>` or poster) and `wormhole.css` (class `wormhole-mark`,
+  sized with `--wormhole-size` in multiples of 80px, reduced motion holds frame 1). The stylesheet
+  needs nothing from `site.css` and points only beside itself, so Wormhole's play page can copy the
+  three files and use the same mark in its header in place of its ◆. `site.css` imports it.
 - **Fonts**: Archivo, Inter Tight and JetBrains Mono are self-hosted in `static/fonts/` with their OFL
   licences (the lead approved these three files: latin, variable weight only). Archivo's file has no
   width axis, so the display face renders at normal width; `font-stretch: 112%` waits for a width-axis
