@@ -213,7 +213,7 @@ Concept A's tokens and components, with only what the real data supports:
   pipeline (oss-pack in CI); a build test fails if a page shows it.
 - **Not shown** because nothing real stands behind them: zones using a pack, accounts, Sign in,
   upload/publish, "Add to my zone", version history.
-- **Featured zone band** (home): a `--surface` panel split 5:7. Left, on `--ground`, Wormhole's mark:
+- **Featured zone band** (home): a `--surface` panel split 4:8. Left, on `--ground`, Wormhole's mark:
   the in-game wormhole (`static/art/wormhole.png`, 24 frames of 80 px, one loop every 2.5 s with
   CSS `steps(24)`, scaled in whole pixels with `image-rendering: pixelated`; reduced motion holds
   frame 1) over the wordmark, "SUBSPACE" tracked in Wormhole's cyan `#6EE7F9` (the guest's own colour,
@@ -225,7 +225,7 @@ Concept A's tokens and components, with only what the real data supports:
   `wormhole-still.png` (frame 1, for an `<img>` or poster) and `wormhole.css` (class `wormhole-mark`,
   sized with `--wormhole-size` in multiples of 80px, reduced motion holds frame 1). The stylesheet
   needs nothing from `site.css` and points only beside itself, so Wormhole's play page can copy the
-  three files and use the same mark in its header in place of its ◆. `site.css` imports it.
+  three files and use the same mark in its header in place of its ◆. `base.html` links it.
 - **Fonts**: Archivo, Inter Tight and JetBrains Mono are self-hosted in `static/fonts/` with their OFL
   licences (the lead approved these three files: latin, variable weight only). Archivo's file has no
   width axis, so the display face renders at normal width; `font-stretch: 112%` waits for a width-axis

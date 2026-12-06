@@ -154,3 +154,22 @@ display face is set at normal width, not the concept's 112%.
   Also fixed: one streak label at a time on the hero, the no-JS menu wraps.
 - Still open: the creator's `manifest.toml` disclosure triangle, focus after a build, plainer
   per-field error wording, Archivo's width axis (a new download), and the Verified mark (needs the full check pipeline).
+
+# Round 3: the Wormhole band on home (2026-12-06)
+
+The lead: no mascot; feature Wormhole on home as a zone built from packs, then "make it stronger. add
+a wormhole logo. the wormhole gfx from the zone, animated."
+
+- **Asset.** `tools/wormhole_sprite.py` turns oss-client's `over5.bm2` (a paletted PNG, 4×6 frames of
+  80 px) into one strip with black transparent, plus a still frame. `static/art/wormhole.css` is the
+  mark on its own (class `wormhole-mark`, one loop every 2.5 s like the client, reduced motion holds
+  frame 1), so Wormhole's play page can reuse it.
+- **Band.** The mark over a "SubSpace Wormhole" wordmark, then the facts: an open zone, browser or
+  desktop client, runs SubSpace Foundation Server, the packs from Wormhole's live deploy record
+  (linked where they have a page here), the desktop address with Copy, and a solid Play key.
+- **Critique first** (Impeccable, two isolated assessments): fixes to wording, tap targets, the phone
+  lockup and off-screen pausing. The lockup and Wormhole's cyan stayed: the lead asked for a logo.
+- **Reviewer round 1** (fresh agent): **ship**. Its should-fixes were applied (phone address well,
+  name kept on one line, tighter lockup, stylesheet linked instead of imported).
+- Still open: the wordmark is in Archivo (Wormhole's condensed face is not one of the site's fonts);
+  Lighting has no page here until the pinned source is raised; no live player count (CSP).
