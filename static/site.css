@@ -978,6 +978,7 @@ a.badge-ok:hover { border-color: #3C7A60; }
 .doc .out { font: 400 13px/1 var(--text); color: var(--muted); white-space: nowrap; }
 .doc:hover h2 { color: var(--signal); }
 .doc:hover .out { color: var(--ink); }
+.featured .doc { border-top: 1px solid var(--line); }
 
 /* ----------------------------------------------------------- responsive */
 

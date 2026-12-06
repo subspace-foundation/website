@@ -178,6 +178,14 @@ class Build(unittest.TestCase):
             self.assertIn('href="/packs/test.hello/"', (self.out / name).read_text(), name)
         self.assertIn('aria-current="page"', page)
 
+    def test_home_features_wormhole_once(self):
+        # One link, from the one constant, so the move to its own domain is a one-line change.
+        self.run_build()
+        home = (self.out / "index.html").read_text()
+        self.assertEqual(home.count(f'href="{build.WORMHOLE_URL}"'), 1)
+        self.assertIn("A zone built from packs", home)
+        self.assertEqual((build.ROOT / "templates/home.html").read_text().count("wormhole.subspace"), 0)
+
     def test_no_check_claims_the_build_does_not_make(self):
         # The build checks the manifest and file hashes only, so no page shows the Verified mark.
         self.run_build()

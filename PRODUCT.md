@@ -41,6 +41,13 @@ GitHub App. Both paths run **the same checks** and earn the same **Verified** ba
   Server, or SubspaceServer with our module, and players need SubSpace Foundation Client. Classic
   clients still play, without packs.
 
+## Featured zone, no mascot (the lead, 2026-12-06)
+- The site has no mascot. Home features **Wormhole** in one band ("A zone built from packs") as a
+  living example of a zone built from packs, linked as an outside link like the docs cards.
+- Facts only: Wormhole is open (anyone picks a name and plays) and runs SubSpace Foundation Server.
+  Name the packs it serves only once they can be confirmed. No zone branding, video or comparisons.
+- Its URL lives in one place (`WORMHOLE_URL` in `build.py`); it moves to its own domain later.
+
 ## Who uses it
 | Who | Comes for | GitHub? |
 |---|---|---|

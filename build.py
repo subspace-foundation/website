@@ -34,6 +34,8 @@ from tools import luals_api
 
 ROOT = Path(__file__).resolve().parent
 ORG = "https://github.com/subspace-foundation"
+# Featured on home as a zone built from packs. It gets its own domain later: change it here.
+WORMHOLE_URL = "https://wormhole.subspacefoundation.com/"
 
 PACK_ID = re.compile(r"^[a-z0-9._-]{1,64}$")
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
@@ -603,7 +605,7 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
 
     (out / "index.html").write_text(
         render("home.html", "Foundation: packs for every SubSpace zone", "/", home_body(packs), home=True,
-               **hero_links(packs)), "utf-8")
+               wormhole=esc(WORMHOLE_URL), **hero_links(packs)), "utf-8")
     (out / "docs" / "index.html").write_text(render("docs.html", "Docs · Foundation", "/docs/", ""), "utf-8")
     (out / "packs" / "index.html").write_text(
         render("packs.html", "Packs · Foundation", "/packs/", packs_body(packs, sources)), "utf-8")

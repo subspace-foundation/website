@@ -193,6 +193,8 @@ Rules:
 ## Do / don't (quick check for reviewers)
 - Do: name our builds as `PRODUCT.md` "Names" says: "SubSpace Foundation Client" / "Server" first
   on a page, then "Foundation Client" / "Server"; repo links keep their oss-* names.
+- Do: feature Wormhole on home in one neutral band, never as a second hero or with its branding
+  (`PRODUCT.md` "Featured zone, no mascot").
 - Do: one live, game-made visual per page that the layout is built around.
 - Do: make trust facts (Verified, API range, hash, licence) easy to find and read.
 - Do: give each audience its next step in plain words.
