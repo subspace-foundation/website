@@ -8,10 +8,11 @@
   <div class="hero-copy">
     <div class="wrap">
       <div>
-        <h1 class="display" id="hero-title">Packs for every SubSpace zone.</h1>
-        <p class="lede">HUD panels, sounds, ship art and commands that a SubSpace zone can offer its players. Build one, check it, share it.</p>
+        <h1 class="display" id="hero-title">Your zone can now change the game, not just the map.</h1>
+        <p class="lede">For over twenty years, adding to a zone meant LVZ tricks, <code>?commands</code> and asking players to install something. Now a zone sends its own HUD, sounds, ship art and lighting, and players on SubSpace Foundation Client have them the moment they join.</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="/packs/">Browse packs</a>
+          <a class="arrow-link" href="#changed">What changed <span aria-hidden="true">↓</span></a>
         </div>
       </div>
       <p class="sim-note">Recorded in a copy of Wormhole, with bots: $hero_packs</p>
@@ -20,6 +21,19 @@
 </section>
 
 <div class="over-hero">
+<section class="section wrap changed" aria-labelledby="changed">
+  <div class="section-head">
+    <h2 class="h2" id="changed">What changed</h2>
+  </div>
+  <dl class="shift">
+    <div><dt>Zones ship game features</dt><dd>HUD panels, sounds, ship art, lighting, voice menus. Lua scripts and assets in a pack, running inside the game, not drawn around it.</dd></div>
+    <div><dt>Players get them on join</dt><dd>Foundation Client downloads a zone’s packs when a player enters, pinned to the exact version the zone chose. Players never install a pack by hand, and you never explain how.</dd></div>
+    <div><dt>A browser is enough</dt><dd>The same client runs in a web page, packs included. Send a link and someone new is flying.</dd></div>
+    <div><dt>One pack, any zone</dt><dd>A pack runs on any zone running SubSpace Foundation Server with the modules it needs. What one zone builds, another can offer.</dd></div>
+    <div><dt>Continuum still connects</dt><dd>Classic clients join and play as they always have. They just don’t get the packs.</dd></div>
+  </dl>
+</section>
+
 $body
 
 <div class="section"><section class="routes" aria-label="Where to go next">
@@ -50,16 +64,10 @@ $body
   $wormhole
 </section>
 
-<section class="section wrap" aria-labelledby="checks">
+<section class="section wrap listed" aria-labelledby="checks">
   <div class="section-head">
     <h2 class="h2" id="checks">How a pack gets listed</h2>
-    <p>Every zip is checked the way Foundation Client checks it. A pack that fails is not listed.</p>
   </div>
-  <ol class="rail rail-3">
-    <li><h3>Manifest</h3><p>Says what the pack is, its version and which API it needs.</p></li>
-    <li><h3>Files</h3><p>Every file is listed, and each one matches its SHA-256.</p></li>
-    <li><h3>Pack hash</h3><p>One SHA-256 for the whole zip, so a zone pins exact bytes.</p></li>
-  </ol>
-  <p class="rail-note">In the game, Foundation Client runs a pack's scripts in a sandbox with a fixed time budget. <a class="link" href="/docs/">Docs</a> has the pack format and the tools.</p>
+  <p class="rail-note">Every zip is checked the way Foundation Client checks a pack it downloads: its manifest, every file’s SHA-256 and one hash for the whole pack. A pack that fails is not listed. <a class="arrow-link" href="/packs/#listed">How the checks work <span aria-hidden="true">→</span></a></p>
 </section>
 </div>

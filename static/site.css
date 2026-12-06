@@ -1349,7 +1349,26 @@ a.badge-ok:hover { border-color: #3C7A60; }
 .list-page .empty { padding: 32px 24px; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
 @media (max-width: 860px) { .list-page .empty { padding: 24px 16px; } }
 
-/* home: three checks the build really runs */
+/* home: what changed for a zone, one row each, set like a definition list */
+.lede code { background: none; border: 0; padding: 0; color: var(--ink); font-size: .88em; }
+.shift { border-top: 1px solid var(--line); }
+.shift > div {
+  display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 8px 48px;
+  padding: 26px 0 28px; border-bottom: 1px solid var(--line);
+}
+.shift dt {
+  font: 700 22px/1.2 var(--display); letter-spacing: -0.01em; color: var(--ink);
+}
+.shift dd { font-size: 18px; line-height: 1.55; color: #c9d0dc; max-width: 62ch; text-wrap: pretty; }
+@media (max-width: 860px) {
+  .shift > div { grid-template-columns: 1fr; padding: 22px 0 24px; }
+  .shift dt { font-size: 20px; }
+  .shift dd { font-size: 17px; }
+}
+.changed { padding-bottom: 40px; }
+.listed .rail-note { margin-top: 0; }
+
+/* the packs page: the three checks the build really runs */
 .rail-3 { grid-template-columns: repeat(3, 1fr); }
 .rail-3 p { max-width: 30ch; }
 .rail-note { margin-top: 40px; max-width: 70ch; font-size: 16px; color: var(--muted); }

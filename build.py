@@ -278,6 +278,12 @@ def collect_packs(sources: list[dict], local: Path | None, cache: Path) -> list[
         base = local if local else fetch_source(src, cache)
         folder = base / src["path"]
         zips = sorted(folder.glob("*.zip"))
+        if "packs" in src:
+            wanted = set(src["packs"])
+            missing = sorted(wanted - {z.stem for z in zips})
+            if missing:
+                raise PackError(f"source {src['name']!r}: no zip for {', '.join(missing)} in {src['path']}")
+            zips = [z for z in zips if z.stem in wanted]
         if not zips:
             raise PackError(f"source {src['name']!r}: no pack zips in {src['path']}")
         blurbs = {}
@@ -353,7 +359,7 @@ def inline_md(text: str) -> str:
     return "".join(out)
 
 
-# Drawn previews (static/site.js THUMBS) for the example packs; any other pack gets one by what it holds.
+# Drawn previews (static/site.js THUMBS) for packs with no recording; any other pack gets one by what it holds.
 PREVIEWS = {
     "example.arena-clock": "clock",
     "example.big-ship": "ship",
@@ -368,6 +374,7 @@ PREVIEWS = {
 # (160x90, the lists), with the pack page's caption. They take the place of the drawn preview.
 SHOTS = {
     "example.voice-menu": ("voice-menu", "Recorded in game: the voice menu, opened with V; each letter picks the next step"),
+    "example.kill-streak": ("kill-streak", "Recorded in game: the banner for a third kill in a row"),
 }
 
 
@@ -405,9 +412,13 @@ def sheet_asset(p: Pack) -> str:
     return next((a for a in p.sheet_assets if SHEET_EXT.search(a)), "")
 
 
+# Packs whose ship sheet is not shown as their preview (the drawn sketch stands in).
+NO_SHEET_PREVIEW = {"example.big-ship"}
+
+
 def sheet_url(p: Pack) -> str:
     """Where that picture is copied, next to the pack's page, for its preview."""
-    a = sheet_asset(p)
+    a = "" if p.pack_id in NO_SHEET_PREVIEW else sheet_asset(p)
     return f"{pack_url(p)}sheet.{SHEET_EXT.search(a).group(1).lower()}" if a else ""
 
 
@@ -594,7 +605,7 @@ def wormhole_band(packs: list[Pack]) -> str:
 
 
 # The packs the hero recording shows at work (tools/hero/make-hero.sh has the cuts), in order.
-HERO_PACKS = ["big-ship", "kill-streak", "lighting"]
+HERO_PACKS = ["lighting", "kill-streak"]
 
 
 def hero_note(packs: list[Pack]) -> dict[str, str]:

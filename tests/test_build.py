@@ -253,6 +253,11 @@ class Build(unittest.TestCase):
         self.assertIn('with bots: <a href="/packs/test.hello/">', home)
         self.assertIn(" and Lighting</p>", home)
 
+    def test_hero_does_not_show_big_ship(self):
+        self.assertNotIn("big-ship", build.HERO_PACKS)
+        cuts = (build.ROOT / "tools/hero/make-hero.sh").read_text().split("CUTS=(", 1)[1].split(")", 1)[0]
+        self.assertNotIn("bg2", cuts)
+
     def test_csp_allows_the_hero_video(self):
         snippet = (build.ROOT / "deploy/Caddyfile.snippet").read_text()
         csp = re.search(r'Content-Security-Policy "([^"]+)"', snippet).group(1)
@@ -271,6 +276,58 @@ class Build(unittest.TestCase):
             self.assertIn('src="/static/shots/voice-menu-thumb.jpg"', (self.out / name).read_text(), name)
         for f in ("voice-menu.jpg", "voice-menu-thumb.jpg"):
             self.assertTrue((self.out / "static/shots" / f).is_file(), f)
+
+    def test_source_lists_only_the_packs_it_names(self):
+        make_zip(self.src / "examples/other.zip", {}, man=manifest({}, pack_id='"test.other"', name='"Other"'))
+        self.sources.write_text(SOURCE_TOML + 'packs = ["hello"]\n')
+        packs = self.run_build()
+        self.assertEqual([p.pack_id for p in packs], ["test.hello"])
+        self.assertFalse((self.out / "packs/test.other").exists())
+
+    def test_source_naming_a_missing_pack_stops_build(self):
+        self.sources.write_text(SOURCE_TOML + 'packs = ["hello", "gone"]\n')
+        with self.assertRaisesRegex(build.PackError, "no zip for gone"):
+            self.run_build()
+
+    def test_real_sources_list_what_wormhole_serves(self):
+        # sources.toml lists exactly the packs on Wormhole's featured band, from Wormhole's own commit.
+        import tomllib
+        src = tomllib.loads((build.ROOT / "sources.toml").read_text())["pack_source"][0]
+        self.assertEqual(sorted(src["packs"]), sorted(build.WORMHOLE_PACKS))
+        self.assertTrue(src["rev"].startswith("d37cdb3"))
+
+    def test_home_says_what_changed_and_links_the_checks(self):
+        self.run_build()
+        home = (self.out / "index.html").read_text()
+        self.assertIn('id="changed">What changed</h2>', home)
+        self.assertEqual(home.count("<dt>"), 7)  # five in What changed, two in Wormhole's band
+        self.assertLess(home.index('id="changed"'), home.index('id="inhub"'))
+        # the checks are summed up on home and set out in full on the packs page
+        self.assertIn('href="/packs/#listed"', home)
+        self.assertNotIn('class="rail rail-3"', home)
+        packs = (self.out / "packs/index.html").read_text()
+        self.assertIn('id="listed"', packs)
+        for check in ("Manifest", "Files", "Pack hash"):
+            self.assertIn(f"<h3>{check}</h3>", packs)
+        # our builds are named in full before the short form
+        self.assertLess(home.index("SubSpace Foundation Client"), home.index("Foundation Client checks"))
+
+    def test_recorded_shots_exist_for_each_pack_that_names_one(self):
+        for pack_id, (name, caption) in build.SHOTS.items():
+            for f in (f"{name}.jpg", f"{name}-thumb.jpg"):
+                self.assertTrue((build.ROOT / "static/shots" / f).is_file(), f)
+            self.assertTrue(caption.startswith("Recorded in game"), pack_id)
+
+    def test_big_ship_sheet_is_not_its_preview(self):
+        png = b"\x89PNG fake"
+        man = manifest({"assets/s.png": hashlib.sha256(png).hexdigest()}, pack_id='"example.big-ship"', name='"Big Ship"')
+        man = man.replace("[files]", '[[ship_sheet]]\nid = 1\nasset = "assets/s.png"\n\n[files]')
+        make_zip(self.src / "examples/big-ship.zip", {"assets/s.png": png}, man=man)
+        self.run_build()
+        page = (self.out / "packs/example.big-ship/index.html").read_text()
+        self.assertNotIn("data-sheet", page)
+        self.assertIn('data-thumb="ship"', page)
+        self.assertNotIn("example.big-ship", build.SHOTS)
 
     def test_reserved_pack_id_stops_build(self):
         make_zip(self.src / "examples/files.zip", {}, man=manifest({}, pack_id='"files"'))

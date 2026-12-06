@@ -11,7 +11,7 @@ FPS=30 X=0.5            # frame rate, crossfade seconds
 W=1280 H=720
 # take       start  end   crop w:h:x:y (in the 1920x1080 capture)
 CUTS=(
-  "bg2         1.0  4.9  960:540:520:180"   # ship visuals: the large ships
+  "lt6         0.2  4.1  960:540:360:0"     # lighting: explosions by the walls
   "ks2         0.9  4.8  960:540:520:200"   # kill streak: Double kill, Triple kill, 4 kills in a row
   "lt6         6.0  9.9  800:450:540:520"   # lighting: explosions in a fight
 )

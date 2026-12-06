@@ -2,7 +2,7 @@
   <div class="wrap">
     <div>
       <h1 class="h1">Packs</h1>
-      <p>Packs zones can offer. Each one is checked the way SubSpace Foundation Client checks it before it is listed. Made one? <a class="link" href="/create/">Build it in Create</a></p>
+      <p>The packs Wormhole serves its players today. Each one is checked the way SubSpace Foundation Client checks it before it is listed. Made one? <a class="link" href="/create/">Build it in Create</a></p>
     </div>
     <div class="list-tools" hidden>
       <div class="search" role="search">
@@ -18,3 +18,16 @@
 <div class="wrap list-page">
 $body
 </div>
+
+<section class="section wrap listed-full" id="listed" aria-labelledby="listed-h">
+  <div class="section-head">
+    <h2 class="h2" id="listed-h">How a pack gets listed</h2>
+    <p>Every zip is checked the way Foundation Client checks it. A pack that fails is not listed.</p>
+  </div>
+  <ol class="rail rail-3">
+    <li><h3>Manifest</h3><p>Says what the pack is, its version and which API it needs.</p></li>
+    <li><h3>Files</h3><p>Every file is listed, and each one matches its SHA-256.</p></li>
+    <li><h3>Pack hash</h3><p>One SHA-256 for the whole zip, so a zone pins exact bytes.</p></li>
+  </ol>
+  <p class="rail-note">The site does not run a pack’s scripts. In the game, Foundation Client runs them in a sandbox with a fixed time budget. <a class="link" href="/docs/">Docs</a> has the pack format and the tools.</p>
+</section>
