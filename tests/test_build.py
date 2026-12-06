@@ -212,6 +212,18 @@ class Build(unittest.TestCase):
             want = ["/static/site.js"] + (["/static/create/page.js"] if page.parent.name == "create" else [])
             self.assertEqual(srcs, want, page.name)
 
+    def test_css_assets_are_local_and_present(self):
+        # fonts and pictures named in the stylesheet are the site's own files (CSP font-src/img-src 'self')
+        self.run_build()
+        css = (self.out / "static/site.css").read_text()
+        urls = __import__("re").findall(r'url\("([^"]+)"\)', css)
+        self.assertIn("/static/fonts/archivo-latin-wght-normal.woff2", urls)
+        for u in urls:
+            self.assertTrue(u.startswith("/static/"), u)
+            self.assertTrue((self.out / u.lstrip("/")).exists(), u)
+        for font in ("archivo", "inter-tight", "jetbrains-mono"):
+            self.assertTrue((self.out / f"static/fonts/{font}-OFL.txt").exists(), font)
+
     def test_bad_pack_stops_build(self):
         z = self.src / "examples/bad.zip"
         make_zip(z, {"scripts/main.lua": b"x"}, man=manifest({"scripts/main.lua": "0" * 64}, pack_id='"test.bad"'))

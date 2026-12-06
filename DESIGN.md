@@ -7,7 +7,7 @@ reasoning behind them: `docs/design-refs/README.md`.
 Status (2026-12-05): concept A "Radar Room" is built into the shipped site (`templates/`,
 `static/site.css`, `static/site.js`): home = the Hub front under the wordmark "Foundation", the pack
 list, a page per pack, Create, Docs and 404, all from real data. The tokens below are concept A's.
-Fonts fall back to system faces until the self-hosted files land in `static/fonts/`. What the shipped
+Fonts are self-hosted in `static/fonts/` (latin, variable weight, OFL). What the shipped
 site does not show yet, and why, is under "Shipped today" at the end.
 
 ## The lead's taste (fixed; from the lead's review of zone-site sketches, 2026-12-04)
@@ -209,5 +209,7 @@ Concept A's tokens and components, with only what the real data supports:
   pipeline (oss-pack in CI); a build test fails if a page shows it.
 - **Not shown** because nothing real stands behind them: zones using a pack, accounts, Sign in,
   upload/publish, "Add to my zone", version history.
-- **Fonts**: Archivo, Inter Tight and JetBrains Mono are named first in the stacks; until their woff2
-  files and OFL licences are in `static/fonts/`, pages use the system faces after them.
+- **Fonts**: Archivo, Inter Tight and JetBrains Mono are self-hosted in `static/fonts/` with their OFL
+  licences (the lead approved these three files: latin, variable weight only). Archivo's file has no
+  width axis, so the display face renders at normal width; `font-stretch: 112%` waits for a width-axis
+  file, which is a new download for the lead to approve.

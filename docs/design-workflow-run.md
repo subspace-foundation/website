@@ -129,9 +129,11 @@ file listed with the right SHA-256) and nothing more: no LuaLS, no headless run.
 would claim checks that did not run, so it stays off until the build runs oss-pack's full pipeline.
 A build test fails if any page shows it.
 
-**Fonts.** Archivo, Inter Tight and JetBrains Mono come first in the font stacks, but the woff2 files
-and their OFL licences are not in `static/fonts/` yet: downloading them waits for the lead's OK. Until
-then pages render in the system faces after them.
+**Fonts.** With the lead's OK, Archivo, Inter Tight and JetBrains Mono are self-hosted in
+`static/fonts/`: the latin, variable-weight woff2 from Fontsource (35, 45 and 40 KB), each with its OFL
+licence text, loaded with `@font-face` (CSP `font-src 'self'`). A build test checks that every file
+the stylesheet names is the site's own and present. The approved Archivo file has weight only, so the
+display face is set at normal width, not the concept's 112%.
 
 **Review** (a fresh `design-reviewer` each round, own screenshots at 1440×900, 1280×720 and 390×844):
 - Round 1: **revise.** Must-fix: the list grid broke between 861 and 1360px (a stale rule hid the preview
@@ -151,4 +153,4 @@ then pages render in the system faces after them.
   header; the canvas fills the stage) and checked by the builder, not re-reviewed: the round limit.
   Also fixed: one streak label at a time on the hero, the no-JS menu wraps.
 - Still open: the creator's `manifest.toml` disclosure triangle, focus after a build, plainer
-  per-field error wording, self-hosted fonts, and the Verified mark (needs the full check pipeline).
+  per-field error wording, Archivo's width axis (a new download), and the Verified mark (needs the full check pipeline).

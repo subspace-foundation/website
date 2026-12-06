@@ -1,4 +1,9 @@
-/* Foundation site (from concept A "Radar Room"). No external requests: fonts are local or system. */
+/* Foundation site (from concept A "Radar Room"). No external requests: fonts are self-hosted. */
+
+/* Self-hosted fonts (static/fonts/, each with its OFL licence): latin, variable weight. */
+@font-face { font-family: "Archivo"; src: url("/static/fonts/archivo-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Inter Tight"; src: url("/static/fonts/inter-tight-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("/static/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-style: normal; font-display: swap; }
 
 :root {
   --ground: #06070B;
