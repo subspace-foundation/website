@@ -20,6 +20,7 @@
 }
 /* 24 frames: the strip moves 24/23 of its overflow, so each step lands on the next frame. */
 @keyframes wormhole-turn { to { background-position: 104.3478% 0; } }
+.wormhole-mark.is-paused { animation-play-state: paused; }  /* optional: a page may set it off-screen */
 @media (prefers-reduced-motion: reduce) {
   .wormhole-mark { animation: none; }
 }

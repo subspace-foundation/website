@@ -556,7 +556,7 @@ def wormhole_band(packs: list[Pack]) -> str:
     for slug in WORMHOLE_PACKS:
         p = by_slug.get(slug)
         names.append(f'<a class="link" href="/packs/{esc(p.pack_id)}/">{esc(p.name)}</a>' if p
-                     else esc(slug.replace("-", " ").capitalize()))
+                     else f'{esc(slug.replace("-", " ").capitalize())} <span class="sub">(not listed here yet)</span>')
     host = urlsplit(WORMHOLE_URL).hostname
     addr = f"{host}:{WORMHOLE_PORT}"
     return f"""<div class="guest">
@@ -565,12 +565,12 @@ def wormhole_band(packs: list[Pack]) -> str:
       <h3 class="wh-word"><span class="wh-sub">SubSpace</span> <span class="wh-name">Wormhole</span></h3>
     </div>
     <div class="guest-body">
-      <p class="guest-lede">An open zone: pick a name and play in your browser. It runs SubSpace Foundation Server.</p>
+      <p class="guest-lede">An open zone: pick a name and play in your browser, or connect a desktop client. It runs SubSpace Foundation Server.</p>
       <dl class="dl guest-dl">
         <dt>Packs</dt><dd>{", ".join(names)}</dd>
         <dt>Desktop clients</dt><dd class="hash"><code>{esc(addr)}</code><button type="button" class="copy" data-copy="{esc(addr)}">Copy</button></dd>
       </dl>
-      <p class="guest-actions"><a class="btn btn-primary" href="{esc(WORMHOLE_URL)}">Play Wormhole <span aria-hidden="true">↗</span></a><span class="guest-host">{esc(host)}</span></p>
+      <p class="guest-actions"><a class="btn btn-primary" href="{esc(WORMHOLE_URL)}">Play Wormhole <span aria-hidden="true">↗</span></a></p>
     </div>
   </div>"""
 

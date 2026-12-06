@@ -687,6 +687,14 @@
   }
 
 
+  /* ------------------------------------------------- wormhole mark */
+  // The mark is CSS only; here it just rests while it is off-screen.
+  if ("IntersectionObserver" in window) {
+    const marks = $$(".wormhole-mark");
+    const io = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle("is-paused", !e.isIntersecting)));
+    marks.forEach((m) => io.observe(m));
+  }
+
   /* ------------------------------------------------------ pack lists */
 
   $$(".plist canvas.thumb").forEach(mountThumb);

@@ -198,7 +198,7 @@ class Build(unittest.TestCase):
             build.WORMHOLE_PACKS = old
         home = (self.out / "index.html").read_text()
         self.assertIn('<dd><a class="link" href="/packs/test.hello/">', home)
-        self.assertIn(", Lighting</dd>", home)
+        self.assertIn(", Lighting <span class=\"sub\">(not listed here yet)</span></dd>", home)
         self.assertNotIn("/packs/lighting/", home)
 
     def test_no_check_claims_the_build_does_not_make(self):

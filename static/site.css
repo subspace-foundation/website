@@ -1000,8 +1000,8 @@ a.badge-ok:hover { border-color: #3C7A60; }
 }
 .guest-mark .wormhole-mark { --wormhole-size: 240px; }
 .wh-word { display: flex; flex-direction: column; align-items: center; gap: 6px; text-transform: uppercase; line-height: 1; }
-.wh-sub { font: 600 13px/1 var(--text); letter-spacing: .42em; margin-right: -.42em; color: #6EE7F9; }
-.wh-name { font: 800 44px/1 var(--display); letter-spacing: .06em; margin-right: -.06em; color: var(--ink); }
+.wh-sub { font: 600 13px/1 var(--text); letter-spacing: .28em; margin-right: -.28em; color: #6EE7F9; }
+.wh-name { font: 800 44px/1 var(--display); letter-spacing: .02em; margin-right: -.02em; color: var(--ink); }
 .guest-body { display: flex; flex-direction: column; justify-content: center; gap: 28px; padding: 48px 56px 44px; }
 .guest-lede { font-size: 20px; line-height: 1.45; color: var(--ink); max-width: 40ch; }
 .guest-dl { grid-template-columns: 136px minmax(0, 1fr); row-gap: 14px; font-size: 15px; padding-top: 24px; border-top: 1px solid var(--line); }
@@ -1009,10 +1009,9 @@ a.badge-ok:hover { border-color: #3C7A60; }
 .guest-dl dd { line-height: 1.5; }
 .guest-dl .hash { justify-content: flex-start; flex-wrap: wrap; gap: 4px 12px; }
 .guest-dl .hash code { overflow-wrap: anywhere; }
-.guest-dl .hash code { font-size: 14px; }
-.guest-dl .copy { min-width: 0; padding-left: 0; }
+.guest-dl dd a { white-space: nowrap; }
+.guest-dl .copy { min-width: 0; min-height: 32px; padding: 0 8px; margin-left: -8px; }
 .guest-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; padding-top: 4px; }
-.guest-host { font-size: 13px; color: var(--faint); }
 @media (max-width: 1100px) {
   .guest { grid-template-columns: 1fr; }
   .guest-mark { flex-direction: row; gap: 24px; padding: 28px 32px; border-right: 0; border-bottom: 1px solid var(--line); justify-content: flex-start; }
@@ -1021,14 +1020,15 @@ a.badge-ok:hover { border-color: #3C7A60; }
   .guest-body { padding: 32px; }
 }
 @media (max-width: 560px) {
-  .guest-mark { flex-direction: column; align-items: center; padding: 28px 20px 24px; }
-  .wh-word { align-items: center; }
-  .wh-name { font-size: 36px; }
+  .guest-mark { gap: 16px; padding: 20px; }
+  .guest-mark .wormhole-mark { --wormhole-size: 80px; }
+  .wh-name { font-size: 30px; }
+  .wh-sub { font-size: 11px; }
   .guest-body { padding: 24px 20px 28px; gap: 22px; }
   .guest-lede { font-size: 18px; }
   .guest-dl { grid-template-columns: 1fr; row-gap: 4px; }
   .guest-dl dd + dt { margin-top: 10px; }
-  .guest-dl .hash code { font-size: 13px; }
+  .guest-dl .copy { min-height: 44px; }
   .guest-actions .btn { width: 100%; }
 }
 
