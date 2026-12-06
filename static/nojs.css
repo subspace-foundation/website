@@ -1,0 +1,6 @@
+/* Loaded only when scripts are off (<noscript> in base.html): the phone menu sits open in the page. */
+@media (max-width: 860px) {
+  .menu-btn { display: none; }
+  .nav { position: static; visibility: visible; opacity: 1; transform: none; flex-direction: row; flex-wrap: wrap; gap: 0 20px; padding: 0; background: none; border: 0; }
+  .nav a { font-size: 15px; padding: 12px 0; border: 0; }
+}

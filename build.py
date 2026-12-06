@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Open SubSpace website into dist/.
+"""Build the Foundation website (Open SubSpace) into dist/.
 
 Standard library only (Python 3.11+). Usage:
 
@@ -7,10 +7,11 @@ Standard library only (Python 3.11+). Usage:
     python3 build.py --source DIR         # use a local checkout for every source instead
     python3 build.py --out DIR            # write somewhere other than dist/
 
-The Packs page is made from the pack zips the sources hold. Each zip is checked
-the way a client checks it (manifest fields, every file listed with the right
-SHA-256) and the build stops on the first bad pack, so the site never offers a
-pack a client would refuse.
+The home page and the Packs pages are made from the pack zips the sources hold.
+Each zip is checked the way a client checks it (manifest fields, every file listed
+with the right SHA-256) and the build stops on the first bad pack, so the site never
+offers a pack a client would refuse. Those are the only checks the build runs: it
+does not check scripts against the API or run them, so the pages do not claim that.
 """
 
 from __future__ import annotations
@@ -28,15 +29,24 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from string import Template
+from urllib.parse import urlsplit
 
 from tools import luals_api
 
 ROOT = Path(__file__).resolve().parent
 ORG = "https://github.com/subspace-foundation"
+# Featured on home as a zone built from packs. It gets its own domain later: change it here.
+WORMHOLE_URL = "https://wormhole.subspacefoundation.com/"
+WORMHOLE_PORT = 5400  # where desktop clients connect, on the same host
+# The packs Wormhole serves, from its live deploy record (/play/deploy.json, read 2026-12-06).
+# A pack with a page here is linked; any other is named in plain text.
+WORMHOLE_PACKS = ["arena-clock", "chimes", "voice-menu", "big-ship", "kill-streak", "lighting"]
 
 PACK_ID = re.compile(r"^[a-z0-9._-]{1,64}$")
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
+# Each pack gets the page /packs/<pack_id>/, so these ids would clash with the list's own files.
+RESERVED_IDS = {"files", "index.html", "packs.json"}
 
 
 class PackError(Exception):
@@ -56,10 +66,12 @@ class Pack:
     size: int
     sha256: str
     unpacked: int
+    files: list[tuple[str, int, str]] = field(default_factory=list)  # (path, bytes, sha256)
     scripts: list[str] = field(default_factory=list)
     sounds: list[str] = field(default_factory=list)
     assets: list[str] = field(default_factory=list)
     ship_sheets: int = 0
+    sheet_assets: list[str] = field(default_factory=list)  # pack paths of the ship sheet pictures
     about: str = ""
     source_url: str = ""
     source_name: str = ""
@@ -142,6 +154,7 @@ def read_pack(zip_path: Path) -> Pack:
             if p not in files:
                 raise PackError(f"{zip_path.name}: {p} is in the pack but not listed in [files]")
         unpacked = zf.getinfo("manifest.toml").file_size
+        file_rows = []
         for p, want in sorted(files.items()):
             if not isinstance(want, str) or not SHA256.match(want):
                 raise PackError(f"{zip_path.name}: [files] entry {p!r} is not a SHA-256")
@@ -151,6 +164,7 @@ def read_pack(zip_path: Path) -> Pack:
             unpacked += len(body)
             if hashlib.sha256(body).hexdigest() != want:
                 raise PackError(f"{zip_path.name}: {p} does not match its hash in [files]")
+            file_rows.append((p, len(body), want))
 
     sheets = m.get("ship_sheet", [])
     return Pack(
@@ -165,10 +179,13 @@ def read_pack(zip_path: Path) -> Pack:
         size=len(data),
         sha256=hashlib.sha256(data).hexdigest(),
         unpacked=unpacked,
+        files=file_rows,
         scripts=[p for p in in_zip if p.startswith("scripts/")],
         sounds=[p for p in in_zip if p.startswith("sounds/")],
         assets=[p for p in in_zip if p.startswith("assets/")],
         ship_sheets=len(sheets) if isinstance(sheets, list) else 0,
+        sheet_assets=[s["asset"] for s in sheets if isinstance(s, dict) and s.get("asset") in files]
+        if isinstance(sheets, list) else [],
     )
 
 
@@ -268,6 +285,8 @@ def collect_packs(sources: list[dict], local: Path | None, cache: Path) -> list[
             blurbs = readme_blurbs((base / src["readme"]).read_text("utf-8"))
         for z in zips:
             p = read_pack(z)
+            if p.pack_id in RESERVED_IDS:
+                raise PackError(f"{z.name}: pack_id {p.pack_id!r} is a name the site uses for its own files")
             if p.pack_id in seen:
                 raise PackError(f"{p.pack_id} is offered twice ({seen[p.pack_id]} and {z.name})")
             seen[p.pack_id] = z.name
@@ -334,54 +353,247 @@ def inline_md(text: str) -> str:
     return "".join(out)
 
 
-def pack_card(p: Pack) -> str:
-    about = f'<p class="about">{inline_md(p.about)}</p>' if p.about else ""
+# Drawn previews (static/site.js THUMBS) for the example packs; any other pack gets one by what it holds.
+PREVIEWS = {
+    "example.arena-clock": "clock",
+    "example.big-ship": "ship",
+    "example.chimes": "wave",
+    "example.kill-streak": "streak",
+    "example.voice-menu": "menu",
+    "example.zone-commands": "cmds",
+}
+
+
+def preview(p: Pack) -> str:
+    if p.pack_id in PREVIEWS:
+        return PREVIEWS[p.pack_id]
+    if p.ship_sheets:
+        return "ship2"
+    if p.sounds and not p.scripts:
+        return "wave2"
+    return "panel"
+
+
+def short_hash(h: str) -> str:
+    return f"{h[:8]}…{h[-8:]}"
+
+
+def pack_url(p: Pack) -> str:
+    return f"/packs/{p.pack_id}/"
+
+
+SHEET_EXT = re.compile(r"\.(png|gif|bmp|webp|jpe?g)$", re.I)
+
+
+def sheet_asset(p: Pack) -> str:
+    """The pack path of its first ship sheet picture, or "" if it has none."""
+    return next((a for a in p.sheet_assets if SHEET_EXT.search(a)), "")
+
+
+def sheet_url(p: Pack) -> str:
+    """Where that picture is copied, next to the pack's page, for its preview."""
+    a = sheet_asset(p)
+    return f"{pack_url(p)}sheet.{SHEET_EXT.search(a).group(1).lower()}" if a else ""
+
+
+def preview_canvas(p: Pack, cls: str = "thumb") -> str:
+    sheet = sheet_url(p)
+    extra = f' data-sheet="{esc(sheet)}"' if sheet else ""
+    return f'<canvas class="{cls}" data-thumb="{preview(p)}"{extra} aria-hidden="true"></canvas>'
+
+
+ROW_HEAD = ('<div class="phead" aria-hidden="true"><span></span><span>Pack</span><span>Version</span>'
+            '<span>API</span><span class="r">Size</span></div>')
+
+
+def pack_row(p: Pack) -> str:
+    """One row of a pack list. The name is the link; site.js makes the whole row open it."""
     authors = ", ".join(p.authors) or "unknown"
-    return f"""<article class="pack" id="{esc(p.pack_id)}">
-  <header>
-    <h2>{esc(p.name)}</h2>
-    <span class="ver">{esc(p.version)}</span>
-  </header>
-  <p class="desc">{esc(p.description)}</p>
-  {about}
-  <dl>
-    <dt>Pack id</dt><dd><code>{esc(p.pack_id)}</code></dd>
-    <dt>Contains</dt><dd>{esc(contents_line(p))}</dd>
-    <dt>Size</dt><dd>{esc(human_size(p.size))} zipped, {esc(human_size(p.unpacked))} unpacked</dd>
-    <dt>Licence</dt><dd>{esc(p.license or "not stated")}</dd>
-    <dt>Authors</dt><dd>{esc(authors)}</dd>
-    <dt>SHA-256</dt><dd><code class="hash">{esc(p.sha256)}</code></dd>
-  </dl>
-  <p class="actions">
-    <a class="button" href="/packs/files/{esc(p.download)}" download>Download</a>
-    <a href="{esc(p.source_url)}">Source</a>
-  </p>
-</article>"""
+    search = " ".join([p.name, p.pack_id, p.description, p.about, authors, contents_line(p)]).lower()
+    return f"""<div class="pitem" data-name="{esc(p.name.lower())}" data-size="{p.size}" data-search="{esc(search)}"><div class="prow">
+  {preview_canvas(p)}
+  <div class="prow-main">
+    <h3><a class="prow-link" href="{pack_url(p)}">{esc(p.name)}</a><span class="pid">{esc(p.pack_id)}</span></h3>
+    <p class="line">{esc(p.description)}</p>
+    <p class="meta"><span class="kinds">{esc(contents_line(p))}</span> · {esc(authors)} · {esc(p.license or "licence not stated")}</p>
+  </div>
+  <span class="c c-ver"><span class="k">Version </span>{esc(p.version)}</span>
+  <span class="c c-api"><span class="k">API </span>{p.api_version}</span>
+  <span class="c c-sz r"><span class="k">Size </span>{esc(human_size(p.size))}</span>
+</div></div>"""
 
 
-def render(template: str, title: str, active: str, body: str) -> str:
-    base = Template((ROOT / "templates" / "base.html").read_text("utf-8"))
-    nav = []
-    for href, label in (("/", "Home"), ("/packs/", "Packs"), ("/create/", "Create"), ("/docs/", "Docs")):
-        cur = ' aria-current="page"' if href == active else ""
-        nav.append(f'<a href="{href}"{cur}>{label}</a>')
-    page = Template((ROOT / "templates" / template).read_text("utf-8")).substitute(body=body, org=ORG)
-    return base.substitute(title=esc(title), nav="\n      ".join(nav), main=page, org=ORG)
+def pack_list(packs: list[Pack], list_id: str = "") -> str:
+    attr = f' id="{list_id}"' if list_id else ""
+    return f'<div class="plist"{attr}>\n{ROW_HEAD}\n' + "\n".join(pack_row(p) for p in packs) + "\n</div>"
+
+
+SEARCH_ICON = ('<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.75" fill="none" '
+               'stroke="currentColor" stroke-width="1.6"/><path d="M13 13l4 4" stroke="currentColor" '
+               'stroke-width="1.6" stroke-linecap="round"/></svg>')
+CHECK_ICON = ('<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" '
+              'stroke="currentColor" stroke-opacity=".45"/><path d="M5.2 8.2l1.9 1.9 3.8-4" fill="none" '
+              'stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+DOWNLOAD_ICON = ('<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8.5M4.5 7.2L8 10.7l3.5-3.5M3 13.5h10" '
+                 'fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" '
+                 'stroke-linejoin="round"/></svg>')
+
+
+def home_body(packs: list[Pack]) -> str:
+    n = plural(len(packs), "pack")
+    return f"""<section class="front wrap" aria-labelledby="inhub">
+  <div class="front-bar">
+    <h2 class="h2" id="inhub">Packs</h2>
+    <form class="search front-search" role="search" action="/packs/" method="get">
+      {SEARCH_ICON}
+      <label class="sr-only" for="fq">Search packs</label>
+      <input id="fq" name="q" type="search" placeholder="Search {n}" autocomplete="off" spellcheck="false">
+    </form>
+    <p class="head-end"><a class="arrow-link" href="/packs/">All {n} <span aria-hidden="true">→</span></a></p>
+  </div>
+  {pack_list(packs)}
+</section>"""
 
 
 def packs_body(packs: list[Pack], sources: list[dict]) -> str:
-    cards = "\n".join(pack_card(p) for p in packs)
     srcs = ", ".join(
-        f'<a href="{esc(s["repo"])}/tree/{esc(s["rev"])}/{esc(s["path"])}">{esc(s["name"])}</a> '
+        f'<a class="link" href="{esc(s["repo"])}/tree/{esc(s["rev"])}/{esc(s["path"])}">{esc(s["name"])}</a> '
         f'at <code>{esc(s["rev"][:7])}</code>'
         for s in sources
     )
-    return f"""<p class="lede">{plural(len(packs), "pack")}, from {srcs}. Each download is the exact zip a zone
-serves; its SHA-256 is the pack's identity, so a zone that pins it gets these bytes and no others.
-A machine-readable list is at <a href="/packs/packs.json">packs.json</a>.</p>
-<div class="packs">
-{cards}
+    total = plural(len(packs), "pack")
+    return f"""<h2 class="sr-only">All packs</h2>
+<div class="list-bar">
+  <label class="sort list-tools" hidden><span>Sort</span>
+    <span class="select-wrap"><select class="select" id="sort">
+      <option value="name">Name</option>
+      <option value="size">Smallest first</option>
+    </select></span>
+  </label>
+  <span class="list-end"><span class="result-count" id="result-count" aria-live="polite">{total}</span></span>
+</div>
+{pack_list(packs, "pack-list")}
+<div class="empty" id="empty" hidden>
+  <p id="empty-q">No packs match.</p>
+  <div class="acts">
+    <button type="button" class="btn btn-secondary btn-sm" id="clear">Clear the search</button>
+    <a class="arrow-link" href="/create/">Make it yourself <span aria-hidden="true">→</span></a>
+  </div>
+</div>
+<p class="list-note">From {srcs}. Each download is the exact zip a zone serves; its SHA-256 is the pack's
+identity, so a zone that pins it gets these bytes and no others. A machine-readable list is at
+<a class="link" href="/packs/packs.json">packs.json</a>.</p>"""
+
+
+def pack_page(p: Pack) -> str:
+    authors = ", ".join(p.authors) or "unknown"
+    about = f'<div class="prose about"><p>{inline_md(p.about)}</p></div>' if p.about else ""
+    file_rows = "".join(
+        f'<tr><td><code>{esc(path)}</code></td><td class="r">{esc(human_size(size))}</td>'
+        f'<td><code title="{esc(h)}">{esc(short_hash(h))}</code></td></tr>'
+        for path, size, h in p.files)
+    n_files = plural(len(p.files), "file")
+    manifest_rows = "".join(f"<tr><td>{k}</td><td>{esc(v)}</td></tr>" for k, v in (
+        ("pack_id", p.pack_id), ("version", p.version), ("api_version", p.api_version), ("name", p.name),
+        ("license", p.license or "not stated"), ("authors", authors)))
+    return f"""<div class="wrap">
+<nav class="crumb" aria-label="Breadcrumb"><a href="/packs/">Packs</a><span aria-hidden="true">/</span>{esc(p.name)}</nav>
+
+<div class="pack-grid">
+  <div class="pack-main">
+    <div class="pack-intro">
+      <h1 class="h1 pack-title">{esc(p.name)}</h1>
+      <p class="pack-id"><code>{esc(p.pack_id)}</code></p>
+      <p class="pack-line">{esc(p.description)}</p>
+      <figure class="pack-preview">
+        <div class="pack-stage">{preview_canvas(p)}</div>
+        <figcaption class="stage-cap">{"The pack's ship sheet, turning through its 40 frames" if sheet_url(p) else "A sketch drawn in the page, not a recording"}</figcaption>
+      </figure>
+    </div>
+
+    <div class="pack-rest">
+      {f'<section class="pack-sec" aria-labelledby="about"><div class="sec-head"><h2 class="h2" id="about">About</h2></div>{about}</section>' if about else ""}
+
+      <section class="pack-sec" id="checks" aria-labelledby="checks-h">
+        <div class="sec-head"><h2 class="h2" id="checks-h">Checks</h2><span class="aside">for {esc(p.version)}</span></div>
+        <p class="checked-line">Checked when this site was built, the way SubSpace Foundation Client checks a pack it downloads.</p>
+        <div class="checks">
+          <details class="check check-ok"><summary>{CHECK_ICON}<span class="name">Manifest</span><span class="msg">Required fields present, API {p.api_version}</span></summary>
+            <div class="check-detail"><table class="ftable">{manifest_rows}</table></div></details>
+          <details class="check check-ok"><summary>{CHECK_ICON}<span class="name">Files</span><span class="msg">{n_files}, every SHA-256 matches</span></summary>
+            <div class="check-detail"><table class="ftable">{file_rows}</table></div></details>
+          <details class="check check-ok"><summary>{CHECK_ICON}<span class="name">Pack hash</span><span class="msg"><code>{esc(short_hash(p.sha256))}</code></span></summary>
+            <div class="check-detail"><p>SHA-256 of the zip. A zone that serves this pack pins exactly this value, so players get the same bytes.</p></div></details>
+        </div>
+        <p class="checked-note">The build does not run the scripts. Try a pack with <code>oss-pack run</code> or in a local zone; <a class="link" href="/docs/">Docs</a> has how.</p>
+      </section>
+    </div>
+  </div>
+
+  <aside class="facts" aria-label="Pack facts">
+    <a class="btn btn-primary" href="/packs/files/{esc(p.download)}" download>{DOWNLOAD_ICON}Download zip · {esc(human_size(p.size))}</a>
+    <hr>
+    <dl class="dl">
+      <dt>Version</dt><dd><span class="v">{esc(p.version)}</span></dd>
+      <dt>Works on</dt><dd>Zones running API {p.api_version}</dd>
+      <dt>Size</dt><dd>{esc(human_size(p.size))} <span class="sub">· {esc(human_size(p.unpacked))} unpacked</span></dd>
+      <dt>Contains</dt><dd>{esc(contents_line(p))}</dd>
+      <dt>Licence</dt><dd>{esc(p.license or "not stated")}</dd>
+      <dt>SHA-256</dt><dd class="hash"><code title="{esc(p.sha256)}">{esc(short_hash(p.sha256))}</code><button type="button" class="copy" data-copy="{esc(p.sha256)}">Copy</button></dd>
+      <dt>Pack id</dt><dd class="hash"><code>{esc(p.pack_id)}</code><button type="button" class="copy" data-copy="{esc(p.pack_id)}">Copy</button></dd>
+      <dt>{"Author" if len(p.authors) == 1 else "Authors"}</dt><dd>{esc(authors)}</dd>
+      <dt>Source</dt><dd><a class="link" href="{esc(p.source_url)}">{esc(p.source_name)} ↗</a></dd>
+    </dl>
+  </aside>
+</div>
 </div>"""
+
+
+def wormhole_band(packs: list[Pack]) -> str:
+    """Home's featured zone: the game's own wormhole, turning, with Wormhole's facts and a way in."""
+    by_slug = {p.pack_id.rsplit(".", 1)[-1]: p for p in packs}
+    names = []
+    for slug in WORMHOLE_PACKS:
+        p = by_slug.get(slug)
+        names.append(f'<a class="link" href="/packs/{esc(p.pack_id)}/">{esc(p.name)}</a>' if p
+                     else f'{esc(slug.replace("-", " ").capitalize())} <span class="sub">(no page here yet)</span>')
+    host = urlsplit(WORMHOLE_URL).hostname
+    addr = f"{host}:{WORMHOLE_PORT}"
+    return f"""<div class="guest">
+    <div class="guest-mark">
+      <h3 class="wormhole-logo"><span class="wormhole-mark" aria-hidden="true"></span><span class="wormhole-word">Wormhole</span></h3>
+    </div>
+    <div class="guest-body">
+      <p class="guest-lede">An open zone: pick a name and play in your browser, or connect a desktop client. It runs SubSpace&nbsp;Foundation&nbsp;Server.</p>
+      <dl class="dl guest-dl">
+        <dt>Packs</dt><dd>{", ".join(names)}</dd>
+        <dt>Desktop clients</dt><dd class="hash"><code>{esc(addr)}</code><button type="button" class="copy" data-copy="{esc(addr)}">Copy</button></dd>
+      </dl>
+      <p class="guest-actions"><a class="btn btn-primary" href="{esc(WORMHOLE_URL)}">Play Wormhole <span aria-hidden="true">↗</span></a></p>
+    </div>
+  </div>"""
+
+
+def hero_links(packs: list[Pack]) -> dict[str, str]:
+    """The radar hero shows the Arena Clock and Kill Streak packs at work; link them if they are listed."""
+    ids = {p.pack_id for p in packs}
+    link = lambda pid: f"/packs/{pid}/" if pid in ids else "/packs/"
+    return {"clock_href": link("example.arena-clock"), "streak_href": link("example.kill-streak")}
+
+
+NAV = (("/packs/", "Packs"), ("/create/", "Create"), ("/docs/", "Docs"))
+
+
+def render(template: str, title: str, active: str, body: str, home: bool = False, **extra: str) -> str:
+    base = Template((ROOT / "templates" / "base.html").read_text("utf-8"))
+    nav = []
+    for href, label in NAV:
+        cur = ' aria-current="page"' if active == href or (href != "/" and active.startswith(href)) else ""
+        nav.append(f'<a href="{href}"{cur}>{label}</a>')
+    nav.append(f'<a class="gh" href="{ORG}">GitHub</a>')
+    page = Template((ROOT / "templates" / template).read_text("utf-8")).substitute(body=body, org=ORG, **extra)
+    return base.substitute(title=esc(title), nav="\n      ".join(nav), main=page, org=ORG,
+                           header_class=" over" if home else "", main_class="" if home else ' class="page"')
 
 
 def check_links(out: Path) -> None:
@@ -421,19 +633,28 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     (out / "create").mkdir()
     shutil.copytree(ROOT / "static", out / "static")
 
-    (out / "index.html").write_text(render("home.html", "Open SubSpace", "/", ""), "utf-8")
-    (out / "docs" / "index.html").write_text(render("docs.html", "Docs - Open SubSpace", "/docs/", ""), "utf-8")
+    (out / "index.html").write_text(
+        render("home.html", "Foundation: packs for every SubSpace zone", "/", home_body(packs), home=True,
+               wormhole=wormhole_band(packs), **hero_links(packs)), "utf-8")
+    (out / "docs" / "index.html").write_text(render("docs.html", "Docs · Foundation", "/docs/", ""), "utf-8")
     (out / "packs" / "index.html").write_text(
-        render("packs.html", "Packs - Open SubSpace", "/packs/", packs_body(packs, sources)), "utf-8")
+        render("packs.html", "Packs · Foundation", "/packs/", packs_body(packs, sources)), "utf-8")
+    for p in packs:
+        (out / "packs" / p.pack_id).mkdir()
+        (out / "packs" / p.pack_id / "index.html").write_text(
+            render("pack.html", f"{p.name} · Packs · Foundation", pack_url(p), pack_page(p)), "utf-8")
     (out / "create" / "index.html").write_text(
-        render("create.html", "Create a pack - Open SubSpace", "/create/", ""), "utf-8")
+        render("create.html", "Create a pack · Foundation", "/create/", ""), "utf-8")
     (out / "create" / "templates.json").write_text(
         json.dumps(collect_templates(sources, local, cache or ROOT / ".cache"), indent=2) + "\n", "utf-8")
     (out / "create" / "api.json").write_text(
         json.dumps(collect_api(sources, local, cache or ROOT / ".cache"), indent=2) + "\n", "utf-8")
-    (out / "404.html").write_text(render("404.html", "Not found - Open SubSpace", "", ""), "utf-8")
+    (out / "404.html").write_text(render("404.html", "Not found · Foundation", "", ""), "utf-8")
     for p, z in found:
         shutil.copyfile(z, out / "packs" / "files" / p.download)
+        if sheet_url(p):  # the sheet was hash-checked with the rest of the pack
+            with zipfile.ZipFile(z) as zf:
+                (out / sheet_url(p).lstrip("/")).write_bytes(zf.read(sheet_asset(p)))
     (out / "packs" / "packs.json").write_text(
         json.dumps({"packs": [p.to_json() for p in packs]}, indent=2) + "\n", "utf-8")
     check_links(out)

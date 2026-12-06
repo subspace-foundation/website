@@ -4,24 +4,41 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>$title</title>
+<meta name="description" content="Packs for every SubSpace zone: HUD panels, sounds, ship art and commands, each one checked before it is listed.">
+<meta name="theme-color" content="#06070B">
 <link rel="stylesheet" href="/static/site.css">
+<link rel="stylesheet" href="/static/art/wormhole.css">
+<noscript><link rel="stylesheet" href="/static/nojs.css"></noscript>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<script src="/static/site.js" defer></script>
 </head>
 <body>
-<header class="top">
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header$header_class">
   <div class="wrap">
-    <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="24" height="24"> Open SubSpace</a>
-    <nav>
+    <a class="wordmark" href="/"><i aria-hidden="true"></i>Foundation</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav class="nav" id="nav" aria-label="Main">
       $nav
     </nav>
   </div>
 </header>
-<main class="wrap">
+<main id="main"$main_class>
 $main
 </main>
-<footer class="wrap">
-  <p>Open SubSpace is open source. This site's code is MIT; each pack keeps its own licence.
-  <a href="$org">GitHub</a></p>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>The SubSpace Foundation’s site is open source. Site code MIT; every pack keeps its own licence. SubSpace and Continuum graphics belong to their authors.</p>
+    <nav class="links" aria-label="Source and spec">
+      <a href="$org/oss-client">oss-client</a>
+      <a href="$org/oss-server">oss-server</a>
+      <a href="$org/oss-core">oss-core</a>
+      <a href="$org/subspace-extensions">subspace-extensions</a>
+      <a href="$org/subspaceserver-extensions">subspaceserver-extensions</a>
+      <a href="$org/website">website</a>
+      <a href="$org/subspace-extensions/blob/main/spec/pack-format.md">Pack format spec</a>
+    </nav>
+  </div>
 </footer>
 </body>
 </html>
