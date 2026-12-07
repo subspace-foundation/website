@@ -48,6 +48,7 @@ class ZonesPage(unittest.TestCase):
         self.assertIn("<title>My zones · Foundation</title>", self.text)
         self.assertTrue((self.out / "static/zones.js").is_file())
         self.assertTrue((self.out / "static/zones.css").is_file())
+        self.assertTrue((self.out / "static/lvl-view.js").is_file())
         self.assertIn('import("/static/zones.js")', (self.out / "static/site.js").read_text())
 
     def test_settings_links_here(self):

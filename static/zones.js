@@ -8,6 +8,7 @@
    Text that comes from a zone (names, settings, file names) is only ever set as textContent. */
 
 import { api, messageFor, forgetPilot, dateWords, PATHS } from "./account.js";
+import { decodeLvl, drawLvl } from "./lvl-view.js";
 
 export const ZONES_PATH = "/zones/";
 /** How long a code works, in minutes (site-service CODE_SECONDS). */
@@ -391,6 +392,18 @@ export function mount(doc = document, env = {}) {
         el("dt", "", "SHA-256"), el("dd", "v mz-hash", m.sha256));
       ms.append(dl);
       const bytes = fromBase64(m.data);
+      const lvl = bytes && decodeLvl(bytes);
+      if (!lvl) ms.append(el("p", "hint", "The map file could not be read as a map."));
+      else {
+        const fig = el("figure", "mz-map");
+        const canvas = doc.createElement("canvas");
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", `The map: ${lvl.tiles.length} tiles`);
+        if (drawLvl(canvas, lvl.tiles)) {
+          fig.append(canvas, el("figcaption", "hint", `${lvl.tiles.length} tiles. Walls grey, doors yellow, safe zones green, goals blue, flags orange.`));
+          ms.append(fig);
+        }
+      }
       if (bytes && globalThis.Blob && globalThis.URL && URL.createObjectURL) {
         const a = el("a", "btn btn-secondary btn-sm", "Download the map");
         a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));

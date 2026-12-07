@@ -34,3 +34,6 @@
 .mz-hash { overflow-wrap: anywhere; }
 .mz-files { margin-top: 12px; display: grid; gap: 6px; font: 14px/1.4 var(--mono); color: #c9d0dc; }
 @media (max-width: 640px) { .mz-table th:nth-child(3), .mz-table td:nth-child(3) { display: none; } }
+
+.mz-map { margin: 0 0 1rem; }
+.mz-map canvas { display: block; width: 100%; max-width: 512px; aspect-ratio: 1; image-rendering: pixelated; background: #000; border-radius: 6px; }

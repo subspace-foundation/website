@@ -220,3 +220,28 @@ test("mount: a zone's refusal is said in words; signed out goes to sign in and b
   for (let i = 0; i < 3; i++) await tick();
   assert.equal(went, `/sign-in/?next=${encodeURIComponent(ZONES_PATH)}`);
 });
+
+test("mount opens an arena: grouped settings, the map's file, and level files", async () => {
+  const { doc, root } = page();
+  const lvlBytes = Buffer.from([1, 0, 0, 1]).toString("base64"); // one wall tile at (1, 0)
+  const fetch = router({
+    "GET /api/me/zones": [200, { zones: [ZONE] }],
+    [`POST /api/me/zones/${ZONE.zone_id}/ops`]: [200, (b) => ({ ok: {
+      zone_info: { name: "Test Zone" },
+      get_settings: { settings: [{ section: "Bullet", key: "BulletSpeed", value: "2000" }] },
+      get_map: { map: { name: "pub.lvl", size: 4, sha256: "cd", data: lvlBytes } },
+      list_files: { files: [{ name: "pub.lvz", size: 2048 }, { name: "gone.lvz", size: null }] },
+    }[b.op] })],
+  });
+  mount(doc, { fetch, location: { hash: `#zone=${ZONE.zone_id}&arena=pub` }, window: {} });
+  for (let i = 0; i < 12; i++) await tick();
+  const text = root.querySelector("#zone-body").textContent;
+  assert.match(text, /Bullet/);
+  assert.match(text, /BulletSpeed/);
+  assert.match(text, /pub\.lvl/);
+  assert.match(text, /pub\.lvz · 2 KB/);
+  assert.match(text, /gone\.lvz · missing on the zone/);
+  assert.doesNotMatch(text, /could not be read as a map/);
+  const ops = fetch.calls.filter((c) => c.key.endsWith("/ops")).map((c) => [c.body.op, c.body.args?.arena]);
+  assert.deepEqual(ops.filter(([op]) => op !== "zone_info"), [["get_settings", "pub"], ["get_map", "pub"], ["list_files", "pub"]]);
+});
