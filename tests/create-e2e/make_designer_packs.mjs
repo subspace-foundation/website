@@ -1,0 +1,114 @@
+// Makes packs from pack-designer designs (the creator's design writer plus the shipped runtime),
+// for oss-pack to run headless:
+//   node tests/create-e2e/make_designer_packs.mjs <out-dir>
+// writes <out-dir>/<name>.zip for each design below and prints {name: file count} as JSON.
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { buildPack } from "../../static/create/core.js";
+import { designerFiles, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB } from "../../static/create/design.js";
+
+const out = process.argv[2];
+if (!out) { console.error("usage: make_designer_packs.mjs <out-dir>"); process.exit(2); }
+const runtime = await readFile(new URL("../../static/create/designer/runtime.lua", import.meta.url), "utf8");
+
+const meta = (id) => ({
+  pack_id: `e2e.designer-${id}`, version: "1.0.0", name: `Designer ${id}`, api_version: 2,
+  description: `A pack-designer test pack (${id}).`, authors: ["Open SubSpace contributors"], license: "MIT", homepage: "",
+});
+const design = (parts) => ({ format: DESIGN_FORMAT, runtime: RUNTIME_VERSION, elements: [], counters: [], rules: [], ...parts });
+
+// main.lua for packs whose own Lua drives the design: the two designer lines, then the author's
+// hooks, which call the design's hooks themselves (an author's hook replaces the design's).
+const authorMain = (body) => `${MAIN_LUA_STUB}
+local t = 0
+local done = {}
+local function at(s, fn) if t >= s and not done[s] then done[s] = true; fn() end end
+
+function on_tick(dt)
+  design.on_tick(dt)
+  t = t + dt
+${body}
+end
+`;
+
+const PACKS = {
+  // Anchors, layers and tokens: drawn from the design alone, with the stub main.lua.
+  hud: {
+    design: design({
+      elements: [
+        { id: "score", kind: "text", layer: "hud", anchor: "top", x: 0, y: 0, text: "K {me.kills}" },
+        { id: "bar", kind: "rect", layer: "hud", anchor: "bottom-right", x: 0, y: 0, w: 100, h: 20, opts: { fill: true, color: "#40c0ff" } },
+        { id: "box", kind: "panel", layer: "hud", anchor: "center", x: 0, y: 0, w: 200, h: 100, title: "Hello" },
+        { id: "ship", kind: "text", layer: "hud", anchor: "top-left", x: 10, y: 30, text: "ship {me.ship} at {me.x}" },
+        { id: "ring", kind: "rect", layer: "world", follow: "me", x: -24, y: -24, w: 48, h: 48 },
+        { id: "mark", kind: "line", layer: "under", x: 0, y: 0, x2: 100, y2: 50 },
+        { id: "hidden", kind: "text", layer: "hud", anchor: "top-left", x: 0, y: 0, text: "never", visible: "shown" },
+      ],
+    }),
+  },
+  // Moments, rules, counters and streaks, fired from the author's own Lua.
+  moments: {
+    design: design({
+      elements: [
+        { id: "kills", kind: "text", layer: "hud", anchor: "top-left", x: 4, y: 4, text: "K {me.kills} S {me.streak} D {me.deaths}" },
+        { id: "banner", kind: "text", layer: "hud", anchor: "top", x: 0, y: 120, text: "{streak.title}", visible: "shown", life: 1, fade: 0.2 },
+        { id: "clock", kind: "text", layer: "hud", anchor: "top-right", x: -4, y: 4, text: "{counter.round:clock}",
+          states: [{ test: { counter: "round", below: 2 }, opts: { color: "#ff4040" } }] },
+        { id: "over", kind: "text", layer: "hud", anchor: "center", x: 0, y: 0, text: "TIME {vars.who}", visible: "shown" },
+        { id: "meter", kind: "rect", layer: "hud", anchor: "bottom-left", x: 0, y: 0, w: 50, h: 10, opts: { fill: true } },
+      ],
+      counters: [{ id: "round", from: 3, step: -1, every: 1, stop_at: 0 }],
+      rules: [
+        { id: "go", when: "load", actions: [{ act: "start", counter: "round" }] },
+        { id: "streak", when: "streak", cond: { streak_at_least: 2 }, actions: [
+          { act: "show", target: "banner" }, { act: "sound", asset: "sounds/streak.wav", volume: 0.5 }] },
+        { id: "end", when: "counter.round.end", actions: [{ act: "show", target: "over", vars: { who: "up" } }] },
+        { id: "ended", when: "death", cond: { streak_at_least: 2 }, actions: [{ act: "sound", asset: "sounds/ended.wav" }] },
+        { id: "hi", when: "chat.arena", cond: { contains: "gg" }, actions: [{ act: "sound", asset: "sounds/gg.wav" }] },
+      ],
+    }),
+    main: authorMain(`  at(0.5, function() design.fire('kill', { killer = { pid = 0 }, killed = { pid = 1 } }) end)
+  at(0.6, function() design.fire('kill', { killer = { pid = 0 }, killed = { pid = 2 } }) end)
+  at(0.7, function() print('counter ' .. design.counter('round')) end)
+  at(1.0, function() design.fire('kill', { killer = { pid = 1 }, killed = { pid = 0 } }) end)
+  at(1.1, function() design.on_chat({ kind = 'arena', from = 'Rival', text = 'GG all' }) end)
+  at(1.2, function() design.set('meter', 'opts.fill', false) end)`),
+    sounds: ["sounds/streak.wav", "sounds/gg.wav", "sounds/ended.wav"],
+  },
+  // A rule that would play 20 sounds a second: the runtime keeps to the client's 8 a second.
+  caps: {
+    design: design({ rules: [{ id: "spam", when: "every.0.05", actions: [{ act: "sound", asset: "sounds/gg.wav" }] }] }),
+    sounds: ["sounds/gg.wav"],
+  },
+  // A big design stays inside the client's per-hook limits.
+  budget: {
+    design: design({
+      elements: Array.from({ length: 1200 }, (_, i) => ({
+        id: `e${i}`, kind: "rect", layer: "hud", anchor: "top-left", x: i % 1000, y: Math.floor(i / 10), w: 2, h: 2,
+      })),
+    }),
+  },
+};
+
+// The smallest valid WAV: 1 sample of silence, 8 kHz mono 8-bit.
+function silence() {
+  const b = Buffer.alloc(45);
+  b.write("RIFF", 0); b.writeUInt32LE(37, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28);
+  b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write("data", 36); b.writeUInt32LE(1, 40); b[44] = 128;
+  return new Uint8Array(b);
+}
+
+await mkdir(out, { recursive: true });
+const summary = {};
+const enc = new TextEncoder();
+for (const [name, p] of Object.entries(PACKS)) {
+  const files = designerFiles(p.design, runtime, p.main ?? null);
+  if (p.main) files.push({ path: "scripts/main.lua", data: enc.encode(p.main) });
+  for (const s of p.sounds || []) files.push({ path: s, data: silence() });
+  const r = await buildPack({ meta: meta(name), files });
+  if (!r.ok) { console.error(name, JSON.stringify(r.problems)); process.exit(1); }
+  await writeFile(join(out, `${name}.zip`), r.zip);
+  summary[name] = files.length;
+}
+console.log(JSON.stringify(summary));

@@ -22,3 +22,10 @@ luals = "crates/oss-pack/luals"
 # Optional: Continuum's classic tileset, which the map editor shows for maps without their own.
 # Not this project's work (see that folder's README); the build copies it, it is not kept here.
 classic_tiles = "assets/classic/graphics/tiles.bm2"
+
+# The oss-client revision CI builds oss-pack from, to check the creator's packs and run the pack
+# designer's runtime. Apart from the pack list above so the two can move separately: this one
+# needs a client that knows every API the creator writes for (API 2 for designer packs).
+[oss_pack]
+repo = "https://github.com/subspace-foundation/oss-client"
+rev = "9e2565761f54fa9b3556b683f943cfda27b1ba37"

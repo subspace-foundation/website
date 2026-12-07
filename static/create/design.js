@@ -1,0 +1,290 @@
+// The pack designer's file format. A designer pack keeps its design in scripts/designer/design.lua:
+// one Lua table of plain values (`return { ... }`), drawn by scripts/designer/runtime.lua. The
+// creator writes it with writeDesign and reads it back with readDesign, so a downloaded pack opens
+// as a design again. Reading accepts plain values only (tables, strings, numbers, booleans, nil);
+// anything else is refused with its line, never run. No DOM here.
+
+export const DESIGN_FORMAT = 1;
+export const RUNTIME_VERSION = "1.0.0";
+export const DESIGN_PATH = "scripts/designer/design.lua";
+export const RUNTIME_PATH = "scripts/designer/runtime.lua";
+export const MAIN_PATH = "scripts/main.lua";
+
+export const MAIN_LUA_STUB = `-- Your pack's own script. The layers, rules and sounds made in the pack creator are in
+-- scripts/designer/design.lua, drawn by scripts/designer/runtime.lua. This file is yours:
+-- the creator never rewrites it. Lines ending "-- designer" connect it to the design.
+local design = require('designer.runtime').load('designer.design')  -- designer
+design.install()  -- designer
+
+-- Add your own Lua below. For example, react to a moment of the design:
+--   design.on('kill.mine', function(ev) print('got ' .. ev.killed.name) end)
+-- If you define a hook the design also uses (on_draw_hud, on_kill, ...), call the
+-- design's own from yours, e.g. design.on_draw_hud(ui).
+`;
+
+const HEADER = `-- Made by the Foundation pack creator. Plain values only, so the creator can read it back:
+-- change it in the creator, or by hand as long as it stays a table of plain values.
+`;
+
+// Keys are written in this order, then any others alphabetically, so the same design is the same text.
+const KEY_ORDER = [
+  "format", "runtime", "id", "kind", "layer", "parent", "anchor", "follow", "x", "y", "x2", "y2", "w", "h",
+  "text", "asset", "title", "visible", "life", "fade", "opts", "states", "test", "when", "cond", "actions",
+  "act", "target", "mode", "vars", "field", "value", "counter", "spec", "volume", "pitch", "key", "place",
+  "loop", "crossfade", "from", "step", "every", "stop_at", "remember", "elements", "counters", "rules", "keys",
+];
+const RANK = new Map(KEY_ORDER.map((k, i) => [k, i]));
+const byKey = (a, b) => {
+  const ra = RANK.has(a) ? RANK.get(a) : Infinity, rb = RANK.has(b) ? RANK.get(b) : Infinity;
+  return ra - rb || (a < b ? -1 : a > b ? 1 : 0);
+};
+const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const RESERVED = new Set(["and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if",
+  "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while"]);
+
+// ---- writing ----------------------------------------------------------------------------
+
+function luaString(s) {
+  let out = "'";
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    if (ch === "\\") out += "\\\\";
+    else if (ch === "'") out += "\\'";
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (c < 32 || c === 127) out += "\\" + String(c).padStart(3, "0");
+    else out += ch;
+  }
+  return out + "'";
+}
+
+function luaNumber(n) {
+  if (!Number.isFinite(n)) throw new Error(`a design can't hold the number ${n}`);
+  return Object.is(n, -0) ? "0" : String(n);
+}
+
+function keyText(k) {
+  return NAME.test(k) && !RESERVED.has(k) ? k : `[${luaString(k)}]`;
+}
+
+function value(v, indent) {
+  if (v === null || v === undefined) return "nil";
+  if (typeof v === "string") return luaString(v);
+  if (typeof v === "number") return luaNumber(v);
+  if (typeof v === "boolean") return v ? "true" : "false";
+  if (Array.isArray(v)) {
+    const items = v.map((x) => value(x, indent + "  "));
+    const flat = `{ ${items.join(", ")} }`;
+    if (!items.length) return "{}";
+    if (flat.length <= 96 && !flat.includes("\n")) return flat;
+    return `{\n${items.map((s) => indent + "  " + s + ",").join("\n")}\n${indent}}`;
+  }
+  if (typeof v === "object") {
+    const keys = Object.keys(v).filter((k) => v[k] !== undefined && v[k] !== null).sort(byKey);
+    if (!keys.length) return "{}";
+    const parts = keys.map((k) => `${keyText(k)} = ${value(v[k], indent + "  ")}`);
+    const flat = `{ ${parts.join(", ")} }`;
+    if (flat.length <= 96 && !flat.includes("\n")) return flat;
+    return `{\n${parts.map((s) => indent + "  " + s + ",").join("\n")}\n${indent}}`;
+  }
+  throw new Error(`a design can't hold a ${typeof v}`);
+}
+
+/** The text of scripts/designer/design.lua for `design`. */
+export function writeDesign(design) {
+  const keys = Object.keys(design).filter((k) => design[k] !== undefined && design[k] !== null).sort(byKey);
+  const body = keys.map((k) => `  ${keyText(k)} = ${value(design[k], "  ")},`).join("\n");
+  return `${HEADER}return {\n${body}\n}\n`;
+}
+
+// ---- reading ----------------------------------------------------------------------------
+
+class ReadError extends Error {
+  constructor(line, message) { super(message); this.line = line; }
+}
+
+function tokenize(src) {
+  const toks = [];
+  let i = 0, line = 1;
+  const n = src.length;
+  const longBracket = (at) => {
+    const m = /^\[(=*)\[/.exec(src.slice(at, at + 260));
+    return m ? m[1].length : -1;
+  };
+  while (i < n) {
+    const c = src[i];
+    if (c === "\n") { line++; i++; continue; }
+    if (c === " " || c === "\t" || c === "\r") { i++; continue; }
+    if (c === "-" && src[i + 1] === "-") {
+      const lvl = longBracket(i + 2);
+      if (lvl >= 0) {
+        const close = "]" + "=".repeat(lvl) + "]";
+        const end = src.indexOf(close, i + 4 + lvl);
+        if (end < 0) throw new ReadError(line, "A comment that starts with --[[ never ends.");
+        for (let j = i; j < end; j++) if (src[j] === "\n") line++;
+        i = end + close.length;
+      } else {
+        while (i < n && src[i] !== "\n") i++;
+      }
+      continue;
+    }
+    const start = line;
+    if (c === "'" || c === '"') {
+      let s = "";
+      i++;
+      for (;;) {
+        if (i >= n || src[i] === "\n") throw new ReadError(start, "A string isn't closed on its line.");
+        const d = src[i];
+        if (d === c) { i++; break; }
+        if (d === "\\") {
+          const e = src[i + 1];
+          const simple = { n: "\n", t: "\t", r: "\r", a: "\x07", b: "\b", f: "\f", v: "\v", "\\": "\\", '"': '"', "'": "'", "\n": "\n" };
+          if (e in simple) { s += simple[e]; if (e === "\n") line++; i += 2; continue; }
+          const m = /^\d{1,3}/.exec(src.slice(i + 1, i + 4));
+          if (m) { s += String.fromCharCode(Number(m[0])); i += 1 + m[0].length; continue; }
+          throw new ReadError(line, `"\\${e}" isn't an escape a design can use.`);
+        }
+        s += d; i++;
+      }
+      toks.push({ t: "str", v: s, line: start });
+      continue;
+    }
+    if (c === "[") {
+      const lvl = longBracket(i);
+      if (lvl >= 0) {
+        const close = "]" + "=".repeat(lvl) + "]";
+        let from = i + 2 + lvl;
+        if (src[from] === "\r") from++;
+        if (src[from] === "\n") { from++; line++; }
+        const end = src.indexOf(close, from);
+        if (end < 0) throw new ReadError(start, "A [[ string never ends.");
+        const s = src.slice(from, end);
+        for (const ch of s) if (ch === "\n") line++;
+        toks.push({ t: "str", v: s, line: start });
+        i = end + close.length;
+        continue;
+      }
+      toks.push({ t: "[", line }); i++; continue;
+    }
+    if ("{}]=,;".includes(c)) { toks.push({ t: c, line }); i++; continue; }
+    const num = /^-?(0[xX][0-9a-fA-F]+|(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?)/.exec(src.slice(i, i + 64));
+    if (num && (c !== "-" || /[\d.]/.test(src[i + 1]))) {
+      const t = num[0];
+      const neg = t.startsWith("-");
+      const body = neg ? t.slice(1) : t;
+      const v = /^0[xX]/.test(body) ? parseInt(body.slice(2), 16) : Number(body);
+      toks.push({ t: "num", v: neg ? -v : v, line });
+      i += t.length;
+      continue;
+    }
+    const word = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(i, i + 256));
+    if (word) { toks.push({ t: "name", v: word[0], line }); i += word[0].length; continue; }
+    throw new ReadError(line, `"${c}" can't appear in a design: it holds only plain values.`);
+  }
+  toks.push({ t: "eof", line });
+  return toks;
+}
+
+function parse(toks) {
+  let p = 0;
+  const peek = () => toks[p];
+  const next = () => toks[p++];
+  const want = (t, what) => {
+    const k = next();
+    if (k.t !== t) throw new ReadError(k.line, k.t === "eof" ? `The file ends before ${what}.` : `Expected ${what} here.`);
+    return k;
+  };
+  const plainOnly = (k) => new ReadError(k.line, "A design holds only plain values (text, numbers, true, false, nil and tables), not code.");
+
+  function val() {
+    const k = next();
+    if (k.t === "str" || k.t === "num") return k.v;
+    if (k.t === "{") { p--; return table(); }
+    if (k.t === "name") {
+      if (k.v === "true") return true;
+      if (k.v === "false") return false;
+      if (k.v === "nil") return null;
+      throw plainOnly(k);
+    }
+    if (k.t === "eof") throw new ReadError(k.line, "The file ends in the middle of a value.");
+    throw plainOnly(k);
+  }
+
+  function table() {
+    want("{", "a table");
+    const list = [], map = {};
+    let hasKeys = false;
+    for (;;) {
+      const k = peek();
+      if (k.t === "}") { next(); break; }
+      if (k.t === "eof") throw new ReadError(k.line, "The file ends before a table's closing }.");
+      let key = null;
+      if (k.t === "name" && toks[p + 1].t === "=") { key = k.v; p += 2; }
+      else if (k.t === "[") {
+        next();
+        const kk = next();
+        if (kk.t !== "str") throw new ReadError(kk.line, "A [key] in a design must be a string.");
+        want("]", "]");
+        want("=", "=");
+        key = kk.v;
+      }
+      const v = val();
+      if (key === null) {
+        if (hasKeys) throw new ReadError(k.line, "A table can't mix a list with named fields.");
+        list.push(v);
+      } else {
+        if (list.length) throw new ReadError(k.line, "A table can't mix a list with named fields.");
+        hasKeys = true;
+        if (v !== null) map[key] = v;
+      }
+      const sep = peek();
+      if (sep.t === "," || sep.t === ";") { next(); continue; }
+      if (sep.t !== "}") throw sep.t === "eof" ? new ReadError(sep.line, "The file ends before a table's closing }.") : plainOnly(sep);
+    }
+    return hasKeys ? map : list;
+  }
+
+  const first = next();
+  if (first.t !== "name" || first.v !== "return") throw new ReadError(first.line, "A design file starts with return { ... }.");
+  const design = table();
+  if (peek().t === ";") next();
+  const end = next();
+  if (end.t !== "eof") throw new ReadError(end.line, "Nothing may follow the design's table.");
+  return design;
+}
+
+/**
+ * Read the text of a design.lua. Returns { ok: true, design } or { ok: false, line, message }.
+ * Nothing in it is run.
+ */
+export function readDesign(src) {
+  try {
+    const design = parse(tokenize(src));
+    if (Array.isArray(design) || typeof design !== "object")
+      return { ok: false, line: 1, message: "A design file returns one table of named fields." };
+    if (design.format !== DESIGN_FORMAT) {
+      if (typeof design.format === "number" && design.format > DESIGN_FORMAT)
+        return { ok: false, line: 1, message: `This design was made by a newer pack creator (format ${design.format}); this one reads format ${DESIGN_FORMAT}.` };
+      return { ok: false, line: 1, message: `A design needs format = ${DESIGN_FORMAT}.` };
+    }
+    return { ok: true, design };
+  } catch (e) {
+    if (e instanceof ReadError) return { ok: false, line: e.line, message: e.message };
+    throw e;
+  }
+}
+
+/**
+ * The designer's files for a pack: design.lua, runtime.lua and, when the pack has no main.lua
+ * of its own yet, the stub that connects one. Returns [{ path, data: Uint8Array }].
+ */
+export function designerFiles(design, runtimeText, existingMain = null) {
+  const enc = new TextEncoder();
+  const files = [
+    { path: DESIGN_PATH, data: enc.encode(writeDesign(design)) },
+    { path: RUNTIME_PATH, data: enc.encode(runtimeText) },
+  ];
+  if (existingMain === null) files.push({ path: MAIN_PATH, data: enc.encode(MAIN_LUA_STUB) });
+  return files;
+}

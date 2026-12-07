@@ -32,8 +32,20 @@ own pack checks.
 `tests/create-e2e/` puts the creator's packs to oss-pack itself: `make_packs.mjs` builds a blank
 pack and packs with a script, a sound and a ship sheet (and broken ones the creator refuses),
 and `test_oss_pack.py` runs `oss-pack validate` on each. CI builds oss-pack from oss-client at
-the pinned revision; locally, `OSS_PACK=path/to/oss-pack python3 -m unittest discover -s
-tests/create-e2e`.
+the revision `[oss_pack]` in `sources.toml` pins; locally, `OSS_PACK=path/to/oss-pack python3 -m
+unittest discover -s tests/create-e2e`.
+
+### The pack designer
+
+The designer (pack creator 2) keeps what you draw as data, not code: `scripts/designer/design.lua`
+is a plain Lua table (elements, counters, rules, keys) that `design.js` writes and reads back, and
+refuses with a line number if someone has put code in it. `static/create/designer/runtime.lua`
+(MIT, versioned) is copied into the pack as `scripts/designer/runtime.lua` and draws that table
+with the client's Lua API 2; the pack's own `scripts/main.lua` connects the two with two lines
+marked `-- designer`, so authors can keep writing their own Lua around a design.
+`tests/create/design.test.mjs` tests the format; `tests/create-e2e/make_designer_packs.mjs` and
+`test_designer_runtime.py` run designer packs in `oss-pack run` and check what they draw, play
+and print.
 
 ## The map editor
 
