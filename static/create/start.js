@@ -2,9 +2,12 @@
 // checks it as the client would, keeps it in this browser and says how it opens. Nothing is
 // uploaded. The DOM is built with textContent only: pack text never becomes markup.
 
-import { openPack, ownPackId, addDesignOnTop, packBytes } from "./open.js";
+import { openPack, ownPackId, addDesignOnTop, packBytes, BLANK_DESIGN } from "./open.js";
 import { packStore, idbBackend, savedWhen } from "./store.js";
 import { fieldProblems } from "./manifest.js";
+import { buildPack } from "./core.js";
+import { designerFiles } from "./design.js";
+import { createEditorPage } from "./editor-page.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -36,8 +39,36 @@ const runtime = async () => (runtimeText ??= await fetch(RUNTIME_URL).then((r) =
 function show(which) {
   $("start").hidden = which !== "start";
   $("report").hidden = which !== "report";
-  $("crumb").textContent = which === "start" ? "Pack creator" : "Pack creator / Open";
+  $("editor").hidden = which !== "editor";
+  $("crumb").textContent = { start: "Pack creator", report: "Pack creator / Open", editor: "Pack creator / Design" }[which];
+  document.querySelector(".c2").classList.toggle("c2-wide", which === "editor");
   window.scrollTo(0, 0);
+}
+
+const editor = createEditorPage({ $, el, store, onBack: () => { show("start"); listKept(); }, onSaved: () => listKept() });
+
+async function openEditor(args) {
+  try {
+    await editor.open(args);
+    show("editor");
+  } catch (e) {
+    say(`The design editor can't open this: ${e.message}`, true);
+    show("start");
+  }
+}
+
+/** A new pack with an empty design, under a pack id not kept here yet. */
+async function newDesign() {
+  const kept = new Set((await store.list().catch(() => [])).map((r) => r.pack_id));
+  let packId = "myzone.my-design";
+  for (let n = 2; kept.has(packId); n++) packId = `myzone.my-design-${n}`;
+  const meta = { pack_id: packId, version: "0.1.0", name: "My design", description: "Made in the Foundation pack creator.",
+    authors: [], api_version: 2 };
+  const built = await buildPack({ meta, files: designerFiles(BLANK_DESIGN, await runtime()) });
+  if (!built.ok) throw new Error(built.problems[0].message);
+  const report = await openPack(built.zip);
+  await store.keep({ pack_id: packId, name: meta.name, version: meta.version, bytes: built.zip, mine: true }).catch(() => {});
+  await openEditor({ report, files: report.files, packId });
 }
 
 function say(text, isError = false) {
@@ -166,6 +197,7 @@ function renderReport() {
       "This pack has no script: it brings files (art, sounds, ship sheets) for the game to use. You can add a design to give it layers of its own." }));
   }
   $("r-ontop").hidden = r.kind === "design" || !!r.designProblem || !r.mainIsText || files !== r.files || !r.ok;
+  $("r-edit").hidden = !r.ok || !(r.kind === "design" || files !== r.files);
 
   const id = $("r-id");
   id.value = mine || !m ? (m?.pack_id ?? "") : ownPackId(m.pack_id);
@@ -182,6 +214,7 @@ function checkId() {
   $("r-id-msg").textContent = p.length ? p[0].message : "";
   $("r-id-msg").classList.toggle("err", p.length > 0);
   $("r-download").disabled = p.length > 0 || !current?.report.meta;
+  $("r-edit").disabled = $("r-download").disabled;
 }
 
 async function download() {
@@ -224,6 +257,12 @@ $("r-ontop").addEventListener("click", async () => {
   } catch (e) {
     $("r-id-msg").textContent = e.message;
   }
+});
+
+$("r-edit").addEventListener("click", () => openEditor({ report: current.report, files: current.files, packId: $("r-id").value.trim() }));
+$("new-design").addEventListener("click", (ev) => {
+  ev.target.disabled = true;
+  newDesign().catch((e) => say(`A blank design couldn't be made: ${e.message}`, true)).finally(() => { ev.target.disabled = false; });
 });
 
 show("start");

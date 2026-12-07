@@ -17,6 +17,7 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
       <h2 id="h-make">Make something</h2>
       <p class="muted">Each recipe asks a few questions, shows the result running, and leaves you a normal
       design you can change.</p>
+      <p><button type="button" id="new-design" class="btn btn-secondary">Start a blank design</button></p>
       <ul id="recipes" class="c2-rows"></ul>
       <p id="no-recipes" class="c2-note">Recipes arrive here as they're built. The HUD timer comes first.</p>
     </section>
@@ -53,6 +54,7 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
       <p><strong>What's in it</strong> <span id="r-summary" class="muted"></span></p>
       <div class="c2-actions">
         <button type="button" id="r-ontop" class="btn btn-secondary" hidden>Add a design on top</button>
+        <button type="button" id="r-edit" class="btn btn-secondary" hidden>Open in the design editor</button>
         <button type="button" id="r-download" class="btn btn-primary">Download</button>
       </div>
     </div>
@@ -74,6 +76,40 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
     </div>
   </div>
   <p><button type="button" id="back" class="btn btn-secondary">Back to the start</button></p>
+</section>
+
+<section id="editor" class="c2-editor" hidden aria-labelledby="e-title">
+  <div class="c2-ebar">
+    <h1 class="c2-etitle"><span id="e-title"></span> <span id="e-meta" class="muted"></span></h1>
+    <button type="button" id="e-undo" class="btn btn-secondary btn-sm" aria-keyshortcuts="Control+Z Meta+Z">Undo</button>
+    <button type="button" id="e-redo" class="btn btn-secondary btn-sm" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z">Redo</button>
+    <span class="c2-grow"></span>
+    <span id="e-saved" class="c2-saved" role="status"></span>
+    <button type="button" id="e-back" class="btn btn-secondary btn-sm">Back to the start</button>
+    <button type="button" id="e-download" class="btn btn-primary btn-sm">Download</button>
+  </div>
+  <div class="c2-designer">
+    <div class="c2-ecol">
+      <h2 class="c2-sub c2-first">Layers</h2>
+      <div id="e-layers"></div>
+      <h2 class="c2-sub">Assets</h2>
+      <ul id="e-assets" class="c2-assets"></ul>
+      <p><label class="btn btn-secondary btn-sm c2-choose">Add images<input id="e-addimg" class="c2-file" type="file" accept=".png,.bmp,image/png,image/bmp" multiple></label></p>
+      <p id="e-assetmsg" class="c2-msg" role="status"></p>
+      <p id="e-size" class="c2-note"></p>
+    </div>
+    <div class="c2-stagewrap">
+      <div class="c2-tools">
+        <span class="c2-seg" id="e-tools" role="group" aria-label="Add to the selected layer group"></span>
+        <span class="c2-seg" id="e-filter" role="group" aria-label="Show on the stage"></span>
+        <label class="c2-screen">Screen <select id="e-screen"></select></label>
+      </div>
+      <div class="c2-stage" id="e-stage"><canvas id="e-canvas" width="1280" height="720" tabindex="0" aria-label="Stage: a sketch of where each element sits. Click to select, drag to move, arrow keys to nudge."></canvas></div>
+      <p id="e-stagenote" class="c2-note"></p>
+      <p id="e-offscreen" class="c2-msg err" role="status"></p>
+    </div>
+    <div class="c2-ecol c2-insp" id="e-insp" aria-label="Inspector"></div>
+  </div>
 </section>
 </div>
 <script type="module" src="/static/create/start.js"></script>

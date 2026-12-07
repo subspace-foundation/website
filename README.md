@@ -49,6 +49,12 @@ and `open.js`, which checks a pack as the client would and says how it opens (as
 files and Lua, with "add a design on top"). It also writes a pack back out, byte for byte when
 nothing changed, otherwise keeping the author's manifest. `store.js` keeps opened packs in
 IndexedDB; `start.js` is the page, and the gallery is `/packs/packs.json`.
+The design editor ("Start a blank design", or "Open in the design editor" on a designer pack) is
+`editor-page.js` over four DOM-free modules: `editor.js` (layers, elements, undo and redo),
+`help.js` (the inspector's fields and their ⓘ help), `assets.js` (images, grid fonts, the sheet
+slicer) and `layout.js` (where each element sits at each screen size, for the stage's still sketch
+and the off-screen warning). The help's ranges come from the client API spec: the build reads its
+"More options" table into `/create/api.json` (`options`). `tests/create/editor.test.mjs` tests them.
 `tests/create/design.test.mjs` tests the format, `tests/create/open.test.mjs` the opening; `tests/create-e2e/make_designer_packs.mjs` and
 `test_designer_runtime.py` run designer packs in `oss-pack run` and check what they draw, play
 and print.
