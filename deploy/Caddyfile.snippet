@@ -14,14 +14,24 @@ hub.example.org {
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Frame-Options DENY
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-		# The site loads nothing from other origins: its script, styles, fonts
-		# and pictures are its own files. The pack creator reads
-		# /create/templates.json and offers the pack it builds as a blob:
-		# download. The home page's search is a GET form to /packs/, and its hero
-		# is a video (WebM, MP4 fallback) from /static/hero/.
-		Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		-Server
 	}
+
+	# The site loads nothing from other origins: its script, styles, fonts
+	# and pictures are its own files. The pack creator reads
+	# /create/templates.json and offers the pack it builds as a blob:
+	# download. The home page's search is a GET form to /packs/, and its hero
+	# is a video (WebM, MP4 fallback) from /static/hero/.
+	@site not path /create/*
+	header @site Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	# The pack creator's live stage runs the client's browser build
+	# (/create/client/, WebAssembly), which needs 'wasm-unsafe-eval'. That is
+	# the only difference, and only under /create/.
+	@create path /create/*
+	header @create Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	# The client keeps its name across builds: revalidate it, as /static/.
+	@client path /create/client/*
+	header @client Cache-Control "no-cache"
 
 	# Pack zips are named <pack_id>-<version>.zip and a version's bytes never
 	# change, but cache for a day rather than forever in case one is pulled.

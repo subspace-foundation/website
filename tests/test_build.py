@@ -353,6 +353,39 @@ class Build(unittest.TestCase):
         csp = re.search(r'Content-Security-Policy "([^"]+)"', snippet).group(1)
         self.assertIn("media-src 'self'", csp)
 
+    def test_create_csp_adds_wasm_unsafe_eval_and_nothing_else(self):
+        snippet = (build.ROOT / "deploy/Caddyfile.snippet").read_text()
+        site = re.search(r'header @site Content-Security-Policy "([^"]+)"', snippet).group(1)
+        create = re.search(r'header @create Content-Security-Policy "([^"]+)"', snippet).group(1)
+        self.assertIn("@site not path /create/*", snippet)
+        self.assertIn("@create path /create/*", snippet)
+        self.assertNotIn("wasm-unsafe-eval", site)
+        self.assertEqual(create, site.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'"))
+        self.assertEqual(snippet.count("Content-Security-Policy"), 2)  # no third, broader one
+
+    def test_client_web_is_copied_for_the_live_stage(self):
+        d = Path(self.tmp.name)
+        web = d / "web"
+        (web / "pkg").mkdir(parents=True)
+        (web / "pkg/oss_client.js").write_text('import { makeWasi } from "../wasi.mjs";\n')
+        (web / "pkg/oss_client_bg.wasm").write_bytes(b"\0asm\1\0\0\0")
+        for f in ("wasi.mjs", "LICENSE.txt", "ASSETS.md", "index.html", "play.mjs", "config.json"):
+            (web / f).write_text(f)
+        info = {"client": "oss-client", "commit": "a" * 40, "modified": False, "scripts": True}
+        (web / "build.json").write_text(json.dumps(info))
+        out = d / "client"
+        self.assertEqual(build.copy_client_web(web, out)["commit"], "a" * 40)
+        self.assertEqual(sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()),
+                         ["ASSETS.md", "LICENSE.txt", "build.json", "pkg/oss_client.js", "pkg/oss_client_bg.wasm", "wasi.mjs"])
+        for bad, msg in (({"scripts": False}, "--no-scripts"), ({"modified": True}, "clean commit"), ({"commit": "x"}, "clean commit")):
+            (web / "build.json").write_text(json.dumps({**info, **bad}))
+            with self.assertRaisesRegex(build.PackError, msg):
+                build.copy_client_web(web, d / "c2")
+        (web / "build.json").write_text(json.dumps(info))
+        (web / "wasi.mjs").unlink()
+        with self.assertRaisesRegex(build.PackError, "no wasi.mjs"):
+            build.copy_client_web(web, d / "c3")
+
     def test_shot_preview_replaces_the_sketch(self):
         man = manifest({}, pack_id='"example.kill-streak"', name='"Kill Streak"')
         make_zip(self.src / "examples/ks.zip", {}, man=man)

@@ -42,12 +42,22 @@ ssh <server> "ln -sfn releases/$c /srv/oss-website/current.new && mv -T /srv/oss
 `mv -T` replaces the link in one step, so no request sees a half-copied site. No Caddy reload
 is needed for a new release.
 
+The pack creator's live stage needs the client's browser build in the release: the CI artifact
+has it (`create/client/`). A build made by hand has it only with `--client-web <dir>`, where
+`<dir>` is oss-client's `web/build.sh` output at the `[oss_pack]` rev in `sources.toml` (see
+oss-client's `web/README.md`). Without it the stage shows its sketch and says so.
+
+The first release with the live stage also needs the server's Caddyfile updated from
+`Caddyfile.snippet`. The creator's pages (`/create/*`) get their own CSP with `'wasm-unsafe-eval'`,
+and every other page keeps the old one. Then `caddy validate` and reload, as on the first deploy.
+
 Check it:
 
 ```sh
 curl -sI https://<subdomain>/ | head -1                           # 200
 curl -s  https://<subdomain>/packs/packs.json | python3 -m json.tool | head
 curl -sI https://<subdomain>/packs/files/<pack_id>-<version>.zip  # 200, application/zip
+curl -sI https://<subdomain>/create/client/pkg/oss_client_bg.wasm  # 200, application/wasm
 ```
 
 and compare one download's SHA-256 with the one shown on the Packs page.
