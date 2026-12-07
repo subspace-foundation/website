@@ -110,6 +110,9 @@ test("errors go to the field they are about", () => {
   assert.equal(fieldFor("wrong_credentials", "password"), "current");
   assert.equal(fieldFor("wrong_credentials", "sign-in"), null);
   assert.equal(fieldFor("rate_limited", "sign-in"), null);
+  assert.equal(fieldFor("invalid_name", "forgot"), "login");
+  assert.equal(fieldFor("invalid_email", "forgot"), "login");
+  assert.equal(fieldFor("rate_limited", "forgot"), null);
 });
 
 test("the token comes from the fragment only, and only in the service's alphabet", () => {

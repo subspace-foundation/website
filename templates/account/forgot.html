@@ -2,14 +2,14 @@
 <div class="acct-grid">
   <section class="acct-main" aria-labelledby="acct-h">
     <h1 class="h1" id="acct-h">Reset your password</h1>
-    <p class="lede">Enter your account’s email address. We send a link to set a new password.</p>
+    <p class="lede">Enter one of your pilot names, or your email address. We send a link to set a new password to the account’s email.</p>
     $nojs
     <div class="acct-live">
       <form class="acct-form" data-form="forgot" method="post" novalidate>
         <div class="field">
-          <label for="forgot-email">Email address</label>
-          <input id="forgot-email" name="email" type="email" autocomplete="email" maxlength="254" spellcheck="false" autocapitalize="off" aria-describedby="m-forgot-email">
-          <p class="fieldmsg" id="m-forgot-email"></p>
+          <label for="forgot-login">Pilot name or email</label>
+          <input id="forgot-login" name="login" autocomplete="username" maxlength="254" spellcheck="false" autocapitalize="off" aria-describedby="m-forgot-login">
+          <p class="fieldmsg" id="m-forgot-login"></p>
         </div>
         <p class="formmsg" role="alert" tabindex="-1"></p>
         <div class="acts">
@@ -20,7 +20,7 @@
 
       <div class="acct-done" id="sent" hidden>
         <h2 class="h3" tabindex="-1">Check your email</h2>
-        <p>If <strong data-email></strong> has an account, a link to set a new password is on its way. It works once, for 60 minutes.</p>
+        <p>If <strong data-email></strong> belongs to an account, a link to set a new password is on its way to that account’s email address. It works once, for 60 minutes.</p>
         <p class="muted">Nothing after a few minutes? Look in the spam folder, or <a class="link" href="/sign-in/forgot/">ask again</a>.</p>
       </div>
     </div>
@@ -28,6 +28,7 @@
 
   <aside class="acct-aside" aria-label="About resetting">
     <dl class="dl acct-dl">
+      <dt>Sent to</dt><dd>The email address of the account</dd>
       <dt>The link</dt><dd>Works once, for <span class="num">60</span> minutes</dd>
       <dt>Afterwards</dt><dd>Every other session of the account is signed out</dd>
     </dl>

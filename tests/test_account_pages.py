@@ -157,6 +157,17 @@ class AccountPages(unittest.TestCase):
                         self.assertEqual(a.get("autocomplete"), auto)
                         self.assertEqual(a.get("maxlength"), "31")
 
+    def test_forgot_asks_for_a_pilot_name_or_an_email(self):
+        page = self.page("sign-in/forgot/index.html")
+        inputs = [a for t, a in Elements(page).tags if t == "input" and a.get("type") != "hidden"]
+        self.assertEqual([a["name"] for a in inputs], ["login"])
+        self.assertEqual(inputs[0].get("autocomplete"), "username")
+        self.assertNotIn("type", inputs[0])  # a name is not an email address
+        self.assertIn('<label for="forgot-login">Pilot name or email</label>', page)
+        self.assertIn("the account’s email", page)
+        js = (self.out / "static/account.js").read_text()
+        self.assertIn('call("/api/password/forgot", { method: "POST", body: { login } })', js)
+
     def test_header_has_the_account_key(self):
         home = self.page("index.html")
         self.assertIn('class="btn btn-secondary btn-sm acct-key" href="/sign-in/">Sign in</a>', home)

@@ -86,6 +86,8 @@ export function messageFor(r, form = "") {
 
 /** Which form field an error code is about (null: the whole form). */
 export function fieldFor(code, form) {
+  // "Forgot password" has one field that takes either a pilot name or an email address.
+  if (form === "forgot") return code === "invalid_name" || code === "invalid_email" ? "login" : null;
   const map = {
     invalid_name: "name", name_taken: "name", name_limit: "name",
     invalid_email: "email",
@@ -326,11 +328,13 @@ export function mount(doc = document, env = {}) {
   if (page === "forgot") {
     const form = $("form[data-form=forgot]");
     onSubmit(form, async (f) => {
-      const email = val(f, "email").trim();
-      const r = await call("/api/password/forgot", { method: "POST", body: { email } });
+      // A pilot name, or an email address if it holds an "@"; the service tells them apart.
+      const login = val(f, "login").trim();
+      if (!login) { fieldError(f, "login", "Enter a pilot name or an email address.")?.focus(); return; }
+      const r = await call("/api/password/forgot", { method: "POST", body: { login } });
       if (!r.ok) return fail(f, r);
       show(form, false);
-      checkEmail($("#sent"), email);
+      checkEmail($("#sent"), login);
     });
   }
 
