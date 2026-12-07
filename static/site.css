@@ -428,7 +428,7 @@ a.badge-ok:hover { border-color: #3C7A60; }
   z-index: 1;
   pointer-events: none;
   background:
-    linear-gradient(to bottom, rgba(6, 7, 11, .6) 0, rgba(6, 7, 11, 0) 120px),
+    linear-gradient(to bottom, rgba(6, 7, 11, .92) 0, rgba(6, 7, 11, .6) 64px, rgba(6, 7, 11, 0) 140px),
     linear-gradient(to top, rgba(6, 7, 11, .85) 0, rgba(6, 7, 11, .55) 35%, rgba(6, 7, 11, 0) 60%),
     linear-gradient(to right, rgba(6, 7, 11, .9) 0%, rgba(6, 7, 11, .62) 42%, rgba(6, 7, 11, 0) 68%);
 }
@@ -1814,3 +1814,5 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
   .wav canvas { height: 32px; }
 }
 .wav.is-playing { border-color: #56628A; }
+.wav:hover { background: var(--raised); }
+.pk-side .cap { margin-bottom: 16px; }

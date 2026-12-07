@@ -654,6 +654,7 @@
         c.raf = requestAnimationFrame(step);
       });
       b.addEventListener("click", () => {
+        stop();                                              // a click takes over the stage
         const a = new Audio(c.src); a.volume = 0.6; const p = a.play(); if (p) p.catch(() => {});
         if (!REDUCED) c.sweep(c.dur);
       });
@@ -680,7 +681,7 @@
         await new Promise((r) => setTimeout(r, 300));
       }
     };
-    const stop = () => { playing = false; run++; cards.forEach((c) => c.halt()); };
+    function stop() { playing = false; run++; cards.forEach((c) => c.halt()); }
     return { play, stop, scene: null };
   }
 

@@ -654,7 +654,7 @@ def demo_side(p: Pack) -> str:
             ("Entering an arena", "Three rising notes"),
             ("Your ship changes", "Two notes"),
             ("A player comes into view", "A blip, at most once a second"),
-        ))
+        )) + '<p class="cap">Click a tone to hear it.</p>' + sound_key()
     return head
 
 
