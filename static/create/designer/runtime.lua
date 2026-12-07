@@ -84,14 +84,14 @@ function M.load(name)
   local counters = {}   -- id -> { value, running, acc }
   local boxes = {}      -- id -> { x, y } centre last drawn on the HUD, for bursts at an element
   local handlers = {}   -- moment -> { fn, ... } from design.on
-  local rate = { burst = { 0, 0 }, sound = { 0, 0 }, music = { 0, 0 } }
+  local rate = { burst = {}, sound = {}, music = {} }
 
+  -- At most `cap` starts in any one second (a sliding window, as the client counts).
   local function allow(kind, cap)
     local r = rate[kind]
-    local second = math.floor(now)
-    if r[1] ~= second then r[1] = second; r[2] = 0 end
-    if r[2] >= cap then return false end
-    r[2] = r[2] + 1
+    while r[1] and now - r[1] >= 1 do table.remove(r, 1) end
+    if #r >= cap then return false end
+    table.insert(r, now)
     return true
   end
 
@@ -149,8 +149,10 @@ function M.load(name)
 
   local function passes(cond, ev)
     if not cond then return true end
-    if cond.streak_at_least and stats.streak < cond.streak_at_least then return false end
-    if cond.streak_is and stats.streak ~= cond.streak_is then return false end
+    -- On a death, the streak that just ended.
+    local streak = (ev and ev.ended_streak) or stats.streak
+    if cond.streak_at_least and streak < cond.streak_at_least then return false end
+    if cond.streak_is and streak ~= cond.streak_is then return false end
     if cond.contains then
       local text = ev and ev.text
       if type(text) ~= 'string' or not string.find(string.lower(text), string.lower(cond.contains), 1, true) then return false end
@@ -193,7 +195,7 @@ function M.load(name)
       end
     elseif type(where) == 'string' and string.sub(where, 1, 8) == 'element:' then
       local b = boxes[string.sub(where, 9)]
-      if b then return 'hud', b.x, b.y end
+      if b then return b.layer, b.x, b.y end
     elseif type(where) == 'table' then
       return where.layer or 'hud', where.x or where[1], where.y or where[2]
     end
@@ -246,6 +248,7 @@ function M.load(name)
       stats.kills = stats.kills + 1
       stats.streak = stats.streak + 1
     elseif moment == 'death' then
+      ev.ended_streak = stats.streak
       stats.deaths = stats.deaths + 1
       stats.streak = 0
     end
@@ -290,7 +293,7 @@ function M.load(name)
     for id, c in pairs(counters) do
       if c.running then
         local cs = counterSpec[id]
-        local every = cs.every or 1
+        local every = math.max(cs.every or 1, 0.05)
         c.acc = c.acc + dt
         while c.running and c.acc >= every do
           c.acc = c.acc - every
@@ -342,6 +345,7 @@ function M.load(name)
     for _, st in ipairs(e.states or {}) do
       if passes(st.test, nil) then for k, v in pairs(st.opts or {}) do o[k] = v end end
     end
+    local fillOpt = o.fill
     o.fill = nil
     if keyName then o.key = keyName end
     if hiding then
@@ -349,7 +353,7 @@ function M.load(name)
       o.ease = e.fade or o.ease
       o.from = nil
     end
-    return o
+    return o, fillOpt
   end
 
   local function drawLayer(ctx, layer)
@@ -375,7 +379,7 @@ function M.load(name)
         for _, c in ipairs(children[e.id] or {}) do one(c, x, y, fx, fy, vars, hiding, gen, streak) end
         return
       end
-      local opts = optsFor(e, keyName, hiding)
+      local opts, fillOpt = optsFor(e, keyName, hiding)
       if layer ~= 'hud' and e.follow == 'me' then
         me = me or meNow()
         if not me then return end
@@ -390,18 +394,18 @@ function M.load(name)
           lh = ih and math.floor(ih / 6) * (opts.scale or 1) or 16
         elseif lh == 0 then lh = 16 end
         ctx.text(x, y - fy * lh, fill(field(e, 'text') or '', vars, streak), opts)
-        boxes[e.id] = { x = x, y = y - fy * lh + lh / 2 }
+        boxes[e.id] = { x = x, y = y - fy * lh + lh / 2, layer = layer }
       elseif kind == 'image' then
         ctx.image(field(e, 'asset'), left, top, w > 0 and w or nil, h > 0 and h or nil, opts)
-        boxes[e.id] = { x = left + w / 2, y = top + h / 2 }
+        boxes[e.id] = { x = left + w / 2, y = top + h / 2, layer = layer }
       elseif kind == 'rect' then
-        opts.fill = (e.opts and e.opts.fill) or nil
+        opts.fill = fillOpt or nil
         ctx.rect(left, top, w, h, opts)
-        boxes[e.id] = { x = left + w / 2, y = top + h / 2 }
+        boxes[e.id] = { x = left + w / 2, y = top + h / 2, layer = layer }
       elseif kind == 'panel' then
         opts.title = field(e, 'title')
         ctx.panel(left, top, w, h, opts)
-        boxes[e.id] = { x = left + w / 2, y = top + h / 2 }
+        boxes[e.id] = { x = left + w / 2, y = top + h / 2, layer = layer }
       elseif kind == 'line' then
         ctx.line(x, y, baseX + (field(e, 'x2') or 0), baseY + (field(e, 'y2') or 0), opts)
       end

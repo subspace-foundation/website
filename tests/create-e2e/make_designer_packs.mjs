@@ -55,6 +55,7 @@ const PACKS = {
         { id: "clock", kind: "text", layer: "hud", anchor: "top-right", x: -4, y: 4, text: "{counter.round:clock}",
           states: [{ test: { counter: "round", below: 2 }, opts: { color: "#ff4040" } }] },
         { id: "over", kind: "text", layer: "hud", anchor: "center", x: 0, y: 0, text: "TIME {vars.who}", visible: "shown" },
+        { id: "meter", kind: "rect", layer: "hud", anchor: "bottom-left", x: 0, y: 0, w: 50, h: 10, opts: { fill: true } },
       ],
       counters: [{ id: "round", from: 3, step: -1, every: 1, stop_at: 0 }],
       rules: [
@@ -62,6 +63,7 @@ const PACKS = {
         { id: "streak", when: "streak", cond: { streak_at_least: 2 }, actions: [
           { act: "show", target: "banner" }, { act: "sound", asset: "sounds/streak.wav", volume: 0.5 }] },
         { id: "end", when: "counter.round.end", actions: [{ act: "show", target: "over", vars: { who: "up" } }] },
+        { id: "ended", when: "death", cond: { streak_at_least: 2 }, actions: [{ act: "sound", asset: "sounds/ended.wav" }] },
         { id: "hi", when: "chat.arena", cond: { contains: "gg" }, actions: [{ act: "sound", asset: "sounds/gg.wav" }] },
       ],
     }),
@@ -70,8 +72,13 @@ const PACKS = {
   at(0.7, function() print('counter ' .. design.counter('round')) end)
   at(1.0, function() design.fire('kill', { killer = { pid = 1 }, killed = { pid = 0 } }) end)
   at(1.1, function() design.on_chat({ kind = 'arena', from = 'Rival', text = 'GG all' }) end)
-  at(1.2, function() design.set('kills', 'opts.color', '#00ff00') end)`),
-    sounds: ["sounds/streak.wav", "sounds/gg.wav"],
+  at(1.2, function() design.set('meter', 'opts.fill', false) end)`),
+    sounds: ["sounds/streak.wav", "sounds/gg.wav", "sounds/ended.wav"],
+  },
+  // A rule that would play 20 sounds a second: the runtime keeps to the client's 8 a second.
+  caps: {
+    design: design({ rules: [{ id: "spam", when: "every.0.05", actions: [{ act: "sound", asset: "sounds/gg.wav" }] }] }),
+    sounds: ["sounds/gg.wav"],
   },
   // A big design stays inside the client's per-hook limits.
   budget: {

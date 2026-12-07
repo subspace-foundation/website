@@ -69,12 +69,22 @@ class DesignerRuntime(unittest.TestCase):
         # Dying resets the streak and counts a death; the banner fading out keeps its title.
         self.assertTrue(any('"K 2 S 0 D 1"' in h and '"DOUBLE KILL"' in h for h in hud), text)
         self.assertRegex(text, r"plays sounds/gg\.wav")  # chat.arena with 'gg', any case
+        self.assertIn("plays sounds/ended.wav", text)  # a death rule sees the streak that ended
+        self.assertIn("rect(0, 758, 50, 10, {fill = true})", hud[0])
+        self.assertIn("rect(0, 758, 50, 10)", hud[-1])  # design.set('meter', 'opts.fill', false)
         # The banner's life ends; the round counter reaches 0:00 and its end shows 'over' with vars.
         last = hud[-1]
         self.assertNotIn("DOUBLE KILL", last)
         self.assertIn('"0:00"', last)
         self.assertIn('text(512, 376, "TIME up", {align = "center"})', last)
         self.assertEqual(len(re.findall(r"plays sounds/streak\.wav", text)), 1)
+
+    def test_sounds_keep_to_the_clients_rate(self):
+        text = self.run_pack("caps", "--duration", "3")
+        times = [float(t) for t in re.findall(r"\[\s*([\d.]+)s\] plays sounds/gg\.wav", text)]
+        self.assertGreater(len(times), 16)
+        for i, t in enumerate(times):  # never 9 starts inside one second
+            self.assertLessEqual(sum(1 for u in times[i:] if u - t < 0.95), 8, times)
 
     def test_a_big_design_stays_inside_the_limits(self):
         text = self.run_pack("budget", "--duration", "1")
