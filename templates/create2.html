@@ -1,0 +1,79 @@
+<link rel="stylesheet" href="/static/create/create2.css">
+<div class="wrap c2">
+<p class="c2-crumbs"><a class="link" href="/create/">Create</a> / <span id="crumb">Pack creator</span></p>
+<noscript><p class="lede">The pack creator runs entirely in your browser, so it needs JavaScript. Nothing you open
+or make is uploaded. Without JavaScript you can still read the <a class="link" href="/docs/">docs</a> and
+download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
+
+<section id="start" class="c2-start" hidden>
+  <div class="page-head">
+    <h1 class="h1">Pack creator</h1>
+    <p class="lede">Make what your zone's players see and hear: HUD, effects, ship skins, name effects,
+    panels and sounds. Open any pack to see what's in it and make your own version. Everything stays in
+    your browser: nothing is uploaded.</p>
+  </div>
+  <div class="c2-cols">
+    <section class="c2-col" aria-labelledby="h-make">
+      <h2 id="h-make">Make something</h2>
+      <p class="muted">Each recipe asks a few questions, shows the result running, and leaves you a normal
+      design you can change.</p>
+      <ul id="recipes" class="c2-rows"></ul>
+      <p id="no-recipes" class="c2-note">Recipes arrive here as they're built. The HUD timer comes first.</p>
+    </section>
+    <section class="c2-col" aria-labelledby="h-open">
+      <h2 id="h-open">Open a pack</h2>
+      <p class="muted">Any pack zip, yours or someone else's. Packs made here open as designs; packs written
+      in Lua open with their files, and you can add a design on top.</p>
+      <div id="drop" class="c2-drop">
+        <p><strong>Drop a pack .zip here</strong></p>
+        <p class="muted">or</p>
+        <label class="btn btn-secondary">Choose a file<input id="file" type="file" accept=".zip,application/zip" hidden></label>
+      </div>
+      <p id="open-msg" class="c2-msg" role="status"></p>
+      <h3 class="c2-sub">In this browser</h3>
+      <ul id="kept" class="c2-rows"></ul>
+      <p id="no-kept" class="c2-note">Packs you open are kept here, in this browser only.</p>
+    </section>
+    <section class="c2-col" aria-labelledby="h-gallery">
+      <h2 id="h-gallery">Gallery</h2>
+      <p class="muted">The packs on this site. Open one to see how it's made and change it: you get a copy
+      with your own pack id.</p>
+      <ul id="gallery" class="c2-gallery"></ul>
+    </section>
+  </div>
+</section>
+
+<section id="report" class="c2-report-page" hidden>
+  <div class="page-head">
+    <h1 class="h1" id="r-title"></h1>
+    <p class="lede" id="r-sub"></p>
+  </div>
+  <div class="c2-report">
+    <div class="c2-report-head">
+      <p><strong>What's in it</strong> <span id="r-summary" class="muted"></span></p>
+      <div class="c2-actions">
+        <button type="button" id="r-ontop" class="btn btn-secondary" hidden>Add a design on top</button>
+        <button type="button" id="r-download" class="btn btn-primary">Download</button>
+      </div>
+    </div>
+    <div class="c2-report-cols">
+      <section>
+        <h3 class="c2-sub">Checks</h3>
+        <ul id="r-checks" class="c2-checks"></ul>
+      </section>
+      <section>
+        <h3 class="c2-sub">How it opens</h3>
+        <div id="r-how"></div>
+        <div class="c2-own">
+          <label for="r-id">Pack id when you download</label>
+          <input id="r-id" maxlength="64" autocomplete="off" spellcheck="false">
+          <p id="r-id-msg" class="c2-msg"></p>
+          <p id="r-licence" class="c2-licence"></p>
+        </div>
+      </section>
+    </div>
+  </div>
+  <p><button type="button" id="back" class="btn btn-secondary">Back to the start</button></p>
+</section>
+</div>
+<script type="module" src="/static/create/start.js"></script>

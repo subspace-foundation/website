@@ -6,9 +6,11 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
 import { designerFiles, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB } from "../../static/create/design.js";
+import { addDesignOnTop } from "../../static/create/open.js";
 
 const out = process.argv[2];
 if (!out) { console.error("usage: make_designer_packs.mjs <out-dir>"); process.exit(2); }
+const enc = new TextEncoder();
 const runtime = await readFile(new URL("../../static/create/designer/runtime.lua", import.meta.url), "utf8");
 
 const meta = (id) => ({
@@ -80,6 +82,14 @@ const PACKS = {
     design: design({ rules: [{ id: "spam", when: "every.0.05", actions: [{ act: "sound", asset: "sounds/gg.wav" }] }] }),
     sounds: ["sounds/gg.wav"],
   },
+  // A Lua pack of someone else's with a design added on top: both draw.
+  ontop: {
+    files: addDesignOnTop(
+      [{ path: "scripts/main.lua", data: enc.encode("function on_draw_hud(ui)\n  ui.text(10, 700, 'own hud', {})\nend\n") }],
+      runtime,
+      design({ elements: [{ id: "added", kind: "text", layer: "hud", anchor: "top", x: 0, y: 40, text: "added" }] }),
+    ),
+  },
   // A big design stays inside the client's per-hook limits.
   budget: {
     design: design({
@@ -101,9 +111,8 @@ function silence() {
 
 await mkdir(out, { recursive: true });
 const summary = {};
-const enc = new TextEncoder();
 for (const [name, p] of Object.entries(PACKS)) {
-  const files = designerFiles(p.design, runtime, p.main ?? null);
+  const files = p.files ?? designerFiles(p.design, runtime, p.main ?? null);
   if (p.main) files.push({ path: "scripts/main.lua", data: enc.encode(p.main) });
   for (const s of p.sounds || []) files.push({ path: s, data: silence() });
   const r = await buildPack({ meta: meta(name), files });

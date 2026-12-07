@@ -86,6 +86,13 @@ class DesignerRuntime(unittest.TestCase):
         for i, t in enumerate(times):  # never 9 starts inside one second
             self.assertLessEqual(sum(1 for u in times[i:] if u - t < 0.95), 8, times)
 
+    def test_a_design_on_top_keeps_the_packs_own_hooks(self):
+        text = self.run_pack("ontop", "--duration", "1")
+        hud = self.lines(text, "on_draw_hud")[0]
+        self.assertIn('text(10, 700, "own hud"', hud)  # the pack's own hook, first
+        self.assertIn('text(512, 40, "added", {align = "center"})', hud)  # then the design's
+        self.assertLess(hud.index("own hud"), hud.index('"added"'))
+
     def test_a_big_design_stays_inside_the_limits(self):
         text = self.run_pack("budget", "--duration", "1")
         hud = self.lines(text, "on_draw_hud")[0]

@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.0.0. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.1.0. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -15,11 +15,14 @@
 --   design.counter(id)           a counter's value
 --   design.on_draw_hud(ui) ...   the design's own hooks, to call from yours if you define one
 --
+-- On top of a pack that has its own hooks, install({ beside = true }) at the end of main.lua
+-- keeps them and runs the design's hooks after each.
+--
 -- The runtime keeps to the client's caps by itself: it skips a burst or a sound that would pass
 -- 8 a second and music changes past 2 a second, and stops drawing short of 1000 calls and 256
 -- keyed shapes a hook, so a design never stops the pack with a limit error.
 
-local M = { version = '1.0.0' }
+local M = { version = '1.1.0' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -480,8 +483,22 @@ function M.load(name)
 
   local HOOKS = { 'on_load', 'on_arena_enter', 'on_arena_leave', 'on_tick', 'on_kill', 'on_chat', 'on_goal',
     'on_flag_victory', 'on_ui_event', 'on_draw_hud', 'on_draw_world', 'on_draw_under' }
-  function D.install()
-    for _, h in ipairs(HOOKS) do _G[h] = D[h] end
+  -- install() makes the design's hooks the pack's. install({ beside = true }) keeps hooks the
+  -- pack's own Lua already defined and runs the design's after each: a design on top of a pack.
+  function D.install(opts)
+    local beside = opts and opts.beside
+    for _, h in ipairs(HOOKS) do
+      local own = beside and _G[h]
+      if type(own) == 'function' then
+        local mine = D[h]
+        _G[h] = function(...)
+          own(...)
+          mine(...)
+        end
+      else
+        _G[h] = D[h]
+      end
+    end
   end
 
   return D

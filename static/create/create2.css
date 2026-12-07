@@ -1,0 +1,81 @@
+/* The pack creator (/create/2/): Start (three columns) and the opened-pack report.
+   Uses the site's tokens (site.css); nothing here is inline. */
+
+.c2 { padding-bottom: 64px; }
+.c2-crumbs { color: var(--muted); font-size: 14px; padding-top: 24px; }
+.c2 .page-head { padding: 12px 0 24px; }
+.c2 .lede { max-width: 64ch; font-size: 17px; }
+
+.c2-cols {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l);
+}
+.c2-col { padding: 24px; min-width: 0; }
+.c2-col + .c2-col { border-left: 1px solid var(--line); }
+.c2-col h2 { font: 600 22px/1.2 var(--display); margin: 0 0 8px; }
+.c2-col > p.muted { margin: 0 0 16px; line-height: 1.5; }
+.muted { color: var(--muted); }
+
+.c2-sub {
+  font: 600 12px/1 var(--text); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted); margin: 24px 0 8px;
+}
+.c2-note { color: var(--faint); font-size: 14px; line-height: 1.5; }
+.c2-msg { min-height: 1.4em; font-size: 14px; color: var(--muted); }
+.c2-msg.err { color: var(--err); }
+
+.c2-rows { list-style: none; margin: 0; padding: 0; }
+.c2-rows li {
+  display: flex; gap: 12px; align-items: center; justify-content: space-between;
+  padding: 10px 0; border-top: 1px solid var(--line);
+}
+.c2-row-main { min-width: 0; overflow-wrap: anywhere; }
+.c2-row-acts { display: flex; gap: 6px; flex: none; }
+
+.c2-drop {
+  border: 1px dashed var(--line-2); border-radius: var(--r-l); background: var(--ground);
+  padding: 28px 16px; text-align: center;
+}
+.c2-drop p { margin: 0 0 10px; }
+.c2-drop.over { border-color: var(--signal); background: var(--signal-dim); }
+
+.c2-gallery { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.c2-card { border: 1px solid var(--line); border-radius: var(--r-l); background: var(--ground); padding: 14px; }
+.c2-card h3 { font: 600 16px/1.3 var(--text); margin: 0 0 4px; }
+.c2-card p { margin: 0 0 10px; font-size: 14px; line-height: 1.45; }
+.c2-card p.muted { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.c2-meta { color: var(--faint); overflow-wrap: anywhere; }
+
+.c2-report-page > p:last-child { margin-top: 20px; }
+.c2-report { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); }
+.c2-report-head {
+  display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  padding: 16px 20px; border-bottom: 1px solid var(--line);
+}
+.c2-report-head p { margin: 0; }
+.c2-actions { display: flex; gap: 8px; }
+.c2-report-cols { display: grid; grid-template-columns: 1fr 1fr; }
+.c2-report-cols > section { padding: 4px 20px 20px; min-width: 0; }
+.c2-report-cols > section + section { border-left: 1px solid var(--line); }
+.c2-report-cols p { line-height: 1.55; }
+
+.c2-checks { list-style: none; margin: 0; padding: 0; }
+.c2-checks li { display: flex; gap: 16px; padding: 8px 0; line-height: 1.45; }
+.c2-verdict { flex: none; width: 3.2em; font-weight: 600; }
+.c2-checks .pass .c2-verdict { color: var(--ok); }
+.c2-checks .fail .c2-verdict { color: var(--err); }
+.c2-checks li.c2-note { display: block; }
+
+.c2-own { margin-top: 20px; }
+.c2-own label { display: block; font-weight: 600; margin-bottom: 6px; }
+.c2-own input {
+  width: 100%; max-width: 28em; font: 15px var(--mono); color: var(--ink); background: var(--ground);
+  border: 1px solid var(--line-2); border-radius: var(--r); padding: 8px 10px;
+}
+.c2-licence { border-left: 2px solid var(--line-2); padding-left: 12px; color: var(--muted); }
+.c2-licence:empty { display: none; }
+
+@media (max-width: 900px) {
+  .c2-cols, .c2-report-cols { grid-template-columns: 1fr; }
+  .c2-col + .c2-col, .c2-report-cols > section + section { border-left: 0; border-top: 1px solid var(--line); }
+}

@@ -43,7 +43,13 @@ refuses with a line number if someone has put code in it. `static/create/designe
 (MIT, versioned) is copied into the pack as `scripts/designer/runtime.lua` and draws that table
 with the client's Lua API 2; the pack's own `scripts/main.lua` connects the two with two lines
 marked `-- designer`, so authors can keep writing their own Lua around a design.
-`tests/create/design.test.mjs` tests the format; `tests/create-e2e/make_designer_packs.mjs` and
+Pack creator 2's Start page is built at `/create/2/`, linked from nowhere until the designer is
+ready. It opens any pack zip: `unzip.js` (stored and deflated entries), `toml.js` (the manifest),
+and `open.js`, which checks a pack as the client would and says how it opens (as a design, or as
+files and Lua, with "add a design on top"). It also writes a pack back out, byte for byte when
+nothing changed, otherwise keeping the author's manifest. `store.js` keeps opened packs in
+IndexedDB; `start.js` is the page, and the gallery is `/packs/packs.json`.
+`tests/create/design.test.mjs` tests the format, `tests/create/open.test.mjs` the opening; `tests/create-e2e/make_designer_packs.mjs` and
 `test_designer_runtime.py` run designer packs in `oss-pack run` and check what they draw, play
 and print.
 
