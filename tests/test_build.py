@@ -521,8 +521,19 @@ class Build(unittest.TestCase):
             srcs = __import__("re").findall(r'<script[^>]*src="([^"]+)"', text)
             want = ["/static/site.js"] + (["/static/create/page.js"] if page.parent.name == "create" else []) \
                 + (["/static/download.js"] if page.parent.name == "download" else []) \
-                + (["/static/map/page.js"] if page.parent.name == "map" else [])
+                + (["/static/map/page.js"] if page.parent.name == "map" else []) \
+                + (["/static/create/start.js"] if page.parent.relative_to(self.out).as_posix() == "create/2" else [])
             self.assertEqual(srcs, want, page.name)
+
+    def test_pack_creator_2_is_built_but_not_linked(self):
+        # Built at /create/2/ while it is made; it replaces /create/ when the designer is ready.
+        self.run_build()
+        page = (self.out / "create/2/index.html").read_text()
+        self.assertIn('id="start"', page)
+        self.assertIn("needs JavaScript", page)
+        for other in self.out.rglob("*.html"):
+            if other.parent.relative_to(self.out).as_posix() != "create/2":
+                self.assertNotIn('href="/create/2/', other.read_text(), other)
 
     def test_css_assets_are_local_and_present(self):
         # fonts and pictures named in the stylesheet are the site's own files (CSP font-src/img-src 'self')

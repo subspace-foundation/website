@@ -1,0 +1,281 @@
+// Opening any pack zip in the pack creator: read it, check it the way the client would, and say
+// what it holds and how it opens (as a design, or as files and Lua). Also adding a design on top
+// of a Lua pack, and writing an opened pack back out with its own manifest kept. No DOM here.
+
+import { centralDirectory, readEntry } from "./unzip.js";
+import { readToml } from "./toml.js";
+import { writeZip, byteOrder } from "./zip.js";
+import { sha256Hex } from "./core.js";
+import { fieldProblems, pathProblem, sheetProblems, tomlString, LIMITS } from "./manifest.js";
+import { readWave } from "./sounds.js";
+import { readDesign, writeDesign, DESIGN_PATH, RUNTIME_PATH, MAIN_PATH, DESIGN_FORMAT, RUNTIME_VERSION } from "./design.js";
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+export const API_VERSIONS = [1, 2]; // what the current client accepts (pack-format 0.3)
+
+/** The lines "add a design on top" puts at the end of a pack's main.lua, each marked. */
+export const ON_TOP_LINES = [
+  "-- The pack creator's design, drawn beside this file's own hooks.  -- designer",
+  "local design = require('designer.runtime').load('designer.design')  -- designer",
+  "design.install({ beside = true })  -- designer",
+];
+
+export const BLANK_DESIGN = Object.freeze({ format: DESIGN_FORMAT, runtime: RUNTIME_VERSION, elements: [], counters: [], rules: [] });
+
+function kib(n) {
+  return n < 1024 ? `${n} bytes` : `${Math.round(n / 1024)} KiB`;
+}
+
+// The client's archive rules (pack-format "Archive checks"), in its order and words.
+const MAX_FILES = 256;
+const OGG = /^sounds\/.+\.ogg$/;
+
+/**
+ * The client's problem with where an archive path sits and its type (its characters are
+ * checked before), or null. A directory only has to sit under scripts/, assets/ or sounds/.
+ */
+function archivePathProblem(name, isDir) {
+  if (isDir) {
+    return ["scripts", "assets", "sounds"].includes(name.split("/")[0]) ? null
+      : `${name} is outside manifest.toml, scripts/, assets/ and sounds/.`;
+  }
+  const p = pathProblem(name);
+  if (!p || (p.code === "file_type" && OGG.test(name))) return null; // Ogg is checked with the manifest (API 2)
+  return p.message;
+}
+
+/** The archive checks the client makes before it reads the manifest: { ok, message, files }. */
+async function archive(u8) {
+  const fail = (message) => ({ ok: false, message });
+  if (u8.length > LIMITS.zip) return fail(`The pack is ${u8.length} bytes; packs may be at most 4 MiB (4194304 bytes).`);
+  const entries = centralDirectory(u8);
+  if (!entries) return fail("The pack is not a readable zip archive.");
+  const count = entries.filter((e) => !e.dir).length;
+  if (count > MAX_FILES) return fail(`The pack has ${count} files; packs may have at most 256.`);
+  const seen = new Set();
+  for (const e of entries) {
+    if ((e.method !== 0 && e.method !== 8) || e.flags & 1)
+      return fail(`${e.name} is encrypted or uses a compression method other than stored or deflate.`);
+    if (((e.external >>> 16) & 0xf000) === 0xa000) return fail(`${e.name} is a symbolic link; packs may not contain links.`);
+    const path = e.dir ? e.name.slice(0, -1) : e.name;
+    const valid = /^[a-z0-9._-]+(\/[a-z0-9._-]+)*$/.test(path) && path.split("/").every((c) => c !== "." && c !== "..")
+      && new TextEncoder().encode(path).length <= LIMITS.path;
+    if (!valid) return fail(`${e.name} is not a valid pack path: use relative paths with "/" and only lowercase letters, digits, ".", "_" and "-".`);
+    if (seen.has(e.name)) return fail(`${e.name} appears more than once in the pack.`);
+    seen.add(e.name);
+    const problem = archivePathProblem(e.name, e.dir);
+    if (problem) return fail(problem);
+    if (!e.dir && e.name.startsWith("scripts/") && e.size > LIMITS.script)
+      return fail(`${e.name} is ${e.size} bytes; scripts may be at most 256 KiB (262144 bytes).`);
+  }
+  const unpacked = entries.filter((e) => !e.dir).reduce((n, e) => n + e.size, 0);
+  if (unpacked > LIMITS.unpacked)
+    return fail(`The pack unpacks to ${unpacked} bytes; packs may unpack to at most 16 MiB (16777216 bytes).`);
+  if (!entries.some((e) => e.name === "manifest.toml")) return fail("The pack has no manifest.toml at its root.");
+  const files = [];
+  let manifest = null;
+  for (const e of entries.filter((x) => !x.dir)) {
+    const data = await readEntry(u8, e);
+    if (!data) return fail(`${e.name} is damaged: its contents do not match the zip directory.`);
+    if (e.name === "manifest.toml") manifest = data;
+    else files.push({ path: e.name, data });
+  }
+  return { ok: true, files, manifest, unpacked };
+}
+
+/**
+ * Reads a pack zip. When the client would refuse it before reading its manifest (not a zip, too
+ * big, a bad path, a damaged entry, no manifest, a manifest that isn't TOML) it returns
+ * { ok: false, message } with the client's own words. Otherwise a report: { ok, checks:
+ * [{ ok, text }], meta, manifest, manifestText, files, sheets, size, unpacked, kind: "design" |
+ * "lua" | "files", design, designProblem, mainLines, mainIsText, sounds }. `ok` says whether the client
+ * would load it; each failed check says why in the client's words.
+ */
+export async function openPack(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const a = await archive(u8);
+  if (!a.ok) return a;
+  let manifestText;
+  try { manifestText = new TextDecoder("utf-8", { fatal: true }).decode(a.manifest); }
+  catch { return { ok: false, message: "manifest.toml is not valid TOML. It isn't UTF-8 text." }; }
+  const toml = readToml(manifestText);
+  if (!toml.ok) return { ok: false, message: `manifest.toml is not valid TOML. Line ${toml.line}: ${toml.message}.` };
+  const files = a.files;
+  const checks = [];
+  const check = (ok, text) => { checks.push({ ok, text }); return ok; };
+  const report = {
+    ok: false, checks, bytes: u8, size: u8.length, files, meta: null, manifest: toml.value, manifestText,
+    sheets: [], unpacked: a.unpacked, kind: "files", design: null, designProblem: null, mainLines: 0, mainIsText: true, sounds: [],
+  };
+  const m = toml.value;
+  const str = (v) => (typeof v === "string" ? v : "");
+  const meta = {
+    pack_id: str(m.pack_id), version: str(m.version), name: str(m.name), description: str(m.description),
+    authors: Array.isArray(m.authors) ? m.authors.filter((x) => typeof x === "string") : [],
+    license: str(m.license), homepage: str(m.homepage), api_version: m.api_version, cosmetic: m.cosmetic === true,
+    entry: typeof m.entry === "string" ? m.entry : null,
+  };
+  report.meta = meta;
+
+  // The manifest's fields.
+  const fieldText = fieldProblems(meta).map((p) => p.message);
+  if (m.api_version === undefined) fieldText.push('manifest.toml is missing the required field "api_version".');
+  else if (!Number.isInteger(m.api_version)) fieldText.push("api_version must be a whole number.");
+  else if (!API_VERSIONS.includes(m.api_version))
+    fieldText.push(`This pack needs script API ${m.api_version}, but this client supports API ${Math.max(...API_VERSIONS)}.`);
+  if (m.entry !== undefined && (typeof m.entry !== "string" || !/^scripts\/.+\.lua$/.test(m.entry) || pathProblem(m.entry)))
+    fieldText.push(`entry "${m.entry}" must be a .lua file under scripts/.`);
+  check(!fieldText.length, fieldText.length ? fieldText.join(" ") : "Manifest: every field within the pack format");
+
+  // [files]: every file listed, every listed file there, every hash right; Ogg needs API 2.
+  const listed = m.files && typeof m.files === "object" && !Array.isArray(m.files) ? m.files : null;
+  const hashText = [];
+  for (const f of files) {
+    if (OGG.test(f.path) && !(Number(m.api_version) >= 2)) hashText.push(`${f.path} is Ogg Vorbis audio, which needs api_version 2 or later.`);
+  }
+  if (!listed) hashText.push(m.files === undefined ? "manifest.toml has no [files] table; run the pack tool to fill it." : "files must be a table.");
+  else {
+    for (const [p, h] of Object.entries(listed)) {
+      if (pathProblem(p) && !OGG.test(p)) hashText.push(`[files] lists "${p}", which is not a valid pack path.`);
+      else if (typeof h !== "string" || !/^[0-9a-f]{64}$/.test(h)) hashText.push(`[files] entry "${p}" must be a 64-character lowercase SHA-256.`);
+    }
+    for (const f of files) {
+      const want = listed[f.path];
+      if (want === undefined) hashText.push(`${f.path} is in the pack but not listed in [files].`);
+      else if (typeof want === "string" && /^[0-9a-f]{64}$/.test(want) && (await sha256Hex(f.data)) !== want)
+        hashText.push(`${f.path} does not match its hash in [files].`);
+    }
+    for (const p of Object.keys(listed)) if (!files.some((f) => f.path === p)) hashText.push(`${p} is listed in [files] but missing from the pack.`);
+  }
+  if (meta.entry && !files.some((f) => f.path === meta.entry)) hashText.push(`${meta.entry} is listed as entry but missing from the pack.`);
+  check(!hashText.length, hashText.length ? hashText.join(" ") : "Files and their SHA-256 match [files]");
+
+  // Sizes and counts (the client refused anything over them above; this says how close it is).
+  check(true, `Limits: ${kib(u8.length)} of 4 MiB, ${files.length + 1} of ${LIMITS.files} files`);
+
+  // Ship sheets.
+  const sheets = Array.isArray(m.ship_sheet) ? m.ship_sheet : [];
+  report.sheets = sheets.map((s) => ({ id: s.id, asset: s.asset }));
+  if (sheets.length) {
+    const p = sheetProblems(report.sheets, files.map((f) => f.path)).map((x) => x.message);
+    check(!p.length, p.length ? p.join(" ") : `Ship sheets: ${sheets.length}, each a PNG in the pack`);
+  }
+
+  // Sounds, as the client's decoder reads them.
+  for (const f of files) {
+    if (!/\.(wav|wa2)$/.test(f.path)) continue;
+    const w = readWave(f.data);
+    report.sounds.push({ path: f.path, ok: w.ok, message: w.ok ? "" : w.message, seconds: w.ok ? w.seconds : 0 });
+  }
+  if (report.sounds.length) {
+    const bad = report.sounds.filter((s) => !s.ok);
+    check(!bad.length, bad.length ? bad.map((s) => `${s.path}: ${s.message}`).join(" ")
+      : `Sounds: ${report.sounds.length} WAV, all within the sound limits`);
+  }
+
+  report.ok = checks.every((c) => c.ok);
+
+  // How it opens (not a client check: a pack with a broken design still loads and runs).
+  const main = files.find((f) => f.path === MAIN_PATH);
+  report.mainLines = main ? dec.decode(main.data).split("\n").length : 0;
+  report.mainIsText = !main || utf8(main.data);
+  const designFile = files.find((f) => f.path === DESIGN_PATH);
+  if (designFile) {
+    const d = readDesign(dec.decode(designFile.data));
+    if (d.ok) { report.design = d.design; report.kind = "design"; }
+    else report.designProblem = `${DESIGN_PATH} line ${d.line}: ${d.message}`;
+  }
+  if (report.kind !== "design" && files.some((f) => f.path.startsWith("scripts/"))) report.kind = "lua";
+  return report;
+}
+
+/** A pack id of your own for someone else's pack: `<prefix>.<the last part of theirs>`. */
+export function ownPackId(packId, prefix = "myzone") {
+  const tail = String(packId || "pack").split(".").pop() || "pack";
+  return `${prefix}.${tail}`.slice(0, 64);
+}
+
+/**
+ * The files with a design added on top: scripts/designer/ (the design and the runtime) and the
+ * ON_TOP_LINES at the end of main.lua, or a new main.lua when there is none. A pack that
+ * already has a design is returned unchanged.
+ */
+function utf8(bytes) {
+  try { new TextDecoder("utf-8", { fatal: true }).decode(bytes); return true; } catch { return false; }
+}
+
+export function addDesignOnTop(files, runtimeText, design = BLANK_DESIGN) {
+  if (files.some((f) => f.path === DESIGN_PATH)) return files;
+  const out = files.filter((f) => f.path !== RUNTIME_PATH);
+  const main = out.find((f) => f.path === MAIN_PATH);
+  const tail = ON_TOP_LINES.join("\n") + "\n";
+  let mainText = tail;
+  if (main) {
+    let text;
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(main.data); }
+    catch { throw new Error(`${MAIN_PATH} isn't UTF-8 text, so a design can't be added to it.`); }
+    const lines = text.replace(/\n*$/, "").split("\n");
+    // A chunk may end with a top-level return, perhaps over several lines ("return {" ... "}"): the
+    // design's lines go before it, or Lua won't load the file. Top-level means at column 0.
+    const ret = lines.findLastIndex((l) => /^return\b/.test(l));
+    if (ret >= 0) {
+      lines.splice(ret, 0, ...ON_TOP_LINES, "");
+      mainText = lines.join("\n") + "\n";
+    } else {
+      mainText = lines.join("\n") + "\n\n" + tail;
+    }
+  }
+  return [
+    ...out.filter((f) => f.path !== MAIN_PATH),
+    { path: MAIN_PATH, data: enc.encode(mainText) },
+    { path: DESIGN_PATH, data: enc.encode(writeDesign(design)) },
+    { path: RUNTIME_PATH, data: enc.encode(runtimeText) },
+  ];
+}
+
+/**
+ * manifest.toml with top-level keys set (values are written as TOML: strings quoted, numbers
+ * as they are) and [files] written afresh from `hashes` ([[path, sha256], ...] in byte order).
+ * Every other line of the author's manifest is kept as it was.
+ */
+export function rewriteManifest(text, set, hashes) {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  // Drop the old [files] table: from its header to the next header (or the end).
+  const out = [];
+  let inFiles = false;
+  let firstHeader = -1;
+  for (const line of lines) {
+    const header = /^\s*\[/.test(line);
+    if (header) inFiles = /^\s*\[\s*files\s*\]\s*(#.*)?$/.test(line);
+    if (inFiles) continue;
+    if (header && firstHeader < 0) firstHeader = out.length;
+    out.push(line);
+  }
+  const top = firstHeader < 0 ? out.length : firstHeader;
+  const value = (v) => (typeof v === "string" ? tomlString(v) : String(v));
+  for (const [key, v] of Object.entries(set)) {
+    const re = new RegExp(`^\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=`);
+    const at = out.slice(0, top).findIndex((l) => re.test(l));
+    if (at >= 0) out[at] = `${key} = ${value(v)}`;
+    else out.splice(top, 0, `${key} = ${value(v)}`);
+  }
+  while (out.length && out[out.length - 1].trim() === "") out.pop();
+  out.push("", "[files]", ...hashes.map(([p, h]) => `${tomlString(p)} = "${h}"`), "");
+  return out.join("\n");
+}
+
+/**
+ * The opened pack as a zip to download. Unchanged (same files, nothing set), it is the very
+ * bytes that were opened. Otherwise the manifest keeps everything the author wrote, with
+ * `set` applied (pack_id, version, api_version...) and [files] hashed afresh.
+ */
+export async function packBytes(report, { files = report.files, set = {} } = {}) {
+  const same = files === report.files && Object.entries(set).every(([k, v]) => report.manifest?.[k] === v);
+  if (same) return report.bytes;
+  const sorted = [...files].sort((a, b) => byteOrder(a.path, b.path));
+  const hashes = [];
+  for (const f of sorted) hashes.push([f.path, await sha256Hex(f.data)]);
+  const manifest = rewriteManifest(report.manifestText, set, hashes);
+  return writeZip([{ path: "manifest.toml", data: enc.encode(manifest) }, ...sorted]);
+}
