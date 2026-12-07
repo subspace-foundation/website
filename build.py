@@ -363,7 +363,7 @@ def inline_md(text: str) -> str:
     return "".join(out)
 
 
-# Drawn previews (static/site.js THUMBS) for packs with no recording; any other pack gets one by what it holds.
+# Drawn previews (static/site.js THUMBS) for the pack lists; any other pack gets one by what it holds.
 PREVIEWS = {
     "example.arena-clock": "clock",
     "example.big-ship": "ship",
@@ -375,11 +375,44 @@ PREVIEWS = {
 
 
 # Pictures recorded in game, in static/shots/: <name>.jpg (16:9, the pack page) and <name>-thumb.jpg
-# (160x90, the lists), with the pack page's caption. They take the place of the drawn preview.
+# (160x90, the lists), with the pack page's caption.
 SHOTS = {
-    "example.voice-menu": ("voice-menu", "Recorded in game: the voice menu, opened with V; each letter picks the next step"),
     "example.kill-streak": ("kill-streak", "Recorded in game: the banner for a third kill in a row"),
 }
+
+
+# Packs with a demo (static/site.js SCENES): drawn the way the pack's own script or look file draws,
+# with the client's font and panel, timed as the script times it. The order is home's pack menu.
+DEMOS = {
+    "example.kill-streak": ("killstreak", "Drawn from the pack's script"),
+    "example.voice-menu": ("voicemenu", "Drawn from the pack's script"),
+    "example.arena-clock": ("clock", "Drawn from the pack's script"),
+    "example.big-ship": ("bigship", "The pack's own ship sheet, turning"),
+    "example.lighting": ("lighting", "Drawn from the pack's look file"),
+    "example.chimes": ("chimes", "Sound only: the pack's three tones"),
+}
+
+# Home's pack menu: one short line each, a hub's label rather than the manifest's sentence.
+MENU_LINES = {
+    "example.kill-streak": "A banner and a rising tone for kills in a row",
+    "example.voice-menu": "A menu of three clips the zone plays",
+    "example.arena-clock": "Time in the arena, players in view",
+    "example.big-ship": "A bigger hull in 56-pixel frames",
+    "example.lighting": "Shots, bombs and ships light the walls",
+    "example.chimes": "A tone on entry, ship change and contact",
+}
+
+SOUND_FILE = re.compile(r"^sounds/([A-Za-z0-9_-]{1,64}\.(?:wav|ogg))$")
+
+
+def sound_urls(p: Pack) -> dict[str, str]:
+    """The pack's sounds, copied next to its page so its demo can play them: name -> URL."""
+    out = {}
+    for path in p.sounds:
+        m = SOUND_FILE.match(path)
+        if m:
+            out[m.group(1).rsplit(".", 1)[0]] = f"{pack_url(p)}sounds/{m.group(1)}"
+    return out
 
 
 def stage_caption(p: Pack) -> str:
@@ -416,13 +449,9 @@ def sheet_asset(p: Pack) -> str:
     return next((a for a in p.sheet_assets if SHEET_EXT.search(a)), "")
 
 
-# Packs whose ship sheet is not shown as their preview (the drawn sketch stands in).
-NO_SHEET_PREVIEW = {"example.big-ship"}
-
-
 def sheet_url(p: Pack) -> str:
-    """Where that picture is copied, next to the pack's page, for its preview."""
-    a = "" if p.pack_id in NO_SHEET_PREVIEW else sheet_asset(p)
+    """Where that picture is copied, next to the pack's page, for its preview and demo."""
+    a = sheet_asset(p)
     return f"{pack_url(p)}sheet.{SHEET_EXT.search(a).group(1).lower()}" if a else ""
 
 
@@ -473,19 +502,65 @@ DOWNLOAD_ICON = ('<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8.5M
                  'stroke-linejoin="round"/></svg>')
 
 
+ARROW = ('<svg class="go" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8M6.5 2.5 10 6l-3.5 3.5" '
+         'fill="none" stroke="currentColor" stroke-width="1.5"/></svg>')
+SOUND_ICON = ('<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 5h2.5L8 2v10L4.5 9H2z" fill="currentColor"/>'
+              '<path d="M10 4.5c1 1.4 1 3.6 0 5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>')
+
+
+def menu_keys(packs: list[Pack]) -> dict[str, str]:
+    """A key letter per pack for home's menu: the first letter of its name not taken yet."""
+    taken, out = set(), {}
+    for p in packs:
+        letter = next((c for c in p.name.upper() if c.isalpha() and c not in taken), "")
+        taken.add(letter)
+        out[p.pack_id] = letter
+    return out
+
+
+def demo_attrs(p: Pack) -> str:
+    """The data a demo needs: its scene, the pack's sheet and sounds (copied next to its page)."""
+    scene, label = DEMOS[p.pack_id]
+    attrs = f'data-demo="{scene}" data-label="{esc(label)}"'
+    if sheet_url(p):
+        attrs += f' data-sheet="{esc(sheet_url(p))}"'
+    sounds = sound_urls(p)
+    if sounds:
+        attrs += f' data-sounds="{esc(json.dumps(sounds, separators=(",", ":")))}"'
+    return attrs
+
+
 def home_body(packs: list[Pack]) -> str:
+    """Home's pack menu: every pack as a lettered row; pointing at one plays its demo on the stage."""
+    order = list(DEMOS)
+    shown = sorted(packs, key=lambda p: (order.index(p.pack_id) if p.pack_id in order else len(order), p.name))
+    keys = menu_keys(shown)
+    rows = []
+    for p in shown:
+        demo = f" {demo_attrs(p)}" if p.pack_id in DEMOS else ""
+        line = MENU_LINES.get(p.pack_id, p.description)
+        rows.append(f'<li><a class="sel-row" href="{pack_url(p)}"{demo}><span class="kbd" aria-hidden="true">{esc(keys[p.pack_id])}</span>'
+                    f'<b>{esc(p.name)}</b><small>{esc(line)}</small>{ARROW}</a><div class="sel-thumb" hidden></div></li>')
+    first = next((p for p in shown if p.pack_id in SHOTS), None)
+    still = (f'<img class="sel-still" src="/static/shots/{SHOTS[first.pack_id][0]}.jpg" width="1280" height="720" alt="">'
+             if first else "")
     n = plural(len(packs), "pack")
-    return f"""<section class="front wrap" aria-labelledby="inhub">
-  <div class="front-bar">
-    <h2 class="h2" id="inhub">Packs</h2>
-    <form class="search front-search" role="search" action="/packs/" method="get">
-      {SEARCH_ICON}
-      <label class="sr-only" for="fq">Search packs</label>
-      <input id="fq" name="q" type="search" placeholder="Search {n}" autocomplete="off" spellcheck="false">
-    </form>
-    <p class="head-end"><a class="arrow-link" href="/packs/">All {n} <span aria-hidden="true">→</span></a></p>
+    return f"""<section class="select wrap" aria-labelledby="inhub">
+  <div class="select-grid">
+    <div>
+      <div class="sel-head"><h2 class="h2" id="inhub">Packs</h2><a class="arrow-link" href="/packs/">All {n} <span aria-hidden="true">→</span></a></div>
+      <ul class="sel-menu">
+        {"".join(rows)}
+      </ul>
+    </div>
+    <div class="sel-side" aria-hidden="true">
+      <div class="stage sel-stage" id="sel-stage">{still}</div>
+      <div class="sel-foot">
+        <div class="sel-what"><b id="sel-name">{esc(first.name) if first else ""}</b><span class="cap" id="sel-label">{esc(SHOTS[first.pack_id][1]) if first else ""}</span></div>
+        <div class="tl" id="sel-tl"></div>
+      </div>
+    </div>
   </div>
-  {pack_list(packs)}
 </section>"""
 
 
@@ -519,6 +594,88 @@ identity, so a zone that pins it gets these bytes and no others. A machine-reada
 <a class="link" href="/packs/packs.json">packs.json</a>.</p>"""
 
 
+def facts_list(rows) -> str:
+    return '<ul class="timing">' + "".join(f"<li><span>{a}</span><span>{b}</span></li>" for a, b in rows) + "</ul>"
+
+
+def sound_key(label: str = "Sound off") -> str:
+    return (f'<button type="button" class="btn btn-secondary btn-sm sound-key" aria-pressed="false">{SOUND_ICON}'
+            f'<span>{label}</span></button>')
+
+
+def steps_list(rows) -> str:
+    return ('<ol class="keysteps">' + "".join(
+        f'<li data-key="{esc(k)}"><span class="kbd">{esc(k)}</span><b>{b}</b><small>{sm}</small></li>'
+        for k, b, sm in rows) + "</ol>")
+
+
+# What each demo's side panel says, from the pack's script or look file (oss-client examples/).
+def demo_side(p: Pack) -> str:
+    scene, label = DEMOS[p.pack_id]
+    head = f'<h2 class="h2" id="demo-h">How it plays</h2><p class="cap">{esc(label)}</p>'
+    if scene == "killstreak":
+        return head + facts_list((
+            ("On a 2nd kill in a row", "Pops in, no fade"),
+            ("Holds", "3 s"),
+            ("“Your streak is over”", "2 s"),
+            ("Then", "Cuts out, no fade"),
+            ("Tone", "Rises with each kill, from the 2nd"),
+        )) + sound_key()
+    if scene == "voicemenu":
+        return (head.replace("How it plays", "Keys") + steps_list((
+            ("F8", "Opens the menu", "F3 if it is free; F3 fires rockets by default"),
+            ("1", "Clip 1", "The zone plays it for the arena"),
+            ("3", "Clip 3", "A click on a row works too"),
+            ("F8", "Closes it", ""),
+        )) + '<p class="cap">Needs a zone running the <code>voice</code> module.</p>' + sound_key())
+    if scene == "clock":
+        return head + facts_list((
+            ("Title", "The arena’s name"),
+            ("Here", "Time in this arena"),
+            ("In view", "Other players on screen"),
+            ("F9", "Hides and shows it"),
+        ))
+    if scene == "bigship":
+        return head + facts_list((("Sheet", "10 × 4 frames"), ("Frame", "56 px"), ("Script", "None")))
+    if scene == "lighting":
+        return head + facts_list((
+            ("Surfaces", "60%"),
+            ("Bullets", "26 px, 45%"),
+            ("Bombs", "68 px, 85%"),
+            ("Explosions", "up to 112 px, 100%"),
+            ("Ships", "30 px, 12%"),
+        )) + '<button type="button" class="btn btn-secondary btn-sm light-key" aria-pressed="true"><span>Lighting on</span></button>'
+    if scene == "chimes":
+        return head + facts_list((
+            ("Entering an arena", "Three rising notes"),
+            ("Your ship changes", "Two notes"),
+            ("A player comes into view", "A blip, at most once a second"),
+        ))
+    return head
+
+
+CHIMES = (("arena", "Arena", "You enter"), ("ship", "Ship", "Your ship changes"), ("contact", "Contact", "A player in view"))
+
+
+def demo_stage(p: Pack, cls: str = "") -> str:
+    """The stage a demo plays on. Chimes is sound only, so its stage is its three tones as keys."""
+    if DEMOS[p.pack_id][0] == "chimes":
+        urls = sound_urls(p)
+        keys = "".join(f'<button type="button" class="wav" data-wav="{esc(urls[k])}"><span>{label}</span><canvas aria-hidden="true"></canvas>'
+                       f"<small>{sub}</small></button>" for k, label, sub in CHIMES if k in urls)
+        return f'<div class="stage chimes{cls}" {demo_attrs(p)}><div class="wavs">{keys}</div></div>'
+    return f'<div class="stage{cls}"><canvas {demo_attrs(p)} aria-hidden="true"></canvas></div>'
+
+
+def pack_demo(p: Pack) -> str:
+    if p.pack_id not in DEMOS:
+        return ""
+    return f"""<section class="pk-demo" aria-labelledby="demo-h">
+  <div class="pk-stage">{demo_stage(p)}<div class="tl" aria-hidden="true"></div></div>
+  <div class="pk-side">{demo_side(p)}</div>
+</section>"""
+
+
 def pack_page(p: Pack) -> str:
     authors = ", ".join(p.authors) or "unknown"
     about = f'<div class="prose about"><p>{inline_md(p.about)}</p></div>' if p.about else ""
@@ -539,11 +696,10 @@ def pack_page(p: Pack) -> str:
       <h1 class="h1 pack-title">{esc(p.name)}</h1>
       <p class="pack-id"><code>{esc(p.pack_id)}</code></p>
       <p class="pack-line">{esc(p.description)}</p>
-      <figure class="pack-preview">
-        <div class="pack-stage">{preview_canvas(p, large=True)}</div>
-        <figcaption class="stage-cap">{stage_caption(p)}</figcaption>
-      </figure>
+      {"" if p.pack_id in DEMOS else f'<figure class="pack-preview"><div class="pack-stage">{preview_canvas(p, large=True)}</div><figcaption class="stage-cap">{stage_caption(p)}</figcaption></figure>'}
     </div>
+    {pack_demo(p)}
+    {f'<figure class="pk-rec"><div class="pack-stage">{preview_canvas(p, large=True)}</div><figcaption class="stage-cap">{stage_caption(p)}</figcaption></figure>' if p.pack_id in DEMOS and p.pack_id in SHOTS else ""}
 
     <div class="pack-rest">
       {f'<section class="pack-sec" aria-labelledby="about"><div class="sec-head"><h2 class="h2" id="about">About</h2></div>{about}</section>' if about else ""}
@@ -609,18 +765,8 @@ def wormhole_band(packs: list[Pack]) -> str:
 
 
 # The packs the hero recording shows at work (tools/hero/make-hero.sh has the cuts), in order.
+# The page no longer names them (the lead: no note under the hero); the recording stays as it is.
 HERO_PACKS = ["lighting", "kill-streak"]
-
-
-def hero_note(packs: list[Pack]) -> dict[str, str]:
-    """The line under the hero: where it was recorded and which packs it shows, linked if listed."""
-    by_slug = {p.pack_id.rsplit(".", 1)[-1]: p for p in packs}
-    names = []
-    for slug in HERO_PACKS:
-        p = by_slug.get(slug)
-        names.append(f'<a href="/packs/{esc(p.pack_id)}/">{esc(p.name)}</a>' if p
-                     else esc(slug.replace("-", " ").capitalize()))
-    return {"hero_packs": ", ".join(names[:-1]) + " and " + names[-1]}
 
 
 # ---------------------------------------------------------------- downloads
@@ -828,7 +974,7 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
 
     (out / "index.html").write_text(
         render("home.html", "Foundation: packs for every SubSpace zone", "/", home_body(packs), home=True,
-               wormhole=wormhole_band(packs), **hero_note(packs)), "utf-8")
+               wormhole=wormhole_band(packs)), "utf-8")
     (out / "docs" / "index.html").write_text(render("docs.html", "Docs · Foundation", "/docs/", ""), "utf-8")
     (out / "packs" / "index.html").write_text(
         render("packs.html", "Packs · Foundation", "/packs/", packs_body(packs, sources)), "utf-8")
@@ -852,9 +998,16 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         render("download.html", "Download · Foundation", "/download/", "", **download_page(releases)), "utf-8")
     for p, z in found:
         shutil.copyfile(z, out / "packs" / "files" / p.download)
-        if sheet_url(p):  # the sheet was hash-checked with the rest of the pack
-            with zipfile.ZipFile(z) as zf:
+        with zipfile.ZipFile(z) as zf:  # every file was hash-checked with the rest of the pack
+            if sheet_url(p):
                 (out / sheet_url(p).lstrip("/")).write_bytes(zf.read(sheet_asset(p)))
+            sounds = sound_urls(p)
+            if sounds:
+                (out / "packs" / p.pack_id / "sounds").mkdir()
+                for path in p.sounds:
+                    m = SOUND_FILE.match(path)
+                    if m:
+                        (out / "packs" / p.pack_id / "sounds" / m.group(1)).write_bytes(zf.read(path))
     (out / "packs" / "packs.json").write_text(
         json.dumps({"packs": [p.to_json() for p in packs]}, indent=2) + "\n", "utf-8")
     check_links(out)

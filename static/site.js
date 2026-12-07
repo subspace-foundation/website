@@ -381,6 +381,358 @@
     marks.forEach((m) => io.observe(m));
   }
 
+
+  /* ------------------------------------------------------ pack demos */
+  // Each demo draws what the pack's own script (or look file) draws, with the client's 8x12 font
+  // (static/game/tallfont.png) and panel, timed as the script times it, in HUD units (640x360).
+  // The scenes read the packs in oss-client examples/ at the revision sources.toml pins.
+  const GW = 640, GH = 360;
+  const ROW = { white: 0, green: 1, blue: 2, darkred: 3, yellow: 4, fuchsia: 5, red: 6, pink: 7 };
+  const PANEL = { fill: "#0a190a", b1: "#848484", b2: "#6b6363", b3: "#525252" };
+  const INK = { white: "#d6d6d6", yellow: "#f7d600", green: "#52d652", blue: "#a5a5ff", red: "#ff5252" };
+  let gameFont = null;
+  const fontReady = () => gameFont || (gameFont = new Promise((ok) => {
+    const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = "/static/game/tallfont.png";
+  }));
+  const loadImage = (src) => new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src; });
+
+  function gameUI(ctx, font) {
+    const fill = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+    const glyphs = (s, x, y, row) => {
+      for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i); if (c < 32 || c > 127) continue;
+        const idx = row * 96 + (c - 32);
+        if (font) ctx.drawImage(font, (idx % 48) * 8, Math.floor(idx / 48) * 12, 8, 12, x + i * 8, y, 8, 12);
+      }
+    };
+    const ui = {
+      width: GW, height: GH,
+      panel(x, y, w, h, o) { // the client's panel: fill, two plies all round, a third short of the corners
+        fill(PANEL.fill, x, y, w, h);
+        for (const [d, c] of [[1, PANEL.b1], [2, PANEL.b2]]) {
+          fill(c, x - d, y - d, 1, h + d * 2); fill(c, x + w + d - 1, y - d, 1, h + d * 2);
+          fill(c, x - d, y - d, w + d * 2, 1); fill(c, x - d, y + h + d - 1, w + d * 2, 1);
+        }
+        fill(PANEL.b3, x - 3, y - 1, 1, h + 2); fill(PANEL.b3, x + w + 2, y - 1, 1, h + 2);
+        fill(PANEL.b3, x - 1, y - 3, w + 2, 1); fill(PANEL.b3, x - 1, y + h + 2, w + 2, 1);
+        if (o && o.title) glyphs(o.title, x + 4, y + 2, ROW.white);
+      },
+      text(x, y, s, o = {}) { glyphs(s, x, y, ROW[o.color || "white"]); },
+      button(x, y, w, h, label) { ui.panel(x, y, w, h); glyphs(label, x + 4, y + Math.max(0, (h - 12) / 2), ROW.yellow); },
+    };
+    return ui;
+  }
+
+  // The game's starfield: single dim pixels, drifting as the ship flies.
+  const STARS = Array.from({ length: 140 }, (_, i) => {
+    const f = (v) => v - Math.floor(v);
+    return [f(Math.sin(i * 12.9898) * 43758.5453) * GW, f(Math.sin(i * 78.233) * 12345.678) * GH, i % 3];
+  });
+  function space(ctx, t, drift = [6, 2]) {
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, GW, GH);
+    for (const [x, y, k] of STARS) {
+      const sp = (k + 1) * 0.5;
+      ctx.fillStyle = k === 2 ? "#9a9a9a" : k === 1 ? "#6a6a6a" : "#454545";
+      ctx.fillRect(Math.floor((((x - t * drift[0] * sp) % GW) + GW) % GW), Math.floor((((y - t * drift[1] * sp) % GH) + GH) % GH), 1, 1);
+    }
+  }
+
+  // crop: [x, y, w, h] of the 640x360 HUD, 16:9; `narrow` for stages under 520 px, so text stays readable.
+  const SCENES = {
+    // example.kill-streak: on_draw_hud draws ui.panel (text width + 24, 28 high, centred, 96 down) and
+    // ui.text; the banner shows for 3 s (2 s for "Your streak of N is over"), then cuts out. No fade.
+    killstreak: {
+      length: 10.4, still: 1.4, crop: [112, 37, 416, 234], narrow: [200, 60, 240, 135],
+      events: [{ t: 0.4, text: "2nd kill", tone: "streak2" }, { t: 4, text: "3rd kill", tone: "streak3" },
+        { t: 7.6, text: "You die: streak over" }],
+      draw(ui, ctx, t) {
+        space(ctx, t);
+        const on = [[0.4, 3, "Double kill!"], [4, 3, "Triple kill!"], [7.6, 2, "Your streak of 3 is over"]]
+          .find(([s, d]) => t >= s && t < s + d);
+        if (!on) return;
+        const s = on[2], w = s.length * 8 + 24;
+        ui.panel(Math.floor((GW - w) / 2), 96, w, 28);
+        ui.text(Math.floor((GW - s.length * 8) / 2), 106, s);
+      },
+    },
+    // example.voice-menu: a key (F3, or F8, F9, F10 if F3 is taken) opens ui.panel(20, 80, 240, 120,
+    // {title = 'Voice'}) with three ui.button rows; a digit or a click asks the zone to play that clip.
+    voicemenu: {
+      length: 7.4, still: 1.6, crop: [0, 50, 400, 225], narrow: [8, 66, 264, 148.5],
+      events: [{ t: 0.6, key: "F8" }, { t: 2.2, key: "1", clip: "clip1" }, { t: 3.9, key: "3", clip: "clip3" }, { t: 5.8, key: "F8" }],
+      draw(ui, ctx, t) {
+        space(ctx, t, [3, 1]);
+        if (t < 0.6 || t >= 5.8) return;
+        ui.panel(20, 80, 240, 120, { title: "Voice" });
+        for (let i = 1; i <= 3; i++) ui.button(28, 88 + i * 28, 200, 24, i + "  clip " + i);
+      },
+    },
+    // example.arena-clock: a 150x52 panel, centred, 36 down, titled with the arena's name; one line
+    // counts the time here, one the other players in view.
+    clock: {
+      length: 12, still: 2, crop: [160, 0, 320, 180], narrow: [224, 20, 192, 108],
+      draw(ui, ctx, t) {
+        space(ctx, t);
+        const s = 247 + Math.floor(t), view = [6, 7, 7, 5, 6][Math.floor(t / 2.5) % 5];
+        const x = Math.floor((GW - 150) / 2);
+        ui.panel(x, 36, 150, 52, { title: "duel" });
+        ui.text(x + 8, 52, "Here " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"));
+        ui.text(x + 8, 68, view + " in view");
+      },
+    },
+    // example.big-ship: no script; its own sheet, 10 x 4 frames of 56 px, turning.
+    bigship: {
+      length: 4, still: 0.6, crop: [160, 90, 320, 180], narrow: [200, 112.5, 240, 135], image: "sheet",
+      draw(ui, ctx, t, img) {
+        space(ctx, t, [10, -4]);
+        if (!img) return;
+        const f = Math.floor((t / 4) * 40) % 40;
+        ctx.drawImage(img, (f % 10) * 56, Math.floor(f / 10) * 56, 56, 56, GW / 2 - 56, GH / 2 - 56, 112, 112);
+      },
+    },
+    // example.lighting: no script; its look file. Sources light the walls round them: bullets 26 px at
+    // 45%, ships 30 px at 12%, exhaust 20 px at 22%, bombs 68 px at 85%, a bomb's explosion 112 px at 100%.
+    lighting: {
+      length: 6, still: 3.95, crop: [80, 45, 480, 270], narrow: [160, 90, 320, 180],
+      draw(ui, ctx, t, _img, opts) { drawLighting(ctx, t, opts.lit !== false); },
+    },
+  };
+
+  // A corridor of wall tiles, 16 px, like a SubSpace map.
+  const WALL = (() => {
+    const m = [];
+    for (let y = 0; y < 23; y++) for (let x = 0; x < 40; x++) {
+      const edge = y < 5 || y > 17, block = (x >= 30 && x <= 31 && y >= 8 && y <= 14) || (x >= 12 && x <= 14 && y >= 15);
+      const notch = (x >= 20 && x <= 22 && y >= 5 && y <= 6);
+      if ((edge && !notch) || block) m.push([x * 16, y * 16]);
+    }
+    return m;
+  })();
+  function lightSources(t) {
+    const L = [];
+    const sx = 40 + t * 60, sy = 184;                       // the ship flies right along the corridor
+    L.push([sx, sy, 30, 0.12, [190, 210, 255]]);           // ships
+    L.push([sx - 14, sy, 20, 0.22, [255, 170, 90]]);        // exhaust
+    for (let i = 0; i < 6; i++) {                           // bullets, two a second
+      const b = t - i * 0.5; if (b < 0 || b > 1.6) continue;
+      const bx = 40 + i * 0.5 * 60 + 12 + b * 260; if (bx > 470) continue;
+      L.push([bx, sy, 26, 0.45, [255, 225, 140], "bullet"]);
+    }
+    const bomb = t - 2.6;                                   // a bomb, then its explosion on the block
+    if (bomb >= 0 && bomb < 0.55) L.push([40 + 2.6 * 60 + 12 + bomb * 520, sy, 68, 0.85, [255, 160, 70], "bomb"]);
+    const ex = t - 3.15;
+    if (ex >= 0 && ex < 1.6) L.push([470, sy, 112 * Math.min(1, 0.4 + ex * 3), 1 * Math.max(0, 1 - ex / 1.6), [255, 150, 60], "boom", ex]);
+    return L;
+  }
+  function drawLighting(ctx, t, lit) {
+    space(ctx, t, [1, 0]);
+    const L = lightSources(t);
+    for (const [x, y] of WALL) {
+      let r = 0, g = 0, b = 0;
+      if (lit) {
+        for (const [lx, ly, rad, str, c] of L) {
+          const d = Math.hypot(x + 8 - lx, y + 8 - ly); if (d >= rad) continue;
+          const k = (1 - d / rad) ** 2 * str * 0.6 * 2.2; r += c[0] * k; g += c[1] * k; b += c[2] * k;
+        }
+      }
+      const base = lit ? 0.32 : 1;
+      const R = Math.min(255, 58 * base + r * 0.55), G = Math.min(255, 66 * base + g * 0.55), B = Math.min(255, 92 * base + b * 0.55);
+      ctx.fillStyle = `rgb(${R | 0},${G | 0},${B | 0})`; ctx.fillRect(x, y, 16, 16);
+      ctx.fillStyle = `rgba(255,255,255,${lit ? 0.05 + Math.min(0.25, (r + g) / 3000) : 0.12})`; ctx.fillRect(x, y, 16, 1); ctx.fillRect(x, y, 1, 16);
+      ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(x, y + 15, 16, 1); ctx.fillRect(x + 15, y, 1, 16);
+    }
+    // the sources themselves are drawn as always
+    const sx = 40 + t * 60, sy = 184;
+    ctx.fillStyle = "#c8d2e6"; ctx.fillRect(sx - 5, sy - 4, 10, 8); ctx.fillStyle = "#7d8aa6"; ctx.fillRect(sx - 8, sy - 6, 4, 12);
+    ctx.fillStyle = "#ffb060"; ctx.fillRect(sx - 12 - ((t * 20) % 3), sy - 1, 3, 2);
+    for (const [x, y, , , , kind, age] of L) {
+      if (kind === "bullet") { ctx.fillStyle = "#ffe39a"; ctx.fillRect(x - 1, y - 1, 3, 3); }
+      if (kind === "bomb") { ctx.fillStyle = "#ffb050"; ctx.fillRect(x - 2, y - 2, 5, 5); }
+      if (kind === "boom" && age < 0.7) {
+        const rr = 6 + age * 40; ctx.fillStyle = `rgba(255,${180 - age * 120 | 0},70,${1 - age / 0.7})`;
+        ctx.beginPath(); ctx.arc(x - 6, y, rr, 0, 7); ctx.fill();
+      }
+    }
+  }
+
+  const sound = { on: false, urls: {} };
+  function playSound(name, vol = 0.5) {
+    if (!sound.on || !sound.urls[name]) return;
+    const a = new Audio(sound.urls[name]); a.volume = vol; const p = a.play(); if (p) p.catch(() => {});
+  }
+  $$(".sound-key").forEach((b) => b.addEventListener("click", () => {
+    sound.on = !sound.on;
+    $$(".sound-key").forEach((k) => { k.setAttribute("aria-pressed", String(sound.on)); $("span", k).textContent = sound.on ? "Sound on" : "Sound off"; });
+  }));
+
+  // Mount a demo on a canvas; returns { play, stop, scene }. Plays nothing under reduced motion.
+  function mountDemo(canvas, o = {}) {
+    const sc = SCENES[canvas.dataset.demo]; if (!sc) return null;
+    if (canvas.dataset.sounds) { try { Object.assign(sound.urls, JSON.parse(canvas.dataset.sounds)); } catch (e) { /* no sounds */ } }
+    const ctx = canvas.getContext("2d");
+    const off = document.createElement("canvas"); off.width = GW; off.height = GH;
+    const octx = off.getContext("2d"); octx.imageSmoothingEnabled = false;
+    let ui = null, img = null, playing = false, start = 0, lastT = -1, raf = 0, crop = null;
+    const opts = o.opts || {};
+    const pickCrop = () => {
+      const c = (canvas.clientWidth || 600) < 520 ? sc.narrow : sc.crop;
+      if (c !== crop) { crop = c; canvas.width = Math.round(c[2]); canvas.height = Math.round(c[3]); ctx.imageSmoothingEnabled = false; }
+    };
+    const fire = (a, b) => (sc.events || []).forEach((e) => {
+      if (e.t > a && e.t <= b) { if (e.tone) playSound(e.tone); if (e.clip) playSound(e.clip, 0.7); o.onEvent && o.onEvent(e); }
+    });
+    const draw = (t) => {
+      if (!ui) return;
+      pickCrop();
+      octx.clearRect(0, 0, GW, GH); sc.draw(ui, octx, t, img, opts);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(off, crop[0], crop[1], crop[2], crop[3], 0, 0, canvas.width, canvas.height);
+    };
+    const tick = (now) => {
+      const t = ((now - start) / 1000) % sc.length;
+      if (lastT >= 0) { if (t >= lastT) fire(lastT, t); else { fire(lastT, sc.length); fire(-1, t); } } else fire(-1, t);
+      lastT = t; draw(t); o.onTick && o.onTick(t / sc.length); raf = requestAnimationFrame(tick);
+    };
+    const ready = Promise.all([fontReady(), sc.image && canvas.dataset.sheet ? loadImage(canvas.dataset.sheet) : null])
+      .then(([font, im]) => { ui = gameUI(octx, font); img = im; draw(sc.still); });
+    const play = () => {
+      if (playing || REDUCED) return;
+      playing = true;
+      ready.then(() => { if (!playing) return; start = performance.now(); lastT = -1; o.onPlay && o.onPlay(); raf = requestAnimationFrame(tick); });
+    };
+    const stop = () => {
+      if (!playing) return;
+      playing = false; cancelAnimationFrame(raf); o.onStop && o.onStop();
+      ready.then(() => draw(sc.still));
+    };
+    if ("ResizeObserver" in window) new ResizeObserver(() => { if (!playing) ready.then(() => draw(sc.still)); }).observe(canvas);
+    return { play, stop, scene: sc, redraw: () => ready.then(() => draw(playing ? sc.still : sc.still)) };
+  }
+
+  // Play while on screen (pack pages, phones); stop when scrolled away.
+  function whenVisible(el, d) {
+    if (!("IntersectionObserver" in window)) { d.play(); return; }
+    new IntersectionObserver((es) => es.forEach((e) => (e.isIntersecting ? d.play() : d.stop())), { threshold: 0.35 }).observe(el);
+  }
+
+  // The script's moments as ticks under a stage, and a bar for where it is.
+  function timeline(el, sc) {
+    if (!el) return;
+    el.textContent = "";
+    if (!sc || !sc.events) { el.hidden = true; return; }
+    el.hidden = false;
+    const bar = document.createElement("b"); el.append(bar);
+    sc.events.forEach((e) => {
+      const i = document.createElement("i"); i.style.left = (e.t / sc.length) * 100 + "%"; el.append(i);
+      if (e.text) { const s = document.createElement("span"); s.style.left = (e.t / sc.length) * 100 + "%"; s.textContent = e.text; el.append(s); }
+    });
+  }
+  const progress = (el) => (p) => { if (el) el.style.setProperty("--p", p.toFixed(4)); };
+
+  // Chimes is sound only: three keys, each with its WAV's waveform; a click plays it.
+  function mountChimes(root) {
+    $$("[data-wav]", root).forEach((b) => {
+      const src = b.dataset.wav, cv = $("canvas", b);
+      b.addEventListener("click", () => { const a = new Audio(src); a.volume = 0.6; const p = a.play(); if (p) p.catch(() => {}); });
+      if (!cv || !window.OfflineAudioContext) return;
+      fetch(src).then((r) => r.arrayBuffer()).then((buf) => new OfflineAudioContext(1, 8000, 22050).decodeAudioData(buf)).then((ab) => {
+        const d = ab.getChannelData(0), W = (cv.width = (cv.clientWidth || 150) * 2), H = (cv.height = (cv.clientHeight || 40) * 2), x = cv.getContext("2d");
+        x.fillStyle = C.muted; const step = d.length / W;
+        for (let i = 0; i < W; i += 3) {
+          let m = 0; for (let j = 0; j < step; j++) m = Math.max(m, Math.abs(d[Math.floor(i * step + j)] || 0));
+          const h = Math.max(2, m * H * 0.9); x.fillRect(i, (H - h) / 2, 2, h);
+        }
+      }).catch(() => {});
+    });
+  }
+
+  // Pack page: the demo plays while it is on screen; Voice Menu's keys light up as the script presses them.
+  const pkDemo = $(".pk-demo");
+  if (pkDemo) {
+    const chimes = $(".chimes", pkDemo);
+    if (chimes) mountChimes(chimes);
+    const cv = $(".pk-stage canvas[data-demo]", pkDemo), tl = $(".pk-stage .tl", pkDemo), keys = $$(".keysteps li", pkDemo);
+    if (cv) {
+      const opts = {};
+      let k = -1;
+      const d = mountDemo(cv, {
+        opts, onTick: progress(tl),
+        onEvent: (e) => {
+          if (!keys.length || !e.key) return;
+          k = (k + 1) % keys.length;
+          keys.forEach((li, j) => { li.classList.toggle("is-past", j < k); li.classList.toggle("is-now", j === k); });
+          const cap = $(".kbd", keys[k]); cap.classList.add("is-down"); setTimeout(() => cap.classList.remove("is-down"), 220);
+        },
+        onPlay: () => { k = -1; keys.forEach((li) => li.classList.remove("is-past", "is-now")); },
+      });
+      timeline(tl, d.scene);
+      whenVisible(cv, d);
+      const light = $(".light-key", pkDemo);
+      if (light) light.addEventListener("click", () => {
+        opts.lit = opts.lit === false;
+        light.setAttribute("aria-pressed", String(opts.lit));
+        $("span", light).textContent = opts.lit ? "Lighting on" : "Lighting off";
+        if (REDUCED) d.redraw();
+      });
+    }
+  }
+
+  // Home: the pack menu. Pointing at a row plays that pack on the stage beside it; on phones each
+  // row carries its own stage, playing while it is on screen.
+  const selStage = $("#sel-stage");
+  if (selStage) {
+    const rows = $$(".sel-row[data-demo]");
+    const wide = matchMedia("(min-width: 1001px)");
+    const name = $("#sel-name"), label = $("#sel-label"), tl = $("#sel-tl");
+    const stageFor = (row, host) => {
+      if (row.dataset.demo === "chimes") {
+        const urls = JSON.parse(row.dataset.sounds || "{}");
+        const box = document.createElement("div"); box.className = "chimes";
+        box.innerHTML = '<div class="wavs">' + [["arena", "Arena", "You enter"], ["ship", "Ship", "Your ship changes"], ["contact", "Contact", "A player in view"]]
+          .filter(([k]) => urls[k]).map(([k, n, s]) => `<button type="button" class="wav" data-wav="${urls[k]}" tabindex="-1"><span>${n}</span><canvas aria-hidden="true"></canvas><small>${s}</small></button>`).join("") + "</div>";
+        host.append(box); mountChimes(box);
+        return { el: box, d: null };
+      }
+      const cv = document.createElement("canvas");
+      for (const k of ["demo", "sheet", "sounds"]) if (row.dataset[k]) cv.dataset[k] = row.dataset[k];
+      host.append(cv);
+      return { el: cv, d: mountDemo(cv, { onTick: host === selStage ? progress(tl) : null }) };
+    };
+    if (wide.matches) {
+      const made = {}; let cur = null, seen = false;
+      selStage.textContent = "";
+      const show = (row) => {
+        const id = row.dataset.demo;
+        if (cur === id) return;
+        if (cur && made[cur].d) made[cur].d.stop();
+        if (!made[id]) made[id] = stageFor(row, selStage);
+        cur = id;
+        Object.entries(made).forEach(([k, v]) => v.el.classList.toggle("is-on", k === id));
+        rows.forEach((r) => r.classList.toggle("is-on", r === row));
+        name.textContent = $("b", row).textContent; label.textContent = row.dataset.label;
+        timeline(tl, made[id].d && made[id].d.scene); progress(tl)(0);
+        if (seen && made[id].d) made[id].d.play();
+      };
+      rows.forEach((r) => { r.addEventListener("pointerenter", () => show(r)); r.addEventListener("focus", () => show(r)); });
+      show(rows[0]);
+      if ("IntersectionObserver" in window) {
+        new IntersectionObserver((es) => es.forEach((e) => {
+          seen = e.isIntersecting; const d = made[cur] && made[cur].d;
+          if (d) (seen ? d.play() : d.stop());
+        }), { threshold: 0.3 }).observe(selStage);
+      }
+    } else {
+      rows.forEach((r) => {
+        const box = r.parentElement.querySelector(".sel-thumb");
+        box.hidden = false;
+        const st = document.createElement("div"); st.className = "stage"; box.append(st);
+        const cap = document.createElement("p"); cap.className = "cap"; cap.textContent = r.dataset.label; box.append(cap);
+        const { el, d } = stageFor(r, st);
+        if (d) whenVisible(el, d);
+      });
+    }
+  }
+
   /* ------------------------------------------------------ pack lists */
 
   $$(".plist canvas.thumb").forEach(mountThumb);
