@@ -1,4 +1,4 @@
-// eLVL regions in a map's prefix (the part of a .lvl before its tiles), with no DOM: shared by the map
+// eLVL regions in a map's prefix (the part of a .lvl before its tiles), with no DOM: shared by the
 // map editor (it keeps a map's regions when the map is saved) and node tests.
 //   Elvl.regions(prefix)            -> the REGN regions: name, tiles (Set of y*1024+x), base/noAntiwarp/
 //                                      noWeapons/noFlagDrops, meta (our rDGM JSON) and the raw chunk.
