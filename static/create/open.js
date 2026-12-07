@@ -89,7 +89,7 @@ async function archive(u8) {
  * big, a bad path, a damaged entry, no manifest, a manifest that isn't TOML) it returns
  * { ok: false, message } with the client's own words. Otherwise a report: { ok, checks:
  * [{ ok, text }], meta, manifest, manifestText, files, sheets, size, unpacked, kind: "design" |
- * "lua" | "files", design, designProblem, mainLines, sounds }. `ok` says whether the client
+ * "lua" | "files", design, designProblem, mainLines, mainIsText, sounds }. `ok` says whether the client
  * would load it; each failed check says why in the client's words.
  */
 export async function openPack(bytes) {
@@ -106,7 +106,7 @@ export async function openPack(bytes) {
   const check = (ok, text) => { checks.push({ ok, text }); return ok; };
   const report = {
     ok: false, checks, bytes: u8, size: u8.length, files, meta: null, manifest: toml.value, manifestText,
-    sheets: [], unpacked: a.unpacked, kind: "files", design: null, designProblem: null, mainLines: 0, sounds: [],
+    sheets: [], unpacked: a.unpacked, kind: "files", design: null, designProblem: null, mainLines: 0, mainIsText: true, sounds: [],
   };
   const m = toml.value;
   const str = (v) => (typeof v === "string" ? v : "");
@@ -179,6 +179,7 @@ export async function openPack(bytes) {
   // How it opens (not a client check: a pack with a broken design still loads and runs).
   const main = files.find((f) => f.path === MAIN_PATH);
   report.mainLines = main ? dec.decode(main.data).split("\n").length : 0;
+  report.mainIsText = !main || utf8(main.data);
   const designFile = files.find((f) => f.path === DESIGN_PATH);
   if (designFile) {
     const d = readDesign(dec.decode(designFile.data));
@@ -200,6 +201,10 @@ export function ownPackId(packId, prefix = "myzone") {
  * ON_TOP_LINES at the end of main.lua, or a new main.lua when there is none. A pack that
  * already has a design is returned unchanged.
  */
+function utf8(bytes) {
+  try { new TextDecoder("utf-8", { fatal: true }).decode(bytes); return true; } catch { return false; }
+}
+
 export function addDesignOnTop(files, runtimeText, design = BLANK_DESIGN) {
   if (files.some((f) => f.path === DESIGN_PATH)) return files;
   const out = files.filter((f) => f.path !== RUNTIME_PATH);
@@ -211,11 +216,11 @@ export function addDesignOnTop(files, runtimeText, design = BLANK_DESIGN) {
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(main.data); }
     catch { throw new Error(`${MAIN_PATH} isn't UTF-8 text, so a design can't be added to it.`); }
     const lines = text.replace(/\n*$/, "").split("\n");
-    // A chunk may end with a top-level return: the design's lines go before it, or Lua won't load the file.
-    let last = lines.length - 1;
-    while (last >= 0 && /^\s*(--.*)?$/.test(lines[last])) last--;
-    if (last >= 0 && /^return\b/.test(lines[last])) {
-      lines.splice(last, 0, ...ON_TOP_LINES, "");
+    // A chunk may end with a top-level return, perhaps over several lines ("return {" ... "}"): the
+    // design's lines go before it, or Lua won't load the file. Top-level means at column 0.
+    const ret = lines.findLastIndex((l) => /^return\b/.test(l));
+    if (ret >= 0) {
+      lines.splice(ret, 0, ...ON_TOP_LINES, "");
       mainText = lines.join("\n") + "\n";
     } else {
       mainText = lines.join("\n") + "\n\n" + tail;

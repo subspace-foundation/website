@@ -165,7 +165,7 @@ function renderReport() {
     how.replaceChildren(el("p", { textContent:
       "This pack has no script: it brings files (art, sounds, ship sheets) for the game to use. You can add a design to give it layers of its own." }));
   }
-  $("r-ontop").hidden = r.kind === "design" || !!r.designProblem || files !== r.files || !r.ok;
+  $("r-ontop").hidden = r.kind === "design" || !!r.designProblem || !r.mainIsText || files !== r.files || !r.ok;
 
   const id = $("r-id");
   id.value = mine || !m ? (m?.pack_id ?? "") : ownPackId(m.pack_id);

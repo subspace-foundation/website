@@ -118,6 +118,9 @@ test("a Lua pack opens as files, with every check passing", async () => {
   assert.equal(r.meta.pack_id, "someone.neon-hud");
   assert.equal(r.meta.license, "GPL-2.0-or-later");
   assert.equal(r.mainLines, 3);
+  assert.equal(r.mainIsText, true);
+  const latin = await openPack(await pack([{ path: lua.path, data: new Uint8Array([0x2d, 0x2d, 0x20, 0xe9, 0x0a]) }]));
+  assert.equal(latin.mainIsText, false); // so "Add a design on top" isn't offered
   assert.deepEqual(r.checks.map((c) => c.ok), [true, true, true, true]);
   assert.match(r.checks[2].text, /^Limits: .* of 4 MiB, 3 of 256 files$/);
   assert.match(r.checks[3].text, /Sounds: 1 WAV/);
@@ -225,6 +228,9 @@ test("a design goes before a main.lua's final return; a main.lua that isn't UTF-
   const ret = { path: MAIN_PATH, data: enc.encode("local M = {}\nfunction on_load() end\nreturn M\n-- end\n") };
   const main = dec.decode(addDesignOnTop([ret], "-- r").find((f) => f.path === MAIN_PATH).data);
   assert.equal(main, ["local M = {}", "function on_load() end", ...ON_TOP_LINES, "", "return M", "-- end", ""].join("\n"));
+  const multi = { path: MAIN_PATH, data: enc.encode("local a = 1\nreturn {\n  a = a,\n}\n") };
+  const main2 = dec.decode(addDesignOnTop([multi], "-- r").find((f) => f.path === MAIN_PATH).data);
+  assert.equal(main2, ["local a = 1", ...ON_TOP_LINES, "", "return {", "  a = a,", "}", ""].join("\n"));
   const latin = { path: MAIN_PATH, data: new Uint8Array([0x2d, 0x2d, 0x20, 0xe9, 0x0a]) };
   assert.throws(() => addDesignOnTop([latin], "-- r"), /isn't UTF-8/);
 });
