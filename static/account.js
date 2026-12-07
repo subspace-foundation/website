@@ -136,7 +136,7 @@ export function dateWords(unix) {
 
 export function rememberPilot(account, store = safeStore(), doc = globalThis.document) {
   const name = account && Array.isArray(account.names) && account.names[0] ? account.names[0].name : "";
-  labelKey(doc, name);
+  labelKey(doc, name, Boolean(account));
   if (!store) return;
   try { if (name) store.setItem(HINT_KEY, name); else store.removeItem(HINT_KEY); } catch { /* private mode */ }
 }
@@ -144,13 +144,35 @@ export function forgetPilot(store = safeStore(), doc = globalThis.document) {
   labelKey(doc, "");
   try { store && store.removeItem(HINT_KEY); } catch { /* private mode */ }
 }
-/** The header's account key, as site.js sets it on load: the pilot name, or "Sign in". */
-export function labelKey(doc, name) {
+/** The header's account key: the pilot name (or "Account" when signed in without one) leading to
+    the account page, or "Sign in". */
+export function labelKey(doc, name, signedIn = Boolean(name)) {
   const key = doc && doc.querySelector ? doc.querySelector(".acct-key") : null;
   if (!key) return;
-  key.textContent = name || "Sign in";
-  key.setAttribute("href", name ? PATHS.settings : PATHS.signIn);
-  if (name) key.setAttribute("aria-label", `Your account: ${name}`); else key.removeAttribute("aria-label");
+  key.textContent = signedIn ? name || "Account" : "Sign in";
+  key.setAttribute("href", signedIn ? PATHS.settings : PATHS.signIn);
+  if (signedIn) key.setAttribute("aria-label", `Your account${name ? `: ${name}` : ""}`);
+  else key.removeAttribute("aria-label");
+}
+
+/**
+ * Asks the service who is signed in and sets the header key from the answer: the account's first
+ * pilot name, or "Sign in" on a 401. Any other answer (the service down, a network error) leaves
+ * the key as the stored hint set it. Returns "in", "out" or null. `env` is for tests: { fetch, store }.
+ */
+export async function refreshKey(doc = globalThis.document, env = {}) {
+  if (!doc || !doc.querySelector || !doc.querySelector(".acct-key")) return null;
+  const store = "store" in env ? env.store : safeStore();
+  const r = await api("/api/me", {}, env.fetch || globalThis.fetch.bind(globalThis));
+  if (r.ok && r.data && typeof r.data === "object") {
+    rememberPilot(r.data, store, doc);
+    return "in";
+  }
+  if (r.status === 401) {
+    forgetPilot(store, doc);
+    return "out";
+  }
+  return null;
 }
 export function rememberedPilot(store = safeStore()) {
   try { return (store && store.getItem(HINT_KEY)) || ""; } catch { return ""; }

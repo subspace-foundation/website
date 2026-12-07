@@ -99,11 +99,14 @@
       acctKey.setAttribute("aria-label", `Your account: ${name}`);
     }
   }
-  // The account pages' own code, only on those pages (a same-origin module: the CSP allows it).
-  // If it cannot load, the page says what the no-script version says.
-  if ($("[data-acct]")) {
-    import("/static/account.js").then((m) => m.mount(document))
-      .catch(() => document.documentElement.classList.add("acct-off"));
+  // The account module (a same-origin module: the CSP allows it). On every page it asks the
+  // service who is signed in and corrects the key (/api/me; a 401 means signed out). On the account
+  // pages it also runs the page; if it cannot load, the page says what the no-script version says.
+  if (acctKey || $("[data-acct]")) {
+    import("/static/account.js").then((m) => {
+      m.refreshKey(document);
+      if ($("[data-acct]")) m.mount(document);
+    }).catch(() => { if ($("[data-acct]")) document.documentElement.classList.add("acct-off"); });
   }
   // My zones (/zones/): its own module, which builds on account.js.
   if ($("[data-zones]")) {
