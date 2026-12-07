@@ -148,6 +148,12 @@ export function mount(doc = document, env = {}) {
   const view = $("#zone-view");
   let zones = [];
   let shown = "";
+  let loaded = false;
+  let loadError = "";
+  /** Counts route() calls: a view whose number is no longer the latest was left; it stops. */
+  let seq = 0;
+  /** Object URLs made for the shown view; revoked when the view changes. */
+  let urls = [];
 
   function signedOut() {
     forgetPilot(store, doc);
@@ -195,12 +201,16 @@ export function mount(doc = document, env = {}) {
     const r = await call("/api/me/zones");
     if (common(r)) return;
     if (!r.ok || !r.data || !Array.isArray(r.data.zones)) {
-      say(state, zoneMessage(r));
+      loadError = zoneMessage(r);
+      say(state, loadError);
       return;
     }
     zones = r.data.zones;
+    loaded = true;
+    loadError = "";
     say(state, "");
     renderList();
+    shown = ""; // a view opened while the list was loading is shown again, now with the list
     route();
   }
 
@@ -285,6 +295,10 @@ export function mount(doc = document, env = {}) {
     const key = `${zone}/${arena}`;
     if (key === shown) return;
     shown = key;
+    const mine = ++seq;
+    const left = () => mine !== seq;
+    for (const u of urls) URL.revokeObjectURL(u);
+    urls = [];
     if (!zone) {
       view.hidden = true;
       home.hidden = false;
@@ -300,15 +314,17 @@ export function mount(doc = document, env = {}) {
     back.textContent = arena ? `Back to ${zone}` : "Back to My zones";
     const vstate = $("#zone-state");
     body.replaceChildren();
-    if (!z) { say(vstate, "You have no zone with that id."); return; }
+    if (!z) { say(vstate, loaded ? "You have no zone with that id." : loadError || "Your zones are still loading…"); return; }
     say(vstate, `Asking ${zone}…`, "info");
-    if (arena) await showArena(z, arena, body, vstate);
-    else await showZone(z, body, vstate);
+    if (arena) await showArena(z, arena, body, vstate, left);
+    else await showZone(z, body, vstate, left);
   }
 
-  async function showZone(z, body, vstate) {
-    const [info, arenas] = [await ask(z.zone_id, "zone_info"), await ask(z.zone_id, "list_arenas")];
-    if (!info || !arenas) return;
+  async function showZone(z, body, vstate, left) {
+    const info = await ask(z.zone_id, "zone_info");
+    if (left()) return;
+    const arenas = await ask(z.zone_id, "list_arenas");
+    if (left() || !info || !arenas) return;
     if (!info.ok) { say(vstate, zoneMessage(info)); return; }
     say(vstate, "");
     const i = info.data.ok || {};
@@ -356,9 +372,9 @@ export function mount(doc = document, env = {}) {
     body.append(sec);
   }
 
-  async function showArena(z, arena, body, vstate) {
+  async function showArena(z, arena, body, vstate, left) {
     const settings = await ask(z.zone_id, "get_settings", { arena });
-    if (!settings) return;
+    if (left() || !settings) return;
     if (!settings.ok) { say(vstate, zoneMessage(settings)); return; }
     say(vstate, "");
 
@@ -379,8 +395,9 @@ export function mount(doc = document, env = {}) {
     body.append(set);
 
     const map = await ask(z.zone_id, "get_map", { arena });
+    if (left()) return;
     const files = await ask(z.zone_id, "list_files", { arena });
-    if (!map || !files) return;
+    if (left() || !map || !files) return;
     const ms = el("section", "set-sec");
     ms.append(el("h2", "h2", "Map"));
     if (!map.ok) ms.append(el("p", "formmsg", zoneMessage(map)));
@@ -407,7 +424,9 @@ export function mount(doc = document, env = {}) {
       if (bytes && globalThis.Blob && globalThis.URL && URL.createObjectURL) {
         const a = el("a", "btn btn-secondary btn-sm", "Download the map");
         a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
-        a.download = m.name;
+        urls.push(a.href);
+        // A fixed name: the file name the zone sends is not trusted for the person's disk.
+        a.download = `${arena}.lvl`;
         const acts = el("div", "acts");
         acts.append(a);
         ms.append(acts);

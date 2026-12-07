@@ -245,3 +245,77 @@ test("mount opens an arena: grouped settings, the map's file, and level files", 
   const ops = fetch.calls.filter((c) => c.key.endsWith("/ops")).map((c) => [c.body.op, c.body.args?.arena]);
   assert.deepEqual(ops.filter(([op]) => op !== "zone_info"), [["get_settings", "pub"], ["get_map", "pub"], ["list_files", "pub"]]);
 });
+
+test("mount: a view that was left stops; its late answers add nothing", async () => {
+  const { doc, root } = page();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const loc = { hash: `#zone=${ZONE.zone_id}` };
+  const base = router({
+    "GET /api/me/zones": [200, { zones: [ZONE] }],
+    [`POST /api/me/zones/${ZONE.zone_id}/ops`]: [200, (b) => ({ ok: {
+      zone_info: { name: "Slow Zone" },
+      list_arenas: { arenas: [{ name: "pub", live: true, players: 1 }] },
+      get_settings: { settings: [{ section: "Misc", key: "Fast", value: "1" }] },
+      get_map: { map: null },
+      list_files: { files: [] },
+    }[b.op] })],
+  });
+  const fetch = async (path, init) => {
+    if (init.method === "POST" && JSON.parse(init.body).op === "zone_info") await gate;
+    return base(path, init);
+  };
+  const ui = mount(doc, { fetch, location: loc, window: {} });
+  for (let i = 0; i < 4; i++) await tick();
+  loc.hash = `#zone=${ZONE.zone_id}&arena=pub`;
+  await ui.route();
+  release();
+  for (let i = 0; i < 8; i++) await tick();
+  const text = root.querySelector("#zone-body").textContent;
+  assert.match(text, /Fast/, "the arena is shown");
+  assert.doesNotMatch(text, /Slow Zone|Arenas/, "the zone view that was left added nothing");
+});
+
+test("mount: when the list fails to load, a zone link says why, not that there is no such zone", async () => {
+  const { doc, root } = page();
+  const loc = { hash: "" };
+  const ui = mount(doc, { fetch: router({ "GET /api/me/zones": [503, { error: { code: "link_off", message: "" } }] }), location: loc, window: {} });
+  for (let i = 0; i < 3; i++) await tick();
+  loc.hash = `#zone=${ZONE.zone_id}`;
+  await ui.route();
+  const said = root.querySelector("#zone-state").textContent;
+  assert.match(said, /not available on this site yet/);
+  assert.doesNotMatch(said, /no zone with that id/);
+});
+
+test("mount: the map downloads as <arena>.lvl, whatever the zone calls it, and its URL is revoked on leaving", async () => {
+  const { doc, root } = page();
+  const lvlBytes = Buffer.from([1, 0, 0, 1]).toString("base64");
+  const loc = { hash: `#zone=${ZONE.zone_id}&arena=pub` };
+  const fetch = router({
+    "GET /api/me/zones": [200, { zones: [ZONE] }],
+    [`POST /api/me/zones/${ZONE.zone_id}/ops`]: [200, (b) => ({ ok: {
+      zone_info: { name: "Z" }, list_arenas: { arenas: [] },
+      get_settings: { settings: [] },
+      get_map: { map: { name: "../../evil.exe", size: 4, sha256: "cd", data: lvlBytes } },
+      list_files: { files: [] },
+    }[b.op] })],
+  });
+  const made = [], revoked = [];
+  const { createObjectURL, revokeObjectURL } = URL;
+  URL.createObjectURL = () => { const u = `blob:test/${made.length}`; made.push(u); return u; };
+  URL.revokeObjectURL = (u) => { revoked.push(u); };
+  try {
+    const ui = mount(doc, { fetch, location: loc, window: {} });
+    for (let i = 0; i < 12; i++) await tick();
+    const a = root.querySelector("#zone-body").all().find((e) => e.tagName === "A" && e.download !== undefined);
+    assert.ok(a, "a download link");
+    assert.equal(a.download, "pub.lvl");
+    loc.hash = `#zone=${ZONE.zone_id}`;
+    await ui.route();
+    assert.deepEqual(revoked, made, "every object URL of the left view is revoked");
+  } finally {
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+  }
+});
