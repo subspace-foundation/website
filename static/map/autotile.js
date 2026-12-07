@@ -9,6 +9,9 @@
 // each role falls back to a plainer one (inner corner -> fill -> cross, edge -> tee, block corner ->
 // line corner, anything -> fallback tile).
 // Works in the browser (window.Autotile) and in Node (for tests).
+// The tile layout file format: its name, then the name tile layouts were first written under.
+const LAYOUT_FORMATS = ["subspace-tile-layout", "dare-tile-layout"];
+
 export const Autotile = (() => {
   const N = 1024;
 
@@ -237,7 +240,7 @@ export const Autotile = (() => {
   };
 
   /**
-   * Layouts from a standard tile layout file (format "dare-tile-layout", docs/tile-layout.md): one
+   * Layouts from a standard tile layout file (format "subspace-tile-layout"; the older name "dare-tile-layout" is read too): one
    * per pack, id "<pack id>". Roles are matched by their open edges, never by name (a layout may
    * rename them). A role the pack has no piece for drops open edges until one exists (most edges
    * kept first, a straight bar before a corner), else single, else fill: the spec's own rule.
@@ -245,7 +248,7 @@ export const Autotile = (() => {
    */
   function fromSpec(spec) {
     const errors = [];
-    if (!spec || spec.format !== "dare-tile-layout") return { layouts: [], errors: ['not a "dare-tile-layout" file'] };
+    if (!spec || !LAYOUT_FORMATS.includes(spec.format)) return { layouts: [], errors: ['not a "subspace-tile-layout" file'] };
     const norm = (o) => "NESW".split("").filter((e) => String(o || "").toUpperCase().includes(e)).join("");
     const nameByOpen = new Map();
     for (const [name, r] of Object.entries(spec.roles || {})) if (r && typeof r.open === "string") nameByOpen.set(norm(r.open), name);

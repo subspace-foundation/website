@@ -1,4 +1,4 @@
-// .lvl maps: read, write and draw. Shared by the hub thumbnail and the map editor.
+// .lvl maps: read, write and draw, for the map editor.
 // A .lvl is an optional prefix (a BMP tileset, possibly with eLVL data, or a bare eLVL block) kept
 // verbatim, then one u32 per tile: x (12 bits) | y (12 bits) << 12 | tile (8 bits) << 24.
 export const Lvl = (() => {

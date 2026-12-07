@@ -1,4 +1,4 @@
-// Tilesets and the tile layout, with no DOM: shared by the tile editor (/arena/tiles) and node tests.
+// Tilesets and the tile layout, with no DOM: shared by the map editor and node tests.
 //   Bmp        read any 8/24/32-bit tileset BMP into indexed pixels; write an 8-bit BMP back.
 //   LvlFile    split a .lvl into tileset BMP, eLVL block and tile list; put a new tileset in.
 //   TileLayout parse and check a tile layout (docs/tile-layout.md), pick a piece by open edges.
@@ -193,7 +193,7 @@ const api = (() => {
     let j = input;
     if (typeof input === "string") { try { j = JSON.parse(input); } catch (e) { return { layout: null, errors: ["not JSON: " + e.message] }; } }
     if (!j || typeof j !== "object") return { layout: null, errors: ["not a layout object"] };
-    if (j.format !== "dare-tile-layout") errors.push('format must be "dare-tile-layout"');
+    if (j.format !== "subspace-tile-layout" && j.format !== "dare-tile-layout") errors.push('format must be "subspace-tile-layout"');
     if (j.version !== 1) errors.push("version must be 1");
     const reserved = j.reserved && Number.isInteger(j.reserved.from) ? [j.reserved.from, j.reserved.to ?? 190] : [162, 190];
     const maxTile = COLS * ROWS;
@@ -281,7 +281,7 @@ const api = (() => {
   // Back to the file format (for saving a role map).
   function layoutToJson(layout) {
     const o = {
-      format: "dare-tile-layout", version: 1, name: layout.name,
+      format: "subspace-tile-layout", version: 1, name: layout.name,
       ...(layout.about ? { about: layout.about } : {}),
       tileset: { columns: COLS, rows: ROWS, tileSize: TS },
       roles: Object.fromEntries([...layout.roles.values()].map((r) => [r.name, { open: r.open, label: r.label }])),
@@ -347,7 +347,7 @@ const api = (() => {
   // Suggest each tile's open edges by reading its pixels. A closed edge is an outline: bands that run
   // along the edge, so its outer lines are nearly one colour from end to end. Across an open edge the
   // pack's texture (rivets, stripes, grooves) carries on into the neighbour, so those lines vary.
-  // Measured on tactical2's six packs: 376 of 384 edges and 89 of 96 tiles right. Returns Map(tile -> {open, sure})
+  // Measured on six wall sets of a classic map's tileset: 376 of 384 edges and 89 of 96 tiles right. Returns Map(tile -> {open, sure})
   // for non-empty tiles up to maxTile; sure is 0..1, low when an edge was a close call.
   function suggestOpen(img, maxTile = 161) {
     const out = new Map(), THRESHOLD = 20;

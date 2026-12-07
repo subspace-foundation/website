@@ -17,3 +17,6 @@ readme = "examples/README.md"
 templates = "crates/oss-pack/templates"
 # Optional: oss-pack's LuaLS stubs, for the pack creator's API panel.
 luals = "crates/oss-pack/luals"
+# Optional: Continuum's classic tileset, which the map editor shows for maps without their own.
+# Not this project's work (see that folder's README); the build copies it, it is not kept here.
+classic_tiles = "assets/classic/graphics/tiles.bm2"

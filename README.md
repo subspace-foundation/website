@@ -35,6 +35,21 @@ and `test_oss_pack.py` runs `oss-pack validate` on each. CI builds oss-pack from
 the pinned revision; locally, `OSS_PACK=path/to/oss-pack python3 -m unittest discover -s
 tests/create-e2e`.
 
+## The map editor
+
+`/create/map/` makes or changes a SubSpace map (`.lvl`) in the browser: open a file (or drop it on
+the map), draw with the DCME-style tools (pencil, line, curve, spray, shapes, fill, replace, text,
+selections with copy, paste, flip and turn, mirroring), start from a random arena, and Download.
+Nothing is uploaded. A map's own tileset and eLVL data are kept byte for byte. The code in
+`static/map/` comes from the Foundation zone's map editor, as plain ES modules: `lvl.js` (read, write,
+draw), `tiles.js` (BMP tilesets, splitting a `.lvl`), `elvl.js` (eLVL regions), `autotile.js` and
+`lvlgen.js` (random arenas), `drawtools.js` (the tools), `dialogs.js`, `names.js` and `page.js` (the
+page). A map without a tileset shows Continuum's classic tiles: `classic_tiles` in `sources.toml`
+names oss-client's `assets/classic/graphics/tiles.bm2`, which the build copies to
+`/create/map/tiles.bm2`. It is not this project's work and is not kept in this repository; without
+it the editor draws flat colours. Tests: `node --test 'tests/map/*.test.mjs'` and
+`tests/test_map_page.py`.
+
 ## Accounts
 
 The account pages are `/sign-up/`, `/sign-up/confirm/`, `/sign-in/`, `/sign-in/forgot/`,

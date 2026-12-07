@@ -1,5 +1,5 @@
 // eLVL regions in a map's prefix (the part of a .lvl before its tiles), with no DOM: shared by the map
-// editor's Game labels panel (labels-layer.js), the Game mode tab and node tests.
+// map editor (it keeps a map's regions when the map is saved) and node tests.
 //   Elvl.regions(prefix)            -> the REGN regions: name, tiles (Set of y*1024+x), base/noAntiwarp/
 //                                      noWeapons/noFlagDrops, meta (our rDGM JSON) and the raw chunk.
 //   Elvl.withRegions(prefix, regs)  -> a new prefix with those regions; every other chunk is kept.

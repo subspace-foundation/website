@@ -3,7 +3,7 @@
 //   await Dlg.confirm("Remove it?", { ok: "Remove", danger: true })  -> true / false
 //   await Dlg.alert("Done.")                                          -> undefined
 //   await Dlg.prompt("Why?", { value: "", placeholder: "…" })          -> string, or null when cancelled
-//   await Dlg.choose("Publish first?", { choices: [{ value: "pub", label: "Publish" }, { value: "go", label: "Enter" }] })
+//   await Dlg.choose("Save first?", { choices: [{ value: "save", label: "Save" }, { value: "go", label: "Leave" }] })
 //                                                                      -> the chosen value, or null when cancelled
 //     (the first choice is the main button and what Enter picks; a choice with danger: true is red)
 // Enter confirms (in a prompt too), Escape cancels, focus returns to where it was.
