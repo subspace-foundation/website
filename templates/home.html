@@ -8,59 +8,49 @@
   <div class="hero-copy">
     <div class="wrap">
       <div>
-        <h1 class="display" id="hero-title">For over 20 years, zones could only change the server.<br> Now they can change the client too.</h1>
-        <p class="lede">Continuum’s client is closed and frozen, so zones worked around it with image overlays. Our open client loads each zone’s packs as players join (scoreboards, voice menus, ship looks, lighting), and classic zones keep working.</p>
+        <h1 class="display" id="hero-title">Now servers can change the client.</h1>
+        <p class="lede">Zones send packs: HUD, sounds, ship art, lighting. Players get them when they join, and classic zones keep working.</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="/packs/">Browse packs</a>
           <a class="arrow-link" href="#changed">What changed <span aria-hidden="true">↓</span></a>
         </div>
       </div>
-      <p class="sim-note">Recorded in a copy of Wormhole, with bots: $hero_packs</p>
     </div>
   </div>
 </section>
 
 <div class="over-hero">
+$body
+
 <section class="section wrap changed" aria-labelledby="changed">
   <div class="section-head">
     <h2 class="h2" id="changed">What changed</h2>
   </div>
   <dl class="shift">
-    <div><dt>Zones ship game features</dt><dd>HUD panels, sounds, ship art, lighting, voice menus. Lua scripts and assets in a pack, running inside the game, not drawn around it.</dd></div>
-    <div><dt>Players get them on join</dt><dd>SubSpace Foundation Client downloads a zone’s packs when a player enters, pinned to the exact version the zone chose. Players never install a pack by hand, and you never explain how.</dd></div>
-    <div><dt>A browser is enough</dt><dd>The same client runs in a web page, packs included. Send a link and someone new is flying.</dd></div>
-    <div><dt>One pack, any zone</dt><dd>A pack runs on any zone running SubSpace Foundation Server with the modules it needs. What one zone builds, another can offer.</dd></div>
-    <div><dt>Continuum still connects</dt><dd>Classic clients join and play as they always have. They just don’t get the packs.</dd></div>
+    <div><dt>Zones ship game features</dt><dd>HUD panels, sounds, ship art, lighting: Lua and assets in a pack, running inside the game.</dd></div>
+    <div><dt>Players get them on join</dt><dd>SubSpace Foundation Client downloads a zone’s packs on entry, pinned to the version the zone chose.</dd></div>
+    <div><dt>A browser is enough</dt><dd>The same client runs in a web page, packs included.</dd></div>
+    <div><dt>One pack, any zone</dt><dd>Any zone running SubSpace Foundation Server with the modules a pack needs can offer it.</dd></div>
+    <div><dt>Continuum still connects</dt><dd>Classic clients play as always, without the packs.</dd></div>
   </dl>
 </section>
 
-$body
-
-<div class="section"><section class="routes" aria-label="Where to go next">
+<section class="board" aria-label="Go to">
   <div class="wrap">
-    <div class="route">
-      <h2>For zone owners</h2>
-      <p>Host a zone on your own computer in a few minutes, then find packs for your players. Each pack is the exact zip a zone serves, pinned by its hash.</p>
-      <p class="route-acts"><a class="arrow-link" href="/download/#host">Host a zone <span aria-hidden="true">→</span></a>
-        <a class="arrow-link" href="/packs/">Browse packs <span aria-hidden="true">→</span></a></p>
-    </div>
-    <div class="route">
-      <h2>For pack authors</h2>
-      <p>Build a pack in the browser: details, scripts, ship sheets and sounds, checked as you go.</p>
-      <a class="arrow-link" href="/create/">Start in Create <span aria-hidden="true">→</span></a>
-    </div>
-    <div class="route">
-      <h2>For developers</h2>
-      <p>SubSpace Foundation Client and SubSpace Foundation Server, the core and the spec are open on GitHub, with the issues to pick up.</p>
-      <a class="arrow-link" href="$org">See the repositories <span aria-hidden="true">→</span></a>
-    </div>
+    <ul>
+      <li><a href="/packs/"><b>Packs</b><small>Every pack, checked</small></a></li>
+      <li><a href="/create/"><b>Create</b><small>Build a pack in the browser</small></a></li>
+      <li><a href="/download/#host"><b>Host a zone</b><small>On your own computer</small></a></li>
+      <li><a href="/download/"><b>Download</b><small>Client and server</small></a></li>
+      <li><a href="/docs/"><b>Docs</b><small>Pack format and API</small></a></li>
+      <li><a href="$org"><b>Source</b><small>On GitHub</small></a></li>
+    </ul>
   </div>
-</section></div>
+</section>
 
 <section class="section wrap featured" aria-labelledby="zone-built">
   <div class="section-head">
     <h2 class="h2" id="zone-built">A zone built from packs</h2>
-    <p>One open zone running these packs today.</p>
   </div>
   $wormhole
 </section>
@@ -69,6 +59,6 @@ $body
   <div class="section-head">
     <h2 class="h2" id="checks">How a pack gets listed</h2>
   </div>
-  <p class="rail-note">Every zip is checked the way Foundation Client checks a pack it downloads: its manifest, every file’s SHA-256 and one hash for the whole pack. A pack that fails is not listed. <a class="arrow-link" href="/packs/#listed">How the checks work <span aria-hidden="true">→</span></a></p>
+  <p class="rail-note">Each zip is checked the way Foundation Client checks a pack it downloads: manifest, every file’s SHA-256, one hash for the pack. <a class="arrow-link" href="/packs/#listed">How the checks work <span aria-hidden="true">→</span></a></p>
 </section>
 </div>
