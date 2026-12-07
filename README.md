@@ -49,6 +49,19 @@ Not under `/account/`: on the hosting site that prefix belongs to older pages. T
 To try them locally, run the site service (its README) and serve `dist/` and `/api/` from one
 origin, for example with Caddy: `file_server` for `dist/` and `reverse_proxy /api/* 127.0.0.1:8480`.
 
+## My zones
+
+`/zones/` (`templates/account/zones.html`, code in `static/zones.js`, which `site.js` imports only
+on that page) is where an account links the zones it runs and binds its players in zones linked
+already, through the site service's zone link (its `docs/api.md` and `docs/design/zone-link.md`).
+The page hands out claim and bind codes and says where to type them, lists the account's zones and
+bindings (unbind; unlink for the owner), and opens a zone's arenas, an arena's settings and its map
+and level files, each a read relayed to the zone (`#zone=<id>&arena=<name>` in the address). The
+zone decides what each player may read; its refusals are shown in words. Everything a zone sends is
+shown as text, never as markup. Trying it locally needs the site service with `SITE_LINK_KEY` set
+and `/link/*` proxied beside `/api/*`. Tests: `node --test 'tests/zones/*.test.mjs'` and
+`tests/test_zones_page.py`.
+
 ## The Download page
 
 `/download/` links each program's files on GitHub's `releases/latest/download/<name>`, whose names
