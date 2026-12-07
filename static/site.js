@@ -85,6 +85,27 @@
     window.addEventListener("scroll", () => { if (nav.classList.contains("open")) set(false); }, { passive: true });
   }
 
+  /* --------------------------------------------------------- account */
+
+  // The header's account key: "Sign in", or the pilot name once this browser has signed in
+  // (a hint static/account.js keeps in localStorage; the session cookie is out of a script's reach).
+  const acctKey = $(".acct-key");
+  if (acctKey) {
+    let name = "";
+    try { name = localStorage.getItem("foundation.pilot") || ""; } catch { name = ""; }
+    if (name) {
+      acctKey.textContent = name;
+      acctKey.href = "/settings/";
+      acctKey.setAttribute("aria-label", `Your account: ${name}`);
+    }
+  }
+  // The account pages' own code, only on those pages (a same-origin module: the CSP allows it).
+  // If it cannot load, the page says what the no-script version says.
+  if ($("[data-acct]")) {
+    import("/static/account.js").then((m) => m.mount(document))
+      .catch(() => document.documentElement.classList.add("acct-off"));
+  }
+
   /* ------------------------------------------------------------ copy */
 
   document.addEventListener("click", (e) => {

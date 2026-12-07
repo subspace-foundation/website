@@ -1,0 +1,63 @@
+<div class="wrap acct acct-settings" data-acct="settings">
+  <header class="acct-head">
+    <h1 class="h1" id="acct-h">Account</h1>
+    $nojs
+    <p class="acct-state acct-live" id="settings-state" role="status"></p>
+  </header>
+
+  <div class="acct-live settings" id="settings-body" hidden>
+    <dl class="dl acct-dl acct-record">
+      <dt>Signed in as</dt><dd><strong data-name></strong></dd>
+      <dt>Email address</dt><dd><span data-email></span> <span class="sub">· confirmed</span></dd>
+      <dt>Member since</dt><dd data-since></dd>
+    </dl>
+
+    <section class="set-sec" aria-labelledby="names-h">
+      <div class="sec-head"><h2 class="h2" id="names-h">Pilot names</h2><span class="aside num" id="names-count"></span></div>
+      <p class="hint">Sign in with any of them. A name you remove stays held for this account for 30 days.</p>
+      <ul class="names" id="names"></ul>
+      <p class="formmsg" id="names-msg" role="status" tabindex="-1"></p>
+      <form class="acct-form add-name" data-form="add-name" method="post" novalidate>
+        <label for="add-name-name">Add a pilot name</label>
+        <div class="inline-field">
+          <input id="add-name-name" name="name" autocomplete="off" maxlength="19" spellcheck="false" autocapitalize="off" aria-describedby="m-add-name-name names-full">
+          <button class="btn btn-secondary" type="submit" disabled>Add name</button>
+        </div>
+        <p class="fieldmsg" id="m-add-name-name"></p>
+        <p class="hint" id="names-full" hidden>An account holds five names at most. Remove one to add another.</p>
+        <p class="formmsg" role="alert" tabindex="-1"></p>
+      </form>
+    </section>
+
+    <section class="set-sec" aria-labelledby="pw-h">
+      <div class="sec-head"><h2 class="h2" id="pw-h">Password</h2></div>
+      <form class="acct-form" data-form="password" method="post" novalidate>
+        <div class="field">
+          <label for="password-current">Current password</label>
+          <input id="password-current" name="current" type="password" autocomplete="current-password" maxlength="31" aria-describedby="m-password-current">
+          <p class="fieldmsg" id="m-password-current"></p>
+        </div>
+        <div class="field">
+          <label for="password-new">New password</label>
+          <input id="password-new" name="new" type="password" autocomplete="new-password" maxlength="31" aria-describedby="h-password-new m-password-new">
+          <p class="hint" id="h-password-new">8 to 31 characters. Changing it signs out every other session.</p>
+          <p class="fieldmsg" id="m-password-new"></p>
+        </div>
+        <div class="field">
+          <label for="password-again">The same password again</label>
+          <input id="password-again" name="again" type="password" autocomplete="new-password" maxlength="31" aria-describedby="m-password-again">
+          <p class="fieldmsg" id="m-password-again"></p>
+        </div>
+        <p class="formmsg" role="alert" tabindex="-1"></p>
+        <div class="acts"><button class="btn btn-primary" type="submit" disabled>Change password</button></div>
+      </form>
+    </section>
+
+    <section class="set-sec" aria-labelledby="out-h">
+      <div class="sec-head"><h2 class="h2" id="out-h">Sign out</h2></div>
+      <p class="hint">Signs this browser out. Other browsers stay signed in until their session ends or the password changes.</p>
+      <div class="acts"><button class="btn btn-secondary" type="button" id="sign-out">Sign out</button></div>
+      <p class="formmsg" id="sign-out-msg" role="alert"></p>
+    </section>
+  </div>
+</div>

@@ -1,0 +1,36 @@
+<div class="wrap acct" data-acct="forgot">
+<div class="acct-grid">
+  <section class="acct-main" aria-labelledby="acct-h">
+    <h1 class="h1" id="acct-h">Reset your password</h1>
+    <p class="lede">Enter your account’s email address. We send a link to set a new password.</p>
+    $nojs
+    <div class="acct-live">
+      <form class="acct-form" data-form="forgot" method="post" novalidate>
+        <div class="field">
+          <label for="forgot-email">Email address</label>
+          <input id="forgot-email" name="email" type="email" autocomplete="email" maxlength="254" spellcheck="false" autocapitalize="off" aria-describedby="m-forgot-email">
+          <p class="fieldmsg" id="m-forgot-email"></p>
+        </div>
+        <p class="formmsg" role="alert" tabindex="-1"></p>
+        <div class="acts">
+          <button class="btn btn-primary" type="submit" disabled>Send the link</button>
+          <span class="alt"><a class="link" href="/sign-in/">Back to sign in</a></span>
+        </div>
+      </form>
+
+      <div class="acct-done" id="sent" hidden>
+        <h2 class="h3" tabindex="-1">Check your email</h2>
+        <p>If <strong data-email></strong> has an account, a link to set a new password is on its way. It works once, for 60 minutes.</p>
+        <p class="muted">Nothing after a few minutes? Look in the spam folder, or <a class="link" href="/sign-in/forgot/">ask again</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <aside class="acct-aside" aria-label="About resetting">
+    <dl class="dl acct-dl">
+      <dt>The link</dt><dd>Works once, for <span class="num">60</span> minutes</dd>
+      <dt>Afterwards</dt><dd>Every other session of the account is signed out</dd>
+    </dl>
+  </aside>
+</div>
+</div>

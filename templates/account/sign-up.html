@@ -1,0 +1,56 @@
+<div class="wrap acct" data-acct="sign-up">
+<div class="acct-grid">
+  <section class="acct-main" aria-labelledby="acct-h">
+    <h1 class="h1" id="acct-h">Create an account</h1>
+    <p class="lede">One account holds up to five pilot names. Sign in here with any of them, or with your email address.</p>
+    $nojs
+    <div class="acct-live">
+      <form class="acct-form" data-form="sign-up" method="post" novalidate>
+        <div class="field">
+          <label for="sign-up-name">Pilot name</label>
+          <input id="sign-up-name" name="name" autocomplete="username" maxlength="19" spellcheck="false" autocapitalize="off" aria-describedby="h-sign-up-name m-sign-up-name">
+          <p class="hint" id="h-sign-up-name">3 to 19 characters: letters, digits, single spaces and <span class="mono">- _ . [ ] ( ) ~ ^ '</span></p>
+          <p class="fieldmsg" id="m-sign-up-name"></p>
+        </div>
+        <div class="field">
+          <label for="sign-up-email">Email address</label>
+          <input id="sign-up-email" name="email" type="email" autocomplete="email" maxlength="254" spellcheck="false" autocapitalize="off" aria-describedby="h-sign-up-email m-sign-up-email">
+          <p class="hint" id="h-sign-up-email">For confirming the account and resetting the password. Other players never see it.</p>
+          <p class="fieldmsg" id="m-sign-up-email"></p>
+        </div>
+        <div class="field">
+          <label for="sign-up-password">Password</label>
+          <input id="sign-up-password" name="password" type="password" autocomplete="new-password" maxlength="31" aria-describedby="h-sign-up-password m-sign-up-password">
+          <p class="hint" id="h-sign-up-password">8 to 31 characters.</p>
+          <p class="fieldmsg" id="m-sign-up-password"></p>
+        </div>
+        <p class="formmsg" role="alert" tabindex="-1"></p>
+        <div class="acts">
+          <button class="btn btn-primary" type="submit" disabled>Create account</button>
+          <span class="alt">Have an account? <a class="link" href="/sign-in/">Sign in</a></span>
+        </div>
+      </form>
+
+      <div class="acct-done" id="sent" hidden>
+        <h2 class="h3" tabindex="-1">Check your email</h2>
+        <p>We sent an email to <strong data-email></strong>. Open the link in it within 48 hours to confirm the address, then sign in.</p>
+        <p class="muted">Nothing after a few minutes? Look in the spam folder, or send the link again.</p>
+        <form class="acct-form inline" data-form="resend" method="post" novalidate>
+          <input type="hidden" name="email">
+          <p class="formmsg" role="status" tabindex="-1"></p>
+          <div class="acts"><button class="btn btn-secondary btn-sm" type="submit" disabled>Send the link again</button></div>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <aside class="acct-aside" aria-label="About accounts">
+    <dl class="dl acct-dl">
+      <dt>Pilot names</dt><dd>Up to <span class="num">5</span> per account, <span class="num">3–19</span> characters</dd>
+      <dt>Password</dt><dd><span class="num">8–31</span> characters, the most a classic client sends</dd>
+      <dt>Confirming</dt><dd>Within <span class="num">48</span> hours. Unconfirmed accounts are removed after <span class="num">7</span> days.</dd>
+      <dt>Your email</dt><dd>Used only for account mail. Never shown to other players.</dd>
+    </dl>
+  </aside>
+</div>
+</div>

@@ -1,0 +1,38 @@
+<div class="wrap acct" data-acct="reset">
+<div class="acct-grid">
+  <section class="acct-main" aria-labelledby="acct-h">
+    <h1 class="h1" id="acct-h">Set a new password</h1>
+    $nojs
+    <div class="acct-live">
+      <form class="acct-form" data-form="reset" method="post" novalidate>
+        <div class="field">
+          <label for="reset-password">New password</label>
+          <input id="reset-password" name="password" type="password" autocomplete="new-password" maxlength="31" aria-describedby="h-reset-password m-reset-password">
+          <p class="hint" id="h-reset-password">8 to 31 characters.</p>
+          <p class="fieldmsg" id="m-reset-password"></p>
+        </div>
+        <div class="field">
+          <label for="reset-again">The same password again</label>
+          <input id="reset-again" name="again" type="password" autocomplete="new-password" maxlength="31" aria-describedby="m-reset-again">
+          <p class="fieldmsg" id="m-reset-again"></p>
+        </div>
+        <p class="formmsg" role="alert" tabindex="-1"></p>
+        <p class="acct-new-link" id="reset-new-link" hidden><a class="arrow-link" href="/sign-in/forgot/">Ask for a new link <span aria-hidden="true">→</span></a></p>
+        <div class="acts"><button class="btn btn-primary" type="submit" disabled>Set password and sign in</button></div>
+      </form>
+
+      <div class="acct-done" id="reset-none" hidden>
+        <p>This page sets a new password from the link we send by email, and there is no link here.</p>
+        <div class="acts"><a class="btn btn-primary" href="/sign-in/forgot/">Ask for a link</a></div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="acct-aside" aria-label="About the new password">
+    <dl class="dl acct-dl">
+      <dt>Password</dt><dd><span class="num">8–31</span> characters</dd>
+      <dt>Afterwards</dt><dd>You are signed in here, and signed out everywhere else</dd>
+    </dl>
+  </aside>
+</div>
+</div>

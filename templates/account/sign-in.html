@@ -1,0 +1,48 @@
+<div class="wrap acct" data-acct="sign-in">
+<div class="acct-grid">
+  <section class="acct-main" aria-labelledby="acct-h">
+    <h1 class="h1" id="acct-h">Sign in</h1>
+    <p class="lede">With any of your pilot names, or with your email address.</p>
+    $nojs
+    <div class="acct-live">
+      <p class="acct-note" id="already" hidden>This browser was signed in as <strong data-name></strong>. <a class="arrow-link" href="/settings/">Your account <span aria-hidden="true">→</span></a></p>
+      <form class="acct-form" data-form="sign-in" method="post" novalidate>
+        <div class="field">
+          <label for="sign-in-login">Pilot name or email</label>
+          <input id="sign-in-login" name="login" autocomplete="username" maxlength="254" spellcheck="false" autocapitalize="off" aria-describedby="m-sign-in-login">
+          <p class="fieldmsg" id="m-sign-in-login"></p>
+        </div>
+        <div class="field">
+          <div class="label-row"><label for="sign-in-password">Password</label><a class="small-link" href="/sign-in/forgot/">Forgot your password?</a></div>
+          <input id="sign-in-password" name="password" type="password" autocomplete="current-password" maxlength="31" aria-describedby="m-sign-in-password">
+          <p class="fieldmsg" id="m-sign-in-password"></p>
+        </div>
+        <p class="formmsg" role="alert" tabindex="-1"></p>
+        <div class="acts">
+          <button class="btn btn-primary" type="submit" disabled>Sign in</button>
+          <span class="alt">No account? <a class="link" href="/sign-up/">Create one</a></span>
+        </div>
+      </form>
+
+      <div class="acct-done" id="signin-again" hidden>
+        <form class="acct-form" data-form="resend" method="post" novalidate>
+          <div class="field">
+            <label for="again-email">Email address</label>
+            <input id="again-email" name="email" type="email" autocomplete="email" maxlength="254" spellcheck="false" autocapitalize="off" aria-describedby="m-resend-email">
+            <p class="fieldmsg" id="m-resend-email"></p>
+          </div>
+          <p class="formmsg" role="status" tabindex="-1"></p>
+          <div class="acts"><button class="btn btn-secondary" type="submit" disabled>Send a new confirmation link</button></div>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <aside class="acct-aside" aria-label="About signing in">
+    <dl class="dl acct-dl">
+      <dt>Stays signed in</dt><dd><span class="num">30</span> days on this browser, until you sign out</dd>
+      <dt>Password lost</dt><dd><a class="link" href="/sign-in/forgot/">Reset it by email</a></dd>
+    </dl>
+  </aside>
+</div>
+</div>

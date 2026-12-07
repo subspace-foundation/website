@@ -4,3 +4,7 @@
   .nav { position: static; visibility: visible; opacity: 1; transform: none; flex-direction: row; flex-wrap: wrap; gap: 0 20px; padding: 0; background: none; border: 0; }
   .nav a { font-size: 15px; padding: 12px 0; border: 0; }
 }
+
+/* Account pages: their forms need the script, so say so instead of showing them. */
+.acct-nojs { display: block; }
+.acct-live { display: none !important; }
