@@ -35,12 +35,12 @@ jobs:
       - name: Unit tests (Python; includes creator zips read back by zipfile)
         run: python -m unittest discover -s tests -v
       # The creator's zips put to oss-pack's own validator, built from oss-client at the
-      # revision sources.toml pins (and oss-core at the commit that revision names), with
+      # revision sources.toml's [oss_pack] pins (and oss-core at the commit that revision names), with
       # oss-client's pinned toolchain. The build is cached per revision.
       - name: oss-pack pins
         id: pins
         run: |
-          rev="$(python -c 'import tomllib; print(next(s["rev"] for s in tomllib.load(open("sources.toml","rb"))["pack_source"] if s["repo"].endswith("/oss-client")))')"
+          rev="$(python -c 'import tomllib; print(tomllib.load(open("sources.toml","rb"))["oss_pack"]["rev"])')"
           echo "client=${rev}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
@@ -71,7 +71,7 @@ jobs:
       - name: Build oss-pack
         working-directory: _deps/oss-client
         run: cargo build --release --locked -p oss-pack
-      - name: The creator's packs against oss-pack validate
+      - name: The creator's packs against oss-pack (validate, and run for designer packs)
         env:
           OSS_PACK: ${{ github.workspace }}/_deps/oss-client/target/release/oss-pack
         run: python -m unittest discover -s tests/create-e2e -v

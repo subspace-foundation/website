@@ -1,0 +1,88 @@
+"""The pack designer's runtime, run headless in the client's sandbox by `oss-pack run`.
+
+Packs come from make_designer_packs.mjs: designs written by the creator's design writer, with
+the shipped runtime (static/create/designer/runtime.lua). Each test reads what the pack drew,
+played and printed. Set OSS_PACK to the oss-pack binary (see test_oss_pack.py):
+
+    OSS_PACK=path/to/oss-pack python3 -m unittest discover -s tests/create-e2e -v
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+
+NODE = shutil.which("node")
+OSS_PACK = os.environ.get("OSS_PACK")
+ME = ["--me", "8192,8192,1,0"]
+
+
+@unittest.skipUnless(NODE and OSS_PACK, "needs node and OSS_PACK (the oss-pack binary)")
+class DesignerRuntime(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.out = Path(cls.tmp.name)
+        subprocess.run([NODE, str(HERE / "make_designer_packs.mjs"), str(cls.out)], cwd=ROOT,
+                       check=True, capture_output=True, text=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def run_pack(self, name, *args):
+        res = subprocess.run([OSS_PACK, "run", str(self.out / f"{name}.zip"), *ME, *args],
+                             capture_output=True, text=True)
+        text = res.stdout + res.stderr
+        self.assertEqual(res.returncode, 0, text)
+        self.assertNotRegex(text, r"(?i)\berror\b|disabled", text)
+        return text
+
+    def lines(self, text, hook):
+        return [line for line in text.splitlines() if f"{hook} draws" in line]
+
+    def test_anchors_layers_and_tokens(self):
+        text = self.run_pack("hud", "--duration", "1")
+        hud = self.lines(text, "on_draw_hud")[0]
+        self.assertIn('text(512, 0, "K 0", {align = "center"})', hud)  # top: centre of the top edge
+        self.assertIn("rect(924, 748, 100, 20, {fill = true})", hud)   # bottom-right: box inside the corner
+        self.assertIn('panel(412, 334, 200, 100, "Hello")', hud)         # center
+        self.assertIn('text(10, 30, "ship 1 at 8192", {align = "left"})', hud)  # me.* tokens
+        self.assertNotIn("never", hud)                                    # visible = 'shown', not shown
+        self.assertIn("rect(-24, -24, 48, 48)", self.lines(text, "on_draw_world")[0])
+        self.assertIn("line(0, 0, 100, 50)", self.lines(text, "on_draw_under")[0])
+
+    def test_moments_rules_counters_and_streaks(self):
+        text = self.run_pack("moments", "--duration", "4")
+        hud = self.lines(text, "on_draw_hud")
+        self.assertIn('"K 0 S 0 D 0"', hud[0])
+        self.assertIn('"0:03"', hud[0])
+        self.assertTrue(any('"K 2 S 2 D 0"' in h and '"DOUBLE KILL"' in h for h in hud), text)
+        self.assertRegex(text, r"plays sounds/streak\.wav")
+        self.assertIn("prints: counter 3", text)
+        # Dying resets the streak and counts a death; the banner fading out keeps its title.
+        self.assertTrue(any('"K 2 S 0 D 1"' in h and '"DOUBLE KILL"' in h for h in hud), text)
+        self.assertRegex(text, r"plays sounds/gg\.wav")  # chat.arena with 'gg', any case
+        # The banner's life ends; the round counter reaches 0:00 and its end shows 'over' with vars.
+        last = hud[-1]
+        self.assertNotIn("DOUBLE KILL", last)
+        self.assertIn('"0:00"', last)
+        self.assertIn('text(512, 376, "TIME up", {align = "center"})', last)
+        self.assertEqual(len(re.findall(r"plays sounds/streak\.wav", text)), 1)
+
+    def test_a_big_design_stays_inside_the_limits(self):
+        text = self.run_pack("budget", "--duration", "1")
+        hud = self.lines(text, "on_draw_hud")[0]
+        shown = 8 + int(re.search(r"and (\d+) more", hud).group(1))
+        self.assertLess(shown, 1000)
+        self.assertGreater(shown, 900)
+
+
+if __name__ == "__main__":
+    unittest.main()
