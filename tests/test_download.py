@@ -176,6 +176,11 @@ class Page(unittest.TestCase):
                      "F3", "assets", "Open Anyway", "Run anyway",
                      f"{build.urlsplit(build.WORMHOLE_URL).hostname}:{build.WORMHOLE_PORT}"):
             self.assertIn(text, html, text)
+        # the bundled graphics and sounds: said plainly to be the originals, not ours
+        for text in ("original SubSpace/Continuum graphics and sounds, included unchanged",
+                     "you do not need Continuum", "not the Foundation’s own work",
+                     f"{build.ORG}/oss-client/blob/main/assets/classic/README.md"):
+            self.assertIn(text, html, text)
         for shot in ("download-zone-browser.png", "download-bundled-zone.png"):
             self.assertTrue((self.out / "static/shots" / shot).is_file(), shot)
 
