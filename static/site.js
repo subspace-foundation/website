@@ -404,11 +404,11 @@
 
   function gameUI(ctx, font) {
     const fill = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
-    const glyphs = (s, x, y, row) => {
+    const glyphs = (s, x, y, row, k = 1) => {
       for (let i = 0; i < s.length; i++) {
         const c = s.charCodeAt(i); if (c < 32 || c > 127) continue;
         const idx = row * 96 + (c - 32);
-        if (font) ctx.drawImage(font, (idx % 48) * 8, Math.floor(idx / 48) * 12, 8, 12, x + i * 8, y, 8, 12);
+        if (font) ctx.drawImage(font, (idx % 48) * 8, Math.floor(idx / 48) * 12, 8, 12, x + i * 8 * k, y, 8 * k, 12 * k);
       }
     };
     const ui = {
@@ -423,7 +423,14 @@
         fill(PANEL.b3, x - 1, y - 3, w + 2, 1); fill(PANEL.b3, x - 1, y + h + 2, w + 2, 1);
         if (o && o.title) glyphs(o.title, x + 4, y + 2, ROW.white);
       },
-      text(x, y, s, o = {}) { glyphs(s, x, y, ROW[o.color || "white"]); },
+      // o.scale enlarges the letters, o.align ("center", "right") places them by x, o.alpha fades them
+      text(x, y, s, o = {}) {
+        const k = o.scale || 1, w = s.length * 8 * k;
+        const ax = o.align === "center" ? x - w / 2 : o.align === "right" ? x - w : x;
+        if (o.alpha != null) ctx.globalAlpha = Math.max(0, Math.min(1, o.alpha));
+        glyphs(s, Math.round(ax), Math.round(y), ROW[o.color || "white"], k);
+        ctx.globalAlpha = 1;
+      },
       button(x, y, w, h, label) { ui.panel(x, y, w, h); glyphs(label, x + 4, y + Math.max(0, (h - 12) / 2), ROW.yellow); },
     };
     return ui;
@@ -440,6 +447,125 @@
       const sp = (k + 1) * 0.5;
       ctx.fillStyle = k === 2 ? "#9a9a9a" : k === 1 ? "#6a6a6a" : "#454545";
       ctx.fillRect(Math.floor((((x - t * drift[0] * sp) % GW) + GW) % GW), Math.floor((((y - t * drift[1] * sp) % GH) + GH) % GH), 1, 1);
+    }
+  }
+
+  // Shapes for the Pack API 2 sketches, in HUD units. Each keeps the alpha it was drawn under.
+  const MINE_HEX = "#ffd84d", THEIRS_HEX = "#5e9bff", NEUTRAL_HEX = "#c8c8c8";
+  const DECK_THEMES = [   // Control Deck's themes; font and label are the game font's nearest colours
+    { name: "Neon", main: "#5ef2ff", accent: "#ff5fa8", font: "blue", label: "pink" },
+    { name: "Ember", main: "#ffa04d", accent: "#ffe066", font: "yellow", label: "yellow" },
+    { name: "Mint", main: "#7dffb2", accent: "#5ec8ff", font: "green", label: "blue" },
+    { name: "Violet", main: "#b48cff", accent: "#ff8ce0", font: "blue", label: "pink" },
+    { name: "Mono", main: "#f0f0f0", accent: "#9aa6d0", font: "white", label: "blue" },
+  ];
+  const MINE_FW = "#5ef2ff", FW_COLOURS = ["#ffd25e", "#ff5fa8", "#5ef2ff", "#9bff6a", "#b48cff"], FW_CLIMB = 0.7, FW_AFTER = 1.6;
+  const FW_ROCKETS = [{ at: 0.3, x: 200, y: 250, c: 0 }, { at: 0.7, x: 262, y: 256, c: 1 }, { at: 1.1, x: 350, y: 250, c: 2 },
+    { at: 1.5, x: 412, y: 256, c: 3 }, { at: 2.4, x: 304, y: 240, c: -1, call: "ENCORE" }];
+  const ST_MAIN = "#7dffb2", ST_ACCENT = "#ff5fa8", ST_TRACKS = [{ name: "Arena", beat: 2 }, { name: "Drift", beat: 1.5 }];
+  const RH_YOURS = "#ffd84d", RH_THEIRS = "#5ea8ff", RH_KILLS = [[5, 0], [6.5, 1], [8, 0], [10.5, 0]];
+
+  function box(ctx, x, y, w, h, col, a = 1) {
+    const g = ctx.globalAlpha; ctx.globalAlpha = g * a; ctx.fillStyle = col; ctx.fillRect(x, y, w, h); ctx.globalAlpha = g;
+  }
+  function outline(ctx, x, y, w, h, col, a = 1) {
+    const g = ctx.globalAlpha; ctx.globalAlpha = g * a; ctx.strokeStyle = col; ctx.lineWidth = 1;
+    ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, w - 1, h - 1); ctx.globalAlpha = g;
+  }
+  function glow(ctx, x, y, r, col, a) {
+    if (r <= 0) return;
+    const g = ctx.globalAlpha, gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, col); gr.addColorStop(1, col + "00");
+    ctx.globalAlpha = g * Math.max(0, a); ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2); ctx.globalAlpha = g;
+  }
+  function glass(ctx, x, y, w, h, top) { box(ctx, x, y, w, h, "#0a1020", 0.82); if (top) box(ctx, x, y, w, 2, top, 0.85); }
+  function spinRing(ctx, x, y, r, col, rot, a) {   // four arcs turning, like the packs' ring images
+    const g = ctx.globalAlpha; ctx.globalAlpha = g * a; ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+    for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(x, y, r, rot + i * Math.PI / 2, rot + i * Math.PI / 2 + Math.PI / 3); ctx.stroke(); }
+    ctx.globalAlpha = g;
+  }
+  function apiWindow(ui, ctx, x, y, w, h, title, col) {   // ui.window: a title bar, fold and close keys
+    glass(ctx, x, y, w, h); box(ctx, x, y, w, 16, "#131826", 0.95); box(ctx, x, y + 15, w, 1, col, 0.8);
+    outline(ctx, x, y, w, h, col, 0.45);
+    ui.text(x + 6, y + 2, title); ui.text(x + w - 26, y + 2, "_", { color: "blue" }); ui.text(x + w - 14, y + 2, "x", { color: "blue" });
+  }
+  function toggle(ui, ctx, x, y, label, on, col) {
+    outline(ctx, x, y + 1, 10, 10, col, 0.8); if (on) box(ctx, x + 2, y + 3, 6, 6, col);
+    ui.text(x + 16, y, label, { color: on ? "white" : "blue" });
+  }
+  function slider(ctx, x, y, w, f, col) {
+    f = Math.max(0, Math.min(1, f));
+    box(ctx, x, y, w, 2, "#273049"); box(ctx, x, y, w * f, 2, col); box(ctx, x + w * f - 2, y - 3, 5, 8, col);
+  }
+  function marker(ui, ctx, x, y, hex, label, col, kind) {   // a flag or ball on screen
+    glow(ctx, x, y, 16, hex, 0.35);
+    if (kind === "flag") {
+      box(ctx, x - 4, y - 7, 1, 14, hex);
+      ctx.fillStyle = hex; ctx.beginPath(); ctx.moveTo(x - 3, y - 7); ctx.lineTo(x + 6, y - 4); ctx.lineTo(x - 3, y - 1); ctx.fill();
+    } else {
+      ctx.fillStyle = hex; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
+      const g = ctx.globalAlpha; ctx.globalAlpha = g * 0.6; ctx.strokeStyle = hex; ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = g;
+    }
+    ui.text(x, y + 10, label, { align: "center", color: col });
+  }
+  function edgeArrow(ctx, x, y, ang, hex, t) {   // at the screen's edge, pointing at what is off it
+    const a = 0.65 + 0.35 * Math.sin(t * 4);
+    glow(ctx, x, y, 14, hex, 0.3 * a);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.globalAlpha *= a; ctx.fillStyle = hex;
+    ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, -6); ctx.lineTo(-2, 0); ctx.lineTo(-5, 6); ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+  function compassStrip(ui, ctx, cx, y, w, heading, th) {   // Control Deck's compass: 15-degree marks
+    box(ctx, cx - w / 2, y, w, 14, "#0a1020", 0.7); box(ctx, cx - w / 2, y + 13, w, 1, th.main, 0.6);
+    for (let d = 0; d < 360; d += 15) {
+      const off = ((d - heading + 540) % 360) - 180;
+      if (Math.abs(off) >= 85) continue;
+      const fade = 1 - Math.abs(off) / 85, x = cx + off;
+      if (d % 90 === 0) ui.text(x, y + 1, "NESW"[d / 90], { align: "center", color: d === 0 ? th.label : th.font, alpha: fade });
+      else box(ctx, x, y + (d % 45 === 0 ? 4 : 7), 1, d % 45 === 0 ? 8 : 5, th.main, fade);
+    }
+    ctx.fillStyle = th.accent; ctx.beginPath(); ctx.moveTo(cx, y + 15); ctx.lineTo(cx - 4, y + 21); ctx.lineTo(cx + 4, y + 21); ctx.fill();
+    ui.text(cx, y - 14, String(Math.round(heading) % 360).padStart(3, "0"), { align: "center", color: th.font });
+  }
+  function cursor(ctx, t, path) {   // the pointer a demo clicks with: [t, x, y] stops, eased between
+    if (t < path[0][0] || t > path[path.length - 1][0]) return;
+    let i = 0; while (i < path.length - 2 && t > path[i + 1][0]) i++;
+    const [t0, x0, y0] = path[i], [t1, x1, y1] = path[i + 1];
+    const k = t1 > t0 ? Math.max(0, Math.min(1, (t - t0) / (t1 - t0))) : 1, e = k * k * (3 - 2 * k);
+    const x = Math.round(x0 + (x1 - x0) * e), y = Math.round(y0 + (y1 - y0) * e);
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = "#000"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 12); ctx.lineTo(x + 3, y + 9); ctx.lineTo(x + 8, y + 9); ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  function fwRocket(ui, ctx, a, r, k) {   // one Fireworks rocket, a seconds after launch
+    if (a < 0) return;
+    const col = r.c < 0 ? FW_COLOURS[0] : FW_COLOURS[r.c], top = r.y - 92;
+    if (a < FW_CLIMB) {
+      const e = 1 - (1 - a / FW_CLIMB) ** 2, hy = r.y - 92 * e;
+      for (let i = 0; i < 8; i++) box(ctx, r.x - 1, hy + i * 3, 2, 3, col, 0.7 * (1 - i / 8));
+      glow(ctx, r.x, hy, 8, col, 0.7); box(ctx, r.x - 1, hy - 1, 3, 3, "#ffffff");
+      return;
+    }
+    const b = a - FW_CLIMB; if (b > FW_AFTER) return;
+    const fade = 1 - b / FW_AFTER;
+    if (b < 0.25) glow(ctx, r.x, top, 44, col, 0.8 * (1 - b / 0.25));
+    const g = ctx.globalAlpha; ctx.globalAlpha = g * fade * 0.7; ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(r.x, top, 8 + b * 70, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = g;
+    const rr = rng(100 + k);
+    for (let i = 0; i < 30; i++) {   // stars: they fall
+      const an = rr() * Math.PI * 2, sp = 22 + rr() * 46, dist = sp * b * (1 - b * 0.3);
+      box(ctx, r.x + Math.cos(an) * dist - 1, top + Math.sin(an) * dist + 26 * b * b - 1, 2, 2, col, fade);
+    }
+    if (b < 0.8) {   // sparks: they do not
+      ctx.globalAlpha = g * (1 - b / 0.8); ctx.strokeStyle = "#fff6d0"; ctx.lineWidth = 1;
+      for (let i = 0; i < 14; i++) {
+        const an = rr() * Math.PI * 2, d = (60 + rr() * 40) * b;
+        ctx.beginPath(); ctx.moveTo(r.x + Math.cos(an) * Math.max(0, d - 6), top + Math.sin(an) * Math.max(0, d - 6));
+        ctx.lineTo(r.x + Math.cos(an) * d, top + Math.sin(an) * d); ctx.stroke();
+      }
+      ctx.globalAlpha = g;
+    }
+    if (r.call) {   // the callout: the colour's glow behind white letters, rising
+      glow(ctx, r.x, top - 30 - b * 14, 42, col, 0.4 * fade);
+      ui.text(r.x, top - 42 - b * 14, r.call, { align: "center", scale: 2, alpha: fade });
     }
   }
 
@@ -502,6 +628,232 @@
     lighting: {
       length: 6, still: 1.7, crop: [80, 33, 480, 270], narrow: [180, 78, 320, 180],
       draw(ui, ctx, t, _img, opts) { drawLighting(ctx, t, opts.lit !== false); },
+    },
+    // The Pack API 2 demos (foundation.*) draw in the screen's pixels in their own colours; these
+    // sketch what each script draws, at half size in HUD units, with the game font for its text.
+    // foundation.arena-board: the board at the right (scores, team sizes, top pilots), a marker on each
+    // flag and ball on screen and an arrow at the screen's edge for each one off it, the ships in view
+    // split by team, and a banner for a goal. Its key turns on pretend players, as here.
+    arenaboard: {
+      length: 8, still: 2.2, crop: [256, 40, 384, 216], narrow: [256, 40, 384, 216],
+      events: [{ t: 1, text: "Flag and ball: markers" }, { t: 4, text: "Goal: a banner" }],
+      draw(ui, ctx, t) {
+        space(ctx, t, [8, 3]);
+        const sx = 352, sy = 150;
+        marker(ui, ctx, sx + Math.cos(t * 0.8) * 52, sy + Math.sin(t * 0.8) * 30, MINE_HEX, "FLAG", "yellow", "flag");
+        marker(ui, ctx, sx - 40 + Math.sin(t * 1.7) * 16, sy - 66, NEUTRAL_HEX, "BALL", "white", "ball");
+        drawShip(ctx, sx, sy, -0.6 + Math.sin(t * 0.6) * 0.3, MINE_HEX, 20);
+        edgeArrow(ctx, 266, 130 + Math.sin(t * 1.3) * 8, Math.PI, THEIRS_HEX, t);   // their flag, off to the left
+        edgeArrow(ctx, 296, 246, Math.PI / 2, NEUTRAL_HEX, t + 0.5);                // a ball below
+        // the ships in view, split by team
+        const mine = 3, theirs = 2, bx = 346, bw = 64;
+        ui.text(bx + bw / 2, 214, "IN VIEW", { align: "center", color: "blue" });
+        box(ctx, bx, 232, bw, 4, "#0a1020", 0.8);
+        box(ctx, bx, 232, bw * mine / (mine + theirs), 4, MINE_HEX);
+        box(ctx, bx + bw * mine / (mine + theirs), 232, bw * theirs / (mine + theirs), 4, THEIRS_HEX);
+        ui.text(bx - 6, 228, String(mine), { align: "right", color: "yellow" });
+        ui.text(bx + bw + 6, 228, String(theirs), { color: "blue" });
+        // the board
+        const x = 446, y = 60, w = 180, goal = t >= 4;
+        ui.text(x + w, 44, "PREVIEW: PRETEND PLAYERS", { align: "right", color: "blue" });
+        glass(ctx, x, y, w, 182, MINE_HEX);
+        ui.text(x + 8, y + 6, "ARENA BOARD");
+        ui.text(x + w - 8, y + 6, "SCORE", { align: "right", color: "blue" });
+        [["YOUR TEAM", goal ? 4 : 3, 4, MINE_HEX, "yellow"], ["FREQ 1", 2, 3, THEIRS_HEX, "blue"]].forEach(([n, sc, size, hex, col], i) => {
+          const ty = y + 24 + i * 24;
+          ui.text(x + 8, ty, n, { color: col });
+          ui.text(x + w - 8, ty, String(sc), { align: "right", color: col, scale: i === 0 && goal && t < 4.6 ? 1.5 : 1 });
+          box(ctx, x + 8, ty + 14, 120, 3, "#1c2232");
+          box(ctx, x + 8, ty + 14, 120 * size / 6, 3, hex);
+        });
+        ui.text(x + 8, y + 76, "TOP PILOTS", { color: "blue" });
+        ui.text(x + w - 8, y + 76, "K / D", { align: "right", color: "blue" });
+        [["Vortex", 14, 6, 0], ["Kestrel", 11, 9, 0], ["Ember", 9, 4, 1], ["You", 8, 3, 2], ["Nova", 7, 7, 0], ["Halcyon", 5, 0, 1]]
+          .forEach(([n, k, d, team], i) => {
+            const ry = y + 92 + i * 14;
+            if (team === 2) box(ctx, x + 4, ry - 1, w - 8, 13, MINE_HEX, 0.18);
+            ui.text(x + 8, ry, (i + 1) + ". " + n, { color: team ? "yellow" : "blue" });
+            ui.text(x + w - 8, ry, k + " / " + d, { align: "right" });
+          });
+        if (goal && t < 6.6) {
+          const a = Math.min(1, (t - 4) * 4, (6.6 - t) * 3);
+          ctx.globalAlpha = a; glass(ctx, 264, 70, 170, 50, MINE_HEX); ctx.globalAlpha = 1;
+          ui.text(349, 76, "GOAL!", { align: "center", color: "yellow", scale: 2, alpha: a });
+          ui.text(349, 102, "YOUR TEAM SCORES", { align: "center", alpha: a });
+        }
+      },
+    },
+    // foundation.control-deck: its key (the first free of F9, F10, F11) opens a window of every
+    // widget kind; what it sets (reticle, compass, speed bar, callsign, theme) is drawn round your
+    // ship, and Save keeps it with oss.save for next time.
+    controldeck: {
+      length: 9.4, still: 7, crop: [8, 8, 560, 315], narrow: [8, 8, 560, 315],
+      events: [{ t: 0.5, key: "F9", text: "F9: open" }, { t: 1.5, key: "Click" }, { t: 2.6, key: "Drag", text: "Settings" },
+        { t: 4, key: "Type" }, { t: 5.4, key: "Pick", text: "Theme" }, { t: 6.6, key: "Save" }, { t: 8, key: "F9", text: "F9: close" }],
+      draw(ui, ctx, t) {
+        space(ctx, t, [4, 1]);
+        const th = t >= 5.4 ? DECK_THEMES[1] : DECK_THEMES[0];
+        const speedOn = t < 1.5, size = t < 2.6 ? 1 : t < 3.4 ? 1 + (t - 2.6) / 0.8 * 0.4 : 1.4;
+        const call = t < 4 ? "" : "ACE".slice(0, Math.min(3, Math.floor((t - 4) / 0.25) + 1));
+        // the HUD it sets up, round the ship
+        const sx = 420, sy = 196, rot = t * 0.35, r = 18 * size;
+        glow(ctx, sx, sy, r * 2, th.main, 0.35 * 0.6);
+        spinRing(ctx, sx, sy, r, th.main, rot * 1.7, 0.85);
+        spinRing(ctx, sx, sy, r * 0.7, th.accent, -rot * 3, 0.5);
+        drawShip(ctx, sx, sy, rot - Math.PI / 2, "#d6d6d6", 16);
+        ui.text(sx, sy - r - 16, (call || "YOU").toUpperCase(), { align: "center", color: th.font });
+        if (speedOn) {
+          const f = 0.45 + 0.25 * Math.sin(t * 1.3);
+          box(ctx, sx - 23, sy + r + 8, 46, 3, "#0a1020", 0.75);
+          box(ctx, sx - 23, sy + r + 8, 46 * f, 3, th.main);
+          ui.text(sx, sy + r + 14, String(Math.round(f * 600)), { align: "center", color: th.font });
+        }
+        compassStrip(ui, ctx, 400, 36, 180, ((rot * 180 / Math.PI) % 360 + 360) % 360, th);
+        // the window
+        if (t < 0.5 || t >= 8) return;
+        const x = 24, y = 24, w = 208, by = y + 20;
+        apiWindow(ui, ctx, x, y, w, 274, "Control Deck", th.main);
+        ui.text(x + 8, by, "SHOW", { color: th.label });
+        [["Reticle", true], ["Compass", true], ["Speed bar", speedOn]].forEach(([n, on], i) => {
+          toggle(ui, ctx, x + 8, by + 14 + i * 16, n, on, th.main);
+        });
+        ui.text(x + 8, by + 64, "RETICLE SIZE", { color: th.label });
+        slider(ctx, x + 112, by + 69, 88, (size - 0.6) / 1, th.main);
+        ui.text(x + 8, by + 82, "GLOW", { color: th.label });
+        slider(ctx, x + 112, by + 87, 88, 0.6, th.main);
+        ui.text(x + 8, by + 100, "CALLSIGN", { color: th.label });
+        box(ctx, x + 8, by + 114, w - 16, 16, "#05080f", 0.9); outline(ctx, x + 8, by + 114, w - 16, 16, th.main, 0.6);
+        if (call) ui.text(x + 12, by + 116, call);
+        else ui.text(x + 12, by + 116, "Type a callsign", { color: "blue", alpha: 0.6 });
+        if (t >= 3.6 && t < 5 && Math.floor(t * 3) % 2) box(ctx, x + 13 + call.length * 8, by + 116, 1, 12, "#d6d6d6");
+        ui.text(x + 8, by + 136, "THEME", { color: th.label });
+        box(ctx, x + 8, by + 150, w - 16, 64, "#05080f", 0.9); outline(ctx, x + 8, by + 150, w - 16, 64, th.main, 0.6);
+        DECK_THEMES.forEach((d, i) => {
+          if (d === th) box(ctx, x + 9, by + 152 + i * 12, w - 18, 12, th.main, 0.22);
+          ui.text(x + 14, by + 152 + i * 12, d.name, { color: d.font });
+        });
+        ["Save", "Reset"].forEach((n, i) => {
+          const bx = x + 8 + i * 100;
+          box(ctx, bx, by + 234, 92, 18, "#131826"); outline(ctx, bx, by + 234, 92, 18, th.main, 0.7);
+          ui.text(bx + 46, by + 237, n, { align: "center" });
+        });
+        if (t >= 6.6 && t < 8) ui.text(x + 54, by + 220 - Math.min(1, (t - 6.6) / 0.3) * 4, "SAVED", { align: "center", color: th.label, alpha: (t - 6.6) / 0.3 });
+        cursor(ctx, t, [[1, 150, 120], [1.4, x + 13, by + 51], [1.6, x + 13, by + 51], [2.4, x + 112 + 35, by + 70],
+          [2.6, x + 112 + 35, by + 70], [3.4, x + 112 + 70, by + 70], [3.7, x + 90, by + 122], [5.1, x + 90, by + 122],
+          [5.4, x + 40, by + 170], [6.3, x + 54, by + 243], [7.2, x + 54, by + 243]]);
+      },
+    },
+    // foundation.fireworks: a kill sends up a rocket where the ship died, which bursts into stars that
+    // fall and sparks that do not, with a shock ring and a callout; your own kills burst gold. A
+    // shield bubble pulses under your team's ships, and ships leave light trails. Its key sends up a
+    // show of five rockets round your ship, as here.
+    fireworks: {
+      length: 5.2, still: 3.3, crop: [80, 20, 480, 270], narrow: [140, 50, 352, 198],
+      events: [...FW_ROCKETS.map((r, i) => ({ t: r.at, tone: "launch", text: i === 0 ? "Rockets climb" : "" })),
+        ...FW_ROCKETS.map((r, i) => ({ t: r.at + FW_CLIMB, tone: "burst", text: i === 4 ? "Finale and callout" : "" }))],
+      draw(ui, ctx, t) {
+        space(ctx, t, [3, 1]);
+        const ships = [[MINE_FW, 1, (u) => [300 + Math.sin(u * 0.5) * 34, 236 + Math.cos(u * 0.4) * 10]],
+          [MINE_FW, 1, (u) => [440 + Math.cos(u * 0.6) * 20, 196 + Math.sin(u * 0.7) * 16]],
+          [THEIRS_HEX, 0, (u) => [170 + Math.sin(u * 0.45 + 1) * 40, 150 + Math.cos(u * 0.5) * 30]]];
+        ctx.globalCompositeOperation = "lighter";
+        for (const [col, bubble, at] of ships) {
+          for (let i = 16; i >= 1; i--) { const [px, py] = at(t - i * 0.07); box(ctx, px - 1, py - 1, 2, 2, col, 0.5 * (1 - i / 17)); }
+          if (bubble) { const [px, py] = at(t); const rr = 20 * (1 + 0.06 * Math.sin(t * 4)); glow(ctx, px, py, rr * 1.4, MINE_FW, 0.18); spinRing(ctx, px, py, rr, MINE_FW, t * 0.8, 0.55); }
+        }
+        FW_ROCKETS.forEach((r, k) => fwRocket(ui, ctx, t - r.at, r, k));
+        ctx.globalCompositeOperation = "source-over";
+        for (const [col, , at] of ships) {
+          const [px, py] = at(t), [qx, qy] = at(t - 0.1);
+          drawShip(ctx, px, py, Math.atan2(py - qy, px - qx), col === MINE_FW ? "#d6d6d6" : col, 15);
+        }
+      },
+    },
+    // foundation.soundtrack: two looping tracks that fade in at the start, crossfade when you pick the
+    // other one and fade out when music is turned off, in a window with bars that move on the beat.
+    // Drawn silent here; the recording below has the music.
+    soundtrack: {
+      length: 11, still: 4.9, crop: [272, 62, 368, 207], narrow: [272, 62, 368, 207],
+      events: [{ t: 0.05, text: "Fade in" }, { t: 4, key: "Pick", text: "Crossfade" }, { t: 8, key: "Click", text: "Music off" }],
+      draw(ui, ctx, t) {
+        space(ctx, t, [2, 0.5]);
+        const ease = (v) => Math.max(0, Math.min(1, v));
+        const arena = t < 4 ? ease(t / 1.5) : ease(1 - (t - 4) / 2);
+        const drift = t < 4 ? 0 : t < 8 ? ease((t - 4) / 2) : ease(1 - (t - 8) / 1.5);
+        const on = t < 8, track = t < 4 ? 0 : 1, level = Math.max(arena, drift);
+        const x = 330, y = 68, w = 250, by = y + 20;
+        apiWindow(ui, ctx, x, y, w, 196, "Soundtrack", ST_MAIN);
+        ui.text(x + 8, by, on ? "NOW PLAYING" : "MUSIC OFF", { color: "blue" });
+        ui.text(x + 8, by + 14, on ? ST_TRACKS[track].name.toUpperCase() : "-", { color: "green", scale: 2 });
+        for (let i = 0; i < 18; i++) {
+          const beat = ST_TRACKS[track].beat * (1 + (i % 3)), ph = i * 0.9;
+          const bh = 3 + level * 26 * Math.abs(Math.sin(Math.PI * beat * t + ph));
+          box(ctx, x + 8 + i * 13, by + 72 - bh, 9, bh, i % 4 === 3 ? ST_ACCENT : ST_MAIN, 0.85);
+        }
+        ST_TRACKS.forEach((tr, i) => {
+          const v = i ? drift : arena, ly = by + 80 + i * 13;
+          ui.text(x + 8, ly, tr.name, { color: i === track && on ? "green" : "blue" });
+          box(ctx, x + 64, ly + 5, 170, 3, "#1c2232");
+          box(ctx, x + 64, ly + 5, 170 * v, 3, i ? ST_ACCENT : ST_MAIN);
+        });
+        toggle(ui, ctx, x + 8, by + 110, "Music", on, ST_MAIN);
+        box(ctx, x + 120, by + 108, 122, 28, "#05080f", 0.9); outline(ctx, x + 120, by + 108, 122, 28, ST_MAIN, 0.6);
+        ST_TRACKS.forEach((tr, i) => {
+          if (i === track) box(ctx, x + 121, by + 110 + i * 12, 120, 12, ST_MAIN, 0.22);
+          ui.text(x + 126, by + 110 + i * 12, tr.name, { color: i === track ? "green" : "white" });
+        });
+        ui.text(x + 8, by + 146, "EFFECTS", { color: "blue" });
+        slider(ctx, x + 80, by + 151, 154, 0.8, ST_MAIN);
+        cursor(ctx, t, [[3, 300, 150], [3.8, x + 160, by + 128], [4.4, x + 160, by + 128], [7.6, x + 13, by + 115], [8.4, x + 13, by + 115]]);
+      },
+    },
+    // foundation.round-hud: rounds the pack runs itself. A warm-up counts down 3, 2, 1 and GO; in the
+    // round each kill scores for the killer's team, with a "+1" rising from its bar; the last ten
+    // seconds turn the clock red with a tick each second; then a banner for the winner. Its key
+    // starts a short preview round with pretend kills, as here (a real round lasts two minutes).
+    roundhud: {
+      length: 17, still: 9.2, crop: [112, 20, 416, 234], narrow: [160, 20, 320, 180],
+      events: [{ t: 0, tone: "tick", text: "3, 2, 1, GO" }, { t: 1, tone: "tick" }, { t: 2, tone: "tick" },
+        { t: 3, tone: "go" },
+        ...RH_KILLS.map((k, i) => ({ t: k[0], tone: "point", text: i === 2 ? "+1 a kill, red clock" : "" })),
+        ...[4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((s) => ({ t: s + 0.02, tone: "tick" })),
+        { t: 14, tone: "end", text: "Winner" }],
+      draw(ui, ctx, t) {
+        space(ctx, t, [5, 2]);
+        const cx = 320, warm = t < 3, over = t >= 14;
+        const left = warm ? 3 - Math.floor(t) : over ? 0 : Math.max(0, 11 - Math.floor(t - 3));
+        const score = [0, 0];
+        RH_KILLS.forEach(([at, team]) => { if (t >= at) score[team]++; });
+        ui.text(cx, 26, warm ? "WARM-UP" : over ? "ROUND OVER" : "ROUND 1", { align: "center", color: "blue" });
+        ui.text(cx, 40, "0:" + String(left).padStart(2, "0"), { align: "center", scale: 3, color: !warm && !over && left <= 10 ? "red" : "white" });
+        ui.text(cx, 80, "MOST KILLS WINS THE ROUND", { align: "center", color: "blue" });
+        [["YOU", RH_YOURS, "yellow", -1], ["TEAM 1", RH_THEIRS, "blue", 1]].forEach(([n, hex, col, side], i) => {
+          const bx = side < 0 ? cx - 112 : cx + 12;
+          box(ctx, bx, 98, 100, 5, "#1c2232");
+          box(ctx, bx, 98, Math.min(100, score[i] * 25), 5, hex);
+          ui.text(bx, 106, n, { color: col });
+          ui.text(bx + 100, 106, String(score[i]), { align: "right", color: col });
+        });
+        RH_KILLS.forEach(([at, team]) => {
+          const a = t - at; if (a < 0 || a > 1) return;
+          const bx = team === 0 ? cx - 112 : cx + 12;
+          ui.text(bx + Math.min(100, score[team] * 25), 96 - a * 22, "+1", { align: "center", color: team ? "blue" : "yellow", alpha: 1 - a });
+        });
+        if (warm) {
+          const f = t % 1;
+          ui.text(cx, 170 - (5 - f * 2) * 6, String(3 - Math.floor(t)), { align: "center", scale: 5 - f * 2, alpha: 1 - f * 0.6 });
+        } else if (t < 4) {
+          const f = t - 3;
+          ui.text(cx, 170 - (4 + f) * 6, "GO!", { align: "center", scale: 4 + f, color: "green", alpha: 1 - f });
+        }
+        if (over) {
+          const a = Math.min(1, (t - 14) * 4);
+          ctx.globalAlpha = a; glass(ctx, cx - 128, 142, 256, 60, RH_YOURS); ctx.globalAlpha = 1;
+          ui.text(cx, 150, "YOUR TEAM WINS", { align: "center", color: "yellow", scale: 2, alpha: a });
+          ui.text(cx, 178, score[0] + " - " + score[1], { align: "center", alpha: a });
+          ui.text(cx, 212, "NEXT ROUND IN " + Math.max(1, Math.ceil(6 - (t - 14))), { align: "center", color: "blue", alpha: a });
+        }
+      },
     },
   };
 

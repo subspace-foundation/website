@@ -7,6 +7,7 @@ import re
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 import zipfile
 from pathlib import Path
 
@@ -320,13 +321,37 @@ class Build(unittest.TestCase):
         self.assertNotIn("autoplay", video)
         self.assertIn(f'<p class="api2-note">{build.API2_NOTE}</p>', page)
         self.assertIn("SubSpace Foundation Client", build.API2_NOTE)
+        # the recording sits under the demo, with its own heading
+        demo, rec = page.index('class="pk-demo"'), page.index("<h2 class=\"h2\">Recorded in game</h2>")
+        self.assertLess(demo, rec)
+        self.assertLess(rec, page.index("<video"))
+        self.assertIn("<figcaption class=\"stage-cap\">The preview show, with its sounds</figcaption>", page)
         listing = (self.out / "packs/index.html").read_text()
         self.assertIn('<span class="tag">API 2 demo</span>', listing)
-        self.assertIn('src="/static/shots/fireworks-thumb.jpg"', listing)
+        # the list draws its demo, as it does the older packs', and loads no picture for it
+        self.assertIn('<canvas class="thumb" data-demo="fireworks"', listing)
+        self.assertNotIn("fireworks-thumb.jpg", listing)
         self.assertNotIn("<video", listing)
         # other packs get neither
         hello = (self.out / "packs/test.hello/index.html").read_text()
         self.assertNotIn("api2-note", hello)
+
+    def test_each_api2_demo_has_a_scene_and_says_how_it_plays(self):
+        js = (build.ROOT / "static/site.js").read_text()
+        scenes = js.split("const SCENES = {", 1)[1].split("\n  };\n", 1)[0]
+        for slug in build.API2_DEMOS:
+            pid = f"foundation.{slug}"
+            scene, label = build.DEMOS[pid]
+            self.assertIn(f"\n    {scene}: {{", scenes, scene)
+            self.assertTrue(label.startswith("Drawn from the pack's script"), pid)
+            side = build.demo_side(SimpleNamespace(pack_id=pid))
+            self.assertRegex(side, r'class="(timing|keysteps)"', pid)
+            self.assertGreaterEqual(side.count("<li"), 6, pid)
+            self.assertIn("F9", side, pid)
+        # Soundtrack's demo is silent; the ones with sound have the page's sound key
+        self.assertNotIn("sound-key", build.demo_side(SimpleNamespace(pack_id="foundation.soundtrack")))
+        for slug in ("fireworks", "round-hud"):
+            self.assertIn("sound-key", build.demo_side(SimpleNamespace(pack_id=f"foundation.{slug}")))
 
     def test_api2_demo_clips_exist_and_stay_small(self):
         total = 0
@@ -372,7 +397,7 @@ class Build(unittest.TestCase):
 
     def test_recorded_shots_exist_for_each_pack_that_names_one(self):
         for pack_id, (name, caption) in build.SHOTS.items():
-            for f in (f"{name}.jpg", f"{name}-thumb.jpg"):
+            for f in (f"{name}.jpg",) + (() if pack_id in build.CLIPS else (f"{name}-thumb.jpg",)):
                 self.assertTrue((build.ROOT / "static/shots" / f).is_file(), f)
             self.assertTrue(caption.startswith("Recorded in game"), pack_id)
 

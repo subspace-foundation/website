@@ -1777,6 +1777,7 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 .keysteps li small { color: var(--faint); font-size: 13px; }
 .keysteps li.is-now { color: var(--ink); }
 .pk-rec { margin: 0 0 40px; }
+.pk-rec .h2 { margin: 0 0 16px; }
 @media (max-width: 1000px) {
   .select-grid, .pk-demo { grid-template-columns: 1fr; }
   .sel-side { display: none; }

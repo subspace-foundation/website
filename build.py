@@ -396,8 +396,8 @@ PREVIEWS = {
 }
 
 
-# Pictures recorded in game, in static/shots/: <name>.jpg (16:9, the pack page) and <name>-thumb.jpg
-# (160x90, the lists), with the pack page's caption.
+# Pictures recorded in game, in static/shots/: <name>.jpg (16:9, the pack page) and, unless the lists
+# draw the pack's demo instead, <name>-thumb.jpg (160x90, the lists), with the pack page's caption.
 SHOTS = {
     "example.kill-streak": ("kill-streak", "Recorded in game: the banner for a third kill in a row"),
     "foundation.control-deck": ("control-deck", "Recorded in game: the window's widgets setting up the HUD"),
@@ -409,7 +409,7 @@ SHOTS = {
 
 # The Pack API 2 demos (oss-client's examples/README.md has what each shows). Each also has a clip
 # recorded in game, static/shots/<name>.mp4 (960x540, its still as the poster), that the pack page
-# plays in place of the still when asked: no autoplay, so no sound unasked.
+# plays under its demo when asked: no autoplay, so no sound unasked. The lists draw their demo.
 API2_DEMOS = ["control-deck", "arena-board", "fireworks", "soundtrack", "round-hud"]
 CLIPS = {f"foundation.{slug}": slug for slug in API2_DEMOS}
 API2_NOTE = "A Pack API 2 demo: it needs the current SubSpace Foundation Client."
@@ -424,6 +424,11 @@ DEMOS = {
     "example.big-ship": ("bigship", "The pack's own ship sheet, turning"),
     "example.lighting": ("lighting", "Drawn from the pack's look file"),
     "example.chimes": ("chimes", "Sound only: the pack's three tones"),
+    "foundation.control-deck": ("controldeck", "Drawn from the pack's script"),
+    "foundation.arena-board": ("arenaboard", "Drawn from the pack's script, with its pretend players"),
+    "foundation.fireworks": ("fireworks", "Drawn from the pack's script: its preview show"),
+    "foundation.soundtrack": ("soundtrack", "Drawn from the pack's script, without its sound"),
+    "foundation.round-hud": ("roundhud", "Drawn from the pack's script: its short preview round"),
 }
 
 # Home's pack menu: one short line each, a hub's label rather than the manifest's sentence.
@@ -504,11 +509,12 @@ def preview_canvas(p: Pack, cls: str = "thumb", large: bool = False) -> str:
         name = CLIPS[p.pack_id]
         return (f'<video class="{cls} shot clip" src="/static/shots/{name}.mp4" poster="/static/shots/{name}.jpg" '
                 f'width="1280" height="720" controls preload="none" playsinline></video>')
-    if p.pack_id in SHOTS:
+    drawn = p.pack_id in DEMOS and DEMOS[p.pack_id][0] != "chimes"
+    if p.pack_id in SHOTS and not (drawn and p.pack_id in CLIPS):
         name = SHOTS[p.pack_id][0] + ("" if large else "-thumb")
         size = 'width="1280" height="720"' if large else 'width="160" height="90"'
         return f'<img class="{cls} shot" src="/static/shots/{name}.jpg" {size} alt="" loading="lazy" decoding="async">'
-    if p.pack_id in DEMOS and DEMOS[p.pack_id][0] != "chimes":
+    if drawn:
         return f'<canvas class="{cls}" {demo_attrs(p)} aria-hidden="true"></canvas>'
     sheet = sheet_url(p)
     extra = f' data-sheet="{esc(sheet)}"' if sheet else ""
@@ -702,6 +708,59 @@ def demo_side(p: Pack) -> str:
             ("Your ship changes", "Two notes"),
             ("A player comes into view", "A blip, at most once a second"),
         )) + '<p class="cap">Click a tone to hear it.</p>' + sound_key()
+    if scene == "controldeck":
+        return (head + steps_list((
+            ("F9", "Opens the window", "The first free of F9, F10 and F11"),
+            ("Click", "Toggles", "Reticle, compass and speed bar, round your ship"),
+            ("Drag", "Sliders", "Reticle size 0.6 to 1.6, and its glow"),
+            ("Type", "Callsign", "Up to 16 letters, over the reticle"),
+            ("Pick", "Theme", "Neon, Ember, Mint, Violet or Mono"),
+            ("Save", "Keeps it", "<code>oss.save</code>; Reset goes back to the defaults"),
+            ("F9", "Closes it", "So do its close key and its title bar's fold"),
+        )))
+    if scene == "arenaboard":
+        return head + facts_list((
+            ("Board", "Team scores, team sizes, top six pilots"),
+            ("Scores", "The zone’s, or points added up per team"),
+            ("In view", "Ships on screen, split by team"),
+            ("Flag or ball on screen", "A marker"),
+            ("Off screen", "An arrow at the edge, pointing at it"),
+            ("Goal, flag game won", "A banner"),
+            ("Colours", "Yellow yours, blue the others’"),
+            ("Key", '<span class="kbd">F9</span>&nbsp; pretend players, flags and a ball'),
+        ))
+    if scene == "fireworks":
+        return head + facts_list((
+            ("A kill on screen", "A rocket where the ship died"),
+            ("Rocket", "Climbs 0.7 s, a glowing tail"),
+            ("Burst", "Stars that fall, sparks that do not"),
+            ("Ring and callout", "1.6 s"),
+            ("Your own kills", "Burst gold"),
+            ("Shield bubble", "Under your team’s ships, pulsing"),
+            ("Trails", "Behind the ships on screen"),
+            ("Key", '<span class="kbd">F9</span>&nbsp; a show of five rockets'),
+        )) + sound_key()
+    if scene == "soundtrack":
+        return head + facts_list((
+            ("Music", "Arena and Drift, looping"),
+            ("At the start", "Fades in"),
+            ("Another track", "Crossfades"),
+            ("Music off", "Fades out"),
+            ("Your kills", "A pluck, a tone higher each in a row"),
+            ("Third kill on", "A fanfare; dying stops it"),
+            ("Others’ kills", "A blip from where the ship died"),
+            ("Key", '<span class="kbd">F9</span>&nbsp; a pretend run of events'),
+        )) + '<p class="cap">Silent here: the recording below has the music.</p>'
+    if scene == "roundhud":
+        return head + facts_list((
+            ("Warm-up", "10 s, then 3, 2, 1, GO"),
+            ("Round", "2 minutes; a kill scores for its team"),
+            ("Each point", "A “+1” rises from the bar"),
+            ("Last 10 s", "The clock turns red, a tick a second"),
+            ("Then", "The winner, 6 s, and the next warm-up"),
+            ("Zone timer or scores", "Shown in place of its own"),
+            ("Key", '<span class="kbd">F9</span>&nbsp; a short preview round'),
+        )) + sound_key()
     return head
 
 
@@ -716,6 +775,16 @@ def demo_stage(p: Pack, cls: str = "") -> str:
                        f"<small>{sub}</small></button>" for k, label, sub in CHIMES if k in urls)
         return f'<div class="stage chimes{cls}" {demo_attrs(p)}><div class="wavs">{keys}</div></div>'
     return f'<div class="stage{cls}"><canvas {demo_attrs(p)} aria-hidden="true"></canvas></div>'
+
+
+def recording(p: Pack) -> str:
+    """Under a demo, the pack recorded in game, if there is a recording."""
+    if not (p.pack_id in DEMOS and p.pack_id in SHOTS):
+        return ""
+    cap = SHOTS[p.pack_id][1].removeprefix("Recorded in game: ")
+    return (f'<figure class="pk-rec"><h2 class="h2">Recorded in game</h2>'
+            f'<div class="pack-stage">{preview_canvas(p, large=True)}</div>'
+            f'<figcaption class="stage-cap">{esc(cap[:1].upper() + cap[1:])}</figcaption></figure>')
 
 
 def pack_demo(p: Pack) -> str:
@@ -751,7 +820,7 @@ def pack_page(p: Pack) -> str:
       {"" if p.pack_id in DEMOS else f'<figure class="pack-preview"><div class="pack-stage">{preview_canvas(p, large=True)}</div><figcaption class="stage-cap">{stage_caption(p)}</figcaption></figure>'}
     </div>
     {pack_demo(p)}
-    {f'<figure class="pk-rec"><div class="pack-stage">{preview_canvas(p, large=True)}</div><figcaption class="stage-cap">{stage_caption(p)}</figcaption></figure>' if p.pack_id in DEMOS and p.pack_id in SHOTS else ""}
+    {recording(p)}
 
     <div class="pack-rest">
       {f'<section class="pack-sec" aria-labelledby="about"><div class="sec-head"><h2 class="h2" id="about">About</h2></div>{about}</section>' if about else ""}
