@@ -134,7 +134,7 @@ export function writeManifest(meta, files, sheets = []) {
     "# pack-format page of the extension spec; `oss-pack validate` checks them all.",
     `pack_id = ${tomlString(meta.pack_id)}`,
     `version = ${tomlString(meta.version)}`,
-    `api_version = ${API_VERSION}`,
+    `api_version = ${meta.api_version || API_VERSION}`,
     `name = ${tomlString(meta.name)}`,
     `description = ${tomlString(meta.description)}`,
     `authors = [${(meta.authors || []).map(tomlString).join(", ")}]`,

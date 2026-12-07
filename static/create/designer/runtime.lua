@@ -1,0 +1,490 @@
+-- Foundation pack designer runtime 1.0.0. MIT licence (see the Foundation website's LICENSE).
+--
+-- Draws a design made in the Foundation pack creator: the plain table in
+-- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
+--
+--   local design = require('designer.runtime').load('designer.design')
+--   design.install()
+--
+-- Then, from your own Lua:
+--   design.on(moment, fn)        run fn(ev) when a moment happens ('kill.mine', 'streak', ...)
+--   design.fire(moment, ev)      make a moment happen, as if the game had
+--   design.show(id, vars)        show an element (vars fill {vars.name} in its text)
+--   design.hide(id)              hide it (it fades out if it has a fade)
+--   design.set(id, field, value) change a field: 'text', 'asset', 'x', 'y', or 'opts.color'...
+--   design.counter(id)           a counter's value
+--   design.on_draw_hud(ui) ...   the design's own hooks, to call from yours if you define one
+--
+-- The runtime keeps to the client's caps by itself: it skips a burst or a sound that would pass
+-- 8 a second and music changes past 2 a second, and stops drawing short of 1000 calls and 256
+-- keyed shapes a hook, so a design never stops the pack with a limit error.
+
+local M = { version = '1.0.0' }
+
+local ANCHORS = {
+  ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
+  left = { 0, 0.5 }, center = { 0.5, 0.5 }, right = { 1, 0.5 },
+  ['bottom-left'] = { 0, 1 }, bottom = { 0.5, 1 }, ['bottom-right'] = { 1, 1 },
+}
+local ALIGN = { [0] = 'left', [0.5] = 'center', [1] = 'right' }
+local STREAK_TITLES = { [2] = 'DOUBLE KILL', [3] = 'TRIPLE KILL', [4] = 'RAMPAGE', [5] = 'UNSTOPPABLE' }
+local MAX_CALLS = 990
+local MAX_KEYED = 250
+
+local function copy(t)
+  local out = {}
+  if t then for k, v in pairs(t) do out[k] = v end end
+  return out
+end
+
+local function num(v)
+  if type(v) ~= 'number' then return tostring(v) end
+  if v == math.floor(v) then return string.format('%d', v) end
+  return string.format('%.1f', v)
+end
+
+local function clock(v)
+  v = math.max(0, math.floor((v or 0) + 0.5))
+  return string.format('%d:%02d', math.floor(v / 60), math.fmod(v, 60))
+end
+
+function M.load(name)
+  local spec = require(name)
+  local D = {}
+
+  local elements, byId, children = {}, {}, {}
+  for _, e in ipairs(spec.elements or {}) do
+    byId[e.id] = e
+    if e.parent then
+      children[e.parent] = children[e.parent] or {}
+      table.insert(children[e.parent], e)
+    else
+      table.insert(elements, e)
+    end
+  end
+  local counterSpec = {}
+  for _, c in ipairs(spec.counters or {}) do counterSpec[c.id] = c end
+  local rulesFor = {}
+  local everyRules = {}
+  for _, r in ipairs(spec.rules or {}) do
+    rulesFor[r.when] = rulesFor[r.when] or {}
+    table.insert(rulesFor[r.when], r)
+    local secs = type(r.when) == 'string' and tonumber(string.match(r.when, '^every%.([%d%.]+)$'))
+    if secs and secs > 0 then table.insert(everyRules, { rule = r, every = secs, acc = 0 }) end
+  end
+  local titles = copy(STREAK_TITLES)
+  for k, v in pairs(spec.streak_titles or {}) do titles[tonumber(k) or k] = v end
+
+  -- State
+  local now = 0
+  local stats = { kills = 0, deaths = 0, streak = 0 }
+  local shown = {}      -- id -> { born, vars, gen, hiding }
+  local gens = {}       -- id -> generation, so a replaced element comes in again
+  local over = {}       -- id -> overrides from design.set
+  local counters = {}   -- id -> { value, running, acc }
+  local boxes = {}      -- id -> { x, y } centre last drawn on the HUD, for bursts at an element
+  local handlers = {}   -- moment -> { fn, ... } from design.on
+  local rate = { burst = {}, sound = {}, music = {} }
+
+  -- At most `cap` starts in any one second (a sliding window, as the client counts).
+  local function allow(kind, cap)
+    local r = rate[kind]
+    while r[1] and now - r[1] >= 1 do table.remove(r, 1) end
+    if #r >= cap then return false end
+    table.insert(r, now)
+    return true
+  end
+
+  local function meNow() return oss.me() end
+
+  for id, c in pairs(counterSpec) do
+    local v = c.from or 0
+    if c.remember then
+      local saved = oss.load('designer.counter.' .. id)
+      if type(saved) == 'number' then v = saved end
+    end
+    counters[id] = { value = v, running = false, acc = 0 }
+  end
+
+  -- Tokens -------------------------------------------------------------------------------
+
+  local function lookup(path, vars, streak)
+    local head, rest = string.match(path, '^([%a_]+)%.?(.*)$')
+    if head == 'me' then
+      if stats[rest] ~= nil then return stats[rest] end
+      local me = meNow()
+      return me and me[rest]
+    elseif head == 'counter' then
+      local c = counters[rest]
+      return c and c.value
+    elseif head == 'vars' then
+      return vars and vars[rest]
+    elseif head == 'streak' and rest == 'title' then
+      local n = streak or stats.streak
+      return titles[n] or (n >= 6 and (titles[6] or 'GODLIKE')) or ''
+    elseif head == 'arena' then
+      return oss.arena_name and oss.arena_name() or ''
+    elseif head == 'scores' then
+      local s = oss.scores and oss.scores()
+      if not s then return nil end
+      if rest == 'timer' then return s.timer end
+      local freq = tonumber(string.match(rest, '^teams%.(%-?%d+)$'))
+      if freq and s.teams then return s.teams[freq] end
+    end
+    return nil
+  end
+
+  local function fill(text, vars, streak)
+    if type(text) ~= 'string' or not string.find(text, '{', 1, true) then return text end
+    return (string.gsub(text, '{([%w_%.%-]+):?([%a]*)}', function(path, fmt)
+      local v = lookup(path, vars, streak)
+      if v == nil then return '' end
+      if fmt == 'clock' then return clock(tonumber(v)) end
+      if fmt == 'int' and tonumber(v) then return string.format('%d', math.floor(tonumber(v) + 0.5)) end
+      return num(v)
+    end))
+  end
+
+  -- Conditions and actions ---------------------------------------------------------------
+
+  local function passes(cond, ev)
+    if not cond then return true end
+    -- On a death, the streak that just ended.
+    local streak = (ev and ev.ended_streak) or stats.streak
+    if cond.streak_at_least and streak < cond.streak_at_least then return false end
+    if cond.streak_is and streak ~= cond.streak_is then return false end
+    if cond.contains then
+      local text = ev and ev.text
+      if type(text) ~= 'string' or not string.find(string.lower(text), string.lower(cond.contains), 1, true) then return false end
+    end
+    if cond.mine ~= nil and (ev and ev.mine) ~= cond.mine then return false end
+    if cond.counter then
+      local c = counters[cond.counter]
+      if not c then return false end
+      if cond.below and not (c.value < cond.below) then return false end
+      if cond.above and not (c.value > cond.above) then return false end
+    end
+    return true
+  end
+
+  local function show(id, vars, mode)
+    if not byId[id] then return end
+    local s = shown[id]
+    if s and not s.hiding and mode == 'keep' then return end
+    gens[id] = (gens[id] or 0) + 1
+    local filled = {}
+    for k, v in pairs(vars or {}) do filled[k] = fill(v, nil) end
+    shown[id] = { born = now, vars = filled, gen = gens[id], streak = stats.streak }
+  end
+
+  local function hide(id)
+    local s = shown[id]
+    if s and not s.hiding then s.hiding = now end
+  end
+
+  local function placeOf(where, ev)
+    if where == 'me' then
+      local me = meNow()
+      if me then return 'world', me.x, me.y end
+    elseif where == 'killed' or where == 'killer' then
+      local p = ev and ev[where]
+      if p and oss.visible_players then
+        for _, v in ipairs(oss.visible_players()) do
+          if v.pid == p.pid and v.on_screen ~= false then return 'world', v.x, v.y end
+        end
+      end
+    elseif type(where) == 'string' and string.sub(where, 1, 8) == 'element:' then
+      local b = boxes[string.sub(where, 9)]
+      if b then return b.layer, b.x, b.y end
+    elseif type(where) == 'table' then
+      return where.layer or 'hud', where.x or where[1], where.y or where[2]
+    end
+    return nil
+  end
+
+  local function counterAct(act, id)
+    local c, cs = counters[id], counterSpec[id]
+    if not c then return end
+    if act == 'start' then c.running = true; c.acc = 0
+    elseif act == 'stop' then c.running = false
+    elseif act == 'reset' then c.running = false; c.acc = 0; c.value = cs.from or 0 end
+    if cs.remember then oss.save('designer.counter.' .. id, c.value) end
+  end
+
+  local function run(a, ev)
+    local act = a.act
+    if act == 'show' then show(a.target, a.vars, a.mode)
+    elseif act == 'hide' then hide(a.target)
+    elseif act == 'set' then D.set(a.target, a.field, a.value)
+    elseif act == 'start' or act == 'stop' or act == 'reset' then counterAct(act, a.counter)
+    elseif act == 'burst' then
+      if not oss.burst then return end
+      local spec = copy(a.spec)
+      local layer, x, y = placeOf(spec.at or 'me', ev)
+      spec.at = nil
+      if layer and allow('burst', 8) then
+        spec.layer, spec.x, spec.y = spec.layer or layer, x, y
+        oss.burst(spec)
+      end
+    elseif act == 'sound' then
+      if not allow('sound', 8) then return end
+      local opts = { volume = a.volume, pitch = a.pitch, key = a.key }
+      local layer, x, y = placeOf(a.place, ev)
+      if layer == 'world' then opts.x, opts.y = x, y end
+      oss.sound(a.asset, opts)
+    elseif act == 'music' then
+      if not oss.music or not allow('music', 2) then return end
+      local opts = { volume = a.volume, loop = a.loop, fade = a.fade, crossfade = a.crossfade }
+      if a.asset then oss.music(a.asset, opts) else oss.music(nil, { fade = a.fade }) end
+    end
+  end
+
+  -- Moments -------------------------------------------------------------------------------
+
+  local fire
+
+  local function derive(moment, ev)
+    if moment == 'kill.mine' then
+      stats.kills = stats.kills + 1
+      stats.streak = stats.streak + 1
+    elseif moment == 'death' then
+      ev.ended_streak = stats.streak
+      stats.deaths = stats.deaths + 1
+      stats.streak = 0
+    end
+  end
+
+  local function after(moment, ev)
+    if moment == 'kill' then
+      if ev.died then fire('death', ev)
+      elseif ev.mine then
+        fire('kill.mine', ev)
+        local s = copy(ev)
+        s.n = stats.streak
+        fire('streak', s)
+      end
+    elseif moment == 'chat' and ev.kind == 'arena' then
+      fire('chat.arena', ev)
+    end
+  end
+
+  fire = function(moment, ev)
+    ev = ev or {}
+    if moment == 'kill' and ev.mine == nil then
+      local me = meNow()
+      local mp = me and me.pid
+      ev.died = mp ~= nil and ev.killed ~= nil and ev.killed.pid == mp
+      ev.mine = mp ~= nil and ev.killer ~= nil and ev.killer.pid == mp and not ev.died
+    end
+    derive(moment, ev)
+    for _, r in ipairs(rulesFor[moment] or {}) do
+      if passes(r.cond, ev) then
+        for _, a in ipairs(r.actions or {}) do run(a, ev) end
+      end
+    end
+    for _, fn in ipairs(handlers[moment] or {}) do fn(ev) end
+    after(moment, ev)
+  end
+
+  -- Counters and lifetimes, every tick ----------------------------------------------------
+
+  local function tick(dt)
+    now = now + dt
+    for id, c in pairs(counters) do
+      if c.running then
+        local cs = counterSpec[id]
+        local every = math.max(cs.every or 1, 0.05)
+        c.acc = c.acc + dt
+        while c.running and c.acc >= every do
+          c.acc = c.acc - every
+          c.value = c.value + (cs.step or -1)
+          if cs.stop_at ~= nil and ((cs.step or -1) < 0 and c.value <= cs.stop_at or (cs.step or -1) > 0 and c.value >= cs.stop_at) then
+            c.value = cs.stop_at
+            c.running = false
+            fire('counter.' .. id .. '.end', { counter = id, value = c.value })
+          end
+          if cs.remember then oss.save('designer.counter.' .. id, c.value) end
+        end
+      end
+    end
+    for id, s in pairs(shown) do
+      local e = byId[id]
+      if not s.hiding and e.life and now - s.born >= e.life then s.hiding = now end
+      if s.hiding and now - s.hiding >= (e.fade or 0) then shown[id] = nil end
+    end
+    for _, er in ipairs(everyRules) do
+      er.acc = er.acc + dt
+      if er.acc >= er.every then
+        er.acc = er.acc - er.every
+        if passes(er.rule.cond, nil) then
+          for _, a in ipairs(er.rule.actions or {}) do run(a, nil) end
+        end
+      end
+    end
+  end
+
+  -- Drawing -------------------------------------------------------------------------------
+
+  local function visibleState(e)
+    if e.visible ~= 'shown' then return true, nil, nil end
+    local s = shown[e.id]
+    if not s then return false end
+    return true, s, s.hiding
+  end
+
+  local function field(e, k)
+    local o = over[e.id]
+    if o and o[k] ~= nil then return o[k] end
+    return e[k]
+  end
+
+  local function optsFor(e, keyName, hiding)
+    local o = copy(e.opts)
+    local ov = over[e.id]
+    if ov and ov.opts then for k, v in pairs(ov.opts) do o[k] = v end end
+    for _, st in ipairs(e.states or {}) do
+      if passes(st.test, nil) then for k, v in pairs(st.opts or {}) do o[k] = v end end
+    end
+    local fillOpt = o.fill
+    o.fill = nil
+    if keyName then o.key = keyName end
+    if hiding then
+      o.alpha = 0
+      o.ease = e.fade or o.ease
+      o.from = nil
+    end
+    return o, fillOpt
+  end
+
+  local function drawLayer(ctx, layer)
+    local calls, keyed = 0, 0
+    local me
+    local function one(e, baseX, baseY, fx, fy, vars, hidingParent, genParent, streakParent)
+      if calls >= MAX_CALLS then return end
+      local ok, s, hiding = visibleState(e)
+      if not ok then return end
+      hiding = hiding or hidingParent
+      vars = (s and s.vars) or vars
+      local gen = (s and s.gen) or genParent
+      local streak = (s and s.streak) or streakParent
+      local keyName
+      if keyed < MAX_KEYED then
+        keyName = e.id .. (gen and ('#' .. gen) or '')
+        keyed = keyed + 1
+      end
+      local x, y = baseX + (field(e, 'x') or 0), baseY + (field(e, 'y') or 0)
+      local w, h = field(e, 'w') or 0, field(e, 'h') or 0
+      local kind = e.kind
+      if kind == 'group' then
+        for _, c in ipairs(children[e.id] or {}) do one(c, x, y, fx, fy, vars, hiding, gen, streak) end
+        return
+      end
+      local opts, fillOpt = optsFor(e, keyName, hiding)
+      if layer ~= 'hud' and e.follow == 'me' then
+        me = me or meNow()
+        if not me then return end
+        opts.follow = me.pid
+      end
+      local left, top = x - fx * w, y - fy * h
+      if kind == 'text' then
+        opts.align = opts.align or ALIGN[fx] or 'left'
+        local lh = h
+        if lh == 0 and opts.font and ctx.image_size then
+          local _, ih = ctx.image_size(opts.font)
+          lh = ih and math.floor(ih / 6) * (opts.scale or 1) or 16
+        elseif lh == 0 then lh = 16 end
+        ctx.text(x, y - fy * lh, fill(field(e, 'text') or '', vars, streak), opts)
+        boxes[e.id] = { x = x, y = y - fy * lh + lh / 2, layer = layer }
+      elseif kind == 'image' then
+        ctx.image(field(e, 'asset'), left, top, w > 0 and w or nil, h > 0 and h or nil, opts)
+        boxes[e.id] = { x = left + w / 2, y = top + h / 2, layer = layer }
+      elseif kind == 'rect' then
+        opts.fill = fillOpt or nil
+        ctx.rect(left, top, w, h, opts)
+        boxes[e.id] = { x = left + w / 2, y = top + h / 2, layer = layer }
+      elseif kind == 'panel' then
+        opts.title = field(e, 'title')
+        ctx.panel(left, top, w, h, opts)
+        boxes[e.id] = { x = left + w / 2, y = top + h / 2, layer = layer }
+      elseif kind == 'line' then
+        ctx.line(x, y, baseX + (field(e, 'x2') or 0), baseY + (field(e, 'y2') or 0), opts)
+      end
+      calls = calls + 1
+    end
+    for _, e in ipairs(elements) do
+      if (e.layer or 'hud') == layer then
+        if layer == 'hud' then
+          local a = ANCHORS[e.anchor or 'top-left'] or ANCHORS['top-left']
+          one(e, a[1] * ctx.width, a[2] * ctx.height, a[1], a[2], nil, nil, nil)
+        else
+          one(e, 0, 0, 0, 0, nil, nil, nil)
+        end
+      end
+    end
+  end
+
+  -- Public API ----------------------------------------------------------------------------
+
+  function D.on(moment, fn)
+    handlers[moment] = handlers[moment] or {}
+    table.insert(handlers[moment], fn)
+  end
+  function D.fire(moment, ev) fire(moment, ev) end
+  function D.show(id, vars) show(id, vars, 'replace') end
+  function D.hide(id) hide(id) end
+  function D.set(id, key, value)
+    if not byId[id] then return end
+    over[id] = over[id] or {}
+    local optKey = string.match(key, '^opts%.(.+)$')
+    if optKey then
+      over[id].opts = over[id].opts or {}
+      over[id].opts[optKey] = value
+    else
+      over[id][key] = value
+    end
+  end
+  function D.counter(id)
+    local c = counters[id]
+    return c and c.value
+  end
+
+  function D.on_load()
+    local keys = {}
+    for _, k in ipairs(spec.keys or {}) do keys[k] = true end
+    for moment in pairs(rulesFor) do
+      local k = string.match(moment, '^key%.(.+)$')
+      if k then keys[k] = true end
+    end
+    for k in pairs(keys) do oss.bind_key(k) end
+    fire('load', {})
+  end
+  function D.on_arena_enter(name)
+    stats.kills, stats.deaths, stats.streak = 0, 0, 0
+    fire('arena_enter', { name = name })
+  end
+  function D.on_arena_leave() fire('arena_leave', {}) end
+  function D.on_tick(dt) tick(dt) end
+  function D.on_kill(ev)
+    fire('kill', { killer = ev.killer, killed = ev.killed, bounty = ev.bounty, flags = ev.flags })
+  end
+  function D.on_chat(ev) fire('chat', { kind = ev.kind, from = ev.from, text = ev.text }) end
+  function D.on_goal(ev) fire('goal', copy(ev)) end
+  function D.on_flag_victory(ev) fire('flag_victory', copy(ev)) end
+  function D.on_ui_event(ev)
+    if ev.kind == 'key' and ev.down then fire('key.' .. ev.key, ev)
+    elseif ev.kind == 'click' then fire('click.' .. tostring(ev.id), ev) end
+  end
+  function D.on_draw_hud(ui) drawLayer(ui, 'hud') end
+  function D.on_draw_world(g) drawLayer(g, 'world') end
+  function D.on_draw_under(g) drawLayer(g, 'under') end
+
+  local HOOKS = { 'on_load', 'on_arena_enter', 'on_arena_leave', 'on_tick', 'on_kill', 'on_chat', 'on_goal',
+    'on_flag_victory', 'on_ui_event', 'on_draw_hud', 'on_draw_world', 'on_draw_under' }
+  function D.install()
+    for _, h in ipairs(HOOKS) do _G[h] = D[h] end
+  end
+
+  return D
+end
+
+return M
