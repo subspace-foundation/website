@@ -1,0 +1,91 @@
+<link rel="stylesheet" href="/static/map/map.css">
+<div class="create-page map-page">
+<div class="wrap">
+<section class="page-head map-head">
+  <p class="crumbs"><a class="link" href="/create/">Create</a> <span aria-hidden="true">/</span> Map editor</p>
+  <h1 class="h1">Map editor</h1>
+  <p class="lede">Draw a SubSpace map, or open a <code>.lvl</code> and change it, then download it. It all
+  happens in your browser: nothing is uploaded. Wall auto-tiling and tile art come with the tile editor.</p>
+</section>
+</div>
+
+<div class="mapedit" id="stage">
+  <div class="mapbar" role="toolbar" aria-label="Map">
+    <span class="mapname" id="mapname">map.lvl</span>
+    <label class="button-like">Open .lvl<input type="file" id="openfile" accept=".lvl" class="sr-only"></label>
+    <button type="button" id="newmap">New</button>
+    <button type="button" id="undo" title="Undo (Cmd/Ctrl-Z)">Undo</button>
+    <button type="button" id="redo" title="Redo (Cmd/Ctrl-Shift-Z)">Redo</button>
+    <button type="button" id="zoomOut" aria-label="Zoom out">−</button>
+    <button type="button" id="zoomIn" aria-label="Zoom in">+</button>
+    <span class="spacer"></span>
+    <button type="button" class="button" id="download">Download .lvl</button>
+  </div>
+
+  <div class="mapbody">
+    <aside class="mapside">
+      <h2 class="kicker">Random map</h2>
+      <div class="row"><button type="button" id="randomize">Randomize</button>
+        <select id="genlayout" aria-label="Kind of random map"></select></div>
+      <div class="row">
+        <select id="gensize" aria-label="Size of a random map" title="How much of the 1024-tile map it covers"><option value="small">small (300 tiles)</option><option value="medium" selected>medium (420)</option><option value="large">large (600)</option><option value="huge">huge (900)</option></select>
+        <select id="gensym" aria-label="Symmetry of a random map" title="Mirrored maps are fair: every team and spawn sees the same map"><option value="4">4-way</option><option value="2">2-way</option><option value="1">no mirror</option></select>
+        <select id="genthick" aria-label="How rock is drawn" title="Solid rock fills every rock tile; walls draw only a band round hollow rock"><option value="0">solid rock</option><option value="3">thick walls</option><option value="2">medium walls</option><option value="1">thin walls</option></select></div>
+      <div class="row gendensity" title="How much of the map is rock"><label for="gendensity">Density</label>
+        <span class="hint">open</span><input type="range" id="gendensity" min="0.2" max="0.6" step="0.02" value="0.45"><span class="hint">tight</span></div>
+      <div class="row"><label><input type="checkbox" id="genflags"> Add flags</label></div>
+      <p class="hint" id="genseed"></p>
+
+      <h2 class="kicker">Current tile</h2>
+      <div class="row"><canvas id="current" class="px" width="16" height="16" aria-hidden="true"></canvas><span id="curName"></span></div>
+      <h2 class="kicker">Tiles</h2>
+      <canvas id="palette" class="px" width="608" height="320" tabindex="0" aria-label="Tile palette: click a tile, or use the arrow keys, to draw with it"></canvas>
+      <p class="hint" id="tilesetnote"></p>
+      <p class="hint warnnote" id="blanknote" hidden></p>
+      <h2 class="kicker">Special tiles</h2>
+      <div id="specials" class="specials"></div>
+      <h2 class="kicker">Whole map</h2>
+      <canvas id="mini" class="px" width="256" height="256" aria-label="Whole map: click to jump"></canvas>
+      <p class="hint">Wheel or +/− zooms · right-drag or Space-drag pans · drop a .lvl on the map to open it</p>
+    </aside>
+
+    <div class="mapmain">
+      <nav class="maprail" id="drawtools" aria-label="Drawing tools"></nav>
+      <div class="mapstage">
+        <div class="mapopts" id="edopts" role="toolbar" aria-label="Options for the tool in use">
+          <span class="optname" id="dtName"></span>
+          <label class="opt" data-tools="pencil line curve spray erase rect round ellipse polygon text" title="Wall thickness in tiles (- and + keys)">
+            Thickness <input type="range" id="dtThick" min="1" max="16" step="1" value="1"> <output id="dtThickN">1</output></label>
+          <label class="opt" data-tools="rect round ellipse polygon"><input type="checkbox" id="dtFilled"> Filled</label>
+          <label class="opt" data-tools="round">Corners <input type="range" id="dtRadius" min="0" max="24" step="1" value="4" aria-label="Corner radius"></label>
+          <label class="opt" data-tools="text">Text <input type="text" id="dtText" maxlength="80" placeholder="Type, then click the map" aria-label="Text to write"></label>
+          <label class="opt" data-tools="text">Font <select id="dtFont" aria-label="Font"></select></label>
+          <label class="opt" data-tools="text" title="Tiles per letter pixel">Size <input type="number" id="dtSize" min="1" max="12" value="2" class="narrow"></label>
+          <span class="opt seltools" data-tools="select lasso wand">
+            <button type="button" id="dtCopy" title="Copy (Cmd/Ctrl-C)">Copy</button>
+            <button type="button" id="dtCut" title="Cut (Cmd/Ctrl-X)">Cut</button>
+            <button type="button" id="dtPaste" title="Paste (Cmd/Ctrl-V), then click to place">Paste</button>
+            <button type="button" id="dtDel" title="Delete (Del)">Delete</button>
+            <button type="button" id="dtFlipH" title="Flip left-right (H)">Flip ⟷</button>
+            <button type="button" id="dtFlipV" title="Flip top-bottom (V)">Flip ↕</button>
+            <button type="button" id="dtRot" title="Turn 90° clockwise (])">Turn</button>
+            <button type="button" id="dtFillSel" title="Fill the selection with the current tile">Fill</button>
+            <button type="button" id="dtTidySel" hidden>Fit pieces</button>
+            <button type="button" id="dtNone" title="Select nothing (Esc)">Deselect</button></span>
+          <label class="opt" data-tools="pencil line curve spray erase rect round ellipse polygon text fill">Mirror
+            <select id="dtMirror" aria-label="Mirror drawing"><option value="none">off</option><option value="h">⟷</option><option value="v">↕</option><option value="hv">4-way</option></select></label>
+          <input type="checkbox" id="dtAuto" hidden>
+          <span class="opthint" id="dtHint"></span>
+        </div>
+        <div class="mapcanvas">
+          <canvas id="view" role="img" aria-label="The map: draw on it with the mouse or a pen, using the tool picked on the left"></canvas>
+          <div class="mapstatus" id="status" aria-live="polite"></div>
+          <div class="mapmsg" id="msg" role="status"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<noscript><p class="wrap">The map editor needs JavaScript.</p></noscript>
+</div>
+<script type="module" src="/static/map/page.js"></script>

@@ -1,0 +1,359 @@
+// The map editor (/create/map/): make or change a SubSpace map (.lvl) in the browser and download it.
+// Nothing is uploaded: a map opens from a file you pick or drop, and Download saves it back.
+// Lifted from the Foundation zone's map editor (its drawing, palette and generator), without the
+// zone parts (sign-in, Your maps, Publish, arena restarts). Text goes in with textContent only.
+import { Lvl } from "./lvl.js";
+import { LvlGen } from "./lvlgen.js";
+import { DrawTools } from "./drawtools.js";
+import { Dlg } from "./dialogs.js";
+import { mapName } from "./names.js";
+
+const { N, TS, SPECIAL } = Lvl;
+const $ = (id) => document.getElementById(id);
+
+let grid = new Uint8Array(N * N), prefix = null, mapTileset = null;
+let defaultTileset = null; // Continuum's classic tiles.bm2, copied in at build time: what players see when a map has none
+let name = "map";
+let tool = "pencil", cur = 1;
+const cam = { x: 512 * TS, y: 512 * TS, z: 0.5 };
+const undoStack = [], redoStack = [];
+const specialBtns = [];
+const tileset = () => mapTileset || defaultTileset;
+
+const say = (text, ok) => { const m = $("msg"); m.textContent = text || ""; m.className = "mapmsg " + (ok ? "ok" : "bad"); };
+
+// Changes since the map was opened or downloaded: leaving or replacing the map asks first.
+let changeSeq = 0, savedSeq = 0;
+const hasChanges = () => changeSeq !== savedSeq;
+const changed = () => { changeSeq++; };
+const markSaved = () => { savedSeq = changeSeq; };
+const ask = (text, opts) => (hasChanges() ? Dlg.confirm(text, opts) : Promise.resolve(true));
+
+function noteTileset() {
+  $("tilesetnote").textContent = mapTileset ? "Tiles from this map's own tileset."
+    : defaultTileset ? "This map has no tileset of its own: showing Continuum's classic tiles, which players see by default."
+    : "This map has no tileset of its own: tiles show as flat colours.";
+}
+function noteBlankSlots() {
+  const note = $("blanknote");
+  const blank = Lvl.blankSlots(mapTileset);
+  let tiles = 0;
+  const kinds = new Set();
+  if (blank.size) for (let i = 0; i < N * N; i++) if (blank.has(grid[i])) { tiles++; kinds.add(grid[i]); }
+  note.hidden = tiles === 0;
+  if (tiles) note.textContent = `${tiles.toLocaleString()} wall tiles (${kinds.size} kinds) sit in slots this map's own tileset fills with one flat colour, so they show as solid blocks here and in game. Maps like this usually come with a .lvz file that draws over them.`;
+}
+function showName() { $("mapname").textContent = name + ".lvl"; }
+
+async function loadDefaultTileset() {
+  try {
+    const r = await fetch("/create/map/tiles.bm2");
+    if (r.ok) defaultTileset = Lvl.decodeBmp(new Uint8Array(await r.arrayBuffer()));
+  } catch { defaultTileset = null; }
+}
+
+// ---- replace the whole map (a file, empty, random) as one undoable change -----------------------
+async function replaceMap(next, nextPrefix, nextTileset, note) {
+  if (!await ask("Replace the map you're editing? Undo brings its tiles back.", { title: "Replace the map?", ok: "Replace" })) return false;
+  const change = [];
+  for (let i = 0; i < N * N; i++) if (grid[i] !== next[i]) change.push([i, grid[i], next[i]]);
+  for (const [i, , t] of change) grid[i] = t;
+  if (change.length) { undoStack.push(change); redoStack.length = 0; changed(); }
+  if (nextPrefix !== undefined) { prefix = nextPrefix; mapTileset = nextTileset; noteTileset(); drawPalette(); }
+  noteBlankSlots();
+  centre(); drawMini(); draw();
+  say(note, true);
+  return true;
+}
+
+async function openFile(f) {
+  if (!f) return;
+  if (!/\.lvl$/i.test(f.name)) { say("Choose a .lvl map file.", false); return; }
+  let m;
+  try { m = Lvl.parse(new Uint8Array(await f.arrayBuffer())); } catch (err) { say(`${f.name} could not be read: ${err.message}`, false); return; }
+  if (await replaceMap(m.grid, m.prefix, m.tileset, `Opened ${f.name}: ${m.count.toLocaleString()} tiles.`)) {
+    name = mapName(f.name); showName(); markSaved();
+  }
+}
+$("openfile").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; openFile(f); });
+$("newmap").addEventListener("click", async () => {
+  if (await replaceMap(new Uint8Array(N * N), null, null, "Started an empty map.")) { name = "map"; showName(); markSaved(); }
+});
+
+// ---- random maps (lvlgen.js) ---------------------------------------------------------------------
+for (const [id, label] of Object.entries(LvlGen.GEN_LAYOUTS)) $("genlayout").append(new Option(label, id));
+$("genlayout").addEventListener("change", () => {
+  const teams = $("genlayout").value === "teams";
+  $("gensym").disabled = teams; // left vs right, always
+  $("genflags").disabled = teams; // always has flag rooms
+  if (teams) $("genflags").checked = true;
+});
+$("randomize").addEventListener("click", async () => {
+  const seed = (Math.random() * 2 ** 32) >>> 0;
+  const g = LvlGen.generate(seed, {
+    layout: $("genlayout").value, size: $("gensize").value, symmetry: Number($("gensym").value),
+    thickness: Number($("genthick").value), density: Number($("gendensity").value), flags: $("genflags").checked,
+    tile: cur > 0 && cur <= 161 ? cur : 1, tiles: null,
+  });
+  if (!await replaceMap(g.grid, undefined, undefined, `A random ${LvlGen.GEN_LAYOUTS[g.layout].toLowerCase()} map. Randomize again for another, or draw on it.`)) return;
+  $("genseed").textContent = `Seed ${seed}`;
+});
+
+function centre() {
+  let minX = N, minY = N, maxX = -1, maxY = -1;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (grid[y * N + x]) {
+    if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  if (maxX < 0) { cam.x = cam.y = 512 * TS; cam.z = 1; return; }
+  cam.x = (minX + maxX + 1) / 2 * TS; cam.y = (minY + maxY + 1) / 2 * TS;
+  const w = view.clientWidth * devicePixelRatio, h = view.clientHeight * devicePixelRatio;
+  cam.z = Math.max(0.05, Math.min(4, Math.min(w / ((maxX - minX + 4) * TS), h / ((maxY - minY + 4) * TS))));
+}
+
+// ---- drawing -------------------------------------------------------------------------------------
+const view = $("view"), vctx = view.getContext("2d");
+function resize() { view.width = view.clientWidth * devicePixelRatio; view.height = view.clientHeight * devicePixelRatio; draw(); drawPalette(); }
+function toTile(px, py) {
+  const s = TS * cam.z, sx = px * devicePixelRatio, sy = py * devicePixelRatio;
+  return [Math.floor((sx - view.width / 2 + cam.x * cam.z) / s), Math.floor((sy - view.height / 2 + cam.y * cam.z) / s)];
+}
+function drawTile(ctx, t, dx, dy, s) {
+  const ts = tileset();
+  if (t <= 190 && ts) {
+    const i = t - 1;
+    ctx.drawImage(ts, (i % 19) * TS, Math.floor(i / 19) * TS, TS, TS, dx, dy, s + 0.5, s + 0.5);
+  } else {
+    ctx.fillStyle = Lvl.color(t);
+    const g = s >= 6 ? 1 : 0;
+    ctx.fillRect(dx, dy, s - g, s - g);
+  }
+}
+function draw() {
+  vctx.imageSmoothingEnabled = false;
+  vctx.fillStyle = "#06070B"; vctx.fillRect(0, 0, view.width, view.height);
+  const s = TS * cam.z, ox = view.width / 2 - cam.x * cam.z, oy = view.height / 2 - cam.y * cam.z;
+  // chart grid every 16 tiles
+  if (s * 16 >= 24) {
+    vctx.strokeStyle = "#111725"; vctx.lineWidth = 1; vctx.beginPath();
+    for (let k = 0; k <= N; k += 16) {
+      const x = Math.round(ox + k * s) + 0.5, y = Math.round(oy + k * s) + 0.5;
+      if (x >= 0 && x <= view.width) { vctx.moveTo(x, Math.max(0, oy)); vctx.lineTo(x, Math.min(view.height, oy + N * s)); }
+      if (y >= 0 && y <= view.height) { vctx.moveTo(Math.max(0, ox), y); vctx.lineTo(Math.min(view.width, ox + N * s), y); }
+    }
+    vctx.stroke();
+  }
+  const x0 = Math.max(0, Math.floor(-ox / s)), y0 = Math.max(0, Math.floor(-oy / s));
+  const x1 = Math.min(N - 1, Math.ceil((view.width - ox) / s)), y1 = Math.min(N - 1, Math.ceil((view.height - oy) / s));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const t = grid[y * N + x]; if (t) drawTile(vctx, t, ox + x * s, oy + y * s, s);
+  }
+  vctx.strokeStyle = "rgba(70, 224, 238, .4)"; vctx.lineWidth = 1; vctx.strokeRect(ox, oy, N * s, N * s);
+  if (tools) tools.overlay(vctx, s, ox, oy, view);
+}
+const mini = $("mini");
+function drawMini() { Lvl.drawOverview(mini, grid); }
+
+// ---- tiles palette: the tileset itself (19 x 10 slots), scaled, special slots labelled -------------
+const pal = $("palette"), pctx = pal.getContext("2d");
+let palHover = 0;
+function palTileAt(e) {
+  const r = pal.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / r.width * 19), y = Math.floor((e.clientY - r.top) / r.height * 10);
+  return x >= 0 && x < 19 && y >= 0 && y < 10 ? y * 19 + x + 1 : 0;
+}
+function drawPalette() {
+  // canvas pixels follow the shown size, so tiles and labels stay crisp at any zoom
+  const w = Math.max(19, Math.round(pal.clientWidth * devicePixelRatio)) || 608;
+  const h = Math.round(w * 10 / 19);
+  if (pal.width !== w || pal.height !== h) { pal.width = w; pal.height = h; }
+  const k = w / 19; // canvas pixels per tile
+  const at = (t) => { const i = t - 1; return [(i % 19) * k, Math.floor(i / 19) * k]; };
+  pctx.imageSmoothingEnabled = false;
+  pctx.fillStyle = "#06070B"; pctx.fillRect(0, 0, w, h);
+  const ts = tileset();
+  if (ts) pctx.drawImage(ts, 0, 0, 19 * TS, 10 * TS, 0, 0, w, h);
+  else for (let t = 1; t <= 190; t++) {
+    const [x, y] = at(t), g = Math.max(1, Math.round(k / 16));
+    pctx.fillStyle = Lvl.color(t); pctx.fillRect(x + g, y + g, k - 2 * g, k - 2 * g);
+  }
+  // special slots: a frame around each group and its name in a dark band along the bottom
+  const font = Math.max(7, Math.round(k * 0.3));
+  pctx.font = `600 ${font}px "Inter Tight", system-ui, sans-serif`;
+  pctx.textAlign = "center"; pctx.textBaseline = "middle";
+  for (const [first, last, , label, col] of Lvl.GROUPS) {
+    const [x, y] = at(first), gw = (last - first + 1) * k;
+    const band = Math.round(font * 1.35);
+    pctx.fillStyle = "rgba(6, 7, 11, .78)"; pctx.fillRect(x, y + k - band, gw, band);
+    pctx.fillStyle = col;
+    const text = gw < pctx.measureText(label).width + 4 ? label.slice(0, Math.max(1, Math.floor(gw / (font * 0.6)))) : label;
+    pctx.fillText(text, x + gw / 2, y + k - band / 2 + 0.5, gw - 2);
+    const lw = Math.max(1, Math.round(k / 20));
+    pctx.strokeStyle = col; pctx.lineWidth = lw;
+    pctx.strokeRect(x + lw / 2, y + lw / 2, gw - lw, k - lw);
+  }
+  if (palHover && palHover !== cur) {
+    const [x, y] = at(palHover), lw = Math.max(1, Math.round(k / 16));
+    pctx.strokeStyle = "#EEF1F6"; pctx.lineWidth = lw; pctx.strokeRect(x + lw / 2, y + lw / 2, k - lw, k - lw);
+  }
+  if (cur >= 1 && cur <= 190) {
+    const [x, y] = at(cur), lw = Math.max(2, Math.round(k / 8));
+    pctx.strokeStyle = "#06070B"; pctx.lineWidth = lw + 2; pctx.strokeRect(x + lw / 2, y + lw / 2, k - lw, k - lw);
+    pctx.strokeStyle = "#46E0EE"; pctx.lineWidth = lw; pctx.strokeRect(x + lw / 2, y + lw / 2, k - lw, k - lw);
+  }
+  const c = $("current").getContext("2d"); c.imageSmoothingEnabled = false;
+  c.fillStyle = "#06070B"; c.fillRect(0, 0, 16, 16); drawTile(c, cur, 0, 0, 16);
+  const tn = Lvl.tileName(cur);
+  $("curName").textContent = `Tile ${cur}` + (tn ? ` · ${tn}` : "");
+  drawSpecials();
+}
+pal.addEventListener("pointermove", (e) => {
+  const t = palTileAt(e);
+  if (t === palHover) return;
+  palHover = t;
+  const tn = t ? Lvl.tileName(t) : "";
+  pal.title = t ? `Tile ${t}` + (tn ? ` · ${tn}` : "") : "";
+  drawPalette();
+});
+pal.addEventListener("pointerleave", () => { palHover = 0; drawPalette(); });
+// keyboard: arrows move the selection around the palette
+pal.addEventListener("keydown", (e) => {
+  const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -19, ArrowDown: 19 }[e.key];
+  if (!d) return;
+  e.preventDefault(); e.stopPropagation();
+  const base = cur >= 1 && cur <= 190 ? cur : 1;
+  const next = base + d;
+  if (next >= 1 && next <= 190) pickTile(next);
+});
+
+// ---- editing -------------------------------------------------------------------------------------
+let panning = null, space = false;
+view.addEventListener("contextmenu", (e) => e.preventDefault());
+view.addEventListener("pointerdown", (e) => {
+  view.setPointerCapture(e.pointerId);
+  if (e.button === 2 || e.button === 1 || space || tool === "pan") { panning = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; return; }
+  if (e.button !== 0) return;
+  const [x, y] = toTile(e.offsetX, e.offsetY);
+  if (tools.handles(tool)) tools.down(x, y, e);
+});
+view.addEventListener("pointermove", (e) => {
+  const [x, y] = toTile(e.offsetX, e.offsetY);
+  $("status").textContent = `x ${x} · y ${y} · tile ${x >= 0 && y >= 0 && x < N && y < N ? grid[y * N + x] : "–"} · zoom ${cam.z.toFixed(2)}`;
+  if (panning) {
+    cam.x = panning.cx - (e.clientX - panning.x) * devicePixelRatio / cam.z;
+    cam.y = panning.cy - (e.clientY - panning.y) * devicePixelRatio / cam.z;
+    draw(); return;
+  }
+  if (tools.handles(tool)) tools.move(x, y, e);
+});
+const up = (e) => {
+  if (panning) { panning = null; return; }
+  if (tools.handles(tool)) { const [x, y] = toTile(e.offsetX, e.offsetY); tools.up(x, y, e); }
+};
+view.addEventListener("pointerup", up);
+view.addEventListener("pointercancel", up);
+function zoomAt(px, py, f) {
+  const before = toTile(px, py);
+  cam.z = Math.min(8, Math.max(0.05, cam.z * f));
+  const after = toTile(px, py);
+  cam.x += (before[0] - after[0]) * TS; cam.y += (before[1] - after[1]) * TS; draw();
+}
+view.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(e.offsetX, e.offsetY, e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });
+$("zoomIn").addEventListener("click", () => zoomAt(view.clientWidth / 2, view.clientHeight / 2, 1.4));
+$("zoomOut").addEventListener("click", () => zoomAt(view.clientWidth / 2, view.clientHeight / 2, 1 / 1.4));
+
+function undo() {
+  const s = undoStack.pop(); if (!s) return;
+  for (let k = s.length - 1; k >= 0; k--) grid[s[k][0]] = s[k][1];
+  redoStack.push(s); changed(); drawMini(); draw();
+}
+function redo() {
+  const s = redoStack.pop(); if (!s) return;
+  for (const [i, , t] of s) grid[i] = t;
+  undoStack.push(s); changed(); drawMini(); draw();
+}
+$("undo").addEventListener("click", undo);
+$("redo").addEventListener("click", redo);
+
+function pickTile(t) { cur = t; if (["erase", "pan", "pick", "select", "lasso", "wand"].includes(tool)) setTool("pencil"); drawPalette(); }
+pal.addEventListener("click", (e) => { const t = palTileAt(e); if (t) pickTile(t); });
+mini.addEventListener("click", (e) => {
+  const r = mini.getBoundingClientRect();
+  cam.x = (e.clientX - r.left) / r.width * N * TS; cam.y = (e.clientY - r.top) / r.height * N * TS; draw();
+});
+// Special tiles: doors, safe zones and fly-over/under come from the tileset; the flag, goal, asteroids,
+// station and wormhole are drawn in game from the zone's graphics, so here they show in their chart colour.
+const TILESET_SPECIALS = new Set([162, 166, 171, 173, 176]);
+for (const [t, label, col] of SPECIAL) {
+  const c = document.createElement("canvas"); c.className = "px"; c.width = c.height = 32; c.setAttribute("aria-hidden", "true");
+  const b = document.createElement("button"); b.type = "button"; b.className = "special";
+  const span = document.createElement("span"); span.textContent = label;
+  b.append(c, span);
+  b.title = `Tile ${t} · ${label}`;
+  b.addEventListener("click", () => pickTile(t));
+  $("specials").append(b);
+  specialBtns.push({ t, col, c, b });
+}
+function drawSpecials() {
+  for (const { t, col, c, b } of specialBtns) {
+    const x = c.getContext("2d");
+    x.imageSmoothingEnabled = false;
+    x.fillStyle = "#06070B"; x.fillRect(0, 0, 32, 32);
+    if (TILESET_SPECIALS.has(t) && tileset()) drawTile(x, t, 0, 0, 32);
+    else { x.fillStyle = col; x.fillRect(6, 6, 20, 20); }
+    b.setAttribute("aria-pressed", String(t === cur));
+  }
+}
+function setTool(t) {
+  tool = t;
+  for (const b of document.querySelectorAll("[data-tool]")) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
+  view.classList.toggle("panning", t === "pan");
+  tools.toolOn(t);
+}
+// the drawing tools (drawtools.js): shapes, fill, text, selections. Wall auto-tiling needs a tileset's
+// wall layout, which comes with the tile editor; until then tiles are drawn as picked.
+const tools = DrawTools.mount({
+  N, get grid() { return grid; },
+  cur: () => cur, tool: () => tool, layout: () => null,
+  setTool, pick: (t) => { cur = t; drawPalette(); say(`Drawing with tile ${t}.`, true); },
+  commit(change) { if (change.length) { undoStack.push(change); redoStack.length = 0; changed(); drawMini(); } draw(); },
+  draw: () => draw(), drawTile, say,
+});
+// Fit pieces (the tidy tool) needs a wall layout too: hidden until the tile editor brings one.
+for (const id of ["tTidy"]) { const b = $(id); if (b) b.hidden = true; }
+setTool("pencil");
+window.addEventListener("keydown", (e) => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || document.querySelector("dialog[open]")) return;
+  if (e.key === " ") { space = true; e.preventDefault(); }
+  if (e.key === "t" && !(e.metaKey || e.ctrlKey)) return; // Fit pieces: not on this page yet
+  if (!((e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key)) && tools.key(e)) { e.preventDefault(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+  else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+  else if (!e.metaKey && !e.ctrlKey) {
+    if (e.key === "b") setTool("pencil"); else if (e.key === "r") setTool("rect"); else if (e.key === "e") setTool("erase");
+  }
+});
+window.addEventListener("keyup", (e) => { if (e.key === " ") space = false; });
+
+// ---- open by dropping a file on the page ----------------------------------------------------------
+const stage = $("stage");
+stage.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); stage.classList.add("drop"); } });
+stage.addEventListener("dragleave", () => stage.classList.remove("drop"));
+stage.addEventListener("drop", (e) => { e.preventDefault(); stage.classList.remove("drop"); openFile(e.dataTransfer.files[0]); });
+
+// ---- download --------------------------------------------------------------------------------------
+$("download").addEventListener("click", () => {
+  const bytes = Lvl.serialize(grid, prefix);
+  if (!bytes.length) { say("The map is empty; draw something first.", false); return; }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+  a.download = `${name}.lvl`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  markSaved();
+  say(`Downloaded ${name}.lvl (${bytes.length.toLocaleString()} bytes). Put it in your zone's arena folder and name it in the arena's [General] Map setting.`, true);
+});
+
+window.addEventListener("beforeunload", (e) => { if (hasChanges()) { e.preventDefault(); e.returnValue = ""; } });
+window.addEventListener("resize", resize);
+showName();
+resize();
+loadDefaultTileset().then(() => { noteTileset(); drawPalette(); drawSpecials(); draw(); });

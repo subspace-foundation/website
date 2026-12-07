@@ -410,7 +410,8 @@ class Build(unittest.TestCase):
             self.assertNotIn(" style=", text, page.name)  # no inline style (the CSP forbids both)
             srcs = __import__("re").findall(r'<script[^>]*src="([^"]+)"', text)
             want = ["/static/site.js"] + (["/static/create/page.js"] if page.parent.name == "create" else []) \
-                + (["/static/download.js"] if page.parent.name == "download" else [])
+                + (["/static/download.js"] if page.parent.name == "download" else []) \
+                + (["/static/map/page.js"] if page.parent.name == "map" else [])
             self.assertEqual(srcs, want, page.name)
 
     def test_css_assets_are_local_and_present(self):

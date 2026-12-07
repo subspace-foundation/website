@@ -221,6 +221,8 @@ def fetch_source(src: dict, cache: Path) -> Path:
         paths.add(src["templates"])
     if src.get("luals"):
         paths.add(src["luals"])
+    if src.get("classic_tiles"):
+        paths.add(str(Path(src["classic_tiles"]).parent))
     paths = sorted(paths)
     # The folder names the rev and the paths, so adding a path fetches again.
     key = hashlib.sha256("\n".join(paths).encode()).hexdigest()[:8]
@@ -273,6 +275,25 @@ def collect_api(sources: list[dict], local: Path | None, cache: Path) -> dict:
             except (OSError, ValueError) as e:
                 raise PackError(f"source {src['name']!r}: {e}") from None
     return {"versions": [], "entries": []}
+
+
+def collect_classic_tiles(sources: list[dict], local: Path | None, cache: Path) -> bytes | None:
+    """Continuum's classic tileset (tiles.bm2) for the map editor, from the first source that names
+    one (`classic_tiles`). Not this project's work: it is copied into the build, never committed here.
+    None (the editor then draws flat colours) when no source names it or the file is missing."""
+    for src in sources:
+        if src.get("classic_tiles"):
+            base = local if local else fetch_source(src, cache)
+            f = base / src["classic_tiles"]
+            if not f.is_file():
+                print(f"warning: source {src['name']!r} has no {src['classic_tiles']}; "
+                      "the map editor draws flat colours", file=sys.stderr)
+                return None
+            data = f.read_bytes()
+            if data[:2] != b"BM":
+                raise PackError(f"source {src['name']!r}: {src['classic_tiles']} is not a BMP")
+            return data
+    return None
 
 
 def collect_packs(sources: list[dict], local: Path | None, cache: Path) -> list[tuple[Pack, Path]]:
@@ -993,6 +1014,12 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         json.dumps(collect_templates(sources, local, cache or ROOT / ".cache"), indent=2) + "\n", "utf-8")
     (out / "create" / "api.json").write_text(
         json.dumps(collect_api(sources, local, cache or ROOT / ".cache"), indent=2) + "\n", "utf-8")
+    (out / "create" / "map").mkdir()
+    (out / "create" / "map" / "index.html").write_text(
+        render("map.html", "Map editor · Create · Foundation", "/create/", ""), "utf-8")
+    tiles = collect_classic_tiles(sources, local, cache or ROOT / ".cache")
+    if tiles:
+        (out / "create" / "map" / "tiles.bm2").write_bytes(tiles)
     (out / "404.html").write_text(render("404.html", "Not found · Foundation", "", ""), "utf-8")
     for folder, template, title in ACCOUNT_PAGES:
         (out / folder).mkdir(parents=True, exist_ok=True)
