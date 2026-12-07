@@ -457,6 +457,24 @@ class Build(unittest.TestCase):
         self.assertLess(home.index('id="inhub"'), home.index('id="changed"'))  # packs come first
         self.assertNotIn('class="kbd"', menu)  # no letters that look like shortcuts but are not
 
+    def test_home_pack_menu_leads_with_the_featured_packs(self):
+        # the menu follows FEATURED, then the rest by name; the stage opens on the first
+        for pid, name in (("example.kill-streak", "Kill Streak"), ("foundation.round-hud", "Round HUD"),
+                          ("foundation.fireworks", "Fireworks"), ("zz.apple", "Apple")):
+            make_zip(self.src / f"examples/{pid}.zip", {}, man=manifest({}, pack_id=f'"{pid}"', name=f'"{name}"'))
+        self.run_build()
+        home = (self.out / "index.html").read_text()
+        menu = home.split('<ul class="sel-menu">', 1)[1].split("</ul>", 1)[0]
+        ids = re.findall(r'href="/packs/([^/]+)/"', menu)
+        self.assertEqual(ids, [p.pack_id for p in build.featured([SimpleNamespace(pack_id=i, name=n) for i, n in (
+            ("example.kill-streak", "Kill Streak"), ("foundation.round-hud", "Round HUD"),
+            ("foundation.fireworks", "Fireworks"), ("zz.apple", "Apple"), ("test.hello", "Hello"))])])
+        self.assertEqual(ids[:3], ["foundation.fireworks", "foundation.round-hud", "example.kill-streak"])
+        self.assertIn('data-demo="fireworks"', menu.split("</li>", 1)[0])
+        # the still before the script runs is the first featured pack's recording
+        self.assertIn('<img class="sel-still" src="/static/shots/fireworks.jpg"', home)
+        self.assertIn('id="sel-name">Fireworks</b>', home)
+
     def test_short_lines_and_the_manifest_sentence(self):
         # lists and the pack page lead with one plain line; the manifest's sentence stays in Checks
         man = manifest({}, pack_id='"example.big-ship"', name='"Big Ship"', description='"SHIP_VISUAL: id 1"')
