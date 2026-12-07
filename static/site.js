@@ -520,10 +520,12 @@
       const bx = 40 + i * 0.5 * 60 + 12 + b * 260; if (bx > 470) continue;
       L.push([bx, sy, 26, 0.45, [255, 225, 140], "bullet"]);
     }
-    const bomb = t - 0.6;                                   // a bomb, then its explosion on the block
-    if (bomb >= 0 && bomb < 0.55) L.push([40 + 0.6 * 60 + 12 + bomb * 780, sy, 68, 0.85, [255, 160, 70], "bomb"]);
-    const ex = t - 1.15;
-    if (ex >= 0 && ex < 1.6) L.push([474, sy, 112 * Math.min(1, 0.4 + ex * 3), 1 * Math.max(0, 1 - ex / 1.6), [255, 150, 60], "boom", ex]);
+    for (const fired of [0.6, 3.6]) {                       // two bombs a loop, each exploding on the block
+      const bomb = t - fired, from = 40 + fired * 60 + 12;
+      if (bomb >= 0 && bomb < 0.55) L.push([from + bomb * ((474 - from) / 0.55), sy, 68, 0.85, [255, 160, 70], "bomb"]);
+      const ex = t - fired - 0.55;
+      if (ex >= 0 && ex < 1.6) L.push([474, sy, 112 * Math.min(1, 0.4 + ex * 3), 1 * Math.max(0, 1 - ex / 1.6), [255, 150, 60], "boom", ex]);
+    }
     return L;
   }
   function drawLighting(ctx, t, lit) {

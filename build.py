@@ -637,7 +637,7 @@ def demo_side(p: Pack) -> str:
             ("Title", "The arena’s name"),
             ("Here", "Time in this arena"),
             ("In view", "Other players on screen"),
-            ("F9", "Hides and shows it"),
+            ("Key", '<span class="kbd">F9</span>&nbsp; hides and shows it'),
         ))
     if scene == "bigship":
         return head + facts_list((("Sheet", "10 × 4 frames"), ("Frame", "56 px"), ("Script", "None")))
@@ -761,7 +761,7 @@ def wormhole_band(packs: list[Pack]) -> str:
       <p class="guest-lede">An open zone: pick a name and play in your browser, or connect a desktop client. It runs SubSpace&nbsp;Foundation&nbsp;Server.</p>
       <dl class="dl guest-dl">
         <dt>Packs</dt><dd>{", ".join(names)}</dd>
-        <dt>Desktop clients</dt><dd class="hash"><code>{esc(addr)}</code><button type="button" class="copy" data-copy="{esc(addr)}">Copy</button></dd>
+        <dt>Desktop clients</dt><dd class="hash"><code>{esc(addr).replace(".", ".<wbr>")}</code><button type="button" class="copy" data-copy="{esc(addr)}">Copy</button></dd>
       </dl>
       <p class="guest-actions"><a class="btn btn-primary" href="{esc(WORMHOLE_URL)}">Play Wormhole <span aria-hidden="true">↗</span></a></p>
     </div>

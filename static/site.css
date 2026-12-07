@@ -1802,3 +1802,14 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 
 .keysteps .kbd { min-width: 34px; }
 .pk-stage .chimes + .tl { display: none; }
+
+.stage > .chimes { position: absolute; inset: 0; }
+.pk-rec { max-width: 640px; }
+@media (max-width: 600px) {
+  .tl { height: 52px; }
+  .tl span:nth-of-type(even) { top: 28px; }
+}
+@media (max-width: 520px) {
+  .wav { padding: 8px; }
+  .wav canvas { height: 32px; }
+}
