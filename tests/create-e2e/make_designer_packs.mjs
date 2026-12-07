@@ -7,6 +7,10 @@ import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
 import { designerFiles, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB } from "../../static/create/design.js";
 import { addDesignOnTop } from "../../static/create/open.js";
+import { Editor } from "../../static/create/editor.js";
+import { fieldByKey, PIVOTS, COMES_IN } from "../../static/create/help.js";
+import { sliceGrid } from "../../static/create/assets.js";
+import { png } from "../create/png.mjs";
 
 const out = process.argv[2];
 if (!out) { console.error("usage: make_designer_packs.mjs <out-dir>"); process.exit(2); }
@@ -90,6 +94,14 @@ const PACKS = {
       design({ elements: [{ id: "added", kind: "text", layer: "hud", anchor: "top", x: 0, y: 40, text: "added" }] }),
     ),
   },
+  // Made with the design editor.
+  editor: {
+    design: editorDesign(),
+    images: {
+      "assets/digits.png": png(128, 96, () => [255, 255, 255, 255]),
+      "assets/sheet.png": png(64, 16, (x) => [x * 4, 128, 255, 255]),
+    },
+  },
   // A big design stays inside the client's per-hook limits.
   budget: {
     design: design({
@@ -99,6 +111,38 @@ const PACKS = {
     }),
   },
 };
+
+// A design made with the editor's own operations, every inspector field set the way the inspector
+// sets it (degrees and turns converted), so the client's ranges accept what the editor writes.
+function editorDesign() {
+  const ed = new Editor(design({}));
+  const t = ed.add("text", "hud");
+  ed.set(t, "text", "K {me.kills}");
+  ed.set(t, "anchor", "top");
+  ed.set(t, "y", 40);
+  ed.set(t, "opts.font", "assets/digits.png");
+  ed.set(t, "opts.scale", 2);
+  ed.set(t, "opts.color", "#ffc94d");
+  ed.set(t, "opts.blend", "add");
+  ed.set(t, "opts.pulse", { rate: 1.5, scale: 1.08 });
+  ed.set(t, "opts.from", COMES_IN.pop);
+  ed.set(t, "opts.ease", 0.25);
+  const r = ed.add("rect", "hud");
+  ed.set(r, "anchor", "bottom-left");
+  ed.set(r, "opts.rotate", fieldByKey("opts.rotate").fromUi(45));
+  ed.set(r, "opts.spin", fieldByKey("opts.spin").fromUi(0.5));
+  ed.set(r, "opts.pivot", PIVOTS["top-left"]);
+  ed.set(r, "opts.alpha", 0.4);
+  const i = ed.add("image", "world");
+  ed.set(i, "asset", "assets/sheet.png");
+  ed.set(i, "opts.src", sliceGrid(64, 16, 4, 1)[1]);
+  ed.set(i, "opts.tint", "#40c0ff");
+  ed.group(i);
+  const l = ed.add("line", "under");
+  ed.set(l, "opts.width", 3);
+  ed.add("panel", "panels");
+  return ed.design;
+}
 
 // The smallest valid WAV: 1 sample of silence, 8 kHz mono 8-bit.
 function silence() {
@@ -115,6 +159,7 @@ for (const [name, p] of Object.entries(PACKS)) {
   const files = p.files ?? designerFiles(p.design, runtime, p.main ?? null);
   if (p.main) files.push({ path: "scripts/main.lua", data: enc.encode(p.main) });
   for (const s of p.sounds || []) files.push({ path: s, data: silence() });
+  for (const [path, data] of Object.entries(p.images || {})) files.push({ path, data });
   const r = await buildPack({ meta: meta(name), files });
   if (!r.ok) { console.error(name, JSON.stringify(r.problems)); process.exit(1); }
   await writeFile(join(out, `${name}.zip`), r.zip);

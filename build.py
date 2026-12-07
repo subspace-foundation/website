@@ -275,7 +275,7 @@ def collect_api(sources: list[dict], local: Path | None, cache: Path) -> dict:
                 return luals_api.build_api(base / src["luals"])
             except (OSError, ValueError) as e:
                 raise PackError(f"source {src['name']!r}: {e}") from None
-    return {"versions": [], "entries": []}
+    return {"versions": [], "entries": [], "options": []}
 
 
 def collect_classic_tiles(sources: list[dict], local: Path | None, cache: Path) -> bytes | None:

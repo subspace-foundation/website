@@ -1,0 +1,661 @@
+// The design editor's page (/create/2/, the Design view): Layers and the asset library on the left,
+// the stage in the middle, the inspector with ⓘ help on the right. The model is editor.js; every
+// change is written to scripts/designer/design.lua through design.js and the pack is kept in this
+// browser. The stage shows a still sketch of where things sit until the live client is wired to
+// it. Pack text only ever goes into textContent.
+
+import { Editor, GROUPS, KINDS, ANCHORS, groupOf } from "./editor.js";
+import { fieldsFor, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES } from "./help.js";
+import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf, PACK_LIMIT } from "./assets.js";
+import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
+import { writeDesign, readDesign, DESIGN_PATH } from "./design.js";
+import { packBytes } from "./open.js";
+
+const enc = new TextEncoder();
+const kib = (n) => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${Math.round(n / 1024)} KiB` : `${(n / 1048576).toFixed(2)} MiB`);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const ANCHOR_NAMES = {
+  "top-left": "top left", top: "top centre", "top-right": "top right", left: "middle left", center: "centre",
+  right: "middle right", "bottom-left": "bottom left", bottom: "bottom centre", "bottom-right": "bottom right",
+};
+const TOOLS = ["text", "image", "rect", "line", "panel"];
+const FILTERS = [["all", "All"], ["hud", "HUD"], ["world", "World"], ["under", "Under"]];
+
+/**
+ * The editor page. `el` builds DOM (textContent only), `store` keeps packs, `onBack` returns to the
+ * start, `onSaved` is told when the kept list changed.
+ */
+export function createEditorPage({ $, el, store, onBack, onSaved }) {
+  const code = (text) => el("code", { textContent: text });
+  let ed = null;
+  let session = null; // { report, files, packId, name, version, set }
+  let options = [];
+  let screen = SCREENS[0];
+  let filter = "all";
+  let openHelp = null;
+  let lastProblem = null; // { key, message }
+  let fromInspector = false;
+  let saveTimer = null;
+  let lastZip = 0;
+  const bitmaps = new Map(); // image path -> ImageBitmap, for the asset thumbnails
+  const slicers = new Map(); // image path -> { cols, rows }, the sheet slicer's grid
+
+  fetch("/create/api.json").then((r) => (r.ok ? r.json() : null)).then((a) => { options = a?.options ?? []; })
+    .catch(() => { /* help shows no spec range */ });
+
+  // ---- opening --------------------------------------------------------------------------------
+
+  async function open({ report, files, packId }) {
+    const design = files.find((f) => f.path === DESIGN_PATH);
+    if (!design) throw new Error("This pack has no design to edit.");
+    session = {
+      report, packId, name: report.meta.name, version: report.meta.version,
+      files: files.filter((f) => f.path !== DESIGN_PATH),
+      set: { pack_id: packId, ...(report.meta.api_version < 2 ? { api_version: 2 } : {}) },
+      changed: files !== report.files || packId !== report.meta.pack_id,
+    };
+    let d = report.kind === "design" && files === report.files ? report.design : null;
+    if (!d) {
+      const read = readDesign(new TextDecoder().decode(design.data));
+      if (!read.ok) throw new Error(`${DESIGN_PATH} line ${read.line}: ${read.message}`);
+      d = read.design;
+    }
+    ed = new Editor(d);
+    ed.onChange((kind) => {
+      if (kind === "design") { scheduleSave(); renderAll(!fromInspector); }
+      else renderAll(true);
+    });
+    bitmaps.clear();
+    for (const img of imagesIn(session.files)) loadBitmap(img.path);
+    $("e-title").textContent = packId;
+    $("e-meta").textContent = `${session.version} · API ${Math.max(2, report.meta.api_version)}`;
+    $("e-saved").textContent = session.changed ? "" : "Opened";
+    lastZip = report.size;
+    renderAll(true);
+    if (session.changed) scheduleSave(0);
+  }
+
+  async function loadBitmap(path) {
+    const f = session.files.find((x) => x.path === path);
+    if (!f || typeof createImageBitmap !== "function") return;
+    try {
+      bitmaps.set(path, await createImageBitmap(new Blob([f.data])));
+      renderAssets();
+    } catch { /* the browser can't decode it: no thumbnail */ }
+  }
+
+  // ---- saving ---------------------------------------------------------------------------------
+
+  const allFiles = () => [...session.files, { path: DESIGN_PATH, data: enc.encode(writeDesign(ed.design)) }];
+
+  function scheduleSave(delay = 500) {
+    clearTimeout(saveTimer);
+    $("e-saved").textContent = "Saving...";
+    saveTimer = setTimeout(save, delay);
+  }
+
+  async function bytesNow() {
+    return packBytes(session.report, { files: allFiles(), set: session.set });
+  }
+
+  async function save() {
+    try {
+      const bytes = await bytesNow();
+      lastZip = bytes.length;
+      if (!store.available) {
+        $("e-saved").textContent = "This browser isn't keeping packs: download what you make.";
+      } else {
+        await store.keep({ pack_id: session.packId, name: session.name, version: session.version, bytes, mine: true });
+        $("e-saved").textContent = "Saved in this browser";
+        onSaved?.();
+      }
+    } catch (e) {
+      $("e-saved").textContent = `Not saved: ${e.message}`;
+    }
+    renderSize();
+  }
+
+  async function download() {
+    clearTimeout(saveTimer);
+    const bytes = await bytesNow();
+    const name = `${session.packId}-${session.version}.zip`;
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+    const a = el("a", { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    save();
+  }
+
+  // ---- drawing the page -------------------------------------------------------------------------
+
+  function renderAll(inspector) {
+    if (!ed) return;
+    $("e-undo").disabled = !ed.canUndo;
+    $("e-redo").disabled = !ed.canRedo;
+    renderLayers();
+    renderTools();
+    renderStage();
+    renderAssets();
+    if (inspector) renderInspector();
+  }
+
+  function appears(e) {
+    if (e.visible === "shown") return e.life ? `shown by a rule, ${e.life} s` : "shown by a rule";
+    if (e.follow === "me") return "follows me";
+    return "always";
+  }
+
+  function renderLayers() {
+    const box = $("e-layers");
+    box.replaceChildren(...GROUPS.map((g) => {
+      const head = el("h3", { class: "c2-lgroup", textContent: g.label });
+      if (g.later) return el("div", { class: "c2-lblock" }, head, el("p", { class: "c2-note", textContent: g.later }));
+      const rows = ed.rows(g.id);
+      return el("div", { class: "c2-lblock" }, head,
+        rows.length ? el("ul", { class: "c2-lrows" }, ...rows.map((r) => layerRow(r)))
+          : el("p", { class: "c2-note", textContent: g.note }));
+    }));
+  }
+
+  function layerRow({ element: e, depth, hidden }) {
+    const sel = ed.selected === e.id;
+    const act = (label, text, fn, opts = {}) => el("button", { type: "button", class: "c2-lact", textContent: text,
+      "aria-label": `${label} ${e.id}`, title: label, onclick: fn, ...opts });
+    return el("li", { class: `c2-lrow${sel ? " sel" : ""}${depth ? " c2-child" : ""}${hidden ? " c2-off" : ""}` },
+      el("button", { type: "button", class: "c2-lname", "aria-current": sel ? "true" : "false",
+        onclick: () => ed.select(e.id) },
+        el("span", { class: "c2-lid", textContent: e.id }),
+        el("span", { class: "c2-lkind", textContent: `${KINDS[e.kind]?.label ?? e.kind} · ${appears(e)}` })),
+      el("span", { class: "c2-lacts" },
+        act(hidden ? "Show on the stage" : "Hide on the stage", hidden ? "Show" : "Hide", () => ed.toggleHidden(e.id),
+          { "aria-pressed": hidden ? "true" : "false" }),
+        act("Draw later (on top)", "↑", () => ed.move(e.id, "up")),
+        act("Draw earlier (beneath)", "↓", () => ed.move(e.id, "down"))));
+  }
+
+  function targetGroup() {
+    const sel = ed.selected && ed.element(ed.selected);
+    if (sel) {
+      const g = groupOf(ed.design, sel);
+      return g === "panels" ? "hud" : g;
+    }
+    return filter === "all" ? "hud" : filter;
+  }
+
+  function renderTools() {
+    const g = targetGroup();
+    const label = GROUPS.find((x) => x.id === g).label;
+    $("e-tools").replaceChildren(el("span", { class: "c2-toollabel", textContent: `Add to ${label}:` }),
+      ...TOOLS.filter((k) => k !== "panel" || g === "hud").map((k) => el("button", {
+        type: "button", class: "btn btn-secondary btn-sm", textContent: KINDS[k].label,
+        onclick: () => {
+          const id = ed.add(k, k === "panel" ? "panels" : g);
+          const first = imagesIn(session.files)[0];
+          if (k === "image" && first) ed.set(id, "asset", first.path);
+        },
+      })));
+    $("e-filter").replaceChildren(el("span", { class: "c2-toollabel", textContent: "Show:" }), ...FILTERS.map(([id, text]) => el("button", {
+      type: "button", class: "btn btn-secondary btn-sm", textContent: text, "aria-pressed": filter === id ? "true" : "false",
+      onclick: () => { filter = id; renderAll(false); },
+    })));
+  }
+
+  // ---- the stage: a still sketch ------------------------------------------------------------------
+
+  const hudSize = () => ({ width: screen.width / screen.scale, height: screen.height / screen.scale });
+  const imageDims = () => Object.fromEntries(imagesIn(session.files).map((i) => [i.path, { width: i.width, height: i.height }]));
+
+  function visibleBoxes() {
+    const { width, height } = hudSize();
+    return layoutBoxes(ed.design, { width, height, images: imageDims() }).filter((b) =>
+      !ed.hidden.has(b.id) && !hiddenByParent(b.id) && (filter === "all" || b.layer === filter));
+  }
+
+  function hiddenByParent(id) {
+    let e = ed.element(id);
+    for (let n = 0; e?.parent && n < 64; n++) {
+      if (ed.hidden.has(e.parent)) return true;
+      e = ed.element(e.parent);
+    }
+    return false;
+  }
+
+  function renderStage() {
+    const cv = $("e-canvas");
+    const { width, height } = hudSize();
+    cv.width = width;
+    cv.height = height;
+    const g = cv.getContext("2d");
+    if (!g) return;
+    const css = getComputedStyle(cv);
+    const ink = css.getPropertyValue("--ink").trim() || "#eef1f6";
+    const muted = css.getPropertyValue("--muted").trim() || "#9aa3b5";
+    const line = css.getPropertyValue("--line-2").trim() || "#273049";
+    const signal = css.getPropertyValue("--signal").trim() || "#46e0ee";
+    g.fillStyle = css.getPropertyValue("--ground").trim() || "#06070b";
+    g.fillRect(0, 0, width, height);
+    g.strokeStyle = line;
+    g.lineWidth = 1;
+    for (let x = 0; x <= width; x += 64) { g.beginPath(); g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, height); g.stroke(); }
+    for (let y = 0; y <= height; y += 64) { g.beginPath(); g.moveTo(0, y + 0.5); g.lineTo(width, y + 0.5); g.stroke(); }
+    if (filter !== "hud") { // where your ship is, for the map layers
+      g.strokeStyle = muted;
+      g.beginPath(); g.arc(width / 2, height / 2, 7, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = muted;
+      g.font = `${Math.round(11 * (cv.clientWidth ? cv.width / cv.clientWidth : 1))}px system-ui, sans-serif`;
+      g.fillText("your ship", width / 2 + 10, height / 2 + 4);
+    }
+    // Labels and outlines stay the same size on the page whatever the screen's units.
+    const px = cv.clientWidth ? cv.width / cv.clientWidth : 1;
+    g.font = `${Math.round(12 * px)}px system-ui, sans-serif`;
+    for (const b of visibleBoxes()) {
+      const sel = b.id === ed.selected;
+      const e = ed.element(b.id);
+      g.strokeStyle = sel ? signal : b.layer === "hud" ? ink : muted;
+      g.lineWidth = (sel ? 2 : 1) * px;
+      g.setLineDash(e?.visible === "shown" || b.rough ? [4, 3] : []);
+      if (b.line) {
+        g.beginPath(); g.moveTo(b.line[0], b.line[1]); g.lineTo(b.line[2], b.line[3]); g.stroke();
+      } else {
+        g.strokeRect(Math.round(b.x) + 0.5, Math.round(b.y) + 0.5, Math.max(1, Math.round(b.w)), Math.max(1, Math.round(b.h)));
+      }
+      g.setLineDash([]);
+      g.fillStyle = sel ? signal : muted;
+      const label = e?.kind === "text" ? `${b.id}: ${String(e.text ?? "").slice(0, 40)}` : b.id;
+      g.fillText(label, b.x + 3 * px, b.y > 16 * px ? b.y - 4 * px : b.y + b.h + 14 * px);
+    }
+    const selected = ed.selected && ed.element(ed.selected);
+    if (selected?.kind === "group") { // a group has no box of its own: outline what's in it
+      const inside = new Set();
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const e of ed.design.elements) if ((e.parent === selected.id || inside.has(e.parent)) && !inside.has(e.id)) { inside.add(e.id); grew = true; }
+      }
+      const bs = visibleBoxes().filter((b) => inside.has(b.id));
+      if (bs.length) {
+        const x0 = Math.min(...bs.map((b) => b.x)), y0 = Math.min(...bs.map((b) => b.y));
+        const x1 = Math.max(...bs.map((b) => b.x + b.w)), y1 = Math.max(...bs.map((b) => b.y + b.h));
+        g.strokeStyle = signal;
+        g.lineWidth = 2 * px;
+        g.setLineDash([6 * px, 4 * px]);
+        g.strokeRect(x0 - 4 * px, y0 - 4 * px, x1 - x0 + 8 * px, y1 - y0 + 8 * px);
+        g.setLineDash([]);
+        g.fillStyle = signal;
+        g.fillText(selected.id, x0 - 4 * px, y0 - 8 * px);
+      }
+    }
+    $("e-stagenote").textContent = `A sketch of where each element sits at ${screen.label} (${width} × ${height} HUD units). ` +
+      "Dashed outlines are shown only by a rule, or text measured roughly. The live client draws the real thing here once it's wired to the stage.";
+    const off = offScreenAnywhere(ed.design, imageDims());
+    const ids = Object.keys(off);
+    $("e-offscreen").textContent = ids.length
+      ? `Past the screen's edge: ${ids.map((id) => `${id} (${off[id].join(", ")})`).join("; ")}.` : "";
+  }
+
+  function stagePoint(ev) {
+    const cv = $("e-canvas");
+    const r = cv.getBoundingClientRect();
+    return [(ev.clientX - r.left) * (cv.width / r.width), (ev.clientY - r.top) * (cv.height / r.height)];
+  }
+
+  function hit(x, y) {
+    const boxes = visibleBoxes();
+    for (let i = boxes.length - 1; i >= 0; i--) {
+      const b = boxes[i];
+      const pad = b.line ? 4 : 0;
+      if (x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad) return b.id;
+    }
+    return null;
+  }
+
+  function nudge(id, dx, dy, merge) {
+    const e = ed.element(id);
+    if (!e) return;
+    ed.change((d) => {
+      const x = d.elements.find((q) => q.id === id);
+      x.x = Math.round((x.x || 0) + dx);
+      x.y = Math.round((x.y || 0) + dy);
+      if (x.kind === "line") { x.x2 = Math.round((x.x2 || 0) + dx); x.y2 = Math.round((x.y2 || 0) + dy); }
+    }, { merge });
+  }
+
+  let drag = null;
+  function wireStage() {
+    const cv = $("e-canvas");
+    cv.addEventListener("pointerdown", (ev) => {
+      if (!ed) return;
+      const [x, y] = stagePoint(ev);
+      const id = hit(x, y);
+      ed.select(id);
+      if (id) {
+        drag = { id, x, y, moved: 0, merge: `${id}:drag:${Date.now()}` };
+        cv.setPointerCapture(ev.pointerId);
+      }
+    });
+    cv.addEventListener("pointermove", (ev) => {
+      if (!drag) return;
+      const [x, y] = stagePoint(ev);
+      const dx = Math.round(x - drag.x), dy = Math.round(y - drag.y);
+      if (!dx && !dy) return;
+      nudge(drag.id, dx, dy, drag.merge);
+      drag.x += dx;
+      drag.y += dy;
+    });
+    const end = () => { if (drag) { drag = null; renderInspector(); } };
+    cv.addEventListener("pointerup", end);
+    cv.addEventListener("pointercancel", end);
+    cv.addEventListener("keydown", (ev) => {
+      if (!ed?.selected) return;
+      const step = ev.shiftKey ? 10 : 1;
+      const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key];
+      if (d) { ev.preventDefault(); nudge(ed.selected, d[0], d[1], `${ed.selected}:nudge`); renderInspector(); }
+    });
+  }
+
+  // ---- assets -----------------------------------------------------------------------------------
+
+  function renderAssets() {
+    if (!session) return;
+    const imgs = imagesIn(session.files);
+    $("e-assets").replaceChildren(...imgs.map((i) => {
+      const thumb = el("canvas", { class: "c2-thumb", width: 40, height: 40, "aria-hidden": "true" });
+      const bm = bitmaps.get(i.path);
+      const g = thumb.getContext?.("2d");
+      if (bm && g) {
+        const s = Math.min(40 / bm.width, 40 / bm.height, 4);
+        g.imageSmoothingEnabled = false;
+        g.drawImage(bm, (40 - bm.width * s) / 2, (40 - bm.height * s) / 2, bm.width * s, bm.height * s);
+      }
+      const used = usesOf(ed.design, i.path);
+      return el("li", {}, thumb,
+        el("span", { class: "c2-row-main" }, code(i.path.slice(7)), el("br"),
+          el("span", { class: "muted", textContent: `${i.width} × ${i.height} · ${kib(i.bytes)}${used.length ? ` · used by ${used.join(", ")}` : ""}` })),
+        el("button", { type: "button", class: "c2-lact", textContent: "Remove", "aria-label": `Remove ${i.path}`,
+          disabled: used.length > 0, title: used.length ? "In use: change the elements that use it first" : "Remove from the pack",
+          onclick: () => {
+            session.files = session.files.filter((f) => f.path !== i.path);
+            bitmaps.delete(i.path);
+            scheduleSave();
+            renderAll(true);
+          } }));
+    }));
+    renderSize();
+  }
+
+  function renderSize() {
+    const share = lastZip / PACK_LIMIT;
+    $("e-size").textContent = `The pack is ${kib(lastZip)} of 4 MiB. Images are PNG or BMP; a grid font is an image of 16 × 6 cells.`;
+    $("e-size").classList.toggle("c2-warn", share >= 0.7);
+  }
+
+  async function addImages(fileList) {
+    const msgs = [];
+    for (const file of fileList) {
+      const data = new Uint8Array(await file.arrayBuffer());
+      const path = assetPath(file.name, session.files.map((f) => f.path));
+      const problem = imageProblem(path, data);
+      if (problem) { msgs.push(problem); continue; }
+      session.files.push({ path, data });
+      loadBitmap(path);
+      msgs.push(`Added ${path.slice(7)}.`);
+    }
+    $("e-assetmsg").textContent = msgs.join(" ");
+    $("e-assetmsg").classList.toggle("err", msgs.some((m) => !m.startsWith("Added")));
+    scheduleSave();
+    renderAll(true);
+  }
+
+  // ---- the inspector ------------------------------------------------------------------------------
+
+  function renderInspector() {
+    const box = $("e-insp");
+    const e = ed?.selected && ed.element(ed.selected);
+    if (!e) {
+      box.replaceChildren(el("h2", { class: "c2-sub c2-first", textContent: "Inspector" }),
+        el("p", { class: "c2-note", textContent: "Select an element on the stage or in Layers, or add one with the buttons above the stage." }));
+      return;
+    }
+    const layer = groupOf(ed.design, e) === "panels" ? "hud" : groupOf(ed.design, e);
+    const idInput = el("input", { id: "e-id", class: "c2-in c2-mono", value: e.id, maxLength: 32, spellcheck: false, autocomplete: "off" });
+    const idMsg = el("p", { class: "c2-msg", role: "status" });
+    idInput.addEventListener("change", () => {
+      const problem = ed.rename(e.id, idInput.value.trim());
+      if (problem) { idMsg.textContent = problem; idMsg.classList.add("err"); }
+    });
+    const head = el("section", { class: "c2-isec" },
+      el("h2", { class: "c2-sub c2-first", textContent: "Selected" }),
+      el("div", { class: "c2-irow" }, el("label", { htmlFor: "e-id", class: "c2-ik", textContent: "Id" }), idInput), idMsg,
+      el("p", { class: "c2-note", textContent: `${KINDS[e.kind]?.label ?? e.kind} · ${GROUPS.find((g) => g.id === groupOf(ed.design, e)).label} · ${appears(e)}` }),
+      el("p", { class: "c2-iacts" },
+        e.kind === "group"
+          ? el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Ungroup", onclick: () => ed.ungroup(e.id) })
+          : el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Put in a group", onclick: () => ed.group(e.id) }),
+        el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Remove", onclick: () => {
+          const n = ed.remove(e.id);
+          if (n) $("e-saved").textContent = `Removed ${e.id} and ${n} rule action${n > 1 ? "s" : ""} that pointed at it. Undo brings them back.`;
+        } })));
+    const off = offScreenAnywhere(ed.design, imageDims())[e.id];
+    const warn = off ? el("p", { class: "c2-msg err", textContent: `Past the screen's edge at ${off.join(", ")}.` }) : null;
+
+    const sections = [];
+    let current = null;
+    for (const f of fieldsFor(e, layer)) {
+      if (f.needs && ed.get(e.id, f.needs) === undefined) continue;
+      if (!current || current.title !== f.section) {
+        current = { title: f.section, rows: [] };
+        sections.push(current);
+      }
+      current.rows.push(fieldRow(e, f, layer));
+    }
+    box.replaceChildren(head, ...(warn ? [warn] : []), ...sections.map((s) => el("section", { class: "c2-isec" },
+      el("h2", { class: "c2-sub", textContent: s.title }), ...s.rows)));
+  }
+
+  function commit(e, f, value) {
+    const v = value === "" || value === undefined || value === null ? undefined : value;
+    const problem = fieldProblem(f, v);
+    lastProblem = problem ? { key: f.key, message: problem } : null;
+    const msg = document.getElementById(`e-msg-${f.key}`);
+    if (msg) { msg.textContent = problem || ""; msg.classList.toggle("err", !!problem); }
+    if (problem) return;
+    fromInspector = true;
+    try { ed.set(e.id, f.key, v); } finally { fromInspector = false; }
+  }
+
+  function fieldRow(e, f, layer) {
+    const id = `e-f-${f.key.replace(/\./g, "-")}`;
+    const value = ed.get(e.id, f.key);
+    const control = controlFor(e, f, value, id);
+    const helpOpen = openHelp === f.key;
+    const info = el("button", { type: "button", class: "c2-info", textContent: "i", "aria-expanded": helpOpen ? "true" : "false",
+      "aria-label": `About ${f.label}`, onclick: () => { openHelp = helpOpen ? null : f.key; renderInspector(); } });
+    const row = el("div", { class: "c2-irow" },
+      el("label", { class: "c2-ik", htmlFor: id, textContent: f.label }), info, control);
+    const msg = el("p", { class: "c2-msg", id: `e-msg-${f.key}`, role: "status",
+      textContent: lastProblem?.key === f.key ? lastProblem.message : "" });
+    if (lastProblem?.key === f.key) msg.classList.add("err");
+    const out = [row, msg];
+    if (helpOpen) out.push(helpBox(f, layer, value));
+    return el("div", { class: "c2-field" }, ...out);
+  }
+
+  function helpBox(f, layer, value) {
+    const h = helpFor(f, { options, layer, value });
+    const dl = el("dl", {},
+      ...(h.range ? [el("dt", { textContent: "Range" }), el("dd", { textContent: h.range })] : []),
+      el("dt", { textContent: "Others see" }), el("dd", { textContent: h.others }),
+      el("dt", { textContent: "In design.lua" }), el("dd", {}, code(h.lua)));
+    return el("div", { class: "c2-help", role: "note" },
+      el("p", { textContent: h.does }), dl,
+      ...(h.links.length ? [el("p", { class: "c2-hlinks" }, ...h.links.flatMap((l, i) => [
+        i ? " · " : "", el("a", { class: "link", href: l.href, rel: "noopener", target: "_blank", textContent: `${l.text} ↗` })]))] : []));
+  }
+
+  function numberInput(e, f, value, id) {
+    const shown = value === undefined ? "" : f.toUi ? f.toUi(value) : value;
+    const inp = el("input", { id, type: "number", class: "c2-in c2-num", value: String(shown), step: String(f.step ?? "any"),
+      placeholder: f.dflt ?? "",
+      ...(f.min !== undefined ? { min: String(f.min) } : {}), ...(f.max !== undefined ? { max: String(f.max) } : {}) });
+    inp.addEventListener("input", () => {
+      if (inp.value.trim() === "") return commit(e, f, undefined);
+      const n = Number(inp.value);
+      commit(e, f, Number.isFinite(n) && f.fromUi ? f.fromUi(n) : n);
+    });
+    return el("span", { class: "c2-ictl" }, inp, f.unit ? el("span", { class: "muted", textContent: f.unit }) : null);
+  }
+
+  function select(id, choices, value, onChange) {
+    const s = el("select", { id, class: "c2-in" }, ...choices.map(([v, text, disabled]) =>
+      el("option", { value: v, textContent: text, ...(disabled ? { disabled: true } : {}) })));
+    s.value = value;
+    s.addEventListener("change", () => onChange(s.value));
+    return s;
+  }
+
+  function controlFor(e, f, value, id) {
+    switch (f.input) {
+      case "number": return numberInput(e, f, value, id);
+      case "range": {
+        const v = value ?? 1;
+        const out = el("output", { class: "c2-mono", textContent: Number(v).toFixed(2) });
+        const r = el("input", { id, type: "range", class: "c2-range", min: String(f.min), max: String(f.max), step: String(f.step), value: String(v) });
+        r.addEventListener("input", () => { out.textContent = Number(r.value).toFixed(2); commit(e, f, Number(r.value) === 1 ? undefined : Number(r.value)); });
+        return el("span", { class: "c2-ictl" }, r, out);
+      }
+      case "text": {
+        const inp = el("input", { id, class: "c2-in", value: value ?? "", maxLength: f.max ?? 200 });
+        inp.addEventListener("input", () => commit(e, f, inp.value));
+        return inp;
+      }
+      case "colour": {
+        const listId = `${id}-names`;
+        const inp = el("input", { id, class: "c2-in c2-mono", value: value ?? "", placeholder: f.hexOnly ? "#ffffff" : "white",
+          spellcheck: false, autocomplete: "off" });
+        const pick = el("input", { type: "color", class: "c2-pick", "aria-label": `${f.label}: pick a colour`,
+          value: /^#[0-9a-f]{6}/i.test(value ?? "") ? value.slice(0, 7).toLowerCase() : "#ffffff" });
+        inp.addEventListener("input", () => commit(e, f, inp.value.trim()));
+        pick.addEventListener("input", () => { inp.value = pick.value; commit(e, f, pick.value); });
+        if (!f.hexOnly) inp.setAttribute("list", listId);
+        return el("span", { class: "c2-ictl" }, pick, inp,
+          f.hexOnly ? null : el("datalist", { id: listId }, ...COLOUR_NAMES.map((n) => el("option", { value: n }))));
+      }
+      case "switch": {
+        const c = el("input", { id, type: "checkbox", class: "c2-check", checked: !!value });
+        c.addEventListener("change", () => commit(e, f, c.checked ? true : undefined));
+        return c;
+      }
+      case "choice": {
+        const wrap = el("span", { class: "c2-seg", role: "group", id });
+        for (const v of f.choices) {
+          const on = (value ?? "") === v;
+          wrap.append(el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: f.names[v],
+            "aria-pressed": on ? "true" : "false", onclick: () => { commit(e, f, v); renderInspector(); } }));
+        }
+        return wrap;
+      }
+      case "anchor": {
+        const cur = value || "top-left";
+        const grid = el("span", { class: "c2-anchor", role: "group", id },
+          ...ANCHORS.map((a) => el("button", { type: "button", "aria-label": ANCHOR_NAMES[a], title: ANCHOR_NAMES[a],
+            "aria-pressed": a === cur ? "true" : "false", onclick: () => { commit(e, f, a); renderInspector(); } })));
+        return el("span", { class: "c2-ictl" }, grid,
+          el("span", { class: "muted c2-small", textContent: `${ANCHOR_NAMES[cur]}: holds there on any screen size` }));
+      }
+      case "pivot": {
+        const name = Object.keys(PIVOTS).find((k) => same(PIVOTS[k], value ?? [0.5, 0.5]));
+        const choices = Object.keys(PIVOTS).map((k) => [k, k.replace("-", " ")]);
+        if (!name) choices.push(["custom", `custom: ${JSON.stringify(value)}`, true]);
+        return select(id, choices, name || "custom", (v) => commit(e, f, v === "centre" ? undefined : PIVOTS[v]));
+      }
+      case "comes-in": {
+        const name = Object.keys(COMES_IN).find((k) => same(COMES_IN[k], value ?? null));
+        const choices = Object.keys(COMES_IN).map((k) => [k, k === "none" ? "Just appears" : k[0].toUpperCase() + k.slice(1)]);
+        if (!name) choices.push(["custom", "Custom (set in Lua)", true]);
+        return select(id, choices, name || "custom", (v) => commit(e, f, COMES_IN[v] ?? undefined));
+      }
+      case "pulse": return pulseControl(e, f, value, id);
+      case "asset": {
+        const imgs = imagesIn(session.files);
+        const choices = [["", imgs.length ? "Pick an image" : "Add an image first"], ...imgs.map((i) => [i.path, i.path.slice(7)])];
+        return select(id, choices, value ?? "", (v) => commit(e, f, v));
+      }
+      case "font": {
+        const imgs = imagesIn(session.files).filter((i) => gridFont(i.width, i.height).ok);
+        const s = select(id, [["", "The game's own"], ...imgs.map((i) => [i.path, i.path.slice(7)])], value ?? "", (v) => commit(e, f, v));
+        const img = value && imagesIn(session.files).find((i) => i.path === value);
+        return el("span", { class: "c2-ictl c2-wrap" }, s,
+          img ? el("span", { class: "muted c2-small", textContent: gridFont(img.width, img.height).note } ) : null);
+      }
+      case "frame": return frameControl(e, f, value, id);
+      default: return el("span", { class: "muted", textContent: String(value ?? "") });
+    }
+  }
+
+  function pulseControl(e, f, value, id) {
+    const on = !!value;
+    const what = value && value.alpha !== undefined && value.scale === undefined ? "alpha" : "scale";
+    const c = el("input", { id, type: "checkbox", class: "c2-check", checked: on, "aria-label": "Pulse on" });
+    c.addEventListener("change", () => { commit(e, f, c.checked ? { rate: 1.5, scale: 1.08 } : undefined); renderInspector(); });
+    if (!on) return el("span", { class: "c2-ictl" }, c, el("span", { class: "muted", textContent: "off" }));
+    const rate = el("input", { type: "number", class: "c2-in c2-num", min: "0.05", max: "20", step: "0.05", value: String(value.rate ?? 1),
+      "aria-label": "Pulse: swings a second" });
+    const which = select(`${id}-what`, [["scale", "size"], ["alpha", "opacity"]], what, (v) => {
+      const amount = v === "scale" ? 1.08 : 0.4;
+      commit(e, f, { rate: value.rate ?? 1, [v]: amount });
+      renderInspector();
+    });
+    const amount = el("input", { type: "number", class: "c2-in c2-num", min: "0", max: what === "alpha" ? "1" : "16", step: "0.01",
+      value: String(value[what] ?? ""), "aria-label": `Pulse: ${what === "alpha" ? "opacity" : "size"} it swings to` });
+    const update = () => commit(e, f, { ...value, rate: Number(rate.value), [what]: Number(amount.value) });
+    rate.addEventListener("input", update);
+    amount.addEventListener("input", update);
+    return el("span", { class: "c2-ictl c2-wrap" }, c, which, el("span", { class: "muted", textContent: "to" }), amount,
+      el("span", { class: "muted", textContent: "at" }), rate, el("span", { class: "muted", textContent: "/s" }));
+  }
+
+  function frameControl(e, f, value, id) {
+    const asset = e.asset && imagesIn(session.files).find((i) => i.path === e.asset);
+    if (!asset) return el("span", { class: "muted c2-small", textContent: "Pick the image first." });
+    const grid = slicers.get(asset.path) ?? { cols: 1, rows: 1 };
+    const frames = sliceGrid(asset.width, asset.height, grid.cols, grid.rows);
+    const n = frames.findIndex((fr) => same(fr, value));
+    const num = (label, key) => {
+      const inp = el("input", { type: "number", class: "c2-in c2-num", min: "1", max: "64", step: "1", value: String(grid[key]),
+        "aria-label": `Sheet: ${label}` });
+      inp.addEventListener("change", () => {
+        const v = Math.max(1, Math.min(64, Math.floor(Number(inp.value)) || 1));
+        slicers.set(asset.path, { ...grid, [key]: v });
+        renderInspector();
+      });
+      return inp;
+    };
+    const choices = [["", "The whole image"], ...frames.map((fr, i) => [String(i), `Frame ${i + 1}: ${fr.join(", ")}`])];
+    if (value && n < 0) choices.push(["custom", `Custom: ${value.join(", ")}`, true]);
+    const s = select(id, choices, value ? (n >= 0 ? String(n) : "custom") : "", (v) => commit(e, f, v === "" ? undefined : frames[Number(v)]));
+    return el("span", { class: "c2-ictl c2-wrap" }, el("span", { class: "muted", textContent: "Sheet" }), num("columns", "cols"),
+      el("span", { class: "muted", textContent: "×" }), num("rows", "rows"), s);
+  }
+
+  // ---- wiring -------------------------------------------------------------------------------------
+
+  $("e-screen").replaceChildren(...SCREENS.map((s) => el("option", { value: s.id, textContent: s.label })));
+  $("e-screen").addEventListener("change", () => { screen = SCREENS.find((s) => s.id === $("e-screen").value); renderAll(false); });
+  $("e-undo").addEventListener("click", () => ed?.undo());
+  $("e-redo").addEventListener("click", () => ed?.redo());
+  $("e-back").addEventListener("click", () => { clearTimeout(saveTimer); if (ed && saveTimer) save(); onBack(); });
+  $("e-download").addEventListener("click", () => download().catch((e) => { $("e-saved").textContent = `Not downloaded: ${e.message}`; }));
+  $("e-addimg").addEventListener("change", (ev) => { addImages([...ev.target.files]); ev.target.value = ""; });
+  document.addEventListener("keydown", (ev) => {
+    if (!ed || $("editor").hidden) return;
+    const t = ev.target;
+    if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+    const mod = ev.ctrlKey || ev.metaKey;
+    if (mod && ev.key.toLowerCase() === "z") { ev.preventDefault(); if (ev.shiftKey) ed.redo(); else ed.undo(); }
+    else if (mod && ev.key.toLowerCase() === "y") { ev.preventDefault(); ed.redo(); }
+  });
+  wireStage();
+
+  return { open };
+}

@@ -1,0 +1,280 @@
+// The design editor's model, help, assets and layout (no DOM).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { Editor, GROUPS, groupOf } from "../../static/create/editor.js";
+import { FIELDS, fieldsFor, fieldByKey, helpFor, fieldProblem, luaValue } from "../../static/create/help.js";
+import { imageSize, assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf } from "../../static/create/assets.js";
+import { layoutBoxes, offScreen, offScreenAnywhere } from "../../static/create/layout.js";
+import { writeDesign, readDesign } from "../../static/create/design.js";
+import { png } from "./png.mjs";
+
+const blank = () => ({ format: 1, runtime: "1.1.0", elements: [], counters: [], rules: [] });
+
+// ---- the model ----------------------------------------------------------------------------
+
+test("adding elements: fresh ids, the group's layer, HUD anchored, map ones on my ship", () => {
+  const ed = new Editor(blank());
+  const a = ed.add("text", "hud");
+  const b = ed.add("text", "hud");
+  const p = ed.add("text", "panels"); // the Panels group only holds panels
+  const w = ed.add("image", "world");
+  assert.deepEqual([a, b, p, w], ["text", "text2", "panel", "image"]);
+  assert.equal(ed.element(a).anchor, "center");
+  assert.equal(ed.element(p).kind, "panel");
+  assert.equal(groupOf(ed.design, ed.element(p)), "panels");
+  assert.deepEqual([ed.element(w).layer, ed.element(w).follow], ["world", "me"]);
+  assert.equal(ed.selected, w);
+  assert.throws(() => ed.add("text", "ships"), /Ships/);
+  assert.throws(() => ed.add("panel", "world"), /HUD only/);
+  // What it writes reads back the same.
+  const back = readDesign(writeDesign(ed.design));
+  assert.equal(back.ok, true);
+  assert.deepEqual(back.design.elements, ed.design.elements);
+});
+
+test("undo and redo step through changes; typing in one field is one step", () => {
+  const ed = new Editor(blank());
+  const id = ed.add("text", "hud");
+  ed.set(id, "text", "S");
+  ed.set(id, "text", "Sc");
+  ed.set(id, "text", "Score");
+  ed.set(id, "opts.alpha", 0.5);
+  assert.equal(ed.past.length, 3); // add, the text, the alpha
+  ed.undo();
+  assert.equal(ed.get(id, "opts.alpha"), undefined);
+  assert.equal(ed.get(id, "text"), "Score");
+  ed.undo();
+  assert.equal(ed.get(id, "text"), "Text");
+  ed.redo(); ed.redo();
+  assert.equal(ed.get(id, "opts.alpha"), 0.5);
+  assert.equal(ed.canRedo, false);
+  ed.undo(); ed.undo(); ed.undo();
+  assert.equal(ed.design.elements.length, 0);
+  assert.equal(ed.selected, null); // the selection went with its element
+  ed.redo();
+  ed.set(id, "x", 4); // a new change drops what could be redone
+  assert.equal(ed.canRedo, false);
+});
+
+test("clearing a field removes it, and an emptied opts goes too", () => {
+  const ed = new Editor(blank());
+  const id = ed.add("image", "hud");
+  ed.set(id, "opts.pulse.rate", 2);
+  ed.set(id, "opts.pulse.rate", "");
+  assert.equal(ed.element(id).opts, undefined);
+  ed.set(id, "opts.alpha", 0.3);
+  ed.set(id, "opts.alpha", null);
+  assert.equal("opts" in ed.element(id), false);
+  ed.set(id, "w", 0);
+  assert.equal(ed.element(id).w, 0); // 0 is a value, not a removal
+});
+
+test("rename follows every reference; a bad or taken id is refused", () => {
+  const d = blank();
+  d.elements = [{ id: "box", kind: "group" }, { id: "t", kind: "text", parent: "box", text: "x" }];
+  d.rules = [{ when: "kill.mine", actions: [{ act: "show", target: "box" },
+    { act: "burst", spec: { at: "element:box", count: 8 } }, { act: "sound", asset: "sounds/a.wav", place: "element:box" }] }];
+  const ed = new Editor(d);
+  ed.select("box");
+  assert.match(ed.rename("box", "Banner"), /lower-case/);
+  assert.match(ed.rename("box", "t"), /already/);
+  assert.equal(ed.rename("box", "banner"), null);
+  assert.equal(ed.element("t").parent, "banner");
+  assert.deepEqual(ed.design.rules[0].actions.map((a) => a.target || a.spec?.at || a.place),
+    ["banner", "element:banner", "element:banner"]);
+  assert.equal(ed.selected, "banner");
+});
+
+test("removing a group takes its children and the actions that point at them", () => {
+  const d = blank();
+  d.elements = [{ id: "g", kind: "group" }, { id: "a", kind: "text", parent: "g" }, { id: "b", kind: "rect" }];
+  d.rules = [{ when: "death", actions: [{ act: "show", target: "a" }, { act: "show", target: "b" }] }];
+  const ed = new Editor(d);
+  ed.hidden.add("a");
+  assert.equal(ed.remove("g"), 1);
+  assert.deepEqual(ed.design.elements.map((e) => e.id), ["b"]);
+  assert.deepEqual(ed.design.rules[0].actions, [{ act: "show", target: "b" }]);
+  assert.equal(ed.hidden.size, 0);
+  ed.undo();
+  assert.equal(ed.design.elements.length, 3);
+});
+
+test("moving changes the drawing order among siblings of the same group only", () => {
+  const d = blank();
+  d.elements = [
+    { id: "a", kind: "text" }, { id: "w", kind: "rect", layer: "world" }, { id: "b", kind: "text" },
+    { id: "p", kind: "panel" }, { id: "c", kind: "text" },
+  ];
+  const ed = new Editor(d);
+  assert.deepEqual(ed.rows("hud").map((r) => r.element.id), ["c", "b", "a"]); // the top of the order first
+  assert.equal(ed.move("a", "up"), true); // past the world element, over b
+  assert.deepEqual(ed.design.elements.map((e) => e.id), ["w", "b", "a", "p", "c"]);
+  assert.equal(ed.move("c", "up"), false); // already on top of the HUD
+  assert.equal(ed.move("p", "down"), false); // the only panel
+  assert.deepEqual(ed.rows("panels").map((r) => r.element.id), ["p"]);
+});
+
+test("group and ungroup keep where things are", () => {
+  const d = blank();
+  d.elements = [{ id: "t", kind: "text", anchor: "top", x: 10, y: 120, visible: "shown", text: "hi" },
+    { id: "l", kind: "line", layer: "world", follow: "me", x: 5, y: 5, x2: 25, y2: 5 }];
+  const ed = new Editor(d);
+  const g = ed.group("t");
+  assert.deepEqual(ed.element(g), { id: g, kind: "group", anchor: "top", x: 10, y: 120, visible: "shown" });
+  assert.deepEqual(ed.element("t"), { id: "t", kind: "text", parent: g, text: "hi" });
+  assert.deepEqual(ed.rows("hud").map((r) => [r.element.id, r.depth]), [[g, 0], ["t", 1]]);
+  const before = layoutBoxes(d, { width: 1280, height: 720 }).find((b) => b.id === "t");
+  const during = layoutBoxes(ed.design, { width: 1280, height: 720 }).find((b) => b.id === "t");
+  assert.deepEqual(during, before);
+  ed.ungroup(g);
+  assert.deepEqual(ed.element("t"), { id: "t", kind: "text", text: "hi", anchor: "top", x: 10, y: 120, visible: "shown" });
+  const lg = ed.group("l");
+  assert.equal(ed.element("l").follow, "me"); // the runtime reads follow on each shape
+  assert.deepEqual([ed.element("l").x2, ed.element("l").y2], [20, 0]);
+  ed.ungroup(lg);
+  assert.deepEqual([ed.element("l").x, ed.element("l").x2, ed.element("l").layer], [5, 25, "world"]);
+});
+
+test("hiding in the editor doesn't change the design", () => {
+  const ed = new Editor(blank());
+  const id = ed.add("rect", "hud");
+  const text = writeDesign(ed.design);
+  ed.toggleHidden(id);
+  assert.equal(ed.rows("hud")[0].hidden, true);
+  assert.equal(writeDesign(ed.design), text);
+  assert.equal(ed.canRedo, false);
+});
+
+// ---- help ---------------------------------------------------------------------------------
+
+const OPTIONS = [
+  { name: "pulse", on: "all", values: "`{rate = r, alpha = a, scale = s}`. `rate` is 0.05 to 20 cycles a second." },
+  { name: "alpha", on: "all", values: "0 to 1, default 1: multiplied into the shape's opacity." },
+];
+
+test("help takes its range from the spec's options, and says how others see it", () => {
+  const h = helpFor(fieldByKey("opts.pulse"), { options: OPTIONS, layer: "hud", value: { rate: 1.5, scale: 1.08 } });
+  assert.equal(h.range, "{rate = r, alpha = a, scale = s}. rate is 0.05 to 20 cycles a second.");
+  assert.equal(h.lua, "opts = { pulse = { rate = 1.5, scale = 1.08 } }");
+  assert.match(h.others, /own screen/);
+  assert.match(h.others, /classic clients/);
+  assert.ok(h.links.some((l) => l.href.endsWith("#motion")));
+  const w = helpFor(fieldByKey("opts.alpha"), { options: [], layer: "world" });
+  assert.equal(w.range, ""); // api.json didn't load: no range rather than a made-up one
+  assert.match(w.others, /on the map/);
+  assert.equal(helpFor(fieldByKey("anchor"), {}).lua, "anchor = 'top'");
+});
+
+test("every field has what it does; every spec option it names is a real one", () => {
+  const specNames = ["color", "alpha", "blend", "rotate", "scale", "pivot", "tint", "src", "font", "font_advance",
+    "width", "key", "ease", "from", "spin", "follow", "pulse"];
+  for (const f of FIELDS) {
+    assert.ok(f.does, f.key);
+    if (f.spec) assert.ok(specNames.includes(f.spec), f.key);
+    else assert.ok(f.range, `${f.key} needs its own range`);
+  }
+});
+
+test("fields by kind, layer and grouping", () => {
+  const keys = (e, l) => fieldsFor(e, l).map((f) => f.key);
+  assert.ok(keys({ kind: "text" }, "hud").includes("opts.font"));
+  assert.ok(!keys({ kind: "image" }, "hud").includes("opts.font"));
+  assert.ok(keys({ kind: "image" }, "world").includes("follow"));
+  assert.ok(!keys({ kind: "image" }, "world").includes("anchor"));
+  assert.ok(!keys({ kind: "text", parent: "g" }, "hud").includes("anchor"));
+  assert.deepEqual(keys({ kind: "group" }, "hud"), ["anchor", "x", "y", "visible", "life", "fade"]);
+});
+
+test("field values are checked against their ranges", () => {
+  assert.equal(fieldProblem(fieldByKey("opts.alpha"), 0.4), null);
+  assert.match(fieldProblem(fieldByKey("opts.alpha"), 1.5), /At most 1/);
+  assert.match(fieldProblem(fieldByKey("opts.ease"), Number.NaN), /isn't a number/);
+  assert.equal(fieldProblem(fieldByKey("opts.color"), "yellow"), null);
+  assert.equal(fieldProblem(fieldByKey("opts.color"), "#ffc94d80"), null);
+  assert.match(fieldProblem(fieldByKey("opts.color"), "orange"), /hex colour/);
+  assert.match(fieldProblem(fieldByKey("opts.tint"), "white"), /hex colour/);
+  assert.match(fieldProblem(fieldByKey("opts.pulse"), { rate: 0 }), /rate/);
+  assert.match(fieldProblem(fieldByKey("opts.pulse"), { rate: 1 }), /opacity, size or both/);
+  const spin = fieldByKey("opts.spin");
+  assert.equal(fieldProblem(spin, spin.fromUi(7.9)), null);
+  assert.match(fieldProblem(spin, 60), /At most/); // 60 radians a second is past 50
+  assert.equal(fieldByKey("opts.rotate").toUi(Math.PI / 2), 90);
+  assert.equal(luaValue([0, 0, 32, 32]), "{ 0, 0, 32, 32 }");
+  assert.equal(luaValue("it's"), "'it\\'s'");
+});
+
+// ---- assets -------------------------------------------------------------------------------
+
+function bmp(width, height) {
+  const out = new Uint8Array(54);
+  const v = new DataView(out.buffer);
+  out.set([0x42, 0x4d]);
+  v.setUint32(14, 40, true);
+  v.setInt32(18, width, true);
+  v.setInt32(22, -height, true); // top-down
+  return out;
+}
+
+test("images: size from the header, checks, paths and uses", () => {
+  const p = png(32, 12, () => [255, 255, 255, 255]);
+  assert.deepEqual(imageSize(p), { type: "png", width: 32, height: 12 });
+  assert.deepEqual(imageSize(bmp(16, 6)), { type: "bmp", width: 16, height: 6 });
+  assert.equal(imageSize(new TextEncoder().encode("GIF89a.................")), null);
+  assert.equal(assetPath("My Glow.PNG", ["assets/my-glow.png"]), "assets/my-glow-2.png");
+  assert.equal(imageProblem("assets/a.png", p), null);
+  assert.match(imageProblem("assets/a.bmp", p), /isn't a PNG or BMP/);
+  assert.match(imageProblem("assets/a.png", bmp(5000, 2)), /BMP|4096/);
+  assert.match(imageProblem("assets/big.bmp", bmp(5000, 2)), /at most 4096/);
+  const files = [{ path: "assets/b.png", data: p }, { path: "assets/a.bmp", data: bmp(16, 6) }, { path: "sounds/x.wav", data: p }];
+  assert.deepEqual(imagesIn(files).map((i) => i.path), ["assets/a.bmp", "assets/b.png"]);
+  const d = { elements: [{ id: "i", kind: "image", asset: "assets/b.png" }, { id: "t", kind: "text", opts: { font: "assets/b.png" } }] };
+  assert.deepEqual(usesOf(d, "assets/b.png"), ["i", "t"]);
+});
+
+test("grid fonts are 16 × 6 cells, rounded down; the slicer cuts a sheet into frames", () => {
+  assert.deepEqual(gridFont(128, 96), { ok: true, cell: [8, 16], note: "Cells are 8 × 16: characters 32 to 127, 16 to a row." });
+  const odd = gridFont(130, 96);
+  assert.equal(odd.ok, true);
+  assert.match(odd.note, /last 2 pixels across/);
+  assert.equal(gridFont(15, 96).ok, false);
+  assert.deepEqual(sliceGrid(64, 32, 2, 1), [[0, 0, 32, 32], [32, 0, 32, 32]]);
+  assert.equal(sliceGrid(64, 32, 4, 2).length, 8);
+  assert.deepEqual(sliceGrid(64, 32, 0, 1), []);
+  assert.deepEqual(sliceGrid(3, 3, 4, 1), []);
+});
+
+// ---- layout -------------------------------------------------------------------------------
+
+test("boxes follow the runtime's anchors, alignment, fonts and groups", () => {
+  const d = { elements: [
+    { id: "c", kind: "text", anchor: "top", y: 20, text: "abcd" },
+    { id: "f", kind: "text", anchor: "bottom-right", x: -10, y: -10, text: "{me.kills}", opts: { font: "assets/f.png", scale: 2 } },
+    { id: "r", kind: "rect", anchor: "center", w: 100, h: 50 },
+    { id: "i", kind: "image", anchor: "top-left", asset: "assets/g.png", opts: { src: [0, 0, 24, 24] } },
+    { id: "w", kind: "rect", layer: "world", follow: "me", x: -8, y: -8, w: 16, h: 16 },
+  ] };
+  const images = { "assets/f.png": { width: 128, height: 96 } };
+  const b = Object.fromEntries(layoutBoxes(d, { width: 1280, height: 720, images }).map((x) => [x.id, x]));
+  assert.deepEqual([b.c.x, b.c.y, b.c.w, b.c.h, b.c.rough], [640 - 16, 20, 32, 16, true]);
+  // "{me.kills}" is measured as two characters; 8-wide cells at scale 2, right-aligned to x.
+  assert.deepEqual([b.f.x, b.f.y, b.f.w, b.f.h, b.f.rough], [1270 - 32, 710 - 32, 32, 32, false]);
+  assert.deepEqual([b.r.x, b.r.y], [590, 335]);
+  assert.deepEqual([b.i.w, b.i.h], [24, 24]);
+  assert.deepEqual([b.w.layer, b.w.x, b.w.y], ["world", 632, 352]);
+});
+
+test("an element past the edge at some screen size is found", () => {
+  const d = { elements: [
+    { id: "ok", kind: "rect", anchor: "bottom-right", x: -10, y: -10, w: 100, h: 30 },
+    { id: "far", kind: "rect", anchor: "top-left", x: 700, y: 10, w: 100, h: 30 },
+  ] };
+  assert.deepEqual(offScreen(layoutBoxes(d, { width: 1280, height: 720 }), 1280, 720), []);
+  const any = offScreenAnywhere(d);
+  assert.deepEqual(Object.keys(any), ["far"]);
+  assert.deepEqual(any.far, ["1280 × 720 · scale 2"]); // a HUD 640 units wide
+});
+
+test("every group the issue names is in Layers", () => {
+  assert.deepEqual(GROUPS.map((g) => g.label), ["HUD", "Panels", "World", "Under ships and names", "Ships", "Names"]);
+});

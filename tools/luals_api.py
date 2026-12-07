@@ -78,9 +78,32 @@ def entry(name: str, args: list[str], doc: str, params: list[dict], returns: lis
     }
 
 
+OPTION_ROW = re.compile(r"^\|\s*`([a-z_]+)`\s*\|\s*(.*?)\s*\|\s*(.*?)\s*\|\s*$")
+LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+
+
+def spec_options(spec_text: str) -> list[dict]:
+    """The drawing options from the client API spec's "More options" table, for the pack
+    designer's help: [{'name', 'on', 'values'}], with markdown links reduced to their text."""
+    out = []
+    inside = False
+    for line in spec_text.splitlines():
+        if line.startswith("### "):
+            inside = line.strip() == "### More options"
+            continue
+        if inside and (m := OPTION_ROW.match(line)):
+            out.append({"name": m.group(1), "on": LINK.sub(r"\1", m.group(2)),
+                        "values": LINK.sub(r"\1", m.group(3))})
+    return out
+
+
 def build_api(luals_dir: Path) -> dict:
-    """The creator's api.json from a luals folder holding client.lua and sandbox.lua."""
-    out = {"versions": [], "entries": []}
+    """The creator's api.json from a luals folder holding client.lua and sandbox.lua, plus the
+    drawing options from spec/lua-client-api.md when the folder has it."""
+    out = {"versions": [], "entries": [], "options": []}
+    spec = luals_dir / "spec" / "lua-client-api.md"
+    if spec.exists():
+        out["options"] = spec_options(spec.read_text("utf-8"))
     for fname in ("client.lua", "sandbox.lua"):
         f = luals_dir / fname
         if not f.exists():

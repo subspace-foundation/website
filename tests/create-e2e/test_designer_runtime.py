@@ -93,6 +93,18 @@ class DesignerRuntime(unittest.TestCase):
         self.assertIn('text(512, 40, "added", {align = "center"})', hud)  # then the design's
         self.assertLess(hud.index("own hud"), hud.index('"added"'))
 
+    def test_a_design_made_in_the_editor_runs(self):
+        # The client checks every option's range as it draws (a spin of 100 is "opts.spin must be
+        # from -50 to 50"), and run_pack fails on any error, so a clean run means the client
+        # accepts every value the inspector writes: font, pulse, from, spin, rotate, pivot, tint, src.
+        text = self.run_pack("editor", "--duration", "1")
+        hud = self.lines(text, "on_draw_hud")[0]
+        self.assertIn('text(512, 40, "K 0", {align = "center"})', hud)
+        self.assertIn("rect(0, 728, 160, 40, {fill = true})", hud)
+        self.assertIn('panel(392, 324, 240, 120, "Panel")', hud)
+        self.assertIn('image("assets/sheet.png"', self.lines(text, "on_draw_world")[0])
+        self.assertIn("line(", self.lines(text, "on_draw_under")[0])
+
     def test_a_big_design_stays_inside_the_limits(self):
         text = self.run_pack("budget", "--duration", "1")
         hud = self.lines(text, "on_draw_hud")[0]

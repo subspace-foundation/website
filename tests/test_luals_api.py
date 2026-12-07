@@ -8,6 +8,22 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tools import luals_api  # noqa: E402
 
+SPEC = """## Drawing
+
+| `color` | text | not this table |
+
+### More options
+
+| Option | On | Values |
+|---|---|---|
+| `alpha` | all | 0 to 1, default 1: multiplied into the shape's opacity. |
+| `pulse` | all | `{rate = r}`: the [element](#motion) swings. |
+
+### Grid fonts
+
+| `font` | text | not this one either |
+"""
+
 CLIENT = '''---@meta
 -- lua-client-api 9.9.9
 --
@@ -92,6 +108,13 @@ class Parse(unittest.TestCase):
         self.assertEqual(self.api["ui.text"]["doc"], "")
         self.assertNotIn("oss", self.api)
 
+    def test_spec_options_reads_the_more_options_table_only(self):
+        opts = luals_api.spec_options(SPEC)
+        self.assertEqual(opts, [
+            {"name": "alpha", "on": "all", "values": "0 to 1, default 1: multiplied into the shape's opacity."},
+            {"name": "pulse", "on": "all", "values": "`{rate = r}`: the element swings."},
+        ])
+
     def test_build_api_reads_both_files_and_checks_the_basics(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)
@@ -100,6 +123,11 @@ class Parse(unittest.TestCase):
             api = luals_api.build_api(p)
             self.assertEqual(api["versions"], ["lua-client-api 9.9.9", "lua-sandbox 1.2.3"])
             self.assertIn("timer.after", {e["name"] for e in api["entries"]})
+            self.assertEqual(api["options"], [])  # no spec in the folder
+            (p / "spec").mkdir()
+            (p / "spec" / "lua-client-api.md").write_text(SPEC)
+            api = luals_api.build_api(p)
+            self.assertEqual([o["name"] for o in api["options"]], ["alpha", "pulse"])
             (p / "client.lua").write_text(CLIENT.replace("function oss.send(payload) end", ""))
             with self.assertRaisesRegex(ValueError, "oss.send not found"):
                 luals_api.build_api(p)

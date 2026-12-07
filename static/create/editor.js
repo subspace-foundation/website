@@ -1,0 +1,329 @@
+// The design editor's model: a design (the table in scripts/designer/design.lua) and the edits the
+// page makes to it, with undo and redo. No DOM here, so every edit is tested in node. The page
+// (editor-page.js) draws it and writes the design back through design.js after each change.
+
+/** Where elements draw, as the Layers column groups them. Ships and Names are made in Ships & names. */
+export const GROUPS = [
+  { id: "hud", label: "HUD", layer: "hud", note: "Your own screen. Anchored, so it holds on any screen size." },
+  { id: "panels", label: "Panels", layer: "hud", note: "Boxes with a title, on your own screen." },
+  { id: "world", label: "World", layer: "world", note: "On the map, above ships, in map pixels." },
+  { id: "under", label: "Under ships and names", layer: "under", note: "On the map, beneath ships and their names." },
+  { id: "ships", label: "Ships", later: "Ship skins are made in Ships & names." },
+  { id: "names", label: "Names", later: "Name effects are made in Ships & names." },
+];
+
+/** What the tools add, with the values a new element starts with. */
+export const KINDS = {
+  text: { label: "Text", start: { text: "Text", opts: { color: "#ffffff" } } },
+  image: { label: "Image", start: {} }, // no size: it draws at the image's (or frame's) own
+  rect: { label: "Shape", start: { w: 160, h: 40, opts: { color: "#ffffff", fill: true, alpha: 0.5 } } },
+  line: { label: "Line", start: { x2: 120, y2: 0, opts: { color: "#ffffff" } } },
+  panel: { label: "Panel", start: { w: 240, h: 120, title: "Panel" } },
+  group: { label: "Group", start: {} },
+};
+
+export const ANCHORS = ["top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right"];
+
+export const ID = /^[a-z][a-z0-9_-]{0,31}$/;
+
+/** The Layers group an element belongs to. A child is in its group's. */
+export function groupOf(design, e) {
+  const byId = new Map(design.elements.map((x) => [x.id, x]));
+  let top = e;
+  for (let n = 0; top.parent && byId.has(top.parent) && n < 64; n++) top = byId.get(top.parent);
+  const layer = top.layer || "hud";
+  if (layer === "hud" && top.kind === "panel") return "panels";
+  return layer;
+}
+
+const clone = (v) => JSON.parse(JSON.stringify(v));
+
+function getPath(obj, path) {
+  let o = obj;
+  for (const p of path.split(".")) {
+    if (o == null || typeof o !== "object") return undefined;
+    o = o[p];
+  }
+  return o;
+}
+
+// Sets obj.a.b.c, making tables on the way; undefined (or "" / null) removes it, and a table left
+// empty by that is removed too, so the design keeps no `opts = {}`.
+function setPath(obj, path, value) {
+  const parts = path.split(".");
+  const chain = [obj];
+  let o = obj;
+  for (const p of parts.slice(0, -1)) {
+    if (o[p] == null || typeof o[p] !== "object" || Array.isArray(o[p])) {
+      if (value === undefined) return;
+      o[p] = {};
+    }
+    o = o[p];
+    chain.push(o);
+  }
+  const last = parts[parts.length - 1];
+  if (value === undefined) delete o[last];
+  else o[last] = value;
+  for (let i = parts.length - 1; i > 0; i--) {
+    if (Object.keys(chain[i]).length) break;
+    delete chain[i - 1][parts[i - 1]];
+  }
+}
+
+/** Every element id a rule or another element points at, so a rename or removal can follow it. */
+function forEachReference(design, fn) {
+  for (const e of design.elements) if (e.parent) fn(e, "parent");
+  for (const r of design.rules || []) {
+    for (const a of r.actions || []) {
+      if (a.target) fn(a, "target");
+      if (typeof a.place === "string" && a.place.startsWith("element:")) fn(a, "place", "element:");
+      if (a.spec && typeof a.spec.at === "string" && a.spec.at.startsWith("element:")) fn(a.spec, "at", "element:");
+    }
+  }
+}
+
+/**
+ * An editor for one design. Every change goes through `change`, which keeps the history: `undo`
+ * and `redo` step through it. A change with a `merge` key that matches the last one's (typing in
+ * one field) joins it, so one undo takes back the whole edit.
+ */
+export class Editor {
+  constructor(design, { limit = 200 } = {}) {
+    this.design = clone(design);
+    this.design.elements ??= [];
+    this.past = [];
+    this.future = [];
+    this.limit = limit;
+    this.lastMerge = null;
+    this.selected = null;
+    this.hidden = new Set(); // hidden in the editor only; the design doesn't change
+    this.listeners = new Set();
+  }
+
+  onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+  emit(kind) { for (const fn of this.listeners) fn(kind); }
+
+  get canUndo() { return this.past.length > 0; }
+  get canRedo() { return this.future.length > 0; }
+
+  change(fn, { merge = null } = {}) {
+    const before = JSON.stringify(this.design);
+    const draft = clone(this.design);
+    const result = fn(draft);
+    if (JSON.stringify(draft) === before) return result;
+    if (!(merge && merge === this.lastMerge && this.past.length)) {
+      this.past.push(before);
+      if (this.past.length > this.limit) this.past.shift();
+    }
+    this.lastMerge = merge;
+    this.future = [];
+    this.design = draft;
+    this.keepSelection();
+    this.emit("design");
+    return result;
+  }
+
+  undo() {
+    if (!this.past.length) return false;
+    this.future.push(JSON.stringify(this.design));
+    this.design = JSON.parse(this.past.pop());
+    this.lastMerge = null;
+    this.keepSelection();
+    this.emit("design");
+    return true;
+  }
+
+  redo() {
+    if (!this.future.length) return false;
+    this.past.push(JSON.stringify(this.design));
+    this.design = JSON.parse(this.future.pop());
+    this.lastMerge = null;
+    this.keepSelection();
+    this.emit("design");
+    return true;
+  }
+
+  keepSelection() {
+    if (this.selected && !this.element(this.selected)) this.selected = null;
+  }
+
+  element(id) { return this.design.elements.find((e) => e.id === id) || null; }
+
+  select(id) {
+    this.selected = id && this.element(id) ? id : null;
+    this.lastMerge = null;
+    this.emit("select");
+  }
+
+  /** Layers rows for one group, top of the drawing order first, children under their group. */
+  rows(groupId) {
+    const els = this.design.elements;
+    const out = [];
+    const walk = (parent, depth) => {
+      const kids = els.filter((e) => (e.parent || null) === parent && (parent || groupOf(this.design, e) === groupId));
+      for (const e of [...kids].reverse()) {
+        out.push({ element: e, depth, hidden: this.hidden.has(e.id) });
+        if (e.kind === "group") walk(e.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return out;
+  }
+
+  /** A fresh id from a stem: "text", "text2", ... */
+  freshId(stem) {
+    const base = stem.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[^a-z]+/, "").slice(0, 28) || "element";
+    const taken = new Set(this.design.elements.map((e) => e.id));
+    if (!taken.has(base)) return base;
+    for (let n = 2; ; n++) if (!taken.has(base + n)) return base + n;
+  }
+
+  /** Adds an element of `kind` to a group (hud, panels, world or under) and selects it. */
+  add(kind, groupId = "hud") {
+    const k = KINDS[kind];
+    const g = GROUPS.find((x) => x.id === groupId);
+    if (!k) throw new Error(`there is no "${kind}" element`);
+    if (!g || g.later) throw new Error(`elements can't be added to ${g ? g.label : groupId} here`);
+    if (groupId === "panels" && kind !== "panel") kind = "panel";
+    if (kind === "panel" && g.layer !== "hud") throw new Error("panels draw on the HUD only");
+    const id = this.freshId(kind === "rect" ? "shape" : kind);
+    const e = { id, kind, layer: g.layer === "hud" ? undefined : g.layer, ...clone(KINDS[kind].start) };
+    if (g.layer === "hud") e.anchor = "center";
+    if (g.layer !== "hud") Object.assign(e, { follow: "me" });
+    if (kind === "text") e.text = KINDS.text.label;
+    this.change((d) => { d.elements.push(JSON.parse(JSON.stringify(e))); });
+    this.select(id);
+    return id;
+  }
+
+  /** Renames an element and every reference to it. Returns a problem, or null when done. */
+  rename(id, to) {
+    if (to === id) return null;
+    if (!ID.test(to)) return "An id is a lower-case letter, then up to 31 letters, digits, - or _.";
+    if (this.element(to)) return `There is already an element called ${to}.`;
+    if (!this.element(id)) return `There is no element called ${id}.`;
+    const wasSelected = this.selected === id;
+    this.change((d) => {
+      d.elements.find((e) => e.id === id).id = to;
+      forEachReference(d, (obj, key, prefix = "") => { if (obj[key] === prefix + id) obj[key] = prefix + to; });
+    });
+    if (wasSelected) this.selected = to;
+    if (this.hidden.delete(id)) this.hidden.add(to);
+    this.emit("select");
+    return null;
+  }
+
+  /**
+   * Removes an element, and its children if it's a group. Rule actions that show, hide, set or
+   * place at it go too, since they'd point at nothing. Returns how many actions went.
+   */
+  remove(id) {
+    let dropped = 0;
+    this.change((d) => {
+      const gone = new Set([id]);
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const e of d.elements) if (e.parent && gone.has(e.parent) && !gone.has(e.id)) { gone.add(e.id); grew = true; }
+      }
+      d.elements = d.elements.filter((e) => !gone.has(e.id));
+      const points = (a) => gone.has(a.target) ||
+        (typeof a.place === "string" && gone.has(a.place.slice(8)) && a.place.startsWith("element:")) ||
+        (a.spec && typeof a.spec.at === "string" && a.spec.at.startsWith("element:") && gone.has(a.spec.at.slice(8)));
+      for (const r of d.rules || []) {
+        const before = (r.actions || []).length;
+        r.actions = (r.actions || []).filter((a) => !points(a));
+        dropped += before - r.actions.length;
+      }
+    });
+    for (const h of [...this.hidden]) if (!this.element(h)) this.hidden.delete(h);
+    return dropped;
+  }
+
+  /**
+   * Moves an element one step in the drawing order among its siblings (the same group and
+   * parent). "up" draws it later, on top of the next one. Returns whether it moved.
+   */
+  move(id, dir) {
+    const e = this.element(id);
+    if (!e) return false;
+    const group = groupOf(this.design, e);
+    const sibling = (x) => (x.parent || null) === (e.parent || null) && (e.parent || groupOf(this.design, x) === group);
+    const idx = this.design.elements.findIndex((x) => x.id === id);
+    const step = dir === "up" ? 1 : -1;
+    let j = idx + step;
+    while (j >= 0 && j < this.design.elements.length && !sibling(this.design.elements[j])) j += step;
+    if (j < 0 || j >= this.design.elements.length) return false;
+    this.change((d) => {
+      const [it] = d.elements.splice(idx, 1);
+      d.elements.splice(j, 0, it);
+    });
+    return true;
+  }
+
+  /** Puts an element in a new group at its place, so the two move together. Returns the group's id. */
+  group(id) {
+    const e = this.element(id);
+    if (!e) return null;
+    const gid = this.freshId("group");
+    this.change((d) => {
+      const at = d.elements.findIndex((x) => x.id === id);
+      const el = d.elements[at];
+      const g = { id: gid, kind: "group" };
+      if (el.parent) g.parent = el.parent;
+      else {
+        if (el.layer) g.layer = el.layer;
+        if (el.anchor) g.anchor = el.anchor;
+      }
+      if (el.x) g.x = el.x;
+      if (el.y) g.y = el.y;
+      if (el.visible) { g.visible = el.visible; delete el.visible; }
+      el.parent = gid;
+      // `follow` stays on the element: the runtime reads it on each shape, not on its group.
+      for (const k of ["layer", "anchor", "x", "y"]) delete el[k];
+      if (el.kind === "line") { el.x2 = (el.x2 || 0) - (g.x || 0); el.y2 = (el.y2 || 0) - (g.y || 0); }
+      d.elements.splice(at, 0, g);
+    });
+    this.select(gid);
+    return gid;
+  }
+
+  /** Takes a group's children out to where they were, and removes the group. */
+  ungroup(gid) {
+    const g = this.element(gid);
+    if (!g || g.kind !== "group") return false;
+    this.change((d) => {
+      const grp = d.elements.find((x) => x.id === gid);
+      for (const c of d.elements) {
+        if (c.parent !== gid) continue;
+        if (grp.parent) c.parent = grp.parent;
+        else {
+          delete c.parent;
+          for (const k of ["layer", "anchor"]) if (grp[k]) c[k] = grp[k];
+        }
+        if (grp.x) c.x = (c.x || 0) + grp.x;
+        if (grp.y) c.y = (c.y || 0) + grp.y;
+        if (c.kind === "line") { c.x2 = (c.x2 || 0) + (grp.x || 0); c.y2 = (c.y2 || 0) + (grp.y || 0); }
+        if (grp.visible && !c.visible) c.visible = grp.visible;
+      }
+      d.elements = d.elements.filter((x) => x.id !== gid);
+    });
+    return true;
+  }
+
+  /** A field of an element: "x", "text", "opts.alpha", "opts.pulse.rate". */
+  get(id, path) { const e = this.element(id); return e ? getPath(e, path) : undefined; }
+
+  /** Sets a field (undefined, null or "" removes it). Typing in one field is one undo step. */
+  set(id, path, value) {
+    if (value === null || value === "") value = undefined;
+    this.change((d) => {
+      const e = d.elements.find((x) => x.id === id);
+      if (e) setPath(e, path, value);
+    }, { merge: `${id}:${path}` });
+  }
+
+  toggleHidden(id) {
+    if (this.hidden.has(id)) this.hidden.delete(id); else this.hidden.add(id);
+    this.emit("select");
+  }
+}
