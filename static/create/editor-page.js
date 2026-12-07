@@ -430,7 +430,10 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       el("p", { class: "c2-note", textContent: `${KINDS[e.kind]?.label ?? e.kind} · ${GROUPS.find((g) => g.id === groupOf(ed.design, e)).label} · ${appears(e)}` }),
       el("p", { class: "c2-iacts" },
         e.kind === "group"
-          ? el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Ungroup", onclick: () => ed.ungroup(e.id) })
+          ? el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Ungroup", onclick: () => {
+            const problem = ed.ungroup(e.id);
+            if (problem) { idMsg.textContent = problem; idMsg.classList.add("err"); }
+          } })
           : el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Put in a group", onclick: () => ed.group(e.id) }),
         el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Remove", onclick: () => {
           const n = ed.remove(e.id);

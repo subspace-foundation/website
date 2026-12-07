@@ -287,10 +287,16 @@ export class Editor {
     return gid;
   }
 
-  /** Takes a group's children out to where they were, and removes the group. */
+  /**
+   * Takes a group's children out to where they were, and removes the group. Returns a problem, or
+   * null when done: a group shown by a rule can't be taken apart while a child is also shown by a
+   * rule of its own, since one element can't wait for both.
+   */
   ungroup(gid) {
     const g = this.element(gid);
-    if (!g || g.kind !== "group") return false;
+    if (!g || g.kind !== "group") return `${gid} isn't a group.`;
+    if (g.visible && this.design.elements.some((c) => c.parent === gid && c.visible))
+      return `${gid} and something in it are each shown by a rule; ungrouping would lose one of them.`;
     this.change((d) => {
       const grp = d.elements.find((x) => x.id === gid);
       for (const c of d.elements) {
@@ -303,11 +309,11 @@ export class Editor {
         if (grp.x) c.x = (c.x || 0) + grp.x;
         if (grp.y) c.y = (c.y || 0) + grp.y;
         if (c.kind === "line") { c.x2 = (c.x2 || 0) + (grp.x || 0); c.y2 = (c.y2 || 0) + (grp.y || 0); }
-        if (grp.visible && !c.visible) c.visible = grp.visible;
+        if (grp.visible) c.visible = grp.visible;
       }
       d.elements = d.elements.filter((x) => x.id !== gid);
     });
-    return true;
+    return null;
   }
 
   /** A field of an element: "x", "text", "opts.alpha", "opts.pulse.rate". */

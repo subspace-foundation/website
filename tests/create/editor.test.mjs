@@ -127,12 +127,17 @@ test("group and ungroup keep where things are", () => {
   const before = layoutBoxes(d, { width: 1280, height: 720 }).find((b) => b.id === "t");
   const during = layoutBoxes(ed.design, { width: 1280, height: 720 }).find((b) => b.id === "t");
   assert.deepEqual(during, before);
-  ed.ungroup(g);
+  assert.equal(ed.ungroup(g), null);
   assert.deepEqual(ed.element("t"), { id: "t", kind: "text", text: "hi", anchor: "top", x: 10, y: 120, visible: "shown" });
   const lg = ed.group("l");
   assert.equal(ed.element("l").follow, "me"); // the runtime reads follow on each shape
   assert.deepEqual([ed.element("l").x2, ed.element("l").y2], [20, 0]);
-  ed.ungroup(lg);
+  assert.equal(ed.ungroup(lg), null);
+  // A group shown by a rule, around a child shown by its own: ungrouping would lose one.
+  const both = new Editor({ ...blank(), elements: [{ id: "g", kind: "group", visible: "shown" },
+    { id: "c", kind: "text", parent: "g", visible: "shown" }] });
+  assert.match(both.ungroup("g"), /each shown by a rule/);
+  assert.equal(both.element("g").kind, "group");
   assert.deepEqual([ed.element("l").x, ed.element("l").x2, ed.element("l").layer], [5, 25, "world"]);
 });
 
