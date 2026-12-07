@@ -1724,7 +1724,7 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
   .inline-field .btn { width: 100%; }
 }
 
-/* ---------- #9024 home: the pack menu (concept A "Arena select"), board, pack demos */
+/* ---------- home: the pack menu (concept A "Arena select"), board, pack demos */
 .kbd { display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 8px; border-radius: var(--r-s);
   font: 600 14px/1 var(--mono); color: var(--ink); background: #1A2130; border: 1px solid; border-color: #3A4564 #2A3247 #171C29;
   box-shadow: 0 2px 0 #0A0D14; transition: translate .08s var(--ease), box-shadow .08s var(--ease), background-color .2s var(--ease); }
