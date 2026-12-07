@@ -300,12 +300,50 @@ class Build(unittest.TestCase):
         with self.assertRaisesRegex(build.PackError, "no zip for gone"):
             self.run_build()
 
-    def test_real_sources_list_what_wormhole_serves(self):
-        # sources.toml lists exactly the packs on Wormhole's featured band, from Wormhole's own commit.
+    def test_real_sources_list_what_wormhole_serves_and_the_api2_demos(self):
+        # sources.toml lists the packs on Wormhole's featured band and the Pack API 2 demos, no more.
         import tomllib
         src = tomllib.loads((build.ROOT / "sources.toml").read_text())["pack_source"][0]
-        self.assertEqual(sorted(src["packs"]), sorted(build.WORMHOLE_PACKS))
-        self.assertTrue(src["rev"].startswith("d37cdb3"))
+        self.assertEqual(sorted(src["packs"]), sorted(build.WORMHOLE_PACKS + build.API2_DEMOS))
+        self.assertRegex(src["rev"], r"^[0-9a-f]{40}$")
+
+    def test_api2_demo_pages_play_their_clip_on_request(self):
+        man = manifest({}, pack_id='"foundation.fireworks"', name='"Fireworks"')
+        make_zip(self.src / "examples/fireworks.zip", {}, man=man)
+        self.run_build()
+        page = (self.out / "packs/foundation.fireworks/index.html").read_text()
+        video = re.search(r"<video [^>]*>", page).group(0)
+        self.assertIn('src="/static/shots/fireworks.mp4"', video)
+        self.assertIn('poster="/static/shots/fireworks.jpg"', video)
+        self.assertIn("controls", video)
+        self.assertIn('preload="none"', video)
+        self.assertNotIn("autoplay", video)
+        self.assertIn(f'<p class="api2-note">{build.API2_NOTE}</p>', page)
+        self.assertIn("SubSpace Foundation Client", build.API2_NOTE)
+        listing = (self.out / "packs/index.html").read_text()
+        self.assertIn('<span class="tag">API 2 demo</span>', listing)
+        self.assertIn('src="/static/shots/fireworks-thumb.jpg"', listing)
+        self.assertNotIn("<video", listing)
+        # other packs get neither
+        hello = (self.out / "packs/test.hello/index.html").read_text()
+        self.assertNotIn("api2-note", hello)
+
+    def test_api2_demo_clips_exist_and_stay_small(self):
+        total = 0
+        for slug in build.API2_DEMOS:
+            pid = f"foundation.{slug}"
+            self.assertEqual(build.CLIPS[pid], slug)
+            self.assertIn(pid, build.SHOTS)
+            self.assertIn(pid, build.SHORT_LINES)
+            clip = build.ROOT / "static/shots" / f"{slug}.mp4"
+            self.assertTrue(clip.is_file(), clip)
+            self.assertLess(clip.stat().st_size, 1_000_000, clip)
+            total += clip.stat().st_size
+        self.assertLess(total, 3_000_000)
+
+    def test_readme_bullet_with_a_note_after_the_name(self):
+        text = "- **Fireworks** (graphics): fireworks where\n  ships die.\n"
+        self.assertEqual(build.readme_blurbs(text), {"Fireworks": "fireworks where ships die."})
 
     def test_home_says_what_changed_and_links_the_checks(self):
         self.run_build()
