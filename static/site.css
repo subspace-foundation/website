@@ -1796,3 +1796,5 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 .sel-head .front-search input { height: 40px; }
 .tl span.end { translate: calc(-100% + 4px) 0; }
 .sound-key svg { width: 14px; height: 14px; flex: none; }
+.checked-line, .checked-note, .site-footer p { max-width: 75ch; }
+.prose.about { max-width: 60ch; }
