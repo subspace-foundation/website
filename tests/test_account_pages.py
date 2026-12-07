@@ -173,6 +173,12 @@ class AccountPages(unittest.TestCase):
         self.assertIn('class="btn btn-secondary btn-sm acct-key" href="/sign-in/">Sign in</a>', home)
         self.assertNotIn('acct-key" href="/sign-in/" aria-current', home)
         self.assertIn('acct-key" href="/sign-in/" aria-current="page">', self.page("settings/index.html"))
+        # On every page with the key, site.js loads account.js and asks /api/me who is signed in.
+        site = (self.out / "static/site.js").read_text()
+        self.assertIn("if (acctKey || $(\"[data-acct]\")) {", site)
+        self.assertIn("m.refreshKey(document);", site)
+        for name in ("index.html", "packs/index.html", "download/index.html", "docs/index.html"):
+            self.assertIn('class="btn btn-secondary btn-sm acct-key" href="/sign-in/"', self.page(name), name)
 
     def test_only_site_js_and_no_inline_code(self):
         for name in PAGES:
