@@ -49,6 +49,18 @@ Not under `/account/`: on the hosting site that prefix belongs to older pages. T
 To try them locally, run the site service (its README) and serve `dist/` and `/api/` from one
 origin, for example with Caddy: `file_server` for `dist/` and `reverse_proxy /api/* 127.0.0.1:8480`.
 
+## The Download page
+
+`/download/` links each program's files on GitHub's `releases/latest/download/<name>`, whose names
+never change between releases (each repository's `release.yml` makes them), so the page needs no
+edit for a new version. At build time `build.py` fetches each repository's latest
+`SHA256SUMS.txt` the same way: a 404 means no release yet, and the page says so instead of showing
+buttons; a release that lacks a platform's file gets no button for it. Any other answer stops the
+build rather than guess. `--releases FILE` reads that answer from JSON instead, for building
+offline. The page's own script (`static/download.js`) only picks the visitor's computer; with no
+script every computer's downloads and steps show. Tests: `tests/test_download.py` and
+`node --test 'tests/download/*.test.mjs'`.
+
 ## How the pack list is made
 
 `sources.toml` pins each source of packs to a commit. The build reads every pack zip there (or only

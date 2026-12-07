@@ -7,6 +7,8 @@ Standard library only (Python 3.11+). Usage:
     python3 build.py --source DIR         # use a local checkout for every source instead
     python3 build.py --out DIR            # write somewhere other than dist/
 
+    python3 build.py --releases FILE      # read the release check from a JSON file, not GitHub
+
 The home page and the Packs pages are made from the pack zips the sources hold.
 Each zip is checked the way a client checks it (manifest fields, every file listed
 with the right SHA-256) and the build stops on the first bad pack, so the site never
@@ -29,7 +31,9 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from string import Template
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 
 from tools import luals_api
 
@@ -619,7 +623,133 @@ def hero_note(packs: list[Pack]) -> dict[str, str]:
     return {"hero_packs": ", ".join(names[:-1]) + " and " + names[-1]}
 
 
-NAV = (("/packs/", "Packs"), ("/create/", "Create"), ("/docs/", "Docs"))
+# ---------------------------------------------------------------- downloads
+
+# The programs on /download/, from each repository's latest GitHub release. Their asset names never
+# change between releases (each repository's .github/workflows/release.yml), so a button links to
+# releases/latest/download/<name> and the page needs no edit for a new version. The build only
+# asks which of those files the latest release has, so a button appears only for a file that is
+# really there: before the first release the page says so instead.
+PRODUCTS = (
+    # (key, repository, asset prefix, name)
+    ("client", "oss-client", "subspace-foundation-client", "SubSpace Foundation Client"),
+    ("server", "oss-server", "subspace-foundation-server", "SubSpace Foundation Server"),
+)
+PLATFORMS = (
+    # (asset suffix, os key, button label, small print)
+    ("windows-x64.zip", "windows", "Windows", "64-bit, Windows 10 or newer"),
+    ("macos-arm64.tar.gz", "macos", "Mac · Apple Silicon", "M1 or newer"),
+    ("macos-x64.tar.gz", "macos", "Mac · Intel", "Intel processor"),
+    ("linux-x64.tar.gz", "linux", "Linux", "x86-64, glibc 2.35 or newer"),
+)
+OSES = (("windows", "Windows"), ("macos", "macOS"), ("linux", "Linux"))
+SUMS = "SHA256SUMS.txt"
+SUM_LINE = re.compile(r"^([0-9a-f]{64}) [ *]([^/\\\s][^/\\]*)$")
+TAG_IN_URL = re.compile(r"/releases/download/([^/]+)/")
+
+
+class ReleaseError(Exception):
+    """The release check could not get an answer, so the page is not built on a guess."""
+
+
+@dataclass
+class Release:
+    repo: str
+    tag: str = ""  # "" before the first release
+    sums: dict[str, str] = field(default_factory=dict)  # asset name -> SHA-256
+
+    def url(self, asset: str) -> str:
+        return f"{ORG}/{self.repo}/releases/latest/download/{asset}"
+
+
+def parse_sums(text: str) -> dict[str, str]:
+    """`sha256sum` output: one `<hash>  <name>` per line. Anything else is refused."""
+    out = {}
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        m = SUM_LINE.match(line.rstrip("\r"))
+        if not m:
+            raise ReleaseError(f"{SUMS} line {n} is not '<sha256>  <name>': {line[:80]!r}")
+        out[m.group(2)] = m.group(1)
+    return out
+
+
+def fetch_release(repo: str, opener=urlopen) -> Release:
+    """Ask GitHub for the latest release's checksum file. No release yet: GitHub answers 404."""
+    url = Release(repo).url(SUMS)
+    try:
+        with opener(Request(url, headers={"User-Agent": "foundation-site-build"}), timeout=30) as r:
+            final, text = r.geturl(), r.read(1 << 20).decode("utf-8")
+    except HTTPError as e:
+        if e.code == 404:
+            return Release(repo)
+        raise ReleaseError(f"{url}: HTTP {e.code}") from None
+    except (URLError, TimeoutError, UnicodeDecodeError) as e:
+        raise ReleaseError(f"{url}: {e}") from None
+    m = TAG_IN_URL.search(final)
+    if not m:
+        raise ReleaseError(f"{url} did not lead to a release download ({final})")
+    return Release(repo, m.group(1), parse_sums(text))
+
+
+def load_releases(path: Path) -> dict[str, Release]:
+    """A saved answer, for building offline: {"oss-client": {"tag": "v0.1.0", "sums": {...}}, ...}."""
+    data = json.loads(path.read_text("utf-8"))
+    return {repo: Release(repo, d.get("tag", ""), dict(d.get("sums", {}))) for repo, d in data.items()}
+
+
+def os_tag(os_key: str) -> str:
+    return f' data-os="{os_key}"'
+
+
+def download_buttons(key: str, rel: Release, prefix: str, name: str) -> str:
+    """One product's buttons, one per platform, or the honest state when the files are not there."""
+    rows = []
+    for suffix, os_key, label, small in PLATFORMS:
+        asset = f"{prefix}-{suffix}"
+        if asset in rel.sums:
+            rows.append(f"""<li class="dl-item"{os_tag(os_key)}>
+  <a class="btn btn-primary dl-btn" href="{esc(rel.url(asset))}">{DOWNLOAD_ICON}{esc(label)}</a>
+  <p class="dl-meta"><span>{esc(small)}</span> · <code>{esc(asset)}</code></p>
+</li>""")
+        else:
+            why = "Not in this release" if rel.tag else "Not released yet"
+            rows.append(f"""<li class="dl-item"{os_tag(os_key)}>
+  <span class="btn btn-secondary dl-btn" aria-disabled="true">{esc(label)} · {why}</span>
+  <p class="dl-meta"><span>{esc(small)}</span></p>
+</li>""")
+    if rel.tag:
+        state = (f'<p class="dl-state">Version <span class="v">{esc(rel.tag)}</span> · '
+                 f'<a class="link" href="{ORG}/{rel.repo}/releases/latest">Release notes</a> · '
+                 f'<a class="link" href="{esc(rel.url(SUMS))}">Checksums ({SUMS})</a></p>')
+    else:
+        state = ('<p class="dl-state"><span class="badge badge-warn">Not released yet</span> '
+                 f'The first release of {esc(name)} is being prepared. The buttons work as soon as it is out.</p>')
+    return f'<ul class="dl-list" id="dl-{key}">\n' + "\n".join(rows) + f"\n</ul>\n{state}"
+
+
+def download_page(releases: dict[str, Release]) -> dict[str, str]:
+    """The parts of templates/download.html that depend on the release check."""
+    parts = {}
+    for key, repo, prefix, name in PRODUCTS:
+        parts[f"{key}_downloads"] = download_buttons(key, releases.get(repo, Release(repo)), prefix, name)
+    released = all(releases.get(repo, Release(repo)).tag for _, repo, _, _ in PRODUCTS)
+    parts["release_note"] = "" if released else (
+        '<p class="notice dl-notice"><span class="badge badge-warn">Not released yet</span> '
+        "The first releases are being prepared, so there is nothing to download today. Until then you "
+        f'can play <a class="link" href="{esc(WORMHOLE_URL)}">Wormhole in your browser</a>, '
+        f'or build from source on <a class="link" href="{ORG}">GitHub</a>.</p>')
+    host = urlsplit(WORMHOLE_URL).hostname
+    parts["wormhole_url"] = esc(WORMHOLE_URL)
+    parts["wormhole_addr"] = esc(f"{host}:{WORMHOLE_PORT}")
+    parts["os_buttons"] = "".join(
+        f'<button type="button" class="btn btn-secondary btn-sm" data-pick="{k}" aria-pressed="false">{label}</button>'
+        for k, label in OSES)
+    return parts
+
+
+NAV = (("/packs/", "Packs"), ("/create/", "Create"), ("/docs/", "Docs"), ("/download/", "Download"))
 
 # The account pages: (folder in dist/, template in templates/account/, title). They call the site
 # service's JSON API under /api/ on the same origin (subspace-foundation/site-service, docs/api.md),
@@ -679,8 +809,11 @@ def safe_to_replace(out: Path) -> None:
 
 
 def build(out: Path, local: Path | None = None, sources_file: Path | None = None,
-          cache: Path | None = None) -> list[Pack]:
+          cache: Path | None = None, releases: dict[str, Release] | None = None) -> list[Pack]:
+    """`releases`: the release check's answer per repository; None asks GitHub."""
     sources = tomllib.loads((sources_file or ROOT / "sources.toml").read_text("utf-8"))["pack_source"]
+    if releases is None:
+        releases = {repo: fetch_release(repo) for _, repo, _, _ in PRODUCTS}
     found = collect_packs(sources, local, cache or ROOT / ".cache")
     packs = [p for p, _ in found]
 
@@ -690,6 +823,7 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     (out / "packs" / "files").mkdir(parents=True)
     (out / "docs").mkdir()
     (out / "create").mkdir()
+    (out / "download").mkdir()
     shutil.copytree(ROOT / "static", out / "static")
 
     (out / "index.html").write_text(
@@ -714,6 +848,8 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         (out / folder / "index.html").write_text(
             render(f"account/{template}", f"{title} · Foundation", f"/{folder}/", "", nojs=ACCOUNT_NOJS),
             "utf-8")
+    (out / "download" / "index.html").write_text(
+        render("download.html", "Download · Foundation", "/download/", "", **download_page(releases)), "utf-8")
     for p, z in found:
         shutil.copyfile(z, out / "packs" / "files" / p.download)
         if sheet_url(p):  # the sheet was hash-checked with the rest of the pack
@@ -729,11 +865,16 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
     ap.add_argument("--source", type=Path, help="local checkout to read every source's path from")
+    ap.add_argument("--releases", type=Path, help="JSON answer for the release check, instead of asking GitHub")
     args = ap.parse_args(argv)
     try:
-        packs = build(args.out, args.source)
+        releases = load_releases(args.releases) if args.releases else None
+        packs = build(args.out, args.source, releases=releases)
     except PackError as e:
         print(f"build stopped: {e}", file=sys.stderr)
+        return 1
+    except ReleaseError as e:
+        print(f"build stopped: the release check failed ({e})", file=sys.stderr)
         return 1
     except subprocess.CalledProcessError as e:
         print(f"build stopped: fetching a pack source failed ({' '.join(e.cmd)})", file=sys.stderr)
