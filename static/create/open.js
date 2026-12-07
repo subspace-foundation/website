@@ -2,11 +2,11 @@
 // what it holds and how it opens (as a design, or as files and Lua). Also adding a design on top
 // of a Lua pack, and writing an opened pack back out with its own manifest kept. No DOM here.
 
-import { readZip } from "./unzip.js";
+import { centralDirectory, readEntry } from "./unzip.js";
 import { readToml } from "./toml.js";
 import { writeZip, byteOrder } from "./zip.js";
-import { sha256Hex, fileProblems } from "./core.js";
-import { fieldProblems, sheetProblems, tomlString, LIMITS } from "./manifest.js";
+import { sha256Hex } from "./core.js";
+import { fieldProblems, pathProblem, sheetProblems, tomlString, LIMITS } from "./manifest.js";
 import { readWave } from "./sounds.js";
 import { readDesign, writeDesign, DESIGN_PATH, RUNTIME_PATH, MAIN_PATH, DESIGN_FORMAT, RUNTIME_VERSION } from "./design.js";
 
@@ -27,72 +27,132 @@ function kib(n) {
   return n < 1024 ? `${n} bytes` : `${Math.round(n / 1024)} KiB`;
 }
 
+// The client's archive rules (pack-format "Archive checks"), in its order and words.
+const MAX_FILES = 256;
+const OGG = /^sounds\/.+\.ogg$/;
+
 /**
- * Reads a pack zip. Returns { ok: false, message } when it isn't a readable zip at all;
- * otherwise a report: { ok, checks: [{ ok, text }], meta, manifestText, files, sheets, size,
- * unpacked, kind: "design" | "lua" | "files", design, designProblem, mainLines, sounds }.
- * `ok` says whether the client would load the pack; each failed check says why in its text.
+ * The client's problem with where an archive path sits and its type (its characters are
+ * checked before), or null. A directory only has to sit under scripts/, assets/ or sounds/.
+ */
+function archivePathProblem(name, isDir) {
+  if (isDir) {
+    return ["scripts", "assets", "sounds"].includes(name.split("/")[0]) ? null
+      : `${name} is outside manifest.toml, scripts/, assets/ and sounds/.`;
+  }
+  const p = pathProblem(name);
+  if (!p || (p.code === "file_type" && OGG.test(name))) return null; // Ogg is checked with the manifest (API 2)
+  return p.message;
+}
+
+/** The archive checks the client makes before it reads the manifest: { ok, message, files }. */
+async function archive(u8) {
+  const fail = (message) => ({ ok: false, message });
+  if (u8.length > LIMITS.zip) return fail(`The pack is ${u8.length} bytes; packs may be at most 4 MiB (4194304 bytes).`);
+  const entries = centralDirectory(u8);
+  if (!entries) return fail("The pack is not a readable zip archive.");
+  const count = entries.filter((e) => !e.dir).length;
+  if (count > MAX_FILES) return fail(`The pack has ${count} files; packs may have at most 256.`);
+  const seen = new Set();
+  for (const e of entries) {
+    if ((e.method !== 0 && e.method !== 8) || e.flags & 1)
+      return fail(`${e.name} is encrypted or uses a compression method other than stored or deflate.`);
+    if (((e.external >>> 16) & 0xf000) === 0xa000) return fail(`${e.name} is a symbolic link; packs may not contain links.`);
+    const path = e.dir ? e.name.slice(0, -1) : e.name;
+    const valid = /^[a-z0-9._-]+(\/[a-z0-9._-]+)*$/.test(path) && path.split("/").every((c) => c !== "." && c !== "..")
+      && new TextEncoder().encode(path).length <= LIMITS.path;
+    if (!valid) return fail(`${e.name} is not a valid pack path: use relative paths with "/" and only lowercase letters, digits, ".", "_" and "-".`);
+    if (seen.has(e.name)) return fail(`${e.name} appears more than once in the pack.`);
+    seen.add(e.name);
+    const problem = archivePathProblem(e.name, e.dir);
+    if (problem) return fail(problem);
+    if (!e.dir && e.name.startsWith("scripts/") && e.size > LIMITS.script)
+      return fail(`${e.name} is ${e.size} bytes; scripts may be at most 256 KiB (262144 bytes).`);
+  }
+  const unpacked = entries.filter((e) => !e.dir).reduce((n, e) => n + e.size, 0);
+  if (unpacked > LIMITS.unpacked)
+    return fail(`The pack unpacks to ${unpacked} bytes; packs may unpack to at most 16 MiB (16777216 bytes).`);
+  if (!entries.some((e) => e.name === "manifest.toml")) return fail("The pack has no manifest.toml at its root.");
+  const files = [];
+  let manifest = null;
+  for (const e of entries.filter((x) => !x.dir)) {
+    const data = await readEntry(u8, e);
+    if (!data) return fail(`${e.name} is damaged: its contents do not match the zip directory.`);
+    if (e.name === "manifest.toml") manifest = data;
+    else files.push({ path: e.name, data });
+  }
+  return { ok: true, files, manifest, unpacked };
+}
+
+/**
+ * Reads a pack zip. When the client would refuse it before reading its manifest (not a zip, too
+ * big, a bad path, a damaged entry, no manifest, a manifest that isn't TOML) it returns
+ * { ok: false, message } with the client's own words. Otherwise a report: { ok, checks:
+ * [{ ok, text }], meta, manifest, manifestText, files, sheets, size, unpacked, kind: "design" |
+ * "lua" | "files", design, designProblem, mainLines, sounds }. `ok` says whether the client
+ * would load it; each failed check says why in the client's words.
  */
 export async function openPack(bytes) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const zip = await readZip(u8);
-  if (!zip.ok) return { ok: false, message: zip.message };
+  const a = await archive(u8);
+  if (!a.ok) return a;
+  let manifestText;
+  try { manifestText = new TextDecoder("utf-8", { fatal: true }).decode(a.manifest); }
+  catch { return { ok: false, message: "manifest.toml is not valid TOML. It isn't UTF-8 text." }; }
+  const toml = readToml(manifestText);
+  if (!toml.ok) return { ok: false, message: `manifest.toml is not valid TOML. Line ${toml.line}: ${toml.message}.` };
+  const files = a.files;
   const checks = [];
   const check = (ok, text) => { checks.push({ ok, text }); return ok; };
-
-  const manifestEntry = zip.files.find((f) => f.path === "manifest.toml");
-  const files = zip.files.filter((f) => f.path !== "manifest.toml");
   const report = {
-    ok: false, checks, bytes: u8, size: u8.length, files, meta: null, manifest: null, manifestText: "",
-    sheets: [], unpacked: files.reduce((n, f) => n + f.data.length, 0), kind: "files",
-    design: null, designProblem: null, mainLines: 0, sounds: [],
+    ok: false, checks, bytes: u8, size: u8.length, files, meta: null, manifest: toml.value, manifestText,
+    sheets: [], unpacked: a.unpacked, kind: "files", design: null, designProblem: null, mainLines: 0, sounds: [],
   };
-  if (!manifestEntry) {
-    check(false, "manifest.toml is missing: every pack has one at the top of its zip.");
-    return report;
-  }
-  report.manifestText = dec.decode(manifestEntry.data);
-  const toml = readToml(report.manifestText);
-  if (!toml.ok) {
-    check(false, `manifest.toml line ${toml.line}: ${toml.message}.`);
-    return report;
-  }
   const m = toml.value;
-  report.manifest = m;
   const str = (v) => (typeof v === "string" ? v : "");
   const meta = {
     pack_id: str(m.pack_id), version: str(m.version), name: str(m.name), description: str(m.description),
-    authors: Array.isArray(m.authors) ? m.authors.filter((a) => typeof a === "string") : [],
+    authors: Array.isArray(m.authors) ? m.authors.filter((x) => typeof x === "string") : [],
     license: str(m.license), homepage: str(m.homepage), api_version: m.api_version, cosmetic: m.cosmetic === true,
+    entry: typeof m.entry === "string" ? m.entry : null,
   };
   report.meta = meta;
 
   // The manifest's fields.
   const fieldText = fieldProblems(meta).map((p) => p.message);
-  if (!API_VERSIONS.includes(meta.api_version))
-    fieldText.push(`api_version ${JSON.stringify(meta.api_version ?? null)} is not one the client knows (${API_VERSIONS.join(" or ")}).`);
+  if (m.api_version === undefined) fieldText.push('manifest.toml is missing the required field "api_version".');
+  else if (!Number.isInteger(m.api_version)) fieldText.push("api_version must be a whole number.");
+  else if (!API_VERSIONS.includes(m.api_version))
+    fieldText.push(`This pack needs script API ${m.api_version}, but this client supports API ${Math.max(...API_VERSIONS)}.`);
+  if (m.entry !== undefined && (typeof m.entry !== "string" || !/^scripts\/.+\.lua$/.test(m.entry) || pathProblem(m.entry)))
+    fieldText.push(`entry "${m.entry}" must be a .lua file under scripts/.`);
   check(!fieldText.length, fieldText.length ? fieldText.join(" ") : "Manifest: every field within the pack format");
 
-  // [files]: every file listed, every listed file there, every hash right.
+  // [files]: every file listed, every listed file there, every hash right; Ogg needs API 2.
   const listed = m.files && typeof m.files === "object" && !Array.isArray(m.files) ? m.files : null;
   const hashText = [];
-  if (!listed) hashText.push("manifest.toml has no [files] table.");
+  for (const f of files) {
+    if (OGG.test(f.path) && !(Number(m.api_version) >= 2)) hashText.push(`${f.path} is Ogg Vorbis audio, which needs api_version 2 or later.`);
+  }
+  if (!listed) hashText.push(m.files === undefined ? "manifest.toml has no [files] table; run the pack tool to fill it." : "files must be a table.");
   else {
+    for (const [p, h] of Object.entries(listed)) {
+      if (pathProblem(p) && !OGG.test(p)) hashText.push(`[files] lists "${p}", which is not a valid pack path.`);
+      else if (typeof h !== "string" || !/^[0-9a-f]{64}$/.test(h)) hashText.push(`[files] entry "${p}" must be a 64-character lowercase SHA-256.`);
+    }
     for (const f of files) {
       const want = listed[f.path];
       if (want === undefined) hashText.push(`${f.path} is in the pack but not listed in [files].`);
-      else if (typeof want !== "string" || !/^[0-9a-f]{64}$/.test(want)) hashText.push(`[files] entry ${f.path} is not a SHA-256.`);
-      else if ((await sha256Hex(f.data)) !== want) hashText.push(`${f.path} does not match its hash in [files].`);
+      else if (typeof want === "string" && /^[0-9a-f]{64}$/.test(want) && (await sha256Hex(f.data)) !== want)
+        hashText.push(`${f.path} does not match its hash in [files].`);
     }
-    for (const p of Object.keys(listed)) if (!files.some((f) => f.path === p)) hashText.push(`${p} is listed in [files] but missing.`);
+    for (const p of Object.keys(listed)) if (!files.some((f) => f.path === p)) hashText.push(`${p} is listed in [files] but missing from the pack.`);
   }
+  if (meta.entry && !files.some((f) => f.path === meta.entry)) hashText.push(`${meta.entry} is listed as entry but missing from the pack.`);
   check(!hashText.length, hashText.length ? hashText.join(" ") : "Files and their SHA-256 match [files]");
 
-  // Paths, sizes and counts.
-  const limitText = fileProblems(files).map((p) => p.message);
-  if (u8.length > LIMITS.zip) limitText.push(`The pack is ${u8.length} bytes; packs may be at most 4 MiB (4194304 bytes).`);
-  check(!limitText.length, limitText.length ? limitText.join(" ")
-    : `Limits: ${kib(u8.length)} of 4 MiB, ${files.length + 1} of ${LIMITS.files} files`);
+  // Sizes and counts (the client refused anything over them above; this says how close it is).
+  check(true, `Limits: ${kib(u8.length)} of 4 MiB, ${files.length + 1} of ${LIMITS.files} files`);
 
   // Ship sheets.
   const sheets = Array.isArray(m.ship_sheet) ? m.ship_sheet : [];

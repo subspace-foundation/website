@@ -97,16 +97,16 @@ test("readZip reads stored and deflated entries back", async () => {
 });
 
 test("readZip refuses what isn't a readable pack zip", async () => {
-  assert.match((await readZip(enc.encode("hello"))).message, /not a zip/);
+  assert.match((await readZip(enc.encode("hello"))).message, /^The pack is not a readable zip archive\.$/);
   const zip = await writeZip([{ path: "a.txt", data: enc.encode("hello hello") }], { deflate: async () => null });
   const at = dec.decode(zip).indexOf("hello hello"); // a.txt's data, stored
   const bad2 = zip.slice();
   bad2[at] ^= 0xff;
-  assert.match((await readZip(bad2)).message, /damaged/);
+  assert.match((await readZip(bad2)).message, /a\.txt is damaged: its contents do not match the zip directory\./);
   const enc1 = zip.slice();
   const cd = dec.decode(zip).lastIndexOf("PK\x01\x02");
   enc1[cd + 8] |= 1; // the encrypted flag in the central directory
-  assert.match((await readZip(enc1)).message, /encrypted/);
+  assert.match((await readZip(enc1)).message, /encrypted or uses a compression method other than stored or deflate/);
 });
 
 // ---- opening a pack ----------------------------------------------------------------------------
@@ -151,14 +151,25 @@ test("what the client refuses fails a check, in the spec's words", async () => {
   const noManifest = await writeZip([lua]);
   r = await openPack(noManifest);
   assert.equal(r.ok, false);
-  assert.match(r.checks[0].text, /manifest\.toml is missing/);
+  assert.equal(r.message, "The pack has no manifest.toml at its root.");
+
+  // Refused before the manifest, as the client does: a second manifest, a directory outside the
+  // pack's folders, a symlink.
+  const two = await writeZip([{ path: "manifest.toml", data: enc.encode("a = 1") }, { path: "manifest.toml", data: enc.encode("a = 2") }]);
+  assert.equal((await openPack(two)).message, "manifest.toml appears more than once in the pack.");
+  const dir = await writeZip([{ path: "manifest.toml", data: enc.encode("a = 1") }, { path: "notes/", data: new Uint8Array() }]);
+  assert.equal((await openPack(dir)).message, "notes/ is outside manifest.toml, scripts/, assets/ and sounds/.");
+  const link = await writeZip([{ path: "manifest.toml", data: enc.encode("a = 1") }, lua]);
+  const cd = dec.decode(link).lastIndexOf("PK\x01\x02");
+  link[cd + 40] = 0; link[cd + 41] = 0xa0; // unix mode 0xa000 (a link) in the external attributes
+  assert.match((await openPack(link)).message, /is a symbolic link; packs may not contain links\./);
 
   const badId = await writeZip([{ path: "manifest.toml", data: enc.encode(writeManifest(meta({ pack_id: "Bad Id" }), [])) }]);
   assert.match((await openPack(badId)).checks[0].text, /is not a valid pack id/);
 
   const outside = await writeZip([{ path: "manifest.toml", data: enc.encode(writeManifest(meta(), [["notes.txt", "0".repeat(64)]])) },
     { path: "notes.txt", data: enc.encode("x") }]);
-  assert.match((await openPack(outside)).checks[2].text, /outside manifest\.toml, scripts\/, assets\/ and sounds\//);
+  assert.equal((await openPack(outside)).message, "notes.txt is outside manifest.toml, scripts/, assets/ and sounds/.");
 
   assert.equal((await openPack(enc.encode("nope"))).ok, false);
 });
