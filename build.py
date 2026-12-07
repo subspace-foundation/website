@@ -665,7 +665,7 @@ def demo_stage(p: Pack, cls: str = "") -> str:
     """The stage a demo plays on. Chimes is sound only, so its stage is its three tones as keys."""
     if DEMOS[p.pack_id][0] == "chimes":
         urls = sound_urls(p)
-        keys = "".join(f'<button type="button" class="wav" data-wav="{esc(urls[k])}"><span>{label}</span><canvas aria-hidden="true"></canvas>'
+        keys = "".join(f'<button type="button" class="wav" data-wav="{esc(urls[k])}" data-tone="{k}"><span>{label}</span><canvas aria-hidden="true"></canvas>'
                        f"<small>{sub}</small></button>" for k, label, sub in CHIMES if k in urls)
         return f'<div class="stage chimes{cls}" {demo_attrs(p)}><div class="wavs">{keys}</div></div>'
     return f'<div class="stage{cls}"><canvas {demo_attrs(p)} aria-hidden="true"></canvas></div>'

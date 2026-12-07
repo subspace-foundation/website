@@ -1813,3 +1813,4 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
   .wav { padding: 8px; }
   .wav canvas { height: 32px; }
 }
+.wav.is-playing { border-color: #56628A; }

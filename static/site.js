@@ -633,28 +633,62 @@
   }
   const progress = (el) => (p) => { if (el) el.style.setProperty("--p", p.toFixed(4)); };
 
-  // Chimes is sound only: three keys, each with its WAV's waveform; a click plays it.
+  // Chimes is sound only: three keys, each with its WAV's waveform; a click plays it and a playhead
+  // sweeps the wave. play() steps through the three in turn, silent unless sound is on.
   function mountChimes(root) {
-    $$("[data-wav]", root).forEach((b) => {
-      const src = b.dataset.wav, cv = $("canvas", b);
-      b.addEventListener("click", () => { const a = new Audio(src); a.volume = 0.6; const p = a.play(); if (p) p.catch(() => {}); });
-      if (!cv || !window.OfflineAudioContext) return;
-      fetch(src).then((r) => r.arrayBuffer()).then((buf) => new OfflineAudioContext(1, 8000, 22050).decodeAudioData(buf)).then((ab) => {
-        const d = ab.getChannelData(0), W = (cv.width = (cv.clientWidth || 150) * 2), H = (cv.height = (cv.clientHeight || 40) * 2), x = cv.getContext("2d");
-        x.fillStyle = C.muted; const step = d.length / W;
-        for (let i = 0; i < W; i += 3) {
-          let m = 0; for (let j = 0; j < step; j++) m = Math.max(m, Math.abs(d[Math.floor(i * step + j)] || 0));
-          const h = Math.max(2, m * H * 0.9); x.fillRect(i, (H - h) / 2, 2, h);
-        }
-      }).catch(() => {});
+    if (root.dataset.sounds) { try { Object.assign(sound.urls, JSON.parse(root.dataset.sounds)); } catch (e) { /* no sounds */ } }
+    const cards = $$("[data-wav]", root).map((b) => {
+      const c = { b, src: b.dataset.wav, cv: $("canvas", b), peaks: null, dur: 1, raf: 0, done: null };
+      c.paint = (p = -1) => {
+        b.classList.toggle("is-playing", p >= 0);
+        if (!c.peaks) return;
+        const x = c.cv.getContext("2d"), W = c.cv.width, H = c.cv.height;
+        x.clearRect(0, 0, W, H);
+        c.peaks.forEach((m, i) => { x.fillStyle = p >= 0 && i / c.peaks.length <= p ? C.ink : C.muted; const h = Math.max(2, m * H * 0.9); x.fillRect(i * 3, (H - h) / 2, 2, h); });
+      };
+      c.halt = () => { cancelAnimationFrame(c.raf); c.paint(); if (c.done) { const d = c.done; c.done = null; d(); } };
+      c.sweep = (dur) => new Promise((done) => {
+        c.halt(); c.done = done;
+        const t0 = performance.now();
+        const step = (now) => { const p = (now - t0) / 1000 / dur; if (p >= 1) { c.halt(); return; } c.paint(p); c.raf = requestAnimationFrame(step); };
+        c.raf = requestAnimationFrame(step);
+      });
+      b.addEventListener("click", () => {
+        const a = new Audio(c.src); a.volume = 0.6; const p = a.play(); if (p) p.catch(() => {});
+        if (!REDUCED) c.sweep(c.dur);
+      });
+      if (c.cv && window.OfflineAudioContext) {
+        fetch(c.src).then((r) => r.arrayBuffer()).then((buf) => new OfflineAudioContext(1, 8000, 22050).decodeAudioData(buf)).then((ab) => {
+          const d = ab.getChannelData(0), W = (c.cv.width = (c.cv.clientWidth || 150) * 2);
+          c.cv.height = (c.cv.clientHeight || 40) * 2; c.dur = Math.max(0.4, ab.duration);
+          const n = Math.ceil(W / 3), step = d.length / n; c.peaks = [];
+          for (let i = 0; i < n; i++) { let m = 0; for (let j = 0; j < step; j++) m = Math.max(m, Math.abs(d[Math.floor(i * step + j)] || 0)); c.peaks.push(m); }
+          c.paint();
+        }).catch(() => {});
+      }
+      return c;
     });
+    let playing = false, run = 0;
+    const play = async () => {
+      if (playing || REDUCED || !cards.length) return;
+      playing = true; const me = ++run;
+      for (let i = 0; playing && run === me; i = (i + 1) % cards.length) {
+        const c = cards[i];
+        if (c.b.dataset.tone) playSound(c.b.dataset.tone, 0.6);
+        await c.sweep(Math.max(1, c.dur));
+        if (!playing || run !== me) break;
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    };
+    const stop = () => { playing = false; run++; cards.forEach((c) => c.halt()); };
+    return { play, stop, scene: null };
   }
 
   // Pack page: the demo plays while it is on screen; Voice Menu's keys light up as the script presses them.
   const pkDemo = $(".pk-demo");
   if (pkDemo) {
     const chimes = $(".chimes", pkDemo);
-    if (chimes) mountChimes(chimes);
+    if (chimes) whenVisible(chimes, mountChimes(chimes));
     const cv = $(".pk-stage canvas[data-demo]", pkDemo), tl = $(".pk-stage .tl", pkDemo), keys = $$(".keysteps li", pkDemo);
     if (cv) {
       const opts = {};
@@ -693,9 +727,9 @@
         const urls = JSON.parse(row.dataset.sounds || "{}");
         const box = document.createElement("div"); box.className = "chimes";
         box.innerHTML = '<div class="wavs">' + [["arena", "Arena", "You enter"], ["ship", "Ship", "Your ship changes"], ["contact", "Contact", "A player in view"]]
-          .filter(([k]) => urls[k]).map(([k, n, s]) => `<button type="button" class="wav" data-wav="${urls[k]}" tabindex="-1"><span>${n}</span><canvas aria-hidden="true"></canvas><small>${s}</small></button>`).join("") + "</div>";
-        host.append(box); mountChimes(box);
-        return { el: box, d: null };
+          .filter(([k]) => urls[k]).map(([k, n, s]) => `<button type="button" class="wav" data-wav="${urls[k]}" data-tone="${k}" tabindex="-1"><span>${n}</span><canvas aria-hidden="true"></canvas><small>${s}</small></button>`).join("") + "</div>";
+        host.append(box); Object.assign(sound.urls, urls);
+        return { el: box, d: mountChimes(box) };
       }
       const cv = document.createElement("canvas");
       for (const k of ["demo", "sheet", "sounds"]) if (row.dataset[k]) cv.dataset[k] = row.dataset[k];
