@@ -205,7 +205,22 @@ export function addDesignOnTop(files, runtimeText, design = BLANK_DESIGN) {
   const out = files.filter((f) => f.path !== RUNTIME_PATH);
   const main = out.find((f) => f.path === MAIN_PATH);
   const tail = ON_TOP_LINES.join("\n") + "\n";
-  const mainText = main ? dec.decode(main.data).replace(/\n*$/, "\n\n") + tail : tail;
+  let mainText = tail;
+  if (main) {
+    let text;
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(main.data); }
+    catch { throw new Error(`${MAIN_PATH} isn't UTF-8 text, so a design can't be added to it.`); }
+    const lines = text.replace(/\n*$/, "").split("\n");
+    // A chunk may end with a top-level return: the design's lines go before it, or Lua won't load the file.
+    let last = lines.length - 1;
+    while (last >= 0 && /^\s*(--.*)?$/.test(lines[last])) last--;
+    if (last >= 0 && /^return\b/.test(lines[last])) {
+      lines.splice(last, 0, ...ON_TOP_LINES, "");
+      mainText = lines.join("\n") + "\n";
+    } else {
+      mainText = lines.join("\n") + "\n\n" + tail;
+    }
+  }
   return [
     ...out.filter((f) => f.path !== MAIN_PATH),
     { path: MAIN_PATH, data: enc.encode(mainText) },

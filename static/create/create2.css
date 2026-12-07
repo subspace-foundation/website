@@ -37,6 +37,9 @@
   padding: 28px 16px; text-align: center;
 }
 .c2-drop p { margin: 0 0 10px; }
+.c2-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.c2-choose { position: relative; }
+.c2-choose:focus-within { outline: 2px solid var(--signal); outline-offset: 2px; }
 .c2-drop.over { border-color: var(--signal); background: var(--signal-dim); }
 
 .c2-gallery { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }

@@ -221,6 +221,18 @@ test("adding a design on top keeps the pack's Lua and marks its lines", () => {
   assert.equal(dec.decode(addDesignOnTop([], "-- r").find((f) => f.path === MAIN_PATH).data), ON_TOP_LINES.join("\n") + "\n");
 });
 
+test("a design goes before a main.lua's final return; a main.lua that isn't UTF-8 is refused", () => {
+  const ret = { path: MAIN_PATH, data: enc.encode("local M = {}\nfunction on_load() end\nreturn M\n-- end\n") };
+  const main = dec.decode(addDesignOnTop([ret], "-- r").find((f) => f.path === MAIN_PATH).data);
+  assert.equal(main, ["local M = {}", "function on_load() end", ...ON_TOP_LINES, "", "return M", "-- end", ""].join("\n"));
+  const latin = { path: MAIN_PATH, data: new Uint8Array([0x2d, 0x2d, 0x20, 0xe9, 0x0a]) };
+  assert.throws(() => addDesignOnTop([latin], "-- r"), /isn't UTF-8/);
+});
+
+test("readToml: a multi-line string may end with quotes", () => {
+  assert.deepEqual(readToml('a = """x""""\nb = """y"""""').value, { a: 'x"', b: 'y""' });
+});
+
 test("someone else's pack gets your own pack id", () => {
   assert.equal(ownPackId("foundation.neon-hud"), "myzone.neon-hud");
   assert.equal(ownPackId("solo", "kestrel"), "kestrel.solo");

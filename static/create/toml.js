@@ -42,7 +42,14 @@ export function readToml(text) {
       let out = "";
       for (;;) {
         if (i >= text.length) fail("a string started with \"\"\" is not closed");
-        if (at('"""')) { step(3); return out; }
+        if (at('"""')) {
+          // Up to two quotes may sit just before the closing three.
+          let extra = 0;
+          while (extra < 2 && text[i + 3 + extra] === '"') extra++;
+          out += '"'.repeat(extra);
+          step(3 + extra);
+          return out;
+        }
         if (peek() === "\\") {
           step();
           if (peek() === "\n" || peek() === " " || peek() === "\r") { while (/[\s]/.test(peek() ?? "")) step(); continue; }

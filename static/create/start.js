@@ -105,12 +105,17 @@ async function openBytes(bytes, fileName, { mine = false, keep = true } = {}) {
   const report = await openPack(bytes);
   if (!report.ok && !report.checks) return say(`${fileName}: ${report.message}`, true);
   say("");
+  let notice = "";
   if (keep && report.meta && report.ok) {
     const old = await store.get(report.meta.pack_id).catch(() => null);
-    mine = mine || !!old?.mine;
-    await store.keep({ pack_id: report.meta.pack_id, name: report.meta.name, version: report.meta.version, bytes, mine }).catch(() => {});
+    if (old?.mine && !mine) {
+      // Someone else's pack with the id of one of yours: open it, but keep yours as it is.
+      notice = `Your own ${report.meta.pack_id} in this browser is kept as it is; this copy isn't stored.`;
+    } else {
+      await store.keep({ pack_id: report.meta.pack_id, name: report.meta.name, version: report.meta.version, bytes, mine }).catch(() => {});
+    }
   }
-  current = { report, fileName, mine, files: report.files };
+  current = { report, fileName, mine, files: report.files, notice };
   renderReport();
   show("report");
   listKept();
@@ -121,6 +126,7 @@ function renderReport() {
   const m = r.meta;
   $("r-title").textContent = m?.pack_id || fileName;
   $("r-sub").replaceChildren("Opened ", code(fileName), `, ${kib(r.size)}. Nothing left your browser.`);
+  if (current.notice) $("r-sub").append(" ", current.notice);
   const parts = m ? [`API ${m.api_version}`, `${r.files.length + 1} files`, m.license || "no licence given",
     m.authors.join(", ") || "no authors given"] : [];
   $("r-summary").textContent = parts.join(" · ");
@@ -159,7 +165,7 @@ function renderReport() {
     how.replaceChildren(el("p", { textContent:
       "This pack has no script: it brings files (art, sounds, ship sheets) for the game to use. You can add a design to give it layers of its own." }));
   }
-  $("r-ontop").hidden = r.kind === "design" || files !== r.files || !r.ok;
+  $("r-ontop").hidden = r.kind === "design" || !!r.designProblem || files !== r.files || !r.ok;
 
   const id = $("r-id");
   id.value = mine || !m ? (m?.pack_id ?? "") : ownPackId(m.pack_id);
