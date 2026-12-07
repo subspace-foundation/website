@@ -416,7 +416,7 @@ API2_NOTE = "A Pack API 2 demo: it needs the current SubSpace Foundation Client.
 
 
 # Packs with a demo (static/site.js SCENES): drawn the way the pack's own script or look file draws,
-# with the client's font and panel, timed as the script times it. The order is home's pack menu.
+# with the client's font and panel, timed as the script times it. Lists show packs in FEATURED order.
 DEMOS = {
     "example.kill-streak": ("killstreak", "Drawn from the pack's script"),
     "example.voice-menu": ("voicemenu", "Drawn from the pack's script"),
@@ -597,9 +597,9 @@ def demo_attrs(p: Pack) -> str:
 
 
 def home_body(packs: list[Pack]) -> str:
-    """Home's pack menu: every pack as a lettered row; pointing at one plays its demo on the stage."""
-    order = list(DEMOS)
-    shown = sorted(packs, key=lambda p: (order.index(p.pack_id) if p.pack_id in order else len(order), p.name))
+    """Home's pack menu: every pack as a lettered row, in the Featured order; pointing at one plays its
+    demo on the stage, which opens on the first."""
+    shown = featured(packs)
     rows = []
     for p in shown:
         demo = f" {demo_attrs(p)}" if p.pack_id in DEMOS else ""
