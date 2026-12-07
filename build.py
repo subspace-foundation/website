@@ -1123,6 +1123,11 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
             render("pack.html", f"{p.name} · Packs · Foundation", pack_url(p), pack_page(p)), "utf-8")
     (out / "create" / "index.html").write_text(
         render("create.html", "Create a pack · Foundation", "/create/", ""), "utf-8")
+    # Pack creator 2, while it is built: served at /create/2/ and linked from nowhere until the
+    # designer is ready, then it takes over /create/.
+    (out / "create" / "2").mkdir()
+    (out / "create" / "2" / "index.html").write_text(
+        render("create2.html", "Pack creator · Create · Foundation", "/create/", ""), "utf-8")
     (out / "create" / "templates.json").write_text(
         json.dumps(collect_templates(sources, local, cache or ROOT / ".cache"), indent=2) + "\n", "utf-8")
     (out / "create" / "api.json").write_text(
