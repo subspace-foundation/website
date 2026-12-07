@@ -194,11 +194,12 @@ def read_pack(zip_path: Path) -> Pack:
 
 
 def readme_blurbs(text: str) -> dict[str, str]:
-    """Map pack name -> text from bullets like `- **Name**: text` (continued on indented lines)."""
+    """Map pack name -> text from bullets like `- **Name**: text` (continued on indented lines).
+    A note in brackets after the name, `- **Name** (a showcase pack): text`, is not part of the text."""
     out: dict[str, str] = {}
     cur = None
     for line in text.splitlines():
-        m = re.match(r"^- \*\*(.+?)\*\*:\s*(.*)$", line)
+        m = re.match(r"^- \*\*(.+?)\*\*(?: \([^)]*\))?:\s*(.*)$", line)
         if m:
             cur = m.group(1)
             out[cur] = m.group(2).strip()
@@ -399,7 +400,19 @@ PREVIEWS = {
 # (160x90, the lists), with the pack page's caption.
 SHOTS = {
     "example.kill-streak": ("kill-streak", "Recorded in game: the banner for a third kill in a row"),
+    "foundation.control-deck": ("control-deck", "Recorded in game: the window's widgets setting up the HUD"),
+    "foundation.arena-board": ("arena-board", "Recorded in game: the board, markers and edge arrows, with pretend players"),
+    "foundation.fireworks": ("fireworks", "Recorded in game: the preview show, with its sounds"),
+    "foundation.soundtrack": ("soundtrack", "Recorded in game: event sounds, then the music crossfading and fading out"),
+    "foundation.round-hud": ("round-hud", "Recorded in game: a preview round, countdown to winner, with its sounds"),
 }
+
+# The Pack API 2 demos (oss-client's examples/README.md has what each shows). Each also has a clip
+# recorded in game, static/shots/<name>.mp4 (960x540, its still as the poster), that the pack page
+# plays in place of the still when asked: no autoplay, so no sound unasked.
+API2_DEMOS = ["control-deck", "arena-board", "fireworks", "soundtrack", "round-hud"]
+CLIPS = {f"foundation.{slug}": slug for slug in API2_DEMOS}
+API2_NOTE = "A Pack API 2 demo: it needs the current SubSpace Foundation Client."
 
 
 # Packs with a demo (static/site.js SCENES): drawn the way the pack's own script or look file draws,
@@ -421,6 +434,11 @@ SHORT_LINES = {
     "example.big-ship": "A bigger hull in 56-pixel frames",
     "example.lighting": "Shots, bombs and ships light the walls",
     "example.chimes": "A tone on entry, ship change and contact",
+    "foundation.control-deck": "A window of widgets that sets up your own HUD",
+    "foundation.arena-board": "Scores, pilots, flags and balls from the game state",
+    "foundation.fireworks": "Fireworks where ships die, a shield bubble and trails",
+    "foundation.soundtrack": "Music that crossfades, and sounds that follow the fight",
+    "foundation.round-hud": "Timed rounds: countdown, clock, team bars, a winner",
 }
 
 def short_line(p: Pack) -> str:
@@ -482,6 +500,10 @@ def sheet_url(p: Pack) -> str:
 
 
 def preview_canvas(p: Pack, cls: str = "thumb", large: bool = False) -> str:
+    if large and p.pack_id in CLIPS:
+        name = CLIPS[p.pack_id]
+        return (f'<video class="{cls} shot clip" src="/static/shots/{name}.mp4" poster="/static/shots/{name}.jpg" '
+                f'width="1280" height="720" controls preload="none" playsinline></video>')
     if p.pack_id in SHOTS:
         name = SHOTS[p.pack_id][0] + ("" if large else "-thumb")
         size = 'width="1280" height="720"' if large else 'width="160" height="90"'
@@ -497,6 +519,10 @@ ROW_HEAD = ('<div class="phead" aria-hidden="true"><span></span><span>Pack</span
             '<span>API</span><span class="r">Size</span></div>')
 
 
+def api2_tag(p: Pack) -> str:
+    return '<span class="tag">API 2 demo</span>' if p.pack_id in CLIPS else ""
+
+
 def pack_row(p: Pack) -> str:
     """One row of a pack list. The name is the link; site.js makes the whole row open it."""
     authors = ", ".join(p.authors) or "unknown"
@@ -504,7 +530,7 @@ def pack_row(p: Pack) -> str:
     return f"""<div class="pitem" data-name="{esc(p.name.lower())}" data-size="{p.size}" data-search="{esc(search)}"><div class="prow">
   {preview_canvas(p)}
   <div class="prow-main">
-    <h3><a class="prow-link" href="{pack_url(p)}">{esc(p.name)}</a><span class="pid">{esc(p.pack_id)}</span></h3>
+    <h3><a class="prow-link" href="{pack_url(p)}">{esc(p.name)}</a>{api2_tag(p)}<span class="pid">{esc(p.pack_id)}</span></h3>
     <p class="line">{esc(short_line(p))}</p>
     <p class="meta"><span class="kinds">{esc(contents_line(p))}</span> · {esc(authors)} · {esc(p.license or "licence not stated")}</p>
   </div>
@@ -721,6 +747,7 @@ def pack_page(p: Pack) -> str:
       <h1 class="h1 pack-title">{esc(p.name)}</h1>
       <p class="pack-id"><code>{esc(p.pack_id)}</code></p>
       <p class="pack-line">{esc(short_line(p))}</p>
+      {f'<p class="api2-note">{esc(API2_NOTE)}</p>' if p.pack_id in CLIPS else ""}
       {"" if p.pack_id in DEMOS else f'<figure class="pack-preview"><div class="pack-stage">{preview_canvas(p, large=True)}</div><figcaption class="stage-cap">{stage_caption(p)}</figcaption></figure>'}
     </div>
     {pack_demo(p)}
