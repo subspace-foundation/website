@@ -912,6 +912,7 @@ ACCOUNT_PAGES = (
     ("sign-in/forgot", "forgot.html", "Reset your password"),
     ("sign-in/reset", "reset.html", "Set a new password"),
     ("settings", "settings.html", "Account"),
+    ("zones", "zones.html", "My zones"),
 )
 # What an account page says when scripts are off (or its module failed to load): the forms talk
 # to the account service from the browser, so without a script there is nothing they can do.
@@ -927,7 +928,7 @@ def render(template: str, title: str, active: str, body: str, home: bool = False
         cur = ' aria-current="page"' if active == href or (href != "/" and active.startswith(href)) else ""
         nav.append(f'<a href="{href}"{cur}>{label}</a>')
     nav.append(f'<a class="gh" href="{ORG}">GitHub</a>')
-    on_acct = active.startswith(("/sign-in/", "/sign-up/", "/settings/"))
+    on_acct = active.startswith(("/sign-in/", "/sign-up/", "/settings/", "/zones/"))
     cur = ' aria-current="page"' if on_acct else ""
     nav.append(f'<a class="btn btn-secondary btn-sm acct-key" href="/sign-in/"{cur}>Sign in</a>')
     page = Template((ROOT / "templates" / template).read_text("utf-8")).substitute(body=body, org=ORG, **extra)

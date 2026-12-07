@@ -1,0 +1,47 @@
+<link rel="stylesheet" href="/static/zones.css">
+<div class="wrap acct mz" data-zones>
+  <header class="acct-head">
+    <h1 class="h1">My zones</h1>
+    $nojs
+    <p class="acct-state acct-live" id="zones-state" role="status"></p>
+  </header>
+
+  <div class="acct-live" id="zones-home" hidden>
+    <p class="formmsg" id="zones-msg" role="status"></p>
+
+    <section class="set-sec" aria-labelledby="zones-h">
+      <div class="sec-head"><h2 class="h2" id="zones-h">Your zones</h2></div>
+      <p class="hint" id="zones-empty" hidden>No zones yet. Link a zone you run, or bind your player in a zone that is linked already.</p>
+      <ul class="mz-list" id="zones-list"></ul>
+    </section>
+
+    <section class="set-sec" aria-labelledby="link-h">
+      <div class="sec-head"><h2 class="h2" id="link-h">Link a zone</h2></div>
+      <p class="hint">For zones you run. Linking lets you see the zone's arenas, settings and maps here. The zone stays in charge: it checks its own staff list on every request, and either side can unlink.</p>
+      <div class="acts"><button class="btn btn-primary" type="button" data-code="claim" disabled>Get a link code</button></div>
+      <p class="formmsg" id="code-claim-msg" role="alert"></p>
+      <div class="mz-codebox" id="code-claim" hidden>
+        <div class="mz-coderow"><span class="mz-code"></span><button class="btn btn-secondary btn-sm copy" type="button" data-copy="">Copy</button></div>
+        <ol class="mz-steps"></ol>
+      </div>
+    </section>
+
+    <section class="set-sec" aria-labelledby="bind-h">
+      <div class="sec-head"><h2 class="h2" id="bind-h">Bind your player</h2></div>
+      <p class="hint">For any zone linked to this site, yours or not. Binding tells the zone which of its players you are; what you may see there is up to the zone's staff list.</p>
+      <div class="acts"><button class="btn btn-secondary" type="button" data-code="bind" disabled>Get a bind code</button></div>
+      <p class="formmsg" id="code-bind-msg" role="alert"></p>
+      <div class="mz-codebox" id="code-bind" hidden>
+        <div class="mz-coderow"><span class="mz-code"></span><button class="btn btn-secondary btn-sm copy" type="button" data-copy="">Copy</button></div>
+        <ol class="mz-steps"></ol>
+      </div>
+    </section>
+  </div>
+
+  <div class="acct-live" id="zone-view" hidden>
+    <p><a class="small-link" id="zone-back" href="/zones/">Back to My zones</a></p>
+    <h2 class="h2 mz-title" id="zone-title"></h2>
+    <p class="acct-state" id="zone-state" role="status"></p>
+    <div id="zone-body"></div>
+  </div>
+</div>
