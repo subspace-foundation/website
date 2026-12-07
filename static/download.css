@@ -1,0 +1,77 @@
+/* /download/ only (linked from templates/download.html). Built from site.css's tokens and parts. */
+
+.dl-page .page-head { padding-bottom: 24px; }
+.dl-notice {
+  margin-top: 24px; max-width: 72ch; padding: 14px 16px;
+  border: 1px solid #43361A; border-radius: var(--r-l); background: #15120B;
+  font-size: 15px; line-height: 1.55; color: #d5dbe5;
+}
+.dl-notice .badge, .dl-state .badge { margin-right: 8px; vertical-align: 1px; }
+
+/* the computer picker: shown by download.js, which also picks the visitor's */
+.os-switch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+.os-switch[hidden] { display: none; }
+.os-label { font: 600 13px/1.3 var(--text); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-right: 8px; }
+.os-switch .btn[aria-pressed="true"] { color: var(--ink); border-color: var(--signal); box-shadow: inset 0 0 0 1px var(--signal-dim); }
+.os-phone { margin-top: 16px; font-size: 15px; color: var(--muted); }
+.os-phone[hidden] { display: none; }
+
+/* only the picked computer's buttons and steps; with no script, all of them */
+.dl-page[data-show="windows"] [data-os]:not([data-os~="windows"]),
+.dl-page[data-show="macos"] [data-os]:not([data-os~="macos"]),
+.dl-page[data-show="linux"] [data-os]:not([data-os~="linux"]) { display: none; }
+
+.dl-sec { padding: 48px 0; border-top: 1px solid var(--line); }
+.dl-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: start; }
+.dl-get .label { margin-bottom: 14px; }
+.dl-get .h2 { font-size: 28px; line-height: 1.2; }
+.dl-lede { margin-top: 12px; font-size: 17px; line-height: 1.55; color: #c9d0dc; max-width: 46ch; }
+
+.dl-list { display: grid; gap: 14px; margin-top: 24px; }
+.dl-item { display: grid; gap: 6px; justify-items: start; }
+.dl-btn { min-width: 240px; justify-content: flex-start; gap: 10px; }
+.dl-btn svg { width: 16px; height: 16px; flex: none; }
+.dl-meta { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.dl-meta code { background: none; border: 0; padding: 0; font-size: 12.5px; color: var(--faint); }
+.dl-state { margin-top: 20px; font-size: 14px; line-height: 1.6; color: var(--muted); max-width: 52ch; }
+.dl-state .v { font-family: var(--mono); font-size: 13px; color: var(--ink); }
+
+.steps { counter-reset: step; display: grid; gap: 18px; }
+.steps > li {
+  counter-increment: step; position: relative; padding-left: 44px;
+  font-size: 16px; line-height: 1.6; color: #c9d0dc;
+}
+.steps > li::before {
+  content: counter(step); position: absolute; left: 0; top: 1px;
+  width: 26px; height: 26px; display: grid; place-items: center;
+  border: 1px solid var(--line-2); border-radius: var(--r-s);
+  font: 500 13px/1 var(--mono); color: var(--muted);
+}
+.steps b { color: var(--ink); font-weight: 600; }
+.steps i { font-style: normal; color: var(--ink); }
+.steps code, .dl-small code { font-size: .86em; }
+.steps kbd {
+  font: 500 .82em/1 var(--mono); padding: 2px 6px; border: 1px solid var(--line-2);
+  border-bottom-width: 2px; border-radius: var(--r-s); color: var(--ink); background: var(--surface);
+}
+/* with no script every computer's line shows, each labelled; once one is picked, no labels */
+.steps [data-os] { display: block; }
+.osn { color: var(--ink); font-weight: 600; }
+.dl-page[data-show] .osn { display: none; }
+
+.dl-shot { margin-top: 28px; }
+.dl-shot img {
+  display: block; width: 100%; height: auto; max-width: 640px;
+  border: 1px solid var(--line); border-radius: var(--r-l); background: #000;
+}
+.dl-shot figcaption { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.dl-small { margin-top: 24px; font-size: 14px; line-height: 1.6; color: var(--muted); max-width: 72ch; }
+.dl-check .dl-small { margin-top: 14px; }
+
+@media (max-width: 860px) {
+  .dl-grid { grid-template-columns: 1fr; gap: 32px; }
+  .dl-sec { padding: 36px 0; }
+  .dl-btn { width: 100%; min-width: 0; }
+  .dl-item { justify-items: stretch; }
+  .steps > li { padding-left: 38px; font-size: 15.5px; }
+}
