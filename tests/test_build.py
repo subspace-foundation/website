@@ -143,7 +143,8 @@ class Build(unittest.TestCase):
         self.tmp.cleanup()
 
     def run_build(self):
-        return build.build(self.out, local=self.src, sources_file=self.sources, cache=self.out.parent / "c")
+        return build.build(self.out, local=self.src, sources_file=self.sources, cache=self.out.parent / "c",
+                           releases={})
 
     def test_pages_and_download(self):
         packs = self.run_build()
@@ -352,7 +353,8 @@ class Build(unittest.TestCase):
             self.assertNotRegex(text, r"<script(?![^>]*\ssrc=)", page.name)  # no inline script
             self.assertNotIn(" style=", text, page.name)  # no inline style (the CSP forbids both)
             srcs = __import__("re").findall(r'<script[^>]*src="([^"]+)"', text)
-            want = ["/static/site.js"] + (["/static/create/page.js"] if page.parent.name == "create" else [])
+            want = ["/static/site.js"] + (["/static/create/page.js"] if page.parent.name == "create" else []) \
+                + (["/static/download.js"] if page.parent.name == "download" else [])
             self.assertEqual(srcs, want, page.name)
 
     def test_css_assets_are_local_and_present(self):

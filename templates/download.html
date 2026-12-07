@@ -1,0 +1,80 @@
+<link rel="stylesheet" href="/static/download.css">
+<script type="module" src="/static/download.js"></script>
+<div class="wrap dl-page" id="dl-page">
+<section class="page-head">
+  <h1 class="h1">Download</h1>
+  <p class="lede">Play SubSpace, or host your own zone on your computer in a few minutes. Free and open source, and no account needed.</p>
+  $release_note
+  <div class="os-switch" id="os-switch" role="group" aria-label="Show downloads for" hidden>
+    <span class="os-label">Your computer</span>
+    $os_buttons
+  </div>
+  <p class="os-phone" id="os-phone" hidden>These downloads are for computers. On a phone or tablet, <a class="link" href="$wormhole_url">play Wormhole in your browser</a>.</p>
+</section>
+
+<section class="dl-sec" id="play" aria-labelledby="play-h">
+  <div class="dl-grid">
+    <div class="dl-get">
+      <h2 class="label" id="play-h">Play</h2>
+      <h3 class="h2">SubSpace Foundation Client</h3>
+      <p class="dl-lede">The game. It plays on every SubSpace zone, and on zones that offer packs it gets their new features when you join. The classic graphics and sounds come with it, so you do not need Continuum.</p>
+      $client_downloads
+    </div>
+    <div class="dl-guide">
+      <ol class="steps">
+        <li><b>Unpack it.</b>
+          <span data-os="windows"><span class="osn">Windows: </span>Right-click the zip, then <i>Extract All</i>.</span>
+          <span data-os="macos linux"><span class="osn">Mac and Linux: </span>Double-click the file, or <code>tar -xzf</code> it.</span>
+          Keep the <code>assets</code> folder beside the program.</li>
+        <li><b>Start <code>oss-client</code>.</b>
+          <span data-os="windows"><span class="osn">Windows: </span>If Windows says it protected your PC, click <i>More info</i>, then <i>Run anyway</i>: the program is not signed yet.</span>
+          <span data-os="macos"><span class="osn">Mac: </span>The first time, macOS blocks it because it is not signed yet: open <i>System Settings › Privacy &amp; Security</i> and click <i>Open Anyway</i>.</span>
+          <span data-os="linux"><span class="osn">Linux: </span>Run <code>./oss-client</code> in the folder.</span></li>
+        <li><b>Pick a zone.</b> On the login screen press <kbd>F3</kbd> for the list of live zones. Or type <code>$wormhole_addr</code> as the zone to join Wormhole, the Foundation’s open zone, where packs are on. Type a name and a password; on an open zone the first password you use becomes yours.</li>
+        <li><b>Fly.</b> <kbd>F1</kbd> lists the keys, which are Continuum’s. To chat, just type and press <kbd>Enter</kbd>. No zone to hand? <kbd>F5</kbd> on the login screen flies offline.</li>
+      </ol>
+      <figure class="dl-shot">
+        <img src="/static/shots/download-zone-browser.png" width="616" height="260" alt="The client's zone list: zone names, with players and ping for each" loading="lazy" decoding="async">
+        <figcaption>F3 on the login screen: the live zones, their players and your ping.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="dl-sec" id="host" aria-labelledby="host-h">
+  <div class="dl-grid">
+    <div class="dl-get">
+      <h2 class="label" id="host-h">Host a zone on your computer</h2>
+      <h3 class="h2">SubSpace Foundation Server</h3>
+      <p class="dl-lede">A zone, ready to run: open to anyone, with Voice Menu, Time Trial and three more packs switched on. It runs existing ASSS zone folders too, so a zone you already have moves over unchanged.</p>
+      $server_downloads
+    </div>
+    <div class="dl-guide">
+      <ol class="steps">
+        <li><b>Unpack it and start it.</b>
+          <span data-os="windows"><span class="osn">Windows: </span>Double-click <code>start-zone.bat</code>. If Windows Firewall asks, allow access.</span>
+          <span data-os="macos"><span class="osn">Mac: </span>Double-click <code>start-zone.command</code>. The first time, allow it in <i>System Settings › Privacy &amp; Security</i> (<i>Open Anyway</i>).</span>
+          <span data-os="linux"><span class="osn">Linux: </span>Run <code>./start-zone.sh</code>.</span>
+          A window shows the zone’s log; the zone runs while it is open.</li>
+        <li><b>Join it.</b> In the client, type <code>127.0.0.1:5000</code> as the zone. Any name and password work, and the first password a name uses becomes its own.</li>
+        <li><b>Invite friends on your network.</b> They type your computer’s local address with <code>:5000</code>, for example <code>192.168.1.20:5000</code>.
+          <span data-os="windows"><span class="osn">Windows: </span>To find it, run <code>ipconfig</code> and read <i>IPv4 Address</i>.</span>
+          <span data-os="macos"><span class="osn">Mac: </span>To find it, open <i>System Settings › Wi-Fi › Details</i>.</span>
+          <span data-os="linux"><span class="osn">Linux: </span>To find it, run <code>hostname -I</code>.</span></li>
+        <li><b>Invite friends over the internet.</b> Your router keeps the internet out unless you tell it where to send a game. In its settings, find <i>Port forwarding</i> and send <b>UDP ports 5000 and 5001</b> to your computer’s local address. Then friends join your public address (search “what is my IP”) with <code>:5000</code>. Turn the forward off when you stop hosting.</li>
+        <li><b>Add packs.</b> Two more are already in <code>zone/packs</code>: add one to the <code>Optional =</code> line in <code>zone/conf/global.conf</code> and restart the zone. Any pack from <a class="link" href="/packs/">Packs</a> works the same way: its download is already named the way the zone wants.</li>
+      </ol>
+      <figure class="dl-shot">
+        <img src="/static/shots/download-bundled-zone.png" width="1280" height="800" alt="The zone that comes in the download, in the client, with eight players in arena scf" loading="lazy" decoding="async">
+        <figcaption>The zone in the download, from the client.</figcaption>
+      </figure>
+      <p class="dl-small"><code>START-HERE.txt</code> in the download has these steps too. The full guide, including running a zone on a server, is in <a class="link" href="$org/oss-server#readme">the server’s README</a>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="dl-sec dl-check" aria-labelledby="check-h">
+  <h2 class="label" id="check-h">Check a download</h2>
+  <p class="dl-small">Each release lists a SHA-256 for every file in <code>SHA256SUMS.txt</code>, linked above. Put it in the folder you downloaded to and run <code>sha256sum -c SHA256SUMS.txt --ignore-missing</code> (Linux), <code>shasum -a 256 -c SHA256SUMS.txt --ignore-missing</code> (Mac), or <code>certutil -hashfile &lt;file&gt; SHA256</code> (Windows) and compare. Every file is built from the public source by GitHub, and the release says which commit.</p>
+</section>
+</div>
