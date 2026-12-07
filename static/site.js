@@ -493,7 +493,7 @@
     // example.lighting: no script; its look file. Sources light the walls round them: bullets 26 px at
     // 45%, ships 30 px at 12%, exhaust 20 px at 22%, bombs 68 px at 85%, a bomb's explosion 112 px at 100%.
     lighting: {
-      length: 6, still: 3.95, crop: [80, 45, 480, 270], narrow: [160, 90, 320, 180],
+      length: 6, still: 3.95, crop: [80, 33, 480, 270], narrow: [180, 78, 320, 180],
       draw(ui, ctx, t, _img, opts) { drawLighting(ctx, t, opts.lit !== false); },
     },
   };
@@ -502,15 +502,15 @@
   const WALL = (() => {
     const m = [];
     for (let y = 0; y < 23; y++) for (let x = 0; x < 40; x++) {
-      const edge = y < 5 || y > 17, block = (x >= 30 && x <= 31 && y >= 8 && y <= 14) || (x >= 12 && x <= 14 && y >= 15);
-      const notch = (x >= 20 && x <= 22 && y >= 5 && y <= 6);
+      const edge = y < 9 || y > 13, block = (x >= 30 && x <= 31 && y >= 9 && y <= 13) || (x >= 12 && x <= 14 && y >= 12);
+      const notch = (x >= 20 && x <= 22 && y >= 7 && y <= 8);
       if ((edge && !notch) || block) m.push([x * 16, y * 16]);
     }
     return m;
   })();
   function lightSources(t) {
     const L = [];
-    const sx = 40 + t * 60, sy = 184;                       // the ship flies right along the corridor
+    const sx = 40 + t * 60, sy = 154;                       // the ship flies right along the corridor
     L.push([sx, sy, 30, 0.12, [190, 210, 255]]);           // ships
     L.push([sx - 14, sy, 20, 0.22, [255, 170, 90]]);        // exhaust
     for (let i = 0; i < 6; i++) {                           // bullets, two a second
@@ -521,7 +521,7 @@
     const bomb = t - 2.6;                                   // a bomb, then its explosion on the block
     if (bomb >= 0 && bomb < 0.55) L.push([40 + 2.6 * 60 + 12 + bomb * 520, sy, 68, 0.85, [255, 160, 70], "bomb"]);
     const ex = t - 3.15;
-    if (ex >= 0 && ex < 1.6) L.push([470, sy, 112 * Math.min(1, 0.4 + ex * 3), 1 * Math.max(0, 1 - ex / 1.6), [255, 150, 60], "boom", ex]);
+    if (ex >= 0 && ex < 1.6) L.push([474, sy, 112 * Math.min(1, 0.4 + ex * 3), 1 * Math.max(0, 1 - ex / 1.6), [255, 150, 60], "boom", ex]);
     return L;
   }
   function drawLighting(ctx, t, lit) {
@@ -532,17 +532,17 @@
       if (lit) {
         for (const [lx, ly, rad, str, c] of L) {
           const d = Math.hypot(x + 8 - lx, y + 8 - ly); if (d >= rad) continue;
-          const k = (1 - d / rad) ** 2 * str * 0.6 * 2.2; r += c[0] * k; g += c[1] * k; b += c[2] * k;
+          const k = (1 - d / rad) ** 1.5 * str * 0.6 * 2.6; r += c[0] * k; g += c[1] * k; b += c[2] * k;
         }
       }
       const base = lit ? 0.32 : 1;
-      const R = Math.min(255, 58 * base + r * 0.55), G = Math.min(255, 66 * base + g * 0.55), B = Math.min(255, 92 * base + b * 0.55);
+      const R = Math.min(255, 58 * base + r * 1.1), G = Math.min(255, 66 * base + g * 1.1), B = Math.min(255, 92 * base + b * 1.1);
       ctx.fillStyle = `rgb(${R | 0},${G | 0},${B | 0})`; ctx.fillRect(x, y, 16, 16);
       ctx.fillStyle = `rgba(255,255,255,${lit ? 0.05 + Math.min(0.25, (r + g) / 3000) : 0.12})`; ctx.fillRect(x, y, 16, 1); ctx.fillRect(x, y, 1, 16);
       ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(x, y + 15, 16, 1); ctx.fillRect(x + 15, y, 1, 16);
     }
     // the sources themselves are drawn as always
-    const sx = 40 + t * 60, sy = 184;
+    const sx = 40 + t * 60, sy = 154;
     ctx.fillStyle = "#c8d2e6"; ctx.fillRect(sx - 5, sy - 4, 10, 8); ctx.fillStyle = "#7d8aa6"; ctx.fillRect(sx - 8, sy - 6, 4, 12);
     ctx.fillStyle = "#ffb060"; ctx.fillRect(sx - 12 - ((t * 20) % 3), sy - 1, 3, 2);
     for (const [x, y, , , , kind, age] of L) {
@@ -624,7 +624,7 @@
     const bar = document.createElement("b"); el.append(bar);
     sc.events.forEach((e) => {
       const i = document.createElement("i"); i.style.left = (e.t / sc.length) * 100 + "%"; el.append(i);
-      if (e.text) { const s = document.createElement("span"); s.style.left = (e.t / sc.length) * 100 + "%"; s.textContent = e.text; el.append(s); }
+      if (e.text) { const s = document.createElement("span"); s.style.left = (e.t / sc.length) * 100 + "%"; s.textContent = e.text; if (e.t / sc.length > 0.6) s.className = "end"; el.append(s); }
     });
   }
   const progress = (el) => (p) => { if (el) el.style.setProperty("--p", p.toFixed(4)); };

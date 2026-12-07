@@ -546,7 +546,7 @@ def home_body(packs: list[Pack]) -> str:
     still = (f'<img class="sel-still" src="/static/shots/{SHOTS[first.pack_id][0]}.jpg" width="1280" height="720" alt="">'
              if first else "")
     n = plural(len(packs), "pack")
-    return f"""<section class="select wrap" aria-labelledby="inhub">
+    return f"""<section class="packmenu wrap" aria-labelledby="inhub">
   <div class="select-grid">
     <div>
       <div class="sel-head">
