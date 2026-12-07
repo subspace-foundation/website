@@ -5,7 +5,7 @@
   <p class="crumbs"><a class="link" href="/create/">Create</a> <span aria-hidden="true">/</span> Map editor</p>
   <h1 class="h1">Map editor</h1>
   <p class="lede">Draw a SubSpace map, or open a <code>.lvl</code> and change it, then download it. It all
-  happens in your browser: nothing is uploaded.</p>
+  happens in your browser: nothing is uploaded. Wall auto-tiling and tile art come with the tile editor.</p>
 </section>
 </div>
 
@@ -78,7 +78,7 @@
           <span class="opthint" id="dtHint"></span>
         </div>
         <div class="mapcanvas">
-          <canvas id="view"></canvas>
+          <canvas id="view" role="img" aria-label="The map: draw on it with the mouse or a pen, using the tool picked on the left"></canvas>
           <div class="mapstatus" id="status" aria-live="polite"></div>
           <div class="mapmsg" id="msg" role="status"></div>
         </div>

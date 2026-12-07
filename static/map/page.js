@@ -318,6 +318,7 @@ const tools = DrawTools.mount({
   commit(change) { if (change.length) { undoStack.push(change); redoStack.length = 0; changed(); drawMini(); } draw(); },
   draw: () => draw(), drawTile, say,
 });
+// Fit pieces (the tidy tool) needs a wall layout too: hidden until the tile editor brings one.
 for (const id of ["tTidy"]) { const b = $(id); if (b) b.hidden = true; }
 setTool("pencil");
 window.addEventListener("keydown", (e) => {
@@ -356,5 +357,3 @@ window.addEventListener("resize", resize);
 showName();
 resize();
 loadDefaultTileset().then(() => { noteTileset(); drawPalette(); drawSpecials(); draw(); });
-// for checks in a browser console and the page tests
-window.mapEditor = { get grid() { return grid; }, get name() { return name; }, save: () => Lvl.serialize(grid, prefix) };

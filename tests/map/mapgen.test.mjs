@@ -288,10 +288,3 @@ test("solid rock stays under the .lvl size limit even on huge dense maps", () =>
   const small = Lvl.generate(5, { layout: "caves", size: "medium", thickness: 0 });
   assert.ok(small.solidDepth > 1000, "medium maps are solid all the way in");
 });
-
-test("layout files under the older format name still load", () => {
-  const spec = { version: 1, roles: { all: { open: "NESW" } }, packs: [{ id: "q", tiles: { all: 3 }, interior: 9 }] };
-  for (const format of ["subspace-tile-layout", "dare-tile-layout"])
-    assert.equal(Autotile.fromSpec({ ...spec, format }).layouts.length, 1, format);
-  assert.deepEqual(Autotile.fromSpec({ ...spec, format: "other" }).layouts, []);
-});

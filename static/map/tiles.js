@@ -193,7 +193,7 @@ const api = (() => {
     let j = input;
     if (typeof input === "string") { try { j = JSON.parse(input); } catch (e) { return { layout: null, errors: ["not JSON: " + e.message] }; } }
     if (!j || typeof j !== "object") return { layout: null, errors: ["not a layout object"] };
-    if (j.format !== "subspace-tile-layout" && j.format !== "dare-tile-layout") errors.push('format must be "subspace-tile-layout"');
+    if (j.format !== "subspace-tile-layout") errors.push('format must be "subspace-tile-layout"');
     if (j.version !== 1) errors.push("version must be 1");
     const reserved = j.reserved && Number.isInteger(j.reserved.from) ? [j.reserved.from, j.reserved.to ?? 190] : [162, 190];
     const maxTile = COLS * ROWS;

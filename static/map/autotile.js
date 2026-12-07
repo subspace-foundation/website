@@ -9,8 +9,8 @@
 // each role falls back to a plainer one (inner corner -> fill -> cross, edge -> tee, block corner ->
 // line corner, anything -> fallback tile).
 // Works in the browser (window.Autotile) and in Node (for tests).
-// The tile layout file format: its name, then the name tile layouts were first written under.
-const LAYOUT_FORMATS = ["subspace-tile-layout", "dare-tile-layout"];
+// The tile layout file format.
+const LAYOUT_FORMATS = ["subspace-tile-layout"];
 
 export const Autotile = (() => {
   const N = 1024;
@@ -240,7 +240,7 @@ export const Autotile = (() => {
   };
 
   /**
-   * Layouts from a standard tile layout file (format "subspace-tile-layout"; the older name "dare-tile-layout" is read too): one
+   * Layouts from a standard tile layout file (format "subspace-tile-layout"): one
    * per pack, id "<pack id>". Roles are matched by their open edges, never by name (a layout may
    * rename them). A role the pack has no piece for drops open edges until one exists (most edges
    * kept first, a straight bar before a corner), else single, else fill: the spec's own rule.

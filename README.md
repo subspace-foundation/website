@@ -40,6 +40,8 @@ tests/create-e2e`.
 `/create/map/` makes or changes a SubSpace map (`.lvl`) in the browser: open a file (or drop it on
 the map), draw with the DCME-style tools (pencil, line, curve, spray, shapes, fill, replace, text,
 selections with copy, paste, flip and turn, mirroring), start from a random arena, and Download.
+Wall auto-tiling (fitting ends, bars and corners from a wall set) is not on this page yet: it needs a
+tileset's wall layout and comes with the tile editor.
 Nothing is uploaded. A map's own tileset and eLVL data are kept byte for byte. The code in
 `static/map/` comes from the Foundation zone's map editor, as plain ES modules: `lvl.js` (read, write,
 draw), `tiles.js` (BMP tilesets, splitting a `.lvl`), `elvl.js` (eLVL regions), `autotile.js` and
