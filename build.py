@@ -512,7 +512,8 @@ def menu_keys(packs: list[Pack]) -> dict[str, str]:
     """A key letter per pack for home's menu: the first letter of its name not taken yet."""
     taken, out = set(), {}
     for p in packs:
-        letter = next((c for c in p.name.upper() if c.isalpha() and c not in taken), "")
+        letter = next((c for c in p.name.upper() + "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                       if c.isascii() and c.isalnum() and c not in taken), "")
         taken.add(letter)
         out[p.pack_id] = letter
     return out
@@ -548,7 +549,15 @@ def home_body(packs: list[Pack]) -> str:
     return f"""<section class="select wrap" aria-labelledby="inhub">
   <div class="select-grid">
     <div>
-      <div class="sel-head"><h2 class="h2" id="inhub">Packs</h2><a class="arrow-link" href="/packs/">All {n} <span aria-hidden="true">→</span></a></div>
+      <div class="sel-head">
+        <h2 class="h2" id="inhub">Packs</h2>
+        <form class="search front-search" role="search" action="/packs/" method="get">
+          {SEARCH_ICON}
+          <label class="sr-only" for="fq">Search packs</label>
+          <input id="fq" name="q" type="search" placeholder="Search {n}" autocomplete="off" spellcheck="false">
+        </form>
+        <a class="arrow-link" href="/packs/">All {n} <span aria-hidden="true">→</span></a>
+      </div>
       <ul class="sel-menu">
         {"".join(rows)}
       </ul>

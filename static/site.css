@@ -1791,3 +1791,6 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
   .wav small { display: none; }
 }
 @media (max-width: 960px) { .pk-demo, .pk-rec { order: 1; } }
+.sel-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 20px; }
+.sel-head .h2 { margin: 0; }
+.sel-head .front-search input { height: 40px; }

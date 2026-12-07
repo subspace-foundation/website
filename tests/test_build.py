@@ -1,6 +1,7 @@
 """Tests for build.py. Run: python3 -m unittest discover -s tests -v"""
 
 import hashlib
+import struct
 import json
 import re
 import sys
@@ -243,16 +244,12 @@ class Build(unittest.TestCase):
         self.assertRegex(css, r"\.hero-media \{[^}]*position: fixed")
         self.assertRegex(css, r"prefers-reduced-motion: reduce\) \{ \.hero-video \{ display: none")
 
-    def test_hero_note_links_the_packs_it_shows(self):
-        old = build.HERO_PACKS
-        build.HERO_PACKS = ["hello", "lighting"]
-        try:
-            self.run_build()
-        finally:
-            build.HERO_PACKS = old
+    def test_hero_has_no_note_under_it(self):
+        # the lead: no "Recorded in a copy of Wormhole" line; the recording stays as it is
+        self.run_build()
         home = (self.out / "index.html").read_text()
-        self.assertIn('with bots: <a href="/packs/test.hello/">', home)
-        self.assertIn(" and Lighting</p>", home)
+        self.assertNotIn("sim-note", home)
+        self.assertNotIn("Recorded in a copy", home)
 
     def test_hero_does_not_show_big_ship(self):
         self.assertNotIn("big-ship", build.HERO_PACKS)
@@ -265,18 +262,30 @@ class Build(unittest.TestCase):
         self.assertIn("media-src 'self'", csp)
 
     def test_shot_preview_replaces_the_sketch(self):
-        man = manifest({}, pack_id='"example.voice-menu"', name='"Voice Menu"')
-        make_zip(self.src / "examples/voice.zip", {}, man=man)
+        man = manifest({}, pack_id='"example.kill-streak"', name='"Kill Streak"')
+        make_zip(self.src / "examples/ks.zip", {}, man=man)
+        self.run_build()
+        page = (self.out / "packs/example.kill-streak/index.html").read_text()
+        self.assertIn('<img class="thumb shot" src="/static/shots/kill-streak.jpg"', page)
+        self.assertIn("Recorded in game", page)
+        self.assertNotIn("A sketch drawn in the page", page)
+        self.assertIn('src="/static/shots/kill-streak-thumb.jpg"', (self.out / "packs/index.html").read_text())
+
+    def test_voice_menu_shows_its_own_three_clips(self):
+        # the recording showed the client's full lettered menu, not this pack: its demo draws the pack
+        self.assertNotIn("example.voice-menu", build.SHOTS)
+        self.assertFalse((build.ROOT / "static/shots/voice-menu.jpg").exists())
+        wav = b"RIFF0000WAVE"
+        files = {f"sounds/clip{i}.wav": wav for i in (1, 2, 3)}
+        man = manifest({k: hashlib.sha256(v).hexdigest() for k, v in files.items()},
+                       pack_id='"example.voice-menu"', name='"Voice Menu"')
+        make_zip(self.src / "examples/voice.zip", files, man=man)
         self.run_build()
         page = (self.out / "packs/example.voice-menu/index.html").read_text()
-        self.assertIn('<img class="thumb shot" src="/static/shots/voice-menu.jpg"', page)
-        self.assertIn("Recorded in game", page)
-        self.assertNotIn('data-thumb="menu"', page)
-        self.assertNotIn("A sketch drawn in the page", page)
-        for name in ("index.html", "packs/index.html"):
-            self.assertIn('src="/static/shots/voice-menu-thumb.jpg"', (self.out / name).read_text(), name)
-        for f in ("voice-menu.jpg", "voice-menu-thumb.jpg"):
-            self.assertTrue((self.out / "static/shots" / f).is_file(), f)
+        self.assertIn('data-demo="voicemenu"', page)
+        self.assertIn('<ol class="keysteps">', page)
+        self.assertEqual((self.out / "packs/example.voice-menu/sounds/clip2.wav").read_bytes(), wav)
+        self.assertIn("/packs/example.voice-menu/sounds/clip1.wav", page)
 
     def test_source_lists_only_the_packs_it_names(self):
         make_zip(self.src / "examples/other.zip", {}, man=manifest({}, pack_id='"test.other"', name='"Other"'))
@@ -302,7 +311,6 @@ class Build(unittest.TestCase):
         home = (self.out / "index.html").read_text()
         self.assertIn('id="changed">What changed</h2>', home)
         self.assertEqual(home.count("<dt>"), 7)  # five in What changed, two in Wormhole's band
-        self.assertLess(home.index('id="changed"'), home.index('id="inhub"'))
         # the checks are summed up on home and set out in full on the packs page
         self.assertIn('href="/packs/#listed"', home)
         self.assertNotIn('class="rail rail-3"', home)
@@ -315,12 +323,12 @@ class Build(unittest.TestCase):
         first = home.index("Foundation Client")
         self.assertEqual(home[first - len("SubSpace "):first], "SubSpace ")
 
-    def test_home_hero_says_zones_can_change_the_client(self):
+    def test_home_hero_says_servers_can_change_the_client(self):
         self.run_build()
         home = (self.out / "index.html").read_text()
-        self.assertIn("zones could only change the server.<br> Now they can change the client too.</h1>", home)
-        self.assertIn("Continuum’s client is closed and frozen", home)
-        self.assertIn("classic zones keep working.</p>", home)
+        self.assertIn('id="hero-title">Now servers can change the client.</h1>', home)
+        hero = home.split('<div class="hero-actions">', 1)[1].split("</div>", 1)[0]
+        self.assertIn('<a class="btn btn-primary" href="/packs/">Browse packs</a>', hero)
         self.assertIn('class="hero-video"', home)
 
     def test_recorded_shots_exist_for_each_pack_that_names_one(self):
@@ -329,16 +337,53 @@ class Build(unittest.TestCase):
                 self.assertTrue((build.ROOT / "static/shots" / f).is_file(), f)
             self.assertTrue(caption.startswith("Recorded in game"), pack_id)
 
-    def test_big_ship_sheet_is_not_its_preview(self):
+    def test_big_ship_demo_turns_its_own_sheet(self):
         png = b"\x89PNG fake"
         man = manifest({"assets/s.png": hashlib.sha256(png).hexdigest()}, pack_id='"example.big-ship"', name='"Big Ship"')
         man = man.replace("[files]", '[[ship_sheet]]\nid = 1\nasset = "assets/s.png"\n\n[files]')
         make_zip(self.src / "examples/big-ship.zip", {"assets/s.png": png}, man=man)
         self.run_build()
         page = (self.out / "packs/example.big-ship/index.html").read_text()
-        self.assertNotIn("data-sheet", page)
-        self.assertIn('data-thumb="ship"', page)
+        self.assertIn('data-demo="bigship"', page)
+        self.assertIn('data-sheet="/packs/example.big-ship/sheet.png"', page)
+        self.assertEqual((self.out / "packs/example.big-ship/sheet.png").read_bytes(), png)
         self.assertNotIn("example.big-ship", build.SHOTS)
+
+    def test_home_pack_menu(self):
+        # every pack as a lettered row linking its page; packs with a demo carry its scene
+        for slug, pid in (("ks", "example.kill-streak"), ("light", "example.lighting")):
+            make_zip(self.src / f"examples/{slug}.zip", {}, man=manifest({}, pack_id=f'"{pid}"', name='"X"'))
+        self.run_build()
+        home = (self.out / "index.html").read_text()
+        menu = home.split('<ul class="sel-menu">', 1)[1].split("</ul>", 1)[0]
+        self.assertEqual(menu.count('class="sel-row"'), 3)
+        self.assertIn('href="/packs/test.hello/"', menu)
+        self.assertLess(menu.index("example.kill-streak"), menu.index("example.lighting"))
+        self.assertIn('data-demo="lighting"', menu)
+        self.assertIn('id="fq"', home)  # the search stays
+        self.assertLess(home.index('id="inhub"'), home.index('id="changed"'))  # packs come first
+        keys = re.findall(r'<span class="kbd" aria-hidden="true">(.)</span>', menu)
+        self.assertEqual(len(set(keys)), 3)
+
+    def test_kill_streak_demo_is_todays_banner(self):
+        man = manifest({}, pack_id='"example.kill-streak"', name='"Kill Streak"')
+        make_zip(self.src / "examples/ks.zip", {}, man=man)
+        self.run_build()
+        page = (self.out / "packs/example.kill-streak/index.html").read_text()
+        self.assertIn('data-demo="killstreak"', page)
+        self.assertIn("Pops in, no fade", page)
+        self.assertIn("Cuts out, no fade", page)
+        self.assertNotIn("Proposed", page)
+        js = (build.ROOT / "static/site.js").read_text()
+        self.assertNotIn("killstreakNew", js)
+
+    def test_game_font_is_local(self):
+        font = build.ROOT / "static/game/tallfont.png"
+        data = font.read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", data[16:24]), (384, 192))
+        self.assertIn("/static/game/tallfont.png", (build.ROOT / "static/site.js").read_text())
+        self.assertTrue((build.ROOT / "static/game/README.md").is_file())
 
     def test_reserved_pack_id_stops_build(self):
         make_zip(self.src / "examples/files.zip", {}, man=manifest({}, pack_id='"files"'))
