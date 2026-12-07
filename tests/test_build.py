@@ -336,6 +336,35 @@ class Build(unittest.TestCase):
         hello = (self.out / "packs/test.hello/index.html").read_text()
         self.assertNotIn("api2-note", hello)
 
+    def test_packs_page_lists_featured_packs_first_then_the_rest_by_name(self):
+        for pid, name in (("foundation.round-hud", "Round HUD"), ("foundation.fireworks", "Fireworks"),
+                          ("example.chimes", "Chimes"), ("zz.apple", "Apple")):
+            make_zip(self.src / f"examples/{pid}.zip", {}, man=manifest({}, pack_id=f'"{pid}"', name=f'"{name}"'))
+        self.run_build()
+        listing = (self.out / "packs/index.html").read_text()
+        ids = re.findall(r'<span class="pid">([^<]+)</span>', listing)
+        listed = [i for i in build.FEATURED if i in ids]
+        self.assertEqual(ids[:len(listed)], listed)
+        self.assertEqual(ids[:3], ["foundation.fireworks", "foundation.round-hud", "example.chimes"])
+        rest = ids[len(listed):]
+        self.assertIn("zz.apple", rest)
+        names = [re.search(r'data-name="([^"]*)"[^>]*data-rank="%d"' % (len(listed) + k), listing).group(1)
+                 for k in range(len(rest))]
+        self.assertEqual(names, sorted(names))
+        # the ranks follow the page's order, and Featured is the Sort menu's first (default) choice
+        ranks = [int(r) for r in re.findall(r'data-rank="(\d+)"', listing)]
+        self.assertEqual(ranks, list(range(len(ids))))
+        options = re.findall(r'<option value="(\w+)">', listing)
+        self.assertEqual(options, ["featured", "name", "size"])
+
+    def test_featured_order_covers_every_listed_pack(self):
+        import tomllib
+        src = tomllib.loads((build.ROOT / "sources.toml").read_text())["pack_source"][0]
+        self.assertEqual(sorted(i.split(".", 1)[1] for i in build.FEATURED), sorted(src["packs"]))
+        self.assertEqual(len(set(build.FEATURED)), len(build.FEATURED))
+        self.assertEqual(build.FEATURED[:5], [f"foundation.{s}" for s in
+                                              ("fireworks", "round-hud", "arena-board", "soundtrack", "control-deck")])
+
     def test_each_api2_demo_has_a_scene_and_says_how_it_plays(self):
         js = (build.ROOT / "static/site.js").read_text()
         scenes = js.split("const SCENES = {", 1)[1].split("\n  };\n", 1)[0]

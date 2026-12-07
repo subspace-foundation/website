@@ -446,6 +446,21 @@ SHORT_LINES = {
     "foundation.round-hud": "Timed rounds: countdown, clock, team bars, a winner",
 }
 
+# The Packs page's default order, "Featured": the liveliest packs first. Packs not listed come
+# after it, by name. The Sort menu also offers Name and Smallest first.
+FEATURED = [
+    "foundation.fireworks", "foundation.round-hud", "foundation.arena-board", "foundation.soundtrack",
+    "foundation.control-deck", "example.kill-streak", "example.voice-menu", "example.lighting",
+    "example.big-ship", "example.arena-clock", "example.chimes",
+]
+
+
+def featured(packs: list[Pack]) -> list[Pack]:
+    """Packs in the FEATURED order, then the rest by name."""
+    return sorted(packs, key=lambda p: (FEATURED.index(p.pack_id) if p.pack_id in FEATURED else len(FEATURED),
+                                        p.name.lower()))
+
+
 def short_line(p: Pack) -> str:
     """One plain line for lists and the pack page's intro; the manifest's own sentence is in Checks."""
     return SHORT_LINES.get(p.pack_id, p.description)
@@ -529,11 +544,12 @@ def api2_tag(p: Pack) -> str:
     return '<span class="tag">API 2 demo</span>' if p.pack_id in CLIPS else ""
 
 
-def pack_row(p: Pack) -> str:
-    """One row of a pack list. The name is the link; site.js makes the whole row open it."""
+def pack_row(p: Pack, rank: int = 0) -> str:
+    """One row of a pack list, `rank` its place in the featured order. The name is the link; site.js
+    makes the whole row open it."""
     authors = ", ".join(p.authors) or "unknown"
     search = " ".join([p.name, p.pack_id, p.description, p.about, authors, contents_line(p)]).lower()
-    return f"""<div class="pitem" data-name="{esc(p.name.lower())}" data-size="{p.size}" data-search="{esc(search)}"><div class="prow">
+    return f"""<div class="pitem" data-name="{esc(p.name.lower())}" data-size="{p.size}" data-rank="{rank}" data-search="{esc(search)}"><div class="prow">
   {preview_canvas(p)}
   <div class="prow-main">
     <h3><a class="prow-link" href="{pack_url(p)}">{esc(p.name)}</a>{api2_tag(p)}<span class="pid">{esc(p.pack_id)}</span></h3>
@@ -548,7 +564,7 @@ def pack_row(p: Pack) -> str:
 
 def pack_list(packs: list[Pack], list_id: str = "") -> str:
     attr = f' id="{list_id}"' if list_id else ""
-    return f'<div class="plist"{attr}>\n{ROW_HEAD}\n' + "\n".join(pack_row(p) for p in packs) + "\n</div>"
+    return f'<div class="plist"{attr}>\n{ROW_HEAD}\n' + "\n".join(pack_row(p, i) for i, p in enumerate(packs)) + "\n</div>"
 
 
 SEARCH_ICON = ('<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.75" fill="none" '
@@ -632,13 +648,14 @@ def packs_body(packs: list[Pack], sources: list[dict]) -> str:
 <div class="list-bar">
   <label class="sort list-tools" hidden><span>Sort</span>
     <span class="select-wrap"><select class="select" id="sort">
+      <option value="featured">Featured</option>
       <option value="name">Name</option>
       <option value="size">Smallest first</option>
     </select></span>
   </label>
   <span class="list-end"><span class="result-count" id="result-count" aria-live="polite">{total}</span></span>
 </div>
-{pack_list(packs, "pack-list")}
+{pack_list(featured(packs), "pack-list")}
 <div class="empty" id="empty" hidden>
   <p id="empty-q">No packs match.</p>
   <div class="acts">

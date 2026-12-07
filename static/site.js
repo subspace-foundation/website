@@ -1163,7 +1163,8 @@
       const shown = rows.filter((r) => words.every((w) => text(r).includes(w)));
       const by = sort.value;
       shown.sort((a, b) => by === "size" ? (+a.dataset.size) - (+b.dataset.size)
-        : a.dataset.name.localeCompare(b.dataset.name));
+        : by === "name" ? a.dataset.name.localeCompare(b.dataset.name)
+        : (+a.dataset.rank) - (+b.dataset.rank));   // featured: the order the page was built in
       rows.forEach((r) => { r.hidden = !shown.includes(r); });
       shown.forEach((r) => packList.appendChild(r));
       count.textContent = s ? shown.length + " of " + total : total + (total === 1 ? " pack" : " packs");
