@@ -393,7 +393,7 @@ DEMOS = {
 }
 
 # Home's pack menu: one short line each, a hub's label rather than the manifest's sentence.
-MENU_LINES = {
+SHORT_LINES = {
     "example.kill-streak": "A banner and a rising tone for kills in a row",
     "example.voice-menu": "A menu of three clips the zone plays",
     "example.arena-clock": "Time in the arena, players in view",
@@ -401,6 +401,11 @@ MENU_LINES = {
     "example.lighting": "Shots, bombs and ships light the walls",
     "example.chimes": "A tone on entry, ship change and contact",
 }
+
+def short_line(p: Pack) -> str:
+    """One plain line for lists and the pack page's intro; the manifest's own sentence is in Checks."""
+    return SHORT_LINES.get(p.pack_id, p.description)
+
 
 SOUND_FILE = re.compile(r"^sounds/([A-Za-z0-9_-]{1,64}\.(?:wav|ogg))$")
 
@@ -460,6 +465,8 @@ def preview_canvas(p: Pack, cls: str = "thumb", large: bool = False) -> str:
         name = SHOTS[p.pack_id][0] + ("" if large else "-thumb")
         size = 'width="1280" height="720"' if large else 'width="160" height="90"'
         return f'<img class="{cls} shot" src="/static/shots/{name}.jpg" {size} alt="" loading="lazy" decoding="async">'
+    if p.pack_id in DEMOS and DEMOS[p.pack_id][0] != "chimes":
+        return f'<canvas class="{cls}" {demo_attrs(p)} aria-hidden="true"></canvas>'
     sheet = sheet_url(p)
     extra = f' data-sheet="{esc(sheet)}"' if sheet else ""
     return f'<canvas class="{cls}" data-thumb="{preview(p)}"{extra} aria-hidden="true"></canvas>'
@@ -477,7 +484,7 @@ def pack_row(p: Pack) -> str:
   {preview_canvas(p)}
   <div class="prow-main">
     <h3><a class="prow-link" href="{pack_url(p)}">{esc(p.name)}</a><span class="pid">{esc(p.pack_id)}</span></h3>
-    <p class="line">{esc(p.description)}</p>
+    <p class="line">{esc(short_line(p))}</p>
     <p class="meta"><span class="kinds">{esc(contents_line(p))}</span> · {esc(authors)} · {esc(p.license or "licence not stated")}</p>
   </div>
   <span class="c c-ver"><span class="k">Version </span>{esc(p.version)}</span>
@@ -508,17 +515,6 @@ SOUND_ICON = ('<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 5h2.5L8 2
               '<path d="M10 4.5c1 1.4 1 3.6 0 5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>')
 
 
-def menu_keys(packs: list[Pack]) -> dict[str, str]:
-    """A key letter per pack for home's menu: the first letter of its name not taken yet."""
-    taken, out = set(), {}
-    for p in packs:
-        letter = next((c for c in p.name.upper() + "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-                       if c.isascii() and c.isalnum() and c not in taken), "")
-        taken.add(letter)
-        out[p.pack_id] = letter
-    return out
-
-
 def demo_attrs(p: Pack) -> str:
     """The data a demo needs: its scene, the pack's sheet and sounds (copied next to its page)."""
     scene, label = DEMOS[p.pack_id]
@@ -535,12 +531,11 @@ def home_body(packs: list[Pack]) -> str:
     """Home's pack menu: every pack as a lettered row; pointing at one plays its demo on the stage."""
     order = list(DEMOS)
     shown = sorted(packs, key=lambda p: (order.index(p.pack_id) if p.pack_id in order else len(order), p.name))
-    keys = menu_keys(shown)
     rows = []
     for p in shown:
         demo = f" {demo_attrs(p)}" if p.pack_id in DEMOS else ""
-        line = MENU_LINES.get(p.pack_id, p.description)
-        rows.append(f'<li><a class="sel-row" href="{pack_url(p)}"{demo}><span class="kbd" aria-hidden="true">{esc(keys[p.pack_id])}</span>'
+        line = short_line(p)
+        rows.append(f'<li><a class="sel-row" href="{pack_url(p)}"{demo}>'
                     f'<b>{esc(p.name)}</b><small>{esc(line)}</small>{ARROW}</a><div class="sel-thumb" hidden></div></li>')
     first = next((p for p in shown if p.pack_id in SHOTS), None)
     still = (f'<img class="sel-still" src="/static/shots/{SHOTS[first.pack_id][0]}.jpg" width="1280" height="720" alt="">'
@@ -653,7 +648,7 @@ def demo_side(p: Pack) -> str:
             ("Bombs", "68 px, 85%"),
             ("Explosions", "up to 112 px, 100%"),
             ("Ships", "30 px, 12%"),
-        )) + '<button type="button" class="btn btn-secondary btn-sm light-key" aria-pressed="true"><span>Lighting on</span></button>'
+        )) + '<button type="button" class="btn btn-secondary btn-sm light-key" aria-pressed="true"><span>Lighting: on</span></button>'
     if scene == "chimes":
         return head + facts_list((
             ("Entering an arena", "Three rising notes"),
@@ -695,7 +690,7 @@ def pack_page(p: Pack) -> str:
     n_files = plural(len(p.files), "file")
     manifest_rows = "".join(f"<tr><td>{k}</td><td>{esc(v)}</td></tr>" for k, v in (
         ("pack_id", p.pack_id), ("version", p.version), ("api_version", p.api_version), ("name", p.name),
-        ("license", p.license or "not stated"), ("authors", authors)))
+        ("description", p.description or "none"), ("license", p.license or "not stated"), ("authors", authors)))
     return f"""<div class="wrap">
 <nav class="crumb" aria-label="Breadcrumb"><a href="/packs/">Packs</a><span aria-hidden="true">/</span>{esc(p.name)}</nav>
 
@@ -704,7 +699,7 @@ def pack_page(p: Pack) -> str:
     <div class="pack-intro">
       <h1 class="h1 pack-title">{esc(p.name)}</h1>
       <p class="pack-id"><code>{esc(p.pack_id)}</code></p>
-      <p class="pack-line">{esc(p.description)}</p>
+      <p class="pack-line">{esc(short_line(p))}</p>
       {"" if p.pack_id in DEMOS else f'<figure class="pack-preview"><div class="pack-stage">{preview_canvas(p, large=True)}</div><figcaption class="stage-cap">{stage_caption(p)}</figcaption></figure>'}
     </div>
     {pack_demo(p)}

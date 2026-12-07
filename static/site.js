@@ -306,7 +306,7 @@
       const env = Math.sin(Math.PI * (i + .5) / n) * (.4 + r() * .6);
       const pulse = .75 + .25 * Math.sin(t * 6 + i * .8);
       const bh = Math.max(2, h * .62 * env * pulse);
-      ctx.fillStyle = i / n < play ? C.signal : C.muted;
+      ctx.fillStyle = i / n < play ? C.ink : C.faint;
       ctx.globalAlpha = i / n < play ? .95 : .55;
       ctx.fillRect(w * .12 + i * bw, h / 2 - bh / 2, Math.max(1.5, bw - 1.5), bh);
     }
@@ -356,6 +356,7 @@
   }
 
   function mountThumb(canvas) {
+    if (canvas.dataset.demo) return;
     if (canvas.dataset.sheet) { mountSheet(canvas); return; }
     const fn = THUMBS[canvas.dataset.thumb];
     if (!fn) return;
@@ -459,7 +460,8 @@
     // {title = 'Voice'}) with three ui.button rows; a digit or a click asks the zone to play that clip.
     voicemenu: {
       length: 7.4, still: 1.6, crop: [0, 50, 400, 225], narrow: [8, 66, 264, 148.5],
-      events: [{ t: 0.6, key: "F8" }, { t: 2.2, key: "1", clip: "clip1" }, { t: 3.9, key: "3", clip: "clip3" }, { t: 5.8, key: "F8" }],
+      events: [{ t: 0.6, key: "F8", text: "F8: open" }, { t: 2.2, key: "1", clip: "clip1", text: "1: clip 1 plays" },
+        { t: 3.9, key: "3", clip: "clip3", text: "3: clip 3 plays" }, { t: 5.8, key: "F8", text: "F8: close" }],
       draw(ui, ctx, t) {
         space(ctx, t, [3, 1]);
         if (t < 0.6 || t >= 5.8) return;
@@ -493,7 +495,7 @@
     // example.lighting: no script; its look file. Sources light the walls round them: bullets 26 px at
     // 45%, ships 30 px at 12%, exhaust 20 px at 22%, bombs 68 px at 85%, a bomb's explosion 112 px at 100%.
     lighting: {
-      length: 6, still: 3.95, crop: [80, 33, 480, 270], narrow: [180, 78, 320, 180],
+      length: 6, still: 1.7, crop: [80, 33, 480, 270], narrow: [180, 78, 320, 180],
       draw(ui, ctx, t, _img, opts) { drawLighting(ctx, t, opts.lit !== false); },
     },
   };
@@ -518,9 +520,9 @@
       const bx = 40 + i * 0.5 * 60 + 12 + b * 260; if (bx > 470) continue;
       L.push([bx, sy, 26, 0.45, [255, 225, 140], "bullet"]);
     }
-    const bomb = t - 2.6;                                   // a bomb, then its explosion on the block
-    if (bomb >= 0 && bomb < 0.55) L.push([40 + 2.6 * 60 + 12 + bomb * 520, sy, 68, 0.85, [255, 160, 70], "bomb"]);
-    const ex = t - 3.15;
+    const bomb = t - 0.6;                                   // a bomb, then its explosion on the block
+    if (bomb >= 0 && bomb < 0.55) L.push([40 + 0.6 * 60 + 12 + bomb * 780, sy, 68, 0.85, [255, 160, 70], "bomb"]);
+    const ex = t - 1.15;
     if (ex >= 0 && ex < 1.6) L.push([474, sy, 112 * Math.min(1, 0.4 + ex * 3), 1 * Math.max(0, 1 - ex / 1.6), [255, 150, 60], "boom", ex]);
     return L;
   }
@@ -671,7 +673,7 @@
       if (light) light.addEventListener("click", () => {
         opts.lit = opts.lit === false;
         light.setAttribute("aria-pressed", String(opts.lit));
-        $("span", light).textContent = opts.lit ? "Lighting on" : "Lighting off";
+        $("span", light).textContent = opts.lit ? "Lighting: on" : "Lighting: off";
         if (REDUCED) d.redraw();
       });
     }
@@ -736,6 +738,13 @@
   /* ------------------------------------------------------ pack lists */
 
   $$(".plist canvas.thumb").forEach(mountThumb);
+  // packs with a demo: its still frame, playing while the pointer is on the row
+  $$(".plist canvas.thumb[data-demo]").forEach((c) => {
+    const d = mountDemo(c), host = c.closest(".pitem") || c;
+    if (!d) return;
+    host.addEventListener("pointerenter", d.play); host.addEventListener("pointerleave", d.stop);
+    host.addEventListener("focusin", d.play); host.addEventListener("focusout", d.stop);
+  });
   // the whole row opens the pack (the name is the real link)
   $$(".plist .prow").forEach((r) => r.addEventListener("click", (e) => {
     if (e.target.closest("a, button") || getSelection().toString()) return;

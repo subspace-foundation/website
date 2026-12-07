@@ -362,8 +362,18 @@ class Build(unittest.TestCase):
         self.assertIn('data-demo="lighting"', menu)
         self.assertIn('id="fq"', home)  # the search stays
         self.assertLess(home.index('id="inhub"'), home.index('id="changed"'))  # packs come first
-        keys = re.findall(r'<span class="kbd" aria-hidden="true">(.)</span>', menu)
-        self.assertEqual(len(set(keys)), 3)
+        self.assertNotIn('class="kbd"', menu)  # no letters that look like shortcuts but are not
+
+    def test_short_lines_and_the_manifest_sentence(self):
+        # lists and the pack page lead with one plain line; the manifest's sentence stays in Checks
+        man = manifest({}, pack_id='"example.big-ship"', name='"Big Ship"', description='"SHIP_VISUAL: id 1"')
+        make_zip(self.src / "examples/big.zip", {}, man=man)
+        self.run_build()
+        page = (self.out / "packs/example.big-ship/index.html").read_text()
+        line = build.SHORT_LINES["example.big-ship"]
+        self.assertIn(f'<p class="pack-line">{line}</p>', page)
+        self.assertIn("<tr><td>description</td><td>SHIP_VISUAL: id 1</td></tr>", page)
+        self.assertIn(f'<p class="line">{line}</p>', (self.out / "packs/index.html").read_text())
 
     def test_kill_streak_demo_is_todays_banner(self):
         man = manifest({}, pack_id='"example.kill-streak"', name='"Kill Streak"')
