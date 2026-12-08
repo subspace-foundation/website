@@ -67,7 +67,7 @@ export function messageFor(r, form = "") {
     case "rate_limited":
       return `Too many tries from here. Try again in ${waitWords(r.retryAfter)}.`;
     case "wrong_credentials":
-      return form === "password" ? "That is not the current password."
+      return form === "password" || form === "add-email" ? "That is not the current password."
         : "That pilot name or email and password do not match an account.";
     case "email_not_verified":
       return "This account's email address is not confirmed yet. Use the link we sent, or send a new one below.";
@@ -92,7 +92,7 @@ export function fieldFor(code, form) {
     invalid_name: "name", name_taken: "name", name_limit: "name",
     invalid_email: "email",
     invalid_password: form === "password" ? "new" : "password",
-    wrong_credentials: form === "password" ? "current" : null,
+    wrong_credentials: form === "password" || form === "add-email" ? "current" : null,
   };
   return map[code] ?? null;
 }
@@ -564,8 +564,11 @@ export function mount(doc = document, env = {}) {
     onSubmit($("form[data-form=add-email]"), async (f) => {
       const email = val(f, "email").trim();
       if (!email) { fieldError(f, "email", "Enter an email address.")?.focus(); return; }
-      const r = await call("/api/me/email", { method: "POST", body: { email } });
+      const current = val(f, "current");
+      if (!current) { fieldError(f, "current", "Enter your current password.")?.focus(); return; }
+      const r = await call("/api/me/email", { method: "POST", body: { email, current } });
       if (r.ok) {
+        f.elements.current.value = "";
         say($(".formmsg", f), `A link is on its way to ${email}. The address is added when you follow it.`, "ok");
         return;
       }

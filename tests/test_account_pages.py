@@ -189,6 +189,8 @@ class AccountPages(unittest.TestCase):
         self.assertIn('<section class="set-sec" aria-labelledby="email-h" id="add-email" hidden>', page)
         self.assertIn('data-form="add-email"', page)
         self.assertIn('id="email-none" hidden', page)
+        # Adding an address asks for the password, like changing the password does.
+        self.assertIn('<input id="add-email-current" name="current" type="password" autocomplete="current-password" maxlength="31" aria-describedby="m-add-email-current">', page)
 
     def test_header_has_the_account_key(self):
         home = self.page("index.html")

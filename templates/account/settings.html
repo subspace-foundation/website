@@ -33,13 +33,18 @@
       <div class="sec-head"><h2 class="h2" id="email-h">Recovery email</h2></div>
       <p class="hint">With an email on the account, a forgotten password can be reset. We send a link to confirm it; the address is added when you follow the link.</p>
       <form class="acct-form add-email" data-form="add-email" method="post" novalidate>
-        <label for="add-email-email">Email address</label>
-        <div class="inline-field">
+        <div class="field">
+          <label for="add-email-email">Email address</label>
           <input id="add-email-email" name="email" type="email" autocomplete="email" maxlength="254" spellcheck="false" autocapitalize="off" aria-describedby="m-add-email-email">
-          <button class="btn btn-secondary" type="submit" disabled>Send the link</button>
+          <p class="fieldmsg" id="m-add-email-email"></p>
         </div>
-        <p class="fieldmsg" id="m-add-email-email"></p>
+        <div class="field">
+          <label for="add-email-current">Current password</label>
+          <input id="add-email-current" name="current" type="password" autocomplete="current-password" maxlength="31" aria-describedby="m-add-email-current">
+          <p class="fieldmsg" id="m-add-email-current"></p>
+        </div>
         <p class="formmsg" role="alert" tabindex="-1"></p>
+        <div class="acts"><button class="btn btn-secondary" type="submit" disabled>Send the link</button></div>
       </form>
     </section>
 
