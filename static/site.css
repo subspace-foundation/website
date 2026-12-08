@@ -1659,6 +1659,12 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 }
 .acct-note .arrow-link { font-size: 15px; }
 .acct-new-link { margin-top: 12px; }
+.acct-guest { margin-top: -8px; margin-bottom: 28px; font-size: 15px; color: var(--muted); }
+.acct-form .fgroup { margin-bottom: 4px; }
+.acct-form .fgroup + .notice, .acct-form .fgroup + .field { margin-top: 12px; }
+.acct-form label.fopt { display: grid; margin: 0 -10px; font-weight: 400; font-size: 15px; }
+.acct-form label.fopt b { font-weight: 600; }
+.acct-form .notice { margin-bottom: 20px; }
 
 /* no script, or the account module could not load: say so instead of showing dead forms */
 .acct-nojs { display: none; }
