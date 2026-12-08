@@ -173,7 +173,7 @@ class AccountPages(unittest.TestCase):
         js = (self.out / "static/account.js").read_text()
         self.assertIn('call("/api/password/forgot", { method: "POST", body: { login } })', js)
 
-    def test_sign_up_offers_no_email_with_the_warning_and_the_guest_line(self):
+    def test_sign_up_offers_no_email_with_the_warning(self):
         page = self.page("sign-up/index.html")
         radios = [a for t, a in Elements(page).tags if t == "input" and a.get("type") == "radio"]
         self.assertEqual([(a["name"], a["value"]) for a in radios], [("mode", "email"), ("mode", "none")])
@@ -182,7 +182,7 @@ class AccountPages(unittest.TestCase):
         self.assertIn("No email</b> <span class=\"muted\">(fastest)", page)
         self.assertRegex(page, r'<p class="notice" id="no-email-warn" hidden><b>Without an email, a forgotten password cannot be recovered\.</b> Nobody')
         self.assertIn('<div class="field" id="email-field">', page)
-        self.assertIn('name <strong class="mono">guest</strong> and any password', page)
+        self.assertNotIn("guest", page.lower(), "guests are for Wormhole's own page")
 
     def test_settings_can_add_a_recovery_email(self):
         page = self.page("settings/index.html")
