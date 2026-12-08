@@ -67,7 +67,7 @@ export function messageFor(r, form = "") {
     case "rate_limited":
       return `Too many tries from here. Try again in ${waitWords(r.retryAfter)}.`;
     case "wrong_credentials":
-      return form === "password" ? "That is not the current password."
+      return form === "password" || form === "add-email" ? "That is not the current password."
         : "That pilot name or email and password do not match an account.";
     case "email_not_verified":
       return "This account's email address is not confirmed yet. Use the link we sent, or send a new one below.";
@@ -92,7 +92,7 @@ export function fieldFor(code, form) {
     invalid_name: "name", name_taken: "name", name_limit: "name",
     invalid_email: "email",
     invalid_password: form === "password" ? "new" : "password",
-    wrong_credentials: form === "password" ? "current" : null,
+    wrong_credentials: form === "password" || form === "add-email" ? "current" : null,
   };
   return map[code] ?? null;
 }
@@ -108,6 +108,51 @@ export function safeNext(search, fallback = PATHS.settings) {
   let next = "";
   try { next = new URLSearchParams(search || "").get("next") || ""; } catch { next = ""; }
   return /^\/(?![/\\])[A-Za-z0-9/_.~-]*$/.test(next) ? next : fallback;
+}
+
+/** Hosts a player may be sent back to after signing up or in: the Foundation's own site and its
+    subdomains (where its zones' web clients live). Linked zones do not tell the site a web host
+    yet, so none of theirs is on the list. */
+export const RETURN_HOST = "subspacefoundation.com";
+/** How long a return address waits for the email link to be followed (the link's 48 hours). */
+export const RETURN_KEEP_MS = 48 * 3600 * 1000;
+const RETURN_KEY = "foundation.return";
+
+/** The place to send the player back to, from "?return=" in `search`: an https URL on
+    RETURN_HOST or one of its subdomains, on the default port, with no user name in it.
+    Anything else is "" (never an open redirect). */
+export function safeReturn(search) {
+  let raw = "";
+  try { raw = new URLSearchParams(search || "").get("return") || ""; } catch { raw = ""; }
+  return checkReturn(raw);
+}
+function checkReturn(raw) {
+  if (!raw || raw.length > 2000) return "";
+  let u;
+  try { u = new URL(raw); } catch { return ""; }
+  const host = u.hostname.toLowerCase();
+  const ok = u.protocol === "https:" && !u.username && !u.password && u.port === ""
+    && (host === RETURN_HOST || host.endsWith(`.${RETURN_HOST}`));
+  return ok ? u.href : "";
+}
+/** Keeps a return address while the player confirms their email (the link opens a new tab). */
+export function keepReturn(url, store = safeStore(), now = Date.now()) {
+  if (!store) return;
+  try {
+    if (checkReturn(url)) store.setItem(RETURN_KEY, JSON.stringify({ url, at: now }));
+    else store.removeItem(RETURN_KEY);
+  } catch { /* private mode */ }
+}
+/** The kept return address, if it is still fresh and allowed; it is used up either way. */
+export function takeReturn(store = safeStore(), now = Date.now()) {
+  if (!store) return "";
+  let kept = null;
+  try {
+    kept = JSON.parse(store.getItem(RETURN_KEY) || "null");
+    store.removeItem(RETURN_KEY);
+  } catch { kept = null; }
+  if (!kept || typeof kept.url !== "string" || !(now - kept.at < RETURN_KEEP_MS)) return "";
+  return checkReturn(kept.url);
 }
 
 /** Checks the browser can make before asking the service; the service checks again. */
@@ -281,15 +326,39 @@ export function mount(doc = document, env = {}) {
   $$("form[data-form=resend]").forEach(resendForm);
 
   const page = root.dataset.acct;
+  // "?return=": where to send the player when they are done (a zone's page). The links between
+  // the account pages carry it along.
+  const back = safeReturn(loc.search);
+  if (back) {
+    $$('a[href="/sign-in/"], a[href="/sign-up/"]').forEach((a) => {
+      a.setAttribute("href", `${a.getAttribute("href")}?return=${encodeURIComponent(back)}`);
+    });
+  }
 
   if (page === "sign-up") {
     const form = $("form[data-form=sign-up]");
+    const noEmail = () => Boolean(form && form.elements.mode && form.elements.mode.value === "none");
+    const mode = () => {
+      const none = noEmail();
+      show($("#email-field"), !none);
+      show($("#no-email-warn"), none);
+      if (form && form.elements.email) form.elements.email.disabled = none;
+    };
+    $$("input[name=mode]", form || root).forEach((i) => i.addEventListener("change", mode));
+    mode();
     onSubmit(form, async (f) => {
       const name = val(f, "name").trim(), email = val(f, "email").trim(), password = val(f, "password");
       const bad = checkName(name) ? ["name", checkName(name)] : checkPassword(password) ? ["password", checkPassword(password)] : null;
       if (bad) { fieldError(f, bad[0], bad[1])?.focus(); return; }
+      if (noEmail()) {
+        const r = await call("/api/accounts", { method: "POST", body: { name, password } });
+        if (!(r.ok && r.data && r.data.account)) return fail(f, r);
+        rememberPilot(r.data.account, store, doc);
+        return go(back || PATHS.settings);
+      }
       const r = await call("/api/accounts", { method: "POST", body: { name, email, password } });
       if (!r.ok) return fail(f, r);
+      keepReturn(back, store);
       show(form, false);
       checkEmail($("#sent"), email);
     });
@@ -310,6 +379,8 @@ export function mount(doc = document, env = {}) {
         }
         if (r.ok && r.data && r.data.account) {
           rememberPilot(r.data.account, store, doc);
+          const to = back || takeReturn(store);
+          if (to) return go(to);
           const name = r.data.account.names?.[0]?.name || "";
           say(state, "");
           $$("[data-name]").forEach((el) => { el.textContent = name; });
@@ -330,7 +401,7 @@ export function mount(doc = document, env = {}) {
       const r = await call("/api/sessions", { method: "POST", body: { login, password } });
       if (r.ok && r.data && r.data.account) {
         rememberPilot(r.data.account, store, doc);
-        return go(safeNext(loc.search));
+        return go(back || safeNext(loc.search));
       }
       fail(f, r);
       if (r.error && r.error.code === "email_not_verified") {
@@ -396,7 +467,10 @@ export function mount(doc = document, env = {}) {
       account = a;
       rememberPilot(a, store, doc);
       $$("[data-name]").forEach((el) => { el.textContent = a.names[0] ? a.names[0].name : ""; });
-      $$("[data-email]").forEach((el) => { el.textContent = a.email; });
+      $$("[data-email]").forEach((el) => { el.textContent = a.email || ""; });
+      show($("#email-confirmed"), Boolean(a.email));
+      show($("#email-none"), !a.email);
+      show($("#add-email"), !a.email);
       $$("[data-since]").forEach((el) => { el.textContent = dateWords(a.created_at); });
       const list = $("#names");
       list.replaceChildren(...a.names.map((n) => nameRow(n, a.names.length)));
@@ -486,6 +560,21 @@ export function mount(doc = document, env = {}) {
       forgetPilot(store, doc);
       go(`${PATHS.signIn}?next=${encodeURIComponent(PATHS.settings)}`);
     }
+
+    onSubmit($("form[data-form=add-email]"), async (f) => {
+      const email = val(f, "email").trim();
+      if (!email) { fieldError(f, "email", "Enter an email address.")?.focus(); return; }
+      const current = val(f, "current");
+      if (!current) { fieldError(f, "current", "Enter your current password.")?.focus(); return; }
+      const r = await call("/api/me/email", { method: "POST", body: { email, current } });
+      if (r.ok) {
+        f.elements.current.value = "";
+        say($(".formmsg", f), `A link is on its way to ${email}. The address is added when you follow it.`, "ok");
+        return;
+      }
+      if (r.error && r.error.code === "not_signed_in") return signedOut();
+      fail(f, r);
+    });
 
     onSubmit($("form[data-form=add-name]"), async (f) => {
       say($("#names-msg"), "");

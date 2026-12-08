@@ -83,6 +83,7 @@ test("messages: the site's voice, and the service's own words for rule breaks", 
   assert.equal(m("rate_limited", "", 900), "Too many tries from here. Try again in 15 minutes.");
   assert.match(m("wrong_credentials"), /do not match an account/);
   assert.equal(messageFor({ error: { code: "wrong_credentials", message: "" } }, "password"), "That is not the current password.");
+  assert.equal(messageFor({ error: { code: "wrong_credentials", message: "" } }, "add-email"), "That is not the current password.");
   assert.match(m("invalid_token"), /expired or was already used/);
   assert.equal(m("invalid_name", "A pilot name is 3 to 19 characters."), "A pilot name is 3 to 19 characters.");
   assert.equal(m("name_taken", "That pilot name is taken."), "That pilot name is taken.");
@@ -106,6 +107,7 @@ test("errors go to the field they are about", () => {
   assert.equal(fieldFor("name_limit", "add-name"), "name");
   assert.equal(fieldFor("invalid_email", "sign-up"), "email");
   assert.equal(fieldFor("invalid_password", "sign-up"), "password");
+  assert.equal(fieldFor("wrong_credentials", "add-email"), "current");
   assert.equal(fieldFor("invalid_password", "password"), "new");
   assert.equal(fieldFor("wrong_credentials", "password"), "current");
   assert.equal(fieldFor("wrong_credentials", "sign-in"), null);

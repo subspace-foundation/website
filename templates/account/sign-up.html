@@ -12,7 +12,13 @@
           <p class="hint" id="h-sign-up-name">3 to 19 characters: letters, digits, single spaces and <span class="mono">- _ . [ ] ( ) ~ ^ '</span></p>
           <p class="fieldmsg" id="m-sign-up-name"></p>
         </div>
-        <div class="field">
+        <fieldset class="fgroup field">
+          <legend class="label">Recovery email</legend>
+          <label class="fopt"><input id="sign-up-mode-email" type="radio" name="mode" value="email" checked><span class="box"></span><span><b>With email</b> <span class="muted">(recommended)</span></span></label>
+          <label class="fopt"><input id="sign-up-mode-none" type="radio" name="mode" value="none"><span class="box"></span><span><b>No email</b> <span class="muted">(fastest)</span></span></label>
+        </fieldset>
+        <p class="notice" id="no-email-warn" hidden><b>Without an email, a forgotten password cannot be recovered.</b> Nobody, staff included, can reset it for you. Pick a password you will remember, or add an email later on your account page.</p>
+        <div class="field" id="email-field">
           <label for="sign-up-email">Email address</label>
           <input id="sign-up-email" name="email" type="email" autocomplete="email" maxlength="254" spellcheck="false" autocapitalize="off" aria-describedby="h-sign-up-email m-sign-up-email">
           <p class="hint" id="h-sign-up-email">For confirming the account and resetting the password. Other players never see it.</p>
@@ -49,7 +55,7 @@
       <dt>Pilot names</dt><dd>Up to <span class="num">5</span> per account, <span class="num">3–19</span> characters</dd>
       <dt>Password</dt><dd><span class="num">8–31</span> characters, the most a classic client sends</dd>
       <dt>Confirming</dt><dd>Within <span class="num">48</span> hours. Unconfirmed accounts are removed after <span class="num">7</span> days.</dd>
-      <dt>Your email</dt><dd>Used only for account mail. Never shown to other players.</dd>
+      <dt>Your email</dt><dd>Optional. Used only for account mail. Never shown to other players.</dd>
     </dl>
   </aside>
 </div>
