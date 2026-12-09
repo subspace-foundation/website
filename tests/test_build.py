@@ -194,6 +194,14 @@ class Build(unittest.TestCase):
         self.assertTrue((self.out / "static/art/wormhole.png").is_file())
         self.assertIn("graphics belong to their authors", home)
 
+    def test_create_page_links_the_arena_tools(self):
+        # The arena editor and its game-mode creator are served on the same domain: Create leads to them.
+        self.run_build()
+        create = (self.out / "create/index.html").read_text()
+        for href in ("/create/map/", "/arena/me#overview", "/arena/me#gamemode"):
+            self.assertEqual(create.count(f'href="{href}"'), 1, href)
+        self.assertIn("Packs, maps, arenas and game modes", (self.out / "index.html").read_text())
+
     def test_wormhole_links_only_packs_listed_here(self):
         old = build.WORMHOLE_PACKS
         build.WORMHOLE_PACKS = ["hello", "lighting"]
