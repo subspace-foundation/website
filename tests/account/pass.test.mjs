@@ -1,20 +1,29 @@
 // The game pass page (/sign-in/pass/) and the header's Sign in. Run: node --test tests/account/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { passReturn, passTarget, signInHref, mount } from "../../static/account.js";
+import { passReturn, passTarget, signInHref, mount, PASS_HOSTS } from "../../static/account.js";
 
 const q = (url) => `?return=${encodeURIComponent(url)}`;
-const ZONE = "https://zone.subspacefoundation.com/play/?arena=duel";
+const ZONE = "https://wormhole.subspacefoundation.com/play/?arena=duel";
 const PASS = { name: "Nova Two", pass: "Ab3_-Ab3_-Ab3_-Ab3_-Ab", expires_at: 1800000060 };
 
-test("a pass only ever goes back to a zone's page: https, a Foundation subdomain, no fragment", () => {
+test("a pass goes only to the listed zone hosts, never to any other subdomain", () => {
+  assert.deepEqual(PASS_HOSTS, ["wormhole.subspacefoundation.com"]);
+  assert.equal(passReturn(q("https://WORMHOLE.subspacefoundation.com/play/")), "https://wormhole.subspacefoundation.com/play/");
+  for (const other of [
+    "https://zone.subspacefoundation.com/play/", "https://old.subspacefoundation.com/", "https://wormhole2.subspacefoundation.com/",
+    "https://x.wormhole.subspacefoundation.com/", "https://wormhole.subspacefoundation.com.evil.com/",
+  ]) assert.equal(passReturn(q(other)), "", other);
+});
+
+test("a pass only ever goes back to a zone's page: https, a listed host, no fragment", () => {
   assert.equal(passReturn(q(ZONE)), ZONE);
   assert.equal(passReturn(q(`${ZONE}#name=x&pass=y`)), ZONE, "an old fragment is dropped");
   for (const bad of [
     "https://subspacefoundation.com/", "https://subspacefoundation.com/settings/", // the site itself
-    "https://evil.com/", "https://subspacefoundation.com.evil.com/", "http://zone.subspacefoundation.com/",
-    "https://zone.subspacefoundation.com:8443/", "https://u:p@zone.subspacefoundation.com/",
-    "//zone.subspacefoundation.com/", "javascript:alert(1)", "",
+    "https://evil.com/", "https://subspacefoundation.com.evil.com/", "http://wormhole.subspacefoundation.com/",
+    "https://wormhole.subspacefoundation.com:8443/", "https://u:p@wormhole.subspacefoundation.com/",
+    "//wormhole.subspacefoundation.com/", "javascript:alert(1)", "",
   ]) assert.equal(passReturn(q(bad)), "", bad);
   assert.equal(passReturn(""), "");
 });

@@ -155,13 +155,17 @@ export function takeReturn(store = safeStore(), now = Date.now()) {
   return checkReturn(kept.url);
 }
 
-/** The zone page a game pass goes back to, from "?return=": the rule above, and only a subdomain
-    (a zone's page, never the site itself), with any fragment dropped. "" for anything else. */
+/** The zone pages a game pass may go to, by host: a pass is a working login, so it only ever goes to
+    a page the Foundation runs a zone's game on, never to any subdomain (one with a hole in it, or a
+    name left pointing somewhere else, would collect them). Add a zone's host here when it gets one. */
+export const PASS_HOSTS = Object.freeze(["wormhole.subspacefoundation.com"]);
+/** The zone page a game pass goes back to, from "?return=": the rule above, and a host on PASS_HOSTS,
+    with any fragment dropped. "" for anything else. */
 export function passReturn(search) {
   const back = safeReturn(search);
   if (!back) return "";
   const u = new URL(back);
-  if (u.hostname.toLowerCase() === RETURN_HOST) return "";
+  if (!PASS_HOSTS.includes(u.hostname.toLowerCase())) return "";
   u.hash = "";
   return u.href;
 }
