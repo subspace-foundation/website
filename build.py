@@ -1045,6 +1045,7 @@ ACCOUNT_PAGES = (
     ("sign-in", "sign-in.html", "Sign in"),
     ("sign-in/forgot", "forgot.html", "Reset your password"),
     ("sign-in/reset", "reset.html", "Set a new password"),
+    ("sign-in/pass", "pass.html", "Fly with your account"),
     ("settings", "settings.html", "Account"),
     ("zones", "zones.html", "My zones"),
 )

@@ -30,7 +30,7 @@ PAGES = {
 API = {
     ("POST", "/api/accounts"), ("POST", "/api/accounts/verify"), ("POST", "/api/accounts/verify/resend"),
     ("POST", "/api/sessions"), ("DELETE", "/api/sessions/current"), ("GET", "/api/me"),
-    ("POST", "/api/me/names"), ("DELETE", "/api/me/names/{name}"), ("POST", "/api/me/password"), ("POST", "/api/me/email"),
+    ("POST", "/api/me/names"), ("DELETE", "/api/me/names/{name}"), ("POST", "/api/me/password"), ("POST", "/api/me/email"), ("POST", "/api/me/game-pass"),
     ("POST", "/api/password/forgot"), ("POST", "/api/password/reset"),
 }
 ACCOUNT_JS = build.ROOT / "static" / "account.js"
@@ -236,3 +236,23 @@ class AccountPages(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class PassPageTest(unittest.TestCase):
+    """The game pass page: a zone's browser game signs in with the Foundation account through it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.html = (ROOT / "templates" / "account" / "pass.html").read_text("utf-8")
+
+    def test_it_is_an_account_page_under_sign_in(self):
+        self.assertIn('("sign-in/pass", "pass.html", "Fly with your account")', (ROOT / "build.py").read_text("utf-8"))
+        self.assertIn('data-acct="pass"', self.html)
+
+    def test_it_says_what_the_zone_gets_and_never_asks_for_a_password(self):
+        self.assertNotIn("<input", self.html)
+        self.assertIn("works once, for <span class=\"num\">60</span> seconds", self.html)
+        self.assertIn("Never leaves this site", self.html)

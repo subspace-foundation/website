@@ -1828,3 +1828,6 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 .prow h3 .tag { font: 600 11px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--signal);
   border: 1px solid currentColor; border-radius: 4px; padding: 3px 5px; white-space: nowrap; opacity: .85; }
 .api2-note { font-size: 14px; color: var(--faint); margin: -20px 0 28px; }
+
+/* the game pass page: one button per pilot name */
+.pass-names { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
