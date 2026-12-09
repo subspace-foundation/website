@@ -30,7 +30,7 @@ classic_tiles = "assets/classic/graphics/tiles.bm2"
 [[pack_source]]
 name = "oss-client shipped packs"
 repo = "https://github.com/subspace-foundation/oss-client"
-rev = "e7b03b1532be57b3c9b1d7997675648e85bb6056"
+rev = "739cdeb6adce70fff521b5fc297e5c546241fd58"
 path = "packs"
 packs = ["voice-menu"]
 readme = "packs/README.md"
