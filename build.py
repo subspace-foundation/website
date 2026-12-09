@@ -313,8 +313,14 @@ def collect_packs(sources: list[dict], local: Path | None, cache: Path) -> list[
         if not zips:
             raise PackError(f"source {src['name']!r}: no pack zips in {src['path']}")
         blurbs = {}
-        if src.get("readme") and (base / src["readme"]).exists():
-            blurbs = readme_blurbs((base / src["readme"]).read_text("utf-8"))
+        # A source that names its packs (as the real ones do) must describe each in its README; one that
+        # lists a whole folder only warns.
+        strict = "packs" in src
+        if src.get("readme"):
+            if (base / src["readme"]).is_file():
+                blurbs = readme_blurbs((base / src["readme"]).read_text("utf-8"))
+            elif strict:
+                raise PackError(f"source {src['name']!r}: no {src['readme']} at its rev")
         for z in zips:
             p = read_pack(z)
             if p.pack_id in RESERVED_IDS:
@@ -323,7 +329,10 @@ def collect_packs(sources: list[dict], local: Path | None, cache: Path) -> list[
                 raise PackError(f"{p.pack_id} is offered twice ({seen[p.pack_id]} and {z.name})")
             seen[p.pack_id] = z.name
             about = blurbs.get(p.name, "")
-            if blurbs and not about:
+            # a pack with no bullet (even in a README with none at all) would be listed with no About
+            if src.get("readme") and not about:
+                if strict:
+                    raise PackError(f"{src['readme']} has no \"- **{p.name}**: ...\" bullet for {z.name}")
                 print(f"warning: {src['readme']} has no bullet for {p.name!r}", file=sys.stderr)
             p.about = about[:1].upper() + about[1:]
             p.source_name = src["name"]
@@ -391,7 +400,7 @@ PREVIEWS = {
     "example.big-ship": "ship",
     "example.chimes": "wave",
     "example.kill-streak": "streak",
-    "example.voice-menu": "menu",
+    "foundation.voice-menu": "menu",
     "example.zone-commands": "cmds",
 }
 
@@ -419,7 +428,7 @@ API2_NOTE = "A Pack API 2 demo: it needs the current SubSpace Foundation Client.
 # with the client's font and panel, timed as the script times it. Lists show packs in FEATURED order.
 DEMOS = {
     "example.kill-streak": ("killstreak", "Drawn from the pack's script"),
-    "example.voice-menu": ("voicemenu", "Drawn from the pack's script"),
+    "foundation.voice-menu": ("voicemenu", "Drawn from the pack's script, with two of its clips"),
     "example.arena-clock": ("clock", "Drawn from the pack's script"),
     "example.big-ship": ("bigship", "The pack's own ship sheet, turning"),
     "example.lighting": ("lighting", "Drawn from the pack's look file"),
@@ -434,7 +443,7 @@ DEMOS = {
 # Home's pack menu: one short line each, a hub's label rather than the manifest's sentence.
 SHORT_LINES = {
     "example.kill-streak": "A banner and a rising tone for kills in a row",
-    "example.voice-menu": "A menu of three clips the zone plays",
+    "foundation.voice-menu": "Quick voice lines from the keyboard, with clips",
     "example.arena-clock": "Time in the arena, players in view",
     "example.big-ship": "A bigger hull in 56-pixel frames",
     "example.lighting": "Shots, bombs and ships light the walls",
@@ -450,7 +459,7 @@ SHORT_LINES = {
 # after it, by name. The Sort menu also offers Name and Smallest first.
 FEATURED = [
     "foundation.fireworks", "foundation.round-hud", "foundation.arena-board", "foundation.soundtrack",
-    "foundation.control-deck", "example.kill-streak", "example.voice-menu", "example.lighting",
+    "foundation.control-deck", "example.kill-streak", "foundation.voice-menu", "example.lighting",
     "example.big-ship", "example.arena-clock", "example.chimes",
 ]
 
@@ -467,16 +476,28 @@ def short_line(p: Pack) -> str:
 
 
 SOUND_FILE = re.compile(r"^sounds/([A-Za-z0-9_-]{1,64}\.(?:wav|ogg))$")
+# Clips in a subfolder that a demo plays (the rest stay in the zip): copied next to the page by
+# their own name. Voice Menu's demo says "Hi!" (V G H) and "Defend the base!" (V D B).
+DEMO_CLIPS = {"foundation.voice-menu": ["sounds/voice1/gh.wav", "sounds/voice1/db.wav"]}
 
 
-def sound_urls(p: Pack) -> dict[str, str]:
-    """The pack's sounds, copied next to its page so its demo can play them: name -> URL."""
+def demo_sounds(p: Pack) -> dict[str, str]:
+    """The sounds copied next to the pack's page: file name -> path in the pack."""
     out = {}
     for path in p.sounds:
         m = SOUND_FILE.match(path)
         if m:
-            out[m.group(1).rsplit(".", 1)[0]] = f"{pack_url(p)}sounds/{m.group(1)}"
+            out[m.group(1)] = path
+    for path in DEMO_CLIPS.get(p.pack_id, []):
+        name = path.rsplit("/", 1)[-1]
+        if path in p.sounds and SOUND_FILE.match(f"sounds/{name}"):
+            out.setdefault(name, path)
     return out
+
+
+def sound_urls(p: Pack) -> dict[str, str]:
+    """The pack's sounds, copied next to its page so its demo can play them: name -> URL."""
+    return {name.rsplit(".", 1)[0]: f"{pack_url(p)}sounds/{name}" for name in demo_sounds(p)}
 
 
 def stage_caption(p: Pack) -> str:
@@ -697,11 +718,14 @@ def demo_side(p: Pack) -> str:
         )) + sound_key()
     if scene == "voicemenu":
         return (head.replace("How it plays", "Keys") + steps_list((
-            ("F8", "Opens the menu", "F3 if it is free; F3 fires rockets by default"),
-            ("1", "Clip 1", "The zone plays it for the arena"),
-            ("3", "Clip 3", "A click on a row works too"),
-            ("F8", "Closes it", ""),
-        )) + '<p class="cap">Needs a zone running the <code>voice</code> module.</p>' + sound_key())
+            ("V", "Opens the menu", "When the chat line is empty"),
+            ("G", "Global", "Lines everyone hears"),
+            ("H", "“Hi!”", "Sent as your own chat; pack holders hear the clip"),
+            ("V", "Opens it again", ""),
+            ("D", "Defend", "Lines your team hears"),
+            ("B", "“Defend the base!”", "To your team"),
+        )) + '<p class="cap">Needs a zone running the <code>voice</code> module. Voice generated with ElevenLabs.</p>'
+            + sound_key())
     if scene == "clock":
         return head + facts_list((
             ("Title", "The arena’s name"),
@@ -1159,13 +1183,11 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         with zipfile.ZipFile(z) as zf:  # every file was hash-checked with the rest of the pack
             if sheet_url(p):
                 (out / sheet_url(p).lstrip("/")).write_bytes(zf.read(sheet_asset(p)))
-            sounds = sound_urls(p)
+            sounds = demo_sounds(p)
             if sounds:
                 (out / "packs" / p.pack_id / "sounds").mkdir()
-                for path in p.sounds:
-                    m = SOUND_FILE.match(path)
-                    if m:
-                        (out / "packs" / p.pack_id / "sounds" / m.group(1)).write_bytes(zf.read(path))
+                for name, path in sounds.items():
+                    (out / "packs" / p.pack_id / "sounds" / name).write_bytes(zf.read(path))
     (out / "packs" / "packs.json").write_text(
         json.dumps({"packs": [p.to_json() for p in packs]}, indent=2) + "\n", "utf-8")
     check_links(out)

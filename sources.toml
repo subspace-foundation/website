@@ -7,11 +7,12 @@ name = "oss-client packs"
 repo = "https://github.com/subspace-foundation/oss-client"
 rev = "86556fcabbcb35e2cd696f3d18db92e184dfe57c"
 path = "examples"
-# Optional: list only these zips (by file name without .zip). The first six are the
-# packs Wormhole serves (its deploy record, packs_commit d37cdb3; their zips are the
+# Optional: list only these zips (by file name without .zip). The first five are
+# examples Wormhole serves (its deploy record, packs_commit d37cdb3; their zips are the
 # same at the rev above); the last five are the Pack API 2 demos. The folder's other
-# zips are examples only. A name here with no zip stops the build.
-packs = ["arena-clock", "big-ship", "chimes", "kill-streak", "lighting", "voice-menu",
+# zips are examples only, among them the three-clip voice-menu: the Voice Menu listed
+# is the full one from packs/, below. A name here with no zip stops the build.
+packs = ["arena-clock", "big-ship", "chimes", "kill-streak", "lighting",
          "control-deck", "arena-board", "fireworks", "soundtrack", "round-hud"]
 # Optional: a README whose "- **Pack name**: text" bullets describe each pack.
 readme = "examples/README.md"
@@ -22,6 +23,17 @@ luals = "crates/oss-pack/luals"
 # Optional: Continuum's classic tileset, which the map editor shows for maps without their own.
 # Not this project's work (see that folder's README); the build copies it, it is not kept here.
 classic_tiles = "assets/classic/graphics/tiles.bm2"
+
+# The packs oss-client ships ready for zones (packs/), apart from its examples. Wormhole
+# serves its Voice Menu, foundation.voice-menu. Each pack named here needs a bullet in the
+# README, or the build stops.
+[[pack_source]]
+name = "oss-client shipped packs"
+repo = "https://github.com/subspace-foundation/oss-client"
+rev = "739cdeb6adce70fff521b5fc297e5c546241fd58"
+path = "packs"
+packs = ["voice-menu"]
+readme = "packs/README.md"
 
 # The oss-client revision CI builds oss-pack from, to check the creator's packs and run the pack
 # designer's runtime. Apart from the pack list above so the two can move separately: this one
