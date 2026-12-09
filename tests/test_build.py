@@ -194,12 +194,20 @@ class Build(unittest.TestCase):
         self.assertTrue((self.out / "static/art/wormhole.png").is_file())
         self.assertIn("graphics belong to their authors", home)
 
-    def test_create_page_links_the_arena_tools(self):
-        # The arena editor and its game-mode creator are served on the same domain: Create leads to them.
+    def test_create_page_lists_the_tools_as_equals(self):
+        # Four creator tools of equal weight, titles only; the pack creator is one of them, below the row.
         self.run_build()
         create = (self.out / "create/index.html").read_text()
-        for href in ("/create/map/", "/arena/me#overview", "/arena/me#gamemode"):
-            self.assertEqual(create.count(f'href="{href}"'), 1, href)
+        at = create.index('class="board create-tools"')
+        row = create[at:create.index("</nav>", at)]
+        for href, title in (("#pack", "Pack creator"), ("/create/map/", "Map editor"),
+                            ("/arena/me#overview", "Arena editor"), ("/arena/me#gamemode", "Game mode creator")):
+            self.assertIn(f'<a href="{href}"><b>{title}</b>', row, title)
+        self.assertNotIn("<small>", row)
+        self.assertEqual(row.count("Sign in</span>"), 2)
+        self.assertIn('<h1 class="h1">Create</h1>', create)
+        self.assertIn('id="pack"', create)
+        self.assertLess(at + len(row), create.index("<h2 class=\"h2\">Pack creator</h2>"))
         self.assertIn("Packs, maps, arenas and game modes", (self.out / "index.html").read_text())
 
     def test_wormhole_links_only_packs_listed_here(self):
