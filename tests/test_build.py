@@ -605,6 +605,28 @@ class Build(unittest.TestCase):
         self.run_build()
         self.assertFalse((self.out / "stale.txt").exists())
 
+    def test_a_named_pack_with_no_readme_bullet_stops_the_build(self):
+        # the pinned packs/README.md had headings but no bullets at all: the page would have had no About
+        self.sources.write_text(SOURCE_TOML + 'packs = ["hello"]\n')
+        (self.src / "examples/README.md").write_text("# Packs\n\n## hello (`test.hello`)\n\nSays hello.\n")
+        with self.assertRaisesRegex(build.PackError, r'has no "- \*\*Hello .*\*\*: \.\.\." bullet for hello.zip'):
+            self.run_build()
+        (self.src / "examples/README.md").write_text("- **Other**: not this one.\n")
+        with self.assertRaisesRegex(build.PackError, "bullet for hello.zip"):
+            self.run_build()
+        (self.src / "examples/README.md").unlink()
+        with self.assertRaisesRegex(build.PackError, "no examples/README.md at its rev"):
+            self.run_build()
+
+    def test_a_folder_source_only_warns_for_a_pack_with_no_bullet(self):
+        import contextlib, io
+        (self.src / "examples/README.md").write_text("# Packs\n\nNo bullets here.\n")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            packs = self.run_build()
+        self.assertEqual([p.pack_id for p in packs], ["test.hello"])
+        self.assertIn("has no bullet for", err.getvalue())
+
     def test_duplicate_pack_id_stops_build(self):
         make_zip(self.src / "examples/again.zip", {})
         with self.assertRaisesRegex(build.PackError, "offered twice"):

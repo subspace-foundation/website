@@ -313,8 +313,14 @@ def collect_packs(sources: list[dict], local: Path | None, cache: Path) -> list[
         if not zips:
             raise PackError(f"source {src['name']!r}: no pack zips in {src['path']}")
         blurbs = {}
-        if src.get("readme") and (base / src["readme"]).exists():
-            blurbs = readme_blurbs((base / src["readme"]).read_text("utf-8"))
+        # A source that names its packs (as the real ones do) must describe each in its README; one that
+        # lists a whole folder only warns.
+        strict = "packs" in src
+        if src.get("readme"):
+            if (base / src["readme"]).is_file():
+                blurbs = readme_blurbs((base / src["readme"]).read_text("utf-8"))
+            elif strict:
+                raise PackError(f"source {src['name']!r}: no {src['readme']} at its rev")
         for z in zips:
             p = read_pack(z)
             if p.pack_id in RESERVED_IDS:
@@ -323,7 +329,10 @@ def collect_packs(sources: list[dict], local: Path | None, cache: Path) -> list[
                 raise PackError(f"{p.pack_id} is offered twice ({seen[p.pack_id]} and {z.name})")
             seen[p.pack_id] = z.name
             about = blurbs.get(p.name, "")
-            if blurbs and not about:
+            # a pack with no bullet (even in a README with none at all) would be listed with no About
+            if src.get("readme") and not about:
+                if strict:
+                    raise PackError(f"{src['readme']} has no \"- **{p.name}**: ...\" bullet for {z.name}")
                 print(f"warning: {src['readme']} has no bullet for {p.name!r}", file=sys.stderr)
             p.about = about[:1].upper() + about[1:]
             p.source_name = src["name"]
