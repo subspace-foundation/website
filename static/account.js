@@ -14,7 +14,7 @@ export const RULES = Object.freeze({
 export const HINT_KEY = "foundation.pilot";
 export const PATHS = Object.freeze({
   signUp: "/sign-up/", confirm: "/sign-up/confirm/", signIn: "/sign-in/",
-  forgot: "/sign-in/forgot/", reset: "/sign-in/reset/", settings: "/settings/",
+  forgot: "/sign-in/forgot/", reset: "/sign-in/reset/", settings: "/settings/", pass: "/sign-in/pass/",
 });
 
 /* ------------------------------------------------------------------ the API */
@@ -155,6 +155,38 @@ export function takeReturn(store = safeStore(), now = Date.now()) {
   return checkReturn(kept.url);
 }
 
+/** The zone pages a game pass may go to, by host: a pass is a working login, so it only ever goes to
+    a page the Foundation runs a zone's game on, never to any subdomain (one with a hole in it, or a
+    name left pointing somewhere else, would collect them). Add a zone's host here when it gets one. */
+export const PASS_HOSTS = Object.freeze(["wormhole.subspacefoundation.com"]);
+/** The zone page a game pass goes back to, from "?return=": the rule above, and a host on PASS_HOSTS,
+    with any fragment dropped. "" for anything else. */
+export function passReturn(search) {
+  const back = safeReturn(search);
+  if (!back) return "";
+  const u = new URL(back);
+  if (!PASS_HOSTS.includes(u.hostname.toLowerCase())) return "";
+  u.hash = "";
+  return u.href;
+}
+/** Where a game pass goes: the zone page, with the pass in the fragment (#name=…&pass=…&exp=…).
+    A fragment never reaches a server, nor a Referer; the zone page clears it from the address at once. */
+export function passTarget(back, pass) {
+  const u = new URL(back);
+  u.hash = new URLSearchParams({ name: pass.name, pass: pass.pass, exp: String(pass.expires_at) }).toString();
+  return u.href;
+}
+/** The header's Sign in, from the page `here` (a URL): back to that page after signing in, except
+    from the account pages themselves (they go to the account page, as before). */
+export function signInHref(here) {
+  let u;
+  try { u = new URL(here); } catch { return PATHS.signIn; }
+  const own = ["/sign-in/", "/sign-up/", "/settings/", "/zones/"].some((p) => u.pathname.startsWith(p));
+  u.hash = "";
+  if (own || !safeReturn(`?return=${encodeURIComponent(u.href)}`)) return PATHS.signIn;
+  return `${PATHS.signIn}?return=${encodeURIComponent(u.href)}`;
+}
+
 /** Checks the browser can make before asking the service; the service checks again. */
 export function checkName(name) {
   const n = name.length;
@@ -195,7 +227,7 @@ export function labelKey(doc, name, signedIn = Boolean(name)) {
   const key = doc && doc.querySelector ? doc.querySelector(".acct-key") : null;
   if (!key) return;
   key.textContent = signedIn ? name || "Account" : "Sign in";
-  key.setAttribute("href", signedIn ? PATHS.settings : PATHS.signIn);
+  key.setAttribute("href", signedIn ? PATHS.settings : signInHref(doc.location ? doc.location.href : ""));
   if (signedIn) key.setAttribute("aria-label", `Your account${name ? `: ${name}` : ""}`);
   else key.removeAttribute("aria-label");
 }
@@ -390,6 +422,67 @@ export function mount(doc = document, env = {}) {
           say(state, messageFor(r) + (r.error?.code === "invalid_token" ? " Send a new one below." : ""));
           show($("#confirm-again"), true);
         }
+      })();
+    }
+  }
+
+  if (page === "pass") {
+    // A game pass for a zone's browser game: signed in (or sent to sign in, and back here), pick a
+    // pilot name if there are several, then back to the zone with the pass. The pass is never shown,
+    // stored or logged; this page leaves history (replace) so Back from the zone does not come here.
+    const zone = passReturn(loc.search);
+    const state = $("#pass-state");
+    const list = $("#pass-names");
+    const leave = (url) => (loc.replace ? loc.replace(url) : loc.assign(url));
+    const backLink = $("[data-back]");
+    if (!zone) {
+      show($("#pass-noreturn"), true);
+    } else {
+      if (backLink) backLink.setAttribute("href", zone);
+      show($("#pass-back"), true);
+      const here = new URL(`${PATHS.pass}?return=${encodeURIComponent(zone)}`, loc.href).href;
+      const toSignIn = () => leave(`${PATHS.signIn}?return=${encodeURIComponent(here)}`);
+      const buttons = () => (list ? Array.from(list.querySelectorAll("button")) : []);
+      const fly = async (name) => {
+        say(state, `Getting a pass for ${name}…`, "info");
+        buttons().forEach((b) => { b.disabled = true; });
+        const r = await call("/api/me/game-pass", { method: "POST", body: { name } });
+        if (r.ok && r.data && typeof r.data.pass === "string") return leave(passTarget(zone, r.data));
+        buttons().forEach((b) => { b.disabled = false; });
+        if (r.error && r.error.code === "not_signed_in") return toSignIn();
+        if (r.error && r.error.code === "email_not_verified") {
+          say(state, "Confirm your email address first: use the link we sent, then come back here.");
+        } else {
+          say(state, messageFor(r));
+        }
+        if (state && state.focus) state.focus();
+      };
+      (async () => {
+        say(state, "Checking who is signed in…", "info");
+        const r = await call("/api/me");
+        if (r.status === 401) {
+          forgetPilot(store, doc);
+          return toSignIn();
+        }
+        if (!(r.ok && r.data && Array.isArray(r.data.names))) return say(state, messageFor(r));
+        rememberPilot(r.data, store, doc);
+        const names = r.data.names.map((n) => n && n.name).filter((n) => typeof n === "string" && n);
+        if (!names.length) { say(state, ""); return show($("#pass-noname"), true); }
+        if (names.length === 1) return fly(names[0]);
+        say(state, "");
+        if (list) {
+          for (const name of names) {
+            const li = doc.createElement("li");
+            const b = doc.createElement("button");
+            b.type = "button";
+            b.className = "btn btn-primary";
+            b.textContent = name;
+            b.addEventListener("click", () => fly(name));
+            li.append(b);
+            list.append(li);
+          }
+        }
+        show($("#pass-pick"), true);
       })();
     }
   }
