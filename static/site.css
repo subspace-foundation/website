@@ -1772,6 +1772,8 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 .board a:hover { background: var(--surface); }
 .board b { font: 700 17px/1.2 var(--display); }
 .board small { display: block; margin-top: 4px; color: var(--muted); font-size: 14px; }
+.create-tools { padding-top: 0; margin-bottom: 40px; }
+.create-tools ul { grid-template-columns: repeat(3, 1fr); }
 .pk-demo { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 28px; align-items: start; margin: 8px 0 40px; }
 .pk-side .h2 { margin-bottom: 0; }
 .timing, .keysteps { list-style: none; margin: 14px 0 16px; padding: 0; font-size: 15px; }

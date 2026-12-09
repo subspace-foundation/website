@@ -1071,11 +1071,18 @@ def render(template: str, title: str, active: str, body: str, home: bool = False
                            header_class=" over" if home else "", main_class="" if home else ' class="page"')
 
 
+# Paths the Hub links to but does not build: the zone site that shares the Hub's domain serves them
+# (the arena editor and its game-mode creator). Everything else on the domain the Hub owns.
+ZONE_SITE_PATHS = ("/arena/",)
+
+
 def check_links(out: Path) -> None:
-    """Every local href/src in the built pages must exist."""
+    """Every local href/src in the built pages must exist, except the zone site's (ZONE_SITE_PATHS)."""
     bad = []
     for page in out.rglob("*.html"):
         for ref in re.findall(r'(?:href|src)="(/[^"#?]*)', page.read_text("utf-8")):
+            if ref.startswith(ZONE_SITE_PATHS):
+                continue
             target = out / ref.lstrip("/")
             if ref.endswith("/"):
                 target = target / "index.html"
