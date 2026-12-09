@@ -590,19 +590,40 @@
         ui.text(Math.floor((GW - s.length * 8) / 2), 106, s);
       },
     },
-    // example.voice-menu: a key (F3, or F8, F9, F10 if F3 is taken) opens ui.panel(20, 80, 240, 120,
-    // {title = 'Voice'}) with three ui.button rows; a digit or a click asks the zone to play that clip.
-    voicemenu: {
-      length: 7.4, still: 1.6, crop: [0, 50, 400, 225], narrow: [8, 66, 264, 148.5],
-      events: [{ t: 0.6, key: "F8", text: "F8: open" }, { t: 2.2, key: "1", clip: "clip1", text: "1: clip 1 plays" },
-        { t: 3.9, key: "3", clip: "clip3", text: "3: clip 3 plays" }, { t: 5.8, key: "F8", text: "F8: close" }],
-      draw(ui, ctx, t) {
-        space(ctx, t, [3, 1]);
-        if (t < 0.6 || t >= 5.8) return;
-        ui.panel(20, 80, 240, 120, { title: "Voice" });
-        for (let i = 1; i <= 3; i++) ui.button(28, 88 + i * 28, 200, 24, i + "  clip " + i);
-      },
-    },
+    // foundation.voice-menu: V (the chat line empty) opens a box at the left, above the chat log
+    // (x 8, its foot 120 above the screen's): a yellow head with the keys so far and who hears this
+    // level, then sub-menus ("C  Compliment >"), then lines, 12 px a row. A line's letter closes it
+    // and sends the line as the player's own chat; pack holders hear its clip.
+    voicemenu: (() => {
+      const ROOT = [["yellow", "V"], ...[["G", "Global"], ["A", "Attack"], ["D", "Defend"], ["F", "Flag"],
+        ["B", "Base"], ["N", "Need"], ["T", "Target"], ["W", "Warn"], ["M", "Move"], ["S", "Self"],
+        ["C", "Command"], ["P", "Ball"], ["V", "Very quick"]].map(([k, l]) => ["white", k + "  " + l + " >"])];
+      const G = [["yellow", "V G  (everyone)"], ...["C  Compliment >", "R  Respond >", "T  Taunt >", "Y  Yes",
+        "N  No", "H  Hi", "B  Bye", "O  Oops", "Q  Quiet!", "W  Woohoo!"].map((r) => ["white", r])];
+      const D = [["yellow", "V D  (team)"], ...["B  Defend the base!", "F  Defend our flags!",
+        "C  Cover the carrier!", "M  Cover me!"].map((r) => ["white", r])];
+      const box = (ui, rows) => {
+        const w = Math.max(...rows.map((r) => r[1].length)) * 8 + 8, h = rows.length * 12 + 4;
+        const top = Math.max(4, GH - 120 - h);
+        ui.panel(8, top, w, h);
+        rows.forEach(([c, r], i) => ui.text(12, top + 2 + i * 12, r, { color: c }));
+      };
+      return {
+        length: 10.4, still: 2.2, crop: [0, 40, 400, 225], narrow: [0, 68, 352, 198],
+        events: [{ t: 0.6, key: "V", text: "V" }, { t: 1.8, key: "G", text: "G" },
+          { t: 3, key: "H", clip: "gh", text: "H" }, { t: 5.2, key: "V", text: "V" },
+          { t: 6.4, key: "D", text: "D" }, { t: 7.6, key: "B", clip: "db", text: "B" }],
+        draw(ui, ctx, t) {
+          space(ctx, t, [3, 1]);
+          if (t >= 0.6 && t < 1.8 || t >= 5.2 && t < 6.4) box(ui, ROOT);
+          else if (t >= 1.8 && t < 3) box(ui, G);
+          else if (t >= 6.4 && t < 7.6) box(ui, D);
+          // the line, as the player's own chat: public in blue, team in yellow
+          if (t >= 3 && t < 9.8) ui.text(12, GH - 116, "Pilot> Hi!", { color: "blue" });
+          if (t >= 7.6) ui.text(12, GH - 104, "Pilot> Defend the base!", { color: "yellow" });
+        },
+      };
+    })(),
     // example.arena-clock: a 150x52 panel, centred, 36 down, titled with the arena's name; one line
     // counts the time here, one the other players in view.
     clock: {

@@ -289,21 +289,40 @@ class Build(unittest.TestCase):
         self.assertNotIn("A sketch drawn in the page", page)
         self.assertIn('src="/static/shots/kill-streak-thumb.jpg"', (self.out / "packs/index.html").read_text())
 
-    def test_voice_menu_shows_its_own_three_clips(self):
-        # the recording showed the client's full lettered menu, not this pack: its demo draws the pack
-        self.assertNotIn("example.voice-menu", build.SHOTS)
-        self.assertFalse((build.ROOT / "static/shots/voice-menu.jpg").exists())
-        wav = b"RIFF0000WAVE"
-        files = {f"sounds/clip{i}.wav": wav for i in (1, 2, 3)}
+    def test_voice_menu_lists_the_full_pack_with_its_demo_clips(self):
+        # the shipped pack (packs/), its clips in sounds/voice1/: only the two its demo plays are
+        # copied next to its page, and its About comes from that folder's README bullet
+        self.assertNotIn("foundation.voice-menu", build.SHOTS)
+        wav = {c: b"RIFF0000WAVE" + c.encode() for c in ("gh", "db", "gy")}
+        files = {f"sounds/voice1/{c}.wav": b for c, b in wav.items()}
+        files["assets/voice/phrases.txt"] = b"voice\t1\tVet Pilot\n"
         man = manifest({k: hashlib.sha256(v).hexdigest() for k, v in files.items()},
-                       pack_id='"example.voice-menu"', name='"Voice Menu"')
-        make_zip(self.src / "examples/voice.zip", files, man=man)
-        self.run_build()
-        page = (self.out / "packs/example.voice-menu/index.html").read_text()
+                       pack_id='"foundation.voice-menu"', name='"Voice Menu"')
+        (self.src / "packs").mkdir()
+        make_zip(self.src / "packs/voice-menu.zip", files, man=man)
+        (self.src / "packs/README.md").write_text(
+            "- **Voice Menu**: quick voice lines.\n  Voice generated with ElevenLabs.\n")
+        self.sources.write_text(SOURCE_TOML + SOURCE_TOML.replace('"fixture"', '"shipped"')
+                                .replace('"examples"', '"packs"').replace("examples/README", "packs/README"))
+        packs = self.run_build()
+        self.assertEqual(sorted(p.pack_id for p in packs), ["foundation.voice-menu", "test.hello"])
+        page = (self.out / "packs/foundation.voice-menu/index.html").read_text()
         self.assertIn('data-demo="voicemenu"', page)
         self.assertIn('<ol class="keysteps">', page)
-        self.assertEqual((self.out / "packs/example.voice-menu/sounds/clip2.wav").read_bytes(), wav)
-        self.assertIn("/packs/example.voice-menu/sounds/clip1.wav", page)
+        self.assertIn("Voice generated with ElevenLabs.", page)
+        sounds = self.out / "packs/foundation.voice-menu/sounds"
+        self.assertEqual(sorted(f.name for f in sounds.iterdir()), ["db.wav", "gh.wav"])
+        self.assertEqual((sounds / "gh.wav").read_bytes(), wav["gh"])
+        self.assertIn("/packs/foundation.voice-menu/sounds/gh.wav", page)
+        self.assertIn("/packs/foundation.voice-menu/sounds/db.wav", page)
+
+    def test_sources_list_the_full_voice_menu_not_the_example(self):
+        srcs = build.tomllib.loads((build.ROOT / "sources.toml").read_text())["pack_source"]
+        self.assertNotIn("voice-menu", next(s for s in srcs if s["path"] == "examples")["packs"])
+        shipped = next(s for s in srcs if s["path"] == "packs")
+        self.assertEqual((shipped["packs"], shipped["readme"]), (["voice-menu"], "packs/README.md"))
+        self.assertNotIn("example.voice-menu", {**build.DEMOS, **build.PREVIEWS, **build.SHORT_LINES})
+        self.assertIn("foundation.voice-menu", build.FEATURED)
 
     def test_source_lists_only_the_packs_it_names(self):
         make_zip(self.src / "examples/other.zip", {}, man=manifest({}, pack_id='"test.other"', name='"Other"'))
@@ -318,11 +337,14 @@ class Build(unittest.TestCase):
             self.run_build()
 
     def test_real_sources_list_what_wormhole_serves_and_the_api2_demos(self):
-        # sources.toml lists the packs on Wormhole's featured band and the Pack API 2 demos, no more.
+        # sources.toml lists the packs on Wormhole's featured band and the Pack API 2 demos, no more
+        # (from every source: the examples, and the full Voice Menu from oss-client's packs/).
         import tomllib
-        src = tomllib.loads((build.ROOT / "sources.toml").read_text())["pack_source"][0]
-        self.assertEqual(sorted(src["packs"]), sorted(build.WORMHOLE_PACKS + build.API2_DEMOS))
-        self.assertRegex(src["rev"], r"^[0-9a-f]{40}$")
+        srcs = tomllib.loads((build.ROOT / "sources.toml").read_text())["pack_source"]
+        listed = [p for src in srcs for p in src["packs"]]
+        self.assertEqual(sorted(listed), sorted(build.WORMHOLE_PACKS + build.API2_DEMOS))
+        for src in srcs:
+            self.assertRegex(src["rev"], r"^[0-9a-f]{40}$")
 
     def test_api2_demo_pages_play_their_clip_on_request(self):
         man = manifest({}, pack_id='"foundation.fireworks"', name='"Fireworks"')
@@ -375,8 +397,9 @@ class Build(unittest.TestCase):
 
     def test_featured_order_covers_every_listed_pack(self):
         import tomllib
-        src = tomllib.loads((build.ROOT / "sources.toml").read_text())["pack_source"][0]
-        self.assertEqual(sorted(i.split(".", 1)[1] for i in build.FEATURED), sorted(src["packs"]))
+        srcs = tomllib.loads((build.ROOT / "sources.toml").read_text())["pack_source"]
+        listed = [p for src in srcs for p in src["packs"]]
+        self.assertEqual(sorted(i.split(".", 1)[1] for i in build.FEATURED), sorted(listed))
         self.assertEqual(len(set(build.FEATURED)), len(build.FEATURED))
         self.assertEqual(build.FEATURED[:5], [f"foundation.{s}" for s in
                                               ("fireworks", "round-hud", "arena-board", "soundtrack", "control-deck")])
