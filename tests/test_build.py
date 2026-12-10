@@ -195,20 +195,85 @@ class Build(unittest.TestCase):
         self.assertIn("graphics belong to their authors", home)
 
     def test_create_page_lists_the_tools_as_equals(self):
-        # Four creator tools of equal weight, titles only; the pack creator is one of them, below the row.
+        # The zone-neutral creator tools, titles only; the pack creator is one of them, below the row.
+        # The arena tools are the picker's: no /arena/me tile sits under the generic tools.
         self.run_build()
         create = (self.out / "create/index.html").read_text()
         at = create.index('class="board create-tools"')
         row = create[at:create.index("</nav>", at)]
-        for href, title in (("#pack", "Pack creator"), ("/create/map/", "Map editor"),
-                            ("/arena/me#overview", "Arena editor"), ("/arena/me#gamemode", "Game mode creator")):
+        for href, title in (("#pack", "Pack creator"), ("/create/map/", "Map editor")):
             self.assertIn(f'<a href="{href}"><b>{title}</b>', row, title)
+        self.assertNotIn("/arena/me", row)
         self.assertNotIn("<small>", row)
-        self.assertEqual(row.count("Sign in</span>"), 2)
+        self.assertNotIn("Sign in</span>", row)
         self.assertIn('<h1 class="h1">Create</h1>', create)
         self.assertIn('id="pack"', create)
         self.assertLess(at + len(row), create.index("<h2 class=\"h2\">Pack creator</h2>"))
         self.assertIn("Packs, maps, arenas and game modes", (self.out / "index.html").read_text())
+
+    def test_create_build_an_arena_picks_the_zone(self):
+        # "Build an arena" sits near the top, above the tools and the pack creator, and offers each zone
+        # with one plain line of what you can do there.
+        self.run_build()
+        create = (self.out / "create/index.html").read_text()
+        at = create.index('id="build-arena"')
+        sec = create[at:create.index("</section>", at)]
+        self.assertLess(create.index('<h1 class="h1">Create</h1>'), at)
+        self.assertLess(at, create.index('class="board create-tools"'))
+        self.assertLess(at, create.index('id="pack"'))
+        self.assertIn(">Build an arena</h2>", sec)
+        choices = re.findall(r'<a class="zone-choice-link" href="([^"]+)" data-zone="(\w+)">(.*?)</a>', sec, re.S)
+        self.assertEqual([(h, z) for h, z, _ in choices],
+                         [("/zones/#zone-name=Wormhole&amp;tab=owned", "wormhole"), ("/arena/me#overview", "dare")])
+        wormhole, dare = choices[0][2], choices[1][2]
+        self.assertIn("signed feature catalogue", wormhole)
+        self.assertIn("own game-mode creator", dare)
+        for _, _, body in choices:
+            self.assertEqual(body.count('class="zone-choice-what"'), 1)
+        self.assertIn(f'href="{build.WORMHOLE_PAGE}">About Wormhole</a>', sec)
+        self.assertEqual(sec.count("Sign in</span>"), 1)
+        # Only the picker names zones: the rest of the page stays zone-neutral.
+        rest = create[:at] + create[create.index("</section>", at):]
+        for zone in ("Wormhole", "Dare"):
+            self.assertNotIn(zone, rest)
+
+    def test_picker_asks_my_zones_for_wormhole_by_name(self):
+        # The zone id lives only in the site service, so the link names the zone and My zones finds it.
+        self.run_build()
+        create = (self.out / "create/index.html").read_text()
+        self.assertIn('href="/zones/#zone-name=Wormhole&amp;tab=owned" data-zone="wormhole"', create)
+        page = (self.out / "zones/wormhole/index.html").read_text()
+        self.assertIn('href="/zones/#zone-name=Wormhole&amp;tab=owned">Build an arena here</a>', page)
+        self.assertEqual((build.ROOT / "build.py").read_text().count('"Wormhole"'), 1, "one constant")
+
+    def test_wormhole_page(self):
+        # What the zone is, its open arenas, its rules for arenas, and how to join.
+        self.run_build()
+        page = (self.out / "zones/wormhole/index.html").read_text()
+        self.assertIn("<title>Wormhole · Foundation</title>", page)
+        self.assertIn('class="wormhole-logo zone-logo"', page)
+        self.assertIn("The Foundation's open zone", page)
+        # its open arenas: the arena directory, filtered to the zone, read in the browser
+        self.assertIn('data-zone-page data-zone-name="Wormhole"', page)
+        self.assertIn('id="zp-list"', page)
+        self.assertIn('import("/static/zone-page.js")', (self.out / "static/site.js").read_text())
+        self.assertIn('href="/arenas/">Arena directory', page)
+        self.assertTrue((self.out / "static/zone-page.js").is_file())
+        # the rules and limits
+        for rule in ("One arena per player.", "Approved automatically.", "Staff can suspend."):
+            self.assertIn(f"<b>{rule}</b>", page)
+        # how to join: in the browser, or download a client and connect to the address
+        self.assertGreaterEqual(page.count(f'href="{build.WORMHOLE_URL}"'), 2)
+        self.assertIn('href="/download/">Download</a>', page)
+        self.assertIn(f'data-copy="wormhole.subspacefoundation.com:{build.WORMHOLE_PORT}"', page)
+        # Not an account page: the Sign in key is not marked as the current page here.
+        self.assertNotIn('acct-key" href="/sign-in/" aria-current', page)
+
+    def test_home_links_the_featured_zone_to_its_page(self):
+        self.run_build()
+        home = (self.out / "index.html").read_text()
+        self.assertEqual(home.count(f'href="{build.WORMHOLE_PAGE}"'), 1)
+        self.assertIn(f'<a class="arrow-link" href="{build.WORMHOLE_PAGE}">About Wormhole', home)
 
     def test_wormhole_links_only_packs_listed_here(self):
         old = build.WORMHOLE_PACKS

@@ -32,6 +32,8 @@ OWNER_OPS = {"arena_content", "set_arena_settings", "set_arena_map", "add_arena_
 API = {
     ("POST", "/api/me/link-codes"), ("GET", "/api/me/zones"), ("DELETE", "/api/me/zones/{}"),
     ("POST", "/api/me/zones/{}/ops"), ("DELETE", "/api/me/bindings/{}"),
+    # The public arena directory, for the names of zones with open arenas (#zone-name=).
+    ("GET", "/api/arenas?limit=100"),
 }
 # The arena ops of zone-link 0.3.0 the Owned arenas tab asks for (site-service docs/api.md, "Arenas").
 ARENA_OPS = {"request_arena", "arena_status", "list_my_arenas", "arena_log", "approve_arena",

@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from string import Template
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from tools import luals_api
@@ -44,6 +44,13 @@ ORG = "https://github.com/subspace-foundation"
 # Featured on home as a zone built from packs. It gets its own domain later: change it here.
 WORMHOLE_URL = "https://wormhole.subspacefoundation.com/"
 WORMHOLE_PORT = 5400  # where desktop clients connect, on the same host
+# The name Wormhole gives itself in zone_info. Its zone id lives only in the site service's database,
+# so pages find the zone by this name when they run: My zones (#zone-name=) among your zones, and
+# Wormhole's page among the arena directory's entries.
+WORMHOLE_NAME = "Wormhole"
+WORMHOLE_PAGE = "/zones/wormhole/"
+# The Dare zone's own arena editor and game-mode creator, served by that zone on this host (/arena/*).
+DARE_ARENA_EDITOR = "/arena/me#overview"
 # The packs Wormhole serves, from its live deploy record (/play/deploy.json, read 2026-12-06).
 # A pack with a page here is linked; any other is named in plain text.
 WORMHOLE_PACKS = ["arena-clock", "chimes", "voice-menu", "big-ship", "kill-streak", "lighting"]
@@ -1786,9 +1793,52 @@ def wormhole_band(packs: list[Pack]) -> str:
         <dt>Packs</dt><dd>{", ".join(names)}</dd>
         <dt>Desktop clients</dt><dd class="hash"><code>{esc(addr).replace(".", ".<wbr>")}</code><button type="button" class="copy" data-copy="{esc(addr)}">Copy</button></dd>
       </dl>
-      <p class="guest-actions"><a class="btn btn-primary" href="{esc(WORMHOLE_URL)}">Play Wormhole <span aria-hidden="true">↗</span></a></p>
+      <p class="guest-actions"><a class="btn btn-primary" href="{esc(WORMHOLE_URL)}">Play Wormhole <span aria-hidden="true">↗</span></a><a class="arrow-link" href="{WORMHOLE_PAGE}">About Wormhole <span aria-hidden="true">→</span></a></p>
     </div>
   </div>"""
+
+
+def wormhole_owned_href() -> str:
+    """My zones, asked to open Wormhole's Owned arenas tab (zones.js finds the zone by its name, and
+    shows the zone list when none of yours has it)."""
+    return "/zones/#" + urlencode({"zone-name": WORMHOLE_NAME, "tab": "owned"})
+
+
+def build_arena_picker() -> str:
+    """Create's "Build an arena": pick the zone, and each choice says what you can do there."""
+    return f"""<section class="build-arena" id="build-arena" aria-labelledby="build-arena-h">
+  <div class="build-arena-head">
+    <h2 class="h2" id="build-arena-h">Build an arena</h2>
+    <p class="lede">An arena of your own, with your map, your settings and a game mode. Pick the zone it lives in.</p>
+  </div>
+  <ul class="zone-pick">
+    <li class="zone-choice">
+      <a class="zone-choice-link" href="{esc(wormhole_owned_href())}" data-zone="wormhole">
+        <span class="zone-choice-name">Wormhole</span>
+        <span class="zone-choice-what">Request an arena and set it up in My zones; it runs game modes from the signed feature catalogue.</span>
+        <span class="zone-choice-go">Build in Wormhole <span aria-hidden="true">→</span></span>
+      </a>
+      <a class="link zone-choice-about" href="{WORMHOLE_PAGE}">About Wormhole</a>
+    </li>
+    <li class="zone-choice">
+      <a class="zone-choice-link" href="{esc(DARE_ARENA_EDITOR)}" data-zone="dare">
+        <span class="zone-choice-name">Dare zone</span>
+        <span class="zone-choice-what">Open the zone's own arena editor; it has its own game-mode creator.</span>
+        <span class="zone-choice-go">Build in the Dare zone <span aria-hidden="true">→</span></span>
+      </a>
+      <span class="badge tool-signin">Sign in</span>
+    </li>
+  </ul>
+</section>"""
+
+
+def wormhole_page() -> dict[str, str]:
+    """The parts of Wormhole's own page (templates/wormhole.html): what it is, its open arenas, its
+    rules for arenas, and how to join."""
+    host = urlsplit(WORMHOLE_URL).hostname
+    addr = f"{host}:{WORMHOLE_PORT}"
+    return {"wormhole_url": esc(WORMHOLE_URL), "addr": esc(addr), "addr_wbr": esc(addr).replace(".", ".<wbr>"),
+            "zone_name": esc(WORMHOLE_NAME), "owned": esc(wormhole_owned_href()), "all_arenas": "/arenas/"}
 
 
 # The packs the hero recording shows at work (tools/hero/make-hero.sh has the cuts), in order.
@@ -1991,7 +2041,7 @@ def render(template: str, title: str, active: str, body: str, home: bool = False
         cur = ' aria-current="page"' if active == href or (href != "/" and active.startswith(href)) else ""
         nav.append(f'<a href="{href}"{cur}>{label}</a>')
     nav.append(f'<a class="gh" href="{ORG}">GitHub</a>')
-    on_acct = active.startswith(("/sign-in/", "/sign-up/", "/settings/", "/zones/"))
+    on_acct = active.startswith(("/sign-in/", "/sign-up/", "/settings/", "/zones/")) and active != WORMHOLE_PAGE
     cur = ' aria-current="page"' if on_acct else ""
     nav.append(f'<a class="btn btn-secondary btn-sm acct-key" href="/sign-in/"{cur}>Sign in</a>')
     page = Template((ROOT / "templates" / template).read_text("utf-8")).substitute(body=body, org=ORG, **extra)
@@ -2104,7 +2154,8 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
             render("pack.html", f"{p.name} · Packs · Foundation", pack_url(p),
                    pack_page(p, carriers.get((p.pack_id, p.version)))), "utf-8")
     (out / "create" / "index.html").write_text(
-        render("create.html", "Create a pack · Foundation", "/create/", ""), "utf-8")
+        render("create.html", "Create a pack · Foundation", "/create/", "",
+               build_arena=build_arena_picker()), "utf-8")
     # Pack creator 2, while it is built: served at /create/2/ and linked from nowhere until the
     # designer is ready, then it takes over /create/.
     (out / "create" / "2").mkdir()
@@ -2127,6 +2178,9 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
             render(f"account/{template}", f"{title} · Foundation", f"/{folder}/", "",
                    nojs=PAGE_NOJS.get(folder, ACCOUNT_NOJS)),
             "utf-8")
+    (out / WORMHOLE_PAGE.strip("/")).mkdir(parents=True, exist_ok=True)
+    (out / WORMHOLE_PAGE.strip("/") / "index.html").write_text(
+        render("wormhole.html", "Wormhole · Foundation", WORMHOLE_PAGE, "", **wormhole_page()), "utf-8")
     not_found = (ROOT / "templates" / "404.html").read_text("utf-8")
     for page, title in ADMIN_PAGES:
         (out / "settings" / page).mkdir(parents=True, exist_ok=True)
