@@ -1,0 +1,36 @@
+<link rel="stylesheet" href="/static/zones.css">
+<div class="wrap zone-page" data-zone-page data-zone-id="$zone_id" data-zone-name="$zone_name">
+<section class="page-head zone-head">
+  <h1 class="wormhole-logo zone-logo"><span class="wormhole-mark" aria-hidden="true"></span><span class="wormhole-word">Wormhole</span></h1>
+  <p class="lede">The Foundation's open zone. Pick a name and play in your browser, or connect a desktop
+  client. It runs SubSpace&nbsp;Foundation&nbsp;Server with packs from this site, and any player can
+  build an arena of their own here.</p>
+  <p class="zone-acts"><a class="btn btn-primary" href="$wormhole_url">Play in your browser <span aria-hidden="true">↗</span></a><a class="btn btn-secondary" href="$owned">Build an arena here</a></p>
+</section>
+
+<section class="set-sec zone-sec" aria-labelledby="zone-arenas-h">
+  <div class="sec-head"><h2 class="h2" id="zone-arenas-h">Open arenas</h2><a class="arrow-link" href="$all_arenas">Arena directory <span aria-hidden="true">→</span></a></div>
+  <noscript><p class="hint">The open arenas are read from the site in your browser. Turn JavaScript on to see them, or open the <a class="link" href="$all_arenas">arena directory</a>.</p></noscript>
+  <p class="formmsg" id="zp-msg" role="status"></p>
+  <ul class="ad-list" id="zp-list"></ul>
+</section>
+
+<section class="set-sec zone-sec" aria-labelledby="zone-rules-h">
+  <div class="sec-head"><h2 class="h2" id="zone-rules-h">Arenas here</h2></div>
+  <ul class="zone-rules">
+    <li><b>One arena per player.</b> Ask for it from My zones, on Wormhole's Owned arenas tab.</li>
+    <li><b>Approved automatically.</b> A request within the zone's limits opens at once; no one has to look at it first.</li>
+    <li><b>Staff can suspend.</b> An arena that breaks the zone's rules can be suspended, and the reason goes in the zone's public arena log.</li>
+    <li><b>Game modes from the catalogue.</b> An owner adds game modes from the signed <a class="link" href="/features/">feature catalogue</a>, and sets its map, settings and packs in the owner's editors.</li>
+  </ul>
+</section>
+
+<section class="set-sec zone-sec" aria-labelledby="zone-join-h">
+  <div class="sec-head"><h2 class="h2" id="zone-join-h">How to join</h2></div>
+  <dl class="dl guest-dl zone-join">
+    <dt>In your browser</dt><dd><a class="link" href="$wormhole_url">Play Wormhole</a>: pick a name and fly, nothing to install.</dd>
+    <dt>Desktop client</dt><dd><a class="link" href="/download/">Download</a> SubSpace Foundation Client, then connect to the zone at this address.</dd>
+    <dt>Address</dt><dd class="hash"><code>$addr_wbr</code><button type="button" class="copy" data-copy="$addr">Copy</button></dd>
+  </dl>
+</section>
+</div>
