@@ -1851,3 +1851,21 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 .guide-cmd code { white-space: pre; font-size: 14px; border: 0; background: none; padding: 0; }
 .guide-dl { grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); }
 @media (max-width: 560px) { .guide-dl { grid-template-columns: minmax(0, 1fr); } }
+
+/* Add to my zone (static/add-to-zone.js), on feature pages and the pages of packs a feature carries. */
+.facts .btn-secondary[download] { width: 100%; height: 44px; margin-top: 10px; }
+.add-zone { margin-bottom: 4px; }
+.add-zone-intro, .add-zone-none { font-size: 13px; color: var(--muted); line-height: 1.5; margin: 0 0 12px; }
+.add-zone-nojs { font-size: 13px; margin: 0 0 10px; }
+.add-zone-panel { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.add-zone-head { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+.add-zone-msg { font-size: 14px; margin: 0; line-height: 1.5; }
+.add-zone-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.add-zone-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.add-zone-main { display: grid; gap: 2px; min-width: 0; }
+.add-zone-name { font-weight: 600; overflow-wrap: anywhere; }
+.add-zone-state { font-size: 13px; color: var(--muted); line-height: 1.45; }
+.add-zone-ready .add-zone-state, .add-zone-installed .add-zone-state { color: var(--ok); }
+.add-zone-reasons { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+.add-zone-guide { font-size: 13px; margin: 10px 0 0; }
+.add-zone-id { display: block; font-weight: 400; font-size: 12px; color: var(--faint); }

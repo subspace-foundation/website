@@ -30,7 +30,7 @@ export class El {
     if (m) {
       const [, tag, attr, val] = m;
       if (tag && this.tagName !== tag.toUpperCase()) return false;
-      const key = attr.startsWith("data-") ? attr.slice(5) : attr;
+      const key = attr.startsWith("data-") ? attr.slice(5).replace(/-(\w)/g, (_, c) => c.toUpperCase()) : attr;
       const v = attr.startsWith("data-") ? this.dataset[key] : this.attrs[attr];
       return v !== undefined && (val === undefined || v === val);
     }

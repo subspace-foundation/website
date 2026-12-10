@@ -984,6 +984,32 @@ def features_body(features: list[Feature], entries: list[dict]) -> str:
 built. A machine-readable list is at <a class="link" href="/features/features.json">features.json</a>.</p>"""
 
 
+def add_box(f: Feature, intro: str = "") -> str:
+    """The Add to my zone box: static/add-to-zone.js puts the button in it. The page holds only the
+    feature's id and name, never anything about a person. Without the script it says where else to go."""
+    lead = f'<p class="add-zone-intro">{intro}</p>' if intro else ""
+    return (f'<div class="add-zone" data-add-feature="{esc(f.feature_id)}" data-name="{esc(f.name)}">{lead}'
+            '<p class="add-zone-nojs hint">To add it to a zone you run, open the zone on '
+            '<a class="link" href="/zones/">My zones</a> and pick it on its Features tab.</p></div>')
+
+
+def no_bundle_note(p: Pack) -> str:
+    """A pack no signed feature carries: why it has no Add to my zone, and what to do instead."""
+    return ('<p class="add-zone-none hint">This pack is not in a signed feature bundle yet, so it cannot be '
+            'added to a zone from here: zones install only bundles signed by a key they trust. A zone\'s '
+            'operator can still download the zip and list the pack in the zone\'s configuration.</p>')
+
+
+def pack_carriers(features: list[Feature]) -> dict[tuple[str, str], Feature]:
+    """(pack id, version) → the signed feature that carries that pack, the first by feature id when
+    several do. Unsigned features are left out: no zone would install them."""
+    out: dict[tuple[str, str], Feature] = {}
+    for f in sorted(features, key=lambda f: f.feature_id):
+        if f.signature and f.pack:
+            out.setdefault((f.pack["id"], f.pack["version"]), f)
+    return out
+
+
 def feature_page(f: Feature, ids: set[str]) -> str:
     readme = f.readme
     first = readme.lstrip().split("\n", 1)
@@ -1067,7 +1093,8 @@ def feature_page(f: Feature, ids: set[str]) -> str:
   </div>
 
   <aside class="facts" aria-label="Feature facts">
-    <a class="btn btn-primary" href="/features/files/{esc(f.zip_name)}" download>{DOWNLOAD_ICON}Download bundle · {esc(human_size(f.size))}</a>
+    {add_box(f) if f.signature else ""}
+    <a class="btn {"btn-secondary" if f.signature else "btn-primary"}" href="/features/files/{esc(f.zip_name)}" download>{DOWNLOAD_ICON}Download bundle · {esc(human_size(f.size))}</a>
     {sig_link}
     <hr>
     <dl class="dl">
@@ -1580,7 +1607,8 @@ def pack_demo(p: Pack) -> str:
 </section>"""
 
 
-def pack_page(p: Pack) -> str:
+def pack_page(p: Pack, carrier: Feature | None = None) -> str:
+    """`carrier`: the signed feature that carries this pack, whose Add to my zone the page shows."""
     authors = ", ".join(p.authors) or "unknown"
     about = f'<div class="prose about"><p>{inline_md(p.about)}</p></div>' if p.about else ""
     file_rows = "".join(
@@ -1626,7 +1654,8 @@ def pack_page(p: Pack) -> str:
   </div>
 
   <aside class="facts" aria-label="Pack facts">
-    <a class="btn btn-primary" href="/packs/files/{esc(p.download)}" download>{DOWNLOAD_ICON}Download zip · {esc(human_size(p.size))}</a>
+    {add_box(carrier, f'It comes with the feature <a class="link" href="/features/{esc(carrier.feature_id)}/">{esc(carrier.name)}</a>: adding it to a zone adds the feature.') if carrier else no_bundle_note(p)}
+    <a class="btn {"btn-secondary" if carrier else "btn-primary"}" href="/packs/files/{esc(p.download)}" download>{DOWNLOAD_ICON}Download zip · {esc(human_size(p.size))}</a>
     <hr>
     <dl class="dl">
       <dt>Version</dt><dd><span class="v">{esc(p.version)}</span></dd>
@@ -1950,10 +1979,12 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     (out / "docs" / "index.html").write_text(render("docs.html", "Docs · Foundation", "/docs/", ""), "utf-8")
     (out / "packs" / "index.html").write_text(
         render("packs.html", "Packs · Foundation", "/packs/", packs_body(packs, sources)), "utf-8")
+    carriers = pack_carriers(features)
     for p in packs:
         (out / "packs" / p.pack_id).mkdir()
         (out / "packs" / p.pack_id / "index.html").write_text(
-            render("pack.html", f"{p.name} · Packs · Foundation", pack_url(p), pack_page(p)), "utf-8")
+            render("pack.html", f"{p.name} · Packs · Foundation", pack_url(p),
+                   pack_page(p, carriers.get((p.pack_id, p.version)))), "utf-8")
     (out / "create" / "index.html").write_text(
         render("create.html", "Create a pack · Foundation", "/create/", ""), "utf-8")
     # Pack creator 2, while it is built: served at /create/2/ and linked from nowhere until the

@@ -406,7 +406,7 @@ function features(over = {}) {
   };
   const base = router({
     "GET /api/me/zones": [200, { zones: [ZONE] }],
-    [`GET /api/me/zones/${ZONE.zone_id}/catalogue`]: [200, { features: [ENTRY, BLOCKED], blocked: false, installed_known: true }],
+    [`GET /api/me/zones/${ZONE.zone_id}/catalogue`]: [200, "catalogueBody" in over ? over.catalogueBody : { features: over.catalogue || [ENTRY, BLOCKED], blocked: false, installed_known: true }],
     [`POST /api/me/zones/${ZONE.zone_id}/ops`]: [200, (b) => ({ ok: ops[b.op] })],
   });
   const fetch = async (path, init) => {
@@ -421,9 +421,9 @@ function features(over = {}) {
 
 async function settle(n = 20) { for (let i = 0; i < n; i++) await tick(); }
 
-async function openTab(fetch) {
+async function openTab(fetch, extra = "") {
   const { doc, root } = page();
-  mount(doc, { fetch, location: { hash: `#zone=${ZONE.zone_id}&tab=features` }, window: {} });
+  mount(doc, { fetch, location: { hash: `#zone=${ZONE.zone_id}&tab=features${extra}` }, window: {} });
   await settle();
   return { doc, root, body: root.querySelector("#zone-body") };
 }
@@ -589,4 +589,44 @@ test("Add: when the zone's check refuses, Install stays off and the problems are
   assert.match(body.textContent, /Route in duel is not a valid value\./);
   assert.match(body.textContent, /Nothing in the zone was changed\./);
   assert.equal(body.button("Install").disabled, true);
+});
+
+/* ------------------------------------------------------------ opened from a feature's page */
+
+test("&add=<id> (Add to my zone on a feature's page) opens that feature's Add at once", async () => {
+  const { body } = await openTab(features(), "&add=example.tag-run");
+  assert.match(body.textContent, /Add Tag run/);
+  assert.match(body.textContent, /What it may do/);
+  assert.ok(body.button("Next"), "the Add's first step, the same as from the catalogue's Add button");
+});
+
+test("&add=<id> of a feature that cannot run, or that the catalogue lacks, leaves the catalogue, which says why", async () => {
+  for (const id of ["example.shop", "example.nothing"]) {
+    const { body } = await openTab(features(), `&add=${id}`);
+    assert.match(body.textContent, /Add a feature/);
+    assert.doesNotMatch(body.textContent, /What it may do/);
+    assert.match(body.textContent, /The zone does not have what it needs\./);
+  }
+});
+
+test("&add=<id> in a blocked zone opens nothing", async () => {
+  const { body } = await openTab(features({ ops: { list_features: { features: [], blocked: true } } }), "&add=example.tag-run");
+  assert.match(body.textContent, /This zone is blocked/);
+  assert.doesNotMatch(body.textContent, /What it may do/);
+});
+
+test("&update=<id> opens the Update of an installed feature the catalogue has newer", async () => {
+  const newer = { ...ENTRY, id: "example.teams", name: "Teams", version: "0.3.0", installed: "0.2.0", settings: [], migrate: {}, changelog: "", versions: {} };
+  const { body } = await openTab(features({ catalogue: [newer] }), "&update=example.teams");
+  assert.match(body.textContent, /Update Teams <i> to 0\.3\.0/);
+  const same = { ...newer, version: "0.2.0" };
+  const t2 = await openTab(features({ catalogue: [same] }), "&update=example.teams");
+  assert.doesNotMatch(t2.body.textContent, /Update Teams <i> to/, "nothing newer: nothing opens");
+});
+
+test("a catalogue answer without a body says it could not be read, and &add= opens nothing", async () => {
+  const { body } = await openTab(features({ catalogueBody: null }), "&add=example.tag-run");
+  assert.match(body.textContent, /The catalogue could not be read\./);
+  assert.doesNotMatch(body.textContent, /What it may do/);
+  assert.match(body.textContent, /Teams <i>/, "the installed list still shows");
 });

@@ -17,23 +17,36 @@ export const CODE_MINUTES = 10;
 
 /* ------------------------------------------------------------ pure parts */
 
+/** A feature id as feature.toml has it (spec feature-bundle), for "&add=" and "&update=". */
+const FEATURE_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+
 /** The view a hash names: "#zone=z1&arena=pub" → { zone: "z1", arena: "pub", tab: "" };
-    "#zone=z1&tab=features" → the zone's Features tab. */
+    "#zone=z1&tab=features" → the zone's Features tab; "&add=<feature id>" (or "&update=") on it
+    opens that feature's Add (or Update) at once, as the Add to my zone button on a feature's page
+    asks. */
 export function parseRoute(hash) {
+  const none = { zone: "", arena: "", tab: "", add: "", update: "" };
   let p;
-  try { p = new URLSearchParams(String(hash || "").replace(/^#/, "")); } catch { return { zone: "", arena: "", tab: "" }; }
+  try { p = new URLSearchParams(String(hash || "").replace(/^#/, "")); } catch { return none; }
   const zone = /^[A-Za-z0-9_-]{1,64}$/.test(p.get("zone") || "") ? p.get("zone") : "";
   const arena = p.get("arena") || "";
   const a = zone && /^[A-Za-z0-9]{1,15}$/.test(arena) ? arena.toLowerCase() : "";
-  return { zone, arena: a, tab: zone && !a && p.get("tab") === "features" ? "features" : "" };
+  const tab = zone && !a && p.get("tab") === "features" ? "features" : "";
+  const fid = (k) => (tab && FEATURE_ID.test(p.get(k) || "") ? p.get(k) : "");
+  const add = fid("add");
+  return { ...none, zone, arena: a, tab, add, update: add ? "" : fid("update") };
 }
 
 /** The hash for a view. */
-export function routeHash({ zone = "", arena = "", tab = "" } = {}) {
+export function routeHash({ zone = "", arena = "", tab = "", add = "", update = "" } = {}) {
   if (!zone) return "";
   const p = new URLSearchParams({ zone });
   if (arena) p.set("arena", arena);
-  else if (tab === "features") p.set("tab", tab);
+  else if (tab === "features") {
+    p.set("tab", tab);
+    if (add) p.set("add", add);
+    else if (update) p.set("update", update);
+  }
   return `#${p}`;
 }
 
@@ -294,8 +307,8 @@ export function mount(doc = document, env = {}) {
   }
 
   async function route() {
-    const { zone, arena, tab } = parseRoute(loc.hash);
-    const key = `${zone}/${arena}/${tab}`;
+    const { zone, arena, tab, add, update } = parseRoute(loc.hash);
+    const key = `${zone}/${arena}/${tab}/${add}/${update}`;
     if (key === shown) return;
     shown = key;
     const mine = ++seq;
@@ -334,7 +347,7 @@ export function mount(doc = document, env = {}) {
     if (arena) { await showArena(z, arena, body, vstate, left); return; }
     body.append(tabs(z.zone_id, tab));
     if (tab === "features") {
-      await showFeatures(z, body, { doc, el, say, ask, call, fetchImpl, common, zoneMessage, left, vstate });
+      await showFeatures(z, body, { doc, el, say, ask, call, fetchImpl, common, zoneMessage, left, vstate, open: { add, update } });
     } else {
       await showZone(z, info, body, vstate, left);
     }

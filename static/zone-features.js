@@ -866,9 +866,26 @@ export async function showFeatures(z, body, ctx) {
   let busy = ""; // the id being updated, so its row says the old version still runs
 
   let blocked = Boolean(cat && cat.ok && cat.data && cat.data.blocked);
+  /** The catalogue's entries, or [] when it could not be read or came without a body. */
+  const catFeatures = () => (cat && cat.ok && cat.data && Array.isArray(cat.data.features) ? cat.data.features : []);
   const maps = new Map(); // arena → { tiles, regions } | null, read once per visit
   renderInstalled(installed);
   renderCatalogue();
+  openAsked(ctx.open || {});
+
+  /** "&add=<id>" or "&update=<id>" (the Add to my zone button on a feature's page): that feature's
+      Add or Update opens at once, when the catalogue says it can. Otherwise the catalogue's own row
+      says why not. */
+  function openAsked({ add: addId = "", update: updateId = "" }) {
+    const e = catFeatures().find((x) => x && x.id === (addId || updateId));
+    if (!e || blocked) return;
+    const f = feats.find((x) => x.id === e.id);
+    if (f) {
+      if (cmpVersion(e.version, f.version) > 0) update(f);
+    } else if (addId && !e.installed && e.runnable !== false) {
+      wizard(e);
+    }
+  }
 
   function heading(text, id) {
     const h = el("h2", "h2", text);
@@ -922,11 +939,11 @@ export async function showFeatures(z, body, ctx) {
   function renderCatalogue() {
     add.replaceChildren(heading("Add a feature", "fx-catalogue-h"));
     add.append(el("p", "hint", "The Foundation’s features, as this zone sees them. The zone fetches the bundle itself, checks it again and installs only bundles signed by a key it trusts."));
-    if (!cat || !cat.ok) {
-      add.append(el("p", "formmsg", cat ? zoneMessage(cat) : "The catalogue could not be read."));
+    if (!cat || !cat.ok || !cat.data) {
+      add.append(el("p", "formmsg", cat && !cat.ok ? zoneMessage(cat) : "The catalogue could not be read."));
       return;
     }
-    const entries = Array.isArray(cat.data.features) ? cat.data.features : [];
+    const entries = catFeatures();
     if (cat.data.installed_known === false) {
       add.append(el("p", "hint", "The zone does not show your player what it has installed, so this list cannot say what is already there or what can run."));
     }
@@ -1199,7 +1216,7 @@ export async function showFeatures(z, body, ctx) {
   // --- changing an installed feature
 
   function catEntry(id) {
-    return cat && cat.ok && Array.isArray(cat.data.features) ? cat.data.features.find((e) => e && e.id === id) : null;
+    return catFeatures().find((e) => e && e.id === id) || null;
   }
 
   function rowActions(f) {
