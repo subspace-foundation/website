@@ -16,6 +16,8 @@
    textContent. */
 
 import { MAP_TILES } from "./lvl-view.js";
+import { directoryPath, joinHref } from "./arena-directory.js";
+import { routeHash } from "./zones.js";
 import { MAP_BOUND, mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, isRectText, parseRect } from "./map-place.js";
 
 // The placing of map-bound settings lives in map-place.js, shared with the owner's form.
@@ -2006,9 +2008,16 @@ export async function showFeatures(z, body, ctx) {
           acts.replaceChildren();
           const done = el("button", "btn btn-primary", "Done");
           done.type = "button";
-          done.addEventListener("click", () => renderCatalogue());
+          // Done: back to the tab, where the installed list (read again below) has it.
+          done.addEventListener("click", () => {
+            renderCatalogue();
+            const h = inst.querySelector("h2");
+            if (h) { h.setAttribute("tabindex", "-1"); h.focus?.(); h.scrollIntoView?.({ block: "start" }); }
+          });
           acts.append(done);
           acts.hidden = false;
+          await whereItRuns(f);
+          if (left()) return;
           const again2 = await ask(z.zone_id, "list_features");
           if (left()) return;
           if (again2) renderInstalled(again2);
@@ -2031,6 +2040,32 @@ export async function showFeatures(z, body, ctx) {
         if (left()) return;
         if (again2) renderInstalled(again2);
       });
+
+      /** Under "It runs in": Edit (its settings, on this tab), Play in each arena it runs in where
+          the arena directory has a join link (http or https only), and the zone's arenas page. */
+      async function whereItRuns(f) {
+        const name = entry.name || entry.id;
+        const links = el("p", "acts fx-where");
+        const edit = el("a", "btn btn-secondary btn-sm", `Edit ${name}`);
+        edit.href = routeHash({ zone: z.zone_id, tab: "features", manage: entry.id });
+        links.append(edit);
+        const dir = await call(directoryPath({ zone: z.zone_id }));
+        if (left()) return;
+        const runsIn = f && f.scope !== "zone" && Array.isArray(f.arenas) ? new Set(f.arenas) : null;
+        const open = dir && dir.ok && dir.data && Array.isArray(dir.data.arenas) ? dir.data.arenas : [];
+        for (const a of open.filter((x) => x && typeof x.arena === "string" && (!runsIn || runsIn.has(x.arena))).slice(0, 3)) {
+          const join = joinHref(a.join);
+          if (!join) continue;
+          const play = el("a", "btn btn-primary btn-sm", `Play ${a.arena}`);
+          play.href = join;
+          play.setAttribute("rel", "noopener");
+          links.append(play);
+        }
+        const page = el("a", "btn btn-text btn-sm", "The zone's arenas");
+        page.href = `/arenas/?${new URLSearchParams({ zone: z.zone_id })}`;
+        links.append(page);
+        result.append(links);
+      }
 
       check();
     }

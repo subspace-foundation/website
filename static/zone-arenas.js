@@ -15,6 +15,8 @@
 
 import { showOwnerEditors, openOwnerPart, ownerKinds, comodKinds, OFF_NOTE } from "./zone-owner.js";
 import { zoneHasOwnerFeatures } from "./zone-owner-features.js";
+import { api } from "./account.js";
+import { directoryPath, joinHref } from "./arena-directory.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -417,14 +419,25 @@ export async function showArenas(z, body, ctx) {
   const comodBox = el("div", "ar-comods");
   const comodMsg = status("alert");
   const featBox = el("div", "ar-feats");
-  mine.append(mineBody, mineMsg, editBar, featBox, editBox, comodBox, comodMsg);
+  const addedBox = el("div", "ar-added"); // after an Add: where the feature now runs
+  mine.append(mineBody, mineMsg, editBar, addedBox, featBox, editBox, comodBox, comodMsg);
   body.append(mine);
   let editing = "";
   const openEditors = async (arena, comod = false) => {
     editing = arena;
     const box = comod ? helpBox : editBox;
     (comod ? editBox : helpBox).replaceChildren();
-    const onChanged = () => { arenaFeats.delete(arena); renderArenaFeatures(); };
+    // An editor changed the arena: read what runs there again, and say where a new feature runs.
+    const onChanged = async () => {
+      const before = new Set((arenaFeats.get(arena) || []).map((f) => f.id));
+      arenaFeats.delete(arena);
+      await readArenaFeatures();
+      if (left()) return;
+      renderArenaFeatures();
+      const now = arenaFeats.get(arena) || [];
+      const added = now.filter((f) => !before.has(f.id));
+      if (added.length && !comod && now.length > before.size) await showAdded(arena, added[added.length - 1]);
+    };
     await showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, comod, features: featuresOn, onChanged });
     box.querySelector("h3")?.focus?.();
     return box;
@@ -851,6 +864,45 @@ export async function showArenas(z, body, ctx) {
       box.append(ul);
       featBox.append(box);
     }
+  }
+
+  /** After an Add: the feature runs in `arena` now. Edit it, play there (when the zone gives a join
+      link in the arena directory), or see the zone's page; Done closes the editors and shows the
+      arena with the feature listed. */
+  async function showAdded(arena, f) {
+    const fname = f.name || f.id;
+    const line = el("p", "ar-added-line", `${fname} now runs in ${arena}.`);
+    line.setAttribute("role", "status");
+    line.setAttribute("tabindex", "-1");
+    const acts = el("div", "acts");
+    acts.append(editLink(arena, false, `Edit ${arena}`, "features"));
+    const dir = await api(directoryPath({ zone: zid, q: arena }), {}, fetchImpl);
+    if (left()) return;
+    const hit = dir && dir.ok && dir.data && Array.isArray(dir.data.arenas)
+      ? dir.data.arenas.find((a) => a && a.arena === arena) : null;
+    const join = hit ? joinHref(hit.join) : "";
+    if (join) {
+      const a = el("a", "btn btn-primary btn-sm", `Play ${arena}`);
+      a.href = join;
+      a.setAttribute("rel", "noopener");
+      acts.append(a);
+    }
+    const zname = info && info.ok && info.data && info.data.ok && typeof info.data.ok.name === "string" ? info.data.ok.name.trim() : "";
+    const page = el("a", "btn btn-text btn-sm", zname ? `${zname}'s arenas` : "The zone's arenas");
+    page.href = `/arenas/?${new URLSearchParams({ zone: zid })}`;
+    const done = el("button", "btn btn-secondary btn-sm", "Done");
+    done.type = "button";
+    done.addEventListener("click", () => {
+      editing = "";
+      editBox.replaceChildren();
+      addedBox.replaceChildren();
+      ctx.setHash?.({ zone: zid, tab: "owned" });
+      const h = Array.from(featBox.querySelectorAll("h3")).find((x) => x.textContent === `Running in ${arena}`);
+      if (h) { h.setAttribute("tabindex", "-1"); h.focus?.(); h.scrollIntoView?.({ block: "start" }); }
+    });
+    acts.append(page, done);
+    addedBox.replaceChildren(line, acts);
+    line.focus?.();
   }
 
   check();
