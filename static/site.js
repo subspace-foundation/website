@@ -133,6 +133,10 @@
   if ($("[data-zone-page]")) {
     import("/static/zone-page.js").then((m) => m.mount(document)).catch(() => {});
   }
+  // Create's Build an arena: "Edit your arena" on a zone where a signed-in player has one.
+  if (pilot && $("[data-your-arena]")) {
+    import("/static/zone-page.js").then((m) => m.markPicker(document)).catch(() => {});
+  }
   // My zones (/zones/): its own module, which builds on account.js.
   if ($("[data-zones]")) {
     import("/static/zones.js").then((m) => m.mount(document))

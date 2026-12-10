@@ -1,11 +1,16 @@
 <link rel="stylesheet" href="/static/zones.css">
-<div class="wrap zone-page" data-zone-page data-zone-name="$zone_name">
+<div class="wrap zone-page" data-zone-page data-zone-name="$zone_name" data-owned="$owned">
 <section class="page-head zone-head">
   <h1 class="wormhole-logo zone-logo"><span class="wormhole-mark" aria-hidden="true"></span><span class="wormhole-word">Wormhole</span></h1>
   <p class="lede">The Foundation's open zone. Pick a name and play in your browser, or connect a desktop
   client. It runs SubSpace&nbsp;Foundation&nbsp;Server with packs from this site, and any player can
   build an arena of their own here.</p>
   <p class="zone-acts"><a class="btn btn-primary" href="$wormhole_url">Play in your browser <span aria-hidden="true">↗</span></a><a class="btn btn-secondary" href="$owned">Build an arena here</a></p>
+</section>
+
+<section class="set-sec zone-sec zone-yours" id="zp-yours" aria-labelledby="zone-yours-h" hidden>
+  <div class="sec-head"><h2 class="h2" id="zone-yours-h">Your arena</h2></div>
+  <div id="zp-yours-body"></div>
 </section>
 
 <section class="set-sec zone-sec" aria-labelledby="zone-arenas-h">
