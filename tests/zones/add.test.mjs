@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, router, tick } from "./dom.mjs";
-import { mount, zoneChoice, needsCatalogue, sortChoices } from "../../static/add-to-zone.js";
+import { mount, zoneChoice, needsCatalogue, sortChoices, arenaChoice, showsZoneInstall } from "../../static/add-to-zone.js";
 
 const ID = "example.tag-run";
 const BIND = [{ binding: "b1", name: "Nova", bound_at: 1800000000 }];
@@ -27,9 +27,10 @@ test("a zone that can take it: Add, to the zone's Features tab opened at the fea
   assert.match(unsure.text, /checks when you add it/);
 });
 
-test("already installed: its version, and Update when the catalogue has a newer one", () => {
+test("already installed: its version with Edit, and Update when the catalogue has a newer one", () => {
   const same = zoneChoice(zone(), cat([entry({ installed: "0.3.0" })]), ID);
-  assert.deepEqual([same.kind, same.text, same.href], ["installed", "Installed: version 0.3.0.", ""]);
+  assert.deepEqual([same.kind, same.text, same.action, same.href],
+    ["installed", "Installed in the zone: version 0.3.0.", "Edit", `/zones/#zone=zready&tab=features&manage=${ID}`]);
   const older = zoneChoice(zone(), cat([entry({ installed: "0.2.9" })]), ID);
   assert.equal(older.kind, "update");
   assert.equal(older.text, "Version 0.2.9 is installed. 0.3.0 is newer.");
@@ -178,14 +179,14 @@ test("the picker: every zone with its state, the catalogue asked only where it c
   assert.match(panel.textContent, /z<b>/, "a zone id is text, never markup");
   assert.match(panel.textContent, /did not answer in time/);
   const add = rows[0].querySelector("a");
-  assert.deepEqual([add.textContent, add.href], ["Add", `/zones/#zone=zready&tab=features&add=${ID}`]);
+  assert.deepEqual([add.textContent, add.href], ["Add to every arena in Ready <i>Zone</i> (staff)", `/zones/#zone=zready&tab=features&add=${ID}`]);
   assert.equal(rows[0].querySelector(".add-zone-name").textContent, "Ready <i>Zone</i>zready", "the zone's own name, as text, with its id under it");
-  assert.equal(add.getAttribute("aria-label"), "Add in Ready <i>Zone</i>");
+  assert.equal(add.getAttribute("aria-label"), "Add to every arena in Ready <i>Zone</i> (staff)");
   assert.equal(rows[1].querySelector(".add-zone-name").textContent, "zinst", "no name: the id");
   const bindLink = rows.find((r) => r.dataset.zone === "zno").querySelector("a");
   assert.equal(bindLink.getAttribute("aria-label"), "Bind a player in zno on My zones");
   const up = rows[1].querySelector("a");
-  assert.deepEqual([up.textContent, up.href], ["Update to 0.3.0", `/zones/#zone=zinst&tab=features&update=${ID}`]);
+  assert.deepEqual([up.textContent, up.href], ["Update to 0.3.0 (staff)", `/zones/#zone=zinst&tab=features&update=${ID}`]);
   for (const r of rows.slice(2)) {
     const a = r.querySelector("a");
     assert.ok(!a || a.href === "/zones/", `${r.dataset.zone} offers no Add`);
@@ -219,4 +220,74 @@ test("pressing the button again folds the picker away, and a third press asks ag
   await btn.click();
   await settle();
   assert.equal(fetch.calls.filter((c) => c.key === "GET /api/me/zones").length, 2);
+});
+
+/* ------------------------------------------------------------ your arenas (website#114) */
+
+const OWNER_OPS = ["zone_info", "list_features", "install_feature", "list_my_arenas", "arena_content",
+  "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"];
+const POLICY = { owner_may: "listed", owner_list: [ID], features_max: 2 };
+const ownerEntry = (over = {}) => entry({ owner: { settings: {} }, ...over });
+const rec = (name, state = "active") => ({ name, state });
+
+test("each arena's state: ready, added (Edit), not open, not on the owner list, staff only, full", () => {
+  const c = (r, content, policy = POLICY, e = ownerEntry()) => arenaChoice("z1", r, content, policy, e, ID);
+  const ready = c(rec("duel"), []);
+  assert.deepEqual([ready.kind, ready.action, ready.href], ["ready", "Add", `/zones/#zone=z1&tab=owned&arena=duel&edit=features&add=${ID}`]);
+  assert.match(c(rec("duel"), null).text, /checks when you add it/, "the zone didn't say what runs there");
+  const added = c(rec("duel"), [{ id: ID }]);
+  assert.deepEqual([added.kind, added.action, added.href], ["added", "Edit duel", "/zones/#zone=z1&tab=owned&arena=duel&edit=features"]);
+  assert.equal(c(rec("duel", "requested"), null).kind, "closed");
+  assert.equal(c(rec("duel"), [], { ...POLICY, owner_list: ["x.other"] }).kind, "unlisted");
+  assert.equal(c(rec("duel"), [], { owner_may: "none" }).kind, "unlisted");
+  assert.equal(c(rec("duel"), [], POLICY, entry()).kind, "staff", "no [owner] in the bundle: staff only");
+  const full = c(rec("duel"), [{ id: "a" }, { id: "b" }]);
+  assert.equal(full.kind, "full");
+  assert.match(full.text, /2 of the 2 features/);
+  for (const k of [c(rec("duel", "requested"), null), full]) assert.equal(k.href, "", "nothing to follow");
+});
+
+test("the whole-zone install hides where the player can't use it and their arenas can take features", () => {
+  assert.equal(showsZoneInstall({ kind: "denied" }, true), false);
+  assert.equal(showsZoneInstall({ kind: "old" }, true), false);
+  assert.equal(showsZoneInstall({ kind: "denied" }, false), true, "with no owner features it says why");
+  assert.equal(showsZoneInstall({ kind: "ready" }, true), true);
+});
+
+test("the picker lists your arenas first, Add opens the arena's editors at the feature, staff see the whole zone", async () => {
+  const ops = (answers) => [200, (b) => answers(b)];
+  const zones = [zone({ zone_id: "wh", ops: OWNER_OPS }), zone({ zone_id: "zstaff", ops: OWNER_OPS })];
+  const content = { duel: [], race: [{ id: ID }], full: [{ id: "a" }, { id: "b" }] };
+  const { panel, box, fetch } = await opened({
+    "GET /api/me/zones": [200, { zones }],
+    "GET /api/me/zones/wh/catalogue": [200, { features: [ownerEntry()], blocked: false, installed_known: false }],
+    "GET /api/me/zones/zstaff/catalogue": [200, { features: [ownerEntry()], blocked: false, installed_known: true }],
+    "POST /api/me/zones/wh/ops": ops((b) => ({
+      zone_info: { ok: { name: "Wormhole", ops: OWNER_OPS, arenas: POLICY } },
+      list_my_arenas: { ok: { arenas: [rec("duel"), rec("race"), rec("full"), rec("wait", "requested"), rec("old", "archived")] } },
+      arena_content: { ok: { features: content[b.args && b.args.name] } },
+    })[b.op]),
+    "POST /api/me/zones/zstaff/ops": ops((b) => ({
+      zone_info: { ok: { name: "Staffed", ops: OWNER_OPS, arenas: POLICY } },
+      list_my_arenas: { ok: { arenas: [] } },
+    })[b.op]),
+  });
+  const rows = panel.querySelectorAll(".add-zone-row");
+  assert.deepEqual(rows.map((r) => r.dataset.zone), ["wh", "zstaff"], "a zone with an arena ready comes first");
+  const wh = rows[0];
+  const arenas = wh.querySelectorAll(".add-zone-arena");
+  assert.deepEqual(arenas.map((a) => [a.dataset.arena, a.dataset.kind]),
+    [["duel", "ready"], ["race", "added"], ["full", "full"], ["wait", "closed"]], "archived arenas are left out");
+  const add = arenas[0].querySelector("a");
+  assert.deepEqual([add.textContent, add.href], ["Add", `/zones/#zone=wh&tab=owned&arena=duel&edit=features&add=${ID}`]);
+  assert.equal(add.getAttribute("aria-label"), "Add to duel in Wormhole");
+  assert.equal(arenas[1].querySelector("a").textContent, "Edit race");
+  assert.doesNotMatch(wh.textContent, /staff haven't given you the right|every arena/, "not staff here: no whole-zone line");
+  const st = rows[1];
+  assert.match(st.textContent, /You own no arenas here\./);
+  assert.equal(st.querySelector(".add-zone-none").querySelector("a").href, "/zones/#zone=zstaff&tab=owned");
+  assert.equal(st.querySelector(".add-zone-whole").querySelector("a").textContent, "Add to every arena in Staffed (staff)");
+  const contentAsked = fetch.calls.filter((c) => c.body && c.body.op === "arena_content").map((c) => c.body.args.name);
+  assert.deepEqual(contentAsked.sort(), ["duel", "full", "race"], "only open arenas are read");
+  assert.equal(box.querySelector(".add-zone-status").textContent, "2 zones, 2 ready.");
 });
