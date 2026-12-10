@@ -12,11 +12,12 @@ import { armory, armoryMessage, readModeFile, modeFile, LIMITS } from "./armory-
 export const ARMORY_PATH = "/armory/";
 export const ZONES_PATH = "/zones/";
 
-/** Where a saved mode opens on My zones, in zone `zone`: the game mode wizard is the Add part of an
-    owned arena's Features (the Owned arenas tab), and the zone-wide Add is the Features tab. The
-    mode's Armory id goes along (`mode`), for the wizard to fill itself in from. */
-export function modeHref(zone, item, tab = "owned") {
-  const p = new URLSearchParams({ zone, tab, add: item.feature.id, mode: item.id });
+/** Where Add to an arena goes on My zones, in zone `zone`: the game mode wizard, the Add part of an
+    owned arena's Features (the Owned arenas tab), which fills itself in from the mode's Armory id
+    (`mode`). It opens your one open arena there, or asks which. Never the zone-wide Features tab:
+    a saved mode is an arena owner's setup. */
+export function modeHref(zone, item) {
+  const p = new URLSearchParams({ zone, tab: "owned", add: item.feature.id, mode: item.id });
   return `${ZONES_PATH}#${p.toString()}`;
 }
 
@@ -107,14 +108,9 @@ export function mount(doc = document, env = {}) {
     const acts = el("div", "acts am-acts");
     const z = zone();
     if (z) {
-      const open = el("a", "btn btn-primary btn-sm", "Open in the wizard");
-      open.href = modeHref(z.zone_id, item, "owned");
-      acts.append(open);
-      if (z.owner) {
-        const add = el("a", "btn btn-secondary btn-sm", "Add to my zone");
-        add.href = modeHref(z.zone_id, item, "features");
-        acts.append(add);
-      }
+      const add = el("a", "btn btn-primary btn-sm", "Add to an arena");
+      add.href = modeHref(z.zone_id, item);
+      acts.append(add);
     }
     const dl = button("Download");
     const rn = button("Rename");
