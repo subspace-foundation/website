@@ -134,6 +134,37 @@ class FeatureBundles(unittest.TestCase):
                  "--trust", self.public)
         self.assertIn("Keeps its own saved data", (out / "features/example.tag-run/index.html").read_text())
 
+    def test_owner_and_the_pack_s_layouts_reach_features_json(self):
+        man = self.src / "packs" / "tag-hud" / "manifest.toml"
+        man.write_text(man.read_text() + textwrap.dedent("""
+            [[layout]]
+            id = "classic"
+            name = "Classic"
+            description = "Score at the top."
+
+            [[layout]]
+            id = "big-score"
+            name = "Big score"
+            description = "The score large in the middle."
+        """))
+        (self.feat / "feature.toml").write_text(FEATURE_TOML + textwrap.dedent("""
+            [owner.settings]
+            layout = { choices = ["big-score"] }
+
+            [pack_settings.layout]
+            type = "choice"
+            from = "layouts"
+        """))
+        out = self.d / "dist"
+        self.run_build(out, [], unsigned=True)
+        [e] = [f for f in json.loads((out / "features" / "features.json").read_text())["features"]
+               if f["id"] == "example.tag-run"]
+        self.assertEqual(e["owner"], {"settings": {"layout": {"choices": ["big-score"]}}})
+        self.assertEqual(e["pack_settings"], {"layout": {"type": "choice", "from": "layouts", "choices": [
+            {"id": "classic", "name": "Classic", "description": "Score at the top."},
+            {"id": "big-score", "name": "Big score", "description": "The score large in the middle."},
+        ]}})
+
     def test_a_pack_no_feature_carries_is_a_pack_only_bundle_signed_and_published(self):
         # examples/hello.zip is published and no feature carries it: the build makes its pack-only
         # bundle (feature-bundle 0.3.0), which signs and checks like any other.
