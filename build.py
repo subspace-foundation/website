@@ -1212,6 +1212,8 @@ LISTINGS = {
                           "A game mode on the zone, and its HUD"),
     "foundation.hold-base": ("Hold the base: your team scores while only your ships are inside.",
                              "A game mode on the zone, and its HUD"),
+    "foundation.duel": ("Duel: a rated one against one with a few lives each; your record is kept.",
+                        "A rated game mode on the zone, with each player's record"),
 }
 
 
