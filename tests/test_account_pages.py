@@ -256,3 +256,63 @@ class PassPageTest(unittest.TestCase):
         self.assertNotIn("<input", self.html)
         self.assertIn("works once, for <span class=\"num\">60</span> seconds", self.html)
         self.assertIn("Never leaves this site", self.html)
+
+
+class ArmoryPageTest(unittest.TestCase):
+    """My Armory (/armory/, website#141): the pilot's saved game modes; its behaviour is
+    static/armory.js, tested under node in tests/account/armory.test.mjs."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        d = Path(cls.tmp.name)
+        src = d / "src"
+        (src / "examples").mkdir(parents=True)
+        make_zip(src / "examples/hello.zip", {}, man=manifest({}))
+        (src / "examples/README.md").write_text("")
+        (d / "sources.toml").write_text(SOURCE_TOML)
+        cls.out = d / "dist"
+        build.build(cls.out, local=src, sources_file=d / "sources.toml", cache=d / "c")
+        cls.html = (cls.out / "armory/index.html").read_text("utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_built_as_an_account_page(self):
+        self.assertIn("<title>My Armory · Foundation</title>", self.html)
+        self.assertIn("data-armory", self.html)
+        self.assertEqual(self.html.count("<h1"), 1)
+        self.assertIn('acct-key" href="/sign-in/" aria-current="page">', self.html)
+        self.assertIn('href="/static/armory.css"', self.html)
+        self.assertIn('import("/static/armory.js")', (self.out / "static/site.js").read_text())
+
+    def test_not_in_the_top_nav_but_linked_from_account_settings(self):
+        home = (self.out / "index.html").read_text("utf-8")
+        nav = re.search(r'<nav[^>]*id="nav"[^>]*>(.*?)</nav>', home, re.S)
+        self.assertIsNotNone(nav)
+        self.assertNotIn("/armory/", nav.group(1))
+        self.assertIn('<a class="btn btn-secondary" href="/armory/">My Armory</a>',
+                      (self.out / "settings/index.html").read_text("utf-8"))
+
+    def test_without_scripts_it_says_so_and_hides_the_live_part(self):
+        self.assertIn('class="acct-nojs notice"', self.html)
+        self.assertIn("needs JavaScript", self.html)
+        live = self.html.index('id="armory-home"')
+        self.assertGreater(self.html.index('id="am-file"'), live)
+        self.assertRegex(self.html, r'<input type="file" id="am-file"[^>]* disabled>')
+
+    def test_says_only_game_modes_are_kept_so_far(self):
+        self.assertIn("It keeps game modes so far", self.html)
+        self.assertIn('id="modes-h">Game modes</h2>', self.html)
+
+    def test_no_inline_code_and_calls_only_the_armory_and_account_reads(self):
+        self.assertEqual(re.findall(r'<script[^>]*src="([^"]+)"', self.html), ["/static/site.js"])
+        self.assertNotIn(" style=", self.html)
+        self.assertNotRegex(self.html, r"\son[a-z]+=")
+        js = (build.ROOT / "static/armory.js").read_text() + (build.ROOT / "static/armory-api.js").read_text()
+        paths = set(re.findall(r'["`](/api/[^"`$?]*)', js))
+        self.assertEqual(paths, {"/api/me", "/api/me/zones", "/api/me/armory"})
+        self.assertNotIn("innerHTML", js)
+        for s in re.findall(r'"([A-Z][^"]{12,})"', js) + re.findall(r"`([A-Z][^`]{12,})`", js):
+            self.assertNotIn("!", s, s)
