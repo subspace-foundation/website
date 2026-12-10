@@ -9,8 +9,9 @@ import { page, tick } from "./dom.mjs";
 import { mount } from "../../static/zones.js";
 import {
   EXPERIENCES, modePicture, modeSteps, stepNames, matchingRegion, mapProblems, stopsInstall,
-  summaryLine, modeSummary,
+  summaryLine, modeSummary, modeValue, modeText, modeToSave, fillFrom,
 } from "../../static/mode-wizard.js";
+import { parseRoute, routeHash } from "../../static/zones.js";
 import { ownerFields } from "../../static/zone-owner-features.js";
 import { mapOf, fromB64 } from "../../static/map-place.js";
 import { Elvl } from "../../static/map/elvl.js";
@@ -115,7 +116,14 @@ const mapOfB64 = (b64) => mapOf(fromB64(b64));
 
 const entry = (f, settings = {}) => ({ id: f.id, version: f.version, sha256: "a".repeat(64), name: f.name, module: "m", pack: null, settings, state: "running", error: null });
 
-function fakeSite({ catalogue = MODES, map = mapB64(), installed = [] } = {}) {
+/** The arena's map file's SHA-256, as get_map says it (a test's own; "ab" in the older tests,
+    which is not a hash, so the wizard keeps no placed values with it). */
+const SHA = "c".repeat(64);
+
+/** `account`: the pilot names of the signed-in account (null: /api/me answers 404, no session).
+    `saved`: the account's Armory, { id: mode }; a POST is kept in fetch.saved. `arenas`: the owner's
+    open arenas. */
+function fakeSite({ catalogue = MODES, map = mapB64(), installed = [], mapSha = "ab", account = null, saved = {}, arenas = ["duel-pit"] } = {}) {
   const calls = [];
   const features = structuredClone(installed);
   const answer = (op, a) => {
@@ -124,10 +132,10 @@ function fakeSite({ catalogue = MODES, map = mapB64(), installed = [] } = {}) {
         mode: "auto", per_player: 1, per_day: 5, archive_after_days: 30, templates: ["default"], owner_writes: ["settings"],
         owner_may: "listed", owner_list: catalogue.map((m) => m.id), features_max: 5, comods_max: 2,
       } } }];
-      case "list_my_arenas": return [200, { ok: { arenas: [{ name: "duel-pit", owner: "nova", state: "active", template: "default", pitch: "A pit.", reason: null }], helping: [] } }];
+      case "list_my_arenas": return [200, { ok: { arenas: arenas.map((n) => ({ name: n, owner: "nova", state: "active", template: "default", pitch: "A pit.", reason: null })), helping: [] } }];
       case "arena_log": return [200, { ok: { events: [] } }];
       case "arena_content": return [200, { ok: { arena: a.name, settings: [], map: null, pending_map: null, files: [], pack: null, features } }];
-      case "get_map": return map ? [200, { ok: { map: { name: "duel-pit.lvl", size: 1, sha256: "ab", data: map } } }] : [409, { error: { code: "zone_error", message: "No map.", zone_code: "not_found", detail: {} } }];
+      case "get_map": return map ? [200, { ok: { map: { name: "duel-pit.lvl", size: 1, sha256: mapSha, data: map } } }] : [409, { error: { code: "zone_error", message: "No map.", zone_code: "not_found", detail: {} } }];
       case "install_arena_feature": {
         const f = entry(catalogue.find((x) => x.id === a.id), a.settings || {});
         features.push(f);
@@ -143,11 +151,24 @@ function fakeSite({ catalogue = MODES, map = mapB64(), installed = [] } = {}) {
     if (path === "/api/me/zones") res = [200, { zones: [ZONE] }];
     else if (path === `/api/me/zones/${ZID}/ops`) res = answer(body.op, body.args || {});
     else if (path === `/api/me/zones/${ZID}/catalogue`) res = [200, { features: catalogue, blocked: false, installed_known: false }];
+    else if (path === "/api/me" && account) res = [200, { id: 1, names: account.map((name) => ({ name, created_at: 1 })) }];
+    else if (path === "/api/me/armory" && init.method === "POST") { fetch.saved.push(body); res = [201, { id: `new${fetch.saved.length}`, kind: "mode", ...body }]; }
+    else if (/^\/api\/me\/armory\/[^/]+\/share$/.test(path) && init.method === "POST") {
+      const id = decodeURIComponent(path.split("/")[4]);
+      fetch.shared.push(id);
+      res = fetch.shareRefuse ? [429, { error: { code: "share_limit", message: "" } }] : [201, { fid: `F-${id}`, state: "shared", reason: null, shared_at: 1, updated_at: 1 }];
+    }
+    else if (path.startsWith("/api/me/armory/") && init.method === "GET") {
+      const id = decodeURIComponent(path.slice("/api/me/armory/".length));
+      res = saved[id] ? [200, { id, kind: "mode", name: saved[id].name, made_by: saved[id].made_by, feature: saved[id].feature, mode: saved[id] }] : [404, { error: { code: "no_such_item", message: "" } }];
+    }
     else res = [404, { error: { code: "not_found", message: "" } }];
     const [status, data] = res;
     return { ok: status < 300, status, headers: { get: () => null }, json: async () => data };
   };
   fetch.calls = calls;
+  fetch.saved = [];
+  fetch.shared = [];
   return fetch;
 }
 
@@ -484,4 +505,247 @@ test("an address naming a mode opens the wizard on it", async () => {
   await press(part, "Yes");
   assert.match(words(part), /1Mode2Rules3Map4Review/);
   assert.match(words(part), /How is a round won\?/, "straight to the mode's first step");
+});
+
+/* ------------------------------------------- the Armory: save a mode, start from one (#142) */
+
+const saveForm = (part) => part.all().find((e) => e.tagName === "FORM" && e.className.includes("mw-save"));
+const duelFields = () => ownerFields(DUEL, DUEL.version).fields;
+const SAVED_DUEL = (over = {}) => ({
+  format: "foundation.mode/1", name: "Pit duel", made_by: "Nova", feature: { id: "foundation.duel", version: "0.1.0" },
+  settings: { Lives: 4 }, placed: { map_sha256: SHA, settings: { SpawnA: "North Base", SpawnB: [640, 780, 700, 820] } }, ...over,
+});
+
+test("a setting's text as a mode keeps it, and back", () => {
+  const f = (type, extra = {}) => ({ key: "K", type, ...extra });
+  assert.equal(modeValue(f("int"), "12"), 12);
+  assert.equal(modeValue(f("freq"), "0"), 0);
+  assert.equal(modeValue(f("bool"), "no"), false);
+  assert.equal(modeValue(f("choice"), "flag"), "flag");
+  assert.equal(modeValue(f("region"), "North Base"), "North Base");
+  assert.deepEqual(modeValue(f("region"), "rect:10,20,30,40"), [10, 20, 30, 40]);
+  assert.deepEqual(modeValue(f("point"), "512, 500"), [512, 500]);
+  assert.deepEqual(modeValue(f("path"), "10, 20; 30, 40"), [[10, 20], [30, 40]]);
+  assert.deepEqual(modeValue(f("stops"), "0, 3"), [0, 3]);
+  assert.equal(modeValue(f("regions"), "A, B"), "A, B", "names stay text");
+  for (const [type, text] of [["int", "12"], ["bool", "yes"], ["region", "rect:10,20,30,40"], ["point", "512, 500"], ["path", "10, 20; 30, 40"], ["stops", "0, 3"], ["text", "Lava"]]) {
+    assert.equal(modeText(f(type), modeValue(f(type), text)), text, type);
+  }
+  assert.equal(modeText(f("int"), { a: 1 }), "", "not a value the form can show");
+});
+
+test("the mode saved: the settings that differ, the placed ones with the map's hash, and the pilot", () => {
+  const typed = { Lives: "3", SpawnA: "North Base", SpawnB: "rect:640,780,700,820" };
+  const { mode, unkept } = modeToSave(DUEL, duelFields(), typed, { name: " Pit duel ", madeBy: "Kestrel", mapSha: SHA });
+  assert.deepEqual(mode, {
+    format: "foundation.mode/1", name: "Pit duel", made_by: "Kestrel", feature: { id: "foundation.duel", version: "0.1.0" },
+    settings: {}, placed: { map_sha256: SHA, settings: { SpawnA: "North Base", SpawnB: [640, 780, 700, 820] } },
+  }, "Lives at its default is left out");
+  assert.deepEqual(unkept, []);
+  const blind = modeToSave(DUEL, duelFields(), { ...typed, Lives: "5" }, { name: "x", madeBy: "Nova", mapSha: "" });
+  assert.deepEqual(blind.mode.settings, { Lives: 5 });
+  assert.equal(blind.mode.placed, undefined, "no map hash, no placed values");
+  assert.deepEqual(blind.unkept, ["First player's spawn", "Second player's spawn"]);
+});
+
+test("a saved mode fills the form: settings gone from this version are left out, another map's placing asked again", () => {
+  const got = fillFrom(SAVED_DUEL({ settings: { lives: 4, Gone: 1 } }), duelFields(), { mapSha: SHA });
+  assert.deepEqual(got.now, { Lives: "4", SpawnA: "North Base", SpawnB: "rect:640,780,700,820" });
+  assert.deepEqual(got.dropped, ["Gone"]);
+  assert.deepEqual(got.again, []);
+  const other = fillFrom(SAVED_DUEL(), duelFields(), { mapSha: "d".repeat(64) });
+  assert.deepEqual(other.now, { Lives: "4" });
+  assert.deepEqual(other.again, ["First player's spawn", "Second player's spawn"]);
+  assert.deepEqual(fillFrom(SAVED_DUEL(), duelFields(), { mapSha: "" }).again.length, 2, "an unread map is another map");
+});
+
+test("routes: &mode= with &add= on the Owned arenas tab, with or without an arena, and back", () => {
+  assert.deepEqual(parseRoute(`#zone=${ZID}&tab=owned&add=foundation.duel&mode=Ab0xY7qLm2pR9sT`),
+    { zone: ZID, arena: "", tab: "owned", add: "foundation.duel", update: "", manage: "", own: "", edit: "", mode: "Ab0xY7qLm2pR9sT" });
+  const v = parseRoute(`#zone=${ZID}&tab=owned&arena=duel-pit&add=foundation.duel&mode=Ab0`);
+  assert.equal(v.own, "duel-pit");
+  assert.equal(v.edit, "features");
+  assert.equal(parseRoute(`#zone=${ZID}&tab=owned&mode=Ab0`).mode, undefined, "a mode goes with its feature");
+  assert.equal(parseRoute(`#zone=${ZID}&tab=owned&add=foundation.duel&mode=../x`).mode, undefined, "never a path");
+  assert.equal(parseRoute(`#zone=${ZID}&tab=features&add=foundation.duel&mode=Ab0`).mode, undefined, "the owner's wizard only");
+  assert.deepEqual(parseRoute(routeHash(v)), v);
+  assert.deepEqual(parseRoute(routeHash({ zone: ZID, tab: "owned", add: "foundation.duel", mode: "Ab0" })).mode, "Ab0");
+});
+
+test("Save to my Armory: a name and the pilot to credit; the body is the mode, and nothing is installed", async () => {
+  const fetch = fakeSite({ mapSha: SHA, account: ["Nova", "Kestrel"] });
+  const { part } = await openFeatures(fetch);
+  await press(part, "No");
+  await card(part, "Duel").click();
+  await settle();
+  await field(part, "Lives").type_("5");
+  await field(part, "First player's spawn").type_("North Base");
+  await field(part, "Second player's spawn").type_("rect:640,780,700,820");
+  await press(part, "Review");
+  await press(part, "Save to my Armory");
+  assert.equal(field(part, "Name").value, "Duel for duel-pit");
+  assert.deepEqual(field(part, "Made by").children.map((o) => o.value), ["Nova", "Kestrel"]);
+  field(part, "Name").value = "Five lives";
+  field(part, "Made by").value = "Kestrel";
+  await saveForm(part).fire("submit");
+  await settle();
+  assert.deepEqual(fetch.saved, [{
+    format: "foundation.mode/1", name: "Five lives", made_by: "Kestrel", feature: { id: "foundation.duel", version: "0.1.0" },
+    settings: { Lives: 5 }, placed: { map_sha256: SHA, settings: { SpawnA: "North Base", SpawnB: [640, 780, 700, 820] } },
+  }]);
+  assert.match(words(part), /Saved Five lives to your Armory\. See My Armory/);
+  assert.equal(part.link("See My Armory").href, "/armory/");
+  assert.equal(sent(fetch, "install_arena_feature").length, 0, "saving never installs");
+  await press(part, "Install Duel in duel-pit");
+  assert.equal(fetch.saved.length, 1, "installing never saves");
+});
+
+test("without an account session the wizard works as before, with no Save", async () => {
+  const fetch = fakeSite();
+  const { part } = await openFeatures(fetch);
+  await press(part, "No");
+  await card(part, "Chimes").click();
+  await settle();
+  await press(part, "Review");
+  assert.ok(part.button("Install Chimes in duel-pit"));
+  assert.equal(part.button("Save to my Armory"), null);
+});
+
+test("one pilot name: no Made by, and an empty name is refused before asking", async () => {
+  const fetch = fakeSite({ mapSha: SHA, account: ["Nova"] });
+  const { part } = await openFeatures(fetch);
+  await press(part, "No");
+  await card(part, "Chimes").click();
+  await settle();
+  await press(part, "Review");
+  await press(part, "Save to my Armory");
+  assert.equal(field(part, "Made by"), undefined);
+  field(part, "Name").value = "  ";
+  await saveForm(part).fire("submit");
+  assert.match(words(part), /A saved mode needs a name\./);
+  field(part, "Name").value = "Quiet";
+  await saveForm(part).fire("submit");
+  await settle();
+  assert.deepEqual(fetch.saved, [{ format: "foundation.mode/1", name: "Quiet", made_by: "Nova", feature: { id: "example.chimes", version: "1.0.0" }, settings: {} }]);
+});
+
+/** My zones opened at an Armory link's address (no arena named), on the Features part it opens. */
+async function openSaved(fetch, mode = "Ab0", add = "foundation.duel") {
+  const { doc, root } = page();
+  const loc = { hash: `#zone=${ZID}&tab=owned&add=${add}&mode=${mode}` };
+  mount(doc, { fetch, location: loc, window: {}, history: { replaceState: (_, __, h) => { loc.hash = h; } } });
+  await settle(120);
+  const body = root.querySelector("#zone-body");
+  return { body, loc, part: group(body, "Features") };
+}
+
+test("starting from a saved mode: the one open arena opens, every step is filled in, and it installs", async () => {
+  const fetch = fakeSite({ mapSha: SHA, saved: { Ab0: SAVED_DUEL({ settings: { Lives: 4, Gone: 1 } }) } });
+  const { part, loc } = await openSaved(fetch);
+  assert.ok(part, "duel-pit's editors opened");
+  assert.match(loc.hash, /arena=duel-pit/);
+  assert.match(loc.hash, /mode=Ab0/, "a reload starts from the mode again");
+  assert.match(words(part), /From your Armory: Pit duel\. Each step is filled in from it/);
+  assert.match(words(part), /How is a round won\?/, "straight to the first step");
+  assert.equal(field(part, "Lives").value, "4");
+  await press(part, "Next: Map");
+  assert.equal(field(part, "First player's spawn").value, "North Base");
+  assert.equal(field(part, "Second player's spawn").value, "rect:640,780,700,820");
+  await press(part, "Next: Review");
+  assert.match(words(part), /Not used from Pit duel: Gone\. This version of Duel has no such settings for owners\./);
+  await press(part, "Install Duel in duel-pit");
+  assert.deepEqual(sent(fetch, "install_arena_feature"), [{ name: "duel-pit", id: "foundation.duel", version: "0.1.0", settings: { Lives: "4", SpawnA: "North Base", SpawnB: "rect:640,780,700,820" } }]);
+});
+
+test("a saved mode placed on another map: the Map step asks for its places again", async () => {
+  const fetch = fakeSite({ mapSha: "d".repeat(64), saved: { Ab0: SAVED_DUEL() } });
+  const { part } = await openSaved(fetch);
+  await press(part, "Next: Map");
+  assert.match(words(part), /Pit duel was placed on another map, so place First player's spawn, Second player's spawn again on the map of duel-pit\./);
+  assert.equal(field(part, "First player's spawn").value, "");
+  await press(part, "Next: Review");
+  assert.match(words(part), /First player's spawn: Place this on the map, or type it\./, "asked again, as needsPlacing asks");
+});
+
+test("a saved mode for a feature the arena can't take says so, and offers the modes it can", async () => {
+  const fetch = fakeSite({ saved: { Ab0: SAVED_DUEL({ name: "Tag", feature: { id: "example.tag", version: "1.0.0" } }) } });
+  const { part } = await openSaved(fetch, "Ab0", "example.tag");
+  assert.match(words(part), /Tag is a mode for example\.tag, which duel-pit can't take now/);
+  assert.match(words(part), /Which game\?/);
+  assert.ok(card(part, "Duel"));
+});
+
+test("a saved mode that is gone says so", async () => {
+  const fetch = fakeSite();
+  const { part } = await openSaved(fetch, "Gone1");
+  assert.match(words(part), /That game mode is no longer in your Armory/);
+});
+
+test("with several open arenas, the owner picks one, and its Edit starts from the mode", async () => {
+  const fetch = fakeSite({ mapSha: SHA, saved: { Ab0: SAVED_DUEL() }, arenas: ["duel-pit", "big-pit"] });
+  const { body } = await openSaved(fetch);
+  assert.match(words(body), /Pick the arena for your saved mode: press Edit on one of your open arenas below\./);
+  await body.link("Edit big-pit").click();
+  await settle(120);
+  const part = group(body, "Features");
+  assert.match(words(part), /From your Armory: Pit duel/);
+  assert.equal(field(part, "Lives").value, "4");
+});
+
+test("a saved mode where nothing can be added says so, not a broken wizard", async () => {
+  const fetch = fakeSite({ catalogue: [DUEL], installed: [entry(DUEL)], saved: { Ab0: SAVED_DUEL() } });
+  const { body } = await openSaved(fetch);
+  assert.match(words(body), /Your saved mode can't be added here now: the zone may not list its feature for owners, or the arena may have as many features as it allows\./);
+  assert.equal(fetch.calls.filter((c) => c.key.startsWith("GET /api/me/armory/")).length, 0);
+});
+
+/* ---------------------------------------------------------------- Share to the Foundry (website#143) */
+
+test("Share to the Foundry: saves to the Armory first, then shares; once saved, shares that one", async () => {
+  const fetch = fakeSite({ mapSha: SHA, account: ["Nova"] });
+  const { part } = await openFeatures(fetch);
+  await press(part, "No");
+  await card(part, "Chimes").click();
+  await settle();
+  await press(part, "Review");
+  await press(part, "Share to the Foundry");
+  assert.ok(part.button("Save and share"));
+  field(part, "Name").value = "Quiet";
+  await saveForm(part).fire("submit");
+  await settle();
+  assert.equal(fetch.saved.length, 1);
+  assert.deepEqual(fetch.shared, ["new1"]);
+  assert.match(words(part), /Saved Quiet to your Armory and shared it in the Foundry: everyone can see it now\. See it in the Foundry/);
+  assert.equal(part.link("See it in the Foundry").href, "/foundry/#item=F-new1");
+  await press(part, "Share to the Foundry");
+  await settle();
+  assert.equal(fetch.saved.length, 1, "the same mode isn't saved twice");
+  assert.deepEqual(fetch.shared, ["new1", "new1"]);
+  assert.match(words(part), /Shared Quiet in the Foundry/);
+  assert.equal(sent(fetch, "install_arena_feature").length, 0, "sharing never installs");
+});
+
+test("Share refused after saving: says it's saved but not shared, with the reason", async () => {
+  const fetch = fakeSite({ mapSha: SHA, account: ["Nova"] });
+  fetch.shareRefuse = true;
+  const { part } = await openFeatures(fetch);
+  await press(part, "No");
+  await card(part, "Chimes").click();
+  await settle();
+  await press(part, "Review");
+  await press(part, "Share to the Foundry");
+  field(part, "Name").value = "Quiet";
+  await saveForm(part).fire("submit");
+  await settle();
+  assert.match(words(part), /Saved Quiet to your Armory, but it wasn't shared: You've shared 20 times in the last day/);
+});
+
+test("without an account session there's no Share either", async () => {
+  const fetch = fakeSite();
+  const { part } = await openFeatures(fetch);
+  await press(part, "No");
+  await card(part, "Chimes").click();
+  await settle();
+  await press(part, "Review");
+  assert.equal(part.button("Share to the Foundry"), null);
 });

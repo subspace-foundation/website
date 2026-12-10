@@ -2239,7 +2239,13 @@ def download_page(releases: dict[str, Release]) -> dict[str, str]:
     return parts
 
 
-NAV = (("/packs/", "Packs"), ("/features/", "Features"), ("/create/", "Create"), ("/docs/", "Docs"), ("/download/", "Download"))
+NAV = (("/packs/", "Packs"), ("/features/", "Features"), ("/create/", "Create"), ("/foundry/", "Foundry"),
+       ("/docs/", "Docs"), ("/download/", "Download"))
+# The Foundry (/foundry/): game modes accounts share from their Armory, for anyone to browse. Its
+# gallery is read from the site service in the browser (site-service docs/api.md, "Foundry").
+FOUNDRY_PAGE = "/foundry/"
+FOUNDRY_NOJS = ('<p class="acct-nojs notice">This page needs JavaScript: it reads the shared game modes '
+                'from the site in your browser. Turn JavaScript on for this site and reload the page.</p>')
 
 # The account pages: (folder in dist/, template in templates/account/, title). They call the site
 # service's JSON API under /api/ on the same origin (subspace-foundation/site-service, docs/api.md),
@@ -2254,6 +2260,8 @@ ACCOUNT_PAGES = (
     ("sign-in/pass", "pass.html", "Fly with your account"),
     ("settings", "settings.html", "Account"),
     ("zones", "zones.html", "My zones"),
+    # The pilot's own collection: game modes kept on the site (site-service docs/api.md "Armory").
+    ("armory", "armory.html", "My Armory"),
     # Public (no sign-in): the arena directory of every linked zone, from /api/arenas, and with
     # ?zone=<id> a linked zone's owned arenas and arena log, from /api/zones/<id>/.
     ("arenas", "arenas.html", "Arenas"),
@@ -2308,7 +2316,7 @@ def render(template: str, title: str, active: str, body: str, home: bool = False
         cur = ' aria-current="page"' if active == href or (href != "/" and active.startswith(href)) else ""
         nav.append(f'<a href="{href}"{cur}>{label}</a>')
     nav.append(f'<a class="gh" href="{ORG}">GitHub</a>')
-    on_acct = active.startswith(("/sign-in/", "/sign-up/", "/settings/", "/zones/")) and active != WORMHOLE_PAGE
+    on_acct = active.startswith(("/sign-in/", "/sign-up/", "/settings/", "/zones/", "/armory/")) and active != WORMHOLE_PAGE
     cur = ' aria-current="page"' if on_acct else ""
     nav.append(f'<a class="btn btn-secondary btn-sm acct-key" href="/sign-in/"{cur}>Sign in</a>')
     page = Template((ROOT / "templates" / template).read_text("utf-8")).substitute(body=body, org=ORG, **extra)
@@ -2451,6 +2459,9 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
             render(f"account/{template}", f"{title} · Foundation", f"/{folder}/", "",
                    nojs=PAGE_NOJS.get(folder, ACCOUNT_NOJS)),
             "utf-8")
+    (out / FOUNDRY_PAGE.strip("/")).mkdir(parents=True, exist_ok=True)
+    (out / FOUNDRY_PAGE.strip("/") / "index.html").write_text(
+        render("foundry.html", "Foundry · Foundation", FOUNDRY_PAGE, "", nojs=FOUNDRY_NOJS), "utf-8")
     (out / WORMHOLE_PAGE.strip("/")).mkdir(parents=True, exist_ok=True)
     (out / WORMHOLE_PAGE.strip("/") / "index.html").write_text(
         render("wormhole.html", "Wormhole · Foundation", WORMHOLE_PAGE, "", **wormhole_page()), "utf-8")

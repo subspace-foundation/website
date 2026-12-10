@@ -135,7 +135,10 @@ class ZonesPage(unittest.TestCase):
         asked = set(re.findall(r'ask\([^,]+,\s*"([a-z_]+)"', js))
         self.assertEqual(asked, OWNER_FEATURE_OPS)
         used = {re.sub(r"\$\{[^}]+\}", "{}", m) for m in re.findall(r'[`"](/api/[^`"?]*)', js)}
-        self.assertEqual(used, {"/api/me/zones/{}/catalogue"})
+        # /api/me: the pilot names a mode saved to the Armory may be credited to (website#142); the
+        # Armory itself only through armory-api.js.
+        self.assertEqual(used, {"/api/me/zones/{}/catalogue", "/api/me"})
+        self.assertIn('from "./armory-api.js"', js)
         self.assertTrue((self.out / "static/zone-owner-features.js").is_file())
 
     def test_map_placing_reads_only_the_map_and_calls_no_endpoint_itself(self):

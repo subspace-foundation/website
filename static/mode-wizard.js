@@ -12,7 +12,14 @@
    - a step for each of the module's setting groups, the settings its publisher lets owners set;
    - the Map step, only when the mode has map-bound settings: the arena's own map, from
      map-place.js, as the owner form places them, with a check of the map before install;
-   - a Review, a plain summary of what will be set, then Install.
+   - a Review, a plain summary of what will be set, then Install, and Save to my Armory (with an
+     account session): the mode as a foundation.mode/1 the account keeps (site-service docs/api.md,
+     "Armory"). Saving never installs, and installing never saves. Share to the Foundry shares it
+     for everyone to browse (docs/api.md, "Foundry"), saving it to the Armory first when it isn't.
+
+   It can also start from a mode saved in the Armory (fromArmory, for an "&mode=" link): each step
+   is filled in from it. A setting this version of the feature no longer has is left out, and
+   values placed on another map are asked for again on the Map step; the Review says both.
 
    zone-owner-features.js shows it and gives it its form (fieldsForm), the arena's map and the
    install. The pure parts below have no DOM. Text from a zone or the catalogue is only ever set as
@@ -20,7 +27,8 @@
 
 import { defaultText } from "./zone-features.js";
 import { pathWalls, parseRect, rectWords, stagedNames, stagedWords, stopsWords } from "./map-place.js";
-import { valueWords, placedValues, placedWords, needsPlacing } from "./zone-owner-features.js";
+import { valueWords, placedValues, placedWords, needsPlacing, installArgs } from "./zone-owner-features.js";
+import { MODE_FORMAT, LIMITS, modeProblem, armoryMessage } from "./armory-api.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -215,6 +223,81 @@ export function modeSummary(entry, steps, texts, { arena = "", walls = null, now
 
 /* ------------------------------------------------------------ the wizard */
 
+/* ------------------------------------------------- the Armory (foundation.mode/1) */
+
+const NUMBER_TYPES = new Set(["int", "number", "freq"]);
+
+/** A setting's text (as an install sends it) as a mode keeps it: numbers and yes/no as such, a
+    rectangle, a tile, a path and stops as lists of numbers, the rest (names, choices, text) as text. */
+export function modeValue(f, text) {
+  const t = String(text ?? "").trim();
+  if (NUMBER_TYPES.has(f.type) && /^-?\d+(\.\d+)?$/.test(t)) return Number(t);
+  if (f.type === "bool") return t === "yes";
+  if (f.type === "region" && parseRect(t)) return parseRect(t);
+  const nums = (x) => x.split(",").map((n) => Number(n.trim()));
+  const ok = (a) => a.length && a.every((n) => Number.isInteger(n) && n >= 0);
+  if (f.type === "point") { const p = nums(t); if (p.length === 2 && ok(p)) return p; }
+  if (f.type === "path") { const ps = t.split(";").map(nums); if (ps.every((p) => p.length === 2 && ok(p))) return ps; }
+  if (f.type === "stops") { const v = t ? nums(t) : []; if (!t || ok(v)) return v; }
+  return t;
+}
+
+/** A kept value back as the form's text for field `f`, or "" when it can't be one. */
+export function modeText(f, v) {
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
+  if (typeof v === "boolean") return f.type === "bool" ? (v ? "yes" : "no") : String(v);
+  if (typeof v === "string") return v;
+  if (!Array.isArray(v)) return "";
+  if (f.type === "region" && v.length === 4 && v.every(Number.isInteger)) return `rect:${v.join(",")}`;
+  if (f.type === "point" && v.length === 2) return `${v[0]}, ${v[1]}`;
+  if (f.type === "path" && v.every((p) => Array.isArray(p) && p.length === 2)) return v.map((p) => `${p[0]}, ${p[1]}`).join("; ");
+  if (f.type === "stops" && v.every(Number.isInteger)) return v.join(", ");
+  return "";
+}
+
+/** The mode to save: { mode, unkept } (`unkept`: labels of placed values left out because the
+    arena's map, and so its SHA-256, isn't known). Only the settings that differ from the
+    feature's defaults; the map-bound ones under `placed`, with the map's hash. */
+export function modeToSave(entry, fields, typed, { name, madeBy, mapSha = "" }) {
+  const texts = installArgs(typed, fields);
+  const settings = {}, placed = {}, unkept = [];
+  for (const f of fields) {
+    if (!(f.key in texts)) continue;
+    if (!f.map) settings[f.key] = modeValue(f, texts[f.key]);
+    else if (mapSha) placed[f.key] = modeValue(f, texts[f.key]);
+    else unkept.push(f.label || f.key);
+  }
+  const mode = { format: MODE_FORMAT, name: String(name).trim(), made_by: madeBy, feature: { id: entry.id, version: entry.version }, settings };
+  if (Object.keys(placed).length) mode.placed = { map_sha256: mapSha, settings: placed };
+  return { mode, unkept };
+}
+
+/** How a saved mode fills the wizard for `fields` (the arena's version of the feature): { now }
+    the form texts, `dropped` the settings this version has no field for (their keys), `again` the
+    labels of values placed on another map, asked for again. A placed value is used only when the
+    mode was placed on this map (`mapSha`). */
+export function fillFrom(mode, fields, { mapSha = "" } = {}) {
+  const byKey = new Map(fields.map((f) => [f.key.toLowerCase(), f]));
+  const now = {}, dropped = [], again = [];
+  const use = (k, v) => {
+    const f = byKey.get(String(k).toLowerCase());
+    const t = f ? modeText(f, v) : "";
+    if (!f || t === "") { dropped.push(k); return; }
+    now[f.key] = t;
+  };
+  for (const [k, v] of Object.entries(mode.settings || {})) use(k, v);
+  const p = mode.placed;
+  if (p && p.settings) {
+    const same = mapSha && String(p.map_sha256 || "").toLowerCase() === mapSha;
+    for (const [k, v] of Object.entries(p.settings)) {
+      if (same) { use(k, v); continue; }
+      const f = byKey.get(String(k).toLowerCase());
+      if (f) again.push(f.label || f.key); else dropped.push(k);
+    }
+  }
+  return { now, dropped, again };
+}
+
 /** Shows the wizard in `box` (the Features part's Add). `ctx`:
     - el(tag, cls, text), button(text, cls?), say(node, text, kind?), msg: the part's status line;
     - arena: the arena's name; entries: the catalogue entries the owner may add;
@@ -222,11 +305,19 @@ export function modeSummary(entry, steps, texts, { arena = "", walls = null, now
     - fieldsForm(fields, now, idPrefix, { required }) → { form, read() → { typed, bad }, inputOf(key) };
     - arenaMap() → Promise<{ map, note }>;
     - install(entry, typed, fields, buttonEl) → Promise: asks the zone and says how it went;
-    - full(box, preselect): draws the full form (the answer "I know what I'm doing").
-    Returns { pick(id) }: picks that mode, as the hidden picker (a link's "&add=") does. */
+    - full(box, preselect): draws the full form (the answer "I know what I'm doing");
+    - arena map: arenaMap() also answers `sha`, the map file's SHA-256 ("" when not known);
+    - armory (optional): { load(id), save(mode), share(id) → account.js answers; names() → Promise
+      of the account's pilot names, or null without an account session (then no Save or Share) }.
+    Returns { pick(id), fromArmory(id) }: picks that mode, as the hidden picker (a link's "&add=")
+    does; starts from that mode in the account's Armory (a link's "&mode="). */
 export function showModeWizard(box, ctx) {
   const { el, button, say, msg, arena, entries } = ctx;
-  const state = { how: "", entry: null, step: 0, forms: [], warned: "" };
+  const state = { how: "", entry: null, step: 0, forms: [], warned: "", from: null, saved: null };
+  /** What a save is of: the mode and its typed settings. A save of the same is shared, not saved again. */
+  const savedKey = (typed) => JSON.stringify([state.entry ? state.entry.id : "", typed]);
+  /** What the mode from the Armory fills in, for the picked mode only. */
+  const fromHere = () => (state.from && state.entry && state.from.entryId === state.entry.id ? state.from : null);
   const top = el("div", "mw");
   // The deep link's picker: openOwnerPart (zone-owner.js) picks the feature an "&add=" link names
   // with the Add part's first <select>. Hidden; the cards are what people use.
@@ -319,7 +410,7 @@ export function showModeWizard(box, ctx) {
   function formOf(i, s) {
     if (!state.forms[i]) {
       const idp = `mw-${state.entry.id.replace(/[^a-z0-9]+/gi, "-")}-${s.id}`;
-      state.forms[i] = ctx.fieldsForm(s.fields, {}, idp, { required: true });
+      state.forms[i] = ctx.fieldsForm(s.fields, fromHere() ? fromHere().now : {}, idp, { required: true });
     }
     return state.forms[i];
   }
@@ -327,6 +418,8 @@ export function showModeWizard(box, ctx) {
 
   function draw() {
     top.replaceChildren(switcher());
+    const from = fromHere();
+    if (from) top.append(el("p", "hint mw-from", `From your Armory: ${from.name}. Each step is filled in from it; change what you like.`));
     body.replaceChildren();
     if (state.how === "page") drawPage(); else drawStep();
   }
@@ -398,6 +491,7 @@ export function showModeWizard(box, ctx) {
       const s = list[at - 1];
       h.textContent = s.question;
       if (s.map) sec.append(el("p", "hint", `Place what ${state.entry.name || state.entry.id} needs on the map of ${arena}. Click a box below, then click or drag on the map.`));
+      if (s.map && fromHere() && fromHere().again.length) sec.append(el("p", "hint mw-again", againWords(fromHere())));
       const { form } = formOf(at - 1, s);
       sec.append(form);
       if (s.fields.some((f) => f.advanced)) sec.append(el("p", "hint", "The last ones are for fine-tuning: most arenas leave them as they are."));
@@ -438,6 +532,7 @@ export function showModeWizard(box, ctx) {
       const sec = el("section", "mw-sec");
       sec.append(el("h5", "h3", s.question));
       sec.append(formOf(i, s).form);
+      if (s.map && fromHere() && fromHere().again.length) sec.append(el("p", "hint mw-again", againWords(fromHere())));
       if (s.map) { mapChecks = el("div", "mw-checks"); mapStep = s; sec.append(mapChecks); }
       page.append(sec);
     });
@@ -531,10 +626,146 @@ export function showModeWizard(box, ctx) {
     input.closest?.("form")?.querySelector?.("canvas")?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }
 
-  /** The Review: the summary and Install. */
+  /** Says which placed values of a saved mode are asked for again, and why. */
+  function againWords(from) {
+    return `${from.name} was placed on another map, so place ${from.again.join(", ")} again on the map of ${arena}.`;
+  }
+
+  /** Starts from mode `id` in the account's Armory: reads it, picks its feature, and fills each
+      step from it. When the arena can't take that feature, says so and shows the modes it can. */
+  async function fromArmory(id) {
+    if (!ctx.armory) return;
+    say(msg, "Reading the mode from your Armory…", "info");
+    const r = await ctx.armory.load(id);
+    const m = r && r.ok && r.data && r.data.mode && typeof r.data.mode === "object" ? r.data.mode : null;
+    if (!m || !m.feature) { say(msg, armoryMessage(r || {})); return; }
+    const e = entryOf(m.feature.id);
+    if (state.how !== "page") state.how = "steps";
+    state.forms = [];
+    if (!e) {
+      state.from = null;
+      state.entry = null;
+      state.step = 0;
+      draw();
+      say(msg, `${m.name} is a mode for ${m.feature.id}, which ${arena} can't take now: the zone may not list it for owners, or it may be in the arena already. Pick one of the modes ${arena} can take below.`);
+      return;
+    }
+    const { sha } = await ctx.arenaMap();
+    const of = ctx.fieldsOf(e);
+    state.from = { id, name: m.name, entryId: e.id, version: m.feature.version, ...fillFrom(m, of ? of.fields : [], { mapSha: sha || "" }) };
+    state.entry = e;
+    state.step = 1;
+    draw();
+    say(msg, `Started from ${m.name}.`, "ok");
+  }
+
+  /** The Review's notes on a mode started from the Armory: what was left out, what to place again. */
+  function fromNotes(sec) {
+    const from = fromHere();
+    if (!from) return;
+    const name = state.entry.name || state.entry.id;
+    if (from.version !== state.entry.version) sec.append(el("p", "hint mw-note", `${from.name} was saved for ${name} ${from.version}; ${arena} gets ${state.entry.version}.`));
+    if (from.dropped.length) sec.append(el("p", "hint mw-note", `Not used from ${from.name}: ${from.dropped.join(", ")}. This version of ${name} has no such settings for owners.`));
+    if (from.again.length) sec.append(el("p", "hint mw-note", `${from.name} was placed on another map, so ${from.again.join(", ")} were placed again here.`));
+  }
+
+  /** Shares Armory item `id` (called `name`) in the Foundry and says how it went in `into`. `saved`:
+      it was saved just now, which the message says too. */
+  async function shareSaved(into, id, name, saved) {
+    say(into, "Sharing…", "info");
+    const r = await ctx.armory.share(id);
+    const done = el("p", "formmsg mw-saved");
+    done.setAttribute("role", "status");
+    if (!r || !r.ok) {
+      done.dataset.kind = "err";
+      done.append(`${saved ? `Saved ${name} to your Armory, but it wasn't shared: ` : ""}${armoryMessage(r || {})} `);
+      const a = el("a", "link", "See My Armory");
+      a.href = "/armory/";
+      done.append(a);
+      into.replaceChildren(done);
+      return;
+    }
+    done.dataset.kind = "ok";
+    done.append(`${saved ? `Saved ${name} to your Armory and shared it` : `Shared ${name}`} in the Foundry: everyone can see it now. `);
+    const a = el("a", "link", "See it in the Foundry");
+    a.href = `/foundry/#${new URLSearchParams({ item: r.data && r.data.fid ? r.data.fid : "" })}`;
+    done.append(a);
+    into.replaceChildren(done);
+  }
+
+  /** Save to my Armory: a name and, with more than one pilot name, which gets the credit; then the
+      mode is posted. Never installs. With `share`, it is shared in the Foundry once saved. */
+  function saveForm(into, list, typed, names, sha, { share = false } = {}) {
+    const fields = list.flatMap((s) => s.fields);
+    const entry = state.entry;
+    const form = el("form", "acct-form mw-save");
+    form.setAttribute("novalidate", "");
+    const nameId = `mw-save-name-${entry.id.replace(/[^a-z0-9]+/gi, "-")}`;
+    const nl = el("label", "", "Name");
+    nl.setAttribute("for", nameId);
+    const nameBox = el("input", "input");
+    nameBox.id = nameId;
+    nameBox.type = "text";
+    nameBox.setAttribute("autocomplete", "off");
+    nameBox.setAttribute("maxlength", String(LIMITS.name_chars));
+    nameBox.value = (fromHere() ? fromHere().name : `${entry.name || entry.id} for ${arena}`).slice(0, LIMITS.name_chars);
+    const nf = el("div", "field");
+    nf.append(nl, nameBox);
+    form.append(nf);
+    let who = null;
+    if (names.length > 1) {
+      const wl = el("label", "", "Made by");
+      wl.setAttribute("for", `${nameId}-by`);
+      who = el("select", "select");
+      who.id = `${nameId}-by`;
+      for (const n of names) { const o = el("option", "", n); o.value = n; who.append(o); }
+      const sw = el("span", "select-wrap");
+      sw.append(who);
+      const wf = el("div", "field");
+      wf.append(wl, sw);
+      form.append(wf);
+    }
+    const ok = button(share ? "Save and share" : "Save", "btn btn-primary");
+    ok.type = "submit";
+    if (share) form.append(el("p", "hint", "It's saved to your Armory first, then shared in the Foundry, where everyone can see it."));
+    const cancel = button("Cancel", "btn btn-text");
+    const row = el("div", "acts mw-acts");
+    row.append(ok, cancel);
+    const note = el("p", "formmsg mw-saved");
+    note.setAttribute("role", "status");
+    form.append(row, note);
+    into.replaceChildren(form);
+    nameBox.focus?.();
+    cancel.addEventListener("click", () => into.replaceChildren());
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault?.();
+      const name = nameBox.value.trim();
+      if (!name) { say(note, "A saved mode needs a name."); return; }
+      const { mode, unkept } = modeToSave(entry, fields, typed, { name, madeBy: who ? who.value : names[0], mapSha: sha });
+      const problem = modeProblem(mode, { text: JSON.stringify(mode) });
+      if (problem) { say(note, problem); return; }
+      ok.disabled = true;
+      say(note, "Saving…", "info");
+      const r = await ctx.armory.save(mode);
+      ok.disabled = false;
+      if (!r || !r.ok) { say(note, armoryMessage(r || {})); return; }
+      state.saved = { key: savedKey(typed), id: r.data && r.data.id, name: mode.name };
+      if (share) { await shareSaved(into, state.saved.id, mode.name, true); return; }
+      const done = el("p", "formmsg mw-saved");
+      done.setAttribute("role", "status");
+      done.dataset.kind = "ok";
+      done.append(`Saved ${mode.name} to your Armory${unkept.length ? `, without ${unkept.join(", ")}: the arena's map could not be read` : ""}. `);
+      const a = el("a", "link", "See My Armory");
+      a.href = "/armory/";
+      done.append(a);
+      into.replaceChildren(done);
+    });
+  }
+
+  /** The Review: the summary, Install, Save to my Armory, and Share to the Foundry. */
   function review(sec, list, acts, back) {
     const typed = typedAll();
-    ctx.arenaMap().then(({ map }) => {
+    ctx.arenaMap().then(({ map, sha }) => {
       const sum = modeSummary(state.entry, list, typed, { arena, walls: map ? map.walls : null });
       sec.append(el("p", "mw-lead", sum.lead));
       for (const p of sum.parts) {
@@ -547,15 +778,33 @@ export function showModeWizard(box, ctx) {
       }
       const away = elsewhere();
       if (away.length) sec.append(el("p", "hint", `Set on the zone, not here: ${away.join(", ")}.`));
+      fromNotes(sec);
       sec.append(el("p", "hint", "You can change these settings later from the arena's feature list."));
       const go = button(`Install ${state.entry.name || state.entry.id} in ${arena}`, "btn btn-primary");
       acts.append(back, go);
       sec.append(acts);
+      const saveBox = el("div", "mw-savebox");
+      sec.append(saveBox);
       const fields = list.flatMap((s) => s.fields);
       go.addEventListener("click", () => ctx.install(state.entry, typed, fields, go));
+      // Save to my Armory and Share to the Foundry, with an account session only.
+      if (!ctx.armory) return;
+      ctx.armory.names().then((names) => {
+        if (!names || !names.length) return;
+        const save = button("Save to my Armory", "btn btn-secondary");
+        save.addEventListener("click", () => saveForm(saveBox, list, typed, names, sha || ""));
+        const share = button("Share to the Foundry", "btn btn-secondary");
+        share.addEventListener("click", () => {
+          // Saved already, just as it is now: share that. Otherwise save it first.
+          const s = state.saved && state.saved.key === savedKey(typed) ? state.saved : null;
+          if (s) shareSaved(saveBox, s.id, s.name, false);
+          else saveForm(saveBox, list, typed, names, sha || "", { share: true });
+        });
+        acts.append(save, share);
+      });
     });
   }
 
   ask();
-  return { pick };
+  return { pick, fromArmory };
 }
