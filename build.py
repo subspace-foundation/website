@@ -725,6 +725,10 @@ def collect_features(cat: dict, entries: list[dict], local: Path | None, cache: 
     found: list[tuple[Feature, Path]] = []
     seen: dict[str, str] = {}
     for e in entries:
+        if "auto_pack" in e:
+            bundle, source_url = assemble_pack_only(e, staging, tool)
+            found.append(check_built(e, bundle, source_url, tool, keys, unsigned, signatures, seen))
+            continue
         check_feature_entry(e)
         if assembled(e):
             bundle, source_url = assemble_feature(e, local, cache, staging, tool, signatures.parent)
@@ -810,6 +814,95 @@ def check_built(e: dict, bundle: Path, source_url: str, tool: str, keys: list[st
         raise PackError(f"{f.feature_id} {f.version} is offered twice ({seen[at]} and {e['name']})")
     seen[at] = e["name"]
     return f, bundle
+
+
+# Pack-only candidates (spec feature-bundle 0.3.0): every published pack that no listed feature
+# carries is also built as a bundle of that pack alone, with nothing for the server to run, so it can
+# be signed with sign-features and added to a zone. Its feature.toml is made from the pack's manifest
+# here, the same text on every build, so the bundle builds byte for byte the same and its signature
+# stays good. One whose .sig is in features/ is published like a [[features]] entry; the rest are
+# built and checked on every build and published only by an --unsigned one.
+
+def pack_only_entries(found: list[tuple[Pack, Path]], listed: list[Feature]) -> list[dict]:
+    """An entry for each published pack that no listed feature (signed or candidate) carries."""
+    carried = {f.pack["id"] for f in listed if f.pack}
+    ids = {f.feature_id for f in listed}
+    out = []
+    for p, zip_path in sorted(found, key=lambda t: t[0].pack_id):
+        if p.pack_id in carried:
+            continue
+        if p.pack_id in ids:
+            raise PackError(f"pack {p.pack_id}: no listed feature carries it, and its pack-only feature would "
+                            f"take the id {p.pack_id}, which a listed feature already has; carry the pack in that "
+                            "feature, or give the feature another id")
+        out.append({"name": f"{p.pack_id} (pack only)", "auto_pack": p, "auto_zip": zip_path})
+    return out
+
+
+def toml_str(v: str) -> str:
+    """A TOML basic string: JSON's escapes are TOML's."""
+    return json.dumps(v)
+
+
+def one_line_summary(text: str, top: int = 200) -> str:
+    """A feature summary (1–200 characters) from a pack description: the whole of it if it fits, else
+    its first sentence if that fits, else cut at a word and ended with an ellipsis. The README keeps the
+    whole description."""
+    text = " ".join(text.split())
+    if len(text) <= top:
+        return text
+    m = re.match(r"(.+?[.!?])(?:\s|$)", text)
+    if m and len(m.group(1)) <= top:
+        return m.group(1)
+    cut = text[:top - 1]
+    return (cut.rsplit(" ", 1)[0] if " " in cut else cut).rstrip(" ,;:") + "…"
+
+
+def pack_only_toml(p: Pack) -> str:
+    """The feature.toml of a pack-only candidate, from the pack's manifest. Raises PackError when the
+    manifest cannot make a valid one, naming the field."""
+    what = f"pack {p.pack_id}: its pack-only feature"
+    summary = one_line_summary(p.description)
+    for field_name, v, top in (("name", p.name, 64), ("summary (the pack's description)", summary, 200),
+                               ("license", p.license, 64)):
+        if not 1 <= len(v) <= top:
+            raise PackError(f"{what} needs a {field_name} of 1 to {top} characters; the pack's is {len(v)}")
+    if len(p.authors) > 16 or any(not 1 <= len(a) <= 64 for a in p.authors):
+        raise PackError(f"{what} takes at most 16 authors of 1 to 64 characters each, as the pack lists them")
+    lines = [f"id = {toml_str(p.pack_id)}", f"version = {toml_str(p.version)}", f"name = {toml_str(p.name)}",
+             f"summary = {toml_str(summary)}", f"license = {toml_str(p.license)}",
+             "authors = [" + ", ".join(toml_str(a) for a in p.authors) + "]"]
+    if re.fullmatch(r"https?://\S{1,248}", p.source_url or ""):
+        lines.append(f"homepage = {toml_str(p.source_url)}")
+    return "\n".join(lines) + "\n"
+
+
+def pack_only_readme(p: Pack, zip_path: Path) -> bytes:
+    """The pack's own README.md, or two lines from its manifest when it has none."""
+    with zipfile.ZipFile(zip_path) as zf:
+        if "README.md" in zf.namelist():
+            return zf.read("README.md")
+    return f"# {p.name}\n\n{' '.join(p.description.split())}\n".encode("utf-8")
+
+
+def assemble_pack_only(e: dict, staging: Path, tool: str) -> tuple[Path, str]:
+    """Build a pack-only candidate: the generated feature.toml and README.md, and the pack's zip."""
+    p: Pack = e["auto_pack"]
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        work = t / p.pack_id
+        work.mkdir()
+        (work / "feature.toml").write_text(pack_only_toml(p), "utf-8")
+        (work / "README.md").write_bytes(pack_only_readme(p, e["auto_zip"]))
+        (t / "out").mkdir()
+        run_oss_pack(tool, ["feature", "build", work, "-o", t / "out", "--pack", e["auto_zip"]],
+                     f"pack {p.pack_id}: oss-pack feature build of its pack-only feature")
+        built = list((t / "out").glob("*.feature.zip"))
+        if len(built) != 1:
+            raise PackError(f"pack {p.pack_id}: oss-pack feature build wrote {len(built)} bundles")
+        bundle = staging / built[0].name
+        shutil.copyfile(built[0], bundle)
+    return bundle, p.source_url
 
 
 def same_packs_as_published(features: list[Feature], packs: list[Pack]) -> None:
@@ -1953,14 +2046,32 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     found = collect_packs(sources, local, cache or ROOT / ".cache")
     packs = [p for p, _ in found]
     built = collect_features(cat, entries, local, cache or ROOT / ".cache", oss_pack, unsigned, signatures)
+    checked: list[tuple[Feature, Path]] = []
+    tool_here = require_oss_pack or have_oss_pack(oss_pack)
     if candidates and not unsigned:
-        if require_oss_pack or have_oss_pack(oss_pack):
+        if tool_here:
             checked = collect_features(cat, candidates, local, cache or ROOT / ".cache", oss_pack, True, signatures,
                                        "candidates")
             same_packs_as_published([f for f, _ in checked], packs)
         else:
             print(f"note: {len(candidates)} feature candidate(s) not built or checked: no oss-pack "
                   "(pass --oss-pack or set OSS_PACK; CI does, with --require-oss-pack)", file=sys.stderr)
+    if tool_here:
+        autos = pack_only_entries(found, [f for f, _ in built + checked])
+        if autos and not re.fullmatch(r"https://[a-z0-9.-]+(:[0-9]+)?", origin or ""):
+            raise PackError("[feature_catalogue] origin must be the site's https:// origin, like https://example.org")
+        if unsigned:
+            built += collect_features(cat, autos, local, cache or ROOT / ".cache", oss_pack, True, signatures,
+                                      "pack-only")
+        else:
+            def signed(e):
+                return (signatures / f"{e['auto_pack'].pack_id}-{e['auto_pack'].version}.feature.sig").is_file()
+            built += collect_features(cat, [e for e in autos if signed(e)], local, cache or ROOT / ".cache",
+                                      oss_pack, False, signatures, "pack-only")
+            collect_features(cat, [e for e in autos if not signed(e)], local, cache or ROOT / ".cache", oss_pack,
+                             True, signatures, "pack-only-candidates")
+    elif packs:
+        print("note: the pack-only feature candidates were not built or checked: no oss-pack", file=sys.stderr)
     features = [f for f, _ in built]
     same_packs_as_published(features, packs)
 
