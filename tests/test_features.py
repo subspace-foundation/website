@@ -15,6 +15,8 @@ import tempfile
 import textwrap
 import tomllib
 import unittest
+import unittest.mock
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -457,9 +459,6 @@ class RealSources(unittest.TestCase):
         self.assertTrue(cat["keys"] or not conf.get("features"), "listed features need a trusted key")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 ESCORT_TOML = """id = "example.escort"
 version = "0.3.0"
@@ -481,8 +480,8 @@ class Assembled(Fixture):
         (own / "README.md").write_text("# Escort\n\nEscort the beacon.\n")
         (own / "CHANGELOG.md").write_text("# Changes\n\n## 0.3.0\n\n- First.\n")
         (self.sigs / "example.escort-0.3.0.feature.sig").write_text(sig_text())
-        self.module = {"repo": "https://example.org/server", "rev": REV, "path": "features/tag-run"}
-        self.pack = {"repo": "https://example.org/client", "rev": "f" * 40, "path": "examples/hello.zip"}
+        self.module = {"repo": "https://github.com/subspace-foundation/oss-server", "rev": REV, "path": "features/tag-run"}
+        self.pack = {"repo": "https://github.com/subspace-foundation/oss-client", "rev": "f" * 40, "path": "examples/hello.zip"}
 
     def entry(self, **kw):
         return {"name": "Escort", "folder": "features/escort", "module": self.module, "pack": self.pack, **kw}
@@ -500,8 +499,8 @@ class Assembled(Fixture):
                                  "server/main.lua", "server/module.toml"])
         self.assertIn("example.escort-0.3.0.feature.zip --sig", self.log.read_text())
         listing = self.page("features/index.html")
-        self.assertIn(f'href="https://example.org/server/tree/{REV}">Escort module</a>', listing)
-        self.assertIn(f'href="https://example.org/client/tree/{"f" * 40}">Escort pack</a>', listing)
+        self.assertIn(f'href="https://github.com/subspace-foundation/oss-server/tree/{REV}">Escort module</a>', listing)
+        self.assertIn(f'href="https://github.com/subspace-foundation/oss-client/tree/{"f" * 40}">Escort pack</a>', listing)
 
     def test_a_pack_with_no_module(self):
         (self.d / "features" / "escort" / "feature.toml").write_text(
@@ -523,10 +522,13 @@ class Assembled(Fixture):
             (self.entry(folder="examples"), "folder must be a folder in this repository's features/"),
             (self.entry(folder="features/../sigs"), "is not a plain relative path"),
             (self.entry(repo="https://example.org/x"), "unknown key repo"),
-            (self.entry(module={"repo": "https://example.org/server", "rev": REV}), "module must be { repo, rev, path }"),
-            (self.entry(pack={**self.pack, "repo": "http://example.org/client"}), "pack repo must be an https:// address"),
+            (self.entry(module={"repo": "https://github.com/subspace-foundation/oss-server", "rev": REV}), "module must be { repo, rev, path }"),
+            (self.entry(pack={**self.pack, "repo": "http://github.com/subspace-foundation/oss-client"}), "pack repo must be a repository of https://github.com/subspace-foundation/"),
+            (self.entry(module={**self.module, "repo": "https://github.com/someone-else/oss-server"}), "module repo must be a repository of https://github.com/subspace-foundation/"),
+            (self.entry(module={**self.module, "repo": "https://github.com/subspace-foundation/oss-server/../x"}), "module repo must be a repository of"),
+            (self.entry(pack={**self.pack, "repo": "https://example.org/subspace-foundation/oss-client"}), "pack repo must be a repository of"),
             (self.entry(module={**self.module, "path": "examples"}), "has no module.toml and main.lua"),
-            (self.entry(pack={**self.pack, "path": "examples/none.zip"}), "no examples/none.zip in https://example.org/client"),
+            (self.entry(pack={**self.pack, "path": "examples/none.zip"}), "no examples/none.zip in https://github.com/subspace-foundation/oss-client"),
         ]
         for e, said in bad:
             with self.subTest(said):
@@ -543,6 +545,64 @@ class Assembled(Fixture):
         self.write_sources(features=[self.entry(module={**self.module, "path": "linked"})])
         with self.assertRaisesRegex(build.PackError, "linked leads outside its source"):
             self.run_build()
+
+    def link_case(self, make):
+        """A copy of the module folder with one link made by `make(folder, outside)`."""
+        outside = self.d / "secret"
+        outside.mkdir(exist_ok=True)
+        (outside / "key.lua").write_text("-- not to be published\n")
+        mod = self.src / "mod"
+        if mod.exists():
+            shutil.rmtree(mod)
+        shutil.copytree(self.src / "features" / "tag-run", mod)
+        make(mod, outside)
+        self.write_sources(features=[self.entry(module={**self.module, "path": "mod"})])
+
+    def test_a_link_anywhere_in_the_module_stops_the_build(self):
+        def main_absolute(mod, outside):
+            (mod / "main.lua").unlink()
+            (mod / "main.lua").symlink_to(outside / "key.lua")
+        def script_relative(mod, outside):
+            (mod / "scripts").mkdir()
+            (mod / "scripts" / "x.lua").symlink_to(Path("..") / ".." / ".." / "secret" / "key.lua")
+        def linked_folder(mod, outside):
+            (mod / "scripts").symlink_to(outside)
+        for make, said in ((main_absolute, "main.lua is a symbolic link"),
+                           (script_relative, "scripts/x.lua is a symbolic link"),
+                           (linked_folder, "scripts is a symbolic link")):
+            with self.subTest(make.__name__):
+                self.link_case(make)
+                with self.assertRaisesRegex(build.PackError, re.escape(said)):
+                    self.run_build()
+                self.assertFalse((self.out / "features" / "files" / "example.escort-0.3.0.feature.zip").exists())
+
+    def test_a_link_in_its_own_folder_or_the_pack_stops_the_build_too(self):
+        (self.d / "features" / "escort" / "README.md").unlink()
+        (self.d / "features" / "escort" / "README.md").symlink_to(self.d / "check.log")
+        self.write_sources(features=[self.entry()])
+        with self.assertRaisesRegex(build.PackError, "README.md is a symbolic link"):
+            self.run_build()
+
+    def test_without_oss_pack_a_plain_build_skips_the_candidates_and_says_so(self):
+        (self.sigs / "example.escort-0.3.0.feature.sig").unlink()
+        self.write_sources(features=[], keys=[], candidates=[self.entry()])
+        os.environ.pop("OSS_PACK", None)
+        err = io.StringIO()
+        with unittest.mock.patch("shutil.which", return_value=None), unittest.mock.patch("sys.stderr", err):
+            self.run_build(oss_pack=None)
+        self.assertIn("1 feature candidate(s) not built or checked: no oss-pack", err.getvalue())
+        self.assertEqual(self.catalogue()["features"], [], "the site is built as before")
+        self.assertFalse(self.log.exists(), "nothing was checked")
+        with unittest.mock.patch("shutil.which", return_value=None):
+            with self.assertRaisesRegex(build.PackError, "the feature bundles need oss-pack"):
+                self.run_build(oss_pack=None, require_oss_pack=True)
+
+    def test_the_command_line_flag_requires_oss_pack(self):
+        self.write_sources(features=[], keys=[], candidates=[self.entry()])
+        seen = {}
+        with unittest.mock.patch.object(build, "build", lambda *a, **kw: seen.update(kw) or []):
+            build.main(["--out", str(self.out), "--require-oss-pack"])
+        self.assertTrue(seen["require_oss_pack"])
 
     def test_the_one_repository_form_keeps_its_paths_inside_too(self):
         e = {"name": "x", "repo": "https://example.org/fixture", "rev": REV, "folder": "features/../features/tag-run"}
@@ -566,3 +626,7 @@ class Assembled(Fixture):
         self.write_sources(features=[], keys=[], candidates=[self.entry()])
         with self.assertRaisesRegex(build.PackError, "does not compile"):
             self.run_build()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -13,21 +13,24 @@ pinned source or a file here changes.
 
 ## Candidates
 
-A bundle not signed yet is listed in `sources.toml` as `[[feature_candidates]]`. Every build makes
-it and checks it with `oss-pack feature check` (everything but the signature), and publishes
-nothing of it. A build with `--unsigned` publishes the candidates too, so their bundles can be
-signed. Zones refuse unsigned bundles, so an `--unsigned` build is never deployed.
+A bundle not signed yet is listed in `sources.toml` as `[[feature_candidates]]`. A build with
+oss-pack makes it and checks it with `oss-pack feature check` (everything but the signature), and
+publishes nothing of it; a build without oss-pack skips the candidates and says so. CI builds with
+`--require-oss-pack`, so there they are always made and checked. A build with `--unsigned`
+publishes the candidates too, so their bundles can be signed. Zones refuse unsigned bundles, so an `--unsigned` build is never deployed.
 
 ## Signing
 
 The Foundation's signing key is made and kept by the project's maintainer, on their own machine
 only. The secret key never comes near this or any other repository, CI, or the server.
 
-1. **Once: make the key.** `oss-pack feature keygen <key file>` writes a new secret key that only
-   its owner can read (it never replaces a file) and prints its public key. Keep the file outside
-   every repository, for example in `~/.config/subspace-foundation/`, with an offline backup.
-2. **Build the bundles to sign:** `python3 build.py --unsigned`. The bundles are in
-   `dist/features/files/`.
+1. **Once: make the key,** in a folder only its owner can open, outside every repository:
+   `mkdir -p ~/.config/subspace-foundation && chmod 700 ~/.config/subspace-foundation`, then
+   `oss-pack feature keygen ~/.config/subspace-foundation/feature-signing.key`. It writes a new
+   secret key that only its owner can read (it never replaces a file) and prints its public key.
+   Keep an offline backup of the key file.
+2. **Build the bundles to sign:** `python3 build.py --unsigned --oss-pack <oss-pack>`. The bundles
+   are in `dist/features/files/`.
 3. **Sign each one:**
    `oss-pack feature sign dist/features/files/<id>-<version>.feature.zip --key <key file> -o features/<id>-<version>.feature.sig`.
 4. **Publish them:** put the public key in `[feature_catalogue] keys` in `sources.toml` (the first
