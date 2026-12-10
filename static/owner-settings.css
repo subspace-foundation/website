@@ -1,0 +1,29 @@
+/* The arena's Settings editor (owner-settings.js) and the ship wizard (ship-wizard.js) on My zones'
+   Owned arenas tab. Loaded after zones.css. */
+
+.ow-settings .os-panel { display: grid; gap: 14px; margin: 0; padding: 14px 16px 16px; border: 1px solid var(--line, #2a3140); border-radius: var(--r, 8px); background: var(--surface); min-width: 0; }
+.os-legend { padding: 0 6px; font: 600 12px/1.3 var(--text); letter-spacing: .08em; text-transform: uppercase; color: var(--faint, #8a93a3); }
+.ow-settings .os-field label { font-family: var(--text); font-weight: 600; }
+.os-key { font: 12px/1.3 var(--mono); color: var(--faint, #8a93a3); }
+.os-help { color: #c9d0dc; }
+.ow-settings select.input { width: 100%; max-width: 24ch; }
+.os-missing { font-size: 14px; }
+
+.os-preview { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line-2, #364055); border-radius: var(--r-l, 12px); background: var(--raised); }
+.os-preview-head { font-weight: 600; }
+.os-diff { margin: 0; padding-left: 20px; display: grid; gap: 4px; font: 14px/1.45 var(--mono); }
+.os-diff .os-refused { color: var(--err); }
+
+.sw { display: grid; gap: 10px; padding: 12px 14px; border: 1px dashed var(--line-2, #364055); border-radius: var(--r, 8px); }
+.sw-title { font-weight: 600; }
+.sw-row { display: grid; grid-template-columns: 10ch repeat(3, minmax(0, 1fr)); gap: 8px; align-items: center; }
+.sw-row select.input { max-width: none; }
+.sw-ship { font-weight: 600; }
+.sw-out { margin: 0; padding-left: 20px; display: grid; gap: 2px; font: 13px/1.45 var(--mono); color: #c9d0dc; }
+.sw-out:empty { display: none; }
+.sw > button { justify-self: start; }
+
+@media (max-width: 640px) {
+  .sw-row { grid-template-columns: 1fr; }
+  .ow-settings select.input { max-width: none; }
+}
