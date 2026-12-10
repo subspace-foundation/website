@@ -1214,6 +1214,8 @@ LISTINGS = {
                              "A game mode on the zone, and its HUD"),
     "foundation.duel": ("Duel: a rated one against one with a few lives each; your record is kept.",
                         "A rated game mode on the zone, with each player's record"),
+    "foundation.base-duel": ("Base duel: break into the other team's base, or wipe them out, to win.",
+                             "A game mode on the zone"),
 }
 
 

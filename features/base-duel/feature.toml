@@ -1,0 +1,30 @@
+id = "foundation.base-duel"
+version = "0.1.0"
+name = "Base duel"
+summary = "Two teams start in their own bases: reach the win point at the other base, or wipe the other team out, to win the round."
+license = "GPL-2.0-or-later"
+authors = ["Open SubSpace contributors"]
+homepage = "https://github.com/subspace-foundation/oss-server/tree/main/examples/lua/base-duel"
+module = "server/"
+
+[requires]
+server_api = ">=0.9, <1"
+
+[uses]
+store = "none"
+scope = ["arena"]
+
+# An arena's owner may install it and set these, within these bounds; everything else keeps what
+# the zone gives it. A spawn or win point the owner draws as a rectangle reaches the module as the
+# region "base-duel:SpawnA", "base-duel:GoalB" and so on; a one-tile rectangle is a win point at
+# those coordinates. The teams' frequencies and names stay the zone's.
+[owner.settings]
+SpawnA = {}
+SpawnB = {}
+GoalA = {}
+GoalB = {}
+WinBy = {}
+Respawn = {}
+WinsNeeded = { max = 5 }
+RoundSecs = { min = 60, max = 1800 }
+TimeUp = {}

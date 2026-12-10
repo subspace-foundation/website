@@ -46,6 +46,21 @@ const DUEL = {
   ],
   owner: { settings: { Lives: { max: 9 }, SpawnA: {}, SpawnB: {} } }, pack_settings: {}, versions: {},
 };
+const BASE_DUEL = {
+  id: "foundation.base-duel", version: "0.1.0", name: "Base duel", summary: "Break into the other base.",
+  settings: [
+    { key: "SpawnA", type: "region", label: "First team's spawn", group: "Map" },
+    { key: "SpawnB", type: "region", label: "Second team's spawn", group: "Map" },
+    { key: "GoalA", type: "region", label: "First team's win point", group: "Map", default: "base-duel:SpawnB" },
+    { key: "GoalB", type: "region", label: "Second team's win point", group: "Map", default: "base-duel:SpawnA" },
+    { key: "WinBy", type: "choice", label: "Reaching the win point", group: "Map", choices: ["touch", "flag"], default: "touch" },
+    { key: "TeamA", type: "freq", label: "First team's frequency", group: "Teams", default: 0 },
+    { key: "Respawn", type: "bool", label: "Respawn", group: "Rules", default: true },
+    { key: "WinsNeeded", type: "int", label: "Round wins for the match", group: "Rules", default: 2, min: 1, max: 9 },
+  ],
+  owner: { settings: { SpawnA: {}, SpawnB: {}, GoalA: {}, GoalB: {}, WinBy: {}, Respawn: {}, WinsNeeded: { max: 5 } } },
+  pack_settings: {}, versions: {},
+};
 const HOLD = {
   id: "foundation.hold-base", version: "0.1.0", name: "Hold the base", summary: "Keep one base clear of the other team.",
   settings: [
@@ -190,6 +205,11 @@ test("each mode's steps: a step per group in the module's order, the Map step la
   ]);
   assert.deepEqual(steps(DUEL), [["Rules", ["Lives"]], ["Map", ["SpawnA", "SpawnB"]]]);
   assert.deepEqual(steps(HOLD), [["Rules", ["HoldSecs"]], ["Map", ["Base"]]]);
+  // Base duel's Map step asks for both spawns and both win points; the zone keeps the teams.
+  assert.deepEqual(steps(BASE_DUEL), [
+    ["Rules", ["Respawn", "WinsNeeded"]],
+    ["Map", ["SpawnA", "SpawnB", "GoalA", "GoalB", "WinBy"]],
+  ]);
   // Escort's staged regions stay the zone's; its "Map" group's number goes with the map.
   assert.deepEqual(steps(ESCORT), [
     ["Teams", ["SwapSides"]],
