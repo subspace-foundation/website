@@ -99,6 +99,12 @@
       acctKey.setAttribute("aria-label", `Your account: ${name}`);
     }
   }
+  // Start an arena (home): to My zones, where a zone's Owned arenas tab starts one, for a browser
+  // that has signed in (the same stored hint); to sign in first, then My zones, otherwise. A stale
+  // hint costs nothing: My zones sends a signed-out visitor to sign in and back.
+  let pilot = "";
+  try { pilot = localStorage.getItem("foundation.pilot") || ""; } catch { pilot = ""; }
+  if (pilot) $$("[data-start-arena]").forEach((a) => { a.href = "/zones/"; });
   // The account module (a same-origin module: the CSP allows it). On every page it asks the
   // service who is signed in and corrects the key (/api/me; a 401 means signed out). On the account
   // pages it also runs the page; if it cannot load, the page says what the no-script version says.

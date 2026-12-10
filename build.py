@@ -1937,7 +1937,8 @@ ACCOUNT_PAGES = (
     ("sign-in/pass", "pass.html", "Fly with your account"),
     ("settings", "settings.html", "Account"),
     ("zones", "zones.html", "My zones"),
-    # Public (no sign-in): a linked zone's owned arenas and arena log, from /api/zones/<id>/.
+    # Public (no sign-in): the arena directory of every linked zone, from /api/arenas, and with
+    # ?zone=<id> a linked zone's owned arenas and arena log, from /api/zones/<id>/.
     ("arenas", "arenas.html", "Arenas"),
 )
 # What an account page says when scripts are off (or its module failed to load): the forms talk
@@ -1946,9 +1947,9 @@ ACCOUNT_NOJS = ('<p class="acct-nojs notice">This page needs JavaScript: it talk
                 'account service from your browser, and nothing is sent without it. Turn JavaScript '
                 'on for this site and reload the page.</p>')
 # The public arena page reads a zone's arenas in the browser; it has nothing to do with accounts.
-PAGE_NOJS = {"arenas": ('<p class="acct-nojs notice">This page needs JavaScript: it reads the zone\'s '
-                        'arenas and arena log from the site in your browser. Turn JavaScript on for this '
-                        'site and reload the page.</p>')}
+PAGE_NOJS = {"arenas": ('<p class="acct-nojs notice">This page needs JavaScript: it reads the open '
+                        'arenas, and a zone\'s arena log, from the site in your browser. Turn JavaScript on '
+                        'for this site and reload the page.</p>')}
 
 
 # The admin pages: (page, title). Their text is in admin-pages/<page>.html, which the site service

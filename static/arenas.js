@@ -1,5 +1,6 @@
 /* The public arena page (/arenas/?zone=<id>): a linked zone's open owned arenas and its public arena
    log, for anyone, signed in or not. site.js imports this module on the page that has [data-arenas].
+   With no zone in the address it is the arena directory of every linked zone (arena-directory.js).
 
    It reads two public endpoints of the site service (site-service docs/api.md, "Arenas"):
    GET /api/zones/<id>/arenas and GET /api/zones/<id>/arena-log. Both hold only what the zone's log
@@ -8,6 +9,7 @@
 
 import { api, messageFor, dateWords } from "./account.js";
 import { eventWords, whenWords, LOG_PAGE, LOG_SHOWN } from "./zone-arenas.js";
+import { mountDirectory } from "./arena-directory.js";
 
 /** The zone id the address's query names (`?zone=<id>`), or "". */
 export function zoneFrom(search) {
@@ -24,7 +26,7 @@ export function readMessage(r) {
   return messageFor(r);
 }
 
-/** Wires up the page in `doc`. `env` is for tests: { fetch, location, window }. */
+/** Wires up the page in `doc`. `env` is for tests: { fetch, location, window, now }. */
 export function mount(doc = document, env = {}) {
   const root = doc.querySelector("[data-arenas]");
   if (!root) return null;
@@ -41,6 +43,7 @@ export function mount(doc = document, env = {}) {
   const say = (node, text, kind = "err") => { node.textContent = text || ""; node.dataset.kind = text ? kind : ""; };
   let seq = 0;
   let zone = "";
+  let directory = null;
 
   /** The whole log as the site keeps it (2000 events at most), read in pages of 200; then shown
       newest first, LOG_SHOWN at a time. */
@@ -81,14 +84,17 @@ export function mount(doc = document, env = {}) {
     shown = LOG_SHOWN;
     const state = $("#ar-state");
     const view = $("#ar-view");
+    const dir = $("#ad-view");
     if (!zone) {
       view.hidden = true;
-      $("#ar-zone").textContent = "";
+      $("#ar-zone").textContent = "Open arenas in every zone linked to this site.";
       say(state, "");
-      $("#ar-pick").hidden = false;
+      dir.hidden = false;
+      if (directory) directory.load();
+      else directory = mountDirectory(doc, dir, { fetch: fetchImpl, now: env.now });
       return;
     }
-    $("#ar-pick").hidden = true;
+    dir.hidden = true;
     $("#ar-zone").textContent = `Zone ${zone}`;
     $("#ar-start").href = `/zones/#${new URLSearchParams({ zone, tab: "owned" })}`;
     say(state, "Loading…", "info");

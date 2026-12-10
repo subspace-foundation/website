@@ -173,6 +173,14 @@ zone's open owned arenas and its arena log, newest first and 50 at a time, from 
 links each zone that allows arenas to it. Tests: `tests/zones/arenas.test.mjs` and
 `tests/test_arenas_page.py`.
 
+`/arenas/` with no zone is the arena directory (`static/arena-directory.js`): the open owned arenas
+of every linked zone, most recently changed first, from `GET /api/arenas`. Each card shows the
+arena, its zone (linked to that zone's arena page), owner, pitch, players when the zone counted them
+lately, and when it last changed. A search box, a zone filter and More (the next page, by `after`)
+read it again. A Join button appears only for an http or https `join` link, which is null until zones
+report a play address. The home page's Start an arena goes to sign in and then My zones, or straight
+to My zones for a browser that has signed in. Tests: `tests/zones/directory.test.mjs`.
+
 ## The Download page
 
 `/download/` links each program's files on GitHub's `releases/latest/download/<name>`, whose names

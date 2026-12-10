@@ -1869,3 +1869,7 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 .add-zone-reasons { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
 .add-zone-guide { font-size: 13px; margin: 10px 0 0; }
 .add-zone-id { display: block; font-weight: 400; font-size: 12px; color: var(--faint); }
+
+/* home: Start an arena */
+.start-arena-line { max-width: 64ch; color: var(--muted); font-size: 17px; line-height: 1.55; }
+.start-arena .hero-actions { margin-top: 20px; }
