@@ -31,8 +31,14 @@ only. The secret key never comes near this or any other repository, CI, or the s
    Keep an offline backup of the key file.
 2. **Build the bundles to sign:** `python3 build.py --unsigned --oss-pack <oss-pack>`. The bundles
    are in `dist/features/files/`.
-3. **Sign each one:**
-   `oss-pack feature sign dist/features/files/<id>-<version>.feature.zip --key <key file> -o features/<id>-<version>.feature.sig`.
+3. **Sign each one,** today Escort and the voice menu:
+
+   ```
+   oss-pack feature sign dist/features/files/foundation.escort-0.1.0.feature.zip --key ~/.config/subspace-foundation/feature-signing.key -o features/foundation.escort-0.1.0.feature.sig
+   oss-pack feature sign dist/features/files/foundation.voice-menu-1.0.0.feature.zip --key ~/.config/subspace-foundation/feature-signing.key -o features/foundation.voice-menu-1.0.0.feature.sig
+   ```
+
+   In general: `oss-pack feature sign dist/features/files/<id>-<version>.feature.zip --key <key file> -o features/<id>-<version>.feature.sig`.
 4. **Publish them:** put the public key in `[feature_catalogue] keys` in `sources.toml` (the first
    time only), rename each signed candidate's `[[feature_candidates]]` to `[[features]]`, and
    commit the `.sig` files with those changes. A normal build (`python3 build.py`) must then pass:

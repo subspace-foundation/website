@@ -812,6 +812,19 @@ def check_built(e: dict, bundle: Path, source_url: str, tool: str, keys: list[st
     return f, bundle
 
 
+def same_packs_as_published(features: list[Feature], packs: list[Pack]) -> None:
+    """A bundle whose pack the site also publishes (the same pack id) must carry exactly that pack:
+    the same version and the same bytes, so a player who has one has the other."""
+    published = {p.pack_id: p for p in packs}
+    for f in features:
+        p = f.pack and published.get(f.pack["id"])
+        if p and (f.pack["version"], f.pack["sha256"]) != (p.version, p.sha256):
+            raise PackError(
+                f"{f.feature_id} {f.version}: its pack {p.pack_id} {f.pack['version']} (sha256 {f.pack['sha256'][:12]}) "
+                f"is not the one the site publishes, {p.version} (sha256 {p.sha256[:12]}); pin the same zip at the "
+                "same rev as its pack source")
+
+
 def version_key(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in v.split("."))
 
@@ -1881,11 +1894,14 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     built = collect_features(cat, entries, local, cache or ROOT / ".cache", oss_pack, unsigned, signatures)
     if candidates and not unsigned:
         if require_oss_pack or have_oss_pack(oss_pack):
-            collect_features(cat, candidates, local, cache or ROOT / ".cache", oss_pack, True, signatures, "candidates")
+            checked = collect_features(cat, candidates, local, cache or ROOT / ".cache", oss_pack, True, signatures,
+                                       "candidates")
+            same_packs_as_published([f for f, _ in checked], packs)
         else:
             print(f"note: {len(candidates)} feature candidate(s) not built or checked: no oss-pack "
                   "(pass --oss-pack or set OSS_PACK; CI does, with --require-oss-pack)", file=sys.stderr)
     features = [f for f, _ in built]
+    same_packs_as_published(features, packs)
 
     if out.exists():
         safe_to_replace(out)
