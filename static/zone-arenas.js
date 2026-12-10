@@ -14,6 +14,7 @@
    with the editors a co-moderator may use and a way to step down. */
 
 import { showOwnerEditors, ownerKinds, comodKinds, OFF_NOTE } from "./zone-owner.js";
+import { zoneHasOwnerFeatures } from "./zone-owner-features.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -410,6 +411,8 @@ export async function showArenas(z, body, ctx) {
   const editBox = el("div", "ow-editors");
   // Co-moderators of the owner's open arenas (zone-link 0.10.0).
   const comodsOn = !!(info && info.ok && info.data && zoneHasComods(info.data.ok));
+  // Owner features (zone-link 0.5.0): a Features part among the editors.
+  const featuresOn = !!(info && info.ok && info.data && zoneHasOwnerFeatures(info.data.ok));
   const maxComods = comodsMax(policy);
   const comodBox = el("div", "ar-comods");
   const comodMsg = status("alert");
@@ -420,7 +423,7 @@ export async function showArenas(z, body, ctx) {
     editing = arena;
     const box = comod ? helpBox : editBox;
     (comod ? editBox : helpBox).replaceChildren();
-    await showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, comod });
+    await showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, comod, features: featuresOn });
     box.querySelector("h3")?.focus?.();
   };
 
@@ -652,7 +655,7 @@ export async function showArenas(z, body, ctx) {
   function renderHelping(list) {
     help.hidden = !list.length;
     if (!list.length) { helpBody.replaceChildren(); return; }
-    const mayEdit = comodKinds(policy).size > 0;
+    const mayEdit = comodKinds(policy).size > 0 || featuresOn;
     helpBody.replaceChildren(recordRows(list, (rec) => {
       const out = [];
       if (rec.state === "active" && mayEdit) {
@@ -727,7 +730,7 @@ export async function showArenas(z, body, ctx) {
       // The owner's editors, for an open arena: hidden, with a note, when the zone allows none.
       const open = list.filter((r) => r.state === "active" && typeof r.name === "string");
       editBar.replaceChildren();
-      if (open.length && !ownerKinds(policy).size) {
+      if (open.length && !ownerKinds(policy).size && !featuresOn) {
         editBar.append(el("p", "hint ow-off", OFF_NOTE));
       } else {
         for (const r of open) {
