@@ -422,5 +422,5 @@ test("an owner without an open arena is told how bots are managed", async () => 
   const root = await openTab(f);
   const body = root.querySelector("#zone-body");
   assert.equal(body.button("Bots in old-pit"), null);
-  assert.ok(body.textContent.includes("You own no open arena here."));
+  assert.ok(body.textContent.includes("You own or help with no open arena here."));
 });

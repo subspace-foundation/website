@@ -227,6 +227,15 @@
 .ar-when { color: var(--faint); font-size: 13px; }
 @media (max-width: 640px) { .ar-event { grid-template-columns: 1fr; gap: 2px; } }
 /* Owner editors (zone-owner.js) */
+/* Co-moderators: the owner's list per open arena, and the Helping section's step-down. */
+.ar-comods { margin-top: 20px; display: grid; gap: 12px; max-width: 64ch; }
+.ar-comods:empty { display: none; }
+.ar-comod { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line, #2a3140); }
+.ar-comod-list { display: grid; gap: 6px; list-style: none; padding: 0; }
+.ar-comod-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ar-comod-name { font-family: var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.ar-comod-add { margin-top: 4px; }
+.ar-step { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .ow-bar { margin-top: 12px; }
 .ow-off { margin-top: 12px; max-width: 70ch; }
 .ow-editors { margin-top: 16px; display: grid; gap: 20px; max-width: 64ch; }

@@ -3,7 +3,8 @@
 
    zones.js shows the tab for a zone whose zone_info lists list_bots and set_bots. Every call is an
    op the site relays (site-service docs/api.md, the ops endpoint): list_my_arenas finds the
-   player's own open arenas, list_bots reads one arena's bots, set_bots changes them, and get_map
+   player's own open arenas (and since zone-link 0.10.0 those they help with as a co-moderator,
+   under `helping`), list_bots reads one arena's bots, set_bots changes them, and get_map
    reads the map for a patrol's waypoints and a guard's regions. The zone decides each one: an
    owner manages bots only in their own open arena, and only when the zone's operator allows it;
    the zone's staff in any arena. The page cannot know who the staff are, so it offers any arena to
@@ -573,11 +574,13 @@ export async function showBots(z, body, ctx) {
     if (n) await load(n);
   });
 
-  // The player's own open arenas, when the zone lets owners manage bots.
+  // The player's own open arenas, and those they help with as a co-moderator, when the zone lets
+  // owners manage bots (a co-moderator may as the owner may).
   const mine = await ask(zid, "list_my_arenas");
   if (!mine || left()) return;
-  const open = mine.ok && mine.data && mine.data.ok && Array.isArray(mine.data.ok.arenas)
-    ? mine.data.ok.arenas.filter((a) => a && a.state === "active" && typeof a.name === "string") : [];
+  const got = mine.ok && mine.data && mine.data.ok ? mine.data.ok : {};
+  const open = [...(Array.isArray(got.arenas) ? got.arenas : []), ...(Array.isArray(got.helping) ? got.helping : [])]
+    .filter((a) => a && a.state === "active" && typeof a.name === "string");
   if (!ownersMayBots(policy)) {
     if (open.length) mineBox.append(el("p", "hint bt-off", "This zone's operator has not turned on bots from the site for arena owners, so the bots in your arena are managed in the zone itself."));
   } else if (open.length) {
@@ -587,6 +590,6 @@ export async function showBots(z, body, ctx) {
       mineBox.append(b);
     }
   } else {
-    mineBox.append(el("p", "hint", "You own no open arena here. An arena's owner manages its bots here."));
+    mineBox.append(el("p", "hint", "You own or help with no open arena here. An arena's owner and its co-moderators manage its bots here."));
   }
 }
