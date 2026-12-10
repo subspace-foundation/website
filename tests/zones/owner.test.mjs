@@ -97,8 +97,8 @@ async function openTab(fetch) {
 /** The tab with the editors for duel-pit open. */
 async function openEditors(fetch) {
   const body = await openTab(fetch);
-  const b = body.button("Change duel-pit");
-  assert.ok(b, "an open arena of yours has Change");
+  const b = body.link("Edit duel-pit");
+  assert.ok(b, "an open arena of yours has Edit");
   await b.click();
   await settle();
   return body.querySelector(".ow-editors");
@@ -224,7 +224,7 @@ test("an upload posts the bytes as they are, with the kind in the query", async 
 test("with owner writes off, the editors are hidden and a note says why", async () => {
   const fetch = fakeSite({ writes: [] });
   const body = await openTab(fetch);
-  assert.equal(body.button("Change duel-pit"), null);
+  assert.equal(body.link("Edit duel-pit"), null);
   assert.match(body.textContent, new RegExp(OFF_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.ok(!ops(fetch).some((c) => c.op === "arena_content"), "nothing is read");
 });

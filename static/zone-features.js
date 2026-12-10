@@ -904,8 +904,14 @@ export async function showFeatures(z, body, ctx) {
 
   /** "&add=<id>" or "&update=<id>" (the Add to my zone button on a feature's page): that feature's
       Add or Update opens at once, when the catalogue says it can. Otherwise the catalogue's own row
-      says why not. */
-  function openAsked({ add: addId = "", update: updateId = "" }) {
+      says why not. "&manage=<id>" (an Edit link): an installed feature's settings open. */
+  function openAsked({ add: addId = "", update: updateId = "", manage: manageId = "" }) {
+    if (manageId) {
+      const f = feats.find((x) => x.id === manageId);
+      if (f && !blocked) configure(f);
+      else if (!blocked) say(vstate, `${manageId} is not installed in this zone.`, "info");
+      return;
+    }
     const e = catFeatures().find((x) => x && x.id === (addId || updateId));
     if (!e || blocked) return;
     const f = feats.find((x) => x.id === e.id);
