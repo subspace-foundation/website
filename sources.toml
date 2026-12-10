@@ -115,3 +115,10 @@ name = "Capture the flag"
 folder = "features/ctf"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "34a0ab862008923bec08812403edbfb670f13695", path = "examples/lua/ctf" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "16d21a31206c3150b244193c17faa4531c64742a", path = "examples/ctf-hud" }
+
+# Hold the base 0.1.0 (oss-server#202 and #208, oss-client#313): a candidate until the maintainer signs it.
+[[feature_candidates]]
+name = "Hold the base"
+folder = "features/hold-base"
+module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "d143741c02b5b98a8e144abde4515a1fe77c2a03", path = "examples/lua/hold-base" }
+pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "1b606fdbadd662b2a5c50d76c579eddeda8b2a36", path = "examples/hold-base-hud" }
