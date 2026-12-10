@@ -408,6 +408,10 @@ function features(over = {}) {
     "GET /api/me/zones": [200, { zones: [ZONE] }],
     [`GET /api/me/zones/${ZONE.zone_id}/catalogue`]: [200, "catalogueBody" in over ? over.catalogueBody : { features: over.catalogue || [ENTRY, BLOCKED], blocked: false, installed_known: true }],
     [`POST /api/me/zones/${ZONE.zone_id}/ops`]: [200, (b) => ({ ok: ops[b.op] })],
+    [`GET /api/arenas?zone=${ZONE.zone_id}&limit=24`]: [200, { arenas: [
+      { zone: { id: ZONE.zone_id, name: "Z" }, arena: "duel", owner: "nova", join: "https://play.example.org/w?arena=duel" },
+      { zone: { id: ZONE.zone_id, name: "Z" }, arena: "0", owner: "staff", join: "https://play.example.org/w?arena=0" },
+    ], next: null }],
   });
   const fetch = async (path, init) => {
     const body = init.body ? JSON.parse(init.body) : undefined;
@@ -559,6 +563,12 @@ test("Add: what it does, a settings form checked as you type, where, the zone's 
   assert.deepEqual(rows.map((d) => d.className), Array(4).fill("check check-ok"));
   assert.match(body.textContent, /Tag run is installed\./);
   assert.match(body.textContent, /It runs in: duel\./);
+  // where it runs now (#114): Edit, Play in its arena from the directory, the zone's arenas
+  const where = body.querySelector(".fx-where");
+  assert.equal(where.link("Edit Tag run").href, `#zone=${ZONE.zone_id}&tab=features&manage=example.tag-run`);
+  assert.equal(where.link("Play duel").href, "https://play.example.org/w?arena=duel");
+  assert.equal(where.link("Play 0"), null, "only the arenas it runs in");
+  assert.equal(where.link("The zone's arenas").href, `/arenas/?zone=${ZONE.zone_id}`);
   assert.equal(fetch.calls.filter((c) => c.body && c.body.op === "list_features").length, 2, "the installed list is read again");
   assert.equal(fetch.calls.filter((c) => c.path.endsWith("/catalogue")).length, 2, "and the catalogue, so it says what is installed now");
 });
