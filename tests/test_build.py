@@ -585,17 +585,44 @@ class Build(unittest.TestCase):
         self.assertNotIn('id="home-features"', home)
 
     def test_home_creator_suite_tiles_are_labelled_and_not_links(self):
+        # website#147: each tile says what's different about its tool; no Sounds tile yet
         self.run_build()
         home = (self.out / "index.html").read_text()
         grid = home.split('<ul class="ct-grid">', 1)[1].split("</ul>", 1)[0]
         names = re.findall(r"<b>([^<]+)</b>", grid)
-        self.assertEqual(names, ["Map editor", "Game mode creator", "Bots", "Tileset", "Ships", "Graphics generator",
-                                 "Sounds", "Packs and scripts"])
+        self.assertEqual(names, ["Map editor", "Tileset", "Game mode creator", "Bots", "Shipset and graphics generator",
+                                 "Packs and scripts", "Armory and Foundry"])
+        self.assertNotIn("Sounds", grid)
+        lines = {n: l for n, l, _r, _p in build.CREATOR_TOOLS}
+        self.assertIn("Generates", lines["Map editor"])
+        self.assertIn("snap", lines["Map editor"])
+        self.assertIn("snaps", lines["Tileset"])
+        self.assertIn("wizard", lines["Game mode creator"])
+        self.assertIn("in your browser", lines["Game mode creator"])
+        self.assertIn("from inside your zone", lines["Bots"])
+        self.assertIn("not a pick of pre-made ones", lines["Shipset and graphics generator"])
+        self.assertIn("save to your collection", lines["Armory and Foundry"])
+        self.assertIn("other players share", lines["Armory and Foundry"])
         coming = [n for n, _l, r, _p in build.CREATOR_TOOLS if not r]
-        self.assertEqual(coming, ["Tileset", "Graphics generator"])
-        self.assertEqual(grid.count("ct-ready"), 6)
+        self.assertEqual(coming, ["Tileset", "Armory and Foundry"])
+        self.assertEqual(grid.count("ct-ready"), 5)
         self.assertEqual(grid.count("ct-soon"), 2)
+        # seven tiles, three across: Armory and Foundry, where the rest is kept, takes the last row
+        self.assertEqual(grid.count('class="ct-wide-li"'), 1)
+        self.assertRegex(grid, r'<li class="ct-wide-li"><div class="ct ct-off ct-wide">.*<b>Armory and Foundry</b>')
         self.assertNotIn("<a ", grid, "the tiles aren't links; the heading is")
+        # the game mode creator's picture is a screenshot of the wizard's menu, drawn smooth
+        self.assertIn('<img class="ct-shot" src="/static/home/game-modes.png"', grid)
+        png = (build.ROOT / "static/home/game-modes.png").read_bytes()
+        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+        w, h = struct.unpack(">II", png[16:24])
+        self.assertEqual(round(w / h, 2), round(4 / 3, 2))
+        self.assertLess(len(png), 300_000)
+        # the map and tile pictures are fresh 4:3 captures from the map editor, so no strip or band shows
+        for name in ("maps", "tiles"):
+            png = (build.ROOT / f"static/home/{name}.png").read_bytes()
+            w, h = struct.unpack(">II", png[16:24])
+            self.assertEqual(round(w / h, 2), round(4 / 3, 2), name)
         for _n, _l, _r, pic in build.CREATOR_TOOLS:
             if pic in build.CREATOR_ART:
                 self.assertIn("<svg", build.CREATOR_ART[pic])
