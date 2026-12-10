@@ -2,15 +2,18 @@
 // site's uploads (static/uploads.js), against a stubbed site service and a zone that keeps an
 // arena's content. Run: node --test tests/zones/
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { page, tick } from "./dom.mjs";
 import { mount } from "../../static/zones.js";
 import {
   ownerKinds, ownerLimits, typeWords, valueProblem, settingChanges, zoneFileName, ownerRefusal,
-  bytesWords, OFF_NOTE, PACK_MAX,
+  bytesWords, OFF_NOTE, PACK_MAX, sha256Hex, sameUpload,
 } from "../../static/zone-owner.js";
 import { upload, uploadWords, SITE_MAX } from "../../static/uploads.js";
 
+/** The SHA-256, as hex, of `size` zero bytes: what a test file holds. */
+const zeros = (size) => createHash("sha256").update(new Uint8Array(size)).digest("hex");
 const settle = async (n = 40) => { for (let i = 0; i < n; i++) await tick(); };
 const ZID = "z0011223344556677";
 const ZONE = { zone_id: ZID, owner: false, online: true, software: "oss-server 0.4.0", ops: [], scopes: ["read", "arenas"], linked_at: 1800000000, seen_at: 1800000100, bindings: [{ binding: "b1", name: "Nova", bound_at: 1800000000 }] };
@@ -23,7 +26,7 @@ const policy = (owner_writes = ALL, more = {}) => ({ mode: "auto", per_player: 1
 
 /** The site service and a zone whose bound player, Nova, owns the open arena duel-pit. `refuse`:
     an op's zone refusal; `uploadAs`: the site's answer to an upload, [status, body]. */
-function fakeSite({ writes = ALL, refuse = {}, uploadAs = null, pending = false, uploads = [], more = {} } = {}) {
+function fakeSite({ writes = ALL, refuse = {}, uploadAs = null, pending = false, uploads = [], more = {}, keeps = null } = {}) {
   const calls = [];
   const content = {
     arena: "duel-pit",
@@ -72,7 +75,9 @@ function fakeSite({ writes = ALL, refuse = {}, uploadAs = null, pending = false,
     else if (isOps) res = answer(body.op, body.args || {});
     else if (path.startsWith("/api/me/uploads?kind=") && init.method === "POST") {
       const kind = path.split("=")[1];
-      res = uploadAs || [201, { name: `u${++n}`, kind, url: `https://files.example.org/u/u${n}`, size: body.length, sha256: `sha-${n}`, created_at: 1800000000, expires_at: 1802592000 }];
+      // The site's answer names what it kept: the bytes' own hash and size, unless `keeps` changes it.
+      const kept = { name: `u${++n}`, kind, url: `https://files.example.org/u/u${n}`, size: body.length, sha256: createHash("sha256").update(body).digest("hex"), created_at: 1800000000, expires_at: 1802592000 };
+      res = uploadAs || [201, keeps ? { ...kept, ...keeps } : kept];
     } else if (path === "/api/me/uploads" && init.method === "GET") res = [200, { uploads, limits: {} }];
     else res = [404, { error: { code: "not_found", message: "" } }];
     const [status, data] = res;
@@ -286,7 +291,7 @@ test("map: a .lvl is uploaded, then the zone is asked to fetch it by address and
   await settle();
   const up = fetch.calls.find((c) => c.key === "POST /api/me/uploads?kind=map");
   assert.equal(up.body.length, 1200);
-  assert.deepEqual(lastOp(fetch, "set_arena_map").args, { name: "duel-pit", file: "duel-pit-2.lvl", url: "https://files.example.org/u/u1", sha256: "sha-1", size: 1200 });
+  assert.deepEqual(lastOp(fetch, "set_arena_map").args, { name: "duel-pit", file: "duel-pit-2.lvl", url: "https://files.example.org/u/u1", sha256: zeros(1200), size: 1200 });
   assert.match(sec.textContent, /duel-pit now uses duel-pit-2\.lvl\./);
   assert.match(sec.textContent, /Now: duel-pit-2\.lvl/);
 });
@@ -327,7 +332,7 @@ test("level files: the zone's limits shown, add and remove", async () => {
   await pick(sec, fileOf("Stars.LVZ", 500));
   await sec.button("Add this file").click();
   await settle();
-  assert.deepEqual(lastOp(fetch, "add_arena_file").args, { name: "duel-pit", file: "stars.lvz", url: "https://files.example.org/u/u1", sha256: "sha-1", size: 500 });
+  assert.deepEqual(lastOp(fetch, "add_arena_file").args, { name: "duel-pit", file: "stars.lvz", url: "https://files.example.org/u/u1", sha256: zeros(500), size: 500 });
   assert.match(sec.textContent, /Added stars\.lvz\./);
   assert.match(sec.textContent, /2 of the 2 level files/);
   // At the limit, a new name is refused here; the same name replaces.
@@ -356,7 +361,7 @@ test("graphics: a looks-only pack, a script refused in plain words, and removing
   await pick(sec, fileOf("looks.zip", 2000));
   await sec.button("Use this pack").click();
   await settle();
-  assert.deepEqual(lastOp(fetch, "set_arena_pack").args, { name: "duel-pit", url: "https://files.example.org/u/u1", sha256: "sha-1" });
+  assert.deepEqual(lastOp(fetch, "set_arena_pack").args, { name: "duel-pit", url: "https://files.example.org/u/u1", sha256: zeros(2000) });
   assert.match(sec.textContent, /duel-pit now offers nova\.duel-looks 1\.0\.0\./);
   assert.equal(sec.button("Remove the pack").hidden, false);
   await sec.button("Remove the pack").click();
@@ -404,4 +409,53 @@ test("a zone refusal of a write is said in the editor", async () => {
     await settle();
     assert.match(sec.textContent, says);
   }
+});
+
+test("the hash is computed here, and an upload the site answers for other bytes is refused", async () => {
+  assert.equal(await sha256Hex(new Uint8Array(0)), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  assert.equal(await sha256Hex(new Uint8Array(3)), zeros(3));
+  const u = { url: "https://files.example.org/u/u1", sha256: zeros(3).toUpperCase(), size: 3 };
+  assert.equal(sameUpload(u, zeros(3), 3), true, "hex in either case");
+  assert.equal(sameUpload({ ...u, size: 4 }, zeros(3), 3), false);
+  assert.equal(sameUpload({ ...u, sha256: zeros(4) }, zeros(3), 3), false);
+  assert.equal(sameUpload(null, zeros(3), 3), false);
+
+  for (const keeps of [{ sha256: zeros(9) }, { size: 9 }]) {
+    for (const [title, button, file] of [["Map", "Use this map", "m.lvl"], ["Level files", "Add this file", "x.lvz"], ["Graphics", "Use this pack", "p.zip"]]) {
+      const fetch = fakeSite({ keeps });
+      const sec = part(await openEditors(fetch), title);
+      await pick(sec, fileOf(file, 10));
+      await sec.button(button).click();
+      await settle();
+      assert.match(sec.textContent, /The site kept a different file from the one sent, so the zone was not asked/, `${title} ${JSON.stringify(keeps)}`);
+      assert.ok(!ops(fetch).some((c) => ["set_arena_map", "add_arena_file", "set_arena_pack"].includes(c.op)), title);
+    }
+  }
+});
+
+test("a settings box takes as many characters as the zone counts, not UTF-16 units", async () => {
+  const fetch = fakeSite();
+  const sec = part(await openEditors(fetch), "Settings");
+  const [greet] = sec.all().filter((e) => e.tagName === "INPUT");
+  assert.equal(greet.getAttribute("maxlength"), null);
+  await greet.type_("\u{1F680}".repeat(40));
+  assert.doesNotMatch(sec.textContent, /At most 40 characters/, "40 rockets are 40 characters");
+  await greet.type_("\u{1F680}".repeat(41));
+  assert.match(sec.textContent, /At most 40 characters; this is 41/);
+});
+
+test("a map answer that names no map is said, not a crash", async () => {
+  const fetch = fakeSite();
+  const inner = fetch;
+  const wrapped = async (path, init) => {
+    const r = await inner(path, init);
+    if (path.endsWith("/ops") && JSON.parse(init.body).op === "set_arena_map") return { ...r, json: async () => ({ ok: { arena: "duel-pit", pending: false } }) };
+    return r;
+  };
+  wrapped.calls = inner.calls;
+  const sec = part(await openEditors(wrapped), "Map");
+  await pick(sec, fileOf("m.lvl", 10));
+  await sec.button("Use this map").click();
+  await settle();
+  assert.match(sec.textContent, /did not say which/);
 });

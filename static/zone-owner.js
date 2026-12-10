@@ -132,6 +132,17 @@ export function ownerRefusal(r, zoneMessage) {
   }
 }
 
+/** The SHA-256 of `bytes` as lower-case hex, computed here in the browser. */
+export async function sha256Hex(bytes) {
+  const d = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Whether the site's answer to an upload names the very bytes sent: its sha256 and size must be
+    those computed here. Otherwise the zone's hash check would only compare the site with itself. */
+export const sameUpload = (u, sha256, size) =>
+  !!u && typeof u.url === "string" && typeof u.sha256 === "string" && u.sha256.toLowerCase() === sha256 && u.size === size;
+
 /** The note for an arena whose zone allows no owner writes. */
 export const OFF_NOTE = "This zone's operator has not turned on changes from the site, so your arena's settings, map and files are changed in the zone itself.";
 
@@ -205,10 +216,17 @@ export async function showOwnerEditors(name, box, ctx) {
     if (file.size > max) { say(msg, `That file is ${bytesWords(file.size)}; the most this takes is ${bytesWords(max)}.`); return null; }
     if (file.size === 0) { say(msg, "That file is empty."); return null; }
     say(msg, "Uploading…", "info");
-    const up = await upload(fetchImpl, kind, new Uint8Array(await file.arrayBuffer()));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const sha256 = await sha256Hex(bytes);
+    const up = await upload(fetchImpl, kind, bytes);
     if (left()) return null;
     if (!up.ok) { say(msg, uploadWords(up)); return null; }
-    return askZone(op, { name, ...args(up.data) }, msg);
+    // The zone is given the hash and size of the bytes sent from here, never the site's own word.
+    if (!sameUpload(up.data, sha256, bytes.length)) {
+      say(msg, "The site kept a different file from the one sent, so the zone was not asked. Try again.");
+      return null;
+    }
+    return askZone(op, { name, ...args({ url: up.data.url, sha256, size: bytes.length }) }, msg);
   }
 
   async function askZone(op, args, msg) {
@@ -220,6 +238,8 @@ export async function showOwnerEditors(name, box, ctx) {
     return r.data && r.data.ok ? r.data.ok : {};
   }
 
+  /** The args naming an upload: `u` is {url, sha256, size}, the hash and size computed here (or,
+      for a map published earlier, the site's listing, below). */
   const fileArgs = (file) => (u) => ({ file, url: u.url, sha256: u.sha256, size: u.size });
 
   // --- settings
@@ -240,7 +260,7 @@ export async function showOwnerEditors(name, box, ctx) {
         i.setAttribute("autocomplete", "off");
         i.id = id("ow-s");
         i.value = s.value ?? "";
-        if (s.type && s.type.type === "text") i.setAttribute("maxlength", String(s.type.max));
+        // No maxlength: it counts UTF-16 units, while the zone (and valueProblem) count characters.
         const l = el("label", "", `${s.section}:${s.key}`);
         l.setAttribute("for", i.id);
         const hint = el("p", "hint", typeWords(s.type));
@@ -305,6 +325,10 @@ export async function showOwnerEditors(name, box, ctx) {
     const published = el("div", "ow-published");
     const mapDone = (done) => {
       if (!done) return;
+      if (!done.map || typeof done.map.name !== "string") {
+        say(msg, "The zone took the map but did not say which. Reopen Change to see the arena as it is.", "info");
+        return;
+      }
       content = { ...content, map: done.pending ? content.map : done.map, pending_map: done.pending ? done.map : null };
       showMap();
       say(msg, done.pending
@@ -336,6 +360,9 @@ export async function showOwnerEditors(name, box, ctx) {
         use.addEventListener("click", async () => {
           if (u.size > limits.map) { say(msg, `That map is ${bytesWords(u.size)}; the zone takes maps up to ${bytesWords(limits.map)}.`); return; }
           use.disabled = true;
+          // Published from the map editor earlier: its bytes are no longer here to hash, so the
+          // site's listed sha256 and size are used. The zone still checks what it fetches against
+          // them, and checks the map itself.
           mapDone(await askZone("set_arena_map", { name, ...fileArgs("map.lvl")(u) }, msg));
           use.disabled = false;
         });
@@ -355,7 +382,7 @@ export async function showOwnerEditors(name, box, ctx) {
     const msg = status();
     const showFiles = () => {
       const files = Array.isArray(content.files) ? content.files : [];
-      count.textContent = `${files.length} of the ${limits.filesMax} level files the zone allows, each up to ${bytesWords(limits.file)}.`;
+      count.textContent = `${files.length} of the ${limits.filesMax} level files the zone allows, each up to ${bytesWords(max)}.`;
       ul.replaceChildren();
       if (!files.length) ul.append(el("li", "hint", "No level files of yours yet."));
       for (const f of files) {
