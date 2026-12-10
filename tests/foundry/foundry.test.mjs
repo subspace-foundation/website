@@ -1,0 +1,251 @@
+// The Foundry page (static/foundry.js, website#143): browse shared game modes, filter and page,
+// see a mode's settings in the wizard's words, keep a copy and report, against a stub of the site
+// service's /api/foundry. Run: node --test 'tests/foundry/*.test.mjs'
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { El, tick } from "../zones/dom.mjs";
+import { mount, itemOf, sharedWords, settingsWords } from "../../static/foundry.js";
+
+const settle = async (n = 40) => { for (let i = 0; i < n; i++) await tick(); };
+
+const CTF = {
+  id: "foundation.ctf", version: "0.2.0", name: "Capture the flag", summary: "Two teams, a flag each.",
+  settings: [
+    { key: "BaseA", type: "region", label: "Base of the first team", group: "Map" },
+    { key: "NameA", type: "text", label: "First team's name", group: "Teams", default: "Red", max: 16 },
+    { key: "CapturesToWin", type: "int", label: "Captures to win", group: "Rules", default: 3, min: 1, max: 20 },
+  ],
+  owner: { settings: { BaseA: {}, NameA: {}, CapturesToWin: { max: 10 } } }, pack_settings: {}, versions: {},
+};
+const DUEL = {
+  id: "foundation.duel", version: "0.1.0", name: "Duel", summary: "One against one.",
+  settings: [{ key: "Lives", type: "int", label: "Lives", group: "Rules", default: 3, min: 1, max: 20 }],
+  owner: { settings: { Lives: {} } }, pack_settings: {}, versions: {},
+};
+const HUD = { id: "foundation.round-hud", version: "1.0.0", name: "Round HUD", settings: [], owner: null };
+
+const mode = (name, feature, settings = {}, placed) => ({
+  format: "foundation.mode/1", name, made_by: "Lyra", feature, settings, ...(placed ? { placed } : {}),
+});
+const ITEM = (fid, name, feature, extra = {}) => ({
+  fid, kind: "mode", name, made_by: "Lyra", feature, size: 100, shared_at: 1796000000, updated_at: 1796000000, ...extra,
+});
+const ctf = { id: "foundation.ctf", version: "0.2.0" };
+const duel = { id: "foundation.duel", version: "0.1.0" };
+
+/** The page's skeleton as templates/foundry.html has it. */
+function page() {
+  const doc = { createElement: (t) => new El(t, doc) };
+  const mk = (tag, props = {}, kids = []) => {
+    const e = new El(tag, doc);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "id") e.id = v; else if (k === "data") Object.assign(e.dataset, v); else e[k] = v;
+    }
+    e.append(...kids);
+    return e;
+  };
+  const root = mk("div", { data: { foundry: "" } }, [
+    mk("p", { id: "foundry-state" }),
+    mk("div", { id: "foundry-home", hidden: true }, [
+      mk("p", { id: "fd-msg" }),
+      mk("section", { id: "fd-one", hidden: true }, [mk("ul", { id: "fd-item" })]),
+      mk("span", { id: "fd-page-words" }),
+      mk("select", { id: "fd-feature" }, [Object.assign(new El("option", doc), { value: "", _text: "Every game mode" })]),
+      mk("p", { id: "fd-empty", hidden: true }), mk("ul", { id: "fd-list" }),
+      mk("button", { id: "fd-newer", hidden: true }), mk("button", { id: "fd-older", hidden: true }),
+    ]),
+  ]);
+  const body = mk("body", {}, [root]);
+  doc.querySelector = (s) => body.querySelector(s);
+  return { doc, root };
+}
+
+/** A stub site: features.json, the account (null: signed out), its zones, and the Foundry. */
+function site({ account = ["Nova"], zones = [{ zone_id: "zmine", owner: true, bindings: [] }], pages = null, items = null, modes = {} } = {}) {
+  const calls = [];
+  const shared = items || [
+    ITEM("F1", "Lava vs Ice", ctf),
+    ITEM("F2", "Five lives", duel, { kept: "K2" }),
+    ITEM("F3", "My own duel", duel, { made_by: "Nova", mine: true }),
+  ];
+  const f = async (path, init = {}) => {
+    const method = init.method || "GET";
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.push({ method, path, body });
+    const answer = (status, data) => ({ ok: status >= 200 && status < 300, status, headers: { get: () => null }, json: async () => data });
+    if (path === "/features/features.json") return answer(200, { format: 1, features: [CTF, DUEL, HUD] });
+    if (path === "/api/me") return account ? answer(200, { id: 1, names: account.map((name) => ({ name })) }) : answer(401, { error: { code: "not_signed_in", message: "" } });
+    if (path === "/api/me/zones") return answer(200, { zones });
+    if (path.startsWith("/api/foundry?")) {
+      const q = new URLSearchParams(path.split("?")[1]);
+      const p = Number(q.get("page") || 1);
+      let list = shared.filter((x) => !q.get("feature") || x.feature.id === q.get("feature"));
+      if (pages) list = pages[p - 1] || [];
+      return answer(200, { items: list, page: p, next: pages && pages[p] ? p + 1 : null, per_page: 24 });
+    }
+    const m = /^\/api\/foundry\/([^/]+)(\/keep|\/report)?$/.exec(path);
+    if (m) {
+      const fid = decodeURIComponent(m[1]);
+      const it = shared.find((x) => x.fid === fid) || (pages || []).flat().find((x) => x.fid === fid);
+      if (!it) return answer(404, { error: { code: "not_shared", message: "" } });
+      if (!account && m[2]) return answer(401, { error: { code: "not_signed_in", message: "" } });
+      if (m[2] === "/keep") return f.full ? answer(409, { error: { code: "armory_full", message: "" } }) : answer(201, { id: `K-${fid}`, kind: "mode", name: it.name, kept_from: fid });
+      if (m[2] === "/report") return answer(202, { status: "reported" });
+      return answer(200, { ...it, mode: modes[fid] || mode(it.name, it.feature) });
+    }
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  f.calls = calls;
+  return f;
+}
+
+async function open(opts = {}, hash = "") {
+  const { doc, root } = page();
+  const fetch = site(opts);
+  if (opts.full) fetch.full = true;
+  mount(doc, { fetch, location: { hash }, window: {} });
+  await settle();
+  const cards = (where = "#fd-list") => root.querySelector(where).children;
+  const card = (name, where) => cards(where).find((c) => c.querySelector("h3")._text === name);
+  return { root, fetch, cards, card };
+}
+
+/* ---------------------------------------------------------------- pure parts */
+
+test("an address names one item; anything else names none", () => {
+  assert.equal(itemOf("#item=Ab_9-z"), "Ab_9-z");
+  assert.equal(itemOf("#item=../x"), "");
+  assert.equal(itemOf(""), "");
+});
+
+test("a card's line: who made it, the feature by its name, and when it was shared", () => {
+  assert.match(sharedWords(ITEM("F1", "x", ctf), CTF), /^Made by Lyra · for Capture the flag 0\.2\.0 · shared \d+ \w+ 2026$/);
+  assert.match(sharedWords(ITEM("F1", "x", { id: "zone.own", version: "1.0.0" }), null), /for zone\.own 1\.0\.0/);
+});
+
+test("a mode's settings in the wizard's words; unknown ones as they are kept; placing noted", () => {
+  const w = settingsWords(mode("x", ctf, { NameA: "Lava", CapturesToWin: 5, Old: true }, { map_sha256: "a".repeat(64), settings: { BaseA: [10, 20, 30, 40] } }), CTF);
+  assert.equal(w.lead, "3 settings changed from Capture the flag's own values.");
+  const lines = w.parts.flatMap((p) => p.lines);
+  assert.ok(lines.includes("First team's name: Lava"));
+  assert.ok(lines.includes("Captures to win: 5"));
+  assert.ok(lines.some((l) => /^Base of the first team: a rectangle, tiles 10, 20 to 30, 40/.test(l)));
+  assert.deepEqual(w.parts.at(-1), { title: "Also", lines: ["Old: yes"] });
+  assert.match(w.placed, /placed on its maker's arena map/);
+  const raw = settingsWords(mode("x", { id: "zone.own", version: "1.0.0" }, { Speed: 3, Path: [[1, 2], [3, 4]] }), null);
+  assert.deepEqual(raw.parts, [{ title: "Settings", lines: ["Speed: 3", "Path: (1, 2), (3, 4)"] }]);
+  assert.equal(settingsWords(mode("x", duel), DUEL).lead, "Every setting at Duel's own values.");
+});
+
+/* ---------------------------------------------------------------- the page */
+
+test("browse: a card per shared mode with its picture, maker and feature; the filter lists owners' modes", async () => {
+  const { root, cards, card } = await open();
+  assert.equal(root.querySelector("#foundry-home").hidden, false);
+  assert.deepEqual(cards().map((c) => c.querySelector("h3")._text), ["Lava vs Ice", "Five lives", "My own duel"]);
+  const c = card("Lava vs Ice");
+  assert.equal(c.querySelector("img").getAttribute("src"), "/static/modes/ctf.svg");
+  assert.match(c.textContent, /Made by Lyra · for Capture the flag 0\.2\.0/);
+  assert.deepEqual(root.querySelector("#fd-feature").children.map((o) => o.value), ["", "foundation.ctf", "foundation.duel"], "features owners can add, by name; not the HUD");
+  assert.match(card("My own duel").textContent, /Yours/);
+  assert.equal(card("My own duel").button("Keep a copy"), null);
+  assert.equal(card("My own duel").button("Report"), null);
+});
+
+test("filter by game mode, and page through", async () => {
+  const pages = [[ITEM("P1", "One", duel)], [ITEM("P2", "Two", duel)]];
+  const { root, fetch, cards } = await open({ pages });
+  assert.equal(root.querySelector("#fd-newer").hidden, true);
+  assert.equal(root.querySelector("#fd-older").hidden, false);
+  assert.equal(root.querySelector("#fd-page-words")._text, "Page 1");
+  await root.querySelector("#fd-older").click();
+  await settle();
+  assert.deepEqual(cards().map((c) => c.querySelector("h3")._text), ["Two"]);
+  assert.equal(root.querySelector("#fd-older").hidden, true);
+  assert.equal(root.querySelector("#fd-newer").hidden, false);
+  assert.ok(fetch.calls.some((c) => c.path === "/api/foundry?kind=mode&page=2"));
+  const sel = root.querySelector("#fd-feature");
+  sel.value = "foundation.duel";
+  await sel.fire("change");
+  await settle();
+  assert.ok(fetch.calls.some((c) => c.path === "/api/foundry?kind=mode&feature=foundation.duel"), "back to page 1, filtered");
+});
+
+test("see the settings of a shared mode", async () => {
+  const { card } = await open({ modes: { F1: mode("Lava vs Ice", ctf, { NameA: "Lava" }) } });
+  await card("Lava vs Ice").button("See the settings").click();
+  await settle();
+  assert.match(card("Lava vs Ice").textContent, /1 setting changed from Capture the flag's own values\..*First team's name: Lava/s);
+  assert.ok(card("Lava vs Ice").button("Hide the settings"));
+});
+
+test("keep a copy: it's in your Armory, and Add to an arena goes to the wizard with it", async () => {
+  const { fetch, card, root } = await open();
+  await card("Lava vs Ice").button("Keep a copy").click();
+  await settle();
+  assert.ok(fetch.calls.some((c) => c.method === "POST" && c.path === "/api/foundry/F1/keep"));
+  assert.match(card("Lava vs Ice").textContent, /In your Armory/);
+  assert.equal(card("Lava vs Ice").link("Add to an arena").href, "/zones/#zone=zmine&tab=owned&add=foundation.ctf&mode=K-F1");
+  assert.match(root.querySelector("#fd-msg")._text, /Kept a copy of Lava vs Ice: it's in your Armory now\./);
+  // one kept before: the same link, with the id of the copy
+  assert.equal(card("Five lives").link("Add to an arena").href, "/zones/#zone=zmine&tab=owned&add=foundation.duel&mode=K2");
+});
+
+test("keep refused: a full Armory says so", async () => {
+  const { card } = await open({ full: true });
+  await card("Lava vs Ice").button("Keep a copy").click();
+  await settle();
+  assert.match(card("Lava vs Ice").querySelector(".fd-note")._text, /Your Armory is full/);
+});
+
+test("no zones: a kept copy points to My Armory instead", async () => {
+  const { card } = await open({ zones: [] });
+  assert.equal(card("Five lives").link("See My Armory").href, "/armory/");
+});
+
+test("report: a reason, an optional note; refused without a reason", async () => {
+  const { fetch, card } = await open();
+  await card("Lava vs Ice").button("Report").click();
+  const c = card("Lava vs Ice");
+  const form = c.querySelector("form");
+  const [reason, note] = [form.querySelector("select"), form.querySelector("textarea")];
+  assert.deepEqual(reason.children.map((o) => o.value), ["", "spam", "offensive", "not_theirs", "broken", "other"]);
+  assert.equal(note.getAttribute("maxlength"), "280");
+  await form.fire("submit");
+  assert.match(c.querySelector(".fd-note")._text, /Pick a reason/);
+  reason.value = "not_theirs";
+  note.value = "  Copied from my zone. ";
+  await form.fire("submit");
+  await settle();
+  assert.deepEqual(fetch.calls.find((x) => x.path === "/api/foundry/F1/report").body, { reason: "not_theirs", note: "Copied from my zone." });
+  assert.match(c.querySelector(".fd-note")._text, /Reported\. Thank you: staff will look at it\./);
+});
+
+test("signed out: browsing works, and keep and report ask you to sign in", async () => {
+  const { fetch, card } = await open({ account: null });
+  assert.ok(card("Lava vs Ice"));
+  assert.ok(!fetch.calls.some((c) => c.path === "/api/me/zones"));
+  await card("Lava vs Ice").button("Keep a copy").click();
+  const note = card("Lava vs Ice").querySelector(".fd-note");
+  assert.match(note.textContent, /^Keeping a copy needs an account\. Sign in or create one\.$/);
+  assert.equal(note.link("Sign in").href, "/sign-in/?next=%2Ffoundry%2F");
+  await card("Lava vs Ice").button("Report").click();
+  assert.match(note.textContent, /^Reporting needs an account\./);
+  assert.ok(!fetch.calls.some((c) => c.method === "POST"), "nothing sent");
+});
+
+test("an address with #item= shows that one first; one that's gone says so", async () => {
+  const { root, card } = await open({}, "#item=F2");
+  assert.equal(root.querySelector("#fd-one").hidden, false);
+  assert.ok(card("Five lives", "#fd-item"));
+  const gone = await open({}, "#item=Nope");
+  assert.equal(gone.root.querySelector("#fd-one").hidden, true);
+  assert.match(gone.root.querySelector("#fd-msg")._text, /isn't in the Foundry any more/);
+});
+
+test("text from the service is only ever text", async () => {
+  const { card } = await open({ items: [ITEM("F9", "<img src=x onerror=alert(1)>", duel, { made_by: "<b>x</b>" })] });
+  const c = card("<img src=x onerror=alert(1)>");
+  assert.ok(c, "the name, as text");
+  assert.equal(c.all().filter((e) => e.tagName === "IMG").length, 1, "only the mode picture");
+});

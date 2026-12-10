@@ -14,7 +14,8 @@
      map-place.js, as the owner form places them, with a check of the map before install;
    - a Review, a plain summary of what will be set, then Install, and Save to my Armory (with an
      account session): the mode as a foundation.mode/1 the account keeps (site-service docs/api.md,
-     "Armory"). Saving never installs, and installing never saves.
+     "Armory"). Saving never installs, and installing never saves. Share to the Foundry shares it
+     for everyone to browse (docs/api.md, "Foundry"), saving it to the Armory first when it isn't.
 
    It can also start from a mode saved in the Armory (fromArmory, for an "&mode=" link): each step
    is filled in from it. A setting this version of the feature no longer has is left out, and
@@ -288,13 +289,15 @@ export function fillFrom(mode, fields, { mapSha = "" } = {}) {
     - install(entry, typed, fields, buttonEl) → Promise: asks the zone and says how it went;
     - full(box, preselect): draws the full form (the answer "I know what I'm doing");
     - arena map: arenaMap() also answers `sha`, the map file's SHA-256 ("" when not known);
-    - armory (optional): { load(id), save(mode) → account.js answers; names() → Promise of the
-      account's pilot names, or null without an account session (then no Save) }.
+    - armory (optional): { load(id), save(mode), share(id) → account.js answers; names() → Promise
+      of the account's pilot names, or null without an account session (then no Save or Share) }.
     Returns { pick(id), fromArmory(id) }: picks that mode, as the hidden picker (a link's "&add=")
     does; starts from that mode in the account's Armory (a link's "&mode="). */
 export function showModeWizard(box, ctx) {
   const { el, button, say, msg, arena, entries } = ctx;
-  const state = { how: "", entry: null, step: 0, forms: [], warned: "", from: null };
+  const state = { how: "", entry: null, step: 0, forms: [], warned: "", from: null, saved: null };
+  /** What a save is of: the mode and its typed settings. A save of the same is shared, not saved again. */
+  const savedKey = (typed) => JSON.stringify([state.entry ? state.entry.id : "", typed]);
   /** What the mode from the Armory fills in, for the picked mode only. */
   const fromHere = () => (state.from && state.entry && state.from.entryId === state.entry.id ? state.from : null);
   const top = el("div", "mw");
@@ -648,9 +651,33 @@ export function showModeWizard(box, ctx) {
     if (from.again.length) sec.append(el("p", "hint mw-note", `${from.name} was placed on another map, so ${from.again.join(", ")} were placed again here.`));
   }
 
+  /** Shares Armory item `id` (called `name`) in the Foundry and says how it went in `into`. `saved`:
+      it was saved just now, which the message says too. */
+  async function shareSaved(into, id, name, saved) {
+    say(into, "Sharing…", "info");
+    const r = await ctx.armory.share(id);
+    const done = el("p", "formmsg mw-saved");
+    done.setAttribute("role", "status");
+    if (!r || !r.ok) {
+      done.dataset.kind = "err";
+      done.append(`${saved ? `Saved ${name} to your Armory, but it wasn't shared: ` : ""}${armoryMessage(r || {})} `);
+      const a = el("a", "link", "See My Armory");
+      a.href = "/armory/";
+      done.append(a);
+      into.replaceChildren(done);
+      return;
+    }
+    done.dataset.kind = "ok";
+    done.append(`${saved ? `Saved ${name} to your Armory and shared it` : `Shared ${name}`} in the Foundry: everyone can see it now. `);
+    const a = el("a", "link", "See it in the Foundry");
+    a.href = `/foundry/#${new URLSearchParams({ item: r.data && r.data.fid ? r.data.fid : "" })}`;
+    done.append(a);
+    into.replaceChildren(done);
+  }
+
   /** Save to my Armory: a name and, with more than one pilot name, which gets the credit; then the
-      mode is posted. Never installs. */
-  function saveForm(into, list, typed, names, sha) {
+      mode is posted. Never installs. With `share`, it is shared in the Foundry once saved. */
+  function saveForm(into, list, typed, names, sha, { share = false } = {}) {
     const fields = list.flatMap((s) => s.fields);
     const entry = state.entry;
     const form = el("form", "acct-form mw-save");
@@ -680,8 +707,9 @@ export function showModeWizard(box, ctx) {
       wf.append(wl, sw);
       form.append(wf);
     }
-    const ok = button("Save", "btn btn-primary");
+    const ok = button(share ? "Save and share" : "Save", "btn btn-primary");
     ok.type = "submit";
+    if (share) form.append(el("p", "hint", "It's saved to your Armory first, then shared in the Foundry, where everyone can see it."));
     const cancel = button("Cancel", "btn btn-text");
     const row = el("div", "acts mw-acts");
     row.append(ok, cancel);
@@ -703,6 +731,8 @@ export function showModeWizard(box, ctx) {
       const r = await ctx.armory.save(mode);
       ok.disabled = false;
       if (!r || !r.ok) { say(note, armoryMessage(r || {})); return; }
+      state.saved = { key: savedKey(typed), id: r.data && r.data.id, name: mode.name };
+      if (share) { await shareSaved(into, state.saved.id, mode.name, true); return; }
       const done = el("p", "formmsg mw-saved");
       done.setAttribute("role", "status");
       done.dataset.kind = "ok";
@@ -714,7 +744,7 @@ export function showModeWizard(box, ctx) {
     });
   }
 
-  /** The Review: the summary, Install, and Save to my Armory. */
+  /** The Review: the summary, Install, Save to my Armory, and Share to the Foundry. */
   function review(sec, list, acts, back) {
     const typed = typedAll();
     ctx.arenaMap().then(({ map, sha }) => {
@@ -739,13 +769,20 @@ export function showModeWizard(box, ctx) {
       sec.append(saveBox);
       const fields = list.flatMap((s) => s.fields);
       go.addEventListener("click", () => ctx.install(state.entry, typed, fields, go));
-      // Save to my Armory, with an account session only.
+      // Save to my Armory and Share to the Foundry, with an account session only.
       if (!ctx.armory) return;
       ctx.armory.names().then((names) => {
         if (!names || !names.length) return;
         const save = button("Save to my Armory", "btn btn-secondary");
         save.addEventListener("click", () => saveForm(saveBox, list, typed, names, sha || ""));
-        acts.append(save);
+        const share = button("Share to the Foundry", "btn btn-secondary");
+        share.addEventListener("click", () => {
+          // Saved already, just as it is now: share that. Otherwise save it first.
+          const s = state.saved && state.saved.key === savedKey(typed) ? state.saved : null;
+          if (s) shareSaved(saveBox, s.id, s.name, false);
+          else saveForm(saveBox, list, typed, names, sha || "", { share: true });
+        });
+        acts.append(save, share);
       });
     });
   }

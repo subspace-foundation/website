@@ -16,3 +16,10 @@
 .am-import { margin-top: 20px; display: grid; gap: 8px; justify-items: start; }
 .am-import label.btn { cursor: pointer; }
 .am-import label:focus-within { outline: 2px solid var(--signal); outline-offset: 3px; }
+.am-badges { margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.am-badge { font-size: 12px; font-weight: 600; letter-spacing: .02em; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--muted); }
+.am-badge.am-shared { color: var(--signal); border-color: var(--signal); }
+.am-badge.am-review { color: var(--warn, #e0b341); border-color: currentColor; }
+.am-badge.am-down { color: var(--err); border-color: var(--err); }
+.am-hint { margin: 0; }
+.am-taken { margin: 4px 0 0; padding: 10px 12px; border-left: 3px solid var(--err); background: var(--raised); border-radius: 0 var(--r) var(--r) 0; font-size: 14px; overflow-wrap: anywhere; }

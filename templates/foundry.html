@@ -1,0 +1,33 @@
+<link rel="stylesheet" href="/static/foundry.css">
+<div class="wrap acct foundry" data-foundry>
+  <header class="acct-head fd-head">
+    <h1 class="h1">Foundry</h1>
+    <p class="lede fd-lede">Game modes players made and shared, for anyone to look through. Keep a copy in your Armory and add it to an arena of your own.</p>
+    $nojs
+    <p class="acct-state acct-live" id="foundry-state" role="status"></p>
+  </header>
+
+  <div class="acct-live" id="foundry-home" hidden>
+    <p class="formmsg" id="fd-msg" role="status" tabindex="-1"></p>
+
+    <section class="set-sec fd-one" id="fd-one" aria-labelledby="fd-one-h" hidden>
+      <div class="sec-head"><h2 class="h2" id="fd-one-h">This game mode</h2><a class="link aside" id="fd-all" href="/foundry/">All game modes</a></div>
+      <ul class="fd-list" id="fd-item"></ul>
+    </section>
+
+    <section class="set-sec" aria-labelledby="fd-modes-h">
+      <div class="sec-head"><h2 class="h2" id="fd-modes-h">Game modes</h2><span class="aside num" id="fd-page-words"></span></div>
+      <p class="hint">Share your own from <a class="link" href="/armory/">My Armory</a> or from the game mode wizard. Staff take down what breaks the rules; report anything that should go.</p>
+      <div class="field fd-filter">
+        <label for="fd-feature">Show</label>
+        <span class="select-wrap"><select id="fd-feature" class="select"><option value="">Every game mode</option></select></span>
+      </div>
+      <p class="hint" id="fd-empty" hidden>Nothing shared here yet.</p>
+      <ul class="fd-list" id="fd-list"></ul>
+      <div class="acts fd-pager">
+        <button class="btn btn-secondary btn-sm" type="button" id="fd-newer" hidden>Newer</button>
+        <button class="btn btn-secondary btn-sm" type="button" id="fd-older" hidden>Older</button>
+      </div>
+    </section>
+  </div>
+</div>

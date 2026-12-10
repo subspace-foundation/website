@@ -2239,7 +2239,13 @@ def download_page(releases: dict[str, Release]) -> dict[str, str]:
     return parts
 
 
-NAV = (("/packs/", "Packs"), ("/features/", "Features"), ("/create/", "Create"), ("/docs/", "Docs"), ("/download/", "Download"))
+NAV = (("/packs/", "Packs"), ("/features/", "Features"), ("/create/", "Create"), ("/foundry/", "Foundry"),
+       ("/docs/", "Docs"), ("/download/", "Download"))
+# The Foundry (/foundry/): game modes accounts share from their Armory, for anyone to browse. Its
+# gallery is read from the site service in the browser (site-service docs/api.md, "Foundry").
+FOUNDRY_PAGE = "/foundry/"
+FOUNDRY_NOJS = ('<p class="acct-nojs notice">This page needs JavaScript: it reads the shared game modes '
+                'from the site in your browser. Turn JavaScript on for this site and reload the page.</p>')
 
 # The account pages: (folder in dist/, template in templates/account/, title). They call the site
 # service's JSON API under /api/ on the same origin (subspace-foundation/site-service, docs/api.md),
@@ -2453,6 +2459,9 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
             render(f"account/{template}", f"{title} · Foundation", f"/{folder}/", "",
                    nojs=PAGE_NOJS.get(folder, ACCOUNT_NOJS)),
             "utf-8")
+    (out / FOUNDRY_PAGE.strip("/")).mkdir(parents=True, exist_ok=True)
+    (out / FOUNDRY_PAGE.strip("/") / "index.html").write_text(
+        render("foundry.html", "Foundry · Foundation", FOUNDRY_PAGE, "", nojs=FOUNDRY_NOJS), "utf-8")
     (out / WORMHOLE_PAGE.strip("/")).mkdir(parents=True, exist_ok=True)
     (out / WORMHOLE_PAGE.strip("/") / "index.html").write_text(
         render("wormhole.html", "Wormhole · Foundation", WORMHOLE_PAGE, "", **wormhole_page()), "utf-8")

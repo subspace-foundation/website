@@ -47,11 +47,12 @@ function page() {
 }
 
 /** A stub site service: the account, its zones, and an Armory kept in `store`. */
-function service({ items = [], zones = ZONES, signedOut = false, full = false, refuse = null } = {}) {
-  const store = new Map(items.map((m, i) => [`id${i}`, { id: `id${i}`, kind: "mode", size: 100, created_at: 1800000000, updated_at: 1800000000 + i, mode: m }]));
+function service({ items = [], zones = ZONES, signedOut = false, full = false, refuse = null, extra = {}, shareRefuse = null } = {}) {
+  const store = new Map(items.map((m, i) => [`id${i}`, { id: `id${i}`, kind: "mode", size: 100, created_at: 1800000000, updated_at: 1800000000 + i, mode: m, ...(extra[`id${i}`] || {}) }]));
   let next = items.length;
   const calls = [];
-  const view = (x) => ({ id: x.id, kind: "mode", name: x.mode.name, made_by: x.mode.made_by, feature: x.mode.feature, size: x.size, created_at: x.created_at, updated_at: x.updated_at });
+  const view = (x) => ({ id: x.id, kind: "mode", name: x.mode.name, made_by: x.mode.made_by, feature: x.mode.feature, size: x.size, created_at: x.created_at, updated_at: x.updated_at,
+    ...(x.kept_from ? { kept_from: x.kept_from } : {}), ...(x.shared ? { shared: x.shared } : {}) });
   const f = async (path, init) => {
     const method = init.method;
     const body = init.body ? JSON.parse(init.body) : undefined;
@@ -70,6 +71,17 @@ function service({ items = [], zones = ZONES, signedOut = false, full = false, r
       const x = { id, size: 100, created_at: 1800001000, updated_at: 1800001000, mode: body };
       store.set(id, x);
       return answer(201, { ...view(x), mode: body });
+    }
+    const sh = /^\/api\/me\/armory\/([^/?]+)\/share$/.exec(path);
+    if (sh) {
+      const x = store.get(decodeURIComponent(sh[1]));
+      if (!x) return answer(404, { error: { code: "no_such_item", message: "" } });
+      if (method === "POST") {
+        if (shareRefuse) return answer(shareRefuse[0], { error: { code: shareRefuse[1], message: "" } });
+        x.shared = { fid: `F-${x.id}`, state: "shared", reason: null, shared_at: 1800002000, updated_at: 1800002000 + (x.shared ? 1 : 0) };
+        return answer(x.shared.updated_at > 1800002000 ? 200 : 201, x.shared);
+      }
+      if (method === "DELETE") { x.shared = null; return { ok: true, status: 204, headers: { get: () => null }, json: async () => null }; }
     }
     const m = /^\/api\/me\/armory\/([^/?]+)$/.exec(path);
     if (m) {
@@ -296,4 +308,65 @@ test("import: the service's refusals (armory_full, invalid_item) in plain words"
   await f2.fire("change");
   await settle();
   assert.equal(bad.root.querySelector("#import-msg")._text, "The service refused the game mode: settings.rounds is out of range");
+});
+
+/* ---------------------------------------------------------------- the Foundry (website#143) */
+
+test("share: a mode of yours goes to the Foundry; then Update, Stop sharing and a link to it", async () => {
+  const { fetch, card, root } = open({ items: [MODE()] });
+  await settle();
+  const c = () => card("Fast duel");
+  assert.equal(c().button("Update the shared copy"), null);
+  await c().button("Share to the Foundry").click();
+  await settle();
+  assert.ok(fetch.calls.some((x) => x.method === "POST" && x.path === "/api/me/armory/id0/share"));
+  assert.match(root.querySelector("#modes-msg")._text, /Shared Fast duel in the Foundry/);
+  assert.match(c().textContent, /Shared/);
+  assert.equal(c().link("See it in the Foundry").href, "/foundry/#item=F-id0");
+  assert.equal(c().button("Share to the Foundry"), null);
+  await c().button("Update the shared copy").click();
+  await settle();
+  assert.equal(fetch.calls.filter((x) => x.method === "POST" && x.path === "/api/me/armory/id0/share").length, 2);
+  assert.match(root.querySelector("#modes-msg")._text, /Updated the shared copy of Fast duel/);
+  await c().button("Stop sharing").click();
+  await settle();
+  assert.ok(fetch.calls.some((x) => x.method === "DELETE" && x.path === "/api/me/armory/id0/share"));
+  assert.ok(c().button("Share to the Foundry"));
+});
+
+test("share refused: the limits in plain words", async () => {
+  const { card } = open({ items: [MODE()], shareRefuse: [429, "share_limit"] });
+  await settle();
+  await card("Fast duel").button("Share to the Foundry").click();
+  await settle();
+  assert.match(card("Fast duel").querySelector(".am-note")._text, /shared 20 times in the last day/);
+});
+
+test("a shared mode changed since: says so; one under review: hidden until staff look", async () => {
+  const shared = (state, updated_at = 1800000000) => ({ fid: "F1", state, reason: null, shared_at: 1799000000, updated_at });
+  const { card } = open({ items: [MODE(), MODE({ name: "Reported one" })], extra: { id0: { shared: shared("shared", 1799000000) }, id1: { shared: shared("under_review") } } });
+  await settle();
+  assert.match(card("Fast duel").textContent, /Changed since you shared it/);
+  assert.match(card("Reported one").textContent, /Under review.*hidden from the Foundry until staff look/s);
+  assert.equal(card("Reported one").link("See it in the Foundry"), null);
+  assert.ok(card("Reported one").button("Stop sharing"));
+});
+
+test("taken down: the staff reason, word for word as text, and no Share", async () => {
+  const { card } = open({ items: [MODE()], extra: { id0: { shared: { fid: "F1", state: "taken_down", reason: "<b>Copied</b> from another zone.", shared_at: 1, updated_at: 1 } } } });
+  await settle();
+  const c = card("Fast duel");
+  assert.match(c.textContent, /Taken down/);
+  assert.match(c.querySelector(".am-taken")._text, /can't be shared again\. Their reason: <b>Copied<\/b> from another zone\.$/);
+  assert.equal(c.button("Share to the Foundry"), null);
+  assert.equal(c.button("Update the shared copy"), null);
+  assert.equal(c.button("Stop sharing"), null);
+});
+
+test("a copy kept from someone else can't be shared until it's credited to you", async () => {
+  const { card } = open({ items: [MODE({ made_by: "Lyra" }), MODE({ name: "Mine again", made_by: "kestrel" })], extra: { id0: { kept_from: "F9" }, id1: { kept_from: "F8" } } });
+  await settle();
+  assert.match(card("Fast duel").textContent, /Kept from the Foundry, made by Lyra\. Only what you make yourself can be shared\./);
+  assert.equal(card("Fast duel").button("Share to the Foundry"), null);
+  assert.ok(card("Mine again").button("Share to the Foundry"), "re-credited to one of your names (any case)");
 });

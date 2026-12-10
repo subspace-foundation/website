@@ -361,6 +361,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   const armoryCtx = {
     load: (id) => saved.get(id),
     save: (mode) => saved.save(mode),
+    share: (id) => saved.share(id),
     names: () => {
       namesRead ||= api("/api/me", {}, fetchImpl).then((r) => {
         const a = r && r.ok && r.data ? r.data.account || r.data : null;
