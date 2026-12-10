@@ -104,7 +104,8 @@
   // hint costs nothing: My zones sends a signed-out visitor to sign in and back.
   let pilot = "";
   try { pilot = localStorage.getItem("foundation.pilot") || ""; } catch { pilot = ""; }
-  if (pilot) $$("[data-start-arena]").forEach((a) => { a.href = "/zones/"; });
+  // Signed in: straight to the zone's Owned arenas tab (or My zones); signed out, sign in first.
+  if (pilot) $$("[data-start-arena]").forEach((a) => { a.href = a.dataset.startArena || "/zones/"; });
   // The account module (a same-origin module: the CSP allows it). On every page it asks the
   // service who is signed in and corrects the key (/api/me; a 401 means signed out). On the account
   // pages it also runs the page; if it cannot load, the page says what the no-script version says.
@@ -1177,6 +1178,12 @@
       });
     }
   }
+
+  // Home: three packs and three features, each playing its demo while it is on screen.
+  $$(".hc-stage canvas[data-demo]").forEach((c) => {
+    const d = mountDemo(c);
+    if (d) whenVisible(c, d);
+  });
 
   /* ------------------------------------------------------ pack lists */
 

@@ -190,8 +190,10 @@ class Page(unittest.TestCase):
             self.assertIn('<a href="/download/"', (self.out / name).read_text(), name)
         self.assertIn('aria-current="page">Download</a>', (self.out / "download/index.html").read_text())
         home = (self.out / "index.html").read_text()
-        board = home.split('<section class="board"', 1)[1].split("</section>", 1)[0]
-        self.assertIn('<a href="/download/#host"><b>Host a zone</b>', board)
+        door = home.split('id="home-door"', 1)[1].split("</section>", 1)[0]
+        self.assertIn('href="/download/#host">Host a zone', door)
+        board = home.split('<section class="board home-also"', 1)[1].split("</section>", 1)[0]
+        self.assertIn('<a href="/download/"><b>Download</b>', board)
 
     def test_page_uses_no_inline_script_or_style(self):
         html = self.page(released())
