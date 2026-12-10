@@ -132,6 +132,47 @@ export function stagedAddRect(text, rect) {
   return stagedText(stages);
 }
 
+/** Stops as an owner sees and types them: route points numbered from 1, where the zone stores
+    them from 0. `stopsShown("0, 3")` is "1, 4" and `stopsStored("1, 4")` is "0, 3". Text that is
+    not a list of such numbers is left as it is, so the check can say what is wrong with it. */
+export function stopsShown(text) {
+  return shiftStops(text, 1, 0);
+}
+export function stopsStored(text) {
+  return shiftStops(text, -1, 1);
+}
+function shiftStops(text, by, least) {
+  const t = String(text ?? "").trim();
+  if (!t) return t;
+  const parts = t.split(",").map((x) => x.trim());
+  if (parts.some((x) => !/^\d+$/.test(x) || Number(x) < least)) return t;
+  return parts.map((x) => Number(x) + by).join(", ");
+}
+
+/** What is wrong with an owner's stops text, numbered from 1 (stopsShown), or "": as parseSetting
+    checks it, said in the owner's numbering. `path` is the path's value, if read. */
+export function stopsProblem(s, text, path) {
+  const t = String(text ?? "").trim();
+  if (!t) return "";
+  const parts = t.split(",").map((x) => x.trim());
+  if (parts.some((x) => !/^\d+$/.test(x) || Number(x) < 1)) return "Point numbers from 1, separated by commas, like 1, 4.";
+  const v = parts.map(Number);
+  if (v.some((n, i) => i > 0 && n <= v[i - 1])) return "In increasing order, each once.";
+  const lo = Number.isInteger(s && s.min) ? s.min : 0, hi = Number.isInteger(s && s.max) ? s.max : 16;
+  const many = (n) => `${n} ${n === 1 ? "stop" : "stops"}`;
+  if (v.length < lo) return `At least ${many(lo)}.`;
+  if (v.length > hi) return `At most ${many(hi)}.`;
+  if (!Array.isArray(path)) return "Set its path first.";
+  if (v.some((n) => n > path.length)) return `The path has points 1 to ${path.length}.`;
+  return "";
+}
+
+/** Stops in words, numbered from 1: "points 2, 3 of the path". `v` the stored list (from 0). */
+export function stopsWords(v) {
+  if (!Array.isArray(v) || !v.length) return "none";
+  return `${v.length === 1 ? "point" : "points"} ${v.map((i) => i + 1).join(", ")} of the path`;
+}
+
 /** A `staged_regions` text with a new, empty last stage for the next clicks; unchanged when the
     last stage is empty already. */
 export function stagedNextStage(text) {

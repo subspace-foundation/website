@@ -591,7 +591,24 @@ test("a route is laid on the map tile by tile, its length shown and walls under 
   await field(part, "Checkpoints").fire("focus");
   await clickAt(c, 311, 601);
   await clickAt(c, 309, 504);
-  assert.equal(field(part, "Checkpoints").value, "1, 2", "in path order, whatever the click order");
+  assert.equal(field(part, "Checkpoints").value, "2, 3", "in path order, whatever the click order, numbered from 1");
+  assert.match(words(part), /The route points that are checkpoints, numbered from 1 along the route, start to end\. At most 4\./);
+  // Typed, numbered from 1 too, and checked in the owner's numbering.
+  const stops = field(part, "Checkpoints");
+  for (const [typed, problem] of [["4", /The path has points 1 to 3\./], ["0, 2", /Point numbers from 1, separated by commas, like 1, 4\./]]) {
+    stops.value = typed;
+    await stops.fire("input");
+    assert.match(words(part), problem, typed);
+  }
+  stops.value = "3, 2";
+  await stops.fire("input");
+  assert.match(words(part), /In increasing order, each once\./);
+  stops.value = "2, 3";
+  await stops.fire("input");
+  await clickAt(c, 290, 505);
+  assert.equal(stops.value, "1, 2, 3", "a click on the first point adds point 1");
+  await clickAt(c, 290, 505);
+  assert.equal(stops.value, "2, 3", "and a second click takes it away");
   // Stages: a dragged rectangle and a region in the first, a region in the next.
   await field(part, "Stages").fire("focus");
   await dragFrom(c, [700, 820], [640, 780]);
@@ -607,7 +624,23 @@ test("a route is laid on the map tile by tile, its length shown and walls under 
   assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{
     name: "duel-pit", id: "example.race",
     settings: { Route: "290, 505; 310, 505; 310, 600", Stops: "1, 2", Stages: "rect:640,780,700,820, North Base; South Base" },
-  }]);
+  }], "the zone gets the stops numbered from 0");
+  assert.match(words(part), /Checkpoints: points 2, 3 of the path/, "and the owner reads them from 1");
+});
+
+test("an arena's own stops open numbered from 1, and are sent back as they were", async () => {
+  const fetch = fakeSite({ installed: [entry(RACE, { Route: "10, 10; 20, 10; 30, 10", Stops: "0, 2" })], catalogue: [...MODES], more: MODE_LIST });
+  const { part } = await openFeatures(fetch);
+  await part.button("Settings of Race").click();
+  await settle();
+  assert.equal(field(part, "Checkpoints").value, "1, 3");
+  assert.equal(field(part, "Route").value, "10, 10; 20, 10; 30, 10");
+  await field(part, "Route").type_("10, 10; 20, 10; 30, 10; 40, 10");
+  await part.querySelector("form").fire("submit");
+  await settle();
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{
+    name: "duel-pit", id: "example.race", settings: { Route: "10, 10; 20, 10; 30, 10; 40, 10" },
+  }], "the stops unchanged: not sent");
 });
 
 test("with no map to read, map settings are typed and the zone checks them", async () => {

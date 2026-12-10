@@ -10,6 +10,7 @@ import {
   MAP_BOUND, mapHint, clickText, isRectText, parseRect, rectText, rectWords, tileOf, pathLength, lineTiles,
   wallSet, pathWalls, pathWords, regionAt, fromB64, mapOf, readMap, listenForPlacing,
   stagedNames, stagedText, stagedAddRect, stagedNextStage, parseStaged, stagedWords,
+  stopsShown, stopsStored, stopsProblem, stopsWords,
 } from "../../static/map-place.js";
 import * as features from "../../static/zone-features.js";
 
@@ -170,4 +171,24 @@ test("staged regions read: stage counts, names per stage, rectangles, regions of
   assert.match(parseStaged(s, "a, b, c, d, e, f, g, h, i").error, /Stage 1: at most 8 names/);
   assert.match(parseStaged(s, "gate, gate").error, /Stage 1: a name is there twice/);
   assert.equal(stagedWords([[[0, 0, 9, 9], "gate"], ["hall"]]), "stage 1: a rectangle, tiles 0, 0 to 9, 9 (10 × 10) and the region gate; stage 2: the region hall");
+});
+
+test("stops are shown and typed numbered from 1, and stored from 0", () => {
+  assert.equal(stopsShown("0, 3"), "1, 4");
+  assert.equal(stopsStored("1, 4"), "0, 3");
+  assert.equal(stopsStored(stopsShown("0,2,5")), "0, 2, 5");
+  assert.equal(stopsShown(""), "");
+  for (const bad of ["0, 2", "a, 1", "1;2", "-1"]) assert.equal(stopsStored(bad), bad.trim(), `left for the check: ${bad}`);
+  const path = [[1, 1], [2, 2], [3, 3]];
+  const s = { type: "stops", path: "Route", max: 2 };
+  assert.equal(stopsProblem(s, "1, 3", path), "");
+  assert.equal(stopsProblem(s, "", path), "");
+  assert.equal(stopsProblem(s, "4", path), "The path has points 1 to 3.");
+  assert.equal(stopsProblem(s, "0", path), "Point numbers from 1, separated by commas, like 1, 4.");
+  assert.equal(stopsProblem(s, "2, 1", path), "In increasing order, each once.");
+  assert.equal(stopsProblem(s, "1, 2, 3", path), "At most 2 stops.");
+  assert.equal(stopsProblem(s, "1", undefined), "Set its path first.");
+  assert.equal(stopsWords([1, 2]), "points 2, 3 of the path");
+  assert.equal(stopsWords([0]), "point 1 of the path");
+  assert.equal(stopsWords([]), "none");
 });

@@ -19,7 +19,7 @@
    textContent. */
 
 import { defaultText } from "./zone-features.js";
-import { pathWalls, parseRect, rectWords, stagedNames, stagedWords } from "./map-place.js";
+import { pathWalls, parseRect, rectWords, stagedNames, stagedWords, stopsWords } from "./map-place.js";
 import { valueWords, placedValues, placedWords, needsPlacing } from "./zone-owner-features.js";
 
 /* ------------------------------------------------------------ pure parts */
@@ -187,7 +187,7 @@ export function summaryLine(f, text, value, walls = null) {
       return `${label}: ${value.length === 1 ? "one stage" : `${value.length} stages`}, ${stagedWords(value)}`;
     }
     if (f.type === "point" && Array.isArray(value)) return `${label}: tile ${value[0]}, ${value[1]}`;
-    if (f.type === "stops" && Array.isArray(value)) return `${label}: ${value.length === 1 ? "point" : "points"} ${value.map((i) => i + 1).join(", ")} of the path`;
+    if (f.type === "stops" && Array.isArray(value)) return `${label}: ${stopsWords(value)}`;
   }
   return `${label}: ${valueWords(f, t)}`;
 }

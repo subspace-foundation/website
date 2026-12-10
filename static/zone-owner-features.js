@@ -20,7 +20,7 @@ import { api } from "./account.js";
 import { parseSetting, defaultText, schemaFor, configureArgs } from "./zone-features.js";
 import {
   mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, pathWords, parseRect, rectWords,
-  parseStaged, stagedWords, stagedAddRect, stagedNextStage,
+  parseStaged, stagedWords, stagedAddRect, stagedNextStage, stopsShown, stopsStored, stopsProblem, stopsWords,
 } from "./map-place.js";
 import { showModeWizard } from "./mode-wizard.js";
 
@@ -120,6 +120,8 @@ export function valueWords(f, text) {
     const st = parseStaged(f, t).value;
     if (st) return stagedWords(st);
   }
+  // stored stops (from 0), said numbered from 1
+  if (f && f.type === "stops" && /^\d+(\s*,\s*\d+)*$/.test(t.trim())) return stopsWords(t.split(",").map(Number));
   if (f && f.choice_names && typeof f.choice_names[t] === "string") return f.choice_names[t];
   return f && f.unit ? `${t} ${f.unit}` : t;
 }
@@ -129,11 +131,12 @@ export const needsPlacing = (f) => Boolean(f && f.map && f.type !== "stops" && d
 
 /** What is wrong with `raw` for field `f`, or "": an empty box is the default and fine, except for
     a map-bound field with no default when `required`. `ctx` as parseSetting's (regions, values);
-    a region may be a rectangle. */
+    a region may be a rectangle. A stops box is numbered from 1, as the owner sees it (stopsShown). */
 export function fieldProblem(f, raw, ctx = {}, { required = false } = {}) {
   const t = String(raw ?? "").trim();
   if (!t) return required && needsPlacing(f) ? "Place this on the map, or type it." : "";
   if (f.type === "staged_regions") return parseStaged(f, t, ctx).error || "";
+  if (f.type === "stops") return stopsProblem(f, t, ctx.values ? ctx.values[f.path] : undefined);
   return parseSetting(f, t, { ...ctx, rect: true }).error || "";
 }
 
@@ -374,7 +377,10 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     const boxes = [];
     const mapFields = fields.filter((f) => f.map);
     const place = { map: null, active: mapFields[0] || null, drag: null };
-    const texts = () => Object.fromEntries(boxes.map((b) => [b.f.key, b.input.value]));
+    // A stops box shows route points numbered from 1; the rest of the page, and the zone, get
+    // the stored text, numbered from 0.
+    const stored = (b) => (b.f.type === "stops" ? stopsStored(b.input.value) : b.input.value);
+    const texts = () => Object.fromEntries(boxes.map((b) => [b.f.key, stored(b)]));
     const ctxNow = () => ({ regions: place.map ? new Set(place.map.regions.map((r) => r.name)) : null, values: placedValues(fields, texts(), now) });
     for (const f of fields) {
       const wrap = el("div", "field");
@@ -411,7 +417,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         if (long) input.setAttribute("rows", "2"); else input.type = "text";
         input.setAttribute("autocomplete", "off");
         if (f.map) input.setAttribute("spellcheck", "false");
-        input.value = text;
+        input.value = f.type === "stops" ? stopsShown(text) : text;
         const d = defaultText(f);
         input.placeholder = d ? `Default: ${valueWords(f, d)}` : f.map ? "Not set" : "Default";
         wrap.append(l, input);
@@ -477,7 +483,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
           if (!place.map || !place.active) return;
           const b = boxes.find((x2) => x2.f === place.active);
           if (!b) return;
-          setText(place.active, clickText(place.active, b.input.value, x, y, { regionAt: (tx, ty) => regionAt(place.map, tx, ty), values: ctxNow().values }));
+          const t = clickText(place.active, stored(b), x, y, { regionAt: (tx, ty) => regionAt(place.map, tx, ty), values: ctxNow().values });
+          setText(place.active, place.active.type === "stops" ? stopsShown(t) : t);
         },
       });
       arenaMap().then(({ map, note }) => {
@@ -508,7 +515,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
 
     const read = () => {
       const bad = boxes.find((b) => b.check());
-      const typed = Object.fromEntries(boxes.map((b) => [b.f.key, b.input.value]));
+      const typed = texts();
       return { typed, bad: bad ? `${bad.f.label || bad.f.key}: ${fieldProblem(bad.f, bad.input.value, ctxNow(), { required })}` : "" };
     };
     const inputOf = (key) => { const b = boxes.find((x) => x.f.key === key); return b ? b.input : null; };
@@ -516,6 +523,11 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   }
 
   function rangeHint(f) {
+    // A module's help for stops speaks of its stored numbering, from 0; owners number from 1.
+    if (f.type === "stops") {
+      const most = Number.isInteger(f.max) ? ` At most ${f.max}.` : "";
+      return `The route points that are ${String(f.label || f.key).toLowerCase()}, numbered from 1 along the route, start to end.${most}`;
+    }
     const help = f.help ? `${f.help} ` : "";
     const unit = f.unit ? ` ${f.unit}` : "";
     if (f.type === "int" || f.type === "number") {
