@@ -222,7 +222,7 @@ class Build(unittest.TestCase):
         self.assertLess(at, create.index('class="board create-tools"'))
         self.assertLess(at, create.index('id="pack"'))
         self.assertIn(">Build an arena</h2>", sec)
-        choices = re.findall(r'<a class="zone-choice-link" href="([^"]+)" data-zone="(\w+)">(.*?)</a>', sec, re.S)
+        choices = re.findall(r'<a class="zone-choice-link" href="([^"]+)" data-zone="(\w+)"[^>]*>(.*?)</a>', sec, re.S)
         self.assertEqual([(h, z) for h, z, _ in choices],
                          [("/zones/#zone-name=Wormhole&amp;tab=owned", "wormhole"), ("/arena/me#overview", "dare")])
         wormhole, dare = choices[0][2], choices[1][2]
@@ -241,7 +241,11 @@ class Build(unittest.TestCase):
         # The zone id lives only in the site service, so the link names the zone and My zones finds it.
         self.run_build()
         create = (self.out / "create/index.html").read_text()
-        self.assertIn('href="/zones/#zone-name=Wormhole&amp;tab=owned" data-zone="wormhole"', create)
+        self.assertIn('href="/zones/#zone-name=Wormhole&amp;tab=owned" data-zone="wormhole" data-your-arena="Wormhole"', create)
+        # signed in with an open arena there, the choice turns to "Edit your arena" (zone-page.js markPicker)
+        site = (self.out / "static/site.js").read_text()
+        self.assertIn('if (pilot && $("[data-your-arena]"))', site)
+        self.assertIn("m.markPicker(document)", site)
         page = (self.out / "zones/wormhole/index.html").read_text()
         self.assertIn('href="/zones/#zone-name=Wormhole&amp;tab=owned">Build an arena here</a>', page)
         self.assertEqual((build.ROOT / "build.py").read_text().count('"Wormhole"'), 1, "one constant")
@@ -256,6 +260,10 @@ class Build(unittest.TestCase):
         # its open arenas: the arena directory, filtered to the zone, read in the browser
         self.assertIn('data-zone-page data-zone-name="Wormhole"', page)
         self.assertIn('id="zp-list"', page)
+        # your own arena first, for a signed-in player; hidden (the page as it was) when signed out
+        self.assertIn('<section class="set-sec zone-sec zone-yours" id="zp-yours" aria-labelledby="zone-yours-h" hidden>', page)
+        self.assertLess(page.index('id="zp-yours"'), page.index('id="zp-list"'))
+        self.assertIn('data-owned="/zones/#zone-name=Wormhole&amp;tab=owned"', page)
         self.assertIn('import("/static/zone-page.js")', (self.out / "static/site.js").read_text())
         self.assertIn('href="/arenas/">Arena directory', page)
         self.assertTrue((self.out / "static/zone-page.js").is_file())
