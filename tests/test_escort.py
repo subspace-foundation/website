@@ -37,7 +37,7 @@ def manifest(folder):
 
 class RealEscort(unittest.TestCase):
     def test_0_1_0_stays_published_as_it_was_signed(self):
-        [e] = escort("features")
+        [e] = [x for x in escort("features") if x["folder"] == "features/escort-0.1.0"]
         self.assertEqual(e["folder"], "features/escort-0.1.0")
         self.assertEqual(e["module"]["rev"], "c2e2e1878be86fc7b90fe4daf42589ec2cbaa61f", "the signed bundle's own pins")
         m = manifest("escort-0.1.0")
@@ -45,21 +45,21 @@ class RealEscort(unittest.TestCase):
         self.assertTrue((FEATURES / "foundation.escort-0.1.0.feature.sig").is_file())
         build.check_feature_entry(e)
 
-    def test_0_2_0_is_a_candidate_on_the_matchmaking_commit(self):
-        [c] = escort("feature_candidates")
+    def test_0_2_0_is_published_on_the_matchmaking_commit(self):
+        self.assertEqual(escort("feature_candidates"), [])
+        [e, c] = escort("features")
         build.check_feature_entry(c)
         self.assertEqual(c["folder"], "features/escort")
         self.assertEqual((c["module"]["repo"], c["module"]["path"]), (OSS_SERVER, "examples/lua/escort"))
         self.assertEqual(c["module"]["rev"], MATCHMAKING_REV)
-        [e] = escort("features")
+        self.assertEqual(e["folder"], "features/escort-0.1.0", "0.1.0 stays listed first, as the older version")
         self.assertEqual(c["pack"], e["pack"], "the same HUD pack")
         m = manifest("escort")
         self.assertEqual((m["id"], m["version"]), ("foundation.escort", "0.2.0"))
         self.assertEqual(m["requires"]["server_api"], ">=0.8, <1", "matchmaking is lua-server-api 0.8")
         self.assertEqual(m["uses"], manifest("escort-0.1.0")["uses"],
                          "[uses] has no matchmaking key: the module's own manifest asks for it")
-        self.assertFalse((FEATURES / "foundation.escort-0.2.0.feature.sig").exists(),
-                         "signed by sign-features after merge; then the candidate becomes [[features]]")
+        self.assertTrue((FEATURES / "foundation.escort-0.2.0.feature.sig").is_file())
 
     def test_the_changelog_and_readme_say_what_match_type_does(self):
         log = (FEATURES / "escort" / "CHANGELOG.md").read_text("utf-8")
