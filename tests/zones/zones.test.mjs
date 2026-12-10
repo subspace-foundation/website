@@ -1,22 +1,32 @@
 // Unit tests for My zones' module. Run: node --test tests/zones/
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { page, router, tick } from "./dom.mjs";
 import {
   parseRoute, routeHash, sizeWords, codeSteps, zoneMessage, groupSettings, fromBase64, statusLine, mount,
   ZONES_PATH,
 } from "../../static/zones.js";
 
 test("routes: a zone and an arena in the hash, checked against the spec's alphabets", () => {
-  assert.deepEqual(parseRoute("#zone=z1a2&arena=Pub"), { zone: "z1a2", arena: "pub" });
-  assert.deepEqual(parseRoute("#zone=z1a2"), { zone: "z1a2", arena: "" });
-  assert.deepEqual(parseRoute(""), { zone: "", arena: "" });
-  assert.deepEqual(parseRoute("#zone=../x"), { zone: "", arena: "" }, "not an identifier");
-  assert.deepEqual(parseRoute("#zone=z1&arena=../maps"), { zone: "z1", arena: "" }, "never a path");
-  assert.deepEqual(parseRoute("#arena=pub"), { zone: "", arena: "" }, "an arena needs a zone");
+  assert.deepEqual(parseRoute("#zone=z1a2&arena=Pub"), { zone: "z1a2", arena: "pub", tab: "" });
+  assert.deepEqual(parseRoute("#zone=z1a2"), { zone: "z1a2", arena: "", tab: "" });
+  assert.deepEqual(parseRoute(""), { zone: "", arena: "", tab: "" });
+  assert.deepEqual(parseRoute("#zone=../x"), { zone: "", arena: "", tab: "" }, "not an identifier");
+  assert.deepEqual(parseRoute("#zone=z1&arena=../maps"), { zone: "z1", arena: "", tab: "" }, "never a path");
+  assert.deepEqual(parseRoute("#arena=pub"), { zone: "", arena: "", tab: "" }, "an arena needs a zone");
   assert.equal(routeHash({ zone: "z1", arena: "pub" }), "#zone=z1&arena=pub");
   assert.equal(routeHash({ zone: "z1" }), "#zone=z1");
   assert.equal(routeHash({}), "");
-  assert.deepEqual(parseRoute(routeHash({ zone: "b_-9", arena: "duel2" })), { zone: "b_-9", arena: "duel2" });
+  assert.deepEqual(parseRoute(routeHash({ zone: "b_-9", arena: "duel2" })), { zone: "b_-9", arena: "duel2", tab: "" });
+});
+
+test("routes: a zone's Features tab", () => {
+  assert.deepEqual(parseRoute("#zone=z1&tab=features"), { zone: "z1", arena: "", tab: "features" });
+  assert.deepEqual(parseRoute("#zone=z1&tab=other"), { zone: "z1", arena: "", tab: "" }, "only the known tab");
+  assert.deepEqual(parseRoute("#tab=features"), { zone: "", arena: "", tab: "" }, "a tab needs a zone");
+  assert.equal(parseRoute("#zone=z1&arena=pub&tab=features").tab, "", "an arena has no tabs");
+  assert.equal(routeHash({ zone: "z1", tab: "features" }), "#zone=z1&tab=features");
+  assert.equal(routeHash({ zone: "z1", arena: "pub", tab: "features" }), "#zone=z1&arena=pub");
 });
 
 test("sizes in words", () => {
@@ -72,84 +82,8 @@ test("a zone's status line", () => {
   assert.match(statusLine({ online: false, seen_at: null, software: "" }), /not connected since/);
 });
 
-// --- mount, with a small DOM stand-in --------------------------------------------------------
+// --- mount, with a small DOM stand-in (dom.mjs) ------------------------------------------
 
-class El {
-  constructor(tag, doc) {
-    this.tagName = tag.toUpperCase(); this.doc = doc; this.children = []; this.attrs = {};
-    this.dataset = {}; this.className = ""; this.hidden = false; this.disabled = false; this._text = "";
-    this.listeners = {}; this.classList = { add: (c) => { this.className += ` ${c}`; } };
-  }
-  set textContent(t) { this._text = String(t); this.children = []; }
-  get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); }
-  set id(v) { this.attrs.id = v; } get id() { return this.attrs.id; }
-  set href(v) { this.attrs.href = v; } get href() { return this.attrs.href; }
-  setAttribute(k, v) { this.attrs[k] = String(v); }
-  append(...cs) { for (const c of cs) this.children.push(typeof c === "string" ? Object.assign(new El("#text", this.doc), { _text: c }) : c); }
-  replaceChildren(...cs) { this.children = []; this._text = ""; this.append(...cs); }
-  addEventListener(ev, f) { (this.listeners[ev] ||= []).push(f); }
-  async click() { for (const f of this.listeners.click || []) await f({}); }
-  all() { return [this, ...this.children.flatMap((c) => c.all())]; }
-  matches(sel) {
-    if (sel.startsWith("#")) return this.attrs.id === sel.slice(1);
-    if (sel.startsWith(".")) return this.className.split(/\s+/).includes(sel.slice(1));
-    const m = /^(\w+)?\[([\w-]+)(?:=(\w+))?\]$/.exec(sel);
-    if (m) {
-      const [, tag, attr, val] = m;
-      if (tag && this.tagName !== tag.toUpperCase()) return false;
-      const key = attr.startsWith("data-") ? attr.slice(5) : attr;
-      const v = attr.startsWith("data-") ? this.dataset[key] : this.attrs[attr];
-      return v !== undefined && (val === undefined || v === val);
-    }
-    return this.tagName === sel.toUpperCase();
-  }
-  querySelector(sel) { return this.all().slice(1).find((e) => e.matches(sel)) || null; }
-  querySelectorAll(sel) { return this.all().slice(1).filter((e) => e.matches(sel)); }
-}
-
-/** The page's skeleton as templates/account/zones.html has it (the parts zones.js uses). */
-function page() {
-  const doc = { createElement: (t) => new El(t, doc) };
-  const mk = (tag, props = {}, kids = []) => {
-    const e = new El(tag, doc);
-    for (const [k, v] of Object.entries(props)) {
-      if (k === "id") e.id = v; else if (k === "data") Object.assign(e.dataset, v); else e[k] = v;
-    }
-    e.append(...kids);
-    return e;
-  };
-  const codebox = (kind) => mk("div", { id: `code-${kind}`, hidden: true }, [mk("span", { className: "mz-code" }), mk("button", { className: "copy" }), mk("ol", { className: "mz-steps" })]);
-  const root = mk("div", { data: { zones: "" } }, [
-    mk("p", { id: "zones-state" }),
-    mk("div", { id: "zones-home", hidden: true }, [
-      mk("p", { id: "zones-msg" }), mk("p", { id: "zones-empty", hidden: true }), mk("ul", { id: "zones-list" }),
-      mk("button", { data: { code: "claim" }, disabled: true }), mk("p", { id: "code-claim-msg" }), codebox("claim"),
-      mk("button", { data: { code: "bind" }, disabled: true }), mk("p", { id: "code-bind-msg" }), codebox("bind"),
-    ]),
-    mk("div", { id: "zone-view", hidden: true }, [
-      mk("a", { id: "zone-back" }), mk("h2", { id: "zone-title" }), mk("p", { id: "zone-state" }), mk("div", { id: "zone-body" }),
-    ]),
-  ]);
-  const top = mk("body", {}, [root]);
-  doc.querySelector = (s) => top.querySelector(s);
-  return { doc, root };
-}
-
-/** A fetch that answers by "METHOD path" from `routes` (a value or a function of the body). */
-function router(routes) {
-  const calls = [];
-  const f = async (path, init) => {
-    const key = `${init.method} ${path}`;
-    calls.push({ key, body: init.body ? JSON.parse(init.body) : undefined });
-    let [status, body] = routes[key] || [404, { error: { code: "not_found", message: "" } }];
-    if (typeof body === "function") body = body(init.body ? JSON.parse(init.body) : undefined);
-    return { ok: status >= 200 && status < 300, status, headers: { get: () => null }, json: async () => body };
-  };
-  f.calls = calls;
-  return f;
-}
-
-const tick = () => new Promise((r) => setTimeout(r, 0));
 const ZONE = { zone_id: "z0011223344556677", owner: true, online: true, software: "oss-server 0.1.0", ops: [], scopes: ["read"], linked_at: 1800000000, seen_at: 1800000100, bindings: [{ binding: "b1", name: "Nova", bound_at: 1800000000 }] };
 
 test("mount lists the account's zones and hands out codes", async () => {
@@ -261,8 +195,9 @@ test("mount: a view that was left stops; its late answers add nothing", async ()
       list_files: { files: [] },
     }[b.op] })],
   });
+  let first = true; // only the zone view's request is slow; the arena view's answers at once
   const fetch = async (path, init) => {
-    if (init.method === "POST" && JSON.parse(init.body).op === "zone_info") await gate;
+    if (init.method === "POST" && JSON.parse(init.body).op === "zone_info" && first) { first = false; await gate; }
     return base(path, init);
   };
   const ui = mount(doc, { fetch, location: loc, window: {} });

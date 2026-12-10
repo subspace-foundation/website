@@ -1,0 +1,89 @@
+// A small DOM stand-in for My zones' modules under node, and a fetch that answers by route.
+// Only what zones.js and zone-features.js use; text is kept as text, never parsed as markup.
+
+export class El {
+  constructor(tag, doc) {
+    this.tagName = tag.toUpperCase(); this.doc = doc; this.children = []; this.attrs = {};
+    this.dataset = {}; this.className = ""; this.hidden = false; this.disabled = false; this._text = "";
+    this.listeners = {}; this.classList = { add: (c) => { this.className += ` ${c}`; } };
+    this.value = ""; this.checked = false; this.type = ""; this.name = "";
+  }
+  set textContent(t) { this._text = String(t); this.children = []; }
+  get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); }
+  set id(v) { this.attrs.id = v; } get id() { return this.attrs.id; }
+  set href(v) { this.attrs.href = v; } get href() { return this.attrs.href; }
+  get lastChild() { return this.children.at(-1) || null; }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  append(...cs) { for (const c of cs) this.children.push(typeof c === "string" ? Object.assign(new El("#text", this.doc), { _text: c }) : c); }
+  replaceChildren(...cs) { this.children = []; this._text = ""; this.append(...cs); }
+  addEventListener(ev, f) { (this.listeners[ev] ||= []).push(f); }
+  async fire(ev, e = {}) { for (const f of this.listeners[ev] || []) await f({ preventDefault() {}, ...e }); }
+  async click() { await this.fire("click"); }
+  /** Types `text` into an input: sets its value and fires input. */
+  async type_(text) { this.value = text; await this.fire("input"); }
+  all() { return [this, ...this.children.flatMap((c) => c.all())]; }
+  matches(sel) {
+    if (sel.startsWith("#")) return this.attrs.id === sel.slice(1);
+    if (sel.startsWith(".")) return this.className.split(/\s+/).includes(sel.slice(1));
+    const m = /^(\w+)?\[([\w-]+)(?:=(\w+))?\]$/.exec(sel);
+    if (m) {
+      const [, tag, attr, val] = m;
+      if (tag && this.tagName !== tag.toUpperCase()) return false;
+      const key = attr.startsWith("data-") ? attr.slice(5) : attr;
+      const v = attr.startsWith("data-") ? this.dataset[key] : this.attrs[attr];
+      return v !== undefined && (val === undefined || v === val);
+    }
+    return this.tagName === sel.toUpperCase();
+  }
+  querySelector(sel) { return this.all().slice(1).find((e) => e.matches(sel)) || null; }
+  querySelectorAll(sel) { return this.all().slice(1).filter((e) => e.matches(sel)); }
+  /** The first descendant whose own text is `text` (a button, a label). */
+  byText(text) { return this.all().find((e) => e._text === text) || null; }
+  /** The button whose text is `text`. */
+  button(text) { return this.all().find((e) => e.tagName === "BUTTON" && e._text === text) || null; }
+}
+
+/** The page's skeleton as templates/account/zones.html has it (the parts zones.js uses). */
+export function page() {
+  const doc = { createElement: (t) => new El(t, doc) };
+  const mk = (tag, props = {}, kids = []) => {
+    const e = new El(tag, doc);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "id") e.id = v; else if (k === "data") Object.assign(e.dataset, v); else e[k] = v;
+    }
+    e.append(...kids);
+    return e;
+  };
+  const codebox = (kind) => mk("div", { id: `code-${kind}`, hidden: true }, [mk("span", { className: "mz-code" }), mk("button", { className: "copy" }), mk("ol", { className: "mz-steps" })]);
+  const root = mk("div", { data: { zones: "" } }, [
+    mk("p", { id: "zones-state" }),
+    mk("div", { id: "zones-home", hidden: true }, [
+      mk("p", { id: "zones-msg" }), mk("p", { id: "zones-empty", hidden: true }), mk("ul", { id: "zones-list" }),
+      mk("button", { data: { code: "claim" }, disabled: true }), mk("p", { id: "code-claim-msg" }), codebox("claim"),
+      mk("button", { data: { code: "bind" }, disabled: true }), mk("p", { id: "code-bind-msg" }), codebox("bind"),
+    ]),
+    mk("div", { id: "zone-view", hidden: true }, [
+      mk("a", { id: "zone-back" }), mk("h2", { id: "zone-title" }), mk("p", { id: "zone-state" }), mk("div", { id: "zone-body" }),
+    ]),
+  ]);
+  const top = mk("body", {}, [root]);
+  doc.querySelector = (s) => top.querySelector(s);
+  return { doc, root };
+}
+
+/** A fetch that answers by "METHOD path" from `routes` (a value or a function of the body). */
+export function router(routes) {
+  const calls = [];
+  const f = async (path, init) => {
+    const key = `${init.method} ${path}`;
+    calls.push({ key, body: init.body ? JSON.parse(init.body) : undefined });
+    let [status, body] = routes[key] || [404, { error: { code: "not_found", message: "" } }];
+    if (typeof body === "function") body = body(init.body ? JSON.parse(init.body) : undefined);
+    return { ok: status >= 200 && status < 300, status, headers: { get: () => null }, json: async () => body };
+  };
+  f.calls = calls;
+  return f;
+}
+
+export const tick = () => new Promise((r) => setTimeout(r, 0));

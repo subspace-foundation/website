@@ -103,6 +103,16 @@ shown as text, never as markup. Trying it locally needs the site service with `S
 and `/link/*` proxied beside `/api/*`. Tests: `node --test 'tests/zones/*.test.mjs'` and
 `tests/test_zones_page.py`.
 
+A zone's Features tab (`#zone=<id>&tab=features`, code in `static/zone-features.js`) lists what the
+zone has installed and how it runs in each arena, then the Foundation's catalogue as the zone sees
+it (the site service's `/api/me/zones/<id>/catalogue`), with why a feature cannot run rather than
+hiding it. Adding one goes in four steps: what it does and may do, a settings form made from the
+module's `[[setting]]` tables (which `features.json` carries as `settings`; values are checked as
+they are typed, and map settings can be drawn on an arena's map, regions read by
+`static/map/elvl.js`), where it runs (Required only in arenas that are not public), and Install.
+Install runs the zone's `check_feature` first, then `install_feature` with its progress as
+server-sent events. A failure shows the stage, the zone's words, and what was changed.
+
 ## The Download page
 
 `/download/` links each program's files on GitHub's `releases/latest/download/<name>`, whose names
