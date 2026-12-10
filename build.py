@@ -1660,40 +1660,71 @@ def demo_attrs(p: Pack) -> str:
     return attrs
 
 
-# Home's progression (website#108): what you can make, the packs and features that carry it, the
-# door to a zone, and the rest of the site. Picked by id; one that isn't published is left out.
-HOME_PACKS = ["foundation.voice-menu", "foundation.fireworks", "example.kill-streak"]
-HOME_FEATURES = ["foundation.round-hud", "foundation.arena-board", "foundation.control-deck"]
-# The creator's tools: name, what it makes, ready or coming, where it opens, and its picture
-# (a file in static/ or "bots", drawn in the page).
-CREATOR_TOOLS = [
-    ("Maps", "Draw an arena or roll a random one", True, "/create/map/", "/static/home/maps.png"),
-    ("Tiles", "Walls that join up, and your own tile art", False, "", "/static/home/tiles.png"),
-    ("Ships", "A sheet of your own, turned in 40 frames", True, "/create/", "/static/home/ships.png"),
-    ("LVZ", "Pictures and effects laid over the arena", False, "", "/static/shots/fireworks.jpg"),
-    ("Bots", "Pilots that fly and fight in your arena", True, "/zones/", "bots"),
-    ("Game modes", "Rounds, scores and rules, with their HUD", True, "/create/#build-arena", "/static/shots/round-hud.jpg"),
+# Home (website#137, the maintainer's review of #108): the pack system shown one example at a time,
+# the two best features, the creator suite, then the door to a zone. Picked by id; one that isn't
+# published is left out.
+# The pack system, one striking example at a time: id, heading, and the note that follows it.
+# The notes between them tell what packs are and why they matter.
+HOME_SHOWCASE = [
+    ("foundation.voice-menu", "Talk to your team in one key",
+     "Press a key and pick a line: the whole team hears it, in the zone's own voices. The sounds and the menu "
+     "come in a pack: a small bundle of sounds, art and scripts that a zone sends to every player as they join. "
+     "Nothing to download, nothing to install."),
+    ("example.kill-streak", "Make a moment of every streak",
+     "Chain kills without dying and a banner pops up with a rising tone. Packs can draw on screen, play sounds and "
+     "react to the game, in any zone that runs them. Each one is checked and pinned by its hash, so every player "
+     "gets exactly the same files, and its scripts run in a sandbox."),
 ]
-# A small picture of bots for the Bots tile: three ships on a dashed patrol route.
-BOTS_ART = ('<svg class="ct-art" viewBox="0 0 160 120" aria-hidden="true">'
-            '<path d="M20 96 C 50 20, 110 20, 140 90" fill="none" stroke="#46e0ee" stroke-width="2" stroke-dasharray="5 6" opacity=".7"/>'
-            '<g fill="#e8ecf2"><path d="M38 62 l8 -14 l8 14 l-8 -4z"/><path d="M76 34 l8 -14 l8 14 l-8 -4z"/>'
-            '<path d="M116 52 l8 -14 l8 14 l-8 -4z" fill="#ffb050"/></g>'
-            '<g fill="#46e0ee"><circle cx="20" cy="96" r="4"/><circle cx="140" cy="90" r="4"/></g></svg>')
+# The two best features and what each does for a zone, in plain words.
+HOME_FEATURES = ["foundation.round-hud", "foundation.arena-board"]
+HOME_FEATURE_LINES = {
+    "foundation.round-hud": "Timed rounds with a countdown, team scores and a winner on screen. Switch it on and "
+                            "your arena runs matches by itself.",
+    "foundation.arena-board": "A live scoreboard, with markers that point players to the flags and the ball. "
+                              "Everyone knows where the action is.",
+}
+# The creator suite's tools: name, what it makes, ready or coming, and its picture (a file in static/,
+# or the name of a drawing in CREATOR_ART). The tiles aren't links; the section's heading is.
+CREATOR_TOOLS = [
+    ("Map editor", "Draw an arena, or roll a random one", True, "/static/home/maps.png"),
+    ("Game mode creator", "Rounds, scores and rules, with their HUD", True, "/static/shots/round-hud.jpg"),
+    ("Bots", "Pilots that fly and fight in your arena", True, "bots"),
+    ("Tileset", "Walls that join up, and your own tile art", False, "/static/home/tiles.png"),
+    ("Ships", "A ship sheet of your own, turned in 40 frames", True, "/static/home/ships.png"),
+    ("Graphics generator", "Banners, icons and effects, made for you", False, "gfx"),
+    ("Sounds", "Voices and effects your zone plays", True, "sounds"),
+    ("Packs and scripts", "Put it together, check it and share it", True, "/static/shots/fireworks.jpg"),
+]
+# Small drawings for the tools that have no picture of their own.
+CREATOR_ART = {
+    "bots": ('<svg class="ct-art" viewBox="0 0 160 120" aria-hidden="true">'
+             '<path d="M20 96 C 50 20, 110 20, 140 90" fill="none" stroke="#46e0ee" stroke-width="2" stroke-dasharray="5 6" opacity=".7"/>'
+             '<g fill="#e8ecf2"><path d="M38 62 l8 -14 l8 14 l-8 -4z"/><path d="M76 34 l8 -14 l8 14 l-8 -4z"/>'
+             '<path d="M116 52 l8 -14 l8 14 l-8 -4z" fill="#ffb050"/></g>'
+             '<g fill="#46e0ee"><circle cx="20" cy="96" r="4"/><circle cx="140" cy="90" r="4"/></g></svg>'),
+    "gfx": ('<svg class="ct-art" viewBox="0 0 160 120" aria-hidden="true">'
+            '<rect x="22" y="40" width="116" height="40" rx="4" fill="none" stroke="#ffb050" stroke-width="2"/>'
+            '<path d="M34 60h50" stroke="#e8ecf2" stroke-width="6" stroke-linecap="round"/>'
+            '<path d="M92 60h30" stroke="#46e0ee" stroke-width="6" stroke-linecap="round"/>'
+            '<g fill="#ffb050"><path d="M30 22l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/><path d="M128 88l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>'
+            '<g fill="#46e0ee"><circle cx="118" cy="24" r="3"/><circle cx="44" cy="96" r="2.5"/></g></svg>'),
+    "sounds": ('<svg class="ct-art" viewBox="0 0 160 120" aria-hidden="true"><g stroke="#46e0ee" stroke-width="5" stroke-linecap="round">'
+               + "".join(f'<path d="M{20 + i * 12} {60 - h}v{2 * h}"/>' for i, h in enumerate([6, 14, 24, 34, 20, 30, 40, 22, 12, 26, 8]))
+               + '</g></svg>'),
+}
 SPEAKER_ICON = ('<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" '
                 'stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/>'
                 '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>')
 
 
 def creator_tiles() -> str:
-    """The creator's tools as tiles: a picture, a Ready or Coming badge, a name and a line."""
+    """The creator suite's tools as tiles: a picture, a Ready or Coming badge, a name and a line."""
     out = []
-    for name, line, ready, href, pic in CREATOR_TOOLS:
+    for name, line, ready, pic in CREATOR_TOOLS:
         badge = ('<span class="ct-tag ct-ready">Ready</span>' if ready else '<span class="ct-tag ct-soon">Coming</span>')
-        art = (BOTS_ART if pic == "bots" else f'<img src="{esc(pic)}" alt="" loading="lazy">')
-        inner = f'<div class="ct-pic">{art}{badge}</div><b>{esc(name)}</b><small>{esc(line)}</small>'
-        out.append(f'<li><a class="ct" href="{esc(href)}">{inner}</a></li>' if ready and href
-                   else f'<li><div class="ct ct-off">{inner}</div></li>')
+        art = CREATOR_ART.get(pic) or f'<img src="{esc(pic)}" alt="" loading="lazy">'
+        cls = "ct" if ready else "ct ct-off"
+        out.append(f'<li><div class="{cls}"><div class="ct-pic">{art}{badge}</div><b>{esc(name)}</b><small>{esc(line)}</small></div></li>')
     return f'<ul class="ct-grid">{"".join(out)}</ul>'
 
 
@@ -1713,12 +1744,32 @@ def home_card(name: str, line: str, href: str, go: str, p: Pack | None, sound: b
             f'<a class="arrow-link" href="{esc(href)}">{esc(go)} <span aria-hidden="true">→</span></a></div></li>')
 
 
+def home_stage(p: Pack, sound: bool = False) -> str:
+    """A pack's live preview (its demo, drawn in the page), else its recording's still; with `sound`, a
+    key over it that turns its sounds on."""
+    if p.pack_id in DEMOS and DEMOS[p.pack_id][0] != "chimes":
+        stage = f'<canvas {demo_attrs(p)} aria-hidden="true"></canvas><span class="hc-live">Live preview</span>'
+    elif p.pack_id in SHOTS:
+        stage = f'<img src="/static/shots/{SHOTS[p.pack_id][0]}.jpg" alt="" loading="lazy">'
+    else:
+        return ""
+    key = (f'<button type="button" class="sound-key hc-sound" aria-pressed="false" aria-label="Sound for {esc(p.name)}">'
+           f'{SPEAKER_ICON}<span class="sr-only">Sound off</span></button>' if sound else "")
+    return f'<div class="stage hs-stage">{stage}{key}</div>'
+
+
 def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str:
-    """Home's first three steps: the creator, three packs and three features, each with a live preview."""
+    """Home's steps before the door: the pack system one example at a time, the two best features, and
+    the creator suite."""
     by_id = {p.pack_id: p for p in packs}
-    pack_cards = [home_card(by_id[i].name, page_line(i, by_id[i].description), pack_url(by_id[i]), "See the pack",
-                            by_id[i], sound=(i == "foundation.voice-menu"))
-                  for i in HOME_PACKS if i in by_id]
+    shows = []
+    for i, head, note in HOME_SHOWCASE:
+        p = by_id.get(i)
+        if not p:
+            continue
+        shows.append(f'<li class="hs">{home_stage(p, sound=(i == "foundation.voice-menu"))}'
+                     f'<div class="hs-body"><h3 class="h3">{esc(head)}</h3><p>{esc(note)}</p>'
+                     f'<a class="arrow-link" href="{esc(pack_url(p))}">{esc(p.name)} <span aria-hidden="true">→</span></a></div></li>')
     feats = {f.feature_id: f for f in features or []}
     feat_cards = []
     for i in HOME_FEATURES:
@@ -1726,28 +1777,29 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
         if not f:
             continue
         carried = by_id.get(f.pack["id"]) if f.pack else None
-        feat_cards.append(home_card(f.name, page_line(i, f.summary), f"/features/{f.feature_id}/", "See the feature", carried))
+        feat_cards.append(home_card(f.name, HOME_FEATURE_LINES[i], f"/features/{f.feature_id}/", "See the feature", carried))
     n = plural(len(packs), "pack")
     packs_sec = f"""
 <section class="section wrap home-step" aria-labelledby="home-packs">
-  <div class="section-head"><h2 class="h2" id="home-packs">Packs players get when they join</h2></div>
-  <p class="home-lead">Sounds, HUDs and art your zone sends with the game.</p>
-  <ul class="hc-grid">{"".join(pack_cards)}</ul>
+  <div class="section-head"><h2 class="h2 home-h" id="home-packs">The zone sends the game.</h2></div>
+  <p class="home-lead">Packs bring a zone's own sounds, HUDs and art to every player who joins.</p>
+  <ul class="hs-list">{"".join(shows)}</ul>
   <p class="home-more"><a class="arrow-link" href="/packs/">All {n} <span aria-hidden="true">→</span></a></p>
-</section>""" if pack_cards else ""
+</section>""" if shows else ""
     feats_sec = f"""
 <section class="section wrap home-step" aria-labelledby="home-features">
-  <div class="section-head"><h2 class="h2" id="home-features">Features a zone switches on</h2></div>
-  <p class="home-lead">A server module and its pack together, signed, added to a zone in one step.</p>
-  <ul class="hc-grid">{"".join(feat_cards)}</ul>
+  <div class="section-head"><h2 class="h2" id="home-features">Features: a new game mode in one step</h2></div>
+  <p class="home-lead">Add a feature to your zone or arena in one step, change it from your browser, and switch it off
+    just as easily. Every feature is reviewed and signed, so it's safe to run.</p>
+  <ul class="hc-grid hc-two">{"".join(feat_cards)}</ul>
   <p class="home-more"><a class="arrow-link" href="/features/">All features <span aria-hidden="true">→</span></a></p>
 </section>""" if feat_cards else ""
-    return f"""<section class="section wrap home-step home-create" id="create" aria-labelledby="home-create">
-  <div class="section-head"><h2 class="h2 home-h" id="home-create">Make SubSpace yours.</h2></div>
-  <p class="home-lead">Maps, tiles, ships, LVZ, bots and game modes: all in one SubSpace game creator.</p>
+    return f"""{packs_sec}{feats_sec}
+<section class="section wrap home-step home-create" id="create" aria-labelledby="home-create">
+  <div class="section-head"><h2 class="h2 home-h" id="home-create"><a class="home-h-link" href="/create/">Creator suite</a> for anything for your arena or zone</h2></div>
+  <p class="home-lead">Update everything right from your browser.</p>
   {creator_tiles()}
-  <p class="home-more"><a class="arrow-link" href="/create/">Open the creator <span aria-hidden="true">→</span></a></p>
-</section>{packs_sec}{feats_sec}"""
+</section>"""
 
 
 def packs_body(packs: list[Pack], sources: list[dict]) -> str:
@@ -2347,7 +2399,8 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     (out / "index.html").write_text(
         render("home.html", "Foundation: packs for every SubSpace zone", "/", home_body(packs, features), home=True,
                wormhole=wormhole_band(packs), start_arena=esc(wormhole_owned_href()),
-               start_arena_signin=esc("/sign-in/?" + urlencode({"next": wormhole_owned_href()}))), "utf-8")
+               start_arena_signin=esc("/sign-in/?" + urlencode({"next": wormhole_owned_href()})),
+               wormhole_url=esc(WORMHOLE_URL)), "utf-8")
     (out / "docs" / "index.html").write_text(render("docs.html", "Docs · Foundation", "/docs/", ""), "utf-8")
     (out / "packs" / "index.html").write_text(
         render("packs.html", "Packs · Foundation", "/packs/", packs_body(packs, sources)), "utf-8")

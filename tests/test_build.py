@@ -183,10 +183,11 @@ class Build(unittest.TestCase):
         self.assertIn('aria-current="page"', page)
 
     def test_home_features_wormhole_once(self):
-        # One link, from the one constant, so the move to its own domain is a one-line change.
+        # Its links come from the one constant, so the move to its own domain is a one-line change:
+        # the hero's "Play in Wormhole" (website#137) and the door's Play button.
         self.run_build()
         home = (self.out / "index.html").read_text()
-        self.assertEqual(home.count(f'href="{build.WORMHOLE_URL}"'), 1)
+        self.assertEqual(home.count(f'href="{build.WORMHOLE_URL}"'), 2)
         self.assertIn("Create an arena on Wormhole", home)
         self.assertIn(f"wormhole.<wbr>subspacefoundation.<wbr>com:{build.WORMHOLE_PORT}</code>", home)
         self.assertIn(f'data-copy="wormhole.subspacefoundation.com:{build.WORMHOLE_PORT}"', home)
@@ -209,7 +210,7 @@ class Build(unittest.TestCase):
         self.assertIn('<h1 class="h1">Create</h1>', create)
         self.assertIn('id="pack"', create)
         self.assertLess(at + len(row), create.index("<h2 class=\"h2\">Pack creator</h2>"))
-        self.assertIn('href="/create/">Open the creator', (self.out / "index.html").read_text())
+        self.assertIn('<a class="home-h-link" href="/create/">Creator suite</a>', (self.out / "index.html").read_text())
 
     def test_create_build_an_arena_picks_the_zone(self):
         # "Build an arena" sits near the top, above the tools and the pack creator, and offers each zone
@@ -520,14 +521,19 @@ class Build(unittest.TestCase):
         self.assertTrue(outside <= {build.WORMHOLE_URL, build.ORG} | {u for u in outside if u.startswith(build.ORG + "/")}, outside)
         self.assertNotRegex(home, r"twitter|discord|facebook|analytics|gtag|plausible")
 
-    def test_home_hero_says_servers_can_change_the_client(self):
+    def test_home_hero_says_whats_new_and_plays_wormhole(self):
+        # website#137: the subtitle says what's new; one action, Wormhole's, with its mark
         self.run_build()
         home = (self.out / "index.html").read_text()
         self.assertIn('id="hero-title">Now servers can change the client.</h1>', home)
+        self.assertIn("An all-in-one SubSpace creator suite", home)
+        self.assertIn("no client to patch", home)
+        self.assertNotIn("Start creating", home)
+        self.assertNotIn("Zones send their own maps", home)
         hero = home.split('<div class="hero-actions">', 1)[1].split("</div>", 1)[0]
-        self.assertIn('<a class="btn btn-primary" href="#create">Start creating</a>', hero)
-        self.assertIn('href="#door">Play Wormhole', hero)
-        self.assertIn("Zones send their own maps, ships, sounds, HUDs and game modes", home)
+        self.assertEqual(hero.count("<a "), 1)
+        self.assertIn(f'<a class="btn btn-primary hero-play" href="{build.WORMHOLE_URL}"><span class="wormhole-mark" aria-hidden="true"></span>'
+                      "Play in Wormhole to see it now</a>", hero)
         self.assertIn('class="hero-video"', home)
 
     def test_recorded_shots_exist_for_each_pack_that_names_one(self):
@@ -548,59 +554,65 @@ class Build(unittest.TestCase):
         self.assertEqual((self.out / "packs/example.big-ship/sheet.png").read_bytes(), png)
         self.assertNotIn("example.big-ship", build.SHOTS)
 
-    def test_home_leads_with_the_creator_then_packs_features_and_the_door(self):
-        # website#108: create, then three packs and three features with live previews, the door, the rest
+    def test_home_shows_packs_one_at_a_time_then_the_creator_suite_and_the_door(self):
+        # website#137: the pack system one example at a time (Voice Menu, then Kill Streak), the creator
+        # suite, the door, the rest
         for pid, name in (("foundation.voice-menu", "Voice Menu"), ("foundation.fireworks", "Fireworks"),
                           ("example.kill-streak", "Kill Streak"), ("zz.apple", "Apple")):
             make_zip(self.src / f"examples/{pid}.zip", {}, man=manifest({}, pack_id=f'"{pid}"', name=f'"{name}"'))
         self.run_build()
         home = (self.out / "index.html").read_text()
-        order = ['id="home-create">Make SubSpace yours.</h2>', 'id="home-packs"', 'id="home-door"',
+        order = ['id="home-packs"', 'id="home-create"', 'id="home-door"',
                  "Create an arena on Wormhole", "Create a zone with Foundation", 'class="board home-also"']
         at = [home.index(x) for x in order]
-        self.assertEqual(at, sorted(at), "in the order the lead approved")
-        self.assertIn("all in one SubSpace game creator", home)
-        # the packs: Voice Menu first, with a sound key over its live preview; only the three picked
-        cards = home.split('id="home-packs"', 1)[1].split("</section>", 1)[0]
-        ids = re.findall(r'href="/packs/([^/]+)/"', cards)
-        self.assertEqual(ids, ["foundation.voice-menu", "foundation.fireworks", "example.kill-streak"])
-        first = cards.split('<li class="hc">')[1]
-        self.assertIn('data-demo="voicemenu"', first)
-        self.assertIn('class="sound-key hc-sound" aria-pressed="false"', first)
-        self.assertEqual(cards.count("sound-key"), 1, "only Voice Menu has the sound key")
-        self.assertEqual(cards.count("Live preview"), 3)
-        self.assertNotIn("zz.apple", cards)
-        self.assertIn('href="/packs/">All 5 packs', cards)  # with the fixture's test.hello
+        self.assertEqual(at, sorted(at), "in the order the maintainer asked for")
+        self.assertIn('<a class="home-h-link" href="/create/">Creator suite</a> for anything for your arena or zone</h2>', home)
+        self.assertIn("Update everything right from your browser.", home)
+        # the packs: Voice Menu, then Kill Streak, each with its note; the sound key on Voice Menu only
+        step = home.split('id="home-packs"', 1)[1].split("</section>", 1)[0]
+        shows = step.split('<li class="hs">')[1:]
+        self.assertEqual([re.findall(r'href="/packs/([^/]+)/"', x) for x in shows], [["foundation.voice-menu"], ["example.kill-streak"]])
+        self.assertIn('data-demo="voicemenu"', shows[0])
+        self.assertIn('class="sound-key hc-sound" aria-pressed="false"', shows[0])
+        self.assertEqual(step.count("sound-key"), 1, "only Voice Menu has the sound key")
+        self.assertIn('data-demo="killstreak"', shows[1])
+        self.assertIn("a small bundle of sounds, art and scripts", shows[0], "the notes say what packs are")
+        self.assertIn("pinned by its hash", shows[1])
+        self.assertNotIn("zz.apple", step)
+        self.assertNotIn("foundation.fireworks", step)
+        self.assertIn('href="/packs/">All 5 packs', step)  # with the fixture's test.hello
         # no features published in this build: that step is left out, not shown empty
         self.assertNotIn('id="home-features"', home)
 
-    def test_home_creator_tools_say_ready_or_coming(self):
+    def test_home_creator_suite_tiles_are_labelled_and_not_links(self):
         self.run_build()
         home = (self.out / "index.html").read_text()
         grid = home.split('<ul class="ct-grid">', 1)[1].split("</ul>", 1)[0]
         names = re.findall(r"<b>([^<]+)</b>", grid)
-        self.assertEqual(names, ["Maps", "Tiles", "Ships", "LVZ", "Bots", "Game modes"])
-        ready = {n: r for n, _l, r, _h, _p in build.CREATOR_TOOLS}
-        self.assertEqual([n for n, r in ready.items() if not r], ["Tiles", "LVZ"])
-        self.assertEqual(grid.count("ct-ready"), 4)
+        self.assertEqual(names, ["Map editor", "Game mode creator", "Bots", "Tileset", "Ships", "Graphics generator",
+                                 "Sounds", "Packs and scripts"])
+        coming = [n for n, _l, r, _p in build.CREATOR_TOOLS if not r]
+        self.assertEqual(coming, ["Tileset", "Graphics generator"])
+        self.assertEqual(grid.count("ct-ready"), 6)
         self.assertEqual(grid.count("ct-soon"), 2)
-        # a coming tool is not a link; a ready one opens its tool
-        for name, href in (("Maps", "/create/map/"), ("Ships", "/create/"), ("Bots", "/zones/"),
-                           ("Game modes", "/create/#build-arena")):
-            self.assertRegex(grid, rf'<a class="ct" href="{re.escape(href)}">.*?<b>{name}</b>', name)
-        self.assertNotRegex(grid, r'<a class="ct"[^>]*>(?:(?!</a>).)*<b>(?:Tiles|LVZ)</b>')
-        for _n, _l, _r, _h, pic in build.CREATOR_TOOLS:
-            if pic != "bots":
+        self.assertNotIn("<a ", grid, "the tiles aren't links; the heading is")
+        for _n, _l, _r, pic in build.CREATOR_TOOLS:
+            if pic in build.CREATOR_ART:
+                self.assertIn("<svg", build.CREATOR_ART[pic])
+            else:
                 self.assertTrue((build.ROOT / pic.lstrip("/")).is_file(), pic)
 
-    def test_home_features_step_links_each_feature_with_its_pack_preview(self):
+    def test_home_features_step_shows_the_two_best_in_plain_words(self):
         feats = [SimpleNamespace(feature_id=i, name=n, summary="Its <b>summary</b>.", pack=None)
-                 for i, n in (("foundation.control-deck", "Control Deck"), ("foundation.round-hud", "Round HUD"),
-                              ("x.other", "Other"))]
+                 for i, n in (("foundation.arena-board", "Arena Board"), ("foundation.round-hud", "Round HUD"),
+                              ("foundation.control-deck", "Control Deck"))]
         body = build.home_body([], feats)
         step = body.split('id="home-features"', 1)[1].split("</section>", 1)[0]
-        self.assertEqual(re.findall(r'href="/features/([^/]+)/"', step), ["foundation.round-hud", "foundation.control-deck"])
-        self.assertIn(build.LISTINGS["foundation.round-hud"][0], step, "the page's own one line")
+        self.assertEqual(re.findall(r'href="/features/([^/]+)/"', step), ["foundation.round-hud", "foundation.arena-board"])
+        for i in build.HOME_FEATURES:
+            self.assertIn(build.HOME_FEATURE_LINES[i], step)
+        self.assertIn("safe to run", step)
+        self.assertIn('href="/features/">All features', step)
         self.assertNotIn("<b>summary</b>", body)
         self.assertNotIn('id="home-packs"', body, "no packs: no packs step")
 
