@@ -751,13 +751,42 @@ export function needsValue(s, text) {
   return !MAP_BOUND.has(s.type) && Boolean(parseSetting(s, String(text)).error);
 }
 
+/** The words for a pack choice's key: "Layout" for the HUD layout (spec feature-bundle, "Pack
+    choices"), the key itself for one this page does not know. */
+export const packChoiceLabel = (key) => (key === "layout" ? "Layout" : key);
+
+/** A bundle's pack choices (features.json `pack_settings`) as settings of the form: each a `choice`
+    of the pack's layout ids, the pack's default (its first layout) as the default, and
+    `choice_names` giving each id's name. A pack choice is a setting of the bundle (spec
+    feature-bundle, "Pack choices"), set and kept by its key as any other. */
+export function packChoiceSettings(packSettings) {
+  const out = [];
+  if (!packSettings || typeof packSettings !== "object") return out;
+  for (const key of Object.keys(packSettings).sort(byteOrder)) {
+    const e = packSettings[key];
+    const list = e && Array.isArray(e.choices) ? e.choices.filter((c) => c && typeof c.id === "string") : [];
+    if (!list.length) continue;
+    out.push({
+      key, type: "choice", label: packChoiceLabel(key), group: "Looks", pack_choice: true,
+      choices: list.map((c) => c.id), default: list[0].id,
+      choice_names: Object.fromEntries(list.map((c) => [c.id, typeof c.name === "string" && c.name ? c.name : c.id])),
+      help: `How the feature's display looks. ${list[0].name || list[0].id} is the pack's own default.`,
+    });
+  }
+  return out;
+}
+
 /** A catalogue entry's settings list for one version: its own when it is that version, else the
-    older version's from `versions`; null when the catalogue does not have that version. */
+    older version's from `versions`, then its pack choices; null when the catalogue does not have
+    that version. */
 export function schemaFor(entry, version) {
   if (!entry) return null;
-  const list = entry.version === version ? entry.settings
-    : entry.versions && typeof entry.versions === "object" && entry.versions[version] ? entry.versions[version].settings : undefined;
-  return Array.isArray(list) ? list.filter((s) => s && typeof s.key === "string") : null;
+  const own = entry.version === version;
+  const old = !own && entry.versions && typeof entry.versions === "object" ? entry.versions[version] : undefined;
+  const list = own ? entry.settings : old ? old.settings : undefined;
+  if (!Array.isArray(list)) return null;
+  const choices = packChoiceSettings(own ? entry.pack_settings : old.pack_settings);
+  return [...list.filter((s) => s && typeof s.key === "string"), ...choices];
 }
 
 /** Where an update moves each old key: following every [migrate] rename with from < V ≤ to, in
@@ -1034,7 +1063,8 @@ export async function showFeatures(z, body, ctx) {
           const wrap = el("span", "select-wrap");
           input = el("select", "select");
           for (const c of Array.isArray(s.choices) ? s.choices : []) {
-            const o = el("option", "", String(c));
+            const names = s.choice_names && typeof s.choice_names === "object" ? s.choice_names : {};
+            const o = el("option", "", typeof names[c] === "string" ? names[c] : String(c));
             o.value = String(c);
             input.append(o);
           }
@@ -1501,7 +1531,7 @@ export async function showFeatures(z, body, ctx) {
     const entry = catEntry(f.id);
     if (!entry) return;
     const from = f.version, to = entry.version;
-    const schema = Array.isArray(entry.settings) ? entry.settings.filter((s) => s && typeof s.key === "string") : [];
+    const schema = schemaFor(entry, entry.version) || [];
     const panel = openManage(`Update ${f.name || f.id} to ${to}`);
     const step = el("div", "fx-step");
     panel.append(step);
@@ -1767,7 +1797,7 @@ export async function showFeatures(z, body, ctx) {
   // --- adding one
 
   function wizard(entry) {
-    const schema = Array.isArray(entry.settings) ? entry.settings.filter((s) => s && typeof s.key === "string") : [];
+    const schema = schemaFor(entry, entry.version) || [];
     const scopes = Array.isArray(entry.uses?.scope) && entry.uses.scope.length ? entry.uses.scope : ["zone", "arena"];
     const st = {
       step: 1,

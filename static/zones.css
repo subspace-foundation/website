@@ -248,6 +248,20 @@
 .ow-pending { display: block; color: var(--muted); font-size: 14px; }
 .ow-list { display: grid; gap: 6px; list-style: none; padding: 0; overflow-wrap: anywhere; }
 .ow-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* An arena's own features (static/zone-owner-features.js) */
+.of-list { gap: 10px; }
+.of-item .of-name { color: var(--ink); font-weight: 600; }
+.of-state { color: var(--muted); font-size: 14px; }
+.of-failed { color: var(--err); }
+.of-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.of-item .hint { flex-basis: 100%; margin: 0; }
+.of-editor:empty, .of-add:empty { display: none; }
+.of-settings, .of-add { display: grid; gap: 10px; }
+.of-form { display: grid; gap: 14px; }
+.of-form .field { display: grid; gap: 6px; }
+.of-form .select-wrap, .of-add .select-wrap { justify-self: start; }
+.of-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line, #2a3140); border-radius: 6px; }
+.of-ask p { margin: 0; flex-basis: 100%; }
 
 /* Bots tab (static/zone-bots.js) */
 .bt-lead { margin-top: 16px; max-width: 70ch; }

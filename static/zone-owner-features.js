@@ -1,0 +1,505 @@
+/* My zones → Owned arenas → Change an arena → Features: the game modes and other features of an
+   arena's own (spec zone-link 0.5.0, "Owner features"). An owner adds a feature the zone's operator
+   lists for owners, changes the settings its publisher lets owners set (the bundle's [owner], within
+   its limits), picks its layout when its pack offers some, and removes it. A co-moderator (0.10.0)
+   changes those settings only.
+
+   zone-owner.js shows it among the arena's editors. The ops are relayed by the site
+   (site-service docs/api.md, "Owner features"): arena_content lists the arena's features,
+   install_arena_feature, set_arena_feature_settings and remove_arena_feature change them. The
+   catalogue (GET /api/me/zones/<id>/catalogue) gives each bundle's settings, `owner` and
+   `pack_settings`, from the Hub's features.json. The zone checks every value again.
+   Text from a zone or the catalogue is only ever set as textContent. */
+
+import { api } from "./account.js";
+import { parseSetting, defaultText, schemaFor, configureArgs } from "./zone-features.js";
+
+/* ------------------------------------------------------------ pure parts */
+
+/** The owner feature ops, as zone_info's `ops` lists them when the zone has them. */
+export const OWNER_FEATURE_OPS = ["install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"];
+/** The zone link's default for `features_max` (spec zone-link, "FeaturesMax"). */
+export const FEATURES_DEFAULT = 5;
+/** The setting types this editor takes as typed text or a list; the map-bound ones are set on the
+    zone (an owner's form on the site has no map to draw on). */
+const EDITABLE = new Set(["int", "number", "choice", "text", "bool", "freq"]);
+const lower = (s) => String(s).toLowerCase();
+
+/** Whether the zone has the owner feature ops (zone_info `ops`). */
+export function zoneHasOwnerFeatures(info) {
+  const ops = info && Array.isArray(info.ops) ? info.ops : [];
+  return OWNER_FEATURE_OPS.every((op) => ops.includes(op));
+}
+
+/** The most owner features one arena may have here (zone_info `arenas.features_max`). */
+export function featuresMax(policy) {
+  const v = policy ? policy.features_max : undefined;
+  return Number.isInteger(v) && v >= 0 ? v : FEATURES_DEFAULT;
+}
+
+/** The ids the zone's operator lets owners install (`owner_may` "listed" and `owner_list`), as a Set;
+    empty when owners may install none. */
+export function ownerList(policy) {
+  if (!policy || policy.owner_may !== "listed" || !Array.isArray(policy.owner_list)) return new Set();
+  return new Set(policy.owner_list.filter((x) => typeof x === "string"));
+}
+
+/** The `[owner]` of one version of a catalogue entry: {settings: {key: limits}}, or null when that
+    version has none (a feature only staff install) or the catalogue does not have it. */
+export function ownerOf(entry, version) {
+  if (!entry) return null;
+  const own = entry.version === version;
+  const v = own ? entry : entry.versions && typeof entry.versions === "object" ? entry.versions[version] : undefined;
+  const o = v ? v.owner : undefined;
+  return o && typeof o === "object" && o.settings && typeof o.settings === "object" ? o : null;
+}
+
+/** The fields an owner may set for one version of a catalogue entry: each setting its `[owner]`
+    names, the module's (or the pack choice's) own, narrowed to the owner's limits. `fields` are
+    settings this page can show; `elsewhere` the labels of those it can't (map-bound ones), which
+    are set on the zone. Null when the version has no `[owner]` or the catalogue lacks it. */
+export function ownerFields(entry, version) {
+  const owner = ownerOf(entry, version);
+  const schema = schemaFor(entry, version);
+  if (!owner || !schema) return null;
+  const fields = [], elsewhere = [];
+  const limits = new Map(Object.entries(owner.settings).map(([k, v]) => [lower(k), v && typeof v === "object" ? v : {}]));
+  for (const s of schema) {
+    const lim = limits.get(lower(s.key));
+    if (!lim) continue;
+    if (!EDITABLE.has(s.type)) { elsewhere.push(s.label || s.key); continue; }
+    const f = { ...s };
+    if (typeof lim.min === "number") f.min = typeof s.min === "number" ? Math.max(s.min, lim.min) : lim.min;
+    if (typeof lim.max === "number") f.max = typeof s.max === "number" ? Math.min(s.max, lim.max) : lim.max;
+    if (s.type === "choice" && Array.isArray(lim.choices)) {
+      const own = Array.isArray(s.choices) ? s.choices : [];
+      f.choices = own.filter((c) => lim.choices.some((x) => lower(x) === lower(c)));
+    }
+    fields.push(f);
+  }
+  return { fields, elsewhere };
+}
+
+/** The catalogue entries an owner may add to an arena here: on the operator's list, with an
+    `[owner]`, and not in the arena already. */
+export function installable(entries, policy, installedIds = []) {
+  const listed = ownerList(policy);
+  const have = new Set(installedIds);
+  return (Array.isArray(entries) ? entries : []).filter((e) =>
+    e && typeof e.id === "string" && listed.has(e.id) && !have.has(e.id) && ownerOf(e, e.version));
+}
+
+/** A field's value text in words: its choice's name, "yes"/"no", or the text with its unit. */
+export function valueWords(f, text) {
+  if (text === null || text === undefined || text === "") return "its default";
+  const t = String(text);
+  if (f && f.choice_names && typeof f.choice_names[t] === "string") return f.choice_names[t];
+  return f && f.unit ? `${t} ${f.unit}` : t;
+}
+
+/** What is wrong with `raw` for field `f`, or "": an empty box is the default and always fine. */
+export function fieldProblem(f, raw) {
+  const t = String(raw ?? "").trim();
+  if (!t) return "";
+  return parseSetting(f, t).error || "";
+}
+
+/** The typed form of a value for the zone: a choice as the choice spells it, the rest trimmed. */
+function sendText(f, raw) {
+  const t = String(raw ?? "").trim();
+  if (!t) return "";
+  const p = parseSetting(f, t);
+  if (f.type === "choice" && typeof p.value === "string") return p.value;
+  if (f.type === "bool" && typeof p.value === "boolean") return p.value ? "yes" : "no";
+  return t;
+}
+
+/** set_arena_feature_settings's `settings`: each field whose text changed from the arena's own (a
+    field emptied that was set is null, back to the default), only of `fields`. */
+export function settingsArgs(now, typed, fields) {
+  const keys = new Map(fields.map((f) => [lower(f.key), f]));
+  const before = {};
+  for (const [k, v] of Object.entries(now && typeof now === "object" ? now : {})) {
+    const f = keys.get(lower(k));
+    if (f) before[f.key] = v;
+  }
+  const texts = {};
+  for (const f of fields) if (typed && f.key in typed) texts[f.key] = sendText(f, typed[f.key]);
+  return configureArgs(before, texts, fields);
+}
+
+/** An install's `settings`: the fields typed that differ from their default; no nulls. */
+export function installArgs(typed, fields) {
+  const out = {};
+  for (const f of fields) {
+    const t = sendText(f, typed ? typed[f.key] : "");
+    if (t && t !== defaultText(f)) out[f.key] = t;
+  }
+  return out;
+}
+
+/** An owner feature's state in words. */
+export function stateWords(entry) {
+  switch (entry && entry.state) {
+    case "running": return "Running";
+    case "stopped": return "Stopped: the arena is not running";
+    case "failed": return entry.error ? `Failed: ${entry.error}` : "Failed";
+    default: return "";
+  }
+}
+
+/** The sentence for a refused owner feature op: each of the zone's refusals in plain words, the
+    rest as `zoneMessage` says them. `labels` maps a setting key to its label, for bad_settings. */
+export function featureRefusal(r, zoneMessage, labels = {}) {
+  const err = r && r.data && r.data.error ? r.data.error : {};
+  const zcode = r && r.error && r.error.code === "zone_error" ? err.zone_code : "";
+  const d = err.detail || {};
+  if (r && r.error && r.error.code === "not_official") return "That feature is not in the Foundation's catalogue, so the site does not send it.";
+  switch (zcode) {
+    case "forbidden": return "The zone doesn't let you do this. Its operator lists which features owners may add and change.";
+    case "not_for_owners": return "This feature's publisher has not made it for arena owners, so only the zone's staff can add it.";
+    case "already_installed": return "The arena has this feature already, or the zone runs it everywhere.";
+    case "not_installed": return "The arena does not have this feature. The list has been brought up to date.";
+    case "wrong_version": return "The zone runs another version of this feature. Its staff update it; try again once they have.";
+    case "wrong_state": return "The arena is not open now, so its features can't be changed.";
+    case "in_use": return "Another feature the zone runs needs this one, so it can't be removed.";
+    case "blocked": return "The zone is in the middle of putting a failed change right. Try again in a while.";
+    case "unmet": return "The zone does not have what this feature needs.";
+    case "limit_reached":
+      if (d.limit === "per_minute") return "That is a lot of changes in a minute. Wait a moment and try again.";
+      if (d.limit === "features") return "The arena has as many features as the zone allows. Remove one first.";
+      if (d.limit === "arenas") return "This feature runs in as many arenas as a zone allows.";
+      return "The zone has reached one of its limits for this.";
+    case "bad_settings": {
+      const list = Array.isArray(d.settings) ? d.settings : [];
+      const names = list.filter((p) => p && typeof p.key === "string").map((p) => labels[lower(p.key)] || p.key);
+      return names.length
+        ? `The zone did not take ${names.length === 1 ? "the value" : "the values"} for ${names.join(", ")}. Check ${names.length === 1 ? "it" : "them"} against what it takes.`
+        : "The zone did not take those settings.";
+    }
+    case "start_failed": case "load_failed": return `The feature did not start, so the zone put the arena back as it was.${err.message ? ` It said: ${err.message}` : ""}`;
+    case "scope_denied": return "This zone does not take arena changes through the site.";
+    case "not_found": return "The zone has no such arena.";
+    default: return zoneMessage(r);
+  }
+}
+
+/* ------------------------------------------------------------ the part */
+
+/** Appends the Features part for arena `name` to `box`. `content` is the arena's arena_content;
+    `ctx` as showOwnerEditors's, with `part`, `button` and `status` from it. */
+export async function showOwnerFeatures(name, box, content, ctx) {
+  const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, part, button, status } = ctx;
+  const comod = !!ctx.comod;
+  const sec = part("Features");
+  box.append(sec);
+  const listed = ownerList(policy);
+  const max = featuresMax(policy);
+  sec.append(el("p", "hint", comod
+    ? "The game modes and other features the arena's owner added. You can change the settings their publishers let owners change."
+    : "Game modes and other features for your arena, from those the zone's operator lists for owners. Each one's publisher says which of its settings you can change."));
+  const loading = el("p", "hint", "Reading the catalogue…");
+  sec.append(loading);
+  const cat = await api(`/api/me/zones/${encodeURIComponent(zid)}/catalogue`, {}, fetchImpl);
+  if (left()) return;
+  loading.remove();
+  const entries = cat && cat.ok && cat.data && Array.isArray(cat.data.features) ? cat.data.features : [];
+  const byId = new Map(entries.filter((e) => e && typeof e.id === "string").map((e) => [e.id, e]));
+  let features = Array.isArray(content.features) ? content.features.filter((f) => f && typeof f.id === "string") : [];
+
+  const count = el("p", "hint");
+  const ul = el("ul", "ow-list of-list");
+  const editor = el("div", "of-editor");
+  const msg = status();
+  const addBox = el("div", "of-add");
+  sec.append(count, ul, editor, msg, addBox);
+
+  const labelsOf = (fields) => Object.fromEntries((fields || []).map((f) => [lower(f.key), f.label || f.key]));
+  const refused = (r, fields) => featureRefusal(r, zoneMessage, labelsOf(fields));
+  const after = () => { if (ctx.onChanged) ctx.onChanged(); };
+
+  function showList() {
+    count.textContent = comod ? "" : `${features.length} of the ${max} features the zone allows in one arena.`;
+    count.hidden = comod;
+    ul.replaceChildren();
+    if (!features.length) ul.append(el("li", "hint", comod ? "The arena has no features of its owner's." : "No features in your arena yet."));
+    for (const f of features) {
+      const li = el("li", "of-item");
+      const title = el("span", "of-name", `${f.name || f.id} ${f.version || ""}`.trim());
+      const state = el("span", `of-state of-${f.state || "unknown"}`, stateWords(f));
+      li.append(title, state);
+      const fields = ownerFields(byId.get(f.id), f.version);
+      const acts = el("span", "of-acts");
+      if (listed.has(f.id) && fields && (fields.fields.length || fields.elsewhere.length)) {
+        const b = button(`Settings of ${f.name || f.id}`);
+        b.addEventListener("click", () => openSettings(f));
+        acts.append(b);
+      } else if (!listed.has(f.id)) {
+        li.append(el("p", "hint", comod
+          ? "The zone's operator no longer lists it for owners, so its settings are not changed from here."
+          : "The zone's operator no longer lists it for owners: it keeps running, and you can still remove it."));
+      } else if (!fields) {
+        li.append(el("p", "hint", "The catalogue does not say which of this version's settings owners may change."));
+      }
+      if (!comod) acts.append(removeButton(f));
+      li.append(acts);
+      ul.append(li);
+    }
+  }
+
+  function removeButton(f) {
+    const label = f.name || f.id;
+    const rm = button("Remove");
+    rm.setAttribute("aria-label", `Remove ${label}`);
+    rm.addEventListener("click", () => {
+      const ask2 = el("div", "of-ask");
+      ask2.append(el("p", "", `Remove ${label} from ${name}? Its settings here go with it.`));
+      const yes = button(`Remove ${label}`, "btn btn-primary btn-sm");
+      const no = button("Cancel", "btn btn-text");
+      ask2.append(yes, no);
+      editor.replaceChildren(ask2);
+      yes.focus?.();
+      no.addEventListener("click", () => { editor.replaceChildren(); rm.focus?.(); });
+      yes.addEventListener("click", async () => {
+        yes.disabled = true;
+        say(msg, `Removing ${label}…`, "info");
+        const r = await ask(zid, "remove_arena_feature", { name, id: f.id });
+        if (!r || left()) return;
+        editor.replaceChildren();
+        if (!r.ok) { say(msg, refused(r)); await reread(r); return; }
+        features = features.filter((x) => x.id !== f.id);
+        showList();
+        showAdd();
+        say(msg, `Removed ${label} from ${name}.`, "ok");
+        after();
+      });
+    });
+    return rm;
+  }
+
+  /** After a refusal that says the arena is not as this page thought, reads it again. */
+  async function reread(r) {
+    const code = r && r.data && r.data.error ? r.data.error.zone_code : "";
+    if (!["not_installed", "already_installed", "wrong_state"].includes(code)) return;
+    const again = await ask(zid, "arena_content", { name });
+    if (!again || left() || !again.ok) return;
+    const c = again.data && again.data.ok ? again.data.ok : {};
+    features = Array.isArray(c.features) ? c.features.filter((f) => f && typeof f.id === "string") : [];
+    showList();
+    showAdd();
+  }
+
+  /** A form of `fields`, filled from `now` (the arena's own texts; a field it has none of shows its
+      default). Returns { form, read() → { typed, bad } }. */
+  function fieldsForm(fields, now, idp) {
+    const form = el("form", "acct-form of-form");
+    form.setAttribute("novalidate", "");
+    const boxes = [];
+    for (const f of fields) {
+      const wrap = el("div", "field");
+      const id = `${idp}-${f.key}`;
+      const l = el("label", "", f.label || f.key);
+      l.setAttribute("for", id);
+      const own = Object.entries(now || {}).find(([k]) => lower(k) === lower(f.key));
+      const text = own && own[1] !== null && own[1] !== undefined ? String(own[1]) : "";
+      let input;
+      if (f.type === "choice" || f.type === "bool") {
+        input = el("select", "select");
+        const d = defaultText(f);
+        const def = el("option", "", d ? `Default (${valueWords(f, d)})` : "Default");
+        def.value = "";
+        input.append(def);
+        const opts = f.type === "bool" ? ["yes", "no"] : f.choices || [];
+        for (const c of opts) {
+          const o = el("option", "", valueWords(f, c));
+          o.value = String(c);
+          input.append(o);
+        }
+        // The arena's own value, as one of the options; one that is not (a choice the owner may no
+        // longer pick) shows as the default, and is kept unless changed.
+        const want = text ? sendText(f, text) : "";
+        input.value = want;
+        if (input.value !== want) input.value = "";
+        const sw = el("span", "select-wrap");
+        sw.append(input);
+        wrap.append(l, sw);
+      } else {
+        input = el("input", "input");
+        input.type = "text";
+        input.setAttribute("autocomplete", "off");
+        input.value = text;
+        input.placeholder = defaultText(f) ? `Default: ${valueWords(f, defaultText(f))}` : "Default";
+        wrap.append(l, input);
+      }
+      input.id = id;
+      const words = rangeHint(f);
+      const hint = el("p", "hint", words);
+      hint.id = `${id}-hint`;
+      input.setAttribute("aria-describedby", hint.id);
+      const check = () => {
+        const p = fieldProblem(f, input.value);
+        hint.textContent = p || words;
+        hint.dataset.kind = p ? "err" : "";
+        input.setAttribute("aria-invalid", p ? "true" : "false");
+        return p;
+      };
+      input.addEventListener("input", check);
+      input.addEventListener("change", check);
+      wrap.append(hint);
+      form.append(wrap);
+      boxes.push({ f, input, check });
+    }
+    const read = () => {
+      const bad = boxes.find((b) => b.check());
+      const typed = Object.fromEntries(boxes.map((b) => [b.f.key, b.input.value]));
+      return { typed, bad: bad ? `${bad.f.label || bad.f.key}: ${fieldProblem(bad.f, bad.input.value)}` : "" };
+    };
+    return { form, read };
+  }
+
+  function rangeHint(f) {
+    const help = f.help ? `${f.help} ` : "";
+    const unit = f.unit ? ` ${f.unit}` : "";
+    if (f.type === "int" || f.type === "number") {
+      const lo = typeof f.min === "number" ? f.min : null, hi = typeof f.max === "number" ? f.max : null;
+      const kind = f.type === "int" ? "A whole number" : "A number";
+      if (lo !== null && hi !== null) return `${help}${kind} from ${lo} to ${hi}${unit}.`;
+      if (lo !== null) return `${help}${kind}, at least ${lo}${unit}.`;
+      if (hi !== null) return `${help}${kind}, at most ${hi}${unit}.`;
+      return `${help}${kind}.`;
+    }
+    if (f.type === "text") return `${help}Text, up to ${typeof f.max === "number" ? f.max : 64} bytes.`;
+    if (f.type === "freq") return `${help}A team number from 0 to 9999.`;
+    return help.trim();
+  }
+
+  function openSettings(f) {
+    const entry = byId.get(f.id);
+    const of = ownerFields(entry, f.version);
+    if (!of) return;
+    const label = f.name || f.id;
+    const wrap = el("div", "of-settings");
+    const h = el("h5", "h3", `Settings of ${label}`);
+    h.setAttribute("tabindex", "-1");
+    wrap.append(h);
+    if (of.elsewhere.length) wrap.append(el("p", "hint", `Set on the zone, not here: ${of.elsewhere.join(", ")}.`));
+    if (!of.fields.length) { editor.replaceChildren(wrap); h.focus?.(); return; }
+    wrap.append(el("p", "hint", "Leave a box at its default to use the feature's own value."));
+    const { form, read } = fieldsForm(of.fields, f.settings, `of-${f.id}`);
+    const save = button("Save settings", "btn btn-primary");
+    save.type = "submit";
+    const cancel = button("Close", "btn btn-text");
+    const acts = el("div", "acts");
+    acts.append(save, cancel);
+    form.append(acts);
+    wrap.append(form);
+    editor.replaceChildren(wrap);
+    h.focus?.();
+    cancel.addEventListener("click", () => editor.replaceChildren());
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const { typed, bad } = read();
+      if (bad) { say(msg, bad); return; }
+      const settings = settingsArgs(f.settings, typed, of.fields);
+      if (!Object.keys(settings).length) { say(msg, "Nothing has changed.", "info"); return; }
+      save.disabled = true;
+      say(msg, "Asking the zone… It restarts the feature in the arena with the new settings.", "info");
+      const r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings });
+      save.disabled = false;
+      if (!r || left()) return;
+      if (!r.ok) { say(msg, refused(r, of.fields)); await reread(r); return; }
+      const ok = r.data && r.data.ok ? r.data.ok : {};
+      if (ok.feature && ok.feature.id === f.id) {
+        features = features.map((x) => (x.id === f.id ? ok.feature : x));
+      }
+      const changes = Array.isArray(ok.changes) ? ok.changes : [];
+      const byKey = new Map(of.fields.map((x) => [lower(x.key), x]));
+      const lines = changes.filter((c) => c && typeof c.key === "string").map((c) => {
+        const fl = byKey.get(lower(c.key));
+        return `${fl ? fl.label || fl.key : c.key}: ${valueWords(fl, c.new)}`;
+      });
+      editor.replaceChildren();
+      showList();
+      say(msg, lines.length ? `Saved. ${lines.join("; ")}.` : "Saved: nothing needed to change.", "ok");
+      after();
+    });
+  }
+
+  function showAdd() {
+    addBox.replaceChildren();
+    if (comod || !listed.size) {
+      if (!comod && !listed.size) addBox.append(el("p", "hint", "The zone's operator lists no features for owners, so none can be added from here."));
+      return;
+    }
+    const can = installable(entries, policy, features.map((f) => f.id));
+    const h = el("h5", "h3", "Add a feature");
+    addBox.append(h);
+    if (features.length >= max) { addBox.append(el("p", "hint", `${name} has as many features as the zone allows: ${max}. Remove one to add another.`)); return; }
+    if (!can.length) {
+      addBox.append(el("p", "hint", cat && cat.ok
+        ? "Every feature the zone lists for owners is in the arena already, or the catalogue has none of them."
+        : "The catalogue could not be read, so nothing can be added now."));
+      return;
+    }
+    const pickId = "of-pick";
+    const l = el("label", "", "Feature");
+    l.setAttribute("for", pickId);
+    const pick = el("select", "select");
+    pick.id = pickId;
+    for (const e of can) {
+      const o = el("option", "", `${e.name || e.id} ${e.version}`);
+      o.value = e.id;
+      pick.append(o);
+    }
+    pick.value = can[0].id;
+    const sw = el("span", "select-wrap");
+    sw.append(pick);
+    const row = el("div", "field");
+    row.append(l, sw);
+    const about = el("p", "hint");
+    const formBox = el("div");
+    addBox.append(row, about, formBox);
+    let reader = null;
+    const build = () => {
+      const e = can.find((x) => x.id === pick.value) || can[0];
+      about.textContent = e && e.summary ? e.summary : "";
+      const of = ownerFields(e, e.version);
+      formBox.replaceChildren();
+      reader = null;
+      if (of && of.fields.length) {
+        formBox.append(el("p", "hint", "You can set these now or later; each starts at the feature's own value."));
+        const { form, read } = fieldsForm(of.fields, {}, `of-add-${e.id}`);
+        reader = read;
+        formBox.append(form);
+      }
+      const go = button(`Add ${e.name || e.id} to ${name}`, "btn btn-primary");
+      const acts = el("div", "acts");
+      acts.append(go);
+      formBox.append(acts);
+      go.addEventListener("click", async () => {
+        const got = reader ? reader() : { typed: {}, bad: "" };
+        if (got.bad) { say(msg, got.bad); return; }
+        const settings = installArgs(got.typed, of ? of.fields : []);
+        go.disabled = true;
+        say(msg, "Asking the zone… It fetches the feature, checks it and starts it in the arena, which can take a minute.", "info");
+        const args = { name, id: e.id, version: e.version };
+        if (Object.keys(settings).length) args.settings = settings;
+        const r = await ask(zid, "install_arena_feature", args);
+        go.disabled = false;
+        if (!r || left()) return;
+        if (!r.ok) { say(msg, refused(r, of ? of.fields : [])); await reread(r); return; }
+        const ok = r.data && r.data.ok ? r.data.ok : {};
+        if (ok.feature && typeof ok.feature.id === "string") features = [...features.filter((x) => x.id !== ok.feature.id), ok.feature];
+        showList();
+        showAdd();
+        say(msg, `Added ${e.name || e.id} to ${name}.`, "ok");
+        after();
+      });
+    };
+    pick.addEventListener("change", build);
+    build();
+  }
+
+  showList();
+  showAdd();
+}
