@@ -70,5 +70,18 @@ class FoundryPageTest(unittest.TestCase):
         self.assertNotIn("innerHTML", js)
 
 
+    def test_staff_tools_load_only_from_the_page_module_for_an_admin(self):
+        # website#144: the hook is empty and hidden; foundry-staff.js is imported only by
+        # foundry.js, after /api/me says admin, so no page links or loads it otherwise.
+        self.assertRegex(self.html, r'<div class="fd-staff" id="fd-staff" hidden></div>')
+        self.assertNotIn("foundry-staff", self.html)
+        self.assertNotIn("foundry-staff", (self.out / "static/site.js").read_text())
+        js = (build.ROOT / "static/foundry.js").read_text()
+        self.assertIn('import("./foundry-staff.js")', js)
+        self.assertIn("a.admin === true", js)
+        staff = (build.ROOT / "static/foundry-staff.js").read_text()
+        self.assertEqual(set(re.findall(r'["`](/api/[^"`$?]*)', staff)), {"/api/admin/foundry"})
+        self.assertNotIn("innerHTML", staff)
+
 if __name__ == "__main__":
     unittest.main()

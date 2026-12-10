@@ -25,3 +25,23 @@
 .fd-report textarea:hover { border-color: #364061; }
 .fd-report textarea:focus { outline: none; background: var(--ground); border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-dim); }
 .foundry .fd-pager { margin-top: 20px; display: flex; gap: 8px; }
+
+/* Staff tools (foundry-staff.js, admins only): the tabs, the Reports groups, and Take down. */
+.fd-tabs { display: flex; gap: 4px; margin: 4px 0 0; }
+.fd-tab { appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 10px 14px; font: 600 15px/1.2 var(--text); color: var(--muted); cursor: pointer; }
+.fd-tab:hover { color: var(--ink); }
+.fd-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--signal); }
+.fd-tab:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; border-radius: var(--r); }
+.fd-groups { grid-template-columns: minmax(0, 860px); }
+.fd-badge.fd-badge-warn { color: var(--warn); border-color: var(--warn); }
+.fd-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fd-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: start; padding: 10px 12px; border-radius: var(--r); background: var(--raised); font-size: 14px; }
+.fd-row > p { margin: 0; grid-column: 1; overflow-wrap: anywhere; }
+.fd-row > button { grid-column: 2; grid-row: 1 / span 2; }
+.fd-row-what { color: var(--muted); }
+.fd-row-what strong { color: var(--ink); font-weight: 600; }
+.fd-check { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.acct-form .fd-check input[type="checkbox"] { display: inline-block; flex: none; width: 18px; height: 18px; margin: 0; padding: 0; border: 0; box-shadow: none; accent-color: var(--err); }
+.fd-warn { color: var(--warn); margin: 0; }
+.foundry .btn-danger { color: var(--err); border: 1px solid #4A2224; background: #1F1112; }
+.foundry .btn-danger:hover { border-color: var(--err); }

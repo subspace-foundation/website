@@ -6,7 +6,10 @@
    wizard's own words, from the site's /features/features.json. Signed in, a card can be kept (a copy
    in your Armory, which then goes to an arena of yours through the wizard) and reported; signed out,
    those two ask you to sign in. An address with #item=<fid> shows that one item first, as My Armory
-   links to it. Text from the service is only ever set as textContent. */
+   links to it. Text from the service is only ever set as textContent.
+
+   For a site admin (GET /api/me says "admin": true) it loads foundry-staff.js, the staff tools:
+   a Reports tab and Take down. Nobody else downloads that module. */
 
 import { api, PATHS, dateWords } from "./account.js";
 import { foundry, armoryMessage, REPORT_REASONS, REPORT_NOTE_CHARS } from "./armory-api.js";
@@ -113,6 +116,8 @@ export function mount(doc = document, env = {}) {
   let zone = null;
   let page = 1;
   let feature = "";
+  /** The staff tools, for an admin: { itemTools(li, item, note) }; else null. */
+  let staff = null;
 
   /** Says, in `note`, that `what` needs an account, with a link to sign in and come back. */
   function askSignIn(note, what) {
@@ -296,7 +301,9 @@ export function mount(doc = document, env = {}) {
     if (!fid) return;
     const r = await client.get(fid);
     if (!r.ok || !r.data) { say(msg, armoryMessage(r)); return; }
-    oneList.replaceChildren(card(r.data));
+    const li = card(r.data);
+    if (staff) staff.itemTools(li, r.data);
+    oneList.replaceChildren(li);
     one.hidden = false;
   }
 
@@ -320,10 +327,23 @@ export function mount(doc = document, env = {}) {
       const zs = await call("/api/me/zones");
       const list2 = zs.ok && zs.data && Array.isArray(zs.data.zones) ? zs.data.zones.filter((z) => z && z.zone_id) : [];
       zone = list2.find((z) => z.owner) || list2[0] || null;
+      if (a.admin === true) staff = await loadStaff();
     }
     home.hidden = false;
     if (!(await showPage())) return;
     await showOne(itemOf(loc.hash));
+  }
+  /** The staff tools' module, mounted on the page; null if it can't be loaded. */
+  async function loadStaff() {
+    try {
+      const m = await (env.importStaff || (() => import("./foundry-staff.js")))();
+      return m.mount(root, { fetch: fetchImpl, doc, onTakenDown: (fid) => {
+        for (const li of [...list.children, ...oneList.children]) if (li.dataset.fid === fid) li.remove?.();
+        if (!oneList.children.length) one.hidden = true;
+      } });
+    } catch {
+      return null;
+    }
   }
   (env.window || globalThis).addEventListener?.("hashchange", () => showOne(itemOf(loc.hash)));
   load();
