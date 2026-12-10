@@ -7,7 +7,7 @@
    Text from a zone is only ever set as textContent. */
 
 import { api, messageFor, dateWords } from "./account.js";
-import { eventWords, whenWords } from "./zone-arenas.js";
+import { eventWords, whenWords, LOG_PAGE, LOG_SHOWN } from "./zone-arenas.js";
 
 /** The zone id the address's query names (`?zone=<id>`), or "". */
 export function zoneFrom(search) {
@@ -40,36 +40,45 @@ export function mount(doc = document, env = {}) {
   };
   const say = (node, text, kind = "err") => { node.textContent = text || ""; node.dataset.kind = text ? kind : ""; };
   let seq = 0;
-  let after = 0;
   let zone = "";
 
-  async function more() {
-    const mine = seq;
-    const btn = $("#ar-more");
-    btn.disabled = true;
-    const r = await call(`/api/zones/${encodeURIComponent(zone)}/arena-log?after=${after}`);
-    btn.disabled = false;
-    if (mine !== seq) return;
-    if (!r.ok || !r.data || !Array.isArray(r.data.events)) { say($("#ar-log-msg"), readMessage(r)); return; }
-    const events = r.data.events;
+  /** The whole log as the site keeps it (2000 events at most), read in pages of 200; then shown
+      newest first, LOG_SHOWN at a time. */
+  let events = [];
+  let shown = LOG_SHOWN;
+
+  async function readLog(mine) {
+    events = [];
+    let after = 0;
+    for (;;) {
+      const r = await call(`/api/zones/${encodeURIComponent(zone)}/arena-log?after=${after}`);
+      if (mine !== seq) return false;
+      if (!r.ok || !r.data || !Array.isArray(r.data.events)) { say($("#ar-log-msg"), readMessage(r)); return false; }
+      const page = r.data.events.filter((e) => e && Number.isInteger(e.seq) && e.seq > after);
+      events.push(...page);
+      if (r.data.events.length < LOG_PAGE || !page.length) return true;
+      after = page[page.length - 1].seq;
+    }
+  }
+
+  function renderLog() {
     const ol = $("#ar-log");
-    // Newest first: later pages go on top.
-    const items = events.map((e) => {
+    const newest = events.slice(-shown).reverse();
+    ol.replaceChildren(...newest.map((e) => {
       const li = el("li", "ar-event");
       li.append(el("span", "ar-when", whenWords(e.at)), el("span", "ar-what", eventWords(e)));
       return li;
-    }).reverse();
-    ol.replaceChildren(...items, ...ol.children);
-    if (events.length) after = events[events.length - 1].seq;
-    btn.hidden = events.length < 200;
-    if (!ol.children.length) say($("#ar-log-msg"), "Nothing has happened yet.", "info");
+    }));
+    $("#ar-more").hidden = events.length <= shown;
+    if (!events.length) say($("#ar-log-msg"), "Nothing has happened yet.", "info");
+    else if (events.length > shown) say($("#ar-log-msg"), `Showing the newest ${newest.length} of ${events.length}.`, "info");
     else say($("#ar-log-msg"), "");
   }
 
   async function show() {
     const mine = ++seq;
     zone = zoneFrom(loc.search);
-    after = 0;
+    shown = LOG_SHOWN;
     const state = $("#ar-state");
     const view = $("#ar-view");
     if (!zone) {
@@ -111,10 +120,10 @@ export function mount(doc = document, env = {}) {
       box.replaceChildren(table);
     }
     $("#ar-log").replaceChildren();
-    await more();
+    if (await readLog(mine)) renderLog();
   }
 
-  $("#ar-more").addEventListener("click", () => { more(); });
+  $("#ar-more").addEventListener("click", () => { shown += LOG_SHOWN; renderLog(); });
   root.classList.add("mz-on");
   show();
   return { show };

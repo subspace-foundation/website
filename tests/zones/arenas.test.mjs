@@ -38,7 +38,7 @@ test("the zone's policy in sentences, and when it takes no requests", () => {
     "The zone's staff look at each request before the arena opens.",
     "Each player may own 1 arena here.",
     "The zone takes up to 5 requests a day, from all players together.",
-    "An arena no one enters for 30 days is put away. Its owner can bring it back.",
+    "An arena no one enters for 30 days is closed. Its owner can reopen it.",
   ]);
   assert.match(policyLines({ mode: "auto", per_player: 2, per_day: 9, archive_after_days: 0 })[0], /opens at once/);
   assert.equal(policyLines({ mode: "auto", per_player: 2, per_day: 9, archive_after_days: 0 }).length, 3, "no archiving: no line");
@@ -50,7 +50,7 @@ test("the zone's policy in sentences, and when it takes no requests", () => {
 
 test("states, events and times in words, with no op or config names", () => {
   assert.equal(stateWords("requested"), "Waiting for staff");
-  assert.equal(stateWords("archived"), "Put away");
+  assert.equal(stateWords("archived"), "Closed — the owner can reopen it");
   const e = (kind, extra = {}) => eventWords({ arena: "duel-pit", owner: "nova", by: "rhea", reason: null, kind, ...extra });
   assert.equal(e("requested", { by: "nova" }), "nova asked for duel-pit");
   assert.equal(e("approved"), "rhea approved duel-pit");
@@ -101,6 +101,7 @@ test("the route has the Owned arenas tab", () => {
   assert.deepEqual(parseRoute("#zone=z1&tab=owned"), { zone: "z1", arena: "", tab: "owned", add: "", update: "" });
   assert.equal(parseRoute("#zone=z1&tab=owned&add=x.y").add, "", "add is for the Features tab only");
   assert.equal(routeHash({ zone: "z1", tab: "owned" }), "#zone=z1&tab=owned");
+  assert.equal(parseRoute("#zone=z1&arena=Duel-Pit").arena, "duel-pit", "owned arenas may have -");
 });
 
 /* ------------------------------------------------------------ a zone that keeps records */
@@ -111,12 +112,17 @@ const POLICY = { mode: "approve", per_player: 1, per_day: 5, archive_after_days:
 
 /** A zone that answers the arena ops from its own records and log; `staff` says whether the bound
     player has the zone's staff rights. Every call is kept in `calls`. */
-function fakeZone({ staff = false, records = [], refuse = {} } = {}) {
+function fakeZone({ staff = false, records = [], refuse = {}, filler = 0, policy = POLICY } = {}) {
   const recs = new Map(records.map((r) => [r.name, { template: "default", reason: null, ...r }]));
   const log = [];
   let at = 1800000000;
   const ev = (arena, kind, by, reason = null) => log.push({ seq: log.length + 1, at: ++at, arena, kind, owner: recs.get(arena).owner, by, reason });
-  for (const r of recs.values()) ev(r.name, "requested", r.owner);
+  if (filler) {
+    // A long history first: an old arena closed and reopened many times.
+    recs.set("old", { name: "old", owner: "vega", state: "active", template: "default", pitch: "Old.", reason: null });
+    for (let i = 0; i < filler; i++) ev("old", i % 2 ? "revived" : "archived", "rhea");
+  }
+  for (const r of recs.values()) if (r.name !== "old") ev(r.name, "requested", r.owner);
   const calls = [];
   const zoneError = (zone_code, message, detail = {}) => [zone_code === "forbidden" ? 403 : 409,
     { error: { code: "zone_error", message, zone_code, detail } }];
@@ -125,7 +131,7 @@ function fakeZone({ staff = false, records = [], refuse = {} } = {}) {
     const rec = recs.get(a.name);
     const staffOnly = () => (staff ? null : zoneError("forbidden", "Your group may not decide arenas."));
     switch (op) {
-      case "zone_info": return [200, { ok: { name: "Test Zone", scopes: ["read", "arenas"], players: 1, arenas: POLICY } }];
+      case "zone_info": return [200, { ok: { name: "Test Zone", scopes: ["read", "arenas"], players: 1, arenas: policy } }];
       case "list_my_arenas": return [200, { ok: { arenas: [...recs.values()].filter((r) => r.owner === "nova") } }];
       case "arena_log": return [200, { ok: { events: log.filter((e) => e.seq > (a.after || 0)).slice(0, 200) } }];
       case "arena_status": return rec ? [200, { ok: { arena: rec } }] : zoneError("not_found", "No such arena.");
@@ -268,7 +274,7 @@ test("staff: the queue shows waiting requests with their pitch; approve and decl
   const { body } = await openTab(fetch);
   const staff = section(body, "For the zone's staff");
   assert.match(staff.textContent, /Duels & <i>more<\/i>\./);
-  assert.deepEqual(fetch.calls.filter((c) => c.body && c.body.op === "arena_status").map((c) => c.body.args.name), ["duel", "race"]);
+  assert.deepEqual(fetch.calls.filter((c) => c.body && c.body.op === "arena_status").map((c) => c.body.args.name), ["race", "duel"], "newest requests first");
   const approve = staff.all().find((e) => e.getAttribute("aria-label") === "Approve: duel");
   await approve.click();
   await settle();
@@ -294,12 +300,12 @@ test("staff: the queue shows waiting requests with their pitch; approve and decl
   assert.match(section(body, "For the zone's staff").textContent, /No requests are waiting/);
 });
 
-test("staff: suspend, put away and give on each owned arena; a player who is not staff is told so", async () => {
+test("staff: suspend, close for now and give on each owned arena; a player who is not staff is told so", async () => {
   const fetch = fakeZone({ staff: true, records: [{ name: "duel", owner: "nova", state: "requested", pitch: "Duels." }] });
   const { body } = await openTab(fetch);
   const by = (label) => section(body, "For the zone's staff").all().find((e) => e.getAttribute("aria-label") === label);
   await by("Approve: duel").click(); await settle();
-  for (const l of ["Suspend: duel", "Put away: duel", "Give to another player: duel"]) assert.ok(by(l), l);
+  for (const l of ["Suspend: duel", "Close for now: duel", "Give to another player: duel"]) assert.ok(by(l), l);
   await by("Give to another player: duel").click();
   const s = section(body, "For the zone's staff");
   await inputs(s).at(-1).type_("Orion");
@@ -317,17 +323,17 @@ test("staff: suspend, put away and give on each owned arena; a player who is not
   assert.equal(player.recs.get("race").state, "requested");
 });
 
-test("my arenas: the reason when declined or suspended, and Bring back for a put-away arena", async () => {
+test("my arenas: the reason when declined or suspended, and Reopen for a closed arena", async () => {
   const fetch = fakeZone({ records: [
     { name: "duel", owner: "nova", state: "archived", pitch: "Duels." },
     { name: "flag", owner: "nova", state: "suspended", pitch: "Flags.", reason: "Offensive map." },
   ] });
   const { body } = await openTab(fetch);
   const mine = section(body, "Your arenas");
-  assert.match(mine.textContent, /Put away/);
+  assert.match(mine.textContent, /Closed — the owner can reopen it/);
   assert.match(mine.textContent, /Reason: Offensive map\./);
-  assert.equal(mine.all().filter((e) => e.tagName === "BUTTON").length, 1, "only the put-away one can be brought back");
-  await mine.all().find((e) => e.getAttribute("aria-label") === "Bring back: duel").click();
+  assert.equal(mine.all().filter((e) => e.tagName === "BUTTON").length, 1, "only the closed one can be reopened");
+  await mine.all().find((e) => e.getAttribute("aria-label") === "Reopen: duel").click();
   await settle();
   assert.equal(fetch.recs.get("duel").state, "active");
   assert.match(section(body, "Your arenas").textContent, /duel is open again/);
@@ -340,6 +346,47 @@ test("My zones links a zone that allows arenas to its public arena page", async 
   await settle(6);
   const link = root.querySelector("#zones-list").all().find((e) => e._text === "Public arena page");
   assert.equal(link.href, `/arenas/?zone=${ZID}`);
+});
+
+test("a long log: the newest waiting request reaches the queue, and the log shows 50 at a time", async () => {
+  const fetch = fakeZone({ staff: true, filler: 2100, records: [{ name: "duel", owner: "lyra", state: "requested", pitch: "Duels." }] });
+  const { body } = await openTab(fetch);
+  const logs = fetch.calls.filter((c) => c.body && c.body.op === "arena_log").map((c) => c.body.args.after);
+  assert.deepEqual(logs, [0, 200, 400, 600, 800, 1000, 1200, 1400, 1600, 1800, 2000], "read to its end");
+  const staff = section(body, "For the zone's staff");
+  assert.ok(staff.all().find((e) => e.getAttribute("aria-label") === "Approve: duel"), "the newest request is in the queue");
+  const log = section(body, "Arena log");
+  assert.equal(log.querySelector("ol").children.length, 50);
+  assert.match(log.querySelector("ol").children[0].textContent, /lyra asked for duel/);
+  assert.match(log.textContent, /Showing the newest 50 of 2101/);
+  await log.button("Show older events").click();
+  assert.equal(section(body, "Arena log").querySelector("ol").children.length, 100);
+});
+
+test("an action reads only the new events, asks no pitch twice, and moves focus to its outcome", async () => {
+  const fetch = fakeZone({ staff: true, records: [
+    { name: "duel", owner: "lyra", state: "requested", pitch: "Duels." },
+    { name: "race", owner: "orion", state: "requested", pitch: "Racing." },
+  ] });
+  const { body } = await openTab(fetch);
+  const before = fetch.calls.length;
+  const staff = section(body, "For the zone's staff");
+  await staff.all().find((e) => e.getAttribute("aria-label") === "Approve: duel").click();
+  await settle();
+  const after = fetch.calls.slice(before).map((c) => `${c.body.op}${c.body.args.after !== undefined ? ` ${c.body.args.after}` : ""}`);
+  assert.deepEqual(after, ["approve_arena", "list_my_arenas", "arena_log 2"], "three relayed requests a decision");
+  const msg = section(body, "For the zone's staff").all().find((e) => e.getAttribute("role") === "alert");
+  assert.equal(msg.getAttribute("tabindex"), "-1");
+  assert.equal(msg.doc.focused, msg, "focus is on the outcome, not lost with the redrawn button");
+  assert.match(section(body, "For the zone's staff").textContent, /Racing\./, "the pitch already read is kept");
+});
+
+test("with no arena setups in the policy, the start button is off and says why", async () => {
+  const fetch = fakeZone({ policy: { ...POLICY, templates: [] } });
+  const { body } = await openTab(fetch);
+  const start = section(body, "Start an arena");
+  assert.equal(start.button("Ask for this arena").disabled, true);
+  assert.match(start.textContent, /no arena setup to start one from/);
 });
 
 /* ------------------------------------------------------------ the public page */
@@ -376,7 +423,7 @@ function publicFetch(routes) {
   return f;
 }
 
-test("public page: a zone's open arenas and its log, newest first, as text", async () => {
+test("public page: a zone's open arenas and its whole log, newest first, 50 at a time, as text", async () => {
   const events = Array.from({ length: 200 }, (_, i) => ({ seq: i + 1, at: 1800000000 + i, arena: "duel", kind: i % 2 ? "suspended" : "revived", owner: "nova", by: "rhea", reason: i % 2 ? "Rule <one>." : null }));
   const fetch = publicFetch({
     [`/api/zones/${ZID}/arenas`]: [200, { arenas: [{ name: "duel", owner: "nova", pitch: "<script>x</script>", created: 1800000003 }] }],
@@ -390,17 +437,20 @@ test("public page: a zone's open arenas and its log, newest first, as text", asy
   assert.match(root.querySelector("#ar-open").textContent, /<script>x<\/script>/, "a pitch is text");
   assert.match(root.querySelector("#ar-open").textContent, /15 January 2027/);
   assert.equal(root.querySelector("#ar-start").href, `/zones/#zone=${ZID}&tab=owned`);
+  assert.deepEqual(fetch.calls, [`/api/zones/${ZID}/arenas`, `/api/zones/${ZID}/arena-log?after=0`, `/api/zones/${ZID}/arena-log?after=200`],
+    "the whole log is read, page by page, to its end");
   const log = root.querySelector("#ar-log");
-  assert.equal(log.children.length, 200);
-  assert.match(log.children[0].textContent, /rhea suspended duel: Rule <one>\./, "newest first");
+  assert.equal(log.children.length, 50);
+  assert.match(log.children[0].textContent, /lyra asked for race/, "the newest first");
+  assert.match(log.children[1].textContent, /rhea suspended duel: Rule <one>\./);
+  assert.match(root.querySelector("#ar-log-msg").textContent, /newest 50 of 201/);
   const more = root.querySelector("#ar-more");
-  assert.equal(more.hidden, false, "a full page: there may be more");
-  await more.click();
-  await settle();
+  assert.equal(more.hidden, false);
+  for (let i = 0; i < 4; i++) await more.click();
   assert.equal(log.children.length, 201);
-  assert.match(log.children[0].textContent, /lyra asked for race/);
+  assert.match(log.children[200].textContent, /rhea reopened duel/, "the oldest last");
   assert.equal(more.hidden, true);
-  assert.deepEqual(fetch.calls, [`/api/zones/${ZID}/arenas`, `/api/zones/${ZID}/arena-log?after=0`, `/api/zones/${ZID}/arena-log?after=200`]);
+  assert.equal(fetch.calls.length, 3, "showing older events reads nothing more");
 });
 
 test("public page: no zone, an unknown zone, nothing open, and a rate limit are said plainly", async () => {

@@ -52,6 +52,8 @@ class ArenasPage(unittest.TestCase):
         self.assertNotIn(" style=", self.text)
         self.assertNotRegex(self.text, r"\son[a-z]+=")
         self.assertIn('class="acct-nojs notice"', self.text)
+        self.assertIn("reads the zone's arenas", self.text)
+        self.assertNotIn("account service", self.text, "a public page: nothing about accounts")
 
     def test_reads_only_the_public_arena_endpoints(self):
         js = ARENAS_JS.read_text()

@@ -34,7 +34,8 @@ export function parseRoute(hash) {
   try { p = new URLSearchParams(String(hash || "").replace(/^#/, "")); } catch { return none; }
   const zone = /^[A-Za-z0-9_-]{1,64}$/.test(p.get("zone") || "") ? p.get("zone") : "";
   const arena = p.get("arena") || "";
-  const a = zone && /^[A-Za-z0-9]{1,15}$/.test(arena) ? arena.toLowerCase() : "";
+  // Arena names: letters and digits, and since zone-link 0.3.0 `-` (owned arenas like duel-pit).
+  const a = zone && /^[A-Za-z0-9-]{1,15}$/.test(arena) ? arena.toLowerCase() : "";
   const tab = zone && !a && ["features", "owned"].includes(p.get("tab")) ? p.get("tab") : "";
   const fid = (k) => (tab === "features" && FEATURE_ID.test(p.get(k) || "") ? p.get(k) : "");
   const add = fid("add");

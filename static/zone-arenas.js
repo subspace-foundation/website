@@ -13,9 +13,11 @@
 
 /** The longest pitch or reason, in characters (spec "Arguments of the arena ops"). */
 export const TEXT_MAX = 120;
-/** The most events the page reads of a zone's log (200 an answer). */
-export const LOG_MAX = 2000;
-/** The most waiting requests whose pitch the staff queue asks for. */
+/** Events one answer of the zone's log holds at most. */
+export const LOG_PAGE = 200;
+/** Events the log section shows at first, and each "Show older" adds. */
+export const LOG_SHOWN = 50;
+/** The most waiting requests whose pitch the staff queue asks for in one refresh. */
 export const QUEUE_PITCHES = 20;
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -55,7 +57,7 @@ export function policyLines(p) {
     : "The zone's staff look at each request before the arena opens."];
   if (perPlayer !== null) out.push(`Each player may own ${plural(perPlayer, "arena")} here.`);
   if (perDay !== null) out.push(`The zone takes up to ${plural(perDay, "request")} a day, from all players together.`);
-  if (after) out.push(`An arena no one enters for ${plural(after, "day")} is put away. Its owner can bring it back.`);
+  if (after) out.push(`An arena no one enters for ${plural(after, "day")} is closed. Its owner can reopen it.`);
   return out;
 }
 
@@ -67,7 +69,7 @@ const STATE_WORDS = {
   active: "Open",
   declined: "Declined",
   suspended: "Suspended",
-  archived: "Put away",
+  archived: "Closed — the owner can reopen it",
 };
 /** A record's state in words. */
 export const stateWords = (state) => STATE_WORDS[state] || "Unknown";
@@ -82,8 +84,8 @@ export function eventWords(e) {
     case "declined": return `${who} declined ${e.arena}${why}`;
     case "created": return `${e.arena} opened, owned by ${e.owner}`;
     case "suspended": return `${who} suspended ${e.arena}${why}`;
-    case "archived": return e.by ? `${e.by} put away ${e.arena}` : `${e.arena} was put away: no one had entered it for a while`;
-    case "revived": return `${who} brought back ${e.arena}`;
+    case "archived": return e.by ? `${e.by} closed ${e.arena} for now` : `${e.arena} was closed: no one had entered it for a while`;
+    case "revived": return `${who} reopened ${e.arena}`;
     case "transferred": return `${who} gave ${e.arena} to ${e.owner}`;
     default: return `${e.arena} changed`;
   }
@@ -138,8 +140,8 @@ export const ACTIONS = Object.freeze({
   approve: { words: "Approve", op: "approve_arena" },
   decline: { words: "Decline", op: "decline_arena", needs: "reason", prompt: "Why, in one line. Everyone can read it in the log." },
   suspend: { words: "Suspend", op: "suspend_arena", needs: "reason", prompt: "Why, in one line. Everyone can read it in the log." },
-  archive: { words: "Put away", op: "archive_arena" },
-  revive: { words: "Bring back", op: "revive_arena" },
+  archive: { words: "Close for now", op: "archive_arena" },
+  revive: { words: "Reopen", op: "revive_arena" },
   transfer: { words: "Give to another player", op: "transfer_arena", needs: "to", prompt: "The player's name, as the zone knows it." },
 });
 
@@ -150,7 +152,7 @@ export function doneWords(action, rec, name) {
     case "approve": return `${n} is approved and open.`;
     case "decline": return `${n} was declined.`;
     case "suspend": return `${n} is suspended.`;
-    case "archive": return `${n} is put away.`;
+    case "archive": return `${n} is closed for now. Its owner can reopen it.`;
     case "revive": return `${n} is open again.`;
     case "transfer": return `${n} now belongs to ${(rec && rec.owner) || "the other player"}.`;
     default: return "Done.";
@@ -194,6 +196,7 @@ export async function showArenas(z, body, ctx) {
   const status = (role = "status") => {
     const p = el("p", "formmsg");
     p.setAttribute("role", role);
+    p.setAttribute("tabindex", "-1"); // focus moves here after an action
     return p;
   };
   const section = (title) => {
@@ -267,7 +270,12 @@ export async function showArenas(z, body, ctx) {
   acts.append(go);
   const startMsg = status("alert");
   form.append(acts, startMsg);
-  if (!takesRequests(policy) && policy) go.disabled = true;
+  if (policy && !takesRequests(policy)) go.disabled = true;
+  else if (policy && !templates.length) {
+    go.disabled = true;
+    startMsg.textContent = "The zone has no arena setup to start one from, so it can't take requests now.";
+    startMsg.dataset.kind = "info";
+  }
   start.append(form);
   body.append(start);
 
@@ -297,6 +305,7 @@ export async function showArenas(z, body, ctx) {
     if (!r || left()) return;
     if (!r.ok) { say(startMsg, refused(r)); return; }
     const rec = r.data && r.data.ok ? r.data.ok.arena : null;
+    notePitch(rec);
     say(startMsg, rec && rec.state === "active"
       ? `${rec.name} is open. In the zone, type ?go ${rec.name} to fly there.`
       : `Asked for ${args.name}. The zone's staff will look at it; this page shows their answer.`, "ok");
@@ -371,13 +380,18 @@ export async function showArenas(z, body, ctx) {
     b.disabled = false;
     if (!r || left()) return;
     if (!r.ok) {
-      say(msg, refused(r));
       const zc = r.data && r.data.error ? r.data.error.zone_code : "";
       if (zc === "wrong_state") await refresh();
+      say(msg, refused(r));
+      msg.focus?.();
       return;
     }
+    const rec = r.data && r.data.ok ? r.data.ok.arena : null;
+    notePitch(rec);
     await refresh();
-    say(msg, doneWords(action, r.data && r.data.ok && r.data.ok.arena, arena), "ok");
+    say(msg, doneWords(action, rec, arena), "ok");
+    // The button that was pressed may be gone (the list was redrawn): keep focus on the outcome.
+    msg.focus?.();
   }
 
   function recordRows(list, withActions, msg) {
@@ -409,19 +423,52 @@ export async function showArenas(z, body, ctx) {
     return table;
   }
 
-  async function readLog() {
-    const events = [];
-    let after = 0;
-    while (events.length < LOG_MAX) {
-      const r = await ask(zid, "arena_log", { after });
+  // What this tab has read of the zone's log, kept between refreshes: an action reads only the
+  // events after the newest one here, so staff stay well inside the site's limit on relayed
+  // requests. Pitches come from records (answers, arena_status, or an event's `record` when the
+  // zone sends one) and are asked for once per arena.
+  const events = [];
+  let lastSeq = 0;
+  const pitches = new Map();
+  let shownLog = LOG_SHOWN;
+  const notePitch = (rec) => {
+    if (rec && typeof rec.name === "string" && typeof rec.pitch === "string") pitches.set(rec.name, rec.pitch);
+  };
+
+  /** Reads the zone's log after the newest event this tab has, to its end. */
+  async function readNewEvents() {
+    for (;;) {
+      const r = await ask(zid, "arena_log", { after: lastSeq });
       if (!r) return null;
       if (!r.ok) return r;
       const page = (r.data && r.data.ok && Array.isArray(r.data.ok.events)) ? r.data.ok.events : [];
-      events.push(...page);
-      if (page.length < 200) break;
-      after = page[page.length - 1].seq;
+      for (const e of page) {
+        if (!e || !Number.isInteger(e.seq) || e.seq <= lastSeq) continue;
+        events.push(e);
+        lastSeq = e.seq;
+        notePitch(e.record);
+      }
+      if (page.length < LOG_PAGE || left()) return { ok: true };
     }
-    return { ok: true, events };
+  }
+
+  function renderLog() {
+    if (!events.length) { logBody.replaceChildren(el("p", "hint", "Nothing has happened yet.")); return; }
+    const ol = el("ol", "ar-log");
+    ol.setAttribute("reversed", "");
+    const newest = events.slice(-shownLog).reverse();
+    for (const e of newest) {
+      const li = el("li", "ar-event");
+      li.append(el("span", "ar-when", whenWords(e.at)), el("span", "ar-what", eventWords(e)));
+      ol.append(li);
+    }
+    const parts = [ol];
+    if (events.length > shownLog) {
+      const more = button("Show older events");
+      more.addEventListener("click", () => { shownLog += LOG_SHOWN; renderLog(); });
+      parts.push(el("p", "hint", `Showing the newest ${newest.length} of ${events.length}.`), more);
+    }
+    logBody.replaceChildren(...parts);
   }
 
   async function refresh() {
@@ -431,12 +478,13 @@ export async function showArenas(z, body, ctx) {
       mineBody.replaceChildren(el("p", "formmsg", refused(my)));
     } else {
       const list = (my.data && my.data.ok && my.data.ok.arenas) || [];
+      list.forEach(notePitch);
       mineBody.replaceChildren(list.length
         ? recordRows(list, (rec) => (rec.state === "archived" ? ["revive"] : []), mineMsg)
         : el("p", "hint", "You own no arenas here yet."));
     }
 
-    const log = await readLog();
+    const log = await readNewEvents();
     if (!log || left()) return;
     if (!log.ok) {
       const t = refused(log);
@@ -445,16 +493,16 @@ export async function showArenas(z, body, ctx) {
       allBody.replaceChildren();
       return;
     }
-    const events = log.events;
     const recs = arenasFromLog(events);
     const waiting = recs.filter((r) => r.state === "requested");
-    // The log has no pitches: ask for each waiting request's record (the first few).
-    for (const w of waiting.slice(0, QUEUE_PITCHES)) {
-      const s = await ask(zid, "arena_status", { name: w.name });
+    // Ask for the pitches the tab doesn't have yet, newest requests first.
+    const missing = waiting.filter((w) => !pitches.has(w.name)).sort((x, y) => y.at - x.at).slice(0, QUEUE_PITCHES);
+    for (const w of missing) {
+      const st = await ask(zid, "arena_status", { name: w.name });
       if (left()) return;
-      const rec = s && s.ok && s.data && s.data.ok ? s.data.ok.arena : null;
-      if (rec && typeof rec.pitch === "string") w.pitch = rec.pitch;
+      notePitch(st && st.ok && st.data && st.data.ok ? st.data.ok.arena : null);
     }
+    for (const r of recs) if (pitches.has(r.name)) r.pitch = pitches.get(r.name);
     queueBody.replaceChildren(waiting.length
       ? recordRows(waiting, (rec) => staffActions(rec.state), staffMsg)
       : el("p", "hint", "No requests are waiting."));
@@ -462,16 +510,7 @@ export async function showArenas(z, body, ctx) {
     allBody.replaceChildren(rest.length
       ? recordRows(rest, (rec) => staffActions(rec.state), staffMsg)
       : el("p", "hint", "No owned arenas yet."));
-
-    if (!events.length) { logBody.replaceChildren(el("p", "hint", "Nothing has happened yet.")); return; }
-    const ol = el("ol", "ar-log");
-    ol.setAttribute("reversed", "");
-    for (const e of events.slice().reverse()) {
-      const li = el("li", "ar-event");
-      li.append(el("span", "ar-when", whenWords(e.at)), el("span", "ar-what", eventWords(e)));
-      ol.append(li);
-    }
-    logBody.replaceChildren(ol);
+    renderLog();
   }
 
   check();

@@ -127,15 +127,17 @@ or removed since it.
 A zone that lets players own arenas (zone-link 0.3.0, scope `arenas`) has an Owned arenas tab
 (`#zone=<id>&tab=owned`, code in `static/zone-arenas.js`): the zone's policy in sentences, a form
 to ask for an arena (name rules checked as they are typed; the zone checks again, and whether the
-name is reserved or taken), the player's own arenas (Bring back for one that was put away), the
+name is reserved or taken), the player's own arenas (Reopen for one that was closed), the
 zone's public arena log, and staff tools: the requests waiting (their pitches from `arena_status`),
-approve, decline with a public reason, and suspend, put away, give to another player and bring back
-on each owned arena. The page cannot know who the zone's staff are, so it offers the tools to anyone
+approve, decline with a public reason, and suspend, close for now, give to another player and reopen
+on each owned arena. The tab reads the zone's whole log once, then after each action only the
+events after the newest it has (with pitches it hasn't seen yet), so a decision costs three relayed
+requests; it shows the newest 50 events, with Show older. The page cannot know who the zone's staff are, so it offers the tools to anyone
 and says "Only the zone's staff can do this" when the zone refuses. Every action is an op the site
 service relays.
 
 `/arenas/?zone=<id>` (`templates/account/arenas.html`, `static/arenas.js`) is public: a linked
-zone's open owned arenas and its arena log, newest first, from the site service's
+zone's open owned arenas and its arena log, newest first and 50 at a time, from the site service's
 `GET /api/zones/<id>/arenas` and `/arena-log`, with a link to the zone's Owned arenas tab. My zones
 links each zone that allows arenas to it. Tests: `tests/zones/arenas.test.mjs` and
 `tests/test_arenas_page.py`.
