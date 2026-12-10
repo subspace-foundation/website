@@ -6,7 +6,7 @@ import { mount } from "../../static/zones.js";
 import {
   SETTING_TYPES, MAP_BOUND, defaultText, parseSetting, readForm, formLayout, clickText, mapHint,
   usesLines, packLine, unmetWords, stateWords, whereWords, isPublicArena, placeArgs, readEvents,
-  streamOp, zoneProblem, problemLines, outcomeWords, STAGES,
+  streamOp, zoneProblem, problemLines, outcomeWords, STAGES, rangeWords, settingsSummary,
 } from "../../static/zone-features.js";
 
 const ok = (s, text, ctx) => {
@@ -186,6 +186,21 @@ test("the form: a map-bound default that the map does not have is said", () => {
   assert.deepEqual(readForm(s, {}, new Set(["Base"])).errors, {});
 });
 
+test("what an install changes, by label, with units, paths summarised", () => {
+  const f = readForm(SCHEMA, { RoundSecs: "240", Mode: "Race", Route: "1, 1; 2, 2; 3, 3", Stops: "0, 2", Debug: "yes" });
+  assert.deepEqual(settingsSummary(SCHEMA, f.send, f.values), [
+    "Round length: 240 s", "Mode: Race", "Runner route: 3 points", "Stops: 2 stops", "Debug log: On",
+  ]);
+  const more = [
+    { key: "T", type: "freq", label: "Team" }, { key: "R", type: "regions", label: "Bases" },
+    { key: "S", type: "staged_regions", label: "Waves" }, { key: "P", type: "point", label: "Spot" },
+    { key: "X", type: "text", label: "Banner" },
+  ];
+  const g = readForm(more, { T: "3", R: "A, B", S: "A; B", P: "4, 5", X: "Go" });
+  assert.deepEqual(settingsSummary(more, g.send, g.values), ["Team: team 3", "Bases: A, B", "Waves: 2 stages", "Spot: tile 4, 5", "Banner: Go"]);
+  assert.deepEqual(settingsSummary(SCHEMA, {}, {}), []);
+});
+
 test("the form's layout: groups in order, advanced settings folded apart", () => {
   const l = formLayout(SCHEMA);
   assert.deepEqual(l.map((g) => g.group), ["Rounds", "Map"]);
@@ -231,23 +246,36 @@ test("what a feature may do, in the Hub's words", () => {
   assert.match(packLine(null), /Nothing to download/);
 });
 
-test("why a feature cannot run, for every kind of unmet condition", () => {
-  assert.equal(unmetWords({ kind: "server_api", need: ">=0.5", have: "0.4.2" }), "It needs server API >=0.5; this zone has 0.4.2.");
-  assert.match(unmetWords({ kind: "module_api", need: "0.5.0", have: null }), /module API 0\.5\.0; this zone has none/);
-  assert.match(unmetWords({ kind: "module_taken", name: "round_mode", have: "example.other" }), /already has a module called round_mode, from example\.other/);
-  assert.match(unmetWords({ kind: "module_changed", name: "b", have: "a" }), /installed version’s module is a/);
-  assert.equal(unmetWords({ kind: "capability", name: "ledger", need: ">=1", have: null }), "It needs ledger >=1, which this zone does not have.");
-  assert.match(unmetWords({ kind: "capability", name: "ledger", need: ">=2", have: "1" }), /this zone has ledger 1/);
-  assert.match(unmetWords({ kind: "feature", name: "example.teams", need: ">=0.1" }), /installed first/);
-  assert.match(unmetWords({ kind: "scope", need: "zone" }), /only in the whole zone/);
+test("version ranges in words", () => {
+  assert.equal(rangeWords(">=0.7"), "0.7 or later");
+  assert.equal(rangeWords(">=0.4, <1"), "0.4 or later, before 1");
+  assert.equal(rangeWords(">1.0, <=2"), "later than 1.0, 2 or earlier");
+  assert.equal(rangeWords("=1.2.0"), "1.2.0");
+  assert.equal(rangeWords(""), "any version");
+});
+
+test("why a feature cannot run, in plain words, for every kind of unmet condition", () => {
+  assert.equal(unmetWords({ kind: "server_api", need: ">=0.7", have: "0.6.0" }), "Needs a newer zone server (0.7 or later; this zone runs 0.6.0).");
+  assert.equal(unmetWords({ kind: "server_api", need: ">=0.4, <1", have: "1.2.0" }), "Needs another version of the zone server (0.4 or later, before 1; this zone runs 1.2.0).");
+  assert.equal(unmetWords({ kind: "module_api", need: ">=0.5", have: null }), "Needs newer scripting support on the zone server (0.5 or later).");
+  assert.match(unmetWords({ kind: "module_taken", name: "round_mode", have: "example.other" }), /already uses the name round_mode for its scripts \(example\.other\)/);
+  assert.match(unmetWords({ kind: "module_changed", name: "b", have: "a" }), /removed and added again/);
+  assert.equal(unmetWords({ kind: "capability", name: "ledger", need: ">=1", have: null }), "Needs the zone’s money and items system (this zone doesn’t have it).");
+  assert.equal(unmetWords({ kind: "capability", name: "ledger", need: ">=2", have: "1" }), "Needs a newer version of the zone’s money and items system (2 or later; this zone has 1).");
+  assert.match(unmetWords({ kind: "capability", name: "teams", need: ">=1", have: null }), /the zone part “teams”/);
+  assert.equal(unmetWords({ kind: "feature", name: "example.teams", need: ">=0.1" }), "Needs the feature example.teams added first (0.1 or later).");
+  assert.match(unmetWords({ kind: "scope", need: "zone" }), /only run in the whole zone/);
   assert.match(unmetWords({ kind: "new_kind", name: "x", need: "y" }), /x y/);
+  for (const k of ["server_api", "module_api", "capability", "feature"]) {
+    assert.doesNotMatch(unmetWords({ kind: k, name: "ledger", need: ">=1", have: "0.9" }), />=|API/, `${k} says no operators or jargon`);
+  }
 });
 
 test("installed: state per arena, where it runs, public arenas", () => {
   assert.deepEqual(stateWords({ arena: "duel", state: "running", error: null }), { kind: "ok", text: "Running" });
   assert.match(stateWords({ state: "stopped" }).text, /arena is not running/);
-  assert.equal(stateWords({ state: "failed", error: "main.lua:3: boom" }).text, "Stopped: main.lua:3: boom");
-  assert.match(stateWords({ state: "failed", error: null }).text, /module is not running/);
+  assert.equal(stateWords({ state: "failed", error: "main.lua:3: boom" }).text, "Stopped with an error: main.lua:3: boom");
+  assert.match(stateWords({ state: "failed", error: null }).text, /scripts are not running/);
   assert.equal(whereWords({ scope: "zone", arenas: [] }), "The whole zone");
   assert.equal(whereWords({ scope: "arena", arenas: ["a", "b"] }), "a, b");
   assert.ok(isPublicArena("0"));
@@ -373,19 +401,19 @@ test("the Features tab: installed features with each arena's state, and the cata
   const { body } = await openTab(fetch);
   const text = body.textContent;
   assert.match(text, /Teams <i>/, "a bundle's name is text, never markup");
-  assert.match(text, /Stopped: <script>alert\(1\)<\/script>/, "a zone's error is text, never markup");
+  assert.match(text, /Stopped with an error: <script>alert\(1\)<\/script>/, "a zone's error is text, never markup");
   assert.match(text, /pubRunning/);
   assert.match(text, /duel, pub/);
   assert.match(text, /Tag the runner <b>now<\/b>\./);
   assert.match(text, /Can run here/);
   assert.match(text, /The zone does not have what it needs\./, "features that cannot run are shown, with why");
-  assert.match(text, /It needs ledger >=1, which this zone does not have\./);
+  assert.match(text, /Needs the zone’s money and items system \(this zone doesn’t have it\)\./);
   const adds = body.querySelectorAll("button").filter((b) => b.textContent === "Add");
   assert.deepEqual(adds.map((b) => b.disabled), [false, true]);
   const tabs = body.querySelector(".mz-tabs");
   assert.equal(tabs.children[1].getAttribute("aria-current"), "page");
   const ops = fetch.calls.filter((c) => c.body).map((c) => c.body.op);
-  assert.deepEqual(ops, ["list_features", "list_arenas"]);
+  assert.deepEqual(ops, ["zone_info", "list_features", "list_arenas"]);
   assert.ok(fetch.calls.some((c) => c.path === `/api/me/zones/${ZONE.zone_id}/catalogue` && c.method === "GET"));
 });
 
@@ -479,12 +507,19 @@ test("Add: what it does, a settings form checked as you type, where, the zone's 
   const check = fetch.calls.find((c) => c.body && c.body.op === "check_feature");
   assert.deepEqual(check.body.args, ARGS, "the zone's check runs with what Install will send");
   assert.match(body.textContent, /The zone checked it: it can be installed\./);
-  assert.match(body.textContent, /RoundSecs = 120; Mode = Race/);
+  assert.match(body.textContent, /Round length: 120 sMode: RaceRunner route: 2 pointsStops: 1 stop/, "labels and units, paths summarised");
+  assert.doesNotMatch(body.textContent, /RoundSecs/);
   assert.match(body.textContent, /Required to enter/);
   const install = body.button("Install");
   assert.equal(install.disabled, false);
-  await install.click();
+  let during = null;
+  const clicked = install.click();
+  during = body.querySelector(".fx-acts").hidden; // the handler has run up to its first wait
+  await clicked;
   await settle();
+  assert.equal(during, true, "nothing to press while the zone installs");
+  assert.ok(body.button("Done"), "Done after success");
+  assert.equal(body.button("Check again"), null);
   const sent = fetch.calls.find((c) => c.body && c.body.op === "install_feature");
   assert.deepEqual(sent.body.args, ARGS);
   assert.equal(sent.accept, "text/event-stream");
@@ -509,7 +544,7 @@ test("Add: a failed install shows the stage, the zone's message and that nothing
   const rows = body.querySelector(".fx-progress").children;
   assert.deepEqual(rows.map((d) => d.className), ["check check-ok", "check check-ok", "check check-ok", "check check-err"]);
   const text = body.textContent;
-  assert.match(text, /Stopped at “Start the module”: The zone said: main\.lua:3: <boom>/);
+  assert.match(text, /Stopped at “Start the feature”: The zone said: main\.lua:3: <boom>/);
   assert.match(text, /In the arena duel\./);
   assert.match(text, /The zone undid what it had done: nothing in the zone was changed\./);
   assert.equal(body.button("Back").disabled, false);
@@ -518,7 +553,7 @@ test("Add: a failed install shows the stage, the zone's message and that nothing
 test("Add: when the zone's check refuses, Install stays off and the problems are listed", async () => {
   const fetch = features({ ops: { check_feature: { installable: false, problem: { code: "bad_settings", message: "Settings are not valid.", stage: "checking", rolled_back: false, settings: [{ arena: "duel", key: "Route", problem: "invalid" }] } } } });
   const { body } = await toInstall(fetch);
-  assert.match(body.textContent, /The zone’s check stopped at “Check it against the zone”: Settings are not valid\./);
+  assert.match(body.textContent, /The zone’s check stopped at “Check it works on this zone”: Settings are not valid\./);
   assert.match(body.textContent, /Route in duel is not a valid value\./);
   assert.match(body.textContent, /Nothing in the zone was changed\./);
   assert.equal(body.button("Install").disabled, true);

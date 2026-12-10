@@ -195,8 +195,9 @@ test("mount: a view that was left stops; its late answers add nothing", async ()
       list_files: { files: [] },
     }[b.op] })],
   });
+  let first = true; // only the zone view's request is slow; the arena view's answers at once
   const fetch = async (path, init) => {
-    if (init.method === "POST" && JSON.parse(init.body).op === "zone_info") await gate;
+    if (init.method === "POST" && JSON.parse(init.body).op === "zone_info" && first) { first = false; await gate; }
     return base(path, init);
   };
   const ui = mount(doc, { fetch, location: loc, window: {} });

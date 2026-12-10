@@ -310,21 +310,46 @@ function sizeText(n) {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** A version range in words: ">=0.4, <1" → "0.4 or later, before 1". */
+export function rangeWords(range) {
+  const parts = String(range || "").split(",").map((p) => p.trim()).filter(Boolean);
+  const words = parts.map((p) => {
+    const m = /^(>=|<=|>|<|=|==)?\s*(.+)$/.exec(p);
+    const [op, v] = m ? [m[1] || "=", m[2]] : ["=", p];
+    return { ">=": `${v} or later`, ">": `later than ${v}`, "<": `before ${v}`, "<=": `${v} or earlier`, "=": v, "==": v }[op];
+  });
+  return words.join(", ") || "any version";
+}
+
+/** Zone parts a feature may need, by capability name, in words. */
+const PARTS = { ledger: "the zone’s money and items system" };
+const partWords = (name) => PARTS[name] || `the zone part “${name}”`;
+const newer = (need) => /^\s*>/.test(need) && !need.includes("<");
+
 /** One unmet condition from resolving a bundle against the zone ({kind, name, need, have}). */
 export function unmetWords(u) {
   const name = String(u?.name ?? ""), need = String(u?.need ?? "");
   const have = u?.have === null || u?.have === undefined || u?.have === "" ? "" : String(u.have);
+  const want = rangeWords(need);
   switch (u?.kind) {
-    case "server_api": return `It needs server API ${need}; this zone has ${have || "an older one"}.`;
-    case "module_api": return `Its module needs module API ${need}; this zone has ${have || "none"}.`;
-    case "module_taken": return `This zone already has a module called ${name}${have ? `, from ${have}` : ""}.`;
-    case "module_changed": return `The installed version’s module is ${have || "another one"}; this version’s is ${name}.`;
+    case "server_api":
+      return `Needs ${newer(need) ? "a newer" : "another version of the"} zone server (${want}${have ? `; this zone runs ${have}` : ""}).`;
+    case "module_api":
+      return `Needs ${newer(need) ? "newer" : "other"} scripting support on the zone server (${want}${have ? `; this zone has ${have}` : ""}).`;
+    case "module_taken":
+      return `Another feature on this zone already uses the name ${name} for its scripts${have ? ` (${have})` : ""}.`;
+    case "module_changed":
+      return "This version’s scripts replace the installed version’s, so it has to be removed and added again.";
     case "capability":
-      return have ? `It needs ${name} ${need}; this zone has ${name} ${have}.` : `It needs ${name} ${need}, which this zone does not have.`;
+      return have
+        ? `Needs ${newer(need) ? "a newer" : "another"} version of ${partWords(name)} (${want}; this zone has ${have}).`
+        : `Needs ${partWords(name)} (this zone doesn’t have it).`;
     case "feature":
-      return have ? `It needs the feature ${name} ${need}; this zone has ${have}.` : `It needs the feature ${name} ${need}, installed first.`;
+      return have
+        ? `Needs another version of the feature ${name} (${want}; this zone has ${have}).`
+        : `Needs the feature ${name} added first (${want}).`;
     case "scope":
-      return `It runs only ${need === "zone" ? "in the whole zone" : need === "arena" ? "in chosen arenas" : need}, which this zone does not allow through the link.`;
+      return `Can only run ${need === "zone" ? "in the whole zone" : "in chosen arenas"}, which this zone doesn’t allow from this site.`;
     default: return [name, need].filter(Boolean).join(" ") || "Something it needs is missing.";
   }
 }
@@ -334,7 +359,7 @@ export function stateWords(st) {
   switch (st?.state) {
     case "running": return { kind: "ok", text: "Running" };
     case "stopped": return { kind: "idle", text: "Idle: the arena is not running; the feature starts with it" };
-    case "failed": return { kind: "err", text: st.error ? `Stopped: ${st.error}` : "Stopped: its module is not running" };
+    case "failed": return { kind: "err", text: st.error ? `Stopped with an error: ${st.error}` : "Stopped: its scripts are not running" };
     default: return { kind: "idle", text: "Unknown" };
   }
 }
@@ -351,9 +376,9 @@ export const isPublicArena = (name) => /^\d+$/.test(String(name));
 
 export const STAGES = Object.freeze([
   ["fetching", "Fetch the bundle"],
-  ["checking", "Check it against the zone"],
+  ["checking", "Check it works on this zone"],
   ["installing", "Install"],
-  ["starting", "Start the module"],
+  ["starting", "Start the feature"],
 ]);
 
 /** A zone's error, from an op's answer or a `failed` event, as one object with the spec's members
@@ -402,6 +427,31 @@ export function outcomeWords(error) {
   }
   if (p && p.rolled_back) return "The zone undid what it had done: nothing in the zone was changed.";
   return "Nothing in the zone was changed.";
+}
+
+/** The settings an install changes, in words: "Round length: 240 seconds", "Runner route: 6 points".
+    `send` is readForm's (texts that differ from the default), `values` its parsed values. */
+export function settingsSummary(schema, send, values) {
+  const lines = [];
+  for (const s of Array.isArray(schema) ? schema : []) {
+    if (!s || !(s.key in (send || {}))) continue;
+    const v = values ? values[s.key] : undefined;
+    const label = s.label || s.key;
+    let words;
+    switch (s.type) {
+      case "int": case "number": words = `${v}${s.unit ? ` ${s.unit}` : ""}`; break;
+      case "bool": words = v ? "On" : "Off"; break;
+      case "freq": words = `team ${v}`; break;
+      case "regions": words = Array.isArray(v) ? v.join(", ") : String(send[s.key]); break;
+      case "staged_regions": words = Array.isArray(v) ? plural(v.length, "stage") : String(send[s.key]); break;
+      case "point": words = Array.isArray(v) ? `tile ${v[0]}, ${v[1]}` : String(send[s.key]); break;
+      case "path": words = Array.isArray(v) ? plural(v.length, "point") : String(send[s.key]); break;
+      case "stops": words = Array.isArray(v) ? (v.length ? plural(v.length, "stop") : "none") : String(send[s.key]); break;
+      default: words = v === undefined ? String(send[s.key]) : String(v);
+    }
+    lines.push(`${label}: ${words}`);
+  }
+  return lines;
 }
 
 /** The install arguments for where it runs, or { error } in words. */
@@ -726,7 +776,10 @@ export async function showFeatures(z, body, ctx) {
             row.append(wrap);
           } else {
             const line = el("div", "fx-input");
-            input = el("input");
+            // Lists (regions, paths, stages) wrap, so the whole value shows, not only its end.
+            const long = ["regions", "staged_regions", "path", "stops"].includes(s.type);
+            input = el(long ? "textarea" : "input");
+            if (long) input.setAttribute("rows", "2");
             input.id = id;
             input.value = st.texts[s.key] || "";
             input.setAttribute("autocomplete", "off");
@@ -987,8 +1040,16 @@ export async function showFeatures(z, body, ctx) {
       const row = (k, v) => dl.append(el("dt", "", k), el("dd", "", v));
       row("Feature", `${entry.name || entry.id} ${entry.version}`);
       row("Where", args.scope === "zone" ? "The whole zone" : args.arenas.join(", "));
-      const changed = Object.entries(args.settings);
-      row("Settings", changed.length ? changed.map(([k, v]) => `${k} = ${v}`).join("; ") : "All defaults");
+      const f = readForm(schema, st.texts, st.regions);
+      const summary = settingsSummary(schema, f.send, f.values);
+      if (summary.length) {
+        const ul = el("ul", "fx-summary");
+        for (const l of summary) ul.append(el("li", "", l));
+        dl.append(el("dt", "", "Settings"));
+        const dd = el("dd");
+        dd.append(ul);
+        dl.append(dd);
+      } else row("Settings", "All defaults");
       if (entry.pack) row("Pack", args.pack_required ? "Required to enter" : "Offered; players may skip it");
       stage.append(dl);
 
@@ -1062,6 +1123,7 @@ export async function showFeatures(z, body, ctx) {
         install.disabled = true;
         again.disabled = true;
         back.disabled = true;
+        acts.hidden = true; // nothing to press until the zone answers
         say(checkMsg, "Installing…", "info");
         progress.hidden = false;
         let current = "";
@@ -1084,10 +1146,11 @@ export async function showFeatures(z, body, ctx) {
           const f = r.data.feature;
           result.replaceChildren(el("p", "", f ? `It runs in: ${whereWords(f)}.` : ""));
           acts.replaceChildren();
-          const done = el("button", "btn btn-secondary", "Back to features");
+          const done = el("button", "btn btn-primary", "Done");
           done.type = "button";
           done.addEventListener("click", () => renderCatalogue());
           acts.append(done);
+          acts.hidden = false;
           const again2 = await ask(z.zone_id, "list_features");
           if (again2) renderInstalled(again2);
           const fresh = await call(`/api/me/zones/${zid}/catalogue`);
@@ -1103,6 +1166,7 @@ export async function showFeatures(z, body, ctx) {
         showProblem(`${words ? `Stopped at “${words[1]}”: ` : ""}${zoneMessage(r)}`, problemLines(p), outcomeWords(e));
         back.disabled = false;
         again.disabled = false;
+        acts.hidden = false; // Install stays off until the zone's check passes again
         const again2 = await ask(z.zone_id, "list_features");
         if (again2) renderInstalled(again2);
       });
