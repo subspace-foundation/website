@@ -613,6 +613,11 @@ class Build(unittest.TestCase):
         w, h = struct.unpack(">II", png[16:24])
         self.assertEqual(round(w / h, 2), round(4 / 3, 2))
         self.assertLess(len(png), 300_000)
+        # the map and tile pictures are fresh 4:3 captures from the map editor, so no strip or band shows
+        for name in ("maps", "tiles"):
+            png = (build.ROOT / f"static/home/{name}.png").read_bytes()
+            w, h = struct.unpack(">II", png[16:24])
+            self.assertEqual(round(w / h, 2), round(4 / 3, 2), name)
         for _n, _l, _r, pic in build.CREATOR_TOOLS:
             if pic in build.CREATOR_ART:
                 self.assertIn("<svg", build.CREATOR_ART[pic])
