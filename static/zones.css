@@ -257,3 +257,20 @@
 .bt-allacts { margin-top: 10px; }
 .bt-canvas { width: 100%; max-width: 512px; aspect-ratio: 1; image-rendering: pixelated; cursor: crosshair; border: 1px solid var(--line, #2a3140); }
 .bt-mapnote { margin-top: 6px; }
+
+/* The arena directory (/arenas/ with no zone): search, a zone filter and a card per open arena. */
+.ad-bar { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.ad-bar .search { width: 420px; }
+.ad-bar .search input { padding-right: 16px; }
+.ad-bar .select { height: 48px; min-width: 160px; }
+.ad-list { margin-top: 16px; padding: 0; list-style: none; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.ad-card { border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); padding: 18px; display: grid; gap: 8px; align-content: start; overflow-wrap: anywhere; }
+.ad-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.ad-name { margin: 0; font: 600 17px/1.3 var(--mono); color: var(--ink); }
+.ad-zone { font-size: 14px; }
+.ad-owner { color: var(--muted); font-size: 14px; }
+.ad-pitch { color: #c9d0dc; font-size: 15px; line-height: 1.45; }
+.ad-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--faint); font-size: 13px; }
+.ad-players { color: var(--ok); }
+.ad-join { justify-self: start; }
+.ad-note { margin-top: 24px; max-width: 70ch; }

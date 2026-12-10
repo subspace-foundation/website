@@ -401,7 +401,8 @@ function publicPage() {
     return e;
   };
   const root = mk("div", "", [
-    mk("p", "ar-zone"), mk("p", "ar-state"), mk("p", "ar-pick", [], { hidden: true }),
+    mk("p", "ar-zone"), mk("p", "ar-state"),
+    mk("div", "ad-view", [mk("form", "ad-search"), mk("input", "ad-q"), mk("select", "ad-zone"), mk("p", "ad-msg"), mk("ul", "ad-list"), mk("button", "ad-more", [], { hidden: true })], { hidden: true }),
     mk("div", "ar-view", [mk("a", "ar-start"), mk("p", "ar-open-msg"), mk("div", "ar-open"), mk("p", "ar-log-msg"), mk("ol", "ar-log"), mk("button", "ar-more", [], { hidden: true })], { hidden: true }),
   ]);
   root.dataset.arenas = "";
@@ -457,16 +458,17 @@ test("public page: no zone, an unknown zone, nothing open, and a rate limit are 
   assert.equal(zoneFrom("?zone=z1"), "z1");
   assert.equal(zoneFrom("?zone=<b>"), "");
   const none = publicPage();
-  none.fetch = publicFetch({});
+  none.fetch = publicFetch({ "/api/arenas?limit=24": [200, { arenas: [], next: null }] });
   mountPublic(none.doc, { fetch: none.fetch, location: { search: "" }, window: {} });
   await settle(3);
-  assert.equal(none.root.querySelector("#ar-pick").hidden, false, "no zone: a note to pick one in My zones");
+  assert.equal(none.root.querySelector("#ad-view").hidden, false, "no zone: the directory of every zone");
   assert.equal(none.root.querySelector("#ar-view").hidden, true);
-  assert.deepEqual(none.fetch.calls, [], "and nothing is fetched");
+  assert.deepEqual(none.fetch.calls, ["/api/arenas?limit=24"], "and only the directory is read");
 
   const unknown = publicPage();
   mountPublic(unknown.doc, { fetch: publicFetch({}), location: { search: "?zone=zffff" }, window: {} });
   await settle(3);
+  assert.equal(unknown.root.querySelector("#ad-view").hidden, true, "a zone's page is not the directory");
   assert.match(unknown.root.querySelector("#ar-state").textContent, /No zone with that id is linked/);
   assert.equal(unknown.root.querySelector("#ar-view").hidden, true);
 

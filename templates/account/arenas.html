@@ -5,8 +5,24 @@
     $nojs
     <p class="lead" id="ar-zone"></p>
     <p class="acct-state acct-live" id="ar-state" role="status"></p>
-    <p class="acct-live" id="ar-pick" hidden>Pick a zone: open its arena page from <a class="link" href="/zones/">My zones</a>.</p>
   </header>
+
+  <div class="acct-live ad" id="ad-view" hidden>
+    <form class="ad-bar" id="ad-search" role="search">
+      <div class="search">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.75" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13 13l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <label class="sr-only" for="ad-q">Search arenas</label>
+        <input id="ad-q" type="search" maxlength="64" placeholder="Search arenas by name or pitch" autocomplete="off" spellcheck="false">
+      </div>
+      <label class="sr-only" for="ad-zone">Zone</label>
+      <span class="select-wrap"><select class="select" id="ad-zone"></select></span>
+      <button class="btn btn-secondary" type="submit">Search</button>
+    </form>
+    <p class="formmsg" id="ad-msg" role="status"></p>
+    <ul class="ad-list" id="ad-list"></ul>
+    <div class="acts"><button class="btn btn-secondary btn-sm" type="button" id="ad-more" hidden>More</button></div>
+    <p class="hint ad-note">Any player can start an arena on a public zone, free. Pick a zone in <a class="link" href="/zones/">My zones</a> and open its Owned arenas tab. Later you can run a zone of your own.</p>
+  </div>
 
   <div class="acct-live" id="ar-view" hidden>
     <p class="hint">Players in this zone can own an arena. This page shows the arenas that are open now and the zone's public log of requests and decisions.</p>
