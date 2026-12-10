@@ -1,0 +1,295 @@
+/* Placing map-bound settings on an arena's map: shared by My zones' Features tab (the zone-wide
+   form, static/zone-features.js) and an arena owner's feature form (static/zone-owner-features.js).
+
+   A map-bound setting (spec zone-link, "Settings") names part of an arena's map: a region of the
+   map's own, a list of them, a tile, a path of tiles, or stops on a path. An owner's `region` may
+   also be a rectangle of tiles, `rect:tx1,ty1,tx2,ty2` (zone-link, "Owner feature settings"), so
+   an owner can mark a base on any map. Clicks pick tiles and regions; a drag draws a rectangle.
+
+   The map comes from the zone's get_map (a .lvl as base64, eLVL regions included), read with
+   lvl-view.js and map/elvl.js. Every value can also be typed; the zone checks them all again. */
+
+import { decodeLvl, drawLvl, tileKind, MAP_TILES } from "./lvl-view.js";
+import { Elvl } from "./map/elvl.js";
+
+/** Types whose values name parts of an arena's map. */
+export const MAP_BOUND = new Set(["region", "regions", "staged_regions", "point", "path", "stops"]);
+
+/* ------------------------------------------------------------ pure parts */
+
+/** What a map-bound field asks of a click on the map, in words. `rect`: a region may also be a
+    rectangle (an owner's). */
+export function mapHint(s, { rect = false } = {}) {
+  if (s && s.type === "region" && rect) return "Click a region on the map to pick it, or drag a rectangle to mark the tiles yourself.";
+  return {
+    point: "Click the map to set this tile.",
+    path: "Click the map to add points, in order. Each snaps to the middle of its tile.",
+    stops: "Click a point of the path to make it a stop, or click it again to undo.",
+    region: "Click a region on the map to pick it.",
+    regions: "Click regions on the map to add or remove them.",
+    staged_regions: "Click regions to add them to the last stage.",
+  }[s && s.type] || "";
+}
+
+/** A click on tile (x, y) applied to a map-bound field's text: the new text. `regionAt(x, y)` names
+    the region there (or ""); `values` holds the form's values, for a stops setting's path. */
+export function clickText(s, text, x, y, { regionAt = () => "", values = {} } = {}) {
+  const t = String(text || "").trim();
+  const split = (str, sep) => (str ? str.split(sep).map((p) => p.trim()).filter(Boolean) : []);
+  switch (s.type) {
+    case "point": return `${x}, ${y}`;
+    case "path": return t ? `${t}; ${x}, ${y}` : `${x}, ${y}`;
+    case "stops": {
+      const path = values[s.path];
+      if (!Array.isArray(path) || !path.length) return t;
+      let best = -1, bestD = 13 * 13;
+      path.forEach(([px, py], i) => {
+        const d = (px - x) ** 2 + (py - y) ** 2;
+        if (d < bestD) { best = i; bestD = d; }
+      });
+      if (best < 0) return t;
+      const set = new Set(split(t, ",").map(Number).filter(Number.isInteger));
+      if (set.has(best)) set.delete(best); else set.add(best);
+      return Array.from(set).sort((a, b) => a - b).join(", ");
+    }
+    case "region": return regionAt(x, y) || t;
+    case "regions": {
+      const name = regionAt(x, y);
+      if (!name) return t;
+      const list = split(t, ",");
+      return (list.includes(name) ? list.filter((n) => n !== name) : [...list, name]).join(", ");
+    }
+    case "staged_regions": {
+      const name = regionAt(x, y);
+      if (!name) return t;
+      const stages = t ? t.split(";").map((st) => split(st, ",")) : [[]];
+      const last = stages[stages.length - 1];
+      stages[stages.length - 1] = last.includes(name) ? last.filter((n) => n !== name) : [...last, name];
+      return stages.map((st) => st.join(", ")).join("; ");
+    }
+    default: return t;
+  }
+}
+
+const RECT = /^rect:(0|[1-9]\d{0,3}),(0|[1-9]\d{0,3}),(0|[1-9]\d{0,3}),(0|[1-9]\d{0,3})$/;
+
+/** Whether a region's text is meant as a rectangle (it starts with `rect:`). */
+export const isRectText = (text) => /^\s*rect:/i.test(String(text ?? ""));
+
+/** A rectangle's text as the spec writes it, read: [tx1, ty1, tx2, ty2], or null when it is not one
+    (no spaces, no leading zeros, each 0 to 1023, tx1 ≤ tx2 and ty1 ≤ ty2). */
+export function parseRect(text) {
+  const m = RECT.exec(String(text ?? ""));
+  if (!m) return null;
+  const [x1, y1, x2, y2] = m.slice(1).map(Number);
+  if ([x1, y1, x2, y2].some((v) => v >= MAP_TILES) || x1 > x2 || y1 > y2) return null;
+  return [x1, y1, x2, y2];
+}
+
+/** The text of the rectangle with corners (ax, ay) and (bx, by), in either order, both included. */
+export function rectText(ax, ay, bx, by) {
+  const c = (v) => Math.min(MAP_TILES - 1, Math.max(0, Math.round(v)));
+  const [x1, x2] = [c(ax), c(bx)].sort((a, b) => a - b);
+  const [y1, y2] = [c(ay), c(by)].sort((a, b) => a - b);
+  return `rect:${x1},${y1},${x2},${y2}`;
+}
+
+/** A rectangle in words: its corners and size. */
+export function rectWords([x1, y1, x2, y2]) {
+  return `tiles ${x1}, ${y1} to ${x2}, ${y2} (${x2 - x1 + 1} × ${y2 - y1 + 1})`;
+}
+
+/** The tile under a pointer event on a canvas showing the whole map, clamped to the map. */
+export function tileOf(canvas, ev) {
+  if (!canvas || !canvas.getBoundingClientRect || !ev) return null;
+  const r = canvas.getBoundingClientRect();
+  if (!r || !r.width || !r.height) return null;
+  const at = (v, lo, size) => Math.min(MAP_TILES - 1, Math.max(0, Math.floor(((v - lo) / size) * MAP_TILES)));
+  return [at(ev.clientX, r.left, r.width), at(ev.clientY, r.top, r.height)];
+}
+
+/** A path's length in tiles, centre to centre. */
+export function pathLength(path) {
+  let n = 0;
+  for (let i = 1; i < (Array.isArray(path) ? path.length : 0); i++) {
+    n += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+  }
+  return n;
+}
+
+/** The tiles a straight line from tile a to tile b passes through, ends included. */
+export function lineTiles([ax, ay], [bx, by]) {
+  const out = [];
+  let x = ax, y = ay;
+  const dx = Math.abs(bx - ax), dy = -Math.abs(by - ay);
+  const sx = ax < bx ? 1 : -1, sy = ay < by ? 1 : -1;
+  let err = dx + dy;
+  for (;;) {
+    out.push([x, y]);
+    if (x === bx && y === by) return out;
+    const e2 = 2 * err;
+    if (e2 >= dy) { err += dy; x += sx; }
+    if (e2 <= dx) { err += dx; y += sy; }
+  }
+}
+
+/** The wall tiles of a map's packed tile entries, as a Set of y * 1024 + x. */
+export function wallSet(tiles) {
+  const out = new Set();
+  for (const v of tiles || []) if (tileKind(v >>> 24) === "wall") out.add(((v >>> 12) & 0xfff) * MAP_TILES + (v & 0xfff));
+  return out;
+}
+
+/** The wall tiles under a path's straight legs, each once, in order along the path. */
+export function pathWalls(path, walls) {
+  const hit = [], seen = new Set();
+  if (!Array.isArray(path) || !walls || !walls.size) return hit;
+  for (let i = 0; i < path.length; i++) {
+    const leg = i ? lineTiles(path[i - 1], path[i]) : [path[0]];
+    for (const [x, y] of leg) {
+      const t = y * MAP_TILES + x;
+      if (walls.has(t) && !seen.has(t)) { seen.add(t); hit.push([x, y]); }
+    }
+  }
+  return hit;
+}
+
+/** A path in words: its points and length, and the walls under it when the map is known. */
+export function pathWords(path, walls = null) {
+  if (!Array.isArray(path) || !path.length) return "";
+  const n = path.length;
+  const len = Math.round(pathLength(path));
+  let s = `${n} ${n === 1 ? "point" : "points"}, ${len} ${len === 1 ? "tile" : "tiles"} long.`;
+  if (walls) {
+    const w = pathWalls(path, walls);
+    if (w.length) s += ` It crosses ${w.length} wall ${w.length === 1 ? "tile" : "tiles"}, first at ${w[0][0]}, ${w[0][1]}: ships can't fly through.`;
+  }
+  return s;
+}
+
+/** The name of the map region at tile (x, y), or "". */
+export function regionAt(m, x, y) {
+  const t = y * MAP_TILES + x;
+  const hit = m && Array.isArray(m.regions) ? m.regions.find((r) => r.tiles && r.tiles.has(t)) : null;
+  return hit ? hit.name : "";
+}
+
+/** Base64 to bytes, or null. */
+export function fromB64(b64) {
+  if (typeof b64 !== "string") return null;
+  try {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** A map from a .lvl's bytes: { tiles, regions, walls }, or null when they are not a map. */
+export function mapOf(raw) {
+  const lvl = raw && decodeLvl(raw);
+  if (!lvl) return null;
+  let regions = [];
+  try { regions = Elvl.regions(raw); } catch { regions = []; }
+  return { tiles: lvl.tiles, regions, walls: wallSet(lvl.tiles) };
+}
+
+/** Reads arena `arena`'s map with get_map: { map, r } where map is null when it could not be read
+    and r is the op's answer (for its refusal). `ask(op, args)` asks the zone. */
+export async function readMap(ask, arena) {
+  const r = await ask("get_map", { arena });
+  if (!r) return { map: null, r: null };
+  const raw = r.ok && r.data && r.data.ok && r.data.ok.map ? fromB64(r.data.ok.map.data) : null;
+  return { map: mapOf(raw), r };
+}
+
+/* ------------------------------------------------------------ drawing */
+
+function dot(g, x, y, colour, size) {
+  g.fillStyle = colour;
+  g.fillRect(x - size / 2 + 0.5, y - size / 2 + 0.5, size, size);
+}
+
+/** Draws map `m` and the settings on it. `fields` are the settings shown, `values` their read
+    values; `active` the key of the field being placed; `drag` a rectangle being dragged
+    ([x1, y1, x2, y2]) or null. False when the canvas cannot draw. */
+export function drawPlacement(canvas, m, fields, values, { active = "", drag = null } = {}) {
+  if (!m || !drawLvl(canvas, m.tiles)) return false;
+  const g = canvas.getContext && canvas.getContext("2d");
+  if (!g) return false;
+  const chosen = new Set();
+  const rects = [];
+  for (const s of fields) {
+    const v = values[s.key];
+    if (s.type === "region" && Array.isArray(v)) rects.push({ r: v, hot: active === s.key, label: s.label || s.key });
+    else if (s.type === "region" && v) chosen.add(v);
+    if (s.type === "regions" && Array.isArray(v)) v.forEach((n) => chosen.add(n));
+    if (s.type === "staged_regions" && Array.isArray(v)) v.flat().forEach((n) => chosen.add(n));
+  }
+  for (const r of m.regions || []) {
+    g.fillStyle = chosen.has(r.name) ? "rgba(80, 220, 230, .55)" : "rgba(80, 220, 230, .14)";
+    for (const t of r.tiles) g.fillRect(t % MAP_TILES, Math.floor(t / MAP_TILES), 1, 1);
+  }
+  const box = ([x1, y1, x2, y2], fill, stroke) => {
+    g.fillStyle = fill;
+    g.fillRect(x1, y1, x2 - x1 + 1, y2 - y1 + 1);
+    g.strokeStyle = stroke;
+    g.lineWidth = 2;
+    if (g.strokeRect) g.strokeRect(x1, y1, x2 - x1 + 1, y2 - y1 + 1);
+  };
+  for (const { r, hot } of rects) box(r, "rgba(80, 220, 230, .45)", hot ? "#ffd24a" : "#f0f3f8");
+  if (drag) box(drag, "rgba(255, 210, 74, .30)", "#ffd24a");
+  for (const s of fields) {
+    const v = values[s.key];
+    const hot = active === s.key;
+    if (s.type === "point" && Array.isArray(v)) dot(g, v[0], v[1], hot ? "#ffd24a" : "#f0f3f8", 7);
+    if (s.type === "path" && Array.isArray(v)) {
+      g.strokeStyle = hot ? "#ffd24a" : "#f0f3f8";
+      g.lineWidth = 3;
+      g.beginPath();
+      v.forEach(([x, y], i) => (i ? g.lineTo(x + 0.5, y + 0.5) : g.moveTo(x + 0.5, y + 0.5)));
+      g.stroke();
+      v.forEach(([x, y]) => dot(g, x, y, g.strokeStyle, 6));
+      for (const [x, y] of pathWalls(v, m.walls)) dot(g, x, y, "#ff4d4d", 5);
+    }
+    if (s.type === "stops" && Array.isArray(v) && Array.isArray(values[s.path])) {
+      for (const i of v) { const p = values[s.path][i]; if (p) dot(g, p[0], p[1], "#ff8a3d", 12); }
+    }
+  }
+  return true;
+}
+
+/* ------------------------------------------------------------ pointer */
+
+/** Listens on `canvas` for placing: a click on a tile calls `onTile(x, y)`; a press and release on
+    different tiles, when `canDrag()` says the field takes a rectangle, calls `onRect(text)` with
+    the rectangle's text instead. While dragging, `onDrag([x1, y1, x2, y2] | null)` is called so the
+    form can draw it. */
+export function listenForPlacing(canvas, { onTile, onRect = () => {}, onDrag = () => {}, canDrag = () => false }) {
+  let start = null;
+  const box = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+  canvas.addEventListener("pointerdown", (ev) => {
+    start = canDrag() ? tileOf(canvas, ev) : null;
+    if (start && canvas.setPointerCapture && ev.pointerId !== undefined) canvas.setPointerCapture(ev.pointerId);
+  });
+  canvas.addEventListener("pointermove", (ev) => {
+    if (!start) return;
+    const at = tileOf(canvas, ev);
+    if (at) onDrag(box(start, at));
+  });
+  canvas.addEventListener("click", (ev) => {
+    const at = tileOf(canvas, ev);
+    const from = start;
+    start = null;
+    if (!at) return;
+    if (from && (from[0] !== at[0] || from[1] !== at[1])) {
+      onDrag(null);
+      onRect(rectText(from[0], from[1], at[0], at[1]));
+      return;
+    }
+    onDrag(null);
+    onTile(at[0], at[1]);
+  });
+}
