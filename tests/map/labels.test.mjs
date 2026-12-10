@@ -1,0 +1,183 @@
+// Game labels in the map editor (website#117): labels as eLVL regions, spawn settings, classic flag
+// tiles, and the regions a mode's `region` setting picks on My zones (map-place.js).
+// node --test tests/map/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as L from "../../static/map/labels.js";
+import { Elvl } from "../../static/map/elvl.js";
+import { Lvl } from "../../static/map/lvl.js";
+import { splitAllowed, sendSpawns, sendWords, myArenas } from "../../static/map/arena-send.js";
+import { mapOf, regionAt, clickText } from "../../static/map-place.js";
+
+// a tiny 8-bit BMP (the header is what LvlFile reads), standing in for Continuum's classic tiles.bm2
+function bmpStub() {
+  const b = new Uint8Array(54 + 1024 + 4); b[0] = 0x42; b[1] = 0x4d;
+  new DataView(b.buffer).setUint32(2, b.length, true); new DataView(b.buffer).setUint32(10, 54 + 1024, true);
+  return b;
+}
+const N = 1024;
+const someLabels = () => {
+  const ls = [];
+  const add = (kind, x, y, patch = {}) => { ls.push({ ...L.create(kind, x, y, ls), ...patch }); };
+  add("spawn", 100, 200, { r: 5 });
+  add("spawn", 900, 200);
+  add("flagspawn", 512, 512);
+  add("ballspawn", 400, 400);
+  add("ballspawn", 600, 400, { r: 4 });
+  add("base", 80, 180, { w: 40, h: 30 });
+  add("flagspot", 95, 190);
+  add("area", 500, 500, { w: 10, h: 10, noAntiwarp: true });
+  return ls;
+};
+
+test("new labels: names, teams and numbers follow those already there", () => {
+  const ls = someLabels();
+  assert.deepEqual(ls.map((l) => l.name), ["Red spawn", "Blue spawn", "Flag spawn area", "Ball 1", "Ball 2", "Red base", "Flag 1", "Area 1"]);
+  assert.deepEqual(ls.filter((l) => l.kind === "spawn").map((l) => l.team), [0, 1]);
+  assert.equal(L.create("spawn", 1, 1, [{ kind: "spawn", team: 1 }]).team, 0, "the first free team");
+  assert.equal(L.create("area", 1, 1).noWeapons, true, "an area starts as no weapons");
+  assert.deepEqual(L.KINDS.map((k) => k.id), ["spawn", "flagspawn", "ballspawn", "base", "flagspot", "area"]);
+});
+
+test("labels round trip through a map's eLVL regions, with an unrelated region kept as it was", () => {
+  const foreign = { name: "Center", tiles: Elvl.rect(10, 10, 3, 3), noWeapons: true, base: false, noAntiwarp: false, noFlagDrops: false };
+  const start = Elvl.withRegions(null, [foreign], { bmp: bmpStub() });
+  const opened = L.fromRegions(Elvl.regions(start));
+  assert.deepEqual(opened.map((l) => [l.kind, l.name, l.x, l.y, l.w, l.h, l.noWeapons]), [["foreign", "Center", 10, 10, 3, 3, true]]);
+  const all = [...opened, ...someLabels()];
+  const saved = L.prefixWith(start, all, null);
+  const regs = Elvl.regions(saved);
+  assert.equal(regs.length, 9);
+  assert.equal(regs[0].raw.length, Elvl.regions(start)[0].raw.length, "the other editor's region is written back unchanged");
+  const base = regs.find((r) => r.name === "Red base");
+  assert.equal(base.base, true, "a base is an eLVL base region");
+  assert.equal(base.tiles.size, 40 * 30);
+  const area = regs.find((r) => r.name === "Area 1");
+  assert.deepEqual([area.noWeapons, area.noAntiwarp, area.noFlagDrops], [true, true, false]);
+  assert.deepEqual(regs.find((r) => r.name === "Red spawn").meta, { v: 1, kind: "spawn", team: 0, x: 100, y: 200, r: 5 });
+  // and back: the same labels
+  const back = L.fromRegions(regs);
+  assert.deepEqual(back.slice(1).map(({ kind, name, x, y, r, w, h, team }) => ({ kind, name, x, y, r, w, h, team })),
+    all.slice(1).map(({ kind, name, x, y, r, w, h, team }) => ({ kind, name, x, y, r, w, h, team })));
+  // a whole .lvl with the labels opens with them
+  const grid = new Uint8Array(N * N); grid[5] = 1;
+  const parsed = Lvl.parse(Lvl.serialize(grid, saved));
+  assert.equal(L.fromRegions(Elvl.regions(parsed.prefix)).length, 9);
+});
+
+test("names stay apart for the zone, which keys regions without regard to case", () => {
+  const ls = [L.create("area", 1, 1), { ...L.create("area", 5, 5), name: "AREA 1" }];
+  assert.deepEqual(L.toRegions(ls).map((r) => r.name), ["Area 1", "AREA 1 2"]);
+});
+
+test("a classic map (no tileset) takes the classic tiles to keep its labels on; with none to add it stays as it was", () => {
+  const labels = [L.create("base", 10, 10)];
+  assert.throws(() => L.prefixWith(null, labels, null), /no tileset/);
+  const p = L.prefixWith(null, labels, bmpStub());
+  assert.ok(p && p.length > 0);
+  assert.equal(L.prefixWith(null, [], null), null, "no labels and no regions: nothing added");
+});
+
+test("a labelled base is a region a mode's `region` setting can pick on My zones", () => {
+  const grid = new Uint8Array(N * N); grid[0] = 1;
+  const labels = [{ ...L.create("base", 80, 180), w: 20, h: 10 }, { ...L.create("base", 900, 180, [{ kind: "base" }]), w: 20, h: 10 }];
+  const bytes = Lvl.serialize(grid, L.prefixWith(null, labels, bmpStub()));
+  const m = mapOf(bytes);
+  assert.ok(m, "map-place reads the map");
+  assert.equal(regionAt(m, 85, 185), "Red base");
+  assert.equal(regionAt(m, 905, 185), "Blue base");
+  assert.equal(regionAt(m, 500, 500), "");
+  assert.equal(clickText({ type: "region" }, "", 85, 185, { regionAt: (x, y) => regionAt(m, x, y) }), "Red base");
+});
+
+test("spawn labels as arena settings: teams, the flag spawn, balls numbered in order", () => {
+  const s = L.spawnSettings(someLabels());
+  assert.deepEqual(s, {
+    "Spawn:Team0-X": "100", "Spawn:Team0-Y": "200", "Spawn:Team0-Radius": "5",
+    "Spawn:Team1-X": "900", "Spawn:Team1-Y": "200", "Spawn:Team1-Radius": "3",
+    "Flag:SpawnX": "512", "Flag:SpawnY": "512", "Flag:SpawnRadius": "10",
+    "Soccer:SpawnX": "400", "Soccer:SpawnY": "400", "Soccer:SpawnRadius": "2",
+    "Soccer:SpawnX1": "600", "Soccer:SpawnY1": "400", "Soccer:SpawnRadius1": "4",
+  });
+  assert.deepEqual(L.spawnSettings([L.create("base", 1, 1)]), {}, "bases are regions, not settings");
+});
+
+test("classic flag tiles: counted, and made into flag spots once", () => {
+  const grid = new Uint8Array(N * N);
+  grid[300 * N + 100] = L.FLAG_TILE; grid[300 * N + 900] = L.FLAG_TILE; grid[5] = L.GOAL_TILE;
+  assert.deepEqual(L.flagTiles(grid), [[100, 300], [900, 300]]);
+  const first = L.flagSpotsFromTiles([], grid);
+  assert.deepEqual(first.map((l) => [l.kind, l.name, l.x, l.y]), [["flagspot", "Flag 1", 100, 300], ["flagspot", "Flag 2", 900, 300]]);
+  assert.deepEqual(L.flagSpotsFromTiles(first, grid), [], "a flag tile with a spot on it is not marked again");
+  assert.deepEqual(L.flagSpotsFromTiles([first[0]], grid).map((l) => [l.name, l.x]), [["Flag 2", 900]]);
+});
+
+test("hit: the topmost label under a tile", () => {
+  const ls = someLabels();
+  assert.equal(ls[L.hit(ls, 95, 190)].name, "Flag 1", "the flag spot sits on top of the base");
+  assert.equal(ls[L.hit(ls, 115, 205)].name, "Red base");
+  assert.equal(ls[L.hit(ls, 102, 203)].name, "Red base", "drawn after the spawn, so on top of it");
+  assert.equal(L.hit(ls, 0, 0), -1);
+});
+
+/* ------------------------------------------------------------ spawns to an arena */
+
+const ALLOWED = [{ section: "Spawn", key: "Team0-X" }, { section: "Spawn", key: "Team0-Y" }, { section: "spawn", key: "team0-radius" }];
+
+test("only the settings the arena lets its owner set are sent; the rest are skipped", () => {
+  const { changes, skipped } = splitAllowed({ "Spawn:Team0-X": "1", "Spawn:Team0-Y": "2", "Spawn:Team0-Radius": "3", "Flag:SpawnX": "4" }, ALLOWED);
+  assert.deepEqual(changes, [{ section: "Spawn", key: "Team0-X", value: "1" }, { section: "Spawn", key: "Team0-Y", value: "2" },
+    { section: "spawn", key: "team0-radius", value: "3" }], "as the zone spells them");
+  assert.deepEqual(skipped, ["Flag:SpawnX"]);
+  assert.deepEqual(splitAllowed({ "Flag:SpawnX": "4" }, null), { changes: [], skipped: ["Flag:SpawnX"] });
+});
+
+function zoneFetch(answers) {
+  const calls = [];
+  const f = async (path, init) => {
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.push({ path, body });
+    const [status, data] = answers(path, body) || [404, { error: { code: "not_found", message: "" } }];
+    return { ok: status < 300, status, headers: { get: () => null }, json: async () => data };
+  };
+  f.calls = calls;
+  return f;
+}
+
+test("sendSpawns: reads what the arena allows, then sets those in one change", async () => {
+  const f = zoneFetch((path, b) => (path === "/api/me/zones/z1/ops" ? ({
+    arena_content: [200, { ok: { arena: "duel", settings: ALLOWED } }],
+    set_arena_settings: [200, { ok: {} }],
+  })[b.op] : null));
+  const r = await sendSpawns(f, "z1", "duel", { "Spawn:Team0-X": "1", "Flag:SpawnX": "4" });
+  assert.deepEqual([r.set, r.skipped, r.error], [1, ["Flag:SpawnX"], null]);
+  assert.deepEqual(f.calls.map((c) => c.body.op), ["arena_content", "set_arena_settings"]);
+  assert.deepEqual(f.calls[1].body.args, { name: "duel", changes: [{ section: "Spawn", key: "Team0-X", value: "1" }] });
+  assert.equal(sendWords("duel", r), "Set 1 spawn setting in duel. Skipped, as the zone doesn't let owners set them: Flag:SpawnX.");
+  const none = await sendSpawns(f, "z1", "duel", { "Flag:SpawnX": "4" });
+  assert.equal(none.set, 0);
+  assert.equal(f.calls.filter((c) => c.body.op === "set_arena_settings").length, 1, "nothing allowed: nothing sent");
+  const refused = zoneFetch(() => [409, { error: { code: "zone_error", message: "" } }]);
+  const bad = await sendSpawns(refused, "z1", "duel", { "Spawn:Team0-X": "1" });
+  assert.ok(bad.error);
+  assert.match(sendWords("duel", bad, () => "No."), /^Spawn settings not set in duel: No\.$/);
+});
+
+test("myArenas: open arenas in zones that can answer, named by the zone", async () => {
+  const f = zoneFetch((path, b) => {
+    if (path === "/api/me/zones") return [200, { zones: [
+      { zone_id: "z1", online: true, bindings: [{ name: "Nova" }] },
+      { zone_id: "z2", online: false, bindings: [{ name: "Nova" }] },
+      { zone_id: "z3", online: true, bindings: [] },
+    ] }];
+    if (path === "/api/me/zones/z1/ops") return ({
+      zone_info: [200, { ok: { name: "Wormhole" } }],
+      list_my_arenas: [200, { ok: { arenas: [{ name: "duel", state: "active" }, { name: "wait", state: "requested" }] } }],
+    })[b.op];
+    return null;
+  });
+  assert.deepEqual(await myArenas(f), { arenas: [{ zoneId: "z1", zone: "Wormhole", arena: "duel" }] });
+  assert.ok(!f.calls.some((c) => c.path.includes("/z2/") || c.path.includes("/z3/")), "offline or unbound zones are not asked");
+  const out = await myArenas(zoneFetch(() => [401, { error: { code: "not_signed_in", message: "" } }]));
+  assert.equal(out.error.code, "not_signed_in");
+});
