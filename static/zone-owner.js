@@ -7,6 +7,7 @@
    set_arena_settings, set_arena_map, add_arena_file, remove_arena_file and set_arena_pack change
    it. A file is first uploaded to the site (uploads.js), then the zone is asked to fetch it by its
    address and hash. The zone decides each one and checks each file again.
+   A co-moderator (zone-link 0.10.0) gets the settings editor only: they upload nothing.
    Text from a zone (setting names and values, file names) is only ever set as textContent. */
 
 import { upload, listUploads, uploadWords, SITE_MAX } from "./uploads.js";
@@ -25,6 +26,15 @@ export function ownerKinds(policy) {
   const list = policy && Array.isArray(policy.owner_writes) ? policy.owner_writes : [];
   return new Set(list.filter((k) => KINDS.includes(k)));
 }
+
+/** The kinds of owner write a co-moderator may use (spec zone-link "Co-moderators"): of those the
+    zone allows, only settings, since a co-moderator uploads nothing. */
+export function comodKinds(policy) {
+  return new Set([...ownerKinds(policy)].filter((k) => k === "settings"));
+}
+
+/** The note for a co-moderator whose zone allows no settings changes from the site. */
+export const COMOD_OFF_NOTE = "This zone's operator has not turned on settings changes from the site, so this arena's settings are changed in the zone itself.";
 
 /** The zone's owner limits, with the spec's defaults for any it left out. */
 export function ownerLimits(policy) {
@@ -149,10 +159,10 @@ export const OFF_NOTE = "This zone's operator has not turned on changes from the
 /* ------------------------------------------------------------ the editors */
 
 /** Fills `box` with the editors for arena `name`. `ctx`: { el, say, ask, zoneMessage, left,
-    policy, fetchImpl, zid, onChanged }. */
+    policy, fetchImpl, zid, onChanged, comod }; with `comod`, those a co-moderator may use. */
 export async function showOwnerEditors(name, box, ctx) {
   const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid } = ctx;
-  const kinds = ownerKinds(policy);
+  const kinds = ctx.comod ? comodKinds(policy) : ownerKinds(policy);
   const limits = ownerLimits(policy);
   const refused = (r) => ownerRefusal(r, zoneMessage);
   let uid = 0;
@@ -198,7 +208,7 @@ export async function showOwnerEditors(name, box, ctx) {
   head.setAttribute("tabindex", "-1");
   box.append(head);
   if (!kinds.size) {
-    box.append(el("p", "hint ow-off", OFF_NOTE));
+    box.append(el("p", "hint ow-off", ctx.comod ? COMOD_OFF_NOTE : OFF_NOTE));
     return;
   }
   const loading = el("p", "hint", "Reading the arena…");

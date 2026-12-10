@@ -8,9 +8,12 @@
    decides each one, staff included: the page cannot know who the zone's staff are, so it offers the
    staff tools to anyone and says so plainly when the zone refuses.
    Text from a zone (arena and player names, pitches, reasons) is only ever set as textContent.
-   An owner changes an open arena of theirs with the editors in zone-owner.js. */
+   An owner changes an open arena of theirs with the editors in zone-owner.js.
+   Since zone-link 0.10.0 an owner names co-moderators (add_arena_comod, remove_arena_comod), and
+   a co-moderator sees the arenas they help with under "Helping" (list_my_arenas's `helping`),
+   with the editors a co-moderator may use and a way to step down. */
 
-import { showOwnerEditors, ownerKinds, OFF_NOTE } from "./zone-owner.js";
+import { showOwnerEditors, ownerKinds, comodKinds, OFF_NOTE } from "./zone-owner.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -93,6 +96,16 @@ export function eventWords(e) {
     // A change of any kind, known or not (zone-link 0.6.0 keeps `what` open), said generically.
     case "changed":
       if (e.change && e.change.what === "bots") return `${who} changed the bots in ${e.arena}`;
+      // A co-moderator named or removed (zone-link 0.10.0); one who removed themselves stepped down.
+      if (e.change && e.change.what === "comods") {
+        const { added, removed } = e.change;
+        if (typeof added === "string") return `${who} named ${added} a co-moderator of ${e.arena}`;
+        if (typeof removed === "string") {
+          return e.by === removed
+            ? `${removed} stepped down as a co-moderator of ${e.arena}`
+            : `${who} removed ${removed} as a co-moderator of ${e.arena}`;
+        }
+      }
       return e.by ? `${e.by} changed ${e.arena}` : `${e.arena} changed`;
     default: return `${e.arena} changed`;
   }
@@ -186,6 +199,73 @@ export function refusalWords(r, zoneMessage) {
     case "not_found": return "The zone has no such arena.";
     case "bad_request": return "The zone did not accept that. Check the name, pitch and template.";
     default: return zoneMessage(r);
+  }
+}
+
+/* ------------------------------------------------------- co-moderators */
+
+/** CoModsMax's default, for a zone that does not say (spec zone-link "Policy"). */
+export const COMODS_DEFAULT = 5;
+/** The longest player name, in characters (spec zone-link, a player name). */
+export const PLAYER_MAX = 24;
+
+/** Whether the zone takes co-moderators through the link: its zone_info lists both ops. */
+export function zoneHasComods(info) {
+  const ops = info && Array.isArray(info.ops) ? info.ops : [];
+  return ops.includes("add_arena_comod") && ops.includes("remove_arena_comod");
+}
+
+/** The most co-moderators one arena may have here (zone_info `arenas.comods_max`). */
+export function comodsMax(policy) {
+  const v = policy ? policy.comods_max : undefined;
+  return Number.isInteger(v) && v >= 0 ? v : COMODS_DEFAULT;
+}
+
+/** An arena record's co-moderators: lower-case names, [] when it has none. */
+export function comodsOf(rec) {
+  return rec && Array.isArray(rec.comods) ? rec.comods.filter((n) => typeof n === "string") : [];
+}
+
+/** What is wrong with a player name typed for a co-moderator, or "" when the zone may take it.
+    The zone checks again that it knows the player. */
+export function playerProblem(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return "Give the player's name.";
+  if ([...s].length > PLAYER_MAX) return `At most ${PLAYER_MAX} characters; this is ${[...s].length}.`;
+  if (CONTROL.test(s)) return "Use one line, with no special characters.";
+  return "";
+}
+
+/** Which of the account's players in this zone helps with `rec`: the bound name whose lower case
+    the record lists as a co-moderator, or "" when none does. */
+export function myComodName(rec, bindings) {
+  const comods = comodsOf(rec);
+  for (const b of Array.isArray(bindings) ? bindings : []) {
+    if (b && typeof b.name === "string" && comods.includes(b.name.trim().toLowerCase())) return b.name.trim();
+  }
+  return "";
+}
+
+/** What a co-moderator may do, for the owner and in Helping. */
+export const COMOD_NOTE = "A co-moderator may change the arena's settings, its features' settings and its bots, as its owner may. They upload nothing, and can step down at any time.";
+
+/** The sentence for a refused co-moderator op, with the arena's limit when the zone gave one. */
+export function comodRefusal(r, zoneMessage, max) {
+  const zcode = r && r.error && r.error.code === "zone_error" && r.data && r.data.error ? r.data.error.zone_code : "";
+  const detail = (r && r.data && r.data.error && r.data.error.detail) || {};
+  switch (zcode) {
+    case "not_comod": return "That player is not a co-moderator of this arena. The lists here have been brought up to date.";
+    case "limit_reached":
+      if (detail.limit === "comods") {
+        return Number.isInteger(max)
+          ? `This arena has as many co-moderators as the zone allows: ${max}. Remove one to name another.`
+          : "This arena has as many co-moderators as the zone allows. Remove one to name another.";
+      }
+      if (detail.limit === "per_minute") return "This arena has had as many changes as the zone takes in a minute. Try again in a minute.";
+      return refusalWords(r, zoneMessage);
+    case "wrong_state": return "That player already owns this arena or helps with it, or the arena is not open. The lists here have been brought up to date.";
+    case "forbidden": return "Only the arena's owner can name or remove its co-moderators.";
+    default: return refusalWords(r, zoneMessage);
   }
 }
 
@@ -328,14 +408,31 @@ export async function showArenas(z, body, ctx) {
   const mineMsg = status("alert");
   const editBar = el("div", "acts ow-bar");
   const editBox = el("div", "ow-editors");
-  mine.append(mineBody, mineMsg, editBar, editBox);
+  // Co-moderators of the owner's open arenas (zone-link 0.10.0).
+  const comodsOn = !!(info && info.ok && info.data && zoneHasComods(info.data.ok));
+  const maxComods = comodsMax(policy);
+  const comodBox = el("div", "ar-comods");
+  const comodMsg = status("alert");
+  mine.append(mineBody, mineMsg, editBar, editBox, comodBox, comodMsg);
   body.append(mine);
   let editing = "";
-  const openEditors = async (arena) => {
+  const openEditors = async (arena, comod = false) => {
     editing = arena;
-    await showOwnerEditors(arena, editBox, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid });
-    editBox.querySelector("h3")?.focus?.();
+    const box = comod ? helpBox : editBox;
+    (comod ? editBox : helpBox).replaceChildren();
+    await showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, comod });
+    box.querySelector("h3")?.focus?.();
   };
+
+  // --- arenas the player helps with as a co-moderator; shown when there are any
+  const help = section("Helping");
+  help.append(el("p", "hint", `Arenas whose owners named you a co-moderator. ${COMOD_NOTE}`));
+  const helpBody = el("div");
+  const helpMsg = status("alert");
+  const helpBox = el("div", "ow-editors");
+  help.append(helpBody, helpMsg, helpBox);
+  help.hidden = true;
+  body.append(help);
 
   // --- staff
   const staff = section("For the zone's staff");
@@ -429,7 +526,7 @@ export async function showArenas(z, body, ctx) {
       r.append(el("td", "ar-arena", rec.name), el("td", "ar-owner", rec.owner), el("td", "", rec.state ? stateWords(rec.state) : "Not known yet"), about);
       if (withActions) {
         const cell = el("td", "ar-acts");
-        for (const a of withActions(rec)) cell.append(actionButton(a, rec.name, msg, cell));
+        for (const a of withActions(rec)) cell.append(typeof a === "string" ? actionButton(a, rec.name, msg, cell) : a);
         r.append(cell);
       }
       tbody.append(r);
@@ -486,6 +583,136 @@ export async function showArenas(z, body, ctx) {
     logBody.replaceChildren(...parts);
   }
 
+  /** The owner's co-moderators, for each of their open arenas. */
+  function renderComods(open) {
+    comodBox.replaceChildren();
+    if (!comodsOn || !open.length) return;
+    comodBox.append(el("h3", "h3", "Co-moderators"));
+    if (maxComods === 0) {
+      comodBox.append(el("p", "hint", "This zone's operator lets owners name no co-moderators."));
+      return;
+    }
+    comodBox.append(el("p", "hint", COMOD_NOTE));
+    for (const rec of open) comodBox.append(comodPart(rec));
+  }
+
+  /** One open arena's co-moderators: each with Remove, and a form to name another. */
+  function comodPart(rec) {
+    const part = el("div", "ar-comod");
+    part.setAttribute("role", "group");
+    const h = el("h4", "h3", rec.name);
+    h.id = id("ar-ch");
+    part.setAttribute("aria-labelledby", h.id);
+    part.append(h);
+    const names = comodsOf(rec);
+    if (names.length) {
+      const ul = el("ul", "ar-comod-list");
+      for (const n of names) {
+        const li = el("li");
+        const rm = button("Remove");
+        rm.setAttribute("aria-label", `Remove ${n} from ${rec.name}`);
+        rm.addEventListener("click", () => comodOp("remove_arena_comod", rec.name, n, rm,
+          `${n} is no longer a co-moderator of ${rec.name}.`));
+        li.append(el("span", "ar-comod-name", n), rm);
+        ul.append(li);
+      }
+      part.append(ul);
+    } else {
+      part.append(el("p", "hint", "None yet."));
+    }
+    const form = el("form", "ar-form ar-comod-add");
+    form.setAttribute("novalidate", "");
+    const i = input();
+    i.setAttribute("maxlength", String(PLAYER_MAX));
+    i.setAttribute("spellcheck", "false");
+    const full = names.length >= maxComods;
+    const hintText = full
+      ? `${rec.name} has as many co-moderators as the zone allows: ${maxComods}. Remove one to name another.`
+      : `The player's name, as the zone knows it. They have to have logged in to the zone. ${names.length} of ${maxComods} named.`;
+    const f = field("Add a co-moderator", i, hintText);
+    const go = button("Add", "btn btn-secondary btn-sm");
+    go.type = "submit";
+    go.setAttribute("aria-label", `Add a co-moderator to ${rec.name}`);
+    if (full) { i.disabled = true; go.disabled = true; }
+    const acts = el("div", "acts");
+    acts.append(go);
+    form.append(f.wrap, acts);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const p = playerProblem(i.value);
+      if (p) { f.hint.textContent = p; f.hint.dataset.kind = "err"; i.setAttribute("aria-invalid", "true"); return; }
+      const who = i.value.trim();
+      await comodOp("add_arena_comod", rec.name, who, go, `${who} is now a co-moderator of ${rec.name}.`);
+    });
+    part.append(form);
+    return part;
+  }
+
+  /** The arenas the player helps with: Change (with a co-moderator's editors) and Step down. */
+  function renderHelping(list) {
+    help.hidden = !list.length;
+    if (!list.length) { helpBody.replaceChildren(); return; }
+    const mayEdit = comodKinds(policy).size > 0;
+    helpBody.replaceChildren(recordRows(list, (rec) => {
+      const out = [];
+      if (rec.state === "active" && mayEdit) {
+        const b = button(`Change ${rec.name}`);
+        b.addEventListener("click", () => openEditors(rec.name, true));
+        out.push(b);
+      }
+      if (["active", "suspended", "archived"].includes(rec.state)) out.push(stepDownButton(rec));
+      return out;
+    }, helpMsg));
+    if (!mayEdit && list.some((r) => r.state === "active")) {
+      helpBody.append(el("p", "hint ow-off", "This zone's operator has not turned on settings changes from the site, so these arenas' settings are changed in the zone itself."));
+    }
+  }
+
+  /** Step down from `rec`, after a second click that says what it means. */
+  function stepDownButton(rec) {
+    const wrap = el("span", "ar-step");
+    const b = button("Step down");
+    b.setAttribute("aria-label", `Step down from ${rec.name}`);
+    b.addEventListener("click", () => {
+      if (wrap.querySelector(".ar-ask")) return;
+      const box = el("div", "ar-ask");
+      box.append(el("p", "hint", `Stop helping with ${rec.name}? Only its owner can name you again.`));
+      const yes = button(`Step down from ${rec.name}`, "btn btn-primary btn-sm");
+      const no = button("Cancel", "btn btn-text btn-sm");
+      const row = el("div", "acts");
+      row.append(yes, no);
+      box.append(row);
+      wrap.append(box);
+      yes.focus?.();
+      no.addEventListener("click", () => { box.remove(); b.focus?.(); });
+      yes.addEventListener("click", async () => {
+        const me = myComodName(rec, z.bindings) || ((z.bindings || [])[0] || {}).name || "";
+        await comodOp("remove_arena_comod", rec.name, me, yes, `You no longer help with ${rec.name}.`, helpMsg);
+      });
+    });
+    wrap.append(b);
+    return wrap;
+  }
+
+  /** Asks the zone for a co-moderator op, then brings the lists up to date. */
+  async function comodOp(op, arena, player, b, done, msg = comodMsg) {
+    b.disabled = true;
+    say(msg, "Asking the zone…", "info");
+    const r = await ask(zid, op, { name: arena, player });
+    b.disabled = false;
+    if (!r || left()) return;
+    if (!r.ok) {
+      const zc = r.data && r.data.error ? r.data.error.zone_code : "";
+      if (zc === "not_comod" || zc === "wrong_state") await refresh();
+      say(msg, comodRefusal(r, zoneMessage, maxComods));
+      msg.focus?.();
+      return;
+    }
+    await refresh();
+    say(msg, done, "ok");
+    msg.focus?.();
+  }
+
   async function refresh() {
     const my = await ask(zid, "list_my_arenas");
     if (!my || left()) return;
@@ -509,7 +736,17 @@ export async function showArenas(z, body, ctx) {
           editBar.append(b);
         }
       }
-      if (editing && !open.some((r) => r.name === editing)) { editing = ""; editBox.replaceChildren(); }
+      const helping = (my.data && my.data.ok && Array.isArray(my.data.ok.helping) ? my.data.ok.helping : [])
+        .filter((r) => r && typeof r.name === "string");
+      helping.forEach(notePitch);
+      renderComods(open);
+      renderHelping(helping);
+      const editable = [...open, ...helping.filter((r) => r.state === "active")];
+      if (editing && !editable.some((r) => r.name === editing)) {
+        editing = "";
+        editBox.replaceChildren();
+        helpBox.replaceChildren();
+      }
     }
 
     const log = await readNewEvents();
