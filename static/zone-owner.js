@@ -12,6 +12,7 @@
 
 import { upload, listUploads, uploadWords, SITE_MAX } from "./uploads.js";
 import { showOwnerFeatures } from "./zone-owner-features.js";
+import { settingsEditor } from "./owner-settings.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -20,7 +21,6 @@ export const PACK_MAX = 4 * 1024 * 1024;
 /** The zone link's own defaults for the owner policy, for a zone that sends none. */
 const DEFAULTS = { map_max_bytes: 2097152, files_max: 10, file_max_bytes: 5242880 };
 const KINDS = ["settings", "map", "files", "pack"];
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
 /** The kinds of owner write the zone allows (zone_info's `arenas.owner_writes`), as a Set. */
 export function ownerKinds(policy) {
@@ -48,46 +48,8 @@ export function ownerLimits(policy) {
   };
 }
 
-/** A setting's type in words: "A whole number from 0 to 5000." */
-export function typeWords(type) {
-  if (type && type.type === "int") return `A whole number from ${type.min} to ${type.max}.`;
-  if (type && type.type === "text") return `Text, up to ${type.max} characters.`;
-  return "";
-}
-
-/** What is wrong with a value typed for a setting of `type`, or "" when the zone would take it.
-    An empty box is fine: it takes the arena's own value away, so the default applies. */
-export function valueProblem(type, raw) {
-  const s = String(raw ?? "");
-  if (s === "") return "";
-  if (type && type.type === "int") {
-    if (!/^-?(0|[1-9][0-9]*)$/.test(s) || s === "-0") return "Only a whole number, like 250 or -3: no spaces, + or leading zeros.";
-    const v = Number(s);
-    if (v < type.min || v > type.max) return `From ${type.min} to ${type.max}.`;
-    return "";
-  }
-  if (type && type.type === "text") {
-    if ([...s].length > type.max) return `At most ${type.max} characters; this is ${[...s].length}.`;
-    if (CONTROL.test(s)) return "Use one line, with no special characters.";
-    return "";
-  }
-  return "The zone did not say what this setting takes.";
-}
-
-/** The changes a settings form asks for: those whose box differs from what the arena has, each
-    {section, key, value} with value null for an emptied box. */
-export function settingChanges(settings, typed) {
-  const out = [];
-  for (const s of settings) {
-    const id = `${s.section}:${s.key}`;
-    if (!(id in typed)) continue;
-    const now = s.value ?? "";
-    const v = typed[id];
-    if (v === now) continue;
-    out.push({ section: s.section, key: s.key, value: v === "" ? null : v });
-  }
-  return out;
-}
+// The settings helpers live with the Settings editor (owner-settings.js); kept here for imports.
+export { typeWords, valueProblem, settingChanges } from "./owner-settings.js";
 
 /** The name the zone will keep a file under (spec "Files"): the chosen file's name in lower case,
     with anything other than a-z, 0-9, _ and - made into -, cut to 32 characters, and `ext`. */
@@ -255,66 +217,21 @@ export async function showOwnerEditors(name, box, ctx) {
       for a map published earlier, the site's listing, below). */
   const fileArgs = (file) => (u) => ({ file, url: u.url, sha256: u.sha256, size: u.size });
 
-  // --- settings
+  // --- settings (owner-settings.js: panels, the operator's words, a preview before Apply)
   if (kinds.has("settings")) {
     const sec = part("Settings");
     const list = Array.isArray(content.settings) ? content.settings.filter((s) => s && typeof s.section === "string" && typeof s.key === "string") : [];
     if (!list.length) {
       sec.append(el("p", "hint", "The zone lists no settings that owners may change."));
     } else {
-      sec.append(el("p", "hint", "Leave a box empty to use the arena's default."));
-      const form = el("form", "ow-settings");
-      form.setAttribute("novalidate", "");
-      const boxes = [];
-      for (const s of list) {
-        const wrap = el("div", "field");
-        const i = el("input", "input");
-        i.type = "text";
-        i.setAttribute("autocomplete", "off");
-        i.id = id("ow-s");
-        i.value = s.value ?? "";
-        // No maxlength: it counts UTF-16 units, while the zone (and valueProblem) count characters.
-        const l = el("label", "", `${s.section}:${s.key}`);
-        l.setAttribute("for", i.id);
-        const hint = el("p", "hint", typeWords(s.type));
-        hint.id = id("ow-hint");
-        i.setAttribute("aria-describedby", hint.id);
-        const check = () => {
-          const p = valueProblem(s.type, i.value);
-          hint.textContent = p || typeWords(s.type);
-          hint.dataset.kind = p ? "err" : "";
-          i.setAttribute("aria-invalid", p ? "true" : "false");
-          return p;
-        };
-        i.addEventListener("input", check);
-        wrap.append(l, i, hint);
-        form.append(wrap);
-        boxes.push({ s, i, check });
-      }
-      const save = button("Save settings", "btn btn-primary");
-      save.type = "submit";
-      const msg = status();
-      const acts = el("div", "acts");
-      acts.append(save);
-      form.append(acts, msg);
-      form.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const bad = boxes.find((b) => b.check());
-        if (bad) { say(msg, `${bad.s.section}:${bad.s.key}: ${valueProblem(bad.s.type, bad.i.value)}`); return; }
-        const typed = Object.fromEntries(boxes.map((b) => [`${b.s.section}:${b.s.key}`, b.i.value]));
-        const changes = settingChanges(list, typed);
-        if (!changes.length) { say(msg, "Nothing has changed.", "info"); return; }
-        save.disabled = true;
-        const done = await askZone("set_arena_settings", { name, changes }, msg);
-        save.disabled = false;
-        if (!done) return;
-        for (const c of changes) {
-          const s = list.find((x) => x.section === c.section && x.key === c.key);
-          if (s) s.value = c.value;
-        }
-        say(msg, changes.length === 1 ? "Saved 1 setting." : `Saved ${changes.length} settings.`, "ok");
+      settingsEditor(sec, list, {
+        el, id, button, status, say, name, refused, op: "set_arena_settings",
+        ask: async (op, args) => {
+          const r = await ask(zid, op, args);
+          return !r || left() ? null : r;
+        },
+        onSaved: () => { if (ctx.onChanged) ctx.onChanged(); },
       });
-      sec.append(form);
     }
     box.append(sec);
   }
