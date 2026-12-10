@@ -6,7 +6,7 @@ import { page, router, tick } from "./dom.mjs";
 import { mount } from "../../static/zones.js";
 import {
   cmpVersion, migrateSettings, changelogSince, targetsOf, touchedArenas, configureArgs, changeRows,
-  migrationLines, needsValue, removeArgs, removeLines,
+  migrationLines, needsValue, removeArgs, removeLines, changelogBlocks, afterWords,
 } from "../../static/zone-features.js";
 
 // --- the pure parts
@@ -85,16 +85,40 @@ test("configure: the zone's changes in words, with labels and units", () => {
   ]);
 });
 
-test("update: what happens to the settings, in words, per arena", () => {
+test("update: what happens to the settings, by the new version's labels, per arena", () => {
+  const schema = [{ key: "RoundSecs", type: "int", label: "Round length" }];
   assert.deepEqual(migrationLines({
     zone: { renamed: [["RoundTime", "RoundSecs"]], dropped: ["OldMode"], conflicts: [] },
-    duel: { renamed: [], dropped: [], conflicts: ["roundtime"] },
-  }), [
-    "RoundTime becomes RoundSecs, keeping its value.",
-    "OldMode is dropped: this version no longer has it.",
-    "roundtime in duel is dropped: another spelling of it was kept.",
+    duel: { renamed: [["Path", "Route"]], dropped: [], conflicts: ["roundtime"] },
+  }, schema), [
+    "Round length (was RoundTime) keeps its value.",
+    "The old setting OldMode is dropped: this version no longer has it.",
+    "Route (was Path) keeps its value in duel.",
+    "The old setting roundtime is dropped in duel: another spelling of it was kept.",
   ]);
   assert.deepEqual(migrationLines(undefined), []);
+});
+
+test("update: the changelog as headings, bullets and paragraphs of text", () => {
+  assert.deepEqual(changelogBlocks("## 0.3.0\n\n- Rounds in **seconds** (`RoundSecs`).\n  Still counts down.\n* A [route](https://example.org).\n\nSee <b>notes</b>.\n"), [
+    { kind: "h", text: "0.3.0" },
+    { kind: "li", text: "Rounds in seconds (RoundSecs). Still counts down." },
+    { kind: "li", text: "A route." },
+    { kind: "p", text: "See <b>notes</b>." },
+  ]);
+  assert.deepEqual(changelogBlocks(""), []);
+});
+
+test("update: each setting's value after it, per arena when they differ", () => {
+  const secs = { key: "RoundSecs", type: "int", unit: "seconds", default: 300 };
+  const finish = { key: "Finish", type: "region" };
+  const stops = { key: "Stops", type: "stops", path: "Route" };
+  assert.equal(afterWords(secs, ["duel", "league"], { duel: { RoundSecs: "240" }, league: {} }), "duel: 240 seconds; league: default (300 seconds)");
+  assert.equal(afterWords(secs, ["duel", "league"], { duel: { RoundSecs: "240" }, league: { RoundSecs: "240" } }), "240 seconds in every arena");
+  assert.equal(afterWords(secs, ["duel", "league"], {}), "Default (300 seconds) in every arena");
+  assert.equal(afterWords(secs, ["zone"], { zone: { RoundSecs: "60" } }), "60 seconds");
+  assert.equal(afterWords(finish, ["duel", "pub"], { duel: { Finish: "Gate" } }), "duel: Gate; pub: needs a value");
+  assert.equal(afterWords(stops, ["zone"], {}), "Not set");
 });
 
 test("update: a setting needs a value when it has none and no default, or the new version refuses it", () => {
@@ -318,13 +342,15 @@ test("Update: the changelog, the settings moved, a value it needs, then progress
   await settle();
   let text = body.textContent;
   assert.match(text, /Update Tag run to 0\.3\.0/);
-  assert.match(text, /- Rounds in <b>seconds<\/b>\./, "the changelog is text");
-  assert.doesNotMatch(text, /- Modes\./, "only what is newer than 0.2.0");
-  assert.match(text, /RoundTime in duel becomes RoundSecs, keeping its value\./);
-  assert.match(text, /RoundTime in pub becomes RoundSecs, keeping its value\./);
-  assert.match(text, /Finish lineFinishSet in some arenas/);
-  assert.match(text, /Round lengthRoundSecsSet in some arenas/, "under its new name");
-  assert.match(text, /ModeModeSet in some arenas/);
+  assert.match(text, /0\.3\.0Rounds in <b>seconds<\/b>\./, "the changelog is text: a heading and a bullet");
+  assert.doesNotMatch(text, /##/);
+  assert.doesNotMatch(text, /Modes\./, "only what is newer than 0.2.0");
+  assert.match(text, /Round length \(was RoundTime\) keeps its value in duel\./);
+  assert.match(text, /Round length \(was RoundTime\) keeps its value in pub\./);
+  assert.match(text, /Finish lineFinishduel: Gatepub: needs a value/, "one line per arena");
+  assert.equal(body.querySelectorAll(".fx-afterline").filter((d) => d.textContent.startsWith("pub:")).length, 3);
+  assert.match(text, /Round lengthRoundSecsduel: 240 secondspub: 120 seconds/, "under its new name");
+  assert.match(text, /ModeModeduel: Racepub: default \(Tag\)/);
   assert.match(text, /0\.2\.0 keeps running until 0\.3\.0 has started in every arena\. If anything fails, the zone puts 0\.2\.0 back\./);
   assert.match(text, /Give this setting a value for 0\.3\.0/, "pub has no Finish and it has no default");
   await primary(body, "Update to 0.3.0").click();

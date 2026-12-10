@@ -170,11 +170,14 @@
 .fx-done { margin-top: 4px; font-size: 16px; color: var(--ink); }
 .fx-keeps { margin-top: 16px; max-width: 640px; }
 .fx-changelog {
-  margin-top: 8px; max-width: 720px; max-height: 320px; overflow: auto; padding: 14px 16px;
-  white-space: pre-wrap; overflow-wrap: anywhere;
-  font: 400 13px/1.55 var(--mono); color: #c9d0dc;
+  margin-top: 8px; max-width: 720px; max-height: 360px; overflow: auto; padding: 14px 18px;
+  overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; color: #c9d0dc;
   background: var(--ground); border: 1px solid var(--line); border-radius: var(--r);
 }
+.fx-changelog .fx-sub { margin: 12px 0 4px; }
+.fx-changelog .fx-sub:first-child { margin-top: 0; }
+.fx-changelog p { margin-top: 6px; }
+.fx-changes { display: grid; gap: 4px; padding-left: 18px; list-style: disc; }
 .fx-updating { color: var(--signal); }
 .acct-form label.fopt.fx-checkline { margin-top: 16px; }
 .fx-danger-box .acct-form label.fopt.fx-checkline, .fx-danger-box label.fopt.fx-checkline { margin-top: 10px; }

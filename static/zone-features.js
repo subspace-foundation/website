@@ -675,21 +675,69 @@ export function changeRows(changes, schema) {
   });
 }
 
-/** The lines that say what an update does to each target's settings. `migrated` is the zone's
-    {target: {renamed, dropped, conflicts}}, or the page's own from migrateSettings. */
-export function migrationLines(migrated) {
+/** The lines that say what an update does to each target's settings, by the new version's labels.
+    `migrated` is the zone's {target: {renamed, dropped, conflicts}}, or the page's own from
+    migrateSettings; `schema` the new version's settings. A dropped setting has no label in the new
+    version, so it is named by its old key. */
+export function migrationLines(migrated, schema = []) {
+  const byKey = new Map((Array.isArray(schema) ? schema : []).filter((s) => s && s.key).map((s) => [s.key.toLowerCase(), s]));
+  const label = (k) => { const s = byKey.get(String(k).toLowerCase()); return s && s.label ? s.label : String(k); };
   const lines = [];
   for (const [t, m] of Object.entries(migrated && typeof migrated === "object" ? migrated : {})) {
     if (!m) continue;
     const where = t === "zone" ? "" : ` in ${t}`;
     for (const r of Array.isArray(m.renamed) ? m.renamed : []) {
       const [a, b] = Array.isArray(r) ? r : [r?.from, r?.to];
-      if (a && b) lines.push(`${a}${where} becomes ${b}, keeping its value.`);
+      if (a && b) lines.push(`${label(b)} (was ${a}) keeps its value${where}.`);
     }
-    for (const d of Array.isArray(m.dropped) ? m.dropped : []) lines.push(`${d}${where} is dropped: this version no longer has it.`);
-    for (const c of Array.isArray(m.conflicts) ? m.conflicts : []) lines.push(`${c}${where} is dropped: another spelling of it was kept.`);
+    for (const d of Array.isArray(m.dropped) ? m.dropped : []) lines.push(`The old setting ${d} is dropped${where}: this version no longer has it.`);
+    for (const c of Array.isArray(m.conflicts) ? m.conflicts : []) lines.push(`The old setting ${c} is dropped${where}: another spelling of it was kept.`);
   }
   return lines;
+}
+
+/** A changelog as plain blocks for the page to build as text: [{kind: "h" | "li" | "p", text}].
+    Headings lose their #, bullets their marker, and inline marks (**, `, [text](link)) are taken
+    out; nothing is ever markup. */
+export function changelogBlocks(text) {
+  const inline = (t) => t.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "").trim();
+  const out = [];
+  let para = [];
+  const flush = () => { if (para.length) { out.push({ kind: "p", text: inline(para.join(" ")) }); para = []; } };
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    let m;
+    if (!line) { flush(); continue; }
+    if ((m = /^#{1,6}\s+(.*)$/.exec(line))) { flush(); out.push({ kind: "h", text: inline(m[1]) }); continue; }
+    if ((m = /^[-*+]\s+(.*)$/.exec(line))) { flush(); out.push({ kind: "li", text: inline(m[1]) }); continue; }
+    if (out.length && out[out.length - 1].kind === "li" && /^\s/.test(raw) && !para.length) {
+      out[out.length - 1].text += ` ${inline(line)}`; // a bullet's continued line
+      continue;
+    }
+    para.push(line);
+  }
+  flush();
+  return out.filter((b) => b.text);
+}
+
+/** What a setting of the new version will be in each target, in words: "240 seconds in every arena",
+    or per arena, "duel: 240 seconds; league: default (300 seconds)". `after` is {target: texts}. */
+export function afterWords(s, targets, after) {
+  return afterLines(s, targets, after).join("; ");
+}
+
+/** afterWords as lines: one line when every target agrees, else one per target. */
+export function afterLines(s, targets, after) {
+  const unit = s.unit && ["int", "number"].includes(s.type) ? ` ${s.unit}` : "";
+  const def = defaultText(s);
+  const one = (v) => (v !== undefined ? `${v}${unit}` : def !== "" ? `default (${def}${unit})` : needsValue(s, undefined) ? "needs a value" : "not set");
+  const vals = targets.map((t) => (after[t] || {})[s.key]);
+  if (vals.every((v) => v === vals[0])) {
+    const w = one(vals[0]);
+    if (targets.length <= 1) return [w.charAt(0).toUpperCase() + w.slice(1)];
+    return [vals[0] === undefined ? `${w.charAt(0).toUpperCase() + w.slice(1)} in every arena` : `${w} in every arena`];
+  }
+  return targets.map((t, i) => `${t}: ${one(vals[i])}`);
 }
 
 /** Whether a setting of the new version needs a value from the person before an update: a map
@@ -1358,9 +1406,20 @@ export async function showFeatures(z, body, ctx) {
 
     step.append(el("h3", "h3", "What is new"));
     const log = changelogSince(entry.changelog, from, to);
-    if (log) {
-      const pre = el("pre", "fx-changelog", log);
-      step.append(pre);
+    const blocks = changelogBlocks(log);
+    if (blocks.length) {
+      const box = el("div", "fx-changelog");
+      let list = null;
+      for (const b of blocks) {
+        if (b.kind === "li") {
+          if (!list) { list = el("ul", "fx-changes"); box.append(list); }
+          list.append(el("li", "", b.text));
+          continue;
+        }
+        list = null;
+        box.append(el(b.kind === "h" ? "h4" : "p", b.kind === "h" ? "fx-sub" : "", b.text));
+      }
+      step.append(box);
     } else step.append(el("p", "hint", "It has no changelog."));
 
     step.append(el("h3", "h3", "Your settings"));
@@ -1372,7 +1431,7 @@ export async function showFeatures(z, body, ctx) {
       migrated[t] = m;
       after[t] = m.texts;
     }
-    const lines = migrationLines(migrated);
+    const lines = migrationLines(migrated, schema);
     if (lines.length) {
       const ul = el("ul", "fx-reasons fx-migrate");
       for (const l of lines) ul.append(el("li", "", l));
@@ -1389,18 +1448,12 @@ export async function showFeatures(z, body, ctx) {
       thead.append(tr);
       const tbody = el("tbody");
       for (const s of schema) {
-        const vals = targets.map((t) => (after[t] || {})[s.key]).filter((v) => v !== undefined);
-        const def = defaultText(s);
-        const unit = s.unit && ["int", "number"].includes(s.type) ? ` ${s.unit}` : "";
-        const words = vals.length
-          ? (new Set(vals).size === 1 && vals.length === targets.length
-            ? (targets.length > 1 ? `${vals[0]}${unit} in every arena` : `${vals[0]}${unit}`)
-            : "Set in some arenas")
-          : def !== "" ? `Default: ${def}${unit}` : needsValue(s, undefined) ? "Needs a value" : "Not set";
+        const words = el("td");
+        for (const l of afterLines(s, targets, after)) words.append(el("div", "fx-afterline", l));
         const row = el("tr");
         const k = el("td");
         k.append(el("span", "fx-name", s.label || s.key), el("span", "fx-id", s.key));
-        row.append(k, el("td", "", words));
+        row.append(k, words);
         tbody.append(row);
         if (targets.some((t) => needsValue(s, (after[t] || {})[s.key]))) needs.set(s.key, s);
       }
@@ -1469,7 +1522,7 @@ export async function showFeatures(z, body, ctx) {
       if (r.ok) {
         progress.done();
         say(msg, `${f.name || f.id} ${to} is running.`, "ok");
-        const ml = migrationLines(r.data && r.data.migrated);
+        const ml = migrationLines(r.data && r.data.migrated, schema);
         if (ml.length) {
           result.append(el("p", "", "The zone moved your settings:"));
           const ul = el("ul", "fx-reasons");
