@@ -1868,3 +1868,4 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 .add-zone-ready .add-zone-state, .add-zone-installed .add-zone-state { color: var(--ok); }
 .add-zone-reasons { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
 .add-zone-guide { font-size: 13px; margin: 10px 0 0; }
+.add-zone-id { display: block; font-weight: 400; font-size: 12px; color: var(--faint); }

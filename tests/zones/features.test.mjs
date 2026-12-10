@@ -406,7 +406,7 @@ function features(over = {}) {
   };
   const base = router({
     "GET /api/me/zones": [200, { zones: [ZONE] }],
-    [`GET /api/me/zones/${ZONE.zone_id}/catalogue`]: [200, { features: over.catalogue || [ENTRY, BLOCKED], blocked: false, installed_known: true }],
+    [`GET /api/me/zones/${ZONE.zone_id}/catalogue`]: [200, "catalogueBody" in over ? over.catalogueBody : { features: over.catalogue || [ENTRY, BLOCKED], blocked: false, installed_known: true }],
     [`POST /api/me/zones/${ZONE.zone_id}/ops`]: [200, (b) => ({ ok: ops[b.op] })],
   });
   const fetch = async (path, init) => {
@@ -622,4 +622,11 @@ test("&update=<id> opens the Update of an installed feature the catalogue has ne
   const same = { ...newer, version: "0.2.0" };
   const t2 = await openTab(features({ catalogue: [same] }), "&update=example.teams");
   assert.doesNotMatch(t2.body.textContent, /Update Teams <i> to/, "nothing newer: nothing opens");
+});
+
+test("a catalogue answer without a body says it could not be read, and &add= opens nothing", async () => {
+  const { body } = await openTab(features({ catalogueBody: null }), "&add=example.tag-run");
+  assert.match(body.textContent, /The catalogue could not be read\./);
+  assert.doesNotMatch(body.textContent, /What it may do/);
+  assert.match(body.textContent, /Teams <i>/, "the installed list still shows");
 });

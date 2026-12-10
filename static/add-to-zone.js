@@ -41,14 +41,14 @@ export function zoneChoice(z, cat, id) {
     return out("old", "Its server is too old for features. Update the zone's server to a version that installs features, then try again.");
   }
   if (hasScope(z) === false) {
-    return out("scope", "Its link does not allow features. The zone's operator adds features to the link's scopes ([ZoneLink] Scopes) and restarts the zone.");
+    return out("scope", "The zone's operator needs to allow features on its link first.");
   }
   if (!bound(z)) return out("unbound", "You have no player bound here. Bind one on My zones first.", { href: ZONES_PATH, action: "My zones" });
   if (!cat) return out("error", "The zone was not asked.");
   if (!cat.ok || !cat.data) return out("error", zoneMessage(cat));
   const d = cat.data;
   if (d.installed_known === false) {
-    return out("denied", "Your player here may not add features. The zone's staff list decides who may (the zonelink_features right).");
+    return out("denied", "The zone's staff haven't given you the right to add features.");
   }
   if (d.blocked) {
     return out("blocked", "The zone is blocked: a change could not be undone. Its operator has to repair it on the server first.");
@@ -70,6 +70,12 @@ export function zoneChoice(z, cat, id) {
   return out("ready", text, { href: `${ZONES_PATH}${routeHash({ zone: z.zone_id, tab: "features", add: id })}`, action: "Add" });
 }
 
+/** A zone's own name from its zone_info answer, as My zones shows it; "" when it gave none. */
+export function zoneName(info) {
+  const n = info && info.ok && info.data && info.data.ok ? info.data.ok.name : "";
+  return typeof n === "string" ? n.trim().slice(0, 64) : "";
+}
+
 /** The order zones are listed in: those that can take it first, then by id. */
 const RANK = { ready: 0, update: 1, installed: 2 };
 export function sortChoices(rows) {
@@ -81,7 +87,8 @@ export function sortChoices(rows) {
 export function mount(doc = document, env = {}) {
   const fetchImpl = env.fetch || globalThis.fetch.bind(globalThis);
   const loc = env.location || globalThis.location;
-  const call = (path) => api(path, {}, fetchImpl);
+  const call = (path, opts = {}) => api(path, opts, fetchImpl);
+  let boxN = 0;
   const el = (tag, cls, text) => {
     const e = doc.createElement(tag);
     if (cls) e.className = cls;
@@ -100,10 +107,15 @@ export function mount(doc = document, env = {}) {
     btn.setAttribute("aria-expanded", "false");
     const panel = el("div", "add-zone-panel");
     panel.hidden = true;
-    panel.setAttribute("aria-live", "polite");
+    panel.id = `add-zone-panel-${++boxN}`;
+    btn.setAttribute("aria-controls", panel.id);
+    // Only a short status is read out ("Looking at your zones…", "3 zones"), never the whole list.
+    const status = el("p", "sr-only add-zone-status");
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
     // The no-script line goes; an intro ("It comes with the feature …") stays.
     const keep = Array.from(box.children).filter((c) => !String(c.className).split(/\s+/).includes("add-zone-nojs"));
-    box.replaceChildren(...keep, btn, panel);
+    box.replaceChildren(...keep, btn, status, panel);
     let busy = false;
     btn.addEventListener("click", async () => {
       if (!panel.hidden) { panel.hidden = true; btn.setAttribute("aria-expanded", "false"); return; }
@@ -113,7 +125,8 @@ export function mount(doc = document, env = {}) {
       panel.hidden = false;
       btn.setAttribute("aria-expanded", "true");
       panel.replaceChildren(el("p", "hint", "Looking at your zones…"));
-      try { await pick(id, name, panel); } finally { busy = false; btn.disabled = false; }
+      status.textContent = "Looking at your zones…";
+      try { status.textContent = await pick(id, name, panel); } finally { busy = false; btn.disabled = false; }
     });
   }
 
@@ -125,11 +138,12 @@ export function mount(doc = document, env = {}) {
       a.href = signInHref(String(loc.href));
       p.append(a);
       panel.replaceChildren(p);
-      return;
+      return "Sign in first.";
     }
     if (!r.ok || !r.data || !Array.isArray(r.data.zones)) {
-      panel.replaceChildren(el("p", "formmsg", zoneMessage(r)));
-      return;
+      const text = zoneMessage(r);
+      panel.replaceChildren(el("p", "formmsg", text));
+      return text;
     }
     const zones = r.data.zones.filter((z) => z && typeof z.zone_id === "string");
     if (!zones.length) {
@@ -138,25 +152,35 @@ export function mount(doc = document, env = {}) {
       a.href = ZONES_PATH;
       p.append(a);
       panel.replaceChildren(p, guide());
-      return;
+      return "No linked zones.";
     }
-    const cats = await Promise.all(zones.map((z) => (needsCatalogue(z)
-      ? call(`/api/me/zones/${encodeURIComponent(z.zone_id)}/catalogue`) : Promise.resolve(null))));
-    const rows = sortChoices(zones.map((z, i) => ({ zone: z, choice: zoneChoice(z, cats[i], id) })));
+    const zid = (z) => encodeURIComponent(z.zone_id);
+    // Each zone's own name, as My zones shows it, from zones that can answer (online, a player bound).
+    const [cats, infos] = await Promise.all([
+      Promise.all(zones.map((z) => (needsCatalogue(z) ? call(`/api/me/zones/${zid(z)}/catalogue`) : null))),
+      Promise.all(zones.map((z) => (z.online && bound(z)
+        ? call(`/api/me/zones/${zid(z)}/ops`, { method: "POST", body: { op: "zone_info" } }) : null))),
+    ]);
+    const rows = sortChoices(zones.map((z, i) => ({ zone: z, name: zoneName(infos[i]), choice: zoneChoice(z, cats[i], id) })));
     const ul = el("ul", "add-zone-list");
-    for (const { zone, choice } of rows) ul.append(row(zone, choice));
+    for (const { zone, name: zn, choice } of rows) ul.append(row(zone, zn, choice));
     const head = el("p", "add-zone-head", `Add ${name} to:`);
     const parts = [head, ul];
     if (rows.some(({ choice }) => ["old", "scope", "unbound"].includes(choice.kind))) parts.push(guide());
     panel.replaceChildren(...parts);
+    const ready = rows.filter(({ choice }) => choice.href && choice.kind !== "unbound").length;
+    return `${rows.length === 1 ? "1 zone" : `${rows.length} zones`}, ${ready} ready.`;
   }
 
-  function row(z, c) {
+  function row(z, zn, c) {
     const li = el("li", `add-zone-row add-zone-${c.kind}`);
     li.dataset.zone = z.zone_id;
     li.dataset.kind = c.kind;
     const main = el("div", "add-zone-main");
-    main.append(el("span", "add-zone-name", z.zone_id), el("span", "add-zone-state", c.text));
+    const label = zn || z.zone_id;
+    const title = el("span", "add-zone-name", label);
+    if (zn) title.append(el("span", "add-zone-id", z.zone_id));
+    main.append(title, el("span", "add-zone-state", c.text));
     if (c.reasons.length) {
       const ul = el("ul", "add-zone-reasons");
       for (const t of c.reasons) ul.append(el("li", "", t));
@@ -166,7 +190,7 @@ export function mount(doc = document, env = {}) {
     if (c.href) {
       const a = el("a", c.kind === "unbound" ? "btn btn-text btn-sm" : "btn btn-secondary btn-sm", c.action);
       a.href = c.href;
-      if (c.kind !== "unbound") a.setAttribute("aria-label", `${c.action} in ${z.zone_id}`);
+      a.setAttribute("aria-label", c.kind === "unbound" ? `Bind a player in ${label} on My zones` : `${c.action} in ${label}`);
       li.append(a);
     }
     return li;

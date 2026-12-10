@@ -48,7 +48,7 @@ test("offline, a server too old for features, a link without the features scope,
   assert.match(old.text, /too old for features/);
   const scope = zoneChoice(zone({ scopes: ["read"] }), null, ID);
   assert.equal(scope.kind, "scope");
-  assert.match(scope.text, /\[ZoneLink\] Scopes/);
+  assert.equal(scope.text, "The zone's operator needs to allow features on its link first.");
   const unbound = zoneChoice(zone({ bindings: [] }), null, ID);
   assert.equal(unbound.kind, "unbound");
   assert.equal(unbound.href, "/zones/");
@@ -62,7 +62,8 @@ test("offline, a server too old for features, a link without the features scope,
 test("not allowed, blocked, cannot run (with why), not listed, and the zone's errors", () => {
   const denied = zoneChoice(zone(), cat([entry({ installed: null, runnable: null })], { installed_known: false, blocked: null }), ID);
   assert.equal(denied.kind, "denied");
-  assert.match(denied.text, /zonelink_features/);
+  assert.equal(denied.text, "The zone's staff haven't given you the right to add features.");
+  for (const c of [zoneChoice(zone({ scopes: ["read"] }), null, ID), denied]) assert.doesNotMatch(c.text, /ZoneLink|zonelink_|\[|\(/, "plain words, no operator jargon");
   assert.equal(zoneChoice(zone(), cat([entry()], { blocked: true }), ID).kind, "blocked");
   const cannot = zoneChoice(zone(), cat([entry({ runnable: false, reason: "The zone does not have what it needs.", unmet: [{ kind: "capability", name: "ledger", need: ">=1", have: null }] })]), ID);
   assert.equal(cannot.kind, "cannot");
@@ -160,7 +161,13 @@ test("the picker: every zone with its state, the catalogue asked only where it c
     "GET /api/me/zones/zinst/catalogue": [200, { features: [entry({ installed: "0.2.0" })], blocked: false, installed_known: true }],
     "GET /api/me/zones/zdeny/catalogue": [200, { features: [entry({ installed: null, runnable: null })], blocked: null, installed_known: false }],
     "GET /api/me/zones/z%3Cb%3E/catalogue": [504, { error: { code: "zone_timeout", message: "" } }],
+    "POST /api/me/zones/zready/ops": [200, { ok: { name: "  Ready <i>Zone</i>  " } }],
+    "POST /api/me/zones/zinst/ops": [200, { ok: { name: 42 } }],
   });
+  const infos = fetch.calls.filter((c) => c.key.endsWith("/ops")).map((c) => [c.key, c.body.op]).sort();
+  assert.deepEqual(infos.map(([k]) => k), ["POST /api/me/zones/z%3Cb%3E/ops", "POST /api/me/zones/zdeny/ops", "POST /api/me/zones/zinst/ops", "POST /api/me/zones/zold/ops", "POST /api/me/zones/zready/ops"],
+    "zone_info only from zones that can answer: online, with a player bound");
+  assert.ok(infos.every(([, op]) => op === "zone_info"));
   const asked = fetch.calls.map((c) => c.key).filter((k) => k.endsWith("/catalogue")).sort();
   assert.deepEqual(asked, ["GET /api/me/zones/z%3Cb%3E/catalogue", "GET /api/me/zones/zdeny/catalogue", "GET /api/me/zones/zinst/catalogue", "GET /api/me/zones/zready/catalogue"]);
   const rows = panel.querySelectorAll(".add-zone-row");
@@ -172,6 +179,11 @@ test("the picker: every zone with its state, the catalogue asked only where it c
   assert.match(panel.textContent, /did not answer in time/);
   const add = rows[0].querySelector("a");
   assert.deepEqual([add.textContent, add.href], ["Add", `/zones/#zone=zready&tab=features&add=${ID}`]);
+  assert.equal(rows[0].querySelector(".add-zone-name").textContent, "Ready <i>Zone</i>zready", "the zone's own name, as text, with its id under it");
+  assert.equal(add.getAttribute("aria-label"), "Add in Ready <i>Zone</i>");
+  assert.equal(rows[1].querySelector(".add-zone-name").textContent, "zinst", "no name: the id");
+  const bindLink = rows.find((r) => r.dataset.zone === "zno").querySelector("a");
+  assert.equal(bindLink.getAttribute("aria-label"), "Bind a player in zno on My zones");
   const up = rows[1].querySelector("a");
   assert.deepEqual([up.textContent, up.href], ["Update to 0.3.0", `/zones/#zone=zinst&tab=features&update=${ID}`]);
   for (const r of rows.slice(2)) {
@@ -179,6 +191,21 @@ test("the picker: every zone with its state, the catalogue asked only where it c
     assert.ok(!a || a.href === "/zones/", `${r.dataset.zone} offers no Add`);
   }
   assert.match(panel.textContent, /My zones explains how to link a zone and bind a player/, "a zone that needs linking work points to the how");
+});
+
+test("the button controls the picker, and only a short status is read out", async () => {
+  const { box } = await opened({
+    "GET /api/me/zones": [200, { zones: [zone(), zone({ zone_id: "zoff", online: false })] }],
+    "GET /api/me/zones/zready/catalogue": [200, { features: [entry()], blocked: false, installed_known: true }],
+  });
+  const btn = box.button("Add to my zone");
+  const panel = box.querySelector(".add-zone-panel");
+  assert.ok(panel.id);
+  assert.equal(btn.getAttribute("aria-controls"), panel.id);
+  assert.equal(panel.getAttribute("aria-live"), null, "the list itself is not a live region");
+  const status = box.querySelector(".add-zone-status");
+  assert.equal(status.getAttribute("aria-live"), "polite");
+  assert.equal(status.textContent, "2 zones, 1 ready.");
 });
 
 test("pressing the button again folds the picker away, and a third press asks again", async () => {
