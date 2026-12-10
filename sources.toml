@@ -65,7 +65,33 @@ keys = []
 #
 #   bundle = "features/example.round-mode-0.1.0.feature.zip"
 #
+# or, for a feature whose halves live in different repositories: its own files (feature.toml,
+# README.md, CHANGELOG.md) in this repository's features/<folder>, and `module` and `pack` each
+# pinned to their own repository and commit:
+#
+#   [[features]]
+#   name = "Escort"
+#   folder = "features/escort"
+#   module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "<commit>", path = "examples/lua/escort" }
+#   pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "<commit>", path = "examples/escort-hud" }
+#
 # Older versions of a feature may be listed as entries of their own, each pinned and signed, and
 # each built and checked like the newest. Only the newest is offered; features.json gives the
 # older ones' settings and [migrate] in its `versions`, so My zones can configure a zone that
 # still runs one and say what an update changes (at most 16 older versions, 64 KiB in all).
+
+# Candidates: listed like [[features]] and built and checked by every build (all but the signature),
+# but not published until signed. To publish one: build with --unsigned, sign its bundle, commit the
+# .sig in features/, add the key to [feature_catalogue] keys, and rename its table to [[features]]
+# (features/README.md has the steps).
+
+[[feature_candidates]]
+name = "Escort"
+folder = "features/escort"
+module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "c2e2e1878be86fc7b90fe4daf42589ec2cbaa61f", path = "examples/lua/escort" }
+pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "236715165a9f6eb01bea07630ad11cb696b92cbe", path = "examples/escort-hud" }
+
+[[feature_candidates]]
+name = "Voice menu"
+folder = "features/voice-menu"
+pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "236715165a9f6eb01bea07630ad11cb696b92cbe", path = "examples/voice-menu" }
