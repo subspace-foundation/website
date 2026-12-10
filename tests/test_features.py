@@ -600,7 +600,8 @@ class Assembled(Fixture):
     def test_the_command_line_flag_requires_oss_pack(self):
         self.write_sources(features=[], keys=[], candidates=[self.entry()])
         seen = {}
-        with unittest.mock.patch.object(build, "build", lambda *a, **kw: seen.update(kw) or []):
+        with unittest.mock.patch.object(build, "build", lambda *a, **kw: seen.update(kw) or []), \
+                unittest.mock.patch("sys.stdout", io.StringIO()):
             build.main(["--out", str(self.out), "--require-oss-pack"])
         self.assertTrue(seen["require_oss_pack"])
 
