@@ -278,6 +278,38 @@ export function armForm(form, handler) {
   return true;
 }
 
+/** The admin guide's address, linked from the account page for admins only. */
+export const ADMIN_GUIDE = "/settings/running-the-site/";
+
+/**
+ * The account page's "Running the site" link: made only when `admin` is true, and taken away
+ * when it is false, so the page holds no link to it for anyone else. An answer without `admin`
+ * (the name and email endpoints) leaves it as it is.
+ */
+export function adminLink(doc, container, admin) {
+  if (!container || typeof admin !== "boolean") return;
+  const old = container.querySelector("#admin-sec");
+  if (!admin) { if (old) old.remove(); return; }
+  if (old) return;
+  const sec = doc.createElement("section");
+  sec.className = "set-sec";
+  sec.id = "admin-sec";
+  const head = doc.createElement("div");
+  head.className = "sec-head";
+  const h = doc.createElement("h2");
+  h.className = "h2";
+  h.textContent = "Site admin";
+  head.append(h);
+  const p = doc.createElement("p");
+  const a = doc.createElement("a");
+  a.className = "arrow-link";
+  a.href = ADMIN_GUIDE;
+  a.textContent = "Running the site";
+  p.append(a);
+  sec.append(head, p);
+  container.append(sec);
+}
+
 export function mount(doc = document, env = {}) {
   const root = doc.querySelector("[data-acct]");
   if (!root) return null;
@@ -573,6 +605,7 @@ export function mount(doc = document, env = {}) {
       add.elements.name.disabled = full;
       $("button[type=submit]", add).disabled = full;
       show($("#names-full"), full);
+      adminLink(doc, body, a.admin);
     }
 
     function nameRow(n, count) {

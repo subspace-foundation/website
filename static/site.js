@@ -108,6 +108,11 @@
       if ($("[data-acct]")) m.mount(document);
     }).catch(() => { if ($("[data-acct]")) document.documentElement.classList.add("acct-off"); });
   }
+  // An admin page (/settings/running-the-site/): the 404 page until the service, for an admin,
+  // sends its text. Without the module it stays the 404 page.
+  if ($("[data-admin-page]")) {
+    import("/static/admin.js").then((m) => m.mount(document)).catch(() => {});
+  }
   // My zones (/zones/): its own module, which builds on account.js.
   if ($("[data-zones]")) {
     import("/static/zones.js").then((m) => m.mount(document))

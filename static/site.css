@@ -1837,3 +1837,17 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 
 /* the game pass page: one button per pilot name */
 .pass-names { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* The admin guide (/settings/running-the-site/; its text comes from the site service) */
+.guide { max-width: 75ch; }
+.guide-body .lede { margin-bottom: 20px; }
+.guide-toc { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0 0 32px; font-size: 14px; }
+.guide-sec { margin: 0 0 40px; }
+.guide-sec h2 { margin-bottom: 12px; }
+.guide-sec h3 { margin: 20px 0 6px; font-size: 16px; }
+.guide-sec p, .guide-sec li { line-height: 1.6; }
+.guide-steps, .guide-list { padding-left: 1.4em; display: grid; gap: 8px; }
+.guide-cmd { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); overflow-x: auto; }
+.guide-cmd code { white-space: pre; font-size: 14px; border: 0; background: none; padding: 0; }
+.guide-dl { grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); }
+@media (max-width: 560px) { .guide-dl { grid-template-columns: minmax(0, 1fr); } }

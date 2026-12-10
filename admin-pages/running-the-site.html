@@ -1,0 +1,106 @@
+<!-- The admin-only page "Running the site". The site service serves this file to signed-in
+     admins only (GET /api/admin/pages/running-the-site); build.py never copies it into dist/.
+     It is public in this repository, so it holds no secrets, server addresses or private paths. -->
+<p class="lede">How to look after the site: signing features, releasing, adding features, and where things are. You run a few commands on your Mac; a Claude session does the rest and tells you when it needs you.</p>
+
+<nav class="guide-toc" aria-label="On this page">
+  <a href="#signing">Signing features</a>
+  <a href="#releasing">Releasing</a>
+  <a href="#features">Adding or updating a feature</a>
+  <a href="#where">Where things are</a>
+</nav>
+
+<section class="guide-sec" aria-labelledby="signing">
+  <h2 class="h2" id="signing">1. Signing features</h2>
+
+  <h3 class="h3">What a signature is for</h3>
+  <p>A zone installs a feature only if it is signed with a key the zone trusts. The Foundation's key lives on your Mac and nowhere else. When you sign a feature, you are saying "this is the Foundation's own build". Zones check that signature before they run anything, so nobody else can pass a feature off as one of ours, even if they get into the website.</p>
+
+  <h3 class="h3">When to sign</h3>
+  <p>Only when a session tells you a feature is <strong>ready to sign</strong>. You never have to work out what needs signing yourself.</p>
+
+  <h3 class="h3">How to sign</h3>
+  <ol class="guide-steps">
+    <li>
+      <p>Open Terminal on your Mac and run:</p>
+      <div class="guide-cmd"><code>sign-features</code><button type="button" class="copy" data-copy="sign-features">Copy</button></div>
+      <p>It builds the website's features (a minute or two) and signs each one that has no signature yet. It ends with "Done: … signed and checked", or "Nothing new to sign" if there was nothing to do.</p>
+    </li>
+    <li><p>Tell the session <strong>signed</strong>. It picks up the signatures from the <code>subspace-signatures</code> folder in your home folder and publishes the features.</p></li>
+  </ol>
+  <p>If it says oss-pack is missing or out of date, install the signing tool first, then sign again:</p>
+  <div class="guide-cmd"><code>sign-features tool</code><button type="button" class="copy" data-copy="sign-features tool">Copy</button></div>
+
+  <h3 class="h3">A spare copy of the key (optional)</h3>
+  <p>To keep a copy of the key in case your Mac is lost, run this. It copies the key into your Documents folder, or into a folder you name after it, such as a USB stick. Keep that copy somewhere only you can reach, and never send it to anyone.</p>
+  <div class="guide-cmd"><code>sign-features backup</code><button type="button" class="copy" data-copy="sign-features backup">Copy</button></div>
+
+  <h3 class="h3">If the key is lost</h3>
+  <p>Without the key nothing new can be signed, but features already out there keep working. To recover:</p>
+  <ol class="guide-steps">
+    <li><p>If you have a spare copy, put it back where the key lives (see <a href="#where">Where things are</a>) and carry on as before.</p></li>
+    <li>
+      <p>If not, make a new key. This prints the new public key, which is safe to share:</p>
+      <div class="guide-cmd"><code>oss-pack feature keygen ~/.config/subspace-foundation/feature-signing.key</code><button type="button" class="copy" data-copy="oss-pack feature keygen ~/.config/subspace-foundation/feature-signing.key">Copy</button></div>
+    </li>
+    <li><p>Tell a session "the signing key is lost; this is the new public key", and paste it. The session swaps the public key in the two places that hold it: the website's catalogue, and the server's default list of trusted keys. It then asks you to sign every feature again.</p></li>
+    <li><p>Run <code>sign-features</code> again and tell the session <strong>signed</strong>.</p></li>
+  </ol>
+  <p>Zones that already run our features keep them. To install new ones they need the new key, which they get when they update their server.</p>
+</section>
+
+<section class="guide-sec" aria-labelledby="releasing">
+  <h2 class="h2" id="releasing">2. Releasing</h2>
+  <p>A release puts finished work live: the website, the site service, the zone or the browser game. Sessions finish and review work all the time, but <strong>nothing goes live until you say so</strong>. To release, tell a session what to put live, for example "release the website".</p>
+  <p>The release tools only put live work that has been merged and has passed its checks. They do one release at a time, and they record what went live, when, and which session did it. They also refuse to undo someone else's work.</p>
+  <p>After a release, check:</p>
+  <ul class="guide-list">
+    <li>the front page and the Features page open and look right;</li>
+    <li>you can sign in;</li>
+    <li>if the zone was released, you can join it and play.</li>
+  </ul>
+  <p>The session runs its own checks too and tells you if any fail. If something looks wrong, tell the session. It puts the previous version back only when you say so.</p>
+</section>
+
+<section class="guide-sec" aria-labelledby="features">
+  <h2 class="h2" id="features">3. Adding or updating an official feature</h2>
+  <p>An official feature is a game mode or add-on that any zone can install from the Features page. Each one is in one of two states:</p>
+  <dl class="dl guide-dl">
+    <dt>Candidate</dt><dd>Listed, and built and checked every time the website is built, but not published. Zones cannot install it yet.</dd>
+    <dt>Signed</dt><dd>You have signed it, so it is published on the Features page and zones can install it.</dd>
+  </dl>
+  <p>The steps, for a new feature or a new version of one:</p>
+  <ol class="guide-steps">
+    <li><p>A session adds it as a candidate and gets it reviewed.</p></li>
+    <li><p>The session tells you it is <strong>ready to sign</strong>.</p></li>
+    <li><p>You run <code>sign-features</code> and tell the session <strong>signed</strong>.</p></li>
+    <li><p>The session publishes it. It goes live with the next website release.</p></li>
+  </ol>
+  <p>A new version is signed like a new feature. Older versions stay listed, so zones that still run one can be told what an update changes.</p>
+</section>
+
+<section class="guide-sec" aria-labelledby="where">
+  <h2 class="h2" id="where">4. Where things are</h2>
+  <dl class="dl guide-dl">
+    <dt>The code</dt>
+    <dd>On GitHub, under <a href="https://github.com/subspace-foundation">subspace-foundation</a>:
+      <code>website</code> (this site),
+      <code>site-service</code> (accounts and the link to zones),
+      <code>oss-server</code> (the zone server),
+      <code>oss-client</code> (the game and the pack tools),
+      <code>oss-core</code> (code both share) and
+      <code>subspace-extensions</code> (the written rules zones and clients follow).</dd>
+    <dt>The feature catalogue</dt>
+    <dd><code>sources.toml</code> in the <code>website</code> repository: every official feature, and whether it is a candidate or signed.</dd>
+    <dt>The public key</dt>
+    <dd>In <code>sources.toml</code> under <code>[feature_catalogue] keys</code>, and in the zone server's default settings. It is safe to share.</dd>
+    <dt>Signatures</dt>
+    <dd>The <code>.sig</code> files in the <code>website</code> repository's <code>features</code> folder. They hold only the public key and the signature.</dd>
+    <dt>Your secret key</dt>
+    <dd>On your Mac only, at <code>~/.config/subspace-foundation/feature-signing.key</code>. Never send it to anyone or copy it into a repository. If someone asks for it, the answer is no.</dd>
+    <dt>New signatures</dt>
+    <dd>In the <code>subspace-signatures</code> folder in your home folder, until a session publishes them.</dd>
+    <dt>Who sees this page</dt>
+    <dd>Admins only. The site service's own settings say who is an admin. To add or remove one, ask a session.</dd>
+  </dl>
+</section>
