@@ -10,8 +10,10 @@ import { mount } from "../../static/zones.js";
 import {
   zoneHasOwnerFeatures, featuresMax, ownerList, ownerOf, ownerFields, installable, settingsArgs,
   installArgs, fieldProblem, valueWords, stateWords, featureRefusal, FEATURES_DEFAULT,
+  placedValues, placedWords, needsPlacing,
 } from "../../static/zone-owner-features.js";
 import { schemaFor, packChoiceSettings } from "../../static/zone-features.js";
+import { Elvl } from "../../static/map/elvl.js";
 
 const settle = async (n = 60) => { for (let i = 0; i < n; i++) await tick(); };
 const ZID = "z0011223344556677";
@@ -50,10 +52,69 @@ const ROUND = {
 };
 const FLAG = { id: "example.flag-run", version: "1.0.0", name: "Flag run", summary: "Carry the flag home.", settings: [{ key: "Captures", type: "int", label: "Captures to win", min: 1, max: 20, default: 3 }], owner: { settings: { Captures: { max: 10 } } }, pack_settings: {}, versions: {} };
 const STAFF = { id: "example.staff-only", version: "1.0.0", name: "Staff only", settings: [], owner: null, pack_settings: {}, versions: {} };
+/** The three game modes whose map settings owners place: invented catalogue entries shaped like the
+    Foundation's (bases and spawns are regions an owner may also draw as rectangles). */
+const CTF = {
+  id: "foundation.ctf", version: "0.2.0", name: "Capture the flag", summary: "Two teams, a flag each.",
+  settings: [
+    { key: "BaseA", type: "region", label: "Team A's base" }, { key: "BaseB", type: "region", label: "Team B's base" },
+    { key: "CapturesToWin", type: "int", label: "Captures to win", min: 1, max: 20, default: 3 },
+  ],
+  owner: { settings: { BaseA: {}, BaseB: {}, CapturesToWin: { max: 10 } } }, pack_settings: {}, versions: {},
+};
+const DUEL = {
+  id: "foundation.duel", version: "0.1.0", name: "Duel", summary: "One against one.",
+  settings: [
+    { key: "Lives", type: "int", label: "Lives", min: 1, max: 20, default: 3 },
+    { key: "SpawnA", type: "region", label: "First spawn" }, { key: "SpawnB", type: "region", label: "Second spawn" },
+  ],
+  owner: { settings: { Lives: { max: 9 }, SpawnA: {}, SpawnB: {} } }, pack_settings: {}, versions: {},
+};
+const HOLD = {
+  id: "foundation.hold-base", version: "0.1.0", name: "Hold the base", summary: "Hold one base.",
+  settings: [{ key: "Base", type: "region", label: "Base" }, { key: "HoldSecs", type: "int", label: "Seconds to hold", min: 10, max: 900, default: 120 }],
+  owner: { settings: { Base: {}, HoldSecs: { min: 30, max: 600 } } }, pack_settings: {}, versions: {},
+};
+/** A race whose route an owner lays, with stops on it, and a start tile. */
+const RACE = {
+  id: "example.race", version: "1.0.0", name: "Race", summary: "Around the route.",
+  settings: [
+    { key: "Start", type: "point", label: "Start", default: [512, 512] },
+    { key: "Route", type: "path", label: "Route", min: 2, max: 8 },
+    { key: "Stops", type: "stops", label: "Checkpoints", path: "Route", max: 4 },
+    { key: "Stages", type: "staged_regions", label: "Stages" },
+  ],
+  owner: { settings: { Start: {}, Route: {}, Stops: {}, Stages: {} } }, pack_settings: {}, versions: {},
+};
+const MODES = [CTF, DUEL, HOLD, RACE];
+
+/** A 1024-pixel tileset stub, as the map editor's tests make one. */
+function bmpStub() {
+  const b = new Uint8Array(54 + 1024 + 4); b[0] = 0x42; b[1] = 0x4d; new DataView(b.buffer).setUint32(2, b.length, true);
+  new DataView(b.buffer).setUint32(10, 54 + 1024, true); return b;
+}
+/** The arena's map, as base64: the regions North Base (tiles 100-104, 100-104) and South Base
+    (tiles 100-104, 900-904), and a wall from (300, 500) to (300, 509). */
+function arenaMap() {
+  const prefix = Elvl.withRegions(null, [
+    { name: "North Base", tiles: Elvl.rect(100, 100, 5, 5) },
+    { name: "South Base", tiles: Elvl.rect(100, 900, 5, 5) },
+  ], { bmp: bmpStub() });
+  const walls = [];
+  for (let y = 500; y < 510; y++) {
+    const v = (300 | (y << 12) | (1 << 24)) >>> 0;
+    walls.push(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, v >>> 24);
+  }
+  const out = new Uint8Array(prefix.length + walls.length);
+  out.set(prefix, 0);
+  out.set(walls, prefix.length);
+  return Buffer.from(out).toString("base64");
+}
+
 const entry = (f, settings = {}, state = "running") => ({ id: f.id, version: f.version, sha256: "a".repeat(64), name: f.name, module: "m", pack: null, settings, state, error: null });
 
 /** The site and a zone where Nova owns duel-pit (Round mode installed) and helps with race. */
-function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })] } = {}) {
+function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap() } = {}) {
   const calls = [];
   let features = structuredClone(installed);
   const zoneError = (zone_code, detail = {}) => [409, { error: { code: "zone_error", message: "The zone said no.", zone_code, detail } }];
@@ -74,11 +135,13 @@ function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND,
         return [200, { ok: { arena: a.name, changes, feature: f } }];
       }
       case "install_arena_feature": {
-        const cat = [ROUND, FLAG].find((x) => x.id === a.id);
+        const cat = catalogue.find((x) => x.id === a.id);
         const f = entry(cat, a.settings || {});
         features.push(f);
         return [200, { ok: { arena: a.name, feature: f } }];
       }
+      case "get_map":
+        return map ? [200, { ok: { map: { name: "duel-pit.lvl", size: 1, sha256: "ab", data: map } } }] : zoneError("not_found");
       case "remove_arena_feature":
         features = features.filter((x) => x.id !== a.id);
         return [200, { ok: { arena: a.name, removed: a.id } }];
@@ -91,7 +154,7 @@ function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND,
     let res;
     if (path === "/api/me/zones") res = [200, { zones: [ZONE] }];
     else if (path === `/api/me/zones/${ZID}/ops`) res = answer(body.op, body.args || {});
-    else if (path === `/api/me/zones/${ZID}/catalogue`) res = [200, { features: [FLAG, ROUND, STAFF], blocked: false, installed_known: false }];
+    else if (path === `/api/me/zones/${ZID}/catalogue`) res = [200, { features: catalogue, blocked: false, installed_known: false }];
     else res = [404, { error: { code: "not_found", message: "" } }];
     const [status, data] = res;
     return { ok: status < 300, status, headers: { get: () => null }, json: async () => data };
@@ -138,13 +201,14 @@ test("a zone has owner features when zone_info lists all three ops; its limit an
 test("an owner's fields are the settings [owner] names, narrowed to its limits, the layout among them", () => {
   const { fields, elsewhere } = ownerFields(ROUND, "0.2.0");
   const by = Object.fromEntries(fields.map((f) => [f.key, f]));
-  assert.deepEqual(Object.keys(by), ["RoundSecs", "Mode", "Greeting", "layout"], "matched without regard to case, spelled as the module does");
+  assert.deepEqual(Object.keys(by), ["RoundSecs", "Mode", "Greeting", "Base", "layout"], "matched without regard to case, spelled as the module does");
   assert.deepEqual([by.RoundSecs.min, by.RoundSecs.max], [60, 900]);
   assert.deepEqual(by.Mode.choices, ["solo", "teams"]);
   assert.equal(by.Greeting.max, 20);
   assert.deepEqual(by.layout.choices, ["classic", "big-score"]);
   assert.equal(by.layout.choice_names["big-score"], "Big score");
-  assert.deepEqual(elsewhere, ["Base"], "a map-bound setting is set on the zone");
+  assert.equal(by.Base.map, true, "a map-bound setting is placed on the arena's map");
+  assert.deepEqual(elsewhere, [], "nothing is left to the zone");
   assert.ok(!("Secret" in by), "a setting [owner] does not name is not offered");
   assert.equal(ownerFields(STAFF, "1.0.0"), null);
   assert.equal(ownerFields(ROUND, "0.1.0"), null, "the catalogue lacks that version");
@@ -241,7 +305,8 @@ test("an owner sees the arena's features and changes their settings within the l
   assert.match(words(part), /1 of the 2 features the zone allows/);
   await part.button("Settings of Round mode").click();
   await settle();
-  assert.match(words(part), /Set on the zone, not here: Base/);
+  assert.doesNotMatch(words(part), /Set on the zone/);
+  assert.ok(field(part, "Base"), "the base is placed here");
   const round = field(part, "Round length");
   assert.equal(round.value, "300", "the arena's own value");
   const layout = field(part, "Layout");
@@ -364,4 +429,164 @@ test("with no settings editor allowed, the Features part still opens the editors
   const { body, part } = await openFeatures(fetch);
   assert.ok(part);
   assert.equal(group(body, "Settings"), undefined, "the zone allows no settings writes");
+});
+
+/* ------------------------------------------------------------ map-bound settings */
+
+const MODE_LIST = { owner_list: MODES.map((m) => m.id), features_max: 3 };
+/** The arena's map canvas in `part`, measured as the whole map at one pixel a tile. */
+function mapCanvas(part) {
+  const c = part.all().find((e) => e.tagName === "CANVAS");
+  if (c) c.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1024, height: 1024 });
+  return c;
+}
+const clickAt = async (c, x, y) => { await c.fire("pointerdown", { clientX: x, clientY: y }); await c.fire("click", { clientX: x, clientY: y }); await settle(); };
+const dragFrom = async (c, [ax, ay], [bx, by]) => {
+  await c.fire("pointerdown", { clientX: ax, clientY: ay });
+  await c.fire("pointermove", { clientX: bx, clientY: by });
+  await c.fire("click", { clientX: bx, clientY: by });
+  await settle();
+};
+const addPick = async (part, id) => { const p = field(part, "Feature"); p.value = id; await p.fire("change"); await settle(); };
+
+test("map-bound settings an owner may set are fields placed on the map; staged regions stay the zone's", () => {
+  const { fields, elsewhere } = ownerFields(RACE, "1.0.0");
+  assert.deepEqual(fields.map((f) => [f.key, f.map]), [["Start", true], ["Route", true], ["Stops", true]]);
+  assert.deepEqual(elsewhere, ["Stages"]);
+  const by = Object.fromEntries(ownerFields(CTF, "0.2.0").fields.map((f) => [f.key, f]));
+  assert.equal(needsPlacing(by.BaseA), true, "a base has no default: a mode needs it");
+  assert.equal(needsPlacing(by.CapturesToWin), false);
+  assert.equal(needsPlacing(fields[0]), false, "a start with a default does not");
+  // A region may be one of the map's or a rectangle, as the spec writes it.
+  const regions = new Set(["North Base"]);
+  assert.equal(fieldProblem(by.BaseA, "North Base", { regions }), "");
+  assert.match(fieldProblem(by.BaseA, "Moon Base", { regions }), /no region “Moon Base”/);
+  assert.equal(fieldProblem(by.BaseA, "rect:10,20,30,40", { regions }), "");
+  for (const bad of ["rect:30,20,10,40", "rect:1,2,3", "rect: 1,2,3,4", "rect:01,2,3,4", "rect:1,2,3,1024"]) {
+    assert.match(fieldProblem(by.BaseA, bad), /A rectangle is rect:/, bad);
+  }
+  assert.equal(fieldProblem(by.BaseA, ""), "", "empty is fine while changing settings");
+  assert.match(fieldProblem(by.BaseA, "", {}, { required: true }), /Place this on the map/, "but not when adding the mode");
+  assert.equal(valueWords(by.BaseA, "rect:10,20,30,40"), "a rectangle, tiles 10, 20 to 30, 40 (21 × 21)");
+});
+
+test("placed values: a rectangle read, a path's stops against the arena's own path, and words for them", () => {
+  const { fields } = ownerFields(CTF, "0.2.0");
+  const v = placedValues(fields, { BaseA: "rect:1,2,3,4", BaseB: "North Base" });
+  assert.deepEqual(v.BaseA, [1, 2, 3, 4]);
+  assert.equal(v.BaseB, "North Base");
+  assert.equal(placedWords(fields[0], v.BaseA), "A rectangle: tiles 1, 2 to 3, 4 (3 × 3).");
+  // An owner who may set the stops but not the route: the route is the arena's own.
+  const stopsOnly = { ...RACE, owner: { settings: { Stops: {} } } };
+  const [stops] = ownerFields(stopsOnly, "1.0.0").fields;
+  assert.equal(stops.pathSetting.key, "Route");
+  const w = placedValues([stops], { Stops: "0, 1" }, { route: "10, 10; 20, 10" });
+  assert.deepEqual(w.Route, [[10, 10], [20, 10]]);
+  assert.deepEqual(w.Stops, [0, 1]);
+  const walls = new Set([10 * 1024 + 15]);
+  const [, route] = ownerFields(RACE, "1.0.0").fields;
+  assert.equal(placedWords(route, [[10, 10], [20, 10]], walls), "2 points, 10 tiles long. It crosses 1 wall tile, first at 15, 10: ships can't fly through.");
+});
+
+test("an owner adds Capture the flag, placing one base on a region and dragging the other", async () => {
+  const fetch = fakeSite({ installed: [], catalogue: [...MODES], more: MODE_LIST });
+  const { part } = await openFeatures(fetch);
+  await addPick(part, "foundation.ctf");
+  assert.match(words(part), /Place what the feature needs on the arena's map/);
+  assert.match(words(part), /On the map of duel-pit/, "the map comes up with the mode");
+  assert.match(words(part), /Regions on this map: North Base, South Base/);
+  assert.deepEqual(sent(fetch, "get_map"), [{ arena: "duel-pit" }]);
+  // Both bases are needed: the zone is not asked without them.
+  await part.button("Add Capture the flag to duel-pit").click();
+  await settle();
+  assert.match(words(part), /Team A's base: Place this on the map, or type it\./);
+  assert.equal(sent(fetch, "install_arena_feature").length, 0);
+  const c = mapCanvas(part);
+  assert.match(words(part), /Clicks set: Team A's base/, "the first map field takes clicks");
+  await clickAt(c, 102, 101);
+  assert.equal(field(part, "Team A's base").value, "North Base");
+  await field(part, "Team B's base").fire("focus");
+  await dragFrom(c, [700, 820], [640, 780]);
+  assert.equal(field(part, "Team B's base").value, "rect:640,780,700,820", "dragged either way, written top left first");
+  assert.match(words(part), /A rectangle: tiles 640, 780 to 700, 820 \(61 × 41\)\./);
+  await part.button("Add Capture the flag to duel-pit").click();
+  await settle();
+  assert.deepEqual(sent(fetch, "install_arena_feature"), [{
+    name: "duel-pit", id: "foundation.ctf", version: "0.2.0",
+    settings: { BaseA: "North Base", BaseB: "rect:640,780,700,820" },
+  }]);
+  assert.match(words(part), /Added Capture the flag to duel-pit\./);
+});
+
+test("an owner sets Duel's spawns by typing them, and moves one by dragging", async () => {
+  const fetch = fakeSite({ installed: [entry(DUEL, { SpawnA: "South Base", SpawnB: "rect:10,10,20,20" })], catalogue: [...MODES], more: MODE_LIST });
+  const { part } = await openFeatures(fetch);
+  await part.button("Settings of Duel").click();
+  await settle();
+  assert.equal(field(part, "First spawn").value, "South Base");
+  assert.match(words(part), /A rectangle: tiles 10, 10 to 20, 20 \(11 × 11\)\./);
+  // Typed, as a keyboard user would; a broken rectangle is said at once.
+  const a = field(part, "First spawn");
+  await a.type_("rect:5,5,1,1");
+  assert.match(words(part), /A rectangle is rect:/);
+  await a.type_("rect:1,1,5,5");
+  await field(part, "Second spawn").fire("focus");
+  await dragFrom(mapCanvas(part), [900, 100], [950, 150]);
+  await part.querySelector("form").fire("submit");
+  await settle();
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{
+    name: "duel-pit", id: "foundation.duel", settings: { SpawnA: "rect:1,1,5,5", SpawnB: "rect:900,100,950,150" },
+  }]);
+  assert.match(words(part), /Saved\. First spawn: a rectangle, tiles 1, 1 to 5, 5 \(5 × 5\); Second spawn: a rectangle, tiles 900, 100 to 950, 150 \(51 × 51\)\./);
+});
+
+test("an owner sets Hold the base's base by clicking a region of the map", async () => {
+  const fetch = fakeSite({ installed: [entry(HOLD, {})], catalogue: [...MODES], more: MODE_LIST });
+  const { part } = await openFeatures(fetch);
+  await part.button("Settings of Hold the base").click();
+  await settle();
+  await clickAt(mapCanvas(part), 103, 903);
+  assert.equal(field(part, "Base").value, "South Base");
+  await clickAt(mapCanvas(part), 600, 600);
+  assert.equal(field(part, "Base").value, "South Base", "a click off every region leaves it");
+  await part.querySelector("form").fire("submit");
+  await settle();
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{ name: "duel-pit", id: "foundation.hold-base", settings: { Base: "South Base" } }]);
+});
+
+test("a route is laid on the map tile by tile, its length shown and walls under it flagged; stops picked on it", async () => {
+  const fetch = fakeSite({ installed: [entry(RACE, {})], catalogue: [...MODES], more: MODE_LIST });
+  const { part } = await openFeatures(fetch);
+  await part.button("Settings of Race").click();
+  await settle();
+  assert.match(words(part), /Set on the zone, not here: Stages\./);
+  const c = mapCanvas(part);
+  await field(part, "Route").fire("focus");
+  await clickAt(c, 290, 505);
+  await clickAt(c, 310, 505);
+  await clickAt(c, 310, 600);
+  assert.equal(field(part, "Route").value, "290, 505; 310, 505; 310, 600");
+  assert.match(words(part), /3 points, 115 tiles long\. It crosses 1 wall tile, first at 300, 505: ships can't fly through\./);
+  await field(part, "Checkpoints").fire("focus");
+  await clickAt(c, 311, 601);
+  await clickAt(c, 309, 504);
+  assert.equal(field(part, "Checkpoints").value, "1, 2", "in path order, whatever the click order");
+  await part.querySelector("form").fire("submit");
+  await settle();
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{
+    name: "duel-pit", id: "example.race", settings: { Route: "290, 505; 310, 505; 310, 600", Stops: "1, 2" },
+  }]);
+});
+
+test("with no map to read, map settings are typed and the zone checks them", async () => {
+  const fetch = fakeSite({ installed: [entry(HOLD, {})], catalogue: [...MODES], more: MODE_LIST, map: null });
+  const { part } = await openFeatures(fetch);
+  await part.button("Settings of Hold the base").click();
+  await settle();
+  assert.match(words(part), /The zone has no such arena|could not be read|Type the values/);
+  await field(part, "Base").type_("Anything");
+  await part.querySelector("form").fire("submit");
+  await settle();
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{ name: "duel-pit", id: "foundation.hold-base", settings: { Base: "Anything" } }],
+    "region names are not checked without the map");
 });

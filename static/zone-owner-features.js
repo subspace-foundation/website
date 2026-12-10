@@ -9,10 +9,15 @@
    install_arena_feature, set_arena_feature_settings and remove_arena_feature change them. The
    catalogue (GET /api/me/zones/<id>/catalogue) gives each bundle's settings, `owner` and
    `pack_settings`, from the Hub's features.json. The zone checks every value again.
+
+   Map-bound settings an owner may set (a base, a spawn, a route and its stops) are placed on the
+   arena's own map (get_map), with map-place.js as the zone-wide form places them; a region may
+   also be a rectangle the owner drags, sent as `rect:tx1,ty1,tx2,ty2`. Each can be typed too.
    Text from a zone or the catalogue is only ever set as textContent. */
 
 import { api } from "./account.js";
 import { parseSetting, defaultText, schemaFor, configureArgs } from "./zone-features.js";
+import { mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, pathWords, parseRect, rectWords } from "./map-place.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -20,9 +25,10 @@ import { parseSetting, defaultText, schemaFor, configureArgs } from "./zone-feat
 export const OWNER_FEATURE_OPS = ["install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"];
 /** The zone link's default for `features_max` (spec zone-link, "FeaturesMax"). */
 export const FEATURES_DEFAULT = 5;
-/** The setting types this editor takes as typed text or a list; the map-bound ones are set on the
-    zone (an owner's form on the site has no map to draw on). */
+/** The setting types this editor takes as typed text or a list. */
 const EDITABLE = new Set(["int", "number", "choice", "text", "bool", "freq"]);
+/** The map-bound types an owner places on the arena's map. Staged regions stay the zone's. */
+export const OWNER_MAP = new Set(["region", "regions", "point", "path", "stops"]);
 const lower = (s) => String(s).toLowerCase();
 
 /** Whether the zone has the owner feature ops (zone_info `ops`). */
@@ -56,8 +62,10 @@ export function ownerOf(entry, version) {
 
 /** The fields an owner may set for one version of a catalogue entry: each setting its `[owner]`
     names, the module's (or the pack choice's) own, narrowed to the owner's limits. `fields` are
-    settings this page can show; `elsewhere` the labels of those it can't (map-bound ones), which
-    are set on the zone. Null when the version has no `[owner]` or the catalogue lacks it. */
+    settings this page can show, map-bound ones (`map: true`) placed on the arena's map; a stops
+    field whose path the owner may not set carries that path's setting as `pathSetting`.
+    `elsewhere` the labels of those it can't (staged regions), which are set on the zone. Null when
+    the version has no `[owner]` or the catalogue lacks it. */
 export function ownerFields(entry, version) {
   const owner = ownerOf(entry, version);
   const schema = schemaFor(entry, version);
@@ -67,8 +75,9 @@ export function ownerFields(entry, version) {
   for (const s of schema) {
     const lim = limits.get(lower(s.key));
     if (!lim) continue;
-    if (!EDITABLE.has(s.type)) { elsewhere.push(s.label || s.key); continue; }
+    if (!EDITABLE.has(s.type) && !OWNER_MAP.has(s.type)) { elsewhere.push(s.label || s.key); continue; }
     const f = { ...s };
+    if (OWNER_MAP.has(s.type)) f.map = true;
     if (typeof lim.min === "number") f.min = typeof s.min === "number" ? Math.max(s.min, lim.min) : lim.min;
     if (typeof lim.max === "number") f.max = typeof s.max === "number" ? Math.min(s.max, lim.max) : lim.max;
     if (s.type === "choice" && Array.isArray(lim.choices)) {
@@ -76,6 +85,11 @@ export function ownerFields(entry, version) {
       f.choices = own.filter((c) => lim.choices.some((x) => lower(x) === lower(c)));
     }
     fields.push(f);
+  }
+  for (const f of fields) {
+    if (f.type !== "stops" || fields.some((x) => x.key === f.path)) continue;
+    const p = schema.find((x) => x.key === f.path);
+    if (p) f.pathSetting = p;
   }
   return { fields, elsewhere };
 }
@@ -93,15 +107,49 @@ export function installable(entries, policy, installedIds = []) {
 export function valueWords(f, text) {
   if (text === null || text === undefined || text === "") return "its default";
   const t = String(text);
+  const r = f && f.type === "region" ? parseRect(t) : null;
+  if (r) return `a rectangle, ${rectWords(r)}`;
   if (f && f.choice_names && typeof f.choice_names[t] === "string") return f.choice_names[t];
   return f && f.unit ? `${t} ${f.unit}` : t;
 }
 
-/** What is wrong with `raw` for field `f`, or "": an empty box is the default and always fine. */
-export function fieldProblem(f, raw) {
+/** Whether field `f` is a map-bound one with no default, which a feature needs to run. */
+export const needsPlacing = (f) => Boolean(f && f.map && f.type !== "stops" && defaultText(f) === "");
+
+/** What is wrong with `raw` for field `f`, or "": an empty box is the default and fine, except for
+    a map-bound field with no default when `required`. `ctx` as parseSetting's (regions, values);
+    a region may be a rectangle. */
+export function fieldProblem(f, raw, ctx = {}, { required = false } = {}) {
   const t = String(raw ?? "").trim();
-  if (!t) return "";
-  return parseSetting(f, t).error || "";
+  if (!t) return required && needsPlacing(f) ? "Place this on the map, or type it." : "";
+  return parseSetting(f, t, { ...ctx, rect: true }).error || "";
+}
+
+/** The read values of `fields` from their texts (an empty one its default), for drawing and for a
+    stops field's path: { key: value }. A stops field's path the owner may not set is read from
+    the arena's own settings `now`, else its default. */
+export function placedValues(fields, texts, now = {}) {
+  const out = {};
+  const own = (k) => {
+    const e = Object.entries(now || {}).find(([x]) => lower(x) === lower(k));
+    return e && e[1] !== null && e[1] !== undefined ? String(e[1]) : "";
+  };
+  const read = (s, text) => {
+    const t = String(text ?? "").trim() || defaultText(s);
+    return t ? parseSetting(s, t, { rect: true, values: out }).value : undefined;
+  };
+  for (const f of fields) if (f.type === "stops" && f.pathSetting) out[f.path] = read(f.pathSetting, own(f.path));
+  for (const f of fields) if (f.type !== "stops") out[f.key] = read(f, texts[f.key]);
+  for (const f of fields) if (f.type === "stops") out[f.key] = read(f, texts[f.key]);
+  return out;
+}
+
+/** What a placed field holds, in words, for under its box: a rectangle's tiles, a path's length
+    and the walls under it. `walls` the map's wall tiles, or null. */
+export function placedWords(f, value, walls = null) {
+  if (f.type === "region" && Array.isArray(value)) return `A rectangle: ${rectWords(value)}.`;
+  if (f.type === "path" && Array.isArray(value)) return pathWords(value, walls);
+  return "";
 }
 
 /** The typed form of a value for the zone: a choice as the choice spells it, the rest trimmed. */
@@ -289,12 +337,28 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     showAdd();
   }
 
+  /** The arena's map, read once for this part: { map, note } (map null when it can't be read). */
+  let mapRead = null;
+  const arenaMap = () => {
+    mapRead ||= readMap((op, args) => ask(zid, op, args), name).then(({ map, r }) => ({
+      map,
+      note: map ? "" : r && !r.ok ? zoneMessage(r) : "The arena's map could not be read. Type the values; the zone checks them against the map.",
+    }));
+    return mapRead;
+  };
+
   /** A form of `fields`, filled from `now` (the arena's own texts; a field it has none of shows its
-      default). Returns { form, read() → { typed, bad } }. */
-  function fieldsForm(fields, now, idp) {
+      default). Map-bound fields are placed on the arena's map, one map for them all. `required`:
+      a map-bound field with no default must be set (an install). Returns { form, read() → { typed,
+      bad } }. */
+  function fieldsForm(fields, now, idp, { required = false } = {}) {
     const form = el("form", "acct-form of-form");
     form.setAttribute("novalidate", "");
     const boxes = [];
+    const mapFields = fields.filter((f) => f.map);
+    const place = { map: null, active: mapFields[0] || null, drag: null };
+    const texts = () => Object.fromEntries(boxes.map((b) => [b.f.key, b.input.value]));
+    const ctxNow = () => ({ regions: place.map ? new Set(place.map.regions.map((r) => r.name)) : null, values: placedValues(fields, texts(), now) });
     for (const f of fields) {
       const wrap = el("div", "field");
       const id = `${idp}-${f.key}`;
@@ -324,35 +388,95 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         sw.append(input);
         wrap.append(l, sw);
       } else {
-        input = el("input", "input");
-        input.type = "text";
+        // Lists (regions, paths, stops) wrap, so the whole value shows.
+        const long = ["regions", "path", "stops"].includes(f.type);
+        input = el(long ? "textarea" : "input", "input");
+        if (long) input.setAttribute("rows", "2"); else input.type = "text";
         input.setAttribute("autocomplete", "off");
+        if (f.map) input.setAttribute("spellcheck", "false");
         input.value = text;
-        input.placeholder = defaultText(f) ? `Default: ${valueWords(f, defaultText(f))}` : "Default";
+        const d = defaultText(f);
+        input.placeholder = d ? `Default: ${valueWords(f, d)}` : f.map ? "Not set" : "Default";
         wrap.append(l, input);
       }
       input.id = id;
-      const words = rangeHint(f);
+      const words = [rangeHint(f), f.map ? mapHint(f, { rect: true }) : ""].filter(Boolean).join(" ");
       const hint = el("p", "hint", words);
       hint.id = `${id}-hint`;
-      input.setAttribute("aria-describedby", hint.id);
+      const placed = el("p", "hint of-placed");
+      placed.hidden = !f.map;
+      input.setAttribute("aria-describedby", `${hint.id} ${id}-placed`);
+      placed.id = `${id}-placed`;
       const check = () => {
-        const p = fieldProblem(f, input.value);
+        const p = fieldProblem(f, input.value, ctxNow(), { required });
         hint.textContent = p || words;
         hint.dataset.kind = p ? "err" : "";
         input.setAttribute("aria-invalid", p ? "true" : "false");
         return p;
       };
-      input.addEventListener("input", check);
-      input.addEventListener("change", check);
-      wrap.append(hint);
+      const changed = () => { check(); redraw(); };
+      input.addEventListener("input", changed);
+      input.addEventListener("change", changed);
+      if (f.map) input.addEventListener("focus", () => { place.active = f; redraw(); });
+      wrap.append(hint, placed);
       form.append(wrap);
-      boxes.push({ f, input, check });
+      boxes.push({ f, input, check, placed });
     }
+
+    // The map: one canvas for every map-bound field, the arena's own map.
+    const canvas = el("canvas", "fx-canvas of-canvas");
+    const mapNote = el("p", "hint fx-mapnote");
+    const regionList = el("p", "hint fx-regions");
+    if (mapFields.length) {
+      const box = el("div", "fx-mapbox of-mapbox");
+      canvas.setAttribute("role", "img");
+      canvas.setAttribute("aria-label", `The map of ${name}, with the settings drawn on it`);
+      const active = el("p", "hint of-active");
+      box.append(el("p", "fx-maplabel", `On the map of ${name}`), canvas, active, mapNote, regionList);
+      form.append(box);
+      place.say = () => { active.textContent = place.active ? `Clicks set: ${place.active.label || place.active.key}. Pick another box to place it instead.` : ""; };
+      mapNote.textContent = "Reading the arena's map…";
+      listenForPlacing(canvas, {
+        canDrag: () => Boolean(place.map && place.active && place.active.type === "region"),
+        onDrag: (r) => { place.drag = r; redraw(); },
+        onRect: (t) => setText(place.active, t),
+        onTile: (x, y) => {
+          if (!place.map || !place.active) return;
+          const b = boxes.find((x2) => x2.f === place.active);
+          if (!b) return;
+          setText(place.active, clickText(place.active, b.input.value, x, y, { regionAt: (tx, ty) => regionAt(place.map, tx, ty), values: ctxNow().values }));
+        },
+      });
+      arenaMap().then(({ map, note }) => {
+        if (left()) return;
+        place.map = map;
+        mapNote.textContent = map ? `Region names are checked against the map of ${name}.` : note;
+        canvas.hidden = !map;
+        regionList.textContent = map && map.regions.length ? `Regions on this map: ${map.regions.map((r) => r.name).join(", ")}` : (map ? "This map has no regions of its own: drag a rectangle to mark a base." : "");
+        for (const b of boxes) b.check();
+        redraw();
+      });
+    }
+    function setText(f, t) {
+      const b = boxes.find((x) => x.f === f);
+      if (!b || t === b.input.value) return;
+      b.input.value = t;
+      b.check();
+      redraw();
+    }
+    function redraw() {
+      if (!mapFields.length) return;
+      const values = placedValues(fields, texts(), now);
+      for (const b of boxes) if (b.f.map) b.placed.textContent = placedWords(b.f, values[b.f.key], place.map ? place.map.walls : null);
+      if (place.say) place.say();
+      drawPlacement(canvas, place.map, mapFields, values, { active: place.active ? place.active.key : "", drag: place.drag });
+    }
+    redraw();
+
     const read = () => {
       const bad = boxes.find((b) => b.check());
       const typed = Object.fromEntries(boxes.map((b) => [b.f.key, b.input.value]));
-      return { typed, bad: bad ? `${bad.f.label || bad.f.key}: ${fieldProblem(bad.f, bad.input.value)}` : "" };
+      return { typed, bad: bad ? `${bad.f.label || bad.f.key}: ${fieldProblem(bad.f, bad.input.value, ctxNow(), { required })}` : "" };
     };
     return { form, read };
   }
@@ -467,8 +591,10 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       formBox.replaceChildren();
       reader = null;
       if (of && of.fields.length) {
-        formBox.append(el("p", "hint", "You can set these now or later; each starts at the feature's own value."));
-        const { form, read } = fieldsForm(of.fields, {}, `of-add-${e.id}`);
+        formBox.append(el("p", "hint", of.fields.some(needsPlacing)
+          ? "Place what the feature needs on the arena's map; the rest you can set now or later, each starting at the feature's own value."
+          : "You can set these now or later; each starts at the feature's own value."));
+        const { form, read } = fieldsForm(of.fields, {}, `of-add-${e.id}`, { required: true });
         reader = read;
         formBox.append(form);
       }
