@@ -1,5 +1,13 @@
 # Changes
 
+## 0.3.0
+
+- For arena owners: an owner may add Escort to their own arena and draw the route, its
+  checkpoints and both sides' spawns on the arena's map, each spawn stage made of the map's
+  regions or rectangles the owner drags, and set the setup time (up to 2 minutes) and the round
+  length (1 to 30 minutes). Needs a zone that takes staged spawns from owners (zone link 0.13).
+  The module is unchanged.
+
 ## 0.2.0
 
 - Matchmaking: with the new Match type setting, an arena plays queued, rated matches, one round
