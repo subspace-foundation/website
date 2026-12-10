@@ -15,8 +15,11 @@
    Text from a zone or a bundle (names, summaries, labels, help, errors) is only ever set as
    textContent. */
 
-import { decodeLvl, drawLvl, MAP_TILES } from "./lvl-view.js";
-import { Elvl } from "./map/elvl.js";
+import { MAP_TILES } from "./lvl-view.js";
+import { MAP_BOUND, mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, isRectText, parseRect } from "./map-place.js";
+
+// The placing of map-bound settings lives in map-place.js, shared with the owner's form.
+export { MAP_BOUND, mapHint, clickText };
 
 /* ------------------------------------------------------------ settings */
 
@@ -24,8 +27,6 @@ export const SETTING_TYPES = Object.freeze([
   "int", "number", "bool", "choice", "text", "freq",
   "region", "regions", "staged_regions", "point", "path", "stops",
 ]);
-/** Types whose values name parts of an arena's map. */
-export const MAP_BOUND = new Set(["region", "regions", "staged_regions", "point", "path", "stops"]);
 
 const INT_MIN = -2147483648, INT_MAX = 2147483647, NUM_LIMIT = 1000000000;
 const BOOL_YES = ["1", "yes", "true", "on"], BOOL_NO = ["0", "no", "false", "off"];
@@ -73,7 +74,8 @@ function names(text, lo, hi, regions, what = "region") {
 
 /** A setting's text checked against its type and range keys, as the zone reads it.
     `ctx.regions` is the Set of the map's region names (null when no map is known: the zone checks
-    those); `ctx.values` the values read so far, for a `stops` setting's path. */
+    those); `ctx.values` the values read so far, for a `stops` setting's path; `ctx.rect` lets a
+    region be a rectangle, `rect:tx1,ty1,tx2,ty2`, read as [tx1, ty1, tx2, ty2] (an owner's). */
 export function parseSetting(s, raw, ctx = {}) {
   const t = String(raw ?? "").trim();
   const regions = ctx.regions || null;
@@ -108,6 +110,11 @@ export function parseSetting(s, raw, ctx = {}) {
       return /^\d+$/.test(t) && Number(t) <= 9999 ? valid(Number(t)) : invalid("A team number from 0 to 9999.");
     case "region": {
       if (!t) return invalid("Pick a region.");
+      // An owner's region may be a rectangle of tiles (zone-link, "Owner feature settings").
+      if (ctx.rect && isRectText(t)) {
+        const r = parseRect(t);
+        return r ? valid(r) : invalid("A rectangle is rect: and four tile numbers, like rect:10,20,30,40 (each 0 to 1023, the first corner top left).");
+      }
       if (regions && !regions.has(t)) return invalid(`The map has no region “${t}”.`);
       return valid(t);
     }
@@ -215,58 +222,6 @@ export function formLayout(schema) {
     groups.get(g)[s.advanced ? "advanced" : "basic"].push(s);
   }
   return Array.from(groups.values());
-}
-
-/** What a map-bound field asks of a click on the map, in words. */
-export function mapHint(s) {
-  return {
-    point: "Click the map to set this tile.",
-    path: "Click the map to add points, in order.",
-    stops: "Click a point of the path to make it a stop, or click it again to undo.",
-    region: "Click a region on the map to pick it.",
-    regions: "Click regions on the map to add or remove them.",
-    staged_regions: "Click regions to add them to the last stage.",
-  }[s.type] || "";
-}
-
-/** A click on tile (x, y) applied to a map-bound field's text: the new text. `regionAt(x, y)` names
-    the region there (or ""); `values` holds the form's values, for a stops setting's path. */
-export function clickText(s, text, x, y, { regionAt = () => "", values = {} } = {}) {
-  const t = String(text || "").trim();
-  const split = (str, sep) => (str ? str.split(sep).map((p) => p.trim()).filter(Boolean) : []);
-  switch (s.type) {
-    case "point": return `${x}, ${y}`;
-    case "path": return t ? `${t}; ${x}, ${y}` : `${x}, ${y}`;
-    case "stops": {
-      const path = values[s.path];
-      if (!Array.isArray(path) || !path.length) return t;
-      let best = -1, bestD = 13 * 13;
-      path.forEach(([px, py], i) => {
-        const d = (px - x) ** 2 + (py - y) ** 2;
-        if (d < bestD) { best = i; bestD = d; }
-      });
-      if (best < 0) return t;
-      const set = new Set(split(t, ",").map(Number).filter(Number.isInteger));
-      if (set.has(best)) set.delete(best); else set.add(best);
-      return Array.from(set).sort((a, b) => a - b).join(", ");
-    }
-    case "region": return regionAt(x, y) || t;
-    case "regions": {
-      const name = regionAt(x, y);
-      if (!name) return t;
-      const list = split(t, ",");
-      return (list.includes(name) ? list.filter((n) => n !== name) : [...list, name]).join(", ");
-    }
-    case "staged_regions": {
-      const name = regionAt(x, y);
-      if (!name) return t;
-      const stages = t ? t.split(";").map((st) => split(st, ",")) : [[]];
-      const last = stages[stages.length - 1];
-      stages[stages.length - 1] = last.includes(name) ? last.filter((n) => n !== name) : [...last, name];
-      return stages.map((st) => st.join(", ")).join("; ");
-    }
-    default: return t;
-  }
 }
 
 /* ---------------------------------------------------------- in words */
@@ -1145,19 +1100,16 @@ export async function showFeatures(z, body, ctx) {
         st.mapArena = st.mapArena || withMap[0].name;
         pick.value = st.mapArena;
         pick.addEventListener("change", () => { st.mapArena = pick.value; loadMap(); });
-        canvas.addEventListener("click", (ev) => {
+        listenForPlacing(canvas, { onTile: (x, y) => {
           const m = maps.get(st.mapArena);
-          if (!m || !active || !canvas.getBoundingClientRect) return;
-          const r = canvas.getBoundingClientRect();
-          const x = Math.min(MAP_TILES - 1, Math.max(0, Math.floor(((ev.clientX - r.left) / r.width) * MAP_TILES)));
-          const y = Math.min(MAP_TILES - 1, Math.max(0, Math.floor(((ev.clientY - r.top) / r.height) * MAP_TILES)));
+          if (!m || !active) return;
           const f = readForm(schema, st.texts, st.regions);
           st.texts[active.key] = clickText(active, st.texts[active.key], x, y, { regionAt: (tx, ty) => regionAt(m, tx, ty), values: f.values });
           const r2 = rows.get(active.key);
           if (r2) r2.input.value = st.texts[active.key];
           refresh();
           onEdit(); // a map click changes a value as typing does: say so, so a stale preview goes
-        });
+        } });
         loadMap();
       }
     }
@@ -1166,16 +1118,8 @@ export async function showFeatures(z, body, ctx) {
       const name = st.mapArena;
       if (!maps.has(name)) {
         mapNote.textContent = `Reading the map of ${name}…`;
-        const r = await ask(z.zone_id, "get_map", { arena: name });
+        const { map: m, r } = await readMap((op, args) => ask(z.zone_id, op, args), name);
         if (!r) return;
-        let m = null;
-        const raw = r.ok && r.data.ok && r.data.ok.map ? fromB64(r.data.ok.map.data) : null;
-        const lvl = raw && decodeLvl(raw);
-        if (lvl) {
-          let regs = [];
-          try { regs = Elvl.regions(raw); } catch { regs = []; }
-          m = { tiles: lvl.tiles, regions: regs };
-        }
         maps.set(name, m);
         if (!r.ok) mapNote.textContent = zoneMessage(r);
       }
@@ -1202,39 +1146,8 @@ export async function showFeatures(z, body, ctx) {
     }
 
     function draw(f) {
-      const m = maps.get(st.mapArena);
-      if (!m || !drawLvl(canvas, m.tiles)) return;
-      const g = canvas.getContext && canvas.getContext("2d");
-      if (!g) return;
-      const chosen = new Set();
-      for (const s of schema) {
-        if (!f.shown.has(s.key)) continue;
-        const v = f.values[s.key];
-        if (s.type === "region" && v) chosen.add(v);
-        if (s.type === "regions" && Array.isArray(v)) v.forEach((n) => chosen.add(n));
-        if (s.type === "staged_regions" && Array.isArray(v)) v.flat().forEach((n) => chosen.add(n));
-      }
-      for (const r of m.regions) {
-        g.fillStyle = chosen.has(r.name) ? "rgba(80, 220, 230, .55)" : "rgba(80, 220, 230, .14)";
-        for (const t of r.tiles) g.fillRect(t % MAP_TILES, Math.floor(t / MAP_TILES), 1, 1);
-      }
-      for (const s of schema) {
-        if (!f.shown.has(s.key)) continue;
-        const v = f.values[s.key];
-        const hot = active && active.key === s.key;
-        if (s.type === "point" && v) dot(g, v[0], v[1], hot ? "#ffd24a" : "#f0f3f8", 7);
-        if (s.type === "path" && Array.isArray(v)) {
-          g.strokeStyle = hot ? "#ffd24a" : "#f0f3f8";
-          g.lineWidth = 3;
-          g.beginPath();
-          v.forEach(([x, y], i) => (i ? g.lineTo(x + 0.5, y + 0.5) : g.moveTo(x + 0.5, y + 0.5)));
-          g.stroke();
-          v.forEach(([x, y]) => dot(g, x, y, g.strokeStyle, 6));
-        }
-        if (s.type === "stops" && Array.isArray(v) && Array.isArray(f.values[s.path])) {
-          for (const i of v) { const p = f.values[s.path][i]; if (p) dot(g, p[0], p[1], "#ff8a3d", 12); }
-        }
-      }
+      const shown = schema.filter((s) => f.shown.has(s.key));
+      drawPlacement(canvas, maps.get(st.mapArena), shown, f.values, { active: active ? active.key : "" });
     }
 
 
@@ -2120,25 +2033,3 @@ export async function showFeatures(z, body, ctx) {
   }
 }
 
-function dot(g, x, y, colour, size) {
-  g.fillStyle = colour;
-  g.fillRect(x - size / 2 + 0.5, y - size / 2 + 0.5, size, size);
-}
-
-function regionAt(m, x, y) {
-  const t = y * MAP_TILES + x;
-  const hit = m.regions.find((r) => r.tiles && r.tiles.has(t));
-  return hit ? hit.name : "";
-}
-
-function fromB64(b64) {
-  if (typeof b64 !== "string") return null;
-  try {
-    const bin = atob(b64);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  } catch {
-    return null;
-  }
-}
