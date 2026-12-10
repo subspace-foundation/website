@@ -120,6 +120,9 @@ changelog entries since the installed version, what the bundle's `[migrate]` doe
 settings (`features.json` carries both), and the zone's progress; the old version is shown running
 until the new one has started. Remove says what stops and what is kept, needs the feature's id typed,
 and deletes its saved data only with a second, separate yes.
+Older versions listed in `sources.toml` give their settings to `features.json` (`versions`), so
+Configure uses the installed version's own settings and Update marks what is new, changed, renamed
+or removed since it.
 
 ## The Download page
 

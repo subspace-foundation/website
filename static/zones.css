@@ -169,6 +169,11 @@
 .fx-preview > p { margin-top: 12px; max-width: 640px; }
 .fx-done { margin-top: 4px; font-size: 16px; color: var(--ink); }
 .fx-keeps { margin-top: 16px; max-width: 640px; }
+.fx-mark { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; margin-bottom: 2px; color: var(--muted); }
+.fx-mark-new { color: var(--ok, #5fd39a); }
+.fx-mark-changed, .fx-mark-renamed { color: var(--warn, #e8b44c); }
+.fx-mark-removed { color: var(--bad, #f07070); }
+.fx-removed .fx-name { text-decoration: line-through; opacity: 0.7; }
 .fx-changelog {
   margin-top: 8px; max-width: 720px; max-height: 360px; overflow: auto; padding: 14px 18px;
   overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; color: #c9d0dc;

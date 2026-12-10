@@ -751,6 +751,76 @@ export function needsValue(s, text) {
   return !MAP_BOUND.has(s.type) && Boolean(parseSetting(s, String(text)).error);
 }
 
+/** A catalogue entry's settings list for one version: its own when it is that version, else the
+    older version's from `versions`; null when the catalogue does not have that version. */
+export function schemaFor(entry, version) {
+  if (!entry) return null;
+  const list = entry.version === version ? entry.settings
+    : entry.versions && typeof entry.versions === "object" && entry.versions[version] ? entry.versions[version].settings : undefined;
+  return Array.isArray(list) ? list.filter((s) => s && typeof s.key === "string") : null;
+}
+
+/** Where an update moves each old key: following every [migrate] rename with from < V ≤ to, in
+    version order, keys matched without regard to case. {oldKey: newKey} for the keys that move. */
+export function renamesBetween(migrate, from, to) {
+  const steps = Object.keys(migrate && typeof migrate === "object" ? migrate : {})
+    .filter((v) => cmpVersion(v, from) > 0 && cmpVersion(v, to) <= 0).sort(cmpVersion);
+  const now = new Map(); // original key → current key
+  for (const v of steps) {
+    const ren = (migrate[v] && migrate[v].rename) || {};
+    for (const [a, b] of Object.entries(ren)) {
+      let hit = false;
+      for (const [orig, cur] of now) if (cur.toLowerCase() === a.toLowerCase()) { now.set(orig, String(b)); hit = true; }
+      if (!hit) now.set(a, String(b));
+    }
+  }
+  return Object.fromEntries([...now].filter(([a, b]) => a !== b));
+}
+
+const DIFF_FIELDS = [["type", "type"], ["default", "default"], ["min", "lowest"], ["max", "highest"], ["unit", "unit"], ["choices", "choices"]];
+
+/** How the new version's settings differ from the installed version's: one row per setting of
+    either, {key, label, status, notes}. status is "new", "changed", "renamed" (with `from`, and
+    notes when it changed too), "removed" (only in the old one) or "same". */
+export function settingsDiff(oldSchema, newSchema, migrate, from, to) {
+  const ren = renamesBetween(migrate, from, to);
+  const low = (k) => String(k).toLowerCase();
+  const oldBy = new Map((oldSchema || []).filter((s) => s && s.key).map((s) => [low(s.key), s]));
+  const fromKey = new Map(Object.entries(ren).map(([a, b]) => [low(b), a]));
+  const show = (s, f) => {
+    const v = s[f];
+    if (v === undefined || v === null) return "none";
+    if (f === "default") return defaultText(s) || "none";
+    return Array.isArray(v) ? v.join(", ") : String(v);
+  };
+  const rows = [];
+  const used = new Set();
+  for (const s of (newSchema || []).filter((x) => x && x.key)) {
+    const was = fromKey.has(low(s.key)) ? fromKey.get(low(s.key)) : s.key;
+    const o = oldBy.get(low(was));
+    if (!o) { rows.push({ key: s.key, label: s.label || s.key, status: "new", notes: [`Default: ${defaultText(s) || "none"}${s.unit ? ` ${s.unit}` : ""}`] }); continue; }
+    used.add(low(was));
+    const notes = DIFF_FIELDS.filter(([f]) => show(o, f) !== show(s, f)).map(([f, w]) => `${w} ${show(o, f)} → ${show(s, f)}`);
+    const status = low(was) !== low(s.key) ? "renamed" : notes.length ? "changed" : "same";
+    rows.push({ key: s.key, label: s.label || s.key, status, notes, ...(status === "renamed" ? { from: was } : {}) });
+  }
+  for (const [k, o] of oldBy) {
+    if (!used.has(k)) rows.push({ key: o.key, label: o.label || o.key, status: "removed", notes: [] });
+  }
+  return rows;
+}
+
+/** A settingsDiff row's mark, in words. */
+export function diffWords(row) {
+  switch (row.status) {
+    case "new": return "New";
+    case "removed": return "Removed";
+    case "renamed": return `Renamed from ${row.from}${row.notes.length ? `; ${row.notes.join("; ")}` : ""}`;
+    case "changed": return `Changed: ${row.notes.join("; ")}`;
+    default: return "";
+  }
+}
+
 /** remove_feature's arguments, or why Remove is not ready. Deleting data needs its own yes. */
 export function removeArgs(id, { typed = "", deleteData = false, sure = false } = {}) {
   if (String(typed).trim() !== id) return { error: `Type ${id} to remove it.` };
@@ -1247,8 +1317,7 @@ export async function showFeatures(z, body, ctx) {
       would change, Apply changes it and reloads only this feature's scripts. */
   function configure(f) {
     const entry = catEntry(f.id);
-    const known = entry && entry.version === f.version;
-    const schema = known && Array.isArray(entry.settings) ? entry.settings.filter((s) => s && typeof s.key === "string") : null;
+    const schema = schemaFor(entry, f.version); // the installed version's, from the catalogue
     const targets = targetsOf(f);
     const panel = openManage(`Configure ${f.name || f.id}`);
     let target = targets[0] || "zone";
@@ -1285,7 +1354,7 @@ export async function showFeatures(z, body, ctx) {
       } else {
         // The catalogue has another version's settings list, or none: the target's own keys as text.
         formBox.append(el("p", "hint", entry
-          ? `This page has the settings list of ${entry.version}; ${f.version} is installed. Its settings are shown as text, and the zone checks them.`
+          ? `The catalogue does not keep the settings list of ${f.version}, the version installed here. Its settings are shown as text, and the zone checks them.`
           : "This feature is not in the catalogue, so its settings are shown as text. The zone checks them."));
         const form = el("form", "acct-form fx-form");
         const keys = Object.keys(now).sort(byteOrder);
@@ -1454,9 +1523,14 @@ export async function showFeatures(z, body, ctx) {
       step.append(ul);
     } else step.append(el("p", "", "They carry over as they are: no setting is renamed or dropped."));
 
-    // Every setting of the new version, and what it will be here.
+    // Every setting of the new version, and what it will be here; with the installed version's list,
+    // what is new, changed or removed since.
     const needs = new Map(); // key → setting that has no valid value after migrating
-    if (schema.length) {
+    const oldSchema = schemaFor(entry, from);
+    const diff = oldSchema ? settingsDiff(oldSchema, schema, entry.migrate, from, to) : null;
+    const mark = new Map((diff || []).map((d) => [d.key, d]));
+    if (!oldSchema && schema.length) step.append(el("p", "hint", `The catalogue does not keep the settings list of ${from}, so this cannot mark what is new in ${to}.`));
+    if (schema.length || (diff && diff.some((d) => d.status === "removed"))) {
       const table = el("table", "mz-table fx-diff fx-after");
       const tr = el("tr");
       ["Setting", `In ${to}`].forEach((t) => tr.append(el("th", "", t)));
@@ -1465,6 +1539,8 @@ export async function showFeatures(z, body, ctx) {
       const tbody = el("tbody");
       for (const s of schema) {
         const words = el("td");
+        const d = mark.get(s.key);
+        if (d && d.status !== "same") words.append(el("div", `fx-mark fx-mark-${d.status}`, diffWords(d)));
         for (const l of afterLines(s, targets, after)) words.append(el("div", "fx-afterline", l));
         const row = el("tr");
         const k = el("td");
@@ -1472,6 +1548,15 @@ export async function showFeatures(z, body, ctx) {
         row.append(k, words);
         tbody.append(row);
         if (targets.some((t) => needsValue(s, (after[t] || {})[s.key]))) needs.set(s.key, s);
+      }
+      for (const d of (diff || []).filter((x) => x.status === "removed")) {
+        const row = el("tr", "fx-removed");
+        const k = el("td");
+        k.append(el("span", "fx-name", d.label), el("span", "fx-id", d.key));
+        const w = el("td");
+        w.append(el("div", "fx-mark fx-mark-removed", `Removed in ${to}`));
+        row.append(k, w);
+        tbody.append(row);
       }
       table.append(thead, tbody);
       step.append(table);

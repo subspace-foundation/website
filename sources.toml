@@ -64,3 +64,8 @@ keys = []
 # or, for a bundle already built there:
 #
 #   bundle = "features/example.round-mode-0.1.0.feature.zip"
+#
+# Older versions of a feature may be listed as entries of their own, each pinned and signed, and
+# each built and checked like the newest. Only the newest is offered; features.json gives the
+# older ones' settings and [migrate] in its `versions`, so My zones can configure a zone that
+# still runs one and say what an update changes (at most 16 older versions, 64 KiB in all).

@@ -349,7 +349,62 @@ class Features(unittest.TestCase):
     def test_the_same_feature_twice_stops_the_build(self):
         e = {"name": "a", "repo": "https://example.org/fixture", "rev": REV, "folder": "features/tag-run"}
         self.write_sources(features=[e, {**e, "name": "b"}])
-        with self.assertRaisesRegex(build.PackError, "offered twice"):
+        with self.assertRaisesRegex(build.PackError, "example.tag-run 0.3.0 is offered twice"):
+            self.run_build()
+
+    def older(self, version, settings_toml, migrate_toml=""):
+        """An older version of the fixture feature in its own folder, signed like the newest."""
+        folder = self.src / "features" / f"tag-run-{version}"
+        folder.mkdir()
+        ft = FEATURE_TOML.replace('version = "0.3.0"', f'version = "{version}"').split("\n[migrate]")[0]
+        (folder / "feature.toml").write_text(ft + "\n" + migrate_toml)
+        (folder / "module.toml").write_text(MODULE_TOML.split("[[setting]]")[0].replace('version = "0.3.0"', f'version = "{version}"')
+                                            + settings_toml)
+        (folder / "main.lua").write_text("function on_load() end\n")
+        (self.sigs / f"example.tag-run-{version}.feature.sig").write_text(sig_text())
+        return {"name": f"fixture {version}", "repo": "https://example.org/fixture", "rev": REV,
+                "folder": f"features/tag-run-{version}"}
+
+    def test_older_versions_give_their_settings_to_the_newest_entry(self):
+        old = self.older("0.2.0", '[[setting]]\nkey = "RoundTime"\ntype = "int"\nlabel = "Round time"\ndefault = 5\n',
+                         '[migrate]\n"0.2.0" = { drop = ["OldMode"] }\n')
+        oldest = self.older("0.1.0", "")
+        newest = {"name": "fixture features", "repo": "https://example.org/fixture", "rev": REV,
+                  "folder": "features/tag-run", "pack": "examples/hello.zip"}
+        self.write_sources(features=[oldest, newest, old])
+        self.run_build()
+        [e] = self.catalogue()["features"]
+        self.assertEqual(e["version"], "0.3.0", "the newest is the one offered")
+        self.assertEqual(list(e["versions"]), ["0.2.0", "0.1.0"], "newest first")
+        self.assertEqual(e["versions"]["0.2.0"], {
+            "settings": [{"key": "RoundTime", "type": "int", "label": "Round time", "default": 5}],
+            "migrate": {"0.2.0": {"rename": {}, "drop": ["OldMode"]}},
+        })
+        self.assertEqual(e["versions"]["0.1.0"], {"settings": [], "migrate": {}})
+        files = sorted(p.name for p in (self.out / "features" / "files").iterdir())
+        self.assertEqual(files, ["example.tag-run-0.3.0.feature.sig", "example.tag-run-0.3.0.feature.zip"],
+                         "only the newest bundle is published")
+        checked = self.log.read_text()
+        for v in ("0.1.0", "0.2.0", "0.3.0"):
+            self.assertIn(f"example.tag-run-{v}.feature.zip --sig", checked, "every version is checked, signature too")
+
+    def test_an_older_version_without_its_signature_stops_the_build(self):
+        old = self.older("0.2.0", "")
+        (self.sigs / "example.tag-run-0.2.0.feature.sig").unlink()
+        self.write_sources(features=[{"name": "fixture features", "repo": "https://example.org/fixture", "rev": REV,
+                                      "folder": "features/tag-run"}, old])
+        with self.assertRaisesRegex(build.PackError, "no signature features/example.tag-run-0.2.0.feature.sig"):
+            self.run_build()
+
+    def test_too_many_older_versions_or_too_much_stops_the_build(self):
+        newest = {"name": "fixture features", "repo": "https://example.org/fixture", "rev": REV, "folder": "features/tag-run"}
+        olds = [self.older(f"0.0.{i}", "") for i in range(build.MAX_OLDER_VERSIONS + 1)]
+        self.write_sources(features=[newest, *olds])
+        with self.assertRaisesRegex(build.PackError, "17 older versions listed; keep at most 16"):
+            self.run_build()
+        big = "".join(f'[[setting]]\nkey = "K{i}"\ntype = "text"\nlabel = "{"x" * 60}"\nhelp = "{"y" * 200}"\n' for i in range(128))
+        self.write_sources(features=[newest, self.older("0.2.0", big), self.older("0.2.1", big)])
+        with self.assertRaisesRegex(build.PackError, "keep at most 65536"):
             self.run_build()
 
     def test_no_trusted_keys_or_no_origin_stops_the_build(self):
