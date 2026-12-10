@@ -1823,6 +1823,38 @@ ACCOUNT_NOJS = ('<p class="acct-nojs notice">This page needs JavaScript: it talk
                 'on for this site and reload the page.</p>')
 
 
+# The admin pages: (page, title). Their text is in admin-pages/<page>.html, which the site service
+# serves to signed-in admins only (subspace-foundation/site-service, docs/api.md "Admins"); the build
+# never copies it. What the build makes for each is a shell at /settings/<page>/ that is the 404
+# page until static/admin.js, for an admin, puts the service's text in place. Under /settings/ so
+# the Hub's existing routes serve it.
+ADMIN_PAGES = (("running-the-site", "Running the site"),)
+ADMIN_DIR = ROOT / "admin-pages"
+
+
+def check_no_admin_text(out: Path) -> None:
+    """No built file holds an admin page's text (or the page itself)."""
+    lines = set()
+    for page, _ in ADMIN_PAGES:
+        for line in (ADMIN_DIR / f"{page}.html").read_text("utf-8").splitlines():
+            line = line.strip()
+            if len(line) >= 40:
+                lines.add(line)
+    bad = []
+    for f in out.rglob("*"):
+        if not f.is_file():
+            continue
+        if f.name in {f"{page}.html" for page, _ in ADMIN_PAGES}:
+            bad.append(str(f.relative_to(out)))
+            continue
+        if f.suffix in {".html", ".js", ".json", ".css", ".txt", ".md", ".xml"}:
+            text = f.read_text("utf-8", errors="replace")
+            if any(line in text for line in lines):
+                bad.append(str(f.relative_to(out)))
+    if bad:
+        raise SystemExit("admin page text in the public build:\n  " + "\n  ".join(sorted(bad)))
+
+
 def render(template: str, title: str, active: str, body: str, home: bool = False, **extra: str) -> str:
     base = Template((ROOT / "templates" / "base.html").read_text("utf-8"))
     nav = []
@@ -1945,6 +1977,13 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         (out / folder / "index.html").write_text(
             render(f"account/{template}", f"{title} · Foundation", f"/{folder}/", "", nojs=ACCOUNT_NOJS),
             "utf-8")
+    not_found = (ROOT / "templates" / "404.html").read_text("utf-8")
+    for page, title in ADMIN_PAGES:
+        (out / "settings" / page).mkdir(parents=True, exist_ok=True)
+        (out / "settings" / page / "index.html").write_text(
+            render("admin.html", "Not found · Foundation", "", "", page=page, page_title=esc(title),
+                   not_found=not_found),
+            "utf-8")
     (out / "download" / "index.html").write_text(
         render("download.html", "Download · Foundation", "/download/", "", **download_page(releases)), "utf-8")
     for p, z in found:
@@ -1974,6 +2013,7 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     (out / "features" / "features.json").write_text(
         json.dumps({"format": 1, "features": [f.to_json(origin) for f in features]}, indent=2) + "\n", "utf-8")
     check_links(out)
+    check_no_admin_text(out)
     return packs
 
 

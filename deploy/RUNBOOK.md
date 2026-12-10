@@ -52,6 +52,26 @@ curl -sI https://<subdomain>/packs/files/<pack_id>-<version>.zip  # 200, applica
 
 and compare one download's SHA-256 with the one shown on the Packs page.
 
+## Admin pages
+
+The text of the admin-only pages is in `admin-pages/` (today one page, `running-the-site.html`).
+It is never in `dist/`: the build makes only a shell at `/settings/<page>/`, which is the 404
+page, and the build fails if the text turns up in any built file. The site service serves the text to
+signed-in admins (`GET /api/admin/pages/<page>`; site-service `docs/api.md`, "Admins"), and
+`static/admin.js` puts it in place.
+
+With each deploy, copy the folder to where the site service reads it (its `SITE_ADMIN_PAGES`
+setting), outside the site's folder, so Caddy never serves it:
+
+```sh
+rsync -a --delete admin-pages/ <server>:<SITE_ADMIN_PAGES>/
+```
+
+The service reads a page on each request, so no restart is needed. Who is an admin is set only
+in the service's admin file (`SITE_ADMINS`). Check it signed out: `/settings/running-the-site/`
+shows the 404 page, and `curl -s https://<subdomain>/api/admin/pages/running-the-site` is the same
+`not_found` answer as `/api/no-such-path`.
+
 ## Roll back
 
 ```sh
