@@ -9,6 +9,7 @@ import { Elvl } from "../../static/map/elvl.js";
 import {
   MAP_BOUND, mapHint, clickText, isRectText, parseRect, rectText, rectWords, tileOf, pathLength, lineTiles,
   wallSet, pathWalls, pathWords, regionAt, fromB64, mapOf, readMap, listenForPlacing,
+  stagedNames, stagedText, stagedAddRect, stagedNextStage, parseStaged, stagedWords,
 } from "../../static/map-place.js";
 import * as features from "../../static/zone-features.js";
 
@@ -106,4 +107,40 @@ test("a click picks a tile; a drag across tiles draws a rectangle only where the
     ["drag", [20, 30, 40, 60]], ["drag", null], ["rect", "rect:20,30,40,60"],
     ["drag", null], ["tile", 20, 30],
   ]);
+});
+
+test("staged regions: a rectangle is one name in a stage, split as the zone splits it", () => {
+  assert.deepEqual(stagedNames(" rect:0,0,9,9 , gate; rect:40,40,49,49"), [["rect:0,0,9,9", "gate"], ["rect:40,40,49,49"]]);
+  assert.deepEqual(stagedNames("a, b, rect:1,1,1,1"), [["a", "b", "rect:1,1,1,1"]]);
+  assert.deepEqual(stagedNames("rect:1,2,3"), [["rect:1", "2", "3"]], "three numbers: not a rectangle");
+  assert.deepEqual(stagedNames(""), []);
+  assert.equal(stagedText([["rect:0,0,9,9", "gate"], ["x"]]), "rect:0,0,9,9, gate; x");
+  // Clicks and drags go into the last stage; Next stage opens another.
+  const s = { type: "staged_regions" };
+  assert.equal(clickText(s, "rect:1,1,2,2", 5, 5, { regionAt: () => "gate" }), "rect:1,1,2,2, gate", "a rectangle is kept whole");
+  assert.equal(clickText(s, "rect:1,1,2,2, gate", 5, 5, { regionAt: () => "gate" }), "rect:1,1,2,2", "a second click takes it off");
+  assert.equal(stagedAddRect("", "rect:1,1,2,2"), "rect:1,1,2,2");
+  assert.equal(stagedAddRect("gate", "rect:1,1,2,2"), "gate, rect:1,1,2,2");
+  assert.equal(stagedAddRect("gate, rect:1,1,2,2", "rect:1,1,2,2"), "gate, rect:1,1,2,2", "not twice");
+  assert.equal(stagedNextStage("gate"), "gate;");
+  assert.equal(stagedNextStage("gate;"), "gate;", "the last stage is empty already");
+  assert.equal(stagedNextStage(""), "");
+  assert.equal(stagedAddRect(stagedNextStage("gate"), "rect:1,1,2,2"), "gate; rect:1,1,2,2");
+  assert.equal(clickText(s, "gate;", 5, 5, { regionAt: () => "hall" }), "gate; hall");
+  assert.match(mapHint(s, { rect: true }), /drag rectangles/);
+});
+
+test("staged regions read: stage counts, names per stage, rectangles, regions of the map", () => {
+  const s = { type: "staged_regions", min: 1, max: 2 };
+  const regions = new Set(["gate", "hall"]);
+  assert.deepEqual(parseStaged(s, "rect:0,0,9,9, gate; hall", { regions }).value, [[[0, 0, 9, 9], "gate"], ["hall"]]);
+  assert.match(parseStaged(s, "").error, /At least one stage/);
+  assert.match(parseStaged(s, "gate; hall; gate").error, /At most 2 stages/);
+  assert.match(parseStaged(s, "gate, moon", { regions }).error, /Stage 1: the map has no region “moon”/);
+  assert.equal(parseStaged(s, "gate, moon").error, undefined, "no map: names are not checked");
+  assert.match(parseStaged(s, "rect:9,9,0,0").error, /Stage 1: a rectangle is rect:/);
+  assert.match(parseStaged(s, "rect:1, 2,3,4").error, /Stage 1: a rectangle is rect:/, "no spaces inside");
+  assert.match(parseStaged(s, "a, b, c, d, e, f, g, h, i").error, /Stage 1: at most 8 names/);
+  assert.match(parseStaged(s, "gate, gate").error, /Stage 1: a name is there twice/);
+  assert.equal(stagedWords([[[0, 0, 9, 9], "gate"], ["hall"]]), "stage 1: a rectangle, tiles 0, 0 to 9, 9 (10 × 10) and the region gate; stage 2: the region hall");
 });
