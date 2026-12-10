@@ -359,25 +359,32 @@ export function drawPlacement(canvas, m, fields, values, { active = "", drag = n
     the rectangle's text instead. While dragging, `onDrag([x1, y1, x2, y2] | null)` is called so the
     form can draw it. */
 export function listenForPlacing(canvas, { onTile, onRect = () => {}, onDrag = () => {}, canDrag = () => false }) {
-  let start = null;
+  // A press is a drag only once the pointer has moved DRAG_PX screen pixels: a map shown at about
+  // two tiles a pixel puts the pointerdown (fractional coordinates) and the click (whole ones) of
+  // a plain click on different tiles, and a hand shakes by a pixel or two.
+  const DRAG_PX = 3;
+  let start = null, from = null;
+  const moved = (ev) => Boolean(from) && Math.hypot(ev.clientX - from[0], ev.clientY - from[1]) >= DRAG_PX;
   const box = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
   canvas.addEventListener("pointerdown", (ev) => {
     start = canDrag() ? tileOf(canvas, ev) : null;
+    from = start ? [ev.clientX, ev.clientY] : null;
     if (start && canvas.setPointerCapture && ev.pointerId !== undefined) canvas.setPointerCapture(ev.pointerId);
   });
   canvas.addEventListener("pointermove", (ev) => {
-    if (!start) return;
+    if (!start || !moved(ev)) return;
     const at = tileOf(canvas, ev);
     if (at) onDrag(box(start, at));
   });
   canvas.addEventListener("click", (ev) => {
     const at = tileOf(canvas, ev);
-    const from = start;
+    const first = start, drag = moved(ev);
     start = null;
+    from = null;
     if (!at) return;
-    if (from && (from[0] !== at[0] || from[1] !== at[1])) {
+    if (first && drag && (first[0] !== at[0] || first[1] !== at[1])) {
       onDrag(null);
-      onRect(rectText(from[0], from[1], at[0], at[1]));
+      onRect(rectText(first[0], first[1], at[0], at[1]));
       return;
     }
     onDrag(null);

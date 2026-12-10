@@ -41,7 +41,7 @@ readme = "packs/README.md"
 # writes for (API 2 for designer packs), and `oss-pack feature`.
 [oss_pack]
 repo = "https://github.com/subspace-foundation/oss-client"
-rev = "92b395ce45c0e2474d3112aeed0dad009ef2aad8"
+rev = "30e148e18ad9916519cd4656b71de7dd965634dc"
 
 # The Features list (/features/): official feature bundles, built and checked when the site is
 # built. `origin` is where zones fetch them (features.json gives each bundle's full address there);
@@ -115,12 +115,13 @@ pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "2367
 
 # Escort 0.3.0: for arena owners (website#120). [owner] names the route, its checkpoints, both
 # sides' staged spawns (feature-bundle 0.6.0, rectangles in stages from zone-link 0.13.0,
-# oss-server#237) and the setup and round times. The module and pack are 0.2.0's.
+# oss-server#237) and the setup and round times. The module is 0.3.0 (oss-server#247, the same code
+# as 0.2.0); the pack is 0.2.0's.
 # Not published until signed.
 [[feature_candidates]]
 name = "Escort 0.3.0"
 folder = "features/escort"
-module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "4ddbced56f857913236a976f5d60eafe5fabc7e5", path = "examples/lua/escort" }
+module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "eadd22add5a76a46ffbac2047b54f3c0ad3628dc", path = "examples/lua/escort" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "236715165a9f6eb01bea07630ad11cb696b92cbe", path = "examples/escort-hud" }
 
 # Capture the flag 0.1.0 (oss-server#201, oss-client#311). Signed; 0.2.0 below is the newest, and

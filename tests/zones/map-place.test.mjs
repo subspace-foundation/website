@@ -109,6 +109,33 @@ test("a click picks a tile; a drag across tiles draws a rectangle only where the
   ]);
 });
 
+test("a click is a click though its pointerdown and click land on different tiles", async () => {
+  // At two tiles a pixel, a pointerdown at a fractional pixel and the click at the whole pixel are
+  // tiles apart; only a press that moves 3 pixels or more is a drag.
+  const canvas = new El("canvas", {});
+  canvas.getBoundingClientRect = () => ({ left: 100, top: 50, width: 512, height: 512 });
+  const got = [];
+  listenForPlacing(canvas, {
+    canDrag: () => true,
+    onTile: (x, y) => got.push(["tile", x, y]),
+    onRect: (t) => got.push(["rect", t]),
+    onDrag: (r) => got.push(["drag", r]),
+  });
+  await canvas.fire("pointerdown", { clientX: 260.6, clientY: 300.7 });
+  await canvas.fire("click", { clientX: 261, clientY: 301 });
+  await canvas.fire("pointerdown", { clientX: 260, clientY: 300 });
+  await canvas.fire("pointermove", { clientX: 261.5, clientY: 301 });
+  await canvas.fire("click", { clientX: 262, clientY: 301 });
+  await canvas.fire("pointerdown", { clientX: 260, clientY: 300 });
+  await canvas.fire("pointermove", { clientX: 265, clientY: 300 });
+  await canvas.fire("click", { clientX: 270, clientY: 310 });
+  assert.deepEqual(got, [
+    ["drag", null], ["tile", 322, 502],
+    ["drag", null], ["tile", 324, 502],
+    ["drag", [320, 500, 330, 500]], ["drag", null], ["rect", "rect:320,500,340,520"],
+  ]);
+});
+
 test("staged regions: a rectangle is one name in a stage, split as the zone splits it", () => {
   assert.deepEqual(stagedNames(" rect:0,0,9,9 , gate; rect:40,40,49,49"), [["rect:0,0,9,9", "gate"], ["rect:40,40,49,49"]]);
   assert.deepEqual(stagedNames("a, b, rect:1,1,1,1"), [["a", "b", "rect:1,1,1,1"]]);

@@ -1,4 +1,5 @@
-"""Escort in the catalogue: 0.1.0 signed and published, 0.2.0 (matchmaking) a candidate until signed.
+"""Escort in the catalogue: 0.1.0 and 0.2.0 (matchmaking) signed and published, 0.3.0 (for arena
+owners) a candidate until signed.
 
 The real files are checked here as they are, with no network: the pins in sources.toml and the
 feature's own files in features/. A fixture build then shows the new setting, MatchType, reaching
@@ -21,6 +22,8 @@ FEATURES = build.ROOT / "features"
 OSS_SERVER = "https://github.com/subspace-foundation/oss-server"
 # The oss-server commit of Escort 0.2.0, matchmaking (oss-server#170 on main), or later.
 MATCHMAKING_REV = "4ddbced56f857913236a976f5d60eafe5fabc7e5"
+# The oss-server commit of Escort's module 0.3.0 (oss-server#247), the same code as 0.2.0.
+OWNERS_REV = "eadd22add5a76a46ffbac2047b54f3c0ad3628dc"
 
 
 def conf():
@@ -46,25 +49,45 @@ class RealEscort(unittest.TestCase):
         build.check_feature_entry(e)
 
     def test_0_2_0_is_published_on_the_matchmaking_commit(self):
-        self.assertEqual(escort("feature_candidates"), [])
         [e, c] = escort("features")
         build.check_feature_entry(c)
-        self.assertEqual(c["folder"], "features/escort")
+        self.assertEqual(c["folder"], "features/escort-0.2.0", "its files as they were signed")
         self.assertEqual((c["module"]["repo"], c["module"]["path"]), (OSS_SERVER, "examples/lua/escort"))
         self.assertEqual(c["module"]["rev"], MATCHMAKING_REV)
         self.assertEqual(e["folder"], "features/escort-0.1.0", "0.1.0 stays listed first, as the older version")
         self.assertEqual(c["pack"], e["pack"], "the same HUD pack")
-        m = manifest("escort")
+        m = manifest("escort-0.2.0")
         self.assertEqual((m["id"], m["version"]), ("foundation.escort", "0.2.0"))
+        self.assertNotIn("owner", m)
         self.assertEqual(m["requires"]["server_api"], ">=0.8, <1", "matchmaking is lua-server-api 0.8")
         self.assertEqual(m["uses"], manifest("escort-0.1.0")["uses"],
                          "[uses] has no matchmaking key: the module's own manifest asks for it")
         self.assertTrue((FEATURES / "foundation.escort-0.2.0.feature.sig").is_file())
 
+    def test_0_3_0_for_owners_is_a_candidate_on_the_module_0_3_0_commit(self):
+        [c] = escort("feature_candidates")
+        build.check_feature_entry(c)
+        self.assertEqual((c["name"], c["folder"]), ("Escort 0.3.0", "features/escort"))
+        self.assertEqual((c["module"]["repo"], c["module"]["path"], c["module"]["rev"]),
+                         (OSS_SERVER, "examples/lua/escort", OWNERS_REV))
+        [_, published] = escort("features")
+        self.assertEqual(c["pack"], published["pack"], "the same HUD pack")
+        self.assertFalse((FEATURES / "foundation.escort-0.3.0.feature.sig").exists(), "not signed yet")
+        m = manifest("escort")
+        self.assertEqual((m["id"], m["version"]), ("foundation.escort", "0.3.0"))
+        self.assertEqual(m["requires"], manifest("escort-0.2.0")["requires"])
+        self.assertEqual(m["owner"]["settings"], {
+            "Route": {}, "Checkpoints": {}, "AttackerSpawns": {}, "DefenderSpawns": {},
+            "SetupSecs": {"max": 120}, "RoundSecs": {"min": 60, "max": 1800},
+        })
+
     def test_the_changelog_and_readme_say_what_match_type_does(self):
         log = (FEATURES / "escort" / "CHANGELOG.md").read_text("utf-8")
-        self.assertEqual(re.findall(r"^## (\S+)", log, re.M), ["0.2.0", "0.1.0"])
+        self.assertEqual(re.findall(r"^## (\S+)", log, re.M), ["0.3.0", "0.2.0", "0.1.0"])
         self.assertIn("Match type", log)
+        self.assertIn("For arena owners", log)
+        old = (FEATURES / "escort-0.2.0" / "CHANGELOG.md").read_text("utf-8")
+        self.assertEqual(re.findall(r"^## (\S+)", old, re.M), ["0.2.0", "0.1.0"])
         readme = (FEATURES / "escort" / "README.md").read_text("utf-8")
         self.assertIn("leave empty for normal rounds. Set a queue's match type to\n  play queued, rated matches", readme)
         # 0.1.0's own files are not compared here: every normal build (CI's included) checks its

@@ -6,7 +6,7 @@
   checkpoints and both sides' spawns on the arena's map, each spawn stage made of the map's
   regions or rectangles the owner drags, and set the setup time (up to 2 minutes) and the round
   length (1 to 30 minutes). Needs a zone that takes staged spawns from owners (zone link 0.13).
-  The module is unchanged.
+  The module's code is unchanged.
 
 ## 0.2.0
 
