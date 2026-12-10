@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90" width="160" height="90">
+  <title>Duel: one ship against one, a few lives each</title>
+  <rect width="160" height="90" fill="#0C0F16"/>
+  <path d="M0 30h160M0 60h160M40 0v90M80 0v90M120 0v90" stroke="#1C2232"/>
+  <path d="M36 45l16-8-4 8 4 8z" fill="#FF6B5E"/>
+  <path d="M124 45l-16-8 4 8-4 8z" fill="#46E0EE"/>
+  <path d="M58 45h14M88 45h14" stroke="#F5B94A" stroke-width="2" stroke-dasharray="4 4"/>
+  <g fill="#FF6B5E"><circle cx="28" cy="74" r="3"/><circle cx="37" cy="74" r="3"/><circle cx="46" cy="74" r="3"/></g>
+  <g fill="#46E0EE"><circle cx="114" cy="74" r="3"/><circle cx="123" cy="74" r="3"/><circle cx="132" cy="74" r="3"/></g>
+</svg>

@@ -177,6 +177,11 @@ const field = (node, label) => {
   return (l && node.all().find((e) => e.id === l.getAttribute("for"))) || undefined;
 };
 const words = (node) => node.textContent;
+/** Answers the wizard's first question with "I know what I'm doing": the full Add form. */
+async function fullForm(part) {
+  await part.button("I know what I'm doing").click();
+  await settle();
+}
 async function openFeatures(fetch, button = "Edit duel-pit") {
   const body = await openTab(fetch);
   await body.link(button).click();
@@ -333,6 +338,7 @@ test("an owner sees the arena's features and changes their settings within the l
 test("an owner adds a listed feature with its settings, and the count says the arena is full", async () => {
   const fetch = fakeSite();
   const { part } = await openFeatures(fetch);
+  await fullForm(part);
   const pick = field(part, "Feature");
   assert.deepEqual(pick.children.map((o) => o.value), ["example.flag-run"], "listed, for owners, and not there yet; the staff-only one is not offered");
   const caps = field(part, "Captures to win");
@@ -447,7 +453,10 @@ const dragFrom = async (c, [ax, ay], [bx, by]) => {
   await c.fire("click", { clientX: bx, clientY: by });
   await settle();
 };
-const addPick = async (part, id) => { const p = field(part, "Feature"); p.value = id; await p.fire("change"); await settle(); };
+const addPick = async (part, id) => {
+  if (!field(part, "Feature")) await fullForm(part);
+  const p = field(part, "Feature"); p.value = id; await p.fire("change"); await settle();
+};
 
 test("map-bound settings an owner may set are fields placed on the map; staged regions stay the zone's", () => {
   const { fields, elsewhere } = ownerFields(RACE, "1.0.0");

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90" width="160" height="90">
+  <title>Hold the base: keep one area clear of the other team</title>
+  <rect width="160" height="90" fill="#0C0F16"/>
+  <path d="M0 30h160M0 60h160M40 0v90M80 0v90M120 0v90" stroke="#1C2232"/>
+  <rect x="58" y="24" width="44" height="42" rx="3" fill="rgba(91,212,154,.14)" stroke="#5BD49A" stroke-dasharray="5 3"/>
+  <path d="M76 45l12-6-3 6 3 6z" fill="#46E0EE"/><path d="M68 52l9-5-2 5 2 5z" fill="#46E0EE"/>
+  <path d="M20 40l12-6-3 6 3 6z" fill="#FF6B5E"/><path d="M140 52l-12-6 3 6-3 6z" fill="#FF6B5E"/>
+  <circle cx="80" cy="14" r="7" fill="none" stroke="#F5B94A" stroke-width="2"/><path d="M80 10v4h3" stroke="#F5B94A" stroke-width="1.5" fill="none"/>
+</svg>

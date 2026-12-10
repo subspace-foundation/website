@@ -125,6 +125,10 @@ test("the address opens the arena's editors at Features, with the feature picked
   const part = group(box, "Features");
   assert.ok(part);
   assert.equal(part.querySelector(".of-add").querySelector("select").value, "example.flag-run");
+  // The game mode wizard opens on its first question, with the linked feature picked.
+  assert.match(part.textContent, /First time adding a game mode\?/);
+  assert.match(part.textContent, /You picked Flag run\./);
+  await part.button("I know what I'm doing").click();
   assert.ok(part.button("Add Flag run to duel-pit"), "the picked feature's Add is ready");
 });
 
@@ -176,6 +180,8 @@ test("after an Add from its address: where the feature runs, with Edit, Play and
   const hist = [];
   const fetch = addingSite();
   const { body } = await open(fetch, `#zone=${ZID}&tab=owned&arena=duel-pit&edit=features&add=${FLAG.id}`, { replaceState: (_s, _t, h) => hist.push(h) });
+  // the wizard's first question: the full form
+  await body.button("I know what I'm doing").click();
   await body.button("Add Flag run to duel-pit").click();
   await settle();
   const added = body.querySelector(".ar-added");
@@ -199,7 +205,12 @@ test("after an Add from its address: where the feature runs, with Edit, Play and
 
 test("after an Add, no Play where the zone gives no join link that is http or https", async () => {
   const { body } = await open(addingSite({ join: "javascript:alert(1)" }), `#zone=${ZID}&tab=owned&arena=duel-pit&edit=features&add=${FLAG.id}`);
-  await body.button("Add Flag run to duel-pit").click();
+  // through the game mode wizard, every step on one page: its install ends the same way
+  await body.button("No").click();
+  await settle();
+  await body.button("Review").click();
+  await settle();
+  await body.button("Install Flag run in duel-pit").click();
   await settle();
   const added = body.querySelector(".ar-added");
   assert.match(added.textContent, /now runs in duel-pit/);

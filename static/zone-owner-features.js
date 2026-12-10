@@ -18,6 +18,7 @@
 import { api } from "./account.js";
 import { parseSetting, defaultText, schemaFor, configureArgs } from "./zone-features.js";
 import { mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, pathWords, parseRect, rectWords } from "./map-place.js";
+import { showModeWizard } from "./mode-wizard.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -350,7 +351,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   /** A form of `fields`, filled from `now` (the arena's own texts; a field it has none of shows its
       default). Map-bound fields are placed on the arena's map, one map for them all. `required`:
       a map-bound field with no default must be set (an install). Returns { form, read() → { typed,
-      bad } }. */
+      bad }, inputOf(key) → the field's box }. */
   function fieldsForm(fields, now, idp, { required = false } = {}) {
     const form = el("form", "acct-form of-form");
     form.setAttribute("novalidate", "");
@@ -478,7 +479,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       const typed = Object.fromEntries(boxes.map((b) => [b.f.key, b.input.value]));
       return { typed, bad: bad ? `${bad.f.label || bad.f.key}: ${fieldProblem(bad.f, bad.input.value, ctxNow(), { required })}` : "" };
     };
-    return { form, read };
+    const inputOf = (key) => { const b = boxes.find((x) => x.f.key === key); return b ? b.input : null; };
+    return { form, read, inputOf };
   }
 
   function rangeHint(f) {
@@ -565,6 +567,37 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         : "The catalogue could not be read, so nothing can be added now."));
       return;
     }
+    showModeWizard(addBox, {
+      el, button, say, msg, arena: name, entries: can,
+      fieldsOf: (e) => ownerFields(e, e.version),
+      fieldsForm, arenaMap, install: installFeature,
+      full: (into, pre) => fullForm(into, can, pre),
+    });
+  }
+
+  /** Asks the zone to install `e` in the arena with the typed settings, says how it went, and on
+      success shows it in the list. `go` is the button, kept disabled while the zone is asked. */
+  async function installFeature(e, typed, fields, go) {
+    const settings = installArgs(typed, fields || []);
+    go.disabled = true;
+    say(msg, "Asking the zone… It fetches the feature, checks it and starts it in the arena, which can take a minute.", "info");
+    const args = { name, id: e.id, version: e.version };
+    if (Object.keys(settings).length) args.settings = settings;
+    const r = await ask(zid, "install_arena_feature", args);
+    go.disabled = false;
+    if (!r || left()) return;
+    if (!r.ok) { say(msg, refused(r, fields || [])); await reread(r); return; }
+    const ok = r.data && r.data.ok ? r.data.ok : {};
+    if (ok.feature && typeof ok.feature.id === "string") features = [...features.filter((x) => x.id !== ok.feature.id), ok.feature];
+    showList();
+    showAdd();
+    say(msg, `Added ${e.name || e.id} to ${name}.`, "ok");
+    after();
+  }
+
+  /** The full form ("I know what I'm doing"): a feature picked from a list, every setting at once.
+      `pre` the id to start on. */
+  function fullForm(into, can, pre = "") {
     const pickId = "of-pick";
     const l = el("label", "", "Feature");
     l.setAttribute("for", pickId);
@@ -575,14 +608,14 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       o.value = e.id;
       pick.append(o);
     }
-    pick.value = can[0].id;
+    pick.value = can.some((x) => x.id === pre) ? pre : can[0].id;
     const sw = el("span", "select-wrap");
     sw.append(pick);
     const row = el("div", "field");
     row.append(l, sw);
     const about = el("p", "hint");
     const formBox = el("div");
-    addBox.append(row, about, formBox);
+    into.append(row, about, formBox);
     let reader = null;
     const build = () => {
       const e = can.find((x) => x.id === pick.value) || can[0];
@@ -605,21 +638,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       go.addEventListener("click", async () => {
         const got = reader ? reader() : { typed: {}, bad: "" };
         if (got.bad) { say(msg, got.bad); return; }
-        const settings = installArgs(got.typed, of ? of.fields : []);
-        go.disabled = true;
-        say(msg, "Asking the zone… It fetches the feature, checks it and starts it in the arena, which can take a minute.", "info");
-        const args = { name, id: e.id, version: e.version };
-        if (Object.keys(settings).length) args.settings = settings;
-        const r = await ask(zid, "install_arena_feature", args);
-        go.disabled = false;
-        if (!r || left()) return;
-        if (!r.ok) { say(msg, refused(r, of ? of.fields : [])); await reread(r); return; }
-        const ok = r.data && r.data.ok ? r.data.ok : {};
-        if (ok.feature && typeof ok.feature.id === "string") features = [...features.filter((x) => x.id !== ok.feature.id), ok.feature];
-        showList();
-        showAdd();
-        say(msg, `Added ${e.name || e.id} to ${name}.`, "ok");
-        after();
+        await installFeature(e, got.typed, of ? of.fields : [], go);
       });
     };
     pick.addEventListener("change", build);
