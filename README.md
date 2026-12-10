@@ -222,7 +222,10 @@ the bundle in `dist/features/files/` with `oss-pack feature sign`, and commits t
 Each bundle gets `/features/<id>/`: what it is, what players download (pack size, cosmetic or
 not), what it may do in plain words from `[uses]`, what it needs, the checks and the download.
 `/features/features.json` has the same list for tools and the site service, with each bundle's URL
-under `[feature_catalogue] origin`.
+under `[feature_catalogue] origin`. Each entry also carries the bundle's `[owner]` (`owner`: which
+settings an arena's owner and co-moderators may set, within what limits; `null` for a feature only
+staff install) and its `[pack_settings]` (`pack_settings`: each pack choice with the pack's layouts as
+its choices, the default first), for the owner editors on My zones.
 
 With no `[[features]]` entries the build needs no oss-pack. With entries it needs oss-pack:
 `--oss-pack PATH`, `OSS_PACK`, or `oss-pack` on the `PATH`. CI builds it at the `[oss_pack]` pin.

@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import html
+import io
 import json
 import os
 import re
@@ -403,7 +404,9 @@ class Feature:
     readme: str = ""
     changelog: str = ""  # CHANGELOG.md, as text; the Update step on My zones shows the newer entries
     migrate: dict = field(default_factory=dict)  # {version: {"rename": {old: new}, "drop": [key]}}
-    versions: dict = field(default_factory=dict)  # older version -> {"settings", "migrate"}, newest first
+    versions: dict = field(default_factory=dict)  # older version -> {"settings", "migrate", "owner", "pack_settings"}, newest first
+    owner: dict | None = None  # [owner], {"settings": {key: {"min", "max", "choices"}}}, or None: staff only
+    pack_settings: dict = field(default_factory=dict)  # [pack_settings], key -> {"type", "from", "choices"}
     signature: str = ""  # the signature file's text; "" in an --unsigned build
     key: str = ""  # the publisher key that signed it
     source_url: str = ""
@@ -441,6 +444,12 @@ class Feature:
             "changelog": self.changelog,
             # Older versions the catalogue has built and checked: their settings, for a zone that runs one.
             "versions": self.versions,
+            # [owner] (spec feature-bundle, "Owner"): which settings an arena's owner, and its
+            # co-moderators, may set and within what limits; null for a feature only staff install.
+            "owner": self.owner,
+            # [pack_settings] ("Pack choices"): each choice the zone passes to the pack, with the
+            # pack's layouts as its choices ({"id", "name", "description"}, the default first).
+            "pack_settings": self.pack_settings,
             "page": f"/features/{self.feature_id}/",
             "source": self.source_url,
         }
@@ -473,6 +482,7 @@ def read_bundle(zip_path: Path) -> Feature:
             module = {"id": mt["id"], "version": mt["version"], "api": mt["api"],
                       "settings": [{k: s[k] for k in SETTING_KEYS if k in s} for s in mt.get("setting", [])]}
         pack = None
+        layouts: list[dict] = []
         if isinstance(ft.get("pack"), dict):
             pt = ft["pack"]
             inner = [n for n in names if n.startswith("pack/") and n.endswith(".zip")]
@@ -483,6 +493,8 @@ def read_bundle(zip_path: Path) -> Feature:
                 pz = Path(t) / Path(inner[0]).name
                 pz.write_bytes(body)
                 p = read_pack(pz)
+            with zipfile.ZipFile(io.BytesIO(body)) as inner_zip:
+                layouts = pack_layouts(tomllib.loads(inner_zip.read("manifest.toml").decode("utf-8")))
             pack = {"id": pt["id"], "version": pt["version"], "sha256": pt["sha256"],
                     "cosmetic": bool(pt.get("cosmetic", False)), "name": p.name, "size": len(body),
                     "api_version": p.api_version}
@@ -529,7 +541,63 @@ def read_bundle(zip_path: Path) -> Feature:
         readme=readme,
         changelog=changelog,
         migrate=migrate,
+        owner=owner_table(ft.get("owner"), zip_path.name),
+        pack_settings=pack_choices(ft.get("pack_settings"), layouts, zip_path.name),
     )
+
+
+def pack_layouts(manifest: dict) -> list[dict]:
+    """A pack's [[layout]] list (spec pack-format, "Layouts"), the default first. A list that breaks
+    a rule offers no layouts at all, as the spec says, so it is []."""
+    v = manifest.get("layout")
+    if v is None or not isinstance(v, list) or not 1 <= len(v) <= 16:
+        return []
+    out, seen = [], set()
+    for t in v:
+        if not isinstance(t, dict):
+            return []
+        lid, name, desc = t.get("id"), t.get("name"), t.get("description")
+        if not (isinstance(lid, str) and re.fullmatch(r"[a-z0-9_-]{1,32}", lid) and lid not in seen
+                and isinstance(name, str) and 1 <= len(name) <= 64
+                and isinstance(desc, str) and 1 <= len(desc) <= 280):
+            return []
+        seen.add(lid)
+        out.append({"id": lid, "name": name, "description": desc})
+    return out
+
+
+def owner_table(v, what: str) -> dict | None:
+    """[owner] as features.json carries it: {"settings": {key: {min?, max?, choices?}}}, the keys as
+    the manifest writes them, or None when the bundle has none. oss-pack has checked it against the
+    module and the pack; this only keeps the members the spec defines."""
+    if v is None:
+        return None
+    if not isinstance(v, dict) or not isinstance(v.get("settings", {}), dict):
+        raise PackError(f"{what}: [owner] is not a table with a settings table")
+    settings = {}
+    for key, limits in sorted(v.get("settings", {}).items()):
+        if not isinstance(limits, dict):
+            raise PackError(f"{what}: [owner] settings {key} is not a table")
+        settings[key] = {m: limits[m] for m in ("min", "max", "choices") if m in limits}
+    return {"settings": settings}
+
+
+def pack_choices(v, layouts: list[dict], what: str) -> dict:
+    """[pack_settings] as features.json carries it: key -> {"type", "from", "choices"}, with the
+    pack's layouts as the choices. oss-pack has checked that each names the pack's layouts and that
+    the pack offers some."""
+    if v is None:
+        return {}
+    if not isinstance(v, dict):
+        raise PackError(f"{what}: [pack_settings] is not a table")
+    out = {}
+    for key, entry in sorted(v.items()):
+        if not isinstance(entry, dict) or (entry.get("type"), entry.get("from")) != ("choice", "layouts"):
+            raise PackError(f"{what}: [pack_settings] {key} is not a choice from the pack's layouts")
+        if not layouts:
+            raise PackError(f"{what}: [pack_settings] {key} takes the pack's layouts, but it offers none")
+        out[key] = {"type": "choice", "from": "layouts", "choices": layouts}
+    return out
 
 
 def find_oss_pack(given: str | None) -> str:
@@ -943,7 +1011,8 @@ def newest_with_history(found: list[tuple[Feature, Path]]) -> list[tuple[Feature
         if len(older) > MAX_OLDER_VERSIONS:
             raise PackError(f"{fid}: {len(older)} older versions listed; keep at most {MAX_OLDER_VERSIONS}")
         newest.versions = {
-            f.version: {"settings": f.module["settings"] if f.module else [], "migrate": f.migrate}
+            f.version: {"settings": f.module["settings"] if f.module else [], "migrate": f.migrate,
+                        "owner": f.owner, "pack_settings": f.pack_settings}
             for f, _ in older
         }
         size = len(json.dumps(newest.versions).encode())

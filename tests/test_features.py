@@ -367,6 +367,61 @@ class Features(Fixture):
             {"key": "Route", "type": "path", "label": "Runner route", "group": "Map"},
         ])
 
+    def use_layouts(self, layouts):
+        """Makes the fixture's pack offer `layouts` (a list of [[layout]] tables, as TOML text)."""
+        man = manifest({}) + "".join(f"\n[[layout]]\n{t}\n" for t in layouts)
+        make_zip(self.src / "examples" / "hello.zip", {}, man=man)
+
+    def test_owner_and_pack_settings_are_in_features_json(self):
+        self.use_layouts(['id = "classic"\nname = "Classic"\ndescription = "Score at the top."',
+                          'id = "big-score"\nname = "Big score"\ndescription = "The score large."'])
+        self.feature_toml.write_text(FEATURE_TOML + textwrap.dedent("""
+            [owner.settings]
+            RoundSecs = { min = 120, max = 900 }
+            Route = {}
+            layout = { choices = ["classic"] }
+
+            [pack_settings.layout]
+            type = "choice"
+            from = "layouts"
+        """))
+        self.run_build()
+        [e] = self.catalogue()["features"]
+        self.assertEqual(e["owner"], {"settings": {
+            "RoundSecs": {"min": 120, "max": 900}, "Route": {}, "layout": {"choices": ["classic"]}}})
+        self.assertEqual(e["pack_settings"], {"layout": {"type": "choice", "from": "layouts", "choices": [
+            {"id": "classic", "name": "Classic", "description": "Score at the top."},
+            {"id": "big-score", "name": "Big score", "description": "The score large."},
+        ]}})
+
+    def test_without_owner_or_pack_settings_the_feature_is_for_staff_with_no_choices(self):
+        self.run_build()
+        [e] = self.catalogue()["features"]
+        self.assertIsNone(e["owner"])
+        self.assertEqual(e["pack_settings"], {})
+
+    def test_a_pack_choice_without_layouts_stops_the_build(self):
+        # oss-pack refuses it (no_layouts); the build does not pass on a choice with nothing to pick.
+        for layouts in ([], ['id = "Not Valid"\nname = "Bad"\ndescription = "Bad id."'],
+                        ['id = "a"\nname = "A"\ndescription = "One."',
+                         'id = "a"\nname = "A again"\ndescription = "Twice."']):
+            with self.subTest(layouts=layouts):
+                self.use_layouts(layouts)
+                self.feature_toml.write_text(FEATURE_TOML + '\n[pack_settings.layout]\ntype = "choice"\nfrom = "layouts"\n')
+                with self.assertRaisesRegex(build.PackError, "offers none"):
+                    self.run_build()
+
+    def test_pack_layouts_follow_the_spec_s_rules(self):
+        ok = {"id": "classic", "name": "Classic", "description": "Score at the top."}
+        self.assertEqual(build.pack_layouts({"layout": [ok]}), [ok])
+        self.assertEqual(build.pack_layouts({}), [])
+        self.assertEqual(build.pack_layouts({"layout": [{**ok, "extra": 1}]}), [ok], "unknown fields are ignored")
+        for bad in ([], [ok] * 1 + [{**ok, "id": f"l{i}"} for i in range(16)], [{**ok, "id": "x" * 33}],
+                    [{**ok, "name": ""}], [{**ok, "description": "d" * 281}], [{"id": "a", "name": "A"}], ["classic"],
+                    "classic"):
+            with self.subTest(bad=bad):
+                self.assertEqual(build.pack_layouts({"layout": bad}), [])
+
     def test_migrate_and_the_changelog_are_in_features_json(self):
         self.run_build()
         [e] = self.catalogue()["features"]
@@ -418,7 +473,7 @@ class Features(Fixture):
 
     def test_older_versions_give_their_settings_to_the_newest_entry(self):
         old = self.older("0.2.0", '[[setting]]\nkey = "RoundTime"\ntype = "int"\nlabel = "Round time"\ndefault = 5\n',
-                         '[migrate]\n"0.2.0" = { drop = ["OldMode"] }\n')
+                         '[migrate]\n"0.2.0" = { drop = ["OldMode"] }\n\n[owner.settings]\nRoundTime = { max = 10 }\n')
         oldest = self.older("0.1.0", "")
         newest = {"name": "fixture features", "repo": "https://example.org/fixture", "rev": REV,
                   "folder": "features/tag-run", "pack": "examples/hello.zip"}
@@ -430,8 +485,10 @@ class Features(Fixture):
         self.assertEqual(e["versions"]["0.2.0"], {
             "settings": [{"key": "RoundTime", "type": "int", "label": "Round time", "default": 5}],
             "migrate": {"0.2.0": {"rename": {}, "drop": ["OldMode"]}},
+            "owner": {"settings": {"RoundTime": {"max": 10}}},
+            "pack_settings": {},
         })
-        self.assertEqual(e["versions"]["0.1.0"], {"settings": [], "migrate": {}})
+        self.assertEqual(e["versions"]["0.1.0"], {"settings": [], "migrate": {}, "owner": None, "pack_settings": {}})
         files = sorted(p.name for p in (self.out / "features" / "files").iterdir())
         self.assertEqual(files, ["example.tag-run-0.3.0.feature.sig", "example.tag-run-0.3.0.feature.zip"],
                          "only the newest bundle is published")
