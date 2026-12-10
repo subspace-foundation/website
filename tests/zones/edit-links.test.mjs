@@ -153,3 +153,55 @@ test("&manage= opens an installed feature's settings; one not installed is said"
   assert.equal(body.querySelector(".fx-manage").hidden, true);
   assert.match(root.querySelector("#zone-state").textContent, /example\.flag-run is not installed in this zone/);
 });
+
+/* ------------------------------------------------------------ after an Add (#114) */
+
+/** fakeSite, where Add puts the feature in the arena and the directory gives the arena a join link. */
+function addingSite({ join = "https://play.example/duel-pit" } = {}) {
+  const base = fakeSite();
+  const runs = [own(ROUND)];
+  const f = async (path, init) => {
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    const reply = (status, data) => { base.calls.push({ key: `${init.method} ${path}`, body }); return { ok: status < 300, status, headers: { get: () => null }, json: async () => data }; };
+    if (body && body.op === "install_arena_feature") { runs.push(own(FLAG)); return reply(200, { ok: { feature: own(FLAG) } }); }
+    if (body && body.op === "arena_content") return reply(200, { ok: { arena: body.args.name, settings: [], map: null, pending_map: null, files: [], pack: null, features: runs.slice() } });
+    if (path.startsWith("/api/arenas?")) return reply(200, { arenas: [{ arena: "duel-pit", owner: "nova", zone: { id: ZID, name: "Test Zone" }, join }], next: null });
+    return base(path, init);
+  };
+  f.calls = base.calls;
+  return f;
+}
+
+test("after an Add from its address: where the feature runs, with Edit, Play and the zone's arenas; Done shows it listed", async () => {
+  const hist = [];
+  const fetch = addingSite();
+  const { body } = await open(fetch, `#zone=${ZID}&tab=owned&arena=duel-pit&edit=features&add=${FLAG.id}`, { replaceState: (_s, _t, h) => hist.push(h) });
+  await body.button("Add Flag run to duel-pit").click();
+  await settle();
+  const added = body.querySelector(".ar-added");
+  assert.match(added.textContent, /Flag run now runs in duel-pit\./);
+  assert.equal(added.link("Edit duel-pit").href, `#zone=${ZID}&tab=owned&arena=duel-pit&edit=features`);
+  const play = added.link("Play duel-pit");
+  assert.equal(play.href, "https://play.example/duel-pit");
+  assert.equal(added.link("Test Zone's arenas").href, `/arenas/?zone=${ZID}`);
+  const asked = fetch.calls.find((c) => c.key.startsWith("GET /api/arenas?"));
+  assert.match(asked.key, /zone=z0011223344556677/);
+  assert.match(asked.key, /q=duel-pit/);
+  // the arena's list is read again: the new feature is in it
+  assert.ok(body.querySelector(".ar-feats").link("Edit Flag run"));
+  await added.button("Done").click();
+  await settle();
+  assert.equal(body.querySelector(".ow-editors").children.length, 0, "the editors close");
+  assert.equal(added.children.length, 0);
+  assert.equal(hist.at(-1), `#zone=${ZID}&tab=owned`);
+  assert.match(body.querySelector(".ar-feats").textContent, /Flag run 1\.0\.0/);
+});
+
+test("after an Add, no Play where the zone gives no join link that is http or https", async () => {
+  const { body } = await open(addingSite({ join: "javascript:alert(1)" }), `#zone=${ZID}&tab=owned&arena=duel-pit&edit=features&add=${FLAG.id}`);
+  await body.button("Add Flag run to duel-pit").click();
+  await settle();
+  const added = body.querySelector(".ar-added");
+  assert.match(added.textContent, /now runs in duel-pit/);
+  assert.equal(added.link("Play duel-pit"), null);
+});

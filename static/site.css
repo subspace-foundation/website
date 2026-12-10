@@ -1869,6 +1869,15 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 .add-zone-reasons { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
 .add-zone-guide { font-size: 13px; margin: 10px 0 0; }
 .add-zone-id { display: block; font-weight: 400; font-size: 12px; color: var(--faint); }
+/* your arenas in a zone (website#114), then the zone-wide install for its staff */
+.add-zone-row > .add-zone-main { flex: 1; }
+.add-zone-arenas { list-style: none; margin: 8px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--line); display: grid; gap: 8px; }
+.add-zone-arena { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.add-zone-arena .add-zone-name { font-weight: 500; }
+.add-zone-arena .add-zone-state { color: var(--muted); }
+.add-zone-arena.add-zone-ready .add-zone-state, .add-zone-arena.add-zone-added .add-zone-state { color: var(--ok); }
+.add-zone-whole, .add-zone-zone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 8px; }
+.add-zone-whole { padding-top: 8px; border-top: 1px dashed var(--line); }
 
 /* home: Start an arena */
 .start-arena-line { max-width: 64ch; color: var(--muted); font-size: 17px; line-height: 1.55; }
