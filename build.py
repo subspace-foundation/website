@@ -406,7 +406,7 @@ class Feature:
     migrate: dict = field(default_factory=dict)  # {version: {"rename": {old: new}, "drop": [key]}}
     versions: dict = field(default_factory=dict)  # older version -> {"settings", "migrate", "owner", "pack_settings"}, newest first
     owner: dict | None = None  # [owner], {"settings": {key: {"min", "max", "choices"}}}, or None: staff only
-    pack_settings: dict = field(default_factory=dict)  # [pack_settings], key -> {"type", "from", "choices"}
+    pack_settings: dict = field(default_factory=dict)  # [pack_settings], key -> {"type", "from", "choices"} or {"type", "min", "max"}
     signature: str = ""  # the signature file's text; "" in an --unsigned build
     key: str = ""  # the publisher key that signed it
     source_url: str = ""
@@ -583,17 +583,29 @@ def owner_table(v, what: str) -> dict | None:
 
 
 def pack_choices(v, layouts: list[dict], what: str) -> dict:
-    """[pack_settings] as features.json carries it: key -> {"type", "from", "choices"}, with the
-    pack's layouts as the choices. oss-pack has checked that each names the pack's layouts and that
-    the pack offers some."""
+    """[pack_settings] as features.json carries it: key -> {"type", "from", "choices"} for the
+    layout, with the pack's layouts as the choices, and (feature-bundle 0.7.0) {"type": "point"} or
+    {"type": "path", "min", "max"}, the defaults 2 and 64 filled in, for a place on the arena's map.
+    oss-pack has checked the table, that a layout choice names the pack's layouts and that the pack
+    offers some."""
     if v is None:
         return {}
     if not isinstance(v, dict):
         raise PackError(f"{what}: [pack_settings] is not a table")
     out = {}
     for key, entry in sorted(v.items()):
-        if not isinstance(entry, dict) or (entry.get("type"), entry.get("from")) != ("choice", "layouts"):
-            raise PackError(f"{what}: [pack_settings] {key} is not a choice from the pack's layouts")
+        kind = entry.get("type") if isinstance(entry, dict) else None
+        if kind == "point":
+            out[key] = {"type": "point"}
+            continue
+        if kind == "path":
+            lo, hi = entry.get("min", 2), entry.get("max", 64)
+            if not all(isinstance(n, int) and not isinstance(n, bool) and 2 <= n <= 64 for n in (lo, hi)) or lo > hi:
+                raise PackError(f"{what}: [pack_settings] {key} is a path of 2 to 64 tiles, min at most max")
+            out[key] = {"type": "path", "min": lo, "max": hi}
+            continue
+        if (kind, entry.get("from") if isinstance(entry, dict) else None) != ("choice", "layouts"):
+            raise PackError(f"{what}: [pack_settings] {key} is not a choice from the pack's layouts, a point or a path")
         if not layouts:
             raise PackError(f"{what}: [pack_settings] {key} takes the pack's layouts, but it offers none")
         out[key] = {"type": "choice", "from": "layouts", "choices": layouts}

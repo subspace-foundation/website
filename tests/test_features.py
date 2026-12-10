@@ -394,6 +394,41 @@ class Features(Fixture):
             {"id": "big-score", "name": "Big score", "description": "The score large."},
         ]}})
 
+    def test_point_and_path_pack_choices_are_in_features_json_with_their_tiles(self):
+        # feature-bundle 0.7.0: a place on the arena's map, which needs no layouts
+        self.feature_toml.write_text(FEATURE_TOML + textwrap.dedent("""
+            [owner.settings]
+            gates = { max = 12 }
+            start = {}
+
+            [pack_settings.gates]
+            type = "path"
+            max = 32
+
+            [pack_settings.start]
+            type = "path"
+            min = 2
+            max = 2
+
+            [pack_settings.spot]
+            type = "point"
+        """))
+        self.run_build()
+        [e] = self.catalogue()["features"]
+        self.assertEqual(e["pack_settings"], {
+            "gates": {"type": "path", "min": 2, "max": 32},
+            "spot": {"type": "point"},
+            "start": {"type": "path", "min": 2, "max": 2},
+        })
+        self.assertEqual(e["owner"], {"settings": {"gates": {"max": 12}, "start": {}}})
+
+    def test_a_path_choice_out_of_range_stops_the_build(self):
+        for entry in ('min = 1', 'max = 65', 'min = 9\nmax = 8', 'max = "8"'):
+            with self.subTest(entry=entry):
+                self.feature_toml.write_text(FEATURE_TOML + f'\n[pack_settings.gates]\ntype = "path"\n{entry}\n')
+                with self.assertRaisesRegex(build.PackError, "a path of 2 to 64 tiles"):
+                    self.run_build()
+
     def test_without_owner_or_pack_settings_the_feature_is_for_staff_with_no_choices(self):
         self.run_build()
         [e] = self.catalogue()["features"]
