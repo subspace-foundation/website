@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, router } from "./dom.mjs";
-import { mount, zonePath, zoneArenas } from "../../static/zone-page.js";
+import { mount, ZONE_PATH, zoneArenas } from "../../static/zone-page.js";
 
 const arena = (over = {}) => ({
   zone: { id: "z7", name: "Wormhole" }, arena: "duel-pit", owner: "nova", pitch: "One on one.",
@@ -22,24 +22,20 @@ function zonePage(data) {
   return { doc, root };
 }
 
-test("the read: the zone's own arenas by id, or the whole directory while the id is unknown", () => {
-  assert.equal(zonePath("z7"), "/api/arenas?zone=z7&limit=24");
-  assert.equal(zonePath(""), "/api/arenas?limit=100");
-});
-
-test("only the zone's arenas: by id when there is one, else by name", () => {
+test("the read is the directory; the zone's arenas are picked by its name", () => {
+  assert.equal(ZONE_PATH, "/api/arenas?limit=100");
   const list = [arena(), arena({ zone: { id: "z9", name: "Vega" }, arena: "other" }),
-    arena({ zone: { id: "z8", name: "Wormhole" }, arena: "namesake" }), null, { zone: {} }, arena({ owner: 5 })];
-  assert.deepEqual(zoneArenas(list, { id: "z7" }).map((a) => a.arena), ["duel-pit"]);
-  assert.deepEqual(zoneArenas(list, { name: "Wormhole" }).map((a) => a.arena), ["duel-pit", "namesake"]);
-  assert.deepEqual(zoneArenas(list, { name: "" }), []);
-  assert.deepEqual(zoneArenas("nope", { id: "z7" }), []);
+    arena({ zone: { id: "z8", name: "wormhole " }, arena: "namesake" }), null, { zone: {} }, arena({ owner: 5 }),
+    arena({ zone: { id: "z6", name: null }, arena: "unnamed" })];
+  assert.deepEqual(zoneArenas(list, "Wormhole").map((a) => a.arena), ["duel-pit", "namesake"]);
+  assert.deepEqual(zoneArenas(list, ""), []);
+  assert.deepEqual(zoneArenas("nope", "Wormhole"), []);
 });
 
 test("the page lists the zone's open arenas as text, with a join link only for http(s)", async () => {
-  const { doc, root } = zonePage({ zoneId: "z7", zoneName: "Wormhole" });
-  const fetch = router({ "GET /api/arenas?zone=z7&limit=24": [200, { arenas: [
-    arena(), arena({ arena: "lab", owner: "<b>x</b>", pitch: "", join: "javascript:alert(1)", players: null }),
+  const { doc, root } = zonePage({ zoneName: "Wormhole" });
+  const fetch = router({ "GET /api/arenas?limit=100": [200, { arenas: [
+    arena(), arena({ zone: { id: "z9", name: "Vega" }, arena: "elsewhere" }), arena({ arena: "lab", owner: "<b>x</b>", pitch: "", join: "javascript:alert(1)", players: null }),
   ], next: null }] });
   const r = await mount(doc, { fetch, now: () => 1800000000 + 120 });
   assert.equal(r.shown, 2);
@@ -52,8 +48,8 @@ test("the page lists the zone's open arenas as text, with a join link only for h
   assert.equal(root.querySelector("#zp-msg").textContent, "");
 });
 
-test("by name while the id is unknown; an empty zone says so", async () => {
-  const { doc, root } = zonePage({ zoneId: "", zoneName: "Wormhole" });
+test("a zone with no open arenas says so", async () => {
+  const { doc, root } = zonePage({ zoneName: "Wormhole" });
   const fetch = router({ "GET /api/arenas?limit=100": [200, { arenas: [arena({ zone: { id: "z9", name: "Vega" } })], next: null }] });
   const r = await mount(doc, { fetch });
   assert.equal(r.shown, 0);
@@ -62,7 +58,7 @@ test("by name while the id is unknown; an empty zone says so", async () => {
 });
 
 test("a failed read says why and shows nothing", async () => {
-  const { doc, root } = zonePage({ zoneId: "z7", zoneName: "Wormhole" });
+  const { doc, root } = zonePage({ zoneName: "Wormhole" });
   const r = await mount(doc, { fetch: router({}) });
   assert.equal(r.shown, 0);
   assert.equal(root.querySelectorAll(".ad-card").length, 0);

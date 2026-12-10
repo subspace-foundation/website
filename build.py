@@ -44,11 +44,10 @@ ORG = "https://github.com/subspace-foundation"
 # Featured on home as a zone built from packs. It gets its own domain later: change it here.
 WORMHOLE_URL = "https://wormhole.subspacefoundation.com/"
 WORMHOLE_PORT = 5400  # where desktop clients connect, on the same host
-# Wormhole's zone id in the site service (the zone_id My zones and /api/arenas use). Empty until it is
-# known: then the picker opens My zones' zone list, and Wormhole's page picks its arenas out of the
-# directory by the zone's name instead.
-WORMHOLE_ZONE = ""
-WORMHOLE_NAME = "Wormhole"  # the name Wormhole gives itself in zone_info
+# The name Wormhole gives itself in zone_info. Its zone id lives only in the site service's database,
+# so pages find the zone by this name when they run: My zones (#zone-name=) among your zones, and
+# Wormhole's page among the arena directory's entries.
+WORMHOLE_NAME = "Wormhole"
 WORMHOLE_PAGE = "/zones/wormhole/"
 # The Dare zone's own arena editor and game-mode creator, served by that zone on this host (/arena/*).
 DARE_ARENA_EDITOR = "/arena/me#overview"
@@ -1800,10 +1799,9 @@ def wormhole_band(packs: list[Pack]) -> str:
 
 
 def wormhole_owned_href() -> str:
-    """My zones, open at Wormhole's Owned arenas tab (or at the zone list while its id is unknown)."""
-    if WORMHOLE_ZONE:
-        return "/zones/#" + urlencode({"zone": WORMHOLE_ZONE, "tab": "owned"})
-    return "/zones/"
+    """My zones, asked to open Wormhole's Owned arenas tab (zones.js finds the zone by its name, and
+    shows the zone list when none of yours has it)."""
+    return "/zones/#" + urlencode({"zone-name": WORMHOLE_NAME, "tab": "owned"})
 
 
 def build_arena_picker() -> str:
@@ -1839,10 +1837,8 @@ def wormhole_page() -> dict[str, str]:
     rules for arenas, and how to join."""
     host = urlsplit(WORMHOLE_URL).hostname
     addr = f"{host}:{WORMHOLE_PORT}"
-    all_arenas = ("/arenas/?" + urlencode({"zone": WORMHOLE_ZONE})) if WORMHOLE_ZONE else "/arenas/"
     return {"wormhole_url": esc(WORMHOLE_URL), "addr": esc(addr), "addr_wbr": esc(addr).replace(".", ".<wbr>"),
-            "zone_id": esc(WORMHOLE_ZONE), "zone_name": esc(WORMHOLE_NAME), "owned": esc(wormhole_owned_href()),
-            "all_arenas": esc(all_arenas)}
+            "zone_name": esc(WORMHOLE_NAME), "owned": esc(wormhole_owned_href()), "all_arenas": "/arenas/"}
 
 
 # The packs the hero recording shows at work (tools/hero/make-hero.sh has the cuts), in order.

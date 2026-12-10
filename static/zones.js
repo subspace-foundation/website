@@ -29,7 +29,8 @@ const FEATURE_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
     "&tab=bots": its Bots tab);
     "&add=<feature id>" (or "&update=") on the Features tab
     opens that feature's Add (or Update) at once, as the Add to my zone button on a feature's page
-    asks. */
+    asks. "#zone-name=Wormhole&tab=owned" names a zone by the name it gives itself, for links that
+    cannot know its id (the Hub's "Build an arena"): the page finds which of your zones it is. */
 export function parseRoute(hash) {
   const none = { zone: "", arena: "", tab: "", add: "", update: "" };
   let p;
@@ -41,7 +42,34 @@ export function parseRoute(hash) {
   const tab = zone && !a && ["features", "owned", "bots"].includes(p.get("tab")) ? p.get("tab") : "";
   const fid = (k) => (tab === "features" && FEATURE_ID.test(p.get(k) || "") ? p.get(k) : "");
   const add = fid("add");
+  if (!zone) {
+    const name = (p.get("zone-name") || "").trim();
+    if (name && name.length <= 64 && !/[\u0000-\u001f]/.test(name)) {
+      const t = ["owned", "features", "bots"].includes(p.get("tab")) ? p.get("tab") : "";
+      return { ...none, zoneName: name, tab: t };
+    }
+  }
   return { ...none, zone, arena: a, tab, add, update: add ? "" : fid("update") };
+}
+
+/** Which of `zones` (from /api/me/zones) is the zone called `name`, or "". The public arena
+    directory says the names of zones with open arenas (`directory`: its entries); a zone it does not
+    name is asked with `ask(zoneId)`, which answers zone_info's name or "", online zones only,
+    one at a time, stopping at the first match. Names match without regard to case. */
+export async function findZoneByName(zones, name, { directory = [], ask = async () => "" } = {}) {
+  const want = String(name || "").trim().toLowerCase();
+  if (!want || !Array.isArray(zones)) return "";
+  const mine = new Set(zones.map((z) => z && z.zone_id).filter(Boolean));
+  for (const a of Array.isArray(directory) ? directory : []) {
+    const z = a && a.zone;
+    if (z && mine.has(z.id) && typeof z.name === "string" && z.name.trim().toLowerCase() === want) return z.id;
+  }
+  for (const z of zones) {
+    if (!z || !z.online || !z.zone_id) continue;
+    const got = await ask(z.zone_id);
+    if (typeof got === "string" && got.trim().toLowerCase() === want) return z.zone_id;
+  }
+  return "";
 }
 
 /** The hash for a view. */
@@ -318,9 +346,35 @@ export function mount(doc = document, env = {}) {
     return r;
   }
 
+  /** "#zone-name=…": once the list is in, open the zone of that name, or say none of yours is. */
+  async function byName(name, tab, mine) {
+    if (!loaded) { if (loadError) say(state, loadError); return; }
+    say(state, `Finding ${name} among your zones…`, "info");
+    const dir = await call("/api/arenas?limit=100");
+    const directory = dir.ok && dir.data && Array.isArray(dir.data.arenas) ? dir.data.arenas : [];
+    const id = await findZoneByName(zones, name, {
+      directory,
+      ask: async (zoneId) => {
+        const info = await ask(zoneId, "zone_info");
+        const n = info && info.ok && info.data && info.data.ok && typeof info.data.ok.name === "string"
+          ? info.data.ok.name.trim().slice(0, 64) : "";
+        if (n) zoneNames.set(zoneId, n);
+        return n;
+      },
+    });
+    if (mine !== seq) return;
+    if (!id) {
+      say(state, `None of your zones is ${name} yet. Bind your player there with a bind code below, then come back.`, "info");
+      return;
+    }
+    say(state, "");
+    loc.hash = routeHash({ zone: id, tab });
+    route();
+  }
+
   async function route() {
-    const { zone, arena, tab, add, update } = parseRoute(loc.hash);
-    const key = `${zone}/${arena}/${tab}/${add}/${update}`;
+    const { zone, arena, tab, add, update, zoneName } = parseRoute(loc.hash);
+    const key = `${zone}/${arena}/${tab}/${add}/${update}/${zoneName || ""}`;
     if (key === shown) return;
     shown = key;
     const mine = ++seq;
@@ -330,6 +384,7 @@ export function mount(doc = document, env = {}) {
     if (!zone) {
       view.hidden = true;
       home.hidden = false;
+      if (zoneName) await byName(zoneName, tab, mine);
       return;
     }
     const z = zones.find((x) => x.zone_id === zone);

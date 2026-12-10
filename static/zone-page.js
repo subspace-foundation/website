@@ -1,26 +1,23 @@
 /* A featured zone's page (/zones/wormhole/): its open arenas, from the arena directory.
 
    It reads one public endpoint of the site service (site-service docs/api.md, "The arena
-   directory"): GET /api/arenas. With the zone's id (data-zone-id) it asks for that zone's arenas;
-   while the build does not know the id it reads the directory and keeps the arenas of the zone with
-   the page's name (data-zone-name). Text from a zone is only ever set as textContent, and a join
+   directory"): GET /api/arenas, keeping the arenas of the zone with the page's name (data-zone-name):
+   the zone's id lives only in the site service, so the page finds the zone by name. Text from a zone is only ever set as textContent, and a join
    link is followed only when it is an http or https address. site.js imports it on the page that
    has [data-zone-page]. */
 
 import { api } from "./account.js";
-import { directoryPath, playersWords, agoWords, joinHref, readWords } from "./arena-directory.js";
+import { playersWords, agoWords, joinHref, readWords } from "./arena-directory.js";
 
-/** The directory read for the page: the zone's own, or (no id) the newest of every zone. */
-export function zonePath(zoneId) {
-  return zoneId ? directoryPath({ zone: zoneId }) : "/api/arenas?limit=100";
-}
+/** The directory read for the page: the newest arenas of every zone, as many as one read gives. */
+export const ZONE_PATH = "/api/arenas?limit=100";
 
-/** The entries of the zone: by id when the page has one, else by the zone's name. */
-export function zoneArenas(arenas, { id = "", name = "" } = {}) {
-  if (!Array.isArray(arenas)) return [];
+/** The entries of the zone called `name` (without regard to case). */
+export function zoneArenas(arenas, name) {
+  const want = String(name || "").trim().toLowerCase();
+  if (!Array.isArray(arenas) || !want) return [];
   return arenas.filter((a) => a && typeof a === "object" && a.zone && typeof a.arena === "string" && a.arena
-    && typeof a.owner === "string"
-    && (id ? a.zone.id === id : (typeof a.zone.name === "string" && a.zone.name === name)));
+    && typeof a.owner === "string" && typeof a.zone.name === "string" && a.zone.name.trim().toLowerCase() === want);
 }
 
 /** Wires up the page in `doc`. `env` is for tests: { fetch, now }. */
@@ -37,11 +34,11 @@ export async function mount(doc = document, env = {}) {
     return e;
   };
   const say = (text, kind = "err") => { msg.textContent = text || ""; msg.dataset.kind = text ? kind : ""; };
-  const id = root.dataset.zoneId || "", name = root.dataset.zoneName || "";
+  const name = root.dataset.zoneName || "";
   say("Loading…", "info");
-  const r = await api(zonePath(id), {}, fetchImpl);
+  const r = await api(ZONE_PATH, {}, fetchImpl);
   if (!r.ok || !r.data || !Array.isArray(r.data.arenas)) { say(readWords(r)); return { shown: 0 }; }
-  const got = zoneArenas(r.data.arenas, { id, name });
+  const got = zoneArenas(r.data.arenas, name);
   list.replaceChildren(...got.map((a) => {
     const li = el("li", "ad-card");
     const head = el("div", "ad-head");

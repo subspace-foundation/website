@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { page, router, tick } from "./dom.mjs";
 import {
   parseRoute, routeHash, sizeWords, codeSteps, zoneMessage, groupSettings, fromBase64, statusLine, mount,
-  ZONES_PATH,
+  ZONES_PATH, findZoneByName,
 } from "../../static/zones.js";
 
 test("routes: a zone and an arena in the hash, checked against the spec's alphabets", () => {
@@ -266,4 +266,65 @@ test("mount: the map downloads as <arena>.lvl, whatever the zone calls it, and i
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = revokeObjectURL;
   }
+});
+
+/* -------------------------------------------- a zone named, not numbered (#zone-name=) */
+
+test("routes: #zone-name names a zone by its own name, with a tab, when no id is given", () => {
+  assert.deepEqual(parseRoute("#zone-name=Wormhole&tab=owned"),
+    { zone: "", arena: "", tab: "owned", add: "", update: "", zoneName: "Wormhole" });
+  assert.equal(parseRoute("#zone-name=%20Wormhole%20").zoneName, "Wormhole");
+  assert.equal(parseRoute("#zone-name=Wormhole&tab=nope").tab, "");
+  assert.equal(parseRoute(`#zone-name=${"x".repeat(65)}`).zoneName, undefined);
+  assert.equal(parseRoute("#zone-name=a%0Ab").zoneName, undefined, "one line");
+  assert.equal(parseRoute("#zone=z1&zone-name=Wormhole").zoneName, undefined, "an id wins");
+  assert.equal(parseRoute("#zone=z1&zone-name=Wormhole").zone, "z1");
+});
+
+test("findZoneByName: the directory's names first, then zone_info of online zones, first match wins", async () => {
+  const zones = [{ zone_id: "za", online: true }, { zone_id: "zb", online: false }, { zone_id: "zc", online: true }];
+  const asked = [];
+  const ask = async (id) => { asked.push(id); return { za: "Vega", zc: "wormhole" }[id] || ""; };
+  assert.equal(await findZoneByName(zones, "Wormhole", { ask }), "zc");
+  assert.deepEqual(asked, ["za", "zc"], "offline zones are not asked");
+  asked.length = 0;
+  const directory = [{ zone: { id: "zother", name: "Wormhole" } }, { zone: { id: "zb", name: "Wormhole" } }];
+  assert.equal(await findZoneByName(zones, "Wormhole", { directory, ask }), "zb", "only a zone of yours");
+  assert.deepEqual(asked, [], "the directory answered");
+  assert.equal(await findZoneByName(zones, "Nowhere", { ask }), "");
+  assert.equal(await findZoneByName([], "Wormhole", { ask }), "");
+  assert.equal(await findZoneByName(zones, "", { ask }), "");
+});
+
+test("mount: #zone-name opens that zone's tab once it is found among your zones", async () => {
+  const { doc, root } = page();
+  const W = { ...ZONE, zone_id: "zworm" };
+  const fetch = router({
+    "GET /api/me/zones": [200, { zones: [ZONE, W] }],
+    "GET /api/arenas?limit=100": [200, { arenas: [], next: null }],
+    [`POST /api/me/zones/${ZONE.zone_id}/ops`]: [200, { ok: { name: "Vega", scopes: ["read"] } }],
+    [`POST /api/me/zones/zworm/ops`]: [200, { ok: { name: "Wormhole", scopes: ["read"] } }],
+  });
+  const loc = { hash: "#zone-name=Wormhole&tab=features" };
+  mount(doc, { fetch, location: loc, window: {} });
+  for (let i = 0; i < 12; i++) await tick();
+  assert.equal(loc.hash, "#zone=zworm&tab=features");
+  assert.equal(root.querySelector("#zone-view").hidden, false);
+  assert.match(root.querySelector("#zone-title").textContent, /Wormhole/);
+});
+
+test("mount: #zone-name that is none of your zones shows the list and says how to add it", async () => {
+  const { doc, root } = page();
+  const fetch = router({
+    "GET /api/me/zones": [200, { zones: [ZONE] }],
+    "GET /api/arenas?limit=100": [503, { error: { code: "link_off", message: "" } }],
+    [`POST /api/me/zones/${ZONE.zone_id}/ops`]: [200, { ok: { name: "Vega", scopes: ["read"] } }],
+  });
+  const loc = { hash: "#zone-name=Wormhole&tab=owned" };
+  mount(doc, { fetch, location: loc, window: {} });
+  for (let i = 0; i < 12; i++) await tick();
+  assert.equal(loc.hash, "#zone-name=Wormhole&tab=owned");
+  assert.equal(root.querySelector("#zones-home").hidden, false);
+  assert.equal(root.querySelector("#zone-view").hidden, true);
+  assert.match(root.querySelector("#zones-state").textContent, /None of your zones is Wormhole yet\. Bind your player there/);
 });

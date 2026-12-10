@@ -223,7 +223,8 @@ class Build(unittest.TestCase):
         self.assertLess(at, create.index('id="pack"'))
         self.assertIn(">Build an arena</h2>", sec)
         choices = re.findall(r'<a class="zone-choice-link" href="([^"]+)" data-zone="(\w+)">(.*?)</a>', sec, re.S)
-        self.assertEqual([(h, z) for h, z, _ in choices], [("/zones/", "wormhole"), ("/arena/me#overview", "dare")])
+        self.assertEqual([(h, z) for h, z, _ in choices],
+                         [("/zones/#zone-name=Wormhole&amp;tab=owned", "wormhole"), ("/arena/me#overview", "dare")])
         wormhole, dare = choices[0][2], choices[1][2]
         self.assertIn("signed feature catalogue", wormhole)
         self.assertIn("own game-mode creator", dare)
@@ -236,19 +237,14 @@ class Build(unittest.TestCase):
         for zone in ("Wormhole", "Dare"):
             self.assertNotIn(zone, rest)
 
-    def test_picker_opens_wormholes_owned_arenas_once_the_id_is_known(self):
-        old = build.WORMHOLE_ZONE
-        build.WORMHOLE_ZONE = "z7"
-        try:
-            self.run_build()
-        finally:
-            build.WORMHOLE_ZONE = old
+    def test_picker_asks_my_zones_for_wormhole_by_name(self):
+        # The zone id lives only in the site service, so the link names the zone and My zones finds it.
+        self.run_build()
         create = (self.out / "create/index.html").read_text()
-        self.assertIn('href="/zones/#zone=z7&amp;tab=owned" data-zone="wormhole"', create)
+        self.assertIn('href="/zones/#zone-name=Wormhole&amp;tab=owned" data-zone="wormhole"', create)
         page = (self.out / "zones/wormhole/index.html").read_text()
-        self.assertIn('data-zone-id="z7"', page)
-        self.assertIn('href="/arenas/?zone=z7"', page)
-        self.assertIn('href="/zones/#zone=z7&amp;tab=owned">Build an arena here</a>', page)
+        self.assertIn('href="/zones/#zone-name=Wormhole&amp;tab=owned">Build an arena here</a>', page)
+        self.assertEqual((build.ROOT / "build.py").read_text().count('"Wormhole"'), 1, "one constant")
 
     def test_wormhole_page(self):
         # What the zone is, its open arenas, its rules for arenas, and how to join.
@@ -258,7 +254,7 @@ class Build(unittest.TestCase):
         self.assertIn('class="wormhole-logo zone-logo"', page)
         self.assertIn("The Foundation's open zone", page)
         # its open arenas: the arena directory, filtered to the zone, read in the browser
-        self.assertIn('data-zone-page data-zone-id="" data-zone-name="Wormhole"', page)
+        self.assertIn('data-zone-page data-zone-name="Wormhole"', page)
         self.assertIn('id="zp-list"', page)
         self.assertIn('import("/static/zone-page.js")', (self.out / "static/site.js").read_text())
         self.assertIn('href="/arenas/">Arena directory', page)
