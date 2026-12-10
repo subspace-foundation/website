@@ -157,6 +157,16 @@ requests; it shows the newest 50 events, with Show older. The page cannot know w
 and says "Only the zone's staff can do this" when the zone refuses. Every action is an op the site
 service relays.
 
+A zone whose link serves bots (zone-link 0.6.0: zone_info lists `list_bots` and `set_bots`) has a
+Bots tab (`#zone=<id>&tab=bots`, code in `static/zone-bots.js`). An owner picks one of their open
+arenas, when the zone's `owner_writes` includes `bots`; anyone can name another arena, which only
+the zone's staff may open. The tab lists the arena's bots (ship, what each does, team, priority,
+and whether it is playing, stepping aside or waiting for room), its match sizes and the limits, and
+adds a bot (name rules checked as typed; a patrol's waypoints clicked on the map in tiles, a
+guard's region picked from the map's regions), changes a bot's team and priority, removes one or
+all, and sets or removes match sizes. Each is one `set_bots` change, and every refusal has a plain
+sentence.
+
 `/arenas/?zone=<id>` (`templates/account/arenas.html`, `static/arenas.js`) is public: a linked
 zone's open owned arenas and its arena log, newest first and 50 at a time, from the site service's
 `GET /api/zones/<id>/arenas` and `/arena-log`, with a link to the zone's Owned arenas tab. My zones

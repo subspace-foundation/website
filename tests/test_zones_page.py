@@ -22,6 +22,10 @@ FEATURES_JS = build.ROOT / "static" / "zone-features.js"
 ARENAS_JS = build.ROOT / "static" / "zone-arenas.js"
 OWNER_JS = build.ROOT / "static" / "zone-owner.js"
 UPLOADS_JS = build.ROOT / "static" / "uploads.js"
+BOTS_JS = build.ROOT / "static" / "zone-bots.js"
+# The ops the Bots tab asks for: the player's own arenas, zone-link 0.6.0's bot ops, and the map for
+# a patrol's waypoints and a guard's regions (site-service docs/api.md, the ops endpoint).
+BOTS_OPS = {"list_my_arenas", "list_bots", "set_bots", "get_map"}
 # The owner writes of zone-link 0.4.0 the owner editors ask for (site-service docs/api.md, "Owner writes").
 OWNER_OPS = {"arena_content", "set_arena_settings", "set_arena_map", "add_arena_file", "remove_arena_file",
              "set_arena_pack"}
@@ -117,18 +121,25 @@ class ZonesPage(unittest.TestCase):
         self.assertTrue((self.out / "static/zone-owner.js").is_file())
         self.assertTrue((self.out / "static/uploads.js").is_file())
 
+    def test_the_bots_tab_asks_only_the_bot_ops_and_calls_no_endpoint_itself(self):
+        js = BOTS_JS.read_text()
+        self.assertNotRegex(js, r'[`"]/api/', "it asks through zones.js, which posts to the ops endpoint")
+        asked = set(re.findall(r'ask\([^,]+,\s*"([a-z_]+)"', js))
+        self.assertEqual(asked, BOTS_OPS)
+        self.assertTrue((self.out / "static/zone-bots.js").is_file())
+
     def test_uploads_js_calls_only_the_upload_endpoints(self):
         js = UPLOADS_JS.read_text()
         used = {re.sub(r"\$\{[^}]+\}", "{}", m) for m in re.findall(r'[`"](/api/[^`"?]*)', js)}
         self.assertEqual(used, {"/api/me/uploads"})
 
     def test_zone_text_is_never_markup(self):
-        for js in (ZONES_JS, FEATURES_JS, ARENAS_JS, OWNER_JS, UPLOADS_JS):
+        for js in (ZONES_JS, FEATURES_JS, ARENAS_JS, OWNER_JS, UPLOADS_JS, BOTS_JS):
             self.assertNotRegex(js.read_text(), r"innerHTML|outerHTML|insertAdjacentHTML|document\.write", js.name)
 
     def test_copy_is_plain(self):
         self.assertNotIn("!", re.sub(r"<[^>]+>", " ", self.text).replace("<!doctype", ""))
-        for path in (ZONES_JS, FEATURES_JS, ARENAS_JS, OWNER_JS, UPLOADS_JS):
+        for path in (ZONES_JS, FEATURES_JS, ARENAS_JS, OWNER_JS, UPLOADS_JS, BOTS_JS):
             js = path.read_text()
             for s in re.findall(r'"([A-Z][^"]{12,})"', js) + re.findall(r"`([A-Z][^`]{12,})`", js):
                 self.assertNotIn("!", s, s)

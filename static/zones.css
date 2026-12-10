@@ -239,3 +239,21 @@
 .ow-pending { display: block; color: var(--muted); font-size: 14px; }
 .ow-list { display: grid; gap: 6px; list-style: none; padding: 0; overflow-wrap: anywhere; }
 .ow-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Bots tab (static/zone-bots.js) */
+.bt-lead { margin-top: 16px; max-width: 70ch; }
+.bt-mine { margin-top: 12px; }
+.bt-off { max-width: 70ch; }
+.bt-other, .bt-form { margin-top: 16px; display: grid; gap: 14px; max-width: 56ch; }
+.bt-other .field, .bt-form .field { display: grid; gap: 6px; }
+.bt-hint[data-kind="err"] { color: var(--err); }
+.bt-arena, .bt-botname, .bt-route, .bt-num { font-family: var(--mono); }
+.bt-num { max-width: 10ch; }
+.bt-room { margin-top: 8px; }
+.bt-table td { vertical-align: top; }
+.bt-name, .bt-by { font-family: var(--mono); color: var(--ink); white-space: nowrap; }
+.bt-state { white-space: nowrap; }
+.bt-waiting, .bt-leaving { color: var(--muted); }
+.bt-allacts { margin-top: 10px; }
+.bt-canvas { width: 100%; max-width: 512px; aspect-ratio: 1; image-rendering: pixelated; cursor: crosshair; border: 1px solid var(--line, #2a3140); }
+.bt-mapnote { margin-top: 6px; }

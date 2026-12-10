@@ -90,6 +90,10 @@ export function eventWords(e) {
     case "archived": return e.by ? `${e.by} closed ${e.arena} for now` : `${e.arena} was closed: no one had entered it for a while`;
     case "revived": return `${who} reopened ${e.arena}`;
     case "transferred": return `${who} gave ${e.arena} to ${e.owner}`;
+    // A change of any kind, known or not (zone-link 0.6.0 keeps `what` open), said generically.
+    case "changed":
+      if (e.change && e.change.what === "bots") return `${who} changed the bots in ${e.arena}`;
+      return e.by ? `${e.by} changed ${e.arena}` : `${e.arena} changed`;
     default: return `${e.arena} changed`;
   }
 }
