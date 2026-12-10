@@ -23,6 +23,10 @@ ARENAS_JS = build.ROOT / "static" / "zone-arenas.js"
 OWNER_JS = build.ROOT / "static" / "zone-owner.js"
 UPLOADS_JS = build.ROOT / "static" / "uploads.js"
 BOTS_JS = build.ROOT / "static" / "zone-bots.js"
+OWNER_FEATURES_JS = build.ROOT / "static" / "zone-owner-features.js"
+# The owner feature ops of zone-link 0.5.0 the Features part asks for, and arena_content to read the
+# arena again (site-service docs/api.md, "Owner features").
+OWNER_FEATURE_OPS = {"arena_content", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"}
 # The ops the Bots tab asks for: the player's own arenas, zone-link 0.6.0's bot ops, and the map for
 # a patrol's waypoints and a guard's regions (site-service docs/api.md, the ops endpoint).
 BOTS_OPS = {"list_my_arenas", "list_bots", "set_bots", "get_map"}
@@ -122,6 +126,14 @@ class ZonesPage(unittest.TestCase):
         self.assertEqual(asked, OWNER_OPS)
         self.assertTrue((self.out / "static/zone-owner.js").is_file())
         self.assertTrue((self.out / "static/uploads.js").is_file())
+
+    def test_the_owner_features_ask_only_their_ops_and_read_only_the_catalogue(self):
+        js = OWNER_FEATURES_JS.read_text()
+        asked = set(re.findall(r'ask\([^,]+,\s*"([a-z_]+)"', js))
+        self.assertEqual(asked, OWNER_FEATURE_OPS)
+        used = {re.sub(r"\$\{[^}]+\}", "{}", m) for m in re.findall(r'[`"](/api/[^`"?]*)', js)}
+        self.assertEqual(used, {"/api/me/zones/{}/catalogue"})
+        self.assertTrue((self.out / "static/zone-owner-features.js").is_file())
 
     def test_the_bots_tab_asks_only_the_bot_ops_and_calls_no_endpoint_itself(self):
         js = BOTS_JS.read_text()

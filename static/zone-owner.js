@@ -11,6 +11,7 @@
    Text from a zone (setting names and values, file names) is only ever set as textContent. */
 
 import { upload, listUploads, uploadWords, SITE_MAX } from "./uploads.js";
+import { showOwnerFeatures } from "./zone-owner-features.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -159,7 +160,8 @@ export const OFF_NOTE = "This zone's operator has not turned on changes from the
 /* ------------------------------------------------------------ the editors */
 
 /** Fills `box` with the editors for arena `name`. `ctx`: { el, say, ask, zoneMessage, left,
-    policy, fetchImpl, zid, onChanged, comod }; with `comod`, those a co-moderator may use. */
+    policy, fetchImpl, zid, onChanged, comod, features }; with `comod`, those a co-moderator may
+    use; with `features` (the zone has the owner feature ops), the Features part too. */
 export async function showOwnerEditors(name, box, ctx) {
   const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid } = ctx;
   const kinds = ctx.comod ? comodKinds(policy) : ownerKinds(policy);
@@ -207,7 +209,7 @@ export async function showOwnerEditors(name, box, ctx) {
   head.id = id("ow-head");
   head.setAttribute("tabindex", "-1");
   box.append(head);
-  if (!kinds.size) {
+  if (!kinds.size && !ctx.features) {
     box.append(el("p", "hint ow-off", ctx.comod ? COMOD_OFF_NOTE : OFF_NOTE));
     return;
   }
@@ -478,6 +480,9 @@ export async function showOwnerEditors(name, box, ctx) {
     sec.append(now, pick.wrap, acts, msg);
     box.append(sec);
   }
+
+  // --- features (zone-link 0.5.0)
+  if (ctx.features) await showOwnerFeatures(name, box, content, { ...ctx, part, button, status });
 }
 
 function whenShort(unix) {
