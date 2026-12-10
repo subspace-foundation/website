@@ -19,6 +19,7 @@ import { api } from "./account.js";
 import { parseSetting, defaultText, schemaFor, configureArgs } from "./zone-features.js";
 import { mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, pathWords, parseRect, rectWords } from "./map-place.js";
 import { showModeWizard } from "./mode-wizard.js";
+import { armory } from "./armory-api.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -341,11 +342,33 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   /** The arena's map, read once for this part: { map, note } (map null when it can't be read). */
   let mapRead = null;
   const arenaMap = () => {
-    mapRead ||= readMap((op, args) => ask(zid, op, args), name).then(({ map, r }) => ({
-      map,
-      note: map ? "" : r && !r.ok ? zoneMessage(r) : "The arena's map could not be read. Type the values; the zone checks them against the map.",
-    }));
+    mapRead ||= readMap((op, args) => ask(zid, op, args), name).then(({ map, r }) => {
+      // The map file's SHA-256 (get_map), which a mode saved to the Armory keeps with its placed values.
+      const sha = map && r && r.ok && r.data && r.data.ok && r.data.ok.map ? String(r.data.ok.map.sha256 || "").toLowerCase() : "";
+      return {
+        map,
+        sha: /^[0-9a-f]{64}$/.test(sha) ? sha : "",
+        note: map ? "" : r && !r.ok ? zoneMessage(r) : "The arena's map could not be read. Type the values; the zone checks them against the map.",
+      };
+    });
     return mapRead;
+  };
+
+  /** The account's Armory, for the wizard: read a saved mode, save one, and the pilot names a mode
+      may be credited to (null without an account session: then the wizard offers no Save). */
+  const saved = armory(fetchImpl);
+  let namesRead = null;
+  const armoryCtx = {
+    load: (id) => saved.get(id),
+    save: (mode) => saved.save(mode),
+    names: () => {
+      namesRead ||= api("/api/me", {}, fetchImpl).then((r) => {
+        const a = r && r.ok && r.data ? r.data.account || r.data : null;
+        const list = a && Array.isArray(a.names) ? a.names.map((n) => n && n.name).filter((n) => typeof n === "string" && n) : [];
+        return list.length ? list : null;
+      });
+      return namesRead;
+    },
   };
 
   /** A form of `fields`, filled from `now` (the arena's own texts; a field it has none of shows its
@@ -553,6 +576,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
 
   function showAdd() {
     addBox.replaceChildren();
+    addBox.wizard = null;
     if (comod || !listed.size) {
       if (!comod && !listed.size) addBox.append(el("p", "hint", "The zone's operator lists no features for owners, so none can be added from here."));
       return;
@@ -567,11 +591,13 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         : "The catalogue could not be read, so nothing can be added now."));
       return;
     }
-    showModeWizard(addBox, {
+    // openOwnerPart (zone-owner.js) finds the wizard here, for an Armory link's saved mode.
+    addBox.wizard = showModeWizard(addBox, {
       el, button, say, msg, arena: name, entries: can,
       fieldsOf: (e) => ownerFields(e, e.version),
       fieldsForm, arenaMap, install: installFeature,
       full: (into, pre) => fullForm(into, can, pre),
+      armory: armoryCtx,
     });
   }
 

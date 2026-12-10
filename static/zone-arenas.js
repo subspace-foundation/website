@@ -423,6 +423,8 @@ export async function showArenas(z, body, ctx) {
   mine.append(mineBody, mineMsg, editBar, addedBox, featBox, editBox, comodBox, comodMsg);
   body.append(mine);
   let editing = "";
+  /** A saved mode an Armory link asked to open, waiting for the owner to pick its arena. */
+  let pendingMode = null;
   const openEditors = async (arena, comod = false) => {
     editing = arena;
     const box = comod ? helpBox : editBox;
@@ -450,9 +452,13 @@ export async function showArenas(z, body, ctx) {
     a.href = hash({ tab: "owned", own: arena, edit });
     a.addEventListener("click", async (e) => {
       e.preventDefault();
-      ctx.setHash?.({ zone: zid, tab: "owned", own: arena, edit });
+      // A saved mode waiting for its arena (an Armory link that named none) goes to this one.
+      const saved = !comod && pendingMode ? pendingMode : null;
+      pendingMode = null;
+      ctx.setHash?.(saved ? { zone: zid, tab: "owned", own: arena, ...saved } : { zone: zid, tab: "owned", own: arena, edit });
       const box = await openEditors(arena, comod);
-      if (edit && !left()) say(mineMsg, openOwnerPart(box, { edit }));
+      if (saved && !left()) say(mineMsg, openOwnerPart(box, { edit: "features", ...saved }));
+      else if (edit && !left()) say(mineMsg, openOwnerPart(box, { edit }));
     });
     return a;
   };
@@ -908,7 +914,21 @@ export async function showArenas(z, body, ctx) {
   check();
   await refresh();
   // An Edit link's address: open that arena's editors, at the part it names.
-  const want = ctx.open || {};
+  const want = { ...(ctx.open || {}) };
+  // A saved mode from the Armory with no arena named: your one open arena, or you pick one, and
+  // its Edit opens the wizard on the mode.
+  if (want.mode && !want.own && !left()) {
+    if (openNow.length === 1) {
+      want.own = openNow[0];
+      ctx.setHash?.({ zone: zid, tab: "owned", own: want.own, add: want.add, mode: want.mode });
+    } else {
+      pendingMode = { add: want.add, mode: want.mode };
+      say(mineMsg, openNow.length
+        ? "Pick the arena for your saved mode: press Edit on one of your open arenas below."
+        : "You have no open arena here to add your saved mode to. Ask for one first.", openNow.length ? "info" : "err");
+      return;
+    }
+  }
   if (want.own && !left()) {
     const mineOpen = openNow.includes(want.own);
     if (!mineOpen && !helpingNow.includes(want.own)) {

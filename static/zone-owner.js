@@ -404,9 +404,10 @@ export async function showOwnerEditors(name, box, ctx) {
 }
 
 /** After showOwnerEditors filled `box`: goes to the part an Edit link asked for ("&edit=features")
-    and, with `add`, picks that feature in the Features part's Add, as if chosen by hand. Answers what
+    and, with `add`, picks that feature in the Features part's Add, as if chosen by hand; with
+    `mode` too, starts the game mode wizard from that mode in the account's Armory. Answers what
     to tell the person when it can't: "" when it could, or when nothing was asked. */
-export function openOwnerPart(box, { edit = "", add = "" } = {}) {
+export function openOwnerPart(box, { edit = "", add = "", mode = "" } = {}) {
   if (!edit && !add) return "";
   const sec = box.querySelector("[data-part=features]");
   if (!sec) return "This zone doesn't let arena owners add features from the site.";
@@ -414,6 +415,11 @@ export function openOwnerPart(box, { edit = "", add = "" } = {}) {
   if (h) { h.tabIndex = -1; h.focus?.(); }
   sec.scrollIntoView?.({ block: "start" });
   if (!add) return "";
+  // A saved mode (an Armory link's "&mode="): the wizard reads it and fills its steps, and says
+  // itself when the arena can't take it.
+  const wizard = sec.querySelector(".of-add")?.wizard;
+  if (mode && wizard) { wizard.fromArmory(mode); return ""; }
+  if (mode) return "Your saved mode can't be added here now: the zone may not list its feature for owners, or the arena may have as many features as it allows.";
   const pick = sec.querySelector(".of-add")?.querySelector("select");
   const ok = pick && Array.from(pick.children).some((o) => o.value === add);
   if (!ok) return `${add} can't be added here now. It may be in the arena already, the zone may not list it for owners, or the arena may have as many features as it allows.`;
