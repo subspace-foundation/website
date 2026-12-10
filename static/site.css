@@ -1873,3 +1873,53 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 /* home: Start an arena */
 .start-arena-line { max-width: 64ch; color: var(--muted); font-size: 17px; line-height: 1.55; }
 .start-arena .hero-actions { margin-top: 20px; }
+
+
+/* ------------------------------------------- create: build an arena (zone picker) */
+/* The arena tools belong to a zone, so Create asks which zone first: one card per zone, each with
+   one plain line of what you can do there. */
+
+.build-arena { padding: 8px 0 40px; }
+.build-arena-head { margin-bottom: 20px; }
+.build-arena-head .h2 { margin-bottom: 8px; }
+.build-arena-head .lede { font-size: 17px; color: var(--muted); }
+.zone-pick { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.zone-choice {
+  position: relative; display: flex; flex-direction: column;
+  border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface);
+  transition: border-color .16s var(--ease), background-color .16s var(--ease);
+}
+.zone-choice:hover, .zone-choice:focus-within { border-color: var(--line-2); background: var(--raised); }
+.zone-choice-link { display: flex; flex-direction: column; gap: 10px; flex: 1; padding: 24px 24px 20px; color: var(--ink); text-decoration: none; }
+.zone-choice-link:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; border-radius: var(--r-l); }
+.zone-choice-name { font: 700 22px/1.15 var(--display); font-stretch: 112%; font-variation-settings: "wdth" 112; letter-spacing: -0.01em; }
+.zone-choice-what { color: var(--muted); font-size: 15px; line-height: 1.5; max-width: 46ch; }
+.zone-choice-go { margin-top: 6px; color: var(--signal); font-weight: 600; font-size: 15px; }
+.zone-choice-go span { display: inline-block; transition: transform .18s var(--ease); }
+.zone-choice-link:hover .zone-choice-go span { transform: translateX(3px); }
+.zone-choice-about { align-self: flex-start; margin: -8px 24px 20px; font-size: 14px; }
+.zone-choice > .badge { position: absolute; top: 24px; right: 24px; }
+@media (max-width: 720px) {
+  .zone-pick { grid-template-columns: 1fr; }
+  .zone-choice-link { padding: 20px 20px 18px; }
+  .zone-choice-about { margin: -6px 20px 18px; }
+  .zone-choice > .badge { top: 20px; right: 20px; }
+}
+
+/* ------------------------------------------------- a featured zone's page */
+
+.zone-page { padding-bottom: 56px; }
+.zone-head { display: grid; gap: 20px; justify-items: start; }
+.zone-head .zone-logo { --wormhole-size: 160px; --wormhole-font: var(--display); --wormhole-ink: var(--ink); flex-direction: row; gap: 24px; margin: 0; }
+.zone-acts { display: flex; flex-wrap: wrap; gap: 12px 16px; }
+.zone-page .set-sec { margin-top: 32px; padding-top: 32px; }
+.zone-page .sec-head .arrow-link { font-size: 14px; }
+.zone-rules { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 32px; }
+.zone-rules li { color: var(--muted); font-size: 15px; line-height: 1.5; padding: 14px 0; border-top: 1px solid var(--line); }
+.zone-rules b { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
+.zone-join { max-width: 760px; }
+@media (max-width: 720px) {
+  .zone-head .zone-logo { --wormhole-size: 80px; gap: 16px; }
+  .zone-rules { grid-template-columns: 1fr; gap: 0; }
+  .zone-acts .btn { width: 100%; }
+}

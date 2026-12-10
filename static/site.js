@@ -129,6 +129,10 @@
     import("/static/arenas.js").then((m) => m.mount(document))
       .catch(() => document.documentElement.classList.add("acct-off"));
   }
+  // A featured zone's page (/zones/wormhole/): its open arenas, from the arena directory.
+  if ($("[data-zone-page]")) {
+    import("/static/zone-page.js").then((m) => m.mount(document)).catch(() => {});
+  }
   // My zones (/zones/): its own module, which builds on account.js.
   if ($("[data-zones]")) {
     import("/static/zones.js").then((m) => m.mount(document))
