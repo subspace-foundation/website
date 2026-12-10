@@ -100,24 +100,23 @@ folder = "features/voice-menu"
 # is byte for byte the Voice Menu the site publishes (the build checks it)
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "739cdeb6adce70fff521b5fc297e5c546241fd58", path = "packs/voice-menu.zip" }
 
-# Escort 0.2.0: matchmaking (oss-server#170), lua-server-api 0.8. To publish it once
-# features/foundation.escort-0.2.0.feature.sig is committed, rename this table to [[features]];
-# 0.1.0 above then stays listed as the older version.
-[[feature_candidates]]
+# Escort 0.2.0: matchmaking (oss-server#170), lua-server-api 0.8. Signed; 0.1.0 above stays
+# listed as the older version.
+[[features]]
 name = "Escort 0.2.0"
 folder = "features/escort"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "4ddbced56f857913236a976f5d60eafe5fabc7e5", path = "examples/lua/escort" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "236715165a9f6eb01bea07630ad11cb696b92cbe", path = "examples/escort-hud" }
 
-# Capture the flag 0.1.0 (oss-server#201, oss-client#311): a candidate until the maintainer signs it.
-[[feature_candidates]]
+# Capture the flag 0.1.0 (oss-server#201, oss-client#311).
+[[features]]
 name = "Capture the flag"
 folder = "features/ctf"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "34a0ab862008923bec08812403edbfb670f13695", path = "examples/lua/ctf" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "16d21a31206c3150b244193c17faa4531c64742a", path = "examples/ctf-hud" }
 
-# Hold the base 0.1.0 (oss-server#202 and #208, oss-client#313): a candidate until the maintainer signs it.
-[[feature_candidates]]
+# Hold the base 0.1.0 (oss-server#202 and #208, oss-client#313).
+[[features]]
 name = "Hold the base"
 folder = "features/hold-base"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "d143741c02b5b98a8e144abde4515a1fe77c2a03", path = "examples/lua/hold-base" }
