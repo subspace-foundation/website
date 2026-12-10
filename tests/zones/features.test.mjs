@@ -6,7 +6,7 @@ import { mount } from "../../static/zones.js";
 import {
   SETTING_TYPES, MAP_BOUND, defaultText, parseSetting, readForm, formLayout, clickText, mapHint,
   usesLines, packLine, unmetWords, stateWords, whereWords, isPublicArena, placeArgs, readEvents,
-  streamOp, zoneProblem, problemLines, outcomeWords, STAGES, rangeWords, settingsSummary,
+  streamOp, zoneProblem, problemLines, outcomeWords, installMessage, STAGES, rangeWords, settingsSummary,
 } from "../../static/zone-features.js";
 
 const ok = (s, text, ctx) => {
@@ -186,6 +186,19 @@ test("the form: a map-bound default that the map does not have is said", () => {
   assert.deepEqual(readForm(s, {}, new Set(["Base"])).errors, {});
 });
 
+test("a hidden setting that needs a value still needs one; other hidden errors are dropped", () => {
+  const schema = [
+    { key: "Mode", type: "choice", choices: ["Tag", "Race"], default: "Tag" },
+    { key: "Finish", type: "region", show_if: { key: "Mode", equals: "Race" } },
+    { key: "Laps", type: "int", default: 3, max: 9, show_if: { key: "Mode", equals: "Race" } },
+  ];
+  const f = readForm(schema, { Laps: "99" });
+  assert.equal(f.shown.has("Finish"), false);
+  assert.match(f.errors.Finish, /Needs a value/, "the zone reads it whether shown or not");
+  assert.equal(f.errors.Laps, undefined, "a bad value in a hidden setting is not sent, so it is not an error");
+  assert.deepEqual(readForm(schema, { Finish: "Gate" }, new Set(["Gate"])).errors, {});
+});
+
 test("what an install changes, by label, with units, paths summarised", () => {
   const f = readForm(SCHEMA, { RoundSecs: "240", Mode: "Race", Route: "1, 1; 2, 2; 3, 3", Stops: "0, 2", Debug: "yes" });
   assert.deepEqual(settingsSummary(SCHEMA, f.send, f.values), [
@@ -300,6 +313,25 @@ test("a zone's errors: the spec's members, the lines that explain them, and what
   assert.match(outcomeWords({ zone_code: "start_failed", detail: { rolled_back: true } }), /undid what it had done: nothing in the zone was changed/);
   assert.match(outcomeWords({ zone_code: "rollback_failed", detail: { rolled_back: false } }), /could not undo/);
   assert.match(outcomeWords({ code: "zone_timeout" }), /may still finish/);
+  // "Nothing changed" only when the zone said what it did; every other failure may still finish.
+  const later = /^It may still finish; check the installed list in a minute\.$/;
+  for (const code of ["zone_timeout", "zone_offline", "network", "stream_ended", "internal", "something_new"]) {
+    assert.match(outcomeWords({ code }), later, code);
+  }
+  assert.match(outcomeWords({ code: "zone_error", zone_code: "start_failed", message: "x", detail: { omitted: true } }), later, "detail omitted");
+  assert.match(outcomeWords({ code: "zone_error", zone_code: "start_failed", message: "x", detail: { stage: "starting" } }), later, "rolled_back unknown");
+  assert.match(outcomeWords({ code: "zone_error", zone_code: "start_failed", message: "x" }), later, "no detail");
+  assert.match(outcomeWords(undefined), later);
+  assert.equal(outcomeWords({ zone_code: "bad_settings", detail: { rolled_back: false } }), "Nothing in the zone was changed.");
+  assert.match(outcomeWords({ zone_code: "rollback_failed", detail: { rolled_back: true } }), /could not undo/);
+  const zm = () => "zone words";
+  for (const code of ["zone_timeout", "zone_offline", "network", "stream_ended"]) {
+    const m = installMessage({ error: { code } }, zm);
+    assert.match(m, /check the installed list before trying again/, code);
+    assert.doesNotMatch(m, /try again in a/i, code);
+  }
+  assert.equal(installMessage({ error: { code: "zone_error" } }, zm), "zone words");
+  assert.deepEqual(problemLines({ settings: [null, 3, { problem: "invalid" }, { key: "Mode", problem: "invalid" }] }), ["Mode is not a valid value."], "bad entries are skipped");
   assert.equal(zoneProblem({ code: "zone_offline" }), null, "the site's own errors are not the zone's");
   assert.deepEqual(problemLines(zoneProblem({ zone_code: "x", detail: { omitted: true } })), [], "an omitted detail adds nothing");
   assert.deepEqual(problemLines({ check: { code: "syntax", where: "server/main.lua", message: "does not compile" }, by: ["example.b"], arena: "duel" }),

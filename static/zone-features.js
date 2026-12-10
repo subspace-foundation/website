@@ -195,7 +195,12 @@ export function readForm(schema, texts = {}, regions = null) {
     return ok;
   };
   const shown = new Set(list.filter((s) => isShown(s)).map((s) => s.key));
-  for (const k of Object.keys(errors)) if (!shown.has(k)) delete errors[k];
+  // A hidden setting's error is dropped, except a missing value: the zone reads every setting
+  // whether it is shown or not, so a required one must have a value either way.
+  const required = (s) => MAP_BOUND.has(s.type) && s.type !== "stops" && defaultText(s) === "";
+  for (const k of Object.keys(errors)) {
+    if (!shown.has(k) && !(required(byKey.get(k)) && String(texts[k] ?? "").trim() === "")) delete errors[k];
+  }
   for (const k of Object.keys(send)) if (!shown.has(k)) delete send[k];
   return { values, errors, send, shown };
 }
@@ -408,6 +413,7 @@ export function problemLines(p) {
   }
   for (const u of Array.isArray(p.unmet) ? p.unmet : []) lines.push(unmetWords(u));
   for (const s of Array.isArray(p.settings) ? p.settings : []) {
+    if (!s || typeof s !== "object" || typeof s.key !== "string") continue;
     lines.push(`${s.key}${s.arena ? ` in ${s.arena}` : ""} ${SETTING_PROBLEMS[s.problem] || String(s.problem)}.`);
   }
   if (Array.isArray(p.by) && p.by.length) lines.push(`Installed features need it: ${p.by.join(", ")}.`);
@@ -422,11 +428,24 @@ export function outcomeWords(error) {
   if (code === "rollback_failed") {
     return "The zone could not undo its changes. It stopped the feature, and no feature can change until its operator repairs the zone.";
   }
-  if (!p && ["zone_timeout", "network", "stream_ended"].includes(code)) {
-    return "The zone may still finish. Its list of installed features shows what it did.";
+  // Say nothing changed only when the zone said so; otherwise (offline or timed out mid-install,
+  // a site error, detail omitted) the zone may have gone on without us.
+  if (p && p.rolled_back === true) return "The zone undid what it had done: nothing in the zone was changed.";
+  if (p && p.rolled_back === false) return "Nothing in the zone was changed.";
+  return "It may still finish; check the installed list in a minute.";
+}
+
+/** The sentence for a failed install. Where the zone may still be installing, it never says to try
+    again at once: that can only meet the feature already installed. */
+export function installMessage(r, zoneMessage) {
+  const code = r && r.error ? r.error.code : "";
+  switch (code) {
+    case "zone_timeout": return "The zone did not answer in time; check the installed list before trying again.";
+    case "zone_offline": return "The zone lost its connection to the site; check the installed list before trying again.";
+    case "network": case "stream_ended":
+      return "The connection to the site ended before the zone answered; check the installed list before trying again.";
+    default: return zoneMessage(r);
   }
-  if (p && p.rolled_back) return "The zone undid what it had done: nothing in the zone was changed.";
-  return "Nothing in the zone was changed.";
 }
 
 /** The settings an install changes, in words: "Round length: 240 seconds", "Runner route: 6 points".
@@ -942,7 +961,17 @@ export async function showFeatures(z, body, ctx) {
       nav(true, (msg) => {
         const f = refresh();
         const bad = Object.keys(f.errors);
-        if (bad.length) { msg.textContent = `Fix ${plural(bad.length, "setting")} marked above first.`; msg.dataset.kind = "err"; return; }
+        if (bad.length) {
+          // A hidden setting that still needs a value is named, since its field is not on screen.
+          const hidden = bad.filter((k) => !f.shown.has(k)).map((k) => (schema.find((x) => x.key === k) || {}).label || k);
+          const shownBad = bad.length - hidden.length;
+          msg.textContent = [
+            shownBad ? `Fix ${plural(shownBad, "setting")} marked above first.` : "",
+            hidden.length ? `${hidden.join(", ")} ${hidden.length === 1 ? "is" : "are"} hidden but still need${hidden.length === 1 ? "s" : ""} a value: the zone reads every setting. Change what hides ${hidden.length === 1 ? "it" : "them"} to set ${hidden.length === 1 ? "it" : "them"}.` : "",
+          ].filter(Boolean).join(" ");
+          msg.dataset.kind = "err";
+          return;
+        }
         show(3);
       });
     }
@@ -1139,7 +1168,7 @@ export async function showFeatures(z, body, ctx) {
           current = stg;
           mark(stg, "check-run", "Working…", "…");
         });
-        if (ctx.common(r)) return;
+        if (left() || ctx.common(r)) return;
         if (r.ok) {
           for (const [key] of STAGES) mark(key, "check-ok", "Done", "✓");
           say(checkMsg, `${entry.name || entry.id} is installed.`, "ok");
@@ -1152,8 +1181,10 @@ export async function showFeatures(z, body, ctx) {
           acts.append(done);
           acts.hidden = false;
           const again2 = await ask(z.zone_id, "list_features");
+          if (left()) return;
           if (again2) renderInstalled(again2);
           const fresh = await call(`/api/me/zones/${zid}/catalogue`);
+          if (left()) return;
           if (fresh.ok) cat = fresh; // so the list says it is installed
           return;
         }
@@ -1163,11 +1194,12 @@ export async function showFeatures(z, body, ctx) {
         if (failedAt) mark(failedAt, "check-err", "Stopped here", "✕");
         say(checkMsg, "");
         const words = STAGES.find(([k]) => k === failedAt);
-        showProblem(`${words ? `Stopped at “${words[1]}”: ` : ""}${zoneMessage(r)}`, problemLines(p), outcomeWords(e));
+        showProblem(`${words ? `Stopped at “${words[1]}”: ` : ""}${installMessage(r, zoneMessage)}`, problemLines(p), outcomeWords(e ?? r.error));
         back.disabled = false;
         again.disabled = false;
         acts.hidden = false; // Install stays off until the zone's check passes again
         const again2 = await ask(z.zone_id, "list_features");
+        if (left()) return;
         if (again2) renderInstalled(again2);
       });
 
