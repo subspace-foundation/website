@@ -1,12 +1,14 @@
 // The map editor (/create/map/): make or change a SubSpace map (.lvl) in the browser and download it.
-// Nothing is uploaded: a map opens from a file you pick or drop, and Download saves it back.
+// A map opens from a file you pick or drop, and Download saves it back. Publish to my arena
+// uploads it to the site (uploads.js) for an arena you own; My zones then puts it in the arena.
 // Lifted from the Foundation zone's map editor (its drawing, palette and generator), without the
-// zone parts (sign-in, Your maps, Publish, arena restarts). Text goes in with textContent only.
+// zone parts (Your maps, arena restarts). Text goes in with textContent only.
 import { Lvl } from "./lvl.js";
 import { LvlGen } from "./lvlgen.js";
 import { DrawTools } from "./drawtools.js";
 import { Dlg } from "./dialogs.js";
 import { mapName } from "./names.js";
+import { upload, uploadWords, SITE_MAX } from "../uploads.js";
 
 const { N, TS, SPECIAL } = Lvl;
 const $ = (id) => document.getElementById(id);
@@ -350,6 +352,21 @@ $("download").addEventListener("click", () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   markSaved();
   say(`Downloaded ${name}.lvl (${bytes.length.toLocaleString()} bytes). Put it in your zone's arena folder and name it in the arena's [General] Map setting.`, true);
+});
+
+// ---- publish ---------------------------------------------------------------------------------------
+$("publish").addEventListener("click", async () => {
+  const bytes = Lvl.serialize(grid, prefix);
+  if (!bytes.length) { say("The map is empty; draw something first.", false); return; }
+  if (bytes.length > SITE_MAX.map) { say(`The map is ${bytes.length.toLocaleString()} bytes; the site takes maps up to ${SITE_MAX.map.toLocaleString()}.`, false); return; }
+  const b = $("publish");
+  b.disabled = true;
+  say("Uploading…", true);
+  const r = await upload(window.fetch.bind(window), "map", bytes);
+  b.disabled = false;
+  if (!r.ok) { say(uploadWords(r), false); return; }
+  markSaved();
+  say("Published. In My zones, open your zone's Owned arenas, choose Change on your arena, and pick this map under Map. The site keeps it for 30 days.", true);
 });
 
 window.addEventListener("beforeunload", (e) => { if (hasChanges()) { e.preventDefault(); e.returnValue = ""; } });

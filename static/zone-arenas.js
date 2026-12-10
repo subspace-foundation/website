@@ -7,7 +7,10 @@
    "Arenas"): request_arena, list_my_arenas, arena_status, arena_log, and the staff ops. The zone
    decides each one, staff included: the page cannot know who the zone's staff are, so it offers the
    staff tools to anyone and says so plainly when the zone refuses.
-   Text from a zone (arena and player names, pitches, reasons) is only ever set as textContent. */
+   Text from a zone (arena and player names, pitches, reasons) is only ever set as textContent.
+   An owner changes an open arena of theirs with the editors in zone-owner.js. */
+
+import { showOwnerEditors, ownerKinds, OFF_NOTE } from "./zone-owner.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -187,7 +190,7 @@ export function refusalWords(r, zoneMessage) {
 /** Fills `body` with the tab. `ctx` comes from zones.js: { doc, el, say, ask, zoneMessage, left,
     vstate, info } (info: zone_info's answer). */
 export async function showArenas(z, body, ctx) {
-  const { el, say, ask, zoneMessage, left, vstate, info } = ctx;
+  const { el, say, ask, zoneMessage, left, vstate, info, fetchImpl } = ctx;
   const policy = info && info.ok && info.data && info.data.ok ? info.data.ok.arenas : null;
   const zid = z.zone_id;
   let uid = 0;
@@ -319,8 +322,16 @@ export async function showArenas(z, body, ctx) {
   const mine = section("Your arenas");
   const mineBody = el("div");
   const mineMsg = status("alert");
-  mine.append(mineBody, mineMsg);
+  const editBar = el("div", "acts ow-bar");
+  const editBox = el("div", "ow-editors");
+  mine.append(mineBody, mineMsg, editBar, editBox);
   body.append(mine);
+  let editing = "";
+  const openEditors = async (arena) => {
+    editing = arena;
+    await showOwnerEditors(arena, editBox, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid });
+    editBox.querySelector("h3")?.focus?.();
+  };
 
   // --- staff
   const staff = section("For the zone's staff");
@@ -482,6 +493,19 @@ export async function showArenas(z, body, ctx) {
       mineBody.replaceChildren(list.length
         ? recordRows(list, (rec) => (rec.state === "archived" ? ["revive"] : []), mineMsg)
         : el("p", "hint", "You own no arenas here yet."));
+      // The owner's editors, for an open arena: hidden, with a note, when the zone allows none.
+      const open = list.filter((r) => r.state === "active" && typeof r.name === "string");
+      editBar.replaceChildren();
+      if (open.length && !ownerKinds(policy).size) {
+        editBar.append(el("p", "hint ow-off", OFF_NOTE));
+      } else {
+        for (const r of open) {
+          const b = button(`Change ${r.name}`);
+          b.addEventListener("click", () => openEditors(r.name));
+          editBar.append(b);
+        }
+      }
+      if (editing && !open.some((r) => r.name === editing)) { editing = ""; editBox.replaceChildren(); }
     }
 
     const log = await readNewEvents();

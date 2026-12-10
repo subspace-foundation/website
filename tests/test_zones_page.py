@@ -20,6 +20,11 @@ from test_build import SOURCE_TOML, make_zip, manifest  # noqa: E402
 ZONES_JS = build.ROOT / "static" / "zones.js"
 FEATURES_JS = build.ROOT / "static" / "zone-features.js"
 ARENAS_JS = build.ROOT / "static" / "zone-arenas.js"
+OWNER_JS = build.ROOT / "static" / "zone-owner.js"
+UPLOADS_JS = build.ROOT / "static" / "uploads.js"
+# The owner writes of zone-link 0.4.0 the owner editors ask for (site-service docs/api.md, "Owner writes").
+OWNER_OPS = {"arena_content", "set_arena_settings", "set_arena_map", "add_arena_file", "remove_arena_file",
+             "set_arena_pack"}
 API = {
     ("POST", "/api/me/link-codes"), ("GET", "/api/me/zones"), ("DELETE", "/api/me/zones/{}"),
     ("POST", "/api/me/zones/{}/ops"), ("DELETE", "/api/me/bindings/{}"),
@@ -103,13 +108,27 @@ class ZonesPage(unittest.TestCase):
         self.assertEqual(asked, ARENA_OPS)
         self.assertTrue((self.out / "static/zone-arenas.js").is_file())
 
+    def test_the_owner_editors_ask_only_the_owner_writes_and_upload_through_uploads_js(self):
+        js = OWNER_JS.read_text()
+        self.assertNotRegex(js, r'[`"]/api/', "it asks through zones.js, and uploads through uploads.js")
+        # Every op name it holds: those it asks for, and those it hands to sendFile.
+        asked = set(re.findall(r'"((?:[a-z]+_)?arena_[a-z_]+)"', js))
+        self.assertEqual(asked, OWNER_OPS)
+        self.assertTrue((self.out / "static/zone-owner.js").is_file())
+        self.assertTrue((self.out / "static/uploads.js").is_file())
+
+    def test_uploads_js_calls_only_the_upload_endpoints(self):
+        js = UPLOADS_JS.read_text()
+        used = {re.sub(r"\$\{[^}]+\}", "{}", m) for m in re.findall(r'[`"](/api/[^`"?]*)', js)}
+        self.assertEqual(used, {"/api/me/uploads"})
+
     def test_zone_text_is_never_markup(self):
-        for js in (ZONES_JS, FEATURES_JS, ARENAS_JS):
+        for js in (ZONES_JS, FEATURES_JS, ARENAS_JS, OWNER_JS, UPLOADS_JS):
             self.assertNotRegex(js.read_text(), r"innerHTML|outerHTML|insertAdjacentHTML|document\.write", js.name)
 
     def test_copy_is_plain(self):
         self.assertNotIn("!", re.sub(r"<[^>]+>", " ", self.text).replace("<!doctype", ""))
-        for path in (ZONES_JS, FEATURES_JS, ARENAS_JS):
+        for path in (ZONES_JS, FEATURES_JS, ARENAS_JS, OWNER_JS, UPLOADS_JS):
             js = path.read_text()
             for s in re.findall(r'"([A-Z][^"]{12,})"', js) + re.findall(r"`([A-Z][^`]{12,})`", js):
                 self.assertNotIn("!", s, s)
