@@ -59,6 +59,25 @@ and the off-screen warning). The help's ranges come from the client API spec: th
 `test_designer_runtime.py` run designer packs in `oss-pack run` and check what they draw, play
 and print.
 
+## Owner editors
+
+On My zones' Owned arenas tab, an open arena you own has **Change <arena>**: `static/zone-owner.js`
+reads it with `arena_content` and shows the editors the zone allows (zone_info's
+`arenas.owner_writes`, spec zone-link 0.4.0 "Owner writes"):
+
+- **Settings:** a box for each setting the zone's operator lists, checked as it is typed against
+  its type; an empty box takes the arena's own value away (`set_arena_settings`).
+- **Map:** a `.lvl` file, or one published from the map editor (`set_arena_map`). A map sent while
+  players are in the arena is pending until it is empty, and the page says so.
+- **Level files:** the arena's own `.lvz` files, with the zone's count and size limits; add or
+  remove (`add_arena_file`, `remove_arena_file`).
+- **Graphics:** one looks-only pack of art and sounds, no scripts (`set_arena_pack`).
+
+A file goes to the site first (`static/uploads.js`), and the zone fetches it by its address and
+hash. Every refusal, the zone's and the site's (its limits and a full store included), has a plain
+sentence. A zone that allows no owner writes gets a short note in place of the editors. Tests:
+`node --test tests/zones/`, against a stubbed site service and zone.
+
 ## The map editor
 
 `/create/map/` makes or changes a SubSpace map (`.lvl`) in the browser: open a file (or drop it on
@@ -66,7 +85,9 @@ the map), draw with the DCME-style tools (pencil, line, curve, spray, shapes, fi
 selections with copy, paste, flip and turn, mirroring), start from a random arena, and Download.
 Wall auto-tiling (fitting ends, bars and corners from a wall set) is not on this page yet: it needs a
 tileset's wall layout and comes with the tile editor.
-Nothing is uploaded. A map's own tileset and eLVL data are kept byte for byte. The code in
+Nothing is uploaded unless you choose Publish to my arena: that sends the map to the site service
+(`static/uploads.js`, `POST /api/me/uploads?kind=map`), for an owner to put in their arena from My
+zones. A map's own tileset and eLVL data are kept byte for byte. The code in
 `static/map/` comes from the Foundation zone's map editor, as plain ES modules: `lvl.js` (read, write,
 draw), `tiles.js` (BMP tilesets, splitting a `.lvl`), `elvl.js` (eLVL regions), `autotile.js` and
 `lvlgen.js` (random arenas), `drawtools.js` (the tools), `dialogs.js`, `names.js` and `page.js` (the

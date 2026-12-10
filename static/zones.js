@@ -361,7 +361,7 @@ export function mount(doc = document, env = {}) {
     if (tab === "owned") {
       if (!owned) { say(vstate, "This zone does not let players ask for arenas through the site."); return; }
       if (!info.ok) { say(vstate, zoneMessage(info)); return; }
-      await showArenas(z, body, { doc, el, say, ask, zoneMessage, left, vstate, info });
+      await showArenas(z, body, { doc, el, say, ask, zoneMessage, left, vstate, info, fetchImpl });
     } else if (tab === "features") {
       await showFeatures(z, body, { doc, el, say, ask, call, fetchImpl, common, zoneMessage, left, vstate, open: { add, update } });
     } else {

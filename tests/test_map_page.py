@@ -67,6 +67,13 @@ class MapPage(unittest.TestCase):
             used |= set(re.findall(r'\$\("([A-Za-z]+)"\)', (root / "static" / "map" / f).read_text("utf-8")))
         self.assertEqual(sorted(used - ids), [])
 
+    def test_publish_uploads_through_uploads_js_only(self):
+        root = Path(build.ROOT)
+        js = (root / "static" / "map" / "page.js").read_text("utf-8")
+        self.assertIn('import { upload, uploadWords, SITE_MAX } from "../uploads.js"', js)
+        self.assertNotRegex(js, r'[`"]/api/', "the endpoint is uploads.js's")
+        self.assertIn('id="publish"', (root / "templates" / "map.html").read_text("utf-8"))
+
     def test_no_third_party_tileset_in_the_repo(self):
         root = Path(build.ROOT)
         for f in (root / "static").rglob("*"):
