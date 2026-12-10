@@ -15,7 +15,14 @@ export class El {
   get lastChild() { return this.children.at(-1) || null; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
-  append(...cs) { for (const c of cs) this.children.push(typeof c === "string" ? Object.assign(new El("#text", this.doc), { _text: c }) : c); }
+  append(...cs) {
+    for (const c of cs) {
+      const e = typeof c === "string" ? Object.assign(new El("#text", this.doc), { _text: c }) : c;
+      e.parent = this;
+      this.children.push(e);
+    }
+  }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
   replaceChildren(...cs) { this.children = []; this._text = ""; this.append(...cs); }
   addEventListener(ev, f) { (this.listeners[ev] ||= []).push(f); }
   async fire(ev, e = {}) { for (const f of this.listeners[ev] || []) await f({ preventDefault() {}, ...e }); }

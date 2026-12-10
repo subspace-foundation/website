@@ -1,0 +1,479 @@
+/* My zones → a zone's Owned arenas tab (/zones/#zone=<id>&tab=owned): ask the zone for an arena of
+   your own, follow your arenas, and, for the zone's staff, decide requests and look after owned
+   arenas. The zone's public arena log is shown too.
+
+   zones.js calls showArenas() for that view, for a zone whose link allows arenas (spec zone-link
+   0.3.0, "Arena ownership"). Every call is an op the site relays (site-service docs/api.md,
+   "Arenas"): request_arena, list_my_arenas, arena_status, arena_log, and the staff ops. The zone
+   decides each one, staff included: the page cannot know who the zone's staff are, so it offers the
+   staff tools to anyone and says so plainly when the zone refuses.
+   Text from a zone (arena and player names, pitches, reasons) is only ever set as textContent. */
+
+/* ------------------------------------------------------------ pure parts */
+
+/** The longest pitch or reason, in characters (spec "Arguments of the arena ops"). */
+export const TEXT_MAX = 120;
+/** The most events the page reads of a zone's log (200 an answer). */
+export const LOG_MAX = 2000;
+/** The most waiting requests whose pitch the staff queue asks for. */
+export const QUEUE_PITCHES = 20;
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** What is wrong with an arena name someone typed (spec "Names"), or "" when it may be asked for.
+    The zone checks again, and also whether it is reserved or taken. */
+export function nameProblem(raw) {
+  const s = String(raw ?? "").trim().toLowerCase();
+  if (!s) return "Give the arena a name.";
+  if (s.length > 15) return `At most 15 characters; this is ${s.length}.`;
+  if (!/^[a-z0-9-]+$/.test(s)) return "Only letters a to z, digits and -.";
+  if (!/^[a-z]/.test(s)) return "Start with a letter.";
+  if (/[0-9]$/.test(s)) return "Don't end with a digit: the zone would group it with other arenas of the same name.";
+  if (s.endsWith("-")) return "Don't end with -.";
+  if (s.includes("--")) return "No two - in a row.";
+  return "";
+}
+
+/** What is wrong with a pitch or a reason, or "" when it is fine. */
+export function textProblem(raw, what = "This") {
+  const s = String(raw ?? "").trim();
+  if (!s) return `${what} can't be empty.`;
+  if ([...s].length > TEXT_MAX) return `At most ${TEXT_MAX} characters; this is ${[...s].length}.`;
+  if (CONTROL.test(s)) return "Use one line, with no special characters.";
+  return "";
+}
+
+/** The zone's policy (zone_info's `arenas`) in sentences for players; [] when it sent none. */
+export function policyLines(p) {
+  if (!p || typeof p !== "object") return [];
+  const n = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+  const perPlayer = n(p.per_player), perDay = n(p.per_day), after = n(p.archive_after_days);
+  if (perPlayer === 0 || perDay === 0) return ["This zone is not taking arena requests now."];
+  const out = [p.mode === "auto"
+    ? "A request that passes the zone's checks opens at once."
+    : "The zone's staff look at each request before the arena opens."];
+  if (perPlayer !== null) out.push(`Each player may own ${plural(perPlayer, "arena")} here.`);
+  if (perDay !== null) out.push(`The zone takes up to ${plural(perDay, "request")} a day, from all players together.`);
+  if (after) out.push(`An arena no one enters for ${plural(after, "day")} is put away. Its owner can bring it back.`);
+  return out;
+}
+
+/** Whether the policy lets anyone ask now. */
+export const takesRequests = (p) => !!p && p.per_player !== 0 && p.per_day !== 0;
+
+const STATE_WORDS = {
+  requested: "Waiting for staff",
+  active: "Open",
+  declined: "Declined",
+  suspended: "Suspended",
+  archived: "Put away",
+};
+/** A record's state in words. */
+export const stateWords = (state) => STATE_WORDS[state] || "Unknown";
+
+/** One log event as a sentence: "rhea declined duel-pit: Too vague." */
+export function eventWords(e) {
+  const who = e.by || "The zone";
+  const why = e.reason ? `: ${e.reason}` : "";
+  switch (e.kind) {
+    case "requested": return `${e.by || e.owner} asked for ${e.arena}`;
+    case "approved": return e.by ? `${e.by} approved ${e.arena}` : `${e.arena} was approved`;
+    case "declined": return `${who} declined ${e.arena}${why}`;
+    case "created": return `${e.arena} opened, owned by ${e.owner}`;
+    case "suspended": return `${who} suspended ${e.arena}${why}`;
+    case "archived": return e.by ? `${e.by} put away ${e.arena}` : `${e.arena} was put away: no one had entered it for a while`;
+    case "revived": return `${who} brought back ${e.arena}`;
+    case "transferred": return `${who} gave ${e.arena} to ${e.owner}`;
+    default: return `${e.arena} changed`;
+  }
+}
+
+/** "9 December 2026, 14:05 UTC". */
+export function whenWords(unix) {
+  if (!Number.isFinite(unix)) return "";
+  const d = new Date(unix * 1000);
+  const months = ["January", "February", "March", "April", "May", "June", "July", "August",
+    "September", "October", "November", "December"];
+  const hh = String(d.getUTCHours()).padStart(2, "0"), mm = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${hh}:${mm} UTC`;
+}
+
+const KIND_STATE = {
+  requested: "requested", approved: "active", created: "active", revived: "active",
+  declined: "declined", suspended: "suspended", archived: "archived",
+};
+
+/** Each owned arena as the log leaves it: [{ name, owner, state, reason, at }], by name. An arena
+    whose first event here is a transfer has state "" (the log read does not say). */
+export function arenasFromLog(events) {
+  const m = new Map();
+  for (const e of Array.isArray(events) ? events : []) {
+    if (!e || typeof e.arena !== "string") continue;
+    const cur = m.get(e.arena) || { name: e.arena, owner: e.owner, state: "", reason: null, at: e.at };
+    cur.owner = e.owner;
+    cur.at = e.at;
+    if (KIND_STATE[e.kind]) {
+      cur.state = KIND_STATE[e.kind];
+      cur.reason = e.kind === "declined" || e.kind === "suspended" ? e.reason || null : null;
+    }
+    m.set(e.arena, cur);
+  }
+  return [...m.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/** What a staff member may do to an arena in `state` (spec "States"), in the order shown. */
+export function staffActions(state) {
+  switch (state) {
+    case "requested": return ["approve", "decline"];
+    case "active": return ["suspend", "archive", "transfer"];
+    case "suspended": return ["revive", "transfer"];
+    case "archived": return ["revive", "suspend", "transfer"];
+    default: return [];
+  }
+}
+
+/** Each action: its button, the op, and what it asks for. */
+export const ACTIONS = Object.freeze({
+  approve: { words: "Approve", op: "approve_arena" },
+  decline: { words: "Decline", op: "decline_arena", needs: "reason", prompt: "Why, in one line. Everyone can read it in the log." },
+  suspend: { words: "Suspend", op: "suspend_arena", needs: "reason", prompt: "Why, in one line. Everyone can read it in the log." },
+  archive: { words: "Put away", op: "archive_arena" },
+  revive: { words: "Bring back", op: "revive_arena" },
+  transfer: { words: "Give to another player", op: "transfer_arena", needs: "to", prompt: "The player's name, as the zone knows it." },
+});
+
+/** What the result of an arena action says: "duel-pit is open." */
+export function doneWords(action, rec, name) {
+  const n = (rec && rec.name) || name;
+  switch (action) {
+    case "approve": return `${n} is approved and open.`;
+    case "decline": return `${n} was declined.`;
+    case "suspend": return `${n} is suspended.`;
+    case "archive": return `${n} is put away.`;
+    case "revive": return `${n} is open again.`;
+    case "transfer": return `${n} now belongs to ${(rec && rec.owner) || "the other player"}.`;
+    default: return "Done.";
+  }
+}
+
+/** The sentence for a refused arena op: the zone's arena refusals in plain words, the rest as
+    `zoneMessage` says them. */
+export function refusalWords(r, zoneMessage) {
+  const zcode = r && r.error && r.error.code === "zone_error" && r.data && r.data.error ? r.data.error.zone_code : "";
+  const detail = (r && r.data && r.data.error && r.data.error.detail) || {};
+  switch (zcode) {
+    case "name_refused": return "That name can't be used here: it is reserved, or looks too much like a reserved name.";
+    case "name_taken": return "That name is taken, or looks too much like an arena that has it.";
+    case "limit_reached":
+      return detail.limit === "per_day"
+        ? "The zone has had as many arena requests today as it takes. Try again tomorrow."
+        : "You own as many arenas here as the zone allows.";
+    case "forbidden": return "Only the zone's staff can do this.";
+    case "wrong_state": return "The arena is no longer in a state for that. The lists here have been brought up to date.";
+    case "unknown_player": return "The zone knows no player of that name. They have to have logged in to the zone.";
+    case "occupied": return "Players are in the arena now. Try again when it is empty.";
+    case "scope_denied": return "This zone does not take arena requests through the site.";
+    case "not_found": return "The zone has no such arena.";
+    case "bad_request": return "The zone did not accept that. Check the name, pitch and template.";
+    default: return zoneMessage(r);
+  }
+}
+
+/* -------------------------------------------------------------- the tab */
+
+/** Fills `body` with the tab. `ctx` comes from zones.js: { doc, el, say, ask, zoneMessage, left,
+    vstate, info } (info: zone_info's answer). */
+export async function showArenas(z, body, ctx) {
+  const { el, say, ask, zoneMessage, left, vstate, info } = ctx;
+  const policy = info && info.ok && info.data && info.data.ok ? info.data.ok.arenas : null;
+  const zid = z.zone_id;
+  let uid = 0;
+  const id = (p) => `${p}-${++uid}`;
+  const refused = (r) => refusalWords(r, zoneMessage);
+  const status = (role = "status") => {
+    const p = el("p", "formmsg");
+    p.setAttribute("role", role);
+    return p;
+  };
+  const section = (title) => {
+    const s = el("section", "set-sec");
+    const h = el("h2", "h2", title);
+    h.id = id("ar-h");
+    s.setAttribute("aria-labelledby", h.id);
+    s.append(h);
+    return s;
+  };
+  const field = (label, input, hintText) => {
+    const wrap = el("div", "field");
+    input.id = id("ar-f");
+    const l = el("label", "", label);
+    l.setAttribute("for", input.id);
+    const hint = el("p", "hint ar-hint", hintText || "");
+    hint.id = id("ar-hint");
+    input.setAttribute("aria-describedby", hint.id);
+    wrap.append(l, input, hint);
+    return { wrap, hint };
+  };
+  const input = (cls = "input") => {
+    const i = el("input", cls);
+    i.type = "text";
+    i.setAttribute("autocomplete", "off");
+    return i;
+  };
+  const button = (words, cls = "btn btn-secondary btn-sm") => {
+    const b = el("button", cls, words);
+    b.type = "button";
+    return b;
+  };
+
+  say(vstate, "");
+  const lead = el("p", "hint ar-lead", "Players here can ask for an arena of their own. The arena log below is public: names, pitches and staff decisions are shown to everyone.");
+  body.append(lead);
+
+  // --- start an arena
+  const start = section("Start an arena");
+  const lines = policyLines(policy);
+  if (lines.length) {
+    const ul = el("ul", "ar-policy");
+    for (const t of lines) ul.append(el("li", "", t));
+    start.append(ul);
+  }
+  const form = el("form", "ar-form");
+  form.setAttribute("novalidate", "");
+  const nameIn = input("input ar-name");
+  nameIn.setAttribute("maxlength", "15");
+  nameIn.setAttribute("spellcheck", "false");
+  const name = field("Name", nameIn, "Up to 15 letters, digits and -. Start with a letter and don't end with a digit.");
+  const pitchIn = input();
+  pitchIn.setAttribute("maxlength", String(TEXT_MAX));
+  const pitch = field("What it is for, in one line", pitchIn, `Up to ${TEXT_MAX} characters. Everyone can read it.`);
+  form.append(name.wrap, pitch.wrap);
+  const templates = policy && Array.isArray(policy.templates) ? policy.templates.filter((t) => typeof t === "string") : [];
+  let tplSel = null;
+  if (templates.length > 1) {
+    tplSel = el("select", "input");
+    for (const t of templates) {
+      const o = el("option", "", t);
+      o.value = t;
+      tplSel.append(o);
+    }
+    tplSel.value = templates[0];
+    form.append(field("Start from", tplSel, "The zone copies this arena setup to make yours.").wrap);
+  }
+  const go = button(policy && policy.mode === "auto" ? "Start this arena" : "Ask for this arena", "btn btn-primary");
+  go.type = "submit";
+  const acts = el("div", "acts");
+  acts.append(go);
+  const startMsg = status("alert");
+  form.append(acts, startMsg);
+  if (!takesRequests(policy) && policy) go.disabled = true;
+  start.append(form);
+  body.append(start);
+
+  const check = () => {
+    const nameP = nameIn.value.trim() ? nameProblem(nameIn.value) : "";
+    name.hint.textContent = nameP || "Up to 15 letters, digits and -. Start with a letter and don't end with a digit.";
+    name.hint.dataset.kind = nameP ? "err" : "";
+    nameIn.setAttribute("aria-invalid", nameP ? "true" : "false");
+    const left = TEXT_MAX - [...pitchIn.value.trim()].length;
+    const pitchP = pitchIn.value.trim() ? textProblem(pitchIn.value, "The pitch") : "";
+    pitch.hint.textContent = pitchP || (pitchIn.value.trim() ? `${plural(left, "character")} left. Everyone can read it.` : `Up to ${TEXT_MAX} characters. Everyone can read it.`);
+    pitch.hint.dataset.kind = pitchP ? "err" : "";
+    pitchIn.setAttribute("aria-invalid", pitchP ? "true" : "false");
+  };
+  nameIn.addEventListener("input", check);
+  pitchIn.addEventListener("input", check);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const problem = nameProblem(nameIn.value) || textProblem(pitchIn.value, "The pitch");
+    if (problem) { check(); say(startMsg, problem); return; }
+    const args = { name: nameIn.value.trim().toLowerCase(), pitch: pitchIn.value.trim() };
+    if (tplSel && tplSel.value !== templates[0]) args.template = tplSel.value;
+    go.disabled = true;
+    say(startMsg, "Asking the zone…", "info");
+    const r = await ask(zid, "request_arena", args);
+    go.disabled = false;
+    if (!r || left()) return;
+    if (!r.ok) { say(startMsg, refused(r)); return; }
+    const rec = r.data && r.data.ok ? r.data.ok.arena : null;
+    say(startMsg, rec && rec.state === "active"
+      ? `${rec.name} is open. In the zone, type ?go ${rec.name} to fly there.`
+      : `Asked for ${args.name}. The zone's staff will look at it; this page shows their answer.`, "ok");
+    nameIn.value = "";
+    pitchIn.value = "";
+    check();
+    await refresh();
+  });
+
+  // --- my arenas
+  const mine = section("Your arenas");
+  const mineBody = el("div");
+  const mineMsg = status("alert");
+  mine.append(mineBody, mineMsg);
+  body.append(mine);
+
+  // --- staff
+  const staff = section("For the zone's staff");
+  staff.append(el("p", "hint", "Deciding requests and looking after owned arenas. The zone checks its staff list on each action; for anyone else it refuses."));
+  const queueH = el("h3", "h3", "Waiting for a decision");
+  const queueBody = el("div");
+  const allH = el("h3", "h3", "Owned arenas");
+  const allBody = el("div");
+  const staffMsg = status("alert");
+  staff.append(staffMsg, queueH, queueBody, allH, allBody);
+  body.append(staff);
+
+  // --- log
+  const logSec = section("Arena log");
+  const logBody = el("div");
+  logSec.append(logBody);
+  body.append(logSec);
+
+  /** One action, with its reason or player name asked for in place; `then` refreshes. */
+  function actionButton(action, arena, msg, row) {
+    const a = ACTIONS[action];
+    const b = button(a.words);
+    b.setAttribute("aria-label", `${a.words}: ${arena}`);
+    b.addEventListener("click", async () => {
+      if (!a.needs) { await act(action, arena, {}, msg, b); return; }
+      if (row.querySelector(".ar-ask")) return;
+      // A form, so Enter in the field sends it; its buttons are plain buttons, so a click sends once.
+      const box = el("form", "ar-ask");
+      box.setAttribute("novalidate", "");
+      const i = input();
+      if (a.needs === "reason") i.setAttribute("maxlength", String(TEXT_MAX));
+      const f = field(a.prompt, i, "");
+      const ok = button(`${a.words} ${arena}`, "btn btn-primary btn-sm");
+      const cancel = button("Cancel", "btn btn-text btn-sm");
+      const row2 = el("div", "acts");
+      row2.append(ok, cancel);
+      box.append(f.wrap, row2);
+      row.append(box);
+      i.focus?.();
+      cancel.addEventListener("click", () => { box.remove(); b.focus?.(); });
+      const send = async () => {
+        const v = i.value.trim();
+        const p = a.needs === "reason" ? textProblem(v, "The reason") : (v ? "" : "Give the player's name.");
+        if (p) { f.hint.textContent = p; f.hint.dataset.kind = "err"; i.setAttribute("aria-invalid", "true"); return; }
+        await act(action, arena, { [a.needs]: v }, msg, ok);
+      };
+      ok.addEventListener("click", send);
+      box.addEventListener("submit", (e) => { e.preventDefault(); send(); });
+    });
+    return b;
+  }
+
+  async function act(action, arena, extra, msg, b) {
+    b.disabled = true;
+    say(msg, "Asking the zone…", "info");
+    const r = await ask(zid, ACTIONS[action].op, { name: arena, ...extra });
+    b.disabled = false;
+    if (!r || left()) return;
+    if (!r.ok) {
+      say(msg, refused(r));
+      const zc = r.data && r.data.error ? r.data.error.zone_code : "";
+      if (zc === "wrong_state") await refresh();
+      return;
+    }
+    await refresh();
+    say(msg, doneWords(action, r.data && r.data.ok && r.data.ok.arena, arena), "ok");
+  }
+
+  function recordRows(list, withActions, msg) {
+    const table = el("table", "mz-table ar-table");
+    const thead = el("thead");
+    const tr = el("tr");
+    ["Arena", "Owner", "State", "About"].forEach((t) => tr.append(el("th", "", t)));
+    if (withActions) {
+      const th = el("th", "", "");
+      th.append(el("span", "sr-only", "Actions"));
+      tr.append(th);
+    }
+    thead.append(tr);
+    const tbody = el("tbody");
+    for (const rec of list) {
+      const r = el("tr");
+      const about = el("td", "ar-about");
+      if (rec.pitch) about.append(el("span", "ar-pitch", rec.pitch));
+      if (rec.reason) about.append(el("span", "ar-reason", `Reason: ${rec.reason}`));
+      r.append(el("td", "ar-arena", rec.name), el("td", "ar-owner", rec.owner), el("td", "", rec.state ? stateWords(rec.state) : "Not known yet"), about);
+      if (withActions) {
+        const cell = el("td", "ar-acts");
+        for (const a of withActions(rec)) cell.append(actionButton(a, rec.name, msg, cell));
+        r.append(cell);
+      }
+      tbody.append(r);
+    }
+    table.append(thead, tbody);
+    return table;
+  }
+
+  async function readLog() {
+    const events = [];
+    let after = 0;
+    while (events.length < LOG_MAX) {
+      const r = await ask(zid, "arena_log", { after });
+      if (!r) return null;
+      if (!r.ok) return r;
+      const page = (r.data && r.data.ok && Array.isArray(r.data.ok.events)) ? r.data.ok.events : [];
+      events.push(...page);
+      if (page.length < 200) break;
+      after = page[page.length - 1].seq;
+    }
+    return { ok: true, events };
+  }
+
+  async function refresh() {
+    const my = await ask(zid, "list_my_arenas");
+    if (!my || left()) return;
+    if (!my.ok) {
+      mineBody.replaceChildren(el("p", "formmsg", refused(my)));
+    } else {
+      const list = (my.data && my.data.ok && my.data.ok.arenas) || [];
+      mineBody.replaceChildren(list.length
+        ? recordRows(list, (rec) => (rec.state === "archived" ? ["revive"] : []), mineMsg)
+        : el("p", "hint", "You own no arenas here yet."));
+    }
+
+    const log = await readLog();
+    if (!log || left()) return;
+    if (!log.ok) {
+      const t = refused(log);
+      logBody.replaceChildren(el("p", "formmsg", t));
+      queueBody.replaceChildren(el("p", "formmsg", t));
+      allBody.replaceChildren();
+      return;
+    }
+    const events = log.events;
+    const recs = arenasFromLog(events);
+    const waiting = recs.filter((r) => r.state === "requested");
+    // The log has no pitches: ask for each waiting request's record (the first few).
+    for (const w of waiting.slice(0, QUEUE_PITCHES)) {
+      const s = await ask(zid, "arena_status", { name: w.name });
+      if (left()) return;
+      const rec = s && s.ok && s.data && s.data.ok ? s.data.ok.arena : null;
+      if (rec && typeof rec.pitch === "string") w.pitch = rec.pitch;
+    }
+    queueBody.replaceChildren(waiting.length
+      ? recordRows(waiting, (rec) => staffActions(rec.state), staffMsg)
+      : el("p", "hint", "No requests are waiting."));
+    const rest = recs.filter((r) => r.state && r.state !== "requested" && r.state !== "declined");
+    allBody.replaceChildren(rest.length
+      ? recordRows(rest, (rec) => staffActions(rec.state), staffMsg)
+      : el("p", "hint", "No owned arenas yet."));
+
+    if (!events.length) { logBody.replaceChildren(el("p", "hint", "Nothing has happened yet.")); return; }
+    const ol = el("ol", "ar-log");
+    ol.setAttribute("reversed", "");
+    for (const e of events.slice().reverse()) {
+      const li = el("li", "ar-event");
+      li.append(el("span", "ar-when", whenWords(e.at)), el("span", "ar-what", eventWords(e)));
+      ol.append(li);
+    }
+    logBody.replaceChildren(ol);
+  }
+
+  check();
+  await refresh();
+}

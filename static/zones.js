@@ -10,10 +10,13 @@
 import { api, messageFor, forgetPilot, dateWords, PATHS } from "./account.js";
 import { decodeLvl, drawLvl } from "./lvl-view.js";
 import { showFeatures } from "./zone-features.js";
+import { showArenas } from "./zone-arenas.js";
 
 export const ZONES_PATH = "/zones/";
 /** How long a code works, in minutes (site-service CODE_SECONDS). */
 export const CODE_MINUTES = 10;
+/** The public page of a zone's owned arenas and arena log. */
+export const ARENAS_PATH = "/arenas/";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -21,7 +24,8 @@ export const CODE_MINUTES = 10;
 const FEATURE_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 
 /** The view a hash names: "#zone=z1&arena=pub" → { zone: "z1", arena: "pub", tab: "" };
-    "#zone=z1&tab=features" → the zone's Features tab; "&add=<feature id>" (or "&update=") on it
+    "#zone=z1&tab=features" → the zone's Features tab ("&tab=owned": its Owned arenas tab);
+    "&add=<feature id>" (or "&update=") on the Features tab
     opens that feature's Add (or Update) at once, as the Add to my zone button on a feature's page
     asks. */
 export function parseRoute(hash) {
@@ -31,8 +35,8 @@ export function parseRoute(hash) {
   const zone = /^[A-Za-z0-9_-]{1,64}$/.test(p.get("zone") || "") ? p.get("zone") : "";
   const arena = p.get("arena") || "";
   const a = zone && /^[A-Za-z0-9]{1,15}$/.test(arena) ? arena.toLowerCase() : "";
-  const tab = zone && !a && p.get("tab") === "features" ? "features" : "";
-  const fid = (k) => (tab && FEATURE_ID.test(p.get(k) || "") ? p.get(k) : "");
+  const tab = zone && !a && ["features", "owned"].includes(p.get("tab")) ? p.get("tab") : "";
+  const fid = (k) => (tab === "features" && FEATURE_ID.test(p.get(k) || "") ? p.get(k) : "");
   const add = fid("add");
   return { ...none, zone, arena: a, tab, add, update: add ? "" : fid("update") };
 }
@@ -46,7 +50,7 @@ export function routeHash({ zone = "", arena = "", tab = "", add = "", update = 
     p.set("tab", tab);
     if (add) p.set("add", add);
     else if (update) p.set("update", update);
-  }
+  } else if (tab === "owned") p.set("tab", tab);
   return `#${p}`;
 }
 
@@ -276,6 +280,11 @@ export function mount(doc = document, env = {}) {
     const open = el("a", "btn btn-secondary btn-sm", "Open");
     open.href = routeHash({ zone: z.zone_id });
     acts.append(open);
+    if (Array.isArray(z.scopes) && z.scopes.includes("arenas")) {
+      const pub = el("a", "btn btn-text btn-sm", "Public arena page");
+      pub.href = `${ARENAS_PATH}#${new URLSearchParams({ zone: z.zone_id })}`;
+      acts.append(pub);
+    }
     const msg = el("p", "formmsg");
     msg.setAttribute("role", "alert");
     if (z.owner) {
@@ -345,19 +354,27 @@ export function mount(doc = document, env = {}) {
     if (name) zoneNames.set(zone, name);
     title(name);
     if (arena) { await showArena(z, arena, body, vstate, left); return; }
-    body.append(tabs(z.zone_id, tab));
-    if (tab === "features") {
+    const scopes = info.ok && info.data.ok && Array.isArray(info.data.ok.scopes) ? info.data.ok.scopes : z.scopes || [];
+    const owned = scopes.includes("arenas");
+    body.append(tabs(z.zone_id, tab, owned));
+    if (tab === "owned") {
+      if (!owned) { say(vstate, "This zone does not let players ask for arenas through the site."); return; }
+      if (!info.ok) { say(vstate, zoneMessage(info)); return; }
+      await showArenas(z, body, { doc, el, say, ask, zoneMessage, left, vstate, info });
+    } else if (tab === "features") {
       await showFeatures(z, body, { doc, el, say, ask, call, fetchImpl, common, zoneMessage, left, vstate, open: { add, update } });
     } else {
       await showZone(z, info, body, vstate, left);
     }
   }
 
-  /** The zone's two views: its arenas and its features. */
-  function tabs(zoneId, tab) {
+  /** The zone's views: its arenas, its features, and (when it allows them) owned arenas. */
+  function tabs(zoneId, tab, owned) {
     const nav = el("nav", "mz-tabs");
     nav.setAttribute("aria-label", "This zone");
-    for (const [t, words] of [["", "Arenas"], ["features", "Features"]]) {
+    const views = [["", "Arenas"], ["features", "Features"]];
+    if (owned) views.push(["owned", "Owned arenas"]);
+    for (const [t, words] of views) {
       const a = el("a", "mz-tab", words);
       a.href = routeHash({ zone: zoneId, tab: t });
       if (t === tab) a.setAttribute("aria-current", "page");

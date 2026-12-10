@@ -124,6 +124,22 @@ Older versions listed in `sources.toml` give their settings to `features.json` (
 Configure uses the installed version's own settings and Update marks what is new, changed, renamed
 or removed since it.
 
+A zone that lets players own arenas (zone-link 0.3.0, scope `arenas`) has an Owned arenas tab
+(`#zone=<id>&tab=owned`, code in `static/zone-arenas.js`): the zone's policy in sentences, a form
+to ask for an arena (name rules checked as they are typed; the zone checks again, and whether the
+name is reserved or taken), the player's own arenas (Bring back for one that was put away), the
+zone's public arena log, and staff tools: the requests waiting (their pitches from `arena_status`),
+approve, decline with a public reason, and suspend, put away, give to another player and bring back
+on each owned arena. The page cannot know who the zone's staff are, so it offers the tools to anyone
+and says "Only the zone's staff can do this" when the zone refuses. Every action is an op the site
+service relays.
+
+`/arenas/#zone=<id>` (`templates/account/arenas.html`, `static/arenas.js`) is public: a linked
+zone's open owned arenas and its arena log, newest first, from the site service's
+`GET /api/zones/<id>/arenas` and `/arena-log`, with a link to the zone's Owned arenas tab. My zones
+links each zone that allows arenas to it. Tests: `tests/zones/arenas.test.mjs` and
+`tests/test_arenas_page.py`.
+
 ## The Download page
 
 `/download/` links each program's files on GitHub's `releases/latest/download/<name>`, whose names

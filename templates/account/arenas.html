@@ -1,0 +1,27 @@
+<link rel="stylesheet" href="/static/zones.css">
+<div class="wrap acct mz ar-public" data-arenas>
+  <header class="acct-head">
+    <h1 class="h1">Arenas</h1>
+    $nojs
+    <p class="lead" id="ar-zone"></p>
+    <p class="acct-state acct-live" id="ar-state" role="status"></p>
+  </header>
+
+  <div class="acct-live" id="ar-view" hidden>
+    <p class="hint">Players in this zone can own an arena. This page shows the arenas that are open now and the zone's public log of requests and decisions.</p>
+    <div class="acts"><a class="btn btn-primary" id="ar-start" href="/zones/">Start an arena here</a></div>
+
+    <section class="set-sec" aria-labelledby="ar-open-h">
+      <div class="sec-head"><h2 class="h2" id="ar-open-h">Open arenas</h2></div>
+      <p class="formmsg" id="ar-open-msg" role="status"></p>
+      <div id="ar-open"></div>
+    </section>
+
+    <section class="set-sec" aria-labelledby="ar-log-h">
+      <div class="sec-head"><h2 class="h2" id="ar-log-h">Arena log</h2></div>
+      <p class="formmsg" id="ar-log-msg" role="status"></p>
+      <ol class="ar-log" id="ar-log" reversed></ol>
+      <div class="acts"><button class="btn btn-secondary btn-sm" type="button" id="ar-more" hidden>Show later events</button></div>
+    </section>
+  </div>
+</div>

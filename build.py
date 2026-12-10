@@ -1937,6 +1937,8 @@ ACCOUNT_PAGES = (
     ("sign-in/pass", "pass.html", "Fly with your account"),
     ("settings", "settings.html", "Account"),
     ("zones", "zones.html", "My zones"),
+    # Public (no sign-in): a linked zone's owned arenas and arena log, from /api/zones/<id>/.
+    ("arenas", "arenas.html", "Arenas"),
 )
 # What an account page says when scripts are off (or its module failed to load): the forms talk
 # to the account service from the browser, so without a script there is nothing they can do.
