@@ -339,7 +339,7 @@ test("My zones links a zone that allows arenas to its public arena page", async 
   mount(doc, { fetch, location: { hash: "" }, window: {} });
   await settle(6);
   const link = root.querySelector("#zones-list").all().find((e) => e._text === "Public arena page");
-  assert.equal(link.href, `/arenas/#zone=${ZID}`);
+  assert.equal(link.href, `/arenas/?zone=${ZID}`);
 });
 
 /* ------------------------------------------------------------ the public page */
@@ -354,7 +354,7 @@ function publicPage() {
     return e;
   };
   const root = mk("div", "", [
-    mk("p", "ar-zone"), mk("p", "ar-state"),
+    mk("p", "ar-zone"), mk("p", "ar-state"), mk("p", "ar-pick", [], { hidden: true }),
     mk("div", "ar-view", [mk("a", "ar-start"), mk("p", "ar-open-msg"), mk("div", "ar-open"), mk("p", "ar-log-msg"), mk("ol", "ar-log"), mk("button", "ar-more", [], { hidden: true })], { hidden: true }),
   ]);
   root.dataset.arenas = "";
@@ -384,7 +384,7 @@ test("public page: a zone's open arenas and its log, newest first, as text", asy
     [`/api/zones/${ZID}/arena-log?after=200`]: [200, { events: [{ seq: 201, at: 1800000300, arena: "race", kind: "requested", owner: "lyra", by: "lyra", reason: null }] }],
   });
   const { doc, root } = publicPage();
-  mountPublic(doc, { fetch, location: { hash: `#zone=${ZID}` }, window: {} });
+  mountPublic(doc, { fetch, location: { search: `?zone=${ZID}` }, window: {} });
   await settle();
   assert.equal(root.querySelector("#ar-view").hidden, false);
   assert.match(root.querySelector("#ar-open").textContent, /<script>x<\/script>/, "a pitch is text");
@@ -404,15 +404,18 @@ test("public page: a zone's open arenas and its log, newest first, as text", asy
 });
 
 test("public page: no zone, an unknown zone, nothing open, and a rate limit are said plainly", async () => {
-  assert.equal(zoneFrom("#zone=z1"), "z1");
-  assert.equal(zoneFrom("#zone=<b>"), "");
+  assert.equal(zoneFrom("?zone=z1"), "z1");
+  assert.equal(zoneFrom("?zone=<b>"), "");
   const none = publicPage();
-  mountPublic(none.doc, { fetch: publicFetch({}), location: { hash: "" }, window: {} });
+  none.fetch = publicFetch({});
+  mountPublic(none.doc, { fetch: none.fetch, location: { search: "" }, window: {} });
   await settle(3);
-  assert.match(none.root.querySelector("#ar-state").textContent, /needs the zone's id/);
+  assert.equal(none.root.querySelector("#ar-pick").hidden, false, "no zone: a note to pick one in My zones");
+  assert.equal(none.root.querySelector("#ar-view").hidden, true);
+  assert.deepEqual(none.fetch.calls, [], "and nothing is fetched");
 
   const unknown = publicPage();
-  mountPublic(unknown.doc, { fetch: publicFetch({}), location: { hash: "#zone=zffff" }, window: {} });
+  mountPublic(unknown.doc, { fetch: publicFetch({}), location: { search: "?zone=zffff" }, window: {} });
   await settle(3);
   assert.match(unknown.root.querySelector("#ar-state").textContent, /No zone with that id is linked/);
   assert.equal(unknown.root.querySelector("#ar-view").hidden, true);
@@ -421,7 +424,7 @@ test("public page: no zone, an unknown zone, nothing open, and a rate limit are 
   mountPublic(empty.doc, { fetch: publicFetch({
     [`/api/zones/${ZID}/arenas`]: [200, { arenas: [] }],
     [`/api/zones/${ZID}/arena-log?after=0`]: [200, { events: [] }],
-  }), location: { hash: `#zone=${ZID}` }, window: {} });
+  }), location: { search: `?zone=${ZID}` }, window: {} });
   await settle();
   assert.match(empty.root.querySelector("#ar-open-msg").textContent, /No owned arenas are open now/);
   assert.match(empty.root.querySelector("#ar-log-msg").textContent, /Nothing has happened yet/);

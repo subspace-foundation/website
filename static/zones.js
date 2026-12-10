@@ -282,7 +282,7 @@ export function mount(doc = document, env = {}) {
     acts.append(open);
     if (Array.isArray(z.scopes) && z.scopes.includes("arenas")) {
       const pub = el("a", "btn btn-text btn-sm", "Public arena page");
-      pub.href = `${ARENAS_PATH}#${new URLSearchParams({ zone: z.zone_id })}`;
+      pub.href = `${ARENAS_PATH}?${new URLSearchParams({ zone: z.zone_id })}`;
       acts.append(pub);
     }
     const msg = el("p", "formmsg");

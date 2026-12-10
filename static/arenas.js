@@ -1,4 +1,4 @@
-/* The public arena page (/arenas/#zone=<id>): a linked zone's open owned arenas and its public arena
+/* The public arena page (/arenas/?zone=<id>): a linked zone's open owned arenas and its public arena
    log, for anyone, signed in or not. site.js imports this module on the page that has [data-arenas].
 
    It reads two public endpoints of the site service (site-service docs/api.md, "Arenas"):
@@ -9,10 +9,10 @@
 import { api, messageFor, dateWords } from "./account.js";
 import { eventWords, whenWords } from "./zone-arenas.js";
 
-/** The zone id a hash names, or "". */
-export function zoneFrom(hash) {
+/** The zone id the address's query names (`?zone=<id>`), or "". */
+export function zoneFrom(search) {
   let p;
-  try { p = new URLSearchParams(String(hash || "").replace(/^#/, "")); } catch { return ""; }
+  try { p = new URLSearchParams(String(search || "").replace(/^\?/, "")); } catch { return ""; }
   const z = p.get("zone") || "";
   return /^[A-Za-z0-9_-]{1,64}$/.test(z) ? z : "";
 }
@@ -68,16 +68,18 @@ export function mount(doc = document, env = {}) {
 
   async function show() {
     const mine = ++seq;
-    zone = zoneFrom(loc.hash);
+    zone = zoneFrom(loc.search);
     after = 0;
     const state = $("#ar-state");
     const view = $("#ar-view");
     if (!zone) {
       view.hidden = true;
       $("#ar-zone").textContent = "";
-      say(state, "Open this page from a zone's link: it needs the zone's id after #zone=.", "info");
+      say(state, "");
+      $("#ar-pick").hidden = false;
       return;
     }
+    $("#ar-pick").hidden = true;
     $("#ar-zone").textContent = `Zone ${zone}`;
     $("#ar-start").href = `/zones/#${new URLSearchParams({ zone, tab: "owned" })}`;
     say(state, "Loading…", "info");
@@ -113,7 +115,6 @@ export function mount(doc = document, env = {}) {
   }
 
   $("#ar-more").addEventListener("click", () => { more(); });
-  (env.window || globalThis).addEventListener?.("hashchange", () => { show(); });
   root.classList.add("mz-on");
   show();
   return { show };

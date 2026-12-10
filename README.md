@@ -134,7 +134,7 @@ on each owned arena. The page cannot know who the zone's staff are, so it offers
 and says "Only the zone's staff can do this" when the zone refuses. Every action is an op the site
 service relays.
 
-`/arenas/#zone=<id>` (`templates/account/arenas.html`, `static/arenas.js`) is public: a linked
+`/arenas/?zone=<id>` (`templates/account/arenas.html`, `static/arenas.js`) is public: a linked
 zone's open owned arenas and its arena log, newest first, from the site service's
 `GET /api/zones/<id>/arenas` and `/arena-log`, with a link to the zone's Owned arenas tab. My zones
 links each zone that allows arenas to it. Tests: `tests/zones/arenas.test.mjs` and
