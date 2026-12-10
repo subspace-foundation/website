@@ -19,10 +19,14 @@ from test_build import SOURCE_TOML, make_zip, manifest  # noqa: E402
 
 ZONES_JS = build.ROOT / "static" / "zones.js"
 FEATURES_JS = build.ROOT / "static" / "zone-features.js"
+ARENAS_JS = build.ROOT / "static" / "zone-arenas.js"
 API = {
     ("POST", "/api/me/link-codes"), ("GET", "/api/me/zones"), ("DELETE", "/api/me/zones/{}"),
     ("POST", "/api/me/zones/{}/ops"), ("DELETE", "/api/me/bindings/{}"),
 }
+# The arena ops of zone-link 0.3.0 the Owned arenas tab asks for (site-service docs/api.md, "Arenas").
+ARENA_OPS = {"request_arena", "arena_status", "list_my_arenas", "arena_log", "approve_arena",
+             "decline_arena", "suspend_arena", "archive_arena", "revive_arena", "transfer_arena"}
 # The zone link's ops the pages ask for (spec zone-link: Operations, Feature operations). The Features
 # tab installs, configures, updates and removes; it does not read a feature's log (feature_log).
 OPS = {"zone_info", "list_arenas", "get_settings", "get_map", "list_files",
@@ -92,13 +96,20 @@ class ZonesPage(unittest.TestCase):
             asked |= set(re.findall(r'op:\s*"([a-z_]+)"', js.read_text()))
         self.assertEqual(asked, OPS)
 
+    def test_the_owned_arenas_tab_asks_only_the_arena_ops_and_calls_no_endpoint_itself(self):
+        js = ARENAS_JS.read_text()
+        self.assertNotRegex(js, r'[`"]/api/', "it asks through zones.js, which posts to the ops endpoint")
+        asked = set(re.findall(r'ask\([^,]+,\s*"([a-z_]+)"', js)) | set(re.findall(r'op:\s*"([a-z_]+)"', js))
+        self.assertEqual(asked, ARENA_OPS)
+        self.assertTrue((self.out / "static/zone-arenas.js").is_file())
+
     def test_zone_text_is_never_markup(self):
-        for js in (ZONES_JS, FEATURES_JS):
+        for js in (ZONES_JS, FEATURES_JS, ARENAS_JS):
             self.assertNotRegex(js.read_text(), r"innerHTML|outerHTML|insertAdjacentHTML|document\.write", js.name)
 
     def test_copy_is_plain(self):
         self.assertNotIn("!", re.sub(r"<[^>]+>", " ", self.text).replace("<!doctype", ""))
-        for path in (ZONES_JS, FEATURES_JS):
+        for path in (ZONES_JS, FEATURES_JS, ARENAS_JS):
             js = path.read_text()
             for s in re.findall(r'"([A-Z][^"]{12,})"', js) + re.findall(r"`([A-Z][^`]{12,})`", js):
                 self.assertNotIn("!", s, s)

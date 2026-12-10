@@ -1937,12 +1937,18 @@ ACCOUNT_PAGES = (
     ("sign-in/pass", "pass.html", "Fly with your account"),
     ("settings", "settings.html", "Account"),
     ("zones", "zones.html", "My zones"),
+    # Public (no sign-in): a linked zone's owned arenas and arena log, from /api/zones/<id>/.
+    ("arenas", "arenas.html", "Arenas"),
 )
 # What an account page says when scripts are off (or its module failed to load): the forms talk
 # to the account service from the browser, so without a script there is nothing they can do.
 ACCOUNT_NOJS = ('<p class="acct-nojs notice">This page needs JavaScript: it talks to the Foundation '
                 'account service from your browser, and nothing is sent without it. Turn JavaScript '
                 'on for this site and reload the page.</p>')
+# The public arena page reads a zone's arenas in the browser; it has nothing to do with accounts.
+PAGE_NOJS = {"arenas": ('<p class="acct-nojs notice">This page needs JavaScript: it reads the zone\'s '
+                        'arenas and arena log from the site in your browser. Turn JavaScript on for this '
+                        'site and reload the page.</p>')}
 
 
 # The admin pages: (page, title). Their text is in admin-pages/<page>.html, which the site service
@@ -2117,7 +2123,8 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     for folder, template, title in ACCOUNT_PAGES:
         (out / folder).mkdir(parents=True, exist_ok=True)
         (out / folder / "index.html").write_text(
-            render(f"account/{template}", f"{title} · Foundation", f"/{folder}/", "", nojs=ACCOUNT_NOJS),
+            render(f"account/{template}", f"{title} · Foundation", f"/{folder}/", "",
+                   nojs=PAGE_NOJS.get(folder, ACCOUNT_NOJS)),
             "utf-8")
     not_found = (ROOT / "templates" / "404.html").read_text("utf-8")
     for page, title in ADMIN_PAGES:

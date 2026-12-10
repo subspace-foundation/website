@@ -118,6 +118,11 @@
   if ($("[data-add-feature]")) {
     import("/static/add-to-zone.js").then((m) => m.mount(document)).catch(() => {});
   }
+  // A zone's public arena page (/arenas/): its own module.
+  if ($("[data-arenas]")) {
+    import("/static/arenas.js").then((m) => m.mount(document))
+      .catch(() => document.documentElement.classList.add("acct-off"));
+  }
   // My zones (/zones/): its own module, which builds on account.js.
   if ($("[data-zones]")) {
     import("/static/zones.js").then((m) => m.mount(document))
