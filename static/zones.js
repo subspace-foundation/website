@@ -11,6 +11,7 @@ import { api, messageFor, forgetPilot, dateWords, PATHS } from "./account.js";
 import { decodeLvl, drawLvl } from "./lvl-view.js";
 import { showFeatures } from "./zone-features.js";
 import { showArenas } from "./zone-arenas.js";
+import { showBots, zoneHasBots } from "./zone-bots.js";
 
 export const ZONES_PATH = "/zones/";
 /** How long a code works, in minutes (site-service CODE_SECONDS). */
@@ -24,7 +25,8 @@ export const ARENAS_PATH = "/arenas/";
 const FEATURE_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 
 /** The view a hash names: "#zone=z1&arena=pub" → { zone: "z1", arena: "pub", tab: "" };
-    "#zone=z1&tab=features" → the zone's Features tab ("&tab=owned": its Owned arenas tab);
+    "#zone=z1&tab=features" → the zone's Features tab ("&tab=owned": its Owned arenas tab;
+    "&tab=bots": its Bots tab);
     "&add=<feature id>" (or "&update=") on the Features tab
     opens that feature's Add (or Update) at once, as the Add to my zone button on a feature's page
     asks. */
@@ -36,7 +38,7 @@ export function parseRoute(hash) {
   const arena = p.get("arena") || "";
   // Arena names: letters and digits, and since zone-link 0.3.0 `-` (owned arenas like duel-pit).
   const a = zone && /^[A-Za-z0-9-]{1,15}$/.test(arena) ? arena.toLowerCase() : "";
-  const tab = zone && !a && ["features", "owned"].includes(p.get("tab")) ? p.get("tab") : "";
+  const tab = zone && !a && ["features", "owned", "bots"].includes(p.get("tab")) ? p.get("tab") : "";
   const fid = (k) => (tab === "features" && FEATURE_ID.test(p.get(k) || "") ? p.get(k) : "");
   const add = fid("add");
   return { ...none, zone, arena: a, tab, add, update: add ? "" : fid("update") };
@@ -51,7 +53,7 @@ export function routeHash({ zone = "", arena = "", tab = "", add = "", update = 
     p.set("tab", tab);
     if (add) p.set("add", add);
     else if (update) p.set("update", update);
-  } else if (tab === "owned") p.set("tab", tab);
+  } else if (tab === "owned" || tab === "bots") p.set("tab", tab);
   return `#${p}`;
 }
 
@@ -357,11 +359,16 @@ export function mount(doc = document, env = {}) {
     if (arena) { await showArena(z, arena, body, vstate, left); return; }
     const scopes = info.ok && info.data.ok && Array.isArray(info.data.ok.scopes) ? info.data.ok.scopes : z.scopes || [];
     const owned = scopes.includes("arenas");
-    body.append(tabs(z.zone_id, tab, owned));
+    // The Bots tab, for a zone whose link serves bots (zone-link 0.6.0 lists list_bots and set_bots).
+    const bots = owned && info.ok && zoneHasBots(info.data.ok);
+    body.append(tabs(z.zone_id, tab, owned, bots));
     if (tab === "owned") {
       if (!owned) { say(vstate, "This zone does not let players ask for arenas through the site."); return; }
       if (!info.ok) { say(vstate, zoneMessage(info)); return; }
       await showArenas(z, body, { doc, el, say, ask, zoneMessage, left, vstate, info, fetchImpl });
+    } else if (tab === "bots") {
+      if (!bots) { say(vstate, info.ok ? "This zone does not manage bots through the site." : zoneMessage(info)); return; }
+      await showBots(z, body, { doc, el, say, ask, zoneMessage, left, vstate, info, fromBase64 });
     } else if (tab === "features") {
       await showFeatures(z, body, { doc, el, say, ask, call, fetchImpl, common, zoneMessage, left, vstate, open: { add, update } });
     } else {
@@ -369,12 +376,13 @@ export function mount(doc = document, env = {}) {
     }
   }
 
-  /** The zone's views: its arenas, its features, and (when it allows them) owned arenas. */
-  function tabs(zoneId, tab, owned) {
+  /** The zone's views: its arenas, its features, and (when it allows them) owned arenas and bots. */
+  function tabs(zoneId, tab, owned, bots) {
     const nav = el("nav", "mz-tabs");
     nav.setAttribute("aria-label", "This zone");
     const views = [["", "Arenas"], ["features", "Features"]];
     if (owned) views.push(["owned", "Owned arenas"]);
+    if (bots) views.push(["bots", "Bots"]);
     for (const [t, words] of views) {
       const a = el("a", "mz-tab", words);
       a.href = routeHash({ zone: zoneId, tab: t });

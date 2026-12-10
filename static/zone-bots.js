@@ -1,0 +1,592 @@
+/* My zones → a zone's Bots tab (/zones/#zone=<id>&tab=bots): see and manage the headless bots of
+   an arena (spec zone-link 0.6.0, "Bots"; the bots themselves are spec bots 0.2.0).
+
+   zones.js shows the tab for a zone whose zone_info lists list_bots and set_bots. Every call is an
+   op the site relays (site-service docs/api.md, the ops endpoint): list_my_arenas finds the
+   player's own open arenas, list_bots reads one arena's bots, set_bots changes them, and get_map
+   reads the map for a patrol's waypoints and a guard's regions. The zone decides each one: an
+   owner manages bots only in their own open arena, and only when the zone's operator allows it;
+   the zone's staff in any arena. The page cannot know who the staff are, so it offers any arena to
+   anyone and says so plainly when the zone refuses.
+   Text from a zone (bot, arena, player and region names) is only ever set as textContent. */
+
+import { decodeLvl, drawLvl, MAP_TILES } from "./lvl-view.js";
+import { Elvl } from "./map/elvl.js";
+
+/* ------------------------------------------------------------ pure parts */
+
+/** The behaviours, in the order the form offers them, with what each does. */
+export const BEHAVIOURS = Object.freeze([
+  ["roam", "Roam", "Flies about the arena and fires at enemies it meets."],
+  ["idle", "Idle", "Stays where it enters and does not fire."],
+  ["chase", "Chase", "Flies at the nearest enemy and fires at it."],
+  ["patrol", "Patrol", "Flies its waypoints in turn, round and round, firing on the way."],
+  ["guard", "Guard", "Stays in a region of the map and attacks enemies inside it."],
+]);
+/** The ships, 1 to 8. */
+export const SHIPS = Object.freeze(["Warbird", "Javelin", "Spider", "Leviathan", "Terrier", "Weasel", "Lancaster", "Shark"]);
+/** The most waypoints a patrol has, and the most changes one set_bots carries (spec). */
+export const ROUTE_MAX = 16;
+/** The most teams with a match size in one arena. */
+export const MATCHES_MAX = 8;
+/** The longest bot name and region name, in characters. */
+export const BOT_NAME_MAX = 20;
+export const REGION_MAX = 32;
+
+const STATES = {
+  joining: "Joining",
+  playing: "Playing",
+  leaving: "Stepping aside",
+  waiting: "Waiting for room",
+};
+/** A bot's state in words. */
+export const botStateWords = (s) => STATES[s] || "Unknown";
+/** A ship's name, or "Ship n" for one the page does not know. */
+export const shipWords = (n) => SHIPS[n - 1] || `Ship ${n}`;
+/** A behaviour's name. */
+export const behaviourWords = (b) => (BEHAVIOURS.find(([k]) => k === b) || [b, String(b || "")])[1];
+
+/** Whether the zone serves bots through the link: its zone_info lists both bot ops. */
+export function zoneHasBots(info) {
+  const ops = info && Array.isArray(info.ops) ? info.ops : [];
+  return ops.includes("list_bots") && ops.includes("set_bots");
+}
+/** Whether the zone's operator lets arena owners manage bots (zone_info `arenas.owner_writes`). */
+export function ownersMayBots(policy) {
+  return !!policy && Array.isArray(policy.owner_writes) && policy.owner_writes.includes("bots");
+}
+
+/** What is wrong with a bot name (spec bots, "Bot names"), or "" when the zone may take it. The
+    zone also checks it is not a player's or another bot's. */
+export function botNameProblem(raw) {
+  const s = String(raw ?? "");
+  if (!s.trim()) return "Give the bot a name.";
+  if (s.length > BOT_NAME_MAX) return `At most ${BOT_NAME_MAX} characters; this is ${s.length}.`;
+  if (!/^[A-Za-z0-9 _.-]+$/.test(s)) return "Only letters a to z, digits, spaces, _, - and .";
+  if (!/^[A-Za-z0-9]/.test(s)) return "Start with a letter or a digit.";
+  if (s.endsWith(" ")) return "Don't end with a space.";
+  if (s.includes("  ")) return "No two spaces in a row.";
+  return "";
+}
+
+/** A whole number from `lo` to `hi` typed in a box, or null. */
+export function wholeIn(raw, lo, hi) {
+  const s = String(raw ?? "").trim();
+  if (!/^(0|[1-9][0-9]*)$/.test(s)) return null;
+  const n = Number(s);
+  return n >= lo && n <= hi ? n : null;
+}
+
+/** Waypoints typed as "x, y; x, y" → { route: [[x, y], ...] } or { problem }. Tiles 0 to 1023. */
+export function parseRoute(raw) {
+  const t = String(raw ?? "").trim();
+  if (!t) return { problem: "Give at least one waypoint: click the map, or type tiles like 512, 512." };
+  const pts = t.split(";").map((p) => p.trim()).filter((p) => p !== "");
+  const route = [];
+  for (const p of pts) {
+    const m = /^(\d{1,4})\s*,\s*(\d{1,4})$/.exec(p);
+    const x = m ? Number(m[1]) : NaN, y = m ? Number(m[2]) : NaN;
+    if (!m || x >= MAP_TILES || y >= MAP_TILES) return { problem: "Tiles separated by semicolons, like 10, 20; 30, 40 (each 0 to 1023)." };
+    route.push([x, y]);
+  }
+  if (route.length > ROUTE_MAX) return { problem: `At most ${ROUTE_MAX} waypoints; this is ${route.length}.` };
+  return { route };
+}
+/** A route back as text. */
+export const routeText = (route) => (Array.isArray(route) ? route.map(([x, y]) => `${x}, ${y}`).join("; ") : "");
+
+/** The `add` change the form asks for, or { problem }. `form`: { bot, ship, behaviour, team,
+    priority, route, region } as typed. */
+export function addChange(form) {
+  const f = form || {};
+  const bot = String(f.bot ?? "");
+  const p = botNameProblem(bot);
+  if (p) return { problem: p };
+  const ship = wholeIn(f.ship, 1, 8);
+  if (ship === null) return { problem: "Pick a ship." };
+  if (!BEHAVIOURS.some(([k]) => k === f.behaviour)) return { problem: "Pick what the bot does." };
+  const team = wholeIn(f.team, 0, 9999);
+  if (team === null) return { problem: "The team is a number from 0 to 9999." };
+  const priority = wholeIn(f.priority, 1, 9);
+  if (priority === null) return { problem: "The priority is a number from 1 to 9." };
+  const c = { do: "add", bot, ship, behaviour: f.behaviour, team, priority };
+  if (f.behaviour === "patrol") {
+    const r = parseRoute(f.route);
+    if (r.problem) return r;
+    c.route = r.route;
+  }
+  if (f.behaviour === "guard") {
+    const g = String(f.region ?? "");
+    if (!g) return { problem: "Pick the region the bot guards." };
+    if (g.length > REGION_MAX || g !== g.trim()) return { problem: "That region name can't be sent." };
+    c.region = g;
+  }
+  return { change: c };
+}
+
+/** "3 bots here, at most 8. The zone has 5 of its 32. You added 2 of your 8." */
+export function roomWords(list) {
+  const l = list || {};
+  const n = Array.isArray(l.bots) ? l.bots.length : 0;
+  const lim = l.limits || {};
+  const parts = [`${n} bot${n === 1 ? "" : "s"} here, at most ${Number.isInteger(l.max) ? l.max : "?"}.`];
+  if (Number.isInteger(lim.zone) && Number.isInteger(l.zone_bots)) parts.push(`The zone has ${l.zone_bots} of its ${lim.zone}.`);
+  if (Number.isInteger(l.your_bots)) {
+    parts.push(Number.isInteger(lim.player) ? `You added ${l.your_bots} of your ${lim.player}.` : `You added ${l.your_bots}.`);
+  }
+  return parts.join(" ");
+}
+
+/** The sentence for a refused bot op: each of the zone's refusals in plain words (spec "Bots",
+    "set_bots"), the rest as `zoneMessage` says them. A refusal of one change in several says which. */
+export function botRefusal(r, zoneMessage) {
+  const err = r && r.data && r.data.error ? r.data.error : {};
+  const zcode = r && r.error && r.error.code === "zone_error" ? err.zone_code : "";
+  const d = err.detail || {};
+  const words = (() => {
+    switch (zcode) {
+      case "forbidden": return "The zone doesn't let you manage bots here. An arena's owner manages bots in their own open arena, when the zone's operator allows it, and the zone's staff in any arena.";
+      case "not_running": return "No one is in this arena now, so it has no bots. Bots play only while an arena is running.";
+      case "bots_off": return "This zone has bots turned off.";
+      case "bad_team": return "Bots can't be put on the spectators' team. Pick another team.";
+      case "no_such_bot": return "The arena has no bot of that name. The list has been brought up to date.";
+      case "no_such_region": return "The arena's map has no region of that name.";
+      case "name_refused": return "That name can't be a bot's: 1 to 20 letters, digits, spaces, _, - and ., starting with a letter or a digit.";
+      case "name_taken": return "A player or another bot in the zone has that name already. Pick another.";
+      case "limit_reached":
+        if (d.limit === "per_minute") return "That is a lot of changes in a minute. Wait a moment and try again.";
+        if (d.limit === "bots") return "The arena, or the zone, has as many bots as it allows. Remove one first.";
+        if (d.limit === "bots_per_player") return "You have added as many bots as one player may, in all arenas together. Remove one first.";
+        if (d.limit === "matches") return `${MATCHES_MAX} teams have a match size already, the most an arena has. Remove one first.`;
+        return "The zone has reached one of its limits for this.";
+      case "unknown_op": return "This zone does not manage bots through the site.";
+      case "scope_denied": return "This zone does not take arena changes through the site.";
+      case "not_found": return "The zone has no arena of that name.";
+      case "bad_request": return "The zone did not accept that. Check the name, team, priority and waypoints.";
+      default: return zoneMessage(r);
+    }
+  })();
+  return Number.isInteger(d.index) && d.index > 0 ? `Change ${d.index + 1}: ${words}` : words;
+}
+
+/** A typed arena name, as the link takes it, or "". */
+export const arenaName = (raw) => {
+  const s = String(raw ?? "").trim();
+  return /^[A-Za-z0-9-]{1,15}$/.test(s) ? s.toLowerCase() : "";
+};
+
+/* -------------------------------------------------------------- the tab */
+
+/** Fills `body` with the tab. `ctx` comes from zones.js: { doc, el, say, ask, zoneMessage, left,
+    vstate, info, fromBase64 } (info: zone_info's answer). */
+export async function showBots(z, body, ctx) {
+  const { doc, el, say, ask, zoneMessage, left, vstate, info, fromBase64 } = ctx;
+  const zinfo = info && info.ok && info.data && info.data.ok ? info.data.ok : {};
+  const policy = zinfo.arenas || null;
+  const zid = z.zone_id;
+  const refused = (r) => botRefusal(r, zoneMessage);
+  let uid = 0;
+  const id = (p) => `${p}-${++uid}`;
+  const status = (role = "status") => {
+    const p = el("p", "formmsg");
+    p.setAttribute("role", role);
+    p.setAttribute("tabindex", "-1");
+    return p;
+  };
+  const section = (title) => {
+    const s = el("section", "set-sec");
+    const h = el("h2", "h2", title);
+    h.id = id("bt-h");
+    s.setAttribute("aria-labelledby", h.id);
+    s.append(h);
+    return s;
+  };
+  const field = (label, input, hintText) => {
+    const wrap = el("div", "field");
+    input.id = id("bt-f");
+    const l = el("label", "", label);
+    l.setAttribute("for", input.id);
+    const hint = el("p", "hint bt-hint", hintText || "");
+    hint.id = id("bt-hint");
+    input.setAttribute("aria-describedby", hint.id);
+    wrap.append(l, input, hint);
+    return { wrap, hint };
+  };
+  const input = (cls = "input") => {
+    const i = el("input", cls);
+    i.type = "text";
+    i.setAttribute("autocomplete", "off");
+    return i;
+  };
+  const select = (pairs) => {
+    const s = el("select", "input");
+    for (const [v, words] of pairs) {
+      const o = el("option", "", words);
+      o.value = String(v);
+      s.append(o);
+    }
+    s.value = String(pairs[0][0]);
+    return s;
+  };
+  const button = (words, cls = "btn btn-secondary btn-sm") => {
+    const b = el("button", cls, words);
+    b.type = "button";
+    return b;
+  };
+
+  say(vstate, "");
+  body.append(el("p", "hint bt-lead", "Bots are players the zone flies itself. They fill teams until players come, and step aside for them. An arena's owner manages the bots in their own open arena; the zone's staff in any arena."));
+
+  // --- which arena
+  const pickSec = section("Arena");
+  const mineBox = el("div", "acts bt-mine");
+  const otherForm = el("form", "bt-other");
+  otherForm.setAttribute("novalidate", "");
+  const otherIn = input("input bt-arena");
+  otherIn.setAttribute("maxlength", "15");
+  otherIn.setAttribute("spellcheck", "false");
+  const other = field("Another arena (for the zone's staff)", otherIn, "The arena's name, as the zone has it.");
+  const otherGo = button("Show its bots");
+  otherGo.type = "submit";
+  const otherActs = el("div", "acts");
+  otherActs.append(otherGo);
+  otherForm.append(other.wrap, otherActs);
+  pickSec.append(mineBox, otherForm);
+  body.append(pickSec);
+
+  // --- the arena's bots
+  const botsSec = section("Bots");
+  botsSec.hidden = true;
+  const botsH = botsSec.children[0];
+  const room = el("p", "hint bt-room");
+  const listBox = el("div", "bt-list");
+  const listMsg = status("alert");
+  const allActs = el("div", "acts bt-allacts");
+  botsSec.append(room, listBox, allActs, listMsg);
+  body.append(botsSec);
+
+  const addSec = section("Add a bot");
+  addSec.hidden = true;
+  body.append(addSec);
+  const matchSec = section("Match sizes");
+  matchSec.hidden = true;
+  body.append(matchSec);
+
+  let arena = "";
+  let list = null;
+  const maps = new Map();
+
+  /** Sends one set_bots change for the open arena; on success the lists are drawn from its answer. */
+  async function change(changes, msg, b) {
+    if (b) b.disabled = true;
+    say(msg, "Asking the zone…", "info");
+    const r = await ask(zid, "set_bots", { name: arena, changes });
+    if (b) b.disabled = false;
+    if (!r || left()) return false;
+    if (!r.ok) {
+      const zc = r.data && r.data.error ? r.data.error.zone_code : "";
+      // A bot gone, or the arena stopped, meanwhile: read the list again, then say why.
+      if (zc === "no_such_bot" || zc === "not_running") await load(arena, false);
+      if (left()) return false;
+      say(msg, refused(r));
+      msg.focus?.();
+      return false;
+    }
+    list = r.data && r.data.ok ? r.data.ok : list;
+    render();
+    say(msg, "Done.", "ok");
+    msg.focus?.();
+    return true;
+  }
+
+  function botRow(b) {
+    const tr = el("tr");
+    const where = b.behaviour === "patrol" && Array.isArray(b.route)
+      ? `${behaviourWords(b.behaviour)} · ${b.route.length} waypoint${b.route.length === 1 ? "" : "s"}`
+      : b.behaviour === "guard" && b.region ? `${behaviourWords(b.behaviour)} · ${b.region}` : behaviourWords(b.behaviour);
+    tr.append(el("td", "bt-name", b.name), el("td", "", shipWords(b.ship)), el("td", "", where),
+      el("td", "num", String(b.team)), el("td", "num", String(b.priority)),
+      el("td", `bt-state bt-${b.state}`, botStateWords(b.state)), el("td", "bt-by", b.by || ""));
+    const cell = el("td", "ar-acts");
+    const rm = button("Remove");
+    rm.setAttribute("aria-label", `Remove ${b.name}`);
+    rm.addEventListener("click", () => change([{ do: "remove", bot: b.name }], listMsg, rm));
+    const set = button("Change team");
+    set.setAttribute("aria-label", `Change the team or priority of ${b.name}`);
+    set.addEventListener("click", () => {
+      if (cell.querySelector(".ar-ask")) return;
+      const box = el("form", "ar-ask");
+      box.setAttribute("novalidate", "");
+      const ti = input("input bt-num");
+      ti.value = String(b.team);
+      const pi = input("input bt-num");
+      pi.value = String(b.priority);
+      const tf = field("Team", ti, "0 to 9999.");
+      const pf = field("Priority", pi, "1 to 9. Higher plays first when a team is full.");
+      const ok = button(`Change ${b.name}`, "btn btn-primary btn-sm");
+      const cancel = button("Cancel", "btn btn-text btn-sm");
+      const row = el("div", "acts");
+      row.append(ok, cancel);
+      box.append(tf.wrap, pf.wrap, row);
+      cell.append(box);
+      ti.focus?.();
+      cancel.addEventListener("click", () => { box.remove(); set.focus?.(); });
+      const send = async () => {
+        const team = wholeIn(ti.value, 0, 9999), priority = wholeIn(pi.value, 1, 9);
+        tf.hint.textContent = team === null ? "A number from 0 to 9999." : "0 to 9999.";
+        tf.hint.dataset.kind = team === null ? "err" : "";
+        pf.hint.textContent = priority === null ? "A number from 1 to 9." : "1 to 9. Higher plays first when a team is full.";
+        pf.hint.dataset.kind = priority === null ? "err" : "";
+        if (team === null || priority === null) return;
+        await change([{ do: "set", bot: b.name, team, priority }], listMsg, ok);
+      };
+      ok.addEventListener("click", send);
+      box.addEventListener("submit", (e) => { e.preventDefault(); send(); });
+    });
+    cell.append(set, rm);
+    tr.append(cell);
+    return tr;
+  }
+
+  function render() {
+    const l = list || {};
+    const bots = Array.isArray(l.bots) ? l.bots : [];
+    botsH.textContent = `Bots in ${arena}`;
+    room.textContent = roomWords(l);
+    if (!bots.length) listBox.replaceChildren(el("p", "hint", "No bots in this arena."));
+    else {
+      const table = el("table", "mz-table bt-table");
+      const head = el("tr");
+      ["Name", "Ship", "Does", "Team", "Priority", "State", "Added by"].forEach((t) => head.append(el("th", "", t)));
+      const th = el("th", "");
+      th.append(el("span", "sr-only", "Actions"));
+      head.append(th);
+      const thead = el("thead");
+      thead.append(head);
+      const tbody = el("tbody");
+      for (const b of bots) tbody.append(botRow(b));
+      table.append(thead, tbody);
+      listBox.replaceChildren(table);
+    }
+    allActs.replaceChildren();
+    if (bots.length) {
+      const all = button("Remove all bots");
+      all.addEventListener("click", () => {
+        if (allActs.querySelector(".bt-confirm")) return;
+        const sure = button(`Yes, remove all ${bots.length}`, "btn btn-primary btn-sm bt-confirm");
+        const no = button("Keep them", "btn btn-text btn-sm");
+        allActs.append(sure, no);
+        sure.focus?.();
+        no.addEventListener("click", () => { sure.remove(); no.remove(); all.focus?.(); });
+        sure.addEventListener("click", () => change([{ do: "remove_all" }], listMsg, sure));
+      });
+      allActs.append(all);
+    }
+    renderMatches();
+  }
+
+  // --- match sizes
+  const matchBox = el("div");
+  const matchMsg = status("alert");
+  const matchForm = el("form", "bt-form bt-match");
+  matchForm.setAttribute("novalidate", "");
+  const mTeam = input("input bt-num");
+  const mSize = input("input bt-num");
+  const mt = field("Team", mTeam, "0 to 9999.");
+  const ms = field("Players it fields", mSize, "1 to 16, players and bots together. Players always come first.");
+  const mGo = button("Set the match size", "btn btn-primary btn-sm");
+  mGo.type = "submit";
+  const mActs = el("div", "acts");
+  mActs.append(mGo);
+  matchForm.append(mt.wrap, ms.wrap, mActs);
+  matchSec.append(el("p", "hint", "A team with a match size fields that many, players and bots together: bots fill the places players leave, and the lowest priority steps aside when a player comes. A team without one has all its bots playing."), matchBox, matchForm, matchMsg);
+  matchForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const team = wholeIn(mTeam.value, 0, 9999), size = wholeIn(mSize.value, 1, 16);
+    if (team === null) { say(matchMsg, "The team is a number from 0 to 9999."); return; }
+    if (size === null) { say(matchMsg, "The size is a number from 1 to 16."); return; }
+    if (await change([{ do: "match", team, size }], matchMsg, mGo)) { mTeam.value = ""; mSize.value = ""; }
+  });
+  function renderMatches() {
+    const m = list && Array.isArray(list.matches) ? list.matches : [];
+    if (!m.length) { matchBox.replaceChildren(el("p", "hint", "No team has a match size.")); return; }
+    const ul = el("ul", "ow-list bt-matches");
+    for (const { team, size } of m) {
+      const li = el("li");
+      const rm = button("Remove");
+      rm.setAttribute("aria-label", `Remove the match size of team ${team}`);
+      rm.addEventListener("click", () => change([{ do: "match", team, size: 0 }], matchMsg, rm));
+      li.append(el("span", "", `Team ${team} fields ${size}`), rm);
+      ul.append(li);
+    }
+    matchBox.replaceChildren(ul);
+  }
+
+  // --- add a bot
+  const addForm = el("form", "bt-form bt-add");
+  addForm.setAttribute("novalidate", "");
+  const nameIn = input("input bt-botname");
+  nameIn.setAttribute("maxlength", String(BOT_NAME_MAX));
+  nameIn.setAttribute("spellcheck", "false");
+  const nameF = field("Name", nameIn, "1 to 20 letters, digits, spaces, _, - and .");
+  const shipSel = select(SHIPS.map((s, i) => [i + 1, s]));
+  const behSel = select(BEHAVIOURS.map(([k, w]) => [k, w]));
+  const behF = field("What it does", behSel, BEHAVIOURS[0][2]);
+  const teamIn = input("input bt-num");
+  teamIn.value = "0";
+  const prioIn = input("input bt-num");
+  prioIn.value = "5";
+  const routeIn = input("input bt-route");
+  const routeF = field("Waypoints", routeIn, "Click the map to add a tile, or type them: 10, 20; 30, 40.");
+  const regionSel = el("select", "input");
+  const regionF = field("Region", regionSel, "");
+  const mapBox = el("div", "bt-mapbox");
+  const canvas = doc.createElement("canvas");
+  canvas.className = "bt-canvas";
+  canvas.setAttribute("role", "img");
+  const mapNote = el("p", "hint bt-mapnote");
+  mapBox.append(canvas, mapNote);
+  const addGo = button("Add the bot", "btn btn-primary");
+  addGo.type = "submit";
+  const addActs = el("div", "acts");
+  addActs.append(addGo);
+  const addMsg = status("alert");
+  addForm.append(nameF.wrap, field("Ship", shipSel, "").wrap, behF.wrap,
+    field("Team", teamIn, "0 to 9999: the frequency it plays on.").wrap,
+    field("Priority", prioIn, "1 to 9. When a team is full, the lowest steps aside first.").wrap,
+    routeF.wrap, regionF.wrap, mapBox, addActs, addMsg);
+  addSec.append(addForm);
+
+  const showKind = async () => {
+    const b = behSel.value;
+    behF.hint.textContent = (BEHAVIOURS.find(([k]) => k === b) || BEHAVIOURS[0])[2];
+    routeF.wrap.hidden = b !== "patrol";
+    regionF.wrap.hidden = b !== "guard";
+    mapBox.hidden = b !== "patrol" && b !== "guard";
+    if (!mapBox.hidden) await loadMap();
+  };
+  behSel.addEventListener("change", showKind);
+  nameIn.addEventListener("input", () => {
+    const p = nameIn.value ? botNameProblem(nameIn.value) : "";
+    nameF.hint.textContent = p || "1 to 20 letters, digits, spaces, _, - and .";
+    nameF.hint.dataset.kind = p ? "err" : "";
+    nameIn.setAttribute("aria-invalid", p ? "true" : "false");
+  });
+  canvas.addEventListener("click", (ev) => {
+    if (behSel.value !== "patrol" || !maps.get(arena) || !canvas.getBoundingClientRect) return;
+    const r = canvas.getBoundingClientRect();
+    const x = Math.min(MAP_TILES - 1, Math.max(0, Math.floor(((ev.clientX - r.left) / r.width) * MAP_TILES)));
+    const y = Math.min(MAP_TILES - 1, Math.max(0, Math.floor(((ev.clientY - r.top) / r.height) * MAP_TILES)));
+    const now = routeIn.value.trim();
+    routeIn.value = now ? `${now}; ${x}, ${y}` : `${x}, ${y}`;
+    routeF.hint.textContent = `Added tile ${x}, ${y}.`;
+  });
+
+  /** Reads the open arena's map once: its tiles for the picture, its regions for a guard. */
+  async function loadMap() {
+    const name = arena;
+    if (!maps.has(name)) {
+      mapNote.textContent = `Reading the map of ${name}…`;
+      const r = await ask(zid, "get_map", { arena: name });
+      if (!r || left()) return;
+      let m = null;
+      const raw = r.ok && r.data.ok && r.data.ok.map ? fromBase64(r.data.ok.map.data) : null;
+      const lvl = raw && decodeLvl(raw);
+      if (lvl) {
+        let regs = [];
+        try { regs = Elvl.regions(raw); } catch { regs = []; }
+        m = { tiles: lvl.tiles, regions: regs.map((x) => x.name).filter((n) => typeof n === "string" && n && n.length <= REGION_MAX && n === n.trim()) };
+      }
+      maps.set(name, m);
+      if (!r.ok) mapNote.textContent = zoneMessage(r);
+    }
+    if (name !== arena) return;
+    const m = maps.get(name);
+    canvas.hidden = !m;
+    if (m) {
+      canvas.setAttribute("aria-label", `The map of ${name}`);
+      drawLvl(canvas, m.tiles);
+      mapNote.textContent = behSel.value === "patrol" ? "Click the map to add a waypoint." : "";
+    } else if (!mapNote.textContent || mapNote.textContent.startsWith("Reading")) {
+      mapNote.textContent = "The map could not be read here. Type the waypoints; the zone checks them.";
+    }
+    const regs = m ? m.regions : [];
+    regionSel.replaceChildren();
+    for (const n of regs) {
+      const o = el("option", "", n);
+      o.value = n;
+      regionSel.append(o);
+    }
+    regionSel.value = regs[0] || "";
+    regionSel.disabled = !regs.length;
+    regionF.hint.textContent = regs.length ? "The bot stays in this region of the map." : "This arena's map has no regions, so a bot can't guard one here.";
+  }
+
+  addForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const a = addChange({ bot: nameIn.value, ship: shipSel.value, behaviour: behSel.value, team: teamIn.value,
+      priority: prioIn.value, route: routeIn.value, region: regionSel.value });
+    if (a.problem) { say(addMsg, a.problem); addMsg.focus?.(); return; }
+    if (await change([a.change], addMsg, addGo)) {
+      const added = (list && list.bots || []).find((b) => b.name.toLowerCase() === a.change.bot.toLowerCase());
+      say(addMsg, added && added.state === "waiting"
+        ? `${a.change.bot} is added and waits for room on team ${a.change.team}.`
+        : `${a.change.bot} is added and joins the arena.`, "ok");
+      nameIn.value = "";
+      routeIn.value = "";
+    }
+  });
+
+  /** Opens `name`'s bots. */
+  async function load(name, focus = true) {
+    arena = name;
+    say(listMsg, "Asking the zone…", "info");
+    const r = await ask(zid, "list_bots", { name });
+    if (!r || left() || name !== arena) return;
+    botsSec.hidden = false;
+    if (!r.ok) {
+      list = null;
+      botsH.textContent = `Bots in ${name}`;
+      room.textContent = "";
+      listBox.replaceChildren();
+      allActs.replaceChildren();
+      addSec.hidden = true;
+      matchSec.hidden = true;
+      say(listMsg, refused(r));
+      if (focus) listMsg.focus?.();
+      return;
+    }
+    say(listMsg, "");
+    list = r.data && r.data.ok ? r.data.ok : {};
+    addSec.hidden = false;
+    matchSec.hidden = false;
+    render();
+    await showKind();
+    if (focus) botsH.focus?.();
+  }
+
+  otherForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const n = arenaName(otherIn.value);
+    other.hint.textContent = n ? "The arena's name, as the zone has it." : "Up to 15 letters, digits and -.";
+    other.hint.dataset.kind = n ? "" : "err";
+    if (n) await load(n);
+  });
+
+  // The player's own open arenas, when the zone lets owners manage bots.
+  const mine = await ask(zid, "list_my_arenas");
+  if (!mine || left()) return;
+  const open = mine.ok && mine.data && mine.data.ok && Array.isArray(mine.data.ok.arenas)
+    ? mine.data.ok.arenas.filter((a) => a && a.state === "active" && typeof a.name === "string") : [];
+  if (!ownersMayBots(policy)) {
+    if (open.length) mineBox.append(el("p", "hint bt-off", "This zone's operator has not turned on bots from the site for arena owners, so the bots in your arena are managed in the zone itself."));
+  } else if (open.length) {
+    for (const a of open) {
+      const b = button(`Bots in ${a.name}`);
+      b.addEventListener("click", () => load(a.name));
+      mineBox.append(b);
+    }
+  } else {
+    mineBox.append(el("p", "hint", "You own no open arena here. An arena's owner manages its bots here."));
+  }
+}
