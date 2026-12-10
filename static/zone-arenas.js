@@ -13,7 +13,7 @@
    a co-moderator sees the arenas they help with under "Helping" (list_my_arenas's `helping`),
    with the editors a co-moderator may use and a way to step down. */
 
-import { showOwnerEditors, ownerKinds, comodKinds, OFF_NOTE } from "./zone-owner.js";
+import { showOwnerEditors, openOwnerPart, ownerKinds, comodKinds, OFF_NOTE } from "./zone-owner.js";
 import { zoneHasOwnerFeatures } from "./zone-owner-features.js";
 
 /* ------------------------------------------------------------ pure parts */
@@ -416,16 +416,40 @@ export async function showArenas(z, body, ctx) {
   const maxComods = comodsMax(policy);
   const comodBox = el("div", "ar-comods");
   const comodMsg = status("alert");
-  mine.append(mineBody, mineMsg, editBar, editBox, comodBox, comodMsg);
+  const featBox = el("div", "ar-feats");
+  mine.append(mineBody, mineMsg, editBar, featBox, editBox, comodBox, comodMsg);
   body.append(mine);
   let editing = "";
   const openEditors = async (arena, comod = false) => {
     editing = arena;
     const box = comod ? helpBox : editBox;
     (comod ? editBox : helpBox).replaceChildren();
-    await showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, comod, features: featuresOn });
+    const onChanged = () => { arenaFeats.delete(arena); renderArenaFeatures(); };
+    await showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, comod, features: featuresOn, onChanged });
     box.querySelector("h3")?.focus?.();
+    return box;
   };
+  /** The address of an arena's editors, and of a zone-wide feature's settings. */
+  const hash = (v) => (ctx.routeHash ? ctx.routeHash({ zone: zid, ...v }) : "");
+  /** "Edit <arena>": a link to the editors' address, which opens them in place when clicked here. */
+  const editLink = (arena, comod = false, words = `Edit ${arena}`, edit = "") => {
+    const a = el("a", "btn btn-secondary btn-sm", words);
+    a.href = hash({ tab: "owned", own: arena, edit });
+    a.addEventListener("click", async (e) => {
+      e.preventDefault();
+      ctx.setHash?.({ zone: zid, tab: "owned", own: arena, edit });
+      const box = await openEditors(arena, comod);
+      if (edit && !left()) say(mineMsg, openOwnerPart(box, { edit }));
+    });
+    return a;
+  };
+  // What runs in each of the owner's open arenas: its own features (arena_content), and the zone's
+  // features that run there (list_features, which the zone may refuse to a player who isn't staff).
+  // Read once a visit, and again for an arena whose editors changed it.
+  const arenaFeats = new Map(); // arena → its own features, or null when the zone didn't say
+  let zoneFeats; // undefined: not asked yet; null: refused
+  let openNow = [];
+  let helpingNow = []; // the active arenas the player helps with
 
   // --- arenas the player helps with as a co-moderator; shown when there are any
   const help = section("Helping");
@@ -658,11 +682,7 @@ export async function showArenas(z, body, ctx) {
     const mayEdit = comodKinds(policy).size > 0 || featuresOn;
     helpBody.replaceChildren(recordRows(list, (rec) => {
       const out = [];
-      if (rec.state === "active" && mayEdit) {
-        const b = button(`Change ${rec.name}`);
-        b.addEventListener("click", () => openEditors(rec.name, true));
-        out.push(b);
-      }
+      if (rec.state === "active" && mayEdit) out.push(editLink(rec.name, true));
       if (["active", "suspended", "archived"].includes(rec.state)) out.push(stepDownButton(rec));
       return out;
     }, helpMsg));
@@ -733,15 +753,16 @@ export async function showArenas(z, body, ctx) {
       if (open.length && !ownerKinds(policy).size && !featuresOn) {
         editBar.append(el("p", "hint ow-off", OFF_NOTE));
       } else {
-        for (const r of open) {
-          const b = button(`Change ${r.name}`);
-          b.addEventListener("click", () => openEditors(r.name));
-          editBar.append(b);
-        }
+        for (const r of open) editBar.append(editLink(r.name));
       }
+      openNow = open.map((r) => r.name);
+      await readArenaFeatures();
+      if (left()) return;
+      renderArenaFeatures();
       const helping = (my.data && my.data.ok && Array.isArray(my.data.ok.helping) ? my.data.ok.helping : [])
         .filter((r) => r && typeof r.name === "string");
       helping.forEach(notePitch);
+      helpingNow = helping.filter((r) => r.state === "active").map((r) => r.name);
       renderComods(open);
       renderHelping(helping);
       const editable = [...open, ...helping.filter((r) => r.state === "active")];
@@ -781,6 +802,69 @@ export async function showArenas(z, body, ctx) {
     renderLog();
   }
 
+  /** Asks for what the owner's open arenas run, where it isn't known yet. */
+  async function readArenaFeatures() {
+    if (!openNow.length) return;
+    for (const name of featuresOn ? openNow : []) {
+      if (arenaFeats.has(name)) continue;
+      const r = await ask(zid, "arena_content", { name });
+      if (left()) return;
+      const list = r && r.ok && r.data && r.data.ok && Array.isArray(r.data.ok.features) ? r.data.ok.features : null;
+      arenaFeats.set(name, list ? list.filter((f) => f && typeof f.id === "string") : null);
+    }
+    if (zoneFeats === undefined) {
+      const r = await ask(zid, "list_features");
+      if (left()) return;
+      const list = r && r.ok && r.data && r.data.ok && Array.isArray(r.data.ok.features) ? r.data.ok.features : null;
+      zoneFeats = list ? list.filter((f) => f && typeof f.id === "string") : null;
+    }
+  }
+
+  /** Under the Edit links: each open arena's features, each with an Edit. Zone-wide ones are marked
+      as the zone's; their Edit (the zone's Features tab) works for the zone's staff only. */
+  function renderArenaFeatures() {
+    featBox.replaceChildren();
+    for (const name of openNow) {
+      // Without the owner feature ops the arena has no features of its own to list.
+      const own = featuresOn ? arenaFeats.get(name) : [];
+      const zoneOnes = (zoneFeats || []).filter((f) => f.scope === "zone" || (Array.isArray(f.arenas) && f.arenas.includes(name)));
+      const box = el("div", "ar-feat-arena");
+      box.append(el("h3", "h3", `Running in ${name}`));
+      const ul = el("ul", "ar-feat-list");
+      for (const f of own || []) {
+        const li = el("li", "ar-feat");
+        li.append(el("span", "ar-feat-name", `${f.name || f.id} ${f.version || ""}`.trim()), " ");
+        li.append(editLink(name, false, `Edit ${f.name || f.id}`, "features"));
+        ul.append(li);
+      }
+      for (const f of zoneOnes) {
+        const li = el("li", "ar-feat ar-feat-zone");
+        li.append(el("span", "ar-feat-name", `${f.name || f.id} ${f.version || ""}`.trim()), el("span", "ar-feat-by", " · added by the zone "));
+        const a = el("a", "btn btn-text btn-sm", `Edit ${f.name || f.id}`);
+        a.href = hash({ tab: "features", manage: f.id });
+        a.setAttribute("aria-label", `Edit ${f.name || f.id} on the zone's Features tab (staff only)`);
+        li.append(a);
+        ul.append(li);
+      }
+      if (!ul.children.length && !featuresOn) continue;
+      if (!ul.children.length) ul.append(el("li", "hint", own === null ? "The zone didn't say what runs here." : "No features yet. Open Edit to add a game mode."));
+      box.append(ul);
+      featBox.append(box);
+    }
+  }
+
   check();
   await refresh();
+  // An Edit link's address: open that arena's editors, at the part it names.
+  const want = ctx.open || {};
+  if (want.own && !left()) {
+    const mineOpen = openNow.includes(want.own);
+    if (!mineOpen && !helpingNow.includes(want.own)) {
+      say(mineMsg, `You have no open arena called ${want.own} here, so there's nothing to edit.`);
+      return;
+    }
+    const box = await openEditors(want.own, !mineOpen);
+    if (left()) return;
+    say(mineMsg, openOwnerPart(box, want));
+  }
 }

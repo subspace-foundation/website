@@ -237,13 +237,13 @@ test("a co-moderator sees the arenas they help with, changes settings and nothin
   assert.match(help.textContent, /race/);
   assert.match(help.textContent, /vega/);
   assert.match(help.textContent, /race pitch\./);
-  await help.button("Change race").click();
+  await help.link("Edit race").click();
   await settle();
   const box = help.querySelector(".ow-editors");
-  assert.match(box.textContent, /Change race/);
+  assert.match(box.textContent, /Edit race/);
   const parts = box.all().filter((e) => e.className === "ow-part").map((e) => e.children[0]._text);
   assert.deepEqual(parts, ["Settings"], "no map, files or graphics: a co-moderator uploads nothing");
-  assert.deepEqual(sent(fetch, "arena_content"), [{ name: "race" }]);
+  assert.deepEqual(sent(fetch, "arena_content").at(-1), { name: "race" }, "the helped arena's editors read it");
 });
 
 test("a co-moderator steps down after saying so, as their own bound name", async () => {
@@ -263,7 +263,7 @@ test("a co-moderator steps down after saying so, as their own bound name", async
 test("without settings from the site a co-moderator gets no editors, and is told why", async () => {
   const body = await openTab(fakeSite({ more: { owner_writes: ["map", "bots"] } }));
   const help = section(body, "Helping");
-  assert.equal(help.button("Change race"), null);
+  assert.equal(help.link("Edit race"), null);
   assert.ok(byLabel(help, "Step down from race"), "stepping down needs no editor");
   assert.match(help.textContent, /has not turned on settings changes from the site/);
 });
