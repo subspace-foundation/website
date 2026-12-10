@@ -534,11 +534,58 @@ def find_oss_pack(given: str | None) -> str:
     return path
 
 
+def have_oss_pack(given: str | None) -> bool:
+    path = given or os.environ.get("OSS_PACK") or shutil.which("oss-pack")
+    return bool(path) and Path(path).is_file()
+
+
 def run_oss_pack(oss_pack: str, args: list, what: str) -> None:
     r = subprocess.run([oss_pack, *map(str, args)], capture_output=True, text=True)
     if r.returncode != 0:
         said = (r.stderr.strip() or r.stdout.strip() or f"exit {r.returncode}").splitlines()[-1]
         raise PackError(f"{what}: {said}")
+
+
+REV40 = re.compile(r"[0-9a-f]{40}")
+HALF_KEYS = {"repo", "rev", "path"}
+
+
+def safe_rel(p, what: str) -> str:
+    """A relative path that stays where it is read from: no absolute path, no `..`, no backslash."""
+    if not isinstance(p, str) or not p or p.startswith("/") or "\\" in p or ":" in p.split("/")[0] \
+            or any(c in ("", ".", "..") for c in p.rstrip("/").split("/")):
+        raise PackError(f"{what}: {p!r} is not a plain relative path")
+    return p.rstrip("/")
+
+
+def inside(base: Path, rel: str, what: str) -> Path:
+    """base/rel, which must stay inside base once links are followed."""
+    full = (base / rel).resolve()
+    if full != base.resolve() and base.resolve() not in full.parents:
+        raise PackError(f"{what}: {rel} leads outside its source")
+    return full
+
+
+def no_links(path: Path, what: str) -> None:
+    """Refuse a symbolic link anywhere at or under `path`: a copy would follow it and put files from
+    outside the pinned source into the bundle."""
+    if path.is_symlink():
+        raise PackError(f"{what}: {path.name} is a symbolic link")
+    if path.is_dir():
+        for root, dirs, files in os.walk(path, followlinks=False):
+            for n in dirs + files:
+                if (Path(root) / n).is_symlink():
+                    rel = (Path(root) / n).relative_to(path).as_posix()
+                    raise PackError(f"{what}: {rel} is a symbolic link; a source may not hold any")
+
+
+ORG_REPO = re.compile(r"https://github\.com/subspace-foundation/[A-Za-z0-9._-]+")
+
+
+def assembled(e: dict) -> bool:
+    """The form whose halves come from their own repositories: the bundle's own files in this
+    repository's features/<folder>, `module` and `pack` each {repo, rev, path}."""
+    return isinstance(e.get("module"), dict) or isinstance(e.get("pack"), dict)
 
 
 def feature_paths(e: dict) -> list[str]:
@@ -552,6 +599,8 @@ def feature_paths(e: dict) -> list[str]:
 
 
 def check_feature_entry(e: dict) -> None:
+    if assembled(e):
+        return check_assembled_entry(e)
     allowed = {"name", "repo", "rev", "folder", "pack", "bundle"}
     unknown = sorted(set(e) - allowed)
     if unknown:
@@ -563,10 +612,102 @@ def check_feature_entry(e: dict) -> None:
         raise PackError(f"feature {e['name']!r}: give either folder (with pack, if it has one) or bundle")
     if e.get("bundle") and e.get("pack"):
         raise PackError(f"feature {e['name']!r}: a prebuilt bundle already holds its pack")
+    for k in ("folder", "pack", "bundle"):
+        if e.get(k):
+            safe_rel(e[k], f"feature {e['name']!r} {k}")
+
+
+def check_assembled_entry(e: dict) -> None:
+    name = e.get("name")
+    if not isinstance(name, str) or not name:
+        raise PackError("feature '?': needs name")
+    what = f"feature {name!r}"
+    unknown = sorted(set(e) - {"name", "folder", "module", "pack"})
+    if unknown:
+        raise PackError(f"{what}: unknown key {unknown[0]} (a feature whose halves come from their own "
+                        "repositories gives module and pack as { repo, rev, path }, and no repo or rev of its own)")
+    folder = safe_rel(e.get("folder"), f"{what} folder")
+    if not folder.startswith("features/") or folder.count("/") != 1:
+        raise PackError(f"{what}: folder must be a folder in this repository's features/, like features/escort")
+    for half in ("module", "pack"):
+        h = e.get(half)
+        if h is None:
+            continue
+        if not isinstance(h, dict) or set(h) != HALF_KEYS:
+            raise PackError(f"{what}: {half} must be {{ repo, rev, path }}")
+        if not isinstance(h["repo"], str) or not ORG_REPO.fullmatch(h["repo"]):
+            raise PackError(f"{what}: {half} repo must be a repository of https://github.com/subspace-foundation/")
+        if not isinstance(h["rev"], str) or not REV40.fullmatch(h["rev"]):
+            raise PackError(f"{what}: {half} rev must be a full 40-character commit")
+        safe_rel(h["path"], f"{what} {half} path")
+
+
+def assemble_feature(e: dict, local: Path | None, cache: Path, staging: Path, tool: str,
+                     own: Path) -> tuple[Path, str]:
+    """Build an assembled entry: feature.toml, README.md and CHANGELOG.md from this repository's
+    features/<folder>, module.toml, main.lua and scripts/ from the module's source, the pack from its
+    own. Returns the bundle (in `staging`) and the address it is shown as built from."""
+    what = f"feature {e['name']!r}"
+    mine = inside(own, e["folder"], what)
+    no_links(mine, what)
+    if not (mine / "feature.toml").is_file():
+        raise PackError(f"{what}: no feature.toml in {e['folder']}")
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        work = t / Path(e["folder"]).name
+        work.mkdir()
+        for name in ("feature.toml", "README.md", "CHANGELOG.md"):
+            if (mine / name).is_file():
+                shutil.copyfile(mine / name, work / name)
+        shown = ""
+        if e.get("module"):
+            mod, shown = fetch_half(e, "module", local, cache)
+            no_links(mod, f"{what} module")
+            if not (mod / "module.toml").is_file() or not (mod / "main.lua").is_file():
+                raise PackError(f"{what}: the module at {e['module']['path']} has no module.toml and main.lua")
+            for name in ("module.toml", "main.lua"):
+                shutil.copyfile(mod / name, work / name)
+            if (mod / "scripts").is_dir():
+                shutil.copytree(mod / "scripts", work / "scripts", symlinks=False)
+        args = ["feature", "build", work, "-o", t / "out"]
+        (t / "out").mkdir()
+        if e.get("pack"):
+            pack, pack_shown = fetch_half(e, "pack", local, cache)
+            no_links(pack, f"{what} pack")
+            shown = shown or pack_shown
+            args += ["--pack", pack]
+        run_oss_pack(tool, args, f"{what}: oss-pack feature build")
+        built = list((t / "out").glob("*.feature.zip"))
+        if len(built) != 1:
+            raise PackError(f"{what}: oss-pack feature build wrote {len(built)} bundles")
+        bundle = staging / built[0].name
+        shutil.copyfile(built[0], bundle)
+    return bundle, shown
+
+
+def fetch_half(e: dict, half: str, local: Path | None, cache: Path) -> tuple[Path, str]:
+    """Fetch one half of an assembled entry; its path inside the fetched tree, and where it is shown."""
+    h = e[half]
+    path = h["path"]
+    where = path if not path.endswith(".zip") else str(Path(path).parent)
+    base = local if local else fetch_source({"name": f"{e['name']} {half}", "repo": h["repo"], "rev": h["rev"],
+                                            "path": where}, cache)
+    full = inside(base, path, f"feature {e['name']!r} {half}")
+    if not full.exists():
+        raise PackError(f"feature {e['name']!r}: no {path} in {h['repo']} at {h['rev'][:7]}")
+    return full, f"{h['repo']}/tree/{h['rev']}/{path}"
+
+
+def entry_sources(e: dict) -> list[tuple[str, str, str]]:
+    """(label, repo, rev) of each repository an entry is built from."""
+    if assembled(e):
+        return [(f"{e['name']} {half}", e[half]["repo"], e[half]["rev"]) for half in ("module", "pack") if e.get(half)]
+    return [(e["name"], e["repo"], e["rev"])]
 
 
 def collect_features(cat: dict, entries: list[dict], local: Path | None, cache: Path, oss_pack: str | None,
-                     unsigned: bool = False, signatures: Path = SIGNATURES) -> list[tuple[Feature, Path]]:
+                     unsigned: bool = False, signatures: Path = SIGNATURES,
+                     staging_name: str = "features") -> list[tuple[Feature, Path]]:
     """Build and check every `[[features]]` entry. Returns each feature and its bundle (in `cache`)."""
     if not entries:
         return []
@@ -577,7 +718,7 @@ def collect_features(cat: dict, entries: list[dict], local: Path | None, cache: 
     if not keys and not unsigned:
         raise PackError("[feature_catalogue] keys is empty: no signature could be trusted")
     tool = find_oss_pack(oss_pack)
-    staging = cache / "features"
+    staging = cache / staging_name
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
@@ -585,6 +726,10 @@ def collect_features(cat: dict, entries: list[dict], local: Path | None, cache: 
     seen: dict[str, str] = {}
     for e in entries:
         check_feature_entry(e)
+        if assembled(e):
+            bundle, source_url = assemble_feature(e, local, cache, staging, tool, signatures.parent)
+            found.append(check_built(e, bundle, source_url, tool, keys, unsigned, signatures, seen))
+            continue
         if not re.fullmatch(r"[0-9a-f]{40}", e["rev"]):
             raise PackError(f"feature {e['name']!r}: rev must be a full 40-character commit")
         if local:
@@ -597,24 +742,26 @@ def collect_features(cat: dict, entries: list[dict], local: Path | None, cache: 
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
             if e.get("bundle"):
-                src_zip = base / e["bundle"]
+                src_zip = inside(base, e["bundle"], what)
                 if not src_zip.is_file():
                     raise PackError(f"{what}: no {e['bundle']} at its rev")
                 bundle = staging / src_zip.name
                 shutil.copyfile(src_zip, bundle)
                 source_url = f"{e['repo']}/blob/{e['rev']}/{e['bundle']}"
             else:
-                folder = base / e["folder"]
+                folder = inside(base, e["folder"], what)
                 if not (folder / "feature.toml").is_file():
                     raise PackError(f"{what}: no feature.toml in {e['folder']} at its rev")
+                no_links(folder, what)
                 # build writes the pack's hash into feature.toml, so it builds a copy
                 work = t / folder.name
                 shutil.copytree(folder, work)
                 args = ["feature", "build", work, "-o", t / "out"]
                 (t / "out").mkdir()
                 if e.get("pack"):
-                    if not (base / e["pack"]).exists():
+                    if not inside(base, e["pack"], what).exists():
                         raise PackError(f"{what}: no {e['pack']} at its rev")
+                    no_links(inside(base, e["pack"], what), what)
                     args += ["--pack", base / e["pack"]]
                 run_oss_pack(tool, args, f"{what}: oss-pack feature build")
                 built = list((t / "out").glob("*.feature.zip"))
@@ -623,39 +770,46 @@ def collect_features(cat: dict, entries: list[dict], local: Path | None, cache: 
                 bundle = staging / built[0].name
                 shutil.copyfile(built[0], bundle)
                 source_url = f"{e['repo']}/tree/{e['rev']}/{e['folder']}"
-        m = FEATURE_FILE.match(bundle.name)
-        if not m:
-            raise PackError(f"{what}: {bundle.name} is not named <id>-<version>.feature.zip")
-        sig = signatures / f"{m.group(1)}-{m.group(2)}.feature.sig"
-        if unsigned:
-            run_oss_pack(tool, ["feature", "check", bundle], f"{what}: oss-pack feature check")
-            sig_text, key = "", ""
-        else:
-            if not sig.is_file():
-                raise PackError(f"{what}: no signature features/{sig.name} (sign the bundle this build makes "
-                                f"with oss-pack feature sign and commit the .sig)")
-            sig_text = sig.read_text("utf-8")
-            sm = SIG_TEXT.match(sig_text)
-            if not sm:
-                raise PackError(f"{what}: features/{sig.name} is not a feature-bundle signature file")
-            key = sm.group(1)
-            args = ["feature", "check", bundle, "--sig", sig]
-            for k in keys:
-                args += ["--trust", k]
-            run_oss_pack(tool, args, f"{what}: oss-pack feature check")
-        f = read_bundle(bundle)
-        f.signature, f.key = sig_text, key
-        f.source_url, f.source_name = source_url, e["name"]
-        if f.feature_id in FEATURE_RESERVED or f.feature_id.startswith("."):
-            # A leading dot covers "." and "..": the id names a folder under /features/.
-            raise PackError(f"{bundle.name}: id {f.feature_id!r} is a name the site uses for its own files"
-                            " or starts with a dot")
-        at = (f.feature_id, f.version)
-        if at in seen:
-            raise PackError(f"{f.feature_id} {f.version} is offered twice ({seen[at]} and {e['name']})")
-        seen[at] = e["name"]
-        found.append((f, bundle))
+        found.append(check_built(e, bundle, source_url, tool, keys, unsigned, signatures, seen))
     return newest_with_history(found)
+
+
+def check_built(e: dict, bundle: Path, source_url: str, tool: str, keys: list[str], unsigned: bool,
+                signatures: Path, seen: dict) -> tuple[Feature, Path]:
+    """Check a built bundle (its signature too, unless unsigned) and read it."""
+    what = f"feature {e['name']!r}"
+    m = FEATURE_FILE.match(bundle.name)
+    if not m:
+        raise PackError(f"{what}: {bundle.name} is not named <id>-<version>.feature.zip")
+    sig = signatures / f"{m.group(1)}-{m.group(2)}.feature.sig"
+    if unsigned:
+        run_oss_pack(tool, ["feature", "check", bundle], f"{what}: oss-pack feature check")
+        sig_text, key = "", ""
+    else:
+        if not sig.is_file():
+            raise PackError(f"{what}: no signature features/{sig.name} (sign the bundle this build makes "
+                            f"with oss-pack feature sign and commit the .sig)")
+        sig_text = sig.read_text("utf-8")
+        sm = SIG_TEXT.match(sig_text)
+        if not sm:
+            raise PackError(f"{what}: features/{sig.name} is not a feature-bundle signature file")
+        key = sm.group(1)
+        args = ["feature", "check", bundle, "--sig", sig]
+        for k in keys:
+            args += ["--trust", k]
+        run_oss_pack(tool, args, f"{what}: oss-pack feature check")
+    f = read_bundle(bundle)
+    f.signature, f.key = sig_text, key
+    f.source_url, f.source_name = source_url, e["name"]
+    if f.feature_id in FEATURE_RESERVED or f.feature_id.startswith("."):
+        # A leading dot covers "." and "..": the id names a folder under /features/.
+        raise PackError(f"{bundle.name}: id {f.feature_id!r} is a name the site uses for its own files"
+                        " or starts with a dot")
+    at = (f.feature_id, f.version)
+    if at in seen:
+        raise PackError(f"{f.feature_id} {f.version} is offered twice ({seen[at]} and {e['name']})")
+    seen[at] = e["name"]
+    return f, bundle
 
 
 def version_key(v: str) -> tuple[int, ...]:
@@ -807,8 +961,8 @@ def features_body(features: list[Feature], entries: list[dict]) -> str:
         rows = ('<div class="empty"><p>No official features yet. The first ones are being made from the halves '
                 'that already exist: a server module and the pack that shows it.</p></div>')
     srcs = ", ".join(
-        f'<a class="link" href="{esc(e["repo"])}/tree/{esc(e["rev"])}">{esc(e["name"])}</a> at <code>{esc(e["rev"][:7])}</code>'
-        for e in entries)
+        f'<a class="link" href="{esc(repo)}/tree/{esc(rev)}">{esc(label)}</a> at <code>{esc(rev[:7])}</code>'
+        for e in entries for label, repo, rev in entry_sources(e))
     from_line = f"Built from {srcs}. " if srcs else ""
     return f"""<h2 class="sr-only">All features</h2>
 <div class="list-bar"><span class="list-end"><span class="result-count">{plural(len(features), "feature")}</span></span></div>
@@ -1703,7 +1857,8 @@ def safe_to_replace(out: Path) -> None:
 
 def build(out: Path, local: Path | None = None, sources_file: Path | None = None,
           cache: Path | None = None, releases: dict[str, Release] | None = None,
-          oss_pack: str | None = None, unsigned: bool = False, signatures: Path = SIGNATURES) -> list[Pack]:
+          oss_pack: str | None = None, unsigned: bool = False, signatures: Path = SIGNATURES,
+          require_oss_pack: bool = False) -> list[Pack]:
     """`releases`: the release check's answer per repository; None asks GitHub. `oss_pack`: the
     oss-pack the feature bundles are built with (else OSS_PACK or the PATH); `unsigned` builds
     them without signatures, for trying them locally (zones refuse those)."""
@@ -1712,13 +1867,24 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     cat = conf.get("feature_catalogue", {})
     origin = cat.get("origin", "")
     entries = conf.get("features", [])
-    if entries and not re.fullmatch(r"https://[a-z0-9.-]+(:[0-9]+)?", origin or ""):
+    # Candidates are bundles not signed yet: every build makes and checks them (all but the
+    # signature) and publishes none; an --unsigned build, made to sign them, publishes them too.
+    candidates = conf.get("feature_candidates", [])
+    if unsigned:
+        entries = entries + candidates
+    if (entries or candidates) and not re.fullmatch(r"https://[a-z0-9.-]+(:[0-9]+)?", origin or ""):
         raise PackError("[feature_catalogue] origin must be the site's https:// origin, like https://example.org")
     if releases is None:
         releases = {repo: fetch_release(repo) for _, repo, _, _ in PRODUCTS}
     found = collect_packs(sources, local, cache or ROOT / ".cache")
     packs = [p for p, _ in found]
     built = collect_features(cat, entries, local, cache or ROOT / ".cache", oss_pack, unsigned, signatures)
+    if candidates and not unsigned:
+        if require_oss_pack or have_oss_pack(oss_pack):
+            collect_features(cat, candidates, local, cache or ROOT / ".cache", oss_pack, True, signatures, "candidates")
+        else:
+            print(f"note: {len(candidates)} feature candidate(s) not built or checked: no oss-pack "
+                  "(pass --oss-pack or set OSS_PACK; CI does, with --require-oss-pack)", file=sys.stderr)
     features = [f for f, _ in built]
 
     if out.exists():
@@ -1805,10 +1971,13 @@ def main(argv=None) -> int:
     ap.add_argument("--unsigned", action="store_true",
                     help="build the feature bundles without their signatures, to try them or to sign them; "
                          "zones refuse unsigned bundles, so never deploy such a build")
+    ap.add_argument("--require-oss-pack", action="store_true",
+                    help="stop if oss-pack is missing, rather than leave the feature candidates unbuilt (CI)")
     args = ap.parse_args(argv)
     try:
         releases = load_releases(args.releases) if args.releases else None
-        packs = build(args.out, args.source, releases=releases, oss_pack=args.oss_pack, unsigned=args.unsigned)
+        packs = build(args.out, args.source, releases=releases, oss_pack=args.oss_pack, unsigned=args.unsigned,
+                      require_oss_pack=args.require_oss_pack)
     except PackError as e:
         print(f"build stopped: {e}", file=sys.stderr)
         return 1

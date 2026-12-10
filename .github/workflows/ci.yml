@@ -82,7 +82,7 @@ jobs:
       - name: Build the site from the pinned pack and feature sources
         env:
           OSS_PACK: ${{ github.workspace }}/_deps/oss-client/target/release/oss-pack
-        run: python build.py
+        run: python build.py --require-oss-pack
       - name: Upload the built site
         uses: actions/upload-artifact@v4
         with:
