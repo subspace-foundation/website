@@ -27,3 +27,11 @@
   .sw-row { grid-template-columns: 1fr; }
   .ow-settings select.input { max-width: none; }
 }
+
+/* Team spawns on the arena's map (owner-spawns.js) */
+.sp { display: grid; gap: 10px; }
+.sp-teams { display: flex; flex-wrap: wrap; gap: 6px; }
+.sp-team { border-width: 2px; background: transparent; }
+.sp-team[aria-pressed="true"] { background: var(--ink); color: #0b0e14; }
+.sp-canvas { max-width: 512px; touch-action: none; }
+.sp-list { margin: 0; padding-left: 20px; display: grid; gap: 2px; font: 13px/1.45 var(--mono); color: #c9d0dc; }

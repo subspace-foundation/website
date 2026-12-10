@@ -8,6 +8,7 @@
    editable. Text goes in with textContent only. */
 
 import { shipWizard, shipOf } from "./ship-wizard.js";
+import { spawnPlacer, spawnTeams, isSpawnSetting } from "./owner-spawns.js";
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
@@ -66,11 +67,13 @@ export function settingChanges(settings, typed) {
 
 /** The panels the editor knows, in order. Teams, Scoring and Time are always named: when the zone
     lists none of their settings they're left out with a note. */
-export const PANELS = ["Teams", "Scoring", "Time", "Ships"];
+export const PANELS = ["Teams", "Spawns", "Scoring", "Time", "Ships"];
 const NAMED = ["Teams", "Scoring", "Time"];
 
-/** The panel a setting goes in: the operator's group when given, else by its section and key. */
+/** The panel a setting goes in: Spawns for a team spawn, else the operator's group when given,
+    else by its section and key. */
 export function panelOf(s) {
+  if (isSpawnSetting(s)) return "Spawns"; // the map placer needs them together
   if (s && typeof s.group === "string" && s.group) {
     const known = PANELS.find((p) => p.toLowerCase() === s.group.toLowerCase());
     return known || s.group;
@@ -152,6 +155,8 @@ export const cannotPreview = (r) => !!(r && r.data && r.data.error && r.data.err
 export function settingsEditor(sec, list, ctx) {
   const { el, id, button, status, say } = ctx;
   const rows = new Map(); // "Section:Key" → { s, get(), set(v), check() }
+  const watchers = [];
+  const changed = () => { for (const f of watchers) f(); };
 
   const field = (s) => {
     const wrap = el("div", "field os-field");
@@ -167,7 +172,7 @@ export function settingsEditor(sec, list, ctx) {
       for (const [v, words] of opts) { const o = el("option", "", words); o.value = v; input.append(o); }
       get = () => input.value;
       put = (v) => { input.value = v; };
-      input.addEventListener("change", () => check());
+      input.addEventListener("change", () => { check(); changed(); });
     } else {
       input = el("input", "input");
       input.type = "text";
@@ -175,7 +180,7 @@ export function settingsEditor(sec, list, ctx) {
       // No maxlength: it counts UTF-16 units, while the zone (and valueProblem) count characters.
       get = () => input.value;
       put = (v) => { input.value = v; };
-      input.addEventListener("input", () => check());
+      input.addEventListener("input", () => { check(); changed(); });
     }
     input.id = id("os-s");
     input.dataset.setting = idOf(s);
@@ -203,17 +208,23 @@ export function settingsEditor(sec, list, ctx) {
   const { panels: ps, missing } = panels(list);
   const form = el("form", "ow-settings");
   form.setAttribute("novalidate", "");
-  const editor = { set: (section, key, value) => { const r = rows.get(`${section}:${key}`); if (r) r.set(value); } };
+  const editor = {
+    set: (section, key, value) => { const r = rows.get(`${section}:${key}`); if (r) { r.set(value); changed(); } },
+    get: (k) => { const r = rows.get(k); return r ? r.get() : ""; },
+    watch: (f) => { watchers.push(f); },
+  };
   for (const p of ps) {
     const box = el("fieldset", "os-panel");
     box.dataset.panel = p.name.toLowerCase();
     box.append(el("legend", "os-legend", p.name));
     if (p.name === "Ships") box.append(shipWizard(p.settings, { el, id, button, editor }));
+    if (p.name === "Spawns" && spawnTeams(p.settings).length) box.append(spawnPlacer(p.settings, { el, id, button, editor, name: ctx.name, ask: ctx.ask }));
     for (const s of p.settings) box.append(field(s));
     form.append(box);
   }
   const note = missingNote(missing);
   if (note) sec.append(el("p", "hint os-missing", note));
+  if (!spawnTeams(list).length) sec.append(el("p", "hint os-missing", "Spawns: this zone doesn't let owners move team spawns. Its operator can list Spawn:Team0-X, -Y and -Radius in OwnerSettings."));
   if (!ps.some((p) => p.name === "Ships")) sec.append(el("p", "hint os-missing", "Ships: this zone doesn't let owners change ship settings, so the ship wizard is off."));
 
   const save = button("Save settings", "btn btn-primary");
