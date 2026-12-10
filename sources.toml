@@ -51,6 +51,9 @@ rev = "92b395ce45c0e2474d3112aeed0dad009ef2aad8"
 [feature_catalogue]
 origin = "https://subspacefoundation.com"
 keys = ["acdb59af9c06a1dff83ebb60cc0e84ea889315a8454078b15c985de3b0d80aad"]
+# Who holds each key, by name: feature and pack pages say "Signed by" this name (the full key stays
+# under Technical details). A trusted key with no name shows as its short fingerprint.
+signers = { "acdb59af9c06a1dff83ebb60cc0e84ea889315a8454078b15c985de3b0d80aad" = "Dare" }
 
 # Each feature is one [[features]] entry, pinned to a commit like a pack source:
 #

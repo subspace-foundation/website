@@ -1923,3 +1923,36 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
   .zone-rules { grid-template-columns: 1fr; gap: 0; }
   .zone-acts .btn { width: 100%; }
 }
+
+/* ---------------------------------------------------- feature and pack pages (one template) */
+/* A button's icon keeps its own size: the bundle and zip downloads drew theirs at the SVG's full
+   box, past the button. */
+.btn > svg { width: 16px; height: 16px; flex: none; }
+.lst .pack-line { margin-bottom: 24px; }
+.lst .pack-intro .pack-preview,
+.lst .pack-intro .pk-demo { margin: 0 0 8px; }
+.lst .pk-demo-title { font-size: 24px; margin: 40px 0 16px; }
+.lst .facts .btn-secondary[download] { margin-bottom: 4px; }
+.lst .key-facts { grid-template-columns: 88px minmax(0, 1fr); row-gap: 12px; margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--line); }
+.lst .key-facts dd { font-size: 14px; line-height: 1.45; }
+.signer { font-weight: 600; text-decoration: underline dotted var(--line-2); text-underline-offset: 4px; cursor: help; }
+.lst-tech { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.lst-tech > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.lst-tech > summary:hover { color: var(--ink); }
+.lst-tech[open] > summary { margin-bottom: 14px; }
+.lst-tech .hash { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lst-more { margin-top: 48px; border-top: 1px solid var(--line); }
+.lst-more > summary {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+  padding: 20px 0; cursor: pointer; list-style: none;
+}
+.lst-more > summary::-webkit-details-marker { display: none; }
+.lst-more > summary .h2 { font-size: 22px; }
+.lst-more > summary .h2::before { content: "+"; display: inline-block; width: 1.1em; color: var(--muted); }
+.lst-more[open] > summary .h2::before { content: "−"; }
+.lst-more > summary .aside { font-size: 14px; color: var(--muted); }
+.lst-more > .pack-sec:first-of-type { padding-top: 16px; }
+@media (max-width: 600px) {
+  .lst-more > summary .aside { display: none; }
+  .lst .pack-line { font-size: 18px; }
+}

@@ -424,11 +424,11 @@ class Build(unittest.TestCase):
         self.assertNotIn("autoplay", video)
         self.assertIn(f'<p class="api2-note">{build.API2_NOTE}</p>', page)
         self.assertIn("SubSpace Foundation Client", build.API2_NOTE)
-        # the recording sits under the demo, with its own heading
-        demo, rec = page.index('class="pk-demo"'), page.index("<h2 class=\"h2\">Recorded in game</h2>")
-        self.assertLess(demo, rec)
-        self.assertLess(rec, page.index("<video"))
-        self.assertIn("<figcaption class=\"stage-cap\">The preview show, with its sounds</figcaption>", page)
+        # the recording leads the page (one template, website#107); the demo drawn in the page is
+        # further down, under "Try it here"
+        self.assertLess(page.index("<video"), page.index('<h2 class="h2 pk-demo-title">Try it here</h2>'))
+        self.assertLess(page.index("Try it here"), page.index('class="pk-demo"'))
+        self.assertIn('<figcaption class="stage-cap">Recorded in game: the preview show, with its sounds</figcaption>', page)
         listing = (self.out / "packs/index.html").read_text()
         self.assertIn('<span class="tag">API 2 demo</span>', listing)
         # the list draws its demo, as it does the older packs', and loads no picture for it
@@ -585,10 +585,13 @@ class Build(unittest.TestCase):
         make_zip(self.src / "examples/big.zip", {}, man=man)
         self.run_build()
         page = (self.out / "packs/example.big-ship/index.html").read_text()
-        line = build.SHORT_LINES["example.big-ship"]
-        self.assertIn(f'<p class="pack-line">{line}</p>', page)
+        self.assertIn(f'<p class="pack-line">{build.LISTINGS["example.big-ship"][0]}</p>', page)
         self.assertIn("<tr><td>description</td><td>SHIP_VISUAL: id 1</td></tr>", page)
+        line = build.SHORT_LINES["example.big-ship"]
         self.assertIn(f'<p class="line">{line}</p>', (self.out / "packs/index.html").read_text())
+        # a pack with no line of its own leads with its short line or manifest sentence
+        hello = (self.out / "packs/test.hello/index.html").read_text()
+        self.assertRegex(hello, r'<p class="pack-line">[^<]+</p>')
 
     def test_kill_streak_demo_is_todays_banner(self):
         man = manifest({}, pack_id='"example.kill-streak"', name='"Kill Streak"')

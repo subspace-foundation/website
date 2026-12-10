@@ -1179,7 +1179,121 @@ def pack_carriers(features: list[Feature]) -> dict[tuple[str, str], Feature]:
     return out
 
 
-def feature_page(f: Feature, ids: set[str]) -> str:
+# One template for every feature page and pack page (website#107), so a visitor can skim it: the
+# name and one line, the thing in play, then beside it the action and a few key facts; the long
+# text, the checks and the hashes are under "More about", closed. LISTINGS has each page's line and
+# its "Adds" fact, written for that skim; a page not listed falls back to the summary it was given.
+LISTINGS = {
+    "foundation.voice-menu": ("Press V, then two letters: a voice line to everyone or to your team.",
+                              "A V menu of chat lines, with spoken clips"),
+    "example.kill-streak": ("A banner and a rising tone each time you chain kills without dying.",
+                            "A streak banner, a tone, and !streak in chat"),
+    "example.arena-clock": ("A small panel: your time in this arena and the players in view.",
+                            "One HUD panel; F9 hides it"),
+    "example.big-ship": ("A bigger ship: 56-pixel frames for a 28-pixel hull.",
+                         "One ship sheet, for a zone to give a ship"),
+    "example.chimes": ("A short tone when you enter an arena, change ship or spot a player.",
+                       "Three tones, nothing on screen"),
+    "example.lighting": ("Shots, bombs and explosions light up the walls around them.",
+                         "The client's lighting, at its default levels"),
+    "foundation.control-deck": ("Build your own HUD: a reticle, a compass and a speed bar, set in one window.",
+                                "A settings window on F9 and three HUD pieces, saved"),
+    "foundation.arena-board": ("A live scoreboard, with markers and edge arrows for flags and balls.",
+                               "Team scores, top pilots, markers and goal banners"),
+    "foundation.fireworks": ("Fireworks where ships die, a shield bubble round your team, and trails.",
+                             "Kill fireworks with callouts, a team bubble, ship trails"),
+    "foundation.soundtrack": ("Arena music that crossfades, and kill sounds that climb with your streak.",
+                              "Two music tracks, kill sounds, a now-playing window"),
+    "foundation.round-hud": ("Timed rounds: a countdown, a round clock, team score bars and a winner.",
+                             "A round HUD, or the zone's own timer and scores"),
+    "foundation.ctf": ("Capture the flag: bring their flag home while yours is safe.",
+                       "A game mode on the zone, and its HUD"),
+    "foundation.escort": ("Escort the beacon through its checkpoints, or hold it off until time runs out.",
+                          "A game mode on the zone, and its HUD"),
+    "foundation.hold-base": ("Hold the base: your team scores while only your ships are inside.",
+                             "A game mode on the zone, and its HUD"),
+}
+
+
+def page_line(thing_id: str, fallback: str) -> str:
+    return LISTINGS[thing_id][0] if thing_id in LISTINGS else fallback
+
+
+def signer(key: str, signers: dict[str, str]) -> str:
+    """Who signed, by name: [feature_catalogue] signers maps a trusted key to its holder's name.
+    A key with no name shows as its short fingerprint."""
+    name = signers.get(key)
+    if name:
+        return f'<span class="signer" title="Key {esc(key)}">{esc(name)}</span>'
+    return f'<code title="{esc(key)}">{esc(short_hash(key))}</code>'
+
+
+def listing_media(thing_id: str, p: Pack | None) -> tuple[str, str]:
+    """(the picture at the top, a demo to try further down). A recording from the game comes first;
+    without one, the pack's demo drawn in the page (said to be one), or its sketch."""
+    if thing_id in SHOTS:
+        name, cap = SHOTS[thing_id]
+        if thing_id in CLIPS:
+            inner = (f'<video class="thumb shot clip" src="/static/shots/{name}.mp4" poster="/static/shots/{name}.jpg" '
+                     f'width="1280" height="720" controls preload="none" playsinline></video>')
+        else:
+            inner = (f'<img class="thumb shot" src="/static/shots/{name}.jpg" width="1280" height="720" '
+                     f'alt="{esc(cap.removeprefix("Recorded in game: "))}" decoding="async">')
+        top = (f'<figure class="pack-preview lst-shot"><div class="pack-stage">{inner}</div>'
+               f'<figcaption class="stage-cap">{esc(cap)}</figcaption></figure>')
+        return top, (pack_demo(p, "Try it here") if p is not None else "")
+    if p is None:
+        return "", ""
+    if p.pack_id in DEMOS:
+        return pack_demo(p), ""
+    return (f'<figure class="pack-preview"><div class="pack-stage">{preview_canvas(p, large=True)}</div>'
+            f'<figcaption class="stage-cap">{stage_caption(p)}</figcaption></figure>'), ""
+
+
+def listing_page(*, crumb: tuple[str, str], name: str, line: str, note: str, media: tuple[str, str],
+                 action: str, facts: list[tuple[str, str]], tech: list[tuple[str, str]], more: str,
+                 label: str) -> str:
+    top, demo = media
+    fact_rows = "".join(f"<dt>{a}</dt><dd>{b}</dd>" for a, b in facts)
+    tech_rows = "".join(f"<dt>{a}</dt><dd>{b}</dd>" for a, b in tech)
+    return f"""<div class="wrap">
+<nav class="crumb" aria-label="Breadcrumb"><a href="{crumb[1]}">{crumb[0]}</a><span aria-hidden="true">/</span>{esc(name)}</nav>
+
+<div class="pack-grid lst">
+  <div class="pack-main">
+    <div class="pack-intro">
+      <h1 class="h1 pack-title">{esc(name)}</h1>
+      <p class="pack-line">{esc(line)}</p>
+      {note}
+      {top}
+    </div>
+
+    <div class="pack-rest">
+      {demo}
+      <details class="lst-more">
+        <summary><span class="h2">More about {esc(name)}</span><span class="aside">what it does in full, and the checks</span></summary>
+        {more}
+      </details>
+    </div>
+  </div>
+
+  <aside class="facts" aria-label="{label}">
+    {action}
+    <dl class="dl key-facts">{fact_rows}</dl>
+    <details class="lst-tech"><summary>Technical details</summary><dl class="dl">{tech_rows}</dl></details>
+  </aside>
+</div>
+</div>"""
+
+
+def copy_row(label: str, value: str) -> tuple[str, str]:
+    return (label, f'<span class="hash"><code title="{esc(value)}">{esc(short_hash(value) if len(value) == 64 else value)}</code>'
+                   f'<button type="button" class="copy" data-copy="{esc(value)}">Copy</button></span>')
+
+
+def feature_page(f: Feature, ids: set[str], signers: dict[str, str] | None = None,
+                 packs: dict[str, Pack] | None = None) -> str:
+    signers = signers or {}
     readme = f.readme
     first = readme.lstrip().split("\n", 1)
     if first[0].startswith("#") and first[0].lstrip("#").strip() == f.name:
@@ -1192,44 +1306,29 @@ def feature_page(f: Feature, ids: set[str]) -> str:
     authors = ", ".join(f.authors) or "unknown"
     if f.signature:
         sig_check = (f'<details class="check check-ok"><summary>{CHECK_ICON}<span class="name">Signature</span>'
-                     f'<span class="msg">Signed by <code>{esc(short_hash(f.key))}</code></span></summary>'
+                     f'<span class="msg">Signed by {signer(f.key, signers)}</span></summary>'
                      f'<div class="check-detail"><p>Checked against the publisher keys this site trusts. A zone installs '
                      f'it only if its own <code>[Features] Keys</code> has this key.</p>'
                      f'<p><code>{esc(f.key)}</code></p></div></details>')
-        sig_fact = (f'<dt>Signed by</dt><dd class="hash"><code title="{esc(f.key)}">{esc(short_hash(f.key))}</code>'
-                    f'<button type="button" class="copy" data-copy="{esc(f.key)}">Copy</button></dd>')
         sig_link = f'<a class="arrow-link" href="/features/files/{esc(f.sig_name)}" download>Signature file <span aria-hidden="true">→</span></a>'
     else:
         sig_check = (f'<details class="check check-warn"><summary>{CHECK_ICON}<span class="name">Signature</span>'
                      f'<span class="msg"><span class="state">Not signed</span>a local build</span></summary>'
                      f'<div class="check-detail"><p>This site was built with <code>--unsigned</code>. Zones refuse '
                      f'unsigned bundles.</p></div></details>')
-        sig_fact, sig_link = "", ""
-    players = ""
+        sig_link = ""
     if f.pack:
         players = (f"<p>Players who join get the pack <b>{esc(f.pack['name'])}</b> "
                    f"(<code>{esc(f.pack['id'])}</code> {esc(f.pack['version'])}), {esc(human_size(f.pack['size']))}, "
                    f"for client pack API {f.pack['api_version']}.</p>")
         players += ("<p>It is cosmetic: it only changes how players look, and each player can turn it off.</p>"
                     if f.pack["cosmetic"] else "<p>It is not cosmetic: it is part of how the feature plays.</p>")
+        gets = f"A {esc(human_size(f.pack['size']))} pack when they join" + (
+            ", and can turn it off" if f.pack["cosmetic"] else "")
     else:
         players = "<p>Nothing: the feature runs on the zone only, and players download nothing.</p>"
-    module = (f'<dt>Module</dt><dd><code>{esc(f.module["id"])}</code> <span class="sub">· server API {esc(f.module["api"])}</span></dd>'
-              if f.module else "")
-    home = f'<dt>Homepage</dt><dd><a class="link" href="{esc(f.homepage)}">{esc(urlsplit(f.homepage).netloc or f.homepage)} ↗</a></dd>' if f.homepage else ""
-    return f"""<div class="wrap">
-<nav class="crumb" aria-label="Breadcrumb"><a href="/features/">Features</a><span aria-hidden="true">/</span>{esc(f.name)}</nav>
-
-<div class="pack-grid">
-  <div class="pack-main">
-    <div class="pack-intro">
-      <h1 class="h1 pack-title">{esc(f.name)}</h1>
-      <p class="pack-id"><code>{esc(f.feature_id)}</code></p>
-      <p class="pack-line">{esc(f.summary)}</p>
-    </div>
-
-    <div class="pack-rest">
-      {f'<section class="pack-sec" aria-labelledby="about"><div class="sec-head"><h2 class="h2" id="about">About</h2></div>{about}</section>' if about else ""}
+        gets = "Nothing to download"
+    more = f"""{f'<section class="pack-sec" aria-labelledby="about"><div class="sec-head"><h2 class="h2" id="about">About</h2></div>{about}</section>' if about else ""}
 
       <section class="pack-sec" aria-labelledby="players">
         <div class="sec-head"><h2 class="h2" id="players">What players get</h2></div>
@@ -1257,31 +1356,32 @@ def feature_page(f: Feature, ids: set[str]) -> str:
             <div class="check-detail"><p>SHA-256 of the bundle. A zone installs exactly these bytes, or nothing.</p></div></details>
         </div>
         <p class="checked-note">The build does not run the module. Whether it can run in your zone shows on <a class="link" href="/zones/">My zones</a>.</p>
-      </section>
-    </div>
-  </div>
-
-  <aside class="facts" aria-label="Feature facts">
-    {add_box(f) if f.signature else ""}
-    <a class="btn {"btn-secondary" if f.signature else "btn-primary"}" href="/features/files/{esc(f.zip_name)}" download>{DOWNLOAD_ICON}Download bundle · {esc(human_size(f.size))}</a>
-    {sig_link}
-    <hr>
-    <dl class="dl">
-      <dt>Version</dt><dd><span class="v">{esc(f.version)}</span></dd>
-      <dt>Contains</dt><dd>{esc(feature_kind(f))}</dd>
-      {module}
-      <dt>Players get</dt><dd>{players_line(f)}</dd>
-      <dt>Licence</dt><dd>{esc(f.license)}</dd>
-      <dt>SHA-256</dt><dd class="hash"><code title="{esc(f.sha256)}">{esc(short_hash(f.sha256))}</code><button type="button" class="copy" data-copy="{esc(f.sha256)}">Copy</button></dd>
-      {sig_fact}
-      <dt>Feature id</dt><dd class="hash"><code>{esc(f.feature_id)}</code><button type="button" class="copy" data-copy="{esc(f.feature_id)}">Copy</button></dd>
-      <dt>{"Author" if len(f.authors) == 1 else "Authors"}</dt><dd>{esc(authors)}</dd>
-      {home}
-      <dt>Source</dt><dd><a class="link" href="{esc(f.source_url)}">{esc(f.source_name)} ↗</a></dd>
-    </dl>
-  </aside>
-</div>
-</div>"""
+      </section>"""
+    action = (f'{add_box(f) if f.signature else ""}'
+              f'<a class="btn {"btn-secondary" if f.signature else "btn-primary"}" href="/features/files/{esc(f.zip_name)}" download>'
+              f'{DOWNLOAD_ICON}<span>Download bundle · {esc(human_size(f.size))}</span></a>{sig_link}')
+    facts = [("Adds", esc(LISTINGS[f.feature_id][1]) if f.feature_id in LISTINGS else esc(feature_kind(f))),
+             ("Install", "Zone owners, from My zones" if f.signature else "Not yet: it is not signed"),
+             ("Players get", gets),
+             ("Version", f'<span class="v">{esc(f.version)}</span>')]
+    if f.signature:
+        facts.append(("Signed by", signer(f.key, signers)))
+    tech = [("Contains", esc(feature_kind(f)))]
+    if f.module:
+        tech.append(("Module", f'<code>{esc(f.module["id"])}</code> <span class="sub">· server API {esc(f.module["api"])}</span>'))
+    tech += [("Licence", esc(f.license)), copy_row("SHA-256", f.sha256)]
+    if f.signature:
+        tech.append(copy_row("Key", f.key))
+    tech += [copy_row("Feature id", f.feature_id), ("Author" if len(f.authors) == 1 else "Authors", esc(authors))]
+    if f.homepage:
+        tech.append(("Homepage", f'<a class="link" href="{esc(f.homepage)}">{esc(urlsplit(f.homepage).netloc or f.homepage)} ↗</a>'))
+    tech.append(("Source", f'<a class="link" href="{esc(f.source_url)}">{esc(f.source_name)} ↗</a>'))
+    pack = (packs or {}).get(f.pack["id"]) if f.pack else None
+    if pack is not None and pack.version != f.pack["version"]:
+        pack = None
+    return listing_page(crumb=("Features", "/features/"), name=f.name, line=page_line(f.feature_id, f.summary),
+                        note="", media=listing_media(f.pack["id"] if f.pack else f.feature_id, pack),
+                        action=action, facts=facts, tech=tech, more=more, label="Feature facts")
 
 
 # ---------------------------------------------------------------- pages
@@ -1757,27 +1857,19 @@ def demo_stage(p: Pack, cls: str = "") -> str:
     return f'<div class="stage{cls}"><canvas {demo_attrs(p)} aria-hidden="true"></canvas></div>'
 
 
-def recording(p: Pack) -> str:
-    """Under a demo, the pack recorded in game, if there is a recording."""
-    if not (p.pack_id in DEMOS and p.pack_id in SHOTS):
-        return ""
-    cap = SHOTS[p.pack_id][1].removeprefix("Recorded in game: ")
-    return (f'<figure class="pk-rec"><h2 class="h2">Recorded in game</h2>'
-            f'<div class="pack-stage">{preview_canvas(p, large=True)}</div>'
-            f'<figcaption class="stage-cap">{esc(cap[:1].upper() + cap[1:])}</figcaption></figure>')
-
-
-def pack_demo(p: Pack) -> str:
+def pack_demo(p: Pack, title: str = "") -> str:
     if p.pack_id not in DEMOS:
         return ""
-    return f"""<section class="pk-demo" aria-labelledby="demo-h">
+    head = f'<h2 class="h2 pk-demo-title">{esc(title)}</h2>' if title else ""
+    return f"""{head}<section class="pk-demo" aria-labelledby="demo-h">
   <div class="pk-stage">{demo_stage(p)}<div class="tl" aria-hidden="true"></div></div>
   <div class="pk-side">{demo_side(p)}</div>
 </section>"""
 
 
-def pack_page(p: Pack, carrier: Feature | None = None) -> str:
+def pack_page(p: Pack, carrier: Feature | None = None, signers: dict[str, str] | None = None) -> str:
     """`carrier`: the signed feature that carries this pack, whose Add to my zone the page shows."""
+    signers = signers or {}
     authors = ", ".join(p.authors) or "unknown"
     about = f'<div class="prose about"><p>{inline_md(p.about)}</p></div>' if p.about else ""
     file_rows = "".join(
@@ -1788,23 +1880,7 @@ def pack_page(p: Pack, carrier: Feature | None = None) -> str:
     manifest_rows = "".join(f"<tr><td>{k}</td><td>{esc(v)}</td></tr>" for k, v in (
         ("pack_id", p.pack_id), ("version", p.version), ("api_version", p.api_version), ("name", p.name),
         ("description", p.description or "none"), ("license", p.license or "not stated"), ("authors", authors)))
-    return f"""<div class="wrap">
-<nav class="crumb" aria-label="Breadcrumb"><a href="/packs/">Packs</a><span aria-hidden="true">/</span>{esc(p.name)}</nav>
-
-<div class="pack-grid">
-  <div class="pack-main">
-    <div class="pack-intro">
-      <h1 class="h1 pack-title">{esc(p.name)}</h1>
-      <p class="pack-id"><code>{esc(p.pack_id)}</code></p>
-      <p class="pack-line">{esc(short_line(p))}</p>
-      {f'<p class="api2-note">{esc(API2_NOTE)}</p>' if p.pack_id in CLIPS else ""}
-      {"" if p.pack_id in DEMOS else f'<figure class="pack-preview"><div class="pack-stage">{preview_canvas(p, large=True)}</div><figcaption class="stage-cap">{stage_caption(p)}</figcaption></figure>'}
-    </div>
-    {pack_demo(p)}
-    {recording(p)}
-
-    <div class="pack-rest">
-      {f'<section class="pack-sec" aria-labelledby="about"><div class="sec-head"><h2 class="h2" id="about">About</h2></div>{about}</section>' if about else ""}
+    more = f"""{f'<section class="pack-sec" aria-labelledby="about"><div class="sec-head"><h2 class="h2" id="about">About</h2></div>{about}</section>' if about else ""}
 
       <section class="pack-sec" id="checks" aria-labelledby="checks-h">
         <div class="sec-head"><h2 class="h2" id="checks-h">Checks</h2><span class="aside">for {esc(p.version)}</span></div>
@@ -1818,28 +1894,29 @@ def pack_page(p: Pack, carrier: Feature | None = None) -> str:
             <div class="check-detail"><p>SHA-256 of the zip. A zone that serves this pack pins exactly this value, so players get the same bytes.</p></div></details>
         </div>
         <p class="checked-note">The build does not run the scripts. Try a pack with <code>oss-pack run</code> or in a local zone; <a class="link" href="/docs/">Docs</a> has how.</p>
-      </section>
-    </div>
-  </div>
-
-  <aside class="facts" aria-label="Pack facts">
-    {add_box(carrier, f'It comes with the feature <a class="link" href="/features/{esc(carrier.feature_id)}/">{esc(carrier.name)}</a>: adding it to a zone adds the feature.') if carrier else no_bundle_note(p)}
-    <a class="btn {"btn-secondary" if carrier else "btn-primary"}" href="/packs/files/{esc(p.download)}" download>{DOWNLOAD_ICON}Download zip · {esc(human_size(p.size))}</a>
-    <hr>
-    <dl class="dl">
-      <dt>Version</dt><dd><span class="v">{esc(p.version)}</span></dd>
-      <dt>Works on</dt><dd>Zones running API {p.api_version}</dd>
-      <dt>Size</dt><dd>{esc(human_size(p.size))} <span class="sub">· {esc(human_size(p.unpacked))} unpacked</span></dd>
-      <dt>Contains</dt><dd>{esc(contents_line(p))}</dd>
-      <dt>Licence</dt><dd>{esc(p.license or "not stated")}</dd>
-      <dt>SHA-256</dt><dd class="hash"><code title="{esc(p.sha256)}">{esc(short_hash(p.sha256))}</code><button type="button" class="copy" data-copy="{esc(p.sha256)}">Copy</button></dd>
-      <dt>Pack id</dt><dd class="hash"><code>{esc(p.pack_id)}</code><button type="button" class="copy" data-copy="{esc(p.pack_id)}">Copy</button></dd>
-      <dt>{"Author" if len(p.authors) == 1 else "Authors"}</dt><dd>{esc(authors)}</dd>
-      <dt>Source</dt><dd><a class="link" href="{esc(p.source_url)}">{esc(p.source_name)} ↗</a></dd>
-    </dl>
-  </aside>
-</div>
-</div>"""
+      </section>"""
+    box = (add_box(carrier, f'It comes with the feature <a class="link" href="/features/{esc(carrier.feature_id)}/">'
+                            f'{esc(carrier.name)}</a>: adding it to a zone adds the feature.')
+           if carrier else no_bundle_note(p))
+    action = (f'{box}<a class="btn {"btn-secondary" if carrier else "btn-primary"}" href="/packs/files/{esc(p.download)}" download>'
+              f'{DOWNLOAD_ICON}<span>Download zip · {esc(human_size(p.size))}</span></a>')
+    facts = [("Adds", esc(LISTINGS[p.pack_id][1]) if p.pack_id in LISTINGS else esc(contents_line(p))),
+             ("Install", (f'Zone owners, with the feature <a class="link" href="/features/{esc(carrier.feature_id)}/">'
+                          f'{esc(carrier.name)}</a>') if carrier else "Zone operators, in the zone’s configuration"),
+             ("Players get", f"A {esc(human_size(p.size))} download when they join"),
+             ("Version", f'<span class="v">{esc(p.version)}</span> <span class="sub">· pack API {p.api_version}</span>')]
+    if carrier and carrier.key:
+        facts.append(("Signed by", signer(carrier.key, signers)))
+    tech = [("Size", f'{esc(human_size(p.size))} <span class="sub">· {esc(human_size(p.unpacked))} unpacked</span>'),
+            ("Contains", esc(contents_line(p))),
+            ("Licence", esc(p.license or "not stated")),
+            copy_row("SHA-256", p.sha256), copy_row("Pack id", p.pack_id),
+            ("Author" if len(p.authors) == 1 else "Authors", esc(authors)),
+            ("Source", f'<a class="link" href="{esc(p.source_url)}">{esc(p.source_name)} ↗</a>')]
+    note = f'<p class="api2-note">{esc(API2_NOTE)}</p>' if p.pack_id in CLIPS else ""
+    return listing_page(crumb=("Packs", "/packs/"), name=p.name, line=page_line(p.pack_id, short_line(p)),
+                        note=note, media=listing_media(p.pack_id, p), action=action, facts=facts, tech=tech,
+                        more=more, label="Pack facts")
 
 
 def wormhole_band(packs: list[Pack]) -> str:
@@ -2159,6 +2236,10 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     sources = conf["pack_source"]
     cat = conf.get("feature_catalogue", {})
     origin = cat.get("origin", "")
+    signers = cat.get("signers", {})
+    if not isinstance(signers, dict) or not all(
+            re.fullmatch(r"[0-9a-f]{64}", k) and isinstance(v, str) and v.strip() for k, v in signers.items()):
+        raise PackError("[feature_catalogue] signers must map 64-digit hex public keys to names")
     entries = conf.get("features", [])
     # Candidates are bundles not signed yet: every build makes and checks them (all but the
     # signature) and publishes none; an --unsigned build, made to sign them, publishes them too.
@@ -2221,7 +2302,7 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         (out / "packs" / p.pack_id).mkdir()
         (out / "packs" / p.pack_id / "index.html").write_text(
             render("pack.html", f"{p.name} · Packs · Foundation", pack_url(p),
-                   pack_page(p, carriers.get((p.pack_id, p.version)))), "utf-8")
+                   pack_page(p, carriers.get((p.pack_id, p.version)), signers)), "utf-8")
     (out / "create" / "index.html").write_text(
         render("create.html", "Create a pack · Foundation", "/create/", "",
                build_arena=build_arena_picker()), "utf-8")
@@ -2279,7 +2360,7 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         (out / "features" / f.feature_id).mkdir()
         (out / "features" / f.feature_id / "index.html").write_text(
             render("feature.html", f"{f.name} · Features · Foundation", f"/features/{f.feature_id}/",
-                   feature_page(f, ids)), "utf-8")
+                   feature_page(f, ids, signers, {p.pack_id: p for p in packs})), "utf-8")
         shutil.copyfile(z, out / "features" / "files" / f.zip_name)
         if f.signature:
             (out / "features" / "files" / f.sig_name).write_text(f.signature, "utf-8")
