@@ -7,6 +7,7 @@ import { mount } from "../../static/zones.js";
 import {
   cmpVersion, migrateSettings, changelogSince, targetsOf, touchedArenas, configureArgs, changeRows,
   migrationLines, needsValue, removeArgs, removeLines, changelogBlocks, afterWords,
+  schemaFor, renamesBetween, settingsDiff, diffWords,
 } from "../../static/zone-features.js";
 
 // --- the pure parts
@@ -99,6 +100,35 @@ test("update: what happens to the settings, by the new version's labels, per are
   assert.deepEqual(migrationLines(undefined), []);
 });
 
+test("versions: the settings list of the installed version, from the entry or its older versions", () => {
+  assert.deepEqual(schemaFor(WITH_OLD, "0.3.0").map((s) => s.key), ["RoundSecs", "Mode", "Finish"]);
+  assert.deepEqual(schemaFor(WITH_OLD, "0.2.0").map((s) => s.key), ["RoundTime", "Mode", "OldMode"]);
+  assert.equal(schemaFor(WITH_OLD, "0.1.0"), null);
+  assert.equal(schemaFor(ENTRY, "0.2.0"), null);
+  assert.equal(schemaFor(null, "0.2.0"), null);
+  assert.equal(schemaFor({ version: "1.0.0", versions: { "0.9.0": { settings: "x" } } }, "0.9.0"), null);
+});
+
+test("versions: renames chain across versions, without regard to case", () => {
+  const m = { "0.2.0": { rename: { A: "B" } }, "0.3.0": { rename: { b: "C", X: "Y" } }, "0.4.0": { rename: { C: "D" } } };
+  assert.deepEqual(renamesBetween(m, "0.1.0", "0.3.0"), { A: "C", X: "Y" });
+  assert.deepEqual(renamesBetween(m, "0.2.0", "0.4.0"), { b: "D", X: "Y" });
+  assert.deepEqual(renamesBetween(undefined, "0.1.0", "0.3.0"), {});
+});
+
+test("versions: what is new, changed, renamed or removed between two settings lists", () => {
+  const old = [{ key: "A", type: "int", default: 1 }, { key: "B", type: "text" }, { key: "Gone", type: "bool" }, { key: "Same", type: "int", default: 2 }];
+  const neu = [{ key: "A2", type: "int", default: 1 }, { key: "B", type: "choice", choices: ["x", "y"] }, { key: "N", type: "int", default: 5, unit: "s" }, { key: "Same", type: "int", default: 2 }];
+  const rows = settingsDiff(old, neu, { "0.2.0": { rename: { a: "A2" } } }, "0.1.0", "0.2.0");
+  assert.deepEqual(rows.map((r) => [r.key, r.status, diffWords(r)]), [
+    ["A2", "renamed", "Renamed from a"],
+    ["B", "changed", "Changed: type text → choice; choices none → x, y"],
+    ["N", "new", "New"],
+    ["Same", "same", ""],
+    ["Gone", "removed", "Removed"],
+  ]);
+});
+
 test("update: the changelog as headings, bullets and paragraphs of text", () => {
   assert.deepEqual(changelogBlocks("## 0.3.0\n\n- Rounds in **seconds** (`RoundSecs`).\n  Still counts down.\n* A [route](https://example.org).\n\nSee <b>notes</b>.\n"), [
     { kind: "h", text: "0.3.0" },
@@ -167,6 +197,9 @@ const ENTRY = {
   changelog: "## 0.3.0\n\n- Rounds in <b>seconds</b>.\n\n## 0.2.0\n\n- Modes.\n",
   installed: "0.2.0", runnable: true, unmet: [], reason: null,
 };
+const OLD_SETTINGS = [{ key: "RoundTime", type: "int", label: "Round length", unit: "seconds", default: 300, min: 30, max: 3600 }, SCHEMA[1],
+  { key: "OldMode", type: "text", label: "Old mode" }];
+const WITH_OLD = { ...ENTRY, versions: { "0.2.0": { settings: OLD_SETTINGS, migrate: {} } } };
 const SAME = { ...ENTRY, version: "0.2.0", settings: [{ key: "RoundTime", type: "int", label: "Round length", unit: "seconds", default: 300, min: 60, max: 3600 }, SCHEMA[1], SCHEMA[2]] };
 
 function stream(chunks) {
@@ -331,8 +364,44 @@ test("Configure: a version the catalogue has no settings list for is edited as t
   const body = await openTab(site());
   await body.button("Configure").click();
   await settle();
-  assert.match(body.textContent, /This page has the settings list of 0\.3\.0; 0\.2\.0 is installed\./);
+  assert.match(body.textContent, /The catalogue does not keep the settings list of 0\.2\.0, the version installed here\./);
   assert.equal(body.querySelector("#fx-set-RoundTime").value, "240");
+});
+
+test("Configure: an older installed version gets its own typed settings from the catalogue", async () => {
+  const body = await openTab(site({ entry: WITH_OLD }));
+  await body.button("Configure").click();
+  await settle();
+  assert.doesNotMatch(body.textContent, /settings are shown as text/);
+  const t = body.querySelector("#fx-set-RoundTime");
+  assert.equal(t.value, "240");
+  await t.type_("20");
+  assert.match(body.textContent, /At least 30 seconds\./, "checked as 0.2.0 declares it, not with 0.3.0's bounds");
+  assert.equal(body.querySelector("#fx-set-Mode").tagName, "SELECT", "a choice is a choice");
+  assert.ok(body.querySelector("#fx-set-OldMode"), "a setting only 0.2.0 has");
+  assert.equal(body.querySelector("#fx-set-RoundSecs"), null);
+});
+
+test("Update: settings marked new, renamed and changed, or removed, against the installed version", async () => {
+  const body = await openTab(site({ entry: WITH_OLD }));
+  await body.button("Update to 0.3.0").click();
+  await settle();
+  const marks = body.querySelectorAll(".fx-mark").map((d) => [d.className.split(" ")[1], d.textContent]);
+  assert.deepEqual(marks, [
+    ["fx-mark-renamed", "Renamed from RoundTime; lowest 30 → 60"],
+    ["fx-mark-new", `New`],
+    ["fx-mark-removed", "Removed in 0.3.0"],
+  ]);
+  assert.match(body.textContent, /Old modeOldModeRemoved in 0\.3\.0/);
+  assert.doesNotMatch(body.textContent, /cannot mark what is new/);
+});
+
+test("Update: without the installed version's list it says it cannot mark what is new", async () => {
+  const body = await openTab(site());
+  await body.button("Update to 0.3.0").click();
+  await settle();
+  assert.match(body.textContent, /The catalogue does not keep the settings list of 0\.2\.0, so this cannot mark what is new in 0\.3\.0\./);
+  assert.equal(body.querySelectorAll(".fx-mark").length, 0);
 });
 
 const UPDATE_OK = [

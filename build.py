@@ -361,6 +361,11 @@ FEATURE_FILE = re.compile(r"^([a-z0-9._-]{1,64})-(\d+\.\d+\.\d+)\.feature\.zip$"
 SIG_TEXT = re.compile(r"^feature-bundle-signature 1\nkey ([0-9a-f]{64})\nsig ([0-9a-f]{128})\n$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 FEATURE_RESERVED = {"files", "features.json", "index.html"}
+# Older versions of a feature may be listed too (each its own pinned, checked [[features]] entry): the
+# newest is the one offered; the older ones give only their settings schema and [migrate] to the
+# newest's entry, so My zones can configure an older installed version and say what an update changes.
+MAX_OLDER_VERSIONS = 16
+MAX_VERSIONS_JSON = 64 * 1024
 # What features.json passes on of each [[setting]] (oss-pack has checked the manifest).
 SETTING_KEYS = ("key", "type", "label", "help", "group", "default", "advanced", "show_if",
                 "min", "max", "unit", "choices", "path")
@@ -391,6 +396,7 @@ class Feature:
     readme: str = ""
     changelog: str = ""  # CHANGELOG.md, as text; the Update step on My zones shows the newer entries
     migrate: dict = field(default_factory=dict)  # {version: {"rename": {old: new}, "drop": [key]}}
+    versions: dict = field(default_factory=dict)  # older version -> {"settings", "migrate"}, newest first
     signature: str = ""  # the signature file's text; "" in an --unsigned build
     key: str = ""  # the publisher key that signed it
     source_url: str = ""
@@ -426,6 +432,8 @@ class Feature:
             # text: the Update step on My zones previews both. The zone applies [migrate] itself.
             "migrate": self.migrate,
             "changelog": self.changelog,
+            # Older versions the catalogue has built and checked: their settings, for a zone that runs one.
+            "versions": self.versions,
             "page": f"/features/{self.feature_id}/",
             "source": self.source_url,
         }
@@ -642,12 +650,42 @@ def collect_features(cat: dict, entries: list[dict], local: Path | None, cache: 
             # A leading dot covers "." and "..": the id names a folder under /features/.
             raise PackError(f"{bundle.name}: id {f.feature_id!r} is a name the site uses for its own files"
                             " or starts with a dot")
-        if f.feature_id in seen:
-            raise PackError(f"{f.feature_id} is offered twice ({seen[f.feature_id]} and {e['name']})")
-        seen[f.feature_id] = e["name"]
+        at = (f.feature_id, f.version)
+        if at in seen:
+            raise PackError(f"{f.feature_id} {f.version} is offered twice ({seen[at]} and {e['name']})")
+        seen[at] = e["name"]
         found.append((f, bundle))
-    found.sort(key=lambda t: t[0].name.lower())
-    return found
+    return newest_with_history(found)
+
+
+def version_key(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in v.split("."))
+
+
+def newest_with_history(found: list[tuple[Feature, Path]]) -> list[tuple[Feature, Path]]:
+    """One entry per feature id: its newest version, with each older version's settings and [migrate]
+    in `versions` (newest first). Only the newest bundle is published."""
+    by_id: dict[str, list[tuple[Feature, Path]]] = {}
+    for f, z in found:
+        by_id.setdefault(f.feature_id, []).append((f, z))
+    out = []
+    for fid, group in by_id.items():
+        group.sort(key=lambda t: version_key(t[0].version), reverse=True)
+        newest, zip_path = group[0]
+        older = group[1:]
+        if len(older) > MAX_OLDER_VERSIONS:
+            raise PackError(f"{fid}: {len(older)} older versions listed; keep at most {MAX_OLDER_VERSIONS}")
+        newest.versions = {
+            f.version: {"settings": f.module["settings"] if f.module else [], "migrate": f.migrate}
+            for f, _ in older
+        }
+        size = len(json.dumps(newest.versions).encode())
+        if size > MAX_VERSIONS_JSON:
+            raise PackError(f"{fid}: the older versions' settings come to {size} bytes in features.json; "
+                            f"keep at most {MAX_VERSIONS_JSON} (list fewer older versions)")
+        out.append((newest, zip_path))
+    out.sort(key=lambda t: t[0].name.lower())
+    return out
 
 
 # ---------------------------------------------------------------- feature pages
