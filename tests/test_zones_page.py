@@ -42,7 +42,9 @@ API = {
 }
 # The arena ops of zone-link 0.3.0 the Owned arenas tab asks for (site-service docs/api.md, "Arenas").
 ARENA_OPS = {"request_arena", "arena_status", "list_my_arenas", "arena_log", "approve_arena",
-             "decline_arena", "suspend_arena", "archive_arena", "revive_arena", "transfer_arena"}
+             "decline_arena", "suspend_arena", "archive_arena", "revive_arena", "transfer_arena",
+             # What runs in each of your open arenas: its own features, and the zone's (read only).
+             "arena_content", "list_features"}
 # The zone link's ops the pages ask for (spec zone-link: Operations, Feature operations). The Features
 # tab installs, configures, updates and removes; it does not read a feature's log (feature_log).
 OPS = {"zone_info", "list_arenas", "get_settings", "get_map", "list_files",

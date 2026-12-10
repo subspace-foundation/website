@@ -8,36 +8,36 @@ import {
 } from "../../static/zones.js";
 
 test("routes: a zone and an arena in the hash, checked against the spec's alphabets", () => {
-  assert.deepEqual(parseRoute("#zone=z1a2&arena=Pub"), { zone: "z1a2", arena: "pub", tab: "", add: "", update: "" });
-  assert.deepEqual(parseRoute("#zone=z1a2"), { zone: "z1a2", arena: "", tab: "", add: "", update: "" });
-  assert.deepEqual(parseRoute(""), { zone: "", arena: "", tab: "", add: "", update: "" });
-  assert.deepEqual(parseRoute("#zone=../x"), { zone: "", arena: "", tab: "", add: "", update: "" }, "not an identifier");
-  assert.deepEqual(parseRoute("#zone=z1&arena=../maps"), { zone: "z1", arena: "", tab: "", add: "", update: "" }, "never a path");
-  assert.deepEqual(parseRoute("#arena=pub"), { zone: "", arena: "", tab: "", add: "", update: "" }, "an arena needs a zone");
+  assert.deepEqual(parseRoute("#zone=z1a2&arena=Pub"), { zone: "z1a2", arena: "pub", tab: "", add: "", update: "", manage: "", own: "", edit: "" });
+  assert.deepEqual(parseRoute("#zone=z1a2"), { zone: "z1a2", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" });
+  assert.deepEqual(parseRoute(""), { zone: "", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" });
+  assert.deepEqual(parseRoute("#zone=../x"), { zone: "", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" }, "not an identifier");
+  assert.deepEqual(parseRoute("#zone=z1&arena=../maps"), { zone: "z1", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" }, "never a path");
+  assert.deepEqual(parseRoute("#arena=pub"), { zone: "", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" }, "an arena needs a zone");
   assert.equal(routeHash({ zone: "z1", arena: "pub" }), "#zone=z1&arena=pub");
   assert.equal(routeHash({ zone: "z1" }), "#zone=z1");
   assert.equal(routeHash({}), "");
-  assert.deepEqual(parseRoute(routeHash({ zone: "b_-9", arena: "duel2" })), { zone: "b_-9", arena: "duel2", tab: "", add: "", update: "" });
+  assert.deepEqual(parseRoute(routeHash({ zone: "b_-9", arena: "duel2" })), { zone: "b_-9", arena: "duel2", tab: "", add: "", update: "", manage: "", own: "", edit: "" });
 });
 
 test("routes: a zone's Features tab", () => {
-  assert.deepEqual(parseRoute("#zone=z1&tab=features"), { zone: "z1", arena: "", tab: "features", add: "", update: "" });
-  assert.deepEqual(parseRoute("#zone=z1&tab=other"), { zone: "z1", arena: "", tab: "", add: "", update: "" }, "only the known tab");
-  assert.deepEqual(parseRoute("#tab=features"), { zone: "", arena: "", tab: "", add: "", update: "" }, "a tab needs a zone");
+  assert.deepEqual(parseRoute("#zone=z1&tab=features"), { zone: "z1", arena: "", tab: "features", add: "", update: "", manage: "", own: "", edit: "" });
+  assert.deepEqual(parseRoute("#zone=z1&tab=other"), { zone: "z1", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" }, "only the known tab");
+  assert.deepEqual(parseRoute("#tab=features"), { zone: "", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" }, "a tab needs a zone");
   assert.equal(parseRoute("#zone=z1&arena=pub&tab=features").tab, "", "an arena has no tabs");
-  assert.equal(routeHash({ zone: "z1", tab: "features", add: "", update: "" }), "#zone=z1&tab=features");
-  assert.equal(routeHash({ zone: "z1", arena: "pub", tab: "features", add: "", update: "" }), "#zone=z1&arena=pub");
+  assert.equal(routeHash({ zone: "z1", tab: "features", add: "", update: "", manage: "", own: "", edit: "" }), "#zone=z1&tab=features");
+  assert.equal(routeHash({ zone: "z1", arena: "pub", tab: "features", add: "", update: "", manage: "", own: "", edit: "" }), "#zone=z1&arena=pub");
 });
 
 test("routes: the Features tab opened at a feature's Add or Update, ids as feature.toml has them", () => {
-  assert.deepEqual(parseRoute("#zone=z1&tab=features&add=example.tag-run"), { zone: "z1", arena: "", tab: "features", add: "example.tag-run", update: "" });
-  assert.deepEqual(parseRoute("#zone=z1&tab=features&update=example.teams"), { zone: "z1", arena: "", tab: "features", add: "", update: "example.teams" });
+  assert.deepEqual(parseRoute("#zone=z1&tab=features&add=example.tag-run"), { zone: "z1", arena: "", tab: "features", add: "example.tag-run", update: "", manage: "", own: "", edit: "" });
+  assert.deepEqual(parseRoute("#zone=z1&tab=features&update=example.teams"), { zone: "z1", arena: "", tab: "features", add: "", update: "example.teams", manage: "", own: "", edit: "" });
   assert.equal(parseRoute("#zone=z1&add=example.tag-run").add, "", "only on the Features tab");
   assert.equal(parseRoute("#zone=z1&tab=features&add=../x").add, "", "never a path");
   assert.equal(parseRoute("#zone=z1&tab=features&add=Example.X").add, "", "lower case, as an id is");
   assert.equal(parseRoute("#zone=z1&tab=features&add=a.b&update=a.b").update, "", "one at a time: Add wins");
   assert.equal(routeHash({ zone: "z1", tab: "features", add: "example.tag-run" }), "#zone=z1&tab=features&add=example.tag-run");
-  assert.equal(routeHash({ zone: "z1", tab: "features", update: "example.teams" }), "#zone=z1&tab=features&update=example.teams");
+  assert.equal(routeHash({ zone: "z1", tab: "features", update: "example.teams", manage: "", own: "", edit: "" }), "#zone=z1&tab=features&update=example.teams");
   assert.equal(routeHash({ zone: "z1", add: "example.tag-run" }), "#zone=z1", "no Add without the tab");
   assert.deepEqual(parseRoute(routeHash({ zone: "z1", tab: "features", add: "a.b" })).add, "a.b");
 });
@@ -272,7 +272,7 @@ test("mount: the map downloads as <arena>.lvl, whatever the zone calls it, and i
 
 test("routes: #zone-name names a zone by its own name, with a tab, when no id is given", () => {
   assert.deepEqual(parseRoute("#zone-name=Wormhole&tab=owned"),
-    { zone: "", arena: "", tab: "owned", add: "", update: "", zoneName: "Wormhole" });
+    { zone: "", arena: "", tab: "owned", add: "", update: "", manage: "", own: "", edit: "", zoneName: "Wormhole" });
   assert.equal(parseRoute("#zone-name=%20Wormhole%20").zoneName, "Wormhole");
   assert.equal(parseRoute("#zone-name=Wormhole&tab=nope").tab, "");
   assert.equal(parseRoute(`#zone-name=${"x".repeat(65)}`).zoneName, undefined);
