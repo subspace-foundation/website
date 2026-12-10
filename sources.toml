@@ -91,3 +91,9 @@ folder = "features/escort"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "c2e2e1878be86fc7b90fe4daf42589ec2cbaa61f", path = "examples/lua/escort" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "236715165a9f6eb01bea07630ad11cb696b92cbe", path = "examples/escort-hud" }
 
+[[feature_candidates]]
+name = "Voice menu"
+folder = "features/voice-menu"
+# the same zip, at the same rev, as the "oss-client shipped packs" source above: the bundle's pack
+# is byte for byte the Voice Menu the site publishes (the build checks it)
+pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "739cdeb6adce70fff521b5fc297e5c546241fd58", path = "packs/voice-menu.zip" }

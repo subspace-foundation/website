@@ -14,6 +14,7 @@ import sys
 import tempfile
 import textwrap
 import tomllib
+import types
 import unittest
 import unittest.mock
 import shutil
@@ -627,6 +628,35 @@ class Assembled(Fixture):
         self.write_sources(features=[], keys=[], candidates=[self.entry()])
         with self.assertRaisesRegex(build.PackError, "does not compile"):
             self.run_build()
+
+
+
+class SamePackAsPublished(unittest.TestCase):
+    """A bundle carrying a pack the site also publishes must carry that very pack."""
+
+    def feature(self, version="1.0.0", sha="a" * 64, pack_id="foundation.voice-menu"):
+        return types.SimpleNamespace(feature_id="foundation.voice-menu", version="1.0.0",
+                                     pack={"id": pack_id, "version": version, "sha256": sha})
+
+    def test_the_same_pack_passes(self):
+        published = [types.SimpleNamespace(pack_id="foundation.voice-menu", version="1.0.0", sha256="a" * 64)]
+        build.same_packs_as_published([self.feature()], published)
+        build.same_packs_as_published([self.feature(pack_id="example.other", sha="b" * 64)], published)
+        build.same_packs_as_published([types.SimpleNamespace(feature_id="x", version="1.0.0", pack=None)], published)
+
+    def test_other_bytes_or_another_version_stop_the_build(self):
+        published = [types.SimpleNamespace(pack_id="foundation.voice-menu", version="1.0.0", sha256="a" * 64)]
+        for f in (self.feature(sha="b" * 64), self.feature(version="1.0.1")):
+            with self.assertRaisesRegex(build.PackError, "is not the one the site publishes"):
+                build.same_packs_as_published([f], published)
+
+    def test_the_sources_pin_the_voice_menu_to_the_published_zip(self):
+        conf = tomllib.loads((Path(build.__file__).parent / "sources.toml").read_text("utf-8"))
+        [shipped] = [s for s in conf["pack_source"] if "voice-menu" in s.get("packs", [])]
+        [entry] = [e for e in conf.get("feature_candidates", []) + conf.get("features", [])
+                   if e["folder"] == "features/voice-menu"]
+        self.assertEqual((entry["pack"]["repo"], entry["pack"]["rev"], entry["pack"]["path"]),
+                         (shipped["repo"], shipped["rev"], f"{shipped['path']}/voice-menu.zip"))
 
 
 if __name__ == "__main__":
