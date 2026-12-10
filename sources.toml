@@ -111,10 +111,12 @@ folder = "features/escort"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "4ddbced56f857913236a976f5d60eafe5fabc7e5", path = "examples/lua/escort" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "236715165a9f6eb01bea07630ad11cb696b92cbe", path = "examples/escort-hud" }
 
-# Capture the flag 0.1.0 (oss-server#201, oss-client#311).
+# Capture the flag 0.1.0 (oss-server#201, oss-client#311), signed and published until 0.2.0 (below,
+# a candidate) is signed. Its own files are kept as they were signed, in features/ctf-0.1.0, so its
+# bundle builds byte for byte the same.
 [[features]]
 name = "Capture the flag"
-folder = "features/ctf"
+folder = "features/ctf-0.1.0"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "34a0ab862008923bec08812403edbfb670f13695", path = "examples/lua/ctf" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "16d21a31206c3150b244193c17faa4531c64742a", path = "examples/ctf-hud" }
 
@@ -131,3 +133,13 @@ pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "1b60
 name = "Duel"
 folder = "features/duel"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "c0cd6e51d6457e08edfe0311b3e0f968f7e90531", path = "examples/lua/duel" }
+
+# Capture the flag 0.2.0: the CTF HUD 1.1.1 with its three layouts as the pack choice `layout`
+# (oss-client#337, #340), which an arena's owner may set, and the module 0.2.0 with its winner
+# banner (oss-server#208, #234).
+# Not published until signed.
+[[feature_candidates]]
+name = "Capture the flag 0.2.0"
+folder = "features/ctf"
+module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "756de36160889de29f35f8c2e1f89dc408a28e88", path = "examples/lua/ctf" }
+pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "f5eeec60b4b51dda0a2c0b10f10aca9fbcb0922b", path = "examples/ctf-hud" }

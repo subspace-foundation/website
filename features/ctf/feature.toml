@@ -1,5 +1,5 @@
 id = "foundation.ctf"
-version = "0.1.0"
+version = "0.2.0"
 name = "Capture the flag"
 summary = "Two teams, a flag each: carry the other team's flag into your own base while yours is at home. First to the target captures wins."
 license = "GPL-2.0-or-later"
@@ -14,6 +14,12 @@ server_api = ">=0.8, <1"
 store = "none"
 scope = ["arena"]
 
+# The HUD's layout (feature-bundle 0.5.0): one of the CTF HUD pack's [[layout]] ids (classic,
+# minimal, big-score), passed to the pack as its setting "layout". Unset, it is classic.
+[pack_settings.layout]
+type = "choice"
+from = "layouts"
+
 # An arena's owner may install it and set these, within these bounds; everything else keeps what
 # the zone gives it. A base the owner draws as a rectangle reaches the module as the region
 # "ctf:BaseA" or "ctf:BaseB". The teams' frequencies and names, and the points a capture gives
@@ -25,3 +31,5 @@ CapturesToWin = { min = 1, max = 10 }
 RoundSecs = { min = 60, max = 1800 }
 ReturnSecs = { max = 120 }
 OverSecs = {}
+# The HUD's layout: any of the pack's layouts.
+layout = {}
