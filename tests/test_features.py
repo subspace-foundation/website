@@ -671,6 +671,152 @@ class Assembled(Fixture):
 
 
 
+class PackOnly(Fixture):
+    """A published pack no listed feature carries is built as a pack-only candidate (feature-bundle 0.3.0)."""
+
+    SIG = "test.hello-1.2.3.feature.sig"
+
+    def no_features(self, **kw):
+        self.write_sources(features=[], **kw)
+
+    def bundle_text(self, name):
+        with zipfile.ZipFile(self.out / "features/files" / name) as z:
+            return {n: z.read(n) if n.endswith(".zip") else z.read(n).decode() for n in z.namelist()}
+
+    def test_a_pack_no_feature_carries_is_built_and_checked_but_not_published_unsigned(self):
+        self.no_features()
+        self.run_build()
+        self.assertIn("check " + str(self.d / "c" / "pack-only-candidates" / "test.hello-1.2.3.feature.zip"),
+                      self.log.read_text(), "built and checked, like any candidate")
+        self.assertEqual(self.catalogue()["features"], [], "no .sig: not published")
+        pack = self.page("packs/test.hello/index.html")
+        self.assertNotIn("data-add-feature", pack)
+        self.assertIn("This pack is not in a signed feature bundle yet", pack)
+        self.assertIn('href="/packs/files/', pack, "the zip download stays")
+
+    def test_a_pack_a_feature_carries_gets_no_candidate(self):
+        self.run_build()
+        self.assertNotIn("test.hello-1.2.3.feature.zip", self.log.read_text())
+        self.assertFalse((self.d / "c" / "pack-only-candidates").exists())
+        self.assertEqual([e["id"] for e in self.catalogue()["features"]], ["example.tag-run"])
+
+    def test_a_pack_a_candidate_carries_gets_no_pack_only_one(self):
+        (self.sigs / "example.tag-run-0.3.0.feature.sig").unlink()
+        self.write_sources(features=[], candidates=[
+            {"name": "fixture features", "repo": "https://example.org/fixture", "rev": REV,
+             "folder": "features/tag-run", "pack": "examples/hello.zip"}])
+        self.run_build()
+        self.assertNotIn("test.hello-1.2.3.feature.zip", self.log.read_text())
+
+    def test_the_generated_bundle_is_the_pack_alone_from_its_manifest(self):
+        self.no_features()
+        self.run_build(unsigned=True)
+        files = self.bundle_text("test.hello-1.2.3.feature.zip")
+        self.assertEqual(sorted(files), ["README.md", "feature.toml", "pack/test.hello-1.2.3.zip"])
+        ft = tomllib.loads(files["feature.toml"])
+        self.assertEqual({k: ft[k] for k in ("id", "version", "name", "summary", "license", "authors")},
+                         {"id": "test.hello", "version": "1.2.3", "name": "Hello", "summary": "Says hello.",
+                          "license": "MIT", "authors": ["Someone"]})
+        self.assertNotIn("module", ft)
+        self.assertNotIn("requires", ft, "no module, so an empty [requires] server and no server_api")
+        self.assertEqual(files["README.md"], "# Hello\n\nSays hello.\n", "the pack has no README of its own")
+        [e] = self.catalogue()["features"]
+        self.assertIsNone(e["module"])
+        self.assertEqual(e["pack"]["id"], "test.hello")
+
+    def test_the_pack_readme_is_the_bundle_readme(self):
+        make_zip(self.src / "examples" / "hello.zip", {"README.md": b"# Hello\n\nIt says hello, loudly.\n"})
+        self.no_features()
+        self.run_build(unsigned=True)
+        self.assertEqual(self.bundle_text("test.hello-1.2.3.feature.zip")["README.md"],
+                         "# Hello\n\nIt says hello, loudly.\n")
+
+    def test_two_builds_make_the_same_bytes(self):
+        self.no_features()
+        self.run_build(unsigned=True)
+        first = (self.out / "features/files/test.hello-1.2.3.feature.zip").read_bytes()
+        [e1] = self.catalogue()["features"]
+        self.run_build(unsigned=True)
+        self.assertEqual((self.out / "features/files/test.hello-1.2.3.feature.zip").read_bytes(), first)
+        [e2] = self.catalogue()["features"]
+        self.assertEqual(e1["sha256"], e2["sha256"])
+        self.assertEqual(e1["sha256"], hashlib.sha256(first).hexdigest())
+
+    def test_an_unsigned_build_publishes_it_so_sign_features_can_sign_it(self):
+        self.no_features()
+        self.run_build(unsigned=True)
+        [e] = self.catalogue()["features"]
+        self.assertEqual((e["id"], e["signature"]), ("test.hello", ""))
+
+    def test_a_signed_candidate_is_published_and_its_pack_gets_add_to_my_zone(self):
+        (self.sigs / self.SIG).write_text(sig_text())
+        self.no_features()
+        self.run_build()
+        [e] = self.catalogue()["features"]
+        self.assertEqual((e["id"], e["signature"], e["publisher_key"]), ("test.hello", sig_text(), KEY))
+        self.assertIn(f"--sig {self.sigs / self.SIG} --trust {KEY}", self.log.read_text())
+        self.assertEqual(self.page("features/files/" + self.SIG), sig_text())
+        self.assertIn("data-add-feature", self.page("packs/test.hello/index.html"))
+        self.assertIn("data-add-feature", self.page("features/test.hello/index.html"))
+
+    def test_a_signature_by_another_key_stops_the_build(self):
+        (self.sigs / self.SIG).write_text(sig_text(OTHER_KEY))
+        self.no_features()
+        with self.assertRaisesRegex(build.PackError, "signature_rejected"):
+            self.run_build()
+
+    def test_a_feature_with_the_pack_id_that_does_not_carry_it_stops_the_build(self):
+        self.feature_toml.write_text(FEATURE_TOML.replace('id = "example.tag-run"', 'id = "test.hello"'))
+        (self.sigs / "test.hello-0.3.0.feature.sig").write_text(sig_text())
+        self.write_sources(features=[{"name": "fixture features", "repo": "https://example.org/fixture",
+                                      "rev": REV, "folder": "features/tag-run"}])
+        with self.assertRaisesRegex(build.PackError, "pack test.hello: no listed feature carries it, and its "
+                                    "pack-only feature would take the id test.hello"):
+            self.run_build()
+
+    def test_a_manifest_that_cannot_make_a_feature_stops_the_build(self):
+        make_zip(self.src / "examples" / "hello.zip", {}, man=manifest({}, name=json.dumps("N" * 65)))
+        self.no_features()
+        with self.assertRaisesRegex(build.PackError, "pack test.hello: its pack-only feature needs a name of 1 "
+                                    "to 64 characters; the pack's is 65"):
+            self.run_build()
+
+    def test_a_long_description_makes_a_short_summary_and_stays_whole_in_the_readme(self):
+        long = "Plays music. " + "Every arena gets its own tune, " * 8 + "and it fades."
+        make_zip(self.src / "examples" / "hello.zip", {}, man=manifest({}, description=json.dumps(long)))
+        self.no_features()
+        self.run_build(unsigned=True)
+        files = self.bundle_text("test.hello-1.2.3.feature.zip")
+        self.assertEqual(tomllib.loads(files["feature.toml"])["summary"], "Plays music.")
+        self.assertIn("and it fades.", files["README.md"])
+
+    def test_one_line_summary(self):
+        s = build.one_line_summary
+        self.assertEqual(s("Short  and\n plain."), "Short and plain.")
+        self.assertEqual(s("First. " + "y" * 300), "First.")
+        cut = s("word " * 60)
+        self.assertTrue(cut.endswith("word…") and len(cut) <= 200, cut)
+        self.assertEqual(len(s("z" * 300)), 200)
+
+    def test_without_oss_pack_it_says_so_and_builds(self):
+        os.environ.pop("OSS_PACK", None)
+        self.no_features(keys=[])
+        err = io.StringIO()
+        with unittest.mock.patch("shutil.which", return_value=None), unittest.mock.patch("sys.stderr", err):
+            self.run_build(oss_pack=None)
+        self.assertIn("pack-only feature candidates were not built or checked: no oss-pack", err.getvalue())
+        self.assertIn("add-zone-none", self.page("packs/test.hello/index.html"))
+
+    def test_the_static_build_holds_nothing_about_a_person(self):
+        (self.sigs / self.SIG).write_text(sig_text())
+        self.no_features()
+        self.run_build()
+        page = self.page("packs/test.hello/index.html")
+        for word in ("zone_name", "account", "@"):
+            self.assertNotIn(word, re.sub(r"<script.*?</script>", "", page, flags=re.S).split("<main", 1)[-1]
+                             .split("</main>")[0].replace("data-add-feature", ""))
+
+
 class SamePackAsPublished(unittest.TestCase):
     """A bundle carrying a pack the site also publishes must carry that very pack."""
 

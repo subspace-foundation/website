@@ -134,6 +134,30 @@ class FeatureBundles(unittest.TestCase):
                  "--trust", self.public)
         self.assertIn("Keeps its own saved data", (out / "features/example.tag-run/index.html").read_text())
 
+    def test_a_pack_no_feature_carries_is_a_pack_only_bundle_signed_and_published(self):
+        # examples/hello.zip is published and no feature carries it: the build makes its pack-only
+        # bundle (feature-bundle 0.3.0), which signs and checks like any other.
+        first = self.d / "unsigned"
+        self.run_build(first, [], unsigned=True)
+        candidate = first / "features" / "files" / "test.hello-1.2.3.feature.zip"
+        self.oss("feature", "check", candidate)
+        self.oss("feature", "sign", self.bundle(first), "--key", self.key,
+                 "-o", self.sigs / "example.tag-run-0.3.0.feature.sig")
+        out = self.d / "dist"
+        self.run_build(out, [self.public])
+        ids = [e["id"] for e in json.loads((out / "features" / "features.json").read_text())["features"]]
+        self.assertEqual(ids, ["example.tag-run"], "not published until it is signed")
+        self.oss("feature", "sign", candidate, "--key", self.key, "-o", self.sigs / "test.hello-1.2.3.feature.sig")
+        self.run_build(out, [self.public])
+        bundle = out / "features" / "files" / "test.hello-1.2.3.feature.zip"
+        self.assertEqual(bundle.read_bytes(), candidate.read_bytes(), "the same pack makes the same bundle")
+        e = {e["id"]: e for e in json.loads((out / "features" / "features.json").read_text())["features"]}["test.hello"]
+        self.assertIsNone(e["module"])
+        self.assertEqual((e["pack"]["id"], e["publisher_key"]), ("test.hello", self.public))
+        self.oss("feature", "check", bundle, "--sig", out / "features/files/test.hello-1.2.3.feature.sig",
+                 "--trust", self.public)
+        self.assertIn("data-add-feature", (out / "packs/test.hello/index.html").read_text())
+
     def test_a_signature_from_a_key_not_trusted_stops_the_build(self):
         first = self.d / "unsigned"
         self.run_build(first, [], unsigned=True)
