@@ -240,6 +240,10 @@
 .ow-bar { display: flex; flex-wrap: wrap; gap: 8px; }
 /* What runs in each of your open arenas, under the Edit links (static/zone-arenas.js) */
 .ar-feats:empty { display: none; }
+.ar-added:empty { display: none; }
+.ar-added { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--ok); border-radius: var(--r-l); background: var(--ok-dim); }
+.ar-added-line { margin: 0 0 10px; font-weight: 600; }
+.ar-added .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ar-feat-arena { margin-top: 14px; }
 .ar-feat-arena .h3 { margin: 0 0 6px; font-size: 16px; }
 .ar-feat-list { display: grid; gap: 6px; list-style: none; padding: 0; overflow-wrap: anywhere; }
