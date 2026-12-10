@@ -8,6 +8,9 @@ bringing it to the end of the route; the defenders win by holding it off until t
 - Draw the route, its checkpoints and each side's spawn on the arena's map when you configure it.
 - The HUD (beacon, checkpoints, progress, banners and sounds) comes with the feature; players
   without it still get every announcement as an arena message.
+- **Match type** (under Matchmaking): leave empty for normal rounds. Set a queue's match type to
+  play queued, rated matches: players join the queue, and each match is one round. It needs a zone
+  that runs matchmaking.
 - It keeps no saved data and uses no money or items.
 
 The server module is `examples/lua/escort` in oss-server; the HUD pack is `examples/escort-hud`
