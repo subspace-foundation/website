@@ -41,7 +41,7 @@ readme = "packs/README.md"
 # writes for (API 2 for designer packs), and `oss-pack feature`.
 [oss_pack]
 repo = "https://github.com/subspace-foundation/oss-client"
-rev = "236715165a9f6eb01bea07630ad11cb696b92cbe"
+rev = "a6071f7e439f1ba00843d56d078d22b5dbc58958"
 
 # The Features list (/features/): official feature bundles, built and checked when the site is
 # built. `origin` is where zones fetch them (features.json gives each bundle's full address there);
