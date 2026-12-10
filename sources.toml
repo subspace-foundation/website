@@ -50,7 +50,7 @@ rev = "236715165a9f6eb01bea07630ad11cb696b92cbe"
 # `oss-pack feature check`, or has no good signature stops the build.
 [feature_catalogue]
 origin = "https://subspacefoundation.com"
-keys = []
+keys = ["acdb59af9c06a1dff83ebb60cc0e84ea889315a8454078b15c985de3b0d80aad"]
 
 # Each feature is one [[features]] entry, pinned to a commit like a pack source:
 #
@@ -85,13 +85,13 @@ keys = []
 # .sig in features/, add the key to [feature_catalogue] keys, and rename its table to [[features]]
 # (features/README.md has the steps).
 
-[[feature_candidates]]
+[[features]]
 name = "Escort"
 folder = "features/escort"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "c2e2e1878be86fc7b90fe4daf42589ec2cbaa61f", path = "examples/lua/escort" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "236715165a9f6eb01bea07630ad11cb696b92cbe", path = "examples/escort-hud" }
 
-[[feature_candidates]]
+[[features]]
 name = "Voice menu"
 folder = "features/voice-menu"
 # the same zip, at the same rev, as the "oss-client shipped packs" source above: the bundle's pack
