@@ -361,6 +361,9 @@ FEATURE_FILE = re.compile(r"^([a-z0-9._-]{1,64})-(\d+\.\d+\.\d+)\.feature\.zip$"
 SIG_TEXT = re.compile(r"^feature-bundle-signature 1\nkey ([0-9a-f]{64})\nsig ([0-9a-f]{128})\n$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 FEATURE_RESERVED = {"files", "features.json", "index.html"}
+# What features.json passes on of each [[setting]] (oss-pack has checked the manifest).
+SETTING_KEYS = ("key", "type", "label", "help", "group", "default", "advanced", "show_if",
+                "min", "max", "unit", "choices", "path")
 SIGNATURES = ROOT / "features"
 SCOPE_WORDS = {
     ("arena",): "In the arenas you choose",
@@ -411,6 +414,9 @@ class Feature:
             "signature": self.signature,
             "publisher_key": self.key or None,
             "module": {"id": self.module["id"], "api": self.module["api"]} if self.module else None,
+            # The module's [[setting]] tables, for the Add form on My zones (spec lua-server-api,
+            # "Settings schema"); the zone checks the values again before it installs.
+            "settings": self.module["settings"] if self.module else [],
             "pack": {k: self.pack[k] for k in ("id", "version", "sha256", "cosmetic", "size")} if self.pack else None,
             "requires": self.requires,
             "uses": self.uses,
@@ -443,7 +449,8 @@ def read_bundle(zip_path: Path) -> Feature:
         module = None
         if ft.get("module"):
             mt = tomllib.loads(zf.read("server/module.toml").decode("utf-8"))
-            module = {"id": mt["id"], "version": mt["version"], "api": mt["api"]}
+            module = {"id": mt["id"], "version": mt["version"], "api": mt["api"],
+                      "settings": [{k: s[k] for k in SETTING_KEYS if k in s} for s in mt.get("setting", [])]}
         pack = None
         if isinstance(ft.get("pack"), dict):
             pt = ft["pack"]
@@ -612,8 +619,10 @@ def collect_features(cat: dict, entries: list[dict], local: Path | None, cache: 
         f = read_bundle(bundle)
         f.signature, f.key = sig_text, key
         f.source_url, f.source_name = source_url, e["name"]
-        if f.feature_id in FEATURE_RESERVED:
-            raise PackError(f"{bundle.name}: id {f.feature_id!r} is a name the site uses for its own files")
+        if f.feature_id in FEATURE_RESERVED or f.feature_id.startswith("."):
+            # A leading dot covers "." and "..": the id names a folder under /features/.
+            raise PackError(f"{bundle.name}: id {f.feature_id!r} is a name the site uses for its own files"
+                            " or starts with a dot")
         if f.feature_id in seen:
             raise PackError(f"{f.feature_id} is offered twice ({seen[f.feature_id]} and {e['name']})")
         seen[f.feature_id] = e["name"]

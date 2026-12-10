@@ -94,6 +94,21 @@ MODULE_TOML = """id = "tag_run"
 name = "Tag run"
 version = "0.3.0"
 api = "0.4.0"
+
+[[setting]]
+key = "RoundSecs"
+type = "int"
+label = "Round length"
+unit = "s"
+min = 60
+max = 3600
+default = 300
+
+[[setting]]
+key = "Route"
+type = "path"
+label = "Runner route"
+group = "Map"
 """
 
 
@@ -286,6 +301,21 @@ class Features(unittest.TestCase):
             self.write_sources(features=[entry])
             with self.subTest(entry=entry), self.assertRaisesRegex(build.PackError, says):
                 self.run_build()
+
+    def test_the_settings_schema_is_in_features_json(self):
+        self.run_build()
+        [e] = self.catalogue()["features"]
+        self.assertEqual(e["settings"], [
+            {"key": "RoundSecs", "type": "int", "label": "Round length", "default": 300, "min": 60, "max": 3600,
+             "unit": "s"},
+            {"key": "Route", "type": "path", "label": "Runner route", "group": "Map"},
+        ])
+
+    def test_an_id_that_is_a_dot_or_starts_with_one_stops_the_build(self):
+        for fid in (".", "..", ".hidden"):
+            self.feature_toml.write_text(FEATURE_TOML.replace('id = "example.tag-run"', f'id = "{fid}"'))
+            with self.subTest(fid=fid), self.assertRaisesRegex(build.PackError, "starts with a dot"):
+                self.run_build(unsigned=True)
 
     def test_the_same_feature_twice_stops_the_build(self):
         e = {"name": "a", "repo": "https://example.org/fixture", "rev": REV, "folder": "features/tag-run"}

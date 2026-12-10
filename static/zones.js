@@ -9,6 +9,7 @@
 
 import { api, messageFor, forgetPilot, dateWords, PATHS } from "./account.js";
 import { decodeLvl, drawLvl } from "./lvl-view.js";
+import { showFeatures } from "./zone-features.js";
 
 export const ZONES_PATH = "/zones/";
 /** How long a code works, in minutes (site-service CODE_SECONDS). */
@@ -16,23 +17,23 @@ export const CODE_MINUTES = 10;
 
 /* ------------------------------------------------------------ pure parts */
 
-/** The view a hash names: "#zone=z1&arena=pub" → { zone: "z1", arena: "pub" }. */
+/** The view a hash names: "#zone=z1&arena=pub" → { zone: "z1", arena: "pub", tab: "" };
+    "#zone=z1&tab=features" → the zone's Features tab. */
 export function parseRoute(hash) {
   let p;
-  try { p = new URLSearchParams(String(hash || "").replace(/^#/, "")); } catch { return { zone: "", arena: "" }; }
-  const zone = p.get("zone") || "";
+  try { p = new URLSearchParams(String(hash || "").replace(/^#/, "")); } catch { return { zone: "", arena: "", tab: "" }; }
+  const zone = /^[A-Za-z0-9_-]{1,64}$/.test(p.get("zone") || "") ? p.get("zone") : "";
   const arena = p.get("arena") || "";
-  return {
-    zone: /^[A-Za-z0-9_-]{1,64}$/.test(zone) ? zone : "",
-    arena: zone && /^[A-Za-z0-9]{1,15}$/.test(arena) ? arena.toLowerCase() : "",
-  };
+  const a = zone && /^[A-Za-z0-9]{1,15}$/.test(arena) ? arena.toLowerCase() : "";
+  return { zone, arena: a, tab: zone && !a && p.get("tab") === "features" ? "features" : "" };
 }
 
 /** The hash for a view. */
-export function routeHash({ zone = "", arena = "" } = {}) {
+export function routeHash({ zone = "", arena = "", tab = "" } = {}) {
   if (!zone) return "";
   const p = new URLSearchParams({ zone });
   if (arena) p.set("arena", arena);
+  else if (tab === "features") p.set("tab", tab);
   return `#${p}`;
 }
 
@@ -291,8 +292,8 @@ export function mount(doc = document, env = {}) {
   }
 
   async function route() {
-    const { zone, arena } = parseRoute(loc.hash);
-    const key = `${zone}/${arena}`;
+    const { zone, arena, tab } = parseRoute(loc.hash);
+    const key = `${zone}/${arena}/${tab}`;
     if (key === shown) return;
     shown = key;
     const mine = ++seq;
@@ -316,8 +317,26 @@ export function mount(doc = document, env = {}) {
     body.replaceChildren();
     if (!z) { say(vstate, loaded ? "You have no zone with that id." : loadError || "Your zones are still loading…"); return; }
     say(vstate, `Asking ${zone}…`, "info");
-    if (arena) await showArena(z, arena, body, vstate, left);
-    else await showZone(z, body, vstate, left);
+    if (arena) { await showArena(z, arena, body, vstate, left); return; }
+    body.append(tabs(z.zone_id, tab));
+    if (tab === "features") {
+      await showFeatures(z, body, { doc, el, say, ask, call, fetchImpl, common, zoneMessage, left, vstate });
+    } else {
+      await showZone(z, body, vstate, left);
+    }
+  }
+
+  /** The zone's two views: its arenas and its features. */
+  function tabs(zoneId, tab) {
+    const nav = el("nav", "mz-tabs");
+    nav.setAttribute("aria-label", "This zone");
+    for (const [t, words] of [["", "Arenas"], ["features", "Features"]]) {
+      const a = el("a", "mz-tab", words);
+      a.href = routeHash({ zone: zoneId, tab: t });
+      if (t === tab) a.setAttribute("aria-current", "page");
+      nav.append(a);
+    }
+    return nav;
   }
 
   async function showZone(z, body, vstate, left) {

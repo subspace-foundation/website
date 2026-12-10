@@ -18,10 +18,15 @@ import build  # noqa: E402
 from test_build import SOURCE_TOML, make_zip, manifest  # noqa: E402
 
 ZONES_JS = build.ROOT / "static" / "zones.js"
+FEATURES_JS = build.ROOT / "static" / "zone-features.js"
 API = {
     ("POST", "/api/me/link-codes"), ("GET", "/api/me/zones"), ("DELETE", "/api/me/zones/{}"),
     ("POST", "/api/me/zones/{}/ops"), ("DELETE", "/api/me/bindings/{}"),
 }
+# The zone link's ops the pages ask for (spec zone-link: Operations, Feature operations). Changing
+# features is only installing here; configure, update and remove come later.
+OPS = {"zone_info", "list_arenas", "get_settings", "get_map", "list_files",
+       "list_features", "check_feature", "install_feature"}
 
 
 class ZonesPage(unittest.TestCase):
@@ -72,14 +77,30 @@ class ZonesPage(unittest.TestCase):
             used.add((m.group(2) or "GET", re.sub(r"\$\{[^}]+\}", "{}", m.group(1))))
         self.assertEqual(used, API)
 
+    def test_the_features_tab_calls_only_the_catalogue_and_the_ops(self):
+        js = FEATURES_JS.read_text()
+        used = {re.sub(r"\$\{[^}]+\}", "{}", m) for m in re.findall(r'[`"](/api/[^`"]*)[`"]', js)}
+        self.assertEqual(used, {"/api/me/zones/{}/catalogue", "/api/me/zones/{}/ops"})
+        self.assertTrue((self.out / "static/zone-features.js").is_file())
+        self.assertTrue((self.out / "static/map/elvl.js").is_file(), "the map's regions come from the map editor's reader")
+
+    def test_the_pages_ask_only_known_ops(self):
+        asked = set()
+        for js in (ZONES_JS, FEATURES_JS):
+            asked |= set(re.findall(r'ask\([^,]+,\s*"([a-z_]+)"', js.read_text()))
+            asked |= set(re.findall(r'op:\s*"([a-z_]+)"', js.read_text()))
+        self.assertEqual(asked, OPS)
+
     def test_zone_text_is_never_markup(self):
-        self.assertNotRegex(ZONES_JS.read_text(), r"innerHTML|outerHTML|insertAdjacentHTML|document\.write")
+        for js in (ZONES_JS, FEATURES_JS):
+            self.assertNotRegex(js.read_text(), r"innerHTML|outerHTML|insertAdjacentHTML|document\.write", js.name)
 
     def test_copy_is_plain(self):
         self.assertNotIn("!", re.sub(r"<[^>]+>", " ", self.text).replace("<!doctype", ""))
-        js = ZONES_JS.read_text()
-        for s in re.findall(r'"([A-Z][^"]{12,})"', js) + re.findall(r"`([A-Z][^`]{12,})`", js):
-            self.assertNotIn("!", s, s)
+        for path in (ZONES_JS, FEATURES_JS):
+            js = path.read_text()
+            for s in re.findall(r'"([A-Z][^"]{12,})"', js) + re.findall(r"`([A-Z][^`]{12,})`", js):
+                self.assertNotIn("!", s, s)
 
 
 if __name__ == "__main__":
