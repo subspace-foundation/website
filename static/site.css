@@ -2037,7 +2037,8 @@ a.ct:hover { border-color: var(--line-2); background: var(--raised); }
 .hc-grid.hc-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .home-h-link { color: var(--signal); text-decoration: none; }
 .home-h-link:hover { text-decoration: underline; }
-.home-create .ct-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.home-create .ct-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ct-pic img.ct-shot { image-rendering: auto; object-position: top left; }
 @media (max-width: 900px) {
   .hs { grid-template-columns: 1fr; gap: 18px; }
   .hs:nth-child(even) .hs-stage { order: 0; }

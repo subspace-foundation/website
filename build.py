@@ -1686,15 +1686,18 @@ HOME_FEATURE_LINES = {
 # The creator suite's tools: name, what it makes, ready or coming, and its picture (a file in static/,
 # or the name of a drawing in CREATOR_ART). The tiles aren't links; the section's heading is.
 CREATOR_TOOLS = [
-    ("Map editor", "Draw an arena, or roll a random one", True, "/static/home/maps.png"),
-    ("Game mode creator", "Rounds, scores and rules, with their HUD", True, "/static/shots/round-hud.jpg"),
-    ("Bots", "Pilots that fly and fight in your arena", True, "bots"),
-    ("Tileset", "Walls that join up, and your own tile art", False, "/static/home/tiles.png"),
-    ("Ships", "A ship sheet of your own, turned in 40 frames", True, "/static/home/ships.png"),
-    ("Graphics generator", "Banners, icons and effects, made for you", False, "gfx"),
-    ("Sounds", "Voices and effects your zone plays", True, "sounds"),
+    ("Map editor", "Generates a whole arena for you, with walls that snap to the tiles", True, "/static/home/maps.png"),
+    ("Tileset", "Generated tile art that joins up and snaps to the map", False, "/static/home/tiles.png"),
+    ("Game mode creator", "An easy wizard: pick the mode and choose everything in your browser", True,
+     "/static/home/game-modes.png"),
+    ("Bots", "Bot management in the game: add, steer and set bots from inside your zone", True, "bots"),
+    ("Shipset and graphics generator", "Generates a ship set and its graphics for you, not a pick of pre-made ones",
+     True, "/static/home/ships.png"),
     ("Packs and scripts", "Put it together, check it and share it", True, "/static/shots/fireworks.jpg"),
 ]
+# Pictures that are screenshots of the site itself, drawn smooth rather than as pixel art: the game
+# mode wizard's menu (My zones, Owned arenas, Features, Add).
+CREATOR_SHOTS = {"/static/home/game-modes.png"}
 # Small drawings for the tools that have no picture of their own.
 CREATOR_ART = {
     "bots": ('<svg class="ct-art" viewBox="0 0 160 120" aria-hidden="true">'
@@ -1702,15 +1705,6 @@ CREATOR_ART = {
              '<g fill="#e8ecf2"><path d="M38 62 l8 -14 l8 14 l-8 -4z"/><path d="M76 34 l8 -14 l8 14 l-8 -4z"/>'
              '<path d="M116 52 l8 -14 l8 14 l-8 -4z" fill="#ffb050"/></g>'
              '<g fill="#46e0ee"><circle cx="20" cy="96" r="4"/><circle cx="140" cy="90" r="4"/></g></svg>'),
-    "gfx": ('<svg class="ct-art" viewBox="0 0 160 120" aria-hidden="true">'
-            '<rect x="22" y="40" width="116" height="40" rx="4" fill="none" stroke="#ffb050" stroke-width="2"/>'
-            '<path d="M34 60h50" stroke="#e8ecf2" stroke-width="6" stroke-linecap="round"/>'
-            '<path d="M92 60h30" stroke="#46e0ee" stroke-width="6" stroke-linecap="round"/>'
-            '<g fill="#ffb050"><path d="M30 22l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/><path d="M128 88l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>'
-            '<g fill="#46e0ee"><circle cx="118" cy="24" r="3"/><circle cx="44" cy="96" r="2.5"/></g></svg>'),
-    "sounds": ('<svg class="ct-art" viewBox="0 0 160 120" aria-hidden="true"><g stroke="#46e0ee" stroke-width="5" stroke-linecap="round">'
-               + "".join(f'<path d="M{20 + i * 12} {60 - h}v{2 * h}"/>' for i, h in enumerate([6, 14, 24, 34, 20, 30, 40, 22, 12, 26, 8]))
-               + '</g></svg>'),
 }
 SPEAKER_ICON = ('<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" '
                 'stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/>'
@@ -1722,7 +1716,8 @@ def creator_tiles() -> str:
     out = []
     for name, line, ready, pic in CREATOR_TOOLS:
         badge = ('<span class="ct-tag ct-ready">Ready</span>' if ready else '<span class="ct-tag ct-soon">Coming</span>')
-        art = CREATOR_ART.get(pic) or f'<img src="{esc(pic)}" alt="" loading="lazy">'
+        shot = ' class="ct-shot"' if pic in CREATOR_SHOTS else ""
+        art = CREATOR_ART.get(pic) or f'<img{shot} src="{esc(pic)}" alt="" loading="lazy">'
         cls = "ct" if ready else "ct ct-off"
         out.append(f'<li><div class="{cls}"><div class="ct-pic">{art}{badge}</div><b>{esc(name)}</b><small>{esc(line)}</small></div></li>')
     return f'<ul class="ct-grid">{"".join(out)}</ul>'
