@@ -113,6 +113,11 @@
   if ($("[data-admin-page]")) {
     import("/static/admin.js").then((m) => m.mount(document)).catch(() => {});
   }
+  // Add to my zone, on a feature's page and on a pack's that a feature carries: its own module.
+  // Without it the button never appears, and the page says what the no-script version says.
+  if ($("[data-add-feature]")) {
+    import("/static/add-to-zone.js").then((m) => m.mount(document)).catch(() => {});
+  }
   // My zones (/zones/): its own module, which builds on account.js.
   if ($("[data-zones]")) {
     import("/static/zones.js").then((m) => m.mount(document))

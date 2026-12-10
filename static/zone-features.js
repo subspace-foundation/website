@@ -869,6 +869,22 @@ export async function showFeatures(z, body, ctx) {
   const maps = new Map(); // arena → { tiles, regions } | null, read once per visit
   renderInstalled(installed);
   renderCatalogue();
+  openAsked(ctx.open || {});
+
+  /** "&add=<id>" or "&update=<id>" (the Add to my zone button on a feature's page): that feature's
+      Add or Update opens at once, when the catalogue says it can. Otherwise the catalogue's own row
+      says why not. */
+  function openAsked({ add: addId = "", update: updateId = "" }) {
+    const entries = cat && cat.ok && Array.isArray(cat.data.features) ? cat.data.features : [];
+    const e = entries.find((x) => x && x.id === (addId || updateId));
+    if (!e || blocked) return;
+    const f = feats.find((x) => x.id === e.id);
+    if (f) {
+      if (cmpVersion(e.version, f.version) > 0) update(f);
+    } else if (addId && !e.installed && e.runnable !== false) {
+      wizard(e);
+    }
+  }
 
   function heading(text, id) {
     const h = el("h2", "h2", text);

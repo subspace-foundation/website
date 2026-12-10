@@ -256,6 +256,46 @@ class Features(Fixture):
         self.assertNotIn("<b>everyone</b>", p)
         self.assertIn('<a href="/features/" aria-current="page">Features</a>', p)
 
+    def test_add_to_my_zone_on_the_feature_page_and_the_pack_it_carries(self):
+        self.run_build()
+        p = self.page("features/example.tag-run/index.html")
+        self.assertIn('<div class="add-zone" data-add-feature="example.tag-run" data-name="Tag run">', p)
+        self.assertIn('class="add-zone-nojs hint"', p)
+        self.assertIn('class="btn btn-secondary" href="/features/files/example.tag-run-0.3.0.feature.zip"', p)
+        pack = self.page("packs/test.hello/index.html")
+        self.assertIn('data-add-feature="example.tag-run"', pack)
+        self.assertIn('It comes with the feature <a class="link" href="/features/example.tag-run/">Tag run</a>', pack)
+        self.assertNotIn("add-zone-none", pack)
+
+    def test_add_to_my_zone_is_static_the_page_holds_nothing_about_a_person(self):
+        # The pages are the same for everyone: the button is filled in by static/add-to-zone.js,
+        # which asks the site service only when it is pressed.
+        self.run_build()
+        for rel in ("features/example.tag-run/index.html", "packs/test.hello/index.html"):
+            p = self.page(rel)
+            box = re.search(r'<div class="add-zone"[^>]*>.*?</div>', p, re.S).group(0)
+            attrs = dict(re.findall(r'data-([a-z-]+)="([^"]*)"', box))
+            self.assertEqual(attrs, {"add-feature": "example.tag-run", "name": "Tag run"}, rel)
+            for word in ("/api/", "zone_id", "binding", "data-zone="):
+                self.assertNotIn(word, p, rel)
+
+    def test_an_unsigned_feature_and_a_pack_no_signed_feature_carries_have_no_add(self):
+        (self.sigs / "example.tag-run-0.3.0.feature.sig").unlink()
+        self.run_build(unsigned=True)
+        self.assertNotIn("data-add-feature", self.page("features/example.tag-run/index.html"))
+        pack = self.page("packs/test.hello/index.html")
+        self.assertNotIn("data-add-feature", pack)
+        self.assertIn("This pack is not in a signed feature bundle yet, so it cannot be added to a zone from here", pack)
+        self.assertIn('class="btn btn-primary" href="/packs/files/', pack, "the zip download stays")
+
+    def test_a_pack_with_no_feature_explains_and_keeps_the_download(self):
+        self.write_sources(features=[], keys=[])
+        self.run_build()
+        pack = self.page("packs/test.hello/index.html")
+        self.assertNotIn("data-add-feature", pack)
+        self.assertIn("add-zone-none", pack)
+        self.assertIn("list the pack in the zone", pack)
+
     def test_nothing_listed_needs_no_oss_pack(self):
         self.write_sources(features=[], keys=[])
         os.environ.pop("OSS_PACK", None)
