@@ -816,6 +816,7 @@ export async function showFeatures(z, body, ctx) {
     blocked = Boolean(res.blocked);
     if (blocked) {
       list.append(el("p", "notice fx-blocked", "This zone is blocked: a change could not be undone. No feature can be added, changed or removed until its operator repairs the zone on the server."));
+      lockPanels();
     }
     feats = Array.isArray(res.features) ? res.features.filter((f) => f && typeof f.id === "string") : [];
     if (!feats.length) { list.append(el("p", "hint", "No features installed.")); return; }
@@ -914,7 +915,7 @@ export async function showFeatures(z, body, ctx) {
 
   /** The settings form: a field per setting, grouped, advanced folded away, checked as typed, and
       one map for the map-bound settings, on the map of one of `mapArenas`. Edits `st.texts`. */
-  function settingsForm(schema, st, holder, mapArenas) {
+  function settingsForm(schema, st, holder, mapArenas, onEdit = () => {}) {
     const form = el("form", "acct-form fx-form");
     form.setAttribute("novalidate", "");
     form.addEventListener("submit", (ev) => ev.preventDefault?.());
@@ -1038,6 +1039,7 @@ export async function showFeatures(z, body, ctx) {
           const r2 = rows.get(active.key);
           if (r2) r2.input.value = st.texts[active.key];
           refresh();
+          onEdit(); // a map click changes a value as typing does: say so, so a stale preview goes
         });
         loadMap();
       }
@@ -1162,6 +1164,19 @@ export async function showFeatures(z, body, ctx) {
     manage.replaceChildren();
   }
 
+  /** When the zone turns out to be blocked, an open Configure, Update, Remove or Add panel can do
+      nothing more: its controls go off (Cancel, Done and Back stay) and it says why. */
+  function lockPanels() {
+    for (const panel of [manage.hidden ? null : manage, add.querySelector(".fx-add")]) {
+      if (!panel || panel.querySelector(".fx-locked")) continue;
+      for (const b of panel.querySelectorAll("button")) if (!["Cancel", "Done", "Back"].includes(b.textContent)) b.disabled = true;
+      for (const i of [...panel.querySelectorAll("input"), ...panel.querySelectorAll("select"), ...panel.querySelectorAll("textarea")]) i.disabled = true;
+      const note = el("p", "notice fx-blocked fx-locked", "The zone is now blocked, so this cannot go on. Its operator has to repair the zone on the server first.");
+      const box = panel.querySelector(".fx-panel") || panel;
+      box.append(note);
+    }
+  }
+
   async function reread() {
     const again = await ask(z.zone_id, "list_features");
     if (left()) return false;
@@ -1262,10 +1277,11 @@ export async function showFeatures(z, body, ctx) {
       formBox.append(el("p", "hint", `The settings ${targetWords(target)} has now. Change what you like, then preview: the zone says what would change before anything does.`));
       const st = { texts: {}, regions: null, mapArena: "" };
       let refresh = () => ({ errors: {}, shown: new Set() });
+      let stale = () => {}; // set below, once the preview exists
       if (schema && schema.length) {
         st.texts = Object.fromEntries(schema.map((s) => [s.key, now[s.key] ?? defaultText(s)]));
         const mapArenas = arenas.filter((a) => touchedArenas(f, target).includes(a.name) || (target !== "zone" && a.name === target));
-        ({ refresh } = settingsForm(schema, st, formBox, mapArenas.length ? mapArenas : arenas));
+        ({ refresh } = settingsForm(schema, st, formBox, mapArenas.length ? mapArenas : arenas, () => stale()));
       } else {
         // The catalogue has another version's settings list, or none: the target's own keys as text.
         formBox.append(el("p", "hint", entry
@@ -1303,7 +1319,7 @@ export async function showFeatures(z, body, ctx) {
       acts.append(pv, cancel);
       formBox.append(msg, problem.node, acts, preview);
       // A preview is of the values asked about: changing the form clears it.
-      const stale = () => { if (preview.children.length) preview.replaceChildren(); };
+      stale = () => { if (preview.children.length) preview.replaceChildren(); };
       formBox.addEventListener("input", stale);
       formBox.addEventListener("change", stale);
 
@@ -1462,7 +1478,9 @@ export async function showFeatures(z, body, ctx) {
     }
     const extra = {};
     if (needs.size) {
-      step.append(el("p", "", `Give ${needs.size === 1 ? "this setting a value" : "these settings values"} for ${to}; ${targets.length > 1 ? "it is used in every arena it runs in" : "the zone checks it"}.`));
+      step.append(el("p", "", `Give ${needs.size === 1 ? "this setting a value" : "these settings values"} for ${to}. ${targets.length > 1
+        ? `What you give here is set in every arena it runs in (${targets.join(", ")}), replacing what each has now.`
+        : "It replaces what is set now."}`));
       const form = el("form", "acct-form fx-form");
       for (const s of needs.values()) {
         const row = el("div", "field fx-field");

@@ -178,12 +178,15 @@ function stream(chunks) {
   };
 }
 
-function site({ entry = ENTRY, feats = [RUN], blocked = false, reply = {}, update = [] } = {}) {
+function site(over = {}) {
+  const { entry = ENTRY, feats = [RUN], blocked = false, reply = {}, update = [] } = over;
   const calls = [];
-  const state = { feats };
+  const state = { feats, blocked };
+  const LVL = Buffer.from([10, 0xa0, 0, 1]).toString("base64"); // one wall tile
   const ops = {
-    list_features: () => [200, { ok: { features: state.feats, blocked } }],
-    list_arenas: () => [200, { ok: { arenas: [{ name: "duel", live: true, players: 0, map: null }, { name: "pub", live: true, players: 2, map: null }] } }],
+    list_features: () => [200, { ok: { features: state.feats, blocked: state.blocked } }],
+    list_arenas: () => [200, { ok: { arenas: [{ name: "duel", live: true, players: 0, map: over.map ? { name: "duel.lvl", size: 4 } : null }, { name: "pub", live: true, players: 2, map: null }] } }],
+    get_map: () => [200, { ok: { map: { name: "duel.lvl", size: 4, sha256: "cd", data: LVL } } }],
     zone_info: () => [200, { ok: { name: "Example Zone" } }],
     ...reply,
   };
@@ -195,7 +198,10 @@ function site({ entry = ENTRY, feats = [RUN], blocked = false, reply = {}, updat
     const body = init.body ? JSON.parse(init.body) : undefined;
     calls.push({ path, method: init.method, body, accept: init.headers.Accept });
     if (path === OPS) {
-      if (body.op === "update_feature") return stream(update);
+      if (body.op === "update_feature") {
+        if (over.blockOnUpdate) state.blocked = true;
+        return stream(update);
+      }
       const [status, out] = (ops[body.op] || (() => [200, { ok: {} }]))(body.args || {}, state);
       return { ok: status < 300, status, headers: { get: () => "application/json" }, json: async () => out };
     }
@@ -352,7 +358,7 @@ test("Update: the changelog, the settings moved, a value it needs, then progress
   assert.match(text, /Round lengthRoundSecsduel: 240 secondspub: 120 seconds/, "under its new name");
   assert.match(text, /ModeModeduel: Racepub: default \(Tag\)/);
   assert.match(text, /0\.2\.0 keeps running until 0\.3\.0 has started in every arena\. If anything fails, the zone puts 0\.2\.0 back\./);
-  assert.match(text, /Give this setting a value for 0\.3\.0/, "pub has no Finish and it has no default");
+  assert.match(text, /Give this setting a value for 0\.3\.0\. What you give here is set in every arena it runs in \(duel, pub\), replacing what each has now\./, "pub has no Finish and it has no default");
   await primary(body, "Update to 0.3.0").click();
   assert.match(body.textContent, /Give Finish line a value first\./);
   assert.equal(fetch.calls.filter((c) => c.body && c.body.op === "update_feature").length, 0);
@@ -473,4 +479,79 @@ test("Remove: a feature others need is refused with their names, and nothing cha
   assert.match(body.textContent, /The zone said: Other features require it\./);
   assert.match(body.textContent, /Installed features need it: example\.league\./);
   assert.match(body.textContent, /Nothing in the zone was changed\./);
+});
+
+test("Configure: a click on the map clears a preview, as typing does", async () => {
+  const entry = { ...SAME, settings: [{ key: "Spot", type: "point", label: "Spot", default: [1, 1] }] };
+  const fetch = site({ entry, map: true, feats: [{ ...RUN, settings: { duel: { Spot: "5, 5" }, pub: {} } }],
+    reply: { configure_feature: () => [200, { ok: { changes: [{ key: "Spot", old: "5, 5", new: "6, 6" }] } }] } });
+  const body = await openTab(fetch);
+  await body.button("Configure").click();
+  await settle();
+  const spot = body.querySelector("#fx-set-Spot");
+  await spot.type_("6, 6");
+  await body.button("Preview changes").click();
+  await settle();
+  assert.match(body.textContent, /What would change/);
+  assert.ok(body.button("Apply"));
+  await spot.fire("focus"); // the map now edits Spot
+  const canvas = body.querySelector(".fx-canvas");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1024, height: 1024 });
+  await canvas.fire("click", { clientX: 100, clientY: 200 });
+  assert.equal(spot.value, "100, 200");
+  assert.doesNotMatch(body.textContent, /What would change/, "the preview was of other values");
+  assert.equal(body.button("Apply"), null);
+});
+
+const locked = (body) => {
+  assert.match(body.querySelector(".fx-manage").textContent, /The zone is now blocked, so this cannot go on\./);
+  const live = body.querySelector(".fx-manage").querySelectorAll("button").filter((b) => !b.disabled).map((b) => b.textContent);
+  assert.ok(live.every((t) => ["Cancel", "Done", "Back"].includes(t)), `only leaving stays on: ${live}`);
+};
+
+test("Update: when the failure leaves the zone blocked, the panel goes off and says so", async () => {
+  const fetch = site({
+    blockOnUpdate: true,
+    feats: [{ ...RUN, settings: { duel: { Finish: "Gate" }, pub: { Finish: "Gate" } } }],
+    update: ['event: progress\ndata: {"stage":"installing"}\n\nevent: failed\ndata: {"error":{"code":"zone_error","message":"could not restore","zone_code":"rollback_failed","detail":{"stage":"installing","rolled_back":false}}}\n\n'],
+  });
+  const body = await openTab(fetch);
+  await body.button("Update to 0.3.0").click();
+  await settle();
+  await primary(body, "Update to 0.3.0").click();
+  await settle();
+  assert.match(body.textContent, /could not undo its changes/);
+  assert.equal(body.button("Try the update again").disabled, true);
+  locked(body);
+});
+
+test("Configure and Remove: a zone blocked by the time they answer locks the panel", async () => {
+  const fetch = site({ entry: SAME, reply: {
+    configure_feature: (a, st) => (a.preview ? [200, { ok: { changes: [{ key: "Mode", old: "Race", new: "Tag" }] } }]
+      : (st.blocked = true, zoneError("blocked", "The zone is blocked.", { stage: null, rolled_back: false }))),
+    remove_feature: (a, st) => (st.blocked = true, zoneError("blocked", "The zone is blocked.", { stage: null, rolled_back: false })),
+  } });
+  const body = await openTab(fetch);
+  await body.button("Configure").click();
+  await settle();
+  const mode = body.querySelector("#fx-set-Mode");
+  mode.value = "Tag";
+  await mode.fire("change");
+  await body.button("Preview changes").click();
+  await settle();
+  await body.button("Apply").click();
+  await settle();
+  locked(body);
+  assert.equal(body.button("Preview changes").disabled, true);
+  assert.equal(mode.disabled, true);
+
+  fetch.state.blocked = false;
+  const again = await openTab(fetch);
+  await again.button("Remove").click();
+  await settle();
+  await again.querySelector("#fx-remove-id").type_("example.tag-run");
+  await again.querySelector(".fx-danger").click();
+  await settle();
+  locked(again);
+  assert.equal(again.querySelector(".fx-danger").disabled, true);
 });

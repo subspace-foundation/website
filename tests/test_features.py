@@ -332,6 +332,14 @@ class Features(unittest.TestCase):
         [e] = self.catalogue()["features"]
         self.assertEqual((e["migrate"], e["changelog"]), ({}, ""))
 
+    def test_a_readme_or_changelog_that_is_not_utf8_stops_the_build(self):
+        for name in ("CHANGELOG.md", "README.md"):
+            with self.subTest(name):
+                (self.src / "features" / "tag-run" / name).write_bytes(b"# Notes\n\n\xff\xfe broken\n")
+                with self.assertRaisesRegex(build.PackError, f"{name} is not UTF-8"):
+                    self.run_build()
+                (self.src / "features" / "tag-run" / name).write_text("# Notes\n")
+
     def test_an_id_that_is_a_dot_or_starts_with_one_stops_the_build(self):
         for fid in (".", "..", ".hidden"):
             self.feature_toml.write_text(FEATURE_TOML.replace('id = "example.tag-run"', f'id = "{fid}"'))

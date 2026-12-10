@@ -471,8 +471,13 @@ def read_bundle(zip_path: Path) -> Feature:
             pack = {"id": pt["id"], "version": pt["version"], "sha256": pt["sha256"],
                     "cosmetic": bool(pt.get("cosmetic", False)), "name": p.name, "size": len(body),
                     "api_version": p.api_version}
-        readme = zf.read("README.md").decode("utf-8") if "README.md" in names else ""
-        changelog = zf.read("CHANGELOG.md").decode("utf-8") if "CHANGELOG.md" in names else ""
+        texts = {}
+        for name in ("README.md", "CHANGELOG.md"):
+            try:
+                texts[name] = zf.read(name).decode("utf-8") if name in names else ""
+            except UnicodeDecodeError as e:
+                raise PackError(f"{zip_path.name}: {name} is not UTF-8 ({e})") from None
+        readme, changelog = texts["README.md"], texts["CHANGELOG.md"]
     migrate = {}
     for ver, step in sorted((ft.get("migrate") or {}).items()):
         if not isinstance(step, dict):
