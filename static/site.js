@@ -1183,8 +1183,8 @@
     }
   }
 
-  // Home: three packs and three features, each playing its demo while it is on screen.
-  $$(".hc-stage canvas[data-demo]").forEach((c) => {
+  // Home: the pack examples and the features, each playing its demo while it is on screen.
+  $$(".hc-stage canvas[data-demo], .hs-stage canvas[data-demo]").forEach((c) => {
     const d = mountDemo(c);
     if (d) whenVisible(c, d);
   });
