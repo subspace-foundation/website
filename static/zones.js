@@ -27,29 +27,38 @@ const FEATURE_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 /** The view a hash names: "#zone=z1&arena=pub" → { zone: "z1", arena: "pub", tab: "" };
     "#zone=z1&tab=features" → the zone's Features tab ("&tab=owned": its Owned arenas tab;
     "&tab=bots": its Bots tab);
-    "&add=<feature id>" (or "&update=") on the Features tab
-    opens that feature's Add (or Update) at once, as the Add to my zone button on a feature's page
-    asks. "#zone-name=Wormhole&tab=owned" names a zone by the name it gives itself, for links that
-    cannot know its id (the Hub's "Build an arena"): the page finds which of your zones it is. */
+    "&add=<feature id>" (or "&update=", "&manage=") on the Features tab
+    opens that feature's Add (or Update, or its settings) at once, as the Add to my zone button on a
+    feature's page asks. "#zone=z1&tab=owned&arena=duel-pit" opens the editors of an arena you own
+    or help with (`own`); "&edit=features" goes to their Features part, and "&add=<feature id>" opens
+    that feature's Add there. "#zone-name=Wormhole&tab=owned" names a zone by the name it gives
+    itself, for links that cannot know its id (the Hub's "Build an arena"): the page finds which of
+    your zones it is, and keeps the rest of the hash. */
 export function parseRoute(hash) {
-  const none = { zone: "", arena: "", tab: "", add: "", update: "" };
+  const none = { zone: "", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" };
   let p;
   try { p = new URLSearchParams(String(hash || "").replace(/^#/, "")); } catch { return none; }
   const zone = /^[A-Za-z0-9_-]{1,64}$/.test(p.get("zone") || "") ? p.get("zone") : "";
-  const arena = p.get("arena") || "";
+  const named = (p.get("zone-name") || "").trim();
+  const zoneName = !zone && named && named.length <= 64 && !/[\u0000-\u001f]/.test(named) ? named : "";
+  const asked = ["owned", "features", "bots"].includes(p.get("tab")) ? p.get("tab") : "";
   // Arena names: letters and digits, and since zone-link 0.3.0 `-` (owned arenas like duel-pit).
-  const a = zone && /^[A-Za-z0-9-]{1,15}$/.test(arena) ? arena.toLowerCase() : "";
-  const tab = zone && !a && ["features", "owned", "bots"].includes(p.get("tab")) ? p.get("tab") : "";
-  const fid = (k) => (tab === "features" && FEATURE_ID.test(p.get(k) || "") ? p.get(k) : "");
-  const add = fid("add");
-  if (!zone) {
-    const name = (p.get("zone-name") || "").trim();
-    if (name && name.length <= 64 && !/[\u0000-\u001f]/.test(name)) {
-      const t = ["owned", "features", "bots"].includes(p.get("tab")) ? p.get("tab") : "";
-      return { ...none, zoneName: name, tab: t };
-    }
+  const arena = /^[A-Za-z0-9-]{1,15}$/.test(p.get("arena") || "") ? p.get("arena").toLowerCase() : "";
+  const fid = (k) => (FEATURE_ID.test(p.get(k) || "") ? p.get(k) : "");
+  // On the Owned arenas tab, `arena` is the arena whose editors open; elsewhere, the arena to look at.
+  if (asked === "owned" && (zone || zoneName)) {
+    const own = arena;
+    const edit = own && p.get("edit") === "features" ? "features" : "";
+    const view = { ...none, zone, tab: "owned", own, edit, add: own ? fid("add") : "" };
+    return zoneName ? { ...view, zoneName } : view;
   }
-  return { ...none, zone, arena: a, tab, add, update: add ? "" : fid("update") };
+  const a = zone ? arena : "";
+  const tab = (zone || zoneName) && !a ? asked : "";
+  const add = tab === "features" ? fid("add") : "";
+  const update = tab === "features" && !add ? fid("update") : "";
+  const manage = tab === "features" && !add && !update ? fid("manage") : "";
+  const view = { ...none, zone, arena: a, tab, add, update, manage };
+  return zoneName ? { ...view, zoneName } : view;
 }
 
 /** Which of `zones` (from /api/me/zones) is the zone called `name`, or "". The public arena
@@ -73,15 +82,23 @@ export async function findZoneByName(zones, name, { directory = [], ask = async 
 }
 
 /** The hash for a view. */
-export function routeHash({ zone = "", arena = "", tab = "", add = "", update = "" } = {}) {
-  if (!zone) return "";
-  const p = new URLSearchParams({ zone });
-  if (arena) p.set("arena", arena);
+export function routeHash({ zone = "", zoneName = "", arena = "", tab = "", add = "", update = "", manage = "", own = "", edit = "" } = {}) {
+  if (!zone && !zoneName) return "";
+  const p = new URLSearchParams(zone ? { zone } : { "zone-name": zoneName });
+  if (tab === "owned") {
+    p.set("tab", tab);
+    if (own) {
+      p.set("arena", own);
+      if (edit === "features" || add) p.set("edit", "features");
+      if (add) p.set("add", add);
+    }
+  } else if (arena && zone) p.set("arena", arena);
   else if (tab === "features") {
     p.set("tab", tab);
     if (add) p.set("add", add);
     else if (update) p.set("update", update);
-  } else if (tab === "owned" || tab === "bots") p.set("tab", tab);
+    else if (manage) p.set("manage", manage);
+  } else if (tab === "bots") p.set("tab", tab);
   return `#${p}`;
 }
 
@@ -347,7 +364,7 @@ export function mount(doc = document, env = {}) {
   }
 
   /** "#zone-name=…": once the list is in, open the zone of that name, or say none of yours is. */
-  async function byName(name, tab, mine) {
+  async function byName(name, want, mine) {
     if (!loaded) { if (loadError) say(state, loadError); return; }
     say(state, `Finding ${name} among your zones…`, "info");
     const dir = await call("/api/arenas?limit=100");
@@ -368,13 +385,14 @@ export function mount(doc = document, env = {}) {
       return;
     }
     say(state, "");
-    loc.hash = routeHash({ zone: id, tab });
+    loc.hash = routeHash({ ...want, zone: id, zoneName: "" });
     route();
   }
 
   async function route() {
-    const { zone, arena, tab, add, update, zoneName } = parseRoute(loc.hash);
-    const key = `${zone}/${arena}/${tab}/${add}/${update}/${zoneName || ""}`;
+    const want = parseRoute(loc.hash);
+    const { zone, arena, tab, add, update, manage, own, edit, zoneName } = want;
+    const key = `${zone}/${arena}/${tab}/${add}/${update}/${manage}/${own}/${edit}/${zoneName || ""}`;
     if (key === shown) return;
     shown = key;
     const mine = ++seq;
@@ -384,7 +402,7 @@ export function mount(doc = document, env = {}) {
     if (!zone) {
       view.hidden = true;
       home.hidden = false;
-      if (zoneName) await byName(zoneName, tab, mine);
+      if (zoneName) await byName(zoneName, want, mine);
       return;
     }
     const z = zones.find((x) => x.zone_id === zone);
@@ -420,12 +438,12 @@ export function mount(doc = document, env = {}) {
     if (tab === "owned") {
       if (!owned) { say(vstate, "This zone does not let players ask for arenas through the site."); return; }
       if (!info.ok) { say(vstate, zoneMessage(info)); return; }
-      await showArenas(z, body, { doc, el, say, ask, zoneMessage, left, vstate, info, fetchImpl });
+      await showArenas(z, body, { doc, el, say, ask, zoneMessage, left, vstate, info, fetchImpl, open: { own, edit, add }, setHash, routeHash });
     } else if (tab === "bots") {
       if (!bots) { say(vstate, info.ok ? "This zone does not manage bots through the site." : zoneMessage(info)); return; }
       await showBots(z, body, { doc, el, say, ask, zoneMessage, left, vstate, info, fromBase64 });
     } else if (tab === "features") {
-      await showFeatures(z, body, { doc, el, say, ask, call, fetchImpl, common, zoneMessage, left, vstate, open: { add, update } });
+      await showFeatures(z, body, { doc, el, say, ask, call, fetchImpl, common, zoneMessage, left, vstate, open: { add, update, manage } });
     } else {
       await showZone(z, info, body, vstate, left);
     }
@@ -572,6 +590,17 @@ export function mount(doc = document, env = {}) {
       if (list.length) fs.append(ul);
     }
     body.append(fs);
+  }
+
+  /** Puts `view` in the address without showing it again: the page already shows it (an Edit
+      opened in place). A later Back or reload shows the same thing. */
+  function setHash(view) {
+    const h = routeHash(view);
+    const v = parseRoute(h);
+    shown = `${v.zone}/${v.arena}/${v.tab}/${v.add}/${v.update}/${v.manage}/${v.own}/${v.edit}/`;
+    const hist = env.history || globalThis.history;
+    if (hist && typeof hist.replaceState === "function") hist.replaceState(null, "", h);
+    else loc.hash = h;
   }
 
   (env.window || globalThis).addEventListener?.("hashchange", () => { route(); });

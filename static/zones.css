@@ -237,6 +237,15 @@
 .ar-comod-add { margin-top: 4px; }
 .ar-step { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .ow-bar { margin-top: 12px; }
+.ow-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+/* What runs in each of your open arenas, under the Edit links (static/zone-arenas.js) */
+.ar-feats:empty { display: none; }
+.ar-feat-arena { margin-top: 14px; }
+.ar-feat-arena .h3 { margin: 0 0 6px; font-size: 16px; }
+.ar-feat-list { display: grid; gap: 6px; list-style: none; padding: 0; overflow-wrap: anywhere; }
+.ar-feat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ar-feat-name { color: var(--ink); font-weight: 600; }
+.ar-feat-by { color: var(--muted); font-size: 14px; }
 .ow-off { margin-top: 12px; max-width: 70ch; }
 .ow-editors { margin-top: 16px; display: grid; gap: 20px; max-width: 64ch; }
 .ow-part { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line, #2a3140); }

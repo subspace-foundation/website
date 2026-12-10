@@ -114,9 +114,9 @@ const field = (node, label) => {
   return (l && node.all().find((e) => e.id === l.getAttribute("for"))) || undefined;
 };
 const words = (node) => node.textContent;
-async function openFeatures(fetch, button = "Change duel-pit") {
+async function openFeatures(fetch, button = "Edit duel-pit") {
   const body = await openTab(fetch);
-  await body.button(button).click();
+  await body.link(button).click();
   await settle();
   return { body, part: group(body, "Features") };
 }
@@ -324,7 +324,7 @@ test("a refusal is said in plain words, and a feature that is gone is read again
 
 test("a co-moderator changes a feature's settings, and neither adds nor removes", async () => {
   const fetch = fakeSite();
-  const { part } = await openFeatures(fetch, "Change race");
+  const { part } = await openFeatures(fetch, "Edit race");
   assert.ok(part, "a Features part for the arena they help with");
   assert.equal(byLabel(part, "Remove Round mode"), undefined);
   assert.equal(field(part, "Feature"), undefined, "no Add");
@@ -349,7 +349,7 @@ test("a feature taken off the operator's list keeps running and can only be remo
 test("a zone without the owner feature ops shows no Features part; one listing none says so", async () => {
   const fetch = fakeSite({ ops: OPS.filter((o) => !o.includes("feature")) });
   const body = await openTab(fetch);
-  await body.button("Change duel-pit").click();
+  await body.link("Edit duel-pit").click();
   await settle();
   assert.equal(group(body, "Features"), undefined);
   assert.equal(fetch.calls.filter((c) => c.key.endsWith("/catalogue")).length, 0, "the catalogue is not read");

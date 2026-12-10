@@ -28,6 +28,8 @@ export class El {
   addEventListener(ev, f) { (this.listeners[ev] ||= []).push(f); }
   async fire(ev, e = {}) { for (const f of this.listeners[ev] || []) await f({ preventDefault() {}, ...e }); }
   async click() { await this.fire("click"); }
+  /** As the browser's: runs the listeners for the event's type. */
+  dispatchEvent(e) { this.fire(e.type); return true; }
   /** Types `text` into an input: sets its value and fires input. */
   async type_(text) { this.value = text; await this.fire("input"); }
   all() { return [this, ...this.children.flatMap((c) => c.all())]; }
@@ -50,6 +52,8 @@ export class El {
   byText(text) { return this.all().find((e) => e._text === text) || null; }
   /** The button whose text is `text`. */
   button(text) { return this.all().find((e) => e.tagName === "BUTTON" && e._text === text) || null; }
+  /** The link whose text is `text`. */
+  link(text) { return this.all().find((e) => e.tagName === "A" && e._text === text) || null; }
 }
 
 /** The page's skeleton as templates/account/zones.html has it (the parts zones.js uses). */

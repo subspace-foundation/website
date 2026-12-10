@@ -182,6 +182,7 @@ export async function showOwnerEditors(name, box, ctx) {
   };
   const part = (title) => {
     const s = el("div", "ow-part");
+    s.dataset.part = String(title).toLowerCase();
     const h = el("h4", "h3", title);
     h.id = id("ow-h");
     s.setAttribute("role", "group");
@@ -205,7 +206,7 @@ export async function showOwnerEditors(name, box, ctx) {
   };
 
   box.replaceChildren();
-  const head = el("h3", "h3", `Change ${name}`);
+  const head = el("h3", "h3", `Edit ${name}`);
   head.id = id("ow-head");
   head.setAttribute("tabindex", "-1");
   box.append(head);
@@ -483,6 +484,25 @@ export async function showOwnerEditors(name, box, ctx) {
 
   // --- features (zone-link 0.5.0)
   if (ctx.features) await showOwnerFeatures(name, box, content, { ...ctx, part, button, status });
+}
+
+/** After showOwnerEditors filled `box`: goes to the part an Edit link asked for ("&edit=features")
+    and, with `add`, picks that feature in the Features part's Add, as if chosen by hand. Answers what
+    to tell the person when it can't: "" when it could, or when nothing was asked. */
+export function openOwnerPart(box, { edit = "", add = "" } = {}) {
+  if (!edit && !add) return "";
+  const sec = box.querySelector("[data-part=features]");
+  if (!sec) return "This zone doesn't let arena owners add features from the site.";
+  const h = sec.querySelector("h4");
+  if (h) { h.tabIndex = -1; h.focus?.(); }
+  sec.scrollIntoView?.({ block: "start" });
+  if (!add) return "";
+  const pick = sec.querySelector(".of-add")?.querySelector("select");
+  const ok = pick && Array.from(pick.children).some((o) => o.value === add);
+  if (!ok) return `${add} can't be added here now. It may be in the arena already, the zone may not list it for owners, or the arena may have as many features as it allows.`;
+  pick.value = add;
+  pick.dispatchEvent(new Event("change"));
+  return "";
 }
 
 function whenShort(unix) {

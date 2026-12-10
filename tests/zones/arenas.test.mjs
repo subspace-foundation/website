@@ -98,7 +98,7 @@ test("each arena refusal has its own plain sentence", () => {
 });
 
 test("the route has the Owned arenas tab", () => {
-  assert.deepEqual(parseRoute("#zone=z1&tab=owned"), { zone: "z1", arena: "", tab: "owned", add: "", update: "" });
+  assert.deepEqual(parseRoute("#zone=z1&tab=owned"), { zone: "z1", arena: "", tab: "owned", add: "", update: "", manage: "", own: "", edit: "" });
   assert.equal(parseRoute("#zone=z1&tab=owned&add=x.y").add, "", "add is for the Features tab only");
   assert.equal(routeHash({ zone: "z1", tab: "owned" }), "#zone=z1&tab=owned");
   assert.equal(parseRoute("#zone=z1&arena=Duel-Pit").arena, "duel-pit", "owned arenas may have -");
