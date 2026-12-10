@@ -12,7 +12,7 @@ import {
   installArgs, fieldProblem, valueWords, stateWords, featureRefusal, FEATURES_DEFAULT,
   placedValues, placedWords, needsPlacing,
 } from "../../static/zone-owner-features.js";
-import { schemaFor, packChoiceSettings } from "../../static/zone-features.js";
+import { schemaFor, packChoiceSettings, packChoiceLabel, readForm, needsValue } from "../../static/zone-features.js";
 import { Elvl } from "../../static/map/elvl.js";
 
 const settle = async (n = 60) => { for (let i = 0; i < n; i++) await tick(); };
@@ -477,6 +477,44 @@ test("map-bound settings an owner may set are fields placed on the map; staged r
   assert.equal(fieldProblem(by.BaseA, ""), "", "empty is fine while changing settings");
   assert.match(fieldProblem(by.BaseA, "", {}, { required: true }), /Place this on the map/, "but not when adding the mode");
   assert.equal(valueWords(by.BaseA, "rect:10,20,30,40"), "a rectangle, tiles 10, 20 to 30, 40 (21 × 21)");
+});
+
+/** A pack-only time trial whose course is the pack's choices (feature-bundle 0.7.0). */
+const TRIAL = {
+  id: "example.trial", version: "1.0.0", name: "Trial", summary: "Against the clock.", settings: [],
+  owner: { settings: { gates: { max: 6 }, start: {}, finish: {} } },
+  pack_settings: {
+    finish: { type: "path", min: 2, max: 2 },
+    gates: { type: "path", min: 2, max: 32 },
+    start: { type: "path", min: 2, max: 2 },
+    spot: { type: "point" },
+  },
+  versions: {},
+};
+
+test("a pack's point and path choices are map fields an owner places, none of them needed", () => {
+  const all = packChoiceSettings(TRIAL.pack_settings);
+  assert.deepEqual(all.map((s) => [s.key, s.type, s.label, s.min, s.max]), [
+    ["finish", "path", "Finish", 2, 2], ["gates", "path", "Gates", 2, 32],
+    ["spot", "point", "Spot", undefined, undefined], ["start", "path", "Start", 2, 2],
+  ]);
+  assert.equal(packChoiceLabel("start_line"), "Start line");
+  const { fields, elsewhere } = ownerFields(TRIAL, "1.0.0");
+  assert.deepEqual(fields.map((f) => [f.key, f.map, f.max]), [["finish", true, 2], ["gates", true, 6], ["start", true, 2]],
+    "the ones [owner] names, a path's max narrowed to the owner's");
+  assert.deepEqual(elsewhere, []);
+  const by = Object.fromEntries(fields.map((f) => [f.key, f]));
+  assert.equal(needsPlacing(by.start), false, "unset, the pack uses its own");
+  assert.equal(fieldProblem(by.start, "", {}, { required: true }), "");
+  assert.equal(fieldProblem(by.start, "495, 470; 501, 470"), "");
+  assert.notEqual(fieldProblem(by.start, "495, 470"), "", "a line is two tiles");
+  assert.notEqual(fieldProblem(by.gates, "1, 1; 2, 2; 3, 3; 4, 4; 5, 5; 6, 6; 7, 7"), "", "more than the owner's 6");
+  assert.notEqual(fieldProblem(by.start, "495, 470; 501, 1024"), "", "off the map");
+  // the zone-wide form: an empty choice is unset, neither an error nor sent
+  const r = readForm(packChoiceSettings(TRIAL.pack_settings), { gates: "10, 20; 30, 40" });
+  assert.deepEqual(r.errors, {});
+  assert.deepEqual(r.send, { gates: "10, 20; 30, 40" });
+  assert.equal(needsValue(all[3], ""), false);
 });
 
 test("placed values: a rectangle read, a path's stops against the arena's own path, and words for them", () => {

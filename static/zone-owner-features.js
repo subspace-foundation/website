@@ -116,7 +116,7 @@ export function valueWords(f, text) {
 }
 
 /** Whether field `f` is a map-bound one with no default, which a feature needs to run. */
-export const needsPlacing = (f) => Boolean(f && f.map && f.type !== "stops" && defaultText(f) === "");
+export const needsPlacing = (f) => Boolean(f && f.map && f.type !== "stops" && !f.pack_choice && defaultText(f) === "");
 
 /** What is wrong with `raw` for field `f`, or "": an empty box is the default and fine, except for
     a map-bound field with no default when `required`. `ctx` as parseSetting's (regions, values);

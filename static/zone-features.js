@@ -181,6 +181,8 @@ export function readForm(schema, texts = {}, regions = null) {
     const raw = String(texts[s.key] ?? "").trim();
     const def = defaultText(s);
     const used = raw === "" ? def : raw;
+    // a point or path pack choice left empty is unset: the pack uses its own
+    if (used === "" && s.pack_choice) continue;
     if (used === "" && MAP_BOUND.has(s.type) && s.type !== "stops") {
       errors[s.key] = "Needs a value: this setting has no default.";
       continue;
@@ -206,7 +208,7 @@ export function readForm(schema, texts = {}, regions = null) {
   const shown = new Set(list.filter((s) => isShown(s)).map((s) => s.key));
   // A hidden setting's error is dropped, except a missing value: the zone reads every setting
   // whether it is shown or not, so a required one must have a value either way.
-  const required = (s) => MAP_BOUND.has(s.type) && s.type !== "stops" && defaultText(s) === "";
+  const required = mustPlace;
   for (const k of Object.keys(errors)) {
     if (!shown.has(k) && !(required(byKey.get(k)) && String(texts[k] ?? "").trim() === "")) delete errors[k];
   }
@@ -703,24 +705,49 @@ export function afterLines(s, targets, after) {
 export function needsValue(s, text) {
   if (!s) return false;
   if (text === undefined || text === null || String(text).trim() === "") {
-    return MAP_BOUND.has(s.type) && s.type !== "stops" && defaultText(s) === "";
+    return mustPlace(s);
   }
   return !MAP_BOUND.has(s.type) && Boolean(parseSetting(s, String(text)).error);
 }
 
 /** The words for a pack choice's key: "Layout" for the HUD layout (spec feature-bundle, "Pack
-    choices"), the key itself for one this page does not know. */
-export const packChoiceLabel = (key) => (key === "layout" ? "Layout" : key);
+    choices"), and for any other its key made readable, "start_line" as "Start line": pack choices
+    carry no label of their own. */
+export const packChoiceLabel = (key) => {
+  if (key === "layout") return "Layout";
+  const w = String(key).replace(/_/g, " ");
+  return w.charAt(0).toUpperCase() + w.slice(1);
+};
 
-/** A bundle's pack choices (features.json `pack_settings`) as settings of the form: each a `choice`
-    of the pack's layout ids, the pack's default (its first layout) as the default, and
-    `choice_names` giving each id's name. A pack choice is a setting of the bundle (spec
-    feature-bundle, "Pack choices"), set and kept by its key as any other. */
+/** Whether a setting needs a value before the zone can run it: a map-bound one (not stops) with
+    no default. A point or path pack choice never does: unset, the pack uses its own place. */
+export const mustPlace = (s) => Boolean(s) && MAP_BOUND.has(s.type) && s.type !== "stops" && !s.pack_choice && defaultText(s) === "";
+
+/** A bundle's pack choices (features.json `pack_settings`) as settings of the form: the layout a
+    `choice` of the pack's layout ids, the pack's default (its first layout) as the default, and
+    `choice_names` giving each id's name; since feature-bundle 0.7.0 a `point` or a `path` (with
+    its `min` and `max` tiles) placed on the arena's map like a module's, with no default. A pack
+    choice is a setting of the bundle (spec feature-bundle, "Pack choices"), set and kept by its
+    key as any other. */
 export function packChoiceSettings(packSettings) {
   const out = [];
   if (!packSettings || typeof packSettings !== "object") return out;
   for (const key of Object.keys(packSettings).sort(byteOrder)) {
     const e = packSettings[key];
+    if (e && (e.type === "point" || e.type === "path")) {
+      const s = {
+        key, type: e.type, label: packChoiceLabel(key), group: "Course", pack_choice: true,
+        help: e.type === "point"
+          ? "A tile of the arena's map for the feature's display. Unset, it uses its own."
+          : "Tiles of the arena's map in order, for the feature's display. Unset, it uses its own.",
+      };
+      if (e.type === "path") {
+        s.min = Number.isInteger(e.min) ? e.min : 2;
+        s.max = Number.isInteger(e.max) ? e.max : 64;
+      }
+      out.push(s);
+      continue;
+    }
     const list = e && Array.isArray(e.choices) ? e.choices.filter((c) => c && typeof c.id === "string") : [];
     if (!list.length) continue;
     out.push({
