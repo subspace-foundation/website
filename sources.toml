@@ -36,8 +36,31 @@ packs = ["voice-menu"]
 readme = "packs/README.md"
 
 # The oss-client revision CI builds oss-pack from, to check the creator's packs and run the pack
-# designer's runtime. Apart from the pack list above so the two can move separately: this one
-# needs a client that knows every API the creator writes for (API 2 for designer packs).
+# designer's runtime, and to build and check the feature bundles below. Apart from the pack list
+# above so the two can move separately: this one needs a client that knows every API the creator
+# writes for (API 2 for designer packs), and `oss-pack feature`.
 [oss_pack]
 repo = "https://github.com/subspace-foundation/oss-client"
-rev = "9e2565761f54fa9b3556b683f943cfda27b1ba37"
+rev = "236715165a9f6eb01bea07630ad11cb696b92cbe"
+
+# The Features list (/features/): official feature bundles, built and checked when the site is
+# built. `origin` is where zones fetch them (features.json gives each bundle's full address there);
+# `keys` are the publisher keys (Ed25519, hex) whose signatures the build accepts. Each bundle's
+# signature is kept in features/ (see its README); a bundle that does not build, fails
+# `oss-pack feature check`, or has no good signature stops the build.
+[feature_catalogue]
+origin = "https://subspacefoundation.com"
+keys = []
+
+# Each feature is one [[features]] entry, pinned to a commit like a pack source:
+#
+#   [[features]]
+#   name = "oss-client round mode"            # shown as the bundle's source
+#   repo = "https://github.com/subspace-foundation/oss-client"
+#   rev = "<full 40-character commit>"
+#   folder = "features/round-mode"            # the feature folder (feature.toml, module.toml, main.lua)
+#   pack = "examples/round-hud"               # its pack: a folder or a zip; leave out for none
+#
+# or, for a bundle already built there:
+#
+#   bundle = "features/example.round-mode-0.1.0.feature.zip"

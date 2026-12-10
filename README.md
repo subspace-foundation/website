@@ -125,6 +125,32 @@ The download is the exact zip, named `<pack_id>-<version>.zip` as the pack forma
 that fails a check stops the build, so the site never offers a pack a client would refuse.
 `/packs/packs.json` has the same list for tools.
 
+## How the Features list is made
+
+A feature is a server module and the pack that shows it, shipped as one bundle
+(`<id>-<version>.feature.zip`, the feature bundle format in subspace-extensions). Each `[[features]]`
+entry in `sources.toml` pins a repository to a commit and names either a feature folder (`folder`,
+with `pack` for the pack's folder or zip) or a prebuilt bundle (`bundle`). The build makes each
+bundle with `oss-pack feature build` from a copy of the folder (build fills in the pack's hash),
+then runs `oss-pack feature check` on it with its signature and every key in
+`[feature_catalogue] keys`. A bundle that fails, has no signature or is signed by another key stops
+the build.
+
+Signatures live in `features/<id>-<version>.feature.sig`, because the signing key never reaches
+the build. Bundles are byte-for-byte repeatable, so the maintainer builds with `--unsigned`, signs
+the bundle in `dist/features/files/` with `oss-pack feature sign`, and commits the `.sig` (see
+`features/README.md`).
+
+Each bundle gets `/features/<id>/`: what it is, what players download (pack size, cosmetic or
+not), what it may do in plain words from `[uses]`, what it needs, the checks and the download.
+`/features/features.json` has the same list for tools and the site service, with each bundle's URL
+under `[feature_catalogue] origin`.
+
+With no `[[features]]` entries the build needs no oss-pack. With entries it needs oss-pack:
+`--oss-pack PATH`, `OSS_PACK`, or `oss-pack` on the `PATH`. CI builds it at the `[oss_pack]` pin.
+`tests/features-e2e/` puts invented bundles to the real oss-pack:
+`OSS_PACK=path/to/oss-pack python3 -m unittest discover -s tests/features-e2e -v`.
+
 ## Layout
 
 | Path | What |

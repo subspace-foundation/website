@@ -1,0 +1,26 @@
+<link rel="stylesheet" href="/static/features.css">
+<section class="page-head hub-head">
+  <div class="wrap">
+    <div>
+      <h1 class="h1">Features</h1>
+      <p>Things a zone owner adds to a zone as one: a game mode, a shop, kill streaks. Each is a server module and the pack that shows it, with one version, what it needs from the zone and what it may do there. Add one from <a class="link" href="/zones/">My zones</a>.</p>
+    </div>
+  </div>
+</section>
+
+<div class="wrap list-page">
+$body
+</div>
+
+<section class="section wrap listed-full" id="listed" aria-labelledby="listed-h">
+  <div class="section-head">
+    <h2 class="h2" id="listed-h">How a feature gets listed</h2>
+    <p>Only the Foundation’s own bundles are listed, and each one is built and checked when this site is built. A bundle that fails is not listed.</p>
+  </div>
+  <ol class="rail rail-3">
+    <li><h3>Built from source</h3><p>Made from its pinned source with <code>oss-pack feature build</code>, byte for byte the same each time.</p></li>
+    <li><h3>Checked</h3><p>The checks a zone runs before installing: layout, manifests, the pack, and every script compiles.</p></li>
+    <li><h3>Signed</h3><p>Signed by the Foundation’s key. A zone installs only bundles signed by a key it trusts.</p></li>
+  </ol>
+  <p class="rail-note">What a feature may do is a limit, not a label: the zone holds its module to it. <a class="link" href="/docs/">Docs</a> has the bundle format and the tools.</p>
+</section>
