@@ -389,6 +389,8 @@ class Feature:
     requires: dict
     uses: dict
     readme: str = ""
+    changelog: str = ""  # CHANGELOG.md, as text; the Update step on My zones shows the newer entries
+    migrate: dict = field(default_factory=dict)  # {version: {"rename": {old: new}, "drop": [key]}}
     signature: str = ""  # the signature file's text; "" in an --unsigned build
     key: str = ""  # the publisher key that signed it
     source_url: str = ""
@@ -420,6 +422,10 @@ class Feature:
             "pack": {k: self.pack[k] for k in ("id", "version", "sha256", "cosmetic", "size")} if self.pack else None,
             "requires": self.requires,
             "uses": self.uses,
+            # How settings move on an update ([migrate], spec feature-bundle), and the changelog as
+            # text: the Update step on My zones previews both. The zone applies [migrate] itself.
+            "migrate": self.migrate,
+            "changelog": self.changelog,
             "page": f"/features/{self.feature_id}/",
             "source": self.source_url,
         }
@@ -466,6 +472,12 @@ def read_bundle(zip_path: Path) -> Feature:
                     "cosmetic": bool(pt.get("cosmetic", False)), "name": p.name, "size": len(body),
                     "api_version": p.api_version}
         readme = zf.read("README.md").decode("utf-8") if "README.md" in names else ""
+        changelog = zf.read("CHANGELOG.md").decode("utf-8") if "CHANGELOG.md" in names else ""
+    migrate = {}
+    for ver, step in sorted((ft.get("migrate") or {}).items()):
+        if not isinstance(step, dict):
+            raise PackError(f"{zip_path.name}: [migrate] {ver} is not a table")
+        migrate[ver] = {"rename": dict(step.get("rename") or {}), "drop": _text_list(step.get("drop", []), f"[migrate] {ver} drop")}
     req = ft.get("requires", {})
     uses = ft.get("uses", {})
     ledger = uses.get("ledger")
@@ -495,6 +507,8 @@ def read_bundle(zip_path: Path) -> Feature:
             "scope": uses.get("scope", ["zone", "arena"]),
         },
         readme=readme,
+        changelog=changelog,
+        migrate=migrate,
     )
 
 
