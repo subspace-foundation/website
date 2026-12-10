@@ -111,9 +111,9 @@ folder = "features/escort"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "4ddbced56f857913236a976f5d60eafe5fabc7e5", path = "examples/lua/escort" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "236715165a9f6eb01bea07630ad11cb696b92cbe", path = "examples/escort-hud" }
 
-# Capture the flag 0.1.0 (oss-server#201, oss-client#311), signed and published until 0.2.0 (below,
-# a candidate) is signed. Its own files are kept as they were signed, in features/ctf-0.1.0, so its
-# bundle builds byte for byte the same.
+# Capture the flag 0.1.0 (oss-server#201, oss-client#311). Signed; 0.2.0 below is the newest, and
+# 0.1.0 stays listed as its older version. Its own files are kept as they were signed, in
+# features/ctf-0.1.0, so its bundle builds byte for byte the same.
 [[features]]
 name = "Capture the flag"
 folder = "features/ctf-0.1.0"
@@ -128,17 +128,16 @@ module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "d1
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "1b606fdbadd662b2a5c50d76c579eddeda8b2a36", path = "examples/hold-base-hud" }
 
 # Duel 0.1.0 (oss-server#221 and #230): the matchmaking 1v1 that was the lives-duel example, rated,
-# with each player's duel record. A module and no pack. Not published until signed.
-[[feature_candidates]]
+# with each player's duel record. A module and no pack. Signed.
+[[features]]
 name = "Duel"
 folder = "features/duel"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "c0cd6e51d6457e08edfe0311b3e0f968f7e90531", path = "examples/lua/duel" }
 
 # Capture the flag 0.2.0: the CTF HUD 1.1.1 with its three layouts as the pack choice `layout`
 # (oss-client#337, #340), which an arena's owner may set, and the module 0.2.0 with its winner
-# banner (oss-server#208, #234).
-# Not published until signed.
-[[feature_candidates]]
+# banner (oss-server#208, #234). Signed.
+[[features]]
 name = "Capture the flag 0.2.0"
 folder = "features/ctf"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "756de36160889de29f35f8c2e1f89dc408a28e88", path = "examples/lua/ctf" }
