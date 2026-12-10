@@ -1,6 +1,8 @@
 /* The Armory's client: an account's own collection on the site service, under /api/me/armory
    (site-service docs/api.md, "Armory"). It keeps game modes, as the game mode wizard makes them: a
-   foundation.mode/1 object. My Armory (armory.js) uses it now; the wizard and the Foundry later.
+   foundation.mode/1 object. My Armory (armory.js), the wizard (mode-wizard.js) and the Foundry
+   (foundry.js) use it. The Foundry (docs/api.md, "Foundry") is what accounts share from their
+   Armory for everyone to browse, under /api/foundry; sharing is /api/me/armory/{id}/share.
 
    The pure parts check a mode file in the browser by the service's own rules, so a bad file is
    refused with its reason before it is sent; the service checks it again. */
@@ -8,6 +10,17 @@
 import { api, messageFor } from "./account.js";
 
 export const ARMORY = "/api/me/armory";
+export const FOUNDRY = "/api/foundry";
+/** A report's reasons, as the service takes them, with what the form says. */
+export const REPORT_REASONS = Object.freeze([
+  { id: "spam", words: "Spam or advertising" },
+  { id: "offensive", words: "Offensive" },
+  { id: "not_theirs", words: "Not the sharer's own work" },
+  { id: "broken", words: "It doesn't work" },
+  { id: "other", words: "Something else" },
+]);
+/** The longest note a report may carry, in characters. */
+export const REPORT_NOTE_CHARS = 280;
 export const MODE_FORMAT = "foundation.mode/1";
 /** The service's limits (it says them in every list answer; these are the defaults until it does). */
 export const LIMITS = Object.freeze({ modes: 100, mode_bytes: 16384, name_chars: 48 });
@@ -108,6 +121,14 @@ export function armoryMessage(r) {
     case "too_large": return "That game mode is too large to keep: 16 KB at most.";
     case "no_such_item": return "That game mode is no longer in your Armory. Reload the page to see what is.";
     case "invalid_item": return r.error.message ? `The service refused the game mode: ${r.error.message}` : "The service refused the game mode.";
+    case "taken_down": return "Staff took this game mode down from the Foundry, so it can't be shared again.";
+    case "shared_full": return "You share 100 items already, the most at once. Stop sharing one to share another.";
+    case "share_limit": return "You've shared 20 times in the last day, the most allowed. Try again tomorrow.";
+    case "not_shared": return "That game mode isn't in the Foundry any more.";
+    case "own_item": return "That one is yours already.";
+    case "already_kept": return "You kept a copy of this one already: it's in your Armory.";
+    case "already_reported": return "You reported this one already. Staff will look at it.";
+    case "invalid_report": return r.error.message ? `The report was refused: ${r.error.message}` : "Pick a reason for the report.";
     default: return messageFor(r);
   }
 }
@@ -122,5 +143,26 @@ export function armory(fetchImpl = globalThis.fetch) {
     save: (mode) => call(ARMORY, { method: "POST", body: mode }),
     replace: (id, mode) => call(at(id), { method: "PUT", body: mode }),
     remove: (id) => call(at(id), { method: "DELETE" }),
+    /** Shares the item in the Foundry, or shares it again (the snapshot is replaced). */
+    share: (id) => call(`${at(id)}/share`, { method: "POST" }),
+    unshare: (id) => call(`${at(id)}/share`, { method: "DELETE" }),
+  };
+}
+
+/** The Foundry's client: browsing is public; keep and report need an account session. */
+export function foundry(fetchImpl = globalThis.fetch) {
+  const call = (path, opts) => api(path, opts, fetchImpl);
+  const at = (fid) => `${FOUNDRY}/${encodeURIComponent(fid)}`;
+  return {
+    /** A page of shared game modes, newest share first: { items, page, next, per_page }. */
+    list: ({ feature = "", page = 1 } = {}) => {
+      const q = new URLSearchParams({ kind: "mode" });
+      if (feature) q.set("feature", feature);
+      if (page > 1) q.set("page", String(page));
+      return call(`${FOUNDRY}?${q}`);
+    },
+    get: (fid) => call(at(fid)),
+    keep: (fid) => call(`${at(fid)}/keep`, { method: "POST" }),
+    report: (fid, reason, note = "") => call(`${at(fid)}/report`, { method: "POST", body: note ? { reason, note } : { reason } }),
   };
 }

@@ -152,7 +152,12 @@ function fakeSite({ catalogue = MODES, map = mapB64(), installed = [], mapSha = 
     else if (path === `/api/me/zones/${ZID}/ops`) res = answer(body.op, body.args || {});
     else if (path === `/api/me/zones/${ZID}/catalogue`) res = [200, { features: catalogue, blocked: false, installed_known: false }];
     else if (path === "/api/me" && account) res = [200, { id: 1, names: account.map((name) => ({ name, created_at: 1 })) }];
-    else if (path === "/api/me/armory" && init.method === "POST") { fetch.saved.push(body); res = [201, { id: "new1", kind: "mode", ...body }]; }
+    else if (path === "/api/me/armory" && init.method === "POST") { fetch.saved.push(body); res = [201, { id: `new${fetch.saved.length}`, kind: "mode", ...body }]; }
+    else if (/^\/api\/me\/armory\/[^/]+\/share$/.test(path) && init.method === "POST") {
+      const id = decodeURIComponent(path.split("/")[4]);
+      fetch.shared.push(id);
+      res = fetch.shareRefuse ? [429, { error: { code: "share_limit", message: "" } }] : [201, { fid: `F-${id}`, state: "shared", reason: null, shared_at: 1, updated_at: 1 }];
+    }
     else if (path.startsWith("/api/me/armory/") && init.method === "GET") {
       const id = decodeURIComponent(path.slice("/api/me/armory/".length));
       res = saved[id] ? [200, { id, kind: "mode", name: saved[id].name, made_by: saved[id].made_by, feature: saved[id].feature, mode: saved[id] }] : [404, { error: { code: "no_such_item", message: "" } }];
@@ -163,6 +168,7 @@ function fakeSite({ catalogue = MODES, map = mapB64(), installed = [], mapSha = 
   };
   fetch.calls = calls;
   fetch.saved = [];
+  fetch.shared = [];
   return fetch;
 }
 
@@ -675,4 +681,55 @@ test("a saved mode where nothing can be added says so, not a broken wizard", asy
   const { body } = await openSaved(fetch);
   assert.match(words(body), /Your saved mode can't be added here now: the zone may not list its feature for owners, or the arena may have as many features as it allows\./);
   assert.equal(fetch.calls.filter((c) => c.key.startsWith("GET /api/me/armory/")).length, 0);
+});
+
+/* ---------------------------------------------------------------- Share to the Foundry (website#143) */
+
+test("Share to the Foundry: saves to the Armory first, then shares; once saved, shares that one", async () => {
+  const fetch = fakeSite({ mapSha: SHA, account: ["Nova"] });
+  const { part } = await openFeatures(fetch);
+  await press(part, "No");
+  await card(part, "Chimes").click();
+  await settle();
+  await press(part, "Review");
+  await press(part, "Share to the Foundry");
+  assert.ok(part.button("Save and share"));
+  field(part, "Name").value = "Quiet";
+  await saveForm(part).fire("submit");
+  await settle();
+  assert.equal(fetch.saved.length, 1);
+  assert.deepEqual(fetch.shared, ["new1"]);
+  assert.match(words(part), /Saved Quiet to your Armory and shared it in the Foundry: everyone can see it now\. See it in the Foundry/);
+  assert.equal(part.link("See it in the Foundry").href, "/foundry/#item=F-new1");
+  await press(part, "Share to the Foundry");
+  await settle();
+  assert.equal(fetch.saved.length, 1, "the same mode isn't saved twice");
+  assert.deepEqual(fetch.shared, ["new1", "new1"]);
+  assert.match(words(part), /Shared Quiet in the Foundry/);
+  assert.equal(sent(fetch, "install_arena_feature").length, 0, "sharing never installs");
+});
+
+test("Share refused after saving: says it's saved but not shared, with the reason", async () => {
+  const fetch = fakeSite({ mapSha: SHA, account: ["Nova"] });
+  fetch.shareRefuse = true;
+  const { part } = await openFeatures(fetch);
+  await press(part, "No");
+  await card(part, "Chimes").click();
+  await settle();
+  await press(part, "Review");
+  await press(part, "Share to the Foundry");
+  field(part, "Name").value = "Quiet";
+  await saveForm(part).fire("submit");
+  await settle();
+  assert.match(words(part), /Saved Quiet to your Armory, but it wasn't shared: You've shared 20 times in the last day/);
+});
+
+test("without an account session there's no Share either", async () => {
+  const fetch = fakeSite();
+  const { part } = await openFeatures(fetch);
+  await press(part, "No");
+  await card(part, "Chimes").click();
+  await settle();
+  await press(part, "Review");
+  assert.equal(part.button("Share to the Foundry"), null);
 });

@@ -1,5 +1,7 @@
 /* My Armory (/armory/): the game modes a pilot keeps for themselves on the site. See them, rename,
    delete and download them, import a mode file, and open one in the game mode wizard on My zones.
+   Share one in the Foundry (/foundry/), update the shared copy, or stop sharing it; a shared one
+   shows its state, and one staff took down says why.
    site.js imports this module on the page that has [data-armory]; nothing else loads it.
 
    It talks to the site service through armory-api.js (site-service docs/api.md, "Armory"), and reads
@@ -11,6 +13,10 @@ import { armory, armoryMessage, readModeFile, modeFile, LIMITS } from "./armory-
 
 export const ARMORY_PATH = "/armory/";
 export const ZONES_PATH = "/zones/";
+export const FOUNDRY_PATH = "/foundry/";
+
+/** A Foundry item's own address on the Foundry page. */
+export const foundryHref = (fid) => `${FOUNDRY_PATH}#${new URLSearchParams({ item: fid })}`;
 
 /** Where Add to an arena goes on My zones, in zone `zone`: the game mode wizard, the Add part of an
     owned arena's Features (the Owned arenas tab), which fills itself in from the mode's Armory id
@@ -112,14 +118,15 @@ export function mount(doc = document, env = {}) {
       add.href = modeHref(z.zone_id, item);
       acts.append(add);
     }
+    const note = el("p", "formmsg am-note");
+    note.setAttribute("role", "status");
+    const shareBits = sharing(item, acts, note);
     const dl = button("Download");
     const rn = button("Rename");
     const del = button("Delete");
     acts.append(dl, rn, del);
-    const note = el("p", "formmsg am-note");
-    note.setAttribute("role", "status");
     const extra = el("div", "am-extra");
-    li.append(head, meta, acts, extra, note);
+    li.append(head, meta, ...shareBits, acts, extra, note);
 
     dl.addEventListener("click", async () => {
       dl.disabled = true;
@@ -195,6 +202,69 @@ export function mount(doc = document, env = {}) {
     return li;
   }
 
+  /** The card's Foundry part: its badges and notes (returned, for under the meta line), and its
+      share buttons (added to `acts`). Only a mode credited to one of the account's own names can
+      be shared; a copy kept from someone else says so. */
+  function sharing(item, acts, note) {
+    const out2 = [];
+    const badges = el("p", "am-badges");
+    const badge = (words, kind) => { const b = el("span", `am-badge am-${kind}`, words); badges.append(b); };
+    const sh = item.shared && typeof item.shared === "object" ? item.shared : null;
+    const own = names.some((n) => n.toLowerCase() === String(item.made_by || "").toLowerCase());
+    if (item.kept_from) badge("Kept from the Foundry", "kept");
+    if (sh && sh.state === "shared") badge("Shared", "shared");
+    if (sh && sh.state === "under_review") badge("Under review", "review");
+    if (sh && sh.state === "taken_down") badge("Taken down", "down");
+    if (badges.children.length) out2.push(badges);
+    if (sh && sh.state === "taken_down") {
+      out2.push(el("p", "am-taken", `Staff took this game mode down from the Foundry, and it can't be shared again.${sh.reason ? ` Their reason: ${sh.reason}` : ""}`));
+      return out2;
+    }
+    if (sh && sh.state === "under_review") out2.push(el("p", "hint am-hint", "Players reported it, so it's hidden from the Foundry until staff look."));
+    else if (sh && item.updated_at > sh.updated_at) out2.push(el("p", "hint am-hint", "Changed since you shared it: update the shared copy to show the changes."));
+    if (!sh && item.kept_from && !own) {
+      out2.push(el("p", "hint am-hint", `Kept from the Foundry, made by ${item.made_by}. Only what you make yourself can be shared.`));
+      return out2;
+    }
+    const go = async (b, ask, done) => {
+      b.disabled = true;
+      const r = await ask();
+      b.disabled = false;
+      if (out(r)) return;
+      if (!r.ok && !(r.error && r.error.code === "not_shared" && ask === unshare)) { say(note, armoryMessage(r)); return; }
+      done(r);
+      render();
+    };
+    const share = () => client.share(item.id);
+    const unshare = () => client.unshare(item.id);
+    if (!sh) {
+      const b = button("Share to the Foundry");
+      b.addEventListener("click", () => go(b, share, (r) => {
+        item.shared = r.data;
+        say(msg, `Shared ${item.name} in the Foundry: everyone can see it now.`, "ok");
+      }));
+      acts.append(b);
+      return out2;
+    }
+    if (sh.state === "shared") {
+      const see = el("a", "btn btn-text btn-sm", "See it in the Foundry");
+      see.href = foundryHref(sh.fid);
+      acts.append(see);
+    }
+    const up = button("Update the shared copy");
+    up.addEventListener("click", () => go(up, share, (r) => {
+      item.shared = r.data;
+      say(msg, `Updated the shared copy of ${item.name}.`, "ok");
+    }));
+    const stop = button("Stop sharing");
+    stop.addEventListener("click", () => go(stop, unshare, () => {
+      item.shared = null;
+      say(msg, `${item.name} is no longer shared.`, "ok");
+    }));
+    acts.append(up, stop);
+    return out2;
+  }
+
   function button(words) {
     const b = el("button", "btn btn-secondary btn-sm", words);
     b.type = "button";
@@ -203,7 +273,7 @@ export function mount(doc = document, env = {}) {
 
   /** The list fields of an answer that holds an item (with or without its mode). */
   function pickItem(d, fallback = {}) {
-    const keys = ["id", "kind", "name", "made_by", "feature", "size", "created_at", "updated_at"];
+    const keys = ["id", "kind", "name", "made_by", "feature", "size", "created_at", "updated_at", "kept_from", "shared"];
     return Object.fromEntries(keys.map((k) => [k, d && d[k] !== undefined ? d[k] : fallback[k]]));
   }
 

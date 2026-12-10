@@ -138,6 +138,11 @@
   if (pilot && $("[data-your-arena]")) {
     import("/static/zone-page.js").then((m) => m.markPicker(document)).catch(() => {});
   }
+  // The Foundry (/foundry/): shared game modes, public; its own module.
+  if ($("[data-foundry]")) {
+    import("/static/foundry.js").then((m) => m.mount(document))
+      .catch(() => document.documentElement.classList.add("acct-off"));
+  }
   // My Armory (/armory/): its own module, which builds on account.js.
   if ($("[data-armory]")) {
     import("/static/armory.js").then((m) => m.mount(document))

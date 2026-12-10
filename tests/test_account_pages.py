@@ -312,7 +312,8 @@ class ArmoryPageTest(unittest.TestCase):
         self.assertNotRegex(self.html, r"\son[a-z]+=")
         js = (build.ROOT / "static/armory.js").read_text() + (build.ROOT / "static/armory-api.js").read_text()
         paths = set(re.findall(r'["`](/api/[^"`$?]*)', js))
-        self.assertEqual(paths, {"/api/me", "/api/me/zones", "/api/me/armory"})
+        # armory-api.js also holds the Foundry's client (website#143): /api/foundry.
+        self.assertEqual(paths, {"/api/me", "/api/me/zones", "/api/me/armory", "/api/foundry"})
         self.assertNotIn("innerHTML", js)
         for s in re.findall(r'"([A-Z][^"]{12,})"', js) + re.findall(r"`([A-Z][^`]{12,})`", js):
             self.assertNotIn("!", s, s)
