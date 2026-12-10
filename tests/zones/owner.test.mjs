@@ -46,6 +46,14 @@ function fakeSite({ writes = ALL, refuse = {}, uploadAs = null, pending = false,
       case "arena_log": return [200, { ok: { events: [] } }];
       case "arena_content": return [200, { ok: structuredClone(content) }];
       case "set_arena_settings":
+        if (a.dry_run) {
+          const changes = [];
+          for (const c of a.changes) {
+            const s = content.settings.find((x) => x.section === c.section && x.key === c.key);
+            if ((s.value ?? null) !== c.value) changes.push({ section: c.section, key: c.key, from: s.value ?? null, to: c.value });
+          }
+          return [200, { ok: { arena: a.name, dry_run: true, changes, refused: [] } }];
+        }
         for (const c of a.changes) content.settings.find((s) => s.section === c.section && s.key === c.key).value = c.value;
         return [200, { ok: { arena: a.name, settings: a.changes } }];
       case "set_arena_map": {
@@ -240,7 +248,8 @@ test("settings: a box per owner setting, checked as typed, and only changes sent
   const fetch = fakeSite();
   const box = await openEditors(fetch);
   const sec = part(box, "Settings");
-  const [greet, speed] = sec.all().filter((e) => e.tagName === "INPUT");
+  const box_ = (id) => sec.all().find((e) => e.dataset.setting === id);
+  const [greet, speed] = [box_("Misc:GreetMessage"), box_("Ship1:InitialSpeed")];
   assert.equal(greet.value, "Welcome.");
   assert.equal(speed.value, "", "no value of its own: empty");
   assert.match(sec.textContent, /Misc:GreetMessage/);
@@ -255,10 +264,14 @@ test("settings: a box per owner setting, checked as typed, and only changes sent
   await greet.type_("");
   await form.fire("submit");
   await settle();
-  assert.deepEqual(lastOp(fetch, "set_arena_settings").args, {
-    name: "duel-pit",
-    changes: [{ section: "Misc", key: "GreetMessage", value: null }, { section: "Ship1", key: "InitialSpeed", value: "900" }],
-  });
+  // Save previews first (dry_run); only Apply writes
+  const want = [{ section: "Misc", key: "GreetMessage", value: null }, { section: "Ship1", key: "InitialSpeed", value: "900" }];
+  assert.deepEqual(lastOp(fetch, "set_arena_settings").args, { name: "duel-pit", changes: want, dry_run: true });
+  assert.match(sec.textContent, /Misc:GreetMessage: Welcome\. → \(default\)/);
+  assert.match(sec.textContent, /Ship1:InitialSpeed: \(default\) → 900/);
+  await sec.button("Apply 2 changes").click();
+  await settle();
+  assert.deepEqual(lastOp(fetch, "set_arena_settings").args, { name: "duel-pit", changes: want });
   assert.match(sec.textContent, /Saved 2 settings\./);
   await form.fire("submit");
   assert.match(sec.textContent, /Nothing has changed\./);
@@ -268,7 +281,7 @@ test("settings: the zone's bad_value is said plainly", async () => {
   const fetch = fakeSite({ refuse: { set_arena_settings: ["bad_value", { section: "Ship1", key: "InitialSpeed" }] } });
   const box = await openEditors(fetch);
   const sec = part(box, "Settings");
-  await sec.all().filter((e) => e.tagName === "INPUT")[1].type_("10");
+  await sec.all().find((e) => e.dataset.setting === "Ship1:InitialSpeed").type_("10");
   await sec.querySelector("form").fire("submit");
   await settle();
   assert.match(sec.textContent, /The zone did not take the value for Ship1:InitialSpeed/);
@@ -436,7 +449,7 @@ test("the hash is computed here, and an upload the site answers for other bytes 
 test("a settings box takes as many characters as the zone counts, not UTF-16 units", async () => {
   const fetch = fakeSite();
   const sec = part(await openEditors(fetch), "Settings");
-  const [greet] = sec.all().filter((e) => e.tagName === "INPUT");
+  const greet = sec.all().find((e) => e.dataset.setting === "Misc:GreetMessage");
   assert.equal(greet.getAttribute("maxlength"), null);
   await greet.type_("\u{1F680}".repeat(40));
   assert.doesNotMatch(sec.textContent, /At most 40 characters/, "40 rockets are 40 characters");
