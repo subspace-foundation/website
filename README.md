@@ -113,6 +113,14 @@ they are typed, and map settings can be drawn on an arena's map, regions read by
 Install runs the zone's `check_feature` first, then `install_feature` with its progress as
 server-sent events. A failure shows the stage, the zone's words, and what was changed.
 
+Each installed feature can be configured, updated and removed there (`configure_feature`,
+`update_feature`, `remove_feature`). Configure fills the same form with what the zone has now, asks
+the zone for a preview of what would change and which arenas reload, then applies it. Update shows the
+changelog entries since the installed version, what the bundle's `[migrate]` does to the zone's
+settings (`features.json` carries both), and the zone's progress; the old version is shown running
+until the new one has started. Remove says what stops and what is kept, needs the feature's id typed,
+and deletes its saved data only with a second, separate yes.
+
 ## The Download page
 
 `/download/` links each program's files on GitHub's `releases/latest/download/<name>`, whose names

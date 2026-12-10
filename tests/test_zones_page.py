@@ -23,10 +23,11 @@ API = {
     ("POST", "/api/me/link-codes"), ("GET", "/api/me/zones"), ("DELETE", "/api/me/zones/{}"),
     ("POST", "/api/me/zones/{}/ops"), ("DELETE", "/api/me/bindings/{}"),
 }
-# The zone link's ops the pages ask for (spec zone-link: Operations, Feature operations). Changing
-# features is only installing here; configure, update and remove come later.
+# The zone link's ops the pages ask for (spec zone-link: Operations, Feature operations). The Features
+# tab installs, configures, updates and removes; it does not read a feature's log (feature_log).
 OPS = {"zone_info", "list_arenas", "get_settings", "get_map", "list_files",
-       "list_features", "check_feature", "install_feature"}
+       "list_features", "check_feature", "install_feature", "configure_feature", "update_feature",
+       "remove_feature"}
 
 
 class ZonesPage(unittest.TestCase):

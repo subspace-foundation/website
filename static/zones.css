@@ -146,6 +146,48 @@
 .fx-problem .fx-reasons { margin-top: 8px; }
 .fx-outcome { margin-top: 10px; font-size: 15px; color: var(--ink); }
 
+/* Changing an installed feature: Configure, Update, Remove */
+.fx-rowacts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 8px; }
+.fx-rowacts .btn-text { height: auto; padding: 0; font-size: 13px; }
+.fx-rowacts .btn-text:disabled { color: var(--faint); cursor: not-allowed; text-decoration: none; }
+.fx-manage { scroll-margin-top: 80px; }
+.fx-manage[hidden] { display: none; }
+.fx-panel .fx-step + .fx-step { margin-top: 12px; }
+.fx-panel .h3 { margin-top: 20px; }
+.fx-panel .h3:first-child { margin-top: 0; }
+.fx-diff { margin-top: 8px; max-width: 720px; }
+.fx-diff td { vertical-align: top; }
+.fx-old { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(255, 107, 94, .6); }
+.fx-new { color: var(--ink); }
+.fx-preview { margin-top: 24px; }
+.fx-preview:empty { margin-top: 0; }
+/* The shared table hides third columns on phones; a diff needs its After column. */
+@media (max-width: 640px) {
+  .mz-table.fx-diff th:nth-child(3), .mz-table.fx-diff td:nth-child(3) { display: table-cell; }
+  .fx-diff th, .fx-diff td { padding-left: 0; padding-right: 10px; }
+}
+.fx-preview > p { margin-top: 12px; max-width: 640px; }
+.fx-done { margin-top: 4px; font-size: 16px; color: var(--ink); }
+.fx-keeps { margin-top: 16px; max-width: 640px; }
+.fx-changelog {
+  margin-top: 8px; max-width: 720px; max-height: 360px; overflow: auto; padding: 14px 18px;
+  overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; color: #c9d0dc;
+  background: var(--ground); border: 1px solid var(--line); border-radius: var(--r);
+}
+.fx-changelog .fx-sub { margin: 12px 0 4px; }
+.fx-changelog .fx-sub:first-child { margin-top: 0; }
+.fx-changelog p { margin-top: 6px; }
+.fx-changes { display: grid; gap: 4px; padding-left: 18px; list-style: disc; }
+.fx-updating { color: var(--signal); }
+.acct-form label.fopt.fx-checkline { margin-top: 16px; }
+.fx-danger-box .acct-form label.fopt.fx-checkline, .fx-danger-box label.fopt.fx-checkline { margin-top: 10px; }
+.fx-danger-box { margin-top: 10px; padding: 14px 16px; max-width: 640px; border: 1px solid #4A2224; border-radius: var(--r); background: var(--err-dim); }
+.fx-danger-box[hidden] { display: none; }
+.fx-danger-box p { font-size: 14px; line-height: 1.5; color: var(--ink); }
+.btn.fx-danger { background: #3A1416; color: #FFD9D5; border: 1px solid #6B2C29; }
+.btn.fx-danger:hover:not(:disabled) { background: #4A1A1C; border-color: var(--err); }
+.btn.fx-danger:disabled { background: transparent; color: var(--faint); border-color: var(--line); cursor: not-allowed; }
+
 @media (max-width: 900px) {
   .fx-with-map { grid-template-columns: minmax(0, 1fr); }
   .fx-mapbox { position: static; }

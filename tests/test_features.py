@@ -46,7 +46,7 @@ FAKE_OSS_PACK = textwrap.dedent('''\
         for f in sorted(src.rglob("*")):
             rel = f.relative_to(src).as_posix()
             if f.is_file() and rel != "feature.toml":
-                entries[rel if rel in ("README.md",) else "server/" + rel] = f.read_bytes()
+                entries[rel if rel in ("README.md", "CHANGELOG.md") else "server/" + rel] = f.read_bytes()
         fid = [l.split('"')[1] for l in ft.splitlines() if l.startswith("id =")][0]
         ver = [l.split('"')[1] for l in ft.splitlines() if l.startswith("version =")][0]
         with zipfile.ZipFile(out / f"{fid}-{ver}.feature.zip", "w") as z:
@@ -88,6 +88,10 @@ features = ["example.teams>=0.1"]
 ledger = { earn_per_player_hour = 500, items = ["tag-badge"], items_per_player_hour = 3 }
 store = "module"
 scope = ["arena"]
+
+[migrate]
+"0.2.0" = { rename = { RoundTime = "RoundSecs" } }
+"0.3.0" = { drop = ["OldMode"], rename = { Path = "Route" } }
 """
 
 MODULE_TOML = """id = "tag_run"
@@ -132,6 +136,7 @@ class Features(unittest.TestCase):
         self.feature_toml.write_text(FEATURE_TOML)
         (feat / "module.toml").write_text(MODULE_TOML)
         (feat / "main.lua").write_text("function on_load() end\n")
+        (feat / "CHANGELOG.md").write_text("# Changes\n\n## 0.3.0\n\n- A runner route.\n\n## 0.2.0\n\n- Rounds in seconds.\n")
         (feat / "README.md").write_text("# Tag run\n\nOne player runs, <b>everyone</b> chases.\n\n- Rounds of `RoundSecs`\n")
         self.sigs = d / "sigs"
         self.sigs.mkdir()
@@ -310,6 +315,30 @@ class Features(unittest.TestCase):
              "unit": "s"},
             {"key": "Route", "type": "path", "label": "Runner route", "group": "Map"},
         ])
+
+    def test_migrate_and_the_changelog_are_in_features_json(self):
+        self.run_build()
+        [e] = self.catalogue()["features"]
+        self.assertEqual(e["migrate"], {
+            "0.2.0": {"rename": {"RoundTime": "RoundSecs"}, "drop": []},
+            "0.3.0": {"rename": {"Path": "Route"}, "drop": ["OldMode"]},
+        })
+        self.assertEqual(e["changelog"], "# Changes\n\n## 0.3.0\n\n- A runner route.\n\n## 0.2.0\n\n- Rounds in seconds.\n")
+
+    def test_no_migrate_or_changelog_is_empty(self):
+        self.feature_toml.write_text(FEATURE_TOML.split("\n[migrate]")[0] + "\n")
+        (self.src / "features" / "tag-run" / "CHANGELOG.md").unlink()
+        self.run_build()
+        [e] = self.catalogue()["features"]
+        self.assertEqual((e["migrate"], e["changelog"]), ({}, ""))
+
+    def test_a_readme_or_changelog_that_is_not_utf8_stops_the_build(self):
+        for name in ("CHANGELOG.md", "README.md"):
+            with self.subTest(name):
+                (self.src / "features" / "tag-run" / name).write_bytes(b"# Notes\n\n\xff\xfe broken\n")
+                with self.assertRaisesRegex(build.PackError, f"{name} is not UTF-8"):
+                    self.run_build()
+                (self.src / "features" / "tag-run" / name).write_text("# Notes\n")
 
     def test_an_id_that_is_a_dot_or_starts_with_one_stops_the_build(self):
         for fid in (".", "..", ".hidden"):

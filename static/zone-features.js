@@ -559,6 +559,221 @@ export async function streamOp(fetchImpl, path, body, onStage = () => {}) {
 
 /** Shows the Features tab of zone `z` in `body`. `ctx` comes from zones.js:
     { doc, el, say, ask, call, fetchImpl, common, zoneMessage, left, vstate, urls }. */
+// --- changing an installed feature (configure, update, remove)
+
+/** Compares two `major.minor.patch` versions: <0, 0 or >0. Text that is not a version sorts first. */
+export function cmpVersion(a, b) {
+  const p = (v) => (/^\d+\.\d+\.\d+$/.test(String(v)) ? String(v).split(".").map(Number) : null);
+  const x = p(a), y = p(b);
+  if (!x || !y) return x ? 1 : y ? -1 : 0;
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
+  return 0;
+}
+
+const byteOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** What an update from `from` to `to` does to one target's settings ({key: text}), as the zone will
+    do it (spec feature-bundle, "Migrate"): every [migrate] entry with from < V ≤ to, in version order;
+    in each, renames in byte order of the old key, then drops, keys matched without regard to case.
+    Returns { texts, renamed: [[old, new]], dropped: [key], conflicts: [key] }. */
+export function migrateSettings(texts, migrate, from, to) {
+  const out = { ...(texts && typeof texts === "object" ? texts : {}) };
+  const renamed = [], dropped = [], conflicts = [];
+  const steps = Object.keys(migrate && typeof migrate === "object" ? migrate : {})
+    .filter((v) => cmpVersion(v, from) > 0 && cmpVersion(v, to) <= 0)
+    .sort(cmpVersion);
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  for (const v of steps) {
+    const step = migrate[v] || {};
+    const ren = step.rename && typeof step.rename === "object" ? step.rename : {};
+    for (const old of Object.keys(ren).sort(byteOrder)) {
+      const nu = String(ren[old]);
+      const matches = Object.keys(out).filter((k) => same(k, old)).sort(byteOrder);
+      if (!matches.length) continue;
+      const taken = Object.keys(out).some((k) => same(k, nu) && !same(k, old));
+      matches.forEach((k, i) => {
+        if (i === 0 && !taken) {
+          const val = out[k];
+          delete out[k];
+          out[nu] = val;
+          renamed.push([k, nu]);
+        } else {
+          delete out[k];
+          conflicts.push(k);
+        }
+      });
+    }
+    for (const d of Array.isArray(step.drop) ? step.drop : []) {
+      for (const k of Object.keys(out).filter((x) => same(x, String(d))).sort(byteOrder)) {
+        delete out[k];
+        dropped.push(k);
+      }
+    }
+  }
+  return { texts: out, renamed, dropped, conflicts };
+}
+
+/** The changelog's entries newer than `from` and up to `to`, when it has `## <version>` headings;
+    otherwise all of it. Text, never markup. */
+export function changelogSince(text, from, to) {
+  const t = String(text || "").trim();
+  if (!t) return "";
+  const parts = t.split(/^(?=#{1,3}\s*\[?v?\d+\.\d+\.\d+)/m);
+  const ver = (part) => (/^#{1,3}\s*\[?v?(\d+\.\d+\.\d+)/.exec(part) || [])[1];
+  if (!parts.some(ver)) return t;
+  return parts.filter((part) => {
+    const v = ver(part);
+    return v && cmpVersion(v, from) > 0 && cmpVersion(v, to) <= 0;
+  }).join("").trim();
+}
+
+/** Where a feature's settings live: "zone" for scope "zone", otherwise each of its arenas. */
+export function targetsOf(f) {
+  if (f?.scope === "zone") return ["zone"];
+  return Array.isArray(f?.arenas) ? f.arenas.map(String) : [];
+}
+
+/** A target in words. */
+export const targetWords = (t) => (t === "zone" ? "the whole zone" : `the arena ${t}`);
+
+/** The arenas a change to `target` reloads in: the feature's arenas that target covers and that are
+    running (`stopped` is an arena that is not running; it picks the change up when it starts). */
+export function touchedArenas(f, target) {
+  const st = Array.isArray(f?.status) ? f.status : [];
+  const names = st.filter((x) => x && x.state !== "stopped").map((x) => x.arena).filter((a) => typeof a === "string");
+  return target === "zone" ? names : names.filter((a) => a === target);
+}
+
+/** configure_feature's `settings`: each key whose text changed from what the target has now. A field
+    emptied that was set is null (back to the default). A key that was not set and still shows its
+    default (the form fills defaults in) is left out, so the default stays a default. */
+export function configureArgs(now, texts, schema = []) {
+  const before = now && typeof now === "object" ? now : {};
+  const defs = new Map((Array.isArray(schema) ? schema : []).filter((s) => s && s.key).map((s) => [s.key, defaultText(s)]));
+  const out = {};
+  const keys = new Set([...Object.keys(before), ...Object.keys(texts || {})]);
+  for (const k of [...keys].sort(byteOrder)) {
+    const was = before[k] === undefined || before[k] === null ? null : String(before[k]);
+    const raw = texts && k in texts ? String(texts[k] ?? "").trim() : was ?? "";
+    let next = raw === "" ? null : raw;
+    if (was === null && next !== null && defs.has(k) && next === defs.get(k)) next = null;
+    if (next !== was) out[k] = next;
+  }
+  return out;
+}
+
+/** A configure preview's changes ({key, old, new}) in words, with the settings' labels and units. */
+export function changeRows(changes, schema) {
+  const byKey = new Map((Array.isArray(schema) ? schema : []).filter((s) => s && s.key).map((s) => [s.key.toLowerCase(), s]));
+  return (Array.isArray(changes) ? changes : []).filter((c) => c && typeof c.key === "string").map((c) => {
+    const s = byKey.get(c.key.toLowerCase());
+    const show = (v) => {
+      if (v === null || v === undefined) return s && defaultText(s) !== "" ? `default (${defaultText(s)}${s.unit ? ` ${s.unit}` : ""})` : "not set";
+      return `${v}${s && s.unit && ["int", "number"].includes(s.type) ? ` ${s.unit}` : ""}`;
+    };
+    return { label: s ? s.label || s.key : c.key, key: c.key, old: show(c.old), new: show(c.new) };
+  });
+}
+
+/** The lines that say what an update does to each target's settings, by the new version's labels.
+    `migrated` is the zone's {target: {renamed, dropped, conflicts}}, or the page's own from
+    migrateSettings; `schema` the new version's settings. A dropped setting has no label in the new
+    version, so it is named by its old key. */
+export function migrationLines(migrated, schema = []) {
+  const byKey = new Map((Array.isArray(schema) ? schema : []).filter((s) => s && s.key).map((s) => [s.key.toLowerCase(), s]));
+  const label = (k) => { const s = byKey.get(String(k).toLowerCase()); return s && s.label ? s.label : String(k); };
+  const lines = [];
+  for (const [t, m] of Object.entries(migrated && typeof migrated === "object" ? migrated : {})) {
+    if (!m) continue;
+    const where = t === "zone" ? "" : ` in ${t}`;
+    for (const r of Array.isArray(m.renamed) ? m.renamed : []) {
+      const [a, b] = Array.isArray(r) ? r : [r?.from, r?.to];
+      if (a && b) lines.push(`${label(b)} (was ${a}) keeps its value${where}.`);
+    }
+    for (const d of Array.isArray(m.dropped) ? m.dropped : []) lines.push(`The old setting ${d} is dropped${where}: this version no longer has it.`);
+    for (const c of Array.isArray(m.conflicts) ? m.conflicts : []) lines.push(`The old setting ${c} is dropped${where}: another spelling of it was kept.`);
+  }
+  return lines;
+}
+
+/** A changelog as plain blocks for the page to build as text: [{kind: "h" | "li" | "p", text}].
+    Headings lose their #, bullets their marker, and inline marks (**, `, [text](link)) are taken
+    out; nothing is ever markup. */
+export function changelogBlocks(text) {
+  const inline = (t) => t.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "").trim();
+  const out = [];
+  let para = [];
+  const flush = () => { if (para.length) { out.push({ kind: "p", text: inline(para.join(" ")) }); para = []; } };
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    let m;
+    if (!line) { flush(); continue; }
+    if ((m = /^#{1,6}\s+(.*)$/.exec(line))) { flush(); out.push({ kind: "h", text: inline(m[1]) }); continue; }
+    if ((m = /^[-*+]\s+(.*)$/.exec(line))) { flush(); out.push({ kind: "li", text: inline(m[1]) }); continue; }
+    if (out.length && out[out.length - 1].kind === "li" && /^\s/.test(raw) && !para.length) {
+      out[out.length - 1].text += ` ${inline(line)}`; // a bullet's continued line
+      continue;
+    }
+    para.push(line);
+  }
+  flush();
+  return out.filter((b) => b.text);
+}
+
+/** What a setting of the new version will be in each target, in words: "240 seconds in every arena",
+    or per arena, "duel: 240 seconds; league: default (300 seconds)". `after` is {target: texts}. */
+export function afterWords(s, targets, after) {
+  return afterLines(s, targets, after).join("; ");
+}
+
+/** afterWords as lines: one line when every target agrees, else one per target. */
+export function afterLines(s, targets, after) {
+  const unit = s.unit && ["int", "number"].includes(s.type) ? ` ${s.unit}` : "";
+  const def = defaultText(s);
+  const one = (v) => (v !== undefined ? `${v}${unit}` : def !== "" ? `default (${def}${unit})` : needsValue(s, undefined) ? "needs a value" : "not set");
+  const vals = targets.map((t) => (after[t] || {})[s.key]);
+  if (vals.every((v) => v === vals[0])) {
+    const w = one(vals[0]);
+    if (targets.length <= 1) return [w.charAt(0).toUpperCase() + w.slice(1)];
+    return [vals[0] === undefined ? `${w.charAt(0).toUpperCase() + w.slice(1)} in every arena` : `${w} in every arena`];
+  }
+  return targets.map((t, i) => `${t}: ${one(vals[i])}`);
+}
+
+/** Whether a setting of the new version needs a value from the person before an update: a map
+    setting with no default and none set, or a value set here that the new version does not accept.
+    Map values are left to the zone, which checks them against each arena's map. */
+export function needsValue(s, text) {
+  if (!s) return false;
+  if (text === undefined || text === null || String(text).trim() === "") {
+    return MAP_BOUND.has(s.type) && s.type !== "stops" && defaultText(s) === "";
+  }
+  return !MAP_BOUND.has(s.type) && Boolean(parseSetting(s, String(text)).error);
+}
+
+/** remove_feature's arguments, or why Remove is not ready. Deleting data needs its own yes. */
+export function removeArgs(id, { typed = "", deleteData = false, sure = false } = {}) {
+  if (String(typed).trim() !== id) return { error: `Type ${id} to remove it.` };
+  if (deleteData && !sure) return { error: "Tick the box that says its saved data is deleted for good, or keep the data." };
+  return { args: deleteData ? { id, delete_data: true, confirm: id } : { id, delete_data: false } };
+}
+
+/** What removing a feature does, in lines. */
+export function removeLines(f) {
+  const lines = [];
+  const where = touchedArenas(f, "zone");
+  lines.push(f?.module
+    ? (where.length ? `Its scripts stop in ${where.join(", ")}.` : "Its scripts are removed from the zone.")
+    : "It has no scripts to stop.");
+  lines.push("Its settings are removed from the zone.");
+  if (f?.pack) lines.push("Its pack comes off the arenas’ lists. Players who have it keep their copy.");
+  lines.push(f?.module
+    ? `Its saved data is kept${f.module ? ` (under ${f.module})` : ""}, so adding it again finds it, unless you choose to delete it below.`
+    : "It has no saved data.");
+  lines.push("Money and items players hold are never touched.");
+  return lines;
+}
+
 export async function showFeatures(z, body, ctx) {
   const { doc, el, say, ask, call, left, vstate, zoneMessage } = ctx;
   const zid = encodeURIComponent(z.zone_id);
@@ -573,10 +788,15 @@ export async function showFeatures(z, body, ctx) {
   const inst = el("section", "set-sec fx-installed");
   const list = el("div");
   inst.append(heading("Installed", "fx-installed-h"), list);
+  const manage = el("section", "set-sec fx-manage");
+  manage.hidden = true;
   const add = el("section", "set-sec fx-catalogue");
-  body.append(inst, add);
+  body.append(inst, manage, add);
+  let feats = []; // the installed features, as list_features last said
+  let busy = ""; // the id being updated, so its row says the old version still runs
 
   let blocked = Boolean(cat && cat.ok && cat.data && cat.data.blocked);
+  const maps = new Map(); // arena → { tiles, regions } | null, read once per visit
   renderInstalled(installed);
   renderCatalogue();
 
@@ -596,8 +816,9 @@ export async function showFeatures(z, body, ctx) {
     blocked = Boolean(res.blocked);
     if (blocked) {
       list.append(el("p", "notice fx-blocked", "This zone is blocked: a change could not be undone. No feature can be added, changed or removed until its operator repairs the zone on the server."));
+      lockPanels();
     }
-    const feats = Array.isArray(res.features) ? res.features : [];
+    feats = Array.isArray(res.features) ? res.features.filter((f) => f && typeof f.id === "string") : [];
     if (!feats.length) { list.append(el("p", "hint", "No features installed.")); return; }
     const table = el("table", "mz-table fx-table");
     const tr = el("tr");
@@ -609,6 +830,7 @@ export async function showFeatures(z, body, ctx) {
       const row = el("tr");
       const name = el("td");
       name.append(el("span", "fx-name", f.name || f.id), el("span", "fx-id", f.id));
+      name.append(rowActions(f));
       const state = el("td");
       const rows = el("ul", "fx-states");
       for (const st of Array.isArray(f.status) ? f.status : []) {
@@ -618,6 +840,7 @@ export async function showFeatures(z, body, ctx) {
         rows.append(li);
       }
       if (!rows.children.length) rows.append(el("li", "fx-state fx-idle", "Not running in any arena"));
+      if (busy === f.id) rows.append(el("li", "fx-state fx-idle fx-updating", `Updating: ${f.version} keeps running until the new version has started.`));
       state.append(rows);
       row.append(name, el("td", "num", f.version), el("td", "", whereWords(f)), state);
       tbody.append(row);
@@ -670,7 +893,17 @@ export async function showFeatures(z, body, ctx) {
     }
     main.append(why);
     li.append(main);
-    if (e.installed) return li; // already there: changing it comes with update and configure
+    if (e.installed) {
+      const f = feats.find((x) => x.id === e.id);
+      if (f && cmpVersion(e.version, f.version) > 0) {
+        const up = el("button", "btn btn-secondary btn-sm", `Update to ${e.version}`);
+        up.type = "button";
+        up.disabled = blocked;
+        up.addEventListener("click", () => update(f));
+        li.append(up);
+      }
+      return li;
+    }
     const btn = el("button", "btn btn-secondary btn-sm", "Add");
     btn.type = "button";
     btn.disabled = !canAdd;
@@ -678,6 +911,755 @@ export async function showFeatures(z, body, ctx) {
     btn.addEventListener("click", () => wizard(e));
     li.append(btn);
     return li;
+  }
+
+  /** The settings form: a field per setting, grouped, advanced folded away, checked as typed, and
+      one map for the map-bound settings, on the map of one of `mapArenas`. Edits `st.texts`. */
+  function settingsForm(schema, st, holder, mapArenas, onEdit = () => {}) {
+    const form = el("form", "acct-form fx-form");
+    form.setAttribute("novalidate", "");
+    form.addEventListener("submit", (ev) => ev.preventDefault?.());
+    const rows = new Map();
+    let active = null;
+    const mapBox = el("div", "fx-mapbox");
+    const anyMap = schema.some((s) => MAP_BOUND.has(s.type));
+
+    const field = (s) => {
+      const id = `fx-set-${s.key}`;
+      const row = el("div", "field fx-field");
+      const msg = el("p", "fieldmsg");
+      msg.id = `m-${id}`;
+      let input;
+      if (s.type === "bool") {
+        const lab = el("label", "switch");
+        input = el("input");
+        input.type = "checkbox";
+        input.id = id;
+        input.checked = parseSetting(s, st.texts[s.key] || defaultText(s)).value === true;
+        input.addEventListener("change", () => { st.texts[s.key] = input.checked ? "yes" : "no"; refresh(); });
+        lab.append(el("span", "", s.label || s.key), input, el("span", "track"));
+        row.append(lab);
+      } else {
+        const lab = el("label", "", s.label || s.key);
+        lab.setAttribute("for", id);
+        row.append(lab);
+        if (s.type === "choice") {
+          const wrap = el("span", "select-wrap");
+          input = el("select", "select");
+          for (const c of Array.isArray(s.choices) ? s.choices : []) {
+            const o = el("option", "", String(c));
+            o.value = String(c);
+            input.append(o);
+          }
+          input.value = parseSetting(s, st.texts[s.key]).value ?? "";
+          input.addEventListener("change", () => { st.texts[s.key] = input.value; refresh(); });
+          wrap.append(input);
+          row.append(wrap);
+        } else {
+          const line = el("div", "fx-input");
+          // Lists (regions, paths, stages) wrap, so the whole value shows, not only its end.
+          const long = ["regions", "staged_regions", "path", "stops"].includes(s.type);
+          input = el(long ? "textarea" : "input");
+          if (long) input.setAttribute("rows", "2");
+          input.id = id;
+          input.value = st.texts[s.key] || "";
+          input.setAttribute("autocomplete", "off");
+          input.setAttribute("spellcheck", "false");
+          if (["int", "number", "freq"].includes(s.type)) input.setAttribute("inputmode", s.type === "number" ? "decimal" : "numeric");
+          const def = defaultText(s);
+          if (def) input.setAttribute("placeholder", def);
+          input.addEventListener("input", () => { st.texts[s.key] = input.value; refresh(); });
+          input.addEventListener("focus", () => { if (MAP_BOUND.has(s.type)) { active = s; refresh(); } });
+          line.append(input);
+          if (s.unit) line.append(el("span", "fx-unit", s.unit));
+          row.append(line);
+        }
+        input.id = id;
+      }
+      input.setAttribute("aria-describedby", msg.id);
+      const help = [s.help, MAP_BOUND.has(s.type) ? mapHint(s) : ""].filter(Boolean).join(" ");
+      if (help) row.append(el("p", "hint", help));
+      row.append(msg);
+      rows.set(s.key, { row, msg, input });
+      return row;
+    };
+
+    for (const g of formLayout(schema)) {
+      const fs = el("fieldset", "fx-group");
+      if (g.group) fs.append(el("legend", "fx-legend", g.group));
+      for (const s of g.basic) fs.append(field(s));
+      if (g.advanced.length) {
+        const d = el("details", "fx-advanced");
+        d.append(el("summary", "", `Advanced (${g.advanced.length})`));
+        for (const s of g.advanced) d.append(field(s));
+        fs.append(d);
+      }
+      form.append(fs);
+    }
+    const grid = el("div", anyMap ? "fx-settings fx-with-map" : "fx-settings");
+    grid.append(form);
+    if (anyMap) grid.append(mapBox);
+    holder.append(grid);
+
+    // The map: one canvas for every map-bound field, on the map of an arena the person picks.
+    const canvas = doc.createElement("canvas");
+    const mapNote = el("p", "hint fx-mapnote");
+    const regionList = el("p", "hint fx-regions");
+    const withMap = mapArenas.filter((a) => a && a.map);
+    if (anyMap) {
+      const pick = el("select", "select");
+      pick.id = "fx-map-arena";
+      for (const a of withMap) { const o = el("option", "", a.name); o.value = a.name; pick.append(o); }
+      const lab = el("label", "fx-maplabel", "Draw on the map of");
+      lab.setAttribute("for", "fx-map-arena");
+      const head = el("div", "fx-maphead");
+      const wrap = el("span", "select-wrap");
+      wrap.append(pick);
+      head.append(lab, wrap);
+      canvas.setAttribute("role", "img");
+      canvas.setAttribute("aria-label", "The arena’s map, with the settings drawn on it");
+      canvas.className = "fx-canvas";
+      mapBox.append(head, canvas, mapNote, regionList);
+      if (!withMap.length) {
+        head.hidden = true;
+        canvas.hidden = true;
+        mapNote.textContent = "No arena here has a map the link can read. Type the values; the zone checks them against each arena’s map.";
+      } else {
+        st.mapArena = st.mapArena || withMap[0].name;
+        pick.value = st.mapArena;
+        pick.addEventListener("change", () => { st.mapArena = pick.value; loadMap(); });
+        canvas.addEventListener("click", (ev) => {
+          const m = maps.get(st.mapArena);
+          if (!m || !active || !canvas.getBoundingClientRect) return;
+          const r = canvas.getBoundingClientRect();
+          const x = Math.min(MAP_TILES - 1, Math.max(0, Math.floor(((ev.clientX - r.left) / r.width) * MAP_TILES)));
+          const y = Math.min(MAP_TILES - 1, Math.max(0, Math.floor(((ev.clientY - r.top) / r.height) * MAP_TILES)));
+          const f = readForm(schema, st.texts, st.regions);
+          st.texts[active.key] = clickText(active, st.texts[active.key], x, y, { regionAt: (tx, ty) => regionAt(m, tx, ty), values: f.values });
+          const r2 = rows.get(active.key);
+          if (r2) r2.input.value = st.texts[active.key];
+          refresh();
+          onEdit(); // a map click changes a value as typing does: say so, so a stale preview goes
+        });
+        loadMap();
+      }
+    }
+
+    async function loadMap() {
+      const name = st.mapArena;
+      if (!maps.has(name)) {
+        mapNote.textContent = `Reading the map of ${name}…`;
+        const r = await ask(z.zone_id, "get_map", { arena: name });
+        if (!r) return;
+        let m = null;
+        const raw = r.ok && r.data.ok && r.data.ok.map ? fromB64(r.data.ok.map.data) : null;
+        const lvl = raw && decodeLvl(raw);
+        if (lvl) {
+          let regs = [];
+          try { regs = Elvl.regions(raw); } catch { regs = []; }
+          m = { tiles: lvl.tiles, regions: regs };
+        }
+        maps.set(name, m);
+        if (!r.ok) mapNote.textContent = zoneMessage(r);
+      }
+      if (name !== st.mapArena) return;
+      const m = maps.get(name);
+      st.regions = m ? new Set(m.regions.map((x) => x.name)) : null;
+      mapNote.textContent = m ? `Region names are checked against the map of ${name}.` : (mapNote.textContent || "That map could not be read.");
+      regionList.textContent = m && m.regions.length ? `Regions on this map: ${m.regions.map((x) => x.name).join(", ")}` : (m ? "This map has no regions." : "");
+      refresh();
+    }
+
+    function refresh() {
+      const f = readForm(schema, st.texts, st.regions);
+      for (const s of schema) {
+        const r = rows.get(s.key);
+        if (!r) continue;
+        r.row.hidden = !f.shown.has(s.key);
+        const err = f.errors[s.key] || "";
+        r.msg.textContent = err;
+        r.input.setAttribute("aria-invalid", err ? "true" : "false");
+      }
+      draw(f);
+      return f;
+    }
+
+    function draw(f) {
+      const m = maps.get(st.mapArena);
+      if (!m || !drawLvl(canvas, m.tiles)) return;
+      const g = canvas.getContext && canvas.getContext("2d");
+      if (!g) return;
+      const chosen = new Set();
+      for (const s of schema) {
+        if (!f.shown.has(s.key)) continue;
+        const v = f.values[s.key];
+        if (s.type === "region" && v) chosen.add(v);
+        if (s.type === "regions" && Array.isArray(v)) v.forEach((n) => chosen.add(n));
+        if (s.type === "staged_regions" && Array.isArray(v)) v.flat().forEach((n) => chosen.add(n));
+      }
+      for (const r of m.regions) {
+        g.fillStyle = chosen.has(r.name) ? "rgba(80, 220, 230, .55)" : "rgba(80, 220, 230, .14)";
+        for (const t of r.tiles) g.fillRect(t % MAP_TILES, Math.floor(t / MAP_TILES), 1, 1);
+      }
+      for (const s of schema) {
+        if (!f.shown.has(s.key)) continue;
+        const v = f.values[s.key];
+        const hot = active && active.key === s.key;
+        if (s.type === "point" && v) dot(g, v[0], v[1], hot ? "#ffd24a" : "#f0f3f8", 7);
+        if (s.type === "path" && Array.isArray(v)) {
+          g.strokeStyle = hot ? "#ffd24a" : "#f0f3f8";
+          g.lineWidth = 3;
+          g.beginPath();
+          v.forEach(([x, y], i) => (i ? g.lineTo(x + 0.5, y + 0.5) : g.moveTo(x + 0.5, y + 0.5)));
+          g.stroke();
+          v.forEach(([x, y]) => dot(g, x, y, g.strokeStyle, 6));
+        }
+        if (s.type === "stops" && Array.isArray(v) && Array.isArray(f.values[s.path])) {
+          for (const i of v) { const p = f.values[s.path][i]; if (p) dot(g, p[0], p[1], "#ff8a3d", 12); }
+        }
+      }
+    }
+
+
+    refresh();
+    return { refresh };
+  }
+
+
+  // --- changing an installed feature
+
+  function catEntry(id) {
+    return cat && cat.ok && Array.isArray(cat.data.features) ? cat.data.features.find((e) => e && e.id === id) : null;
+  }
+
+  function rowActions(f) {
+    const box = el("div", "fx-rowacts");
+    const entry = catEntry(f.id);
+    const mk = (words, label, fn) => {
+      const b = el("button", "btn btn-text btn-sm", words);
+      b.type = "button";
+      b.disabled = blocked || Boolean(busy);
+      b.setAttribute("aria-label", `${label} ${f.name || f.id}`);
+      b.addEventListener("click", fn);
+      box.append(b);
+    };
+    mk("Configure", "Configure", () => configure(f));
+    if (entry && cmpVersion(entry.version, f.version) > 0) mk(`Update to ${entry.version}`, "Update", () => update(f));
+    mk("Remove", "Remove", () => remove(f));
+    return box;
+  }
+
+  function openManage(title) {
+    manage.hidden = false;
+    manage.replaceChildren(heading(title, "fx-manage-h"));
+    const panel = el("div", "fx-add fx-panel");
+    manage.append(panel);
+    const h = manage.querySelector("h2");
+    if (h && h.focus) { h.tabIndex = -1; h.focus(); }
+    return panel;
+  }
+
+  function closeManage() {
+    manage.hidden = true;
+    manage.replaceChildren();
+  }
+
+  /** When the zone turns out to be blocked, an open Configure, Update, Remove or Add panel can do
+      nothing more: its controls go off (Cancel, Done and Back stay) and it says why. */
+  function lockPanels() {
+    for (const panel of [manage.hidden ? null : manage, add.querySelector(".fx-add")]) {
+      if (!panel || panel.querySelector(".fx-locked")) continue;
+      for (const b of panel.querySelectorAll("button")) if (!["Cancel", "Done", "Back"].includes(b.textContent)) b.disabled = true;
+      for (const i of [...panel.querySelectorAll("input"), ...panel.querySelectorAll("select"), ...panel.querySelectorAll("textarea")]) i.disabled = true;
+      const note = el("p", "notice fx-blocked fx-locked", "The zone is now blocked, so this cannot go on. Its operator has to repair the zone on the server first.");
+      const box = panel.querySelector(".fx-panel") || panel;
+      box.append(note);
+    }
+  }
+
+  async function reread() {
+    const again = await ask(z.zone_id, "list_features");
+    if (left()) return false;
+    const fresh = await call(`/api/me/zones/${zid}/catalogue`);
+    if (left()) return false;
+    if (fresh.ok) cat = fresh;
+    renderInstalled(again || { ok: true, data: { ok: { features: feats, blocked } } });
+    if (!add.querySelector(".fx-add")) renderCatalogue(); // not in the middle of adding one
+    return true;
+  }
+
+  /** A problem in a panel: the zone's words, its detail in lines, and what was changed. */
+  function problemBox() {
+    const node = el("div", "fx-problem");
+    return {
+      node,
+      show(title, lines = [], outcome = "") {
+        node.replaceChildren();
+        if (!title) return;
+        const p = el("p", "formmsg fx-fail", title);
+        p.dataset.kind = "err";
+        node.append(p);
+        if (lines.length) { const ul = el("ul", "fx-reasons"); for (const l of lines) ul.append(el("li", "", l)); node.append(ul); }
+        if (outcome) node.append(el("p", "fx-outcome", outcome));
+      },
+    };
+  }
+
+  /** The four stages as a list that fills in as the zone reports them. */
+  function progressList() {
+    const node = el("div", "checks fx-progress");
+    const rows = new Map();
+    for (const [key, words] of STAGES) {
+      const d = el("details", "check check-wait");
+      const sum = el("summary");
+      sum.append(el("span", "ic", "·"), el("span", "name", words), el("span", "msg", "Waiting"));
+      d.append(sum);
+      node.append(d);
+      rows.set(key, d);
+    }
+    let current = "";
+    const mark = (key, cls, msg, icon) => {
+      const d = rows.get(key);
+      if (!d) return;
+      d.className = `check ${cls}`;
+      d.querySelector(".msg").textContent = msg;
+      d.querySelector(".ic").textContent = icon;
+    };
+    return {
+      node,
+      get current() { return current; },
+      stage(stg) {
+        if (current) mark(current, "check-ok", "Done", "✓");
+        current = stg;
+        mark(stg, "check-run", "Working…", "…");
+      },
+      done() { for (const [key] of STAGES) mark(key, "check-ok", "Done", "✓"); },
+      failed(at) { if (at) mark(at, "check-err", "Stopped here", "✕"); },
+    };
+  }
+
+  function failTitle(r, at) {
+    const words = (STAGES.find(([k]) => k === at) || [])[1];
+    return `${words ? `Stopped at “${words}”: ` : ""}${installMessage(r, zoneMessage)}`;
+  }
+
+  /** Configure: the same form, filled in with what the target has now; Preview asks the zone what
+      would change, Apply changes it and reloads only this feature's scripts. */
+  function configure(f) {
+    const entry = catEntry(f.id);
+    const known = entry && entry.version === f.version;
+    const schema = known && Array.isArray(entry.settings) ? entry.settings.filter((s) => s && typeof s.key === "string") : null;
+    const targets = targetsOf(f);
+    const panel = openManage(`Configure ${f.name || f.id}`);
+    let target = targets[0] || "zone";
+    const head = el("div", "fx-step");
+    const formBox = el("div", "fx-step");
+    panel.append(head, formBox);
+    if (targets.length > 1) {
+      const lab = el("label", "fx-maplabel", "Settings for");
+      lab.setAttribute("for", "fx-target");
+      const wrap = el("span", "select-wrap");
+      const pick = el("select", "select");
+      pick.id = "fx-target";
+      for (const t of targets) { const o = el("option", "", t); o.value = t; pick.append(o); }
+      pick.value = target;
+      pick.addEventListener("change", () => { target = pick.value; build(); });
+      wrap.append(pick);
+      const row = el("div", "fx-maphead");
+      row.append(lab, wrap);
+      head.append(row);
+    }
+    build();
+
+    function build() {
+      formBox.replaceChildren();
+      const now = (f.settings && typeof f.settings === "object" && f.settings[target]) || {};
+      formBox.append(el("p", "hint", `The settings ${targetWords(target)} has now. Change what you like, then preview: the zone says what would change before anything does.`));
+      const st = { texts: {}, regions: null, mapArena: "" };
+      let refresh = () => ({ errors: {}, shown: new Set() });
+      let stale = () => {}; // set below, once the preview exists
+      if (schema && schema.length) {
+        st.texts = Object.fromEntries(schema.map((s) => [s.key, now[s.key] ?? defaultText(s)]));
+        const mapArenas = arenas.filter((a) => touchedArenas(f, target).includes(a.name) || (target !== "zone" && a.name === target));
+        ({ refresh } = settingsForm(schema, st, formBox, mapArenas.length ? mapArenas : arenas, () => stale()));
+      } else {
+        // The catalogue has another version's settings list, or none: the target's own keys as text.
+        formBox.append(el("p", "hint", entry
+          ? `This page has the settings list of ${entry.version}; ${f.version} is installed. Its settings are shown as text, and the zone checks them.`
+          : "This feature is not in the catalogue, so its settings are shown as text. The zone checks them."));
+        const form = el("form", "acct-form fx-form");
+        const keys = Object.keys(now).sort(byteOrder);
+        if (!keys.length) form.append(el("p", "hint", "Nothing is set here: every setting has its default."));
+        for (const k of keys) {
+          const row = el("div", "field fx-field");
+          const id = `fx-set-${k}`;
+          const lab = el("label", "", k);
+          lab.setAttribute("for", id);
+          const input = el("input");
+          input.id = id;
+          input.value = String(now[k]);
+          input.addEventListener("input", () => { st.texts[k] = input.value; });
+          st.texts[k] = String(now[k]);
+          row.append(lab, input);
+          form.append(row);
+        }
+        formBox.append(form);
+      }
+
+      const preview = el("div", "fx-preview");
+      const problem = problemBox();
+      const acts = el("div", "acts fx-acts");
+      const msg = el("p", "formmsg");
+      msg.setAttribute("role", "alert");
+      const pv = el("button", "btn btn-primary", "Preview changes");
+      pv.type = "button";
+      const cancel = el("button", "btn btn-text", "Cancel");
+      cancel.type = "button";
+      cancel.addEventListener("click", closeManage);
+      acts.append(pv, cancel);
+      formBox.append(msg, problem.node, acts, preview);
+      // A preview is of the values asked about: changing the form clears it.
+      stale = () => { if (preview.children.length) preview.replaceChildren(); };
+      formBox.addEventListener("input", stale);
+      formBox.addEventListener("change", stale);
+
+      pv.addEventListener("click", async () => {
+        const form = refresh();
+        const bad = Object.keys(form.errors || {});
+        if (bad.length) { msg.textContent = `Fix ${plural(bad.length, "setting")} marked above first.`; msg.dataset.kind = "err"; return; }
+        const settings = configureArgs(now, st.texts, schema || []);
+        if (!Object.keys(settings).length) { msg.textContent = "Nothing is changed yet."; msg.dataset.kind = "info"; return; }
+        msg.textContent = "";
+        problem.show("");
+        pv.disabled = true;
+        say(msg, "Asking the zone what would change…", "info");
+        const args = { id: f.id, target, settings };
+        const r = await ask(z.zone_id, "configure_feature", { ...args, preview: true });
+        pv.disabled = false;
+        if (left() || !r) return;
+        say(msg, "");
+        if (!r.ok) {
+          const p = zoneProblem(r.data && r.data.error);
+          problem.show(zoneMessage(r), problemLines(p), "Nothing was changed: this was a preview.");
+          return;
+        }
+        showPreview(args, (r.data.ok && r.data.ok.changes) || []);
+      });
+
+      function showPreview(args, changes) {
+        preview.replaceChildren(el("h3", "h3", "What would change"));
+        const rows = changeRows(changes, schema || []);
+        if (!rows.length) { preview.append(el("p", "hint", "The zone says nothing would change.")); return; }
+        const table = el("table", "mz-table fx-diff");
+        const tr = el("tr");
+        ["Setting", "Now", "After"].forEach((t) => tr.append(el("th", "", t)));
+        const thead = el("thead");
+        thead.append(tr);
+        const tbody = el("tbody");
+        for (const c of rows) {
+          const row = el("tr");
+          const k = el("td");
+          k.append(el("span", "fx-name", c.label));
+          if (c.label !== c.key) k.append(el("span", "fx-id", c.key));
+          row.append(k, el("td", "fx-old", c.old), el("td", "fx-new", c.new));
+          tbody.append(row);
+        }
+        table.append(thead, tbody);
+        const touched = touchedArenas(f, target);
+        preview.append(table, el("p", "", touched.length
+          ? `Applying reloads only ${f.name || f.id} in ${touched.join(", ")}. Players stay in the game; nothing else restarts.`
+          : "No arena it runs in is running now, so nothing reloads; the new settings apply when they start."));
+        const apply = el("button", "btn btn-primary", "Apply");
+        apply.type = "button";
+        const pacts = el("div", "acts fx-acts");
+        pacts.append(apply);
+        preview.append(pacts);
+        apply.addEventListener("click", async () => {
+          apply.disabled = true;
+          pv.disabled = true;
+          acts.hidden = true;
+          pacts.hidden = true;
+          problem.show("");
+          say(msg, "Applying…", "info");
+          const r = await ask(z.zone_id, "configure_feature", args);
+          if (left() || !r) return;
+          say(msg, "");
+          if (!r.ok) {
+            const e = r.data && r.data.error;
+            const p = zoneProblem(e);
+            problem.show(failTitle(r, p && p.stage), problemLines(p), outcomeWords(e ?? r.error));
+            acts.hidden = false;
+            pv.disabled = false;
+            await reread();
+            return;
+          }
+          preview.replaceChildren(el("p", "fx-done", `Applied. ${touched.length ? `${f.name || f.id} reloaded in ${touched.join(", ")}.` : "The new settings apply when its arenas start."}`));
+          const done = el("button", "btn btn-primary", "Done");
+          done.type = "button";
+          done.addEventListener("click", closeManage);
+          const dacts = el("div", "acts fx-acts");
+          dacts.append(done);
+          preview.append(dacts);
+          if (await reread()) {
+            const nf = feats.find((x) => x.id === f.id);
+            if (nf) f = nf;
+          }
+        });
+      }
+    }
+  }
+
+  /** Update: what is new, what happens to the settings, then the zone's progress. The old version runs
+      until the new one has started everywhere. */
+  function update(f) {
+    const entry = catEntry(f.id);
+    if (!entry) return;
+    const from = f.version, to = entry.version;
+    const schema = Array.isArray(entry.settings) ? entry.settings.filter((s) => s && typeof s.key === "string") : [];
+    const panel = openManage(`Update ${f.name || f.id} to ${to}`);
+    const step = el("div", "fx-step");
+    panel.append(step);
+
+    step.append(el("h3", "h3", "What is new"));
+    const log = changelogSince(entry.changelog, from, to);
+    const blocks = changelogBlocks(log);
+    if (blocks.length) {
+      const box = el("div", "fx-changelog");
+      let list = null;
+      for (const b of blocks) {
+        if (b.kind === "li") {
+          if (!list) { list = el("ul", "fx-changes"); box.append(list); }
+          list.append(el("li", "", b.text));
+          continue;
+        }
+        list = null;
+        box.append(el(b.kind === "h" ? "h4" : "p", b.kind === "h" ? "fx-sub" : "", b.text));
+      }
+      step.append(box);
+    } else step.append(el("p", "hint", "It has no changelog."));
+
+    step.append(el("h3", "h3", "Your settings"));
+    const targets = targetsOf(f);
+    const migrated = {};
+    const after = {};
+    for (const t of targets) {
+      const m = migrateSettings(f.settings && f.settings[t], entry.migrate, from, to);
+      migrated[t] = m;
+      after[t] = m.texts;
+    }
+    const lines = migrationLines(migrated, schema);
+    if (lines.length) {
+      const ul = el("ul", "fx-reasons fx-migrate");
+      for (const l of lines) ul.append(el("li", "", l));
+      step.append(ul);
+    } else step.append(el("p", "", "They carry over as they are: no setting is renamed or dropped."));
+
+    // Every setting of the new version, and what it will be here.
+    const needs = new Map(); // key → setting that has no valid value after migrating
+    if (schema.length) {
+      const table = el("table", "mz-table fx-diff fx-after");
+      const tr = el("tr");
+      ["Setting", `In ${to}`].forEach((t) => tr.append(el("th", "", t)));
+      const thead = el("thead");
+      thead.append(tr);
+      const tbody = el("tbody");
+      for (const s of schema) {
+        const words = el("td");
+        for (const l of afterLines(s, targets, after)) words.append(el("div", "fx-afterline", l));
+        const row = el("tr");
+        const k = el("td");
+        k.append(el("span", "fx-name", s.label || s.key), el("span", "fx-id", s.key));
+        row.append(k, words);
+        tbody.append(row);
+        if (targets.some((t) => needsValue(s, (after[t] || {})[s.key]))) needs.set(s.key, s);
+      }
+      table.append(thead, tbody);
+      step.append(table);
+    }
+    const extra = {};
+    if (needs.size) {
+      step.append(el("p", "", `Give ${needs.size === 1 ? "this setting a value" : "these settings values"} for ${to}. ${targets.length > 1
+        ? `What you give here is set in every arena it runs in (${targets.join(", ")}), replacing what each has now.`
+        : "It replaces what is set now."}`));
+      const form = el("form", "acct-form fx-form");
+      for (const s of needs.values()) {
+        const row = el("div", "field fx-field");
+        const id = `fx-up-${s.key}`;
+        const lab = el("label", "", s.label || s.key);
+        lab.setAttribute("for", id);
+        const input = el("input");
+        input.id = id;
+        const m = el("p", "fieldmsg");
+        input.addEventListener("input", () => {
+          extra[s.key] = input.value;
+          const t = input.value.trim();
+          m.textContent = t === "" ? "Needs a value." : parseSetting(s, t).error || "";
+        });
+        row.append(lab, input);
+        if (s.help) row.append(el("p", "hint", s.help));
+        row.append(m);
+        form.append(row);
+      }
+      step.append(form);
+    }
+
+    step.append(el("p", "hint fx-keeps", `${from} keeps running until ${to} has started in every arena. If anything fails, the zone puts ${from} back. Saved data, money and items are not touched.`));
+    const progress = progressList();
+    progress.node.hidden = true;
+    const problem = problemBox();
+    const msg = el("p", "acct-state fx-checkmsg");
+    msg.setAttribute("role", "status");
+    const result = el("div", "fx-result");
+    const acts = el("div", "acts fx-acts");
+    const go = el("button", "btn btn-primary", `Update to ${to}`);
+    go.type = "button";
+    const cancel = el("button", "btn btn-text", "Cancel");
+    cancel.type = "button";
+    cancel.addEventListener("click", closeManage);
+    acts.append(go, cancel);
+    step.append(msg, progress.node, problem.node, result, acts);
+
+    go.addEventListener("click", async () => {
+      const missing = [...needs.values()].filter((s) => String(extra[s.key] ?? "").trim() === "" || parseSetting(s, String(extra[s.key]).trim()).error);
+      if (missing.length) {
+        say(msg, `Give ${missing.map((s) => s.label || s.key).join(", ")} a value first.`, "err");
+        return;
+      }
+      const args = { id: f.id, version: to };
+      const settings = Object.fromEntries([...needs.keys()].map((k) => [k, String(extra[k]).trim()]));
+      if (Object.keys(settings).length) args.settings = settings;
+      acts.hidden = true;
+      problem.show("");
+      progress.node.hidden = false;
+      say(msg, `Updating… ${from} is running until ${to} has started.`, "info");
+      busy = f.id;
+      renderInstalled({ ok: true, data: { ok: { features: feats, blocked } } });
+      const r = await streamOp(ctx.fetchImpl, `/api/me/zones/${zid}/ops`, { op: "update_feature", args }, (stg) => progress.stage(stg));
+      busy = "";
+      if (left() || ctx.common(r)) return;
+      if (r.ok) {
+        progress.done();
+        say(msg, `${f.name || f.id} ${to} is running.`, "ok");
+        const ml = migrationLines(r.data && r.data.migrated, schema);
+        if (ml.length) {
+          result.append(el("p", "", "The zone moved your settings:"));
+          const ul = el("ul", "fx-reasons");
+          for (const l of ml) ul.append(el("li", "", l));
+          result.append(ul);
+        }
+        acts.replaceChildren();
+        const done = el("button", "btn btn-primary", "Done");
+        done.type = "button";
+        done.addEventListener("click", closeManage);
+        acts.append(done);
+        acts.hidden = false;
+        await reread();
+        return;
+      }
+      const e = r.data && r.data.error;
+      const p = zoneProblem(e);
+      const at = (p && p.stage) || progress.current;
+      progress.failed(at);
+      say(msg, "");
+      const out = outcomeWords(e ?? r.error);
+      problem.show(failTitle(r, at), problemLines(p), p && p.rolled_back === true ? `${out} ${from} is running as before.` : out);
+      acts.hidden = false;
+      go.textContent = "Try the update again";
+      await reread();
+    });
+  }
+
+  /** Remove: what stops and what is kept; the id typed to confirm; deleting saved data a second yes. */
+  function remove(f) {
+    const panel = openManage(`Remove ${f.name || f.id}`);
+    const step = el("div", "fx-step");
+    panel.append(step);
+    const ul = el("ul", "fx-reasons fx-remove");
+    for (const l of removeLines(f)) ul.append(el("li", "", l));
+    step.append(ul);
+
+    const form = el("form", "acct-form fx-form");
+    form.setAttribute("novalidate", "");
+    form.addEventListener("submit", (ev) => ev.preventDefault?.());
+    const row = el("div", "field fx-field");
+    const lab = el("label", "", "Type its id to confirm");
+    lab.setAttribute("for", "fx-remove-id");
+    const typed = el("input");
+    typed.id = "fx-remove-id";
+    typed.setAttribute("autocomplete", "off");
+    typed.setAttribute("spellcheck", "false");
+    typed.setAttribute("placeholder", f.id);
+    row.append(lab, typed, el("p", "hint", `Its id is ${f.id}.`));
+    form.append(row);
+
+    const del = el("input");
+    del.type = "checkbox";
+    del.id = "fx-remove-data";
+    const delLab = el("label", "fopt fx-checkline");
+    delLab.append(del, el("span", "box"), el("span", "", "Also delete its saved data"));
+    const warn = el("div", "fx-danger-box");
+    warn.hidden = true;
+    const sure = el("input");
+    sure.type = "checkbox";
+    sure.id = "fx-remove-sure";
+    const sureLab = el("label", "fopt fx-checkline");
+    sureLab.append(sure, el("span", "box"), el("span", "", "Yes, delete its saved data for good"));
+    warn.append(el("p", "", `What ${f.name || f.id} saved in this zone is deleted and cannot be brought back. Adding it again starts from nothing. Money and items players hold are still not touched.`), sureLab);
+    if (f.module) form.append(delLab, warn);
+    step.append(form);
+
+    const problem = problemBox();
+    const msg = el("p", "formmsg");
+    msg.setAttribute("role", "alert");
+    const acts = el("div", "acts fx-acts");
+    const go = el("button", "btn fx-danger", "Remove");
+    go.type = "button";
+    const cancel = el("button", "btn btn-text", "Cancel");
+    cancel.type = "button";
+    cancel.addEventListener("click", closeManage);
+    acts.append(go, cancel);
+    step.append(msg, problem.node, acts);
+
+    const state = () => removeArgs(f.id, { typed: typed.value, deleteData: del.checked, sure: sure.checked });
+    const sync = () => {
+      warn.hidden = !del.checked;
+      if (!del.checked) sure.checked = false;
+      go.disabled = Boolean(state().error);
+      go.textContent = del.checked ? "Remove and delete its data" : "Remove";
+    };
+    typed.addEventListener("input", sync);
+    del.addEventListener("change", sync);
+    sure.addEventListener("change", sync);
+    sync();
+
+    go.addEventListener("click", async () => {
+      const a = state();
+      if (a.error) { msg.textContent = a.error; msg.dataset.kind = "err"; return; }
+      msg.textContent = "";
+      problem.show("");
+      acts.hidden = true;
+      say(msg, "Removing…", "info");
+      const r = await ask(z.zone_id, "remove_feature", a.args);
+      if (left() || !r) return;
+      say(msg, "");
+      if (!r.ok) {
+        const e = r.data && r.data.error;
+        const p = zoneProblem(e);
+        problem.show(installMessage(r, zoneMessage), problemLines(p), outcomeWords(e ?? r.error));
+        acts.hidden = false;
+        await reread();
+        return;
+      }
+      const gone = r.data.ok || {};
+      step.replaceChildren(el("p", "fx-done", `${f.name || f.id} is removed. ${gone.data_deleted ? "Its saved data was deleted." : "Its saved data is kept, so adding it again finds it."}`));
+      const done = el("button", "btn btn-primary", "Done");
+      done.type = "button";
+      done.addEventListener("click", closeManage);
+      const dacts = el("div", "acts fx-acts");
+      dacts.append(done);
+      step.append(dacts);
+      await reread();
+    });
   }
 
   // --- adding one
@@ -694,7 +1676,6 @@ export async function showFeatures(z, body, ctx) {
       regions: null,
       mapArena: "",
     };
-    const maps = new Map(); // arena → { tiles, regions } | null
     const panel = el("div", "fx-add");
     add.replaceChildren(heading(`Add ${entry.name || entry.id}`, "fx-catalogue-h"), panel);
     const steps = el("ol", "fx-steps");
@@ -754,210 +1735,7 @@ export async function showFeatures(z, body, ctx) {
         return;
       }
       stage.append(el("p", "hint", "Checked as you type. The zone checks them again before it installs."));
-      const form = el("form", "acct-form fx-form");
-      form.setAttribute("novalidate", "");
-      form.addEventListener("submit", (ev) => ev.preventDefault?.());
-      const rows = new Map();
-      let active = null;
-      const mapBox = el("div", "fx-mapbox");
-      const anyMap = schema.some((s) => MAP_BOUND.has(s.type));
-
-      const field = (s) => {
-        const id = `fx-set-${s.key}`;
-        const row = el("div", "field fx-field");
-        const msg = el("p", "fieldmsg");
-        msg.id = `m-${id}`;
-        let input;
-        if (s.type === "bool") {
-          const lab = el("label", "switch");
-          input = el("input");
-          input.type = "checkbox";
-          input.id = id;
-          input.checked = parseSetting(s, st.texts[s.key] || defaultText(s)).value === true;
-          input.addEventListener("change", () => { st.texts[s.key] = input.checked ? "yes" : "no"; refresh(); });
-          lab.append(el("span", "", s.label || s.key), input, el("span", "track"));
-          row.append(lab);
-        } else {
-          const lab = el("label", "", s.label || s.key);
-          lab.setAttribute("for", id);
-          row.append(lab);
-          if (s.type === "choice") {
-            const wrap = el("span", "select-wrap");
-            input = el("select", "select");
-            for (const c of Array.isArray(s.choices) ? s.choices : []) {
-              const o = el("option", "", String(c));
-              o.value = String(c);
-              input.append(o);
-            }
-            input.value = parseSetting(s, st.texts[s.key]).value ?? "";
-            input.addEventListener("change", () => { st.texts[s.key] = input.value; refresh(); });
-            wrap.append(input);
-            row.append(wrap);
-          } else {
-            const line = el("div", "fx-input");
-            // Lists (regions, paths, stages) wrap, so the whole value shows, not only its end.
-            const long = ["regions", "staged_regions", "path", "stops"].includes(s.type);
-            input = el(long ? "textarea" : "input");
-            if (long) input.setAttribute("rows", "2");
-            input.id = id;
-            input.value = st.texts[s.key] || "";
-            input.setAttribute("autocomplete", "off");
-            input.setAttribute("spellcheck", "false");
-            if (["int", "number", "freq"].includes(s.type)) input.setAttribute("inputmode", s.type === "number" ? "decimal" : "numeric");
-            const def = defaultText(s);
-            if (def) input.setAttribute("placeholder", def);
-            input.addEventListener("input", () => { st.texts[s.key] = input.value; refresh(); });
-            input.addEventListener("focus", () => { if (MAP_BOUND.has(s.type)) { active = s; refresh(); } });
-            line.append(input);
-            if (s.unit) line.append(el("span", "fx-unit", s.unit));
-            row.append(line);
-          }
-          input.id = id;
-        }
-        input.setAttribute("aria-describedby", msg.id);
-        const help = [s.help, MAP_BOUND.has(s.type) ? mapHint(s) : ""].filter(Boolean).join(" ");
-        if (help) row.append(el("p", "hint", help));
-        row.append(msg);
-        rows.set(s.key, { row, msg, input });
-        return row;
-      };
-
-      for (const g of formLayout(schema)) {
-        const fs = el("fieldset", "fx-group");
-        if (g.group) fs.append(el("legend", "fx-legend", g.group));
-        for (const s of g.basic) fs.append(field(s));
-        if (g.advanced.length) {
-          const d = el("details", "fx-advanced");
-          d.append(el("summary", "", `Advanced (${g.advanced.length})`));
-          for (const s of g.advanced) d.append(field(s));
-          fs.append(d);
-        }
-        form.append(fs);
-      }
-      const grid = el("div", anyMap ? "fx-settings fx-with-map" : "fx-settings");
-      grid.append(form);
-      if (anyMap) grid.append(mapBox);
-      stage.append(grid);
-
-      // The map: one canvas for every map-bound field, on the map of an arena the person picks.
-      const canvas = doc.createElement("canvas");
-      const mapNote = el("p", "hint fx-mapnote");
-      const regionList = el("p", "hint fx-regions");
-      const withMap = arenas.filter((a) => a && a.map);
-      if (anyMap) {
-        const pick = el("select", "select");
-        pick.id = "fx-map-arena";
-        for (const a of withMap) { const o = el("option", "", a.name); o.value = a.name; pick.append(o); }
-        const lab = el("label", "fx-maplabel", "Draw on the map of");
-        lab.setAttribute("for", "fx-map-arena");
-        const head = el("div", "fx-maphead");
-        const wrap = el("span", "select-wrap");
-        wrap.append(pick);
-        head.append(lab, wrap);
-        canvas.setAttribute("role", "img");
-        canvas.setAttribute("aria-label", "The arena’s map, with the settings drawn on it");
-        canvas.className = "fx-canvas";
-        mapBox.append(head, canvas, mapNote, regionList);
-        if (!withMap.length) {
-          head.hidden = true;
-          canvas.hidden = true;
-          mapNote.textContent = "No arena here has a map the link can read. Type the values; the zone checks them against each arena’s map.";
-        } else {
-          st.mapArena = st.mapArena || withMap[0].name;
-          pick.value = st.mapArena;
-          pick.addEventListener("change", () => { st.mapArena = pick.value; loadMap(); });
-          canvas.addEventListener("click", (ev) => {
-            const m = maps.get(st.mapArena);
-            if (!m || !active || !canvas.getBoundingClientRect) return;
-            const r = canvas.getBoundingClientRect();
-            const x = Math.min(MAP_TILES - 1, Math.max(0, Math.floor(((ev.clientX - r.left) / r.width) * MAP_TILES)));
-            const y = Math.min(MAP_TILES - 1, Math.max(0, Math.floor(((ev.clientY - r.top) / r.height) * MAP_TILES)));
-            const f = readForm(schema, st.texts, st.regions);
-            st.texts[active.key] = clickText(active, st.texts[active.key], x, y, { regionAt: (tx, ty) => regionAt(m, tx, ty), values: f.values });
-            const r2 = rows.get(active.key);
-            if (r2) r2.input.value = st.texts[active.key];
-            refresh();
-          });
-          loadMap();
-        }
-      }
-
-      async function loadMap() {
-        const name = st.mapArena;
-        if (!maps.has(name)) {
-          mapNote.textContent = `Reading the map of ${name}…`;
-          const r = await ask(z.zone_id, "get_map", { arena: name });
-          if (!r) return;
-          let m = null;
-          const raw = r.ok && r.data.ok && r.data.ok.map ? fromB64(r.data.ok.map.data) : null;
-          const lvl = raw && decodeLvl(raw);
-          if (lvl) {
-            let regs = [];
-            try { regs = Elvl.regions(raw); } catch { regs = []; }
-            m = { tiles: lvl.tiles, regions: regs };
-          }
-          maps.set(name, m);
-          if (!r.ok) mapNote.textContent = zoneMessage(r);
-        }
-        if (name !== st.mapArena) return;
-        const m = maps.get(name);
-        st.regions = m ? new Set(m.regions.map((x) => x.name)) : null;
-        mapNote.textContent = m ? `Region names are checked against the map of ${name}.` : (mapNote.textContent || "That map could not be read.");
-        regionList.textContent = m && m.regions.length ? `Regions on this map: ${m.regions.map((x) => x.name).join(", ")}` : (m ? "This map has no regions." : "");
-        refresh();
-      }
-
-      function refresh() {
-        const f = readForm(schema, st.texts, st.regions);
-        for (const s of schema) {
-          const r = rows.get(s.key);
-          if (!r) continue;
-          r.row.hidden = !f.shown.has(s.key);
-          const err = f.errors[s.key] || "";
-          r.msg.textContent = err;
-          r.input.setAttribute("aria-invalid", err ? "true" : "false");
-        }
-        draw(f);
-        return f;
-      }
-
-      function draw(f) {
-        const m = maps.get(st.mapArena);
-        if (!m || !drawLvl(canvas, m.tiles)) return;
-        const g = canvas.getContext && canvas.getContext("2d");
-        if (!g) return;
-        const chosen = new Set();
-        for (const s of schema) {
-          if (!f.shown.has(s.key)) continue;
-          const v = f.values[s.key];
-          if (s.type === "region" && v) chosen.add(v);
-          if (s.type === "regions" && Array.isArray(v)) v.forEach((n) => chosen.add(n));
-          if (s.type === "staged_regions" && Array.isArray(v)) v.flat().forEach((n) => chosen.add(n));
-        }
-        for (const r of m.regions) {
-          g.fillStyle = chosen.has(r.name) ? "rgba(80, 220, 230, .55)" : "rgba(80, 220, 230, .14)";
-          for (const t of r.tiles) g.fillRect(t % MAP_TILES, Math.floor(t / MAP_TILES), 1, 1);
-        }
-        for (const s of schema) {
-          if (!f.shown.has(s.key)) continue;
-          const v = f.values[s.key];
-          const hot = active && active.key === s.key;
-          if (s.type === "point" && v) dot(g, v[0], v[1], hot ? "#ffd24a" : "#f0f3f8", 7);
-          if (s.type === "path" && Array.isArray(v)) {
-            g.strokeStyle = hot ? "#ffd24a" : "#f0f3f8";
-            g.lineWidth = 3;
-            g.beginPath();
-            v.forEach(([x, y], i) => (i ? g.lineTo(x + 0.5, y + 0.5) : g.moveTo(x + 0.5, y + 0.5)));
-            g.stroke();
-            v.forEach(([x, y]) => dot(g, x, y, g.strokeStyle, 6));
-          }
-          if (s.type === "stops" && Array.isArray(v) && Array.isArray(f.values[s.path])) {
-            for (const i of v) { const p = f.values[s.path][i]; if (p) dot(g, p[0], p[1], "#ff8a3d", 12); }
-          }
-        }
-      }
-
-      refresh();
+      const { refresh } = settingsForm(schema, st, stage, arenas);
       nav(true, (msg) => {
         const f = refresh();
         const bad = Object.keys(f.errors);
