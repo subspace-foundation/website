@@ -1956,3 +1956,61 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
   .lst-more > summary .aside { display: none; }
   .lst .pack-line { font-size: 18px; }
 }
+
+/* ------------------------------------------------------ home: the progression (website#108) */
+.home-step { padding-top: 88px; }
+.home-step .section-head { margin-bottom: 8px; }
+.home-h { font: 800 clamp(34px, 4vw, 52px)/1.02 var(--display); letter-spacing: -.01em; }
+.home-lead { font-size: 18px; line-height: 1.5; color: #c9d0dc; max-width: 60ch; margin: 0 0 28px; }
+.home-more { margin-top: 20px; }
+/* the creator's tools */
+.ct-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
+.ct { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface);
+  overflow: hidden; color: var(--ink); text-decoration: none; transition: border-color .16s var(--ease), background-color .16s var(--ease); }
+a.ct:hover { border-color: var(--line-2); background: var(--raised); }
+.ct-pic { position: relative; aspect-ratio: 4 / 3; background: #000; border-bottom: 1px solid var(--line); overflow: hidden; }
+.ct-pic img, .ct-pic .ct-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+.ct-off .ct-pic img { opacity: .55; }
+.ct b { display: block; font: 700 17px/1.2 var(--display); margin: 12px 14px 4px; }
+.ct small { display: block; font-size: 13px; line-height: 1.4; color: var(--muted); margin: 0 14px 14px; }
+.ct-tag { position: absolute; top: 8px; left: 8px; font: 600 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+  padding: 5px 7px; border-radius: var(--r-s); background: rgba(6, 7, 11, .85); }
+.ct-ready { color: var(--ok); border: 1px solid var(--ok); }
+.ct-soon { color: var(--warn); border: 1px solid var(--warn); }
+/* packs and features, each with its live preview */
+.hc-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.hc { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); overflow: hidden; }
+.hc-stage { position: relative; border-radius: 0; border: 0; border-bottom: 1px solid var(--line); }
+.hc-stage > canvas, .hc-stage > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hc-live { position: absolute; right: 10px; bottom: 10px; font: 600 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+  color: var(--ink); background: rgba(6, 7, 11, .8); padding: 5px 7px; border-radius: var(--r-s); }
+.hc-sound { position: absolute; right: 12px; top: 12px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; color: var(--ground); background: rgba(70, 224, 238, .92); box-shadow: 0 0 0 6px rgba(70, 224, 238, .18); cursor: pointer; }
+.hc-sound svg { width: 22px; height: 22px; }
+.hc-sound[aria-pressed="false"] { background: rgba(154, 163, 181, .9); box-shadow: 0 0 0 6px rgba(154, 163, 181, .16); }
+.hc-sound:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
+.hc-body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.hc-body b { font: 700 18px/1.2 var(--display); }
+.hc-body p { margin: 0 0 6px; color: var(--muted); font-size: 14px; line-height: 1.45; flex: 1; }
+/* the door: Wormhole, then a zone of your own */
+.door { display: grid; gap: 20px; }
+.door-wormhole, .door-zone { border: 1px solid var(--line); border-radius: var(--r-l); padding: 26px 28px; }
+.door-wormhole { border-color: var(--line-2); background: var(--surface); }
+.door-h { font: 700 26px/1.1 var(--display); margin: 0 0 10px; }
+.door-line { color: var(--muted); margin: 0 0 18px; line-height: 1.5; max-width: 60ch; }
+.door-wormhole .guest { margin-top: 24px; }
+.door-zone { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 24px; }
+.door-zone .door-h { font-size: 22px; margin: 0; }
+.door-zone .door-line { margin: 0; flex: 1 1 40ch; }
+.home-also ul { grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 1000px) {
+  .ct-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .home-step { padding-top: 64px; }
+  .ct-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hc-grid { grid-template-columns: 1fr; }
+  .door-wormhole, .door-zone { padding: 20px; }
+  .home-also ul { grid-template-columns: 1fr 1fr; }
+  .home-also li + li { border-left: 0; }
+}
