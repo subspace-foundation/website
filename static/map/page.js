@@ -3,18 +3,28 @@
 // uploads it to the site (uploads.js) for an arena you own; My zones then puts it in the arena.
 // Lifted from the Foundation zone's map editor (its drawing, palette and generator), without the
 // zone parts (Your maps, arena restarts). Text goes in with textContent only.
+// Game labels (labels.js) mark spawns, bases, flag spots and areas with rules, kept in the map as eLVL
+// regions; on Publish, spawn labels can also be set in an arena you own (arena-send.js).
 import { Lvl } from "./lvl.js";
 import { LvlGen } from "./lvlgen.js";
 import { DrawTools } from "./drawtools.js";
 import { Dlg } from "./dialogs.js";
 import { mapName } from "./names.js";
 import { upload, uploadWords, SITE_MAX } from "../uploads.js";
+import { Elvl } from "./elvl.js";
+import * as Labels from "./labels.js";
+import { myArenas, sendSpawns, sendWords } from "./arena-send.js";
+import { messageFor } from "../account.js";
 
 const { N, TS, SPECIAL } = Lvl;
 const $ = (id) => document.getElementById(id);
 
 let grid = new Uint8Array(N * N), prefix = null, mapTileset = null;
 let defaultTileset = null; // Continuum's classic tiles.bm2, copied in at build time: what players see when a map has none
+let classicBmp = null; // the same file's bytes: a map with no tileset of its own keeps its regions on it
+// Game labels: the map's regions as labels (labels.js); a label change is one undo step like a tile change.
+let labels = [], labelSel = -1, armed = null, labelsEditing = false, labelDrag = null;
+const readLabels = (p) => { try { return Labels.fromRegions(Elvl.regions(p)); } catch { return []; } };
 let name = "map";
 let tool = "pencil", cur = 1;
 const cam = { x: 512 * TS, y: 512 * TS, z: 0.5 };
@@ -50,7 +60,7 @@ function showName() { $("mapname").textContent = name + ".lvl"; }
 async function loadDefaultTileset() {
   try {
     const r = await fetch("/create/map/tiles.bm2");
-    if (r.ok) defaultTileset = Lvl.decodeBmp(new Uint8Array(await r.arrayBuffer()));
+    if (r.ok) { classicBmp = new Uint8Array(await r.arrayBuffer()); defaultTileset = Lvl.decodeBmp(classicBmp); }
   } catch { defaultTileset = null; }
 }
 
@@ -60,8 +70,14 @@ async function replaceMap(next, nextPrefix, nextTileset, note) {
   const change = [];
   for (let i = 0; i < N * N; i++) if (grid[i] !== next[i]) change.push([i, grid[i], next[i]]);
   for (const [i, , t] of change) grid[i] = t;
-  if (change.length) { undoStack.push(change); redoStack.length = 0; changed(); }
+  if (nextPrefix !== undefined) {
+    const nextLabels = readLabels(nextPrefix);
+    if (labels.length || nextLabels.length) change.labels = [labels, nextLabels];
+    labels = nextLabels; labelSel = -1;
+  }
+  if (change.length || change.labels) { undoStack.push(change); redoStack.length = 0; changed(); }
   if (nextPrefix !== undefined) { prefix = nextPrefix; mapTileset = nextTileset; noteTileset(); drawPalette(); }
+  panel.render();
   noteBlankSlots();
   centre(); drawMini(); draw();
   say(note, true);
@@ -150,6 +166,7 @@ function draw() {
     const t = grid[y * N + x]; if (t) drawTile(vctx, t, ox + x * s, oy + y * s, s);
   }
   vctx.strokeStyle = "rgba(70, 224, 238, .4)"; vctx.lineWidth = 1; vctx.strokeRect(ox, oy, N * s, N * s);
+  Labels.drawLabels(vctx, labels, s, ox, oy, labelsEditing ? labelSel : -1, devicePixelRatio);
   if (tools) tools.overlay(vctx, s, ox, oy, view);
 }
 const mini = $("mini");
@@ -235,11 +252,13 @@ view.addEventListener("pointerdown", (e) => {
   if (e.button === 2 || e.button === 1 || space || tool === "pan") { panning = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; return; }
   if (e.button !== 0) return;
   const [x, y] = toTile(e.offsetX, e.offsetY);
+  if (labelsEditing && labelDown(x, y)) return;
   if (tools.handles(tool)) tools.down(x, y, e);
 });
 view.addEventListener("pointermove", (e) => {
   const [x, y] = toTile(e.offsetX, e.offsetY);
   $("status").textContent = `x ${x} · y ${y} · tile ${x >= 0 && y >= 0 && x < N && y < N ? grid[y * N + x] : "–"} · zoom ${cam.z.toFixed(2)}`;
+  if (labelDrag) { labelMove(x, y); return; }
   if (panning) {
     cam.x = panning.cx - (e.clientX - panning.x) * devicePixelRatio / cam.z;
     cam.y = panning.cy - (e.clientY - panning.y) * devicePixelRatio / cam.z;
@@ -248,6 +267,7 @@ view.addEventListener("pointermove", (e) => {
   if (tools.handles(tool)) tools.move(x, y, e);
 });
 const up = (e) => {
+  if (labelDrag) { labelUp(); return; }
   if (panning) { panning = null; return; }
   if (tools.handles(tool)) { const [x, y] = toTile(e.offsetX, e.offsetY); tools.up(x, y, e); }
 };
@@ -266,12 +286,74 @@ $("zoomOut").addEventListener("click", () => zoomAt(view.clientWidth / 2, view.c
 function undo() {
   const s = undoStack.pop(); if (!s) return;
   for (let k = s.length - 1; k >= 0; k--) grid[s[k][0]] = s[k][1];
+  if (s.labels) { labels = s.labels[0]; labelSel = -1; panel.render(); }
   redoStack.push(s); changed(); drawMini(); draw();
 }
 function redo() {
   const s = redoStack.pop(); if (!s) return;
   for (const [i, , t] of s) grid[i] = t;
+  if (s.labels) { labels = s.labels[1]; labelSel = -1; panel.render(); }
   undoStack.push(s); changed(); drawMini(); draw();
+}
+
+// ---- game labels (labels.js) ----------------------------------------------------------------------
+/** Replaces the labels as one undoable change. */
+function setLabels(next, note) {
+  const step = [];
+  step.labels = [labels, next];
+  undoStack.push(step); redoStack.length = 0; changed();
+  labels = next;
+  if (labelSel >= labels.length) labelSel = -1;
+  panel.render(); draw();
+  if (note) say(note, true);
+}
+/** A press on the map while labels are edited: place the armed kind, or take hold of a label. */
+function labelDown(x, y) {
+  if (x < 0 || y < 0 || x >= N || y >= N) return false;
+  if (armed) {
+    const l = Labels.create(armed, x, y, labels);
+    labelDrag = { before: labels, i: labels.length, mode: Labels.kindOf(armed).shape, sx: x, sy: y };
+    labels = [...labels, l]; labelSel = labelDrag.i;
+    if (!["ballspawn", "flagspot", "area"].includes(armed)) armed = null; // several of these in a row
+  } else {
+    const i = Labels.hit(labels, x, y);
+    if (i < 0) return false;
+    const l = labels[i];
+    labelDrag = { before: labels, i, mode: l.kind === "foreign" ? "hold" : "move", sx: x, sy: y, ox: l.x, oy: l.y };
+    labelSel = i;
+  }
+  panel.render(); draw();
+  return true;
+}
+function labelMove(x, y) {
+  const d = labelDrag, l = { ...labels[d.i] };
+  const cx = Math.max(0, Math.min(N - 1, x)), cy = Math.max(0, Math.min(N - 1, y));
+  if (d.mode === "point") { const r = Math.round(Math.hypot(cx - d.sx, cy - d.sy)); if (r >= 1) l.r = r; }
+  else if (d.mode === "rect") { l.x = Math.min(cx, d.sx); l.y = Math.min(cy, d.sy); l.w = Math.abs(cx - d.sx) + 1; l.h = Math.abs(cy - d.sy) + 1; }
+  else if (d.mode === "move") {
+    const w = Labels.shapeOf(l) === "rect" ? l.w : 1, h = Labels.shapeOf(l) === "rect" ? l.h : 1;
+    l.x = Math.max(0, Math.min(N - w, d.ox + cx - d.sx)); l.y = Math.max(0, Math.min(N - h, d.oy + cy - d.sy));
+  } else return;
+  labels = labels.map((v, k) => (k === d.i ? l : v));
+  draw();
+}
+function labelUp() {
+  const d = labelDrag, after = labels;
+  labelDrag = null;
+  if (after === d.before) { panel.render(); return; } // a click on a label: selected, nothing changed
+  labels = d.before;
+  setLabels(after, d.mode === "move" ? "Label moved." : "Label added. Download or Publish keeps it in the map.");
+}
+const panel = Labels.mountPanel($("labels"), {
+  labels: () => labels, set: setLabels, grid: () => grid, redraw: () => draw(),
+  selected: () => labelSel, select: (i) => { labelSel = i; },
+  armed: () => armed, arm: (k) => { armed = k; if (k) labelsEditing = true; view.classList.toggle("labelling", labelsEditing); },
+  editing: () => labelsEditing, setEditing: (on) => { labelsEditing = on; if (!on) labelSel = -1; view.classList.toggle("labelling", on); draw(); },
+});
+/** The map's prefix with the labels in it, or null (said) when it can't hold them yet. */
+function savedPrefix() {
+  try { return Labels.prefixWith(prefix, labels, classicBmp); }
+  catch { say("This map has no tileset of its own, and the classic tiles to keep its labels on haven't loaded. Try again in a moment.", false); return null; }
 }
 $("undo").addEventListener("click", undo);
 $("redo").addEventListener("click", redo);
@@ -327,6 +409,15 @@ window.addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || document.querySelector("dialog[open]")) return;
   if (e.key === " ") { space = true; e.preventDefault(); }
   if (e.key === "t" && !(e.metaKey || e.ctrlKey)) return; // Fit pieces: not on this page yet
+  if (labelsEditing && !(e.metaKey || e.ctrlKey)) {
+    if (e.key === "Escape" && (armed || labelSel >= 0)) { e.preventDefault(); armed = null; labelSel = -1; panel.render(); draw(); return; }
+    if ((e.key === "Delete" || e.key === "Backspace") && labelSel >= 0) {
+      e.preventDefault();
+      const i = labelSel; labelSel = -1;
+      setLabels(labels.filter((_, k) => k !== i), "Label deleted. Undo brings it back.");
+      return;
+    }
+  }
   if (!((e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key)) && tools.key(e)) { e.preventDefault(); return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
@@ -344,7 +435,9 @@ stage.addEventListener("drop", (e) => { e.preventDefault(); stage.classList.remo
 
 // ---- download --------------------------------------------------------------------------------------
 $("download").addEventListener("click", () => {
-  const bytes = Lvl.serialize(grid, prefix);
+  const p = savedPrefix();
+  if (p === null) return;
+  const bytes = Lvl.serialize(grid, p);
   if (!bytes.length) { say("The map is empty; draw something first.", false); return; }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
@@ -356,7 +449,9 @@ $("download").addEventListener("click", () => {
 
 // ---- publish ---------------------------------------------------------------------------------------
 $("publish").addEventListener("click", async () => {
-  const bytes = Lvl.serialize(grid, prefix);
+  const p = savedPrefix();
+  if (p === null) return;
+  const bytes = Lvl.serialize(grid, p);
   if (!bytes.length) { say("The map is empty; draw something first.", false); return; }
   if (bytes.length > SITE_MAX.map) { say(`The map is ${bytes.length.toLocaleString()} bytes; the site takes maps up to ${SITE_MAX.map.toLocaleString()}.`, false); return; }
   const b = $("publish");
@@ -366,8 +461,43 @@ $("publish").addEventListener("click", async () => {
   b.disabled = false;
   if (!r.ok) { say(uploadWords(r), false); return; }
   markSaved();
-  say("Published. In My zones, open your zone's Owned arenas, choose Change on your arena, and pick this map under Map. The site keeps it for 30 days.", true);
+  say("Published. In My zones, open your zone's Owned arenas, choose Edit on your arena, and pick this map under Map. The site keeps it for 30 days.", true);
+  offerSpawns();
 });
+
+// ---- spawn labels to an arena (arena-send.js) ------------------------------------------------------
+/** After Publish: the spawn labels' settings, to set in one of your arenas (only those the zone lets
+    owners change there; the rest are listed as skipped). */
+async function offerSpawns() {
+  const box = $("spawnsend");
+  const settings = Labels.spawnSettings(labels);
+  const n = Object.keys(settings).length;
+  if (!n) { box.hidden = true; return; }
+  box.hidden = false;
+  const line = (text) => { const p = document.createElement("p"); p.className = "hint"; p.textContent = text; return p; };
+  box.replaceChildren(line("Reading your arenas…"));
+  const mine = await myArenas(window.fetch.bind(window));
+  if (mine.error) { box.replaceChildren(line(`Your spawn labels can also be set in an arena you own: ${messageFor({ ok: false, error: mine.error })}`)); return; }
+  if (!mine.arenas.length) { box.replaceChildren(line("Your spawn labels can also be set in an arena you own; you have no open arena in a linked zone yet.")); return; }
+  const head = document.createElement("p");
+  head.className = "kicker"; head.textContent = "Spawns to an arena";
+  const pick = document.createElement("select");
+  pick.setAttribute("aria-label", "Arena to set the spawns in");
+  mine.arenas.forEach((a, i) => pick.append(new Option(`${a.arena} · ${a.zone}`, String(i))));
+  const go = document.createElement("button");
+  go.type = "button"; go.textContent = `Set ${n} spawn setting${n === 1 ? "" : "s"}`;
+  const out = line(`Sets ${Object.keys(settings).join(", ")} where the zone lets owners.`);
+  out.setAttribute("role", "status");
+  go.addEventListener("click", async () => {
+    const a = mine.arenas[+pick.value];
+    go.disabled = true; out.textContent = "Asking the zone…";
+    const r = await sendSpawns(window.fetch.bind(window), a.zoneId, a.arena, Labels.spawnSettings(labels));
+    go.disabled = false;
+    out.textContent = sendWords(a.arena, r, (e) => messageFor(e));
+  });
+  const row = document.createElement("div"); row.className = "row"; row.append(pick, go);
+  box.replaceChildren(head, row, out);
+}
 
 window.addEventListener("beforeunload", (e) => { if (hasChanges()) { e.preventDefault(); e.returnValue = ""; } });
 window.addEventListener("resize", resize);
