@@ -547,6 +547,55 @@ class Features(Fixture):
         self.assertEqual(build.players_line(f), "Nothing to download: it runs on the zone only.")
 
 
+class OneTemplate(Fixture):
+    """Every feature and pack page in one template (website#107): the line, the thing in play, the
+    action and a few key facts up top; the long text, checks and hashes under "More about", closed."""
+
+    def with_signer(self, name="Dare"):
+        self.sources.write_text(self.sources.read_text().replace(
+            "keys = ", f'signers = {{ "{KEY}" = "{name}" }}\nkeys = ', 1))
+
+    def test_signed_by_the_signers_name_with_the_key_on_hover_and_under_details(self):
+        self.with_signer()
+        self.run_build()
+        for rel in ("features/example.tag-run/index.html", "packs/test.hello/index.html"):
+            p = self.page(rel)
+            self.assertIn(f'<dt>Signed by</dt><dd><span class="signer" title="Key {KEY}">Dare</span></dd>', p, rel)
+        f = self.page("features/example.tag-run/index.html")
+        self.assertIn(f'data-copy="{KEY}"', f.split('class="lst-tech"', 1)[1])
+        self.assertIn(f'Signed by <span class="signer" title="Key {KEY}">Dare</span>', f)  # the check, too
+
+    def test_a_key_with_no_name_shows_its_fingerprint(self):
+        self.run_build()
+        f = self.page("features/example.tag-run/index.html")
+        self.assertIn(f'<dt>Signed by</dt><dd><code title="{KEY}">{build.short_hash(KEY)}</code></dd>', f)
+
+    def test_signers_must_name_hex_keys(self):
+        self.sources.write_text(self.sources.read_text().replace("keys = ", 'signers = { "abc" = "X" }\nkeys = ', 1))
+        with self.assertRaisesRegex(build.PackError, "signers must map"):
+            self.run_build()
+
+    def test_skim_order_line_picture_action_facts_then_more_closed(self):
+        self.run_build()
+        for rel in ("features/example.tag-run/index.html", "packs/test.hello/index.html"):
+            p = self.page(rel)
+            order = [p.index(x) for x in ('class="pack-line"', 'class="pack-preview', 'class="pack-rest"',
+                                         '<details class="lst-more">', 'class="facts"', 'class="dl key-facts"',
+                                         '<details class="lst-tech">')]
+            self.assertEqual(order, sorted(order), rel)
+            self.assertNotIn('<details class="lst-more" open', p)
+            more = p.split('<details class="lst-more">', 1)[1]
+            self.assertIn('id="checks-h"', more, rel)  # the checks are in the closed part
+            for words in ("<dt>Adds</dt>", "<dt>Install</dt>", "<dt>Players get</dt>", "<dt>Version</dt>"):
+                self.assertIn(words, p, rel)
+
+    def test_the_download_icon_is_sized_inside_its_button(self):
+        css = (build.ROOT / "static/site.css").read_text()
+        self.assertRegex(css, r"\.btn > svg \{ width: 16px; height: 16px; flex: none; \}")
+        p = (self.run_build(), self.page("features/example.tag-run/index.html"))[1]
+        self.assertRegex(p, r'download><svg viewBox="0 0 16 16" aria-hidden="true">.*?</svg><span>Download bundle')
+
+
 class RealSources(unittest.TestCase):
     def test_the_real_catalogue_settings(self):
         conf = tomllib.loads((build.ROOT / "sources.toml").read_text("utf-8"))
@@ -555,6 +604,19 @@ class RealSources(unittest.TestCase):
         for e in conf.get("features", []):
             build.check_feature_entry(e)
         self.assertTrue(cat["keys"] or not conf.get("features"), "listed features need a trusted key")
+        # the Foundation key is shown by name (website#107)
+        self.assertEqual(cat["signers"], {k: "Dare" for k in cat["keys"]})
+
+    def test_every_published_page_has_its_skim_line(self):
+        # each listed feature and pack has its own line and "Adds" fact, written for a skim
+        names = {p.name for p in (build.ROOT / "features").glob("*.feature.sig")}
+        ids = {n.rsplit("-", 1)[0] for n in names}
+        ids |= {p for p in build.FEATURED}
+        self.assertEqual(sorted(ids - set(build.LISTINGS)), [])
+        for line, adds in build.LISTINGS.values():
+            self.assertLessEqual(len(line), 90, line)
+            self.assertTrue(line.endswith("."), line)
+            self.assertLessEqual(len(adds), 60, adds)
 
 
 
