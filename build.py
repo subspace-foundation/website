@@ -1694,12 +1694,32 @@ CREATOR_TOOLS = [
     ("Shipset and graphics generator", "Generates a ship set and its graphics for you, not a pick of pre-made ones",
      True, "/static/home/ships.png"),
     ("Packs and scripts", "Put it together, check it and share it", True, "/static/shots/fireworks.jpg"),
+    ("Armory and Foundry", "Where all of this is managed: save to your collection, and browse what other players "
+     "share", False, "armory"),
 ]
+# The tile shown across the whole last row: the place the other tools' work is kept.
+CREATOR_WIDE = "Armory and Foundry"
 # Pictures that are screenshots of the site itself, drawn smooth rather than as pixel art: the game
 # mode wizard's menu (My zones, Owned arenas, Features, Add).
 CREATOR_SHOTS = {"/static/home/game-modes.png"}
 # Small drawings for the tools that have no picture of their own.
 CREATOR_ART = {
+    # a collection: a shelf of saved items (a ship, a map, a flag, a sound) with one starred, and a
+    # shared item arriving from another player
+    "armory": ('<svg class="ct-art" viewBox="0 0 160 120" aria-hidden="true">'
+               '<g fill="none" stroke="#46e0ee" stroke-width="1.6" opacity=".85">'
+               '<rect x="14" y="22" width="30" height="30" rx="3"/><rect x="50" y="22" width="30" height="30" rx="3"/>'
+               '<rect x="14" y="60" width="30" height="30" rx="3"/><rect x="50" y="60" width="30" height="30" rx="3"/></g>'
+               '<path d="M29 30 l7 14 l-7 -4 l-7 4z" fill="#e8ecf2"/>'
+               '<g stroke="#e8ecf2" stroke-width="2" fill="none"><path d="M57 29h6v6h6v6h6M57 41v6h6"/></g>'
+               '<g fill="#ffb050"><path d="M25 66v18"/><path d="M25 66h10l-3 4 3 4h-10z"/></g>'
+               '<path d="M25 66v18" stroke="#ffb050" stroke-width="2"/>'
+               '<g stroke="#46e0ee" stroke-width="3" stroke-linecap="round"><path d="M57 79v-6M62 82v-12M67 79v-6M72 81v-10"/></g>'
+               '<path d="M80 18l2.4 5 5.4.6-4 3.7 1.1 5.3-4.9-2.7-4.9 2.7 1.1-5.3-4-3.7 5.4-.6z" fill="#ffb050"/>'
+               '<rect x="104" y="40" width="40" height="40" rx="4" fill="none" stroke="#ffb050" stroke-width="2" stroke-dasharray="4 4"/>'
+               '<path d="M124 50 l9 18 l-9 -5 l-9 5z" fill="#ffb050"/>'
+               '<path d="M100 60 H 86" stroke="#ffb050" stroke-width="2" stroke-dasharray="3 4"/>'
+               '<path d="M90 55 l-5 5 l5 5" fill="none" stroke="#ffb050" stroke-width="2"/></svg>'),
     "bots": ('<svg class="ct-art" viewBox="0 0 160 120" aria-hidden="true">'
              '<path d="M20 96 C 50 20, 110 20, 140 90" fill="none" stroke="#46e0ee" stroke-width="2" stroke-dasharray="5 6" opacity=".7"/>'
              '<g fill="#e8ecf2"><path d="M38 62 l8 -14 l8 14 l-8 -4z"/><path d="M76 34 l8 -14 l8 14 l-8 -4z"/>'
@@ -1718,8 +1738,9 @@ def creator_tiles() -> str:
         badge = ('<span class="ct-tag ct-ready">Ready</span>' if ready else '<span class="ct-tag ct-soon">Coming</span>')
         shot = ' class="ct-shot"' if pic in CREATOR_SHOTS else ""
         art = CREATOR_ART.get(pic) or f'<img{shot} src="{esc(pic)}" alt="" loading="lazy">'
-        cls = "ct" if ready else "ct ct-off"
-        out.append(f'<li><div class="{cls}"><div class="ct-pic">{art}{badge}</div><b>{esc(name)}</b><small>{esc(line)}</small></div></li>')
+        cls = ("ct" if ready else "ct ct-off") + (" ct-wide" if name == CREATOR_WIDE else "")
+        li = ' class="ct-wide-li"' if name == CREATOR_WIDE else ""
+        out.append(f'<li{li}><div class="{cls}"><div class="ct-pic">{art}{badge}</div><b>{esc(name)}</b><small>{esc(line)}</small></div></li>')
     return f'<ul class="ct-grid">{"".join(out)}</ul>'
 
 

@@ -2048,3 +2048,15 @@ a.ct:hover { border-color: var(--line-2); background: var(--raised); }
   .hc-grid.hc-two { grid-template-columns: 1fr; }
   .hs-body h3 { font-size: 22px; }
 }
+/* The creator suite's last tile (Armory and Foundry, website#147) spans the row: picture left, words right */
+.ct-grid .ct-wide-li { grid-column: 1 / -1; }
+.ct-wide { display: grid; grid-template-columns: calc((100% - 28px) / 3) minmax(0, 1fr); grid-template-rows: 1fr auto 1fr; }
+.ct-wide .ct-pic { grid-row: 1 / 4; border-bottom: 0; border-right: 1px solid var(--line); }
+.ct-wide b { grid-column: 2; grid-row: 2; font-size: 20px; margin: 0 24px 6px; }
+.ct-wide small { grid-column: 2; grid-row: 3; align-self: start; font-size: 15px; margin: 0 24px; max-width: 48ch; }
+@media (max-width: 640px) {
+  .ct-wide { display: flex; flex-direction: column; }
+  .ct-wide .ct-pic { border-right: 0; border-bottom: 1px solid var(--line); }
+  .ct-wide b { font-size: 17px; margin: 12px 14px 4px; }
+  .ct-wide small { font-size: 13px; margin: 0 14px 14px; }
+}
