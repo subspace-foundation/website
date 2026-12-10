@@ -22,10 +22,12 @@ import argparse
 import hashlib
 import html
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 import zipfile
 from dataclasses import dataclass, field
@@ -224,6 +226,7 @@ def fetch_source(src: dict, cache: Path) -> Path:
         paths.add(src["luals"])
     if src.get("classic_tiles"):
         paths.add(str(Path(src["classic_tiles"]).parent))
+    paths.update(src.get("extra_paths", []))
     paths = sorted(paths)
     # The folder names the rev and the paths, so adding a path fetches again.
     key = hashlib.sha256("\n".join(paths).encode()).hexdigest()[:8]
@@ -343,6 +346,513 @@ def collect_packs(sources: list[dict], local: Path | None, cache: Path) -> list[
             found.append((p, z))
     found.sort(key=lambda t: t[0].name.lower())
     return found
+
+
+# ---------------------------------------------------------------- feature bundles
+#
+# Official feature bundles (spec feature-bundle): a server module and the client pack it talks to,
+# installed by a zone owner as one thing. Each `[[features]]` entry in sources.toml is built at its
+# pinned rev with `oss-pack feature build` (or is a prebuilt bundle there) and checked with `oss-pack
+# feature check`, its signature against `[feature_catalogue] keys`. Any failure stops the build.
+# The signatures are made offline by the maintainer (`oss-pack feature sign`) and kept in this
+# repository's `features/`: a bundle builds byte for byte the same, so its signature stays good.
+
+FEATURE_FILE = re.compile(r"^([a-z0-9._-]{1,64})-(\d+\.\d+\.\d+)\.feature\.zip$")
+SIG_TEXT = re.compile(r"^feature-bundle-signature 1\nkey ([0-9a-f]{64})\nsig ([0-9a-f]{128})\n$")
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+FEATURE_RESERVED = {"files", "features.json", "index.html"}
+SIGNATURES = ROOT / "features"
+SCOPE_WORDS = {
+    ("arena",): "In the arenas you choose",
+    ("zone",): "In the whole zone, new arenas too",
+    ("arena", "zone"): "In the whole zone, or in the arenas you choose",
+}
+
+
+@dataclass
+class Feature:
+    feature_id: str
+    version: str
+    name: str
+    summary: str
+    license: str
+    authors: list[str]
+    homepage: str
+    zip_name: str
+    size: int
+    sha256: str
+    module: dict | None  # {"id", "version", "api"}
+    pack: dict | None  # {"id", "version", "sha256", "cosmetic", "name", "size", "api_version"}
+    requires: dict
+    uses: dict
+    readme: str = ""
+    signature: str = ""  # the signature file's text; "" in an --unsigned build
+    key: str = ""  # the publisher key that signed it
+    source_url: str = ""
+    source_name: str = ""
+
+    @property
+    def sig_name(self) -> str:
+        return f"{self.feature_id}-{self.version}.feature.sig"
+
+    def to_json(self, origin: str) -> dict:
+        """The entry in features.json: what tools and the site service read (site-service docs/api.md)."""
+        return {
+            "id": self.feature_id,
+            "version": self.version,
+            "name": self.name,
+            "summary": self.summary,
+            "license": self.license,
+            "authors": self.authors,
+            "homepage": self.homepage or None,
+            "url": f"{origin}/features/files/{self.zip_name}",
+            "sha256": self.sha256,
+            "size": self.size,
+            "signature": self.signature,
+            "publisher_key": self.key or None,
+            "module": {"id": self.module["id"], "api": self.module["api"]} if self.module else None,
+            "pack": {k: self.pack[k] for k in ("id", "version", "sha256", "cosmetic", "size")} if self.pack else None,
+            "requires": self.requires,
+            "uses": self.uses,
+            "page": f"/features/{self.feature_id}/",
+            "source": self.source_url,
+        }
+
+
+def _text_list(v, what: str) -> list[str]:
+    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+        raise PackError(f"{what} must be a list of text")
+    return v
+
+
+def read_bundle(zip_path: Path) -> Feature:
+    """What the pages show from a bundle `oss-pack feature check` has passed: its manifests, its
+    pack and its README. Only reads; the checks are oss-pack's."""
+    m = FEATURE_FILE.match(zip_path.name)
+    if not m:
+        raise PackError(f"{zip_path.name}: not named <id>-<version>.feature.zip")
+    data = zip_path.read_bytes()
+    with zipfile.ZipFile(zip_path) as zf:
+        names = set(zf.namelist())
+        try:
+            ft = tomllib.loads(zf.read("feature.toml").decode("utf-8"))
+        except (KeyError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+            raise PackError(f"{zip_path.name}: feature.toml does not read ({e})") from None
+        if (ft.get("id"), ft.get("version")) != (m.group(1), m.group(2)):
+            raise PackError(f"{zip_path.name}: feature.toml says {ft.get('id')} {ft.get('version')}")
+        module = None
+        if ft.get("module"):
+            mt = tomllib.loads(zf.read("server/module.toml").decode("utf-8"))
+            module = {"id": mt["id"], "version": mt["version"], "api": mt["api"]}
+        pack = None
+        if isinstance(ft.get("pack"), dict):
+            pt = ft["pack"]
+            inner = [n for n in names if n.startswith("pack/") and n.endswith(".zip")]
+            if len(inner) != 1:
+                raise PackError(f"{zip_path.name}: expected one pack zip in pack/")
+            body = zf.read(inner[0])
+            with tempfile.TemporaryDirectory() as t:
+                pz = Path(t) / Path(inner[0]).name
+                pz.write_bytes(body)
+                p = read_pack(pz)
+            pack = {"id": pt["id"], "version": pt["version"], "sha256": pt["sha256"],
+                    "cosmetic": bool(pt.get("cosmetic", False)), "name": p.name, "size": len(body),
+                    "api_version": p.api_version}
+        readme = zf.read("README.md").decode("utf-8") if "README.md" in names else ""
+    req = ft.get("requires", {})
+    uses = ft.get("uses", {})
+    ledger = uses.get("ledger")
+    return Feature(
+        feature_id=ft["id"],
+        version=ft["version"],
+        name=ft["name"],
+        summary=ft["summary"],
+        license=ft["license"],
+        authors=_text_list(ft.get("authors", []), "authors"),
+        homepage=ft.get("homepage", ""),
+        zip_name=zip_path.name,
+        size=len(data),
+        sha256=hashlib.sha256(data).hexdigest(),
+        module=module,
+        pack=pack,
+        requires={"server_api": req.get("server_api"), "client_api": req.get("client_api"),
+                  "server": req.get("server", []), "features": req.get("features", [])},
+        uses={
+            "ledger": None if ledger is None else {
+                "earn_per_player_hour": ledger.get("earn_per_player_hour", 0),
+                "spend_per_player_hour": ledger.get("spend_per_player_hour", 0),
+                "items": ledger.get("items", []),
+                "items_per_player_hour": ledger.get("items_per_player_hour", 0),
+            },
+            "store": uses.get("store", "none"),
+            "scope": uses.get("scope", ["zone", "arena"]),
+        },
+        readme=readme,
+    )
+
+
+def find_oss_pack(given: str | None) -> str:
+    """oss-pack, from --oss-pack, OSS_PACK or the PATH."""
+    path = given or os.environ.get("OSS_PACK") or shutil.which("oss-pack")
+    if not path or not Path(path).is_file():
+        raise PackError("the feature bundles need oss-pack: pass --oss-pack, set OSS_PACK, or put it on the PATH "
+                        "(build it from oss-client at [oss_pack] rev: cargo build --release -p oss-pack)")
+    return path
+
+
+def run_oss_pack(oss_pack: str, args: list, what: str) -> None:
+    r = subprocess.run([oss_pack, *map(str, args)], capture_output=True, text=True)
+    if r.returncode != 0:
+        said = (r.stderr.strip() or r.stdout.strip() or f"exit {r.returncode}").splitlines()[-1]
+        raise PackError(f"{what}: {said}")
+
+
+def feature_paths(e: dict) -> list[str]:
+    """The paths of a source a `[[features]]` entry needs fetched."""
+    if e.get("bundle"):
+        return [str(Path(e["bundle"]).parent)]
+    out = [e["folder"]]
+    if e.get("pack"):
+        out.append(e["pack"] if not e["pack"].endswith(".zip") else str(Path(e["pack"]).parent))
+    return out
+
+
+def check_feature_entry(e: dict) -> None:
+    allowed = {"name", "repo", "rev", "folder", "pack", "bundle"}
+    unknown = sorted(set(e) - allowed)
+    if unknown:
+        raise PackError(f"feature {e.get('name', '?')!r}: unknown key {unknown[0]}")
+    for k in ("name", "repo", "rev"):
+        if not isinstance(e.get(k), str) or not e[k]:
+            raise PackError(f"feature {e.get('name', '?')!r}: needs {k}")
+    if bool(e.get("folder")) == bool(e.get("bundle")):
+        raise PackError(f"feature {e['name']!r}: give either folder (with pack, if it has one) or bundle")
+    if e.get("bundle") and e.get("pack"):
+        raise PackError(f"feature {e['name']!r}: a prebuilt bundle already holds its pack")
+
+
+def collect_features(cat: dict, entries: list[dict], local: Path | None, cache: Path, oss_pack: str | None,
+                     unsigned: bool = False, signatures: Path = SIGNATURES) -> list[tuple[Feature, Path]]:
+    """Build and check every `[[features]]` entry. Returns each feature and its bundle (in `cache`)."""
+    if not entries:
+        return []
+    keys = cat.get("keys", [])
+    if not isinstance(keys, list) or not all(isinstance(k, str) and HEX64.match(k.lower()) for k in keys):
+        raise PackError("[feature_catalogue] keys must be a list of 64-digit hex public keys")
+    keys = [k.lower() for k in keys]
+    if not keys and not unsigned:
+        raise PackError("[feature_catalogue] keys is empty: no signature could be trusted")
+    tool = find_oss_pack(oss_pack)
+    staging = cache / "features"
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    found: list[tuple[Feature, Path]] = []
+    seen: dict[str, str] = {}
+    for e in entries:
+        check_feature_entry(e)
+        if not re.fullmatch(r"[0-9a-f]{40}", e["rev"]):
+            raise PackError(f"feature {e['name']!r}: rev must be a full 40-character commit")
+        if local:
+            base = local
+        else:
+            paths = feature_paths(e)
+            base = fetch_source({"name": e["name"], "repo": e["repo"], "rev": e["rev"], "path": paths[0],
+                                 "extra_paths": paths[1:]}, cache)
+        what = f"feature {e['name']!r}"
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            if e.get("bundle"):
+                src_zip = base / e["bundle"]
+                if not src_zip.is_file():
+                    raise PackError(f"{what}: no {e['bundle']} at its rev")
+                bundle = staging / src_zip.name
+                shutil.copyfile(src_zip, bundle)
+                source_url = f"{e['repo']}/blob/{e['rev']}/{e['bundle']}"
+            else:
+                folder = base / e["folder"]
+                if not (folder / "feature.toml").is_file():
+                    raise PackError(f"{what}: no feature.toml in {e['folder']} at its rev")
+                # build writes the pack's hash into feature.toml, so it builds a copy
+                work = t / folder.name
+                shutil.copytree(folder, work)
+                args = ["feature", "build", work, "-o", t / "out"]
+                (t / "out").mkdir()
+                if e.get("pack"):
+                    if not (base / e["pack"]).exists():
+                        raise PackError(f"{what}: no {e['pack']} at its rev")
+                    args += ["--pack", base / e["pack"]]
+                run_oss_pack(tool, args, f"{what}: oss-pack feature build")
+                built = list((t / "out").glob("*.feature.zip"))
+                if len(built) != 1:
+                    raise PackError(f"{what}: oss-pack feature build wrote {len(built)} bundles")
+                bundle = staging / built[0].name
+                shutil.copyfile(built[0], bundle)
+                source_url = f"{e['repo']}/tree/{e['rev']}/{e['folder']}"
+        m = FEATURE_FILE.match(bundle.name)
+        if not m:
+            raise PackError(f"{what}: {bundle.name} is not named <id>-<version>.feature.zip")
+        sig = signatures / f"{m.group(1)}-{m.group(2)}.feature.sig"
+        if unsigned:
+            run_oss_pack(tool, ["feature", "check", bundle], f"{what}: oss-pack feature check")
+            sig_text, key = "", ""
+        else:
+            if not sig.is_file():
+                raise PackError(f"{what}: no signature features/{sig.name} (sign the bundle this build makes "
+                                f"with oss-pack feature sign and commit the .sig)")
+            sig_text = sig.read_text("utf-8")
+            sm = SIG_TEXT.match(sig_text)
+            if not sm:
+                raise PackError(f"{what}: features/{sig.name} is not a feature-bundle signature file")
+            key = sm.group(1)
+            args = ["feature", "check", bundle, "--sig", sig]
+            for k in keys:
+                args += ["--trust", k]
+            run_oss_pack(tool, args, f"{what}: oss-pack feature check")
+        f = read_bundle(bundle)
+        f.signature, f.key = sig_text, key
+        f.source_url, f.source_name = source_url, e["name"]
+        if f.feature_id in FEATURE_RESERVED:
+            raise PackError(f"{bundle.name}: id {f.feature_id!r} is a name the site uses for its own files")
+        if f.feature_id in seen:
+            raise PackError(f"{f.feature_id} is offered twice ({seen[f.feature_id]} and {e['name']})")
+        seen[f.feature_id] = e["name"]
+        found.append((f, bundle))
+    found.sort(key=lambda t: t[0].name.lower())
+    return found
+
+
+# ---------------------------------------------------------------- feature pages
+
+
+def md_blocks(text: str, limit: int = 40) -> str:
+    """A README as plain paragraphs, lists and headings, every bit of text escaped (inline_md)."""
+    out, para, items = [], [], []
+
+    def flush():
+        if para:
+            out.append(f"<p>{inline_md(' '.join(para))}</p>")
+            para.clear()
+        if items:
+            out.append("<ul>" + "".join(f"<li>{inline_md(i)}</li>" for i in items) + "</ul>")
+            items.clear()
+
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("```"):
+            flush()
+        elif s.startswith("#"):
+            flush()
+            out.append(f"<h3>{inline_md(s.lstrip('#').strip())}</h3>")
+        elif s.startswith(("- ", "* ")):
+            if para:
+                flush()
+            items.append(s[2:])
+        elif items and line.startswith("  "):
+            items[-1] += " " + s
+        else:
+            if items:
+                flush()
+            para.append(s)
+    flush()
+    return "".join(out[:limit])
+
+
+def amount(n: int) -> str:
+    return f"{n:,}"
+
+
+def uses_lines(f: Feature) -> list[str]:
+    """What the feature may do in the zone, in plain words: a limit the zone enforces (spec [uses])."""
+    u = f.uses
+    lines = []
+    led = u["ledger"]
+    if led is None:
+        lines.append("Never touches players’ balances or items in the zone’s ledger.")
+    else:
+        earn, spend = led["earn_per_player_hour"], led["spend_per_player_hour"]
+        lines.append(f"Can pay each player up to {amount(earn)} an hour from the zone’s ledger." if earn
+                     else "Never pays players from the zone’s ledger.")
+        lines.append(f"Can take up to {amount(spend)} an hour from each player." if spend
+                     else "Never takes anything from players’ balances.")
+        if led["items"]:
+            names = ", ".join(f"<code>{esc(i)}</code>" for i in led["items"])
+            n = led["items_per_player_hour"]
+            lines.append(f"Can give or take the items {names}, at most {plural(n, 'item')} per player an hour.")
+        else:
+            lines.append("Never gives or takes items.")
+    lines.append("Keeps its own saved data in the zone." if u["store"] == "module" else "Keeps no saved data.")
+    lines.append(esc(SCOPE_WORDS.get(tuple(sorted(u["scope"])), ", ".join(u["scope"]))) + ".")
+    return lines
+
+
+def needs_rows(f: Feature, ids: set[str]) -> list[tuple[str, str]]:
+    r = f.requires
+    rows = []
+    if r["server_api"]:
+        rows.append(("Server API", f"<code>{esc(r['server_api'])}</code>"))
+    if r["client_api"]:
+        rows.append(("Client API", f"<code>{esc(r['client_api'])}</code>"))
+    for c in r["server"]:
+        name, _, n = c.partition(">=")
+        rows.append(("Zone has", f"<code>{esc(name)}</code>" + (f", version {esc(n)} or newer" if n else "")))
+    for req in r["features"]:
+        i = next((k for k, ch in enumerate(req) if ch in "<>="), len(req))
+        fid, rng = req[:i], req[i:]
+        name = f'<a class="link" href="/features/{esc(fid)}/">{esc(fid)}</a>' if fid in ids else f"<code>{esc(fid)}</code>"
+        rows.append(("Feature", name + (f" <code>{esc(rng)}</code>" if rng else "")))
+    return rows
+
+
+def players_line(f: Feature) -> str:
+    if not f.pack:
+        return "Nothing to download: it runs on the zone only."
+    kind = "cosmetic, players can turn it off" if f.pack["cosmetic"] else "not cosmetic"
+    return f"The pack {esc(f.pack['name'])}, {esc(human_size(f.pack['size']))}, {kind}"
+
+
+def feature_kind(f: Feature) -> str:
+    if f.module and f.pack:
+        return "Server module and client pack"
+    return "Server module" if f.module else "Client pack"
+
+
+FEATURE_HEAD = ('<div class="fhead" aria-hidden="true"><span>Feature</span><span>Version</span>'
+                '<span>Players get</span></div>')
+
+
+def feature_row(f: Feature) -> str:
+    gets = (f"{human_size(f.pack['size'])} pack" + (" · cosmetic" if f.pack["cosmetic"] else "")) if f.pack else "Nothing"
+    return f"""<div class="pitem"><div class="frow">
+  <div class="prow-main">
+    <h3><a class="prow-link" href="/features/{esc(f.feature_id)}/">{esc(f.name)}</a><span class="pid">{esc(f.feature_id)}</span></h3>
+    <p class="line">{esc(f.summary)}</p>
+    <p class="meta"><span class="kinds">{esc(feature_kind(f))}</span> · {esc(", ".join(f.authors) or "unknown")} · {esc(f.license)}</p>
+  </div>
+  <span class="c c-ver"><span class="k">Version </span>{esc(f.version)}</span>
+  <span class="c"><span class="k">Players get </span>{esc(gets)}</span>
+</div></div>"""
+
+
+def features_body(features: list[Feature], entries: list[dict]) -> str:
+    if features:
+        rows = f'<div class="plist flist">\n{FEATURE_HEAD}\n' + "\n".join(feature_row(f) for f in features) + "\n</div>"
+    else:
+        rows = ('<div class="empty"><p>No official features yet. The first ones are being made from the halves '
+                'that already exist: a server module and the pack that shows it.</p></div>')
+    srcs = ", ".join(
+        f'<a class="link" href="{esc(e["repo"])}/tree/{esc(e["rev"])}">{esc(e["name"])}</a> at <code>{esc(e["rev"][:7])}</code>'
+        for e in entries)
+    from_line = f"Built from {srcs}. " if srcs else ""
+    return f"""<h2 class="sr-only">All features</h2>
+<div class="list-bar"><span class="list-end"><span class="result-count">{plural(len(features), "feature")}</span></span></div>
+{rows}
+<p class="list-note">{from_line}Each bundle is built from its pinned source, checked and signature-checked when this site is
+built. A machine-readable list is at <a class="link" href="/features/features.json">features.json</a>.</p>"""
+
+
+def feature_page(f: Feature, ids: set[str]) -> str:
+    readme = f.readme
+    first = readme.lstrip().split("\n", 1)
+    if first[0].startswith("#") and first[0].lstrip("#").strip() == f.name:
+        readme = first[1] if len(first) > 1 else ""  # the page's own title already says it
+    about = f'<div class="prose about">{md_blocks(readme)}</div>' if readme.strip() else ""
+    uses = "".join(f"<li>{line}</li>" for line in uses_lines(f))
+    needs = needs_rows(f, ids)
+    needs_html = ('<dl class="dl needs feat-body">' + "".join(f"<dt>{a}</dt><dd>{b}</dd>" for a, b in needs)
+                  + "</dl>") if needs else '<div class="prose feat-body"><p>Nothing beyond a zone that installs features.</p></div>'
+    authors = ", ".join(f.authors) or "unknown"
+    if f.signature:
+        sig_check = (f'<details class="check check-ok"><summary>{CHECK_ICON}<span class="name">Signature</span>'
+                     f'<span class="msg">Signed by <code>{esc(short_hash(f.key))}</code></span></summary>'
+                     f'<div class="check-detail"><p>Checked against the publisher keys this site trusts. A zone installs '
+                     f'it only if its own <code>[Features] Keys</code> has this key.</p>'
+                     f'<p><code>{esc(f.key)}</code></p></div></details>')
+        sig_fact = (f'<dt>Signed by</dt><dd class="hash"><code title="{esc(f.key)}">{esc(short_hash(f.key))}</code>'
+                    f'<button type="button" class="copy" data-copy="{esc(f.key)}">Copy</button></dd>')
+        sig_link = f'<a class="arrow-link" href="/features/files/{esc(f.sig_name)}" download>Signature file <span aria-hidden="true">→</span></a>'
+    else:
+        sig_check = (f'<details class="check check-warn"><summary>{CHECK_ICON}<span class="name">Signature</span>'
+                     f'<span class="msg"><span class="state">Not signed</span>a local build</span></summary>'
+                     f'<div class="check-detail"><p>This site was built with <code>--unsigned</code>. Zones refuse '
+                     f'unsigned bundles.</p></div></details>')
+        sig_fact, sig_link = "", ""
+    players = ""
+    if f.pack:
+        players = (f"<p>Players who join get the pack <b>{esc(f.pack['name'])}</b> "
+                   f"(<code>{esc(f.pack['id'])}</code> {esc(f.pack['version'])}), {esc(human_size(f.pack['size']))}, "
+                   f"for client pack API {f.pack['api_version']}.</p>")
+        players += ("<p>It is cosmetic: it only changes how players look, and each player can turn it off.</p>"
+                    if f.pack["cosmetic"] else "<p>It is not cosmetic: it is part of how the feature plays.</p>")
+    else:
+        players = "<p>Nothing: the feature runs on the zone only, and players download nothing.</p>"
+    module = (f'<dt>Module</dt><dd><code>{esc(f.module["id"])}</code> <span class="sub">· server API {esc(f.module["api"])}</span></dd>'
+              if f.module else "")
+    home = f'<dt>Homepage</dt><dd><a class="link" href="{esc(f.homepage)}">{esc(urlsplit(f.homepage).netloc or f.homepage)} ↗</a></dd>' if f.homepage else ""
+    return f"""<div class="wrap">
+<nav class="crumb" aria-label="Breadcrumb"><a href="/features/">Features</a><span aria-hidden="true">/</span>{esc(f.name)}</nav>
+
+<div class="pack-grid">
+  <div class="pack-main">
+    <div class="pack-intro">
+      <h1 class="h1 pack-title">{esc(f.name)}</h1>
+      <p class="pack-id"><code>{esc(f.feature_id)}</code></p>
+      <p class="pack-line">{esc(f.summary)}</p>
+    </div>
+
+    <div class="pack-rest">
+      {f'<section class="pack-sec" aria-labelledby="about"><div class="sec-head"><h2 class="h2" id="about">About</h2></div>{about}</section>' if about else ""}
+
+      <section class="pack-sec" aria-labelledby="players">
+        <div class="sec-head"><h2 class="h2" id="players">What players get</h2></div>
+        <div class="prose feat-body">{players}</div>
+      </section>
+
+      <section class="pack-sec" aria-labelledby="uses">
+        <div class="sec-head"><h2 class="h2" id="uses">What it may do</h2><span class="aside">the zone holds it to this</span></div>
+        <ul class="uses feat-body">{uses}</ul>
+      </section>
+
+      <section class="pack-sec" aria-labelledby="needs">
+        <div class="sec-head"><h2 class="h2" id="needs">What it needs</h2></div>
+        {needs_html}
+      </section>
+
+      <section class="pack-sec" id="checks" aria-labelledby="checks-h">
+        <div class="sec-head"><h2 class="h2" id="checks-h">Checks</h2><span class="aside">for {esc(f.version)}</span></div>
+        <p class="checked-line">Built and checked when this site was built, with <code>oss-pack feature check</code>: the checks a zone runs before it installs a bundle.</p>
+        <div class="checks">
+          <details class="check check-ok"><summary>{CHECK_ICON}<span class="name">Bundle</span><span class="msg">Layout, manifests and pack pass, scripts compile</span></summary>
+            <div class="check-detail"><p>The archive, <code>feature.toml</code>, the module manifest and the embedded pack, in the spec’s order.</p></div></details>
+          {sig_check}
+          <details class="check check-ok"><summary>{CHECK_ICON}<span class="name">Bundle hash</span><span class="msg"><code>{esc(short_hash(f.sha256))}</code></span></summary>
+            <div class="check-detail"><p>SHA-256 of the bundle. A zone installs exactly these bytes, or nothing.</p></div></details>
+        </div>
+        <p class="checked-note">The build does not run the module. Whether it can run in your zone shows on <a class="link" href="/zones/">My zones</a>.</p>
+      </section>
+    </div>
+  </div>
+
+  <aside class="facts" aria-label="Feature facts">
+    <a class="btn btn-primary" href="/features/files/{esc(f.zip_name)}" download>{DOWNLOAD_ICON}Download bundle · {esc(human_size(f.size))}</a>
+    {sig_link}
+    <hr>
+    <dl class="dl">
+      <dt>Version</dt><dd><span class="v">{esc(f.version)}</span></dd>
+      <dt>Contains</dt><dd>{esc(feature_kind(f))}</dd>
+      {module}
+      <dt>Players get</dt><dd>{players_line(f)}</dd>
+      <dt>Licence</dt><dd>{esc(f.license)}</dd>
+      <dt>SHA-256</dt><dd class="hash"><code title="{esc(f.sha256)}">{esc(short_hash(f.sha256))}</code><button type="button" class="copy" data-copy="{esc(f.sha256)}">Copy</button></dd>
+      {sig_fact}
+      <dt>Feature id</dt><dd class="hash"><code>{esc(f.feature_id)}</code><button type="button" class="copy" data-copy="{esc(f.feature_id)}">Copy</button></dd>
+      <dt>{"Author" if len(f.authors) == 1 else "Authors"}</dt><dd>{esc(authors)}</dd>
+      {home}
+      <dt>Source</dt><dd><a class="link" href="{esc(f.source_url)}">{esc(f.source_name)} ↗</a></dd>
+    </dl>
+  </aside>
+</div>
+</div>"""
 
 
 # ---------------------------------------------------------------- pages
@@ -1057,7 +1567,7 @@ def download_page(releases: dict[str, Release]) -> dict[str, str]:
     return parts
 
 
-NAV = (("/packs/", "Packs"), ("/create/", "Create"), ("/docs/", "Docs"), ("/download/", "Download"))
+NAV = (("/packs/", "Packs"), ("/features/", "Features"), ("/create/", "Create"), ("/docs/", "Docs"), ("/download/", "Download"))
 
 # The account pages: (folder in dist/, template in templates/account/, title). They call the site
 # service's JSON API under /api/ on the same origin (subspace-foundation/site-service, docs/api.md),
@@ -1126,13 +1636,24 @@ def safe_to_replace(out: Path) -> None:
 
 
 def build(out: Path, local: Path | None = None, sources_file: Path | None = None,
-          cache: Path | None = None, releases: dict[str, Release] | None = None) -> list[Pack]:
-    """`releases`: the release check's answer per repository; None asks GitHub."""
-    sources = tomllib.loads((sources_file or ROOT / "sources.toml").read_text("utf-8"))["pack_source"]
+          cache: Path | None = None, releases: dict[str, Release] | None = None,
+          oss_pack: str | None = None, unsigned: bool = False, signatures: Path = SIGNATURES) -> list[Pack]:
+    """`releases`: the release check's answer per repository; None asks GitHub. `oss_pack`: the
+    oss-pack the feature bundles are built with (else OSS_PACK or the PATH); `unsigned` builds
+    them without signatures, for trying them locally (zones refuse those)."""
+    conf = tomllib.loads((sources_file or ROOT / "sources.toml").read_text("utf-8"))
+    sources = conf["pack_source"]
+    cat = conf.get("feature_catalogue", {})
+    origin = cat.get("origin", "")
+    entries = conf.get("features", [])
+    if entries and not re.fullmatch(r"https://[a-z0-9.-]+(:[0-9]+)?", origin or ""):
+        raise PackError("[feature_catalogue] origin must be the site's https:// origin, like https://example.org")
     if releases is None:
         releases = {repo: fetch_release(repo) for _, repo, _, _ in PRODUCTS}
     found = collect_packs(sources, local, cache or ROOT / ".cache")
     packs = [p for p, _ in found]
+    built = collect_features(cat, entries, local, cache or ROOT / ".cache", oss_pack, unsigned, signatures)
+    features = [f for f, _ in built]
 
     if out.exists():
         safe_to_replace(out)
@@ -1190,6 +1711,20 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
                     (out / "packs" / p.pack_id / "sounds" / name).write_bytes(zf.read(path))
     (out / "packs" / "packs.json").write_text(
         json.dumps({"packs": [p.to_json() for p in packs]}, indent=2) + "\n", "utf-8")
+    (out / "features" / "files").mkdir(parents=True)
+    (out / "features" / "index.html").write_text(
+        render("features.html", "Features · Foundation", "/features/", features_body(features, entries)), "utf-8")
+    ids = {f.feature_id for f in features}
+    for f, z in built:
+        (out / "features" / f.feature_id).mkdir()
+        (out / "features" / f.feature_id / "index.html").write_text(
+            render("feature.html", f"{f.name} · Features · Foundation", f"/features/{f.feature_id}/",
+                   feature_page(f, ids)), "utf-8")
+        shutil.copyfile(z, out / "features" / "files" / f.zip_name)
+        if f.signature:
+            (out / "features" / "files" / f.sig_name).write_text(f.signature, "utf-8")
+    (out / "features" / "features.json").write_text(
+        json.dumps({"format": 1, "features": [f.to_json(origin) for f in features]}, indent=2) + "\n", "utf-8")
     check_links(out)
     return packs
 
@@ -1199,10 +1734,15 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, default=ROOT / "dist")
     ap.add_argument("--source", type=Path, help="local checkout to read every source's path from")
     ap.add_argument("--releases", type=Path, help="JSON answer for the release check, instead of asking GitHub")
+    ap.add_argument("--oss-pack", help="the oss-pack that builds and checks the feature bundles (else OSS_PACK, "
+                    "or oss-pack on the PATH)")
+    ap.add_argument("--unsigned", action="store_true",
+                    help="build the feature bundles without their signatures, to try them or to sign them; "
+                         "zones refuse unsigned bundles, so never deploy such a build")
     args = ap.parse_args(argv)
     try:
         releases = load_releases(args.releases) if args.releases else None
-        packs = build(args.out, args.source, releases=releases)
+        packs = build(args.out, args.source, releases=releases, oss_pack=args.oss_pack, unsigned=args.unsigned)
     except PackError as e:
         print(f"build stopped: {e}", file=sys.stderr)
         return 1

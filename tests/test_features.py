@@ -1,0 +1,339 @@
+"""The Features list (build.py): bundles from [[features]], their pages and features.json.
+
+oss-pack is replaced here by a stand-in that zips a feature folder the way `oss-pack feature build`
+lays it out and passes `check` unless told not to; tests/features-e2e puts real bundles to the real
+oss-pack. Run: python3 -m unittest discover -s tests -v
+"""
+
+import hashlib
+import io
+import json
+import os
+import sys
+import tempfile
+import textwrap
+import tomllib
+import unittest
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import build  # noqa: E402
+from test_build import make_zip, manifest  # noqa: E402
+
+REV = "0123456789abcdef0123456789abcdef01234567"
+KEY = "ab" * 32
+OTHER_KEY = "cd" * 32
+
+FAKE_OSS_PACK = textwrap.dedent('''\
+    import hashlib, os, sys, zipfile
+    from pathlib import Path
+    a = sys.argv[1:]
+    assert a[0] == "feature", a
+    if a[1] == "build":
+        src, out = Path(a[2]), Path(a[a.index("-o") + 1])
+        ft = (src / "feature.toml").read_text()
+        entries = {}
+        if "--pack" in a:
+            pz = Path(a[a.index("--pack") + 1]).read_bytes()
+            h = hashlib.sha256(pz).hexdigest()
+            line = f'pack = {{ id = "test.hello", version = "1.2.3", sha256 = "{h}", cosmetic = true }}\\n'
+            at = ft.find("\\n[")
+            ft = ft[:at + 1] + line + ft[at + 1:] if at >= 0 else ft + line
+            entries["pack/test.hello-1.2.3.zip"] = pz
+        (src / "feature.toml").write_text(ft)  # as build does: it fills in the pack
+        entries["feature.toml"] = ft.encode()
+        for f in sorted(src.rglob("*")):
+            rel = f.relative_to(src).as_posix()
+            if f.is_file() and rel != "feature.toml":
+                entries[rel if rel in ("README.md",) else "server/" + rel] = f.read_bytes()
+        fid = [l.split('"')[1] for l in ft.splitlines() if l.startswith("id =")][0]
+        ver = [l.split('"')[1] for l in ft.splitlines() if l.startswith("version =")][0]
+        with zipfile.ZipFile(out / f"{fid}-{ver}.feature.zip", "w") as z:
+            for k in sorted(entries):
+                z.writestr(zipfile.ZipInfo(k, (1980, 1, 1, 0, 0, 0)), entries[k])
+        if "BROKEN" in ft:
+            print("error: feature.toml: summary is missing. [missing_field]", file=sys.stderr)
+            sys.exit(1)
+    elif a[1] == "check":
+        with open(os.environ["FAKE_LOG"], "a") as log:
+            log.write(" ".join(a[1:]) + "\\n")
+        if os.environ.get("FAKE_CHECK_FAILS"):
+            print("error: server/main.lua: does not compile. [syntax]", file=sys.stderr)
+            sys.exit(1)
+        if "--sig" in a:
+            key = Path(a[a.index("--sig") + 1]).read_text().splitlines()[1][4:]
+            trusted = [a[i + 1] for i, x in enumerate(a) if x == "--trust"]
+            if key not in trusted:
+                print("error: the bundle is not signed by a trusted key. [signature_rejected]", file=sys.stderr)
+                sys.exit(1)
+    else:
+        sys.exit(2)
+''')
+
+FEATURE_TOML = """id = "example.tag-run"
+version = "0.3.0"
+name = "Tag run"
+summary = "Tag the runner before the clock stops."
+license = "MIT"
+authors = ["Zone Team"]
+module = "server/"
+
+[requires]
+server_api = ">=0.4, <1"
+server = ["ledger>=1"]
+features = ["example.teams>=0.1"]
+
+[uses]
+ledger = { earn_per_player_hour = 500, items = ["tag-badge"], items_per_player_hour = 3 }
+store = "module"
+scope = ["arena"]
+"""
+
+MODULE_TOML = """id = "tag_run"
+name = "Tag run"
+version = "0.3.0"
+api = "0.4.0"
+"""
+
+
+def sig_text(key=KEY):
+    return f"feature-bundle-signature 1\nkey {key}\nsig {'0' * 128}\n"
+
+
+class Features(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = Path(self.tmp.name)
+        self.d = d
+        self.src = d / "src"
+        ex = self.src / "examples"
+        ex.mkdir(parents=True)
+        make_zip(ex / "hello.zip", {})
+        (ex / "README.md").write_text("- **Hello**: says hello.\n")
+        feat = self.src / "features" / "tag-run"
+        feat.mkdir(parents=True)
+        self.feature_toml = feat / "feature.toml"
+        self.feature_toml.write_text(FEATURE_TOML)
+        (feat / "module.toml").write_text(MODULE_TOML)
+        (feat / "main.lua").write_text("function on_load() end\n")
+        (feat / "README.md").write_text("# Tag run\n\nOne player runs, <b>everyone</b> chases.\n\n- Rounds of `RoundSecs`\n")
+        self.sigs = d / "sigs"
+        self.sigs.mkdir()
+        (self.sigs / "example.tag-run-0.3.0.feature.sig").write_text(sig_text())
+        fake = d / "oss-pack"
+        fake.write_text(f"#!{sys.executable}\n" + FAKE_OSS_PACK)
+        fake.chmod(0o755)
+        self.oss_pack = str(fake)
+        self.log = d / "check.log"
+        os.environ["FAKE_LOG"] = str(self.log)
+        os.environ.pop("FAKE_CHECK_FAILS", None)
+        self.out = d / "dist"
+        self.write_sources()
+
+    def tearDown(self):
+        os.environ.pop("FAKE_CHECK_FAILS", None)
+        self.tmp.cleanup()
+
+    def write_sources(self, features=None, keys=None, origin="https://example.org"):
+        if features is None:
+            features = [{"name": "fixture features", "repo": "https://example.org/fixture", "rev": REV,
+                         "folder": "features/tag-run", "pack": "examples/hello.zip"}]
+        keys = [KEY] if keys is None else keys
+        text = textwrap.dedent(f"""
+            [[pack_source]]
+            name = "fixture"
+            repo = "https://example.org/fixture"
+            rev = "{REV}"
+            path = "examples"
+            readme = "examples/README.md"
+
+            [feature_catalogue]
+            origin = "{origin}"
+            keys = {json.dumps(keys)}
+        """)
+        for f in features:
+            text += "\n[[features]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in f.items())
+        self.sources = self.d / "sources.toml"
+        self.sources.write_text(text)
+
+    def run_build(self, **kw):
+        kw.setdefault("oss_pack", self.oss_pack)
+        return build.build(self.out, local=self.src, sources_file=self.sources, cache=self.d / "c",
+                           releases={}, signatures=self.sigs, **kw)
+
+    def page(self, rel):
+        return (self.out / rel).read_text("utf-8")
+
+    def catalogue(self):
+        return json.loads(self.page("features/features.json"))
+
+    def test_a_feature_is_built_checked_and_listed(self):
+        self.run_build()
+        f = self.catalogue()
+        self.assertEqual(f["format"], 1)
+        [e] = f["features"]
+        z = self.out / "features/files/example.tag-run-0.3.0.feature.zip"
+        self.assertEqual(e["sha256"], hashlib.sha256(z.read_bytes()).hexdigest())
+        self.assertEqual(e["url"], "https://example.org/features/files/example.tag-run-0.3.0.feature.zip")
+        self.assertEqual(e["signature"], sig_text())
+        self.assertEqual(e["publisher_key"], KEY)
+        self.assertEqual(e["module"], {"id": "tag_run", "api": "0.4.0"})
+        self.assertEqual((e["pack"]["id"], e["pack"]["cosmetic"]), ("test.hello", True))
+        self.assertEqual(e["requires"], {"server_api": ">=0.4, <1", "client_api": None,
+                                         "server": ["ledger>=1"], "features": ["example.teams>=0.1"]})
+        self.assertEqual(e["uses"]["scope"], ["arena"])
+        self.assertEqual(e["uses"]["ledger"]["spend_per_player_hour"], 0, "defaults are filled in")
+        self.assertEqual(e["source"], f"https://example.org/fixture/tree/{REV}/features/tag-run")
+        self.assertEqual(self.page("features/files/example.tag-run-0.3.0.feature.sig"), sig_text())
+        # The check ran with the signature and every trusted key.
+        self.assertIn(f"--sig {self.sigs / 'example.tag-run-0.3.0.feature.sig'} --trust {KEY}",
+                      self.log.read_text())
+        # The source's feature.toml is left as it was: build fills in the pack in a copy.
+        self.assertEqual(self.feature_toml.read_text(), FEATURE_TOML)
+
+    def test_the_site_service_reads_every_entry(self):
+        # What site-service's catalogue needs of an entry (its docs/api.md, "features.json").
+        self.run_build()
+        [e] = self.catalogue()["features"]
+        for k in ("id", "version", "url", "sha256", "signature"):
+            self.assertIsInstance(e[k], str, k)
+        self.assertTrue(e["url"].startswith("https://"))
+        self.assertLessEqual(len(e["signature"]), 512)
+        self.assertRegex(e["sha256"], r"^[0-9a-f]{64}$")
+
+    def test_list_and_page_say_it_in_plain_words(self):
+        self.run_build()
+        listing = self.page("features/index.html")
+        self.assertIn('href="/features/example.tag-run/"', listing)
+        self.assertIn("Tag the runner before the clock stops.", listing)
+        self.assertIn("cosmetic", listing)
+        p = self.page("features/example.tag-run/index.html")
+        for words in ("Can pay each player up to 500 an hour from the zone’s ledger.",
+                      "Never takes anything from players’ balances.",
+                      "<code>tag-badge</code>, at most 3 items per player an hour",
+                      "Keeps its own saved data in the zone.",
+                      "In the arenas you choose.",
+                      "It is cosmetic: it only changes how players look, and each player can turn it off.",
+                      "<code>ledger</code>, version 1 or newer",
+                      "<code>&gt;=0.4, &lt;1</code>",
+                      "Signed by", "Download bundle", "MIT",
+                      f"https://example.org/fixture/tree/{REV}/features/tag-run"):
+            self.assertIn(words, p)
+        # The README is shown as text, never as markup.
+        self.assertIn("&lt;b&gt;everyone&lt;/b&gt;", p)
+        self.assertNotIn("<b>everyone</b>", p)
+        self.assertIn('<a href="/features/" aria-current="page">Features</a>', p)
+
+    def test_nothing_listed_needs_no_oss_pack(self):
+        self.write_sources(features=[], keys=[])
+        os.environ.pop("OSS_PACK", None)
+        self.run_build(oss_pack=None)
+        self.assertEqual(self.catalogue(), {"format": 1, "features": []})
+        self.assertIn("No official features yet", self.page("features/index.html"))
+
+    def test_a_bundle_without_a_signature_stops_the_build(self):
+        (self.sigs / "example.tag-run-0.3.0.feature.sig").unlink()
+        with self.assertRaisesRegex(build.PackError, "no signature features/example.tag-run-0.3.0.feature.sig"):
+            self.run_build()
+
+    def test_a_signature_by_another_key_stops_the_build(self):
+        (self.sigs / "example.tag-run-0.3.0.feature.sig").write_text(sig_text(OTHER_KEY))
+        with self.assertRaisesRegex(build.PackError, r"signature_rejected"):
+            self.run_build()
+
+    def test_a_failed_check_stops_the_build(self):
+        os.environ["FAKE_CHECK_FAILS"] = "1"
+        with self.assertRaisesRegex(build.PackError, r"oss-pack feature check: .*\[syntax\]"):
+            self.run_build()
+
+    def test_a_failed_build_stops_the_build(self):
+        self.feature_toml.write_text(FEATURE_TOML + "# BROKEN\n")
+        with self.assertRaisesRegex(build.PackError, r"oss-pack feature build: .*\[missing_field\]"):
+            self.run_build()
+
+    def test_unsigned_builds_say_so(self):
+        (self.sigs / "example.tag-run-0.3.0.feature.sig").unlink()
+        self.run_build(unsigned=True)
+        [e] = self.catalogue()["features"]
+        self.assertEqual((e["signature"], e["publisher_key"]), ("", None))
+        self.assertIn("Not signed", self.page("features/example.tag-run/index.html"))
+        self.assertNotIn("--sig", self.log.read_text())
+
+    def test_a_prebuilt_bundle(self):
+        self.run_build()
+        z = (self.out / "features/files/example.tag-run-0.3.0.feature.zip").read_bytes()
+        (self.src / "dist-bundles").mkdir()
+        (self.src / "dist-bundles/example.tag-run-0.3.0.feature.zip").write_bytes(z)
+        self.write_sources(features=[{"name": "prebuilt", "repo": "https://example.org/fixture", "rev": REV,
+                                      "bundle": "dist-bundles/example.tag-run-0.3.0.feature.zip"}])
+        self.run_build()
+        [e] = self.catalogue()["features"]
+        self.assertEqual(e["sha256"], hashlib.sha256(z).hexdigest())
+        self.assertEqual(e["source"], f"https://example.org/fixture/blob/{REV}/dist-bundles/"
+                                      "example.tag-run-0.3.0.feature.zip")
+
+    def test_entries_that_are_wrong_stop_the_build(self):
+        base = {"name": "x", "repo": "https://example.org/fixture", "rev": REV}
+        for entry, says in (
+            ({**base, "folder": "features/tag-run", "bundle": "a.feature.zip"}, "either folder"),
+            ({**base}, "either folder"),
+            ({**base, "folder": "features/tag-run", "colour": "red"}, "unknown key colour"),
+            ({**base, "rev": "main", "folder": "features/tag-run"}, "full 40-character commit"),
+            ({**base, "folder": "features/nothing"}, "no feature.toml"),
+            ({**base, "folder": "features/tag-run", "pack": "examples/gone.zip"}, "no examples/gone.zip"),
+        ):
+            self.write_sources(features=[entry])
+            with self.subTest(entry=entry), self.assertRaisesRegex(build.PackError, says):
+                self.run_build()
+
+    def test_the_same_feature_twice_stops_the_build(self):
+        e = {"name": "a", "repo": "https://example.org/fixture", "rev": REV, "folder": "features/tag-run"}
+        self.write_sources(features=[e, {**e, "name": "b"}])
+        with self.assertRaisesRegex(build.PackError, "offered twice"):
+            self.run_build()
+
+    def test_no_trusted_keys_or_no_origin_stops_the_build(self):
+        self.write_sources(keys=[])
+        with self.assertRaisesRegex(build.PackError, "keys is empty"):
+            self.run_build()
+        self.write_sources(origin="http://example.org")
+        with self.assertRaisesRegex(build.PackError, "origin must be"):
+            self.run_build()
+
+    def test_without_oss_pack_a_listed_feature_stops_the_build(self):
+        os.environ.pop("OSS_PACK", None)
+        old = os.environ.get("PATH", "")
+        os.environ["PATH"] = str(self.d / "nowhere")
+        try:
+            with self.assertRaisesRegex(build.PackError, "need oss-pack"):
+                self.run_build(oss_pack=None)
+        finally:
+            os.environ["PATH"] = old
+
+    def test_uses_in_words_for_a_feature_that_touches_nothing(self):
+        f = build.Feature(feature_id="example.calm", version="1.0.0", name="Calm", summary="s", license="MIT",
+                          authors=[], homepage="", zip_name="example.calm-1.0.0.feature.zip", size=1,
+                          sha256="0" * 64, module=None, pack=None,
+                          requires={"server_api": None, "client_api": None, "server": [], "features": []},
+                          uses={"ledger": None, "store": "none", "scope": ["zone", "arena"]})
+        self.assertEqual(build.uses_lines(f), [
+            "Never touches players’ balances or items in the zone’s ledger.",
+            "Keeps no saved data.",
+            "In the whole zone, or in the arenas you choose.",
+        ])
+        self.assertEqual(build.players_line(f), "Nothing to download: it runs on the zone only.")
+
+
+class RealSources(unittest.TestCase):
+    def test_the_real_catalogue_settings(self):
+        conf = tomllib.loads((build.ROOT / "sources.toml").read_text("utf-8"))
+        cat = conf["feature_catalogue"]
+        self.assertEqual(cat["origin"], "https://subspacefoundation.com")
+        for e in conf.get("features", []):
+            build.check_feature_entry(e)
+        self.assertTrue(cat["keys"] or not conf.get("features"), "listed features need a trusted key")
+
+
+if __name__ == "__main__":
+    unittest.main()
