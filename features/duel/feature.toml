@@ -1,0 +1,24 @@
+id = "foundation.duel"
+version = "0.1.0"
+name = "Duel"
+summary = "A rated one against one through the zone's matchmaking: each player has a few lives, and the last one alive wins. Each player's duel record is kept (?duelstats)."
+license = "GPL-2.0-or-later"
+authors = ["Open SubSpace contributors"]
+homepage = "https://github.com/subspace-foundation/oss-server/tree/main/examples/lua/duel"
+module = "server/"
+
+[requires]
+server_api = ">=0.9, <1"
+
+# Ratings and records are kept by the zone's matchmaking, not by the module.
+[uses]
+store = "none"
+scope = ["arena"]
+
+# An arena's owner may install it and set these, within these bounds; everything else keeps what
+# the zone gives it. A spawn the owner draws as a rectangle reaches the module as the region
+# "duel:SpawnA" or "duel:SpawnB".
+[owner.settings]
+Lives = { min = 1, max = 9 }
+SpawnA = {}
+SpawnB = {}

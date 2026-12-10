@@ -124,3 +124,10 @@ name = "Hold the base"
 folder = "features/hold-base"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "d143741c02b5b98a8e144abde4515a1fe77c2a03", path = "examples/lua/hold-base" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "1b606fdbadd662b2a5c50d76c579eddeda8b2a36", path = "examples/hold-base-hud" }
+
+# Duel 0.1.0 (oss-server#221 and #230): the matchmaking 1v1 that was the lives-duel example, rated,
+# with each player's duel record. A module and no pack. Not published until signed.
+[[feature_candidates]]
+name = "Duel"
+folder = "features/duel"
+module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "c0cd6e51d6457e08edfe0311b3e0f968f7e90531", path = "examples/lua/duel" }
