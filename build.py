@@ -2010,7 +2010,7 @@ def build_arena_picker() -> str:
   </div>
   <ul class="zone-pick">
     <li class="zone-choice">
-      <a class="zone-choice-link" href="{esc(wormhole_owned_href())}" data-zone="wormhole">
+      <a class="zone-choice-link" href="{esc(wormhole_owned_href())}" data-zone="wormhole" data-your-arena="{esc(WORMHOLE_NAME)}">
         <span class="zone-choice-name">Wormhole</span>
         <span class="zone-choice-what">Request an arena and set it up in My zones; it runs game modes from the signed feature catalogue.</span>
         <span class="zone-choice-go">Build in Wormhole <span aria-hidden="true">→</span></span>
