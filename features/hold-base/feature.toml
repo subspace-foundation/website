@@ -1,0 +1,24 @@
+id = "foundation.hold-base"
+version = "0.1.0"
+name = "Hold the base"
+summary = "Teams fight over one base: a second counts for a team only while its ships alone are inside. First to the target wins."
+license = "GPL-2.0-or-later"
+authors = ["Open SubSpace contributors"]
+homepage = "https://github.com/subspace-foundation/oss-server/tree/main/examples/lua/hold-base"
+module = "server/"
+
+[requires]
+server_api = ">=0.8, <1"
+
+[uses]
+store = "none"
+scope = ["arena"]
+
+# An arena's owner may install it and set these, within these bounds; everything else keeps what
+# the zone gives it. A base the owner draws as a rectangle reaches the module as the region
+# "hold-base:Base".
+[owner.settings]
+Base = {}
+HoldSecs = { min = 30, max = 600 }
+RoundSecs = { min = 60, max = 1800 }
+OverSecs = {}
