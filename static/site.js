@@ -138,6 +138,11 @@
   if (pilot && $("[data-your-arena]")) {
     import("/static/zone-page.js").then((m) => m.markPicker(document)).catch(() => {});
   }
+  // My Armory (/armory/): its own module, which builds on account.js.
+  if ($("[data-armory]")) {
+    import("/static/armory.js").then((m) => m.mount(document))
+      .catch(() => document.documentElement.classList.add("acct-off"));
+  }
   // My zones (/zones/): its own module, which builds on account.js.
   if ($("[data-zones]")) {
     import("/static/zones.js").then((m) => m.mount(document))
