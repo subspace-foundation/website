@@ -1,0 +1,104 @@
+"""Escort in the catalogue: 0.1.0 signed and published, 0.2.0 (matchmaking) a candidate until signed.
+
+The real files are checked here as they are, with no network: the pins in sources.toml and the
+feature's own files in features/. A fixture build then shows the new setting, MatchType, reaching
+features.json as the module declares it (a text setting whose default is empty), which is what My
+zones makes the settings form from.
+"""
+
+import re
+import sys
+import tomllib
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build  # noqa: E402
+from test_features import MODULE_TOML, Fixture  # noqa: E402
+
+FEATURES = build.ROOT / "features"
+OSS_SERVER = "https://github.com/subspace-foundation/oss-server"
+# The oss-server commit of Escort 0.2.0, matchmaking (oss-server#170 on main), or later.
+MATCHMAKING_REV = "4ddbced56f857913236a976f5d60eafe5fabc7e5"
+
+
+def conf():
+    return tomllib.loads((build.ROOT / "sources.toml").read_text("utf-8"))
+
+
+def escort(table):
+    return [e for e in conf().get(table, []) if e["name"].startswith("Escort")]
+
+
+def manifest(folder):
+    return tomllib.loads((FEATURES / folder / "feature.toml").read_text("utf-8"))
+
+
+class RealEscort(unittest.TestCase):
+    def test_0_1_0_stays_published_as_it_was_signed(self):
+        [e] = escort("features")
+        self.assertEqual(e["folder"], "features/escort-0.1.0")
+        self.assertEqual(e["module"]["rev"], "c2e2e1878be86fc7b90fe4daf42589ec2cbaa61f", "the signed bundle's own pins")
+        m = manifest("escort-0.1.0")
+        self.assertEqual((m["id"], m["version"], m["requires"]["server_api"]), ("foundation.escort", "0.1.0", ">=0.4, <1"))
+        self.assertTrue((FEATURES / "foundation.escort-0.1.0.feature.sig").is_file())
+        build.check_feature_entry(e)
+
+    def test_0_2_0_is_a_candidate_on_the_matchmaking_commit(self):
+        [c] = escort("feature_candidates")
+        build.check_feature_entry(c)
+        self.assertEqual(c["folder"], "features/escort")
+        self.assertEqual((c["module"]["repo"], c["module"]["path"]), (OSS_SERVER, "examples/lua/escort"))
+        self.assertEqual(c["module"]["rev"], MATCHMAKING_REV)
+        [e] = escort("features")
+        self.assertEqual(c["pack"], e["pack"], "the same HUD pack")
+        m = manifest("escort")
+        self.assertEqual((m["id"], m["version"]), ("foundation.escort", "0.2.0"))
+        self.assertEqual(m["requires"]["server_api"], ">=0.8, <1", "matchmaking is lua-server-api 0.8")
+        self.assertEqual(m["uses"], manifest("escort-0.1.0")["uses"],
+                         "[uses] has no matchmaking key: the module's own manifest asks for it")
+        self.assertFalse((FEATURES / "foundation.escort-0.2.0.feature.sig").exists(),
+                         "signed by sign-features after merge; then the candidate becomes [[features]]")
+
+    def test_the_changelog_and_readme_say_what_match_type_does(self):
+        log = (FEATURES / "escort" / "CHANGELOG.md").read_text("utf-8")
+        self.assertEqual(re.findall(r"^## (\S+)", log, re.M), ["0.2.0", "0.1.0"])
+        self.assertIn("Match type", log)
+        readme = (FEATURES / "escort" / "README.md").read_text("utf-8")
+        self.assertIn("leave empty for normal rounds. Set a queue's match type to\n  play queued, rated matches", readme)
+        # 0.1.0's own files are not compared here: every normal build (CI's included) checks its
+        # bundle against features/foundation.escort-0.1.0.feature.sig, which holds only while they
+        # and its pins are as they were signed.
+
+
+# MatchType as Escort 0.2.0's module.toml declares it (oss-server examples/lua/escort at MATCHMAKING_REV).
+MATCH_TYPE = '''
+[[setting]]
+key = "MatchType"
+type = "text"
+label = "Match type"
+help = "A matchmaking match type, such as escort: a queue whose Mode names it gets one round per match. Empty (the default) or no matchmaking: rounds run on their own."
+group = "Matchmaking"
+max = 16
+default = ""
+'''
+
+
+class MatchTypeSetting(Fixture):
+    def test_an_empty_text_default_reaches_features_json(self):
+        module = self.src / "features" / "tag-run" / "module.toml"
+        module.write_text(MODULE_TOML.replace('api = "0.4.0"', 'api = "0.8.0"\nuses = ["matchmaking"]') + MATCH_TYPE)
+        self.run_build()
+        [e] = self.catalogue()["features"]
+        [s] = [s for s in e["settings"] if s["key"] == "MatchType"]
+        self.assertEqual(s, {
+            "key": "MatchType", "type": "text", "label": "Match type", "group": "Matchmaking", "max": 16,
+            "default": "",
+            "help": "A matchmaking match type, such as escort: a queue whose Mode names it gets one round per match. "
+                    "Empty (the default) or no matchmaking: rounds run on their own.",
+        })
+
+
+if __name__ == "__main__":
+    unittest.main()
