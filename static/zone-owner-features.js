@@ -12,12 +12,16 @@
 
    Map-bound settings an owner may set (a base, a spawn, a route and its stops) are placed on the
    arena's own map (get_map), with map-place.js as the zone-wide form places them; a region may
-   also be a rectangle the owner drags, sent as `rect:tx1,ty1,tx2,ty2`. Each can be typed too.
+   also be a rectangle the owner drags, sent as `rect:tx1,ty1,tx2,ty2`, and so may each name in a
+   stage of staged regions (zone-link 0.13.0). Each can be typed too.
    Text from a zone or the catalogue is only ever set as textContent. */
 
 import { api } from "./account.js";
 import { parseSetting, defaultText, schemaFor, configureArgs } from "./zone-features.js";
-import { mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, pathWords, parseRect, rectWords } from "./map-place.js";
+import {
+  mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, pathWords, parseRect, rectWords,
+  parseStaged, stagedWords, stagedAddRect, stagedNextStage, stopsShown, stopsStored, stopsProblem, stopsWords,
+} from "./map-place.js";
 import { showModeWizard } from "./mode-wizard.js";
 import { armory } from "./armory-api.js";
 
@@ -29,8 +33,10 @@ export const OWNER_FEATURE_OPS = ["install_arena_feature", "set_arena_feature_se
 export const FEATURES_DEFAULT = 5;
 /** The setting types this editor takes as typed text or a list. */
 const EDITABLE = new Set(["int", "number", "choice", "text", "bool", "freq"]);
-/** The map-bound types an owner places on the arena's map. Staged regions stay the zone's. */
-export const OWNER_MAP = new Set(["region", "regions", "point", "path", "stops"]);
+/** The map-bound types an owner places on the arena's map. Staged regions since zone-link 0.13.0,
+    with rectangles in their stages: a bundle names them in `[owner]` only from feature-bundle
+    0.6.0, for zones that take them. */
+export const OWNER_MAP = new Set(["region", "regions", "staged_regions", "point", "path", "stops"]);
 const lower = (s) => String(s).toLowerCase();
 
 /** Whether the zone has the owner feature ops (zone_info `ops`). */
@@ -66,7 +72,7 @@ export function ownerOf(entry, version) {
     names, the module's (or the pack choice's) own, narrowed to the owner's limits. `fields` are
     settings this page can show, map-bound ones (`map: true`) placed on the arena's map; a stops
     field whose path the owner may not set carries that path's setting as `pathSetting`.
-    `elsewhere` the labels of those it can't (staged regions), which are set on the zone. Null when
+    `elsewhere` the labels of those it can't, which are set on the zone. Null when
     the version has no `[owner]` or the catalogue lacks it. */
 export function ownerFields(entry, version) {
   const owner = ownerOf(entry, version);
@@ -111,6 +117,12 @@ export function valueWords(f, text) {
   const t = String(text);
   const r = f && f.type === "region" ? parseRect(t) : null;
   if (r) return `a rectangle, ${rectWords(r)}`;
+  if (f && f.type === "staged_regions") {
+    const st = parseStaged(f, t).value;
+    if (st) return stagedWords(st);
+  }
+  // stored stops (from 0), said numbered from 1
+  if (f && f.type === "stops" && /^\d+(\s*,\s*\d+)*$/.test(t.trim())) return stopsWords(t.split(",").map(Number));
   if (f && f.choice_names && typeof f.choice_names[t] === "string") return f.choice_names[t];
   return f && f.unit ? `${t} ${f.unit}` : t;
 }
@@ -120,10 +132,12 @@ export const needsPlacing = (f) => Boolean(f && f.map && f.type !== "stops" && !
 
 /** What is wrong with `raw` for field `f`, or "": an empty box is the default and fine, except for
     a map-bound field with no default when `required`. `ctx` as parseSetting's (regions, values);
-    a region may be a rectangle. */
+    a region may be a rectangle. A stops box is numbered from 1, as the owner sees it (stopsShown). */
 export function fieldProblem(f, raw, ctx = {}, { required = false } = {}) {
   const t = String(raw ?? "").trim();
   if (!t) return required && needsPlacing(f) ? "Place this on the map, or type it." : "";
+  if (f.type === "staged_regions") return parseStaged(f, t, ctx).error || "";
+  if (f.type === "stops") return stopsProblem(f, t, ctx.values ? ctx.values[f.path] : undefined);
   return parseSetting(f, t, { ...ctx, rect: true }).error || "";
 }
 
@@ -138,6 +152,7 @@ export function placedValues(fields, texts, now = {}) {
   };
   const read = (s, text) => {
     const t = String(text ?? "").trim() || defaultText(s);
+    if (t && s.type === "staged_regions") return parseStaged(s, t).value;
     return t ? parseSetting(s, t, { rect: true, values: out }).value : undefined;
   };
   for (const f of fields) if (f.type === "stops" && f.pathSetting) out[f.path] = read(f.pathSetting, own(f.path));
@@ -151,6 +166,10 @@ export function placedValues(fields, texts, now = {}) {
 export function placedWords(f, value, walls = null) {
   if (f.type === "region" && Array.isArray(value)) return `A rectangle: ${rectWords(value)}.`;
   if (f.type === "path" && Array.isArray(value)) return pathWords(value, walls);
+  if (f.type === "staged_regions" && Array.isArray(value) && value.length) {
+    const w = stagedWords(value);
+    return `${w[0].toUpperCase()}${w.slice(1)}.`;
+  }
   return "";
 }
 
@@ -382,7 +401,10 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     const boxes = [];
     const mapFields = fields.filter((f) => f.map);
     const place = { map: null, active: mapFields[0] || null, drag: null };
-    const texts = () => Object.fromEntries(boxes.map((b) => [b.f.key, b.input.value]));
+    // A stops box shows route points numbered from 1; the rest of the page, and the zone, get
+    // the stored text, numbered from 0.
+    const stored = (b) => (b.f.type === "stops" ? stopsStored(b.input.value) : b.input.value);
+    const texts = () => Object.fromEntries(boxes.map((b) => [b.f.key, stored(b)]));
     const ctxNow = () => ({ regions: place.map ? new Set(place.map.regions.map((r) => r.name)) : null, values: placedValues(fields, texts(), now) });
     for (const f of fields) {
       const wrap = el("div", "field");
@@ -414,12 +436,12 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         wrap.append(l, sw);
       } else {
         // Lists (regions, paths, stops) wrap, so the whole value shows.
-        const long = ["regions", "path", "stops"].includes(f.type);
+        const long = ["regions", "staged_regions", "path", "stops"].includes(f.type);
         input = el(long ? "textarea" : "input", "input");
         if (long) input.setAttribute("rows", "2"); else input.type = "text";
         input.setAttribute("autocomplete", "off");
         if (f.map) input.setAttribute("spellcheck", "false");
-        input.value = text;
+        input.value = f.type === "stops" ? stopsShown(text) : text;
         const d = defaultText(f);
         input.placeholder = d ? `Default: ${valueWords(f, d)}` : f.map ? "Not set" : "Default";
         wrap.append(l, input);
@@ -444,6 +466,18 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       input.addEventListener("change", changed);
       if (f.map) input.addEventListener("focus", () => { place.active = f; redraw(); });
       wrap.append(hint, placed);
+      if (f.type === "staged_regions") {
+        // the next clicks and drags go into a new stage
+        const next = el("button", "btn btn-sm of-next-stage", "Next stage");
+        next.type = "button";
+        next.addEventListener("click", () => {
+          place.active = f;
+          if (place.say) place.say();
+          setText(f, stagedNextStage(input.value));
+          redraw();
+        });
+        wrap.append(next);
+      }
       form.append(wrap);
       boxes.push({ f, input, check, placed });
     }
@@ -462,14 +496,19 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       place.say = () => { active.textContent = place.active ? `Clicks set: ${place.active.label || place.active.key}. Pick another box to place it instead.` : ""; };
       mapNote.textContent = "Reading the arena's map…";
       listenForPlacing(canvas, {
-        canDrag: () => Boolean(place.map && place.active && place.active.type === "region"),
+        canDrag: () => Boolean(place.map && place.active && ["region", "staged_regions"].includes(place.active.type)),
         onDrag: (r) => { place.drag = r; redraw(); },
-        onRect: (t) => setText(place.active, t),
+        onRect: (t) => {
+          if (place.active.type !== "staged_regions") { setText(place.active, t); return; }
+          const b = boxes.find((x2) => x2.f === place.active);
+          if (b) setText(place.active, stagedAddRect(b.input.value, t));
+        },
         onTile: (x, y) => {
           if (!place.map || !place.active) return;
           const b = boxes.find((x2) => x2.f === place.active);
           if (!b) return;
-          setText(place.active, clickText(place.active, b.input.value, x, y, { regionAt: (tx, ty) => regionAt(place.map, tx, ty), values: ctxNow().values }));
+          const t = clickText(place.active, stored(b), x, y, { regionAt: (tx, ty) => regionAt(place.map, tx, ty), values: ctxNow().values });
+          setText(place.active, place.active.type === "stops" ? stopsShown(t) : t);
         },
       });
       arenaMap().then(({ map, note }) => {
@@ -500,7 +539,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
 
     const read = () => {
       const bad = boxes.find((b) => b.check());
-      const typed = Object.fromEntries(boxes.map((b) => [b.f.key, b.input.value]));
+      const typed = texts();
       return { typed, bad: bad ? `${bad.f.label || bad.f.key}: ${fieldProblem(bad.f, bad.input.value, ctxNow(), { required })}` : "" };
     };
     const inputOf = (key) => { const b = boxes.find((x) => x.f.key === key); return b ? b.input : null; };
@@ -508,6 +547,11 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   }
 
   function rangeHint(f) {
+    // A module's help for stops speaks of its stored numbering, from 0; owners number from 1.
+    if (f.type === "stops") {
+      const most = Number.isInteger(f.max) ? ` At most ${f.max}.` : "";
+      return `The route points that are ${String(f.label || f.key).toLowerCase()}, numbered from 1 along the route, start to end.${most}`;
+    }
     const help = f.help ? `${f.help} ` : "";
     const unit = f.unit ? ` ${f.unit}` : "";
     if (f.type === "int" || f.type === "number") {

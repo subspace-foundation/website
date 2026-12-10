@@ -26,7 +26,7 @@
    textContent. */
 
 import { defaultText } from "./zone-features.js";
-import { pathWalls, parseRect, rectWords } from "./map-place.js";
+import { pathWalls, parseRect, rectWords, stagedNames, stagedWords, stopsWords } from "./map-place.js";
 import { valueWords, placedValues, placedWords, needsPlacing, installArgs } from "./zone-owner-features.js";
 import { MODE_FORMAT, LIMITS, modeProblem, armoryMessage } from "./armory-api.js";
 
@@ -136,6 +136,21 @@ export function mapProblems(fields, texts, map, now = {}) {
         out.push({ key: f.key, label, kind: "no_region", say: `${label}: this map has no region called ${t}. Pick one of its regions, or drag a rectangle.` });
       }
     }
+    if (f.type === "staged_regions") {
+      if (!t) {
+        if (!needsPlacing(f)) continue;
+        const m = matchingRegion(f, map);
+        out.push({
+          key: f.key, label, kind: "unplaced", region: m ? m.name : "",
+          say: m
+            ? `${label} is not set. This map has a region called ${m.name}: use it, or click regions and drag rectangles on the map, a stage at a time.`
+            : `${label} is not set. Click regions or drag rectangles on the map, a stage at a time.`,
+        });
+        continue;
+      }
+      const missing = stagedNames(t).flat().filter((n) => n && !n.startsWith("rect:") && !regionNamed(map, n));
+      if (missing.length) out.push({ key: f.key, label, kind: "no_region", say: `${label}: this map has no ${missing.length === 1 ? "region" : "regions"} called ${missing.join(", ")}. Pick its regions, or drag rectangles.` });
+    }
     if (f.type === "regions" && t) {
       const missing = t.split(",").map((n) => n.trim()).filter((n) => n && !regionNamed(map, n));
       if (missing.length) out.push({ key: f.key, label, kind: "no_region", say: `${label}: this map has no ${missing.length === 1 ? "region" : "regions"} called ${missing.join(", ")}.` });
@@ -176,8 +191,11 @@ export function summaryLine(f, text, value, walls = null) {
     const placed = placedWords(f, value, walls);
     if (f.type === "path" && placed) return `${label}: ${placed}`;
     if (f.type === "region") return `${label}: the region ${t}`;
+    if (f.type === "staged_regions" && Array.isArray(value)) {
+      return `${label}: ${value.length === 1 ? "one stage" : `${value.length} stages`}, ${stagedWords(value)}`;
+    }
     if (f.type === "point" && Array.isArray(value)) return `${label}: tile ${value[0]}, ${value[1]}`;
-    if (f.type === "stops" && Array.isArray(value)) return `${label}: ${value.length === 1 ? "point" : "points"} ${value.map((i) => i + 1).join(", ")} of the path`;
+    if (f.type === "stops" && Array.isArray(value)) return `${label}: ${stopsWords(value)}`;
   }
   return `${label}: ${valueWords(f, t)}`;
 }

@@ -1,0 +1,17 @@
+# Escort
+
+One team escorts a beacon along a fixed route; the other team holds it off. The beacon moves only
+while attackers stay with it and no defender does, so each round is a running fight around a
+slow-moving point. The attackers win the round by
+bringing it to the end of the route; the defenders win by holding it off until time runs out.
+
+- Draw the route, its checkpoints and each side's spawn on the arena's map when you configure it.
+- The HUD (beacon, checkpoints, progress, banners and sounds) comes with the feature; players
+  without it still get every announcement as an arena message.
+- **Match type** (under Matchmaking): leave empty for normal rounds. Set a queue's match type to
+  play queued, rated matches: players join the queue, and each match is one round. It needs a zone
+  that runs matchmaking.
+- It keeps no saved data and uses no money or items.
+
+The server module is `examples/lua/escort` in oss-server; the HUD pack is `examples/escort-hud`
+in oss-client.

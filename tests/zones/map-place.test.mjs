@@ -9,6 +9,8 @@ import { Elvl } from "../../static/map/elvl.js";
 import {
   MAP_BOUND, mapHint, clickText, isRectText, parseRect, rectText, rectWords, tileOf, pathLength, lineTiles,
   wallSet, pathWalls, pathWords, regionAt, fromB64, mapOf, readMap, listenForPlacing,
+  stagedNames, stagedText, stagedAddRect, stagedNextStage, parseStaged, stagedWords,
+  stopsShown, stopsStored, stopsProblem, stopsWords,
 } from "../../static/map-place.js";
 import * as features from "../../static/zone-features.js";
 
@@ -106,4 +108,87 @@ test("a click picks a tile; a drag across tiles draws a rectangle only where the
     ["drag", [20, 30, 40, 60]], ["drag", null], ["rect", "rect:20,30,40,60"],
     ["drag", null], ["tile", 20, 30],
   ]);
+});
+
+test("a click is a click though its pointerdown and click land on different tiles", async () => {
+  // At two tiles a pixel, a pointerdown at a fractional pixel and the click at the whole pixel are
+  // tiles apart; only a press that moves 3 pixels or more is a drag.
+  const canvas = new El("canvas", {});
+  canvas.getBoundingClientRect = () => ({ left: 100, top: 50, width: 512, height: 512 });
+  const got = [];
+  listenForPlacing(canvas, {
+    canDrag: () => true,
+    onTile: (x, y) => got.push(["tile", x, y]),
+    onRect: (t) => got.push(["rect", t]),
+    onDrag: (r) => got.push(["drag", r]),
+  });
+  await canvas.fire("pointerdown", { clientX: 260.6, clientY: 300.7 });
+  await canvas.fire("click", { clientX: 261, clientY: 301 });
+  await canvas.fire("pointerdown", { clientX: 260, clientY: 300 });
+  await canvas.fire("pointermove", { clientX: 261.5, clientY: 301 });
+  await canvas.fire("click", { clientX: 262, clientY: 301 });
+  await canvas.fire("pointerdown", { clientX: 260, clientY: 300 });
+  await canvas.fire("pointermove", { clientX: 265, clientY: 300 });
+  await canvas.fire("click", { clientX: 270, clientY: 310 });
+  assert.deepEqual(got, [
+    ["drag", null], ["tile", 322, 502],
+    ["drag", null], ["tile", 324, 502],
+    ["drag", [320, 500, 330, 500]], ["drag", null], ["rect", "rect:320,500,340,520"],
+  ]);
+});
+
+test("staged regions: a rectangle is one name in a stage, split as the zone splits it", () => {
+  assert.deepEqual(stagedNames(" rect:0,0,9,9 , gate; rect:40,40,49,49"), [["rect:0,0,9,9", "gate"], ["rect:40,40,49,49"]]);
+  assert.deepEqual(stagedNames("a, b, rect:1,1,1,1"), [["a", "b", "rect:1,1,1,1"]]);
+  assert.deepEqual(stagedNames("rect:1,2,3"), [["rect:1", "2", "3"]], "three numbers: not a rectangle");
+  assert.deepEqual(stagedNames(""), []);
+  assert.equal(stagedText([["rect:0,0,9,9", "gate"], ["x"]]), "rect:0,0,9,9, gate; x");
+  // Clicks and drags go into the last stage; Next stage opens another.
+  const s = { type: "staged_regions" };
+  assert.equal(clickText(s, "rect:1,1,2,2", 5, 5, { regionAt: () => "gate" }), "rect:1,1,2,2, gate", "a rectangle is kept whole");
+  assert.equal(clickText(s, "rect:1,1,2,2, gate", 5, 5, { regionAt: () => "gate" }), "rect:1,1,2,2", "a second click takes it off");
+  assert.equal(stagedAddRect("", "rect:1,1,2,2"), "rect:1,1,2,2");
+  assert.equal(stagedAddRect("gate", "rect:1,1,2,2"), "gate, rect:1,1,2,2");
+  assert.equal(stagedAddRect("gate, rect:1,1,2,2", "rect:1,1,2,2"), "gate, rect:1,1,2,2", "not twice");
+  assert.equal(stagedNextStage("gate"), "gate;");
+  assert.equal(stagedNextStage("gate;"), "gate;", "the last stage is empty already");
+  assert.equal(stagedNextStage(""), "");
+  assert.equal(stagedAddRect(stagedNextStage("gate"), "rect:1,1,2,2"), "gate; rect:1,1,2,2");
+  assert.equal(clickText(s, "gate;", 5, 5, { regionAt: () => "hall" }), "gate; hall");
+  assert.match(mapHint(s, { rect: true }), /drag rectangles/);
+});
+
+test("staged regions read: stage counts, names per stage, rectangles, regions of the map", () => {
+  const s = { type: "staged_regions", min: 1, max: 2 };
+  const regions = new Set(["gate", "hall"]);
+  assert.deepEqual(parseStaged(s, "rect:0,0,9,9, gate; hall", { regions }).value, [[[0, 0, 9, 9], "gate"], ["hall"]]);
+  assert.match(parseStaged(s, "").error, /At least one stage/);
+  assert.match(parseStaged(s, "gate; hall; gate").error, /At most 2 stages/);
+  assert.match(parseStaged(s, "gate, moon", { regions }).error, /Stage 1: the map has no region “moon”/);
+  assert.equal(parseStaged(s, "gate, moon").error, undefined, "no map: names are not checked");
+  assert.match(parseStaged(s, "rect:9,9,0,0").error, /Stage 1: a rectangle is rect:/);
+  assert.match(parseStaged(s, "rect:1, 2,3,4").error, /Stage 1: a rectangle is rect:/, "no spaces inside");
+  assert.match(parseStaged(s, "a, b, c, d, e, f, g, h, i").error, /Stage 1: at most 8 names/);
+  assert.match(parseStaged(s, "gate, gate").error, /Stage 1: a name is there twice/);
+  assert.equal(stagedWords([[[0, 0, 9, 9], "gate"], ["hall"]]), "stage 1: a rectangle, tiles 0, 0 to 9, 9 (10 × 10) and the region gate; stage 2: the region hall");
+});
+
+test("stops are shown and typed numbered from 1, and stored from 0", () => {
+  assert.equal(stopsShown("0, 3"), "1, 4");
+  assert.equal(stopsStored("1, 4"), "0, 3");
+  assert.equal(stopsStored(stopsShown("0,2,5")), "0, 2, 5");
+  assert.equal(stopsShown(""), "");
+  for (const bad of ["0, 2", "a, 1", "1;2", "-1"]) assert.equal(stopsStored(bad), bad.trim(), `left for the check: ${bad}`);
+  const path = [[1, 1], [2, 2], [3, 3]];
+  const s = { type: "stops", path: "Route", max: 2 };
+  assert.equal(stopsProblem(s, "1, 3", path), "");
+  assert.equal(stopsProblem(s, "", path), "");
+  assert.equal(stopsProblem(s, "4", path), "The path has points 1 to 3.");
+  assert.equal(stopsProblem(s, "0", path), "Point numbers from 1, separated by commas, like 1, 4.");
+  assert.equal(stopsProblem(s, "2, 1", path), "In increasing order, each once.");
+  assert.equal(stopsProblem(s, "1, 2, 3", path), "At most 2 stops.");
+  assert.equal(stopsProblem(s, "1", undefined), "Set its path first.");
+  assert.equal(stopsWords([1, 2]), "points 2, 3 of the path");
+  assert.equal(stopsWords([0]), "point 1 of the path");
+  assert.equal(stopsWords([]), "none");
 });

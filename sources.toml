@@ -41,7 +41,7 @@ readme = "packs/README.md"
 # writes for (API 2 for designer packs), and `oss-pack feature`.
 [oss_pack]
 repo = "https://github.com/subspace-foundation/oss-client"
-rev = "92b395ce45c0e2474d3112aeed0dad009ef2aad8"
+rev = "30e148e18ad9916519cd4656b71de7dd965634dc"
 
 # The Features list (/features/): official feature bundles, built and checked when the site is
 # built. `origin` is where zones fetch them (features.json gives each bundle's full address there);
@@ -88,8 +88,9 @@ signers = { "acdb59af9c06a1dff83ebb60cc0e84ea889315a8454078b15c985de3b0d80aad" =
 # .sig in features/, add the key to [feature_catalogue] keys, and rename its table to [[features]]
 # (features/README.md has the steps).
 
-# Escort 0.1.0, signed and published until 0.2.0 (below, a candidate) is signed. Its own files are
-# kept as they were signed, in features/escort-0.1.0, so its bundle builds byte for byte the same.
+# Escort 0.1.0, signed; the newer versions are below, and it stays listed as an older version. Its
+# own files are kept as they were signed, in features/escort-0.1.0, so its bundle builds byte for
+# byte the same.
 [[features]]
 name = "Escort"
 folder = "features/escort-0.1.0"
@@ -103,12 +104,24 @@ folder = "features/voice-menu"
 # is byte for byte the Voice Menu the site publishes (the build checks it)
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "739cdeb6adce70fff521b5fc297e5c546241fd58", path = "packs/voice-menu.zip" }
 
-# Escort 0.2.0: matchmaking (oss-server#170), lua-server-api 0.8. Signed; 0.1.0 above stays
-# listed as the older version.
+# Escort 0.2.0: matchmaking (oss-server#170), lua-server-api 0.8. Signed, and published until 0.3.0
+# (below, a candidate) is signed. Its own files are kept as they were signed, in
+# features/escort-0.2.0, so its bundle builds byte for byte the same.
 [[features]]
 name = "Escort 0.2.0"
-folder = "features/escort"
+folder = "features/escort-0.2.0"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "4ddbced56f857913236a976f5d60eafe5fabc7e5", path = "examples/lua/escort" }
+pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "236715165a9f6eb01bea07630ad11cb696b92cbe", path = "examples/escort-hud" }
+
+# Escort 0.3.0: for arena owners (website#120). [owner] names the route, its checkpoints, both
+# sides' staged spawns (feature-bundle 0.6.0, rectangles in stages from zone-link 0.13.0,
+# oss-server#237) and the setup and round times. The module is 0.3.0 (oss-server#247, the same code
+# as 0.2.0); the pack is 0.2.0's.
+# Not published until signed.
+[[feature_candidates]]
+name = "Escort 0.3.0"
+folder = "features/escort"
+module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "eadd22add5a76a46ffbac2047b54f3c0ad3628dc", path = "examples/lua/escort" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "236715165a9f6eb01bea07630ad11cb696b92cbe", path = "examples/escort-hud" }
 
 # Capture the flag 0.1.0 (oss-server#201, oss-client#311). Signed; 0.2.0 below is the newest, and

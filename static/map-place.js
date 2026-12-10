@@ -4,7 +4,9 @@
    A map-bound setting (spec zone-link, "Settings") names part of an arena's map: a region of the
    map's own, a list of them, a tile, a path of tiles, or stops on a path. An owner's `region` may
    also be a rectangle of tiles, `rect:tx1,ty1,tx2,ty2` (zone-link, "Owner feature settings"), so
-   an owner can mark a base on any map. Clicks pick tiles and regions; a drag draws a rectangle.
+   an owner can mark a base on any map, and since zone-link 0.13.0 so may each name in a stage of
+   an owner's `staged_regions` (spawns that move on as a game goes). Clicks pick tiles and regions;
+   a drag draws a rectangle.
 
    The map comes from the zone's get_map (a .lvl as base64, eLVL regions included), read with
    lvl-view.js and map/elvl.js. Every value can also be typed; the zone checks them all again. */
@@ -21,6 +23,7 @@ export const MAP_BOUND = new Set(["region", "regions", "staged_regions", "point"
     rectangle (an owner's). */
 export function mapHint(s, { rect = false } = {}) {
   if (s && s.type === "region" && rect) return "Click a region on the map to pick it, or drag a rectangle to mark the tiles yourself.";
+  if (s && s.type === "staged_regions" && rect) return "Click regions, or drag rectangles, to add them to the last stage; Next stage starts another.";
   return {
     point: "Click the map to set this tile.",
     path: "Click the map to add points, in order. Each snaps to the middle of its tile.",
@@ -62,10 +65,11 @@ export function clickText(s, text, x, y, { regionAt = () => "", values = {} } = 
     case "staged_regions": {
       const name = regionAt(x, y);
       if (!name) return t;
-      const stages = t ? t.split(";").map((st) => split(st, ",")) : [[]];
+      const stages = stagedNames(t).map((st) => st.filter(Boolean));
+      if (!stages.length) stages.push([]);
       const last = stages[stages.length - 1];
       stages[stages.length - 1] = last.includes(name) ? last.filter((n) => n !== name) : [...last, name];
-      return stages.map((st) => st.join(", ")).join("; ");
+      return stagedText(stages);
     }
     default: return t;
   }
@@ -92,6 +96,129 @@ export function rectText(ax, ay, bx, by) {
   const [x1, x2] = [c(ax), c(bx)].sort((a, b) => a - b);
   const [y1, y2] = [c(ay), c(by)].sort((a, b) => a - b);
   return `rect:${x1},${y1},${x2},${y2}`;
+}
+
+/** A `staged_regions` text's stages, each a list of its names, trimmed, split as the zone splits
+    an owner's (zone-link 0.13.0, "Owner feature settings"): at `;`, then at `,`, except that a name
+    beginning `rect:` runs to the third `,` after it, so a rectangle stays one name. [] when empty. */
+export function stagedNames(text) {
+  const t = String(text ?? "");
+  if (!t.trim()) return [];
+  return t.split(";").map((stage) => {
+    const pieces = stage.split(",");
+    const out = [];
+    for (let i = 0; i < pieces.length; i++) {
+      const first = pieces[i].trimStart();
+      if (first.startsWith("rect:") && i + 3 < pieces.length) {
+        out.push([first, pieces[i + 1], pieces[i + 2], pieces[i + 3].trimEnd()].join(","));
+        i += 3;
+      } else {
+        out.push(pieces[i].trim());
+      }
+    }
+    return out;
+  });
+}
+
+/** Stages of names back to a `staged_regions` text. */
+export const stagedText = (stages) => stages.map((st) => st.join(", ")).join("; ");
+
+/** A dragged rectangle added to the last stage of a `staged_regions` text. */
+export function stagedAddRect(text, rect) {
+  const stages = stagedNames(text).map((st) => st.filter(Boolean));
+  if (!stages.length) stages.push([]);
+  const last = stages[stages.length - 1];
+  if (!last.includes(rect)) last.push(rect);
+  return stagedText(stages);
+}
+
+/** Stops as an owner sees and types them: route points numbered from 1, where the zone stores
+    them from 0. `stopsShown("0, 3")` is "1, 4" and `stopsStored("1, 4")` is "0, 3". Text that is
+    not a list of such numbers is left as it is, so the check can say what is wrong with it. */
+export function stopsShown(text) {
+  return shiftStops(text, 1, 0);
+}
+export function stopsStored(text) {
+  return shiftStops(text, -1, 1);
+}
+function shiftStops(text, by, least) {
+  const t = String(text ?? "").trim();
+  if (!t) return t;
+  const parts = t.split(",").map((x) => x.trim());
+  if (parts.some((x) => !/^\d+$/.test(x) || Number(x) < least)) return t;
+  return parts.map((x) => Number(x) + by).join(", ");
+}
+
+/** What is wrong with an owner's stops text, numbered from 1 (stopsShown), or "": as parseSetting
+    checks it, said in the owner's numbering. `path` is the path's value, if read. */
+export function stopsProblem(s, text, path) {
+  const t = String(text ?? "").trim();
+  if (!t) return "";
+  const parts = t.split(",").map((x) => x.trim());
+  if (parts.some((x) => !/^\d+$/.test(x) || Number(x) < 1)) return "Point numbers from 1, separated by commas, like 1, 4.";
+  const v = parts.map(Number);
+  if (v.some((n, i) => i > 0 && n <= v[i - 1])) return "In increasing order, each once.";
+  const lo = Number.isInteger(s && s.min) ? s.min : 0, hi = Number.isInteger(s && s.max) ? s.max : 16;
+  const many = (n) => `${n} ${n === 1 ? "stop" : "stops"}`;
+  if (v.length < lo) return `At least ${many(lo)}.`;
+  if (v.length > hi) return `At most ${many(hi)}.`;
+  if (!Array.isArray(path)) return "Set its path first.";
+  if (v.some((n) => n > path.length)) return `The path has points 1 to ${path.length}.`;
+  return "";
+}
+
+/** Stops in words, numbered from 1: "points 2, 3 of the path". `v` the stored list (from 0). */
+export function stopsWords(v) {
+  if (!Array.isArray(v) || !v.length) return "none";
+  return `${v.length === 1 ? "point" : "points"} ${v.map((i) => i + 1).join(", ")} of the path`;
+}
+
+/** A `staged_regions` text with a new, empty last stage for the next clicks; unchanged when the
+    last stage is empty already. */
+export function stagedNextStage(text) {
+  const stages = stagedNames(text);
+  if (!stages.length || !stages[stages.length - 1].filter(Boolean).length) return String(text ?? "").trim();
+  return `${stagedText(stages.map((st) => st.filter(Boolean)))};`;
+}
+
+/** An owner's `staged_regions` text read: { value } with each stage a list of region names and
+    rectangles ([tx1, ty1, tx2, ty2]), or { error }. Stage counts as setting `s` allows (`min`,
+    `max`, default 1 and 16), 1 to 8 names a stage, none twice in one; names checked against
+    `regions` (a Set) when given. */
+export function parseStaged(s, text, { regions = null } = {}) {
+  const stages = stagedNames(text);
+  const lo = Number.isInteger(s && s.min) ? s.min : 1, hi = Number.isInteger(s && s.max) ? s.max : 16;
+  if (stages.length < lo) return { error: lo === 1 ? "At least one stage." : `At least ${lo} stages.` };
+  if (stages.length > hi) return { error: `At most ${hi} ${hi === 1 ? "stage" : "stages"}.` };
+  const out = [];
+  for (let i = 0; i < stages.length; i++) {
+    const at = `Stage ${i + 1}: `;
+    const names = stages[i];
+    if (!names.length || names.some((n) => !n)) return { error: `${at}a name is missing (names are separated by commas, stages by semicolons).` };
+    if (names.length > 8) return { error: `${at}at most 8 names.` };
+    if (new Set(names).size !== names.length) return { error: `${at}a name is there twice.` };
+    const stage = [];
+    for (const n of names) {
+      if (n.startsWith("rect:")) {
+        const r = parseRect(n);
+        if (!r) return { error: `${at}a rectangle is rect: and four tile numbers, like rect:10,20,30,40 (each 0 to 1023, the first corner top left).` };
+        stage.push(r);
+      } else {
+        if (regions && !regions.has(n)) return { error: `${at}the map has no region “${n}”.` };
+        stage.push(n);
+      }
+    }
+    out.push(stage);
+  }
+  return { value: out };
+}
+
+/** Read stages in words: "stage 1: the region A and a rectangle, tiles …; stage 2: …". */
+export function stagedWords(stages) {
+  if (!Array.isArray(stages) || !stages.length) return "";
+  const one = (n) => (Array.isArray(n) ? `a rectangle, ${rectWords(n)}` : `the region ${n}`);
+  const and = (list) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
+  return stages.map((st, i) => `stage ${i + 1}: ${and(st.map(one))}`).join("; ");
 }
 
 /** A rectangle in words: its corners and size. */
@@ -226,7 +353,12 @@ export function drawPlacement(canvas, m, fields, values, { active = "", drag = n
     if (s.type === "region" && Array.isArray(v)) rects.push({ r: v, hot: active === s.key, label: s.label || s.key });
     else if (s.type === "region" && v) chosen.add(v);
     if (s.type === "regions" && Array.isArray(v)) v.forEach((n) => chosen.add(n));
-    if (s.type === "staged_regions" && Array.isArray(v)) v.flat().forEach((n) => chosen.add(n));
+    if (s.type === "staged_regions" && Array.isArray(v)) {
+      for (const n of v.flat()) {
+        if (Array.isArray(n)) rects.push({ r: n, hot: active === s.key, label: s.label || s.key });
+        else chosen.add(n);
+      }
+    }
   }
   for (const r of m.regions || []) {
     g.fillStyle = chosen.has(r.name) ? "rgba(80, 220, 230, .55)" : "rgba(80, 220, 230, .14)";
@@ -268,25 +400,32 @@ export function drawPlacement(canvas, m, fields, values, { active = "", drag = n
     the rectangle's text instead. While dragging, `onDrag([x1, y1, x2, y2] | null)` is called so the
     form can draw it. */
 export function listenForPlacing(canvas, { onTile, onRect = () => {}, onDrag = () => {}, canDrag = () => false }) {
-  let start = null;
+  // A press is a drag only once the pointer has moved DRAG_PX screen pixels: a map shown at about
+  // two tiles a pixel puts the pointerdown (fractional coordinates) and the click (whole ones) of
+  // a plain click on different tiles, and a hand shakes by a pixel or two.
+  const DRAG_PX = 3;
+  let start = null, from = null;
+  const moved = (ev) => Boolean(from) && Math.hypot(ev.clientX - from[0], ev.clientY - from[1]) >= DRAG_PX;
   const box = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
   canvas.addEventListener("pointerdown", (ev) => {
     start = canDrag() ? tileOf(canvas, ev) : null;
+    from = start ? [ev.clientX, ev.clientY] : null;
     if (start && canvas.setPointerCapture && ev.pointerId !== undefined) canvas.setPointerCapture(ev.pointerId);
   });
   canvas.addEventListener("pointermove", (ev) => {
-    if (!start) return;
+    if (!start || !moved(ev)) return;
     const at = tileOf(canvas, ev);
     if (at) onDrag(box(start, at));
   });
   canvas.addEventListener("click", (ev) => {
     const at = tileOf(canvas, ev);
-    const from = start;
+    const first = start, drag = moved(ev);
     start = null;
+    from = null;
     if (!at) return;
-    if (from && (from[0] !== at[0] || from[1] !== at[1])) {
+    if (first && drag && (first[0] !== at[0] || first[1] !== at[1])) {
       onDrag(null);
-      onRect(rectText(from[0], from[1], at[0], at[1]));
+      onRect(rectText(first[0], first[1], at[0], at[1]));
       return;
     }
     onDrag(null);

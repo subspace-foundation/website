@@ -458,10 +458,22 @@ const addPick = async (part, id) => {
   const p = field(part, "Feature"); p.value = id; await p.fire("change"); await settle();
 };
 
-test("map-bound settings an owner may set are fields placed on the map; staged regions stay the zone's", () => {
+test("map-bound settings an owner may set are fields placed on the map, staged regions with rectangles in their stages", () => {
   const { fields, elsewhere } = ownerFields(RACE, "1.0.0");
-  assert.deepEqual(fields.map((f) => [f.key, f.map]), [["Start", true], ["Route", true], ["Stops", true]]);
-  assert.deepEqual(elsewhere, ["Stages"]);
+  assert.deepEqual(fields.map((f) => [f.key, f.map]), [["Start", true], ["Route", true], ["Stops", true], ["Stages", true]]);
+  assert.deepEqual(elsewhere, []);
+  // Each name in a stage is a region of the map or a rectangle (zone-link 0.13.0).
+  const stages = fields[3];
+  const two = new Set(["North Base", "South Base"]);
+  assert.equal(fieldProblem(stages, "rect:1,1,4,4, North Base; South Base", { regions: two }), "");
+  assert.match(fieldProblem(stages, "rect:1,1,4,4; Moon", { regions: two }), /Stage 2: the map has no region “Moon”/);
+  assert.match(fieldProblem(stages, "rect:1,1,4,4, rect:1,1,4,4"), /Stage 1: a name is there twice/);
+  assert.match(fieldProblem(stages, "rect:1,2,3"), /Stage 1: a rectangle is rect:/);
+  assert.match(fieldProblem(stages, "North Base;; South Base"), /Stage 2: a name is missing/);
+  assert.equal(valueWords(stages, "rect:1,1,4,4, North Base; South Base"),
+    "stage 1: a rectangle, tiles 1, 1 to 4, 4 (4 × 4) and the region North Base; stage 2: the region South Base");
+  assert.deepEqual(placedValues([stages], { Stages: "rect:1,1,4,4, North Base; South Base" }).Stages, [[[1, 1, 4, 4], "North Base"], ["South Base"]]);
+  assert.equal(placedWords(stages, [["North Base"]]), "Stage 1: the region North Base.");
   const by = Object.fromEntries(ownerFields(CTF, "0.2.0").fields.map((f) => [f.key, f]));
   assert.equal(needsPlacing(by.BaseA), true, "a base has no default: a mode needs it");
   assert.equal(needsPlacing(by.CapturesToWin), false);
@@ -601,12 +613,12 @@ test("an owner sets Hold the base's base by clicking a region of the map", async
   assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{ name: "duel-pit", id: "foundation.hold-base", settings: { Base: "South Base" } }]);
 });
 
-test("a route is laid on the map tile by tile, its length shown and walls under it flagged; stops picked on it", async () => {
+test("a route is laid on the map tile by tile, its length shown and walls under it flagged; stops picked on it; stages of regions and rectangles", async () => {
   const fetch = fakeSite({ installed: [entry(RACE, {})], catalogue: [...MODES], more: MODE_LIST });
   const { part } = await openFeatures(fetch);
   await part.button("Settings of Race").click();
   await settle();
-  assert.match(words(part), /Set on the zone, not here: Stages\./);
+  assert.doesNotMatch(words(part), /Set on the zone, not here/, "staged regions are the owner's too");
   const c = mapCanvas(part);
   await field(part, "Route").fire("focus");
   await clickAt(c, 290, 505);
@@ -617,12 +629,56 @@ test("a route is laid on the map tile by tile, its length shown and walls under 
   await field(part, "Checkpoints").fire("focus");
   await clickAt(c, 311, 601);
   await clickAt(c, 309, 504);
-  assert.equal(field(part, "Checkpoints").value, "1, 2", "in path order, whatever the click order");
+  assert.equal(field(part, "Checkpoints").value, "2, 3", "in path order, whatever the click order, numbered from 1");
+  assert.match(words(part), /The route points that are checkpoints, numbered from 1 along the route, start to end\. At most 4\./);
+  // Typed, numbered from 1 too, and checked in the owner's numbering.
+  const stops = field(part, "Checkpoints");
+  for (const [typed, problem] of [["4", /The path has points 1 to 3\./], ["0, 2", /Point numbers from 1, separated by commas, like 1, 4\./]]) {
+    stops.value = typed;
+    await stops.fire("input");
+    assert.match(words(part), problem, typed);
+  }
+  stops.value = "3, 2";
+  await stops.fire("input");
+  assert.match(words(part), /In increasing order, each once\./);
+  stops.value = "2, 3";
+  await stops.fire("input");
+  await clickAt(c, 290, 505);
+  assert.equal(stops.value, "1, 2, 3", "a click on the first point adds point 1");
+  await clickAt(c, 290, 505);
+  assert.equal(stops.value, "2, 3", "and a second click takes it away");
+  // Stages: a dragged rectangle and a region in the first, a region in the next.
+  await field(part, "Stages").fire("focus");
+  await dragFrom(c, [700, 820], [640, 780]);
+  await clickAt(c, 102, 101);
+  assert.equal(field(part, "Stages").value, "rect:640,780,700,820, North Base");
+  await part.button("Next stage").click();
+  await settle();
+  await clickAt(c, 103, 903);
+  assert.equal(field(part, "Stages").value, "rect:640,780,700,820, North Base; South Base");
+  assert.match(words(part), /Stage 1: a rectangle, tiles 640, 780 to 700, 820 \(61 × 41\) and the region North Base; stage 2: the region South Base\./);
   await part.querySelector("form").fire("submit");
   await settle();
   assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{
-    name: "duel-pit", id: "example.race", settings: { Route: "290, 505; 310, 505; 310, 600", Stops: "1, 2" },
-  }]);
+    name: "duel-pit", id: "example.race",
+    settings: { Route: "290, 505; 310, 505; 310, 600", Stops: "1, 2", Stages: "rect:640,780,700,820, North Base; South Base" },
+  }], "the zone gets the stops numbered from 0");
+  assert.match(words(part), /Checkpoints: points 2, 3 of the path/, "and the owner reads them from 1");
+});
+
+test("an arena's own stops open numbered from 1, and are sent back as they were", async () => {
+  const fetch = fakeSite({ installed: [entry(RACE, { Route: "10, 10; 20, 10; 30, 10", Stops: "0, 2" })], catalogue: [...MODES], more: MODE_LIST });
+  const { part } = await openFeatures(fetch);
+  await part.button("Settings of Race").click();
+  await settle();
+  assert.equal(field(part, "Checkpoints").value, "1, 3");
+  assert.equal(field(part, "Route").value, "10, 10; 20, 10; 30, 10");
+  await field(part, "Route").type_("10, 10; 20, 10; 30, 10; 40, 10");
+  await part.querySelector("form").fire("submit");
+  await settle();
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{
+    name: "duel-pit", id: "example.race", settings: { Route: "10, 10; 20, 10; 30, 10; 40, 10" },
+  }], "the stops unchanged: not sent");
 });
 
 test("with no map to read, map settings are typed and the zone checks them", async () => {

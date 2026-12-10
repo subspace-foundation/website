@@ -1,0 +1,15 @@
+id = "foundation.escort"
+version = "0.2.0"
+name = "Escort"
+summary = "Attackers escort a beacon along a route through checkpoints; defenders hold it off until time runs out."
+license = "GPL-2.0-or-later"
+authors = ["Open SubSpace contributors"]
+homepage = "https://github.com/subspace-foundation/oss-server/tree/main/examples/lua/escort"
+module = "server/"
+
+[requires]
+server_api = ">=0.8, <1"
+
+[uses]
+store = "none"
+scope = ["arena"]

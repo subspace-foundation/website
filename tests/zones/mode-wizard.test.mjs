@@ -231,11 +231,11 @@ test("each mode's steps: a step per group in the module's order, the Map step la
     ["Rules", ["Respawn", "WinsNeeded"]],
     ["Map", ["SpawnA", "SpawnB", "GoalA", "GoalB", "WinBy"]],
   ]);
-  // Escort's staged regions stay the zone's; its "Map" group's number goes with the map.
+  // Escort's spawns are placed with its route; its "Map" group's number goes with the map.
   assert.deepEqual(steps(ESCORT), [
     ["Teams", ["SwapSides"]],
     ["Timing", ["SetupSecs"]],
-    ["Map", ["Route", "Checkpoints", "AttackerAdvance"]],
+    ["Map", ["Route", "Checkpoints", "AttackerSpawns", "AttackerAdvance"]],
   ]);
   assert.deepEqual(steps(CHIMES), [["Settings", ["Volume"]]], "no groups, no map: one step and no Map");
   assert.deepEqual(stepNames(modeSteps(ownerFields(HOLD, "0.1.0").fields)), ["Mode", "Rules", "Map", "Review"]);
@@ -269,11 +269,19 @@ test("the map check: a base with no region and no rectangle, a name the map lack
   assert.match(p[0].say, /This map has a region called the base: use it, or drag a rectangle/);
   // A route through the wall at x 300 is said where, and does not stop the install.
   const esc = ownerFields(ESCORT, "0.2.0").fields;
-  p = mapProblems(esc, { Route: "290, 505; 310, 505" }, map);
+  p = mapProblems(esc, { Route: "290, 505; 310, 505", AttackerSpawns: "North Base" }, map);
   assert.deepEqual(p.map((x) => [x.key, x.kind]), [["Route", "walls"]]);
   assert.match(p[0].say, /Beacon route crosses 1 wall tile, first at 300, 505: ships can't fly through\./);
   assert.equal(stopsInstall(p[0]), false);
-  assert.deepEqual(mapProblems(esc, { Route: "290, 400; 310, 400" }, map), []);
+  // Spawns in stages: needed, and each name a region of the map unless it is a rectangle.
+  p = mapProblems(esc, { Route: "290, 400; 310, 400" }, map);
+  assert.deepEqual(p.map((x) => [x.key, x.kind]), [["AttackerSpawns", "unplaced"]]);
+  assert.match(p[0].say, /Attacker spawns is not set\. Click regions or drag rectangles on the map, a stage at a time\./);
+  assert.equal(stopsInstall(p[0]), true);
+  p = mapProblems(esc, { Route: "290, 400; 310, 400", AttackerSpawns: "rect:10,10,20,20, North Base; Moon" }, map);
+  assert.deepEqual(p.map((x) => [x.key, x.kind]), [["AttackerSpawns", "no_region"]]);
+  assert.match(p[0].say, /Attacker spawns: this map has no region called Moon\./);
+  assert.deepEqual(mapProblems(esc, { Route: "290, 400; 310, 400", AttackerSpawns: "rect:10,10,20,20; south base" }, map), []);
   // A tile on a wall.
   const start = [{ key: "Start", type: "point", label: "Start", map: true }];
   assert.match(mapProblems(start, { Start: "300, 502" }, map)[0].say, /Start is on a wall tile, at 300, 502/);
@@ -294,10 +302,11 @@ test("the summary says each setting in words, the mode's own values as such", ()
   assert.deepEqual(s.parts.map((p) => p.title), ["Teams", "Rules", "Map"]);
   assert.deepEqual(s.parts[0].lines, ["First team's name: Red", "Second team's name: Blue (the mode's own)"]);
   const esc = modeSteps(ownerFields(ESCORT, "0.2.0").fields);
-  const e = modeSummary(ESCORT, esc, { Route: "10, 10; 20, 10; 20, 30", Checkpoints: "1" });
+  const e = modeSummary(ESCORT, esc, { Route: "10, 10; 20, 10; 20, 30", Checkpoints: "1", AttackerSpawns: "rect:10,10,20,20; North Base" });
   assert.deepEqual(e.parts.at(-1).lines, [
     "Beacon route: 3 points, 30 tiles long.",
     "Checkpoints: point 2 of the path",
+    "Attacker spawns: 2 stages, stage 1: a rectangle, tiles 10, 10 to 20, 20 (11 × 11); stage 2: the region North Base",
     "Checkpoints per attacker stage: 2 (the mode's own)",
   ]);
 });
@@ -434,6 +443,12 @@ test("Escort: the route laid on the map; a leg through a wall is said where, and
   await clickAt(c, 290, 505);
   await clickAt(c, 310, 505);
   assert.equal(field(part, "Beacon route").value, "290, 505; 310, 505");
+  // the attackers' spawns: a rectangle first, then a region of the map
+  await field(part, "Attacker spawns").fire("focus");
+  await dragFrom(c, [640, 780], [700, 820]);
+  await press(part, "Next stage");
+  await clickAt(c, 102, 101);
+  assert.equal(field(part, "Attacker spawns").value, "rect:640,780,700,820; North Base");
   await press(part, "Next: Review");
   assert.match(words(part), /Beacon route crosses 1 wall tile, first at 300, 505: ships can't fly through\./);
   assert.match(words(part), /You can go on as it is; the zone checks it again\./);
@@ -442,9 +457,10 @@ test("Escort: the route laid on the map; a leg through a wall is said where, and
   await press(part, "Next: Review");
   assert.match(words(part), /Ready to add/, "walls do not stop the review");
   assert.match(words(part), /Beacon route: 2 points, 20 tiles long\. It crosses 1 wall tile, first at 300, 505/, "and the summary says it again");
-  assert.match(words(part), /Set on the zone, not here: Attacker spawns\./);
+  assert.match(words(part), /Attacker spawns: 2 stages, stage 1: a rectangle, tiles 640, 780 to 700, 820 \(61 × 41\); stage 2: the region North Base/);
+  assert.doesNotMatch(words(part), /Set on the zone, not here/);
   await press(part, "Install Escort in duel-pit");
-  assert.deepEqual(sent(fetch, "install_arena_feature")[0].settings, { Route: "290, 505; 310, 505" });
+  assert.deepEqual(sent(fetch, "install_arena_feature")[0].settings, { Route: "290, 505; 310, 505", AttackerSpawns: "rect:640,780,700,820; North Base" });
 });
 
 test("a feature with no map has no Map step, and installs with every setting at its own value", async () => {
