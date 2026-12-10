@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90" width="160" height="90">
+  <title>Capture the flag: two bases, a flag in each</title>
+  <rect width="160" height="90" fill="#0C0F16"/>
+  <path d="M0 30h160M0 60h160M40 0v90M80 0v90M120 0v90" stroke="#1C2232"/>
+  <rect x="10" y="28" width="34" height="34" rx="3" fill="rgba(255,107,94,.14)" stroke="#FF6B5E"/>
+  <rect x="116" y="28" width="34" height="34" rx="3" fill="rgba(70,224,238,.14)" stroke="#46E0EE"/>
+  <path d="M24 36v18" stroke="#EEF1F6" stroke-width="2"/><path d="M25 36l11 4-11 4z" fill="#FF6B5E"/>
+  <path d="M130 36v18" stroke="#EEF1F6" stroke-width="2"/><path d="M131 36l11 4-11 4z" fill="#46E0EE"/>
+  <path d="M52 45c18-14 38-14 56 0" fill="none" stroke="#9AA3B5" stroke-dasharray="3 4"/>
+  <path d="M104 41l5 4-6 2z" fill="#9AA3B5"/>
+  <path d="M78 33l7 12h-14z" fill="#46E0EE"/>
+</svg>

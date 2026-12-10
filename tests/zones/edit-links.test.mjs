@@ -125,6 +125,10 @@ test("the address opens the arena's editors at Features, with the feature picked
   const part = group(box, "Features");
   assert.ok(part);
   assert.equal(part.querySelector(".of-add").querySelector("select").value, "example.flag-run");
+  // The game mode wizard opens on its first question, with the linked feature picked.
+  assert.match(part.textContent, /First time adding a game mode\?/);
+  assert.match(part.textContent, /You picked Flag run\./);
+  await part.button("I know what I'm doing").click();
   assert.ok(part.button("Add Flag run to duel-pit"), "the picked feature's Add is ready");
 });
 

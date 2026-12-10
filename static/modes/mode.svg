@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90" width="160" height="90">
+  <title>A game mode for the arena</title>
+  <rect width="160" height="90" fill="#0C0F16"/>
+  <path d="M0 30h160M0 60h160M40 0v90M80 0v90M120 0v90" stroke="#1C2232"/>
+  <path d="M60 45l20-10-5 10 5 10z" fill="#46E0EE"/>
+  <path d="M100 45l-20-10 5 10-5 10z" fill="#FF6B5E" opacity=".9"/>
+  <circle cx="80" cy="45" r="26" fill="none" stroke="#273049" stroke-width="2"/>
+</svg>

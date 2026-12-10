@@ -271,6 +271,51 @@
 .of-form .select-wrap, .of-add .select-wrap { justify-self: start; }
 .of-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line, #2a3140); border-radius: 6px; }
 .of-ask p { margin: 0; flex-basis: 100%; }
+/* The game mode wizard (static/mode-wizard.js) */
+.mw, .mw-body { display: grid; gap: 12px; }
+.mw:empty { display: none; }
+.mw-ask { display: grid; gap: 10px; }
+/* Headings the wizard moves focus to, so a screen reader reads the new step: no ring on them. */
+.mw-body .h3[tabindex="-1"]:focus { outline: none; }
+.mw-how { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.mw-how-btn, .mw-card {
+  display: grid; gap: 4px; align-content: start; text-align: left; cursor: pointer;
+  padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r-l);
+  background: var(--raised); color: var(--ink); font: 600 15px/1.3 var(--text);
+}
+.mw-how-btn:hover, .mw-card:hover { border-color: var(--signal); }
+.mw-how-btn:focus-visible, .mw-card:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.mw-how-words, .mw-card-line { color: var(--muted); font-weight: 400; font-size: 14px; line-height: 1.4; }
+.mw-switch { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.mw-switch .hint { margin: 0; }
+.mw-switch-btn { padding: 0; min-height: 0; }
+.mw-steps { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; font-size: 14px; color: var(--faint); }
+.mw-step { display: inline-flex; align-items: center; gap: 6px; }
+.mw-num { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line-2); font: 600 12px/1 var(--mono); }
+.mw-done { color: var(--muted); }
+.mw-done .mw-num { border-color: var(--ok); color: var(--ok); }
+.mw-on { color: var(--ink); font-weight: 600; }
+.mw-on .mw-num { border-color: var(--signal); background: var(--signal-dim); color: var(--signal); }
+.mw-page, .mw-sec, .mw-review { display: grid; gap: 12px; }
+.mw-all .mw-sec { padding-top: 12px; border-top: 1px solid var(--line); }
+.mw-modes { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.mw-card { padding: 10px; }
+.mw-card[aria-pressed="true"] { border-color: var(--signal); background: var(--signal-dim); }
+.mw-pic { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: var(--r); border: 1px solid var(--line); }
+.mw-card-name { margin-top: 4px; }
+.mw-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.mw-checks:empty { display: none; }
+.mw-problems { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.mw-problem { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--warn); border-radius: var(--r-l); background: var(--warn-dim); color: var(--ink); }
+.mw-problem span { flex-basis: 100%; }
+.mw-stop { border-color: var(--err); background: var(--err-dim); }
+.mw-doing { border-color: var(--signal); background: var(--signal-dim); }
+.mw-ask > .h3, .mw-page > .h3, .mw-sec > .h3, .mw-review > .h3 { margin: 0; }
+.mw-page > .hint, .mw-ask > .hint { margin: 0; }
+.mw-lead { margin: 0; color: var(--ink); font-size: 16px; line-height: 1.5; }
+.mw-part { display: grid; gap: 4px; }
+.mw-part-title { margin: 0; font: 600 13px/1.3 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.mw-lines { margin: 0; padding-left: 18px; color: #c9d0dc; display: grid; gap: 2px; overflow-wrap: anywhere; }
 
 /* Bots tab (static/zone-bots.js) */
 .bt-lead { margin-top: 16px; max-width: 70ch; }

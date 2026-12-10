@@ -72,6 +72,17 @@ reads it with `arena_content` and shows the editors the zone allows (zone_info's
 - **Level files:** the arena's own `.lvz` files, with the zone's count and size limits; add or
   remove (`add_arena_file`, `remove_arena_file`).
 - **Graphics:** one looks-only pack of art and sounds, no scripts (`set_arena_pack`).
+- **Features:** the game modes and other features the zone's operator lists for owners
+  (`static/zone-owner-features.js`). Adding one goes through the game mode wizard
+  (`static/mode-wizard.js`). It asks "First time adding a game mode?": **Yes** walks through it one
+  step at a time, **No** puts every step on one page, and **I know what I'm doing** is the full form.
+  - **Mode:** a card per mode, its picture (`static/modes/`) and its one-line summary.
+  - **Settings:** a step per group of the module's settings that owners may set.
+  - **Map:** only when the mode has map-bound settings. They are placed on the arena's own map
+    (`static/map-place.js`), and the map is checked before install: a base with no region and no
+    rectangle, or a region the map lacks, is said with a way to fix it, and a route through walls
+    is said where.
+  - **Review:** a plain summary, then Install.
 
 A file goes to the site first (`static/uploads.js`), and the zone fetches it by its address and
 hash. Every refusal, the zone's and the site's (its limits and a full store included), has a plain
