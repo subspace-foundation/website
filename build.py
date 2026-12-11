@@ -1786,17 +1786,27 @@ def demo_attrs(p: Pack) -> str:
 # kill streak, as #137 had them; then Name Effects with its different effects (website#176).
 HOME_SHOWCASE = [
     ("foundation.voice-menu", "Talk to your team in one key",
-     "Press a key and pick a line: the whole team hears it, in the zone's own voices. The sounds and the menu "
-     "come in a pack: a small bundle of sounds, art and scripts that a zone sends to every player as they join. "
-     "Nothing to download, nothing to install."),
+     "Press a key and pick a line: your whole team hears it, in the zone's own voices. Continuum gives a zone no "
+     "way to add a menu like this. Here the zone's pack brings the menu and the voices, and the zone checks every "
+     "request, so nobody can flood the team."),
     ("example.kill-streak", "Make a moment of every streak",
      "Chain kills without dying and a banner pops up with a rising tone. Packs can draw on screen, play sounds and "
-     "react to the game, in any zone that runs them. Each one is checked and pinned by its hash, so every player "
-     "gets exactly the same files, and its scripts run in a sandbox."),
+     "react to the game, which Continuum zones can't: their level files bring maps and pictures, not new "
+     "behaviour. The same pack works in every zone that offers it, a zone can set a pack up its own way, and your "
+     "client keeps it, so a version you already have isn't downloaded again."),
     ("foundation.name-fx", "Make a name stand out",
      "Flames, frost, lightning, smoke, sparkles or stars in orbit, worn on a player's name for the whole arena "
      "to see. The zone decides who wears which: everyone, its staff, a squad, or players who earned one."),
 ]
+# What the game is built on, for Continuum players (website#200). Only what is true today: not every
+# ASSS module is ported, Continuum's encryption isn't in it, and only the browser client uses QUIC.
+HOME_BUILT_ON = (
+    "Rebuilt from scratch, for the zones you know",
+    "Client and server are new, written in Rust. An ASSS zone moves over with its .conf files, maps, module "
+    "names and ?commands.",
+    "On top of the classic protocol: compression, larger packets, faster position updates for smoother ships, "
+    "and a browser client that connects over WebTransport (QUIC).",
+)
 # The two best features and what each does for a zone, in plain words.
 HOME_FEATURES = ["foundation.round-hud", "foundation.arena-board"]
 HOME_FEATURE_LINES = {
@@ -1949,6 +1959,19 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
   <div class="section-head"><h2 class="h2 home-h" id="home-create"><a class="home-h-link" href="/create/">Creator suite</a> for anything for your arena or zone</h2></div>
   <p class="home-lead">Update everything right from your browser.</p>
   {creator_tiles()}
+</section>
+{built_on_section()}"""
+
+
+def built_on_section() -> str:
+    """Home's note for Continuum players on what the client and server are (HOME_BUILT_ON)."""
+    head, lead, more = HOME_BUILT_ON
+    return f"""<section class="section wrap home-step home-built" aria-labelledby="home-built">
+  <div class="section-head"><h2 class="h2" id="home-built">{esc(head)}</h2></div>
+  <p class="home-lead">{esc(lead)}</p>
+  <p class="home-built-more">{esc(more)}</p>
+  <p class="home-more"><a class="arrow-link" href="{ORG}/oss-server">The server <span aria-hidden="true">→</span></a>
+    <a class="arrow-link" href="{ORG}/oss-client">The client <span aria-hidden="true">→</span></a></p>
 </section>"""
 
 

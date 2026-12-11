@@ -636,8 +636,21 @@ class Build(unittest.TestCase):
         self.assertIn('class="sound-key hc-sound" aria-pressed="false"', shows[0])
         self.assertEqual(step.count("sound-key"), 1, "only Voice Menu has the sound key")
         self.assertIn('data-demo="killstreak"', shows[1])
-        self.assertIn("a small bundle of sounds, art and scripts", shows[0], "the notes say what packs are")
-        self.assertIn("pinned by its hash", shows[1])
+        # website#200: the notes say what is new next to Continuum, and only what is true
+        self.assertIn("Continuum gives a zone no way to add a menu like this", shows[0])
+        self.assertIn("the zone checks every request, so nobody can flood the team", shows[0])
+        self.assertNotIn("Nothing to download", step)
+        self.assertIn("their level files bring maps and pictures, not new behaviour", shows[1])
+        self.assertIn("a version you already have isn&#x27;t downloaded again", shows[1])
+        # what it's built on: after the creator suite, before the door, with no claim it can't back
+        self.assertLess(home.index('id="home-create"'), home.index('id="home-built"'))
+        self.assertLess(home.index('id="home-built"'), home.index('id="home-door"'))
+        built = home.split('id="home-built"', 1)[1].split("</section>", 1)[0]
+        for words in ("written in Rust", "An ASSS zone moves over with its .conf files, maps, module names and ?commands",
+                      "compression, larger packets, faster position updates", "WebTransport (QUIC)"):
+            self.assertIn(words, built)
+        for claim in ("unchanged", "every ASSS module", "encryption", "game runs over QUIC"):
+            self.assertNotIn(claim, built)
         self.assertIn('<h3 class="h3">Make a name stand out</h3>', shows[2])
         for effect in ("Flames", "frost", "lightning", "smoke", "sparkles", "orbit"):
             self.assertIn(effect, shows[2])
