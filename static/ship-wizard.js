@@ -89,7 +89,8 @@ export function wizardShips(settings) {
   return [...ships].sort((a, b) => a - b).map((ship) => ({ ship, name: SHIPS[ship] }));
 }
 
-/** The wizard's box, for the Ships panel. ctx: { el, id, button, editor: { set(section, key, v) } }. */
+/** The wizard's box, a panel at the top of the Ships group, its ships side by side when there is
+    room. ctx: { el, id, button, editor: { set(section, key, v) } }. */
 export function shipWizard(settings, ctx) {
   const { el, id, button, editor } = ctx;
   const box = el("div", "sw");
@@ -99,7 +100,9 @@ export function shipWizard(settings, ctx) {
     box.append(el("p", "hint", "None of the ship settings this zone lists are ones the wizard shapes, so set them below."));
     return box;
   }
-  box.append(el("p", "hint", "Pick a role, a pace and items for a ship, then Fill in. The wizard only fills the boxes below, within the zone's limits; change any value before you save."));
+  box.append(el("p", "hint", "Pick a role, a pace and items for a ship, then Fill in. The wizard only fills the boxes below, within the zone's limits; change any value before you apply."));
+  const list = el("div", "sw-rows");
+  box.append(list);
   const select = (label, opts) => {
     const s = el("select", "input");
     s.id = id("sw");
@@ -114,7 +117,7 @@ export function shipWizard(settings, ctx) {
     const pace = select(`${name}: pace`, [["", "Pace as it is"], ...PACES.map((p) => [p.id, `${p.name} pace`])]);
     const items = select(`${name}: items`, [["", "Items as they are"], ...ITEMS.map((p) => [p.id, `${p.name} items`])]);
     row.append(el("span", "sw-ship", name), role, pace, items);
-    box.append(row);
+    list.append(row);
     return { ship, name, role, pace, items };
   });
   const fill = button("Fill in the ship settings");
