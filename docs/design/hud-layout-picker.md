@@ -1,6 +1,6 @@
 # HUD layout picker (plan, 2026-12-10)
 
-**Status:** the mockup waits for the maintainer's approval. Nothing is built.
+**Status:** approved by the maintainer (2026-12-10), with Hub-recorded stills. Nothing is built yet.
 
 **The decision (maintainer):** each game mode comes with a few ready-made HUD layouts, checked before
 they reach the catalogue. An arena's owner picks one in My zones' arena editor. There is no layout
@@ -111,16 +111,16 @@ config and installs:
 
 ## Issue split
 
-Issue drafts are in the coordinator's notes. Each can merge on its own.
+Filed as the issues below. Each can merge on its own.
 
 | # | Repo | Task | Blocked by |
 |---|---|---|---|
-| W1 | website | The HUD layout box in the owner Features part, for owners and co-mods. A card shows no picture until W2 lands. | none |
-| W2 | website | Layout stills in the catalogue: `preview` in `features.json`, the build check, a Layouts row on the mode's page, and the three Capture the flag stills. | none |
-| W3 | website | The wizard's HUD step, its Review line and the Armory value. | W1 |
-| C1 | oss-client | `escort-hud` layouts: classic (today's look), minimal, big-progress. | none |
-| C2 | oss-client | `hold-base-hud` layouts: classic (today's look), minimal, big-score. | none |
-| W4 | website | Escort and Hold the base bundles: new versions with `[pack_settings.layout]`, `[owner] layout`, and their stills. | C1, C2, W2 |
+| W1, website#164 | website | The HUD layout box in the owner Features part, for owners and co-mods. A card shows no picture until W2 lands. | none |
+| W2, website#165 | website | Layout stills in the catalogue: `preview` in `features.json`, the build check, a Layouts row on the mode's page, and the three Capture the flag stills. | none |
+| W3, website#166 | website | The wizard's HUD step, its Review line and the Armory value. | W1 |
+| C1, oss-client#356 | oss-client | `escort-hud` layouts: classic (today's look), minimal, big-progress. | none |
+| C2, oss-client#357 | oss-client | `hold-base-hud` layouts: classic (today's look), minimal, big-score. | none |
+| W4, website#167 | website | Escort and Hold the base bundles: new versions with `[pack_settings.layout]`, `[owner] layout`, and their stills. | C1, C2, W2 |
 
 **Wormhole** installs the new versions and lists them for owners after W4. That is an operator
 step, done through the release flow and not tracked as an issue.
