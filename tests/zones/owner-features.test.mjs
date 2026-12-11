@@ -681,6 +681,23 @@ test("an arena's own stops open numbered from 1, and are sent back as they were"
   }], "the stops unchanged: not sent");
 });
 
+test("where the mode's help says the last route point ends the round, the box and Saved say so too", async () => {
+  const help = "The route points that are checkpoints, counted from 0. The last route point is always one: it ends the round.";
+  const END = { ...RACE, settings: RACE.settings.map((x) => (x.key === "Stops" ? { ...x, help } : x)) };
+  const fetch = fakeSite({ installed: [entry(END, { Route: "10, 10; 20, 10; 30, 10" })], catalogue: [END], more: MODE_LIST });
+  const { part } = await openFeatures(fetch);
+  await part.button("Settings of Race").click();
+  await settle();
+  assert.match(words(part), /The route points that are checkpoints, numbered from 1 along the route, start to end\. The last point always ends the round, listed or not\. At most 4\./);
+  assert.doesNotMatch(words(part), /counted from 0/, "the site's words, not the module's");
+  await field(part, "Checkpoints").type_("1");
+  await part.querySelector("form").fire("submit");
+  await settle();
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{ name: "duel-pit", id: "example.race", settings: { Stops: "0" } }],
+    "only what the owner typed, numbered from 0");
+  assert.match(words(part), /Saved\. Checkpoints: point 1 of the path, and point 3, where the round ends\./);
+});
+
 test("with no map to read, map settings are typed and the zone checks them", async () => {
   const fetch = fakeSite({ installed: [entry(HOLD, {})], catalogue: [...MODES], more: MODE_LIST, map: null });
   const { part } = await openFeatures(fetch);
