@@ -116,3 +116,7 @@ dialog.askdlg::backdrop { background: rgba(6, 7, 11, .7); }
 .genchecks li { padding: 2px 0; }
 .genchecks .ok { color: var(--ok); }
 .genchecks .bad { color: var(--err); }
+
+/* the Classic community tilesets: the notice behind an info toggle under the tileset picker */
+.classicinfo { margin: 0 0 8px; }
+.classicinfo summary { cursor: pointer; font-size: 13px; }
