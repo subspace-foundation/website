@@ -272,6 +272,8 @@
 .of-settings, .of-add { display: grid; gap: 10px; }
 .of-form { display: grid; gap: 14px; }
 .of-form .field { display: grid; gap: 6px; }
+.of-stage-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.of-stage-row .hint { margin: 0; }
 .of-form .select-wrap, .of-add .select-wrap { justify-self: start; }
 .of-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line, #2a3140); border-radius: 6px; }
 .of-ask p { margin: 0; flex-basis: 100%; }

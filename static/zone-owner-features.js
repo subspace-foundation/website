@@ -21,7 +21,7 @@ import { api } from "./account.js";
 import { parseSetting, defaultText, schemaFor, configureArgs, unmetWords } from "./zone-features.js";
 import {
   mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, pathWords, parseRect, rectWords,
-  parseStaged, stagedWords, stagedAddRect, stagedNextStage, stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
+  parseStaged, stagedWords, stagedAddRect, stagedNextStage, stagedNames, stagedAt, stageWhen, stageOpensAt, stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
 } from "./map-place.js";
 import { showModeWizard } from "./mode-wizard.js";
 import { armory } from "./armory-api.js";
@@ -40,6 +40,79 @@ const EDITABLE = new Set(["int", "number", "choice", "text", "bool", "freq"]);
     0.6.0, for zones that take them. */
 export const OWNER_MAP = new Set(["region", "regions", "staged_regions", "point", "path", "stops"]);
 const lower = (s) => String(s).toLowerCase();
+
+/** What the zone link can't say about a mode's map settings, for the modes the site knows: how
+    fast its path is pushed (setting keys of the speed in pixels a second, the share each extra
+    pusher adds, and how many count), and after how many checkpoints each staged setting moves on
+    to its next stage (a number, or the key of the setting that says). Escort's, as its module
+    runs them (oss-server examples/lua/escort: attackers move on every AttackerAdvance
+    checkpoints, defenders at every one). */
+const MODE_MAP = {
+  "foundation.escort": {
+    pace: { path: "Route", speed: "Speed", bonus: "PusherBonus", most: "MaxPushers" },
+    stages: { AttackerSpawns: "AttackerAdvance", DefenderSpawns: 1 },
+  },
+};
+
+/** A number a field's helper names: a number itself, or a setting (its schema entry) read from the
+    form's texts, else the arena's own settings `now`, else its default. NaN when none says. */
+export function settingNumber(spec, texts = {}, now = {}) {
+  if (typeof spec === "number") return spec;
+  if (!spec || typeof spec.key !== "string") return NaN;
+  const pick = (o) => {
+    const e = Object.entries(o && typeof o === "object" ? o : {}).find(([k]) => lower(k) === lower(spec.key));
+    const t = e && e[1] !== null && e[1] !== undefined ? String(e[1]).trim() : "";
+    return t;
+  };
+  const t = pick(texts) || pick(now) || defaultText(spec);
+  return t === "" ? NaN : Number(t);
+}
+
+/** The pace of a path field (`f.pace`) read: { speed, bonus, most }, or null. */
+export function paceOf(f, texts = {}, now = {}) {
+  if (!f || !f.pace) return null;
+  const speed = settingNumber(f.pace.speed, texts, now);
+  if (!(speed > 0)) return null;
+  const bonus = settingNumber(f.pace.bonus, texts, now), most = settingNumber(f.pace.most, texts, now);
+  return { speed, bonus: bonus > 0 ? bonus : 0, most: Number.isInteger(most) && most > 0 ? most : 1 };
+}
+
+/** The checkpoints between a staged field's stages (`f.stageStep`) read, or 0 when not known.
+    A step of 0 (Escort's AttackerAdvance 0) keeps the side at its first stage: said as 0 too. */
+export function stageStepOf(f, texts = {}, now = {}) {
+  if (!f || f.stageStep === undefined) return 0;
+  const n = settingNumber(f.stageStep, texts, now);
+  return Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+/** How many checkpoints a round has, the end of the route included, from the form's placed
+    values: the stops listed and, when the mode ends at the path's last point, that one. 0 when
+    the fields have no stops setting or its path is not placed. */
+export function checkpointCount(fields, values) {
+  const f = (fields || []).find((x) => x && x.type === "stops");
+  const path = f && values ? values[f.path] : null;
+  if (!f || !Array.isArray(path)) return 0;
+  const set = new Set((Array.isArray(values[f.key]) ? values[f.key] : []).filter((i) => Number.isInteger(i) && i < path.length));
+  const last = lastPointOf(f, values);
+  if (last) set.add(last - 1);
+  return set.size;
+}
+
+/** Stages of a staged field that open too late to be used: those opening at or after the
+    checkpoint that ends the round. [{ stage (from 1), at }]; [] when the step or count is not known. */
+export function lateStages(stages, step, count) {
+  if (!Array.isArray(stages) || !(step > 0) || !(count > 0)) return [];
+  return stages.map((_, i) => ({ stage: i + 1, at: stageOpensAt(i, step) })).filter((s) => s.at >= count);
+}
+
+/** The extras a placed field's words need, from the form: { pace } for a path, { step, count }
+    for staged regions. */
+export function placeExtras(f, fields, texts, now, values) {
+  if (!f) return {};
+  if (f.type === "path") return { pace: paceOf(f, texts, now) };
+  if (f.type === "staged_regions") return { step: stageStepOf(f, texts, now), count: checkpointCount(fields, values) };
+  return {};
+}
 
 /** Whether the zone has the owner feature ops (zone_info `ops`). */
 export function zoneHasOwnerFeatures(info) {
@@ -100,6 +173,21 @@ export function ownerFields(entry, version) {
     if (f.type !== "stops" || fields.some((x) => x.key === f.path)) continue;
     const p = schema.find((x) => x.key === f.path);
     if (p) f.pathSetting = p;
+  }
+  // what the site knows of the mode's map: a path's pace, each stage's checkpoint
+  const known = MODE_MAP[entry.id];
+  const spec = (k) => schema.find((x) => lower(x.key) === lower(k)) || null;
+  if (known) {
+    for (const f of fields) {
+      if (f.type === "path" && known.pace && lower(known.pace.path) === lower(f.key) && spec(known.pace.speed)) {
+        f.pace = { speed: spec(known.pace.speed), bonus: spec(known.pace.bonus), most: spec(known.pace.most) };
+      }
+      const st = f.type === "staged_regions" && known.stages ? Object.entries(known.stages).find(([k]) => lower(k) === lower(f.key)) : null;
+      if (st) {
+        const step = typeof st[1] === "number" ? st[1] : spec(st[1]);
+        if (step !== null) f.stageStep = step;
+      }
+    }
   }
   return { fields, elsewhere };
 }
@@ -166,14 +254,25 @@ export function placedValues(fields, texts, now = {}) {
 
 /** What a placed field holds, in words, for under its box: a rectangle's tiles, a path's length
     and the walls under it. `walls` the map's wall tiles, or null. */
-export function placedWords(f, value, walls = null) {
+export function placedWords(f, value, walls = null, extra = {}) {
   if (f.type === "region" && Array.isArray(value)) return `A rectangle: ${rectWords(value)}.`;
-  if (f.type === "path" && Array.isArray(value)) return pathWords(value, walls);
+  if (f.type === "path" && Array.isArray(value)) return pathWords(value, walls, { pace: extra.pace || null });
   if (f.type === "staged_regions" && Array.isArray(value) && value.length) {
-    const w = stagedWords(value);
-    return `${w[0].toUpperCase()}${w.slice(1)}.`;
+    const w = stagedWords(value, extra.step);
+    let s = `${w[0].toUpperCase()}${w.slice(1)}.`;
+    const late = lateStages(value, extra.step, extra.count);
+    if (late.length) s += ` ${lateWords(late, extra.count)}`;
+    return s;
   }
   return "";
+}
+
+/** Stages that open too late (lateStages) in words. */
+export function lateWords(late, count) {
+  const first = late[0];
+  return late.length === 1
+    ? `Stage ${first.stage} opens at checkpoint ${first.at}, but the round ends at checkpoint ${count}: it is never used.`
+    : `Stages ${late.map((x) => x.stage).join(", ")} open at or after checkpoint ${count}, where the round ends: they are never used.`;
 }
 
 /** The typed form of a value for the zone: a choice as the choice spells it, the rest trimmed. */
@@ -435,7 +534,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     form.setAttribute("novalidate", "");
     const boxes = [];
     const mapFields = fields.filter((f) => f.map);
-    const place = { map: null, active: mapFields[0] || null, drag: null };
+    // `stage`: for each staged field, the stage (from 0) clicks go into; -1 or none, the last
+    const place = { map: null, active: mapFields[0] || null, drag: null, stage: {} };
     // A stops box shows route points numbered from 1; the rest of the page, and the zone, get
     // the stored text, numbered from 0.
     const stored = (b) => (b.f.type === "stops" ? stopsStored(b.input.value) : b.input.value);
@@ -501,20 +601,38 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       input.addEventListener("change", changed);
       if (f.map) input.addEventListener("focus", () => { place.active = f; redraw(); });
       wrap.append(hint, placed);
+      let stagePick = null;
       if (f.type === "staged_regions") {
+        // which stage the next clicks and drags go into, said by the checkpoint it opens at
+        const row = el("div", "of-stage-row");
+        const sl = el("label", "hint", "Clicks add to ");
+        sl.setAttribute("for", `${id}-stage`);
+        stagePick = el("select", "select of-stage");
+        stagePick.id = `${id}-stage`;
+        const sw = el("span", "select-wrap");
+        sw.append(stagePick);
+        stagePick.addEventListener("change", () => {
+          const i = Number(stagePick.value);
+          place.active = f;
+          place.stage[f.key] = i;
+          setText(f, stagedAt(input.value, i));
+          redraw();
+        });
         // the next clicks and drags go into a new stage
         const next = el("button", "btn btn-sm of-next-stage", "Next stage");
         next.type = "button";
         next.addEventListener("click", () => {
           place.active = f;
+          place.stage[f.key] = -1;
           if (place.say) place.say();
           setText(f, stagedNextStage(input.value));
           redraw();
         });
-        wrap.append(next);
+        row.append(sl, sw, next);
+        wrap.append(row);
       }
       form.append(wrap);
-      boxes.push({ f, input, check, placed });
+      boxes.push({ f, input, check, placed, stagePick });
     }
 
     // The map: one canvas for every map-bound field, the arena's own map.
@@ -536,13 +654,13 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         onRect: (t) => {
           if (place.active.type !== "staged_regions") { setText(place.active, t); return; }
           const b = boxes.find((x2) => x2.f === place.active);
-          if (b) setText(place.active, stagedAddRect(b.input.value, t));
+          if (b) setText(place.active, stagedAddRect(b.input.value, t, stageOf(place.active)));
         },
         onTile: (x, y) => {
           if (!place.map || !place.active) return;
           const b = boxes.find((x2) => x2.f === place.active);
           if (!b) return;
-          const t = clickText(place.active, stored(b), x, y, { regionAt: (tx, ty) => regionAt(place.map, tx, ty), values: ctxNow().values });
+          const t = clickText(place.active, stored(b), x, y, { regionAt: (tx, ty) => regionAt(place.map, tx, ty), values: ctxNow().values, stage: stageOf(place.active) });
           setText(place.active, place.active.type === "stops" ? stopsShown(t) : t);
         },
       });
@@ -563,10 +681,44 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       b.check();
       redraw();
     }
+    function stageOf(f) {
+      const i = place.stage[f.key];
+      return Number.isInteger(i) ? i : -1;
+    }
+    /** A staged field's stage list: a choice for each stage there is, said by when it opens, and
+        for each new one that can still open before the round ends (one when that isn't known). */
+    function stageOptions(b, values) {
+      const all = texts();
+      const step = stageStepOf(b.f, all, now), count = checkpointCount(fields, values);
+      const n = stagedNames(stored(b)).length;
+      const at = stageOf(b.f) >= 0 && stageOf(b.f) < n ? stageOf(b.f) : Math.max(0, n - 1);
+      const opts = [];
+      for (let i = 0; i < n; i++) opts.push([i, stageWhen(i, step)]);
+      const fresh = (i) => {
+        const w = stageWhen(i, step);
+        const label = `A new stage${w.includes(",") ? `, ${w.split(", ")[1]}` : ""}`;
+        if (i <= n) return label; // stages n+1 to i (from 1) are copies
+        return `${label} (${i === n + 1 ? `stage ${i} keeps` : `stages ${n + 1} to ${i} keep`} the last one's spawns)`;
+      };
+      if (n === 0) opts.push([0, stageWhen(0, step)]);
+      else if (step && count) for (let i = n; stageOpensAt(i, step) < count && i < 16; i++) opts.push([i, fresh(i)]);
+      else opts.push([n, fresh(n)]);
+      const key = JSON.stringify(opts);
+      if (b.stagePick.dataset.opts !== key) {
+        b.stagePick.dataset.opts = key;
+        b.stagePick.replaceChildren(...opts.map(([i, w]) => { const o = el("option", "", w); o.value = String(i); return o; }));
+      }
+      b.stagePick.value = String(at);
+    }
     function redraw() {
       if (!mapFields.length) return;
-      const values = placedValues(fields, texts(), now);
-      for (const b of boxes) if (b.f.map) b.placed.textContent = placedWords(b.f, values[b.f.key], place.map ? place.map.walls : null);
+      const all = texts();
+      const values = placedValues(fields, all, now);
+      for (const b of boxes) {
+        if (!b.f.map) continue;
+        b.placed.textContent = placedWords(b.f, values[b.f.key], place.map ? place.map.walls : null, placeExtras(b.f, fields, all, now, values));
+        if (b.stagePick) stageOptions(b, values);
+      }
       if (place.say) place.say();
       drawPlacement(canvas, place.map, mapFields, values, { active: place.active ? place.active.key : "", drag: place.drag });
     }
