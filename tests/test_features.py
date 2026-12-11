@@ -236,11 +236,11 @@ class Features(Fixture):
 
     def test_list_and_page_say_it_in_plain_words(self):
         self.run_build()
-        listing = self.page("features/index.html")
-        self.assertIn('href="/features/example.tag-run/"', listing)
+        listing = self.page("bundles/index.html")
+        self.assertIn('href="/bundles/example.tag-run/"', listing)
         self.assertIn("Tag the runner before the clock stops.", listing)
         self.assertIn("cosmetic", listing)
-        p = self.page("features/example.tag-run/index.html")
+        p = self.page("bundles/example.tag-run/index.html")
         for words in ("Can pay each player up to 500 an hour from the zone’s ledger.",
                       "Never takes anything from players’ balances.",
                       "<code>tag-badge</code>, at most 3 items per player an hour",
@@ -255,24 +255,53 @@ class Features(Fixture):
         # The README is shown as text, never as markup.
         self.assertIn("&lt;b&gt;everyone&lt;/b&gt;", p)
         self.assertNotIn("<b>everyone</b>", p)
-        self.assertIn('<a href="/features/" aria-current="page">Features</a>', p)
+        self.assertIn('<a href="/bundles/" aria-current="page">Bundles</a>', p)
+
+    def test_bundles_live_at_bundles_and_the_old_addresses_send_you_there(self):
+        # website#206: a server module and its pack is a bundle; its pages moved from /features/
+        self.run_build()
+        self.assertIn("<title>Bundles · Foundation</title>", self.page("bundles/index.html"))
+        self.assertIn("<title>Tag run · Bundles · Foundation</title>", self.page("bundles/example.tag-run/index.html"))
+        for old, new in (("features/index.html", "/bundles/"),
+                         ("features/example.tag-run/index.html", "/bundles/example.tag-run/")):
+            moved = self.page(old)
+            self.assertIn(f'<meta http-equiv="refresh" content="0; url={new}">', moved, old)
+            self.assertIn(f'<link rel="canonical" href="{new}">', moved, old)
+            self.assertIn(f'<a href="{new}">', moved, old)
+            self.assertNotIn("<script", moved, "the CSP allows no inline script")
+        # what zones and tools fetch stays where the spec names it
+        self.assertEqual(self.catalogue()["features"][0]["id"], "example.tag-run")
+        self.assertTrue((self.out / "features" / "files" / "example.tag-run-0.3.0.feature.zip").is_file())
+        self.assertFalse((self.out / "bundles" / "files").exists())
+        self.assertFalse((self.out / "bundles" / "features.json").exists())
+        # nothing a player or owner reads on these pages says "feature" for a bundle; machine names stay
+        # in <code>, and the catalogue keeps its file name
+        for rel in ("bundles/index.html", "bundles/example.tag-run/index.html", "packs/test.hello/index.html",
+                    "index.html"):
+            text = re.sub(r"<code>.*?</code>|<(?:script|style)[^>]*>.*?</(?:script|style)>", " ", self.page(rel), flags=re.S)
+            text = re.sub(r"<[^>]+>", " ", text).replace("features.json", "").replace("fixture features", "")
+            hit = BundleWord.WORD.search(text)
+            self.assertIsNone(hit, f"{rel}: {hit and text[max(0, hit.start() - 80):hit.end() + 20]}")
+        nav = self.page("packs/index.html").split("<nav", 1)[1].split("</nav>", 1)[0]
+        self.assertIn('<a href="/bundles/">Bundles</a>', nav)
+        self.assertNotIn(">Features<", nav)
 
     def test_add_to_my_zone_on_the_feature_page_and_the_pack_it_carries(self):
         self.run_build()
-        p = self.page("features/example.tag-run/index.html")
+        p = self.page("bundles/example.tag-run/index.html")
         self.assertIn('<div class="add-zone" data-add-feature="example.tag-run" data-name="Tag run">', p)
         self.assertIn('class="add-zone-nojs hint"', p)
         self.assertIn('class="btn btn-secondary" href="/features/files/example.tag-run-0.3.0.feature.zip"', p)
         pack = self.page("packs/test.hello/index.html")
         self.assertIn('data-add-feature="example.tag-run"', pack)
-        self.assertIn('It comes with the feature <a class="link" href="/features/example.tag-run/">Tag run</a>', pack)
+        self.assertIn('It comes with the bundle <a class="link" href="/bundles/example.tag-run/">Tag run</a>', pack)
         self.assertNotIn("add-zone-none", pack)
 
     def test_add_to_my_zone_is_static_the_page_holds_nothing_about_a_person(self):
         # The pages are the same for everyone: the button is filled in by static/add-to-zone.js,
         # which asks the site service only when it is pressed.
         self.run_build()
-        for rel in ("features/example.tag-run/index.html", "packs/test.hello/index.html"):
+        for rel in ("bundles/example.tag-run/index.html", "packs/test.hello/index.html"):
             p = self.page(rel)
             box = re.search(r'<div class="add-zone"[^>]*>.*?</div>', p, re.S).group(0)
             attrs = dict(re.findall(r'data-([a-z-]+)="([^"]*)"', box))
@@ -283,10 +312,10 @@ class Features(Fixture):
     def test_an_unsigned_feature_and_a_pack_no_signed_feature_carries_have_no_add(self):
         (self.sigs / "example.tag-run-0.3.0.feature.sig").unlink()
         self.run_build(unsigned=True)
-        self.assertNotIn("data-add-feature", self.page("features/example.tag-run/index.html"))
+        self.assertNotIn("data-add-feature", self.page("bundles/example.tag-run/index.html"))
         pack = self.page("packs/test.hello/index.html")
         self.assertNotIn("data-add-feature", pack)
-        self.assertIn("This pack is not in a signed feature bundle yet, so it cannot be added to a zone from here", pack)
+        self.assertIn("This pack is not in a signed bundle yet, so it cannot be added to a zone from here", pack)
         self.assertIn('class="btn btn-primary" href="/packs/files/', pack, "the zip download stays")
 
     def test_a_pack_with_no_feature_explains_and_keeps_the_download(self):
@@ -302,7 +331,7 @@ class Features(Fixture):
         os.environ.pop("OSS_PACK", None)
         self.run_build(oss_pack=None)
         self.assertEqual(self.catalogue(), {"format": 1, "features": []})
-        self.assertIn("No official features yet", self.page("features/index.html"))
+        self.assertIn("No official bundles yet", self.page("bundles/index.html"))
 
     def test_a_bundle_without_a_signature_stops_the_build(self):
         (self.sigs / "example.tag-run-0.3.0.feature.sig").unlink()
@@ -329,7 +358,7 @@ class Features(Fixture):
         self.run_build(unsigned=True)
         [e] = self.catalogue()["features"]
         self.assertEqual((e["signature"], e["publisher_key"]), ("", None))
-        self.assertIn("Not signed", self.page("features/example.tag-run/index.html"))
+        self.assertIn("Not signed", self.page("bundles/example.tag-run/index.html"))
         self.assertNotIn("--sig", self.log.read_text())
 
     def test_a_prebuilt_bundle(self):
@@ -431,7 +460,7 @@ class Features(Fixture):
         self.layout_feature()
         with self.stills("classic", "classic-thumb"):
             self.run_build()
-        page = self.page("features/example.tag-run/index.html")
+        page = self.page("bundles/example.tag-run/index.html")
         self.assertIn('id="layouts">HUD layouts</h2>', page)
         self.assertIn("An arena&#x27;s owner picks one for their arena on My zones.", page)
         self.assertIn('<img src="/static/shots/layouts/example.tag-run/classic.jpg"', page)
@@ -638,16 +667,16 @@ class OneTemplate(Fixture):
     def test_signed_by_the_signers_name_with_the_key_on_hover_and_under_details(self):
         self.with_signer()
         self.run_build()
-        for rel in ("features/example.tag-run/index.html", "packs/test.hello/index.html"):
+        for rel in ("bundles/example.tag-run/index.html", "packs/test.hello/index.html"):
             p = self.page(rel)
             self.assertIn(f'<dt>Signed by</dt><dd><span class="signer" title="Key {KEY}">Dare</span></dd>', p, rel)
-        f = self.page("features/example.tag-run/index.html")
+        f = self.page("bundles/example.tag-run/index.html")
         self.assertIn(f'data-copy="{KEY}"', f.split('class="lst-tech"', 1)[1])
         self.assertIn(f'Signed by <span class="signer" title="Key {KEY}">Dare</span>', f)  # the check, too
 
     def test_a_key_with_no_name_shows_its_fingerprint(self):
         self.run_build()
-        f = self.page("features/example.tag-run/index.html")
+        f = self.page("bundles/example.tag-run/index.html")
         self.assertIn(f'<dt>Signed by</dt><dd><code title="{KEY}">{build.short_hash(KEY)}</code></dd>', f)
 
     def test_signers_must_name_hex_keys(self):
@@ -657,7 +686,7 @@ class OneTemplate(Fixture):
 
     def test_skim_order_line_picture_action_facts_then_more_closed(self):
         self.run_build()
-        for rel in ("features/example.tag-run/index.html", "packs/test.hello/index.html"):
+        for rel in ("bundles/example.tag-run/index.html", "packs/test.hello/index.html"):
             p = self.page(rel)
             order = [p.index(x) for x in ('class="pack-line"', 'class="pack-preview', 'class="pack-rest"',
                                          '<details class="lst-more">', 'class="facts"', 'class="dl key-facts"',
@@ -672,7 +701,7 @@ class OneTemplate(Fixture):
     def test_the_download_icon_is_sized_inside_its_button(self):
         css = (build.ROOT / "static/site.css").read_text()
         self.assertRegex(css, r"\.btn > svg \{ width: 16px; height: 16px; flex: none; \}")
-        p = (self.run_build(), self.page("features/example.tag-run/index.html"))[1]
+        p = (self.run_build(), self.page("bundles/example.tag-run/index.html"))[1]
         self.assertRegex(p, r'download><svg viewBox="0 0 16 16" aria-hidden="true">.*?</svg><span>Download bundle')
 
 
@@ -738,10 +767,10 @@ class Assembled(Fixture):
         self.assertEqual(names, ["CHANGELOG.md", "README.md", "feature.toml", "pack/test.hello-1.2.3.zip",
                                  "server/main.lua", "server/module.toml"])
         self.assertIn("example.escort-0.3.0.feature.zip --sig", self.log.read_text())
-        listing = self.page("features/index.html")
+        listing = self.page("bundles/index.html")
         self.assertNotIn("Built from", listing, "the list names no sources (website#198); each page links its own")
         self.assertNotIn(f"/tree/{REV}", listing)
-        self.assertIn(">Source</dt>", self.page("features/example.escort/index.html"))
+        self.assertIn(">Source</dt>", self.page("bundles/example.escort/index.html"))
 
     def test_a_pack_with_no_module(self):
         (self.d / "features" / "escort" / "feature.toml").write_text(
@@ -891,7 +920,7 @@ class PackOnly(Fixture):
         self.assertEqual(self.catalogue()["features"], [], "no .sig: not published")
         pack = self.page("packs/test.hello/index.html")
         self.assertNotIn("data-add-feature", pack)
-        self.assertIn("This pack is not in a signed feature bundle yet", pack)
+        self.assertIn("This pack is not in a signed bundle yet", pack)
         self.assertIn('href="/packs/files/', pack, "the zip download stays")
 
     def test_a_pack_a_feature_carries_gets_no_candidate(self):
@@ -957,7 +986,7 @@ class PackOnly(Fixture):
         self.assertIn(f"--sig {self.sigs / self.SIG} --trust {KEY}", self.log.read_text())
         self.assertEqual(self.page("features/files/" + self.SIG), sig_text())
         self.assertIn("data-add-feature", self.page("packs/test.hello/index.html"))
-        self.assertIn("data-add-feature", self.page("features/test.hello/index.html"))
+        self.assertIn("data-add-feature", self.page("bundles/test.hello/index.html"))
 
     def test_a_signature_by_another_key_stops_the_build(self):
         (self.sigs / self.SIG).write_text(sig_text(OTHER_KEY))
@@ -1084,9 +1113,48 @@ class FeaturesList(unittest.TestCase):
     def test_the_page_says_what_a_feature_is_and_drops_the_rail(self):
         page = (Path(build.__file__).parent / "templates" / "features.html").read_text("utf-8")
         self.assertIn("is what players download and see", page)
-        self.assertIn("A feature is a server module and its pack, installed on a zone together", page)
+        self.assertIn("A bundle is a server module and its pack, signed and installed on a zone together", page)
         self.assertNotIn("How a feature gets listed", page)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BundleWord(unittest.TestCase):
+    """website#206: players and owners read "bundle" for a server module and its pack. "Feature" is left
+    only in machine names the spec owns (features.json, feature.toml, install_feature, [Features]) and in
+    its everyday sense, as on the Download page."""
+
+    WORD = re.compile(r"(?<![\w.\-/=#\[:@$])[Ff]eatures?(?![\w\-/=\]:(])(?!\.\w)")
+    EVERYDAY = ("gets their new features when you join",)
+
+    def test_no_page_text_says_feature(self):
+        for t in ("features.html", "feature.html", "home.html", "wormhole.html", "whats-new.html", "download.html"):
+            text = re.sub(r"<[^>]+>", " ", (build.ROOT / "templates" / t).read_text("utf-8"))
+            for ok in self.EVERYDAY:
+                text = text.replace(ok, "")
+            self.assertIsNone(self.WORD.search(text), f"{t}: {self.WORD.search(text) and text[max(0, self.WORD.search(text).start() - 60):self.WORD.search(text).end() + 20]}")
+
+    def test_no_script_message_says_feature(self):
+        sys.path.insert(0, str(build.ROOT / "tests"))
+        strings = re.compile(r"""(?<![\w$])(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`)""")
+        for js in ("zones.js", "zone-features.js", "zone-owner-features.js", "zone-arenas.js", "add-to-zone.js",
+                   "mode-wizard.js", "zone-owner.js", "foundry.js", "armory.js", "armory-api.js", "arena-controls.js"):
+            src = (build.ROOT / "static" / js).read_text("utf-8")
+            src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+            src = re.sub(r"(^|\s)//[^\n]*", r"\1", src)
+            for m in strings.finditer(src):
+                t = next(g for g in m.groups() if g is not None)
+                while "${" in t:  # a template's ${...} is code, not text
+                    k, depth, j = t.index("${"), 0, t.index("${") + 1
+                    while j < len(t):
+                        depth += {"{": 1, "}": -1}.get(t[j], 0)
+                        if depth == 0:
+                            break
+                        j += 1
+                    t = t[:k] + t[j + 1:]
+                if not (" " in t or t[:1].isupper()) or re.search(r"""["']\s*:""", t):
+                    continue
+                self.assertIsNone(self.WORD.search(t), f"{js}: {t[:120]!r}")
+

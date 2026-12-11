@@ -765,11 +765,11 @@ class Build(unittest.TestCase):
                               ("foundation.control-deck", "Control Deck"))]
         body = build.home_body([], feats)
         step = body.split('id="home-features"', 1)[1].split("</section>", 1)[0]
-        self.assertEqual(re.findall(r'href="/features/([^/]+)/"', step), ["foundation.round-hud", "foundation.arena-board"])
+        self.assertEqual(re.findall(r'href="/bundles/([^/]+)/"', step), ["foundation.round-hud", "foundation.arena-board"])
         for i in build.HOME_FEATURES:
             self.assertIn(build.HOME_FEATURE_LINES[i], step)
         self.assertIn("safe to run", step)
-        self.assertIn('href="/features/">All features', step)
+        self.assertIn('href="/bundles/">All bundles', step)
         self.assertNotIn("<b>summary</b>", body)
         self.assertNotIn('id="home-packs"', body, "no packs: no packs step")
 
@@ -816,6 +816,9 @@ class Build(unittest.TestCase):
         self.run_build()
         for page in self.out.rglob("*.html"):
             text = page.read_text()
+            if 'http-equiv="refresh"' in text:  # an old address that moved (website#206): no assets at all
+                self.assertNotIn("<script", text, page.name)
+                continue
             self.assertNotRegex(text, r'(?:src|href)="https?://[^"]*\.(?:css|js|woff2?)"', page.name)
             self.assertNotRegex(text, r"<script(?![^>]*\ssrc=)", page.name)  # no inline script
             self.assertNotIn(" style=", text, page.name)  # no inline style (the CSP forbids both)

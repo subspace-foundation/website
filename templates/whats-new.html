@@ -32,10 +32,10 @@
     <p class="wn-lead">Bring your ASSS zone over as it is, then add game modes without rebuilding the server.</p>
     $mode_reel
     <div class="wn-secure">
-      <h3>Signed features: safe to switch on</h3>
-      <p>A feature is a server module and its pack. Here is what its signature means for your zone and your players.</p>
+      <h3>Signed bundles: safe to switch on</h3>
+      <p>A bundle is a server module and its pack, signed together. Here is what its signature means for your zone and your players.</p>
       <ol>
-        <li><b>Only what you trust installs.</b> A feature installs only if a key your zone trusts signed it; a bundle changed after signing is refused.</li>
+        <li><b>Only what you trust installs.</b> A bundle installs only if a key your zone trusts signed it, and one changed after signing is refused.</li>
         <li><b>Modules keep to their limits.</b> The zone holds each module to what it declares it may read, change and pay, and your config can't widen that.</li>
         <li><b>Money can't be bypassed.</b> Money and items live in the server's own ledger: changes are all or nothing, traceable, and survive a crash.</li>
         <li><b>Players are protected too.</b> Their client checks the pack file by file and runs its scripts in a sandbox.</li>
@@ -46,7 +46,7 @@
       <li class="wn-card"><h3>Game modes as Lua modules</h3><p>Capture the flag, Hold the base, Escort, Duel, Base duel, Time Trial and King of the hill, with no server rebuild.</p></li>
       <li class="wn-card"><h3>Matchmaking built in</h3><p>Queues, ready checks, lag-outs, substitutes and ratings.</p></li>
       <li class="wn-card"><h3>Bots with a play style</h3><p>Staff add them from inside the game, in the desktop client or the browser: easy, normal, hard or expert, playing like a human or a machine.</p></li>
-      <li class="wn-card"><h3>Run it from the website</h3><p>Owners get arenas through the zone link, install features and pick HUD layouts without logging in to the server.</p></li>
+      <li class="wn-card"><h3>Run it from the website</h3><p>Owners get arenas through the zone link, install bundles and pick HUD layouts without logging in to the server.</p></li>
       <li class="wn-card"><h3>Admin tools</h3><p>A live admin API and event stream, Prometheus metrics, and a read-only status feed for your zone's site.</p></li>
       <li class="wn-card"><h3>Security for an open client</h3><p>Argon2 password hashes, and anti-cheat that judges behaviour rather than an exe checksum.</p></li>
       <li class="wn-card"><h3>Built for big arenas</h3><p>The target: 500 players in one arena on under 20% of one CPU core.</p></li>
@@ -57,7 +57,7 @@
     <p class="wn-kicker">For creators</p>
     <h2 class="h2" id="creators-h">Make it in your browser</h2>
     <ul class="wn-grid">
-      <li class="wn-card"><h3>Creator tools</h3><p>Map editor, game mode wizard, ship set and graphics generator, packs and scripts, the Armory for your files and the Foundry for sharing them.</p><p><a class="arrow-link" href="/create/">Create <span aria-hidden="true">→</span></a></p></li>
+      <li class="wn-card"><h3>Creator tools</h3><p>Map editor, game mode wizard, packs and scripts, the Armory for your files and the Foundry for sharing them. A ship set generator and a tileset generator are on the way.</p><p><a class="arrow-link" href="/create/">Create <span aria-hidden="true">→</span></a></p></li>
       <li class="wn-card"><h3>Pack tools</h3><p>Templates, editor completion, a checker, an offline runner that prints what a pack draws, and a local test zone.</p><p><a class="arrow-link" href="/docs/">Docs <span aria-hidden="true">→</span></a></p></li>
     </ul>
   </section>

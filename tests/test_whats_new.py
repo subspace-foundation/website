@@ -43,7 +43,7 @@ class WhatsNew(unittest.TestCase):
                 "One client for everything", "New screens, not just maps", "can't carry sounds", "Modern graphics",
                 "Smoother play", "Packs download once, and run sandboxed", "The same pack, each zone's way",
                 "Your own packs", "In today's packs",
-                "Your ASSS zone moves over", "Game modes as Lua modules", "Signed features: safe to switch on",
+                "Your ASSS zone moves over", "Game modes as Lua modules", "Signed bundles: safe to switch on",
                 "Only what you trust installs", "Modules keep to their limits", "Money can't be bypassed",
                 "Players are protected too", "Matchmaking built in", "Bots with a play style",
                 "Run it from the website", "Admin tools", "Security for an open client", "Built for big arenas",

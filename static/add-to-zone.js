@@ -40,17 +40,17 @@ export function zoneChoice(z, cat, id) {
   const out = (kind, text, extra = {}) => ({ kind, text, reasons: [], href: "", action: "", ...extra });
   if (!z.online) return out("offline", "Offline. The zone reconnects to the site on its own; try again later.");
   if (hasFeatureOps(z) === false) {
-    return out("old", "Its server is too old for features. Update the zone's server to a version that installs features, then try again.");
+    return out("old", "Its server is too old for bundles. Update the zone's server to a version that installs bundles, then try again.");
   }
   if (hasScope(z) === false) {
-    return out("scope", "The zone's operator needs to allow features on its link first.");
+    return out("scope", "The zone's operator needs to allow bundles on its link first.");
   }
   if (!bound(z)) return out("unbound", "You have no player bound here. Bind one on My zones first.", { href: ZONES_PATH, action: "My zones" });
   if (!cat) return out("error", "The zone was not asked.");
   if (!cat.ok || !cat.data) return out("error", zoneMessage(cat));
   const d = cat.data;
   if (d.installed_known === false) {
-    return out("denied", "The zone's staff haven't given you the right to add features.");
+    return out("denied", "The zone's staff haven't given you the right to add bundles.");
   }
   if (d.blocked) {
     return out("blocked", "The zone is blocked: a change could not be undone. Its operator has to repair it on the server first.");
@@ -88,11 +88,11 @@ export function arenaChoice(zid, rec, content, policy, entry, id) {
   if (have && have.some((f) => f && f.id === id)) {
     return out("added", "Added already.", { href: own({ edit: "features" }), action: `Edit ${name}` });
   }
-  if (!ownerList(policy).has(id)) return out("unlisted", "Not on this zone's list of features arena owners may add.");
+  if (!ownerList(policy).has(id)) return out("unlisted", "Not on this zone's list of bundles arena owners may add.");
   if (entry && !ownerOf(entry, entry.version)) return out("staff", "Only the zone's staff add this one.");
   const max = featuresMax(policy);
   if (have && have.length >= max) {
-    return out("full", `The arena is full: it has ${have.length} of the ${max} features the zone allows in one arena.`);
+    return out("full", `The arena is full: it has ${have.length} of the ${max} bundles the zone allows in one arena.`);
   }
   return out("ready", have ? "Ready." : "Ready. The zone checks when you add it.", { href: own({ add: id }), action: "Add" });
 }
