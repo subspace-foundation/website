@@ -21,6 +21,9 @@ ZONES_JS = build.ROOT / "static" / "zones.js"
 FEATURES_JS = build.ROOT / "static" / "zone-features.js"
 ARENAS_JS = build.ROOT / "static" / "zone-arenas.js"
 OWNER_JS = build.ROOT / "static" / "zone-owner.js"
+# The owner editors' map, level-file and pack parts, which zone-owner.js and My arenas both show.
+OWNER_PARTS_JS = (build.ROOT / "static" / "arena-map.js", build.ROOT / "static" / "arena-look.js")
+MY_ARENAS_JS = build.ROOT / "static" / "my-arenas.js"
 UPLOADS_JS = build.ROOT / "static" / "uploads.js"
 BOTS_JS = build.ROOT / "static" / "zone-bots.js"
 OWNER_FEATURES_JS = build.ROOT / "static" / "zone-owner-features.js"
@@ -128,13 +131,13 @@ class ZonesPage(unittest.TestCase):
         self.assertTrue((self.out / "static/zone-arenas.js").is_file())
 
     def test_the_owner_editors_ask_only_the_owner_writes_and_upload_through_uploads_js(self):
-        js = OWNER_JS.read_text()
+        js = "\n".join(p.read_text() for p in (OWNER_JS, *OWNER_PARTS_JS))
         self.assertNotRegex(js, r'[`"]/api/', "it asks through zones.js, and uploads through uploads.js")
         # Every op name it holds: those it asks for, and those it hands to sendFile.
         asked = set(re.findall(r'"((?:[a-z]+_)?arena_[a-z_]+)"', js))
         self.assertEqual(asked, OWNER_OPS)
-        self.assertTrue((self.out / "static/zone-owner.js").is_file())
-        self.assertTrue((self.out / "static/uploads.js").is_file())
+        for f in ("zone-owner.js", "arena-map.js", "arena-look.js", "uploads.js"):
+            self.assertTrue((self.out / "static" / f).is_file(), f)
 
     def test_the_owner_features_ask_only_their_ops_and_read_only_the_catalogue(self):
         js = OWNER_FEATURES_JS.read_text()
@@ -182,12 +185,12 @@ class ZonesPage(unittest.TestCase):
         self.assertEqual(used, {"/api/me/uploads"})
 
     def test_zone_text_is_never_markup(self):
-        for js in (ZONES_JS, FEATURES_JS, ARENAS_JS, OWNER_JS, UPLOADS_JS, BOTS_JS, OWNER_FEATURES_JS, MAP_PLACE_JS):
+        for js in (ZONES_JS, FEATURES_JS, ARENAS_JS, OWNER_JS, *OWNER_PARTS_JS, MY_ARENAS_JS, UPLOADS_JS, BOTS_JS, OWNER_FEATURES_JS, MAP_PLACE_JS):
             self.assertNotRegex(js.read_text(), r"innerHTML|outerHTML|insertAdjacentHTML|document\.write", js.name)
 
     def test_copy_is_plain(self):
         self.assertNotIn("!", re.sub(r"<[^>]+>", " ", self.text).replace("<!doctype", ""))
-        for path in (ZONES_JS, FEATURES_JS, ARENAS_JS, OWNER_JS, UPLOADS_JS, BOTS_JS, OWNER_FEATURES_JS, MAP_PLACE_JS):
+        for path in (ZONES_JS, FEATURES_JS, ARENAS_JS, OWNER_JS, *OWNER_PARTS_JS, MY_ARENAS_JS, UPLOADS_JS, BOTS_JS, OWNER_FEATURES_JS, MAP_PLACE_JS):
             js = path.read_text()
             for s in re.findall(r'"([A-Z][^"]{12,})"', js) + re.findall(r"`([A-Z][^`]{12,})`", js):
                 self.assertNotIn("!", s, s)
