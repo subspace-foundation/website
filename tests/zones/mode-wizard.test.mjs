@@ -311,6 +311,23 @@ test("the summary says each setting in words, the mode's own values as such", ()
   ]);
 });
 
+test("where the mode's own help says the last route point ends the round, Review names it", () => {
+  const help = "The route points that are checkpoints, counted from 0. The last route point is always one: it ends the round, listed or not.";
+  const END = { ...ESCORT, settings: ESCORT.settings.map((x) => (x.key === "Checkpoints" ? { ...x, help } : x)) };
+  const steps = modeSteps(ownerFields(END, "0.2.0").fields);
+  const line = (texts) => modeSummary(END, steps, { AttackerSpawns: "North Base", ...texts }).parts.at(-1).lines[1];
+  const route = "10, 10; 20, 10; 20, 30";
+  assert.equal(line({ Route: route, Checkpoints: "1" }), "Checkpoints: point 2 of the path, and point 3, where the round ends");
+  assert.equal(line({ Route: route, Checkpoints: "0, 1" }), "Checkpoints: points 1, 2 of the path, and point 3, where the round ends");
+  assert.equal(line({ Route: route, Checkpoints: "1, 2" }), "Checkpoints: points 2, 3 of the path", "the last point listed: not named twice");
+  assert.equal(line({ Route: route }), "Checkpoints: only point 3, where the round ends");
+  assert.equal(line({ Checkpoints: "1" }), "Checkpoints: point 2 of the path", "no route yet: no last point to name");
+  assert.equal(line({}), "Checkpoints: not set");
+  // Escort's fixture without that help: the plain line, as in the summary above.
+  const plain = modeSteps(ownerFields(ESCORT, "0.2.0").fields);
+  assert.equal(modeSummary(ESCORT, plain, { Route: route, Checkpoints: "1" }).parts.at(-1).lines[1], "Checkpoints: point 2 of the path");
+});
+
 /* ------------------------------------------------------------ the wizard, step by step */
 
 test("Capture the flag, one step at a time: teams, rules, the map checked, a summary, then installed", async () => {

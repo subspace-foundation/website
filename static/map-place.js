@@ -167,10 +167,30 @@ export function stopsProblem(s, text, path) {
   return "";
 }
 
-/** Stops in words, numbered from 1: "points 2, 3 of the path". `v` the stored list (from 0). */
-export function stopsWords(v) {
-  if (!Array.isArray(v) || !v.length) return "none";
-  return `${v.length === 1 ? "point" : "points"} ${v.map((i) => i + 1).join(", ")} of the path`;
+/** Whether a stops setting's mode ends the round at the last point of its path, listed or not, as
+    its own help says (Escort's: "The last route point is always one: it ends the round"). The zone
+    link has no flag for it, so the site says it only where the mode does. */
+export function endsAtLastPoint(s) {
+  return Boolean(s && s.type === "stops" && typeof s.help === "string" &&
+    /\blast (?:route |path )?point\b[^.]*\b(?:always|ends?)\b/i.test(s.help));
+}
+
+/** The number of the point where the round ends, from 1, for a stops setting whose mode ends it
+    at the path's last point (endsAtLastPoint) and whose path is in `values`; else 0. */
+export function lastPointOf(s, values) {
+  const path = endsAtLastPoint(s) && values ? values[s.path] : null;
+  return Array.isArray(path) ? path.length : 0;
+}
+
+/** Stops in words, numbered from 1: "points 2, 3 of the path". `v` the stored list (from 0).
+    `last` (from lastPointOf), when not 0 and not listed, is named after them as where the round
+    ends. */
+export function stopsWords(v, { last = 0 } = {}) {
+  const list = Array.isArray(v) ? v : [];
+  const end = `point ${last}, where the round ends`;
+  if (!list.length) return last ? `only ${end}` : "none";
+  const words = `${list.length === 1 ? "point" : "points"} ${list.map((i) => i + 1).join(", ")} of the path`;
+  return last && !list.includes(last - 1) ? `${words}, and ${end}` : words;
 }
 
 /** A `staged_regions` text with a new, empty last stage for the next clicks; unchanged when the

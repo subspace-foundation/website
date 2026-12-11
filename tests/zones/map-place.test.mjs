@@ -10,7 +10,7 @@ import {
   MAP_BOUND, mapHint, clickText, isRectText, parseRect, rectText, rectWords, tileOf, pathLength, lineTiles,
   wallSet, pathWalls, pathWords, regionAt, fromB64, mapOf, readMap, listenForPlacing,
   stagedNames, stagedText, stagedAddRect, stagedNextStage, parseStaged, stagedWords,
-  stopsShown, stopsStored, stopsProblem, stopsWords,
+  stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
 } from "../../static/map-place.js";
 import * as features from "../../static/zone-features.js";
 
@@ -191,4 +191,25 @@ test("stops are shown and typed numbered from 1, and stored from 0", () => {
   assert.equal(stopsWords([1, 2]), "points 2, 3 of the path");
   assert.equal(stopsWords([0]), "point 1 of the path");
   assert.equal(stopsWords([]), "none");
+});
+
+test("the last route point as where the round ends: only where the mode's help says so", () => {
+  const stops = (help) => ({ type: "stops", path: "Route", ...(help === undefined ? {} : { help }) });
+  for (const h of ["The last route point is always one: it ends the round, listed or not.",
+    "The last point always ends the round.", "The round ends at the last path point, which always counts."]) {
+    assert.equal(endsAtLastPoint(stops(h)), true, h);
+  }
+  for (const h of [undefined, "", "Checkpoints along the route.", "The last stage of spawns is used to the end.", "At the last checkpoint the defenders win."]) {
+    assert.equal(endsAtLastPoint(stops(h)), false, String(h));
+  }
+  assert.equal(endsAtLastPoint({ type: "path", help: "The last point always ends the round." }), false, "stops only");
+  const s = stops("The last route point is always one: it ends the round.");
+  const values = { Route: [[1, 1], [2, 2], [3, 3], [4, 4]] };
+  assert.equal(lastPointOf(s, values), 4);
+  assert.equal(lastPointOf(s, {}), 0, "no path read");
+  assert.equal(lastPointOf(stops("Checkpoints."), values), 0, "the mode doesn't say so");
+  assert.equal(stopsWords([1, 2], { last: 4 }), "points 2, 3 of the path, and point 4, where the round ends");
+  assert.equal(stopsWords([1, 3], { last: 4 }), "points 2, 4 of the path", "listed: not named twice");
+  assert.equal(stopsWords([], { last: 4 }), "only point 4, where the round ends");
+  assert.equal(stopsWords([1, 2]), "points 2, 3 of the path");
 });
