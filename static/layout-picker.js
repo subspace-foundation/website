@@ -69,30 +69,20 @@ export const layoutName = (opts, id) => (opts.layouts.find((l) => l.id === id) |
 
 let seq = 0;
 
-/** Appends the HUD layout box for feature `f` to `into`. `ctx`: { el, button, say, opts (from
-    layoutOptions), label (the feature's name), save(settings) → the op's answer, refused(r) →
-    words, onSaved(feature) }. Returns the box. */
-export function showLayoutPicker(into, f, ctx) {
-  const { el, button, say, opts, label } = ctx;
+/** The cards, a radio group of `opts.layouts` labelled by `labelId`, `checkedId` checked. Returns
+    { group, cards: [{ l, r (the radio), tags (its tag box) }], picked() → the checked id }. */
+export function layoutCards(el, opts, checkedId, labelId) {
   const n = ++seq;
-  let now = layoutNow(f.settings, opts);
-  const box = el("section", "hl");
-  box.dataset.layoutsOf = f.id;
-  const title = el("h6", "hl-title", "HUD layout");
-  title.id = `hl-t-${n}`;
-  box.setAttribute("aria-labelledby", title.id);
-  box.append(title, el("p", "hl-lead",
-    `How ${label} looks on screen for players with the Foundation client. Each layout is made and checked by the mode's authors.`));
   const group = el("div", "hl-grid");
   group.setAttribute("role", "radiogroup");
-  group.setAttribute("aria-labelledby", title.id);
+  group.setAttribute("aria-labelledby", labelId);
   const cards = opts.layouts.map((l) => {
     const r = el("input");
     r.type = "radio";
     r.name = `hl-${n}`;
     r.value = l.id;
     r.id = `hl-${n}-${l.id}`;
-    r.checked = l.id === now.id;
+    r.checked = l.id === checkedId;
     const card = el("label", "hl-card");
     card.setAttribute("for", r.id);
     card.append(r);
@@ -118,6 +108,41 @@ export function showLayoutPicker(into, f, ctx) {
     group.append(card);
     return { l, r, tags };
   });
+  const picked = () => (cards.find((c) => c.r.checked) || {}).l?.id || checkedId;
+  return { group, cards, picked };
+}
+
+/** The mode wizard's HUD step (website#166): the cards as one of the wizard's forms, `now` its
+    starting texts. { form, read() → { typed: { layout: id }, bad: "" }, inputOf() → null }. A layout
+    `now` names that the owner may not pick here starts at the default. */
+export function layoutForm(el, opts, now, label) {
+  const own = layoutNow(now, opts).id;
+  const start = opts.layouts.some((l) => l.id === own) ? own : opts.defaultId;
+  const form = el("div", "hl hl-step");
+  const title = el("p", "hl-title", "HUD layout");
+  title.id = `hl-w-${++seq}`;
+  const { group, cards, picked } = layoutCards(el, opts, opts.layouts.some((l) => l.id === start) ? start : opts.layouts[0].id, title.id);
+  for (const c of cards) if (c.l.id === opts.defaultId) c.tags.append(el("span", "hl-tag", "Default"));
+  form.append(title, el("p", "hl-lead",
+    `How ${label} looks on screen for players with the Foundation client. Each layout is made and checked by the mode's authors; you can change it later.`), group);
+  return { form, read: () => ({ typed: { [opts.key]: picked() }, bad: "" }), inputOf: () => null };
+}
+
+/** Appends the HUD layout box for feature `f` to `into`. `ctx`: { el, button, say, opts (from
+    layoutOptions), label (the feature's name), save(settings) → the op's answer, refused(r) →
+    words, onSaved(feature) }. Returns the box. */
+export function showLayoutPicker(into, f, ctx) {
+  const { el, button, say, opts, label } = ctx;
+  const n = ++seq;
+  let now = layoutNow(f.settings, opts);
+  const box = el("section", "hl");
+  box.dataset.layoutsOf = f.id;
+  const title = el("h6", "hl-title", "HUD layout");
+  title.id = `hl-t-${n}`;
+  box.setAttribute("aria-labelledby", title.id);
+  box.append(title, el("p", "hl-lead",
+    `How ${label} looks on screen for players with the Foundation client. Each layout is made and checked by the mode's authors.`));
+  const { group, cards, picked } = layoutCards(el, opts, now.id, title.id);
   const foot = el("div", "hl-foot");
   const use = button("Use", "btn btn-primary btn-sm");
   const pending = el("span", "hl-pending");
@@ -127,7 +152,6 @@ export function showLayoutPicker(into, f, ctx) {
   box.append(group, foot, msg, el("p", "hl-note",
     "Players in the arena see the change straight away, without leaving it. Players on a classic client get the game's arena messages instead."));
 
-  const picked = () => (cards.find((c) => c.r.checked) || {}).l?.id || now.id;
   function render() {
     for (const c of cards) {
       c.tags.replaceChildren();
