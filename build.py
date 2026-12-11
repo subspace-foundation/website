@@ -1785,17 +1785,19 @@ def demo_attrs(p: Pack) -> str:
 # follows it. The notes between them tell what packs are and why they matter. The voice menu, then the
 # kill streak, as #137 had them; then Name Effects with its different effects (website#176).
 HOME_SHOWCASE = [
-    ("foundation.voice-menu", "Zones add new screens, menus and sounds",
-     "Packs can draw on screen, play sounds and react to the game. A Continuum zone's level files bring maps and "
-     "pictures, but they can't carry a sound or add a menu. Here a zone adds whatever its game needs, like the "
-     "voice menu shown: press a key, pick a line, and your team hears it in the zone's own voices."),
-    ("example.kill-streak", "One pack, in every zone that offers it",
-     "The same pack works in any zone that offers it, and each zone can set it up its own way. It downloads once "
-     "and stays: your client checks it against its hash, keeps it, and runs its scripts in a sandbox, so a version "
-     "you already have isn't fetched again. Shown here, a kill streak banner."),
-    ("foundation.name-fx", "Make a name stand out",
-     "Flames, frost, lightning, smoke, sparkles or stars in orbit, worn on a player's name for the whole arena "
-     "to see. The zone decides who wears which: everyone, its staff, a squad, or players who earned one."),
+    ("foundation.voice-menu", "New screens, menus and sounds, from the zone",
+     "Zones add HUDs, menus, windows, sounds and music that react to the game. A Continuum zone's level files "
+     "bring maps and pictures, but they can't carry a sound or add a menu. The zone stays in charge: its server "
+     "checks every request, so a voice menu like this one can't flood the team."),
+    ("example.kill-streak", "One pack for every zone, and smoother play",
+     "The same pack works in any zone that offers it, set up each zone's way. It downloads once and stays, "
+     "checked against its hash, with its scripts in a sandbox that can't touch your computer. Underneath, faster "
+     "position updates and compression make ships move more smoothly."),
+    ("foundation.name-fx", "Modern graphics, on any computer",
+     "Glow, animation, lighting, and world markers that stay on a point or follow a ship, while classic zones "
+     "still look classic. One client is built for Mac, Windows and Linux and plays in the browser today, with the "
+     "classic graphics and sounds included, so you don't need Continuum installed. And a zone installs a feature "
+     "only if a key it trusts signed it."),
 ]
 # What the game is built on, for Continuum players (website#200). Only what is true today: not every
 # ASSS module is ported, Continuum's encryption isn't in it, and only the browser client uses QUIC.
@@ -1941,7 +1943,7 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
     packs_sec = f"""
 <section class="section wrap home-step" aria-labelledby="home-packs">
   <div class="section-head"><h2 class="h2 home-h" id="home-packs">The zone sends the game.</h2></div>
-  <p class="home-lead">Packs bring a zone's own sounds, HUDs and art to every player who joins.</p>
+  <p class="home-lead">What a zone can do here that it can't in Continuum, and what players get with it.</p>
   <ul class="hs-list">{"".join(shows)}</ul>
   <p class="home-more"><a class="arrow-link" href="/packs/">All {n} <span aria-hidden="true">→</span></a></p>
 </section>""" if shows else ""
