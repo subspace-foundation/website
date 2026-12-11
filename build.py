@@ -2529,6 +2529,8 @@ ACCOUNT_PAGES = (
     ("sign-in/pass", "pass.html", "Fly with your account"),
     ("settings", "settings.html", "Account"),
     ("zones", "zones.html", "My zones"),
+    # Every arena the pilot may change, in all their zones, and one page per arena (static/my-arenas.js).
+    ("my-arenas", "my-arenas.html", "My arenas"),
     # The pilot's own collection: game modes kept on the site (site-service docs/api.md "Armory").
     ("armory", "armory.html", "My Armory"),
     # Public (no sign-in): the arena directory of every linked zone, from /api/arenas, and with
@@ -2585,7 +2587,7 @@ def render(template: str, title: str, active: str, body: str, home: bool = False
         cur = ' aria-current="page"' if active == href or (href != "/" and active.startswith(href)) else ""
         nav.append(f'<a href="{href}"{cur}>{label}</a>')
     nav.append(f'<a class="gh" href="{ORG}">GitHub</a>')
-    on_acct = active.startswith(("/sign-in/", "/sign-up/", "/settings/", "/zones/", "/armory/")) and active != WORMHOLE_PAGE
+    on_acct = active.startswith(("/sign-in/", "/sign-up/", "/settings/", "/zones/", "/my-arenas/", "/armory/")) and active != WORMHOLE_PAGE
     cur = ' aria-current="page"' if on_acct else ""
     nav.append(f'<a class="btn btn-secondary btn-sm acct-key" href="/sign-in/"{cur}>Sign in</a>')
     page = Template((ROOT / "templates" / template).read_text("utf-8")).substitute(body=body, org=ORG, **extra)

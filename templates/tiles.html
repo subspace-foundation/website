@@ -99,11 +99,12 @@
         <p class="hint" id="mapnote"></p>
       </div>
       <div class="view" id="v-sheet" role="tabpanel" aria-labelledby="tab-sheet" hidden>
+        <div class="mapopts"><label><input type="checkbox" id="key"> Show the key: every slot named, every band framed</label></div>
         <div class="viewport"><canvas id="sheet" class="px" width="608" height="320" tabindex="0" aria-label="The tileset: point at a tile, or use the arrow keys, to see what it is"></canvas></div>
         <p class="tip" id="tip" aria-live="polite">Point at a tile to see what it is.</p>
         <ul class="legend">
           <li><i class="k1"></i>Set 1 (columns 1–4)</li><li><i class="k2"></i>Set 2 (5–8)</li><li><i class="k3"></i>Set 3 (9–12)</li><li><i class="k4"></i>Set 4 (13–16)</li>
-          <li><i class="kv"></i>Line crosses and inside details (columns 17–19, row 9)</li><li><i class="ks"></i>Doors, flag, safe zone, goal, fly-over and fly-under (162–190)</li>
+          <li><i class="kv"></i>Each set's cross and inside scuff (row 9), and its damage (columns 17–19)</li><li><i class="ks"></i>Doors, flag, safe zone, goal, fly-over and fly-under (162–190)</li>
         </ul>
       </div>
       <div class="view" id="v-joins" role="tabpanel" aria-labelledby="tab-joins" hidden>
