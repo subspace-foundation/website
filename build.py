@@ -1785,17 +1785,12 @@ def demo_attrs(p: Pack) -> str:
 # follows it. The notes between them tell what packs are and why they matter. The voice menu, then the
 # kill streak, as #137 had them; then Name Effects with its different effects (website#176).
 HOME_SHOWCASE = [
-    ("foundation.voice-menu", "Talk to your team in one key",
-     "Press a key and pick a line: the whole team hears it, in the zone's own voices. The sounds and the menu "
-     "come in a pack: a small bundle of sounds, art and scripts that a zone sends to every player as they join. "
-     "Nothing to download, nothing to install."),
-    ("example.kill-streak", "Make a moment of every streak",
-     "Chain kills without dying and a banner pops up with a rising tone. Packs can draw on screen, play sounds and "
-     "react to the game, in any zone that runs them. Each one is checked and pinned by its hash, so every player "
-     "gets exactly the same files, and its scripts run in a sandbox."),
-    ("foundation.name-fx", "Make a name stand out",
-     "Flames, frost, lightning, smoke, sparkles or stars in orbit, worn on a player's name for the whole arena "
-     "to see. The zone decides who wears which: everyone, its staff, a squad, or players who earned one."),
+    ("foundation.voice-menu", "Every zone, its own game",
+     ("Custom HUDs, menus, sounds and lighting", "Skins and name effects", "New and classic game modes")),
+    ("example.kill-streak", "Play anywhere, play faster",
+     ("Play right in your browser", "Faster position updates", "In-game bot management")),
+    ("foundation.name-fx", "Built on solid ground",
+     ("ASSS compatible", "Rust client, core and server", "Signed bundles, sandboxed scripts")),
 ]
 # The two best features and what each does for a zone, in plain words.
 HOME_FEATURES = ["foundation.round-hud", "foundation.arena-board"]
@@ -1814,11 +1809,19 @@ CREATOR_TOOLS = [
      "/static/home/game-modes.png"),
     ("Bots", "Bot management in the game: add, steer and set bots from inside your zone", True, "bots"),
     ("Shipset and graphics generator", "Generates a ship set and its graphics for you, not a pick of pre-made ones",
-     True, "/static/home/ships.png"),
+     False, "/static/home/ships.png"),
     ("Packs and scripts", "Put it together, check it and share it", True, "/static/shots/fireworks.jpg"),
     ("Armory and Foundry", "Where all of this is managed: save to your collection, and browse what other players "
      "share", False, "armory"),
 ]
+# Where each tile goes: its own part of the creator suite (/create/). Tools with no part there yet stay
+# unlinked; the ship generator, still coming, goes to the ship sheets it will build on.
+CREATOR_LINKS = {
+    "Map editor": "/create/map/",
+    "Game mode creator": "/create/#build-arena",
+    "Shipset and graphics generator": "/create/#ships",
+    "Packs and scripts": "/create/#pack",
+}
 # The tile shown across the whole last row: the place the other tools' work is kept.
 CREATOR_WIDE = "Armory and Foundry"
 # Pictures that are screenshots of the site itself, drawn smooth rather than as pixel art: the game
@@ -1862,7 +1865,10 @@ def creator_tiles() -> str:
         art = CREATOR_ART.get(pic) or f'<img{shot} src="{esc(pic)}" alt="" loading="lazy">'
         cls = ("ct" if ready else "ct ct-off") + (" ct-wide" if name == CREATOR_WIDE else "")
         li = ' class="ct-wide-li"' if name == CREATOR_WIDE else ""
-        out.append(f'<li{li}><div class="{cls}"><div class="ct-pic">{art}{badge}</div><b>{esc(name)}</b><small>{esc(line)}</small></div></li>')
+        inner = f'<div class="ct-pic">{art}{badge}</div><b>{esc(name)}</b><small>{esc(line)}</small>'
+        href = CREATOR_LINKS.get(name)
+        tile = (f'<a class="{cls} ct-link" href="{esc(href)}">{inner}</a>' if href else f'<div class="{cls}">{inner}</div>')
+        out.append(f'<li{li}>{tile}</li>')
     return f'<ul class="ct-grid">{"".join(out)}</ul>'
 
 
@@ -1918,7 +1924,7 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
         if not p:
             continue
         shows.append(f'<li class="hs">{home_stage(p, sound=(i == "foundation.voice-menu"))}'
-                     f'<div class="hs-body"><h3 class="h3">{esc(head)}</h3><p>{esc(note)}</p>'
+                     f'<div class="hs-body"><h3 class="h3">{esc(head)}</h3><ul class="hs-points">{"".join(f"<li>{esc(x)}</li>" for x in note)}</ul>'
                      f'<a class="arrow-link" href="{esc(pack_url(p))}">{esc(p.name)} <span aria-hidden="true">→</span></a></div></li>')
     feats = {f.feature_id: f for f in features or []}
     feat_cards = []
@@ -1932,7 +1938,6 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
     packs_sec = f"""
 <section class="section wrap home-step" aria-labelledby="home-packs">
   <div class="section-head"><h2 class="h2 home-h" id="home-packs">The zone sends the game.</h2></div>
-  <p class="home-lead">Packs bring a zone's own sounds, HUDs and art to every player who joins.</p>
   <ul class="hs-list">{"".join(shows)}</ul>
   <p class="home-more"><a class="arrow-link" href="/packs/">All {n} <span aria-hidden="true">→</span></a></p>
 </section>""" if shows else ""
@@ -1947,9 +1952,10 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
     return f"""{packs_sec}{feats_sec}
 <section class="section wrap home-step home-create" id="create" aria-labelledby="home-create">
   <div class="section-head"><h2 class="h2 home-h" id="home-create"><a class="home-h-link" href="/create/">Creator suite</a> for anything for your arena or zone</h2></div>
-  <p class="home-lead">Update everything right from your browser.</p>
+  <p class="home-lead">Some tools are ready today; more are on the way.</p>
   {creator_tiles()}
 </section>"""
+
 
 
 def packs_body(packs: list[Pack], sources: list[dict]) -> str:
@@ -2376,6 +2382,58 @@ def download_page(releases: dict[str, Release]) -> dict[str, str]:
 # What's new (website#201): the page for Continuum players, "Beyond Continuum".
 WHATS_NEW_PAGE = "/whats-new/"
 WHATS_NEW_TITLE = "Beyond Continuum"
+# Its Modern graphics reel (website#202): pack clips the site already has, each played from its start to its
+# end second: (chapter name, clip in static/shots/, start, end).
+GRAPHICS_REEL = [
+    ("Fireworks", "fireworks", 2, 7),
+    ("Name effects", "name-fx", 0, 5),
+    ("Round HUD", "round-hud", 3, 8),
+    ("Arena Board", "arena-board", 0, 5),
+    ("Control Deck", "control-deck", 2, 7),
+]
+# Its game-mode strip: (clip name, mode, line). The maintainer records each clip to the spec in website#202:
+# static/shots/modes/<name>.mp4 and .jpg. Until a clip is there, the tile shows the mode's picture.
+MODE_REEL = [
+    ("ctf", "Capture the flag", "Carry their flag home while yours stays put."),
+    ("hold-base", "Hold the base", "A second counts only while your team holds it alone."),
+    ("escort", "Escort", "Bring the beacon through the checkpoints."),
+    ("duel", "Duel", "Rated one on one, through matchmaking."),
+    ("base-duel", "Base duel", "Reach their base, or wipe them out."),
+    ("time-trial", "Time Trial", "Race your best lap, and its ghost."),
+    ("king-of-the-hill", "King of the hill", "Hold the hill to the end."),
+]
+MODE_PICTURE_FILES = {"ctf", "hold-base", "escort", "duel"}  # static/modes/<name>.svg; others get mode.svg
+
+
+def graphics_reel() -> str:
+    first = GRAPHICS_REEL[0][1]
+    chaps = "".join(
+        f'<li><button type="button" data-src="/static/shots/{clip}.mp4" data-start="{a}" data-end="{b}" '
+        f'data-poster="/static/shots/{clip}.jpg"><span class="bar" aria-hidden="true"></span>{esc(name)}</button></li>'
+        for name, clip, a, b in GRAPHICS_REEL)
+    return (f'<div class="reel" data-reel role="region" aria-label="Modern graphics, a few examples">\n'
+            f'      <div class="reel-stage"><video muted playsinline disablepictureinpicture preload="none" '
+            f'poster="/static/shots/{first}.jpg" width="960" height="540" aria-label="Recorded in game: a few pack '
+            f'graphics, one after another"></video><span class="reel-cap">{esc(GRAPHICS_REEL[0][0])}</span></div>\n'
+            f'      <ol class="reel-chaps">{chaps}</ol>\n    </div>')
+
+
+def mode_reel(shots: Path | None = None) -> str:
+    shots = shots or ROOT / "static" / "shots" / "modes"
+    tiles = []
+    for name, mode, line in MODE_REEL:
+        if (shots / f"{name}.mp4").is_file() and (shots / f"{name}.jpg").is_file():
+            clip = (f'<video muted loop playsinline disablepictureinpicture preload="none" width="960" height="540" '
+                    f'poster="/static/shots/modes/{name}.jpg" aria-label="Recorded in game: {esc(mode)}">'
+                    f'<source src="/static/shots/modes/{name}.mp4" type="video/mp4"></video>')
+        else:
+            pic = name if name in MODE_PICTURE_FILES else "mode"
+            clip = f'<img src="/static/modes/{pic}.svg" width="160" height="90" alt=""><span>CLIP COMING</span>'
+        tiles.append(f'<figure><div class="clip">{clip}</div><figcaption><b>{esc(mode)}</b>{esc(line)}</figcaption></figure>')
+    return ('<div class="strip" data-strip role="region" tabindex="0" aria-label="Game modes, a few seconds of each">\n'
+            + "\n".join(f"      {t}" for t in tiles) + "\n    </div>")
+
+
 NAV = ((WHATS_NEW_PAGE, "What's new"), ("/packs/", "Packs"), ("/features/", "Features"), ("/create/", "Create"), ("/foundry/", "Foundry"),
        ("/docs/", "Docs"), ("/download/", "Download"))
 # The Foundry (/foundry/): game modes accounts share from their Armory, for anyone to browse. Its
@@ -2619,7 +2677,7 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     (out / WHATS_NEW_PAGE.strip("/")).mkdir(parents=True, exist_ok=True)
     (out / WHATS_NEW_PAGE.strip("/") / "index.html").write_text(
         render("whats-new.html", f"{WHATS_NEW_TITLE} · Foundation", WHATS_NEW_PAGE, "",
-               page_title=esc(WHATS_NEW_TITLE)), "utf-8")
+               page_title=esc(WHATS_NEW_TITLE), graphics_reel=graphics_reel(), mode_reel=mode_reel()), "utf-8")
     for p, z in found:
         shutil.copyfile(z, out / "packs" / "files" / p.download)
         with zipfile.ZipFile(z) as zf:  # every file was hash-checked with the rest of the pack

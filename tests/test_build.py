@@ -625,7 +625,8 @@ class Build(unittest.TestCase):
         at = [home.index(x) for x in order]
         self.assertEqual(at, sorted(at), "in the order the maintainer asked for")
         self.assertIn('<a class="home-h-link" href="/create/">Creator suite</a> for anything for your arena or zone</h2>', home)
-        self.assertIn("Update everything right from your browser.", home)
+        self.assertIn("Some tools are ready today; more are on the way.", home)
+        self.assertNotIn("Update everything", home, "the suite isn't finished")
         # the packs: Voice Menu, then Kill Streak, as #137 had them, then Name Effects (website#176),
         # each with its note; the sound key on Voice Menu only; nothing cycles
         step = home.split('id="home-packs"', 1)[1].split("</section>", 1)[0]
@@ -636,11 +637,24 @@ class Build(unittest.TestCase):
         self.assertIn('class="sound-key hc-sound" aria-pressed="false"', shows[0])
         self.assertEqual(step.count("sound-key"), 1, "only Voice Menu has the sound key")
         self.assertIn('data-demo="killstreak"', shows[1])
-        self.assertIn("a small bundle of sounds, art and scripts", shows[0], "the notes say what packs are")
-        self.assertIn("pinned by its hash", shows[1])
-        self.assertIn('<h3 class="h3">Make a name stand out</h3>', shows[2])
-        for effect in ("Flames", "frost", "lightning", "smoke", "sparkles", "orbit"):
-            self.assertIn(effect, shows[2])
+        # website#200: each card is a short headline naming a big feature and two or three big features under
+        # it, built to be scanned; the home page says only what we do, never what Continuum can't
+        for show, head, points in zip(shows, ("Every zone, its own game", "Play anywhere, play faster",
+                                              "Built on solid ground"),
+                                      ("skins and name effects", "faster position updates", "asss compatible")):
+            self.assertIn(f'<h3 class="h3">{head}</h3>', show)
+            items = re.findall(r"<li>(.*?)</li>", show.split('class="hs-points"')[1].split("</ul>")[0])
+            self.assertIn(len(items), (2, 3))
+            self.assertTrue(all(len(x) <= 45 for x in items), items)
+            self.assertIn(points, " ".join(items).lower())
+        self.assertNotIn("Continuum", "".join(shows))
+        self.assertNotIn("home-lead", step.split('class="hs"')[0])
+        for pack_head in ("Talk to your team in one key", "Make a moment of every streak", "Make a name stand out"):
+            self.assertNotIn(pack_head, step)
+        # the "Rebuilt from scratch" section is gone: card 3 says it, and the footer links the repos
+        self.assertNotIn('id="home-built"', home)
+        for repo in ("oss-server", "oss-client"):
+            self.assertIn(f'href="{build.ORG}/{repo}"', home.split('class="site-footer"')[1])
         clip = re.search(r"<video [^>]*>.*?</video>", shows[2]).group(0)
         self.assertIn('class="hs-clip"', clip)
         self.assertEqual(re.findall(r'<source src="([^"]+)" type="([^"]+)">', clip),
@@ -679,13 +693,21 @@ class Build(unittest.TestCase):
         self.assertIn("save to your collection", lines["Armory and Foundry"])
         self.assertIn("other players share", lines["Armory and Foundry"])
         coming = [n for n, _l, r, _p in build.CREATOR_TOOLS if not r]
-        self.assertEqual(coming, ["Tileset", "Armory and Foundry"])
-        self.assertEqual(grid.count("ct-ready"), 5)
-        self.assertEqual(grid.count("ct-soon"), 2)
+        # the ship tool turns a picture into frames; generating a set is still to come
+        self.assertEqual(coming, ["Tileset", "Shipset and graphics generator", "Armory and Foundry"])
+        self.assertEqual(grid.count("ct-ready"), 4)
+        self.assertEqual(grid.count("ct-soon"), 3)
         # seven tiles, three across: Armory and Foundry, where the rest is kept, takes the last row
         self.assertEqual(grid.count('class="ct-wide-li"'), 1)
         self.assertRegex(grid, r'<li class="ct-wide-li"><div class="ct ct-off ct-wide">.*<b>Armory and Foundry</b>')
-        self.assertNotIn("<a ", grid, "the tiles aren't links; the heading is")
+        # each tile with a part of the creator suite links to it; the rest stay plain
+        links = dict((n, h) for h, n in re.findall(r'<a class="ct[^"]*" href="([^"]+)">.*?<b>([^<]+)</b>', grid))
+        self.assertEqual(links, {"Map editor": "/create/map/", "Game mode creator": "/create/#build-arena",
+                                 "Shipset and graphics generator": "/create/#ships", "Packs and scripts": "/create/#pack"})
+        create = (self.out / "create" / "index.html").read_text()
+        for anchor in ("build-arena", "ships", "pack"):
+            self.assertIn(f'id="{anchor}"', create)
+        self.assertTrue((self.out / "create" / "map" / "index.html").is_file())
         # the game mode creator's picture is a screenshot of the wizard's menu, drawn smooth
         self.assertIn('<img class="ct-shot" src="/static/home/game-modes.png"', grid)
         png = (build.ROOT / "static/home/game-modes.png").read_bytes()
@@ -769,7 +791,8 @@ class Build(unittest.TestCase):
                 + (["/static/download.js"] if page.parent.name == "download" else []) \
                 + (["/static/map/page.js"] if page.parent.name == "map" else []) \
                 + (["/static/create/start.js"] if page.parent.relative_to(self.out).as_posix() == "create/2" else []) \
-                + (["/static/home-clip.js"] if page == self.out / "index.html" else [])
+                + (["/static/home-clip.js"] if page == self.out / "index.html" else []) \
+                + (["/static/reel.js"] if page.parent.name == "whats-new" else [])
             self.assertEqual(srcs, want, page.name)
 
     def test_pack_creator_2_is_built_but_not_linked(self):

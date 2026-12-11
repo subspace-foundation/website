@@ -12,7 +12,8 @@ ROOT = Path(build.__file__).parent
 
 def page() -> str:
     return build.render("whats-new.html", f"{build.WHATS_NEW_TITLE} · Foundation", build.WHATS_NEW_PAGE, "",
-                        page_title=build.esc(build.WHATS_NEW_TITLE))
+                        page_title=build.esc(build.WHATS_NEW_TITLE), graphics_reel=build.graphics_reel(),
+                        mode_reel=build.mode_reel())
 
 
 def text(html: str) -> str:
@@ -65,6 +66,39 @@ class WhatsNew(unittest.TestCase):
         self.assertEqual(html.count("<figure>"), 7, "one tile per game mode")
         for mode in ("ctf", "hold-base", "escort", "duel"):
             self.assertIn(f'src="/static/modes/{mode}.svg"', html)
+
+
+class Reels(unittest.TestCase):
+    """website#202: the Modern graphics reel and the game-mode strip."""
+
+    def test_the_graphics_reel_plays_clips_the_site_has(self):
+        html = build.graphics_reel()
+        self.assertIn("data-reel", html)
+        self.assertEqual(html.count("data-src="), len(build.GRAPHICS_REEL))
+        for name, clip, a, b in build.GRAPHICS_REEL:
+            self.assertTrue((ROOT / "static" / "shots" / f"{clip}.mp4").is_file(), clip)
+            self.assertTrue((ROOT / "static" / "shots" / f"{clip}.jpg").is_file(), clip)
+            self.assertLess(a, b)
+            self.assertIn(f'data-src="/static/shots/{clip}.mp4" data-start="{a}" data-end="{b}"', html)
+        self.assertIn('preload="none"', html)
+        self.assertIn('src="/static/reel.js"', page())
+
+    def test_a_mode_with_no_clip_shows_its_picture_and_a_dropped_in_clip_plays(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            shots = Path(d)
+            html = build.mode_reel(shots)
+            self.assertEqual(html.count("CLIP COMING"), len(build.MODE_REEL))
+            self.assertIn('src="/static/modes/ctf.svg"', html)
+            self.assertIn('src="/static/modes/mode.svg"', html)
+            (shots / "ctf.mp4").write_bytes(b"x")
+            self.assertEqual(build.mode_reel(shots).count("CLIP COMING"), len(build.MODE_REEL), "a clip needs its poster")
+            (shots / "ctf.jpg").write_bytes(b"x")
+            html = build.mode_reel(shots)
+            self.assertEqual(html.count("CLIP COMING"), len(build.MODE_REEL) - 1)
+            self.assertIn('<source src="/static/shots/modes/ctf.mp4" type="video/mp4">', html)
+            self.assertIn('poster="/static/shots/modes/ctf.jpg"', html)
+            self.assertIn("loop", html)
 
 
 if __name__ == "__main__":
