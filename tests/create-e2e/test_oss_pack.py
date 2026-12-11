@@ -43,7 +43,7 @@ class OssPackAcceptsCreatorPacks(unittest.TestCase):
         return subprocess.run([OSS_PACK, "validate", str(path)], capture_output=True, text=True)
 
     def test_every_kind_is_made(self):
-        self.assertEqual(set(self.summary["good"]), {"blank", "script", "sound", "sheet", "everything"})
+        self.assertEqual(set(self.summary["good"]), {"blank", "script", "sound", "sheet", "everything", "lab-ship", "lab-set"})
         self.assertGreaterEqual(len(self.summary["bad"]), 6)
 
     def test_good_packs_pass(self):
@@ -60,6 +60,13 @@ class OssPackAcceptsCreatorPacks(unittest.TestCase):
     def test_sheet_is_read(self):
         res = self.validate(self.out / "good" / "sheet.zip")
         self.assertIn("ship sheet id 7", res.stdout + res.stderr)
+
+    def test_ship_lab_sheets_are_read(self):
+        res = self.validate(self.out / "good" / "lab-ship.zip")
+        self.assertIn("ship sheet id 2", res.stdout + res.stderr)
+        res = self.validate(self.out / "good" / "lab-set.zip")
+        for n in range(1, 9):
+            self.assertIn(f"ship sheet id {n}", res.stdout + res.stderr)
 
     def test_broken_packs_fail_with_the_creators_message(self):
         for name, info in self.summary["bad"].items():
