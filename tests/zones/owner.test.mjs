@@ -240,7 +240,7 @@ test("with owner writes off, the editors are hidden and a note says why", async 
 test("only the kinds the zone allows are shown", async () => {
   const fetch = fakeSite({ writes: ["files"] });
   const box = await openEditors(fetch);
-  assert.deepEqual(box.all().filter((e) => e.className === "ow-part").map((p) => p.children[0]._text), ["Level files"]);
+  assert.deepEqual(box.all().filter((e) => e.className === "ow-part").map((p) => p.children[0]._text), ["Controls", "Level files"]);
   assert.deepEqual(lastOp(fetch, "arena_content").args, { name: "duel-pit" });
 });
 

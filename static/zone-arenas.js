@@ -14,6 +14,7 @@
    with the editors a co-moderator may use and a way to step down. */
 
 import { showOwnerEditors, openOwnerPart, ownerKinds, comodKinds, OFF_NOTE } from "./zone-owner.js";
+import { controlKinds, privacyBadge } from "./arena-controls.js";
 import { zoneHasOwnerFeatures } from "./zone-owner-features.js";
 import { api } from "./account.js";
 import { directoryPath, joinHref } from "./arena-directory.js";
@@ -108,6 +109,26 @@ export function eventWords(e) {
             ? `${removed} stepped down as a co-moderator of ${e.arena}`
             : `${who} removed ${removed} as a co-moderator of ${e.arena}`;
         }
+      }
+      // The arena controls (zone-link 0.16.0). The invite list's names are never in the log.
+      if (e.change && e.change.what === "privacy") {
+        const n = Number.isInteger(e.change.invited) ? e.change.invited : 0;
+        if (e.change.privacy === "invite") return `${who} made ${e.arena} invite only (${n} invited)`;
+        if (e.change.privacy === "hidden") return `${who} hid ${e.arena} from the arena lists`;
+        if (e.change.privacy === "open") return `${who} opened ${e.arena} to everyone`;
+      }
+      if (e.change && e.change.what === "restart") {
+        if (e.change.at === null) return `${who} cancelled the restart of ${e.arena}`;
+        if (Number.isInteger(e.change.at)) return `${who} set a restart of ${e.arena} for ${whenWords(e.change.at)}`;
+      }
+      if (e.change && e.change.what === "restarted") return e.by ? `${e.by} restarted ${e.arena}` : `${e.arena} restarted, as set`;
+      if (e.change && e.change.what === "messages") {
+        const n = Number.isInteger(e.change.timed) ? e.change.timed : 0;
+        const timed = `${n} timed ${n === 1 ? "message" : "messages"}`;
+        if (e.change.greeting && n) return `${who} set the greeting and ${timed} of ${e.arena}`;
+        if (e.change.greeting) return `${who} set the greeting of ${e.arena}, with no timed messages`;
+        if (n) return `${who} set ${timed} for ${e.arena}, with no greeting`;
+        return `${who} cleared the greeting and timed messages of ${e.arena}`;
       }
       return e.by ? `${e.by} changed ${e.arena}` : `${e.arena} changed`;
     default: return `${e.arena} changed`;
@@ -416,6 +437,11 @@ export async function showArenas(z, body, ctx) {
   // Owner features (zone-link 0.5.0): a Features part among the editors.
   const featuresOn = !!(info && info.ok && info.data && zoneHasOwnerFeatures(info.data.ok));
   const maxComods = comodsMax(policy);
+  // Arena controls (zone-link 0.16.0): an editors' part, and a badge on an arena of the owner's
+  // that is hidden or invite only (list_my_arenas doesn't say, so arena_controls is asked, once).
+  const controls = controlKinds(policy);
+  const controlsOn = !!(controls && controls.size);
+  const privacyOf = new Map(); // arena → its privacy, as arena_controls said
   const comodBox = el("div", "ar-comods");
   const comodMsg = status("alert");
   const featBox = el("div", "ar-feats");
@@ -440,7 +466,13 @@ export async function showArenas(z, body, ctx) {
       const added = now.filter((f) => !before.has(f.id));
       if (added.length && !comod && now.length > before.size) await showAdded(arena, added[added.length - 1]);
     };
-    await showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, comod, features: featuresOn, onChanged });
+    // A control changed: the badge, and the log's new event.
+    const onControls = async (c) => {
+      if (!comod && c && typeof c.privacy === "string") { privacyOf.set(arena, c.privacy); markPrivacy(); }
+      const log = await readNewEvents();
+      if (log && log.ok && !left()) renderLog();
+    };
+    await showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, comod, features: featuresOn, onChanged, onControls });
     box.querySelector("h3")?.focus?.();
     return box;
   };
@@ -569,7 +601,9 @@ export async function showArenas(z, body, ctx) {
       const about = el("td", "ar-about");
       if (rec.pitch) about.append(el("span", "ar-pitch", rec.pitch));
       if (rec.reason) about.append(el("span", "ar-reason", `Reason: ${rec.reason}`));
-      r.append(el("td", "ar-arena", rec.name), el("td", "ar-owner", rec.owner), el("td", "", rec.state ? stateWords(rec.state) : "Not known yet"), about);
+      const nameCell = el("td", "ar-arena", rec.name);
+      nameCell.dataset.arena = rec.name;
+      r.append(nameCell, el("td", "ar-owner", rec.owner), el("td", "", rec.state ? stateWords(rec.state) : "Not known yet"), about);
       if (withActions) {
         const cell = el("td", "ar-acts");
         for (const a of withActions(rec)) cell.append(typeof a === "string" ? actionButton(a, rec.name, msg, cell) : a);
@@ -698,7 +732,7 @@ export async function showArenas(z, body, ctx) {
   function renderHelping(list) {
     help.hidden = !list.length;
     if (!list.length) { helpBody.replaceChildren(); return; }
-    const mayEdit = comodKinds(policy).size > 0 || featuresOn;
+    const mayEdit = comodKinds(policy).size > 0 || featuresOn || controlsOn;
     helpBody.replaceChildren(recordRows(list, (rec) => {
       const out = [];
       if (rec.state === "active" && mayEdit) out.push(editLink(rec.name, true));
@@ -769,12 +803,15 @@ export async function showArenas(z, body, ctx) {
       // The owner's editors, for an open arena: hidden, with a note, when the zone allows none.
       const open = list.filter((r) => r.state === "active" && typeof r.name === "string");
       editBar.replaceChildren();
-      if (open.length && !ownerKinds(policy).size && !featuresOn) {
+      if (open.length && !ownerKinds(policy).size && !featuresOn && !controlsOn) {
         editBar.append(el("p", "hint ow-off", OFF_NOTE));
       } else {
         for (const r of open) editBar.append(editLink(r.name));
       }
       openNow = open.map((r) => r.name);
+      await readPrivacy();
+      if (left()) return;
+      markPrivacy();
       await readArenaFeatures();
       if (left()) return;
       renderArenaFeatures();
@@ -819,6 +856,26 @@ export async function showArenas(z, body, ctx) {
       ? recordRows(rest, (rec) => staffActions(rec.state), staffMsg)
       : el("p", "hint", "No owned arenas yet."));
     renderLog();
+  }
+
+  /** Asks each of the owner's open arenas' privacy, where it isn't known yet. */
+  async function readPrivacy() {
+    if (!controls) return;
+    for (const name of openNow) {
+      if (privacyOf.has(name)) continue;
+      const r = await ask(zid, "arena_controls", { name });
+      if (left()) return;
+      privacyOf.set(name, r && r.ok && r.data && r.data.ok ? r.data.ok.privacy : null);
+    }
+  }
+  /** A "hidden" or "invite only" badge by each of the owner's arenas that is. */
+  function markPrivacy() {
+    for (const td of mineBody.querySelectorAll(".ar-arena")) {
+      const words = privacyBadge(privacyOf.get(td.dataset.arena));
+      const old = td.querySelector(".ar-privacy");
+      if (old) old.remove();
+      if (words) td.append(el("span", "badge ar-privacy", words));
+    }
   }
 
   /** Asks for what the owner's open arenas run, where it isn't known yet. */

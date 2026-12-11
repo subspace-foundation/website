@@ -8,11 +8,14 @@
    it. A file is first uploaded to the site (uploads.js), then the zone is asked to fetch it by its
    address and hash. The zone decides each one and checks each file again.
    A co-moderator (zone-link 0.10.0) gets the settings editor only: they upload nothing.
+   Since zone-link 0.16.0 a Controls part sits beside the Settings (arena-controls.js): who may
+   enter, a restart, and the arena's messages, for the owner and, all but who may enter, co-mods.
    Text from a zone (setting names and values, file names) is only ever set as textContent. */
 
 import { upload, listUploads, uploadWords, SITE_MAX } from "./uploads.js";
 import { showOwnerFeatures } from "./zone-owner-features.js";
 import { settingsEditor } from "./owner-settings.js";
+import { showControls, controlKinds } from "./arena-controls.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -122,8 +125,10 @@ export const OFF_NOTE = "This zone's operator has not turned on changes from the
 /* ------------------------------------------------------------ the editors */
 
 /** Fills `box` with the editors for arena `name`. `ctx`: { el, say, ask, zoneMessage, left,
-    policy, fetchImpl, zid, onChanged, comod, features }; with `comod`, those a co-moderator may
-    use; with `features` (the zone has the owner feature ops), the Features part too. */
+    policy, fetchImpl, zid, onChanged, comod, features, onControls }; with `comod`, those a
+    co-moderator may use; with `features` (the zone has the owner feature ops), the Features part
+    too. The Controls part says when the zone allows no controls (or is older than 0.16.0);
+    `onControls(controls)` hears each change there. */
 export async function showOwnerEditors(name, box, ctx) {
   const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid } = ctx;
   const kinds = ctx.comod ? comodKinds(policy) : ownerKinds(policy);
@@ -172,7 +177,8 @@ export async function showOwnerEditors(name, box, ctx) {
   head.id = id("ow-head");
   head.setAttribute("tabindex", "-1");
   box.append(head);
-  if (!kinds.size && !ctx.features) {
+  const controls = controlKinds(policy);
+  if (!kinds.size && !ctx.features && !(controls && controls.size)) {
     box.append(el("p", "hint ow-off", ctx.comod ? COMOD_OFF_NOTE : OFF_NOTE));
     return;
   }
@@ -234,6 +240,22 @@ export async function showOwnerEditors(name, box, ctx) {
       });
     }
     box.append(sec);
+  }
+
+  // --- controls (zone-link 0.16.0): beside the settings. A zone that allows none, or is older,
+  // gets the part with a note saying so.
+  {
+    const sec = part("Controls");
+    box.append(sec);
+    await showControls(sec, name, {
+      el, id, button, status, say, policy, comod: !!ctx.comod, refused, now: ctx.now,
+      ask: async (op, args) => {
+        const r = await ask(zid, op, args);
+        return !r || left() ? null : r;
+      },
+      onChanged: (c) => { if (ctx.onControls) ctx.onControls(c); },
+    });
+    if (left()) return;
   }
 
   // --- map
