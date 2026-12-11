@@ -32,9 +32,9 @@ class SignedFour(unittest.TestCase):
 
     def test_the_three_with_entries_are_features_and_only_newer_versions_are_candidates(self):
         c = conf()
-        self.assertEqual([e["name"] for e in c.get("feature_candidates", [])], ["Escort 0.4.0", "Hold the base 0.2.0"])
+        self.assertEqual([e["name"] for e in c.get("feature_candidates", [])], ["Escort 0.4.0", "Hold the base 0.2.1", "Capture the flag 0.2.2"])
         by_name = {e["name"]: e for e in c["features"]}
-        for name, folder in (("Escort 0.3.0", "features/escort-0.3.0"), ("Capture the flag 0.2.1", "features/ctf"),
+        for name, folder in (("Escort 0.3.0", "features/escort-0.3.0"), ("Capture the flag 0.2.1", "features/ctf-0.2.1"),
                              ("Time Trial", "features/time-trial")):
             build.check_feature_entry(by_name[name])
             self.assertEqual(by_name[name]["folder"], folder)

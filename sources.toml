@@ -164,14 +164,15 @@ folder = "features/hold-base-0.1.0"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "d143741c02b5b98a8e144abde4515a1fe77c2a03", path = "examples/lua/hold-base" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "1b606fdbadd662b2a5c50d76c579eddeda8b2a36", path = "examples/hold-base-hud" }
 
-# Hold the base 0.2.0 (website#167): the Hold Base HUD 1.1.1 with its three layouts as the pack
-# choice `layout` (oss-client#357; 1.1.1 keeps the banner clear of classic's bars, #362), which an
-# arena's owner may pick. The module is 0.2.0, unchanged but for its version (oss-server#255). Not
-# published until signed.
+# Hold the base 0.2.1 (website#167, #188): the Hold Base HUD 1.1.1 with its three layouts as the
+# pack choice `layout` (oss-client#357; 1.1.1 keeps the banner clear of classic's bars, #362),
+# which an arena's owner may pick, and the module 0.2.1, which names that HUD as its own so it
+# draws in an arena that installs the bundle (oss-server#264). 0.2.0 was never signed; a bundle's
+# version is its module's. Not published until signed.
 [[feature_candidates]]
-name = "Hold the base 0.2.0"
+name = "Hold the base 0.2.1"
 folder = "features/hold-base"
-module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "957eea47a986bb6c2df8848852b71ff6f5f0c251", path = "examples/lua/hold-base" }
+module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "455b96432a3b00dbee37131abaea68b80cb2c6b4", path = "examples/lua/hold-base" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "f10305a84d35345d442ba9a036d98a5773a3fbcc", path = "examples/hold-base-hud" }
 
 # Duel 0.1.0 (oss-server#221 and #230): the matchmaking 1v1 that was the lives-duel example, rated,
@@ -183,7 +184,7 @@ module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "c0
 
 # Capture the flag 0.2.0: the CTF HUD 1.1.1 with its three layouts as the pack choice `layout`
 # (oss-client#337, #340), which an arena's owner may set, and the module 0.2.0 with its winner
-# banner (oss-server#208, #234). Signed, and published until 0.2.1 (below, a candidate) is signed.
+# banner (oss-server#208, #234). Signed, and kept as an older version of the newest below.
 # Its own files are kept as they were signed, in features/ctf-0.2.0, so its bundle builds byte for
 # byte the same.
 [[features]]
@@ -194,12 +195,22 @@ pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "f5ee
 
 # Capture the flag 0.2.1 (website#173): the CTF HUD 1.1.2, which draws the layout picked in the Hub,
 # read from the pack's settings as the zone stores it, `feature.layout` (oss-client#358). The
-# module is 0.2.1, unchanged but for its version (oss-server#253). Signed (website#179); the newest,
-# with 0.1.0 and 0.2.0 above kept as its older versions.
+# module is 0.2.1, unchanged but for its version (oss-server#253). Signed (website#179), and
+# published until 0.2.2 (below, a candidate) is signed. Its own files are kept as they were signed,
+# in features/ctf-0.2.1, so its bundle builds byte for byte the same.
 [[features]]
 name = "Capture the flag 0.2.1"
-folder = "features/ctf"
+folder = "features/ctf-0.2.1"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "d398bca16cd5e3c5e28868af4920a54588882b80", path = "examples/lua/ctf" }
+pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "cb7890cc9a1e2d42ef6b84db3c6d3b0ad7c1fe73", path = "examples/ctf-hud" }
+
+# Capture the flag 0.2.2 (website#188): the module 0.2.2 names its HUD pack, so the CTF HUD draws in
+# an arena that installs the bundle (oss-server#264). The pack is 0.2.1's, the CTF HUD 1.1.2. Not
+# published until signed.
+[[feature_candidates]]
+name = "Capture the flag 0.2.2"
+folder = "features/ctf"
+module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "455b96432a3b00dbee37131abaea68b80cb2c6b4", path = "examples/lua/ctf" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "cb7890cc9a1e2d42ef6b84db3c6d3b0ad7c1fe73", path = "examples/ctf-hud" }
 
 # Base duel 0.1.0 (oss-server#241): two teams start in their own bases and win a round at the

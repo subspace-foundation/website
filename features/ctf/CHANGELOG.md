@@ -1,5 +1,12 @@
 # Changes
 
+## 0.2.2
+
+- The CTF HUD draws in an arena that installs the bundle: the module (0.2.2) names its HUD pack in
+  its manifest, `hud = "foundation.ctf-hud"`, so the round's state, banners and markers reach it.
+  Before, with no HUD pack configured for the arena, they went to `foundation.round-hud`, which the
+  bundle doesn't ship, and the CTF HUD drew nothing (oss-server#264). The pack is 0.2.1's.
+
 ## 0.2.1
 
 - The HUD draws the layout picked in the Hub: the CTF HUD 1.1.2 reads the pack choice as the zone
