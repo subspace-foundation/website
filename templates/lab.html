@@ -1,0 +1,85 @@
+<link rel="stylesheet" href="/static/create/lab/lab.css">
+<div class="create-page lab-page">
+<div class="wrap">
+<section class="page-head lab-head">
+  <p class="crumbs"><a class="link" href="/create/">Create</a> <span aria-hidden="true">/</span> Ship Lab</p>
+  <h1 class="h1">Ship Lab</h1>
+  <p class="lede">Make a ship or a whole ship set. Watch it turn, roll and fly, then download a ship pack
+  for your zone. It all happens in your browser: nothing is uploaded, and you need no account.</p>
+</section>
+
+<div class="lab" id="lab">
+  <nav class="lab-modes" aria-label="What to make">
+    <h2 class="kicker">Make</h2>
+    <button type="button" class="lab-mode" data-mode="ship" aria-pressed="true">Random ship <span class="tag free">Free</span></button>
+    <button type="button" class="lab-mode" data-mode="set" aria-pressed="false">Random ship set ×8 <span class="tag free">Free</span></button>
+    <a class="lab-mode" href="/create/#ships">From a picture <span class="tag free">Free</span></a>
+    <h2 class="kicker">Coming</h2>
+    <span class="lab-mode off">Weapon graphics <span class="tag soon">Coming</span></span>
+    <span class="lab-mode off">From a 3D model <span class="tag soon">Coming</span></span>
+    <span class="lab-mode off">From a prompt <span class="tag soon">Coming</span></span>
+  </nav>
+
+  <section class="lab-main" aria-label="Your ship">
+    <div id="ship-tools">
+      <div class="row">
+        <button type="button" class="button" id="random">Random ship</button>
+        <label for="seed">Seed</label>
+        <input id="seed" class="narrow wide mono" inputmode="numeric" autocomplete="off">
+        <button type="button" id="use-seed">Draw this seed</button>
+      </div>
+      <div class="row">
+        <label for="palette">Colours</label><select id="palette"></select>
+        <label for="hull">Hull</label><select id="hull"></select>
+      </div>
+    </div>
+    <div id="set-tools" hidden>
+      <div class="row">
+        <button type="button" class="button" id="reroll">Reroll unlocked</button>
+        <label for="set-palette">Colours</label><select id="set-palette"></select>
+      </div>
+      <p class="hint">Click a ship to look at it. Lock the ones you like, then reroll the rest.</p>
+      <ol class="lab-set" id="set-grid"></ol>
+    </div>
+
+    <h2 class="kicker">Sheet <span class="muted" id="sheet-for"></span></h2>
+    <canvas id="sheet" class="pixel" width="360" height="144" title="Click the frame that points up"></canvas>
+    <p class="hint">Frame 0 points up and each next one turns 9° clockwise. If another frame should be the
+    front, click it.</p>
+    <div class="lab-previews">
+      <figure><canvas id="spin" class="pixel" width="36" height="36"></canvas><figcaption>Turning</figcaption></figure>
+      <figure><canvas id="roll" class="pixel" width="36" height="36"></canvas><figcaption>Roll (approximate: the sprite squeezed and shaded)</figcaption></figure>
+    </div>
+    <h2 class="kicker">In game</h2>
+    <canvas id="fly" class="pixel lab-fly" width="480" height="270" tabindex="0" aria-label="Flight preview: click, then fly with the arrow keys"></canvas>
+    <p class="hint">At the game's own scale. Click it, then fly with the arrow keys.</p>
+  </section>
+
+  <aside class="lab-side" aria-label="Download and keep">
+    <h2 class="kicker">Download</h2>
+    <div class="field"><label for="pack-name">Pack name</label><input id="pack-name" maxlength="64" value="Ship Lab ships"></div>
+    <div class="field"><label for="pack-author">Made by</label><input id="pack-author" maxlength="64" placeholder="Your name (optional)"></div>
+    <div class="field" id="for-ship-field"><label for="for-ship">For the</label><select id="for-ship"></select></div>
+    <div class="field" id="sheet-id-field"><label for="sheet-id">Sheet id</label><input id="sheet-id" type="number" min="1" max="65535" value="1" class="narrow"></div>
+    <div class="row"><button type="button" class="button" id="download-pack">Download ship pack</button></div>
+    <div class="row"><button type="button" id="download-png">Sheet PNG</button></div>
+    <p class="msg" id="msg" role="status"></p>
+
+    <h2 class="kicker">Keep</h2>
+    <div id="keep-in" hidden>
+      <div class="field" id="keep-name-field"><label for="keep-as">Credit to</label><select id="keep-as"></select></div>
+      <div class="row"><button type="button" id="keep">Keep in my Armory</button></div>
+      <p class="hint">Then share it from <a class="link" href="/armory/">My Armory</a> to the Foundry.</p>
+    </div>
+    <p class="hint" id="keep-out"><a class="link" href="/sign-in/?next=%2Fcreate%2Flab%2F">Sign in</a> to keep ships in your Armory.</p>
+
+    <h2 class="kicker">In the pack's description</h2>
+    <pre class="lab-note" id="credit"></pre>
+    <h2 class="kicker">For your zone's arena.conf</h2>
+    <pre class="lab-note" id="ship-visual"></pre>
+  </aside>
+</div>
+</div>
+</div>
+
+<script type="module" src="/static/create/lab/page.js"></script>

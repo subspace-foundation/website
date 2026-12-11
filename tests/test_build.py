@@ -753,6 +753,10 @@ class Build(unittest.TestCase):
         for anchor in ("build-arena", "ships", "pack"):
             self.assertIn(f'id="{anchor}"', create)
         self.assertTrue((self.out / "create" / "map" / "index.html").is_file())
+        lab = (self.out / "create" / "lab" / "index.html").read_text()
+        self.assertIn("<title>Ship Lab · Create · Foundation</title>", lab)
+        self.assertIn('<script type="module" src="/static/create/lab/page.js"></script>', lab)
+        self.assertTrue((self.out / "static" / "create" / "lab" / "procgen.js").is_file())
         # the game mode creator's picture is a screenshot of the wizard's menu, drawn smooth
         self.assertIn('<img class="ct-shot" src="/static/home/game-modes.png"', grid)
         png = (build.ROOT / "static/home/game-modes.png").read_bytes()
@@ -838,6 +842,7 @@ class Build(unittest.TestCase):
             want = ["/static/site.js"] + (["/static/create/page.js"] if page.parent.name == "create" else []) \
                 + (["/static/download.js"] if page.parent.name == "download" else []) \
                 + (["/static/map/page.js"] if page.parent.name == "map" else []) \
+                + (["/static/create/lab/page.js"] if page.parent.relative_to(self.out).as_posix() == "create/lab" else []) \
                 + (["/static/create/start.js"] if page.parent.relative_to(self.out).as_posix() == "create/2" else []) \
                 + (["/static/preview-sound.js"] if 'class="pv-sound"' in text else []) \
                 + (["/static/home-clip.js"] if page == self.out / "index.html" else []) \

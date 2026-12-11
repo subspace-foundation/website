@@ -2729,6 +2729,9 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         json.dumps(collect_templates(sources, local, cache or ROOT / ".cache"), indent=2) + "\n", "utf-8")
     (out / "create" / "api.json").write_text(
         json.dumps(collect_api(sources, local, cache or ROOT / ".cache"), indent=2) + "\n", "utf-8")
+    (out / "create" / "lab").mkdir()
+    (out / "create" / "lab" / "index.html").write_text(
+        render("lab.html", "Ship Lab · Create · Foundation", "/create/", ""), "utf-8")
     (out / "create" / "map").mkdir()
     (out / "create" / "map" / "index.html").write_text(
         render("map.html", "Map editor · Create · Foundation", "/create/", ""), "utf-8")
