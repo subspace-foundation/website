@@ -242,7 +242,7 @@ test("a co-moderator sees the arenas they help with, changes settings and nothin
   const box = help.querySelector(".ow-editors");
   assert.match(box.textContent, /Edit race/);
   const parts = box.all().filter((e) => e.className === "ow-part").map((e) => e.children[0]._text);
-  assert.deepEqual(parts, ["Settings"], "no map, files or graphics: a co-moderator uploads nothing");
+  assert.deepEqual(parts, ["Settings", "Controls"], "no map, files or graphics: a co-moderator uploads nothing");
   assert.deepEqual(sent(fetch, "arena_content").at(-1), { name: "race" }, "the helped arena's editors read it");
 });
 

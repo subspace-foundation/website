@@ -25,6 +25,9 @@ UPLOADS_JS = build.ROOT / "static" / "uploads.js"
 BOTS_JS = build.ROOT / "static" / "zone-bots.js"
 OWNER_FEATURES_JS = build.ROOT / "static" / "zone-owner-features.js"
 MAP_PLACE_JS = build.ROOT / "static" / "map-place.js"
+CONTROLS_JS = build.ROOT / "static" / "arena-controls.js"
+# The arena controls of zone-link 0.16.0 (website#148), and list_arenas to see whether the arena runs.
+CONTROL_OPS = {"arena_controls", "set_arena_privacy", "restart_arena", "cancel_restart", "set_arena_messages", "list_arenas"}
 # The owner feature ops of zone-link 0.5.0 the Features part asks for, and arena_content to read the
 # arena again (site-service docs/api.md, "Owner features").
 OWNER_FEATURE_OPS = {"arena_content", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"}
@@ -44,7 +47,9 @@ API = {
 ARENA_OPS = {"request_arena", "arena_status", "list_my_arenas", "arena_log", "approve_arena",
              "decline_arena", "suspend_arena", "archive_arena", "revive_arena", "transfer_arena",
              # What runs in each of your open arenas: its own features, and the zone's (read only).
-             "arena_content", "list_features"}
+             "arena_content", "list_features",
+             # Whether each of your open arenas is hidden or invite only, for its badge (0.16.0).
+             "arena_controls"}
 # The zone link's ops the pages ask for (spec zone-link: Operations, Feature operations). The Features
 # tab installs, configures, updates and removes; it does not read a feature's log (feature_log).
 OPS = {"zone_info", "list_arenas", "get_settings", "get_map", "list_files",
@@ -140,6 +145,14 @@ class ZonesPage(unittest.TestCase):
         self.assertEqual(used, {"/api/me/zones/{}/catalogue", "/api/me"})
         self.assertIn('from "./armory-api.js"', js)
         self.assertTrue((self.out / "static/zone-owner-features.js").is_file())
+
+    def test_the_arena_controls_ask_only_their_ops_and_call_no_endpoint_itself(self):
+        js = CONTROLS_JS.read_text()
+        self.assertNotRegex(js, r'[`"]/api/', "zone-owner.js hands it its ask")
+        self.assertEqual(set(re.findall(r'ask\(\s*"([a-z_]+)"', js)), CONTROL_OPS)
+        self.assertNotIn("innerHTML", js)
+        self.assertIn('from "./arena-controls.js"', OWNER_JS.read_text())
+        self.assertTrue((self.out / "static/arena-controls.js").is_file())
 
     def test_map_placing_reads_only_the_map_and_calls_no_endpoint_itself(self):
         js = MAP_PLACE_JS.read_text()

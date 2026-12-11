@@ -35,3 +35,44 @@
 .sp-team[aria-pressed="true"] { background: var(--ink); color: #0b0e14; }
 .sp-canvas { max-width: 512px; touch-action: none; }
 .sp-list { margin: 0; padding-left: 20px; display: grid; gap: 2px; font: 13px/1.45 var(--mono); color: #c9d0dc; }
+
+/* The arena's Controls part (arena-controls.js, zone-link 0.16.0): who may enter, restart, messages. */
+.ac-part { display: grid; gap: 10px; padding: 14px 16px 16px; border: 1px solid var(--line, #2a3140); border-radius: var(--r, 8px); background: var(--surface); min-width: 0; }
+.ac-h { margin: 0; font: 600 12px/1.3 var(--text); letter-spacing: .08em; text-transform: uppercase; color: var(--faint, #8a93a3); }
+.ac-sub { margin: 4px 0 0; font: 600 14px/1.3 var(--text); color: var(--ink); }
+.ac-part .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ac-radios { display: grid; gap: 8px; }
+.ac-radio { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; padding: 10px 12px; border: 1px solid var(--line, #2a3140); border-radius: var(--r, 8px); cursor: pointer; }
+.ac-radio:has(input:checked) { border-color: var(--signal); background: var(--signal-dim, rgba(80, 200, 255, .08)); }
+.ac-radio:has(input:disabled) { cursor: default; opacity: .8; }
+.ac-radio input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--signal); }
+.ac-radio-words { display: grid; gap: 2px; }
+.ac-radio-words .hint { margin: 0; }
+.ac-invites { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ac-invite { display: inline-flex; gap: 4px; align-items: center; padding: 2px 4px 2px 10px; border: 1px solid var(--line-2, #364055); border-radius: 999px; font-size: 14px; overflow-wrap: anywhere; }
+.ac-invite.ac-bad { border-color: var(--err); }
+.ac-why { color: var(--err); font-size: 13px; margin: 0; }
+.ac-confirm:empty, .ac-pending:empty { display: none; }
+.ac-confirm, .ac-pending { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--r, 8px); background: var(--raised); }
+.ac-pending { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.ac-pending p, .ac-confirm p { margin: 0; }
+.ac-timed { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.ac-row { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line, #2a3140); border-radius: var(--r, 8px); }
+.ac-row.ac-bad { border-color: var(--err); }
+.ac-row-line { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.ac-every { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; }
+.ac-every .ac-mins { width: 6.5em; }
+.ac-chars { margin: 0; font-size: 13px; }
+.ac-part textarea.ac-text { min-height: 64px; resize: vertical; }
+.ar-privacy { margin-left: 8px; color: var(--warn, #F5B94A); border-color: currentColor; }
+.ac-part input[type="text"], .ac-part input[type="number"], .ac-part input[type="datetime-local"], .ac-part textarea {
+  display: block; width: 100%; min-height: 44px; padding: 0 14px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line-2); border-radius: var(--r);
+  font: 400 16px/1.4 var(--text); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .35); color-scheme: dark;
+}
+.ac-part textarea { padding: 10px 14px; }
+.ac-part input[type="datetime-local"] { max-width: 18em; }
+.ac-part input:hover:not(:disabled), .ac-part textarea:hover { border-color: #364061; }
+.ac-part input:focus, .ac-part textarea:focus { outline: none; background: var(--ground); border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-dim); }
+.ac-part .ac-every input[type="number"] { display: inline-block; width: 6.5em; }
+.ac-part .field { display: grid; gap: 6px; }
