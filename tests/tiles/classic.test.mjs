@@ -8,7 +8,7 @@ import { join } from "node:path";
 import * as T from "../../static/tiles/tilegen.js";
 import { Bmp } from "../../static/map/tiles.js";
 import * as C from "../../tools/classic_tilesets.mjs";
-import { CLASSIC, readIndex, classicBuilt } from "../../static/tiles/classic.js";
+import { CLASSIC, POLICY, readIndex, classicBuilt, shortCredit, sourceLine } from "../../static/tiles/classic.js";
 import { writeFixture } from "./classic-fixture.mjs";
 
 const { n: N, e: E, s: S, w: W } = T.B, TS = T.TS;
@@ -44,7 +44,12 @@ test("classic: a sheet is a 304x160 8-bit tileset whose layout follows the rules
     for (const x of lay.classic.tiles.filter((x) => x.from === "moved")) assert.deepEqual(tileOfSheet(out, x.tile), tileOfSheet(src, x.sourceTile), `tile ${x.tile}`);
     // no wall slot is see-through where the source wasn't
     const idx = JSON.parse(files["index.json"]);
-    assert.deepEqual(readIndex(idx), [{ id: "fixture", name: "Fixture", bmp: "/create/tiles/classic/fixture.bmp", layout: "/create/tiles/classic/fixture.json", sets: ["Style 0", "Style 1", "Style 2", "Style 3"] }]);
+    const sources = [{ file: "Fixture0001.bmp", year: "2003", text: "Fixture Zone" }];
+    assert.deepEqual(readIndex(idx), [{ id: "fixture", name: "Fixture", bmp: "/create/tiles/classic/fixture.bmp", layout: "/create/tiles/classic/fixture.json", sets: ["Style 0", "Style 1", "Style 2", "Style 3"], sources, credit: shortCredit(sources) }]);
+    // the text the source carries is in the credit, not the sheet
+    assert.equal(lay.credit, `Classic community tileset (sheet 0001, 2003, marked "Fixture Zone"; creator unknown). Rights unverified, no licence granted. Credit, corrections, removal: ${POLICY}.`);
+    assert.deepEqual(lay.classic.sources[0].textTiles, [{ tiles: [96, 96], text: "Fixture Zone" }]);
+    assert.equal(lay.notice, CLASSIC.notice);
   } finally { f.done(); }
 });
 
@@ -85,18 +90,18 @@ test("classic: only the listed tiles and the specials are read: other art in a s
 test("classic: a missing, changed or ambiguous source sheet stops the build; so do more broken joins than recorded", () => {
   const f = fixture();
   try {
-    assert.throws(() => C.buildCollection(f.dir, { sheets: [{ ...f.spec.sheets[0], specials: "Nope.bmp" }] }), /no source sheet Nope.bmp/);
-    const changed = structuredClone(f.spec); changed.sheets[0].styles[2].sha256 = "0".repeat(64);
+    assert.throws(() => C.buildCollection(f.dir, { sources: f.spec.sources, sheets: [{ ...f.spec.sheets[0], specials: "Nope.bmp" }] }), /no source sheet Nope.bmp/);
+    const changed = structuredClone(f.spec); changed.sources["Fixture0001.bmp"].sha256 = "0".repeat(64);
     assert.throws(() => C.buildCollection(f.dir, changed), /is not the sheet classic-styles.json names/);
     mkdirSync(join(f.dir, "2014")); writeFileSync(join(f.dir, "2014", "Fixture0001.bmp"), new Uint8Array([1, 2, 3]));
     assert.throws(() => C.buildCollection(f.dir, f.spec), /two different Fixture0001.bmp/);
     rmSync(join(f.dir, "2014"), { recursive: true });
     // the count is recorded: a sheet may not go over it
     const good = C.buildCollection(f.dir, f.spec).report[0].broken;
-    assert.doesNotThrow(() => C.buildCollection(f.dir, { sheets: [{ ...f.spec.sheets[0], maxBrokenJoins: good }] }));
+    assert.doesNotThrow(() => C.buildCollection(f.dir, { sources: f.spec.sources, sheets: [{ ...f.spec.sheets[0], maxBrokenJoins: good }] }));
     // a style read from the wrong place (half one box, half the next) breaks more joins
     const style = (x) => ({ ...f.spec.sheets[0].styles[0], id: `x${x}`, box: [x, 0], vbar: [x + 3, 0], hbar: [x, 3], single: [x + 3, 3] });
-    const bad = { sheets: [{ ...f.spec.sheets[0], maxBrokenJoins: good, styles: [style(5), style(9), style(13), style(1)] }] };
+    const bad = { sources: f.spec.sources, sheets: [{ ...f.spec.sheets[0], maxBrokenJoins: good, styles: [style(5), style(9), style(13), style(1)] }] };
     assert.throws(() => C.buildCollection(f.dir, bad), new RegExp(`joins break, more than ${good}`));
   } finally { f.done(); }
 });
@@ -110,22 +115,35 @@ test("classic: the style list names each source by file name only, with its SHA-
     assert.notEqual(s.specials, "File0467.bmp", "0467's specials row carries text");
     for (const st of s.styles) {
       assert.match(st.source, /^File\d{4}\.bmp$/);
-      assert.match(st.sha256, /^[0-9a-f]{64}$/);
+      assert.ok(spec.sources[st.source], st.source);
       for (const k of ["box", "vbar", "hbar", "single"]) if (st[k] !== null) assert.ok(st[k].every((v) => Number.isInteger(v) && v >= 0 && v < 19));
     }
     assert.equal(new Set(s.styles.map((st) => st.id)).size, 4);
+    assert.equal((spec.sources[s.specials].text || []).filter((x) => x.tiles[1] >= 162).length, 0, `${s.id}: specials with text`);
   }
+  for (const [file, src] of Object.entries(spec.sources)) {
+    assert.match(file, /^File\d{4}\.bmp$/);
+    assert.match(src.sha256, /^[0-9a-f]{64}$/);
+    assert.ok(["2003", "2014"].includes(src.year));
+    for (const t of src.text) { assert.ok(t.text); assert.ok(t.tiles[0] >= 1 && t.tiles[1] <= 190); }
+  }
+  // File0467's zone name goes into Plates' credit
+  assert.deepEqual(spec.sources["File0467.bmp"].text, [{ tiles: [181, 187], text: "Trench Wars" }]);
 });
 
 test("classic: the pickers' index reader keeps only well-formed sheets; pages say whether the build has them", () => {
   assert.deepEqual(readIndex(null), []);
   assert.deepEqual(readIndex({ sheets: [{ id: "../x", name: "Bad", sets: [] }, { id: "ok", name: "Ok", sets: ["A", 3] }] }),
-    [{ id: "ok", name: "Ok", bmp: "/create/tiles/classic/ok.bmp", layout: "/create/tiles/classic/ok.json", sets: ["A"] }]);
+    [{ id: "ok", name: "Ok", bmp: "/create/tiles/classic/ok.bmp", layout: "/create/tiles/classic/ok.json", sets: ["A"], sources: [], credit: null }]);
   assert.equal(classicBuilt({ dataset: { classic: "1" } }), true);
   assert.equal(classicBuilt({ dataset: { classic: "" } }), false);
-  assert.match(CLASSIC.label, /rights unverified/);
+  assert.equal(CLASSIC.label, "Classic community tilesets (rights unverified)");
   assert.doesNotMatch(CLASSIC.label + CLASSIC.notice, /\b(is|are) CC0\b/);
-  assert.match(CLASSIC.notice, /not CC0/);
+  assert.match(CLASSIC.notice, /grants no licence to them: they are not open source, not CC0/);
+  assert.ok(CLASSIC.notice.endsWith(POLICY));
+  const two = [{ file: "File0139.bmp", year: "2003" }, { file: "File0009.bmp", year: "2003" }];
+  assert.equal(shortCredit(two), `Classic community tileset (sheet 0139, 2003 and sheet 0009, 2003; creator unknown). Rights unverified, no licence granted. Credit, corrections, removal: ${POLICY}.`);
+  assert.equal(sourceLine({ sources: [{ file: "File0467.bmp", year: "2014", text: "Trench Wars" }, { file: "File0009.bmp", year: "2003" }] }), 'File0467 (2014), marked "Trench Wars", File0009 (2003)');
 });
 
 test("classic: the map editor knows a map that carries a Classic community sheet when it opens it", async () => {

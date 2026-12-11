@@ -1,19 +1,29 @@
 # Classic community tilesets
 
 Wall styles from tilesets players made for zones' maps in the classic game, re-sorted into the band
-layout (`tile-layout.md`) so the map editor can auto tile with them. **Their rights are unverified**
-(website#255, `assets/PROVENANCE.json`: `classic-community-tilesets-2016`). So:
+layout (`tile-layout.md`) so the map editor can auto tile with them. **Their rights are unverified.**
+The maintainer approved how they are offered (website#255): not CC0, no licence granted, credited,
+removable on request (`ASSET_POLICY.md`).
 
-- **Not kept in this repository.** The source sheets live outside it. This repository holds only the
-  style list (`tools/classic-styles.json`: each style's source file name, its SHA-256 and where its
-  pieces are) and the tool that builds the sheets (`tools/classic_tilesets.mjs`).
-- **Built into `dist/` only, when a source is named.** `sources.toml`'s `[classic_tilesets]` names a
-  repository, a pinned rev and a folder (or `build.py --classic-tilesets <folder>` a local folder). The
-  build then writes the sheets to `dist/create/tiles/classic/` and marks the Tileset tool's and map
-  editor's pages. With neither, the build has none and the pickers show no such group.
-- **Listed apart.** The Tileset tool and the map editor list them under "Classic community tilesets:
-  rights unverified", with a notice (`static/tiles/classic.js`). They are never called CC0, and the
-  Tileset tool shows them as they are (their colours can't be changed there).
+- **Not kept in this repository.** The original sheets, and the sheets the tool makes from them, live
+  in the private `subspace-foundation/classic-tilesets`. This repository holds only the tool
+  (`tools/classic_tilesets.mjs`), the style list (`tools/classic-styles.json`: each source sheet's file
+  name, year, SHA-256 and the zone or author text it carries, and where each style's pieces are) and
+  tests on a synthetic sheet. No classic pixels.
+- **Copied into `dist/` only.** `sources.toml`'s `[classic_tilesets]` pins that repository (repo, rev,
+  and the folder of made sheets); `build.py --classic-tilesets <folder>` takes a local copy instead.
+  The build checks and copies the folder to `dist/create/tiles/classic/` and marks the Tileset tool's
+  and map editor's pages. With no pin, or when it can't be fetched (public CI has no access), the build
+  skips them with a warning and the pickers show no such group. A folder that is there but malformed
+  (a missing sheet, a layout without its credit or with a licence) stops the build.
+- **Listed apart, with their notice and credits.** Both pickers list them under "Classic community
+  tilesets (rights unverified)", below the CC0 themes, with each sheet's source sheets, years and any
+  zone or author text, and an ⓘ that opens the approved notice (`static/tiles/classic.js`). Before a
+  sheet leaves the page (download, into a .lvl, to the map editor, publish), a dialog shows its short
+  credit. The Tileset tool shows them as they are: their colours can't be changed there.
+- **Text on a sheet is credit.** The original sheets are never scrubbed. The made sheets leave text
+  tiles out of their wall slots (they aren't walls), and the text goes into the credit of every sheet
+  made from that source: Plates' credit names File0467's "Trench Wars".
 
 ## What the tool does
 
@@ -23,6 +33,8 @@ node tools/classic_tilesets.mjs <folder with the source sheets> <out folder> [st
 
 - It finds each source sheet by file name anywhere under the folder, and stops if its SHA-256 isn't the
   one the style list names, or if two different files have that name.
+- Removing a style or sheet from the list (a takedown) and running it again leaves nothing derived from
+  it: every piece of a sheet is made from that sheet's listed sources alone.
 - From each source it reads only the listed tiles: each style's 3x3 box, bars and single, and tiles
   162–190 (doors, flag, safe zone, goal, fly-over and fly-under) of the sheet `specials` names. Zone
   names, map credits, logos and fonts elsewhere in a sheet never reach a sheet. File0467's row 10
@@ -35,7 +47,8 @@ node tools/classic_tilesets.mjs <folder with the source sheets> <out folder> [st
   - **placeholder:** the damage slots and the inside scuff hold the plain piece they go on until they
     are drawn. No layout piece points at them.
 - It writes `<id>.bmp` (8-bit, 304 × 160), `<id>.json` (a version 2 tile layout with `collection`,
-  `notice` and the `classic` record, and no `licence`) and `index.json` for the pickers.
+  `credit`, `notice` and the `classic` record of sources and tiles, and no `licence`) and
+  `index.json` for the pickers. Its output goes into the private repository, where it is reviewed.
 - **Join check:** it auto tiles each sheet on a random straight-walled map, one style to a quarter, and
   counts the joins whose step in brightness is over 1.6 times the steps inside the tiles plus 14. A
   sheet over its `maxBrokenJoins` stops the build, so the counts can't rise. The first six sheets

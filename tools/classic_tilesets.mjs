@@ -1,11 +1,13 @@
 // Builds the Classic community tilesets (static/tiles/classic.js) from the classic sheets they come
 // from, which are never kept in this repository:
 //   node tools/classic_tilesets.mjs <folder with the source sheets> <out folder> [styles.json]
-// build.py runs it when sources.toml names where the sheets are. tools/classic-styles.json says which
-// styles make each sheet: for each, the source sheet's file name, its SHA-256, and where its pieces
-// are (the 3x3 box, the bars, the single). Only those tiles, and the special tiles (162-190) of the
-// sheet named in `specials`, are read; anything else in a source sheet (zone names, map credits, logos,
-// fonts) never reaches a sheet.
+// Its output goes into the private repository that holds the classic sheets, where it can be reviewed;
+// the website's build copies it from there (docs/classic-tilesets.md). tools/classic-styles.json names
+// each source sheet (file name, year, SHA-256, any zone or author text on it) and the styles that make
+// each sheet, with where their pieces are (the 3x3 box, the bars, the single). Only those tiles, and
+// the special tiles (162-190) of the sheet named in `specials`, are read: anything else in a source
+// sheet (zone names, map credits, logos, fonts) never reaches a sheet, and the text a source carries
+// goes into the credit of every sheet made from it instead.
 //
 // For each style every wall slot of the band layout (static/tiles/tilegen.js) is filled:
 //   moved        a classic piece as it is (its source tile is recorded);
@@ -23,7 +25,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Bmp } from "../static/map/tiles.js";
 import { TS, COLS, SHEET_W, SHEET_H, SETS, SLOTS, B, tileWhat, tileOf, layout, checkLayout, nearest, canon, maskAt, rng } from "../static/tiles/tilegen.js";
-import { CLASSIC } from "../static/tiles/classic.js";
+import { CLASSIC, shortCredit } from "../static/tiles/classic.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const STYLES_FILE = join(ROOT, "tools", "classic-styles.json");
@@ -203,13 +205,25 @@ export function joinCheck(rgba, seed = 1) {
 }
 
 /** The tile layout of one composed sheet, with its `classic` record. */
-export function sheetLayout(sheet, tiles) {
+/** A sheet's sources for its credit: [{ file, year, text }], styles' sheets first, then the specials'. */
+export function sheetSources(sheet, sources = {}) {
+  const files = [...new Set([...sheet.styles.map((st) => st.source), sheet.specials])];
+  return files.map((file) => {
+    const s = sources[file] || {}, text = (s.text || []).map((x) => x.text).join("; ");
+    return { file, year: s.year || "?", ...(text ? { text } : {}) };
+  });
+}
+
+export function sheetLayout(sheet, tiles, sources = {}) {
   const out = layout(sheet.styles.map((s) => ({ id: s.id, name: s.name })), { name: sheet.name });
+  const from = sheetSources(sheet, sources);
   out.sets.forEach((set, i) => { set.pieces["255"] = tileOf(i, 255); }); // the scuff slot is a placeholder
   out.collection = CLASSIC.label;
+  out.credit = shortCredit(from);
   out.notice = CLASSIC.notice;
   out.classic = {
-    styles: sheet.styles.map((s) => ({ set: s.id, source: s.source, sha256: s.sha256, ...arrangement(s) })),
+    sources: from.map((f) => ({ ...f, sha256: (sources[f.file] || {}).sha256, ...(sources[f.file] && sources[f.file].text && sources[f.file].text.length ? { textTiles: sources[f.file].text } : {}) })),
+    styles: sheet.styles.map((s) => ({ set: s.id, source: s.source, ...arrangement(s) })),
     tiles,
   };
   return out;
@@ -224,15 +238,17 @@ export function buildCollection(dir, spec) {
     sums[n] = sha256(bytes);
     sources[n] = readSheet(bytes, n);
   }
-  for (const s of spec.sheets) for (const st of s.styles) {
-    if (st.sha256 !== sums[st.source]) throw new Error(`${s.id}/${st.id}: ${st.source} is not the sheet classic-styles.json names (SHA-256 ${sums[st.source]})`);
+  for (const n of names) {
+    const want = spec.sources && spec.sources[n];
+    if (!want) throw new Error(`${n} is not in classic-styles.json's sources`);
+    if (want.sha256 !== sums[n]) throw new Error(`${n} is not the sheet classic-styles.json names (SHA-256 ${sums[n]})`);
   }
   const files = {}, report = [];
   for (const s of spec.sheets) {
     const { rgba, tiles } = composeSheet(s, sources);
     const img = Bmp.quantize(rgba, SHEET_W, SHEET_H);
     const bmp = Bmp.write(img), back = readSheet(bmp, s.id);
-    const lay = sheetLayout(s, tiles), errs = checkLayout(lay);
+    const lay = sheetLayout(s, tiles, spec.sources), errs = checkLayout(lay);
     if (errs.length) throw new Error(`${s.id}: ${errs.join("; ")}`);
     const jc = joinCheck(back, 1);
     if (s.maxBrokenJoins !== undefined && jc.broken > s.maxBrokenJoins) throw new Error(`${s.id}: ${jc.broken} of ${jc.joins} joins break, more than ${s.maxBrokenJoins}`);
@@ -242,7 +258,7 @@ export function buildCollection(dir, spec) {
   }
   files["index.json"] = JSON.stringify({
     collection: CLASSIC.label, notice: CLASSIC.notice,
-    sheets: spec.sheets.map((s) => ({ id: s.id, name: s.name, sets: s.styles.map((st) => st.name) })),
+    sheets: spec.sheets.map((s) => ({ id: s.id, name: s.name, sets: s.styles.map((st) => st.name), sources: sheetSources(s, spec.sources) })),
   }, null, 1) + "\n";
   return { files, report };
 }

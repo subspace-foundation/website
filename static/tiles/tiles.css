@@ -98,3 +98,5 @@
 /* the Classic community tilesets: their own group under the built-in themes, with its notice */
 .classicgroup { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid rgba(255, 255, 255, .08); }
 .classicgroup .kicker { margin: 0 0 .35rem; }
+.classicinfo { margin: 0 0 .5rem; }
+.classicinfo summary { cursor: pointer; color: var(--muted, #9aa3b2); font-size: 13px; }

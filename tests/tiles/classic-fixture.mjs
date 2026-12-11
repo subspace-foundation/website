@@ -1,7 +1,7 @@
 // A tiny synthetic classic sheet for the Classic community tilesets' tests (the real sheets are kept
 // outside this repository): four styles in the classic 4x4 blocks along the top (3x3 box, vertical bar
 // to its right, flat bar below, single in the corner), drawn from the Foundry sets; a "text" tile of
-// noise at column 1, row 6 that must never reach a sheet; the Foundry's special tiles.
+// noise at column 1, row 6 (tile 96, the sheet's "text") that must never reach a sheet; the Foundry's special tiles.
 //   node tests/tiles/classic-fixture.mjs <dir>   writes <dir>/2003/Fixture0001.bmp and <dir>/styles.json
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -42,8 +42,11 @@ export function writeFixture(dir) {
   const { bmp, noise } = fixtureSheet(), sha256 = createHash("sha256").update(bmp).digest("hex");
   mkdirSync(join(dir, "2003"), { recursive: true });
   writeFileSync(join(dir, "2003", "Fixture0001.bmp"), bmp);
-  const style = (i) => ({ id: `s${i}`, name: `Style ${i}`, source: "Fixture0001.bmp", sha256, box: [3 + 4 * i, 0] });
-  const spec = { sheets: [{ id: "fixture", name: "Fixture", specials: "Fixture0001.bmp", styles: [0, 1, 2, 3].map(style) }] };
+  const style = (i) => ({ id: `s${i}`, name: `Style ${i}`, source: "Fixture0001.bmp", box: [3 + 4 * i, 0] });
+  const spec = {
+    sources: { "Fixture0001.bmp": { year: "2003", sha256, duplicates: [], text: [{ tiles: [96, 96], text: "Fixture Zone" }] } },
+    sheets: [{ id: "fixture", name: "Fixture", specials: "Fixture0001.bmp", styles: [0, 1, 2, 3].map(style) }],
+  };
   writeFileSync(join(dir, "styles.json"), JSON.stringify(spec, null, 1) + "\n");
   return { bmp, noise, spec };
 }

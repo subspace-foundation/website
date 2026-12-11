@@ -24,7 +24,7 @@ import { armory, armoryMessage } from "../armory-api.js";
 import { Autotile } from "./autotile.js";
 import { OBJECTS, MAX_SIZE, isObject, loadSheets, drawObject } from "./objects.js";
 import { FOUNDRY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff } from "./tilesets.js";
-import { CLASSIC, classicBuilt, loadIndex } from "../tiles/classic.js";
+import { CLASSIC, classicBuilt, loadIndex, sourceLine } from "../tiles/classic.js";
 
 const { N, TS, SPECIAL } = Lvl;
 const $ = (id) => document.getElementById(id);
@@ -59,10 +59,17 @@ function noteTileset() {
   const own = !!tilesetBmp(prefix || new Uint8Array(0));
   const art = arts[choice];
   $("tilesetnote").textContent = choice === "own" ? "This map's own tileset. Download keeps it in the map."
-    : art && art.community ? `${art.name}, from the ${CLASSIC.label}. ${CLASSIC.notice} Download puts them in the map${own ? ", in place of its own tileset" : ""}.`
+    : art && art.community ? `${art.name}, from the ${CLASSIC.label}: ${art.sources}. ${art.credit} Download puts them in the map${own ? ", in place of its own tileset" : ""}.`
     : art ? `${art.name} tiles. Download puts them in the map${own ? ", in place of its own tileset" : ""}: players see the classic tiles in a map that has none.`
     : defaultTileset ? `Continuum's classic tiles, which players see in a map with no tileset of its own. Download ${own ? "takes this map's own tileset out" : "adds none"}.`
     : "No tileset: tiles show as flat colours.";
+  $("classicinfo").hidden = !(art && art.community);
+}
+/** Before a map with a Classic community tileset leaves the page: its credit, to confirm. */
+async function creditOk(verb) {
+  const art = arts[choice];
+  if (!art || !art.community) return true;
+  return Dlg.confirm(`${art.name} is from the ${CLASSIC.label}. ${art.credit}`, { title: `${verb} with a classic community tileset?`, ok: verb });
 }
 // Auto tile's rail button (drawtools.js makes it)
 const tidyButton = () => document.querySelector('[data-tool="tidy"]');
@@ -123,13 +130,14 @@ async function loadDefaultTileset() {
   } catch { arts.foundry = null; }
   // the Classic community tilesets, when the build has them (static/tiles/classic.js)
   if (!classicBuilt($("tilesetpick"))) return;
+  $("classicnoticemap").textContent = CLASSIC.notice;
   for (const c of await loadIndex()) {
     try {
       const [b, j] = await Promise.all([fetch(c.bmp), fetch(c.layout)]);
       if (!b.ok || !j.ok) continue;
       const bmp = tilesetBmp(new Uint8Array(await b.arrayBuffer()));
       const { sets } = wallSets(await j.text());
-      if (bmp) arts[`classic:${c.id}`] = { name: c.name, bmp, canvas: Lvl.decodeBmp(bmp), sets, community: true };
+      if (bmp) arts[`classic:${c.id}`] = { name: c.name, bmp, canvas: Lvl.decodeBmp(bmp), sets, community: true, credit: c.credit || "", sources: sourceLine(c) };
     } catch { /* left out */ }
   }
 }
@@ -606,7 +614,8 @@ stage.addEventListener("dragleave", () => stage.classList.remove("drop"));
 stage.addEventListener("drop", (e) => { e.preventDefault(); stage.classList.remove("drop"); openFile(e.dataTransfer.files[0]); });
 
 // ---- download --------------------------------------------------------------------------------------
-$("download").addEventListener("click", () => {
+$("download").addEventListener("click", async () => {
+  if (!(await creditOk("Download"))) return;
   const p = savedPrefix();
   if (p === undefined) return;
   const bytes = Lvl.serialize(grid, p);
@@ -621,6 +630,7 @@ $("download").addEventListener("click", () => {
 
 // ---- publish ---------------------------------------------------------------------------------------
 $("publish").addEventListener("click", async () => {
+  if (!(await creditOk("Publish"))) return;
   const p = savedPrefix();
   if (p === undefined) return;
   const bytes = Lvl.serialize(grid, p);

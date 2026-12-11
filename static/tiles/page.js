@@ -8,7 +8,8 @@ import { THEMES, SETS, COLS, ROWS, TS, SHEET_W, SHEET_H, VARIANTS, WALL_LAST, SL
 import { build, checks, intoLvl, handoffText, HANDOFF_KEY, slug, WORDS, ACCENTS, fromWords, materialList, previewMap, FLAG } from "./tileset-file.js";
 import { Lvl } from "../map/lvl.js";
 import { Bmp } from "../map/tiles.js";
-import { CLASSIC, classicBuilt, loadIndex } from "./classic.js";
+import { CLASSIC, classicBuilt, loadIndex, sourceLine } from "./classic.js";
+import { Dlg } from "../map/dialogs.js";
 
 const $ = (id) => document.getElementById(id);
 const KEYS = ["#46E0EE", "#F5B94A", "#5BD49A", "#F472B6"]; // the sets' colours in the legend, the set list and the sheet
@@ -18,7 +19,7 @@ const copy = (o) => JSON.parse(JSON.stringify(o));
 let themeId = "foundry", name = THEMES.foundry.name, specs = copy(THEMES.foundry.sets), cur = 0;
 let made = null; // build(specs): { rgba, img, bmp, layout }
 // A Classic community sheet (static/tiles/classic.js) in place of the generated art, used as it is:
-// { id, name, bmp, layout, from: Map(tile -> where it came from) }, or null.
+// { id, name, bmp, layout, from: Map(tile -> where it came from), sources, credit }, or null.
 let fixed = null, classicSheets = [];
 const LICENCE_NOTE = "The built-in themes are CC0: use them anywhere. What you make here is yours.";
 let sheetCanvas = null; // the 8-bit tileset as a canvas, black see-through
@@ -218,11 +219,14 @@ function renderThemes() {
   cbox.replaceChildren();
   for (const c of classicSheets) {
     const b = document.createElement("button");
-    b.type = "button"; b.className = "chip"; b.textContent = c.name;
+    b.type = "button"; b.className = "chip"; b.textContent = c.name; b.title = `From ${sourceLine(c)}`;
     b.setAttribute("aria-pressed", String(!!fixed && fixed.id === c.id));
     b.addEventListener("click", () => openClassic(c));
     cbox.append(b);
   }
+  const src = $("classicsource");
+  src.hidden = !fixed;
+  if (fixed) src.textContent = `${fixed.name}: from ${sourceLine(fixed)}.`;
 }
 const classicCache = new Map();
 async function openClassic(c) {
@@ -235,7 +239,7 @@ async function openClassic(c) {
       const img = Bmp.read(bmp);
       if (img.width !== SHEET_W || img.height !== SHEET_H || !Array.isArray(layout.sets) || layout.sets.length !== SETS) throw new Error("shape");
       const from = new Map(((layout.classic && layout.classic.tiles) || []).map((x) => [x.tile, x]));
-      sheet = { id: c.id, name: c.name, bmp, layout, from };
+      sheet = { id: c.id, name: c.name, bmp, layout, from, sources: c.sources, credit: c.credit || layout.credit || "" };
       classicCache.set(c.id, sheet);
     } catch { say(`${c.name} couldn't be loaded. Try again in a moment.`, false); return; }
   }
@@ -271,7 +275,7 @@ const EDITS = ["material", "c-base", "c-hi", "c-lo", "c-accent", "noise", "words
 function syncControls() {
   for (const id of EDITS) $(id).disabled = !!fixed;
   $("fixednote").hidden = !fixed;
-  $("licencenote").textContent = fixed ? `${fixed.name} is from the ${CLASSIC.label}: not CC0. ${CLASSIC.notice}` : LICENCE_NOTE;
+  $("licencenote").textContent = fixed ? `${fixed.name} is from the ${CLASSIC.label}. ${fixed.credit}` : LICENCE_NOTE;
   if (fixed) { $("surfacenote").hidden = true; return; }
   const s = specs[cur];
   $("material").value = s.material;
@@ -325,7 +329,9 @@ const readFile = (input) => {
   return f || null;
 };
 
-function downloadBmp() { download(made.bmp, `${slug(name)}.bm2`); say(`Saved ${slug(name)}.bm2: put it next to your map, or inside it with Put it in a .lvl.`); }
+/** Before a Classic community sheet leaves the page: its credit, to confirm. */
+const creditOk = (verb) => (fixed ? Dlg.confirm(`${fixed.name} is from the ${CLASSIC.label}. ${fixed.credit}`, { title: `${verb} a classic community tileset?`, ok: verb }) : Promise.resolve(true));
+async function downloadBmp() { if (!(await creditOk("Download"))) return; download(made.bmp, `${slug(name)}.bm2`); say(`Saved ${slug(name)}.bm2: put it next to your map, or inside it with Put it in a .lvl.`); }
 
 // ---- tabs (Start from, and the preview) ----------------------------------------------------------------
 function tabs(selector, onPick) {
@@ -465,20 +471,23 @@ $("sheet").addEventListener("focus", () => { if (!sheetAt) pointSheet(1); });
 
 $("download").addEventListener("click", downloadBmp);
 $("download2").addEventListener("click", downloadBmp);
-$("layoutjson").addEventListener("click", () => {
+$("layoutjson").addEventListener("click", async () => {
+  if (!(await creditOk("Download"))) return;
   download(JSON.stringify(made.layout, null, 1) + "\n", `${slug(name)}.json`, "application/json");
   say(`Saved ${slug(name)}.json: the tile layout (docs/tile-layout.md) that says which tile is which wall piece.`);
 });
 $("intolvl").addEventListener("change", async (e) => {
   const f = readFile(e.target);
   if (!f) return;
+  if (!(await creditOk("Save"))) return;
   try {
     const out = intoLvl(new Uint8Array(await f.arrayBuffer()), made.bmp);
     download(out, f.name.replace(/\.lvl$/i, "") + ".lvl");
     say(`Saved ${f.name} with ${name} inside. Its tiles and map data are kept exactly as they were.`);
   } catch { say(`${f.name} couldn't be read as a .lvl.`, false); }
 });
-$("handoff").addEventListener("click", () => {
+$("handoff").addEventListener("click", async () => {
+  if (!(await creditOk("Open"))) return;
   try { localStorage.setItem(HANDOFF_KEY, handoffText(name, made.bmp, made.layout)); }
   catch { say("Your browser wouldn't keep the tileset for the map editor (storage is full or off). Download the .bm2 and open it there instead.", false); return; }
   location.assign("/create/map/?tileset=handoff");

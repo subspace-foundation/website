@@ -1,7 +1,8 @@
-"""The Classic community tilesets in the build (static/tiles/classic.js, tools/classic_tilesets.mjs):
-written to dist/ only when a folder of their source sheets is given, never kept in the repository, and
-the two pickers told whether the build has them. Uses the synthetic sheet tests/tiles/classic-fixture.mjs
-writes. Run: python3 -m unittest discover -s tests -v"""
+"""The Classic community tilesets in the build (static/tiles/classic.js, docs/classic-tilesets.md):
+copied to dist/ only from the pinned private repository (or a local copy of its folder), never kept in
+this repository, skipped with a warning when it can't be had, and the two pickers told whether the build
+has them. Uses the synthetic sheet tests/tiles/classic-fixture.mjs writes, made into a collection by
+tools/classic_tilesets.mjs. Run: python3 -m unittest discover -s tests -v"""
 import json
 import shutil
 import subprocess
@@ -36,9 +37,12 @@ class ClassicTilesets(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         d = Path(cls.tmp.name)
-        cls.sheets = d / "sheets"
-        subprocess.run([NODE, str(ROOT / "tests" / "tiles" / "classic-fixture.mjs"), str(cls.sheets)], check=True)
-        cls.with_ = make_site(d / "with", classic_tilesets=cls.sheets, classic_styles=cls.sheets / "styles.json")
+        sheets = d / "sheets"
+        cls.made = d / "made"
+        subprocess.run([NODE, str(ROOT / "tests" / "tiles" / "classic-fixture.mjs"), str(sheets)], check=True)
+        subprocess.run([NODE, str(ROOT / "tools" / "classic_tilesets.mjs"), str(sheets), str(cls.made),
+                        str(sheets / "styles.json")], check=True, stdout=subprocess.DEVNULL)
+        cls.with_ = make_site(d / "with", classic_tilesets=cls.made)
         cls.without = make_site(d / "without")
 
     @classmethod
@@ -49,11 +53,14 @@ class ClassicTilesets(unittest.TestCase):
         folder = self.with_ / "create" / "tiles" / "classic"
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ["fixture.bmp", "fixture.json", "index.json"])
         idx = json.loads((folder / "index.json").read_text("utf-8"))
-        self.assertEqual(idx["collection"], "Classic community tilesets: rights unverified")
+        self.assertEqual(idx["collection"], "Classic community tilesets (rights unverified)")
+        self.assertEqual(idx["sheets"][0]["sources"], [{"file": "Fixture0001.bmp", "year": "2003", "text": "Fixture Zone"}])
         self.assertEqual([s["id"] for s in idx["sheets"]], ["fixture"])
         lay = json.loads((folder / "fixture.json").read_text("utf-8"))
         self.assertNotIn("licence", lay)
         self.assertIn("not CC0", lay["notice"])
+        self.assertIn("Rights unverified, no licence granted", lay["credit"])
+        self.assertEqual((folder / "fixture.bmp").read_bytes(), (self.made / "fixture.bmp").read_bytes())
         self.assertEqual((folder / "fixture.bmp").read_bytes()[:2], b"BM")
         tiles = (self.with_ / "create" / "tiles" / "index.html").read_text("utf-8")
         self.assertIn('id="classicgroup" data-classic="1" hidden', tiles)
@@ -68,18 +75,32 @@ class ClassicTilesets(unittest.TestCase):
         self.assertIn('data-classic=""', editor)
         self.assertFalse((self.without / "static" / "tiles" / "classic").exists())
 
-    def test_a_wrong_sheet_or_config_stops_the_build(self):
+    def test_a_pin_that_cant_be_fetched_is_skipped_with_a_warning(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)
-            styles = json.loads((self.sheets / "styles.json").read_text("utf-8"))
-            styles["sheets"][0]["styles"][0]["sha256"] = "0" * 64
-            (d / "styles.json").write_text(json.dumps(styles))
-            with self.assertRaisesRegex(build.PackError, "is not the sheet classic-styles.json names"):
-                make_site(d / "a", classic_tilesets=self.sheets, classic_styles=d / "styles.json")
+            out = make_site(d, toml=SOURCE_TOML + '\n[classic_tilesets]\nrepo = "file:///nonexistent/classic-tilesets"\n'
+                                                  'rev = "' + "a" * 40 + '"\npath = "made"\n')
+            self.assertFalse((out / "create" / "tiles" / "classic").exists())
+            self.assertIn('data-classic=""', (out / "create" / "tiles" / "index.html").read_text("utf-8"))
+
+    def test_a_malformed_folder_or_config_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
             with self.assertRaisesRegex(build.PackError, "needs rev"):
-                make_site(d / "b", toml=SOURCE_TOML + '\n[classic_tilesets]\nrepo = "https://example.invalid/x"\npath = "s"\n')
+                make_site(d / "a", toml=SOURCE_TOML + '\n[classic_tilesets]\nrepo = "https://example.invalid/x"\npath = "s"\n')
             with self.assertRaisesRegex(build.PackError, "no folder"):
-                make_site(d / "c", classic_tilesets=d / "missing")
+                make_site(d / "b", classic_tilesets=d / "missing")
+            broken = d / "broken"
+            shutil.copytree(self.made, broken)
+            (broken / "fixture.bmp").unlink()
+            with self.assertRaisesRegex(build.PackError, "fixture.bmp or fixture.json is missing"):
+                make_site(d / "c", classic_tilesets=broken)
+            shutil.copy(self.made / "fixture.bmp", broken / "fixture.bmp")
+            lay = json.loads((broken / "fixture.json").read_text("utf-8"))
+            lay["licence"] = "CC0-1.0"
+            (broken / "fixture.json").write_text(json.dumps(lay))
+            with self.assertRaisesRegex(build.PackError, "has a licence"):
+                make_site(d / "d", classic_tilesets=broken)
 
 
 class NothingKeptHere(unittest.TestCase):

@@ -66,6 +66,8 @@ class TilesPage(unittest.TestCase):
         # /create/tiles/classic/. The AI tab is shown but off, and its controls are disabled.
         for f in ("page.js", "tileset-file.js", "tilegen.js", "classic.js"):
             js = (ROOT / "static" / "tiles" / f).read_text("utf-8")
+            # the one address on the page is the asset policy's, shown as text in the classic notice
+            js = js.replace('"https://github.com/subspace-foundation/website/blob/main/ASSET_POLICY.md"', '""')
             self.assertNotRegex(js, r"XMLHttpRequest|WebSocket|sendBeacon|https?://", f)
         fetches = {f: re.findall(r"\bfetch(?:Fn)?\(([^)]*)\)", (ROOT / "static" / "tiles" / f).read_text("utf-8"))
                    for f in ("page.js", "tileset-file.js", "tilegen.js", "classic.js")}

@@ -1,5 +1,44 @@
 {
- "about": "The Classic community tilesets (static/tiles/classic.js): which wall styles make each sheet, and where each style's pieces are in its source sheet. Read by tools/classic_tilesets.mjs. Metadata only: the source sheets are kept outside this repository. `source` is the sheet's file name in the 2016 collection, `sha256` its bytes, `box` the top-left tile [column, row] (from 0) of its 3x3 box, `vbar` the top of its vertical bar, `hbar` the left end of its horizontal bar, `single` its single tile (null: it has none and the tool makes one). `specials` is the sheet whose tiles 162-190 are used; File0467 is never used for them, as its row 10 carries text. `maxBrokenJoins` is the most joins the join check may find broken.",
+ "about": "The Classic community tilesets (docs/classic-tilesets.md): the source sheets they are made from, and which wall styles make each sheet. Read by tools/classic_tilesets.mjs. Metadata only: the sheets themselves are kept outside this repository. `sources` gives each source sheet by its file name in the 2016 collection: its year folder, SHA-256, the files that are copies of it, and the zone or author text it carries (tiles, as written); that text is never copied into a sheet, and goes into the credit of every sheet made from it. In `sheets`, each style's `box` is the top-left tile [column, row] (from 0) of its 3x3 box, `vbar` the top of its vertical bar, `hbar` the left end of its horizontal bar and `single` its single tile (null: it has none, and the tool makes one). `specials` is the sheet whose tiles 162-190 are used, never one whose specials carry text. `maxBrokenJoins` is the most joins the join check may find broken.",
+ "sources": {
+  "File0009.bmp": {
+   "sha256": "dcfdb8f23559d1495b717ed71d0336a6fdef25de96a2439034e232c5fd389220",
+   "year": "2003",
+   "duplicates": [
+    "File0061.bmp",
+    "File0766.bmp"
+   ],
+   "text": []
+  },
+  "File0139.bmp": {
+   "sha256": "70061f3ed3a22cca0bff9118ba27fac44345b7c4f2ac4b72dcc6dc30e5e53a2d",
+   "year": "2003",
+   "duplicates": [
+    "File0913.bmp"
+   ],
+   "text": []
+  },
+  "File0417.bmp": {
+   "sha256": "84d0ed4c597ce1a58bc280d094eda1da68662758d59aa4aaa011ea926ab3b8fe",
+   "year": "2014",
+   "duplicates": [],
+   "text": []
+  },
+  "File0467.bmp": {
+   "sha256": "8a7930d7e4777b1b5e160fbddd52fefa908e7ff540f45856f3202f05c9eca0d8",
+   "year": "2014",
+   "duplicates": [],
+   "text": [
+    {
+     "tiles": [
+      181,
+      187
+     ],
+     "text": "Trench Wars"
+    }
+   ]
+  }
+ },
  "sheets": [
   {
    "id": "classic-metals-a",
@@ -11,7 +50,6 @@
      "id": "orange",
      "name": "Orange plate",
      "source": "File0009.bmp",
-     "sha256": "dcfdb8f23559d1495b717ed71d0336a6fdef25de96a2439034e232c5fd389220",
      "box": [
       3,
       0
@@ -33,7 +71,6 @@
      "id": "dark-red",
      "name": "Dark red plate",
      "source": "File0009.bmp",
-     "sha256": "dcfdb8f23559d1495b717ed71d0336a6fdef25de96a2439034e232c5fd389220",
      "box": [
       7,
       0
@@ -55,7 +92,6 @@
      "id": "gold",
      "name": "Gold plate",
      "source": "File0009.bmp",
-     "sha256": "dcfdb8f23559d1495b717ed71d0336a6fdef25de96a2439034e232c5fd389220",
      "box": [
       11,
       0
@@ -77,7 +113,6 @@
      "id": "green-grey",
      "name": "Green-grey plate",
      "source": "File0009.bmp",
-     "sha256": "dcfdb8f23559d1495b717ed71d0336a6fdef25de96a2439034e232c5fd389220",
      "box": [
       15,
       0
@@ -107,7 +142,6 @@
      "id": "dark-grey",
      "name": "Dark grey plate",
      "source": "File0009.bmp",
-     "sha256": "dcfdb8f23559d1495b717ed71d0336a6fdef25de96a2439034e232c5fd389220",
      "box": [
       3,
       4
@@ -129,7 +163,6 @@
      "id": "white",
      "name": "White plate",
      "source": "File0009.bmp",
-     "sha256": "dcfdb8f23559d1495b717ed71d0336a6fdef25de96a2439034e232c5fd389220",
      "box": [
       7,
       4
@@ -151,7 +184,6 @@
      "id": "lavender",
      "name": "Lavender plate",
      "source": "File0009.bmp",
-     "sha256": "dcfdb8f23559d1495b717ed71d0336a6fdef25de96a2439034e232c5fd389220",
      "box": [
       11,
       4
@@ -173,7 +205,6 @@
      "id": "beige",
      "name": "Beige plate",
      "source": "File0009.bmp",
-     "sha256": "dcfdb8f23559d1495b717ed71d0336a6fdef25de96a2439034e232c5fd389220",
      "box": [
       15,
       4
@@ -203,7 +234,6 @@
      "id": "gold-pyramid",
      "name": "Gold pyramid",
      "source": "File0139.bmp",
-     "sha256": "70061f3ed3a22cca0bff9118ba27fac44345b7c4f2ac4b72dcc6dc30e5e53a2d",
      "box": [
       3,
       0
@@ -225,7 +255,6 @@
      "id": "green-pyramid",
      "name": "Green pyramid",
      "source": "File0139.bmp",
-     "sha256": "70061f3ed3a22cca0bff9118ba27fac44345b7c4f2ac4b72dcc6dc30e5e53a2d",
      "box": [
       3,
       4
@@ -247,7 +276,6 @@
      "id": "blue-pyramid",
      "name": "Blue pyramid",
      "source": "File0139.bmp",
-     "sha256": "70061f3ed3a22cca0bff9118ba27fac44345b7c4f2ac4b72dcc6dc30e5e53a2d",
      "box": [
       7,
       4
@@ -269,7 +297,6 @@
      "id": "red-pyramid",
      "name": "Red pyramid",
      "source": "File0139.bmp",
-     "sha256": "70061f3ed3a22cca0bff9118ba27fac44345b7c4f2ac4b72dcc6dc30e5e53a2d",
      "box": [
       15,
       4
@@ -299,7 +326,6 @@
      "id": "grey-pyramid",
      "name": "Grey pyramid",
      "source": "File0139.bmp",
-     "sha256": "70061f3ed3a22cca0bff9118ba27fac44345b7c4f2ac4b72dcc6dc30e5e53a2d",
      "box": [
       11,
       0
@@ -321,7 +347,6 @@
      "id": "grey-pillow",
      "name": "Grey pillow",
      "source": "File0139.bmp",
-     "sha256": "70061f3ed3a22cca0bff9118ba27fac44345b7c4f2ac4b72dcc6dc30e5e53a2d",
      "box": [
       15,
       0
@@ -343,7 +368,6 @@
      "id": "rounded-grey",
      "name": "Rounded grey",
      "source": "File0139.bmp",
-     "sha256": "70061f3ed3a22cca0bff9118ba27fac44345b7c4f2ac4b72dcc6dc30e5e53a2d",
      "box": [
       11,
       4
@@ -365,7 +389,6 @@
      "id": "rounded-pipe",
      "name": "Rounded pipe",
      "source": "File0009.bmp",
-     "sha256": "dcfdb8f23559d1495b717ed71d0336a6fdef25de96a2439034e232c5fd389220",
      "box": [
       0,
       2
@@ -395,7 +418,6 @@
      "id": "grey-pyramid",
      "name": "Grey pyramid plate",
      "source": "File0467.bmp",
-     "sha256": "8a7930d7e4777b1b5e160fbddd52fefa908e7ff540f45856f3202f05c9eca0d8",
      "box": [
       1,
       0
@@ -417,7 +439,6 @@
      "id": "orange",
      "name": "Orange plate",
      "source": "File0467.bmp",
-     "sha256": "8a7930d7e4777b1b5e160fbddd52fefa908e7ff540f45856f3202f05c9eca0d8",
      "box": [
       5,
       0
@@ -439,7 +460,6 @@
      "id": "blue",
      "name": "Blue plate",
      "source": "File0467.bmp",
-     "sha256": "8a7930d7e4777b1b5e160fbddd52fefa908e7ff540f45856f3202f05c9eca0d8",
      "box": [
       9,
       0
@@ -461,7 +481,6 @@
      "id": "green",
      "name": "Green plate",
      "source": "File0467.bmp",
-     "sha256": "8a7930d7e4777b1b5e160fbddd52fefa908e7ff540f45856f3202f05c9eca0d8",
      "box": [
       13,
       0
@@ -491,7 +510,6 @@
      "id": "blue-pyramid",
      "name": "Blue pyramid",
      "source": "File0417.bmp",
-     "sha256": "84d0ed4c597ce1a58bc280d094eda1da68662758d59aa4aaa011ea926ab3b8fe",
      "box": [
       3,
       0
@@ -513,7 +531,6 @@
      "id": "navy-pillow",
      "name": "Navy pillow",
      "source": "File0417.bmp",
-     "sha256": "84d0ed4c597ce1a58bc280d094eda1da68662758d59aa4aaa011ea926ab3b8fe",
      "box": [
       7,
       0
@@ -535,7 +552,6 @@
      "id": "cyan-pillow",
      "name": "Cyan pillow",
      "source": "File0417.bmp",
-     "sha256": "84d0ed4c597ce1a58bc280d094eda1da68662758d59aa4aaa011ea926ab3b8fe",
      "box": [
       11,
       0
@@ -557,7 +573,6 @@
      "id": "navy-grid",
      "name": "Navy grid",
      "source": "File0417.bmp",
-     "sha256": "84d0ed4c597ce1a58bc280d094eda1da68662758d59aa4aaa011ea926ab3b8fe",
      "box": [
       11,
       4
