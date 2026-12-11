@@ -1785,17 +1785,12 @@ def demo_attrs(p: Pack) -> str:
 # follows it. The notes between them tell what packs are and why they matter. The voice menu, then the
 # kill streak, as #137 had them; then Name Effects with its different effects (website#176).
 HOME_SHOWCASE = [
-    ("foundation.voice-menu", "Talk to your team in one key",
-     "Press a key and pick a line: the whole team hears it, in the zone's own voices. The sounds and the menu "
-     "come in a pack: a small bundle of sounds, art and scripts that a zone sends to every player as they join. "
-     "Nothing to download, nothing to install."),
-    ("example.kill-streak", "Make a moment of every streak",
-     "Chain kills without dying and a banner pops up with a rising tone. Packs can draw on screen, play sounds and "
-     "react to the game, in any zone that runs them. Each one is checked and pinned by its hash, so every player "
-     "gets exactly the same files, and its scripts run in a sandbox."),
-    ("foundation.name-fx", "Make a name stand out",
-     "Flames, frost, lightning, smoke, sparkles or stars in orbit, worn on a player's name for the whole arena "
-     "to see. The zone decides who wears which: everyone, its staff, a squad, or players who earned one."),
+    ("foundation.voice-menu", "Every zone, its own game",
+     ("Custom HUDs, menus, sounds and lighting", "Skins and name effects", "New and classic game modes")),
+    ("example.kill-streak", "Play anywhere, play faster",
+     ("Play right in your browser", "Faster position updates", "In-game bot management")),
+    ("foundation.name-fx", "Built on solid ground",
+     ("ASSS compatible", "Rust client, core and server", "Signed bundles, sandboxed scripts")),
 ]
 # The two best features and what each does for a zone, in plain words.
 HOME_FEATURES = ["foundation.round-hud", "foundation.arena-board"]
@@ -1814,11 +1809,19 @@ CREATOR_TOOLS = [
      "/static/home/game-modes.png"),
     ("Bots", "Bot management in the game: add, steer and set bots from inside your zone", True, "bots"),
     ("Shipset and graphics generator", "Generates a ship set and its graphics for you, not a pick of pre-made ones",
-     True, "/static/home/ships.png"),
+     False, "/static/home/ships.png"),
     ("Packs and scripts", "Put it together, check it and share it", True, "/static/shots/fireworks.jpg"),
     ("Armory and Foundry", "Where all of this is managed: save to your collection, and browse what other players "
      "share", False, "armory"),
 ]
+# Where each tile goes: its own part of the creator suite (/create/). Tools with no part there yet stay
+# unlinked; the ship generator, still coming, goes to the ship sheets it will build on.
+CREATOR_LINKS = {
+    "Map editor": "/create/map/",
+    "Game mode creator": "/create/#build-arena",
+    "Shipset and graphics generator": "/create/#ships",
+    "Packs and scripts": "/create/#pack",
+}
 # The tile shown across the whole last row: the place the other tools' work is kept.
 CREATOR_WIDE = "Armory and Foundry"
 # Pictures that are screenshots of the site itself, drawn smooth rather than as pixel art: the game
@@ -1862,7 +1865,10 @@ def creator_tiles() -> str:
         art = CREATOR_ART.get(pic) or f'<img{shot} src="{esc(pic)}" alt="" loading="lazy">'
         cls = ("ct" if ready else "ct ct-off") + (" ct-wide" if name == CREATOR_WIDE else "")
         li = ' class="ct-wide-li"' if name == CREATOR_WIDE else ""
-        out.append(f'<li{li}><div class="{cls}"><div class="ct-pic">{art}{badge}</div><b>{esc(name)}</b><small>{esc(line)}</small></div></li>')
+        inner = f'<div class="ct-pic">{art}{badge}</div><b>{esc(name)}</b><small>{esc(line)}</small>'
+        href = CREATOR_LINKS.get(name)
+        tile = (f'<a class="{cls} ct-link" href="{esc(href)}">{inner}</a>' if href else f'<div class="{cls}">{inner}</div>')
+        out.append(f'<li{li}>{tile}</li>')
     return f'<ul class="ct-grid">{"".join(out)}</ul>'
 
 
@@ -1918,7 +1924,7 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
         if not p:
             continue
         shows.append(f'<li class="hs">{home_stage(p, sound=(i == "foundation.voice-menu"))}'
-                     f'<div class="hs-body"><h3 class="h3">{esc(head)}</h3><p>{esc(note)}</p>'
+                     f'<div class="hs-body"><h3 class="h3">{esc(head)}</h3><ul class="hs-points">{"".join(f"<li>{esc(x)}</li>" for x in note)}</ul>'
                      f'<a class="arrow-link" href="{esc(pack_url(p))}">{esc(p.name)} <span aria-hidden="true">→</span></a></div></li>')
     feats = {f.feature_id: f for f in features or []}
     feat_cards = []
@@ -1932,7 +1938,6 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
     packs_sec = f"""
 <section class="section wrap home-step" aria-labelledby="home-packs">
   <div class="section-head"><h2 class="h2 home-h" id="home-packs">The zone sends the game.</h2></div>
-  <p class="home-lead">Packs bring a zone's own sounds, HUDs and art to every player who joins.</p>
   <ul class="hs-list">{"".join(shows)}</ul>
   <p class="home-more"><a class="arrow-link" href="/packs/">All {n} <span aria-hidden="true">→</span></a></p>
 </section>""" if shows else ""
@@ -1947,9 +1952,10 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
     return f"""{packs_sec}{feats_sec}
 <section class="section wrap home-step home-create" id="create" aria-labelledby="home-create">
   <div class="section-head"><h2 class="h2 home-h" id="home-create"><a class="home-h-link" href="/create/">Creator suite</a> for anything for your arena or zone</h2></div>
-  <p class="home-lead">Update everything right from your browser.</p>
+  <p class="home-lead">Some tools are ready today; more are on the way.</p>
   {creator_tiles()}
 </section>"""
+
 
 
 def packs_body(packs: list[Pack], sources: list[dict]) -> str:
