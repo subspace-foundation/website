@@ -158,8 +158,8 @@ pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "f5ee
 
 # Base duel 0.1.0 (oss-server#241): two teams start in their own bases and win a round at the
 # other base's win point (a region, one tile, or the defenders' flag) or by wiping the other team
-# out. A module and no pack. Not published until signed.
-[[feature_candidates]]
+# out. A module and no pack. Signed.
+[[features]]
 name = "Base duel"
 folder = "features/base-duel"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "b245d88efa4490d13e8f440e124b06dbb5223f52", path = "examples/lua/base-duel" }
