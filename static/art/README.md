@@ -13,3 +13,5 @@ Rebuild both images with
 `python3 tools/wormhole_sprite.py <over5.bm2> static/art/wormhole.png static/art/wormhole-still.png`.
 
 SubSpace and Continuum graphics belong to their authors. The site credits them in its footer.
+Their rights are unverified: see `ASSET_POLICY.md`, and this file's entry (`wormhole-mark`) in
+`assets/PROVENANCE.json`. Asking for credit, a correction or a removal is described there.

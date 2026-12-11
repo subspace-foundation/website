@@ -10,3 +10,5 @@
 Rebuild it with `python3 -m tools.game_font <tallfont.bm2> static/game/tallfont.png`.
 
 SubSpace and Continuum graphics belong to their authors. The site credits them in its footer.
+Their rights are unverified: see `ASSET_POLICY.md`, and this file's entry (`game-font`) in
+`assets/PROVENANCE.json`. Asking for credit, a correction or a removal is described there.
