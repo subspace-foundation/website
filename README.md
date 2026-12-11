@@ -89,6 +89,11 @@ hash. Every refusal, the zone's and the site's (its limits and a full store incl
 sentence. A zone that allows no owner writes gets a short note in place of the editors. Tests:
 `node --test tests/zones/`, against a stubbed site service and zone.
 
+`tests/owner-e2e/walkthrough.sh` runs an owner's whole path on a real local stack (site-service,
+an oss-server zone, headless Chrome and clients): sign-up, bind, an arena, spawns, a game mode with
+a HUD layout, install, and the layout reaching the game. It needs the programs built, so it runs by
+hand, not in CI. See [its README](tests/owner-e2e/README.md).
+
 ## The map editor
 
 `/create/map/` makes or changes a SubSpace map (`.lvl`) in the browser: open a file (or drop it on
