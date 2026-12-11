@@ -47,16 +47,15 @@ API = {
     # The public arena directory, for the names of zones with open arenas (#zone-name=).
     ("GET", "/api/arenas?limit=100"),
 }
-# The arena ops of zone-link 0.3.0 the Owned arenas tab asks for (site-service docs/api.md, "Arenas").
+# The arena ops of zone-link 0.3.0 the Arena requests tab asks for (site-service docs/api.md,
+# "Arenas"), and the co-moderator ops of 0.10.0 (its Step down, and the owner's part on My arenas).
 ARENA_OPS = {"request_arena", "arena_status", "list_my_arenas", "arena_log", "approve_arena",
              "decline_arena", "suspend_arena", "archive_arena", "revive_arena", "transfer_arena",
-             # What runs in each of your open arenas: its own features, and the zone's (read only).
-             "arena_content", "list_features",
-             # Whether each of your open arenas is hidden or invite only, for its badge (0.16.0).
-             "arena_controls"}
+             "add_arena_comod", "remove_arena_comod"}
 # The zone link's ops the pages ask for (spec zone-link: Operations, Feature operations). The Features
 # tab installs, configures, updates and removes; it does not read a feature's log (feature_log).
-OPS = {"zone_info", "list_arenas", "get_settings", "get_map", "list_files",
+# An arena's own views (its settings, map and files) are on My arenas.
+OPS = {"zone_info", "list_arenas",
        "list_features", "check_feature", "install_feature", "configure_feature", "update_feature",
        "remove_feature"}
 
@@ -123,10 +122,11 @@ class ZonesPage(unittest.TestCase):
             asked |= set(re.findall(r'op:\s*"([a-z_]+)"', js.read_text()))
         self.assertEqual(asked, OPS)
 
-    def test_the_owned_arenas_tab_asks_only_the_arena_ops_and_calls_no_endpoint_itself(self):
+    def test_the_arena_requests_tab_asks_only_the_arena_ops_and_calls_no_endpoint_itself(self):
         js = ARENAS_JS.read_text()
         self.assertNotRegex(js, r'[`"]/api/', "it asks through zones.js, which posts to the ops endpoint")
         asked = set(re.findall(r'ask\([^,]+,\s*"([a-z_]+)"', js)) | set(re.findall(r'op:\s*"([a-z_]+)"', js))
+        asked |= set(re.findall(r'\bop\("([a-z_]+)"', js))  # the co-moderators part's own helper
         self.assertEqual(asked, ARENA_OPS)
         self.assertTrue((self.out / "static/zone-arenas.js").is_file())
 

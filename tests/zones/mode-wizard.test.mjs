@@ -5,8 +5,9 @@
 // invented catalogue entries shaped like the Foundation's. Run: node --test 'tests/zones/*.test.mjs'
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { page, tick } from "./dom.mjs";
-import { mount } from "../../static/zones.js";
+import { tick, openArenaPage } from "./dom.mjs";
+import { mount } from "../../static/my-arenas.js";
+import { oldRoute } from "../../static/zones.js";
 import {
   EXPERIENCES, modePicture, modeSteps, stepNames, matchingRegion, mapProblems, stopsInstall,
   summaryLine, modeSummary, modeValue, modeText, modeToSave, fillFrom,
@@ -199,12 +200,9 @@ const press = async (part, text) => {
   await settle();
 };
 
-async function openFeatures(fetch, hash = `#zone=${ZID}&tab=owned`) {
-  const { doc, root } = page();
-  mount(doc, { fetch, location: { hash }, window: {} });
-  await settle();
-  const body = root.querySelector("#zone-body");
-  if (!hash.includes("arena=")) { await body.link("Edit duel-pit").click(); await settle(); }
+/** duel-pit's Game mode tab on My arenas (or the page at `hash`), and its Bundles part. */
+async function openFeatures(fetch, hash = `#zone=${ZID}&arena=duel-pit&tab=mode`) {
+  const { arena: body } = await openArenaPage(mount, fetch, hash, { settle: 120 });
   return { body, part: group(body, "Bundles") };
 }
 
@@ -519,7 +517,7 @@ test("the way can be changed as you go, and the full form keeps the picked mode"
 
 test("an address naming a mode opens the wizard on it", async () => {
   const fetch = fakeSite();
-  const { part } = await openFeatures(fetch, `#zone=${ZID}&tab=owned&arena=duel-pit&edit=features&add=foundation.duel`);
+  const { part } = await openFeatures(fetch, `#zone=${ZID}&arena=duel-pit&add=foundation.duel`);
   assert.match(words(part), /You picked Duel\./);
   await press(part, "Yes");
   assert.match(words(part), /1Mode2Rules3Map4Review/);
@@ -578,17 +576,14 @@ test("a saved mode fills the form: settings gone from this version are left out,
   assert.deepEqual(fillFrom(SAVED_DUEL(), duelFields(), { mapSha: "" }).again.length, 2, "an unread map is another map");
 });
 
-test("routes: &mode= with &add= on the Owned arenas tab, with or without an arena, and back", () => {
-  assert.deepEqual(parseRoute(`#zone=${ZID}&tab=owned&add=foundation.duel&mode=Ab0xY7qLm2pR9sT`),
-    { zone: ZID, arena: "", tab: "owned", add: "foundation.duel", update: "", manage: "", own: "", edit: "", mode: "Ab0xY7qLm2pR9sT" });
-  const v = parseRoute(`#zone=${ZID}&tab=owned&arena=duel-pit&add=foundation.duel&mode=Ab0`);
-  assert.equal(v.own, "duel-pit");
-  assert.equal(v.edit, "features");
-  assert.equal(parseRoute(`#zone=${ZID}&tab=owned&mode=Ab0`).mode, undefined, "a mode goes with its bundle");
-  assert.equal(parseRoute(`#zone=${ZID}&tab=owned&add=foundation.duel&mode=../x`).mode, undefined, "never a path");
-  assert.equal(parseRoute(`#zone=${ZID}&tab=features&add=foundation.duel&mode=Ab0`).mode, undefined, "the owner's wizard only");
-  assert.deepEqual(parseRoute(routeHash(v)), v);
-  assert.deepEqual(parseRoute(routeHash({ zone: ZID, tab: "owned", add: "foundation.duel", mode: "Ab0" })).mode, "Ab0");
+test("routes: &mode= with &add= goes to My arenas, with or without an arena", () => {
+  assert.equal(oldRoute(`#zone=${ZID}&tab=owned&add=foundation.duel&mode=Ab0xY7qLm2pR9sT`),
+    `/my-arenas/#zone=${ZID}&add=foundation.duel&mode=Ab0xY7qLm2pR9sT`);
+  assert.equal(oldRoute(`#zone=${ZID}&tab=owned&arena=duel-pit&add=foundation.duel&mode=Ab0`),
+    `/my-arenas/#zone=${ZID}&arena=duel-pit&add=foundation.duel&mode=Ab0`);
+  assert.equal(oldRoute(`#zone=${ZID}&tab=owned&mode=Ab0`), `/zones/#zone=${ZID}&tab=requests`, "a mode goes with its bundle");
+  assert.doesNotMatch(oldRoute(`#zone=${ZID}&tab=owned&add=foundation.duel&mode=../x`), /mode=/, "never a path");
+  assert.equal(oldRoute(`#zone=${ZID}&tab=features&add=foundation.duel&mode=Ab0`), "", "the Bundles tab stays");
 });
 
 test("Save to my Armory: a name and the pilot to credit; the body is the mode, and nothing is installed", async () => {
@@ -648,14 +643,11 @@ test("one pilot name: no Made by, and an empty name is refused before asking", a
   assert.deepEqual(fetch.saved, [{ format: "foundation.mode/1", name: "Quiet", made_by: "Nova", feature: { id: "example.chimes", version: "1.0.0" }, settings: {} }]);
 });
 
-/** My zones opened at an Armory link's address (no arena named), on the Features part it opens. */
+/** My arenas opened at an Armory link's address (no arena named), on the Bundles part it opens. */
 async function openSaved(fetch, mode = "Ab0", add = "foundation.duel") {
-  const { doc, root } = page();
-  const loc = { hash: `#zone=${ZID}&tab=owned&add=${add}&mode=${mode}` };
-  mount(doc, { fetch, location: loc, window: {}, history: { replaceState: (_, __, h) => { loc.hash = h; } } });
-  await settle(120);
-  const body = root.querySelector("#zone-body");
-  return { body, loc, part: group(body, "Bundles") };
+  const page = await openArenaPage(mount, fetch, `#zone=${ZID}&add=${add}&mode=${mode}`, { settle: 120 });
+  const body = page.arena.hidden ? page.list : page.arena;
+  return { body, loc: page.loc, page, part: group(body, "Bundles") };
 }
 
 test("starting from a saved mode: the one open arena opens, every step is filled in, and it installs", async () => {
@@ -702,11 +694,12 @@ test("a saved mode that is gone says so", async () => {
 
 test("with several open arenas, the owner picks one, and its Edit starts from the mode", async () => {
   const fetch = fakeSite({ mapSha: SHA, saved: { Ab0: SAVED_DUEL() }, arenas: ["duel-pit", "big-pit"] });
-  const { body } = await openSaved(fetch);
-  assert.match(words(body), /Pick the arena for your saved mode: press Edit on one of your open arenas below\./);
-  await body.link("Edit big-pit").click();
-  await settle(120);
-  const part = group(body, "Bundles");
+  const { body, page } = await openSaved(fetch);
+  assert.match(words(body), /Pick the arena to add it to\./);
+  const pick = body.all().find((e) => e.tagName === "A" && e._text === "Add it here" && /arena=big-pit/.test(e.href));
+  assert.ok(pick, "big-pit has Add it here");
+  await page.go(pick.href);
+  const part = group(page.arena, "Bundles");
   assert.match(words(part), /From your Armory: Pit duel/);
   assert.equal(field(part, "Lives").value, "4");
 });

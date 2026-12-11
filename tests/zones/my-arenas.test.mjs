@@ -32,6 +32,7 @@ function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops =
     switch (b.op) {
       case "zone_info": return { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: { mode: "auto", per_player: perPlayer, per_day: 5, templates: ["default"], owner_writes: writes, owner_controls: controls, owner_may: "listed", owner_list: [] } } };
       case "list_my_arenas": return { ok: { arenas: [rec("duel-pit", "nova")], helping: [rec("race", "vega")] } };
+      case "request_arena": return { ok: { arena: rec(a.name, "nova") } };
       case "list_arenas": return { ok: { arenas: [
         { name: "pub", live: true, players: 5, may_edit: true, map: null },
         { name: "duel-pit", live: true, players: 2, may_edit: true, map: null },
@@ -55,10 +56,10 @@ function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops =
   });
 }
 
-async function open(hash, fetch = fakeSite()) {
+async function open(hash, fetch = fakeSite(), { history } = {}) {
   const { doc, root } = page();
   const loc = { hash, assign(u) { this.assigned = u; } };
-  const ui = mount(doc, { fetch, location: loc, window: {} });
+  const ui = mount(doc, { fetch, location: loc, window: {}, history });
   await settle();
   return { root, loc, ui, fetch };
 }
@@ -73,6 +74,9 @@ test("parseArenaRoute: the list, a zone's list, an arena and its tab", () => {
   assert.equal(parseArenaRoute(`#zone=${ZID}&arena=duel-pit&tab=bots`).tab, "bots");
   assert.equal(parseArenaRoute(`#zone=${ZID}&arena=duel-pit&tab=features`).tab, "mode", "the bundles are on the Game mode tab");
   assert.equal(parseArenaRoute(`#zone=${ZID}&arena=duel-pit&tab=nope`).tab, "overview");
+  assert.equal(parseArenaRoute(`#zone=${ZID}&tab=bots`).tab, "bots", "a zone's one arena's Bots tab");
+  assert.equal(parseArenaRoute(`#zone=${ZID}&tab=map`).tab, "", "only Bots without an arena");
+  assert.equal(arenaHash({ zone: ZID, tab: "bots" }), `#zone=${ZID}&tab=bots`);
   assert.equal(parseArenaRoute("#zone=bad zone&arena=x").zone, "", "an id the site never gives is ignored");
   assert.equal(parseArenaRoute(`#zone=${ZID}&arena=<b>`).arena, "");
   assert.equal(parseArenaRoute("#zone-name=Wormhole&arena=duel-pit").zoneName, "Wormhole");
@@ -171,10 +175,42 @@ test("mount: the list has your arenas with roles, staff-only ones folded, and Pl
 test("mount: Start an arena only where the zone has room for another of yours", async () => {
   const full = await open("");
   assert.match(full.root.querySelector("#ma-list").textContent, /None of your zones has room/);
-  const room = await open("", fakeSite({ perPlayer: 2 }));
-  const a = room.root.querySelector("#ma-list").link("Start an arena in Test Zone");
-  assert.ok(a);
-  assert.equal(a.href, `/zones/#zone=${ZID}&tab=owned`);
+  const fetch = fakeSite({ perPlayer: 2 });
+  const room = await open("", fetch);
+  const list = room.root.querySelector("#ma-list");
+  const d = list.querySelectorAll(".ma-start-zone")[0];
+  assert.ok(d, "a folded form for the zone");
+  assert.equal(d.children[0].textContent, "Start an arena in Test Zone");
+  const form = d.querySelector("form");
+  const [name, pitch] = d.all().filter((e) => e.tagName === "INPUT");
+  await name.type_("sky-hall");
+  await pitch.type_("High up.");
+  await form.fire("submit");
+  await settle();
+  assert.deepEqual(ops(fetch, "request_arena"), [{ name: "sky-hall", pitch: "High up." }]);
+  assert.match(d.textContent, /sky-hall is open/);
+});
+
+test("mount: the Bots tab, or a saved mode, for a zone where the player has one arena it fits opens that arena", async () => {
+  const hist = [];
+  const history = { replaceState: (_s, _t, h) => hist.push(h) };
+  const { root } = await open(`#zone=${ZID}&tab=bots`, fakeSite(), { history });
+  // Nova owns duel-pit and helps with race: two arenas for bots, so the list, filtered to the zone.
+  assert.equal(root.querySelector("#ma-arena").hidden, true);
+  assert.match(root.querySelector("#ma-list").textContent, /Pick the arena whose bots to manage/);
+  // A saved mode is for an arena the player owns: only duel-pit.
+  const saved = await open(`#zone=${ZID}&add=foundation.ctf&mode=Ab0`, fakeSite(), { history });
+  assert.equal(saved.root.querySelector("#ma-arena").hidden, false);
+  assert.equal(hist.at(-1), `#zone=${ZID}&arena=duel-pit&add=foundation.ctf&mode=Ab0`);
+});
+
+test("mount: an owner names co-moderators on the Overview; staff and co-moderators are pointed to Arena requests", async () => {
+  const { root } = await open(`#zone=${ZID}&arena=race`);
+  const view = root.querySelector("#ma-arena");
+  assert.match(view.textContent, /step down on My zones \(Arena requests\)/);
+  assert.equal(view.link("My zones").href, `/zones/#zone=${ZID}&tab=requests`);
+  const staff = await open(`#zone=${ZID}&arena=pub`);
+  assert.match(staff.root.querySelector("#ma-arena").textContent, /Suspending, closing and giving an arena to another player are on My zones \(Arena requests\)/);
 });
 
 test("mount: signed out goes to sign in and back here", async () => {
