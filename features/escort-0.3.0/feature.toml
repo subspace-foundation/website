@@ -1,0 +1,26 @@
+id = "foundation.escort"
+version = "0.3.0"
+name = "Escort"
+summary = "Attackers escort a beacon along a route through checkpoints; defenders hold it off until time runs out."
+license = "GPL-2.0-or-later"
+authors = ["Open SubSpace contributors"]
+homepage = "https://github.com/subspace-foundation/oss-server/tree/main/examples/lua/escort"
+module = "server/"
+
+[requires]
+server_api = ">=0.8, <1"
+
+[uses]
+store = "none"
+scope = ["arena"]
+
+# An arena's owner may add Escort to their own arena and draw it on the arena's map: the route, its
+# checkpoints and each side's spawns (stages of regions or rectangles), and set the round's timing
+# within these limits. Everything else keeps what the zone gives it.
+[owner.settings]
+Route = {}
+Checkpoints = {}
+AttackerSpawns = {}
+DefenderSpawns = {}
+SetupSecs = { max = 120 }
+RoundSecs = { min = 60, max = 1800 }

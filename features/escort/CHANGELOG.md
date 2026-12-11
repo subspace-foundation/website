@@ -1,5 +1,11 @@
 # Changes
 
+## 0.4.0
+
+- The HUD's layout: the Escort HUD 1.1.0 (oss-client#356) offers classic, minimal and
+  big-progress, and the zone, or an arena's owner, picks one; unset, it is classic. The module is
+  0.4.0, unchanged but for its version (oss-server#259).
+
 ## 0.3.0
 
 - For arena owners: an owner may add Escort to their own arena and draw the route, its
