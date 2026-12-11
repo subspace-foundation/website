@@ -1,11 +1,11 @@
-// Unit tests for the owner editors on My zones' Owned arenas tab (static/zone-owner.js) and the
+// Unit tests for the owner editors on an arena's page on My arenas (static/zone-owner.js) and the
 // site's uploads (static/uploads.js), against a stubbed site service and a zone that keeps an
 // arena's content. Run: node --test tests/zones/
 import { test } from "node:test";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
-import { page, tick } from "./dom.mjs";
-import { mount } from "../../static/zones.js";
+import { tick } from "./dom.mjs";
+import { ownerEditors } from "./editors.mjs";
 import {
   ownerKinds, ownerLimits, typeWords, valueProblem, settingChanges, zoneFileName, ownerRefusal,
   bytesWords, OFF_NOTE, PACK_MAX, sha256Hex, sameUpload,
@@ -96,20 +96,11 @@ function fakeSite({ writes = ALL, refuse = {}, uploadAs = null, pending = false,
   return fetch;
 }
 
-async function openTab(fetch) {
-  const { doc, root } = page();
-  mount(doc, { fetch, location: { hash: `#zone=${ZID}&tab=owned` }, window: {} });
-  await settle();
-  return root.querySelector("#zone-body");
-}
-/** The tab with the editors for duel-pit open. */
+/** The editors for duel-pit, as its page on My arenas shows them. */
 async function openEditors(fetch) {
-  const body = await openTab(fetch);
-  const b = body.link("Edit duel-pit");
-  assert.ok(b, "an open arena of yours has Edit");
-  await b.click();
+  const box = await ownerEditors(fetch, ZID);
   await settle();
-  return body.querySelector(".ow-editors");
+  return box;
 }
 const ops = (fetch) => fetch.calls.filter((c) => c.key.endsWith("/ops")).map((c) => c.body);
 const lastOp = (fetch, op) => ops(fetch).filter((c) => c.op === op).at(-1);
@@ -231,8 +222,8 @@ test("an upload posts the bytes as they are, with the kind in the query", async 
 
 test("with owner writes off, the editors are hidden and a note says why", async () => {
   const fetch = fakeSite({ writes: [] });
-  const body = await openTab(fetch);
-  assert.equal(body.link("Edit duel-pit"), null);
+  const body = await openEditors(fetch);
+  assert.equal(body.querySelector(".ow-part"), null);
   assert.match(body.textContent, new RegExp(OFF_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.ok(!ops(fetch).some((c) => c.op === "arena_content"), "nothing is read");
 });

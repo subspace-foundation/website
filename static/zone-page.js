@@ -13,7 +13,7 @@
 
 import { api } from "./account.js";
 import { playersWords, agoWords, joinHref, readWords } from "./arena-directory.js";
-import { findZoneByName, routeHash, ZONES_PATH } from "./zones.js";
+import { findZoneByName, routeHash, arenaPage, ZONES_PATH } from "./zones.js";
 import { stateWords } from "./zone-arenas.js";
 
 /** The directory read for the page: the newest arenas of every zone, as many as one read gives. */
@@ -41,8 +41,8 @@ export async function yourArenas(name, directory, fetchImpl) {
   return { zoneId, arenas: list.filter((a) => a && typeof a.name === "string" && a.name && a.state !== "declined") };
 }
 
-/** Where to edit an arena on My zones (its editors), or the zone's Owned arenas tab. */
-export const editHref = (zoneId, arena = "") => `${ZONES_PATH}${routeHash({ zone: zoneId, tab: "owned", own: arena })}`;
+/** An arena's page on My arenas, or (with no arena) the zone's arenas there, with Start an arena. */
+export const editHref = (zoneId, arena = "") => arenaPage({ zone: zoneId, arena });
 
 /** Create's Build an arena: the zone's choice says "Edit your arena" and opens its editors when the
     signed-in player has an open arena there. Returns whether it changed the choice. */
@@ -138,7 +138,8 @@ export async function mount(doc = document, env = {}) {
       }
       const acts = el("p", "zone-acts");
       const edit = el("a", "btn btn-secondary btn-sm", a.state === "active" ? `Edit ${a.name}` : "Open in My zones");
-      edit.href = a.state === "active" ? editHref(mine.zoneId, a.name) : editHref(mine.zoneId);
+      // An open arena's page; one that isn't open is on the zone's Arena requests tab, with its state.
+      edit.href = a.state === "active" ? editHref(mine.zoneId, a.name) : `${ZONES_PATH}${routeHash({ zone: mine.zoneId, tab: "requests" })}`;
       acts.append(edit);
       const entry = here.find((d) => d.arena === a.name);
       const join = a.state === "active" && entry ? joinHref(entry.join) : "";
