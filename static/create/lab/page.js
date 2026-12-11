@@ -1,10 +1,13 @@
 // The Ship Lab page (/create/lab/): a random ship or a set of eight (procgen.js), its sheet, a
 // turning and rolling preview and a small flight preview, then a ship pack to download (the pack
-// creator's own buildPack) or the sheet kept in the account's Armory.
+// creator's own buildPack) or the sheet kept in the account's Armory. Its weapon graphics mode
+// (graphics.js) makes a new or recoloured weapon or item sheet at its stock size, for a PNG download
+// or the Armory.
 //
 // The functions down to the DOM section are pure, for node tests; the page starts only in a browser.
 
 import { ship, shipSet, sheet as sheetOf, newSeed, PALETTES, HULLS, SHIP_NAMES, CELL, COLS, FRAMES } from "./procgen.js";
+import { SHEETS, LABELS, templateProblem, recolor, fresh } from "./graphics.js";
 import { rebasedFrom } from "../ships.js";
 import { buildPack } from "../core.js";
 import { armory } from "../../armory-api.js";
@@ -109,6 +112,71 @@ export function keep(client, { png, name, madeBy, slot }) {
 
 export const today = (now = new Date()) => now.toISOString().slice(0, 10);
 
+// ---------------------------------------------------------------- weapon graphics
+
+/** The weapon and item sheets the mode makes, in the picker's order. */
+export const GRAPHIC_KINDS = Object.keys(SHEETS);
+
+/**
+ * A weapon or item sheet: { picture } at the stock size, or { problem } in words. `how` is "new"
+ * (graphics.js fresh, keeping each row's colour from a loaded template) or "recolor" (needs one).
+ */
+export function makeGraphic({ kind, seed, how = "new", template = null }) {
+  if (!SHEETS[kind]) return { problem: `There is no graphic called ${kind}.` };
+  if (template) {
+    const problem = templateProblem(kind, template);
+    if (problem) return { problem };
+  }
+  if (how === "recolor") {
+    if (!template) return { problem: `Load your ${LABELS[kind].toLowerCase()} sheet to recolour it.` };
+    return { picture: recolor(template, seed) };
+  }
+  return { picture: fresh(kind, seed, template) };
+}
+
+/** What a weapon graphic's credit says about where it came from. */
+export function graphicCredit({ kind, seed, how, fromSheet, date }) {
+  if (how === "recolor") return `${LABELS[kind]} recoloured with the Ship Lab (seed ${seed}) from a sheet the maker loaded, on ${date}.`;
+  const from = fromSheet ? ", row colours from a sheet the maker loaded" : "";
+  return `${LABELS[kind]} drawn with the Ship Lab's procedural generator (seed ${seed}${from}) on ${date}.`;
+}
+
+/** The download's name: the stock sheet's name, as a PNG. */
+export const graphicFile = (kind) => `${kind}.png`;
+
+/**
+ * Where a weapon graphic goes. The pack format carries ship sheets only ([[ship_sheet]]), so a stock
+ * graphic cannot travel in a pack yet: the download is the PNG on its own.
+ */
+export function graphicWhere(kind) {
+  return [
+    "Packs carry ship sheets only, so this is a PNG on its own.",
+    `In a client's graphics folder, rename it ${kind}.bm2 and put it over the stock file: the Foundation Client reads PNG in a .bm2.`,
+    `With no ${kind}.bm2 or ${kind}.bmp there, ${kind}.png is read as it is.`,
+  ].join("\n");
+}
+
+/** Frame `col` of row `r` of a sheet whose frames are `cell` pixels square. */
+export function cellOf(picture, cell, col, r) {
+  const f = { width: cell, height: cell, data: new Uint8ClampedArray(cell * cell * 4) };
+  for (let y = 0; y < cell; y++) {
+    const at = ((r * cell + y) * picture.width + col * cell) * 4;
+    f.data.set(picture.data.subarray(at, at + cell * 4), y * cell * 4);
+  }
+  return f;
+}
+
+const ROLE_NAMES = { regular: "Regular", emp: "EMP", bounce: "Bounce", thor: "Thor", burst: "Burst", armed: "Armed",
+  item: "Item", ball: "Ball", phased: "Phased", trail: "Trail", enemy: "Enemy", own: "Own" };
+
+/** A row's caption: what it is and its weapon level ("Bounce L2", "Thor"). */
+export const rowLabel = ({ role, level }) => `${ROLE_NAMES[role] ?? role}${level ? ` L${level}` : ""}`;
+
+/** Keeps a weapon or item sheet in the account's Armory as a graphic standing in for stock sheet `kind`. */
+export function keepGraphic(client, { png, name, madeBy, kind }) {
+  return client.uploadFile("graphic", png, { name, madeBy, sheet: kind });
+}
+
 // ---------------------------------------------------------------- DOM
 
 const canvasOf = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
@@ -144,6 +212,8 @@ function start() {
   options($("palette"), Object.keys(PALETTES), true);
   options($("hull"), Object.keys(HULLS), true);
   options($("set-palette"), Object.keys(PALETTES), false);
+  $("gfx-kind").replaceChildren(...GRAPHIC_KINDS.map((k) => Object.assign(document.createElement("option"), { value: k, textContent: LABELS[k] })));
+  $("gfx-kind").value = "bombs";
   $("for-ship").replaceChildren(...SHIP_NAMES.map((n, i) => Object.assign(document.createElement("option"), { value: String(i), textContent: n })));
 
   const state = {
@@ -151,6 +221,7 @@ function start() {
     one: { seed: newSeed(), front: 0 },
     set: { seed: newSeed(), palette: Object.keys(PALETTES)[0], locked: {}, fronts: Array(8).fill(0), shown: 0 },
     sheets: [], // what is shown: [{ slot, seed, sheet }]
+    gfx: { kind: "bombs", seed: newSeed(), how: "new", template: null, file: "", picture: null },
   };
   state.set.palette = $("set-palette").value = Object.keys(PALETTES)[state.set.seed % Object.keys(PALETTES).length];
 
@@ -206,16 +277,54 @@ function start() {
   const ids = () => (state.mode === "set" ? state.sheets.map((x) => ({ slot: x.slot, id: x.slot + 1 }))
     : [{ slot: Number($("for-ship").value), id: Number($("sheet-id").value) }]);
 
+  // Weapon graphics: one sheet, shown at 2x, with each row animated below it.
+  let rows = []; // [{ canvas, row }] for the animation
+  function drawGraphic() {
+    const g = state.gfx;
+    const r = makeGraphic(g);
+    if (r.problem) say(r.problem, true);
+    g.picture = r.picture ?? null;
+    const sheet = SHEETS[g.kind], c = $("gfx-sheet");
+    $("gfx-for").textContent = `· ${LABELS[g.kind]}, ${sheet.width}×${sheet.height}`;
+    $("gfx-recolor").disabled = !g.template;
+    $("gfx-recolor").title = g.template ? "" : "Load your sheet first";
+    if (g.picture) paint(c, g.picture);
+    else { c.width = sheet.width; c.height = sheet.height; c.getContext("2d").clearRect(0, 0, c.width, c.height); }
+    c.style.width = `${sheet.width * 2}px`;
+    rows = sheet.rows.map((spec, i) => {
+      const li = document.createElement("li"), canvas = canvasOf(sheet.cell, sheet.cell);
+      canvas.className = "pixel";
+      li.append(canvas, Object.assign(document.createElement("span"), { className: "name", textContent: rowLabel(spec) }));
+      return { li, canvas, row: i };
+    });
+    $("gfx-rows").replaceChildren(...rows.map((x) => x.li));
+    $("credit").textContent = graphicCredit({ kind: g.kind, seed: g.seed, how: g.how, fromSheet: !!g.template, date: today() });
+    $("gfx-where").textContent = graphicWhere(g.kind);
+  }
+  async function pictureFrom(file) {
+    const bitmap = await createImageBitmap(file);
+    const c = canvasOf(bitmap.width, bitmap.height), g = c.getContext("2d");
+    g.drawImage(bitmap, 0, 0);
+    return { width: c.width, height: c.height, data: g.getImageData(0, 0, c.width, c.height).data };
+  }
+
   function setMode(mode) {
     state.mode = mode;
     for (const b of document.querySelectorAll(".lab-mode[data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+    const weapons = mode === "weapons";
     $("ship-tools").hidden = mode !== "ship";
     $("set-tools").hidden = mode !== "set";
+    $("weapon-tools").hidden = !weapons;
+    $("ship-view").hidden = $("pack-fields").hidden = $("ship-visual-box").hidden = weapons;
+    $("gfx-where-box").hidden = !weapons;
     $("for-ship-field").hidden = $("sheet-id-field").hidden = mode !== "ship";
     $("keep-name-field").hidden = false;
     $("keep").textContent = mode === "set" ? "Keep all eight in my Armory" : "Keep in my Armory";
+    $("download-png").textContent = weapons ? "Download PNG" : "Sheet PNG";
+    $("download-png").className = weapons ? "button" : "";
+    $("credit-head").textContent = weapons ? "Credit" : "In the pack's description";
     say("");
-    if (mode === "set") drawSet(); else drawShip();
+    if (weapons) drawGraphic(); else if (mode === "set") drawSet(); else drawShip();
   }
   for (const b of document.querySelectorAll(".lab-mode[data-mode]")) b.addEventListener("click", () => setMode(b.dataset.mode));
 
@@ -233,6 +342,42 @@ function start() {
   $("pack-name").addEventListener("input", () => show(shown.slot));
   $("reroll").addEventListener("click", () => { state.set.seed = newSeed(); for (let i = 0; i < 8; i++) if (state.set.locked[i] === undefined) state.set.fronts[i] = 0; drawSet(); });
   $("set-palette").addEventListener("change", () => { state.set.palette = $("set-palette").value; drawSet(); });
+  function forgetSheet() {
+    Object.assign(state.gfx, { template: null, file: "", how: "new" });
+    $("gfx-file").value = "";
+    $("gfx-clear").hidden = true;
+    $("gfx-loaded").textContent = "Optional: a BMP or PNG of the stock size.";
+  }
+  $("gfx-kind").addEventListener("change", () => {
+    const g = state.gfx, was = g.file;
+    g.kind = $("gfx-kind").value;
+    g.how = "new";
+    // A loaded sheet fits one size: keep it only where it fits.
+    const misfit = g.template && templateProblem(g.kind, g.template);
+    if (misfit) forgetSheet();
+    say(misfit ? `${was} doesn't fit: ${misfit} Load a ${LABELS[g.kind].toLowerCase()} sheet to use one.` : "");
+    drawGraphic();
+  });
+  $("gfx-new").addEventListener("click", () => { Object.assign(state.gfx, { seed: newSeed(), how: "new" }); say(""); drawGraphic(); });
+  $("gfx-recolor").addEventListener("click", () => { Object.assign(state.gfx, { seed: newSeed(), how: "recolor" }); say(""); drawGraphic(); });
+  $("gfx-file").addEventListener("change", async () => {
+    const file = $("gfx-file").files?.[0];
+    if (!file) return;
+    let pic;
+    try { pic = await pictureFrom(file); } catch { return say(`${file.name} isn't a picture this browser can read: load a PNG or BMP.`, true); }
+    const g = state.gfx, problem = templateProblem(g.kind, pic);
+    if (problem) { $("gfx-file").value = ""; return say(problem, true); }
+    Object.assign(g, { template: pic, file: file.name, how: "new", seed: newSeed() });
+    $("gfx-loaded").textContent = `Using ${file.name}. New look keeps each row's colour from it; Recolor turns all of its colours to a new hue.`;
+    $("gfx-clear").hidden = false;
+    say("");
+    drawGraphic();
+  });
+  $("gfx-clear").addEventListener("click", () => {
+    forgetSheet();
+    say("");
+    drawGraphic();
+  });
 
   $("sheet").addEventListener("click", (e) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -260,7 +405,13 @@ function start() {
   const frameCanvas = canvasOf(CELL, CELL);
   function frameLoop() {
     tick++;
-    if (shown) {
+    if (state.mode === "weapons") {
+      const g = state.gfx, sheet = SHEETS[g.kind];
+      if (g.picture && tick % 6 === 0) {
+        const col = (tick / 6) % sheet.frames;
+        for (const x of rows) paint(x.canvas, cellOf(g.picture, sheet.cell, col, x.row));
+      }
+    } else if (shown) {
       const f = frameOf(shown.sheet, Math.floor(tick / 4) % FRAMES);
       spin.putImageData(new ImageData(f.data, CELL, CELL), 0, 0);
       paint(roll, rollFrame(frameOf(shown.sheet, 0), Math.sin(tick / 40) * 75));
@@ -291,6 +442,12 @@ function start() {
     say(`Downloaded ${r.name}. Put it on your zone and add the [ShipVisual] lines to the arena's arena.conf.`);
   });
   $("download-png").addEventListener("click", async () => {
+    if (state.mode === "weapons") {
+      const g = state.gfx;
+      if (!g.picture) return say(`Make a ${LABELS[g.kind].toLowerCase()} sheet first.`, true);
+      save(await pngBytes(g.picture), graphicFile(g.kind), "image/png");
+      return say(`Downloaded ${graphicFile(g.kind)}. ${graphicWhere(g.kind).split("\n")[1]}`);
+    }
     save(await pngBytes(shown.sheet), `${SHIP_NAMES[shown.slot].toLowerCase()}-${shown.seed}.png`, "image/png");
   });
 
@@ -305,6 +462,12 @@ function start() {
   });
   $("keep").addEventListener("click", async () => {
     const madeBy = $("keep-as").value;
+    if (state.mode === "weapons") {
+      const g = state.gfx;
+      if (!g.picture) return say(`Make a ${LABELS[g.kind].toLowerCase()} sheet first.`, true);
+      const r = await keepGraphic(client, { png: await pngBytes(g.picture), name: `Ship Lab ${LABELS[g.kind]} ${g.seed}`.slice(0, 48), madeBy, kind: g.kind });
+      return r.ok ? say("Kept in your Armory.") : say(r.error.message || messageFor(r), true);
+    }
     const todo = state.mode === "set" ? state.sheets : [shown];
     for (const x of todo) {
       const name = `${$("pack-name").value.trim() || "Ship Lab"} ${SHIP_NAMES[x.slot]}`.slice(0, 48);
