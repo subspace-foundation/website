@@ -10,6 +10,7 @@ import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf, PACK_LI
 import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
 import { writeDesign, readDesign, DESIGN_PATH } from "./design.js";
 import { packBytes } from "./open.js";
+import { createLiveStage, detect, missingText, meterRows, healthText, OverrunWindow, EVENTS, SCENES } from "./stage.js";
 
 const enc = new TextEncoder();
 const kib = (n) => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${Math.round(n / 1024)} KiB` : `${(n / 1048576).toFixed(2)} MiB`);
@@ -37,6 +38,12 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   let fromInspector = false;
   let saveTimer = null;
   let lastZip = 0;
+  // The live stage: the client's browser build, loaded the first time the stage shows it.
+  let mode = "live";
+  let live = null;
+  let livePack = null; // the pack id the client was started on
+  let liveProblem = null; // why the live stage can't run here, in words
+  let overruns = new OverrunWindow();
   const bitmaps = new Map(); // image path -> ImageBitmap, for the asset thumbnails
   const slicers = new Map(); // image path -> { cols, rows }, the sheet slicer's grid
 
@@ -71,6 +78,12 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     $("e-meta").textContent = `${session.version} · API ${Math.max(2, report.meta.api_version)}`;
     $("e-saved").textContent = session.changed ? "" : "Opened";
     lastZip = report.size;
+    overruns = new OverrunWindow();
+    $("e-meters").replaceChildren();
+    if (live?.started && livePack !== packId) {
+      setHealth("warn", `The client is still running ${livePack}: it runs one pack a page. Reload the page to run ${packId} in it.`);
+    }
+    setMode(liveProblem ? "sketch" : mode);
     renderAll(true);
     if (session.changed) scheduleSave(0);
   }
@@ -102,6 +115,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     try {
       const bytes = await bytesNow();
       lastZip = bytes.length;
+      if (live?.started && livePack === session.packId) {
+        live.run(bytes).catch((e) => setHealth("over", `The client didn't take the new version: ${e.message}`));
+      }
       if (!store.available) {
         $("e-saved").textContent = "This browser isn't keeping packs: download what you make.";
       } else {
@@ -286,8 +302,10 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         g.fillText(selected.id, x0 - 4 * px, y0 - 8 * px);
       }
     }
-    $("e-stagenote").textContent = `A sketch of where each element sits at ${screen.label} (${width} × ${height} HUD units). ` +
-      "Dashed outlines are shown only by a rule, or text measured roughly. The live client draws the real thing here once it's wired to the stage.";
+    $("e-stagenote").textContent = mode === "live"
+      ? "The SubSpace Foundation Client, running your pack offline: each edit reloads it. Select and move elements in Sketch."
+      : `A sketch of where each element sits at ${screen.label} (${width} × ${height} HUD units). ` +
+        "Dashed outlines are shown only by a rule, or text measured roughly. Click to select, drag to move. Live client shows the real thing.";
     const off = offScreenAnywhere(ed.design, imageDims());
     const ids = Object.keys(off);
     $("e-offscreen").textContent = ids.length
@@ -352,6 +370,83 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key];
       if (d) { ev.preventDefault(); nudge(ed.selected, d[0], d[1], `${ed.selected}:nudge`); renderInspector(); }
     });
+  }
+
+  // ---- the live stage ------------------------------------------------------------------------------
+
+  function setHealth(level, text) {
+    $("e-health").textContent = text;
+    $("e-health").classList.toggle("err", level === "over");
+    $("e-health").classList.toggle("c2-warn", level === "warn");
+  }
+
+  function setMode(m) {
+    mode = m;
+    for (const b of document.querySelectorAll("#e-mode button")) {
+      b.setAttribute("aria-pressed", b.dataset.mode === m ? "true" : "false");
+      if (b.dataset.mode === "live") b.disabled = !!liveProblem;
+    }
+    $("e-live").hidden = m !== "live";
+    $("e-stage").hidden = m !== "sketch";
+    $("e-scene").hidden = m !== "live";
+    $("e-meters").hidden = m !== "live";
+    if (m === "live") startLive();
+    if (ed) renderStage();
+  }
+
+  async function startLive() {
+    const miss = missingText(detect());
+    if (miss) return unavailable(miss);
+    live ??= createLiveStage({ host: $("e-live"), onStats });
+    try {
+      if (live.started) return;
+      setHealth("ok", "Loading the client...");
+      const info = await live.load();
+      clientNote(info);
+      if (!session || mode !== "live") return;
+      livePack = session.packId;
+      await live.run(await bytesNow(), $("e-scenes").value);
+      setHealth("ok", "Running your pack. The meters come once a second.");
+    } catch (e) {
+      unavailable(e.message);
+    }
+  }
+
+  function unavailable(text) {
+    liveProblem = text;
+    setMode("sketch");
+    setHealth("warn", text);
+  }
+
+  function clientNote(info) {
+    const short = String(info.commit || "").slice(0, 7);
+    $("e-clientnote").replaceChildren("The stage runs the SubSpace Foundation Client's browser build",
+      short ? ` (${short})` : "", ", licensed GPL-2.0: ",
+      el("a", { class: "link", href: info.source || "https://github.com/subspace-foundation/oss-client", rel: "noopener", textContent: "source" }), " · ",
+      el("a", { class: "link", href: "/create/client/LICENSE.txt", textContent: "licence" }), " · ",
+      el("a", { class: "link", href: "/create/client/ASSETS.md", textContent: "the classic graphics it draws with" }),
+      ", which are not this project's work.");
+  }
+
+  function onStats(list) {
+    if (!session || !Array.isArray(list)) return;
+    const stat = list.find((x) => x.pack_id === session.packId);
+    if (!stat) return;
+    const rows = meterRows(stat);
+    $("e-meters").replaceChildren(...rows.flatMap((r, i) => [i ? " · " : "",
+      el("span", { class: r.level === "ok" ? "" : r.level === "warn" ? "c2-warn" : "c2-over", textContent: r.text })]));
+    const h = healthText(stat, overruns.add(stat.overruns, performance.now() / 1000));
+    setHealth(h.level, h.text);
+  }
+
+  function fire(steps) {
+    let at = 0;
+    for (const [kind, arg] of steps) {
+      setTimeout(() => {
+        try { live?.fire(kind, arg); } catch (e) { setHealth("warn", e.message); }
+      }, at);
+      at += 250;
+    }
   }
 
   // ---- assets -----------------------------------------------------------------------------------
@@ -659,6 +754,11 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     else if (mod && ev.key.toLowerCase() === "y") { ev.preventDefault(); ed.redo(); }
   });
   wireStage();
+  for (const b of document.querySelectorAll("#e-mode button")) b.addEventListener("click", () => setMode(b.dataset.mode));
+  $("e-scenes").replaceChildren(...SCENES.map((x) => el("option", { value: x.id, textContent: x.label })));
+  $("e-events").replaceChildren(...EVENTS.map((ev) => el("button", { type: "button", class: "btn btn-secondary btn-sm",
+    textContent: ev.label, onclick: () => fire(ev.fire) })));
+  $("e-arena-send").addEventListener("click", () => fire([["arena", $("e-arena").value]]));
 
   return { open };
 }

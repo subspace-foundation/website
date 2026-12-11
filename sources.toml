@@ -48,9 +48,10 @@ packs = ["voice-menu"]
 readme = "packs/README.md"
 
 # The oss-client revision CI builds oss-pack from, to check the creator's packs and run the pack
-# designer's runtime, and to build and check the feature bundles below. Apart from the pack list
-# above so the two can move separately: this one needs a client that knows every API the creator
-# writes for (API 2 for designer packs), and `oss-pack feature`.
+# designer's runtime, to build and check the feature bundles below, and to build the browser
+# client the pack creator's live stage runs (web/build.sh, with the preview export). Apart from
+# the pack list above so the two can move separately: this one needs a client that knows every API
+# the creator writes for (API 2 for designer packs), and `oss-pack feature`.
 [oss_pack]
 repo = "https://github.com/subspace-foundation/oss-client"
 rev = "d3913c79cbf17a7d4c5cb5f9545f38ab1c46681a"

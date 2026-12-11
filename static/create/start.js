@@ -59,16 +59,19 @@ async function openEditor(args) {
 
 /** A new pack with an empty design, under a pack id not kept here yet. */
 async function newDesign() {
-  const kept = new Set((await store.list().catch(() => [])).map((r) => r.pack_id));
+  const taken = new Set((await store.list().catch(() => [])).map((r) => r.pack_id));
   let packId = "myzone.my-design";
-  for (let n = 2; kept.has(packId); n++) packId = `myzone.my-design-${n}`;
+  for (let n = 2; taken.has(packId); n++) packId = `myzone.my-design-${n}`;
   const meta = { pack_id: packId, version: "0.1.0", name: "My design", description: "Made in the Foundation pack creator.",
     authors: [], api_version: 2 };
   const built = await buildPack({ meta, files: designerFiles(BLANK_DESIGN, await runtime()) });
   if (!built.ok) throw new Error(built.problems[0].message);
   const report = await openPack(built.zip);
-  await store.keep({ pack_id: packId, name: meta.name, version: meta.version, bytes: built.zip, mine: true }).catch(() => {});
+  let kept = store.available;
+  await store.keep({ pack_id: packId, name: meta.name, version: meta.version, bytes: built.zip, mine: true })
+    .catch(() => { kept = false; });
   await openEditor({ report, files: report.files, packId });
+  if (!kept) $("e-saved").textContent = "This browser isn't keeping packs: download what you make.";
 }
 
 function say(text, isError = false) {
