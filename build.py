@@ -1786,11 +1786,12 @@ def demo_attrs(p: Pack) -> str:
 # kill streak, as #137 had them; then Name Effects with its different effects (website#176).
 HOME_SHOWCASE = [
     ("foundation.voice-menu", "Zones bring their own game",
-     "Custom HUDs, menus, sounds and music, delivered the moment you join."),
+     ("Custom HUDs, menus, sounds and music", "Delivered the moment you join",
+      "New game modes, no server rebuild")),
     ("example.kill-streak", "Play in your browser",
-     "Nothing to install. Open it and fly, with the classic graphics and sounds built in."),
+     ("Nothing to install", "Classic graphics and sounds built in", "Smoother ship movement")),
     ("foundation.name-fx", "A modern look",
-     "Glow and motion everywhere, and real light from every shot and explosion."),
+     ("Glow and motion", "Real light from every shot and explosion", "Any resolution, any refresh rate")),
 ]
 # What the game is built on, for Continuum players (website#200). Only what is true today: not every
 # ASSS module is ported, Continuum's encryption isn't in it, and only the browser client uses QUIC.
@@ -1922,7 +1923,7 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
         if not p:
             continue
         shows.append(f'<li class="hs">{home_stage(p, sound=(i == "foundation.voice-menu"))}'
-                     f'<div class="hs-body"><h3 class="h3">{esc(head)}</h3><p>{esc(note)}</p>'
+                     f'<div class="hs-body"><h3 class="h3">{esc(head)}</h3><ul class="hs-points">{"".join(f"<li>{esc(x)}</li>" for x in note)}</ul>'
                      f'<a class="arrow-link" href="{esc(pack_url(p))}">{esc(p.name)} <span aria-hidden="true">→</span></a></div></li>')
     feats = {f.feature_id: f for f in features or []}
     feat_cards = []

@@ -636,17 +636,15 @@ class Build(unittest.TestCase):
         self.assertIn('class="sound-key hc-sound" aria-pressed="false"', shows[0])
         self.assertEqual(step.count("sound-key"), 1, "only Voice Menu has the sound key")
         self.assertIn('data-demo="killstreak"', shows[1])
-        # website#200: each card is a short headline naming a big feature and one punchy line; the home
-        # page says only what we do, never what Continuum can't
-        self.assertIn("Zones bring their own game", shows[0])
-        self.assertIn("delivered the moment you join", shows[0])
-        self.assertIn("Play in your browser", shows[1])
-        self.assertIn("Nothing to install", shows[1])
-        self.assertIn("A modern look", shows[2])
-        self.assertIn("real light from every shot and explosion", shows[2])
-        for show in shows:
-            body = re.search(r'<p>(.*?)</p>', show.split('class="hs-body"')[1], re.S).group(1)
-            self.assertLess(len(body), 100, "one short line per card")
+        # website#200: each card is a short headline naming a big feature and two or three big features under
+        # it, built to be scanned; the home page says only what we do, never what Continuum can't
+        for show, head, points in zip(shows, ("Zones bring their own game", "Play in your browser", "A modern look"),
+                                      ("delivered the moment you join", "nothing to install", "real light from every shot")):
+            self.assertIn(f'<h3 class="h3">{head}</h3>', show)
+            items = re.findall(r"<li>(.*?)</li>", show.split('class="hs-points"')[1].split("</ul>")[0])
+            self.assertIn(len(items), (2, 3))
+            self.assertTrue(all(len(x) <= 45 for x in items), items)
+            self.assertIn(points, " ".join(items).lower())
         self.assertNotIn("Continuum", "".join(shows))
         self.assertNotIn("home-lead", step.split('class="hs"')[0])
         for pack_head in ("Talk to your team in one key", "Make a moment of every streak", "Make a name stand out"):
@@ -660,7 +658,6 @@ class Build(unittest.TestCase):
             self.assertIn(words, built)
         for claim in ("unchanged", "every ASSS module", "encryption", "game runs over QUIC"):
             self.assertNotIn(claim, built)
-        self.assertIn('<h3 class="h3">A modern look</h3>', shows[2])
         clip = re.search(r"<video [^>]*>.*?</video>", shows[2]).group(0)
         self.assertIn('class="hs-clip"', clip)
         self.assertEqual(re.findall(r'<source src="([^"]+)" type="([^"]+)">', clip),
