@@ -41,7 +41,7 @@ readme = "packs/README.md"
 # writes for (API 2 for designer packs), and `oss-pack feature`.
 [oss_pack]
 repo = "https://github.com/subspace-foundation/oss-client"
-rev = "30e148e18ad9916519cd4656b71de7dd965634dc"
+rev = "d3913c79cbf17a7d4c5cb5f9545f38ab1c46681a"
 
 # The Features list (/features/): official feature bundles, built and checked when the site is
 # built. `origin` is where zones fetch them (features.json gives each bundle's full address there);
@@ -163,3 +163,11 @@ pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "f5ee
 name = "Base duel"
 folder = "features/base-duel"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "b245d88efa4490d13e8f440e124b06dbb5223f52", path = "examples/lua/base-duel" }
+
+# Time Trial 1.0.0 (website#132): the Time Trial pack 1.4.0 (oss-client#346) and nothing for the
+# server to run. Its course is three pack choices (feature-bundle 0.7.0), placed on the arena's map
+# by its owner: the start line, the checkpoints and the finish line. Not published until signed.
+[[feature_candidates]]
+name = "Time Trial"
+folder = "features/time-trial"
+pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "d3913c79cbf17a7d4c5cb5f9545f38ab1c46681a", path = "examples/time-trial" }
