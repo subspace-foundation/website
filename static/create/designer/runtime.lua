@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.1.0. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.1.1. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -21,8 +21,11 @@
 -- The runtime keeps to the client's caps by itself: it skips a burst or a sound that would pass
 -- 8 a second and music changes past 2 a second, and stops drawing short of 1000 calls and 256
 -- keyed shapes a hook, so a design never stops the pack with a limit error.
+--
+-- 1.1.1: a burst at an element that isn't drawn yet (one the same rule just showed) waits for
+-- the element's first draw, up to a second and 8 bursts, instead of being skipped.
 
-local M = { version = '1.1.0' }
+local M = { version = '1.1.1' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -86,6 +89,7 @@ function M.load(name)
   local over = {}       -- id -> overrides from design.set
   local counters = {}   -- id -> { value, running, acc }
   local boxes = {}      -- id -> { x, y } centre last drawn on the HUD, for bursts at an element
+  local waiting = {}    -- id -> { { spec, at }, ... } bursts at an element not drawn yet (8 at most, 1 s old at most)
   local handlers = {}   -- moment -> { fn, ... } from design.on
   local rate = { burst = {}, sound = {}, music = {} }
 
@@ -181,6 +185,7 @@ function M.load(name)
   end
 
   local function hide(id)
+    waiting[id] = nil
     local s = shown[id]
     if s and not s.hiding then s.hiding = now end
   end
@@ -223,9 +228,18 @@ function M.load(name)
     elseif act == 'burst' then
       if not oss.burst then return end
       local spec = copy(a.spec)
-      local layer, x, y = placeOf(spec.at or 'me', ev)
+      local at = spec.at or 'me'
+      local layer, x, y = placeOf(at, ev)
       spec.at = nil
-      if layer and allow('burst', 8) then
+      local el = type(at) == 'string' and string.sub(at, 1, 8) == 'element:' and string.sub(at, 9)
+      if not layer and el and byId[el] then
+        -- An element the same rule has just shown has no place until it's drawn: burst then, if
+        -- that's within a second. The rate is counted when it's sent.
+        local q = waiting[el] or {}
+        waiting[el] = q
+        if #q >= 8 then table.remove(q, 1) end
+        table.insert(q, { spec = spec, at = now })
+      elseif layer and allow('burst', 8) then
         spec.layer, spec.x, spec.y = spec.layer or layer, x, y
         oss.burst(spec)
       end
@@ -413,6 +427,18 @@ function M.load(name)
         ctx.line(x, y, baseX + (field(e, 'x2') or 0), baseY + (field(e, 'y2') or 0), opts)
       end
       calls = calls + 1
+      local queued = waiting[e.id]
+      if queued and boxes[e.id] then
+        waiting[e.id] = nil
+        local b = boxes[e.id]
+        for _, w in ipairs(queued) do
+          if now - w.at <= 1 and oss.burst and allow('burst', 8) then
+            local sp = w.spec
+            sp.layer, sp.x, sp.y = sp.layer or b.layer, b.x, b.y
+            oss.burst(sp)
+          end
+        end
+      end
     end
     for _, e in ipairs(elements) do
       if (e.layer or 'hud') == layer then
@@ -465,7 +491,10 @@ function M.load(name)
     stats.kills, stats.deaths, stats.streak = 0, 0, 0
     fire('arena_enter', { name = name })
   end
-  function D.on_arena_leave() fire('arena_leave', {}) end
+  function D.on_arena_leave()
+    waiting = {}
+    fire('arena_leave', {})
+  end
   function D.on_tick(dt) tick(dt) end
   function D.on_kill(ev)
     fire('kill', { killer = ev.killer, killed = ev.killed, bounty = ev.bounty, flags = ev.flags })

@@ -1,0 +1,279 @@
+// What the When tab offers: the moments a rule can wait for, the conditions and actions it can
+// have, and the catalogue of what a pack can show. Every one is something designer runtime 1.1.1
+// already runs (static/create/designer/runtime.lua); nothing here adds to the runtime. No DOM, so
+// it's tested in node.
+
+import { ID } from "./editor.js";
+
+/**
+ * Keys a pack can bind and actually get: the client refuses keys that fire, steer, thrust or
+ * type in the chat line (lua-client-api "Input"), so in practice the function and editing keys.
+ */
+export const KEYS = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+  "Insert", "Delete", "Home", "End", "PgUp", "PgDn"];
+
+/**
+ * The moments, in the order the When tab lists them. `param` is the part of the moment's name the
+ * author picks (key.F9, counter.round.end, every.5); `conds` the conditions it may have beyond the
+ * counter ones every moment may have. `fires` is the live stage's event that makes it happen, if any.
+ */
+export const MOMENTS = [
+  { id: "kill.mine", label: "I make a kill", conds: ["streak"], fires: "kill.mine",
+    help: "Your ship kills another. The pack counts your kills and streak from the kill line." },
+  { id: "streak", label: "My streak goes up", conds: ["streak"], fires: "kill.mine",
+    help: "Right after each of your kills, with the new streak: add “streak at least 3” for a banner at three." },
+  { id: "death", label: "I die", conds: ["streak"], fires: "death",
+    help: "Your ship is killed. Its streak condition is the streak that just ended." },
+  { id: "kill", label: "Any kill in the arena", conds: ["mine"], fires: "kill",
+    help: "Every kill the kill line shows, yours and everyone else's." },
+  { id: "goal", label: "A goal is scored", conds: [], fires: "goal",
+    help: "When the client announces a goal in a ball game." },
+  { id: "flag_victory", label: "A flag game is won", conds: [], fires: "flag_victory",
+    help: "When the client announces a flag game's winner." },
+  { id: "chat.arena", label: "An arena message says…", conds: ["contains"], fires: "arena",
+    help: "An arena message (the yellow lines) that contains your text. This is how a pack follows a classic game mode: most announce rounds and wins in arena messages." },
+  { id: "key", label: "I press a key", param: "key", conds: [],
+    help: "A key the pack binds. The client refuses keys that fire, steer or type, so pick a function or editing key; the player may rebind it." },
+  { id: "counter", label: "A counter ends", param: "counter", conds: [],
+    help: "One of the pack's counters reaches its stop value." },
+  { id: "every", label: "Every few seconds", param: "seconds", conds: [],
+    help: "Over and over while the pack runs. Add a counter condition to run only some of the time." },
+  { id: "load", label: "The pack starts", conds: [],
+    help: "Once, when the pack loads: start a counter, show a welcome." },
+  { id: "arena_enter", label: "I enter an arena", conds: [],
+    help: "Each time you enter an arena. Your kills, deaths and streak start again from 0." },
+  { id: "arena_leave", label: "I leave the arena", conds: [], help: "As you leave an arena." },
+  { id: "custom", label: "A moment from main.lua", param: "name", conds: [],
+    help: "A moment of your own: scripts/main.lua makes it happen with design.fire('name', ev). Use it for what the rules can't see, like a game mode's own messages." },
+];
+
+/** What each action does, in the order an action row offers them. */
+export const ACTIONS = [
+  { id: "show", label: "Show", help: "Show an element that waits for a rule (Shown: When a rule shows it). It stays for its own life, then fades." },
+  { id: "hide", label: "Hide", help: "Hide an element now, with its fade." },
+  { id: "set", label: "Set", help: "Change one thing about an element from now on: its text, colour or opacity." },
+  { id: "burst", label: "Burst", help: "A burst of particles the client moves and draws itself. At most 8 a second: the runtime skips the rest." },
+  { id: "sound", label: "Sound", help: "Play one of the pack's sounds. At most 8 starts a second. Sound has the rest: music, pitch, and what happens when it's still playing." },
+  { id: "start", label: "Start", help: "Start a counter counting." },
+  { id: "stop", label: "Stop", help: "Stop a counter where it is." },
+  { id: "reset", label: "Reset", help: "Stop a counter and put it back to its start value." },
+];
+
+/** What a Set action may change: the field as the runtime's design.set takes it. */
+export const SET_FIELDS = [
+  { id: "text", label: "Text" },
+  { id: "opts.color", label: "Colour" },
+  { id: "opts.alpha", label: "Opacity" },
+];
+
+/** Where a burst or a sound happens: the runtime's `at` and `place`. */
+export const PLACES = [
+  { id: "me", label: "my ship" },
+  { id: "killed", label: "the killed ship, if on screen" },
+  { id: "killer", label: "the killer's ship, if on screen" },
+];
+
+/** Burst looks to start from: oss.burst fields. The author can change each after. */
+export const BURSTS = {
+  sparks: { label: "Sparks", spec: { count: 24, speed: [80, 240], life: [0.3, 0.7], color: "#ffd060", blend: "add", drag: 2 } },
+  ring: { label: "Ring", spec: { count: 48, speed: [160, 170], life: [0.5, 0.5], alpha: [1, 0], color: "#80c0ff", blend: "add" } },
+  confetti: { label: "Confetti", spec: { count: 40, speed: [60, 200], life: [1, 2], gravity: 200, color: "#ff6080" } },
+  smoke: { label: "Smoke", spec: { count: 16, speed: [10, 40], life: [1, 2], scale: [1, 4], alpha: [0.6, 0], color: "#909090" } },
+};
+
+/**
+ * Everything a design can show, and where the player already sees it: the spec's rule is that a
+ * pack shows nothing the client doesn't (lua-client-api "What a pack can see"). `token` goes in a
+ * text; `lua` is readable from scripts/main.lua only.
+ */
+export const CATALOGUE = [
+  { group: "You", token: "{me.kills}", where: "Counted by the pack from the kill line, from when you enter the arena." },
+  { group: "You", token: "{me.deaths}", where: "Counted by the pack from the kill line." },
+  { group: "You", token: "{me.streak}", where: "Your kills since you last died, counted by the pack." },
+  { group: "You", token: "{streak.title}", where: "The streak's title: DOUBLE KILL at 2, up to GODLIKE at 6 and above." },
+  { group: "You", token: "{me.energy}", where: "Your HUD's energy." },
+  { group: "You", token: "{me.bounty}", where: "Your HUD's bounty." },
+  { group: "You", token: "{me.flags}", where: "The flags you carry, as your HUD shows them." },
+  { group: "You", token: "{me.name}", where: "Your name, as the game shows it." },
+  { group: "Arena", token: "{arena}", where: "The arena's name." },
+  { group: "Arena", token: "{scores.timer:clock}", where: "The arena's timer, when the client's scoreboard shows one." },
+  { group: "Arena", token: "{scores.teams.0}", where: "A team's score (team 0 here), when the scoreboard shows it." },
+  { group: "Your pack", token: "{counter.<id>}", where: "One of your counters; add :clock for 1:05 or :int for a whole number." },
+  { group: "Your pack", token: "{vars.<name>}", where: "A value the rule that showed the element gave it." },
+  { group: "main.lua only", lua: "oss.players()", where: "The stat box (F2) in its current view: name, team, kills." },
+  { group: "main.lua only", lua: "oss.visible_players()", where: "Ships drawn on screen or on the radar; never ones out of sight." },
+  { group: "main.lua only", lua: "oss.flags(), oss.balls()", where: "Flags and balls drawn on screen or on the radar." },
+];
+
+/** A rule's moment, split into the MOMENTS entry and its parameter: key.F9 → { kind: "key", param: "F9" }. */
+export function parseMoment(when) {
+  if (typeof when !== "string") return { kind: "custom", param: "" };
+  let m = when.match(/^key\.(.+)$/);
+  if (m) return { kind: "key", param: m[1] };
+  m = when.match(/^counter\.(.+)\.end$/);
+  if (m) return { kind: "counter", param: m[1] };
+  m = when.match(/^every\.(\d+(?:\.\d+)?)$/);
+  if (m) return { kind: "every", param: Number(m[1]) };
+  if (MOMENTS.some((x) => x.id === when && !x.param)) return { kind: when, param: null };
+  return { kind: "custom", param: when };
+}
+
+/** The moment's name the runtime matches, from a kind and its parameter. */
+export function momentId(kind, param) {
+  if (kind === "key") return `key.${param}`;
+  if (kind === "counter") return `counter.${param}.end`;
+  if (kind === "every") return `every.${param}`;
+  if (kind === "custom") return String(param ?? "");
+  return kind;
+}
+
+/** The moment's entry in MOMENTS. */
+export function momentOf(when) {
+  const { kind } = parseMoment(when);
+  return MOMENTS.find((x) => x.id === kind);
+}
+
+/** A rule's name in the list, made from what it does when it has no title of its own. */
+export function ruleTitle(rule) {
+  if (rule.title) return rule.title;
+  const { kind, param } = parseMoment(rule.when);
+  const c = rule.cond || {};
+  let s;
+  if (kind === "key") s = `Key ${param} pressed`;
+  else if (kind === "counter") s = `Counter ${param} ends`;
+  else if (kind === "every") s = `Every ${param} s`;
+  else if (kind === "custom") s = param ? `Moment “${param}”` : "A moment from main.lua";
+  else if (kind === "chat.arena") s = c.contains ? `Arena message says “${c.contains}”` : "An arena message";
+  else if (kind === "streak" && c.streak_at_least) s = `My streak reaches ${c.streak_at_least} or more`;
+  else if (kind === "streak" && c.streak_is) s = `My streak reaches ${c.streak_is}`;
+  else if (kind === "kill" && c.mine === false) s = "A kill that isn't mine";
+  else if (kind === "kill" && c.mine === true) s = "I make a kill (any kill)";
+  else s = momentOf(rule.when).label;
+  if (kind !== "streak") {
+    if (c.streak_at_least) s += `, streak ${c.streak_at_least}+`;
+    if (c.streak_is) s += `, streak ${c.streak_is}`;
+  }
+  if (c.counter) {
+    if (c.below !== undefined) s += `, ${c.counter} below ${c.below}`;
+    if (c.above !== undefined) s += `, ${c.counter} above ${c.above}`;
+  }
+  return s;
+}
+
+const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+
+/**
+ * What's wrong with the design's rules and counters, each as { rule (index) or counter (id),
+ * action (index, if one), field, message }. A rule with a problem still saves: the runtime skips
+ * what points at nothing, so these say what won't happen, not what will break.
+ * `sounds`: the pack paths of its sounds, to check a sound action's file.
+ */
+export function ruleProblems(design, { sounds = null } = {}) {
+  const out = [];
+  const elements = new Set((design.elements || []).map((e) => e.id));
+  const counters = new Set((design.counters || []).map((c) => c.id));
+  const seen = new Set();
+  for (const c of design.counters || []) {
+    const at = { counter: c.id };
+    if (!ID.test(c.id || "")) out.push({ ...at, field: "id", message: "A counter's name is a lowercase letter, then letters, digits, - or _ (32 at most)." });
+    else if (seen.has(c.id)) out.push({ ...at, field: "id", message: `Another counter is already called ${c.id}.` });
+    seen.add(c.id);
+    if (c.every !== undefined && !(isNum(c.every) && c.every >= 0.05)) out.push({ ...at, field: "every", message: "It counts every 0.05 seconds at the fastest." });
+    for (const f of ["from", "step", "stop_at"])
+      if (c[f] !== undefined && !isNum(c[f])) out.push({ ...at, field: f, message: "This must be a number." });
+    if (c.step === 0) out.push({ ...at, field: "step", message: "A step of 0 never changes the counter." });
+  }
+  const ruleIds = new Set();
+  (design.rules || []).forEach((r, i) => {
+    const at = { rule: i };
+    if (r.id !== undefined) {
+      if (ruleIds.has(r.id)) out.push({ ...at, field: "id", message: `Another rule is already called ${r.id}.` });
+      ruleIds.add(r.id);
+    }
+    const { kind, param } = parseMoment(r.when);
+    if (kind === "key" && !KEYS.includes(param)) out.push({ ...at, field: "when", message: `The client won't give a pack the key ${param}: pick one of ${KEYS[0]}–${KEYS[11]} or an editing key.` });
+    if (kind === "counter" && !counters.has(param)) out.push({ ...at, field: "when", message: `There's no counter called ${param}.` });
+    if (kind === "every" && !(param >= 0.1)) out.push({ ...at, field: "when", message: "Every 0.1 seconds at the fastest." });
+    if (kind === "custom" && !/^[a-z][a-z0-9_.-]{0,47}$/.test(param || "")) out.push({ ...at, field: "when", message: "Name the moment with lowercase letters, digits, ., - or _, starting with a letter; main.lua fires it with design.fire." });
+    const c = r.cond || {};
+    if (kind === "chat.arena" && !(typeof c.contains === "string" && c.contains.trim())) out.push({ ...at, field: "contains", message: "Say what the message contains, or every arena message would do it." });
+    for (const f of ["streak_at_least", "streak_is"])
+      if (c[f] !== undefined && !(Number.isInteger(c[f]) && c[f] >= 1)) out.push({ ...at, field: f, message: "A streak is a whole number from 1." });
+    if (c.counter !== undefined) {
+      if (!counters.has(c.counter)) out.push({ ...at, field: "counter", message: `There's no counter called ${c.counter}.` });
+      if (c.below === undefined && c.above === undefined) out.push({ ...at, field: "counter", message: "Say whether the counter is below or above a number." });
+    }
+    if (!(r.actions || []).length) out.push({ ...at, field: "actions", message: "This rule does nothing yet: add what happens." });
+    (r.actions || []).forEach((a, j) => {
+      const aat = { rule: i, action: j };
+      const where = (x) => (typeof x === "string" && x.startsWith("element:") ? x.slice(8) : null);
+      if (["show", "hide", "set"].includes(a.act) && !elements.has(a.target))
+        out.push({ ...aat, field: "target", message: a.target ? `There's no element called ${a.target}.` : "Pick an element." });
+      if (a.act === "set" && !SET_FIELDS.some((f) => f.id === a.field)) out.push({ ...aat, field: "field", message: "Pick what to change." });
+      if (["start", "stop", "reset"].includes(a.act) && !counters.has(a.counter))
+        out.push({ ...aat, field: "counter", message: a.counter ? `There's no counter called ${a.counter}.` : "Pick a counter." });
+      if (a.act === "burst") {
+        const el = where(a.spec?.at);
+        if (el !== null && !elements.has(el)) out.push({ ...aat, field: "at", message: `There's no element called ${el}.` });
+        const n = a.spec?.count;
+        if (n !== undefined && !(isNum(n) && n >= 1 && n <= 64)) out.push({ ...aat, field: "count", message: "A burst has 1 to 64 particles." });
+      }
+      if (a.act === "sound") {
+        if (!a.asset) out.push({ ...aat, field: "asset", message: "Pick a sound." });
+        else if (sounds && !sounds.includes(a.asset)) out.push({ ...aat, field: "asset", message: `The pack has no ${a.asset}.` });
+        if (a.volume !== undefined && !(isNum(a.volume) && a.volume >= 0 && a.volume <= 1)) out.push({ ...aat, field: "volume", message: "Volume is 0 to 1." });
+      }
+    });
+  });
+  return out;
+}
+
+/** Elements no rule shows though they wait for one: they'd never appear. */
+export function neverShown(design) {
+  const shown = new Set();
+  for (const r of design.rules || []) for (const a of r.actions || []) if (a.act === "show") shown.add(a.target);
+  return (design.elements || []).filter((e) => e.visible === "shown" && !shown.has(e.id)).map((e) => e.id);
+}
+
+/** A new rule's starting point for a moment kind. */
+export function newRule(kind, design) {
+  const ids = new Set((design.rules || []).map((r) => r.id));
+  let n = (design.rules || []).length + 1;
+  while (ids.has(`r${n}`)) n++;
+  const param = kind === "key" ? "F9" : kind === "every" ? 5 : kind === "counter" ? (design.counters?.[0]?.id ?? "") : kind === "custom" ? "my_moment" : null;
+  const rule = { id: `r${n}`, when: momentId(kind, param), actions: [] };
+  if (kind === "streak") rule.cond = { streak_at_least: 2 };
+  if (kind === "chat.arena") rule.cond = { contains: "" };
+  return rule;
+}
+
+/** A new action of a kind, filled in from what the design has. */
+export function newAction(act, design) {
+  const firstShown = (design.elements || []).find((e) => e.visible === "shown") || (design.elements || [])[0];
+  const firstCounter = design.counters?.[0]?.id;
+  if (act === "show" || act === "hide") return { act, target: firstShown?.id ?? "" };
+  if (act === "set") return { act, target: firstShown?.id ?? "", field: "text", value: "" };
+  if (act === "burst") return { act, spec: { ...structuredClone(BURSTS.sparks.spec), at: "me" } };
+  if (act === "sound") return { act, asset: "", volume: 0.8 };
+  return { act, counter: firstCounter ?? "" };
+}
+
+/**
+ * The live stage's events (stage.js `fire` kinds and their argument) that make a rule's moment
+ * happen, or null when the stage can't: keys, counters, every and main.lua moments run on their own.
+ * A streak rule gets as many kills as its streak needs; an arena-message rule, its text.
+ */
+export function trySteps(rule) {
+  const { kind } = parseMoment(rule.when);
+  const c = rule.cond || {};
+  const kills = (n) => Array.from({ length: Math.min(Math.max(n, 1), 8) }, () => ["kill.mine", ""]);
+  switch (kind) {
+    case "kill.mine": case "streak": return kills(c.streak_at_least ?? c.streak_is ?? 1);
+    case "death": return [...(c.streak_at_least || c.streak_is ? kills(c.streak_at_least ?? c.streak_is) : []), ["death", ""]];
+    case "kill": return [[c.mine === true ? "kill.mine" : "kill", ""]];
+    case "goal": return [["goal", "0"]];
+    case "flag_victory": return [["flag_victory", "0 1000"]];
+    case "chat.arena": return c.contains ? [["arena", c.contains]] : null;
+    default: return null;
+  }
+}
