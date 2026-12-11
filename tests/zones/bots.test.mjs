@@ -1,10 +1,12 @@
-// Unit tests for My zones' Bots tab (static/zone-bots.js), against a stubbed site service that
+// Unit tests for an arena's Bots tab on My arenas (static/zone-bots.js), against a stubbed site service that
 // relays list_bots and set_bots (zone-link 0.6.0) to a zone that keeps one arena's bots.
 // Run: node --test tests/zones/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { page, tick } from "./dom.mjs";
-import { mount, parseRoute, routeHash } from "../../static/zones.js";
+import { tick, openArenaPage } from "./dom.mjs";
+import { botsPart } from "./editors.mjs";
+import { oldRoute } from "../../static/zones.js";
+import { mount as mountArenas } from "../../static/my-arenas.js";
 import { eventWords } from "../../static/zone-arenas.js";
 import {
   botNameProblem, parseRoute as parseWaypoints, routeText, addChange, roomWords, botRefusal, zoneHasBots,
@@ -84,9 +86,9 @@ function fakeSite({ writes = ["settings", "bots"], ops = ALL_OPS, refuse = {}, a
   return fetch;
 }
 
-async function openTab(fetch, tab = "bots") {
-  const { doc, root } = page();
-  mount(doc, { fetch, location: { hash: `#zone=${ZID}&tab=${tab}` }, window: {} });
+/** The bots part, before it opens on an arena. */
+async function openTab(fetch) {
+  const root = await botsPart(fetch, ZID);
   await settle();
   return root;
 }
@@ -146,9 +148,8 @@ test("the tab shows only for a zone that lists both bot ops; owners need bots on
   assert.ok(!ownersMayBots(null));
 });
 
-test("routes keep the Bots tab", () => {
-  assert.equal(parseRoute(`#zone=${ZID}&tab=bots`).tab, "bots");
-  assert.equal(routeHash({ zone: ZID, tab: "bots" }), `#zone=${ZID}&tab=bots`);
+test("My zones' old Bots tab goes to My arenas", () => {
+  assert.equal(oldRoute(`#zone=${ZID}&tab=bots`), `/my-arenas/#zone=${ZID}&tab=bots`);
 });
 
 test("words for states, ships, room and arena names", () => {
@@ -195,14 +196,11 @@ test("a bots change in the arena log is said generically, and so is a kind the p
 
 /* -------------------------------------------------------------- the tab */
 
-test("the tab is offered only when the zone lists the bot ops", async () => {
-  const on = await openTab(fakeSite(), "");
-  assert.ok(on.querySelector("#zone-body").all().some((e) => e.tagName === "A" && e._text === "Bots"));
-  const off = fakeSite({ ops: ["zone_info", "list_arenas"] });
-  const root = await openTab(off, "");
-  assert.ok(!root.querySelector("#zone-body").all().some((e) => e.tagName === "A" && e._text === "Bots"));
-  const direct = await openTab(fakeSite({ ops: ["zone_info"] }));
-  assert.equal(direct.querySelector("#zone-state").textContent, "This zone does not manage bots through the site.");
+test("an arena's Bots tab opens on it, and says so where the zone doesn't list the bot ops", async () => {
+  const on = await openArenaPage(mountArenas, fakeSite(), `#zone=${ZID}&arena=duel-pit&tab=bots`);
+  assert.ok(sectionNamed(on.arena, "Bots in duel-pit"), "duel-pit's bots, without a pick");
+  const off = await openArenaPage(mountArenas, fakeSite({ ops: ["zone_info", "list_arenas", "list_my_arenas"] }), `#zone=${ZID}&arena=duel-pit&tab=bots`);
+  assert.match(off.arena.textContent, /This zone does not manage bots through the site\./);
 });
 
 test("an owner lists the bots of their open arena, waiting ones included", async () => {
