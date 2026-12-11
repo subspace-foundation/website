@@ -1136,25 +1136,92 @@ class BundleWord(unittest.TestCase):
                 text = text.replace(ok, "")
             self.assertIsNone(self.WORD.search(text), f"{t}: {self.WORD.search(text) and text[max(0, self.WORD.search(text).start() - 60):self.WORD.search(text).end() + 20]}")
 
+    @staticmethod
+    def js_text(src: str):
+        """The text of each string literal in `src`: '...', "..." and the literal parts of `...` (a
+        template's ${...} is code, read as code). Comments and regex literals are skipped."""
+        i, n, prev = 0, len(src), ""
+        while i < n:
+            c = src[i]
+            if src.startswith("//", i):
+                i = src.find("\n", i) % (n + 1) if src.find("\n", i) >= 0 else n
+                continue
+            if src.startswith("/*", i):
+                j = src.find("*/", i + 2)
+                i = n if j < 0 else j + 2
+                continue
+            if c == "/" and (prev in "(,=:[!&|?{};+-*%<>~^" or prev in ("", "return", "typeof", "case")):
+                j, cls = i + 1, False
+                while j < n and src[j] != "\n":
+                    if src[j] == "\\":
+                        j += 2
+                        continue
+                    if src[j] == "[":
+                        cls = True
+                    elif src[j] == "]":
+                        cls = False
+                    elif src[j] == "/" and not cls:
+                        break
+                    j += 1
+                i, prev = j + 1, "/"
+                continue
+            if c in "'\"":
+                j = i + 1
+                while j < n and src[j] != c:
+                    j += 2 if src[j] == "\\" else 1
+                yield src[i + 1:j]
+                i, prev = j + 1, c
+                continue
+            if c == "`":
+                j, buf = i + 1, []
+                while j < n and src[j] != "`":
+                    if src[j] == "\\":
+                        buf.append(src[j:j + 2])
+                        j += 2
+                        continue
+                    if src.startswith("${", j):
+                        depth, k = 1, j + 2
+                        while k < n and depth:
+                            if src[k] in "'\"`":
+                                q, k = src[k], k + 1
+                                while k < n and src[k] != q:
+                                    k += 2 if src[k] == "\\" else 1
+                            elif src[k] == "{":
+                                depth += 1
+                            elif src[k] == "}":
+                                depth -= 1
+                            k += 1
+                        yield from BundleWord.js_text(src[j + 2:k - 1])
+                        buf.append(" ")
+                        j = k
+                        continue
+                    buf.append(src[j])
+                    j += 1
+                yield "".join(buf)
+                i, prev = j + 1, "`"
+                continue
+            if c.isalnum() or c in "_$":
+                m = re.match(r"[\w$]+", src[i:])
+                prev = m.group(0) if m.group(0) in ("return", "typeof", "case") else "a"
+                i += len(m.group(0))
+                continue
+            if not c.isspace():
+                prev = c
+            i += 1
+
     def test_no_script_message_says_feature(self):
-        sys.path.insert(0, str(build.ROOT / "tests"))
-        strings = re.compile(r"""(?<![\w$])(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`)""")
         for js in ("zones.js", "zone-features.js", "zone-owner-features.js", "zone-arenas.js", "add-to-zone.js",
                    "mode-wizard.js", "zone-owner.js", "foundry.js", "armory.js", "armory-api.js", "arena-controls.js"):
-            src = (build.ROOT / "static" / js).read_text("utf-8")
-            src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
-            src = re.sub(r"(^|\s)//[^\n]*", r"\1", src)
-            for m in strings.finditer(src):
-                t = next(g for g in m.groups() if g is not None)
-                while "${" in t:  # a template's ${...} is code, not text
-                    k, depth, j = t.index("${"), 0, t.index("${") + 1
-                    while j < len(t):
-                        depth += {"{": 1, "}": -1}.get(t[j], 0)
-                        if depth == 0:
-                            break
-                        j += 1
-                    t = t[:k] + t[j + 1:]
+            seen = 0
+            for t in self.js_text((build.ROOT / "static" / js).read_text("utf-8")):
+                seen += 1
                 if not (" " in t or t[:1].isupper()) or re.search(r"""["']\s*:""", t):
                     continue
                 self.assertIsNone(self.WORD.search(t), f"{js}: {t[:120]!r}")
+            self.assertGreater(seen, 5, f"{js}: the strings were read")
+
+    def test_the_script_check_would_catch_one(self):
+        src = 'const a = /it\'s/; el("p", "hint", `Add a feature to ${x}`); // a feature here is fine'
+        found = [t for t in self.js_text(src) if self.WORD.search(t)]
+        self.assertEqual(found, ["Add a feature to  "])
 
