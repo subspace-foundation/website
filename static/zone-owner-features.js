@@ -20,7 +20,7 @@ import { api } from "./account.js";
 import { parseSetting, defaultText, schemaFor, configureArgs } from "./zone-features.js";
 import {
   mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, pathWords, parseRect, rectWords,
-  parseStaged, stagedWords, stagedAddRect, stagedNextStage, stopsShown, stopsStored, stopsProblem, stopsWords,
+  parseStaged, stagedWords, stagedAddRect, stagedNextStage, stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
 } from "./map-place.js";
 import { showModeWizard } from "./mode-wizard.js";
 import { armory } from "./armory-api.js";
@@ -111,8 +111,9 @@ export function installable(entries, policy, installedIds = []) {
     e && typeof e.id === "string" && listed.has(e.id) && !have.has(e.id) && ownerOf(e, e.version));
 }
 
-/** A field's value text in words: its choice's name, "yes"/"no", or the text with its unit. */
-export function valueWords(f, text) {
+/** A field's value text in words: its choice's name, "yes"/"no", or the text with its unit. For
+    stops, `values` (placedValues) gives the path, to name the point where the round ends. */
+export function valueWords(f, text, values = null) {
   if (text === null || text === undefined || text === "") return "its default";
   const t = String(text);
   const r = f && f.type === "region" ? parseRect(t) : null;
@@ -122,7 +123,7 @@ export function valueWords(f, text) {
     if (st) return stagedWords(st);
   }
   // stored stops (from 0), said numbered from 1
-  if (f && f.type === "stops" && /^\d+(\s*,\s*\d+)*$/.test(t.trim())) return stopsWords(t.split(",").map(Number));
+  if (f && f.type === "stops" && /^\d+(\s*,\s*\d+)*$/.test(t.trim())) return stopsWords(t.split(",").map(Number), { last: lastPointOf(f, values) });
   if (f && f.choice_names && typeof f.choice_names[t] === "string") return f.choice_names[t];
   return f && f.unit ? `${t} ${f.unit}` : t;
 }
@@ -550,7 +551,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     // A module's help for stops speaks of its stored numbering, from 0; owners number from 1.
     if (f.type === "stops") {
       const most = Number.isInteger(f.max) ? ` At most ${f.max}.` : "";
-      return `The route points that are ${String(f.label || f.key).toLowerCase()}, numbered from 1 along the route, start to end.${most}`;
+      const end = endsAtLastPoint(f) ? " The last point always ends the round, listed or not." : "";
+      return `The route points that are ${String(f.label || f.key).toLowerCase()}, numbered from 1 along the route, start to end.${end}${most}`;
     }
     const help = f.help ? `${f.help} ` : "";
     const unit = f.unit ? ` ${f.unit}` : "";
@@ -608,9 +610,10 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       }
       const changes = Array.isArray(ok.changes) ? ok.changes : [];
       const byKey = new Map(of.fields.map((x) => [lower(x.key), x]));
+      const values = placedValues(of.fields, typed, f.settings);
       const lines = changes.filter((c) => c && typeof c.key === "string").map((c) => {
         const fl = byKey.get(lower(c.key));
-        return `${fl ? fl.label || fl.key : c.key}: ${valueWords(fl, c.new)}`;
+        return `${fl ? fl.label || fl.key : c.key}: ${valueWords(fl, c.new, values)}`;
       });
       editor.replaceChildren();
       showList();

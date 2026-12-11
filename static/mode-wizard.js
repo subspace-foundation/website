@@ -26,7 +26,7 @@
    textContent. */
 
 import { defaultText } from "./zone-features.js";
-import { pathWalls, parseRect, rectWords, stagedNames, stagedWords, stopsWords } from "./map-place.js";
+import { pathWalls, parseRect, rectWords, stagedNames, stagedWords, stopsWords, lastPointOf } from "./map-place.js";
 import { valueWords, placedValues, placedWords, needsPlacing, installArgs } from "./zone-owner-features.js";
 import { MODE_FORMAT, LIMITS, modeProblem, armoryMessage } from "./armory-api.js";
 
@@ -178,12 +178,15 @@ export const stopsInstall = (p) => p.kind === "unplaced" || p.kind === "no_regio
 
 /** One field's line in the summary: "Label: value", its default said as such, a placed one in
     words (a rectangle's tiles, a path's length). */
-export function summaryLine(f, text, value, walls = null) {
+export function summaryLine(f, text, value, walls = null, values = null) {
   const label = f.label || f.key;
   const t = String(text ?? "").trim();
+  // a mode that ends the round at its path's last point: said even with no stops listed
+  const last = f.type === "stops" ? lastPointOf(f, values) : 0;
+  if (!t && last && !defaultText(f)) return `${label}: ${stopsWords([], { last })}`;
   if (!t) {
     const d = defaultText(f);
-    return d ? `${label}: ${valueWords(f, d)} (the mode's own)` : `${label}: not set`;
+    return d ? `${label}: ${valueWords(f, d, values)} (the mode's own)` : `${label}: not set`;
   }
   if (f.map) {
     const r = f.type === "region" ? parseRect(t) : null;
@@ -195,7 +198,7 @@ export function summaryLine(f, text, value, walls = null) {
       return `${label}: ${value.length === 1 ? "one stage" : `${value.length} stages`}, ${stagedWords(value)}`;
     }
     if (f.type === "point" && Array.isArray(value)) return `${label}: tile ${value[0]}, ${value[1]}`;
-    if (f.type === "stops" && Array.isArray(value)) return `${label}: ${stopsWords(value)}`;
+    if (f.type === "stops" && Array.isArray(value)) return `${label}: ${stopsWords(value, { last })}`;
   }
   return `${label}: ${valueWords(f, t)}`;
 }
@@ -213,7 +216,7 @@ export function modeSummary(entry, steps, texts, { arena = "", walls = null, now
     lines: s.fields.map((f) => {
       const t = String((texts || {})[f.key] ?? "").trim();
       if (t && t !== defaultText(f)) changed++;
-      return summaryLine(f, t, values[f.key], walls);
+      return summaryLine(f, t, values[f.key], walls, values);
     }),
   })).filter((p) => p.lines.length);
   const set = changed === 0 ? "every setting at the mode's own value" : `${changed} ${changed === 1 ? "setting" : "settings"} of yours, the rest at the mode's own values`;
