@@ -170,6 +170,30 @@ class ProvenanceTest(unittest.TestCase):
                    and not any(covers(p, f) for p in patterns)]
         self.assertEqual(missing, [], "add these to assets/PROVENANCE.json (see ASSET_POLICY.md)")
 
+    def test_the_classic_tilesets_agree_with_the_style_list(self):
+        # Every classic source sheet the style list uses has a public entry with the same checksum and the
+        # text it carries, and every sheet the build can copy has an entry made from exactly those sources.
+        styles = json.loads((ROOT / "tools" / "classic-styles.json").read_text("utf-8"))
+        by_id = {e["id"]: e for e in self.entries}
+        source_ids = {}
+        for name, src in styles["sources"].items():
+            eid = f"classic-original-{src['year']}-{name[4:8]}"
+            source_ids[name] = eid
+            with self.subTest(name):
+                self.assertIn(eid, by_id)
+                e = by_id[eid]
+                self.assertEqual(e["category"], "historical-community")
+                self.assertEqual([f["sha256"] for f in e["files"]], [src["sha256"]])
+                for t in src["text"]:
+                    self.assertIn(t["text"], e["creator"]["note"])
+        for sheet in styles["sheets"]:
+            with self.subTest(sheet["id"]):
+                e = by_id.get(f"classic-sheet-{sheet['id']}")
+                self.assertIsNotNone(e)
+                self.assertEqual(e["location"], "build-input")
+                self.assertEqual(e["licence"]["status"], "unverified")
+                self.assertEqual(sorted(e["derived_from"]), sorted({source_ids[st["source"]] for st in sheet["styles"]}))
+
     def test_the_validator_catches_mistakes(self):
         bad = json.loads(json.dumps(self.registry))
         bad["entries"][0]["category"] = "public-domain"
