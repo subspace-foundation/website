@@ -128,7 +128,21 @@ test("classic: the style list names each source by file name only, with its SHA-
     for (const t of src.text) { assert.ok(t.text); assert.ok(t.tiles[0] >= 1 && t.tiles[1] <= 190); }
   }
   // File0467's zone name goes into Plates' credit
-  assert.deepEqual(spec.sources["File0467.bmp"].text, [{ tiles: [181, 187], text: "Trench Wars" }]);
+  // File0467 carries two pieces of text: "Trench" (row 4, columns 10-12) and "Trench Wars" (row 9, columns 9-15)
+  assert.deepEqual(spec.sources["File0467.bmp"].text, [{ tiles: [87, 89], text: "Trench" }, { tiles: [181, 187], text: "Trench Wars" }]);
+  // no style reads a tile its source lists as text, and no sheet takes its specials (162-190) from a sheet with text there
+  const tileAt = ([x, y]) => y * 19 + x + 1, inText = (file, t) => (spec.sources[file].text || []).some(({ tiles: [a, b] }) => t >= a && t <= b);
+  for (const sheet of spec.sheets) {
+    for (const st of sheet.styles) {
+      const a = C.arrangement(st), read = [];
+      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) read.push([a.box[0] + dx, a.box[1] + dy]);
+      if (a.vbar) for (let k = 0; k < 3; k++) read.push([a.vbar[0], a.vbar[1] + k]);
+      if (a.hbar) for (let k = 0; k < 3; k++) read.push([a.hbar[0] + k, a.hbar[1]]);
+      if (a.single) read.push(a.single);
+      for (const p of read) assert.ok(!inText(st.source, tileAt(p)), `${sheet.id} ${st.id} reads tile ${tileAt(p)} of ${st.source}, which is text`);
+    }
+    for (let t = 162; t <= 190; t++) assert.ok(!inText(sheet.specials, t), `${sheet.id}'s specials include text tile ${t} of ${sheet.specials}`);
+  }
 });
 
 test("classic: the pickers' index reader keeps only well-formed sheets; pages say whether the build has them", () => {
