@@ -1,12 +1,12 @@
-// Unit tests for an arena's own features on My zones' Owned arenas tab (static/zone-owner-features.js,
+// Unit tests for an arena's own features on its page on My arenas (static/zone-owner-features.js,
 // zone-link 0.5.0 "Owner features", and 0.10.0 for co-moderators): an owner adds a feature the zone
 // lists for owners, changes the settings its [owner] allows within their limits, picks its layout,
 // and removes it; a co-moderator changes the settings only. And the layout among the Features tab's
 // settings (static/zone-features.js). Run: node --test 'tests/zones/*.test.mjs'
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { page, tick } from "./dom.mjs";
-import { mount } from "../../static/zones.js";
+import { tick } from "./dom.mjs";
+import { ownerEditors } from "./editors.mjs";
 import {
   zoneHasOwnerFeatures, featuresMax, ownerList, ownerOf, ownerFields, installable, settingsArgs,
   installArgs, fieldProblem, valueWords, stateWords, featureRefusal, FEATURES_DEFAULT,
@@ -163,11 +163,11 @@ function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND,
   return fetch;
 }
 
-async function openTab(fetch) {
-  const { doc, root } = page();
-  mount(doc, { fetch, location: { hash: `#zone=${ZID}&tab=owned` }, window: {} });
+/** The editors of duel-pit (or, as a co-moderator, race), as its page on My arenas shows them. */
+async function openTab(fetch, arena = "duel-pit") {
+  const box = await ownerEditors(fetch, ZID, { arena, comod: arena === "race" });
   await settle();
-  return root.querySelector("#zone-body");
+  return box;
 }
 const sent = (fetch, op) => fetch.calls.filter((c) => c.key.endsWith("/ops") && c.body.op === op).map((c) => c.body.args);
 const group = (node, title) => node.all().find((e) => e.getAttribute("role") === "group" && e.children[0] && e.children[0]._text === title);
@@ -183,9 +183,7 @@ async function fullForm(part) {
   await settle();
 }
 async function openFeatures(fetch, button = "Edit duel-pit") {
-  const body = await openTab(fetch);
-  await body.link(button).click();
-  await settle();
+  const body = await openTab(fetch, button.replace(/^Edit /, ""));
   return { body, part: group(body, "Bundles") };
 }
 
@@ -421,8 +419,6 @@ test("a bundle taken off the operator's list keeps running and can only be remov
 test("a zone without the owner bundle ops shows no Bundles part; one listing none says so", async () => {
   const fetch = fakeSite({ ops: OPS.filter((o) => !o.includes("feature")) });
   const body = await openTab(fetch);
-  await body.link("Edit duel-pit").click();
-  await settle();
   assert.equal(group(body, "Bundles"), undefined);
   assert.equal(fetch.calls.filter((c) => c.key.endsWith("/catalogue")).length, 0, "the catalogue is not read");
 

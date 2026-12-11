@@ -616,7 +616,7 @@ $("publish").addEventListener("click", async () => {
   b.disabled = false;
   if (!r.ok) { say(uploadWords(r), false); return; }
   markSaved();
-  say("Published. In My zones, open your zone's Owned arenas, choose Edit on your arena, and pick this map under Map. The site keeps it for 30 days.", true);
+  say("Published. In My arenas, open your arena's Map and spawns tab and pick this map. The site keeps it for 30 days.", true);
   offerSpawns();
 });
 

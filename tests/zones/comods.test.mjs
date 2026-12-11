@@ -1,11 +1,13 @@
-// Unit tests for co-moderators on My zones' Owned arenas tab (static/zone-arenas.js, zone-link
-// 0.10.0): an owner names and removes them, a co-moderator sees the arenas they help with under
-// "Helping", with a co-moderator's editors and a way to step down, and the Bots tab offers those
-// arenas too. Run: node --test 'tests/zones/*.test.mjs'
+// Unit tests for co-moderators (static/zone-arenas.js, zone-link 0.10.0): an owner names and removes
+// them on the arena's page on My arenas; a co-moderator sees the arenas they help with under
+// "Helping" on My zones' Arena requests tab, with a link to each one's page and a way to step down,
+// and has a co-moderator's editors there. Run: node --test 'tests/zones/*.test.mjs'
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { page, tick } from "./dom.mjs";
+import { page, tick, openArenaPage } from "./dom.mjs";
+import { ownerEditors } from "./editors.mjs";
 import { mount } from "../../static/zones.js";
+import { mount as mountArenas } from "../../static/my-arenas.js";
 import {
   zoneHasComods, comodsMax, comodsOf, playerProblem, myComodName, comodRefusal, eventWords,
   COMODS_DEFAULT, PLAYER_MAX,
@@ -74,7 +76,12 @@ function fakeSite({ refuse = {}, more = {}, ops = OPS, owned = [rec("duel-pit", 
   return fetch;
 }
 
-async function openTab(fetch, tab = "owned") {
+/** An arena's page on My arenas, at its Overview: the owner's Co-moderators part. */
+async function openArena(fetch, arena = "duel-pit") {
+  const { arena: box } = await openArenaPage(mountArenas, fetch, `#zone=${ZID}&arena=${arena}`);
+  return box;
+}
+async function openTab(fetch, tab = "requests") {
   const { doc, root } = page();
   mount(doc, { fetch, location: { hash: `#zone=${ZID}&tab=${tab}` }, window: {} });
   await settle();
@@ -147,59 +154,64 @@ test("the log says who named, removed or stepped down", () => {
 
 /* ------------------------------------------------------------ the owner */
 
-test("an owner sees each open arena's co-moderators, removes one and names another", async () => {
+test("an owner sees the arena's co-moderators on its page, removes one and names another", async () => {
   const fetch = fakeSite();
-  const body = await openTab(fetch);
-  const mine = section(body, "Your arenas");
-  const part = group(mine, "duel-pit");
-  assert.ok(part, "a group for each open arena");
-  assert.match(mine.textContent, /A co-moderator may change the arena's settings, its bundles' settings and its bots/);
+  const body = await openArena(fetch);
+  const part = group(body, "Co-moderators");
+  assert.ok(part, "the owner's part on the Overview");
+  assert.match(part.textContent, /A co-moderator may change the arena's settings, its bundles' settings and its bots/);
   assert.match(part.textContent, /rhea/);
   assert.match(part.textContent, /1 of 2 named/);
 
   await byLabel(part, "Remove rhea from duel-pit").click();
   await settle();
   assert.deepEqual(sent(fetch, "remove_arena_comod"), [{ name: "duel-pit", player: "rhea" }]);
-  assert.match(mine.textContent, /rhea is no longer a co-moderator of duel-pit\./);
-  const after = group(section(body, "Your arenas"), "duel-pit");
-  assert.match(after.textContent, /None yet\./);
+  assert.match(part.textContent, /rhea is no longer a co-moderator of duel-pit\./);
+  assert.match(part.textContent, /None yet\./);
 
   // A name that breaks the rules is not sent; a good one is, as typed.
-  const [i] = inputs(after);
-  const form = after.querySelector("form");
+  const [i] = inputs(part);
+  const form = part.querySelector("form");
   await i.type_("   ");
   await form.fire("submit");
-  assert.match(after.textContent, /Give the player's name/);
+  assert.match(part.textContent, /Give the player's name/);
   assert.equal(i.getAttribute("aria-invalid"), "true");
   assert.equal(sent(fetch, "add_arena_comod").length, 0);
   await i.type_(" Lyra ");
   await form.fire("submit");
   await settle();
   assert.deepEqual(sent(fetch, "add_arena_comod"), [{ name: "duel-pit", player: "Lyra" }]);
-  assert.match(section(body, "Your arenas").textContent, /Lyra is now a co-moderator of duel-pit\./);
+  assert.match(part.textContent, /Lyra is now a co-moderator of duel-pit\./);
   assert.deepEqual(fetch.recs.get("duel-pit").comods, ["lyra"]);
 });
 
 test("at the zone's limit the form is closed, and with a limit of 0 there is none", async () => {
   const full = fakeSite({ owned: [rec("duel-pit", "nova", ["rhea", "lyra"])] });
-  let body = await openTab(full);
-  const part = group(section(body, "Your arenas"), "duel-pit");
+  let part = group(await openArena(full), "Co-moderators");
   const [i] = inputs(part);
   assert.equal(i.disabled, true);
   assert.equal(part.button("Add").disabled, true);
   assert.match(part.textContent, /duel-pit has as many co-moderators as the zone allows: 2\. Remove one/);
 
-  body = await openTab(fakeSite({ more: { comods_max: 0 } }));
-  const mine = section(body, "Your arenas");
-  assert.match(mine.textContent, /lets owners name no co-moderators/);
-  assert.equal(group(mine, "duel-pit"), undefined);
+  part = group(await openArena(fakeSite({ more: { comods_max: 0 } })), "Co-moderators");
+  assert.match(part.textContent, /lets owners name no co-moderators/);
+  assert.equal(part.querySelector("form"), null);
 });
 
 test("a zone without the co-moderator ops shows no co-moderators and no Helping", async () => {
   // A zone before 0.10.0: no co-moderator ops, and list_my_arenas has no `helping`.
-  const body = await openTab(fakeSite({ ops: ["zone_info", "list_my_arenas", "arena_log"], helping: [] }));
+  const fetch = fakeSite({ ops: ["zone_info", "list_my_arenas", "arena_log"], helping: [] });
+  assert.equal(group(await openArena(fetch), "Co-moderators"), undefined);
+  const body = await openTab(fetch);
   assert.doesNotMatch(section(body, "Your arenas").textContent, /co-moderator/i);
   assert.equal(section(body, "Helping").hidden, true);
+});
+
+test("the co-moderators part is the owner's: a co-moderator's page of the arena has none", async () => {
+  const body = await openArena(fakeSite(), "race");
+  assert.equal(group(body, "Co-moderators"), undefined);
+  assert.match(body.textContent, /To stop helping with this arena, step down on My zones \(Arena requests\)\./);
+  assert.equal(body.link("My zones").href, `/zones/#zone=${ZID}&tab=requests`);
 });
 
 test("refusals of the co-moderator ops are said plainly and bring the lists up to date", async () => {
@@ -209,26 +221,25 @@ test("refusals of the co-moderator ops are said plainly and bring the lists up t
     [["wrong_state"], /already owns this arena or helps with it/],
   ]) {
     const fetch = fakeSite({ refuse: { add_arena_comod: refusal } });
-    const body = await openTab(fetch);
-    const part = group(section(body, "Your arenas"), "duel-pit");
+    const part = group(await openArena(fetch), "Co-moderators");
     const [i] = inputs(part);
     await i.type_("orion");
     await part.querySelector("form").fire("submit");
     await settle();
-    assert.match(section(body, "Your arenas").textContent, says, refusal[0]);
+    assert.match(part.textContent, says, refusal[0]);
   }
   const fetch = fakeSite({ refuse: { remove_arena_comod: ["not_comod"] } });
-  const body = await openTab(fetch);
+  const part = group(await openArena(fetch), "Co-moderators");
   const before = fetch.calls.filter((c) => c.body && c.body.op === "list_my_arenas").length;
-  await byLabel(group(section(body, "Your arenas"), "duel-pit"), "Remove rhea from duel-pit").click();
+  await byLabel(part, "Remove rhea from duel-pit").click();
   await settle();
-  assert.match(section(body, "Your arenas").textContent, /is not a co-moderator of this arena/);
+  assert.match(part.textContent, /is not a co-moderator of this arena/);
   assert.ok(fetch.calls.filter((c) => c.body && c.body.op === "list_my_arenas").length > before, "the lists were read again");
 });
 
 /* ------------------------------------------------------------ the co-moderator */
 
-test("a co-moderator sees the arenas they help with, changes settings and nothing more", async () => {
+test("a co-moderator sees the arenas they help with, each linked to its page, and changes settings and nothing more", async () => {
   const fetch = fakeSite();
   const body = await openTab(fetch);
   const help = section(body, "Helping");
@@ -237,10 +248,9 @@ test("a co-moderator sees the arenas they help with, changes settings and nothin
   assert.match(help.textContent, /race/);
   assert.match(help.textContent, /vega/);
   assert.match(help.textContent, /race pitch\./);
-  await help.link("Edit race").click();
-  await settle();
-  const box = help.querySelector(".ow-editors");
-  assert.match(box.textContent, /Edit race/);
+  assert.equal(help.link("Open race").href, `/my-arenas/#zone=${ZID}&arena=race`);
+  assert.equal(help.querySelector(".ow-editors"), null, "no editors on My zones");
+  const box = await ownerEditors(fetch, ZID, { arena: "race", comod: true });
   const parts = box.all().filter((e) => e.className === "ow-part").map((e) => e.children[0]._text);
   assert.deepEqual(parts, ["Settings", "Controls"], "no map, files or graphics: a co-moderator uploads nothing");
   assert.deepEqual(sent(fetch, "arena_content").at(-1), { name: "race" }, "the helped arena's editors read it");
@@ -261,17 +271,17 @@ test("a co-moderator steps down after saying so, as their own bound name", async
 });
 
 test("without settings from the site a co-moderator gets no editors, and is told why", async () => {
-  const body = await openTab(fakeSite({ more: { owner_writes: ["map", "bots"] } }));
-  const help = section(body, "Helping");
-  assert.equal(help.link("Edit race"), null);
+  const fetch = fakeSite({ more: { owner_writes: ["map", "bots"] } });
+  const help = section(await openTab(fetch), "Helping");
+  assert.ok(help.link("Open race"), "the arena's page still shows it");
   assert.ok(byLabel(help, "Step down from race"), "stepping down needs no editor");
-  assert.match(help.textContent, /has not turned on settings changes from the site/);
+  const box = await ownerEditors(fetch, ZID, { arena: "race", comod: true });
+  assert.equal(box.querySelector(".ow-part"), null);
+  assert.match(box.textContent, /has not turned on settings changes from the site/);
 });
 
-test("the Bots tab offers the arenas a player helps with, besides their own", async () => {
-  const body = await openTab(fakeSite(), "bots");
-  assert.ok(body.button("Bots in duel-pit"));
-  assert.ok(body.button("Bots in race"));
-  const none = await openTab(fakeSite({ owned: [], helping: [] }), "bots");
-  assert.match(none.textContent, /You own or help with no open arena here/);
+test("the Bots tab of an arena a player helps with opens on it", async () => {
+  const { arena } = await openArenaPage(mountArenas, fakeSite(), `#zone=${ZID}&arena=race&tab=bots`);
+  assert.ok(arena.button("Bots in race"));
+  assert.match(arena.textContent, /Bots in race/);
 });

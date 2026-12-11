@@ -1,10 +1,11 @@
-// Edit links on My zones (#113): an address for each arena's editors and each installed feature,
-// and the Owned arenas tab listing what runs in each of your arenas, each with Edit.
-// Run: node --test 'tests/zones/*.test.mjs'
+// Edit links (#113, #252): an address for each arena's page on My arenas and each installed
+// feature on My zones, and the older My zones addresses of an arena's editors, which now go to the
+// arena's page. Run: node --test 'tests/zones/*.test.mjs'
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { page, tick } from "./dom.mjs";
-import { mount, parseRoute, routeHash } from "../../static/zones.js";
+import { page, tick, openArenaPage } from "./dom.mjs";
+import { mount, parseRoute, routeHash, oldRoute, arenaPage } from "../../static/zones.js";
+import { mount as mountArenas } from "../../static/my-arenas.js";
 
 const settle = async (n = 80) => { for (let i = 0; i < n; i++) await tick(); };
 const ZID = "z0011223344556677";
@@ -48,81 +49,84 @@ function fakeSite({ staff = true, ownerFeatures = true } = {}) {
 
 async function open(fetch, hash, history) {
   const { doc, root } = page();
-  mount(doc, { fetch, location: { hash }, window: {}, history });
+  const loc = { hash, replace(u) { this.replaced = u; } };
+  mount(doc, { fetch, location: loc, window: {}, history });
   await settle();
-  return { body: root.querySelector("#zone-body"), root, doc };
+  return { body: root.querySelector("#zone-body"), root, doc, loc };
+}
+/** An arena's page on My arenas at `hash`. */
+async function openArena(fetch, hash) {
+  const { arena, list } = await openArenaPage(mountArenas, fetch, hash);
+  return arena.hidden ? list : arena;
 }
 const group = (node, title) => node.all().find((e) => e.getAttribute("role") === "group" && e.children[0] && e.children[0]._text === title);
 
 /* ------------------------------------------------------------ addresses */
 
-test("routes: an arena's editors, their Bundles part and a bundle's Add there", () => {
-  const blank = { zone: "", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" };
-  assert.deepEqual(parseRoute("#zone=z1&tab=owned&arena=Duel-Pit"), { ...blank, zone: "z1", tab: "owned", own: "duel-pit" });
-  assert.deepEqual(parseRoute("#zone=z1&tab=owned&arena=duel-pit&edit=features&add=example.flag-run"),
-    { ...blank, zone: "z1", tab: "owned", own: "duel-pit", edit: "features", add: "example.flag-run" });
-  assert.equal(parseRoute("#zone=z1&tab=owned&edit=features").edit, "", "edit needs an arena");
-  assert.equal(parseRoute("#zone=z1&tab=owned&add=example.x").add, "", "add needs an arena");
-  assert.equal(parseRoute("#zone=z1&tab=owned&arena=duel-pit&edit=map").edit, "", "only the Bundles part");
-  assert.equal(parseRoute("#zone=z1&tab=owned&arena=../x").own, "", "never a path");
-  assert.equal(parseRoute("#zone=z1&tab=owned&arena=duel-pit&add=../x").add, "", "ids as feature.toml has them");
-  assert.equal(routeHash({ zone: "z1", tab: "owned", own: "duel-pit" }), "#zone=z1&tab=owned&arena=duel-pit");
-  assert.equal(routeHash({ zone: "z1", tab: "owned", own: "duel-pit", add: "a.b" }), "#zone=z1&tab=owned&arena=duel-pit&edit=features&add=a.b", "an Add is in the Bundles part");
-  for (const v of [{ zone: "z1", tab: "owned", own: "duel-pit", edit: "features" }, { zone: "z1", tab: "owned", own: "duel-pit", edit: "features", add: "a.b" }]) {
-    const back = parseRoute(routeHash(v));
-    assert.deepEqual([back.own, back.edit, back.add], [v.own, v.edit, v.add || ""]);
+test("the older addresses of an arena's views go to its page on My arenas", () => {
+  const Z = "z1";
+  for (const [old, now] of [
+    [`#zone=${Z}&arena=Duel-Pit`, `/my-arenas/#zone=${Z}&arena=duel-pit`],
+    [`#zone=${Z}&tab=owned&arena=duel-pit`, `/my-arenas/#zone=${Z}&arena=duel-pit`],
+    [`#zone=${Z}&tab=owned&arena=duel-pit&edit=features`, `/my-arenas/#zone=${Z}&arena=duel-pit&tab=mode`],
+    [`#zone=${Z}&tab=owned&arena=duel-pit&edit=features&add=example.flag-run`, `/my-arenas/#zone=${Z}&arena=duel-pit&add=example.flag-run`],
+    [`#zone=${Z}&tab=owned&add=example.flag-run&mode=Ab0`, `/my-arenas/#zone=${Z}&add=example.flag-run&mode=Ab0`],
+    [`#zone-name=Wormhole&tab=owned`, `/my-arenas/#zone-name=Wormhole`],
+    [`#zone-name=Wormhole&tab=owned&arena=duel-pit&edit=features&add=a.b`, `/my-arenas/#zone-name=Wormhole&arena=duel-pit&add=a.b`],
+    [`#zone=${Z}&tab=owned`, `/zones/#zone=${Z}&tab=requests`],
+    [`#zone=${Z}&tab=bots`, `/my-arenas/#zone=${Z}&tab=bots`],
+  ]) assert.equal(oldRoute(old), now, old);
+  for (const stays of [`#zone=${Z}`, `#zone=${Z}&tab=features&add=a.b`, `#zone=${Z}&tab=requests`, "", "#zone-name=Wormhole"]) {
+    assert.equal(oldRoute(stays), "", stays);
   }
+  assert.equal(oldRoute(`#zone=${Z}&tab=owned&arena=../x`), `/zones/#zone=${Z}&tab=requests`, "never a path");
+  assert.doesNotMatch(oldRoute(`#zone=${Z}&tab=owned&arena=duel-pit&edit=features&add=../x`), /add=/, "ids as feature.toml has them");
+  assert.equal(oldRoute(`#zone=${Z}&tab=owned&arena=duel-pit&edit=map`), `/my-arenas/#zone=${Z}&arena=duel-pit`, "only the Bundles part has its own tab");
+});
+
+test("routes: My zones keeps its tabs; an arena's page has an address of its own", () => {
+  assert.deepEqual(parseRoute("#zone=z1&tab=owned"), { zone: "z1", arena: "", tab: "", add: "", update: "", manage: "" }, "no Owned arenas tab");
+  assert.equal(parseRoute("#zone=z1&tab=bots").tab, "", "no Bots tab");
+  assert.equal(parseRoute("#zone=z1&tab=requests").tab, "requests");
+  assert.equal(arenaPage({ zone: "z1", arena: "duel-pit" }), "/my-arenas/#zone=z1&arena=duel-pit");
+  assert.equal(arenaPage({ zone: "z1", arena: "duel-pit", tab: "mode" }), "/my-arenas/#zone=z1&arena=duel-pit&tab=mode");
+  assert.equal(arenaPage({ zone: "z1", arena: "duel-pit", tab: "mode", add: "a.b" }), "/my-arenas/#zone=z1&arena=duel-pit&add=a.b");
+  assert.equal(arenaPage({ zone: "z1" }), "/my-arenas/#zone=z1");
+  assert.equal(arenaPage({}), "/my-arenas/");
 });
 
 test("routes: an installed bundle's settings on the Bundles tab", () => {
-  assert.equal(parseRoute("#zone=z1&tab=features&manage=example.round-hud").manage, "example.round-hud");
-  assert.equal(parseRoute("#zone=z1&tab=features&add=a.b&manage=a.b").manage, "", "one at a time: Add wins");
-  assert.equal(parseRoute("#zone=z1&tab=owned&manage=a.b").manage, "", "only on the Bundles tab");
+  assert.deepEqual(parseRoute("#zone=z1&tab=features&manage=example.round-hud"),
+    { zone: "z1", arena: "", tab: "features", add: "", update: "", manage: "example.round-hud" });
   assert.equal(routeHash({ zone: "z1", tab: "features", manage: "a.b" }), "#zone=z1&tab=features&manage=a.b");
+  assert.equal(parseRoute("#zone=z1&tab=requests&manage=a.b").manage, "", "only on the Bundles tab");
 });
 
-test("routes: #zone-name keeps the arena, the part and the Add", () => {
-  const r = parseRoute("#zone-name=Wormhole&tab=owned&arena=duel-pit&edit=features&add=a.b");
-  assert.deepEqual([r.zoneName, r.tab, r.own, r.edit, r.add], ["Wormhole", "owned", "duel-pit", "features", "a.b"]);
-  assert.equal(routeHash({ ...r, zone: "z9", zoneName: "" }), "#zone=z9&tab=owned&arena=duel-pit&edit=features&add=a.b");
-  assert.equal(routeHash({ zoneName: "Wormhole", tab: "owned" }), "#zone-name=Wormhole&tab=owned");
+test("an old address on My zones is replaced with where it goes, with no view drawn", async () => {
+  const { loc, body } = await open(fakeSite(), `#zone=${ZID}&tab=owned&arena=duel-pit&edit=features&add=example.flag-run`);
+  assert.equal(loc.replaced, `/my-arenas/#zone=${ZID}&arena=duel-pit&add=example.flag-run`);
+  assert.equal(body.children.length, 0);
 });
 
-/* ------------------------------------------------------------ the Owned arenas tab */
-
-test("each open arena has Edit, and lists its own bundles and the zone's, each with Edit", async () => {
-  const { body } = await open(fakeSite(), `#zone=${ZID}&tab=owned`);
-  const edit = body.link("Edit duel-pit");
-  assert.ok(edit);
-  assert.equal(edit.href, `#zone=${ZID}&tab=owned&arena=duel-pit`);
-  const feats = body.querySelector(".ar-feats");
-  assert.match(feats.textContent, /Running in duel-pit/);
-  assert.equal(feats.link("Edit Round mode").href, `#zone=${ZID}&tab=owned&arena=duel-pit&edit=features`);
-  assert.match(feats.textContent, /Round HUD 1\.0\.0 · added by the zone/);
-  assert.equal(feats.link("Edit Round HUD").href, `#zone=${ZID}&tab=features&manage=example.round-hud`);
+test("the Arena requests tab links each open arena of yours to its page, and edits nothing", async () => {
+  const fetch = fakeSite();
+  const { body } = await open(fetch, `#zone=${ZID}&tab=requests`);
+  assert.equal(body.link("Open duel-pit").href, `/my-arenas/#zone=${ZID}&arena=duel-pit`);
+  assert.equal(body.querySelector(".ow-editors"), null);
+  assert.equal(body.link("Edit duel-pit"), null);
+  assert.ok(!fetch.calls.some((c) => c.body && c.body.op === "arena_content"), "no arena is read for editing");
 });
 
-test("a player the zone doesn't show its bundles sees only their arena's own", async () => {
-  const { body } = await open(fakeSite({ staff: false }), `#zone=${ZID}&tab=owned`);
-  const feats = body.querySelector(".ar-feats");
-  assert.match(feats.textContent, /Round mode/);
-  assert.doesNotMatch(feats.textContent, /added by the zone/);
+test("the zone's Arenas table links each arena to its page", async () => {
+  const { body } = await open(fakeSite(), `#zone=${ZID}`);
+  assert.equal(body.link("duel-pit").href, `/my-arenas/#zone=${ZID}&arena=duel-pit`);
+  const tabs = body.querySelector(".mz-tabs").children.map((a) => a.textContent);
+  assert.deepEqual(tabs, ["Arenas", "Bundles", "Arena requests"]);
 });
 
-test("Edit opens the editors in place and puts their address in the bar", async () => {
-  const hist = [];
-  const { body } = await open(fakeSite(), `#zone=${ZID}&tab=owned`, { replaceState: (_s, _t, h) => hist.push(h) });
-  await body.link("Edit duel-pit").click();
-  await settle();
-  assert.match(body.querySelector(".ow-editors").textContent, /Edit duel-pit/);
-  assert.deepEqual(hist, [`#zone=${ZID}&tab=owned&arena=duel-pit`]);
-});
-
-test("the address opens the arena's editors at Bundles, with the bundle picked in Add", async () => {
-  const { body } = await open(fakeSite(), `#zone=${ZID}&tab=owned&arena=duel-pit&edit=features&add=example.flag-run`);
-  const box = body.querySelector(".ow-editors");
-  assert.match(box.textContent, /Edit duel-pit/);
-  const part = group(box, "Bundles");
+test("the address opens the arena's Game mode tab, with the bundle picked in Add", async () => {
+  const body = await openArena(fakeSite(), `#zone=${ZID}&arena=duel-pit&add=example.flag-run`);
+  const part = group(body, "Bundles");
   assert.ok(part);
   assert.equal(part.querySelector(".of-add").querySelector("select").value, "example.flag-run");
   // The game mode wizard opens on its first question, with the linked feature picked.
@@ -132,17 +136,14 @@ test("the address opens the arena's editors at Bundles, with the bundle picked i
   assert.ok(part.button("Add Flag run to duel-pit"), "the picked bundle's Add is ready");
 });
 
-test("an Add the arena can't take, or an arena that isn't yours, is said plainly", async () => {
-  let { body } = await open(fakeSite(), `#zone=${ZID}&tab=owned&arena=duel-pit&edit=features&add=example.round-hud`);
+test("an Add the arena can't take is said plainly", async () => {
+  const body = await openArena(fakeSite(), `#zone=${ZID}&arena=duel-pit&add=example.round-hud`);
   assert.match(body.textContent, /example\.round-hud can't be added here now/);
-  ({ body } = await open(fakeSite(), `#zone=${ZID}&tab=owned&arena=other&edit=features`));
-  assert.match(body.textContent, /You have no open arena called other here/);
-  assert.equal(body.querySelector(".ow-editors").children.length, 0);
 });
 
-test("without owner bundles, the Bundles address says why", async () => {
-  const { body } = await open(fakeSite({ ownerFeatures: false }), `#zone=${ZID}&tab=owned&arena=duel-pit&edit=features`);
-  assert.match(body.textContent, /doesn't let arena owners add bundles from the site/);
+test("without owner bundles, the Game mode tab says why", async () => {
+  const body = await openArena(fakeSite({ ownerFeatures: false }), `#zone=${ZID}&arena=duel-pit&tab=mode`);
+  assert.match(body.textContent, /doesn't let arena owners add game modes or bundles from the site/);
 });
 
 /* ------------------------------------------------------------ the Features tab */
@@ -158,61 +159,3 @@ test("&manage= opens an installed bundle's settings; one not installed is said",
   assert.match(root.querySelector("#zone-state").textContent, /example\.flag-run is not installed in this zone/);
 });
 
-/* ------------------------------------------------------------ after an Add (#114) */
-
-/** fakeSite, where Add puts the feature in the arena and the directory gives the arena a join link. */
-function addingSite({ join = "https://play.example/duel-pit" } = {}) {
-  const base = fakeSite();
-  const runs = [own(ROUND)];
-  const f = async (path, init) => {
-    const body = init.body ? JSON.parse(init.body) : undefined;
-    const reply = (status, data) => { base.calls.push({ key: `${init.method} ${path}`, body }); return { ok: status < 300, status, headers: { get: () => null }, json: async () => data }; };
-    if (body && body.op === "install_arena_feature") { runs.push(own(FLAG)); return reply(200, { ok: { feature: own(FLAG) } }); }
-    if (body && body.op === "arena_content") return reply(200, { ok: { arena: body.args.name, settings: [], map: null, pending_map: null, files: [], pack: null, features: runs.slice() } });
-    if (path.startsWith("/api/arenas?")) return reply(200, { arenas: [{ arena: "duel-pit", owner: "nova", zone: { id: ZID, name: "Test Zone" }, join }], next: null });
-    return base(path, init);
-  };
-  f.calls = base.calls;
-  return f;
-}
-
-test("after an Add from its address: where the bundle runs, with Edit, Play and the zone's arenas; Done shows it listed", async () => {
-  const hist = [];
-  const fetch = addingSite();
-  const { body } = await open(fetch, `#zone=${ZID}&tab=owned&arena=duel-pit&edit=features&add=${FLAG.id}`, { replaceState: (_s, _t, h) => hist.push(h) });
-  // the wizard's first question: the full form
-  await body.button("I know what I'm doing").click();
-  await body.button("Add Flag run to duel-pit").click();
-  await settle();
-  const added = body.querySelector(".ar-added");
-  assert.match(added.textContent, /Flag run now runs in duel-pit\./);
-  assert.equal(added.link("Edit duel-pit").href, `#zone=${ZID}&tab=owned&arena=duel-pit&edit=features`);
-  const play = added.link("Play duel-pit");
-  assert.equal(play.href, "https://play.example/duel-pit");
-  assert.equal(added.link("Test Zone's arenas").href, `/arenas/?zone=${ZID}`);
-  const asked = fetch.calls.find((c) => c.key.startsWith("GET /api/arenas?"));
-  assert.match(asked.key, /zone=z0011223344556677/);
-  assert.match(asked.key, /q=duel-pit/);
-  // the arena's list is read again: the new feature is in it
-  assert.ok(body.querySelector(".ar-feats").link("Edit Flag run"));
-  await added.button("Done").click();
-  await settle();
-  assert.equal(body.querySelector(".ow-editors").children.length, 0, "the editors close");
-  assert.equal(added.children.length, 0);
-  assert.equal(hist.at(-1), `#zone=${ZID}&tab=owned`);
-  assert.match(body.querySelector(".ar-feats").textContent, /Flag run 1\.0\.0/);
-});
-
-test("after an Add, no Play where the zone gives no join link that is http or https", async () => {
-  const { body } = await open(addingSite({ join: "javascript:alert(1)" }), `#zone=${ZID}&tab=owned&arena=duel-pit&edit=features&add=${FLAG.id}`);
-  // through the game mode wizard, every step on one page: its install ends the same way
-  await body.button("No").click();
-  await settle();
-  await body.button("Review").click();
-  await settle();
-  await body.button("Install Flag run in duel-pit").click();
-  await settle();
-  const added = body.querySelector(".ar-added");
-  assert.match(added.textContent, /now runs in duel-pit/);
-  assert.equal(added.link("Play duel-pit"), null);
-});
