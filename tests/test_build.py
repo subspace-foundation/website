@@ -638,9 +638,9 @@ class Build(unittest.TestCase):
         self.assertIn('data-demo="killstreak"', shows[1])
         # website#200: each card is a short headline naming a big feature and two or three big features under
         # it, built to be scanned; the home page says only what we do, never what Continuum can't
-        for show, head, points in zip(shows, ("Zones bring their own game", "A modern look and feel",
-                                              "Run your arena from the web"),
-                                      ("bots and matchmaking", "real light", "signed bundles")):
+        for show, head, points in zip(shows, ("Every zone, its own game", "Play anywhere, play faster",
+                                              "Built on solid ground"),
+                                      ("skins and name effects", "faster position updates", "asss compatible")):
             self.assertIn(f'<h3 class="h3">{head}</h3>', show)
             items = re.findall(r"<li>(.*?)</li>", show.split('class="hs-points"')[1].split("</ul>")[0])
             self.assertIn(len(items), (2, 3))
@@ -650,15 +650,10 @@ class Build(unittest.TestCase):
         self.assertNotIn("home-lead", step.split('class="hs"')[0])
         for pack_head in ("Talk to your team in one key", "Make a moment of every streak", "Make a name stand out"):
             self.assertNotIn(pack_head, step)
-        # what it's built on: after the creator suite, before the door, with no claim it can't back
-        self.assertLess(home.index('id="home-create"'), home.index('id="home-built"'))
-        self.assertLess(home.index('id="home-built"'), home.index('id="home-door"'))
-        built = home.split('id="home-built"', 1)[1].split("</section>", 1)[0]
-        for words in ("written in Rust", "An ASSS zone moves over with its .conf files, maps, module names and ?commands",
-                      "compression, larger packets, faster position updates", "WebTransport (QUIC)"):
-            self.assertIn(words, built)
-        for claim in ("unchanged", "every ASSS module", "encryption", "game runs over QUIC"):
-            self.assertNotIn(claim, built)
+        # the "Rebuilt from scratch" section is gone: card 3 says it, and the footer links the repos
+        self.assertNotIn('id="home-built"', home)
+        for repo in ("oss-server", "oss-client"):
+            self.assertIn(f'href="{build.ORG}/{repo}"', home.split('class="site-footer"')[1])
         clip = re.search(r"<video [^>]*>.*?</video>", shows[2]).group(0)
         self.assertIn('class="hs-clip"', clip)
         self.assertEqual(re.findall(r'<source src="([^"]+)" type="([^"]+)">', clip),

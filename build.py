@@ -1785,22 +1785,13 @@ def demo_attrs(p: Pack) -> str:
 # follows it. The notes between them tell what packs are and why they matter. The voice menu, then the
 # kill streak, as #137 had them; then Name Effects with its different effects (website#176).
 HOME_SHOWCASE = [
-    ("foundation.voice-menu", "Zones bring their own game",
-     ("Custom HUDs, menus, sounds and music", "New game modes, no server rebuild", "Bots and matchmaking, built in")),
-    ("example.kill-streak", "A modern look and feel",
-     ("Real light from every shot and explosion", "Smoother ship movement", "Play right in your browser")),
-    ("foundation.name-fx", "Run your arena from the web",
-     ("Signed bundles your zone can trust", "Your ASSS zone moves right over", "Open source, rebuilt in Rust")),
+    ("foundation.voice-menu", "Every zone, its own game",
+     ("Custom HUDs, menus, sounds and lighting", "Skins and name effects", "New and classic game modes")),
+    ("example.kill-streak", "Play anywhere, play faster",
+     ("Play right in your browser", "Faster position updates", "In-game bot management")),
+    ("foundation.name-fx", "Built on solid ground",
+     ("ASSS compatible", "Rust client, core and server", "Signed bundles, sandboxed scripts")),
 ]
-# What the game is built on, for Continuum players (website#200). Only what is true today: not every
-# ASSS module is ported, Continuum's encryption isn't in it, and only the browser client uses QUIC.
-HOME_BUILT_ON = (
-    "Rebuilt from scratch, for the zones you know",
-    "Client and server are new, written in Rust. An ASSS zone moves over with its .conf files, maps, module "
-    "names and ?commands.",
-    "On top of the classic protocol: compression, larger packets, faster position updates for smoother ships, "
-    "and a browser client that connects over WebTransport (QUIC).",
-)
 # The two best features and what each does for a zone, in plain words.
 HOME_FEATURES = ["foundation.round-hud", "foundation.arena-board"]
 HOME_FEATURE_LINES = {
@@ -1952,20 +1943,8 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
   <div class="section-head"><h2 class="h2 home-h" id="home-create"><a class="home-h-link" href="/create/">Creator suite</a> for anything for your arena or zone</h2></div>
   <p class="home-lead">Update everything right from your browser.</p>
   {creator_tiles()}
-</section>
-{built_on_section()}"""
-
-
-def built_on_section() -> str:
-    """Home's note for Continuum players on what the client and server are (HOME_BUILT_ON)."""
-    head, lead, more = HOME_BUILT_ON
-    return f"""<section class="section wrap home-step home-built" aria-labelledby="home-built">
-  <div class="section-head"><h2 class="h2" id="home-built">{esc(head)}</h2></div>
-  <p class="home-lead">{esc(lead)}</p>
-  <p class="home-built-more">{esc(more)}</p>
-  <p class="home-more"><a class="arrow-link" href="{ORG}/oss-server">The server <span aria-hidden="true">→</span></a>
-    <a class="arrow-link" href="{ORG}/oss-client">The client <span aria-hidden="true">→</span></a></p>
 </section>"""
+
 
 
 def packs_body(packs: list[Pack], sources: list[dict]) -> str:
