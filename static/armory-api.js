@@ -5,7 +5,13 @@
    Armory for everyone to browse, under /api/foundry; sharing is /api/me/armory/{id}/share.
 
    The pure parts check a mode file in the browser by the service's own rules, so a bad file is
-   refused with its reason before it is sent; the service checks it again. */
+   refused with its reason before it is sent; the service checks it again.
+
+   The Armory and the Foundry also keep files (website#145, docs/api.md "Armory files"): maps,
+   tilesets, graphics and banners, uploaded raw to /api/me/armory/files. sheet-preview.js says what
+   a file is before it is sent. A file's bytes are read on the site's own origin, from
+   /api/me/armory/{id}/file and /api/foundry/{fid}/file, for previews and the map editor: /a/ is on
+   the uploads host, which a page can't read. */
 
 import { api, messageFor } from "./account.js";
 
@@ -23,7 +29,9 @@ export const REPORT_REASONS = Object.freeze([
 export const REPORT_NOTE_CHARS = 280;
 export const MODE_FORMAT = "foundation.mode/1";
 /** The service's limits (it says them in every list answer; these are the defaults until it does). */
-export const LIMITS = Object.freeze({ modes: 100, mode_bytes: 16384, name_chars: 48 });
+export const LIMITS = Object.freeze({ modes: 100, mode_bytes: 16384, name_chars: 48, files: 300, file_bytes: 200 * 1024 * 1024 });
+/** The kinds of file the Armory keeps (sheet-preview.js FILE_KINDS has their words and limits). */
+export const FILE_KIND_IDS = Object.freeze(["map", "tileset", "graphic", "banner"]);
 
 const FEATURE_ID = /^[a-z0-9._-]{1,64}$/;
 const VERSION = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
@@ -117,14 +125,19 @@ export function modeFile(mode) {
 export function armoryMessage(r) {
   const code = r && r.error ? r.error.code : "";
   switch (code) {
-    case "armory_full": return "Your Armory is full: it keeps 100 game modes. Delete one to keep another.";
-    case "too_large": return "That game mode is too large to keep: 16 KB at most.";
-    case "no_such_item": return "That game mode is no longer in your Armory. Reload the page to see what is.";
+    case "armory_full": return r.file
+      ? "Your Armory is full for files: it keeps 300 files of up to 200 MB in all. Delete one to keep another."
+      : "Your Armory is full: it keeps 100 game modes. Delete one to keep another.";
+    case "wrong_kind": case "which_sheet": case "invalid_file":
+      return r.error.message ? `The service refused the file: ${r.error.message}` : "The service refused the file.";
+    case "limit_reached": return "The site is out of room for files just now. Try again later.";
+    case "too_large": return r.file ? "That file is too large to keep." : "That game mode is too large to keep: 16 KB at most.";
+    case "no_such_item": return `That ${r.file ? "file" : "game mode"} is no longer in your Armory. Reload the page to see what is.`;
     case "invalid_item": return r.error.message ? `The service refused the game mode: ${r.error.message}` : "The service refused the game mode.";
-    case "taken_down": return "Staff took this game mode down from the Foundry, so it can't be shared again.";
+    case "taken_down": return `Staff took this ${r.file ? "file" : "game mode"} down from the Foundry, so it can't be shared again.`;
     case "shared_full": return "You share 100 items already, the most at once. Stop sharing one to share another.";
     case "share_limit": return "You've shared 20 times in the last day, the most allowed. Try again tomorrow.";
-    case "not_shared": return "That game mode isn't in the Foundry any more.";
+    case "not_shared": return `That ${r.file ? "file" : "game mode"} isn't in the Foundry any more.`;
     case "own_item": return "That one is yours already.";
     case "already_kept": return "You kept a copy of this one already: it's in your Armory.";
     case "already_reported": return "You reported this one already. Staff will look at it.";
@@ -133,12 +146,46 @@ export function armoryMessage(r) {
   }
 }
 
+/** A file's bytes from a same-origin route: { ok, bytes } or, failed, as api() answers. */
+async function bytesOf(fetchImpl, path) {
+  let res;
+  try { res = await fetchImpl(path, { method: "GET", credentials: "same-origin" }); } catch { return { ok: false, status: 0, error: { code: "network", message: "" } }; }
+  if (!res.ok) {
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    const e = data && data.error && typeof data.error === "object" ? data.error : {};
+    return { ok: false, status: res.status, error: { code: typeof e.code === "string" ? e.code : "unknown", message: typeof e.message === "string" ? e.message : "" } };
+  }
+  try { return { ok: true, status: res.status, bytes: new Uint8Array(await res.arrayBuffer()) }; } catch { return { ok: false, status: 0, error: { code: "network", message: "" } }; }
+}
+
 /** The client: each call answers as account.js's api does ({ ok, status, data, error }). */
 export function armory(fetchImpl = globalThis.fetch) {
   const call = (path, opts) => api(path, opts, fetchImpl);
   const at = (id) => `${ARMORY}/${encodeURIComponent(id)}`;
   return {
     list: () => call(`${ARMORY}?kind=mode`),
+    /** Every item, files and modes, last changed first. */
+    listAll: () => call(ARMORY),
+    /** Keeps `bytes` as a file of `kind`, called `name`, credited to `madeBy`; `sheet` names a
+        graphic's stock sheet where its size fits several. The body is the raw file. */
+    uploadFile: async (kind, bytes, { name, madeBy, sheet = "" }) => {
+      const q = new URLSearchParams({ kind, name, made_by: madeBy });
+      if (sheet) q.set("sheet", sheet);
+      let res;
+      try {
+        res = await fetchImpl(`${ARMORY}/files?${q}`, { method: "POST", credentials: "same-origin", headers: { Accept: "application/json", "Content-Type": "application/octet-stream" }, body: bytes });
+      } catch { return { ok: false, status: 0, data: null, error: { code: "network", message: "" } }; }
+      let data = null;
+      try { data = await res.json(); } catch { data = null; }
+      if (res.ok) return { ok: true, status: res.status, data, error: null };
+      const e = data && data.error && typeof data.error === "object" ? data.error : {};
+      return { ok: false, status: res.status, data, error: { code: typeof e.code === "string" ? e.code : (res.status >= 500 ? "internal" : "unknown"), message: typeof e.message === "string" ? e.message : "" } };
+    },
+    /** Renames an item of any kind; a shared snapshot keeps its old name until shared again. */
+    rename: (id, name) => call(at(id), { method: "PATCH", body: { name } }),
+    /** A file item's bytes: { ok, bytes }. */
+    fileBytes: (id) => bytesOf(fetchImpl, `${at(id)}/file`),
     get: (id) => call(at(id)),
     save: (mode) => call(ARMORY, { method: "POST", body: mode }),
     replace: (id, mode) => call(at(id), { method: "PUT", body: mode }),
@@ -154,14 +201,17 @@ export function foundry(fetchImpl = globalThis.fetch) {
   const call = (path, opts) => api(path, opts, fetchImpl);
   const at = (fid) => `${FOUNDRY}/${encodeURIComponent(fid)}`;
   return {
-    /** A page of shared game modes, newest share first: { items, page, next, per_page }. */
-    list: ({ feature = "", page = 1 } = {}) => {
-      const q = new URLSearchParams({ kind: "mode" });
-      if (feature) q.set("feature", feature);
+    /** A page of shared items of `kind` (a game mode, or a kind of file), newest share first:
+        { items, page, next, per_page }. `feature` filters game modes. */
+    list: ({ kind = "mode", feature = "", page = 1 } = {}) => {
+      const q = new URLSearchParams({ kind });
+      if (feature && kind === "mode") q.set("feature", feature);
       if (page > 1) q.set("page", String(page));
       return call(`${FOUNDRY}?${q}`);
     },
     get: (fid) => call(at(fid)),
+    /** A shared file's bytes: { ok, bytes }. */
+    fileBytes: (fid) => bytesOf(fetchImpl, `${at(fid)}/file`),
     keep: (fid) => call(`${at(fid)}/keep`, { method: "POST" }),
     report: (fid, reason, note = "") => call(`${at(fid)}/report`, { method: "POST", body: note ? { reason, note } : { reason } }),
   };

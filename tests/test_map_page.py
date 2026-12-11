@@ -71,7 +71,8 @@ class MapPage(unittest.TestCase):
         root = Path(build.ROOT)
         js = (root / "static" / "map" / "page.js").read_text("utf-8")
         self.assertIn('import { upload, uploadWords, SITE_MAX } from "../uploads.js"', js)
-        self.assertNotRegex(js, r'[`"]/api/', "the endpoint is uploads.js's")
+        self.assertNotRegex(js, r'[`"]/api/', "the endpoints are uploads.js's and armory-api.js's")
+        self.assertIn('import { armory, armoryMessage } from "../armory-api.js"', js, "?armory= reads through armory-api.js")
         self.assertIn('id="publish"', (root / "templates" / "map.html").read_text("utf-8"))
 
     def test_no_third_party_tileset_in_the_repo(self):

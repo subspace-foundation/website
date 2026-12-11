@@ -1,8 +1,9 @@
+<link rel="stylesheet" href="/static/armory.css">
 <link rel="stylesheet" href="/static/foundry.css">
 <div class="wrap acct foundry" data-foundry>
   <header class="acct-head fd-head">
     <h1 class="h1">Foundry</h1>
-    <p class="lede fd-lede">Game modes players made and shared, for anyone to look through. Keep a copy in your Armory and add it to an arena of your own.</p>
+    <p class="lede fd-lede">Game modes, maps, tilesets, graphics and banners players made and shared, for anyone to look through. Keep a copy in your Armory and use it in an arena of your own.</p>
     $nojs
     <p class="acct-state acct-live" id="foundry-state" role="status"></p>
   </header>
@@ -12,7 +13,7 @@
     <div class="fd-staff" id="fd-staff" hidden></div>
 
     <section class="set-sec fd-one" id="fd-one" aria-labelledby="fd-one-h" hidden>
-      <div class="sec-head"><h2 class="h2" id="fd-one-h">This game mode</h2><a class="link aside" id="fd-all" href="/foundry/">All game modes</a></div>
+      <div class="sec-head"><h2 class="h2" id="fd-one-h">This one</h2><a class="link aside" id="fd-all" href="/foundry/">Everything shared</a></div>
       <ul class="fd-list" id="fd-item"></ul>
     </section>
 
@@ -20,6 +21,10 @@
       <div class="sec-head"><h2 class="h2" id="fd-modes-h">Game modes</h2><span class="aside num" id="fd-page-words"></span></div>
       <p class="hint">Share your own from <a class="link" href="/armory/">My Armory</a> or from the game mode wizard. Staff take down what breaks the rules; report anything that should go.</p>
       <div class="field fd-filter">
+        <label for="fd-kind">Kind</label>
+        <span class="select-wrap"><select id="fd-kind" class="select"><option value="mode">Game modes</option><option value="map">Maps</option><option value="tileset">Tilesets</option><option value="graphic">Graphics</option><option value="banner">Banners</option></select></span>
+      </div>
+      <div class="field fd-filter" id="fd-feature-field">
         <label for="fd-feature">Show</label>
         <span class="select-wrap"><select id="fd-feature" class="select"><option value="">Every game mode</option></select></span>
       </div>

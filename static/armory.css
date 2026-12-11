@@ -23,3 +23,31 @@
 .am-badge.am-down { color: var(--err); border-color: var(--err); }
 .am-hint { margin: 0; }
 .am-taken { margin: 4px 0 0; padding: 10px 12px; border-left: 3px solid var(--err); background: var(--raised); border-radius: 0 var(--r) var(--r) 0; font-size: 14px; overflow-wrap: anywhere; }
+
+/* Files (armory-files.js, sheet-preview.js): maps, tilesets, graphics and banners, with previews. */
+.am-upload .btn { cursor: pointer; }
+.am-upload label.btn:focus-within { outline: 2px solid var(--signal); outline-offset: 3px; }
+.am-upload > .hint { max-width: 72ch; }
+.am-upfields { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--raised); display: grid; gap: 10px; justify-items: start; }
+.am-upfields p { margin: 0; overflow-wrap: anywhere; }
+.am-upfields .field { display: grid; gap: 6px; width: min(100%, 36ch); }
+.am-upfields .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.am-ftop { display: flex; gap: 16px; align-items: flex-start; }
+.am-fwords { min-width: 0; display: grid; gap: 4px; }
+.am-toarena { display: grid; gap: 8px; justify-items: start; }
+.am-toarena .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 560px) { .am-ftop { flex-direction: column; } }
+
+/* A preview box, shared with the Foundry's file cards. */
+.am-pv { flex: none; width: 160px; min-height: 64px; display: grid; place-items: center; padding: 6px; border: 1px solid var(--line); border-radius: var(--r); background: #000; }
+.am-pv .pv, .am-pv canvas { max-width: 100%; }
+.am-pv canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+.am-pv-map canvas, .am-pv-tileset canvas { width: 100%; height: auto; }
+.am-pv-graphic canvas { width: auto; height: 72px; max-width: 100%; }
+.am-pv-banner canvas { width: 96px; height: 64px; }
+.am-pv .pv[tabindex]:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.am-pv .pv-none { margin: 0; font-size: 13px; color: var(--muted); text-align: center; background: transparent; }
+.am-upfields .am-pv { width: 240px; }
+@media (max-width: 560px) { .am-pv, .am-upfields .am-pv { width: 100%; } }
+.am-upfields .select-wrap, .am-upfields .select, .am-toarena .select-wrap, .am-toarena .select { width: 100%; }
+.am-toarena { max-width: 40ch; }
