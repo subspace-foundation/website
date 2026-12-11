@@ -32,6 +32,8 @@ function connected(set) {
   }
   return seen.size === set.size;
 }
+// The editor registers only real layouts; these tests read roles by tile from the role preview.
+Autotile.register(Autotile.STAND_IN);
 const byTile = new Map(Object.entries(Autotile.STAND_IN.roles).map(([r, t]) => [t, r]));
 
 test("lines join edge to edge at any angle, so a one-tile wall is one wall", () => {

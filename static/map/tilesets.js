@@ -1,0 +1,94 @@
+// The map editor's tilesets, with no DOM: which tileset a map shows and keeps, the wall sets that come
+// with it, and the map's prefix (tileset and eLVL) for Download. Node tests import it.
+//
+// A map shows one of:
+//   own      the tileset inside the opened .lvl;
+//   foundry  the Foundation's generated Foundry tiles (static/tiles/themes, CC0), the default;
+//   handoff  a tileset made in the Tileset tool and handed over (HANDOFF_KEY in localStorage);
+//   classic  Continuum's classic tiles (copied in at build time), what players see when a map has none.
+// Because players see the classic tiles when a map carries no tileset, Download puts the Foundry or
+// handed-off tiles inside the map; Classic adds none (only the classic tiles themselves, when the map's
+// labels need a tileset to be kept in).
+import { Bmp, LvlFile } from "./tiles.js";
+import { Autotile } from "./autotile.js";
+
+export const HANDOFF_KEY = "subspace.tileset.handoff";
+export const FOUNDRY = { name: "Foundry", bmp: "/static/tiles/themes/foundry.bmp", layout: "/static/tiles/themes/foundry.json" };
+
+/** The wall sets of a tile layout file (object or JSON text): { sets, errors }. */
+export function wallSets(spec) {
+  let j = spec;
+  if (typeof spec === "string") { try { j = JSON.parse(spec); } catch { return { sets: [], errors: ["not JSON"] }; } }
+  const { layouts, errors } = Autotile.fromSpec(j);
+  return { sets: layouts, errors };
+}
+
+/** A 304 x 160 tileset BMP's bytes (any prefix of a .lvl is cut to its BMP), or null. */
+export function tilesetBmp(bytes) {
+  try {
+    const b = LvlFile.split(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).bmp;
+    if (!b) return null;
+    const img = Bmp.read(b);
+    return img.width === 304 && img.height === 160 ? b : null;
+  } catch { return null; }
+}
+
+/** Whether two tileset BMPs show the same picture (same colours at every pixel), however written. */
+export function sameArt(a, b) {
+  if (!a || !b) return false;
+  let x, y;
+  try { x = Bmp.read(LvlFile.split(a).bmp || a); y = Bmp.read(LvlFile.split(b).bmp || b); } catch { return false; }
+  if (x.width !== y.width || x.height !== y.height) return false;
+  for (let i = 0; i < x.pixels.length; i++) {
+    const p = x.pixels[i] * 3, q = y.pixels[i] * 3;
+    if (x.palette[p] !== y.palette[q] || x.palette[p + 1] !== y.palette[q + 1] || x.palette[p + 2] !== y.palette[q + 2]) return false;
+  }
+  return true;
+}
+
+/**
+ * The map's prefix for Download, before its labels go in: `prefix` is the opened map's (or null),
+ * `choice` one of own / foundry / handoff / classic, `bmp` the chosen art's BMP (for classic: the
+ * classic tiles, which hold the map's eLVL data when it has some, since a bare eLVL block isn't
+ * written). Every choice keeps the map's eLVL data.
+ */
+export function prefixFor(prefix, choice, bmp = null) {
+  const parts = prefix ? LvlFile.split(prefix) : { bmp: null, elvl: null };
+  if (choice === "own") return prefix;
+  if (choice === "classic") {
+    if (!parts.elvl) return null; // no tileset at all: players see the classic tiles
+    if (!bmp) return parts.bmp ? parts.elvl.slice() : prefix;
+    return LvlFile.join(LvlFile.split(bmp).bmp, parts.elvl, new Uint8Array(0));
+  }
+  if (!bmp) throw new Error(`no tileset for ${choice}`);
+  return LvlFile.join(LvlFile.split(bmp).bmp, parts.elvl, new Uint8Array(0));
+}
+
+/** The tileset a map shows when it's opened: its own unless that is the Foundry or handed-off art. */
+export function choiceFor(ownBmp, arts) {
+  if (ownBmp) {
+    for (const k of ["handoff", "foundry"]) if (arts[k] && sameArt(ownBmp, arts[k].bmp)) return k;
+    return "own";
+  }
+  return arts.handoff ? "handoff" : arts.foundry ? "foundry" : "classic";
+}
+
+const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+/**
+ * A tileset handed over from the Tileset tool: the text stored under HANDOFF_KEY, as
+ * { name, bmp: base64 of the BMP, layout: its tile layout }. Returns { ok, name, bmp, sets } or
+ * { ok: false, error } in plain words.
+ */
+export function readHandoff(text) {
+  if (!text) return { ok: false, error: "No tileset was handed over: make one in the Tileset tool and choose Open in the map editor." };
+  let j;
+  try { j = JSON.parse(text); } catch { return { ok: false, error: "The handed-over tileset couldn't be read. Open it from the Tileset tool again." }; }
+  let bytes = null;
+  try { bytes = typeof j.bmp === "string" ? b64(j.bmp) : null; } catch { bytes = null; }
+  const bmp = bytes && tilesetBmp(bytes);
+  if (!bmp) return { ok: false, error: "The handed-over tileset isn't a 304 × 160 tileset. Open it from the Tileset tool again." };
+  const { sets, errors } = wallSets(j.layout || {});
+  const name = typeof j.name === "string" && j.name.trim() ? j.name.trim().slice(0, 60) : "Your tileset";
+  return { ok: true, name, bmp, sets, errors };
+}
