@@ -29,13 +29,14 @@ classic_tiles = "assets/classic/graphics/tiles.bm2"
 # lives in the private subspace-foundation/classic-tilesets, which holds the original sheets and the
 # sheets tools/classic_tilesets.mjs makes from them. When this pins that repository and the folder of
 # made sheets, the build copies them to dist/create/tiles/classic/ only, and the Tileset tool and map
-# editor list them under "Classic community tilesets (rights unverified)". Left out, or when the
-# repository can't be fetched (public CI), the build has none. (`build.py --classic-tilesets <folder>`
-# uses a local copy of that folder instead.)
-# [classic_tilesets]
-# repo = "https://github.com/subspace-foundation/classic-tilesets"
-# rev = "<40-character commit>"
-# path = "<folder of made sheets>"
+# editor list them under "Classic community tilesets (rights unverified)". When the repository can't
+# be fetched (public CI, contributors without access), the build has none. (`build.py
+# --classic-tilesets <folder>` uses a local copy of that folder instead.) Pinned at
+# classic-tilesets#4's merge: the six sheets made at this repository's 4454412 (website#273).
+[classic_tilesets]
+repo = "https://github.com/subspace-foundation/classic-tilesets"
+rev = "2b396d7557dbc958fccffd5b91e26fd2924fa5ae"
+path = "sheets"
 
 # Name Effects 1.2.0, the flames from oss-client#298 (merged as a4cae2d), for home's showcase
 # (website#163). A source of its own so the one above keeps its rev: its packs' pack-only
