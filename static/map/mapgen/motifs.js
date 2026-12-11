@@ -4,7 +4,9 @@
 //   ["seg", x0, y0, x1, y1, w]         a thick straight wall
 //   ["arc", cx, cy, r, a0, a1, w]      a thick curved wall from angle a0 to a1 (radians)
 //   ["ast", x, y, tile]                one asteroid (216, 218 small; 217 large, 2 x 2)
-// `make(rand)` builds one, varied by its own random numbers, so each placement looks a little different.
+// `make(rand, straight)` builds one, varied by its own random numbers, so each placement looks a little
+// different. Straight (website#246): the angular variant, its walls horizontal, vertical or 45 degrees
+// once turned by a multiple of 45 degrees; rasterize draws discs as octagons and arcs round an octagon.
 // Every gap inside a motif is at least 3 cells (9 tiles) at scale 0.75, walls at their thickest, so
 // ships fly through it (tests/map/mapgen-motifs.test.mjs checks every motif at both ends of its scale).
 // `w` weighs how often a mode that allows the kind picks it.
@@ -14,9 +16,13 @@ const TAU = Math.PI * 2;
 export const MOTIFS = {
   pillars: {
     name: "Pillar arc", w: 3,
-    make(r) {
+    make(r, straight = false) {
       const n = 3 + Math.floor(r() * 2), R = 6 + r() * 1.5, span = (n - 1) * 8.4 / R, out = [];
-      for (let i = 0; i < n; i++) { const a = -span / 2 + span * i / (n - 1) - Math.PI / 2; out.push(["disc", Math.cos(a) * R, Math.sin(a) * R + R * 0.4, 1.6 + r() * 0.3]); }
+      for (let i = 0; i < n; i++) {
+        const a = -span / 2 + span * i / (n - 1) - Math.PI / 2, rr = 1.6 + r() * 0.3;
+        // straight: a row, the pillars as far apart as round the arc
+        out.push(straight ? ["disc", (i - (n - 1) / 2) * 8.4, -R * 0.6, rr] : ["disc", Math.cos(a) * R, Math.sin(a) * R + R * 0.4, rr]);
+      }
       if (r() < 0.5) out.push(["disc", 0, R * 0.4 + 1, 1.3]);
       return out;
     },
@@ -117,7 +123,7 @@ export function motifRadius(prims) {
  * A motif placed at cell (cx, cy), turned by `th` radians, scaled by `k`, mirrored left to right when
  * `flip`: { cells: [[x, y], ...] of rock, ast: [{ x, y, t }, ...] in tiles (S tiles a cell) }.
  */
-export function rasterize(prims, cx, cy, th, k, flip, S = 3) {
+export function rasterize(prims, cx, cy, th, k, flip, S = 3, straight = false) {
   const cos = Math.cos(th), sin = Math.sin(th);
   const T = (x, y) => { x *= k; y *= k; let X = x * cos - y * sin; const Y = x * sin + y * cos; if (flip) X = -X; return [cx + X, cy + Y]; };
   const cells = new Map(), ast = [];
@@ -126,8 +132,14 @@ export function rasterize(prims, cx, cy, th, k, flip, S = 3) {
   const blob = (x, y, r) => {
     r = Math.max(r, 0.9);
     for (let yy = Math.floor(y - r); yy <= Math.ceil(y + r); yy++)
-      for (let xx = Math.floor(x - r); xx <= Math.ceil(x + r); xx++) if ((xx - x) ** 2 + (yy - y) ** 2 <= r * r) cells.set(`${xx},${yy}`, [xx, yy]);
+      for (let xx = Math.floor(x - r); xx <= Math.ceil(x + r); xx++) {
+        const dx = Math.abs(xx - x), dy = Math.abs(yy - y);
+        if (straight ? dx <= r && dy <= r && dx + dy <= r * Math.SQRT2 : dx * dx + dy * dy <= r * r) cells.set(`${xx},${yy}`, [xx, yy]);
+      }
   };
+  // straight: an arc's radius at angle a, so it runs round an octagon (sides facing 0, 45, 90... degrees
+  // in the motif's frame) instead of a circle
+  const rad = (R, a) => (straight ? R / Math.cos(a - Math.round(a / (Math.PI / 4)) * (Math.PI / 4)) : R);
   for (const p of prims) {
     if (p[0] === "disc") { const [x, y] = T(p[1], p[2]); blob(x, y, p[3] * k); }
     else if (p[0] === "seg") {
@@ -137,7 +149,7 @@ export function rasterize(prims, cx, cy, th, k, flip, S = 3) {
       let a1 = p[5];
       while (a1 < p[4]) a1 += TAU;
       const n = Math.ceil((a1 - p[4]) * p[3] * 3) + 1;
-      for (let i = 0; i <= n; i++) { const a = p[4] + (a1 - p[4]) * i / n, [x, y] = T(p[1] + Math.cos(a) * p[3], p[2] + Math.sin(a) * p[3]); blob(x, y, p[6] * k / 2); }
+      for (let i = 0; i <= n; i++) { const a = p[4] + (a1 - p[4]) * i / n, R = rad(p[3], a), [x, y] = T(p[1] + Math.cos(a) * R, p[2] + Math.sin(a) * R); blob(x, y, p[6] * k / 2); }
     } else if (p[0] === "ast") { const [x, y] = T(p[1], p[2]); ast.push({ x: Math.round(x * S + 1), y: Math.round(y * S + 1), t: p[3] }); }
   }
   return { cells: [...cells.values()], ast };

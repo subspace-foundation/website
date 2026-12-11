@@ -111,7 +111,14 @@ Escort's stages and its route as game labels. Composed shapes from a small motif
 (`mapgen/motifs.js`: pillar arcs, broken rings, bracket pairs, broken arcs, small forts, crosses, gate
 posts, asteroid clusters and rings) stand in plazas cut along the corridors and as centrepieces on the
 mirror line, in pairs on mirrored maps, either exact mirror images or each side varied; their walls take
-the tileset's next wall set, so they read as built pieces. The older terrain layouts (caves, rooms, rings, spokes,
+the tileset's next wall set, so they read as built pieces (only a shape that stands free of the cave
+rock does, so the two sets never meet). The Walls slider runs from straight to curved
+(`options.curve`, 0 to 1; the editor starts it at 0.2): below its middle every wall is horizontal,
+vertical or 45 degrees (rooms are boxes and octagons, corridors straight runs with 45 degree turns,
+the shapes their angular variants, and the rock's edge is cut at the tile step as clean one-by-one
+staircases, `mapgen/tiles.js`), so shots and ships bounce predictably; curves come in past the middle,
+and at 1 the shapes are as round as ever. At any setting the rock is tidied at the tile step: no
+one-tile spurs or notches, and no walls that meet only at a corner. The older terrain layouts (caves, rooms, rings, spokes,
 maze) are under "Shapes".
 Walls auto tile: with a tileset that has wall sets, each wall drawn gets the piece that fits its
 neighbours (ends, bars, turns, edges and inside corners), and the Auto tile tool (T) does the same

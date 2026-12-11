@@ -7,11 +7,12 @@
 import { LvlGen } from "../lvlgen.js";
 import { Autotile } from "../autotile.js";
 import { TEAMS, FLAG_TILE } from "../labels.js";
-import { rng, mirrorX, repair } from "./grid.js";
+import { rng, mirrorX, repair, style } from "./grid.js";
 import { MODES, cover } from "./modes.js";
 import { plazas, placeAxis, placeMotifs, motifSummary } from "./place.js";
 import { analyse } from "./check.js";
 import { windowTiles } from "./duel.js";
+import { rockTiles, tidyRock, squareSteps, wallGrid } from "./tiles.js";
 
 const S = 3; // tiles per cell
 const TRIES = 12;
@@ -50,7 +51,22 @@ function build(mode, seed, sz, shapes = 2, loose = true) {
   // with plenty of shapes, a try that places fewer than this is passed over while another might do better
   m.wantPairs = shapes === 2 ? m.minPairs ?? (m.motifCount ? 3 : 2) : 0;
   if (m.post) m.post(m, S);
+  const pre = m.g.a.slice();
   m.left = repair(m);
+  // notches in a shape that repair filled belong to the shape, unless they touch the cave's own rock
+  for (let pass = 0; pass < 3; pass++) {
+    const { W, H, a } = m.g;
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x;
+      if (!a[i] || pre[i] || m.mk[i]) continue;
+      let shape = false, cave = false;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const j = i + dy * W + dx;
+        if (m.mk[j]) shape = true; else if (pre[j]) cave = true;
+      }
+      if (shape && !cave) m.mk[i] = 1;
+    }
+  }
   if (m.finish) m.finish(m); // after the last change to the cells: Base duel's windows
   return m;
 }
@@ -117,15 +133,31 @@ function putDoors(grid, m, ox, oy, N) {
   }
 }
 
-/** The motifs' wall tiles: every wall tile in a cell the motifs made rock. */
+/**
+ * The motifs' wall tiles: every wall tile of a piece of wall that stands free of the cave rock and that
+ * the motifs made. A motif joined to the rock (by repair, or by the cut of the rock's edge) keeps the
+ * first wall set, so the two sets never meet.
+ */
 function motifTiles(grid, m, ox, oy, N) {
-  const { W, H } = m.g, out = [];
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (!m.mk[y * W + x] || !m.g.a[y * W + x]) continue;
-    for (let dy = 0; dy < S; dy++) for (let dx = 0; dx < S; dx++) {
-      const i = (oy + y * S + dy) * N + ox + x * S + dx;
-      if (grid[i] >= 1 && grid[i] <= 161) out.push(i);
+  const { W, H, a } = m.g, TW = W * S, TH = H * S, seen = new Uint8Array(TW * TH), out = [];
+  const wall = (x, y) => x >= 0 && y >= 0 && x < TW && y < TH && grid[(oy + y) * N + ox + x] >= 1 && grid[(oy + y) * N + ox + x] <= 161;
+  for (let y0 = 0; y0 < TH; y0++) for (let x0 = 0; x0 < TW; x0++) {
+    const c0 = Math.floor(y0 / S) * W + Math.floor(x0 / S);
+    if (seen[y0 * TW + x0] || !m.mk[c0] || !a[c0] || !wall(x0, y0)) continue;
+    // the piece of wall this motif tile is in (tiles touching side or corner)
+    const piece = [], q = [[x0, y0]];
+    let free = true;
+    seen[y0 * TW + x0] = 1;
+    while (q.length) {
+      const [x, y] = q.pop(), c = Math.floor(y / S) * W + Math.floor(x / S);
+      piece.push((oy + y) * N + ox + x);
+      if (a[c] && !m.mk[c]) free = false; // in a cell of the cave's own rock
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const X = x + dx, Y = y + dy;
+        if ((dx || dy) && wall(X, Y) && !seen[Y * TW + X]) { seen[Y * TW + X] = 1; q.push([X, Y]); }
+      }
     }
+    if (free) out.push(...piece);
   }
   return out;
 }
@@ -143,6 +175,8 @@ export function generate(seed, options = {}) {
   const mode = MODES[options.mode] ? options.mode : "ctf";
   const sz = SIZES[options.size] ?? SIZES.medium;
   const shapes = SHAPES[options.shapes] ?? SHAPES.plenty, loose = options.symmetry !== "exact";
+  // 0 straight (horizontal, vertical and 45 degree walls) to 1 curved; today's maps when unset
+  const curve = Number.isFinite(options.curve) ? Math.max(0, Math.min(1, options.curve)) : 1;
   // the first try that passes every check and has its shapes (and Base duel its windows); failing
   // that, the passing try with the most of them; failing that, the last try
   let m = null, report = null, tries = 0, best = null;
@@ -150,7 +184,10 @@ export function generate(seed, options = {}) {
   const enough = (x) => x.pairs >= x.wantPairs && wins(x) >= (x.minWindows || 0);
   const score = (x) => x.pairs + Math.min(wins(x), x.minWindows || 0);
   for (let k = 0; k < TRIES; k++) {
-    const next = build(mode, (seed >>> 0) * 131 + k, sz, shapes, loose), r = analyse(next);
+    style.curve = curve;
+    let next;
+    try { next = build(mode, (seed >>> 0) * 131 + k, sz, shapes, loose); } finally { style.curve = 1; }
+    const r = analyse(next);
     tries = k + 1;
     m = next; report = r;
     if (r.ok && (!best || score(next) > score(best.m))) best = { m: next, r };
@@ -158,10 +195,22 @@ export function generate(seed, options = {}) {
   }
   if (best && !(report.ok && enough(m))) ({ m, r: report } = best);
   const { W, H } = m.g;
-  const t = LvlGen.toTiles(m.g.a, W, H, { smooth: true, thickness: options.thickness ?? 0, tile: options.tile ?? 1 });
-  const { grid, ox, oy, N } = t;
+  // where the map sits and how deep its solid rock goes (the tile budget) come from LvlGen; the rock's
+  // edge is cut here, straight or round, and tidied
+  const { ox, oy, N, depth } = LvlGen.toTiles(m.g.a, W, H, { smooth: true, thickness: options.thickness ?? 0, tile: options.tile ?? 1 });
+  const R = rockTiles(m.g.a, W, H, curve < 0.5);
+  tidyRock(R, W * S, H * S);
+  if (curve < 0.5 && squareSteps(R, W * S, H * S)) tidyRock(R, W * S, H * S);
+  const grid = wallGrid(R, W * S, H * S, { N, ox, oy, depth, tile: options.tile ?? 1 });
   for (const f of m.flags) grid[(oy + Math.round(f.y * S + 1)) * N + ox + Math.round(f.x * S + 1)] = FLAG_TILE;
-  for (const a of m.asteroids) grid[(oy + a.y) * N + ox + a.x] = a.t;
+  // an asteroid goes only where its tiles are all open (the cut of the rock's edge can cover a few)
+  const isWall = (x, y) => { const t = grid[(oy + y) * N + ox + x]; return t >= 1 && t <= 161; };
+  for (const a of m.asteroids) {
+    const s = a.t === 217 ? 2 : 1;
+    let free = true;
+    for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) if (isWall(a.x + dx, a.y + dy)) free = false;
+    if (free) grid[(oy + a.y) * N + ox + a.x] = a.t;
+  }
   if (options.doors && m.doorsOk) putDoors(grid, m, ox, oy, N);
   // Base duel's windows (on unless turned off): a one-tile slot in a one-tile wall between corridors
   if (options.windows !== false && m.windows) for (const w of m.windows) for (const [i, v] of windowTiles(w, ox, oy, N, W * S, S)) grid[i] = v ? (options.tile ?? 1) : 0;

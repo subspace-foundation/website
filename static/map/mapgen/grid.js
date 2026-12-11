@@ -14,12 +14,28 @@ export function rng(seed) {
   };
 }
 
+/**
+ * How far toward curves the generator goes (website#246), from 0 (straight: walls horizontal, vertical
+ * or 45 degrees) to 1 (curved: today's look). Set by generate() for the map it is making.
+ */
+export const style = { curve: 1 };
+
+/**
+ * Whether the next piece is drawn angular: always below the middle of the slider, never at 1, and in
+ * between more often the nearer the middle. Draws a random number only in between, so the ends keep
+ * their maps.
+ */
+export function angular(g, rand) {
+  const p = Math.max(0, Math.min(1, (g.curve - 0.5) * 2)); // the chance of a curve
+  return p <= 0 ? true : p >= 1 ? false : rand() >= p;
+}
+
 /** A W x H grid of cells, all rock (1) to start; open cells are 0. Carving never opens the 2-cell border. */
 export function Grid(W, H) {
   const a = new Uint8Array(W * H).fill(1);
   const inside = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
   const g = {
-    W, H, a, inside,
+    W, H, a, inside, curve: style.curve,
     get: (x, y) => (inside(x, y) ? a[y * W + x] : 1),
     open(x, y) { x = Math.round(x); y = Math.round(y); if (x >= 2 && y >= 2 && x < W - 2 && y < H - 2) a[y * W + x] = 0; },
     rock(x, y) { x = Math.round(x); y = Math.round(y); if (inside(x, y)) a[y * W + x] = 1; },
@@ -27,6 +43,14 @@ export function Grid(W, H) {
       for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++)
         for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) put(x, y);
     },
+    /** A regular octagon (sides horizontal, vertical and 45 degrees) r cells from its centre to each side. */
+    octa(cx, cy, r, put = g.open) {
+      const k = r * Math.SQRT2;
+      for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++)
+        for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) if (Math.abs(x - cx) <= r && Math.abs(y - cy) <= r && Math.abs(x - cx) + Math.abs(y - cy) <= k) put(x, y);
+    },
+    /** A round blob, or with `straight` an octagon. */
+    blob(cx, cy, r, straight, put = g.open) { if (straight) g.octa(cx, cy, r, put); else g.disc(cx, cy, r, put); },
     ellipse(cx, cy, rx, ry) {
       for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
         for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1) g.open(x, y);
@@ -49,15 +73,40 @@ export function Grid(W, H) {
 
 /** Cuts a plan room (n.shape: ellipse, oct or rrect; picked at random when unset). */
 export function room(g, rand, n) {
-  const k = n.shape || ["ellipse", "oct", "rrect"][Math.floor(rand() * 3)];
+  let k = n.shape || ["ellipse", "oct", "rrect"][Math.floor(rand() * 3)];
+  // angular: an ellipse becomes an octagon, a rounded box a box with its corners cut at 45 degrees
+  if (k !== "oct" && angular(g, rand)) k = k === "ellipse" ? "oct" : "box";
+  if (k === "box") { box(g, n.x, n.y, n.rx, n.ry, Math.min(n.rx, n.ry) * 0.3); n.shape = "box"; return; }
   n.shape = k;
   if (k === "ellipse") g.ellipse(n.x, n.y, n.rx, n.ry);
   else if (k === "oct") g.oct(n.x, n.y, n.rx, n.ry);
   else g.rrect(n.x, n.y, n.rx, n.ry, Math.min(n.rx, n.ry) * 0.5);
 }
 
+/** A box rx by ry from its centre, its corners cut c cells at 45 degrees. */
+function box(g, cx, cy, rx, ry, c) {
+  for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
+    for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) if (Math.abs(x - cx) <= rx && Math.abs(y - cy) <= ry && Math.abs(x - cx) + Math.abs(y - cy) <= rx + ry - c) g.open(x, y);
+}
+
+/**
+ * Points every half cell along straight runs from p to q, horizontal or vertical then 45 degrees
+ * (or the other way round with `diagFirst`): an angular path's leg.
+ */
+function leg(p, q, diagFirst, out) {
+  const dx = q[0] - p[0], dy = q[1] - p[1], d = Math.min(Math.abs(dx), Math.abs(dy)), sx = Math.sign(dx), sy = Math.sign(dy);
+  const diag = [sx * d, sy * d], flat = [dx - sx * d, dy - sy * d];
+  const parts = diagFirst ? [diag, flat] : [flat, diag];
+  let [x, y] = p;
+  for (const [ex, ey] of parts) {
+    const n = Math.ceil(Math.max(Math.abs(ex), Math.abs(ey)) * 2);
+    for (let i = 1; i <= n; i++) out.push([x + ex * i / n, y + ey * i / n]);
+    x += ex; y += ey;
+  }
+}
+
 /** The centre line of a curve from a to b, bent through one or two points pushed aside by up to `wig` of its length. */
-export function curve(rand, a, b, wig) {
+export function curve(rand, a, b, wig, straight = false) {
   const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
   const k = L > 30 ? 2 : 1, pts = [[a.x, a.y]];
   for (let i = 1; i <= k; i++) {
@@ -65,6 +114,13 @@ export function curve(rand, a, b, wig) {
     pts.push([a.x + dx * t + nx * o, a.y + dy * t + ny * o]);
   }
   pts.push([b.x, b.y]);
+  if (straight) {
+    // straight runs with 45 degree turns through whole-cell points, so the walls come out clean
+    const P = pts.map(([x, y]) => [Math.round(x), Math.round(y)]), line = [[a.x, a.y], P[0]];
+    for (let i = 1; i < P.length; i++) leg(P[i - 1], P[i], i % 2 === 0, line);
+    line.push([b.x, b.y]);
+    return line;
+  }
   const P = [pts[0], ...pts, pts[pts.length - 1]], line = [];
   for (let s = 1; s < P.length - 2; s++) {
     const [p0, p1, p2, p3] = [P[s - 1], P[s], P[s + 1], P[s + 2]];
@@ -84,9 +140,25 @@ const stamp2 = (g, x, y) => { const X = Math.floor(x), Y = Math.floor(y); g.open
 
 /** A corridor w cells wide along a curve; `pinch` [t0, t1] makes that stretch a planned choke, 2 cells wide. Returns its centre line. */
 export function corridor(m, rand, a, b, w, wig = 0.22, pinch = null) {
-  const { g } = m, line = curve(rand, a, b, wig);
-  const at = (i) => i / (line.length - 1);
-  line.forEach(([x, y], i) => { if (!(pinch && at(i) >= pinch[0] && at(i) <= pinch[1])) g.disc(x, y, w / 2); });
+  const { g } = m, straight = angular(g, rand), line = curve(rand, a, b, wig, straight);
+  // where along it a pinch falls: as planned on a curve; on a straight line, whose legs can run inside
+  // a room or alongside another corridor, the stretch as long as planned that stays farthest from the
+  // rooms and the corridors already cut
+  let at = (i) => i / (line.length - 1);
+  if (straight && pinch) {
+    const clear = line.map(([x, y]) => {
+      let d = Infinity;
+      for (const n of m.nodes) if (n.rx) d = Math.min(d, (Math.hypot((x - n.x) / n.rx, (y - n.y) / n.ry) - 1) * Math.min(n.rx, n.ry));
+      for (const l of m.lines) for (const [lx, ly] of l.line) d = Math.min(d, Math.hypot(lx - x, ly - y) - l.w / 2);
+      return d;
+    });
+    const n = Math.max(2, Math.round((pinch[1] - pinch[0]) * (line.length - 1)));
+    let best = -Infinity, s0 = Math.round(pinch[0] * (line.length - 1));
+    for (let s = 0; s + n < line.length; s++) { const v = Math.min(...clear.slice(s, s + n + 1)); if (v > best) { best = v; s0 = s; } }
+    const L = line.length - 1, p0 = pinch[0];
+    at = (i) => p0 + (i - s0) / L;
+  }
+  line.forEach(([x, y], i) => { if (!(pinch && at(i) >= pinch[0] && at(i) <= pinch[1])) g.blob(x, y, w / 2, straight); });
   if (pinch) {
     const seg = line.filter((_, i) => at(i) >= pinch[0] - 0.02 && at(i) <= pinch[1] + 0.02);
     for (const [x, y] of seg) stamp2(g, x, y);
@@ -99,8 +171,14 @@ export function corridor(m, rand, a, b, w, wig = 0.22, pinch = null) {
 
 /** A short straight door 2 cells wide from p to q: a planned choke. */
 export function door(m, p, q) {
-  const n = Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) * 2) + 1;
-  for (let i = 0; i <= n; i++) stamp2(m.g, p.x + (q.x - p.x) * i / n, p.y + (q.y - p.y) * i / n);
+  if (m.g.curve < 0.5) { // straight: along a straight run with a 45 degree turn
+    const line = [[p.x, p.y]];
+    leg([p.x, p.y], [q.x, q.y], false, line);
+    for (const [x, y] of line) stamp2(m.g, x, y);
+  } else {
+    const n = Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) * 2) + 1;
+    for (let i = 0; i <= n; i++) stamp2(m.g, p.x + (q.x - p.x) * i / n, p.y + (q.y - p.y) * i / n);
+  }
   m.chokes.push({ x: (p.x + q.x) / 2 + 0.5, y: (p.y + q.y) / 2 + 0.5, r: Math.max(3, Math.hypot(q.x - p.x, q.y - p.y) / 2 + 2) });
 }
 
@@ -125,6 +203,7 @@ export function soften(m, rounds = 2) {
 /** Rough walls: bites out of room and corridor walls. Only opens rock, so planned widths hold. */
 export function bite(m, rand, amount) {
   const { g } = m, { W, H } = g;
+  if (g.curve < 0.5) return; // straight walls stay straight
   for (let i = 0; i < W * H * amount; i++) {
     const x = 2 + Math.floor(rand() * (W - 4)), y = 2 + Math.floor(rand() * (H - 4));
     if (!g.a[y * W + x] || nearChoke(m, x, y, 3)) continue;

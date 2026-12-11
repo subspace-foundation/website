@@ -187,6 +187,7 @@ function genControls() {
   $("gendoorsrow").hidden = mode !== "base" && mode !== "duel";
   $("genwindowsrow").hidden = mode !== "duel";
   $("genshapesrow").hidden = !mode;
+  $("gencurverow").hidden = !mode;
   $("genmirror").hidden = mode === "escort"; // attack against defence: not mirrored
 }
 $("genlayout").addEventListener("change", genControls);
@@ -211,11 +212,14 @@ $("randomize").addEventListener("click", async () => {
   const seed = (Math.random() * 2 ** 32) >>> 0, mode = genMode(), tile = cur > 0 && cur <= 161 ? cur : 1;
   const thickness = Number($("genthick").value), size = $("gensize").value;
   if (mode) {
+    const curve = Number($("gencurve").value);
     const g = Mapgen.generate(seed, { mode, size, thickness, tile, tiles: wallLayout, tiles2: secondWallSet(), doors: $("gendoors").checked, windows: $("genwindows").checked,
-      shapes: $("genshapes").value, symmetry: $("genmirror").value });
+      shapes: $("genshapes").value, symmetry: $("genmirror").value, curve });
+    // what the Walls slider made: below its middle only straight walls, past it some curves, at its end today's curves
+    const walls = curve < 0.5 ? "straight walls, 45° turns" : curve < 1 ? "mostly curved walls, some straight" : "curved walls";
     const count = (kind, one, many) => { const n = g.labels.filter((l) => l.kind === kind).length; return n ? `${n} ${n === 1 ? one : many}` : ""; };
     const placed = [count("spawn", "spawn", "spawns"), count("base", "base", "bases"), count("flagspot", "flag", "flags"), count("area", "area", "areas"), count("route", "route", "routes")].filter(Boolean);
-    const note = `A random map for ${Mapgen.MODES[mode]}, with ${placed.join(", ")} as game labels. `
+    const note = `A random map for ${Mapgen.MODES[mode]} (${walls}), with ${placed.join(", ")} as game labels. `
       + `${g.ok ? "Every check passed" : "A check failed (see the list)"}. Randomize again for another, or draw on it.`;
     if (!await replaceMap(g.grid, undefined, undefined, note, g.labels)) return;
     $("genseed").textContent = `Seed ${seed} · ${g.size[0]} × ${g.size[1]} tiles`;
