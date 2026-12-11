@@ -8,6 +8,8 @@ Standard library only (Python 3.11+). Usage:
     python3 build.py --out DIR            # write somewhere other than dist/
 
     python3 build.py --releases FILE      # read the release check from a JSON file, not GitHub
+    python3 build.py --client-web DIR     # add the client's browser build (oss-client web/build.sh)
+                                          # for the pack creator's live stage, at /create/client/
 
 The home page and the Packs pages are made from the pack zips the sources hold.
 Each zip is checked the way a client checks it (manifest fields, every file listed
@@ -2549,13 +2551,40 @@ def safe_to_replace(out: Path) -> None:
         raise SystemExit(f"refusing to replace {out}: it has files and is not an earlier build")
 
 
+# The client's browser build for the pack creator's live stage: what oss-client's web/build.sh
+# writes, less the play page. Its pkg/ folder is copied whole (wasm-bindgen may add snippets).
+CLIENT_WEB_FILES = ("wasi.mjs", "build.json", "LICENSE.txt", "ASSETS.md")
+
+
+def copy_client_web(src: Path, dest: Path) -> dict:
+    """Copy the browser client built by oss-client's web/build.sh (with Lua) into dest, for the pack
+    creator's live stage, and return its build.json. The game is GPL-2.0 and carries the classic
+    graphics, which are not this project's work (its ASSETS.md says whose): both files go with it,
+    and the stage links to them and to the source commit."""
+    missing = [f for f in (*CLIENT_WEB_FILES, "pkg/oss_client.js", "pkg/oss_client_bg.wasm") if not (src / f).is_file()]
+    if missing:
+        raise PackError(f"the client's browser build in {src} has no {', '.join(missing)}; build it with web/build.sh")
+    meta = json.loads((src / "build.json").read_text("utf-8"))
+    if not meta.get("scripts"):
+        raise PackError(f"the client's browser build in {src} was made with --no-scripts, so packs' Lua would not run")
+    if not re.fullmatch(r"[0-9a-f]{40}", str(meta.get("commit", ""))) or meta.get("modified"):
+        raise PackError(f"the client's browser build in {src} isn't from one clean commit, so its source can't be offered")
+    dest.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(src / "pkg", dest / "pkg", dirs_exist_ok=True)
+    for f in CLIENT_WEB_FILES:
+        shutil.copyfile(src / f, dest / f)
+    return meta
+
+
 def build(out: Path, local: Path | None = None, sources_file: Path | None = None,
           cache: Path | None = None, releases: dict[str, Release] | None = None,
           oss_pack: str | None = None, unsigned: bool = False, signatures: Path = SIGNATURES,
-          require_oss_pack: bool = False) -> list[Pack]:
+          require_oss_pack: bool = False, client_web: Path | None = None) -> list[Pack]:
     """`releases`: the release check's answer per repository; None asks GitHub. `oss_pack`: the
     oss-pack the feature bundles are built with (else OSS_PACK or the PATH); `unsigned` builds
-    them without signatures, for trying them locally (zones refuse those)."""
+    them without signatures, for trying them locally (zones refuse those). `client_web`: the client's
+    browser build (web/build.sh's output) for the pack creator's live stage; without it the stage
+    shows its still sketch and says the client isn't in this build."""
     conf = tomllib.loads((sources_file or ROOT / "sources.toml").read_text("utf-8"))
     sources = conf["pack_source"]
     cat = conf.get("feature_catalogue", {})
@@ -2652,6 +2681,8 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     tiles = collect_classic_tiles(sources, local, cache or ROOT / ".cache")
     if tiles:
         (out / "create" / "map" / "tiles.bm2").write_bytes(tiles)
+    if client_web:
+        copy_client_web(client_web, out / "create" / "client")
     (out / "404.html").write_text(render("404.html", "Not found · Foundation", "", ""), "utf-8")
     for folder, template, title in ACCOUNT_PAGES:
         (out / folder).mkdir(parents=True, exist_ok=True)
@@ -2721,11 +2752,13 @@ def main(argv=None) -> int:
                          "zones refuse unsigned bundles, so never deploy such a build")
     ap.add_argument("--require-oss-pack", action="store_true",
                     help="stop if oss-pack is missing, rather than leave the feature candidates unbuilt (CI)")
+    ap.add_argument("--client-web", type=Path,
+                    help="oss-client's browser build (web/build.sh's output) for the pack creator's live stage")
     args = ap.parse_args(argv)
     try:
         releases = load_releases(args.releases) if args.releases else None
         packs = build(args.out, args.source, releases=releases, oss_pack=args.oss_pack, unsigned=args.unsigned,
-                      require_oss_pack=args.require_oss_pack)
+                      require_oss_pack=args.require_oss_pack, client_web=args.client_web)
     except PackError as e:
         print(f"build stopped: {e}", file=sys.stderr)
         return 1

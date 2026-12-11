@@ -104,9 +104,24 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
         <span class="c2-seg" id="e-filter" role="group" aria-label="Show on the stage"></span>
         <label class="c2-screen">Screen <select id="e-screen"></select></label>
       </div>
+      <div class="c2-seg" id="e-mode" role="group" aria-label="The stage shows">
+        <button type="button" class="btn btn-secondary btn-sm" data-mode="live" aria-pressed="false">Live client</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-mode="sketch" aria-pressed="true">Sketch</button>
+      </div>
+      <div class="c2-stage c2-live" id="e-live" hidden></div>
       <div class="c2-stage" id="e-stage"><canvas id="e-canvas" width="1280" height="720" tabindex="0" aria-label="Stage: a sketch of where each element sits. Click to select, drag to move, arrow keys to nudge."></canvas></div>
+      <div class="c2-scene" id="e-scene" hidden>
+        <label class="c2-screen">Scene <select id="e-scenes"></select></label>
+        <span class="c2-toollabel">Make it happen:</span>
+        <span class="c2-seg" id="e-events"></span>
+        <span class="c2-seg"><input id="e-arena" class="c2-in" value="gg" maxlength="200" aria-label="Arena message text">
+          <button type="button" id="e-arena-send" class="btn btn-secondary btn-sm">Arena message</button></span>
+      </div>
+      <p id="e-meters" class="c2-meters" role="status"></p>
+      <p id="e-health" class="c2-msg" role="status"></p>
       <p id="e-stagenote" class="c2-note"></p>
       <p id="e-offscreen" class="c2-msg err" role="status"></p>
+      <p id="e-clientnote" class="c2-note"></p>
     </div>
     <div class="c2-ecol c2-insp" id="e-insp" aria-label="Inspector"></div>
   </div>
