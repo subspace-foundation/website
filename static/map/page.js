@@ -6,6 +6,9 @@
 // Game labels (labels.js) mark spawns, bases, flag spots and areas with rules, kept in the map as eLVL
 // regions; on Publish, spawn labels can also be set in an arena you own (arena-send.js).
 // /create/map/?armory=<id> opens a map kept in your Armory (website#145), read on the site's own origin.
+// Tilesets (tilesets.js): a map shows its own, the Foundation's Foundry tiles (the default), one handed
+// over from the Tileset tool (/create/map/?tileset=handoff) or Continuum's classic tiles. Foundry and
+// handed-off tilesets come with wall sets, so walls join up as they are drawn (autotile.js).
 import { Lvl } from "./lvl.js";
 import { LvlGen } from "./lvlgen.js";
 import { DrawTools } from "./drawtools.js";
@@ -17,6 +20,8 @@ import * as Labels from "./labels.js";
 import { myArenas, sendSpawns, sendWords } from "./arena-send.js";
 import { messageFor } from "../account.js";
 import { armory, armoryMessage } from "../armory-api.js";
+import { Autotile } from "./autotile.js";
+import { FOUNDRY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff } from "./tilesets.js";
 
 const { N, TS, SPECIAL } = Lvl;
 const $ = (id) => document.getElementById(id);
@@ -32,7 +37,11 @@ let tool = "pencil", cur = 1;
 const cam = { x: 512 * TS, y: 512 * TS, z: 0.5 };
 const undoStack = [], redoStack = [];
 const specialBtns = [];
-const tileset = () => mapTileset || defaultTileset;
+// The tileset shown and kept (tilesets.js): own / foundry / handoff / classic. arts holds the
+// Foundry and handed-off tilesets: { name, bmp, canvas, sets }.
+let choice = "classic", wallLayout = null;
+const arts = { foundry: null, handoff: null };
+const tileset = () => (choice === "own" ? mapTileset : arts[choice] ? arts[choice].canvas : null) || defaultTileset;
 
 const say = (text, ok) => { const m = $("msg"); m.textContent = text || ""; m.className = "mapmsg " + (ok ? "ok" : "bad"); };
 
@@ -44,9 +53,40 @@ const markSaved = () => { savedSeq = changeSeq; };
 const ask = (text, opts) => (hasChanges() ? Dlg.confirm(text, opts) : Promise.resolve(true));
 
 function noteTileset() {
-  $("tilesetnote").textContent = mapTileset ? "Tiles from this map's own tileset."
-    : defaultTileset ? "This map has no tileset of its own: showing Continuum's classic tiles, which players see by default."
-    : "This map has no tileset of its own: tiles show as flat colours.";
+  const own = !!tilesetBmp(prefix || new Uint8Array(0));
+  const art = arts[choice];
+  $("tilesetnote").textContent = choice === "own" ? "This map's own tileset. Download keeps it in the map."
+    : art ? `${art.name} tiles. Download puts them in the map${own ? ", in place of its own tileset" : ""}: players see the classic tiles in a map that has none.`
+    : defaultTileset ? `Continuum's classic tiles, which players see in a map with no tileset of its own. Download ${own ? "takes this map's own tileset out" : "adds none"}.`
+    : "No tileset: tiles show as flat colours.";
+}
+// Fit pieces' rail button (drawtools.js makes it)
+const tidyButton = () => document.querySelector('[data-tool="tidy"]');
+/** The tileset picker and the wall sets that come with the chosen tileset. */
+function applyChoice() {
+  const pick = $("tilesetpick"), own = !!(prefix && mapTileset);
+  if (choice === "own" && !own) choice = "classic";
+  if (arts[choice] === null && choice !== "own" && choice !== "classic") choice = "classic";
+  const opts = [];
+  if (own) opts.push(["own", "This map's own"]);
+  if (arts.handoff) opts.push(["handoff", arts.handoff.name]);
+  if (arts.foundry) opts.push(["foundry", "Foundry (default)"]);
+  opts.push(["classic", "Classic Continuum"]);
+  pick.replaceChildren(...opts.map(([v, l]) => new Option(l, v, false, v === choice)));
+  pick.value = choice;
+  const sets = (arts[choice] && arts[choice].sets) || [];
+  Autotile.clear();
+  for (const l of sets) Autotile.register(l);
+  const ws = $("wallset");
+  ws.replaceChildren(...sets.map((l, i) => new Option(l.name.replace(/^[^:]*:\s*/, ""), String(i))));
+  wallLayout = sets[0] || null;
+  ws.parentElement.hidden = !wallLayout; $("autowrap").hidden = !wallLayout;
+  $("wallnote").textContent = wallLayout ? "Walls join up as you draw them: ends, turns, edges and inside corners. Fit pieces (T) re-joins walls you drag over."
+    : "This tileset has no wall sets: tiles are drawn as you pick them. Choose Foundry for walls that join up.";
+  const tidy = tidyButton(); if (tidy) tidy.hidden = !wallLayout;
+  $("dtTidySel").hidden = !wallLayout;
+  if (!wallLayout && tool === "tidy") setTool("pencil");
+  noteTileset(); drawPalette(); draw();
 }
 function noteBlankSlots() {
   const note = $("blanknote");
@@ -64,6 +104,27 @@ async function loadDefaultTileset() {
     const r = await fetch("/create/map/tiles.bm2");
     if (r.ok) { classicBmp = new Uint8Array(await r.arrayBuffer()); defaultTileset = Lvl.decodeBmp(classicBmp); }
   } catch { defaultTileset = null; }
+  // the Foundry tiles and their wall sets (static/tiles/themes); without them the classic tiles stand in
+  try {
+    const [b, j] = await Promise.all([fetch(FOUNDRY.bmp), fetch(FOUNDRY.layout)]);
+    if (b.ok && j.ok) {
+      const bmp = tilesetBmp(new Uint8Array(await b.arrayBuffer()));
+      const { sets } = wallSets(await j.text());
+      if (bmp) arts.foundry = { name: FOUNDRY.name, bmp, canvas: Lvl.decodeBmp(bmp), sets };
+    }
+  } catch { arts.foundry = null; }
+}
+/** A tileset handed over from the Tileset tool (?tileset=handoff): read once, then forgotten. */
+function takeHandoff() {
+  let text = null;
+  try { text = localStorage.getItem(HANDOFF_KEY); localStorage.removeItem(HANDOFF_KEY); } catch { text = null; }
+  const h = readHandoff(text);
+  if (!h.ok) { say(h.error, false); return false; }
+  let canvas;
+  try { canvas = Lvl.decodeBmp(h.bmp); } catch { say("The handed-over tileset couldn't be drawn. Open it from the Tileset tool again.", false); return false; }
+  arts.handoff = { name: h.name, bmp: h.bmp, canvas, sets: h.sets };
+  say(`Using ${h.name} from the Tileset tool${h.sets.length ? `, with ${h.sets.length} wall set${h.sets.length === 1 ? "" : "s"}` : ""}. Download puts it in the map.`, true);
+  return true;
 }
 
 // ---- replace the whole map (a file, empty, random) as one undoable change -----------------------
@@ -78,7 +139,11 @@ async function replaceMap(next, nextPrefix, nextTileset, note) {
     labels = nextLabels; labelSel = -1;
   }
   if (change.length || change.labels) { undoStack.push(change); redoStack.length = 0; changed(); }
-  if (nextPrefix !== undefined) { prefix = nextPrefix; mapTileset = nextTileset; noteTileset(); drawPalette(); }
+  if (nextPrefix !== undefined) {
+    prefix = nextPrefix; mapTileset = nextTileset;
+    choice = choiceFor(mapTileset && prefix ? tilesetBmp(prefix) : null, arts);
+    applyChoice();
+  }
   panel.render();
   noteBlankSlots();
   centre(); drawMini(); draw();
@@ -113,7 +178,7 @@ $("randomize").addEventListener("click", async () => {
   const g = LvlGen.generate(seed, {
     layout: $("genlayout").value, size: $("gensize").value, symmetry: Number($("gensym").value),
     thickness: Number($("genthick").value), density: Number($("gendensity").value), flags: $("genflags").checked,
-    tile: cur > 0 && cur <= 161 ? cur : 1, tiles: null,
+    tile: cur > 0 && cur <= 161 ? cur : 1, tiles: wallLayout,
   });
   if (!await replaceMap(g.grid, undefined, undefined, `A random ${LvlGen.GEN_LAYOUTS[g.layout].toLowerCase()} map. Randomize again for another, or draw on it.`)) return;
   $("genseed").textContent = `Seed ${seed}`;
@@ -352,11 +417,23 @@ const panel = Labels.mountPanel($("labels"), {
   armed: () => armed, arm: (k) => { armed = k; if (k) labelsEditing = true; view.classList.toggle("labelling", labelsEditing); },
   editing: () => labelsEditing, setEditing: (on) => { labelsEditing = on; if (!on) labelSel = -1; view.classList.toggle("labelling", on); draw(); },
 });
-/** The map's prefix with the labels in it, or null (said) when it can't hold them yet. */
+/** The map's prefix with the tileset and labels in it (null: none, a map of tiles alone), or undefined
+    (said) when it can't be made yet. */
 function savedPrefix() {
-  try { return Labels.prefixWith(prefix, labels, classicBmp); }
-  catch { say("This map has no tileset of its own, and the classic tiles to keep its labels on haven't loaded. Try again in a moment.", false); return null; }
+  const art = arts[choice], base = art ? art.bmp : classicBmp;
+  try { return Labels.prefixWith(prefixFor(prefix, choice, base), labels, base); }
+  catch { say("The classic tiles that keep this map's labels haven't loaded. Try again in a moment.", false); return undefined; }
 }
+$("tilesetpick").addEventListener("change", (e) => {
+  choice = e.target.value; applyChoice(); changed();
+  say(choice === "classic" ? "Showing the classic tiles. Walls are drawn as you pick them." : "Tileset changed. Download keeps it in the map.", true);
+});
+$("wallset").addEventListener("change", (e) => {
+  const sets = (arts[choice] && arts[choice].sets) || [];
+  wallLayout = sets[+e.target.value] || sets[0] || null;
+  if (wallLayout && (cur < 1 || cur > 161 || Autotile.owner(cur) !== wallLayout)) pickTile(Autotile.resolve(wallLayout, "lone"));
+  say(wallLayout ? `Drawing walls with ${wallLayout.name}.` : "", true);
+});
 $("undo").addEventListener("click", undo);
 $("redo").addEventListener("click", redo);
 
@@ -395,22 +472,22 @@ function setTool(t) {
   view.classList.toggle("panning", t === "pan");
   tools.toolOn(t);
 }
-// the drawing tools (drawtools.js): shapes, fill, text, selections. Wall auto-tiling needs a tileset's
-// wall layout, which comes with the tile editor; until then tiles are drawn as picked.
+// the drawing tools (drawtools.js): shapes, fill, text, selections. Walls join up with the chosen wall
+// set (autotile.js) when the tileset has wall sets; otherwise tiles are drawn as picked.
 const tools = DrawTools.mount({
   N, get grid() { return grid; },
-  cur: () => cur, tool: () => tool, layout: () => null,
+  cur: () => cur, tool: () => tool, layout: () => wallLayout,
   setTool, pick: (t) => { cur = t; drawPalette(); say(`Drawing with tile ${t}.`, true); },
   commit(change) { if (change.length) { undoStack.push(change); redoStack.length = 0; changed(); drawMini(); } draw(); },
   draw: () => draw(), drawTile, say,
 });
-// Fit pieces (the tidy tool) needs a wall layout too: hidden until the tile editor brings one.
-for (const id of ["tTidy"]) { const b = $(id); if (b) b.hidden = true; }
+// Fit pieces (the tidy tool) needs wall sets: applyChoice shows it when the tileset has them.
+{ const b = tidyButton(); if (b) b.hidden = true; }
 setTool("pencil");
 window.addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || document.querySelector("dialog[open]")) return;
   if (e.key === " ") { space = true; e.preventDefault(); }
-  if (e.key === "t" && !(e.metaKey || e.ctrlKey)) return; // Fit pieces: not on this page yet
+  if (e.key === "t" && !(e.metaKey || e.ctrlKey) && !wallLayout) return; // Fit pieces: only with wall sets
   if (labelsEditing && !(e.metaKey || e.ctrlKey)) {
     if (e.key === "Escape" && (armed || labelSel >= 0)) { e.preventDefault(); armed = null; labelSel = -1; panel.render(); draw(); return; }
     if ((e.key === "Delete" || e.key === "Backspace") && labelSel >= 0) {
@@ -438,7 +515,7 @@ stage.addEventListener("drop", (e) => { e.preventDefault(); stage.classList.remo
 // ---- download --------------------------------------------------------------------------------------
 $("download").addEventListener("click", () => {
   const p = savedPrefix();
-  if (p === null) return;
+  if (p === undefined) return;
   const bytes = Lvl.serialize(grid, p);
   if (!bytes.length) { say("The map is empty; draw something first.", false); return; }
   const a = document.createElement("a");
@@ -452,7 +529,7 @@ $("download").addEventListener("click", () => {
 // ---- publish ---------------------------------------------------------------------------------------
 $("publish").addEventListener("click", async () => {
   const p = savedPrefix();
-  if (p === null) return;
+  if (p === undefined) return;
   const bytes = Lvl.serialize(grid, p);
   if (!bytes.length) { say("The map is empty; draw something first.", false); return; }
   if (bytes.length > SITE_MAX.map) { say(`The map is ${bytes.length.toLocaleString()} bytes; the site takes maps up to ${SITE_MAX.map.toLocaleString()}.`, false); return; }
@@ -532,7 +609,12 @@ window.addEventListener("resize", resize);
 showName();
 resize();
 loadDefaultTileset().then(() => {
-  noteTileset(); drawPalette(); drawSpecials(); draw();
+  let handoff = "";
+  try { handoff = new URLSearchParams(location.search).get("tileset") || ""; } catch { handoff = ""; }
+  if (handoff === "handoff") takeHandoff();
+  choice = choiceFor(null, arts);
+  applyChoice(); drawSpecials();
+  if (wallLayout) pickTile(Autotile.resolve(wallLayout, "lone"));
   const fromArmory = armoryOf(location.search);
   if (fromArmory) openArmory(fromArmory);
 });
