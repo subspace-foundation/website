@@ -148,6 +148,11 @@
     import("/static/armory.js").then((m) => m.mount(document))
       .catch(() => document.documentElement.classList.add("acct-off"));
   }
+  // My arenas (/my-arenas/): its own module, which builds on My zones' modules.
+  if ($("[data-my-arenas]")) {
+    import("/static/my-arenas.js").then((m) => m.mount(document))
+      .catch(() => document.documentElement.classList.add("acct-off"));
+  }
   // My zones (/zones/): its own module, which builds on account.js.
   if ($("[data-zones]")) {
     import("/static/zones.js").then((m) => m.mount(document))

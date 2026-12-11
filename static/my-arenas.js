@@ -1,0 +1,668 @@
+/* My arenas (/my-arenas/): every arena a signed-in player may change, in all their linked zones, and
+   one page per arena with tabs. site.js imports this module on the page that has [data-my-arenas].
+
+   The list asks each linked zone that allows arenas (scope `arenas`) list_my_arenas (the player's
+   own arenas, and since zone-link 0.10.0 those they help with as a co-moderator, `helping`) and
+   list_arenas (an arena with `may_edit` that is neither is one they may change as the zone's staff).
+   An arena's page (#zone=<id>&arena=<name>&tab=<tab>) shows the editors My zones has had, one part
+   per tab, with the same code: zone-owner.js (settings, controls, and the bundles with the game mode
+   wizard), arena-map.js, arena-look.js and zone-bots.js. The zone decides every change; the page
+   only shows the role the zone's lists give and says plainly what a role can't do.
+   Every call is an op the site relays (site-service docs/api.md). Text from a zone (arena, zone,
+   player and file names) is only ever set as textContent, and a join link is followed only when it
+   is an http or https address. */
+
+import { api, forgetPilot, PATHS } from "./account.js";
+import { zoneMessage, fromBase64, groupSettings, ZONES_PATH } from "./zones.js";
+import { showOwnerEditors, openOwnerPart, ownerKinds, comodKinds } from "./zone-owner.js";
+import { zoneHasOwnerFeatures } from "./zone-owner-features.js";
+import { controlKinds } from "./arena-controls.js";
+import { showBots, zoneHasBots, ownersMayBots } from "./zone-bots.js";
+import { decodeLvl, drawLvl } from "./lvl-view.js";
+import { joinHref } from "./arena-directory.js";
+
+export const MY_ARENAS_PATH = "/my-arenas/";
+
+/* ------------------------------------------------------------ pure parts */
+
+/** The arena page's tabs, in order: [key, words]. */
+export const TABS = Object.freeze([
+  ["overview", "Overview"],
+  ["mode", "Game mode"],
+  ["map", "Map and spawns"],
+  ["bots", "Bots"],
+  ["look", "Look"],
+  ["settings", "All settings"],
+]);
+const TAB_KEYS = new Set(TABS.map(([k]) => k));
+/** Older or other names for a tab: "features" (the bundles) is on the Game mode tab. */
+const TAB_ALIASES = { features: "mode", bundles: "mode" };
+
+/** A role in words, and its badge's class. */
+export const ROLES = Object.freeze({
+  owner: { words: "Owner", cls: "ma-role-owner" },
+  comod: { words: "Co-mod", cls: "ma-role-comod" },
+  staff: { words: "Staff", cls: "ma-role-staff" },
+  read: { words: "Read only", cls: "ma-role-read" },
+});
+
+/** Past this many arenas the list gets a search box and a zone filter. */
+export const SEARCH_FROM = 7;
+
+const ZONE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const ARENA = /^[A-Za-z0-9-]{1,15}$/;
+const FEATURE_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+const ARMORY_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** What the address asks for: { zone, zoneName, arena, tab, add, mode }. With no arena it is the
+    list (perhaps of one zone); `add` (a feature id) with `mode` (an Armory id) asks for a saved game
+    mode to be opened in an arena's Game mode tab. */
+export function parseArenaRoute(hash) {
+  const none = { zone: "", zoneName: "", arena: "", tab: "", add: "", mode: "" };
+  let p;
+  try { p = new URLSearchParams(String(hash || "").replace(/^#/, "")); } catch { return none; }
+  const zone = ZONE_ID.test(p.get("zone") || "") ? p.get("zone") : "";
+  const named = (p.get("zone-name") || "").trim();
+  const zoneName = !zone && named && named.length <= 64 && !/[\u0000-\u001f]/.test(named) ? named : "";
+  const arena = (zone || zoneName) && ARENA.test(p.get("arena") || "") ? p.get("arena").toLowerCase() : "";
+  const asked = p.get("tab") || "";
+  const tab = !arena ? "" : TAB_KEYS.has(asked) ? asked : TAB_ALIASES[asked] || "overview";
+  const add = FEATURE_ID.test(p.get("add") || "") ? p.get("add") : "";
+  const mode = add && ARMORY_ID.test(p.get("mode") || "") ? p.get("mode") : "";
+  return { zone, zoneName, arena, tab: add && arena ? "mode" : tab, add, mode };
+}
+
+/** The hash for a view (the inverse of parseArenaRoute). The Overview tab is left out. */
+export function arenaHash({ zone = "", zoneName = "", arena = "", tab = "", add = "", mode = "" } = {}) {
+  const p = new URLSearchParams();
+  if (zone) p.set("zone", zone);
+  else if (zoneName) p.set("zone-name", zoneName);
+  else return "";
+  if (arena) {
+    p.set("arena", arena);
+    if (tab && tab !== "overview" && !add) p.set("tab", tab);
+  }
+  if (add) { p.set("add", add); if (mode) p.set("mode", mode); }
+  return `#${p}`;
+}
+
+/** An arena record's state in words (spec zone-link "States"). */
+export function stateWords(state) {
+  switch (state) {
+    case "active": return "Open";
+    case "requested": return "Waiting for a decision";
+    case "suspended": return "Suspended";
+    case "archived": return "Closed";
+    case "declined": return "Declined";
+    default: return state ? String(state) : "Open";
+  }
+}
+
+/** The arenas a player may change in one zone, from list_my_arenas (`mine`) and list_arenas
+    (`listed`): [{ zone, arena, role, state, live, players, owner }], owners' first, then those they
+    help with, then those only staff may change, each in the zone's order. Names are compared in
+    lower case; a name in two lists keeps its first role. */
+export function arenaRows(zone, mine, listed) {
+  const rows = [];
+  const seen = new Set();
+  const live = new Map();
+  for (const a of Array.isArray(listed && listed.arenas) ? listed.arenas : []) {
+    if (a && typeof a.name === "string") live.set(a.name.toLowerCase(), a);
+  }
+  const add = (rec, role) => {
+    if (!rec || typeof rec.name !== "string" || !ARENA.test(rec.name)) return;
+    const name = rec.name.toLowerCase();
+    if (seen.has(name)) return;
+    seen.add(name);
+    const l = live.get(name);
+    rows.push({
+      zone, arena: name, role,
+      state: typeof rec.state === "string" ? rec.state : "active",
+      owner: typeof rec.owner === "string" ? rec.owner : "",
+      live: l ? !!l.live : false,
+      players: l && Number.isInteger(l.players) ? l.players : null,
+    });
+  };
+  for (const a of Array.isArray(mine && mine.arenas) ? mine.arenas : []) add(a, "owner");
+  for (const a of Array.isArray(mine && mine.helping) ? mine.helping : []) add(a, "comod");
+  for (const a of Array.isArray(listed && listed.arenas) ? listed.arenas : []) if (a && a.may_edit) add(a, "staff");
+  return rows;
+}
+
+/** The rows a search (`q`, words in any order) and a zone filter (`zone`, "" for all) keep.
+    `names`: zone id → its name, so a zone's name finds its arenas too. */
+export function matchRows(rows, q = "", zone = "", names = new Map()) {
+  const words = String(q).toLowerCase().split(/\s+/).filter(Boolean);
+  return rows.filter((r) => {
+    if (zone && r.zone !== zone) return false;
+    const text = `${r.arena} ${names.get(r.zone) || r.zone} ${ROLES[r.role] ? ROLES[r.role].words : ""}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}
+
+/** The role the player has in `arena` of `zone`, by the rows; "read" when none says. */
+export function roleOf(rows, zone, arena) {
+  const r = rows.find((x) => x.zone === zone && x.arena === arena);
+  return r ? r.role : "read";
+}
+
+/** What a role may not do on a tab, in one sentence, or "" when the role (as far as the site
+    knows) may. The zone decides in the end. */
+export function roleNote(role, tab) {
+  if (role === "read") return "You may look at this arena but not change it.";
+  if (role !== "comod") return "";
+  switch (tab) {
+    case "map": return "Only the arena's owner can change its map. Team spawns are settings, so you can move them under All settings.";
+    case "look": return "Only the arena's owner can upload its level files and its pack. You can pick a game mode's HUD layout on the Game mode tab.";
+    case "mode": return "Only the arena's owner adds or removes game modes and bundles. You can change their settings.";
+    default: return "";
+  }
+}
+
+/** The names of a zone's online arena records with room for another of the player's: whether the
+    player may ask for one more in a zone, by its policy and the arenas they own there. */
+export function mayStart(policy, ownedCount) {
+  const per = policy && Number.isInteger(policy.per_player) ? policy.per_player : 1;
+  return per > ownedCount;
+}
+
+/* ------------------------------------------------------------- the page */
+
+/** Wires up the page in `doc`. `env` is for tests: { fetch, location, store, history }. */
+export function mount(doc = document, env = {}) {
+  const root = doc.querySelector("[data-my-arenas]");
+  if (!root) return null;
+  const fetchImpl = env.fetch || globalThis.fetch.bind(globalThis);
+  const loc = env.location || globalThis.location;
+  const call = (path, opts) => api(path, opts, fetchImpl);
+  const $ = (s) => root.querySelector(s);
+  const el = (tag, cls, text) => {
+    const e = doc.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const say = (node, text, kind = "err") => {
+    if (!node) return;
+    node.textContent = text || "";
+    node.dataset.kind = text ? kind : "";
+  };
+  const link = (words, href, cls = "btn btn-secondary btn-sm") => {
+    const a = el("a", cls, words);
+    a.href = href;
+    return a;
+  };
+
+  const state = $("#ma-state");
+  const listView = $("#ma-list");
+  const arenaView = $("#ma-arena");
+  let zones = [];
+  let rows = [];
+  let loaded = false;
+  let loadError = "";
+  const zoneInfo = new Map(); // zone id → zone_info's answer (the relayed result)
+  const zoneNames = new Map(); // zone id → the name the zone gives itself
+  const joins = new Map(); // "zone/arena" → a join link from the public directory
+  const modes = new Map(); // "zone/arena" → what the arena runs, in words
+  let seq = 0;
+  let shown = "";
+  let urls = [];
+
+  function signedOut() {
+    forgetPilot(env.store, doc);
+    loc.assign(`${PATHS.signIn}?next=${encodeURIComponent(MY_ARENAS_PATH)}`);
+  }
+  function common(r) {
+    if (r && r.error && r.error.code === "not_signed_in") { signedOut(); return true; }
+    return false;
+  }
+  async function ask(zoneId, op, args = {}) {
+    const r = await call(`/api/me/zones/${encodeURIComponent(zoneId)}/ops`, { method: "POST", body: { op, args } });
+    if (common(r)) return null;
+    return r;
+  }
+  const okOf = (r) => (r && r.ok && r.data && r.data.ok ? r.data.ok : null);
+  const zoneWords = (id) => zoneNames.get(id) || id;
+  const key = (zone, arena) => `${zone}/${arena}`;
+
+  // --- reading every zone's arenas
+
+  async function load() {
+    say(state, "Finding your arenas…", "info");
+    const r = await call("/api/me/zones");
+    if (common(r)) return;
+    if (!r.ok || !r.data || !Array.isArray(r.data.zones)) {
+      loadError = zoneMessage(r);
+      say(state, loadError);
+      return;
+    }
+    zones = r.data.zones;
+    const per = await Promise.all(zones.map(readZone));
+    rows = per.flat();
+    // Join links, from the public directory (open arenas whose zone reported a play address).
+    const dir = await call("/api/arenas?limit=100");
+    for (const a of dir && dir.ok && dir.data && Array.isArray(dir.data.arenas) ? dir.data.arenas : []) {
+      const href = joinHref(a && a.join);
+      if (href && a.zone && typeof a.zone.id === "string" && typeof a.name === "string") joins.set(key(a.zone.id, a.name.toLowerCase()), href);
+    }
+    loaded = true;
+    say(state, "");
+    shown = "";
+    route();
+    readModes();
+  }
+
+  /** One zone's rows; its zone_info is kept for the arena page. */
+  async function readZone(z) {
+    if (!z || !z.zone_id || !z.online) return [];
+    const info = await ask(z.zone_id, "zone_info");
+    const i = okOf(info);
+    if (!i) return [];
+    zoneInfo.set(z.zone_id, info);
+    if (typeof i.name === "string" && i.name.trim()) zoneNames.set(z.zone_id, i.name.trim().slice(0, 64));
+    const scopes = Array.isArray(i.scopes) ? i.scopes : z.scopes || [];
+    if (!scopes.includes("arenas")) return [];
+    const [mine, listed] = await Promise.all([ask(z.zone_id, "list_my_arenas"), ask(z.zone_id, "list_arenas")]);
+    return arenaRows(z.zone_id, okOf(mine), okOf(listed));
+  }
+
+  /** What each arena the player owns or helps with runs (arena_content's features), filled in
+      after the list is drawn. */
+  async function readModes() {
+    for (const r of rows.filter((x) => x.role !== "staff" && x.state === "active")) {
+      const c = okOf(await ask(r.zone, "arena_content", { name: r.arena }));
+      const feats = c && Array.isArray(c.features) ? c.features.filter((f) => f && typeof f.id === "string") : [];
+      modes.set(key(r.zone, r.arena), feats.length ? feats.map((f) => f.name || f.id).join(", ") : "None");
+      for (const cell of root.querySelectorAll(`[data-mode="${key(r.zone, r.arena)}"]`)) cell.textContent = modes.get(key(r.zone, r.arena));
+    }
+  }
+
+  // --- routing
+
+  function route() {
+    const want = parseArenaRoute(loc.hash);
+    const k = JSON.stringify(want);
+    if (k === shown) return;
+    shown = k;
+    const mine = ++seq;
+    for (const u of urls) URL.revokeObjectURL(u);
+    urls = [];
+    if (!loaded) { if (loadError) say(state, loadError); return; }
+    let zone = want.zone;
+    if (!zone && want.zoneName) {
+      const w = want.zoneName.toLowerCase();
+      zone = zones.map((z) => z.zone_id).find((id) => (zoneNames.get(id) || "").toLowerCase() === w) || "";
+      if (!zone) {
+        showList("", `None of your zones is ${want.zoneName} yet. Bind your player there on My zones, then come back.`, want);
+        return;
+      }
+    }
+    if (zone && want.arena) { showArena(zone, want.arena, want.tab, want, mine); return; }
+    showList(zone, "", want);
+  }
+
+  // --- the list
+
+  function showList(zone, note, want) {
+    root.dataset.view = "list";
+    arenaView.hidden = true;
+    listView.hidden = false;
+    listView.replaceChildren();
+    const msg = el("p", "formmsg ma-msg");
+    msg.setAttribute("role", "status");
+    listView.append(msg);
+    if (note) say(msg, note, "info");
+    else if (want.add) say(msg, "Pick the arena to add it to.", "info");
+
+    const all = rows;
+    if (!all.length) {
+      listView.append(el("p", "hint", zones.length
+        ? "None of your zones lists an arena you may change yet. Start one below, or ask an arena's owner to name you a co-moderator."
+        : "You have no zones yet. Link a zone you run, or bind your player in one, on My zones."));
+    }
+    let q = "";
+    let only = zone;
+    const box = el("div", "ma-rows");
+    if (all.length >= SEARCH_FROM || zone) {
+      const bar = el("div", "ma-bar");
+      const search = el("input", "input ma-search");
+      search.type = "search";
+      search.setAttribute("aria-label", "Search your arenas");
+      search.setAttribute("placeholder", "Search arenas");
+      const pick = el("select", "input ma-zone");
+      pick.setAttribute("aria-label", "Zone");
+      const allOpt = el("option", "", "All zones");
+      allOpt.value = "";
+      pick.append(allOpt);
+      for (const id of [...new Set(all.map((r) => r.zone))]) {
+        const o = el("option", "", zoneWords(id));
+        o.value = id;
+        pick.append(o);
+      }
+      pick.value = only;
+      search.addEventListener("input", () => { q = search.value; draw(); });
+      pick.addEventListener("change", () => { only = pick.value; draw(); });
+      bar.append(search, pick);
+      listView.append(bar);
+    }
+    listView.append(box);
+
+    function draw() {
+      const keep = matchRows(all, q, only, zoneNames);
+      box.replaceChildren();
+      const main = keep.filter((r) => r.role !== "staff");
+      if (main.length) box.append(table(main, want));
+      for (const id of [...new Set(keep.filter((r) => r.role === "staff").map((r) => r.zone))]) {
+        const staff = keep.filter((r) => r.role === "staff" && r.zone === id);
+        const d = el("details", "ma-staff");
+        d.append(el("summary", "", `As ${zoneWords(id)}'s staff (${staff.length} ${staff.length === 1 ? "arena" : "arenas"})`), table(staff, want));
+        box.append(d);
+      }
+      if (all.length && !keep.length) box.append(el("p", "hint", "No arena matches."));
+    }
+    draw();
+    listView.append(startBox(only));
+  }
+
+  function table(list, want) {
+    const t = el("table", "ma-table");
+    const head = el("tr");
+    for (const h of ["Arena", "Zone", "You are", "State", "Players", "Game mode", ""]) head.append(el("th", "", h));
+    const thead = el("thead");
+    thead.append(head);
+    const tbody = el("tbody");
+    for (const r of list) {
+      const tr = el("tr");
+      const name = el("td", "ma-name");
+      name.dataset.label = "Arena";
+      name.append(link(r.arena, MY_ARENAS_PATH + arenaHash({ zone: r.zone, arena: r.arena, add: want.add, mode: want.mode }), "ma-arena-link"));
+      const cell = (label, text, cls = "") => {
+        const td = el("td", cls, text);
+        td.dataset.label = label;
+        return td;
+      };
+      const role = cell("You are", "");
+      role.append(roleBadge(r.role));
+      const players = r.players === null ? "—" : r.live ? String(r.players) : "not running";
+      const mode = cell("Game mode", modes.get(key(r.zone, r.arena)) || (r.role === "staff" ? "—" : "…"));
+      mode.dataset.mode = key(r.zone, r.arena);
+      const acts = cell("", "", "ma-acts");
+      acts.append(link(want.add ? "Add it here" : "Open", MY_ARENAS_PATH + arenaHash({ zone: r.zone, arena: r.arena, add: want.add, mode: want.mode })));
+      const join = joins.get(key(r.zone, r.arena));
+      if (join) {
+        const play = link("Play", join, "btn btn-text btn-sm");
+        play.rel = "noopener";
+        acts.append(play);
+      }
+      tr.append(name, cell("Zone", zoneWords(r.zone)), role, cell("State", stateWords(r.state)), cell("Players", players, "num"), mode, acts);
+      tbody.append(tr);
+    }
+    t.append(thead, tbody);
+    return t;
+  }
+
+  function roleBadge(role) {
+    const r = ROLES[role] || ROLES.read;
+    return el("span", `badge ma-role ${r.cls}`, r.words);
+  }
+
+  /** "Start an arena in <zone>", for each zone that allows arenas and has room for another of the
+      player's. The request itself is on My zones' Owned arenas tab for now. */
+  function startBox(only) {
+    const sec = el("section", "set-sec ma-start");
+    const h = el("h2", "h2", "Start an arena");
+    h.id = "ma-start-h";
+    sec.setAttribute("aria-labelledby", h.id);
+    sec.append(h);
+    const acts = el("div", "acts");
+    for (const z of zones) {
+      if (only && z.zone_id !== only) continue;
+      const i = okOf(zoneInfo.get(z.zone_id));
+      if (!i || !Array.isArray(i.scopes) || !i.scopes.includes("arenas")) continue;
+      const owned = rows.filter((r) => r.zone === z.zone_id && r.role === "owner" && r.state !== "archived").length;
+      if (!mayStart(i.arenas, owned)) continue;
+      acts.append(link(`Start an arena in ${zoneWords(z.zone_id)}`, `${ZONES_PATH}#${new URLSearchParams({ zone: z.zone_id, tab: "owned" })}`));
+    }
+    if (!acts.children.length) {
+      sec.append(el("p", "hint", "None of your zones has room for another arena of yours. Each zone says how many a player may have on My zones."));
+    } else {
+      sec.append(el("p", "hint", "Ask the zone for an arena of your own. It opens at once when it passes the zone's checks."), acts);
+    }
+    return sec;
+  }
+
+  // --- one arena
+
+  async function showArena(zone, arena, tab, want, mine) {
+    const left = () => mine !== seq;
+    root.dataset.view = "arena";
+    listView.hidden = true;
+    arenaView.hidden = false;
+    arenaView.replaceChildren();
+    const z = zones.find((x) => x.zone_id === zone);
+    const role = roleOf(rows, zone, arena);
+    const row = rows.find((x) => x.zone === zone && x.arena === arena);
+    const info = zoneInfo.get(zone);
+    const i = okOf(info) || {};
+    const policy = i.arenas || null;
+
+    // the bar: which arena, its zone, the role, its state, and a switch to another
+    const bar = el("div", "ma-ctx");
+    const back = link("My arenas", MY_ARENAS_PATH, "small-link ma-back");
+    const title = el("h2", "h2 ma-title", arena);
+    const zn = el("span", "ma-zone-name", zoneWords(zone));
+    const facts = el("span", "ma-facts", row ? `${stateWords(row.state)}${row.live && row.players !== null ? ` · ${row.players} playing` : ""}` : "");
+    const head = el("div", "ma-ctx-head");
+    head.append(title, zn, roleBadge(role), facts);
+    const tools = el("div", "ma-ctx-tools");
+    if (rows.length > 1) {
+      const sw = el("select", "input ma-switch");
+      sw.setAttribute("aria-label", "Switch to another arena");
+      for (const r of rows) {
+        const o = el("option", "", `${r.arena} · ${zoneWords(r.zone)}`);
+        o.value = arenaHash({ zone: r.zone, arena: r.arena, tab });
+        sw.append(o);
+      }
+      if (row) sw.value = arenaHash({ zone, arena, tab });
+      sw.addEventListener("change", () => { loc.hash = sw.value; });
+      tools.append(sw);
+    }
+    const join = joins.get(key(zone, arena));
+    if (join) {
+      const play = link("Play", join);
+      play.rel = "noopener";
+      tools.append(play);
+    }
+    bar.append(back, head, tools);
+    arenaView.append(bar);
+
+    const shell = el("div", "ma-shell");
+    const nav = el("nav", "ma-tabs");
+    nav.setAttribute("aria-label", `${arena}'s parts`);
+    for (const [k, words] of TABS) {
+      if (role === "read" && !["overview", "map", "settings"].includes(k)) continue;
+      const a = link(words, MY_ARENAS_PATH + arenaHash({ zone, arena, tab: k }), "ma-tab");
+      if (k === tab) a.setAttribute("aria-current", "page");
+      nav.append(a);
+    }
+    const body = el("section", "ma-body");
+    body.setAttribute("aria-label", (TABS.find(([k]) => k === tab) || TABS[0])[1]);
+    const vstate = el("p", "acct-state ma-vstate");
+    vstate.setAttribute("role", "status");
+    body.append(vstate);
+    shell.append(nav, body);
+    arenaView.append(shell);
+
+    if (!z) { say(vstate, "None of your zones has that id."); return; }
+    if (!z.online) { say(vstate, `${zoneWords(zone)} is offline now, so its arenas can't be read. Try again later.`); return; }
+    if (!info || !info.ok) { say(vstate, info ? zoneMessage(info) : "The zone did not answer."); return; }
+
+    const note = roleNote(role, tab);
+    if (note) body.append(el("p", "hint ma-note", note));
+    const comod = role === "comod";
+    const kinds = comod ? comodKinds(policy) : ownerKinds(policy);
+    const featuresOn = zoneHasOwnerFeatures(i);
+    const editors = (parts, box = el("div", "ma-part")) => {
+      body.append(box);
+      return showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, comod, features: featuresOn, parts, head: false });
+    };
+    const off = (text) => body.append(el("p", "hint ow-off", text));
+
+    if (tab === "overview") {
+      await overview(z, arena, row, role, body, left, { editors, featuresOn, policy });
+    } else if (tab === "mode") {
+      if (!featuresOn) { off("This zone doesn't let arena owners add game modes or bundles from the site."); return; }
+      const box = el("div", "ma-part");
+      await editors(["features"], box);
+      if (left()) return;
+      if (want.add) say(vstate, openOwnerPart(box, { edit: "features", add: want.add, mode: want.mode }), "info");
+    } else if (tab === "map") {
+      await drawMap(z, arena, body, left);
+      if (left()) return;
+      if (role === "read") return;
+      if (kinds.has("map")) await editors(["map"]);
+      else if (!comod) off("This zone's operator has not turned on map changes from the site.");
+      if (left()) return;
+      const sp = el("p", "hint ma-spawns");
+      sp.append("Team spawns are settings: place them on the map under ", link("All settings", MY_ARENAS_PATH + arenaHash({ zone, arena, tab: "settings" }), "link"), " (Spawns).");
+      body.append(sp);
+    } else if (tab === "bots") {
+      if (!zoneHasBots(i)) { off("This zone does not manage bots through the site."); return; }
+      if (role !== "staff" && !ownersMayBots(policy)) { off("This zone's operator has not turned on bots from the site for arena owners, so this arena's bots are managed in the zone itself."); return; }
+      const box = el("div", "ma-part ma-bots");
+      body.append(box);
+      await showBots(z, box, { doc, el, say, ask, zoneMessage, left, vstate, info, fromBase64 });
+      if (left()) return;
+      pickBotsArena(box, arena);
+    } else if (tab === "look") {
+      if (kinds.has("files") || kinds.has("pack")) await editors(["files", "pack"]);
+      else if (!comod) off("This zone's operator has not turned on level files or packs from the site.");
+      if (left()) return;
+      const more = el("p", "hint ma-more");
+      more.append("Make art for it: ", link("Ship Lab", "/create/lab/", "link"), " · ", link("Tileset tool", "/create/tiles/", "link"), " · ", link("Pack creator", "/create/#pack", "link"), ".");
+      body.append(more);
+    } else if (tab === "settings") {
+      if (role === "read") { await readSettings(z, arena, body, left); return; }
+      if (kinds.has("settings")) await editors(["settings"]);
+      else off("This zone's operator has not turned on settings changes from the site, so this arena's settings are changed in the zone itself.");
+    }
+  }
+
+  /** The bots part opens on this arena: its own button when the zone listed it among the player's,
+      else the staff's "another arena" form; the arena picker itself is then hidden. */
+  function pickBotsArena(box, arena) {
+    const mineBtn = Array.from(box.querySelectorAll("button")).find((b) => b.textContent === `Bots in ${arena}`);
+    const mineBox = box.querySelector(".bt-mine");
+    const pickSec = mineBox ? mineBox.parentElement || mineBox.parent || null : null;
+    if (mineBtn) mineBtn.click();
+    else {
+      const form = box.querySelector(".bt-other");
+      const input = form && form.querySelector(".bt-arena");
+      if (form && input) {
+        input.value = arena;
+        const Ev = globalThis.Event;
+        form.dispatchEvent(Ev ? new Ev("submit", { cancelable: true }) : { type: "submit" });
+      }
+    }
+    if (pickSec) pickSec.hidden = true;
+  }
+
+  async function overview(z, arena, row, role, body, left, { editors, featuresOn, policy }) {
+    const grid = el("div", "ma-ov");
+    const mapBox = el("div", "ma-ov-map");
+    const factsBox = el("div", "ma-ov-facts");
+    grid.append(mapBox, factsBox);
+    body.append(grid);
+    const dl = el("dl", "dl acct-dl ma-dl");
+    const fact = (k, v) => dl.append(el("dt", "", k), el("dd", "", v));
+    fact("Zone", zoneWords(z.zone_id));
+    fact("You are", (ROLES[role] || ROLES.read).words);
+    if (row) fact("State", stateWords(row.state));
+    if (row && row.owner && role !== "owner") fact("Owner", row.owner);
+    const running = el("dd", "", modes.get(key(z.zone_id, arena)) || "…");
+    dl.append(el("dt", "", "Game mode and bundles"), running);
+    factsBox.append(dl);
+
+    const jump = el("div", "ma-jump");
+    const tabs = role === "read" ? TABS.filter(([k]) => ["map", "settings"].includes(k)) : TABS.slice(1);
+    for (const [k, words] of tabs) jump.append(link(words, MY_ARENAS_PATH + arenaHash({ zone: z.zone_id, arena, tab: k }), "ma-jump-link"));
+    factsBox.append(jump);
+
+    await drawMap(z, arena, mapBox, left, true);
+    if (left()) return;
+    if (role !== "read") {
+      const c = okOf(await ask(z.zone_id, "arena_content", { name: arena }));
+      if (left()) return;
+      if (c) {
+        const feats = Array.isArray(c.features) ? c.features.filter((f) => f && typeof f.id === "string") : [];
+        running.textContent = feats.length ? feats.map((f) => `${f.name || f.id} ${f.version || ""}`.trim()).join(", ") : featuresOn ? "None yet: add one on the Game mode tab." : "None";
+        if (c.map && c.map.name) fact("Map", c.map.name);
+        if (c.pack && c.pack.id) fact("Pack", `${c.pack.id} ${c.pack.version || ""}`.trim());
+      }
+      const ctl = controlKinds(policy);
+      if (ctl && ctl.size) {
+        await editors(["controls"]);
+        if (left()) return;
+      }
+      const more = el("p", "hint ma-more");
+      more.append(role === "staff"
+        ? "Suspending, closing and giving an arena to another player are on "
+        : "Co-moderators are named on ", link("My zones", `${ZONES_PATH}#${new URLSearchParams({ zone: z.zone_id, tab: "owned" })}`, "link"), role === "staff" ? " (Owned arenas, for the zone's staff)." : " (Owned arenas).");
+      body.append(more);
+    }
+  }
+
+  /** The arena's map, drawn from its tiles (get_map), with a Download. */
+  async function drawMap(z, arena, box, left, small = false) {
+    const map = await ask(z.zone_id, "get_map", { arena });
+    if (left() || !map) return;
+    if (!map.ok) { box.append(el("p", "hint", zoneMessage(map))); return; }
+    const m = map.data.ok && map.data.ok.map;
+    if (!m) { box.append(el("p", "hint", "This arena has no map file of its own.")); return; }
+    const bytes = fromBase64(m.data);
+    const lvl = bytes && decodeLvl(bytes);
+    const fig = el("figure", small ? "mz-map ma-map ma-map-small" : "mz-map ma-map");
+    if (lvl) {
+      const canvas = doc.createElement("canvas");
+      canvas.setAttribute("role", "img");
+      canvas.setAttribute("aria-label", `The map of ${arena}`);
+      if (drawLvl(canvas, lvl.tiles)) fig.append(canvas);
+    }
+    fig.append(el("figcaption", "hint", `${m.name} · ${lvl ? `${lvl.tiles.length} tiles` : "could not be read as a map"}`));
+    box.append(fig);
+    if (!small && bytes && globalThis.Blob && globalThis.URL && URL.createObjectURL) {
+      const a = el("a", "btn btn-secondary btn-sm", "Download the map");
+      a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+      urls.push(a.href);
+      a.download = `${arena}.lvl`;
+      const acts = el("div", "acts");
+      acts.append(a);
+      box.append(acts);
+    }
+  }
+
+  /** An arena the player may only read: its settings as the zone sent them, by section. */
+  async function readSettings(z, arena, body, left) {
+    const s = await ask(z.zone_id, "get_settings", { arena });
+    if (left() || !s) return;
+    if (!s.ok) { body.append(el("p", "formmsg", zoneMessage(s))); return; }
+    const groups = groupSettings(s.data.ok && s.data.ok.settings);
+    if (!groups.length) body.append(el("p", "hint", "No settings."));
+    const grid = el("div", "ma-readgrid");
+    for (const [section, list] of groups) {
+      const d = el("details", "mz-section");
+      const sum = el("summary", "", section);
+      sum.append(el("span", "aside num", ` ${list.length}`));
+      const dl = el("dl", "dl mz-settings");
+      for (const { key: k, value } of list) dl.append(el("dt", "", k), el("dd", "v", value));
+      d.append(sum, dl);
+      grid.append(d);
+    }
+    body.append(grid);
+  }
+
+  (env.window || globalThis).addEventListener?.("hashchange", () => { route(); });
+  root.classList.add("ma-on");
+  load();
+  return { load, route };
+}
