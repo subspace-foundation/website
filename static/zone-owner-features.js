@@ -18,7 +18,7 @@
    Text from a zone or the catalogue is only ever set as textContent. */
 
 import { api } from "./account.js";
-import { parseSetting, defaultText, schemaFor, configureArgs } from "./zone-features.js";
+import { parseSetting, defaultText, schemaFor, configureArgs, unmetWords } from "./zone-features.js";
 import {
   mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, pathWords, parseRect, rectWords,
   parseStaged, stagedWords, stagedAddRect, stagedNextStage, stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
@@ -236,7 +236,12 @@ export function featureRefusal(r, zoneMessage, labels = {}) {
     case "wrong_state": return "The arena is not open now, so its features can't be changed.";
     case "in_use": return "Another feature the zone runs needs this one, so it can't be removed.";
     case "blocked": return "The zone is in the middle of putting a failed change right. Try again in a while.";
-    case "unmet": return "The zone does not have what this feature needs.";
+    case "unmet": {
+      // The zone's reasons, in the words staff see (zone-features.js unmetWords).
+      const list = Array.isArray(d.unmet) ? d.unmet.filter((u) => u && typeof u === "object") : [];
+      const head = "The zone does not have what this feature needs. Its staff can fix this; tell them:";
+      return list.length ? [head, ...list.map(unmetWords)].join(" ") : "The zone does not have what this feature needs. Its staff can tell you why.";
+    }
     case "limit_reached":
       if (d.limit === "per_minute") return "That is a lot of changes in a minute. Wait a moment and try again.";
       if (d.limit === "features") return "The arena has as many features as the zone allows. Remove one first.";

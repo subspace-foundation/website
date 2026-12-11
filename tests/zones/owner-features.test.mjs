@@ -280,6 +280,12 @@ test("each owner feature refusal has its own plain sentence", () => {
     /did not take the value for Round length/);
   assert.match(featureRefusal(zr("in_use"), fallback), /needs this one/);
   assert.match(featureRefusal(zr("not_installed"), fallback), /brought up to date/);
+  assert.equal(featureRefusal(zr("unmet", { unmet: [{ kind: "module_taken", name: "ctf", need: "foundation.ctf", have: "dare.ctf" }] }), fallback),
+    "The zone does not have what this feature needs. Its staff can fix this; tell them: Another feature on this zone already uses the name ctf for its scripts (dare.ctf).");
+  const two = featureRefusal(zr("unmet", { unmet: [{ kind: "module_taken", name: "ctf", need: "foundation.ctf" }, { kind: "server_api", need: ">=0.8", have: "0.7.0" }] }), fallback);
+  assert.match(two, /uses the name ctf for its scripts\. Needs a newer zone server .*this zone runs 0\.7\.0/);
+  assert.match(featureRefusal(zr("unmet"), fallback), /does not have what this feature needs\. Its staff can tell you why\./);
+  assert.match(featureRefusal(zr("unmet", { unmet: "junk" }), fallback), /Its staff can tell you why/);
   assert.match(featureRefusal({ ok: false, error: { code: "not_official" } }, fallback), /catalogue/);
   assert.equal(featureRefusal({ ok: false, error: { code: "zone_offline" } }, fallback), "FALLBACK");
 });
