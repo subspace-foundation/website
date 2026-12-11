@@ -81,6 +81,10 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
 <section id="editor" class="c2-editor" hidden aria-labelledby="e-title">
   <div class="c2-ebar">
     <h1 class="c2-etitle"><span id="e-title"></span> <span id="e-meta" class="muted"></span></h1>
+    <span class="c2-seg c2-tabs" role="tablist" aria-label="What to edit">
+      <button type="button" role="tab" id="e-tab-design" class="btn btn-secondary btn-sm" data-tab="design" aria-selected="true" aria-controls="editor">Design</button>
+      <button type="button" role="tab" id="e-tab-when" class="btn btn-secondary btn-sm" data-tab="when" aria-selected="false" aria-controls="editor">When</button>
+    </span>
     <button type="button" id="e-undo" class="btn btn-secondary btn-sm" aria-keyshortcuts="Control+Z Meta+Z">Undo</button>
     <button type="button" id="e-redo" class="btn btn-secondary btn-sm" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z">Redo</button>
     <span class="c2-grow"></span>
@@ -89,7 +93,7 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
     <button type="button" id="e-download" class="btn btn-primary btn-sm">Download</button>
   </div>
   <div class="c2-designer">
-    <div class="c2-ecol">
+    <div class="c2-ecol" id="e-left">
       <h2 class="c2-sub c2-first">Layers</h2>
       <div id="e-layers"></div>
       <h2 class="c2-sub">Assets</h2>
@@ -98,8 +102,10 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
       <p id="e-assetmsg" class="c2-msg" role="status"></p>
       <p id="e-size" class="c2-note"></p>
     </div>
+    <div class="c2-ecol" id="w-list" hidden aria-label="Rules and counters"></div>
     <div class="c2-stagewrap">
-      <div class="c2-tools">
+      <div class="c2-wrule" id="w-rule" hidden aria-label="The selected rule"></div>
+      <div class="c2-tools" id="e-toolbar">
         <span class="c2-seg" id="e-tools" role="group" aria-label="Add to the selected layer group"></span>
         <span class="c2-seg" id="e-filter" role="group" aria-label="Show on the stage"></span>
         <label class="c2-screen">Screen <select id="e-screen"></select></label>
@@ -124,6 +130,7 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
       <p id="e-clientnote" class="c2-note"></p>
     </div>
     <div class="c2-ecol c2-insp" id="e-insp" aria-label="Inspector"></div>
+    <div class="c2-ecol c2-insp" id="w-cat" hidden aria-label="What you can show"></div>
   </div>
 </section>
 </div>
