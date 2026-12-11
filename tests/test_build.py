@@ -625,7 +625,8 @@ class Build(unittest.TestCase):
         at = [home.index(x) for x in order]
         self.assertEqual(at, sorted(at), "in the order the maintainer asked for")
         self.assertIn('<a class="home-h-link" href="/create/">Creator suite</a> for anything for your arena or zone</h2>', home)
-        self.assertIn("Update everything right from your browser.", home)
+        self.assertIn("Some tools are ready today; more are on the way.", home)
+        self.assertNotIn("Update everything", home, "the suite isn't finished")
         # the packs: Voice Menu, then Kill Streak, as #137 had them, then Name Effects (website#176),
         # each with its note; the sound key on Voice Menu only; nothing cycles
         step = home.split('id="home-packs"', 1)[1].split("</section>", 1)[0]
@@ -692,13 +693,21 @@ class Build(unittest.TestCase):
         self.assertIn("save to your collection", lines["Armory and Foundry"])
         self.assertIn("other players share", lines["Armory and Foundry"])
         coming = [n for n, _l, r, _p in build.CREATOR_TOOLS if not r]
-        self.assertEqual(coming, ["Tileset", "Armory and Foundry"])
-        self.assertEqual(grid.count("ct-ready"), 5)
-        self.assertEqual(grid.count("ct-soon"), 2)
+        # the ship tool turns a picture into frames; generating a set is still to come
+        self.assertEqual(coming, ["Tileset", "Shipset and graphics generator", "Armory and Foundry"])
+        self.assertEqual(grid.count("ct-ready"), 4)
+        self.assertEqual(grid.count("ct-soon"), 3)
         # seven tiles, three across: Armory and Foundry, where the rest is kept, takes the last row
         self.assertEqual(grid.count('class="ct-wide-li"'), 1)
         self.assertRegex(grid, r'<li class="ct-wide-li"><div class="ct ct-off ct-wide">.*<b>Armory and Foundry</b>')
-        self.assertNotIn("<a ", grid, "the tiles aren't links; the heading is")
+        # each tile with a part of the creator suite links to it; the rest stay plain
+        links = dict((n, h) for h, n in re.findall(r'<a class="ct[^"]*" href="([^"]+)">.*?<b>([^<]+)</b>', grid))
+        self.assertEqual(links, {"Map editor": "/create/map/", "Game mode creator": "/create/#build-arena",
+                                 "Shipset and graphics generator": "/create/#ships", "Packs and scripts": "/create/#pack"})
+        create = (self.out / "create" / "index.html").read_text()
+        for anchor in ("build-arena", "ships", "pack"):
+            self.assertIn(f'id="{anchor}"', create)
+        self.assertTrue((self.out / "create" / "map" / "index.html").is_file())
         # the game mode creator's picture is a screenshot of the wizard's menu, drawn smooth
         self.assertIn('<img class="ct-shot" src="/static/home/game-modes.png"', grid)
         png = (build.ROOT / "static/home/game-modes.png").read_bytes()

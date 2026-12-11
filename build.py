@@ -1809,11 +1809,19 @@ CREATOR_TOOLS = [
      "/static/home/game-modes.png"),
     ("Bots", "Bot management in the game: add, steer and set bots from inside your zone", True, "bots"),
     ("Shipset and graphics generator", "Generates a ship set and its graphics for you, not a pick of pre-made ones",
-     True, "/static/home/ships.png"),
+     False, "/static/home/ships.png"),
     ("Packs and scripts", "Put it together, check it and share it", True, "/static/shots/fireworks.jpg"),
     ("Armory and Foundry", "Where all of this is managed: save to your collection, and browse what other players "
      "share", False, "armory"),
 ]
+# Where each tile goes: its own part of the creator suite (/create/). Tools with no part there yet stay
+# unlinked; the ship generator, still coming, goes to the ship sheets it will build on.
+CREATOR_LINKS = {
+    "Map editor": "/create/map/",
+    "Game mode creator": "/create/#build-arena",
+    "Shipset and graphics generator": "/create/#ships",
+    "Packs and scripts": "/create/#pack",
+}
 # The tile shown across the whole last row: the place the other tools' work is kept.
 CREATOR_WIDE = "Armory and Foundry"
 # Pictures that are screenshots of the site itself, drawn smooth rather than as pixel art: the game
@@ -1857,7 +1865,10 @@ def creator_tiles() -> str:
         art = CREATOR_ART.get(pic) or f'<img{shot} src="{esc(pic)}" alt="" loading="lazy">'
         cls = ("ct" if ready else "ct ct-off") + (" ct-wide" if name == CREATOR_WIDE else "")
         li = ' class="ct-wide-li"' if name == CREATOR_WIDE else ""
-        out.append(f'<li{li}><div class="{cls}"><div class="ct-pic">{art}{badge}</div><b>{esc(name)}</b><small>{esc(line)}</small></div></li>')
+        inner = f'<div class="ct-pic">{art}{badge}</div><b>{esc(name)}</b><small>{esc(line)}</small>'
+        href = CREATOR_LINKS.get(name)
+        tile = (f'<a class="{cls} ct-link" href="{esc(href)}">{inner}</a>' if href else f'<div class="{cls}">{inner}</div>')
+        out.append(f'<li{li}>{tile}</li>')
     return f'<ul class="ct-grid">{"".join(out)}</ul>'
 
 
@@ -1941,7 +1952,7 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
     return f"""{packs_sec}{feats_sec}
 <section class="section wrap home-step home-create" id="create" aria-labelledby="home-create">
   <div class="section-head"><h2 class="h2 home-h" id="home-create"><a class="home-h-link" href="/create/">Creator suite</a> for anything for your arena or zone</h2></div>
-  <p class="home-lead">Update everything right from your browser.</p>
+  <p class="home-lead">Some tools are ready today; more are on the way.</p>
   {creator_tiles()}
 </section>"""
 
