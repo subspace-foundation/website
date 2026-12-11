@@ -422,6 +422,17 @@ class Build(unittest.TestCase):
         self.assertEqual((sounds / "gh.wav").read_bytes(), wav["gh"])
         self.assertIn("/packs/foundation.voice-menu/sounds/gh.wav", page)
         self.assertIn("/packs/foundation.voice-menu/sounds/db.wav", page)
+        # its demo can make sound, so its own stage carries its own key, starting off, and the page loads
+        # the script that wires it (website#229); the side panel has none
+        stage = page.split('<div class="pk-stage">', 1)[1].split('<div class="tl"', 1)[0]
+        self.assertIn('<button type="button" class="pv-sound" aria-pressed="false" aria-label="Sound for Voice Menu" data-motion>',
+                      stage)
+        self.assertEqual(page.count('class="pv-sound"'), 1)
+        self.assertIn('<script type="module" src="/static/preview-sound.js"></script>', page)
+        self.assertNotIn("sound-key", page)
+        self.assertNotIn("Sound off", page)
+        # the lists' thumbnails stay silent: no key there
+        self.assertNotIn("pv-sound", (self.out / "packs/index.html").read_text())
 
     def test_sources_list_the_full_voice_menu_not_the_example(self):
         srcs = build.tomllib.loads((build.ROOT / "sources.toml").read_text())["pack_source"]
@@ -531,10 +542,10 @@ class Build(unittest.TestCase):
             self.assertRegex(side, r'class="(timing|keysteps)"', pid)
             self.assertGreaterEqual(side.count("<li"), 6, pid)
             self.assertIn("F9", side, pid)
-        # Soundtrack's demo is silent; the ones with sound have the page's sound key
-        self.assertNotIn("sound-key", build.demo_side(SimpleNamespace(pack_id="foundation.soundtrack")))
-        for slug in ("fireworks", "round-hud"):
-            self.assertIn("sound-key", build.demo_side(SimpleNamespace(pack_id=f"foundation.{slug}")))
+        # the side panel has no sound key any more: a demo's key is on its own stage (website#229)
+        for slug in build.API2_DEMOS:
+            self.assertNotIn("sound", build.demo_side(SimpleNamespace(pack_id=f"foundation.{slug}")).split("<h2", 1)[0])
+            self.assertNotIn("pv-sound", build.demo_side(SimpleNamespace(pack_id=f"foundation.{slug}")))
 
     def test_api2_demo_clips_exist_and_stay_small(self):
         total = 0
@@ -661,14 +672,15 @@ class Build(unittest.TestCase):
         self.assertIn("Some tools are ready today; more are on the way.", home)
         self.assertNotIn("Update everything", home, "the suite isn't finished")
         # the packs: Voice Menu, then Kill Streak, as #137 had them, then Name Effects (website#176),
-        # each with its note; the sound key on Voice Menu only; nothing cycles
+        # each with its note; a sound key on each stage that can make sound (website#229); nothing cycles
         step = home.split('id="home-packs"', 1)[1].split("</section>", 1)[0]
         shows = step.split('<li class="hs">')[1:]
         self.assertEqual([re.findall(r'href="/packs/([^/]+)/"', x) for x in shows],
                          [["foundation.voice-menu"], ["example.kill-streak"], ["foundation.name-fx"]])
         self.assertIn('data-demo="voicemenu"', shows[0])
-        self.assertIn('class="sound-key hc-sound" aria-pressed="false"', shows[0])
-        self.assertEqual(step.count("sound-key"), 1, "only Voice Menu has the sound key")
+        # the fixture's packs carry no sounds, so no stage here has a key (website#229) and home doesn't load
+        # the keys' script; test_voice_menu_lists_the_full_pack_with_its_demo_clips covers a stage with sounds
+        self.assertNotIn("pv-sound", step)
         self.assertIn('data-demo="killstreak"', shows[1])
         # website#200: each card is a short headline naming a big feature and two or three big features under
         # it, built to be scanned; the home page says only what we do, never what Continuum can't
@@ -827,6 +839,7 @@ class Build(unittest.TestCase):
                 + (["/static/download.js"] if page.parent.name == "download" else []) \
                 + (["/static/map/page.js"] if page.parent.name == "map" else []) \
                 + (["/static/create/start.js"] if page.parent.relative_to(self.out).as_posix() == "create/2" else []) \
+                + (["/static/preview-sound.js"] if 'class="pv-sound"' in text else []) \
                 + (["/static/home-clip.js"] if page == self.out / "index.html" else []) \
                 + (["/static/reel.js"] if page.parent.name == "whats-new" else [])
             self.assertEqual(srcs, want, page.name)
