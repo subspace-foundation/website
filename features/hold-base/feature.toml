@@ -1,5 +1,5 @@
 id = "foundation.hold-base"
-version = "0.2.0"
+version = "0.2.1"
 name = "Hold the base"
 summary = "Teams fight over one base: a second counts for a team only while its ships alone are inside. First to the target wins."
 license = "GPL-2.0-or-later"

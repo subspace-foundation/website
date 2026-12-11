@@ -1,5 +1,5 @@
 id = "foundation.ctf"
-version = "0.2.1"
+version = "0.2.2"
 name = "Capture the flag"
 summary = "Two teams, a flag each: carry the other team's flag into your own base while yours is at home. First to the target captures wins."
 license = "GPL-2.0-or-later"
