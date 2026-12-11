@@ -11,6 +11,8 @@ import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
 import { writeDesign, readDesign, DESIGN_PATH } from "./design.js";
 import { packBytes } from "./open.js";
 import { createLiveStage, detect, missingText, meterRows, healthText, OverrunWindow, EVENTS, SCENES } from "./stage.js";
+import { createWhenView } from "./when-page.js";
+import { isSound } from "./sounds.js";
 
 const enc = new TextEncoder();
 const kib = (n) => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${Math.round(n / 1024)} KiB` : `${(n / 1048576).toFixed(2)} MiB`);
@@ -44,6 +46,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   let livePack = null; // the pack id the client was started on
   let liveProblem = null; // why the live stage can't run here, in words
   let overruns = new OverrunWindow();
+  let tab = "design"; // the Design or When tab
   const bitmaps = new Map(); // image path -> ImageBitmap, for the asset thumbnails
   const slicers = new Map(); // image path -> { cols, rows }, the sheet slicer's grid
 
@@ -155,6 +158,17 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     renderStage();
     renderAssets();
     if (inspector) renderInspector();
+    if (tab === "when") when.render();
+  }
+
+  // The Design and When tabs share the stage: When puts the selected rule over it, so a rule can
+  // be tried on the live client, and swaps Layers and the inspector for the rules and catalogue.
+  function setTab(t) {
+    tab = t;
+    for (const id of ["e-left", "e-toolbar", "e-insp"]) $(id).hidden = t !== "design";
+    for (const id of ["w-list", "w-rule", "w-cat"]) $(id).hidden = t !== "when";
+    for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === t));
+    renderAll(true);
   }
 
   function appears(e) {
@@ -759,6 +773,13 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   $("e-events").replaceChildren(...EVENTS.map((ev) => el("button", { type: "button", class: "btn btn-secondary btn-sm",
     textContent: ev.label, onclick: () => fire(ev.fire) })));
   $("e-arena-send").addEventListener("click", () => fire([["arena", $("e-arena").value]]));
+  for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) b.addEventListener("click", () => setTab(b.dataset.tab));
+  const when = createWhenView({
+    $, el, ed: () => ed,
+    sounds: () => (session ? session.files.map((f) => f.path).filter(isSound) : []),
+    fire: (steps) => { if (steps) fire(steps); },
+    canFire: () => mode === "live" && !!live?.started && livePack === session?.packId,
+  });
 
   return { open };
 }

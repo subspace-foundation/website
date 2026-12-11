@@ -10,6 +10,7 @@ import { addDesignOnTop } from "../../static/create/open.js";
 import { Editor } from "../../static/create/editor.js";
 import { fieldByKey, PIVOTS, COMES_IN } from "../../static/create/help.js";
 import { sliceGrid } from "../../static/create/assets.js";
+import { BURSTS, newRule, newAction, ruleProblems } from "../../static/create/rules.js";
 import { png } from "../create/png.mjs";
 
 const out = process.argv[2];
@@ -102,6 +103,15 @@ const PACKS = {
       "assets/sheet.png": png(64, 16, (x) => [x * 4, 128, 255, 255]),
     },
   },
+  // Rules made with the When tab's own operations, every burst look among them, so the client
+  // accepts what the When tab writes.
+  when: {
+    design: whenDesign(),
+    main: authorMain(`  at(0.3, function() design.fire('kill', { killer = { pid = 0 }, killed = { pid = 1 } }) end)
+  at(0.4, function() design.fire('kill', { killer = { pid = 0 }, killed = { pid = 2 } }) end)
+  at(0.8, function() design.on_chat({ kind = 'arena', from = 'Zone', text = 'Round over: team 1 wins' }) end)`),
+    sounds: ["sounds/streak.wav"],
+  },
   // A big design stays inside the client's per-hook limits.
   budget: {
     design: design({
@@ -111,6 +121,43 @@ const PACKS = {
     }),
   },
 };
+
+// A design made with the When tab's operations: rules, actions and a counter.
+function whenDesign() {
+  const ed = new Editor(design({}));
+  const banner = ed.add("text", "hud");
+  ed.set(banner, "visible", "shown");
+  ed.set(banner, "anchor", "top");
+  ed.set(banner, "y", 120);
+  ed.set(banner, "life", 2);
+  const score = ed.add("text", "hud");
+  ed.set(score, "text", "S {me.streak}");
+  const clock = ed.addCounter("round");
+  ed.setCounter(clock, "from", 3);
+  ed.addRule(newRule("load", ed.design));
+  ed.addAction(0, newAction("start", ed.design));
+  const r = ed.addRule(newRule("streak", ed.design));
+  ed.addAction(r, newAction("show", ed.design));
+  ed.addAction(r, newAction("set", ed.design));
+  ed.setAction(r, 1, "target", score);
+  ed.setAction(r, 1, "value", "{streak.title}!");
+  for (const look of Object.keys(BURSTS)) {
+    ed.addAction(r, newAction("burst", ed.design));
+    const j = ed.rules[r].actions.length - 1;
+    ed.setAction(r, j, "spec", { ...BURSTS[look].spec, at: look === "ring" ? `element:${banner}` : "me" });
+  }
+  ed.addAction(r, newAction("sound", ed.design));
+  ed.setAction(r, ed.rules[r].actions.length - 1, "asset", "sounds/streak.wav");
+  const chat = ed.addRule(newRule("chat.arena", ed.design));
+  ed.setRule(chat, "cond.contains", "round over");
+  ed.addAction(chat, newAction("reset", ed.design));
+  ed.addAction(chat, newAction("set", ed.design));
+  ed.setAction(chat, 1, "target", score);
+  ed.setAction(chat, 1, "value", "Round over");
+  const problems = ruleProblems(ed.design, { sounds: ["sounds/streak.wav"] });
+  if (problems.length) throw new Error(`the When design has problems: ${JSON.stringify(problems)}`);
+  return ed.design;
+}
 
 // A design made with the editor's own operations, every inspector field set the way the inspector
 // sets it (degrees and turns converted), so the client's ranges accept what the editor writes.

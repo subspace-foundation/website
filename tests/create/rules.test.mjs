@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   MOMENTS, ACTIONS, KEYS, CATALOGUE, BURSTS, parseMoment, momentId, momentOf, ruleTitle,
-  ruleProblems, neverShown, newRule, newAction,
+  ruleProblems, neverShown, newRule, newAction, trySteps,
 } from "../../static/create/rules.js";
 
 const runtime = readFileSync(new URL("../../static/create/designer/runtime.lua", import.meta.url), "utf8");
@@ -113,4 +113,14 @@ test("new rules and actions start filled in", () => {
   assert.deepEqual(newAction("reset", d), { act: "reset", counter: "round" });
   assert.equal(newAction("burst", d).spec.at, "me");
   assert.equal(momentOf("key.F2").id, "key");
+});
+
+test("trying a rule on the live stage fires its moment", () => {
+  assert.deepEqual(trySteps({ when: "streak", cond: { streak_at_least: 3 } }), [["kill.mine", ""], ["kill.mine", ""], ["kill.mine", ""]]);
+  assert.deepEqual(trySteps({ when: "death", cond: { streak_at_least: 2 } }), [["kill.mine", ""], ["kill.mine", ""], ["death", ""]]);
+  assert.deepEqual(trySteps({ when: "kill", cond: { mine: false } }), [["kill", ""]]);
+  assert.deepEqual(trySteps({ when: "chat.arena", cond: { contains: "round over" } }), [["arena", "round over"]]);
+  assert.equal(trySteps({ when: "chat.arena" }), null);
+  assert.equal(trySteps({ when: "key.F9" }), null);
+  assert.equal(trySteps({ when: "streak", cond: { streak_at_least: 50 } }).length, 8, "capped");
 });

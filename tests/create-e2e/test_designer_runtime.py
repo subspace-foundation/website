@@ -105,6 +105,17 @@ class DesignerRuntime(unittest.TestCase):
         self.assertIn('image("assets/sheet.png"', self.lines(text, "on_draw_world")[0])
         self.assertIn("line(", self.lines(text, "on_draw_under")[0])
 
+    def test_rules_made_in_the_when_tab_run(self):
+        # run_pack fails on any error, so the client takes every burst look's ranges as written.
+        text = self.run_pack("when", "--duration", "1.5")
+        hud = self.lines(text, "on_draw_hud")
+        self.assertIn('"S 0"', hud[0])
+        self.assertTrue(any('"DOUBLE KILL!"' in h and '"Text"' in h for h in hud), text)  # set, then show
+        self.assertEqual(len(re.findall(r"bursts \d+ ", text)), 4, text)  # one per look, at 2 kills only
+        self.assertRegex(text, r"bursts 48 .* in the HUD")  # the ring, at the banner
+        self.assertRegex(text, r"plays sounds/streak\.wav")
+        self.assertIn('"Round over"', hud[-1])  # the arena message's rule
+
     def test_a_big_design_stays_inside_the_limits(self):
         text = self.run_pack("budget", "--duration", "1")
         hud = self.lines(text, "on_draw_hud")[0]

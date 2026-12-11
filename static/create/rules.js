@@ -1,5 +1,5 @@
 // What the When tab offers: the moments a rule can wait for, the conditions and actions it can
-// have, and the catalogue of what a pack can show. Every one is something designer runtime 1.1.0
+// have, and the catalogue of what a pack can show. Every one is something designer runtime 1.1.1
 // already runs (static/create/designer/runtime.lua); nothing here adds to the runtime. No DOM, so
 // it's tested in node.
 
@@ -255,4 +255,24 @@ export function newAction(act, design) {
   if (act === "burst") return { act, spec: { ...structuredClone(BURSTS.sparks.spec), at: "me" } };
   if (act === "sound") return { act, asset: "", volume: 0.8 };
   return { act, counter: firstCounter ?? "" };
+}
+
+/**
+ * The live stage's events (stage.js `fire` kinds and their argument) that make a rule's moment
+ * happen, or null when the stage can't: keys, counters, every and main.lua moments run on their own.
+ * A streak rule gets as many kills as its streak needs; an arena-message rule, its text.
+ */
+export function trySteps(rule) {
+  const { kind } = parseMoment(rule.when);
+  const c = rule.cond || {};
+  const kills = (n) => Array.from({ length: Math.min(Math.max(n, 1), 8) }, () => ["kill.mine", ""]);
+  switch (kind) {
+    case "kill.mine": case "streak": return kills(c.streak_at_least ?? c.streak_is ?? 1);
+    case "death": return [...(c.streak_at_least || c.streak_is ? kills(c.streak_at_least ?? c.streak_is) : []), ["death", ""]];
+    case "kill": return [[c.mine === true ? "kill.mine" : "kill", ""]];
+    case "goal": return [["goal", "0"]];
+    case "flag_victory": return [["flag_victory", "0 1000"]];
+    case "chat.arena": return c.contains ? [["arena", c.contains]] : null;
+    default: return null;
+  }
 }

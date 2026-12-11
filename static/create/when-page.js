@@ -1,0 +1,304 @@
+// The editor's When tab: the rules list and counters on the left, the selected rule over the
+// stage, and on the right the catalogue of what a pack can show. The model is editor.js (rules and
+// counters) and rules.js (what's offered and its checks); every change goes through the editor, so
+// it saves and the live stage reloads like any other. Pack text only ever goes into textContent.
+
+import {
+  MOMENTS, ACTIONS, KEYS, SET_FIELDS, PLACES, BURSTS, CATALOGUE, parseMoment, momentId, momentOf,
+  ruleTitle, ruleProblems, neverShown, newRule, newAction, trySteps,
+} from "./rules.js";
+
+/**
+ * `ed()` is the open editor; `sounds()` the pack's sound paths; `fire(steps)` plays events on the
+ * live stage and `canFire()` says whether it's running.
+ */
+export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
+  let lastText = null; // the text field a catalogue token goes into
+  let msg = "";
+  let typing = false; // a change from a field being typed in: keep that field, redraw the rest later
+  const typed = (fn) => (v) => { typing = true; try { fn(v); } finally { typing = false; } };
+
+  const btn = (text, onclick, extra = {}) => el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: text, onclick, ...extra });
+  const opt = (choices, value) => {
+    const s = el("select", { class: "c2-in" }, ...choices.map(([v, t]) => el("option", { value: String(v), textContent: t })));
+    s.value = String(value ?? "");
+    return s;
+  };
+  const textIn = (value, onInput, attrs = {}) => {
+    const i = el("input", { class: "c2-in", value: value ?? "", spellcheck: false, autocomplete: "off", ...attrs });
+    i.addEventListener("input", () => typed(onInput)(i.value));
+    i.addEventListener("change", () => render());
+    i.addEventListener("focus", () => { lastText = i; });
+    return i;
+  };
+  const numIn = (value, onInput, attrs = {}) => {
+    const i = el("input", { type: "number", class: "c2-in c2-num", value: value ?? "", step: "any", ...attrs });
+    i.addEventListener("input", () => typed(onInput)(i.value.trim() === "" ? undefined : Number(i.value)));
+    i.addEventListener("change", () => render());
+    return i;
+  };
+  const problemsFor = (all, where) => all.filter((p) => Object.entries(where).every(([k, v]) => p[k] === v));
+
+  // ---- the left column: rules and counters --------------------------------------------------------
+
+  function renderList(problems) {
+    const e = ed();
+    const rows = e.rules.map((r, i) => {
+      const bad = problems.some((p) => p.rule === i);
+      return el("li", {},
+        el("button", { type: "button", class: `c2-rule${e.selectedRule === i ? " on" : ""}`, "aria-current": e.selectedRule === i ? "true" : "false",
+          onclick: () => e.selectRule(i) },
+          el("span", { textContent: ruleTitle(r) }),
+          el("span", { class: bad ? "c2-count err" : "c2-count", textContent: bad ? "!" : String((r.actions || []).length),
+            title: bad ? "This rule has a problem" : "Actions" })));
+    });
+    const add = opt([["", "Add a rule…"], ...MOMENTS.map((m) => [m.id, m.label])], "");
+    add.setAttribute("aria-label", "Add a rule for a moment");
+    add.addEventListener("change", () => { if (add.value) e.addRule(newRule(add.value, e.design)); });
+
+    const counters = e.counters.map((c) => counterRow(c, problems));
+    const lost = neverShown(e.design);
+    $("w-list").replaceChildren(
+      el("h2", { class: "c2-sub c2-first", textContent: "Rules" }),
+      rows.length ? el("ol", { class: "c2-rules" }, ...rows) : el("p", { class: "c2-note", textContent: "No rules yet. A rule says what happens when a moment comes: a kill, a death, an arena message." }),
+      el("p", {}, add),
+      ...(lost.length ? [el("p", { class: "c2-msg err", textContent: `Waiting for a rule that never shows ${lost.length > 1 ? "them" : "it"}: ${lost.join(", ")}.` })] : []),
+      el("h2", { class: "c2-sub", textContent: "Counters" }),
+      el("p", { class: "c2-note", textContent: "Numbers the pack keeps: a round clock, a countdown. Show one with {counter.name}." }),
+      ...counters,
+      el("p", {}, btn("Add a counter", () => e.addCounter())),
+      el("p", { class: "c2-msg", role: "status", id: "w-listmsg", textContent: msg }));
+  }
+
+  function counterRow(c, problems) {
+    const e = ed();
+    const name = textIn(c.id, () => {}, { class: "c2-in c2-mono", maxLength: 32, "aria-label": "Counter name" });
+    name.addEventListener("change", () => { const p = e.renameCounter(c.id, name.value.trim()); if (p) { msg = p; renderList(ruleProblems(e.design)); } });
+    const f = (key, label, attrs) => el("label", { class: "c2-cf" }, el("span", { class: "muted", textContent: label }),
+      numIn(c[key], (v) => e.setCounter(c.id, key, v), attrs));
+    const bad = problemsFor(problems, { counter: c.id });
+    return el("div", { class: "c2-counter" },
+      el("div", { class: "c2-irow" }, name, btn("Remove", () => { msg = e.removeCounter(c.id) || ""; renderList(ruleProblems(e.design)); }, { "aria-label": `Remove counter ${c.id}` })),
+      el("div", { class: "c2-cfs" }, f("from", "from"), f("step", "by"), f("every", "every s", { min: "0.05" }), f("stop_at", "stops at")),
+      el("label", { class: "c2-check" }, (() => {
+        const cb = el("input", { type: "checkbox", checked: !!c.remember });
+        cb.addEventListener("change", () => e.setCounter(c.id, "remember", cb.checked || undefined));
+        return cb;
+      })(), " Remember it between sessions"),
+      ...bad.map((p) => el("p", { class: "c2-msg err", textContent: p.message })));
+  }
+
+  // ---- the centre: the selected rule ----------------------------------------------------------------
+
+  function renderRule(problems) {
+    const e = ed();
+    const i = e.selectedRule;
+    const r = i == null ? null : e.rules[i];
+    if (!r) {
+      $("w-rule").replaceChildren(el("h2", { class: "c2-sub c2-first", textContent: "When" }),
+        el("p", { class: "c2-note", textContent: "Pick a rule on the left, or add one. Rules say what happens on a moment the game shows the player; each one is a few lines in scripts/designer/design.lua." }));
+      return;
+    }
+    const { kind, param } = parseMoment(r.when);
+    const m = momentOf(r.when);
+    const mine = problemsFor(problems, { rule: i });
+    const fieldMsg = (field, action) => mine.filter((p) => p.field === field && p.action === action)
+      .map((p) => el("p", { class: "c2-msg err", textContent: p.message }));
+
+    // When: the moment, its parameter, and its conditions
+    const moment = opt(MOMENTS.map((x) => [x.id, x.label]), kind);
+    moment.setAttribute("aria-label", "Moment");
+    moment.addEventListener("change", () => {
+      const fresh = newRule(moment.value, e.design);
+      e.setRule(i, "when", fresh.when);
+      e.setCond(i, fresh.cond || {});
+    });
+    const when = [moment];
+    if (kind === "key") {
+      const k = opt(KEYS.map((x) => [x, x]), param);
+      k.setAttribute("aria-label", "Key");
+      k.addEventListener("change", () => e.setRule(i, "when", momentId("key", k.value)));
+      when.push(k);
+    } else if (kind === "counter") {
+      const k = opt([["", "pick a counter"], ...e.counters.map((c) => [c.id, c.id])], param);
+      k.setAttribute("aria-label", "Counter");
+      k.addEventListener("change", () => e.setRule(i, "when", momentId("counter", k.value)));
+      when.push(k);
+    } else if (kind === "every") {
+      when.push(numIn(param, (v) => { if (v > 0) e.setRule(i, "when", momentId("every", v)); }, { min: "0.1", "aria-label": "Seconds" }), el("span", { textContent: "s" }));
+    } else if (kind === "custom") {
+      when.push(textIn(param, (v) => e.setRule(i, "when", v.trim()), { class: "c2-in c2-mono", "aria-label": "Moment name", maxLength: 48 }));
+    }
+    const c = r.cond || {};
+    const setCond = (patch) => e.setCond(i, { ...c, ...patch });
+    const conds = [];
+    if (m.conds.includes("streak")) {
+      const how = opt([["", "any streak"], ["at_least", "streak at least"], ["is", "streak exactly"]],
+        c.streak_at_least !== undefined ? "at_least" : c.streak_is !== undefined ? "is" : "");
+      how.setAttribute("aria-label", "Streak condition");
+      const n = numIn(c.streak_at_least ?? c.streak_is, (v) => setCond(how.value === "is" ? { streak_is: v, streak_at_least: undefined } : { streak_at_least: v, streak_is: undefined }), { min: "1", step: "1", "aria-label": "Streak" });
+      n.hidden = !how.value;
+      how.addEventListener("change", () => setCond(how.value === "" ? { streak_at_least: undefined, streak_is: undefined }
+        : how.value === "is" ? { streak_is: c.streak_at_least ?? c.streak_is ?? 2, streak_at_least: undefined }
+          : { streak_at_least: c.streak_is ?? c.streak_at_least ?? 2, streak_is: undefined }));
+      conds.push(how, n);
+    }
+    if (m.conds.includes("mine")) {
+      const who = opt([["", "anyone's"], ["false", "someone else's"], ["true", "mine"]], c.mine === undefined ? "" : String(c.mine));
+      who.setAttribute("aria-label", "Whose kill");
+      who.addEventListener("change", () => setCond({ mine: who.value === "" ? undefined : who.value === "true" }));
+      conds.push(el("span", { textContent: "kill:" }), who);
+    }
+    if (m.conds.includes("contains")) {
+      conds.push(el("span", { textContent: "contains" }), textIn(c.contains, (v) => e.setRule(i, "cond.contains", v), { "aria-label": "Message contains", maxLength: 200, placeholder: "round over" }));
+    }
+    const ctr = opt([["", "no counter test"], ...e.counters.map((x) => [x.id, `while ${x.id}`])], c.counter ?? "");
+    ctr.setAttribute("aria-label", "Counter condition");
+    ctr.addEventListener("change", () => setCond(ctr.value ? { counter: ctr.value, below: c.below ?? (c.above === undefined ? 10 : undefined) } : { counter: undefined, below: undefined, above: undefined }));
+    const ctrBits = [ctr];
+    if (c.counter) {
+      const side = opt([["below", "is below"], ["above", "is above"]], c.above !== undefined ? "above" : "below");
+      side.setAttribute("aria-label", "Below or above");
+      const v = c.above ?? c.below;
+      side.addEventListener("change", () => setCond(side.value === "above" ? { above: v, below: undefined } : { below: v, above: undefined }));
+      ctrBits.push(side, numIn(v, (n) => setCond(side.value === "above" ? { above: n } : { below: n }), { "aria-label": "Counter value" }));
+    }
+
+    const rows = [
+      el("div", { class: "c2-wrow" }, el("span", { class: "c2-wk", textContent: "When" }), el("span", { class: "c2-wv" }, ...when, ...(conds.length ? [el("span", { textContent: "and" }), ...conds] : []))),
+      ...fieldMsg("when", undefined), ...fieldMsg("contains", undefined), ...fieldMsg("streak_at_least", undefined), ...fieldMsg("streak_is", undefined),
+      el("div", { class: "c2-wrow" }, el("span", { class: "c2-wk", textContent: "Only" }), el("span", { class: "c2-wv" }, ...ctrBits)),
+      ...fieldMsg("counter", undefined),
+      el("p", { class: "c2-note", textContent: m.help }),
+      ...(r.actions || []).map((a, j) => actionRow(i, j, a, mine)),
+      ...fieldMsg("actions", undefined),
+    ];
+    const addAct = opt([["", "Add what happens…"], ...ACTIONS.map((x) => [x.id, x.label])], "");
+    addAct.setAttribute("aria-label", "Add an action");
+    addAct.addEventListener("change", () => { if (addAct.value) e.addAction(i, newAction(addAct.value, e.design)); });
+
+    const steps = trySteps(r);
+    const tryBtn = btn("Try it on the stage", () => fire(steps), { disabled: !steps || !canFire(),
+      title: !steps ? "The stage can't make this moment happen; press the key or wait in the game." : !canFire() ? "Start the live client first." : "" });
+    const title = textIn(r.title, (v) => e.setRule(i, "title", v), { "aria-label": "Rule name", placeholder: ruleTitle({ ...r, title: undefined }), maxLength: 80 });
+
+    $("w-rule").replaceChildren(
+      el("div", { class: "c2-wtitle" }, title,
+        btn("↑", () => e.moveRule(i, "up"), { "aria-label": "Move rule up", disabled: i === 0 }),
+        btn("↓", () => e.moveRule(i, "down"), { "aria-label": "Move rule down", disabled: i === e.rules.length - 1 }),
+        btn("Remove", () => e.removeRule(i))),
+      el("div", { class: "c2-wbox" }, ...rows, el("div", { class: "c2-wrow" }, el("span", { class: "c2-wk" }), el("span", { class: "c2-wv" }, addAct, tryBtn))),
+      el("p", { class: "c2-note c2-wlua" }, "Need something the rules can't say? Add a hook in ", el("code", { textContent: "scripts/main.lua" }), ": ",
+        el("code", { textContent: `design.on('${r.when}', function(ev) … end)` }), ". It runs after this rule, and the designer never rewrites that file."));
+  }
+
+  function actionRow(i, j, a, mine) {
+    const e = ed();
+    const kind = opt(ACTIONS.map((x) => [x.id, x.label]), a.act);
+    kind.setAttribute("aria-label", "Action");
+    kind.addEventListener("change", () => e.replaceAction(i, j, newAction(kind.value, e.design)));
+    const set = (path) => (v) => e.setAction(i, j, path, v);
+    const elementPick = (value, path, label) => {
+      const s = opt([["", "pick an element"], ...e.design.elements.map((x) => [x.id, x.id])], value);
+      s.setAttribute("aria-label", label);
+      s.addEventListener("change", () => set(path)(s.value));
+      return s;
+    };
+    const parts = [];
+    if (a.act === "show") {
+      parts.push(elementPick(a.target, "target", "Element to show"));
+      const how = opt([["replace", "a new one replaces it"], ["keep", "keeps the one showing"]], a.mode ?? "replace");
+      how.setAttribute("aria-label", "If it's already showing");
+      how.addEventListener("change", () => set("mode")(how.value === "replace" ? undefined : how.value));
+      parts.push(how);
+      const target = e.element(a.target);
+      if (target && target.visible !== "shown") parts.push(el("span", { class: "c2-msg err", textContent: "It's always shown: set its Shown to “When a rule shows it”." }));
+    } else if (a.act === "hide") {
+      parts.push(elementPick(a.target, "target", "Element to hide"));
+    } else if (a.act === "set") {
+      parts.push(elementPick(a.target, "target", "Element to change"));
+      const f = opt(SET_FIELDS.map((x) => [x.id, x.label]), a.field);
+      f.setAttribute("aria-label", "What to change");
+      f.addEventListener("change", () => set("field")(f.value));
+      parts.push(f, el("span", { textContent: "to" }));
+      if (a.field === "opts.alpha") parts.push(numIn(a.value, set("value"), { min: "0", max: "1", step: "0.05", "aria-label": "Opacity" }));
+      else parts.push(textIn(a.value, set("value"), { "aria-label": "New value", placeholder: a.field === "opts.color" ? "#ffd060" : "{streak.title}" }));
+    } else if (a.act === "burst") {
+      const look = opt([["", "custom"], ...Object.entries(BURSTS).map(([k, b]) => [k, b.label])],
+        Object.entries(BURSTS).find(([, b]) => Object.entries(b.spec).every(([k, v]) => JSON.stringify(a.spec?.[k]) === JSON.stringify(v)))?.[0] ?? "");
+      look.setAttribute("aria-label", "Burst look");
+      look.addEventListener("change", () => { if (look.value) e.setAction(i, j, "spec", { ...structuredClone(BURSTS[look.value].spec), at: a.spec?.at ?? "me" }); });
+      const at = opt([...PLACES.map((p) => [p.id, p.label]), ...e.design.elements.map((x) => [`element:${x.id}`, `the ${x.id} element`])], a.spec?.at ?? "me");
+      at.setAttribute("aria-label", "Where");
+      at.addEventListener("change", () => set("spec.at")(at.value));
+      parts.push(look, el("span", { textContent: "at" }), at,
+        numIn(a.spec?.count, set("spec.count"), { min: "1", max: "64", step: "1", "aria-label": "Particles", title: "Particles, 1 to 64" }),
+        el("span", { class: "muted", textContent: "particles" }),
+        textIn(a.spec?.color, set("spec.color"), { class: "c2-in c2-mono c2-short", "aria-label": "Colour", placeholder: "#ffffff" }));
+    } else if (a.act === "sound") {
+      const list = sounds();
+      const s = opt([["", list.length ? "pick a sound" : "the pack has no sounds yet"], ...list.map((p) => [p, p.replace(/^sounds\//, "")])], a.asset);
+      s.setAttribute("aria-label", "Sound");
+      s.addEventListener("change", () => set("asset")(s.value));
+      const place = opt([["", "not placed"], ...PLACES.map((p) => [p.id, `at ${p.label}`])], a.place ?? "");
+      place.setAttribute("aria-label", "Where it plays");
+      place.addEventListener("change", () => set("place")(place.value));
+      parts.push(s, el("span", { class: "muted", textContent: "volume" }),
+        numIn(a.volume, set("volume"), { min: "0", max: "1", step: "0.05", "aria-label": "Volume" }), place);
+    } else {
+      const s = opt([["", "pick a counter"], ...e.counters.map((x) => [x.id, x.id])], a.counter);
+      s.setAttribute("aria-label", "Counter");
+      s.addEventListener("change", () => set("counter")(s.value));
+      parts.push(s);
+    }
+    const errs = mine.filter((p) => p.action === j).map((p) => el("p", { class: "c2-msg err", textContent: p.message }));
+    return el("div", { class: "c2-wact" },
+      el("div", { class: "c2-wrow" }, el("span", { class: "c2-wk" }, kind),
+        el("span", { class: "c2-wv" }, ...parts),
+        el("span", { class: "c2-wbtns" },
+          btn("↑", () => e.moveAction(i, j, "up"), { "aria-label": "Move action up", disabled: j === 0 }),
+          btn("✕", () => e.removeAction(i, j), { "aria-label": "Remove action" }))),
+      ...errs);
+  }
+
+  // ---- the right column: the catalogue ------------------------------------------------------------
+
+  function renderCatalogue() {
+    const groups = [...new Set(CATALOGUE.map((c) => c.group))];
+    const e = ed();
+    $("w-cat").replaceChildren(
+      el("h2", { class: "c2-sub c2-first", textContent: "What you can show" }),
+      el("p", { class: "c2-note", textContent: "Only what the player can already see, and where they see it: a pack shows nothing the game hides. Click a token to put it in the text you were editing." }),
+      ...groups.flatMap((g) => [
+        el("h3", { class: "c2-cath", textContent: g }),
+        ...CATALOGUE.filter((c) => c.group === g).map((c) => el("div", { class: "c2-cat" },
+          c.token
+            ? el("button", { type: "button", class: "c2-token", textContent: tokenFor(c.token, e), onclick: () => insert(tokenFor(c.token, e)) })
+            : el("code", { class: "c2-token", textContent: c.lua }),
+          el("p", { class: "c2-note", textContent: c.where })))]));
+  }
+
+  const tokenFor = (t, e) => t.replace("<id>", e.counters[0]?.id ?? "name").replace("<name>", "name");
+
+  function insert(token) {
+    const t = lastText;
+    if (!t || !t.isConnected) { navigator.clipboard?.writeText(token).catch(() => {}); return; }
+    const at = t.selectionStart ?? t.value.length;
+    t.value = t.value.slice(0, at) + token + t.value.slice(t.selectionEnd ?? at);
+    t.dispatchEvent(new Event("input"));
+    t.focus();
+    t.setSelectionRange(at + token.length, at + token.length);
+  }
+
+  function render() {
+    const e = ed();
+    if (!e) return;
+    if (typing) return; // the field's change event redraws once the typing is done
+    const problems = ruleProblems(e.design, { sounds: sounds() });
+    renderList(problems);
+    renderRule(problems);
+    renderCatalogue();
+  }
+
+  return { render };
+}
