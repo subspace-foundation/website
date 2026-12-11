@@ -38,14 +38,15 @@ test("canonical masks: 47 of them, a diagonal kept only between two walled sides
 test("a version 2 layout gives one wall set per set, with its pieces by mask", () => {
   const { sets, errors } = wallSets(foundry.json);
   assert.deepEqual(errors, []);
-  assert.deepEqual(sets.map((s) => s.name), ["Foundry: Steel plate", "Foundry: Green lit", "Foundry: Hazard"]);
+  assert.deepEqual(sets.map((s) => s.name), ["Foundry: Steel plate", "Foundry: Green lit", "Foundry: Hazard", "Foundry: Concrete"]);
   for (const s of sets) {
     assert.equal(Object.keys(s.pieces).length, 47);
     assert.deepEqual(Autotile.check(s), []);
     assert.equal(s.version, 2);
   }
-  assert.equal(sets[0].roles.lone, 1, "roles come from the plainest mask of each");
-  assert.equal(sets[1].roles.lone, 48);
+  // the folded layout: each set a block 4 wide, its single tile at the block's row 4, column 4
+  assert.equal(sets[0].roles.lone, 3 * 19 + 4, "roles come from the plainest mask of each");
+  assert.equal(sets[1].roles.lone, 3 * 19 + 8);
 });
 
 // a grid with a wall at (500, 500) and the neighbours a mask names
@@ -98,14 +99,13 @@ test("tidy over a random map gives every wall the piece its neighbours call for,
   const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296);
   for (let y = 300; y < 340; y++) for (let x = 300; x < 360; x++) if (rnd() < 0.5) g[y * N + x] = rnd() < 0.03 ? 162 : 1;
   Autotile.tidy(g, steel);
-  const maskOf = new Map();
-  for (const [m, v] of Object.entries(steel.pieces)) for (const t of [v].flat()) maskOf.set(t, Number(m));
+
   let walls = 0;
   for (let y = 300; y < 340; y++) for (let x = 300; x < 360; x++) {
     const t = g[y * N + x];
     if (!Autotile.isPlainWall(t)) continue;
     walls++;
-    assert.equal(maskOf.get(t), Autotile.canon(Autotile.maskAt(g, x, y)), `${x},${y}`);
+    assert.ok([steel.pieces[Autotile.canon(Autotile.maskAt(g, x, y))]].flat().includes(t), `${x},${y}`);
   }
   assert.ok(walls > 500);
   assert.equal(Autotile.tidy(g, steel).length, 0, "a second tidy changes nothing");
@@ -165,7 +165,7 @@ test("the hand-off from the Tileset tool is read, or refused in plain words", ()
   const h = readHandoff(good);
   assert.ok(h.ok);
   assert.equal(h.name, "My caves");
-  assert.equal(h.sets.length, 3);
+  assert.equal(h.sets.length, 4);
   assert.ok(sameArt(h.bmp, ruins.bmp));
   assert.match(readHandoff(null).error, /No tileset was handed over/);
   assert.match(readHandoff("{nope").error, /couldn't be read/);

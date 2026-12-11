@@ -55,15 +55,35 @@ eight neighbours are wall too:
 
 ### Generated tilesets
 
-The Tileset tool and the built-in tilesets put three sets in fixed places:
+The Tileset tool and the built-in tilesets lay out **four sets** the same way, so a person can read
+the sheet: each set is a block 4 tiles wide and 8 high, the four side by side in columns 1–16.
+
+```
+ one set's block (columns 1-4 of it)        row
+ ┌──────┬──────┬──────┬──────┐
+ │ box ┌│ box ┬│ box ┐│ bar ╷│  1   the fold: a 3 x 3 box, the corners and edges
+ │ box ├│inside│ box ┤│ bar │  2   round the inside piece; the vertical bar down
+ │ box └│ box ┴│ box ┘│ bar ╵│  3   column 4; the flat bar along row 4; the single
+ │ bar ╶│ bar ─│ bar ╴│single│  4   tile in the corner
+ │ in SE│ in SW│line ┌│line ┐│  5   inside corners (open to that diagonal),
+ │ in NE│ in NW│line └│line ┘│  6   drawn as a small hole; line turns as a loop
+ │tee ┬ │tee ├ │tee ┤ │tee ┴ │  7   line tees (rare)
+ │ in N │ in E │ in S │ in W │  8   double inside corners, open to that side (rare)
+ └──────┴──────┴──────┴──────┘
+```
 
 | Tiles | What |
 |---|---|
-| 1–47 | set 1: its 47 pieces in ascending mask order |
-| 48–94 | set 2 |
-| 95–141 | set 3 |
-| 142–161 | plain inside pieces with a small detail (vent, hatch, crack, lamp), as variants of mask `255`; tile *t* belongs to set `(t − 142) % 3` |
+| columns 1–4, 5–8, 9–12, 13–16 of rows 1–8 | sets 1–4, each laid out as above |
+| columns 17–18 of rows 7–8 | each set's line cross: set 1 at column 17 row 7, set 2 column 18 row 7, set 3 column 17 row 8, set 4 column 18 row 8 |
+| columns 17–19 of rows 1–6, column 19 of rows 7–8, columns 1–9 of row 9 (tiles 153–161) | plain inside pieces with a small detail (vent, hatch, crack, lamp), as variants of mask `255`: in that order, the *k*-th of them belongs to set `k % 4` |
 | 162–190 | the special tiles above, in set 1's colours (170 left empty) |
+
+That is 33 drawn pieces a set. The layout file still lists all 47 masks for each set: the 14 not
+drawn (a tee or an edge with one diagonal wall, two opposite inside corners, three inside corners)
+point at the drawn piece with the same sides and the closest diagonals (`nearest` in
+`static/tiles/tilegen.js`). They are rare in drawn and generated maps (`tests/tiles` checks that at
+least 99.5% of wall edges in random maps get their own piece).
 
 How pieces are drawn so they join: each pixel's colour comes from its distance to the wall's outline,
 which way that outline faces, and its place in the tile. That carries on across tile edges exactly

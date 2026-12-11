@@ -22,7 +22,7 @@ export const B = { n: 1, e: 2, s: 4, w: 8, ne: 16, se: 32, sw: 64, nw: 128 };
 const { n: N, e: E, s: S, w: W, ne: NE, se: SE, sw: SW, nw: NW } = B;
 const DIAGS = [[NE, N, E], [SE, S, E], [SW, S, W], [NW, N, W]];
 export const FAR = 99; // d for a pixel no outline is near
-export const SETS = 3, PIECES = 47, VARIANT_FIRST = 142, VARIANT_LAST = 161;
+export const SETS = 4, WALL_LAST = 161;
 
 // ---- masks ------------------------------------------------------------------------------------
 
@@ -33,8 +33,72 @@ export function canon(mask) {
   return m;
 }
 
-/** The 47 pieces, in ascending mask order: the order of a set's tiles in the layout. */
+/** The 47 canonical masks, in ascending order. */
 export const MASKS = [...new Set(Array.from({ length: 256 }, (_, m) => canon(m)))].sort((a, b) => a - b);
+
+// ---- the folded layout --------------------------------------------------------------------------
+// Each wall type (set) is a block 4 tiles wide and 8 high, the four side by side in columns 1-16,
+// laid out the same way every time so a person can read the sheet:
+//   rows 1-4  the fold: a 3 x 3 box (corners and edges round the inside piece in the middle), the
+//             vertical bar down column 4, the flat bar along row 4, the single tile in the corner;
+//   rows 5-6  the four inside corners, drawn as a small hole, and the four line turns, drawn as a
+//             small loop;
+//   rows 7-8  the line tees and the double inside corners (rarely needed).
+// Each type's line cross sits in columns 17-18 of rows 7-8, and the inside details (the inside piece
+// with a small detail) fill the rest of columns 17-19 and the start of row 9. Tiles 162-190 are the
+// specials. 33 masks are drawn; the other 14 (a tee or an edge with one diagonal, the opposite
+// double inside corners, the triple ones) use the drawn piece closest to them (nearest()).
+const BOX = (m) => canon(m | NE | SE | SW | NW); // a block piece: the diagonals between its sides filled
+/** The masks of a type's block, row by row (4 columns each). */
+export const FOLD = [
+  [BOX(E | S), BOX(E | S | W), BOX(S | W), S],
+  [BOX(N | E | S), 255, BOX(N | S | W), N | S],
+  [BOX(N | E), BOX(N | E | W), BOX(N | W), N],
+  [E, E | W, W, 0],
+  [255 & ~SE, 255 & ~SW, E | S, S | W],
+  [255 & ~NE, 255 & ~NW, N | E, N | W],
+  [E | S | W, N | E | S, N | S | W, N | E | W],
+  [255 & ~NE & ~NW, 255 & ~NE & ~SE, 255 & ~SE & ~SW, 255 & ~SW & ~NW],
+];
+const CROSS = [[16, 6], [17, 6], [16, 7], [17, 7]]; // each type's line cross (column, row)
+const at = (c, r) => r * COLS + c + 1;
+/** The masks drawn for every type (33). */
+export const DRAWN = [...FOLD.flat(), N | E | S | W];
+/** Tiles holding the inside details, in order; detail k of type i is VARIANTS[k * SETS + i]. */
+export const VARIANTS = (() => {
+  const v = [];
+  for (let r = 0; r < 6; r++) for (let c = 16; c < 19; c++) v.push(at(c, r));
+  v.push(at(18, 6), at(18, 7));
+  for (let c = 0; c < 9; c++) v.push(at(c, 8));
+  return v;
+})();
+/** Drawn pieces per type. */
+export const PIECES = DRAWN.length;
+
+const bits = (m) => { let n = 0; for (; m; m &= m - 1) n++; return n; };
+/** The drawn mask a canonical mask uses: itself when drawn, else the drawn one with the same sides
+    and the fewest differing diagonals (fewer diagonals first on a tie). */
+export function nearest(mask) {
+  const m = canon(mask);
+  if (DRAWN.includes(m)) return m;
+  let best = -1, cost = 99;
+  for (const d of DRAWN) {
+    if ((d & 15) !== (m & 15)) continue;
+    const c = bits((d ^ m) & 240) * 2 + bits(d & 240) / 8;
+    if (c < cost) { cost = c; best = d; }
+  }
+  return best;
+}
+const PLACE = new Map(); // `${set},${mask}` -> tile, for the drawn masks
+for (let i = 0; i < SETS; i++) {
+  FOLD.forEach((row, r) => row.forEach((m, c) => PLACE.set(`${i},${m}`, at(i * 4 + c, r))));
+  PLACE.set(`${i},${N | E | S | W}`, at(...CROSS[i]));
+}
+const WHAT = new Map(); // tile -> { set, mask } or { set, variant }
+for (const [k, t] of PLACE) { const [set, mask] = k.split(",").map(Number); WHAT.set(t, { set, mask }); }
+VARIANTS.forEach((t, j) => WHAT.set(t, { set: j % SETS, variant: Math.floor(j / SETS) }));
+/** What wall tile t (1-161) holds: { set, mask } for a piece, { set, variant } for an inside detail. */
+export const tileWhat = (t) => WHAT.get(t) || null;
 
 /** The canonical mask of (x, y), where isWall(x, y) says whether a cell is wall. */
 export function maskAt(isWall, x, y) {
@@ -270,14 +334,14 @@ export function special(style, t) {
 
 // ---- tilesets and their layout ----------------------------------------------------------------------
 
-/** Which set a variant tile (142-161) belongs to, and its detail number. */
-export const variantOf = (t) => ({ set: (t - VARIANT_FIRST) % SETS, k: Math.floor((t - VARIANT_FIRST) / SETS) });
-/** The tile of set i's piece for a canonical mask. */
-export const tileOf = (set, mask) => set * PIECES + MASKS.indexOf(canon(mask)) + 1;
+/** Which set an inside-detail tile belongs to, and its detail number; null for other tiles. */
+export const variantOf = (t) => { const w = WHAT.get(t); return w && w.variant !== undefined ? { set: w.set, k: w.variant } : null; };
+/** The tile set i draws for a mask (the nearest drawn piece when that mask isn't drawn itself). */
+export const tileOf = (set, mask) => PLACE.get(`${set},${nearest(mask)}`);
 
 /**
- * A whole tileset (304 x 160 RGBA) from three style specs: set i's 47 pieces in tiles i*47+1..,
- * variants in 142-161, the specials in set 1's colours. Returns { width, height, rgba }.
+ * A whole tileset (304 x 160 RGBA) from four style specs, in the folded layout above: each set's 33
+ * pieces in its block, the inside details, the specials in set 1's colours. Returns { width, height, rgba }.
  */
 export function sheet(specs) {
   if (!Array.isArray(specs) || specs.length !== SETS) throw new Error(`a tileset has ${SETS} wall sets`);
@@ -287,8 +351,8 @@ export function sheet(specs) {
     const sx = ((t - 1) % COLS) * TS, sy = Math.floor((t - 1) / COLS) * TS;
     for (let y = 0; y < TS; y++) rgba.set(px.subarray(y * TS * 4, (y + 1) * TS * 4), ((sy + y) * SHEET_W + sx) * 4);
   };
-  styles.forEach((s, i) => MASKS.forEach((m) => blit(tileOf(i, m), piece(s, m))));
-  for (let t = VARIANT_FIRST; t <= VARIANT_LAST; t++) { const v = variantOf(t); blit(t, variant(styles[v.set], v.k)); }
+  styles.forEach((s, i) => DRAWN.forEach((m) => blit(tileOf(i, m), piece(s, m))));
+  for (const t of VARIANTS) { const v = variantOf(t); blit(t, variant(styles[v.set], v.k)); }
   for (let t = 162; t <= 190; t++) blit(t, special(styles[0], t));
   // the rest stays black (index 0, see-through): only empty slots
   for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
@@ -296,19 +360,20 @@ export function sheet(specs) {
 }
 
 // How often the plain inside piece comes up among its variants (a tile may repeat in a list): 12 to
-// a set's 6 or 7 details, so about one inside cell in three carries one.
+// a set's 7 or 8 details, so about one inside cell in three carries one.
 const FILL_WEIGHT = 12;
 
 /**
  * The Foundation tile layout v2 for a tileset drawn by sheet(): one set per style, every canonical
- * mask -> its tile; the inside piece (mask 255) also lists the set's variants.
+ * mask -> its tile (the nearest drawn piece for the 14 that aren't drawn); the inside piece (mask
+ * 255) also lists the set's details.
  */
 export function layout(specs, meta = {}) {
   const sets = specs.map((s, i) => {
     const pieces = {};
     for (const m of MASKS) pieces[String(m)] = tileOf(i, m);
     const variants = [];
-    for (let t = VARIANT_FIRST; t <= VARIANT_LAST; t++) if (variantOf(t).set === i) variants.push(t);
+    for (const t of VARIANTS) if (variantOf(t).set === i) variants.push(t);
     pieces["255"] = [...Array(FILL_WEIGHT).fill(tileOf(i, 255)), ...variants];
     return { id: s.id || `set-${i + 1}`, name: s.name || `Set ${i + 1}`, pieces };
   });
@@ -378,20 +443,24 @@ export const THEMES = {
     st("steel", "Steel plate", "plate", [118, 122, 130], [214, 218, 226], [44, 46, 54], [0, 0, 0], 11),
     st("green-lit", "Green lit", "lit", [46, 54, 66], [130, 140, 156], [18, 22, 28], [96, 255, 120], 13, 5),
     st("hazard", "Hazard", "hazard", [110, 70, 44], [200, 150, 110], [36, 26, 20], [232, 186, 40], 18, 12),
+    st("concrete", "Concrete", "stone", [104, 104, 110], [168, 168, 176], [36, 36, 40], [0, 0, 0], 21, 12),
   ] },
   station: { name: "Station", sets: [
     st("navy", "Navy plate", "plate", [52, 62, 104], [150, 164, 214], [18, 22, 42], [0, 0, 0], 20),
     st("cyan-lit", "Cyan lit", "lit", [40, 50, 70], [124, 140, 168], [16, 20, 30], [90, 230, 255], 14, 5),
     st("ice", "Ice crystal", "crystal", [84, 140, 196], [226, 244, 255], [26, 48, 86], [170, 230, 255], 19, 10),
+    st("white-plate", "White plate", "plate", [168, 174, 186], [236, 240, 248], [70, 74, 86], [0, 0, 0], 22),
   ] },
   ruins: { name: "Ruins", sets: [
     st("stone", "Stone", "stone", [112, 102, 90], [176, 166, 150], [40, 36, 32], [0, 0, 0], 17, 14),
     st("bronze", "Bronze plate", "plate", [128, 98, 62], [226, 192, 128], [52, 36, 22], [0, 0, 0], 12),
     st("red-lit", "Red lit", "lit", [58, 40, 46], [156, 120, 128], [26, 14, 18], [255, 80, 70], 16, 5),
+    st("moss", "Mossy stone", "stone", [84, 98, 72], [146, 166, 124], [30, 36, 26], [0, 0, 0], 23, 14),
   ] },
   "crimson-works": { name: "Crimson works", sets: [
     st("iron-inlay", "Iron inlay", "inlay", [78, 80, 86], [170, 172, 180], [24, 24, 28], [214, 36, 40], 31, 7),
     st("dark-plate", "Dark plate", "plate", [64, 66, 72], [150, 152, 160], [20, 20, 24], [0, 0, 0], 32),
     st("red-lit", "Red lit", "lit", [44, 40, 46], [140, 120, 128], [20, 14, 18], [255, 60, 56], 33, 5),
+    st("red-hazard", "Red hazard", "hazard", [96, 52, 40], [190, 130, 100], [34, 20, 16], [232, 60, 40], 34, 12),
   ] },
 };

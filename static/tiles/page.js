@@ -3,12 +3,12 @@
 // field shading, so every wall piece joins); tileset-file.js makes the files. Nothing is uploaded: the
 // page makes no requests of its own, and a picture or map you pick is read here and kept here.
 // Text goes in with textContent only.
-import { THEMES, MASKS, SETS, PIECES, COLS, ROWS, TS, SHEET_W, SHEET_H, VARIANT_FIRST, VARIANT_LAST, B, canon, tileOf, variantOf, rng, surfaceFromImage } from "./tilegen.js";
+import { THEMES, SETS, COLS, ROWS, TS, SHEET_W, SHEET_H, VARIANTS, WALL_LAST, B, canon, tileOf, tileWhat, rng, surfaceFromImage } from "./tilegen.js";
 import { build, checks, intoLvl, handoffText, HANDOFF_KEY, slug, WORDS, ACCENTS, fromWords, materialList, previewMap, FLAG } from "./tileset-file.js";
 import { Lvl } from "../map/lvl.js";
 
 const $ = (id) => document.getElementById(id);
-const KEYS = ["#46E0EE", "#F5B94A", "#5BD49A"]; // the sets' colours in the legend and the set list
+const KEYS = ["#46E0EE", "#F5B94A", "#5BD49A", "#F472B6"]; // the sets' colours in the legend, the set list and the sheet
 
 // ---- state: the tileset being made, one undo step per change ----------------------------------------
 const copy = (o) => JSON.parse(JSON.stringify(o));
@@ -16,7 +16,7 @@ let themeId = "foundry", name = THEMES.foundry.name, specs = copy(THEMES.foundry
 let made = null; // build(specs): { rgba, img, bmp, layout }
 let sheetCanvas = null; // the 8-bit tileset as a canvas, black see-through
 const undoStack = [], redoStack = [];
-const pictures = [null, null, null]; // each set's last picture (64 x 64 RGBA), so Texture can redo it
+const pictures = [null, null, null, null]; // each set's last picture (64 x 64 RGBA), so Texture can redo it
 let mapSeed = 1, zoom = 1, ownMap = null;
 
 const snapshot = () => ({ themeId, name, specs: copy(specs), cur });
@@ -104,6 +104,10 @@ function drawSheet() {
     const [sx, sy] = slot(sheetAt);
     g.strokeStyle = "#46E0EE"; g.lineWidth = 2; g.strokeRect(sx * 2 + 1, sy * 2 + 1, 30, 30); g.lineWidth = 1;
   }
+  // each set's block: 4 tiles wide, 8 high, side by side
+  g.lineWidth = 2;
+  for (let i = 0; i < SETS; i++) { g.strokeStyle = KEYS[i]; g.globalAlpha = i === cur ? 1 : 0.55; g.strokeRect(i * 4 * 32 + 1, 1, 4 * 32 - 2, 8 * 32 - 2); }
+  g.globalAlpha = 1; g.lineWidth = 1;
 }
 
 // Every kind of join: a single tile, lines with ends, turns, T's and a cross, blocks with outside and
@@ -142,8 +146,9 @@ function describe(m) {
   return `joins ${sides || "nothing"}${inside.length ? `, inside corner ${inside.join(" ")}` : ""}`;
 }
 function tileInfo(t) {
-  if (t <= SETS * PIECES) { const k = Math.floor((t - 1) / PIECES); return `set ${k + 1} (${specs[k].name}): ${describe(MASKS[(t - 1) % PIECES])}`; }
-  if (t <= VARIANT_LAST) return `inside piece with a detail, set ${variantOf(t).set + 1}`;
+  const w = t <= WALL_LAST ? tileWhat(t) : null;
+  if (w && w.mask !== undefined) return `set ${w.set + 1} (${specs[w.set].name}): ${describe(w.mask)}`;
+  if (w) return `inside piece with a detail, set ${w.set + 1} (${specs[w.set].name})`;
   if (t <= 165) return "door (vertical)";
   if (t <= 169) return "door (horizontal)";
   return { 170: "flag (the game draws it)", 171: "safe zone", 172: "goal" }[t] || (t <= 175 ? "fly-over" : "fly-under");
@@ -402,5 +407,5 @@ $("handoff").addEventListener("click", () => {
 });
 
 // the sizes the drawing needs, checked once
-if (SHEET_W !== 304 || SHEET_H !== 160 || VARIANT_FIRST !== 142) throw new Error("tileset size");
+if (SHEET_W !== 304 || SHEET_H !== 160 || VARIANTS.length !== 29) throw new Error("tileset size");
 redraw();
