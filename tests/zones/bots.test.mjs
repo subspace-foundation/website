@@ -10,7 +10,7 @@ import { mount as mountArenas } from "../../static/my-arenas.js";
 import { eventWords } from "../../static/zone-arenas.js";
 import {
   botNameProblem, parseRoute as parseWaypoints, routeText, addChange, roomWords, botRefusal, zoneHasBots,
-  ownersMayBots, botStateWords, shipWords, arenaName, wholeIn,
+  ownersMayBots, botStateWords, shipWords, arenaName, wholeIn, skillOptions, sensesOptions, levelLine, skillsOf, sensesOf,
 } from "../../static/zone-bots.js";
 import { Elvl } from "../../static/map/elvl.js";
 
@@ -43,12 +43,16 @@ const BOTS = () => [
 
 /** The site and a zone whose bound player, Nova, owns the open arena duel-pit. `writes`: the zone's
     OwnerWrites; `ops`: what zone_info lists; `refuse`: op → [zone_code, detail] for the next call. */
-function fakeSite({ writes = ["settings", "bots"], ops = ALL_OPS, refuse = {}, arenas = null, regions = ["North Base", "South Base"] } = {}) {
+function fakeSite({ writes = ["settings", "bots"], ops = ALL_OPS, refuse = {}, arenas = null, regions = ["North Base", "South Base"], link = "0.10", bots = null } = {}) {
   const calls = [];
-  const arena = { bots: BOTS(), matches: [{ team: 0, size: 2 }] };
+  const arena = { bots: bots || BOTS(), matches: [{ team: 0, size: 2 }] };
+  // zone-link 0.11.0 has skills, 0.12.0 senses too; an older zone refuses the member it lacks.
+  const hasSkill = link !== "0.10", hasSenses = link === "0.12";
   const listOf = (name) => ({
     arena: name, bots: structuredClone(arena.bots), matches: structuredClone(arena.matches), max: 8,
     limits: { arena: 8, zone: 32, player: 8 }, zone_bots: arena.bots.length + 1, your_bots: arena.bots.length,
+    ...(hasSkill ? { skills: { default: "normal", max: "hard" } } : {}),
+    ...(hasSenses ? { senses: { default: "human", machine: true } } : {}),
   });
   const zoneError = (zone_code, detail = {}) => [409, { error: { code: "zone_error", message: "The zone said no.", zone_code, detail } }];
   const answer = (op, a) => {
@@ -59,11 +63,13 @@ function fakeSite({ writes = ["settings", "bots"], ops = ALL_OPS, refuse = {}, a
       case "list_bots": return [200, { ok: listOf(a.name) }];
       case "get_map": return [200, { ok: { arena: a.arena, map: { name: "duel-pit.lvl", size: 4, sha256: "aa", data: mapWith(regions) } } }];
       case "set_bots":
+        if (a.changes.some((c) => ("skill" in c && !hasSkill) || ("senses" in c && !hasSenses))) return zoneError("bad_request");
         for (const c of a.changes) {
-          if (c.do === "add") arena.bots.push({ name: c.bot, ship: c.ship, behaviour: c.behaviour, team: c.team, priority: c.priority, state: c.team === 0 ? "waiting" : "joining", by: "nova", ...(c.route ? { route: c.route } : {}), ...(c.region ? { region: c.region } : {}) });
+          const level = (b, m) => { if (m in c) { if (c[m] === "default") delete b[m]; else b[m] = c[m]; } return b; };
+          if (c.do === "add") arena.bots.push(level(level({ name: c.bot, ship: c.ship, behaviour: c.behaviour, team: c.team, priority: c.priority, state: c.team === 0 ? "waiting" : "joining", by: "nova", ...(c.route ? { route: c.route } : {}), ...(c.region ? { region: c.region } : {}) }, "skill"), "senses"));
           if (c.do === "remove") arena.bots = arena.bots.filter((b) => b.name.toLowerCase() !== c.bot.toLowerCase());
           if (c.do === "remove_all") arena.bots = [];
-          if (c.do === "set") Object.assign(arena.bots.find((b) => b.name === c.bot), { team: c.team, priority: c.priority });
+          if (c.do === "set") level(level(Object.assign(arena.bots.find((b) => b.name === c.bot), { team: c.team, priority: c.priority }), "skill"), "senses");
           if (c.do === "match") {
             arena.matches = arena.matches.filter((m) => m.team !== c.team);
             if (c.size) arena.matches.push({ team: c.team, size: c.size });
@@ -421,4 +427,106 @@ test("an owner without an open arena is told how bots are managed", async () => 
   const body = root.querySelector("#zone-body");
   assert.equal(body.button("Bots in old-pit"), null);
   assert.ok(body.textContent.includes("You own or help with no open arena here."));
+});
+
+/* ------------------------------------------------ skill and senses (zone-link 0.11.0, 0.12.0) */
+
+test("skill and senses options: Default first, levels above the arena's highest marked, Machine only when allowed", () => {
+  assert.deepEqual(skillOptions({ default: "normal", max: "hard" }), [
+    ["default", "Default (Normal)"], ["easy", "Easy"], ["normal", "Normal"], ["hard", "Hard"],
+    ["expert", "Expert (this arena's highest is Hard)"],
+  ]);
+  assert.deepEqual(skillOptions(null), []);
+  assert.deepEqual(sensesOptions({ default: "human", machine: true }).map(([v]) => v), ["default", "human", "machine"]);
+  assert.deepEqual(sensesOptions({ default: "human", machine: false }), [["default", "Default (Human)"], ["human", "Human"]]);
+  assert.deepEqual(sensesOptions({ default: "human", machine: false }, "machine").map(([v]) => v), ["default", "human", "machine"], "a bot that has it still says so");
+  assert.equal(skillsOf({ skills: { default: "normal", max: "godlike" } }), null, "a level the page does not know: no field");
+  assert.equal(sensesOf({ senses: { default: "human" } }), null);
+  assert.equal(levelLine({ skills: { default: "normal", max: "expert" }, senses: { default: "human", machine: false } }),
+    "Default skill Normal, highest Expert. Default senses Human; machine senses not allowed here.");
+  assert.equal(levelLine({}), "");
+});
+
+test("an add change carries skill and senses only when the zone has them; Default is left out", () => {
+  const form = { bot: "Rook", ship: "1", behaviour: "roam", team: "1", priority: "5", skill: "hard", senses: "machine" };
+  assert.deepEqual(Object.keys(addChange(form).change), ["do", "bot", "ship", "behaviour", "team", "priority"], "a 0.10 zone: nothing new");
+  assert.equal(addChange(form, { skills: { default: "normal", max: "expert" } }).change.skill, "hard");
+  assert.equal(addChange(form, { skills: { default: "normal", max: "expert" } }).change.senses, undefined, "a 0.11 zone: no senses");
+  const both = { skills: { default: "normal", max: "expert" }, senses: { default: "human", machine: true } };
+  assert.equal(addChange(form, both).change.senses, "machine");
+  const dflt = addChange({ ...form, skill: "default", senses: "default" }, both).change;
+  assert.ok(!("skill" in dflt) && !("senses" in dflt), "default in add is as if left out");
+});
+
+const headOf = (body) => body.querySelector("table").all().filter((e) => e.tagName === "TH").map((e) => e._text);
+
+test("a 0.10 zone: no Skill or Senses anywhere, and an add sends neither", async () => {
+  const fetch = fakeSite({ link: "0.10" });
+  const body = await openArena(fetch);
+  assert.deepEqual(headOf(body), ["Name", "Ship", "Does", "Team", "Priority", "State", "Added by", ""]);
+  const add = sectionNamed(body, "Add a bot");
+  assert.equal(inputByLabel(add, "Skill").parent.hidden, true);
+  assert.equal(inputByLabel(add, "Senses").parent.hidden, true);
+  assert.doesNotMatch(body.querySelector(".bt-room").textContent, /skill|senses/i);
+  await inputByLabel(add, "Name").type_("Rook");
+  await add.querySelector("form").fire("submit");
+  await settle();
+  const c = sent(fetch, "set_bots").at(-1).changes[0];
+  assert.ok(!("skill" in c) && !("senses" in c));
+  assert.ok(fetch.arena.bots.some((b) => b.name === "Rook"), "the zone took it");
+});
+
+test("a 0.11 zone: Skill in the form and on each row, sent as skill; no Senses", async () => {
+  const fetch = fakeSite({ link: "0.11", bots: [{ ...BOTS()[0], skill: "expert" }, BOTS()[1]] });
+  const body = await openArena(fetch);
+  assert.deepEqual(headOf(body), ["Name", "Ship", "Does", "Skill", "Team", "Priority", "State", "Added by", ""]);
+  assert.match(body.querySelector(".bt-room").textContent, /Default skill Normal, highest Hard\./);
+  const rowSel = (name) => body.all().find((e) => e.tagName === "SELECT" && e.dataset.skill === name);
+  assert.equal(rowSel("Kestrel").value, "expert");
+  assert.equal(rowSel("Heron").value, "default", "a bot on the arena's default");
+  assert.match(rowSel("Heron").textContent, /Expert \(this arena's highest is Hard\)/);
+  const add = sectionNamed(body, "Add a bot");
+  assert.equal(inputByLabel(add, "Skill").parent.hidden, false);
+  assert.equal(inputByLabel(add, "Senses").parent.hidden, true);
+  assert.equal(inputByLabel(add, "Skill").value, "default");
+  await inputByLabel(add, "Name").type_("Rook");
+  inputByLabel(add, "Skill").value = "easy";
+  await add.querySelector("form").fire("submit");
+  await settle();
+  assert.equal(sent(fetch, "set_bots").at(-1).changes[0].skill, "easy");
+  assert.ok(!("senses" in sent(fetch, "set_bots").at(-1).changes[0]));
+  // a row's skill back to the arena's default: one set, team and priority as they were
+  const k = rowSel("Kestrel");
+  k.value = "default";
+  await k.fire("change");
+  await settle();
+  assert.deepEqual(sent(fetch, "set_bots").at(-1).changes, [{ do: "set", bot: "Kestrel", team: 0, priority: 7, skill: "default" }]);
+  assert.equal(fetch.arena.bots.find((b) => b.name === "Kestrel").skill, undefined);
+  assert.equal(rowSel("Kestrel").value, "default");
+});
+
+test("a 0.12 zone: Senses too, Machine only when the arena allows it; a refused change puts the select back", async () => {
+  const fetch = fakeSite({ link: "0.12" });
+  const body = await openArena(fetch);
+  assert.deepEqual(headOf(body), ["Name", "Ship", "Does", "Skill", "Senses", "Team", "Priority", "State", "Added by", ""]);
+  assert.match(body.querySelector(".bt-room").textContent, /Default senses Human; machine senses allowed\./);
+  const add = sectionNamed(body, "Add a bot");
+  assert.deepEqual(inputByLabel(add, "Senses").children.map((o) => o.value), ["default", "human", "machine"]);
+  await inputByLabel(add, "Name").type_("Bishop");
+  inputByLabel(add, "Skill").value = "hard";
+  inputByLabel(add, "Senses").value = "machine";
+  await add.querySelector("form").fire("submit");
+  await settle();
+  const c = sent(fetch, "set_bots").at(-1).changes[0];
+  assert.equal(c.skill, "hard");
+  assert.equal(c.senses, "machine");
+  const sel = body.all().find((e) => e.tagName === "SELECT" && e.dataset.senses === "Bishop");
+  assert.equal(sel.value, "machine");
+  fetch.refuse.set_bots = ["forbidden"];
+  sel.value = "human";
+  await sel.fire("change");
+  await settle();
+  assert.deepEqual(sent(fetch, "set_bots").at(-1).changes, [{ do: "set", bot: "Bishop", team: 0, priority: 5, senses: "human" }]);
+  assert.equal(sel.value, "machine", "the zone said no: the row shows what the bot has");
+  assert.match(msgOf(sectionNamed(body, "Bots")).textContent, /doesn't let you manage bots here/);
 });
