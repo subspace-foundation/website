@@ -8,6 +8,9 @@
 // Autotile.register(layout) adds one, and the editor lists them. A layout may leave roles out:
 // each role falls back to a plainer one (inner corner -> fill -> cross, edge -> tee, block corner ->
 // line corner, anything -> fallback tile).
+// A layout from a version 2 file (docs/tile-layout.md) also has `pieces`: canonical neighbour mask ->
+// tile (or variants). Those are used first, so each of the 47 kinds of wall cell gets its own piece;
+// a mask a set lacks falls back to the roles.
 // Works in the browser (window.Autotile) and in Node (for tests).
 // The tile layout file format.
 const LAYOUT_FORMATS = ["subspace-tile-layout"];
@@ -111,6 +114,15 @@ export const Autotile = (() => {
     return (h ^ (h >>> 13)) >>> 0;
   };
 
+  /** The mask with the diagonals that can't matter dropped: a diagonal counts only when both sides
+      beside it are wall too. 47 masks are left (the keys of a version 2 layout's pieces). */
+  function canon(mask) {
+    let m = mask & 15;
+    for (const [d, a, b] of [[B.ne, B.n, B.e], [B.se, B.s, B.e], [B.sw, B.s, B.w], [B.nw, B.n, B.w]])
+      if (mask & d && mask & a && mask & b) m |= d;
+    return m;
+  }
+
   /** The tile for a role in a layout at (x, y), following fallbacks. */
   function resolve(layout, role, x = 0, y = 0) {
     for (const r of fallbacks(role)) {
@@ -157,6 +169,14 @@ export const Autotile = (() => {
     return maskAt(grid, x + dx, y + dy) === 255 ? "calm-" + side : role;
   }
 
+  /** The tile layout gives the wall at (x, y): by its canonical mask when the layout has pieces for
+      it (version 2), else by its role. */
+  function pieceAt(layout, grid, x, y) {
+    const v = layout.pieces && layout.pieces[canon(maskAt(grid, x, y))];
+    if (Array.isArray(v) ? v.length : v !== undefined && v !== null) return Array.isArray(v) ? v[cellHash(x, y) % v.length] : v;
+    return resolve(layout, roleAt(grid, x, y), x, y);
+  }
+
   /**
    * Retile the plain walls of grid (1024x1024) inside [x0, x1] x [y0, y1] (inclusive; default the
    * whole map) with layout. Neighbours outside the area still count. Returns the changes as
@@ -169,7 +189,7 @@ export const Autotile = (() => {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = y * N + x, t = grid[i];
       if (!isPlainWall(t)) continue;
-      const next = resolve(layout, roleAt(grid, x, y), x, y);
+      const next = pieceAt(layout, grid, x, y);
       if (next !== t) changes.push([i, t, next]);
     }
     for (const [i, , t] of changes) grid[i] = t;
@@ -198,7 +218,7 @@ export const Autotile = (() => {
     const changes = [];
     for (const [i, l] of todo) {
       const x = i % N, y = (i - x) / N, t = grid[i];
-      const next = resolve(l, roleAt(grid, x, y), x, y);
+      const next = pieceAt(l, grid, x, y);
       if (next !== t) changes.push([i, t, next]);
     }
     for (const [i, , t] of changes) grid[i] = t;
@@ -212,7 +232,7 @@ export const Autotile = (() => {
     if (!owners) {
       owners = new Map();
       const all = [...layouts.values()].sort((a, b) => (a === STAND_IN) - (b === STAND_IN));
-      for (const l of all) for (const v of Object.values(l.roles).flat()) if (!owners.has(v)) owners.set(v, l);
+      for (const l of all) for (const v of [...Object.values(l.pieces || {}), ...Object.values(l.roles)].flat()) if (!owners.has(v)) owners.set(v, l);
     }
     return owners.get(t) || null;
   }
@@ -229,9 +249,9 @@ export const Autotile = (() => {
   }
 
   // ---- layouts -----------------------------------------------------------------------------------
-  // STAND-IN until the standard tileset layout (from the tile-editor work) lands: every role on its
-  // own tile, in rows of the 19-wide tileset, so the role preview tileset can show each one. Delete
-  // it once a real layout is registered.
+  // A role preview: every role on its own tile, in rows of the 19-wide tileset, so previewTileset can
+  // show each one. Not registered: the editor uses real layouts (version 2, from the tileset's own
+  // layout file); tests register it to see roles by tile.
   const STAND_IN = {
     id: "standin",
     name: "Role preview (stand-in)",
@@ -249,6 +269,7 @@ export const Autotile = (() => {
   function fromSpec(spec) {
     const errors = [];
     if (!spec || !LAYOUT_FORMATS.includes(spec.format)) return { layouts: [], errors: ['not a "subspace-tile-layout" file'] };
+    if (spec.version === 2) return fromSpecV2(spec);
     const norm = (o) => "NESW".split("").filter((e) => String(o || "").toUpperCase().includes(e)).join("");
     const nameByOpen = new Map();
     for (const [name, r] of Object.entries(spec.roles || {})) if (r && typeof r.open === "string") nameByOpen.set(norm(r.open), name);
@@ -306,6 +327,41 @@ export const Autotile = (() => {
     return { layouts: out, errors };
   }
 
+  /**
+   * Version 2 (docs/tile-layout.md): one layout per set. Its `pieces` are kept as they are (canonical
+   * mask -> tile or variants); its `roles` are read from them (the plainest mask of each role), for
+   * the fallbacks and the role preview. Returns { layouts, errors }.
+   */
+  function fromSpecV2(spec) {
+    const errors = [], out = [], seen = new Map();
+    const ok = (t) => Number.isInteger(t) && t >= 1 && t <= 161;
+    const base = spec.name ? String(spec.name).replace(/\s*\(.*\)$/, "") + ": " : "";
+    (Array.isArray(spec.sets) ? spec.sets : []).forEach((set, si) => {
+      const id = set && typeof set.id === "string" && set.id ? set.id : `set-${si + 1}`;
+      if (!set || !set.pieces || typeof set.pieces !== "object") { errors.push(`set ${id}: no pieces`); return; }
+      const pieces = {}, bad = [];
+      for (const [key, v] of Object.entries(set.pieces)) {
+        const m = Number(key), tiles = Array.isArray(v) ? v : [v];
+        if (!/^\d+$/.test(key) || m > 255 || canon(m) !== m) { bad.push(`${key} is not a canonical mask`); continue; }
+        if (!tiles.length || !tiles.every(ok)) { bad.push(`mask ${key}: not wall tiles (1-161)`); continue; }
+        const clash = tiles.find((t) => seen.has(t) && seen.get(t) !== si);
+        if (clash !== undefined) { bad.push(`tile ${clash} is also in another set`); continue; }
+        tiles.forEach((t) => seen.set(t, si));
+        pieces[m] = Array.isArray(v) ? [...v] : v;
+      }
+      if (bad.length) { errors.push(`set ${id}: ${bad.join("; ")}`); return; }
+      const masks = Object.keys(pieces).map(Number).sort((a, b) => a - b);
+      if (!masks.length) { errors.push(`set ${id}: no pieces`); return; }
+      const roles = {};
+      for (const m of masks) { const r = roleOf(m); if (!(r in roles)) roles[r] = pieces[m]; }
+      const plain = (v) => (Array.isArray(v) ? v[0] : v);
+      out.push({ id, name: `${base}${set.name || id}`, roles, pieces, spec: true, version: 2,
+        fallback: [plain(pieces[0]), plain(pieces[255]), plain(pieces[masks[0]])].find(Number.isInteger) });
+    });
+    if (!out.length && !errors.length) errors.push("no sets");
+    return { layouts: out, errors };
+  }
+
   const layouts = new Map();
   function register(layout) {
     const errs = check(layout);
@@ -314,7 +370,8 @@ export const Autotile = (() => {
     owners = null;
     return layout;
   }
-  register(STAND_IN);
+  /** Forget every registered layout (the editor's tileset changed: its tile numbers mean other pieces). */
+  function clear() { layouts.clear(); owners = null; }
 
   /**
    * A tileset canvas (304x160, the 19x10 grid of 16px tiles) that draws each of a layout's tiles as
@@ -369,7 +426,7 @@ export const Autotile = (() => {
   }
 
   return {
-    B, ROLES, STAND_IN, layouts, register, check, fromSpec, roleOf, roleSides, fallbacks, resolve,
-    maskAt, roleAt, tidy, tidyCells, owner, isPlainWall, previewTileset,
+    B, ROLES, STAND_IN, layouts, register, clear, check, fromSpec, roleOf, roleSides, fallbacks, resolve,
+    canon, maskAt, roleAt, pieceAt, tidy, tidyCells, owner, isPlainWall, previewTileset,
   };
 })();
