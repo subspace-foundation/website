@@ -766,3 +766,99 @@ test("without an account session there's no Share either", async () => {
   await press(part, "Review");
   assert.equal(part.button("Share to the Foundry"), null);
 });
+
+/* ------------------------------------------------------------ the HUD step (website#166) */
+
+const LAYOUTS = [
+  { id: "classic", name: "Classic", description: "A panel at the top.", preview: "/static/shots/layouts/foundation.ctf/classic.jpg", thumb: "/static/shots/layouts/foundation.ctf/classic-thumb.jpg" },
+  { id: "minimal", name: "Minimal", description: "One small line." },
+  { id: "big-score", name: "Big score", description: "The captures large." },
+];
+/** Capture the flag with HUD layouts its owners may pick (`choices`: which; omitted, all). */
+const CTF_HUD = (choices) => ({
+  ...CTF,
+  pack_settings: { layout: { type: "choice", from: "layouts", choices: LAYOUTS } },
+  owner: { settings: { ...CTF.owner.settings, layout: choices ? { choices } : {} } },
+});
+const radio = (part, name) => {
+  const l = part.all().find((e) => e.tagName === "LABEL" && e.className.includes("hl-card") && e.all().some((c) => c._text === name));
+  return l && l.all().find((e) => e.tagName === "INPUT");
+};
+const pickLayout = (part, name) => {
+  const r = radio(part, name);
+  for (const e of part.all()) if (e.tagName === "INPUT" && e.name === r.name) e.checked = false;
+  r.checked = true;
+};
+
+test("the HUD step: there when the owner may pick from two layouts or more, before the Map step", () => {
+  const f = ownerFields(CTF_HUD(), "0.2.0").fields;
+  assert.deepEqual(stepNames(modeSteps(f, CTF_HUD())), ["Mode", "Teams", "Rules", "HUD", "Map", "Review"]);
+  const hud = modeSteps(f, CTF_HUD()).find((s) => s.id === "hud");
+  assert.equal(hud.question, "How does it look on screen?");
+  assert.deepEqual(hud.hud.layouts.map((l) => l.id), ["classic", "minimal", "big-score"]);
+  assert.ok(!modeSteps(f, CTF_HUD()).some((s) => s.id !== "hud" && s.fields.some((x) => x.key === "layout")), "the layout is in no other step");
+  const one = ownerFields(CTF_HUD(["minimal"]), "0.2.0").fields;
+  assert.ok(!stepNames(modeSteps(one, CTF_HUD(["minimal"]))).includes("HUD"), "one layout: nothing to pick");
+  assert.ok(!stepNames(modeSteps(ownerFields(CTF, "0.2.0").fields, CTF)).includes("HUD"), "no layouts: no step");
+});
+
+test("Capture the flag with layouts: the HUD step's cards, the pick in the review, and installed with it", async () => {
+  const fetch = fakeSite({ catalogue: [CTF_HUD(), DUEL] });
+  const { part } = await openFeatures(fetch);
+  await press(part, "Yes");
+  await card(part, "Capture the flag").click();
+  await settle();
+  assert.match(words(part), /1Mode2Teams3Rules4HUD5Map6Review/);
+  await press(part, "Next: Rules");
+  await press(part, "Next: HUD");
+  assert.match(words(part), /How does it look on screen\?/);
+  assert.equal(radio(part, "Classic").checked, true, "the pack's default, picked to start");
+  assert.match(words(part), /ClassicA panel at the top\.Default/);
+  const img = part.all().find((e) => e.tagName === "IMG" && (e.src || e.getAttribute("src")) === LAYOUTS[0].preview);
+  assert.ok(img, "the Hub's still of the layout");
+  pickLayout(part, "Big score");
+  await press(part, "Next: Map");
+  await clickAt(mapCanvas(part), 102, 101);
+  await field(part, "Base of the second team").type_("rect:640,780,700,820");
+  await press(part, "Back");
+  assert.equal(radio(part, "Big score").checked, true, "Back keeps the pick");
+  await press(part, "Next: Map");
+  await press(part, "Next: Review");
+  assert.match(words(part), /Big score/);
+  await press(part, "Install Capture the flag in duel-pit");
+  assert.equal(sent(fetch, "install_arena_feature")[0].settings.layout, "big-score");
+});
+
+test("the default layout kept is not sent: the arena follows the pack's default", async () => {
+  const fetch = fakeSite({ catalogue: [CTF_HUD(), DUEL] });
+  const { part } = await openFeatures(fetch);
+  await press(part, "No");
+  await card(part, "Capture the flag").click();
+  await settle();
+  assert.match(words(part), /How does it look on screen\?/, "on one page too");
+  await clickAt(mapCanvas(part), 102, 101);
+  await field(part, "Base of the second team").type_("rect:640,780,700,820");
+  await press(part, "Review");
+  await press(part, "Install Capture the flag in duel-pit");
+  assert.ok(!("layout" in sent(fetch, "install_arena_feature")[0].settings));
+});
+
+test("a saved mode's layout this version lacks: left at the default, and the review says so", async () => {
+  const fields = ownerFields(CTF_HUD(["classic", "minimal"]), "0.2.0").fields;
+  const got = fillFrom({ settings: { layout: "big-score", NameA: "Lava" } }, fields);
+  assert.deepEqual(got.now, { NameA: "Lava" });
+  assert.deepEqual(got.unoffered, [{ key: "layout", label: got.unoffered[0].label, value: "big-score" }]);
+  assert.deepEqual(fillFrom({ settings: { layout: "minimal" } }, fields).now, { layout: "minimal" });
+
+  const saved = { Ab0: { format: "foundation.mode/1", name: "Lava flags", made_by: "Nova", feature: { id: "foundation.ctf", version: "0.2.0" }, settings: { layout: "big-score" } } };
+  const fetch = fakeSite({ catalogue: [CTF_HUD(["classic", "minimal"]), DUEL], saved });
+  const { part } = await openSaved(fetch, "Ab0", "foundation.ctf");
+  await press(part, "Next: Rules");
+  await press(part, "Next: HUD");
+  assert.equal(radio(part, "Classic").checked, true);
+  await press(part, "Next: Map");
+  await clickAt(mapCanvas(part), 102, 101);
+  await field(part, "Base of the second team").type_("rect:640,780,700,820");
+  await press(part, "Next: Review");
+  assert.match(words(part), /The big-score HUD layout isn't in Capture the flag 0\.2\.0, so duel-pit uses the default, Classic\./);
+});

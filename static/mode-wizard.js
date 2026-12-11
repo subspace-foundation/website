@@ -29,6 +29,7 @@ import { defaultText } from "./zone-features.js";
 import { pathWalls, parseRect, rectWords, stagedNames, stagedWords, stopsWords, lastPointOf } from "./map-place.js";
 import { valueWords, placedValues, placedWords, needsPlacing, installArgs } from "./zone-owner-features.js";
 import { MODE_FORMAT, LIMITS, modeProblem, armoryMessage } from "./armory-api.js";
+import { isLayoutField, layoutOptions, layoutForm, layoutName } from "./layout-picker.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -60,14 +61,20 @@ const QUESTIONS = {
   time: "How long does each part take?",
   scoring: "What scores?",
   map: "Where on the map?",
+  hud: "How does it look on screen?",
 };
 
 /** The steps for a mode's owner fields: one per group, in the order the module first uses each,
-    then the Map step: { id, title, question, fields, map }. The Map step has the map-bound fields
+    then the HUD step, then the Map step: { id, title, question, fields, map, hud }. The HUD step
+    (website#166) has the layout, picked from cards, and is there when `entry`'s pack offers the
+    owner two or more layouts (`hud` is then layoutOptions'). The Map step has the map-bound fields
     and the rest of the module's "Map" group, and is there only when some field is map-bound. A
     field with no group is in "Settings". Advanced fields come last in their step. */
-export function modeSteps(fields) {
-  const list = Array.isArray(fields) ? fields : [];
+export function modeSteps(fields, entry = null) {
+  const all = Array.isArray(fields) ? fields : [];
+  const layoutField = entry ? all.find((f) => isLayoutField(f)) : null;
+  const hud = layoutField ? layoutOptions(entry, entry.version, layoutField) : null;
+  const list = hud ? all.filter((f) => f !== layoutField) : all;
   const hasMap = list.some((f) => f && f.map);
   const groups = new Map();
   const mapStep = { id: "map", title: "Map", question: QUESTIONS.map, fields: [], map: true };
@@ -81,6 +88,7 @@ export function modeSteps(fields) {
   }
   const later = (s) => ({ ...s, fields: [...s.fields.filter((f) => !f.advanced), ...s.fields.filter((f) => f.advanced)] });
   const steps = [...groups.values()].map(later);
+  if (hud) steps.push({ id: "hud", title: "HUD", question: QUESTIONS.hud, fields: [layoutField], map: false, hud });
   if (hasMap) steps.push(later(mapStep));
   return steps;
 }
@@ -277,15 +285,20 @@ export function modeToSave(entry, fields, typed, { name, madeBy, mapSha = "" }) 
 
 /** How a saved mode fills the wizard for `fields` (the arena's version of the feature): { now }
     the form texts, `dropped` the settings this version has no field for (their keys), `again` the
-    labels of values placed on another map, asked for again. A placed value is used only when the
-    mode was placed on this map (`mapSha`). */
+    labels of values placed on another map, asked for again, `unoffered` the choices this version
+    doesn't offer ({ key, label, value }: such as a HUD layout it lacks), left at the default. A
+    placed value is used only when the mode was placed on this map (`mapSha`). */
 export function fillFrom(mode, fields, { mapSha = "" } = {}) {
   const byKey = new Map(fields.map((f) => [f.key.toLowerCase(), f]));
-  const now = {}, dropped = [], again = [];
+  const now = {}, dropped = [], again = [], unoffered = [];
   const use = (k, v) => {
     const f = byKey.get(String(k).toLowerCase());
     const t = f ? modeText(f, v) : "";
     if (!f || t === "") { dropped.push(k); return; }
+    if (f.type === "choice" && Array.isArray(f.choices) && !f.choices.some((c) => String(c).toLowerCase() === t.toLowerCase())) {
+      unoffered.push({ key: f.key, label: f.label || f.key, value: t });
+      return;
+    }
     now[f.key] = t;
   };
   for (const [k, v] of Object.entries(mode.settings || {})) use(k, v);
@@ -298,7 +311,7 @@ export function fillFrom(mode, fields, { mapSha = "" } = {}) {
       if (f) again.push(f.label || f.key); else dropped.push(k);
     }
   }
-  return { now, dropped, again };
+  return { now, dropped, again, unoffered };
 }
 
 /** Shows the wizard in `box` (the Features part's Add). `ctx`:
@@ -402,7 +415,7 @@ export function showModeWizard(box, ctx) {
   /** The steps of the picked mode, or none before one is picked. */
   const steps = () => {
     const of = state.entry ? ctx.fieldsOf(state.entry) : null;
-    return of ? modeSteps(of.fields) : [];
+    return of ? modeSteps(of.fields, state.entry) : [];
   };
   const elsewhere = () => {
     const of = state.entry ? ctx.fieldsOf(state.entry) : null;
@@ -413,7 +426,10 @@ export function showModeWizard(box, ctx) {
   function formOf(i, s) {
     if (!state.forms[i]) {
       const idp = `mw-${state.entry.id.replace(/[^a-z0-9]+/gi, "-")}-${s.id}`;
-      state.forms[i] = ctx.fieldsForm(s.fields, fromHere() ? fromHere().now : {}, idp, { required: true });
+      const now = fromHere() ? fromHere().now : {};
+      state.forms[i] = s.hud
+        ? layoutForm(el, s.hud, now, state.entry.name || state.entry.id)
+        : ctx.fieldsForm(s.fields, now, idp, { required: true });
     }
     return state.forms[i];
   }
@@ -669,6 +685,12 @@ export function showModeWizard(box, ctx) {
     const name = state.entry.name || state.entry.id;
     if (from.version !== state.entry.version) sec.append(el("p", "hint mw-note", `${from.name} was saved for ${name} ${from.version}; ${arena} gets ${state.entry.version}.`));
     if (from.dropped.length) sec.append(el("p", "hint mw-note", `Not used from ${from.name}: ${from.dropped.join(", ")}. This version of ${name} has no such settings for owners.`));
+    for (const u of from.unoffered || []) {
+      const hud = steps().find((s) => s.hud && s.hud.key === u.key);
+      sec.append(el("p", "hint mw-note", hud
+        ? `The ${u.value} HUD layout isn't in ${name} ${state.entry.version}, so ${arena} uses the default, ${layoutName(hud.hud, hud.hud.defaultId)}.`
+        : `${u.label}: ${u.value} isn't a choice in ${name} ${state.entry.version}, so ${arena} uses the default.`));
+    }
     if (from.again.length) sec.append(el("p", "hint mw-note", `${from.name} was placed on another map, so ${from.again.join(", ")} were placed again here.`));
   }
 
