@@ -1,5 +1,5 @@
 id = "foundation.escort"
-version = "0.3.0"
+version = "0.4.0"
 name = "Escort"
 summary = "Attackers escort a beacon along a route through checkpoints; defenders hold it off until time runs out."
 license = "GPL-2.0-or-later"
@@ -14,9 +14,16 @@ server_api = ">=0.8, <1"
 store = "none"
 scope = ["arena"]
 
+# The HUD's layout (feature-bundle 0.5.0): one of the Escort HUD pack's [[layout]] ids (classic,
+# minimal, big-progress), which the zone stores in the pack's settings as "feature.layout". Unset,
+# it is classic.
+[pack_settings.layout]
+type = "choice"
+from = "layouts"
+
 # An arena's owner may add Escort to their own arena and draw it on the arena's map: the route, its
-# checkpoints and each side's spawns (stages of regions or rectangles), and set the round's timing
-# within these limits. Everything else keeps what the zone gives it.
+# checkpoints and each side's spawns (stages of regions or rectangles), set the round's timing
+# within these limits, and pick the HUD's layout. Everything else keeps what the zone gives it.
 [owner.settings]
 Route = {}
 Checkpoints = {}
@@ -24,3 +31,5 @@ AttackerSpawns = {}
 DefenderSpawns = {}
 SetupSecs = { max = 120 }
 RoundSecs = { min = 60, max = 1800 }
+# The HUD's layout: any of the pack's layouts.
+layout = {}

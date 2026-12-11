@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.0
+
+- The HUD's layout: the Hold Base HUD 1.1.1 (oss-client#357 and #362) offers classic, minimal and
+  big-score, and the zone, or an arena's owner, picks one; unset, it is classic. The module is
+  0.2.0, unchanged but for its version (oss-server#255).
+
 ## 0.1.0
 
 - First release in the catalogue: the Hold the base module (lua-server-api 0.8, owner regions with 0.9)

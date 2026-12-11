@@ -1,7 +1,7 @@
 """Four bundles the maintainer signed (website#179): Escort 0.3.0, Time Trial 1.0.0, Capture the flag
 0.2.1 and Name Effects 1.2.0, a pack-only bundle. Each signature is in features/ and by a catalogue
-key; the three with entries are [[features]] now, the older signed versions stay listed, and nothing
-waits as a candidate. The build checks each signature against its bundle (CI builds with oss-pack).
+key; the three with entries are [[features]] now, the older signed versions stay listed, and the only
+candidates are the newer versions after them (Escort 0.4.0 and Hold the base 0.2.0, website#167). The build checks each signature against its bundle (CI builds with oss-pack).
 """
 
 import sys
@@ -30,11 +30,11 @@ class SignedFour(unittest.TestCase):
             self.assertIn(lines[1].removeprefix("key "), keys, b)
             self.assertTrue(lines[2].startswith("sig "), b)
 
-    def test_the_three_with_entries_are_features_and_no_candidates_are_left(self):
+    def test_the_three_with_entries_are_features_and_only_newer_versions_are_candidates(self):
         c = conf()
-        self.assertEqual(c.get("feature_candidates", []), [])
+        self.assertEqual([e["name"] for e in c.get("feature_candidates", [])], ["Escort 0.4.0", "Hold the base 0.2.0"])
         by_name = {e["name"]: e for e in c["features"]}
-        for name, folder in (("Escort 0.3.0", "features/escort"), ("Capture the flag 0.2.1", "features/ctf"),
+        for name, folder in (("Escort 0.3.0", "features/escort-0.3.0"), ("Capture the flag 0.2.1", "features/ctf"),
                              ("Time Trial", "features/time-trial")):
             build.check_feature_entry(by_name[name])
             self.assertEqual(by_name[name]["folder"], folder)
