@@ -132,7 +132,7 @@ class FeatureBundles(unittest.TestCase):
         # What the site serves passes the zone's own check against the key.
         self.oss("feature", "check", self.bundle(out), "--sig", out / "features/files/example.tag-run-0.3.0.feature.sig",
                  "--trust", self.public)
-        self.assertIn("Keeps its own saved data", (out / "features/example.tag-run/index.html").read_text())
+        self.assertIn("Keeps its own saved data", (out / "bundles/example.tag-run/index.html").read_text())
 
     def test_owner_and_the_pack_s_layouts_reach_features_json(self):
         man = self.src / "packs" / "tag-hud" / "manifest.toml"

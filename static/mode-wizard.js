@@ -825,7 +825,7 @@ export function showModeWizard(box, ctx) {
       const away = elsewhere();
       if (away.length) sec.append(el("p", "hint", `Set on the zone, not here: ${away.join(", ")}.`));
       fromNotes(sec);
-      sec.append(el("p", "hint", "You can change these settings later from the arena's feature list."));
+      sec.append(el("p", "hint", "You can change these settings later from the arena's bundle list."));
       const go = button(`Install ${state.entry.name || state.entry.id} in ${arena}`, "btn btn-primary");
       acts.append(back, go);
       sec.append(acts);

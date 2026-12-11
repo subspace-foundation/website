@@ -147,9 +147,11 @@ export async function showOwnerEditors(name, box, ctx) {
     b.type = "button";
     return b;
   };
-  const part = (title) => {
+  // `key`: the part's name in the page (data-part), when its title says it differently: the Bundles
+  // part keeps the key "features", which links and openOwnerPart use.
+  const part = (title, key = "") => {
     const s = el("div", "ow-part");
-    s.dataset.part = String(title).toLowerCase();
+    s.dataset.part = key || String(title).toLowerCase();
     const h = el("h4", "h3", title);
     h.id = id("ow-h");
     s.setAttribute("role", "group");
@@ -432,7 +434,7 @@ export async function showOwnerEditors(name, box, ctx) {
 export function openOwnerPart(box, { edit = "", add = "", mode = "" } = {}) {
   if (!edit && !add) return "";
   const sec = box.querySelector("[data-part=features]");
-  if (!sec) return "This zone doesn't let arena owners add features from the site.";
+  if (!sec) return "This zone doesn't let arena owners add bundles from the site.";
   const h = sec.querySelector("h4");
   if (h) { h.tabIndex = -1; h.focus?.(); }
   sec.scrollIntoView?.({ block: "start" });
@@ -441,10 +443,10 @@ export function openOwnerPart(box, { edit = "", add = "", mode = "" } = {}) {
   // itself when the arena can't take it.
   const wizard = sec.querySelector(".of-add")?.wizard;
   if (mode && wizard) { wizard.fromArmory(mode); return ""; }
-  if (mode) return "Your saved mode can't be added here now: the zone may not list its feature for owners, or the arena may have as many features as it allows.";
+  if (mode) return "Your saved mode can't be added here now: the zone may not list its bundle for owners, or the arena may have as many bundles as it allows.";
   const pick = sec.querySelector(".of-add")?.querySelector("select");
   const ok = pick && Array.from(pick.children).some((o) => o.value === add);
-  if (!ok) return `${add} can't be added here now. It may be in the arena already, the zone may not list it for owners, or the arena may have as many features as it allows.`;
+  if (!ok) return `${add} can't be added here now. It may be in the arena already, the zone may not list it for owners, or the arena may have as many bundles as it allows.`;
   pick.value = add;
   pick.dispatchEvent(new Event("change"));
   return "";
