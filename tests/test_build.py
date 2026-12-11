@@ -614,38 +614,36 @@ class Build(unittest.TestCase):
         self.assertEqual(at, sorted(at), "in the order the maintainer asked for")
         self.assertIn('<a class="home-h-link" href="/create/">Creator suite</a> for anything for your arena or zone</h2>', home)
         self.assertIn("Update everything right from your browser.", home)
-        # the packs (website#163): the flames, Voice Menu, then Kill Streak, each with its note; the
-        # sound key on Voice Menu only
+        # the packs: Voice Menu, then Kill Streak, as #137 had them, then Name Effects (website#176),
+        # each with its note; the sound key on Voice Menu only; nothing cycles
         step = home.split('id="home-packs"', 1)[1].split("</section>", 1)[0]
-        shows = re.split(r'<li class="hs" id="hs-\d" data-name="[^"]*">', step)[1:]
+        shows = step.split('<li class="hs">')[1:]
         self.assertEqual([re.findall(r'href="/packs/([^/]+)/"', x) for x in shows],
-                         [["foundation.name-fx"], ["foundation.voice-menu"], ["example.kill-streak"]])
-        self.assertEqual(re.findall(r'<li class="hs" id="(hs-\d)" data-name="([^"]*)">', step),
-                         [("hs-1", "Name Effects"), ("hs-2", "Voice Menu"), ("hs-3", "Kill Streak")])
-        self.assertIn("<h3 class=\"h3\">Set a name on fire</h3>", shows[0])
-        clip = re.search(r"<video [^>]*>.*?</video>", shows[0]).group(0)
+                         [["foundation.voice-menu"], ["example.kill-streak"], ["foundation.name-fx"]])
+        self.assertIn('data-demo="voicemenu"', shows[0])
+        self.assertIn('class="sound-key hc-sound" aria-pressed="false"', shows[0])
+        self.assertEqual(step.count("sound-key"), 1, "only Voice Menu has the sound key")
+        self.assertIn('data-demo="killstreak"', shows[1])
+        self.assertIn("a small bundle of sounds, art and scripts", shows[0], "the notes say what packs are")
+        self.assertIn("pinned by its hash", shows[1])
+        self.assertIn('<h3 class="h3">Make a name stand out</h3>', shows[2])
+        for effect in ("Flames", "frost", "lightning", "smoke", "sparkles", "orbit"):
+            self.assertIn(effect, shows[2])
+        clip = re.search(r"<video [^>]*>.*?</video>", shows[2]).group(0)
         self.assertIn('class="hs-clip"', clip)
         self.assertEqual(re.findall(r'<source src="([^"]+)" type="([^"]+)">', clip),
                          [("/static/shots/name-fx.webm", "video/webm"), ("/static/shots/name-fx.mp4", "video/mp4")])
         self.assertIn('width="640" height="360"', clip, "the game's own size")
         self.assertIn("muted", clip)
-        self.assertNotIn("autoplay", clip, "the script starts it, and never under reduced motion")
-        self.assertIn('data-demo="voicemenu"', shows[1])
-        self.assertIn('class="sound-key hc-sound" aria-pressed="false"', shows[1])
-        self.assertEqual(step.count("sound-key"), 1, "only Voice Menu has the sound key")
-        self.assertIn('data-demo="killstreak"', shows[2])
-        self.assertIn("a small bundle of sounds, art and scripts", shows[0], "the notes say what packs are")
-        self.assertIn("the new version the next time they join", shows[1])
-        self.assertIn("pinned by its hash", shows[2])
+        self.assertNotIn("autoplay", clip, "home-clip.js starts it, and never under reduced motion")
+        self.assertNotIn("controls", clip.split(">", 1)[0], "the script adds them under reduced motion")
         self.assertNotIn("zz.apple", step)
         self.assertNotIn("foundation.fireworks", step)
         self.assertIn('href="/packs/">All 6 packs', step)  # with the fixture's test.hello
-        # one at a time: the cycle's controls are in the page but hidden until its script runs, so a
-        # page without scripts lists the three; one dot per example
-        self.assertIn('<div class="hs-cycle" data-cycle>', step)
-        self.assertIn('<div class="hs-controls" hidden>', step)
-        self.assertEqual(step.count('class="hs-dot"'), 3)
-        self.assertIn('<script type="module" src="/static/home-cycle.js"></script>', home)
+        # nothing cycles between packs: no cycle, no controls, no script for one
+        for gone in ("data-cycle", "hs-controls", "hs-dot", "hs-pause", "home-cycle.js"):
+            self.assertNotIn(gone, home)
+        self.assertIn('<script type="module" src="/static/home-clip.js"></script>', home)
         # no features published in this build: that step is left out, not shown empty
         self.assertNotIn('id="home-features"', home)
 
@@ -759,7 +757,7 @@ class Build(unittest.TestCase):
                 + (["/static/download.js"] if page.parent.name == "download" else []) \
                 + (["/static/map/page.js"] if page.parent.name == "map" else []) \
                 + (["/static/create/start.js"] if page.parent.relative_to(self.out).as_posix() == "create/2" else []) \
-                + (["/static/home-cycle.js"] if page == self.out / "index.html" else [])
+                + (["/static/home-clip.js"] if page == self.out / "index.html" else [])
             self.assertEqual(srcs, want, page.name)
 
     def test_pack_creator_2_is_built_but_not_linked(self):
