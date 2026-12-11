@@ -85,5 +85,24 @@ class CreatorTones(unittest.TestCase):
                 self.assertEqual(len(w.readframes(w.getnframes())), w.getnframes(), name)
 
 
+class CreateToolStrip(unittest.TestCase):
+    """website#253: /create/'s strip links every creator tool the home page shows, in order; Pack
+    creator 2 (/create/2/) stays unlinked while it is built."""
+
+    def test_the_strip_links_every_tool_in_order(self):
+        import re
+        html = (ROOT / "templates/create.html").read_text("utf-8")
+        strip = html[html.index('aria-label="Creator tools"'):]
+        strip = strip[:strip.index("</nav>")]
+        self.assertEqual(re.findall(r'<a href="([^"]+)"><b>([^<]+)</b></a>', strip), [
+            ("#build-arena", "Build an arena"), ("/my-arenas/", "Game mode"), ("/create/map/", "Map editor"),
+            ("/create/tiles/", "Tileset"), ("/create/lab/", "Ship Lab"), ("#pack", "Pack creator"),
+            ("/armory/", "Armory and Foundry")])
+
+    def test_pack_creator_2_stays_unlinked(self):
+        html = (ROOT / "templates/create.html").read_text("utf-8")
+        self.assertNotIn("/create/2/", html)
+
+
 if __name__ == "__main__":
     unittest.main()

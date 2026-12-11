@@ -291,7 +291,10 @@ class ArmoryPageTest(unittest.TestCase):
         home = (self.out / "index.html").read_text("utf-8")
         nav = re.search(r'<nav[^>]*id="nav"[^>]*>(.*?)</nav>', home, re.S)
         self.assertIsNotNone(nav)
-        self.assertNotIn("/armory/", nav.group(1))
+        # the top nav's own links; the account key's menu (website#253) does list My Armory
+        top = nav.group(1).split('<div class="acct-menu"', 1)[0]
+        self.assertNotIn("/armory/", top)
+        self.assertIn('<a href="/armory/">My Armory</a>', nav.group(1).split('<div class="acct-menu"', 1)[1])
         self.assertIn('<a class="btn btn-secondary" href="/armory/">My Armory</a>',
                       (self.out / "settings/index.html").read_text("utf-8"))
 

@@ -1927,21 +1927,23 @@ CREATOR_TOOLS = [
      True, "/static/home/ships.png"),
     ("Packs and scripts", "Put it together, check it and share it", True, "/static/shots/fireworks.jpg"),
     ("Armory and Foundry", "Where all of this is managed: save to your collection, and browse what other players "
-     "share", False, "armory"),
+     "share", True, "armory"),
 ]
-# Where each tile goes: its own part of the creator suite (/create/). Tools with no part there yet stay
-# unlinked; the ship generator goes to the Ship Lab.
+# Where each tile goes: its own part of the creator suite. Tools with no page yet stay unlinked; the
+# ship generator goes to the Ship Lab, the game mode wizard to My arenas (an arena's Game mode tab),
+# and the Armory and Foundry to the player's Armory, which links the Foundry.
 CREATOR_LINKS = {
     "Map editor": "/create/map/",
     "Tileset": "/create/tiles/",
-    "Game mode creator": "/create/#build-arena",
+    "Game mode creator": "/my-arenas/",
     "Shipset and graphics generator": "/create/lab/",
     "Packs and scripts": "/create/#pack",
+    "Armory and Foundry": "/armory/",
 }
 # The tile shown across the whole last row: the place the other tools' work is kept.
 CREATOR_WIDE = "Armory and Foundry"
 # Pictures that are screenshots of the site itself, drawn smooth rather than as pixel art: the game
-# mode wizard's menu (My zones, Owned arenas, Features, Add).
+# mode wizard's menu (on an arena's Game mode tab, Add).
 CREATOR_SHOTS = {"/static/home/game-modes.png"}
 # Small drawings for the tools that have no picture of their own.
 CREATOR_ART = {
@@ -2320,10 +2322,10 @@ def wormhole_band(packs: list[Pack]) -> str:
   </div>"""
 
 
-def wormhole_owned_href() -> str:
-    """My zones, asked to open Wormhole's Owned arenas tab (zones.js finds the zone by its name, and
-    shows the zone list when none of yours has it)."""
-    return "/zones/#" + urlencode({"zone-name": WORMHOLE_NAME, "tab": "owned"})
+def wormhole_arenas_href() -> str:
+    """My arenas, for Wormhole: your arenas there, and its Start an arena form (my-arenas.js finds the
+    zone by its name, and says so when none of yours has it)."""
+    return "/my-arenas/#" + urlencode({"zone-name": WORMHOLE_NAME})
 
 
 def build_arena_picker() -> str:
@@ -2335,9 +2337,9 @@ def build_arena_picker() -> str:
   </div>
   <ul class="zone-pick">
     <li class="zone-choice">
-      <a class="zone-choice-link" href="{esc(wormhole_owned_href())}" data-zone="wormhole" data-your-arena="{esc(WORMHOLE_NAME)}">
+      <a class="zone-choice-link" href="{esc(wormhole_arenas_href())}" data-zone="wormhole" data-your-arena="{esc(WORMHOLE_NAME)}">
         <span class="zone-choice-name">Wormhole</span>
-        <span class="zone-choice-what">Request an arena and set it up in My zones; it runs game modes from the signed feature catalogue.</span>
+        <span class="zone-choice-what">Request an arena and set it up in My arenas; it runs game modes from the signed feature catalogue.</span>
         <span class="zone-choice-go">Build in Wormhole <span aria-hidden="true">→</span></span>
       </a>
       <a class="link zone-choice-about" href="{WORMHOLE_PAGE}">About Wormhole</a>
@@ -2360,7 +2362,7 @@ def wormhole_page() -> dict[str, str]:
     host = urlsplit(WORMHOLE_URL).hostname
     addr = f"{host}:{WORMHOLE_PORT}"
     return {"wormhole_url": esc(WORMHOLE_URL), "addr": esc(addr), "addr_wbr": esc(addr).replace(".", ".<wbr>"),
-            "zone_name": esc(WORMHOLE_NAME), "owned": esc(wormhole_owned_href()), "all_arenas": "/arenas/"}
+            "zone_name": esc(WORMHOLE_NAME), "owned": esc(wormhole_arenas_href()), "all_arenas": "/arenas/"}
 
 
 # The packs the hero recording shows at work (tools/hero/make-hero.sh has the cuts), in order.
@@ -2649,6 +2651,7 @@ def render(template: str, title: str, active: str, body: str, home: bool = False
     on_acct = active.startswith(("/sign-in/", "/sign-up/", "/settings/", "/zones/", "/my-arenas/", "/armory/")) and active != WORMHOLE_PAGE
     cur = ' aria-current="page"' if on_acct else ""
     nav.append(f'<a class="btn btn-secondary btn-sm acct-key" href="/sign-in/"{cur}>Sign in</a>')
+    nav.append(ACCOUNT_MENU)
     page = Template((ROOT / "templates" / template).read_text("utf-8")).substitute(body=body, org=ORG, **extra)
     out = base.substitute(title=esc(title), nav="\n      ".join(nav), main=page, org=ORG,
                           header_class=" over" if home else "", main_class="" if home else ' class="page"')
@@ -2659,6 +2662,15 @@ def render(template: str, title: str, active: str, body: str, home: bool = False
 
 
 SITE_SCRIPT = '<script src="/static/site.js" defer></script>\n'
+# The account key's menu, once signed in: a disclosure site.js opens from the key (aria-expanded).
+# Without the script the key is a link to the account page, and the menu stays hidden.
+ACCOUNT_MENU = ('<div class="acct-menu" id="acct-menu" hidden>'
+                '<a href="/my-arenas/">My arenas</a>'
+                '<a href="/zones/">My zones</a>'
+                '<a href="/armory/">My Armory</a>'
+                '<a href="/settings/">Account</a>'
+                '<button type="button" class="acct-out">Sign out</button>'
+                '<p class="acct-menu-msg" role="status"></p></div>')
 PREVIEW_SOUND_SCRIPT = '<script type="module" src="/static/preview-sound.js"></script>\n'
 
 
@@ -2794,8 +2806,8 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
 
     (out / "index.html").write_text(
         render("home.html", "Foundation: packs for every SubSpace zone", "/", home_body(packs, features), home=True,
-               wormhole=wormhole_band(packs), start_arena=esc(wormhole_owned_href()),
-               start_arena_signin=esc("/sign-in/?" + urlencode({"next": wormhole_owned_href()})),
+               wormhole=wormhole_band(packs), start_arena=esc(wormhole_arenas_href()),
+               start_arena_signin=esc("/sign-in/?" + urlencode({"next": wormhole_arenas_href()})),
                wormhole_url=esc(WORMHOLE_URL)), "utf-8")
     (out / "docs" / "index.html").write_text(render("docs.html", "Docs · Foundation", "/docs/", ""), "utf-8")
     (out / "packs" / "index.html").write_text(
