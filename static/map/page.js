@@ -24,6 +24,7 @@ import { armory, armoryMessage } from "../armory-api.js";
 import { Autotile } from "./autotile.js";
 import { OBJECTS, MAX_SIZE, isObject, loadSheets, drawObject } from "./objects.js";
 import { FOUNDRY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff } from "./tilesets.js";
+import { CLASSIC, classicBuilt, loadIndex } from "../tiles/classic.js";
 
 const { N, TS, SPECIAL } = Lvl;
 const $ = (id) => document.getElementById(id);
@@ -39,8 +40,8 @@ let tool = "pencil", cur = 1;
 const cam = { x: 512 * TS, y: 512 * TS, z: 0.5 };
 const undoStack = [], redoStack = [];
 const specialBtns = [];
-// The tileset shown and kept (tilesets.js): own / foundry / handoff / classic. arts holds the
-// Foundry and handed-off tilesets: { name, bmp, canvas, sets }.
+// The tileset shown and kept (tilesets.js): own / foundry / handoff / classic / classic:<id>. arts holds
+// the Foundry, handed-off and Classic community tilesets: { name, bmp, canvas, sets, community? }.
 let choice = "classic", wallLayout = null;
 const arts = { foundry: null, handoff: null };
 const tileset = () => (choice === "own" ? mapTileset : arts[choice] ? arts[choice].canvas : null) || defaultTileset;
@@ -58,6 +59,7 @@ function noteTileset() {
   const own = !!tilesetBmp(prefix || new Uint8Array(0));
   const art = arts[choice];
   $("tilesetnote").textContent = choice === "own" ? "This map's own tileset. Download keeps it in the map."
+    : art && art.community ? `${art.name}, from the ${CLASSIC.label}. ${CLASSIC.notice} Download puts them in the map${own ? ", in place of its own tileset" : ""}.`
     : art ? `${art.name} tiles. Download puts them in the map${own ? ", in place of its own tileset" : ""}: players see the classic tiles in a map that has none.`
     : defaultTileset ? `Continuum's classic tiles, which players see in a map with no tileset of its own. Download ${own ? "takes this map's own tileset out" : "adds none"}.`
     : "No tileset: tiles show as flat colours.";
@@ -68,13 +70,17 @@ const tidyButton = () => document.querySelector('[data-tool="tidy"]');
 function applyChoice() {
   const pick = $("tilesetpick"), own = !!(prefix && mapTileset);
   if (choice === "own" && !own) choice = "classic";
-  if (arts[choice] === null && choice !== "own" && choice !== "classic") choice = "classic";
+  if (!arts[choice] && choice !== "own" && choice !== "classic") choice = "classic";
   const opts = [];
   if (own) opts.push(["own", "This map's own"]);
   if (arts.handoff) opts.push(["handoff", arts.handoff.name]);
   if (arts.foundry) opts.push(["foundry", "Foundry (default)"]);
   opts.push(["classic", "Classic Continuum"]);
-  pick.replaceChildren(...opts.map(([v, l]) => new Option(l, v, false, v === choice)));
+  const community = Object.keys(arts).filter((k) => k.startsWith("classic:") && arts[k]);
+  const group = document.createElement("optgroup");
+  group.label = CLASSIC.label;
+  group.append(...community.map((k) => new Option(arts[k].name, k, false, k === choice)));
+  pick.replaceChildren(...opts.map(([v, l]) => new Option(l, v, false, v === choice)), ...(community.length ? [group] : []));
   pick.value = choice;
   const sets = (arts[choice] && arts[choice].sets) || [];
   Autotile.clear();
@@ -115,6 +121,17 @@ async function loadDefaultTileset() {
       if (bmp) arts.foundry = { name: FOUNDRY.name, bmp, canvas: Lvl.decodeBmp(bmp), sets };
     }
   } catch { arts.foundry = null; }
+  // the Classic community tilesets, when the build has them (static/tiles/classic.js)
+  if (!classicBuilt($("tilesetpick"))) return;
+  for (const c of await loadIndex()) {
+    try {
+      const [b, j] = await Promise.all([fetch(c.bmp), fetch(c.layout)]);
+      if (!b.ok || !j.ok) continue;
+      const bmp = tilesetBmp(new Uint8Array(await b.arrayBuffer()));
+      const { sets } = wallSets(await j.text());
+      if (bmp) arts[`classic:${c.id}`] = { name: c.name, bmp, canvas: Lvl.decodeBmp(bmp), sets, community: true };
+    } catch { /* left out */ }
+  }
 }
 /** A tileset handed over from the Tileset tool (?tileset=handoff): read once, then forgotten. */
 function takeHandoff() {

@@ -1,11 +1,14 @@
 // The Tileset tool (/create/tiles/): make a SubSpace tileset in the browser, see it on a map, and take
 // it away as a .bm2, inside a .lvl, or into the map editor. The art is drawn by tilegen.js (distance-
 // field shading, so every wall piece joins); tileset-file.js makes the files. Nothing is uploaded: the
-// page makes no requests of its own, and a picture or map you pick is read here and kept here.
+// page's only requests read this site's own Classic community tilesets (classic.js) when the build has
+// them, and a picture or map you pick is read here and kept here.
 // Text goes in with textContent only.
 import { THEMES, SETS, COLS, ROWS, TS, SHEET_W, SHEET_H, VARIANTS, WALL_LAST, SLOTS, B, canon, tileOf, tileWhat, slotOf, rng, surfaceFromImage } from "./tilegen.js";
 import { build, checks, intoLvl, handoffText, HANDOFF_KEY, slug, WORDS, ACCENTS, fromWords, materialList, previewMap, FLAG } from "./tileset-file.js";
 import { Lvl } from "../map/lvl.js";
+import { Bmp } from "../map/tiles.js";
+import { CLASSIC, classicBuilt, loadIndex } from "./classic.js";
 
 const $ = (id) => document.getElementById(id);
 const KEYS = ["#46E0EE", "#F5B94A", "#5BD49A", "#F472B6"]; // the sets' colours in the legend, the set list and the sheet
@@ -14,12 +17,16 @@ const KEYS = ["#46E0EE", "#F5B94A", "#5BD49A", "#F472B6"]; // the sets' colours 
 const copy = (o) => JSON.parse(JSON.stringify(o));
 let themeId = "foundry", name = THEMES.foundry.name, specs = copy(THEMES.foundry.sets), cur = 0;
 let made = null; // build(specs): { rgba, img, bmp, layout }
+// A Classic community sheet (static/tiles/classic.js) in place of the generated art, used as it is:
+// { id, name, bmp, layout, from: Map(tile -> where it came from) }, or null.
+let fixed = null, classicSheets = [];
+const LICENCE_NOTE = "The built-in themes are CC0: use them anywhere. What you make here is yours.";
 let sheetCanvas = null; // the 8-bit tileset as a canvas, black see-through
 const undoStack = [], redoStack = [];
 const pictures = [null, null, null, null]; // each set's last picture (64 x 64 RGBA), so Texture can redo it
 let mapSeed = 1, zoom = 1, ownMap = null;
 
-const snapshot = () => ({ themeId, name, specs: copy(specs), cur });
+const snapshot = () => ({ themeId, name, specs: copy(specs), cur, fixed });
 function change(fn) {
   undoStack.push(snapshot());
   if (undoStack.length > 100) undoStack.shift();
@@ -27,7 +34,8 @@ function change(fn) {
   fn();
   redraw();
 }
-function restore(s) { ({ themeId, name, cur } = s); specs = copy(s.specs); redraw(); }
+function restore(s) { ({ themeId, name, cur, fixed } = s); specs = copy(s.specs); redraw(); }
+const setName = (i) => (fixed ? fixed.layout.sets[i].name : specs[i].name);
 function undo() { if (undoStack.length) { redoStack.push(snapshot()); restore(undoStack.pop()); } }
 function redo() { if (redoStack.length) { undoStack.push(snapshot()); restore(redoStack.pop()); } }
 
@@ -172,11 +180,17 @@ function describe(m) {
     .filter(([, d, a, b]) => m & a && m & b && !(m & d)).map(([s]) => s);
   return `joins ${sides || "nothing"}${inside.length ? `, inside corner ${inside.join(" ")}` : ""}`;
 }
-function tileInfo(t) {
+function tileFrom(t) {
+  const f = fixed && fixed.from.get(t);
+  if (!f) return "";
+  return f.from === "moved" ? `. Moved from ${f.source}, tile ${f.sourceTile}` : f.from === "derived" ? `. Made from ${f.source}: ${f.how}` : `. For now ${f.how}`;
+}
+function tileInfo(t) { return tileKind(t) + tileFrom(t); }
+function tileKind(t) {
   const w = t <= WALL_LAST ? tileWhat(t) : null, sl = t <= WALL_LAST ? slotOf(t) : null;
-  if (w && w.mask !== undefined) return `set ${w.set + 1} (${specs[w.set].name}), ${sl.label}: ${describe(w.mask)}`;
-  if (w) return `set ${w.set + 1} (${specs[w.set].name}), inside scuff: the inside piece with a small mark`;
-  if (sl && sl.band === "damage") return `set ${sl.set + 1} (${specs[sl.set].name}), ${sl.label}: damage, drawn plain for now`;
+  if (w && w.mask !== undefined) return `set ${w.set + 1} (${setName(w.set)}), ${sl.label}: ${describe(w.mask)}`;
+  if (w) return `set ${w.set + 1} (${setName(w.set)}), inside scuff: the inside piece with a small mark`;
+  if (sl && sl.band === "damage") return `set ${sl.set + 1} (${setName(sl.set)}), ${sl.label}: damage, drawn plain for now`;
   if (sl) return "spare";
   if (t <= 165) return "door (vertical)";
   if (t <= 169) return "door (horizontal)";
@@ -196,10 +210,37 @@ function renderThemes() {
   for (const [id, t] of Object.entries(THEMES)) {
     const b = document.createElement("button");
     b.type = "button"; b.className = "chip"; b.textContent = t.name;
-    b.setAttribute("aria-pressed", String(id === themeId));
-    b.addEventListener("click", () => change(() => { themeId = id; name = t.name; specs = copy(t.sets); cur = 0; pictures.fill(null); }));
+    b.setAttribute("aria-pressed", String(!fixed && id === themeId));
+    b.addEventListener("click", () => change(() => { fixed = null; themeId = id; name = t.name; specs = copy(t.sets); cur = 0; pictures.fill(null); }));
     box.append(b);
   }
+  const cbox = $("classicthemes");
+  cbox.replaceChildren();
+  for (const c of classicSheets) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.textContent = c.name;
+    b.setAttribute("aria-pressed", String(!!fixed && fixed.id === c.id));
+    b.addEventListener("click", () => openClassic(c));
+    cbox.append(b);
+  }
+}
+const classicCache = new Map();
+async function openClassic(c) {
+  let sheet = classicCache.get(c.id);
+  if (!sheet) {
+    try {
+      const [b, j] = await Promise.all([fetch(c.bmp), fetch(c.layout)]);
+      if (!b.ok || !j.ok) throw new Error("missing");
+      const bmp = new Uint8Array(await b.arrayBuffer()), layout = await j.json();
+      const img = Bmp.read(bmp);
+      if (img.width !== SHEET_W || img.height !== SHEET_H || !Array.isArray(layout.sets) || layout.sets.length !== SETS) throw new Error("shape");
+      const from = new Map(((layout.classic && layout.classic.tiles) || []).map((x) => [x.tile, x]));
+      sheet = { id: c.id, name: c.name, bmp, layout, from };
+      classicCache.set(c.id, sheet);
+    } catch { say(`${c.name} couldn't be loaded. Try again in a moment.`, false); return; }
+  }
+  change(() => { fixed = sheet; themeId = `classic:${c.id}`; name = c.name; cur = 0; });
+  say(`${c.name}: ${CLASSIC.label}. Used as it is; pick a built-in theme to change colours.`);
 }
 function renderSets() {
   const box = $("sets");
@@ -211,7 +252,7 @@ function renderSets() {
     const dot = document.createElement("span");
     dot.className = `dot k${i + 1}`;
     const label = document.createElement("span");
-    label.className = "setname"; label.textContent = s.name;
+    label.className = "setname"; label.textContent = setName(i);
     const cv = document.createElement("canvas");
     cv.width = 48; cv.height = 16; cv.className = "px";
     const g = cv.getContext("2d");
@@ -226,7 +267,12 @@ function renderSets() {
     box.append(b);
   });
 }
+const EDITS = ["material", "c-base", "c-hi", "c-lo", "c-accent", "noise", "wordsgo", "words", "imagefile", "imageamount", "reseed"];
 function syncControls() {
+  for (const id of EDITS) $(id).disabled = !!fixed;
+  $("fixednote").hidden = !fixed;
+  $("licencenote").textContent = fixed ? `${fixed.name} is from the ${CLASSIC.label}: not CC0. ${CLASSIC.notice}` : LICENCE_NOTE;
+  if (fixed) { $("surfacenote").hidden = true; return; }
   const s = specs[cur];
   $("material").value = s.material;
   $("c-base").value = hex(s.base); $("c-hi").value = hex(s.hi); $("c-lo").value = hex(s.lo); $("c-accent").value = hex(s.accent || [0, 0, 0]);
@@ -237,7 +283,9 @@ function syncControls() {
 function renderChecks() {
   const dl = $("checks");
   dl.replaceChildren();
-  for (const c of checks(made)) {
+  for (let c of checks(made)) {
+    // classic art draws black in its walls, as the game shows it: see-through there, as it always was
+    if (fixed && c.id === "black" && !c.ok) c = { ...c, value: "where the classic art is black", ok: true };
     const row = document.createElement("div");
     row.className = "stat";
     const dt = document.createElement("dt"), dd = document.createElement("dd");
@@ -253,7 +301,7 @@ function renderChecks() {
 }
 
 function redraw() {
-  made = build(specs, name);
+  made = fixed ? { img: Bmp.read(fixed.bmp), bmp: fixed.bmp, layout: fixed.layout } : build(specs, name);
   sheetCanvas = toCanvas(made.img);
   const n = new Set(made.img.pixels).size - (made.img.pixels.includes(0) ? 1 : 0);
   $("colours").textContent = `${n} colours`;
@@ -439,3 +487,14 @@ $("handoff").addEventListener("click", () => {
 // the sizes the drawing needs, checked once
 if (SHEET_W !== 304 || SHEET_H !== 160 || VARIANTS.length !== SETS || SLOTS.length !== WALL_LAST) throw new Error("tileset size");
 redraw();
+// the Classic community tilesets, when the build has them
+if (classicBuilt($("classicgroup"))) {
+  loadIndex().then((list) => {
+    classicSheets = list;
+    if (!list.length) return;
+    $("classiclabel").textContent = CLASSIC.label;
+    $("classicnotice").textContent = CLASSIC.notice;
+    $("classicgroup").hidden = false;
+    renderThemes();
+  });
+}

@@ -5,7 +5,9 @@
 //   own      the tileset inside the opened .lvl;
 //   foundry  the Foundation's generated Foundry tiles (static/tiles/themes, CC0), the default;
 //   handoff  a tileset made in the Tileset tool and handed over (HANDOFF_KEY in localStorage);
-//   classic  Continuum's classic tiles (copied in at build time), what players see when a map has none.
+//   classic  Continuum's classic tiles (copied in at build time), what players see when a map has none;
+//   classic:<id>  a sheet of the Classic community tilesets (static/tiles/classic.js), when the build
+//            has them: rights unverified, listed apart with that notice.
 // Because players see the classic tiles when a map carries no tileset, Download puts the Foundry or
 // handed-off tiles inside the map; Classic adds none (only the classic tiles themselves, when the map's
 // labels need a tileset to be kept in).
@@ -64,10 +66,11 @@ export function prefixFor(prefix, choice, bmp = null) {
   return LvlFile.join(LvlFile.split(bmp).bmp, parts.elvl, new Uint8Array(0));
 }
 
-/** The tileset a map shows when it's opened: its own unless that is the Foundry or handed-off art. */
+/** The tileset a map shows when it's opened: its own unless that is the Foundry, handed-off or a Classic
+    community sheet's art. */
 export function choiceFor(ownBmp, arts) {
   if (ownBmp) {
-    for (const k of ["handoff", "foundry"]) if (arts[k] && sameArt(ownBmp, arts[k].bmp)) return k;
+    for (const k of ["handoff", "foundry", ...Object.keys(arts).filter((k) => k.startsWith("classic:"))]) if (arts[k] && sameArt(ownBmp, arts[k].bmp)) return k;
     return "own";
   }
   return arts.handoff ? "handoff" : arts.foundry ? "foundry" : "classic";

@@ -24,6 +24,18 @@ luals = "crates/oss-pack/luals"
 # Not this project's work (see that folder's README); the build copies it, it is not kept here.
 classic_tiles = "assets/classic/graphics/tiles.bm2"
 
+# The Classic community tilesets (static/tiles/classic.js, tools/classic-styles.json): wall styles
+# from tilesets players made for classic zones' maps, whose rights are unverified (website#255). Their
+# source sheets are never kept in this repository. When this names a repository and folder that hold
+# them, at a pinned rev, the build fetches them, runs tools/classic_tilesets.mjs, writes the sheets to
+# dist/create/tiles/classic/ only, and the Tileset tool and map editor list them under "Classic
+# community tilesets: rights unverified". Left out, the build has none. (`build.py --classic-tilesets
+# <folder>` uses a local folder instead.)
+# [classic_tilesets]
+# repo = "https://github.com/<owner>/<private repository>"
+# rev = "<40-character commit>"
+# path = "<folder with the sheets>"
+
 # Name Effects 1.2.0, the flames from oss-client#298 (merged as a4cae2d), for home's showcase
 # (website#163). A source of its own so the one above keeps its rev: its packs' pack-only
 # features are signed as built from it, and a newer rev changes round-hud.zip and every bundle's

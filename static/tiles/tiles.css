@@ -94,3 +94,7 @@
   .tilestage { order: -1; }
   .viewport { max-height: 60vh; }
 }
+
+/* the Classic community tilesets: their own group under the built-in themes, with its notice */
+.classicgroup { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid rgba(255, 255, 255, .08); }
+.classicgroup .kicker { margin: 0 0 .35rem; }
