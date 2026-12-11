@@ -284,17 +284,356 @@
       "title": "26 classic community tilesets (pending a decision; not in this repository)",
       "location": "outside",
       "scope": "collection",
-      "paths": ["Held by the maintainer outside any repository: a 2016 collection of 26 tiles.bm2 files, 9 dated 2003 and 17 dated 2014."],
+      "paths": [
+        "subspace-foundation/classic-tilesets (private): 2003/ and 2014/, the 26 files as received."
+      ],
       "category": "historical-community",
-      "creator": { "alias": null, "note": "Not identified. Six sheets carry text naming a zone, a map author or a logo (File0022, File0264, File0467, File0730, File0913, File0959); that text is the only attribution found so far and has to be read and recorded, unchanged, before any use." },
+      "creator": {
+        "alias": null,
+        "note": "Not identified. Six sheets carry text naming a zone, a map author or a logo (File0022, File0264, File0467, File0730, File0913, File0959); that text is the only attribution found so far and has to be read and recorded, unchanged, before any use."
+      },
       "source": "Tilesets made by players for zones' maps in the classic game, gathered into one collection in 2016 (by whom is not recorded). The maps they belonged to are not recorded.",
-      "original_filenames": ["2003/File0009.bmp", "2003/File0020.bmp", "2003/File0022.bmp", "2003/File0028.bmp", "2003/File0061.bmp", "2003/File0084.bmp", "2003/File0139.bmp", "2003/File0157.bmp", "2003/File0264.bmp",
-                             "2014/File0417.bmp", "2014/File0458.bmp", "2014/File0467.bmp", "2014/File0507.bmp", "2014/File0558.bmp", "2014/File0568.bmp", "2014/File0636.bmp", "2014/File0714.bmp", "2014/File0730.bmp", "2014/File0746.bmp", "2014/File0752.bmp", "2014/File0766.bmp", "2014/File0893.bmp", "2014/File0911.bmp", "2014/File0913.bmp", "2014/File0959.bmp", "2014/File0963.bmp"],
-      "licence": { "status": "unverified", "spdx": null, "evidence": null },
+      "original_filenames": [
+        "2003/File0009.bmp",
+        "2003/File0020.bmp",
+        "2003/File0022.bmp",
+        "2003/File0028.bmp",
+        "2003/File0061.bmp",
+        "2003/File0084.bmp",
+        "2003/File0139.bmp",
+        "2003/File0157.bmp",
+        "2003/File0264.bmp",
+        "2014/File0417.bmp",
+        "2014/File0458.bmp",
+        "2014/File0467.bmp",
+        "2014/File0507.bmp",
+        "2014/File0558.bmp",
+        "2014/File0568.bmp",
+        "2014/File0636.bmp",
+        "2014/File0714.bmp",
+        "2014/File0730.bmp",
+        "2014/File0746.bmp",
+        "2014/File0752.bmp",
+        "2014/File0766.bmp",
+        "2014/File0893.bmp",
+        "2014/File0911.bmp",
+        "2014/File0913.bmp",
+        "2014/File0959.bmp",
+        "2014/File0963.bmp"
+      ],
+      "licence": {
+        "status": "unverified",
+        "spdx": null,
+        "evidence": null
+      },
       "historical_distribution": "Carried inside zones' maps (.lvl) and downloaded automatically by every player's client on entering the arena; kept in players' caches and zone archives.",
-      "current_distribution": "None. Not committed to any repository and not in any build.",
-      "notes": "The maintainer believes the project may use them; the basis for that is not yet documented. The filenames are the collection's own numbering, not the creators'. An automated tile-by-tile comparison found no tile copied exactly from the original game's tiles.bm2 and a few near matches (plain tiles), which says nothing about who made them. Several sheets are duplicates or recolours of others (0009 = 0061 = 0766; 0139 = 0913; 0028 is close to 0157; 0636 recolours 0009).",
-      "open_questions": ["On what basis may the project use these, and can it be documented?", "Where should they be kept, and may the site serve them, or styles derived from them?", "Should the zone and author text inside six of the sheets be kept with any use of those sheets?"]
+      "current_distribution": "The originals are kept in the private subspace-foundation/classic-tilesets repository (its PROVENANCE.json records all 26), not in this repository or any build. The sheets made from four of them are recorded below (classic-sheet-*).",
+      "notes": "The maintainer approved carrying them under the notice in docs/classic-tilesets.md, with rights unverified and no licence granted (website#255's decision). The filenames are the collection's own numbering, not the creators'. An automated tile-by-tile comparison found no tile copied exactly from the original game's tiles.bm2 and a few near matches (plain tiles), which says nothing about who made them. Several sheets are duplicates or recolours of others (0009 = 0061 = 0766; 0139 = 0913; 0028 is close to 0157; 0636 recolours 0009).",
+      "open_questions": [
+        "On what basis may the project use these, and can it be documented?"
+      ]
+    },
+    {
+      "id": "classic-original-2003-0009",
+      "title": "Classic community tileset 2003/File0009.bmp (a source of the built sheets)",
+      "location": "outside",
+      "scope": "tileset",
+      "paths": [
+        "subspace-foundation/classic-tilesets (private): 2003/File0009.bmp"
+      ],
+      "category": "historical-community",
+      "creator": {
+        "alias": null,
+        "note": "No creator, zone or author text found on the sheet."
+      },
+      "source": "The 2016 collection of classic tilesets, 2003 folder, as received by the maintainer. The map or zone it came from is not recorded.",
+      "original_filenames": [
+        "2003/File0009.bmp"
+      ],
+      "files": [
+        {
+          "name": "2003/File0009.bmp",
+          "sha256": "dcfdb8f23559d1495b717ed71d0336a6fdef25de96a2439034e232c5fd389220",
+          "bytes": 49718
+        }
+      ],
+      "duplicates": [
+        "0061",
+        "0766"
+      ],
+      "licence": {
+        "status": "unverified",
+        "spdx": null,
+        "evidence": null
+      },
+      "historical_distribution": "Carried inside zones' maps (.lvl) and downloaded automatically by every player's client on entering the arena; gathered into the 2016 collection (by whom is not recorded).",
+      "current_distribution": "Kept in the private repository; only the sheets made from it reach the built site.",
+      "notes": "Layout: classic 4×4 blocks. The file name is the collection's numbering, not the creator's. Mirrors the private repository's entry sheet-2003-0009."
+    },
+    {
+      "id": "classic-original-2003-0139",
+      "title": "Classic community tileset 2003/File0139.bmp (a source of the built sheets)",
+      "location": "outside",
+      "scope": "tileset",
+      "paths": [
+        "subspace-foundation/classic-tilesets (private): 2003/File0139.bmp"
+      ],
+      "category": "historical-community",
+      "creator": {
+        "alias": null,
+        "note": "No creator, zone or author text found on the sheet."
+      },
+      "source": "The 2016 collection of classic tilesets, 2003 folder, as received by the maintainer. The map or zone it came from is not recorded.",
+      "original_filenames": [
+        "2003/File0139.bmp"
+      ],
+      "files": [
+        {
+          "name": "2003/File0139.bmp",
+          "sha256": "70061f3ed3a22cca0bff9118ba27fac44345b7c4f2ac4b72dcc6dc30e5e53a2d",
+          "bytes": 49718
+        }
+      ],
+      "duplicates": [
+        "0913"
+      ],
+      "licence": {
+        "status": "unverified",
+        "spdx": null,
+        "evidence": null
+      },
+      "historical_distribution": "Carried inside zones' maps (.lvl) and downloaded automatically by every player's client on entering the arena; gathered into the 2016 collection (by whom is not recorded).",
+      "current_distribution": "Kept in the private repository; only the sheets made from it reach the built site.",
+      "notes": "Layout: classic 4×4 blocks. The file name is the collection's numbering, not the creator's. Mirrors the private repository's entry sheet-2003-0139."
+    },
+    {
+      "id": "classic-original-2014-0417",
+      "title": "Classic community tileset 2014/File0417.bmp (a source of the built sheets)",
+      "location": "outside",
+      "scope": "tileset",
+      "paths": [
+        "subspace-foundation/classic-tilesets (private): 2014/File0417.bmp"
+      ],
+      "category": "historical-community",
+      "creator": {
+        "alias": null,
+        "note": "No creator, zone or author text found on the sheet."
+      },
+      "source": "The 2016 collection of classic tilesets, 2014 folder, as received by the maintainer. The map or zone it came from is not recorded.",
+      "original_filenames": [
+        "2014/File0417.bmp"
+      ],
+      "files": [
+        {
+          "name": "2014/File0417.bmp",
+          "sha256": "84d0ed4c597ce1a58bc280d094eda1da68662758d59aa4aaa011ea926ab3b8fe",
+          "bytes": 49718
+        }
+      ],
+      "licence": {
+        "status": "unverified",
+        "spdx": null,
+        "evidence": null
+      },
+      "historical_distribution": "Carried inside zones' maps (.lvl) and downloaded automatically by every player's client on entering the arena; gathered into the 2016 collection (by whom is not recorded).",
+      "current_distribution": "Kept in the private repository; only the sheets made from it reach the built site.",
+      "notes": "Layout: classic 4×4 blocks. The file name is the collection's numbering, not the creator's. Mirrors the private repository's entry sheet-2014-0417."
+    },
+    {
+      "id": "classic-original-2014-0467",
+      "title": "Classic community tileset 2014/File0467.bmp (a source of the built sheets)",
+      "location": "outside",
+      "scope": "tileset",
+      "paths": [
+        "subspace-foundation/classic-tilesets (private): 2014/File0467.bmp"
+      ],
+      "category": "historical-community",
+      "creator": {
+        "alias": null,
+        "note": "Words drawn in tiles: \"Trench\" (row 4, columns 10-12) and \"Trench Wars\" (row 9, columns 9-15), the name of a zone. Read from the image; who drew it is not recorded. Any alias here may be the map's or zone's maker rather than the tileset artist's."
+      },
+      "source": "The 2016 collection of classic tilesets, 2014 folder, as received by the maintainer. The map or zone it came from is not recorded beyond the text on the sheet.",
+      "original_filenames": [
+        "2014/File0467.bmp"
+      ],
+      "files": [
+        {
+          "name": "2014/File0467.bmp",
+          "sha256": "8a7930d7e4777b1b5e160fbddd52fefa908e7ff540f45856f3202f05c9eca0d8",
+          "bytes": 49718
+        }
+      ],
+      "licence": {
+        "status": "unverified",
+        "spdx": null,
+        "evidence": null
+      },
+      "historical_distribution": "Carried inside zones' maps (.lvl) and downloaded automatically by every player's client on entering the arena; gathered into the 2016 collection (by whom is not recorded).",
+      "current_distribution": "Kept in the private repository; only the sheets made from it reach the built site.",
+      "notes": "Layout: classic 4×4 blocks (shifted 2 columns). The file name is the collection's numbering, not the creator's. Mirrors the private repository's entry sheet-2014-0467."
+    },
+    {
+      "id": "classic-sheet-classic-metals-a",
+      "title": "Classic community tileset sheet: Classic metals A",
+      "location": "build-input",
+      "scope": "tileset",
+      "paths": [
+        "dist/create/tiles/classic/classic-metals-a.bmp",
+        "dist/create/tiles/classic/classic-metals-a.json"
+      ],
+      "category": "historical-community",
+      "creator": {
+        "alias": null,
+        "note": "The creators of its source sheets (see derived_from); arranged by the project's tools/classic_tilesets.mjs, which makes no one an author of the art."
+      },
+      "source": "Made by tools/classic_tilesets.mjs from File0009.bmp by the block positions in tools/classic-styles.json: Orange plate, Dark red plate, Gold plate, Green-grey plate. Pieces are moved as they are, or derived from the style's own edges (each slot's origin is in the sheet's JSON).",
+      "derived_from": [
+        "classic-original-2003-0009"
+      ],
+      "licence": {
+        "status": "unverified",
+        "spdx": null,
+        "evidence": null
+      },
+      "historical_distribution": "Its styles were carried inside zones' maps and downloaded automatically by players' clients.",
+      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Not yet live: sources.toml's pin is set once the made sheets are in the private repository.",
+      "notes": "Has the same status as its sources: rights unverified, no licence granted, never CC0. The index.json beside the sheets carries each sheet's credit."
+    },
+    {
+      "id": "classic-sheet-classic-metals-b",
+      "title": "Classic community tileset sheet: Classic metals B",
+      "location": "build-input",
+      "scope": "tileset",
+      "paths": [
+        "dist/create/tiles/classic/classic-metals-b.bmp",
+        "dist/create/tiles/classic/classic-metals-b.json"
+      ],
+      "category": "historical-community",
+      "creator": {
+        "alias": null,
+        "note": "The creators of its source sheets (see derived_from); arranged by the project's tools/classic_tilesets.mjs, which makes no one an author of the art."
+      },
+      "source": "Made by tools/classic_tilesets.mjs from File0009.bmp by the block positions in tools/classic-styles.json: Dark grey plate, White plate, Lavender plate, Beige plate. Pieces are moved as they are, or derived from the style's own edges (each slot's origin is in the sheet's JSON).",
+      "derived_from": [
+        "classic-original-2003-0009"
+      ],
+      "licence": {
+        "status": "unverified",
+        "spdx": null,
+        "evidence": null
+      },
+      "historical_distribution": "Its styles were carried inside zones' maps and downloaded automatically by players' clients.",
+      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Not yet live: sources.toml's pin is set once the made sheets are in the private repository.",
+      "notes": "Has the same status as its sources: rights unverified, no licence granted, never CC0. The index.json beside the sheets carries each sheet's credit."
+    },
+    {
+      "id": "classic-sheet-coloured-pyramids",
+      "title": "Classic community tileset sheet: Coloured pyramids",
+      "location": "build-input",
+      "scope": "tileset",
+      "paths": [
+        "dist/create/tiles/classic/coloured-pyramids.bmp",
+        "dist/create/tiles/classic/coloured-pyramids.json"
+      ],
+      "category": "historical-community",
+      "creator": {
+        "alias": null,
+        "note": "The creators of its source sheets (see derived_from); arranged by the project's tools/classic_tilesets.mjs, which makes no one an author of the art."
+      },
+      "source": "Made by tools/classic_tilesets.mjs from File0139.bmp by the block positions in tools/classic-styles.json: Gold pyramid, Green pyramid, Blue pyramid, Red pyramid. Pieces are moved as they are, or derived from the style's own edges (each slot's origin is in the sheet's JSON).",
+      "derived_from": [
+        "classic-original-2003-0139"
+      ],
+      "licence": {
+        "status": "unverified",
+        "spdx": null,
+        "evidence": null
+      },
+      "historical_distribution": "Its styles were carried inside zones' maps and downloaded automatically by players' clients.",
+      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Not yet live: sources.toml's pin is set once the made sheets are in the private repository.",
+      "notes": "Has the same status as its sources: rights unverified, no licence granted, never CC0. The index.json beside the sheets carries each sheet's credit."
+    },
+    {
+      "id": "classic-sheet-greys",
+      "title": "Classic community tileset sheet: Greys",
+      "location": "build-input",
+      "scope": "tileset",
+      "paths": [
+        "dist/create/tiles/classic/greys.bmp",
+        "dist/create/tiles/classic/greys.json"
+      ],
+      "category": "historical-community",
+      "creator": {
+        "alias": null,
+        "note": "The creators of its source sheets (see derived_from); arranged by the project's tools/classic_tilesets.mjs, which makes no one an author of the art."
+      },
+      "source": "Made by tools/classic_tilesets.mjs from File0009.bmp, File0139.bmp by the block positions in tools/classic-styles.json: Grey pyramid, Grey pillow, Rounded grey, Rounded pipe. Pieces are moved as they are, or derived from the style's own edges (each slot's origin is in the sheet's JSON).",
+      "derived_from": [
+        "classic-original-2003-0009",
+        "classic-original-2003-0139"
+      ],
+      "licence": {
+        "status": "unverified",
+        "spdx": null,
+        "evidence": null
+      },
+      "historical_distribution": "Its styles were carried inside zones' maps and downloaded automatically by players' clients.",
+      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Not yet live: sources.toml's pin is set once the made sheets are in the private repository.",
+      "notes": "Has the same status as its sources: rights unverified, no licence granted, never CC0. The index.json beside the sheets carries each sheet's credit."
+    },
+    {
+      "id": "classic-sheet-plates",
+      "title": "Classic community tileset sheet: Plates",
+      "location": "build-input",
+      "scope": "tileset",
+      "paths": [
+        "dist/create/tiles/classic/plates.bmp",
+        "dist/create/tiles/classic/plates.json"
+      ],
+      "category": "historical-community",
+      "creator": {
+        "alias": null,
+        "note": "The creators of its source sheets (see derived_from); arranged by the project's tools/classic_tilesets.mjs, which makes no one an author of the art."
+      },
+      "source": "Made by tools/classic_tilesets.mjs from File0467.bmp by the block positions in tools/classic-styles.json: Grey pyramid plate, Orange plate, Blue plate, Green plate. Pieces are moved as they are, or derived from the style's own edges (each slot's origin is in the sheet's JSON).",
+      "derived_from": [
+        "classic-original-2014-0467"
+      ],
+      "licence": {
+        "status": "unverified",
+        "spdx": null,
+        "evidence": null
+      },
+      "historical_distribution": "Its styles were carried inside zones' maps and downloaded automatically by players' clients.",
+      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Not yet live: sources.toml's pin is set once the made sheets are in the private repository.",
+      "notes": "Has the same status as its sources: rights unverified, no licence granted, never CC0. The index.json beside the sheets carries each sheet's credit."
+    },
+    {
+      "id": "classic-sheet-blues-a",
+      "title": "Classic community tileset sheet: Blues A",
+      "location": "build-input",
+      "scope": "tileset",
+      "paths": [
+        "dist/create/tiles/classic/blues-a.bmp",
+        "dist/create/tiles/classic/blues-a.json"
+      ],
+      "category": "historical-community",
+      "creator": {
+        "alias": null,
+        "note": "The creators of its source sheets (see derived_from); arranged by the project's tools/classic_tilesets.mjs, which makes no one an author of the art."
+      },
+      "source": "Made by tools/classic_tilesets.mjs from File0417.bmp by the block positions in tools/classic-styles.json: Blue pyramid, Navy pillow, Cyan pillow, Navy grid. Pieces are moved as they are, or derived from the style's own edges (each slot's origin is in the sheet's JSON).",
+      "derived_from": [
+        "classic-original-2014-0417"
+      ],
+      "licence": {
+        "status": "unverified",
+        "spdx": null,
+        "evidence": null
+      },
+      "historical_distribution": "Its styles were carried inside zones' maps and downloaded automatically by players' clients.",
+      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Not yet live: sources.toml's pin is set once the made sheets are in the private repository.",
+      "notes": "Has the same status as its sources: rights unverified, no licence granted, never CC0. The index.json beside the sheets carries each sheet's credit."
     }
   ]
 }
