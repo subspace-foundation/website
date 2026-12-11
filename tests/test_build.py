@@ -769,7 +769,8 @@ class Build(unittest.TestCase):
                 + (["/static/download.js"] if page.parent.name == "download" else []) \
                 + (["/static/map/page.js"] if page.parent.name == "map" else []) \
                 + (["/static/create/start.js"] if page.parent.relative_to(self.out).as_posix() == "create/2" else []) \
-                + (["/static/home-clip.js"] if page == self.out / "index.html" else [])
+                + (["/static/home-clip.js"] if page == self.out / "index.html" else []) \
+                + (["/static/reel.js"] if page.parent.name == "whats-new" else [])
             self.assertEqual(srcs, want, page.name)
 
     def test_pack_creator_2_is_built_but_not_linked(self):
