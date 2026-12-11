@@ -16,9 +16,9 @@ import { myArenas } from "./map/arena-send.js";
 
 export const EDITOR_PATH = "/create/map/";
 export const STANDARD_TILESET = "/create/map/tiles.bm2";
-/** Whether file items show Rename: off until the service renames files (site-service#55,
-    PATCH /api/me/armory/{id}). Tests turn it on with mount's env.renameFiles. */
-export const RENAME_FILES = false;
+/** Whether file items show Rename (PATCH /api/me/armory/{id}, site-service#55). On; mount's
+    env.renameFiles can turn it off. */
+export const RENAME_FILES = true;
 /** Where a map of yours opens in the map editor. */
 export const editorHref = (id) => `${EDITOR_PATH}?${new URLSearchParams({ armory: id })}`;
 
@@ -28,6 +28,15 @@ export function saveName(item) {
   const e = ext ? ext[1].toLowerCase() : item.kind === "map" ? "lvl" : "bmp";
   const base = String(item.name || item.kind || "file").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").trim() || "file";
   return `${base}.${e}`;
+}
+
+/** What a refused rename says: the service's reason for a name it won't take, else the Armory's
+    words for a file. */
+export function renameMessage(r) {
+  if (r && r.error && r.error.code === "invalid_item") {
+    return r.error.message ? `The service refused the name: ${r.error.message}` : "The service refused the name.";
+  }
+  return armoryMessage({ ...r, file: true });
 }
 
 /** A list in words: "a", "a or b", "a, b or c". */
@@ -244,10 +253,11 @@ export function mountFiles(ctx) {
       const r = await client.rename(item.id, name);
       ok.disabled = false;
       if (out(r)) return;
-      if (!r.ok) { say(note, armoryMessage({ ...r, file: true })); return; }
+      if (!r.ok) { say(note, renameMessage(r)); return; }
+      const shared = item.shared && item.shared.state === "shared";
       Object.assign(item, r.data && typeof r.data === "object" ? r.data : {}, { name });
       render();
-      say(ctx.msg, `Renamed to ${name}.`, "ok");
+      say(ctx.msg, `Renamed to ${name}.${shared ? " The Foundry shows the old name until you share it again." : ""}`, "ok");
     });
   }
 
