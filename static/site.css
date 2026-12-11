@@ -2067,9 +2067,11 @@ a.ct:hover { border-color: var(--line-2); background: var(--raised); }
 .btn-primary.hero-play:focus-visible { outline-color: var(--signal); }
 .hero-play .wormhole-mark { --wormhole-size: 40px; margin: -6px 0 -6px -8px; }
 .hs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 40px; }
-.hs { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 36px; align-items: center; }
-.hs:nth-child(even) .hs-stage { order: 2; }
-.hs-stage { position: relative; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: var(--r-l); overflow: hidden; background: #000; }
+/* Every showcase card is the same size, 384x216 (website#281): 0.6 of the game's 640x360 screen. A
+   preview is cropped to it, never shrunk: the recording stays one CSS pixel per game pixel, and the
+   demos draw their narrow crop (static/site.js SCENES), so text and art keep a natural size. */
+.hs { display: grid; grid-template-columns: 384px minmax(0, 1fr); gap: 48px; align-items: center; }
+.hs-stage { position: relative; width: 100%; max-width: 384px; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: var(--r-l); overflow: hidden; background: #000; }
 .hs-stage > canvas, .hs-stage > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .hs-body h3 { margin: 0 0 12px; font-size: 26px; }
 .hs-body p { margin: 0 0 16px; font-size: 17px; line-height: 1.55; color: #c9d0dc; max-width: 46ch; }
@@ -2087,7 +2089,6 @@ a.ct:hover { border-color: var(--line-2); background: var(--raised); }
 .ct-pic img.ct-shot { image-rendering: auto; object-position: top left; }
 @media (max-width: 900px) {
   .hs { grid-template-columns: 1fr; gap: 18px; }
-  .hs:nth-child(even) .hs-stage { order: 0; }
   .home-create .ct-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {

@@ -699,7 +699,9 @@
         rows.forEach(([c, r], i) => ui.text(12, top + 2 + i * 12, r, { color: c }));
       };
       return {
-        length: 10.4, still: 2.2, crop: [0, 40, 400, 225], narrow: [0, 68, 352, 198],
+        // narrow: the whole box (top 68, 14 rows) and both chat lines, one pixel per game pixel on
+        // home's 384-wide cards (website#281)
+        length: 10.4, still: 2.2, crop: [0, 40, 400, 225], narrow: [0, 56, 384, 216],
         events: [{ t: 0.6, key: "V", text: "V" }, { t: 1.8, key: "G", text: "G" },
           { t: 3, key: "H", clip: "gh", text: "H" }, { t: 5.2, key: "V", text: "V" },
           { t: 6.4, key: "D", text: "D" }, { t: 7.6, key: "B", clip: "db", text: "B" }],
