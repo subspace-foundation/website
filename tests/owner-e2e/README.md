@@ -8,7 +8,7 @@ client:
 1. **stack**: site-service (with its central biller) behind Caddy on the Hub's origin, serving
    the Hub as built from this checkout. A zone from oss-server's test-zone kit, offering the same
    packs as the test zone. It is set up as the test-zone installer sets up a zone with owned arenas:
-   billing_ssc, zonelink with `read, features, arenas`, arenaown, `[Arenas]` and
+   billing_ssc, zonelink with `read, features, arenas`, arenaown, `features` before `lua`, `[Arenas]` and
    `[Features] OwnerMay = listed` with the same lists. The zone links itself with a claim code.
 2. **sign-up**: a new account, through the sign-up page (no email).
 3. **bind**: My zones gives a bind code, and a headless client (`oss-bot`) logs in to the zone
@@ -33,7 +33,8 @@ client:
 The browser half is `drive.mjs`, over `cdp.mjs`: headless Chrome driven through the DevTools
 protocol with node's own `fetch` and `WebSocket`, so the site keeps no npm dependencies. Every
 click, keystroke and drag goes through the page as a user's would. `zone_setup.py` writes the
-zone's config, `hud_check.sh` the last step.
+zone's config, `hud_check.sh` the last step; `local_bundles.py` and `layout_check.py` are the
+`--bundles local` parts.
 
 ## Running it
 
@@ -55,11 +56,38 @@ leaves it running). It takes about three minutes. Each step prints `ok` or `FAIL
 the end. A failed page step leaves `fail-<step>.png` and `.txt` (the page's text and console) in
 the work folder. Every log is there too.
 
-The zone fetches bundles from the public site, read only: oss-server fetches bundles over HTTPS
-only, so a local Hub can't serve them. So the bundles are the published ones, not any built from
-this checkout. If this checkout's catalogue lists a bundle the public site doesn't have yet (one
-merged but not deployed), install fails with "subspacefoundation.com answered 404".
-`--catalogue public` runs this checkout's pages with the catalogue the public site publishes.
+By default (`--bundles public`) the zone fetches bundles from the public site, read only, so the
+bundles are the published ones, not any built from this checkout. If this checkout's catalogue
+lists a bundle the public site doesn't have yet (one merged but not deployed), install fails with
+"subspacefoundation.com answered 404". `--catalogue public` runs this checkout's pages with the
+catalogue the public site publishes.
+
+## The bundles this checkout builds: `--bundles local`
+
+`--bundles local` tests the bundles this checkout builds, the unsigned candidates too, before
+anyone signs them:
+
+1. It builds the Hub `--unsigned`, so the candidates are published with the rest.
+2. It makes a scratch key for the run (`oss-pack feature keygen`, in `<workdir>/secrets`), signs
+   every bundle in the Hub with it (`local_bundles.py`), and points each features.json entry's
+   `url`, `signature` and `publisher_key` at the local Hub and that key. Then it deletes the secret
+   half: nothing more is signed with it.
+3. The zone gets `[Features] Sources` = the local Hub (a loopback `http://` source, oss-server
+   docs/zone-link.md) and `Keys` = the scratch key alone, so it installs these bundles and nothing
+   anyone else signed. The Foundation's key is never read or listed.
+4. The **hud** step runs the real HUDs, not a probe. It installs Capture the flag (from the
+   wizard), then Escort and Hold the base in its place, each with settings drawn on the same map.
+   For each HUD layout it sets the layout with the owner op the Hub's picker uses, a bot enters
+   with `oss-bot --draw-log`, and `layout_check.py` reads the log: the zone gave the bot
+   `feature.layout` = that layout, the HUD drew, and what it drew differs from every other layout's
+   and holds something only that layout draws (digits blanked, so a moving clock counts for nothing).
+
+A scratch key is safe to make and throw away: only this run's zone trusts it, and the zone is made
+afresh for each run.
+
+```sh
+tests/owner-e2e/walkthrough.sh --bin DIR --oss-server ../oss-server --oss-client ../oss-client --bundles local
+```
 
 ## Known blockers
 
@@ -68,9 +96,14 @@ names it. `--work-around` steps past these, on the scratch zone only:
 
 | Work-around | What it does | Why |
 |---|---|---|
-| `features-module` | loads oss-server's `features` module | Neither the zone-link setup nor the test-zone installer loads it, and without it every install fails: "the features module is not loaded". |
+| `features-module` | nothing now | `zone_setup.py` loads the `features` module before `lua`, as the test-zone installer does since dare-zone#115. Kept so older command lines still run. |
 | `example-modules` | moves the zone's `lua/ctf` and `lua/hold-base` aside | `oss-server --init-zone` writes the example modules, which take the module ids of the official bundles (`module_taken`). |
 | `hud-pack` | `[Lua] HudPack = foundation.ctf-hud` in the owner's arena | The ctf module names no `hud` pack, so the zone sends the round to `foundation.round-hud` and the CTF HUD never draws. |
 
 A site-service whose catalogue doesn't accept the zone's `owner_route_removed` stops the run at
 **catalogue**. Use a site-service with the fix through `--bin`.
+
+With `--bundles local`, a site-service that lists only `https://` bundle urls leaves every entry
+out (the local Hub serves `http://localhost`), so the run stops at **catalogue** and says so in a
+**catalogue-urls** line. Use a site-service that takes loopback `http://` urls, as oss-server does
+(draft S2), through `--bin`.

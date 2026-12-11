@@ -1,7 +1,10 @@
 """The owner walkthrough's offline parts (tests/owner-e2e): the zone config it writes, and that its
 scripts parse. The walkthrough itself needs a whole local stack and runs by hand (its README)."""
 
+import json
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -46,8 +49,9 @@ class ZoneSetup(unittest.TestCase):
         self.assertIn("billing_ssc", mods)
         self.assertNotIn("auth_file", mods)
         self.assertEqual(mods[-2:], ["zonelink", "arenaown"])
-        # the walkthrough loads `features` only with --work-around features-module, as the zone has it
-        self.assertNotIn("features", mods)
+        # features before lua, as the test-zone installer loads them (dare-zone#115)
+        self.assertEqual(mods.count("features"), 1)
+        self.assertLess(mods.index("features"), mods.index("lua"))
         g = (self.z / "conf/global.conf").read_text()
         for line in ("Site = ws://localhost:8490/link/v1", "Scopes = read, features, arenas", "Claim = ABCD-EFGH",
                      "IP = 127.0.0.1", "Port = 1851", "Mode = auto", "OwnerMay = listed",
@@ -70,11 +74,159 @@ class ZoneSetup(unittest.TestCase):
         for p, text in first.items():
             self.assertEqual((self.z / p).read_text(), text, p)
 
+    def test_trusts_the_foundation_key_by_default(self):
+        setup(self.z)
+        g = (self.z / "conf/global.conf").read_text()
+        features = g[g.index("[Features]"):]
+        self.assertIn("Keys = acdb59af9c06a1dff83ebb60cc0e84ea889315a8454078b15c985de3b0d80aad", features)
+        self.assertIn("Sources = https://subspacefoundation.com", features)
+
+    def test_a_scratch_key_is_the_only_key(self):
+        """--bundles local: the zone fetches from the local Hub and trusts the scratch key alone."""
+        r = setup(self.z, "--sources", "http://localhost:8490", "--key", "ab" * 32)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        g = (self.z / "conf/global.conf").read_text()
+        features = g[g.index("[Features]"):].split("\n[")[0]
+        self.assertIn("Sources = http://localhost:8490", features)
+        self.assertIn("Keys = " + "ab" * 32, features)
+        self.assertNotIn("acdb59af", g)
+        self.assertEqual(features.count("Keys ="), 1)
+        self.assertEqual(features.count("Sources ="), 1)
+        self.assertNotEqual(setup(self.z, "--key", "not-a-key").returncode, 0)
+
     def test_refuses_a_zone_without_one_auth_file(self):
         (self.z / "conf/modules.conf").write_text("core\nlua\n")
         r = setup(self.z)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("auth_file", r.stderr)
+
+
+FAKE_OSS_PACK = """#!/bin/sh
+# feature sign <bundle> --key <file> -o <sig>: writes a stand-in signature naming the bundle
+[ "$1 $2" = "feature sign" ] && [ "$4" = --key ] && [ "$6" = -o ] || exit 9
+[ -f "$5" ] || exit 8
+printf 'sig of %s\\n' "$(basename "$3")" >"$7"
+"""
+
+
+class LocalBundles(unittest.TestCase):
+    """local_bundles.py: every bundle signed with the scratch key, and features.json pointed at it."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.hub = self.tmp / "dist"
+        files = self.hub / "features" / "files"
+        files.mkdir(parents=True)
+        for name in ("foundation.ctf-0.2.2.feature.zip", "foundation.escort-0.4.0.feature.zip"):
+            (files / name).write_bytes(b"PK")
+        (files / "README.txt").write_text("not a bundle")
+        entry = lambda fid, v: {"id": fid, "version": v, "signature": "", "publisher_key": None,
+                                "url": f"https://subspacefoundation.com/features/files/{fid}-{v}.feature.zip",
+                                "versions": {"0.1.0": {"settings": []}}}
+        (self.hub / "features" / "features.json").write_text(json.dumps(
+            {"format": 1, "features": [entry("foundation.ctf", "0.2.2"), entry("foundation.escort", "0.4.0")]}))
+        self.tool = self.tmp / "oss-pack"
+        self.tool.write_text(FAKE_OSS_PACK)
+        self.tool.chmod(0o755)
+        self.key = self.tmp / "scratch.key"
+        self.key.write_text("secret")
+        os.chmod(self.key, stat.S_IRUSR | stat.S_IWUSR)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def run_it(self, *extra, origin="http://localhost:8490"):
+        return subprocess.run([sys.executable, str(HERE / "local_bundles.py"), str(self.hub), "--origin", origin,
+                               "--key", str(self.key), "--public", "CD" * 32, "--oss-pack", str(self.tool), *extra],
+                              capture_output=True, text=True, check=False)
+
+    def test_signs_every_bundle_and_rewrites_features_json(self):
+        r = self.run_it()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        doc = json.loads((self.hub / "features" / "features.json").read_text())
+        for e in doc["features"]:
+            name = f"{e['id']}-{e['version']}.feature.zip"
+            self.assertEqual(e["url"], f"http://localhost:8490/features/files/{name}")
+            self.assertEqual(e["signature"], f"sig of {name}\n")
+            self.assertEqual(e["publisher_key"], "cd" * 32)
+            self.assertEqual(e["versions"], {"0.1.0": {"settings": []}})
+            self.assertTrue((self.hub / "features" / "files" / name.replace(".zip", ".sig")).is_file())
+        self.assertIn("2 bundle(s) now at http://localhost:8490", r.stdout)
+
+    def test_only_a_loopback_origin(self):
+        for origin in ("https://subspacefoundation.com", "http://example.org", "http://localhost.example.org"):
+            r = self.run_it(origin=origin)
+            self.assertNotEqual(r.returncode, 0, origin)
+            self.assertIn("loopback", r.stderr)
+
+    def test_a_listed_bundle_with_no_file_is_an_error(self):
+        (self.hub / "features" / "files" / "foundation.escort-0.4.0.feature.zip").unlink()
+        r = self.run_it()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("foundation.escort-0.4.0.feature.zip", r.stderr)
+
+
+def draw_log(path: Path, layout: str, ops: list[dict], pack="foundation.ctf-hud"):
+    lines = [{"t_ms": 1, "bot": "b", "settings": {"pack_idx": 3, "revision": 1, "can_configure": False,
+                                                  "entries": {"feature.layout": layout}}},
+             {"t_ms": 2, "bot": "b", "pack": pack, "layer": "world", "ops": [{"kind": "line"}]},
+             {"t_ms": 3, "bot": "b", "pack": pack, "layer": "hud", "ops": ops}]
+    path.write_text("".join(json.dumps(l) + "\n" for l in lines))
+
+
+class LayoutCheck(unittest.TestCase):
+    """layout_check.py over oss-bot --draw-log files."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def check(self, *runs):
+        args = [f"{layout}={self.tmp / layout}.jsonl" for layout in runs]
+        return subprocess.run([sys.executable, str(HERE / "layout_check.py"), "foundation.ctf-hud", *args],
+                              capture_output=True, text=True, check=False)
+
+    def text(self, t, x=10, y=10):
+        return {"kind": "text", "x": x, "y": y, "text": t}
+
+    def test_each_layout_draws_its_own(self):
+        draw_log(self.tmp / "classic.jsonl", "classic", [self.text("Red 1"), self.text("Blue 2", y=30)])
+        draw_log(self.tmp / "minimal.jsonl", "minimal", [self.text("1-2")])
+        draw_log(self.tmp / "big-score.jsonl", "big-score", [self.text("1 : 2", x=500)])
+        r = self.check("classic", "minimal", "big-score")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("ok   foundation.ctf-hud", r.stdout)
+
+    def test_a_clock_that_moved_is_no_difference(self):
+        draw_log(self.tmp / "classic.jsonl", "classic", [self.text("0:59")])
+        draw_log(self.tmp / "minimal.jsonl", "minimal", [self.text("0:58")])
+        r = self.check("classic", "minimal")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("layout classic: draws the same as minimal", r.stdout)
+
+    def test_a_layout_the_zone_did_not_give(self):
+        draw_log(self.tmp / "classic.jsonl", "classic", [self.text("a")])
+        draw_log(self.tmp / "minimal.jsonl", "classic", [self.text("b")])
+        r = self.check("classic", "minimal")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("layout minimal: the zone gave feature.layout 'classic'", r.stdout)
+
+    def test_a_hud_that_never_drew(self):
+        draw_log(self.tmp / "classic.jsonl", "classic", [self.text("a")])
+        draw_log(self.tmp / "minimal.jsonl", "minimal", [], pack="foundation.ctf-hud")
+        r = self.check("classic", "minimal")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("never drew on the HUD", r.stdout)
+
+    def test_nothing_of_its_own(self):
+        a, b = self.text("a"), self.text("b", y=40)
+        draw_log(self.tmp / "classic.jsonl", "classic", [a, b])
+        draw_log(self.tmp / "minimal.jsonl", "minimal", [a])
+        r = self.check("classic", "minimal")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("layout minimal: draws nothing the other layouts don't", r.stdout)
 
 
 class Scripts(unittest.TestCase):
@@ -92,7 +244,8 @@ class Scripts(unittest.TestCase):
     def test_walkthrough_help(self):
         r = subprocess.run(["bash", str(HERE / "walkthrough.sh"), "--help"], capture_output=True, text=True, check=False)
         self.assertEqual(r.returncode, 0, r.stderr)
-        for word in ("--bin", "--oss-server", "--oss-client", "--work-around", "features-module", "example-modules", "hud-pack"):
+        for word in ("--bin", "--oss-server", "--oss-client", "--work-around", "features-module", "example-modules", "hud-pack",
+                     "--bundles", "scratch key"):
             self.assertIn(word, r.stdout)
 
 
