@@ -436,7 +436,7 @@ test("public page: a zone's open arenas and its whole log, newest first, 50 at a
   assert.equal(root.querySelector("#ar-view").hidden, false);
   assert.match(root.querySelector("#ar-open").textContent, /<script>x<\/script>/, "a pitch is text");
   assert.match(root.querySelector("#ar-open").textContent, /15 January 2027/);
-  assert.equal(root.querySelector("#ar-start").href, `/zones/#zone=${ZID}&tab=owned`);
+  assert.equal(root.querySelector("#ar-start").href, `/my-arenas/#zone=${ZID}`);
   assert.deepEqual(fetch.calls, [`/api/zones/${ZID}/arenas`, `/api/zones/${ZID}/arena-log?after=0`, `/api/zones/${ZID}/arena-log?after=200`],
     "the whole log is read, page by page, to its end");
   const log = root.querySelector("#ar-log");

@@ -96,7 +96,7 @@ export function mount(doc = document, env = {}) {
     }
     dir.hidden = true;
     $("#ar-zone").textContent = `Zone ${zone}`;
-    $("#ar-start").href = `/zones/#${new URLSearchParams({ zone, tab: "owned" })}`;
+    $("#ar-start").href = `/my-arenas/#${new URLSearchParams({ zone })}`; // its Start an arena form
     say(state, "Loading…", "info");
     const r = await call(`/api/zones/${encodeURIComponent(zone)}/arenas`);
     if (mine !== seq) return;

@@ -142,12 +142,12 @@ test("reading a mode file: JSON, the rules, and a mode made by someone else kept
   assert.equal(theirs.madeBy, "Lyra");
 });
 
-test("a mode downloads as its own JSON file, and links open it on My zones", () => {
+test("a mode downloads as its own JSON file, and links open it on My arenas", () => {
   const f = modeFile(MODE({ name: "Fast Duel: 3 rounds!" }));
   assert.equal(f.name, "fast-duel-3-rounds.mode.json");
   assert.deepEqual(JSON.parse(f.text), MODE({ name: "Fast Duel: 3 rounds!" }));
   const item = { id: "AbC-12_xyz", feature: { id: "foundation.duel", version: "0.2.0" } };
-  assert.equal(modeHref("zmine", item), "/zones/#zone=zmine&tab=owned&add=foundation.duel&mode=AbC-12_xyz");
+  assert.equal(modeHref("zmine", item), "/my-arenas/#zone=zmine&add=foundation.duel&mode=AbC-12_xyz");
   assert.equal(zoneWords(ZONES[0]), "Zone zbound (as Nova)");
   assert.equal(zoneWords({ ...ZONES[1], online: false }), "Your zone zmine, offline");
   assert.match(itemWords({ made_by: "Nova", feature: item.feature, updated_at: 1800000000 }), /^Made by Nova · for foundation\.duel 0\.2\.0 · changed \d+ \w+ \d{4}$/);
@@ -181,14 +181,14 @@ test("the list: a card per mode, newest first, with its maker, bundle and links 
   // owned zones first in the picker; the links go to the zone picked
   assert.equal(root.querySelector("#am-zone").hidden, false);
   assert.deepEqual(root.querySelector("#am-zone-pick").children.map((o) => o.value), ["zmine", "zbound"]);
-  assert.equal(c.link("Add to an arena").href, "/zones/#zone=zmine&tab=owned&add=foundation.ctf&mode=id1");
+  assert.equal(c.link("Add to an arena").href, "/my-arenas/#zone=zmine&add=foundation.ctf&mode=id1");
   assert.equal(c.link("Open in the wizard"), null, "one main action");
   assert.equal(c.link("Add to my zone"), null);
   assert.ok(!c.all().some((e) => e.tagName === "A" && /tab=features/.test(e.href || "")), "never the zone-wide Bundles tab");
   const pick = root.querySelector("#am-zone-pick");
   pick.value = "zbound";
   await pick.fire("change");
-  assert.equal(card("New CTF").link("Add to an arena").href, "/zones/#zone=zbound&tab=owned&add=foundation.ctf&mode=id1", "a zone you're bound in too");
+  assert.equal(card("New CTF").link("Add to an arena").href, "/my-arenas/#zone=zbound&add=foundation.ctf&mode=id1", "a zone you're bound in too");
 });
 
 test("no modes, no zones: each says so", async () => {

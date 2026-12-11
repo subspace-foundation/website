@@ -14,18 +14,18 @@ import { mountFiles, RENAME_FILES } from "./armory-files.js";
 
 export const ARMORY_PATH = "/armory/";
 export const ZONES_PATH = "/zones/";
+export const MY_ARENAS_PATH = "/my-arenas/";
 export const FOUNDRY_PATH = "/foundry/";
 
 /** A Foundry item's own address on the Foundry page. */
 export const foundryHref = (fid) => `${FOUNDRY_PATH}#${new URLSearchParams({ item: fid })}`;
 
-/** Where Add to an arena goes on My zones, in zone `zone`: the game mode wizard, the Add part of an
-    owned arena's Features (the Owned arenas tab), which fills itself in from the mode's Armory id
-    (`mode`). It opens your one open arena there, or asks which. Never the zone-wide Features tab:
-    a saved mode is an arena owner's setup. */
+/** Where Add to an arena goes on My arenas, in zone `zone`: the game mode wizard on an arena's Game
+    mode tab, which fills itself in from the mode's Armory id (`mode`). It opens your one open arena
+    there, or asks which. Never the zone-wide Bundles tab: a saved mode is an arena owner's setup. */
 export function modeHref(zone, item) {
-  const p = new URLSearchParams({ zone, tab: "owned", add: item.feature.id, mode: item.id });
-  return `${ZONES_PATH}#${p.toString()}`;
+  const p = new URLSearchParams({ zone, add: item.feature.id, mode: item.id });
+  return `${MY_ARENAS_PATH}#${p.toString()}`;
 }
 
 /** A zone as the picker names it: its id, and the player you have bound there. */
