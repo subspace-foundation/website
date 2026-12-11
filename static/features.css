@@ -41,3 +41,14 @@
 .feat-body { padding-top: 20px; }
 .needs { grid-template-columns: 120px minmax(0, 1fr); max-width: 68ch; font-size: 15px; }
 .needs dt { font-size: 14px; }
+
+/* A feature's HUD layouts (build.py layouts_section), each with its still recorded in game. */
+.lay { margin-bottom: 28px; }
+.lay-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 14px 0 0; }
+.lay-card { margin: 0; display: grid; grid-template-rows: auto 1fr; border: 1px solid var(--line-2); border-radius: var(--r-l); background: var(--surface); overflow: hidden; }
+.lay-card img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; background: #05060a; border-bottom: 1px solid var(--line); }
+.lay-card figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 10px 12px 12px; }
+.lay-name { font-weight: 600; color: var(--ink); }
+.lay-tag { font: 600 11px/1 var(--text); letter-spacing: .04em; padding: 4px 6px; border-radius: var(--r-s); color: var(--muted); border: 1px solid var(--line-2); }
+.lay-desc { flex-basis: 100%; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.lay-note { margin: 10px 0 0; color: var(--faint); font-size: 13.5px; }

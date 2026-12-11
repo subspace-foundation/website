@@ -1397,8 +1397,9 @@ def feature_page(f: Feature, ids: set[str], signers: dict[str, str] | None = Non
     pack = (packs or {}).get(f.pack["id"]) if f.pack else None
     if pack is not None and pack.version != f.pack["version"]:
         pack = None
+    top, demo = listing_media(f.pack["id"] if f.pack else f.feature_id, pack)
     return listing_page(crumb=("Features", "/features/"), name=f.name, line=page_line(f.feature_id, f.summary),
-                        note="", media=listing_media(f.pack["id"] if f.pack else f.feature_id, pack),
+                        note="", media=(top, layouts_section(f) + demo),
                         action=action, facts=facts, tech=tech, more=more, label="Feature facts")
 
 
@@ -1460,6 +1461,83 @@ PREVIEWS = {
     "foundation.voice-menu": "menu",
     "example.zone-commands": "cmds",
 }
+
+
+# Each HUD layout's still, recorded in game (website#165, docs/design/hud-layout-picker.md):
+# static/shots/layouts/<feature id>/<layout id>.jpg (1280x720) and <layout id>-thumb.jpg (320x180).
+# features.json gives them as each layout choice's `preview` and `thumb`, for My zones' picker; the
+# feature's page shows them. A published feature whose owners may pick a layout needs both for each
+# layout they may pick, or the build stops: that is the Hub's check of what owners are offered.
+# A feature built unsigned, to try it locally, is not held to it.
+LAYOUT_SHOTS = ROOT / "static" / "shots" / "layouts"
+
+
+def layout_entry(pack_settings: dict) -> dict | None:
+    """The `layout` pack choice of a [pack_settings] as features.json carries it, or None."""
+    for key, e in (pack_settings or {}).items():
+        if key.lower() == "layout" and isinstance(e, dict) and e.get("from") == "layouts":
+            return e
+    return None
+
+
+def add_layout_stills(f: "Feature", shots: Path | None = None) -> None:
+    shots = shots or LAYOUT_SHOTS
+    """Gives each layout choice of `f` (and of its older versions) the stills the Hub has for it."""
+    for ps in [f.pack_settings] + [v.get("pack_settings") or {} for v in f.versions.values()]:
+        e = layout_entry(ps)
+        for c in (e or {}).get("choices", []):
+            for kind, suffix in (("preview", ""), ("thumb", "-thumb")):
+                if (shots / f.feature_id / f"{c['id']}{suffix}.jpg").is_file():
+                    c[kind] = f"/static/shots/layouts/{f.feature_id}/{c['id']}{suffix}.jpg"
+
+
+def missing_layout_stills(f: "Feature", shots: Path | None = None) -> list[str]:
+    """The stills a feature's owners would be offered without: for each layout its [owner] lets them
+    pick (all of the pack's, unless it names `choices`), when it lets them pick the layout at all."""
+    shots = shots or LAYOUT_SHOTS
+    e = layout_entry(f.pack_settings)
+    owner = (f.owner or {}).get("settings") or {}
+    lim = next((v for k, v in owner.items() if k.lower() == "layout"), None)
+    if e is None or lim is None:
+        return []
+    allowed = {c.lower() for c in lim.get("choices", [])} if isinstance(lim, dict) and lim.get("choices") else None
+    missing = []
+    for c in e.get("choices", []):
+        if allowed is not None and c["id"].lower() not in allowed:
+            continue
+        for suffix in ("", "-thumb"):
+            rel = f"static/shots/layouts/{f.feature_id}/{c['id']}{suffix}.jpg"
+            if not (shots / f.feature_id / f"{c['id']}{suffix}.jpg").is_file():
+                missing.append(rel)
+    return missing
+
+
+def check_layout_stills(features: list["Feature"], shots: Path | None = None) -> None:
+    """Stops the build when a signed feature, one zones may install, lacks a still of a layout its
+    owners may pick. An unsigned build, for trying a bundle locally, is not stopped."""
+    missing = [m for f in features if f.signature for m in missing_layout_stills(f, shots)]
+    if missing:
+        raise PackError("HUD layouts owners may pick need a still recorded in game: " + ", ".join(missing))
+
+
+def layouts_section(f: "Feature") -> str:
+    """The feature page's Layouts: each of its pack's layouts, with its still when the Hub has one."""
+    e = layout_entry(f.pack_settings)
+    choices = (e or {}).get("choices", [])
+    if len(choices) < 2:
+        return ""
+    cards = []
+    for i, c in enumerate(choices):
+        pic = (f'<img src="{esc(c["preview"])}" width="1280" height="720" alt="" loading="lazy" decoding="async">'
+               if c.get("preview") else "")
+        tag = '<span class="lay-tag">Default</span>' if i == 0 else ""
+        cards.append(f'<figure class="lay-card">{pic}<figcaption><span class="lay-name">{esc(c["name"])}</span>{tag}'
+                     f'<span class="lay-desc">{esc(c.get("description", ""))}</span></figcaption></figure>')
+    owners = ("An arena's owner picks one for their arena on My zones." if f.owner and any(
+        k.lower() == "layout" for k in (f.owner.get("settings") or {})) else "A zone's staff pick one for each arena.")
+    return (f'<section class="pack-sec lay" aria-labelledby="layouts"><div class="sec-head"><h2 class="h2" id="layouts">'
+            f'HUD layouts</h2><span class="aside">{esc(owners)}</span></div><div class="lay-grid">{"".join(cards)}</div>'
+            f'<p class="lay-note">Recorded in game. Each is drawn by the feature\'s own pack; picking one changes only which.</p></section>')
 
 
 # Pictures recorded in game, in static/shots/: <name>.jpg (16:9, the pack page) and, unless the lists
@@ -2473,6 +2551,9 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         print("note: the pack-only feature candidates were not built or checked: no oss-pack", file=sys.stderr)
     features = [f for f, _ in built]
     same_packs_as_published(features, packs)
+    for f in features:
+        add_layout_stills(f)
+    check_layout_stills(features)
 
     if out.exists():
         safe_to_replace(out)
@@ -2482,6 +2563,8 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     (out / "create").mkdir()
     (out / "download").mkdir()
     shutil.copytree(ROOT / "static", out / "static")
+    if LAYOUT_SHOTS.is_dir() and LAYOUT_SHOTS.resolve() != (ROOT / "static" / "shots" / "layouts").resolve():
+        shutil.copytree(LAYOUT_SHOTS, out / "static" / "shots" / "layouts", dirs_exist_ok=True)  # a test's own
 
     (out / "index.html").write_text(
         render("home.html", "Foundation: packs for every SubSpace zone", "/", home_body(packs, features), home=True,

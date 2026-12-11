@@ -15,6 +15,7 @@ import tempfile
 import textwrap
 import tomllib
 import types
+from unittest import mock
 import unittest
 import unittest.mock
 import shutil
@@ -372,27 +373,71 @@ class Features(Fixture):
         man = manifest({}) + "".join(f"\n[[layout]]\n{t}\n" for t in layouts)
         make_zip(self.src / "examples" / "hello.zip", {}, man=man)
 
-    def test_owner_and_pack_settings_are_in_features_json(self):
+    def layout_feature(self, owner_layout='layout = { choices = ["classic"] }'):
+        """A feature whose pack offers classic and big-score, its owners picking per `owner_layout`."""
         self.use_layouts(['id = "classic"\nname = "Classic"\ndescription = "Score at the top."',
                           'id = "big-score"\nname = "Big score"\ndescription = "The score large."'])
-        self.feature_toml.write_text(FEATURE_TOML + textwrap.dedent("""
+        self.feature_toml.write_text(FEATURE_TOML + textwrap.dedent(f"""
             [owner.settings]
-            RoundSecs = { min = 120, max = 900 }
-            Route = {}
-            layout = { choices = ["classic"] }
+            RoundSecs = {{ min = 120, max = 900 }}
+            Route = {{}}
+            {owner_layout}
 
             [pack_settings.layout]
             type = "choice"
             from = "layouts"
         """))
-        self.run_build()
+
+    def stills(self, *names):
+        """A layout stills folder for the build, holding `names` (e.g. "classic", "classic-thumb")."""
+        shots = self.d / "layout-shots"
+        (shots / "example.tag-run").mkdir(parents=True, exist_ok=True)
+        for n in names:
+            (shots / "example.tag-run" / f"{n}.jpg").write_bytes(b"\xff\xd8\xff")
+        return mock.patch.object(build, "LAYOUT_SHOTS", shots)
+
+    def test_owner_and_pack_settings_are_in_features_json(self):
+        self.layout_feature()
+        with self.stills("classic", "classic-thumb"):
+            self.run_build()
         [e] = self.catalogue()["features"]
         self.assertEqual(e["owner"], {"settings": {
             "RoundSecs": {"min": 120, "max": 900}, "Route": {}, "layout": {"choices": ["classic"]}}})
         self.assertEqual(e["pack_settings"], {"layout": {"type": "choice", "from": "layouts", "choices": [
-            {"id": "classic", "name": "Classic", "description": "Score at the top."},
+            {"id": "classic", "name": "Classic", "description": "Score at the top.",
+             "preview": "/static/shots/layouts/example.tag-run/classic.jpg",
+             "thumb": "/static/shots/layouts/example.tag-run/classic-thumb.jpg"},
             {"id": "big-score", "name": "Big score", "description": "The score large."},
         ]}})
+
+    def test_a_signed_feature_needs_a_still_of_each_layout_its_owners_may_pick(self):
+        self.layout_feature("layout = {}")
+        with self.stills("classic", "classic-thumb", "big-score"):
+            with self.assertRaises(build.PackError) as cm:
+                self.run_build()
+        self.assertIn("static/shots/layouts/example.tag-run/big-score-thumb.jpg", str(cm.exception))
+        self.assertNotIn("classic", str(cm.exception))
+
+    def test_an_unsigned_build_or_a_layout_owners_dont_pick_needs_no_still(self):
+        self.layout_feature("layout = {}")
+        with self.stills():
+            self.run_build(unsigned=True)
+        self.layout_feature("")
+        with self.stills():
+            self.run_build()
+        self.assertNotIn("preview", json.dumps(self.catalogue()))
+
+    def test_the_feature_page_shows_its_layouts_with_their_stills(self):
+        self.layout_feature()
+        with self.stills("classic", "classic-thumb"):
+            self.run_build()
+        page = self.page("features/example.tag-run/index.html")
+        self.assertIn('id="layouts">HUD layouts</h2>', page)
+        self.assertIn("An arena&#x27;s owner picks one for their arena on My zones.", page)
+        self.assertIn('<img src="/static/shots/layouts/example.tag-run/classic.jpg"', page)
+        self.assertIn('<span class="lay-name">Classic</span><span class="lay-tag">Default</span>', page)
+        self.assertIn('<span class="lay-name">Big score</span><span class="lay-desc">The score large.</span>', page)
+        self.assertEqual(page.count("<img src=\"/static/shots/layouts/"), 1, "big-score has no still yet")
 
     def test_point_and_path_pack_choices_are_in_features_json_with_their_tiles(self):
         # feature-bundle 0.7.0: a place on the arena's map, which needs no layouts
