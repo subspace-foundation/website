@@ -96,6 +96,7 @@ export class Editor {
     this.limit = limit;
     this.lastMerge = null;
     this.selected = null;
+    this.selectedRule = null;
     this.hidden = new Set(); // hidden in the editor only; the design doesn't change
     this.listeners = new Set();
   }
@@ -145,6 +146,8 @@ export class Editor {
 
   keepSelection() {
     if (this.selected && !this.element(this.selected)) this.selected = null;
+    if (this.selectedRule != null && this.selectedRule >= (this.design.rules || []).length)
+      this.selectedRule = (this.design.rules || []).length ? this.design.rules.length - 1 : null;
   }
 
   element(id) { return this.design.elements.find((e) => e.id === id) || null; }
@@ -331,5 +334,144 @@ export class Editor {
   toggleHidden(id) {
     if (this.hidden.has(id)) this.hidden.delete(id); else this.hidden.add(id);
     this.emit("select");
+  }
+
+  // Rules (the When tab) ------------------------------------------------------------------
+
+  get rules() { return this.design.rules || []; }
+  get counters() { return this.design.counters || []; }
+
+  /** The When tab's selected rule, by its place in the list, or null. */
+  selectRule(i) {
+    this.selectedRule = Number.isInteger(i) && i >= 0 && i < this.rules.length ? i : null;
+    this.lastMerge = null;
+    this.emit("select");
+  }
+
+  /** Adds a rule at the end and selects it. Returns its place. */
+  addRule(rule) {
+    this.change((d) => { (d.rules ??= []).push(clone(rule)); });
+    this.selectRule(this.rules.length - 1);
+    return this.selectedRule;
+  }
+
+  removeRule(i) {
+    this.change((d) => {
+      d.rules.splice(i, 1);
+      if (!d.rules.length) delete d.rules;
+    });
+    this.selectRule(Math.min(i, this.rules.length - 1));
+  }
+
+  /** Moves a rule up (earlier: it runs first on a shared moment) or down. Returns whether it moved. */
+  moveRule(i, dir) {
+    const j = dir === "up" ? i - 1 : i + 1;
+    if (i < 0 || j < 0 || j >= this.rules.length) return false;
+    this.change((d) => { const [r] = d.rules.splice(i, 1); d.rules.splice(j, 0, r); });
+    this.selectRule(j);
+    return true;
+  }
+
+  /** Sets a field of a rule: "when", "title", "cond.contains". Typing in one is one undo step. */
+  setRule(i, path, value) {
+    if (value === null || value === "") value = undefined;
+    this.change((d) => { if (d.rules?.[i]) setPath(d.rules[i], path, value); }, { merge: `rule:${i}:${path}` });
+  }
+
+  /** Replaces a rule's conditions (an empty table removes them). */
+  setCond(i, cond) {
+    const c = Object.fromEntries(Object.entries(cond || {}).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+    this.change((d) => {
+      const r = d.rules?.[i];
+      if (!r) return;
+      if (Object.keys(c).length) r.cond = c; else delete r.cond;
+    });
+  }
+
+  addAction(i, action) {
+    this.change((d) => { const r = d.rules?.[i]; if (r) (r.actions ??= []).push(clone(action)); });
+  }
+
+  removeAction(i, j) {
+    this.change((d) => { d.rules?.[i]?.actions?.splice(j, 1); });
+  }
+
+  moveAction(i, j, dir) {
+    const acts = this.rules[i]?.actions || [];
+    const k = dir === "up" ? j - 1 : j + 1;
+    if (k < 0 || k >= acts.length) return false;
+    this.change((d) => { const a = d.rules[i].actions; const [x] = a.splice(j, 1); a.splice(k, 0, x); });
+    return true;
+  }
+
+  /** Sets a field of an action: "target", "volume", "spec.count", "spec.at". */
+  setAction(i, j, path, value) {
+    if (value === null || value === "") value = undefined;
+    this.change((d) => { const a = d.rules?.[i]?.actions?.[j]; if (a) setPath(a, path, value); }, { merge: `action:${i}:${j}:${path}` });
+  }
+
+  /** Replaces an action whole (a new kind of action in its row). */
+  replaceAction(i, j, action) {
+    this.change((d) => { const r = d.rules?.[i]; if (r?.actions?.[j]) r.actions[j] = clone(action); });
+  }
+
+  // Counters ------------------------------------------------------------------------------
+
+  counter(id) { return this.counters.find((c) => c.id === id) || null; }
+
+  /** Adds a counter (a two-minute countdown to start from) and returns its id. */
+  addCounter(stem = "timer") {
+    const taken = new Set(this.counters.map((c) => c.id));
+    let id = stem;
+    for (let n = 2; taken.has(id); n++) id = stem + n;
+    this.change((d) => { (d.counters ??= []).push({ id, from: 120, step: -1, every: 1, stop_at: 0 }); });
+    return id;
+  }
+
+  setCounter(id, path, value) {
+    if (value === null || value === "") value = undefined;
+    this.change((d) => { const c = d.counters?.find((x) => x.id === id); if (c) setPath(c, path, value); }, { merge: `counter:${id}:${path}` });
+  }
+
+  /** Renames a counter and every rule and text that uses it. Returns a problem, or null when done. */
+  renameCounter(id, to) {
+    if (to === id) return null;
+    if (!ID.test(to)) return "A counter's name is a lower-case letter, then up to 31 letters, digits, - or _.";
+    if (this.counter(to)) return `There is already a counter called ${to}.`;
+    if (!this.counter(id)) return `There is no counter called ${id}.`;
+    const token = new RegExp(`\\{counter\\.${id.replace(/[-]/g, "\\-")}(?=[:}])`, "g");
+    this.change((d) => {
+      d.counters.find((c) => c.id === id).id = to;
+      for (const r of d.rules || []) {
+        if (r.when === `counter.${id}.end`) r.when = `counter.${to}.end`;
+        if (r.cond?.counter === id) r.cond.counter = to;
+        for (const a of r.actions || []) {
+          if (a.counter === id) a.counter = to;
+          if (typeof a.value === "string") a.value = a.value.replace(token, `{counter.${to}`);
+        }
+      }
+      for (const e of d.elements) if (typeof e.text === "string") e.text = e.text.replace(token, `{counter.${to}`);
+    });
+    return null;
+  }
+
+  /** The rules that use a counter (its end, a condition or an action), numbered from 1. */
+  counterUses(id) {
+    const out = [];
+    this.rules.forEach((r, i) => {
+      if (r.when === `counter.${id}.end` || r.cond?.counter === id || (r.actions || []).some((a) => a.counter === id)) out.push(i + 1);
+    });
+    return out;
+  }
+
+  /** Removes a counter, unless a rule uses it: then returns which, and changes nothing. */
+  removeCounter(id) {
+    const uses = this.counterUses(id);
+    if (uses.length) return `Rule${uses.length > 1 ? "s" : ""} ${uses.join(", ")} use${uses.length > 1 ? "" : "s"} ${id}: change ${uses.length > 1 ? "them" : "it"} first.`;
+    this.change((d) => {
+      d.counters = (d.counters || []).filter((c) => c.id !== id);
+      if (!d.counters.length) delete d.counters;
+    });
+    return null;
   }
 }

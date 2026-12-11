@@ -283,3 +283,87 @@ test("an element past the edge at some screen size is found", () => {
 test("every group the issue names is in Layers", () => {
   assert.deepEqual(GROUPS.map((g) => g.label), ["HUD", "Panels", "World", "Under ships and names", "Ships", "Names"]);
 });
+
+// Rules and counters (the When tab) -------------------------------------------------------
+
+const whenDesign = () => ({
+  elements: [{ id: "banner", kind: "text", text: "{counter.round:clock} left", visible: "shown" }],
+  counters: [{ id: "round", from: 120, step: -1, every: 1, stop_at: 0 }],
+});
+
+test("rules: add, select, move, remove, with undo", () => {
+  const ed = new Editor(whenDesign());
+  assert.equal(ed.addRule({ id: "r1", when: "load", actions: [] }), 0);
+  assert.equal(ed.addRule({ id: "r2", when: "kill.mine", actions: [] }), 1);
+  assert.equal(ed.selectedRule, 1);
+  assert.ok(ed.moveRule(1, "up"));
+  assert.deepEqual(ed.rules.map((r) => r.id), ["r2", "r1"]);
+  assert.equal(ed.selectedRule, 0);
+  assert.equal(ed.moveRule(0, "up"), false);
+  ed.removeRule(0);
+  assert.deepEqual(ed.rules.map((r) => r.id), ["r1"]);
+  assert.equal(ed.selectedRule, 0);
+  ed.removeRule(0);
+  assert.equal(ed.design.rules, undefined, "no empty rules table is kept");
+  assert.equal(ed.selectedRule, null);
+  ed.undo();
+  assert.deepEqual(ed.rules.map((r) => r.id), ["r1"]);
+});
+
+test("rules: typing in a field is one undo step; conditions clear to nothing", () => {
+  const ed = new Editor(whenDesign());
+  ed.addRule({ id: "r1", when: "chat.arena", cond: { contains: "" }, actions: [] });
+  for (const t of ["r", "ro", "round over"]) ed.setRule(0, "cond.contains", t);
+  assert.equal(ed.rules[0].cond.contains, "round over");
+  ed.undo();
+  assert.equal(ed.rules[0].cond.contains, "");
+  ed.setCond(0, { streak_at_least: undefined, counter: "" });
+  assert.equal(ed.rules[0].cond, undefined);
+  ed.setCond(0, { counter: "round", below: 10 });
+  assert.deepEqual(ed.rules[0].cond, { counter: "round", below: 10 });
+});
+
+test("actions: add, set, move, replace, remove", () => {
+  const ed = new Editor(whenDesign());
+  ed.addRule({ id: "r1", when: "load", actions: [] });
+  ed.addAction(0, { act: "show", target: "banner" });
+  ed.addAction(0, { act: "burst", spec: { count: 10, at: "me" } });
+  ed.setAction(0, 1, "spec.count", 20);
+  ed.setAction(0, 1, "spec.at", "element:banner");
+  assert.deepEqual(ed.rules[0].actions[1], { act: "burst", spec: { count: 20, at: "element:banner" } });
+  assert.ok(ed.moveAction(0, 1, "up"));
+  assert.equal(ed.rules[0].actions[0].act, "burst");
+  assert.equal(ed.moveAction(0, 0, "up"), false);
+  ed.replaceAction(0, 0, { act: "start", counter: "round" });
+  assert.deepEqual(ed.rules[0].actions[0], { act: "start", counter: "round" });
+  ed.removeAction(0, 0);
+  assert.deepEqual(ed.rules[0].actions, [{ act: "show", target: "banner" }]);
+});
+
+test("renaming an element follows into burst places", () => {
+  const ed = new Editor(whenDesign());
+  ed.addRule({ id: "r1", when: "load", actions: [{ act: "show", target: "banner" }, { act: "burst", spec: { at: "element:banner" } }] });
+  assert.equal(ed.rename("banner", "title"), null);
+  assert.deepEqual(ed.rules[0].actions, [{ act: "show", target: "title" }, { act: "burst", spec: { at: "element:title" } }]);
+});
+
+test("counters: add, set, rename everywhere, and removal refuses while used", () => {
+  const ed = new Editor(whenDesign());
+  assert.equal(ed.addCounter("round"), "round2");
+  ed.setCounter("round2", "from", 30);
+  assert.equal(ed.counter("round2").from, 30);
+  ed.addRule({ id: "r1", when: "counter.round.end", actions: [{ act: "reset", counter: "round" }, { act: "set", target: "banner", field: "text", value: "{counter.round}!" }] });
+  ed.addRule({ id: "r2", when: "every.1", cond: { counter: "round", below: 10 }, actions: [] });
+  assert.deepEqual(ed.counterUses("round"), [1, 2]);
+  assert.match(ed.removeCounter("round"), /Rules 1, 2 use round/);
+  assert.equal(ed.renameCounter("round", "Bad"), "A counter's name is a lower-case letter, then up to 31 letters, digits, - or _.");
+  assert.match(ed.renameCounter("round", "round2"), /already/);
+  assert.equal(ed.renameCounter("round", "clock"), null);
+  assert.equal(ed.rules[0].when, "counter.clock.end");
+  assert.equal(ed.rules[0].actions[0].counter, "clock");
+  assert.equal(ed.rules[0].actions[1].value, "{counter.clock}!");
+  assert.equal(ed.rules[1].cond.counter, "clock");
+  assert.equal(ed.element("banner").text, "{counter.clock:clock} left");
+  assert.equal(ed.removeCounter("round2"), null);
+  assert.deepEqual(ed.counters.map((c) => c.id), ["clock"]);
+});
