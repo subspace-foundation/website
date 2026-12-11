@@ -461,7 +461,7 @@ export function mount(doc = document, env = {}) {
   function tabs(zoneId, tab, owned, bots) {
     const nav = el("nav", "mz-tabs");
     nav.setAttribute("aria-label", "This zone");
-    const views = [["", "Arenas"], ["features", "Features"]];
+    const views = [["", "Arenas"], ["features", "Bundles"]];
     if (owned) views.push(["owned", "Owned arenas"]);
     if (bots) views.push(["bots", "Bots"]);
     for (const [t, words] of views) {

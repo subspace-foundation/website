@@ -153,7 +153,7 @@ test("an owner sees each open arena's co-moderators, removes one and names anoth
   const mine = section(body, "Your arenas");
   const part = group(mine, "duel-pit");
   assert.ok(part, "a group for each open arena");
-  assert.match(mine.textContent, /A co-moderator may change the arena's settings, its features' settings and its bots/);
+  assert.match(mine.textContent, /A co-moderator may change the arena's settings, its bundles' settings and its bots/);
   assert.match(part.textContent, /rhea/);
   assert.match(part.textContent, /1 of 2 named/);
 

@@ -468,7 +468,7 @@ test("the Foundry: a kind filter lists shared files with previews; keep a copy a
   await kind.fire("change");
   await settle();
   assert.ok(calls.some((c) => c.path === "/api/foundry?kind=map"));
-  assert.equal(root.querySelector("#fd-feature-field").hidden, true, "the feature filter is for game modes");
+  assert.equal(root.querySelector("#fd-feature-field").hidden, true, "the bundle filter is for game modes");
   assert.equal(root.querySelector("#fd-modes-h")._text, "Maps");
   const card = root.querySelector(".fd-filecard");
   assert.match(card.querySelector(".fd-meta")._text, /^Made by Lyra · a map · 900 bytes · shared /);
