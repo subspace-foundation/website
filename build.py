@@ -1786,12 +1786,12 @@ def demo_attrs(p: Pack) -> str:
 # kill streak, as #137 had them; then Name Effects with its different effects (website#176).
 HOME_SHOWCASE = [
     ("foundation.voice-menu", "Zones bring their own game",
-     ("Custom HUDs, menus, sounds and music", "Delivered the moment you join",
-      "New game modes, no server rebuild")),
+     ("Custom HUDs, menus, sounds and music", "New game modes, no server rebuild", "Bots and matchmaking, built in")),
     ("example.kill-streak", "Play in your browser",
-     ("Nothing to install", "Classic graphics and sounds built in", "Smoother ship movement")),
-    ("foundation.name-fx", "A modern look",
-     ("Glow and motion", "Real light from every shot and explosion", "Any resolution, any refresh rate")),
+     ("Nothing to install", "Smoother ship movement", "Real light from every shot and explosion")),
+    ("foundation.name-fx", "Run your arena from the web",
+     ("Install game modes and layouts from the site", "Signed bundles your zone can trust",
+      "Your ASSS zone moves right over")),
 ]
 # What the game is built on, for Continuum players (website#200). Only what is true today: not every
 # ASSS module is ported, Continuum's encryption isn't in it, and only the browser client uses QUIC.
