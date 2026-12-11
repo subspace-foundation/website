@@ -23,7 +23,7 @@ export const MAP_BOUND = new Set(["region", "regions", "staged_regions", "point"
     rectangle (an owner's). */
 export function mapHint(s, { rect = false } = {}) {
   if (s && s.type === "region" && rect) return "Click a region on the map to pick it, or drag a rectangle to mark the tiles yourself.";
-  if (s && s.type === "staged_regions" && rect) return "Click regions, or drag rectangles, to add them to the last stage; Next stage starts another.";
+  if (s && s.type === "staged_regions" && rect) return "Click regions, or drag rectangles, to add them to the stage picked under the box; Next stage starts another.";
   return {
     point: "Click the map to set this tile.",
     path: "Click the map to add points, in order. Each snaps to the middle of its tile.",
@@ -36,7 +36,7 @@ export function mapHint(s, { rect = false } = {}) {
 
 /** A click on tile (x, y) applied to a map-bound field's text: the new text. `regionAt(x, y)` names
     the region there (or ""); `values` holds the form's values, for a stops setting's path. */
-export function clickText(s, text, x, y, { regionAt = () => "", values = {} } = {}) {
+export function clickText(s, text, x, y, { regionAt = () => "", values = {}, stage = -1 } = {}) {
   const t = String(text || "").trim();
   const split = (str, sep) => (str ? str.split(sep).map((p) => p.trim()).filter(Boolean) : []);
   switch (s.type) {
@@ -67,8 +67,9 @@ export function clickText(s, text, x, y, { regionAt = () => "", values = {} } = 
       if (!name) return t;
       const stages = stagedNames(t).map((st) => st.filter(Boolean));
       if (!stages.length) stages.push([]);
-      const last = stages[stages.length - 1];
-      stages[stages.length - 1] = last.includes(name) ? last.filter((n) => n !== name) : [...last, name];
+      const at = stage >= 0 && stage < stages.length ? stage : stages.length - 1;
+      const list = stages[at];
+      stages[at] = list.includes(name) ? list.filter((n) => n !== name) : [...list, name];
       return stagedText(stages);
     }
     default: return t;
@@ -123,12 +124,13 @@ export function stagedNames(text) {
 /** Stages of names back to a `staged_regions` text. */
 export const stagedText = (stages) => stages.map((st) => st.join(", ")).join("; ");
 
-/** A dragged rectangle added to the last stage of a `staged_regions` text. */
-export function stagedAddRect(text, rect) {
+/** A dragged rectangle added to stage `stage` (from 0; the last when not given or not there) of a
+    `staged_regions` text. */
+export function stagedAddRect(text, rect, stage = -1) {
   const stages = stagedNames(text).map((st) => st.filter(Boolean));
   if (!stages.length) stages.push([]);
-  const last = stages[stages.length - 1];
-  if (!last.includes(rect)) last.push(rect);
+  const list = stages[stage >= 0 && stage < stages.length ? stage : stages.length - 1];
+  if (!list.includes(rect)) list.push(rect);
   return stagedText(stages);
 }
 
@@ -233,12 +235,14 @@ export function parseStaged(s, text, { regions = null } = {}) {
   return { value: out };
 }
 
-/** Read stages in words: "stage 1: the region A and a rectangle, tiles …; stage 2: …". */
-export function stagedWords(stages) {
+/** Read stages in words: "stage 1: the region A and a rectangle, tiles …; stage 2: …". With
+    `step`, the checkpoints between stages (stageWhen), each says when it opens: "stage 2, from
+    checkpoint 2: …". */
+export function stagedWords(stages, step = 0) {
   if (!Array.isArray(stages) || !stages.length) return "";
   const one = (n) => (Array.isArray(n) ? `a rectangle, ${rectWords(n)}` : `the region ${n}`);
   const and = (list) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
-  return stages.map((st, i) => `stage ${i + 1}: ${and(st.map(one))}`).join("; ");
+  return stages.map((st, i) => `${stageWhen(i, step).replace(/^S/, "s")}: ${and(st.map(one))}`).join("; ");
 }
 
 /** A rectangle in words: its corners and size. */
@@ -301,17 +305,130 @@ export function pathWalls(path, walls) {
   return hit;
 }
 
-/** A path in words: its points and length, and the walls under it when the map is known. */
-export function pathWords(path, walls = null) {
+/** The wall tiles within `margin` tiles (across or diagonally) of a path's straight legs but not
+    under them, each once, in order along the path: where ships escorting along it brush a wall. */
+export function pathNearWalls(path, walls, margin = PATH_MARGIN) {
+  const hit = [], seen = new Set();
+  if (!Array.isArray(path) || !path.length || !walls || !walls.size || margin < 1) return hit;
+  const under = new Set();
+  const legs = [];
+  for (let i = 0; i < path.length; i++) {
+    const leg = i ? lineTiles(path[i - 1], path[i]) : [path[0]];
+    for (const [x, y] of leg) { under.add(y * MAP_TILES + x); legs.push([x, y]); }
+  }
+  for (const [x, y] of legs) {
+    for (let dy = -margin; dy <= margin; dy++) {
+      for (let dx = -margin; dx <= margin; dx++) {
+        const tx = x + dx, ty = y + dy;
+        if (tx < 0 || ty < 0 || tx >= MAP_TILES || ty >= MAP_TILES) continue;
+        const t = ty * MAP_TILES + tx;
+        if (walls.has(t) && !under.has(t) && !seen.has(t)) { seen.add(t); hit.push([tx, ty]); }
+      }
+    }
+  }
+  return hit;
+}
+
+/** How near a wall a path may run, in tiles, before the site says so: a ship is about two tiles
+    across, so a leg a tile from a wall has its escorts scraping it. */
+export const PATH_MARGIN = 1;
+
+/** Pixels in a tile: a mode's speeds are in pixels a second. */
+export const TILE_PX = 16;
+
+/** The seconds a path takes to push from end to end: { one, full, most } for one attacker and for
+    `most` of them, each adding `bonus` of the speed beyond the first (Escort's Speed, PusherBonus
+    and MaxPushers). Null when the pace is not known or the path has no length. */
+export function pushSecs(path, pace) {
+  const len = pathLength(path) * TILE_PX;
+  const speed = pace && Number(pace.speed);
+  if (!len || !(speed > 0)) return null;
+  const most = pace && Number.isInteger(pace.most) && pace.most > 1 ? pace.most : 1;
+  const bonus = pace && Number(pace.bonus) > 0 ? Number(pace.bonus) : 0;
+  return { one: len / speed, full: len / (speed * (1 + bonus * (most - 1))), most };
+}
+
+/** Seconds in words, rounded: "45 s", "2 min 10 s", "3 min". */
+export function secsWords(secs) {
+  const s = Math.max(1, Math.round(secs));
+  const m = Math.floor(s / 60), r = s % 60;
+  if (!m) return `${s} s`;
+  return r ? `${m} min ${r} s` : `${m} min`;
+}
+
+/** A path's push time in words: "About 1 min 20 s to push with one attacker, 53 s with 3." */
+export function pushWords(path, pace) {
+  const t = pushSecs(path, pace);
+  if (!t) return "";
+  const one = `About ${secsWords(t.one)} to push with one attacker`;
+  return t.most > 1 && Math.round(t.full) !== Math.round(t.one) ? `${one}, ${secsWords(t.full)} with ${t.most}.` : `${one}.`;
+}
+
+/** A path in words: its points and length, how long it takes to push when `pace` is known
+    (pushWords), and, when the map is known, the walls under it and those it runs close to. */
+export function pathWords(path, walls = null, { pace = null } = {}) {
   if (!Array.isArray(path) || !path.length) return "";
   const n = path.length;
   const len = Math.round(pathLength(path));
   let s = `${n} ${n === 1 ? "point" : "points"}, ${len} ${len === 1 ? "tile" : "tiles"} long.`;
+  const push = pushWords(path, pace);
+  if (push) s += ` ${push}`;
   if (walls) {
     const w = pathWalls(path, walls);
     if (w.length) s += ` It crosses ${w.length} wall ${w.length === 1 ? "tile" : "tiles"}, first at ${w[0][0]}, ${w[0][1]}: ships can't fly through.`;
+    // a path through a wall is told that first; the wall's own sides beside it are not news
+    const near = w.length ? [] : pathNearWalls(path, walls);
+    if (near.length) s += ` ${nearWords(near)}`;
   }
   return s;
+}
+
+/** Walls beside a path (pathNearWalls) in words, a sentence starting with `subject`. */
+export function nearWords(near, subject = "It") {
+  return `${subject} runs within a tile of ${near.length === 1 ? "a wall" : `${near.length} wall tiles`}, first at ${near[0][0]}, ${near[0][1]}: ships escorting it will scrape ${near.length === 1 ? "it" : "them"}.`;
+}
+
+/** How many tiles of a region of map `m` (by name, any case) or of a rectangle ([tx1, ty1, tx2,
+    ty2]) are open, not wall, counting up to `enough`: 0 means ships can't be put there. Null for
+    a name the map has no region of. */
+export function openTiles(m, area, enough = 1) {
+  const walls = m && m.walls ? m.walls : new Set();
+  let n = 0;
+  if (Array.isArray(area)) {
+    const [x1, y1, x2, y2] = area;
+    for (let y = y1; y <= y2; y++) {
+      for (let x = x1; x <= x2; x++) if (!walls.has(y * MAP_TILES + x) && ++n >= enough) return n;
+    }
+    return n;
+  }
+  const want = String(area ?? "").trim().toLowerCase();
+  const r = m && Array.isArray(m.regions) ? m.regions.find((x) => String(x.name).toLowerCase() === want) : null;
+  if (!r) return null;
+  for (const t of r.tiles || []) if (!walls.has(t) && ++n >= enough) return n;
+  return n;
+}
+
+/** The checkpoint at which stage `i` (from 0) of a staged setting opens, when each stage opens
+    `step` checkpoints after the one before (stage 0 at the start): `i * step`. */
+export const stageOpensAt = (i, step) => i * step;
+
+/** When stage `i` (from 0) opens, in words: "from the start", "from checkpoint 2"; just the
+    stage's number when `step` is not known. */
+export function stageWhen(i, step) {
+  if (!(Number.isInteger(step) && step > 0)) return `Stage ${i + 1}`;
+  const at = stageOpensAt(i, step);
+  return `Stage ${i + 1}, ${at ? `from checkpoint ${at}` : "from the start"}`;
+}
+
+/** A `staged_regions` text with stage `i` (from 0) ready for clicks: the stages before it that
+    are missing are copied from the last one there is (spawns stay where they were until then),
+    and stage `i` is added empty when it is new. Unchanged when stage `i` is there already. */
+export function stagedAt(text, i) {
+  const stages = stagedNames(text).map((st) => st.filter(Boolean));
+  if (i < stages.length) return String(text ?? "").trim();
+  if (!stages.length) return "";
+  while (stages.length < i) stages.push([...stages[stages.length - 1]]);
+  return `${stagedText(stages)};`;
 }
 
 /** The name of the map region at tile (x, y), or "". */
@@ -404,6 +521,7 @@ export function drawPlacement(canvas, m, fields, values, { active = "", drag = n
       v.forEach(([x, y], i) => (i ? g.lineTo(x + 0.5, y + 0.5) : g.moveTo(x + 0.5, y + 0.5)));
       g.stroke();
       v.forEach(([x, y]) => dot(g, x, y, g.strokeStyle, 6));
+      for (const [x, y] of pathNearWalls(v, m.walls)) dot(g, x, y, "#ff8a3d", 4);
       for (const [x, y] of pathWalls(v, m.walls)) dot(g, x, y, "#ff4d4d", 5);
     }
     if (s.type === "stops" && Array.isArray(v) && Array.isArray(values[s.path])) {
