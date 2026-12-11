@@ -1,5 +1,5 @@
 """Escort in the catalogue: 0.1.0, 0.2.0 (matchmaking) and 0.3.0 (for arena owners, website#179)
-signed and published; 0.4.0 (the HUD's layouts, website#167) a candidate until signed.
+signed and published; 0.4.0 (the HUD's layouts, website#167) signed too (website#196), the newest.
 
 The real files are checked here as they are, with no network: the pins in sources.toml and the
 feature's own files in features/. A fixture build then shows the new setting, MatchType, reaching
@@ -54,7 +54,7 @@ class RealEscort(unittest.TestCase):
         build.check_feature_entry(e)
 
     def test_0_2_0_is_published_on_the_matchmaking_commit(self):
-        [e, c, _] = escort("features")
+        [e, c, _, _] = escort("features")
         build.check_feature_entry(c)
         self.assertEqual(c["folder"], "features/escort-0.2.0", "its files as they were signed")
         self.assertEqual((c["module"]["repo"], c["module"]["path"]), (OSS_SERVER, "examples/lua/escort"))
@@ -70,7 +70,7 @@ class RealEscort(unittest.TestCase):
         self.assertTrue((FEATURES / "foundation.escort-0.2.0.feature.sig").is_file())
 
     def test_0_3_0_for_owners_is_signed_on_the_module_0_3_0_commit(self):
-        [_, older, c] = escort("features")
+        [_, older, c, _] = escort("features")
         build.check_feature_entry(c)
         self.assertEqual((c["name"], c["folder"]), ("Escort 0.3.0", "features/escort-0.3.0"))
         self.assertEqual((c["module"]["repo"], c["module"]["path"], c["module"]["rev"]),
@@ -85,15 +85,16 @@ class RealEscort(unittest.TestCase):
             "SetupSecs": {"max": 120}, "RoundSecs": {"min": 60, "max": 1800},
         })
 
-    def test_0_4_0_is_a_candidate_with_the_hud_layouts(self):
-        [c] = escort("feature_candidates")
+    def test_0_4_0_is_signed_with_the_hud_layouts(self):
+        self.assertEqual(escort("feature_candidates"), [])
+        [_, _, _, c] = escort("features")
         build.check_feature_entry(c)
         self.assertEqual((c["name"], c["folder"]), ("Escort 0.4.0", "features/escort"))
         self.assertEqual((c["module"]["repo"], c["module"]["path"], c["module"]["rev"]),
                          (OSS_SERVER, "examples/lua/escort", LAYOUTS_REV))
         self.assertEqual((c["pack"]["repo"], c["pack"]["path"], c["pack"]["rev"]),
                          (OSS_CLIENT, "examples/escort-hud", HUD_1_1_REV), "the Escort HUD 1.1.0, with layouts")
-        self.assertFalse((FEATURES / "foundation.escort-0.4.0.feature.sig").exists(), "not signed yet")
+        self.assertTrue((FEATURES / "foundation.escort-0.4.0.feature.sig").is_file())
         m, old = manifest("escort"), manifest("escort-0.3.0")
         self.assertEqual((m["id"], m["version"]), ("foundation.escort", "0.4.0"))
         self.assertEqual(m["pack_settings"], {"layout": {"type": "choice", "from": "layouts"}})

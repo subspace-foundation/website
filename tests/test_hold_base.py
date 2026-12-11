@@ -1,6 +1,6 @@
 """Hold the base in the catalogue: 0.1.0 signed and published, its files kept as they were signed;
 0.2.1 (the Hold Base HUD 1.1.1 and its three layouts, website#167, and the module naming that HUD
-as its own, website#188) a candidate until signed.
+as its own, website#188) signed too (website#196), the newest.
 
 The real files are checked here as they are, with no network: the pins in sources.toml, the
 feature's own files in features/, and the Hub's stills of each layout an owner may pick.
@@ -35,9 +35,9 @@ def manifest(folder):
 
 class RealHoldBase(unittest.TestCase):
     def test_0_1_0_stays_published_as_it_was_signed(self):
-        [e] = entries("features")
+        [e, _] = entries("features")
         build.check_feature_entry(e)
-        self.assertEqual(e["folder"], "features/hold-base-0.1.0")
+        self.assertEqual(e["folder"], "features/hold-base-0.1.0", "listed first, as the older version")
         self.assertEqual(e["module"]["rev"], "d143741c02b5b98a8e144abde4515a1fe77c2a03", "the signed bundle's own pins")
         self.assertEqual(e["pack"]["rev"], "1b606fdbadd662b2a5c50d76c579eddeda8b2a36")
         m = manifest("hold-base-0.1.0")
@@ -45,15 +45,16 @@ class RealHoldBase(unittest.TestCase):
         self.assertNotIn("pack_settings", m)
         self.assertTrue((FEATURES / "foundation.hold-base-0.1.0.feature.sig").is_file())
 
-    def test_0_2_1_is_a_candidate_with_the_hud_layouts(self):
-        [c] = entries("feature_candidates")
+    def test_0_2_1_is_signed_with_the_hud_layouts(self):
+        self.assertEqual(entries("feature_candidates"), [])
+        [_, c] = entries("features")
         build.check_feature_entry(c)
         self.assertEqual((c["name"], c["folder"]), ("Hold the base 0.2.1", "features/hold-base"))
         self.assertEqual((c["module"]["repo"], c["module"]["path"], c["module"]["rev"]),
                          (OSS_SERVER, "examples/lua/hold-base", MODULE_0_2_REV))
         self.assertEqual((c["pack"]["repo"], c["pack"]["path"], c["pack"]["rev"]),
                          (OSS_CLIENT, "examples/hold-base-hud", HUD_1_1_REV))
-        self.assertFalse((FEATURES / "foundation.hold-base-0.2.1.feature.sig").exists(), "not signed yet")
+        self.assertTrue((FEATURES / "foundation.hold-base-0.2.1.feature.sig").is_file())
         self.assertFalse((FEATURES / "foundation.hold-base-0.2.0.feature.sig").exists(), "0.2.0 was never signed")
         m, old = manifest("hold-base"), manifest("hold-base-0.1.0")
         self.assertEqual((m["id"], m["version"]), ("foundation.hold-base", "0.2.1"))
