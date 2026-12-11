@@ -526,7 +526,7 @@ class Build(unittest.TestCase):
         self.assertIn('src="/static/shots/name-fx.mp4"', video)
         self.assertIn('poster="/static/shots/name-fx.jpg"', video)
         self.assertNotIn("autoplay", video)
-        self.assertIn("Recorded in game: three players wearing flames on their names", page)
+        self.assertIn("Recorded in game: one name wearing each of the six effects in turn", page)
         self.assertNotIn("api2-note", page)
         listing = (self.out / "packs/index.html").read_text()
         self.assertNotIn('<span class="tag">API 2 demo</span>', listing)

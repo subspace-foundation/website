@@ -1549,7 +1549,7 @@ SHOTS = {
     "foundation.fireworks": ("fireworks", "Recorded in game: the preview show, with its sounds"),
     "foundation.soundtrack": ("soundtrack", "Recorded in game: event sounds, then the music crossfading and fading out"),
     "foundation.round-hud": ("round-hud", "Recorded in game: a preview round, countdown to winner, with its sounds"),
-    "foundation.name-fx": ("name-fx", "Recorded in game: three players wearing flames on their names"),
+    "foundation.name-fx": ("name-fx", "Recorded in game: one name wearing each of the six effects in turn"),
 }
 
 # The Pack API 2 demos (oss-client's examples/README.md has what each shows). Each also has a clip
@@ -1557,9 +1557,10 @@ SHOTS = {
 # plays under its demo when asked: no autoplay, so no sound unasked. The lists draw their demo.
 API2_DEMOS = ["control-deck", "arena-board", "fireworks", "soundtrack", "round-hud"]
 CLIPS = {f"foundation.{slug}": slug for slug in API2_DEMOS}
-# Name Effects (website#163) has a clip too, recorded in game at the client's normal size from the
-# pack as merged (oss-client#298): 640x360 game pixels, each one doubled to 1280x720 so the video's
-# colour sampling keeps the flames sharp. Home plays it on its card at 640x360, one screen pixel
+# Name Effects has a clip too (website#176, the maintainer's pick): one pilot's name wearing each of
+# the six effects for 3 s, flames, electric, frost, orbit, sparkles, smoke, an 18 s loop. Recorded in
+# game at the client's normal size from the pack as merged (oss-client#298): 640x360 game pixels,
+# each one doubled to 1280x720 so the video's colour sampling keeps the effects sharp. Home plays it on its card at 640x360, one screen pixel
 # for each of the game's; it is not an API 2 demo.
 CLIPS["foundation.name-fx"] = "name-fx"
 # Packs listed for home's showcase alone (sources.toml), apart from Wormhole's and the API 2 demos.
