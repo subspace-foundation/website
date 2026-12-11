@@ -45,7 +45,7 @@ names the category of each entry.
 |---|---|---|
 | **Project source** (`project-source`) | The code, templates, tests, tools and documentation written for this project. | MIT, see [`LICENSE`](LICENSE). |
 | **New or explicitly licensed assets** (`new-or-licensed`) | Art made for the project or for it under a stated licence: the generated tile themes (CC0), drawings made in code, the project's own icons, screenshots of the project's own pages. | The licence in its registry entry, and in a README beside it. |
-| **AI-generated assets** (`ai-generated`) | Art produced by an image-generation service or model (for example PixelLab), including textures and marks generated for tilesets. Code-driven generators the project wrote itself, like the tile theme generator, are not in this category. | **Unverified until the maintainer decides**, see below. |
+| **AI-generated assets** (`ai-generated`) | Art produced by an image-generation service or model (for example PixelLab), including textures and marks generated for tilesets. Code-driven generators the project wrote itself, like the tile theme generator, are not in this category. | **Decided per service**, see below: PixelLab output is CC BY 4.0; any other service is unverified until decided. |
 | **Third-party dependencies and assets** (`third-party`) | Work by others under a published licence: the self-hosted fonts (SIL OFL 1.1), the browser build of the game client (GPL-2.0-or-later), packs and feature bundles listed on the site (each under its own manifest's licence). | Their own licence, kept beside them or shown with them. |
 | **Original game developer assets** (`original-developer`) | Art from the original SubSpace and Continuum games: `tiles.bm2`, the `over1.bm2`–`over5.bm2` map objects, `tallfont.bm2` and the other classic graphics, and anything converted from them. Also recordings of the game that show them. | **Not licensed to this project. Rights status unverified.** |
 | **Historical community assets** (`historical-community`) | Maps, tilesets and graphics made by players and zone staff for the classic game. | **Unverified unless the registry records a documented permission.** |
@@ -64,6 +64,20 @@ entry names the service and model, the date, and the terms that applied (`licenc
 stays `unverified` until the maintainer records a decision on how that service's output is offered.
 If the generation started from someone else's image (a reference, an input picture, a classic
 sprite), the entry also says so, and that image's own status applies too.
+
+### Decided services
+
+Only the services listed here have a decision. Output from any other service stays `unverified`
+until the maintainer adds it to this list.
+
+- **PixelLab** (decided 2026-12-11, website#275). PixelLab's terms (section 3.3) assign the output
+  to its user. The project offers what it makes with PixelLab under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with the credit **"SubSpace
+  Foundation", made with PixelLab**. Copyright may not exist in AI-generated output in every
+  country, so the licence applies as far as rights in the output exist, and grants nothing beyond
+  them. Where the generation started from someone else's image, CC BY covers only the project's
+  part; that image keeps its own status. In the registry such an entry is `licensed`, `spdx`
+  `CC-BY-4.0`, with `licence.evidence` pointing at this section.
 
 ## What is known and what is not
 
