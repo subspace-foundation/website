@@ -310,6 +310,65 @@ def collect_classic_tiles(sources: list[dict], local: Path | None, cache: Path) 
     return None
 
 
+CLASSIC_TILESETS_LABEL = "Classic community tilesets (rights unverified)"
+
+
+def build_classic_tilesets(conf: dict, folder: Path | None, cache: Path, out: Path) -> bool:
+    """The Classic community tilesets (static/tiles/classic.js, docs/classic-tilesets.md), copied into
+    `out` (dist only). Their art is never kept in this repository: sources.toml's [classic_tilesets]
+    pins the private repository that holds them (repo, rev, path: the folder tools/classic_tilesets.mjs
+    wrote, with index.json), or `folder` is a local copy of that folder. With neither, or when the pin
+    can't be fetched (public CI has no access), the build skips them with a warning and the pickers show
+    no such group. A folder that is there but malformed stops the build. True when they were copied."""
+    src = conf.get("classic_tilesets")
+    if folder is None and src:
+        for k in ("repo", "rev", "path"):
+            if not isinstance(src.get(k), str) or not src[k]:
+                raise PackError(f"sources.toml [classic_tilesets] needs {k}")
+        try:
+            folder = fetch_source({"name": "classic tilesets", **src}, cache) / src["path"]
+        except subprocess.CalledProcessError:
+            print("warning: the classic tilesets' repository couldn't be fetched; "
+                  "this build has no Classic community tilesets", file=sys.stderr)
+            return False
+    if folder is None:
+        print("note: no classic tilesets source; this build has no Classic community tilesets", file=sys.stderr)
+        return False
+    if not folder.is_dir():
+        raise PackError(f"classic tilesets: no folder {folder}")
+    try:
+        index = json.loads((folder / "index.json").read_text("utf-8"))
+    except (OSError, ValueError) as e:
+        raise PackError(f"classic tilesets: no readable index.json in {folder} ({e})") from None
+    sheets = index.get("sheets") if isinstance(index, dict) else None
+    if index.get("collection") != CLASSIC_TILESETS_LABEL or not isinstance(sheets, list) or not sheets:
+        raise PackError("classic tilesets: index.json is not the Classic community tilesets' index")
+    files = {"index.json": (folder / "index.json").read_bytes()}
+    for s in sheets:
+        sid = s.get("id") if isinstance(s, dict) else None
+        if not isinstance(sid, str) or not re.fullmatch(r"[a-z0-9-]{1,40}", sid):
+            raise PackError(f"classic tilesets: bad sheet id {sid!r}")
+        bmp, lay = folder / f"{sid}.bmp", folder / f"{sid}.json"
+        if not bmp.is_file() or not lay.is_file():
+            raise PackError(f"classic tilesets: {sid}.bmp or {sid}.json is missing")
+        data = bmp.read_bytes()
+        if (data[:2] != b"BM" or int.from_bytes(data[18:22], "little") != 304
+                or abs(int.from_bytes(data[22:26], "little", signed=True)) != 160 or data[28] != 8):
+            raise PackError(f"classic tilesets: {sid}.bmp is not an 8-bit 304 x 160 tileset")
+        try:
+            j = json.loads(lay.read_text("utf-8"))
+        except ValueError:
+            raise PackError(f"classic tilesets: {sid}.json is not JSON") from None
+        if j.get("collection") != CLASSIC_TILESETS_LABEL or "licence" in j or not j.get("credit"):
+            raise PackError(f"classic tilesets: {sid}.json lacks the collection, its credit, or has a licence")
+        files[f"{sid}.bmp"] = data
+        files[f"{sid}.json"] = lay.read_bytes()
+    out.mkdir(parents=True, exist_ok=True)
+    for name, data in files.items():
+        (out / name).write_bytes(data)
+    return True
+
+
 CLASSIC_OBJECTS = ("over1", "over2", "over3", "over4", "over5")
 
 
@@ -2661,12 +2720,14 @@ def copy_client_web(src: Path, dest: Path) -> dict:
 def build(out: Path, local: Path | None = None, sources_file: Path | None = None,
           cache: Path | None = None, releases: dict[str, Release] | None = None,
           oss_pack: str | None = None, unsigned: bool = False, signatures: Path = SIGNATURES,
-          require_oss_pack: bool = False, client_web: Path | None = None) -> list[Pack]:
+          require_oss_pack: bool = False, client_web: Path | None = None,
+          classic_tilesets: Path | None = None) -> list[Pack]:
     """`releases`: the release check's answer per repository; None asks GitHub. `oss_pack`: the
     oss-pack the feature bundles are built with (else OSS_PACK or the PATH); `unsigned` builds
     them without signatures, for trying them locally (zones refuse those). `client_web`: the client's
     browser build (web/build.sh's output) for the pack creator's live stage; without it the stage
-    shows its still sketch and says the client isn't in this build."""
+    shows its still sketch and says the client isn't in this build. `classic_tilesets`: a local copy
+    of the Classic community tilesets' folder, in place of sources.toml's [classic_tilesets]."""
     conf = tomllib.loads((sources_file or ROOT / "sources.toml").read_text("utf-8"))
     sources = conf["pack_source"]
     cat = conf.get("feature_catalogue", {})
@@ -2760,12 +2821,14 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     (out / "create" / "lab").mkdir()
     (out / "create" / "lab" / "index.html").write_text(
         render("lab.html", "Ship Lab · Create · Foundation", "/create/", ""), "utf-8")
+    (out / "create" / "tiles").mkdir()
+    classic = "1" if build_classic_tilesets(conf, classic_tilesets, cache or ROOT / ".cache",
+                                            out / "create" / "tiles" / "classic") else ""
     (out / "create" / "map").mkdir()
     (out / "create" / "map" / "index.html").write_text(
-        render("map.html", "Map editor · Create · Foundation", "/create/", ""), "utf-8")
-    (out / "create" / "tiles").mkdir()
+        render("map.html", "Map editor · Create · Foundation", "/create/", "", classic=classic), "utf-8")
     (out / "create" / "tiles" / "index.html").write_text(
-        render("tiles.html", "Tileset · Create · Foundation", "/create/", ""), "utf-8")
+        render("tiles.html", "Tileset · Create · Foundation", "/create/", "", classic=classic), "utf-8")
     tiles = collect_classic_tiles(sources, local, cache or ROOT / ".cache")
     if tiles:
         (out / "create" / "map" / "tiles.bm2").write_bytes(tiles)
@@ -2848,11 +2911,15 @@ def main(argv=None) -> int:
                     help="stop if oss-pack is missing, rather than leave the feature candidates unbuilt (CI)")
     ap.add_argument("--client-web", type=Path,
                     help="oss-client's browser build (web/build.sh's output) for the pack creator's live stage")
+    ap.add_argument("--classic-tilesets", type=Path,
+                    help="a local copy of the Classic community tilesets' folder (what tools/classic_tilesets.mjs "
+                         "writes; else sources.toml's [classic_tilesets]; with neither the build has none)")
     args = ap.parse_args(argv)
     try:
         releases = load_releases(args.releases) if args.releases else None
         packs = build(args.out, args.source, releases=releases, oss_pack=args.oss_pack, unsigned=args.unsigned,
-                      require_oss_pack=args.require_oss_pack, client_web=args.client_web)
+                      require_oss_pack=args.require_oss_pack, client_web=args.client_web,
+                      classic_tilesets=args.classic_tilesets)
     except PackError as e:
         print(f"build stopped: {e}", file=sys.stderr)
         return 1

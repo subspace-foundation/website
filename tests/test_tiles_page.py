@@ -61,11 +61,22 @@ class TilesPage(unittest.TestCase):
             self.assertIn(ref, ids)
 
     def test_no_requests_and_ai_switched_off(self):
-        # Nothing on the page talks to a server: no fetch, no XHR, no absolute URLs. The AI tab is shown
-        # but off, and its controls are disabled.
-        for f in ("page.js", "tileset-file.js", "tilegen.js"):
+        # Nothing on the page sends anything: no XHR, no absolute URLs, and its only fetches read this
+        # site's own Classic community tilesets (static/tiles/classic.js), from addresses under
+        # /create/tiles/classic/. The AI tab is shown but off, and its controls are disabled.
+        for f in ("page.js", "tileset-file.js", "tilegen.js", "classic.js"):
             js = (ROOT / "static" / "tiles" / f).read_text("utf-8")
-            self.assertNotRegex(js, r"\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?://", f)
+            # the one address on the page is the asset policy's, shown as text in the classic notice
+            js = js.replace('"https://github.com/subspace-foundation/website/blob/main/ASSET_POLICY.md"', '""')
+            self.assertNotRegex(js, r"XMLHttpRequest|WebSocket|sendBeacon|https?://", f)
+        fetches = {f: re.findall(r"\bfetch(?:Fn)?\(([^)]*)\)", (ROOT / "static" / "tiles" / f).read_text("utf-8"))
+                   for f in ("page.js", "tileset-file.js", "tilegen.js", "classic.js")}
+        self.assertEqual(fetches, {"page.js": ["c.bmp", "c.layout"], "tileset-file.js": [], "tilegen.js": [],
+                                   "classic.js": ["CLASSIC.index"]})
+        classic = (ROOT / "static" / "tiles" / "classic.js").read_text("utf-8")
+        self.assertIn('dir: "/create/tiles/classic/"', classic)
+        self.assertIn("bmp: `${CLASSIC.dir}${s.id}.bmp`", classic)
+        self.assertIn("layout: `${CLASSIC.dir}${s.id}.json`", classic)
         html = (ROOT / "templates" / "tiles.html").read_text("utf-8")
         self.assertNotRegex(html, r"https?://")
         ai = html.split('id="p-ai"', 1)[1].split("</div>\n      </div>", 1)[0]

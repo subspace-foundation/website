@@ -35,6 +35,12 @@
       <div class="srcpane" id="p-theme" role="tabpanel" aria-labelledby="src-theme">
         <p class="hint">Ready-made looks, free to use (CC0). Each one gives four wall sets.</p>
         <div class="chips" id="themes"></div>
+        <div class="classicgroup" id="classicgroup" data-classic="$classic" hidden>
+          <h3 class="kicker" id="classiclabel"></h3>
+          <details class="classicinfo"><summary><span aria-hidden="true">ⓘ</span> About these tilesets</summary><p class="hint" id="classicnotice"></p></details>
+          <div class="chips" id="classicthemes" role="group" aria-labelledby="classiclabel"></div>
+          <p class="hint" id="classicsource" hidden></p>
+        </div>
       </div>
       <div class="srcpane" id="p-words" role="tabpanel" aria-labelledby="src-words" hidden>
         <textarea id="words" rows="2" aria-label="Describe the selected wall set" placeholder="rusty bronze plates with red lights"></textarea>
@@ -64,6 +70,7 @@
 
       <h2 class="kicker">Wall sets</h2>
       <div class="sets" id="sets" role="radiogroup" aria-label="Wall set to change"></div>
+      <p class="hint" id="fixednote" hidden>This sheet is used as it is: its colours and textures can't be changed here. Pick a built-in theme to make your own.</p>
       <p class="hint">A set is one wall look: its pieces sit in one block of the sheet, laid out the same way in every set. The map editor's wall tools draw with one set at a time.</p>
 
       <h2 class="kicker"><label for="material">Material</label></h2>
@@ -129,7 +136,7 @@
       </div>
       <p class="msg" id="msg" role="status"></p>
       <h2 class="kicker">Yours to use</h2>
-      <p class="hint">The built-in themes are CC0: use them anywhere. What you make here is yours.</p>
+      <p class="hint" id="licencenote">The built-in themes are CC0: use them anywhere. What you make here is yours.</p>
     </aside>
   </div>
 </div>
