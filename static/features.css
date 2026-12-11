@@ -1,7 +1,7 @@
 /* the Features list and a feature's page (beside the pack list's styles in site.css) */
 .fhead, .frow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 96px 180px;
+  grid-template-columns: 80px minmax(0, 1fr) 180px;
   column-gap: 16px;
   align-items: center;
   padding: 0 16px;
@@ -15,8 +15,9 @@
 .frow { position: relative; padding-top: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .frow:hover { background: var(--raised); }
 .frow .c { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.frow .c-ver { font: 400 13px/1 var(--mono); color: var(--ink); }
 .frow .c .k { display: none; }
+.frow > .thumb { display: block; }
+img.thumb { object-fit: cover; }
 .uses { max-width: 68ch; display: grid; gap: 10px; font-size: 17px; line-height: 1.5; color: #d5dbe5; }
 .uses li { padding-left: 18px; position: relative; }
 .uses li::before { content: ""; position: absolute; left: 0; top: .65em; width: 6px; height: 6px; border-radius: 50%; background: var(--signal); }
@@ -25,7 +26,10 @@
 .about ul { margin-top: 12px; padding-left: 20px; list-style: disc; }
 @media (max-width: 720px) {
   .fhead { display: none; }
-  .frow { grid-template-columns: 1fr; row-gap: 6px; }
+  .frow { grid-template-columns: 64px minmax(0, 1fr); gap: 6px 14px; align-items: start; }
+  .frow > .thumb { width: 64px; height: 36px; margin-top: 2px; grid-row: 1 / span 2; }
+  .frow .prow-main, .frow .c { grid-column: 2; }
+  .frow h3 .pid { display: none; }
   .frow .c .k { display: inline; color: var(--faint); }
 }
 .frow h3 {

@@ -739,8 +739,9 @@ class Assembled(Fixture):
                                  "server/main.lua", "server/module.toml"])
         self.assertIn("example.escort-0.3.0.feature.zip --sig", self.log.read_text())
         listing = self.page("features/index.html")
-        self.assertIn(f'href="https://github.com/subspace-foundation/oss-server/tree/{REV}">Escort module</a>', listing)
-        self.assertIn(f'href="https://github.com/subspace-foundation/oss-client/tree/{"f" * 40}">Escort pack</a>', listing)
+        self.assertNotIn("Built from", listing, "the list names no sources (website#198); each page links its own")
+        self.assertNotIn(f"/tree/{REV}", listing)
+        self.assertIn(">Source</dt>", self.page("features/example.escort/index.html"))
 
     def test_a_pack_with_no_module(self):
         (self.d / "features" / "escort" / "feature.toml").write_text(
@@ -1042,6 +1043,49 @@ class SamePackAsPublished(unittest.TestCase):
                    if e["folder"] == "features/voice-menu"]
         self.assertEqual((entry["pack"]["repo"], entry["pack"]["rev"], entry["pack"]["path"]),
                          (shipped["repo"], shipped["rev"], f"{shipped['path']}/voice-menu.zip"))
+
+
+class FeaturesList(unittest.TestCase):
+    """/features/ (website#198): a preview per feature in place of its version, no sources list."""
+
+    def feature(self, fid, pack_id=None):
+        pack = {"id": pack_id, "version": "1.0.0", "sha256": "a" * 64, "cosmetic": False, "name": "P", "size": 2048,
+                "api_version": 2} if pack_id else None
+        return build.Feature(feature_id=fid, version="9.8.7", name=fid, summary="s", license="MIT", authors=[],
+                             homepage="", zip_name=f"{fid}-9.8.7.feature.zip", size=1, sha256="0" * 64,
+                             module={"id": "m", "version": "1.0.0", "api": 1}, pack=pack,
+                             requires={"server_api": None, "client_api": None, "server": [], "features": []},
+                             uses={"ledger": None, "store": "none", "scope": ["zone"]})
+
+    def test_the_preview_is_the_pack_then_the_mode_picture_then_the_plain_one(self):
+        carried = types.SimpleNamespace(pack_id="example.hud")
+        old = build.preview_canvas
+        build.preview_canvas = lambda p, cls="thumb", large=False: f'<canvas class="thumb" data-for="{p.pack_id}"></canvas>'
+        try:
+            packs = {"example.hud": carried}
+            self.assertIn('data-for="example.hud"', build.feature_preview(self.feature("foundation.ctf", "example.hud"), packs))
+            self.assertIn('src="/static/modes/ctf.svg"', build.feature_preview(self.feature("foundation.ctf", "example.unlisted"), packs))
+            self.assertIn('src="/static/modes/duel.svg"', build.feature_preview(self.feature("foundation.duel"), packs))
+            self.assertIn('src="/static/modes/mode.svg"', build.feature_preview(self.feature("example.shop"), packs))
+        finally:
+            build.preview_canvas = old
+        for name in build.MODE_PICTURES.values():
+            self.assertTrue((Path(build.__file__).parent / "static" / "modes" / f"{name}.svg").is_file(), name)
+
+    def test_the_list_has_no_versions_and_no_sources(self):
+        body = build.features_body([self.feature("foundation.duel"), self.feature("example.shop")], [])
+        self.assertNotIn("9.8.7", body)
+        self.assertNotIn("Version", body)
+        self.assertNotIn("Built from", body)
+        self.assertEqual(body.count('class="thumb'), 2)
+        self.assertIn("signed by the Foundation", body)
+        self.assertIn('href="/features/features.json"', body)
+
+    def test_the_page_says_what_a_feature_is_and_drops_the_rail(self):
+        page = (Path(build.__file__).parent / "templates" / "features.html").read_text("utf-8")
+        self.assertIn("is what players download and see", page)
+        self.assertIn("A feature is a server module and its pack, installed on a zone together", page)
+        self.assertNotIn("How a feature gets listed", page)
 
 
 if __name__ == "__main__":
