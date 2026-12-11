@@ -202,7 +202,7 @@ class Build(unittest.TestCase):
         create = (self.out / "create/index.html").read_text()
         at = create.index('class="board create-tools"')
         row = create[at:create.index("</nav>", at)]
-        for href, title in (("#pack", "Pack creator"), ("/create/map/", "Map editor")):
+        for href, title in (("#pack", "Pack creator"), ("/create/map/", "Map editor"), ("/create/tiles/", "Tileset")):
             self.assertIn(f'<a href="{href}"><b>{title}</b>', row, title)
         self.assertNotIn("/arena/me", row)
         self.assertNotIn("<small>", row)
@@ -738,21 +738,22 @@ class Build(unittest.TestCase):
         self.assertIn("save to your collection", lines["Armory and Foundry"])
         self.assertIn("other players share", lines["Armory and Foundry"])
         coming = [n for n, _l, r, _p in build.CREATOR_TOOLS if not r]
-        # the Ship Lab generates ships, ship sets and weapon graphics (website#222)
-        self.assertEqual(coming, ["Tileset", "Armory and Foundry"])
-        self.assertEqual(grid.count("ct-ready"), 5)
-        self.assertEqual(grid.count("ct-soon"), 2)
+        # the Ship Lab generates ships, ship sets and weapon graphics (website#222), and the Tileset tool is built
+        self.assertEqual(coming, ["Armory and Foundry"])
+        self.assertEqual(grid.count("ct-ready"), 6)
+        self.assertEqual(grid.count("ct-soon"), 1)
         # seven tiles, three across: Armory and Foundry, where the rest is kept, takes the last row
         self.assertEqual(grid.count('class="ct-wide-li"'), 1)
         self.assertRegex(grid, r'<li class="ct-wide-li"><div class="ct ct-off ct-wide">.*<b>Armory and Foundry</b>')
         # each tile with a part of the creator suite links to it; the rest stay plain
         links = dict((n, h) for h, n in re.findall(r'<a class="ct[^"]*" href="([^"]+)">.*?<b>([^<]+)</b>', grid))
-        self.assertEqual(links, {"Map editor": "/create/map/", "Game mode creator": "/create/#build-arena",
+        self.assertEqual(links, {"Map editor": "/create/map/", "Tileset": "/create/tiles/", "Game mode creator": "/create/#build-arena",
                                  "Shipset and graphics generator": "/create/lab/", "Packs and scripts": "/create/#pack"})
         create = (self.out / "create" / "index.html").read_text()
         for anchor in ("build-arena", "ships", "pack"):
             self.assertIn(f'id="{anchor}"', create)
         self.assertTrue((self.out / "create" / "map" / "index.html").is_file())
+        self.assertTrue((self.out / "create" / "tiles" / "index.html").is_file())
         lab = (self.out / "create" / "lab" / "index.html").read_text()
         self.assertIn("<title>Ship Lab · Create · Foundation</title>", lab)
         self.assertIn('<script type="module" src="/static/create/lab/page.js"></script>', lab)
@@ -842,6 +843,7 @@ class Build(unittest.TestCase):
             want = ["/static/site.js"] + (["/static/create/page.js"] if page.parent.name == "create" else []) \
                 + (["/static/download.js"] if page.parent.name == "download" else []) \
                 + (["/static/map/page.js"] if page.parent.name == "map" else []) \
+                + (["/static/tiles/page.js"] if page.parent.name == "tiles" else []) \
                 + (["/static/create/lab/page.js"] if page.parent.relative_to(self.out).as_posix() == "create/lab" else []) \
                 + (["/static/create/start.js"] if page.parent.relative_to(self.out).as_posix() == "create/2" else []) \
                 + (["/static/preview-sound.js"] if 'class="pv-sound"' in text else []) \

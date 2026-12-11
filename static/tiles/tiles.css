@@ -1,0 +1,96 @@
+/* The Tileset tool (/create/tiles/). Builds on the map editor's layout (map.css: the bar, the side
+   panel's kickers and rows) with three columns: how to start and the wall sets, the preview, and the
+   checks with the ways to use the tileset. */
+.tileapp {
+  margin: 0 var(--gutter) 64px; border: 1px solid var(--line); border-radius: var(--r-l);
+  background: var(--surface); display: flex; flex-direction: column;
+}
+.create-page .tileapp input[type="checkbox"] { height: auto; width: auto; padding: 0; margin: 0 6px 0 0; accent-color: var(--signal); vertical-align: -2px; }
+.create-page .tileapp input[type="range"] { height: auto; padding: 0; border: 0; background: none; box-shadow: none; accent-color: var(--signal); }
+.create-page .tileapp .mapopts label:not(.button-like) { display: inline-flex; align-items: center; font-size: 13px; color: var(--muted); }
+.barnote { margin: 0 6px 0 0 !important; font: 12px/1 var(--mono) !important; color: var(--faint) !important; }
+.tilebody { display: grid; grid-template-columns: minmax(260px, 310px) minmax(0, 1fr) minmax(220px, 260px); min-height: 640px; }
+.tileside { border-right: 1px solid var(--line); }
+.tileright { padding: 14px 16px 20px; border-left: 1px solid var(--line); }
+.tileright .kicker { font: 600 11px/1 var(--text); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 22px 0 10px; }
+.tileright .kicker:first-child { margin-top: 4px; }
+.tilestage { display: flex; flex-direction: column; min-width: 0; padding: 0 0 12px; }
+
+.seg { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line-2); border-radius: var(--r-s); overflow: hidden; }
+.create-page .seg button:not(.link) { height: 34px; border: 0; border-radius: 0; box-shadow: none; background: transparent; color: var(--muted); font-size: 13px; padding: 0; border-right: 1px solid var(--line-2); }
+.create-page .seg button:not(.link):last-child { border-right: 0; }
+.create-page .seg button:not(.link)[aria-selected="true"] { background: var(--signal-dim); color: var(--signal); }
+.srcpane { margin-top: 10px; }
+.create-page .srcpane textarea { width: 100%; font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.create-page .chips button.chip:not(.link) { height: 30px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; }
+.create-page .chips button.chip:not(.link)[aria-pressed="true"] { border-color: var(--signal); color: var(--signal); background: var(--signal-dim); }
+.wordtable { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+.wordtable th { text-align: left; font-weight: 600; color: var(--faint); padding: 4px 6px 4px 0; border-bottom: 1px solid var(--line); }
+.wordtable td { color: var(--muted); padding: 4px 6px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.paid { border: 1px dashed var(--warn); border-radius: var(--r-s); padding: 10px 12px; background: rgba(245, 185, 74, .08); }
+.paid p { margin: 0 0 6px; }
+.paid b { color: var(--warn); }
+
+.sets { display: grid; gap: 6px; }
+.create-page .sets button.set:not(.link) {
+  display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 8px; align-items: center; justify-content: stretch;
+  height: auto; padding: 7px 8px; font-size: 13px; font-weight: 500; text-align: left;
+}
+.create-page .sets button.set:not(.link)[aria-checked="true"] { border-color: var(--signal); box-shadow: 0 0 0 1px var(--signal) inset; }
+.set .setname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set canvas { width: 48px; height: 16px; }
+.set .dot, .legend i { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
+.k1 { background: #46E0EE; } .k2 { background: #F5B94A; } .k3 { background: #5BD49A; } .kv { background: #A78BFA; } .ks { background: #FF8A1F; }
+.create-page .tileside > select { width: 100%; height: 34px; font-size: 13px; }
+.colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.create-page .colors label { display: grid; gap: 4px; font-size: 11px; color: var(--faint); }
+.create-page .colors input[type="color"] { width: 100%; height: 30px; padding: 0 2px; border: 1px solid var(--line-2); border-radius: var(--r-s); background: var(--ground); cursor: pointer; }
+.create-page .tileapp input[type="range"]:disabled { opacity: .4; }
+
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); padding: 0 12px; }
+.create-page .tabs button:not(.link) { height: 44px; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; box-shadow: none; color: var(--muted); padding: 0 12px; font-size: 14px; }
+.create-page .tabs button:not(.link):hover { background: none; color: var(--ink); }
+.create-page .tabs button:not(.link)[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--signal); }
+.view { padding: 0 12px; min-width: 0; }
+.view .mapopts { padding: 8px 0; border-bottom: 0; min-height: 0; }
+.mapopts .spacer { flex: 1; }
+.create-page .view .mapopts button, .create-page .view .mapopts .button-like { height: 32px; padding: 0 12px; font-size: 13px; }
+.viewport { overflow: auto; max-height: 70vh; border: 1px solid var(--line); border-radius: var(--r-s); background: #000; }
+.viewport canvas { display: block; }
+#map { width: 100%; height: auto; }
+#sheet { width: 100%; max-width: 912px; height: auto; aspect-ratio: 19 / 10; cursor: crosshair; }
+#sheet:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+#joins { width: 100%; max-width: 912px; height: auto; aspect-ratio: 304 / 176; }
+#v-sheet .viewport, #v-joins .viewport { margin-top: 12px; }
+.tip { font: 12px/1.5 var(--mono); color: var(--muted); min-height: 18px; margin: 8px 0; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); list-style: none; padding: 0; margin: 0; }
+.legend i { margin-right: 6px; vertical-align: -1px; }
+
+.checks { margin: 0; }
+.checks .stat { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.checks dt { color: var(--muted); }
+.checks dd { margin: 0; color: var(--ink); text-align: right; }
+.checks .ok { color: var(--ok); }
+.checks .bad { color: var(--err); }
+.exp { display: grid; gap: 6px; }
+.create-page .exp button:not(.link), .create-page .exp .button-like {
+  display: block; height: auto; width: 100%; padding: 8px 12px; text-align: left; font-size: 13px; line-height: 1.3; white-space: normal;
+}
+.create-page .exp button:not(.link):disabled { background: #121725; color: #7D8699; border-color: #1F2639; box-shadow: none; cursor: not-allowed; translate: none; }
+.exp small { display: block; font-size: 11px; font-weight: 400; color: var(--faint); margin-top: 2px; }
+.create-page .exp .button small { color: rgba(0, 0, 0, .62); }
+.create-page .tileright .msg { font-size: 13px; }
+
+@media (max-width: 1100px) {
+  .tilebody { grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); }
+  .tileright { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); }
+  .exp { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+}
+@media (max-width: 760px) {
+  .tileapp { margin: 0 0 40px; border-left: 0; border-right: 0; border-radius: 0; }
+  .tilebody { grid-template-columns: minmax(0, 1fr); }
+  .tileside { border-right: 0; border-bottom: 1px solid var(--line); }
+  .tilestage { order: -1; }
+  .viewport { max-height: 60vh; }
+}

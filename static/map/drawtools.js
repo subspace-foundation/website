@@ -369,7 +369,7 @@ export const DrawTools = (() => {
   const Shapes = { linePts, path, brush, line, rect, roundRect, ellipse, polygon, curve, spray, flood, mirror, mirrorPoint, text, copy, transform, stamp, apply, fill };
 
   // ---- the tools in the editor ------------------------------------------------------------------------
-  // [id, name, key, what it does, group]; the editor itself handles pan and tidy (fit pieces)
+  // [id, name, key, what it does, group]; the editor itself handles pan and tidy (Auto tile)
   const TOOLS = [
     ["pencil", "Pencil", "b", "Draw walls freehand", "draw"],
     ["line", "Line", "l", "Drag a straight wall; Shift keeps it level, upright or at 45°", "draw"],
@@ -388,7 +388,7 @@ export const DrawTools = (() => {
     ["lasso", "Lasso", "f", "Draw round what to select", "select"],
     ["wand", "Magic wand", "w", "Click a wall to select it and every wall joined to it (or an open area); Shift adds", "select"],
     ["pan", "Pan", "space", "Drag the map (or hold Space, or right-drag, with any tool)", "view"],
-    ["tidy", "Fit pieces", "t", "Drag over walls to give each the piece that fits: end, bar, corner, edge, inside corner or junction", "view"],
+    ["tidy", "Auto tile", "t", "Auto tile: drag over walls to give each the piece that fits (end, bar, corner, edge, inside corner or junction)", "view"],
   ];
   const OWN = new Set(TOOLS.map((t) => t[0]).filter((t) => t !== "pan" && t !== "tidy"));
   const GROUPS = { draw: "Draw", shapes: "Shapes", fill: "Fill and pick", text: "Text", select: "Select", view: "View" };
@@ -530,7 +530,7 @@ export const DrawTools = (() => {
       } else if (what === "tidysel") {
         const changes = Autotile.tidyCells(ed.grid, ed.layout(), [...sel], false);
         ed.commit(changes);
-        ed.say(changes.length ? `Fitted ${changes.length.toLocaleString()} wall pieces in the selection. Undo puts them back.` : "The walls in the selection already have the pieces that fit.", true);
+        ed.say(changes.length ? `Auto tiled ${changes.length.toLocaleString()} wall pieces in the selection. Undo puts them back.` : "The walls in the selection are already auto tiled.", true);
       } else if (what === "h" || what === "v" || what === "rot") {
         const { clip, changes } = lift();
         const turned = transform(clip, what);

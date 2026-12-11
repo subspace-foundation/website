@@ -99,19 +99,41 @@ hand, not in CI. See [its README](tests/owner-e2e/README.md).
 `/create/map/` makes or changes a SubSpace map (`.lvl`) in the browser: open a file (or drop it on
 the map), draw with the DCME-style tools (pencil, line, curve, spray, shapes, fill, replace, text,
 selections with copy, paste, flip and turn, mirroring), start from a random arena, and Download.
-Wall auto-tiling (fitting ends, bars and corners from a wall set) is not on this page yet: it needs a
-tileset's wall layout and comes with the tile editor.
+Walls auto tile: with a tileset that has wall sets, each wall drawn gets the piece that fits its
+neighbours (ends, bars, turns, edges and inside corners), and the Auto tile tool (T) does the same
+for walls you drag over. A map shows one of four tilesets (`tilesets.js`): its own, the Foundation's
+generated Foundry tiles (`static/tiles/themes/`, CC0, the default), one handed over from the Tileset
+tool (`/create/map/?tileset=handoff`, through `localStorage`), or Continuum's classic tiles. Download
+puts the Foundry or handed-off tiles inside the map, since players see the classic tiles when a map
+has none.
 Nothing is uploaded unless you choose Publish to my arena: that sends the map to the site service
 (`static/uploads.js`, `POST /api/me/uploads?kind=map`), for an owner to put in their arena from My
 zones. A map's own tileset and eLVL data are kept byte for byte. The code in
 `static/map/` comes from the Foundation zone's map editor, as plain ES modules: `lvl.js` (read, write,
-draw), `tiles.js` (BMP tilesets, splitting a `.lvl`), `elvl.js` (eLVL regions), `autotile.js` and
+draw), `tiles.js` (BMP tilesets, splitting a `.lvl`), `elvl.js` (eLVL regions), `autotile.js` (wall
+pieces from a [tile layout](docs/tile-layout.md)), `tilesets.js` (which tileset a map shows and keeps),
 `lvlgen.js` (random arenas), `drawtools.js` (the tools), `dialogs.js`, `names.js` and `page.js` (the
 page). A map without a tileset shows Continuum's classic tiles: `classic_tiles` in `sources.toml`
 names oss-client's `assets/classic/graphics/tiles.bm2`, which the build copies to
 `/create/map/tiles.bm2`. It is not this project's work and is not kept in this repository; without
 it the editor draws flat colours. Tests: `node --test 'tests/map/*.test.mjs'` and
 `tests/test_map_page.py`.
+
+## The Tileset tool
+
+`/create/tiles/` makes the wall art for a map in the browser. Start from a theme (Foundry, Station,
+Ruins, Crimson works), from words (a keyword table picks a material and colours; no AI), or from a
+picture (made into a seamless surface; never uploaded); an AI tab is shown but not switched on, and
+the page makes no requests. A tileset has three wall sets of 47 pieces, each with a material, four
+colours and a texture amount, and every piece is drawn from each pixel's distance to the wall's
+outline (`static/tiles/tilegen.js`), so pieces join with no seams. Preview it on a random arena or
+your own `.lvl`, as the whole sheet, or as every kind of join; the Check panel shows size, colours,
+pieces, black and special tiles. Take it away as an 8-bit `.bm2`, its tile layout (`.json`, see
+[docs/tile-layout.md](docs/tile-layout.md)), inside a `.lvl` (the map's eLVL data and tiles kept byte
+for byte), or into the map editor. `static/tiles/tileset-file.js` makes the files and the preview
+arena, with no DOM; `page.js` is the page. The built-in themes are CC0 and are written by
+`node tools/tilesets.mjs`; what a creator makes is theirs. Tests: `node --test 'tests/tiles/*.test.mjs'`
+and `tests/test_tiles_page.py`.
 
 ## Accounts
 

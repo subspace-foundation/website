@@ -44,8 +44,9 @@ class HomeLinks(unittest.TestCase):
         tools = {name: ready for name, _line, ready, _pic in build.CREATOR_TOOLS}
         self.assertTrue(tools["Shipset and graphics generator"])
         self.assertEqual(build.CREATOR_LINKS["Shipset and graphics generator"], "/create/lab/")
-        self.assertEqual({n for n, r in tools.items() if not r}, {"Tileset", "Armory and Foundry"})
-        self.assertEqual(build.CREATOR_LINKS, {"Map editor": "/create/map/", "Game mode creator": "/create/#build-arena",
+        # the Tileset tool (website#216) is ready too
+        self.assertEqual({n for n, r in tools.items() if not r}, {"Armory and Foundry"})
+        self.assertEqual(build.CREATOR_LINKS, {"Map editor": "/create/map/", "Tileset": "/create/tiles/", "Game mode creator": "/create/#build-arena",
                                                "Shipset and graphics generator": "/create/lab/",
                                                "Packs and scripts": "/create/#pack"})
         tile = build.creator_tiles().split("Shipset and graphics generator")[0].rsplit("<li", 1)[1]
