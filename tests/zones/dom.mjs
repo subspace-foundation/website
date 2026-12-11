@@ -99,3 +99,31 @@ export function router(routes) {
 }
 
 export const tick = () => new Promise((r) => setTimeout(r, 0));
+
+/** My arenas' skeleton, as templates/account/my-arenas.html has it (the parts my-arenas.js uses). */
+export function arenaPageDom() {
+  const doc = { createElement: (t) => new El(t, doc) };
+  const mk = (tag, id, hidden = false) => { const e = new El(tag, doc); if (id) e.id = id; e.hidden = hidden; return e; };
+  const root = mk("div");
+  root.dataset.myArenas = "";
+  root.append(mk("p", "ma-state"), mk("div", "ma-list"), mk("div", "ma-arena", true));
+  const top = mk("body");
+  top.append(root);
+  doc.querySelector = (s) => top.querySelector(s);
+  return { doc, root };
+}
+
+/** Mounts My arenas (`mount` from my-arenas.js) at `hash` against `fetch`, and waits for it to
+    settle: { doc, root, loc, list, arena, go } (the list's and the arena page's boxes; `go(href)`
+    follows a link on the page, as the browser's hashchange would). A history that keeps no
+    entries is used unless `history` is given: replaceState sets the hash. */
+export async function openArenaPage(mount, fetch, hash, { history, settle = 80 } = {}) {
+  const { doc, root } = arenaPageDom();
+  const loc = { hash, assign(u) { this.assigned = u; }, replace(u) { this.replaced = u; } };
+  const hist = history || { replaceState: (_s, _t, h) => { loc.hash = h; } };
+  const page = mount(doc, { fetch, location: loc, window: {}, history: hist });
+  const wait = async (n) => { for (let i = 0; i < n; i++) await tick(); };
+  await wait(settle);
+  const go = async (href) => { loc.hash = String(href).slice(String(href).indexOf("#")); page.route(); await wait(settle); };
+  return { doc, root, loc, go, list: root.querySelector("#ma-list"), arena: root.querySelector("#ma-arena") };
+}

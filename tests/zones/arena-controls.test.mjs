@@ -1,10 +1,10 @@
-// The arena controls on My zones (static/arena-controls.js, website#148; spec zone-link 0.16.0,
+// The arena controls on an arena's page on My arenas (static/arena-controls.js, website#148; spec zone-link 0.16.0,
 // "Arena controls"): who may enter, restarts and messages, for an owner and a co-mod, against a
 // stub zone that keeps an arena's controls as the spec says. Run: node --test tests/zones/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { page, tick } from "./dom.mjs";
-import { mount } from "../../static/zones.js";
+import { tick } from "./dom.mjs";
+import { ownerEditors } from "./editors.mjs";
 import { eventWords } from "../../static/zone-arenas.js";
 import {
   controlKinds, controlLimits, everyWords, messageProblem, localToUnix, unixToLocal, controlRefusal,
@@ -103,18 +103,9 @@ function fakeZone({ controls = ALL, old = false, writes = ["settings"], comod = 
   return fetch;
 }
 
-async function openTab(fetch) {
-  const { doc, root } = page();
-  mount(doc, { fetch, location: { hash: `#zone=${ZID}&tab=owned` }, window: {} });
-  await settle();
-  return root.querySelector("#zone-body");
-}
-/** The tab, and the Controls part of the arena's editors. */
+/** The arena's editors, as its page on My arenas shows them, and their Controls part. */
 async function openControls(fetch, arena = "duel-pit") {
-  const body = await openTab(fetch);
-  const b = body.link(`Edit ${arena}`);
-  assert.ok(b, `Edit ${arena}`);
-  await b.click();
+  const body = await ownerEditors(fetch, ZID, { arena, comod: arena === "sky-hall" });
   await settle();
   const part = body.all().find((e) => e.className === "ow-part" && e.children[0]._text === "Controls");
   return { body, part };
@@ -224,7 +215,7 @@ test("only the kinds the zone lists", async () => {
 
 /* ------------------------------------------------------------ who may enter */
 
-test("invite only: each choice says what it means; names added; the count; then the badge and the log", async () => {
+test("invite only: each choice says what it means; names added; the count", async () => {
   const fetch = fakeZone();
   const { body, part } = await openControls(fetch);
   const box = control(part, "privacy");
@@ -243,9 +234,6 @@ test("invite only: each choice says what it means; names added; the count; then 
   assert.deepEqual(ops(fetch, "set_arena_privacy").at(-1), { name: "duel-pit", privacy: "invite", invited: ["Ash Vane", "river wren"] });
   assert.match(note(box)._text, /duel-pit is invite only, with 2 invited\./);
   assert.ok(box.textContent.includes("ash vane"), "the list as the zone keeps it");
-  const badge = body.querySelector(".ar-privacy");
-  assert.equal(badge._text, "invite only");
-  assert.match(body.textContent, /nova made duel-pit invite only \(2 invited\)/);
 });
 
 test("a name the zone doesn't know is marked where it is", async () => {
@@ -282,7 +270,6 @@ test("the invite list's limit: here first, and the zone's", async () => {
 test("Clear the list empties it; hidden keeps the list but says it doesn't count", async () => {
   const fetch = fakeZone({ start: { privacy: "invite", invited: ["kite"] } });
   const { body, part } = await openControls(fetch);
-  assert.equal(body.querySelector(".ar-privacy")._text, "invite only", "read once for the badge");
   const box = control(part, "privacy");
   radio(box, "invite").checked = false;
   radio(box, "hidden").checked = true;
@@ -292,7 +279,6 @@ test("Clear the list empties it; hidden keeps the list but says it doesn't count
   await box.button("Save who may enter").click();
   await settle();
   assert.deepEqual(ops(fetch, "set_arena_privacy").at(-1), { name: "duel-pit", privacy: "hidden", invited: [] });
-  assert.equal(body.querySelector(".ar-privacy")._text, "hidden");
 });
 
 test("a co-mod sees who may enter but can't change it; restart and messages work", async () => {
@@ -304,7 +290,6 @@ test("a co-mod sees who may enter but can't change it; restart and messages work
   assert.ok(["open", "hidden", "invite"].every((v) => radio(box, v).disabled));
   assert.equal(box.button("Save who may enter"), null);
   assert.equal(box.button("Add"), null);
-  assert.equal(body.querySelector(".ar-privacy"), null, "the badge is the owner's");
   assert.ok(control(part, "restart").button("Restart now"));
   assert.ok(control(part, "messages").button("Save the messages"));
 });
@@ -322,7 +307,6 @@ test("Restart now asks first, then restarts and says what happened", async () =>
   await settle();
   assert.deepEqual(ops(fetch, "restart_arena"), [{ name: "duel-pit" }]);
   assert.match(note(box)._text, /duel-pit restarted\. Players in it re-entered and the scores started over\./);
-  assert.match(body.textContent, /nova restarted duel-pit/);
 });
 
 test("an arena that isn't running: Restart now is off, with a note; later still works", async () => {
@@ -347,7 +331,6 @@ test("Restart at: a local time within seven days; the pending restart shows with
   const t = ops(fetch, "restart_arena").at(-1).at;
   assert.ok(Math.abs(t - when) < 60, "the minute asked for");
   assert.match(box.textContent, /A restart is set for \w+ \d+ \w+, \d\d:\d\d \(your time\)\./);
-  assert.match(body.textContent, /nova set a restart of duel-pit for/);
   await box.button("Cancel the restart").click();
   await settle();
   assert.deepEqual(ops(fetch, "cancel_restart"), [{ name: "duel-pit" }]);
@@ -419,7 +402,6 @@ test("a greeting and timed messages: counters, the most allowed, and what's sent
   await settle();
   assert.deepEqual(ops(fetch, "set_arena_messages").at(-1), { name: "duel-pit", greeting: "Welcome to the pit.", timed: [{ text: "Duels at the top of the hour.", every: 3600 }, { text: "Be kind.", every: 600 }] });
   assert.match(note(box)._text, /Saved: a greeting and 2 timed messages\./);
-  assert.match(body.textContent, /nova set the greeting and 2 timed messages of duel-pit/);
 });
 
 test("No greeting sends null; a message too often is caught here and marked", async () => {

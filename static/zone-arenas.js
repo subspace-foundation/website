@@ -1,5 +1,5 @@
-/* My zones → a zone's Owned arenas tab (/zones/#zone=<id>&tab=owned): ask the zone for an arena of
-   your own, follow your arenas, and, for the zone's staff, decide requests and look after owned
+/* My zones → a zone's Arena requests tab (/zones/#zone=<id>&tab=requests): ask the zone for an arena
+   of your own, follow your arenas, and, for the zone's staff, decide requests and look after owned
    arenas. The zone's public arena log is shown too.
 
    zones.js calls showArenas() for that view, for a zone whose link allows arenas (spec zone-link
@@ -8,16 +8,11 @@
    decides each one, staff included: the page cannot know who the zone's staff are, so it offers the
    staff tools to anyone and says so plainly when the zone refuses.
    Text from a zone (arena and player names, pitches, reasons) is only ever set as textContent.
-   An owner changes an open arena of theirs with the editors in zone-owner.js.
-   Since zone-link 0.10.0 an owner names co-moderators (add_arena_comod, remove_arena_comod), and
-   a co-moderator sees the arenas they help with under "Helping" (list_my_arenas's `helping`),
-   with the editors a co-moderator may use and a way to step down. */
-
-import { showOwnerEditors, openOwnerPart, ownerKinds, comodKinds, OFF_NOTE } from "./zone-owner.js";
-import { controlKinds, privacyBadge } from "./arena-controls.js";
-import { zoneHasOwnerFeatures } from "./zone-owner-features.js";
-import { api } from "./account.js";
-import { directoryPath, joinHref } from "./arena-directory.js";
+   An open arena is changed on its own page on My arenas (my-arenas.js), which each arena here
+   links to. Since zone-link 0.10.0 an owner names co-moderators (add_arena_comod,
+   remove_arena_comod) on that page, with showComods below; a co-moderator sees the arenas they
+   help with under "Helping" (list_my_arenas's `helping`), with a way to step down.
+   startArenaForm is also the Start an arena form on My arenas. */
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -293,17 +288,12 @@ export function comodRefusal(r, zoneMessage, max) {
   }
 }
 
-/* -------------------------------------------------------------- the tab */
+/* ------------------------------------------------- parts the pages share */
 
-/** Fills `body` with the tab. `ctx` comes from zones.js: { doc, el, say, ask, zoneMessage, left,
-    vstate, info } (info: zone_info's answer). */
-export async function showArenas(z, body, ctx) {
-  const { el, say, ask, zoneMessage, left, vstate, info, fetchImpl } = ctx;
-  const policy = info && info.ok && info.data && info.data.ok ? info.data.ok.arenas : null;
-  const zid = z.zone_id;
-  let uid = 0;
+/** Small builders of form parts, for `el` (the page's element maker). */
+let uid = 0; // ids stay unique on a page that shows several of these parts
+function kit(el) {
   const id = (p) => `${p}-${++uid}`;
-  const refused = (r) => refusalWords(r, zoneMessage);
   const status = (role = "status") => {
     const p = el("p", "formmsg");
     p.setAttribute("role", role);
@@ -340,25 +330,29 @@ export async function showArenas(z, body, ctx) {
     b.type = "button";
     return b;
   };
+  return { id, status, section, field, input, button };
+}
 
-  say(vstate, "");
-  const lead = el("p", "hint ar-lead", "Players here can ask for an arena of their own. The arena log below is public: names, pitches and staff decisions are shown to everyone.");
-  body.append(lead);
-
-  // --- start an arena
-  const start = section("Start an arena");
+/** The form that asks the zone for an arena of the player's own (request_arena), with the zone's
+    policy above it. `ctx`: { el, say, ask, zoneMessage, left, zid, policy, onDone(rec) }. My zones'
+    Arena requests tab and My arenas both show it. Returns the part, to be put on the page. */
+export function startArenaForm(ctx) {
+  const { el, say, ask, zoneMessage, left = () => false, zid, policy, onDone } = ctx;
+  const { status, field, input, button } = kit(el);
+  const box = el("div", "ar-start");
   const lines = policyLines(policy);
   if (lines.length) {
     const ul = el("ul", "ar-policy");
     for (const t of lines) ul.append(el("li", "", t));
-    start.append(ul);
+    box.append(ul);
   }
   const form = el("form", "ar-form");
   form.setAttribute("novalidate", "");
   const nameIn = input("input ar-name");
   nameIn.setAttribute("maxlength", "15");
   nameIn.setAttribute("spellcheck", "false");
-  const name = field("Name", nameIn, "Up to 15 letters, digits and -. Start with a letter and don't end with a digit.");
+  const NAME_HINT = "Up to 15 letters, digits and -. Start with a letter and don't end with a digit.";
+  const name = field("Name", nameIn, NAME_HINT);
   const pitchIn = input();
   pitchIn.setAttribute("maxlength", String(TEXT_MAX));
   const pitch = field("What it is for, in one line", pitchIn, `Up to ${TEXT_MAX} characters. Everyone can read it.`);
@@ -387,17 +381,16 @@ export async function showArenas(z, body, ctx) {
     startMsg.textContent = "The zone has no arena setup to start one from, so it can't take requests now.";
     startMsg.dataset.kind = "info";
   }
-  start.append(form);
-  body.append(start);
+  box.append(form);
 
   const check = () => {
     const nameP = nameIn.value.trim() ? nameProblem(nameIn.value) : "";
-    name.hint.textContent = nameP || "Up to 15 letters, digits and -. Start with a letter and don't end with a digit.";
+    name.hint.textContent = nameP || NAME_HINT;
     name.hint.dataset.kind = nameP ? "err" : "";
     nameIn.setAttribute("aria-invalid", nameP ? "true" : "false");
-    const left = TEXT_MAX - [...pitchIn.value.trim()].length;
+    const room = TEXT_MAX - [...pitchIn.value.trim()].length;
     const pitchP = pitchIn.value.trim() ? textProblem(pitchIn.value, "The pitch") : "";
-    pitch.hint.textContent = pitchP || (pitchIn.value.trim() ? `${plural(left, "character")} left. Everyone can read it.` : `Up to ${TEXT_MAX} characters. Everyone can read it.`);
+    pitch.hint.textContent = pitchP || (pitchIn.value.trim() ? `${plural(room, "character")} left. Everyone can read it.` : `Up to ${TEXT_MAX} characters. Everyone can read it.`);
     pitch.hint.dataset.kind = pitchP ? "err" : "";
     pitchIn.setAttribute("aria-invalid", pitchP ? "true" : "false");
   };
@@ -414,101 +407,146 @@ export async function showArenas(z, body, ctx) {
     const r = await ask(zid, "request_arena", args);
     go.disabled = false;
     if (!r || left()) return;
-    if (!r.ok) { say(startMsg, refused(r)); return; }
+    if (!r.ok) { say(startMsg, refusalWords(r, zoneMessage)); return; }
     const rec = r.data && r.data.ok ? r.data.ok.arena : null;
-    notePitch(rec);
     say(startMsg, rec && rec.state === "active"
       ? `${rec.name} is open. In the zone, type ?go ${rec.name} to fly there.`
       : `Asked for ${args.name}. The zone's staff will look at it; this page shows their answer.`, "ok");
     nameIn.value = "";
     pitchIn.value = "";
     check();
-    await refresh();
+    if (onDone) await onDone(rec);
   });
+  check();
+  return box;
+}
 
-  // --- my arenas
+/** An open arena's co-moderators, for its owner: each with Remove, and a form to name another
+    (zone-link 0.10.0). Reads the arena's record (list_my_arenas) and draws again after each change.
+    `ctx`: { el, say, ask, zoneMessage, left, zid, policy, arena }. Fills `box`. */
+export async function showComods(box, ctx) {
+  const { el, say, ask, zoneMessage, left = () => false, zid, policy, arena } = ctx;
+  const { id, status, field, input, button } = kit(el);
+  const max = comodsMax(policy);
+  const msg = status("alert");
+  const part = el("div", "ar-comod");
+  part.setAttribute("role", "group");
+  const h = el("h3", "h3", "Co-moderators");
+  h.id = id("ar-ch");
+  part.setAttribute("aria-labelledby", h.id);
+  const list = el("div");
+  part.append(h, list, msg);
+  box.append(part);
+
+  async function draw() {
+    const my = await ask(zid, "list_my_arenas");
+    if (!my || left()) return;
+    if (!my.ok) { list.replaceChildren(el("p", "formmsg", refusalWords(my, zoneMessage))); return; }
+    const recs = (my.data && my.data.ok && Array.isArray(my.data.ok.arenas)) ? my.data.ok.arenas : [];
+    const rec = recs.find((r) => r && typeof r.name === "string" && r.name.toLowerCase() === arena);
+    if (!rec || rec.state !== "active") { list.replaceChildren(el("p", "hint", "Only an open arena's owner names its co-moderators.")); return; }
+    if (max === 0) { list.replaceChildren(el("p", "hint", "This zone's operator lets owners name no co-moderators.")); return; }
+    const parts = [el("p", "hint", COMOD_NOTE)];
+    const names = comodsOf(rec);
+    if (names.length) {
+      const ul = el("ul", "ar-comod-list");
+      for (const n of names) {
+        const li = el("li");
+        const rm = button("Remove");
+        rm.setAttribute("aria-label", `Remove ${n} from ${rec.name}`);
+        rm.addEventListener("click", () => op("remove_arena_comod", n, rm, `${n} is no longer a co-moderator of ${rec.name}.`));
+        li.append(el("span", "ar-comod-name", n), rm);
+        ul.append(li);
+      }
+      parts.push(ul);
+    } else {
+      parts.push(el("p", "hint", "None yet."));
+    }
+    const form = el("form", "ar-form ar-comod-add");
+    form.setAttribute("novalidate", "");
+    const i = input();
+    i.setAttribute("maxlength", String(PLAYER_MAX));
+    i.setAttribute("spellcheck", "false");
+    const full = names.length >= max;
+    const hintText = full
+      ? `${rec.name} has as many co-moderators as the zone allows: ${max}. Remove one to name another.`
+      : `The player's name, as the zone knows it. They have to have logged in to the zone. ${names.length} of ${max} named.`;
+    const f = field("Add a co-moderator", i, hintText);
+    const go = button("Add", "btn btn-secondary btn-sm");
+    go.type = "submit";
+    go.setAttribute("aria-label", `Add a co-moderator to ${rec.name}`);
+    if (full) { i.disabled = true; go.disabled = true; }
+    const acts = el("div", "acts");
+    acts.append(go);
+    form.append(f.wrap, acts);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const p = playerProblem(i.value);
+      if (p) { f.hint.textContent = p; f.hint.dataset.kind = "err"; i.setAttribute("aria-invalid", "true"); return; }
+      const who = i.value.trim();
+      await op("add_arena_comod", who, go, `${who} is now a co-moderator of ${rec.name}.`);
+    });
+    parts.push(form);
+    list.replaceChildren(...parts);
+  }
+
+  async function op(name, player, b, done) {
+    b.disabled = true;
+    say(msg, "Asking the zone…", "info");
+    const r = await ask(zid, name, { name: arena, player });
+    b.disabled = false;
+    if (!r || left()) return;
+    if (!r.ok) {
+      const zc = r.data && r.data.error ? r.data.error.zone_code : "";
+      if (zc === "not_comod" || zc === "wrong_state") await draw();
+      say(msg, comodRefusal(r, zoneMessage, max));
+      msg.focus?.();
+      return;
+    }
+    await draw();
+    say(msg, done, "ok");
+    msg.focus?.();
+  }
+
+  await draw();
+}
+
+/* -------------------------------------------------------------- the tab */
+
+/** The address of an arena's page on My arenas. */
+const arenaHref = (zid, arena) => `/my-arenas/#${new URLSearchParams({ zone: zid, arena })}`;
+
+/** Fills `body` with the Arena requests tab. `ctx` comes from zones.js: { doc, el, say, ask,
+    zoneMessage, left, vstate, info } (info: zone_info's answer). */
+export async function showArenas(z, body, ctx) {
+  const { el, say, ask, zoneMessage, left, vstate, info } = ctx;
+  const policy = info && info.ok && info.data && info.data.ok ? info.data.ok.arenas : null;
+  const zid = z.zone_id;
+  const { status, section, field, input, button } = kit(el);
+  const refused = (r) => refusalWords(r, zoneMessage);
+
+  say(vstate, "");
+  const lead = el("p", "hint ar-lead", "Players here can ask for an arena of their own. The arena log below is public: names, pitches and staff decisions are shown to everyone. An open arena is changed on its own page, under My arenas.");
+  body.append(lead);
+
+  // --- start an arena
+  const start = section("Start an arena");
+  start.append(startArenaForm({ el, say, ask, zoneMessage, left, zid, policy, onDone: async (rec) => { notePitch(rec); await refresh(); } }));
+  body.append(start);
+
+  // --- my arenas: each open one links to its page
   const mine = section("Your arenas");
   const mineBody = el("div");
   const mineMsg = status("alert");
-  const editBar = el("div", "acts ow-bar");
-  const editBox = el("div", "ow-editors");
-  // Co-moderators of the owner's open arenas (zone-link 0.10.0).
-  const comodsOn = !!(info && info.ok && info.data && zoneHasComods(info.data.ok));
-  // Owner features (zone-link 0.5.0): a Features part among the editors.
-  const featuresOn = !!(info && info.ok && info.data && zoneHasOwnerFeatures(info.data.ok));
-  const maxComods = comodsMax(policy);
-  // Arena controls (zone-link 0.16.0): an editors' part, and a badge on an arena of the owner's
-  // that is hidden or invite only (list_my_arenas doesn't say, so arena_controls is asked, once).
-  const controls = controlKinds(policy);
-  const controlsOn = !!(controls && controls.size);
-  const privacyOf = new Map(); // arena → its privacy, as arena_controls said
-  const comodBox = el("div", "ar-comods");
-  const comodMsg = status("alert");
-  const featBox = el("div", "ar-feats");
-  const addedBox = el("div", "ar-added"); // after an Add: where the feature now runs
-  mine.append(mineBody, mineMsg, editBar, addedBox, featBox, editBox, comodBox, comodMsg);
+  mine.append(mineBody, mineMsg);
   body.append(mine);
-  let editing = "";
-  /** A saved mode an Armory link asked to open, waiting for the owner to pick its arena. */
-  let pendingMode = null;
-  const openEditors = async (arena, comod = false) => {
-    editing = arena;
-    const box = comod ? helpBox : editBox;
-    (comod ? editBox : helpBox).replaceChildren();
-    // An editor changed the arena: read what runs there again, and say where a new feature runs.
-    const onChanged = async () => {
-      const before = new Set((arenaFeats.get(arena) || []).map((f) => f.id));
-      arenaFeats.delete(arena);
-      await readArenaFeatures();
-      if (left()) return;
-      renderArenaFeatures();
-      const now = arenaFeats.get(arena) || [];
-      const added = now.filter((f) => !before.has(f.id));
-      if (added.length && !comod && now.length > before.size) await showAdded(arena, added[added.length - 1]);
-    };
-    // A control changed: the badge, and the log's new event.
-    const onControls = async (c) => {
-      if (!comod && c && typeof c.privacy === "string") { privacyOf.set(arena, c.privacy); markPrivacy(); }
-      const log = await readNewEvents();
-      if (log && log.ok && !left()) renderLog();
-    };
-    await showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, comod, features: featuresOn, onChanged, onControls });
-    box.querySelector("h3")?.focus?.();
-    return box;
-  };
-  /** The address of an arena's editors, and of a zone-wide feature's settings. */
-  const hash = (v) => (ctx.routeHash ? ctx.routeHash({ zone: zid, ...v }) : "");
-  /** "Edit <arena>": a link to the editors' address, which opens them in place when clicked here. */
-  const editLink = (arena, comod = false, words = `Edit ${arena}`, edit = "") => {
-    const a = el("a", "btn btn-secondary btn-sm", words);
-    a.href = hash({ tab: "owned", own: arena, edit });
-    a.addEventListener("click", async (e) => {
-      e.preventDefault();
-      // A saved mode waiting for its arena (an Armory link that named none) goes to this one.
-      const saved = !comod && pendingMode ? pendingMode : null;
-      pendingMode = null;
-      ctx.setHash?.(saved ? { zone: zid, tab: "owned", own: arena, ...saved } : { zone: zid, tab: "owned", own: arena, edit });
-      const box = await openEditors(arena, comod);
-      if (saved && !left()) say(mineMsg, openOwnerPart(box, { edit: "features", ...saved }));
-      else if (edit && !left()) say(mineMsg, openOwnerPart(box, { edit }));
-    });
-    return a;
-  };
-  // What runs in each of the owner's open arenas: its own features (arena_content), and the zone's
-  // features that run there (list_features, which the zone may refuse to a player who isn't staff).
-  // Read once a visit, and again for an arena whose editors changed it.
-  const arenaFeats = new Map(); // arena → its own features, or null when the zone didn't say
-  let zoneFeats; // undefined: not asked yet; null: refused
-  let openNow = [];
-  let helpingNow = []; // the active arenas the player helps with
 
   // --- arenas the player helps with as a co-moderator; shown when there are any
   const help = section("Helping");
   help.append(el("p", "hint", `Arenas whose owners named you a co-moderator. ${COMOD_NOTE}`));
   const helpBody = el("div");
   const helpMsg = status("alert");
-  const helpBox = el("div", "ow-editors");
-  help.append(helpBody, helpMsg, helpBox);
+  help.append(helpBody, helpMsg);
   help.hidden = true;
   body.append(help);
 
@@ -528,6 +566,13 @@ export async function showArenas(z, body, ctx) {
   const logBody = el("div");
   logSec.append(logBody);
   body.append(logSec);
+
+  /** "Open <arena>": its page on My arenas. */
+  const openLink = (arena) => {
+    const a = el("a", "btn btn-secondary btn-sm", `Open ${arena}`);
+    a.href = arenaHref(zid, arena);
+    return a;
+  };
 
   /** One action, with its reason or player name asked for in place; `then` refreshes. */
   function actionButton(action, arena, msg, row) {
@@ -663,85 +708,16 @@ export async function showArenas(z, body, ctx) {
     logBody.replaceChildren(...parts);
   }
 
-  /** The owner's co-moderators, for each of their open arenas. */
-  function renderComods(open) {
-    comodBox.replaceChildren();
-    if (!comodsOn || !open.length) return;
-    comodBox.append(el("h3", "h3", "Co-moderators"));
-    if (maxComods === 0) {
-      comodBox.append(el("p", "hint", "This zone's operator lets owners name no co-moderators."));
-      return;
-    }
-    comodBox.append(el("p", "hint", COMOD_NOTE));
-    for (const rec of open) comodBox.append(comodPart(rec));
-  }
-
-  /** One open arena's co-moderators: each with Remove, and a form to name another. */
-  function comodPart(rec) {
-    const part = el("div", "ar-comod");
-    part.setAttribute("role", "group");
-    const h = el("h4", "h3", rec.name);
-    h.id = id("ar-ch");
-    part.setAttribute("aria-labelledby", h.id);
-    part.append(h);
-    const names = comodsOf(rec);
-    if (names.length) {
-      const ul = el("ul", "ar-comod-list");
-      for (const n of names) {
-        const li = el("li");
-        const rm = button("Remove");
-        rm.setAttribute("aria-label", `Remove ${n} from ${rec.name}`);
-        rm.addEventListener("click", () => comodOp("remove_arena_comod", rec.name, n, rm,
-          `${n} is no longer a co-moderator of ${rec.name}.`));
-        li.append(el("span", "ar-comod-name", n), rm);
-        ul.append(li);
-      }
-      part.append(ul);
-    } else {
-      part.append(el("p", "hint", "None yet."));
-    }
-    const form = el("form", "ar-form ar-comod-add");
-    form.setAttribute("novalidate", "");
-    const i = input();
-    i.setAttribute("maxlength", String(PLAYER_MAX));
-    i.setAttribute("spellcheck", "false");
-    const full = names.length >= maxComods;
-    const hintText = full
-      ? `${rec.name} has as many co-moderators as the zone allows: ${maxComods}. Remove one to name another.`
-      : `The player's name, as the zone knows it. They have to have logged in to the zone. ${names.length} of ${maxComods} named.`;
-    const f = field("Add a co-moderator", i, hintText);
-    const go = button("Add", "btn btn-secondary btn-sm");
-    go.type = "submit";
-    go.setAttribute("aria-label", `Add a co-moderator to ${rec.name}`);
-    if (full) { i.disabled = true; go.disabled = true; }
-    const acts = el("div", "acts");
-    acts.append(go);
-    form.append(f.wrap, acts);
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const p = playerProblem(i.value);
-      if (p) { f.hint.textContent = p; f.hint.dataset.kind = "err"; i.setAttribute("aria-invalid", "true"); return; }
-      const who = i.value.trim();
-      await comodOp("add_arena_comod", rec.name, who, go, `${who} is now a co-moderator of ${rec.name}.`);
-    });
-    part.append(form);
-    return part;
-  }
-
-  /** The arenas the player helps with: Change (with a co-moderator's editors) and Step down. */
+  /** The arenas the player helps with: Open (its page) and Step down. */
   function renderHelping(list) {
     help.hidden = !list.length;
     if (!list.length) { helpBody.replaceChildren(); return; }
-    const mayEdit = comodKinds(policy).size > 0 || featuresOn || controlsOn;
     helpBody.replaceChildren(recordRows(list, (rec) => {
       const out = [];
-      if (rec.state === "active" && mayEdit) out.push(editLink(rec.name, true));
+      if (rec.state === "active") out.push(openLink(rec.name));
       if (["active", "suspended", "archived"].includes(rec.state)) out.push(stepDownButton(rec));
       return out;
     }, helpMsg));
-    if (!mayEdit && list.some((r) => r.state === "active")) {
-      helpBody.append(el("p", "hint ow-off", "This zone's operator has not turned on settings changes from the site, so these arenas' settings are changed in the zone itself."));
-    }
   }
 
   /** Step down from `rec`, after a second click that says what it means. */
@@ -763,30 +739,29 @@ export async function showArenas(z, body, ctx) {
       no.addEventListener("click", () => { box.remove(); b.focus?.(); });
       yes.addEventListener("click", async () => {
         const me = myComodName(rec, z.bindings) || ((z.bindings || [])[0] || {}).name || "";
-        await comodOp("remove_arena_comod", rec.name, me, yes, `You no longer help with ${rec.name}.`, helpMsg);
+        await stepDown(rec.name, me, yes);
       });
     });
     wrap.append(b);
     return wrap;
   }
 
-  /** Asks the zone for a co-moderator op, then brings the lists up to date. */
-  async function comodOp(op, arena, player, b, done, msg = comodMsg) {
+  async function stepDown(arena, player, b) {
     b.disabled = true;
-    say(msg, "Asking the zone…", "info");
-    const r = await ask(zid, op, { name: arena, player });
+    say(helpMsg, "Asking the zone…", "info");
+    const r = await ask(zid, "remove_arena_comod", { name: arena, player });
     b.disabled = false;
     if (!r || left()) return;
     if (!r.ok) {
       const zc = r.data && r.data.error ? r.data.error.zone_code : "";
       if (zc === "not_comod" || zc === "wrong_state") await refresh();
-      say(msg, comodRefusal(r, zoneMessage, maxComods));
-      msg.focus?.();
+      say(helpMsg, comodRefusal(r, zoneMessage, comodsMax(policy)));
+      helpMsg.focus?.();
       return;
     }
     await refresh();
-    say(msg, done, "ok");
-    msg.focus?.();
+    say(helpMsg, `You no longer help with ${arena}.`, "ok");
+    helpMsg.focus?.();
   }
 
   async function refresh() {
@@ -798,35 +773,12 @@ export async function showArenas(z, body, ctx) {
       const list = (my.data && my.data.ok && my.data.ok.arenas) || [];
       list.forEach(notePitch);
       mineBody.replaceChildren(list.length
-        ? recordRows(list, (rec) => (rec.state === "archived" ? ["revive"] : []), mineMsg)
+        ? recordRows(list, (rec) => (rec.state === "archived" ? ["revive"] : rec.state === "active" && typeof rec.name === "string" ? [openLink(rec.name)] : []), mineMsg)
         : el("p", "hint", "You own no arenas here yet."));
-      // The owner's editors, for an open arena: hidden, with a note, when the zone allows none.
-      const open = list.filter((r) => r.state === "active" && typeof r.name === "string");
-      editBar.replaceChildren();
-      if (open.length && !ownerKinds(policy).size && !featuresOn && !controlsOn) {
-        editBar.append(el("p", "hint ow-off", OFF_NOTE));
-      } else {
-        for (const r of open) editBar.append(editLink(r.name));
-      }
-      openNow = open.map((r) => r.name);
-      await readPrivacy();
-      if (left()) return;
-      markPrivacy();
-      await readArenaFeatures();
-      if (left()) return;
-      renderArenaFeatures();
       const helping = (my.data && my.data.ok && Array.isArray(my.data.ok.helping) ? my.data.ok.helping : [])
         .filter((r) => r && typeof r.name === "string");
       helping.forEach(notePitch);
-      helpingNow = helping.filter((r) => r.state === "active").map((r) => r.name);
-      renderComods(open);
       renderHelping(helping);
-      const editable = [...open, ...helping.filter((r) => r.state === "active")];
-      if (editing && !editable.some((r) => r.name === editing)) {
-        editing = "";
-        editBox.replaceChildren();
-        helpBox.replaceChildren();
-      }
     }
 
     const log = await readNewEvents();
@@ -858,142 +810,5 @@ export async function showArenas(z, body, ctx) {
     renderLog();
   }
 
-  /** Asks each of the owner's open arenas' privacy, where it isn't known yet. */
-  async function readPrivacy() {
-    if (!controls) return;
-    for (const name of openNow) {
-      if (privacyOf.has(name)) continue;
-      const r = await ask(zid, "arena_controls", { name });
-      if (left()) return;
-      privacyOf.set(name, r && r.ok && r.data && r.data.ok ? r.data.ok.privacy : null);
-    }
-  }
-  /** A "hidden" or "invite only" badge by each of the owner's arenas that is. */
-  function markPrivacy() {
-    for (const td of mineBody.querySelectorAll(".ar-arena")) {
-      const words = privacyBadge(privacyOf.get(td.dataset.arena));
-      const old = td.querySelector(".ar-privacy");
-      if (old) old.remove();
-      if (words) td.append(el("span", "badge ar-privacy", words));
-    }
-  }
-
-  /** Asks for what the owner's open arenas run, where it isn't known yet. */
-  async function readArenaFeatures() {
-    if (!openNow.length) return;
-    for (const name of featuresOn ? openNow : []) {
-      if (arenaFeats.has(name)) continue;
-      const r = await ask(zid, "arena_content", { name });
-      if (left()) return;
-      const list = r && r.ok && r.data && r.data.ok && Array.isArray(r.data.ok.features) ? r.data.ok.features : null;
-      arenaFeats.set(name, list ? list.filter((f) => f && typeof f.id === "string") : null);
-    }
-    if (zoneFeats === undefined) {
-      const r = await ask(zid, "list_features");
-      if (left()) return;
-      const list = r && r.ok && r.data && r.data.ok && Array.isArray(r.data.ok.features) ? r.data.ok.features : null;
-      zoneFeats = list ? list.filter((f) => f && typeof f.id === "string") : null;
-    }
-  }
-
-  /** Under the Edit links: each open arena's features, each with an Edit. Zone-wide ones are marked
-      as the zone's; their Edit (the zone's Features tab) works for the zone's staff only. */
-  function renderArenaFeatures() {
-    featBox.replaceChildren();
-    for (const name of openNow) {
-      // Without the owner feature ops the arena has no features of its own to list.
-      const own = featuresOn ? arenaFeats.get(name) : [];
-      const zoneOnes = (zoneFeats || []).filter((f) => f.scope === "zone" || (Array.isArray(f.arenas) && f.arenas.includes(name)));
-      const box = el("div", "ar-feat-arena");
-      box.append(el("h3", "h3", `Running in ${name}`));
-      const ul = el("ul", "ar-feat-list");
-      for (const f of own || []) {
-        const li = el("li", "ar-feat");
-        li.append(el("span", "ar-feat-name", `${f.name || f.id} ${f.version || ""}`.trim()), " ");
-        li.append(editLink(name, false, `Edit ${f.name || f.id}`, "features"));
-        ul.append(li);
-      }
-      for (const f of zoneOnes) {
-        const li = el("li", "ar-feat ar-feat-zone");
-        li.append(el("span", "ar-feat-name", `${f.name || f.id} ${f.version || ""}`.trim()), el("span", "ar-feat-by", " · added by the zone "));
-        const a = el("a", "btn btn-text btn-sm", `Edit ${f.name || f.id}`);
-        a.href = hash({ tab: "features", manage: f.id });
-        a.setAttribute("aria-label", `Edit ${f.name || f.id} on the zone's Bundles tab (staff only)`);
-        li.append(a);
-        ul.append(li);
-      }
-      if (!ul.children.length && !featuresOn) continue;
-      if (!ul.children.length) ul.append(el("li", "hint", own === null ? "The zone didn't say what runs here." : "No bundles yet. Open Edit to add a game mode."));
-      box.append(ul);
-      featBox.append(box);
-    }
-  }
-
-  /** After an Add: the feature runs in `arena` now. Edit it, play there (when the zone gives a join
-      link in the arena directory), or see the zone's page; Done closes the editors and shows the
-      arena with the feature listed. */
-  async function showAdded(arena, f) {
-    const fname = f.name || f.id;
-    const line = el("p", "ar-added-line", `${fname} now runs in ${arena}.`);
-    line.setAttribute("role", "status");
-    line.setAttribute("tabindex", "-1");
-    const acts = el("div", "acts");
-    acts.append(editLink(arena, false, `Edit ${arena}`, "features"));
-    const dir = await api(directoryPath({ zone: zid, q: arena }), {}, fetchImpl);
-    if (left()) return;
-    const hit = dir && dir.ok && dir.data && Array.isArray(dir.data.arenas)
-      ? dir.data.arenas.find((a) => a && a.arena === arena) : null;
-    const join = hit ? joinHref(hit.join) : "";
-    if (join) {
-      const a = el("a", "btn btn-primary btn-sm", `Play ${arena}`);
-      a.href = join;
-      a.setAttribute("rel", "noopener");
-      acts.append(a);
-    }
-    const zname = info && info.ok && info.data && info.data.ok && typeof info.data.ok.name === "string" ? info.data.ok.name.trim() : "";
-    const page = el("a", "btn btn-text btn-sm", zname ? `${zname}'s arenas` : "The zone's arenas");
-    page.href = `/arenas/?${new URLSearchParams({ zone: zid })}`;
-    const done = el("button", "btn btn-secondary btn-sm", "Done");
-    done.type = "button";
-    done.addEventListener("click", () => {
-      editing = "";
-      editBox.replaceChildren();
-      addedBox.replaceChildren();
-      ctx.setHash?.({ zone: zid, tab: "owned" });
-      const h = Array.from(featBox.querySelectorAll("h3")).find((x) => x.textContent === `Running in ${arena}`);
-      if (h) { h.setAttribute("tabindex", "-1"); h.focus?.(); h.scrollIntoView?.({ block: "start" }); }
-    });
-    acts.append(page, done);
-    addedBox.replaceChildren(line, acts);
-    line.focus?.();
-  }
-
-  check();
   await refresh();
-  // An Edit link's address: open that arena's editors, at the part it names.
-  const want = { ...(ctx.open || {}) };
-  // A saved mode from the Armory with no arena named: your one open arena, or you pick one, and
-  // its Edit opens the wizard on the mode.
-  if (want.mode && !want.own && !left()) {
-    if (openNow.length === 1) {
-      want.own = openNow[0];
-      ctx.setHash?.({ zone: zid, tab: "owned", own: want.own, add: want.add, mode: want.mode });
-    } else {
-      pendingMode = { add: want.add, mode: want.mode };
-      say(mineMsg, openNow.length
-        ? "Pick the arena for your saved mode: press Edit on one of your open arenas below."
-        : "You have no open arena here to add your saved mode to. Ask for one first.", openNow.length ? "info" : "err");
-      return;
-    }
-  }
-  if (want.own && !left()) {
-    const mineOpen = openNow.includes(want.own);
-    if (!mineOpen && !helpingNow.includes(want.own)) {
-      say(mineMsg, `You have no open arena called ${want.own} here, so there's nothing to edit.`);
-      return;
-    }
-    const box = await openEditors(want.own, !mineOpen);
-    if (left()) return;
-    say(mineMsg, openOwnerPart(box, want));
-  }
 }
