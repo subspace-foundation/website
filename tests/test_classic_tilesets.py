@@ -4,6 +4,7 @@ this repository, skipped with a warning when it can't be had, and the two picker
 has them. Uses the synthetic sheet tests/tiles/classic-fixture.mjs writes, made into a collection by
 tools/classic_tilesets.mjs. Run: python3 -m unittest discover -s tests -v"""
 import json
+import tomllib
 import shutil
 import subprocess
 import sys
@@ -106,12 +107,17 @@ class ClassicTilesets(unittest.TestCase):
 class NothingKeptHere(unittest.TestCase):
     def test_no_classic_sheet_is_in_the_repository(self):
         # The classic sheets and anything built from them stay out of the repository (website#255):
-        # only the style list (file names, checksums, block positions) and the tool are kept.
+        # only the style list (file names, checksums, block positions) and the tool are kept. The build
+        # takes the made sheets from the private repository, at the pin (website#273).
         files = subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True, check=True).stdout.split()
         self.assertEqual([f for f in files if "classic" in f.lower() and f.lower().endswith((".bmp", ".bm2", ".png"))], [])
         self.assertEqual([f for f in files if Path(f).name.startswith("File0")], [])
-        self.assertNotIn("classic_tilesets", "".join(
-            line for line in (ROOT / "sources.toml").read_text("utf-8").splitlines(True) if not line.lstrip().startswith("#")))
+        pin = tomllib.loads((ROOT / "sources.toml").read_text("utf-8"))["classic_tilesets"]
+        self.assertEqual(pin["repo"], "https://github.com/subspace-foundation/classic-tilesets")
+        self.assertRegex(pin["rev"], r"^[0-9a-f]{40}$")
+        # the folder of made sheets only: the build never fetches the originals
+        self.assertEqual(pin["path"], "sheets")
+        self.assertEqual(set(pin), {"repo", "rev", "path"})
         spec = json.loads((ROOT / "tools" / "classic-styles.json").read_text("utf-8"))
         for s in spec["sheets"]:
             for st in s["styles"]:
