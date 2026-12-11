@@ -229,9 +229,73 @@ class LayoutCheck(unittest.TestCase):
         self.assertIn("layout minimal: draws nothing the other layouts don't", r.stdout)
 
 
+FAKE_CLIENT = r"""#!/usr/bin/env bash
+# A stand-in for oss-client: logs what FAKE_LOG says, saves a "screenshot", and checks it was
+# given a scratch HOME and settings file, never this machine's own.
+png=''
+while [ $# -gt 0 ]; do case $1 in --screenshot) png=$2; shift ;; esac; shift; done
+case $HOME in */client-home) ;; *) echo "real HOME used: $HOME"; exit 3 ;; esac
+printf '%b' "$FAKE_LOG"
+[ -n "$png" ] && [ -n "$FAKE_LOG" ] && : >"$png"
+exit 0
+"""
+
+
+class ClientCheck(unittest.TestCase):
+    """client_check.sh, the hud step's check with the real client (oss-client#374), against a
+    stand-in client that logs what each case needs."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        (self.tmp / "ossc" / "assets" / "classic").mkdir(parents=True)
+        self.client = self.tmp / "oss-client"
+        self.client.write_text(FAKE_CLIENT)
+        self.client.chmod(0o755)
+        (self.tmp / "pw").write_text("scratch")
+
+    def check(self, layout, log, client=None):
+        script = (
+            f'work={self.tmp} zone=127.0.0.1:5470 arena=a owner=o owner_pw={self.tmp}/pw bin={self.tmp}\n'
+            f'. {HERE}/client_check.sh\nclient_check foundation.ctf {layout}\n'
+        )
+        env = {"PATH": os.environ["PATH"], "FAKE_LOG": log, "OWNER_E2E_OSSC": str(self.tmp / "ossc"),
+               "OWNER_E2E_CLIENT": str(client or self.client)}
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env, check=False)
+
+    def line(self, layout):
+        return f"INFO oss_client] pack settings for pack_idx 12: revision 3, 2 key(s): feature.layout={layout}, mode\\n"
+
+    def test_the_layout_set_reaches_the_client(self):
+        r = self.check("big-score", self.line("big-score"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("oss-client gets feature.layout = big-score", r.stdout)
+
+    def test_another_layout_fails(self):
+        r = self.check("big-score", self.line("minimal"))
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("got minimal, wanted big-score", r.stdout)
+
+    def test_settings_without_the_layout_fail(self):
+        r = self.check("minimal", "INFO pack settings for pack_idx 4: revision 0, 0 key(s): \\n")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("got no feature.layout, wanted minimal", r.stdout)
+
+    def test_a_client_from_before_the_fix_fails(self):
+        # oss-client before #374 dropped the settings and logged nothing of them.
+        r = self.check("minimal", "")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("logged no pack settings at all", r.stdout)
+
+    def test_no_client_is_a_skip_not_a_pass(self):
+        r = self.check("minimal", self.line("minimal"), client=self.tmp / "missing")
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("SKIP real client", r.stdout)
+
+
 class Scripts(unittest.TestCase):
     def test_shell_scripts_parse(self):
-        for s in ("walkthrough.sh", "hud_check.sh"):
+        for s in ("walkthrough.sh", "hud_check.sh", "client_check.sh"):
             r = subprocess.run(["bash", "-n", str(HERE / s)], capture_output=True, text=True, check=False)
             self.assertEqual(r.returncode, 0, f"{s}: {r.stderr}")
 

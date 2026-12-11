@@ -5,9 +5,11 @@
 #
 #   tests/owner-e2e/walkthrough.sh --bin DIR --oss-server DIR --oss-client DIR [options] [workdir]
 #
-#   --bin DIR          oss-server, site-service, oss-bot and oss-pack, built (cargo build --release)
+#   --bin DIR          oss-server, site-service, oss-bot, oss-pack and oss-client, built (cargo build
+#                      --release); the hud step runs oss-client, so it needs a display
 #   --oss-server DIR   an oss-server checkout (deploy/test-zone/prepare-zone.sh)
-#   --oss-client DIR   an oss-client checkout (examples/ and packs/: the zone's packs, the CTF HUD)
+#   --oss-client DIR   an oss-client checkout (examples/ and packs/: the zone's packs, the CTF HUD;
+#                      assets/classic: the game graphics oss-client draws with)
 #   --hub DIR          a built Hub (build.py --out); default: build this checkout into <workdir>/dist
 #   --chrome PATH      Chrome or Chromium (default: Google Chrome's usual place on a Mac, or
 #                      chromium / google-chrome on the PATH)
@@ -68,7 +70,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$bin" ] && [ -n "$osss" ] && [ -n "$ossc" ] || die "--bin, --oss-server and --oss-client are needed (see --help)"
 bin=$(cd "$bin" && pwd)
-for b in oss-server site-service oss-bot oss-pack; do [ -x "$bin/$b" ] || die "no $b in $bin"; done
+for b in oss-server site-service oss-bot oss-pack oss-client; do [ -x "$bin/$b" ] || die "no $b in $bin"; done
 [ -x "$osss/deploy/test-zone/prepare-zone.sh" ] || die "no deploy/test-zone/prepare-zone.sh in $osss"
 [ -d "$ossc/examples" ] || die "no examples/ in $ossc"
 if [ -z "$chrome" ]; then
@@ -324,7 +326,7 @@ else
 	step "FAIL hud-version: the zone serves CTF HUD $served, which reads 'layout', not 'feature.layout', so it always draws classic. Known: Capture the flag 0.2.0 ships it (oss-client#358, fixed in 1.1.2, which Capture the flag 0.2.1 ships)"
 fi
 set +e
-OWNER_E2E_BUNDLES=$bundles OWNER_E2E_MATE=$player OWNER_E2E_MATE_PW=$work/secrets/player.pw "$here/hud_check.sh" "$work" "127.0.0.1:$ZONE_PORT" "$arena" "$owner" "$work/secrets/owner.pw" \
+OWNER_E2E_BUNDLES=$bundles OWNER_E2E_OSSC=$ossc OWNER_E2E_MATE=$player OWNER_E2E_MATE_PW=$work/secrets/player.pw "$here/hud_check.sh" "$work" "127.0.0.1:$ZONE_PORT" "$arena" "$owner" "$work/secrets/owner.pw" \
 	"$origin/api/me/zones/$zid/ops" "$ojar" | tee "$work/hud.log"
 set -e
 while IFS= read -r l; do case $l in ok*|FAIL*) results+=("$l") ;; esac; done <"$work/hud.log"
