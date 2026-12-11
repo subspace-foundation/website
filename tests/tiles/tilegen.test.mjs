@@ -128,11 +128,13 @@ test("a sheet puts each set's pieces at their layout tiles, variants after, spec
     const s = T.makeStyle(spec);
     for (const m of T.MASKS) {
       const t = lay.sets[i].pieces[String(m)], first = Array.isArray(t) ? t[0] : t;
-      assert.equal(first, i * 47 + T.MASKS.indexOf(m) + 1);
-      assert.deepEqual(tileAt(first), T.piece(s, m));
+      assert.equal(first, T.tileOf(i, m));
+      // a drawn mask shows its own piece; the 14 others share the nearest drawn one
+      assert.deepEqual(tileAt(first), T.piece(s, T.nearest(m)));
+      assert.equal(T.nearest(m) === m, T.DRAWN.includes(m));
     }
   });
-  for (let t = 142; t <= 161; t++) { const v = T.variantOf(t); assert.deepEqual(tileAt(t), T.variant(T.makeStyle(sets[v.set]), v.k)); }
+  for (const t of T.VARIANTS) { const v = T.variantOf(t); assert.deepEqual(tileAt(t), T.variant(T.makeStyle(sets[v.set]), v.k)); }
   assert.deepEqual(tileAt(162), T.special(T.makeStyle(sets[0]), 162));
   assert.ok(tileAt(170).every((v, i) => (i % 4 === 3 ? v === 255 : v === 0)), "the flag slot stays empty");
 });
@@ -141,7 +143,7 @@ test("the v2 layout follows the rules, and the checker catches broken ones", () 
   for (const t of Object.values(T.THEMES)) {
     const lay = T.layout(t.sets, { name: t.name, licence: "CC0-1.0" });
     assert.deepEqual(T.checkLayout(lay), []);
-    assert.equal(lay.sets.length, 3);
+    assert.equal(lay.sets.length, 4);
     for (const set of lay.sets) {
       assert.equal(Object.keys(set.pieces).length, 47);
       assert.ok(set.pieces["255"].length > 4, "the inside piece lists variants");
@@ -192,4 +194,30 @@ test("a picture becomes a surface that wraps at the tile edges", () => {
   assert.equal(base[1], 60);
   const s = T.makeStyle({ material: "stone", base, hi: [200, 200, 200], lo: [30, 30, 30], surface });
   assert.notDeepEqual(T.piece(s, 255), T.piece(T.makeStyle({ material: "stone", base, hi: [200, 200, 200], lo: [30, 30, 30], seed: 1 }), 255));
+});
+
+test("random maps auto-tiled with a built-in tileset use only its folded tiles, and nearly every edge its own piece", async () => {
+  const { Mapgen } = await import("../../static/map/mapgen/index.js");
+  const { Autotile } = await import("../../static/map/autotile.js");
+  const { wallSets } = await import("../../static/map/tilesets.js");
+  const lay = T.layout(T.THEMES.foundry.sets, { name: "Foundry" }), { sets } = wallSets(lay), N = 1024;
+  Autotile.clear(); sets.forEach((l) => Autotile.register(l));
+  const placed = new Set();
+  for (let i = 0; i < T.SETS; i++) for (const m of T.DRAWN) placed.add(T.tileOf(i, m));
+  T.VARIANTS.forEach((t) => placed.add(t));
+  let edges = 0, exact = 0;
+  for (const [mode, seed] of [["ctf", 3], ["base", 5], ["duel", 7], ["escort", 9]]) {
+    const g = Mapgen.generate(seed, { mode, size: "small", tiles: sets[0], tiles2: sets[1] });
+    for (let i = 0; i < N * N; i++) {
+      const t = g.grid[i];
+      if (t < 1 || t > 161) continue;
+      assert.ok(placed.has(t), `${mode}: tile ${t} is a folded tile`);
+      const m = Autotile.canon(Autotile.maskAt(g.grid, i % N, Math.floor(i / N)));
+      if (m === 255) continue;
+      edges++;
+      if (T.DRAWN.includes(m)) exact++;
+    }
+  }
+  Autotile.clear();
+  assert.ok(exact / edges >= 0.995, `${exact} of ${edges} edge tiles drawn exactly`);
 });

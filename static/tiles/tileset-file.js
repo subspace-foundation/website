@@ -1,6 +1,6 @@
 // The Tileset tool's files and checks, with no DOM: the 8-bit .bm2, a .lvl with the tileset put in,
 // the hand-off to the map editor, the free "words" table and the preview arena. Node tests import it.
-import { SETS, PIECES, MASKS, SHEET_W, SHEET_H, VARIANT_LAST, sheet, layout, checkLayout, tileOf, maskAt, rng, MATERIALS } from "./tilegen.js";
+import { SETS, PIECES, MASKS, SHEET_W, SHEET_H, WALL_LAST, sheet, layout, checkLayout, tileOf, maskAt, rng, MATERIALS } from "./tilegen.js";
 import { Bmp, LvlFile } from "../map/tiles.js";
 
 export const HANDOFF_KEY = "subspace.tileset.handoff"; // the same key as static/map/tilesets.js reads
@@ -9,7 +9,7 @@ export const HANDOFF_KEY = "subspace.tileset.handoff"; // the same key as static
 export const slug = (name) => String(name || "tileset").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "tileset";
 
 /**
- * The tileset for three wall set specs: { rgba (the sheet), img (8-bit: palette + pixels), bmp (the
+ * The tileset for four wall set specs: { rgba (the sheet), img (8-bit: palette + pixels), bmp (the
  * .bm2 file's bytes), layout (the tile layout v2) }.
  */
 export function build(specs, name = "My tileset") {
@@ -21,7 +21,7 @@ export function build(specs, name = "My tileset") {
 /** Index 0 (black: see-through in the game) in a wall tile's pixels, as a list of tiles. */
 function blackInWalls(img) {
   const out = [];
-  for (let t = 1; t <= VARIANT_LAST; t++) {
+  for (let t = 1; t <= WALL_LAST; t++) {
     const sx = ((t - 1) % 19) * 16, sy = Math.floor((t - 1) / 19) * 16;
     let hole = false;
     for (let y = 0; y < 16 && !hole; y++) for (let x = 0; x < 16; x++) if (img.pixels[(sy + y) * img.width + sx + x] === 0) { hole = true; break; }
@@ -166,6 +166,11 @@ export function previewMap(seed, lay) {
   for (const [x0, y0, x1, y1] of lines) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) wall(mx + x, my + y, 2);
   set[(my + 22) * w + mx + 10] = -1; set[my * w + mx + 6] = -1;
   for (let y = my + 18; y < my + 21; y++) for (let x = mx + 1; x < mx + 4; x++) special[y * w + x] = SAFE;
+  // a fourth-set pillar block with a bar off it, in open space low in the middle
+  const qx = 27 + Math.floor(r() * 4), qy = h - 10;
+  clear(qx - 2, qy - 2, qx + 9, qy + 5);
+  for (let y = qy; y < qy + 3; y++) for (let x = qx; x < qx + 4; x++) wall(x, y, 3);
+  for (let x = qx + 4; x < qx + 8; x++) wall(x, qy + 1, 3);
   // tiles: each wall the piece of its set for its neighbours; the inside piece may be a variant
   const tiles = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {

@@ -33,7 +33,7 @@
         <button type="button" role="tab" id="src-ai" data-src="ai" aria-selected="false" aria-controls="p-ai" tabindex="-1">AI</button>
       </div>
       <div class="srcpane" id="p-theme" role="tabpanel" aria-labelledby="src-theme">
-        <p class="hint">Ready-made looks, free to use (CC0). Each one gives three wall sets.</p>
+        <p class="hint">Ready-made looks, free to use (CC0). Each one gives four wall sets.</p>
         <div class="chips" id="themes"></div>
       </div>
       <div class="srcpane" id="p-words" role="tabpanel" aria-labelledby="src-words" hidden>
@@ -64,7 +64,7 @@
 
       <h2 class="kicker">Wall sets</h2>
       <div class="sets" id="sets" role="radiogroup" aria-label="Wall set to change"></div>
-      <p class="hint">A set is the 47 pieces of one wall look. The map editor's wall tools draw with one set at a time.</p>
+      <p class="hint">A set is one wall look: its pieces sit in one block of the sheet, laid out the same way in every set. The map editor's wall tools draw with one set at a time.</p>
 
       <h2 class="kicker"><label for="material">Material</label></h2>
       <select id="material"></select>
@@ -102,8 +102,8 @@
         <div class="viewport"><canvas id="sheet" class="px" width="608" height="320" tabindex="0" aria-label="The tileset: point at a tile, or use the arrow keys, to see what it is"></canvas></div>
         <p class="tip" id="tip" aria-live="polite">Point at a tile to see what it is.</p>
         <ul class="legend">
-          <li><i class="k1"></i>Set 1 (tiles 1–47)</li><li><i class="k2"></i>Set 2 (48–94)</li><li><i class="k3"></i>Set 3 (95–141)</li>
-          <li><i class="kv"></i>Inside variants (142–161)</li><li><i class="ks"></i>Doors, flag, safe zone, goal, fly-over and fly-under (162–190)</li>
+          <li><i class="k1"></i>Set 1 (columns 1–4)</li><li><i class="k2"></i>Set 2 (5–8)</li><li><i class="k3"></i>Set 3 (9–12)</li><li><i class="k4"></i>Set 4 (13–16)</li>
+          <li><i class="kv"></i>Line crosses and inside details (columns 17–19, row 9)</li><li><i class="ks"></i>Doors, flag, safe zone, goal, fly-over and fly-under (162–190)</li>
         </ul>
       </div>
       <div class="view" id="v-joins" role="tabpanel" aria-labelledby="tab-joins" hidden>

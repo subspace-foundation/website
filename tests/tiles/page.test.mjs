@@ -3,7 +3,7 @@
 //   node --test tests/tiles/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { THEMES, SHEET_W, SHEET_H, MASKS, tileOf, VARIANT_FIRST, VARIANT_LAST } from "../../static/tiles/tilegen.js";
+import { THEMES, SHEET_W, SHEET_H, MASKS, tileOf, tileWhat, VARIANTS } from "../../static/tiles/tilegen.js";
 import { build, checks, intoLvl, handoffText, HANDOFF_KEY, fromWords, previewMap, slug, FLAG, SAFE, DOOR_H, PREVIEW_W, PREVIEW_H } from "../../static/tiles/tileset-file.js";
 import { Bmp, LvlFile } from "../../static/map/tiles.js";
 import { Lvl } from "../../static/map/lvl.js";
@@ -12,7 +12,9 @@ import { readHandoff, HANDOFF_KEY as MAP_KEY, sameArt, tilesetBmp } from "../../
 const made = build(THEMES.ruins.sets, "Ruins");
 
 test("the downloaded .bm2 reads back as the same 8-bit tileset", () => {
-  const b = Bmp.read(made.bmp);
+  // Crimson works has under 255 colours, so its 8-bit file is exact (others are quantized, one
+  // colour to one colour, so pieces still join)
+  const made = build(THEMES["crimson-works"].sets, "Crimson works"), b = Bmp.read(made.bmp);
   assert.equal(b.width, SHEET_W);
   assert.equal(b.height, SHEET_H);
   assert.equal(made.bmp[28] | (made.bmp[29] << 8), 8, "8 bits a pixel");
@@ -77,7 +79,7 @@ test("the hand-off reads in the map editor with three wall sets", () => {
   const h = readHandoff(handoffText("Ruins", made.bmp, made.layout));
   assert.equal(h.ok, true, h.error);
   assert.equal(h.name, "Ruins");
-  assert.equal(h.sets.length, 3);
+  assert.equal(h.sets.length, 4);
   assert.deepEqual(h.errors, []);
   assert.ok(sameArt(h.bmp, made.bmp));
 });
@@ -103,9 +105,9 @@ test("the preview arena has caves, a base with doors and a flag, a maze and a sa
   assert.equal(a.w, PREVIEW_W); assert.equal(a.h, PREVIEW_H);
   assert.deepEqual(a.tiles, b.tiles, "the same seed draws the same arena");
   assert.notDeepEqual(a.tiles, c.tiles);
-  const has = (lo, hi) => a.tiles.some((t) => t >= lo && t <= hi);
-  assert.ok(has(1, 47), "set 1 caves"); assert.ok(has(48, 94), "set 2 base"); assert.ok(has(95, 141), "set 3 maze");
-  assert.ok(has(VARIANT_FIRST, VARIANT_LAST), "inside variants");
+  const has = (set) => a.tiles.some((t) => t >= 1 && t <= 161 && tileWhat(t) && tileWhat(t).set === set);
+  assert.ok(has(0), "set 1 caves"); assert.ok(has(1), "set 2 base"); assert.ok(has(2), "set 3 maze"); assert.ok(has(3), "set 4 pillar block");
+  assert.ok(a.tiles.some((t) => VARIANTS.includes(t)), "inside variants");
   for (const t of [FLAG, SAFE, DOOR_H]) assert.ok(a.tiles.includes(t), `tile ${t}`);
   // the maze is thin walls: its pieces include line ends and plain bars, not only block pieces
   assert.ok(a.tiles.includes(tileOf(2, 0b0101)) || a.tiles.includes(tileOf(2, 0b1010)), "a bar in the maze");
