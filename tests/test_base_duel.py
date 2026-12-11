@@ -37,11 +37,9 @@ class RealBaseDuel(unittest.TestCase):
         self.assertIn(lines[1].removeprefix("key "), conf()["feature_catalogue"]["keys"])
         self.assertTrue(lines[2].startswith("sig "))
 
-    def test_it_is_no_longer_a_candidate_and_the_unsigned_ones_still_are(self):
+    def test_it_is_no_longer_a_candidate(self):
         names = [c["name"] for c in conf().get("feature_candidates", [])]
         self.assertNotIn("Base duel", names)
-        self.assertIn("Time Trial", names)
-        self.assertTrue(any(n.startswith("Escort") for n in names), "Escort 0.3.0 waits for its signature")
 
 
 if __name__ == "__main__":

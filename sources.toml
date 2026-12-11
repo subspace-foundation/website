@@ -128,9 +128,9 @@ pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "2367
 # Escort 0.3.0: for arena owners (website#120). [owner] names the route, its checkpoints, both
 # sides' staged spawns (feature-bundle 0.6.0, rectangles in stages from zone-link 0.13.0,
 # oss-server#237) and the setup and round times. The module is 0.3.0 (oss-server#247, the same code
-# as 0.2.0); the pack is 0.2.0's.
-# Not published until signed.
-[[feature_candidates]]
+# as 0.2.0); the pack is 0.2.0's. Signed (website#179); the newest, with 0.1.0 and 0.2.0 above
+# kept as its older versions.
+[[features]]
 name = "Escort 0.3.0"
 folder = "features/escort"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "eadd22add5a76a46ffbac2047b54f3c0ad3628dc", path = "examples/lua/escort" }
@@ -172,8 +172,9 @@ pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "f5ee
 
 # Capture the flag 0.2.1 (website#173): the CTF HUD 1.1.2, which draws the layout picked in the Hub,
 # read from the pack's settings as the zone stores it, `feature.layout` (oss-client#358). The
-# module is 0.2.1, unchanged but for its version (oss-server#253). Not published until signed.
-[[feature_candidates]]
+# module is 0.2.1, unchanged but for its version (oss-server#253). Signed (website#179); the newest,
+# with 0.1.0 and 0.2.0 above kept as its older versions.
+[[features]]
 name = "Capture the flag 0.2.1"
 folder = "features/ctf"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "d398bca16cd5e3c5e28868af4920a54588882b80", path = "examples/lua/ctf" }
@@ -189,8 +190,8 @@ module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "b2
 
 # Time Trial 1.0.0 (website#132): the Time Trial pack 1.4.0 (oss-client#346) and nothing for the
 # server to run. Its course is three pack choices (feature-bundle 0.7.0), placed on the arena's map
-# by its owner: the start line, the checkpoints and the finish line. Not published until signed.
-[[feature_candidates]]
+# by its owner: the start line, the checkpoints and the finish line. Signed (website#179).
+[[features]]
 name = "Time Trial"
 folder = "features/time-trial"
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "d3913c79cbf17a7d4c5cb5f9545f38ab1c46681a", path = "examples/time-trial" }
