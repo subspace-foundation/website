@@ -53,31 +53,42 @@ eight neighbours are wall too:
 
 `checkLayout` in `static/tiles/tilegen.js` checks these rules.
 
-### Generated tilesets
+### Generated tilesets: the bands
 
 The Tileset tool and the built-in tilesets lay out **four sets** the same way, so a person can read
-the sheet: each set is a block 4 tiles wide and 8 high, the four side by side in columns 1–16.
+the sheet: each set is a block 4 tiles wide and 8 high, the four side by side in columns 1–16. The
+block is in **bands**, the same in every set, and the Tileset tool's **Show the key** names every
+slot and frames every band (`tile-layout-key.png`).
 
 ```
- one set's block (columns 1-4 of it)        row
+ one set's block (columns 1-4 of it)        row   band
  ┌──────┬──────┬──────┬──────┐
- │ box ┌│ box ┬│ box ┐│ bar ╷│  1   the fold: a 3 x 3 box, the corners and edges
- │ box ├│inside│ box ┤│ bar │  2   round the inside piece; the vertical bar down
- │ box └│ box ┴│ box ┘│ bar ╵│  3   column 4; the flat bar along row 4; the single
- │ bar ╶│ bar ─│ bar ╴│single│  4   tile in the corner
- │ in SE│ in SW│line ┌│line ┐│  5   inside corners (open to that diagonal),
- │ in NE│ in NW│line └│line ┘│  6   drawn as a small hole; line turns as a loop
- │tee ┬ │tee ├ │tee ┤ │tee ┴ │  7   line tees (rare)
- │ in N │ in E │ in S │ in W │  8   double inside corners, open to that side (rare)
+ │ box ┌│ box ┬│ box ┐│ bar ╷│  1   fold: a 3 x 3 box, the corners and edges
+ │ box ├│inside│ box ┤│ bar │  2   fold  round the inside piece; the vertical bar
+ │ box └│ box ┴│ box ┘│ bar ╵│  3   fold  down column 4; the flat bar along row 4;
+ │ bar ╶│ bar ─│ bar ╴│single│  4   fold  the single tile in the corner
+ │ in NW│ in NE│line ┌│line ┐│  5   inside corners: each cut in the same corner as
+ │ in SW│ in SE│line └│line ┘│  6   the fold's corner in that spot; turns: the same spots
+ │tee ┬ │tee ┤ │tee ┴ │tee ├ │  7   tees, by their flat side: top, right, bottom, left
+ │ in N │ in E │ in S │ in W │  8   double inside corners, open to that side, same order
  └──────┴──────┴──────┴──────┘
 ```
 
-| Tiles | What |
-|---|---|
-| columns 1–4, 5–8, 9–12, 13–16 of rows 1–8 | sets 1–4, each laid out as above |
-| columns 17–18 of rows 7–8 | each set's line cross: set 1 at column 17 row 7, set 2 column 18 row 7, set 3 column 17 row 8, set 4 column 18 row 8 |
-| columns 17–19 of rows 1–6, column 19 of rows 7–8, columns 1–9 of row 9 (tiles 153–161) | plain inside pieces with a small detail (vent, hatch, crack, lamp), as variants of mask `255`: in that order, the *k*-th of them belongs to set `k % 4` |
-| 162–190 | the special tiles above, in set 1's colours (170 left empty) |
+![The key: every slot named, every band framed](tile-layout-key.png)
+
+| Tiles | Band | What |
+|---|---|---|
+| columns 1–4, 5–8, 9–12, 13–16 of rows 1–8 | `fold`, `inside`, `turns`, `tees`, `double` | sets 1–4, each laid out as above |
+| row 9, columns 1–8 (two per set: 1–2 set 1, 3–4 set 2, ...) | `extra` | each set's line cross, then its inside scuff (a plain inside piece with a small mark, a variant of mask `255`) |
+| row 9, column 9 | `extra` | spare (set 1's inside piece) |
+| columns 17–19 of rows 1–8 (two rows per set: rows 1–2 set 1, 3–4 set 2, ...) | `damage` | a weathered span along a top edge (start, middle, end), then shot marks on a top, a left and a bottom edge. Until the damage is drawn each holds the plain edge piece it goes on; no layout piece points at them |
+| 162–190 | | the special tiles above, in set 1's colours (170 left empty) |
+
+A generated layout file also carries **`slots`**, the key: one entry per wall tile, `{ "tile": 5,
+"set": "steel", "band": "fold", "label": "bar end" }`, with `set` null for the spare. It is optional;
+readers that don't know it ignore it (Auto tile does), and `checkLayout` checks it when it is there:
+each `tile` a wall tile, each `band` one of `fold`, `inside`, `turns`, `tees`, `double`, `damage`,
+`extra`, each `set` one of the file's sets.
 
 That is 33 drawn pieces a set. The layout file still lists all 47 masks for each set: the 14 not
 drawn (a tee or an edge with one diagonal wall, two opposite inside corners, three inside corners)
@@ -88,7 +99,7 @@ least 99.5% of wall edges in random maps get their own piece).
 How pieces are drawn so they join: each pixel's colour comes from its distance to the wall's outline,
 which way that outline faces, and its place in the tile. That carries on across tile edges exactly
 as on one big picture (`tests/tiles` checks it against a distance transform of whole random maps).
-Variants only change the middle of the inside piece, so they join it exactly too.
+The inside scuff only changes the middle of the inside piece, so it joins it exactly too.
 
 The built-in tilesets are in `static/tiles/themes/` (`<id>.bmp` and its `<id>.json` layout), written
 by `node tools/tilesets.mjs`.

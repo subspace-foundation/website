@@ -20,45 +20,45 @@
     "4": 4,
     "5": 23,
     "6": 79,
-    "7": 116,
+    "7": 118,
     "8": 60,
     "9": 99,
     "10": 59,
-    "11": 118,
+    "11": 117,
     "12": 80,
-    "13": 117,
+    "13": 116,
     "14": 115,
-    "15": 131,
+    "15": 153,
     "19": 39,
-    "23": 116,
-    "27": 118,
-    "31": 131,
+    "23": 118,
+    "27": 117,
+    "31": 153,
     "38": 1,
-    "39": 116,
+    "39": 118,
     "46": 115,
-    "47": 131,
+    "47": 153,
     "55": 20,
     "63": 137,
     "76": 3,
-    "77": 117,
+    "77": 116,
     "78": 115,
-    "79": 131,
+    "79": 153,
     "95": 77,
     "110": 2,
     "111": 134,
-    "127": 97,
+    "127": 77,
     "137": 41,
-    "139": 118,
-    "141": 117,
-    "143": 131,
+    "139": 117,
+    "141": 116,
+    "143": 153,
     "155": 40,
     "159": 136,
     "175": 78,
-    "191": 78,
+    "191": 96,
     "205": 22,
     "207": 135,
-    "223": 77,
-    "239": 96,
+    "223": 97,
+    "239": 78,
     "255": [
      21,
      21,
@@ -72,14 +72,7 @@
      21,
      21,
      21,
-     17,
-     37,
-     57,
-     93,
-     113,
-     153,
-     157,
-     161
+     154
     ]
    }
   },
@@ -94,45 +87,45 @@
     "4": 8,
     "5": 27,
     "6": 83,
-    "7": 120,
+    "7": 122,
     "8": 64,
     "9": 103,
     "10": 63,
-    "11": 122,
+    "11": 121,
     "12": 84,
-    "13": 121,
+    "13": 120,
     "14": 119,
-    "15": 132,
+    "15": 155,
     "19": 43,
-    "23": 120,
-    "27": 122,
-    "31": 132,
+    "23": 122,
+    "27": 121,
+    "31": 155,
     "38": 5,
-    "39": 120,
+    "39": 122,
     "46": 119,
-    "47": 132,
+    "47": 155,
     "55": 24,
     "63": 141,
     "76": 7,
-    "77": 121,
+    "77": 120,
     "78": 119,
-    "79": 132,
+    "79": 155,
     "95": 81,
     "110": 6,
     "111": 138,
-    "127": 101,
+    "127": 81,
     "137": 45,
-    "139": 122,
-    "141": 121,
-    "143": 132,
+    "139": 121,
+    "141": 120,
+    "143": 155,
     "155": 44,
     "159": 140,
     "175": 82,
-    "191": 82,
+    "191": 100,
     "205": 26,
     "207": 139,
-    "223": 81,
-    "239": 100,
+    "223": 101,
+    "239": 82,
     "255": [
      25,
      25,
@@ -146,13 +139,7 @@
      25,
      25,
      25,
-     18,
-     38,
-     74,
-     94,
-     114,
-     154,
-     158
+     156
     ]
    }
   },
@@ -167,45 +154,45 @@
     "4": 12,
     "5": 31,
     "6": 87,
-    "7": 124,
+    "7": 126,
     "8": 68,
     "9": 107,
     "10": 67,
-    "11": 126,
+    "11": 125,
     "12": 88,
-    "13": 125,
+    "13": 124,
     "14": 123,
-    "15": 150,
+    "15": 157,
     "19": 47,
-    "23": 124,
-    "27": 126,
-    "31": 150,
+    "23": 126,
+    "27": 125,
+    "31": 157,
     "38": 9,
-    "39": 124,
+    "39": 126,
     "46": 123,
-    "47": 150,
+    "47": 157,
     "55": 28,
     "63": 145,
     "76": 11,
-    "77": 125,
+    "77": 124,
     "78": 123,
-    "79": 150,
+    "79": 157,
     "95": 85,
     "110": 10,
     "111": 142,
-    "127": 105,
+    "127": 85,
     "137": 49,
-    "139": 126,
-    "141": 125,
-    "143": 150,
+    "139": 125,
+    "141": 124,
+    "143": 157,
     "155": 48,
     "159": 144,
     "175": 86,
-    "191": 86,
+    "191": 104,
     "205": 30,
     "207": 143,
-    "223": 85,
-    "239": 104,
+    "223": 105,
+    "239": 86,
     "255": [
      29,
      29,
@@ -219,13 +206,7 @@
      29,
      29,
      29,
-     19,
-     55,
-     75,
-     95,
-     133,
-     155,
-     159
+     158
     ]
    }
   },
@@ -240,45 +221,45 @@
     "4": 16,
     "5": 35,
     "6": 91,
-    "7": 128,
+    "7": 130,
     "8": 72,
     "9": 111,
     "10": 71,
-    "11": 130,
+    "11": 129,
     "12": 92,
-    "13": 129,
+    "13": 128,
     "14": 127,
-    "15": 151,
+    "15": 159,
     "19": 51,
-    "23": 128,
-    "27": 130,
-    "31": 151,
+    "23": 130,
+    "27": 129,
+    "31": 159,
     "38": 13,
-    "39": 128,
+    "39": 130,
     "46": 127,
-    "47": 151,
+    "47": 159,
     "55": 32,
     "63": 149,
     "76": 15,
-    "77": 129,
+    "77": 128,
     "78": 127,
-    "79": 151,
+    "79": 159,
     "95": 89,
     "110": 14,
     "111": 146,
-    "127": 109,
+    "127": 89,
     "137": 53,
-    "139": 130,
-    "141": 129,
-    "143": 151,
+    "139": 129,
+    "141": 128,
+    "143": 159,
     "155": 52,
     "159": 148,
     "175": 90,
-    "191": 90,
+    "191": 108,
     "205": 34,
     "207": 147,
-    "223": 89,
-    "239": 108,
+    "223": 109,
+    "239": 90,
     "255": [
      33,
      33,
@@ -292,15 +273,977 @@
      33,
      33,
      33,
-     36,
-     56,
-     76,
-     112,
-     152,
-     156,
      160
     ]
    }
+  }
+ ],
+ "slots": [
+  {
+   "tile": 1,
+   "set": "stone",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 2,
+   "set": "stone",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 3,
+   "set": "stone",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 4,
+   "set": "stone",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 5,
+   "set": "bronze",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 6,
+   "set": "bronze",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 7,
+   "set": "bronze",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 8,
+   "set": "bronze",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 9,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 10,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 11,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 12,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 13,
+   "set": "moss",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 14,
+   "set": "moss",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 15,
+   "set": "moss",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 16,
+   "set": "moss",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 17,
+   "set": "stone",
+   "band": "damage",
+   "label": "span start"
+  },
+  {
+   "tile": 18,
+   "set": "stone",
+   "band": "damage",
+   "label": "span middle"
+  },
+  {
+   "tile": 19,
+   "set": "stone",
+   "band": "damage",
+   "label": "span end"
+  },
+  {
+   "tile": 20,
+   "set": "stone",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 21,
+   "set": "stone",
+   "band": "fold",
+   "label": "inside"
+  },
+  {
+   "tile": 22,
+   "set": "stone",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 23,
+   "set": "stone",
+   "band": "fold",
+   "label": "bar"
+  },
+  {
+   "tile": 24,
+   "set": "bronze",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 25,
+   "set": "bronze",
+   "band": "fold",
+   "label": "inside"
+  },
+  {
+   "tile": 26,
+   "set": "bronze",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 27,
+   "set": "bronze",
+   "band": "fold",
+   "label": "bar"
+  },
+  {
+   "tile": 28,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 29,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "inside"
+  },
+  {
+   "tile": 30,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 31,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "bar"
+  },
+  {
+   "tile": 32,
+   "set": "moss",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 33,
+   "set": "moss",
+   "band": "fold",
+   "label": "inside"
+  },
+  {
+   "tile": 34,
+   "set": "moss",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 35,
+   "set": "moss",
+   "band": "fold",
+   "label": "bar"
+  },
+  {
+   "tile": 36,
+   "set": "stone",
+   "band": "damage",
+   "label": "shot top"
+  },
+  {
+   "tile": 37,
+   "set": "stone",
+   "band": "damage",
+   "label": "shot left"
+  },
+  {
+   "tile": 38,
+   "set": "stone",
+   "band": "damage",
+   "label": "shot bottom"
+  },
+  {
+   "tile": 39,
+   "set": "stone",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 40,
+   "set": "stone",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 41,
+   "set": "stone",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 42,
+   "set": "stone",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 43,
+   "set": "bronze",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 44,
+   "set": "bronze",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 45,
+   "set": "bronze",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 46,
+   "set": "bronze",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 47,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 48,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 49,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 50,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 51,
+   "set": "moss",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 52,
+   "set": "moss",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 53,
+   "set": "moss",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 54,
+   "set": "moss",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 55,
+   "set": "bronze",
+   "band": "damage",
+   "label": "span start"
+  },
+  {
+   "tile": 56,
+   "set": "bronze",
+   "band": "damage",
+   "label": "span middle"
+  },
+  {
+   "tile": 57,
+   "set": "bronze",
+   "band": "damage",
+   "label": "span end"
+  },
+  {
+   "tile": 58,
+   "set": "stone",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 59,
+   "set": "stone",
+   "band": "fold",
+   "label": "bar"
+  },
+  {
+   "tile": 60,
+   "set": "stone",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 61,
+   "set": "stone",
+   "band": "fold",
+   "label": "single"
+  },
+  {
+   "tile": 62,
+   "set": "bronze",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 63,
+   "set": "bronze",
+   "band": "fold",
+   "label": "bar"
+  },
+  {
+   "tile": 64,
+   "set": "bronze",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 65,
+   "set": "bronze",
+   "band": "fold",
+   "label": "single"
+  },
+  {
+   "tile": 66,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 67,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "bar"
+  },
+  {
+   "tile": 68,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 69,
+   "set": "red-lit",
+   "band": "fold",
+   "label": "single"
+  },
+  {
+   "tile": 70,
+   "set": "moss",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 71,
+   "set": "moss",
+   "band": "fold",
+   "label": "bar"
+  },
+  {
+   "tile": 72,
+   "set": "moss",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 73,
+   "set": "moss",
+   "band": "fold",
+   "label": "single"
+  },
+  {
+   "tile": 74,
+   "set": "bronze",
+   "band": "damage",
+   "label": "shot top"
+  },
+  {
+   "tile": 75,
+   "set": "bronze",
+   "band": "damage",
+   "label": "shot left"
+  },
+  {
+   "tile": 76,
+   "set": "bronze",
+   "band": "damage",
+   "label": "shot bottom"
+  },
+  {
+   "tile": 77,
+   "set": "stone",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 78,
+   "set": "stone",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 79,
+   "set": "stone",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 80,
+   "set": "stone",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 81,
+   "set": "bronze",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 82,
+   "set": "bronze",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 83,
+   "set": "bronze",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 84,
+   "set": "bronze",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 85,
+   "set": "red-lit",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 86,
+   "set": "red-lit",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 87,
+   "set": "red-lit",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 88,
+   "set": "red-lit",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 89,
+   "set": "moss",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 90,
+   "set": "moss",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 91,
+   "set": "moss",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 92,
+   "set": "moss",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 93,
+   "set": "red-lit",
+   "band": "damage",
+   "label": "span start"
+  },
+  {
+   "tile": 94,
+   "set": "red-lit",
+   "band": "damage",
+   "label": "span middle"
+  },
+  {
+   "tile": 95,
+   "set": "red-lit",
+   "band": "damage",
+   "label": "span end"
+  },
+  {
+   "tile": 96,
+   "set": "stone",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 97,
+   "set": "stone",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 98,
+   "set": "stone",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 99,
+   "set": "stone",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 100,
+   "set": "bronze",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 101,
+   "set": "bronze",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 102,
+   "set": "bronze",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 103,
+   "set": "bronze",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 104,
+   "set": "red-lit",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 105,
+   "set": "red-lit",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 106,
+   "set": "red-lit",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 107,
+   "set": "red-lit",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 108,
+   "set": "moss",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 109,
+   "set": "moss",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 110,
+   "set": "moss",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 111,
+   "set": "moss",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 112,
+   "set": "red-lit",
+   "band": "damage",
+   "label": "shot top"
+  },
+  {
+   "tile": 113,
+   "set": "red-lit",
+   "band": "damage",
+   "label": "shot left"
+  },
+  {
+   "tile": 114,
+   "set": "red-lit",
+   "band": "damage",
+   "label": "shot bottom"
+  },
+  {
+   "tile": 115,
+   "set": "stone",
+   "band": "tees",
+   "label": "tee top"
+  },
+  {
+   "tile": 116,
+   "set": "stone",
+   "band": "tees",
+   "label": "tee right"
+  },
+  {
+   "tile": 117,
+   "set": "stone",
+   "band": "tees",
+   "label": "tee bottom"
+  },
+  {
+   "tile": 118,
+   "set": "stone",
+   "band": "tees",
+   "label": "tee left"
+  },
+  {
+   "tile": 119,
+   "set": "bronze",
+   "band": "tees",
+   "label": "tee top"
+  },
+  {
+   "tile": 120,
+   "set": "bronze",
+   "band": "tees",
+   "label": "tee right"
+  },
+  {
+   "tile": 121,
+   "set": "bronze",
+   "band": "tees",
+   "label": "tee bottom"
+  },
+  {
+   "tile": 122,
+   "set": "bronze",
+   "band": "tees",
+   "label": "tee left"
+  },
+  {
+   "tile": 123,
+   "set": "red-lit",
+   "band": "tees",
+   "label": "tee top"
+  },
+  {
+   "tile": 124,
+   "set": "red-lit",
+   "band": "tees",
+   "label": "tee right"
+  },
+  {
+   "tile": 125,
+   "set": "red-lit",
+   "band": "tees",
+   "label": "tee bottom"
+  },
+  {
+   "tile": 126,
+   "set": "red-lit",
+   "band": "tees",
+   "label": "tee left"
+  },
+  {
+   "tile": 127,
+   "set": "moss",
+   "band": "tees",
+   "label": "tee top"
+  },
+  {
+   "tile": 128,
+   "set": "moss",
+   "band": "tees",
+   "label": "tee right"
+  },
+  {
+   "tile": 129,
+   "set": "moss",
+   "band": "tees",
+   "label": "tee bottom"
+  },
+  {
+   "tile": 130,
+   "set": "moss",
+   "band": "tees",
+   "label": "tee left"
+  },
+  {
+   "tile": 131,
+   "set": "moss",
+   "band": "damage",
+   "label": "span start"
+  },
+  {
+   "tile": 132,
+   "set": "moss",
+   "band": "damage",
+   "label": "span middle"
+  },
+  {
+   "tile": 133,
+   "set": "moss",
+   "band": "damage",
+   "label": "span end"
+  },
+  {
+   "tile": 134,
+   "set": "stone",
+   "band": "double",
+   "label": "double top"
+  },
+  {
+   "tile": 135,
+   "set": "stone",
+   "band": "double",
+   "label": "double right"
+  },
+  {
+   "tile": 136,
+   "set": "stone",
+   "band": "double",
+   "label": "double bottom"
+  },
+  {
+   "tile": 137,
+   "set": "stone",
+   "band": "double",
+   "label": "double left"
+  },
+  {
+   "tile": 138,
+   "set": "bronze",
+   "band": "double",
+   "label": "double top"
+  },
+  {
+   "tile": 139,
+   "set": "bronze",
+   "band": "double",
+   "label": "double right"
+  },
+  {
+   "tile": 140,
+   "set": "bronze",
+   "band": "double",
+   "label": "double bottom"
+  },
+  {
+   "tile": 141,
+   "set": "bronze",
+   "band": "double",
+   "label": "double left"
+  },
+  {
+   "tile": 142,
+   "set": "red-lit",
+   "band": "double",
+   "label": "double top"
+  },
+  {
+   "tile": 143,
+   "set": "red-lit",
+   "band": "double",
+   "label": "double right"
+  },
+  {
+   "tile": 144,
+   "set": "red-lit",
+   "band": "double",
+   "label": "double bottom"
+  },
+  {
+   "tile": 145,
+   "set": "red-lit",
+   "band": "double",
+   "label": "double left"
+  },
+  {
+   "tile": 146,
+   "set": "moss",
+   "band": "double",
+   "label": "double top"
+  },
+  {
+   "tile": 147,
+   "set": "moss",
+   "band": "double",
+   "label": "double right"
+  },
+  {
+   "tile": 148,
+   "set": "moss",
+   "band": "double",
+   "label": "double bottom"
+  },
+  {
+   "tile": 149,
+   "set": "moss",
+   "band": "double",
+   "label": "double left"
+  },
+  {
+   "tile": 150,
+   "set": "moss",
+   "band": "damage",
+   "label": "shot top"
+  },
+  {
+   "tile": 151,
+   "set": "moss",
+   "band": "damage",
+   "label": "shot left"
+  },
+  {
+   "tile": 152,
+   "set": "moss",
+   "band": "damage",
+   "label": "shot bottom"
+  },
+  {
+   "tile": 153,
+   "set": "stone",
+   "band": "extra",
+   "label": "cross"
+  },
+  {
+   "tile": 154,
+   "set": "stone",
+   "band": "extra",
+   "label": "inside scuff"
+  },
+  {
+   "tile": 155,
+   "set": "bronze",
+   "band": "extra",
+   "label": "cross"
+  },
+  {
+   "tile": 156,
+   "set": "bronze",
+   "band": "extra",
+   "label": "inside scuff"
+  },
+  {
+   "tile": 157,
+   "set": "red-lit",
+   "band": "extra",
+   "label": "cross"
+  },
+  {
+   "tile": 158,
+   "set": "red-lit",
+   "band": "extra",
+   "label": "inside scuff"
+  },
+  {
+   "tile": 159,
+   "set": "moss",
+   "band": "extra",
+   "label": "cross"
+  },
+  {
+   "tile": 160,
+   "set": "moss",
+   "band": "extra",
+   "label": "inside scuff"
+  },
+  {
+   "tile": 161,
+   "set": null,
+   "band": "extra",
+   "label": "spare"
   }
  ]
 }
