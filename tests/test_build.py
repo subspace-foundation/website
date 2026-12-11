@@ -225,7 +225,7 @@ class Build(unittest.TestCase):
         self.assertIn(">Build an arena</h2>", sec)
         choices = re.findall(r'<a class="zone-choice-link" href="([^"]+)" data-zone="(\w+)"[^>]*>(.*?)</a>', sec, re.S)
         self.assertEqual([(h, z) for h, z, _ in choices],
-                         [("/zones/#zone-name=Wormhole&amp;tab=owned", "wormhole"), ("/arena/me#overview", "dare")])
+                         [("/my-arenas/#zone-name=Wormhole", "wormhole"), ("/arena/me#overview", "dare")])
         wormhole, dare = choices[0][2], choices[1][2]
         self.assertIn("signed feature catalogue", wormhole)
         self.assertIn("own game-mode creator", dare)
@@ -242,13 +242,13 @@ class Build(unittest.TestCase):
         # The zone id lives only in the site service, so the link names the zone and My zones finds it.
         self.run_build()
         create = (self.out / "create/index.html").read_text()
-        self.assertIn('href="/zones/#zone-name=Wormhole&amp;tab=owned" data-zone="wormhole" data-your-arena="Wormhole"', create)
+        self.assertIn('href="/my-arenas/#zone-name=Wormhole" data-zone="wormhole" data-your-arena="Wormhole"', create)
         # signed in with an open arena there, the choice turns to "Edit your arena" (zone-page.js markPicker)
         site = (self.out / "static/site.js").read_text()
         self.assertIn('if (pilot && $("[data-your-arena]"))', site)
         self.assertIn("m.markPicker(document)", site)
         page = (self.out / "zones/wormhole/index.html").read_text()
-        self.assertIn('href="/zones/#zone-name=Wormhole&amp;tab=owned">Build an arena here</a>', page)
+        self.assertIn('href="/my-arenas/#zone-name=Wormhole">Build an arena here</a>', page)
         self.assertEqual((build.ROOT / "build.py").read_text().count('"Wormhole"'), 1, "one constant")
 
     def test_wormhole_page(self):
@@ -264,7 +264,7 @@ class Build(unittest.TestCase):
         # your own arena first, for a signed-in player; hidden (the page as it was) when signed out
         self.assertIn('<section class="set-sec zone-sec zone-yours" id="zp-yours" aria-labelledby="zone-yours-h" hidden>', page)
         self.assertLess(page.index('id="zp-yours"'), page.index('id="zp-list"'))
-        self.assertIn('data-owned="/zones/#zone-name=Wormhole&amp;tab=owned"', page)
+        self.assertIn('data-owned="/my-arenas/#zone-name=Wormhole"', page)
         self.assertIn('import("/static/zone-page.js")', (self.out / "static/site.js").read_text())
         self.assertIn('href="/arenas/">Arena directory', page)
         self.assertTrue((self.out / "static/zone-page.js").is_file())
@@ -738,17 +738,19 @@ class Build(unittest.TestCase):
         self.assertIn("save to your collection", lines["Armory and Foundry"])
         self.assertIn("other players share", lines["Armory and Foundry"])
         coming = [n for n, _l, r, _p in build.CREATOR_TOOLS if not r]
-        # the Ship Lab generates ships, ship sets and weapon graphics (website#222), and the Tileset tool is built
-        self.assertEqual(coming, ["Armory and Foundry"])
-        self.assertEqual(grid.count("ct-ready"), 6)
-        self.assertEqual(grid.count("ct-soon"), 1)
+        # the Ship Lab generates ships, ship sets and weapon graphics (website#222), the Tileset tool is
+        # built, and the Armory and Foundry are open (website#253)
+        self.assertEqual(coming, [])
+        self.assertEqual(grid.count("ct-ready"), 7)
+        self.assertEqual(grid.count("ct-soon"), 0)
         # seven tiles, three across: Armory and Foundry, where the rest is kept, takes the last row
         self.assertEqual(grid.count('class="ct-wide-li"'), 1)
-        self.assertRegex(grid, r'<li class="ct-wide-li"><div class="ct ct-off ct-wide">.*<b>Armory and Foundry</b>')
+        self.assertRegex(grid, r'<li class="ct-wide-li"><a class="ct ct-wide ct-link" href="/armory/">.*<b>Armory and Foundry</b>')
         # each tile with a part of the creator suite links to it; the rest stay plain
         links = dict((n, h) for h, n in re.findall(r'<a class="ct[^"]*" href="([^"]+)">.*?<b>([^<]+)</b>', grid))
-        self.assertEqual(links, {"Map editor": "/create/map/", "Tileset": "/create/tiles/", "Game mode creator": "/create/#build-arena",
-                                 "Shipset and graphics generator": "/create/lab/", "Packs and scripts": "/create/#pack"})
+        self.assertEqual(links, {"Map editor": "/create/map/", "Tileset": "/create/tiles/", "Game mode creator": "/my-arenas/",
+                                 "Shipset and graphics generator": "/create/lab/", "Packs and scripts": "/create/#pack",
+                                 "Armory and Foundry": "/armory/"})
         create = (self.out / "create" / "index.html").read_text()
         for anchor in ("build-arena", "ships", "pack"):
             self.assertIn(f'id="{anchor}"', create)

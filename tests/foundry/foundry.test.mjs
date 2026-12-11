@@ -185,10 +185,10 @@ test("keep a copy: it's in your Armory, and Add to an arena goes to the wizard w
   await settle();
   assert.ok(fetch.calls.some((c) => c.method === "POST" && c.path === "/api/foundry/F1/keep"));
   assert.match(card("Lava vs Ice").textContent, /In your Armory/);
-  assert.equal(card("Lava vs Ice").link("Add to an arena").href, "/zones/#zone=zmine&tab=owned&add=foundation.ctf&mode=K-F1");
+  assert.equal(card("Lava vs Ice").link("Add to an arena").href, "/my-arenas/#zone=zmine&add=foundation.ctf&mode=K-F1");
   assert.match(root.querySelector("#fd-msg")._text, /Kept a copy of Lava vs Ice: it's in your Armory now\./);
   // one kept before: the same link, with the id of the copy
-  assert.equal(card("Five lives").link("Add to an arena").href, "/zones/#zone=zmine&tab=owned&add=foundation.duel&mode=K2");
+  assert.equal(card("Five lives").link("Add to an arena").href, "/my-arenas/#zone=zmine&add=foundation.duel&mode=K2");
 });
 
 test("keep refused: a full Armory says so", async () => {

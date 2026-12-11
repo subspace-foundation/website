@@ -1584,6 +1584,27 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 }
 .nav .acct-key:hover { color: var(--ink); }
 .nav .acct-key[aria-current="page"] { text-decoration: none; background: #121725; box-shadow: inset 0 2px 3px rgba(0, 0, 0, .5); }
+/* The account key's menu, once signed in (site.js): where a player's own pages are, two clicks from
+   anywhere. A panel under the key; in the phone menu, a short list in place. */
+@media (min-width: 861px) { .nav { position: relative; } } /* the phone menu keeps its own place */
+.acct-menu {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 50;
+  display: grid; min-width: 200px; padding: 6px;
+  background: #0c0f18; border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
+}
+.acct-menu[hidden] { display: none; }
+.nav .acct-menu a, .acct-menu .acct-out {
+  display: block; padding: 10px 12px; border-radius: 5px;
+  font: 500 15px/1.2 var(--text); color: var(--ink); text-align: left;
+  background: none; border: 0; cursor: pointer;
+}
+.nav .acct-menu a:hover, .acct-menu .acct-out:hover,
+.nav .acct-menu a:focus-visible, .acct-menu .acct-out:focus-visible { background: #151a29; }
+.acct-menu .acct-out { border-top: 1px solid var(--line); border-radius: 0 0 5px 5px; margin-top: 4px; color: var(--muted); }
+.acct-menu-msg:empty { display: none; }
+.acct-menu-msg { padding: 6px 12px; font-size: 13px; color: var(--warn, #ffb050); }
+.nav .acct-key[aria-expanded="true"] { background: #121725; }
 
 .acct { padding-top: 64px; }
 .acct-grid {
@@ -1713,6 +1734,9 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 }
 @media (max-width: 860px) {
   .nav .acct-key { margin: 20px 0 0; align-self: flex-start; height: 44px; padding: 0 20px; font-size: 15px; border: 1px solid; border-color: #2E3752 #262E45 #1B2133; }
+  .acct-menu { position: static; min-width: 0; margin-top: 8px; padding: 0; background: none; border: 0; box-shadow: none; }
+  .nav .acct-menu a, .acct-menu .acct-out { font-size: 17px; padding: 12px 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+  .acct-menu .acct-out { border-top: 0; margin-top: 0; }
   .acct { padding-top: 40px; }
   .acct-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .acct-main .h1 { font-size: 40px; }
