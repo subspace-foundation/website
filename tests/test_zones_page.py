@@ -26,6 +26,7 @@ BOTS_JS = build.ROOT / "static" / "zone-bots.js"
 OWNER_FEATURES_JS = build.ROOT / "static" / "zone-owner-features.js"
 MAP_PLACE_JS = build.ROOT / "static" / "map-place.js"
 CONTROLS_JS = build.ROOT / "static" / "arena-controls.js"
+LAYOUTS_JS = build.ROOT / "static" / "layout-picker.js"
 # The arena controls of zone-link 0.16.0 (website#148), and list_arenas to see whether the arena runs.
 CONTROL_OPS = {"arena_controls", "set_arena_privacy", "restart_arena", "cancel_restart", "set_arena_messages", "list_arenas"}
 # The owner feature ops of zone-link 0.5.0 the Features part asks for, and arena_content to read the
@@ -153,6 +154,14 @@ class ZonesPage(unittest.TestCase):
         self.assertNotIn("innerHTML", js)
         self.assertIn('from "./arena-controls.js"', OWNER_JS.read_text())
         self.assertTrue((self.out / "static/arena-controls.js").is_file())
+
+    def test_the_layout_picker_asks_nothing_itself_and_sets_only_text(self):
+        js = LAYOUTS_JS.read_text()
+        self.assertNotRegex(js, r'[`"]/api/', "zone-owner-features.js hands it its save")
+        self.assertNotRegex(js, r'ask\(', "it asks the zone only through the save it is given")
+        self.assertNotIn("innerHTML", js)
+        self.assertIn('from "./layout-picker.js"', OWNER_FEATURES_JS.read_text())
+        self.assertTrue((self.out / "static/layout-picker.js").is_file())
 
     def test_map_placing_reads_only_the_map_and_calls_no_endpoint_itself(self):
         js = MAP_PLACE_JS.read_text()

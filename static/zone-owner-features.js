@@ -2,7 +2,8 @@
    arena's own (spec zone-link 0.5.0, "Owner features"). An owner adds a feature the zone's operator
    lists for owners, changes the settings its publisher lets owners set (the bundle's [owner], within
    its limits), picks its layout when its pack offers some, and removes it. A co-moderator (0.10.0)
-   changes those settings only.
+   changes those settings only. A feature whose pack offers the owner two or more HUD layouts gets
+   them as cards (layout-picker.js) instead of a box among its settings.
 
    zone-owner.js shows it among the arena's editors. The ops are relayed by the site
    (site-service docs/api.md, "Owner features"): arena_content lists the arena's features,
@@ -24,6 +25,7 @@ import {
 } from "./map-place.js";
 import { showModeWizard } from "./mode-wizard.js";
 import { armory } from "./armory-api.js";
+import { isLayoutField, layoutOptions, showLayoutPicker } from "./layout-picker.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -288,6 +290,16 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   const refused = (r, fields) => featureRefusal(r, zoneMessage, labelsOf(fields));
   const after = () => { if (ctx.onChanged) ctx.onChanged(); };
 
+  /** The fields an owner may set for installed feature `f`, and its HUD layouts when the picker
+      shows them: { of (ownerFields, without the layout then), layouts (layoutOptions) }. */
+  function fieldsOf(f) {
+    const entry = byId.get(f.id);
+    const of = ownerFields(entry, f.version);
+    if (!of || !listed.has(f.id)) return { of, layouts: null };
+    const layouts = layoutOptions(entry, f.version, of.fields.find(isLayoutField));
+    return { of: layouts ? { ...of, fields: of.fields.filter((x) => !isLayoutField(x)) } : of, layouts };
+  }
+
   function showList() {
     count.textContent = comod ? "" : `${features.length} of the ${max} features the zone allows in one arena.`;
     count.hidden = comod;
@@ -298,7 +310,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       const title = el("span", "of-name", `${f.name || f.id} ${f.version || ""}`.trim());
       const state = el("span", `of-state of-${f.state || "unknown"}`, stateWords(f));
       li.append(title, state);
-      const fields = ownerFields(byId.get(f.id), f.version);
+      const { of: fields, layouts } = fieldsOf(f);
       const acts = el("span", "of-acts");
       if (listed.has(f.id) && fields && (fields.fields.length || fields.elsewhere.length)) {
         const b = button(`Settings of ${f.name || f.id}`);
@@ -313,6 +325,23 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       }
       if (!comod) acts.append(removeButton(f));
       li.append(acts);
+      if (layouts) {
+        showLayoutPicker(li, f, {
+          el, button, say, opts: layouts, label: f.name || f.id,
+          save: async (settings) => {
+            const r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings });
+            if (!r || left()) return null;
+            if (!r.ok) await reread(r);
+            return r;
+          },
+          refused: (r) => refused(r, [{ key: layouts.key, label: "the HUD layout" }]),
+          onSaved: (feature) => {
+            features = features.map((x) => (x.id === f.id ? feature : x));
+            Object.assign(f, feature);
+            after();
+          },
+        });
+      }
       ul.append(li);
     }
   }
@@ -570,8 +599,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   }
 
   function openSettings(f) {
-    const entry = byId.get(f.id);
-    const of = ownerFields(entry, f.version);
+    const { of } = fieldsOf(f);
     if (!of) return;
     const label = f.name || f.id;
     const wrap = el("div", "of-settings");

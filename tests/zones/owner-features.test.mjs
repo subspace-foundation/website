@@ -314,10 +314,7 @@ test("an owner sees the arena's features and changes their settings within the l
   assert.ok(field(part, "Base"), "the base is placed here");
   const round = field(part, "Round length");
   assert.equal(round.value, "300", "the arena's own value");
-  const layout = field(part, "Layout");
-  assert.equal(layout.tagName, "SELECT");
-  const opts = layout.children.map((o) => [o.value, o._text]);
-  assert.deepEqual(opts, [["", "Default (Classic)"], ["classic", "Classic"], ["big-score", "Big score"]]);
+  assert.equal(field(part, "Layout"), undefined, "the layout is picked from its cards, not here");
   // Out of the owner's range: said here, the zone is not asked.
   await round.type_("1000");
   await part.querySelector("form").fire("submit");
@@ -325,14 +322,12 @@ test("an owner sees the arena's features and changes their settings within the l
   assert.match(words(part), /Round length: At most 900 seconds/);
   assert.equal(sent(fetch, "set_arena_feature_settings").length, 0);
   await round.type_("450");
-  layout.value = "big-score";
-  await layout.fire("change");
   await part.querySelector("form").fire("submit");
   await settle();
   assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [
-    { name: "duel-pit", id: "example.round-mode", settings: { RoundSecs: "450", layout: "big-score" } },
+    { name: "duel-pit", id: "example.round-mode", settings: { RoundSecs: "450" } },
   ]);
-  assert.match(words(part), /Saved\. Round length: 450 seconds; Layout: Big score\./);
+  assert.match(words(part), /Saved\. Round length: 450 seconds\./);
 });
 
 test("an owner adds a listed feature with its settings, and the count says the arena is full", async () => {
@@ -709,4 +704,98 @@ test("with no map to read, map settings are typed and the zone checks them", asy
   await settle();
   assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{ name: "duel-pit", id: "foundation.hold-base", settings: { Base: "Anything" } }],
     "region names are not checked without the map");
+});
+
+/* ------------------------------------------------------------ the HUD layout picker (website#164) */
+
+const pickerOf = (part, id = "example.round-mode") => part.all().find((e) => e.className === "hl" && e.dataset.layoutsOf === id);
+const card = (box, id) => box.all().find((e) => e.tagName === "INPUT" && e.type === "radio" && e.value === id);
+const pick = async (box, id) => {
+  for (const e of box.all()) if (e.tagName === "INPUT" && e.type === "radio") e.checked = e.value === id;
+  await card(box, id).fire("change");
+};
+const tagsOf = (box, id) => {
+  const l = box.all().find((e) => e.tagName === "LABEL" && e.getAttribute("for") === card(box, id).id);
+  return l.all().filter((e) => /\bhl-tag\b/.test(e.className)).map((e) => e._text);
+};
+const foot = (box) => box.all().find((e) => e.className === "hl-foot");
+
+test("an owner picks a mode's HUD layout from its cards, and the default is sent as null", async () => {
+  const fetch = fakeSite();
+  const { part } = await openFeatures(fetch);
+  const box = pickerOf(part);
+  assert.ok(box, "a HUD layout box under the mode");
+  assert.match(words(box), /HUD layout/);
+  assert.deepEqual(box.all().filter((e) => e.tagName === "INPUT" && e.type === "radio").map((e) => e.value), ["classic", "big-score"],
+    "the layouts [owner] allows, in the pack's order");
+  assert.match(words(box), /The score large\./, "each with its description");
+  assert.equal(card(box, "classic").checked, true, "unset: the pack's default is in use");
+  assert.deepEqual(tagsOf(box, "classic"), ["Default", "In use"]);
+  assert.deepEqual(tagsOf(box, "big-score"), []);
+  assert.equal(foot(box).hidden, true, "nothing to save");
+
+  await pick(box, "big-score");
+  assert.equal(foot(box).hidden, false);
+  assert.ok(box.button("Use Big score"));
+  assert.match(words(box), /Not saved: players see Classic until you do\./);
+  await box.button("Use Big score").click();
+  await settle();
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{ name: "duel-pit", id: "example.round-mode", settings: { layout: "big-score" } }]);
+  assert.deepEqual(tagsOf(box, "big-score"), ["In use"]);
+  assert.deepEqual(tagsOf(box, "classic"), ["Default"]);
+  assert.equal(foot(box).hidden, true);
+  assert.match(words(box), /Round mode now uses the Big score layout\./);
+
+  await pick(box, "classic");
+  await box.button("Use Classic").click();
+  await settle();
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings")[1].settings, { layout: null }, "back to the pack's default");
+  assert.deepEqual(tagsOf(box, "classic"), ["Default", "In use"]);
+});
+
+test("the arena's own layout is in use, and the zone's refusal is said in words", async () => {
+  const fetch = fakeSite({ installed: [entry(ROUND, { layout: "big-score" })], refuse: { set_arena_feature_settings: ["bad_settings", { settings: [{ arena: "duel-pit", key: "layout", problem: "invalid" }] }] } });
+  const { part } = await openFeatures(fetch);
+  const box = pickerOf(part);
+  assert.equal(card(box, "big-score").checked, true);
+  assert.deepEqual(tagsOf(box, "big-score"), ["In use"]);
+  await pick(box, "classic");
+  await box.button("Use Classic").click();
+  await settle();
+  assert.match(words(box), /The zone did not take the value for the HUD layout\./);
+  assert.deepEqual(tagsOf(box, "big-score"), ["In use"], "nothing moved");
+});
+
+test("no picker for fewer than two layouts, a feature no longer listed, or one without layouts", async () => {
+  const one = { ...ROUND, owner: { settings: { ...ROUND.owner.settings, layout: { choices: ["classic"] } } } };
+  let { part } = await openFeatures(fakeSite({ catalogue: [FLAG, one, STAFF] }));
+  assert.equal(pickerOf(part), undefined);
+  await part.button("Settings of Round mode").click();
+  await settle();
+  assert.ok(field(part, "Layout"), "a single layout stays a setting, as before");
+
+  ({ part } = await openFeatures(fakeSite({ more: { owner_list: ["example.flag-run"] } })));
+  assert.equal(pickerOf(part), undefined, "not listed for owners: not changed from here");
+
+  ({ part } = await openFeatures(fakeSite({ installed: [entry(FLAG)] })));
+  assert.equal(pickerOf(part, "example.flag-run"), undefined);
+});
+
+test("a co-moderator picks the layout too", async () => {
+  const fetch = fakeSite();
+  const { part } = await openFeatures(fetch, "Edit race");
+  const box = pickerOf(part);
+  assert.ok(box);
+  await pick(box, "big-score");
+  await box.button("Use Big score").click();
+  await settle();
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{ name: "race", id: "example.round-mode", settings: { layout: "big-score" } }]);
+});
+
+test("a layout with a still shows it", async () => {
+  const withPics = { ...ROUND, pack_settings: { layout: { ...ROUND.pack_settings.layout, choices: LAYOUTS.map((l) => ({ ...l, preview: `/static/shots/layouts/example.round-mode/${l.id}.jpg` })) } } };
+  const { part } = await openFeatures(fakeSite({ catalogue: [FLAG, withPics, STAFF] }));
+  const imgs = pickerOf(part).all().filter((e) => e.tagName === "IMG");
+  assert.deepEqual(imgs.map((i) => i.src), ["/static/shots/layouts/example.round-mode/classic.jpg", "/static/shots/layouts/example.round-mode/big-score.jpg"]);
+  assert.ok(imgs.every((i) => i.alt === ""), "the name says what it is");
 });
