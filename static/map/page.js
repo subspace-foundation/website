@@ -22,6 +22,7 @@ import { myArenas, sendSpawns, sendWords } from "./arena-send.js";
 import { messageFor } from "../account.js";
 import { armory, armoryMessage } from "../armory-api.js";
 import { Autotile } from "./autotile.js";
+import { OBJECTS, MAX_SIZE, isObject, loadSheets, drawObject } from "./objects.js";
 import { FOUNDRY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff } from "./tilesets.js";
 
 const { N, TS, SPECIAL } = Lvl;
@@ -237,9 +238,15 @@ function toTile(px, py) {
   const s = TS * cam.z, sx = px * devicePixelRatio, sy = py * devicePixelRatio;
   return [Math.floor((sx - view.width / 2 + cam.x * cam.z) / s), Math.floor((sy - view.height / 2 + cam.y * cam.z) / s)];
 }
+// Map objects (216-220): animated sprites, the classic ones when the build has them (objects.js).
+let objSheets = null, objStill = false, objTimer = 0;
+const objTime = () => (objStill ? null : performance.now() / 1000);
+/** A tile in one cell: an object fits its sprite's first frame into the cell (palette, previews). */
 function drawTile(ctx, t, dx, dy, s) {
   const ts = tileset();
-  if (t <= 190 && ts) {
+  if (isObject(t) && objSheets) {
+    drawObject(ctx, objSheets, t, dx, dy, s / OBJECTS[t].size, null);
+  } else if (t <= 190 && ts) {
     const i = t - 1;
     ctx.drawImage(ts, (i % 19) * TS, Math.floor(i / 19) * TS, TS, TS, dx, dy, s + 0.5, s + 0.5);
   } else {
@@ -265,8 +272,26 @@ function draw() {
   const x0 = Math.max(0, Math.floor(-ox / s)), y0 = Math.max(0, Math.floor(-oy / s));
   const x1 = Math.min(N - 1, Math.ceil((view.width - ox) / s)), y1 = Math.min(N - 1, Math.ceil((view.height - oy) / s));
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    const t = grid[y * N + x]; if (t) drawTile(vctx, t, ox + x * s, oy + y * s, s);
+    const t = grid[y * N + x]; if (t && !(objSheets && isObject(t))) drawTile(vctx, t, ox + x * s, oy + y * s, s);
   }
+  // objects on top, at their real size from their top-left tile: one starting just left of or above
+  // the view can still reach into it
+  // they animate only when big enough to see it (4 px a tile): zoomed further out, a redraw every
+  // frame would cost the whole map's tiles for movement nobody can see
+  let shown = 0;
+  const animate = s >= 4;
+  if (objSheets) {
+    const t = animate ? objTime() : null;
+    for (let y = Math.max(0, y0 - MAX_SIZE + 1); y <= y1; y++) for (let x = Math.max(0, x0 - MAX_SIZE + 1); x <= x1; x++) {
+      const k = grid[y * N + x];
+      if (k < 216 || k > 220) continue;
+      const z = OBJECTS[k].size;
+      if (x + z <= x0 || y + z <= y0) continue;
+      drawObject(vctx, objSheets, k, ox + x * s, oy + y * s, s, t); shown++;
+    }
+  }
+  // animate while objects are in view (about 20 frames a second, the fastest sprite's rate)
+  if (shown && animate && !objStill && !objTimer) objTimer = setTimeout(() => requestAnimationFrame(() => { objTimer = 0; draw(); }), 50);
   vctx.strokeStyle = "rgba(70, 224, 238, .4)"; vctx.lineWidth = 1; vctx.strokeRect(ox, oy, N * s, N * s);
   Labels.drawLabels(vctx, labels, s, ox, oy, labelsEditing ? labelSel : -1, devicePixelRatio);
   if (tools) tools.overlay(vctx, s, ox, oy, view);
@@ -478,8 +503,9 @@ mini.addEventListener("click", (e) => {
   const r = mini.getBoundingClientRect();
   cam.x = (e.clientX - r.left) / r.width * N * TS; cam.y = (e.clientY - r.top) / r.height * N * TS; draw();
 });
-// Special tiles: doors, safe zones and fly-over/under come from the tileset; the flag, goal, asteroids,
-// station and wormhole are drawn in game from the zone's graphics, so here they show in their chart colour.
+// Special tiles: doors, safe zones and fly-over/under come from the tileset; the asteroids, station and
+// wormhole are sprites (objects.js); the flag and goal are drawn in game from the zone's graphics, so
+// here they show in their chart colour.
 const TILESET_SPECIALS = new Set([162, 166, 171, 173, 176]);
 for (const [t, label, col] of SPECIAL) {
   const c = document.createElement("canvas"); c.className = "px"; c.width = c.height = 32; c.setAttribute("aria-hidden", "true");
@@ -496,7 +522,7 @@ function drawSpecials() {
     const x = c.getContext("2d");
     x.imageSmoothingEnabled = false;
     x.fillStyle = "#06070B"; x.fillRect(0, 0, 32, 32);
-    if (TILESET_SPECIALS.has(t) && tileset()) drawTile(x, t, 0, 0, 32);
+    if ((TILESET_SPECIALS.has(t) && tileset()) || (isObject(t) && objSheets)) drawTile(x, t, 0, 0, 32);
     else { x.fillStyle = col; x.fillRect(6, 6, 20, 20); }
     b.setAttribute("aria-pressed", String(t === cur));
   }
@@ -643,6 +669,8 @@ window.addEventListener("beforeunload", (e) => { if (hasChanges()) { e.preventDe
 window.addEventListener("resize", resize);
 showName();
 resize();
+$("objstill").addEventListener("change", (e) => { objStill = e.target.checked; draw(); });
+loadSheets().then(({ sheets }) => { objSheets = sheets; drawSpecials(); drawPalette(); draw(); }).catch(() => { objSheets = null; });
 loadDefaultTileset().then(() => {
   let handoff = "";
   try { handoff = new URLSearchParams(location.search).get("tileset") || ""; } catch { handoff = ""; }

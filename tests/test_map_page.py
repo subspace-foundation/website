@@ -13,6 +13,7 @@ from test_build import SOURCE_TOML, make_zip, manifest  # noqa: E402
 
 TILES = "assets/classic/graphics/tiles.bm2"
 FAKE_BMP = b"BM" + bytes(60)
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(40)
 
 
 class MapPage(unittest.TestCase):
@@ -57,6 +58,42 @@ class MapPage(unittest.TestCase):
         (self.src / TILES).write_bytes(b"not a bitmap")
         with self.assertRaises(build.PackError):
             self.run_build(SOURCE_TOML + f'classic_tiles = "{TILES}"\n')
+
+    def put_objects(self, names, data=PNG):
+        (self.src / TILES).parent.mkdir(parents=True, exist_ok=True)
+        (self.src / TILES).write_bytes(FAKE_BMP)
+        for n in names:
+            (self.src / TILES).with_name(f"{n}.bm2").write_bytes(data)
+
+    def test_classic_object_sprites_are_copied_as_png(self):
+        # website#237: over1-5.bm2 (PNG inside) from the classic tiles' folder, served as .png
+        self.put_objects(build.CLASSIC_OBJECTS)
+        self.run_build(SOURCE_TOML + f'classic_tiles = "{TILES}"\n')
+        for n in build.CLASSIC_OBJECTS:
+            self.assertEqual((self.out / "create" / "map" / f"{n}.png").read_bytes(), PNG)
+            self.assertFalse((self.out / "create" / "map" / f"{n}.bm2").exists())
+
+    def test_missing_or_not_png_object_sprites_are_left_to_the_fallback(self):
+        self.put_objects(["over1", "over2"])
+        (self.src / TILES).with_name("over3.bm2").write_bytes(FAKE_BMP)  # not a PNG
+        self.run_build(SOURCE_TOML + f'classic_tiles = "{TILES}"\n')
+        made = sorted(p.name for p in (self.out / "create" / "map").glob("over*"))
+        self.assertEqual(made, ["over1.png", "over2.png"])
+
+    def test_no_source_no_object_sprites(self):
+        self.run_build(SOURCE_TOML)
+        self.assertEqual(list((self.out / "create" / "map").glob("over*")), [])
+
+    def test_the_fallback_sprites_need_no_csp_change(self):
+        # the editor's own sprites are drawn into a canvas, the classic ones are same-origin files
+        snippet = (Path(build.ROOT) / "deploy" / "Caddyfile.snippet").read_text()
+        create = re.search(r'header @create Content-Security-Policy "([^"]+)"', snippet).group(1)
+        self.assertIn("img-src 'self';", create)
+        self.assertNotIn("blob:", create)
+        self.assertNotIn("data:", create)
+        page = (Path(build.ROOT) / "static" / "map" / "objects.js").read_text("utf-8")
+        self.assertNotIn("toDataURL", page)
+        self.assertNotIn("createObjectURL", page)
 
     def test_ids_the_script_needs_are_on_the_page(self):
         root = Path(build.ROOT)
