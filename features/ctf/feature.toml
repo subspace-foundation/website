@@ -1,5 +1,5 @@
 id = "foundation.ctf"
-version = "0.2.0"
+version = "0.2.1"
 name = "Capture the flag"
 summary = "Two teams, a flag each: carry the other team's flag into your own base while yours is at home. First to the target captures wins."
 license = "GPL-2.0-or-later"
@@ -15,7 +15,8 @@ store = "none"
 scope = ["arena"]
 
 # The HUD's layout (feature-bundle 0.5.0): one of the CTF HUD pack's [[layout]] ids (classic,
-# minimal, big-score), passed to the pack as its setting "layout". Unset, it is classic.
+# minimal, big-score), which the zone stores in the pack's settings as "feature.layout". Unset, it
+# is classic.
 [pack_settings.layout]
 type = "choice"
 from = "layouts"
