@@ -1,5 +1,5 @@
 """Escort in the catalogue: 0.1.0, 0.2.0 (matchmaking) and 0.3.0 (for arena owners, website#179)
-signed and published, 0.3.0 the newest.
+signed and published; 0.4.0 (the HUD's layouts, website#167) a candidate until signed.
 
 The real files are checked here as they are, with no network: the pins in sources.toml and the
 feature's own files in features/. A fixture build then shows the new setting, MatchType, reaching
@@ -24,6 +24,11 @@ OSS_SERVER = "https://github.com/subspace-foundation/oss-server"
 MATCHMAKING_REV = "4ddbced56f857913236a976f5d60eafe5fabc7e5"
 # The oss-server commit of Escort's module 0.3.0 (oss-server#247), the same code as 0.2.0.
 OWNERS_REV = "eadd22add5a76a46ffbac2047b54f3c0ad3628dc"
+# The oss-server commit of Escort's module 0.4.0 (oss-server#259), the same code as 0.3.0.
+LAYOUTS_REV = "aea265f50d5b69dddb9c00faff612513d86d878d"
+# The Escort HUD 1.1.0, with its three layouts (oss-client#356): 0.4.0's pack.
+OSS_CLIENT = "https://github.com/subspace-foundation/oss-client"
+HUD_1_1_REV = "c70ae9d7f20412c7afb8c4428bf1fb6bccdcc11d"
 
 
 def conf():
@@ -65,15 +70,14 @@ class RealEscort(unittest.TestCase):
         self.assertTrue((FEATURES / "foundation.escort-0.2.0.feature.sig").is_file())
 
     def test_0_3_0_for_owners_is_signed_on_the_module_0_3_0_commit(self):
-        self.assertEqual(escort("feature_candidates"), [])
         [_, older, c] = escort("features")
         build.check_feature_entry(c)
-        self.assertEqual((c["name"], c["folder"]), ("Escort 0.3.0", "features/escort"))
+        self.assertEqual((c["name"], c["folder"]), ("Escort 0.3.0", "features/escort-0.3.0"))
         self.assertEqual((c["module"]["repo"], c["module"]["path"], c["module"]["rev"]),
                          (OSS_SERVER, "examples/lua/escort", OWNERS_REV))
         self.assertEqual(c["pack"], older["pack"], "the same HUD pack")
         self.assertTrue((FEATURES / "foundation.escort-0.3.0.feature.sig").is_file())
-        m = manifest("escort")
+        m = manifest("escort-0.3.0")
         self.assertEqual((m["id"], m["version"]), ("foundation.escort", "0.3.0"))
         self.assertEqual(m["requires"], manifest("escort-0.2.0")["requires"])
         self.assertEqual(m["owner"]["settings"], {
@@ -81,9 +85,24 @@ class RealEscort(unittest.TestCase):
             "SetupSecs": {"max": 120}, "RoundSecs": {"min": 60, "max": 1800},
         })
 
+    def test_0_4_0_is_a_candidate_with_the_hud_layouts(self):
+        [c] = escort("feature_candidates")
+        build.check_feature_entry(c)
+        self.assertEqual((c["name"], c["folder"]), ("Escort 0.4.0", "features/escort"))
+        self.assertEqual((c["module"]["repo"], c["module"]["path"], c["module"]["rev"]),
+                         (OSS_SERVER, "examples/lua/escort", LAYOUTS_REV))
+        self.assertEqual((c["pack"]["repo"], c["pack"]["path"], c["pack"]["rev"]),
+                         (OSS_CLIENT, "examples/escort-hud", HUD_1_1_REV), "the Escort HUD 1.1.0, with layouts")
+        self.assertFalse((FEATURES / "foundation.escort-0.4.0.feature.sig").exists(), "not signed yet")
+        m, old = manifest("escort"), manifest("escort-0.3.0")
+        self.assertEqual((m["id"], m["version"]), ("foundation.escort", "0.4.0"))
+        self.assertEqual(m["pack_settings"], {"layout": {"type": "choice", "from": "layouts"}})
+        self.assertEqual(m["owner"]["settings"], {**old["owner"]["settings"], "layout": {}})
+        self.assertEqual((m["requires"], m["uses"]), (old["requires"], old["uses"]))
+
     def test_the_changelog_and_readme_say_what_match_type_does(self):
         log = (FEATURES / "escort" / "CHANGELOG.md").read_text("utf-8")
-        self.assertEqual(re.findall(r"^## (\S+)", log, re.M), ["0.3.0", "0.2.0", "0.1.0"])
+        self.assertEqual(re.findall(r"^## (\S+)", log, re.M), ["0.4.0", "0.3.0", "0.2.0", "0.1.0"])
         self.assertIn("Match type", log)
         self.assertIn("For arena owners", log)
         old = (FEATURES / "escort-0.2.0" / "CHANGELOG.md").read_text("utf-8")

@@ -128,13 +128,23 @@ pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "2367
 # Escort 0.3.0: for arena owners (website#120). [owner] names the route, its checkpoints, both
 # sides' staged spawns (feature-bundle 0.6.0, rectangles in stages from zone-link 0.13.0,
 # oss-server#237) and the setup and round times. The module is 0.3.0 (oss-server#247, the same code
-# as 0.2.0); the pack is 0.2.0's. Signed (website#179); the newest, with 0.1.0 and 0.2.0 above
-# kept as its older versions.
+# as 0.2.0); the pack is 0.2.0's. Signed (website#179), and published until 0.4.0 (below, a
+# candidate) is signed. Its own files are kept as they were signed, in features/escort-0.3.0, so
+# its bundle builds byte for byte the same.
 [[features]]
 name = "Escort 0.3.0"
-folder = "features/escort"
+folder = "features/escort-0.3.0"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "eadd22add5a76a46ffbac2047b54f3c0ad3628dc", path = "examples/lua/escort" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "236715165a9f6eb01bea07630ad11cb696b92cbe", path = "examples/escort-hud" }
+
+# Escort 0.4.0 (website#167): the Escort HUD 1.1.0 with its three layouts as the pack choice
+# `layout` (oss-client#356), which an arena's owner may pick. The module is 0.4.0, unchanged but for
+# its version (oss-server#259). Not published until signed.
+[[feature_candidates]]
+name = "Escort 0.4.0"
+folder = "features/escort"
+module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "aea265f50d5b69dddb9c00faff612513d86d878d", path = "examples/lua/escort" }
+pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "c70ae9d7f20412c7afb8c4428bf1fb6bccdcc11d", path = "examples/escort-hud" }
 
 # Capture the flag 0.1.0 (oss-server#201, oss-client#311). Signed; 0.2.0 below is the newest, and
 # 0.1.0 stays listed as its older version. Its own files are kept as they were signed, in
@@ -145,12 +155,24 @@ folder = "features/ctf-0.1.0"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "34a0ab862008923bec08812403edbfb670f13695", path = "examples/lua/ctf" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "16d21a31206c3150b244193c17faa4531c64742a", path = "examples/ctf-hud" }
 
-# Hold the base 0.1.0 (oss-server#202 and #208, oss-client#313).
+# Hold the base 0.1.0 (oss-server#202 and #208, oss-client#313). Signed, and published until 0.2.0
+# (below, a candidate) is signed. Its own files are kept as they were signed, in
+# features/hold-base-0.1.0, so its bundle builds byte for byte the same.
 [[features]]
 name = "Hold the base"
-folder = "features/hold-base"
+folder = "features/hold-base-0.1.0"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "d143741c02b5b98a8e144abde4515a1fe77c2a03", path = "examples/lua/hold-base" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "1b606fdbadd662b2a5c50d76c579eddeda8b2a36", path = "examples/hold-base-hud" }
+
+# Hold the base 0.2.0 (website#167): the Hold Base HUD 1.1.1 with its three layouts as the pack
+# choice `layout` (oss-client#357; 1.1.1 keeps the banner clear of classic's bars, #362), which an
+# arena's owner may pick. The module is 0.2.0, unchanged but for its version (oss-server#255). Not
+# published until signed.
+[[feature_candidates]]
+name = "Hold the base 0.2.0"
+folder = "features/hold-base"
+module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "957eea47a986bb6c2df8848852b71ff6f5f0c251", path = "examples/lua/hold-base" }
+pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "f10305a84d35345d442ba9a036d98a5773a3fbcc", path = "examples/hold-base-hud" }
 
 # Duel 0.1.0 (oss-server#221 and #230): the matchmaking 1v1 that was the lives-duel example, rated,
 # with each player's duel record. A module and no pack. Signed.

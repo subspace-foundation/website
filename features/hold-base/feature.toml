@@ -1,5 +1,5 @@
 id = "foundation.hold-base"
-version = "0.1.0"
+version = "0.2.0"
 name = "Hold the base"
 summary = "Teams fight over one base: a second counts for a team only while its ships alone are inside. First to the target wins."
 license = "GPL-2.0-or-later"
@@ -14,6 +14,13 @@ server_api = ">=0.8, <1"
 store = "none"
 scope = ["arena"]
 
+# The HUD's layout (feature-bundle 0.5.0): one of the Hold Base HUD pack's [[layout]] ids (classic,
+# minimal, big-score), which the zone stores in the pack's settings as "feature.layout". Unset, it
+# is classic.
+[pack_settings.layout]
+type = "choice"
+from = "layouts"
+
 # An arena's owner may install it and set these, within these bounds; everything else keeps what
 # the zone gives it. A base the owner draws as a rectangle reaches the module as the region
 # "hold-base:Base".
@@ -22,3 +29,5 @@ Base = {}
 HoldSecs = { min = 30, max = 600 }
 RoundSecs = { min = 60, max = 1800 }
 OverSecs = {}
+# The HUD's layout: any of the pack's layouts.
+layout = {}

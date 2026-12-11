@@ -10,6 +10,10 @@ bringing it to the end of the route; the defenders win by holding it off until t
   through the route, the checkpoints and both sides' spawns, stage by stage, on the arena's map.
 - The HUD (beacon, checkpoints, progress, banners and sounds) comes with the feature; players
   without it still get every announcement as an arena message.
+- The HUD has three layouts, picked with the setting `layout`: **classic** (a panel at the top with
+  the route's bar and its checkpoints under it; the default), **minimal** (one small line in the
+  top right corner) and **big-progress** (the route's progress large at the top middle). An arena's
+  owner picks one on My zones.
 - **Match type** (under Matchmaking): leave empty for normal rounds. Set a queue's match type to
   play queued, rated matches: players join the queue, and each match is one round. It needs a zone
   that runs matchmaking.
