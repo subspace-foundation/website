@@ -98,7 +98,15 @@ hand, not in CI. See [its README](tests/owner-e2e/README.md).
 
 `/create/map/` makes or changes a SubSpace map (`.lvl`) in the browser: open a file (or drop it on
 the map), draw with the DCME-style tools (pencil, line, curve, spray, shapes, fill, replace, text,
-selections with copy, paste, flip and turn, mirroring), start from a random arena, and Download.
+selections with copy, paste, flip and turn, mirroring), start from a random map, and Download.
+Random map makes a map for a game mode (`static/map/mapgen/`): Two-flag CTF, Base (the flag room at
+the top), Asteroid field (real asteroids, tiles 216-218) or Escort run. A mode lays out a plan of
+spawns, flag rooms, bases, battle points and routes, with deliberate 6-tile choke points; carves it;
+mirrors it where the mode is mirrored; widens any narrow place the plan didn't ask for; and checks
+that every route connects, nothing is too narrow to fly, every choke is a planned one, the teams'
+journeys match, and so on (the list shows under Randomize). It writes the spawns, bases, flag spots,
+Escort's stages and its route as game labels. The older terrain layouts (caves, rooms, rings, spokes,
+maze) are under "Shapes".
 Walls auto tile: with a tileset that has wall sets, each wall drawn gets the piece that fits its
 neighbours (ends, bars, turns, edges and inside corners), and the Auto tile tool (T) does the same
 for walls you drag over. A map shows one of four tilesets (`tilesets.js`): its own, the Foundation's
@@ -112,7 +120,7 @@ zones. A map's own tileset and eLVL data are kept byte for byte. The code in
 `static/map/` comes from the Foundation zone's map editor, as plain ES modules: `lvl.js` (read, write,
 draw), `tiles.js` (BMP tilesets, splitting a `.lvl`), `elvl.js` (eLVL regions), `autotile.js` (wall
 pieces from a [tile layout](docs/tile-layout.md)), `tilesets.js` (which tileset a map shows and keeps),
-`lvlgen.js` (random arenas), `drawtools.js` (the tools), `dialogs.js`, `names.js` and `page.js` (the
+`lvlgen.js` (random terrain, and the cells-to-tiles step), `mapgen/` (random maps by game mode), `drawtools.js` (the tools), `dialogs.js`, `names.js` and `page.js` (the
 page). A map without a tileset shows Continuum's classic tiles: `classic_tiles` in `sources.toml`
 names oss-client's `assets/classic/graphics/tiles.bm2`, which the build copies to
 `/create/map/tiles.bm2`. It is not this project's work and is not kept in this repository; without

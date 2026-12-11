@@ -36,7 +36,7 @@ test("new labels: names, teams and numbers follow those already there", () => {
   assert.deepEqual(ls.filter((l) => l.kind === "spawn").map((l) => l.team), [0, 1]);
   assert.equal(L.create("spawn", 1, 1, [{ kind: "spawn", team: 1 }]).team, 0, "the first free team");
   assert.equal(L.create("area", 1, 1).noWeapons, true, "an area starts as no weapons");
-  assert.deepEqual(L.KINDS.map((k) => k.id), ["spawn", "flagspawn", "ballspawn", "base", "flagspot", "area"]);
+  assert.deepEqual(L.KINDS.map((k) => k.id), ["spawn", "flagspawn", "ballspawn", "base", "flagspot", "area", "route"]);
 });
 
 test("labels round trip through a map's eLVL regions, with an unrelated region kept as it was", () => {
@@ -180,4 +180,20 @@ test("myArenas: open arenas in zones that can answer, named by the zone", async 
   assert.ok(!f.calls.some((c) => c.path.includes("/z2/") || c.path.includes("/z3/")), "offline or unbound zones are not asked");
   const out = await myArenas(zoneFetch(() => [401, { error: { code: "not_signed_in", message: "" } }]));
   assert.equal(out.error.code, "not_signed_in");
+});
+
+test("routes: points and stops round-trip; the region is the line through them; not offered by hand", () => {
+  const route = { kind: "route", name: "Escort route", points: [[100, 100], [110, 104], [130, 104]], stops: [1, 2] };
+  const [reg] = L.toRegions([route]);
+  assert.deepEqual(reg.meta, { v: 1, kind: "route", points: route.points, stops: route.stops });
+  assert.ok(reg.tiles.has(100 * 1024 + 100) && reg.tiles.has(104 * 1024 + 130) && reg.tiles.has(104 * 1024 + 120), "the line between the points");
+  const [back] = L.fromRegions([reg]);
+  assert.deepEqual([back.kind, back.points, back.stops], ["route", route.points, route.stops]);
+  assert.deepEqual([back.x, back.y, back.w, back.h], [100, 100, 31, 5]);
+  assert.equal(L.hit([route], 120, 105), 0);
+  assert.equal(L.hit([route], 120, 110), -1);
+  assert.equal(L.kindOf("route").generated, true);
+  // a bad stop (past the last point) is dropped when read back
+  const [odd] = L.fromRegions([{ ...reg, meta: { ...reg.meta, stops: [1, 9] } }]);
+  assert.deepEqual(odd.stops, [1]);
 });

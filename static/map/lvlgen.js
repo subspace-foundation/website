@@ -402,6 +402,60 @@ export const LvlGen = (() => {
   }
 
   /**
+   * Cells (a W x H grid, 1 = rock) to a 1024 x 1024 tile grid, each cell 3 x 3 tiles, centred on the
+   * map. Smooth: each tile's rock comes from the cells round it (bilinear, a saddle counts as rock), so
+   * edges run diagonally and round instead of in three-tile stairs; open cells that meet edge to edge
+   * stay joined, so nothing is cut off. thickness 0: solid rock (as deep as the tile budget allows), or
+   * walls 1-3 tiles thick round hollow rock. Returns { grid, ox, oy, N, depth }: (ox, oy) is where
+   * cell 0,0's first tile is.
+   */
+  function toTiles(cells, W, H, { smooth = false, thickness = 0, tile = 1 } = {}) {
+    const S = 3, TW = W * S, TH = H * S, ox = Math.floor(N / 2 - TW / 2), oy = Math.floor(N / 2 - TH / 2);
+    const R = new Uint8Array(TW * TH);
+    const cellAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 1 : cells[y * W + x]);
+    for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) {
+      if (!smooth) { R[ty * TW + tx] = cellAt(Math.floor(tx / S), Math.floor(ty / S)); continue; }
+      const u = (tx + 0.5) / S - 0.5, v = (ty + 0.5) / S - 0.5, x0 = Math.floor(u), y0 = Math.floor(v), fx = u - x0, fy = v - y0;
+      const val = cellAt(x0, y0) * (1 - fx) * (1 - fy) + cellAt(x0 + 1, y0) * fx * (1 - fy) + cellAt(x0, y0 + 1) * (1 - fx) * fy + cellAt(x0 + 1, y0 + 1) * fx * fy;
+      R[ty * TW + tx] = val >= 0.5 ? 1 : 0;
+    }
+    // each rock tile's distance (in tiles, chessboard) to the nearest open tile; outside the map counts as rock
+    const D = new Int32Array(TW * TH), BIG = 1 << 20;
+    const dAt = (x, y) => (x < 0 || y < 0 || x >= TW || y >= TH ? BIG : D[y * TW + x]);
+    for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) {
+      const i = ty * TW + tx;
+      D[i] = R[i] ? Math.min(BIG, dAt(tx - 1, ty) + 1, dAt(tx, ty - 1) + 1, dAt(tx - 1, ty - 1) + 1, dAt(tx + 1, ty - 1) + 1) : 0;
+    }
+    for (let ty = TH - 1; ty >= 0; ty--) for (let tx = TW - 1; tx >= 0; tx--) {
+      const i = ty * TW + tx;
+      if (R[i]) D[i] = Math.min(D[i], dAt(tx + 1, ty) + 1, dAt(tx, ty + 1) + 1, dAt(tx + 1, ty + 1) + 1, dAt(tx - 1, ty + 1) + 1);
+    }
+    // walls: rock within `depth` tiles of open space. Solid rock goes all the way in, unless that
+    // would pass the tile budget (a .lvl must stay under 2 MB): then as deep as the budget allows
+    let depth = thickness;
+    if (thickness === 0) {
+      const hist = new Map();
+      let count = 0;
+      for (let i = 0; i < TW * TH; i++) if (R[i]) { count++; hist.set(D[i], (hist.get(D[i]) || 0) + 1); }
+      depth = BIG;
+      if (count > TILE_BUDGET) {
+        let sum = 0; depth = 0;
+        for (const d of [...hist.keys()].sort((a, b) => a - b)) { if (sum + hist.get(d) > TILE_BUDGET) break; sum += hist.get(d); depth = d; }
+        depth = Math.max(3, depth);
+      }
+    }
+    const grid = new Uint8Array(N * N);
+    const k = Math.min(depth, 3);
+    for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) {
+      const i = ty * TW + tx;
+      if (!R[i]) continue;
+      const border = tx < k || ty < k || tx >= TW - k || ty >= TH - k; // the outer border is a wall too
+      if (D[i] <= depth || border) grid[(oy + ty) * N + ox + tx] = tile;
+    }
+    return { grid, ox, oy, N, depth };
+  }
+
+  /**
    * options:
    *  layout: one of LAYOUTS (default caves); size: small|medium|large|huge;
    *  density 0.2-0.6 (how much rock); symmetry 1|2|4 (team layout is always 2);
@@ -454,56 +508,11 @@ export const LvlGen = (() => {
       }
     }
 
-    // to tiles: each cell 3x3, centred on the map. Smooth layouts take each tile's rock from the
-    // cells round it (bilinear, a saddle counts as rock), so edges run diagonally and round instead
-    // of in three-tile stairs; open cells that meet edge to edge stay joined, so nothing is cut off.
-    const S = 3, T = C * S, origin = Math.floor(N / 2 - T / 2);
-    const R = new Uint8Array(T * T);
-    const cellAt = (x, y) => (x < 0 || y < 0 || x >= C || y >= C ? 1 : c.a[y * C + x]);
-    const smoothEdges = SMOOTH.has(layout);
-    for (let ty = 0; ty < T; ty++) for (let tx = 0; tx < T; tx++) {
-      if (!smoothEdges) { R[ty * T + tx] = cellAt(Math.floor(tx / S), Math.floor(ty / S)); continue; }
-      const u = (tx + 0.5) / S - 0.5, v = (ty + 0.5) / S - 0.5, x0 = Math.floor(u), y0 = Math.floor(v), fx = u - x0, fy = v - y0;
-      const val = cellAt(x0, y0) * (1 - fx) * (1 - fy) + cellAt(x0 + 1, y0) * fx * (1 - fy) + cellAt(x0, y0 + 1) * (1 - fx) * fy + cellAt(x0 + 1, y0 + 1) * fx * fy;
-      R[ty * T + tx] = val >= 0.5 ? 1 : 0;
-    }
-    // each rock tile's distance (in tiles, chessboard) to the nearest open tile; outside the map counts as rock
-    const D = new Int32Array(T * T), BIG = 1 << 20;
-    const dAt = (x, y) => (x < 0 || y < 0 || x >= T || y >= T ? BIG : D[y * T + x]);
-    for (let ty = 0; ty < T; ty++) for (let tx = 0; tx < T; tx++) {
-      const i = ty * T + tx;
-      D[i] = R[i] ? Math.min(BIG, dAt(tx - 1, ty) + 1, dAt(tx, ty - 1) + 1, dAt(tx - 1, ty - 1) + 1, dAt(tx + 1, ty - 1) + 1) : 0;
-    }
-    for (let ty = T - 1; ty >= 0; ty--) for (let tx = T - 1; tx >= 0; tx--) {
-      const i = ty * T + tx;
-      if (R[i]) D[i] = Math.min(D[i], dAt(tx + 1, ty) + 1, dAt(tx, ty + 1) + 1, dAt(tx + 1, ty + 1) + 1, dAt(tx - 1, ty + 1) + 1);
-    }
-    // walls: rock within `depth` tiles of open space. Solid rock goes all the way in, unless that
-    // would pass the tile budget (a .lvl must stay under 2 MB): then as deep as the budget allows
-    let depth = thickness;
-    if (thickness === 0) {
-      const hist = new Map();
-      let count = 0;
-      for (let i = 0; i < T * T; i++) if (R[i]) { count++; hist.set(D[i], (hist.get(D[i]) || 0) + 1); }
-      depth = BIG;
-      if (count > TILE_BUDGET) {
-        let sum = 0; depth = 0;
-        for (const d of [...hist.keys()].sort((a, b) => a - b)) { if (sum + hist.get(d) > TILE_BUDGET) break; sum += hist.get(d); depth = d; }
-        depth = Math.max(3, depth);
-      }
-    }
-    const grid = new Uint8Array(N * N);
-    const k = Math.min(depth, 3);
-    for (let ty = 0; ty < T; ty++) for (let tx = 0; tx < T; tx++) {
-      const i = ty * T + tx;
-      if (!R[i]) continue;
-      const border = tx < k || ty < k || tx >= T - k || ty >= T - k; // the outer border is a wall too
-      if (D[i] <= depth || border) grid[(origin + ty) * N + origin + tx] = tile;
-    }
-    for (const s of placed) grid[(origin + s.y * S + 1) * N + origin + s.x * S + 1] = s.tile;
+    const { grid, ox, oy, depth } = toTiles(c.a, C, C, { smooth: SMOOTH.has(layout), thickness, tile });
+    for (const s of placed) grid[(oy + s.y * 3 + 1) * N + ox + s.x * 3 + 1] = s.tile;
     if (options.tiles) Autotile.tidy(grid, options.tiles);
     return { grid, cells: c.a, C, seed, layout, symmetry, specials: placed, solidDepth: thickness === 0 ? depth : null };
   }
 
-  return { generate, GEN_LAYOUTS: LAYOUTS, GEN_SIZES: SIZES };
+  return { generate, toTiles, GEN_LAYOUTS: LAYOUTS, GEN_SIZES: SIZES };
 })();

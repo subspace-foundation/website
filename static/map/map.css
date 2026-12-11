@@ -110,3 +110,9 @@ dialog.askdlg::backdrop { background: rgba(6, 7, 11, .7); }
   .mapside { border-right: 0; border-bottom: 1px solid var(--line); order: 2; }
   .mapmain { height: 70vh; }
 }
+
+/* the checks a generated map passed */
+.genchecks { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; color: var(--muted); }
+.genchecks li { padding: 2px 0; }
+.genchecks .ok { color: var(--ok); }
+.genchecks .bad { color: var(--err); }
