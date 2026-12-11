@@ -33,8 +33,10 @@ client_check() {
 		echo "     real client $1 $2: oss-client gets feature.layout = $2 ($png)"
 		return 0
 	fi
-	if [ ! -s "$png" ] && ! grep -q 'pack settings for' "$log"; then
-		echo "     FAIL real client $1 $2: oss-client logged no pack settings at all: it's older than oss-client#374, or it never got into the arena ($log)"
+	if ! grep -q 'pack settings for' "$log"; then
+		local where="it reached the arena (screenshot taken), so it's older than oss-client#374 or dropped them"
+		[ -f "$png" ] || where="and it took no screenshot, so it may never have got into the arena"
+		echo "     FAIL real client $1 $2: oss-client logged no pack settings at all; $where ($log)"
 	else
 		echo "     FAIL real client $1 $2: oss-client got ${got:-no feature.layout}, wanted $2 ($log)"
 	fi
