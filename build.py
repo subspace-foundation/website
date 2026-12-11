@@ -313,13 +313,15 @@ def collect_classic_tiles(sources: list[dict], local: Path | None, cache: Path) 
 CLASSIC_TILESETS_LABEL = "Classic community tilesets (rights unverified)"
 
 
-def build_classic_tilesets(conf: dict, folder: Path | None, cache: Path, out: Path) -> bool:
+def build_classic_tilesets(conf: dict, folder: Path | None, cache: Path, out: Path,
+                           require: bool = False) -> bool:
     """The Classic community tilesets (static/tiles/classic.js, docs/classic-tilesets.md), copied into
     `out` (dist only). Their art is never kept in this repository: sources.toml's [classic_tilesets]
     pins the private repository that holds them (repo, rev, path: the folder tools/classic_tilesets.mjs
     wrote, with index.json), or `folder` is a local copy of that folder. With neither, or when the pin
     can't be fetched (public CI has no access), the build skips them with a warning and the pickers show
-    no such group. A folder that is there but malformed stops the build. True when they were copied."""
+    no such group; with `require` (the Hub's deploy) it stops instead, so a deploy never drops them
+    unnoticed. A folder that is there but malformed stops the build. True when they were copied."""
     src = conf.get("classic_tilesets")
     if folder is None and src:
         for k in ("repo", "rev", "path"):
@@ -328,10 +330,16 @@ def build_classic_tilesets(conf: dict, folder: Path | None, cache: Path, out: Pa
         try:
             folder = fetch_source({"name": "classic tilesets", **src}, cache) / src["path"]
         except subprocess.CalledProcessError:
+            if require:
+                raise PackError("classic tilesets: the pinned repository couldn't be fetched "
+                                "(--require-classic-tilesets)") from None
             print("warning: the classic tilesets' repository couldn't be fetched; "
                   "this build has no Classic community tilesets", file=sys.stderr)
             return False
     if folder is None:
+        if require:
+            raise PackError("classic tilesets: no source (sources.toml [classic_tilesets] or --classic-tilesets), "
+                            "and --require-classic-tilesets was given")
         print("note: no classic tilesets source; this build has no Classic community tilesets", file=sys.stderr)
         return False
     if not folder.is_dir():
@@ -2733,13 +2741,14 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
           cache: Path | None = None, releases: dict[str, Release] | None = None,
           oss_pack: str | None = None, unsigned: bool = False, signatures: Path = SIGNATURES,
           require_oss_pack: bool = False, client_web: Path | None = None,
-          classic_tilesets: Path | None = None) -> list[Pack]:
+          classic_tilesets: Path | None = None, require_classic_tilesets: bool = False) -> list[Pack]:
     """`releases`: the release check's answer per repository; None asks GitHub. `oss_pack`: the
     oss-pack the feature bundles are built with (else OSS_PACK or the PATH); `unsigned` builds
     them without signatures, for trying them locally (zones refuse those). `client_web`: the client's
     browser build (web/build.sh's output) for the pack creator's live stage; without it the stage
     shows its still sketch and says the client isn't in this build. `classic_tilesets`: a local copy
-    of the Classic community tilesets' folder, in place of sources.toml's [classic_tilesets]."""
+    of the Classic community tilesets' folder, in place of sources.toml's [classic_tilesets];
+    `require_classic_tilesets` stops the build when it has none, rather than skipping them."""
     conf = tomllib.loads((sources_file or ROOT / "sources.toml").read_text("utf-8"))
     sources = conf["pack_source"]
     cat = conf.get("feature_catalogue", {})
@@ -2835,7 +2844,8 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         render("lab.html", "Ship Lab · Create · Foundation", "/create/", ""), "utf-8")
     (out / "create" / "tiles").mkdir()
     classic = "1" if build_classic_tilesets(conf, classic_tilesets, cache or ROOT / ".cache",
-                                            out / "create" / "tiles" / "classic") else ""
+                                            out / "create" / "tiles" / "classic",
+                                            require=require_classic_tilesets) else ""
     (out / "create" / "map").mkdir()
     (out / "create" / "map" / "index.html").write_text(
         render("map.html", "Map editor · Create · Foundation", "/create/", "", classic=classic), "utf-8")
@@ -2926,12 +2936,16 @@ def main(argv=None) -> int:
     ap.add_argument("--classic-tilesets", type=Path,
                     help="a local copy of the Classic community tilesets' folder (what tools/classic_tilesets.mjs "
                          "writes; else sources.toml's [classic_tilesets]; with neither the build has none)")
+    ap.add_argument("--require-classic-tilesets", action="store_true",
+                    help="stop if the build would have no Classic community tilesets, rather than skip them "
+                         "(the Hub's deploy)")
     args = ap.parse_args(argv)
     try:
         releases = load_releases(args.releases) if args.releases else None
         packs = build(args.out, args.source, releases=releases, oss_pack=args.oss_pack, unsigned=args.unsigned,
                       require_oss_pack=args.require_oss_pack, client_web=args.client_web,
-                      classic_tilesets=args.classic_tilesets)
+                      classic_tilesets=args.classic_tilesets,
+                      require_classic_tilesets=args.require_classic_tilesets)
     except PackError as e:
         print(f"build stopped: {e}", file=sys.stderr)
         return 1
