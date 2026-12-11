@@ -3,7 +3,7 @@
 // field shading, so every wall piece joins); tileset-file.js makes the files. Nothing is uploaded: the
 // page makes no requests of its own, and a picture or map you pick is read here and kept here.
 // Text goes in with textContent only.
-import { THEMES, SETS, COLS, ROWS, TS, SHEET_W, SHEET_H, VARIANTS, WALL_LAST, B, canon, tileOf, tileWhat, rng, surfaceFromImage } from "./tilegen.js";
+import { THEMES, SETS, COLS, ROWS, TS, SHEET_W, SHEET_H, VARIANTS, WALL_LAST, SLOTS, B, canon, tileOf, tileWhat, slotOf, rng, surfaceFromImage } from "./tilegen.js";
 import { build, checks, intoLvl, handoffText, HANDOFF_KEY, slug, WORDS, ACCENTS, fromWords, materialList, previewMap, FLAG } from "./tileset-file.js";
 import { Lvl } from "../map/lvl.js";
 
@@ -108,6 +108,33 @@ function drawSheet() {
   g.lineWidth = 2;
   for (let i = 0; i < SETS; i++) { g.strokeStyle = KEYS[i]; g.globalAlpha = i === cur ? 1 : 0.55; g.strokeRect(i * 4 * 32 + 1, 1, 4 * 32 - 2, 8 * 32 - 2); }
   g.globalAlpha = 1; g.lineWidth = 1;
+  if ($("key").checked) drawKey(g);
+}
+
+// The key over the sheet: a frame round every band of every set, and a faint label on every slot.
+const BAND_COLOURS = { fold: "#94a3b8", inside: "#38bdf8", turns: "#a78bfa", tees: "#34d399", double: "#fbbf24", damage: "#f87171", extra: "#e2e8f0" };
+const BAND_FRAMES = (() => {
+  const box = new Map();
+  for (const sl of SLOTS) {
+    const k = `${sl.set},${sl.band}`, c = (sl.t - 1) % COLS, r = Math.floor((sl.t - 1) / COLS), b = box.get(k);
+    if (b && (b.band !== "extra" || sl.set >= 0)) { b.c0 = Math.min(b.c0, c); b.c1 = Math.max(b.c1, c); b.r0 = Math.min(b.r0, r); b.r1 = Math.max(b.r1, r); }
+    else box.set(k, { band: sl.band, c0: c, c1: c, r0: r, r1: r });
+  }
+  return [...box.values()];
+})();
+function drawKey(g) {
+  g.save();
+  g.fillStyle = "rgba(0, 0, 0, .45)";
+  for (const sl of SLOTS) g.fillRect(((sl.t - 1) % COLS) * 32, Math.floor((sl.t - 1) / COLS) * 32, 32, 32);
+  g.lineWidth = 2;
+  for (const f of BAND_FRAMES) { g.strokeStyle = BAND_COLOURS[f.band]; g.strokeRect(f.c0 * 32 + 2, f.r0 * 32 + 2, (f.c1 - f.c0 + 1) * 32 - 4, (f.r1 - f.r0 + 1) * 32 - 4); }
+  g.font = "600 8px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  for (const sl of SLOTS) {
+    const x = ((sl.t - 1) % COLS) * 32 + 16, y = Math.floor((sl.t - 1) / COLS) * 32 + 16, words = sl.label.split(" ");
+    g.fillStyle = "rgba(255, 255, 255, .8)";
+    words.forEach((w, k) => g.fillText(w, x, y + (k - (words.length - 1) / 2) * 9));
+  }
+  g.restore();
 }
 
 // Every kind of join: a single tile, lines with ends, turns, T's and a cross, blocks with outside and
@@ -146,9 +173,11 @@ function describe(m) {
   return `joins ${sides || "nothing"}${inside.length ? `, inside corner ${inside.join(" ")}` : ""}`;
 }
 function tileInfo(t) {
-  const w = t <= WALL_LAST ? tileWhat(t) : null;
-  if (w && w.mask !== undefined) return `set ${w.set + 1} (${specs[w.set].name}): ${describe(w.mask)}`;
-  if (w) return `inside piece with a detail, set ${w.set + 1} (${specs[w.set].name})`;
+  const w = t <= WALL_LAST ? tileWhat(t) : null, sl = t <= WALL_LAST ? slotOf(t) : null;
+  if (w && w.mask !== undefined) return `set ${w.set + 1} (${specs[w.set].name}), ${sl.label}: ${describe(w.mask)}`;
+  if (w) return `set ${w.set + 1} (${specs[w.set].name}), inside scuff: the inside piece with a small mark`;
+  if (sl && sl.band === "damage") return `set ${sl.set + 1} (${specs[sl.set].name}), ${sl.label}: damage, drawn plain for now`;
+  if (sl) return "spare";
   if (t <= 165) return "door (vertical)";
   if (t <= 169) return "door (horizontal)";
   return { 170: "flag (the game draws it)", 171: "safe zone", 172: "goal" }[t] || (t <= 175 ? "fly-over" : "fly-under");
@@ -355,6 +384,7 @@ $("zoom").addEventListener("click", () => {
   drawMap();
 });
 $("grid").addEventListener("change", drawMap);
+$("key").addEventListener("change", drawSheet);
 $("previewlvl").addEventListener("change", async (e) => {
   const f = readFile(e.target);
   if (!f) return;
@@ -407,5 +437,5 @@ $("handoff").addEventListener("click", () => {
 });
 
 // the sizes the drawing needs, checked once
-if (SHEET_W !== 304 || SHEET_H !== 160 || VARIANTS.length !== 29) throw new Error("tileset size");
+if (SHEET_W !== 304 || SHEET_H !== 160 || VARIANTS.length !== SETS || SLOTS.length !== WALL_LAST) throw new Error("tileset size");
 redraw();
