@@ -1,0 +1,83 @@
+/* An arena's Map part: what map it uses, a map file to put in, and the maps published from the map
+   editor. zone-owner.js (Change on My zones) and the arena page (my-arenas.js, Map and spawns) show
+   it, with the same kit. Text from a zone (file names) is only ever set as textContent. */
+
+import { listUploads, SITE_MAX } from "./uploads.js";
+import { bytesWords, zoneFileName } from "./zone-owner.js";
+
+/** Appends the Map part for arena `kit.name` to `box`. `kit`: { el, say, name, st, limits, part, picker, button, status, sendFile, askZone, fileArgs,
+    fetchImpl, left }, as showOwnerEditors makes it; `st.content` is the arena's arena_content, which
+    a change here brings up to date. */
+export async function showMapPart(box, kit) {
+  const { el, say, name, st, limits, part, picker, button, status, sendFile, askZone, fileArgs, fetchImpl, left } = kit;
+  const sec = part("Map");
+  const now = el("p", "ow-now");
+  const showMap = () => {
+    const m = st.content.map, p = st.content.pending_map;
+    now.replaceChildren(m && m.name ? `Now: ${m.name}, ${bytesWords(m.size)}.` : "The arena uses its setup's map.");
+    if (p && p.name) now.append(el("span", "ow-pending", ` ${p.name} is pending until the arena is empty: players in it keep the map they have.`));
+  };
+  showMap();
+  const max = Math.min(limits.map, SITE_MAX.map);
+  const pick = picker("A map file (.lvl)", ".lvl", `Up to ${bytesWords(max)}. Make one in the map editor, and Publish to my arena puts it in the list below.`);
+  const go = button("Use this map", "btn btn-primary btn-sm");
+  const msg = status();
+  const acts = el("div", "acts");
+  acts.append(go);
+  const published = el("div", "ow-published");
+  const mapDone = (done) => {
+    if (!done) return;
+    if (!done.map || typeof done.map.name !== "string") {
+      say(msg, "The zone took the map but did not say which. Reopen Change to see the arena as it is.", "info");
+      return;
+    }
+    st.content = { ...st.content, map: done.pending ? st.content.map : done.map, pending_map: done.pending ? done.map : null };
+    showMap();
+    say(msg, done.pending
+      ? `${done.map.name} is pending until the arena is empty, then it goes in.`
+      : `${name} now uses ${done.map.name}.`, "ok");
+  };
+  go.addEventListener("click", async () => {
+    const f = pick.input.files && pick.input.files[0];
+    go.disabled = true;
+    const file = f ? zoneFileName(f.name, ".lvl") : "";
+    mapDone(await sendFile(f, "map", max, "set_arena_map", fileArgs(file), msg));
+    go.disabled = false;
+  });
+  sec.append(now, pick.wrap, acts, msg, published);
+  box.append(sec);
+  // Maps published from the map editor: uploaded already, waiting to be put in an arena.
+  const ups = await listUploads(fetchImpl);
+  if (left()) return;
+  const maps = ups.ok && ups.data && Array.isArray(ups.data.uploads) ? ups.data.uploads.filter((u) => u && u.kind === "map") : [];
+  if (maps.length) {
+    published.append(el("p", "hint", "Maps you published from the map editor:"));
+    const ul = el("ul", "ow-list");
+    for (const u of maps.slice(0, 5)) {
+      const li = el("li", "");
+      const when = whenShort(u.created_at);
+      li.append(el("span", "", `Published ${when}, ${bytesWords(u.size)} `));
+      const use = button("Use it");
+      use.setAttribute("aria-label", `Use the map published ${when}`);
+      use.addEventListener("click", async () => {
+        if (u.size > limits.map) { say(msg, `That map is ${bytesWords(u.size)}; the zone takes maps up to ${bytesWords(limits.map)}.`); return; }
+        use.disabled = true;
+        // Published from the map editor earlier: its bytes are no longer here to hash, so the
+        // site's listed sha256 and size are used. The zone still checks what it fetches against
+        // them, and checks the map itself.
+        mapDone(await askZone("set_arena_map", { name, ...fileArgs("map.lvl")(u) }, msg));
+        use.disabled = false;
+      });
+      li.append(use);
+      ul.append(li);
+    }
+    published.append(ul);
+  }
+}
+
+function whenShort(unix) {
+  if (!Number.isFinite(unix)) return "earlier";
+  const d = new Date(unix * 1000);
+  return `${d.getUTCDate()}/${d.getUTCMonth() + 1} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`;
+}
+
