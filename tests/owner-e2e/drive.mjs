@@ -111,7 +111,7 @@ await run("spawns", async () => {
     }, k);
   }
   if (!out.spawns["Team0-X"] || !out.spawns["Team1-X"]) throw new Error(`dragging on the spawn map filled no boxes: ${JSON.stringify(out.spawns)}`);
-  await b.click("button.btn-primary", "Save settings");
+  await b.click("button.btn-primary", "Review and apply");
   await b.click("button.btn-primary", "Apply");
   await b.until(() => /Saved \d+ setting/.test(document.body.innerText), [], "Saved N settings", 30000);
   return `Team 0 at ${out.spawns["Team0-X"]},${out.spawns["Team0-Y"]} r${out.spawns["Team0-Radius"]}; Team 1 at ${out.spawns["Team1-X"]},${out.spawns["Team1-Y"]}; saved`;
