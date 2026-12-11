@@ -383,9 +383,9 @@ export function pathWords(path, walls = null, { pace = null } = {}) {
   return s;
 }
 
-/** Walls beside a path (pathNearWalls) in words. */
-export function nearWords(near) {
-  return `It runs within a tile of ${near.length === 1 ? "a wall" : `${near.length} wall tiles`}, first at ${near[0][0]}, ${near[0][1]}: ships escorting it will scrape ${near.length === 1 ? "it" : "them"}.`;
+/** Walls beside a path (pathNearWalls) in words, a sentence starting with `subject`. */
+export function nearWords(near, subject = "It") {
+  return `${subject} runs within a tile of ${near.length === 1 ? "a wall" : `${near.length} wall tiles`}, first at ${near[0][0]}, ${near[0][1]}: ships escorting it will scrape ${near.length === 1 ? "it" : "them"}.`;
 }
 
 /** How many tiles of a region of map `m` (by name, any case) or of a rectangle ([tx1, ty1, tx2,

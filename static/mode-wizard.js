@@ -187,7 +187,7 @@ export function mapProblems(fields, texts, map, now = {}) {
         });
       }
       const near = w.length ? [] : pathNearWalls(values[f.key], map.walls);
-      if (near.length) out.push({ key: f.key, label, kind: "near_walls", say: `${label}: ${nearWords(near)} Move a point to give it room.` });
+      if (near.length) out.push({ key: f.key, label, kind: "near_walls", say: `${nearWords(near, label)} Move a point to give it room.` });
     }
     if (f.type === "point" && Array.isArray(values[f.key])) {
       const [x, y] = values[f.key];

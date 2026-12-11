@@ -697,7 +697,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       const fresh = (i) => {
         const w = stageWhen(i, step);
         const label = `A new stage${w.includes(",") ? `, ${w.split(", ")[1]}` : ""}`;
-        return i > Math.max(n, 1) ? `${label} (stages ${n + 1} to ${i} keep the last one's spawns)` : label;
+        if (i <= n) return label; // stages n+1 to i (from 1) are copies
+        return `${label} (${i === n + 1 ? `stage ${i} keeps` : `stages ${n + 1} to ${i} keep`} the last one's spawns)`;
       };
       if (n === 0) opts.push([0, stageWhen(0, step)]);
       else if (step && count) for (let i = n; stageOpensAt(i, step) < count && i < 16; i++) opts.push([i, fresh(i)]);

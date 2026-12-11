@@ -225,6 +225,7 @@ test("the path tool: walls a tile beside the route, said only when it crosses no
   assert.deepEqual(pathNearWalls([[0, 0], [10, 0], [0, 0]], walls), [[5, 1]], "each wall once");
   assert.deepEqual(pathNearWalls([[0, 0], [10, 0]], null), []);
   assert.equal(nearWords([[5, 1]]), "It runs within a tile of a wall, first at 5, 1: ships escorting it will scrape it.");
+  assert.equal(nearWords([[5, 1], [6, 1]], "Beacon route"), "Beacon route runs within a tile of 2 wall tiles, first at 5, 1: ships escorting it will scrape them.");
   assert.equal(pathWords([[0, 0], [10, 0]], walls), "2 points, 10 tiles long. It runs within a tile of a wall, first at 5, 1: ships escorting it will scrape it.");
   assert.equal(pathWords([[0, 1], [10, 1]], walls), "2 points, 10 tiles long. It crosses 1 wall tile, first at 5, 1: ships can't fly through.", "crossing is said, not the sides");
 });

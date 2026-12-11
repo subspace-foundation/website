@@ -932,7 +932,7 @@ test("the map check: a route beside walls, spawns all wall, and a stage that ope
   // the wall runs down x = 300 from y = 500 to 509: a route along x = 301 brushes it
   const beside = mapProblems(fields, { Route: "301, 490; 301, 520", AttackerSpawns: "North Base", DefenderSpawns: "North Base" }, map);
   assert.deepEqual(beside.map((p) => [p.key, p.kind]), [["Route", "near_walls"]]);
-  assert.equal(beside[0].say, "Beacon route: It runs within a tile of 10 wall tiles, first at 300, 500: ships escorting it will scrape them. Move a point to give it room.");
+  assert.equal(beside[0].say, "Beacon route runs within a tile of 10 wall tiles, first at 300, 500: ships escorting it will scrape them. Move a point to give it room.");
   assert.equal(stopsInstall(beside[0]), false, "a warning: the owner may go on");
   assert.deepEqual(kinds({ Route: "303, 490; 303, 520", AttackerSpawns: "North Base", DefenderSpawns: "North Base" }), [], "two tiles off");
   // a region and a rectangle that are all wall
@@ -1012,7 +1012,7 @@ test("a new stage further on: the stages between keep the last one's spawns", as
   assert.deepEqual(defPick.children.map((o) => o._text), [
     "Stage 1, from the start",
     "A new stage, from checkpoint 1",
-    "A new stage, from checkpoint 2 (stages 2 to 2 keep the last one's spawns)",
+    "A new stage, from checkpoint 2 (stage 2 keeps the last one's spawns)",
   ]);
   defPick.value = "2";
   await defPick.fire("change");
