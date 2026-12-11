@@ -581,6 +581,18 @@ class Build(unittest.TestCase):
                       "Play in Wormhole to see it now</a>", hero)
         self.assertIn('class="hero-video"', home)
 
+    def test_the_play_in_wormhole_key_is_black_in_every_state(self):
+        # website#183: the Wormhole logo is drawn for a dark ground, so this key stays dark when
+        # hovered, pressed or focused, with ink text
+        css = (build.ROOT / "static" / "site.css").read_text("utf-8")
+        rules = dict(re.findall(r"^\.btn-primary\.hero-play(:[a-z-]+)? \{([^}]*)\}", css, re.M))
+        self.assertEqual(sorted(rules), ["", ":active", ":focus-visible", ":hover"])
+        self.assertIn("background: #000;", rules[""])
+        self.assertIn("color: var(--ink);", rules[""])
+        self.assertIn("background: #0B0E16;", rules[":hover"])
+        self.assertIn("background: #000;", rules[":active"])
+        self.assertNotIn("background", rules[":focus-visible"])
+
     def test_recorded_shots_exist_for_each_pack_that_names_one(self):
         for pack_id, (name, caption) in build.SHOTS.items():
             for f in (f"{name}.jpg",) + (() if pack_id in build.CLIPS else (f"{name}-thumb.jpg",)):

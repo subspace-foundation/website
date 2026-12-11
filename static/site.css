@@ -2026,6 +2026,17 @@ a.ct:hover { border-color: var(--line-2); background: var(--raised); }
 
 /* Home (website#137): the pack system one example at a time, two features, the creator suite */
 .hero-play { gap: 12px; }
+/* The Wormhole logo is drawn for a dark ground (website#183), so this one primary key is black: the
+   same lit-edge key in black, ink text, a lifted edge on hover, sunk when pressed, and the site's
+   signal ring for focus. */
+.btn-primary.hero-play {
+  background: #000; color: var(--ink);
+  border-color: #3A4462 #232A3F #161B29;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), inset 0 -2px 0 rgba(0, 0, 0, .6), 0 2px 6px -2px rgba(0, 0, 0, .8);
+}
+.btn-primary.hero-play:hover { background: #0B0E16; border-color: #56627F #2E3752 #1B2133; }
+.btn-primary.hero-play:active { background: #000; box-shadow: inset 0 2px 3px rgba(0, 0, 0, .8), 0 1px 1px rgba(0, 0, 0, .5); }
+.btn-primary.hero-play:focus-visible { outline-color: var(--signal); }
 .hero-play .wormhole-mark { --wormhole-size: 40px; margin: -6px 0 -6px -8px; }
 .hs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 40px; }
 .hs { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 36px; align-items: center; }
