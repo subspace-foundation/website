@@ -12,7 +12,7 @@ import {
   summaryLine, modeSummary, modeValue, modeText, modeToSave, fillFrom,
 } from "../../static/mode-wizard.js";
 import { parseRoute, routeHash } from "../../static/zones.js";
-import { ownerFields } from "../../static/zone-owner-features.js";
+import { ownerFields, settingNumber, paceOf, stageStepOf, checkpointCount, lateStages, placedValues } from "../../static/zone-owner-features.js";
 import { mapOf, fromB64 } from "../../static/map-place.js";
 import { Elvl } from "../../static/map/elvl.js";
 
@@ -306,7 +306,9 @@ test("the summary says each setting in words, the mode's own values as such", ()
   assert.deepEqual(e.parts.at(-1).lines, [
     "Beacon route: 3 points, 30 tiles long.",
     "Checkpoints: point 2 of the path",
-    "Attacker spawns: 2 stages, stage 1: a rectangle, tiles 10, 10 to 20, 20 (11 × 11); stage 2: the region North Base",
+    // stages said by the checkpoint each opens at (Escort's: every AttackerAdvance checkpoints);
+    // this fixture's route ends at its one checkpoint, so stage 2 never opens
+    "Attacker spawns: 2 stages, stage 1, from the start: a rectangle, tiles 10, 10 to 20, 20 (11 × 11); stage 2, from checkpoint 2: the region North Base. Stage 2 opens at checkpoint 2, but the round ends at checkpoint 1: it is never used.",
     "Checkpoints per attacker stage: 2 (the mode's own)",
   ]);
 });
@@ -474,7 +476,7 @@ test("Escort: the route laid on the map; a leg through a wall is said where, and
   await press(part, "Next: Review");
   assert.match(words(part), /Ready to add/, "walls do not stop the review");
   assert.match(words(part), /Beacon route: 2 points, 20 tiles long\. It crosses 1 wall tile, first at 300, 505/, "and the summary says it again");
-  assert.match(words(part), /Attacker spawns: 2 stages, stage 1: a rectangle, tiles 640, 780 to 700, 820 \(61 × 41\); stage 2: the region North Base/);
+  assert.match(words(part), /Attacker spawns: 2 stages, stage 1, from the start: a rectangle, tiles 640, 780 to 700, 820 \(61 × 41\); stage 2, from checkpoint 2: the region North Base/);
   assert.doesNotMatch(words(part), /Set on the zone, not here/);
   await press(part, "Install Escort in duel-pit");
   assert.deepEqual(sent(fetch, "install_arena_feature")[0].settings, { Route: "290, 505; 310, 505", AttackerSpawns: "rect:640,780,700,820; North Base" });
@@ -861,4 +863,160 @@ test("a saved mode's layout this version lacks: left at the default, and the rev
   await field(part, "Base of the second team").type_("rect:640,780,700,820");
   await press(part, "Next: Review");
   assert.match(words(part), /The big-score HUD layout isn't in Capture the flag 0\.2\.0, so duel-pit uses the default, Classic\./);
+});
+
+/* ------------------------------------------------- Escort's path tool (website#37) */
+
+/** Escort as 0.4.0 publishes it: the route, checkpoints (the last route point always one) and both
+    sides' spawns for the owner; the beacon's pace and the attackers' stage step are the zone's. */
+const ESCORT4 = {
+  id: "foundation.escort", version: "0.4.0", name: "Escort", summary: "Escort a beacon along a route.",
+  settings: [
+    { key: "Route", type: "path", label: "Beacon route", group: "Map", min: 2, max: 64 },
+    { key: "Checkpoints", type: "stops", path: "Route", label: "Checkpoints", group: "Map", min: 1, max: 15,
+      help: "The route points that are checkpoints, counted from 0. The last route point is always one: it ends the round, listed or not." },
+    { key: "AttackerSpawns", type: "staged_regions", label: "Attacker spawns", group: "Map", max: 8 },
+    { key: "AttackerAdvance", type: "int", label: "Checkpoints per attacker stage", group: "Map", default: 2, min: 0, max: 16 },
+    { key: "DefenderSpawns", type: "staged_regions", label: "Defender spawns", group: "Map", max: 16 },
+    { key: "SetupSecs", type: "int", label: "Setup time", group: "Timing", default: 20, min: 0, max: 300, unit: "seconds" },
+    { key: "Speed", type: "number", label: "Speed", group: "Beacon", default: 40, min: 1, max: 1000, unit: "pixels/s" },
+    { key: "PusherBonus", type: "number", label: "Speed per extra attacker", group: "Beacon", default: 0.25, min: 0, max: 4 },
+    { key: "MaxPushers", type: "int", label: "Attackers counted", group: "Beacon", default: 3, min: 1, max: 16 },
+  ],
+  owner: { settings: { Route: {}, Checkpoints: {}, AttackerSpawns: {}, DefenderSpawns: {}, SetupSecs: { max: 120 } } },
+  pack_settings: {}, versions: {},
+};
+
+test("Escort's fields carry its pace and each side's stage step, read from the form, the arena or the defaults", () => {
+  const { fields, elsewhere } = ownerFields(ESCORT4, "0.4.0");
+  const f = (k) => fields.find((x) => x.key === k);
+  assert.equal(f("Route").pace.speed.key, "Speed");
+  assert.equal(f("Route").pace.bonus.key, "PusherBonus");
+  assert.equal(f("Route").pace.most.key, "MaxPushers");
+  assert.equal(f("AttackerSpawns").stageStep.key, "AttackerAdvance");
+  assert.equal(f("DefenderSpawns").stageStep, 1);
+  assert.ok(!fields.some((x) => x.key === "Speed"), "the pace stays the zone's to set");
+  assert.deepEqual(elsewhere, []);
+  assert.deepEqual(paceOf(f("Route")), { speed: 40, bonus: 0.25, most: 3 }, "the defaults");
+  assert.deepEqual(paceOf(f("Route"), {}, { speed: "80", MaxPushers: 2 }), { speed: 80, bonus: 0.25, most: 2 }, "the arena's own, any case");
+  assert.equal(stageStepOf(f("AttackerSpawns")), 2);
+  assert.equal(stageStepOf(f("AttackerSpawns"), { AttackerAdvance: "3" }), 3, "what is typed wins");
+  assert.equal(stageStepOf(f("AttackerSpawns"), {}, { AttackerAdvance: 0 }), 0, "0 keeps the first stage: no step");
+  assert.equal(stageStepOf(f("DefenderSpawns")), 1);
+  assert.equal(settingNumber(7), 7);
+  assert.ok(Number.isNaN(settingNumber(null)));
+  // another feature gets none of it
+  const other = ownerFields(ESCORT, "0.2.0").fields.find((x) => x.key === "Route");
+  assert.equal(other.pace, undefined, "the 0.2.0 fixture has no Speed setting");
+  const ctf = ownerFields(CTF, "0.2.0").fields;
+  assert.ok(ctf.every((x) => x.pace === undefined && x.stageStep === undefined));
+});
+
+test("a round's checkpoints count the end of the route, and stages past them are never used", () => {
+  const { fields } = ownerFields(ESCORT4, "0.4.0");
+  const v = placedValues(fields, { Route: "10, 10; 20, 10; 30, 10; 40, 10", Checkpoints: "1, 2" });
+  assert.equal(checkpointCount(fields, v), 3, "points 2 and 3, and point 4 where the round ends");
+  const listed = placedValues(fields, { Route: "10, 10; 20, 10; 30, 10", Checkpoints: "1, 2" });
+  assert.equal(checkpointCount(fields, listed), 2, "the last point listed is not counted twice");
+  assert.equal(checkpointCount(fields, placedValues(fields, {})), 0, "no route");
+  assert.deepEqual(lateStages([["A"], ["B"], ["C"], ["D"]], 1, 3), [{ stage: 4, at: 3 }]);
+  assert.deepEqual(lateStages([["A"], ["B"]], 2, 3), []);
+  assert.deepEqual(lateStages([["A"], ["B"]], 2, 2), [{ stage: 2, at: 2 }]);
+  assert.deepEqual(lateStages([["A"], ["B"]], 0, 3), [], "no step, nothing said");
+});
+
+test("the map check: a route beside walls, spawns all wall, and a stage that opens too late", () => {
+  const { fields } = ownerFields(ESCORT4, "0.4.0");
+  const map = mapOfB64(mapB64([{ name: "North Base", x: 100, y: 100, w: 5, h: 5 }, { name: "Rock", x: 300, y: 500, w: 1, h: 3 }]));
+  const kinds = (texts) => mapProblems(fields, texts, map).map((p) => [p.key, p.kind]);
+  // the wall runs down x = 300 from y = 500 to 509: a route along x = 301 brushes it
+  const beside = mapProblems(fields, { Route: "301, 490; 301, 520", AttackerSpawns: "North Base", DefenderSpawns: "North Base" }, map);
+  assert.deepEqual(beside.map((p) => [p.key, p.kind]), [["Route", "near_walls"]]);
+  assert.equal(beside[0].say, "Beacon route: It runs within a tile of 10 wall tiles, first at 300, 500: ships escorting it will scrape them. Move a point to give it room.");
+  assert.equal(stopsInstall(beside[0]), false, "a warning: the owner may go on");
+  assert.deepEqual(kinds({ Route: "303, 490; 303, 520", AttackerSpawns: "North Base", DefenderSpawns: "North Base" }), [], "two tiles off");
+  // a region and a rectangle that are all wall
+  const shut = mapProblems(fields, { Route: "303, 490; 303, 520", AttackerSpawns: "North Base, rect:300,500,300,505", DefenderSpawns: "Rock" }, map);
+  assert.deepEqual(shut.map((p) => [p.key, p.kind]), [["AttackerSpawns", "no_open"], ["DefenderSpawns", "no_open"]]);
+  assert.equal(shut[0].say, "Attacker spawns: stage 1's rectangle, tiles 300, 500 to 300, 505 (1 × 6) is all wall, so no ship can come into play there. Move it onto open tiles.");
+  assert.equal(shut[1].say, "Defender spawns: stage 1's region Rock is all wall, so no ship can come into play there. Move it onto open tiles.");
+  assert.ok(shut.every(stopsInstall), "no ship could spawn: the install waits");
+  // two checkpoints in all (point 2, and the end): defenders' third stage would open as the round ends
+  const late = mapProblems(fields, { Route: "303, 490; 303, 500; 303, 520", Checkpoints: "1", AttackerSpawns: "North Base", DefenderSpawns: "North Base; North Base; North Base" }, map);
+  assert.deepEqual(late.map((p) => [p.key, p.kind]), [["DefenderSpawns", "late_stage"]]);
+  assert.equal(late[0].say, "Defender spawns: Stage 3 opens at checkpoint 2, but the round ends at checkpoint 2: it is never used.");
+  assert.equal(stopsInstall(late[0]), false);
+});
+
+test("Escort 0.4.0 in the wizard: the push time under the route, each side's stages picked by checkpoint, then installed", async () => {
+  const fetch = fakeSite({ catalogue: [ESCORT4] });
+  const { part } = await openFeatures(fetch);
+  await press(part, "Yes");
+  await card(part, "Escort").click();
+  await settle();
+  await press(part, "Next: Map");
+  const c = mapCanvas(part);
+  // the route: 300 tiles from (320, 200) to (320, 500), checkpoint at its middle point
+  await clickAt(c, 320, 200);
+  await clickAt(c, 320, 350);
+  await clickAt(c, 320, 500);
+  assert.equal(field(part, "Beacon route").value, "320, 200; 320, 350; 320, 500");
+  assert.match(words(part), /3 points, 300 tiles long\. About 2 min to push with one attacker, 1 min 20 s with 3\./);
+  await field(part, "Checkpoints").fire("focus");
+  await clickAt(c, 320, 350);
+  assert.equal(field(part, "Checkpoints").value, "2");
+  // defenders: the first stage from the start, then a new one from checkpoint 1
+  await field(part, "Defender spawns").fire("focus");
+  await clickAt(c, 102, 102);
+  const defPick = part.all().find((e) => e.id && e.id.endsWith("-DefenderSpawns-stage"));
+  assert.ok(defPick, "a stage picker under the spawns");
+  const dOpts = () => defPick.children.map((o) => o._text);
+  assert.deepEqual(dOpts(), ["Stage 1, from the start", "A new stage, from checkpoint 1"], "two checkpoints in all: one more stage can open");
+  defPick.value = "1";
+  await defPick.fire("change");
+  await settle();
+  await dragFrom(c, [600, 400], [620, 420]);
+  assert.equal(field(part, "Defender spawns").value, "North Base; rect:600,400,620,420");
+  assert.match(words(part), /Stage 1, from the start: the region North Base; stage 2, from checkpoint 1: a rectangle, tiles 600, 400 to 620, 420/);
+  // attackers move on every 2 checkpoints, so with two in all they keep their first stage
+  await field(part, "Attacker spawns").fire("focus");
+  await clickAt(c, 101, 901);
+  await clickAt(c, 101, 101);
+  const atkPick = part.all().find((e) => e.id && e.id.endsWith("-AttackerSpawns-stage"));
+  assert.deepEqual(atkPick.children.map((o) => o._text), ["Stage 1, from the start"], "no checkpoint left for a second stage");
+  await press(part, "Next: Review");
+  assert.match(words(part), /Beacon route: 3 points, 300 tiles long\. About 2 min to push with one attacker, 1 min 20 s with 3\./);
+  assert.match(words(part), /Defender spawns: 2 stages, stage 1, from the start: the region North Base; stage 2, from checkpoint 1: a rectangle/);
+  await press(part, "Install Escort in duel-pit");
+  assert.deepEqual(sent(fetch, "install_arena_feature")[0].settings, {
+    Route: "320, 200; 320, 350; 320, 500", Checkpoints: "1",
+    AttackerSpawns: "South Base, North Base", DefenderSpawns: "North Base; rect:600,400,620,420",
+  });
+});
+
+test("a new stage further on: the stages between keep the last one's spawns", async () => {
+  const fetch = fakeSite({ catalogue: [ESCORT4] });
+  const { part } = await openFeatures(fetch);
+  await press(part, "Yes");
+  await card(part, "Escort").click();
+  await settle();
+  await press(part, "Next: Map");
+  const c = mapCanvas(part);
+  for (const y of [200, 300, 400, 500]) await clickAt(c, 320, y);
+  await field(part, "Checkpoints").fire("focus");
+  await clickAt(c, 320, 300);
+  await clickAt(c, 320, 400);
+  await field(part, "Defender spawns").fire("focus");
+  await clickAt(c, 102, 102);
+  const defPick = part.all().find((e) => e.id && e.id.endsWith("-DefenderSpawns-stage"));
+  assert.deepEqual(defPick.children.map((o) => o._text), [
+    "Stage 1, from the start",
+    "A new stage, from checkpoint 1",
+    "A new stage, from checkpoint 2 (stages 2 to 2 keep the last one's spawns)",
+  ]);
+  defPick.value = "2";
+  await defPick.fire("change");
+  await settle();
+  await clickAt(c, 102, 902);
+  assert.equal(field(part, "Defender spawns").value, "North Base; North Base; South Base");
 });

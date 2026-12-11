@@ -26,8 +26,8 @@
    textContent. */
 
 import { defaultText } from "./zone-features.js";
-import { pathWalls, parseRect, rectWords, stagedNames, stagedWords, stopsWords, lastPointOf } from "./map-place.js";
-import { valueWords, placedValues, placedWords, needsPlacing, installArgs } from "./zone-owner-features.js";
+import { pathWalls, pathNearWalls, nearWords, openTiles, parseRect, rectWords, stagedNames, stagedWords, stopsWords, lastPointOf } from "./map-place.js";
+import { valueWords, placedValues, placedWords, placeExtras, lateStages, lateWords, needsPlacing, installArgs } from "./zone-owner-features.js";
 import { MODE_FORMAT, LIMITS, modeProblem, armoryMessage } from "./armory-api.js";
 import { isLayoutField, layoutOptions, layoutForm, layoutName } from "./layout-picker.js";
 
@@ -117,8 +117,10 @@ export function matchingRegion(f, map) {
 /** The map check before install: what is wrong on the arena's map with the placed fields, each
     { key, label, kind, say, region? }. kind "unplaced": a region the mode needs with no region of
     the map and no rectangle (`region` names a map region that matches it by name, to offer);
-    "no_region": a name the map has no region of; "walls": a path through walls, said where;
-    "wall": a tile on a wall. `texts` are the fields' box texts; `now` the arena's own settings (a
+    "no_region": a name the map has no region of; "no_open": a region or rectangle with no open
+    tile, all wall; "walls": a path through walls, said where; "near_walls": a path that runs
+    within a tile of walls (PATH_MARGIN); "late_stage": a stage that opens only once the round
+    has ended; "wall": a tile on a wall. `texts` are the fields' box texts; `now` the arena's own settings (a
     stops field's path). No map, nothing to check: the zone checks the values against it. */
 export function mapProblems(fields, texts, map, now = {}) {
   const out = [];
@@ -158,6 +160,19 @@ export function mapProblems(fields, texts, map, now = {}) {
       }
       const missing = stagedNames(t).flat().filter((n) => n && !n.startsWith("rect:") && !regionNamed(map, n));
       if (missing.length) out.push({ key: f.key, label, kind: "no_region", say: `${label}: this map has no ${missing.length === 1 ? "region" : "regions"} called ${missing.join(", ")}. Pick its regions, or drag rectangles.` });
+      const shut = [];
+      stagedNames(t).forEach((st, i) => st.forEach((n) => {
+        const area = n.startsWith("rect:") ? parseRect(n) : n;
+        if (area && openTiles(map, area) === 0) shut.push(`stage ${i + 1}'s ${Array.isArray(area) ? `rectangle, ${rectWords(area)}` : `region ${n}`}`);
+      }));
+      if (shut.length) out.push({ key: f.key, label, kind: "no_open", say: `${label}: ${shut.join("; ")} ${shut.length === 1 ? "is" : "are"} all wall, so no ship can come into play there. Move ${shut.length === 1 ? "it" : "them"} onto open tiles.` });
+      const ex = placeExtras(f, list, texts || {}, now, values);
+      const late = lateStages(values[f.key], ex.step, ex.count);
+      if (late.length) out.push({ key: f.key, label, kind: "late_stage", say: `${label}: ${lateWords(late, ex.count)}` });
+    }
+    if (f.type === "region" && t) {
+      const area = parseRect(t) || (regionNamed(map, t) ? t : null);
+      if (area && openTiles(map, area) === 0) out.push({ key: f.key, label, kind: "no_open", say: `${label}: ${Array.isArray(area) ? `the rectangle, ${rectWords(area)},` : `the region ${t}`} is all wall. Pick open tiles.` });
     }
     if (f.type === "regions" && t) {
       const missing = t.split(",").map((n) => n.trim()).filter((n) => n && !regionNamed(map, n));
@@ -171,6 +186,8 @@ export function mapProblems(fields, texts, map, now = {}) {
           say: `${label} crosses ${w.length} wall ${w.length === 1 ? "tile" : "tiles"}, first at ${w[0][0]}, ${w[0][1]}: ships can't fly through. Move a point so each leg goes round the walls.`,
         });
       }
+      const near = w.length ? [] : pathNearWalls(values[f.key], map.walls);
+      if (near.length) out.push({ key: f.key, label, kind: "near_walls", say: `${label}: ${nearWords(near)} Move a point to give it room.` });
     }
     if (f.type === "point" && Array.isArray(values[f.key])) {
       const [x, y] = values[f.key];
@@ -182,11 +199,14 @@ export function mapProblems(fields, texts, map, now = {}) {
 
 /** Whether a map problem stops the install: a region the mode needs, or one the map lacks. Walls
     under a path are said, and the owner may go on (the zone has the last word). */
-export const stopsInstall = (p) => p.kind === "unplaced" || p.kind === "no_region";
+export const stopsInstall = (p) => p.kind === "unplaced" || p.kind === "no_region" || p.kind === "no_open";
+
+/** Map problems the owner may go on past, having seen them, with a button to move the setting. */
+const WARNINGS = new Set(["walls", "near_walls", "late_stage"]);
 
 /** One field's line in the summary: "Label: value", its default said as such, a placed one in
     words (a rectangle's tiles, a path's length). */
-export function summaryLine(f, text, value, walls = null, values = null) {
+export function summaryLine(f, text, value, walls = null, values = null, extra = {}) {
   const label = f.label || f.key;
   const t = String(text ?? "").trim();
   // a mode that ends the round at its path's last point: said even with no stops listed
@@ -199,11 +219,12 @@ export function summaryLine(f, text, value, walls = null, values = null) {
   if (f.map) {
     const r = f.type === "region" ? parseRect(t) : null;
     if (r) return `${label}: a rectangle, ${rectWords(r)}`;
-    const placed = placedWords(f, value, walls);
+    const placed = placedWords(f, value, walls, extra);
     if (f.type === "path" && placed) return `${label}: ${placed}`;
     if (f.type === "region") return `${label}: the region ${t}`;
     if (f.type === "staged_regions" && Array.isArray(value)) {
-      return `${label}: ${value.length === 1 ? "one stage" : `${value.length} stages`}, ${stagedWords(value)}`;
+      const late = lateStages(value, extra.step, extra.count);
+      return `${label}: ${value.length === 1 ? "one stage" : `${value.length} stages`}, ${stagedWords(value, extra.step)}${late.length ? `. ${lateWords(late, extra.count)}` : ""}`;
     }
     if (f.type === "point" && Array.isArray(value)) return `${label}: tile ${value[0]}, ${value[1]}`;
     if (f.type === "stops" && Array.isArray(value)) return `${label}: ${stopsWords(value, { last })}`;
@@ -224,7 +245,7 @@ export function modeSummary(entry, steps, texts, { arena = "", walls = null, now
     lines: s.fields.map((f) => {
       const t = String((texts || {})[f.key] ?? "").trim();
       if (t && t !== defaultText(f)) changed++;
-      return summaryLine(f, t, values[f.key], walls, values);
+      return summaryLine(f, t, values[f.key], walls, values, placeExtras(f, all, texts || {}, now, values));
     }),
   })).filter((p) => p.lines.length);
   const set = changed === 0 ? "every setting at the mode's own value" : `${changed} ${changed === 1 ? "setting" : "settings"} of yours, the rest at the mode's own values`;
@@ -585,7 +606,7 @@ export function showModeWizard(box, ctx) {
   async function mapCheck(s, into) {
     const { map } = await ctx.arenaMap();
     const typed = typedAll();
-    const probs = mapProblems(s.fields, typed, map);
+    const probs = mapProblems(s.fields, typed, map, fromHere() ? fromHere().now : {});
     into.replaceChildren();
     const seen = probs.map((p) => p.say).join("\n");
     if (!probs.length) { state.warned = ""; return true; }
@@ -603,7 +624,7 @@ export function showModeWizard(box, ctx) {
         });
         li.append(use);
       }
-      if (input && p.kind !== "walls") {
+      if (input && !WARNINGS.has(p.kind)) {
         const draw = button(p.kind === "wall" ? "Pick another tile" : "Draw it on the map", "btn btn-sm");
         draw.addEventListener("click", () => {
           place(input);
@@ -791,7 +812,7 @@ export function showModeWizard(box, ctx) {
   function review(sec, list, acts, back) {
     const typed = typedAll();
     ctx.arenaMap().then(({ map, sha }) => {
-      const sum = modeSummary(state.entry, list, typed, { arena, walls: map ? map.walls : null });
+      const sum = modeSummary(state.entry, list, typed, { arena, walls: map ? map.walls : null, now: fromHere() ? fromHere().now : {} });
       sec.append(el("p", "mw-lead", sum.lead));
       for (const p of sum.parts) {
         const d = el("div", "mw-part");

@@ -11,6 +11,7 @@ import {
   wallSet, pathWalls, pathWords, regionAt, fromB64, mapOf, readMap, listenForPlacing,
   stagedNames, stagedText, stagedAddRect, stagedNextStage, parseStaged, stagedWords,
   stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
+  pathNearWalls, pushSecs, pushWords, secsWords, nearWords, openTiles, stageWhen, stageOpensAt, stagedAt, TILE_PX, PATH_MARGIN,
 } from "../../static/map-place.js";
 import * as features from "../../static/zone-features.js";
 
@@ -48,7 +49,7 @@ test("a path's length, the tiles of its legs, and the walls under it", () => {
   assert.deepEqual(pathWalls([[0, 0], [2, 0], [0, 0]], walls), [[2, 0]], "each wall tile once");
   assert.deepEqual(pathWalls([[0, 0], [4, 0]], null), []);
   assert.equal(pathWords([[0, 0], [4, 0]], walls), "2 points, 4 tiles long. It crosses 1 wall tile, first at 2, 0: ships can't fly through.");
-  assert.equal(pathWords([[0, 1], [4, 1]], walls), "2 points, 4 tiles long.");
+  assert.equal(pathWords([[0, 3], [4, 3]], walls), "2 points, 4 tiles long.");
   assert.equal(pathWords([[0, 1]]), "1 point, 0 tiles long.");
   assert.equal(pathWords([]), "");
 });
@@ -212,4 +213,71 @@ test("the last route point as where the round ends: only where the mode's help s
   assert.equal(stopsWords([1, 3], { last: 4 }), "points 2, 4 of the path", "listed: not named twice");
   assert.equal(stopsWords([], { last: 4 }), "only point 4, where the round ends");
   assert.equal(stopsWords([1, 2]), "points 2, 3 of the path");
+});
+
+test("the path tool: walls a tile beside the route, said only when it crosses none", () => {
+  assert.equal(PATH_MARGIN, 1);
+  // a wall at (5, 1), a tile below a straight route along y = 0, and one far off
+  const walls = new Set([1 * 1024 + 5, 40 * 1024 + 40]);
+  assert.deepEqual(pathNearWalls([[0, 0], [10, 0]], walls), [[5, 1]]);
+  assert.deepEqual(pathNearWalls([[0, 3], [10, 3]], walls), [], "two tiles off is room enough");
+  assert.deepEqual(pathNearWalls([[0, 1], [10, 1]], walls), [], "under the path is crossing, not beside it");
+  assert.deepEqual(pathNearWalls([[0, 0], [10, 0], [0, 0]], walls), [[5, 1]], "each wall once");
+  assert.deepEqual(pathNearWalls([[0, 0], [10, 0]], null), []);
+  assert.equal(nearWords([[5, 1]]), "It runs within a tile of a wall, first at 5, 1: ships escorting it will scrape it.");
+  assert.equal(pathWords([[0, 0], [10, 0]], walls), "2 points, 10 tiles long. It runs within a tile of a wall, first at 5, 1: ships escorting it will scrape it.");
+  assert.equal(pathWords([[0, 1], [10, 1]], walls), "2 points, 10 tiles long. It crosses 1 wall tile, first at 5, 1: ships can't fly through.", "crossing is said, not the sides");
+});
+
+test("the path tool: the push time, from the mode's speed in pixels a second", () => {
+  assert.equal(TILE_PX, 16);
+  // 100 tiles = 1600 pixels: 40 s at 40 px/s; three attackers at a quarter each more: 1600 / 60
+  const route = [[0, 0], [100, 0]];
+  const t = pushSecs(route, { speed: 40, bonus: 0.25, most: 3 });
+  assert.equal(t.one, 40);
+  assert.ok(Math.abs(t.full - 1600 / 60) < 1e-9);
+  assert.equal(t.most, 3);
+  assert.equal(pushSecs(route, null), null);
+  assert.equal(pushSecs(route, { speed: 0 }), null);
+  assert.equal(pushSecs([[1, 1]], { speed: 40 }), null, "no length, no time");
+  assert.deepEqual([secsWords(0.2), secsWords(45), secsWords(130), secsWords(180)], ["1 s", "45 s", "2 min 10 s", "3 min"]);
+  assert.equal(pushWords(route, { speed: 40, bonus: 0.25, most: 3 }), "About 40 s to push with one attacker, 27 s with 3.");
+  assert.equal(pushWords(route, { speed: 40, bonus: 0, most: 3 }), "About 40 s to push with one attacker.", "no bonus: one time");
+  assert.equal(pushWords(route, { speed: 40, most: 1 }), "About 40 s to push with one attacker.");
+  assert.equal(pathWords([[0, 0], [300, 0]], null, { pace: { speed: 40, bonus: 0.25, most: 3 } }),
+    "2 points, 300 tiles long. About 2 min to push with one attacker, 1 min 20 s with 3.");
+});
+
+test("a region or rectangle with no open tile, all wall, is told apart", () => {
+  const walls = new Set();
+  for (let y = 10; y <= 11; y++) for (let x = 10; x <= 11; x++) walls.add(y * 1024 + x);
+  const m = { walls, regions: [{ name: "Rock", tiles: new Set([10 * 1024 + 10, 11 * 1024 + 11]) }, { name: "Gate", tiles: new Set([10 * 1024 + 10, 50 * 1024 + 50]) }] };
+  assert.equal(openTiles(m, [10, 10, 11, 11]), 0);
+  assert.equal(openTiles(m, [10, 10, 12, 11]), 1, "counts to one by default");
+  assert.equal(openTiles(m, [0, 0, 3, 3], 5), 5);
+  assert.equal(openTiles(m, "rock"), 0, "by name, any case");
+  assert.equal(openTiles(m, "Gate"), 1);
+  assert.equal(openTiles(m, "Nowhere"), null);
+});
+
+test("staged spawns by checkpoint: when each stage opens, and clicks into a picked stage", () => {
+  assert.deepEqual([0, 1, 2].map((i) => stageOpensAt(i, 2)), [0, 2, 4]);
+  assert.equal(stageWhen(0, 1), "Stage 1, from the start");
+  assert.equal(stageWhen(2, 1), "Stage 3, from checkpoint 2");
+  assert.equal(stageWhen(1, 2), "Stage 2, from checkpoint 2");
+  assert.equal(stageWhen(1, 0), "Stage 2", "the step not known");
+  assert.equal(stagedWords([["A"], ["B"]], 1), "stage 1, from the start: the region A; stage 2, from checkpoint 1: the region B");
+  assert.equal(stagedWords([["A"], ["B"]]), "stage 1: the region A; stage 2: the region B", "as before without a step");
+  // a stage further on: those between keep the last one's spawns
+  assert.equal(stagedAt("A, B", 3), "A, B; A, B; A, B;");
+  assert.equal(stagedAt("A; C", 2), "A; C;");
+  assert.equal(stagedAt("A; C", 1), "A; C", "there already");
+  assert.equal(stagedAt("", 0), "");
+  const s = { type: "staged_regions" };
+  assert.equal(clickText(s, "A; C", 5, 5, { regionAt: () => "B", stage: 0 }), "A, B; C", "into the picked stage");
+  assert.equal(clickText(s, "A, B; C", 5, 5, { regionAt: () => "B", stage: 0 }), "A; C", "and off again");
+  assert.equal(clickText(s, "A; C", 5, 5, { regionAt: () => "B", stage: 9 }), "A; C, B", "a stage not there: the last");
+  assert.equal(clickText(s, "A; C", 5, 5, { regionAt: () => "B" }), "A; C, B");
+  assert.equal(stagedAddRect("A; C", "rect:1,1,2,2", 0), "A, rect:1,1,2,2; C");
+  assert.equal(stagedAddRect("A; C", "rect:1,1,2,2"), "A; C, rect:1,1,2,2");
 });
