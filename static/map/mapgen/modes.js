@@ -2,6 +2,7 @@
 // carves it into a Grid, and says what to check: which routes must stay separate, how long the
 // journey should be, where the battle points are. Mirrored modes draw the left half only; the
 // generator mirrors the grid and the plan. Positions are in cells (one cell = 3 x 3 tiles).
+import { duel } from "./duel.js";
 import { Grid, room, corridor, door, soften, bite, clearance, nearChoke, nearProtect } from "./grid.js";
 
 const GAP = 3; // cells of flying room (9 tiles) kept round cover
@@ -291,6 +292,7 @@ function escort(rand, sz) {
 export const MODES = {
   ctf: { name: "Two-flag CTF", fn: ctf },
   base: { name: "Base (flag room at the top)", fn: base },
+  duel: { name: "Base duel", fn: duel },
   asteroids: { name: "Asteroid field", fn: asteroidField },
   escort: { name: "Escort run", fn: escort },
 };
