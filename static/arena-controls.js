@@ -259,7 +259,7 @@ export async function showControls(sec, name, ctx) {
   if (kinds.has("restart")) {
     const box = sub("restart", "Restart");
     const msg = status();
-    box.append(el("p", "hint", "A restart starts the arena's game over: scores, flags, balls and timers. Players in it re-enter, as if they had just arrived. Its settings, files, features and bots stay."));
+    box.append(el("p", "hint", "A restart starts the arena's game over: scores, flags, balls and timers. Players in it re-enter, as if they had just arrived. Its settings, files, bundles and bots stay."));
     // Whether the arena runs now: list_arenas says (null when the zone didn't).
     const la = await ask("list_arenas", {});
     if (!la) return;

@@ -241,7 +241,7 @@ test("clicks on the map change map-bound fields", () => {
 
 /* ------------------------------------------------------------ in words */
 
-test("what a feature may do, in the Hub's words", () => {
+test("what a bundle may do, in the Hub's words", () => {
   assert.deepEqual(usesLines({ ledger: { earn_per_player_hour: 1500, spend_per_player_hour: 0, items: ["badge"], items_per_player_hour: 1 }, store: "module", scope: ["arena"] }), [
     "Can pay each player up to 1,500 an hour from the zone’s ledger.",
     "Never takes anything from players’ balances.",
@@ -255,7 +255,7 @@ test("what a feature may do, in the Hub's words", () => {
     "In the whole zone, or in the arenas you choose.",
   ]);
   assert.match(packLine({ size: 2048, cosmetic: true }), /2 KB\. It is cosmetic/);
-  assert.match(packLine({ size: 10, cosmetic: false }), /part of how the feature plays/);
+  assert.match(packLine({ size: 10, cosmetic: false }), /part of how the bundle plays/);
   assert.match(packLine(null), /Nothing to download/);
 });
 
@@ -267,7 +267,7 @@ test("version ranges in words", () => {
   assert.equal(rangeWords(""), "any version");
 });
 
-test("why a feature cannot run, in plain words, for every kind of unmet condition", () => {
+test("why a bundle cannot run, in plain words, for every kind of unmet condition", () => {
   assert.equal(unmetWords({ kind: "server_api", need: ">=0.7", have: "0.6.0" }), "Needs a newer zone server (0.7 or later; this zone runs 0.6.0).");
   assert.equal(unmetWords({ kind: "server_api", need: ">=0.4, <1", have: "1.2.0" }), "Needs another version of the zone server (0.4 or later, before 1; this zone runs 1.2.0).");
   assert.equal(unmetWords({ kind: "module_api", need: ">=0.5", have: null }), "Needs newer scripting support on the zone server (0.5 or later).");
@@ -276,7 +276,7 @@ test("why a feature cannot run, in plain words, for every kind of unmet conditio
   assert.equal(unmetWords({ kind: "capability", name: "ledger", need: ">=1", have: null }), "Needs the zone’s money and items system (this zone doesn’t have it).");
   assert.equal(unmetWords({ kind: "capability", name: "ledger", need: ">=2", have: "1" }), "Needs a newer version of the zone’s money and items system (2 or later; this zone has 1).");
   assert.match(unmetWords({ kind: "capability", name: "teams", need: ">=1", have: null }), /the zone part “teams”/);
-  assert.equal(unmetWords({ kind: "feature", name: "example.teams", need: ">=0.1" }), "Needs the feature example.teams added first (0.1 or later).");
+  assert.equal(unmetWords({ kind: "feature", name: "example.teams", need: ">=0.1" }), "Needs the bundle example.teams added first (0.1 or later).");
   assert.match(unmetWords({ kind: "scope", need: "zone" }), /only run in the whole zone/);
   assert.match(unmetWords({ kind: "new_kind", name: "x", need: "y" }), /x y/);
   for (const k of ["server_api", "module_api", "capability", "feature"]) {
@@ -308,7 +308,7 @@ test("a zone's errors: the spec's members, the lines that explain them, and what
   const e = { code: "zone_error", message: "bad", zone_code: "bad_settings", detail: { stage: "checking", rolled_back: false, settings: [{ arena: "duel", key: "Route", problem: "unbound" }, { arena: null, key: "Colour", problem: "unknown" }] } };
   const p = zoneProblem(e);
   assert.equal(p.code, "bad_settings");
-  assert.deepEqual(problemLines(p), ["Route in duel needs a value that fits this arena’s map.", "Colour is not a setting of this feature."]);
+  assert.deepEqual(problemLines(p), ["Route in duel needs a value that fits this arena’s map.", "Colour is not a setting of this bundle."]);
   assert.equal(outcomeWords(e), "Nothing in the zone was changed.");
   assert.match(outcomeWords({ zone_code: "start_failed", detail: { rolled_back: true } }), /undid what it had done: nothing in the zone was changed/);
   assert.match(outcomeWords({ zone_code: "rollback_failed", detail: { rolled_back: false } }), /could not undo/);
@@ -335,7 +335,7 @@ test("a zone's errors: the spec's members, the lines that explain them, and what
   assert.equal(zoneProblem({ code: "zone_offline" }), null, "the site's own errors are not the zone's");
   assert.deepEqual(problemLines(zoneProblem({ zone_code: "x", detail: { omitted: true } })), [], "an omitted detail adds nothing");
   assert.deepEqual(problemLines({ check: { code: "syntax", where: "server/main.lua", message: "does not compile" }, by: ["example.b"], arena: "duel" }),
-    ["server/main.lua: does not compile", "Installed features need it: example.b.", "In the arena duel."]);
+    ["server/main.lua: does not compile", "Installed bundles need it: example.b.", "In the arena duel."]);
   assert.deepEqual(STAGES.map(([k]) => k), ["fetching", "checking", "installing", "starting"]);
 });
 
@@ -432,7 +432,7 @@ async function openTab(fetch, extra = "") {
   return { doc, root, body: root.querySelector("#zone-body") };
 }
 
-test("the Features tab: installed features with each arena's state, and the catalogue with why not", async () => {
+test("the Bundles tab: installed bundles with each arena's state, and the catalogue with why not", async () => {
   const fetch = features();
   const { body } = await openTab(fetch);
   const text = body.textContent;
@@ -442,7 +442,7 @@ test("the Features tab: installed features with each arena's state, and the cata
   assert.match(text, /duel, pub/);
   assert.match(text, /Tag the runner <b>now<\/b>\./);
   assert.match(text, /Can run here/);
-  assert.match(text, /The zone does not have what it needs\./, "features that cannot run are shown, with why");
+  assert.match(text, /The zone does not have what it needs\./, "bundles that cannot run are shown, with why");
   assert.match(text, /Needs the zone’s money and items system \(this zone doesn’t have it\)\./);
   const adds = body.querySelectorAll("button").filter((b) => b.textContent === "Add");
   assert.deepEqual(adds.map((b) => b.disabled), [false, true]);
@@ -453,11 +453,11 @@ test("the Features tab: installed features with each arena's state, and the cata
   assert.ok(fetch.calls.some((c) => c.path === `/api/me/zones/${ZONE.zone_id}/catalogue` && c.method === "GET"));
 });
 
-test("the Features tab: a blocked zone says so and offers no Add", async () => {
+test("the Bundles tab: a blocked zone says so and offers no Add", async () => {
   const fetch = features({ ops: { list_features: { features: [], blocked: true } } });
   const { body } = await openTab(fetch);
   assert.match(body.textContent, /This zone is blocked/);
-  assert.match(body.textContent, /No features installed\./);
+  assert.match(body.textContent, /No bundles installed\./);
   assert.ok(body.querySelectorAll("button").filter((b) => b.textContent === "Add").every((b) => b.disabled));
 });
 
@@ -469,7 +469,7 @@ async function toInstall(fetch) {
   await settle();
   assert.match(body.textContent, /What it may do/);
   assert.match(body.textContent, /Keeps its own saved data in the zone\./);
-  assert.match(body.textContent, /A pack, 992 bytes\. It is part of how the feature plays\./);
+  assert.match(body.textContent, /A pack, 992 bytes\. It is part of how the bundle plays\./);
   await body.button("Next").click();
   await settle();
 
@@ -586,7 +586,7 @@ test("Add: a failed install shows the stage, the zone's message and that nothing
   const rows = body.querySelector(".fx-progress").children;
   assert.deepEqual(rows.map((d) => d.className), ["check check-ok", "check check-ok", "check check-ok", "check check-err"]);
   const text = body.textContent;
-  assert.match(text, /Stopped at “Start the feature”: The zone said: main\.lua:3: <boom>/);
+  assert.match(text, /Stopped at “Start the bundle”: The zone said: main\.lua:3: <boom>/);
   assert.match(text, /In the arena duel\./);
   assert.match(text, /The zone undid what it had done: nothing in the zone was changed\./);
   assert.equal(body.button("Back").disabled, false);
@@ -603,17 +603,17 @@ test("Add: when the zone's check refuses, Install stays off and the problems are
 
 /* ------------------------------------------------------------ opened from a feature's page */
 
-test("&add=<id> (Add to my zone on a feature's page) opens that feature's Add at once", async () => {
+test("&add=<id> (Add to my zone on a bundle's page) opens that bundle's Add at once", async () => {
   const { body } = await openTab(features(), "&add=example.tag-run");
   assert.match(body.textContent, /Add Tag run/);
   assert.match(body.textContent, /What it may do/);
   assert.ok(body.button("Next"), "the Add's first step, the same as from the catalogue's Add button");
 });
 
-test("&add=<id> of a feature that cannot run, or that the catalogue lacks, leaves the catalogue, which says why", async () => {
+test("&add=<id> of a bundle that cannot run, or that the catalogue lacks, leaves the catalogue, which says why", async () => {
   for (const id of ["example.shop", "example.nothing"]) {
     const { body } = await openTab(features(), `&add=${id}`);
-    assert.match(body.textContent, /Add a feature/);
+    assert.match(body.textContent, /Add a bundle/);
     assert.doesNotMatch(body.textContent, /What it may do/);
     assert.match(body.textContent, /The zone does not have what it needs\./);
   }
@@ -625,7 +625,7 @@ test("&add=<id> in a blocked zone opens nothing", async () => {
   assert.doesNotMatch(body.textContent, /What it may do/);
 });
 
-test("&update=<id> opens the Update of an installed feature the catalogue has newer", async () => {
+test("&update=<id> opens the Update of an installed bundle the catalogue has newer", async () => {
   const newer = { ...ENTRY, id: "example.teams", name: "Teams", version: "0.3.0", installed: "0.2.0", settings: [], migrate: {}, changelog: "", versions: {} };
   const { body } = await openTab(features({ catalogue: [newer] }), "&update=example.teams");
   assert.match(body.textContent, /Update Teams <i> to 0\.3\.0/);

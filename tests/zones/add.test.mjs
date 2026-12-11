@@ -16,7 +16,7 @@ const cat = (features = [entry()], over = {}) => ({ ok: true, status: 200, data:
 
 /* ------------------------------------------------------------ each state */
 
-test("a zone that can take it: Add, to the zone's Features tab opened at the feature", () => {
+test("a zone that can take it: Add, to the zone's Bundles tab opened at the bundle", () => {
   const c = zoneChoice(zone(), cat(), ID);
   assert.equal(c.kind, "ready");
   assert.equal(c.text, "Ready. It can run here.");
@@ -40,16 +40,16 @@ test("already installed: its version with Edit, and Update when the catalogue ha
   assert.equal(newer.kind, "installed", "a newer version than the catalogue's is left alone");
 });
 
-test("offline, a server too old for features, a link without the features scope, no player bound", () => {
+test("offline, a server too old for bundles, a link without the bundles scope, no player bound", () => {
   const off = zoneChoice(zone({ online: false }), null, ID);
   assert.equal(off.kind, "offline");
   assert.match(off.text, /^Offline\./);
   const old = zoneChoice(zone({ ops: ["zone_info", "list_arenas"] }), null, ID);
   assert.equal(old.kind, "old");
-  assert.match(old.text, /too old for features/);
+  assert.match(old.text, /too old for bundles/);
   const scope = zoneChoice(zone({ scopes: ["read"] }), null, ID);
   assert.equal(scope.kind, "scope");
-  assert.equal(scope.text, "The zone's operator needs to allow features on its link first.");
+  assert.equal(scope.text, "The zone's operator needs to allow bundles on its link first.");
   const unbound = zoneChoice(zone({ bindings: [] }), null, ID);
   assert.equal(unbound.kind, "unbound");
   assert.equal(unbound.href, "/zones/");
@@ -63,7 +63,7 @@ test("offline, a server too old for features, a link without the features scope,
 test("not allowed, blocked, cannot run (with why), not listed, and the zone's errors", () => {
   const denied = zoneChoice(zone(), cat([entry({ installed: null, runnable: null })], { installed_known: false, blocked: null }), ID);
   assert.equal(denied.kind, "denied");
-  assert.equal(denied.text, "The zone's staff haven't given you the right to add features.");
+  assert.equal(denied.text, "The zone's staff haven't given you the right to add bundles.");
   for (const c of [zoneChoice(zone({ scopes: ["read"] }), null, ID), denied]) assert.doesNotMatch(c.text, /ZoneLink|zonelink_|\[|\(/, "plain words, no operator jargon");
   assert.equal(zoneChoice(zone(), cat([entry()], { blocked: true }), ID).kind, "blocked");
   const cannot = zoneChoice(zone(), cat([entry({ runnable: false, reason: "The zone does not have what it needs.", unmet: [{ kind: "capability", name: "ledger", need: ">=1", have: null }] })]), ID);
@@ -95,7 +95,7 @@ function featurePage({ intro = false } = {}) {
   const box = new El("div", doc);
   box.className = "add-zone";
   Object.assign(box.dataset, { addFeature: ID, name: "Tag run" });
-  if (intro) { const p = new El("p", doc); p.className = "add-zone-intro"; p.textContent = "It comes with the feature Tag run."; box.append(p); }
+  if (intro) { const p = new El("p", doc); p.className = "add-zone-intro"; p.textContent = "It comes with the bundle Tag run."; box.append(p); }
   const nojs = new El("p", doc);
   nojs.className = "add-zone-nojs hint";
   nojs.textContent = "To add it to a zone you run, open the zone on My zones.";
@@ -243,18 +243,18 @@ test("each arena's state: ready, added (Edit), not open, not on the owner list, 
   assert.equal(c(rec("duel"), [], POLICY, entry()).kind, "staff", "no [owner] in the bundle: staff only");
   const full = c(rec("duel"), [{ id: "a" }, { id: "b" }]);
   assert.equal(full.kind, "full");
-  assert.match(full.text, /2 of the 2 features/);
+  assert.match(full.text, /2 of the 2 bundles/);
   for (const k of [c(rec("duel", "requested"), null), full]) assert.equal(k.href, "", "nothing to follow");
 });
 
-test("the whole-zone install hides where the player can't use it and their arenas can take features", () => {
+test("the whole-zone install hides where the player can't use it and their arenas can take bundles", () => {
   assert.equal(showsZoneInstall({ kind: "denied" }, true), false);
   assert.equal(showsZoneInstall({ kind: "old" }, true), false);
-  assert.equal(showsZoneInstall({ kind: "denied" }, false), true, "with no owner features it says why");
+  assert.equal(showsZoneInstall({ kind: "denied" }, false), true, "with no owner bundles it says why");
   assert.equal(showsZoneInstall({ kind: "ready" }, true), true);
 });
 
-test("the picker lists your arenas first, Add opens the arena's editors at the feature, staff see the whole zone", async () => {
+test("the picker lists your arenas first, Add opens the arena's editors at the bundle, staff see the whole zone", async () => {
   const ops = (answers) => [200, (b) => answers(b)];
   const zones = [zone({ zone_id: "wh", ops: OWNER_OPS }), zone({ zone_id: "zstaff", ops: OWNER_OPS })];
   const content = { duel: [], race: [{ id: ID }], full: [{ id: "a" }, { id: "b" }] };

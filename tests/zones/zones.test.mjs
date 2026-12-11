@@ -20,7 +20,7 @@ test("routes: a zone and an arena in the hash, checked against the spec's alphab
   assert.deepEqual(parseRoute(routeHash({ zone: "b_-9", arena: "duel2" })), { zone: "b_-9", arena: "duel2", tab: "", add: "", update: "", manage: "", own: "", edit: "" });
 });
 
-test("routes: a zone's Features tab", () => {
+test("routes: a zone's Bundles tab", () => {
   assert.deepEqual(parseRoute("#zone=z1&tab=features"), { zone: "z1", arena: "", tab: "features", add: "", update: "", manage: "", own: "", edit: "" });
   assert.deepEqual(parseRoute("#zone=z1&tab=other"), { zone: "z1", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" }, "only the known tab");
   assert.deepEqual(parseRoute("#tab=features"), { zone: "", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" }, "a tab needs a zone");
@@ -29,10 +29,10 @@ test("routes: a zone's Features tab", () => {
   assert.equal(routeHash({ zone: "z1", arena: "pub", tab: "features", add: "", update: "", manage: "", own: "", edit: "" }), "#zone=z1&arena=pub");
 });
 
-test("routes: the Features tab opened at a feature's Add or Update, ids as feature.toml has them", () => {
+test("routes: the Bundles tab opened at a bundle's Add or Update, ids as feature.toml has them", () => {
   assert.deepEqual(parseRoute("#zone=z1&tab=features&add=example.tag-run"), { zone: "z1", arena: "", tab: "features", add: "example.tag-run", update: "", manage: "", own: "", edit: "" });
   assert.deepEqual(parseRoute("#zone=z1&tab=features&update=example.teams"), { zone: "z1", arena: "", tab: "features", add: "", update: "example.teams", manage: "", own: "", edit: "" });
-  assert.equal(parseRoute("#zone=z1&add=example.tag-run").add, "", "only on the Features tab");
+  assert.equal(parseRoute("#zone=z1&add=example.tag-run").add, "", "only on the Bundles tab");
   assert.equal(parseRoute("#zone=z1&tab=features&add=../x").add, "", "never a path");
   assert.equal(parseRoute("#zone=z1&tab=features&add=Example.X").add, "", "lower case, as an id is");
   assert.equal(parseRoute("#zone=z1&tab=features&add=a.b&update=a.b").update, "", "one at a time: Add wins");

@@ -205,7 +205,7 @@ async function openFeatures(fetch, hash = `#zone=${ZID}&tab=owned`) {
   await settle();
   const body = root.querySelector("#zone-body");
   if (!hash.includes("arena=")) { await body.link("Edit duel-pit").click(); await settle(); }
-  return { body, part: group(body, "Features") };
+  return { body, part: group(body, "Bundles") };
 }
 
 /* ------------------------------------------------------------ pure parts */
@@ -394,7 +394,7 @@ test("Capture the flag, one step at a time: teams, rules, the map checked, a sum
     settings: { NameA: "Lava", CapturesToWin: "5", BaseA: "North Base", BaseB: "rect:640,780,700,820" },
   }]);
   assert.match(words(part), /Added Capture the flag to duel-pit\./);
-  assert.match(words(part), /Capture the flag 0\.2\.0/, "listed among the arena's features");
+  assert.match(words(part), /Capture the flag 0\.2\.0/, "listed among the arena's bundles");
 });
 
 test("Hold the base: a region named like the base is offered by the map check", async () => {
@@ -482,7 +482,7 @@ test("Escort: the route laid on the map; a leg through a wall is said where, and
   assert.deepEqual(sent(fetch, "install_arena_feature")[0].settings, { Route: "290, 505; 310, 505", AttackerSpawns: "rect:640,780,700,820; North Base" });
 });
 
-test("a feature with no map has no Map step, and installs with every setting at its own value", async () => {
+test("a bundle with no map has no Map step, and installs with every setting at its own value", async () => {
   const fetch = fakeSite();
   const { part } = await openFeatures(fetch);
   await press(part, "Yes");
@@ -505,7 +505,7 @@ test("the way can be changed as you go, and the full form keeps the picked mode"
   await press(part, "on one page");
   assert.match(words(part), /How is a round won\?.*Where on the map\?/s);
   await press(part, "as the full form");
-  const pick = field(part, "Feature");
+  const pick = field(part, "Bundle");
   assert.equal(pick.value, "foundation.hold-base");
   assert.ok(part.button("Add Hold the base to duel-pit"));
   await press(part, "a step at a time");
@@ -584,7 +584,7 @@ test("routes: &mode= with &add= on the Owned arenas tab, with or without an aren
   const v = parseRoute(`#zone=${ZID}&tab=owned&arena=duel-pit&add=foundation.duel&mode=Ab0`);
   assert.equal(v.own, "duel-pit");
   assert.equal(v.edit, "features");
-  assert.equal(parseRoute(`#zone=${ZID}&tab=owned&mode=Ab0`).mode, undefined, "a mode goes with its feature");
+  assert.equal(parseRoute(`#zone=${ZID}&tab=owned&mode=Ab0`).mode, undefined, "a mode goes with its bundle");
   assert.equal(parseRoute(`#zone=${ZID}&tab=owned&add=foundation.duel&mode=../x`).mode, undefined, "never a path");
   assert.equal(parseRoute(`#zone=${ZID}&tab=features&add=foundation.duel&mode=Ab0`).mode, undefined, "the owner's wizard only");
   assert.deepEqual(parseRoute(routeHash(v)), v);
@@ -655,7 +655,7 @@ async function openSaved(fetch, mode = "Ab0", add = "foundation.duel") {
   mount(doc, { fetch, location: loc, window: {}, history: { replaceState: (_, __, h) => { loc.hash = h; } } });
   await settle(120);
   const body = root.querySelector("#zone-body");
-  return { body, loc, part: group(body, "Features") };
+  return { body, loc, part: group(body, "Bundles") };
 }
 
 test("starting from a saved mode: the one open arena opens, every step is filled in, and it installs", async () => {
@@ -686,7 +686,7 @@ test("a saved mode placed on another map: the Map step asks for its places again
   assert.match(words(part), /First player's spawn: Place this on the map, or type it\./, "asked again, as needsPlacing asks");
 });
 
-test("a saved mode for a feature the arena can't take says so, and offers the modes it can", async () => {
+test("a saved mode for a bundle the arena can't take says so, and offers the modes it can", async () => {
   const fetch = fakeSite({ saved: { Ab0: SAVED_DUEL({ name: "Tag", feature: { id: "example.tag", version: "1.0.0" } }) } });
   const { part } = await openSaved(fetch, "Ab0", "example.tag");
   assert.match(words(part), /Tag is a mode for example\.tag, which duel-pit can't take now/);
@@ -706,7 +706,7 @@ test("with several open arenas, the owner picks one, and its Edit starts from th
   assert.match(words(body), /Pick the arena for your saved mode: press Edit on one of your open arenas below\./);
   await body.link("Edit big-pit").click();
   await settle(120);
-  const part = group(body, "Features");
+  const part = group(body, "Bundles");
   assert.match(words(part), /From your Armory: Pit duel/);
   assert.equal(field(part, "Lives").value, "4");
 });
@@ -714,7 +714,7 @@ test("with several open arenas, the owner picks one, and its Edit starts from th
 test("a saved mode where nothing can be added says so, not a broken wizard", async () => {
   const fetch = fakeSite({ catalogue: [DUEL], installed: [entry(DUEL)], saved: { Ab0: SAVED_DUEL() } });
   const { body } = await openSaved(fetch);
-  assert.match(words(body), /Your saved mode can't be added here now: the zone may not list its feature for owners, or the arena may have as many features as it allows\./);
+  assert.match(words(body), /Your saved mode can't be added here now: the zone may not list its bundle for owners, or the arena may have as many bundles as it allows\./);
   assert.equal(fetch.calls.filter((c) => c.key.startsWith("GET /api/me/armory/")).length, 0);
 });
 

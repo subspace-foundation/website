@@ -85,10 +85,10 @@ export function modeProblem(mode, { text = "", limits = LIMITS } = {}) {
   if (typeof mode.made_by !== "string" || !mode.made_by) return "The file doesn't say who made the mode.";
   const f = mode.feature;
   if (!f || typeof f !== "object" || Array.isArray(f) || typeof f.id !== "string" || typeof f.version !== "string" || Object.keys(f).length !== 2) {
-    return "The file doesn't say which feature the mode is for.";
+    return "The file doesn't say which bundle the mode is for.";
   }
-  if (!FEATURE_ID.test(f.id)) return `"${f.id.slice(0, 64)}" is not a feature id.`;
-  if (!VERSION.test(f.version)) return `"${f.version.slice(0, 32)}" is not a feature version (like 1.2.0).`;
+  if (!FEATURE_ID.test(f.id)) return `"${f.id.slice(0, 64)}" is not a bundle id.`;
+  if (!VERSION.test(f.version)) return `"${f.version.slice(0, 32)}" is not a bundle version (like 1.2.0).`;
   const sp = settingsProblem(mode.settings, "settings");
   if (sp) return sp;
   if (mode.placed !== undefined) {

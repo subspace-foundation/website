@@ -271,7 +271,7 @@ export function myComodName(rec, bindings) {
 }
 
 /** What a co-moderator may do, for the owner and in Helping. */
-export const COMOD_NOTE = "A co-moderator may change the arena's settings, its features' settings and its bots, as its owner may. They upload nothing, and can step down at any time.";
+export const COMOD_NOTE = "A co-moderator may change the arena's settings, its bundles' settings and its bots, as its owner may. They upload nothing, and can step down at any time.";
 
 /** The sentence for a refused co-moderator op, with the arena's limit when the zone gave one. */
 export function comodRefusal(r, zoneMessage, max) {
@@ -918,12 +918,12 @@ export async function showArenas(z, body, ctx) {
         li.append(el("span", "ar-feat-name", `${f.name || f.id} ${f.version || ""}`.trim()), el("span", "ar-feat-by", " · added by the zone "));
         const a = el("a", "btn btn-text btn-sm", `Edit ${f.name || f.id}`);
         a.href = hash({ tab: "features", manage: f.id });
-        a.setAttribute("aria-label", `Edit ${f.name || f.id} on the zone's Features tab (staff only)`);
+        a.setAttribute("aria-label", `Edit ${f.name || f.id} on the zone's Bundles tab (staff only)`);
         li.append(a);
         ul.append(li);
       }
       if (!ul.children.length && !featuresOn) continue;
-      if (!ul.children.length) ul.append(el("li", "hint", own === null ? "The zone didn't say what runs here." : "No features yet. Open Edit to add a game mode."));
+      if (!ul.children.length) ul.append(el("li", "hint", own === null ? "The zone didn't say what runs here." : "No bundles yet. Open Edit to add a game mode."));
       box.append(ul);
       featBox.append(box);
     }

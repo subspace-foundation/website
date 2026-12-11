@@ -325,26 +325,26 @@ export function featureRefusal(r, zoneMessage, labels = {}) {
   const err = r && r.data && r.data.error ? r.data.error : {};
   const zcode = r && r.error && r.error.code === "zone_error" ? err.zone_code : "";
   const d = err.detail || {};
-  if (r && r.error && r.error.code === "not_official") return "That feature is not in the Foundation's catalogue, so the site does not send it.";
+  if (r && r.error && r.error.code === "not_official") return "That bundle is not in the Foundation's catalogue, so the site does not send it.";
   switch (zcode) {
-    case "forbidden": return "The zone doesn't let you do this. Its operator lists which features owners may add and change.";
-    case "not_for_owners": return "This feature's publisher has not made it for arena owners, so only the zone's staff can add it.";
-    case "already_installed": return "The arena has this feature already, or the zone runs it everywhere.";
-    case "not_installed": return "The arena does not have this feature. The list has been brought up to date.";
-    case "wrong_version": return "The zone runs another version of this feature. Its staff update it; try again once they have.";
-    case "wrong_state": return "The arena is not open now, so its features can't be changed.";
-    case "in_use": return "Another feature the zone runs needs this one, so it can't be removed.";
+    case "forbidden": return "The zone doesn't let you do this. Its operator lists which bundles owners may add and change.";
+    case "not_for_owners": return "This bundle's publisher has not made it for arena owners, so only the zone's staff can add it.";
+    case "already_installed": return "The arena has this bundle already, or the zone runs it everywhere.";
+    case "not_installed": return "The arena does not have this bundle. The list has been brought up to date.";
+    case "wrong_version": return "The zone runs another version of this bundle. Its staff update it; try again once they have.";
+    case "wrong_state": return "The arena is not open now, so its bundles can't be changed.";
+    case "in_use": return "Another bundle the zone runs needs this one, so it can't be removed.";
     case "blocked": return "The zone is in the middle of putting a failed change right. Try again in a while.";
     case "unmet": {
       // The zone's reasons, in the words staff see (zone-features.js unmetWords).
       const list = Array.isArray(d.unmet) ? d.unmet.filter((u) => u && typeof u === "object") : [];
-      const head = "The zone does not have what this feature needs. Its staff can fix this; tell them:";
-      return list.length ? [head, ...list.map(unmetWords)].join(" ") : "The zone does not have what this feature needs. Its staff can tell you why.";
+      const head = "The zone does not have what this bundle needs. Its staff can fix this; tell them:";
+      return list.length ? [head, ...list.map(unmetWords)].join(" ") : "The zone does not have what this bundle needs. Its staff can tell you why.";
     }
     case "limit_reached":
       if (d.limit === "per_minute") return "That is a lot of changes in a minute. Wait a moment and try again.";
-      if (d.limit === "features") return "The arena has as many features as the zone allows. Remove one first.";
-      if (d.limit === "arenas") return "This feature runs in as many arenas as a zone allows.";
+      if (d.limit === "features") return "The arena has as many bundles as the zone allows. Remove one first.";
+      if (d.limit === "arenas") return "This bundle runs in as many arenas as a zone allows.";
       return "The zone has reached one of its limits for this.";
     case "bad_settings": {
       const list = Array.isArray(d.settings) ? d.settings : [];
@@ -353,7 +353,7 @@ export function featureRefusal(r, zoneMessage, labels = {}) {
         ? `The zone did not take ${names.length === 1 ? "the value" : "the values"} for ${names.join(", ")}. Check ${names.length === 1 ? "it" : "them"} against what it takes.`
         : "The zone did not take those settings.";
     }
-    case "start_failed": case "load_failed": return `The feature did not start, so the zone put the arena back as it was.${err.message ? ` It said: ${err.message}` : ""}`;
+    case "start_failed": case "load_failed": return `The bundle did not start, so the zone put the arena back as it was.${err.message ? ` It said: ${err.message}` : ""}`;
     case "scope_denied": return "This zone does not take arena changes through the site.";
     case "not_found": return "The zone has no such arena.";
     default: return zoneMessage(r);
@@ -367,13 +367,13 @@ export function featureRefusal(r, zoneMessage, labels = {}) {
 export async function showOwnerFeatures(name, box, content, ctx) {
   const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, part, button, status } = ctx;
   const comod = !!ctx.comod;
-  const sec = part("Features");
+  const sec = part("Bundles", "features");
   box.append(sec);
   const listed = ownerList(policy);
   const max = featuresMax(policy);
   sec.append(el("p", "hint", comod
-    ? "The game modes and other features the arena's owner added. You can change the settings their publishers let owners change."
-    : "Game modes and other features for your arena, from those the zone's operator lists for owners. Each one's publisher says which of its settings you can change."));
+    ? "The game modes and other bundles the arena's owner added. You can change the settings their publishers let owners change."
+    : "Game modes and other bundles for your arena, from those the zone's operator lists for owners. Each one's publisher says which of its settings you can change."));
   const loading = el("p", "hint", "Reading the catalogue…");
   sec.append(loading);
   const cat = await api(`/api/me/zones/${encodeURIComponent(zid)}/catalogue`, {}, fetchImpl);
@@ -405,10 +405,10 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   }
 
   function showList() {
-    count.textContent = comod ? "" : `${features.length} of the ${max} features the zone allows in one arena.`;
+    count.textContent = comod ? "" : `${features.length} of the ${max} bundles the zone allows in one arena.`;
     count.hidden = comod;
     ul.replaceChildren();
-    if (!features.length) ul.append(el("li", "hint", comod ? "The arena has no features of its owner's." : "No features in your arena yet."));
+    if (!features.length) ul.append(el("li", "hint", comod ? "The arena has no bundles of its owner's." : "No bundles in your arena yet."));
     for (const f of features) {
       const li = el("li", "of-item");
       const title = el("span", "of-name", `${f.name || f.id} ${f.version || ""}`.trim());
@@ -765,7 +765,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     wrap.append(h);
     if (of.elsewhere.length) wrap.append(el("p", "hint", `Set on the zone, not here: ${of.elsewhere.join(", ")}.`));
     if (!of.fields.length) { editor.replaceChildren(wrap); h.focus?.(); return; }
-    wrap.append(el("p", "hint", "Leave a box at its default to use the feature's own value."));
+    wrap.append(el("p", "hint", "Leave a box at its default to use the bundle's own value."));
     const { form, read } = fieldsForm(of.fields, f.settings, `of-${f.id}`);
     const save = button("Save settings", "btn btn-primary");
     save.type = "submit";
@@ -784,7 +784,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       const settings = settingsArgs(f.settings, typed, of.fields);
       if (!Object.keys(settings).length) { say(msg, "Nothing has changed.", "info"); return; }
       save.disabled = true;
-      say(msg, "Asking the zone… It restarts the feature in the arena with the new settings.", "info");
+      say(msg, "Asking the zone… It restarts the bundle in the arena with the new settings.", "info");
       const r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings });
       save.disabled = false;
       if (!r || left()) return;
@@ -811,16 +811,16 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     addBox.replaceChildren();
     addBox.wizard = null;
     if (comod || !listed.size) {
-      if (!comod && !listed.size) addBox.append(el("p", "hint", "The zone's operator lists no features for owners, so none can be added from here."));
+      if (!comod && !listed.size) addBox.append(el("p", "hint", "The zone's operator lists no bundles for owners, so none can be added from here."));
       return;
     }
     const can = installable(entries, policy, features.map((f) => f.id));
-    const h = el("h5", "h3", "Add a feature");
+    const h = el("h5", "h3", "Add a bundle");
     addBox.append(h);
-    if (features.length >= max) { addBox.append(el("p", "hint", `${name} has as many features as the zone allows: ${max}. Remove one to add another.`)); return; }
+    if (features.length >= max) { addBox.append(el("p", "hint", `${name} has as many bundles as the zone allows: ${max}. Remove one to add another.`)); return; }
     if (!can.length) {
       addBox.append(el("p", "hint", cat && cat.ok
-        ? "Every feature the zone lists for owners is in the arena already, or the catalogue has none of them."
+        ? "Every bundle the zone lists for owners is in the arena already, or the catalogue has none of them."
         : "The catalogue could not be read, so nothing can be added now."));
       return;
     }
@@ -839,7 +839,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   async function installFeature(e, typed, fields, go) {
     const settings = installArgs(typed, fields || []);
     go.disabled = true;
-    say(msg, "Asking the zone… It fetches the feature, checks it and starts it in the arena, which can take a minute.", "info");
+    say(msg, "Asking the zone… It fetches the bundle, checks it and starts it in the arena, which can take a minute.", "info");
     const args = { name, id: e.id, version: e.version };
     if (Object.keys(settings).length) args.settings = settings;
     const r = await ask(zid, "install_arena_feature", args);
@@ -858,7 +858,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       `pre` the id to start on. */
   function fullForm(into, can, pre = "") {
     const pickId = "of-pick";
-    const l = el("label", "", "Feature");
+    const l = el("label", "", "Bundle");
     l.setAttribute("for", pickId);
     const pick = el("select", "select");
     pick.id = pickId;
@@ -884,8 +884,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       reader = null;
       if (of && of.fields.length) {
         formBox.append(el("p", "hint", of.fields.some(needsPlacing)
-          ? "Place what the feature needs on the arena's map; the rest you can set now or later, each starting at the feature's own value."
-          : "You can set these now or later; each starts at the feature's own value."));
+          ? "Place what the bundle needs on the arena's map; the rest you can set now or later, each starting at the bundle's own value."
+          : "You can set these now or later; each starts at the bundle's own value."));
         const { form, read } = fieldsForm(of.fields, {}, `of-add-${e.id}`, { required: true });
         reader = read;
         formBox.append(form);
