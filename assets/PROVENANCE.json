@@ -104,6 +104,20 @@
       "notes": ""
     },
     {
+      "id": "tile-layout-key",
+      "title": "The tile layout key picture",
+      "location": "repository",
+      "scope": "file",
+      "paths": ["docs/tile-layout-key.png"],
+      "category": "new-or-licensed",
+      "creator": { "alias": null, "note": "Made in this repository (#257) from the Tileset tool's Show the key, over the generated (CC0) themes." },
+      "source": "A capture of the Tileset tool's key: every slot named and every band framed (docs/tile-layout.md).",
+      "licence": { "status": "project", "spdx": "MIT", "evidence": "LICENSE (no separate media licence has been chosen)" },
+      "historical_distribution": "none",
+      "current_distribution": "This repository only; not in the built site.",
+      "notes": ""
+    },
+    {
       "id": "fonts",
       "title": "Self-hosted fonts: Archivo, Inter Tight, JetBrains Mono",
       "location": "repository",
