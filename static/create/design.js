@@ -5,7 +5,7 @@
 // anything else is refused with its line, never run. No DOM here.
 
 export const DESIGN_FORMAT = 1;
-export const RUNTIME_VERSION = "1.1.0";
+export const RUNTIME_VERSION = "1.1.1";
 export const DESIGN_PATH = "scripts/designer/design.lua";
 export const RUNTIME_PATH = "scripts/designer/runtime.lua";
 export const MAIN_PATH = "scripts/main.lua";
