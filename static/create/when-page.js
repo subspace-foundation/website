@@ -110,8 +110,7 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
     moment.setAttribute("aria-label", "Moment");
     moment.addEventListener("change", () => {
       const fresh = newRule(moment.value, e.design);
-      e.setRule(i, "when", fresh.when);
-      e.setCond(i, fresh.cond || {});
+      e.setMoment(i, fresh.when, fresh.cond);
     });
     const when = [moment];
     if (kind === "key") {
@@ -144,7 +143,7 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
       conds.push(how, n);
     }
     if (m.conds.includes("mine")) {
-      const who = opt([["", "anyone's"], ["false", "someone else's"], ["true", "mine"]], c.mine === undefined ? "" : String(c.mine));
+      const who = opt([["", "anyone's"], ["false", "not mine"], ["true", "mine"]], c.mine === undefined ? "" : String(c.mine));
       who.setAttribute("aria-label", "Whose kill");
       who.addEventListener("change", () => setCond({ mine: who.value === "" ? undefined : who.value === "true" }));
       conds.push(el("span", { textContent: "kill:" }), who);
@@ -179,7 +178,9 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
 
     const steps = trySteps(r);
     const tryBtn = btn("Try it on the stage", () => fire(steps), { disabled: !steps || !canFire(),
-      title: !steps ? "The stage can't make this moment happen; press the key or wait in the game." : !canFire() ? "Start the live client first." : "" });
+      title: !steps ? "The stage can't make this moment happen; press the key or wait in the game."
+        : !canFire() ? "Start the live client first."
+          : "Your streak on the stage keeps counting from one try to the next; I die starts it again." });
     const title = textIn(r.title, (v) => e.setRule(i, "title", v), { "aria-label": "Rule name", placeholder: ruleTitle({ ...r, title: undefined }), maxLength: 80 });
 
     $("w-rule").replaceChildren(
@@ -294,10 +295,17 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
     const e = ed();
     if (!e) return;
     if (typing) return; // the field's change event redraws once the typing is done
+    // Redrawing replaces the controls: put the keyboard back on the one that had it.
+    const had = document.activeElement;
+    const label = had && $("editor").contains(had) ? had.getAttribute("aria-label") : null;
     const problems = ruleProblems(e.design, { sounds: sounds() });
     renderList(problems);
     renderRule(problems);
     renderCatalogue();
+    if (label && !had.isConnected) {
+      const again = [...document.querySelectorAll("#w-list [aria-label], #w-rule [aria-label]")].find((x) => x.getAttribute("aria-label") === label);
+      again?.focus();
+    }
   }
 
   return { render };

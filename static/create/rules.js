@@ -146,7 +146,8 @@ export function ruleTitle(rule) {
   else if (kind === "chat.arena") s = c.contains ? `Arena message says “${c.contains}”` : "An arena message";
   else if (kind === "streak" && c.streak_at_least) s = `My streak reaches ${c.streak_at_least} or more`;
   else if (kind === "streak" && c.streak_is) s = `My streak reaches ${c.streak_is}`;
-  else if (kind === "kill" && c.mine === false) s = "Someone else's kill";
+  else if (kind === "kill" && c.mine === false) s = "A kill that isn't mine";
+  else if (kind === "kill" && c.mine === true) s = "I make a kill (any kill)";
   else s = momentOf(rule.when).label;
   if (kind !== "streak") {
     if (c.streak_at_least) s += `, streak ${c.streak_at_least}+`;

@@ -378,6 +378,16 @@ export class Editor {
     this.change((d) => { if (d.rules?.[i]) setPath(d.rules[i], path, value); }, { merge: `rule:${i}:${path}` });
   }
 
+  /** Changes a rule's moment and its conditions together, as one undo step. */
+  setMoment(i, when, cond) {
+    this.change((d) => {
+      const r = d.rules?.[i];
+      if (!r) return;
+      r.when = when;
+      if (cond && Object.keys(cond).length) r.cond = clone(cond); else delete r.cond;
+    });
+  }
+
   /** Replaces a rule's conditions (an empty table removes them). */
   setCond(i, cond) {
     const c = Object.fromEntries(Object.entries(cond || {}).filter(([, v]) => v !== undefined && v !== null && v !== ""));
@@ -448,26 +458,36 @@ export class Editor {
         for (const a of r.actions || []) {
           if (a.counter === id) a.counter = to;
           if (typeof a.value === "string") a.value = a.value.replace(token, `{counter.${to}`);
+          for (const [k, v] of Object.entries(a.vars || {})) if (typeof v === "string") a.vars[k] = v.replace(token, `{counter.${to}`);
         }
       }
-      for (const e of d.elements) if (typeof e.text === "string") e.text = e.text.replace(token, `{counter.${to}`);
+      for (const e of d.elements) {
+        if (typeof e.text === "string") e.text = e.text.replace(token, `{counter.${to}`);
+        for (const st of e.states || []) if (st.test?.counter === id) st.test.counter = to;
+      }
     });
     return null;
   }
 
-  /** The rules that use a counter (its end, a condition or an action), numbered from 1. */
+  /**
+   * What uses a counter: rules (its end, a condition or an action) by number from 1, and elements
+   * whose look changes with it (a state's test) by id.
+   */
   counterUses(id) {
-    const out = [];
+    const rules = [];
     this.rules.forEach((r, i) => {
-      if (r.when === `counter.${id}.end` || r.cond?.counter === id || (r.actions || []).some((a) => a.counter === id)) out.push(i + 1);
+      if (r.when === `counter.${id}.end` || r.cond?.counter === id || (r.actions || []).some((a) => a.counter === id)) rules.push(i + 1);
     });
-    return out;
+    const elements = this.design.elements.filter((e) => (e.states || []).some((st) => st.test?.counter === id)).map((e) => e.id);
+    return { rules, elements };
   }
 
   /** Removes a counter, unless a rule uses it: then returns which, and changes nothing. */
   removeCounter(id) {
-    const uses = this.counterUses(id);
-    if (uses.length) return `Rule${uses.length > 1 ? "s" : ""} ${uses.join(", ")} use${uses.length > 1 ? "" : "s"} ${id}: change ${uses.length > 1 ? "them" : "it"} first.`;
+    const { rules, elements } = this.counterUses(id);
+    const users = [...(rules.length ? [`rule${rules.length > 1 ? "s" : ""} ${rules.join(", ")}`] : []),
+      ...(elements.length ? [`the look of ${elements.join(", ")}`] : [])];
+    if (users.length) return `${id} is used by ${users.join(" and ")}: change ${rules.length + elements.length > 1 ? "them" : "it"} first.`;
     this.change((d) => {
       d.counters = (d.counters || []).filter((c) => c.id !== id);
       if (!d.counters.length) delete d.counters;

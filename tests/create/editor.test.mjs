@@ -354,8 +354,8 @@ test("counters: add, set, rename everywhere, and removal refuses while used", ()
   assert.equal(ed.counter("round2").from, 30);
   ed.addRule({ id: "r1", when: "counter.round.end", actions: [{ act: "reset", counter: "round" }, { act: "set", target: "banner", field: "text", value: "{counter.round}!" }] });
   ed.addRule({ id: "r2", when: "every.1", cond: { counter: "round", below: 10 }, actions: [] });
-  assert.deepEqual(ed.counterUses("round"), [1, 2]);
-  assert.match(ed.removeCounter("round"), /Rules 1, 2 use round/);
+  assert.deepEqual(ed.counterUses("round"), { rules: [1, 2], elements: [] });
+  assert.equal(ed.removeCounter("round"), "round is used by rules 1, 2: change them first.");
   assert.equal(ed.renameCounter("round", "Bad"), "A counter's name is a lower-case letter, then up to 31 letters, digits, - or _.");
   assert.match(ed.renameCounter("round", "round2"), /already/);
   assert.equal(ed.renameCounter("round", "clock"), null);
@@ -366,4 +366,26 @@ test("counters: add, set, rename everywhere, and removal refuses while used", ()
   assert.equal(ed.element("banner").text, "{counter.clock:clock} left");
   assert.equal(ed.removeCounter("round2"), null);
   assert.deepEqual(ed.counters.map((c) => c.id), ["clock"]);
+});
+
+test("counters: a rename reaches element states and show values; a state keeps it from removal", () => {
+  const d = whenDesign();
+  d.elements[0].states = [{ test: { counter: "round", below: 10 }, opts: { color: "#ff0000" } }];
+  const ed = new Editor(d);
+  ed.addRule({ id: "r1", when: "load", actions: [{ act: "show", target: "banner", vars: { left: "{counter.round:clock}" } }] });
+  assert.equal(ed.renameCounter("round", "clock"), null);
+  assert.equal(ed.element("banner").states[0].test.counter, "clock");
+  assert.equal(ed.rules[0].actions[0].vars.left, "{counter.clock:clock}");
+  ed.removeRule(0);
+  assert.deepEqual(ed.counterUses("clock"), { rules: [], elements: ["banner"] });
+  assert.equal(ed.removeCounter("clock"), "clock is used by the look of banner: change it first.");
+});
+
+test("rules: changing the moment is one undo step", () => {
+  const ed = new Editor(whenDesign());
+  ed.addRule({ id: "r1", when: "streak", cond: { streak_at_least: 2 }, actions: [] });
+  ed.setMoment(0, "chat.arena", { contains: "" });
+  assert.deepEqual(ed.rules[0], { id: "r1", when: "chat.arena", cond: { contains: "" }, actions: [] });
+  ed.undo();
+  assert.deepEqual(ed.rules[0], { id: "r1", when: "streak", cond: { streak_at_least: 2 }, actions: [] });
 });

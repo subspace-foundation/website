@@ -116,6 +116,14 @@ class DesignerRuntime(unittest.TestCase):
         self.assertRegex(text, r"plays sounds/streak\.wav")
         self.assertIn('"Round over"', hud[-1])  # the arena message's rule
 
+    def test_bursts_waiting_for_an_element_are_bounded(self):
+        text = self.run_pack("waiting", "--duration", "2.4")
+        times = [float(t) for t in re.findall(r"\[\s*([\d.]+)s\] bursts 4 ", text)]
+        self.assertTrue(times, text)
+        self.assertGreaterEqual(min(times), 1.5, text)  # nothing before the element is drawn
+        for i, t in enumerate(times):  # never 9 inside one second, the backlog included
+            self.assertLessEqual(sum(1 for u in times[i:] if u - t < 0.95), 8, times)
+
     def test_a_big_design_stays_inside_the_limits(self):
         text = self.run_pack("budget", "--duration", "1")
         hud = self.lines(text, "on_draw_hud")[0]

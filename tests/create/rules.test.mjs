@@ -39,7 +39,7 @@ test("the catalogue's tokens are ones the runtime fills", () => {
 test("rule titles say what the rule waits for", () => {
   assert.equal(ruleTitle({ when: "streak", cond: { streak_at_least: 2 } }), "My streak reaches 2 or more");
   assert.equal(ruleTitle({ when: "kill.mine" }), "I make a kill");
-  assert.equal(ruleTitle({ when: "kill", cond: { mine: false } }), "Someone else's kill");
+  assert.equal(ruleTitle({ when: "kill", cond: { mine: false } }), "A kill that isn't mine");
   assert.equal(ruleTitle({ when: "chat.arena", cond: { contains: "round over" } }), "Arena message says “round over”");
   assert.equal(ruleTitle({ when: "key.F9" }), "Key F9 pressed");
   assert.equal(ruleTitle({ when: "every.1", cond: { counter: "round", below: 10 } }), "Every 1 s, round below 10");

@@ -112,6 +112,15 @@ const PACKS = {
   at(0.8, function() design.on_chat({ kind = 'arena', from = 'Zone', text = 'Round over: team 1 wins' }) end)`),
     sounds: ["sounds/streak.wav"],
   },
+  // Bursts at an element that isn't drawn wait for it, but only a second's worth and 8 at most,
+  // and never past the client's 8 bursts a second when it's drawn.
+  waiting: {
+    design: design({
+      elements: [{ id: "late", kind: "text", layer: "hud", anchor: "center", x: 0, y: 0, text: "late", visible: "shown" }],
+      rules: [{ id: "spam", when: "every.0.05", actions: [{ act: "burst", spec: { count: 4, at: "element:late" } }] }],
+    }),
+    main: authorMain(`  at(1.5, function() design.show('late') end)`),
+  },
   // A big design stays inside the client's per-hook limits.
   budget: {
     design: design({

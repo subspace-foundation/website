@@ -23,7 +23,7 @@
 -- keyed shapes a hook, so a design never stops the pack with a limit error.
 --
 -- 1.1.1: a burst at an element that isn't drawn yet (one the same rule just showed) waits for
--- the element's first draw, instead of being skipped.
+-- the element's first draw, up to a second and 8 bursts, instead of being skipped.
 
 local M = { version = '1.1.1' }
 
@@ -89,7 +89,7 @@ function M.load(name)
   local over = {}       -- id -> overrides from design.set
   local counters = {}   -- id -> { value, running, acc }
   local boxes = {}      -- id -> { x, y } centre last drawn on the HUD, for bursts at an element
-  local waiting = {}    -- id -> { spec, ... } bursts at an element not drawn yet, sent when it is
+  local waiting = {}    -- id -> { { spec, at }, ... } bursts at an element not drawn yet (8 at most, 1 s old at most)
   local handlers = {}   -- moment -> { fn, ... } from design.on
   local rate = { burst = {}, sound = {}, music = {} }
 
@@ -185,6 +185,7 @@ function M.load(name)
   end
 
   local function hide(id)
+    waiting[id] = nil
     local s = shown[id]
     if s and not s.hiding then s.hiding = now end
   end
@@ -231,10 +232,13 @@ function M.load(name)
       local layer, x, y = placeOf(at, ev)
       spec.at = nil
       local el = type(at) == 'string' and string.sub(at, 1, 8) == 'element:' and string.sub(at, 9)
-      if not layer and el and byId[el] and allow('burst', 8) then
-        -- An element the same rule has just shown has no place until it's drawn: burst then.
-        waiting[el] = waiting[el] or {}
-        table.insert(waiting[el], spec)
+      if not layer and el and byId[el] then
+        -- An element the same rule has just shown has no place until it's drawn: burst then, if
+        -- that's within a second. The rate is counted when it's sent.
+        local q = waiting[el] or {}
+        waiting[el] = q
+        if #q >= 8 then table.remove(q, 1) end
+        table.insert(q, { spec = spec, at = now })
       elseif layer and allow('burst', 8) then
         spec.layer, spec.x, spec.y = spec.layer or layer, x, y
         oss.burst(spec)
@@ -424,12 +428,15 @@ function M.load(name)
       end
       calls = calls + 1
       local queued = waiting[e.id]
-      if queued and boxes[e.id] and oss.burst then
+      if queued and boxes[e.id] then
         waiting[e.id] = nil
         local b = boxes[e.id]
-        for _, sp in ipairs(queued) do
-          sp.layer, sp.x, sp.y = sp.layer or b.layer, b.x, b.y
-          oss.burst(sp)
+        for _, w in ipairs(queued) do
+          if now - w.at <= 1 and oss.burst and allow('burst', 8) then
+            local sp = w.spec
+            sp.layer, sp.x, sp.y = sp.layer or b.layer, b.x, b.y
+            oss.burst(sp)
+          end
         end
       end
     end
@@ -484,7 +491,10 @@ function M.load(name)
     stats.kills, stats.deaths, stats.streak = 0, 0, 0
     fire('arena_enter', { name = name })
   end
-  function D.on_arena_leave() fire('arena_leave', {}) end
+  function D.on_arena_leave()
+    waiting = {}
+    fire('arena_leave', {})
+  end
   function D.on_tick(dt) tick(dt) end
   function D.on_kill(ev)
     fire('kill', { killer = ev.killer, killed = ev.killed, bounty = ev.bounty, flags = ev.flags })
