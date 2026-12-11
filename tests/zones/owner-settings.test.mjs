@@ -1,12 +1,15 @@
-// The arena's Settings editor (static/owner-settings.js, website#121): panels from the operator's
-// groups and the settings' names, labels and help (zone-link 0.14.0), bool and choice types, and
-// the preview (set_arena_settings with dry_run) before Apply, against a stub zone.
+// The arena's All settings editor (static/owner-settings.js, website#121, website#250): panels from
+// the operator's groups, else families by [Section]; the settings' names, labels and help
+// (zone-link 0.14.0); bool, choice and int types; search, group chips and Only changed; reset to
+// the default; one bar collecting every edit; and the preview (set_arena_settings with dry_run) in
+// a dialog before one Apply, against a stub zone.
 // Run: node --test tests/zones/
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "./dom.mjs";
 import {
   typeWords, valueProblem, panelOf, panels, missingNote, previewLines, localPreview, settingsEditor, nameOf,
+  familyOf, matches, slides, byOperator,
 } from "../../static/owner-settings.js";
 
 const settle = async (n = 20) => { for (let i = 0; i < n; i++) await tick(); };
@@ -82,7 +85,7 @@ test("panels: the operator's group first, else by section and key; named panels 
   const p = panels(s);
   assert.deepEqual(p.panels.map((x) => x.name), ["Teams", "Scoring", "Time", "Ships", "Rules", "Other"]);
   assert.deepEqual(p.missing, []);
-  const only = panels([s[0], s[6]]);
+  const only = panels([{ ...s[0], group: "Teams" }, s[6]]);
   assert.deepEqual(only.missing, ["Scoring", "Time"]);
   assert.match(missingNote(only.missing), /^Scoring and Time: this zone doesn't let owners change any of these settings/);
   assert.equal(nameOf(s[2]), "Game length");
@@ -96,17 +99,19 @@ test("the editor: panels as fieldsets, labels and help shown, bool and choice as
   assert.match(sec.textContent, /Game length/);
   assert.match(sec.textContent, /In hundredths of a second; 0 for no time limit\./);
   assert.match(sec.textContent, /Misc:TimedGame/, "the key is still shown beside a label");
-  assert.equal(box("Flag:FlagDropOnDeath").tagName, "SELECT");
-  assert.deepEqual(box("Flag:FlagDropOnDeath").children.map((o) => [o.value, o._text]), [["", "Default"], ["1", "On"], ["0", "Off"]]);
+  const sw = box("Flag:FlagDropOnDeath");
+  assert.equal(sw.tagName, "BUTTON");
+  assert.equal(sw.getAttribute("role"), "switch");
+  assert.equal(sw.dataset.state, "default", "untouched: the arena's default");
   assert.deepEqual(box("Soccer:Mode").children.map((o) => o.value), ["", "0", "1", "2", "3"]);
   assert.equal(box("Soccer:Mode").value, "1");
   assert.equal(box("Team:MaxPerTeam").tagName, "INPUT");
   assert.doesNotMatch(sec.textContent, /hidden/, "no note when every named panel has settings");
 });
 
-test("Teams, Scoring and Time are hidden with a note when the zone lists none of theirs", () => {
-  const { sec } = open([{ section: "Misc", key: "GreetMessage", type: { type: "text", max: 40 }, value: null }]);
-  assert.deepEqual(sec.all().filter((e) => e.className === "os-legend").map((e) => e._text), ["Other"]);
+test("with the operator's groups, Teams, Scoring and Time are hidden with a note when the zone lists none of theirs", () => {
+  const { sec } = open([{ section: "Misc", key: "GreetMessage", type: { type: "text", max: 40 }, value: null, group: "Messages" }]);
+  assert.deepEqual(sec.all().filter((e) => e.className === "os-legend").map((e) => e._text), ["Messages"]);
   assert.match(sec.textContent, /Teams, Scoring and Time: this zone doesn't let owners change any of these settings, so those panels are hidden\./);
   assert.match(sec.textContent, /Ships: this zone doesn't let owners change ship settings, so the ship wizard is off\./);
 });
@@ -181,4 +186,179 @@ test("preview lines from a dry run's answer, and the site's own diff", () => {
   const lines = previewLines(s, { changes: [{ section: "flag", key: "flagdropondeath", from: "0", to: "1" }], refused: [{ section: "Soccer", key: "Mode", code: "bad_value" }] });
   assert.deepEqual(lines.map((l) => l.text), ["Drop flags on death: Off → On", "Soccer:Mode: the zone won't take that value"]);
   assert.deepEqual(localPreview(s, [{ section: "Team", key: "MaxPerTeam", value: null }]).changes, [{ section: "Team", key: "MaxPerTeam", from: "8", to: null }]);
+});
+
+/* ------------------------------------------------------------ the grid (website#250) */
+
+/** A zone with no operator groups: the families by [Section]. */
+const PLAIN = () => [
+  { section: "Warbird", key: "InitialSpeed", type: { type: "int", min: 0, max: 5000 }, value: "2000" },
+  { section: "Javelin", key: "InitialSpeed", type: { type: "int", min: 0, max: 5000 }, value: null },
+  { section: "Bomb", key: "BombDamageLevel", type: { type: "int", min: 0, max: 2000 }, value: null },
+  { section: "Bullet", key: "BulletDamageLevel", type: { type: "int", min: 0, max: 400 }, value: "200" },
+  { section: "Prize", key: "PrizeDelay", type: { type: "int", min: 0, max: 100000 }, value: null },
+  { section: "Team", key: "MaxPerTeam", type: { type: "int", min: 1, max: 16 }, value: "8" },
+  { section: "Flag", key: "CarryFlags", type: { type: "choice", options: ["0", "1", "2"] }, value: null },
+  { section: "Soccer", key: "BallBounce", type: { type: "bool" }, value: null },
+  { section: "Misc", key: "GreetMessage", type: { type: "text", max: 40 }, value: "Hi." },
+  { section: "Chat", key: "MessageReliable", type: { type: "bool" }, value: "1" },
+  { section: "Net", key: "AntiwarpSendPercent", type: { type: "int", min: 0, max: 100 }, value: null },
+  { section: "Spawn", key: "Team0-Radius", type: { type: "int", min: 0, max: 500 }, value: null },
+  { section: "Custom", key: "Thing", type: { type: "text", max: 8 }, value: null },
+];
+
+/** The set_arena_settings calls (the Spawns panel also reads the map with get_map). */
+const writesOf = (z) => z.calls.filter((c) => c.op === "set_arena_settings");
+const legends = (sec) => sec.all().filter((e) => e.className === "os-legend").map((e) => e._text);
+const shownRows = (sec) => sec.all().filter((e) => e.dataset.row && !e.hidden && !e.parent.parent.hidden).map((e) => e.dataset.row);
+const chip = (sec, group) => sec.all().find((e) => e.className === "os-chip" && e.dataset.group === group);
+
+test("grouping: the operator's groups when given, else families by [Section], each a chip with its count", () => {
+  const p = PLAIN();
+  assert.equal(byOperator(p), false);
+  assert.deepEqual(p.map(familyOf), ["Ships", "Ships", "Weapons", "Weapons", "Prizes", "Game rules", "Flags and balls", "Flags and balls", "Chat", "Chat", "Network", "Spawns", "Other"]);
+  assert.deepEqual(panels(p).panels.map((x) => x.name), ["Ships", "Weapons", "Prizes", "Game rules", "Spawns", "Flags and balls", "Chat", "Network", "Other"]);
+  assert.deepEqual(panels(p).missing, [], "no named-panel notes without the operator's groups");
+  assert.equal(byOperator(SETTINGS()), true);
+  const { sec } = open(p);
+  assert.deepEqual(legends(sec), ["Ships", "Weapons", "Prizes", "Game rules", "Spawns", "Flags and balls", "Chat", "Network", "Other"]);
+  const chips = sec.all().filter((e) => e.className === "os-chip").map((c) => c.textContent);
+  assert.deepEqual(chips, ["All13", "Ships2", "Weapons2", "Prizes1", "Game rules1", "Spawns1", "Flags and balls2", "Chat2", "Network1", "Other1"]);
+  assert.equal(chip(sec, "").getAttribute("aria-pressed"), "true");
+  // the operator's groups: PANELS first, then their own, then Other
+  const { sec: op } = open(SETTINGS());
+  assert.deepEqual(op.all().filter((e) => e.className === "os-chip").map((c) => c.dataset.group), ["", "teams", "scoring", "time", "ships", "rules", "other"]);
+});
+
+test("a chip narrows to its group; search looks through every group, by label, Section:Key and help", async () => {
+  const { sec } = open(PLAIN());
+  await chip(sec, "weapons").click();
+  assert.equal(chip(sec, "weapons").getAttribute("aria-pressed"), "true");
+  assert.deepEqual(shownRows(sec), ["Bomb:BombDamageLevel", "Bullet:BulletDamageLevel"]);
+  const q = sec.querySelector(".os-search");
+  await q.type_("warbird speed");
+  assert.deepEqual(shownRows(sec), ["Warbird:InitialSpeed"], "found outside the chosen chip");
+  assert.match(sec.querySelector(".os-found").textContent, /1 setting shown\./);
+  await q.type_("Team:MaxPerTeam");
+  assert.deepEqual(shownRows(sec), ["Team:MaxPerTeam"]);
+  await q.type_("zzz");
+  assert.deepEqual(shownRows(sec), []);
+  assert.match(sec.querySelector(".os-found").textContent, /No setting matches\./);
+  await q.type_("");
+  assert.deepEqual(shownRows(sec), ["Bomb:BombDamageLevel", "Bullet:BulletDamageLevel"], "back to the chip");
+  // labels and help count too
+  const t = { section: "Misc", key: "TimedGame", label: "Game length", help: "In hundredths of a second." };
+  assert.ok(matches(t, "game length"));
+  assert.ok(matches(t, "hundredths"));
+  assert.ok(matches(t, "misc timedgame"));
+  assert.ok(!matches(t, "warbird"));
+});
+
+test("Only changed keeps the settings with a value of their own, and those being edited", async () => {
+  const { sec, box } = open(PLAIN());
+  const only = sec.querySelector(".os-only").children[0];
+  only.checked = true;
+  await only.fire("change");
+  assert.deepEqual(shownRows(sec), ["Warbird:InitialSpeed", "Bullet:BulletDamageLevel", "Team:MaxPerTeam", "Misc:GreetMessage", "Chat:MessageReliable"]);
+  await box("Custom:Thing").type_("x");
+  assert.ok(shownRows(sec).includes("Custom:Thing"));
+});
+
+test("rows: a slider for a small range, a switch for bool, a dot for a value of its own, and ↺ back to the default", async () => {
+  assert.equal(slides({ type: "int", min: 0, max: 1000 }), true);
+  assert.equal(slides({ type: "int", min: 0, max: 5000 }), false);
+  const settings = PLAIN();
+  const { sec, z, box } = open(settings);
+  const slider = sec.all().find((e) => e.dataset.slider === "Team:MaxPerTeam");
+  assert.ok(slider, "1 to 16 gets a slider");
+  assert.equal(sec.all().find((e) => e.dataset.slider === "Warbird:InitialSpeed"), undefined, "0 to 5000 doesn't");
+  slider.value = "12";
+  await slider.fire("input");
+  assert.equal(box("Team:MaxPerTeam").value, "12", "the slider fills the box");
+  await box("Team:MaxPerTeam").type_("4");
+  assert.equal(slider.value, "4", "and the box moves the slider");
+  // the switch: Default until touched, then On and Off
+  const sw = box("Soccer:BallBounce");
+  assert.equal(sw.value, "");
+  await sw.click();
+  assert.equal(sw.value, "1");
+  assert.equal(sw.getAttribute("aria-checked"), "true");
+  await sw.click();
+  assert.equal(sw.value, "0");
+  // the dot and ↺
+  const row = (id) => sec.all().find((e) => e.dataset.row === id);
+  assert.equal(row("Warbird:InitialSpeed").dataset.own, "1");
+  assert.equal(row("Javelin:InitialSpeed").dataset.own, "");
+  const reset = row("Warbird:InitialSpeed").querySelector(".os-reset");
+  assert.equal(row("Javelin:InitialSpeed").querySelector(".os-reset").disabled, true, "nothing to reset");
+  await reset.click();
+  assert.equal(box("Warbird:InitialSpeed").value, "");
+  assert.equal(row("Warbird:InitialSpeed").dataset.own, "");
+  assert.equal(row("Warbird:InitialSpeed").dataset.edited, "1");
+  await sec.querySelector("form").fire("submit");
+  await settle();
+  assert.deepEqual(writesOf(z)[0].args.changes.find((c) => c.key === "InitialSpeed"), { section: "Warbird", key: "InitialSpeed", value: null }, "reset is the empty value");
+  // the (i): help, Section:Key, range and default, opened by a tap
+  const info = row("Team:MaxPerTeam").querySelector(".os-info");
+  assert.match(row("Team:MaxPerTeam").querySelector(".os-tip").textContent, /Team:MaxPerTeam.*A whole number from 1 to 16\..*Default/);
+  await info.click();
+  assert.equal(info.getAttribute("aria-expanded"), "true");
+});
+
+test("edits collect in one bar; Discard puts them back; several changes go in one set_arena_settings", async () => {
+  const settings = PLAIN();
+  const { sec, z, box } = open(settings);
+  const bar = sec.querySelector(".os-bar");
+  assert.equal(bar.hidden, true, "no bar without a change");
+  await box("Warbird:InitialSpeed").type_("2500");
+  await box("Bomb:BombDamageLevel").type_("900");
+  await box("Soccer:BallBounce").click();
+  await sec.querySelector(".os-select").fire("change"); // unchanged: still counts 3
+  assert.equal(bar.hidden, false);
+  assert.equal(sec.querySelector(".os-bar-count").textContent, "3 changes");
+  await sec.button("Discard").click();
+  assert.equal(bar.hidden, true);
+  assert.equal(box("Warbird:InitialSpeed").value, "2000");
+  assert.equal(box("Soccer:BallBounce").value, "");
+  assert.equal(writesOf(z).length, 0, "nothing sent");
+
+  await box("Warbird:InitialSpeed").type_("2500");
+  await box("Bomb:BombDamageLevel").type_("900");
+  await box("Misc:GreetMessage").type_("Welcome!");
+  await sec.querySelector("form").fire("submit"); // the bar's Review and apply
+  await settle();
+  const dialog = sec.querySelector(".os-preview");
+  assert.equal(dialog.tagName, "DIALOG");
+  assert.equal(dialog.hidden, false);
+  assert.match(dialog.textContent, /Warbird:InitialSpeed: 2000 → 2500/);
+  assert.match(dialog.textContent, /Misc:GreetMessage: Hi\. → Welcome!/);
+  await sec.button("Apply 3 changes").click();
+  await settle();
+  const writes = writesOf(z).filter((c) => !c.args.dry_run);
+  assert.equal(writes.length, 1, "one write for every change");
+  assert.deepEqual(writes[0].args.changes.map((c) => c.key), ["InitialSpeed", "BombDamageLevel", "GreetMessage"]);
+  assert.equal(writesOf(z).length, 2, "one dry run, one write");
+  assert.equal(dialog.hidden, true);
+  assert.equal(bar.hidden, true, "applied: nothing left to apply");
+  assert.match(sec.textContent, /Saved 3 settings\./);
+  assert.equal(settings[0].value, "2500");
+});
+
+test("a refused Apply is said in the dialog and keeps the edits", async () => {
+  const settings = PLAIN();
+  const k = kit();
+  let n = 0;
+  const ask = async (op, args) => { if (op === "set_arena_settings") n++; await tick(); return args.dry_run ? { ok: true, data: { ok: { changes: args.changes.map((c) => ({ ...c, from: null, to: c.value })), refused: [] } } } : { ok: false, status: 409, data: { error: { code: "zone_error", zone_code: "limit_reached" } } }; };
+  const sec = k.el("div");
+  settingsEditor(sec, settings, { ...k, name: "duel-pit", op: "set_arena_settings", ask });
+  const box = sec.all().find((e) => e.dataset.setting === "Team:MaxPerTeam");
+  await box.type_("10");
+  await sec.querySelector("form").fire("submit");
+  await settle();
+  await sec.button("Apply 1 change").click();
+  await settle();
+  assert.equal(n, 2);
+  assert.match(sec.querySelector(".os-preview").textContent, /refused: limit_reached/);
+  assert.equal(box.value, "10");
+  assert.equal(settings[5].value, "8");
 });
