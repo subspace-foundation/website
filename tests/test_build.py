@@ -636,12 +636,15 @@ class Build(unittest.TestCase):
         self.assertIn('class="sound-key hc-sound" aria-pressed="false"', shows[0])
         self.assertEqual(step.count("sound-key"), 1, "only Voice Menu has the sound key")
         self.assertIn('data-demo="killstreak"', shows[1])
-        # website#200: the notes say what is new next to Continuum, and only what is true
-        self.assertIn("Continuum gives a zone no way to add a menu like this", shows[0])
-        self.assertIn("the zone checks every request, so nobody can flood the team", shows[0])
+        # website#200: capability headlines; the preview is only the example shown
+        self.assertIn("Zones add new screens, menus and sounds", shows[0])
+        self.assertIn("Packs can draw on screen, play sounds and react to the game", shows[0])
+        self.assertIn("they can&#x27;t carry a sound or add a menu", shows[0])
+        self.assertNotIn("Talk to your team in one key", step)
         self.assertNotIn("Nothing to download", step)
-        self.assertIn("their level files bring maps and pictures, not new behaviour", shows[1])
-        self.assertIn("a version you already have isn&#x27;t downloaded again", shows[1])
+        self.assertIn("One pack, in every zone that offers it", shows[1])
+        self.assertIn("It downloads once and stays", shows[1])
+        self.assertIn("runs its scripts in a sandbox", shows[1])
         # what it's built on: after the creator suite, before the door, with no claim it can't back
         self.assertLess(home.index('id="home-create"'), home.index('id="home-built"'))
         self.assertLess(home.index('id="home-built"'), home.index('id="home-door"'))

@@ -1785,15 +1785,14 @@ def demo_attrs(p: Pack) -> str:
 # follows it. The notes between them tell what packs are and why they matter. The voice menu, then the
 # kill streak, as #137 had them; then Name Effects with its different effects (website#176).
 HOME_SHOWCASE = [
-    ("foundation.voice-menu", "Talk to your team in one key",
-     "Press a key and pick a line: your whole team hears it, in the zone's own voices. Continuum gives a zone no "
-     "way to add a menu like this. Here the zone's pack brings the menu and the voices, and the zone checks every "
-     "request, so nobody can flood the team."),
-    ("example.kill-streak", "Make a moment of every streak",
-     "Chain kills without dying and a banner pops up with a rising tone. Packs can draw on screen, play sounds and "
-     "react to the game, which Continuum zones can't: their level files bring maps and pictures, not new "
-     "behaviour. The same pack works in every zone that offers it, a zone can set a pack up its own way, and your "
-     "client keeps it, so a version you already have isn't downloaded again."),
+    ("foundation.voice-menu", "Zones add new screens, menus and sounds",
+     "Packs can draw on screen, play sounds and react to the game. A Continuum zone's level files bring maps and "
+     "pictures, but they can't carry a sound or add a menu. Here a zone adds whatever its game needs, like the "
+     "voice menu shown: press a key, pick a line, and your team hears it in the zone's own voices."),
+    ("example.kill-streak", "One pack, in every zone that offers it",
+     "The same pack works in any zone that offers it, and each zone can set it up its own way. It downloads once "
+     "and stays: your client checks it against its hash, keeps it, and runs its scripts in a sandbox, so a version "
+     "you already have isn't fetched again. Shown here, a kill streak banner."),
     ("foundation.name-fx", "Make a name stand out",
      "Flames, frost, lightning, smoke, sparkles or stars in orbit, worn on a player's name for the whole arena "
      "to see. The zone decides who wears which: everyone, its staff, a squad, or players who earned one."),
