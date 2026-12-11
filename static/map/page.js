@@ -17,6 +17,7 @@ import { mapName } from "./names.js";
 import { upload, uploadWords, SITE_MAX } from "../uploads.js";
 import { Elvl } from "./elvl.js";
 import * as Labels from "./labels.js";
+import { Mapgen } from "./mapgen/index.js";
 import { myArenas, sendSpawns, sendWords } from "./arena-send.js";
 import { messageFor } from "../account.js";
 import { armory, armoryMessage } from "../armory-api.js";
@@ -128,13 +129,13 @@ function takeHandoff() {
 }
 
 // ---- replace the whole map (a file, empty, random) as one undoable change -----------------------
-async function replaceMap(next, nextPrefix, nextTileset, note) {
+async function replaceMap(next, nextPrefix, nextTileset, note, madeLabels) {
   if (!await ask("Replace the map you're editing? Undo brings its tiles back.", { title: "Replace the map?", ok: "Replace" })) return false;
   const change = [];
   for (let i = 0; i < N * N; i++) if (grid[i] !== next[i]) change.push([i, grid[i], next[i]]);
   for (const [i, , t] of change) grid[i] = t;
-  if (nextPrefix !== undefined) {
-    const nextLabels = readLabels(nextPrefix);
+  if (nextPrefix !== undefined || madeLabels) {
+    const nextLabels = madeLabels || readLabels(nextPrefix);
     if (labels.length || nextLabels.length) change.labels = [labels, nextLabels];
     labels = nextLabels; labelSel = -1;
   }
@@ -165,23 +166,57 @@ $("newmap").addEventListener("click", async () => {
   if (await replaceMap(new Uint8Array(N * N), null, null, "Started an empty map.")) { name = "map"; showName(); markSaved(); }
 });
 
-// ---- random maps (lvlgen.js) ---------------------------------------------------------------------
-for (const [id, label] of Object.entries(LvlGen.GEN_LAYOUTS)) $("genlayout").append(new Option(label, id));
-$("genlayout").addEventListener("change", () => {
-  const teams = $("genlayout").value === "teams";
-  $("gensym").disabled = teams; // left vs right, always
-  $("genflags").disabled = teams; // always has flag rooms
-  if (teams) $("genflags").checked = true;
-});
+// ---- random maps: by game mode (mapgen/), or shapes (lvlgen.js) -----------------------------------
+// The game modes place spawns, bases, flags and routes as labels, and check the map; the shapes are terrain.
+const SHAPES = ["caves", "base", "rings", "spokes", "maze"];
+{
+  const modes = document.createElement("optgroup"), shapes = document.createElement("optgroup");
+  modes.label = "Game modes"; shapes.label = "Shapes";
+  for (const [id, label] of Object.entries(Mapgen.MODES)) modes.append(new Option(label, `mode:${id}`));
+  for (const id of SHAPES) shapes.append(new Option(LvlGen.GEN_LAYOUTS[id], id));
+  $("genlayout").append(modes, shapes);
+}
+const genMode = () => ($("genlayout").value.startsWith("mode:") ? $("genlayout").value.slice(5) : null);
+function genControls() {
+  const mode = genMode();
+  // a mode is mirrored as its game needs, sets its own amount of rock and places its own flags
+  $("gensym").hidden = !!mode;
+  $("gendensity").closest(".row").hidden = !!mode;
+  $("genflags").closest(".row").hidden = !!mode;
+  $("gendoorsrow").hidden = mode !== "base";
+}
+$("genlayout").addEventListener("change", genControls);
+genControls();
+/** The checks a generated map passed, listed under Randomize. */
+function showChecks(checks) {
+  $("genchecks").replaceChildren(...checks.map((c) => {
+    const li = document.createElement("li"), mark = document.createElement("span");
+    mark.className = c.ok ? "ok" : "bad"; mark.textContent = c.ok ? "✓" : "✗";
+    li.append(mark, ` ${c.name}: ${c.value}`);
+    return li;
+  }));
+}
 $("randomize").addEventListener("click", async () => {
-  const seed = (Math.random() * 2 ** 32) >>> 0;
+  const seed = (Math.random() * 2 ** 32) >>> 0, mode = genMode(), tile = cur > 0 && cur <= 161 ? cur : 1;
+  const thickness = Number($("genthick").value), size = $("gensize").value;
+  if (mode) {
+    const g = Mapgen.generate(seed, { mode, size, thickness, tile, tiles: wallLayout, doors: $("gendoors").checked });
+    const count = (kind, one, many) => { const n = g.labels.filter((l) => l.kind === kind).length; return n ? `${n} ${n === 1 ? one : many}` : ""; };
+    const placed = [count("spawn", "spawn", "spawns"), count("base", "base", "bases"), count("flagspot", "flag", "flags"), count("area", "area", "areas"), count("route", "route", "routes")].filter(Boolean);
+    const note = `A random map for ${Mapgen.MODES[mode]}, with ${placed.join(", ")} as game labels. `
+      + `${g.ok ? "Every check passed" : "A check failed (see the list)"}. Randomize again for another, or draw on it.`;
+    if (!await replaceMap(g.grid, undefined, undefined, note, g.labels)) return;
+    $("genseed").textContent = `Seed ${seed} · ${g.size[0]} × ${g.size[1]} tiles`;
+    showChecks(g.checks);
+    return;
+  }
   const g = LvlGen.generate(seed, {
-    layout: $("genlayout").value, size: $("gensize").value, symmetry: Number($("gensym").value),
-    thickness: Number($("genthick").value), density: Number($("gendensity").value), flags: $("genflags").checked,
-    tile: cur > 0 && cur <= 161 ? cur : 1, tiles: wallLayout,
+    layout: $("genlayout").value, size, symmetry: Number($("gensym").value),
+    thickness, density: Number($("gendensity").value), flags: $("genflags").checked, tile, tiles: wallLayout,
   });
   if (!await replaceMap(g.grid, undefined, undefined, `A random ${LvlGen.GEN_LAYOUTS[g.layout].toLowerCase()} map. Randomize again for another, or draw on it.`)) return;
   $("genseed").textContent = `Seed ${seed}`;
+  showChecks([]);
 });
 
 function centre() {
@@ -386,7 +421,7 @@ function labelDown(x, y) {
     const i = Labels.hit(labels, x, y);
     if (i < 0) return false;
     const l = labels[i];
-    labelDrag = { before: labels, i, mode: l.kind === "foreign" ? "hold" : "move", sx: x, sy: y, ox: l.x, oy: l.y };
+    labelDrag = { before: labels, i, mode: l.kind === "foreign" || l.kind === "route" ? "hold" : "move", sx: x, sy: y, ox: l.x, oy: l.y };
     labelSel = i;
   }
   panel.render(); draw();

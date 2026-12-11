@@ -23,6 +23,8 @@ export const KINDS = [
   { id: "base", name: "Base", hint: "A team's base, for capture-the-flag and hold-the-base: a rectangle.", shape: "rect" },
   { id: "flagspot", name: "Flag spot", hint: "Where one flag lives in capture-the-flag: a tile.", shape: "tile" },
   { id: "area", name: "Area with rules", hint: "No weapons, no antiwarp or no flag drops inside: a rectangle.", shape: "rect" },
+  // a route (Escort's path and its stops), written by the random map's Escort mode; not drawn by hand
+  { id: "route", name: "Route", hint: "A path through the map with stops, for Escort.", shape: "path", generated: true },
 ];
 export const kindOf = (id) => KINDS.find((k) => k.id === id);
 export const RULES = [["noWeapons", "No weapons"], ["noAntiwarp", "No antiwarp"], ["noFlagDrops", "No flag drops"]];
@@ -37,6 +39,16 @@ function bbox(tiles) {
   return x1 < 0 ? { x: 0, y: 0, w: 0, h: 0 } : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 const clampTile = (v) => Math.max(0, Math.min(N - 1, Math.round(+v || 0)));
+// a route's bounding box, and its tiles: the line through its points, one tile wide
+const pathBox = (pts) => bbox(pts.map(([x, y]) => y * N + x));
+function pathTiles(pts) {
+  const out = new Set();
+  pts.forEach(([x, y], i) => {
+    const [px, py] = i ? pts[i - 1] : [x, y], n = Math.max(1, Math.abs(x - px), Math.abs(y - py));
+    for (let k = 0; k <= n; k++) out.add(Math.round(py + (y - py) * k / n) * N + Math.round(px + (x - px) * k / n));
+  });
+  return out;
+}
 
 /** Labels from a map's regions (Elvl.regions): ours by kind, any other region as "foreign". */
 export function fromRegions(regions) {
@@ -50,6 +62,11 @@ export function fromRegions(regions) {
     if (Number.isInteger(m.index)) l.index = m.index;
     if (shape === "point") Object.assign(l, { x: clampTile(m.x), y: clampTile(m.y), r: Math.max(0, Math.round(+m.r || 0)) });
     else if (shape === "tile") Object.assign(l, { x: clampTile(m.x), y: clampTile(m.y) });
+    else if (shape === "path") {
+      const points = (Array.isArray(m.points) ? m.points : []).filter((p) => Array.isArray(p) && p.length === 2).map(([x, y]) => [clampTile(x), clampTile(y)]);
+      const stops = (Array.isArray(m.stops) ? m.stops : []).filter((i) => Number.isInteger(i) && i >= 0 && i < points.length);
+      Object.assign(l, { points, stops, ...pathBox(points) });
+    }
     else Object.assign(l, bbox(r.tiles), flags);
     return l;
   });
@@ -63,6 +80,10 @@ export function toRegions(labels) {
     if (l.team != null) meta.team = l.team;
     if (l.index != null) meta.index = l.index;
     const shape = kindOf(l.kind).shape;
+    if (shape === "path") {
+      meta.points = l.points; meta.stops = l.stops;
+      return { name: l.name, tiles: pathTiles(l.points), meta };
+    }
     if (shape === "point" || shape === "tile") {
       meta.x = l.x; meta.y = l.y;
       if (shape === "point") meta.r = l.r;
@@ -115,6 +136,11 @@ export function create(kind, x, y, labels = []) {
   return { kind: "area", name: `Area ${n("area") + 1}`, x, y, w: 1, h: 1, noWeapons: true, noAntiwarp: false, noFlagDrops: false };
 }
 
+const segDist = (x, y, [ax, ay], [bx, by]) => {
+  const dx = bx - ax, dy = by - ay, t = dx || dy ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))) : 0;
+  return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+};
+
 /** The topmost label at tile (x, y), or -1. */
 export function hit(labels, x, y) {
   for (let i = labels.length - 1; i >= 0; i--) {
@@ -122,6 +148,7 @@ export function hit(labels, x, y) {
     if (shape === "point" && Math.hypot(x - l.x, y - l.y) <= Math.max(1.5, l.r || 0)) return i;
     if (shape === "tile" && Math.abs(x - l.x) <= 1 && Math.abs(y - l.y) <= 1) return i;
     if ((shape === "rect" || shape === "foreign") && x >= l.x && y >= l.y && x < l.x + l.w && y < l.y + l.h) return i;
+    if (shape === "path" && l.points.some(([px, py], k) => k && segDist(x, y, l.points[k - 1], [px, py]) <= 2)) return i;
   }
   return -1;
 }
@@ -147,7 +174,7 @@ export function flagSpotsFromTiles(labels, grid) {
 
 export const colorOf = (l) => (l.kind === "spawn" || l.kind === "base" ? TEAM_COLORS[l.team ?? 0]
   : l.kind === "flagspawn" ? "#facc15" : l.kind === "ballspawn" ? "#c4b5fd" : l.kind === "area" ? "#4ade80"
-  : l.kind === "flagspot" ? "#ffcf7a" : "#94a3b8");
+  : l.kind === "flagspot" ? "#ffcf7a" : l.kind === "route" ? "#a78bfa" : "#94a3b8");
 
 /** Draws the labels over the map: s = pixels per tile, (ox, oy) = where tile 0,0 is. */
 export function drawLabels(ctx, labels, s, ox, oy, sel = -1, dpr = 1) {
@@ -168,6 +195,11 @@ export function drawLabels(ctx, labels, s, ox, oy, sel = -1, dpr = 1) {
       const x = ox + l.x * s, y = oy + l.y * s, z = Math.max(s, 10 * dpr);
       ctx.beginPath(); ctx.moveTo(x, y + z); ctx.lineTo(x, y); ctx.lineTo(x + z, y + z * 0.3); ctx.lineTo(x, y + z * 0.6); ctx.fill();
       tx = x; ty = y + z + 2;
+    } else if (shape === "path") {
+      const P = l.points.map(([x, y]) => [ox + (x + 0.5) * s, oy + (y + 0.5) * s]);
+      ctx.beginPath(); P.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
+      for (const k of l.stops) { const [x, y] = P[k] || []; if (x != null) { ctx.beginPath(); ctx.arc(x, y, 5 * dpr, 0, Math.PI * 2); ctx.fill(); } }
+      [tx, ty] = P.length ? [P[0][0] + 6, P[0][1] + 6] : [ox, oy];
     } else {
       ctx.setLineDash(shape === "foreign" ? [2 * dpr, 4 * dpr] : [6 * dpr, 4 * dpr]);
       ctx.strokeRect(ox + l.x * s, oy + l.y * s, l.w * s, l.h * s);
@@ -195,7 +227,7 @@ export function mountPanel(host, hooks) {
   const editBox = el("input"); editBox.type = "checkbox"; editBox.id = "lbl-edit";
   const editLabel = el("label", "lbtoggle"); editLabel.append(editBox, " Edit labels on the map");
   const add = el("select"); add.id = "lbl-add"; add.setAttribute("aria-label", "Add a label");
-  add.append(new Option("+ Add a label…", ""), ...KINDS.map((k) => new Option(k.name, k.id)));
+  add.append(new Option("+ Add a label…", ""), ...KINDS.filter((k) => !k.generated).map((k) => new Option(k.name, k.id)));
   const list = el("ul", "lblist");
   const hint = el("p", "hint lbhint");
   const form = el("div", "lbform");
@@ -273,6 +305,7 @@ export function mountPanel(host, hooks) {
     if (shape === "tile") rows.push(el("p", "hint", `At ${l.x}, ${l.y} (tiles).`));
     if (shape === "rect") rows.push(num("Width", "w", 1, N), num("Height", "h", 1, N), el("p", "hint", `From ${l.x}, ${l.y} (tiles).`));
     if (shape === "foreign") rows.push(el("p", "hint", `A region from another editor, ${l.w}×${l.h} tiles from ${l.x}, ${l.y}. Its shape is kept.`));
+    if (shape === "path") rows.push(el("p", "hint", `${l.points.length} points, ${l.stops.length} stops. Made by Random map's Escort mode; the game mode wizard reads it.`));
     if (shape === "rect" || shape === "foreign") {
       const sw = el("div", "lbrules");
       for (const [key, text] of RULES) {
