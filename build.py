@@ -310,6 +310,31 @@ def collect_classic_tiles(sources: list[dict], local: Path | None, cache: Path) 
     return None
 
 
+CLASSIC_OBJECTS = ("over1", "over2", "over3", "over4", "over5")
+
+
+def collect_classic_objects(sources: list[dict], local: Path | None, cache: Path) -> dict[str, bytes]:
+    """Continuum's classic map-object sprites (over1.bm2 ... over5.bm2: asteroids, the space station and
+    the wormhole) for the map editor, from the folder of the first source's `classic_tiles`. They are
+    PNG inside, so they are served as over1.png ... over5.png. Not this project's work: copied into the
+    build, never committed here. Any that are missing or not a PNG are left out, and the editor draws
+    its own sprites (static/map/objects.js) for those."""
+    for src in sources:
+        if src.get("classic_tiles"):
+            base = local if local else fetch_source(src, cache)
+            folder = (base / src["classic_tiles"]).parent
+            found = {}
+            for name in CLASSIC_OBJECTS:
+                f = folder / f"{name}.bm2"
+                if f.is_file() and f.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n":
+                    found[name] = f.read_bytes()
+            if len(found) < len(CLASSIC_OBJECTS):
+                print(f"warning: source {src['name']!r} has {len(found)} of the {len(CLASSIC_OBJECTS)} classic "
+                      "object sprites; the map editor draws its own for the rest", file=sys.stderr)
+            return found
+    return {}
+
+
 def collect_packs(sources: list[dict], local: Path | None, cache: Path) -> list[tuple[Pack, Path]]:
     found: list[tuple[Pack, Path]] = []
     seen: dict[str, str] = {}
@@ -2742,6 +2767,8 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     tiles = collect_classic_tiles(sources, local, cache or ROOT / ".cache")
     if tiles:
         (out / "create" / "map" / "tiles.bm2").write_bytes(tiles)
+    for name, data in collect_classic_objects(sources, local, cache or ROOT / ".cache").items():
+        (out / "create" / "map" / f"{name}.png").write_bytes(data)
     if client_web:
         copy_client_web(client_web, out / "create" / "client")
     (out / "404.html").write_text(render("404.html", "Not found · Foundation", "", ""), "utf-8")

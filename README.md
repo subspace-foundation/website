@@ -124,7 +124,11 @@ pieces from a [tile layout](docs/tile-layout.md)), `tilesets.js` (which tileset 
 page). A map without a tileset shows Continuum's classic tiles: `classic_tiles` in `sources.toml`
 names oss-client's `assets/classic/graphics/tiles.bm2`, which the build copies to
 `/create/map/tiles.bm2`. It is not this project's work and is not kept in this repository; without
-it the editor draws flat colours. Tests: `node --test 'tests/map/*.test.mjs'` and
+it the editor draws flat colours. Asteroids, the space station and the wormhole (tiles 216-220) are
+animated sprites, drawn at their size in game and held still with "Still objects": the build copies
+Continuum's classic `over1.bm2`-`over5.bm2` from the same folder (PNG inside) to
+`/create/map/over1.png`-`over5.png`, likewise not kept here; without them the editor draws its own,
+made in code by `objects.js` (CC0, this project's). Tests: `node --test 'tests/map/*.test.mjs'` and
 `tests/test_map_page.py`.
 
 ## The Tileset tool
