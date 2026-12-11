@@ -10,6 +10,8 @@ import { writeManifest, LIMITS } from "../../static/create/manifest.js";
 import { writeZip } from "../../static/create/zip.js";
 import { TONES, wavBytes, soundPath } from "../../static/create/sounds.js";
 import { png } from "../create/png.mjs";
+import { labPack } from "../../static/create/lab/page.js";
+import { ship, shipSet, sheet as shipSheet } from "../../static/create/lab/procgen.js";
 
 const enc = new TextEncoder();
 const out = process.argv[2];
@@ -41,6 +43,16 @@ const GOOD = {
     sheets: [{ id: 7, asset: sheet.path }],
   },
 };
+
+// The Ship Lab's packs: one procedural ship, and a set of eight (sheet ids 1-8), as its page builds them.
+const pngOf = (pic) => png(pic.width, pic.height, (x, y) => [...pic.data.subarray((y * pic.width + x) * 4, (y * pic.width + x) * 4 + 4)]);
+for (const [name, ships] of [
+  ["lab-ship", [{ id: 2, png: pngOf(shipSheet(ship(12345))) }]],
+  ["lab-set", shipSet(777).map((s) => ({ id: s.slot + 1, png: pngOf(shipSheet(s.picture)) }))],
+]) {
+  const { meta: m, files, sheets } = labPack({ name: `E2E ${name}`, packId: `e2e.${name}`, author: "Open SubSpace contributors", description: `The Ship Lab's ${name} pack.`, ships });
+  GOOD[name] = { meta: m, files, sheets };
+}
 
 // A zip with the creator's manifest writer and zip writer but none of its checks.
 async function rawPack(m, files, sheets = [], hashOf = (f) => f.data) {
@@ -83,8 +95,8 @@ await mkdir(join(out, "good"), { recursive: true });
 await mkdir(join(out, "bad"), { recursive: true });
 const summary = { good: {}, bad: {} };
 
-for (const [name, { files, sheets }] of Object.entries(GOOD)) {
-  const r = await buildPack({ meta: meta(name), files, sheets });
+for (const [name, { meta: own, files, sheets }] of Object.entries(GOOD)) {
+  const r = await buildPack({ meta: own ?? meta(name), files, sheets });
   if (!r.ok) { console.error(`the creator refused the ${name} pack: ${JSON.stringify(r.problems)}`); process.exit(1); }
   await writeFile(join(out, "good", `${name}.zip`), r.zip);
   summary.good[name] = { sha256: r.sha256, files: files.length };

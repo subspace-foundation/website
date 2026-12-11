@@ -1,0 +1,126 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  MOMENTS, ACTIONS, KEYS, CATALOGUE, BURSTS, parseMoment, momentId, momentOf, ruleTitle,
+  ruleProblems, neverShown, newRule, newAction, trySteps,
+} from "../../static/create/rules.js";
+
+const runtime = readFileSync(new URL("../../static/create/designer/runtime.lua", import.meta.url), "utf8");
+
+test("moments round-trip through their runtime names", () => {
+  for (const [when, kind, param] of [
+    ["key.F9", "key", "F9"], ["counter.round.end", "counter", "round"], ["every.5", "every", 5],
+    ["every.0.5", "every", 0.5], ["kill.mine", "kill.mine", null], ["chat.arena", "chat.arena", null],
+    ["round_start", "custom", "round_start"], ["hill.hold", "custom", "hill.hold"],
+  ]) {
+    assert.deepEqual(parseMoment(when), { kind, param });
+    assert.equal(momentId(kind, param), when);
+  }
+});
+
+test("every built-in moment is one the runtime fires", () => {
+  for (const m of MOMENTS) {
+    if (m.param) continue;
+    assert.ok(runtime.includes(`'${m.id}'`), `${m.id} not in runtime.lua`);
+  }
+  for (const a of ACTIONS) assert.ok(runtime.includes(`'${a.id}'`), `${a.act} not in runtime.lua`);
+});
+
+test("the catalogue's tokens are ones the runtime fills", () => {
+  const heads = new Set(["me", "streak", "arena", "scores", "counter", "vars"]);
+  for (const c of CATALOGUE.filter((x) => x.token)) {
+    const head = c.token.slice(1).split(/[.:}]/)[0];
+    assert.ok(heads.has(head), c.token);
+    assert.ok(c.where.length > 10, `${c.token} says where it's shown`);
+  }
+});
+
+test("rule titles say what the rule waits for", () => {
+  assert.equal(ruleTitle({ when: "streak", cond: { streak_at_least: 2 } }), "My streak reaches 2 or more");
+  assert.equal(ruleTitle({ when: "kill.mine" }), "I make a kill");
+  assert.equal(ruleTitle({ when: "kill", cond: { mine: false } }), "A kill that isn't mine");
+  assert.equal(ruleTitle({ when: "chat.arena", cond: { contains: "round over" } }), "Arena message says “round over”");
+  assert.equal(ruleTitle({ when: "key.F9" }), "Key F9 pressed");
+  assert.equal(ruleTitle({ when: "every.1", cond: { counter: "round", below: 10 } }), "Every 1 s, round below 10");
+  assert.equal(ruleTitle({ when: "death", cond: { streak_at_least: 5 } }), "I die, streak 5+");
+  assert.equal(ruleTitle({ when: "x", title: "Mine" }), "Mine");
+});
+
+const base = () => ({
+  elements: [{ id: "banner", kind: "text", visible: "shown" }, { id: "score", kind: "text" }],
+  counters: [{ id: "round", from: 120, step: -1, every: 1, stop_at: 0 }],
+  rules: [],
+});
+
+test("a sound design has no problems", () => {
+  const d = base();
+  d.rules = [
+    { id: "r1", when: "streak", cond: { streak_at_least: 2 }, actions: [
+      { act: "show", target: "banner" }, { act: "burst", spec: { ...BURSTS.sparks.spec, at: "element:banner" } },
+      { act: "sound", asset: "sounds/streak.wav", volume: 0.8 }] },
+    { id: "r2", when: "counter.round.end", actions: [{ act: "reset", counter: "round" }] },
+    { id: "r3", when: "every.1", cond: { counter: "round", below: 10 }, actions: [{ act: "set", target: "score", field: "opts.color", value: "#ff0000" }] },
+  ];
+  assert.deepEqual(ruleProblems(d, { sounds: ["sounds/streak.wav"] }), []);
+});
+
+test("problems point at the rule, action and field", () => {
+  const d = base();
+  d.rules = [
+    { when: "key.Q", actions: [{ act: "show", target: "gone" }] },
+    { when: "chat.arena", cond: { contains: " " }, actions: [] },
+    { when: "counter.nope.end", cond: { counter: "round" }, actions: [{ act: "start" }] },
+    { when: "every.0.05", actions: [{ act: "sound", asset: "sounds/x.wav", volume: 2 }, { act: "set", target: "banner", field: "x" }] },
+    { when: "Bad Name", actions: [{ act: "burst", spec: { count: 100, at: "element:gone" } }] },
+  ];
+  const got = ruleProblems(d, { sounds: [] }).map((p) => `${p.rule}.${p.action ?? "-"}.${p.field}`);
+  assert.deepEqual(got, [
+    "0.-.when", "0.0.target",
+    "1.-.contains", "1.-.actions",
+    "2.-.when", "2.-.counter", "2.0.counter",
+    "3.-.when", "3.0.asset", "3.0.volume", "3.1.field",
+    "4.-.when", "4.0.at", "4.0.count",
+  ]);
+});
+
+test("counter problems", () => {
+  const d = base();
+  d.counters.push({ id: "round" }, { id: "Bad" }, { id: "fast", every: 0.01, step: 0 });
+  const got = ruleProblems(d).map((p) => `${p.counter}.${p.field}`);
+  assert.deepEqual(got, ["round.id", "Bad.id", "fast.every", "fast.step"]);
+});
+
+test("the keys offered are ones a pack can bind", () => {
+  assert.ok(KEYS.includes("F9") && !KEYS.includes("A") && !KEYS.includes("Space"));
+});
+
+test("elements waiting for a rule that never comes", () => {
+  const d = base();
+  assert.deepEqual(neverShown(d), ["banner"]);
+  d.rules = [{ when: "load", actions: [{ act: "show", target: "banner" }] }];
+  assert.deepEqual(neverShown(d), []);
+});
+
+test("new rules and actions start filled in", () => {
+  const d = base();
+  d.rules = [{ id: "r1", when: "load", actions: [] }];
+  assert.deepEqual(newRule("streak", d), { id: "r2", when: "streak", cond: { streak_at_least: 2 }, actions: [] });
+  assert.equal(newRule("key", d).when, "key.F9");
+  assert.equal(newRule("counter", d).when, "counter.round.end");
+  assert.equal(newRule("every", d).when, "every.5");
+  assert.deepEqual(newAction("show", d), { act: "show", target: "banner" });
+  assert.deepEqual(newAction("reset", d), { act: "reset", counter: "round" });
+  assert.equal(newAction("burst", d).spec.at, "me");
+  assert.equal(momentOf("key.F2").id, "key");
+});
+
+test("trying a rule on the live stage fires its moment", () => {
+  assert.deepEqual(trySteps({ when: "streak", cond: { streak_at_least: 3 } }), [["kill.mine", ""], ["kill.mine", ""], ["kill.mine", ""]]);
+  assert.deepEqual(trySteps({ when: "death", cond: { streak_at_least: 2 } }), [["kill.mine", ""], ["kill.mine", ""], ["death", ""]]);
+  assert.deepEqual(trySteps({ when: "kill", cond: { mine: false } }), [["kill", ""]]);
+  assert.deepEqual(trySteps({ when: "chat.arena", cond: { contains: "round over" } }), [["arena", "round over"]]);
+  assert.equal(trySteps({ when: "chat.arena" }), null);
+  assert.equal(trySteps({ when: "key.F9" }), null);
+  assert.equal(trySteps({ when: "streak", cond: { streak_at_least: 50 } }).length, 8, "capped");
+});

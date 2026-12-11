@@ -1,0 +1,88 @@
+/* The Ship Lab (/create/lab/). The site's tokens and the creator's controls (site.css .create-page),
+   plus the lab's own layout: the modes, the ship and its previews, and the download side. */
+.lab-head { padding-bottom: 24px; }
+.crumbs { font-size: 14px; color: var(--muted); margin: 0 0 12px; }
+
+.lab {
+  display: grid; grid-template-columns: 220px minmax(0, 1fr) 280px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); margin-bottom: 64px;
+}
+.lab > * { padding: 18px; min-width: 0; }
+.lab > * + * { border-left: 1px solid var(--line); }
+.lab .kicker {
+  font: 600 11px/1 var(--text); letter-spacing: .08em; text-transform: uppercase; color: var(--faint);
+  margin: 22px 0 10px;
+}
+.lab > * > .kicker:first-child { margin-top: 2px; }
+.lab .kicker .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+.lab-mode {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%;
+  padding: 8px 10px; margin-bottom: 2px; border: 1px solid transparent; border-radius: var(--r);
+  background: none; color: var(--ink); text-align: left; font-size: 14px; text-decoration: none; cursor: pointer;
+}
+/* The modes are a list to choose from, not raised buttons: undo the creator's button look. */
+.create-page .lab .lab-mode:not(.link):not(.api-item) {
+  height: auto; justify-content: space-between; font: 400 14px/1.3 var(--text); color: var(--ink);
+  background: none; border: 1px solid transparent; box-shadow: none; white-space: normal; translate: none;
+}
+.create-page .lab .lab-mode:not(.link):not(.api-item):hover { background: var(--raised); border-color: transparent; }
+.create-page .lab .lab-mode:not(.link):not(.api-item)[aria-pressed="true"] { background: var(--signal-dim); border-color: rgba(70, 224, 238, .35); }
+.create-page .lab .lab-mode:not(.link):not(.api-item).off { color: var(--faint); cursor: default; }
+.create-page .lab .lab-mode:not(.link):not(.api-item).off:hover { background: none; }
+.tag { font: 600 10px/1 var(--text); letter-spacing: .06em; text-transform: uppercase; padding: 3px 6px; border-radius: var(--r-s); white-space: nowrap; }
+.tag.free { color: var(--ok); background: var(--ok-dim); }
+.tag.soon { color: var(--faint); border: 1px solid var(--line-2); }
+
+.lab .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.lab .row label { color: var(--muted); font-size: 14px; }
+.create-page .lab button:not(.button):not(.lab-mode) { height: 36px; padding: 0 12px; font-size: 13px; }
+.create-page .lab select { height: 36px; font-size: 13px; }
+.mono { font-family: var(--mono); }
+
+canvas.pixel { image-rendering: pixelated; background: #000; border: 1px solid var(--line-2); border-radius: var(--r-s); display: block; }
+#sheet { width: 100%; max-width: 720px; aspect-ratio: 360 / 144; height: auto; cursor: crosshair; }
+.lab-previews { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 14px; }
+.lab-previews figure { margin: 0; }
+.lab-previews canvas { width: 144px; height: 144px; }
+.lab-previews figcaption { color: var(--faint); font-size: 12px; margin-top: 4px; max-width: 220px; }
+.lab-fly { width: 100%; max-width: 720px; aspect-ratio: 16 / 9; height: auto; }
+.lab-fly:focus { outline: 2px solid var(--signal); outline-offset: 2px; }
+
+.lab-set { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.lab-set li { border: 1px solid var(--line-2); border-radius: var(--r); background: #000; padding: 6px; text-align: center; }
+.lab-set li.on { border-color: var(--signal); }
+.lab-set li.locked { box-shadow: inset 0 0 0 1px var(--warn); }
+.lab-set canvas { width: 72px; height: 72px; margin: 0 auto; border: 0; cursor: pointer; }
+.lab-set .name { display: block; font-size: 12px; color: var(--muted); margin: 2px 0 4px; }
+.create-page .lab-set button { height: 26px; padding: 0 8px; font-size: 12px; }
+
+.lab-side .field { display: grid; gap: 4px; margin: 8px 0; }
+.lab-side .field label { color: var(--muted); font-size: 13px; }
+.lab-note {
+  font: 12px/1.5 var(--mono); color: var(--muted); background: var(--ground); border: 1px dashed var(--line-2);
+  border-radius: var(--r); padding: 8px 10px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.lab .msg { min-height: 1.4em; font-size: 13px; color: var(--muted); }
+.lab .msg.err { color: var(--err); }
+
+@media (max-width: 1080px) {
+  .lab { grid-template-columns: minmax(0, 1fr) 260px; }
+  .lab-modes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line); }
+  .lab-modes .kicker { width: 100%; margin: 4px 0; }
+  .lab-mode { width: auto; }
+  .lab > .lab-main { border-left: 0; }
+}
+@media (max-width: 720px) {
+  .lab { grid-template-columns: minmax(0, 1fr); }
+  .lab > * + * { border-left: 0; border-top: 1px solid var(--line); }
+  .lab-set { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Weapon graphics: the sheet at twice its size, then each row animated. */
+.lab-gfx { max-width: 100%; height: auto; }
+.lab-rows { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.lab-rows li { border: 1px solid var(--line-2); border-radius: var(--r); background: #000; padding: 6px; text-align: center; }
+.lab-rows canvas { width: 48px; height: 48px; margin: 0 auto; border: 0; }
+.lab-rows .name { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.lab input[type="file"] { font-size: 13px; color: var(--muted); max-width: 100%; }

@@ -980,20 +980,23 @@
     }
   }
 
-  const sound = { on: false, urls: {} };
-  function playSound(name, vol = 0.5) {
-    if (!sound.on || !sound.urls[name]) return;
-    const a = new Audio(sound.urls[name]); a.volume = vol; const p = a.play(); if (p) p.catch(() => {});
+  // A preview's own sounds (website#229): the ones in its data-sounds, heard only while the sound key
+  // in its own stage is on (preview-sound.js wires the keys). A preview without a key, such as a list
+  // thumbnail, stays silent.
+  function voiceOf(el, stage = el.parentElement) {
+    let urls = {};
+    try { urls = JSON.parse(el.dataset.sounds || "{}"); } catch (e) { /* no sounds */ }
+    const key = stage && Array.from(stage.children).find((c) => c.matches("button.pv-sound"));
+    return (name, vol = 0.5) => {
+      if (!key || key.getAttribute("aria-pressed") !== "true" || !urls[name]) return;
+      const a = new Audio(urls[name]); a.volume = vol; const p = a.play(); if (p) p.catch(() => {});
+    };
   }
-  $$(".sound-key").forEach((b) => b.addEventListener("click", () => {
-    sound.on = !sound.on;
-    $$(".sound-key").forEach((k) => { k.setAttribute("aria-pressed", String(sound.on)); $("span", k).textContent = sound.on ? "Sound on" : "Sound off"; });
-  }));
 
   // Mount a demo on a canvas; returns { play, stop, scene }. Plays nothing under reduced motion.
   function mountDemo(canvas, o = {}) {
     const sc = SCENES[canvas.dataset.demo]; if (!sc) return null;
-    if (canvas.dataset.sounds) { try { Object.assign(sound.urls, JSON.parse(canvas.dataset.sounds)); } catch (e) { /* no sounds */ } }
+    const playSound = voiceOf(canvas);
     const ctx = canvas.getContext("2d");
     const off = document.createElement("canvas"); off.width = GW; off.height = GH;
     const octx = off.getContext("2d"); octx.imageSmoothingEnabled = false;
@@ -1055,9 +1058,9 @@
   const progress = (el) => (p) => { if (el) el.style.setProperty("--p", p.toFixed(4)); };
 
   // Chimes is sound only: three keys, each with its WAV's waveform; a click plays it and a playhead
-  // sweeps the wave. play() steps through the three in turn, silent unless sound is on.
+  // sweeps the wave. play() steps through the three in turn, silent unless its own sound key is on.
   function mountChimes(root) {
-    if (root.dataset.sounds) { try { Object.assign(sound.urls, JSON.parse(root.dataset.sounds)); } catch (e) { /* no sounds */ } }
+    const playSound = voiceOf(root, root);
     const cards = $$("[data-wav]", root).map((b) => {
       const c = { b, src: b.dataset.wav, cv: $("canvas", b), peaks: null, dur: 1, raf: 0, done: null };
       c.paint = (p = -1) => {
@@ -1076,6 +1079,7 @@
       });
       b.addEventListener("click", () => {
         stop();                                              // a click takes over the stage
+        document.dispatchEvent(new CustomEvent("preview-sound-solo", { detail: root }));  // and quiets the others
         const a = new Audio(c.src); a.volume = 0.6; const p = a.play(); if (p) p.catch(() => {});
         if (!REDUCED) c.sweep(c.dur);
       });
@@ -1150,7 +1154,7 @@
         const box = document.createElement("div"); box.className = "chimes";
         box.innerHTML = '<div class="wavs">' + [["arena", "Arena", "You enter"], ["ship", "Ship", "Your ship changes"], ["contact", "Contact", "A player in view"]]
           .filter(([k]) => urls[k]).map(([k, n, s]) => `<button type="button" class="wav" data-wav="${urls[k]}" data-tone="${k}" tabindex="-1"><span>${n}</span><canvas aria-hidden="true"></canvas><small>${s}</small></button>`).join("") + "</div>";
-        host.append(box); Object.assign(sound.urls, urls);
+        host.append(box);
         return { el: box, d: mountChimes(box) };
       }
       const cv = document.createElement("canvas");
