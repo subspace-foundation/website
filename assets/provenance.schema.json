@@ -27,8 +27,8 @@
                    "description": "What one entry records: a file, a directory, or a group recorded together because per-file attribution is impractical." },
         "paths": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 },
                    "description": "Repository paths for location repository (a glob with *, or a directory ending in /), dist/ paths for build-input, a description of where it is kept for outside." },
-        "category": { "enum": ["project-source", "new-or-licensed", "third-party", "original-developer", "historical-community"],
-                      "description": "The five kinds of material in ASSET_POLICY.md." },
+        "category": { "enum": ["project-source", "new-or-licensed", "ai-generated", "third-party", "original-developer", "historical-community"],
+                      "description": "The six kinds of material in ASSET_POLICY.md. ai-generated: output of an image-generation service or model; never project status, and licensed only with the service terms and the maintainer's decision as evidence." },
         "creator": {
           "type": "object", "additionalProperties": false, "required": ["alias"],
           "properties": {
