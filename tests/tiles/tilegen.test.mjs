@@ -1,0 +1,195 @@
+// Node tests for the tile art generator (no browser): node --test tests/tiles/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import * as T from "../../static/tiles/tilegen.js";
+import { Bmp } from "../../static/map/tiles.js";
+import { themeFiles, THEMES_DIR } from "../../tools/tilesets.mjs";
+
+const TS = T.TS;
+
+// a random wall map as a Set of "x,y"
+function randomMap(seed, w, h, fill = 0.45) {
+  const r = T.rng(seed), walls = new Set();
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (r() < fill) walls.add(`${x},${y}`);
+  return walls;
+}
+const isWallOf = (walls) => (x, y) => walls.has(`${x},${y}`);
+const allStyles = () => Object.values(T.THEMES).flatMap((t) => t.sets.map(T.makeStyle));
+
+test("47 pieces; canon is idempotent and keeps the four sides", () => {
+  assert.equal(T.MASKS.length, 47);
+  for (let m = 0; m < 256; m++) {
+    assert.equal(T.canon(T.canon(m)), T.canon(m));
+    assert.equal(T.canon(m) & 15, m & 15);
+  }
+  assert.deepEqual(T.MASKS, [...T.MASKS].sort((a, b) => a - b));
+  assert.equal(T.MASKS[0], 0);
+  assert.equal(T.MASKS[46], 255);
+});
+
+test("the distance field matches a whole-map distance transform: pieces join as one picture", () => {
+  // d of every pixel, read piece by piece, equals the Chebyshev distance (less one) from that pixel to
+  // the nearest empty pixel of the whole map, wherever either is within 6 px.
+  const w = 12, h = 10;
+  for (let seed = 1; seed <= 5; seed++) {
+    const walls = randomMap(seed, w, h), wall = isWallOf(walls);
+    const emptyPx = (gx, gy) => !wall(Math.floor(gx / TS), Math.floor(gy / TS));
+    for (const key of walls) {
+      const [cx, cy] = key.split(",").map(Number), mask = T.maskAt(wall, cx, cy);
+      for (let y = 0; y < TS; y++) for (let x = 0; x < TS; x++) {
+        const [d] = T.field(mask, x, y), gx = cx * TS + x, gy = cy * TS + y;
+        let best = T.FAR;
+        ring: for (let r = 1; r <= 7; r++) {
+          for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+            if (emptyPx(gx + dx, gy + dy)) { best = r - 1; break ring; }
+          }
+        }
+        if (best < 6 || d < 6) assert.equal(d, best, `seed ${seed} cell ${cx},${cy} px ${x},${y} mask ${mask}`);
+      }
+    }
+  }
+});
+
+test("the outline's facing carries across tile edges", () => {
+  const walls = randomMap(42, 24, 20), wall = isWallOf(walls);
+  let checked = 0;
+  for (const key of walls) {
+    const [cx, cy] = key.split(",").map(Number);
+    for (const [dx, dy] of [[1, 0], [0, 1]]) {
+      if (!wall(cx + dx, cy + dy)) continue;
+      const a = T.maskAt(wall, cx, cy), b = T.maskAt(wall, cx + dx, cy + dy);
+      for (let k = 0; k < TS; k++) {
+        const pa = dx ? [15, k] : [k, 15], pb = dx ? [0, k] : [k, 0];
+        let [da, fa] = T.field(a, ...pa), [db, fb] = T.field(b, ...pb);
+        da = Math.min(da, 8); db = Math.min(db, 8);
+        assert.ok(Math.abs(da - db) <= 1, `${cx},${cy} -> ${dx},${dy} at ${k}`);
+        const mitre = [[a, pa, da], [b, pb, db]].some(([m, p, d]) => T.outlineCandidates(m, ...p).filter((c) => c[0] === d).length > 1);
+        if (da === db && da < 4 && !mitre) { assert.equal(fa, fb, `${cx},${cy} -> ${dx},${dy} at ${k}`); checked++; }
+      }
+    }
+  }
+  assert.ok(checked > 100);
+});
+
+test("pieces and variants never use black (see-through in the game)", () => {
+  for (const s of allStyles()) {
+    const px = [...T.MASKS.map((m) => T.piece(s, m)), ...[0, 1, 2, 3, 4, 5, 6].map((k) => T.variant(s, k))];
+    for (const p of px) for (let i = 0; i < p.length; i += 4) assert.ok(p[i] + p[i + 1] + p[i + 2] >= 24, s.name);
+  }
+});
+
+test("variants change only the middle of the inside piece, so they join it exactly", () => {
+  for (const s of allStyles()) {
+    const fill = T.piece(s, 255), seen = new Set();
+    for (let k = 0; k < 7; k++) {
+      const v = T.variant(s, k);
+      let changed = 0;
+      for (let y = 0; y < TS; y++) for (let x = 0; x < TS; x++) {
+        const i = (y * TS + x) * 4, same = v[i] === fill[i] && v[i + 1] === fill[i + 1] && v[i + 2] === fill[i + 2];
+        if (!same) { changed++; assert.ok(x >= 3 && x <= 12 && y >= 3 && y <= 12, `${s.name} variant ${k} at ${x},${y}`); }
+      }
+      assert.ok(changed > 0, `${s.name} variant ${k} is a plain copy`);
+      seen.add(Buffer.from(v).toString("base64"));
+    }
+    assert.ok(seen.size >= 4, s.name);
+  }
+});
+
+test("every built-in wall set looks different", () => {
+  const means = allStyles().map((s) => {
+    const p = T.piece(s, 0), m = [0, 0, 0];
+    for (let i = 0; i < p.length; i += 4) for (let c = 0; c < 3; c++) m[c] += p[i + c];
+    return m.map((v) => Math.round(v / 256)).join(",");
+  });
+  // Red lit appears in two themes in different colours; ids may repeat across themes, looks may not
+  assert.equal(new Set(means).size, means.length);
+});
+
+test("same seed, same art; another seed, other noise", () => {
+  const a = T.sheet(T.THEMES.foundry.sets).rgba, b = T.sheet(T.THEMES.foundry.sets).rgba;
+  assert.deepEqual(a, b);
+  const reseeded = T.THEMES.foundry.sets.map((s) => ({ ...s, seed: s.seed + 1 }));
+  assert.notDeepEqual(T.sheet(reseeded).rgba, a);
+});
+
+test("a sheet puts each set's pieces at their layout tiles, variants after, specials in place", () => {
+  const sets = T.THEMES.station.sets, sh = T.sheet(sets), lay = T.layout(sets, { name: "Station" });
+  assert.equal(sh.width, 304); assert.equal(sh.height, 160);
+  const tileAt = (t) => {
+    const out = new Uint8ClampedArray(TS * TS * 4), sx = ((t - 1) % 19) * TS, sy = Math.floor((t - 1) / 19) * TS;
+    for (let y = 0; y < TS; y++) out.set(sh.rgba.subarray(((sy + y) * 304 + sx) * 4, ((sy + y) * 304 + sx + TS) * 4), y * TS * 4);
+    return out;
+  };
+  sets.forEach((spec, i) => {
+    const s = T.makeStyle(spec);
+    for (const m of T.MASKS) {
+      const t = lay.sets[i].pieces[String(m)], first = Array.isArray(t) ? t[0] : t;
+      assert.equal(first, i * 47 + T.MASKS.indexOf(m) + 1);
+      assert.deepEqual(tileAt(first), T.piece(s, m));
+    }
+  });
+  for (let t = 142; t <= 161; t++) { const v = T.variantOf(t); assert.deepEqual(tileAt(t), T.variant(T.makeStyle(sets[v.set]), v.k)); }
+  assert.deepEqual(tileAt(162), T.special(T.makeStyle(sets[0]), 162));
+  assert.ok(tileAt(170).every((v, i) => (i % 4 === 3 ? v === 255 : v === 0)), "the flag slot stays empty");
+});
+
+test("the v2 layout follows the rules, and the checker catches broken ones", () => {
+  for (const t of Object.values(T.THEMES)) {
+    const lay = T.layout(t.sets, { name: t.name, licence: "CC0-1.0" });
+    assert.deepEqual(T.checkLayout(lay), []);
+    assert.equal(lay.sets.length, 3);
+    for (const set of lay.sets) {
+      assert.equal(Object.keys(set.pieces).length, 47);
+      assert.ok(set.pieces["255"].length > 4, "the inside piece lists variants");
+    }
+  }
+  const good = T.layout(T.THEMES.ruins.sets);
+  const broken = (f) => { const l = structuredClone(good); f(l); return T.checkLayout(l); };
+  assert.match(broken((l) => { l.version = 1; })[0], /not 2/);
+  assert.match(broken((l) => { l.sets[0].pieces["17"] = 5; })[0], /not a canonical mask/); // NE without N and E
+  assert.match(broken((l) => { l.sets[0].pieces["0"] = 170; })[0], /not a wall tile/);
+  assert.match(broken((l) => { l.sets[1].pieces["0"] = 1; }).join(), /also in another set/);
+  assert.match(broken((l) => { l.sets[2].id = l.sets[0].id; }).join(), /id used twice/);
+  assert.deepEqual(T.checkLayout({ format: "x" }), ['not a "subspace-tile-layout" file']);
+});
+
+test("the committed built-in tilesets are what tools/tilesets.mjs writes", () => {
+  for (const id of Object.keys(T.THEMES)) {
+    const want = themeFiles(id);
+    assert.deepEqual(new Uint8Array(readFileSync(join(THEMES_DIR, `${id}.bmp`))), want.bmp, `${id}.bmp is stale: run node tools/tilesets.mjs`);
+    assert.equal(readFileSync(join(THEMES_DIR, `${id}.json`), "utf8"), want.json, `${id}.json is stale: run node tools/tilesets.mjs`);
+  }
+});
+
+test("a built-in tileset is an 8-bit 304x160 BMP of at most 255 colours, walls never see-through", () => {
+  for (const id of Object.keys(T.THEMES)) {
+    const bytes = readFileSync(join(THEMES_DIR, `${id}.bmp`));
+    assert.equal(bytes.readUInt16LE(28), 8, `${id}: 8-bit`);
+    const img = Bmp.read(new Uint8Array(bytes));
+    assert.equal(img.width, 304); assert.equal(img.height, 160);
+    assert.deepEqual([...img.palette.subarray(0, 3)], [0, 0, 0], "index 0 is black");
+    for (let t = 1; t <= 161; t++) {
+      const sx = ((t - 1) % 19) * TS, sy = Math.floor((t - 1) / 19) * TS;
+      for (let y = 0; y < TS; y++) for (let x = 0; x < TS; x++) assert.notEqual(img.pixels[(sy + y) * 304 + sx + x], 0, `${id} tile ${t}`);
+    }
+  }
+});
+
+test("a picture becomes a surface that wraps at the tile edges", () => {
+  const w = 37, h = 23, rgba = new Uint8ClampedArray(w * h * 4);
+  const r = T.rng(5);
+  for (let i = 0; i < rgba.length; i += 4) { rgba[i] = 200 * r(); rgba[i + 1] = 60; rgba[i + 2] = 255 * r(); rgba[i + 3] = 255; }
+  const { surface, base } = T.surfaceFromImage(rgba, w, h);
+  assert.equal(surface.length, 16);
+  for (let k = 0; k < 16; k++) {
+    assert.equal(surface[k][0], surface[k][15]);
+    assert.equal(surface[0][k], surface[15][k]);
+  }
+  assert.equal(base[1], 60);
+  const s = T.makeStyle({ material: "stone", base, hi: [200, 200, 200], lo: [30, 30, 30], surface });
+  assert.notDeepEqual(T.piece(s, 255), T.piece(T.makeStyle({ material: "stone", base, hi: [200, 200, 200], lo: [30, 30, 30], seed: 1 }), 255));
+});
