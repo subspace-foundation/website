@@ -7,11 +7,17 @@ import { Grid, room, corridor, door, soften, bite, clearance, nearChoke, nearPro
 const GAP = 3; // cells of flying room (9 tiles) kept round cover
 
 export function newMap(W, H) {
-  return { g: Grid(W, H), nodes: [], edges: [], lines: [], chokes: [], protect: [], spawns: [], flags: [], bases: [], battle: [], asteroids: [] };
+  return { g: Grid(W, H), mk: new Uint8Array(W * H), nodes: [], edges: [], lines: [], chokes: [], protect: [], spawns: [], flags: [], bases: [], battle: [], asteroids: [], motifs: [], plazas: [] };
 }
 
-/** Rock pillars in a battle room, each kept only if no gap round it falls under 9 tiles. */
-function cover(m, rand, n, k) {
+// The motifs (motifs.js) each mode allows, and how many plazas it cuts for them.
+const WALL_MOTIFS = ["pillars", "ring", "brackets", "arcs", "fort", "cross", "gate"];
+
+/**
+ * Rock pillars in a battle room, each kept only if no gap round it falls under 9 tiles. With `twin`
+ * (a room on the mirror line of a map already mirrored), each pillar gets its mirror image too.
+ */
+export function cover(m, rand, n, k, twin = false) {
   const { g } = m;
   for (let i = 0; i < k; i++) {
     const ang = rand() * 6.283, rr = 0.3 + rand() * 0.4, x = n.x + Math.cos(ang) * n.rx * rr, y = n.y + Math.sin(ang) * n.ry * rr, r = 0.8 + rand() * 1.2;
@@ -21,7 +27,9 @@ function cover(m, rand, n, k) {
     for (let yy = Math.floor(y - r); yy <= Math.ceil(y + r) && ok; yy++)
       for (let xx = Math.floor(x - r); xx <= Math.ceil(x + r); xx++)
         if ((xx - x) ** 2 + (yy - y) ** 2 <= r * r && (D[yy * g.W + xx] ?? 0) < GAP + 1) { ok = false; break; }
-    if (ok) g.disc(x, y, r, g.rock);
+    if (!ok) continue;
+    g.disc(x, y, r, g.rock);
+    if (twin) g.disc(g.W - 1 - x, y, r, g.rock);
   }
 }
 
@@ -67,7 +75,9 @@ function ctf(rand, sz) {
   bite(m, rand, 0.02);
   soften(m, 2);
   for (const n of side) if (n.kind === "battle") cover(m, rand, n, 2 + Math.floor(rand() * 3));
-  cover(m, rand, M, 2 + Math.floor(rand() * 3));
+  m.axisHosts = [{ n: M, cover: 2 + Math.floor(rand() * 3) }]; // a centrepiece, or cover when none fits
+  m.kinds = WALL_MOTIFS;
+  m.plazaCount = 2 + Math.floor(rand() * 2);
   m.axis = ["M"];
   m.target = { team0: "F'" };
   m.checks = { routes: [["B", "F'"]], minRoutes: 2, journey: [0.55, 1.15] };
@@ -122,8 +132,10 @@ function base(rand, sz) {
   m.bases.push({ team: -1, x0: F.x - F.rx - 1, y0: F.y - F.ry - 1, x1: F.x + F.rx + 1, y1: F.y + F.ry + 1 });
   bite(m, rand, 0.018);
   soften(m, 2);
-  cover(m, rand, BM, 4);
+  m.axisHosts = [{ n: BM, cover: 4 }];
   cover(m, rand, bs, 2);
+  m.kinds = WALL_MOTIFS;
+  m.plazaCount = 2 + Math.floor(rand() * 2);
   m.axis = ["F", "A", "S", "BM"];
   m.target = { team0: "F" };
   m.checks = { routes: [["S", "A"]], minRoutes: 3, doors: doors.length, journey: [0.7, 1.5] };
@@ -160,6 +172,10 @@ function asteroidField(rand, sz) {
   m.axis = ["C"];
   m.battle = [C];
   m.checks = { routes: null, journey: [0.45, 1.3] };
+  // asteroid clusters and rings first, with some built pieces among them; no plazas (the field is open)
+  m.kinds = ["rocks", "rocks", "astring", "astring", "fort", "ring", "arcs", "brackets"];
+  m.plazaCount = 0;
+  m.motifCount = [0, 3, 6];
   // after mirroring: the belts, drift and planetoids' asteroids, in tiles, mirrored pairwise
   m.post = (m, S) => placeAsteroids(m, rand, S);
   return m;
@@ -169,18 +185,28 @@ function asteroidField(rand, sz) {
 function placeAsteroids(m, rand, S) {
   const { g } = m, { W, H } = g, TW = W * S, TH = H * S, occ = new Uint8Array(TW * TH);
   const openT = (tx, ty) => !g.get(Math.floor(tx / S), Math.floor(ty / S));
-  const clear = (tx, ty) => m.spawns.every((s) => Math.hypot(tx / S - s.x, ty / S - s.y) >= s.r + 4);
-  const put = (tx, ty, t) => {
+  const clear = (tx, ty) => m.spawns.every((s) => Math.hypot(tx / S - s.x, ty / S - s.y) >= s.r + 4)
+    && m.motifs.every((q) => Math.hypot(tx / S - q.x, ty / S - q.y) >= q.r + 1.5);
+  // the motifs' asteroids are already there
+  for (const a of m.asteroids) { const s = a.t === 217 ? 2 : 1; for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) occ[(a.y + dy) * TW + a.x + dx] = 1; }
+  const fits = (tx, ty, t) => {
     const s = t === 217 ? 2 : 1;
     // a one-tile gap round every asteroid
     for (let dy = -1; dy <= s; dy++) for (let dx = -1; dx <= s; dx++) { const x = tx + dx, y = ty + dy; if (x < 0 || y < 0 || x >= TW || y >= TH || occ[y * TW + x]) return false; }
     for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) if (!openT(tx + dx, ty + dy)) return false;
-    if (!clear(tx, ty)) return false;
+    return clear(tx, ty);
+  };
+  const put = (tx, ty, t) => {
+    const s = t === 217 ? 2 : 1;
     for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) occ[(ty + dy) * TW + tx + dx] = 1;
     m.asteroids.push({ x: tx, y: ty, t });
-    return true;
   };
-  const pair = (tx, ty, t) => { if (put(tx, ty, t)) put(TW - 1 - tx - (t === 217 ? 1 : 0), ty, t); };
+  // both halves of a pair or neither, so the field stays exactly mirrored; never one touching its own twin
+  const pair = (tx, ty, t) => {
+    const s = t === 217 ? 2 : 1, mx = TW - 1 - tx - (s - 1);
+    if (mx - (tx + s - 1) < 2 || !fits(tx, ty, t) || !fits(mx, ty, t)) return;
+    put(tx, ty, t); put(mx, ty, t);
+  };
   const kind = () => (rand() < 0.22 ? 217 : rand() < 0.5 ? 216 : 218);
   const belts = 2 + Math.floor(rand() * 2);
   for (let b = 0; b < belts; b++) {
@@ -250,8 +276,11 @@ function escort(rand, sz) {
   bite(m, rand, 0.02);
   soften(m, 2);
   // cover in the checkpoints, kept off the route itself
-  m.path.forEach(([x, y], i) => { if (i % 3 === 0) m.protect.push({ x, y, r: 1.5 }); });
+  m.path.forEach(([x, y], i) => { if (i % 3 === 0) m.protect.push({ x, y, r: 1.5, route: true }); });
   for (const c of cps) cover(m, rand, c, 3);
+  m.kinds = WALL_MOTIFS; // not mirrored: each shape stands alone
+  m.plazaCount = 3;
+  m.plazaBeside = true; // plazas open off the route, so shapes stand clear of it
   m.battle = cps;
   m.axis = [];
   m.target = { team0: "G" };

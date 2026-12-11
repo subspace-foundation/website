@@ -8,12 +8,14 @@ import { LvlGen } from "../lvlgen.js";
 import { Autotile } from "../autotile.js";
 import { TEAMS, FLAG_TILE } from "../labels.js";
 import { rng, mirrorX, repair } from "./grid.js";
-import { MODES } from "./modes.js";
+import { MODES, cover } from "./modes.js";
+import { plazas, placeAxis, placeMotifs, motifSummary } from "./place.js";
 import { analyse } from "./check.js";
 
 const S = 3; // tiles per cell
 const TRIES = 12;
 const SIZES = { small: 0.75, medium: 1, large: 1.3, huge: 1.6 };
+const SHAPES = { none: 0, some: 1, plenty: 2 };
 export const DOOR_TILE = 162;
 
 /** Mirrors the plan and everything placed on it: nodes on the mirror line (m.axis) are shared. */
@@ -28,12 +30,24 @@ function mirrorPlan(m) {
   m.bases.push(...m.bases.filter((b) => b.team >= 0).map((b) => ({ ...b, team: other(b.team), x0: mx(b.x1), x1: mx(b.x0) })));
   m.chokes.push(...m.chokes.map((c) => ({ ...c, x: W - 1 - c.x })));
   m.protect.push(...m.protect.map((p) => ({ ...p, x: mx(p.x) })));
+  m.plazas.push(...m.plazas.map((p) => ({ ...p, x: mx(p.x) })));
 }
 
-function build(mode, seed, sz) {
-  const rand = rng(seed), m = MODES[mode].fn(rand, sz);
+/**
+ * One try: the mode's plan, carved; plazas cut (left half, before mirroring); mirrored; then motifs
+ * (place.js): a centrepiece on the mirror line, and `shapes` (0 none, 1 some, 2 plenty) more, in pairs
+ * on mirrored maps, each twin exact or (`loose`) varied.
+ */
+function build(mode, seed, sz, shapes = 2, loose = true) {
+  const rand = rng(seed), m = MODES[mode].fn(rand, sz), prand = rng((seed ^ 0x5bd1e995) >>> 0);
+  if (shapes > 0 && m.plazaCount) plazas(m, prand, Math.round(m.plazaCount * (shapes === 1 ? 0.5 : 1)));
   if (m.sym) { mirrorX(m.g); mirrorPlan(m); }
   if (!m.battle.length) m.battle = m.nodes.filter((n) => n.kind === "battle");
+  for (const h of m.axisHosts || []) if (!(shapes > 0 && placeAxis(m, prand, h.n, m.kinds, S)) && h.cover) cover(m, prand, h.n, h.cover, m.sym);
+  const want = m.motifCount ? m.motifCount[shapes] : [0, Math.max(1, (m.plazaCount || 0) >> 1), (m.plazaCount || 0) + 2][shapes];
+  m.pairs = want && m.kinds ? placeMotifs(m, prand, want, m.kinds, loose, S) : 0;
+  // with plenty of shapes, a try that places fewer than this is passed over while another might do better
+  m.wantPairs = shapes === 2 ? (m.motifCount ? 3 : 2) : 0;
   if (m.post) m.post(m, S);
   m.left = repair(m);
   return m;
@@ -101,22 +115,42 @@ function putDoors(grid, m, ox, oy, N) {
   }
 }
 
+/** The motifs' wall tiles: every wall tile in a cell the motifs made rock. */
+function motifTiles(grid, m, ox, oy, N) {
+  const { W, H } = m.g, out = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (!m.mk[y * W + x] || !m.g.a[y * W + x]) continue;
+    for (let dy = 0; dy < S; dy++) for (let dx = 0; dx < S; dx++) {
+      const i = (oy + y * S + dy) * N + ox + x * S + dx;
+      if (grid[i] >= 1 && grid[i] <= 161) out.push(i);
+    }
+  }
+  return out;
+}
+
 /**
- * options: mode (ctf, base, asteroids, escort); size small|medium|large|huge; doors (Base: real doors
- * on the flag room's chokes); thickness 0 solid rock or 1-3 walls; tile: the wall tile when there's no
- * tile layout; tiles: an Autotile layout to tidy with.
- * Returns { grid, labels, checks, stats, ok, tries, mode, seed, size: [w, h] in tiles }.
+ * options: mode (ctf, base, asteroids, escort); size small|medium|large|huge; shapes none|some|plenty
+ * (motifs, default plenty); symmetry exact|loose (on mirrored modes, each motif's twin is its exact
+ * mirror image, or varied: the default); doors (Base: real doors on the flag room's chokes); thickness
+ * 0 solid rock or 1-3 walls; tile: the wall tile when there's no tile layout; tiles: an Autotile layout
+ * to tidy with; tiles2: another for the motifs' walls, so they read as built pieces.
+ * Returns { grid, labels, checks, stats, shapes, ok, tries, mode, seed, size: [w, h] in tiles }.
  */
 export function generate(seed, options = {}) {
   const mode = MODES[options.mode] ? options.mode : "ctf";
   const sz = SIZES[options.size] ?? SIZES.medium;
-  let m = null, report = null, tries = 0;
+  const shapes = SHAPES[options.shapes] ?? SHAPES.plenty, loose = options.symmetry !== "exact";
+  // the first try that passes every check and has its shapes; failing that, the passing try with the
+  // most shapes; failing that, the last try
+  let m = null, report = null, tries = 0, best = null;
   for (let k = 0; k < TRIES; k++) {
-    const next = build(mode, (seed >>> 0) * 131 + k, sz), r = analyse(next);
+    const next = build(mode, (seed >>> 0) * 131 + k, sz, shapes, loose), r = analyse(next);
     tries = k + 1;
     m = next; report = r;
-    if (r.ok) break;
+    if (r.ok && (!best || next.pairs > best.m.pairs)) best = { m: next, r };
+    if (r.ok && next.pairs >= next.wantPairs) break;
   }
+  if (best && !(report.ok && m.pairs >= m.wantPairs)) ({ m, r: report } = best);
   const { W, H } = m.g;
   const t = LvlGen.toTiles(m.g.a, W, H, { smooth: true, thickness: options.thickness ?? 0, tile: options.tile ?? 1 });
   const { grid, ox, oy, N } = t;
@@ -124,7 +158,9 @@ export function generate(seed, options = {}) {
   for (const a of m.asteroids) grid[(oy + a.y) * N + ox + a.x] = a.t;
   if (options.doors && m.doorsOk) putDoors(grid, m, ox, oy, N);
   if (options.tiles) Autotile.tidy(grid, options.tiles);
-  return { grid, labels: labelsOf(m, mode, ox, oy), checks: report.checks, stats: report.stats, ok: report.ok, tries, mode, seed, size: [W * S, H * S], plan: m };
+  if (options.tiles2 && options.tiles2 !== options.tiles) Autotile.tidyCells(grid, options.tiles2, motifTiles(grid, m, ox, oy, N), false);
+  const placed = motifSummary(m);
+  return { grid, labels: labelsOf(m, mode, ox, oy), checks: report.checks, stats: [...report.stats, ["Shapes", placed || "none"]], shapes: placed, ok: report.ok, tries, mode, seed, size: [W * S, H * S], plan: m };
 }
 
-export const Mapgen = { generate, MODES: Object.fromEntries(Object.entries(MODES).map(([k, v]) => [k, v.name])), SIZES: Object.keys(SIZES) };
+export const Mapgen = { generate, MODES: Object.fromEntries(Object.entries(MODES).map(([k, v]) => [k, v.name])), SIZES: Object.keys(SIZES), SHAPES: Object.keys(SHAPES) };

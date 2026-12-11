@@ -53,8 +53,17 @@ export function analyse(m) {
 
   if (m.battle.length && len >= 0) {
     let on = 0;
-    for (const b of m.battle) {
-      const ds = d[at(b)], dt = bfs(g, b.x, b.y).d[at(tgt)];
+    // from the open cell nearest a battle room's middle: a centrepiece may stand on the middle itself
+    const openNear = (p) => {
+      for (let r = 0; r <= 6; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = Math.round(p.x) + dx, y = Math.round(p.y) + dy;
+        if (x > 0 && y > 0 && x < W - 1 && y < H - 1 && !g.a[y * W + x]) return { x, y };
+      }
+      return p;
+    };
+    for (const b0 of m.battle) {
+      const b = openNear(b0), ds = d[at(b)], dt = bfs(g, b.x, b.y).d[at(tgt)];
       if (ds >= 0 && dt >= 0 && ds + dt <= len * 1.35) on++;
     }
     add("battle", "Battle points on the way", on >= Math.min(2, m.battle.length), `${on} of ${m.battle.length}`);

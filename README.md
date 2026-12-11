@@ -105,7 +105,11 @@ spawns, flag rooms, bases, battle points and routes, with deliberate 6-tile chok
 mirrors it where the mode is mirrored; widens any narrow place the plan didn't ask for; and checks
 that every route connects, nothing is too narrow to fly, every choke is a planned one, the teams'
 journeys match, and so on (the list shows under Randomize). It writes the spawns, bases, flag spots,
-Escort's stages and its route as game labels. The older terrain layouts (caves, rooms, rings, spokes,
+Escort's stages and its route as game labels. Composed shapes from a small motif library
+(`mapgen/motifs.js`: pillar arcs, broken rings, bracket pairs, broken arcs, small forts, crosses, gate
+posts, asteroid clusters and rings) stand in plazas cut along the corridors and as centrepieces on the
+mirror line, in pairs on mirrored maps, either exact mirror images or each side varied; their walls take
+the tileset's next wall set, so they read as built pieces. The older terrain layouts (caves, rooms, rings, spokes,
 maze) are under "Shapes".
 Walls auto tile: with a tileset that has wall sets, each wall drawn gets the piece that fits its
 neighbours (ends, bars, turns, edges and inside corners), and the Auto tile tool (T) does the same
