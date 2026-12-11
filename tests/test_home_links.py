@@ -39,6 +39,23 @@ class HomeLinks(unittest.TestCase):
         self.assertIn('<a href="/arenas/"><b>Open arenas</b><small>Find one to fly in, or start your own</small></a>', row)
         self.assertNotIn("Connection perks", row)
 
+    def test_the_ship_generator_tile_is_ready_and_opens_the_ship_lab(self):
+        # website#222: only the ship generator's tile changed; the rest are as they were
+        tools = {name: ready for name, _line, ready, _pic in build.CREATOR_TOOLS}
+        self.assertTrue(tools["Shipset and graphics generator"])
+        self.assertEqual(build.CREATOR_LINKS["Shipset and graphics generator"], "/create/lab/")
+        # the Tileset tool (website#216) is ready too
+        self.assertEqual({n for n, r in tools.items() if not r}, {"Armory and Foundry"})
+        self.assertEqual(build.CREATOR_LINKS, {"Map editor": "/create/map/", "Tileset": "/create/tiles/", "Game mode creator": "/create/#build-arena",
+                                               "Shipset and graphics generator": "/create/lab/",
+                                               "Packs and scripts": "/create/#pack"})
+        tile = build.creator_tiles().split("Shipset and graphics generator")[0].rsplit("<li", 1)[1]
+        self.assertIn('href="/create/lab/"', tile)
+        self.assertIn("ct-ready", tile)
+        create = (ROOT / "templates/create.html").read_text("utf-8")
+        ships = create[create.index('id="ships"'):]
+        self.assertIn('href="/create/lab/"', ships[:ships.index("</section>")])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -738,17 +738,17 @@ class Build(unittest.TestCase):
         self.assertIn("save to your collection", lines["Armory and Foundry"])
         self.assertIn("other players share", lines["Armory and Foundry"])
         coming = [n for n, _l, r, _p in build.CREATOR_TOOLS if not r]
-        # the ship tool turns a picture into frames; generating a set is still to come
-        self.assertEqual(coming, ["Shipset and graphics generator", "Armory and Foundry"])
-        self.assertEqual(grid.count("ct-ready"), 5)
-        self.assertEqual(grid.count("ct-soon"), 2)
+        # the Ship Lab generates ships, ship sets and weapon graphics (website#222), and the Tileset tool is built
+        self.assertEqual(coming, ["Armory and Foundry"])
+        self.assertEqual(grid.count("ct-ready"), 6)
+        self.assertEqual(grid.count("ct-soon"), 1)
         # seven tiles, three across: Armory and Foundry, where the rest is kept, takes the last row
         self.assertEqual(grid.count('class="ct-wide-li"'), 1)
         self.assertRegex(grid, r'<li class="ct-wide-li"><div class="ct ct-off ct-wide">.*<b>Armory and Foundry</b>')
         # each tile with a part of the creator suite links to it; the rest stay plain
         links = dict((n, h) for h, n in re.findall(r'<a class="ct[^"]*" href="([^"]+)">.*?<b>([^<]+)</b>', grid))
         self.assertEqual(links, {"Map editor": "/create/map/", "Tileset": "/create/tiles/", "Game mode creator": "/create/#build-arena",
-                                 "Shipset and graphics generator": "/create/#ships", "Packs and scripts": "/create/#pack"})
+                                 "Shipset and graphics generator": "/create/lab/", "Packs and scripts": "/create/#pack"})
         create = (self.out / "create" / "index.html").read_text()
         for anchor in ("build-arena", "ships", "pack"):
             self.assertIn(f'id="{anchor}"', create)
