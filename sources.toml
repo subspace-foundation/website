@@ -161,12 +161,23 @@ module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "c0
 
 # Capture the flag 0.2.0: the CTF HUD 1.1.1 with its three layouts as the pack choice `layout`
 # (oss-client#337, #340), which an arena's owner may set, and the module 0.2.0 with its winner
-# banner (oss-server#208, #234). Signed.
+# banner (oss-server#208, #234). Signed, and published until 0.2.1 (below, a candidate) is signed.
+# Its own files are kept as they were signed, in features/ctf-0.2.0, so its bundle builds byte for
+# byte the same.
 [[features]]
 name = "Capture the flag 0.2.0"
-folder = "features/ctf"
+folder = "features/ctf-0.2.0"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "756de36160889de29f35f8c2e1f89dc408a28e88", path = "examples/lua/ctf" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "f5eeec60b4b51dda0a2c0b10f10aca9fbcb0922b", path = "examples/ctf-hud" }
+
+# Capture the flag 0.2.1 (website#173): the CTF HUD 1.1.2, which draws the layout picked in the Hub,
+# read from the pack's settings as the zone stores it, `feature.layout` (oss-client#358). The
+# module is 0.2.1, unchanged but for its version (oss-server#253). Not published until signed.
+[[feature_candidates]]
+name = "Capture the flag 0.2.1"
+folder = "features/ctf"
+module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "d398bca16cd5e3c5e28868af4920a54588882b80", path = "examples/lua/ctf" }
+pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "cb7890cc9a1e2d42ef6b84db3c6d3b0ad7c1fe73", path = "examples/ctf-hud" }
 
 # Base duel 0.1.0 (oss-server#241): two teams start in their own bases and win a round at the
 # other base's win point (a region, one tile, or the defenders' flag) or by wiping the other team

@@ -1,5 +1,12 @@
 # Changes
 
+## 0.2.1
+
+- The HUD draws the layout picked in the Hub: the CTF HUD 1.1.2 reads the pack choice as the zone
+  stores it, `feature.layout` (oss-client#358). The CTF HUD 1.1.1 read `layout`, so it always drew
+  classic. The module is 0.2.1, unchanged
+  but for its version (oss-server#253).
+
 ## 0.2.0
 
 - The HUD's layout: the CTF HUD pack 1.1.1 offers classic, minimal and big-score, and the zone, or
