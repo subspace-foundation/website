@@ -1,5 +1,7 @@
-/* My zones (/zones/): link a zone to this site, bind a player, see linked zones, and look at a
-   zone's arenas, settings, map and level files through the zone link.
+/* My zones (/zones/): link a zone to this site, bind a player, see linked zones, a zone's arenas,
+   its bundles and its arena requests, through the zone link. Each arena has its own page on My
+   arenas (my-arenas.js): the zone's Arenas table links there, and the older addresses of an arena's
+   views here (oldRoute) go there.
    site.js imports this module on the page that has [data-zones]; nothing else loads it.
 
    It talks to the site service under /api/me/ (site-service docs/api.md, "The zone link"). Every
@@ -8,12 +10,12 @@
    Text that comes from a zone (names, settings, file names) is only ever set as textContent. */
 
 import { api, messageFor, forgetPilot, dateWords, PATHS } from "./account.js";
-import { decodeLvl, drawLvl } from "./lvl-view.js";
 import { showFeatures } from "./zone-features.js";
 import { showArenas } from "./zone-arenas.js";
-import { showBots, zoneHasBots } from "./zone-bots.js";
 
 export const ZONES_PATH = "/zones/";
+/** One page per arena, for every arena a player may change (my-arenas.js). */
+export const MY_ARENAS_PATH = "/my-arenas/";
 /** How long a code works, in minutes (site-service CODE_SECONDS). */
 export const CODE_MINUTES = 10;
 /** The public page of a zone's owned arenas and arena log. */
@@ -26,46 +28,67 @@ const FEATURE_ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 /** An Armory item's id (site-service: 16 base64url characters), for "&mode=". */
 const ARMORY_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** The view a hash names: "#zone=z1&arena=pub" → { zone: "z1", arena: "pub", tab: "" };
-    "#zone=z1&tab=features" → the zone's Features tab ("&tab=owned": its Owned arenas tab;
-    "&tab=bots": its Bots tab);
-    "&add=<feature id>" (or "&update=", "&manage=") on the Features tab
-    opens that feature's Add (or Update, or its settings) at once, as the Add to my zone button on a
-    feature's page asks. "#zone=z1&tab=owned&arena=duel-pit" opens the editors of an arena you own
-    or help with (`own`); "&edit=features" goes to their Features part, and "&add=<feature id>" opens
-    that feature's Add there. "&mode=<armory id>" with "&add=" starts the game mode wizard from a mode
-    saved in the account's Armory (`mode`; only present when given): with no arena named, the page
-    opens it in your one open arena, or asks which. "#zone-name=Wormhole&tab=owned" names a zone by the name it gives
-    itself, for links that cannot know its id (the Hub's "Build an arena"): the page finds which of
-    your zones it is, and keeps the rest of the hash. */
+/** The view a hash names: "#zone=z1" → the zone's Arenas tab; "&tab=features" its Bundles tab, where
+    "&add=<feature id>" (or "&update=", "&manage=") opens that feature's Add (or Update, or its
+    settings) at once, as the Add to my zone button on a feature's page asks; "&tab=requests" its
+    Arena requests tab. "#zone-name=Wormhole" names a zone by the name it gives itself, for links that
+    cannot know its id: the page finds which of your zones it is, and keeps the rest of the hash.
+    An arena's own views are on My arenas: oldRoute says where an older address goes. */
 export function parseRoute(hash) {
-  const none = { zone: "", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" };
+  const none = { zone: "", arena: "", tab: "", add: "", update: "", manage: "" };
   let p;
   try { p = new URLSearchParams(String(hash || "").replace(/^#/, "")); } catch { return none; }
   const zone = /^[A-Za-z0-9_-]{1,64}$/.test(p.get("zone") || "") ? p.get("zone") : "";
   const named = (p.get("zone-name") || "").trim();
   const zoneName = !zone && named && named.length <= 64 && !/[\u0000-\u001f]/.test(named) ? named : "";
-  const asked = ["owned", "features", "bots"].includes(p.get("tab")) ? p.get("tab") : "";
-  // Arena names: letters and digits, and since zone-link 0.3.0 `-` (owned arenas like duel-pit).
-  const arena = /^[A-Za-z0-9-]{1,15}$/.test(p.get("arena") || "") ? p.get("arena").toLowerCase() : "";
+  const tab = (zone || zoneName) && ["features", "requests"].includes(p.get("tab")) ? p.get("tab") : "";
   const fid = (k) => (FEATURE_ID.test(p.get(k) || "") ? p.get(k) : "");
-  // On the Owned arenas tab, `arena` is the arena whose editors open; elsewhere, the arena to look at.
-  if (asked === "owned" && (zone || zoneName)) {
-    const own = arena;
-    const add = fid("add");
-    const mode = add && ARMORY_ID.test(p.get("mode") || "") ? p.get("mode") : "";
-    const edit = own && (p.get("edit") === "features" || mode) ? "features" : "";
-    let view = { ...none, zone, tab: "owned", own, edit, add: own || mode ? add : "" };
-    if (mode) view = { ...view, mode };
-    return zoneName ? { ...view, zoneName } : view;
-  }
-  const a = zone ? arena : "";
-  const tab = (zone || zoneName) && !a ? asked : "";
   const add = tab === "features" ? fid("add") : "";
   const update = tab === "features" && !add ? fid("update") : "";
   const manage = tab === "features" && !add && !update ? fid("manage") : "";
-  const view = { ...none, zone, arena: a, tab, add, update, manage };
+  const view = { ...none, zone, tab, add, update, manage };
   return zoneName ? { ...view, zoneName } : view;
+}
+
+/** The address of an arena's page, or of the My arenas list (perhaps of one zone):
+    { zone | zoneName, arena, tab, add, mode }. The Overview tab is left out. */
+export function arenaPage({ zone = "", zoneName = "", arena = "", tab = "", add = "", mode = "" } = {}) {
+  const p = new URLSearchParams();
+  if (zone) p.set("zone", zone);
+  else if (zoneName) p.set("zone-name", zoneName);
+  else return MY_ARENAS_PATH;
+  if (arena) p.set("arena", arena);
+  if (tab && tab !== "overview" && !(arena && add)) p.set("tab", tab);
+  if (add) { p.set("add", add); if (mode) p.set("mode", mode); }
+  return `${MY_ARENAS_PATH}#${p}`;
+}
+
+/** Where an older My zones address goes now, or "" for one this page still shows. An arena's views
+    ("#zone=Z&arena=A", the Owned arenas tab's editors, its saved-mode links, the Bots tab) are on My
+    arenas; the Owned arenas tab itself is the Arena requests tab. */
+export function oldRoute(hash) {
+  let p;
+  try { p = new URLSearchParams(String(hash || "").replace(/^#/, "")); } catch { return ""; }
+  const zone = /^[A-Za-z0-9_-]{1,64}$/.test(p.get("zone") || "") ? p.get("zone") : "";
+  const named = (p.get("zone-name") || "").trim();
+  const zoneName = !zone && named && named.length <= 64 && !/[\u0000-\u001f]/.test(named) ? named : "";
+  if (!zone && !zoneName) return "";
+  const where = zone ? { zone } : { zoneName };
+  const tab = p.get("tab") || "";
+  const arena = /^[A-Za-z0-9-]{1,15}$/.test(p.get("arena") || "") ? p.get("arena").toLowerCase() : "";
+  const add = FEATURE_ID.test(p.get("add") || "") ? p.get("add") : "";
+  const mode = add && ARMORY_ID.test(p.get("mode") || "") ? p.get("mode") : "";
+  if (tab === "owned") {
+    if (arena) {
+      const features = p.get("edit") === "features" || !!mode;
+      return arenaPage({ ...where, arena, tab: features ? "mode" : "", add: features ? add : "", mode: features ? mode : "" });
+    }
+    if (mode) return arenaPage({ ...where, add, mode });
+    return zone ? `${ZONES_PATH}#${new URLSearchParams({ zone, tab: "requests" })}` : arenaPage(where);
+  }
+  if (tab === "bots") return arenaPage({ ...where, tab: "bots" });
+  if (arena && zone && !tab) return arenaPage({ zone, arena });
+  return "";
 }
 
 /** Which of `zones` (from /api/me/zones) is the zone called `name`, or "". The public arena
@@ -89,24 +112,15 @@ export async function findZoneByName(zones, name, { directory = [], ask = async 
 }
 
 /** The hash for a view. */
-export function routeHash({ zone = "", zoneName = "", arena = "", tab = "", add = "", update = "", manage = "", own = "", edit = "", mode = "" } = {}) {
+export function routeHash({ zone = "", zoneName = "", tab = "", add = "", update = "", manage = "" } = {}) {
   if (!zone && !zoneName) return "";
   const p = new URLSearchParams(zone ? { zone } : { "zone-name": zoneName });
-  if (tab === "owned") {
-    p.set("tab", tab);
-    if (own) {
-      p.set("arena", own);
-      if (edit === "features" || add) p.set("edit", "features");
-    }
-    if (add && (own || mode)) p.set("add", add);
-    if (add && mode) p.set("mode", mode);
-  } else if (arena && zone) p.set("arena", arena);
-  else if (tab === "features") {
+  if (tab === "features") {
     p.set("tab", tab);
     if (add) p.set("add", add);
     else if (update) p.set("update", update);
     else if (manage) p.set("manage", manage);
-  } else if (tab === "bots") p.set("tab", tab);
+  } else if (tab === "requests") p.set("tab", tab);
   return `#${p}`;
 }
 
@@ -228,8 +242,6 @@ export function mount(doc = document, env = {}) {
   let seq = 0;
   /** Zone names from zone_info, for the heading. */
   const zoneNames = new Map();
-  /** Object URLs made for the shown view; revoked when the view changes. */
-  let urls = [];
 
   function signedOut() {
     forgetPilot(store, doc);
@@ -398,15 +410,21 @@ export function mount(doc = document, env = {}) {
   }
 
   async function route() {
+    // An older address (an arena's view, the Owned arenas tab, the Bots tab) goes where it lives now.
+    const go = oldRoute(loc.hash);
+    if (go) {
+      if (typeof loc.replace === "function") loc.replace(go);
+      else loc.assign(go);
+      if (!go.startsWith(MY_ARENAS_PATH)) route();
+      return;
+    }
     const want = parseRoute(loc.hash);
-    const { zone, arena, tab, add, update, manage, own, edit, zoneName, mode = "" } = want;
-    const key = `${zone}/${arena}/${tab}/${add}/${update}/${manage}/${own}/${edit}/${zoneName || ""}/${mode}`;
+    const { zone, tab, add, update, manage, zoneName } = want;
+    const key = `${zone}/${tab}/${add}/${update}/${manage}/${zoneName || ""}`;
     if (key === shown) return;
     shown = key;
     const mine = ++seq;
     const left = () => mine !== seq;
-    for (const u of urls) URL.revokeObjectURL(u);
-    urls = [];
     if (!zone) {
       view.hidden = true;
       home.hidden = false;
@@ -422,12 +440,12 @@ export function mount(doc = document, env = {}) {
       // The zone's own name when it gave one, with its id small underneath; both as text.
       const t = $("#zone-title");
       t.className = name ? "h2 mz-title mz-named" : "h2 mz-title";
-      t.replaceChildren(arena ? `${name || zone} · ${arena}` : name || zone);
+      t.replaceChildren(name || zone);
       if (name) t.append(el("span", "mz-title-id", zone));
-      back.textContent = arena ? `Back to ${name || zone}` : "Back to My zones";
+      back.textContent = "Back to My zones";
     };
     title(zoneNames.get(zone) || "");
-    back.href = arena ? routeHash({ zone }) : ZONES_PATH;
+    back.href = ZONES_PATH;
     const vstate = $("#zone-state");
     body.replaceChildren();
     if (!z) { say(vstate, loaded ? "You have no zone with that id." : loadError || "Your zones are still loading…"); return; }
@@ -437,19 +455,13 @@ export function mount(doc = document, env = {}) {
     const name = info.ok && info.data.ok && typeof info.data.ok.name === "string" ? info.data.ok.name.trim().slice(0, 64) : "";
     if (name) zoneNames.set(zone, name);
     title(name);
-    if (arena) { await showArena(z, arena, body, vstate, left); return; }
     const scopes = info.ok && info.data.ok && Array.isArray(info.data.ok.scopes) ? info.data.ok.scopes : z.scopes || [];
     const owned = scopes.includes("arenas");
-    // The Bots tab, for a zone whose link serves bots (zone-link 0.6.0 lists list_bots and set_bots).
-    const bots = owned && info.ok && zoneHasBots(info.data.ok);
-    body.append(tabs(z.zone_id, tab, owned, bots));
-    if (tab === "owned") {
+    body.append(tabs(z.zone_id, tab, owned));
+    if (tab === "requests") {
       if (!owned) { say(vstate, "This zone does not let players ask for arenas through the site."); return; }
       if (!info.ok) { say(vstate, zoneMessage(info)); return; }
-      await showArenas(z, body, { doc, el, say, ask, zoneMessage, left, vstate, info, fetchImpl, open: { own, edit, add, mode }, setHash, routeHash });
-    } else if (tab === "bots") {
-      if (!bots) { say(vstate, info.ok ? "This zone does not manage bots through the site." : zoneMessage(info)); return; }
-      await showBots(z, body, { doc, el, say, ask, zoneMessage, left, vstate, info, fromBase64 });
+      await showArenas(z, body, { doc, el, say, ask, zoneMessage, left, vstate, info, fetchImpl });
     } else if (tab === "features") {
       await showFeatures(z, body, { doc, el, say, ask, call, fetchImpl, common, zoneMessage, left, vstate, open: { add, update, manage } });
     } else {
@@ -457,13 +469,13 @@ export function mount(doc = document, env = {}) {
     }
   }
 
-  /** The zone's views: its arenas, its features, and (when it allows them) owned arenas and bots. */
-  function tabs(zoneId, tab, owned, bots) {
+  /** The zone's views: its arenas, its bundles, and (when it allows owned arenas) arena requests.
+      An arena's own views, bots included, are on My arenas. */
+  function tabs(zoneId, tab, owned) {
     const nav = el("nav", "mz-tabs");
     nav.setAttribute("aria-label", "This zone");
     const views = [["", "Arenas"], ["features", "Bundles"]];
-    if (owned) views.push(["owned", "Owned arenas"]);
-    if (bots) views.push(["bots", "Bots"]);
+    if (owned) views.push(["requests", "Arena requests"]);
     for (const [t, words] of views) {
       const a = el("a", "mz-tab", words);
       a.href = routeHash({ zone: zoneId, tab: t });
@@ -508,9 +520,12 @@ export function mount(doc = document, env = {}) {
     for (const a of list) {
       const r = el("tr");
       const name = el("td");
-      const link = el("a", "", a.name);
-      link.href = routeHash({ zone: z.zone_id, arena: a.name });
-      name.append(link);
+      // Each arena's page on My arenas, which says what the player may do there.
+      if (/^[A-Za-z0-9-]{1,15}$/.test(String(a.name))) {
+        const link = el("a", "", a.name);
+        link.href = arenaPage({ zone: z.zone_id, arena: a.name.toLowerCase() });
+        name.append(link);
+      } else name.textContent = a.name;
       r.append(
         name,
         el("td", "num", a.live ? String(a.players ?? 0) : "not running"),
@@ -521,94 +536,6 @@ export function mount(doc = document, env = {}) {
     }
     if (list.length) { table.append(thead, tbody); sec.append(table); }
     body.append(sec);
-  }
-
-  async function showArena(z, arena, body, vstate, left) {
-    const settings = await ask(z.zone_id, "get_settings", { arena });
-    if (left() || !settings) return;
-    if (!settings.ok) { say(vstate, zoneMessage(settings)); return; }
-    say(vstate, "");
-
-    const set = el("section", "set-sec");
-    const h = el("h2", "h2", "Settings");
-    set.append(h, el("p", "hint", "What this arena's configuration holds, as the zone sent it. Modules, the map and level files, and anything else the zone keeps to itself are left out. Editing comes next."));
-    const groups = groupSettings(settings.data.ok && settings.data.ok.settings);
-    if (!groups.length) set.append(el("p", "hint", "No settings."));
-    for (const [section, rows] of groups) {
-      const d = el("details", "mz-section");
-      const sum = el("summary", "", section);
-      sum.append(el("span", "aside num", ` ${rows.length}`));
-      const dl = el("dl", "dl mz-settings");
-      for (const { key, value } of rows) dl.append(el("dt", "", key), el("dd", "v", value));
-      d.append(sum, dl);
-      set.append(d);
-    }
-    body.append(set);
-
-    const map = await ask(z.zone_id, "get_map", { arena });
-    if (left()) return;
-    const files = await ask(z.zone_id, "list_files", { arena });
-    if (left() || !map || !files) return;
-    const ms = el("section", "set-sec");
-    ms.append(el("h2", "h2", "Map"));
-    if (!map.ok) ms.append(el("p", "formmsg", zoneMessage(map)));
-    else if (!map.data.ok || !map.data.ok.map) ms.append(el("p", "hint", "This arena has no map file."));
-    else {
-      const m = map.data.ok.map;
-      const dl = el("dl", "dl acct-dl");
-      dl.append(el("dt", "", "File"), el("dd", "", m.name), el("dt", "", "Size"), el("dd", "", sizeWords(m.size)),
-        el("dt", "", "SHA-256"), el("dd", "v mz-hash", m.sha256));
-      ms.append(dl);
-      const bytes = fromBase64(m.data);
-      const lvl = bytes && decodeLvl(bytes);
-      if (!lvl) ms.append(el("p", "hint", "The map file could not be read as a map."));
-      else {
-        const fig = el("figure", "mz-map");
-        const canvas = doc.createElement("canvas");
-        canvas.setAttribute("role", "img");
-        canvas.setAttribute("aria-label", `The map: ${lvl.tiles.length} tiles`);
-        if (drawLvl(canvas, lvl.tiles)) {
-          fig.append(canvas, el("figcaption", "hint", `${lvl.tiles.length} tiles. Walls grey, doors yellow, safe zones green, goals blue, flags orange.`));
-          ms.append(fig);
-        }
-      }
-      if (bytes && globalThis.Blob && globalThis.URL && URL.createObjectURL) {
-        const a = el("a", "btn btn-secondary btn-sm", "Download the map");
-        a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
-        urls.push(a.href);
-        // A fixed name: the file name the zone sends is not trusted for the person's disk.
-        a.download = `${arena}.lvl`;
-        const acts = el("div", "acts");
-        acts.append(a);
-        ms.append(acts);
-      }
-    }
-    body.append(ms);
-
-    const fs = el("section", "set-sec");
-    fs.append(el("h2", "h2", "Level files"));
-    if (!files.ok) fs.append(el("p", "formmsg", zoneMessage(files)));
-    else {
-      const list = (files.data.ok && files.data.ok.files) || [];
-      if (!list.length) fs.append(el("p", "hint", "This arena has no level files."));
-      const ul = el("ul", "mz-files");
-      for (const f of list) {
-        ul.append(el("li", "", f.size == null ? `${f.name} · missing on the zone` : `${f.name} · ${sizeWords(f.size)}`));
-      }
-      if (list.length) fs.append(ul);
-    }
-    body.append(fs);
-  }
-
-  /** Puts `view` in the address without showing it again: the page already shows it (an Edit
-      opened in place). A later Back or reload shows the same thing. */
-  function setHash(view) {
-    const h = routeHash(view);
-    const v = parseRoute(h);
-    shown = `${v.zone}/${v.arena}/${v.tab}/${v.add}/${v.update}/${v.manage}/${v.own}/${v.edit}/${v.zoneName || ""}/${v.mode || ""}`;
-    const hist = env.history || globalThis.history;
-    if (hist && typeof hist.replaceState === "function") hist.replaceState(null, "", h);
-    else loc.hash = h;
   }
 
   (env.window || globalThis).addEventListener?.("hashchange", () => { route(); });

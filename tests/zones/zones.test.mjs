@@ -1,43 +1,41 @@
 // Unit tests for My zones' module. Run: node --test tests/zones/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { page, router, tick } from "./dom.mjs";
+import { page, router, tick, openArenaPage } from "./dom.mjs";
 import {
   parseRoute, routeHash, sizeWords, codeSteps, zoneMessage, groupSettings, fromBase64, statusLine, mount,
-  ZONES_PATH, findZoneByName,
+  ZONES_PATH, findZoneByName, oldRoute,
 } from "../../static/zones.js";
+import { mount as mountArenas } from "../../static/my-arenas.js";
 
-test("routes: a zone and an arena in the hash, checked against the spec's alphabets", () => {
-  assert.deepEqual(parseRoute("#zone=z1a2&arena=Pub"), { zone: "z1a2", arena: "pub", tab: "", add: "", update: "", manage: "", own: "", edit: "" });
-  assert.deepEqual(parseRoute("#zone=z1a2"), { zone: "z1a2", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" });
-  assert.deepEqual(parseRoute(""), { zone: "", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" });
-  assert.deepEqual(parseRoute("#zone=../x"), { zone: "", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" }, "not an identifier");
-  assert.deepEqual(parseRoute("#zone=z1&arena=../maps"), { zone: "z1", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" }, "never a path");
-  assert.deepEqual(parseRoute("#arena=pub"), { zone: "", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" }, "an arena needs a zone");
-  assert.equal(routeHash({ zone: "z1", arena: "pub" }), "#zone=z1&arena=pub");
+test("routes: a zone in the hash, checked against the spec's alphabets; an arena goes to My arenas", () => {
+  assert.deepEqual(parseRoute("#zone=z1a2"), { zone: "z1a2", arena: "", tab: "", add: "", update: "", manage: "" });
+  assert.deepEqual(parseRoute(""), { zone: "", arena: "", tab: "", add: "", update: "", manage: "" });
+  assert.deepEqual(parseRoute("#zone=../x"), { zone: "", arena: "", tab: "", add: "", update: "", manage: "" }, "not an identifier");
+  assert.equal(oldRoute("#zone=z1a2&arena=Pub"), "/my-arenas/#zone=z1a2&arena=pub");
+  assert.equal(oldRoute("#zone=z1&arena=../maps"), "", "never a path");
+  assert.equal(oldRoute("#arena=pub"), "", "an arena needs a zone");
   assert.equal(routeHash({ zone: "z1" }), "#zone=z1");
   assert.equal(routeHash({}), "");
-  assert.deepEqual(parseRoute(routeHash({ zone: "b_-9", arena: "duel2" })), { zone: "b_-9", arena: "duel2", tab: "", add: "", update: "", manage: "", own: "", edit: "" });
+  assert.deepEqual(parseRoute(routeHash({ zone: "b_-9" })), { zone: "b_-9", arena: "", tab: "", add: "", update: "", manage: "" });
 });
 
 test("routes: a zone's Bundles tab", () => {
-  assert.deepEqual(parseRoute("#zone=z1&tab=features"), { zone: "z1", arena: "", tab: "features", add: "", update: "", manage: "", own: "", edit: "" });
-  assert.deepEqual(parseRoute("#zone=z1&tab=other"), { zone: "z1", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" }, "only the known tab");
-  assert.deepEqual(parseRoute("#tab=features"), { zone: "", arena: "", tab: "", add: "", update: "", manage: "", own: "", edit: "" }, "a tab needs a zone");
-  assert.equal(parseRoute("#zone=z1&arena=pub&tab=features").tab, "", "an arena has no tabs");
-  assert.equal(routeHash({ zone: "z1", tab: "features", add: "", update: "", manage: "", own: "", edit: "" }), "#zone=z1&tab=features");
-  assert.equal(routeHash({ zone: "z1", arena: "pub", tab: "features", add: "", update: "", manage: "", own: "", edit: "" }), "#zone=z1&arena=pub");
+  assert.deepEqual(parseRoute("#zone=z1&tab=features"), { zone: "z1", arena: "", tab: "features", add: "", update: "", manage: "" });
+  assert.deepEqual(parseRoute("#zone=z1&tab=other"), { zone: "z1", arena: "", tab: "", add: "", update: "", manage: "" }, "only the known tab");
+  assert.deepEqual(parseRoute("#tab=features"), { zone: "", arena: "", tab: "", add: "", update: "", manage: "" }, "a tab needs a zone");
+  assert.equal(routeHash({ zone: "z1", tab: "features", add: "", update: "", manage: "" }), "#zone=z1&tab=features");
 });
 
 test("routes: the Bundles tab opened at a bundle's Add or Update, ids as feature.toml has them", () => {
-  assert.deepEqual(parseRoute("#zone=z1&tab=features&add=example.tag-run"), { zone: "z1", arena: "", tab: "features", add: "example.tag-run", update: "", manage: "", own: "", edit: "" });
-  assert.deepEqual(parseRoute("#zone=z1&tab=features&update=example.teams"), { zone: "z1", arena: "", tab: "features", add: "", update: "example.teams", manage: "", own: "", edit: "" });
+  assert.deepEqual(parseRoute("#zone=z1&tab=features&add=example.tag-run"), { zone: "z1", arena: "", tab: "features", add: "example.tag-run", update: "", manage: "" });
+  assert.deepEqual(parseRoute("#zone=z1&tab=features&update=example.teams"), { zone: "z1", arena: "", tab: "features", add: "", update: "example.teams", manage: "" });
   assert.equal(parseRoute("#zone=z1&add=example.tag-run").add, "", "only on the Bundles tab");
   assert.equal(parseRoute("#zone=z1&tab=features&add=../x").add, "", "never a path");
   assert.equal(parseRoute("#zone=z1&tab=features&add=Example.X").add, "", "lower case, as an id is");
   assert.equal(parseRoute("#zone=z1&tab=features&add=a.b&update=a.b").update, "", "one at a time: Add wins");
   assert.equal(routeHash({ zone: "z1", tab: "features", add: "example.tag-run" }), "#zone=z1&tab=features&add=example.tag-run");
-  assert.equal(routeHash({ zone: "z1", tab: "features", update: "example.teams", manage: "", own: "", edit: "" }), "#zone=z1&tab=features&update=example.teams");
+  assert.equal(routeHash({ zone: "z1", tab: "features", update: "example.teams", manage: "" }), "#zone=z1&tab=features&update=example.teams");
   assert.equal(routeHash({ zone: "z1", add: "example.tag-run" }), "#zone=z1", "no Add without the tab");
   assert.deepEqual(parseRoute(routeHash({ zone: "z1", tab: "features", add: "a.b" })).add, "a.b");
 });
@@ -168,29 +166,18 @@ test("mount: a zone's refusal is said in words; signed out goes to sign in and b
   assert.equal(went, `/sign-in/?next=${encodeURIComponent(ZONES_PATH)}`);
 });
 
-test("mount opens an arena: grouped settings, the map's file, and level files", async () => {
+test("mount: an arena's address is replaced with its page on My arenas, and nothing is asked of it", async () => {
   const { doc, root } = page();
-  const lvlBytes = Buffer.from([1, 0, 0, 1]).toString("base64"); // one wall tile at (1, 0)
   const fetch = router({
     "GET /api/me/zones": [200, { zones: [ZONE] }],
-    [`POST /api/me/zones/${ZONE.zone_id}/ops`]: [200, (b) => ({ ok: {
-      zone_info: { name: "Test Zone" },
-      get_settings: { settings: [{ section: "Bullet", key: "BulletSpeed", value: "2000" }] },
-      get_map: { map: { name: "pub.lvl", size: 4, sha256: "cd", data: lvlBytes } },
-      list_files: { files: [{ name: "pub.lvz", size: 2048 }, { name: "gone.lvz", size: null }] },
-    }[b.op] })],
+    [`POST /api/me/zones/${ZONE.zone_id}/ops`]: [200, { ok: { name: "Test Zone" } }],
   });
-  mount(doc, { fetch, location: { hash: `#zone=${ZONE.zone_id}&arena=pub` }, window: {} });
+  const loc = { hash: `#zone=${ZONE.zone_id}&arena=pub`, replace(u) { this.replaced = u; } };
+  mount(doc, { fetch, location: loc, window: {} });
   for (let i = 0; i < 12; i++) await tick();
-  const text = root.querySelector("#zone-body").textContent;
-  assert.match(text, /Bullet/);
-  assert.match(text, /BulletSpeed/);
-  assert.match(text, /pub\.lvl/);
-  assert.match(text, /pub\.lvz · 2 KB/);
-  assert.match(text, /gone\.lvz · missing on the zone/);
-  assert.doesNotMatch(text, /could not be read as a map/);
-  const ops = fetch.calls.filter((c) => c.key.endsWith("/ops")).map((c) => [c.body.op, c.body.args?.arena]);
-  assert.deepEqual(ops.filter(([op]) => op !== "zone_info"), [["get_settings", "pub"], ["get_map", "pub"], ["list_files", "pub"]]);
+  assert.equal(loc.replaced, `/my-arenas/#zone=${ZONE.zone_id}&arena=pub`);
+  assert.equal(root.querySelector("#zone-body").children.length, 0);
+  assert.ok(!fetch.calls.some((c) => c.body && ["get_settings", "get_map", "list_files"].includes(c.body.op)), "the arena isn't read here");
 });
 
 test("mount: a view that was left stops; its late answers add nothing", async () => {
@@ -201,27 +188,26 @@ test("mount: a view that was left stops; its late answers add nothing", async ()
   const base = router({
     "GET /api/me/zones": [200, { zones: [ZONE] }],
     [`POST /api/me/zones/${ZONE.zone_id}/ops`]: [200, (b) => ({ ok: {
-      zone_info: { name: "Slow Zone" },
-      list_arenas: { arenas: [{ name: "pub", live: true, players: 1 }] },
-      get_settings: { settings: [{ section: "Misc", key: "Fast", value: "1" }] },
-      get_map: { map: null },
-      list_files: { files: [] },
+      zone_info: { name: "Slow Zone", scopes: ["read", "arenas"] },
+      list_arenas: { arenas: [{ name: "leftover", live: true, players: 1 }] },
+      list_my_arenas: { arenas: [] },
+      arena_log: { events: [] },
     }[b.op] })],
   });
-  let first = true; // only the zone view's request is slow; the arena view's answers at once
+  let first = true; // only the zone view's request is slow; the Arena requests view's answers at once
   const fetch = async (path, init) => {
     if (init.method === "POST" && JSON.parse(init.body).op === "zone_info" && first) { first = false; await gate; }
     return base(path, init);
   };
   const ui = mount(doc, { fetch, location: loc, window: {} });
   for (let i = 0; i < 4; i++) await tick();
-  loc.hash = `#zone=${ZONE.zone_id}&arena=pub`;
+  loc.hash = `#zone=${ZONE.zone_id}&tab=requests`;
   await ui.route();
   release();
   for (let i = 0; i < 8; i++) await tick();
   const text = root.querySelector("#zone-body").textContent;
-  assert.match(text, /Fast/, "the arena is shown");
-  assert.doesNotMatch(text, /Slow Zone|Arenas/, "the zone view that was left added nothing");
+  assert.match(text, /Start an arena/, "the Arena requests tab is shown");
+  assert.doesNotMatch(text, /leftover/, "the zone view that was left added nothing");
 });
 
 test("mount: when the list fails to load, a zone link says why, not that there is no such zone", async () => {
@@ -236,17 +222,13 @@ test("mount: when the list fails to load, a zone link says why, not that there i
   assert.doesNotMatch(said, /no zone with that id/);
 });
 
-test("mount: the map downloads as <arena>.lvl, whatever the zone calls it, and its URL is revoked on leaving", async () => {
-  const { doc, root } = page();
+test("My arenas: the map downloads as <arena>.lvl, whatever the zone calls it, and its URL is revoked on leaving", async () => {
   const lvlBytes = Buffer.from([1, 0, 0, 1]).toString("base64");
-  const loc = { hash: `#zone=${ZONE.zone_id}&arena=pub` };
   const fetch = router({
     "GET /api/me/zones": [200, { zones: [ZONE] }],
     [`POST /api/me/zones/${ZONE.zone_id}/ops`]: [200, (b) => ({ ok: {
-      zone_info: { name: "Z" }, list_arenas: { arenas: [] },
-      get_settings: { settings: [] },
+      zone_info: { name: "Z", scopes: ["read", "arenas"] }, list_arenas: { arenas: [] }, list_my_arenas: { arenas: [] },
       get_map: { map: { name: "../../evil.exe", size: 4, sha256: "cd", data: lvlBytes } },
-      list_files: { files: [] },
     }[b.op] })],
   });
   const made = [], revoked = [];
@@ -254,13 +236,12 @@ test("mount: the map downloads as <arena>.lvl, whatever the zone calls it, and i
   URL.createObjectURL = () => { const u = `blob:test/${made.length}`; made.push(u); return u; };
   URL.revokeObjectURL = (u) => { revoked.push(u); };
   try {
-    const ui = mount(doc, { fetch, location: loc, window: {} });
-    for (let i = 0; i < 12; i++) await tick();
-    const a = root.querySelector("#zone-body").all().find((e) => e.tagName === "A" && e.download !== undefined);
+    const page_ = await openArenaPage(mountArenas, fetch, `#zone=${ZONE.zone_id}&arena=pub&tab=map`, { settle: 20 });
+    const a = page_.arena.all().find((e) => e.tagName === "A" && e.download !== undefined);
     assert.ok(a, "a download link");
     assert.equal(a.download, "pub.lvl");
-    loc.hash = `#zone=${ZONE.zone_id}`;
-    await ui.route();
+    await page_.go(`#zone=${ZONE.zone_id}`);
+    assert.ok(made.length > 0);
     assert.deepEqual(revoked, made, "every object URL of the left view is revoked");
   } finally {
     URL.createObjectURL = createObjectURL;
@@ -268,11 +249,9 @@ test("mount: the map downloads as <arena>.lvl, whatever the zone calls it, and i
   }
 });
 
-/* -------------------------------------------- a zone named, not numbered (#zone-name=) */
-
 test("routes: #zone-name names a zone by its own name, with a tab, when no id is given", () => {
-  assert.deepEqual(parseRoute("#zone-name=Wormhole&tab=owned"),
-    { zone: "", arena: "", tab: "owned", add: "", update: "", manage: "", own: "", edit: "", zoneName: "Wormhole" });
+  assert.deepEqual(parseRoute("#zone-name=Wormhole&tab=requests"),
+    { zone: "", arena: "", tab: "requests", add: "", update: "", manage: "", zoneName: "Wormhole" });
   assert.equal(parseRoute("#zone-name=%20Wormhole%20").zoneName, "Wormhole");
   assert.equal(parseRoute("#zone-name=Wormhole&tab=nope").tab, "");
   assert.equal(parseRoute(`#zone-name=${"x".repeat(65)}`).zoneName, undefined);
@@ -320,10 +299,10 @@ test("mount: #zone-name that is none of your zones shows the list and says how t
     "GET /api/arenas?limit=100": [503, { error: { code: "link_off", message: "" } }],
     [`POST /api/me/zones/${ZONE.zone_id}/ops`]: [200, { ok: { name: "Vega", scopes: ["read"] } }],
   });
-  const loc = { hash: "#zone-name=Wormhole&tab=owned" };
+  const loc = { hash: "#zone-name=Wormhole&tab=requests" };
   mount(doc, { fetch, location: loc, window: {} });
   for (let i = 0; i < 12; i++) await tick();
-  assert.equal(loc.hash, "#zone-name=Wormhole&tab=owned");
+  assert.equal(loc.hash, "#zone-name=Wormhole&tab=requests");
   assert.equal(root.querySelector("#zones-home").hidden, false);
   assert.equal(root.querySelector("#zone-view").hidden, true);
   assert.match(root.querySelector("#zones-state").textContent, /None of your zones is Wormhole yet\. Bind your player there/);

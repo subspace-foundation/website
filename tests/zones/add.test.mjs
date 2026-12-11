@@ -233,10 +233,10 @@ const rec = (name, state = "active") => ({ name, state });
 test("each arena's state: ready, added (Edit), not open, not on the owner list, staff only, full", () => {
   const c = (r, content, policy = POLICY, e = ownerEntry()) => arenaChoice("z1", r, content, policy, e, ID);
   const ready = c(rec("duel"), []);
-  assert.deepEqual([ready.kind, ready.action, ready.href], ["ready", "Add", `/zones/#zone=z1&tab=owned&arena=duel&edit=features&add=${ID}`]);
+  assert.deepEqual([ready.kind, ready.action, ready.href], ["ready", "Add", `/my-arenas/#zone=z1&arena=duel&add=${ID}`]);
   assert.match(c(rec("duel"), null).text, /checks when you add it/, "the zone didn't say what runs there");
   const added = c(rec("duel"), [{ id: ID }]);
-  assert.deepEqual([added.kind, added.action, added.href], ["added", "Edit duel", "/zones/#zone=z1&tab=owned&arena=duel&edit=features"]);
+  assert.deepEqual([added.kind, added.action, added.href], ["added", "Edit duel", "/my-arenas/#zone=z1&arena=duel&tab=mode"]);
   assert.equal(c(rec("duel", "requested"), null).kind, "closed");
   assert.equal(c(rec("duel"), [], { ...POLICY, owner_list: ["x.other"] }).kind, "unlisted");
   assert.equal(c(rec("duel"), [], { owner_may: "none" }).kind, "unlisted");
@@ -279,13 +279,13 @@ test("the picker lists your arenas first, Add opens the arena's editors at the b
   assert.deepEqual(arenas.map((a) => [a.dataset.arena, a.dataset.kind]),
     [["duel", "ready"], ["race", "added"], ["full", "full"], ["wait", "closed"]], "archived arenas are left out");
   const add = arenas[0].querySelector("a");
-  assert.deepEqual([add.textContent, add.href], ["Add", `/zones/#zone=wh&tab=owned&arena=duel&edit=features&add=${ID}`]);
+  assert.deepEqual([add.textContent, add.href], ["Add", `/my-arenas/#zone=wh&arena=duel&add=${ID}`]);
   assert.equal(add.getAttribute("aria-label"), "Add to duel in Wormhole");
   assert.equal(arenas[1].querySelector("a").textContent, "Edit race");
   assert.doesNotMatch(wh.textContent, /staff haven't given you the right|every arena/, "not staff here: no whole-zone line");
   const st = rows[1];
   assert.match(st.textContent, /You own no arenas here\./);
-  assert.equal(st.querySelector(".add-zone-none").querySelector("a").href, "/zones/#zone=zstaff&tab=owned");
+  assert.equal(st.querySelector(".add-zone-none").querySelector("a").href, "/my-arenas/#zone=zstaff");
   assert.equal(st.querySelector(".add-zone-whole").querySelector("a").textContent, "Add to every arena in Staffed (staff)");
   const contentAsked = fetch.calls.filter((c) => c.body && c.body.op === "arena_content").map((c) => c.body.args.name);
   assert.deepEqual(contentAsked.sort(), ["duel", "full", "race"], "only open arenas are read");

@@ -12,7 +12,7 @@
    zone_info, list_my_arenas and arena_content (site-service docs/api.md). Text from a zone is only ever set as textContent. */
 
 import { api, signInHref } from "./account.js";
-import { zoneMessage, routeHash, ZONES_PATH } from "./zones.js";
+import { zoneMessage, routeHash, arenaPage, ZONES_PATH } from "./zones.js";
 import { cmpVersion, unmetWords } from "./zone-features.js";
 import { zoneHasOwnerFeatures, featuresMax, ownerList, ownerOf } from "./zone-owner-features.js";
 
@@ -78,15 +78,15 @@ export function zoneChoice(z, cat, id) {
     `rec` is a list_my_arenas record; `content` its features (arena_content), or null when the zone
     didn't say; `policy` zone_info's `arenas`; `entry` the catalogue's entry, or null.
     kind: ready, added, closed, unlisted, staff, full. Ready and added have an href: the arena's
-    editors on My zones, at the feature's Add, or at its Features part to edit it. */
+    Game mode tab on My arenas, at the feature's Add, or showing what runs there to edit it. */
 export function arenaChoice(zid, rec, content, policy, entry, id) {
   const name = rec.name;
   const out = (kind, text, extra = {}) => ({ kind, text, href: "", action: "", ...extra });
-  const own = (v) => `${ZONES_PATH}${routeHash({ zone: zid, tab: "owned", own: name, ...v })}`;
+  const own = (v) => arenaPage({ zone: zid, arena: name, tab: "mode", ...v });
   if (rec.state !== "active") return out("closed", "The arena isn't open, so nothing can be added to it.");
   const have = Array.isArray(content) ? content : null;
   if (have && have.some((f) => f && f.id === id)) {
-    return out("added", "Added already.", { href: own({ edit: "features" }), action: `Edit ${name}` });
+    return out("added", "Added already.", { href: own({}), action: `Edit ${name}` });
   }
   if (!ownerList(policy).has(id)) return out("unlisted", "Not on this zone's list of bundles arena owners may add.");
   if (entry && !ownerOf(entry, entry.version)) return out("staff", "Only the zone's staff add this one.");
@@ -263,7 +263,7 @@ export function mount(doc = document, env = {}) {
       if (!arenas.length) {
         const p = el("li", "hint add-zone-none", "You own no arenas here. ");
         const a = el("a", "link", "Start an arena");
-        a.href = `${ZONES_PATH}${routeHash({ zone: z.zone_id, tab: "owned" })}`;
+        a.href = arenaPage({ zone: z.zone_id });
         p.append(a);
         ul.append(p);
       }

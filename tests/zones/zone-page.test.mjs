@@ -94,7 +94,7 @@ test("signed in with an open arena: Your arena first, with what runs in it, Edit
   const cards = sec.querySelectorAll(".zp-yours-card");
   assert.equal(cards.length, 1, "a declined request is not your arena");
   assert.match(cards[0].textContent, /duel-pit.*Open.*Running: Capture <the> flag\./);
-  assert.equal(cards[0].link("Edit duel-pit").href, "/zones/#zone=z7&tab=owned&arena=duel-pit");
+  assert.equal(cards[0].link("Edit duel-pit").href, "/my-arenas/#zone=z7&arena=duel-pit");
   assert.equal(cards[0].link("Play duel-pit").href, "https://play.example.org/w?arena=duel-pit");
   const ops = fetch.calls.filter((c) => c.key.includes("/ops")).map((c) => `${c.key} ${c.body.op}`);
   assert.deepEqual(ops, ["POST /api/me/zones/z7/ops list_my_arenas", "POST /api/me/zones/z7/ops arena_content"], "only that zone is asked, and no zone_info");
@@ -107,13 +107,13 @@ test("an arena waiting for staff: its state and My zones, no Play", async () => 
   await mount(doc, { fetch });
   const card = root.querySelector(".zp-yours-card");
   assert.match(card.textContent, /slow-burn.*Waiting for staff/);
-  assert.equal(card.link("Open in My zones").href, "/zones/#zone=z7&tab=owned");
+  assert.equal(card.link("Open in My zones").href, "/zones/#zone=z7&tab=requests");
   assert.equal(card.link("Play slow-burn"), null);
   assert.ok(!fetch.calls.some((c) => c.body && c.body.op === "arena_content"), "only an open arena is read");
 });
 
 test("no arena here, or the zone not among yours: Start an arena", async () => {
-  for (const [ops, href] of [[myOps([]), "/zones/#zone=z7&tab=owned"], [null, "/zones/#zone-name=Wormhole&tab=owned"]]) {
+  for (const [ops, href] of [[myOps([]), "/my-arenas/#zone=z7"], [null, "/zones/#zone-name=Wormhole&tab=owned"]]) {
     const { doc, root } = zonePage({ zoneName: "Wormhole", owned: "/zones/#zone-name=Wormhole&tab=owned" });
     const routes = { "GET /api/arenas?limit=100": DIR, "GET /api/me/zones": [200, ops ? ME : { zones: [ME.zones[1]] }] };
     if (ops) routes["POST /api/me/zones/z7/ops"] = ops;
