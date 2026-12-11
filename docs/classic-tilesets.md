@@ -16,6 +16,13 @@ removable on request (`ASSET_POLICY.md`).
   and map editor's pages. With no pin, or when it can't be fetched (public CI has no access), the build
   skips them with a warning and the pickers show no such group. A folder that is there but malformed
   (a missing sheet, a layout without its credit or with a licence) stops the build.
+  `--require-classic-tilesets` (the Hub's deploy) makes "no pin" or "can't be fetched" stop the build
+  too, so a deploy never drops the sheets from the live site unnoticed.
+- **Recorded in the registry.** `assets/PROVENANCE.json` has a public entry for each source sheet the
+  style list uses (`classic-original-*`: its file name, year, SHA-256, size, duplicates and any text it
+  carries, mirroring the private repository's own `PROVENANCE.json`) and for each sheet the build can
+  copy (`classic-sheet-*`, made from those sources). `tests/test_provenance.py` checks they agree with
+  `tools/classic-styles.json`, so a new style or source needs its entry.
 - **Listed apart, with their notice and credits.** Both pickers list them under "Classic community
   tilesets (rights unverified)", below the CC0 themes, with each sheet's source sheets, years and any
   zone or author text, and an ⓘ that opens the approved notice (`static/tiles/classic.js`). Before a

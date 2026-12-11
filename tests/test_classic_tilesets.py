@@ -83,6 +83,20 @@ class ClassicTilesets(unittest.TestCase):
             self.assertFalse((out / "create" / "tiles" / "classic").exists())
             self.assertIn('data-classic=""', (out / "create" / "tiles" / "index.html").read_text("utf-8"))
 
+    def test_required_but_missing_stops_the_build(self):
+        # The Hub's deploy passes --require-classic-tilesets, so a pin it can't fetch, or no source at
+        # all, stops the deploy rather than quietly dropping the sheets from the live site.
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            with self.assertRaisesRegex(build.PackError, "couldn't be fetched"):
+                make_site(d / "a", require_classic_tilesets=True,
+                          toml=SOURCE_TOML + '\n[classic_tilesets]\nrepo = "file:///nonexistent/classic-tilesets"\n'
+                                              'rev = "' + "a" * 40 + '"\npath = "made"\n')
+            with self.assertRaisesRegex(build.PackError, "no source"):
+                make_site(d / "b", require_classic_tilesets=True)
+            out = make_site(d / "c", require_classic_tilesets=True, classic_tilesets=self.made)
+            self.assertTrue((out / "create" / "tiles" / "classic" / "index.json").is_file())
+
     def test_a_malformed_folder_or_config_stops_the_build(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)
