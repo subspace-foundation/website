@@ -24,6 +24,18 @@ luals = "crates/oss-pack/luals"
 # Not this project's work (see that folder's README); the build copies it, it is not kept here.
 classic_tiles = "assets/classic/graphics/tiles.bm2"
 
+# Name Effects 1.2.0, the flames from oss-client#298 (merged as a4cae2d), for home's showcase
+# (website#163). A source of its own so the one above keeps its rev: its packs' pack-only
+# features are signed as built from it, and a newer rev changes round-hud.zip and every bundle's
+# homepage.
+[[pack_source]]
+name = "oss-client name effects"
+repo = "https://github.com/subspace-foundation/oss-client"
+rev = "a4cae2dc2072748a86ce70dd93052aad651227b5"
+path = "examples"
+packs = ["name-fx"]
+readme = "examples/README.md"
+
 # The packs oss-client ships ready for zones (packs/), apart from its examples. Wormhole
 # serves its Voice Menu, foundation.voice-menu. Each pack named here needs a bullet in the
 # README, or the build stops.

@@ -411,12 +411,20 @@ class Build(unittest.TestCase):
             self.run_build()
 
     def test_real_sources_list_what_wormhole_serves_and_the_api2_demos(self):
-        # sources.toml lists the packs on Wormhole's featured band and the Pack API 2 demos, no more
-        # (from every source: the examples, and the full Voice Menu from oss-client's packs/).
+        # sources.toml lists the packs on Wormhole's featured band, the Pack API 2 demos and home's
+        # showcase (the name flames, website#163), no more (from every source: the examples, and the
+        # full Voice Menu from oss-client's packs/).
         import tomllib
         srcs = tomllib.loads((build.ROOT / "sources.toml").read_text())["pack_source"]
         listed = [p for src in srcs for p in src["packs"]]
-        self.assertEqual(sorted(listed), sorted(build.WORMHOLE_PACKS + build.API2_DEMOS))
+        self.assertEqual(sorted(listed), sorted(build.WORMHOLE_PACKS + build.API2_DEMOS + build.SHOWCASE_PACKS))
+        # the flames are Name Effects 1.2.0 as merged (oss-client#298, merged as a4cae2d)
+        [fx] = [src for src in srcs if "name-fx" in src["packs"]]
+        self.assertEqual((fx["path"], fx["packs"]), ("examples", ["name-fx"]))
+        self.assertEqual(fx["rev"], "a4cae2dc2072748a86ce70dd93052aad651227b5")
+        # the other examples keep the rev their pack-only features were signed at
+        [examples] = [src for src in srcs if src["path"] == "examples" and src is not fx]
+        self.assertEqual(examples["rev"], "86556fcabbcb35e2cd696f3d18db92e184dfe57c")
         for src in srcs:
             self.assertRegex(src["rev"], r"^[0-9a-f]{40}$")
 
@@ -508,6 +516,43 @@ class Build(unittest.TestCase):
             total += clip.stat().st_size
         self.assertLess(total, 3_000_000)
 
+    def test_name_flames_page_plays_its_recording_and_is_no_api2_demo(self):
+        # website#163: Name Effects has a clip recorded in game, like the API 2 demos, but is not one
+        man = manifest({}, pack_id='"foundation.name-fx"', name='"Name Effects"')
+        make_zip(self.src / "examples/name-fx.zip", {}, man=man)
+        self.run_build()
+        page = (self.out / "packs/foundation.name-fx/index.html").read_text()
+        video = re.search(r"<video [^>]*>", page).group(0)
+        self.assertIn('src="/static/shots/name-fx.mp4"', video)
+        self.assertIn('poster="/static/shots/name-fx.jpg"', video)
+        self.assertNotIn("autoplay", video)
+        self.assertIn("Recorded in game: three players wearing flames on their names", page)
+        self.assertNotIn("api2-note", page)
+        listing = (self.out / "packs/index.html").read_text()
+        self.assertNotIn('<span class="tag">API 2 demo</span>', listing)
+        self.assertIn('src="/static/shots/name-fx-thumb.jpg"', listing)
+        self.assertIn(build.esc(build.SHORT_LINES["foundation.name-fx"]), listing)
+
+    def test_name_flames_recording_exists_at_the_games_size_and_stays_small(self):
+        shots = build.ROOT / "static/shots"
+        clip, webm = shots / "name-fx.mp4", shots / "name-fx.webm"
+        poster, thumb = shots / "name-fx.jpg", shots / "name-fx-thumb.jpg"
+        for f in (clip, webm, poster, thumb):
+            self.assertTrue(f.is_file(), f)
+        self.assertLess(clip.stat().st_size, 1_000_000)
+        self.assertLess(webm.stat().st_size, 1_000_000)
+        # 1280x720: the game's 640x360, each pixel doubled (JPEG's frame header holds height, width)
+        def jpeg_size(path):
+            b = path.read_bytes()
+            i = 2
+            while i < len(b):
+                marker, length = b[i + 1], int.from_bytes(b[i + 2:i + 4], "big")
+                if marker in (0xC0, 0xC2):
+                    return int.from_bytes(b[i + 7:i + 9], "big"), int.from_bytes(b[i + 5:i + 7], "big")
+                i += 2 + length
+        self.assertEqual(jpeg_size(poster), (1280, 720))
+        self.assertEqual(jpeg_size(thumb), (160, 90))
+
     def test_readme_bullet_with_a_note_after_the_name(self):
         text = "- **Fireworks** (graphics): fireworks where\n  ships die.\n"
         self.assertEqual(build.readme_blurbs(text), {"Fireworks": "fireworks where ships die."})
@@ -558,7 +603,8 @@ class Build(unittest.TestCase):
         # website#137: the pack system one example at a time (Voice Menu, then Kill Streak), the creator
         # suite, the door, the rest
         for pid, name in (("foundation.voice-menu", "Voice Menu"), ("foundation.fireworks", "Fireworks"),
-                          ("example.kill-streak", "Kill Streak"), ("zz.apple", "Apple")):
+                          ("example.kill-streak", "Kill Streak"), ("foundation.name-fx", "Name Effects"),
+                          ("zz.apple", "Apple")):
             make_zip(self.src / f"examples/{pid}.zip", {}, man=manifest({}, pack_id=f'"{pid}"', name=f'"{name}"'))
         self.run_build()
         home = (self.out / "index.html").read_text()
@@ -568,19 +614,38 @@ class Build(unittest.TestCase):
         self.assertEqual(at, sorted(at), "in the order the maintainer asked for")
         self.assertIn('<a class="home-h-link" href="/create/">Creator suite</a> for anything for your arena or zone</h2>', home)
         self.assertIn("Update everything right from your browser.", home)
-        # the packs: Voice Menu, then Kill Streak, each with its note; the sound key on Voice Menu only
+        # the packs (website#163): the flames, Voice Menu, then Kill Streak, each with its note; the
+        # sound key on Voice Menu only
         step = home.split('id="home-packs"', 1)[1].split("</section>", 1)[0]
-        shows = step.split('<li class="hs">')[1:]
-        self.assertEqual([re.findall(r'href="/packs/([^/]+)/"', x) for x in shows], [["foundation.voice-menu"], ["example.kill-streak"]])
-        self.assertIn('data-demo="voicemenu"', shows[0])
-        self.assertIn('class="sound-key hc-sound" aria-pressed="false"', shows[0])
+        shows = re.split(r'<li class="hs" id="hs-\d" data-name="[^"]*">', step)[1:]
+        self.assertEqual([re.findall(r'href="/packs/([^/]+)/"', x) for x in shows],
+                         [["foundation.name-fx"], ["foundation.voice-menu"], ["example.kill-streak"]])
+        self.assertEqual(re.findall(r'<li class="hs" id="(hs-\d)" data-name="([^"]*)">', step),
+                         [("hs-1", "Name Effects"), ("hs-2", "Voice Menu"), ("hs-3", "Kill Streak")])
+        self.assertIn("<h3 class=\"h3\">Set a name on fire</h3>", shows[0])
+        clip = re.search(r"<video [^>]*>.*?</video>", shows[0]).group(0)
+        self.assertIn('class="hs-clip"', clip)
+        self.assertEqual(re.findall(r'<source src="([^"]+)" type="([^"]+)">', clip),
+                         [("/static/shots/name-fx.webm", "video/webm"), ("/static/shots/name-fx.mp4", "video/mp4")])
+        self.assertIn('width="640" height="360"', clip, "the game's own size")
+        self.assertIn("muted", clip)
+        self.assertNotIn("autoplay", clip, "the script starts it, and never under reduced motion")
+        self.assertIn('data-demo="voicemenu"', shows[1])
+        self.assertIn('class="sound-key hc-sound" aria-pressed="false"', shows[1])
         self.assertEqual(step.count("sound-key"), 1, "only Voice Menu has the sound key")
-        self.assertIn('data-demo="killstreak"', shows[1])
+        self.assertIn('data-demo="killstreak"', shows[2])
         self.assertIn("a small bundle of sounds, art and scripts", shows[0], "the notes say what packs are")
-        self.assertIn("pinned by its hash", shows[1])
+        self.assertIn("the new version the next time they join", shows[1])
+        self.assertIn("pinned by its hash", shows[2])
         self.assertNotIn("zz.apple", step)
         self.assertNotIn("foundation.fireworks", step)
-        self.assertIn('href="/packs/">All 5 packs', step)  # with the fixture's test.hello
+        self.assertIn('href="/packs/">All 6 packs', step)  # with the fixture's test.hello
+        # one at a time: the cycle's controls are in the page but hidden until its script runs, so a
+        # page without scripts lists the three; one dot per example
+        self.assertIn('<div class="hs-cycle" data-cycle>', step)
+        self.assertIn('<div class="hs-controls" hidden>', step)
+        self.assertEqual(step.count('class="hs-dot"'), 3)
+        self.assertIn('<script type="module" src="/static/home-cycle.js"></script>', home)
         # no features published in this build: that step is left out, not shown empty
         self.assertNotIn('id="home-features"', home)
 
@@ -693,7 +758,8 @@ class Build(unittest.TestCase):
             want = ["/static/site.js"] + (["/static/create/page.js"] if page.parent.name == "create" else []) \
                 + (["/static/download.js"] if page.parent.name == "download" else []) \
                 + (["/static/map/page.js"] if page.parent.name == "map" else []) \
-                + (["/static/create/start.js"] if page.parent.relative_to(self.out).as_posix() == "create/2" else [])
+                + (["/static/create/start.js"] if page.parent.relative_to(self.out).as_posix() == "create/2" else []) \
+                + (["/static/home-cycle.js"] if page == self.out / "index.html" else [])
             self.assertEqual(srcs, want, page.name)
 
     def test_pack_creator_2_is_built_but_not_linked(self):
