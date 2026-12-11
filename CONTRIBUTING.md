@@ -22,12 +22,14 @@ tests (`python3 -m unittest discover -s tests` and the `node --test` suites CI r
   graphics, community maps and tilesets from the classic game, or anything taken from another game
   or site. Proposing that the project carry such art is welcome, as an issue, and the maintainer
   decides. "It was freely downloadable" or "everyone used it" is not a licence.
-- **AI-generated art** (PixelLab or any other image-generation service or model) gets category
-  `ai-generated` and status `unverified`: name the service, model and date in `creator.note`,
-  link the terms that applied as `licence.evidence`, and say what image it started from, if any.
-  Do not label it CC0, MIT or anything else yourself; the maintainer decides how such output is
-  offered (ASSET_POLICY.md, "AI-generated art"). Art made by the project's own code generators is
-  `new-or-licensed`, as before.
+- **AI-generated art** gets category `ai-generated`. Name the service, model and date in
+  `creator.note`, and say what image it started from, if any.
+  - **PixelLab:** status `licensed`, `spdx` `CC-BY-4.0`, `licence.evidence`
+    `ASSET_POLICY.md, "Decided services": PixelLab`; credit "SubSpace Foundation", made with
+    PixelLab. That is the maintainer's decision for PixelLab output (ASSET_POLICY.md).
+  - **Any other service:** status `unverified`, with the terms that applied as `licence.evidence`.
+    Don't label it CC0, MIT, CC BY or anything else yourself; ask for a decision in an issue.
+  - Art made by the project's own code generators is `new-or-licensed`, as before.
 - Converting an asset (for example `.bm2` to `.png`) does not change whose it is or its status: the
   converted file's entry names what it came from (`derived_from`).
 

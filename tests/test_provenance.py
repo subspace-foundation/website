@@ -68,6 +68,11 @@ def repo_files():
             and not p.relative_to(ROOT).as_posix().startswith(("dist/", ".cache/"))]
 
 
+# AI services whose output the maintainer has decided how to offer (ASSET_POLICY.md, "Decided services"):
+# the service's name as an entry's creator.note gives it, and the one licence its output is offered under.
+DECIDED_AI_SERVICES = {"pixellab": "CC-BY-4.0"}
+
+
 def licence_problems(e: dict) -> list[str]:
     """What is wrong with an entry's licence fields for its status and category (ASSET_POLICY.md)."""
     lic, errs = e["licence"], []
@@ -79,10 +84,19 @@ def licence_problems(e: dict) -> list[str]:
     elif lic["spdx"] is not None:
         errs.append("unverified or unknown rights are never given a licence")
     if e["category"] == "ai-generated":
+        note = (e["creator"].get("note") or "").lower()
         if lic["status"] not in ("licensed", "unverified", "unknown"):
             errs.append("AI-generated art is not labelled the project's by default")
-        if not e["creator"].get("note"):
+        if not note:
             errs.append("AI-generated art names the service and model that made it")
+        if lic["status"] == "licensed":
+            decided = [svc for svc in DECIDED_AI_SERVICES if svc in note]
+            if not decided:
+                errs.append("only a decided AI service's output is licensed (ASSET_POLICY.md, \"Decided services\")")
+            elif lic["spdx"] != DECIDED_AI_SERVICES[decided[0]]:
+                errs.append(f"{decided[0]} output is offered under {DECIDED_AI_SERVICES[decided[0]]} only")
+            if "Decided services" not in (lic["evidence"] or ""):
+                errs.append("a licensed AI-generated entry points at the decision (ASSET_POLICY.md, \"Decided services\")")
     if e["category"] in ("original-developer", "historical-community") and lic["status"] == "project":
         errs.append("historical art is never the project's own")
     return errs
@@ -121,6 +135,23 @@ class ProvenanceTest(unittest.TestCase):
         unnamed = json.loads(json.dumps(base))
         del unnamed["creator"]["note"]
         self.assertTrue(licence_problems(unnamed), "AI-generated art that doesn't name its service")
+
+    def test_pixellab_output_is_cc_by_and_other_services_are_undecided(self):
+        decision = 'ASSET_POLICY.md, "Decided services": PixelLab'
+        pixellab = {"id": "x", "category": "ai-generated", "creator": {"alias": None, "note": "PixelLab, 2026-12-11"},
+                    "licence": {"status": "licensed", "spdx": "CC-BY-4.0", "evidence": decision}}
+        self.assertEqual(licence_problems(pixellab), [])
+        as_cc0 = json.loads(json.dumps(pixellab))
+        as_cc0["licence"]["spdx"] = "CC0-1.0"
+        self.assertTrue(licence_problems(as_cc0), "PixelLab output under another licence than the decided one")
+        no_record = json.loads(json.dumps(pixellab))
+        no_record["licence"]["evidence"] = "PixelLab's terms"
+        self.assertTrue(licence_problems(no_record), "licensed without pointing at the decision")
+        other = json.loads(json.dumps(pixellab))
+        other["creator"]["note"] = "Another image service, 2026-12-11"
+        self.assertTrue(licence_problems(other), "an undecided service's output marked licensed")
+        other["licence"] = {"status": "unverified", "spdx": None, "evidence": "its terms"}
+        self.assertEqual(licence_problems(other), [])
 
     def test_repository_paths_exist(self):
         for e in self.entries:
