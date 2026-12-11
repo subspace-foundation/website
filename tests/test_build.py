@@ -636,20 +636,21 @@ class Build(unittest.TestCase):
         self.assertIn('class="sound-key hc-sound" aria-pressed="false"', shows[0])
         self.assertEqual(step.count("sound-key"), 1, "only Voice Menu has the sound key")
         self.assertIn('data-demo="killstreak"', shows[1])
-        # website#200: each card names two or three of the system's draws next to Continuum; the
-        # preview is only a loose picture for it
-        self.assertIn("New screens, menus and sounds, from the zone", shows[0])
-        self.assertIn("they can&#x27;t carry a sound or add a menu", shows[0])
-        self.assertIn("its server checks every request", shows[0])
-        self.assertIn("One pack for every zone, and smoother play", shows[1])
-        self.assertIn("checked against its hash, with its scripts in a sandbox", shows[1])
-        self.assertIn("faster position updates and compression", shows[1])
-        self.assertIn("Modern graphics, on any computer", shows[2])
-        self.assertIn("plays in the browser today", shows[2])
-        self.assertIn("only if a key it trusts signed it", shows[2])
+        # website#200: each card is a short headline naming a big feature and one punchy line; the home
+        # page says only what we do, never what Continuum can't
+        self.assertIn("Zones bring their own game", shows[0])
+        self.assertIn("delivered the moment you join", shows[0])
+        self.assertIn("Play in your browser", shows[1])
+        self.assertIn("Nothing to install", shows[1])
+        self.assertIn("A modern look", shows[2])
+        self.assertIn("real light from every shot and explosion", shows[2])
+        for show in shows:
+            body = re.search(r'<p>(.*?)</p>', show.split('class="hs-body"')[1], re.S).group(1)
+            self.assertLess(len(body), 100, "one short line per card")
+        self.assertNotIn("Continuum", "".join(shows))
+        self.assertNotIn("home-lead", step.split('class="hs"')[0])
         for pack_head in ("Talk to your team in one key", "Make a moment of every streak", "Make a name stand out"):
             self.assertNotIn(pack_head, step)
-        self.assertNotIn("Nothing to download", step)
         # what it's built on: after the creator suite, before the door, with no claim it can't back
         self.assertLess(home.index('id="home-create"'), home.index('id="home-built"'))
         self.assertLess(home.index('id="home-built"'), home.index('id="home-door"'))
@@ -659,9 +660,7 @@ class Build(unittest.TestCase):
             self.assertIn(words, built)
         for claim in ("unchanged", "every ASSS module", "encryption", "game runs over QUIC"):
             self.assertNotIn(claim, built)
-        self.assertIn('<h3 class="h3">Modern graphics, on any computer</h3>', shows[2])
-        for draw in ("Glow, animation, lighting", "world markers", "classic zones still look classic"):
-            self.assertIn(draw, shows[2])
+        self.assertIn('<h3 class="h3">A modern look</h3>', shows[2])
         clip = re.search(r"<video [^>]*>.*?</video>", shows[2]).group(0)
         self.assertIn('class="hs-clip"', clip)
         self.assertEqual(re.findall(r'<source src="([^"]+)" type="([^"]+)">', clip),
