@@ -99,7 +99,7 @@ test("each arena refusal has its own plain sentence", () => {
 
 test("the route has the Owned arenas tab", () => {
   assert.deepEqual(parseRoute("#zone=z1&tab=owned"), { zone: "z1", arena: "", tab: "owned", add: "", update: "", manage: "", own: "", edit: "" });
-  assert.equal(parseRoute("#zone=z1&tab=owned&add=x.y").add, "", "add is for the Features tab only");
+  assert.equal(parseRoute("#zone=z1&tab=owned&add=x.y").add, "", "add is for the Bundles tab only");
   assert.equal(routeHash({ zone: "z1", tab: "owned" }), "#zone=z1&tab=owned");
   assert.equal(parseRoute("#zone=z1&arena=Duel-Pit").arena, "duel-pit", "owned arenas may have -");
 });
@@ -190,7 +190,7 @@ test("the tab is offered only where the zone allows arenas, and shows the policy
   const fetch = fakeZone();
   const { root, body } = await openTab(fetch);
   const tabs = body.querySelector(".mz-tabs");
-  assert.deepEqual(tabs.children.map((a) => a.textContent), ["Arenas", "Features", "Owned arenas"]);
+  assert.deepEqual(tabs.children.map((a) => a.textContent), ["Arenas", "Bundles", "Owned arenas"]);
   assert.equal(tabs.children[2].getAttribute("aria-current"), "page");
   assert.match(body.textContent, /The zone's staff look at each request/);
   assert.match(body.textContent, /public: names, pitches and staff decisions/);
@@ -213,7 +213,7 @@ test("the tab is offered only where the zone allows arenas, and shows the policy
   };
   mount(doc, { fetch: f2, location: { hash: `#zone=${ZID}&tab=owned` }, window: {} });
   await settle();
-  assert.deepEqual(r2.querySelector(".mz-tabs").children.map((a) => a.textContent), ["Arenas", "Features"]);
+  assert.deepEqual(r2.querySelector(".mz-tabs").children.map((a) => a.textContent), ["Arenas", "Bundles"]);
   assert.match(r2.querySelector("#zone-state").textContent, /does not let players ask for arenas/);
 });
 

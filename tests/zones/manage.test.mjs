@@ -354,7 +354,7 @@ test("Configure: another arena's settings, and a failed restart that the zone un
   await body.button("Apply").click();
   await settle();
   const text = body.textContent;
-  assert.match(text, /Stopped at “Start the feature”: The zone said: main\.lua:9: <oops>/);
+  assert.match(text, /Stopped at “Start the bundle”: The zone said: main\.lua:9: <oops>/);
   assert.match(text, /In the arena pub\./);
   assert.match(text, /The zone undid what it had done: nothing in the zone was changed\./);
   assert.ok(body.button("Preview changes"), "it can be tried again");
@@ -461,7 +461,7 @@ test("Update: a failure the zone rolled back says the old version runs as before
   await settle();
   const text = body.textContent;
   assert.deepEqual(body.querySelector(".fx-progress").children.map((d) => d.className), ["check check-ok", "check check-ok", "check check-ok", "check check-err"]);
-  assert.match(text, /Stopped at “Start the feature”: The zone said: main\.lua:5: <bad>/);
+  assert.match(text, /Stopped at “Start the bundle”: The zone said: main\.lua:5: <bad>/);
   assert.match(text, /The zone undid what it had done: nothing in the zone was changed\. 0\.2\.0 is running as before\./);
   assert.ok(body.button("Try the update again"));
   assert.doesNotMatch(text, /Updating: 0\.2\.0 keeps running/, "the row is back to normal");
@@ -504,7 +504,7 @@ test("Remove: says what stops and what is kept, needs the id typed, and keeps da
   await settle();
   assert.deepEqual(sent(fetch, "remove_feature"), [{ id: "example.tag-run", delete_data: false }]);
   assert.match(body.textContent, /Tag run is removed\. Its saved data is kept, so adding it again finds it\./);
-  assert.match(body.textContent, /No features installed\./);
+  assert.match(body.textContent, /No bundles installed\./);
 });
 
 test("Remove: deleting saved data takes its own yes, and sends confirm", async () => {
@@ -537,16 +537,16 @@ test("Remove: deleting saved data takes its own yes, and sends confirm", async (
   assert.match(body.textContent, /Its saved data was deleted\./);
 });
 
-test("Remove: a feature others need is refused with their names, and nothing changed", async () => {
-  const fetch = site({ reply: { remove_feature: () => zoneError("in_use", "Other features require it.", { stage: null, rolled_back: false, by: ["example.league"] }) } });
+test("Remove: a bundle others need is refused with their names, and nothing changed", async () => {
+  const fetch = site({ reply: { remove_feature: () => zoneError("in_use", "Other bundles require it.", { stage: null, rolled_back: false, by: ["example.league"] }) } });
   const body = await openTab(fetch);
   await body.button("Remove").click();
   await settle();
   await body.querySelector("#fx-remove-id").type_("example.tag-run");
   await body.querySelector(".fx-danger").click();
   await settle();
-  assert.match(body.textContent, /The zone said: Other features require it\./);
-  assert.match(body.textContent, /Installed features need it: example\.league\./);
+  assert.match(body.textContent, /The zone said: Other bundles require it\./);
+  assert.match(body.textContent, /Installed bundles need it: example\.league\./);
   assert.match(body.textContent, /Nothing in the zone was changed\./);
 });
 

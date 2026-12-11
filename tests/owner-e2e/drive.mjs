@@ -117,7 +117,7 @@ await run("spawns", async () => {
   return `Team 0 at ${out.spawns["Team0-X"]},${out.spawns["Team0-Y"]} r${out.spawns["Team0-Radius"]}; Team 1 at ${out.spawns["Team1-X"]},${out.spawns["Team1-Y"]}; saved`;
 });
 
-// 5. The Features part: the catalogue loads and the wizard asks how to go.
+// 5. The Bundles part: the catalogue loads and the wizard asks how to go.
 await run("catalogue", async () => {
   await b.goto(`${editor()}&edit=features`);
   const seen = await b.until(() => {
@@ -125,7 +125,7 @@ await run("catalogue", async () => {
     if (t.includes("First time adding a game mode?")) return "wizard";
     if (t.includes("The catalogue could not be read")) return "no-catalogue";
     return "";
-  }, [], "the Features part", 30000);
+  }, [], "the Bundles part", 30000);
   if (seen === "no-catalogue") {
     const why = await b.eval((z) => fetch(`/api/me/zones/${z}/catalogue`).then((r) => r.json()), out.zone);
     const code = why.error && (why.error.zone_code || why.error.code);

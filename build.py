@@ -1115,8 +1115,8 @@ def needs_rows(f: Feature, ids: set[str]) -> list[tuple[str, str]]:
     for req in r["features"]:
         i = next((k for k, ch in enumerate(req) if ch in "<>="), len(req))
         fid, rng = req[:i], req[i:]
-        name = f'<a class="link" href="/features/{esc(fid)}/">{esc(fid)}</a>' if fid in ids else f"<code>{esc(fid)}</code>"
-        rows.append(("Feature", name + (f" <code>{esc(rng)}</code>" if rng else "")))
+        name = f'<a class="link" href="{BUNDLES_PAGE}{esc(fid)}/">{esc(fid)}</a>' if fid in ids else f"<code>{esc(fid)}</code>"
+        rows.append(("Bundle", name + (f" <code>{esc(rng)}</code>" if rng else "")))
     return rows
 
 
@@ -1133,7 +1133,7 @@ def feature_kind(f: Feature) -> str:
     return "Server module" if f.module else "Client pack"
 
 
-FEATURE_HEAD = ('<div class="fhead" aria-hidden="true"><span></span><span>Feature</span>'
+FEATURE_HEAD = ('<div class="fhead" aria-hidden="true"><span></span><span>Bundle</span>'
                 '<span>Players get</span></div>')
 
 # The game mode pictures the game mode wizard shows (static/mode-wizard.js PICTURES), by feature id.
@@ -1157,7 +1157,7 @@ def feature_row(f: Feature, packs: dict[str, Pack] | None = None) -> str:
     return f"""<div class="pitem"><div class="frow">
   {feature_preview(f, packs or {})}
   <div class="prow-main">
-    <h3><a class="prow-link" href="/features/{esc(f.feature_id)}/">{esc(f.name)}</a><span class="pid">{esc(f.feature_id)}</span></h3>
+    <h3><a class="prow-link" href="{BUNDLES_PAGE}{esc(f.feature_id)}/">{esc(f.name)}</a><span class="pid">{esc(f.feature_id)}</span></h3>
     <p class="line">{esc(f.summary)}</p>
     <p class="meta"><span class="kinds">{esc(feature_kind(f))}</span> · {esc(", ".join(f.authors) or "unknown")} · {esc(f.license)}</p>
   </div>
@@ -1171,12 +1171,12 @@ def features_body(features: list[Feature], packs: list[Pack] | None = None) -> s
         rows = (f'<div class="plist flist">\n{FEATURE_HEAD}\n' + "\n".join(feature_row(f, by_id) for f in features)
                 + "\n</div>")
     else:
-        rows = ('<div class="empty"><p>No official features yet. The first ones are being made from the halves '
+        rows = ('<div class="empty"><p>No official bundles yet. The first ones are being made from the halves '
                 'that already exist: a server module and the pack that shows it.</p></div>')
-    return f"""<h2 class="sr-only">All features</h2>
-<div class="list-bar"><span class="list-end"><span class="result-count">{plural(len(features), "feature")}</span></span></div>
+    return f"""<h2 class="sr-only">All bundles</h2>
+<div class="list-bar"><span class="list-end"><span class="result-count">{plural(len(features), "bundle")}</span></span></div>
 {rows}
-<p class="list-note">Every feature here is checked and signed by the Foundation, and a zone installs only bundles signed
+<p class="list-note">Every bundle here is checked and signed by the Foundation, and a zone installs only bundles signed
 by a key it trusts. A machine-readable list is at <a class="link" href="/features/features.json">features.json</a>.</p>"""
 
 
@@ -1186,12 +1186,12 @@ def add_box(f: Feature, intro: str = "") -> str:
     lead = f'<p class="add-zone-intro">{intro}</p>' if intro else ""
     return (f'<div class="add-zone" data-add-feature="{esc(f.feature_id)}" data-name="{esc(f.name)}">{lead}'
             '<p class="add-zone-nojs hint">To add it to a zone you run, open the zone on '
-            '<a class="link" href="/zones/">My zones</a> and pick it on its Features tab.</p></div>')
+            '<a class="link" href="/zones/">My zones</a> and pick it on its Bundles tab.</p></div>')
 
 
 def no_bundle_note(p: Pack) -> str:
     """A pack no signed feature carries: why it has no Add to my zone, and what to do instead."""
-    return ('<p class="add-zone-none hint">This pack is not in a signed feature bundle yet, so it cannot be '
+    return ('<p class="add-zone-none hint">This pack is not in a signed bundle yet, so it cannot be '
             'added to a zone from here: zones install only bundles signed by a key they trust. A zone\'s '
             'operator can still download the zip and list the pack in the zone\'s configuration.</p>')
 
@@ -1337,7 +1337,7 @@ def feature_page(f: Feature, ids: set[str], signers: dict[str, str] | None = Non
     uses = "".join(f"<li>{line}</li>" for line in uses_lines(f))
     needs = needs_rows(f, ids)
     needs_html = ('<dl class="dl needs feat-body">' + "".join(f"<dt>{a}</dt><dd>{b}</dd>" for a, b in needs)
-                  + "</dl>") if needs else '<div class="prose feat-body"><p>Nothing beyond a zone that installs features.</p></div>'
+                  + "</dl>") if needs else '<div class="prose feat-body"><p>Nothing beyond a zone that installs bundles.</p></div>'
     authors = ", ".join(f.authors) or "unknown"
     if f.signature:
         sig_check = (f'<details class="check check-ok"><summary>{CHECK_ICON}<span class="name">Signature</span>'
@@ -1357,11 +1357,11 @@ def feature_page(f: Feature, ids: set[str], signers: dict[str, str] | None = Non
                    f"(<code>{esc(f.pack['id'])}</code> {esc(f.pack['version'])}), {esc(human_size(f.pack['size']))}, "
                    f"for client pack API {f.pack['api_version']}.</p>")
         players += ("<p>It is cosmetic: it only changes how players look, and each player can turn it off.</p>"
-                    if f.pack["cosmetic"] else "<p>It is not cosmetic: it is part of how the feature plays.</p>")
+                    if f.pack["cosmetic"] else "<p>It is not cosmetic: it is part of how the bundle plays.</p>")
         gets = f"A {esc(human_size(f.pack['size']))} pack when they join" + (
             ", and can turn it off" if f.pack["cosmetic"] else "")
     else:
-        players = "<p>Nothing: the feature runs on the zone only, and players download nothing.</p>"
+        players = "<p>Nothing: the bundle runs on the zone only, and players download nothing.</p>"
         gets = "Nothing to download"
     more = f"""{f'<section class="pack-sec" aria-labelledby="about"><div class="sec-head"><h2 class="h2" id="about">About</h2></div>{about}</section>' if about else ""}
 
@@ -1407,7 +1407,7 @@ def feature_page(f: Feature, ids: set[str], signers: dict[str, str] | None = Non
     tech += [("Licence", esc(f.license)), copy_row("SHA-256", f.sha256)]
     if f.signature:
         tech.append(copy_row("Key", f.key))
-    tech += [copy_row("Feature id", f.feature_id), ("Author" if len(f.authors) == 1 else "Authors", esc(authors))]
+    tech += [copy_row("Bundle id", f.feature_id), ("Author" if len(f.authors) == 1 else "Authors", esc(authors))]
     if f.homepage:
         tech.append(("Homepage", f'<a class="link" href="{esc(f.homepage)}">{esc(urlsplit(f.homepage).netloc or f.homepage)} ↗</a>'))
     tech.append(("Source", f'<a class="link" href="{esc(f.source_url)}">{esc(f.source_name)} ↗</a>'))
@@ -1415,9 +1415,9 @@ def feature_page(f: Feature, ids: set[str], signers: dict[str, str] | None = Non
     if pack is not None and pack.version != f.pack["version"]:
         pack = None
     top, demo = listing_media(f.pack["id"] if f.pack else f.feature_id, pack)
-    return listing_page(crumb=("Features", "/features/"), name=f.name, line=page_line(f.feature_id, f.summary),
+    return listing_page(crumb=("Bundles", BUNDLES_PAGE), name=f.name, line=page_line(f.feature_id, f.summary),
                         note="", media=(top, layouts_section(f) + demo),
-                        action=action, facts=facts, tech=tech, more=more, label="Feature facts")
+                        action=action, facts=facts, tech=tech, more=more, label="Bundle facts")
 
 
 # ---------------------------------------------------------------- pages
@@ -1935,7 +1935,7 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
         if not f:
             continue
         carried = by_id.get(f.pack["id"]) if f.pack else None
-        feat_cards.append(home_card(f.name, HOME_FEATURE_LINES[i], f"/features/{f.feature_id}/", "See the feature", carried))
+        feat_cards.append(home_card(f.name, HOME_FEATURE_LINES[i], f"{BUNDLES_PAGE}{f.feature_id}/", "See the bundle", carried))
     n = plural(len(packs), "pack")
     packs_sec = f"""
 <section class="section wrap home-step" aria-labelledby="home-packs">
@@ -1945,11 +1945,11 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
 </section>""" if shows else ""
     feats_sec = f"""
 <section class="section wrap home-step" aria-labelledby="home-features">
-  <div class="section-head"><h2 class="h2" id="home-features">Features: a new game mode in one step</h2></div>
-  <p class="home-lead">Add a feature to your zone or arena in one step, change it from your browser, and switch it off
-    just as easily. Every feature is reviewed and signed, so it's safe to run.</p>
+  <div class="section-head"><h2 class="h2" id="home-features">Bundles: a new game mode in one step</h2></div>
+  <p class="home-lead">Add a bundle to your zone or arena in one step, change it from your browser, and switch it off
+    just as easily. Every bundle is reviewed and signed, so it's safe to run.</p>
   <ul class="hc-grid hc-two">{"".join(feat_cards)}</ul>
-  <p class="home-more"><a class="arrow-link" href="/features/">All features <span aria-hidden="true">→</span></a></p>
+  <p class="home-more"><a class="arrow-link" href="{BUNDLES_PAGE}">All bundles <span aria-hidden="true">→</span></a></p>
 </section>""" if feat_cards else ""
     return f"""{packs_sec}{feats_sec}
 <section class="section wrap home-step home-create" id="create" aria-labelledby="home-create">
@@ -2158,13 +2158,13 @@ def pack_page(p: Pack, carrier: Feature | None = None, signers: dict[str, str] |
         </div>
         <p class="checked-note">The build does not run the scripts. Try a pack with <code>oss-pack run</code> or in a local zone; <a class="link" href="/docs/">Docs</a> has how.</p>
       </section>"""
-    box = (add_box(carrier, f'It comes with the feature <a class="link" href="/features/{esc(carrier.feature_id)}/">'
-                            f'{esc(carrier.name)}</a>: adding it to a zone adds the feature.')
+    box = (add_box(carrier, f'It comes with the bundle <a class="link" href="{BUNDLES_PAGE}{esc(carrier.feature_id)}/">'
+                            f'{esc(carrier.name)}</a>: adding it to a zone adds the bundle.')
            if carrier else no_bundle_note(p))
     action = (f'{box}<a class="btn {"btn-secondary" if carrier else "btn-primary"}" href="/packs/files/{esc(p.download)}" download>'
               f'{DOWNLOAD_ICON}<span>Download zip · {esc(human_size(p.size))}</span></a>')
     facts = [("Adds", esc(LISTINGS[p.pack_id][1]) if p.pack_id in LISTINGS else esc(contents_line(p))),
-             ("Install", (f'Zone owners, with the feature <a class="link" href="/features/{esc(carrier.feature_id)}/">'
+             ("Install", (f'Zone owners, with the bundle <a class="link" href="{BUNDLES_PAGE}{esc(carrier.feature_id)}/">'
                           f'{esc(carrier.name)}</a>') if carrier else "Zone operators, in the zone’s configuration"),
              ("Players get", f"A {esc(human_size(p.size))} download when they join"),
              ("Version", f'<span class="v">{esc(p.version)}</span> <span class="sub">· pack API {p.api_version}</span>')]
@@ -2381,6 +2381,22 @@ def download_page(releases: dict[str, Release]) -> dict[str, str]:
     return parts
 
 
+# A server module and its pack, signed together, is a bundle (website#206): its pages are at /bundles/.
+# The old addresses under /features/ redirect there (moved_page), while /features/features.json and
+# /features/files/ stay where zones and tools fetch them, as the spec names them.
+BUNDLES_PAGE = "/bundles/"
+
+
+def moved_page(to: str) -> str:
+    """A page that has moved: a refresh to its new address (the CSP allows no inline script), with a
+    canonical link for search engines and a plain link for anyone it doesn't send on."""
+    to = esc(to)
+    return (f'<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Moved · Foundation</title>'
+            f'<meta http-equiv="refresh" content="0; url={to}"><link rel="canonical" href="{to}">'
+            f'<meta name="robots" content="noindex"></head>\n'
+            f'<body><p>This page has moved to <a href="{to}">{to}</a>.</p></body></html>\n')
+
+
 # What's new (website#201): the page for Continuum players, "Beyond Continuum".
 WHATS_NEW_PAGE = "/whats-new/"
 WHATS_NEW_TITLE = "Beyond Continuum"
@@ -2436,7 +2452,7 @@ def mode_reel(shots: Path | None = None) -> str:
             + "\n".join(f"      {t}" for t in tiles) + "\n    </div>")
 
 
-NAV = ((WHATS_NEW_PAGE, "What's new"), ("/packs/", "Packs"), ("/features/", "Features"), ("/create/", "Create"), ("/foundry/", "Foundry"),
+NAV = ((WHATS_NEW_PAGE, "What's new"), ("/packs/", "Packs"), (BUNDLES_PAGE, "Bundles"), ("/create/", "Create"), ("/foundry/", "Foundry"),
        ("/docs/", "Docs"), ("/download/", "Download"))
 # The Foundry (/foundry/): game modes accounts share from their Armory, for anyone to browse. Its
 # gallery is read from the site service in the browser (site-service docs/api.md, "Foundry").
@@ -2722,14 +2738,18 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     (out / "packs" / "packs.json").write_text(
         json.dumps({"packs": [p.to_json() for p in packs]}, indent=2) + "\n", "utf-8")
     (out / "features" / "files").mkdir(parents=True)
-    (out / "features" / "index.html").write_text(
-        render("features.html", "Features · Foundation", "/features/", features_body(features, packs)), "utf-8")
+    (out / "bundles").mkdir()
+    (out / "bundles" / "index.html").write_text(
+        render("features.html", "Bundles · Foundation", BUNDLES_PAGE, features_body(features, packs)), "utf-8")
+    (out / "features" / "index.html").write_text(moved_page(BUNDLES_PAGE), "utf-8")
     ids = {f.feature_id for f in features}
     for f, z in built:
-        (out / "features" / f.feature_id).mkdir()
-        (out / "features" / f.feature_id / "index.html").write_text(
-            render("feature.html", f"{f.name} · Features · Foundation", f"/features/{f.feature_id}/",
+        (out / "bundles" / f.feature_id).mkdir()
+        (out / "bundles" / f.feature_id / "index.html").write_text(
+            render("feature.html", f"{f.name} · Bundles · Foundation", f"{BUNDLES_PAGE}{f.feature_id}/",
                    feature_page(f, ids, signers, {p.pack_id: p for p in packs})), "utf-8")
+        (out / "features" / f.feature_id).mkdir()
+        (out / "features" / f.feature_id / "index.html").write_text(moved_page(f"{BUNDLES_PAGE}{f.feature_id}/"), "utf-8")
         shutil.copyfile(z, out / "features" / "files" / f.zip_name)
         if f.signature:
             (out / "features" / "files" / f.sig_name).write_text(f.signature, "utf-8")

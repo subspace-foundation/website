@@ -120,8 +120,8 @@ test("a mode file is checked by the service's rules", () => {
   assert.match(modeProblem(MODE({ name: "  " })), /no name/);
   assert.match(modeProblem(MODE({ name: "x".repeat(49) })), /longer than 48 characters/);
   assert.match(modeProblem(MODE({ name: "a\nb" })), /characters a name may not have/);
-  assert.match(modeProblem(MODE({ feature: { id: "Foundation.Duel", version: "0.2.0" } })), /not a feature id/);
-  assert.match(modeProblem(MODE({ feature: { id: "foundation.duel", version: "0.2" } })), /not a feature version/);
+  assert.match(modeProblem(MODE({ feature: { id: "Foundation.Duel", version: "0.2.0" } })), /not a bundle id/);
+  assert.match(modeProblem(MODE({ feature: { id: "foundation.duel", version: "0.2" } })), /not a bundle version/);
   assert.match(modeProblem(MODE({ settings: { "has space": 1 } })), /not a setting name/);
   assert.match(modeProblem(MODE({ settings: { x: { a: 1 } } })), /not a value a mode can keep/);
   assert.match(modeProblem(MODE({ settings: { x: Array(513).fill(1) } })), /513 numbers; at most 512/);
@@ -170,7 +170,7 @@ test("signed out: off to sign in, and back to the Armory after", async () => {
   assert.equal(root.querySelector("#armory-home").hidden, true);
 });
 
-test("the list: a card per mode, newest first, with its maker, feature and links into the wizard", async () => {
+test("the list: a card per mode, newest first, with its maker, bundle and links into the wizard", async () => {
   const { root, cards, card } = open({ items: [MODE({ name: "Old duel" }), MODE({ name: "New CTF", feature: { id: "foundation.ctf", version: "1.0.0" } })] });
   await settle();
   assert.equal(root.querySelector("#armory-home").hidden, false);
@@ -184,7 +184,7 @@ test("the list: a card per mode, newest first, with its maker, feature and links
   assert.equal(c.link("Add to an arena").href, "/zones/#zone=zmine&tab=owned&add=foundation.ctf&mode=id1");
   assert.equal(c.link("Open in the wizard"), null, "one main action");
   assert.equal(c.link("Add to my zone"), null);
-  assert.ok(!c.all().some((e) => e.tagName === "A" && /tab=features/.test(e.href || "")), "never the zone-wide Features tab");
+  assert.ok(!c.all().some((e) => e.tagName === "A" && /tab=features/.test(e.href || "")), "never the zone-wide Bundles tab");
   const pick = root.querySelector("#am-zone-pick");
   pick.value = "zbound";
   await pick.fire("change");
@@ -289,7 +289,7 @@ test("import: a bad file is refused with the reason, and never sent", async () =
   file.files = [{ name: "odd.json", text: JSON.stringify(MODE({ feature: { id: "x", version: "1" } })) }];
   await file.fire("change");
   await settle();
-  assert.match(root.querySelector("#import-msg")._text, /^odd\.json: "1" is not a feature version/);
+  assert.match(root.querySelector("#import-msg")._text, /^odd\.json: "1" is not a bundle version/);
   assert.equal(fetch.calls.filter((c) => c.method === "POST").length, 0);
 });
 

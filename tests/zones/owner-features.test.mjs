@@ -186,12 +186,12 @@ async function openFeatures(fetch, button = "Edit duel-pit") {
   const body = await openTab(fetch);
   await body.link(button).click();
   await settle();
-  return { body, part: group(body, "Features") };
+  return { body, part: group(body, "Bundles") };
 }
 
 /* ------------------------------------------------------------ pure parts */
 
-test("a zone has owner features when zone_info lists all three ops; its limit and list", () => {
+test("a zone has owner bundles when zone_info lists all three ops; its limit and list", () => {
   assert.equal(zoneHasOwnerFeatures({ ops: OPS }), true);
   assert.equal(zoneHasOwnerFeatures({ ops: ["install_arena_feature", "remove_arena_feature"] }), false);
   assert.equal(zoneHasOwnerFeatures(null), false);
@@ -246,7 +246,7 @@ test("the settings sent: what changed, an emptied box back to the default, nothi
     "a choice is sent as the setting spells it; Secret, not an owner setting, is never touched");
   assert.deepEqual(settingsArgs(now, { RoundSecs: "300" }, fields), {});
   assert.deepEqual(installArgs({ RoundSecs: "600", Mode: "solo", layout: "classic", Greeting: " Hi " }, fields),
-    { Mode: "solo", Greeting: "Hi" }, "defaults are left to the feature");
+    { Mode: "solo", Greeting: "Hi" }, "defaults are left to the bundle");
 });
 
 test("values are checked against the owner's limits, and said in words", () => {
@@ -267,13 +267,13 @@ test("values are checked against the owner's limits, and said in words", () => {
   assert.match(stateWords({ state: "stopped" }), /not running/);
 });
 
-test("each owner feature refusal has its own plain sentence", () => {
+test("each owner bundle refusal has its own plain sentence", () => {
   const zr = (zone_code, detail = {}) => ({ ok: false, error: { code: "zone_error", message: "x" }, data: { error: { code: "zone_error", zone_code, detail, message: "x" } } });
   const fallback = () => "FALLBACK";
   assert.match(featureRefusal(zr("not_for_owners"), fallback), /only the zone's staff/);
-  assert.match(featureRefusal(zr("forbidden"), fallback), /operator lists which features/);
+  assert.match(featureRefusal(zr("forbidden"), fallback), /operator lists which bundles/);
   assert.match(featureRefusal(zr("wrong_version"), fallback), /another version/);
-  assert.match(featureRefusal(zr("limit_reached", { limit: "features" }), fallback), /as many features as the zone allows/);
+  assert.match(featureRefusal(zr("limit_reached", { limit: "features" }), fallback), /as many bundles as the zone allows/);
   assert.match(featureRefusal(zr("limit_reached", { limit: "arenas" }), fallback), /as many arenas/);
   assert.match(featureRefusal(zr("limit_reached", { limit: "per_minute" }), fallback), /in a minute/);
   assert.match(featureRefusal(zr("bad_settings", { settings: [{ key: "roundsecs", problem: "invalid" }] }), fallback, { roundsecs: "Round length" }),
@@ -281,16 +281,16 @@ test("each owner feature refusal has its own plain sentence", () => {
   assert.match(featureRefusal(zr("in_use"), fallback), /needs this one/);
   assert.match(featureRefusal(zr("not_installed"), fallback), /brought up to date/);
   assert.equal(featureRefusal(zr("unmet", { unmet: [{ kind: "module_taken", name: "ctf", need: "foundation.ctf", have: "dare.ctf" }] }), fallback),
-    "The zone does not have what this feature needs. Its staff can fix this; tell them: Another feature on this zone already uses the name ctf for its scripts (dare.ctf).");
+    "The zone does not have what this bundle needs. Its staff can fix this; tell them: Another bundle on this zone already uses the name ctf for its scripts (dare.ctf).");
   const two = featureRefusal(zr("unmet", { unmet: [{ kind: "module_taken", name: "ctf", need: "foundation.ctf" }, { kind: "server_api", need: ">=0.8", have: "0.7.0" }] }), fallback);
   assert.match(two, /uses the name ctf for its scripts\. Needs a newer zone server .*this zone runs 0\.7\.0/);
-  assert.match(featureRefusal(zr("unmet"), fallback), /does not have what this feature needs\. Its staff can tell you why\./);
+  assert.match(featureRefusal(zr("unmet"), fallback), /does not have what this bundle needs\. Its staff can tell you why\./);
   assert.match(featureRefusal(zr("unmet", { unmet: "junk" }), fallback), /Its staff can tell you why/);
   assert.match(featureRefusal({ ok: false, error: { code: "not_official" } }, fallback), /catalogue/);
   assert.equal(featureRefusal({ ok: false, error: { code: "zone_offline" } }, fallback), "FALLBACK");
 });
 
-test("the Features tab's forms have the layout, by name, with the pack's first as default", () => {
+test("the Bundles tab's forms have the layout, by name, with the pack's first as default", () => {
   const [s] = packChoiceSettings(ROUND.pack_settings);
   assert.equal(s.key, "layout");
   assert.equal(s.label, "Layout");
@@ -307,13 +307,13 @@ test("the Features tab's forms have the layout, by name, with the pack's first a
 
 /* ------------------------------------------------------------ the part */
 
-test("an owner sees the arena's features and changes their settings within the limits", async () => {
+test("an owner sees the arena's bundles and changes their settings within the limits", async () => {
   const fetch = fakeSite();
   const { part } = await openFeatures(fetch);
-  assert.ok(part, "a Features part");
+  assert.ok(part, "a Bundles part");
   assert.match(words(part), /Round mode 0\.2\.0/);
   assert.match(words(part), /Running/);
-  assert.match(words(part), /1 of the 2 features the zone allows/);
+  assert.match(words(part), /1 of the 2 bundles the zone allows/);
   await part.button("Settings of Round mode").click();
   await settle();
   assert.doesNotMatch(words(part), /Set on the zone/);
@@ -336,11 +336,11 @@ test("an owner sees the arena's features and changes their settings within the l
   assert.match(words(part), /Saved\. Round length: 450 seconds\./);
 });
 
-test("an owner adds a listed feature with its settings, and the count says the arena is full", async () => {
+test("an owner adds a listed bundle with its settings, and the count says the arena is full", async () => {
   const fetch = fakeSite();
   const { part } = await openFeatures(fetch);
   await fullForm(part);
-  const pick = field(part, "Feature");
+  const pick = field(part, "Bundle");
   assert.deepEqual(pick.children.map((o) => o.value), ["example.flag-run"], "listed, for owners, and not there yet; the staff-only one is not offered");
   const caps = field(part, "Captures to win");
   await caps.type_("12");
@@ -356,10 +356,10 @@ test("an owner adds a listed feature with its settings, and the count says the a
   ]);
   assert.match(words(part), /Added Flag run to duel-pit\./);
   assert.match(words(part), /Flag run 1\.0\.0/);
-  assert.match(words(part), /duel-pit has as many features as the zone allows: 2\. Remove one/);
+  assert.match(words(part), /duel-pit has as many bundles as the zone allows: 2\. Remove one/);
 });
 
-test("an owner removes a feature after saying so twice", async () => {
+test("an owner removes a bundle after saying so twice", async () => {
   const fetch = fakeSite();
   const { part } = await openFeatures(fetch);
   await byLabel(part, "Remove Round mode").click();
@@ -369,11 +369,11 @@ test("an owner removes a feature after saying so twice", async () => {
   await part.button("Remove Round mode").click();
   await settle();
   assert.deepEqual(sent(fetch, "remove_arena_feature"), [{ name: "duel-pit", id: "example.round-mode" }]);
-  assert.match(words(part), /No features in your arena yet\./);
+  assert.match(words(part), /No bundles in your arena yet\./);
   assert.match(words(part), /Removed Round mode from duel-pit\./);
 });
 
-test("a refusal is said in plain words, and a feature that is gone is read again", async () => {
+test("a refusal is said in plain words, and a bundle that is gone is read again", async () => {
   const fetch = fakeSite({ refuse: { set_arena_feature_settings: ["bad_settings", { settings: [{ key: "RoundSecs", problem: "invalid" }] }] } });
   const { part } = await openFeatures(fetch);
   await part.button("Settings of Round mode").click();
@@ -390,16 +390,16 @@ test("a refusal is said in plain words, and a feature that is gone is read again
   await settle();
   await p2.button("Remove Round mode").click();
   await settle();
-  assert.match(words(p2), /does not have this feature/);
+  assert.match(words(p2), /does not have this bundle/);
   assert.equal(sent(gone, "arena_content").length, before + 1, "the arena is read again");
 });
 
-test("a co-moderator changes a feature's settings, and neither adds nor removes", async () => {
+test("a co-moderator changes a bundle's settings, and neither adds nor removes", async () => {
   const fetch = fakeSite();
   const { part } = await openFeatures(fetch, "Edit race");
-  assert.ok(part, "a Features part for the arena they help with");
+  assert.ok(part, "a Bundles part for the arena they help with");
   assert.equal(byLabel(part, "Remove Round mode"), undefined);
-  assert.equal(field(part, "Feature"), undefined, "no Add");
+  assert.equal(field(part, "Bundle"), undefined, "no Add");
   await part.button("Settings of Round mode").click();
   await settle();
   const mode = field(part, "Mode");
@@ -410,7 +410,7 @@ test("a co-moderator changes a feature's settings, and neither adds nor removes"
   assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{ name: "race", id: "example.round-mode", settings: { Mode: "solo" } }]);
 });
 
-test("a feature taken off the operator's list keeps running and can only be removed", async () => {
+test("a bundle taken off the operator's list keeps running and can only be removed", async () => {
   const fetch = fakeSite({ more: { owner_list: ["example.flag-run"] } });
   const { part } = await openFeatures(fetch);
   assert.equal(part.button("Settings of Round mode"), null);
@@ -418,20 +418,20 @@ test("a feature taken off the operator's list keeps running and can only be remo
   assert.ok(byLabel(part, "Remove Round mode"));
 });
 
-test("a zone without the owner feature ops shows no Features part; one listing none says so", async () => {
+test("a zone without the owner bundle ops shows no Bundles part; one listing none says so", async () => {
   const fetch = fakeSite({ ops: OPS.filter((o) => !o.includes("feature")) });
   const body = await openTab(fetch);
   await body.link("Edit duel-pit").click();
   await settle();
-  assert.equal(group(body, "Features"), undefined);
+  assert.equal(group(body, "Bundles"), undefined);
   assert.equal(fetch.calls.filter((c) => c.key.endsWith("/catalogue")).length, 0, "the catalogue is not read");
 
   const none = fakeSite({ more: { owner_may: "none", owner_list: [] } });
   const { part } = await openFeatures(none);
-  assert.match(words(part), /lists no features for owners/);
+  assert.match(words(part), /lists no bundles for owners/);
 });
 
-test("with no settings editor allowed, the Features part still opens the editors", async () => {
+test("with no settings editor allowed, the Bundles part still opens the editors", async () => {
   const fetch = fakeSite({ more: { owner_writes: [] } });
   const { body, part } = await openFeatures(fetch);
   assert.ok(part);
@@ -455,8 +455,8 @@ const dragFrom = async (c, [ax, ay], [bx, by]) => {
   await settle();
 };
 const addPick = async (part, id) => {
-  if (!field(part, "Feature")) await fullForm(part);
-  const p = field(part, "Feature"); p.value = id; await p.fire("change"); await settle();
+  if (!field(part, "Bundle")) await fullForm(part);
+  const p = field(part, "Bundle"); p.value = id; await p.fire("change"); await settle();
 };
 
 test("map-bound settings an owner may set are fields placed on the map, staged regions with rectangles in their stages", () => {
@@ -552,7 +552,7 @@ test("an owner adds Capture the flag, placing one base on a region and dragging 
   const fetch = fakeSite({ installed: [], catalogue: [...MODES], more: MODE_LIST });
   const { part } = await openFeatures(fetch);
   await addPick(part, "foundation.ctf");
-  assert.match(words(part), /Place what the feature needs on the arena's map/);
+  assert.match(words(part), /Place what the bundle needs on the arena's map/);
   assert.match(words(part), /On the map of duel-pit/, "the map comes up with the mode");
   assert.match(words(part), /Regions on this map: North Base, South Base/);
   assert.deepEqual(sent(fetch, "get_map"), [{ arena: "duel-pit" }]);
@@ -772,7 +772,7 @@ test("the arena's own layout is in use, and the zone's refusal is said in words"
   assert.deepEqual(tagsOf(box, "big-score"), ["In use"], "nothing moved");
 });
 
-test("no picker for fewer than two layouts, a feature no longer listed, or one without layouts", async () => {
+test("no picker for fewer than two layouts, a bundle no longer listed, or one without layouts", async () => {
   const one = { ...ROUND, owner: { settings: { ...ROUND.owner.settings, layout: { choices: ["classic"] } } } };
   let { part } = await openFeatures(fakeSite({ catalogue: [FLAG, one, STAFF] }));
   assert.equal(pickerOf(part), undefined);

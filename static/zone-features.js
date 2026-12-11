@@ -265,7 +265,7 @@ export function packLine(pack) {
   const size = typeof pack.size === "number" ? `, ${sizeText(pack.size)}` : "";
   return pack.cosmetic
     ? `A pack${size}. It is cosmetic: it changes only how the game looks, and each player can turn it off.`
-    : `A pack${size}. It is part of how the feature plays.`;
+    : `A pack${size}. It is part of how the bundle plays.`;
 }
 
 function sizeText(n) {
@@ -301,7 +301,7 @@ export function unmetWords(u) {
     case "module_api":
       return `Needs ${newer(need) ? "newer" : "other"} scripting support on the zone server (${want}${have ? `; this zone has ${have}` : ""}).`;
     case "module_taken":
-      return `Another feature on this zone already uses the name ${name} for its scripts${have ? ` (${have})` : ""}.`;
+      return `Another bundle on this zone already uses the name ${name} for its scripts${have ? ` (${have})` : ""}.`;
     case "module_changed":
       return "This version’s scripts replace the installed version’s, so it has to be removed and added again.";
     case "capability":
@@ -310,8 +310,8 @@ export function unmetWords(u) {
         : `Needs ${partWords(name)} (this zone doesn’t have it).`;
     case "feature":
       return have
-        ? `Needs another version of the feature ${name} (${want}; this zone has ${have}).`
-        : `Needs the feature ${name} added first (${want}).`;
+        ? `Needs another version of the bundle ${name} (${want}; this zone has ${have}).`
+        : `Needs the bundle ${name} added first (${want}).`;
     case "scope":
       return `Can only run ${need === "zone" ? "in the whole zone" : "in chosen arenas"}, which this zone doesn’t allow from this site.`;
     default: return [name, need].filter(Boolean).join(" ") || "Something it needs is missing.";
@@ -322,7 +322,7 @@ export function unmetWords(u) {
 export function stateWords(st) {
   switch (st?.state) {
     case "running": return { kind: "ok", text: "Running" };
-    case "stopped": return { kind: "idle", text: "Idle: the arena is not running; the feature starts with it" };
+    case "stopped": return { kind: "idle", text: "Idle: the arena is not running; the bundle starts with it" };
     case "failed": return { kind: "err", text: st.error ? `Stopped with an error: ${st.error}` : "Stopped: its scripts are not running" };
     default: return { kind: "idle", text: "Unknown" };
   }
@@ -342,7 +342,7 @@ export const STAGES = Object.freeze([
   ["fetching", "Fetch the bundle"],
   ["checking", "Check it works on this zone"],
   ["installing", "Install"],
-  ["starting", "Start the feature"],
+  ["starting", "Start the bundle"],
 ]);
 
 /** A zone's error, from an op's answer or a `failed` event, as one object with the spec's members
@@ -358,7 +358,7 @@ export function zoneProblem(e) {
 }
 
 const SETTING_PROBLEMS = {
-  unknown: "is not a setting of this feature",
+  unknown: "is not a setting of this bundle",
   invalid: "is not a valid value",
   unbound: "needs a value that fits this arena’s map",
 };
@@ -375,7 +375,7 @@ export function problemLines(p) {
     if (!s || typeof s !== "object" || typeof s.key !== "string") continue;
     lines.push(`${s.key}${s.arena ? ` in ${s.arena}` : ""} ${SETTING_PROBLEMS[s.problem] || String(s.problem)}.`);
   }
-  if (Array.isArray(p.by) && p.by.length) lines.push(`Installed features need it: ${p.by.join(", ")}.`);
+  if (Array.isArray(p.by) && p.by.length) lines.push(`Installed bundles need it: ${p.by.join(", ")}.`);
   if (typeof p.arena === "string" && p.arena) lines.push(`In the arena ${p.arena}.`);
   return lines.filter(Boolean);
 }
@@ -385,7 +385,7 @@ export function outcomeWords(error) {
   const p = zoneProblem(error);
   const code = p ? p.code : error?.code;
   if (code === "rollback_failed") {
-    return "The zone could not undo its changes. It stopped the feature, and no feature can change until its operator repairs the zone.";
+    return "The zone could not undo its changes. It stopped the bundle, and no bundle can change until its operator repairs the zone.";
   }
   // Say nothing changed only when the zone said so; otherwise (offline or timed out mid-install,
   // a site error, detail omitted) the zone may have gone on without us.
@@ -738,8 +738,8 @@ export function packChoiceSettings(packSettings) {
       const s = {
         key, type: e.type, label: packChoiceLabel(key), group: "Course", pack_choice: true,
         help: e.type === "point"
-          ? "A tile of the arena's map for the feature's display. Unset, it uses its own."
-          : "Tiles of the arena's map in order, for the feature's display. Unset, it uses its own.",
+          ? "A tile of the arena's map for the bundle's display. Unset, it uses its own."
+          : "Tiles of the arena's map in order, for the bundle's display. Unset, it uses its own.",
       };
       if (e.type === "path") {
         s.min = Number.isInteger(e.min) ? e.min : 2;
@@ -754,7 +754,7 @@ export function packChoiceSettings(packSettings) {
       key, type: "choice", label: packChoiceLabel(key), group: "Looks", pack_choice: true,
       choices: list.map((c) => c.id), default: list[0].id,
       choice_names: Object.fromEntries(list.map((c) => [c.id, typeof c.name === "string" && c.name ? c.name : c.id])),
-      help: `How the feature's display looks. ${list[0].name || list[0].id} is the pack's own default.`,
+      help: `How the bundle's display looks. ${list[0].name || list[0].id} is the pack's own default.`,
     });
   }
   return out;
@@ -921,14 +921,14 @@ export async function showFeatures(z, body, ctx) {
     const res = r.data.ok || {};
     blocked = Boolean(res.blocked);
     if (blocked) {
-      list.append(el("p", "notice fx-blocked", "This zone is blocked: a change could not be undone. No feature can be added, changed or removed until its operator repairs the zone on the server."));
+      list.append(el("p", "notice fx-blocked", "This zone is blocked: a change could not be undone. No bundle can be added, changed or removed until its operator repairs the zone on the server."));
       lockPanels();
     }
     feats = Array.isArray(res.features) ? res.features.filter((f) => f && typeof f.id === "string") : [];
-    if (!feats.length) { list.append(el("p", "hint", "No features installed.")); return; }
+    if (!feats.length) { list.append(el("p", "hint", "No bundles installed.")); return; }
     const table = el("table", "mz-table fx-table");
     const tr = el("tr");
-    ["Feature", "Version", "Where", "State"].forEach((t) => tr.append(el("th", "", t)));
+    ["Bundle", "Version", "Where", "State"].forEach((t) => tr.append(el("th", "", t)));
     const thead = el("thead");
     thead.append(tr);
     const tbody = el("tbody");
@@ -956,8 +956,8 @@ export async function showFeatures(z, body, ctx) {
   }
 
   function renderCatalogue() {
-    add.replaceChildren(heading("Add a feature", "fx-catalogue-h"));
-    add.append(el("p", "hint", "The Foundation’s features, as this zone sees them. The zone fetches the bundle itself, checks it again and installs only bundles signed by a key it trusts."));
+    add.replaceChildren(heading("Add a bundle", "fx-catalogue-h"));
+    add.append(el("p", "hint", "The Foundation’s bundles, as this zone sees them. The zone fetches the bundle itself, checks it again and installs only bundles signed by a key it trusts."));
     if (!cat || !cat.ok || !cat.data) {
       add.append(el("p", "formmsg", cat && !cat.ok ? zoneMessage(cat) : "The catalogue could not be read."));
       return;
@@ -966,7 +966,7 @@ export async function showFeatures(z, body, ctx) {
     if (cat.data.installed_known === false) {
       add.append(el("p", "hint", "The zone does not show your player what it has installed, so this list cannot say what is already there or what can run."));
     }
-    if (!entries.length) { add.append(el("p", "hint", "The Foundation offers no features yet.")); return; }
+    if (!entries.length) { add.append(el("p", "hint", "The Foundation offers no bundles yet.")); return; }
     const ul = el("ul", "fx-list");
     for (const e of entries) ul.append(catalogueItem(e));
     add.append(ul);
@@ -977,7 +977,7 @@ export async function showFeatures(z, body, ctx) {
     const main = el("div", "fx-item-main");
     const h = el("h3", "fx-item-name");
     const a = el("a", "", e.name || e.id);
-    a.href = `/features/${encodeURIComponent(e.id)}/`;
+    a.href = `/bundles/${encodeURIComponent(e.id)}/`;
     h.append(a, el("span", "fx-id", `${e.id} ${e.version}`));
     main.append(h);
     if (e.summary) main.append(el("p", "fx-line", e.summary));
@@ -1350,7 +1350,7 @@ export async function showFeatures(z, body, ctx) {
         // The catalogue has another version's settings list, or none: the target's own keys as text.
         formBox.append(el("p", "hint", entry
           ? `The catalogue does not keep the settings list of ${f.version}, the version installed here. Its settings are shown as text, and the zone checks them.`
-          : "This feature is not in the catalogue, so its settings are shown as text. The zone checks them."));
+          : "This bundle is not in the catalogue, so its settings are shown as text. The zone checks them."));
         const form = el("form", "acct-form fx-form");
         const keys = Object.keys(now).sort(byteOrder);
         if (!keys.length) form.append(el("p", "hint", "Nothing is set here: every setting has its default."));
@@ -1799,8 +1799,8 @@ export async function showFeatures(z, body, ctx) {
       for (const l of usesLines(entry.uses)) ul.append(el("li", "", l));
       stage.append(ul, el("p", "hint", "These are limits, not labels: the zone holds the module to them."));
       stage.append(el("h4", "fx-sub", "What players get"), el("p", "", packLine(entry.pack)));
-      const more = el("a", "link", "Its page on the Features list");
-      more.href = `/features/${encodeURIComponent(entry.id)}/`;
+      const more = el("a", "link", "Its page on the Bundles list");
+      more.href = `/bundles/${encodeURIComponent(entry.id)}/`;
       const p = el("p", "fx-more");
       p.append(more);
       stage.append(p);
@@ -1810,7 +1810,7 @@ export async function showFeatures(z, body, ctx) {
     function stepSettings() {
       stage.append(el("h3", "h3", "Settings"));
       if (!schema.length) {
-        stage.append(el("p", "hint", "This feature has no settings."));
+        stage.append(el("p", "hint", "This bundle has no settings."));
         nav(true, () => show(3));
         return;
       }
@@ -1850,7 +1850,7 @@ export async function showFeatures(z, body, ctx) {
         input.disabled = !scopes.includes(value);
         input.addEventListener("change", () => { st.scope = value; update(); });
         const words = el("span");
-        words.append(el("b", "", title), el("span", "fx-optnote", input.disabled ? "This feature does not run this way." : text));
+        words.append(el("b", "", title), el("span", "fx-optnote", input.disabled ? "This bundle does not run this way." : text));
         lab.append(input, el("span", "box"), words);
         radios.append(lab);
       };
@@ -1925,7 +1925,7 @@ export async function showFeatures(z, body, ctx) {
       const args = installArgs();
       const dl = el("dl", "dl acct-dl fx-review");
       const row = (k, v) => dl.append(el("dt", "", k), el("dd", "", v));
-      row("Feature", `${entry.name || entry.id} ${entry.version}`);
+      row("Bundle", `${entry.name || entry.id} ${entry.version}`);
       row("Where", args.scope === "zone" ? "The whole zone" : args.arenas.join(", "));
       const f = readForm(schema, st.texts, st.regions);
       const summary = settingsSummary(schema, f.send, f.values);
