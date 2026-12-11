@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
 import { SHEETS, detect, sheetsOf, framesOf, preview, mapPicture, readBmpRgba, bytesWords, sizeProblem } from "../../static/sheet-preview.js";
-import { saveName, fileWords, nameFromFile, editorHref } from "../../static/armory-files.js";
+import { saveName, fileWords, nameFromFile, editorHref, RENAME_FILES, renameMessage } from "../../static/armory-files.js";
 import { mount } from "../../static/armory.js";
 import { mount as mountFoundry } from "../../static/foundry.js";
 import { MODE_FORMAT } from "../../static/armory-api.js";
@@ -208,7 +208,7 @@ function armoryPage() {
   return { doc, root };
 }
 
-function armoryService({ files = [], bytes = {}, uploadRefuse = null, arenas = [{ name: "duel", state: "active" }] } = {}) {
+function armoryService({ files = [], bytes = {}, uploadRefuse = null, renameRefuse = null, arenas = [{ name: "duel", state: "active" }] } = {}) {
   const store = new Map(files.map((f) => [f.id, { ...f }]));
   const calls = [];
   const f = async (path, init = {}) => {
@@ -244,6 +244,7 @@ function armoryService({ files = [], bytes = {}, uploadRefuse = null, arenas = [
     if (m) {
       const it = store.get(m[1]);
       if (!it) return json(404, { error: { code: "no_such_item", message: "" } });
+      if (method === "PATCH" && renameRefuse) return json(422, { error: { code: "invalid_item", message: renameRefuse } });
       if (method === "PATCH") { it.name = body.name; it.updated_at++; return json(200, it); }
       if (method === "DELETE") { store.delete(m[1]); return { ok: true, status: 204, headers: { get: () => null }, json: async () => null }; }
     }
@@ -338,11 +339,36 @@ test("upload: the service's refusals in plain words", async () => {
   assert.match(root.querySelector("#am-up-msg")._text, /full for files: it keeps 300 files/);
 });
 
-test("no Rename on files until the service renames them (site-service#55)", async () => {
+test("files have Rename by default, now that the service renames them (site-service#55)", async () => {
+  assert.equal(RENAME_FILES, true);
   const { card } = openArmory({ renameFiles: null, files: [FILE("f1", "banner", "Flag")] });
   await settle();
-  assert.equal(card("Flag").button("Rename"), null);
-  assert.ok(card("Flag").button("Download") && card("Flag").button("Delete"));
+  assert.ok(card("Flag").button("Rename") && card("Flag").button("Download") && card("Flag").button("Delete"));
+  const off = openArmory({ renameFiles: false, files: [FILE("f1", "banner", "Flag")] });
+  await settle();
+  assert.equal(off.card("Flag").button("Rename"), null);
+});
+
+test("rename: a name the service refuses says so in its words, not a game mode's", async () => {
+  const { card } = openArmory({ files: [FILE("f1", "banner", "Flag")], renameRefuse: "A name has no control characters." });
+  await settle();
+  await card("Flag").button("Rename").click();
+  card("Flag").querySelector(".am-rename").querySelector("input").value = "Team flag";
+  await card("Flag").querySelector(".am-rename").fire("submit");
+  await settle();
+  assert.equal(card("Flag").querySelector(".am-note")._text, "The service refused the name: A name has no control characters.");
+  assert.equal(renameMessage({ ok: false, error: { code: "invalid_item", message: "" } }), "The service refused the name.");
+  assert.match(renameMessage({ ok: false, error: { code: "no_such_item", message: "" } }), /That file is no longer in your Armory/);
+});
+
+test("rename a shared file: the Foundry keeps the old name until it's shared again", async () => {
+  const { root, card } = openArmory({ files: [FILE("f1", "banner", "Flag", { shared: { fid: "s1", state: "shared" } })] });
+  await settle();
+  await card("Flag").button("Rename").click();
+  card("Flag").querySelector(".am-rename").querySelector("input").value = "Team flag";
+  await card("Flag").querySelector(".am-rename").fire("submit");
+  await settle();
+  assert.equal(root.querySelector("#modes-msg")._text, "Renamed to Team flag. The Foundry shows the old name until you share it again.");
 });
 
 test("rename, download and delete a file", async () => {
