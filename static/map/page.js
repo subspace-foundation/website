@@ -185,30 +185,40 @@ function genControls() {
   $("gendensity").closest(".row").hidden = !!mode;
   $("genflags").closest(".row").hidden = !!mode;
   $("gendoorsrow").hidden = mode !== "base";
+  $("genshapesrow").hidden = !mode;
+  $("genmirror").hidden = mode === "escort"; // attack against defence: not mirrored
 }
 $("genlayout").addEventListener("change", genControls);
 genControls();
-/** The checks a generated map passed, listed under Randomize. */
-function showChecks(checks) {
-  $("genchecks").replaceChildren(...checks.map((c) => {
+/** The checks a generated map passed, listed under Randomize, then the shapes placed on it. */
+function showChecks(checks, shapes) {
+  const items = checks.map((c) => {
     const li = document.createElement("li"), mark = document.createElement("span");
     mark.className = c.ok ? "ok" : "bad"; mark.textContent = c.ok ? "✓" : "✗";
     li.append(mark, ` ${c.name}: ${c.value}`);
     return li;
-  }));
+  });
+  if (shapes !== undefined) { const li = document.createElement("li"); li.className = "shapes"; li.textContent = `Shapes: ${shapes || "none"}`; items.push(li); }
+  $("genchecks").replaceChildren(...items);
+}
+/** The wall set after the one walls are drawn with: the motifs' walls, so they read as built pieces. */
+function secondWallSet() {
+  const sets = (arts[choice] && arts[choice].sets) || [], i = sets.indexOf(wallLayout);
+  return sets.length > 1 && i >= 0 ? sets[(i + 1) % sets.length] : null;
 }
 $("randomize").addEventListener("click", async () => {
   const seed = (Math.random() * 2 ** 32) >>> 0, mode = genMode(), tile = cur > 0 && cur <= 161 ? cur : 1;
   const thickness = Number($("genthick").value), size = $("gensize").value;
   if (mode) {
-    const g = Mapgen.generate(seed, { mode, size, thickness, tile, tiles: wallLayout, doors: $("gendoors").checked });
+    const g = Mapgen.generate(seed, { mode, size, thickness, tile, tiles: wallLayout, tiles2: secondWallSet(), doors: $("gendoors").checked,
+      shapes: $("genshapes").value, symmetry: $("genmirror").value });
     const count = (kind, one, many) => { const n = g.labels.filter((l) => l.kind === kind).length; return n ? `${n} ${n === 1 ? one : many}` : ""; };
     const placed = [count("spawn", "spawn", "spawns"), count("base", "base", "bases"), count("flagspot", "flag", "flags"), count("area", "area", "areas"), count("route", "route", "routes")].filter(Boolean);
     const note = `A random map for ${Mapgen.MODES[mode]}, with ${placed.join(", ")} as game labels. `
       + `${g.ok ? "Every check passed" : "A check failed (see the list)"}. Randomize again for another, or draw on it.`;
     if (!await replaceMap(g.grid, undefined, undefined, note, g.labels)) return;
     $("genseed").textContent = `Seed ${seed} · ${g.size[0]} × ${g.size[1]} tiles`;
-    showChecks(g.checks);
+    showChecks(g.checks, g.shapes);
     return;
   }
   const g = LvlGen.generate(seed, {

@@ -37,6 +37,9 @@
       <div class="row gendensity" title="How much of the map is rock"><label for="gendensity">Density</label>
         <span class="hint">open</span><input type="range" id="gendensity" min="0.2" max="0.6" step="0.02" value="0.45"><span class="hint">tight</span></div>
       <div class="row"><label><input type="checkbox" id="genflags"> Add flags</label></div>
+      <div class="row" id="genshapesrow" hidden>
+        <select id="genshapes" aria-label="Shapes on a random map" title="Composed pieces (rings, forts, arcs, asteroid clusters) placed round the map, in pairs on mirrored maps"><option value="plenty" selected>plenty of shapes</option><option value="some">some shapes</option><option value="none">no shapes</option></select>
+        <select id="genmirror" aria-label="How the two sides mirror" title="Mirrored maps are fair either way; varied twins keep the sides from looking copied"><option value="loose" selected>mirrored, each side varied</option><option value="exact">mirrored exactly</option></select></div>
       <div class="row" id="gendoorsrow" hidden><label><input type="checkbox" id="gendoors"> Real doors on the flag room's chokes</label></div>
       <p class="hint" id="genseed"></p>
       <ul class="genchecks" id="genchecks" aria-label="Checks on the random map"></ul>
