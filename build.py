@@ -1549,7 +1549,7 @@ SHOTS = {
     "foundation.fireworks": ("fireworks", "Recorded in game: the preview show, with its sounds"),
     "foundation.soundtrack": ("soundtrack", "Recorded in game: event sounds, then the music crossfading and fading out"),
     "foundation.round-hud": ("round-hud", "Recorded in game: a preview round, countdown to winner, with its sounds"),
-    "foundation.name-fx": ("name-fx", "Recorded in game: three players wearing flames on their names"),
+    "foundation.name-fx": ("name-fx", "Recorded in game: one name wearing each of the six effects in turn"),
 }
 
 # The Pack API 2 demos (oss-client's examples/README.md has what each shows). Each also has a clip
@@ -1557,9 +1557,10 @@ SHOTS = {
 # plays under its demo when asked: no autoplay, so no sound unasked. The lists draw their demo.
 API2_DEMOS = ["control-deck", "arena-board", "fireworks", "soundtrack", "round-hud"]
 CLIPS = {f"foundation.{slug}": slug for slug in API2_DEMOS}
-# Name Effects (website#163) has a clip too, recorded in game at the client's normal size from the
-# pack as merged (oss-client#298): 640x360 game pixels, each one doubled to 1280x720 so the video's
-# colour sampling keeps the flames sharp. Home plays it on its card at 640x360, one screen pixel
+# Name Effects has a clip too (website#176, the maintainer's pick): one pilot's name wearing each of
+# the six effects for 3 s, flames, electric, frost, orbit, sparkles, smoke, an 18 s loop. Recorded in
+# game at the client's normal size from the pack as merged (oss-client#298): 640x360 game pixels,
+# each one doubled to 1280x720 so the video's colour sampling keeps the effects sharp. Home plays it on its card at 640x360, one screen pixel
 # for each of the game's; it is not an API 2 demo.
 CLIPS["foundation.name-fx"] = "name-fx"
 # Packs listed for home's showcase alone (sources.toml), apart from Wormhole's and the API 2 demos.
@@ -1766,21 +1767,20 @@ def demo_attrs(p: Pack) -> str:
 # the two best features, the creator suite, then the door to a zone. Picked by id; one that isn't
 # published is left out.
 # The pack system, one striking example at a time: id, heading (its selling point), and the note that
-# follows it. The notes between them tell what packs are and why they matter. The section shows one at
-# a time and moves on by itself (static/home-cycle.js), in this order (website#163): the flames, the
-# voice menu, the kill streak.
+# follows it. The notes between them tell what packs are and why they matter. The voice menu, then the
+# kill streak, as #137 had them; then Name Effects with its different effects (website#176).
 HOME_SHOWCASE = [
-    ("foundation.name-fx", "Set a name on fire",
-     "Give players flames on their names, as a reward or for everyone, and the whole arena sees them burn. "
-     "The flames come in a pack: a small bundle of sounds, art and scripts that a zone sends to every player "
-     "as they join. Nothing to download, nothing to install."),
     ("foundation.voice-menu", "Talk to your team in one key",
-     "Press a key and pick a line: the whole team hears it, in the zone's own voices. A zone makes its packs "
-     "its own, with its sounds, menus and look, and players get the new version the next time they join."),
+     "Press a key and pick a line: the whole team hears it, in the zone's own voices. The sounds and the menu "
+     "come in a pack: a small bundle of sounds, art and scripts that a zone sends to every player as they join. "
+     "Nothing to download, nothing to install."),
     ("example.kill-streak", "Make a moment of every streak",
      "Chain kills without dying and a banner pops up with a rising tone. Packs can draw on screen, play sounds and "
      "react to the game, in any zone that runs them. Each one is checked and pinned by its hash, so every player "
      "gets exactly the same files, and its scripts run in a sandbox."),
+    ("foundation.name-fx", "Make a name stand out",
+     "Flames, frost, lightning, smoke, sparkles or stars in orbit, worn on a player's name for the whole arena "
+     "to see. The zone decides who wears which: everyone, its staff, a squad, or players who earned one."),
 ]
 # The two best features and what each does for a zone, in plain words.
 HOME_FEATURES = ["foundation.round-hud", "foundation.arena-board"]
@@ -1875,7 +1875,7 @@ def home_stage(p: Pack, sound: bool = False) -> str:
     elif p.pack_id in CLIPS:
         # The recording, at the game's own size (640x360 CSS pixels, one per game pixel): a narrower
         # card shows its middle rather than shrinking it. Muted, and started by the script, never by
-        # the browser: home-cycle.js plays it while its card is shown, and not under reduced motion.
+        # the browser: home-clip.js plays it while it is on screen, and not under reduced motion.
         name = CLIPS[p.pack_id]
         # WebM first (as the hero's), for browsers without H.264; the MP4 the pack page plays after it.
         stage = (f'<video class="hs-clip" poster="/static/shots/{name}.jpg" '
@@ -1893,24 +1893,6 @@ def home_stage(p: Pack, sound: bool = False) -> str:
     return f'<div class="stage hs-stage">{stage}{key}</div>'
 
 
-def cycle_controls(n: int) -> str:
-    """The showcase's controls: back, one dot per example, pause, next. Hidden until the script runs
-    (static/home-cycle.js), so a page without it shows every example in a list and no dead buttons.
-    Under reduced motion the script never moves on by itself and leaves the pause key out."""
-    if n < 2:
-        return ""
-    dots = "".join(f'<button type="button" class="hs-dot" aria-controls="hs-{i}" aria-label="Show example {i} of {n}"></button>'
-                   for i in range(1, n + 1))
-    return (f'<div class="hs-controls" hidden>'
-            f'<button type="button" class="hs-step hs-prev" aria-controls="hs-list" aria-label="Previous example">'
-            f'<span aria-hidden="true">←</span></button>'
-            f'<span class="hs-dots">{dots}</span>'
-            f'<button type="button" class="hs-pause" aria-pressed="false">Pause</button>'
-            f'<button type="button" class="hs-step hs-next" aria-controls="hs-list" aria-label="Next example">'
-            f'<span aria-hidden="true">→</span></button>'
-            f'<span class="sr-only" aria-live="polite" data-cycle-status></span></div>')
-
-
 def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str:
     """Home's steps before the door: the pack system one example at a time, the two best features, and
     the creator suite."""
@@ -1920,8 +1902,7 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
         p = by_id.get(i)
         if not p:
             continue
-        n = len(shows) + 1
-        shows.append(f'<li class="hs" id="hs-{n}" data-name="{esc(p.name)}">{home_stage(p, sound=(i == "foundation.voice-menu"))}'
+        shows.append(f'<li class="hs">{home_stage(p, sound=(i == "foundation.voice-menu"))}'
                      f'<div class="hs-body"><h3 class="h3">{esc(head)}</h3><p>{esc(note)}</p>'
                      f'<a class="arrow-link" href="{esc(pack_url(p))}">{esc(p.name)} <span aria-hidden="true">→</span></a></div></li>')
     feats = {f.feature_id: f for f in features or []}
@@ -1937,10 +1918,7 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
 <section class="section wrap home-step" aria-labelledby="home-packs">
   <div class="section-head"><h2 class="h2 home-h" id="home-packs">The zone sends the game.</h2></div>
   <p class="home-lead">Packs bring a zone's own sounds, HUDs and art to every player who joins.</p>
-  <div class="hs-cycle" data-cycle>
-    <ul class="hs-list" id="hs-list">{"".join(shows)}</ul>
-    {cycle_controls(len(shows))}
-  </div>
+  <ul class="hs-list">{"".join(shows)}</ul>
   <p class="home-more"><a class="arrow-link" href="/packs/">All {n} <span aria-hidden="true">→</span></a></p>
 </section>""" if shows else ""
     feats_sec = f"""

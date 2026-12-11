@@ -1193,19 +1193,10 @@
     }
   }
 
-  // Home: the pack examples and the features, each playing its demo while it is on screen. An example
-  // in the showcase also needs to be the one shown: home-cycle.js says so with an `hs-change` event on
-  // its card (a hidden card is still "on screen" to the observer, being stacked under the shown one).
+  // Home: the pack examples and the features, each playing its demo while it is on screen.
   $$(".hc-stage canvas[data-demo], .hs-stage canvas[data-demo]").forEach((c) => {
     const d = mountDemo(c);
-    if (!d) return;
-    const card = c.closest(".hs");
-    if (!card) { whenVisible(c, d); return; }
-    let inView = !("IntersectionObserver" in window);
-    const sync = () => (inView && !card.classList.contains("hs-off") ? d.play() : d.stop());
-    card.addEventListener("hs-change", sync);
-    if (!inView) new IntersectionObserver((es) => { inView = es[es.length - 1].isIntersecting; sync(); }, { threshold: 0.35 }).observe(c);
-    sync();
+    if (d) whenVisible(c, d);
   });
 
   /* ------------------------------------------------------ pack lists */
