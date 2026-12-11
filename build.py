@@ -1270,7 +1270,8 @@ def listing_media(thing_id: str, p: Pack | None) -> tuple[str, str]:
         name, cap = SHOTS[thing_id]
         if thing_id in CLIPS:
             inner = (f'<video class="thumb shot clip" src="/static/shots/{name}.mp4" poster="/static/shots/{name}.jpg" '
-                     f'width="1280" height="720" controls preload="none" playsinline></video>')
+                     f'width="1280" height="720" controls muted preload="none" playsinline></video>'
+                     + (preview_sound_key(p.name if p is not None else thing_id, motion=False) if shot_has_sound(name) else ""))
         else:
             inner = (f'<img class="thumb shot" src="/static/shots/{name}.jpg" width="1280" height="720" '
                      f'alt="{esc(cap.removeprefix("Recorded in game: "))}" decoding="async">')
@@ -1707,7 +1708,8 @@ def preview_canvas(p: Pack, cls: str = "thumb", large: bool = False) -> str:
     if large and p.pack_id in CLIPS:
         name = CLIPS[p.pack_id]
         return (f'<video class="{cls} shot clip" src="/static/shots/{name}.mp4" poster="/static/shots/{name}.jpg" '
-                f'width="1280" height="720" controls preload="none" playsinline></video>')
+                f'width="1280" height="720" controls muted preload="none" playsinline></video>'
+                + (preview_sound_key(p.name, motion=False) if shot_has_sound(name) else ""))
     drawn = p.pack_id in DEMOS and DEMOS[p.pack_id][0] != "chimes"
     if p.pack_id in SHOTS and not (drawn and p.pack_id in CLIPS):
         name = SHOTS[p.pack_id][0] + ("" if large else "-thumb")
@@ -1764,8 +1766,35 @@ DOWNLOAD_ICON = ('<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8.5M
 
 ARROW = ('<svg class="go" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8M6.5 2.5 10 6l-3.5 3.5" '
          'fill="none" stroke="currentColor" stroke-width="1.5"/></svg>')
-SOUND_ICON = ('<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 5h2.5L8 2v10L4.5 9H2z" fill="currentColor"/>'
-              '<path d="M10 4.5c1 1.4 1 3.6 0 5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>')
+# Sound on previews (website#229): every preview that can make sound carries its own key, in the same
+# corner of its stage, and a key controls only its own preview (static/preview-sound.js). These scenes
+# play sounds (static/site.js SCENES, the ones with a tone or clip event); the rest are silent.
+SOUND_SCENES = {"killstreak", "voicemenu", "chimes", "fireworks", "roundhud"}
+# An MP4's sound track: a handler box ('hdlr', version and flags, pre_defined) of type 'soun'.
+MP4_SOUND = re.compile(rb"hdlr.{8}soun", re.S)
+
+
+def clip_has_sound(path: Path) -> bool:
+    """Whether a recorded clip has an audio track, read from the MP4 itself."""
+    try:
+        return bool(MP4_SOUND.search(path.read_bytes()))
+    except OSError:
+        return False
+
+
+def shot_has_sound(name: str) -> bool:
+    return clip_has_sound(ROOT / "static" / "shots" / f"{name}.mp4")
+
+
+def demo_has_sound(p: Pack) -> bool:
+    return p.pack_id in DEMOS and DEMOS[p.pack_id][0] in SOUND_SCENES and bool(sound_urls(p))
+
+
+def preview_sound_key(label: str, motion: bool = True) -> str:
+    """The sound key over a preview. `motion`: the preview plays only with motion (a drawn demo, an
+    autoplaying clip), so the key is hidden when the reader asks for reduced motion."""
+    return (f'<button type="button" class="pv-sound" aria-pressed="false" aria-label="Sound for {esc(label)}"'
+            f'{" data-motion" if motion else ""}>{SPEAKER_ICON}</button>')
 
 
 def demo_attrs(p: Pack) -> str:
@@ -1855,7 +1884,8 @@ CREATOR_ART = {
 }
 SPEAKER_ICON = ('<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" '
                 'stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/>'
-                '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>')
+                '<path class="on" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>'
+                '<path class="off" d="M16 9l6 6M22 9l-6 6"/></svg>')
 
 
 def creator_tiles() -> str:
@@ -1874,7 +1904,7 @@ def creator_tiles() -> str:
     return f'<ul class="ct-grid">{"".join(out)}</ul>'
 
 
-def home_card(name: str, line: str, href: str, go: str, p: Pack | None, sound: bool = False) -> str:
+def home_card(name: str, line: str, href: str, go: str, p: Pack | None) -> str:
     """A pack or feature with its live preview: the pack's demo, drawn in the page; its recording's
     still where there is no demo. `sound`: a key over the preview that turns its sounds on."""
     if p is not None and p.pack_id in DEMOS and DEMOS[p.pack_id][0] != "chimes":
@@ -1883,18 +1913,19 @@ def home_card(name: str, line: str, href: str, go: str, p: Pack | None, sound: b
         stage = f'<img src="/static/shots/{SHOTS[p.pack_id][0]}.jpg" alt="" loading="lazy">'
     else:
         stage = ""
-    key = (f'<button type="button" class="sound-key hc-sound" aria-pressed="false" aria-label="Sound for {esc(name)}">'
-           f'{SPEAKER_ICON}<span class="sr-only">Sound off</span></button>' if sound and stage else "")
+    key = preview_sound_key(p.name) if p is not None and stage.startswith("<canvas") and demo_has_sound(p) else ""
     return (f'<li class="hc"><div class="stage hc-stage">{stage}{key}</div>'
             f'<div class="hc-body"><b>{esc(name)}</b><p>{esc(line)}</p>'
             f'<a class="arrow-link" href="{esc(href)}">{esc(go)} <span aria-hidden="true">→</span></a></div></li>')
 
 
-def home_stage(p: Pack, sound: bool = False) -> str:
-    """A pack's live preview (its demo, drawn in the page), else its recording's still; with `sound`, a
-    key over it that turns its sounds on."""
+def home_stage(p: Pack) -> str:
+    """A pack's live preview (its demo, drawn in the page), else its recording's still; with a sound key
+    over it when it can make sound."""
+    key = ""
     if p.pack_id in DEMOS and DEMOS[p.pack_id][0] != "chimes":
         stage = f'<canvas {demo_attrs(p)} aria-hidden="true"></canvas><span class="hc-live">Live preview</span>'
+        key = preview_sound_key(p.name) if demo_has_sound(p) else ""
     elif p.pack_id in CLIPS:
         # The recording, at the game's own size (640x360 CSS pixels, one per game pixel): a narrower
         # card shows its middle rather than shrinking it. Muted, and started by the script, never by
@@ -1907,12 +1938,12 @@ def home_stage(p: Pack, sound: bool = False) -> str:
                  f'<source src="/static/shots/{name}.webm" type="video/webm">'
                  f'<source src="/static/shots/{name}.mp4" type="video/mp4"></video>'
                  f'<span class="hc-live">Recorded in game</span>')
+        # under reduced motion it gets the browser's controls, so its key stays
+        key = preview_sound_key(p.name, motion=False) if shot_has_sound(name) else ""
     elif p.pack_id in SHOTS:
         stage = f'<img src="/static/shots/{SHOTS[p.pack_id][0]}.jpg" alt="" loading="lazy">'
     else:
         return ""
-    key = (f'<button type="button" class="sound-key hc-sound" aria-pressed="false" aria-label="Sound for {esc(p.name)}">'
-           f'{SPEAKER_ICON}<span class="sr-only">Sound off</span></button>' if sound else "")
     return f'<div class="stage hs-stage">{stage}{key}</div>'
 
 
@@ -1925,7 +1956,7 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
         p = by_id.get(i)
         if not p:
             continue
-        shows.append(f'<li class="hs">{home_stage(p, sound=(i == "foundation.voice-menu"))}'
+        shows.append(f'<li class="hs">{home_stage(p)}'
                      f'<div class="hs-body"><h3 class="h3">{esc(head)}</h3><ul class="hs-points">{"".join(f"<li>{esc(x)}</li>" for x in note)}</ul>'
                      f'<a class="arrow-link" href="{esc(pack_url(p))}">{esc(p.name)} <span aria-hidden="true">→</span></a></div></li>')
     feats = {f.feature_id: f for f in features or []}
@@ -1995,11 +2026,6 @@ def facts_list(rows) -> str:
     return '<ul class="timing">' + "".join(f"<li><span>{a}</span><span>{b}</span></li>" for a, b in rows) + "</ul>"
 
 
-def sound_key(label: str = "Sound off") -> str:
-    return (f'<button type="button" class="btn btn-secondary btn-sm sound-key" aria-pressed="false">{SOUND_ICON}'
-            f'<span>{label}</span></button>')
-
-
 def steps_list(rows) -> str:
     return ('<ol class="keysteps">' + "".join(
         f'<li data-key="{esc(k)}"><span class="kbd">{esc(k)}</span><b>{b}</b><small>{sm}</small></li>'
@@ -2017,7 +2043,7 @@ def demo_side(p: Pack) -> str:
             ("“Your streak is over”", "2 s"),
             ("Then", "Cuts out, no fade"),
             ("Tone", "Rises with each kill, from the 2nd"),
-        )) + sound_key()
+        ))
     if scene == "voicemenu":
         return (head.replace("How it plays", "Keys") + steps_list((
             ("V", "Opens the menu", "When the chat line is empty"),
@@ -2027,7 +2053,7 @@ def demo_side(p: Pack) -> str:
             ("D", "Defend", "Lines your team hears"),
             ("B", "“Defend the base!”", "To your team"),
         )) + '<p class="cap">Needs a zone running the <code>voice</code> module. Voice generated with ElevenLabs.</p>'
-            + sound_key())
+)
     if scene == "clock":
         return head + facts_list((
             ("Title", "The arena’s name"),
@@ -2050,7 +2076,7 @@ def demo_side(p: Pack) -> str:
             ("Entering an arena", "Three rising notes"),
             ("Your ship changes", "Two notes"),
             ("A player comes into view", "A blip, at most once a second"),
-        )) + '<p class="cap">Click a tone to hear it.</p>' + sound_key()
+        )) + '<p class="cap">Click a tone to hear it.</p>'
     if scene == "controldeck":
         return (head + steps_list((
             ("F9", "Opens the window", "The first free of F9, F10 and F11"),
@@ -2082,7 +2108,7 @@ def demo_side(p: Pack) -> str:
             ("Shield bubble", "Under your team’s ships, pulsing"),
             ("Trails", "Behind the ships on screen"),
             ("Key", '<span class="kbd">F9</span>&nbsp; a show of five rockets'),
-        )) + sound_key()
+        ))
     if scene == "soundtrack":
         return head + facts_list((
             ("Music", "Arena and Drift, looping"),
@@ -2103,7 +2129,7 @@ def demo_side(p: Pack) -> str:
             ("Then", "The winner, 6 s, and the next warm-up"),
             ("Zone timer or scores", "Shown in place of its own"),
             ("Key", '<span class="kbd">F9</span>&nbsp; a short preview round'),
-        )) + sound_key()
+        ))
     return head
 
 
@@ -2116,8 +2142,10 @@ def demo_stage(p: Pack, cls: str = "") -> str:
         urls = sound_urls(p)
         keys = "".join(f'<button type="button" class="wav" data-wav="{esc(urls[k])}" data-tone="{k}"><span>{label}</span><canvas aria-hidden="true"></canvas>'
                        f"<small>{sub}</small></button>" for k, label, sub in CHIMES if k in urls)
-        return f'<div class="stage chimes{cls}" {demo_attrs(p)}><div class="wavs">{keys}</div></div>'
-    return f'<div class="stage{cls}"><canvas {demo_attrs(p)} aria-hidden="true"></canvas></div>'
+        key = preview_sound_key(p.name) if demo_has_sound(p) else ""
+        return f'<div class="stage chimes{cls}" {demo_attrs(p)}><div class="wavs">{keys}</div>{key}</div>'
+    key = preview_sound_key(p.name) if demo_has_sound(p) else ""
+    return f'<div class="stage{cls}"><canvas {demo_attrs(p)} aria-hidden="true"></canvas>{key}</div>'
 
 
 def pack_demo(p: Pack, title: str = "") -> str:
@@ -2432,7 +2460,8 @@ def graphics_reel() -> str:
     return (f'<div class="reel" data-reel role="region" aria-label="Modern graphics, a few examples">\n'
             f'      <div class="reel-stage"><video muted playsinline disablepictureinpicture preload="none" '
             f'poster="/static/shots/{first}.jpg" width="960" height="540" aria-label="Recorded in game: a few pack '
-            f'graphics, one after another"></video><span class="reel-cap">{esc(GRAPHICS_REEL[0][0])}</span></div>\n'
+            f'graphics, one after another"></video><span class="reel-cap">{esc(GRAPHICS_REEL[0][0])}</span>'
+            f'{preview_sound_key("the graphics reel") if any(shot_has_sound(c) for _, c, _, _ in GRAPHICS_REEL) else ""}</div>\n'
             f'      <ol class="reel-chaps">{chaps}</ol>\n    </div>')
 
 
@@ -2443,7 +2472,8 @@ def mode_reel(shots: Path | None = None) -> str:
         if (shots / f"{name}.mp4").is_file() and (shots / f"{name}.jpg").is_file():
             clip = (f'<video muted loop playsinline disablepictureinpicture preload="none" width="960" height="540" '
                     f'poster="/static/shots/modes/{name}.jpg" aria-label="Recorded in game: {esc(mode)}">'
-                    f'<source src="/static/shots/modes/{name}.mp4" type="video/mp4"></video>')
+                    f'<source src="/static/shots/modes/{name}.mp4" type="video/mp4"></video>'
+                    + (preview_sound_key(mode) if clip_has_sound(shots / f"{name}.mp4") else ""))
         else:
             pic = name if name in MODE_PICTURE_FILES else "mode"
             clip = f'<img src="/static/modes/{pic}.svg" width="160" height="90" alt=""><span>CLIP COMING</span>'
@@ -2533,8 +2563,16 @@ def render(template: str, title: str, active: str, body: str, home: bool = False
     cur = ' aria-current="page"' if on_acct else ""
     nav.append(f'<a class="btn btn-secondary btn-sm acct-key" href="/sign-in/"{cur}>Sign in</a>')
     page = Template((ROOT / "templates" / template).read_text("utf-8")).substitute(body=body, org=ORG, **extra)
-    return base.substitute(title=esc(title), nav="\n      ".join(nav), main=page, org=ORG,
-                           header_class=" over" if home else "", main_class="" if home else ' class="page"')
+    out = base.substitute(title=esc(title), nav="\n      ".join(nav), main=page, org=ORG,
+                          header_class=" over" if home else "", main_class="" if home else ' class="page"')
+    # a page with a preview that can make sound loads the script that wires its keys (website#229)
+    if 'class="pv-sound"' in page:
+        out = out.replace(SITE_SCRIPT, SITE_SCRIPT + PREVIEW_SOUND_SCRIPT, 1)
+    return out
+
+
+SITE_SCRIPT = '<script src="/static/site.js" defer></script>\n'
+PREVIEW_SOUND_SCRIPT = '<script type="module" src="/static/preview-sound.js"></script>\n'
 
 
 # Paths the Hub links to but does not build: the zone site that shares the Hub's domain serves them

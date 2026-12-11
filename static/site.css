@@ -1808,7 +1808,6 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 .sel-head .h2 { margin: 0; }
 .sel-head .front-search input { height: 40px; }
 .tl span.end { translate: calc(-100% + 4px) 0; }
-.sound-key svg { width: 14px; height: 14px; flex: none; }
 .checked-line, .checked-note, .site-footer p { max-width: 75ch; }
 .prose.about { max-width: 60ch; }
 
@@ -1993,11 +1992,16 @@ a.ct:hover { border-color: var(--line-2); background: var(--raised); }
 .hc-stage > canvas, .hc-stage > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .hc-live { position: absolute; right: 10px; bottom: 10px; font: 600 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase;
   color: var(--ink); background: rgba(6, 7, 11, .8); padding: 5px 7px; border-radius: var(--r-s); }
-.hc-sound { position: absolute; right: 12px; top: 12px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+.pv-sound { position: absolute; z-index: 2; right: 12px; top: 12px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
   display: grid; place-items: center; color: var(--ground); background: rgba(70, 224, 238, .92); box-shadow: 0 0 0 6px rgba(70, 224, 238, .18); cursor: pointer; }
-.hc-sound svg { width: 22px; height: 22px; }
-.hc-sound[aria-pressed="false"] { background: rgba(154, 163, 181, .9); box-shadow: 0 0 0 6px rgba(154, 163, 181, .16); }
-.hc-sound:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
+.pv-sound svg { width: 22px; height: 22px; }
+.pv-sound[aria-pressed="false"] { background: rgba(154, 163, 181, .9); box-shadow: 0 0 0 6px rgba(154, 163, 181, .16); }
+.pv-sound:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
+.pv-sound[hidden] { display: none; }
+.pv-sound .off, .pv-sound[aria-pressed="true"] .off { display: none; }
+.pv-sound[aria-pressed="false"] .off { display: inline; }
+.pv-sound[aria-pressed="false"] .on { display: none; }
+.pack-stage .pv-sound, .reel-stage .pv-sound, .strip .clip .pv-sound { right: 10px; top: 10px; }
 .hc-body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .hc-body b { font: 700 18px/1.2 var(--display); }
 .hc-body p { margin: 0 0 6px; color: var(--muted); font-size: 14px; line-height: 1.45; flex: 1; }
