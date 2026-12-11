@@ -16,8 +16,9 @@ tile value *t* uses slot *t* − 1 (column `(t−1) % 19`, row `(t−1) / 19`).
 
 Values above 190 (asteroids, the station, wormholes) don't use the tileset.
 
-A **tile layout** says which wall tile is which piece of a wall, so the map editor can join walls up
-as they are drawn: lines that turn and end properly, blocks with outside and inside corners. Version 2
+A **tile layout** says which wall tile is which piece of a wall, so the map editor can **auto tile**
+walls (as they are drawn, or with its Auto tile tool): lines that turn and end properly, blocks with
+outside and inside corners. Version 2
 is what the Foundation's generated tilesets use; version 1 is still read.
 
 ## Version 2: pieces by neighbour mask

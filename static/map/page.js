@@ -60,7 +60,7 @@ function noteTileset() {
     : defaultTileset ? `Continuum's classic tiles, which players see in a map with no tileset of its own. Download ${own ? "takes this map's own tileset out" : "adds none"}.`
     : "No tileset: tiles show as flat colours.";
 }
-// Fit pieces' rail button (drawtools.js makes it)
+// Auto tile's rail button (drawtools.js makes it)
 const tidyButton = () => document.querySelector('[data-tool="tidy"]');
 /** The tileset picker and the wall sets that come with the chosen tileset. */
 function applyChoice() {
@@ -81,8 +81,8 @@ function applyChoice() {
   ws.replaceChildren(...sets.map((l, i) => new Option(l.name.replace(/^[^:]*:\s*/, ""), String(i))));
   wallLayout = sets[0] || null;
   ws.parentElement.hidden = !wallLayout; $("autowrap").hidden = !wallLayout;
-  $("wallnote").textContent = wallLayout ? "Walls join up as you draw them: ends, turns, edges and inside corners. Fit pieces (T) re-joins walls you drag over."
-    : "This tileset has no wall sets: tiles are drawn as you pick them. Choose Foundry for walls that join up.";
+  $("wallnote").textContent = wallLayout ? "Walls auto tile as you draw them: ends, turns, edges and inside corners. Auto tile (T) fixes walls you drag over."
+    : "This tileset has no wall sets: tiles are drawn as you pick them. Choose Foundry to auto tile walls.";
   const tidy = tidyButton(); if (tidy) tidy.hidden = !wallLayout;
   $("dtTidySel").hidden = !wallLayout;
   if (!wallLayout && tool === "tidy") setTool("pencil");
@@ -481,13 +481,13 @@ const tools = DrawTools.mount({
   commit(change) { if (change.length) { undoStack.push(change); redoStack.length = 0; changed(); drawMini(); } draw(); },
   draw: () => draw(), drawTile, say,
 });
-// Fit pieces (the tidy tool) needs wall sets: applyChoice shows it when the tileset has them.
+// Auto tile (the tidy tool) needs wall sets: applyChoice shows it when the tileset has them.
 { const b = tidyButton(); if (b) b.hidden = true; }
 setTool("pencil");
 window.addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || document.querySelector("dialog[open]")) return;
   if (e.key === " ") { space = true; e.preventDefault(); }
-  if (e.key === "t" && !(e.metaKey || e.ctrlKey) && !wallLayout) return; // Fit pieces: only with wall sets
+  if (e.key === "t" && !(e.metaKey || e.ctrlKey) && !wallLayout) return; // Auto tile: only with wall sets
   if (labelsEditing && !(e.metaKey || e.ctrlKey)) {
     if (e.key === "Escape" && (armed || labelSel >= 0)) { e.preventDefault(); armed = null; labelSel = -1; panel.render(); draw(); return; }
     if ((e.key === "Delete" || e.key === "Backspace") && labelSel >= 0) {

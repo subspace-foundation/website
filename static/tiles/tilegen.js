@@ -295,8 +295,9 @@ export function sheet(specs) {
   return { width: SHEET_W, height: SHEET_H, rgba };
 }
 
-// How often the plain inside piece comes up among its variants (a tile may repeat in a list).
-const FILL_WEIGHT = 4;
+// How often the plain inside piece comes up among its variants (a tile may repeat in a list): 12 to
+// a set's 6 or 7 details, so about one inside cell in three carries one.
+const FILL_WEIGHT = 12;
 
 /**
  * The Foundation tile layout v2 for a tileset drawn by sheet(): one set per style, every canonical

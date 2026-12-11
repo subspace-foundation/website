@@ -1,0 +1,109 @@
+"""The Tileset tool's page in the build: /create/tiles/, its scripts, the hub tile and the creator list,
+and the map editor's "Auto tile" wording. Run: python3 -m unittest discover -s tests -v"""
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build  # noqa: E402
+from test_build import SOURCE_TOML, make_zip, manifest  # noqa: E402
+
+ROOT = Path(build.ROOT)
+
+
+class TilesPage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        d = Path(cls.tmp.name)
+        src = d / "src"
+        (src / "examples").mkdir(parents=True)
+        make_zip(src / "examples" / "hello.zip", {}, man=manifest({}))
+        sources = d / "sources.toml"
+        sources.write_text(SOURCE_TOML)
+        cls.out = d / "dist"
+        build.build(cls.out, local=src, sources_file=sources, cache=d / "c", releases={})
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_page_is_built(self):
+        page = (self.out / "create" / "tiles" / "index.html").read_text("utf-8")
+        self.assertIn("<title>Tileset · Create · Foundation</title>", page)
+        self.assertIn('<script type="module" src="/static/tiles/page.js"></script>', page)
+        self.assertIn('href="/static/tiles/tiles.css"', page)
+        self.assertIn('<a class="link" href="/create/">Create</a>', page)
+        for f in ("page.js", "tileset-file.js", "tilegen.js", "tiles.css", "themes/foundry.bmp", "themes/foundry.json"):
+            self.assertTrue((self.out / "static" / "tiles" / f).is_file(), f)
+
+    def test_hub_tile_is_ready_and_links_here(self):
+        home = (self.out / "index.html").read_text("utf-8")
+        grid = home.split('<ul class="ct-grid">', 1)[1].split("</ul>", 1)[0]
+        tile = re.search(r'<a class="ct ct-link" href="/create/tiles/">(.*?)</a>', grid)
+        self.assertIsNotNone(tile, "the Tileset tile links to /create/tiles/")
+        self.assertIn("ct-ready", tile.group(1))
+        self.assertIn("<b>Tileset</b>", tile.group(1))
+
+    def test_creator_list_has_the_tool(self):
+        create = (self.out / "create" / "index.html").read_text("utf-8")
+        self.assertIn('<a href="/create/tiles/"><b>Tileset</b></a>', create)
+
+    def test_ids_the_script_needs_are_on_the_page(self):
+        html = (ROOT / "templates" / "tiles.html").read_text("utf-8")
+        ids = set(re.findall(r'id="([^"]+)"', html))
+        used = set(re.findall(r'\$\("([A-Za-z0-9-]+)"\)', (ROOT / "static" / "tiles" / "page.js").read_text("utf-8")))
+        self.assertEqual(sorted(used - ids), [])
+        for ref in re.findall(r'aria-controls="([^"]+)"', html):
+            self.assertIn(ref, ids)
+
+    def test_no_requests_and_ai_switched_off(self):
+        # Nothing on the page talks to a server: no fetch, no XHR, no absolute URLs. The AI tab is shown
+        # but off, and its controls are disabled.
+        for f in ("page.js", "tileset-file.js", "tilegen.js"):
+            js = (ROOT / "static" / "tiles" / f).read_text("utf-8")
+            self.assertNotRegex(js, r"\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?://", f)
+        html = (ROOT / "templates" / "tiles.html").read_text("utf-8")
+        self.assertNotRegex(html, r"https?://")
+        ai = html.split('id="p-ai"', 1)[1].split("</div>\n      </div>", 1)[0]
+        self.assertIn("Paid, not switched on.", ai)
+        self.assertEqual(len(re.findall(r"<(?:button|textarea)\b", ai)), len(re.findall(r"\bdisabled\b", ai)))
+
+    def test_pack_and_foundry_are_off_with_reasons(self):
+        html = (ROOT / "templates" / "tiles.html").read_text("utf-8")
+        self.assertRegex(html, r'<button type="button" disabled>Make a pack<small>tilesets travel inside the map for now</small>')
+        self.assertRegex(html, r'<button type="button" disabled>Share in the Foundry<small>comes with accounts</small>')
+        self.assertIn("CC0", html)
+        self.assertIn("What you make here is yours", html)
+
+    def test_hand_off_key_matches_the_map_editor(self):
+        key = re.compile(r'HANDOFF_KEY = "([^"]+)"')
+        a = key.search((ROOT / "static" / "tiles" / "tileset-file.js").read_text("utf-8")).group(1)
+        b = key.search((ROOT / "static" / "map" / "tilesets.js").read_text("utf-8")).group(1)
+        self.assertEqual(a, b)
+        self.assertIn('"/create/map/?tileset=handoff"', (ROOT / "static" / "tiles" / "page.js").read_text("utf-8"))
+
+
+class AutoTileWording(unittest.TestCase):
+    """The map editor's tool that gives walls the piece that fits is called Auto tile everywhere."""
+
+    FILES = ["templates/map.html", "static/map/page.js", "static/map/drawtools.js", "docs/tile-layout.md", "README.md"]
+
+    def test_no_old_names(self):
+        for f in self.FILES:
+            text = (ROOT / f).read_text("utf-8")
+            for old in ("Fit pieces", "fit pieces", "Join walls up as you draw"):
+                self.assertNotIn(old, text, f)
+
+    def test_auto_tile_names(self):
+        html = (ROOT / "templates" / "map.html").read_text("utf-8")
+        self.assertIn('<input type="checkbox" id="dtAuto" checked> Auto tile as you draw</label>', html)
+        self.assertRegex(html, r'id="dtTidySel"[^>]*>Auto tile</button>')
+        self.assertIn('["tidy", "Auto tile", "t", "Auto tile: ', (ROOT / "static" / "map" / "drawtools.js").read_text("utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -202,7 +202,7 @@ class Build(unittest.TestCase):
         create = (self.out / "create/index.html").read_text()
         at = create.index('class="board create-tools"')
         row = create[at:create.index("</nav>", at)]
-        for href, title in (("#pack", "Pack creator"), ("/create/map/", "Map editor")):
+        for href, title in (("#pack", "Pack creator"), ("/create/map/", "Map editor"), ("/create/tiles/", "Tileset")):
             self.assertIn(f'<a href="{href}"><b>{title}</b>', row, title)
         self.assertNotIn("/arena/me", row)
         self.assertNotIn("<small>", row)
@@ -727,20 +727,21 @@ class Build(unittest.TestCase):
         self.assertIn("other players share", lines["Armory and Foundry"])
         coming = [n for n, _l, r, _p in build.CREATOR_TOOLS if not r]
         # the ship tool turns a picture into frames; generating a set is still to come
-        self.assertEqual(coming, ["Tileset", "Shipset and graphics generator", "Armory and Foundry"])
-        self.assertEqual(grid.count("ct-ready"), 4)
-        self.assertEqual(grid.count("ct-soon"), 3)
+        self.assertEqual(coming, ["Shipset and graphics generator", "Armory and Foundry"])
+        self.assertEqual(grid.count("ct-ready"), 5)
+        self.assertEqual(grid.count("ct-soon"), 2)
         # seven tiles, three across: Armory and Foundry, where the rest is kept, takes the last row
         self.assertEqual(grid.count('class="ct-wide-li"'), 1)
         self.assertRegex(grid, r'<li class="ct-wide-li"><div class="ct ct-off ct-wide">.*<b>Armory and Foundry</b>')
         # each tile with a part of the creator suite links to it; the rest stay plain
         links = dict((n, h) for h, n in re.findall(r'<a class="ct[^"]*" href="([^"]+)">.*?<b>([^<]+)</b>', grid))
-        self.assertEqual(links, {"Map editor": "/create/map/", "Game mode creator": "/create/#build-arena",
+        self.assertEqual(links, {"Map editor": "/create/map/", "Tileset": "/create/tiles/", "Game mode creator": "/create/#build-arena",
                                  "Shipset and graphics generator": "/create/#ships", "Packs and scripts": "/create/#pack"})
         create = (self.out / "create" / "index.html").read_text()
         for anchor in ("build-arena", "ships", "pack"):
             self.assertIn(f'id="{anchor}"', create)
         self.assertTrue((self.out / "create" / "map" / "index.html").is_file())
+        self.assertTrue((self.out / "create" / "tiles" / "index.html").is_file())
         # the game mode creator's picture is a screenshot of the wizard's menu, drawn smooth
         self.assertIn('<img class="ct-shot" src="/static/home/game-modes.png"', grid)
         png = (build.ROOT / "static/home/game-modes.png").read_bytes()
@@ -826,6 +827,7 @@ class Build(unittest.TestCase):
             want = ["/static/site.js"] + (["/static/create/page.js"] if page.parent.name == "create" else []) \
                 + (["/static/download.js"] if page.parent.name == "download" else []) \
                 + (["/static/map/page.js"] if page.parent.name == "map" else []) \
+                + (["/static/tiles/page.js"] if page.parent.name == "tiles" else []) \
                 + (["/static/create/start.js"] if page.parent.relative_to(self.out).as_posix() == "create/2" else []) \
                 + (["/static/home-clip.js"] if page == self.out / "index.html" else []) \
                 + (["/static/reel.js"] if page.parent.name == "whats-new" else [])

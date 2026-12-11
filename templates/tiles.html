@@ -1,0 +1,137 @@
+<link rel="stylesheet" href="/static/map/map.css">
+<link rel="stylesheet" href="/static/tiles/tiles.css">
+<div class="create-page tiles-page">
+<div class="wrap">
+<section class="page-head map-head">
+  <p class="crumbs"><a class="link" href="/create/">Create</a> <span aria-hidden="true">/</span> Tileset</p>
+  <h1 class="h1">Tileset</h1>
+  <p class="lede">Make the wall art for a map. Pick a look and tune its colours: every wall piece is drawn
+  so that ends, edges, corners and inside corners join with no seams. Try it on a map, then download a
+  <code>.bm2</code>, put it in your <code>.lvl</code>, or open it in the map editor, where walls auto tile
+  with it. It all happens in your browser, and nothing is uploaded.</p>
+</section>
+</div>
+
+<div class="tileapp" id="app">
+  <div class="mapbar" role="toolbar" aria-label="Tileset">
+    <span class="mapname" id="fname">foundry.bm2</span>
+    <button type="button" id="reseed" title="Draw the selected wall set again with a new seed">New seed</button>
+    <button type="button" id="undo" title="Undo (Cmd/Ctrl-Z)">Undo</button>
+    <button type="button" id="redo" title="Redo (Cmd/Ctrl-Shift-Z)">Redo</button>
+    <span class="spacer"></span>
+    <span class="hint barnote" id="colours"></span>
+    <button type="button" class="button" id="download">Download .bm2</button>
+  </div>
+
+  <div class="tilebody">
+    <aside class="mapside tileside">
+      <h2 class="kicker">Start from</h2>
+      <div class="seg" role="tablist" aria-label="Start from">
+        <button type="button" role="tab" id="src-theme" data-src="theme" aria-selected="true" aria-controls="p-theme">Theme</button>
+        <button type="button" role="tab" id="src-words" data-src="words" aria-selected="false" aria-controls="p-words" tabindex="-1">Words</button>
+        <button type="button" role="tab" id="src-image" data-src="image" aria-selected="false" aria-controls="p-image" tabindex="-1">Image</button>
+        <button type="button" role="tab" id="src-ai" data-src="ai" aria-selected="false" aria-controls="p-ai" tabindex="-1">AI</button>
+      </div>
+      <div class="srcpane" id="p-theme" role="tabpanel" aria-labelledby="src-theme">
+        <p class="hint">Ready-made looks, free to use (CC0). Each one gives three wall sets.</p>
+        <div class="chips" id="themes"></div>
+      </div>
+      <div class="srcpane" id="p-words" role="tabpanel" aria-labelledby="src-words" hidden>
+        <textarea id="words" rows="2" aria-label="Describe the selected wall set" placeholder="rusty bronze plates with red lights"></textarea>
+        <div class="row"><button type="button" id="wordsgo">Draw it</button></div>
+        <p class="hint">Free and offline: no AI is used. A word from this table picks the material and colours
+        of the selected wall set, and a colour word its accent.</p>
+        <table class="wordtable" id="wordtable"><thead><tr><th scope="col">Words</th><th scope="col">Gives</th></tr></thead><tbody></tbody></table>
+      </div>
+      <div class="srcpane" id="p-image" role="tabpanel" aria-labelledby="src-image" hidden>
+        <label class="button-like">Choose a picture<input type="file" id="imagefile" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" class="sr-only"></label>
+        <p class="hint">Your picture becomes the surface of the selected wall set: shrunk, made seamless and
+        cut to 16 px. Rims, corners and joins are still drawn for you, so they always fit. The picture
+        stays on your computer.</p>
+        <div class="row gendensity"><label for="imageamount">Texture</label>
+          <span class="hint">faint</span><input type="range" id="imageamount" min="0.2" max="1.2" step="0.05" value="0.6"><span class="hint">strong</span></div>
+      </div>
+      <div class="srcpane" id="p-ai" role="tabpanel" aria-labelledby="src-ai" hidden>
+        <div class="paid">
+          <p><b>Paid, not switched on.</b></p>
+          <p class="hint">Later, an image model may draw a surface from your words, cut into joined pieces as a
+          picture is. It costs money for each try, so it will need a Foundation account and a daily cap, and
+          it is not switched on. Nothing here contacts any service.</p>
+          <textarea rows="2" disabled aria-label="Words for a paid surface (not switched on)" placeholder="gothic dark iron with red runes"></textarea>
+          <div class="row"><button type="button" disabled>Generate surface</button></div>
+        </div>
+      </div>
+
+      <h2 class="kicker">Wall sets</h2>
+      <div class="sets" id="sets" role="radiogroup" aria-label="Wall set to change"></div>
+      <p class="hint">A set is the 47 pieces of one wall look. The map editor's wall tools draw with one set at a time.</p>
+
+      <h2 class="kicker"><label for="material">Material</label></h2>
+      <select id="material"></select>
+
+      <h2 class="kicker">Colours</h2>
+      <div class="colors">
+        <label>Surface<input type="color" id="c-base"></label>
+        <label>Light<input type="color" id="c-hi"></label>
+        <label>Shadow<input type="color" id="c-lo"></label>
+        <label>Accent<input type="color" id="c-accent"></label>
+      </div>
+      <h2 class="kicker"><label for="noise">Texture</label></h2>
+      <div class="row gendensity"><span class="hint">smooth</span><input type="range" id="noise" min="0" max="24" step="1" value="8"><span class="hint">rough</span></div>
+      <p class="hint" id="surfacenote" hidden>This set's surface comes from your picture. <button type="button" class="link" id="dropsurface">Use plain texture</button></p>
+    </aside>
+
+    <div class="tilestage">
+      <div class="tabs" role="tablist" aria-label="Preview">
+        <button type="button" role="tab" id="tab-map" data-view="map" aria-selected="true" aria-controls="v-map">On a map</button>
+        <button type="button" role="tab" id="tab-sheet" data-view="sheet" aria-selected="false" aria-controls="v-sheet" tabindex="-1">Tileset</button>
+        <button type="button" role="tab" id="tab-joins" data-view="joins" aria-selected="false" aria-controls="v-joins" tabindex="-1">How it joins</button>
+      </div>
+      <div class="view" id="v-map" role="tabpanel" aria-labelledby="tab-map">
+        <div class="mapopts">
+          <button type="button" id="newmap">Another map</button>
+          <button type="button" id="zoom" aria-pressed="false">Zoom 2×</button>
+          <label><input type="checkbox" id="grid"> Tile grid</label>
+          <span class="spacer"></span>
+          <label class="button-like">Open .lvl…<input type="file" id="previewlvl" accept=".lvl" class="sr-only"></label>
+        </div>
+        <div class="viewport"><canvas id="map" class="px" role="img" aria-label="A random arena drawn with this tileset"></canvas></div>
+        <p class="hint" id="mapnote"></p>
+      </div>
+      <div class="view" id="v-sheet" role="tabpanel" aria-labelledby="tab-sheet" hidden>
+        <div class="viewport"><canvas id="sheet" class="px" width="608" height="320" tabindex="0" aria-label="The tileset: point at a tile, or use the arrow keys, to see what it is"></canvas></div>
+        <p class="tip" id="tip" aria-live="polite">Point at a tile to see what it is.</p>
+        <ul class="legend">
+          <li><i class="k1"></i>Set 1 (tiles 1–47)</li><li><i class="k2"></i>Set 2 (48–94)</li><li><i class="k3"></i>Set 3 (95–141)</li>
+          <li><i class="kv"></i>Inside variants (142–161)</li><li><i class="ks"></i>Doors, flag, safe zone, goal, fly-over and fly-under (162–190)</li>
+        </ul>
+      </div>
+      <div class="view" id="v-joins" role="tabpanel" aria-labelledby="tab-joins" hidden>
+        <div class="viewport"><canvas id="joins" class="px" width="304" height="176" role="img" aria-label="Every kind of join, in the selected wall set"></canvas></div>
+        <p class="hint">Every kind of join in the selected set: single tiles, thin lines with ends, turns, T's and
+        crosses, thick blocks with outside and inside corners. Each pixel is shaded from its distance to the
+        wall's outline, so the art carries on across tile edges as if it were one picture.</p>
+      </div>
+    </div>
+
+    <aside class="tileright">
+      <h2 class="kicker">Check</h2>
+      <dl class="checks" id="checks"></dl>
+      <h2 class="kicker">Use it</h2>
+      <div class="exp">
+        <button type="button" class="button" id="download2">Download .bm2<small>the tileset, an 8-bit BMP</small></button>
+        <label class="button-like">Put it in a .lvl…<small>your map, with this tileset inside</small><input type="file" id="intolvl" accept=".lvl" class="sr-only"></label>
+        <button type="button" id="handoff">Open in the map editor<small>walls auto tile with these sets</small></button>
+        <button type="button" id="layoutjson">Download layout .json<small>which tile is which wall piece</small></button>
+        <button type="button" disabled>Make a pack<small>tilesets travel inside the map for now</small></button>
+        <button type="button" disabled>Share in the Foundry<small>comes with accounts</small></button>
+      </div>
+      <p class="msg" id="msg" role="status"></p>
+      <h2 class="kicker">Yours to use</h2>
+      <p class="hint">The built-in themes are CC0: use them anywhere. What you make here is yours.</p>
+    </aside>
+  </div>
+</div>
+<noscript><p class="wrap">The Tileset tool needs JavaScript.</p></noscript>
+</div>
+<script type="module" src="/static/tiles/page.js"></script>

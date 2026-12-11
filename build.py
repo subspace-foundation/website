@@ -1806,7 +1806,7 @@ HOME_FEATURE_LINES = {
 # or the name of a drawing in CREATOR_ART). The tiles aren't links; the section's heading is.
 CREATOR_TOOLS = [
     ("Map editor", "Generates a whole arena for you, with walls that snap to the tiles", True, "/static/home/maps.png"),
-    ("Tileset", "Generated tile art that joins up and snaps to the map", False, "/static/home/tiles.png"),
+    ("Tileset", "Generated tile art that joins up and snaps to the map", True, "/static/home/tiles.png"),
     ("Game mode creator", "An easy wizard: pick the mode and choose everything in your browser", True,
      "/static/home/game-modes.png"),
     ("Bots", "Bot management in the game: add, steer and set bots from inside your zone", True, "bots"),
@@ -1820,6 +1820,7 @@ CREATOR_TOOLS = [
 # unlinked; the ship generator, still coming, goes to the ship sheets it will build on.
 CREATOR_LINKS = {
     "Map editor": "/create/map/",
+    "Tileset": "/create/tiles/",
     "Game mode creator": "/create/#build-arena",
     "Shipset and graphics generator": "/create/#ships",
     "Packs and scripts": "/create/#pack",
@@ -2694,6 +2695,9 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     (out / "create" / "map").mkdir()
     (out / "create" / "map" / "index.html").write_text(
         render("map.html", "Map editor · Create · Foundation", "/create/", ""), "utf-8")
+    (out / "create" / "tiles").mkdir()
+    (out / "create" / "tiles" / "index.html").write_text(
+        render("tiles.html", "Tileset · Create · Foundation", "/create/", ""), "utf-8")
     tiles = collect_classic_tiles(sources, local, cache or ROOT / ".cache")
     if tiles:
         (out / "create" / "map" / "tiles.bm2").write_bytes(tiles)

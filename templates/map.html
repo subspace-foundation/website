@@ -6,7 +6,7 @@
   <h1 class="h1">Map editor</h1>
   <p class="lede">Draw a SubSpace map, or open a <code>.lvl</code> and change it, then download it. It all
   happens in your browser, and nothing is uploaded unless you choose Publish to my arena, which sends the
-  map to this site for an arena you own. Walls join up as you draw them, in the Foundation's own Foundry
+  map to this site for an arena you own. Walls auto tile as you draw them, in the Foundation's own Foundry
   tiles or a tileset of your own.</p>
 </section>
 </div>
@@ -44,7 +44,7 @@
       <p class="hint" id="tilesetnote"></p>
       <h2 class="kicker">Walls</h2>
       <div class="row" hidden><select id="wallset" aria-label="Wall set the drawing tools join walls with"></select></div>
-      <label class="row" id="autowrap" hidden><input type="checkbox" id="dtAuto" checked> Join walls up as you draw</label>
+      <label class="row" id="autowrap" hidden><input type="checkbox" id="dtAuto" checked> Auto tile as you draw</label>
       <p class="hint" id="wallnote"></p>
 
       <h2 class="kicker">Current tile</h2>
@@ -84,7 +84,7 @@
             <button type="button" id="dtFlipV" title="Flip top-bottom (V)">Flip ↕</button>
             <button type="button" id="dtRot" title="Turn 90° clockwise (])">Turn</button>
             <button type="button" id="dtFillSel" title="Fill the selection with the current tile">Fill</button>
-            <button type="button" id="dtTidySel" hidden>Fit pieces</button>
+            <button type="button" id="dtTidySel" title="Auto tile the walls in the selection: each gets the piece that fits" hidden>Auto tile</button>
             <button type="button" id="dtNone" title="Select nothing (Esc)">Deselect</button></span>
           <label class="opt" data-tools="pencil line curve spray erase rect round ellipse polygon text fill">Mirror
             <select id="dtMirror" aria-label="Mirror drawing"><option value="none">off</option><option value="h">⟷</option><option value="v">↕</option><option value="hv">4-way</option></select></label>
