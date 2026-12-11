@@ -1131,38 +1131,51 @@ def feature_kind(f: Feature) -> str:
     return "Server module" if f.module else "Client pack"
 
 
-FEATURE_HEAD = ('<div class="fhead" aria-hidden="true"><span>Feature</span><span>Version</span>'
+FEATURE_HEAD = ('<div class="fhead" aria-hidden="true"><span></span><span>Feature</span>'
                 '<span>Players get</span></div>')
 
+# The game mode pictures the game mode wizard shows (static/mode-wizard.js PICTURES), by feature id.
+MODE_PICTURES = {"foundation.ctf": "ctf", "foundation.duel": "duel", "foundation.hold-base": "hold-base",
+                 "foundation.escort": "escort"}
 
-def feature_row(f: Feature) -> str:
+
+def feature_preview(f: Feature, packs: dict[str, Pack]) -> str:
+    """A feature's picture in the list: its pack's preview as /packs/ draws it, else its game mode's
+    picture, else the plain game mode picture. The version is on the feature's own page."""
+    carried = packs.get(f.pack["id"]) if f.pack else None
+    if carried is not None:
+        return preview_canvas(carried)
+    name = MODE_PICTURES.get(f.feature_id, "mode")
+    return (f'<img class="thumb shot" src="/static/modes/{name}.svg" width="160" height="90" alt="" '
+            'loading="lazy" decoding="async">')
+
+
+def feature_row(f: Feature, packs: dict[str, Pack] | None = None) -> str:
     gets = (f"{human_size(f.pack['size'])} pack" + (" · cosmetic" if f.pack["cosmetic"] else "")) if f.pack else "Nothing"
     return f"""<div class="pitem"><div class="frow">
+  {feature_preview(f, packs or {})}
   <div class="prow-main">
     <h3><a class="prow-link" href="/features/{esc(f.feature_id)}/">{esc(f.name)}</a><span class="pid">{esc(f.feature_id)}</span></h3>
     <p class="line">{esc(f.summary)}</p>
     <p class="meta"><span class="kinds">{esc(feature_kind(f))}</span> · {esc(", ".join(f.authors) or "unknown")} · {esc(f.license)}</p>
   </div>
-  <span class="c c-ver"><span class="k">Version </span>{esc(f.version)}</span>
   <span class="c"><span class="k">Players get </span>{esc(gets)}</span>
 </div></div>"""
 
 
-def features_body(features: list[Feature], entries: list[dict]) -> str:
+def features_body(features: list[Feature], packs: list[Pack] | None = None) -> str:
+    by_id = {p.pack_id: p for p in packs or []}
     if features:
-        rows = f'<div class="plist flist">\n{FEATURE_HEAD}\n' + "\n".join(feature_row(f) for f in features) + "\n</div>"
+        rows = (f'<div class="plist flist">\n{FEATURE_HEAD}\n' + "\n".join(feature_row(f, by_id) for f in features)
+                + "\n</div>")
     else:
         rows = ('<div class="empty"><p>No official features yet. The first ones are being made from the halves '
                 'that already exist: a server module and the pack that shows it.</p></div>')
-    srcs = ", ".join(
-        f'<a class="link" href="{esc(repo)}/tree/{esc(rev)}">{esc(label)}</a> at <code>{esc(rev[:7])}</code>'
-        for e in entries for label, repo, rev in entry_sources(e))
-    from_line = f"Built from {srcs}. " if srcs else ""
     return f"""<h2 class="sr-only">All features</h2>
 <div class="list-bar"><span class="list-end"><span class="result-count">{plural(len(features), "feature")}</span></span></div>
 {rows}
-<p class="list-note">{from_line}Each bundle is built from its pinned source, checked and signature-checked when this site is
-built. A machine-readable list is at <a class="link" href="/features/features.json">features.json</a>.</p>"""
+<p class="list-note">Every feature here is checked and signed by the Foundation, and a zone installs only bundles signed
+by a key it trusts. A machine-readable list is at <a class="link" href="/features/features.json">features.json</a>.</p>"""
 
 
 def add_box(f: Feature, intro: str = "") -> str:
@@ -2614,7 +2627,7 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         json.dumps({"packs": [p.to_json() for p in packs]}, indent=2) + "\n", "utf-8")
     (out / "features" / "files").mkdir(parents=True)
     (out / "features" / "index.html").write_text(
-        render("features.html", "Features · Foundation", "/features/", features_body(features, entries)), "utf-8")
+        render("features.html", "Features · Foundation", "/features/", features_body(features, packs)), "utf-8")
     ids = {f.feature_id for f in features}
     for f, z in built:
         (out / "features" / f.feature_id).mkdir()
