@@ -36,7 +36,7 @@ asset's record, but **the project does not treat it as evidence of a licence**, 
 otherwise. That a file was downloaded by every player of a zone does not mean its creator agreed to
 any other use.
 
-## Five kinds of material
+## Six kinds of material
 
 Every file in this repository, and every file the build copies in, is one of these. The registry
 names the category of each entry.
@@ -44,7 +44,8 @@ names the category of each entry.
 | Category (registry value) | What it is | Licence |
 |---|---|---|
 | **Project source** (`project-source`) | The code, templates, tests, tools and documentation written for this project. | MIT, see [`LICENSE`](LICENSE). |
-| **New or explicitly licensed assets** (`new-or-licensed`) | Art made for the project or for it under a stated licence: the generated tile themes (CC0), drawings made in code, the project's own icons, screenshots of the project's own pages, and art made with tools whose terms give the output to its user (for example PixelLab, used in oss-client's examples). | The licence in its registry entry, and in a README beside it. |
+| **New or explicitly licensed assets** (`new-or-licensed`) | Art made for the project or for it under a stated licence: the generated tile themes (CC0), drawings made in code, the project's own icons, screenshots of the project's own pages. | The licence in its registry entry, and in a README beside it. |
+| **AI-generated assets** (`ai-generated`) | Art produced by an image-generation service or model (for example PixelLab), including textures and marks generated for tilesets. Code-driven generators the project wrote itself, like the tile theme generator, are not in this category. | **Unverified until the maintainer decides**, see below. |
 | **Third-party dependencies and assets** (`third-party`) | Work by others under a published licence: the self-hosted fonts (SIL OFL 1.1), the browser build of the game client (GPL-2.0-or-later), packs and feature bundles listed on the site (each under its own manifest's licence). | Their own licence, kept beside them or shown with them. |
 | **Original game developer assets** (`original-developer`) | Art from the original SubSpace and Continuum games: `tiles.bm2`, the `over1.bm2`–`over5.bm2` map objects, `tallfont.bm2` and the other classic graphics, and anything converted from them. Also recordings of the game that show them. | **Not licensed to this project. Rights status unverified.** |
 | **Historical community assets** (`historical-community`) | Maps, tilesets and graphics made by players and zone staff for the classic game. | **Unverified unless the registry records a documented permission.** |
@@ -52,6 +53,17 @@ names the category of each entry.
 The repository's MIT licence covers only the first category and the project's own work in the
 second. It does not cover any other asset, and nothing in this repository grants, implies or
 changes a licence for one. [`NOTICE.md`](NOTICE.md) states this beside the licence.
+
+## AI-generated art
+
+Whether AI-generated art can be licensed at all, and by whom, depends on the generating service's
+terms (which may assign the output to its user, keep rights, or restrict use) and on whether
+copyright exists in the output at all, which differs between countries and is not settled. The
+project therefore does not label AI-generated art CC0, MIT or anything else by default. Each
+entry names the service and model, the date, and the terms that applied (`licence.evidence`), and
+stays `unverified` until the maintainer records a decision on how that service's output is offered.
+If the generation started from someone else's image (a reference, an input picture, a classic
+sprite), the entry also says so, and that image's own status applies too.
 
 ## What is known and what is not
 
