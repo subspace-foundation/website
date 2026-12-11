@@ -14,11 +14,85 @@
 # Whether the real HUD reads that key is down to its version: 1.1.2 does (oss-client#358), and
 # its unit tests check what each layout draws. The walkthrough reports which version the zone serves.
 #
+# With OWNER_E2E_BUNDLES=local (the walkthrough's --bundles local) it checks the real HUDs instead,
+# each layout of Capture the flag's, Escort's and Hold the base's, from what oss-bot --draw-log
+# says they draw (layout_check.py).
+#
 # Passwords come from files and reach the bot through OSS_BOT_PASSWORD, never the command line.
 set -euo pipefail
 work=$1 zone=$2 arena=$3 owner=$4 owner_pw=$5 ops=$6 jar=$7
 bin=${OWNER_E2E_BIN:?OWNER_E2E_BIN: the folder with oss-bot}
 origin=${ops%%/api/*}
+
+# With --bundles local the zone runs the HUDs this checkout builds, which read feature.layout, so
+# the check runs the real ones, each layout, and reads what they draw from oss-bot --draw-log.
+if [ "${OWNER_E2E_BUNDLES:-public}" = local ]; then
+	here=$(cd "$(dirname "$0")" && pwd)
+	mate=${OWNER_E2E_MATE:?OWNER_E2E_MATE: the second player} mate_pw=${OWNER_E2E_MATE_PW:?OWNER_E2E_MATE_PW: its password file}
+	op() { # <op> <args json> <out>
+		curl -s -b "$jar" -H "Origin: $origin" -H 'Content-Type: application/json' \
+			-d "{\"op\":\"$1\",\"args\":$2}" "$ops" >"$3"
+		python3 -c 'import json,sys; sys.exit(0 if "ok" in json.load(open(sys.argv[1])) else 1)' "$3" 2>/dev/null
+	}
+	# what features.json says of a feature: its version, its HUD pack and the HUD's layouts
+	about() { python3 - "$work/dist/features/features.json" "$1" <<'EOF'
+import json, sys
+f = next(e for e in json.load(open(sys.argv[1]))["features"] if e["id"] == sys.argv[2])
+layout = (f.get("pack_settings") or {}).get("layout") or {}
+print(f["version"], f["pack"]["id"], " ".join(c["id"] if isinstance(c, dict) else c for c in layout.get("choices") or []))
+EOF
+	}
+	# Each feature in turn in the owner's arena: Capture the flag as the wizard installed it, then
+	# Escort and Hold the base with settings drawn on the same map, each in place of the last.
+	features=(foundation.ctf foundation.escort foundation.hold-base)
+	extra() {
+		case $1 in
+		foundation.escort) echo '"Route":"400,400;450,450;500,500","Checkpoints":"1","AttackerSpawns":"rect:380,380,390,390","DefenderSpawns":"rect:510,510,520,520"' ;;
+		foundation.hold-base) echo '"Base":"rect:500,500,520,520"' ;;
+		esac
+	}
+	bad=0 last=''
+	for id in "${features[@]}"; do
+		read -r version hud layouts <<<"$(about "$id")"
+		if [ -z "$layouts" ]; then
+			echo "FAIL hud $id: features.json gives its HUD no layouts"; bad=1; continue
+		fi
+		if [ "$id" != foundation.ctf ]; then
+			if [ -n "$last" ] && ! op remove_arena_feature "{\"name\":\"$arena\",\"id\":\"$last\"}" "$work/hud-$last.remove.json"; then
+				echo "     removing $last failed: $(head -c 400 "$work/hud-$last.remove.json")"
+				bad=1
+			fi
+			if ! op install_arena_feature "{\"name\":\"$arena\",\"id\":\"$id\",\"version\":\"$version\",\"settings\":{$(extra "$id")}}" "$work/hud-$id.install.json"; then
+				echo "FAIL hud $id: installing $version failed: $(head -c 400 "$work/hud-$id.install.json") ($work/hud-$id.install.json)"
+				bad=1 last=''
+				continue
+			fi
+		fi
+		last=$id
+		runs=()
+		for layout in $layouts; do
+			op set_arena_feature_settings "{\"name\":\"$arena\",\"id\":\"$id\",\"settings\":{\"layout\":\"$layout\"}}" "$work/hud-$id-$layout.set.json" \
+				|| { echo "     $id layout $layout: the owner op failed ($work/hud-$id-$layout.set.json)"; bad=1; }
+			# A second player in a ship, so the round starts: a classic HUD draws nothing until it has.
+			OSS_BOT_PASSWORD=$(cat "$mate_pw") "$bin/oss-bot" --server "$zone" --name "$mate" --arena "$arena" --ship 2 \
+				--no-extensions --duration 8 >"$work/hud-$id-$layout.mate.log" 2>&1 &
+			mate_pid=$!
+			sleep 1
+			OSS_BOT_PASSWORD=$(cat "$owner_pw") "$bin/oss-bot" --server "$zone" --name "$owner" --arena "$arena" --ship 1 \
+				--duration 6 --pack-cache "$work/game-packs" --draw-log "$work/hud-$id-$layout.jsonl" >"$work/hud-$id-$layout.log" 2>&1 || true
+			wait "$mate_pid" 2>/dev/null || true
+			runs+=("$layout=$work/hud-$id-$layout.jsonl")
+		done
+		echo "     $id $version, its HUD $hud:"
+		python3 "$here/layout_check.py" "$hud" "${runs[@]}" | sed 's/^ok   /     ok   /; s/^FAIL /     FAIL /' || bad=1
+	done
+	if [ "$bad" = 1 ]; then
+		echo "FAIL hud: not every layout set from the Hub reaches its HUD and draws (lines above)"
+		exit 1
+	fi
+	echo "ok   hud: each layout of the CTF, Escort and Hold the base HUDs set from the Hub reaches the client and draws its own HUD"
+	exit 0
+fi
 
 probe=$work/hud-probe
 mkdir -p "$probe/scripts"

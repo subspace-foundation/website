@@ -4,14 +4,18 @@ Its config is the one dare-zone's deploy/remote-install-test-zone.sh writes on a
 the central biller with owned arenas:
 - billing_ssc in place of auth_file: the local site service's biller checks passwords, so a
   site account logs in to the zone with its own password;
-- zonelink and arenaown, [ZoneLink] Site (the local site, ws:// to loopback), its Scopes and the
+- zonelink and arenaown, and features before lua (the features store, which installs the site's
+  features, then the Lua runner for their modules), [ZoneLink] Site (the local site, ws:// to loopback), its Scopes and the
   claim code that links the zone;
 - [Arenas], with the policy, owner writes, OwnerSettings and team spawns;
-- [Features] OwnerMay = listed, with the same OwnerList and the Foundation's key;
+- [Features] OwnerMay = listed, with the same OwnerList and the Foundation's key. With --key the
+  zone trusts that key alone, and --sources sets where it fetches bundles: the walkthrough's
+  --bundles local gives a scratch key made for the run and the local Hub;
 - staff.conf: the staff test name is sysop. sysop gets zonelink_features and zonelink_arenas.
 
   python3 zone_setup.py <zone dir> --site ws://localhost:8490/link/v1 --claim CODE \
-      --biller 127.0.0.1:1851 --biller-password PW --staff NAME
+      --biller 127.0.0.1:1851 --biller-password PW --staff NAME \
+      [--sources http://localhost:8490 --key <64 hex digits>]
 
 It writes only test config for a zone made for this run. Nothing here is for a real zone.
 """
@@ -84,7 +88,12 @@ def main():
     ap.add_argument("--biller-password", required=True)
     ap.add_argument("--staff", required=True)
     ap.add_argument("--name", default="Owner walkthrough zone")
+    ap.add_argument("--sources", default="https://subspacefoundation.com",
+                    help="[Features] Sources: where the zone fetches bundles")
+    ap.add_argument("--key", default=FOUNDATION_KEY, help="[Features] Keys: the one key the zone trusts")
     a = ap.parse_args()
+    if not re.fullmatch(r"[0-9a-f]{64}", a.key):
+        raise SystemExit("zone_setup: --key must be 64 lower-case hex digits")
     z = a.zone
 
     mods = z / "conf/modules.conf"
@@ -100,6 +109,14 @@ def main():
             while m and m[-1] == "":
                 m.pop()
             m += [mod, ""]
+    if "features" not in active:
+        at = [i for i, l in enumerate(m) if l.strip() == "lua"]
+        if at:
+            m.insert(at[0], "features")
+        else:
+            while m and m[-1] == "":
+                m.pop()
+            m += ["features", "lua", ""]
     mods.write_text("\n".join(m), "latin-1")
 
     host, port = a.biller.rsplit(":", 1)
@@ -111,7 +128,8 @@ def main():
                                ("ArchiveAfterDays", "30"), ("OwnerWrites", "settings, map, files, pack, bots"),
                                ("OwnerSettings", owner_settings()), ("Sources", "https://subspacefoundation.com"),
                                ("OwnerControls", "privacy, restart, messages")])
-    g = set_keys(g, "Features", [("OwnerMay", "listed"), ("OwnerList", ", ".join(OWNER_LIST)), ("Keys", FOUNDATION_KEY)])
+    g = set_keys(g, "Features", [("OwnerMay", "listed"), ("OwnerList", ", ".join(OWNER_LIST)),
+                               ("Sources", a.sources), ("Keys", a.key)])
     gpath.write_text("\n".join(g), "latin-1")
 
     staff = z / "conf/staff.conf"

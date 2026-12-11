@@ -12,22 +12,31 @@
 #   --chrome PATH      Chrome or Chromium (default: Google Chrome's usual place on a Mac, or
 #                      chromium / google-chrome on the PATH)
 #   --work-around LIST known blockers to step past, comma-separated, each only on this scratch zone:
-#                        features-module  load oss-server's `features` module (drafts O1, D1)
+#                        features-module  no longer needed: zone_setup.py loads `features`, as the
+#                                         test-zone installer does now (dare-zone#115); kept as a no-op
 #                        example-modules  move --init-zone's lua/ctf and lua/hold-base aside (O2)
 #                        hud-pack         [Lua] HudPack = foundation.ctf-hud in the owner's arena (O3)
 #                      Without them the run stops at the first one it meets and names it.
+#   --bundles public|local
+#                      where the zone's bundles come from. public (the default): the signed ones on
+#                      subspacefoundation.com. local: the ones this checkout builds, the unsigned
+#                      candidates too, served by the local Hub and signed with a scratch key made for
+#                      the run, which only this scratch zone trusts. The secret half is deleted once
+#                      the bundles are signed. Then the hud step checks the real HUDs of Capture the
+#                      flag, Escort and Hold the base, each layout, from what oss-bot --draw-log says
+#                      they draw
 #   --catalogue public|FILE
 #                      the feature catalogue (features.json) for the site and the pages, in place of
 #                      the built Hub's: `public` is the one subspacefoundation.com publishes now. The
 #                      zone can install only bundles published there, so this tests the pages of this
-#                      checkout with the bundles that are live
+#                      checkout with the bundles that are live (not with --bundles local)
 #   --keep             leave the stack running at the end (it prints how to stop it)
 #   workdir            default $TMPDIR/owner-e2e, made afresh
 #
 # Accounts are made for the run, with random passwords kept in <workdir>/secrets (0600). It
-# never talks to a real zone or a real account. The zone fetches the Foundation's signed bundles
-# from the public site (https://subspacefoundation.com, read only): oss-server fetches bundles
-# only over HTTPS (draft E1).
+# never talks to a real zone or a real account. With --bundles public the zone fetches the
+# Foundation's signed bundles from the public site (https://subspacefoundation.com, read only); it
+# never uses the Foundation's signing key, which only the maintainer holds.
 #
 # Each step prints "ok <step>: ..." or "FAIL <step>: ...", then a summary. It exits 0 only if
 # every step passed.
@@ -39,7 +48,7 @@ say() { printf '== %s\n' "$*"; }
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-bin='' osss='' ossc='' hub='' chrome='' around='' catalogue='' keep=0 work=''
+bin='' osss='' ossc='' hub='' chrome='' around='' catalogue='' bundles=public keep=0 work=''
 while [ $# -gt 0 ]; do
 	case $1 in
 	--bin) bin=${2:?}; shift ;;
@@ -49,6 +58,7 @@ while [ $# -gt 0 ]; do
 	--chrome) chrome=${2:?}; shift ;;
 	--work-around) around=${2:?}; shift ;;
 	--catalogue) catalogue=${2:?}; shift ;;
+	--bundles) bundles=${2:?}; shift ;;
 	--keep) keep=1 ;;
 	-h | --help) usage; exit 0 ;;
 	-*) die "unknown option $1 (see --help)" ;;
@@ -71,6 +81,14 @@ for t in caddy node python3 curl openssl; do command -v "$t" >/dev/null || die "
 node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)' || die "needs node 22 or newer"
 case ",$around," in *,features-module,*|*,example-modules,*|*,hud-pack,*|,,) ;; *) die "unknown --work-around in $around" ;; esac
 has() { case ",$around," in *",$1,"*) return 0 ;; esac; return 1; }
+case $bundles in
+public) ;;
+local)
+	[ -z "$hub" ] || die "--bundles local builds the Hub itself (no --hub)"
+	[ -z "$catalogue" ] || die "--bundles local serves the catalogue it builds (no --catalogue)"
+	;;
+*) die "--bundles is public or local, not $bundles" ;;
+esac
 
 work=${work:-${TMPDIR:-/tmp}/owner-e2e}
 rm -rf "$work"
@@ -84,8 +102,10 @@ arena=ownerwalk owner="E2E Owner" player="E2E Player" staff="E2E Staff"
 for who in owner player staff; do openssl rand -hex 10 >"$work/secrets/$who.pw"; done
 
 pids=()
-stop() { for p in "${pids[@]+"${pids[@]}"}"; do kill "$p" 2>/dev/null || true; done; }
-if [ "$keep" = 0 ]; then trap stop EXIT; fi
+# The scratch key's secret half (--bundles local) lives only until the bundles are signed.
+scratch_key=$work/secrets/scratch.key
+stop() { rm -f "$scratch_key"; for p in "${pids[@]+"${pids[@]}"}"; do kill "$p" 2>/dev/null || true; done; }
+if [ "$keep" = 0 ]; then trap stop EXIT; else trap 'rm -f "$scratch_key"' EXIT; fi
 trap 'exit 130' INT TERM
 wait_for() { # <log> <text> <what> <pid>
 	for _ in $(seq 1 200); do
@@ -110,10 +130,23 @@ finish() {
 
 # --- the Hub
 if [ -z "$hub" ]; then
-	say "building the Hub from $repo"
-	python3 "$repo/build.py" --out "$work/dist" --oss-pack "$bin/oss-pack" --require-oss-pack >"$work/build.log" 2>&1 \
-		|| die "the Hub didn't build (see $work/build.log)"
+	unsigned=()
+	[ "$bundles" = local ] && unsigned=(--unsigned)
+	say "building the Hub from $repo${unsigned[*]+ (${unsigned[*]})}"
+	python3 "$repo/build.py" --out "$work/dist" --oss-pack "$bin/oss-pack" --require-oss-pack "${unsigned[@]+"${unsigned[@]}"}" \
+		>"$work/build.log" 2>&1 || die "the Hub didn't build (see $work/build.log)"
 	hub=$work/dist
+fi
+zone_keys=()
+if [ "$bundles" = local ]; then
+	say "signing the Hub's bundles with a scratch key"
+	scratch_pub=$("$bin/oss-pack" feature keygen "$scratch_key" | sed -n 's/^ *public key: *\([0-9a-f]\{64\}\)$/\1/p')
+	[ -n "$scratch_pub" ] || die "oss-pack feature keygen gave no public key"
+	python3 "$here/local_bundles.py" "$hub" --origin "$origin" --key "$scratch_key" --public "$scratch_pub" \
+		--oss-pack "$bin/oss-pack" || die "couldn't sign the Hub's bundles"
+	rm -f "$scratch_key"
+	echo "   the scratch key's secret half is deleted; the zone trusts only $scratch_pub"
+	zone_keys=(--sources "$origin" --key "$scratch_pub")
 fi
 [ -f "$hub/features/features.json" ] || die "$hub has no features/features.json"
 cat_dir=$hub
@@ -184,12 +217,8 @@ for p in voice-menu bots; do [ -f "$ossc/packs/$p.zip" ] && cp "$ossc/packs/$p.z
 "$osss/deploy/test-zone/prepare-zone.sh" --server "$bin/oss-server" --packs "$work/packs" --port "$ZONE_PORT" \
 	--name "Owner walkthrough zone" "$work/zone" >"$work/prepare.log" 2>&1 || die "prepare-zone.sh failed (see $work/prepare.log)"
 python3 "$here/zone_setup.py" "$work/zone" --site "ws://localhost:$HUB_PORT/link/v1" --claim "$claim" \
-	--biller "127.0.0.1:$BILLER_PORT" --biller-password "$(cat "$work/secrets/biller.pw")" --staff "$staff"
-if has features-module; then
-	sed -i.bak 's/^lua$/features\
-lua/' "$work/zone/conf/modules.conf"
-	echo "   work-around: features before lua in modules.conf (O1, D1)"
-fi
+	--biller "127.0.0.1:$BILLER_PORT" --biller-password="$(cat "$work/secrets/biller.pw")" --staff "$staff" \
+	"${zone_keys[@]+"${zone_keys[@]}"}"
 if has example-modules; then
 	mkdir -p "$work/zone-moved"
 	for m in ctf hold-base; do [ -d "$work/zone/lua/$m" ] && mv "$work/zone/lua/$m" "$work/zone-moved/"; done
@@ -214,6 +243,10 @@ node "$here/drive.mjs" --hub "$origin" --work "$work" --chrome "$chrome" --name 
 drove=${PIPESTATUS[0]}
 set -e
 while IFS= read -r l; do case $l in ok*|FAIL*) results+=("$l") ;; esac; done <"$work/drive.log"
+left=$(grep -c "a catalogue entry is left out" "$work/site.log" || true)
+if [ "$bundles" = local ] && [ "${left:-0}" -gt 0 ]; then
+	step "FAIL catalogue-urls: site-service left out $left catalogue entries. Known: it takes only https:// bundle urls, and the local Hub serves http://localhost (draft S2, site-service; use a site-service with the fix through --bin)"
+fi
 [ "$drove" = 0 ] || finish
 
 zid=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["zone"])' "$work/drive.json")
@@ -291,7 +324,7 @@ else
 	step "FAIL hud-version: the zone serves CTF HUD $served, which reads 'layout', not 'feature.layout', so it always draws classic. Known: Capture the flag 0.2.0 ships it (oss-client#358, fixed in 1.1.2, which Capture the flag 0.2.1 ships)"
 fi
 set +e
-"$here/hud_check.sh" "$work" "127.0.0.1:$ZONE_PORT" "$arena" "$owner" "$work/secrets/owner.pw" \
+OWNER_E2E_BUNDLES=$bundles OWNER_E2E_MATE=$player OWNER_E2E_MATE_PW=$work/secrets/player.pw "$here/hud_check.sh" "$work" "127.0.0.1:$ZONE_PORT" "$arena" "$owner" "$work/secrets/owner.pw" \
 	"$origin/api/me/zones/$zid/ops" "$ojar" | tee "$work/hud.log"
 set -e
 while IFS= read -r l; do case $l in ok*|FAIL*) results+=("$l") ;; esac; done <"$work/hud.log"
