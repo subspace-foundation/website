@@ -638,9 +638,9 @@ class Build(unittest.TestCase):
         self.assertIn('data-demo="killstreak"', shows[1])
         # website#200: each card is a short headline naming a big feature and two or three big features under
         # it, built to be scanned; the home page says only what we do, never what Continuum can't
-        for show, head, points in zip(shows, ("Zones bring their own game", "Play in your browser",
+        for show, head, points in zip(shows, ("Zones bring their own game", "A modern look and feel",
                                               "Run your arena from the web"),
-                                      ("bots and matchmaking", "nothing to install", "signed bundles")):
+                                      ("bots and matchmaking", "real light", "signed bundles")):
             self.assertIn(f'<h3 class="h3">{head}</h3>', show)
             items = re.findall(r"<li>(.*?)</li>", show.split('class="hs-points"')[1].split("</ul>")[0])
             self.assertIn(len(items), (2, 3))

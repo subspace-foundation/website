@@ -1787,11 +1787,10 @@ def demo_attrs(p: Pack) -> str:
 HOME_SHOWCASE = [
     ("foundation.voice-menu", "Zones bring their own game",
      ("Custom HUDs, menus, sounds and music", "New game modes, no server rebuild", "Bots and matchmaking, built in")),
-    ("example.kill-streak", "Play in your browser",
-     ("Nothing to install", "Smoother ship movement", "Real light from every shot and explosion")),
+    ("example.kill-streak", "A modern look and feel",
+     ("Real light from every shot and explosion", "Smoother ship movement", "Play right in your browser")),
     ("foundation.name-fx", "Run your arena from the web",
-     ("Install game modes and layouts from the site", "Signed bundles your zone can trust",
-      "Your ASSS zone moves right over")),
+     ("Signed bundles your zone can trust", "Your ASSS zone moves right over", "Open source, rebuilt in Rust")),
 ]
 # What the game is built on, for Continuum players (website#200). Only what is true today: not every
 # ASSS module is ported, Continuum's encryption isn't in it, and only the browser client uses QUIC.
