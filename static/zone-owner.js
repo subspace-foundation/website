@@ -12,7 +12,9 @@
    enter, a restart, and the arena's messages, for the owner and, all but who may enter, co-mods.
    Text from a zone (setting names and values, file names) is only ever set as textContent. */
 
-import { upload, listUploads, uploadWords, SITE_MAX } from "./uploads.js";
+import { upload, uploadWords } from "./uploads.js";
+import { showMapPart } from "./arena-map.js";
+import { showFilesPart, showPackPart } from "./arena-look.js";
 import { showOwnerFeatures } from "./zone-owner-features.js";
 import { settingsEditor } from "./owner-settings.js";
 import { showControls, controlKinds } from "./arena-controls.js";
@@ -128,12 +130,15 @@ export const OFF_NOTE = "This zone's operator has not turned on changes from the
     policy, fetchImpl, zid, onChanged, comod, features, onControls }; with `comod`, those a
     co-moderator may use; with `features` (the zone has the owner feature ops), the Features part
     too. The Controls part says when the zone allows no controls (or is older than 0.16.0);
-    `onControls(controls)` hears each change there. */
+    `onControls(controls)` hears each change there. With `parts` (any of "settings", "controls",
+    "map", "files", "pack", "features"), only those parts, as one tab of the arena page shows them;
+    `head: false` leaves out the "Edit <arena>" heading. */
 export async function showOwnerEditors(name, box, ctx) {
   const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid } = ctx;
   const kinds = ctx.comod ? comodKinds(policy) : ownerKinds(policy);
   const limits = ownerLimits(policy);
   const refused = (r) => ownerRefusal(r, zoneMessage);
+  const want = (k) => !Array.isArray(ctx.parts) || ctx.parts.includes(k);
   let uid = 0;
   const id = (p) => `${p}-${++uid}`;
   const status = () => {
@@ -175,22 +180,29 @@ export async function showOwnerEditors(name, box, ctx) {
   };
 
   box.replaceChildren();
-  const head = el("h3", "h3", `Edit ${name}`);
-  head.id = id("ow-head");
-  head.setAttribute("tabindex", "-1");
-  box.append(head);
+  if (ctx.head !== false) {
+    const head = el("h3", "h3", `Edit ${name}`);
+    head.id = id("ow-head");
+    head.setAttribute("tabindex", "-1");
+    box.append(head);
+  }
   const controls = controlKinds(policy);
   if (!kinds.size && !ctx.features && !(controls && controls.size)) {
     box.append(el("p", "hint ow-off", ctx.comod ? COMOD_OFF_NOTE : OFF_NOTE));
     return;
   }
-  const loading = el("p", "hint", "Reading the arena…");
-  box.append(loading);
-  const read = await ask(zid, "arena_content", { name });
-  if (!read || left()) return;
-  if (!read.ok) { loading.textContent = refused(read); loading.className = "formmsg"; return; }
-  let content = read.data && read.data.ok ? read.data.ok : {};
-  loading.remove();
+  // The arena as the zone has it; a part that changes it brings `st.content` up to date. Only the
+  // Controls part asked for: nothing to read.
+  const st = { content: {} };
+  if (["settings", "map", "files", "pack", "features"].some(want)) {
+    const loading = el("p", "hint", "Reading the arena…");
+    box.append(loading);
+    const read = await ask(zid, "arena_content", { name });
+    if (!read || left()) return;
+    if (!read.ok) { loading.textContent = refused(read); loading.className = "formmsg"; return; }
+    st.content = read.data && read.data.ok ? read.data.ok : {};
+    loading.remove();
+  }
 
   /** Uploads `file` (of `kind`, at most `max` bytes) and asks the zone with `op`; null when it
       stopped, with the reason said in `msg`. */
@@ -226,9 +238,9 @@ export async function showOwnerEditors(name, box, ctx) {
   const fileArgs = (file) => (u) => ({ file, url: u.url, sha256: u.sha256, size: u.size });
 
   // --- settings (owner-settings.js: panels, the operator's words, a preview before Apply)
-  if (kinds.has("settings")) {
+  if (kinds.has("settings") && want("settings")) {
     const sec = part("Settings");
-    const list = Array.isArray(content.settings) ? content.settings.filter((s) => s && typeof s.section === "string" && typeof s.key === "string") : [];
+    const list = Array.isArray(st.content.settings) ? st.content.settings.filter((s) => s && typeof s.section === "string" && typeof s.key === "string") : [];
     if (!list.length) {
       sec.append(el("p", "hint", "The zone lists no settings that owners may change."));
     } else {
@@ -246,7 +258,7 @@ export async function showOwnerEditors(name, box, ctx) {
 
   // --- controls (zone-link 0.16.0): beside the settings. A zone that allows none, or is older,
   // gets the part with a note saying so.
-  {
+  if (want("controls")) {
     const sec = part("Controls");
     box.append(sec);
     await showControls(sec, name, {
@@ -260,171 +272,15 @@ export async function showOwnerEditors(name, box, ctx) {
     if (left()) return;
   }
 
-  // --- map
-  if (kinds.has("map")) {
-    const sec = part("Map");
-    const now = el("p", "ow-now");
-    const showMap = () => {
-      const m = content.map, p = content.pending_map;
-      now.replaceChildren(m && m.name ? `Now: ${m.name}, ${bytesWords(m.size)}.` : "The arena uses its setup's map.");
-      if (p && p.name) now.append(el("span", "ow-pending", ` ${p.name} is pending until the arena is empty: players in it keep the map they have.`));
-    };
-    showMap();
-    const max = Math.min(limits.map, SITE_MAX.map);
-    const pick = picker("A map file (.lvl)", ".lvl", `Up to ${bytesWords(max)}. Make one in the map editor, and Publish to my arena puts it in the list below.`);
-    const go = button("Use this map", "btn btn-primary btn-sm");
-    const msg = status();
-    const acts = el("div", "acts");
-    acts.append(go);
-    const published = el("div", "ow-published");
-    const mapDone = (done) => {
-      if (!done) return;
-      if (!done.map || typeof done.map.name !== "string") {
-        say(msg, "The zone took the map but did not say which. Reopen Change to see the arena as it is.", "info");
-        return;
-      }
-      content = { ...content, map: done.pending ? content.map : done.map, pending_map: done.pending ? done.map : null };
-      showMap();
-      say(msg, done.pending
-        ? `${done.map.name} is pending until the arena is empty, then it goes in.`
-        : `${name} now uses ${done.map.name}.`, "ok");
-    };
-    go.addEventListener("click", async () => {
-      const f = pick.input.files && pick.input.files[0];
-      go.disabled = true;
-      const file = f ? zoneFileName(f.name, ".lvl") : "";
-      mapDone(await sendFile(f, "map", max, "set_arena_map", fileArgs(file), msg));
-      go.disabled = false;
-    });
-    sec.append(now, pick.wrap, acts, msg, published);
-    box.append(sec);
-    // Maps published from the map editor: uploaded already, waiting to be put in an arena.
-    const ups = await listUploads(fetchImpl);
-    if (left()) return;
-    const maps = ups.ok && ups.data && Array.isArray(ups.data.uploads) ? ups.data.uploads.filter((u) => u && u.kind === "map") : [];
-    if (maps.length) {
-      published.append(el("p", "hint", "Maps you published from the map editor:"));
-      const ul = el("ul", "ow-list");
-      for (const u of maps.slice(0, 5)) {
-        const li = el("li", "");
-        const when = whenShort(u.created_at);
-        li.append(el("span", "", `Published ${when}, ${bytesWords(u.size)} `));
-        const use = button("Use it");
-        use.setAttribute("aria-label", `Use the map published ${when}`);
-        use.addEventListener("click", async () => {
-          if (u.size > limits.map) { say(msg, `That map is ${bytesWords(u.size)}; the zone takes maps up to ${bytesWords(limits.map)}.`); return; }
-          use.disabled = true;
-          // Published from the map editor earlier: its bytes are no longer here to hash, so the
-          // site's listed sha256 and size are used. The zone still checks what it fetches against
-          // them, and checks the map itself.
-          mapDone(await askZone("set_arena_map", { name, ...fileArgs("map.lvl")(u) }, msg));
-          use.disabled = false;
-        });
-        li.append(use);
-        ul.append(li);
-      }
-      published.append(ul);
-    }
-  }
-
-  // --- level files
-  if (kinds.has("files")) {
-    const sec = part("Level files");
-    const max = Math.min(limits.file, SITE_MAX.file);
-    const count = el("p", "hint");
-    const ul = el("ul", "ow-list");
-    const msg = status();
-    const showFiles = () => {
-      const files = Array.isArray(content.files) ? content.files : [];
-      count.textContent = `${files.length} of the ${limits.filesMax} level files the zone allows, each up to ${bytesWords(max)}.`;
-      ul.replaceChildren();
-      if (!files.length) ul.append(el("li", "hint", "No level files of yours yet."));
-      for (const f of files) {
-        const li = el("li", "");
-        li.append(el("span", "", `${f.name}, ${bytesWords(f.size)} `));
-        const rm = button("Remove");
-        rm.setAttribute("aria-label", `Remove ${f.name}`);
-        rm.addEventListener("click", async () => {
-          rm.disabled = true;
-          const done = await askZone("remove_arena_file", { name, file: f.name }, msg);
-          rm.disabled = false;
-          if (!done) return;
-          content = { ...content, files: Array.isArray(done.files) ? done.files : [] };
-          showFiles();
-          say(msg, `Removed ${f.name}.`, "ok");
-        });
-        li.append(rm);
-        ul.append(li);
-      }
-    };
-    showFiles();
-    const pick = picker("Add a level file (.lvz)", ".lvz", `Up to ${bytesWords(max)}. A file of the same name as one of yours replaces it.`);
-    const add = button("Add this file", "btn btn-primary btn-sm");
-    const acts = el("div", "acts");
-    acts.append(add);
-    add.addEventListener("click", async () => {
-      const f = pick.input.files && pick.input.files[0];
-      const file = f ? zoneFileName(f.name, ".lvz") : "";
-      const have = Array.isArray(content.files) ? content.files : [];
-      if (f && have.length >= limits.filesMax && !have.some((x) => x.name === file)) {
-        say(msg, "The arena has as many level files as the zone allows. Remove one first.");
-        return;
-      }
-      add.disabled = true;
-      const done = await sendFile(f, "file", max, "add_arena_file", fileArgs(file), msg);
-      add.disabled = false;
-      if (!done) return;
-      content = { ...content, files: Array.isArray(done.files) ? done.files : [] };
-      showFiles();
-      say(msg, `Added ${file}.`, "ok");
-    });
-    sec.append(count, ul, pick.wrap, acts, msg);
-    box.append(sec);
-  }
-
-  // --- graphics pack
-  if (kinds.has("pack")) {
-    const sec = part("Graphics");
-    sec.append(el("p", "hint", "One pack of art and sounds for your arena: ship looks, images and sounds, and no scripts. Players can turn it off."));
-    const now = el("p", "ow-now");
-    const msg = status();
-    const rm = button("Remove the pack");
-    const showPack = () => {
-      const p = content.pack;
-      now.textContent = p && p.id ? `Now: ${p.id} ${p.version}.` : "No pack of yours yet.";
-      rm.hidden = !(p && p.id);
-    };
-    showPack();
-    const max = Math.min(PACK_MAX, SITE_MAX.pack);
-    const pick = picker("A pack (.zip)", ".zip", `Up to ${bytesWords(max)}. Its manifest says cosmetic = true. Make one in the pack creator.`);
-    const go = button("Use this pack", "btn btn-primary btn-sm");
-    const acts = el("div", "acts");
-    acts.append(go, rm);
-    go.addEventListener("click", async () => {
-      const f = pick.input.files && pick.input.files[0];
-      go.disabled = true;
-      const done = await sendFile(f, "pack", max, "set_arena_pack", (u) => ({ url: u.url, sha256: u.sha256 }), msg);
-      go.disabled = false;
-      if (!done) return;
-      content = { ...content, pack: done.pack || null };
-      showPack();
-      say(msg, done.pack ? `${name} now offers ${done.pack.id} ${done.pack.version}.` : "Done.", "ok");
-    });
-    rm.addEventListener("click", async () => {
-      rm.disabled = true;
-      const done = await askZone("set_arena_pack", { name, url: null }, msg);
-      rm.disabled = false;
-      if (!done) return;
-      content = { ...content, pack: null };
-      showPack();
-      say(msg, "The pack is removed.", "ok");
-    });
-    sec.append(now, pick.wrap, acts, msg);
-    box.append(sec);
-  }
+  // The parts after the controls: each its own module, given the same kit.
+  const kit = { el, say, name, st, limits, part, picker, button, status, sendFile, askZone, fileArgs, fetchImpl, left };
+  if (kinds.has("map") && want("map")) await showMapPart(box, kit);
+  if (left()) return;
+  if (kinds.has("files") && want("files")) showFilesPart(box, kit);
+  if (kinds.has("pack") && want("pack")) showPackPart(box, kit);
 
   // --- features (zone-link 0.5.0)
-  if (ctx.features) await showOwnerFeatures(name, box, content, { ...ctx, part, button, status });
+  if (ctx.features && want("features")) await showOwnerFeatures(name, box, st.content, { ...ctx, part, button, status });
 }
 
 /** After showOwnerEditors filled `box`: goes to the part an Edit link asked for ("&edit=features")
@@ -450,10 +306,4 @@ export function openOwnerPart(box, { edit = "", add = "", mode = "" } = {}) {
   pick.value = add;
   pick.dispatchEvent(new Event("change"));
   return "";
-}
-
-function whenShort(unix) {
-  if (!Number.isFinite(unix)) return "earlier";
-  const d = new Date(unix * 1000);
-  return `${d.getUTCDate()}/${d.getUTCMonth() + 1} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`;
 }
