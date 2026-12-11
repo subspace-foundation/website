@@ -9,6 +9,10 @@
    owner manages bots only in their own open arena, and only when the zone's operator allows it;
    the zone's staff in any arena. The page cannot know who the staff are, so it offers any arena to
    anyone and says so plainly when the zone refuses.
+   Since zone-link 0.11.0 a bot has a skill and since 0.12.0 senses: list_bots answers `skills` and
+   `senses` (the arena's default and highest), and only then does the page offer them, in the add
+   form and on each bot's row. A zone that answers neither gets no new field and is sent nothing
+   new: a 0.10 zone refuses `skill` with bad_request, a 0.11 zone `senses`.
    Text from a zone (bot, arena, player and region names) is only ever set as textContent. */
 
 import { decodeLvl, drawLvl, MAP_TILES } from "./lvl-view.js";
@@ -97,8 +101,9 @@ export function parseRoute(raw) {
 export const routeText = (route) => (Array.isArray(route) ? route.map(([x, y]) => `${x}, ${y}`).join("; ") : "");
 
 /** The `add` change the form asks for, or { problem }. `form`: { bot, ship, behaviour, team,
-    priority, route, region } as typed. */
-export function addChange(form) {
+    priority, route, region, skill, senses } as typed; `list`: list_bots' answer, which says whether
+    the zone takes `skill` and `senses` at all. `default` is as if left out, so it is not sent. */
+export function addChange(form, list) {
   const f = form || {};
   const bot = String(f.bot ?? "");
   const p = botNameProblem(bot);
@@ -122,6 +127,8 @@ export function addChange(form) {
     if (g.length > REGION_MAX || g !== g.trim()) return { problem: "That region name can't be sent." };
     c.region = g;
   }
+  if (skillsOf(list) && SKILLS.includes(f.skill)) c.skill = f.skill;
+  if (sensesOf(list) && SENSES.includes(f.senses)) c.senses = f.senses;
   return { change: c };
 }
 
@@ -168,6 +175,53 @@ export function botRefusal(r, zoneMessage) {
     }
   })();
   return Number.isInteger(d.index) && d.index > 0 ? `Change ${d.index + 1}: ${words}` : words;
+}
+
+/* ------------------------------------------------------- skill and senses */
+
+/** The skill levels, lowest first (spec bots, "Skill"). */
+export const SKILLS = Object.freeze(["easy", "normal", "hard", "expert"]);
+/** The senses (spec bots, "Senses"). */
+export const SENSES = Object.freeze(["human", "machine"]);
+const cap = (w) => (w ? w[0].toUpperCase() + w.slice(1) : "");
+/** A skill or senses in words: "Hard", "Machine". */
+export const levelWords = (v) => cap(String(v || ""));
+
+/** list_bots' `skills` when the zone has them (zone-link 0.11.0): { default, max }, else null. */
+export function skillsOf(list) {
+  const k = list && list.skills;
+  return k && SKILLS.includes(k.default) && SKILLS.includes(k.max) ? { default: k.default, max: k.max } : null;
+}
+/** list_bots' `senses` when the zone has them (zone-link 0.12.0): { default, machine }, else null. */
+export function sensesOf(list) {
+  const s = list && list.senses;
+  return s && SENSES.includes(s.default) && typeof s.machine === "boolean" ? { default: s.default, machine: s.machine } : null;
+}
+
+/** The Skill select's options, [value, words]: Default (the arena's default), then each level, those
+    above the arena's highest marked: the zone takes them, but the bot plays at the highest. */
+export function skillOptions(skills) {
+  if (!skills) return [];
+  const top = SKILLS.indexOf(skills.max);
+  return [["default", `Default (${levelWords(skills.default)})`],
+    ...SKILLS.map((k, i) => [k, i > top ? `${levelWords(k)} (this arena's highest is ${levelWords(skills.max)})` : levelWords(k)])];
+}
+/** The Senses select's options: Default, Human, and Machine only when the arena allows it (or the
+    bot already has it, so its row says so). */
+export function sensesOptions(senses, current = "") {
+  if (!senses) return [];
+  const out = [["default", `Default (${levelWords(senses.default)})`], ["human", "Human"]];
+  if (senses.machine || current === "machine") out.push(["machine", "Machine"]);
+  return out;
+}
+
+/** "Default skill Normal, highest Expert. Default senses Human; machine senses allowed." or "". */
+export function levelLine(list) {
+  const k = skillsOf(list), s = sensesOf(list);
+  const parts = [];
+  if (k) parts.push(`Default skill ${levelWords(k.default)}, highest ${levelWords(k.max)}.`);
+  if (s) parts.push(`Default senses ${levelWords(s.default)}; ${s.machine ? "machine senses allowed" : "machine senses not allowed here"}.`);
+  return parts.join(" ");
 }
 
 /** A typed arena name, as the link takes it, or "". */
@@ -300,12 +354,36 @@ export async function showBots(z, body, ctx) {
     return true;
   }
 
+  /** The Skill and Senses cells of a bot's row, when the zone has them: a select each, whose change
+      is one `set` (team and priority as they are; `default` puts the arena's default back). */
+  function levelCells(b) {
+    const cells = [];
+    const pick = (what, opts, now, member) => {
+      const td = el("td", `bt-${member}`);
+      const s = select(opts);
+      s.value = now;
+      s.dataset[member] = b.name;
+      s.setAttribute("aria-label", `${what} of ${b.name}`);
+      s.addEventListener("change", async () => {
+        const ok = await change([{ do: "set", bot: b.name, team: b.team, priority: b.priority, [member]: s.value }], listMsg, s);
+        if (!ok) s.value = now;
+      });
+      td.append(s);
+      cells.push(td);
+    };
+    const k = skillsOf(list), se = sensesOf(list);
+    if (k) pick("Skill", skillOptions(k), SKILLS.includes(b.skill) ? b.skill : "default", "skill");
+    if (se) pick("Senses", sensesOptions(se, b.senses), SENSES.includes(b.senses) ? b.senses : "default", "senses");
+    return cells;
+  }
+
   function botRow(b) {
     const tr = el("tr");
     const where = b.behaviour === "patrol" && Array.isArray(b.route)
       ? `${behaviourWords(b.behaviour)} · ${b.route.length} waypoint${b.route.length === 1 ? "" : "s"}`
       : b.behaviour === "guard" && b.region ? `${behaviourWords(b.behaviour)} · ${b.region}` : behaviourWords(b.behaviour);
     tr.append(el("td", "bt-name", b.name), el("td", "", shipWords(b.ship)), el("td", "", where),
+      ...levelCells(b),
       el("td", "num", String(b.team)), el("td", "num", String(b.priority)),
       el("td", `bt-state bt-${b.state}`, botStateWords(b.state)), el("td", "bt-by", b.by || ""));
     const cell = el("td", "ar-acts");
@@ -353,12 +431,13 @@ export async function showBots(z, body, ctx) {
     const l = list || {};
     const bots = Array.isArray(l.bots) ? l.bots : [];
     botsH.textContent = `Bots in ${arena}`;
-    room.textContent = roomWords(l);
+    room.textContent = [roomWords(l), levelLine(l)].filter(Boolean).join(" ");
     if (!bots.length) listBox.replaceChildren(el("p", "hint", "No bots in this arena."));
     else {
       const table = el("table", "mz-table bt-table");
       const head = el("tr");
-      ["Name", "Ship", "Does", "Team", "Priority", "State", "Added by"].forEach((t) => head.append(el("th", "", t)));
+      ["Name", "Ship", "Does", ...(skillsOf(l) ? ["Skill"] : []), ...(sensesOf(l) ? ["Senses"] : []), "Team", "Priority", "State", "Added by"]
+        .forEach((t) => head.append(el("th", "", t)));
       const th = el("th", "");
       th.append(el("span", "sr-only", "Actions"));
       head.append(th);
@@ -384,6 +463,7 @@ export async function showBots(z, body, ctx) {
       allActs.append(all);
     }
     renderMatches();
+    renderLevels();
   }
 
   // --- match sizes
@@ -441,6 +521,27 @@ export async function showBots(z, body, ctx) {
   const routeF = field("Waypoints", routeIn, "Click the map to add a tile, or type them: 10, 20; 30, 40.");
   const regionSel = el("select", "input");
   const regionF = field("Region", regionSel, "");
+  const skillSel = el("select", "input bt-skill");
+  const skillF = field("Skill", skillSel, "Skill sets aim, dodging and pathing together. Above the arena's highest, the bot gets the highest.");
+  const sensesSel = el("select", "input bt-senses");
+  const sensesF = field("Senses", sensesSel, "Human: a player's senses: it reacts after a moment and sees about a screen around it. Machine: no reaction time, and every ship the zone sends it; never what a player couldn't see.");
+  skillF.wrap.hidden = true;
+  sensesF.wrap.hidden = true;
+  /** The add form's Skill and Senses, from the open arena's list_bots: shown only when the zone
+      answers `skills` or `senses`, and then Default first. */
+  function renderLevels() {
+    const k = skillsOf(list), se = sensesOf(list);
+    const fill = (sel, opts) => {
+      const keep = sel.value;
+      sel.replaceChildren();
+      for (const [v, words] of opts) { const o = el("option", "", words); o.value = v; sel.append(o); }
+      sel.value = opts.some(([v]) => v === keep) ? keep : "default";
+    };
+    skillF.wrap.hidden = !k;
+    sensesF.wrap.hidden = !se;
+    fill(skillSel, k ? skillOptions(k) : []);
+    fill(sensesSel, se ? sensesOptions(se) : []);
+  }
   const mapBox = el("div", "bt-mapbox");
   const canvas = doc.createElement("canvas");
   canvas.className = "bt-canvas";
@@ -455,7 +556,7 @@ export async function showBots(z, body, ctx) {
   addForm.append(nameF.wrap, field("Ship", shipSel, "").wrap, behF.wrap,
     field("Team", teamIn, "0 to 9999: the frequency it plays on.").wrap,
     field("Priority", prioIn, "1 to 9. When a team is full, the lowest steps aside first.").wrap,
-    routeF.wrap, regionF.wrap, mapBox, addActs, addMsg);
+    skillF.wrap, sensesF.wrap, routeF.wrap, regionF.wrap, mapBox, addActs, addMsg);
   addSec.append(addForm);
 
   const showKind = async () => {
@@ -526,7 +627,8 @@ export async function showBots(z, body, ctx) {
   addForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const a = addChange({ bot: nameIn.value, ship: shipSel.value, behaviour: behSel.value, team: teamIn.value,
-      priority: prioIn.value, route: routeIn.value, region: regionSel.value });
+      priority: prioIn.value, route: routeIn.value, region: regionSel.value,
+      skill: skillF.wrap.hidden ? "" : skillSel.value, senses: sensesF.wrap.hidden ? "" : sensesSel.value }, list);
     if (a.problem) { say(addMsg, a.problem); addMsg.focus?.(); return; }
     if (await change([a.change], addMsg, addGo)) {
       const added = (list && list.bots || []).find((b) => b.name.toLowerCase() === a.change.bot.toLowerCase());
