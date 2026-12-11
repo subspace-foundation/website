@@ -1218,8 +1218,8 @@ LISTINGS = {
                               "Two music tracks, kill sounds, a now-playing window"),
     "foundation.round-hud": ("Timed rounds: a countdown, a round clock, team score bars and a winner.",
                              "A round HUD, or the zone's own timer and scores"),
-    "foundation.name-fx": ("Flames on a player's name, for everyone in the arena to see.",
-                           "Six name effects a zone hands out; flames shown here"),
+    "foundation.name-fx": ("Flames, frost, lightning and more on a player's name, for the whole arena to see.",
+                           "Six name effects a zone hands out"),
     "foundation.ctf": ("Capture the flag: bring their flag home while yours is safe.",
                        "A game mode on the zone, and its HUD"),
     "foundation.escort": ("Escort the beacon through its checkpoints, or hold it off until time runs out.",
@@ -1230,6 +1230,8 @@ LISTINGS = {
                         "A rated game mode on the zone, with each player's record"),
     "foundation.base-duel": ("Base duel: break into the other team's base, or wipe them out, to win.",
                              "A game mode on the zone"),
+    "foundation.time-trial": ("Race the clock through the arena's course, against a ghost of your best lap.",
+                              "A course on the arena's map, and its HUD"),
 }
 
 

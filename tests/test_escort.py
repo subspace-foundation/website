@@ -1,5 +1,5 @@
-"""Escort in the catalogue: 0.1.0 and 0.2.0 (matchmaking) signed and published, 0.3.0 (for arena
-owners) a candidate until signed.
+"""Escort in the catalogue: 0.1.0, 0.2.0 (matchmaking) and 0.3.0 (for arena owners, website#179)
+signed and published, 0.3.0 the newest.
 
 The real files are checked here as they are, with no network: the pins in sources.toml and the
 feature's own files in features/. A fixture build then shows the new setting, MatchType, reaching
@@ -49,7 +49,7 @@ class RealEscort(unittest.TestCase):
         build.check_feature_entry(e)
 
     def test_0_2_0_is_published_on_the_matchmaking_commit(self):
-        [e, c] = escort("features")
+        [e, c, _] = escort("features")
         build.check_feature_entry(c)
         self.assertEqual(c["folder"], "features/escort-0.2.0", "its files as they were signed")
         self.assertEqual((c["module"]["repo"], c["module"]["path"]), (OSS_SERVER, "examples/lua/escort"))
@@ -64,15 +64,15 @@ class RealEscort(unittest.TestCase):
                          "[uses] has no matchmaking key: the module's own manifest asks for it")
         self.assertTrue((FEATURES / "foundation.escort-0.2.0.feature.sig").is_file())
 
-    def test_0_3_0_for_owners_is_a_candidate_on_the_module_0_3_0_commit(self):
-        [c] = escort("feature_candidates")
+    def test_0_3_0_for_owners_is_signed_on_the_module_0_3_0_commit(self):
+        self.assertEqual(escort("feature_candidates"), [])
+        [_, older, c] = escort("features")
         build.check_feature_entry(c)
         self.assertEqual((c["name"], c["folder"]), ("Escort 0.3.0", "features/escort"))
         self.assertEqual((c["module"]["repo"], c["module"]["path"], c["module"]["rev"]),
                          (OSS_SERVER, "examples/lua/escort", OWNERS_REV))
-        [_, published] = escort("features")
-        self.assertEqual(c["pack"], published["pack"], "the same HUD pack")
-        self.assertFalse((FEATURES / "foundation.escort-0.3.0.feature.sig").exists(), "not signed yet")
+        self.assertEqual(c["pack"], older["pack"], "the same HUD pack")
+        self.assertTrue((FEATURES / "foundation.escort-0.3.0.feature.sig").is_file())
         m = manifest("escort")
         self.assertEqual((m["id"], m["version"]), ("foundation.escort", "0.3.0"))
         self.assertEqual(m["requires"], manifest("escort-0.2.0")["requires"])
