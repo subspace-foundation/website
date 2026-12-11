@@ -29,7 +29,7 @@ export function duel(rand, sz) {
     L.push([]);
     for (let r = 0; r < rows; r++) {
       const n = { id: `N${c}.${r}`, x: x0 + c * U + (rand() - 0.5) * 1.4, y: y0 + r * U + (rand() - 0.5) * 1.4, rx: 1.6, ry: 1.6, kind: "junction", c, r };
-      L[c].push(n); m.nodes.push(n); g.disc(n.x, n.y, 1.6);
+      L[c].push(n); m.nodes.push(n); g.blob(n.x, n.y, 1.6, g.curve < 0.5);
     }
   }
   const C = { id: "C", x: W / 2, y: mid + (rand() - 0.5) * U * 0.4, rx: U * 1.25, ry: U * 1.6, kind: "battle", shape: "oct" };
@@ -90,7 +90,7 @@ export function duel(rand, sz) {
   m.flags.push({ x: F.x, y: F.y, team: 0 });
   m.bases.push({ team: 0, x0: Sh.x - Sh.rx - 1, y0: Math.min(Sh.y - Sh.ry, F.y - F.ry) - 1, x1: F.x + F.rx + 1, y1: Math.max(Sh.y + Sh.ry, F.y + F.ry) + 1 });
   soften(m, 1);
-  for (const col of L) for (const n of col) if (n.pillar) g.disc(n.x, n.y, 1.1, g.rock);
+  for (const col of L) for (const n of col) if (n.pillar) g.blob(n.x, n.y, 1.1, g.curve < 0.5, g.rock);
   // keep the bomb lines clear of anything placed later
   for (const b of m.bomb) for (let x = b.x0; x < W / 2; x += 2) m.protect.push({ x, y: b.y, r: 1.5, route: true });
 

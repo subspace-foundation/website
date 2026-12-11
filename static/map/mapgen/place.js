@@ -3,7 +3,7 @@
 // if it stays 9 tiles clear of walls, spawns, flag rooms and planned chokes, leaves every open cell
 // reachable and makes no new narrow passage. Motif rock is marked in m.mk, so its walls can be drawn
 // with their own wall set.
-import { rng, clearance, allReached, narrowCells, nearChoke, nearProtect } from "./grid.js";
+import { rng, clearance, allReached, narrowCells, nearChoke, nearProtect, angular } from "./grid.js";
 import { MOTIFS, motifRadius, rasterize } from "./motifs.js";
 
 export const GAP = 3; // cells (9 tiles) of flying room round every motif
@@ -93,10 +93,11 @@ export function placeAxis(m, rand, host, kinds, S = 3) {
   const W = m.g.W, room = Math.min(host.rx, host.ry) - GAP, walls = kinds.filter((k) => !MOTIFS[k].asteroids);
   if (!walls.length) return false;
   for (let t = 0; t < 8; t++) {
-    const kind = pickKind(rand, walls), prims = MOTIFS[kind].make(rng(Math.floor(rand() * 1e9))), R0 = motifRadius(prims), k = Math.min(1.1, room / R0);
+    const straight = angular(m.g, rand);
+    const kind = pickKind(rand, walls), prims = MOTIFS[kind].make(rng(Math.floor(rand() * 1e9)), straight), R0 = motifRadius(prims), k = Math.min(1.1, room / R0);
     if (k < 0.75) continue;
     const th = [0, Math.PI / 2, Math.PI / 4][Math.floor(rand() * 3)], cx = (W - 1) / 2;
-    const r = rasterize(prims, cx, host.y, th, k, false, S), seen = new Set(), cells = [];
+    const r = rasterize(prims, cx, host.y, th, k, false, S, straight), seen = new Set(), cells = [];
     for (const [x, y] of [...r.cells, ...mirrored(r, W, S).cells]) if (!seen.has(y * W + x)) { seen.add(y * W + x); cells.push([x, y]); }
     if (tryPut(m, [{ cells, ast: [] }])) { m.motifs.push({ kind, x: cx, y: host.y, r: R0 * k, axis: true }); return true; }
   }
@@ -126,7 +127,8 @@ export function placeMotifs(m, rand, count, kinds, loose, S = 3) {
       if (!c) continue;
     }
     // one of each kind, built from its own seed; pick among those that fit this spot
-    const built = kinds.map((kind) => { const seed = Math.floor(rand() * 1e9), prims = MOTIFS[kind].make(rng(seed)); return { kind, seed, prims, R0: motifRadius(prims) }; });
+    const straight = angular(g, rand);
+    const built = kinds.map((kind) => { const seed = Math.floor(rand() * 1e9), prims = MOTIFS[kind].make(rng(seed), straight); return { kind, seed, prims, R0: motifRadius(prims) }; });
     // no kind more than twice (asteroid kinds excepted: a field is many clusters), so a map mixes them
     const fit = built.filter((b) => c.room / b.R0 >= 0.75 && (MOTIFS[b.kind].asteroids || (used.get(b.kind) || 0) < 2));
     if (!fit.length) continue;
@@ -136,16 +138,18 @@ export function placeMotifs(m, rand, count, kinds, loose, S = 3) {
     for (const b of fit) { r -= weight(b); if (r <= 0) { chosen = b; break; } }
     const { kind, seed, prims, R0 } = chosen, mk = MOTIFS[kind];
     const k = Math.min(1.15, c.room / R0);
-    const R = R0 * k, th = Math.floor(rand() * 8) * Math.PI / 4 + (rand() - 0.5) * 0.3;
+    // turned by a multiple of 45 degrees, and on a curved map a little more
+    const R = R0 * k, eighth = Math.floor(rand() * 8), tilt = (rand() - 0.5) * 0.3, th = eighth * Math.PI / 4 + (straight ? 0 : tilt);
     if (m.sym && c.x + R > W / 2 - GAP - 1) continue;
     if (nearProtect(m, c.x, c.y, R + GAP) || nearChoke(m, c.x, c.y, R + GAP + 1)) continue;
-    const one = rasterize(prims, c.x, c.y, th, k, false, S);
+    const one = rasterize(prims, c.x, c.y, th, k, false, S, straight);
     one.ast = fitAsteroids(m, one.ast, S);
     const parts = [one], at = [{ x: c.x, y: c.y }];
     if (m.sym) {
       if (loose) {
         const x = W - 1 - c.x + (rand() - 0.5) * 1.5, y = c.y + (rand() - 0.5) * 1.5;
-        const two = rasterize(mk.make(rng(seed + 1)), x, y, th + (rand() - 0.5) * 0.5, k * (0.92 + rand() * 0.1), true, S);
+        const turn = (rand() - 0.5) * 0.5;
+        const two = rasterize(mk.make(rng(seed + 1), straight), x, y, th + (straight ? 0 : turn), k * (0.92 + rand() * 0.1), true, S, straight);
         two.ast = fitAsteroids(m, two.ast, S);
         parts.push(two); at.push({ x, y });
       } else { parts.push(mirrored(one, W, S)); at.push({ x: W - 1 - c.x, y: c.y }); }

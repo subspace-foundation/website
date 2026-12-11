@@ -40,6 +40,8 @@
       <div class="row" id="genshapesrow" hidden>
         <select id="genshapes" aria-label="Shapes on a random map" title="Composed pieces (rings, forts, arcs, asteroid clusters) placed round the map, in pairs on mirrored maps"><option value="plenty" selected>plenty of shapes</option><option value="some">some shapes</option><option value="none">no shapes</option></select>
         <select id="genmirror" aria-label="How the two sides mirror" title="Mirrored maps are fair either way; varied twins keep the sides from looking copied"><option value="loose" selected>mirrored, each side varied</option><option value="exact">mirrored exactly</option></select></div>
+      <div class="row gendensity" id="gencurverow" hidden title="Straight: walls run horizontal, vertical or at 45 degrees, so shots and ships bounce predictably. Curved: round rooms, winding corridors and arcs"><label for="gencurve">Walls</label>
+        <span class="hint">straight</span><input type="range" id="gencurve" min="0" max="1" step="0.1" value="0.2"><span class="hint">curved</span></div>
       <div class="row" id="gendoorsrow" hidden><label><input type="checkbox" id="gendoors"> Real doors on the flag room's chokes</label></div>
       <div class="row" id="genwindowsrow" hidden><label title="One-tile slots in one-tile walls between corridors: shots pass, ships don't"><input type="checkbox" id="genwindows" checked> Windows between corridors</label></div>
       <p class="hint" id="genseed"></p>

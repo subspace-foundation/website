@@ -29,8 +29,8 @@ export function cover(m, rand, n, k, twin = false) {
       for (let xx = Math.floor(x - r); xx <= Math.ceil(x + r); xx++)
         if ((xx - x) ** 2 + (yy - y) ** 2 <= r * r && (D[yy * g.W + xx] ?? 0) < GAP + 1) { ok = false; break; }
     if (!ok) continue;
-    g.disc(x, y, r, g.rock);
-    if (twin) g.disc(g.W - 1 - x, y, r, g.rock);
+    g.blob(x, y, r, g.curve < 0.5, g.rock);
+    if (twin) g.blob(g.W - 1 - x, y, r, g.curve < 0.5, g.rock);
   }
 }
 
@@ -64,7 +64,7 @@ function ctf(rand, sz) {
   if (rand() < 0.6) { // a narrow back way out of the flag room, round the edge
     const down = rand() < 0.5, e = { id: "E", x: W * 0.1, y: down ? H * 0.9 : H * 0.1, rx: 2, ry: 2, kind: "junction" };
     m.nodes.push(e);
-    g.disc(e.x, e.y, 2);
+    g.blob(e.x, e.y, 2, g.curve < 0.5);
     const out = { x: F.x, y: F.y + (down ? F.ry : -F.ry) }, step = { x: out.x, y: out.y + (down ? 3 : -3) };
     door(m, { x: F.x, y: F.y + (down ? F.ry * 0.6 : -F.ry * 0.6) }, step);
     corridor(m, rand, step, e, 3, 0.1);
@@ -164,7 +164,7 @@ function asteroidField(rand, sz) {
     g.disc(p.x, p.y, p.r, g.rock);
     for (let k = 0; k < 3; k++) g.disc(p.x + (rand() - 0.5) * p.r * 1.3, p.y + (rand() - 0.5) * p.r * 1.3, p.r * 0.55, g.rock);
   }
-  g.disc(sp.x, sp.y, 7);
+  g.blob(sp.x, sp.y, 7, g.curve < 0.5);
   m.spawns.push({ team: 0, x: sp.x, y: sp.y, r: 5 });
   const C = { id: "C", x: cx, y: cy, rx: 6, ry: 6, kind: "battle" };
   m.nodes.push({ id: "S0", x: sp.x, y: sp.y, kind: "spawn" }, C);
@@ -255,7 +255,7 @@ function escort(rand, sz) {
     m.stages.push({ stage: i + 1, x: d.x, y: d.y, rx: d.rx, ry: d.ry });
     const prev = path[i], f = { id: "f" + i, x: (prev.x + c.x) / 2, y: c.y < H / 2 ? Math.min(H - 7, c.y + H * 0.3) : Math.max(7, c.y - H * 0.3), rx: 3, ry: 3, kind: "junction" };
     m.nodes.push(f);
-    g.disc(f.x, f.y, 3);
+    g.blob(f.x, f.y, 3, g.curve < 0.5);
     m.edges.push([prev.id, f.id], [f.id, c.id]);
     flanks.push([prev, f, c]);
   }
