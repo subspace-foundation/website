@@ -18,11 +18,26 @@
 # each layout of Capture the flag's, Escort's and Hold the base's, from what oss-bot --draw-log
 # says they draw (layout_check.py).
 #
+# Either way, each layout is then checked with the real game client too, as a player enters the
+# arena: oss-bot has no login screen, and a layout that oss-bot got never reached oss-client, so
+# every player saw Classic while this step passed (oss-client#374). oss-client logs the zone's
+# settings each pack gets ("pack settings for pack_idx N: revision R, K key(s): feature.layout=…",
+# from oss-client#374 on). The check fails unless that line names the layout just set. It needs
+# oss-client in OWNER_E2E_BIN and a display; without them it says "SKIP real client", and the step
+# isn't ok. Its screenshot is kept beside the logs (hud-<feature>-<layout>.client.png).
+#
 # Passwords come from files and reach the bot through OSS_BOT_PASSWORD, never the command line.
+# oss-client takes one only as --password, so the walkthrough's scratch owner's shows in the
+# process list while the client runs, as the test zone's are visible on this machine anyway.
 set -euo pipefail
 work=$1 zone=$2 arena=$3 owner=$4 owner_pw=$5 ops=$6 jar=$7
 bin=${OWNER_E2E_BIN:?OWNER_E2E_BIN: the folder with oss-bot}
 origin=${ops%%/api/*}
+
+# client_check <feature> <layout>: the real client must get the layout just set (client_check.sh).
+here=${here:-$(cd "$(dirname "$0")" && pwd)}
+# shellcheck source=client_check.sh
+. "$here/client_check.sh"
 
 # With --bundles local the zone runs the HUDs this checkout builds, which read feature.layout, so
 # the check runs the real ones, each layout, and reads what they draw from oss-bot --draw-log.
@@ -82,15 +97,16 @@ EOF
 				--duration 6 --pack-cache "$work/game-packs" --draw-log "$work/hud-$id-$layout.jsonl" >"$work/hud-$id-$layout.log" 2>&1 || true
 			wait "$mate_pid" 2>/dev/null || true
 			runs+=("$layout=$work/hud-$id-$layout.jsonl")
+			client_check "$id" "$layout" || bad=1
 		done
 		echo "     $id $version, its HUD $hud:"
 		python3 "$here/layout_check.py" "$hud" "${runs[@]}" | sed 's/^ok   /     ok   /; s/^FAIL /     FAIL /' || bad=1
 	done
 	if [ "$bad" = 1 ]; then
-		echo "FAIL hud: not every layout set from the Hub reaches its HUD and draws (lines above)"
+		echo "FAIL hud: not every layout set from the Hub reaches its HUD and draws, in oss-bot and in the real client (lines above)"
 		exit 1
 	fi
-	echo "ok   hud: each layout of the CTF, Escort and Hold the base HUDs set from the Hub reaches the client and draws its own HUD"
+	echo "ok   hud: each layout of the CTF, Escort and Hold the base HUDs set from the Hub reaches oss-bot and the real client, and draws its own HUD"
 	exit 0
 fi
 
@@ -135,9 +151,10 @@ for i in 0 1 2; do
 		echo "     layout $layout: the probe drew ${n:-nothing} (wanted ${want[$i]}; 5 is no layout) ($log)"
 		bad=1
 	fi
+	client_check foundation.ctf "$layout" || bad=1
 done
 if [ "$bad" = 1 ]; then
-	echo "FAIL hud: the layout set on the Hub doesn't reach the client in $arena"
+	echo "FAIL hud: the layout set on the Hub doesn't reach oss-bot and the real client in $arena (lines above)"
 	exit 1
 fi
-echo "ok   hud: each layout set from the Hub reaches the client as feature.layout"
+echo "ok   hud: each layout set from the Hub reaches oss-bot and the real client as feature.layout"

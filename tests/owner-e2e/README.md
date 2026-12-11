@@ -28,7 +28,9 @@ client:
 12. **hud**: for each layout, the owner op the Hub's picker uses sets it, and a client in the
     arena gets it. It runs a probe in place of the CTF HUD, with its pack id and so the zone's
     settings for it, which draws as many calls as the layout's place in the list, since oss-bot
-    logs only how many calls a pack draws.
+    logs only how many calls a pack draws. Then the real game client, oss-client, enters the
+    arena as a player does and must log `feature.layout` = that layout, with a screenshot kept
+    beside the logs. oss-bot alone passed while every player saw Classic (oss-client#374).
 
 The browser half is `drive.mjs`, over `cdp.mjs`: headless Chrome driven through the DevTools
 protocol with node's own `fetch` and `WebSocket`, so the site keeps no npm dependencies. Every
@@ -38,15 +40,15 @@ zone's config, `hud_check.sh` the last step; `local_bundles.py` and `layout_chec
 
 ## Running it
 
-It needs node 22+, Python 3.11+, Caddy, Chrome or Chromium, and the four programs built:
+It needs node 22+, Python 3.11+, Caddy, Chrome or Chromium, and the five programs built (oss-client needs a display: the hud step runs the real game client):
 
 ```sh
 # oss-server and oss-client with oss-core beside them, at their pinned revisions;
 # site-service with its siblings (see its README)
 cargo build --release -p oss-server                  # in oss-server
-cargo build --release -p oss-bot -p oss-pack         # in oss-client
+cargo build --release -p oss-bot -p oss-pack -p oss-client   # in oss-client
 cargo build --release                                # in site-service
-# one folder holding oss-server, site-service, oss-bot and oss-pack
+# one folder holding oss-server, site-service, oss-bot, oss-pack and oss-client
 tests/owner-e2e/walkthrough.sh --bin DIR --oss-server ../oss-server --oss-client ../oss-client
 ```
 
@@ -81,6 +83,7 @@ anyone signs them:
    with `oss-bot --draw-log`, and `layout_check.py` reads the log: the zone gave the bot
    `feature.layout` = that layout, the HUD drew, and what it drew differs from every other layout's
    and holds something only that layout draws (digits blanked, so a moving clock counts for nothing).
+   The real client then enters for the same layout, as in the default run.
 
 A scratch key is safe to make and throw away: only this run's zone trusts it, and the zone is made
 afresh for each run.
