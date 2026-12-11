@@ -1,0 +1,84 @@
+<link rel="stylesheet" href="/static/whats-new.css">
+<div class="wrap">
+  <header class="wn-head">
+    <h1 class="h1">$page_title</h1>
+    <p class="lede">The SubSpace you know, rebuilt. Here is what is different, for players, for zone owners and for the people who make things for them.</p>
+    <nav class="wn-jump" aria-label="On this page">
+      <a href="#players">For players</a><a href="#owners">For zone owners</a><a href="#creators">For creators</a><a href="#hood">Under the hood</a>
+    </nav>
+  </header>
+
+  <section class="wn-sec" id="players" aria-labelledby="players-h">
+    <p class="wn-kicker">For players</p>
+    <h2 class="h2" id="players-h">Zones can send more than a map</h2>
+    <p class="wn-lead">One client on every computer and in the browser, and zones that bring their own screens, sounds and look.</p>
+    <div class="reel" aria-label="Modern graphics, a few examples">
+      <div class="reel-stage"><img src="/static/shots/fireworks.jpg" alt=""><span class="reel-cap">MODERN GRAPHICS</span></div>
+    </div>
+    <ul class="wn-grid">
+      <li class="wn-card"><span class="wn-tag">HIGHLIGHT</span><h3>One client for everything</h3><p>Mac, Windows and Linux, and a browser version with nothing to install. Any resolution and refresh rate, and gamepads. The classic graphics and sounds come with it.</p></li>
+      <li class="wn-card"><h3>New screens, not just maps</h3><p>HUDs, menus, windows, sounds and music that react to kills, flags, chat and the zone's own events.</p><p class="wn-then"><b>Continuum:</b> level files bring maps and pictures, not behaviour, and can't carry sounds.</p></li>
+      <li class="wn-card"><h3>Modern graphics</h3><p>Colour and glow, rotation and scale, custom fonts, animation, world markers that stay on a point or follow a ship, and lighting from shots, explosions and thrusters. Classic zones still look classic.</p></li>
+      <li class="wn-card"><h3>Smoother play</h3><p>Faster position updates for clients that ask for them, compression and larger packets.</p></li>
+      <li class="wn-card"><h3>Packs download once, and run sandboxed</h3><p>A pack is known by a fingerprint of its files, so a version you have isn't fetched again, whichever zone offers it. Every file is checked, and its scripts can't touch your computer.</p></li>
+      <li class="wn-card"><h3>The same pack, each zone's way</h3><p>Each zone sends its own settings for a pack, per arena: a HUD can be classic, minimal or big score.</p></li>
+      <li class="wn-card"><h3>Your own packs</h3><p>In zones that allow them.</p></li>
+      <li class="wn-card"><h3>In today's packs</h3><p>A team voice menu, kill-streak banners, name effects, ship skins, a round timer and scoreboard, a shop and money.</p><p><a class="arrow-link" href="/packs/">All packs <span aria-hidden="true">→</span></a></p></li>
+    </ul>
+  </section>
+
+  <section class="wn-sec" id="owners" aria-labelledby="owners-h">
+    <p class="wn-kicker">For zone owners</p>
+    <h2 class="h2" id="owners-h">Your zone, and new ways to play it</h2>
+    <p class="wn-lead">Bring your ASSS zone over as it is, then add game modes without rebuilding the server.</p>
+    <div class="strip" role="region" tabindex="0" aria-label="Game modes, a few seconds of each">
+      <figure><div class="clip"><img src="/static/modes/ctf.svg" alt=""><span>CLIP COMING</span></div><figcaption><b>Capture the flag</b>Carry their flag home while yours stays put.</figcaption></figure>
+      <figure><div class="clip"><img src="/static/modes/hold-base.svg" alt=""><span>CLIP COMING</span></div><figcaption><b>Hold the base</b>A second counts only while your team holds it alone.</figcaption></figure>
+      <figure><div class="clip"><img src="/static/modes/escort.svg" alt=""><span>CLIP COMING</span></div><figcaption><b>Escort</b>Bring the beacon through the checkpoints.</figcaption></figure>
+      <figure><div class="clip"><img src="/static/modes/duel.svg" alt=""><span>CLIP COMING</span></div><figcaption><b>Duel</b>Rated one on one, through matchmaking.</figcaption></figure>
+      <figure><div class="clip"><img src="/static/modes/mode.svg" alt=""><span>CLIP COMING</span></div><figcaption><b>Base duel</b>Reach their base, or wipe them out.</figcaption></figure>
+      <figure><div class="clip"><img src="/static/modes/mode.svg" alt=""><span>CLIP COMING</span></div><figcaption><b>Time Trial</b>Race your best lap, and its ghost.</figcaption></figure>
+      <figure><div class="clip"><img src="/static/modes/mode.svg" alt=""><span>CLIP COMING</span></div><figcaption><b>King of the hill</b>Hold the hill to the end.</figcaption></figure>
+    </div>
+    <div class="wn-secure">
+      <h3>Signed features: safe to switch on</h3>
+      <p>A feature is a server module and its pack. Here is what its signature means for your zone and your players.</p>
+      <ol>
+        <li><b>Only what you trust installs.</b> A feature installs only if a key your zone trusts signed it; a bundle changed after signing is refused.</li>
+        <li><b>Modules keep to their limits.</b> The zone holds each module to what it declares it may read, change and pay, and your config can't widen that.</li>
+        <li><b>Money can't be bypassed.</b> Money and items live in the server's own ledger: changes are all or nothing, traceable, and survive a crash.</li>
+        <li><b>Players are protected too.</b> Their client checks the pack file by file and runs its scripts in a sandbox.</li>
+      </ol>
+    </div>
+    <ul class="wn-grid">
+      <li class="wn-card"><h3>Your ASSS zone moves over</h3><p>The same .conf files, maps, module names and ?commands, in one server process that logs what it is doing.</p></li>
+      <li class="wn-card"><h3>Game modes as Lua modules</h3><p>Capture the flag, Hold the base, Escort, Duel, Base duel, Time Trial and King of the hill, with no server rebuild.</p></li>
+      <li class="wn-card"><h3>Matchmaking built in</h3><p>Queues, ready checks, lag-outs, substitutes and ratings.</p></li>
+      <li class="wn-card"><h3>Bots with a play style</h3><p>Staff add them from inside the game, in the desktop client or the browser: easy, normal, hard or expert, playing like a human or a machine.</p></li>
+      <li class="wn-card"><h3>Run it from the website</h3><p>Owners get arenas through the zone link, install features and pick HUD layouts without logging in to the server.</p></li>
+      <li class="wn-card"><h3>Admin tools</h3><p>A live admin API and event stream, Prometheus metrics, and a read-only status feed for your zone's site.</p></li>
+      <li class="wn-card"><h3>Security for an open client</h3><p>Argon2 password hashes, and anti-cheat that judges behaviour rather than an exe checksum.</p></li>
+      <li class="wn-card"><h3>Built for big arenas</h3><p>The target: 500 players in one arena on under 20% of one CPU core.</p></li>
+    </ul>
+  </section>
+
+  <section class="wn-sec" id="creators" aria-labelledby="creators-h">
+    <p class="wn-kicker">For creators</p>
+    <h2 class="h2" id="creators-h">Make it in your browser</h2>
+    <ul class="wn-grid">
+      <li class="wn-card"><h3>Creator tools</h3><p>Map editor, game mode wizard, ship set and graphics generator, packs and scripts, the Armory for your files and the Foundry for sharing them.</p><p><a class="arrow-link" href="/create/">Create <span aria-hidden="true">→</span></a></p></li>
+      <li class="wn-card"><h3>Pack tools</h3><p>Templates, editor completion, a checker, an offline runner that prints what a pack draws, and a local test zone.</p><p><a class="arrow-link" href="/docs/">Docs <span aria-hidden="true">→</span></a></p></li>
+    </ul>
+  </section>
+
+  <section class="wn-sec" id="hood" aria-labelledby="hood-h">
+    <p class="wn-kicker">Under the hood</p>
+    <h2 class="h2" id="hood-h">Rebuilt from scratch</h2>
+    <ul class="wn-hood">
+      <li><b>Rust, on a shared core</b><span>Client and server, with protocol docs and conformance tests anyone can use. Open source: core MIT, client and server GPL.</span></li>
+      <li><b>Plays with the classics</b><span>The original 1998 SubSpace client and an unmodified MERVBot have played on a stock server.</span></li>
+      <li><b>The browser client</b><span>Connects over WebTransport (QUIC).</span></li>
+    </ul>
+    <p class="wn-note">Not every ASSS module is ported yet; the rest are being added. Desktop releases are coming.</p>
+  </section>
+</div>

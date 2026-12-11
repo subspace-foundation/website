@@ -2373,7 +2373,10 @@ def download_page(releases: dict[str, Release]) -> dict[str, str]:
     return parts
 
 
-NAV = (("/packs/", "Packs"), ("/features/", "Features"), ("/create/", "Create"), ("/foundry/", "Foundry"),
+# What's new (website#201): the page for Continuum players, "Beyond Continuum".
+WHATS_NEW_PAGE = "/whats-new/"
+WHATS_NEW_TITLE = "Beyond Continuum"
+NAV = ((WHATS_NEW_PAGE, "What's new"), ("/packs/", "Packs"), ("/features/", "Features"), ("/create/", "Create"), ("/foundry/", "Foundry"),
        ("/docs/", "Docs"), ("/download/", "Download"))
 # The Foundry (/foundry/): game modes accounts share from their Armory, for anyone to browse. Its
 # gallery is read from the site service in the browser (site-service docs/api.md, "Foundry").
@@ -2613,6 +2616,10 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
             "utf-8")
     (out / "download" / "index.html").write_text(
         render("download.html", "Download · Foundation", "/download/", "", **download_page(releases)), "utf-8")
+    (out / WHATS_NEW_PAGE.strip("/")).mkdir(parents=True, exist_ok=True)
+    (out / WHATS_NEW_PAGE.strip("/") / "index.html").write_text(
+        render("whats-new.html", f"{WHATS_NEW_TITLE} · Foundation", WHATS_NEW_PAGE, "",
+               page_title=esc(WHATS_NEW_TITLE)), "utf-8")
     for p, z in found:
         shutil.copyfile(z, out / "packs" / "files" / p.download)
         with zipfile.ZipFile(z) as zf:  # every file was hash-checked with the rest of the pack
