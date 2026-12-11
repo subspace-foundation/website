@@ -6,7 +6,8 @@
   <h1 class="h1">Map editor</h1>
   <p class="lede">Draw a SubSpace map, or open a <code>.lvl</code> and change it, then download it. It all
   happens in your browser, and nothing is uploaded unless you choose Publish to my arena, which sends the
-  map to this site for an arena you own. Wall auto-tiling and tile art come with the tile editor.</p>
+  map to this site for an arena you own. Walls join up as you draw them, in the Foundation's own Foundry
+  tiles or a tileset of your own.</p>
 </section>
 </div>
 
@@ -38,11 +39,18 @@
       <div class="row"><label><input type="checkbox" id="genflags"> Add flags</label></div>
       <p class="hint" id="genseed"></p>
 
+      <h2 class="kicker">Tileset</h2>
+      <div class="row"><select id="tilesetpick" aria-label="Tileset the map shows and keeps"></select></div>
+      <p class="hint" id="tilesetnote"></p>
+      <h2 class="kicker">Walls</h2>
+      <div class="row" hidden><select id="wallset" aria-label="Wall set the drawing tools join walls with"></select></div>
+      <label class="row" id="autowrap" hidden><input type="checkbox" id="dtAuto" checked> Join walls up as you draw</label>
+      <p class="hint" id="wallnote"></p>
+
       <h2 class="kicker">Current tile</h2>
       <div class="row"><canvas id="current" class="px" width="16" height="16" aria-hidden="true"></canvas><span id="curName"></span></div>
       <h2 class="kicker">Tiles</h2>
       <canvas id="palette" class="px" width="608" height="320" tabindex="0" aria-label="Tile palette: click a tile, or use the arrow keys, to draw with it"></canvas>
-      <p class="hint" id="tilesetnote"></p>
       <p class="hint warnnote" id="blanknote" hidden></p>
       <h2 class="kicker">Special tiles</h2>
       <div id="specials" class="specials"></div>
@@ -80,7 +88,6 @@
             <button type="button" id="dtNone" title="Select nothing (Esc)">Deselect</button></span>
           <label class="opt" data-tools="pencil line curve spray erase rect round ellipse polygon text fill">Mirror
             <select id="dtMirror" aria-label="Mirror drawing"><option value="none">off</option><option value="h">⟷</option><option value="v">↕</option><option value="hv">4-way</option></select></label>
-          <input type="checkbox" id="dtAuto" hidden>
           <span class="opthint" id="dtHint"></span>
         </div>
         <div class="mapcanvas">
