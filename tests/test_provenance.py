@@ -68,6 +68,26 @@ def repo_files():
             and not p.relative_to(ROOT).as_posix().startswith(("dist/", ".cache/"))]
 
 
+def licence_problems(e: dict) -> list[str]:
+    """What is wrong with an entry's licence fields for its status and category (ASSET_POLICY.md)."""
+    lic, errs = e["licence"], []
+    if lic["status"] == "project" and not lic["spdx"]:
+        errs.append("project work names its licence")
+    if lic["status"] in ("project", "licensed"):
+        if not lic["evidence"]:
+            errs.append("a licence says where it is documented")
+    elif lic["spdx"] is not None:
+        errs.append("unverified or unknown rights are never given a licence")
+    if e["category"] == "ai-generated":
+        if lic["status"] not in ("licensed", "unverified", "unknown"):
+            errs.append("AI-generated art is not labelled the project's by default")
+        if not e["creator"].get("note"):
+            errs.append("AI-generated art names the service and model that made it")
+    if e["category"] in ("original-developer", "historical-community") and lic["status"] == "project":
+        errs.append("historical art is never the project's own")
+    return errs
+
+
 class ProvenanceTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -88,20 +108,19 @@ class ProvenanceTest(unittest.TestCase):
 
     def test_licence_fields_agree_with_status(self):
         for e in self.entries:
-            lic = e["licence"]
             with self.subTest(e["id"]):
-                if lic["status"] == "project":
-                    self.assertTrue(lic["spdx"], "project work names its licence")
-                if lic["status"] in ("project", "licensed"):
-                    self.assertTrue(lic["evidence"], "a licence says where it is documented")
-                else:
-                    # Unverified or unknown rights: never given a licence.
-                    self.assertIsNone(lic["spdx"])
-                if e["category"] in ("original-developer", "historical-community"):
-                    self.assertIn(lic["status"], ("licensed", "unverified", "unknown"),
-                                  "historical art is never the project's own")
-                    if lic["status"] == "licensed":
-                        self.assertTrue(lic["evidence"], "a permission for historical art is documented")
+                self.assertEqual(licence_problems(e), [])
+
+    def test_ai_generated_art_is_not_licensed_by_default(self):
+        base = {"id": "x", "category": "ai-generated", "creator": {"alias": None, "note": "PixelLab, 2026-12-11"},
+                "licence": {"status": "unverified", "spdx": None, "evidence": None}}
+        self.assertEqual(licence_problems(base), [])
+        as_cc0 = json.loads(json.dumps(base))
+        as_cc0["licence"] = {"status": "project", "spdx": "CC0-1.0", "evidence": "made by us"}
+        self.assertTrue(licence_problems(as_cc0), "AI-generated art labelled CC0 as the project's own")
+        unnamed = json.loads(json.dumps(base))
+        del unnamed["creator"]["note"]
+        self.assertTrue(licence_problems(unnamed), "AI-generated art that doesn't name its service")
 
     def test_repository_paths_exist(self):
         for e in self.entries:
