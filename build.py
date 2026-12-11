@@ -1840,17 +1840,17 @@ CREATOR_TOOLS = [
      "/static/home/game-modes.png"),
     ("Bots", "Bot management in the game: add, steer and set bots from inside your zone", True, "bots"),
     ("Shipset and graphics generator", "Generates a ship set and its graphics for you, not a pick of pre-made ones",
-     False, "/static/home/ships.png"),
+     True, "/static/home/ships.png"),
     ("Packs and scripts", "Put it together, check it and share it", True, "/static/shots/fireworks.jpg"),
     ("Armory and Foundry", "Where all of this is managed: save to your collection, and browse what other players "
      "share", False, "armory"),
 ]
 # Where each tile goes: its own part of the creator suite (/create/). Tools with no part there yet stay
-# unlinked; the ship generator, still coming, goes to the ship sheets it will build on.
+# unlinked; the ship generator goes to the Ship Lab.
 CREATOR_LINKS = {
     "Map editor": "/create/map/",
     "Game mode creator": "/create/#build-arena",
-    "Shipset and graphics generator": "/create/#ships",
+    "Shipset and graphics generator": "/create/lab/",
     "Packs and scripts": "/create/#pack",
 }
 # The tile shown across the whole last row: the place the other tools' work is kept.
