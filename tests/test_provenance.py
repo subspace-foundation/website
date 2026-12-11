@@ -1,0 +1,133 @@
+"""The asset provenance registry (assets/PROVENANCE.json, ASSET_POLICY.md): it follows its schema,
+and every picture, sound, video and font committed under static/ and docs/ has an entry, so no
+asset lands without saying where it came from and what is known about its rights."""
+import fnmatch
+import json
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+REGISTRY = ROOT / "assets" / "PROVENANCE.json"
+SCHEMA = ROOT / "assets" / "provenance.schema.json"
+# What counts as an asset: anything that is not code or text.
+ASSET_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".bm2", ".mp4", ".webm",
+                  ".woff", ".woff2", ".ttf", ".otf", ".wav", ".wa2", ".ogg", ".mp3", ".lvl", ".lvz"}
+ASSET_ROOTS = ("static", "docs")
+
+TYPES = {"object": dict, "array": list, "string": str, "integer": int, "null": type(None)}
+
+
+def validate(value, schema, root, where="$"):
+    """The part of JSON Schema the registry's schema uses: $ref into $defs, type (one or a list),
+    const, enum, required, properties, additionalProperties false, items, minItems, minLength,
+    pattern. Returns a list of problems."""
+    if "$ref" in schema:
+        name = schema["$ref"].removeprefix("#/$defs/")
+        return validate(value, root["$defs"][name], root, where)
+    errs = []
+    if "type" in schema:
+        kinds = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
+        if not any(isinstance(value, TYPES[k]) and not (k == "integer" and isinstance(value, bool)) for k in kinds):
+            return [f"{where}: should be {' or '.join(kinds)}"]
+    if "const" in schema and value != schema["const"]:
+        errs.append(f"{where}: should be {schema['const']!r}")
+    if "enum" in schema and value not in schema["enum"]:
+        errs.append(f"{where}: {value!r} is not one of {schema['enum']}")
+    if isinstance(value, str):
+        if len(value) < schema.get("minLength", 0):
+            errs.append(f"{where}: empty")
+        if "pattern" in schema and not re.search(schema["pattern"], value):
+            errs.append(f"{where}: {value!r} does not match {schema['pattern']}")
+    if isinstance(value, list):
+        if len(value) < schema.get("minItems", 0):
+            errs.append(f"{where}: needs at least {schema['minItems']} items")
+        for i, item in enumerate(value):
+            errs += validate(item, schema.get("items", {}), root, f"{where}[{i}]")
+    if isinstance(value, dict):
+        props = schema.get("properties", {})
+        errs += [f"{where}: missing {k}" for k in schema.get("required", []) if k not in value]
+        if schema.get("additionalProperties") is False:
+            errs += [f"{where}: unknown field {k}" for k in value if k not in props]
+        for k, v in value.items():
+            if k in props:
+                errs += validate(v, props[k], root, f"{where}.{k}")
+    return errs
+
+
+def covers(pattern: str, path: str) -> bool:
+    """A registry path covers a repository path: a directory ends in /, otherwise a glob."""
+    if pattern.endswith("/"):
+        return path.startswith(pattern)
+    return fnmatch.fnmatchcase(path, pattern)
+
+
+def repo_files():
+    return [p.relative_to(ROOT).as_posix() for p in ROOT.rglob("*")
+            if p.is_file() and ".git" not in p.parts and "node_modules" not in p.parts
+            and not p.relative_to(ROOT).as_posix().startswith(("dist/", ".cache/"))]
+
+
+class ProvenanceTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.schema = json.loads(SCHEMA.read_text("utf-8"))
+        cls.registry = json.loads(REGISTRY.read_text("utf-8"))
+        cls.entries = cls.registry["entries"]
+        cls.files = repo_files()
+
+    def test_follows_the_schema(self):
+        self.assertEqual(validate(self.registry, self.schema, self.schema), [])
+
+    def test_ids_are_unique_and_links_resolve(self):
+        ids = [e["id"] for e in self.entries]
+        self.assertEqual(len(ids), len(set(ids)), "duplicate ids")
+        for e in self.entries:
+            for other in e.get("derived_from", []):
+                self.assertIn(other, ids, f"{e['id']}: derived_from {other} is not an entry")
+
+    def test_licence_fields_agree_with_status(self):
+        for e in self.entries:
+            lic = e["licence"]
+            with self.subTest(e["id"]):
+                if lic["status"] == "project":
+                    self.assertTrue(lic["spdx"], "project work names its licence")
+                if lic["status"] in ("project", "licensed"):
+                    self.assertTrue(lic["evidence"], "a licence says where it is documented")
+                else:
+                    # Unverified or unknown rights: never given a licence.
+                    self.assertIsNone(lic["spdx"])
+                if e["category"] in ("original-developer", "historical-community"):
+                    self.assertIn(lic["status"], ("licensed", "unverified", "unknown"),
+                                  "historical art is never the project's own")
+                    if lic["status"] == "licensed":
+                        self.assertTrue(lic["evidence"], "a permission for historical art is documented")
+
+    def test_repository_paths_exist(self):
+        for e in self.entries:
+            if e["location"] == "repository":
+                for pattern in e["paths"]:
+                    with self.subTest(e["id"], path=pattern):
+                        self.assertTrue(any(covers(pattern, f) for f in self.files), "matches no file")
+            elif e["location"] == "build-input":
+                for pattern in e["paths"]:
+                    self.assertTrue(pattern.startswith("dist/"), f"{e['id']}: {pattern} is not a dist/ path")
+
+    def test_every_committed_asset_has_an_entry(self):
+        patterns = [p for e in self.entries if e["location"] == "repository" for p in e["paths"]]
+        missing = [f for f in self.files
+                   if f.startswith(tuple(r + "/" for r in ASSET_ROOTS)) and Path(f).suffix.lower() in ASSET_SUFFIXES
+                   and not any(covers(p, f) for p in patterns)]
+        self.assertEqual(missing, [], "add these to assets/PROVENANCE.json (see ASSET_POLICY.md)")
+
+    def test_the_validator_catches_mistakes(self):
+        bad = json.loads(json.dumps(self.registry))
+        bad["entries"][0]["category"] = "public-domain"
+        del bad["entries"][0]["source"]
+        bad["entries"][0]["extra"] = 1
+        errs = validate(bad, self.schema, self.schema)
+        self.assertEqual(len(errs), 3, errs)
+
+
+if __name__ == "__main__":
+    unittest.main()

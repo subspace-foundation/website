@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/subspace-foundation/website/blob/main/assets/provenance.schema.json",
+  "title": "Asset provenance registry",
+  "description": "Where each asset this repository holds, or its build copies in, came from and what is known about its rights. See ASSET_POLICY.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "entries"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "const": 1 },
+    "entries": { "type": "array", "items": { "$ref": "#/$defs/entry" } }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "location", "scope", "paths", "category", "creator", "source",
+                   "licence", "historical_distribution", "current_distribution", "notes"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$",
+                "description": "Stable name for the entry, unique in the registry." },
+        "title": { "type": "string", "minLength": 1 },
+        "location": { "enum": ["repository", "build-input", "outside"],
+                      "description": "repository: committed here, paths are repository paths. build-input: not committed; the build copies it in from the named source, paths are where it is served in dist/. outside: held elsewhere, not in this repository or its build (for example a collection waiting for a decision)." },
+        "scope": { "enum": ["file", "directory", "collection", "tileset", "map"],
+                   "description": "What one entry records: a file, a directory, or a group recorded together because per-file attribution is impractical." },
+        "paths": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 },
+                   "description": "Repository paths for location repository (a glob with *, or a directory ending in /), dist/ paths for build-input, a description of where it is kept for outside." },
+        "category": { "enum": ["project-source", "new-or-licensed", "third-party", "original-developer", "historical-community"],
+                      "description": "The five kinds of material in ASSET_POLICY.md." },
+        "creator": {
+          "type": "object", "additionalProperties": false, "required": ["alias"],
+          "properties": {
+            "alias": { "type": ["string", "null"], "description": "The name or alias the creator used, as found. null when not known: never guessed." },
+            "note": { "type": "string" }
+          }
+        },
+        "source": { "type": "string", "minLength": 1,
+                    "description": "Where it came from: the original game, file or collection, the associated map or zone, the tool or commit that made it." },
+        "original_filenames": { "type": "array", "items": { "type": "string" },
+                                "description": "Historical filenames, kept as they were, where they differ from paths." },
+        "derived_from": { "type": "array", "items": { "type": "string" },
+                          "description": "ids of entries this was made from." },
+        "licence": {
+          "type": "object", "additionalProperties": false, "required": ["status", "spdx", "evidence"],
+          "properties": {
+            "status": { "enum": ["project", "licensed", "unverified", "unknown"],
+                        "description": "project: made by or for this project. licensed: a published licence or written permission from the rights holder. unverified: rights holder known or presumed, or use believed permitted, but no permission documented. unknown: rights holder not identified." },
+            "spdx": { "type": ["string", "null"],
+                      "description": "SPDX licence expression when status is project or licensed; null otherwise." },
+            "evidence": { "type": ["string", "null"],
+                          "description": "Where the licence or permission is documented (a file, an issue, a URL). null when there is none." }
+          }
+        },
+        "historical_distribution": { "type": "string", "minLength": 1,
+                                     "description": "How it reached players originally, or 'none' for new work." },
+        "current_distribution": { "type": "string", "minLength": 1,
+                                  "description": "Where this project ships it now: repository, the built site, a client." },
+        "notes": { "type": "string", "description": "Attribution, provenance and anything uncertain." },
+        "open_questions": { "type": "array", "items": { "type": "string" },
+                            "description": "Questions for the maintainer that this entry depends on." }
+      }
+    }
+  }
+}
