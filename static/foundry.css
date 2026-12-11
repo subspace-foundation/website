@@ -45,3 +45,6 @@
 .fd-warn { color: var(--warn); margin: 0; }
 .foundry .btn-danger { color: var(--err); border: 1px solid #4A2224; background: #1F1112; }
 .foundry .btn-danger:hover { border-color: var(--err); }
+/* Shared files (website#145): the preview box comes from armory.css (.am-pv). */
+.fd-filecard .fd-top { grid-template-columns: 160px minmax(0, 1fr); }
+@media (max-width: 560px) { .fd-filecard .fd-top { grid-template-columns: minmax(0, 1fr); } }

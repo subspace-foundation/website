@@ -9,13 +9,19 @@
    links to it. Text from the service is only ever set as textContent.
 
    For a site admin (GET /api/me says "admin": true) it loads foundry-staff.js, the staff tools:
-   a Reports tab and Take down. Nobody else downloads that module. */
+   a Reports tab and Take down. Nobody else downloads that module.
+
+   Shared files (maps, tilesets, graphics and banners, website#145) have a kind filter of their own:
+   each card shows a preview drawn from the file's bytes (/api/foundry/{fid}/file), and can be kept
+   or downloaded. */
 
 import { api, PATHS, dateWords } from "./account.js";
 import { foundry, armoryMessage, REPORT_REASONS, REPORT_NOTE_CHARS } from "./armory-api.js";
 import { modePicture, modeSteps, modeSummary, fillFrom } from "./mode-wizard.js";
 import { ownerFields } from "./zone-owner-features.js";
 import { modeHref } from "./armory.js";
+import { previewBox, previewQueue, standardTileset, fileWords, saveName, editorHref } from "./armory-files.js";
+import { kindOf } from "./sheet-preview.js";
 
 export const FOUNDRY_PATH = "/foundry/";
 export const FEATURES_JSON = "/features/features.json";
@@ -106,6 +112,22 @@ export function mount(doc = document, env = {}) {
   const newer = $("#fd-newer");
   const older = $("#fd-older");
   const one = $("#fd-one");
+  const kindPick = $("#fd-kind");
+  const featureField = $("#fd-feature-field");
+  const listHead = $("#fd-modes-h");
+  const queue = previewQueue(3);
+  const tileset = standardTileset(fetchImpl);
+  /** Saves `file` ({ name, bytes }) on the visitor's computer. */
+  const download = env.download || ((file) => {
+    const url = URL.createObjectURL(new Blob([file.bytes], { type: "application/octet-stream" }));
+    const a = doc.createElement("a");
+    a.href = url;
+    a.download = file.name;
+    doc.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
   const oneList = $("#fd-item");
 
   /** features.json's entries, by id. */
@@ -116,6 +138,7 @@ export function mount(doc = document, env = {}) {
   let zone = null;
   let page = 1;
   let feature = "";
+  let kind = "mode";
   /** The staff tools, for an admin: { itemTools(li, item, note) }; else null. */
   let staff = null;
 
@@ -132,6 +155,7 @@ export function mount(doc = document, env = {}) {
   const signedOutNow = (r) => r && r.error && r.error.code === "not_signed_in";
 
   function card(item) {
+    if (item.kind && item.kind !== "mode" && kindOf(item.kind)) return fileCard(item);
     const li = el("li", "fd-card");
     li.dataset.fid = item.fid;
     const entry = item.feature ? catalogue.get(item.feature.id) : null;
@@ -214,6 +238,71 @@ export function mount(doc = document, env = {}) {
     return li;
   }
 
+  /** A shared file's card: its preview, Keep a copy (or a way to it once kept), Download, Report. */
+  function fileCard(item) {
+    const li = el("li", "fd-card fd-filecard");
+    li.dataset.fid = item.fid;
+    const top = el("div", "fd-top");
+    const pv = previewBox(doc, item, () => client.fileBytes(item.fid), { queue, tileset, decodePng: env.decodePng });
+    const words = el("div");
+    words.append(el("h3", "fd-name", item.name), el("p", "fd-meta", fileWords(item, { shared: true })));
+    top.append(pv, words);
+    li.append(top);
+    const badges = el("p", "fd-badges");
+    if (item.mine) badges.append(el("span", "fd-badge", "Yours"));
+    if (item.kept) badges.append(el("span", "fd-badge", "In your Armory"));
+    if (badges.children.length) li.append(badges);
+    const acts = el("div", "fd-acts");
+    const extra = el("div", "fd-extra");
+    const note = el("p", "formmsg fd-note");
+    note.setAttribute("role", "status");
+    li.append(acts, extra, note);
+    const k = kindOf(item.kind);
+    if (item.kept) {
+      if (item.kind === "map" && typeof item.kept === "string") {
+        const ed = el("a", "btn btn-primary btn-sm", "Open in the map editor");
+        ed.href = editorHref(item.kept);
+        acts.append(ed);
+      }
+      const a = el("a", "btn btn-secondary btn-sm", "See My Armory");
+      a.href = "/armory/";
+      acts.append(a);
+    } else if (!item.mine) {
+      const keep = button("Keep a copy", "btn btn-primary btn-sm");
+      keep.addEventListener("click", async () => {
+        if (!signedIn) { askSignIn(note, "Keeping a copy"); return; }
+        keep.disabled = true;
+        const r = await client.keep(item.fid);
+        keep.disabled = false;
+        if (signedOutNow(r)) { signedIn = null; askSignIn(note, "Keeping a copy"); return; }
+        if (!r.ok) { say(note, armoryMessage({ ...r, file: true })); return; }
+        item.kept = r.data && r.data.id ? r.data.id : true;
+        li.replaceChildren(...Array.from(fileCard(item).children));
+        say(msg, `Kept a copy of ${item.name}: it's in your Armory's ${k.many.toLowerCase()} now.`, "ok");
+      });
+      acts.append(keep);
+    }
+    const dl = button("Download");
+    dl.addEventListener("click", async () => {
+      dl.disabled = true;
+      const r = await client.fileBytes(item.fid);
+      dl.disabled = false;
+      if (!r.ok) { say(note, armoryMessage({ ...r, file: true })); return; }
+      download({ name: saveName(item), bytes: r.bytes });
+      say(note, "");
+    });
+    acts.append(dl);
+    if (!item.mine) {
+      const rep = button("Report", "btn btn-text btn-sm");
+      rep.addEventListener("click", () => {
+        if (!signedIn) { askSignIn(note, "Reporting"); return; }
+        extra.replaceChildren(reportForm(item, extra, note));
+      });
+      acts.append(rep);
+    }
+    return li;
+  }
+
   /** A mode's settings, in words. */
   function details(mode, entry) {
     const box = el("div", "fd-details");
@@ -280,7 +369,7 @@ export function mount(doc = document, env = {}) {
 
   async function showPage() {
     say(msg, "");
-    const r = await client.list({ feature, page });
+    const r = await client.list({ kind, feature, page });
     if (!r.ok || !r.data || !Array.isArray(r.data.items)) {
       say(state, armoryMessage(r));
       return false;
@@ -289,7 +378,8 @@ export function mount(doc = document, env = {}) {
     const items = r.data.items.filter((x) => x && typeof x.fid === "string");
     list.replaceChildren(...items.map(card));
     empty.hidden = items.length > 0;
-    empty.textContent = feature ? "Nothing shared for this game yet." : "Nothing shared here yet.";
+    const k = kindOf(kind);
+    empty.textContent = k ? `No ${k.many.toLowerCase()} shared yet.` : feature ? "Nothing shared for this game yet." : "Nothing shared here yet.";
     newer.hidden = page <= 1;
     older.hidden = !r.data.next;
     pageWords.textContent = page > 1 || r.data.next ? `Page ${page}` : "";
@@ -308,6 +398,14 @@ export function mount(doc = document, env = {}) {
   }
 
   pick.addEventListener("change", () => { feature = FEATURE_ID.test(pick.value) ? pick.value : ""; page = 1; showPage(); });
+  if (kindPick) kindPick.addEventListener("change", () => {
+    kind = kindOf(kindPick.value) ? kindPick.value : "mode";
+    const k = kindOf(kind);
+    if (featureField) featureField.hidden = !!k;
+    if (listHead) listHead.textContent = k ? k.many : "Game modes";
+    page = 1;
+    showPage();
+  });
   newer.addEventListener("click", () => { if (page > 1) { page--; showPage(); } });
   older.addEventListener("click", () => { page++; showPage(); });
 

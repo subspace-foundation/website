@@ -61,7 +61,7 @@ function service({ items = [], zones = ZONES, signedOut = false, full = false, r
     if (signedOut) return answer(401, { error: { code: "not_signed_in", message: "" } });
     if (path === "/api/me") return answer(200, ACCOUNT);
     if (path === "/api/me/zones") return answer(200, { zones });
-    if (path === "/api/me/armory?kind=mode") {
+    if (path === "/api/me/armory?kind=mode" || (path === "/api/me/armory" && method === "GET")) {
       return answer(200, { items: [...store.values()].sort((a, b) => b.updated_at - a.updated_at).map(view), limits: { modes: 100, mode_bytes: 16384, name_chars: 48, format: MODE_FORMAT } });
     }
     if (path === "/api/me/armory" && method === "POST") {

@@ -10,6 +10,7 @@
 
 import { api, messageFor, forgetPilot, dateWords, PATHS } from "./account.js";
 import { armory, armoryMessage, readModeFile, modeFile, LIMITS } from "./armory-api.js";
+import { mountFiles, RENAME_FILES } from "./armory-files.js";
 
 export const ARMORY_PATH = "/armory/";
 export const ZONES_PATH = "/zones/";
@@ -49,7 +50,7 @@ export function mount(doc = document, env = {}) {
   const call = (path, opts) => api(path, opts, fetchImpl);
   /** Saves `file` ({ name, text }) on the visitor's computer. */
   const download = env.download || ((file) => {
-    const url = URL.createObjectURL(new Blob([file.text], { type: "application/json" }));
+    const url = URL.createObjectURL(new Blob([file.bytes || file.text], { type: file.type || "application/json" }));
     const a = doc.createElement("a");
     a.href = url;
     a.download = file.name;
@@ -60,6 +61,8 @@ export function mount(doc = document, env = {}) {
   });
   /** The text of a file the visitor picked. */
   const readFile = env.readFile || ((file) => file.text());
+  /** The bytes of a file the visitor picked. */
+  const readBytes = env.readBytes || (async (file) => new Uint8Array(await file.arrayBuffer()));
   const $ = (s) => root.querySelector(s);
   const el = (tag, cls, text) => {
     const e = doc.createElement(tag);
@@ -216,8 +219,9 @@ export function mount(doc = document, env = {}) {
     if (sh && sh.state === "under_review") badge("Under review", "review");
     if (sh && sh.state === "taken_down") badge("Taken down", "down");
     if (badges.children.length) out2.push(badges);
+    const what = item.kind && item.kind !== "mode" ? item.kind : "game mode";
     if (sh && sh.state === "taken_down") {
-      out2.push(el("p", "am-taken", `Staff took this game mode down from the Foundry, and it can't be shared again.${sh.reason ? ` Their reason: ${sh.reason}` : ""}`));
+      out2.push(el("p", "am-taken", `Staff took this ${what} down from the Foundry, and it can't be shared again.${sh.reason ? ` Their reason: ${sh.reason}` : ""}`));
       return out2;
     }
     if (sh && sh.state === "under_review") out2.push(el("p", "hint am-hint", "Players reported it, so it's hidden from the Foundry until staff look."));
@@ -231,9 +235,9 @@ export function mount(doc = document, env = {}) {
       const r = await ask();
       b.disabled = false;
       if (out(r)) return;
-      if (!r.ok && !(r.error && r.error.code === "not_shared" && ask === unshare)) { say(note, armoryMessage(r)); return; }
+      if (!r.ok && !(r.error && r.error.code === "not_shared" && ask === unshare)) { say(note, armoryMessage({ ...r, file: what !== "game mode" })); return; }
       done(r);
-      render();
+      rerender();
     };
     const share = () => client.share(item.id);
     const unshare = () => client.unshare(item.id);
@@ -273,7 +277,7 @@ export function mount(doc = document, env = {}) {
 
   /** The list fields of an answer that holds an item (with or without its mode). */
   function pickItem(d, fallback = {}) {
-    const keys = ["id", "kind", "name", "made_by", "feature", "size", "created_at", "updated_at", "kept_from", "shared"];
+    const keys = ["id", "kind", "name", "made_by", "feature", "size", "created_at", "updated_at", "kept_from", "shared", "file", "url", "sha256", "sheet"];
     return Object.fromEntries(keys.map((k) => [k, d && d[k] !== undefined ? d[k] : fallback[k]]));
   }
 
@@ -304,15 +308,28 @@ export function mount(doc = document, env = {}) {
 
   if (pick) pick.addEventListener("change", render);
 
+  // --- files: maps, tilesets, graphics and banners (armory-files.js)
+  let fileItems = [];
+  const filesHome = $("#files-home");
+  const filesPart = filesHome ? mountFiles({
+    doc, home: filesHome, fetchImpl, client, el, say, button, out, download, readBytes, msg,
+    sharing: (item, acts, note) => sharing(item, acts, note),
+    names: () => names, limits: () => limits, decodePng: env.decodePng,
+    renameFiles: env.renameFiles ?? RENAME_FILES,
+  }) : null;
+  /** After a share change: draws whichever list the item is in again. */
+  function rerender() { render(); if (filesPart) filesPart.render(); }
+
   async function load() {
     say(state, "Loading your Armory…", "info");
-    const [me, r, zs] = await Promise.all([call("/api/me"), client.list(), call("/api/me/zones")]);
+    const [me, r, zs] = await Promise.all([call("/api/me"), client.listAll(), call("/api/me/zones")]);
     if (out(me) || out(r)) return;
     if (!r.ok || !r.data || !Array.isArray(r.data.items)) { say(state, armoryMessage(r)); return; }
     const acct = me.ok && me.data ? me.data.account || me.data : null;
     names = acct && Array.isArray(acct.names) ? acct.names.map((n) => n && n.name).filter(Boolean) : [];
     if (r.data.limits) limits = { ...LIMITS, ...r.data.limits };
     items = r.data.items.filter((x) => x && x.kind === "mode" && x.feature);
+    fileItems = r.data.items.filter((x) => x && x.kind !== "mode");
     zones = zs.ok && zs.data && Array.isArray(zs.data.zones) ? zs.data.zones.filter((z) => z && z.zone_id) : [];
     // Owned zones first: a mode is most often added to a zone you run.
     zones.sort((a, b) => (b.owner === true) - (a.owner === true));
@@ -324,6 +341,7 @@ export function mount(doc = document, env = {}) {
     say(state, "");
     home.hidden = false;
     render();
+    if (filesPart) filesPart.show(fileItems);
   }
   load();
   return { reload: load };

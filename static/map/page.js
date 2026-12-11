@@ -5,6 +5,7 @@
 // zone parts (Your maps, arena restarts). Text goes in with textContent only.
 // Game labels (labels.js) mark spawns, bases, flag spots and areas with rules, kept in the map as eLVL
 // regions; on Publish, spawn labels can also be set in an arena you own (arena-send.js).
+// /create/map/?armory=<id> opens a map kept in your Armory (website#145), read on the site's own origin.
 import { Lvl } from "./lvl.js";
 import { LvlGen } from "./lvlgen.js";
 import { DrawTools } from "./drawtools.js";
@@ -15,6 +16,7 @@ import { Elvl } from "./elvl.js";
 import * as Labels from "./labels.js";
 import { myArenas, sendSpawns, sendWords } from "./arena-send.js";
 import { messageFor } from "../account.js";
+import { armory, armoryMessage } from "../armory-api.js";
 
 const { N, TS, SPECIAL } = Lvl;
 const $ = (id) => document.getElementById(id);
@@ -499,8 +501,38 @@ async function offerSpawns() {
   box.replaceChildren(head, row, out);
 }
 
+/** The Armory item an address names (?armory=<id>), or "". */
+function armoryOf(search) {
+  let id = "";
+  try { id = new URLSearchParams(search).get("armory") || ""; } catch { id = ""; }
+  return /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : "";
+}
+/** Opens the Armory map `id`: its name from the item, its bytes read on the site's own origin. */
+async function openArmory(id) {
+  const client = armory(window.fetch.bind(window));
+  say("Opening the map from your Armory…", true);
+  const [r, f] = await Promise.all([client.get(id), client.fileBytes(id)]);
+  const failed = !r.ok ? r : !f.ok ? f : null;
+  if (failed) {
+    say(failed.error && failed.error.code === "not_signed_in" ? "Sign in to open a map from your Armory." : armoryMessage({ ...failed, file: true }), false);
+    return;
+  }
+  const item = r.data, bytes = f.bytes;
+  if (!item || item.kind !== "map") { say("That Armory item isn't a map.", false); return; }
+  const label = typeof item.name === "string" && item.name ? item.name : "map";
+  let m;
+  try { m = Lvl.parse(bytes); } catch (err) { say(`${label} could not be read: ${err.message}`, false); return; }
+  if (await replaceMap(m.grid, m.prefix, m.tileset, `Opened ${label} from your Armory: ${m.count.toLocaleString()} tiles.`)) {
+    name = mapName(`${label}.lvl`); showName(); markSaved();
+  }
+}
+
 window.addEventListener("beforeunload", (e) => { if (hasChanges()) { e.preventDefault(); e.returnValue = ""; } });
 window.addEventListener("resize", resize);
 showName();
 resize();
-loadDefaultTileset().then(() => { noteTileset(); drawPalette(); drawSpecials(); draw(); });
+loadDefaultTileset().then(() => {
+  noteTileset(); drawPalette(); drawSpecials(); draw();
+  const fromArmory = armoryOf(location.search);
+  if (fromArmory) openArmory(fromArmory);
+});
