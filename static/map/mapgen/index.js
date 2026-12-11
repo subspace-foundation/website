@@ -11,6 +11,7 @@ import { rng, mirrorX, repair } from "./grid.js";
 import { MODES, cover } from "./modes.js";
 import { plazas, placeAxis, placeMotifs, motifSummary } from "./place.js";
 import { analyse } from "./check.js";
+import { windowTiles } from "./duel.js";
 
 const S = 3; // tiles per cell
 const TRIES = 12;
@@ -47,9 +48,10 @@ function build(mode, seed, sz, shapes = 2, loose = true) {
   const want = m.motifCount ? m.motifCount[shapes] : [0, Math.max(1, (m.plazaCount || 0) >> 1), (m.plazaCount || 0) + 2][shapes];
   m.pairs = want && m.kinds ? placeMotifs(m, prand, want, m.kinds, loose, S) : 0;
   // with plenty of shapes, a try that places fewer than this is passed over while another might do better
-  m.wantPairs = shapes === 2 ? (m.motifCount ? 3 : 2) : 0;
+  m.wantPairs = shapes === 2 ? m.minPairs ?? (m.motifCount ? 3 : 2) : 0;
   if (m.post) m.post(m, S);
   m.left = repair(m);
+  if (m.finish) m.finish(m); // after the last change to the cells: Base duel's windows
   return m;
 }
 
@@ -129,38 +131,46 @@ function motifTiles(grid, m, ox, oy, N) {
 }
 
 /**
- * options: mode (ctf, base, asteroids, escort); size small|medium|large|huge; shapes none|some|plenty
+ * options: mode (ctf, base, duel, asteroids, escort); size small|medium|large|huge; shapes none|some|plenty
  * (motifs, default plenty); symmetry exact|loose (on mirrored modes, each motif's twin is its exact
- * mirror image, or varied: the default); doors (Base: real doors on the flag room's chokes); thickness
+ * mirror image, or varied: the default); doors (Base and Base duel: real doors on the flag room's chokes); windows (Base duel, default on); thickness
  * 0 solid rock or 1-3 walls; tile: the wall tile when there's no tile layout; tiles: an Autotile layout
  * to tidy with; tiles2: another for the motifs' walls, so they read as built pieces.
- * Returns { grid, labels, checks, stats, shapes, ok, tries, mode, seed, size: [w, h] in tiles }.
+ * Returns { grid, labels, checks, stats, shapes, ok, tries, mode, seed, size: [w, h] in tiles, origin: [x, y]
+ * of the map's top-left tile, plan }.
  */
 export function generate(seed, options = {}) {
   const mode = MODES[options.mode] ? options.mode : "ctf";
   const sz = SIZES[options.size] ?? SIZES.medium;
   const shapes = SHAPES[options.shapes] ?? SHAPES.plenty, loose = options.symmetry !== "exact";
-  // the first try that passes every check and has its shapes; failing that, the passing try with the
-  // most shapes; failing that, the last try
+  // the first try that passes every check and has its shapes (and Base duel its windows); failing
+  // that, the passing try with the most of them; failing that, the last try
   let m = null, report = null, tries = 0, best = null;
+  const wins = (x) => (options.windows === false || !x.windows ? Infinity : x.windows.length);
+  const enough = (x) => x.pairs >= x.wantPairs && wins(x) >= (x.minWindows || 0);
+  const score = (x) => x.pairs + Math.min(wins(x), x.minWindows || 0);
   for (let k = 0; k < TRIES; k++) {
     const next = build(mode, (seed >>> 0) * 131 + k, sz, shapes, loose), r = analyse(next);
     tries = k + 1;
     m = next; report = r;
-    if (r.ok && (!best || next.pairs > best.m.pairs)) best = { m: next, r };
-    if (r.ok && next.pairs >= next.wantPairs) break;
+    if (r.ok && (!best || score(next) > score(best.m))) best = { m: next, r };
+    if (r.ok && enough(next)) break;
   }
-  if (best && !(report.ok && m.pairs >= m.wantPairs)) ({ m, r: report } = best);
+  if (best && !(report.ok && enough(m))) ({ m, r: report } = best);
   const { W, H } = m.g;
   const t = LvlGen.toTiles(m.g.a, W, H, { smooth: true, thickness: options.thickness ?? 0, tile: options.tile ?? 1 });
   const { grid, ox, oy, N } = t;
   for (const f of m.flags) grid[(oy + Math.round(f.y * S + 1)) * N + ox + Math.round(f.x * S + 1)] = FLAG_TILE;
   for (const a of m.asteroids) grid[(oy + a.y) * N + ox + a.x] = a.t;
   if (options.doors && m.doorsOk) putDoors(grid, m, ox, oy, N);
+  // Base duel's windows (on unless turned off): a one-tile slot in a one-tile wall between corridors
+  if (options.windows !== false && m.windows) for (const w of m.windows) for (const [i, v] of windowTiles(w, ox, oy, N, W * S, S)) grid[i] = v ? (options.tile ?? 1) : 0;
   if (options.tiles) Autotile.tidy(grid, options.tiles);
   if (options.tiles2 && options.tiles2 !== options.tiles) Autotile.tidyCells(grid, options.tiles2, motifTiles(grid, m, ox, oy, N), false);
-  const placed = motifSummary(m);
-  return { grid, labels: labelsOf(m, mode, ox, oy), checks: report.checks, stats: [...report.stats, ["Shapes", placed || "none"]], shapes: placed, ok: report.ok, tries, mode, seed, size: [W * S, H * S], plan: m };
+  const placed = motifSummary(m), extra = [];
+  if (m.bomb) extra.push(["Bomb lines (straight, end to end)", `${m.bomb.length}, ${W * S} tiles long`]);
+  if (m.windows && options.windows !== false) extra.push(["Windows (1-tile shot slots)", String(m.windows.length)]);
+  return { grid, labels: labelsOf(m, mode, ox, oy), checks: report.checks, stats: [...report.stats, ...extra, ["Shapes", placed || "none"]], shapes: placed, ok: report.ok, tries, mode, seed, size: [W * S, H * S], origin: [ox, oy], plan: m };
 }
 
 export const Mapgen = { generate, MODES: Object.fromEntries(Object.entries(MODES).map(([k, v]) => [k, v.name])), SIZES: Object.keys(SIZES), SHAPES: Object.keys(SHAPES) };

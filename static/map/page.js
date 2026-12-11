@@ -184,7 +184,8 @@ function genControls() {
   $("gensym").hidden = !!mode;
   $("gendensity").closest(".row").hidden = !!mode;
   $("genflags").closest(".row").hidden = !!mode;
-  $("gendoorsrow").hidden = mode !== "base";
+  $("gendoorsrow").hidden = mode !== "base" && mode !== "duel";
+  $("genwindowsrow").hidden = mode !== "duel";
   $("genshapesrow").hidden = !mode;
   $("genmirror").hidden = mode === "escort"; // attack against defence: not mirrored
 }
@@ -210,7 +211,7 @@ $("randomize").addEventListener("click", async () => {
   const seed = (Math.random() * 2 ** 32) >>> 0, mode = genMode(), tile = cur > 0 && cur <= 161 ? cur : 1;
   const thickness = Number($("genthick").value), size = $("gensize").value;
   if (mode) {
-    const g = Mapgen.generate(seed, { mode, size, thickness, tile, tiles: wallLayout, tiles2: secondWallSet(), doors: $("gendoors").checked,
+    const g = Mapgen.generate(seed, { mode, size, thickness, tile, tiles: wallLayout, tiles2: secondWallSet(), doors: $("gendoors").checked, windows: $("genwindows").checked,
       shapes: $("genshapes").value, symmetry: $("genmirror").value });
     const count = (kind, one, many) => { const n = g.labels.filter((l) => l.kind === kind).length; return n ? `${n} ${n === 1 ? one : many}` : ""; };
     const placed = [count("spawn", "spawn", "spawns"), count("base", "base", "bases"), count("flagspot", "flag", "flags"), count("area", "area", "areas"), count("route", "route", "routes")].filter(Boolean);

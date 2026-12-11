@@ -100,7 +100,9 @@ hand, not in CI. See [its README](tests/owner-e2e/README.md).
 the map), draw with the DCME-style tools (pencil, line, curve, spray, shapes, fill, replace, text,
 selections with copy, paste, flip and turn, mirroring), start from a random map, and Download.
 Random map makes a map for a game mode (`static/map/mapgen/`): Two-flag CTF, Base (the flag room at
-the top), Asteroid field (real asteroids, tiles 216-218) or Escort run. A mode lays out a plan of
+the top), Base duel (one base mirrored end to end: a maze of corridors with straight bomb lines and
+windows, one-tile slots that let shots through between corridors), Asteroid field (real asteroids,
+tiles 216-218) or Escort run. A mode lays out a plan of
 spawns, flag rooms, bases, battle points and routes, with deliberate 6-tile choke points; carves it;
 mirrors it where the mode is mirrored; widens any narrow place the plan didn't ask for; and checks
 that every route connects, nothing is too narrow to fly, every choke is a planned one, the teams'

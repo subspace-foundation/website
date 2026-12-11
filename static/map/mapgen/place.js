@@ -65,7 +65,8 @@ function fitAsteroids(m, list, S) {
 /** Puts placed motifs (rasterize results) on the map, or nothing if any breaks a rule. */
 function tryPut(m, parts) {
   const { g } = m, { W, H } = g, D = clearance(g), s0 = m.spawns[0];
-  for (const r of parts) for (const [x, y] of r.cells) if (x < 3 || y < 3 || x >= W - 3 || y >= H - 3 || (D[y * W + x] ?? 0) < GAP + 1) return false;
+  // inside the map, 9 tiles clear of rock, and off anything kept clear (spawns, flag rooms, routes, bomb lines)
+  for (const r of parts) for (const [x, y] of r.cells) if (x < 3 || y < 3 || x >= W - 3 || y >= H - 3 || (D[y * W + x] ?? 0) < GAP + 1 || nearProtect(m, x, y, 1)) return false;
   const before = g.a.slice(), mk = m.mk.slice(), nAst = m.asteroids.length;
   for (const r of parts) {
     for (const [x, y] of r.cells) { g.a[y * W + x] = 1; m.mk[y * W + x] = 1; }
