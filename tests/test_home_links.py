@@ -44,17 +44,54 @@ class HomeLinks(unittest.TestCase):
         tools = {name: ready for name, _line, ready, _pic in build.CREATOR_TOOLS}
         self.assertTrue(tools["Shipset and graphics generator"])
         self.assertEqual(build.CREATOR_LINKS["Shipset and graphics generator"], "/create/lab/")
-        # the Tileset tool (website#216) is ready too
-        self.assertEqual({n for n, r in tools.items() if not r}, {"Armory and Foundry"})
-        self.assertEqual(build.CREATOR_LINKS, {"Map editor": "/create/map/", "Tileset": "/create/tiles/", "Game mode creator": "/create/#build-arena",
+        # the Tileset tool (website#216) is ready too, and since website#253 every tool is
+        self.assertEqual({n for n, r in tools.items() if not r}, set())
+        self.assertEqual(build.CREATOR_LINKS, {"Map editor": "/create/map/", "Tileset": "/create/tiles/",
+                                               "Game mode creator": "/my-arenas/",
                                                "Shipset and graphics generator": "/create/lab/",
-                                               "Packs and scripts": "/create/#pack"})
+                                               "Packs and scripts": "/create/#pack",
+                                               "Armory and Foundry": "/armory/"})
         tile = build.creator_tiles().split("Shipset and graphics generator")[0].rsplit("<li", 1)[1]
         self.assertIn('href="/create/lab/"', tile)
         self.assertIn("ct-ready", tile)
         create = (ROOT / "templates/create.html").read_text("utf-8")
         ships = create[create.index('id="ships"'):]
         self.assertIn('href="/create/lab/"', ships[:ships.index("</section>")])
+
+    def test_every_tool_tile_links_to_its_page(self):
+        # website#253: every tool with a page links to it, and the Armory and Foundry tile opens the
+        # Armory. Bots is managed in the game (and on an arena's Bots tab), so its tile stays plain.
+        tiles = build.creator_tiles()
+        self.assertNotIn("ct-off", tiles)
+        plain = re.findall(r'<div class="ct(?: ct-wide)?"><div class="ct-pic">.*?<b>([^<]+)</b>', tiles)
+        self.assertEqual(plain, ["Bots"])
+        wide = tiles.split("Armory and Foundry")[0].rsplit("<li", 1)[1]
+        self.assertIn('href="/armory/"', wide)
+
+
+class AccountMenu(unittest.TestCase):
+    """website#253: once signed in, the header's account key opens a menu of the player's own pages,
+    so My arenas, My zones and My Armory are two clicks from any page."""
+
+    def page(self):
+        return build.render("create.html", "Create", "/create/", "", build_arena="")
+
+    def test_every_page_has_the_menu_beside_the_key(self):
+        page = self.page()
+        key = page.index('class="btn btn-secondary btn-sm acct-key"')
+        menu = page[page.index('<div class="acct-menu" id="acct-menu" hidden>'):]
+        self.assertGreater(page.index('id="acct-menu"'), key)
+        menu = menu[:menu.index("</div>")]
+        links = re.findall(r'<a href="([^"]+)">([^<]+)</a>', menu)
+        self.assertEqual(links, [("/my-arenas/", "My arenas"), ("/zones/", "My zones"),
+                                 ("/armory/", "My Armory"), ("/settings/", "Account")])
+        self.assertIn('<button type="button" class="acct-out">Sign out</button>', menu)
+
+    def test_site_js_opens_and_closes_the_menu(self):
+        js = (ROOT / "static/site.js").read_text("utf-8")
+        for bit in ('"aria-expanded"', '"Escape"', '"/api/sessions/current"', "forgetPilot",
+                    'aria-controls", "acct-menu"'):
+            self.assertIn(bit, js)
 
 
 if __name__ == "__main__":

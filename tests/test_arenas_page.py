@@ -79,14 +79,14 @@ class ArenasPage(unittest.TestCase):
 
     def test_home_starts_an_arena_through_sign_in_and_links_the_directory(self):
         # signed out: sign in, then Wormhole's Owned arenas tab; signed in, straight there (site.js)
-        owned = "/zones/#zone-name=Wormhole&amp;tab=owned"
+        owned = "/my-arenas/#zone-name=Wormhole"
         self.assertIn('>Create an arena on Wormhole</h3>', self.home)
-        self.assertIn(f'href="/sign-in/?next=%2Fzones%2F%23zone-name%3DWormhole%26tab%3Downed" data-start-arena="{owned}">Start an arena</a>', self.home)
+        self.assertIn(f'href="/sign-in/?next=%2Fmy-arenas%2F%23zone-name%3DWormhole" data-start-arena="{owned}">Start an arena</a>', self.home)
         self.assertIn('href="/arenas/">See open arenas', self.home)
         self.assertIn("Own an arena there, free", self.home)
         self.assertIn("Run a zone of your own", self.home)
         site = (build.ROOT / "static" / "site.js").read_text()
-        self.assertIn('a.href = a.dataset.startArena || "/zones/";', site)
+        self.assertIn('a.href = a.dataset.startArena || "/my-arenas/";', site)
 
     def test_copy_is_plain(self):
         self.assertNotIn("!", re.sub(r"<[^>]+>", " ", self.text).replace("<!doctype", ""))

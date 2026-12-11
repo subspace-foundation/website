@@ -79,8 +79,12 @@
       menuBtn.textContent = open ? "Close" : "Menu";
     };
     menuBtn.addEventListener("click", () => set(menuBtn.getAttribute("aria-expanded") !== "true"));
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && nav.classList.contains("open")) { set(false); menuBtn.focus(); } });
-    nav.addEventListener("click", (e) => { if (e.target.closest("a")) set(false); });
+    // Escape closes the account menu first, when it is open (website#253), then this menu
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && nav.classList.contains("open") && !$("#acct-menu:not([hidden])")) { set(false); menuBtn.focus(); }
+    });
+    // a link closes the menu; the account key opening its own menu does not (it prevents the default)
+    nav.addEventListener("click", (e) => { if (e.target.closest("a") && !e.defaultPrevented) set(false); });
     // menus close on scroll and never float on their own
     window.addEventListener("scroll", () => { if (nav.classList.contains("open")) set(false); }, { passive: true });
   }
@@ -99,13 +103,54 @@
       acctKey.setAttribute("aria-label", `Your account: ${name}`);
     }
   }
-  // Start an arena (home): to My zones, where a zone's Owned arenas tab starts one, for a browser
-  // that has signed in (the same stored hint); to sign in first, then My zones, otherwise. A stale
-  // hint costs nothing: My zones sends a signed-out visitor to sign in and back.
+  // Once signed in, the key opens a menu of the player's own pages (My arenas, My zones, My Armory,
+  // Account) and Sign out, so each is two clicks from any page. Signed in or not is read at each
+  // click: the account module may set the key back to Sign in, and then the key is a plain link.
+  const acctMenu = $("#acct-menu");
+  if (acctKey && acctMenu) {
+    const signedIn = () => acctKey.getAttribute("href") === "/settings/";
+    const show = (open, focusKey = false) => {
+      acctMenu.hidden = !open;
+      acctKey.setAttribute("aria-expanded", String(open));
+      if (!open && focusKey) acctKey.focus();
+    };
+    acctKey.setAttribute("aria-controls", "acct-menu");
+    if (signedIn()) acctKey.setAttribute("aria-expanded", "false");
+    acctKey.addEventListener("click", (e) => {
+      if (!signedIn()) { show(false); acctKey.removeAttribute("aria-expanded"); return; }
+      e.preventDefault();
+      show(acctMenu.hidden);
+      if (!acctMenu.hidden) acctMenu.querySelector("a")?.focus();
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !acctMenu.hidden) show(false, true); });
+    document.addEventListener("click", (e) => {
+      if (!acctMenu.hidden && !acctMenu.contains(e.target) && !acctKey.contains(e.target)) show(false);
+    });
+    // Sign out, as the account page does: end this session, forget the name, go to sign in.
+    const out = acctMenu.querySelector(".acct-out");
+    out?.addEventListener("click", async () => {
+      out.disabled = true;
+      try {
+        const m = await import("/static/account.js");
+        const r = await m.api("/api/sessions/current", { method: "DELETE" });
+        if (r.ok || (r.error && r.error.code === "not_signed_in")) {
+          m.forgetPilot(undefined, document);
+          location.assign(m.PATHS.signIn);
+          return;
+        }
+        acctMenu.querySelector(".acct-menu-msg").textContent = m.messageFor(r);
+      } catch {
+        acctMenu.querySelector(".acct-menu-msg").textContent = "Couldn't reach the site. Try again, or sign out on the Account page.";
+      }
+      out.disabled = false;
+    });
+  }
+  // Start an arena (home): to My arenas, where a zone's Start an arena form is, for a browser that
+  // has signed in (the same stored hint); to sign in first, then My arenas, otherwise. A stale hint
+  // costs nothing: My arenas sends a signed-out visitor to sign in and back.
   let pilot = "";
   try { pilot = localStorage.getItem("foundation.pilot") || ""; } catch { pilot = ""; }
-  // Signed in: straight to the zone's Owned arenas tab (or My zones); signed out, sign in first.
-  if (pilot) $$("[data-start-arena]").forEach((a) => { a.href = a.dataset.startArena || "/zones/"; });
+  if (pilot) $$("[data-start-arena]").forEach((a) => { a.href = a.dataset.startArena || "/my-arenas/"; });
   // The account module (a same-origin module: the CSP allows it). On every page it asks the
   // service who is signed in and corrects the key (/api/me; a 401 means signed out). On the account
   // pages it also runs the page; if it cannot load, the page says what the no-script version says.
