@@ -15,7 +15,7 @@ import { api, messageFor, dateWords } from "./account.js";
 import { armoryMessage } from "./armory-api.js";
 import { FILE_KINDS, kindOf, detect, sizeProblem, sheetNamed, bytesWords, preview, readBmpRgba } from "./sheet-preview.js";
 import { myArenas } from "./map/arena-send.js";
-import { SECTIONS, KINDS, kindsIn, sectionOf, sectionNamed, slotOf, LAB_PATH } from "./armory-wear.js";
+import { SECTIONS, KINDS, kindsIn, sectionOf, sectionNamed, slotOf, labHref } from "./armory-wear.js";
 
 /** The sections that list files, and the sheet groups in each (`ship` for the ships). */
 export const FILE_SECTIONS = Object.freeze(SECTIONS.filter((s) => s.id !== "sets" && s.id !== "modes")
@@ -171,7 +171,7 @@ export function mountFiles(ctx) {
     g.dataset.slot = slot;
     const head = el("div", "am-gtop");
     const lab = el("a", "link am-lab", "Make one in the Ship Lab");
-    lab.href = LAB_PATH;
+    lab.href = labHref(slot);
     if (slot === "ship") {
       // the section is the group: no second "Ships" heading
       g.setAttribute("aria-labelledby", "am-ships-h");

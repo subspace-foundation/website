@@ -16,7 +16,7 @@ import { readImage } from "./sheet-preview.js";
 import { startFly, shots, FLIES, FLY_KEYS } from "./create/lab/fly.js";
 import { cellsOf, wearsOver, wornPatches, compose } from "./armory-icons.js";
 import {
-  SHIPS, KINDS, lower, slotOf, perShip, wornOn, shipsWearing, badge, defaultBadge, flyAsChoices, wearOnChoices,
+  SHIPS, KINDS, lower, slotOf, perShip, wornOn, shipsWearing, badge, defaultBadge, stockClears, stillWorn, flyAsChoices, wearOnChoices,
   creditWords, setOf, partOf, members, defaultShips, shipClash, planRows, replacedWords, wearMessage,
 } from "./armory-wear.js";
 
@@ -54,7 +54,8 @@ export function mountWear(ctx) {
     if (!r.ok) { say(note, wearMessage(r)); return false; }
     if (r.data && Array.isArray(r.data.slots)) wearing = r.data;
     ctx.render();
-    if (done) say(ctx.msg, done, "ok");
+    const words = typeof done === "function" ? done() : done;
+    if (words) say(ctx.msg, words, "ok");
     return true;
   }
 
@@ -84,7 +85,7 @@ export function mountWear(ctx) {
     let r = { ok: true, data: wearing };
     for (const ship of on) { r = await client.wear(slot, ship, null); if (!r.ok) break; }
     return r;
-  }, `Took ${item.name} off.`);
+  }, () => `Took ${item.name} off.${perShip(wearing).includes(slotOf(item)) ? ` ${stillWorn(wearing, slotOf(item), nameOf)}`.trimEnd() : ""}`);
 
   function wearButtons(item, note) {
     const slot = slotOf(item);
@@ -206,9 +207,15 @@ export function mountWear(ctx) {
     const top = el("div", "am-ftop");
     top.append(pv, words);
     const acts = el("div", "acts am-acts");
-    if (!b) {
-      const w = button("Wear");
-      w.addEventListener("click", () => act(w, note, () => client.wear(slot, 0, null), `You wear the stock ${lower(KINDS[slot].label)} now.`));
+    if (b !== "Wearing") {
+      // every ship back on the stock sheet: the one for every ship and each ship's own
+      const clears = stockClears(wearing, slot);
+      const w = button(clears.some((n) => n > 0) ? "Wear on every ship" : "Wear");
+      w.addEventListener("click", () => act(w, note, async () => {
+        let r = { ok: true, data: wearing };
+        for (const ship of clears) { r = await client.wear(slot, ship, null); if (!r.ok) break; }
+        return r;
+      }, `You wear the stock ${lower(KINDS[slot].label)}${clears.some((n) => n > 0) ? " on every ship" : ""} now.`));
       acts.append(w);
     }
     li.append(top, acts, note);
