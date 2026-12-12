@@ -1,5 +1,5 @@
-// Writes the stock game-mode art (static/gamemode-art/): timer digits, countdowns, banners and team
-// icons that a game mode can show on screen or place on the map as LVZ images. Everything is drawn
+// Writes the stock game-mode art (static/gamemode-art/): timer digits, countdowns, banners, team
+// icons and the Escort beacon that a game mode can show on screen or place on the map as LVZ images. Everything is drawn
 // below in code: the letters and digits from strokes defined here, the icons from small paths. No
 // font, picture or other tool is read, so the output is the same on every machine. CC0, recorded in
 // assets/PROVENANCE.json.
@@ -195,6 +195,60 @@ function shieldIcon(light, dark) {
   return pic;
 }
 
+/**
+ * One frame of the Escort beacon, `f` of `n`, in the square at x0: a glowing core in a hexagonal
+ * housing, with three fins and a ring of lights turning around it once over the n frames, and the
+ * glow pulsing twice.
+ */
+function beaconFrame(pic, x0, side, f, n) {
+  const c = side / 2, turnBy = (2 * Math.PI * f) / n, pulse = 0.5 + 0.5 * Math.cos(2 * turnBy);
+  const CORE = hex("#fff4c2"), HOT = hex("#ffb52e"), GLOW = hex("#ff8a1f");
+  const at = (r, a) => [x0 + c + r * Math.cos(a), c + r * Math.sin(a)];
+  // the glow behind it all
+  for (let y = 0; y < side; y++) {
+    for (let x = x0; x < x0 + side; x++) {
+      const d = Math.hypot(x + 0.5 - x0 - c, y + 0.5 - c) / c;
+      const i = (y * pic.w + x) * 3;
+      pic.px.set(over([pic.px[i], pic.px[i + 1], pic.px[i + 2]], GLOW, (0.35 + 0.25 * pulse) * Math.exp(-((d / 0.55) ** 2))), i);
+    }
+  }
+  const sub = { w: pic.w, h: pic.h, px: pic.px };
+  // three fins, turning
+  for (let k = 0; k < 3; k++) {
+    const a = turnBy + (k * 2 * Math.PI) / 3;
+    fill(sub, [at(0.3 * c, a - 0.32), at(0.78 * c, a - 0.08), at(0.78 * c, a + 0.08), at(0.3 * c, a + 0.32)], "#5d7396", 1.5);
+  }
+  // the housing: a hexagon, the other way round, slower
+  const hexa = [...Array(6)].map((_, k) => at(0.42 * c, -turnBy / 2 + (k * Math.PI) / 3));
+  fill(sub, hexa, "#8fa3c2", 1.5);
+  fill(sub, [...Array(6)].map((_, k) => at(0.32 * c, -turnBy / 2 + (k * Math.PI) / 3)), "#41536f");
+  // the core: hot at the centre, brighter at the pulse
+  for (let y = 0; y < side; y++) {
+    for (let x = x0; x < x0 + side; x++) {
+      const d = Math.hypot(x + 0.5 - x0 - c, y + 0.5 - c), r = 0.24 * c;
+      if (d > r + 1) continue;
+      const i = (y * pic.w + x) * 3;
+      const col = mixc(CORE, HOT, clamp01(d / r) ** (1.2 - 0.5 * pulse));
+      pic.px.set(over([pic.px[i], pic.px[i + 1], pic.px[i + 2]], col, clamp01(r - d + 0.5)), i);
+    }
+  }
+  // a ring of six lights, one lit brighter as it goes round
+  for (let k = 0; k < 6; k++) {
+    const a = turnBy + (k * Math.PI) / 3 + Math.PI / 6, [lx, ly] = at(0.88 * c, a);
+    const lit = k === 0 ? 1 : 0.45;
+    for (let y = Math.floor(ly - 4); y <= ly + 4; y++) {
+      for (let x = Math.floor(lx - 4); x <= lx + 4; x++) {
+        if (x < x0 || x >= x0 + side || y < 0 || y >= side) continue;
+        const d = Math.hypot(x + 0.5 - lx, y + 0.5 - ly), i = (y * pic.w + x) * 3;
+        let col = [pic.px[i], pic.px[i + 1], pic.px[i + 2]];
+        col = over(col, RIM, clamp01(0.065 * c + 1 - d + 0.5));
+        col = over(col, mixc(HOT, CORE, lit), lit * clamp01(0.065 * c - d + 0.5));
+        pic.px.set(col, i);
+      }
+    }
+  }
+}
+
 /* ------------------------------------------------------------------ 8-bit BMP */
 
 /** RGB bytes: near-black (every channel below 6) becomes pure black, the see-through colour. */
@@ -323,6 +377,12 @@ export function drawAll() {
     add({ file: `flag-${name}.bmp`, kind: "icon", label: `${Name} flag`, team, use: "both" }, flagIcon(light, dark));
     add({ file: `shield-${name}.bmp`, kind: "icon", label: `${Name} shield`, team, use: "both" }, shieldIcon(light, dark));
   }
+  // ---- map objects: the Escort beacon, turning (frames side by side, 0.1 s each)
+  {
+    const side = 64, frames = 20, pic = picture(side * frames, side);
+    for (let f = 0; f < frames; f++) beaconFrame(pic, f * side, side, f, frames);
+    add({ file: "escort-beacon.bmp", kind: "object", label: "Escort beacon", use: "map", frames, frameW: side, frameMs: 100 }, pic);
+  }
   return out;
 }
 
@@ -330,7 +390,8 @@ export function drawAll() {
 export function indexModule(items) {
   return `// The stock game-mode art: written by tools/make-gamemode-art.mjs (do not edit by hand). CC0.
 // Files are served at /static/gamemode-art/<file>: 8-bit BMP on pure black (LVZ draws black as
-// see-through). Each: file, w, h (the whole image), kind (digit, countdown, banner, icon), label,
+// see-through). Each: file, w, h (the whole image), kind (digit, countdown, banner, icon, object: a
+// map object), label,
 // use (screen, map or both); animations add frames (side by side), frameW and frameMs; digits add
 // glyph and font (s or l); icons add team (0 red, 1 blue, 2 yellow, 3 green).
 export const BASE = "/static/gamemode-art/";

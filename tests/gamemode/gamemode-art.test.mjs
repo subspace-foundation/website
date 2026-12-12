@@ -32,11 +32,11 @@ test("the committed art is exactly what the tool writes", () => {
 test("the index lists every image, at its size, with what it is", () => {
   const bmps = Object.keys(files).filter((f) => f.endsWith(".bmp")).sort();
   assert.deepEqual(ITEMS.map((i) => i.file).sort(), bmps);
-  assert.equal(ITEMS.length, 22 + 3 + BANNERS.length + 2 * TEAMS.length);
+  assert.equal(ITEMS.length, 22 + 3 + BANNERS.length + 2 * TEAMS.length + 1);
   for (const it of ITEMS) {
     const { w, h } = readBmp(Buffer.from(files[it.file]));
     assert.deepEqual([it.w, it.h], [w, h], it.file);
-    assert.ok(["digit", "countdown", "banner", "icon"].includes(it.kind), it.file);
+    assert.ok(["digit", "countdown", "banner", "icon", "object"].includes(it.kind), it.file);
     assert.ok(["screen", "map", "both"].includes(it.use), it.file);
     assert.ok(it.label, it.file);
     if (it.frames) assert.equal(it.frames * it.frameW, it.w, `${it.file}: frames side by side`);
@@ -47,6 +47,8 @@ test("the index lists every image, at its size, with what it is", () => {
     assert.ok(digits.filter((d) => d.font === font).every((d) => d.w === w && d.h === h));
   }
   assert.deepEqual(ITEMS.filter((i) => i.kind === "icon").map((i) => i.team), [0, 0, 1, 1, 2, 2, 3, 3]);
+  const beacon = ITEMS.find((i) => i.kind === "object");
+  assert.deepEqual([beacon.file, beacon.use, beacon.frames, beacon.frameW, beacon.h, beacon.frameMs], ["escort-beacon.bmp", "map", 20, 64, 64, 100], "square frames, turning");
 });
 
 test("pure black is the see-through colour, and only the background is black", () => {
@@ -61,7 +63,7 @@ test("pure black is the see-through colour, and only the background is black", (
   }
 });
 
-test("every frame of a countdown holds a drawing, and every glyph a banner needs is drawn", () => {
+test("every frame of a countdown or the beacon holds a drawing, and every glyph a banner needs is drawn", () => {
   for (const it of ITEMS.filter((i) => i.frames)) {
     const { px } = readBmp(Buffer.from(files[it.file]));
     for (let f = 0; f < it.frames; f++) {

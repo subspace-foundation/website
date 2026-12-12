@@ -19,7 +19,8 @@ test("every slot's bundle is one the site carries, and every sheet one the Armor
   for (const s of SLOTS) {
     for (const f of s.features) assert.ok(FEATURES.has(f), `${s.id}: ${f}`);
     if (s.type === "graphic") assert.ok(KINDS[s.sheet], `${s.id}: ${s.sheet}`);
-    if (s.stock) assert.ok(ITEMS.some((i) => i.file === s.stock), `${s.id}: ${s.stock}`);
+    if (s.stock) assert.ok(ITEMS.some((i) => i.file === s.stock && (s.type === "object") === (i.kind === "object")), `${s.id}: ${s.stock}`);
+    if (s.type === "object") assert.ok(s.stock, `${s.id}: every map object slot has a stock picture`);
   }
 });
 
@@ -51,7 +52,7 @@ test("where a pick's picture is", () => {
   assert.equal(url(flag, { from: "mine", id: "Abc_12" }), "/api/me/armory/Abc_12/file");
   assert.equal(url(flag, { from: "foundry", id: "f-9" }), "/api/foundry/f-9/file");
   assert.equal(url(flag, { from: "stock" }), null, "the game's own");
-  assert.equal(url(beacon, undefined), null, "no stock beacon yet");
+  assert.equal(url(beacon, undefined), "/static/gamemode-art/escort-beacon.bmp", "the stock beacon");
 });
 
 test("Apply wears each picked game graphic in the arena; stock and map objects are left alone", () => {
@@ -68,5 +69,5 @@ test("a pick says where it came from", () => {
   assert.equal(describe(flag, undefined), "The game's own");
   assert.equal(describe(flag, { from: "mine", id: "a2", name: "Gold" }), "Gold, from your Armory");
   assert.equal(describe(flag, { from: "foundry", id: "a2" }), "Flag, from the Foundry");
-  assert.equal(describe({ ...flag, stock: "flag-red.bmp" }, undefined), "The stock one");
+  assert.equal(describe(find("beacon"), undefined), "The stock one");
 });

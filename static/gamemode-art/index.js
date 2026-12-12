@@ -1,6 +1,7 @@
 // The stock game-mode art: written by tools/make-gamemode-art.mjs (do not edit by hand). CC0.
 // Files are served at /static/gamemode-art/<file>: 8-bit BMP on pure black (LVZ draws black as
-// see-through). Each: file, w, h (the whole image), kind (digit, countdown, banner, icon), label,
+// see-through). Each: file, w, h (the whole image), kind (digit, countdown, banner, icon, object: a
+// map object), label,
 // use (screen, map or both); animations add frames (side by side), frameW and frameMs; digits add
 // glyph and font (s or l); icons add team (0 red, 1 blue, 2 yellow, 3 green).
 export const BASE = "/static/gamemode-art/";
@@ -377,6 +378,17 @@ export const ITEMS = Object.freeze([
     "label": "Green shield",
     "team": 3,
     "use": "both"
+  },
+  {
+    "file": "escort-beacon.bmp",
+    "w": 1280,
+    "h": 64,
+    "kind": "object",
+    "label": "Escort beacon",
+    "use": "map",
+    "frames": 20,
+    "frameW": 64,
+    "frameMs": 100
   }
 ].map(Object.freeze));
 /** The image's address. */

@@ -18,7 +18,7 @@ import { ITEMS, url as artUrl } from "./gamemode-art/index.js";
 export const SLOTS = Object.freeze([
   { id: "flag", label: "Flag", type: "graphic", sheet: "flag", features: ["foundation.ctf"], stock: null,
     hint: "The flags on the map and on a carrier." },
-  { id: "beacon", label: "Beacon", type: "object", sheet: null, features: ["foundation.escort"], stock: null,
+  { id: "beacon", label: "Beacon", type: "object", sheet: null, features: ["foundation.escort"], stock: "escort-beacon.bmp",
     hint: "The beacon the attackers push along the route." },
 ].map(Object.freeze));
 
