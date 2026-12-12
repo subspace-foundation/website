@@ -1,7 +1,7 @@
 # Recording a pack's clip
 
 How `static/shots/name-fx.{mp4,webm,jpg}` and `name-fx-thumb.jpg` were recorded (website#281, from
-Name Effects 1.3.0), so the next clip can be made the same way. The other recordings in
+Name Effects 1.4.0), so the next clip can be made the same way. The other recordings in
 `static/shots/` predate this page; record any new one like this.
 
 The clip is real game output. It is never drawn by hand and never scaled except by whole pixels:
@@ -33,24 +33,24 @@ Start from the zone oss-server ships with (`zone/`), and change these in your co
 - `conf/modules.conf`: uncomment `grants` and `nameeffects`.
 - `conf/global.conf`:
   - `[Net] Port = 5070` (any free port).
-  - `[Packs] Directory = packs`, `Optional = foundation.name-fx 1.3.0`.
+  - `[Packs] Directory = packs`, `Optional = foundation.name-fx 1.4.0`.
   - `[NameEffects]`:
     - `Pack = foundation.name-fx`, and `Effect1` to `Effect6` uncommented.
     - `Free = 1 2 3 4 5 6`, so any name may wear every effect.
 - `conf/passwd.conf`: `[General] AllowAnyLogin = 1`, so the two clients log in with no account. The
   zone warns about this at start. It is for a zone only you can reach: never leave it on a zone
   others can reach.
-- `arenas/(default)/arena.conf`: `[Packs] Optional = foundation.name-fx 1.3.0`.
+- `arenas/(default)/arena.conf`: `[Packs] Optional = foundation.name-fx 1.4.0`.
 - The pack's zip, named as the zone expects:
 
 ```sh
 cp -r "$WORK/oss-server/zone" "$WORK/zone"    # then make the changes above
 mkdir -p "$WORK/zone/packs"
-cp "$WORK/oss-client/examples/name-fx.zip" "$WORK/zone/packs/foundation.name-fx-1.3.0.zip"
+cp "$WORK/oss-client/examples/name-fx.zip" "$WORK/zone/packs/foundation.name-fx-1.4.0.zip"
 (cd "$WORK" && "$SERVER" --zone "$WORK/zone" > "$WORK/zone.log" 2>&1 &)
 ```
 
-Its log says `pack loaded pack=foundation.name-fx version=1.3.0` and `name effects loaded effects=6`.
+Its log says `pack loaded pack=foundation.name-fx version=1.4.0` and `name effects loaded effects=6`.
 
 ## Two clients: one wears the effects, one films
 
@@ -80,7 +80,7 @@ sleep 2
 ls "$WORK/cam/screenshots" | wc -l      # 300
 ```
 
-If Cam leaves early (fewer than 300 frames), run both again.
+If Cam leaves early (fewer than 300 frames), run both again. Nova starts in a different place each time; if a station or prizes fill the frame, run both again for a quieter background.
 
 ## The 18 seconds from flames on
 

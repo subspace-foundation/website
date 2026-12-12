@@ -127,8 +127,8 @@ class HomeShowcase(unittest.TestCase):
         self.assertNotIn("Live preview", card)
         self.assertNotIn(".hc-live", (ROOT / "static/site.css").read_text("utf-8"))
 
-    def test_the_name_effects_clip_is_1280x720_from_the_pack_at_1_3_0(self):
-        # re-recorded from Name Effects 1.3.0 (oss-client#389), as docs/recording-shots.md says
+    def test_the_name_effects_clip_is_1280x720_from_the_pack_at_1_4_0(self):
+        # re-recorded from Name Effects 1.4.0 (oss-client#399), as docs/recording-shots.md says
         import struct
         jpg = (ROOT / "static/shots/name-fx.jpg").read_bytes()
         i = 2
@@ -138,7 +138,7 @@ class HomeShowcase(unittest.TestCase):
         self.assertEqual((w, h), (1280, 720))
         src = (ROOT / "sources.toml").read_text("utf-8")
         block = src[src.index('name = "oss-client name effects"'):]
-        self.assertIn('rev = "1890593611fbc2c8ec8aa6c3cb97f17e0b6df20d"', block[:400])
+        self.assertIn('rev = "443640559444f305dcde3582e7a472181a5016f3"', block[:400])
         self.assertTrue((ROOT / "docs/recording-shots.md").is_file())
 
 
