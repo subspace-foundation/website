@@ -113,8 +113,36 @@ export function badge(wearing, item) {
   return parts.join(", ");
 }
 
-/** The stock sheet's badge: "Wearing" when nothing of yours is on that slot for every ship. */
-export const defaultBadge = (wearing, slot) => (wornOn(wearing, slot) ? "" : "Wearing");
+/** The ships `slot` holds a file of its own for (a shot kind's per-ship overrides): [{ ship, item }],
+    by ship. */
+export const overridesOf = (wearing, slot) =>
+  (wearing && Array.isArray(wearing.slots) ? wearing.slots : []).filter((x) => x && x.slot === slot && x.ship > 0 && x.item)
+    .map((x) => ({ ship: x.ship, item: x.item })).sort((a, b) => a.ship - b.ship);
+
+/** The stock sheet's badge: "Wearing" when nothing of yours is on that slot; "Wearing, except on
+    Javelin" when only some ships wear one of yours; "" when every ship does. */
+export function defaultBadge(wearing, slot) {
+  if (wornOn(wearing, slot)) return "";
+  const over = overridesOf(wearing, slot);
+  return over.length ? `Wearing, except on ${shipList(over.map((o) => o.ship))}` : "Wearing";
+}
+
+/** What wearing the stock sheet on every ship clears: [ship] (0 for every ship, then overrides). */
+export const stockClears = (wearing, slot) => [...(wornOn(wearing, slot) ? [0] : []), ...overridesOf(wearing, slot).map((o) => o.ship)];
+
+/** After taking a file off, what still flies on some ships: "The Javelin still flies Red bombs.", or "".
+    `name(id)` names a file. */
+export function stillWorn(wearing, slot, name = (id) => id) {
+  const over = overridesOf(wearing, slot);
+  if (!over.length) return "";
+  const by = new Map();
+  for (const o of over) by.set(o.item, [...(by.get(o.item) || []), o.ship]);
+  return [...by].map(([item, ships]) => {
+    const who = ships.map((n) => `the ${SHIPS[n - 1]}`);
+    const list = who.length < 2 ? who[0] : `${who.slice(0, -1).join(", ")} and ${who.at(-1)}`;
+    return `${list[0].toUpperCase()}${list.slice(1)} still ${ships.length === 1 ? "flies" : "fly"} ${name(item) || "a file of yours"}.`;
+  }).join(" ");
+}
 
 /** What a ship sheet's "Fly as" picker offers: each ship, marked where this one flies. */
 export const flyAsChoices = (wearing, id) =>
@@ -152,8 +180,18 @@ export function creditWords(credit) {
   return s;
 }
 
-/** Where ships and graphics are made: the Ship Lab (its Graphics mode makes every worn sheet). */
+/** Where ships and graphics are made: the Ship Lab. */
 export const LAB_PATH = "/create/lab/";
+/** Worn sheets the Ship Lab doesn't make yet. */
+export const NOT_IN_LAB = Object.freeze(["trail"]);
+/** The Lab, opened on what makes `slot`: its ship mode, or Graphics on that sheet (create/lab/page.js
+    fromAddress reads it). */
+export function labHref(slot) {
+  if (slot === "ship" || !KINDS[slot]) return LAB_PATH;
+  const q = new URLSearchParams({ mode: "graphics" });
+  if (!NOT_IN_LAB.includes(slot)) q.set("kind", slot);
+  return `${LAB_PATH}?${q}`;
+}
 
 /* ---------------------------------------------------------------- sets */
 

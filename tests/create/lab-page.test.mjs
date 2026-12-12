@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   packIdFor, creditNote, shipVisual, labPack, rebaseSheet, frameOf, rollFrame, keep, today,
-  GRAPHIC_KINDS, makeGraphic, graphicCredit, graphicFile, graphicWhere, cellOf, frameAt, rowLabel, keepGraphic, baseSheetUrl,
+  GRAPHIC_KINDS, makeGraphic, graphicCredit, graphicFile, graphicWhere, cellOf, frameAt, rowLabel, keepGraphic, baseSheetUrl, fromAddress,
 } from "../../static/create/lab/page.js";
 import { KINDS, MODES, howsOf, gridOf } from "../../static/create/lab/modes.js";
 import { SHEETS, templateProblem } from "../../static/create/lab/graphics.js";
@@ -223,4 +223,19 @@ test("Keep in my Armory sends each kind as the stock sheet it stands in for, and
   // The stub does refuse a picture of another sheet's size.
   const r = await keepGraphic(armory(serviceStub([])), { png: pngOf(makeGraphic({ kind: "mines", seed: 1 }).picture), name: "x", madeBy: "y", kind: "bombs" });
   assert.equal(r.ok, false);
+});
+
+test("the address opens the Lab on a mode, or on Graphics at one sheet; anything else opens it as always", () => {
+  assert.deepEqual(fromAddress("?mode=graphics&kind=bombs"), { mode: "graphics", group: "Weapons", kind: "bombs" });
+  assert.deepEqual(fromAddress("mode=graphics&kind=icons"), { mode: "graphics", group: "HUD", kind: "icons" });
+  assert.deepEqual(fromAddress("?mode=graphics"), { mode: "graphics" });
+  assert.deepEqual(fromAddress("?mode=set"), { mode: "set" });
+  assert.equal(fromAddress(""), null);
+  assert.equal(fromAddress("?mode=graphics&kind=trail"), null, "a sheet the Lab doesn't make");
+  assert.equal(fromAddress("?mode=graphics&kind=toString"), null, "only the Lab's own kinds");
+  assert.equal(fromAddress("?mode=ship&kind=bombs"), null, "a kind is for Graphics");
+  assert.equal(fromAddress("?mode=picture"), null, "a mode that is a link elsewhere");
+  assert.equal(fromAddress("?mode=prompt"), null, "a mode still coming");
+  assert.equal(fromAddress("?mode=nope"), null);
+  for (const k of Object.keys(KINDS)) assert.equal(fromAddress(`?mode=graphics&kind=${k}`).group, KINDS[k].group, k);
 });

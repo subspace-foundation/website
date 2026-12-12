@@ -6,13 +6,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
 import {
-  SECTIONS, KINDS, SHIPS, sectionOf, slotOf, wornOn, badge, defaultBadge, flyAsChoices, wearOnChoices, creditWords,
+  SECTIONS, KINDS, SHIPS, sectionOf, slotOf, wornOn, badge, defaultBadge, overridesOf, stockClears, stillWorn, labHref, NOT_IN_LAB, flyAsChoices, wearOnChoices, creditWords,
   setOf, partOf, members, defaultShips, shipClash, stepWhere, planRows, replacedWords, wearMessage,
 } from "../../static/armory-wear.js";
 import { GRIDS, cellsOf, isPatch, wearsOver, wornPatches, copyCells, keepCells, layOver, cellOwners, compose, describe } from "../../static/armory-icons.js";
 import { KINDS as LAB_KINDS, GROUPS } from "../../static/create/lab/modes.js";
 import { fliesItem } from "../../static/armory-sets.js";
 import { mount } from "../../static/armory.js";
+import { fromAddress } from "../../static/create/lab/page.js";
 import { MODE_FORMAT } from "../../static/armory-api.js";
 
 const settle = async (n = 60) => { for (let i = 0; i < n; i++) await tick(); };
@@ -24,7 +25,7 @@ test("the sections, in Dare's order, and each sheet's label and group as the Shi
   assert.deepEqual(SECTIONS.map((s) => s.label),
     ["Sets", "Ships", "Weapons", "Items", "Effects", "Map art", "Map objects", "Screen", "HUD", "Banners", "Tilesets", "Maps", "Game modes"]);
   for (const [k, v] of Object.entries(LAB_KINDS)) assert.deepEqual(KINDS[k], { label: v.label, group: v.group }, k);
-  assert.deepEqual(Object.keys(KINDS).filter((k) => !LAB_KINDS[k]), ["trail"], "the service's trail sheet, which the Lab doesn't make yet");
+  assert.deepEqual(Object.keys(KINDS).filter((k) => !LAB_KINDS[k]), [...NOT_IN_LAB], "the service's trail sheet, which the Lab doesn't make yet");
   for (const g of GROUPS) assert.ok(SECTIONS.find((s) => s.group === g), g);
 });
 
@@ -47,6 +48,20 @@ test("where an item is listed, and the slot it is worn on", () => {
   assert.equal(slotOf({ kind: "map" }), null);
   assert.equal(slotOf({ kind: "mapobject" }), null);
   assert.ok(fliesItem(G("a", "ship2")) && fliesItem(G("a", "bombs")) && !fliesItem(G("a", "mines")));
+});
+
+/* ------------------------------------------------------------------ the Lab's address */
+
+test("Make one in the Ship Lab opens the Lab on what makes the sheet, and the Lab reads it", () => {
+  assert.equal(labHref("ship"), "/create/lab/");
+  assert.equal(labHref("bombs"), "/create/lab/?mode=graphics&kind=bombs");
+  assert.equal(labHref("icons"), "/create/lab/?mode=graphics&kind=icons");
+  assert.equal(labHref("trail"), "/create/lab/?mode=graphics", "a sheet the Lab doesn't make: Graphics, as it opens");
+  for (const k of Object.keys(KINDS)) {
+    const asked = fromAddress(labHref(k).split("?")[1]);
+    assert.equal(asked.mode, "graphics", k);
+    if (!NOT_IN_LAB.includes(k)) assert.deepEqual(asked, { mode: "graphics", group: KINDS[k].group, kind: k }, k);
+  }
 });
 
 /* ------------------------------------------------------------------ badges */
@@ -82,6 +97,20 @@ test("badges: As Warbird for a ship, Wearing and On… for shots, the banner, si
   assert.equal(flyAsChoices(WEARING, "s1")[2].label, "Spider (now)");
   assert.equal(flyAsChoices(WEARING, "s1")[1].label, "Javelin");
   assert.deepEqual(wearOnChoices(WEARING, "bombs", "b2").map((c) => c.label).slice(0, 3), ["Every ship", "Warbird", "Javelin (now)"]);
+});
+
+test("per-ship overrides: the stock card's badge, what wearing it clears, and what is still worn after a take off", () => {
+  const w = { slots: [{ slot: "bombs", ship: 5, item: "b2" }, { slot: "bombs", ship: 2, item: "b2" }, { slot: "bombs", ship: 7, item: "b3" }, { slot: "mines", ship: 0, item: "m1" }] };
+  assert.deepEqual(overridesOf(w, "bombs"), [{ ship: 2, item: "b2" }, { ship: 5, item: "b2" }, { ship: 7, item: "b3" }]);
+  assert.equal(defaultBadge(w, "bombs"), "Wearing, except on Javelin, Terrier, Lancaster", "the ships flying a file of yours");
+  assert.equal(defaultBadge(w, "mines"), "", "a file of yours on every ship");
+  assert.equal(defaultBadge(w, "shrapnel"), "Wearing");
+  assert.deepEqual(stockClears(w, "bombs"), [2, 5, 7]);
+  assert.deepEqual(stockClears({ slots: [...w.slots, { slot: "bombs", ship: 0, item: "b9" }] }, "bombs"), [0, 2, 5, 7]);
+  assert.deepEqual(stockClears(w, "shrapnel"), []);
+  const names = { b2: "Red bombs", b3: "Blue bombs" };
+  assert.equal(stillWorn(w, "bombs", (id) => names[id]), "The Javelin and the Terrier still fly Red bombs. The Lancaster still flies Blue bombs.");
+  assert.equal(stillWorn(w, "shrapnel"), "");
 });
 
 test("credit lines: how a file was made, with the maker's prompt quoted whole", () => {
@@ -307,7 +336,7 @@ test("the page: a nav of every section with its count, one shown at a time, the 
   assert.equal(sec("modes").hidden, true);
   assert.equal(sec("sets").hidden, true);
   assert.deepEqual(sec("weapons").querySelectorAll(".am-group").map((g) => g.dataset.slot), ["bullets", "bombs", "mines", "shrapnel", "repel", "rocket"], "a group per sheet, each with the stock one");
-  assert.equal(group("bombs").link("Make one in the Ship Lab").href, "/create/lab/");
+  assert.equal(group("bombs").link("Make one in the Ship Lab").href, "/create/lab/?mode=graphics&kind=bombs");
   await navBtn("ships").click();
   assert.equal(sec("ships").hidden, false);
   assert.equal(sec("weapons").hidden, true);
@@ -334,6 +363,26 @@ test("wear and take off: a sheet for every ship, the stock card's badge, one shi
   await settle();
   assert.deepEqual(fetch.calls.filter((c) => c.method === "PUT").slice(-2).map((c) => c.body), [{ slot: "bombs", ship: 0, item: null }, { slot: "bombs", ship: 6, item: null }]);
   assert.equal(group("bombs").querySelector(".am-default").querySelector(".am-badge")._text, "Wearing");
+});
+
+test("the stock card with per-ship overrides: says which ships differ, and Wear on every ship clears them", async () => {
+  const wearing = { slots: [{ slot: "bombs", ship: 0, item: "b1" }, { slot: "bombs", ship: 2, item: "b2" }], patches: [], cells: {}, rules: {} };
+  const { fetch, card, group, root } = openArmory({ files: [G("b1", "bombs", "Red bombs"), G("b2", "bombs", "Blue bombs")], wearing });
+  await settle();
+  assert.equal(group("bombs").querySelector(".am-default").querySelector(".am-badge"), null, "Red bombs is on every ship");
+  await card("Red bombs").button("Take off").click();
+  await settle();
+  assert.deepEqual(writes(fetch).map((c) => c.body), [{ slot: "bombs", ship: 0, item: null }], "Take off is still for that file alone");
+  assert.equal(root.querySelector("#modes-msg")._text, "Took Red bombs off. The Javelin still flies Blue bombs.");
+  const stock = () => group("bombs").querySelector(".am-default");
+  assert.equal(stock().querySelector(".am-badge")._text, "Wearing, except on Javelin");
+  await stock().button("Wear on every ship").click();
+  await settle();
+  assert.deepEqual(writes(fetch).at(-1).body, { slot: "bombs", ship: 2, item: null });
+  assert.equal(root.querySelector("#modes-msg")._text, "You wear the stock bombs on every ship now.");
+  assert.equal(stock().querySelector(".am-badge")._text, "Wearing");
+  assert.equal(stock().button("Wear on every ship"), null);
+  assert.equal(stock().button("Wear"), null, "nothing to wear: it's on");
 });
 
 test("a ship flies as one of the eight; Watch it fly on ship and shot cards", async () => {

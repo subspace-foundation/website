@@ -9,7 +9,7 @@
 
 import { ship, shipSet, sheet as sheetOf, newSeed, PALETTES, HULLS, SHIP_NAMES, CELL, COLS, FRAMES } from "./procgen.js";
 import { KINDS, GROUPS, MODES, PALETTES as SHEET_PALETTES, LOOKS, TYPES, howsOf, howLabel, kindsIn, gridOf, strips,
-  sheetProblem, make, finish, flies, turnsOf, rowLabel, lower } from "./modes.js";
+  sheetProblem, make, finish, flies, turnsOf, rowLabel, lower, mode as modeNamed } from "./modes.js";
 import { look } from "./looks.js";
 import { startFly, shots, FLY_KEYS } from "./fly.js";
 import { rebasedFrom } from "../ships.js";
@@ -170,6 +170,22 @@ export function keepGraphic(client, { png, name, madeBy, kind }) {
 }
 
 /** The base set's sheet for `kind` (static/create/lab/base/, listed in its index.json), or null. */
+/**
+ * What the page's address asks the Lab to open, as the Armory's "Make one in the Ship Lab" links
+ * do: `?mode=graphics&kind=bombs` is { mode: "graphics", group: "Weapons", kind: "bombs" }; a mode
+ * alone is { mode }. Only modes made here count (not a link elsewhere, not one still coming). A
+ * mode or kind the Lab doesn't know is null: the Lab opens as it always does.
+ */
+export function fromAddress(search) {
+  const q = new URLSearchParams(search || "");
+  const m = modeNamed(q.get("mode") || "");
+  if (!m || m.href || m.tag === "Coming") return null;
+  const kind = q.get("kind");
+  if (kind === null) return { mode: m.id };
+  if (m.id !== "graphics" || !Object.hasOwn(KINDS, kind)) return null;
+  return { mode: "graphics", group: KINDS[kind].group, kind };
+}
+
 export const baseSheetUrl = (kind, index) => (index?.sheets?.[kind] ? `/static/create/lab/base/${index.sheets[kind].file}` : null);
 
 // ---------------------------------------------------------------- DOM
@@ -623,7 +639,9 @@ function start() {
   });
 
   forgetSheet();
-  setMode("ship");
+  const asked = fromAddress(location.search);
+  if (asked && asked.kind) Object.assign(state.gfx, { group: asked.group, kind: asked.kind });
+  setMode(asked ? asked.mode : "ship");
   requestAnimationFrame(frameLoop);
 }
 
