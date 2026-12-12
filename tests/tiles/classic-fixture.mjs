@@ -3,7 +3,9 @@
 // to its right, flat bar below, single in the corner), drawn from the Foundry sets; a "text" tile of
 // noise at column 1, row 6 (tile 96, the sheet's "text") that must never reach a sheet; the Foundry's special tiles.
 // With `studs`, the styles it names are box-style: every piece of their box and bars carries a stud in its
-// middle (a bevelled square, away from the rims), as the classic box-style sheets do.
+// middle (a bevelled square, away from the rims), as the classic box-style sheets do. With `tintBars`,
+// the styles it names have their bars and single drawn bluer than their box, so a piece taken from a
+// bar can be told from one taken from the box.
 //   node tests/tiles/classic-fixture.mjs <dir>   writes <dir>/2003/Fixture0001.bmp and <dir>/styles.json
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -23,7 +25,10 @@ export function studded(px) {
   return o;
 }
 
-export function fixtureSheet({ studs = [] } = {}) {
+/** A piece made bluer: its red and green lowered, its blue raised. */
+export const tinted = (px) => { const o = new Uint8Array(px); for (let i = 0; i < o.length; i += 4) { o[i] = o[i] >> 1; o[i + 1] = o[i + 1] >> 1; o[i + 2] = Math.min(255, o[i + 2] + 80); } return o; };
+
+export function fixtureSheet({ studs = [], tintBars = [] } = {}) {
   const sets = T.THEMES.foundry.sets, rgba = new Uint8Array(T.SHEET_W * T.SHEET_H * 4);
   for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
   const put = (x, y, px) => { for (let r = 0; r < TS; r++) rgba.set(px.subarray(r * TS * 4, (r + 1) * TS * 4), ((y * TS + r) * T.SHEET_W + x * TS) * 4); };
@@ -32,9 +37,10 @@ export function fixtureSheet({ studs = [] } = {}) {
     const st = T.makeStyle(spec), x0 = 3 + 4 * i, plain = (m) => T.piece(st, T.canon(full(m)));
     const p = studs.includes(i) ? (m) => (m === 0 ? plain(m) : studded(plain(m))) : plain;
     for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) put(x0 + k, j, p(BOX[j][k]));
-    [S, N | S, N].forEach((m, k) => put(x0 + 3, k, p(m)));
-    [E, E | W, W].forEach((m, k) => put(x0 + k, 3, p(m)));
-    put(x0 + 3, 3, p(0));
+    const bar = tintBars.includes(i) ? (m) => tinted(p(m)) : p;
+    [S, N | S, N].forEach((m, k) => put(x0 + 3, k, bar(m)));
+    [E, E | W, W].forEach((m, k) => put(x0 + k, 3, bar(m)));
+    put(x0 + 3, 3, bar(0));
   });
   const noise = new Uint8Array(TS * TS * 4), r = T.rng(9);
   for (let i = 0; i < noise.length; i += 4) noise.set([200 + ((r() * 50) | 0), 30, 30, 255], i);

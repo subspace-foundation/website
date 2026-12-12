@@ -61,9 +61,44 @@ test("classic: inside corners are cut from the style's own rims, so they join it
     assert.equal(inNW.from, "derived");
     // away from the cut corner it is the middle piece; in it, the edge pieces' rims
     assert.deepEqual(inNW.px.subarray((15 * TS + 15) * 4, (15 * TS + 16) * 4), full.subarray((15 * TS + 15) * 4, (15 * TS + 16) * 4));
-    assert.deepEqual(inNW.px.subarray((0 * TS + 1) * 4, (0 * TS + 2) * 4), top.subarray((0 * TS + 1) * 4, (0 * TS + 2) * 4));
-    assert.deepEqual(inNW.px.subarray((1 * TS + 0) * 4, (1 * TS + 1) * 4), left.subarray((1 * TS + 0) * 4, (1 * TS + 1) * 4));
+    // the mitre: the half of the corner against the top takes the rim running down from the piece above
+    // (a left edge: its side to the left is open), the half against the left the rim running in from the
+    // piece to the left (a top edge), so on the tile's own top row and left column each continues its
+    // neighbour across that edge
+    assert.deepEqual(inNW.px.subarray((1 * TS + 2) * 4, (1 * TS + 3) * 4), left.subarray((1 * TS + 2) * 4, (1 * TS + 3) * 4));
+    assert.deepEqual(inNW.px.subarray((2 * TS + 1) * 4, (2 * TS + 2) * 4), top.subarray((2 * TS + 1) * 4, (2 * TS + 2) * 4));
+    assert.deepEqual(inNW.px.subarray((0 * TS + 1) * 4, (0 * TS + 2) * 4), left.subarray((0 * TS + 1) * 4, (0 * TS + 2) * 4));
+    assert.deepEqual(inNW.px.subarray((1 * TS + 0) * 4, (1 * TS + 1) * 4), top.subarray((1 * TS + 0) * 4, (1 * TS + 1) * 4));
   } finally { f.done(); }
+});
+
+test("classic: a thin bar's inside corners take the bars' rims, not the box's: no stray bracket at a turn or tee", () => {
+  const dir = mkdtempSync(join(tmpdir(), "classic-"));
+  try {
+    const { bmp, spec } = writeFixture(dir, { tintBars: [0] });
+    const st = C.styleFrom(C.readSheet(bmp), spec.sheets[0].styles[0], { plain: false });
+    const hbar = st.card.get(E | W).px, vbar = st.card.get(N | S).px, bottom = st.card.get(N | E | W).px;
+    const px = (p, x, y) => [...p.subarray((y * TS + x) * 4, (y * TS + x) * 4 + 3)];
+    const r = st.rim;
+    assert.ok(r >= 3, `rim ${r}`);
+    // a turn of a thin bar, east and south (its south-east corner open): in that corner, the half against
+    // the right edge carries the east bar's bottom rim, the half against the bottom the south bar's right
+    // rim, so each continues its bar across the edge and they turn on the diagonal
+    const turn = C.piece(st, E | S), at = (dx, dy) => [TS - 1 - dx, TS - 1 - dy];
+    assert.equal(turn.from, "derived");
+    assert.deepEqual(px(turn.px, ...at(1, 2)), px(hbar, ...at(1, 2)));
+    assert.deepEqual(px(turn.px, ...at(2, 1)), px(vbar, ...at(2, 1)));
+    assert.deepEqual(px(turn.px, ...at(2, 0)), px(vbar, ...at(2, 0)));
+    assert.deepEqual(px(turn.px, ...at(0, 2)), px(hbar, ...at(0, 2)));
+    // a tee (east, south, west): both of its inside corners from the bars
+    const tee = C.piece(st, E | S | W);
+    assert.deepEqual(px(tee.px, TS - 2, TS - 3), px(hbar, TS - 2, TS - 3));
+    assert.deepEqual(px(tee.px, 1, TS - 3), px(hbar, 1, TS - 3));
+    assert.deepEqual(px(tee.px, 2, TS - 2), px(vbar, 2, TS - 2));
+    // an inside corner of a block (its neighbours are block edges) still takes the box's edges
+    const inner = C.piece(st, 255 & ~T.B.se);
+    assert.deepEqual(px(inner.px, ...at(1, 2)), px(bottom, ...at(1, 2)));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("classic: a style with no single or bar gets one from quarters of its box", () => {
@@ -194,10 +229,10 @@ test("classic: a box-style style gets a plain inside piece in its field colour; 
   try {
     const src = C.readSheet(f.bmp), { files, report } = C.buildCollection(f.dir, f.spec);
     const lay = JSON.parse(files["fixture.json"]), by = Object.fromEntries(lay.classic.tiles.map((x) => [x.tile, x]));
-    // style 0 (steel plate with studs): its thin pieces' mitres never quite met its bars' rims, which
-    // shows more on a plain inside, so it keeps its box middle; style 2 takes the plain piece
-    assert.deepEqual(lay.classic.styles.map((s) => s.inside), ["box middle", "as drawn", "plain", "as drawn"]);
-    assert.equal(report[0].kept.length, 1); assert.match(report[0].kept[0], /^s0 \(\d+ joins with the plain piece, \d+ without\)$/);
+    // both box-style styles take the plain piece: their inside corners meet their bars and edges
+    // (website#321), so the plain piece breaks no more of their joins (the keeping is tested below)
+    assert.deepEqual(lay.classic.styles.map((s) => s.inside), ["plain", "as drawn", "plain", "as drawn"]);
+    assert.deepEqual(report[0].kept, []);
     const { rgba } = C.composeSheet(f.spec.sheets[0], { "Fixture0001.bmp": src }, [false, true, true, true]);
     for (const i of [2]) {
       const inside = tileOfSheet(rgba, T.tileOf(i, 255)), own = new Set();
@@ -217,7 +252,9 @@ test("classic: a box-style style gets a plain inside piece in its field colour; 
       const top = tileOfSheet(rgba, T.tileOf(i, E | S | W | T.B.se | T.B.sw));
       for (let y = 6; y < TS; y++) for (let x = 0; x < TS; x++) assert.equal(lumAt(top, x, y), lumAt(inside, x, y), `set ${i} top edge at ${x},${y}`);
     }
-    for (const i of [0, 1, 3]) {
+    // set 0 takes the plain piece in the built layout too; the two plain styles keep the middle as drawn
+    assert.equal(by[T.tileOf(0, 255)].from, "derived");
+    for (const i of [1, 3]) {
       const mid = 1 * 19 + 3 + 4 * i + 1 + 1;
       assert.deepEqual(by[T.tileOf(i, 255)], { tile: T.tileOf(i, 255), from: "moved", source: "Fixture0001.bmp", sourceTile: mid }, `set ${i} keeps its middle`);
       assert.equal(typeof lay.sets[i].pieces["255"], "number");
@@ -235,10 +272,12 @@ test("classic: the join check counts each style's broken joins; a style can keep
     const jc = C.joinCheck(kept.rgba, 1);
     assert.equal(jc.byStyle.reduce((a, b) => a + b), jc.broken);
     const all = C.joinCheck(C.composeSheet(sheet, src).rgba, 1);
-    assert.ok(all.byStyle[0] > jc.byStyle[0], "style 0's plain inside breaks more of its joins");
-    assert.ok(all.byStyle[2] <= jc.byStyle[2], "style 2's breaks none more");
-    const built = C.composeSheet(sheet, src, all.byStyle.map((n, i) => n <= jc.byStyle[i]));
-    assert.deepEqual(built.insides, ["box middle", "as drawn", "plain", "as drawn"]);
+    // a style keeps its box middle exactly where the plain piece breaks more of its joins
+    const keep = all.byStyle.map((n, i) => n <= jc.byStyle[i]);
+    const built = C.composeSheet(sheet, src, keep);
+    assert.deepEqual(built.insides, kept.insides.map((k, i) => (k === "as drawn" ? k : keep[i] ? "plain" : "box middle")));
+    // and when told to keep it, it does, with the box middle as its inside piece
+    assert.deepEqual(C.composeSheet(sheet, src, [false, true, true, true]).insides, ["box middle", "as drawn", "plain", "as drawn"]);
   } finally { f.done(); }
 });
 

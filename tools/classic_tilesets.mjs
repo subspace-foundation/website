@@ -194,17 +194,29 @@ export function styleFrom(rgba, st, { plain = true } = {}) {
   return out;
 }
 
-/** The piece for a canonical mask: its side piece, with the style's rims cut in for inside corners. */
+// For an inside corner (its open diagonal, the sides beside it): the diagonal on the far side of each
+// neighbour. When it is open too, that neighbour is a thin bar, not a block's edge.
+const FAR = { [NE]: { h: SE, v: NW }, [SE]: { h: NE, v: SW }, [SW]: { h: NW, v: SE }, [NW]: { h: SW, v: NE } };
+/**
+ * The piece for a canonical mask: its side piece, with the style's rims cut in for inside corners. The
+ * rim along each side of a corner is the rim of the neighbour it runs on into: a block's edge piece, or
+ * the style's bar where that neighbour is a thin bar (a turn or tee of a bar), so a bar's turn carries
+ * no stray bracket of the box's edge.
+ */
 export function piece(style, mask) {
   const c = mask & 15, base = style.card.get(c), o = new Uint8Array(base.px), r = style.rim;
   const notches = [[NE, N, E], [SE, S, E], [SW, S, W], [NW, N, W]].filter(([d, a, b]) => c & a && c & b && !(mask & d));
-  for (const [, vy, hx] of notches) {
-    const sideV = style.card.get(15 & ~vy).px, sideH = style.card.get(15 & ~hx).px;
+  for (const [d, vy, hx] of notches) {
+    // the rows along side vy come from the neighbour across hx; the columns along hx from the one across vy
+    const sideV = style.card.get(mask & FAR[d].h ? 15 & ~vy : E | W).px, sideH = style.card.get(mask & FAR[d].v ? 15 & ~hx : N | S).px;
     for (let y = 0; y < TS; y++) for (let x = 0; x < TS; x++) {
       const dy = vy === N ? y : TS - 1 - y, dx = hx === E ? TS - 1 - x : x;
       if (Math.max(dx, dy) >= r) continue;
       const i = (y * TS + x) * 4;
-      if (dy < dx) { const sy = vy === N ? dy : TS - 1 - dy; o.set(sideV.subarray((sy * TS + x) * 4, (sy * TS + x) * 4 + 4), i); }
+      // the mitre: the half of the corner against side hx takes the rim running in across hx (rows of
+      // sideV), the half against side vy the rim running in across vy (columns of sideH), so each rim
+      // meets its neighbour on the tile's edge and they turn the corner on the diagonal
+      if (dx < dy) { const sy = vy === N ? dy : TS - 1 - dy; o.set(sideV.subarray((sy * TS + x) * 4, (sy * TS + x) * 4 + 4), i); }
       else { const sx = hx === E ? TS - 1 - dx : dx; o.set(sideH.subarray((y * TS + sx) * 4, (y * TS + sx) * 4 + 4), i); }
     }
   }
