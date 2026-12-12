@@ -62,13 +62,20 @@ test("each team spawns in its goal room, its flag on a flag tile there; the goal
   }
 });
 
-test("Duel A's two bases are exact mirror images; Long base is an exact 180 degree turn", () => {
-  for (const seed of [2, 19, 404]) for (const curve of [0, 1]) {
-    const a = walls(Mapgen.generate(seed, { mode: "duel", curve })), g = Mapgen.generate(seed, { mode: "duel", curve }), [w, h] = g.size;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) assert.equal(a[y * w + x], a[y * w + w - 1 - x], `two bases ${seed} at ${x},${y}`);
-    const l = Mapgen.generate(seed, { mode: "duel", layout: "long", curve }), b = walls(l), [W, H] = l.size;
-    for (let i = 0; i < W * H; i++) assert.equal(b[i], b[W * H - 1 - i], `long ${seed} at ${i % W},${Math.floor(i / W)}`);
+test("mirrored bases are exact mirror images at every wildness, the balanced fallback too; Long base is an exact 180 degree turn", () => {
+  const mirror = (g, where) => { const a = walls(g), [w, h] = g.size; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) assert.equal(a[y * w + x], a[y * w + w - 1 - x], `${where} at ${x},${y}`); };
+  for (const wild of [0, 0.5, 1]) for (const seed of [2, 19, 404]) for (const curve of [0, 1]) {
+    mirror(Mapgen.generate(seed, { mode: "duel", curve, wild }), `two bases ${seed} wildness ${wild}`);
+    const l = Mapgen.generate(seed, { mode: "duel", layout: "long", curve, wild }), b = walls(l), [W, H] = l.size;
+    for (let i = 0; i < W * H; i++) assert.equal(b[i], b[W * H - 1 - i], `long ${seed} wildness ${wild} at ${i % W},${Math.floor(i / W)}`);
   }
+  // each its own, when no other base is close enough: the mirror, as exact
+  let fell = 0;
+  for (const wild of [0.5, 1]) for (let seed = 1; seed <= 80 && fell < 2; seed++) {
+    const g = Mapgen.generate(seed, { mode: "duel", layout: "balanced", wild, size: "small" });
+    if (g.plan.mirrored) { fell++; mirror(g, `balanced fallback ${seed} wildness ${wild}`); }
+  }
+  assert.ok(fell >= 1, "a fallback was found to check");
 });
 
 test("in the final tiles, after the tile layout's tidying, every inner wall is 1 tile thick and no corridor is narrower than allowed", () => {
@@ -192,5 +199,25 @@ test("each team's flag is where a ship of the narrowest gap reaches it, even whe
   for (const layout of ["two-bases", "balanced"]) for (let seed = 1; seed <= 40; seed++) {
     const g = Mapgen.generate(seed, { mode: "duel", layout, wild: 1, curve: 0.9 });
     assert.ok(g.checks.find((c) => c.id === "width").ok, `${layout} seed ${seed}`);
+  }
+});
+
+test("the same seed and settings draw the same map, in every layout and at every wildness", () => {
+  for (const layout of LAYOUTS) for (const wild of [0, 0.5, 1]) for (const seed of [3, 51, 77]) {
+    const o = { mode: "duel", layout, wild, curve: 0.5, size: "medium" }, a = Mapgen.generate(seed, o), b = Mapgen.generate(seed, o);
+    assert.deepEqual(walls(a), walls(b), `${layout} wildness ${wild} seed ${seed}`);
+    assert.deepEqual(a.labels, b.labels);
+    assert.equal(a.plan.mirrored, b.plan.mirrored);
+  }
+});
+
+test("each its own stays quick: the slowest seeds known draw a huge wild map in well under the time it once took", () => {
+  // these took 2.6 to 15 s each when every one of 60 tries was a full base and the reach check was
+  // quadratic; now a few hundred ms. The bound is loose for slow CI machines
+  for (const seed of [51, 57, 75, 77, 2, 63]) for (const size of ["medium", "huge"]) {
+    const t = performance.now();
+    Mapgen.generate(seed, { mode: "duel", layout: "balanced", wild: 1, curve: 0.5, size });
+    const ms = performance.now() - t;
+    assert.ok(ms < 2500, `seed ${seed} ${size}: ${ms.toFixed(0)} ms`);
   }
 });

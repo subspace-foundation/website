@@ -15,7 +15,7 @@ import { rng } from "./grid.js";
 
 export const LAYOUTS = { "two-bases": "Two bases, mirrored", balanced: "Two bases, each its own", long: "Long base" };
 /** How far apart (a share of the first's length) the two main paths of "each its own" may be. */
-export const BALANCE = 0.03;
+export const BALANCE = 0.03, TRIES = 12;
 /** Cells across a base at each map size; Long base is about twice as long and as high. */
 const CELLS = { small: 6, medium: 9, large: 11, huge: 12 };
 const M = 4; // rock between the map's edge and anything open
@@ -80,17 +80,18 @@ function twoBases(seed, { nx, ny, width, curve, loops, wild, shape, balanced }) 
   let R = L, mirrored = false;
   if (balanced) {
     // another base for the right team: the same outline, size and column and row widths, its entrance
-    // in the same cell, its main path as long within BALANCE; the closest of 60 tries, or the mirror if
-    // none is close enough
+    // in the same cell, its main path as long within BALANCE: the first of TRIES tries that is, or the
+    // mirror if none is. The budget is in tries, not time, so a seed draws the same map on any machine;
+    // 9 in 10 find one in the first three, and TRIES keeps Randomize short when none does
     let best = null;
-    for (let k = 1; k <= 60; k++) {
+    for (let k = 1; k <= TRIES; k++) {
       let c;
       try { c = makeBase((seed * 2654435761 + k * 40503) >>> 0, { ...opt, start: eL.cell, cw: L.cw, rh: L.rh }); } catch { continue; }
       const e = c.entrances[0];
       if (c.H !== L.H || e.y !== eL.y || e.h !== eL.h || c.a.every((v, i) => v === L.a[i])) continue; // the same layout is no other
       const d = Math.abs(c.paths[0].tiles - L.paths[0].tiles) / L.paths[0].tiles;
       if (!best || d < best.d) best = { c, d };
-      if (d < BALANCE / 3) break;
+      if (d <= BALANCE) break;
     }
     if (best && best.d <= BALANCE) R = best.c; else mirrored = true;
   }

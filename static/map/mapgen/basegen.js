@@ -473,10 +473,17 @@ function stranded(a, W, H, m, entrances) {
   const fits = (x, y) => x >= 0 && y >= 0 && x < PW && y < PH && P[(y + m) * (W + 1) + x + m] - P[y * (W + 1) + x + m] - P[(y + m) * (W + 1) + x] + P[y * (W + 1) + x] === 0;
   const seen = new Uint8Array(Math.max(0, PW * PH)), q = [];
   for (const e of entrances) for (let y = e.y - m + 1; y <= e.y + e.h - 1; y++) for (let x = e.x - m + 1; x <= e.x + e.w - 1; x++) if (fits(x, y) && !seen[y * PW + x]) { seen[y * PW + x] = 1; q.push(y * PW + x); }
-  while (q.length) { const i = q.pop(), x = i % PW, y = (i / PW) | 0; for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) { const X = x + dx, Y = y + dy; if (fits(X, Y) && !seen[Y * PW + X]) { seen[Y * PW + X] = 1; q.push(Y * PW + X); } } }
-  const cov = new Uint8Array(W * H);
-  for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) if (seen[y * PW + x]) for (let yy = y; yy < y + m; yy++) cov.fill(1, yy * W + x, yy * W + x + m);
-  let n = 0; for (let i = 0; i < W * H; i++) if (a[i] === OPEN && !cov[i]) n++;
+  const step = (X, Y) => { if (fits(X, Y) && !seen[Y * PW + X]) { seen[Y * PW + X] = 1; q.push(Y * PW + X); } };
+  while (q.length) { const i = q.pop(), x = i % PW, y = (i / PW) | 0; step(x + 1, y); step(x, y + 1); step(x - 1, y); step(x, y - 1); }
+  // a tile is covered when a reached place lies within m - 1 above and left of it: a sum over seen
+  const S = new Int32Array((PW + 1) * (PH + 1));
+  for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) S[(y + 1) * (PW + 1) + x + 1] = seen[y * PW + x] + S[y * (PW + 1) + x + 1] + S[(y + 1) * (PW + 1) + x] - S[y * (PW + 1) + x];
+  const sum = (x0, y0, x1, y1) => S[y1 * (PW + 1) + x1] - S[y0 * (PW + 1) + x1] - S[y1 * (PW + 1) + x0] + S[y0 * (PW + 1) + x0];
+  let n = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (a[y * W + x] === OPEN) {
+    const x0 = Math.max(0, x - m + 1), y0 = Math.max(0, y - m + 1), x1 = Math.min(PW, x + 1), y1 = Math.min(PH, y + 1);
+    if (x1 <= x0 || y1 <= y0 || !sum(x0, y0, x1, y1)) n++;
+  }
   return n;
 }
 
