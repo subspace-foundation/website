@@ -801,3 +801,27 @@ test("a layout with a still shows it", async () => {
   assert.deepEqual(imgs.map((i) => i.src), ["/static/shots/layouts/example.round-mode/classic.jpg", "/static/shots/layouts/example.round-mode/big-score.jpg"]);
   assert.ok(imgs.every((i) => i.alt === ""), "the name says what it is");
 });
+
+test("the Game mode tab says Find more on Bundles and lists what the zone lets owners add, each with Add", async () => {
+  const fetch = fakeSite();
+  const { part } = await openFeatures(fetch);
+  const more = part.all().find((e) => e.tagName === "A" && e._text === "Bundles");
+  assert.ok(more, "a link to Bundles");
+  assert.equal(more.href, "/bundles/");
+  assert.match(words(part), /Find more on Bundles\./);
+  const offer = part.all().find((e) => e.getAttribute("aria-label") === "Bundles you can add to duel-pit");
+  assert.ok(offer, "the owner-addable bundles are listed");
+  assert.deepEqual(offer.children.map((li) => li.children[0].children[0]._text), ["Flag run"],
+    "listed, for owners, and not in the arena yet");
+  await byLabel(part, "Add Flag run").click();
+  await settle();
+  assert.match(words(part), /You picked Flag run\./, "Add starts the wizard on that bundle");
+  assert.equal(sent(fetch, "install_arena_feature").length, 0, "nothing is installed until the wizard's own Add");
+});
+
+test("a co-moderator gets no Add list; a zone listing none still points to Bundles", async () => {
+  const { part } = await openFeatures(fakeSite(), "Edit race");
+  assert.equal(part.all().find((e) => e.getAttribute("aria-label") === "Bundles you can add to race"), undefined);
+  const { part: none } = await openFeatures(fakeSite({ more: { owner_may: "none", owner_list: [] } }));
+  assert.match(words(none), /lists no bundles for owners, so none can be added from here\.Find more on Bundles\./);
+});

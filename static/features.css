@@ -17,6 +17,8 @@
 .frow .c { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .frow .c .k { display: none; }
 .frow > .thumb { display: block; }
+.frow > .add-zone-inline { grid-column: 2 / -1; margin: 8px 0 0; }
+.frow:has(.add-zone-panel:not([hidden])) { background: var(--raised); }
 img.thumb { object-fit: cover; }
 .uses { max-width: 68ch; display: grid; gap: 10px; font-size: 17px; line-height: 1.5; color: #d5dbe5; }
 .uses li { padding-left: 18px; position: relative; }
@@ -28,7 +30,7 @@ img.thumb { object-fit: cover; }
   .fhead { display: none; }
   .frow { grid-template-columns: 64px minmax(0, 1fr); gap: 6px 14px; align-items: start; }
   .frow > .thumb { width: 64px; height: 36px; margin-top: 2px; grid-row: 1 / span 2; }
-  .frow .prow-main, .frow .c { grid-column: 2; }
+  .frow .prow-main, .frow .c, .frow > .add-zone-inline { grid-column: 2; }
   .frow h3 .pid { display: none; }
   .frow .c .k { display: inline; color: var(--faint); }
 }

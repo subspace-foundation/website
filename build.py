@@ -1292,6 +1292,7 @@ def feature_row(f: Feature, packs: dict[str, Pack] | None = None) -> str:
     <p class="meta"><span class="kinds">{esc(feature_kind(f))}</span> · {esc(", ".join(f.authors) or "unknown")} · {esc(f.license)}</p>
   </div>
   <span class="c"><span class="k">Players get </span>{esc(gets)}</span>
+  {add_box(f, inline=True) if f.signature else ""}
 </div></div>"""
 
 
@@ -1310,9 +1311,13 @@ def features_body(features: list[Feature], packs: list[Pack] | None = None) -> s
 by a key it trusts. A machine-readable list is at <a class="link" href="/features/features.json">features.json</a>.</p>"""
 
 
-def add_box(f: Feature, intro: str = "") -> str:
+def add_box(f: Feature, intro: str = "", inline: bool = False) -> str:
     """The Add to my zone box: static/add-to-zone.js puts the button in it. The page holds only the
-    feature's id and name, never anything about a person. Without the script it says where else to go."""
+    bundle's id and name, never anything about a person. Without the script it says where else to go.
+    `inline`: the small one under a row of the Bundles list (website#328), whose page link stays."""
+    if inline:
+        return (f'<div class="add-zone add-zone-inline" data-add-feature="{esc(f.feature_id)}" '
+                f'data-name="{esc(f.name)}"></div>')
     lead = f'<p class="add-zone-intro">{intro}</p>' if intro else ""
     return (f'<div class="add-zone" data-add-feature="{esc(f.feature_id)}" data-name="{esc(f.name)}">{lead}'
             '<p class="add-zone-nojs hint">To add it to a zone you run, open the zone on '
@@ -1685,7 +1690,7 @@ def layouts_section(f: "Feature") -> str:
         k.lower() == "layout" for k in (f.owner.get("settings") or {})) else "A zone's staff pick one for each arena.")
     return (f'<section class="pack-sec lay" aria-labelledby="layouts"><div class="sec-head"><h2 class="h2" id="layouts">'
             f'HUD layouts</h2><span class="aside">{esc(owners)}</span></div><div class="lay-grid">{"".join(cards)}</div>'
-            f'<p class="lay-note">Recorded in game. Each is drawn by the feature\'s own pack; picking one changes only which.</p></section>')
+            f'<p class="lay-note">Recorded in game. Each is drawn by the bundle\'s own pack; picking one changes only which.</p></section>')
 
 
 # Pictures recorded in game, in static/shots/: <name>.jpg (16:9, the pack page) and, unless the lists

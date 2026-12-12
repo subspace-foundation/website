@@ -309,9 +309,20 @@ class Features(Fixture):
             for word in ("/api/", "zone_id", "binding", "data-zone="):
                 self.assertNotIn(word, p, rel)
 
+    def test_each_signed_row_of_the_list_has_a_small_add_to_my_zone(self):
+        # website#328: the list's rows carry the same box as the bundle page, marked inline.
+        self.run_build()
+        listing = self.page("bundles/index.html")
+        row = re.search(r'<div class="pitem">.*?</div></div>', listing, re.S).group(0)
+        self.assertIn('<div class="add-zone add-zone-inline" data-add-feature="example.tag-run" data-name="Tag run"></div>', row)
+        self.assertEqual(listing.count("data-add-feature="), 1)
+        self.assertIn("Add one to an arena you own with Add to my zone, or from the arena's Game mode tab on "
+                      '<a class="link" href="/my-arenas/">My arenas</a>.', listing)
+
     def test_an_unsigned_feature_and_a_pack_no_signed_feature_carries_have_no_add(self):
         (self.sigs / "example.tag-run-0.3.0.feature.sig").unlink()
         self.run_build(unsigned=True)
+        self.assertNotIn("data-add-feature", self.page("bundles/index.html"), "an unsigned row has no Add")
         self.assertNotIn("data-add-feature", self.page("bundles/example.tag-run/index.html"))
         pack = self.page("packs/test.hello/index.html")
         self.assertNotIn("data-add-feature", pack)
