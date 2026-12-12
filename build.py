@@ -411,7 +411,7 @@ CLASSIC_GRAPHICS = ("bullets", "bombs", "mines", "shrapnel", "repel", "rocket", 
 
 def collect_classic_graphics(sources: list[dict], local: Path | None, cache: Path) -> dict[str, bytes]:
     """The game's own graphics for My Armory's Default cards (ASSET_POLICY.md: classic art on the site,
-    never in public repositories), from the folder of the first source's `classic_tiles`, as file name
+    not in this repository), from the folder of the first source's `classic_tiles`, as file name
     -> bytes: each sheet as <name>.png or <name>.bmp by what it holds, plus index.json mapping each
     name to its file. Not this project's work: copied into the build, never committed here. A sheet
     that is missing or neither PNG nor BMP is left out, and the Armory shows the base set's or none."""
