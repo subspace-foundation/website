@@ -1,4 +1,4 @@
-The official feature bundles' own files and their signatures.
+The official bundles' own files and their signatures.
 
 - `<folder>/` (for example `escort/`): a bundle's `feature.toml`, `README.md` and `CHANGELOG.md`,
   for a `sources.toml` entry whose module and pack come from their own repositories. The build
@@ -35,8 +35,8 @@ none. The text is the same on every build, so the bundle is too.
 - With `<pack id>-<version>.feature.sig` here, checked against `[feature_catalogue] keys`, it is
   published like a `[[features]]` entry, and its pack page gets **Add to my zone**. Nothing in
   `sources.toml` changes.
-- A pack whose manifest cannot make a valid feature (a name over 64 characters, no license), or
-  whose id a listed feature already has without carrying it, stops the build and says why.
+- A pack whose manifest cannot make a valid bundle (a name over 64 characters, no license), or
+  whose id a listed bundle already has without carrying it, stops the build and says why.
 
 `sign-features` signs them with the rest: it signs every bundle of an `--unsigned` build that has
 no `.sig` here. A new version of a pack is a new bundle to sign.

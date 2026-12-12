@@ -9,7 +9,7 @@
    groups, so what a person may see is the zone's decision, not this page's.
    Text that comes from a zone (names, settings, file names) is only ever set as textContent. */
 
-import { api, messageFor, forgetPilot, dateWords, PATHS } from "./account.js";
+import { api, messageFor, forgetPilot, dateWords, PATHS, bundleTerms } from "./account.js";
 import { showFeatures } from "./zone-features.js";
 import { showArenas } from "./zone-arenas.js";
 
@@ -147,7 +147,9 @@ export function codeSteps(kind, code) {
   ];
 }
 
-/** The sentence for a failed zone request. The zone's own words are used when it gave a reason. */
+/** The sentence for a failed zone request. The zone's own words are used when it gave a reason,
+    put in the site's words (bundleTerms); the zone codes that only bundles have get the site's own
+    sentences, as do busy and the per-arena bundle limits. */
 export function zoneMessage(r) {
   const code = r && r.error ? r.error.code : "";
   switch (code) {
@@ -163,14 +165,22 @@ export function zoneMessage(r) {
       return "The zone did not answer in time. Try again in a moment.";
     case "zone_error": {
       const z = r.data && r.data.error ? r.data.error.zone_code : "";
+      const d = r.data && r.data.error && r.data.error.detail && typeof r.data.error.detail === "object" ? r.data.error.detail : {};
+      if (z === "limit_reached" && d.limit === "features") return "The arena has as many bundles as the zone allows. Remove one first.";
+      if (z === "limit_reached" && d.limit === "arenas") return "This bundle runs in as many arenas as the zone allows.";
       const fallback = {
         forbidden: "The zone does not let your player see this. Its staff list decides who may.",
         scope_denied: "The zone does not allow this through the link.",
         not_found: "The zone has no such arena.",
         unknown_binding: "The zone no longer knows your binding. Get a bind code above and bind again.",
         too_large: "That is too large for the zone to send.",
+        busy: "The zone is still finishing another change. Try again in a moment.",
+        already_installed: "The zone has this bundle installed already.",
+        not_installed: "The zone does not have this bundle installed.",
+        in_use: "Another bundle the zone runs needs this one, so it can't be removed.",
+        wrong_version: "The zone runs another version of this bundle. Its staff update it; try again once they have.",
       }[z];
-      return fallback || (r.error.message ? `The zone said: ${r.error.message}` : "The zone refused the request.");
+      return fallback || (r.error.message ? `The zone said: ${bundleTerms(r.error.message)}` : "The zone refused the request.");
     }
     default:
       return messageFor(r);

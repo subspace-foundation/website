@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { page, router, tick, openArenaPage } from "./dom.mjs";
+import { bundleTerms } from "../../static/account.js";
 import {
   parseRoute, routeHash, sizeWords, codeSteps, zoneMessage, groupSettings, fromBase64, statusLine, mount,
   ZONES_PATH, findZoneByName, oldRoute,
@@ -69,6 +70,35 @@ test("zone errors in the site's words, and the zone's own reason when it gave on
   const odd = r("zone_error", { error: { code: "zone_error", zone_code: "internal" } }, "disk full");
   assert.equal(zoneMessage(odd), "The zone said: disk full");
   assert.match(zoneMessage({ ok: false, error: { code: "network", message: "" } }), /did not answer/);
+});
+
+test("the zone's bundle codes in the site's own words, and its other messages say bundle (website#330)", () => {
+  const z = (zone_code, message, detail) => ({ ok: false, error: { code: "zone_error", message },
+    data: { error: { code: "zone_error", zone_code, ...(detail ? { detail } : {}) } } });
+  // oss-server's own messages for these say feature; the site says its own sentence instead.
+  for (const [code, msg, want] of [
+    ["already_installed", "example.flag-run is already installed; use update_feature.", "The zone has this bundle installed already."],
+    ["not_installed", "example.flag-run is not installed.", "The zone does not have this bundle installed."],
+    ["in_use", "Other installed features require example.flag-run.", "Another bundle the zone runs needs this one, so it can't be removed."],
+    ["wrong_version", "The feature was removed while the op ran; try again.", "The zone runs another version of this bundle. Its staff update it; try again once they have."],
+    ["busy", "Another feature op is still applying.", "The zone is still finishing another change. Try again in a moment."],
+  ]) assert.equal(zoneMessage(z(code, msg)), want, code);
+  assert.equal(zoneMessage(z("limit_reached", "The arena has as many owner features as it may.", { limit: "features" })),
+    "The arena has as many bundles as the zone allows. Remove one first.");
+  assert.equal(zoneMessage(z("limit_reached", "The feature runs in as many arenas as it may.", { limit: "arenas" })),
+    "This bundle runs in as many arenas as the zone allows.");
+  // Any other message is the zone's, in bundle terms; commands, config sections and op names stay.
+  assert.equal(zoneMessage(z("bad_request", 'id "x" is not a feature id.')), 'The zone said: id "x" is not a bundle id.');
+  assert.equal(zoneMessage(z("blocked", "An earlier op was not rolled back in full; its operator must resolve it (?features unblock).")),
+    "The zone said: An earlier op was not rolled back in full; its operator must resolve it (?features unblock).");
+  assert.equal(zoneMessage(z("limit_reached", "Too many bots.", { limit: "bots" })), "The zone said: Too many bots.");
+});
+
+test("bundleTerms: feature becomes bundle, as a word only", () => {
+  assert.equal(bundleTerms("Features are bundles; a feature is one."), "Bundles are bundles; a bundle is one.");
+  for (const keep of ["?features unblock", "[Features] Keys", "install_feature", "features.json", "feature-bundle 0.5.0", "featured"]) {
+    assert.equal(bundleTerms(keep), keep, keep);
+  }
 });
 
 test("settings are grouped by section in the zone's order", () => {

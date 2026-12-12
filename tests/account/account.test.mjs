@@ -88,6 +88,11 @@ test("messages: the site's voice, and the service's own words for rule breaks", 
   assert.equal(m("invalid_name", "A pilot name is 3 to 19 characters."), "A pilot name is 3 to 19 characters.");
   assert.equal(m("name_taken", "That pilot name is taken."), "That pilot name is taken.");
   assert.match(m("whatever"), /did not work/);
+  // website#330: the site service's bundle codes in the site's words, whatever the service sent.
+  assert.equal(m("catalogue_off", "This site has no feature catalogue."), "This site has no bundle catalogue yet.");
+  assert.equal(m("not_official", "That feature and version are not in the Foundation's catalogue."),
+    "That bundle and version are not in the Foundation's catalogue, so the site does not send it.");
+  assert.equal(m("bad_request", "A feature is named by id and version."), "A bundle is named by id and version.");
   for (const code of ["network", "rate_limited", "wrong_credentials", "email_not_verified", "invalid_token",
     "not_signed_in", "bad_origin", "internal", "whatever"]) {
     assert.doesNotMatch(m(code), /!/, code); // no exclamation marks

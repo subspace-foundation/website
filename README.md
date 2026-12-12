@@ -72,7 +72,7 @@ reads it with `arena_content` and shows the editors the zone allows (zone_info's
 - **Level files:** the arena's own `.lvz` files, with the zone's count and size limits; add or
   remove (`add_arena_file`, `remove_arena_file`).
 - **Graphics:** one looks-only pack of art and sounds, no scripts (`set_arena_pack`).
-- **Features:** the game modes and other features the zone's operator lists for owners
+- **Bundles:** the game modes and other bundles the zone's operator lists for owners
   (`static/zone-owner-features.js`). Adding one goes through the game mode wizard
   (`static/mode-wizard.js`). It asks "First time adding a game mode?": **Yes** walks through it one
   step at a time, **No** puts every step on one page, and **I know what I'm doing** is the full form.
@@ -187,9 +187,9 @@ shown as text, never as markup. Trying it locally needs the site service with `S
 and `/link/*` proxied beside `/api/*`. Tests: `node --test 'tests/zones/*.test.mjs'` and
 `tests/test_zones_page.py`.
 
-A zone's Features tab (`#zone=<id>&tab=features`, code in `static/zone-features.js`) lists what the
+A zone's Bundles tab (`#zone=<id>&tab=features`, code in `static/zone-features.js`) lists what the
 zone has installed and how it runs in each arena, then the Foundation's catalogue as the zone sees
-it (the site service's `/api/me/zones/<id>/catalogue`), with why a feature cannot run rather than
+it (the site service's `/api/me/zones/<id>/catalogue`), with why a bundle cannot run rather than
 hiding it. Adding one goes in four steps: what it does and may do, a settings form made from the
 module's `[[setting]]` tables (which `features.json` carries as `settings`; values are checked as
 they are typed, and map settings can be drawn on an arena's map, regions read by
@@ -197,12 +197,12 @@ they are typed, and map settings can be drawn on an arena's map, regions read by
 Install runs the zone's `check_feature` first, then `install_feature` with its progress as
 server-sent events. A failure shows the stage, the zone's words, and what was changed.
 
-Each installed feature can be configured, updated and removed there (`configure_feature`,
+Each installed bundle can be configured, updated and removed there (`configure_feature`,
 `update_feature`, `remove_feature`). Configure fills the same form with what the zone has now, asks
 the zone for a preview of what would change and which arenas reload, then applies it. Update shows the
 changelog entries since the installed version, what the bundle's `[migrate]` does to the zone's
 settings (`features.json` carries both), and the zone's progress; the old version is shown running
-until the new one has started. Remove says what stops and what is kept, needs the feature's id typed,
+until the new one has started. Remove says what stops and what is kept, needs the bundle's id typed,
 and deletes its saved data only with a second, separate yes.
 Older versions listed in `sources.toml` give their settings to `features.json` (`versions`), so
 Configure uses the installed version's own settings and Update marks what is new, changed, renamed
@@ -266,11 +266,12 @@ The download is the exact zip, named `<pack_id>-<version>.zip` as the pack forma
 that fails a check stops the build, so the site never offers a pack a client would refuse.
 `/packs/packs.json` has the same list for tools.
 
-## How the Features list is made
+## How the Bundles list is made
 
-A feature is a server module and the pack that shows it, shipped as one bundle
-(`<id>-<version>.feature.zip`, the feature bundle format in subspace-extensions). Each `[[features]]`
-entry in `sources.toml` pins a repository to a commit and names either a feature folder (`folder`,
+A bundle is a server module and the pack that shows it, shipped as one file
+(`<id>-<version>.feature.zip`, the feature bundle format in subspace-extensions, whose own term is
+"feature"). Each `[[features]]`
+entry in `sources.toml` pins a repository to a commit and names either a bundle folder (`folder`,
 with `pack` for the pack's folder or zip) or a prebuilt bundle (`bundle`). The build makes each
 bundle with `oss-pack feature build` from a copy of the folder (build fills in the pack's hash),
 then runs `oss-pack feature check` on it with its signature and every key in
@@ -282,11 +283,11 @@ the build. Bundles are byte-for-byte repeatable, so the maintainer builds with `
 the bundle in `dist/features/files/` with `oss-pack feature sign`, and commits the `.sig` (see
 `features/README.md`).
 
-Each bundle gets `/features/<id>/`: what it is, what players download (pack size, cosmetic or
+Each bundle gets `/bundles/<id>/`: what it is, what players download (pack size, cosmetic or
 not), what it may do in plain words from `[uses]`, what it needs, the checks and the download.
 `/features/features.json` has the same list for tools and the site service, with each bundle's URL
 under `[feature_catalogue] origin`. Each entry also carries the bundle's `[owner]` (`owner`: which
-settings an arena's owner and co-moderators may set, within what limits; `null` for a feature only
+settings an arena's owner and co-moderators may set, within what limits; `null` for a bundle only
 staff install) and its `[pack_settings]` (`pack_settings`: each pack choice with the pack's layouts as
 its choices, the default first), for the owner editors on My zones.
 
@@ -318,7 +319,7 @@ the art the site carries that is not the project's**: [NOTICE.md](NOTICE.md) lis
   (`static/hero/`, `static/shots/`) belong to their rights holders. Their rights are unverified;
   nothing here licenses them.
 - The fonts in `static/fonts/` are under the SIL Open Font License (texts beside them). Packs and
-  feature bundles listed on the site keep their own licences, shown with each.
+  bundles listed on the site keep their own licences, shown with each.
 - The built-in tile themes in `static/tiles/themes/` are generated by this project and are CC0.
 
 [ASSET_POLICY.md](ASSET_POLICY.md) says how assets are recorded and how to ask for credit, a

@@ -814,7 +814,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     });
   }
 
-  /** "Find more on Bundles": every bundle, each with Add to my zone (website#328). */
+  /** "Find more on Bundles": a link to the Bundles list, where any bundle can be added (website#328). */
   function findMore() {
     const p = el("p", "hint of-more");
     const a = el("a", "link", "Bundles");

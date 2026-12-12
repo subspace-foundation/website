@@ -18,6 +18,7 @@
 import { MAP_TILES } from "./lvl-view.js";
 import { directoryPath, joinHref } from "./arena-directory.js";
 import { routeHash } from "./zones.js";
+import { bundleTerms } from "./account.js";
 import { MAP_BOUND, mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, isRectText, parseRect } from "./map-place.js";
 
 // The placing of map-bound settings lives in map-place.js, shared with the owner's form.
@@ -987,13 +988,13 @@ export async function showFeatures(z, body, ctx) {
       why.append(el("p", "fx-ok", e.installed === e.version ? "Installed" : `Version ${e.installed} is installed`));
       canAdd = false;
     } else if (e.runnable === false) {
-      why.append(el("p", "fx-no", e.reason || "It cannot run in this zone."));
+      why.append(el("p", "fx-no", e.reason ? bundleTerms(e.reason) : "It cannot run in this zone."));
       const reasons = el("ul", "fx-reasons");
       for (const u of Array.isArray(e.unmet) ? e.unmet : []) reasons.append(el("li", "", unmetWords(u)));
       if (reasons.children.length) why.append(reasons);
       canAdd = false;
     } else if (e.runnable === null || e.runnable === undefined) {
-      why.append(el("p", "fx-maybe", e.reason || "The zone does not say what it can run. It checks when you add it."));
+      why.append(el("p", "fx-maybe", e.reason ? bundleTerms(e.reason) : "The zone does not say what it can run. It checks when you add it."));
     } else {
       why.append(el("p", "fx-ok", "Can run here"));
     }
