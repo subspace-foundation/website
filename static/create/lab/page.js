@@ -14,8 +14,8 @@ import { look } from "./looks.js";
 import { startFly, shots, FLY_KEYS } from "./fly.js";
 import { rebasedFrom } from "../ships.js";
 import { buildPack } from "../core.js";
-import { armory } from "../../armory-api.js";
-import { api, messageFor } from "../../account.js";
+import { armory, armoryMessage } from "../../armory-api.js";
+import { api } from "../../account.js";
 
 /** A pack id from the pack's name: ships.<words>, as the pack format allows (at most 64). */
 export function packIdFor(name) {
@@ -92,6 +92,19 @@ export function rollFrame(frame, degrees) {
       out[o + 3] = data[s + 3];
     }
   return { width, height, data: out };
+}
+
+/** The Armory button's label in a lab mode. */
+export const addLabel = (mode) => (mode === "set" ? "Add all eight to armory" : "Add to armory");
+
+/** What the lab says once `n` sheets are in the Armory. */
+export const addedWords = (n) => (n === 1 ? "Added to your armory." : `Added all ${n} to your armory.`);
+
+/** What the lab says when the Armory refused a sheet: the Armory page's words, and where the site takes
+    no files, that the PNG can still be downloaded. */
+export function notAdded(r) {
+  const words = armoryMessage({ ...r, file: true });
+  return r?.error?.code === "not_found" ? `${words} Download the PNG instead.` : words;
 }
 
 /** Keeps a sheet in the account's Armory as a graphic for game ship `slot` (0-7). */
@@ -493,7 +506,7 @@ function start() {
     $("ship-view").hidden = $("pack-fields").hidden = $("ship-visual-box").hidden = gfx;
     $("gfx-where-box").hidden = !gfx;
     $("for-ship-field").hidden = $("sheet-id-field").hidden = mode !== "ship";
-    $("keep").textContent = mode === "set" ? "Keep all eight in my Armory" : "Keep in my Armory";
+    $("keep").textContent = addLabel(mode);
     $("download-png").textContent = gfx ? "Download PNG" : "Sheet PNG";
     $("download-png").className = gfx ? "button" : "";
     $("credit-head").textContent = gfx ? "Credit" : "In the pack's description";
@@ -612,7 +625,7 @@ function start() {
     save(await pngBytes(shown.sheet), `${SHIP_NAMES[shown.slot].toLowerCase()}-${shown.seed}.png`, "image/png");
   });
 
-  // Keep in the Armory, for a signed-in account.
+  // Add to the Armory, for a signed-in account.
   const client = armory();
   api("/api/me").then((r) => {
     const names = r.ok && Array.isArray(r.data?.names) ? r.data.names.map((n) => n?.name).filter((n) => typeof n === "string" && n) : [];
@@ -627,15 +640,15 @@ function start() {
       const g = state.gfx;
       if (!g.picture) return say(`Make a ${lower(KINDS[g.kind].label)} sheet first.`, true);
       const r = await keepGraphic(client, { png: await pngBytes(g.picture), name: `Ship Lab ${KINDS[g.kind].label} ${g.seed}`.slice(0, 48), madeBy, kind: g.kind });
-      return r.ok ? say("Kept in your Armory.") : say(r.error.message || messageFor(r), true);
+      return r.ok ? say(addedWords(1)) : say(notAdded(r), true);
     }
     const todo = state.mode === "set" ? state.sheets : [shown];
     for (const x of todo) {
       const name = `${$("pack-name").value.trim() || "Ship Lab"} ${SHIP_NAMES[x.slot]}`.slice(0, 48);
       const r = await keep(client, { png: await pngBytes(x.sheet), name, madeBy, slot: x.slot });
-      if (!r.ok) return say(r.error.message || messageFor(r), true);
+      if (!r.ok) return say(notAdded(r), true);
     }
-    say(todo.length === 1 ? "Kept in your Armory." : `Kept all ${todo.length} in your Armory.`);
+    say(addedWords(todo.length));
   });
 
   forgetSheet();

@@ -162,6 +162,8 @@ export function armoryMessage(r) {
     case "wrong_kind": case "which_sheet": case "invalid_file":
       return r.error.message ? `The service refused the file: ${r.error.message}` : "The service refused the file.";
     case "limit_reached": return "The site is out of room for files just now. Try again later.";
+    // a file upload where the site has no uploads host set up (site-service: "This site does not take uploads.")
+    case "not_found": return r.file ? "This site isn't taking files yet, so nothing was added." : messageFor(r);
     case "too_large": return r.file ? "That file is too large to keep." : "That game mode is too large to keep: 16 KB at most.";
     case "no_such_item": return `That ${r.file ? "file" : "game mode"} is no longer in your Armory. Reload the page to see what is.`;
     case "invalid_item": return r.error.message ? `The service refused the game mode: ${r.error.message}` : "The service refused the game mode.";
