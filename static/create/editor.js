@@ -483,6 +483,20 @@ export class Editor {
     return { rules, elements };
   }
 
+  /** The rules (by number from 1) whose sound actions play a pack sound. */
+  soundUses(path) {
+    const rules = [];
+    this.rules.forEach((r, i) => { if ((r.actions || []).some((a) => a.act === "sound" && a.asset === path)) rules.push(i + 1); });
+    return rules;
+  }
+
+  /** Why a sound can't leave the pack (a rule plays it), or null when it can. Changes nothing. */
+  soundRemoveProblem(path) {
+    const rules = this.soundUses(path);
+    if (!rules.length) return null;
+    return `${path.replace(/^sounds\//, "")} is played by rule${rules.length > 1 ? "s" : ""} ${rules.join(", ")}: change ${rules.length > 1 ? "them" : "it"} first.`;
+  }
+
   /** Removes a counter, unless a rule uses it: then returns which, and changes nothing. */
   removeCounter(id) {
     const { rules, elements } = this.counterUses(id);

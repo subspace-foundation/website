@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readWave, waveChannels, describeWave, wavBytes, soundPath, isSound, TONES, TONE_RATE } from "../../static/create/sounds.js";
+import { readWave, waveChannels, describeWave, wavBytes, soundPath, isSound, TONES, TONE_RATE, checkSounds, toneSound } from "../../static/create/sounds.js";
 
 // A WAV with the fields given; `extra` chunks go before "data".
 function wav({ tag = 1, channels = 1, rate = 8000, bits = 8, data = new Uint8Array(100).fill(128), extra = [], fmtLen = 16, ext } = {}) {
@@ -111,4 +111,26 @@ test("sound paths", () => {
   assert.equal(soundPath("!!!"), "sounds/file.wav");
   assert.ok(isSound("sounds/a.wav") && isSound("sounds/a.wa2"));
   assert.ok(!isSound("assets/a.wav") && !isSound("sounds/a.txt"));
+});
+
+test("checkSounds: the designer adds sounds with v1's checks and messages", () => {
+  const r = checkSounds([{ name: "Double Kill.WAV", data: wav() }, { name: "voice.wa2", data: wav({ channels: 2, bits: 16 }) },
+    { name: "notes.txt", data: new Uint8Array([1, 2, 3]) }]);
+  assert.deepEqual(r.added.map((a) => a.path), [soundPath("Double Kill.WAV"), "sounds/voice.wa2"]);
+  assert.ok(r.added.every((a) => isSound(a.path)));
+  assert.equal(r.ok, false);
+  assert.match(r.message, /^Added sounds\/.+\.wav, sounds\/voice\.wa2\. Not added: notes\.txt: /);
+  assert.equal(r.message.split("notes.txt: ")[1], readWave(new Uint8Array([1, 2, 3])).message);
+  const one = checkSounds([{ name: "a.wav", data: wav() }]);
+  assert.deepEqual([one.ok, one.message], [true, "Added sounds/a.wav."]);
+});
+
+test("toneSound: a tone as a named pack sound", () => {
+  for (const kind of Object.keys(TONES)) {
+    const t = toneSound(kind);
+    assert.equal(t.path, `sounds/${kind}.wav`);
+    assert.equal(readWave(t.data).ok, true);
+    assert.equal(readWave(t.data).sampleRate, TONE_RATE);
+  }
+  assert.equal(toneSound("chime", "  Kill Ding ").path, soundPath("Kill Ding"));
 });

@@ -389,3 +389,22 @@ test("rules: changing the moment is one undo step", () => {
   ed.undo();
   assert.deepEqual(ed.rules[0], { id: "r1", when: "streak", cond: { streak_at_least: 2 }, actions: [] });
 });
+
+test("sounds: rules that play one are named, and its removal is refused while they do", () => {
+  const ed = new Editor(whenDesign());
+  ed.addRule({ id: "r1", when: "kill.mine", actions: [{ act: "sound", asset: "sounds/double.wav" }] });
+  ed.addRule({ id: "r2", when: "death", actions: [{ act: "show", target: "banner" }] });
+  ed.addRule({ id: "r3", when: "goal", actions: [{ act: "sound", asset: "sounds/double.wav" }, { act: "sound", asset: "sounds/goal.wav" }] });
+  assert.deepEqual(ed.soundUses("sounds/double.wav"), [1, 3]);
+  assert.deepEqual(ed.soundUses("sounds/goal.wav"), [3]);
+  assert.deepEqual(ed.soundUses("sounds/none.wav"), []);
+  assert.equal(ed.soundRemoveProblem("sounds/double.wav"), "double.wav is played by rules 1, 3: change them first.");
+  assert.equal(ed.soundRemoveProblem("sounds/goal.wav"), "goal.wav is played by rule 3: change it first.");
+  assert.equal(ed.soundRemoveProblem("sounds/none.wav"), null);
+  // Using one in a rule (as "Add a sound…" picks it) makes it in use; changing the rule frees it.
+  ed.setAction(1, 0, "asset", undefined);
+  ed.addAction(1, { act: "sound", asset: "sounds/none.wav" });
+  assert.deepEqual(ed.soundUses("sounds/none.wav"), [2]);
+  ed.removeRule(0);
+  assert.equal(ed.soundRemoveProblem("sounds/double.wav"), "double.wav is played by rule 2: change it first.");
+});

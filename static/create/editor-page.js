@@ -12,9 +12,10 @@ import { writeDesign, readDesign, DESIGN_PATH } from "./design.js";
 import { packBytes } from "./open.js";
 import { createLiveStage, detect, missingText, meterRows, healthText, OverrunWindow, EVENTS, SCENES } from "./stage.js";
 import { createWhenView } from "./when-page.js";
-import { isSound } from "./sounds.js";
+import { isSound, readWave, describeWave, checkSounds, toneSound, wavePlayer, TONES } from "./sounds.js";
 
 const enc = new TextEncoder();
+const playWave = wavePlayer();
 const kib = (n) => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${Math.round(n / 1024)} KiB` : `${(n / 1048576).toFixed(2)} MiB`);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ANCHOR_NAMES = {
@@ -490,12 +491,56 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
             renderAll(true);
           } }));
     }));
+    renderSounds();
     renderSize();
+  }
+
+  // Sounds: WAV and WA2 checked as the v1 creator checks them; one a rule plays can't be removed.
+  function renderSounds() {
+    const list = session.files.filter((f) => isSound(f.path));
+    $("e-sounds").replaceChildren(...list.map((f) => {
+      const w = readWave(f.data);
+      const used = ed.soundUses(f.path);
+      return el("li", {},
+        el("span", { class: "c2-row-main" }, code(f.path.slice(7)), el("br"),
+          el("span", { class: w.ok ? "muted" : "c2-msg err", textContent: `${w.ok ? describeWave(w) : w.message} · ${kib(f.data.length)}${used.length ? ` · rule${used.length > 1 ? "s" : ""} ${used.join(", ")}` : ""}` })),
+        ...(w.ok ? [el("button", { type: "button", class: "c2-lact", textContent: "Play", "aria-label": `Play ${f.path}`, onclick: () => playWave(f.data) })] : []),
+        el("button", { type: "button", class: "c2-lact", textContent: "Remove", "aria-label": `Remove ${f.path}`, onclick: () => {
+          const problem = ed.soundRemoveProblem(f.path);
+          if (problem) { assetMsg(problem, false); return; }
+          session.files = session.files.filter((x) => x.path !== f.path);
+          assetMsg(`Removed ${f.path.slice(7)}.`, true);
+          scheduleSave();
+          renderAll(true);
+        } }));
+    }));
+  }
+
+  function assetMsg(text, ok) {
+    $("e-assetmsg").textContent = text;
+    $("e-assetmsg").classList.toggle("err", !ok);
+  }
+
+  /** Puts sounds in the pack (a same-named one is replaced) and returns the paths added. */
+  function putSounds(sounds) {
+    for (const snd of sounds) {
+      session.files = session.files.filter((f) => f.path !== snd.path);
+      session.files.push(snd);
+    }
+    if (sounds.length) { scheduleSave(); renderAll(true); }
+    return sounds.map((snd) => snd.path);
+  }
+
+  async function addSounds(fileList) {
+    const r = checkSounds(await Promise.all(fileList.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }))));
+    const paths = putSounds(r.added);
+    assetMsg(r.message, r.ok);
+    return paths;
   }
 
   function renderSize() {
     const share = lastZip / PACK_LIMIT;
-    $("e-size").textContent = `The pack is ${kib(lastZip)} of 4 MiB. Images are PNG or BMP; a grid font is an image of 16 × 6 cells.`;
+    $("e-size").textContent = `The pack is ${kib(lastZip)} of 4 MiB. Images are PNG or BMP; a grid font is an image of 16 × 6 cells. Sounds are WAV or WA2.`;
     $("e-size").classList.toggle("c2-warn", share >= 0.7);
   }
 
@@ -759,6 +804,19 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   $("e-back").addEventListener("click", () => { clearTimeout(saveTimer); if (ed && saveTimer) save(); onBack(); });
   $("e-download").addEventListener("click", () => download().catch((e) => { $("e-saved").textContent = `Not downloaded: ${e.message}`; }));
   $("e-addimg").addEventListener("change", (ev) => { addImages([...ev.target.files]); ev.target.value = ""; });
+  $("e-addsnd").addEventListener("change", (ev) => { addSounds([...ev.target.files]); ev.target.value = ""; });
+  $("e-tone").replaceChildren(...Object.entries(TONES).map(([k, t]) => el("option", { value: k, textContent: t.label })));
+  const tonePlaceholder = () => { $("e-tonename").placeholder = `${$("e-tone").value}.wav`; };
+  $("e-tone").addEventListener("change", tonePlaceholder);
+  tonePlaceholder();
+  $("e-toneplay").addEventListener("click", () => playWave(toneSound($("e-tone").value).data));
+  $("e-toneadd").addEventListener("click", () => {
+    if (!session) return;
+    const snd = toneSound($("e-tone").value, $("e-tonename").value);
+    const existed = session.files.some((f) => f.path === snd.path);
+    putSounds([snd]);
+    assetMsg(`${existed ? "Replaced" : "Added"} ${snd.path}. A rule's Sound action plays it.`, true);
+  });
   document.addEventListener("keydown", (ev) => {
     if (!ed || $("editor").hidden) return;
     const t = ev.target;
@@ -777,6 +835,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   const when = createWhenView({
     $, el, ed: () => ed,
     sounds: () => (session ? session.files.map((f) => f.path).filter(isSound) : []),
+    addSounds: (files) => (session ? addSounds(files) : Promise.resolve([])),
     fire: (steps) => { if (steps) fire(steps); },
     canFire: () => mode === "live" && !!live?.started && livePack === session?.packId,
   });
