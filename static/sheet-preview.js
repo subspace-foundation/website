@@ -25,6 +25,9 @@ export const SHEETS = Object.freeze([
   ["goal", 144, 32, 16, 16], ["flag", 160, 32, 16, 16], ["warppnt", 160, 16, 16, 16], ["wall", 160, 32, 16, 16],
   ["over1", 240, 32, 16, 16], ["over2", 320, 96, 32, 32], ["over3", 240, 32, 16, 16], ["over4", 480, 192, 96, 96],
   ["over5", 320, 480, 80, 80], ["gradient", 14, 8, 14, 8],
+  // the screen and HUD sheets (site-service#66)
+  ["engyfont", 160, 24, 16, 24], ["hlthbar", 232, 28, 116, 28], ["icons", 234, 144, 26, 24],
+  ["icondoor", 132, 26, 11, 13], ["tallfont", 384, 192, 8, 12], ["colors", 128, 40, 128, 40],
 ].map(([name, width, height, fw, fh]) => Object.freeze({ name, width, height, fw, fh })));
 
 export const TILESET = Object.freeze([304, 160]);

@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
-import { SHEETS, detect, sheetsOf, framesOf, preview, mapPicture, readBmpRgba, bytesWords, sizeProblem } from "../../static/sheet-preview.js";
+import { SHEETS, detect, sheetsOf, sheetNamed, framesOf, preview, mapPicture, readBmpRgba, bytesWords, sizeProblem } from "../../static/sheet-preview.js";
 import { saveName, fileWords, nameFromFile, editorHref, RENAME_FILES, renameMessage } from "../../static/armory-files.js";
 import { mount } from "../../static/armory.js";
 import { mount as mountFoundry } from "../../static/foundry.js";
@@ -56,6 +56,8 @@ test("the stock sheets are the service's table: every name, size and frame", () 
     ["super", 160, 16, 16, 16], ["powerb", 160, 48, 16, 16], ["goal", 144, 32, 16, 16], ["flag", 160, 32, 16, 16],
     ["warppnt", 160, 16, 16, 16], ["wall", 160, 32, 16, 16], ["over1", 240, 32, 16, 16], ["over2", 320, 96, 32, 32],
     ["over3", 240, 32, 16, 16], ["over4", 480, 192, 96, 96], ["over5", 320, 480, 80, 80], ["gradient", 14, 8, 14, 8],
+    ["engyfont", 160, 24, 16, 24], ["hlthbar", 232, 28, 116, 28], ["icons", 234, 144, 26, 24], ["icondoor", 132, 26, 11, 13],
+    ["tallfont", 384, 192, 8, 12], ["colors", 128, 40, 128, 40],
   ];
   assert.deepEqual(SHEETS.map((s) => [s.name, s.width, s.height, s.fw, s.fh]), service);
 });
@@ -233,7 +235,9 @@ function armoryService({ files = [], bytes = {}, uploadRefuse = null, renameRefu
       if (uploadRefuse) return json(uploadRefuse[0], { error: { code: uploadRefuse[1], message: uploadRefuse[2] || "" } });
       const q = new URLSearchParams(path.split("?")[1]);
       const id = `n${store.size}`;
-      const it = FILE(id, q.get("kind"), q.get("name"), { made_by: q.get("made_by"), size: body.length, ...(q.get("sheet") ? { sheet: q.get("sheet") } : {}) });
+      // as the service: a graphic's item names its sheet, the one asked for or the one its size fits
+      const sheet = q.get("sheet") || (q.get("kind") === "graphic" ? (detect(body).sheets || [])[0] : "");
+      const it = FILE(id, q.get("kind"), q.get("name"), { made_by: q.get("made_by"), size: body.length, ...(sheet ? { sheet } : {}) });
       store.set(id, it);
       bytes[id] = body;
       return json(201, it);
@@ -312,6 +316,28 @@ test("upload: what a file is, said before it's kept; a graphic that fits several
   assert.ok(post.body instanceof Uint8Array, "the raw file is the body");
   assert.equal(root.querySelector("#am-up-msg")._text, "Kept ships in Ships.");
   assert.equal(section("ships").querySelectorAll(".am-filecard").length, 1);
+});
+
+test("upload: the HUD sheets are graphics, kept without asking which (site-service#66)", async () => {
+  for (const [w, h, name] of [[160, 24, "engyfont"], [232, 28, "hlthbar"], [234, 144, "icons"], [132, 26, "icondoor"], [384, 192, "tallfont"], [128, 40, "colors"]]) {
+    assert.deepEqual(detect(png(w, h)).sheets, [name]);
+    assert.equal(framesOf(name).count, Math.floor(w / sheetNamed(name).fw) * Math.floor(h / sheetNamed(name).fh), name);
+  }
+  assert.equal(framesOf("icons").count, 54, "the item icons: 9 to a row, 6 rows");
+  const { root, fetch, section } = openArmory();
+  await settle();
+  const input = root.querySelector("#am-upfile");
+  input.files = [{ name: "my icons.png", bytes: png(234, 144) }];
+  await input.fire("change");
+  await settle();
+  assert.equal(root.querySelector("#am-up-sheet"), null, "one sheet fits: nothing to ask");
+  await root.querySelector(".am-upfields").fire("submit");
+  await settle();
+  const post = fetch.calls.find((c) => c.method === "POST");
+  assert.equal(new URLSearchParams(post.path.split("?")[1]).get("kind"), "graphic");
+  assert.equal(root.querySelector("#am-up-msg")._text, "Kept my icons in HUD.");
+  assert.deepEqual(section("hud").querySelectorAll(".am-filecard").filter((c) => !c.className.includes("am-default")).map((c) => c.querySelector(".am-name")._text), ["my icons"],
+    "beside the stock cards");
 });
 
 test("upload: a file that isn't one of the four is refused with its reason, and never sent", async () => {
