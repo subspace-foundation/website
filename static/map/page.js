@@ -27,6 +27,7 @@ import { FOUNDRY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readH
 import { CLASSIC, classicBuilt, loadIndex, sourceLine } from "../tiles/classic.js";
 import { restyleMap, fillMap, THEME_CHOICES } from "./restyle.js";
 import { history, applyTiles } from "./history.js";
+import * as Rock from "./rockfill.js";
 
 const { N, TS, SPECIAL } = Lvl;
 const $ = (id) => document.getElementById(id);
@@ -45,6 +46,7 @@ const hist = history({
   apply(s, dir) {
     applyTiles(grid, s, dir);
     if (s.labels) { labels = s.labels[dir === "undo" ? 0 : 1]; labelSel = -1; panel.render(); }
+    if (s.fill) showFill(s.fill[dir === "undo" ? 0 : 1]);
   },
   after() { changed(); drawMini(); draw(); },
   say: (text) => say(text, true),
@@ -190,6 +192,7 @@ async function replaceMap(next, nextPrefix, nextTileset, note, madeLabels) {
   }
   panel.render();
   noteBlankSlots();
+  showFill(fillOfMap());
   centre(); drawMini(); draw();
   say(note, true);
   return true;
@@ -619,15 +622,44 @@ $("tileundo").addEventListener("click", () => {
   $("restylenote").textContent = "";
   say("The map's previous tileset is back.", true);
 });
-// The fill (website#332): flat or with details refills the rock of every wall set's walls; empty makes
-// random maps draw rock as its outline.
+// The fill (website#332): flat or with details retiles the rock's inside pieces; empty hollows the rock
+// to a band one tile deep; leaving empty fills its sealed pockets back. One undo step, which puts the
+// Fill choice back with the tiles, so the choice always says how the map's rock is filled. The page
+// starts flat whatever the browser restored.
+let fillNow = "flat";
+const showFill = (m) => { fillNow = Autotile.setFill(m) === "details" ? "details" : m === "empty" ? "empty" : "flat"; $("fillpiece").value = fillNow; };
+showFill("flat");
+const inLabel = (x, y) => labels.some((l) => x >= l.x && y >= l.y && x < l.x + (l.w || 1) && y < l.y + (l.h || 1));
+const insideOf = (i) => { const l = Autotile.owner(grid[i]), v = l && l.pieces && l.pieces["255"]; return (Array.isArray(v) ? v[0] : v) || grid[i]; };
+/** How the map's rock is filled, from its tiles: with details when one of a set's inside details is
+    drawn, empty when the choice is empty and no wall is walled in all round, else flat. */
+function fillOfMap() {
+  const details = new Set();
+  for (const l of setsOf()) { const v = l.pieces && l.pieces["255"]; if (Array.isArray(v)) for (const t of v.slice(1)) if (t !== v[0]) details.add(t); }
+  let inner = false;
+  for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+    const i = y * N + x, t = grid[i];
+    if (!t) continue;
+    if (details.has(t)) return "details";
+    if (!inner && t <= 161 && grid[i - 1] && grid[i + 1] && grid[i - N] && grid[i + N] && grid[i - N - 1] && grid[i - N + 1] && grid[i + N - 1] && grid[i + N + 1]) inner = true;
+  }
+  return fillNow === "empty" && !inner ? "empty" : "flat";
+}
+const FILL_WORDS = { flat: "flat", details: "with the style's details", empty: "empty" };
 $("fillpiece").addEventListener("change", (e) => {
-  Autotile.setFill(e.target.value);
-  if (e.target.value === "empty") { say("Empty fill: random maps draw rock as its outline only. Draw shapes with Filled off for outlines.", true); return; }
-  const sets = setsOf(), step = sets.length ? Autotile.retile(grid, sets, sets) : [], what = e.target.value === "details" ? "with the style's details" : "flat";
-  const done = step.length ? `Refilled ${tilesWord(step.length)} ${what}. Undo puts the old tiles back.` : `Rock is filled ${what}.`;
-  step.undone = `Refill undone: ${tilesWord(step.length)} back as they were.`; step.redone = done;
-  pushTiles(step); if (step.length) changed();
+  const was = fillNow, sets = setsOf();
+  showFill(e.target.value);
+  const now = fillNow, step = now === "empty" ? Rock.hollow(grid) : was === "empty" ? Rock.refill(grid, inLabel, insideOf) : [];
+  const moved = step.length;
+  step.push(...(sets.length ? Autotile.retile(grid, sets, sets) : []));
+  const what = FILL_WORDS[now];
+  const done = now === "empty" ? (moved ? `Hollowed the rock: ${tilesWord(moved)} emptied, leaving a band of wall one tile deep. Undo fills it again.` : "Rock is empty-filled: there was no solid rock to hollow.")
+    : was === "empty" ? (moved ? `Filled ${moved.toLocaleString()} hollow tile${moved === 1 ? "" : "s"} back, ${what}. Undo hollows them again.` : `Rock is filled ${what}; there were no sealed hollows to fill.`)
+    : step.length ? `Refilled ${tilesWord(step.length)} ${what}. Undo puts the old tiles back.` : `Rock is filled ${what}.`;
+  step.fill = [was, now];
+  step.undone = `Fill undone: back to ${FILL_WORDS[was]}.`; step.redone = done;
+  undoStack.push(step); redoStack.length = 0; drawMini(); draw();
+  if (step.length) changed();
   say(done, true);
 });
 // A new wall set recolours the walls drawn in the one before; Undo puts their colour back and keeps the

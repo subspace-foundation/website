@@ -18,24 +18,25 @@ const { n: N, e: E, s: S, w: W, ne: NE, se: SE, sw: SW, nw: NW } = T.B, TS = T.T
 // a classic piece's full mask: the diagonals between two wall sides are wall, as inside a box
 const full = (m) => m | (m & N && m & E ? NE : 0) | (m & S && m & E ? SE : 0) | (m & S && m & W ? SW : 0) | (m & N && m & W ? NW : 0);
 
-/** A piece with a stud in its middle: an 8 x 8 square, lit from the top left, in its own colours. */
-export function studded(px) {
+/** A piece with a stud in its middle: a square from `a` to `b` (an 8 x 8 by default), lit from the top
+    left, in its own colours, `amp` brighter. */
+export function studded(px, { a = 4, b = 12, amp = 45 } = {}) {
   const o = new Uint8Array(px), add = (i, d) => { for (let c = 0; c < 3; c++) o[i + c] = Math.max(16, Math.min(255, o[i + c] + d)); };
-  for (let y = 4; y < 12; y++) for (let x = 4; x < 12; x++) add((y * TS + x) * 4, y === 4 || x === 4 ? 90 : y === 11 || x === 11 ? -40 : 45);
+  for (let y = a; y < b; y++) for (let x = a; x < b; x++) add((y * TS + x) * 4, y === a || x === a ? 2 * amp : y === b - 1 || x === b - 1 ? -(amp - 5) : amp);
   return o;
 }
 
 /** A piece made bluer: its red and green lowered, its blue raised. */
 export const tinted = (px) => { const o = new Uint8Array(px); for (let i = 0; i < o.length; i += 4) { o[i] = o[i] >> 1; o[i + 1] = o[i + 1] >> 1; o[i + 2] = Math.min(255, o[i + 2] + 80); } return o; };
 
-export function fixtureSheet({ studs = [], tintBars = [] } = {}) {
+export function fixtureSheet({ studs = [], tintBars = [], stud = {} } = {}) {
   const sets = T.THEMES.foundry.sets, rgba = new Uint8Array(T.SHEET_W * T.SHEET_H * 4);
   for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
   const put = (x, y, px) => { for (let r = 0; r < TS; r++) rgba.set(px.subarray(r * TS * 4, (r + 1) * TS * 4), ((y * TS + r) * T.SHEET_W + x * TS) * 4); };
   const BOX = [[E | S, E | S | W, S | W], [N | E | S, 15, N | S | W], [N | E, N | E | W, N | W]];
   sets.forEach((spec, i) => {
     const st = T.makeStyle(spec), x0 = 3 + 4 * i, plain = (m) => T.piece(st, T.canon(full(m)));
-    const p = studs.includes(i) ? (m) => (m === 0 ? plain(m) : studded(plain(m))) : plain;
+    const p = studs.includes(i) ? (m) => (m === 0 ? plain(m) : studded(plain(m), stud)) : plain;
     for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) put(x0 + k, j, p(BOX[j][k]));
     const bar = tintBars.includes(i) ? (m) => tinted(p(m)) : p;
     [S, N | S, N].forEach((m, k) => put(x0 + 3, k, bar(m)));
