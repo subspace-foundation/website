@@ -26,6 +26,7 @@ import { OBJECTS, MAX_SIZE, isObject, loadSheets, drawObject } from "./objects.j
 import { FOUNDRY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff } from "./tilesets.js";
 import { CLASSIC, classicBuilt, loadIndex, sourceLine } from "../tiles/classic.js";
 import { restyleMap, fillMap, THEME_CHOICES } from "./restyle.js";
+import { history, applyTiles } from "./history.js";
 
 const { N, TS, SPECIAL } = Lvl;
 const $ = (id) => document.getElementById(id);
@@ -39,7 +40,16 @@ const readLabels = (p) => { try { return Labels.fromRegions(Elvl.regions(p)); } 
 let name = "map";
 let tool = "pencil", cur = 1;
 const cam = { x: 512 * TS, y: 512 * TS, z: 0.5 };
-const undoStack = [], redoStack = [];
+// undo and redo (history.js); a retile or recolour step carries its own status text for both
+const hist = history({
+  apply(s, dir) {
+    applyTiles(grid, s, dir);
+    if (s.labels) { labels = s.labels[dir === "undo" ? 0 : 1]; labelSel = -1; panel.render(); }
+  },
+  after() { changed(); drawMini(); draw(); },
+  say: (text) => say(text, true),
+});
+const { undoStack, redoStack } = hist;
 const specialBtns = [];
 // The tileset shown and kept (tilesets.js): own / foundry / handoff / classic / classic:<id>. arts holds
 // the Foundry, handed-off and Classic community tilesets: { name, bmp, canvas, sets, community? }.
@@ -209,6 +219,8 @@ const SHAPES = ["caves", "base", "rings", "spokes", "maze"];
   for (const id of SHAPES) shapes.append(new Option(LvlGen.GEN_LAYOUTS[id], id));
   $("genlayout").append(modes, shapes);
 }
+/** A base outline (basegen.js SHAPES) in words, for the status line. */
+const SHAPE_WORDS = { rect: "rectangular", round: "round", oct: "octagonal", heart: "heart", hex: "hexagonal", L: "L-shaped", T: "T-shaped", plus: "plus-shaped", blob: "blob", stepped: "stepped" };
 const genMode = () => ($("genlayout").value.startsWith("mode:") ? $("genlayout").value.slice(5) : null);
 function genControls() {
   const mode = genMode();
@@ -221,6 +233,7 @@ function genControls() {
   $("gendoorsrow").hidden = mode !== "base";
   $("genbaserow").hidden = !base;
   $("genbaselayout").hidden = !(base && base.layouts); // Base pack has one layout
+  $("genwildrow").hidden = !(base && base.layouts); // wildness: Base duel's bases
   $("genshapesrow").hidden = !mode || !!base;
   $("gencurverow").hidden = !mode;
   $("genmirror").hidden = mode === "escort"; // attack against defence: not mirrored
@@ -256,7 +269,7 @@ $("randomize").addEventListener("click", async () => {
     const curve = Number($("gencurve").value);
     const g = Mapgen.generate(seed, { mode, size, thickness, tile, tiles: wallLayout, tiles2: secondWallSet(), doors: $("gendoors").checked,
       shapes: $("genshapes").value, symmetry: $("genmirror").value, curve,
-      layout: $("genbaselayout").value, width: Number($("genwidth").value), loops: $("genloops").value });
+      layout: $("genbaselayout").value, width: Number($("genwidth").value), loops: $("genloops").value, wild: Number($("genwild").value) });
     // what the Walls slider made: below its middle only straight walls, past it some curves, at its end today's curves
     const walls = Mapgen.BASE_MODES[mode]
       ? (curve <= 0 ? "square corners" : curve < 0.35 ? "some corners cut" : curve < 0.7 ? "corners cut at 45°" : "rounded corners where corridors are wide enough")
@@ -264,7 +277,10 @@ $("randomize").addEventListener("click", async () => {
     const count = (kind, one, many) => { const n = g.labels.filter((l) => l.kind === kind).length; return n ? `${n} ${n === 1 ? one : many}` : ""; };
     const placed = [count("spawn", "spawn", "spawns"), count("base", "base", "bases"), count("flagspot", "flag", "flags"), count("area", "area", "areas"), count("route", "route", "routes")].filter(Boolean);
     const kind = Mapgen.BASE_MODES[mode]?.layouts ? `${Mapgen.MODES[mode]}, ${Mapgen.BASE_LAYOUTS[g.plan.layout].toLowerCase()}` : Mapgen.MODES[mode];
-    const note = `A random map for ${kind} (${walls}), with ${placed.join(", ")} as game labels. `
+    const wild = g.plan.wild ? `, wildness ${g.plan.wild}, ${SHAPE_WORDS[g.plan.shape] ?? g.plan.shape} outline` : "";
+    // "each its own" with no second base close enough in length: say the right base is the mirror
+    const fallback = g.plan.mirrored ? "No second base with a main path as long was found, so Blue's base mirrors Red's. " : "";
+    const note = `A random map for ${kind} (${walls}${wild}), with ${placed.join(", ")} as game labels. ${fallback}`
       + `${g.ok ? "Every check passed" : "A check failed (see the list)"}. Randomize again for another, or draw on it.`;
     if (!await replaceMap(g.grid, undefined, undefined, note, g.labels)) return;
     $("genseed").textContent = `Seed ${seed} · ${g.size[0]} × ${g.size[1]} tiles`;
@@ -470,18 +486,7 @@ view.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(e.offsetX, e.
 $("zoomIn").addEventListener("click", () => zoomAt(view.clientWidth / 2, view.clientHeight / 2, 1.4));
 $("zoomOut").addEventListener("click", () => zoomAt(view.clientWidth / 2, view.clientHeight / 2, 1 / 1.4));
 
-function undo() {
-  const s = undoStack.pop(); if (!s) return;
-  for (let k = s.length - 1; k >= 0; k--) grid[s[k][0]] = s[k][1];
-  if (s.labels) { labels = s.labels[0]; labelSel = -1; panel.render(); }
-  redoStack.push(s); changed(); drawMini(); draw();
-}
-function redo() {
-  const s = redoStack.pop(); if (!s) return;
-  for (const [i, , t] of s) grid[i] = t;
-  if (s.labels) { labels = s.labels[1]; labelSel = -1; panel.render(); }
-  undoStack.push(s); changed(); drawMini(); draw();
-}
+const undo = () => hist.undo(), redo = () => hist.redo();
 
 // ---- game labels (labels.js) ----------------------------------------------------------------------
 /** Replaces the labels as one undoable change. */
@@ -558,10 +563,13 @@ $("tilesetpick").addEventListener("change", (e) => {
   const sets = setsOf();
   if (pen > 0 && sets.length) { wallLayout = sets[pen % sets.length]; $("wallset").value = String(pen % sets.length); }
   const step = Autotile.retile(grid, before, sets);
-  pushTiles(step); changed();
-  say(choice === "classic" ? "Showing the classic tiles. Walls are drawn as you pick them."
+  const done = choice === "classic" ? "Showing the classic tiles. Walls are drawn as you pick them."
     : step.length ? `Tileset changed: ${tilesWord(step.length)} retiled to its wall layout. Undo puts the old tiles back; Download keeps the tileset in the map.`
-    : "Tileset changed. Download keeps it in the map.", true);
+    : "Tileset changed. Download keeps it in the map.";
+  step.undone = `Retile undone: ${tilesWord(step.length)} back as they were. The tileset stays; Redo retiles them again.`;
+  step.redone = done;
+  pushTiles(step); changed();
+  say(done, true);
 });
 // ---- Restyle in place and Fill them (restyle.js): new art for the map's own walls, no tile changed ----
 /** The RGBA of a 304 x 160 tileset canvas, or null. */
@@ -617,10 +625,13 @@ $("wallset").addEventListener("change", (e) => {
   wallLayout = sets[+e.target.value] || sets[0] || null;
   if (wallLayout && (cur < 1 || cur > 161 || Autotile.owner(cur) !== wallLayout)) pickTile(Autotile.resolve(wallLayout, "lone"));
   const step = prev && wallLayout && prev !== wallLayout ? Autotile.retile(grid, [prev], [wallLayout]) : [];
+  const short = wallLayout ? wallLayout.name.replace(/^[^:]*:\s*/, "") : "", was = prev ? prev.name.replace(/^[^:]*:\s*/, "") : "";
+  const done = !wallLayout ? "" : step.length ? `Recoloured ${tilesWord(step.length)} to ${short}. Undo keeps their old colour; new walls are drawn in ${short}.`
+    : `Drawing walls with ${wallLayout.name}.`;
+  step.undone = `Recolour undone: ${tilesWord(step.length)} back in ${was}. New walls are still drawn in ${short}.`;
+  step.redone = done;
   pushTiles(step); if (step.length) changed();
-  const short = wallLayout ? wallLayout.name.replace(/^[^:]*:\s*/, "") : "";
-  say(!wallLayout ? "" : step.length ? `Recoloured ${tilesWord(step.length)} to ${short}. Undo keeps their old colour; new walls are drawn in ${short}.`
-    : `Drawing walls with ${wallLayout.name}.`, true);
+  say(done, true);
 });
 $("undo").addEventListener("click", undo);
 $("redo").addEventListener("click", redo);

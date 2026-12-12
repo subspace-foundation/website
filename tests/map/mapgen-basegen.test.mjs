@@ -5,7 +5,7 @@
 //   node --test tests/map/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeBase, spiralRuns, minGap, SHAPES, SYMMETRIES, OPEN, WALL, OUTSIDE } from "../../static/map/mapgen/basegen.js";
+import { makeBase, spiralRuns, stairRuns, shapeMask, minGap, SHAPES, OUTLINES, SYMMETRIES, OPEN, WALL, OUTSIDE } from "../../static/map/mapgen/basegen.js";
 import { checkBase, flyable } from "../../static/map/mapgen/basecheck.js";
 
 const WIDTHS = [5, 6, 7, 10];
@@ -177,4 +177,84 @@ test("a low Walls slider cuts the same corners at a tile and its image: symmetri
       assert.equal(a[y * W + x], a[t], `${sym} seed ${seed} curve ${curve} at ${x},${y}`);
     }
   }
+});
+
+// ---- wildness (website#323) ---------------------------------------------------------------------
+
+/** The main path is the one way through: rooms counted as one stop each, the open cell links form a
+    tree (no extra routes asked), each main path steps along it, and every wall the plan keeps is whole. */
+function oneWayThrough(b) {
+  const nx = b.nx, stop = new Map();
+  b.rooms.forEach(([x, y, kw, kh], r) => { for (let j = 0; j < kh; j++) for (let i = 0; i < kw; i++) stop.set((y + j) * nx + x + i, `r${r}`); });
+  const S = (c) => stop.get(c) ?? `c${c}`, key = (A, B) => (A < B ? `${A}|${B}` : `${B}|${A}`), edges = new Set(), adj = new Map();
+  for (const k of b.open) { const [p, q] = k.split("|").map(Number), A = S(p), B = S(q); if (A !== B) edges.add(key(A, B)); }
+  for (const e of edges) { const [A, B] = e.split("|"); for (const [u, v] of [[A, B], [B, A]]) { if (!adj.has(u)) adj.set(u, []); adj.get(u).push(v); } }
+  const seen = new Set(); let parts = 0;
+  for (const u of adj.keys()) if (!seen.has(u)) { parts++; const q = [u]; seen.add(u); while (q.length) for (const w of adj.get(q.pop())) if (!seen.has(w)) { seen.add(w); q.push(w); } }
+  if (edges.size !== seen.size - parts) return "the cells make a loop";
+  for (const p of b.paths) {
+    const st = p.cells.map(S).filter((s, i, a) => i === 0 || s !== a[i - 1]);
+    if (new Set(st).size !== st.length) return "a main path comes back through a room";
+    for (let i = 1; i < st.length; i++) if (!edges.has(key(st[i - 1], st[i]))) return "a main path steps through a wall";
+  }
+  return "";
+}
+
+test("wildness: every outline, as a free base packed on its face, passes its checks; its face keeps a straight middle with the entrance on it", () => {
+  for (const shape of OUTLINES) for (const wild of [0, 0.5, 1]) for (const seed of SEEDS.slice(0, 40)) {
+    const where = `${shape} wildness ${wild} seed ${seed}`;
+    const b = makeBase(seed, { shape, sym: "free", face: 0, flush: true, wild, nx: 7 + (seed % 6), ny: 7 + ((seed >> 2) % 6), curve: (seed % 3) / 2 });
+    assert.deepEqual(failed(checkBase(b)), [], where);
+    assert.equal(b.entrances[0].cell % b.nx, b.nx - 1, `${where}: entrance on the face's outer column`);
+    for (let y = Math.floor(b.ny / 2 - 1); y <= Math.ceil(b.ny / 2); y++) assert.equal(b.mask[y * b.nx + b.nx - 1], 1, `${where}: face row ${y}`);
+  }
+});
+
+test("wildness: an outline is one piece, and the outlines differ from one another", () => {
+  const masks = new Set();
+  for (const shape of OUTLINES) for (const seed of [1, 2, 3]) {
+    const m = shapeMask(shape, 11, 9, seed, true), cells = [...m.keys()].filter((i) => m[i]);
+    const seen = new Set([cells[0]]), q = [cells[0]];
+    while (q.length) { const c = q.pop(), x = c % 11; for (const n of [x < 10 ? c + 1 : -1, x > 0 ? c - 1 : -1, c + 11, c - 11]) if (n >= 0 && n < m.length && m[n] && !seen.has(n)) { seen.add(n); q.push(n); } }
+    assert.equal(seen.size, cells.length, `${shape} seed ${seed}`);
+    if (seed === 1) masks.add(m.join(""));
+  }
+  assert.equal(masks.size, OUTLINES.length);
+  // the outlines made for free bases stay off symmetric ones (a mirror could cut an L in two)
+  assert.equal(makeBase(3, { shape: "L", sym: "mirror" }).shape, "rect");
+});
+
+test("wildness: the main path is still the one way through, at every symmetry", () => {
+  for (const sym of SYMMETRIES) for (const wild of [0, 0.25, 0.5, 1]) for (const seed of SEEDS.slice(0, 50)) {
+    const b = makeBase(seed, { sym, wild, loops: "none", curve: 0.3 });
+    assert.equal(oneWayThrough(b), "", `${sym} wildness ${wild} seed ${seed}`);
+  }
+});
+
+test("wildness: symmetric bases stay exact images, and pass their checks", () => {
+  for (const sym of ["mirror", "point"]) for (const wild of [0.5, 1]) for (const seed of SEEDS.slice(0, 40)) for (const curve of [0, 1]) {
+    const b = makeBase(seed, { sym, wild, curve }), { W, H, a } = b, where = `${sym} wildness ${wild} seed ${seed} curve ${curve}`;
+    assert.deepEqual(failed(checkBase(b)), [], where);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) assert.equal(a[y * W + x], a[sym === "mirror" ? y * W + W - 1 - x : (H - 1 - y) * W + W - 1 - x], `${where} at ${x},${y}`);
+  }
+});
+
+test("wildness: it brings rooms of every kind, diagonal corridors and wider straights; at 0 it brings none", () => {
+  const kinds = new Set();
+  let stairs = 0, diagonals = 0, wide = 0;
+  for (const seed of SEEDS.slice(0, 60)) {
+    const b = makeBase(seed, { sym: "free", wild: 1, nx: 11, ny: 11 });
+    for (const r of b.rooms) kinds.add(r[4]);
+    if (stairRuns(b.paths[0].cells, b.nx).length) stairs++;
+    // a 45-degree cut: an open tile with wall to its right and below, but open diagonally down-right's
+    // neighbours (a staircase edge two tiles long)
+    let cut = 0;
+    for (let y = 1; y + 2 < b.H; y++) for (let x = 1; x + 2 < b.W; x++) if (b.a[y * b.W + x] === OPEN && b.a[y * b.W + x + 1] === WALL && b.a[(y + 1) * b.W + x + 1] === OPEN && b.a[(y + 1) * b.W + x + 2] === WALL && b.a[(y + 2) * b.W + x + 2] === OPEN) cut++;
+    if (cut >= 4) diagonals++;
+    if (Math.max(...b.cw, ...b.rh) >= 2 * minGap(7) - 1) wide++;
+    const tame = makeBase(seed, { sym: "free", nx: 11, ny: 11 });
+    assert.equal(tame.rooms.length, 0);
+  }
+  assert.deepEqual([...kinds].sort(), ["island", "oct", "pillar", "plain", "round", "slalom"]);
+  assert.ok(stairs >= 30 && diagonals >= 20 && wide >= 30, `${stairs} with staircases, ${diagonals} with diagonal walls, ${wide} with wide corridors`);
 });
