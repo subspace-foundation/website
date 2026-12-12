@@ -53,13 +53,32 @@ node tools/classic_tilesets.mjs <folder with the source sheets> <out folder> [st
     still comes from the top-left, and a missing bar or single is made from quarters of its box;
   - **placeholder:** the damage slots and the inside scuff hold the plain piece they go on until they
     are drawn. No layout piece points at them.
+- **The plain inside piece (box-style styles):**
+  - Most classic styles are box-style: every piece of the 3 × 3 box carries part of a stud or a pyramid,
+    so a thick wall filled with the box's middle tiles as a waffle of little panels.
+  - A style counts as box-style when its middle piece's brightness, averaged over 4 × 4 blocks, spreads
+    (standard deviation) more than 10. Of the 24 styles of the first six sheets, 23 do. Plates' blue,
+    an even panel, measures 8.4 and is left as it is.
+  - Such a style gets a plain inside piece (derived): its field colour, the commonest colour on the
+    inner side of its four edge pieces, with a speck in a near shade at two points of every 8 × 8. It
+    has no rim and no motif, uses only colours from the style's own pieces, never black, and repeats
+    every 16 px.
+  - Its other pieces become calm (derived): each keeps its rim and is plain further in, so it meets the
+    plain inside piece with no step.
+  - The box's middle moves to the inside scuff's slot as the inside variant (moved). The layout lists
+    it with the inside piece, 12 to 1, as the built-in themes do.
+  - A style keeps its box middle when the plain piece would break more joins in its quarter of the join
+    check than the box middle does: some thin pieces' mitres never quite met their bars' rims, which
+    shows more on a plain inside. The layout's `classic.styles[].inside` says which each style got
+    (`plain`, `box middle` or `as drawn`), and the tool prints the styles that kept their middle.
 - It writes `<id>.bmp` (8-bit, 304 × 160), `<id>.json` (a version 2 tile layout with `collection`,
   `credit`, `notice` and the `classic` record of sources and tiles, and no `licence`) and
   `index.json` for the pickers. Its output goes into the private repository, where it is reviewed.
 - **Join check:** it auto tiles each sheet on a random straight-walled map, one style to a quarter, and
   counts the joins whose step in brightness is over 1.6 times the steps inside the tiles plus 14. A
-  sheet over its `maxBrokenJoins` stops the build, so the counts can't rise. The first six sheets
-  break 3, 13, 0, 1, 1 and 8 of 317 joins, where a classic box's middle is a quarter of one painting.
+  sheet over its `maxBrokenJoins` stops the build, so the counts can't rise. With the plain inside
+  pieces, the first six sheets break 3, 10, 0, 1, 1 and 6 of 317 joins (before them: 3, 13, 0, 1, 1
+  and 8), where a classic box's middle is a quarter of one painting.
 
 `tests/tiles/classic.test.mjs` and `tests/test_classic_tilesets.py` test all of this on a small
 synthetic sheet (`tests/tiles/classic-fixture.mjs`).

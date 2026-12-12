@@ -24,7 +24,7 @@ import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Bmp } from "../static/map/tiles.js";
-import { TS, COLS, SHEET_W, SHEET_H, SETS, SLOTS, B, tileWhat, tileOf, layout, checkLayout, nearest, canon, maskAt, rng } from "../static/tiles/tilegen.js";
+import { TS, COLS, SHEET_W, SHEET_H, SETS, SLOTS, VARIANTS, B, tileWhat, tileOf, variantOf, layout, checkLayout, nearest, canon, maskAt, rng } from "../static/tiles/tilegen.js";
 import { CLASSIC, shortCredit } from "../static/tiles/classic.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -82,8 +82,69 @@ export function arrangement(st) {
   return { box: [x, y], vbar: pick("vbar", [x + 3, y]), hbar: pick("hbar", [x, y + 3]), single: pick("single", [x + 3, y + 3]) };
 }
 
-/** One style's 16 side pieces ({ mask: { px, from, tile } }) and rim width, from its source sheet. */
-export function styleFrom(rgba, st) {
+// ---- the plain inside piece (box-style styles) ------------------------------------------------------
+// Most classic styles are box-style: every piece of the 3x3 box carries part of a stud or a pyramid, so
+// a wall three or more tiles thick, filled with the box's middle piece, tiles as a waffle of little
+// panels. Those styles get a plain inside piece: the style's field colour (what its edge pieces show on
+// their inner side), with a faint speck in a near shade of it, no rim and no motif, so the inside of a
+// thick wall reads as one surface. Their other pieces become calm: each keeps its rim and is plain
+// further in, so they meet the inside piece with no step (the join check holds them to that). The box's
+// middle piece is kept as the inside variant (the inside scuff's slot), so a few motifs still show.
+// Logic after the Foundation zone's interiors tool (its interior pieces and calm edges).
+
+const lum = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+const isBlack = (c) => c[0] + c[1] + c[2] < 24; // see-through in the game
+/** Box-style is a motif at the scale of the tile: the spread (standard deviation) of the middle piece's
+    brightness averaged over 4 x 4 blocks, which fine noise, rivets and specks don't reach. Above this a
+    style is box-style. Of the 24 styles of the six classic sheets, 23 measure 13 and up; plates/blue
+    measures 8.4 (an even panel) and is left as it is, as are the generated inside pieces (3 to 8.5). */
+export const MOTIF_SPREAD = 10;
+
+/** The field of a style's card: { field, speck, motif } (field null: none found, e.g. all black;
+    motif: the middle piece's spread, see MOTIF_SPREAD). */
+export function fieldOf(card) {
+  const counts = new Map(), key = (c) => (c[0] << 16) | (c[1] << 8) | c[2];
+  const at = (px, x, y) => { const i = (y * TS + x) * 4; return [px[i], px[i + 1], px[i + 2]]; };
+  const sample = (m, xy) => { const px = card.get(m).px; for (let k = 2; k < TS - 2; k++) { const c = at(px, ...xy(k)); if (!isBlack(c)) counts.set(key(c), (counts.get(key(c)) || 0) + 1); } };
+  sample(E | S | W, (k) => [k, TS - 1]);  // the top edge's inner side is its bottom line
+  sample(N | E | W, (k) => [k, 0]);       // the bottom edge's: its top line
+  sample(N | E | S, (k) => [TS - 1, k]);  // the left edge's (open to the west): its right line
+  sample(N | S | W, (k) => [0, k]);       // the right edge's: its left line
+  if (!counts.size) return { field: null, speck: null, motif: 0 };
+  const rgb = (k) => [k >> 16, (k >> 8) & 255, k & 255];
+  const ranked = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([k]) => rgb(k));
+  const field = ranked[0], fl = lum(field);
+  const speck = ranked.slice(1).find((c) => Math.abs(lum(c) - fl) >= 3 && Math.abs(lum(c) - fl) <= 14) || null;
+  return { field, speck, motif: motifSpread(card.get(15).px) };
+}
+
+/** The spread of a piece's brightness over its 16 blocks of 4 x 4 (see MOTIF_SPREAD). */
+export function motifSpread(px) {
+  const blocks = [];
+  for (let by = 0; by < TS; by += 4) for (let bx = 0; bx < TS; bx += 4) {
+    let a = 0;
+    for (let y = by; y < by + 4; y++) for (let x = bx; x < bx + 4; x++) { const i = (y * TS + x) * 4; a += lum([px[i], px[i + 1], px[i + 2]]); }
+    blocks.push(a / 16);
+  }
+  const m = blocks.reduce((a, b) => a + b) / blocks.length;
+  return Math.sqrt(blocks.reduce((a, b) => a + (b - m) ** 2, 0) / blocks.length);
+}
+
+/** The plain inside piece: the field colour, with the speck at two points of every 8 x 8 (so it repeats
+    every 16 px and joins itself on all four sides). Only colours read from the style's own pieces. */
+export function plainInside(field, speck) {
+  const o = new Uint8Array(TS * TS * 4);
+  for (let y = 0; y < TS; y++) for (let x = 0; x < TS; x++) {
+    const c = speck && ((x % 8 === 2 && y % 8 === 2) || (x % 8 === 6 && y % 8 === 6)) ? speck : field;
+    o.set([c[0], c[1], c[2], 255], (y * TS + x) * 4);
+  }
+  return o;
+}
+
+/** One style's 16 side pieces ({ mask: { px, from, tile } }) and rim width, from its source sheet. A
+    box-style style's middle piece (mask 15) is the plain inside piece, and `motif` holds the box's
+    middle as it was ({ px, tile }), for the inside variant. */
+export function styleFrom(rgba, st, { plain = true } = {}) {
   const a = arrangement(st), card = new Map();
   const put = (m, p) => { const t = tileNo(p); card.set(m, { px: tilePx(rgba, t), from: "moved", tile: t }); };
   const BOX = [[E | S, E | S | W, S | W], [N | E | S, 15, N | S | W], [N | E, N | E | W, N | W]];
@@ -112,7 +173,25 @@ export function styleFrom(rgba, st) {
     for (let x = 4; x < 12; x++) d += Math.abs(lum(top, (y * TS + x) * 4) - lum(full, (y * TS + x) * 4));
     if (d / 8 > 10) r = y + 1;
   }
-  return { card, rim: Math.max(2, Math.min(6, r || 3)) };
+  const out = { card, rim: Math.max(2, Math.min(6, r || 3)) };
+  const f = fieldOf(card);
+  out.boxStyle = !!(f.field && f.motif > MOTIF_SPREAD);
+  if (out.boxStyle && plain) {
+    const mid = card.get(15), plain = plainInside(f.field, f.speck);
+    out.motif = { px: mid.px, tile: mid.tile };
+    // calm pieces: every side piece keeps its rim (the pixels within the rim width of a side the wall
+    // stops on) and is plain further in, so it meets the plain inside piece without a step
+    for (let m = 0; m < 15; m++) {
+      const p = card.get(m), o = new Uint8Array(plain);
+      for (let y = 0; y < TS; y++) for (let x = 0; x < TS; x++) {
+        const d = Math.min(m & N ? TS : y, m & S ? TS : TS - 1 - y, m & W ? TS : x, m & E ? TS : TS - 1 - x);
+        if (d < out.rim) { const i = (y * TS + x) * 4; o.set(p.px.subarray(i, i + 4), i); }
+      }
+      card.set(m, { px: o, from: "derived", how: `its rim${p.tile ? ` (tile ${p.tile})` : ""}, plain inside` });
+    }
+    card.set(15, { px: plain, from: "derived", how: `a plain inside piece in the field colour of its edge pieces (box middle, tile ${mid.tile}, kept as the inside variant)` });
+  }
+  return out;
 }
 
 /** The piece for a canonical mask: its side piece, with the style's rims cut in for inside corners. */
@@ -138,12 +217,14 @@ const DAMAGE_EDGE = { "span start": E | S | W | SE | SW, "span middle": E | S | 
   "shot top": E | S | W | SE | SW, "shot left": N | E | S | NE | SE, "shot bottom": N | E | W | NE | NW };
 
 /**
- * One sheet from its four styles: { rgba, tiles: [{ tile, from, source?, sourceTile?, how? }] }.
- * `sources` maps each file name to its RGBA.
+ * One sheet from its four styles: { rgba, tiles: [{ tile, from, source?, sourceTile?, how? }], insides }.
+ * `sources` maps each file name to its RGBA; `plain[i]` says whether style i, when box-style, takes the
+ * plain inside piece. insides[i]: "plain", "box middle" (box-style, plain not taken) or "as drawn".
  */
-export function composeSheet(sheet, sources) {
+export function composeSheet(sheet, sources, plain = [true, true, true, true]) {
   if (sheet.styles.length !== SETS) throw new Error(`${sheet.id}: ${sheet.styles.length} styles, not ${SETS}`);
-  const styles = sheet.styles.map((st) => ({ ...styleFrom(sources[st.source], st), source: st.source }));
+  const styles = sheet.styles.map((st, i) => ({ ...styleFrom(sources[st.source], st, { plain: plain[i] }), source: st.source }));
+  const insides = styles.map((st) => (st.motif ? "plain" : st.boxStyle ? "box middle" : "as drawn"));
   const rgba = new Uint8Array(SHEET_W * SHEET_H * 4);
   for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
   const tiles = [];
@@ -154,6 +235,7 @@ export function composeSheet(sheet, sources) {
     const w = tileWhat(sl.t), st = styles[Math.max(0, sl.set)];
     let p;
     if (w && w.mask !== undefined) p = piece(st, w.mask);
+    else if (w && w.variant !== undefined && st.motif) p = { px: st.motif.px, from: "moved", tile: st.motif.tile };
     else if (sl.band === "damage") p = { ...piece(st, canon(DAMAGE_EDGE[sl.label])), from: "placeholder", how: `the plain edge piece, until the ${sl.label} is drawn` };
     else p = { ...piece(st, 255), from: "placeholder", how: w ? "the plain inside piece, until the scuff is drawn" : "the plain inside piece (spare)" };
     blit(rgba, sl.t, p.px);
@@ -162,13 +244,14 @@ export function composeSheet(sheet, sources) {
   const sp = sources[sheet.specials];
   if (!sp) throw new Error(`${sheet.id}: no specials sheet ${sheet.specials}`);
   for (let t = 162; t <= 190; t++) { blit(rgba, t, tilePx(sp, t)); tiles.push({ tile: t, from: "moved", source: sheet.specials, sourceTile: t }); }
-  return { rgba, tiles };
+  return { rgba, tiles, insides };
 }
 
 /**
  * The join check: a random straight-walled map, one style to each quarter, auto-tiled from the sheet.
  * Across every join of two wall tiles of one style the step in brightness should stay near the steps
- * inside the tiles; a missing or mismatched rim shows as a jump. Returns { joins, broken }.
+ * inside the tiles; a missing or mismatched rim shows as a jump. Returns { joins, broken, byStyle }
+ * (byStyle[i]: the broken joins in style i's quarter).
  */
 export function joinCheck(rgba, seed = 1) {
   const MW = 48, MH = 30, wall = new Uint8Array(MW * MH), rnd = rng(seed);
@@ -190,6 +273,7 @@ export function joinCheck(rgba, seed = 1) {
   }
   const lum = (i) => 0.3 * mp[i] + 0.59 * mp[i + 1] + 0.11 * mp[i + 2], I = (x, y) => (y * PW + x) * 4;
   let joins = 0, broken = 0;
+  const byStyle = [0, 0, 0, 0];
   for (let y = 1; y < MH - 1; y++) for (let x = 1; x < MW - 1; x++) for (const [dx, dy] of [[1, 0], [0, 1]]) {
     if (!isW(x, y) || !isW(x + dx, y + dy) || x + dx >= MW - 1 || y + dy >= MH - 1 || quarter(x, y) !== quarter(x + dx, y + dy)) continue;
     joins++;
@@ -199,10 +283,12 @@ export function joinCheck(rgba, seed = 1) {
       across += Math.abs(lum(I(ax, ay)) - lum(I(ax + dx, ay + dy)));
       inside += (Math.abs(lum(I(ax - dx, ay - dy)) - lum(I(ax, ay))) + Math.abs(lum(I(ax + dx, ay + dy)) - lum(I(ax + 2 * dx, ay + 2 * dy)))) / 2;
     }
-    if (across / TS > (inside / TS) * 1.6 + 14) broken++;
+    if (across / TS > (inside / TS) * 1.6 + 14) { broken++; byStyle[quarter(x, y)]++; }
   }
-  return { joins, broken };
+  return { joins, broken, byStyle };
 }
+
+const FILL_WEIGHT = 12; // as static/tiles/tilegen.js layout()
 
 /** The tile layout of one composed sheet, with its `classic` record. */
 /** A sheet's sources for its credit: [{ file, year, text }], styles' sheets first, then the specials'. */
@@ -214,16 +300,22 @@ export function sheetSources(sheet, sources = {}) {
   });
 }
 
-export function sheetLayout(sheet, tiles, sources = {}) {
+export function sheetLayout(sheet, tiles, sources = {}, insides = null) {
   const out = layout(sheet.styles.map((s) => ({ id: s.id, name: s.name })), { name: sheet.name });
   const from = sheetSources(sheet, sources);
-  out.sets.forEach((set, i) => { set.pieces["255"] = tileOf(i, 255); }); // the scuff slot is a placeholder
+  // the inside piece; with the box's middle as its variant when that slot holds it (a box-style style),
+  // weighted as the built-in themes weight theirs (about one inside cell in thirteen)
+  const moved = new Set(tiles.filter((t) => t.from === "moved").map((t) => t.tile));
+  out.sets.forEach((set, i) => {
+    const v = VARIANTS.find((t) => variantOf(t).set === i && moved.has(t));
+    set.pieces["255"] = v ? [...Array(FILL_WEIGHT).fill(tileOf(i, 255)), v] : tileOf(i, 255);
+  });
   out.collection = CLASSIC.label;
   out.credit = shortCredit(from);
   out.notice = CLASSIC.notice;
   out.classic = {
     sources: from.map((f) => ({ ...f, sha256: (sources[f.file] || {}).sha256, ...(sources[f.file] && sources[f.file].text && sources[f.file].text.length ? { textTiles: sources[f.file].text } : {}) })),
-    styles: sheet.styles.map((s) => ({ set: s.id, source: s.source, ...arrangement(s) })),
+    styles: sheet.styles.map((s, i) => ({ set: s.id, source: s.source, ...arrangement(s), ...(insides ? { inside: insides[i] } : {}) })),
     tiles,
   };
   return out;
@@ -244,17 +336,22 @@ export function buildCollection(dir, spec) {
     if (want.sha256 !== sums[n]) throw new Error(`${n} is not the sheet classic-styles.json names (SHA-256 ${sums[n]})`);
   }
   const files = {}, report = [];
+  const written = (rgba, id) => { const bmp = Bmp.write(Bmp.quantize(rgba, SHEET_W, SHEET_H)); return { bmp, back: readSheet(bmp, id) }; };
   for (const s of spec.sheets) {
-    const { rgba, tiles } = composeSheet(s, sources);
-    const img = Bmp.quantize(rgba, SHEET_W, SHEET_H);
-    const bmp = Bmp.write(img), back = readSheet(bmp, s.id);
-    const lay = sheetLayout(s, tiles, spec.sources), errs = checkLayout(lay);
+    // a box-style style takes the plain inside piece unless that breaks more joins in its quarter of
+    // the join check than its box middle does (a rim that never quite met shows more on a plain inside)
+    const none = joinCheck(written(composeSheet(s, sources, [false, false, false, false]).rgba, s.id).back, 1);
+    const all = joinCheck(written(composeSheet(s, sources).rgba, s.id).back, 1);
+    const plain = none.byStyle.map((n, i) => all.byStyle[i] <= n);
+    const { rgba, tiles, insides } = composeSheet(s, sources, plain);
+    const { bmp, back } = written(rgba, s.id);
+    const lay = sheetLayout(s, tiles, spec.sources, insides), errs = checkLayout(lay);
     if (errs.length) throw new Error(`${s.id}: ${errs.join("; ")}`);
     const jc = joinCheck(back, 1);
     if (s.maxBrokenJoins !== undefined && jc.broken > s.maxBrokenJoins) throw new Error(`${s.id}: ${jc.broken} of ${jc.joins} joins break, more than ${s.maxBrokenJoins}`);
     files[`${s.id}.bmp`] = bmp;
     files[`${s.id}.json`] = JSON.stringify(lay, null, 1) + "\n";
-    report.push({ id: s.id, ...jc });
+    report.push({ id: s.id, ...jc, insides, kept: insides.map((v, i) => (v === "box middle" ? `${s.styles[i].id} (${all.byStyle[i]} joins with the plain piece, ${none.byStyle[i]} without)` : null)).filter(Boolean) });
   }
   files["index.json"] = JSON.stringify({
     collection: CLASSIC.label, notice: CLASSIC.notice,
@@ -270,7 +367,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const { files, report } = buildCollection(dir, JSON.parse(readFileSync(styles, "utf-8")));
     mkdirSync(out, { recursive: true });
     for (const [f, data] of Object.entries(files)) writeFileSync(join(out, f), data);
-    for (const r of report) console.log(`${r.id}: ${r.broken} of ${r.joins} joins break`);
+    for (const r of report) console.log(`${r.id}: ${r.broken} of ${r.joins} joins break; plain inside: ${r.insides.filter((v) => v === "plain").length} of 4${r.kept.length ? `; box middle kept: ${r.kept.join(", ")}` : ""}`);
     console.log(`wrote ${report.length} classic tilesets to ${out}`);
   } catch (e) { console.error(`classic tilesets: ${e.message}`); process.exit(1); }
 }
