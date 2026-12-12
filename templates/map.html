@@ -69,7 +69,8 @@
         <p class="hint">Every wall tile keeps its number, so specials, doors and labels work as before. Slots that touch make one structure, drawn in one wall set.</p>
         <p class="hint" id="restylenote" aria-live="polite"></p>
       </div>
-      <div class="row" hidden><select id="wallset" aria-label="Wall set the drawing tools join walls with"></select></div>
+      <div class="row" hidden><select id="wallset" aria-label="Wall set the drawing tools join walls with"></select>
+        <select id="fillpiece" aria-label="How rock inside walls is filled" title="Flat: rock inside walls is the plain inside piece. With details: the style's detail pieces are scattered through it. Empty: random maps draw rock as its outline only (draw shapes with Filled off for the same)"><option value="flat">flat fill</option><option value="details">fill with details</option><option value="empty">empty fill</option></select></div>
       <label class="row" id="autowrap" hidden><input type="checkbox" id="dtAuto" checked> Auto tile as you draw</label>
       <p class="hint" id="wallnote"></p>
 

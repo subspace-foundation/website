@@ -75,7 +75,7 @@ test("the page wires undo and redo through the history: buttons, keys, and the r
   // both retiles say what undo did, so the status line no longer says "Recoloured" after it
   assert.match(page, /step\.undone = `Recolour undone: /);
   assert.match(page, /step\.undone = `Retile undone: /);
-  assert.equal((page.match(/step\.redone = done;/g) || []).length, 2);
+  assert.equal((page.match(/step\.redone = done;/g) || []).length, 3, "retile, refill and recolour");
   assert.ok(!/function undo\(\) \{/.test(page), "no second undo of its own");
 });
 

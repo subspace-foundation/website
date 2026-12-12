@@ -113,6 +113,13 @@ export const Autotile = (() => {
     h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
     return (h ^ (h >>> 13)) >>> 0;
   };
+  // how rock is filled (website#332): "flat", every inside tile (wall all round) the plain piece, its
+  // list's first entry, or "details", the list's other pieces scattered among it by the cell's hash.
+  // Other pieces' variants are always scattered
+  let fillMode = "flat";
+  /** Sets the fill: "details", or anything else for flat. Returns the mode now in use. */
+  function setFill(mode) { fillMode = mode === "details" ? "details" : "flat"; return fillMode; }
+  const pick = (v, x, y, fill) => (fill && fillMode === "flat" ? v[0] : v[cellHash(x, y) % v.length]);
 
   /** The mask with the diagonals that can't matter dropped: a diagonal counts only when both sides
       beside it are wall too. 47 masks are left (the keys of a version 2 layout's pieces). */
@@ -128,7 +135,7 @@ export const Autotile = (() => {
     for (const r of fallbacks(role)) {
       const t = layout.roles[r];
       if (t === undefined || t === null) continue;
-      if (Array.isArray(t)) { if (t.length) return t[cellHash(x, y) % t.length]; continue; }
+      if (Array.isArray(t)) { if (t.length) return pick(t, x, y, r === "fill"); continue; }
       return t;
     }
     return layout.fallback ?? 1;
@@ -172,8 +179,8 @@ export const Autotile = (() => {
   /** The tile layout gives the wall at (x, y): by its canonical mask when the layout has pieces for
       it (version 2), else by its role. */
   function pieceAt(layout, grid, x, y) {
-    const v = layout.pieces && layout.pieces[canon(maskAt(grid, x, y))];
-    if (Array.isArray(v) ? v.length : v !== undefined && v !== null) return Array.isArray(v) ? v[cellHash(x, y) % v.length] : v;
+    const m = canon(maskAt(grid, x, y)), v = layout.pieces && layout.pieces[m];
+    if (Array.isArray(v) ? v.length : v !== undefined && v !== null) return Array.isArray(v) ? pick(v, x, y, m === 255) : v;
     return resolve(layout, roleAt(grid, x, y), x, y);
   }
 
@@ -453,6 +460,6 @@ export const Autotile = (() => {
 
   return {
     B, ROLES, STAND_IN, layouts, register, clear, check, fromSpec, roleOf, roleSides, fallbacks, resolve,
-    canon, maskAt, roleAt, pieceAt, tidy, tidyCells, retile, owner, isPlainWall, previewTileset,
+    canon, maskAt, roleAt, pieceAt, tidy, tidyCells, retile, owner, isPlainWall, previewTileset, setFill,
   };
 })();

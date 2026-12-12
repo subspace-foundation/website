@@ -264,7 +264,8 @@ function secondWallSet() {
 }
 $("randomize").addEventListener("click", async () => {
   const seed = (Math.random() * 2 ** 32) >>> 0, mode = genMode(), tile = cur > 0 && cur <= 161 ? cur : 1;
-  const thickness = Number($("genthick").value), size = $("gensize").value;
+  // an empty fill draws solid rock as its outline: a band one tile deep
+  const thickness = Number($("genthick").value) || ($("fillpiece").value === "empty" ? 1 : 0), size = $("gensize").value;
   if (mode) {
     const curve = Number($("gencurve").value);
     const g = Mapgen.generate(seed, { mode, size, thickness, tile, tiles: wallLayout, tiles2: secondWallSet(), doors: $("gendoors").checked,
@@ -617,6 +618,17 @@ $("tileundo").addEventListener("click", () => {
   applyChoice(); noteBlankSlots(); changed();
   $("restylenote").textContent = "";
   say("The map's previous tileset is back.", true);
+});
+// The fill (website#332): flat or with details refills the rock of every wall set's walls; empty makes
+// random maps draw rock as its outline.
+$("fillpiece").addEventListener("change", (e) => {
+  Autotile.setFill(e.target.value);
+  if (e.target.value === "empty") { say("Empty fill: random maps draw rock as its outline only. Draw shapes with Filled off for outlines.", true); return; }
+  const sets = setsOf(), step = sets.length ? Autotile.retile(grid, sets, sets) : [], what = e.target.value === "details" ? "with the style's details" : "flat";
+  const done = step.length ? `Refilled ${tilesWord(step.length)} ${what}. Undo puts the old tiles back.` : `Rock is filled ${what}.`;
+  step.undone = `Refill undone: ${tilesWord(step.length)} back as they were.`; step.redone = done;
+  pushTiles(step); if (step.length) changed();
+  say(done, true);
 });
 // A new wall set recolours the walls drawn in the one before; Undo puts their colour back and keeps the
 // new set for drawing, so a second colour can still be added.

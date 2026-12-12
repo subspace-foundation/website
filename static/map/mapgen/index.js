@@ -262,9 +262,10 @@ function generateBase(seed, mode, options) {
     const grid = wallGrid(R, W, H, { N: N_TILES, ox, oy, depth: thickness || 1 << 20, tile });
     for (const f of m.flags) grid[(oy + f.y) * N_TILES + ox + f.x] = FLAG_TILE;
     if (options.tiles) Autotile.tidy(grid, options.tiles);
-    // the checks read the tiles as they finally are
+    // the checks read the tiles as they finally are; hollow rock (a band of wall round it, its inside
+    // left empty) is still rock, not open space
     const open = new Uint8Array(W * H);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const t = grid[(oy + y) * N_TILES + ox + x]; open[y * W + x] = t === 0 || t === FLAG_TILE ? 1 : 0; }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const t = grid[(oy + y) * N_TILES + ox + x]; open[y * W + x] = !R[y * W + x] && (t === 0 || t === FLAG_TILE) ? 1 : 0; }
     const report = analyse(m, open);
     out = { grid, labels: labelsOf(m, mode, ox, oy), checks: report.checks, stats: report.stats, shapes: "", ok: report.ok, tries: k + 1, mode, seed, size: [W, H], origin: [ox, oy], plan: m };
     if (report.ok) break;
