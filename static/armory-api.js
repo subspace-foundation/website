@@ -193,6 +193,21 @@ export function armory(fetchImpl = globalThis.fetch) {
     /** Shares the item in the Foundry, or shares it again (the snapshot is replaced). */
     share: (id) => call(`${at(id)}/share`, { method: "POST" }),
     unshare: (id) => call(`${at(id)}/share`, { method: "DELETE" }),
+    /** What the account wears: { slots, patches, cells, rules } (site-service "Wearing Armory items"). */
+    wearing: () => call(`${ARMORY}/slots`),
+    /** Wears item `item` (an id, or null to empty the slot) on `slot` for `ship`. */
+    wear: (slot, ship, item) => call(`${ARMORY}/slots`, { method: "PUT", body: { slot, ship, item } }),
+    /** Wears a single-icon item over the icons sheet, or takes it off. */
+    wearOver: (id) => call(`${at(id)}/wear`, { method: "POST" }),
+    takeOff: (id) => call(`${at(id)}/off`, { method: "POST" }),
+    sets: () => call(`${ARMORY}/sets`),
+    newSet: (name) => call(`${ARMORY}/sets`, { method: "POST", body: { name } }),
+    renameSet: (id, name) => call(`${ARMORY}/sets/${encodeURIComponent(id)}`, { method: "PATCH", body: { name } }),
+    removeSet: (id) => call(`${ARMORY}/sets/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    /** Puts `item` at the end of set `id` (out of any other), or with `inSet` false takes it out. */
+    setItem: (id, item, inSet) => call(`${ARMORY}/sets/${encodeURIComponent(id)}/items`, { method: "PUT", body: { item, in: inSet } }),
+    /** Wears set `id`: `ships` maps a ship item's id to its ship (0 leaves it out); `preview` only says what it would do. */
+    applySet: (id, { ships = {}, preview = false } = {}) => call(`${ARMORY}/sets/${encodeURIComponent(id)}/apply`, { method: "POST", body: { ships, preview } }),
   };
 }
 

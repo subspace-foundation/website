@@ -1,6 +1,8 @@
-/* My Armory's files (website#145): maps, tilesets, graphics and banners an account keeps, with a
-   section for each kind. armory.js mounts this with the page's own helpers; the Foundry uses
-   `fileCardParts` and `fileWords` for its shared files.
+/* My Armory's files (website#145, #296): maps, tilesets, graphics, banners and map objects an
+   account keeps, in the page's sections (armory-wear.js SECTIONS): graphics by the sheet they stand
+   in for, a group per sheet with the stock one first. armory.js mounts this with the page's own
+   helpers and `ctx.wear` (armory-sets.js: badges, wearing, sets, Watch it fly); the Foundry uses
+   `fileWords` for its shared files.
 
    Upload says what a file is in the browser (sheet-preview.js, the service's own rules) before it
    is sent, and asks which stock sheet a graphic stands in for only where its size fits several.
@@ -13,6 +15,13 @@ import { api, messageFor, dateWords } from "./account.js";
 import { armoryMessage } from "./armory-api.js";
 import { FILE_KINDS, kindOf, detect, sizeProblem, sheetNamed, bytesWords, preview, readBmpRgba } from "./sheet-preview.js";
 import { myArenas } from "./map/arena-send.js";
+import { SECTIONS, KINDS, kindsIn, sectionOf, sectionNamed, slotOf, LAB_PATH } from "./armory-wear.js";
+
+/** The sections that list files, and the sheet groups in each (`ship` for the ships). */
+export const FILE_SECTIONS = Object.freeze(SECTIONS.filter((s) => s.id !== "sets" && s.id !== "modes")
+  .map((s) => Object.freeze({ ...s, slots: s.id === "ships" ? ["ship"] : s.group ? kindsIn(s.group) : null })));
+/** Whether the page lists an item of this kind as a file. */
+export const isFile = (item) => !!item && item.kind !== "mode" && !!sectionOf(item);
 
 export const EDITOR_PATH = "/create/map/";
 export const STANDARD_TILESET = "/create/map/tiles.bm2";
@@ -109,6 +118,13 @@ export function mountFiles(ctx) {
   const tileset = standardTileset(fetchImpl);
   let files = [];
   const sections = new Map();
+  // a file's bytes, read once per page and version: the page draws again after each wear or set change
+  const read = new Map();
+  const bytesOf = (item) => {
+    const key = `${item.id}:${item.sha256 || item.updated_at || ""}`;
+    if (!read.has(key)) read.set(key, client.fileBytes(item.id).then((r) => { if (!r || !r.ok) read.delete(key); return r; }));
+    return read.get(key);
+  };
 
   // --- the upload: one picker for every kind
   const up = el("section", "set-sec am-upload");
@@ -118,7 +134,7 @@ export function mountFiles(ctx) {
   upH.id = "am-up-h";
   const total = el("span", "aside num am-files-count");
   upHead.append(upH, total);
-  const upHint = el("p", "hint", "Maps (.lvl), tilesets (a 304×160 BMP), graphics (a BMP or PNG the size of a stock sheet, like ship1 or bombs) and banners (a 12×8 BMP). Pick a file and the Armory says what it is before it keeps it.");
+  const upHint = el("p", "hint", "Ships and graphics (a BMP or PNG the size of a stock sheet, like ship1 or bombs), banners (a 12×8 BMP), tilesets (a 304×160 BMP) and maps (.lvl). Pick a file and the Armory says what it is and where it goes before it keeps it.");
   const pickLabel = el("label", "btn btn-secondary", "Upload a file");
   const input = el("input", "sr-only");
   input.type = "file";
@@ -132,47 +148,81 @@ export function mountFiles(ctx) {
   up.append(upHead, upHint, pickLabel, form, upMsg);
   home.append(up);
 
-  for (const k of FILE_KINDS) {
+  for (const k of FILE_SECTIONS) {
     const sec = el("section", "set-sec am-files");
-    sec.dataset.kind = k.id;
-    const h = el("h2", "h2", k.many);
+    sec.dataset.sec = k.id;
+    const h = el("h2", "h2", k.label);
     h.id = `am-${k.id}-h`;
     sec.setAttribute("aria-labelledby", h.id);
     const head = el("div", "sec-head");
     const n = el("span", "aside num");
     head.append(h, n);
-    const empty = el("p", "hint", `No ${k.many.toLowerCase()} yet.`);
-    const list = el("ul", "am-list am-filelist");
+    const empty = el("p", "hint", `No ${k.label.toLowerCase()} yet.`);
+    const list = el(k.slots ? "div" : "ul", k.slots ? "am-groups" : "am-list am-filelist");
     list.id = `am-${k.id}-list`;
     sec.append(head, empty, list);
     home.append(sec);
     sections.set(k.id, { sec, n, empty, list });
   }
 
+  /** One sheet's group: its name, where to make one, the stock sheet, then yours. */
+  function group(slot, mine) {
+    const g = el("section", "am-group");
+    g.dataset.slot = slot;
+    const head = el("div", "am-gtop");
+    const lab = el("a", "link am-lab", "Make one in the Ship Lab");
+    lab.href = LAB_PATH;
+    if (slot === "ship") {
+      // the section is the group: no second "Ships" heading
+      g.setAttribute("aria-labelledby", "am-ships-h");
+      head.append(lab);
+    } else {
+      const h = el("h3", "h3 am-ghead", KINDS[slot].label);
+      h.id = `am-g-${slot}`;
+      g.setAttribute("aria-labelledby", h.id);
+      head.append(h, lab);
+    }
+    const list = el("ul", "am-list am-filelist am-grid");
+    const first = ctx.wear && slot !== "ship" ? ctx.wear.defaultCard(slot) : null;
+    list.append(...[first, ...mine.map(card)].filter(Boolean));
+    g.append(head, ...(ctx.wear ? ctx.wear.groupExtras(slot, mine) : []), list);
+    return g;
+  }
+
   function render() {
     const lim = ctx.limits();
     const bytes = files.reduce((s, f) => s + (f.size || 0), 0);
     total.textContent = `${files.length} of ${lim.files} files · ${bytesWords(bytes)} of ${bytesWords(lim.file_bytes)}`;
-    for (const k of FILE_KINDS) {
+    for (const k of FILE_SECTIONS) {
       const s = sections.get(k.id);
-      const mine = files.filter((f) => f.kind === k.id);
+      const mine = files.filter((f) => sectionOf(f) === k.id);
       s.n.textContent = mine.length ? String(mine.length) : "";
-      s.empty.hidden = mine.length > 0;
-      s.list.replaceChildren(...mine.map(card));
+      if (k.slots) {
+        // a sheet's group shows when you have one of it, or always where the stock one can be worn
+        const groups = k.slots.map((slot) => [slot, mine.filter((f) => (slot === "ship" ? true : slotOf(f) === slot))])
+          .filter(([slot, list]) => list.length || (ctx.wear && slot !== "ship"));
+        s.empty.hidden = mine.length > 0 || groups.length > 0;
+        s.list.replaceChildren(...groups.map(([slot, list]) => group(slot, list)));
+      } else {
+        s.empty.hidden = mine.length > 0;
+        s.list.replaceChildren(...mine.map(card));
+      }
     }
+    if (ctx.onRender) ctx.onRender(files);
   }
 
   function card(item) {
     const li = el("li", "am-card am-filecard");
+    const note = el("p", "formmsg am-note");
+    note.setAttribute("role", "status");
     li.dataset.item = item.id;
-    const pv = previewBox(doc, item, () => client.fileBytes(item.id), { queue, tileset, decodePng: ctx.decodePng });
+    const pv = previewBox(doc, item, () => bytesOf(item), { queue, tileset, decodePng: ctx.decodePng });
     const words = el("div", "am-fwords");
-    words.append(el("h3", "am-name", item.name), el("p", "am-meta", fileWords(item)));
+    const wear = ctx.wear ? ctx.wear.cardBits(item, note) : null;
+    words.append(el("h3", "am-name", item.name), ...(wear ? wear.badges : []), el("p", "am-meta", fileWords(item)), ...(wear ? wear.lines : []));
     const top = el("div", "am-ftop");
     top.append(pv, words);
     const acts = el("div", "acts am-acts");
-    const note = el("p", "formmsg am-note");
-    note.setAttribute("role", "status");
     const extra = el("div", "am-extra");
     if (item.kind === "map") {
       const add = button("Add to my arena");
@@ -182,6 +232,7 @@ export function mountFiles(ctx) {
       edit.href = editorHref(item.id);
       acts.append(add, edit);
     }
+    if (wear) acts.append(...wear.buttons);
     const shareBits = ctx.sharing(item, acts, note);
     const dl = button("Download");
     const rn = ctx.renameFiles ? button("Rename") : null;
@@ -403,9 +454,10 @@ export function mountFiles(ctx) {
       files.unshift(r.data);
       form.replaceChildren();
       render();
-      say(upMsg, `Kept ${n} in ${k.many}.`, "ok");
+      const sec = sectionNamed(sectionOf(r.data) || "");
+      say(upMsg, `Kept ${n} in ${sec ? sec.label : k.many}.`, "ok");
     });
   }
 
-  return { show(items) { files = items.filter((x) => x && kindOf(x.kind)); render(); }, render };
+  return { show(items) { files = items.filter(isFile); render(); }, render, files: () => files };
 }
