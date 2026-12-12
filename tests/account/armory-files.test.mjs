@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
 import { SHEETS, detect, sheetsOf, sheetNamed, framesOf, preview, mapPicture, readBmpRgba, bytesWords, sizeProblem } from "../../static/sheet-preview.js";
-import { saveName, fileWords, nameFromFile, editorHref, RENAME_FILES, renameMessage } from "../../static/armory-files.js";
+import { saveName, fileWords, nameFromFile, editorHref, RENAME_FILES, renameMessage, PICTURE_ELSEWHERE } from "../../static/armory-files.js";
 import { mount } from "../../static/armory.js";
 import { mount as mountFoundry } from "../../static/foundry.js";
 import { MODE_FORMAT } from "../../static/armory-api.js";
@@ -270,74 +270,51 @@ function openArmory({ renameFiles = true, ...opts } = {}) {
   return { doc, root, fetch, downloads, section, card };
 }
 
-test("the Armory: a section per kind with its files and previews, apart from the game modes", async () => {
+test("the Armory's own sections: tilesets and maps with previews, apart from the game modes; pictures are the Dare page's (website#333)", async () => {
   const map = join(bmp(304, 160, 8, { pixels: true }), MAP);
   const { root, section, card } = openArmory({
-    files: [FILE("f1", "map", "Big arena"), FILE("f2", "graphic", "Red ships", { sheet: "ship1", file: "f2.png" }), FILE("f3", "tileset", "Ice")],
+    files: [FILE("f1", "map", "Big arena"), FILE("f2", "graphic", "Red ships", { sheet: "ship1", file: "f2.png" }), FILE("f3", "tileset", "Ice"), FILE("f4", "banner", "Flag")],
     bytes: { f1: map, f3: bmp(304, 160, 8, { pixels: true }) },
   });
   await settle();
-  assert.deepEqual(root.querySelectorAll(".am-files").map((s) => s.dataset.sec),
-    ["ships", "weapons", "items", "effects", "mapart", "mapobjects", "screen", "hud", "banners", "tilesets", "maps"]);
+  assert.deepEqual(root.querySelectorAll(".am-files").map((s) => s.dataset.sec), ["tilesets", "maps"]);
   assert.equal(section("maps").querySelectorAll(".am-filecard").length, 1);
-  assert.equal(section("ships").querySelectorAll(".am-filecard").length, 1, "a ship sheet is a ship");
-  assert.equal(section("banners").querySelector(".hint")._text, "No banners yet.");
-  assert.equal(section("banners").querySelector(".hint").hidden, false);
+  assert.equal(section("tilesets").querySelectorAll(".am-filecard").length, 1);
+  assert.equal(card("Red ships"), undefined, "a ship is the Dare page's");
+  assert.equal(card("Flag"), undefined, "a banner is the Dare page's");
   assert.equal(root.querySelectorAll(".am-card").filter((c) => !c.className.includes("am-filecard")).length, 1, "the game mode is still in its own list");
-  assert.match(root.querySelector(".am-files-count")._text, /^3 of 300 files · /);
+  assert.match(root.querySelector(".am-files-count")._text, /^4 of 300 files · /, "the limit counts the pictures too");
   assert.ok(card("Big arena").querySelector("canvas"), "the map is drawn");
-  assert.equal(card("Red ships").querySelector(".pv-none")._text, "Can't preview this file.", "its bytes aren't there");
   assert.equal(card("Big arena").link("Open in the map editor").href, "/create/map/?armory=f1");
   assert.ok(card("Big arena").button("Add to my arena"));
   assert.equal(card("Ice").button("Add to my arena"), null, "only a map goes to an arena");
 });
 
-test("upload: what a file is, said before it's kept; a graphic that fits several sheets asks which", async () => {
+test("upload: a tileset or a map, said before it's kept; a picture goes to the Dare page's sections", async () => {
+  for (const [w, h, name] of [[160, 24, "engyfont"], [232, 28, "hlthbar"], [234, 144, "icons"], [132, 26, "icondoor"], [384, 192, "tallfont"], [128, 40, "colors"]]) {
+    assert.deepEqual(detect(png(w, h)).sheets, [name]);
+    assert.equal(framesOf(name).count, Math.floor(w / sheetNamed(name).fw) * Math.floor(h / sheetNamed(name).fh), name);
+  }
   const { root, fetch, section } = openArmory();
   await settle();
   const input = root.querySelector("#am-upfile");
   input.files = [{ name: "ships.bmp", bytes: bmp(360, 144, 8) }];
   await input.fire("change");
   await settle();
-  assert.match(root.querySelector(".am-upfields").textContent, /ships\.bmp is a graphic \(360×144\)/);
-  const sheet = root.querySelector("#am-up-sheet");
-  assert.deepEqual(sheet.children.slice(1).map((o) => o.value), ["ship1", "ship2", "ship3", "ship4", "ship5", "ship6", "ship7", "ship8"]);
-  const form = root.querySelector(".am-upfields");
-  await form.fire("submit");
-  assert.equal(root.querySelector("#am-up-msg")._text, "Say which graphic it is first.");
-  assert.equal(fetch.calls.filter((c) => c.method === "POST").length, 0);
-  sheet.value = "ship3";
-  root.querySelector("#am-up-by").value = "Kestrel";
-  await form.fire("submit");
-  await settle();
-  const post = fetch.calls.find((c) => c.method === "POST");
-  const q = new URLSearchParams(post.path.split("?")[1]);
-  assert.deepEqual(Object.fromEntries(q), { kind: "graphic", name: "ships", made_by: "Kestrel", sheet: "ship3" });
-  assert.ok(post.body instanceof Uint8Array, "the raw file is the body");
-  assert.equal(root.querySelector("#am-up-msg")._text, "Kept ships in Ships.");
-  assert.equal(section("ships").querySelectorAll(".am-filecard").length, 1);
-});
-
-test("upload: the HUD sheets are graphics, kept without asking which (site-service#66)", async () => {
-  for (const [w, h, name] of [[160, 24, "engyfont"], [232, 28, "hlthbar"], [234, 144, "icons"], [132, 26, "icondoor"], [384, 192, "tallfont"], [128, 40, "colors"]]) {
-    assert.deepEqual(detect(png(w, h)).sheets, [name]);
-    assert.equal(framesOf(name).count, Math.floor(w / sheetNamed(name).fw) * Math.floor(h / sheetNamed(name).fh), name);
-  }
-  assert.equal(framesOf("icons").count, 54, "the item icons: 9 to a row, 6 rows");
-  const { root, fetch, section } = openArmory();
-  await settle();
-  const input = root.querySelector("#am-upfile");
-  input.files = [{ name: "my icons.png", bytes: png(234, 144) }];
+  assert.equal(root.querySelector("#am-up-msg")._text, `ships.bmp: ${PICTURE_ELSEWHERE}`);
+  assert.equal(root.querySelector(".am-upfields"), null);
+  input.files = [{ name: "ice.bmp", bytes: bmp(304, 160, 8, { pixels: true }) }];
   await input.fire("change");
   await settle();
-  assert.equal(root.querySelector("#am-up-sheet"), null, "one sheet fits: nothing to ask");
+  assert.match(root.querySelector(".am-upfields").textContent, /ice\.bmp is a tileset \(304×160\)/);
+  root.querySelector("#am-up-by").value = "Kestrel";
   await root.querySelector(".am-upfields").fire("submit");
   await settle();
   const post = fetch.calls.find((c) => c.method === "POST");
-  assert.equal(new URLSearchParams(post.path.split("?")[1]).get("kind"), "graphic");
-  assert.equal(root.querySelector("#am-up-msg")._text, "Kept my icons in HUD.");
-  assert.deepEqual(section("hud").querySelectorAll(".am-filecard").filter((c) => !c.className.includes("am-default")).map((c) => c.querySelector(".am-name")._text), ["my icons"],
-    "beside the stock cards");
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(post.path.split("?")[1])), { kind: "tileset", name: "ice", made_by: "Kestrel" });
+  assert.ok(post.body instanceof Uint8Array, "the raw file is the body");
+  assert.equal(root.querySelector("#am-up-msg")._text, "Kept ice in Tilesets.");
+  assert.equal(section("tilesets").querySelectorAll(".am-filecard").length, 1);
 });
 
 test("upload: a file that isn't one of the four is refused with its reason, and never sent", async () => {
@@ -382,55 +359,55 @@ test("upload: a site that takes no files says so, and nothing is added", async (
 
 test("files have Rename by default, now that the service renames them (site-service#55)", async () => {
   assert.equal(RENAME_FILES, true);
-  const { card } = openArmory({ renameFiles: null, files: [FILE("f1", "banner", "Flag")] });
+  const { card } = openArmory({ renameFiles: null, files: [FILE("f1", "tileset", "Ice")] });
   await settle();
-  assert.ok(card("Flag").button("Rename") && card("Flag").button("Download") && card("Flag").button("Delete"));
-  const off = openArmory({ renameFiles: false, files: [FILE("f1", "banner", "Flag")] });
+  assert.ok(card("Ice").button("Rename") && card("Ice").button("Download") && card("Ice").button("Delete"));
+  const off = openArmory({ renameFiles: false, files: [FILE("f1", "tileset", "Ice")] });
   await settle();
-  assert.equal(off.card("Flag").button("Rename"), null);
+  assert.equal(off.card("Ice").button("Rename"), null);
 });
 
 test("rename: a name the service refuses says so in its words, not a game mode's", async () => {
-  const { card } = openArmory({ files: [FILE("f1", "banner", "Flag")], renameRefuse: "A name has no control characters." });
+  const { card } = openArmory({ files: [FILE("f1", "tileset", "Ice")], renameRefuse: "A name has no control characters." });
   await settle();
-  await card("Flag").button("Rename").click();
-  card("Flag").querySelector(".am-rename").querySelector("input").value = "Team flag";
-  await card("Flag").querySelector(".am-rename").fire("submit");
+  await card("Ice").button("Rename").click();
+  card("Ice").querySelector(".am-rename").querySelector("input").value = "Ice field";
+  await card("Ice").querySelector(".am-rename").fire("submit");
   await settle();
-  assert.equal(card("Flag").querySelector(".am-note")._text, "The service refused the name: A name has no control characters.");
+  assert.equal(card("Ice").querySelector(".am-note")._text, "The service refused the name: A name has no control characters.");
   assert.equal(renameMessage({ ok: false, error: { code: "invalid_item", message: "" } }), "The service refused the name.");
   assert.match(renameMessage({ ok: false, error: { code: "no_such_item", message: "" } }), /That file is no longer in your Armory/);
 });
 
 test("rename a shared file: the Foundry keeps the old name until it's shared again", async () => {
-  const { root, card } = openArmory({ files: [FILE("f1", "banner", "Flag", { shared: { fid: "s1", state: "shared" } })] });
+  const { root, card } = openArmory({ files: [FILE("f1", "tileset", "Ice", { shared: { fid: "s1", state: "shared" } })] });
   await settle();
-  await card("Flag").button("Rename").click();
-  card("Flag").querySelector(".am-rename").querySelector("input").value = "Team flag";
-  await card("Flag").querySelector(".am-rename").fire("submit");
+  await card("Ice").button("Rename").click();
+  card("Ice").querySelector(".am-rename").querySelector("input").value = "Ice field";
+  await card("Ice").querySelector(".am-rename").fire("submit");
   await settle();
-  assert.equal(root.querySelector("#modes-msg")._text, "Renamed to Team flag. The Foundry shows the old name until you share it again.");
+  assert.equal(root.querySelector("#modes-msg")._text, "Renamed to Ice field. The Foundry shows the old name until you share it again.");
 });
 
 test("rename, download and delete a file", async () => {
-  const { root, fetch, downloads, card } = openArmory({ files: [FILE("f1", "banner", "Flag")], bytes: { f1: bmp(12, 8, 8, { pixels: true }) } });
+  const { root, fetch, downloads, card } = openArmory({ files: [FILE("f1", "tileset", "Ice")], bytes: { f1: bmp(304, 160, 8, { pixels: true }) } });
   await settle();
-  await card("Flag").button("Rename").click();
-  const input = card("Flag").querySelector(".am-rename").querySelector("input");
-  input.value = "Team flag";
-  await card("Flag").querySelector(".am-rename").fire("submit");
+  await card("Ice").button("Rename").click();
+  const input = card("Ice").querySelector(".am-rename").querySelector("input");
+  input.value = "Ice field";
+  await card("Ice").querySelector(".am-rename").fire("submit");
   await settle();
-  assert.deepEqual(fetch.calls.find((c) => c.method === "PATCH"), { method: "PATCH", path: "/api/me/armory/f1", body: { name: "Team flag" } });
-  assert.equal(root.querySelector("#modes-msg")._text, "Renamed to Team flag.");
-  await card("Team flag").button("Download").click();
+  assert.deepEqual(fetch.calls.find((c) => c.method === "PATCH"), { method: "PATCH", path: "/api/me/armory/f1", body: { name: "Ice field" } });
+  assert.equal(root.querySelector("#modes-msg")._text, "Renamed to Ice field.");
+  await card("Ice field").button("Download").click();
   await settle();
-  assert.equal(downloads[0].name, "Team flag.bmp");
-  assert.equal(downloads[0].bytes.length, bmp(12, 8, 8, { pixels: true }).length);
-  await card("Team flag").button("Delete").click();
-  await card("Team flag").button("Delete it").click();
+  assert.equal(downloads[0].name, "Ice field.bmp");
+  assert.equal(downloads[0].bytes.length, bmp(304, 160, 8, { pixels: true }).length);
+  await card("Ice field").button("Delete").click();
+  await card("Ice field").button("Delete it").click();
   await settle();
   assert.ok(fetch.calls.some((c) => c.method === "DELETE" && c.path === "/api/me/armory/f1"));
-  assert.equal(card("Team flag"), undefined);
+  assert.equal(card("Ice field"), undefined);
 });
 
 test("add a map to my arena: the zone is given the map's address, hash and size", async () => {

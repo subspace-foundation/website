@@ -50,6 +50,16 @@ names the category of each entry.
 | **Original game developer assets** (`original-developer`) | Art from the original SubSpace and Continuum games: `tiles.bm2`, the `over1.bm2`–`over5.bm2` map objects, `tallfont.bm2` and the other classic graphics, and anything converted from them. Also recordings of the game that show them. | **Not licensed to this project. Rights status unverified.** |
 | **Historical community assets** (`historical-community`) | Maps, tilesets and graphics made by players and zone staff for the classic game. | **Unverified unless the registry records a documented permission.** |
 
+**Classic art on the site, not in this repository** (the maintainer's decision, 2026-12-12).
+The site is a personal tool site, and may show and serve original game developer assets and
+historical community assets where a page needs them: My Armory shows the game's own graphics as each
+sheet's Default, as the game does, and the map editor and Tileset tool show the classic tiles and
+community tilesets. This repository commits none of those pixels. The build copies them into the
+built site only (`dist/`), from where they already live: the game client's bundled graphics (the
+pinned oss-client source carries them in `assets/classic/graphics/`, as upstream ships them), or
+the private repository that holds the Classic community tilesets. The site credits the art as the
+game's own and never presents it as open source or the project's own.
+
 The repository's MIT licence covers only the first category and the project's own work in the
 second. It does not cover any other asset, and nothing in this repository grants, implies or
 changes a licence for one. [`NOTICE.md`](NOTICE.md) states this beside the licence.

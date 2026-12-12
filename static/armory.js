@@ -1,6 +1,5 @@
-/* My Armory (/armory/): everything a pilot keeps for themselves on the site, a section at a time
-   (armory-wear.js SECTIONS, picked from the nav or the address's #hash): sets, ships and the other
-   graphics by sheet (worn from here: armory-sets.js), banners, tilesets, maps and game modes.
+/* My Armory (/armory/): this site's own sections of it (armory-files.js SECTIONS): tilesets, maps
+   and game modes, a section at a time, picked from the nav or the address's #hash.
 
    Game modes: see them, rename,
    delete and download them, import a mode file, and open one in the game mode wizard on My zones.
@@ -10,13 +9,17 @@
 
    It talks to the site service through armory-api.js (site-service docs/api.md, "Armory"), and reads
    the account (/api/me, for its pilot names) and its zones (/api/me/zones, for where a mode opens).
-   Nothing in the Armory is public. Text from the service is only ever set as textContent. */
+   Nothing in the Armory is public. Text from the service is only ever set as textContent.
+
+   Hosted (website#333): My Armory is the maintainer's Dare zone Armory, ported (static/armory/). This
+   module runs only its Tilesets, Maps and Game modes sections there, in [data-armory][data-hosted]: it draws no
+   nav of its own (the Dare page's picks the section, through window.FoundationArmory.show), leaves a
+   signed-out visitor to the Dare page's own sign-in note, and says when its lists change with a
+   "foundation-armory-changed" event, so the Dare nav's counts follow. */
 
 import { api, messageFor, forgetPilot, dateWords, PATHS } from "./account.js";
 import { armory, armoryMessage, readModeFile, modeFile, LIMITS } from "./armory-api.js";
-import { mountFiles, RENAME_FILES } from "./armory-files.js";
-import { mountWear } from "./armory-sets.js";
-import { SECTIONS, sectionOf, sectionNamed } from "./armory-wear.js";
+import { mountFiles, RENAME_FILES, SECTIONS, sectionOf, sectionNamed } from "./armory-files.js";
 
 export const ARMORY_PATH = "/armory/";
 export const ZONES_PATH = "/zones/";
@@ -97,8 +100,10 @@ export function mount(doc = document, env = {}) {
   let zones = [];
   let limits = LIMITS;
 
+  const hosted = root.dataset.hosted !== undefined;
   function signedOut() {
     forgetPilot(store, doc);
+    if (hosted) return; // the Dare page says to sign in
     loc.assign(`${PATHS.signIn}?next=${encodeURIComponent(ARMORY_PATH)}`);
   }
   /** True when the caller should stop (signed out). */
@@ -315,40 +320,34 @@ export function mount(doc = document, env = {}) {
 
   if (pick) pick.addEventListener("change", render);
 
-  // --- files: maps, tilesets, graphics and banners (armory-files.js)
+  // --- files: tilesets and maps (armory-files.js)
   let fileItems = [];
   const filesHome = $("#files-home");
   const nav = filesHome ? $("#am-nav") || el("nav", "am-nav") : null;
-  const wear = filesHome ? mountWear({
-    doc, el, button, say, out, client, msg, fetchImpl, decodePng: env.decodePng,
-    files: () => (filesPart ? filesPart.files() : []),
-    render: () => { if (filesPart) filesPart.render(); },
-  }) : null;
   if (filesHome) {
     nav.setAttribute("aria-label", "Armory sections");
     if (!nav.parent && !nav.parentNode) filesHome.append(nav);
-    filesHome.append(wear.setsSection);
   }
   const filesPart = filesHome ? mountFiles({
     doc, home: filesHome, fetchImpl, client, el, say, button, out, download, readBytes, msg,
     sharing: (item, acts, note) => sharing(item, acts, note),
     names: () => names, limits: () => limits, decodePng: env.decodePng,
     renameFiles: env.renameFiles ?? RENAME_FILES,
-    wear, onRender: () => { wear.drawSets(); drawNav(); },
+    onRender: () => drawNav(),
   }) : null;
   /** After a share change: draws whichever list the item is in again. */
   function rerender() { render(); if (filesPart) filesPart.render(); }
 
   // --- the sections: one shown at a time, picked from the nav (and kept in the address)
   const fromHash = () => { const h = String((loc && loc.hash) || "").replace(/^#/, "").toLowerCase(); return sectionNamed(h) ? h : ""; };
-  let shown = fromHash() || "weapons";
+  let shown = hosted ? "maps" : fromHash() || "maps";
   function countOf(id) {
-    if (id === "sets") return wear ? wear.state().sets.length : 0;
     if (id === "modes") return items.length;
     return (filesPart ? filesPart.files() : []).filter((f) => sectionOf(f) === id).length;
   }
   function drawNav() {
     if (!nav) return;
+    if (hosted) { nav.hidden = true; showSection(); changed(); return; }
     nav.replaceChildren(...SECTIONS.map((sec) => {
       const b = el("button", "am-navbtn");
       b.type = "button";
@@ -365,7 +364,20 @@ export function mount(doc = document, env = {}) {
     for (const b of nav.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.sec === shown));
     for (const sec of root.querySelectorAll("section")) if (sec.dataset && sec.dataset.sec) sec.hidden = sec.dataset.sec !== shown;
     const up = filesHome.querySelector(".am-upload");
-    if (up) up.hidden = shown === "sets" || shown === "modes";
+    if (up) up.hidden = shown === "modes";
+  }
+
+  /** Hosted: the Dare page's nav counts these sections, so it hears when they change. */
+  function changed() {
+    if (!hosted) return;
+    const view = doc.defaultView;
+    if (view && typeof view.CustomEvent === "function") view.dispatchEvent(new view.CustomEvent("foundation-armory-changed"));
+  }
+  if (hosted && doc.defaultView) {
+    doc.defaultView.FoundationArmory = {
+      show(id) { if (sectionNamed(id)) { shown = id; if (nav) showSection(); } },
+      count: (id) => countOf(id),
+    };
   }
 
   async function load() {
@@ -386,7 +398,6 @@ export function mount(doc = document, env = {}) {
       $("#am-zone").hidden = zones.length < 2;
     }
     if (noZones) noZones.hidden = zones.length > 0;
-    if (wear) await wear.load();
     say(state, "");
     home.hidden = false;
     render();

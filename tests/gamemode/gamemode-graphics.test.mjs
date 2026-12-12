@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { SLOTS, find, slotsFor, fits, cleanPick, normalise, url, describe, applyPlan, picksToKeep, pickLines } from "../../static/gamemode-graphics.js";
 import { ITEMS } from "../../static/gamemode-art/index.js";
-import { KINDS } from "../../static/armory-wear.js";
+import { createRequire } from "node:module";
+// The Armory's kinds: the ported Dare zone Armory's table (website#333).
+const KINDS = Object.fromEntries(createRequire(import.meta.url)("../../static/armory/api.js").KINDS.map((k) => [k.name, k]));
 
 const FEATURES = new Set(readdirSync("features", { withFileTypes: true }).filter((d) => d.isDirectory())
   .flatMap((d) => { try { return [readFileSync(`features/${d.name}/feature.toml`, "utf8").match(/^id = "([^"]+)"/m)[1]]; } catch { return []; } }));

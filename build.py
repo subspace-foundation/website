@@ -402,6 +402,44 @@ def collect_classic_objects(sources: list[dict], local: Path | None, cache: Path
     return {}
 
 
+# The classic sheets My Armory shows as each sheet's Default (static/armory/api.js KINDS, and ships).
+CLASSIC_GRAPHICS = ("bullets", "bombs", "mines", "shrapnel", "repel", "rocket", "prizes", "powerb", "flag",
+                    "goal", "explode0", "explode1", "explode2", "empburst", "warp", "warppnt", "exhaust",
+                    "shield", "super", "over1", "over2", "over3", "over4", "over5", "wall", "gradient",
+                    "hlthbar", "engyfont", "icons", "icondoor", "tallfont", "colors", "ships")
+
+
+def collect_classic_graphics(sources: list[dict], local: Path | None, cache: Path) -> dict[str, bytes]:
+    """The game's own graphics for My Armory's Default cards (ASSET_POLICY.md: classic art on the site,
+    not in this repository), from the folder of the first source's `classic_tiles`, as file name
+    -> bytes: each sheet as <name>.png or <name>.bmp by what it holds, plus index.json mapping each
+    name to its file. Not this project's work: copied into the build, never committed here. A sheet
+    that is missing or neither PNG nor BMP is left out, and the Armory shows the base set's or none."""
+    for src in sources:
+        if src.get("classic_tiles"):
+            base = local if local else fetch_source(src, cache)
+            folder = (base / src["classic_tiles"]).parent
+            if not folder.is_dir():
+                return {}
+            by_name = {f.name.lower(): f for f in folder.iterdir() if f.is_file()}
+            found, index = {}, {}
+            for name in CLASSIC_GRAPHICS:
+                f = by_name.get(f"{name}.bm2")
+                data = f.read_bytes() if f else b""
+                ext = "png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "bmp" if data[:2] == b"BM" else None
+                if ext:
+                    found[f"{name}.{ext}"] = data
+                    index[name] = f"{name}.{ext}"
+            if len(index) < len(CLASSIC_GRAPHICS):
+                print(f"warning: source {src['name']!r} has {len(index)} of the {len(CLASSIC_GRAPHICS)} classic "
+                      "graphics My Armory shows; the rest show the base set's or none", file=sys.stderr)
+            if index:
+                found["index.json"] = (json.dumps({"collection": "The game's own graphics", "sheets": index},
+                                                  indent=2) + "\n").encode()
+            return found
+    return {}
+
+
 def collect_packs(sources: list[dict], local: Path | None, cache: Path) -> list[tuple[Pack, Path]]:
     found: list[tuple[Pack, Path]] = []
     seen: dict[str, str] = {}
@@ -2858,6 +2896,11 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         (out / "create" / "map" / "tiles.bm2").write_bytes(tiles)
     for name, data in collect_classic_objects(sources, local, cache or ROOT / ".cache").items():
         (out / "create" / "map" / f"{name}.png").write_bytes(data)
+    graphics = collect_classic_graphics(sources, local, cache or ROOT / ".cache")
+    if graphics:
+        (out / "create" / "classic" / "graphics").mkdir(parents=True)
+        for name, data in graphics.items():
+            (out / "create" / "classic" / "graphics" / name).write_bytes(data)
     if client_web:
         copy_client_web(client_web, out / "create" / "client")
     (out / "404.html").write_text(render("404.html", "Not found · Foundation", "", ""), "utf-8")
