@@ -814,16 +814,25 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     });
   }
 
+  /** "Find more on Bundles": every bundle, each with Add to my zone (website#328). */
+  function findMore() {
+    const p = el("p", "hint of-more");
+    const a = el("a", "link", "Bundles");
+    a.href = "/bundles/";
+    p.append("Find more on ", a, ".");
+    return p;
+  }
+
   function showAdd() {
     addBox.replaceChildren();
     addBox.wizard = null;
     if (comod || !listed.size) {
-      if (!comod && !listed.size) addBox.append(el("p", "hint", "The zone's operator lists no bundles for owners, so none can be added from here."));
+      if (!comod && !listed.size) addBox.append(el("p", "hint", "The zone's operator lists no bundles for owners, so none can be added from here."), findMore());
       return;
     }
     const can = installable(entries, policy, features.map((f) => f.id));
     const h = el("h5", "h3", "Add a bundle");
-    addBox.append(h);
+    addBox.append(h, findMore());
     if (features.length >= max) { addBox.append(el("p", "hint", `${name} has as many bundles as the zone allows: ${max}. Remove one to add another.`)); return; }
     if (!can.length) {
       addBox.append(el("p", "hint", cat && cat.ok
@@ -831,6 +840,25 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         : "The catalogue could not be read, so nothing can be added now."));
       return;
     }
+    // What the zone lets owners add, each with its own Add, which starts the wizard on it (website#328).
+    const offer = el("ul", "of-offer");
+    offer.setAttribute("aria-label", `Bundles you can add to ${name}`);
+    for (const e of can) {
+      const li = el("li", "of-offer-row");
+      const main = el("div", "of-offer-main");
+      main.append(el("span", "of-offer-name", e.name || e.id));
+      if (e.summary) main.append(el("span", "hint", e.summary));
+      const go = button("Add", "btn btn-secondary btn-sm");
+      go.setAttribute("aria-label", `Add ${e.name || e.id}`);
+      go.addEventListener("click", () => {
+        if (!addBox.wizard) return;
+        addBox.wizard.pick(e.id);
+        addBox.querySelector(".mw h5")?.focus?.();
+      });
+      li.append(main, go);
+      offer.append(li);
+    }
+    addBox.append(el("p", "hint of-offer-head", "This zone lets you add:"), offer);
     // openOwnerPart (zone-owner.js) finds the wizard here, for an Armory link's saved mode.
     addBox.wizard = showModeWizard(addBox, {
       el, button, say, msg, arena: name, entries: can,

@@ -383,3 +383,25 @@ test("a bundle with settings to place on the map opens the arena's Game mode tab
   const c = arenaChoice("z1", rec("duel"), [], { ...POLICY }, placed, ID);
   assert.deepEqual([c.kind, c.action, c.install, c.href], ["setup", "Set it up", false, `/my-arenas/#zone=z1&arena=duel&add=${ID}`]);
 });
+
+test("on the Bundles list every row's box is wired, with a small button of its own (website#328)", () => {
+  const doc = { createElement: (t) => new El(t, doc) };
+  const top = new El("body", doc);
+  for (const [id, name] of [[ID, "Tag run"], ["example.other", "Other"]]) {
+    const box = new El("div", doc);
+    box.className = "add-zone add-zone-inline";
+    Object.assign(box.dataset, { addFeature: id, name });
+    top.append(box);
+  }
+  doc.querySelectorAll = (s) => top.querySelectorAll(s);
+  assert.equal(mount(doc, { fetch: router({}), location: HERE }), 2);
+  const buttons = top.all().filter((e) => e.tagName === "BUTTON" && e._text === "Add to my zone");
+  assert.equal(buttons.length, 2);
+  for (const b of buttons) assert.equal(b.className, "btn btn-secondary btn-sm add-zone-btn");
+  const panels = buttons.map((b) => b.getAttribute("aria-controls"));
+  assert.notEqual(panels[0], panels[1], "each row opens its own panel");
+  const page = featurePage();
+  mount(page.doc, { fetch: router({}), location: HERE });
+  const box = page.box;
+  assert.equal(box.all().find((e) => e.tagName === "BUTTON").className, "btn btn-primary add-zone-btn", "the bundle page keeps its big one");
+});

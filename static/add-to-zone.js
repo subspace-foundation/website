@@ -167,7 +167,9 @@ export function mount(doc = document, env = {}) {
   function wire(box) {
     const id = box.dataset.addFeature;
     const name = box.dataset.name || id;
-    const btn = el("button", "btn btn-primary add-zone-btn", "Add to my zone");
+    // Under a row of the Bundles list (website#328) the button is a small one.
+    const inline = String(box.className).split(/\s+/).includes("add-zone-inline");
+    const btn = el("button", inline ? "btn btn-secondary btn-sm add-zone-btn" : "btn btn-primary add-zone-btn", "Add to my zone");
     btn.type = "button";
     btn.setAttribute("aria-expanded", "false");
     const panel = el("div", "add-zone-panel");
