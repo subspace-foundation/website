@@ -1,0 +1,112 @@
+{
+ "licence": "CC0-1.0",
+ "made_by": "tools/make-base-set.mjs, from the Ship Lab's own generators (procgen.js, graphics.js)",
+ "ships": [
+  {
+   "ship": 1,
+   "name": "Warbird",
+   "file": "ship1.png",
+   "seed": 1635913344,
+   "hull": "fighter",
+   "palette": "rust"
+  },
+  {
+   "ship": 2,
+   "name": "Javelin",
+   "file": "ship2.png",
+   "seed": 787084029,
+   "hull": "interceptor",
+   "palette": "rust"
+  },
+  {
+   "ship": 3,
+   "name": "Spider",
+   "file": "ship3.png",
+   "seed": 284779349,
+   "hull": "fighter",
+   "palette": "rust"
+  },
+  {
+   "ship": 4,
+   "name": "Leviathan",
+   "file": "ship4.png",
+   "seed": 40805289,
+   "hull": "heavy",
+   "palette": "rust"
+  },
+  {
+   "ship": 5,
+   "name": "Terrier",
+   "file": "ship5.png",
+   "seed": 767757735,
+   "hull": "wing",
+   "palette": "rust"
+  },
+  {
+   "ship": 6,
+   "name": "Weasel",
+   "file": "ship6.png",
+   "seed": 974364787,
+   "hull": "interceptor",
+   "palette": "rust"
+  },
+  {
+   "ship": 7,
+   "name": "Lancaster",
+   "file": "ship7.png",
+   "seed": 257781478,
+   "hull": "heavy",
+   "palette": "rust"
+  },
+  {
+   "ship": 8,
+   "name": "Shark",
+   "file": "ship8.png",
+   "seed": 1887705374,
+   "hull": "wing",
+   "palette": "rust"
+  }
+ ],
+ "sheets": {
+  "bullets": {
+   "file": "bullets.png",
+   "seed": 101
+  },
+  "bombs": {
+   "file": "bombs.png",
+   "seed": 102
+  },
+  "mines": {
+   "file": "mines.png",
+   "seed": 103
+  },
+  "shrapnel": {
+   "file": "shrapnel.png",
+   "seed": 104
+  },
+  "prizes": {
+   "file": "prizes.png",
+   "seed": 105
+  },
+  "powerb": {
+   "file": "powerb.png",
+   "seed": 106
+  },
+  "flag": {
+   "file": "flag.png",
+   "seed": 107
+  },
+  "shield": {
+   "file": "shield.png",
+   "seed": 108
+  },
+  "super": {
+   "file": "super.png",
+   "seed": 109
+  },
+  "warppnt": {
+   "file": "warppnt.png",
+   "seed": 110
+  }
+ }
+}
