@@ -1,0 +1,129 @@
+// Node tests for the pen-drawn bases (static/map/mapgen/basegen.js and basecheck.js, website#265):
+// every base passes its checks at every shape, symmetry and width; one main path covers most of it;
+// extra links are rare; symmetric bases are exact images; corridors vary but never narrow below the
+// gap allowed; sizes are as designed; a seed always gives the same base.
+//   node --test tests/map/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { makeBase, spiralRuns, minGap, SHAPES, SYMMETRIES, OPEN, WALL, OUTSIDE } from "../../static/map/mapgen/basegen.js";
+import { checkBase, flyable } from "../../static/map/mapgen/basecheck.js";
+
+const WIDTHS = [5, 6, 7, 10];
+const SEEDS = Array.from({ length: 200 }, (_, i) => i + 1);
+const failed = (r) => r.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.value}`);
+
+test("every base passes its checks: 200 seeds x every shape, symmetry and width, straight and curved walls", () => {
+  const ids = new Set();
+  for (const shape of SHAPES) for (const sym of SYMMETRIES) for (const width of WIDTHS) for (const seed of SEEDS) {
+    const b = makeBase(seed, { shape, sym, width, curve: seed % 2 }), r = checkBase(b);
+    assert.deepEqual(failed(r), [], `${shape} ${sym} width ${width} seed ${seed}`);
+    for (const c of r.checks) ids.add(c.id);
+  }
+  assert.deepEqual([...ids].sort(), ["closed", "connected", "fair", "path", "walls", "width"]);
+});
+
+test("one main path covers at least 90% of the cells; extra links are rare, and none with loops none", () => {
+  let bases = 0, many = 0, runs = 0, paths = 0;
+  for (const shape of SHAPES) for (const sym of SYMMETRIES) for (const seed of SEEDS) {
+    const b = makeBase(seed, { shape, sym }), r = checkBase(b);
+    assert.ok(r.coverage >= 0.9, `${shape} ${sym} seed ${seed}: ${r.coverage}`);
+    bases++;
+    if (b.links.length / b.paths.length > 1) many++;
+    // the anti-spiral rule: no path has 4 or more same-way turns in a row more than twice
+    for (const p of b.paths) { const k = spiralRuns(p.cells, b.nx, 4); assert.ok(k <= 2, `${shape} ${sym} seed ${seed}: ${k} runs`); runs += k; paths++; }
+    if (seed <= 50) assert.equal(makeBase(seed, { shape, sym, loops: "none" }).links.length, 0);
+  }
+  assert.ok(many / bases <= 0.2, `${many} of ${bases} bases have more than one extra link per half`);
+  // measured when written: 2.6% of bases with more than one extra link per half, and about 0.6 runs of
+  // 4 same-way turns per path
+  assert.ok(runs / paths < 1, `${runs} runs of 4 same-way turns in ${paths} paths`);
+});
+
+test("mirror bases are exact left/right images and point bases exact half turns, tile for tile", () => {
+  for (const shape of SHAPES) for (const width of [5, 7]) for (const seed of SEEDS.slice(0, 40)) {
+    for (const sym of ["mirror", "point"]) {
+      const { W, H, a, paths } = makeBase(seed, { shape, sym, width, curve: seed % 2 });
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const t = sym === "mirror" ? y * W + W - 1 - x : (H - 1 - y) * W + W - 1 - x;
+        assert.equal(a[y * W + x], a[t], `${shape} ${sym} width ${width} seed ${seed} at ${x},${y}`);
+      }
+      assert.equal(paths[0].tiles, paths[1].tiles);
+    }
+  }
+});
+
+test("corridors vary along the path, never under 6 tiles unless the width set is, and wider straights appear", () => {
+  let wide = 0;
+  for (const width of WIDTHS) for (const seed of SEEDS.slice(0, 50)) {
+    const b = makeBase(seed, { width }), all = [...b.cw, ...b.rh];
+    assert.ok(new Set(all).size >= 2, `width ${width} seed ${seed}: ${all}`);
+    assert.ok(Math.min(...all) >= minGap(width), `width ${width} seed ${seed}: ${all}`);
+    assert.ok(Math.max(...all) <= width + 3);
+    if (all.includes(width + 3)) wide++;
+    const flat = makeBase(seed, { width, vary: false });
+    assert.deepEqual(new Set([...flat.cw, ...flat.rh]), new Set([width]));
+  }
+  assert.ok(wide > 50, `${wide} of 200 bases have a wider straight`);
+  assert.equal(minGap(5), 5); assert.equal(minGap(7), 6);
+});
+
+test("the 45 degree cuts round corners only where a ship of the narrowest gap still turns, and never close a path", () => {
+  let cut = 0;
+  for (const width of [6, 7]) for (const seed of SEEDS.slice(0, 40)) {
+    const sq = makeBase(seed, { width, curve: 0 }), cv = makeBase(seed, { width, curve: 1 });
+    for (let i = 0; i < sq.a.length; i++) if (sq.a[i] === OPEN && cv.a[i] !== OPEN) cut++;
+    assert.deepEqual(failed(checkBase(cv)), []);
+    // every tile a ship reached on the straight base it still reaches, bar the cut tiles' own corners
+    const before = flyable(sq), after = flyable(cv);
+    let lost = 0;
+    for (let i = 0; i < before.length; i++) if (before[i] && !after[i] && cv.a[i] === OPEN) lost++;
+    assert.ok(lost <= cut, `width ${width} seed ${seed}`);
+  }
+  assert.ok(cut > 0, "curved walls cut some corners");
+});
+
+test("sizes: about 75 tiles across for 9 x 9 cells at width 7, and 30-50 for the 4-6 cells of a pack's bases at width 6", () => {
+  const mean = (xs) => xs.reduce((s, v) => s + v, 0) / xs.length;
+  const across = (n, width) => mean(SEEDS.slice(0, 100).flatMap((s) => { const b = makeBase(s, { nx: n, ny: n, width }); return [b.W, b.H]; }));
+  // a cell is its corridor (the width set, give or take, now and then 3 wider) and a 1-tile wall
+  const near = (v, want) => assert.ok(Math.abs(v - want) <= want * 0.1, `${v} not within 10% of ${want}`);
+  near(across(9, 7), 75);
+  near(across(4, 6), 31);
+  near(across(6, 6), 46);
+});
+
+test("the tiles: 1-tile walls, a closed outer wall, a gap per entrance on the side asked for, the goal room inside", () => {
+  for (const sym of SYMMETRIES) for (const face of [0, 1, 2, 3]) {
+    const b = makeBase(7, { sym, face, shape: "rect" }), { W, H, a } = b;
+    assert.equal(b.entrances.length, sym === "free" ? 1 : 2);
+    // a mirrored half can't open on the far side; its image does, so the base opens on the side asked for
+    assert.ok(b.entrances.some((e) => e.side === face), `${sym} face ${face}: ${b.entrances.map((e) => e.side)}`);
+    for (const e of b.entrances) {
+      const w = e.w * e.h;
+      assert.ok(w >= minGap(b.width), `${sym}: an entrance ${w} tiles wide`);
+      for (let y = e.y; y < e.y + e.h; y++) for (let x = e.x; x < e.x + e.w; x++) assert.equal(a[y * W + x], OPEN);
+    }
+    // the border of the grid is wall or outside, never open, except in an entrance
+    for (let x = 0; x < W; x++) for (const y of [0, H - 1]) if (a[y * W + x] === OPEN) assert.ok(b.entrances.some((e) => y >= e.y && y < e.y + e.h && x >= e.x && x < e.x + e.w));
+    const g = b.goal;
+    assert.ok(g.w >= minGap(b.width) && g.h >= minGap(b.width));
+    assert.equal(a[Math.floor(g.y + 1) * W + Math.floor(g.x + 1)], OPEN);
+    // every value is one of the three
+    assert.ok(a.every((v) => v === OPEN || v === WALL || v === OUTSIDE));
+  }
+});
+
+test("a seed always gives the same base; options outside their range are brought into it", () => {
+  for (const shape of SHAPES) for (const sym of SYMMETRIES) {
+    const o = { shape, sym, width: 8, loops: "some", curve: 1, face: 2 };
+    const a = makeBase(99, o), b = makeBase(99, o);
+    assert.deepEqual([...a.a], [...b.a]);
+    assert.deepEqual(a.paths.map((p) => p.cells), b.paths.map((p) => p.cells));
+    assert.notDeepEqual([...makeBase(100, o).a], [...a.a]);
+  }
+  assert.equal(makeBase(1, { width: 3 }).width, 5);
+  assert.equal(makeBase(1, { width: 14 }).width, 10);
+  assert.equal(makeBase(1, { shape: "star", sym: "spin" }).shape, "rect");
+  assert.equal(makeBase(1, { sym: "mirror", nx: 9 }).nx, 10);
+  assert.equal(makeBase(1, { sym: "point", ny: 7 }).ny, 8);
+});
