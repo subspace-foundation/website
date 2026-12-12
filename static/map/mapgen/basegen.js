@@ -63,7 +63,7 @@ export function spiralRuns(p, nx, n = 4) {
  *     never under 6 unless width is, and about 1 in 10 a straight 3 tiles wider;
  *   nx, ny (default 9 x 9): cells across and down (a mirrored base gets an even nx, a point one an even ny);
  *   shape rect|round|oct|heart; sym free|mirror|point; loops none|rare|some (default rare);
- *   curve 0-1 (the Walls slider: from 0.5 every inner and outer corner is cut at 45 degrees);
+ *   curve 0-1 (the Walls slider: corners cut a few at a time, then all, longer, then rounded; cornerStyle);
  *   face 0-3 (right, down, left, up: the side the entrances open on; default down); tries (default 160).
  * Returns { W, H, a (OPEN, WALL or OUTSIDE per tile), nx, ny, cw, rh, X0, Y0, mask, width, sym,
  *   paths: [{ cells, points (tile centres), tiles (length in tiles) }], goal: { cells, x, y, w, h },
@@ -264,6 +264,86 @@ export function makeBase(seed, options = {}) {
   return draw({ nx, ny, cw, rh, mask, open, paths, goal, entrances, alcoves, links, curve, width, sym, shape });
 }
 
+/**
+ * How the Walls slider shapes a base's corners at `curve` (0-1): { share, size, round, outer }.
+ * Above 0, a growing share of the concave corners of the open space is cut at 45 degrees (one tile);
+ * from 0.35 every one is, and the cuts grow longer; from 0.7 they become rounded, wider as it rises.
+ * The base's own outer corners are cut from 0.35.
+ */
+export function cornerStyle(curve) {
+  const c = Math.max(0, Math.min(1, curve || 0));
+  if (c <= 0) return { share: 0, size: 0, round: false, outer: false };
+  if (c < 0.35) return { share: c / 0.35, size: 1, round: false, outer: false };
+  if (c < 0.7) return { share: 1, size: Math.min(3, 1 + Math.floor((c - 0.35) / 0.35 * 3 + 1e-9)), round: false, outer: true };
+  return { share: 1, size: 5 + Math.round((c - 0.7) / 0.3 * 3), round: true, outer: true };
+}
+// a small integer hash of a tile, for picking which corners a low slider cuts
+const tileHash = (x, y) => { let h = (x * 374761393 + y * 668265263) >>> 0; h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+
+/**
+ * Cuts the base's corners as the Walls slider says (cornerStyle). A cut fills open tiles in the corner
+ * of a room: a 45-degree triangle of `size` tiles, or the part outside a quarter circle. It never
+ * leaves a cell narrower than the narrowest gap allowed, so a cut is only as big as the cell's room
+ * over that gap. Which corners a low slider cuts is chosen by tile, the same at a tile and its
+ * symmetric image, so mirrored and point bases stay exact images.
+ */
+function cutCorners(a, W, H, b, X0, Y0) {
+  const st = cornerStyle(b.curve);
+  if (!st.share) return;
+  const { nx, ny, cw, rh } = b, at = (x, y) => y * W + x, m = minGap(b.width);
+  const colOf = new Int16Array(W).fill(-1), rowOf = new Int16Array(H).fill(-1);
+  for (let i = 0; i < nx; i++) for (let x = X0[i] + 1; x < X0[i + 1]; x++) colOf[x] = i;
+  for (let i = 0; i < ny; i++) for (let y = Y0[i] + 1; y < Y0[i + 1]; y++) rowOf[y] = i;
+  // the image of a tile under the base's symmetry
+  const img = (x, y) => (b.sym === "mirror" ? [W - 1 - x, y] : b.sym === "point" ? [W - 1 - x, H - 1 - y] : [x, y]);
+  const picked = (x, y) => { if (st.share >= 1) return true; const [ix, iy] = img(x, y); return Math.min(tileHash(x, y), tileHash(ix, iy)) < st.share; };
+  const cut = new Set();
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    if (a[at(x, y)] !== OPEN || colOf[x] < 0 || rowOf[y] < 0) continue;
+    const room = Math.min(cw[colOf[x]], rh[rowOf[y]]) - m;
+    if (room < 1 || !picked(x, y)) continue;
+    for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      // a concave corner: wall on both sides and between them, open the other way
+      if (!(a[at(x + dx, y)] === WALL && a[at(x, y + dy)] === WALL && a[at(x + dx, y + dy)] === WALL && a[at(x - dx, y)] === OPEN && a[at(x, y - dy)] === OPEN)) continue;
+      // as long as both walls run straight beside it, up to the cut's size
+      let run = st.size;
+      for (let k = 1; k < run; k++) if (a[at(x + dx, y - dy * k)] !== WALL || a[at(x - dx * k, y + dy)] !== WALL) { run = k; break; }
+      for (const [i, j] of cornerCut(st, Math.min(room, run))) {
+        const tx = x - dx * i, ty = y - dy * j;
+        if (a[at(tx, ty)] === OPEN && colOf[tx] === colOf[x] && rowOf[ty] === rowOf[y]) cut.add(at(tx, ty));
+      }
+    }
+  }
+  for (const i of cut) a[i] = WALL;
+  if (!st.outer) return;
+  const out = (x, y) => x < 0 || y < 0 || x >= W || y >= H || a[at(x, y)] === OUTSIDE, corner = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (a[at(x, y)] === WALL) {
+    const o = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => out(x + dx, y + dy));
+    // two outside neighbours at right angles, the other two wall: an outer corner
+    if (((o[0] || o[1]) && (o[2] || o[3])) && o.filter(Boolean).length === 2 && !(o[0] && o[1]) && !(o[2] && o[3])) corner.push(at(x, y));
+  }
+  for (const i of corner) a[i] = OUTSIDE;
+}
+
+/**
+ * The tiles [i, j] a corner cut fills, counted from the corner, inside a box of `box` x `box` tiles: a
+ * ship of the narrowest gap still reaches every tile of a cell that a cut leaves open only when the cut
+ * stays within the cell's room over that gap, so `box` is that room. A 45-degree cut is a triangle; a
+ * rounded one is the part outside the widest quarter circle (radius at most the style's size) that fits
+ * the box, or the box's triangle when the box is too small for a curve to read as one.
+ */
+export function cornerCut(st, box) {
+  const tri = (r) => { const t = []; for (let j = 0; j < r; j++) for (let i = 0; i + j < r; i++) t.push([i, j]); return t; };
+  if (box < 1) return [];
+  if (!st.round) return tri(Math.min(st.size, box));
+  for (let R = st.size; R >= 3; R--) {
+    const t = [];
+    for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) if ((R - i - 0.5) ** 2 + (R - j - 0.5) ** 2 > R * R) t.push([i, j]);
+    if (t.every(([i, j]) => i < box && j < box) && t.length >= tri(Math.min(3, box)).length) return t;
+  }
+  return tri(Math.min(3, box));
+}
+
 /** The base in tiles. */
 function draw(b) {
   const { nx, ny, cw, rh, mask, open } = b, X0 = [0], Y0 = [0];
@@ -290,29 +370,8 @@ function draw(b) {
     for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) a[at(x, y)] = OPEN;
     return { ...e, ...r };
   });
-  // the Walls slider toward curved: the concave corners of the open space, and the base's own corners,
-  // cut at 45 degrees (one tile)
-  // (only in a cell at least a tile wider than the narrowest gap allowed: in a corridor exactly that
-  // wide a cut would narrow the turn below it)
-  if (b.curve >= 0.5) {
-    const cut = [], m = minGap(b.width), colOf = new Int16Array(W).fill(-1), rowOf = new Int16Array(H).fill(-1);
-    for (let i = 0; i < nx; i++) for (let x = X0[i] + 1; x < X0[i + 1]; x++) colOf[x] = i;
-    for (let i = 0; i < ny; i++) for (let y = Y0[i] + 1; y < Y0[i + 1]; y++) rowOf[y] = i;
-    const roomy = (x, y) => colOf[x] >= 0 && rowOf[y] >= 0 && cw[colOf[x]] > m && rh[rowOf[y]] > m;
-    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (a[at(x, y)] === OPEN && roomy(x, y)) {
-      for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-        if (a[at(x + dx, y)] === WALL && a[at(x, y + dy)] === WALL && a[at(x + dx, y + dy)] === WALL && a[at(x - dx, y)] === OPEN && a[at(x, y - dy)] === OPEN) cut.push(at(x, y));
-      }
-    }
-    for (const i of cut) a[i] = WALL;
-    const out = (x, y) => x < 0 || y < 0 || x >= W || y >= H || a[at(x, y)] === OUTSIDE, corner = [];
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (a[at(x, y)] === WALL) {
-      const o = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => out(x + dx, y + dy));
-      // two outside neighbours at right angles, the other two wall: an outer corner
-      if (((o[0] || o[1]) && (o[2] || o[3])) && o.filter(Boolean).length === 2 && !(o[0] && o[1]) && !(o[2] && o[3])) corner.push(at(x, y));
-    }
-    for (const i of corner) a[i] = OUTSIDE;
-  }
+  // the Walls slider toward curved, step by step (corners), cutCorners below
+  cutCorners(a, W, H, b, X0, Y0);
   const gx = b.goal.map((c) => c % nx), gy = b.goal.map((c) => Math.floor(c / nx));
   const goal = { cells: b.goal, x: X0[Math.min(...gx)] + 1, y: Y0[Math.min(...gy)] + 1 };
   goal.w = X0[Math.max(...gx) + 1] - goal.x; goal.h = Y0[Math.max(...gy) + 1] - goal.y;

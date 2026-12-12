@@ -142,3 +142,39 @@ test("a seed always gives the same base; options outside their range are brought
   assert.equal(makeBase(1, { sym: "mirror", nx: 9 }).nx, 10);
   assert.equal(makeBase(1, { sym: "point", ny: 7 }).ny, 8);
 });
+
+test("the Walls slider acts over its whole range: more corners cut, then longer cuts, then rounded ones", async () => {
+  const { cornerStyle, cornerCut } = await import("../../static/map/mapgen/basegen.js");
+  const steps = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map(cornerStyle);
+  assert.deepEqual(steps[0], { share: 0, size: 0, round: false, outer: false });
+  // every step of the slider differs from the one before
+  for (let i = 1; i < steps.length; i++) assert.notDeepEqual(steps[i], steps[i - 1], `step ${i}`);
+  // a 45-degree cut is a triangle; a rounded one leaves the open side of a quarter circle and fits its box
+  assert.deepEqual(cornerCut(cornerStyle(0.5), 4).length, 3);
+  assert.deepEqual(cornerCut(cornerStyle(0.5), 1), [[0, 0]]);
+  const round = cornerCut(cornerStyle(1), 4);
+  assert.ok(round.every(([i, j]) => i < 4 && j < 4) && round.length >= 6, JSON.stringify(round));
+  assert.deepEqual(cornerCut(cornerStyle(1), 0), []);
+  // open tiles fall step by step as the slider rises; every base still passes its checks
+  const open = (b) => b.a.filter((v) => v === OPEN).length;
+  for (const sym of SYMMETRIES) for (const seed of SEEDS.slice(0, 30)) {
+    let last = Infinity;
+    for (const curve of [0, 0.2, 0.4, 0.6, 0.8]) {
+      const b = makeBase(seed, { sym, width: 8, curve }), n = open(b);
+      assert.deepEqual(failed(checkBase(b)), [], `${sym} seed ${seed} curve ${curve}`);
+      assert.ok(n <= last, `${sym} seed ${seed}: ${n} open tiles at ${curve}, ${last} below it`);
+      last = n;
+    }
+    assert.ok(open(makeBase(seed, { sym, width: 8, curve: 0.2 })) < open(makeBase(seed, { sym, width: 8, curve: 0 })), `${sym} seed ${seed}: 0.2 cuts nothing`);
+  }
+});
+
+test("a low Walls slider cuts the same corners at a tile and its image: symmetric bases stay exact", () => {
+  for (const sym of ["mirror", "point"]) for (const seed of SEEDS.slice(0, 30)) for (const curve of [0.1, 0.2, 0.3, 0.8]) {
+    const { W, H, a } = makeBase(seed, { sym, width: 8, curve });
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const t = sym === "mirror" ? y * W + W - 1 - x : (H - 1 - y) * W + W - 1 - x;
+      assert.equal(a[y * W + x], a[t], `${sym} seed ${seed} curve ${curve} at ${x},${y}`);
+    }
+  }
+});
