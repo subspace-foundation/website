@@ -15,14 +15,14 @@
 // Masks use the map editor's bits (static/map/autotile.js): N=1 E=2 S=4 W=8 NE=16 SE=32 SW=64
 // NW=128. A diagonal only matters when both sides beside it are wall, so of the 256 masks only 47
 // differ: canon() drops the rest. The Foundation tile layout v2 (docs/tile-layout.md) keys pieces
-// by these canonical masks.
+// by these canonical masks, and a generated sheet draws all 47 for each of its three sets.
 
 export const TS = 16, COLS = 19, ROWS = 10, SHEET_W = COLS * TS, SHEET_H = ROWS * TS;
 export const B = { n: 1, e: 2, s: 4, w: 8, ne: 16, se: 32, sw: 64, nw: 128 };
 const { n: N, e: E, s: S, w: W, ne: NE, se: SE, sw: SW, nw: NW } = B;
 const DIAGS = [[NE, N, E], [SE, S, E], [SW, S, W], [NW, N, W]];
 export const FAR = 99; // d for a pixel no outline is near
-export const SETS = 4, WALL_LAST = 161;
+export const SETS = 3, WALL_LAST = 161;
 
 // ---- masks ------------------------------------------------------------------------------------
 
@@ -36,24 +36,28 @@ export function canon(mask) {
 /** The 47 canonical masks, in ascending order. */
 export const MASKS = [...new Set(Array.from({ length: 256 }, (_, m) => canon(m)))].sort((a, b) => a - b);
 
-// ---- the band layout (v3) -----------------------------------------------------------------------
-// Each wall type (set) is a block 4 tiles wide and 8 high, the four side by side in columns 1-16,
+// ---- the band layout (three sets) ----------------------------------------------------------------
+// Each wall type (set) is a block 6 tiles wide and 8 high, the three side by side in columns 1-18,
 // laid out the same way every time so a person can read the sheet (docs/tile-layout.md, "Bands"):
+//   columns 1-4, the fold and the lines:
 //   rows 1-4  the fold: a 3 x 3 box (corners and edges round the inside piece in the middle), the
 //             vertical bar down column 4, the flat bar along row 4, the single tile in the corner;
 //   rows 5-6  the inside corners as a 2 x 2, each cut in the same corner as the fold's corner in
 //             that spot, and the line turns as a 2 x 2 (┌ ┐ / └ ┘), in the same spots;
 //   row 7     the line tees, flat side top, right, bottom, left;
-//   row 8     the double inside corners, in the same order.
-// Under the blocks (row 9) each type has its line cross and its inside scuff, two slots apiece in
-// columns 1-8; column 9 is spare. Columns 17-19 hold the damage, two rows per type: a weathered
-// span (start, middle, end) along a top edge, then shot marks on a top, a left and a bottom edge.
-// Until the damage is drawn they hold the plain edge piece they will go on (a wall slot is never
-// see-through), and the spare holds set 1's inside piece. Tiles 162-190 are the specials. 33 masks are drawn; the other 14 (a
-// tee or an edge with one diagonal, the opposite double inside corners, the triple ones) use the
-// drawn piece closest to them (nearest()).
+//   row 8     the double inside corners, in the same order;
+//   columns 5-6, the rest of the 47 shapes:
+//   rows 1-4  the edges with one inside corner, by their flat side (top, left, bottom, right);
+//   row 5     the line cross and the inside scuff (a plain inside piece with a small mark);
+//   row 6     the two opposite double inside corners (NE and SW, then SE and NW);
+//   rows 7-8  the triple inside corners, by the one corner that is wall: NE, SE / SW, NW.
+// Every one of the 47 canonical masks has its own piece. Column 19 and row 9 hold the damage, five
+// slots per type: a weathered span along a top edge (start, middle, end; row 9, three per type), and
+// shot marks on a top and a left edge (column 19, two rows per type). Until the damage is drawn they
+// hold the plain edge piece they will go on (a wall slot is never see-through); the two spare slots
+// left (column 19, rows 7-8) hold set 1's inside piece. Tiles 162-190 are the specials.
 const BOX = (m) => canon(m | NE | SE | SW | NW); // a block piece: the diagonals between its sides filled
-/** The masks of a type's block, row by row (4 columns each). */
+/** The masks of a type's fold and lines (columns 1-4), row by row. */
 export const FOLD = [
   [BOX(E | S), BOX(E | S | W), BOX(S | W), S],
   [BOX(N | E | S), 255, BOX(N | S | W), N | S],
@@ -64,71 +68,73 @@ export const FOLD = [
   [E | S | W, N | S | W, N | E | W, N | E | S],
   [255 & ~NE & ~NW, 255 & ~NE & ~SE, 255 & ~SE & ~SW, 255 & ~SW & ~NW],
 ];
-/** Each row's band and its four labels, for the key. */
+const CROSS = N | E | S | W;
+/** The masks of a type's columns 5-6, row by row (null: the inside scuff). */
+export const REST = [
+  [E | S | W | SW, E | S | W | SE],
+  [N | E | S | NE, N | E | S | SE],
+  [N | E | W | NW, N | E | W | NE],
+  [N | S | W | NW, N | S | W | SW],
+  [CROSS, null],
+  [CROSS | NE | SW, CROSS | SE | NW],
+  [CROSS | NE, CROSS | SE],
+  [CROSS | SW, CROSS | NW],
+];
+/** Each row's band and its labels, for the key: columns 1-4, then 5-6. */
 const BANDS = [
-  ["fold", ["corner", "edge", "corner", "bar end"]],
-  ["fold", ["edge", "inside", "edge", "bar"]],
-  ["fold", ["corner", "edge", "corner", "bar end"]],
-  ["fold", ["bar end", "bar", "bar end", "single"]],
-  ["inside", ["inside corner", "inside corner"], "turns", ["turn", "turn"]],
-  ["inside", ["inside corner", "inside corner"], "turns", ["turn", "turn"]],
-  ["tees", ["tee top", "tee right", "tee bottom", "tee left"]],
-  ["double", ["double top", "double right", "double bottom", "double left"]],
+  ["fold", ["corner", "edge", "corner", "bar end"], "edges", ["edge, inside SE", "edge, inside SW"]],
+  ["fold", ["edge", "inside", "edge", "bar"], "edges", ["edge, inside SE", "edge, inside NE"]],
+  ["fold", ["corner", "edge", "corner", "bar end"], "edges", ["edge, inside NE", "edge, inside NW"]],
+  ["fold", ["bar end", "bar", "bar end", "single"], "edges", ["edge, inside SW", "edge, inside NW"]],
+  ["inside", ["inside corner", "inside corner"], "turns", ["turn", "turn"], "extra", ["cross", "inside scuff"]],
+  ["inside", ["inside corner", "inside corner"], "turns", ["turn", "turn"], "double", ["double NE SW", "double SE NW"]],
+  ["tees", ["tee top", "tee right", "tee bottom", "tee left"], "triple", ["triple, NE wall", "triple, SE wall"]],
+  ["double", ["double top", "double right", "double bottom", "double left"], "triple", ["triple, SW wall", "triple, NW wall"]],
 ];
 /** The bands a layout's `slots` may name. */
-export const BAND_NAMES = ["fold", "inside", "turns", "tees", "double", "damage", "extra"];
-const DAMAGE = [["span start", "span middle", "span end"], ["shot top", "shot left", "shot bottom"]];
+export const BAND_NAMES = ["fold", "inside", "turns", "tees", "double", "edges", "triple", "damage", "extra"];
+const DAMAGE = ["span start", "span middle", "span end", "shot top", "shot left"];
 const at = (c, r) => r * COLS + c + 1;
-const CROSS = Array.from({ length: SETS }, (_, i) => [2 * i, 8]); // each type's line cross (column, row)
-/** The masks drawn for every type (33). */
-export const DRAWN = [...FOLD.flat(), N | E | S | W];
-/** Tiles holding the inside details (one inside scuff per type); detail k of type i is VARIANTS[k * SETS + i]. */
-export const VARIANTS = Array.from({ length: SETS }, (_, i) => at(2 * i + 1, 8));
+/** Where damage label j of type i goes: the span in row 9, the shots in column 19. */
+const damageAt = (i, j) => (j < 3 ? at(3 * i + j, 8) : at(18, 2 * i + j - 3));
+/** The masks drawn for every type: all 47. */
+export const DRAWN = [...FOLD.flat(), ...REST.flat().filter((m) => m !== null)];
+/** Tiles holding the inside details (one inside scuff per type, in set order). */
+export const VARIANTS = Array.from({ length: SETS }, (_, i) => at(6 * i + 5, 4));
 /** Drawn pieces per type. */
 export const PIECES = DRAWN.length;
 /** The edge piece each damage label goes on. */
 const DAMAGE_EDGE = { "span start": BOX(E | S | W), "span middle": BOX(E | S | W), "span end": BOX(E | S | W),
-  "shot top": BOX(E | S | W), "shot left": BOX(N | E | S), "shot bottom": BOX(N | E | W) };
+  "shot top": BOX(E | S | W), "shot left": BOX(N | E | S) };
 /** Every wall slot (1-161) with its set (-1 for none), band and label: what the key shows. */
 export const SLOTS = (() => {
   const out = [];
   for (let i = 0; i < SETS; i++) {
-    BANDS.forEach(([b1, l1, b2, l2], r) => [...l1.map((l) => [b1, l]), ...(l2 || []).map((l) => [b2, l])]
-      .forEach(([band, label], c) => out.push({ t: at(4 * i + c, r), set: i, band, label })));
-    DAMAGE.forEach((row, r) => row.forEach((label, c) => out.push({ t: at(16 + c, 2 * i + r), set: i, band: "damage", label })));
-    out.push({ t: at(...CROSS[i]), set: i, band: "extra", label: "cross" });
-    out.push({ t: VARIANTS[i], set: i, band: "extra", label: "inside scuff" });
+    BANDS.forEach((row, r) => {
+      const cells = [];
+      for (let k = 0; k < row.length; k += 2) for (const l of row[k + 1]) cells.push([row[k], l]);
+      cells.forEach(([band, label], c) => out.push({ t: at(6 * i + c, r), set: i, band, label }));
+    });
+    DAMAGE.forEach((label, j) => out.push({ t: damageAt(i, j), set: i, band: "damage", label }));
   }
-  out.push({ t: at(8, 8), set: -1, band: "extra", label: "spare" });
+  out.push({ t: at(18, 6), set: -1, band: "extra", label: "spare" }, { t: at(18, 7), set: -1, band: "extra", label: "spare" });
   return out.sort((a, b) => a.t - b.t);
 })();
 const SLOT = new Map(SLOTS.map((s) => [s.t, s]));
 /** The key entry for wall tile t: { t, set, band, label }, or null. */
 export const slotOf = (t) => SLOT.get(t) || null;
 
-const bits = (m) => { let n = 0; for (; m; m &= m - 1) n++; return n; };
-/** The drawn mask a canonical mask uses: itself when drawn, else the drawn one with the same sides
-    and the fewest differing diagonals (fewer diagonals first on a tie). */
-export function nearest(mask) {
-  const m = canon(mask);
-  if (DRAWN.includes(m)) return m;
-  let best = -1, cost = 99;
-  for (const d of DRAWN) {
-    if ((d & 15) !== (m & 15)) continue;
-    const c = bits((d ^ m) & 240) * 2 + bits(d & 240) / 8;
-    if (c < cost) { cost = c; best = d; }
-  }
-  return best;
-}
-const PLACE = new Map(); // `${set},${mask}` -> tile, for the drawn masks
+/** The drawn mask a mask uses: every canonical mask is drawn, so its canonical form. */
+export const nearest = (mask) => canon(mask);
+const PLACE = new Map(); // `${set},${mask}` -> tile
 for (let i = 0; i < SETS; i++) {
-  FOLD.forEach((row, r) => row.forEach((m, c) => PLACE.set(`${i},${m}`, at(i * 4 + c, r))));
-  PLACE.set(`${i},${N | E | S | W}`, at(...CROSS[i]));
+  FOLD.forEach((row, r) => row.forEach((m, c) => PLACE.set(`${i},${m}`, at(i * 6 + c, r))));
+  REST.forEach((row, r) => row.forEach((m, c) => { if (m !== null) PLACE.set(`${i},${m}`, at(i * 6 + 4 + c, r)); }));
 }
 const WHAT = new Map(); // tile -> { set, mask } or { set, variant }
 const SCUFF = 2; // the inside scuff slot holds detail 2 (a crack) until the damage pieces come
 for (const [k, t] of PLACE) { const [set, mask] = k.split(",").map(Number); WHAT.set(t, { set, mask }); }
-VARIANTS.forEach((t, j) => WHAT.set(t, { set: j % SETS, variant: SCUFF }));
+VARIANTS.forEach((t, j) => WHAT.set(t, { set: j, variant: SCUFF }));
 /** What wall tile t (1-161) holds: { set, mask } for a piece, { set, variant } for an inside detail. */
 export const tileWhat = (t) => WHAT.get(t) || null;
 
@@ -237,15 +243,18 @@ const SHADERS = {
     if (d === 0) return lit ? s.hi : s.lo;
     const c = add(s.base, s.noise(x, y));
     if (d === 1) return add(c, lit ? 20 : -22);
-    const shift = (y >> 3) % 2 ? 8 : 0;
-    if (y % 8 === 7 || (x + shift) % TS === 15) return mix(c, s.lo, 0.55); // mortar
-    if (y % 8 === 0 || (x + shift) % TS === 0) return add(c, 12);
+    // bricks 16 x 8, every other course shifted half a brick; the mortar runs through the middle of
+    // a tile, not along its edges, so no tile edge falls on the mortar's step (website#359)
+    const shift = ((y + 4) >> 3) % 2 ? 8 : 0;
+    if (y % 8 === 3 || (x + shift) % TS === 11) return mix(c, s.lo, 0.55); // mortar
+    if (y % 8 === 4 || (x + shift) % TS === 12) return add(c, 12);
     return c;
   },
   hazard(s, d, f, x, y) {
     const b = bevel(s, d, f); if (b) return b;
     const c = add(s.base, s.noise(x, y));
-    if (d >= 2 && d <= 4) return Math.floor((x + y) / 3) % 2 === 0 ? s.accent : add(s.lo, 8); // stripes
+    // stripes, 4 px wide: their period (8) divides the tile, so they run on across every join (website#359)
+    if (d >= 2 && d <= 4) return Math.floor((x + y) / 4) % 2 === 0 ? s.accent : add(s.lo, 8);
     if (d === 5) return add(c, -24);
     if ((x * 7 + y * 3) % 23 === 0) return add(c, -30); // rust pits
     return c;
@@ -368,13 +377,13 @@ export function special(style, t) {
 
 /** Which set an inside-detail tile belongs to, and its detail number; null for other tiles. */
 export const variantOf = (t) => { const w = WHAT.get(t); return w && w.variant !== undefined ? { set: w.set, k: w.variant } : null; };
-/** The tile set i draws for a mask (the nearest drawn piece when that mask isn't drawn itself). */
+/** The tile set i draws for a mask. */
 export const tileOf = (set, mask) => PLACE.get(`${set},${nearest(mask)}`);
 
 /**
- * A whole tileset (304 x 160 RGBA) from four style specs, in the band layout above: each set's 33
- * pieces in its block, its cross and inside scuff, the specials in set 1's colours (the damage slots
- * hold plain edge pieces for now). Returns { width, height, rgba }.
+ * A whole tileset (304 x 160 RGBA) from three style specs, in the band layout above: each set's 47
+ * pieces and its inside scuff in its block, the specials in set 1's colours (the damage slots hold
+ * plain edge pieces for now). Returns { width, height, rgba }.
  */
 export function sheet(specs) {
   if (!Array.isArray(specs) || specs.length !== SETS) throw new Error(`a tileset has ${SETS} wall sets`);
@@ -402,8 +411,7 @@ const FILL_WEIGHT = 12;
 
 /**
  * The Foundation tile layout v2 for a tileset drawn by sheet(): one set per style, every canonical
- * mask -> its tile (the nearest drawn piece for the 14 that aren't drawn); the inside piece (mask
- * 255) also lists the set's inside scuff. `slots` names every wall slot for the key (band, label).
+ * mask -> its own tile; the inside piece (mask 255) also lists the set's inside scuff. `slots` names every wall slot for the key (band, label).
  */
 export function layout(specs, meta = {}) {
   const sets = specs.map((s, i) => {
@@ -489,24 +497,26 @@ export const THEMES = {
     st("steel", "Steel plate", "plate", [118, 122, 130], [214, 218, 226], [44, 46, 54], [0, 0, 0], 11),
     st("green-lit", "Green lit", "lit", [46, 54, 66], [130, 140, 156], [18, 22, 28], [96, 255, 120], 13, 5),
     st("hazard", "Hazard", "hazard", [110, 70, 44], [200, 150, 110], [36, 26, 20], [232, 186, 40], 18, 12),
-    st("concrete", "Concrete", "stone", [104, 104, 110], [168, 168, 176], [36, 36, 40], [0, 0, 0], 21, 12),
   ] },
   station: { name: "Station", sets: [
     st("navy", "Navy plate", "plate", [52, 62, 104], [150, 164, 214], [18, 22, 42], [0, 0, 0], 20),
     st("cyan-lit", "Cyan lit", "lit", [40, 50, 70], [124, 140, 168], [16, 20, 30], [90, 230, 255], 14, 5),
     st("ice", "Ice crystal", "crystal", [84, 140, 196], [226, 244, 255], [26, 48, 86], [170, 230, 255], 19, 10),
-    st("white-plate", "White plate", "plate", [168, 174, 186], [236, 240, 248], [70, 74, 86], [0, 0, 0], 22),
   ] },
   ruins: { name: "Ruins", sets: [
     st("stone", "Stone", "stone", [112, 102, 90], [176, 166, 150], [40, 36, 32], [0, 0, 0], 17, 14),
     st("bronze", "Bronze plate", "plate", [128, 98, 62], [226, 192, 128], [52, 36, 22], [0, 0, 0], 12),
     st("red-lit", "Red lit", "lit", [58, 40, 46], [156, 120, 128], [26, 14, 18], [255, 80, 70], 16, 5),
-    st("moss", "Mossy stone", "stone", [84, 98, 72], [146, 166, 124], [30, 36, 26], [0, 0, 0], 23, 14),
   ] },
   "crimson-works": { name: "Crimson works", sets: [
     st("iron-inlay", "Iron inlay", "inlay", [78, 80, 86], [170, 172, 180], [24, 24, 28], [214, 36, 40], 31, 7),
     st("dark-plate", "Dark plate", "plate", [64, 66, 72], [150, 152, 160], [20, 20, 24], [0, 0, 0], 32),
-    st("red-lit", "Red lit", "lit", [44, 40, 46], [140, 120, 128], [20, 14, 18], [255, 60, 56], 33, 5),
     st("red-hazard", "Red hazard", "hazard", [96, 52, 40], [190, 130, 100], [34, 20, 16], [232, 60, 40], 34, 12),
+  ] },
+  // the fourth sets of Foundry, Station and Ruins, from when a sheet held four (website#359)
+  annex: { name: "Annex", sets: [
+    st("concrete", "Concrete", "stone", [104, 104, 110], [168, 168, 176], [36, 36, 40], [0, 0, 0], 21, 12),
+    st("white-plate", "White plate", "plate", [168, 174, 186], [236, 240, 248], [70, 74, 86], [0, 0, 0], 22),
+    st("moss", "Mossy stone", "stone", [84, 98, 72], [146, 166, 124], [30, 36, 26], [0, 0, 0], 23, 14),
   ] },
 };

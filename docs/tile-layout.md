@@ -55,54 +55,80 @@ eight neighbours are wall too:
 
 ### Generated tilesets: the bands
 
-The Tileset tool and the built-in tilesets lay out **four sets** the same way, so a person can read
-the sheet: each set is a block 4 tiles wide and 8 high, the four side by side in columns 1–16. The
-block is in **bands**, the same in every set, and the Tileset tool's **Show the key** names every
-slot and frames every band (`tile-layout-key.png`).
+The Tileset tool and the built-in tilesets lay out **three sets** the same way, so a person can read
+the sheet: each set is a block 6 tiles wide and 8 high, the three side by side in columns 1–18. Every
+one of the 47 canonical masks has its own piece in every set. The block is in **bands**, the same in
+every set, and the Tileset tool's **Show the key** names every slot and frames every band
+(`tile-layout-key.png`).
 
 ```
- one set's block (columns 1-4 of it)        row   band
- ┌──────┬──────┬──────┬──────┐
- │ box ┌│ box ┬│ box ┐│ bar ╷│  1   fold: a 3 x 3 box, the corners and edges
- │ box ├│inside│ box ┤│ bar │  2   fold  round the inside piece; the vertical bar
- │ box └│ box ┴│ box ┘│ bar ╵│  3   fold  down column 4; the flat bar along row 4;
- │ bar ╶│ bar ─│ bar ╴│single│  4   fold  the single tile in the corner
- │ in NW│ in NE│line ┌│line ┐│  5   inside corners: each cut in the same corner as
- │ in SW│ in SE│line └│line ┘│  6   the fold's corner in that spot; turns: the same spots
- │tee ┬ │tee ┤ │tee ┴ │tee ├ │  7   tees, by their flat side: top, right, bottom, left
- │ in N │ in E │ in S │ in W │  8   double inside corners, open to that side, same order
- └──────┴──────┴──────┴──────┘
+ one set's block (columns 1-6 of it)                       row   band
+ ┌──────┬──────┬──────┬──────┬──────┬──────┐
+ │ box ┌│ box ┬│ box ┐│ bar ╷│ ┬ +SE│ ┬ +SW│  1   fold | edges with one inside corner:
+ │ box ├│inside│ box ┤│ bar │ │ ├ +SE│ ├ +NE│  2   fold |   a top, a left, a bottom and a
+ │ box └│ box ┴│ box ┘│ bar ╵│ ┴ +NE│ ┴ +NW│  3   fold |   right edge, the open inside
+ │ bar ╶│ bar ─│ bar ╴│single│ ┤ +SW│ ┤ +NW│  4   fold |   corner named
+ │ in NW│ in NE│line ┌│line ┐│cross │scuff │  5   inside corners, turns | the line cross, the inside scuff
+ │ in SW│ in SE│line └│line ┘│NE+SW │SE+NW │  6   inside corners, turns | opposite double inside corners
+ │tee ┬ │tee ┤ │tee ┴ │tee ├ │3 in, │3 in, │  7   tees, by their flat side | triple inside corners,
+ │ in N │ in E │ in S │ in W │ NE   │ SE   │  8   double inside corners  |   by the one corner that's wall
+ └──────┴──────┴──────┴──────┴──────┴──────┘
+   (row 8, columns 5-6: the triples with SW and NW wall)
 ```
 
 ![The key: every slot named, every band framed](tile-layout-key.png)
 
 | Tiles | Band | What |
 |---|---|---|
-| columns 1–4, 5–8, 9–12, 13–16 of rows 1–8 | `fold`, `inside`, `turns`, `tees`, `double` | sets 1–4, each laid out as above |
-| row 9, columns 1–8 (two per set: 1–2 set 1, 3–4 set 2, ...) | `extra` | each set's line cross, then its inside scuff (a plain inside piece with a small mark, a variant of mask `255`) |
-| row 9, column 9 | `extra` | spare (set 1's inside piece) |
-| columns 17–19 of rows 1–8 (two rows per set: rows 1–2 set 1, 3–4 set 2, ...) | `damage` | a weathered span along a top edge (start, middle, end), then shot marks on a top, a left and a bottom edge. Until the damage is drawn each holds the plain edge piece it goes on; no layout piece points at them |
+| columns 1–6, 7–12, 13–18 of rows 1–8 | `fold`, `inside`, `turns`, `tees`, `double`, `edges`, `triple`, `extra` | sets 1–3, each laid out as above |
+| in each block, row 5, columns 5–6 | `extra` | the set's line cross, then its inside scuff (a plain inside piece with a small mark, a variant of mask `255`) |
+| row 9, columns 1–9 (three per set) | `damage` | a weathered span along a top edge (start, middle, end) |
+| column 19, rows 1–6 (two per set) | `damage` | shot marks on a top and a left edge |
+| column 19, rows 7–8 | `extra` | spares (set 1's inside piece) |
 | 162–190 | | the special tiles above, in set 1's colours (170 left empty) |
 
-A generated layout file also carries **`slots`**, the key: one entry per wall tile, `{ "tile": 5,
-"set": "steel", "band": "fold", "label": "bar end" }`, with `set` null for the spare. It is optional;
-readers that don't know it ignore it (Auto tile does), and `checkLayout` checks it when it is there:
-each `tile` a wall tile, each `band` one of `fold`, `inside`, `turns`, `tees`, `double`, `damage`,
-`extra`, each `set` one of the file's sets.
+Until the damage is drawn each damage slot holds the plain edge piece it goes on; no layout piece
+points at them.
 
-That is 33 drawn pieces a set. The layout file still lists all 47 masks for each set: the 14 not
-drawn (a tee or an edge with one diagonal wall, two opposite inside corners, three inside corners)
-point at the drawn piece with the same sides and the closest diagonals (`nearest` in
-`static/tiles/tilegen.js`). They are rare in drawn and generated maps (`tests/tiles` checks that at
-least 99.5% of wall edges in random maps get their own piece).
+A generated layout file also carries **`slots`**, the key: one entry per wall tile, `{ "tile": 5,
+"set": "steel", "band": "edges", "label": "edge, inside SE" }`, with `set` null for the spares. It is
+optional; readers that don't know it ignore it (Auto tile does), and `checkLayout` checks it when it
+is there: each `tile` a wall tile, each `band` one of `fold`, `inside`, `turns`, `tees`, `double`,
+`edges`, `triple`, `damage`, `extra`, each `set` one of the file's sets.
+
+That is 47 drawn pieces a set, so the layout file points every mask at its own piece.
 
 How pieces are drawn so they join: each pixel's colour comes from its distance to the wall's outline,
 which way that outline faces, and its place in the tile. That carries on across tile edges exactly
 as on one big picture (`tests/tiles` checks it against a distance transform of whole random maps).
-The inside scuff only changes the middle of the inside piece, so it joins it exactly too.
+Every pattern in a piece repeats in a period that divides the tile (16 px), so it runs on across a
+join too. The inside scuff only changes the middle of the inside piece, so it joins it exactly too.
+
+**The join check** (`tools/joins.mjs`) draws 40 random straight-walled maps, one set to each third,
+from a sheet and measures every join of two wall tiles of one set: a missing or mismatched rim shows
+as a jump in brightness. `node tools/tilesets.mjs` refuses to write a built-in tileset that breaks
+any join, the Classic community tilesets' tool refuses a sheet that breaks more than it records (0
+for every sheet), and `tests/tiles` checks the committed sheets break none.
 
 The built-in tilesets are in `static/tiles/themes/` (`<id>.bmp` and its `<id>.json` layout), written
 by `node tools/tilesets.mjs`.
+
+#### Sheets from when a sheet held four sets
+
+Until website#359 a generated sheet held four sets, each a 4 x 8 block in columns 1–16 with 33 drawn
+pieces; the other 14 masks used the drawn piece closest to them. Maps saved with one of those sheets
+still carry it. When the map editor opens one, it knows the old sheet by its art's fingerprint
+(`artHash` in `static/map/tilesets.js`; the built-in themes' in `static/tiles/themes/legacy.json`, the
+Classic community collection's in its `index.json`) and moves the map to the sheet that replaced it,
+as one undo step:
+
+- sets 1–3 keep their sets on the theme's new sheet, every wall retiled to its exact piece;
+- a map that uses only set 4 moves to set 4's new home (the **Annex** sheet holds Foundry's Concrete,
+  Station's White plate and Ruins' Mossy stone; Crimson works' Red lit is Ruins' Red lit);
+- in a map that mixes set 4 with sets 1–3, set 4's walls take the set of the new sheet closest to it
+  in colour, and the status line says so.
+
+`static/tiles/legacy.js` holds the old layout.
 
 ## Version 1: roles by open edges
 

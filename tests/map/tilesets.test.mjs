@@ -38,15 +38,15 @@ test("canonical masks: 47 of them, a diagonal kept only between two walled sides
 test("a version 2 layout gives one wall set per set, with its pieces by mask", () => {
   const { sets, errors } = wallSets(foundry.json);
   assert.deepEqual(errors, []);
-  assert.deepEqual(sets.map((s) => s.name), ["Foundry: Steel plate", "Foundry: Green lit", "Foundry: Hazard", "Foundry: Concrete"]);
+  assert.deepEqual(sets.map((s) => s.name), ["Foundry: Steel plate", "Foundry: Green lit", "Foundry: Hazard"]);
   for (const s of sets) {
     assert.equal(Object.keys(s.pieces).length, 47);
     assert.deepEqual(Autotile.check(s), []);
     assert.equal(s.version, 2);
   }
-  // the folded layout: each set a block 4 wide, its single tile at the block's row 4, column 4
+  // the band layout: each set a block 6 wide, its single tile at the block's row 4, column 4
   assert.equal(sets[0].roles.lone, 3 * 19 + 4, "roles come from the plainest mask of each");
-  assert.equal(sets[1].roles.lone, 3 * 19 + 8);
+  assert.equal(sets[1].roles.lone, 3 * 19 + 10);
 });
 
 // a grid with a wall at (500, 500) and the neighbours a mask names
@@ -165,7 +165,7 @@ test("the hand-off from the Tileset tool is read, or refused in plain words", ()
   const h = readHandoff(good);
   assert.ok(h.ok);
   assert.equal(h.name, "My caves");
-  assert.equal(h.sets.length, 4);
+  assert.equal(h.sets.length, 3);
   assert.ok(sameArt(h.bmp, ruins.bmp));
   assert.match(readHandoff(null).error, /No tileset was handed over/);
   assert.match(readHandoff("{nope").error, /couldn't be read/);

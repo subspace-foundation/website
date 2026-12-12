@@ -28,32 +28,32 @@
     "12": 80,
     "13": 116,
     "14": 115,
-    "15": 153,
+    "15": 81,
     "19": 39,
-    "23": 118,
-    "27": 117,
-    "31": 153,
+    "23": 24,
+    "27": 44,
+    "31": 119,
     "38": 1,
-    "39": 118,
-    "46": 115,
-    "47": 153,
+    "39": 25,
+    "46": 6,
+    "47": 120,
     "55": 20,
     "63": 137,
     "76": 3,
-    "77": 116,
-    "78": 115,
-    "79": 153,
-    "95": 77,
+    "77": 63,
+    "78": 5,
+    "79": 138,
+    "95": 100,
     "110": 2,
     "111": 134,
     "127": 77,
     "137": 41,
-    "139": 117,
-    "141": 116,
-    "143": 153,
+    "139": 43,
+    "141": 62,
+    "143": 139,
     "155": 40,
     "159": 136,
-    "175": 78,
+    "175": 101,
     "191": 96,
     "205": 22,
     "207": 135,
@@ -72,7 +72,7 @@
      21,
      21,
      21,
-     154
+     82
     ]
    }
   },
@@ -80,139 +80,72 @@
    "id": "green-lit",
    "name": "Green lit",
    "pieces": {
-    "0": 65,
-    "1": 46,
-    "2": 62,
-    "3": 102,
-    "4": 8,
-    "5": 27,
-    "6": 83,
-    "7": 122,
-    "8": 64,
-    "9": 103,
-    "10": 63,
-    "11": 121,
-    "12": 84,
-    "13": 120,
-    "14": 119,
-    "15": 155,
-    "19": 43,
-    "23": 122,
-    "27": 121,
-    "31": 155,
-    "38": 5,
-    "39": 122,
-    "46": 119,
-    "47": 155,
-    "55": 24,
-    "63": 141,
-    "76": 7,
-    "77": 120,
-    "78": 119,
-    "79": 155,
-    "95": 81,
-    "110": 6,
-    "111": 138,
-    "127": 81,
-    "137": 45,
-    "139": 121,
-    "141": 120,
-    "143": 155,
-    "155": 44,
-    "159": 140,
-    "175": 82,
-    "191": 100,
-    "205": 26,
-    "207": 139,
-    "223": 101,
-    "239": 82,
+    "0": 67,
+    "1": 48,
+    "2": 64,
+    "3": 104,
+    "4": 10,
+    "5": 29,
+    "6": 85,
+    "7": 124,
+    "8": 66,
+    "9": 105,
+    "10": 65,
+    "11": 123,
+    "12": 86,
+    "13": 122,
+    "14": 121,
+    "15": 87,
+    "19": 45,
+    "23": 30,
+    "27": 50,
+    "31": 125,
+    "38": 7,
+    "39": 31,
+    "46": 12,
+    "47": 126,
+    "55": 26,
+    "63": 143,
+    "76": 9,
+    "77": 69,
+    "78": 11,
+    "79": 144,
+    "95": 106,
+    "110": 8,
+    "111": 140,
+    "127": 83,
+    "137": 47,
+    "139": 49,
+    "141": 68,
+    "143": 145,
+    "155": 46,
+    "159": 142,
+    "175": 107,
+    "191": 102,
+    "205": 28,
+    "207": 141,
+    "223": 103,
+    "239": 84,
     "255": [
-     25,
-     25,
-     25,
-     25,
-     25,
-     25,
-     25,
-     25,
-     25,
-     25,
-     25,
-     25,
-     156
+     27,
+     27,
+     27,
+     27,
+     27,
+     27,
+     27,
+     27,
+     27,
+     27,
+     27,
+     27,
+     88
     ]
    }
   },
   {
    "id": "hazard",
    "name": "Hazard",
-   "pieces": {
-    "0": 69,
-    "1": 50,
-    "2": 66,
-    "3": 106,
-    "4": 12,
-    "5": 31,
-    "6": 87,
-    "7": 126,
-    "8": 68,
-    "9": 107,
-    "10": 67,
-    "11": 125,
-    "12": 88,
-    "13": 124,
-    "14": 123,
-    "15": 157,
-    "19": 47,
-    "23": 126,
-    "27": 125,
-    "31": 157,
-    "38": 9,
-    "39": 126,
-    "46": 123,
-    "47": 157,
-    "55": 28,
-    "63": 145,
-    "76": 11,
-    "77": 124,
-    "78": 123,
-    "79": 157,
-    "95": 85,
-    "110": 10,
-    "111": 142,
-    "127": 85,
-    "137": 49,
-    "139": 125,
-    "141": 124,
-    "143": 157,
-    "155": 48,
-    "159": 144,
-    "175": 86,
-    "191": 104,
-    "205": 30,
-    "207": 143,
-    "223": 105,
-    "239": 86,
-    "255": [
-     29,
-     29,
-     29,
-     29,
-     29,
-     29,
-     29,
-     29,
-     29,
-     29,
-     29,
-     29,
-     158
-    ]
-   }
-  },
-  {
-   "id": "concrete",
-   "name": "Concrete",
    "pieces": {
     "0": 73,
     "1": 54,
@@ -229,32 +162,32 @@
     "12": 92,
     "13": 128,
     "14": 127,
-    "15": 159,
+    "15": 93,
     "19": 51,
-    "23": 130,
-    "27": 129,
-    "31": 159,
+    "23": 36,
+    "27": 56,
+    "31": 131,
     "38": 13,
-    "39": 130,
-    "46": 127,
-    "47": 159,
+    "39": 37,
+    "46": 18,
+    "47": 132,
     "55": 32,
     "63": 149,
     "76": 15,
-    "77": 128,
-    "78": 127,
-    "79": 159,
-    "95": 89,
+    "77": 75,
+    "78": 17,
+    "79": 150,
+    "95": 112,
     "110": 14,
     "111": 146,
     "127": 89,
     "137": 53,
-    "139": 129,
-    "141": 128,
-    "143": 159,
+    "139": 55,
+    "141": 74,
+    "143": 151,
     "155": 52,
     "159": 148,
-    "175": 90,
+    "175": 113,
     "191": 108,
     "205": 34,
     "207": 147,
@@ -273,7 +206,7 @@
      33,
      33,
      33,
-     160
+     94
     ]
    }
   }
@@ -305,15 +238,15 @@
   },
   {
    "tile": 5,
-   "set": "green-lit",
-   "band": "fold",
-   "label": "corner"
+   "set": "steel",
+   "band": "edges",
+   "label": "edge, inside SE"
   },
   {
    "tile": 6,
-   "set": "green-lit",
-   "band": "fold",
-   "label": "edge"
+   "set": "steel",
+   "band": "edges",
+   "label": "edge, inside SW"
   },
   {
    "tile": 7,
@@ -325,73 +258,73 @@
    "tile": 8,
    "set": "green-lit",
    "band": "fold",
-   "label": "bar end"
+   "label": "edge"
   },
   {
    "tile": 9,
-   "set": "hazard",
+   "set": "green-lit",
    "band": "fold",
    "label": "corner"
   },
   {
    "tile": 10,
-   "set": "hazard",
-   "band": "fold",
-   "label": "edge"
-  },
-  {
-   "tile": 11,
-   "set": "hazard",
-   "band": "fold",
-   "label": "corner"
-  },
-  {
-   "tile": 12,
-   "set": "hazard",
+   "set": "green-lit",
    "band": "fold",
    "label": "bar end"
   },
   {
+   "tile": 11,
+   "set": "green-lit",
+   "band": "edges",
+   "label": "edge, inside SE"
+  },
+  {
+   "tile": 12,
+   "set": "green-lit",
+   "band": "edges",
+   "label": "edge, inside SW"
+  },
+  {
    "tile": 13,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "corner"
   },
   {
    "tile": 14,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "edge"
   },
   {
    "tile": 15,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "corner"
   },
   {
    "tile": 16,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "bar end"
   },
   {
    "tile": 17,
-   "set": "steel",
-   "band": "damage",
-   "label": "span start"
+   "set": "hazard",
+   "band": "edges",
+   "label": "edge, inside SE"
   },
   {
    "tile": 18,
-   "set": "steel",
-   "band": "damage",
-   "label": "span middle"
+   "set": "hazard",
+   "band": "edges",
+   "label": "edge, inside SW"
   },
   {
    "tile": 19,
    "set": "steel",
    "band": "damage",
-   "label": "span end"
+   "label": "shot top"
   },
   {
    "tile": 20,
@@ -419,15 +352,15 @@
   },
   {
    "tile": 24,
-   "set": "green-lit",
-   "band": "fold",
-   "label": "edge"
+   "set": "steel",
+   "band": "edges",
+   "label": "edge, inside SE"
   },
   {
    "tile": 25,
-   "set": "green-lit",
-   "band": "fold",
-   "label": "inside"
+   "set": "steel",
+   "band": "edges",
+   "label": "edge, inside NE"
   },
   {
    "tile": 26,
@@ -439,73 +372,73 @@
    "tile": 27,
    "set": "green-lit",
    "band": "fold",
-   "label": "bar"
+   "label": "inside"
   },
   {
    "tile": 28,
-   "set": "hazard",
+   "set": "green-lit",
    "band": "fold",
    "label": "edge"
   },
   {
    "tile": 29,
-   "set": "hazard",
-   "band": "fold",
-   "label": "inside"
-  },
-  {
-   "tile": 30,
-   "set": "hazard",
-   "band": "fold",
-   "label": "edge"
-  },
-  {
-   "tile": 31,
-   "set": "hazard",
+   "set": "green-lit",
    "band": "fold",
    "label": "bar"
   },
   {
+   "tile": 30,
+   "set": "green-lit",
+   "band": "edges",
+   "label": "edge, inside SE"
+  },
+  {
+   "tile": 31,
+   "set": "green-lit",
+   "band": "edges",
+   "label": "edge, inside NE"
+  },
+  {
    "tile": 32,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "edge"
   },
   {
    "tile": 33,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "inside"
   },
   {
    "tile": 34,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "edge"
   },
   {
    "tile": 35,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "bar"
   },
   {
    "tile": 36,
-   "set": "steel",
-   "band": "damage",
-   "label": "shot top"
+   "set": "hazard",
+   "band": "edges",
+   "label": "edge, inside SE"
   },
   {
    "tile": 37,
-   "set": "steel",
-   "band": "damage",
-   "label": "shot left"
+   "set": "hazard",
+   "band": "edges",
+   "label": "edge, inside NE"
   },
   {
    "tile": 38,
    "set": "steel",
    "band": "damage",
-   "label": "shot bottom"
+   "label": "shot left"
   },
   {
    "tile": 39,
@@ -533,15 +466,15 @@
   },
   {
    "tile": 43,
-   "set": "green-lit",
-   "band": "fold",
-   "label": "corner"
+   "set": "steel",
+   "band": "edges",
+   "label": "edge, inside NE"
   },
   {
    "tile": 44,
-   "set": "green-lit",
-   "band": "fold",
-   "label": "edge"
+   "set": "steel",
+   "band": "edges",
+   "label": "edge, inside NW"
   },
   {
    "tile": 45,
@@ -553,73 +486,73 @@
    "tile": 46,
    "set": "green-lit",
    "band": "fold",
-   "label": "bar end"
+   "label": "edge"
   },
   {
    "tile": 47,
-   "set": "hazard",
+   "set": "green-lit",
    "band": "fold",
    "label": "corner"
   },
   {
    "tile": 48,
-   "set": "hazard",
-   "band": "fold",
-   "label": "edge"
-  },
-  {
-   "tile": 49,
-   "set": "hazard",
-   "band": "fold",
-   "label": "corner"
-  },
-  {
-   "tile": 50,
-   "set": "hazard",
+   "set": "green-lit",
    "band": "fold",
    "label": "bar end"
   },
   {
+   "tile": 49,
+   "set": "green-lit",
+   "band": "edges",
+   "label": "edge, inside NE"
+  },
+  {
+   "tile": 50,
+   "set": "green-lit",
+   "band": "edges",
+   "label": "edge, inside NW"
+  },
+  {
    "tile": 51,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "corner"
   },
   {
    "tile": 52,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "edge"
   },
   {
    "tile": 53,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "corner"
   },
   {
    "tile": 54,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "bar end"
   },
   {
    "tile": 55,
-   "set": "green-lit",
-   "band": "damage",
-   "label": "span start"
+   "set": "hazard",
+   "band": "edges",
+   "label": "edge, inside NE"
   },
   {
    "tile": 56,
-   "set": "green-lit",
-   "band": "damage",
-   "label": "span middle"
+   "set": "hazard",
+   "band": "edges",
+   "label": "edge, inside NW"
   },
   {
    "tile": 57,
    "set": "green-lit",
    "band": "damage",
-   "label": "span end"
+   "label": "shot top"
   },
   {
    "tile": 58,
@@ -647,15 +580,15 @@
   },
   {
    "tile": 62,
-   "set": "green-lit",
-   "band": "fold",
-   "label": "bar end"
+   "set": "steel",
+   "band": "edges",
+   "label": "edge, inside SW"
   },
   {
    "tile": 63,
-   "set": "green-lit",
-   "band": "fold",
-   "label": "bar"
+   "set": "steel",
+   "band": "edges",
+   "label": "edge, inside NW"
   },
   {
    "tile": 64,
@@ -667,73 +600,73 @@
    "tile": 65,
    "set": "green-lit",
    "band": "fold",
-   "label": "single"
+   "label": "bar"
   },
   {
    "tile": 66,
-   "set": "hazard",
+   "set": "green-lit",
    "band": "fold",
    "label": "bar end"
   },
   {
    "tile": 67,
-   "set": "hazard",
-   "band": "fold",
-   "label": "bar"
-  },
-  {
-   "tile": 68,
-   "set": "hazard",
-   "band": "fold",
-   "label": "bar end"
-  },
-  {
-   "tile": 69,
-   "set": "hazard",
+   "set": "green-lit",
    "band": "fold",
    "label": "single"
   },
   {
+   "tile": 68,
+   "set": "green-lit",
+   "band": "edges",
+   "label": "edge, inside SW"
+  },
+  {
+   "tile": 69,
+   "set": "green-lit",
+   "band": "edges",
+   "label": "edge, inside NW"
+  },
+  {
    "tile": 70,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "bar end"
   },
   {
    "tile": 71,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "bar"
   },
   {
    "tile": 72,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "bar end"
   },
   {
    "tile": 73,
-   "set": "concrete",
+   "set": "hazard",
    "band": "fold",
    "label": "single"
   },
   {
    "tile": 74,
-   "set": "green-lit",
-   "band": "damage",
-   "label": "shot top"
+   "set": "hazard",
+   "band": "edges",
+   "label": "edge, inside SW"
   },
   {
    "tile": 75,
-   "set": "green-lit",
-   "band": "damage",
-   "label": "shot left"
+   "set": "hazard",
+   "band": "edges",
+   "label": "edge, inside NW"
   },
   {
    "tile": 76,
    "set": "green-lit",
    "band": "damage",
-   "label": "shot bottom"
+   "label": "shot left"
   },
   {
    "tile": 77,
@@ -761,93 +694,93 @@
   },
   {
    "tile": 81,
-   "set": "green-lit",
-   "band": "inside",
-   "label": "inside corner"
+   "set": "steel",
+   "band": "extra",
+   "label": "cross"
   },
   {
    "tile": 82,
-   "set": "green-lit",
-   "band": "inside",
-   "label": "inside corner"
+   "set": "steel",
+   "band": "extra",
+   "label": "inside scuff"
   },
   {
    "tile": 83,
    "set": "green-lit",
-   "band": "turns",
-   "label": "turn"
+   "band": "inside",
+   "label": "inside corner"
   },
   {
    "tile": 84,
+   "set": "green-lit",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 85,
    "set": "green-lit",
    "band": "turns",
    "label": "turn"
   },
   {
-   "tile": 85,
-   "set": "hazard",
-   "band": "inside",
-   "label": "inside corner"
-  },
-  {
    "tile": 86,
-   "set": "hazard",
-   "band": "inside",
-   "label": "inside corner"
+   "set": "green-lit",
+   "band": "turns",
+   "label": "turn"
   },
   {
    "tile": 87,
-   "set": "hazard",
-   "band": "turns",
-   "label": "turn"
+   "set": "green-lit",
+   "band": "extra",
+   "label": "cross"
   },
   {
    "tile": 88,
-   "set": "hazard",
-   "band": "turns",
-   "label": "turn"
+   "set": "green-lit",
+   "band": "extra",
+   "label": "inside scuff"
   },
   {
    "tile": 89,
-   "set": "concrete",
+   "set": "hazard",
    "band": "inside",
    "label": "inside corner"
   },
   {
    "tile": 90,
-   "set": "concrete",
+   "set": "hazard",
    "band": "inside",
    "label": "inside corner"
   },
   {
    "tile": 91,
-   "set": "concrete",
+   "set": "hazard",
    "band": "turns",
    "label": "turn"
   },
   {
    "tile": 92,
-   "set": "concrete",
+   "set": "hazard",
    "band": "turns",
    "label": "turn"
   },
   {
    "tile": 93,
    "set": "hazard",
-   "band": "damage",
-   "label": "span start"
+   "band": "extra",
+   "label": "cross"
   },
   {
    "tile": 94,
    "set": "hazard",
-   "band": "damage",
-   "label": "span middle"
+   "band": "extra",
+   "label": "inside scuff"
   },
   {
    "tile": 95,
    "set": "hazard",
    "band": "damage",
-   "label": "span end"
+   "label": "shot top"
   },
   {
    "tile": 96,
@@ -875,93 +808,93 @@
   },
   {
    "tile": 100,
-   "set": "green-lit",
-   "band": "inside",
-   "label": "inside corner"
+   "set": "steel",
+   "band": "double",
+   "label": "double NE SW"
   },
   {
    "tile": 101,
-   "set": "green-lit",
-   "band": "inside",
-   "label": "inside corner"
+   "set": "steel",
+   "band": "double",
+   "label": "double SE NW"
   },
   {
    "tile": 102,
    "set": "green-lit",
-   "band": "turns",
-   "label": "turn"
+   "band": "inside",
+   "label": "inside corner"
   },
   {
    "tile": 103,
+   "set": "green-lit",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 104,
    "set": "green-lit",
    "band": "turns",
    "label": "turn"
   },
   {
-   "tile": 104,
-   "set": "hazard",
-   "band": "inside",
-   "label": "inside corner"
-  },
-  {
    "tile": 105,
-   "set": "hazard",
-   "band": "inside",
-   "label": "inside corner"
+   "set": "green-lit",
+   "band": "turns",
+   "label": "turn"
   },
   {
    "tile": 106,
-   "set": "hazard",
-   "band": "turns",
-   "label": "turn"
+   "set": "green-lit",
+   "band": "double",
+   "label": "double NE SW"
   },
   {
    "tile": 107,
-   "set": "hazard",
-   "band": "turns",
-   "label": "turn"
+   "set": "green-lit",
+   "band": "double",
+   "label": "double SE NW"
   },
   {
    "tile": 108,
-   "set": "concrete",
+   "set": "hazard",
    "band": "inside",
    "label": "inside corner"
   },
   {
    "tile": 109,
-   "set": "concrete",
+   "set": "hazard",
    "band": "inside",
    "label": "inside corner"
   },
   {
    "tile": 110,
-   "set": "concrete",
+   "set": "hazard",
    "band": "turns",
    "label": "turn"
   },
   {
    "tile": 111,
-   "set": "concrete",
+   "set": "hazard",
    "band": "turns",
    "label": "turn"
   },
   {
    "tile": 112,
    "set": "hazard",
-   "band": "damage",
-   "label": "shot top"
+   "band": "double",
+   "label": "double NE SW"
   },
   {
    "tile": 113,
    "set": "hazard",
-   "band": "damage",
-   "label": "shot left"
+   "band": "double",
+   "label": "double SE NW"
   },
   {
    "tile": 114,
    "set": "hazard",
    "band": "damage",
-   "label": "shot bottom"
+   "label": "shot left"
   },
   {
    "tile": 115,
@@ -989,93 +922,93 @@
   },
   {
    "tile": 119,
-   "set": "green-lit",
-   "band": "tees",
-   "label": "tee top"
+   "set": "steel",
+   "band": "triple",
+   "label": "triple, NE wall"
   },
   {
    "tile": 120,
-   "set": "green-lit",
-   "band": "tees",
-   "label": "tee right"
+   "set": "steel",
+   "band": "triple",
+   "label": "triple, SE wall"
   },
   {
    "tile": 121,
    "set": "green-lit",
    "band": "tees",
-   "label": "tee bottom"
+   "label": "tee top"
   },
   {
    "tile": 122,
    "set": "green-lit",
    "band": "tees",
-   "label": "tee left"
-  },
-  {
-   "tile": 123,
-   "set": "hazard",
-   "band": "tees",
-   "label": "tee top"
-  },
-  {
-   "tile": 124,
-   "set": "hazard",
-   "band": "tees",
    "label": "tee right"
   },
   {
-   "tile": 125,
-   "set": "hazard",
+   "tile": 123,
+   "set": "green-lit",
    "band": "tees",
    "label": "tee bottom"
   },
   {
-   "tile": 126,
-   "set": "hazard",
+   "tile": 124,
+   "set": "green-lit",
    "band": "tees",
    "label": "tee left"
   },
   {
+   "tile": 125,
+   "set": "green-lit",
+   "band": "triple",
+   "label": "triple, NE wall"
+  },
+  {
+   "tile": 126,
+   "set": "green-lit",
+   "band": "triple",
+   "label": "triple, SE wall"
+  },
+  {
    "tile": 127,
-   "set": "concrete",
+   "set": "hazard",
    "band": "tees",
    "label": "tee top"
   },
   {
    "tile": 128,
-   "set": "concrete",
+   "set": "hazard",
    "band": "tees",
    "label": "tee right"
   },
   {
    "tile": 129,
-   "set": "concrete",
+   "set": "hazard",
    "band": "tees",
    "label": "tee bottom"
   },
   {
    "tile": 130,
-   "set": "concrete",
+   "set": "hazard",
    "band": "tees",
    "label": "tee left"
   },
   {
    "tile": 131,
-   "set": "concrete",
-   "band": "damage",
-   "label": "span start"
+   "set": "hazard",
+   "band": "triple",
+   "label": "triple, NE wall"
   },
   {
    "tile": 132,
-   "set": "concrete",
-   "band": "damage",
-   "label": "span middle"
+   "set": "hazard",
+   "band": "triple",
+   "label": "triple, SE wall"
   },
   {
    "tile": 133,
-   "set": "concrete",
-   "band": "damage",
-   "label": "span end"
+   "set": null,
+   "band": "extra",
+   "label": "spare"
   },
   {
    "tile": 134,
@@ -1103,147 +1036,147 @@
   },
   {
    "tile": 138,
-   "set": "green-lit",
-   "band": "double",
-   "label": "double top"
+   "set": "steel",
+   "band": "triple",
+   "label": "triple, SW wall"
   },
   {
    "tile": 139,
-   "set": "green-lit",
-   "band": "double",
-   "label": "double right"
+   "set": "steel",
+   "band": "triple",
+   "label": "triple, NW wall"
   },
   {
    "tile": 140,
    "set": "green-lit",
    "band": "double",
-   "label": "double bottom"
+   "label": "double top"
   },
   {
    "tile": 141,
    "set": "green-lit",
    "band": "double",
-   "label": "double left"
-  },
-  {
-   "tile": 142,
-   "set": "hazard",
-   "band": "double",
-   "label": "double top"
-  },
-  {
-   "tile": 143,
-   "set": "hazard",
-   "band": "double",
    "label": "double right"
   },
   {
-   "tile": 144,
-   "set": "hazard",
+   "tile": 142,
+   "set": "green-lit",
    "band": "double",
    "label": "double bottom"
   },
   {
-   "tile": 145,
-   "set": "hazard",
+   "tile": 143,
+   "set": "green-lit",
    "band": "double",
    "label": "double left"
   },
   {
+   "tile": 144,
+   "set": "green-lit",
+   "band": "triple",
+   "label": "triple, SW wall"
+  },
+  {
+   "tile": 145,
+   "set": "green-lit",
+   "band": "triple",
+   "label": "triple, NW wall"
+  },
+  {
    "tile": 146,
-   "set": "concrete",
+   "set": "hazard",
    "band": "double",
    "label": "double top"
   },
   {
    "tile": 147,
-   "set": "concrete",
+   "set": "hazard",
    "band": "double",
    "label": "double right"
   },
   {
    "tile": 148,
-   "set": "concrete",
+   "set": "hazard",
    "band": "double",
    "label": "double bottom"
   },
   {
    "tile": 149,
-   "set": "concrete",
+   "set": "hazard",
    "band": "double",
    "label": "double left"
   },
   {
    "tile": 150,
-   "set": "concrete",
-   "band": "damage",
-   "label": "shot top"
+   "set": "hazard",
+   "band": "triple",
+   "label": "triple, SW wall"
   },
   {
    "tile": 151,
-   "set": "concrete",
-   "band": "damage",
-   "label": "shot left"
+   "set": "hazard",
+   "band": "triple",
+   "label": "triple, NW wall"
   },
   {
    "tile": 152,
-   "set": "concrete",
-   "band": "damage",
-   "label": "shot bottom"
+   "set": null,
+   "band": "extra",
+   "label": "spare"
   },
   {
    "tile": 153,
    "set": "steel",
-   "band": "extra",
-   "label": "cross"
+   "band": "damage",
+   "label": "span start"
   },
   {
    "tile": 154,
    "set": "steel",
-   "band": "extra",
-   "label": "inside scuff"
+   "band": "damage",
+   "label": "span middle"
   },
   {
    "tile": 155,
-   "set": "green-lit",
-   "band": "extra",
-   "label": "cross"
+   "set": "steel",
+   "band": "damage",
+   "label": "span end"
   },
   {
    "tile": 156,
    "set": "green-lit",
-   "band": "extra",
-   "label": "inside scuff"
+   "band": "damage",
+   "label": "span start"
   },
   {
    "tile": 157,
-   "set": "hazard",
-   "band": "extra",
-   "label": "cross"
+   "set": "green-lit",
+   "band": "damage",
+   "label": "span middle"
   },
   {
    "tile": 158,
-   "set": "hazard",
-   "band": "extra",
-   "label": "inside scuff"
+   "set": "green-lit",
+   "band": "damage",
+   "label": "span end"
   },
   {
    "tile": 159,
-   "set": "concrete",
-   "band": "extra",
-   "label": "cross"
+   "set": "hazard",
+   "band": "damage",
+   "label": "span start"
   },
   {
    "tile": 160,
-   "set": "concrete",
-   "band": "extra",
-   "label": "inside scuff"
+   "set": "hazard",
+   "band": "damage",
+   "label": "span middle"
   },
   {
    "tile": 161,
-   "set": null,
-   "band": "extra",
-   "label": "spare"
+   "set": "hazard",
+   "band": "damage",
+   "label": "span end"
   }
  ]
 }

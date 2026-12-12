@@ -30,7 +30,8 @@ export function studded(px, { a = 4, b = 12, amp = 45 } = {}) {
 export const tinted = (px) => { const o = new Uint8Array(px); for (let i = 0; i < o.length; i += 4) { o[i] = o[i] >> 1; o[i + 1] = o[i + 1] >> 1; o[i + 2] = Math.min(255, o[i + 2] + 80); } return o; };
 
 export function fixtureSheet({ studs = [], tintBars = [], stud = {} } = {}) {
-  const sets = T.THEMES.foundry.sets, rgba = new Uint8Array(T.SHEET_W * T.SHEET_H * 4);
+  // four styles in the source, as the classic sheets have; a built sheet takes three of them
+  const sets = [...T.THEMES.foundry.sets, T.THEMES.annex.sets[0]], rgba = new Uint8Array(T.SHEET_W * T.SHEET_H * 4);
   for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
   const put = (x, y, px) => { for (let r = 0; r < TS; r++) rgba.set(px.subarray(r * TS * 4, (r + 1) * TS * 4), ((y * TS + r) * T.SHEET_W + x * TS) * 4); };
   const BOX = [[E | S, E | S | W, S | W], [N | E | S, 15, N | S | W], [N | E, N | E | W, N | W]];
@@ -46,7 +47,7 @@ export function fixtureSheet({ studs = [], tintBars = [], stud = {} } = {}) {
   const noise = new Uint8Array(TS * TS * 4), r = T.rng(9);
   for (let i = 0; i < noise.length; i += 4) noise.set([200 + ((r() * 50) | 0), 30, 30, 255], i);
   put(0, 5, noise);
-  const sp = T.sheet(sets).rgba;
+  const sp = T.sheet(T.THEMES.foundry.sets).rgba;
   for (let t = 162; t <= 190; t++) {
     const sx = ((t - 1) % 19) * TS, sy = Math.floor((t - 1) / 19) * TS;
     for (let y = 0; y < TS; y++) rgba.set(sp.subarray(((sy + y) * T.SHEET_W + sx) * 4, ((sy + y) * T.SHEET_W + sx + TS) * 4), ((sy + y) * T.SHEET_W + sx) * 4);
@@ -62,7 +63,7 @@ export function writeFixture(dir, opts = {}) {
   const style = (i) => ({ id: `s${i}`, name: `Style ${i}`, source: "Fixture0001.bmp", box: [3 + 4 * i, 0] });
   const spec = {
     sources: { "Fixture0001.bmp": { year: "2003", sha256, duplicates: [], text: [{ tiles: [96, 96], text: "Fixture Zone" }] } },
-    sheets: [{ id: "fixture", name: "Fixture", specials: "Fixture0001.bmp", styles: [0, 1, 2, 3].map(style) }],
+    sheets: [{ id: "fixture", name: "Fixture", specials: "Fixture0001.bmp", styles: [0, 1, 2].map(style) }],
   };
   writeFileSync(join(dir, "styles.json"), JSON.stringify(spec, null, 1) + "\n");
   return { bmp, noise, spec };

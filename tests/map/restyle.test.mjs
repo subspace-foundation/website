@@ -124,7 +124,7 @@ test("a structure keeps one set; the biggest structures take the theme's sets in
   const setOf = (t) => r.plan.get(t).set;
   assert.equal(r.structures, 5);
   for (const t0 of [1, 10, 20, 30, 40]) assert.equal(setOf(t0), setOf(t0 + 1), "one set per structure");
-  assert.deepEqual([1, 10, 20, 30, 40].map(setOf), [0, 1, 2, 3, 0], "biggest first, in turn");
+  assert.deepEqual([1, 10, 20, 30, 40].map(setOf), [0, 1, 2, 0, 1], "biggest first, in turn");
 });
 
 test("a map that follows the theme's layout keeps its layout slots; only the others are redrawn", () => {
@@ -245,7 +245,7 @@ test("Restyle on a map with no walls changes nothing; on a map that follows the 
   const spec = themeLayout("station"), w = walls(13), g = new Uint8Array(n * n);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (w[y * n + x]) g[y * n + x] = [spec.sets[0].pieces[String(maskOf(w, x, y))]].flat()[0];
   const r = restyleMap({ grid: g, prefix: null, shown: null, choice: "foundry", themeId: "station", n });
-  assert.ok(r.follows); assert.equal(r.sets.length, 4); assert.ok(r.sets[0].name.endsWith(spec.sets[0].name));
+  assert.ok(r.follows); assert.equal(r.sets.length, 3); assert.ok(r.sets[0].name.endsWith(spec.sets[0].name));
 });
 
 test("Fill them draws only the blank used slots of the map's own tileset and writes it into the prefix", () => {

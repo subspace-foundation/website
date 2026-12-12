@@ -13,9 +13,12 @@
 // labels need a tileset to be kept in).
 import { Bmp, LvlFile } from "./tiles.js";
 import { Autotile } from "./autotile.js";
+import { oldLayouts, oldInside, oldSetsUsed } from "../tiles/legacy.js";
 
 export const HANDOFF_KEY = "subspace.tileset.handoff";
 export const FOUNDRY = { name: "Foundry", bmp: "/static/tiles/themes/foundry.bmp", layout: "/static/tiles/themes/foundry.json" };
+/** The built-in themes' old four-set sheets (website#359): their fingerprints and where their sets went. */
+export const LEGACY = "/static/tiles/themes/legacy.json";
 
 /** The wall sets of a tile layout file (object or JSON text): { sets, errors }. */
 export function wallSets(spec) {
@@ -94,4 +97,79 @@ export function readHandoff(text) {
   const { sets, errors } = wallSets(j.layout || {});
   const name = typeof j.name === "string" && j.name.trim() ? j.name.trim().slice(0, 60) : "Your tileset";
   return { ok: true, name, bmp, sets, errors };
+}
+
+// ---- maps saved with an old four-set sheet (website#359) -------------------------------------------
+// The generated sheets went from four wall sets to three. A map saved with one of the old sheets still
+// carries it, so it shows as saved; on opening, the page moves it to the sheet that replaced it: the
+// old sheet is known by its art's fingerprint (the legacy tables: static/tiles/themes/legacy.json for
+// the built-in themes, and each Classic community sheet's), sets 1-3 go to their new sets, a map that
+// only uses set 4 moves to set 4's new home, and in a map that mixes set 4 with sets 1-3, set 4's walls
+// take whichever of the new sheet's sets is closest in colour.
+
+/** A fingerprint of a tileset BMP's picture (its colour at every pixel, however the BMP is written):
+    16 hex digits, or null when it can't be read. */
+export function artHash(bytes) {
+  let img;
+  try { img = Bmp.read(LvlFile.split(bytes).bmp || bytes); } catch { return null; }
+  // two 32-bit FNV-1a hashes, different seeds, over width, height and every pixel's r, g, b
+  let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
+  const eat = (v) => { a = Math.imul(a ^ v, 0x01000193) >>> 0; b = Math.imul(b ^ v, 0x5bd1e995) >>> 0; b = (b ^ (b >>> 15)) >>> 0; };
+  eat(img.width & 255); eat(img.width >> 8); eat(img.height & 255); eat(img.height >> 8);
+  for (let i = 0; i < img.pixels.length; i++) { const p = img.pixels[i] * 3; eat(img.palette[p]); eat(img.palette[p + 1]); eat(img.palette[p + 2]); }
+  return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
+}
+
+/** The legacy entry for a map's tileset BMP among the tables' entries, or null: { hash, name, sets:
+    [{ sheet, set }] x4 }, `sheet` the address of the new sheet without .bmp / .json. */
+export function findLegacy(bytes, entries) {
+  if (!bytes || !entries || !entries.length) return null;
+  const h = artHash(bytes);
+  return (h && entries.find((e) => e && e.hash === h && Array.isArray(e.sets) && e.sets.length === 4)) || null;
+}
+
+/** The mean colour [r, g, b] of a tile (1-190) of a BMP. */
+export function tileColour(bytes, t) {
+  const img = Bmp.read(LvlFile.split(bytes).bmp || bytes), c = [0, 0, 0];
+  const sx = ((t - 1) % 19) * 16, sy = Math.floor((t - 1) / 19) * 16;
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const p = img.pixels[(sy + y) * img.width + sx + x] * 3;
+    for (let k = 0; k < 3; k++) c[k] += img.palette[p + k];
+  }
+  return c.map((v) => v / 256);
+}
+
+/**
+ * Where a map saved with an old sheet goes: the sheet it moves to (set 4's new home when the map uses
+ * only set 4, else the first used set's), and for each old set (0-3) the set of that sheet it becomes
+ * (null where the map doesn't use it), plus `byColour` when a used set's new home is another sheet
+ * and its walls took the sheet's closest set by colour instead. `targets` holds the new sheets the entry names, by address: { bmp, sets }.
+ */
+export function legacyPlan(grid, entry, oldBmp, targets) {
+  const used = oldSetsUsed(grid);
+  if (!used.length) return { sheet: entry.sets[0].sheet, map: [null, null, null, null], used, byColour: false };
+  const only4 = used.length === 1 && used[0] === 3;
+  const sheet = only4 ? entry.sets[3].sheet : entry.sets[used.find((k) => k < 3)].sheet;
+  const map = [0, 1, 2, 3].map((k) => (used.includes(k) && entry.sets[k].sheet === sheet ? entry.sets[k].set : null));
+  // a used set with no place on this sheet (set 4 beside sets 1-3): the closest of its sets by the
+  // colour of their inside piece
+  let byColour = false;
+  for (const k of used) {
+    if (map[k] !== null) continue;
+    const t = targets[sheet], want = tileColour(oldBmp, oldInside(k));
+    let best = 0, dist = Infinity;
+    t.sets.forEach((s, j) => {
+      const v = s.pieces && s.pieces["255"], tile = Array.isArray(v) ? v[0] : v;
+      if (!tile) return;
+      const c = tileColour(t.bmp, tile), d = (c[0] - want[0]) ** 2 + (c[1] - want[1]) ** 2 + (c[2] - want[2]) ** 2;
+      if (d < dist) { dist = d; best = j; }
+    });
+    map[k] = best; byColour = true;
+  }
+  return { sheet, map, used, byColour };
+}
+
+/** Retiles a map saved with an old sheet for the plan's sheet: the changes [index, old, new]. */
+export function legacyRetile(grid, plan, sets) {
+  return Autotile.retile(grid, oldLayouts(), sets, (k) => plan.map[k]);
 }

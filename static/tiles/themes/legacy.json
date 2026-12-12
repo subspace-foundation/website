@@ -1,0 +1,26 @@
+{
+ "format": "subspace-tileset-legacy",
+ "about": "The built-in themes' sheets from when a sheet held four wall sets (website#359): each old sheet's art fingerprint (artHash in static/map/tilesets.js) and where each of its four sets went.",
+ "sheets": [
+  { "hash": "fad32fcc00604a33", "name": "Foundry (four sets)", "sets": [
+   {"sheet": "/static/tiles/themes/foundry", "set": 0, "name": "Steel plate"},
+   {"sheet": "/static/tiles/themes/foundry", "set": 1, "name": "Green lit"},
+   {"sheet": "/static/tiles/themes/foundry", "set": 2, "name": "Hazard"},
+   {"sheet": "/static/tiles/themes/annex", "set": 0, "name": "Concrete"} ] },
+  { "hash": "0fff6000bd4a3141", "name": "Station (four sets)", "sets": [
+   {"sheet": "/static/tiles/themes/station", "set": 0, "name": "Navy plate"},
+   {"sheet": "/static/tiles/themes/station", "set": 1, "name": "Cyan lit"},
+   {"sheet": "/static/tiles/themes/station", "set": 2, "name": "Ice crystal"},
+   {"sheet": "/static/tiles/themes/annex", "set": 1, "name": "White plate"} ] },
+  { "hash": "67b8553c01f3d56a", "name": "Ruins (four sets)", "sets": [
+   {"sheet": "/static/tiles/themes/ruins", "set": 0, "name": "Stone"},
+   {"sheet": "/static/tiles/themes/ruins", "set": 1, "name": "Bronze plate"},
+   {"sheet": "/static/tiles/themes/ruins", "set": 2, "name": "Red lit"},
+   {"sheet": "/static/tiles/themes/annex", "set": 2, "name": "Mossy stone"} ] },
+  { "hash": "a47054f240be4b8b", "name": "Crimson works (four sets)", "sets": [
+   {"sheet": "/static/tiles/themes/crimson-works", "set": 0, "name": "Iron inlay"},
+   {"sheet": "/static/tiles/themes/crimson-works", "set": 1, "name": "Dark plate"},
+   {"sheet": "/static/tiles/themes/ruins", "set": 2, "name": "Red lit"},
+   {"sheet": "/static/tiles/themes/crimson-works", "set": 2, "name": "Red hazard"} ] }
+ ]
+}

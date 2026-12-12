@@ -72,10 +72,33 @@ export function sourceLine(sheet) {
   return sheet.sources.map((s) => `${s.file.replace(/\.bmp$/i, "")} (${s.year})${s.text ? `, marked "${s.text}"` : ""}`).join(", ");
 }
 
-/** Fetches the index; [] when the build has none or it can't be read. */
-export async function loadIndex(fetchFn = fetch) {
+/**
+ * The index's legacy table (website#359): the collection's sheets from when a sheet held four styles,
+ * each as its art's fingerprint and where each of its four styles went, [{ hash, name, sets: [{ sheet,
+ * set, name }] x4 }], `sheet` the new sheet's address without .bmp / .json. Anything malformed is left out.
+ */
+export function readLegacy(j) {
+  if (!j || !Array.isArray(j.legacy)) return [];
+  const ok = (s) => typeof s === "string" && /^[a-z0-9-]{1,40}$/.test(s);
+  return j.legacy.filter((e) => e && typeof e.hash === "string" && /^[0-9a-f]{16}$/.test(e.hash) && Array.isArray(e.sets) && e.sets.length === 4
+    && e.sets.every((x) => x && ok(x.sheet) && Number.isInteger(x.set) && x.set >= 0 && x.set < 3)).map((e) => ({
+    hash: e.hash,
+    name: typeof e.name === "string" ? e.name.slice(0, 60) : "an old sheet",
+    sets: e.sets.map((x) => ({ sheet: `${CLASSIC.dir}${x.sheet}`, set: x.set, name: typeof x.name === "string" ? x.name.slice(0, 60) : `set ${x.set + 1}` })),
+  }));
+}
+
+/** Fetches the index: { sheets (readIndex), legacy (readLegacy) }, both [] when the build has none. */
+export async function loadCollection(fetchFn = fetch) {
   try {
     const r = await fetchFn(CLASSIC.index);
-    return r.ok ? readIndex(await r.json()) : [];
-  } catch { return []; }
+    if (!r.ok) return { sheets: [], legacy: [] };
+    const j = await r.json();
+    return { sheets: readIndex(j), legacy: readLegacy(j) };
+  } catch { return { sheets: [], legacy: [] }; }
+}
+
+/** Fetches the index; [] when the build has none or it can't be read. */
+export async function loadIndex(fetchFn = fetch) {
+  return (await loadCollection(fetchFn)).sheets;
 }
