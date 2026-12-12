@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, router, tick } from "./dom.mjs";
-import { mount, zoneChoice, needsCatalogue, sortChoices, arenaChoice, showsZoneInstall } from "../../static/add-to-zone.js";
+import { mount, zoneChoice, needsCatalogue, sortChoices, arenaChoice, showsZoneInstall, catalogueMessage, checkedWords } from "../../static/add-to-zone.js";
 
 const ID = "example.tag-run";
 const BIND = [{ binding: "b1", name: "Nova", bound_at: 1800000000 }];
@@ -112,7 +112,7 @@ const HERE = { href: `https://subspacefoundation.com/features/${ID}/` };
 async function opened(routes, opts) {
   const { doc, box } = featurePage(opts);
   const fetch = router(routes);
-  assert.equal(mount(doc, { fetch, location: HERE }), 1);
+  assert.equal(mount(doc, { fetch, location: HERE, now: () => new Date(2026, 11, 12, 14, 5) }), 1);
   await box.button("Add to my zone").click();
   await settle();
   return { box, fetch, panel: box.querySelector(".add-zone-panel") };
@@ -199,27 +199,45 @@ test("the button controls the picker, and only a short status is read out", asyn
     "GET /api/me/zones": [200, { zones: [zone(), zone({ zone_id: "zoff", online: false })] }],
     "GET /api/me/zones/zready/catalogue": [200, { features: [entry()], blocked: false, installed_known: true }],
   });
-  const btn = box.button("Add to my zone");
+  const btn = box.button("Check again");
   const panel = box.querySelector(".add-zone-panel");
   assert.ok(panel.id);
   assert.equal(btn.getAttribute("aria-controls"), panel.id);
   assert.equal(panel.getAttribute("aria-live"), null, "the list itself is not a live region");
   const status = box.querySelector(".add-zone-status");
   assert.equal(status.getAttribute("aria-live"), "polite");
-  assert.equal(status.textContent, "2 zones, 1 ready.");
+  assert.equal(status.textContent, "Checked at 14:05. 2 zones, 1 ready.");
+  assert.equal(status.hidden, false, "shown, not only read out");
 });
 
-test("pressing the button again folds the picker away, and a third press asks again", async () => {
+test("pressing the button again checks again (website#327); Close folds the list away", async () => {
   const { box, fetch } = await opened({ "GET /api/me/zones": [200, { zones: [] }] });
-  const btn = box.button("Add to my zone");
   const panel = box.querySelector(".add-zone-panel");
+  const btn = box.button("Check again");
+  assert.ok(btn, "after the first press the button reads Check again");
   assert.equal(btn.getAttribute("aria-expanded"), "true");
   await btn.click();
+  await settle();
+  assert.equal(panel.hidden, false, "a second press does not fold it away");
+  assert.equal(fetch.calls.filter((c) => c.key === "GET /api/me/zones").length, 2, "it asked again");
+  await box.button("Close").click();
   assert.equal(panel.hidden, true);
   assert.equal(btn.getAttribute("aria-expanded"), "false");
+  assert.equal(btn.textContent, "Add to my zone");
+  assert.equal(box.querySelector(".add-zone-status").hidden, true);
   await btn.click();
   await settle();
-  assert.equal(fetch.calls.filter((c) => c.key === "GET /api/me/zones").length, 2);
+  assert.equal(panel.hidden, false);
+  assert.equal(fetch.calls.filter((c) => c.key === "GET /api/me/zones").length, 3);
+});
+
+test("the checked time and the site's own words for a catalogue that is off", () => {
+  assert.equal(checkedWords(new Date(2026, 0, 2, 9, 7)), "Checked at 09:07.");
+  const off = { ok: false, status: 503, data: null, error: { code: "catalogue_off", message: "This site has no feature catalogue." } };
+  assert.equal(catalogueMessage(off), "This site has no bundle catalogue yet, so it can't say what this zone can take.");
+  const c = zoneChoice(zone(), off, ID);
+  assert.equal(c.kind, "error");
+  assert.doesNotMatch(c.text, /feature/i);
 });
 
 /* ------------------------------------------------------------ your arenas (website#114) */
@@ -233,10 +251,17 @@ const rec = (name, state = "active") => ({ name, state });
 test("each arena's state: ready, added (Edit), not open, not on the owner list, staff only, full", () => {
   const c = (r, content, policy = POLICY, e = ownerEntry()) => arenaChoice("z1", r, content, policy, e, ID);
   const ready = c(rec("duel"), []);
-  assert.deepEqual([ready.kind, ready.action, ready.href], ["ready", "Add", `/my-arenas/#zone=z1&arena=duel&add=${ID}`]);
+  assert.deepEqual([ready.kind, ready.action, ready.href, ready.install], ["ready", "Add", `/my-arenas/#zone=z1&arena=duel&add=${ID}`, true]);
   assert.match(c(rec("duel"), null).text, /checks when you add it/, "the zone didn't say what runs there");
-  const added = c(rec("duel"), [{ id: ID }]);
-  assert.deepEqual([added.kind, added.action, added.href], ["added", "Edit duel", "/my-arenas/#zone=z1&arena=duel&tab=mode"]);
+  assert.equal(arenaChoice("z1", rec("duel"), [], POLICY, null, ID).kind, "ready");
+  assert.equal(arenaChoice("z1", rec("duel"), [], POLICY, null, ID).install, false, "no catalogue entry: no version to add here");
+  const added = c(rec("duel"), [{ id: ID, version: "0.3.0" }]);
+  assert.deepEqual([added.kind, added.text, added.action, added.href], ["added", "Already has it (0.3.0).", "Edit duel", "/my-arenas/#zone=z1&arena=duel&tab=mode"]);
+  assert.match(c(rec("duel"), [], { ...POLICY, owner_list: ["x.other"] }).text, /^Not allowed: it isn't on this zone's list/);
+  const helping = arenaChoice("z1", rec("race"), [], POLICY, ownerEntry(), ID, true);
+  assert.deepEqual([helping.kind, helping.href], ["comod", ""]);
+  assert.match(helping.text, /^Not allowed: you help in this arena, and only its owner adds bundles\./);
+  assert.equal(arenaChoice("z1", rec("race"), [{ id: ID }], POLICY, ownerEntry(), ID, true).kind, "added", "a co-mod still sees it is there");
   assert.equal(c(rec("duel", "requested"), null).kind, "closed");
   assert.equal(c(rec("duel"), [], { ...POLICY, owner_list: ["x.other"] }).kind, "unlisted");
   assert.equal(c(rec("duel"), [], { owner_may: "none" }).kind, "unlisted");
@@ -278,8 +303,8 @@ test("the picker lists your arenas first, Add opens the arena's editors at the b
   const arenas = wh.querySelectorAll(".add-zone-arena");
   assert.deepEqual(arenas.map((a) => [a.dataset.arena, a.dataset.kind]),
     [["duel", "ready"], ["race", "added"], ["full", "full"], ["wait", "closed"]], "archived arenas are left out");
-  const add = arenas[0].querySelector("a");
-  assert.deepEqual([add.textContent, add.href], ["Add", `/my-arenas/#zone=wh&arena=duel&add=${ID}`]);
+  const add = arenas[0].querySelector("button");
+  assert.equal(add.textContent, "Add", "Add works on this page");
   assert.equal(add.getAttribute("aria-label"), "Add to duel in Wormhole");
   assert.equal(arenas[1].querySelector("a").textContent, "Edit race");
   assert.doesNotMatch(wh.textContent, /staff haven't given you the right|every arena/, "not staff here: no whole-zone line");
@@ -289,5 +314,72 @@ test("the picker lists your arenas first, Add opens the arena's editors at the b
   assert.equal(st.querySelector(".add-zone-whole").querySelector("a").textContent, "Add to every arena in Staffed (staff)");
   const contentAsked = fetch.calls.filter((c) => c.body && c.body.op === "arena_content").map((c) => c.body.args.name);
   assert.deepEqual(contentAsked.sort(), ["duel", "full", "race"], "only open arenas are read");
-  assert.equal(box.querySelector(".add-zone-status").textContent, "2 zones, 2 ready.");
+  assert.equal(box.querySelector(".add-zone-status").textContent, "Checked at 14:05. 2 zones, 4 arenas, 2 ready.");
+});
+
+/* ------------------------------------------------------------ adding here (website#327) */
+
+const WH = (ops, extra = {}) => ({
+  "GET /api/me/zones": [200, { zones: [zone({ zone_id: "wh", ops: OWNER_OPS })] }],
+  "GET /api/me/zones/wh/catalogue": [200, { features: [ownerEntry()], blocked: false, installed_known: false }],
+  "POST /api/me/zones/wh/ops": [200, (b) => ops(b)],
+  ...extra,
+});
+const base = (b, more = {}) => ({
+  zone_info: { ok: { name: "Wormhole", ops: OWNER_OPS, arenas: POLICY } },
+  list_my_arenas: { ok: { arenas: [rec("duel")], helping: [rec("race")] } },
+  arena_content: { ok: { features: [] } },
+  ...more,
+})[b.op];
+
+test("the arenas you help in are listed after yours, with why you can't add", async () => {
+  const { panel } = await opened(WH((b) => base(b)));
+  const arenas = panel.querySelectorAll(".add-zone-arena");
+  assert.deepEqual(arenas.map((a) => [a.dataset.arena, a.dataset.kind]), [["duel", "ready"], ["race", "comod"]]);
+  assert.match(arenas[1].textContent, /only its owner adds bundles/);
+  assert.equal(arenas[1].querySelector("button"), null);
+  assert.equal(panel.querySelector(".add-zone-none"), null, "you do own one here");
+});
+
+test("Add adds it here: the zone is asked, and the arena then says Added with its version", async () => {
+  const { panel, fetch } = await opened(WH((b) => base(b, { install_arena_feature: { ok: { feature: { id: ID, version: "0.3.0" } } } })));
+  const duel = panel.querySelectorAll(".add-zone-arena")[0];
+  await duel.querySelector("button").click();
+  await settle();
+  const sent = fetch.calls.find((c) => c.body && c.body.op === "install_arena_feature");
+  assert.deepEqual(sent.body.args, { name: "duel", id: ID, version: "0.3.0" });
+  assert.equal(duel.dataset.kind, "added");
+  assert.match(duel.textContent, /Added \(0\.3\.0\)\. Players get it when they next enter the arena\./);
+  assert.equal(duel.querySelector("a").textContent, "Edit duel");
+  assert.equal(duel.querySelector("button"), null);
+});
+
+test("a refused Add says Failed with the zone's words, and can be tried again", async () => {
+  const inner = router(WH((b) => base(b)));
+  const fetch = async (path, init) => {
+    const body = init.body ? JSON.parse(init.body) : {};
+    if (body.op !== "install_arena_feature") return inner(path, init);
+    return { ok: false, status: 409, headers: { get: () => null },
+      json: async () => ({ error: { code: "zone_error", message: "The arena is full.", zone_code: "limit" } }) };
+  };
+  fetch.calls = inner.calls;
+  const { doc, box } = featurePage();
+  mount(doc, { fetch, location: HERE, now: () => new Date(2026, 11, 12, 14, 5) });
+  await box.button("Add to my zone").click();
+  await settle();
+  const duel = box.querySelector(".add-zone-panel").querySelectorAll(".add-zone-arena")[0];
+  await duel.querySelector("button").click();
+  await settle();
+  assert.equal(duel.dataset.kind, "failed");
+  assert.match(duel.textContent, /Failed: The zone said: The arena is full\./);
+  assert.equal(duel.querySelector("button").textContent, "Add", "Add again");
+});
+
+test("a bundle with settings to place on the map opens the arena's Game mode tab instead", () => {
+  const placed = ownerEntry({
+    owner: { settings: { base: {} } },
+    settings: [{ key: "base", type: "region", label: "Base" }],
+  });
+  const c = arenaChoice("z1", rec("duel"), [], { ...POLICY }, placed, ID);
+  assert.deepEqual([c.kind, c.action, c.install, c.href], ["setup", "Set it up", false, `/my-arenas/#zone=z1&arena=duel&add=${ID}`]);
 });

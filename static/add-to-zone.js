@@ -1,9 +1,11 @@
-/* Add to my zone: the button on a feature's page (/features/<id>/), and on the page of a pack that
-   a published feature carries. A signed-in player sees, for each linked zone, the arenas they own
-   there (list_my_arenas), each with whether the feature can go in it; Add opens that arena's editors
-   on My zones at the feature's Add (Owned arenas). The zone's staff also see the whole-zone install,
-   "Add to every arena in <zone> (staff)", which opens the zone's Features tab at the feature's Add
-   (or Update), the same steps as My zones' own Add. Where the feature is in already, Edit opens it.
+/* Add to my zone: the button on a bundle's page (/bundles/<id>/), and on the page of a pack that
+   a published bundle carries. A signed-in player sees, for each linked zone, the arenas they own
+   there and the ones they help in (list_my_arenas), each with one state: already has it, Add, not
+   allowed (and why), or, after an Add, added or failed. Add puts the bundle in that arena from this
+   page (install_arena_feature, website#327); a bundle with settings to place on the map opens the
+   arena's Game mode tab at its Add instead. The zone's staff also see the whole-zone install,
+   "Add to every arena in <zone> (staff)", which opens the zone's Bundles tab at the bundle's Add
+   (or Update). Pressing the button again checks again; Close folds the list away.
 
    site.js imports this module on a page that has [data-add-feature]. The page itself holds only the
    feature's id and name, so the static build never holds anything about a person; everything
@@ -14,7 +16,7 @@
 import { api, signInHref } from "./account.js";
 import { zoneMessage, routeHash, arenaPage, ZONES_PATH } from "./zones.js";
 import { cmpVersion, unmetWords } from "./zone-features.js";
-import { zoneHasOwnerFeatures, featuresMax, ownerList, ownerOf } from "./zone-owner-features.js";
+import { zoneHasOwnerFeatures, featuresMax, ownerList, ownerOf, ownerFields, needsPlacing } from "./zone-owner-features.js";
 
 /** The zone link op that says a zone's server knows the feature ops (spec zone-link 0.2.0). */
 const FEATURE_OP = "install_feature";
@@ -47,7 +49,7 @@ export function zoneChoice(z, cat, id) {
   }
   if (!bound(z)) return out("unbound", "You have no player bound here. Bind one on My zones first.", { href: ZONES_PATH, action: "My zones" });
   if (!cat) return out("error", "The zone was not asked.");
-  if (!cat.ok || !cat.data) return out("error", zoneMessage(cat));
+  if (!cat.ok || !cat.data) return out("error", catalogueMessage(cat));
   const d = cat.data;
   if (d.installed_known === false) {
     return out("denied", "The zone's staff haven't given you the right to add bundles.");
@@ -74,27 +76,48 @@ export function zoneChoice(z, cat, id) {
   return out("ready", text, { href: `${ZONES_PATH}${routeHash({ zone: z.zone_id, tab: "features", add: id })}`, action: "Add" });
 }
 
+/** The words for a catalogue that could not be read: the site's own wording for its codes. */
+export function catalogueMessage(r) {
+  if (r && r.error && r.error.code === "catalogue_off") {
+    return "This site has no bundle catalogue yet, so it can't say what this zone can take.";
+  }
+  return zoneMessage(r);
+}
+
 /** What one of the player's arenas can do with the feature `id`: { kind, text, href, action }.
     `rec` is a list_my_arenas record; `content` its features (arena_content), or null when the zone
     didn't say; `policy` zone_info's `arenas`; `entry` the catalogue's entry, or null.
-    kind: ready, added, closed, unlisted, staff, full. Ready and added have an href: the arena's
-    Game mode tab on My arenas, at the feature's Add, or showing what runs there to edit it. */
-export function arenaChoice(zid, rec, content, policy, entry, id) {
+    `helping`: the player helps in this arena (a co-moderator) rather than owning it.
+    kind: ready, setup, added, comod, closed, unlisted, staff, full. Every kind but ready and setup
+    is one the player can't add to, and its text says why. Ready has `install` true when this page
+    can add it itself (the catalogue gave a version and no setting needs placing on the map), with
+    the Game mode tab's Add as its href either way; setup is ready with settings to place first, so
+    it opens the tab. Added has an href to the tab, to edit what runs there. */
+export function arenaChoice(zid, rec, content, policy, entry, id, helping = false) {
   const name = rec.name;
-  const out = (kind, text, extra = {}) => ({ kind, text, href: "", action: "", ...extra });
+  const out = (kind, text, extra = {}) => ({ kind, text, href: "", action: "", install: false, ...extra });
   const own = (v) => arenaPage({ zone: zid, arena: name, tab: "mode", ...v });
-  if (rec.state !== "active") return out("closed", "The arena isn't open, so nothing can be added to it.");
   const have = Array.isArray(content) ? content : null;
-  if (have && have.some((f) => f && f.id === id)) {
-    return out("added", "Added already.", { href: own({}), action: `Edit ${name}` });
+  const there = have && have.find((f) => f && f.id === id);
+  if (there) {
+    const v = typeof there.version === "string" && there.version ? ` (${there.version})` : "";
+    return out("added", `Already has it${v}.`, helping ? {} : { href: own({}), action: `Edit ${name}` });
   }
-  if (!ownerList(policy).has(id)) return out("unlisted", "Not on this zone's list of bundles arena owners may add.");
-  if (entry && !ownerOf(entry, entry.version)) return out("staff", "Only the zone's staff add this one.");
+  if (helping) return out("comod", "Not allowed: you help in this arena, and only its owner adds bundles.");
+  if (rec.state !== "active") return out("closed", "Not allowed: the arena isn't open, so nothing can be added to it.");
+  if (!ownerList(policy).has(id)) return out("unlisted", "Not allowed: it isn't on this zone's list of bundles arena owners may add.");
+  if (entry && !ownerOf(entry, entry.version)) return out("staff", "Not allowed: only the zone's staff add this one.");
   const max = featuresMax(policy);
   if (have && have.length >= max) {
-    return out("full", `The arena is full: it has ${have.length} of the ${max} bundles the zone allows in one arena.`);
+    return out("full", `Not allowed: the arena is full. It has ${have.length} of the ${max} bundles the zone allows in one arena.`);
   }
-  return out("ready", have ? "Ready." : "Ready. The zone checks when you add it.", { href: own({ add: id }), action: "Add" });
+  const href = own({ add: id });
+  const fields = entry ? ownerFields(entry, entry.version) : null;
+  if (fields && fields.fields.some(needsPlacing)) {
+    return out("setup", "Ready, with settings to place on the map first.", { href, action: "Set it up" });
+  }
+  return out("ready", have ? "Ready." : "Ready. The zone checks when you add it.",
+    { href, action: "Add", install: Boolean(entry && typeof entry.version === "string" && entry.version) });
 }
 
 /** A zone's own name from its zone_info answer, as My zones shows it; "" when it gave none. */
@@ -107,7 +130,7 @@ export function zoneName(info) {
     id. A row's `arenas` are its { rec, choice }, when the zone has owner features. */
 const RANK = { ready: 0, update: 1, installed: 2 };
 const rankOf = (row) => Math.min(RANK[row.choice.kind] ?? 3,
-  ...(row.arenas || []).map((a) => (a.choice.kind === "ready" ? 0 : a.choice.kind === "added" ? 2 : 3)));
+  ...(row.arenas || []).map((a) => (["ready", "setup"].includes(a.choice.kind) ? 0 : a.choice.kind === "added" ? 2 : 3)));
 export function sortChoices(rows) {
   return rows.slice().sort((a, b) => rankOf(a) - rankOf(b) || String(a.zone.zone_id).localeCompare(String(b.zone.zone_id)));
 }
@@ -118,10 +141,17 @@ export function showsZoneInstall(choice, ownerOn) {
   return !(ownerOn && ["denied", "old", "scope"].includes(choice.kind));
 }
 
-/** Wires up every [data-add-feature] in `doc`. `env` is for tests: { fetch, location }. */
+/** "Checked at 14:05": when the list was last read, in the visitor's own clock. */
+export function checkedWords(date) {
+  const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+  return `Checked at ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}.`;
+}
+
+/** Wires up every [data-add-feature] in `doc`. `env` is for tests: { fetch, location, now }. */
 export function mount(doc = document, env = {}) {
   const fetchImpl = env.fetch || globalThis.fetch.bind(globalThis);
   const loc = env.location || globalThis.location;
+  const now = env.now || (() => new Date());
   const call = (path, opts = {}) => api(path, opts, fetchImpl);
   let boxN = 0;
   const el = (tag, cls, text) => {
@@ -145,23 +175,44 @@ export function mount(doc = document, env = {}) {
     panel.id = `add-zone-panel-${++boxN}`;
     btn.setAttribute("aria-controls", panel.id);
     // Only a short status is read out ("Looking at your zones…", "3 zones"), never the whole list.
-    const status = el("p", "sr-only add-zone-status");
+    // It is shown too, with when the list was read, so a second press visibly checks again.
+    const status = el("p", "add-zone-status");
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
-    // The no-script line goes; an intro ("It comes with the feature …") stays.
+    status.hidden = true;
+    const close = el("button", "btn btn-text btn-sm add-zone-close", "Close");
+    close.type = "button";
+    close.hidden = true;
+    // The no-script line goes; an intro ("It comes with the bundle …") stays.
     const keep = Array.from(box.children).filter((c) => !String(c.className).split(/\s+/).includes("add-zone-nojs"));
-    box.replaceChildren(...keep, btn, status, panel);
+    box.replaceChildren(...keep, btn, status, panel, close);
     let busy = false;
+    close.addEventListener("click", () => {
+      panel.hidden = true;
+      close.hidden = true;
+      status.hidden = true;
+      btn.textContent = "Add to my zone";
+      btn.setAttribute("aria-expanded", "false");
+      btn.focus?.();
+    });
+    // The first press opens the list; every later press reads it again (website#327).
     btn.addEventListener("click", async () => {
-      if (!panel.hidden) { panel.hidden = true; btn.setAttribute("aria-expanded", "false"); return; }
       if (busy) return;
       busy = true;
       btn.disabled = true;
       panel.hidden = false;
+      close.hidden = false;
+      status.hidden = false;
       btn.setAttribute("aria-expanded", "true");
       panel.replaceChildren(el("p", "hint", "Looking at your zones…"));
       status.textContent = "Looking at your zones…";
-      try { status.textContent = await pick(id, name, panel); } finally { busy = false; btn.disabled = false; }
+      try {
+        status.textContent = `${checkedWords(now())} ${await pick(id, name, panel)}`;
+      } finally {
+        busy = false;
+        btn.disabled = false;
+        btn.textContent = "Check again";
+      }
     });
   }
 
@@ -205,9 +256,11 @@ export function mount(doc = document, env = {}) {
     const parts = [head, ul];
     if (rows.some(({ choice, arenas: a }) => (choice.kind === "unbound" || (!a && ["old", "scope"].includes(choice.kind))))) parts.push(guide());
     panel.replaceChildren(...parts);
-    const ready = rows.reduce((n, r) => n + (r.arenas || []).filter((a) => a.choice.kind === "ready").length
+    const ready = rows.reduce((n, r) => n + (r.arenas || []).filter((a) => ["ready", "setup"].includes(a.choice.kind)).length
       + (["ready", "update"].includes(r.choice.kind) && showsZoneInstall(r.choice, !!r.arenas) ? 1 : 0), 0);
-    return `${rows.length === 1 ? "1 zone" : `${rows.length} zones`}, ${ready} ready.`;
+    const nArenas = rows.reduce((n, r) => n + (r.arenas || []).length, 0);
+    const plural = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
+    return `${plural(rows.length, "zone")}, ${nArenas ? `${plural(nArenas, "arena")}, ` : ""}${ready} ready.`;
   }
 
   /** The player's arenas in zone `z` with what each can do, or null when the zone has no owner
@@ -218,8 +271,11 @@ export function mount(doc = document, env = {}) {
     const zid = encodeURIComponent(z.zone_id);
     const op = (o, args) => call(`/api/me/zones/${zid}/ops`, { method: "POST", body: args ? { op: o, args } : { op: o } });
     const my = await op("list_my_arenas");
-    const recs = my && my.ok && my.data && my.data.ok && Array.isArray(my.data.ok.arenas)
-      ? my.data.ok.arenas.filter((r) => r && typeof r.name === "string") : [];
+    const ok = my && my.ok && my.data && my.data.ok ? my.data.ok : {};
+    const named = (xs) => (Array.isArray(xs) ? xs.filter((r) => r && typeof r.name === "string") : []);
+    // Your own arenas first, then the ones you help in (a co-moderator), which say why not.
+    const recs = [...named(ok.arenas).map((r) => ({ ...r, helping: false })),
+      ...named(ok.helping).map((r) => ({ ...r, helping: true }))];
     const entries = cat && cat.ok && cat.data && Array.isArray(cat.data.features) ? cat.data.features : [];
     const entry = entries.find((e) => e && e.id === id) || null;
     return Promise.all(recs.filter((r) => r.state !== "archived").map(async (rec) => {
@@ -228,7 +284,7 @@ export function mount(doc = document, env = {}) {
         const r = await op("arena_content", { name: rec.name });
         content = r && r.ok && r.data && r.data.ok && Array.isArray(r.data.ok.features) ? r.data.ok.features : null;
       }
-      return { rec, choice: arenaChoice(z.zone_id, rec, content, i.arenas, entry, id) };
+      return { rec, entry, choice: arenaChoice(z.zone_id, rec, content, i.arenas, entry, id, rec.helping) };
     }));
   }
 
@@ -245,22 +301,8 @@ export function mount(doc = document, env = {}) {
     if (arenas) {
       // Your arenas first: where a game mode usually goes.
       const ul = el("ul", "add-zone-arenas");
-      for (const { rec, choice } of arenas) {
-        const ali = el("li", `add-zone-arena add-zone-${choice.kind}`);
-        ali.dataset.arena = rec.name;
-        ali.dataset.kind = choice.kind;
-        const m = el("div", "add-zone-main");
-        m.append(el("span", "add-zone-name", rec.name), el("span", "add-zone-state", choice.text));
-        ali.append(m);
-        if (choice.href) {
-          const a = el("a", "btn btn-secondary btn-sm", choice.action);
-          a.href = choice.href;
-          a.setAttribute("aria-label", choice.kind === "ready" ? `Add to ${rec.name} in ${label}` : `${choice.action} in ${label}`);
-          ali.append(a);
-        }
-        ul.append(ali);
-      }
-      if (!arenas.length) {
+      for (const a of arenas) ul.append(arenaRow(z, label, a));
+      if (!arenas.some((a) => !a.rec.helping)) {
         const p = el("li", "hint add-zone-none", "You own no arenas here. ");
         const a = el("a", "link", "Start an arena");
         a.href = arenaPage({ zone: z.zone_id });
@@ -289,6 +331,57 @@ export function mount(doc = document, env = {}) {
       if (staffRow) zoneBox.append(a); else li.append(a);
     }
     return li;
+  }
+
+  /** One arena's line: its name, its state, and what can be done. Add, where this page can, adds
+      it here and the line then says added or failed. */
+  function arenaRow(z, label, { rec, entry, choice }) {
+    const ali = el("li", "add-zone-arena");
+    ali.dataset.arena = rec.name;
+    const m = el("div", "add-zone-main");
+    const state = el("span", "add-zone-state");
+    m.append(el("span", "add-zone-name", rec.name), state);
+    ali.append(m);
+    const show = (kind, text, act) => {
+      ali.className = `add-zone-arena add-zone-${kind}`;
+      ali.dataset.kind = kind;
+      state.textContent = text;
+      for (const old of ali.querySelectorAll(".add-zone-act")) old.remove();
+      if (act) ali.append(act);
+    };
+    const link = (c) => {
+      if (!c.href) return null;
+      const a = el("a", "btn btn-secondary btn-sm add-zone-act", c.action);
+      a.href = c.href;
+      a.setAttribute("aria-label", c.kind === "ready" || c.kind === "setup"
+        ? `${c.action === "Add" ? "Add" : c.action} to ${rec.name} in ${label}` : `${c.action} in ${label}`);
+      return a;
+    };
+    const addButton = () => {
+      const b = el("button", "btn btn-secondary btn-sm add-zone-act", "Add");
+      b.type = "button";
+      b.setAttribute("aria-label", `Add to ${rec.name} in ${label}`);
+      b.addEventListener("click", () => install(b));
+      return b;
+    };
+    async function install(b) {
+      b.disabled = true;
+      show("adding", "Adding… The zone fetches the bundle, checks it and starts it, which can take a minute.", null);
+      const zid = encodeURIComponent(z.zone_id);
+      const r = await call(`/api/me/zones/${zid}/ops`, {
+        method: "POST", body: { op: "install_arena_feature", args: { name: rec.name, id: entry.id, version: entry.version } },
+      });
+      if (r && r.ok) {
+        const f = r.data && r.data.ok && r.data.ok.feature;
+        const v = f && typeof f.version === "string" ? f.version : entry.version;
+        show("added", `Added (${v}). Players get it when they next enter the arena.`,
+          link({ kind: "added", href: arenaPage({ zone: z.zone_id, arena: rec.name, tab: "mode" }), action: `Edit ${rec.name}` }));
+      } else {
+        show("failed", `Failed: ${zoneMessage(r)}`, addButton());
+      }
+    }
+    show(choice.kind, choice.text, choice.install ? addButton() : link(choice));
+    return ali;
   }
 
   function guide() {

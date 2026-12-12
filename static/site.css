@@ -1901,6 +1901,17 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 .add-zone-arena.add-zone-ready .add-zone-state, .add-zone-arena.add-zone-added .add-zone-state { color: var(--ok); }
 .add-zone-whole, .add-zone-zone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 8px; }
 .add-zone-whole { padding-top: 8px; border-top: 1px dashed var(--line); }
+/* website#327: when the list was read, shown under the button; Close; each arena's own state */
+.add-zone-status { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+.add-zone-close { margin-top: 8px; }
+.add-zone-main > * { min-width: 0; }
+.add-zone-arena > .btn { flex: none; }
+.add-zone-whole > .btn { max-width: 100%; white-space: normal; height: auto; min-height: 32px; padding-top: 6px; padding-bottom: 6px; line-height: 1.3; text-align: left; }
+.add-zone-arena.add-zone-comod .add-zone-state, .add-zone-arena.add-zone-unlisted .add-zone-state,
+.add-zone-arena.add-zone-staff .add-zone-state, .add-zone-arena.add-zone-full .add-zone-state,
+.add-zone-arena.add-zone-closed .add-zone-state { color: var(--muted); }
+.add-zone-arena.add-zone-failed .add-zone-state { color: var(--err); }
+.add-zone-arena.add-zone-setup .add-zone-state { color: var(--ok); }
 
 /* home: Start an arena */
 .start-arena-line { max-width: 64ch; color: var(--muted); font-size: 17px; line-height: 1.55; }
