@@ -296,7 +296,7 @@ class ArmoryPageTest(unittest.TestCase):
         top = nav.group(1).split('<div class="acct-menu"', 1)[0]
         self.assertNotIn("/armory/", top)
         self.assertIn('<a href="/armory/">My Armory</a>', nav.group(1).split('<div class="acct-menu"', 1)[1])
-        self.assertIn('<a class="btn btn-secondary" href="/armory/">My Armory</a>',
+        self.assertIn('<a class="btn btn-secondary" href="/armory/">All of my Armory</a>',
                       (self.out / "settings/index.html").read_text("utf-8"))
 
     def test_without_scripts_it_says_so_and_hides_the_live_part(self):
