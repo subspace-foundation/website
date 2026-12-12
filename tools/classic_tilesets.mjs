@@ -350,12 +350,9 @@ export function buildCollection(dir, spec) {
   const files = {}, report = [];
   const written = (rgba, id) => { const bmp = Bmp.write(Bmp.quantize(rgba, SHEET_W, SHEET_H)); return { bmp, back: readSheet(bmp, id) }; };
   for (const s of spec.sheets) {
-    // a box-style style takes the plain inside piece unless that breaks more joins in its quarter of
-    // the join check than its box middle does (a rim that never quite met shows more on a plain inside)
-    const none = joinCheck(written(composeSheet(s, sources, [false, false, false, false]).rgba, s.id).back, 1);
-    const all = joinCheck(written(composeSheet(s, sources).rgba, s.id).back, 1);
-    const plain = none.byStyle.map((n, i) => all.byStyle[i] <= n);
-    const { rgba, tiles, insides } = composeSheet(s, sources, plain);
+    // every box-style style takes the plain inside piece (website#332): a fill is flat, never the busy
+    // box middle, which stays as the inside variant for a fill "with details"
+    const { rgba, tiles, insides } = composeSheet(s, sources);
     const { bmp, back } = written(rgba, s.id);
     const lay = sheetLayout(s, tiles, spec.sources, insides), errs = checkLayout(lay);
     if (errs.length) throw new Error(`${s.id}: ${errs.join("; ")}`);
@@ -363,7 +360,7 @@ export function buildCollection(dir, spec) {
     if (s.maxBrokenJoins !== undefined && jc.broken > s.maxBrokenJoins) throw new Error(`${s.id}: ${jc.broken} of ${jc.joins} joins break, more than ${s.maxBrokenJoins}`);
     files[`${s.id}.bmp`] = bmp;
     files[`${s.id}.json`] = JSON.stringify(lay, null, 1) + "\n";
-    report.push({ id: s.id, ...jc, insides, kept: insides.map((v, i) => (v === "box middle" ? `${s.styles[i].id} (${all.byStyle[i]} joins with the plain piece, ${none.byStyle[i]} without)` : null)).filter(Boolean) });
+    report.push({ id: s.id, ...jc, insides });
   }
   files["index.json"] = JSON.stringify({
     collection: CLASSIC.label, notice: CLASSIC.notice,
@@ -379,7 +376,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const { files, report } = buildCollection(dir, JSON.parse(readFileSync(styles, "utf-8")));
     mkdirSync(out, { recursive: true });
     for (const [f, data] of Object.entries(files)) writeFileSync(join(out, f), data);
-    for (const r of report) console.log(`${r.id}: ${r.broken} of ${r.joins} joins break; plain inside: ${r.insides.filter((v) => v === "plain").length} of 4${r.kept.length ? `; box middle kept: ${r.kept.join(", ")}` : ""}`);
+    for (const r of report) console.log(`${r.id}: ${r.broken} of ${r.joins} joins break; plain inside: ${r.insides.filter((v) => v === "plain").length} of 4`);
     console.log(`wrote ${report.length} classic tilesets to ${out}`);
   } catch (e) { console.error(`classic tilesets: ${e.message}`); process.exit(1); }
 }

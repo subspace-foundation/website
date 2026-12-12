@@ -224,15 +224,13 @@ test("classic: a box-style style (a stud in every box piece) is told apart from 
   } finally { f.done(); }
 });
 
-test("classic: a box-style style gets a plain inside piece in its field colour; its box middle becomes the inside variant; one whose joins it would break keeps its middle", () => {
+test("classic: every box-style style gets a plain inside piece in its field colour, its box middle the inside variant (website#332: a fill is flat)", () => {
   const f = studFixture();
   try {
-    const src = C.readSheet(f.bmp), { files, report } = C.buildCollection(f.dir, f.spec);
+    const src = C.readSheet(f.bmp), { files } = C.buildCollection(f.dir, f.spec);
     const lay = JSON.parse(files["fixture.json"]), by = Object.fromEntries(lay.classic.tiles.map((x) => [x.tile, x]));
-    // both box-style styles take the plain piece: their inside corners meet their bars and edges
-    // (website#321), so the plain piece breaks no more of their joins (the keeping is tested below)
+    // both box-style styles take the plain piece, whatever the join check says of it
     assert.deepEqual(lay.classic.styles.map((s) => s.inside), ["plain", "as drawn", "plain", "as drawn"]);
-    assert.deepEqual(report[0].kept, []);
     const { rgba } = C.composeSheet(f.spec.sheets[0], { "Fixture0001.bmp": src }, [false, true, true, true]);
     for (const i of [2]) {
       const inside = tileOfSheet(rgba, T.tileOf(i, 255)), own = new Set();
@@ -263,7 +261,25 @@ test("classic: a box-style style gets a plain inside piece in its field colour; 
   } finally { f.done(); }
 });
 
-test("classic: the join check counts each style's broken joins; a style can keep its box middle", () => {
+test("classic: a box-style style takes the plain inside piece even where it breaks more joins than its box middle (website#332)", () => {
+  // studs that reach almost to the rims: style 2's plain piece breaks more joins than its box middle,
+  // where the tool used to keep the busy middle
+  const dir = mkdtempSync(join(tmpdir(), "classic-"));
+  try {
+    const { bmp, spec } = writeFixture(dir, { studs: [0, 2], stud: { a: 2, b: 15, amp: 30 } });
+    const src = { "Fixture0001.bmp": C.readSheet(bmp) }, sheet = spec.sheets[0];
+    const middle = C.joinCheck(C.composeSheet(sheet, src, [false, false, false, false]).rgba, 1).byStyle;
+    const plain = C.joinCheck(C.composeSheet(sheet, src).rgba, 1).byStyle;
+    assert.ok(plain[2] > middle[2], `the fixture: plain breaks ${plain[2]} of style 2's joins, its box middle ${middle[2]}`);
+    const { files } = C.buildCollection(dir, { ...spec, sheets: [{ ...sheet, maxBrokenJoins: undefined }] });
+    const lay = JSON.parse(files["fixture.json"]);
+    assert.equal(lay.classic.styles[2].inside, "plain");
+    assert.equal(lay.sets[2].pieces["255"][0], T.tileOf(2, 255));
+    assert.equal(lay.classic.tiles.find((x) => x.tile === T.tileOf(2, 255)).from, "derived", "the inside piece is the derived plain one");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("classic: the join check counts each style's broken joins; composeSheet can still keep a box middle when told to", () => {
   const f = studFixture();
   try {
     const src = { "Fixture0001.bmp": C.readSheet(f.bmp) }, sheet = f.spec.sheets[0];
@@ -272,7 +288,7 @@ test("classic: the join check counts each style's broken joins; a style can keep
     const jc = C.joinCheck(kept.rgba, 1);
     assert.equal(jc.byStyle.reduce((a, b) => a + b), jc.broken);
     const all = C.joinCheck(C.composeSheet(sheet, src).rgba, 1);
-    // a style keeps its box middle exactly where the plain piece breaks more of its joins
+    // told per style, it keeps the box middle where asked (the tool itself no longer asks, website#332)
     const keep = all.byStyle.map((n, i) => n <= jc.byStyle[i]);
     const built = C.composeSheet(sheet, src, keep);
     assert.deepEqual(built.insides, kept.insides.map((k, i) => (k === "as drawn" ? k : keep[i] ? "plain" : "box middle")));
