@@ -52,10 +52,21 @@
       <ul class="genchecks" id="genchecks" aria-label="Checks on the random map"></ul>
 
       <h2 class="kicker">Tileset</h2>
-      <div class="row"><select id="tilesetpick" aria-label="Tileset the map shows and keeps" data-classic="$classic"></select></div>
+      <div class="row"><select id="tilesetpick" aria-label="Tileset the map shows and keeps" data-classic="$classic"></select>
+        <button type="button" id="tileundo" title="Put the map's previous tileset back" aria-label="Undo the tileset change" disabled>↶</button></div>
       <p class="hint" id="tilesetnote"></p>
       <details class="classicinfo" id="classicinfo" hidden><summary><span aria-hidden="true">ⓘ</span> About the classic community tilesets</summary><p class="hint" id="classicnoticemap"></p></details>
       <h2 class="kicker">Walls</h2>
+      <div class="row"><select id="wallmode" aria-label="How walls get their art">
+        <option value="auto" selected>Auto tile: change tiles to the set's pieces</option>
+        <option value="restyle">Restyle in place: keep tiles, redraw their art</option>
+      </select></div>
+      <div id="restylerow" hidden>
+        <div class="row"><select id="restyletheme" aria-label="Theme to redraw the walls in"></select>
+          <button type="button" id="restylego" title="Redraw the art of every wall slot the map uses, as the piece its walls call for">Restyle</button></div>
+        <p class="hint">Every wall tile keeps its number, so specials, doors and labels work as before. Slots that touch make one structure, drawn in one wall set.</p>
+        <p class="hint" id="restylenote" aria-live="polite"></p>
+      </div>
       <div class="row" hidden><select id="wallset" aria-label="Wall set the drawing tools join walls with"></select></div>
       <label class="row" id="autowrap" hidden><input type="checkbox" id="dtAuto" checked> Auto tile as you draw</label>
       <p class="hint" id="wallnote"></p>
@@ -65,6 +76,7 @@
       <h2 class="kicker">Tiles</h2>
       <canvas id="palette" class="px" width="608" height="320" tabindex="0" aria-label="Tile palette: click a tile, or use the arrow keys, to draw with it"></canvas>
       <p class="hint warnnote" id="blanknote" hidden></p>
+      <div class="row"><button type="button" id="fillblank" hidden title="Draw wall art into those slots, each as the piece its walls need, in the theme picked under Walls">Fill them</button></div>
       <h2 class="kicker">Special tiles</h2>
       <div id="specials" class="specials"></div>
       <div class="row"><label title="Asteroids, the station and the wormhole move as they do in game; tick to hold them still while you edit"><input type="checkbox" id="objstill"> Still objects</label></div>
