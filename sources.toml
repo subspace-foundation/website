@@ -32,11 +32,12 @@ classic_tiles = "assets/classic/graphics/tiles.bm2"
 # editor list them under "Classic community tilesets (rights unverified)". When the repository can't
 # be fetched (public CI, contributors without access), the build has none. (`build.py
 # --classic-tilesets <folder>` uses a local copy of that folder instead.) Pinned at
-# classic-tilesets#6's merge: the six sheets made at this repository's 743a451, with the plain inside
-# piece for box-style styles (website#300).
+# classic-tilesets#10's merge: eight sheets of three styles made at this repository's f7b02a1
+# (website#366), every one of the 47 wall shapes drawn and 0 broken joins, with the legacy table that
+# moves maps saved with the four-style sheets.
 [classic_tilesets]
 repo = "https://github.com/subspace-foundation/classic-tilesets"
-rev = "3775da76e9800d0466de5b2a726a0feb9575839f"
+rev = "0848d8c9d75b9679ae4d8d0f222b2966286a0b99"
 path = "sheets"
 
 # Name Effects 1.4.1, the flames rising from the name's baseline (oss-client#399), with no embers
