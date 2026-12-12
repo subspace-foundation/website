@@ -49,8 +49,11 @@ node tools/classic_tilesets.mjs <folder with the source sheets> <out folder> [st
 - It fills every wall slot of the band layout and records where each came from in the layout file's
   `classic.tiles`:
   - **moved:** a classic piece as it is, with its source tile;
-  - **derived:** made from the style's own art. Inside corners are cut from its edge rims, so the light
-    still comes from the top-left, and a missing bar or single is made from quarters of its box;
+  - **derived:** made from the style's own art. Inside corners are cut from the rims of the pieces they
+    run on into: a block's edge pieces, or the style's bars where a thin bar turns or meets a tee, so a
+    bar's turn carries no stray bracket of the box's edge. The two rims meet on the corner's diagonal,
+    each continuing its neighbour across the tile's edge, so the light still comes from the top-left.
+    A missing bar or single is made from quarters of its box;
   - **placeholder:** the damage slots and the inside scuff hold the plain piece they go on until they
     are drawn. No layout piece points at them.
 - **The plain inside piece (box-style styles):**
@@ -68,8 +71,8 @@ node tools/classic_tilesets.mjs <folder with the source sheets> <out folder> [st
   - The box's middle moves to the inside scuff's slot as the inside variant (moved). The layout lists
     it with the inside piece, 12 to 1, as the built-in themes do.
   - A style keeps its box middle when the plain piece would break more joins in its quarter of the join
-    check than the box middle does: some thin pieces' mitres never quite met their bars' rims, which
-    shows more on a plain inside. The layout's `classic.styles[].inside` says which each style got
+    check than the box middle does. Since the inside corners take their bars' rims (website#321) the six
+    sheets break no joins, and a few styles still keep their middle where the plain piece shows a step. The layout's `classic.styles[].inside` says which each style got
     (`plain`, `box middle` or `as drawn`), and the tool prints the styles that kept their middle.
 - It writes `<id>.bmp` (8-bit, 304 × 160), `<id>.json` (a version 2 tile layout with `collection`,
   `credit`, `notice` and the `classic` record of sources and tiles, and no `licence`) and
