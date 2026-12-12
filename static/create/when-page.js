@@ -4,7 +4,7 @@
 // it saves and the live stage reloads like any other. Pack text only ever goes into textContent.
 
 import {
-  MOMENTS, ACTIONS, KEYS, SET_FIELDS, PLACES, BURSTS, CATALOGUE, parseMoment, momentId, momentOf,
+  MOMENTS, ACTIONS, KEYS, SET_FIELDS, PLACES, BURSTS, burstLook, CATALOGUE, parseMoment, momentId, momentOf,
   ruleTitle, ruleProblems, neverShown, newRule, newAction, trySteps,
 } from "./rules.js";
 
@@ -225,8 +225,7 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
       if (a.field === "opts.alpha") parts.push(numIn(a.value, set("value"), { min: "0", max: "1", step: "0.05", "aria-label": "Opacity" }));
       else parts.push(textIn(a.value, set("value"), { "aria-label": "New value", placeholder: a.field === "opts.color" ? "#ffd060" : "{streak.title}" }));
     } else if (a.act === "burst") {
-      const look = opt([["", "custom"], ...Object.entries(BURSTS).map(([k, b]) => [k, b.label])],
-        Object.entries(BURSTS).find(([, b]) => Object.entries(b.spec).every(([k, v]) => JSON.stringify(a.spec?.[k]) === JSON.stringify(v)))?.[0] ?? "");
+      const look = opt([["", "custom"], ...Object.entries(BURSTS).map(([k, b]) => [k, b.label])], burstLook(a.spec));
       look.setAttribute("aria-label", "Burst look");
       look.addEventListener("change", () => { if (look.value) e.setAction(i, j, "spec", { ...structuredClone(BURSTS[look.value].spec), at: a.spec?.at ?? "me" }); });
       const at = opt([...PLACES.map((p) => [p.id, p.label]), ...e.design.elements.map((x) => [`element:${x.id}`, `the ${x.id} element`])], a.spec?.at ?? "me");

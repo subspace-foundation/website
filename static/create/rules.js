@@ -81,6 +81,23 @@ export const BURSTS = {
   smoke: { label: "Smoke", spec: { count: 16, speed: [10, 40], life: [1, 2], scale: [1, 4], alpha: [0.6, 0], color: "#909090" } },
 };
 
+/** What an author changes on a burst without changing its look: how many, what colour, where. */
+const OWN_FIELDS = new Set(["count", "color", "at"]);
+
+/**
+ * The look a burst started from (a BURSTS key), judged by its shape: speed, life, gravity, drag,
+ * scale, alpha and blend. Its count, colour and place are the author's own, so changing them keeps
+ * the look. "" when the shape is no look's.
+ */
+export function burstLook(spec) {
+  const shape = (s) => Object.keys(s || {}).filter((k) => !OWN_FIELDS.has(k));
+  for (const [id, b] of Object.entries(BURSTS)) {
+    const keys = shape(b.spec);
+    if (shape(spec).length === keys.length && keys.every((k) => JSON.stringify(spec[k]) === JSON.stringify(b.spec[k]))) return id;
+  }
+  return "";
+}
+
 /**
  * Everything a design can show, and where the player already sees it: the spec's rule is that a
  * pack shows nothing the client doesn't (lua-client-api "What a pack can see"). `token` goes in a

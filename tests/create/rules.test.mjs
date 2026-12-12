@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  MOMENTS, ACTIONS, KEYS, CATALOGUE, BURSTS, parseMoment, momentId, momentOf, ruleTitle,
+  MOMENTS, ACTIONS, KEYS, CATALOGUE, BURSTS, burstLook, parseMoment, momentId, momentOf, ruleTitle,
   ruleProblems, neverShown, newRule, newAction, trySteps,
 } from "../../static/create/rules.js";
 
@@ -123,4 +123,14 @@ test("trying a rule on the live stage fires its moment", () => {
   assert.equal(trySteps({ when: "chat.arena" }), null);
   assert.equal(trySteps({ when: "key.F9" }), null);
   assert.equal(trySteps({ when: "streak", cond: { streak_at_least: 50 } }).length, 8, "capped");
+});
+
+test("burstLook: a look keeps its name after its count, colour or place change", () => {
+  for (const id of Object.keys(BURSTS)) assert.equal(burstLook({ ...BURSTS[id].spec, at: "me" }), id);
+  assert.equal(burstLook({ ...BURSTS.confetti.spec, count: 64, color: "#ffd700", at: "element:x10" }), "confetti");
+  assert.equal(burstLook({ ...BURSTS.ring.spec, count: 8 }), "ring");
+  // a changed shape is no look's, and so is a spec with a field no look has
+  assert.equal(burstLook({ ...BURSTS.confetti.spec, gravity: 50 }), "");
+  assert.equal(burstLook({ ...BURSTS.sparks.spec, gravity: 10 }), "");
+  assert.equal(burstLook(undefined), "");
 });
