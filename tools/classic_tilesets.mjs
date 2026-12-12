@@ -24,7 +24,9 @@ import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Bmp } from "../static/map/tiles.js";
-import { TS, COLS, SHEET_W, SHEET_H, SETS, SLOTS, VARIANTS, B, tileWhat, tileOf, variantOf, layout, checkLayout, nearest, canon, maskAt, rng } from "../static/tiles/tilegen.js";
+import { TS, COLS, SHEET_W, SHEET_H, SETS, SLOTS, VARIANTS, B, tileWhat, tileOf, variantOf, layout, checkLayout, canon } from "../static/tiles/tilegen.js";
+import { joinStress, STRESS_SEEDS } from "./joins.mjs";
+import { artHash } from "../static/map/tilesets.js";
 import { CLASSIC, shortCredit } from "../static/tiles/classic.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -226,14 +228,14 @@ export function piece(style, mask) {
 
 // The edge piece each damage slot goes on (as in tilegen.js).
 const DAMAGE_EDGE = { "span start": E | S | W | SE | SW, "span middle": E | S | W | SE | SW, "span end": E | S | W | SE | SW,
-  "shot top": E | S | W | SE | SW, "shot left": N | E | S | NE | SE, "shot bottom": N | E | W | NE | NW };
+  "shot top": E | S | W | SE | SW, "shot left": N | E | S | NE | SE };
 
 /**
- * One sheet from its four styles: { rgba, tiles: [{ tile, from, source?, sourceTile?, how? }], insides }.
+ * One sheet from its three styles: { rgba, tiles: [{ tile, from, source?, sourceTile?, how? }], insides }.
  * `sources` maps each file name to its RGBA; `plain[i]` says whether style i, when box-style, takes the
  * plain inside piece. insides[i]: "plain", "box middle" (box-style, plain not taken) or "as drawn".
  */
-export function composeSheet(sheet, sources, plain = [true, true, true, true]) {
+export function composeSheet(sheet, sources, plain = Array(SETS).fill(true)) {
   if (sheet.styles.length !== SETS) throw new Error(`${sheet.id}: ${sheet.styles.length} styles, not ${SETS}`);
   const styles = sheet.styles.map((st, i) => ({ ...styleFrom(sources[st.source], st, { plain: plain[i] }), source: st.source }));
   const insides = styles.map((st) => (st.motif ? "plain" : st.boxStyle ? "box middle" : "as drawn"));
@@ -259,46 +261,7 @@ export function composeSheet(sheet, sources, plain = [true, true, true, true]) {
   return { rgba, tiles, insides };
 }
 
-/**
- * The join check: a random straight-walled map, one style to each quarter, auto-tiled from the sheet.
- * Across every join of two wall tiles of one style the step in brightness should stay near the steps
- * inside the tiles; a missing or mismatched rim shows as a jump. Returns { joins, broken, byStyle }
- * (byStyle[i]: the broken joins in style i's quarter).
- */
-export function joinCheck(rgba, seed = 1) {
-  const MW = 48, MH = 30, wall = new Uint8Array(MW * MH), rnd = rng(seed);
-  for (let x = 0; x < MW; x++) wall[x] = wall[(MH - 1) * MW + x] = 1;
-  for (let y = 0; y < MH; y++) wall[y * MW] = wall[y * MW + MW - 1] = 1;
-  const rect = (x0, y0, w, h, v = 1) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) if (x > 0 && y > 0 && x < MW - 1 && y < MH - 1) wall[y * MW + x] = v; };
-  for (let k = 0; k < 9; k++) {
-    const w = 3 + Math.floor(rnd() * 8), h = 3 + Math.floor(rnd() * 6), x = 2 + Math.floor(rnd() * (MW - w - 4)), y = 2 + Math.floor(rnd() * (MH - h - 4));
-    rect(x, y, w, h); if (rnd() < 0.5) rect(x + 1, y + 1, w - 2, h - 2, 0);
-  }
-  for (let k = 0; k < 10; k++) { const hor = rnd() < 0.5, L = 4 + Math.floor(rnd() * 12); rect(2 + Math.floor(rnd() * (MW - 4)), 2 + Math.floor(rnd() * (MH - 4)), hor ? L : 1, hor ? 1 : L); }
-  for (let k = 0; k < 6; k++) rect(2 + Math.floor(rnd() * (MW - 4)), 2 + Math.floor(rnd() * (MH - 4)), 1, 1);
-  const isW = (x, y) => x < 0 || y < 0 || x >= MW || y >= MH || wall[y * MW + x] === 1;
-  const PW = MW * TS, mp = new Uint8Array(PW * MH * TS * 4);
-  const quarter = (x, y) => (x < MW / 2 ? 0 : 1) + (y < MH / 2 ? 0 : 2);
-  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (isW(x, y)) {
-    const px = tilePx(rgba, tileOf(quarter(x, y), nearest(canon(maskAt(isW, x, y)))));
-    for (let yy = 0; yy < TS; yy++) mp.set(px.subarray(yy * TS * 4, (yy + 1) * TS * 4), ((y * TS + yy) * PW + x * TS) * 4);
-  }
-  const lum = (i) => 0.3 * mp[i] + 0.59 * mp[i + 1] + 0.11 * mp[i + 2], I = (x, y) => (y * PW + x) * 4;
-  let joins = 0, broken = 0;
-  const byStyle = [0, 0, 0, 0];
-  for (let y = 1; y < MH - 1; y++) for (let x = 1; x < MW - 1; x++) for (const [dx, dy] of [[1, 0], [0, 1]]) {
-    if (!isW(x, y) || !isW(x + dx, y + dy) || x + dx >= MW - 1 || y + dy >= MH - 1 || quarter(x, y) !== quarter(x + dx, y + dy)) continue;
-    joins++;
-    let across = 0, inside = 0;
-    for (let k = 0; k < TS; k++) {
-      const ax = dx ? (x + 1) * TS - 1 : x * TS + k, ay = dy ? (y + 1) * TS - 1 : y * TS + k;
-      across += Math.abs(lum(I(ax, ay)) - lum(I(ax + dx, ay + dy)));
-      inside += (Math.abs(lum(I(ax - dx, ay - dy)) - lum(I(ax, ay))) + Math.abs(lum(I(ax + dx, ay + dy)) - lum(I(ax + 2 * dx, ay + 2 * dy)))) / 2;
-    }
-    if (across / TS > (inside / TS) * 1.6 + 14) { broken++; byStyle[quarter(x, y)]++; }
-  }
-  return { joins, broken, byStyle };
-}
+export { joinCheck, joinStress, STRESS_SEEDS } from "./joins.mjs";
 
 const FILL_WEIGHT = 12; // as static/tiles/tilegen.js layout()
 
@@ -333,8 +296,32 @@ export function sheetLayout(sheet, tiles, sources = {}, insides = null) {
   return out;
 }
 
-/** Every file of the collection: { "<id>.bmp": bytes, "<id>.json": text, "index.json": text } and each sheet's join check. */
-export function buildCollection(dir, spec) {
+/**
+ * The legacy table for a collection built from four styles a sheet (website#359), read from that
+ * collection's folder (its index.json, and each sheet's .bmp and .json): for each old sheet its art's
+ * fingerprint and, for each of its four styles, the new sheet and set that style is now (found by the
+ * style's id). A style that is in no new sheet stops the build: nothing may be lost.
+ */
+export function legacyTable(oldDir, spec) {
+  const index = JSON.parse(readFileSync(join(oldDir, "index.json"), "utf-8")), out = [];
+  const where = new Map();
+  for (const s of spec.sheets) s.styles.forEach((st, i) => where.set(st.id, { sheet: s.id, set: i, name: st.name }));
+  for (const old of index.sheets || []) {
+    const lay = JSON.parse(readFileSync(join(oldDir, `${old.id}.json`), "utf-8"));
+    if (!Array.isArray(lay.sets) || lay.sets.length !== 4) throw new Error(`old sheet ${old.id}: ${lay.sets ? lay.sets.length : 0} sets, not 4`);
+    const sets = lay.sets.map((set) => {
+      const w = where.get(set.id);
+      if (!w) throw new Error(`old sheet ${old.id}: style ${set.id} is in no new sheet`);
+      return w;
+    });
+    out.push({ hash: artHash(new Uint8Array(readFileSync(join(oldDir, `${old.id}.bmp`)))), name: `${old.name} (four sets)`, sets });
+  }
+  return out;
+}
+
+/** Every file of the collection: { "<id>.bmp": bytes, "<id>.json": text, "index.json": text } and each sheet's join check.
+    With `legacyDir`, the collection built from four styles a sheet: index.json then carries its legacy table. */
+export function buildCollection(dir, spec, { legacyDir = null } = {}) {
   const names = [...new Set(spec.sheets.flatMap((s) => [...s.styles.map((st) => st.source), s.specials]))];
   const paths = findSources(dir, names), sources = {}, sums = {};
   for (const n of names) {
@@ -356,8 +343,10 @@ export function buildCollection(dir, spec) {
     const { bmp, back } = written(rgba, s.id);
     const lay = sheetLayout(s, tiles, spec.sources, insides), errs = checkLayout(lay);
     if (errs.length) throw new Error(`${s.id}: ${errs.join("; ")}`);
-    const jc = joinCheck(back, 1);
-    if (s.maxBrokenJoins !== undefined && jc.broken > s.maxBrokenJoins) throw new Error(`${s.id}: ${jc.broken} of ${jc.joins} joins break, more than ${s.maxBrokenJoins}`);
+    // the join check over the 40 stress maps (website#359): a sheet passes only with no more broken
+    // joins than it records (every sheet records 0)
+    const jc = joinStress(back);
+    if (s.maxBrokenJoins !== undefined && jc.broken > s.maxBrokenJoins) throw new Error(`${s.id}: ${jc.broken} of ${jc.joins} joins break over ${STRESS_SEEDS} maps, more than ${s.maxBrokenJoins}`);
     files[`${s.id}.bmp`] = bmp;
     files[`${s.id}.json`] = JSON.stringify(lay, null, 1) + "\n";
     report.push({ id: s.id, ...jc, insides });
@@ -365,18 +354,20 @@ export function buildCollection(dir, spec) {
   files["index.json"] = JSON.stringify({
     collection: CLASSIC.label, notice: CLASSIC.notice,
     sheets: spec.sheets.map((s) => ({ id: s.id, name: s.name, sets: s.styles.map((st) => st.name), sources: sheetSources(s, spec.sources) })),
+    ...(legacyDir ? { legacy: legacyTable(legacyDir, spec) } : {}),
   }, null, 1) + "\n";
   return { files, report };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const [dir, out, styles = STYLES_FILE] = process.argv.slice(2);
-  if (!dir || !out) { console.error("usage: node tools/classic_tilesets.mjs <source sheets folder> <out folder> [styles.json]"); process.exit(2); }
+  const args = process.argv.slice(2), li = args.indexOf("--legacy"), legacyDir = li >= 0 ? args.splice(li, 2)[1] : null;
+  const [dir, out, styles = STYLES_FILE] = args;
+  if (!dir || !out || (li >= 0 && !legacyDir)) { console.error("usage: node tools/classic_tilesets.mjs <source sheets folder> <out folder> [styles.json] [--legacy <the collection built with four styles a sheet>]"); process.exit(2); }
   try {
-    const { files, report } = buildCollection(dir, JSON.parse(readFileSync(styles, "utf-8")));
+    const { files, report } = buildCollection(dir, JSON.parse(readFileSync(styles, "utf-8")), { legacyDir });
     mkdirSync(out, { recursive: true });
     for (const [f, data] of Object.entries(files)) writeFileSync(join(out, f), data);
-    for (const r of report) console.log(`${r.id}: ${r.broken} of ${r.joins} joins break; plain inside: ${r.insides.filter((v) => v === "plain").length} of 4`);
+    for (const r of report) console.log(`${r.id}: ${r.broken} of ${r.joins} joins break over ${STRESS_SEEDS} maps; plain inside: ${r.insides.filter((v) => v === "plain").length} of ${SETS}`);
     console.log(`wrote ${report.length} classic tilesets to ${out}`);
   } catch (e) { console.error(`classic tilesets: ${e.message}`); process.exit(1); }
 }

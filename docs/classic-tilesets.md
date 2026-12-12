@@ -35,8 +35,10 @@ removable on request (`ASSET_POLICY.md`).
 ## What the tool does
 
 ```
-node tools/classic_tilesets.mjs <folder with the source sheets> <out folder> [styles.json]
+node tools/classic_tilesets.mjs <folder with the source sheets> <out folder> [styles.json] [--legacy <old collection>]
 ```
+
+- A sheet holds three styles, each with all 47 pieces of the band layout (`docs/tile-layout.md`).
 
 - It finds each source sheet by file name anywhere under the folder, and stops if its SHA-256 isn't the
   one the style list names, or if two different files have that name.
@@ -70,18 +72,19 @@ node tools/classic_tilesets.mjs <folder with the source sheets> <out folder> [st
     plain inside piece with no step.
   - The box's middle moves to the inside scuff's slot as the inside variant (moved). The layout lists
     it with the inside piece, 12 to 1, as the built-in themes do.
-  - A style keeps its box middle when the plain piece would break more joins in its quarter of the join
-    check than the box middle does. Since the inside corners take their bars' rims (website#321) the six
-    sheets break no joins, and a few styles still keep their middle where the plain piece shows a step. The layout's `classic.styles[].inside` says which each style got
-    (`plain`, `box middle` or `as drawn`), and the tool prints the styles that kept their middle.
+  - Every box-style style takes the plain inside piece, whatever the join check says of it (website#332):
+    a fill is flat, and "fill with details" in the map editor scatters the box's middle. The layout's
+    `classic.styles[].inside` says which each style got (`plain` or `as drawn`).
 - It writes `<id>.bmp` (8-bit, 304 × 160), `<id>.json` (a version 2 tile layout with `collection`,
   `credit`, `notice` and the `classic` record of sources and tiles, and no `licence`) and
   `index.json` for the pickers. Its output goes into the private repository, where it is reviewed.
-- **Join check:** it auto tiles each sheet on a random straight-walled map, one style to a quarter, and
-  counts the joins whose step in brightness is over 1.6 times the steps inside the tiles plus 14. A
-  sheet over its `maxBrokenJoins` stops the build, so the counts can't rise. With the plain inside
-  pieces, the first six sheets break 3, 10, 0, 1, 1 and 6 of 317 joins (before them: 3, 13, 0, 1, 1
-  and 8), where a classic box's middle is a quarter of one painting.
+- **Join check** (`tools/joins.mjs`): it auto tiles each sheet on 40 random straight-walled maps, one
+  style to a third, and counts the joins whose step in brightness is over 1.6 times the steps inside
+  the tiles plus 14. A sheet over its `maxBrokenJoins` stops the build; every sheet records 0.
+- **`--legacy`:** given the collection as it was built with four styles a sheet, `index.json` also
+  carries its `legacy` table: each old sheet's art fingerprint, and the new sheet and set each of its
+  styles went to (by style id). The map editor uses it to move a map saved with an old sheet. A style
+  in no new sheet stops the build.
 
 `tests/tiles/classic.test.mjs` and `tests/test_classic_tilesets.py` test all of this on a small
 synthetic sheet (`tests/tiles/classic-fixture.mjs`).

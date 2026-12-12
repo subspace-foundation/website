@@ -9,7 +9,7 @@ export const HANDOFF_KEY = "subspace.tileset.handoff"; // the same key as static
 export const slug = (name) => String(name || "tileset").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "tileset";
 
 /**
- * The tileset for four wall set specs: { rgba (the sheet), img (8-bit: palette + pixels), bmp (the
+ * The tileset for three wall set specs: { rgba (the sheet), img (8-bit: palette + pixels), bmp (the
  * .bm2 file's bytes), layout (the tile layout v2) }.
  */
 export function build(specs, name = "My tileset") {
@@ -128,7 +128,7 @@ export const FLAG = 170, SAFE = 171, DOOR_H = 166;
 
 /**
  * A small random arena to show a tileset on: caves in set 1, a base in set 2 with doors and a flag,
- * a thin-wall maze in set 3 and a safe zone. Returns { w, h, tiles: Uint8Array (tile numbers, 0 empty) }.
+ * a thin-wall maze in set 3, a pillar block in set 3 with a bar off it, and a safe zone. Returns { w, h, tiles: Uint8Array (tile numbers, 0 empty) }.
  * Walls join within their own set, as the map editor's wall tools draw them.
  */
 export function previewMap(seed, lay) {
@@ -166,11 +166,11 @@ export function previewMap(seed, lay) {
   for (const [x0, y0, x1, y1] of lines) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) wall(mx + x, my + y, 2);
   set[(my + 22) * w + mx + 10] = -1; set[my * w + mx + 6] = -1;
   for (let y = my + 18; y < my + 21; y++) for (let x = mx + 1; x < mx + 4; x++) special[y * w + x] = SAFE;
-  // a fourth-set pillar block with a bar off it, in open space low in the middle
+  // a pillar block in the maze's set with a bar off it, in open space low in the middle
   const qx = 27 + Math.floor(r() * 4), qy = h - 10;
   clear(qx - 2, qy - 2, qx + 9, qy + 5);
-  for (let y = qy; y < qy + 3; y++) for (let x = qx; x < qx + 4; x++) wall(x, y, 3);
-  for (let x = qx + 4; x < qx + 8; x++) wall(x, qy + 1, 3);
+  for (let y = qy; y < qy + 3; y++) for (let x = qx; x < qx + 4; x++) wall(x, y, 2);
+  for (let x = qx + 4; x < qx + 8; x++) wall(x, qy + 1, 2);
   // tiles: each wall the piece of its set for its neighbours; the inside piece may be a variant
   const tiles = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {

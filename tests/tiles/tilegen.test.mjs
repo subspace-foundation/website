@@ -143,7 +143,7 @@ test("the v2 layout follows the rules, and the checker catches broken ones", () 
   for (const t of Object.values(T.THEMES)) {
     const lay = T.layout(t.sets, { name: t.name, licence: "CC0-1.0" });
     assert.deepEqual(T.checkLayout(lay), []);
-    assert.equal(lay.sets.length, 4);
+    assert.equal(lay.sets.length, 3);
     for (const set of lay.sets) {
       assert.equal(Object.keys(set.pieces).length, 47);
       assert.ok(set.pieces["255"].length > 4, "the inside piece lists variants");
@@ -227,7 +227,7 @@ const { n: N, e: E, s: S, w: W, ne: NE, se: SE, sw: SW, nw: NW } = T.B;
 
 test("bands: the fold, then inside corners and turns in the fold's corner spots, tees and doubles in T R B L order", () => {
   for (let i = 0; i < T.SETS; i++) {
-    const m = (c, r) => T.tileWhat(r * T.COLS + 4 * i + c + 1).mask;
+    const m = (c, r) => T.tileWhat(r * T.COLS + 6 * i + c + 1).mask;
     // inside corners: the cut sits in the same corner as the fold's corner in that spot
     assert.deepEqual([m(0, 4), m(1, 4), m(0, 5), m(1, 5)], [255 & ~NW, 255 & ~NE, 255 & ~SW, 255 & ~SE]);
     // turns: ┌ ┐ / └ ┘, the same spots
@@ -236,23 +236,30 @@ test("bands: the fold, then inside corners and turns in the fold's corner spots,
     assert.deepEqual([0, 1, 2, 3].map((c) => 15 & ~m(c, 6)), [N, E, S, W]);
     // double inside corners in the same order
     assert.deepEqual([0, 1, 2, 3].map((c) => m(c, 7)), [255 & ~NE & ~NW, 255 & ~NE & ~SE, 255 & ~SE & ~SW, 255 & ~SW & ~NW]);
-    // the cross and the inside scuff under the blocks, row 9
-    assert.equal(T.tileWhat(8 * T.COLS + 2 * i + 1).mask, N | E | S | W);
-    assert.equal(T.slotOf(8 * T.COLS + 2 * i + 2).label, "inside scuff");
+    // columns 5-6: the edges with one inside corner, by flat side top, left, bottom, right (the inside
+    // corner is the diagonal between the walled sides that is open)
+    assert.deepEqual([m(4, 0), m(5, 0)], [E | S | W | SW, E | S | W | SE]);
+    assert.deepEqual([m(4, 1), m(5, 1)], [N | E | S | NE, N | E | S | SE]);
+    assert.deepEqual([m(4, 2), m(5, 2)], [N | E | W | NW, N | E | W | NE]);
+    assert.deepEqual([m(4, 3), m(5, 3)], [N | S | W | NW, N | S | W | SW]);
+    // the cross and the inside scuff, then the opposite double inside corners, then the triples
+    assert.equal(m(4, 4), N | E | S | W);
+    assert.equal(T.slotOf(4 * T.COLS + 6 * i + 6).label, "inside scuff");
+    assert.deepEqual(T.tileWhat(4 * T.COLS + 6 * i + 6), { set: i, variant: 2 });
+    assert.deepEqual([m(4, 5), m(5, 5)], [15 | NE | SW, 15 | SE | NW]);
+    assert.deepEqual([m(4, 6), m(5, 6), m(4, 7), m(5, 7)], [15 | NE, 15 | SE, 15 | SW, 15 | NW]);
   }
 });
 
-test("bands: the same 33 masks are drawn as before, so Auto tile picks the same piece for every mask", () => {
-  // the masks drawn before the bands (website main before #254)
-  const before = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 19, 38, 55, 63, 76, 110, 111, 127, 137, 155, 159, 191, 205, 207, 223, 239, 255];
-  assert.deepEqual([...T.DRAWN].sort((a, b) => a - b), before);
+test("bands: every one of the 47 masks is drawn, each set's own piece (website#359)", () => {
+  assert.deepEqual([...T.DRAWN].sort((a, b) => a - b), T.MASKS);
   for (const t of Object.values(T.THEMES)) {
     const lay = T.layout(t.sets);
     lay.sets.forEach((set, i) => {
       for (const m of T.MASKS) {
         const tiles = [].concat(set.pieces[String(m)]);
-        assert.equal(T.tileWhat(tiles[0]).mask, T.nearest(m), `${t.name} set ${i + 1} mask ${m}`);
-        assert.ok(["fold", "inside", "turns", "tees", "double", "extra"].includes(T.slotOf(tiles[0]).band));
+        assert.deepEqual(T.tileWhat(tiles[0]), { set: i, mask: m }, `${t.name} set ${i + 1} mask ${m}`);
+        assert.ok(["fold", "inside", "turns", "tees", "double", "edges", "triple", "extra"].includes(T.slotOf(tiles[0]).band));
       }
     });
   }
@@ -263,7 +270,7 @@ test("bands: every wall slot is in the key once, with a band and a label; layout
   assert.deepEqual(T.SLOTS.map((s) => s.t), Array.from({ length: T.WALL_LAST }, (_, k) => k + 1));
   for (const s of T.SLOTS) { assert.ok(T.BAND_NAMES.includes(s.band)); assert.ok(s.label); }
   const counts = {}; for (const s of T.SLOTS) counts[s.band] = (counts[s.band] || 0) + 1;
-  assert.deepEqual(counts, { fold: 64, inside: 16, turns: 16, tees: 16, double: 16, damage: 24, extra: 9 });
+  assert.deepEqual(counts, { fold: 48, inside: 12, turns: 12, tees: 12, double: 18, edges: 24, triple: 12, damage: 15, extra: 8 });
   const lay = T.layout(T.THEMES.foundry.sets);
   assert.equal(lay.slots.length, 161);
   assert.deepEqual(T.checkLayout(lay), []);
@@ -276,7 +283,7 @@ test("bands: every wall slot is in the key once, with a band and a label; layout
 test("bands: until the damage is drawn its slots hold the plain edge piece they go on", () => {
   const style = T.makeStyle(T.THEMES.foundry.sets[0]), s = T.sheet(T.THEMES.foundry.sets);
   const tile = (t) => { const out = new Uint8ClampedArray(TS * TS * 4), sx = ((t - 1) % T.COLS) * TS, sy = Math.floor((t - 1) / T.COLS) * TS; for (let y = 0; y < TS; y++) out.set(s.rgba.subarray(((sy + y) * T.SHEET_W + sx) * 4, ((sy + y) * T.SHEET_W + sx + TS) * 4), y * TS * 4); return out; };
-  const top = T.canon(E | S | W | SE | SW), left = T.canon(N | E | S | NE | SE), bottom = T.canon(N | E | W | NE | NW);
-  const want = { "span start": top, "span middle": top, "span end": top, "shot top": top, "shot left": left, "shot bottom": bottom };
+  const top = T.canon(E | S | W | SE | SW), left = T.canon(N | E | S | NE | SE);
+  const want = { "span start": top, "span middle": top, "span end": top, "shot top": top, "shot left": left };
   for (const sl of T.SLOTS.filter((x) => x.band === "damage" && x.set === 0)) assert.deepEqual(tile(sl.t), T.piece(style, want[sl.label]), sl.label);
 });

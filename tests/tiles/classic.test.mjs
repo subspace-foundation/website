@@ -8,8 +8,9 @@ import { join } from "node:path";
 import * as T from "../../static/tiles/tilegen.js";
 import { Bmp } from "../../static/map/tiles.js";
 import * as C from "../../tools/classic_tilesets.mjs";
-import { CLASSIC, POLICY, readIndex, classicBuilt, shortCredit, sourceLine } from "../../static/tiles/classic.js";
+import { CLASSIC, POLICY, readIndex, classicBuilt, shortCredit, sourceLine, readLegacy } from "../../static/tiles/classic.js";
 import { writeFixture } from "./classic-fixture.mjs";
+import { artHash } from "../../static/map/tilesets.js";
 
 const { n: N, e: E, s: S, w: W } = T.B, TS = T.TS;
 
@@ -45,7 +46,7 @@ test("classic: a sheet is a 304x160 8-bit tileset whose layout follows the rules
     // no wall slot is see-through where the source wasn't
     const idx = JSON.parse(files["index.json"]);
     const sources = [{ file: "Fixture0001.bmp", year: "2003", text: "Fixture Zone" }];
-    assert.deepEqual(readIndex(idx), [{ id: "fixture", name: "Fixture", bmp: "/create/tiles/classic/fixture.bmp", layout: "/create/tiles/classic/fixture.json", sets: ["Style 0", "Style 1", "Style 2", "Style 3"], sources, credit: shortCredit(sources) }]);
+    assert.deepEqual(readIndex(idx), [{ id: "fixture", name: "Fixture", bmp: "/create/tiles/classic/fixture.bmp", layout: "/create/tiles/classic/fixture.json", sets: ["Style 0", "Style 1", "Style 2"], sources, credit: shortCredit(sources) }]);
     // the text the source carries is in the credit, not the sheet
     assert.equal(lay.credit, `Classic community tileset (sheet 0001, 2003, marked "Fixture Zone"; creator unknown). Rights unverified, no licence granted. Credit, corrections, removal: ${POLICY}.`);
     assert.deepEqual(lay.classic.sources[0].textTiles, [{ tiles: [96, 96], text: "Fixture Zone" }]);
@@ -132,12 +133,15 @@ test("classic: a missing, changed or ambiguous source sheet stops the build; so 
     assert.throws(() => C.buildCollection(f.dir, f.spec), /two different Fixture0001.bmp/);
     rmSync(join(f.dir, "2014"), { recursive: true });
     // the count is recorded: a sheet may not go over it
+    // over the 40 stress maps (website#359): the fixture's sheet, every style's 47 pieces from its own
+    // edges, breaks none
     const good = C.buildCollection(f.dir, f.spec).report[0].broken;
+    assert.equal(good, 0);
     assert.doesNotThrow(() => C.buildCollection(f.dir, { sources: f.spec.sources, sheets: [{ ...f.spec.sheets[0], maxBrokenJoins: good }] }));
     // a style read from the wrong place (half one box, half the next) breaks more joins
     const style = (x) => ({ ...f.spec.sheets[0].styles[0], id: `x${x}`, box: [x, 0], vbar: [x + 3, 0], hbar: [x, 3], single: [x + 3, 3] });
-    const bad = { sources: f.spec.sources, sheets: [{ ...f.spec.sheets[0], maxBrokenJoins: good, styles: [style(5), style(9), style(13), style(1)] }] };
-    assert.throws(() => C.buildCollection(f.dir, bad), new RegExp(`joins break, more than ${good}`));
+    const bad = { sources: f.spec.sources, sheets: [{ ...f.spec.sheets[0], maxBrokenJoins: good, styles: [style(5), style(9), style(1)] }] };
+    assert.throws(() => C.buildCollection(f.dir, bad), new RegExp(`joins break over 40 maps, more than ${good}`));
   } finally { f.done(); }
 });
 
@@ -230,8 +234,8 @@ test("classic: every box-style style gets a plain inside piece in its field colo
     const src = C.readSheet(f.bmp), { files } = C.buildCollection(f.dir, f.spec);
     const lay = JSON.parse(files["fixture.json"]), by = Object.fromEntries(lay.classic.tiles.map((x) => [x.tile, x]));
     // both box-style styles take the plain piece, whatever the join check says of it
-    assert.deepEqual(lay.classic.styles.map((s) => s.inside), ["plain", "as drawn", "plain", "as drawn"]);
-    const { rgba } = C.composeSheet(f.spec.sheets[0], { "Fixture0001.bmp": src }, [false, true, true, true]);
+    assert.deepEqual(lay.classic.styles.map((s) => s.inside), ["plain", "as drawn", "plain"]);
+    const { rgba } = C.composeSheet(f.spec.sheets[0], { "Fixture0001.bmp": src }, [false, true, true]);
     for (const i of [2]) {
       const inside = tileOfSheet(rgba, T.tileOf(i, 255)), own = new Set();
       for (const t of [1, 2, 3, 20, 21, 22, 39, 40, 41, 4, 23, 42, 58, 59, 60].map((k) => k + 4 * i + 2)) for (const c of colours(tileOfSheet(src, t))) own.add(c);
@@ -250,9 +254,9 @@ test("classic: every box-style style gets a plain inside piece in its field colo
       const top = tileOfSheet(rgba, T.tileOf(i, E | S | W | T.B.se | T.B.sw));
       for (let y = 6; y < TS; y++) for (let x = 0; x < TS; x++) assert.equal(lumAt(top, x, y), lumAt(inside, x, y), `set ${i} top edge at ${x},${y}`);
     }
-    // set 0 takes the plain piece in the built layout too; the two plain styles keep the middle as drawn
+    // set 0 takes the plain piece in the built layout too; the plain style keeps the middle as drawn
     assert.equal(by[T.tileOf(0, 255)].from, "derived");
-    for (const i of [1, 3]) {
+    for (const i of [1]) {
       const mid = 1 * 19 + 3 + 4 * i + 1 + 1;
       assert.deepEqual(by[T.tileOf(i, 255)], { tile: T.tileOf(i, 255), from: "moved", source: "Fixture0001.bmp", sourceTile: mid }, `set ${i} keeps its middle`);
       assert.equal(typeof lay.sets[i].pieces["255"], "number");
@@ -262,14 +266,14 @@ test("classic: every box-style style gets a plain inside piece in its field colo
 });
 
 test("classic: a box-style style takes the plain inside piece even where it breaks more joins than its box middle (website#332)", () => {
-  // studs that reach almost to the rims: style 2's plain piece breaks more joins than its box middle,
+  // big bright studs that reach the rims: style 2's plain piece breaks more joins than its box middle,
   // where the tool used to keep the busy middle
   const dir = mkdtempSync(join(tmpdir(), "classic-"));
   try {
-    const { bmp, spec } = writeFixture(dir, { studs: [0, 2], stud: { a: 2, b: 15, amp: 30 } });
+    const { bmp, spec } = writeFixture(dir, { studs: [0, 2], stud: { a: 5, b: 16, amp: 100 } });
     const src = { "Fixture0001.bmp": C.readSheet(bmp) }, sheet = spec.sheets[0];
-    const middle = C.joinCheck(C.composeSheet(sheet, src, [false, false, false, false]).rgba, 1).byStyle;
-    const plain = C.joinCheck(C.composeSheet(sheet, src).rgba, 1).byStyle;
+    const middle = C.joinStress(C.composeSheet(sheet, src, [false, false, false]).rgba).byStyle;
+    const plain = C.joinStress(C.composeSheet(sheet, src).rgba).byStyle;
     assert.ok(plain[2] > middle[2], `the fixture: plain breaks ${plain[2]} of style 2's joins, its box middle ${middle[2]}`);
     const { files } = C.buildCollection(dir, { ...spec, sheets: [{ ...sheet, maxBrokenJoins: undefined }] });
     const lay = JSON.parse(files["fixture.json"]);
@@ -283,8 +287,8 @@ test("classic: the join check counts each style's broken joins; composeSheet can
   const f = studFixture();
   try {
     const src = { "Fixture0001.bmp": C.readSheet(f.bmp) }, sheet = f.spec.sheets[0];
-    const kept = C.composeSheet(sheet, src, [false, false, false, false]);
-    assert.deepEqual(kept.insides, ["box middle", "as drawn", "box middle", "as drawn"]);
+    const kept = C.composeSheet(sheet, src, [false, false, false]);
+    assert.deepEqual(kept.insides, ["box middle", "as drawn", "box middle"]);
     const jc = C.joinCheck(kept.rgba, 1);
     assert.equal(jc.byStyle.reduce((a, b) => a + b), jc.broken);
     const all = C.joinCheck(C.composeSheet(sheet, src).rgba, 1);
@@ -293,7 +297,7 @@ test("classic: the join check counts each style's broken joins; composeSheet can
     const built = C.composeSheet(sheet, src, keep);
     assert.deepEqual(built.insides, kept.insides.map((k, i) => (k === "as drawn" ? k : keep[i] ? "plain" : "box middle")));
     // and when told to keep it, it does, with the box middle as its inside piece
-    assert.deepEqual(C.composeSheet(sheet, src, [false, true, true, true]).insides, ["box middle", "as drawn", "plain", "as drawn"]);
+    assert.deepEqual(C.composeSheet(sheet, src, [false, true, true]).insides, ["box middle", "as drawn", "plain"]);
   } finally { f.done(); }
 });
 
@@ -302,4 +306,27 @@ test("classic: the plain inside piece repeats every 16 px and only ever uses the
   assert.deepEqual([...colours(px)].sort(), [(60 << 16) | (50 << 8) | 40, (66 << 16) | (56 << 8) | 46].sort());
   for (let y = 0; y < TS; y++) for (let x = 0; x < 8; x++) assert.equal(lumAt(px, x, y), lumAt(px, x + 8, (y + 8) % TS));
   assert.equal(colours(C.plainInside([60, 50, 40], null)).size, 1);
+});
+
+test("classic: built with --legacy, the index carries where each style of an old four-style sheet went; a lost style stops the build (website#359)", () => {
+  const f = fixture(), old = join(f.dir, "old");
+  try {
+    // the old collection: one sheet of four styles (its art any picture: only its fingerprint is kept)
+    mkdirSync(old);
+    writeFileSync(join(old, "index.json"), JSON.stringify({ sheets: [{ id: "fixture", name: "Fixture", sets: ["Style 0", "Style 1", "Style 2", "Style 3"] }] }));
+    writeFileSync(join(old, "fixture.bmp"), f.bmp);
+    writeFileSync(join(old, "fixture.json"), JSON.stringify({ sets: ["s0", "s1", "s2", "s3"].map((id) => ({ id })) }));
+    // the new collection: the first three styles on one sheet, the fourth on a second
+    const style = (i, id = `s${i}`) => ({ id, name: `Style ${i}`, source: "Fixture0001.bmp", box: [3 + 4 * i, 0] });
+    const spec = { sources: f.spec.sources, sheets: [f.spec.sheets[0], { id: "fixture-2", name: "Fixture 2", specials: "Fixture0001.bmp", styles: [style(3), style(0, "t0"), style(1, "t1")] }] };
+    const { files } = C.buildCollection(f.dir, spec, { legacyDir: old });
+    const idx = JSON.parse(files["index.json"]);
+    assert.deepEqual(idx.legacy, [{ hash: artHash(f.bmp), name: "Fixture (four sets)", sets: [
+      { sheet: "fixture", set: 0, name: "Style 0" }, { sheet: "fixture", set: 1, name: "Style 1" },
+      { sheet: "fixture", set: 2, name: "Style 2" }, { sheet: "fixture-2", set: 0, name: "Style 3" }] }]);
+    assert.equal(readLegacy(idx).length, 1, "the map editor reads it");
+    assert.equal(JSON.parse(C.buildCollection(f.dir, spec).files["index.json"]).legacy, undefined, "none without --legacy");
+    // style 3 in no new sheet: the build stops
+    assert.throws(() => C.buildCollection(f.dir, { ...spec, sheets: [spec.sheets[0]] }, { legacyDir: old }), /style s3 is in no new sheet/);
+  } finally { f.done(); }
 });

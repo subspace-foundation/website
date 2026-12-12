@@ -23,8 +23,8 @@ import { messageFor } from "../account.js";
 import { armory, armoryMessage } from "../armory-api.js";
 import { Autotile } from "./autotile.js";
 import { OBJECTS, MAX_SIZE, isObject, loadSheets, drawObject } from "./objects.js";
-import { FOUNDRY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff } from "./tilesets.js";
-import { CLASSIC, classicBuilt, loadIndex, sourceLine } from "../tiles/classic.js";
+import { FOUNDRY, LEGACY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff, findLegacy, legacyPlan, legacyRetile } from "./tilesets.js";
+import { CLASSIC, classicBuilt, loadCollection, sourceLine } from "../tiles/classic.js";
 import { restyleMap, fillMap, THEME_CHOICES } from "./restyle.js";
 import { history, applyTiles } from "./history.js";
 import * as Rock from "./rockfill.js";
@@ -49,6 +49,7 @@ const hist = history({
     applyTiles(grid, s, dir);
     if (s.labels) { labels = s.labels[dir === "undo" ? 0 : 1]; labelSel = -1; panel.render(); }
     if (s.fill) showFill(s.fill[dir === "undo" ? 0 : 1]);
+    if (s.art) { ({ prefix, mapTileset, choice, ownSets } = s.art[dir === "undo" ? 0 : 1]); applyChoice(); noteBlankSlots(); }
     if (s.hollowSet) hollowed = s.hollowSet[dir === "undo" ? 0 : 1];
     if (s.hollowed) for (const i of s.hollowed) dir === "undo" ? hollowed.delete(i) : hollowed.add(i);
     if (s.refilled) for (const i of s.refilled) dir === "undo" ? hollowed.add(i) : hollowed.delete(i);
@@ -152,10 +153,14 @@ async function loadDefaultTileset() {
       if (bmp) arts.foundry = { name: FOUNDRY.name, bmp, canvas: Lvl.decodeBmp(bmp), sets };
     }
   } catch { arts.foundry = null; }
+  // the built-in themes' old four-set sheets, to move a map saved with one (website#359)
+  try { const r = await fetch(LEGACY); if (r.ok) legacy.push(...((await r.json()).sheets || [])); } catch { /* none */ }
   // the Classic community tilesets, when the build has them (static/tiles/classic.js)
   if (!classicBuilt($("tilesetpick"))) return;
   $("classicnoticemap").textContent = CLASSIC.notice;
-  for (const c of await loadIndex()) {
+  const collection = await loadCollection();
+  legacy.push(...collection.legacy);
+  for (const c of collection.sheets) {
     try {
       const [b, j] = await Promise.all([fetch(c.bmp), fetch(c.layout)]);
       if (!b.ok || !j.ok) continue;
@@ -202,7 +207,41 @@ async function replaceMap(next, nextPrefix, nextTileset, note, madeLabels) {
   showFill(fillOfMap());
   centre(); drawMini(); draw();
   say(note, true);
+  if (nextPrefix !== undefined && choice === "own") await moveLegacy(note);
   return true;
+}
+
+// ---- a map saved with an old four-set sheet (website#359) -----------------------------------------
+// The generated sheets went from four wall sets to three. A map that carries one of the old sheets
+// (known by its art: tilesets.js findLegacy) moves to the sheet that replaced it, as one undo step that
+// puts the old tiles and the old tileset back.
+const legacy = [];
+async function loadSheet(addr) {
+  const [b, j] = await Promise.all([fetch(`${addr}.bmp`), fetch(`${addr}.json`)]);
+  if (!b.ok || !j.ok) return null;
+  const bmp = tilesetBmp(new Uint8Array(await b.arrayBuffer()));
+  return bmp ? { bmp, sets: wallSets(await j.text()).sets } : null;
+}
+async function moveLegacy(opened) {
+  const old = tilesetBmp(prefix), e = findLegacy(old, legacy);
+  if (!e) return;
+  const targets = {};
+  try {
+    for (const a of new Set(e.sets.map((x) => x.sheet))) { const t = await loadSheet(a); if (!t) throw new Error(a); targets[a] = t; }
+  } catch { say(`${opened} It was saved with the old four-set ${e.name.replace(/ \(four sets\)$/, "")} tiles, and the tiles that replaced them couldn't be loaded: it keeps its own.`, false); return; }
+  const plan = legacyPlan(grid, e, old, targets), t = targets[plan.sheet];
+  const before = { prefix, mapTileset, choice, ownSets };
+  const step = legacyRetile(grid, plan, t.sets);
+  prefix = prefixFor(prefix, "foundry", t.bmp); mapTileset = Lvl.decodeBmp(t.bmp);
+  choice = choiceFor(t.bmp, arts); ownSets = choice === "own" ? t.sets : null;
+  step.art = [before, { prefix, mapTileset, choice, ownSets }];
+  const was = e.name.replace(/ \(four sets\)$/, ""), now = (t.sets[0] && t.sets[0].name.split(": ")[0]) || "the new tiles";
+  const byColour = plan.used.filter((k) => e.sets[k].sheet !== plan.sheet).map((k) => `its ${e.sets[k].name} walls have no place on ${now}, so they took ${(t.sets[plan.map[k]].name || "").split(": ").pop()}, the closest colour`);
+  step.undone = "Back to the old four-set tiles, as the map was saved.";
+  step.redone = `${opened} Moved from the old four-set ${was} tiles to ${now}: ${tilesWord(step.length)} retiled${byColour.length ? `; ${byColour.join("; ")}` : ""}. Undo puts the old tiles and tileset back.`;
+  undoStack.push(step); redoStack.length = 0;
+  applyChoice(); noteBlankSlots(); changed(); drawMini(); draw();
+  say(step.redone, true);
 }
 
 async function openFile(f) {

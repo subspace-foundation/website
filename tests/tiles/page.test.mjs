@@ -79,7 +79,7 @@ test("the hand-off reads in the map editor with three wall sets", () => {
   const h = readHandoff(handoffText("Ruins", made.bmp, made.layout));
   assert.equal(h.ok, true, h.error);
   assert.equal(h.name, "Ruins");
-  assert.equal(h.sets.length, 4);
+  assert.equal(h.sets.length, 3);
   assert.deepEqual(h.errors, []);
   assert.ok(sameArt(h.bmp, made.bmp));
 });
@@ -106,7 +106,7 @@ test("the preview arena has caves, a base with doors and a flag, a maze and a sa
   assert.deepEqual(a.tiles, b.tiles, "the same seed draws the same arena");
   assert.notDeepEqual(a.tiles, c.tiles);
   const has = (set) => a.tiles.some((t) => t >= 1 && t <= 161 && tileWhat(t) && tileWhat(t).set === set);
-  assert.ok(has(0), "set 1 caves"); assert.ok(has(1), "set 2 base"); assert.ok(has(2), "set 3 maze"); assert.ok(has(3), "set 4 pillar block");
+  assert.ok(has(0), "set 1 caves"); assert.ok(has(1), "set 2 base"); assert.ok(has(2), "set 3 maze and pillar block");
   assert.ok(a.tiles.some((t) => VARIANTS.includes(t)), "inside variants");
   for (const t of [FLAG, SAFE, DOOR_H]) assert.ok(a.tiles.includes(t), `tile ${t}`);
   // the maze is thin walls: its pieces include line ends and plain bars, not only block pieces

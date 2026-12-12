@@ -113,23 +113,34 @@ function drawSheet() {
     const [sx, sy] = slot(sheetAt);
     g.strokeStyle = "#46E0EE"; g.lineWidth = 2; g.strokeRect(sx * 2 + 1, sy * 2 + 1, 30, 30); g.lineWidth = 1;
   }
-  // each set's block: 4 tiles wide, 8 high, side by side
+  // each set's block: 6 tiles wide, 8 high, side by side
   g.lineWidth = 2;
-  for (let i = 0; i < SETS; i++) { g.strokeStyle = KEYS[i]; g.globalAlpha = i === cur ? 1 : 0.55; g.strokeRect(i * 4 * 32 + 1, 1, 4 * 32 - 2, 8 * 32 - 2); }
+  for (let i = 0; i < SETS; i++) { g.strokeStyle = KEYS[i]; g.globalAlpha = i === cur ? 1 : 0.55; g.strokeRect(i * 6 * 32 + 1, 1, 6 * 32 - 2, 8 * 32 - 2); }
   g.globalAlpha = 1; g.lineWidth = 1;
   if ($("key").checked) drawKey(g);
 }
 
 // The key over the sheet: a frame round every band of every set, and a faint label on every slot.
-const BAND_COLOURS = { fold: "#94a3b8", inside: "#38bdf8", turns: "#a78bfa", tees: "#34d399", double: "#fbbf24", damage: "#f87171", extra: "#e2e8f0" };
+const BAND_COLOURS = { fold: "#94a3b8", inside: "#38bdf8", turns: "#a78bfa", tees: "#34d399", double: "#fbbf24", edges: "#2dd4bf", triple: "#f472b6", damage: "#f87171", extra: "#e2e8f0" };
+// a frame round each run of touching slots of one set's band (a band may sit in two places: the
+// doubles under the fold and beside it, the damage in row 9 and column 19)
 const BAND_FRAMES = (() => {
-  const box = new Map();
+  const at = new Map(SLOTS.map((sl) => [sl.t, sl])), seen = new Set(), out = [];
   for (const sl of SLOTS) {
-    const k = `${sl.set},${sl.band}`, c = (sl.t - 1) % COLS, r = Math.floor((sl.t - 1) / COLS), b = box.get(k);
-    if (b && (b.band !== "extra" || sl.set >= 0)) { b.c0 = Math.min(b.c0, c); b.c1 = Math.max(b.c1, c); b.r0 = Math.min(b.r0, r); b.r1 = Math.max(b.r1, r); }
-    else box.set(k, { band: sl.band, c0: c, c1: c, r0: r, r1: r });
+    if (seen.has(sl.t)) continue;
+    const f = { band: sl.band, c0: COLS, c1: -1, r0: ROWS, r1: -1 }, todo = [sl.t];
+    seen.add(sl.t);
+    while (todo.length) {
+      const t = todo.pop(), c = (t - 1) % COLS, r = Math.floor((t - 1) / COLS);
+      f.c0 = Math.min(f.c0, c); f.c1 = Math.max(f.c1, c); f.r0 = Math.min(f.r0, r); f.r1 = Math.max(f.r1, r);
+      for (const n of [c > 0 ? t - 1 : 0, c < COLS - 1 ? t + 1 : 0, t - COLS, t + COLS]) {
+        const o = at.get(n);
+        if (o && !seen.has(n) && o.set === sl.set && o.band === sl.band) { seen.add(n); todo.push(n); }
+      }
+    }
+    out.push(f);
   }
-  return [...box.values()];
+  return out;
 })();
 function drawKey(g) {
   g.save();

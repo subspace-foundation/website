@@ -1,0 +1,1182 @@
+{
+ "format": "subspace-tile-layout",
+ "version": 2,
+ "name": "Annex",
+ "licence": "CC0-1.0",
+ "tileset": {
+  "columns": 19,
+  "rows": 10,
+  "tileSize": 16
+ },
+ "sets": [
+  {
+   "id": "concrete",
+   "name": "Concrete",
+   "pieces": {
+    "0": 61,
+    "1": 42,
+    "2": 58,
+    "3": 98,
+    "4": 4,
+    "5": 23,
+    "6": 79,
+    "7": 118,
+    "8": 60,
+    "9": 99,
+    "10": 59,
+    "11": 117,
+    "12": 80,
+    "13": 116,
+    "14": 115,
+    "15": 81,
+    "19": 39,
+    "23": 24,
+    "27": 44,
+    "31": 119,
+    "38": 1,
+    "39": 25,
+    "46": 6,
+    "47": 120,
+    "55": 20,
+    "63": 137,
+    "76": 3,
+    "77": 63,
+    "78": 5,
+    "79": 138,
+    "95": 100,
+    "110": 2,
+    "111": 134,
+    "127": 77,
+    "137": 41,
+    "139": 43,
+    "141": 62,
+    "143": 139,
+    "155": 40,
+    "159": 136,
+    "175": 101,
+    "191": 96,
+    "205": 22,
+    "207": 135,
+    "223": 97,
+    "239": 78,
+    "255": [
+     21,
+     21,
+     21,
+     21,
+     21,
+     21,
+     21,
+     21,
+     21,
+     21,
+     21,
+     21,
+     82
+    ]
+   }
+  },
+  {
+   "id": "white-plate",
+   "name": "White plate",
+   "pieces": {
+    "0": 67,
+    "1": 48,
+    "2": 64,
+    "3": 104,
+    "4": 10,
+    "5": 29,
+    "6": 85,
+    "7": 124,
+    "8": 66,
+    "9": 105,
+    "10": 65,
+    "11": 123,
+    "12": 86,
+    "13": 122,
+    "14": 121,
+    "15": 87,
+    "19": 45,
+    "23": 30,
+    "27": 50,
+    "31": 125,
+    "38": 7,
+    "39": 31,
+    "46": 12,
+    "47": 126,
+    "55": 26,
+    "63": 143,
+    "76": 9,
+    "77": 69,
+    "78": 11,
+    "79": 144,
+    "95": 106,
+    "110": 8,
+    "111": 140,
+    "127": 83,
+    "137": 47,
+    "139": 49,
+    "141": 68,
+    "143": 145,
+    "155": 46,
+    "159": 142,
+    "175": 107,
+    "191": 102,
+    "205": 28,
+    "207": 141,
+    "223": 103,
+    "239": 84,
+    "255": [
+     27,
+     27,
+     27,
+     27,
+     27,
+     27,
+     27,
+     27,
+     27,
+     27,
+     27,
+     27,
+     88
+    ]
+   }
+  },
+  {
+   "id": "moss",
+   "name": "Mossy stone",
+   "pieces": {
+    "0": 73,
+    "1": 54,
+    "2": 70,
+    "3": 110,
+    "4": 16,
+    "5": 35,
+    "6": 91,
+    "7": 130,
+    "8": 72,
+    "9": 111,
+    "10": 71,
+    "11": 129,
+    "12": 92,
+    "13": 128,
+    "14": 127,
+    "15": 93,
+    "19": 51,
+    "23": 36,
+    "27": 56,
+    "31": 131,
+    "38": 13,
+    "39": 37,
+    "46": 18,
+    "47": 132,
+    "55": 32,
+    "63": 149,
+    "76": 15,
+    "77": 75,
+    "78": 17,
+    "79": 150,
+    "95": 112,
+    "110": 14,
+    "111": 146,
+    "127": 89,
+    "137": 53,
+    "139": 55,
+    "141": 74,
+    "143": 151,
+    "155": 52,
+    "159": 148,
+    "175": 113,
+    "191": 108,
+    "205": 34,
+    "207": 147,
+    "223": 109,
+    "239": 90,
+    "255": [
+     33,
+     33,
+     33,
+     33,
+     33,
+     33,
+     33,
+     33,
+     33,
+     33,
+     33,
+     33,
+     94
+    ]
+   }
+  }
+ ],
+ "slots": [
+  {
+   "tile": 1,
+   "set": "concrete",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 2,
+   "set": "concrete",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 3,
+   "set": "concrete",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 4,
+   "set": "concrete",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 5,
+   "set": "concrete",
+   "band": "edges",
+   "label": "edge, inside SE"
+  },
+  {
+   "tile": 6,
+   "set": "concrete",
+   "band": "edges",
+   "label": "edge, inside SW"
+  },
+  {
+   "tile": 7,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 8,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 9,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 10,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 11,
+   "set": "white-plate",
+   "band": "edges",
+   "label": "edge, inside SE"
+  },
+  {
+   "tile": 12,
+   "set": "white-plate",
+   "band": "edges",
+   "label": "edge, inside SW"
+  },
+  {
+   "tile": 13,
+   "set": "moss",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 14,
+   "set": "moss",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 15,
+   "set": "moss",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 16,
+   "set": "moss",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 17,
+   "set": "moss",
+   "band": "edges",
+   "label": "edge, inside SE"
+  },
+  {
+   "tile": 18,
+   "set": "moss",
+   "band": "edges",
+   "label": "edge, inside SW"
+  },
+  {
+   "tile": 19,
+   "set": "concrete",
+   "band": "damage",
+   "label": "shot top"
+  },
+  {
+   "tile": 20,
+   "set": "concrete",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 21,
+   "set": "concrete",
+   "band": "fold",
+   "label": "inside"
+  },
+  {
+   "tile": 22,
+   "set": "concrete",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 23,
+   "set": "concrete",
+   "band": "fold",
+   "label": "bar"
+  },
+  {
+   "tile": 24,
+   "set": "concrete",
+   "band": "edges",
+   "label": "edge, inside SE"
+  },
+  {
+   "tile": 25,
+   "set": "concrete",
+   "band": "edges",
+   "label": "edge, inside NE"
+  },
+  {
+   "tile": 26,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 27,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "inside"
+  },
+  {
+   "tile": 28,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 29,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "bar"
+  },
+  {
+   "tile": 30,
+   "set": "white-plate",
+   "band": "edges",
+   "label": "edge, inside SE"
+  },
+  {
+   "tile": 31,
+   "set": "white-plate",
+   "band": "edges",
+   "label": "edge, inside NE"
+  },
+  {
+   "tile": 32,
+   "set": "moss",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 33,
+   "set": "moss",
+   "band": "fold",
+   "label": "inside"
+  },
+  {
+   "tile": 34,
+   "set": "moss",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 35,
+   "set": "moss",
+   "band": "fold",
+   "label": "bar"
+  },
+  {
+   "tile": 36,
+   "set": "moss",
+   "band": "edges",
+   "label": "edge, inside SE"
+  },
+  {
+   "tile": 37,
+   "set": "moss",
+   "band": "edges",
+   "label": "edge, inside NE"
+  },
+  {
+   "tile": 38,
+   "set": "concrete",
+   "band": "damage",
+   "label": "shot left"
+  },
+  {
+   "tile": 39,
+   "set": "concrete",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 40,
+   "set": "concrete",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 41,
+   "set": "concrete",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 42,
+   "set": "concrete",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 43,
+   "set": "concrete",
+   "band": "edges",
+   "label": "edge, inside NE"
+  },
+  {
+   "tile": 44,
+   "set": "concrete",
+   "band": "edges",
+   "label": "edge, inside NW"
+  },
+  {
+   "tile": 45,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 46,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 47,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 48,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 49,
+   "set": "white-plate",
+   "band": "edges",
+   "label": "edge, inside NE"
+  },
+  {
+   "tile": 50,
+   "set": "white-plate",
+   "band": "edges",
+   "label": "edge, inside NW"
+  },
+  {
+   "tile": 51,
+   "set": "moss",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 52,
+   "set": "moss",
+   "band": "fold",
+   "label": "edge"
+  },
+  {
+   "tile": 53,
+   "set": "moss",
+   "band": "fold",
+   "label": "corner"
+  },
+  {
+   "tile": 54,
+   "set": "moss",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 55,
+   "set": "moss",
+   "band": "edges",
+   "label": "edge, inside NE"
+  },
+  {
+   "tile": 56,
+   "set": "moss",
+   "band": "edges",
+   "label": "edge, inside NW"
+  },
+  {
+   "tile": 57,
+   "set": "white-plate",
+   "band": "damage",
+   "label": "shot top"
+  },
+  {
+   "tile": 58,
+   "set": "concrete",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 59,
+   "set": "concrete",
+   "band": "fold",
+   "label": "bar"
+  },
+  {
+   "tile": 60,
+   "set": "concrete",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 61,
+   "set": "concrete",
+   "band": "fold",
+   "label": "single"
+  },
+  {
+   "tile": 62,
+   "set": "concrete",
+   "band": "edges",
+   "label": "edge, inside SW"
+  },
+  {
+   "tile": 63,
+   "set": "concrete",
+   "band": "edges",
+   "label": "edge, inside NW"
+  },
+  {
+   "tile": 64,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 65,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "bar"
+  },
+  {
+   "tile": 66,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 67,
+   "set": "white-plate",
+   "band": "fold",
+   "label": "single"
+  },
+  {
+   "tile": 68,
+   "set": "white-plate",
+   "band": "edges",
+   "label": "edge, inside SW"
+  },
+  {
+   "tile": 69,
+   "set": "white-plate",
+   "band": "edges",
+   "label": "edge, inside NW"
+  },
+  {
+   "tile": 70,
+   "set": "moss",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 71,
+   "set": "moss",
+   "band": "fold",
+   "label": "bar"
+  },
+  {
+   "tile": 72,
+   "set": "moss",
+   "band": "fold",
+   "label": "bar end"
+  },
+  {
+   "tile": 73,
+   "set": "moss",
+   "band": "fold",
+   "label": "single"
+  },
+  {
+   "tile": 74,
+   "set": "moss",
+   "band": "edges",
+   "label": "edge, inside SW"
+  },
+  {
+   "tile": 75,
+   "set": "moss",
+   "band": "edges",
+   "label": "edge, inside NW"
+  },
+  {
+   "tile": 76,
+   "set": "white-plate",
+   "band": "damage",
+   "label": "shot left"
+  },
+  {
+   "tile": 77,
+   "set": "concrete",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 78,
+   "set": "concrete",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 79,
+   "set": "concrete",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 80,
+   "set": "concrete",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 81,
+   "set": "concrete",
+   "band": "extra",
+   "label": "cross"
+  },
+  {
+   "tile": 82,
+   "set": "concrete",
+   "band": "extra",
+   "label": "inside scuff"
+  },
+  {
+   "tile": 83,
+   "set": "white-plate",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 84,
+   "set": "white-plate",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 85,
+   "set": "white-plate",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 86,
+   "set": "white-plate",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 87,
+   "set": "white-plate",
+   "band": "extra",
+   "label": "cross"
+  },
+  {
+   "tile": 88,
+   "set": "white-plate",
+   "band": "extra",
+   "label": "inside scuff"
+  },
+  {
+   "tile": 89,
+   "set": "moss",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 90,
+   "set": "moss",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 91,
+   "set": "moss",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 92,
+   "set": "moss",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 93,
+   "set": "moss",
+   "band": "extra",
+   "label": "cross"
+  },
+  {
+   "tile": 94,
+   "set": "moss",
+   "band": "extra",
+   "label": "inside scuff"
+  },
+  {
+   "tile": 95,
+   "set": "moss",
+   "band": "damage",
+   "label": "shot top"
+  },
+  {
+   "tile": 96,
+   "set": "concrete",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 97,
+   "set": "concrete",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 98,
+   "set": "concrete",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 99,
+   "set": "concrete",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 100,
+   "set": "concrete",
+   "band": "double",
+   "label": "double NE SW"
+  },
+  {
+   "tile": 101,
+   "set": "concrete",
+   "band": "double",
+   "label": "double SE NW"
+  },
+  {
+   "tile": 102,
+   "set": "white-plate",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 103,
+   "set": "white-plate",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 104,
+   "set": "white-plate",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 105,
+   "set": "white-plate",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 106,
+   "set": "white-plate",
+   "band": "double",
+   "label": "double NE SW"
+  },
+  {
+   "tile": 107,
+   "set": "white-plate",
+   "band": "double",
+   "label": "double SE NW"
+  },
+  {
+   "tile": 108,
+   "set": "moss",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 109,
+   "set": "moss",
+   "band": "inside",
+   "label": "inside corner"
+  },
+  {
+   "tile": 110,
+   "set": "moss",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 111,
+   "set": "moss",
+   "band": "turns",
+   "label": "turn"
+  },
+  {
+   "tile": 112,
+   "set": "moss",
+   "band": "double",
+   "label": "double NE SW"
+  },
+  {
+   "tile": 113,
+   "set": "moss",
+   "band": "double",
+   "label": "double SE NW"
+  },
+  {
+   "tile": 114,
+   "set": "moss",
+   "band": "damage",
+   "label": "shot left"
+  },
+  {
+   "tile": 115,
+   "set": "concrete",
+   "band": "tees",
+   "label": "tee top"
+  },
+  {
+   "tile": 116,
+   "set": "concrete",
+   "band": "tees",
+   "label": "tee right"
+  },
+  {
+   "tile": 117,
+   "set": "concrete",
+   "band": "tees",
+   "label": "tee bottom"
+  },
+  {
+   "tile": 118,
+   "set": "concrete",
+   "band": "tees",
+   "label": "tee left"
+  },
+  {
+   "tile": 119,
+   "set": "concrete",
+   "band": "triple",
+   "label": "triple, NE wall"
+  },
+  {
+   "tile": 120,
+   "set": "concrete",
+   "band": "triple",
+   "label": "triple, SE wall"
+  },
+  {
+   "tile": 121,
+   "set": "white-plate",
+   "band": "tees",
+   "label": "tee top"
+  },
+  {
+   "tile": 122,
+   "set": "white-plate",
+   "band": "tees",
+   "label": "tee right"
+  },
+  {
+   "tile": 123,
+   "set": "white-plate",
+   "band": "tees",
+   "label": "tee bottom"
+  },
+  {
+   "tile": 124,
+   "set": "white-plate",
+   "band": "tees",
+   "label": "tee left"
+  },
+  {
+   "tile": 125,
+   "set": "white-plate",
+   "band": "triple",
+   "label": "triple, NE wall"
+  },
+  {
+   "tile": 126,
+   "set": "white-plate",
+   "band": "triple",
+   "label": "triple, SE wall"
+  },
+  {
+   "tile": 127,
+   "set": "moss",
+   "band": "tees",
+   "label": "tee top"
+  },
+  {
+   "tile": 128,
+   "set": "moss",
+   "band": "tees",
+   "label": "tee right"
+  },
+  {
+   "tile": 129,
+   "set": "moss",
+   "band": "tees",
+   "label": "tee bottom"
+  },
+  {
+   "tile": 130,
+   "set": "moss",
+   "band": "tees",
+   "label": "tee left"
+  },
+  {
+   "tile": 131,
+   "set": "moss",
+   "band": "triple",
+   "label": "triple, NE wall"
+  },
+  {
+   "tile": 132,
+   "set": "moss",
+   "band": "triple",
+   "label": "triple, SE wall"
+  },
+  {
+   "tile": 133,
+   "set": null,
+   "band": "extra",
+   "label": "spare"
+  },
+  {
+   "tile": 134,
+   "set": "concrete",
+   "band": "double",
+   "label": "double top"
+  },
+  {
+   "tile": 135,
+   "set": "concrete",
+   "band": "double",
+   "label": "double right"
+  },
+  {
+   "tile": 136,
+   "set": "concrete",
+   "band": "double",
+   "label": "double bottom"
+  },
+  {
+   "tile": 137,
+   "set": "concrete",
+   "band": "double",
+   "label": "double left"
+  },
+  {
+   "tile": 138,
+   "set": "concrete",
+   "band": "triple",
+   "label": "triple, SW wall"
+  },
+  {
+   "tile": 139,
+   "set": "concrete",
+   "band": "triple",
+   "label": "triple, NW wall"
+  },
+  {
+   "tile": 140,
+   "set": "white-plate",
+   "band": "double",
+   "label": "double top"
+  },
+  {
+   "tile": 141,
+   "set": "white-plate",
+   "band": "double",
+   "label": "double right"
+  },
+  {
+   "tile": 142,
+   "set": "white-plate",
+   "band": "double",
+   "label": "double bottom"
+  },
+  {
+   "tile": 143,
+   "set": "white-plate",
+   "band": "double",
+   "label": "double left"
+  },
+  {
+   "tile": 144,
+   "set": "white-plate",
+   "band": "triple",
+   "label": "triple, SW wall"
+  },
+  {
+   "tile": 145,
+   "set": "white-plate",
+   "band": "triple",
+   "label": "triple, NW wall"
+  },
+  {
+   "tile": 146,
+   "set": "moss",
+   "band": "double",
+   "label": "double top"
+  },
+  {
+   "tile": 147,
+   "set": "moss",
+   "band": "double",
+   "label": "double right"
+  },
+  {
+   "tile": 148,
+   "set": "moss",
+   "band": "double",
+   "label": "double bottom"
+  },
+  {
+   "tile": 149,
+   "set": "moss",
+   "band": "double",
+   "label": "double left"
+  },
+  {
+   "tile": 150,
+   "set": "moss",
+   "band": "triple",
+   "label": "triple, SW wall"
+  },
+  {
+   "tile": 151,
+   "set": "moss",
+   "band": "triple",
+   "label": "triple, NW wall"
+  },
+  {
+   "tile": 152,
+   "set": null,
+   "band": "extra",
+   "label": "spare"
+  },
+  {
+   "tile": 153,
+   "set": "concrete",
+   "band": "damage",
+   "label": "span start"
+  },
+  {
+   "tile": 154,
+   "set": "concrete",
+   "band": "damage",
+   "label": "span middle"
+  },
+  {
+   "tile": 155,
+   "set": "concrete",
+   "band": "damage",
+   "label": "span end"
+  },
+  {
+   "tile": 156,
+   "set": "white-plate",
+   "band": "damage",
+   "label": "span start"
+  },
+  {
+   "tile": 157,
+   "set": "white-plate",
+   "band": "damage",
+   "label": "span middle"
+  },
+  {
+   "tile": 158,
+   "set": "white-plate",
+   "band": "damage",
+   "label": "span end"
+  },
+  {
+   "tile": 159,
+   "set": "moss",
+   "band": "damage",
+   "label": "span start"
+  },
+  {
+   "tile": 160,
+   "set": "moss",
+   "band": "damage",
+   "label": "span middle"
+  },
+  {
+   "tile": 161,
+   "set": "moss",
+   "band": "damage",
+   "label": "span end"
+  }
+ ]
+}
