@@ -190,3 +190,70 @@ test("the map editor offers Auto tile (the default) and Restyle in place side by
   const page = readFileSync(join(ROOT, "static", "map", "page.js"), "utf8");
   for (const id of ["restylego", "fillblank", "tileundo", "wallmode", "restyletheme"]) assert.match(page, new RegExp(`\\$\\("${id}"\\)\\.addEventListener|\\$\\("${id}"\\)`));
 });
+
+// ---- the Walls controls (restyleMap and fillMap, which the map editor's buttons call) ------------------
+import { restyleMap, fillMap, keepsArt } from "../../static/map/restyle.js";
+
+/** A stand-in for a tileset whose art may not go into a map (the classic tiles are never in the repo):
+    every pixel a colour of its own pattern. */
+function stranger(seed) {
+  const r = rng(seed), b = new Uint8ClampedArray(SHEET_W * SHEET_H * 4);
+  for (let i = 0; i < b.length; i += 4) { b[i] = 200 + Math.floor(r() * 55); b[i + 1] = Math.floor(r() * 255); b[i + 2] = 3 + Math.floor(r() * 9); b[i + 3] = 255; }
+  return b;
+}
+const sheetOf = (bmp) => { const img = Bmp.read(bmp), out = new Uint8ClampedArray(SHEET_W * SHEET_H * 4);
+  img.pixels.forEach((p, i) => out.set([img.palette[p * 3], img.palette[p * 3 + 1], img.palette[p * 3 + 2], 255], i * 4)); return out; };
+
+test("which shown tilesets' art may go into the map: its own, a handed-over one, the Foundry; never the classic tiles", () => {
+  assert.deepEqual(["own", "handoff", "foundry", "classic", "classic:metals"].map(keepsArt), [true, true, true, false, false]);
+});
+
+test("restyling from the classic tiles or a Classic community sheet carries no pixel of theirs into the map", () => {
+  const ruins = new Uint8Array(readFileSync(join(ROOT, "static", "tiles", "themes", "ruins.bmp")));
+  const g = onePerMask(11), map = Labels.prefixWith(null, [Labels.create("base", 10, 10)], ruins);
+  for (const choice of ["classic", "classic:metals"]) {
+    const a = restyleMap({ grid: g, prefix: map, shown: stranger(1), choice, themeId: "foundry", n });
+    const b = restyleMap({ grid: g, prefix: map, shown: stranger(2), choice, themeId: "foundry", n });
+    assert.ok(a.changed); assert.equal(a.keptArt, false);
+    assert.ok(same(a.bmp, b.bmp), "the result doesn't depend on the shown sheet at all");
+    const out = sheetOf(a.bmp), base = stranger(1);
+    for (let t = 1; t <= 190; t++) assert.ok(!same(slot(out, t), slot(base, t)), `slot ${t} isn't the shown sheet's`);
+    const fresh = sheet(THEMES.foundry.sets).rgba, specials = sheetOf(Bmp.write(Bmp.quantize(fresh, SHEET_W, SHEET_H)));
+    for (let t = 162; t <= 190; t++) assert.ok(same(slot(out, t), slot(specials, t)), `special ${t} is the theme's`);
+    const colours = new Set(); for (let i = 0; i < base.length; i += 4) colours.add((base[i] << 16) | (base[i + 1] << 8) | base[i + 2]);
+    let shared = 0; for (let i = 0; i < out.length; i += 4) if (colours.has((out[i] << 16) | (out[i + 1] << 8) | out[i + 2])) shared++;
+    assert.equal(shared, 0, "not one pixel's colour from the shown sheet");
+    assert.equal(Elvl.regions(a.prefix).length, 1, "the map's region kept");
+  }
+});
+
+test("restyling from the map's own, a handed-over or the Foundry tileset keeps its specials", () => {
+  const g = onePerMask(12), own = stranger(3);
+  for (const choice of ["own", "handoff", "foundry"]) {
+    const r = restyleMap({ grid: g, prefix: null, shown: own, choice, themeId: "ruins", n });
+    assert.ok(r.keptArt);
+    // the 8-bit write may round colours (own has hundreds), so: much nearer the shown sheet than the theme's
+    const out = sheetOf(r.bmp), theme = sheet(THEMES.ruins.sets).rgba, diff = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0);
+    for (let t = 162; t <= 190; t++) assert.ok(diff(slot(out, t), slot(own, t)) * 4 < diff(slot(out, t), slot(theme, t)), `${choice}: special ${t} kept`);
+  }
+});
+
+test("Restyle on a map with no walls changes nothing; on a map that follows the layout it hands Auto tile the theme's wall sets", () => {
+  const empty = restyleMap({ grid: new Uint8Array(n * n), prefix: null, shown: null, choice: "classic", themeId: "foundry", n });
+  assert.equal(empty.changed, false); assert.equal(empty.bmp, undefined);
+  assert.equal(restyleMap({ grid: onePerMask(13), prefix: null, shown: null, choice: "classic", themeId: "foundry", n }).sets, null, "a map with its own scheme: no wall sets");
+  const spec = themeLayout("station"), w = walls(13), g = new Uint8Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (w[y * n + x]) g[y * n + x] = [spec.sets[0].pieces[String(maskOf(w, x, y))]].flat()[0];
+  const r = restyleMap({ grid: g, prefix: null, shown: null, choice: "foundry", themeId: "station", n });
+  assert.ok(r.follows); assert.equal(r.sets.length, 4); assert.ok(r.sets[0].name.endsWith(spec.sets[0].name));
+});
+
+test("Fill them draws only the blank used slots of the map's own tileset and writes it into the prefix", () => {
+  const g = onePerMask(14), own = base(), use = usage(g, n), t0 = [...use.keys()][0];
+  const sx = ((t0 - 1) % COLS) * TS, sy = Math.floor((t0 - 1) / COLS) * TS;
+  for (let y = 0; y < TS; y++) for (let x = 0; x < TS; x++) own.set([0, 0, 0], ((sy + y) * SHEET_W + sx + x) * 4);
+  const r = fillMap({ grid: g, prefix: null, own, themeId: "foundry", n });
+  assert.ok(r.changed); assert.deepEqual([...r.plan.keys()], [t0]);
+  assert.ok(!isBlank(sheetOf(r.bmp), t0));
+  assert.equal(fillMap({ grid: g, prefix: null, own: sheetOf(r.bmp), themeId: "foundry", n }).changed, false, "nothing left to fill");
+});

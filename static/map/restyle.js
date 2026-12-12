@@ -11,9 +11,14 @@
 // have the sides the layout means), those slots keep their pieces and only the others are redrawn.
 //
 // The tile art beyond the wall slots (specials, 162-190) is kept from the tileset the map shows, so
-// nothing but walls changes. No DOM: sheets are 304 x 160 RGBA arrays. Ported from the Foundation zone's
+// nothing but walls changes, when that art may go into a map: the map's own tileset, one handed over
+// from the Tileset tool, or the Foundry (CC0). Continuum's classic tiles and the Classic community
+// sheets are never copied into a map (Download adds none of them), so a restyle from them starts from
+// the theme's whole sheet, specials included, and the result holds no pixel of theirs. No DOM: sheets are 304 x 160 RGBA arrays. Ported from the Foundation zone's
 // tile-art tool (usage, groups, restylePlan, blankPlan); masks use the map editor's bits (autotile.js).
 import { TS, COLS, SHEET_W, SHEET_H, WALL_LAST, THEMES, maskAt, piece, sheet, layout, makeStyle } from "../tiles/tilegen.js";
+import { Bmp } from "./tiles.js";
+import { prefixFor, wallSets } from "./tilesets.js";
 
 const N4 = 15; // the four sides' bits: N=1 E=2 S=4 W=8
 export const isWall = (t) => t >= 1 && t <= WALL_LAST;
@@ -130,14 +135,14 @@ function startFrom(base) {
 
 /**
  * Restyles the map's walls in theme `themeId` (a key of THEMES). `base` is the RGBA of the tileset
- * the map shows now: its specials (162-190) are kept. Returns
+ * the map shows now: its specials (162-190) are kept; null: the theme's own specials. Returns
  *   { rgba, plan: Map(t -> { set, mask }), follows, structures, redrawn }
  * where plan lists the slots redrawn from how the map uses them, follows says the map follows the
  * theme's layout (its named slots kept their pieces), structures counts the structures restyled.
  */
 export function restyle(grid, base, themeId, n = 1024) {
   const th = themeOf(themeId), styles = th.sets.map(makeStyle);
-  const out = startFrom(base), fresh = sheet(th.sets).rgba;
+  const fresh = sheet(th.sets).rgba, out = startFrom(base || fresh);
   for (let t = 1; t <= WALL_LAST; t++) copySlot(out, fresh, t);
   const use = usage(grid, n);
   const follows = followsLayout(use, layout(th.sets));
@@ -172,3 +177,35 @@ export const THEME_CHOICES = Object.entries(THEMES).map(([id, t]) => ({ id, name
 
 /** The wall sets of a theme's layout, for Auto tile after a restyle (only when the map followed it). */
 export const themeLayout = (themeId) => layout(themeOf(themeId).sets, { name: themeOf(themeId).name });
+
+/** Whether the art of the tileset a map shows may be carried into the map's own tileset: the map's
+    own, one handed over from the Tileset tool, the Foundry (CC0). Never the classic tiles ("classic")
+    or a Classic community sheet ("classic:<id>"). */
+export const keepsArt = (choice) => choice === "own" || choice === "handoff" || choice === "foundry";
+
+/** The written result of a restyle or a fill: the 8-bit tileset and the map's new prefix (eLVL kept). */
+function written(r, prefix) {
+  const bmp = Bmp.write(Bmp.quantize(r.rgba, SHEET_W, SHEET_H));
+  return { bmp, prefix: prefixFor(prefix, "restyled", bmp) };
+}
+
+/**
+ * Restyle in place, as the map editor's Restyle button does it: `shown` is the RGBA of the tileset the
+ * map shows and `choice` which one it is (tilesets.js). Returns the restyle's figures plus
+ * { changed, keptArt, bmp, prefix, sets }: sets are the theme's wall sets for Auto tile when the map
+ * followed its layout (else null); changed is false, with no bmp, when the map has no walls.
+ */
+export function restyleMap({ grid, prefix, shown, choice, themeId, n = 1024 }) {
+  const keptArt = keepsArt(choice) && !!shown;
+  const r = restyle(grid, keptArt ? shown : null, themeId, n);
+  if (!r.redrawn && !r.follows) return { ...r, changed: false, keptArt };
+  return { ...r, changed: true, keptArt, ...written(r, prefix), sets: r.follows ? wallSets(themeLayout(themeId)).sets : null };
+}
+
+/** Fill them, as the map editor does it: the map's own tileset (`own`, RGBA) with its blank used wall
+    slots drawn. Returns fillBlank's figures plus { changed, bmp, prefix }. */
+export function fillMap({ grid, prefix, own, themeId, n = 1024 }) {
+  const r = fillBlank(grid, own, themeId, n);
+  if (!r.plan.size) return { ...r, changed: false };
+  return { ...r, changed: true, ...written(r, prefix) };
+}

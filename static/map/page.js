@@ -25,8 +25,7 @@ import { Autotile } from "./autotile.js";
 import { OBJECTS, MAX_SIZE, isObject, loadSheets, drawObject } from "./objects.js";
 import { FOUNDRY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff } from "./tilesets.js";
 import { CLASSIC, classicBuilt, loadIndex, sourceLine } from "../tiles/classic.js";
-import { Bmp } from "./tiles.js";
-import { restyle, fillBlank, THEME_CHOICES, themeLayout } from "./restyle.js";
+import { restyleMap, fillMap, THEME_CHOICES } from "./restyle.js";
 
 const { N, TS, SPECIAL } = Lvl;
 const $ = (id) => document.getElementById(id);
@@ -543,7 +542,7 @@ function savedPrefix() {
   catch { say("The classic tiles that keep this map's labels haven't loaded. Try again in a moment.", false); return undefined; }
 }
 $("tilesetpick").addEventListener("change", (e) => {
-  choice = e.target.value; applyChoice(); changed();
+  choice = e.target.value; tileUndo = null; $("tileundo").disabled = true; applyChoice(); changed();
   say(choice === "classic" ? "Showing the classic tiles. Walls are drawn as you pick them." : "Tileset changed. Download keeps it in the map.", true);
 });
 // ---- Restyle in place and Fill them (restyle.js): new art for the map's own walls, no tile changed ----
@@ -552,12 +551,12 @@ function rgbaOf(canvas) {
   if (!canvas || canvas.width < 304 || canvas.height < 160) return null;
   return canvas.getContext("2d").getImageData(0, 0, 304, 160).data;
 }
-/** Makes `rgba` the map's own tileset (eLVL data kept), with ↶ to put the one before back. */
-function useOwnArt(rgba, sets) {
+/** Makes a restyle's or fill's tileset the map's own (restyle.js wrote it into the prefix, eLVL data
+    kept), with ↶ to put the one before back. */
+function useOwnArt(r, sets) {
   tileUndo = { prefix, mapTileset, choice, ownSets };
-  const bmp = Bmp.write(Bmp.quantize(rgba, 304, 160));
-  prefix = prefixFor(prefix, "restyled", bmp);
-  mapTileset = Lvl.decodeBmp(bmp);
+  prefix = r.prefix;
+  mapTileset = Lvl.decodeBmp(r.bmp);
   ownSets = sets; choice = "own";
   $("tileundo").disabled = false;
   applyChoice(); noteBlankSlots(); changed();
@@ -570,18 +569,19 @@ $("wallmode").addEventListener("change", (e) => {
   $("wallset").parentElement.hidden = re || !wallLayout; $("autowrap").hidden = re || !wallLayout; $("wallnote").hidden = re;
 });
 $("restylego").addEventListener("click", () => {
-  const id = $("restyletheme").value, r = restyle(grid, rgbaOf(tileset()), id, N);
-  if (!r.redrawn && !r.follows) { $("restylenote").textContent = "This map has no walls to restyle yet."; return; }
-  useOwnArt(r.rgba, r.follows ? wallSets(themeLayout(id)).sets : null);
+  const id = $("restyletheme").value, r = restyleMap({ grid, prefix, shown: rgbaOf(tileset()), choice, themeId: id, n: N });
+  if (!r.changed) { $("restylenote").textContent = "This map has no walls to restyle yet."; return; }
+  useOwnArt(r, r.sets);
   const s = (k, w) => `${k.toLocaleString()} ${w}${k === 1 ? "" : "s"}`;
   $("restylenote").textContent = `Redrew ${s(r.redrawn, "wall slot")} in ${s(r.structures, "structure")} in ${themeName(id)}`
-    + (r.follows ? ", keeping the slots that already follow its layout" : "") + ". No tile changed; Download keeps the new tileset in the map.";
+    + (r.follows ? ", keeping the slots that already follow its layout" : "") + ". No tile changed; Download keeps the new tileset in the map."
+    + (r.keptArt ? "" : ` Classic tiles are never copied into a map, so its special tiles are ${themeName(id)}'s too.`);
   say(`Walls restyled in ${themeName(id)}. ↶ puts the old tileset back.`, true);
 });
 $("fillblank").addEventListener("click", () => {
-  const id = $("restyletheme").value, r = fillBlank(grid, rgbaOf(mapTileset), id, N);
-  if (!r.plan.size) { say("No blank wall slots to fill.", false); return; }
-  useOwnArt(r.rgba, null);
+  const id = $("restyletheme").value, r = fillMap({ grid, prefix, own: rgbaOf(mapTileset), themeId: id, n: N });
+  if (!r.changed) { say("No blank wall slots to fill.", false); return; }
+  useOwnArt(r, null);
   say(`Filled ${r.plan.size} blank wall slot${r.plan.size === 1 ? "" : "s"} in ${themeName(id)}, each as the piece its walls need. ↶ puts the old tileset back.`, true);
 });
 $("tileundo").addEventListener("click", () => {
