@@ -82,3 +82,14 @@ export function applyPlan(graphics, featureId) {
   return slotsFor(featureId).filter((s) => s.type === "graphic" && picks[s.id].from !== "stock")
     .map((s) => ({ slot: s.id, sheet: s.sheet, url: url(s, picks[s.id]), from: picks[s.id].from }));
 }
+
+/** The picks a saved mode keeps: every slot the bundle uses, when one of them is not stock; null
+    when all are (the mode then has no graphics member). */
+export function picksToKeep(graphics, featureId) {
+  const picks = normalise(graphics, featureId);
+  return Object.values(picks).some((p) => p.from !== "stock") ? picks : null;
+}
+
+/** The Review's lines for the picks: "Flag: Gold flag, from your Armory". */
+export const pickLines = (graphics, featureId) =>
+  slotsFor(featureId).map((s) => `${s.label}: ${describe(s, normalise(graphics, featureId)[s.id])}`);

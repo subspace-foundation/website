@@ -30,6 +30,8 @@ import { pathWalls, pathNearWalls, nearWords, openTiles, parseRect, rectWords, s
 import { valueWords, placedValues, placedWords, placeExtras, lateStages, lateWords, needsPlacing, installArgs } from "./zone-owner-features.js";
 import { MODE_FORMAT, LIMITS, modeProblem, armoryMessage } from "./armory-api.js";
 import { isLayoutField, layoutOptions, layoutForm, layoutName } from "./layout-picker.js";
+import { slotsFor, picksToKeep, pickLines } from "./gamemode-graphics.js";
+import { graphicsForm } from "./mode-graphics.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -62,10 +64,13 @@ const QUESTIONS = {
   scoring: "What scores?",
   map: "Where on the map?",
   hud: "How does it look on screen?",
+  graphics: "Which pictures does it use?",
 };
 
 /** The steps for a mode's owner fields: one per group, in the order the module first uses each,
-    then the HUD step, then the Map step: { id, title, question, fields, map, hud }. The HUD step
+    then the HUD step, the Graphics step, then the Map step: { id, title, question, fields, map,
+    hud, graphics }. The Graphics step (website#315) is there when `entry`'s bundle has graphics
+    slots (gamemode-graphics.js), and has no fields: its picks are kept with a saved mode. The HUD step
     (website#166) has the layout, picked from cards, and is there when `entry`'s pack offers the
     owner two or more layouts (`hud` is then layoutOptions'). The Map step has the map-bound fields
     and the rest of the module's "Map" group, and is there only when some field is map-bound. A
@@ -89,6 +94,7 @@ export function modeSteps(fields, entry = null) {
   const later = (s) => ({ ...s, fields: [...s.fields.filter((f) => !f.advanced), ...s.fields.filter((f) => f.advanced)] });
   const steps = [...groups.values()].map(later);
   if (hud) steps.push({ id: "hud", title: "HUD", question: QUESTIONS.hud, fields: [layoutField], map: false, hud });
+  if (entry && slotsFor(entry.id).length) steps.push({ id: "graphics", title: "Graphics", question: QUESTIONS.graphics, fields: [], map: false, graphics: true });
   if (hasMap) steps.push(later(mapStep));
   return steps;
 }
@@ -289,8 +295,9 @@ export function modeText(f, v) {
 
 /** The mode to save: { mode, unkept } (`unkept`: labels of placed values left out because the
     arena's map, and so its SHA-256, isn't known). Only the settings that differ from the
-    feature's defaults; the map-bound ones under `placed`, with the map's hash. */
-export function modeToSave(entry, fields, typed, { name, madeBy, mapSha = "" }) {
+    feature's defaults; the map-bound ones under `placed`, with the map's hash; the graphics picks
+    under `graphics` when one is not stock. */
+export function modeToSave(entry, fields, typed, { name, madeBy, mapSha = "", graphics = null }) {
   const texts = installArgs(typed, fields);
   const settings = {}, placed = {}, unkept = [];
   for (const f of fields) {
@@ -301,14 +308,17 @@ export function modeToSave(entry, fields, typed, { name, madeBy, mapSha = "" }) 
   }
   const mode = { format: MODE_FORMAT, name: String(name).trim(), made_by: madeBy, feature: { id: entry.id, version: entry.version }, settings };
   if (Object.keys(placed).length) mode.placed = { map_sha256: mapSha, settings: placed };
+  const picks = picksToKeep(graphics, entry.id);
+  if (picks) mode.graphics = picks;
   return { mode, unkept };
 }
 
 /** How a saved mode fills the wizard for `fields` (the arena's version of the feature): { now }
     the form texts, `dropped` the settings this version has no field for (their keys), `again` the
     labels of values placed on another map, asked for again, `unoffered` the choices this version
-    doesn't offer ({ key, label, value }: such as a HUD layout it lacks), left at the default. A
-    placed value is used only when the mode was placed on this map (`mapSha`). */
+    doesn't offer ({ key, label, value }: such as a HUD layout it lacks), left at the default,
+    `graphics` its graphics picks as kept. A placed value is used only when the mode was placed on
+    this map (`mapSha`). */
 export function fillFrom(mode, fields, { mapSha = "" } = {}) {
   const byKey = new Map(fields.map((f) => [f.key.toLowerCase(), f]));
   const now = {}, dropped = [], again = [], unoffered = [];
@@ -332,7 +342,8 @@ export function fillFrom(mode, fields, { mapSha = "" } = {}) {
       if (f) again.push(f.label || f.key); else dropped.push(k);
     }
   }
-  return { now, dropped, again, unoffered };
+  const graphics = mode.graphics && typeof mode.graphics === "object" && !Array.isArray(mode.graphics) ? mode.graphics : {};
+  return { now, dropped, again, unoffered, graphics };
 }
 
 /** Shows the wizard in `box` (the Features part's Add). `ctx`:
@@ -345,14 +356,16 @@ export function fillFrom(mode, fields, { mapSha = "" } = {}) {
     - full(box, preselect): draws the full form (the answer "I know what I'm doing");
     - arena map: arenaMap() also answers `sha`, the map file's SHA-256 ("" when not known);
     - armory (optional): { load(id), save(mode), share(id) → account.js answers; names() → Promise
-      of the account's pilot names, or null without an account session (then no Save or Share) }.
+      of the account's pilot names, or null without an account session (then no Save or Share) };
+    - graphicsSources (optional): the Graphics step's { mine(), foundry(kind, page) }, as
+      mode-graphics.js takes them. Without them, only the stock pictures are offered.
     Returns { pick(id), fromArmory(id) }: picks that mode, as the hidden picker (a link's "&add=")
     does; starts from that mode in the account's Armory (a link's "&mode="). */
 export function showModeWizard(box, ctx) {
   const { el, button, say, msg, arena, entries } = ctx;
   const state = { how: "", entry: null, step: 0, forms: [], warned: "", from: null, saved: null };
   /** What a save is of: the mode and its typed settings. A save of the same is shared, not saved again. */
-  const savedKey = (typed) => JSON.stringify([state.entry ? state.entry.id : "", typed]);
+  const savedKey = (typed) => JSON.stringify([state.entry ? state.entry.id : "", typed, picksNow()]);
   /** What the mode from the Armory fills in, for the picked mode only. */
   const fromHere = () => (state.from && state.entry && state.from.entryId === state.entry.id ? state.from : null);
   const top = el("div", "mw");
@@ -450,11 +463,20 @@ export function showModeWizard(box, ctx) {
       const now = fromHere() ? fromHere().now : {};
       state.forms[i] = s.hud
         ? layoutForm(el, s.hud, now, state.entry.name || state.entry.id)
-        : ctx.fieldsForm(s.fields, now, idp, { required: true });
+        : s.graphics
+          ? graphicsForm(el, button, { featureId: state.entry.id, picks: fromHere() ? fromHere().graphics : {}, label: state.entry.name || state.entry.id, sources: ctx.graphicsSources || {} })
+          : ctx.fieldsForm(s.fields, now, idp, { required: true });
     }
     return state.forms[i];
   }
   const typedAll = () => Object.assign({}, ...state.forms.filter(Boolean).map((f) => f.read().typed));
+  /** The Graphics step's picks: as picked, or as the mode from the Armory had them before the step
+      was shown. */
+  function picksNow() {
+    const f = state.forms.find((x) => x && x.picks);
+    if (f) return f.picks();
+    return fromHere() ? fromHere().graphics : {};
+  }
 
   function draw() {
     top.replaceChildren(switcher());
@@ -787,7 +809,7 @@ export function showModeWizard(box, ctx) {
       ev.preventDefault?.();
       const name = nameBox.value.trim();
       if (!name) { say(note, "A saved mode needs a name."); return; }
-      const { mode, unkept } = modeToSave(entry, fields, typed, { name, madeBy: who ? who.value : names[0], mapSha: sha });
+      const { mode, unkept } = modeToSave(entry, fields, typed, { name, madeBy: who ? who.value : names[0], mapSha: sha, graphics: picksNow() });
       const problem = modeProblem(mode, { text: JSON.stringify(mode) });
       if (problem) { say(note, problem); return; }
       ok.disabled = true;
@@ -820,6 +842,14 @@ export function showModeWizard(box, ctx) {
         const ul = el("ul", "mw-lines");
         for (const l of p.lines) ul.append(el("li", "", l));
         d.append(ul);
+        sec.append(d);
+      }
+      if (list.some((s) => s.graphics)) {
+        const d = el("div", "mw-part");
+        d.append(el("h6", "mw-part-title", "Graphics"));
+        const ul = el("ul", "mw-lines");
+        for (const l of pickLines(picksNow(), state.entry.id)) ul.append(el("li", "", l));
+        d.append(ul, el("p", "hint", "Kept with the mode when you save it to your Armory. The arena keeps the game's own pictures for now."));
         sec.append(d);
       }
       const away = elsewhere();

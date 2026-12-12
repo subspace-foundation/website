@@ -38,7 +38,11 @@ const VERSION = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 const KEY = /^[!-~]{1,64}$/;
 const SHA = /^[0-9a-f]{64}$/;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
-const MEMBERS = new Set(["format", "name", "made_by", "feature", "settings", "placed"]);
+const MEMBERS = new Set(["format", "name", "made_by", "feature", "settings", "placed", "graphics"]);
+/** The most graphics slots a mode picks for, as the service keeps them. */
+export const GRAPHICS_MAX = 8;
+const SLOT_ID = /^[a-z0-9_-]{1,32}$/;
+const PICK_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const chars = (s) => [...s].length;
 
 /** How many numbers a setting's value holds, or -1 when it isn't a value a mode may keep: a
@@ -98,6 +102,33 @@ export function modeProblem(mode, { text = "", limits = LIMITS } = {}) {
     if (typeof p.map_sha256 !== "string" || !SHA.test(p.map_sha256)) return "placed.map_sha256 must be a map's SHA-256 in lower-case hex.";
     const pp = settingsProblem(p.settings, "placed.settings");
     if (pp) return pp;
+  }
+  if (mode.graphics !== undefined) return graphicsProblem(mode.graphics);
+  return "";
+}
+
+/** What is wrong with a mode's graphics picks, or "": the service's rule (site-service
+    docs/api.md, "Armory"). By slot id (1 to 32 of a-z, 0-9, _ and -), at most GRAPHICS_MAX; a pick
+    is { from: "stock" }, or { from: "mine" | "foundry", id, name? } with an Armory or Foundry id
+    and a name of at most 48 characters, and nothing else. */
+export function graphicsProblem(g) {
+  if (!g || typeof g !== "object" || Array.isArray(g)) return "graphics must be an object: a pick for each slot.";
+  const slots = Object.keys(g);
+  if (slots.length > GRAPHICS_MAX) return `graphics picks for ${slots.length} slots; at most ${GRAPHICS_MAX}.`;
+  for (const slot of slots) {
+    if (!SLOT_ID.test(slot)) return `"${slot.slice(0, 32)}" is not a graphics slot (1 to 32 of a-z, 0-9, _ and -).`;
+    const p = g[slot];
+    if (!p || typeof p !== "object" || Array.isArray(p)) return `The pick for ${slot} must be an object.`;
+    if (p.from === "stock") {
+      if (Object.keys(p).length !== 1) return `A stock pick (${slot}) holds only "from".`;
+      continue;
+    }
+    if (p.from !== "mine" && p.from !== "foundry") return `The pick for ${slot} must say where it is from: stock, mine or foundry.`;
+    if (Object.keys(p).some((k) => k !== "from" && k !== "id" && k !== "name")) return `The pick for ${slot} may hold only from, id and name.`;
+    if (typeof p.id !== "string" || !PICK_ID.test(p.id)) return `The pick for ${slot} names its file by an id of 1 to 64 of A-Z, a-z, 0-9, _ and -.`;
+    if (p.name !== undefined && (typeof p.name !== "string" || chars(p.name) > LIMITS.name_chars || CONTROL.test(p.name))) {
+      return `The name in the pick for ${slot} must be text of at most ${LIMITS.name_chars} characters.`;
+    }
   }
   return "";
 }

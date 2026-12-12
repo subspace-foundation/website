@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
-import { modeProblem, readModeFile, modeFile, armoryMessage, MODE_FORMAT } from "../../static/armory-api.js";
+import { modeProblem, readModeFile, modeFile, armoryMessage, MODE_FORMAT, GRAPHICS_MAX, graphicsProblem } from "../../static/armory-api.js";
 import { mount, modeHref, zoneWords, itemWords } from "../../static/armory.js";
 
 const settle = async (n = 30) => { for (let i = 0; i < n; i++) await tick(); };
@@ -128,6 +128,39 @@ test("a mode file is checked by the service's rules", () => {
   assert.match(modeProblem(MODE({ settings: Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`k${i}`, 1])) })), /201 settings/);
   assert.match(modeProblem(MODE({ placed: { map_sha256: "ABC", settings: {} } })), /lower-case hex/);
   assert.match(modeProblem(MODE(), { text: "x".repeat(16385) }), /larger than 16 KB/);
+});
+
+test("a mode's graphics picks: the service's rule, case for case (site-service armory.rs tests)", () => {
+  const good = [
+    { flag: { from: "mine", id: "AbC-12_x", name: "Gold flag" }, beacon: { from: "stock" }, goal: { from: "foundry", id: "f9" }, ball: { from: "mine", id: "a1", name: "" } },
+    {},
+    Object.fromEntries(Array.from({ length: GRAPHICS_MAX }, (_, i) => [`s${i}`, { from: "stock" }])),
+    { flag: { from: "mine", id: "a1", name: "é".repeat(48) } },
+  ];
+  for (const g of good) assert.equal(modeProblem(MODE({ graphics: g })), "", JSON.stringify(g));
+  const bad = [
+    [],
+    { flag: "stock" },
+    { Flag: { from: "stock" } },
+    { ["s".repeat(33)]: { from: "stock" } },
+    { flag: { from: "web", id: "a1" } },
+    { flag: {} },
+    { flag: { from: "stock", id: "a1" } },
+    { flag: { from: "mine" } },
+    { flag: { from: "mine", id: "" } },
+    { flag: { from: "mine", id: 12 } },
+    { flag: { from: "foundry", id: "../x" } },
+    { flag: { from: "mine", id: "a".repeat(65) } },
+    { flag: { from: "mine", id: "a1", name: 3 } },
+    { flag: { from: "mine", id: "a1", name: "a\u0007b" } },
+    { flag: { from: "mine", id: "a1", name: "x".repeat(49) } },
+    { flag: { from: "mine", id: "a1", url: "/x" } },
+    Object.fromEntries(Array.from({ length: GRAPHICS_MAX + 1 }, (_, i) => [`s${i}`, { from: "stock" }])),
+  ];
+  for (const g of bad) assert.notEqual(modeProblem(MODE({ graphics: g })), "", JSON.stringify(g));
+  assert.equal(bad.length, 17, "the service's 17 bad cases");
+  assert.equal(GRAPHICS_MAX, 8);
+  assert.match(graphicsProblem({ flag: { from: "web" } }), /from: stock, mine or foundry/);
 });
 
 test("reading a mode file: JSON, the rules, and a mode made by someone else kept as yours", () => {
