@@ -292,7 +292,8 @@ function escort(rand, sz) {
 export const MODES = {
   ctf: { name: "Two-flag CTF", fn: ctf },
   base: { name: "Base (flag room at the top)", fn: base },
-  duel: { name: "Base duel", fn: duel },
+  // a base mode (basegen.js) works in tiles: fn(seed, options) gives a tile plan; width is its default corridor width
+  duel: { name: "Base duel", fn: duel, base: true, width: 7 },
   asteroids: { name: "Asteroid field", fn: asteroidField },
   escort: { name: "Escort run", fn: escort },
 };

@@ -94,3 +94,82 @@ export function checkBase(b) {
   const stats = [["Size", `${W} × ${H} tiles`], ["On the main path", `${Math.round((100 * onPath) / cells)}% of cells`], ["Alcoves", String(b.alcoves.length)], ["Extra links", String(b.links.length)]];
   return { checks, stats, ok: checks.every((c) => c.ok), coverage: onPath / cells };
 }
+
+const SPEED = 14; // tiles a second, about a ship's cruising speed, for journey times
+
+/** Tile distances (4-way) over a map's open tiles from (x, y); -1 where it can't get. */
+function distances(W, H, open, x, y) {
+  const d = new Int32Array(W * H).fill(-1), q = new Int32Array(W * H);
+  let h = 0, t = 0;
+  if (!open[y * W + x]) return d;
+  d[y * W + x] = 0; q[t++] = y * W + x;
+  while (h < t) {
+    const i = q[h++], cx = i % W, cy = (i / W) | 0;
+    for (const [dx, dy] of DIRS) {
+      const X = cx + dx, Y = cy + dy, j = Y * W + X;
+      if (X >= 0 && Y >= 0 && X < W && Y < H && open[j] && d[j] < 0) { d[j] = d[i] + 1; q[t++] = j; }
+    }
+  }
+  return d;
+}
+
+/**
+ * A placed base as its own grid again, read back from the map's final tiles: what the map has open
+ * is open, the base's outside stays outside, everything else is wall. A closed base (Long base) has
+ * its entrance cells in place of the walled-up entrances, so the checks start inside.
+ */
+function readBack(p, open, W) {
+  const { b, ox, oy, flip } = p, a = new Uint8Array(b.W * b.H);
+  for (let y = 0; y < b.H; y++) for (let x = 0; x < b.W; x++) {
+    const X = ox + (flip ? b.W - 1 - x : x), i = y * b.W + x;
+    a[i] = b.a[i] === OUTSIDE ? OUTSIDE : open[(oy + y) * W + X] ? OPEN : WALL;
+  }
+  const entrances = p.closed ? b.entrances.map((e) => {
+    const cx = e.cell % b.nx, cy = Math.floor(e.cell / b.nx);
+    return { ...e, x: b.X0[cx] + 1, y: b.Y0[cy] + 1, w: b.cw[cx], h: b.rh[cy] };
+  }) : b.entrances;
+  return { ...b, a, entrances };
+}
+
+/**
+ * The checks for a map made of bases (Base duel, Base pack), on its final tiles: `open` is the map's
+ * W x H tiles, 1 where open (a flag tile is open). Each base is checked as part 1 checks a base
+ * (width, closed, walls, connected, path, fair), read back from the map; then the map as a whole:
+ * everything connects, a ship of the narrowest allowed gap gets from each team's spawn to the other
+ * team's flag, the spawns stand on open space, and both teams' journeys match within 5%.
+ */
+export function checkBaseMap(m, open) {
+  const { W, H } = m, checks = [], add = (id, name, ok, value) => checks.push({ id, name, ok: !!ok, value });
+  const per = m.parts.map((p) => checkBase(readBack(p, open, W)));
+  const of = (id) => per.map((r) => r.checks.find((c) => c.id === id)).filter(Boolean);
+  const all = (id) => of(id).every((c) => c.ok), bad = (id) => of(id).filter((c) => !c.ok).map((c) => c.value).join("; ");
+  const gap = minGap(m.width), s0 = m.spawns[0], s1 = m.spawns[1], f0 = m.flags.find((f) => f.team === 0), f1 = m.flags.find((f) => f.team === 1);
+
+  // the ship of the narrowest allowed gap, from team 0's spawn, reaches the other goal room and flag
+  const grid = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) grid[i] = open[i] ? OPEN : WALL;
+  const cover = flyable({ W, H, a: grid, entrances: [{ x: s0.x, y: s0.y, w: 1, h: 1 }] }, gap);
+  const through = [s1, f1, f0].every((p) => cover[p.y * W + p.x]);
+  const cw = m.parts.flatMap((p) => [...p.b.cw, ...p.b.rh]);
+  add("width", gap < 6 ? `Wide enough to fly: no gap under ${gap} tiles (the width set)` : "Wide enough to fly: no gap under 6 tiles", all("width") && through,
+    !through ? `a ${gap}-tile ship can't get from goal room to goal room` : all("width") ? `corridors ${Math.min(...cw)} to ${Math.max(...cw)} tiles` : bad("width"));
+  add("closed", m.parts.length > 1 ? "Each base closed by its own wall, open only at its entrance" : "The base closed by its own wall", all("closed"), all("closed") ? "yes" : bad("closed"));
+  add("walls", "Walls between passes: at least 1 tile", all("walls"), all("walls") ? "1 tile, as drawn" : bad("walls"));
+
+  const d0 = distances(W, H, open, s0.x, s0.y);
+  let tiles = 0, reached = 0;
+  for (let i = 0; i < W * H; i++) if (open[i]) { tiles++; if (d0[i] >= 0) reached++; }
+  add("connected", "Every corridor connects", reached === tiles, `${reached} of ${tiles} open tiles reached`);
+  add("path", m.layout === "long" ? "One main path from goal room to goal room, through the middle hall" : "One main path from each goal room to the middle hall",
+    all("path") && (m.layout !== "long" || all("fair")), of("path").map((c) => c.value).join(" / "));
+  add("spawns", "Spawns on open space, in the goal rooms", m.spawns.every((s) => open[s.y * W + s.x]) && m.flags.every((f) => open[f.y * W + f.x]), m.spawns.map((s) => `r ${s.r}`).join(" / "));
+
+  const a = d0[f1.y * W + f1.x], b = distances(W, H, open, s1.x, s1.y)[f0.y * W + f0.x];
+  add("journey", "Journey to the target", a > 0, a > 0 ? `${a} tiles, about ${Math.round(a / SPEED)} s` : "no way there");
+  add("fair", "Fair: both teams' journeys match", a > 0 && b > 0 && Math.abs(a - b) <= Math.max(1, a * 0.05), `${a} / ${b} tiles`);
+
+  const b0 = m.parts[0].b, pathTiles = b0.paths.map((p) => p.tiles);
+  const stats = [["Size", `${W} × ${H} tiles`], [m.layout === "long" ? "Main path, each half" : "Main path, each base", `${pathTiles.join(" + ")} tiles`],
+    ["Flag to flag", `${a} tiles`], ["Corridors", `${Math.min(...cw)} to ${Math.max(...cw)} tiles`], ...per[0].stats.slice(1)];
+  return { checks, stats, ok: checks.every((c) => c.ok) };
+}

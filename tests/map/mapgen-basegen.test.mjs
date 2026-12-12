@@ -22,16 +22,16 @@ test("every base passes its checks: 200 seeds x every shape, symmetry and width,
   assert.deepEqual([...ids].sort(), ["closed", "connected", "fair", "path", "walls", "width"]);
 });
 
-test("one main path covers at least 90% of the cells; extra links are rare, and none with loops none", () => {
+test("one main path covers at least 90% of the cells; extra links are rare, and none with loops none: at every width", () => {
   let bases = 0, many = 0, runs = 0, paths = 0;
-  for (const shape of SHAPES) for (const sym of SYMMETRIES) for (const seed of SEEDS) {
-    const b = makeBase(seed, { shape, sym }), r = checkBase(b);
-    assert.ok(r.coverage >= 0.9, `${shape} ${sym} seed ${seed}: ${r.coverage}`);
+  for (const width of WIDTHS) for (const shape of SHAPES) for (const sym of SYMMETRIES) for (const seed of SEEDS.slice(0, 100)) {
+    const where = `${shape} ${sym} width ${width} seed ${seed}`, b = makeBase(seed, { shape, sym, width }), r = checkBase(b);
+    assert.ok(r.coverage >= 0.9, `${where}: ${r.coverage}`);
     bases++;
     if (b.links.length / b.paths.length > 1) many++;
     // the anti-spiral rule: no path has 4 or more same-way turns in a row more than twice
-    for (const p of b.paths) { const k = spiralRuns(p.cells, b.nx, 4); assert.ok(k <= 2, `${shape} ${sym} seed ${seed}: ${k} runs`); runs += k; paths++; }
-    if (seed <= 50) assert.equal(makeBase(seed, { shape, sym, loops: "none" }).links.length, 0);
+    for (const p of b.paths) { const k = spiralRuns(p.cells, b.nx, 4); assert.ok(k <= 2, `${where}: ${k} runs`); runs += k; paths++; }
+    if (seed <= 25) assert.equal(makeBase(seed, { shape, sym, width, loops: "none" }).links.length, 0, where);
   }
   assert.ok(many / bases <= 0.2, `${many} of ${bases} bases have more than one extra link per half`);
   // measured when written: 2.6% of bases with more than one extra link per half, and about 0.6 runs of
@@ -68,18 +68,33 @@ test("corridors vary along the path, never under 6 tiles unless the width set is
 });
 
 test("the 45 degree cuts round corners only where a ship of the narrowest gap still turns, and never close a path", () => {
-  let cut = 0;
-  for (const width of [6, 7]) for (const seed of SEEDS.slice(0, 40)) {
-    const sq = makeBase(seed, { width, curve: 0 }), cv = makeBase(seed, { width, curve: 1 });
-    for (let i = 0; i < sq.a.length; i++) if (sq.a[i] === OPEN && cv.a[i] !== OPEN) cut++;
-    assert.deepEqual(failed(checkBase(cv)), []);
-    // every tile a ship reached on the straight base it still reaches, bar the cut tiles' own corners
-    const before = flyable(sq), after = flyable(cv);
-    let lost = 0;
-    for (let i = 0; i < before.length; i++) if (before[i] && !after[i] && cv.a[i] === OPEN) lost++;
-    assert.ok(lost <= cut, `width ${width} seed ${seed}`);
+  let cutBases = 0, bases = 0;
+  for (const width of WIDTHS) for (const shape of SHAPES) for (const seed of SEEDS.slice(0, 25)) {
+    const where = `${shape} width ${width} seed ${seed}`, sq = makeBase(seed, { shape, width, curve: 0 }), cv = makeBase(seed, { shape, width, curve: 1 });
+    const { W, H, cw, rh, X0, Y0, nx, ny } = sq, m = minGap(width);
+    // the same base either way: the Walls slider only cuts corners
+    assert.deepEqual([cv.paths, cv.cw, cv.rh], [sq.paths, sq.cw, sq.rh], where);
+    assert.deepEqual(failed(checkBase(cv)), [], where);
+    const col = (x) => X0.findIndex((v, i) => i < nx && x > v && x < X0[i + 1]), row = (y) => Y0.findIndex((v, i) => i < ny && y > v && y < Y0[i + 1]);
+    const cuts = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (sq.a[i] === OPEN && cv.a[i] !== OPEN) {
+        // a cut is a single corner tile, inside a cell wider and higher than the narrowest gap
+        const c = col(x), r = row(y);
+        assert.ok(c >= 0 && r >= 0 && cw[c] > m && rh[r] > m, `${where}: a cut at ${x},${y} in a ${cw[c]} x ${rh[r]} cell`);
+        cuts.push(i);
+      } else if (sq.a[i] !== OPEN) assert.notEqual(cv.a[i], OPEN, `${where}: curving opened ${x},${y}`);
+    }
+    bases++;
+    if (cuts.length) cutBases++;
+    // every tile a ship reached on the straight base it still reaches, bar tiles next to a cut
+    const before = flyable(sq), after = flyable(cv), near = new Uint8Array(W * H);
+    for (const i of cuts) for (let dy = -m; dy <= m; dy++) for (let dx = -m; dx <= m; dx++) { const x = (i % W) + dx, y = Math.floor(i / W) + dy; if (x >= 0 && y >= 0 && x < W && y < H) near[y * W + x] = 1; }
+    for (let i = 0; i < before.length; i++) if (before[i] && cv.a[i] === OPEN && !after[i]) assert.ok(near[i], `${where}: ${i % W},${Math.floor(i / W)} lost, far from any cut`);
   }
-  assert.ok(cut > 0, "curved walls cut some corners");
+  // wide cells only: at width 5 and 6 the corridors are mostly exactly the narrowest gap
+  assert.ok(cutBases / bases > 0.5, `${cutBases} of ${bases} curved bases cut a corner`);
 });
 
 test("sizes: about 75 tiles across for 9 x 9 cells at width 7, and 30-50 for the 4-6 cells of a pack's bases at width 6", () => {
