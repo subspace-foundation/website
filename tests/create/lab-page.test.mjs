@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  packIdFor, creditNote, shipVisual, labPack, rebaseSheet, frameOf, rollFrame, frameForHeading, fly, keep, today,
-  GRAPHIC_KINDS, makeGraphic, graphicCredit, graphicFile, graphicWhere, cellOf, rowLabel, keepGraphic,
+  packIdFor, creditNote, shipVisual, labPack, rebaseSheet, frameOf, rollFrame, keep, today,
+  GRAPHIC_KINDS, makeGraphic, graphicCredit, graphicFile, graphicWhere, cellOf, frameAt, rowLabel, keepGraphic, baseSheetUrl,
 } from "../../static/create/lab/page.js";
+import { KINDS, MODES, howsOf, gridOf } from "../../static/create/lab/modes.js";
 import { SHEETS, templateProblem } from "../../static/create/lab/graphics.js";
 import { ship, shipSet, sheet } from "../../static/create/lab/procgen.js";
 import { buildPack } from "../../static/create/core.js";
@@ -71,22 +72,6 @@ test("the roll squeezes the ship across and shades one wing, never to pure black
     if (rolled.data[i + 3]) assert.ok(rolled.data[i] || rolled.data[i + 1] || rolled.data[i + 2]);
 });
 
-test("the flight preview turns, thrusts and wraps round, drawing the frame for its heading", () => {
-  assert.deepEqual([0, 4, 9, 90, 180, 355, 359, -9, 720].map(frameForHeading), [0, 0, 1, 10, 20, 39, 0, 39, 0]);
-  const box = { width: 480, height: 270 };
-  let s = { heading: 0, vx: 0, vy: 0, x: 240, y: 135 };
-  s = fly(s, { right: true }, box);
-  assert.equal(s.heading, 5);
-  s = fly({ heading: 0, vx: 0, vy: 0, x: 240, y: 135 }, { up: true }, box);
-  assert.ok(s.vy < 0 && Math.abs(s.vx) < 1e-9 && s.y < 135, "thrust at heading 0 goes up the screen");
-  s = fly({ heading: 90, vx: 0, vy: 0, x: 240, y: 135 }, { up: true }, box);
-  assert.ok(s.vx > 0, "heading 90 is to the right");
-  s = fly({ heading: 0, vx: 0, vy: -3, x: 240, y: 1 }, {}, box);
-  assert.ok(s.y > 260, "off the top comes back at the bottom");
-  for (let i = 0; i < 200; i++) s = fly(s, { up: true }, box);
-  assert.ok(Math.hypot(s.vx, s.vy) <= 4 + 1e-9, "speed is capped");
-});
-
 test("Keep in my Armory sends the sheet as a graphic for that game ship", async () => {
   const calls = [];
   const fakeFetch = async (url, init) => {
@@ -115,15 +100,37 @@ test("every element the page script looks up is in the page", () => {
   assert.ok(ids.size > 20);
   for (const id of ids) assert.match(html, new RegExp(`id="${id}"`), `#${id} is missing from lab.html`);
   assert.match(html, /<div class="lab" id="lab">/, "page.js starts on #lab");
-  for (const mode of ["ship", "set", "weapons"]) assert.match(html, new RegExp(`data-mode="${mode}"`));
+  // The modes come from modes.js: the page fills the list down the side.
+  assert.match(html, /<nav class="lab-modes" id="lab-modes"/);
+  assert.deepEqual(MODES.filter((m) => m.tag === "Free" && !m.href).map((m) => m.id), ["ship", "set", "graphics"]);
+  for (const id of ["ship", "set", "graphics"]) assert.match(page, new RegExp(`mode === "${id}"|mode !== "${id}"`), `page.js handles the ${id} mode`);
+  assert.doesNotMatch(page, /fly\(craft|frameForHeading/, "Watch it fly replaced the old flight preview");
+  assert.match(page, /startFly\(\$\("fly"\)/);
 });
 
-// The stock sheets the site service accepts a graphic as (site-service sheets.rs SHEETS), for the
-// weapon and item kinds: name -> [width, height].
+// The stock sheets the site service accepts a graphic as (site-service sheets.rs SHEETS), but for
+// the ships and the trail: name -> [width, height].
 const SERVICE_SHEETS = {
   bullets: [20, 50], bombs: [160, 208], mines: [160, 128], shrapnel: [80, 48], prizes: [160, 16],
-  shield: [160, 16], super: [160, 16], powerb: [160, 48], flag: [160, 32], warppnt: [160, 16],
+  explode0: [112, 16], explode1: [288, 288], explode2: [320, 880], empburst: [400, 160], warp: [288, 144],
+  exhaust: [304, 32], rocket: [312, 48], repel: [480, 192], shield: [160, 16], super: [160, 16],
+  powerb: [160, 48], goal: [144, 32], flag: [160, 32], warppnt: [160, 16], wall: [160, 32],
+  over1: [240, 32], over2: [320, 96], over3: [240, 32], over4: [480, 192], over5: [320, 480], gradient: [14, 8],
+  engyfont: [160, 24], hlthbar: [232, 28], icons: [234, 144], icondoor: [132, 26], tallfont: [384, 192], colors: [128, 40],
 };
+/** A sheet of `kind`'s stock size with something in every pixel, as a user's own sheet would be. */
+const stockSheet = (kind) => {
+  const [w, h] = SERVICE_SHEETS[kind];
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) data.set([40 + ((i * 7) % 180), 30 + ((i * 13) % 200), 50 + ((i * 3) % 160), (i % 5) ? 255 : 0], i * 4);
+  return { width: w, height: h, data };
+};
+/** A drawing to make a sheet from: a lit disc. */
+const drawing = (() => {
+  const n = 32, data = new Uint8ClampedArray(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (Math.hypot(x - 15.5, y - 15.5) < 13) data.set([200 - x * 3, 120 + y * 3, 90, 255], (y * n + x) * 4);
+  return { width: n, height: n, data };
+})();
 /** A stub of the site service's graphic check: the PNG's header size must be the named sheet's. */
 function serviceStub(calls) {
   return async (url, init) => {
@@ -139,22 +146,24 @@ function serviceStub(calls) {
   };
 }
 
-test("every weapon and item kind is made at its stock size, with no sheet and with one of the right size", () => {
+test("every graphic is made each way it offers, at its stock size", () => {
   assert.deepEqual([...GRAPHIC_KINDS].sort(), Object.keys(SERVICE_SHEETS).sort());
   for (const kind of GRAPHIC_KINDS) {
-    const plain = makeGraphic({ kind, seed: 11 });
-    assert.ok(plain.picture, `${kind}: ${plain.problem}`);
-    assert.deepEqual([plain.picture.width, plain.picture.height], SERVICE_SHEETS[kind], kind);
-    assert.ok(opaque(plain.picture) > 0, `${kind} draws something`);
-
-    const template = plain.picture;
-    for (const how of ["new", "recolor"]) {
-      const r = makeGraphic({ kind, seed: 12, how, template });
+    assert.deepEqual([gridOf(kind).width, gridOf(kind).height], SERVICE_SHEETS[kind], `${kind}'s grid`);
+    for (const how of howsOf(kind)) {
+      const r = makeGraphic({ kind, seed: 11, how, template: how === "recolor" ? stockSheet(kind) : null, picture: drawing });
+      if (how === "prompt") { assert.match(r.problem, /needs the Ship Lab service/, kind); continue; }
       assert.ok(r.picture, `${kind} ${how}: ${r.problem}`);
       assert.deepEqual([r.picture.width, r.picture.height], SERVICE_SHEETS[kind], `${kind} ${how}`);
+      assert.ok(opaque(r.picture) > 0, `${kind} ${how} draws something`);
+    }
+    if (howsOf(kind).includes("new")) {
+      // A loaded sheet of the right size works as the template of a new look.
+      const r = makeGraphic({ kind, seed: 12, how: "new", template: stockSheet(kind) });
+      assert.ok(r.picture, `${kind} new with a sheet: ${r.problem}`);
     }
     // Recolouring keeps every shape exactly.
-    const re = makeGraphic({ kind, seed: 13, how: "recolor", template }).picture;
+    const template = stockSheet(kind), re = makeGraphic({ kind, seed: 13, how: "recolor", template }).picture;
     for (let i = 3; i < re.data.length; i += 4) assert.equal(!!re.data[i], !!template.data[i], `${kind} keeps its shapes`);
   }
   assert.ok(same(makeGraphic({ kind: "bombs", seed: 5 }).picture, makeGraphic({ kind: "bombs", seed: 5 }).picture), "a seed draws the same sheet");
@@ -169,6 +178,8 @@ test("a sheet of the wrong size, a missing one for Recolor and an unknown kind g
   assert.equal(makeGraphic({ kind: "bombs", seed: 1, how: "recolor", template: wrong }).problem, r.problem);
   assert.equal(makeGraphic({ kind: "mines", seed: 1, how: "recolor" }).problem, "Load your mines sheet to recolour it.");
   assert.equal(makeGraphic({ kind: "ships", seed: 1 }).problem, "There is no graphic called ships.");
+  assert.equal(makeGraphic({ kind: "icons", seed: 1, how: "new" }).problem, "Item icons can't be made that way here.");
+  assert.equal(makeGraphic({ kind: "over4", seed: 1, how: "picture" }).problem, "Load a picture to make the space station from.");
 });
 
 test("the rows, the credit, the file name and where it goes", () => {
@@ -186,6 +197,17 @@ test("the rows, the credit, the file name and where it goes", () => {
   assert.match(graphicCredit({ kind: "mines", seed: 9, how: "new", fromSheet: true, date: "2026-12-11" }), /row colours from a sheet the maker loaded/);
   assert.equal(graphicCredit({ kind: "powerb", seed: 4, how: "recolor", fromSheet: true, date: "2026-12-11" }),
     "Powerball recoloured with the Ship Lab (seed 4) from a sheet the maker loaded, on 2026-12-11.");
+  assert.equal(graphicCredit({ kind: "over2", seed: 6, how: "recolor", fromSheet: false, date: "2026-12-11", palette: "ice", turn: "toward" }),
+    "Large asteroid recoloured with the Ship Lab (seed 6) from the Ship Lab's base set (CC0), turned toward and kept to the ice palette, on 2026-12-11.");
+  assert.equal(graphicCredit({ kind: "wall", seed: 2, how: "picture", fromSheet: false, date: "2026-12-11", palette: "ember" }),
+    "Bricks made with the Ship Lab from a picture the maker loaded (seed 2), kept to the ember palette, on 2026-12-11.");
+  // Frames counted along the rows, of any size.
+  const font = stockSheet("tallfont"), g = frameAt(font, 50, 8, 12, 48);
+  assert.deepEqual([g.width, g.height], [8, 12]);
+  assert.deepEqual([...g.data.subarray(0, 4)], [...font.data.subarray(((1 * 12) * 384 + 2 * 8) * 4, ((1 * 12) * 384 + 2 * 8) * 4 + 4)]);
+  assert.equal(baseSheetUrl("bombs", { sheets: { bombs: { file: "bombs.png" } } }), "/static/create/lab/base/bombs.png");
+  assert.equal(baseSheetUrl("icons", { sheets: { bombs: { file: "bombs.png" } } }), null);
+  assert.equal(baseSheetUrl("bombs", null), null);
   assert.equal(graphicFile("warppnt"), "warppnt.png");
   assert.match(graphicWhere("bombs"), /ship sheets only/);
   assert.match(graphicWhere("bombs"), /rename it bombs\.bm2/);
@@ -193,7 +215,7 @@ test("the rows, the credit, the file name and where it goes", () => {
 
 test("Keep in my Armory sends each kind as the stock sheet it stands in for, and the service's size check accepts it", async () => {
   for (const kind of GRAPHIC_KINDS) {
-    const calls = [], pic = makeGraphic({ kind, seed: 21 }).picture;
+    const calls = [], pic = makeGraphic({ kind, seed: 21, template: stockSheet(kind) }).picture;
     const r = await keepGraphic(armory(serviceStub(calls)), { png: pngOf(pic), name: `Lab ${kind}`, madeBy: "Pilot One", kind });
     assert.ok(r.ok, `${kind}: ${r.error?.message}`);
     assert.deepEqual(Object.fromEntries(calls[0]), { kind: "graphic", name: `Lab ${kind}`, made_by: "Pilot One", sheet: kind });

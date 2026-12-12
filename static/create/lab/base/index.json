@@ -8,7 +8,7 @@
    "file": "ship1.png",
    "seed": 1635913344,
    "hull": "fighter",
-   "palette": "rust"
+   "palette": "slate"
   },
   {
    "ship": 2,
@@ -16,7 +16,7 @@
    "file": "ship2.png",
    "seed": 787084029,
    "hull": "interceptor",
-   "palette": "rust"
+   "palette": "teal"
   },
   {
    "ship": 3,
@@ -32,7 +32,7 @@
    "file": "ship4.png",
    "seed": 40805289,
    "hull": "heavy",
-   "palette": "rust"
+   "palette": "violet"
   },
   {
    "ship": 5,
@@ -40,7 +40,7 @@
    "file": "ship5.png",
    "seed": 767757735,
    "hull": "wing",
-   "palette": "rust"
+   "palette": "steel"
   },
   {
    "ship": 6,
@@ -48,7 +48,7 @@
    "file": "ship6.png",
    "seed": 974364787,
    "hull": "interceptor",
-   "palette": "rust"
+   "palette": "olive"
   },
   {
    "ship": 7,
@@ -56,7 +56,7 @@
    "file": "ship7.png",
    "seed": 257781478,
    "hull": "heavy",
-   "palette": "rust"
+   "palette": "slate"
   },
   {
    "ship": 8,
@@ -64,7 +64,7 @@
    "file": "ship8.png",
    "seed": 1887705374,
    "hull": "wing",
-   "palette": "rust"
+   "palette": "teal"
   }
  ],
  "sheets": {
@@ -107,6 +107,85 @@
   "warppnt": {
    "file": "warppnt.png",
    "seed": 110
+  },
+  "explode0": {
+   "file": "explode0.png",
+   "seed": 111
+  },
+  "explode1": {
+   "file": "explode1.png",
+   "seed": 112
+  },
+  "explode2": {
+   "file": "explode2.png",
+   "seed": 113
+  },
+  "empburst": {
+   "file": "empburst.png",
+   "seed": 114
+  },
+  "warp": {
+   "file": "warp.png",
+   "seed": 115
+  },
+  "repel": {
+   "file": "repel.png",
+   "seed": 116
+  },
+  "rocket": {
+   "file": "rocket.png",
+   "seed": 117
+  },
+  "exhaust": {
+   "file": "exhaust.png",
+   "seed": 118
+  },
+  "engyfont": {
+   "file": "engyfont.png",
+   "seed": 119
+  },
+  "over1": {
+   "file": "over1.png",
+   "seed": 120,
+   "from": "a drawing made in tools/make-base-set.mjs"
+  },
+  "over2": {
+   "file": "over2.png",
+   "seed": 121,
+   "from": "a drawing made in tools/make-base-set.mjs"
+  },
+  "over3": {
+   "file": "over3.png",
+   "seed": 122,
+   "from": "a drawing made in tools/make-base-set.mjs"
+  },
+  "over4": {
+   "file": "over4.png",
+   "seed": 123,
+   "from": "a drawing made in tools/make-base-set.mjs"
+  },
+  "over5": {
+   "file": "over5.png",
+   "seed": 124,
+   "from": "a drawing made in tools/make-base-set.mjs"
+  },
+  "goal": {
+   "file": "goal.png",
+   "seed": 125,
+   "from": "a drawing made in tools/make-base-set.mjs"
+  },
+  "wall": {
+   "file": "wall.png",
+   "seed": 126,
+   "from": "a drawing made in tools/make-base-set.mjs"
   }
- }
+ },
+ "left_out": [
+  "gradient",
+  "hlthbar",
+  "icons",
+  "icondoor",
+  "tallfont",
+  "colors"
+ ]
 }

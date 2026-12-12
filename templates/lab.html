@@ -4,21 +4,12 @@
 <section class="page-head lab-head">
   <p class="crumbs"><a class="link" href="/create/">Create</a> <span aria-hidden="true">/</span> Ship Lab</p>
   <h1 class="h1">Ship Lab</h1>
-  <p class="lede">Make a ship, a whole ship set or new weapon graphics. Watch a ship turn, roll and fly,
+  <p class="lede">Make a ship, a whole ship set or any of the game's other graphics. Watch them turn, roll and fly,
   then download a ship pack for your zone. It all happens in your browser: nothing is uploaded, and you need no account.</p>
 </section>
 
 <div class="lab" id="lab">
-  <nav class="lab-modes" aria-label="What to make">
-    <h2 class="kicker">Make</h2>
-    <button type="button" class="lab-mode" data-mode="ship" aria-pressed="true">Random ship <span class="tag free">Free</span></button>
-    <button type="button" class="lab-mode" data-mode="set" aria-pressed="false">Random ship set ×8 <span class="tag free">Free</span></button>
-    <button type="button" class="lab-mode" data-mode="weapons" aria-pressed="false">Weapon graphics <span class="tag free">Free</span></button>
-    <a class="lab-mode" href="/create/#ships">From a picture <span class="tag free">Free</span></a>
-    <h2 class="kicker">Coming</h2>
-    <span class="lab-mode off">From a 3D model <span class="tag soon">Coming</span></span>
-    <span class="lab-mode off">From a prompt <span class="tag soon">Coming</span></span>
-  </nav>
+  <nav class="lab-modes" id="lab-modes" aria-label="What to make"></nav>
 
   <section class="lab-main" aria-label="Your ship">
     <div id="ship-tools">
@@ -42,24 +33,43 @@
       <ol class="lab-set" id="set-grid"></ol>
     </div>
 
-    <div id="weapon-tools" hidden>
+    <div id="gfx-tools" hidden>
+      <div class="row lab-groups" id="gfx-groups" aria-label="Which graphics"></div>
       <div class="row">
         <label for="gfx-kind">Sheet</label><select id="gfx-kind"></select>
-        <button type="button" class="button" id="gfx-new">New look</button>
-        <button type="button" id="gfx-recolor">Recolor</button>
+        <button type="button" id="gfx-again">Again</button>
+      </div>
+      <p class="hint" id="gfx-hint"></p>
+      <div class="row" id="gfx-hows" aria-label="How to make it"></div>
+      <div id="gfx-picture-box" hidden>
+        <div class="row">
+          <label for="gfx-picture">Your picture</label>
+          <input id="gfx-picture" type="file" accept=".png,.bmp,.jpg,.jpeg,.webp,image/*">
+          <label for="gfx-look">Look</label><select id="gfx-look"></select>
+        </div>
+        <p class="hint">One drawing of it. Game restyles every row as the stock rows are; Clean keeps your drawing whole.</p>
+      </div>
+      <p class="hint" id="gfx-prompt-note" hidden>From a prompt needs the Ship Lab service, which this site doesn't have yet.</p>
+      <div class="row">
+        <label for="gfx-palette">Palette</label><select id="gfx-palette"></select>
+        <span id="gfx-turn-field"><label for="gfx-turn">Turn</label> <select id="gfx-turn"></select></span>
       </div>
       <div class="row">
-        <label for="gfx-file">Load your sheet</label>
+        <label for="gfx-file">Your sheet</label>
         <input id="gfx-file" type="file" accept=".png,.bmp,.bm2,image/png,image/bmp">
         <button type="button" id="gfx-clear" hidden>Forget it</button>
       </div>
-      <p class="hint" id="gfx-loaded">Optional: a BMP or PNG of the stock size. New look then keeps each row's
-      colour; Recolor turns all of its colours to a new hue and keeps the shapes.</p>
+      <p class="hint" id="gfx-loaded"></p>
       <h2 class="kicker">Sheet <span class="muted" id="gfx-for"></span></h2>
       <canvas id="gfx-sheet" class="pixel lab-gfx" width="160" height="208"></canvas>
       <p class="hint">Shown at twice its size. Black is see-through in the game.</p>
-      <h2 class="kicker">Each row, as the game plays it</h2>
-      <ol class="lab-rows" id="gfx-rows"></ol>
+      <h2 class="kicker">Every type <span class="muted">· click one to see it bigger</span></h2>
+      <div id="gfx-types"></div>
+      <div id="gfx-fly-box" hidden>
+        <h2 class="kicker">Watch it fly</h2>
+        <div class="row" id="gfx-shots"></div>
+        <canvas id="gfx-fly" class="pixel lab-fly" aria-label="The graphic flying at the game's size and speed"></canvas>
+      </div>
     </div>
 
     <div id="ship-view">
@@ -71,9 +81,9 @@
       <figure><canvas id="spin" class="pixel" width="36" height="36"></canvas><figcaption>Turning</figcaption></figure>
       <figure><canvas id="roll" class="pixel" width="36" height="36"></canvas><figcaption>Roll (approximate: the sprite squeezed and shaded)</figcaption></figure>
     </div>
-    <h2 class="kicker">In game</h2>
-    <canvas id="fly" class="pixel lab-fly" width="480" height="270" tabindex="0" aria-label="Flight preview: click, then fly with the arrow keys"></canvas>
-    <p class="hint">At the game's own scale. Click it, then fly with the arrow keys.</p>
+    <h2 class="kicker">Watch it fly</h2>
+    <canvas id="fly" class="pixel lab-fly" tabindex="0" aria-label="Watch it fly: click, then fly with the arrow keys or WASD"></canvas>
+    <p class="hint">At the game's own size and speed. Click it, then fly with the arrow keys or WASD.</p>
     </div>
   </section>
 
@@ -111,5 +121,11 @@
 </div>
 </div>
 </div>
+
+<dialog class="lab-detail" id="gfx-detail" aria-labelledby="gfx-detail-title">
+  <h2 class="kicker" id="gfx-detail-title"></h2>
+  <canvas id="gfx-detail-canvas" class="pixel" width="320" height="320"></canvas>
+  <div class="row"><button type="button" id="gfx-detail-close">Close</button></div>
+</dialog>
 
 <script type="module" src="/static/create/lab/page.js"></script>

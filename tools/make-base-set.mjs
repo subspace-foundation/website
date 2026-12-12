@@ -1,5 +1,6 @@
 // Writes the org's base set (static/create/lab/base/): eight ships and the stock-size sheets the Ship
-// Lab can make, drawn by the lab's own generators from fixed seeds. CC0, recorded in
+// Lab can make, drawn by the lab's own generators from fixed seeds (the map art from small drawings
+// made below in code, as a user's picture would be). CC0, recorded in
 // assets/PROVENANCE.json. The lab uses it as the default template when the classic graphics are
 // absent from a build.
 //   node tools/make-base-set.mjs
@@ -11,8 +12,12 @@
 import { writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { shipSet, sheet as shipSheet } from "../static/create/lab/procgen.js";
+import { PALETTES, ship, shipSet, sheet as shipSheet } from "../static/create/lab/procgen.js";
 import { SHEETS, fresh } from "../static/create/lab/graphics.js";
+import { BURSTS, freshBurst } from "../static/create/lab/bursts.js";
+import { MAPART } from "../static/create/lab/mapart.js";
+import { freshDigits } from "../static/create/lab/digits.js";
+import { fromPicture } from "../static/create/lab/looks.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const BASE_DIR = join(ROOT, "static", "create", "lab", "base");
@@ -23,7 +28,15 @@ export const SHIP_SEED = 2026;
 export const SHEET_SEEDS = {
   bullets: 101, bombs: 102, mines: 103, shrapnel: 104, prizes: 105,
   powerb: 106, flag: 107, shield: 108, super: 109, warppnt: 110,
+  explode0: 111, explode1: 112, explode2: 113, empburst: 114, warp: 115,
+  repel: 116, rocket: 117, exhaust: 118, engyfont: 119,
+  over1: 120, over2: 121, over3: 122, over4: 123, over5: 124, goal: 125, wall: 126,
 };
+/**
+ * The sheets the base set leaves out: they only recolour a loaded sheet (fonts, icon sets and
+ * colour tables the game cuts at fixed places), so there is nothing to draw them from.
+ */
+export const LEFT_OUT = ["gradient", "hlthbar", "icons", "icondoor", "tallfont", "colors"];
 
 // ---------------------------------------------------------------- PNG
 
@@ -131,6 +144,97 @@ export function encodePng({ width, height, data }) {
   return out;
 }
 
+// ---------------------------------------------------------------- drawings for the map art
+
+/** A blank N×N picture and a way to set a pixel. */
+function canvas(n) {
+  const data = new Uint8ClampedArray(n * n * 4);
+  return { width: n, height: n, data, put: (x, y, c) => data.set([...c, 255], (y * n + x) * 4) };
+}
+const mix = (a, b, t) => a.map((v, i) => Math.max(8, Math.round(v + (b[i] - v) * t)));
+
+/** A lumpy rock, lit from the top left: `tone` is its mid colour. */
+function rock(tone, lumps) {
+  const n = 64, c = canvas(n);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const dx = x + 0.5 - 32, dy = y + 0.5 - 32, a = Math.atan2(dy, dx);
+      const r = 26 + lumps.reduce((s, [k, amp, ph]) => s + amp * Math.sin(k * a + ph), 0);
+      const d = Math.hypot(dx, dy);
+      if (d > r) continue;
+      const light = 0.5 - (dx + dy) / (2.8 * r), pit = Math.sin(x * 0.7) * Math.cos(y * 0.6) > 0.7 ? -0.25 : 0;
+      c.put(x, y, d > r - 2 ? mix(tone, [20, 18, 16], 0.6) : light + pit > 0.5 ? mix(tone, [235, 225, 210], light + pit - 0.5) : mix(tone, [30, 26, 22], 0.5 - light - pit));
+    }
+  return c;
+}
+
+/** The station: a ring on spokes round a hub, in steel and lit windows. */
+function station() {
+  const n = 96, c = canvas(n), steel = [150, 158, 170], dark = [60, 66, 80], lit = [250, 220, 120];
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const dx = x + 0.5 - 48, dy = y + 0.5 - 48, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+      if (d > 36 && d < 44) c.put(x, y, Math.round((a + Math.PI) * 12 / Math.PI) % 3 === 0 && d > 39 && d < 41 ? lit : d < 38 || d > 42 ? dark : steel);
+      else if (d <= 36 && d > 13 && Math.abs(Math.sin(a * 2)) < 0.12) c.put(x, y, steel);
+      else if (d <= 13) c.put(x, y, d > 11 ? dark : d < 5 ? lit : steel);
+    }
+  return c;
+}
+
+/** The wormhole: a spiral of violet arms round a bright eye. */
+function wormhole() {
+  const n = 80, c = canvas(n);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const dx = x + 0.5 - 40, dy = y + 0.5 - 40, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+      if (d > 38) continue;
+      const arm = Math.cos(3 * a - d * 0.22);
+      if (d < 6) c.put(x, y, [240, 230, 255]);
+      else if (arm > 0.2) c.put(x, y, mix([120, 60, 200], [230, 200, 255], Math.max(0, 1 - d / 38) * arm));
+    }
+  return c;
+}
+
+/** The goal: a framed square with a cross. */
+function goal() {
+  const n = 32, c = canvas(n);
+  for (let y = 2; y < 30; y++)
+    for (let x = 2; x < 30; x++) {
+      const edge = x < 6 || x > 25 || y < 6 || y > 25, cross = Math.abs(x - y) < 2 || Math.abs(x + y - 31) < 2;
+      if (edge) c.put(x, y, [200, 200, 210]);
+      else if (cross) c.put(x, y, [120, 120, 135]);
+    }
+  return c;
+}
+
+/** Bricks: courses of offset bricks with mortar. */
+function bricks() {
+  const n = 32, c = canvas(n);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const course = Math.floor(y / 8), bx = (x + (course % 2) * 8) % 16;
+      c.put(x, y, y % 8 === 7 || bx === 15 ? [90, 90, 96] : mix([180, 180, 190], [240, 240, 245], (y % 8) / 14));
+    }
+  return c;
+}
+
+/** The drawing each map art sheet is made from. */
+const DRAWINGS = {
+  over1: () => rock([140, 110, 80], [[3, 2.5, 0.4], [5, 1.5, 2.1], [7, 1, 0.9]]),
+  over2: () => rock([120, 118, 128], [[2, 3, 1.2], [4, 2, 0.3], [9, 0.8, 2.7]]),
+  over3: () => rock([150, 96, 70], [[3, 3, 2.2], [6, 1.6, 0.6], [8, 0.9, 1.4]]),
+  over4: station, over5: wormhole, goal, wall: bricks,
+};
+
+/** One sheet of the base set. */
+function baseSheet(kind, seed) {
+  if (SHEETS[kind]) return fresh(kind, seed);
+  if (BURSTS[kind]) return freshBurst(kind, seed);
+  if (kind === "engyfont") return freshDigits(seed);
+  if (MAPART[kind]) return fromPicture(kind, seed, DRAWINGS[kind]());
+  throw new Error(`no sheet ${kind}`);
+}
+
 // ---------------------------------------------------------------- the set
 
 /**
@@ -143,16 +247,18 @@ export function baseSetFiles() {
     made_by: "tools/make-base-set.mjs, from the Ship Lab's own generators (procgen.js, graphics.js)",
     ships: [], sheets: {},
   };
+  // each ship in a palette of its own, so the set shows the range
+  const palettes = Object.keys(PALETTES);
   for (const s of shipSet(SHIP_SEED)) {
-    const name = `ship${s.slot + 1}.png`;
-    files[name] = encodePng(shipSheet(s.picture));
-    index.ships.push({ ship: s.slot + 1, name: s.name, file: name, seed: s.seed, hull: s.hull, palette: s.palette });
+    const name = `ship${s.slot + 1}.png`, palette = palettes[s.slot % palettes.length];
+    files[name] = encodePng(shipSheet(ship(s.seed, { palette, hull: s.hull })));
+    index.ships.push({ ship: s.slot + 1, name: s.name, file: name, seed: s.seed, hull: s.hull, palette });
   }
   for (const [kind, seed] of Object.entries(SHEET_SEEDS)) {
-    if (!SHEETS[kind]) throw new Error(`no sheet ${kind}`);
-    files[`${kind}.png`] = encodePng(fresh(kind, seed));
-    index.sheets[kind] = { file: `${kind}.png`, seed };
+    files[`${kind}.png`] = encodePng(baseSheet(kind, seed));
+    index.sheets[kind] = { file: `${kind}.png`, seed, ...(MAPART[kind] ? { from: "a drawing made in tools/make-base-set.mjs" } : {}) };
   }
+  index.left_out = LEFT_OUT;
   files["index.json"] = JSON.stringify(index, null, 1) + "\n";
   return files;
 }

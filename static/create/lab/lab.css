@@ -36,7 +36,7 @@
 
 .lab .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .lab .row label { color: var(--muted); font-size: 14px; }
-.create-page .lab button:not(.button):not(.lab-mode) { height: 36px; padding: 0 12px; font-size: 13px; }
+.create-page .lab button:not(.button):not(.lab-mode):not(.lab-type) { height: 36px; padding: 0 12px; font-size: 13px; }
 .create-page .lab select { height: 36px; font-size: 13px; }
 .mono { font-family: var(--mono); }
 
@@ -86,3 +86,23 @@ canvas.pixel { image-rendering: pixelated; background: #000; border: 1px solid v
 .lab-rows canvas { width: 48px; height: 48px; margin: 0 auto; border: 0; }
 .lab-rows .name { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
 .lab input[type="file"] { font-size: 13px; color: var(--muted); max-width: 100%; }
+
+/* Graphics: the groups, the ways to make a sheet, every type of it and one bigger. */
+.lab-groups { gap: 4px; }
+.create-page .lab .lab-group[aria-pressed="true"] { background: var(--signal-dim); border-color: rgba(70, 224, 238, .35); color: var(--ink); }
+.create-page .lab #gfx-hows button[aria-pressed="true"]:not(.button) { border-color: var(--signal); }
+.lab-types { display: inline-grid; gap: 6px; align-items: center; justify-items: center; margin-top: 8px; }
+.lab-types .col { color: var(--faint); font-size: 12px; text-align: center; }
+.lab-types .rowname { color: var(--muted); font-size: 13px; padding-right: 6px; justify-self: start; }
+/* The tiles are pictures to click, not raised buttons: undo the creator's button look, as for the modes. */
+.create-page .lab .lab-type:not(.link):not(.api-item) { display: block; width: auto; min-width: 0; height: auto; padding: 0; line-height: 0; border: 1px solid var(--line-2); border-radius: var(--r); background: #000; box-shadow: none; translate: none; cursor: zoom-in; }
+.create-page .lab .lab-type:not(.link):not(.api-item):hover, .create-page .lab .lab-type:not(.link):not(.api-item):focus-visible { background: #000; border-color: var(--signal); }
+.lab-type canvas { border: 0; }
+.lab-types canvas { width: 56px; height: 56px; }
+.lab-types.big canvas { width: 96px; height: 96px; }
+.lab-rows .lab-type { margin: 0 auto; }
+.lab-rows .lab-type canvas { width: 72px; height: 72px; }
+#gfx-fly { aspect-ratio: 3 / 1; }
+.lab-detail { background: var(--surface); color: var(--ink); border: 1px solid var(--line-2); border-radius: var(--r-l); padding: 18px; }
+.lab-detail::backdrop { background: rgba(0, 0, 0, .6); }
+.lab-detail canvas { width: 320px; height: 320px; }
