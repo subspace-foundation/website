@@ -586,3 +586,12 @@ export function fresh(kind, seed, template = null) {
   });
   return out;
 }
+
+/**
+ * The drawing parts the other Ship Lab modules build on (looks.js, turn.js), so a sheet made from a
+ * picture is drawn row by row exactly as fresh() draws one. Not for pages.
+ */
+export const parts = {
+  rng, checkSeed, blank, copy, over, rotate, scaled, shade, tint, mirror, reduce, role, animate, tilt,
+  rowColours, plainColours, asTemplate, hsv, rgbToHsv, ring, bolt, mod1, STYLES, SUPER, TAU,
+};
