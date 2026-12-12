@@ -248,7 +248,8 @@ async function openClassic(c) {
       if (!b.ok || !j.ok) throw new Error("missing");
       const bmp = new Uint8Array(await b.arrayBuffer()), layout = await j.json();
       const img = Bmp.read(bmp);
-      if (img.width !== SHEET_W || img.height !== SHEET_H || !Array.isArray(layout.sets) || layout.sets.length !== SETS) throw new Error("shape");
+      if (img.width !== SHEET_W || img.height !== SHEET_H || !Array.isArray(layout.sets)) throw new Error("shape");
+      if (layout.sets.length !== SETS) { say(`${c.name} has ${layout.sets.length} wall styles; the Tileset tool takes sheets of ${SETS}. This site's Classic community tilesets are from before sheets held ${SETS}, so this one can't be shown here. The map editor still shows it.`, false); return; }
       const from = new Map(((layout.classic && layout.classic.tiles) || []).map((x) => [x.tile, x]));
       sheet = { id: c.id, name: c.name, bmp, layout, from, sources: c.sources, credit: c.credit || layout.credit || "" };
       classicCache.set(c.id, sheet);

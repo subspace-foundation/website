@@ -299,19 +299,21 @@ export function sheetLayout(sheet, tiles, sources = {}, insides = null) {
 /**
  * The legacy table for a collection built from four styles a sheet (website#359), read from that
  * collection's folder (its index.json, and each sheet's .bmp and .json): for each old sheet its art's
- * fingerprint and, for each of its four styles, the new sheet and set that style is now (found by the
- * style's id). A style that is in no new sheet stops the build: nothing may be lost.
+ * fingerprint and, for each of its four styles, the new sheet and set that style is now. A style is
+ * found by its source sheet and the place of its box there (website#366: ids repeat across sheets, an
+ * "orange" on two). A style that is in no new sheet stops the build: nothing may be lost.
  */
 export function legacyTable(oldDir, spec) {
   const index = JSON.parse(readFileSync(join(oldDir, "index.json"), "utf-8")), out = [];
-  const where = new Map();
-  for (const s of spec.sheets) s.styles.forEach((st, i) => where.set(st.id, { sheet: s.id, set: i, name: st.name }));
+  const key = (source, box) => `${source}@${box}`, where = new Map();
+  // the first sheet that lists a style is its home
+  for (const s of spec.sheets) s.styles.forEach((st, i) => { const k = key(st.source, st.box); if (!where.has(k)) where.set(k, { sheet: s.id, set: i, name: st.name }); });
   for (const old of index.sheets || []) {
-    const lay = JSON.parse(readFileSync(join(oldDir, `${old.id}.json`), "utf-8"));
-    if (!Array.isArray(lay.sets) || lay.sets.length !== 4) throw new Error(`old sheet ${old.id}: ${lay.sets ? lay.sets.length : 0} sets, not 4`);
-    const sets = lay.sets.map((set) => {
-      const w = where.get(set.id);
-      if (!w) throw new Error(`old sheet ${old.id}: style ${set.id} is in no new sheet`);
+    const lay = JSON.parse(readFileSync(join(oldDir, `${old.id}.json`), "utf-8")), styles = (lay.classic && lay.classic.styles) || [];
+    if (!Array.isArray(lay.sets) || lay.sets.length !== 4 || styles.length !== 4) throw new Error(`old sheet ${old.id}: ${lay.sets ? lay.sets.length : 0} sets, not 4`);
+    const sets = styles.map((st) => {
+      const w = where.get(key(st.source, st.box));
+      if (!w) throw new Error(`old sheet ${old.id}: style ${st.set} (${st.source}, box ${st.box}) is in no new sheet`);
       return w;
     });
     out.push({ hash: artHash(new Uint8Array(readFileSync(join(oldDir, `${old.id}.bmp`)))), name: `${old.name} (four sets)`, sets });

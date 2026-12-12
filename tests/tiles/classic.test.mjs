@@ -145,19 +145,21 @@ test("classic: a missing, changed or ambiguous source sheet stops the build; so 
   } finally { f.done(); }
 });
 
-test("classic: the style list names each source by file name only, with its SHA-256, and has the six first sheets", () => {
+test("classic: the style list names each source by file name only, with its SHA-256, and has the eight sheets of three styles, each style on one sheet and every limit 0 (website#366)", () => {
   const spec = JSON.parse(readFileSync(C.STYLES_FILE, "utf-8"));
-  assert.deepEqual(spec.sheets.map((s) => s.id), ["classic-metals-a", "classic-metals-b", "coloured-pyramids", "greys", "plates", "blues-a"]);
+  assert.deepEqual(spec.sheets.map((s) => s.id), ["classic-metals-a", "classic-metals-b", "coloured-pyramids", "greys", "plates", "blues-a", "classic-metals-c", "classic-extras"]);
+  const homes = spec.sheets.flatMap((s) => s.styles.map((st) => `${st.source}@${st.box}`));
+  assert.equal(new Set(homes).size, 24, "24 styles, each on one sheet");
   for (const s of spec.sheets) {
-    assert.equal(s.styles.length, 4);
-    assert.ok(Number.isInteger(s.maxBrokenJoins));
+    assert.equal(s.styles.length, 3);
+    assert.equal(s.maxBrokenJoins, 0);
     assert.notEqual(s.specials, "File0467.bmp", "0467's specials row carries text");
     for (const st of s.styles) {
       assert.match(st.source, /^File\d{4}\.bmp$/);
       assert.ok(spec.sources[st.source], st.source);
       for (const k of ["box", "vbar", "hbar", "single"]) if (st[k] !== null) assert.ok(st[k].every((v) => Number.isInteger(v) && v >= 0 && v < 19));
     }
-    assert.equal(new Set(s.styles.map((st) => st.id)).size, 4);
+    assert.equal(new Set(s.styles.map((st) => st.id)).size, 3);
     assert.equal((spec.sources[s.specials].text || []).filter((x) => x.tiles[1] >= 162).length, 0, `${s.id}: specials with text`);
   }
   for (const [file, src] of Object.entries(spec.sources)) {
@@ -308,25 +310,30 @@ test("classic: the plain inside piece repeats every 16 px and only ever uses the
   assert.equal(colours(C.plainInside([60, 50, 40], null)).size, 1);
 });
 
-test("classic: built with --legacy, the index carries where each style of an old four-style sheet went; a lost style stops the build (website#359)", () => {
+test("classic: built with --legacy, the index carries where each style of an old four-style sheet went, found by source and box; a lost style stops the build (website#359, #366)", () => {
   const f = fixture(), old = join(f.dir, "old");
   try {
-    // the old collection: one sheet of four styles (its art any picture: only its fingerprint is kept)
+    // the old collection: one sheet of four styles (its art any picture: only its fingerprint is kept);
+    // two of its styles share an id, as "orange" does on two real sheets
     mkdirSync(old);
     writeFileSync(join(old, "index.json"), JSON.stringify({ sheets: [{ id: "fixture", name: "Fixture", sets: ["Style 0", "Style 1", "Style 2", "Style 3"] }] }));
     writeFileSync(join(old, "fixture.bmp"), f.bmp);
-    writeFileSync(join(old, "fixture.json"), JSON.stringify({ sets: ["s0", "s1", "s2", "s3"].map((id) => ({ id })) }));
-    // the new collection: the first three styles on one sheet, the fourth on a second
-    const style = (i, id = `s${i}`) => ({ id, name: `Style ${i}`, source: "Fixture0001.bmp", box: [3 + 4 * i, 0] });
-    const spec = { sources: f.spec.sources, sheets: [f.spec.sheets[0], { id: "fixture-2", name: "Fixture 2", specials: "Fixture0001.bmp", styles: [style(3), style(0, "t0"), style(1, "t1")] }] };
-    const { files } = C.buildCollection(f.dir, spec, { legacyDir: old });
-    const idx = JSON.parse(files["index.json"]);
-    assert.deepEqual(idx.legacy, [{ hash: artHash(f.bmp), name: "Fixture (four sets)", sets: [
+    const box = (i) => [3 + 4 * i, 0], ids = ["s0", "same", "s2", "same"];
+    writeFileSync(join(old, "fixture.json"), JSON.stringify({ sets: ids.map((id, i) => ({ id: `${id}-${i}` })),
+      classic: { styles: ids.map((id, i) => ({ set: id, source: "Fixture0001.bmp", box: box(i) })) } }));
+    // the new collection: styles 0-2 on one sheet, style 3 on a second (filled out with two styles the
+    // first sheet already lists); ids as the new style list gives them, style 1 and style 3 both "same"
+    const style = (i, id) => ({ id, name: `Style ${i}`, source: "Fixture0001.bmp", box: box(i) });
+    const first = { ...f.spec.sheets[0], styles: [style(0, "s0"), style(1, "same"), style(2, "s2")] };
+    const second = { id: "fixture-2", name: "Fixture 2", specials: "Fixture0001.bmp", styles: [style(3, "same"), style(2, "x2"), style(0, "x0")] };
+    const spec = { sources: f.spec.sources, sheets: [first, second] };
+    const legacyIdx = JSON.parse(C.buildCollection(f.dir, spec, { legacyDir: old }).files["index.json"]);
+    assert.deepEqual(legacyIdx.legacy, [{ hash: artHash(f.bmp), name: "Fixture (four sets)", sets: [
       { sheet: "fixture", set: 0, name: "Style 0" }, { sheet: "fixture", set: 1, name: "Style 1" },
-      { sheet: "fixture", set: 2, name: "Style 2" }, { sheet: "fixture-2", set: 0, name: "Style 3" }] }]);
-    assert.equal(readLegacy(idx).length, 1, "the map editor reads it");
+      { sheet: "fixture", set: 2, name: "Style 2" }, { sheet: "fixture-2", set: 0, name: "Style 3" }] }], "style 1 and style 3 share an id; each is found where its box went");
+    assert.equal(readLegacy(legacyIdx).length, 1, "the map editor reads it");
     assert.equal(JSON.parse(C.buildCollection(f.dir, spec).files["index.json"]).legacy, undefined, "none without --legacy");
     // style 3 in no new sheet: the build stops
-    assert.throws(() => C.buildCollection(f.dir, { ...spec, sheets: [spec.sheets[0]] }, { legacyDir: old }), /style s3 is in no new sheet/);
+    assert.throws(() => C.buildCollection(f.dir, { ...spec, sheets: [first] }, { legacyDir: old }), /style same \(Fixture0001.bmp, box 15,0\) is in no new sheet/);
   } finally { f.done(); }
 });

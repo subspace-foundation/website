@@ -230,6 +230,8 @@ async function moveLegacy(opened) {
     for (const a of new Set(e.sets.map((x) => x.sheet))) { const t = await loadSheet(a); if (!t) throw new Error(a); targets[a] = t; }
   } catch { say(`${opened} It was saved with the old four-set ${e.name.replace(/ \(four sets\)$/, "")} tiles, and the tiles that replaced them couldn't be loaded: it keeps its own.`, false); return; }
   const plan = legacyPlan(grid, e, old, targets), t = targets[plan.sheet];
+  // no wall in any old set: nothing to move; the map keeps its own tileset, unchanged (website#366)
+  if (!plan.used.length) return;
   const before = { prefix, mapTileset, choice, ownSets };
   const step = legacyRetile(grid, plan, t.sets);
   prefix = prefixFor(prefix, "foundry", t.bmp); mapTileset = Lvl.decodeBmp(t.bmp);
