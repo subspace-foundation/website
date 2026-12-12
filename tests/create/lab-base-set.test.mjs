@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
-import { BASE_DIR, SHEET_SEEDS, baseSetFiles, deflate, encodePng } from "../../tools/make-base-set.mjs";
-import { SHEETS } from "../../static/create/lab/graphics.js";
+import { BASE_DIR, SHEET_SEEDS, LEFT_OUT, baseSetFiles, deflate, encodePng } from "../../tools/make-base-set.mjs";
+import { KINDS, gridOf, howsOf } from "../../static/create/lab/modes.js";
+import { PALETTES } from "../../static/create/lab/procgen.js";
 
 const files = baseSetFiles();
 
@@ -34,7 +35,7 @@ test("the committed base set is exactly what the tool writes", () => {
   }
 });
 
-test("eight ships and every sheet the lab draws, at the game's sizes", () => {
+test("eight ships and every sheet the lab can draw, at the game's sizes", () => {
   const index = JSON.parse(files["index.json"]);
   assert.equal(index.licence, "CC0-1.0");
   assert.deepEqual(index.ships.map((s) => s.file), Array.from({ length: 8 }, (_, i) => `ship${i + 1}.png`));
@@ -42,10 +43,16 @@ test("eight ships and every sheet the lab draws, at the game's sizes", () => {
     const p = decode(files[`ship${i}.png`]);
     assert.deepEqual([p.width, p.height], [360, 144]);
   }
-  assert.deepEqual(Object.keys(SHEET_SEEDS).sort(), Object.keys(SHEETS).sort(), "every graphics.js sheet");
-  for (const kind of Object.keys(SHEETS)) {
-    const p = decode(files[`${kind}.png`]);
-    assert.deepEqual([p.width, p.height], [SHEETS[kind].width, SHEETS[kind].height], kind);
+  // Each ship in a palette of its own, round the procgen palettes.
+  assert.deepEqual(index.ships.map((s) => s.palette), Array.from({ length: 8 }, (_, i) => Object.keys(PALETTES)[i % Object.keys(PALETTES).length]));
+  // Every graphic the lab makes is in the set; those that only recolour a loaded sheet have nothing to draw from.
+  assert.deepEqual([...Object.keys(SHEET_SEEDS), ...LEFT_OUT].sort(), Object.keys(KINDS).sort(), "every graphic, in or left out");
+  for (const kind of LEFT_OUT) assert.deepEqual(howsOf(kind).filter((h) => h !== "recolor" && h !== "prompt"), [], `${kind} only recolours`);
+  assert.deepEqual(index.left_out, LEFT_OUT);
+  for (const kind of Object.keys(SHEET_SEEDS)) {
+    const p = decode(files[`${kind}.png`]), g = gridOf(kind);
+    assert.deepEqual([p.width, p.height], [g.width, g.height], kind);
+    assert.equal(index.sheets[kind].file, `${kind}.png`);
     let drawn = 0;
     for (let i = 3; i < p.data.length; i += 4) if (p.data[i]) drawn++;
     assert.ok(drawn > 0, `${kind} draws something`);

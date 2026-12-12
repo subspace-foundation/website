@@ -1,13 +1,17 @@
 // The Ship Lab page (/create/lab/): a random ship or a set of eight (procgen.js), its sheet, a
-// turning and rolling preview and a small flight preview, then a ship pack to download (the pack
-// creator's own buildPack) or the sheet kept in the account's Armory. Its weapon graphics mode
-// (graphics.js) makes a new or recoloured weapon or item sheet at its stock size, for a PNG download
-// or the Armory.
+// turning and rolling preview and Watch it fly (fly.js), then a ship pack to download (the pack
+// creator's own buildPack) or the sheet kept in the account's Armory. Its Graphics mode makes any of
+// the game's other sheets at its stock size (modes.js: drawn new, recoloured, made from a picture,
+// turned and kept to a palette), shows every type and plays it, for a PNG download or the Armory.
+// The modes down the side are modes.js's MODES.
 //
 // The functions down to the DOM section are pure, for node tests; the page starts only in a browser.
 
 import { ship, shipSet, sheet as sheetOf, newSeed, PALETTES, HULLS, SHIP_NAMES, CELL, COLS, FRAMES } from "./procgen.js";
-import { SHEETS, LABELS, templateProblem, recolor, fresh } from "./graphics.js";
+import { KINDS, GROUPS, MODES, PALETTES as SHEET_PALETTES, LOOKS, TYPES, howsOf, howLabel, kindsIn, gridOf, strips,
+  sheetProblem, make, finish, flies, turnsOf, rowLabel, lower } from "./modes.js";
+import { look } from "./looks.js";
+import { startFly, shots, FLY_KEYS } from "./fly.js";
 import { rebasedFrom } from "../ships.js";
 import { buildPack } from "../core.js";
 import { armory } from "../../armory-api.js";
@@ -90,21 +94,6 @@ export function rollFrame(frame, degrees) {
   return { width, height, data: out };
 }
 
-/** The frame a ship heading `degrees` clockwise from up is drawn with. */
-export function frameForHeading(degrees) {
-  return ((Math.round(degrees / 9) % FRAMES) + FRAMES) % FRAMES;
-}
-
-/** One step of the flight preview: turn, thrust and drift (the arena wraps round). */
-export function fly(state, keys, { width, height }) {
-  const heading = (state.heading + (keys.right ? 5 : 0) - (keys.left ? 5 : 0) + 360) % 360;
-  const a = (heading * Math.PI) / 180, push = keys.up ? 0.12 : keys.down ? -0.08 : 0;
-  let vx = (state.vx + Math.sin(a) * push) * 0.99, vy = (state.vy - Math.cos(a) * push) * 0.99;
-  const speed = Math.hypot(vx, vy);
-  if (speed > 4) { vx *= 4 / speed; vy *= 4 / speed; }
-  return { heading, vx, vy, x: (state.x + vx + width) % width, y: (state.y + vy + height) % height };
-}
-
 /** Keeps a sheet in the account's Armory as a graphic for game ship `slot` (0-7). */
 export function keep(client, { png, name, madeBy, slot }) {
   return client.uploadFile("graphic", png, { name, madeBy, sheet: `ship${slot + 1}` });
@@ -112,40 +101,43 @@ export function keep(client, { png, name, madeBy, slot }) {
 
 export const today = (now = new Date()) => now.toISOString().slice(0, 10);
 
-// ---------------------------------------------------------------- weapon graphics
+// ---------------------------------------------------------------- graphics
 
-/** The weapon and item sheets the mode makes, in the picker's order. */
-export const GRAPHIC_KINDS = Object.keys(SHEETS);
+/** Every sheet the Graphics mode makes, in the picker's order (modes.js KINDS). */
+export const GRAPHIC_KINDS = Object.keys(KINDS);
 
 /**
- * A weapon or item sheet: { picture } at the stock size, or { problem } in words. `how` is "new"
- * (graphics.js fresh, keeping each row's colour from a loaded template) or "recolor" (needs one).
+ * A sheet: { picture } at the stock size, or { problem } in words. `how` is one of howsOf(kind);
+ * "new" keeps each row's colour from a loaded `template`, "recolor" needs one, "picture" needs a
+ * drawing (`picture`) and takes a `look`.
  */
-export function makeGraphic({ kind, seed, how = "new", template = null }) {
-  if (!SHEETS[kind]) return { problem: `There is no graphic called ${kind}.` };
-  if (template) {
-    const problem = templateProblem(kind, template);
-    if (problem) return { problem };
-  }
-  if (how === "recolor") {
-    if (!template) return { problem: `Load your ${LABELS[kind].toLowerCase()} sheet to recolour it.` };
-    return { picture: recolor(template, seed) };
-  }
-  return { picture: fresh(kind, seed, template) };
+export function makeGraphic({ kind, seed, how = howsOf(kind)[0], template = null, picture = null, look: lk } = {}) {
+  return make(kind, how, { seed, template, picture, ...(lk ? { look: lk } : {}) });
 }
 
-/** What a weapon graphic's credit says about where it came from. */
-export function graphicCredit({ kind, seed, how, fromSheet, date }) {
-  if (how === "recolor") return `${LABELS[kind]} recoloured with the Ship Lab (seed ${seed}) from a sheet the maker loaded, on ${date}.`;
+const HOW_WORDS = {
+  new: "drawn with the Ship Lab's procedural generator",
+  picture: "made with the Ship Lab from a picture the maker loaded",
+};
+
+/** What a graphic's credit says about where it came from, and how it was finished. */
+export function graphicCredit({ kind, seed, how, fromSheet, date, palette = "none", turn = "" }) {
+  const label = KINDS[kind]?.label ?? kind;
+  const after = [turn && `turned ${turn}`, palette !== "none" && `kept to the ${palette} palette`].filter(Boolean);
+  const finished = after.length ? `, ${after.join(" and ")},` : "";
+  if (how === "recolor") {
+    const from = fromSheet ? "a sheet the maker loaded" : "the Ship Lab's base set (CC0)";
+    return `${label} recoloured with the Ship Lab (seed ${seed}) from ${from}${finished || ","} on ${date}.`;
+  }
   const from = fromSheet ? ", row colours from a sheet the maker loaded" : "";
-  return `${LABELS[kind]} drawn with the Ship Lab's procedural generator (seed ${seed}${from}) on ${date}.`;
+  return `${label} ${HOW_WORDS[how] ?? HOW_WORDS.new} (seed ${seed}${from})${finished} on ${date}.`;
 }
 
 /** The download's name: the stock sheet's name, as a PNG. */
 export const graphicFile = (kind) => `${kind}.png`;
 
 /**
- * Where a weapon graphic goes. The pack format carries ship sheets only ([[ship_sheet]]), so a stock
+ * Where a graphic goes. The pack format carries ship sheets only ([[ship_sheet]]), so a stock
  * graphic cannot travel in a pack yet: the download is the PNG on its own.
  */
 export function graphicWhere(kind) {
@@ -156,26 +148,29 @@ export function graphicWhere(kind) {
   ].join("\n");
 }
 
-/** Frame `col` of row `r` of a sheet whose frames are `cell` pixels square. */
-export function cellOf(picture, cell, col, r) {
-  const f = { width: cell, height: cell, data: new Uint8ClampedArray(cell * cell * 4) };
-  for (let y = 0; y < cell; y++) {
-    const at = ((r * cell + y) * picture.width + col * cell) * 4;
-    f.data.set(picture.data.subarray(at, at + cell * 4), y * cell * 4);
+/** Frame `f` (counted along the rows, `cols` to a row) of a sheet whose frames are w×h. */
+export function frameAt(picture, f, w, h, cols) {
+  const out = { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+  const x0 = (f % cols) * w, y0 = Math.floor(f / cols) * h;
+  for (let y = 0; y < h; y++) {
+    const at = ((y0 + y) * picture.width + x0) * 4;
+    out.data.set(picture.data.subarray(at, at + w * 4), y * w * 4);
   }
-  return f;
+  return out;
 }
 
-const ROLE_NAMES = { regular: "Regular", emp: "EMP", bounce: "Bounce", thor: "Thor", burst: "Burst", armed: "Armed",
-  item: "Item", ball: "Ball", phased: "Phased", trail: "Trail", enemy: "Enemy", own: "Own" };
+/** Frame `col` of row `r` of a sheet whose frames are `cell` pixels square. */
+export const cellOf = (picture, cell, col, r) => frameAt(picture, r * Math.floor(picture.width / cell) + col, cell, cell, Math.floor(picture.width / cell));
 
-/** A row's caption: what it is and its weapon level ("Bounce L2", "Thor"). */
-export const rowLabel = ({ role, level }) => `${ROLE_NAMES[role] ?? role}${level ? ` L${level}` : ""}`;
+export { rowLabel };
 
-/** Keeps a weapon or item sheet in the account's Armory as a graphic standing in for stock sheet `kind`. */
+/** Keeps a graphic in the account's Armory as a graphic standing in for stock sheet `kind`. */
 export function keepGraphic(client, { png, name, madeBy, kind }) {
   return client.uploadFile("graphic", png, { name, madeBy, sheet: kind });
 }
+
+/** The base set's sheet for `kind` (static/create/lab/base/, listed in its index.json), or null. */
+export const baseSheetUrl = (kind, index) => (index?.sheets?.[kind] ? `/static/create/lab/base/${index.sheets[kind].file}` : null);
 
 // ---------------------------------------------------------------- DOM
 
@@ -203,33 +198,76 @@ function save(bytes, name, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** A picture ({ width, height, data }) from a loaded file or a fetched image. */
+async function pictureOf(blob) {
+  const bitmap = await createImageBitmap(blob);
+  const c = canvasOf(bitmap.width, bitmap.height), g = c.getContext("2d");
+  g.drawImage(bitmap, 0, 0);
+  return { width: c.width, height: c.height, data: g.getImageData(0, 0, c.width, c.height).data };
+}
+
+/** A canvas showing `picture`, for drawImage (Watch it fly). */
+function canvasFor(picture) {
+  const c = canvasOf(picture.width, picture.height);
+  paint(c, picture);
+  return c;
+}
+
 function start() {
   const $ = (id) => document.getElementById(id);
   const say = (text, bad = false) => { const m = $("msg"); m.textContent = text; m.className = bad ? "msg err" : "msg"; };
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const options = (select, names, any) => {
-    select.replaceChildren(...(any ? ["any", ...names] : names).map((n) => Object.assign(document.createElement("option"), { value: n, textContent: n === "any" ? "Any" : n[0].toUpperCase() + n.slice(1) })));
+    select.replaceChildren(...(any ? ["any", ...names] : names).map((n) => el("option", { value: n, textContent: n === "any" ? "Any" : n[0].toUpperCase() + n.slice(1) })));
   };
+  const still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+  // The modes down the side, from modes.js.
+  $("lab-modes").replaceChildren(el("h2", { className: "kicker", textContent: "Make" }), ...MODES.flatMap((m, i) => {
+    const tag = el("span", { className: `tag ${m.tag === "Free" ? "free" : "soon"}`, textContent: m.tag });
+    const head = m.tag !== "Free" && MODES[i - 1]?.tag === "Free" ? [el("h2", { className: "kicker", textContent: "Coming" })] : [];
+    if (m.href) return [...head, el("a", { className: "lab-mode", href: m.href }, `${m.label} `, tag)];
+    if (m.tag !== "Free") return [...head, el("span", { className: "lab-mode off" }, `${m.label} `, tag)];
+    const b = el("button", { type: "button", className: "lab-mode" }, `${m.label} `, tag);
+    b.dataset.mode = m.id;
+    b.setAttribute("aria-pressed", "false");
+    return [...head, b];
+  }));
+
   options($("palette"), Object.keys(PALETTES), true);
   options($("hull"), Object.keys(HULLS), true);
   options($("set-palette"), Object.keys(PALETTES), false);
-  $("gfx-kind").replaceChildren(...GRAPHIC_KINDS.map((k) => Object.assign(document.createElement("option"), { value: k, textContent: LABELS[k] })));
-  $("gfx-kind").value = "bombs";
-  $("for-ship").replaceChildren(...SHIP_NAMES.map((n, i) => Object.assign(document.createElement("option"), { value: String(i), textContent: n })));
+  $("for-ship").replaceChildren(...SHIP_NAMES.map((n, i) => el("option", { value: String(i), textContent: n })));
 
   const state = {
     mode: "ship",
     one: { seed: newSeed(), front: 0 },
     set: { seed: newSeed(), palette: Object.keys(PALETTES)[0], locked: {}, fronts: Array(8).fill(0), shown: 0 },
     sheets: [], // what is shown: [{ slot, seed, sheet }]
-    gfx: { kind: "bombs", seed: newSeed(), how: "new", template: null, file: "", picture: null },
+    gfx: { group: "Weapons", kind: "bombs", seed: newSeed(), how: "new", template: null, file: "", drawing: null, drawingFile: "",
+      look: "game", palette: "none", turn: "", picture: null, base: null },
   };
   state.set.palette = $("set-palette").value = Object.keys(PALETTES)[state.set.seed % Object.keys(PALETTES).length];
+
+  // The base set: the recolour template where no sheet is loaded, and Watch it fly's bursts.
+  const base = { index: null, pictures: new Map() };
+  const baseReady = fetch("/static/create/lab/base/index.json").then((r) => (r.ok ? r.json() : null)).then((x) => { base.index = x; }).catch(() => {});
+  async function basePicture(kind) {
+    await baseReady;
+    const url = baseSheetUrl(kind, base.index);
+    if (!url) return null;
+    if (!base.pictures.has(kind))
+      base.pictures.set(kind, fetch(url).then((r) => (r.ok ? r.blob() : Promise.reject())).then(pictureOf).catch(() => null));
+    return base.pictures.get(kind);
+  }
+  const booms = {};
+  Promise.all(["explode0", "explode2", "empburst", "exhaust"].map(async (k) => { const p = await basePicture(k); if (p) booms[k] = canvasFor(p); }));
 
   const pick = (v) => (v === "any" ? undefined : v);
   function drawShip() {
     const { seed, front } = state.one;
-    const base = sheetOf(ship(seed, { palette: pick($("palette").value), hull: pick($("hull").value) }));
-    state.sheets = [{ slot: Number($("for-ship").value), seed, sheet: front ? rebaseSheet(base, front) : base }];
+    const sheet = sheetOf(ship(seed, { palette: pick($("palette").value), hull: pick($("hull").value) }));
+    state.sheets = [{ slot: Number($("for-ship").value), seed, sheet: front ? rebaseSheet(sheet, front) : sheet }];
     $("seed").value = String(seed);
     show(0);
   }
@@ -237,28 +275,24 @@ function start() {
     const s = state.set;
     const ships = shipSet(s.seed, { palette: s.palette, locked: s.locked });
     state.sheets = ships.map((x) => {
-      const base = sheetOf(x.picture);
-      return { slot: x.slot, seed: x.seed, sheet: s.fronts[x.slot] ? rebaseSheet(base, s.fronts[x.slot]) : base };
+      const sheet = sheetOf(x.picture);
+      return { slot: x.slot, seed: x.seed, sheet: s.fronts[x.slot] ? rebaseSheet(sheet, s.fronts[x.slot]) : sheet };
     });
-    const grid = $("set-grid");
-    grid.replaceChildren(...state.sheets.map((x) => {
-      const li = document.createElement("li");
-      li.className = (x.slot === s.shown ? "on " : "") + (s.locked[x.slot] !== undefined ? "locked" : "");
+    $("set-grid").replaceChildren(...state.sheets.map((x) => {
       const c = canvasOf(CELL, CELL);
       c.className = "pixel";
       paint(c, frameOf(x.sheet, 0));
       c.title = `Look at the ${SHIP_NAMES[x.slot]}`;
       c.addEventListener("click", () => { s.shown = x.slot; drawSet(); });
-      const name = Object.assign(document.createElement("span"), { className: "name", textContent: SHIP_NAMES[x.slot] });
-      const lock = Object.assign(document.createElement("button"), { type: "button", textContent: s.locked[x.slot] !== undefined ? "Unlock" : "Lock" });
+      const lock = el("button", { type: "button", textContent: s.locked[x.slot] !== undefined ? "Unlock" : "Lock" });
       lock.setAttribute("aria-pressed", String(s.locked[x.slot] !== undefined));
       lock.addEventListener("click", () => {
         if (s.locked[x.slot] !== undefined) delete s.locked[x.slot];
         else s.locked[x.slot] = x.seed;
         drawSet();
       });
-      li.append(c, name, lock);
-      return li;
+      return el("li", { className: (x.slot === s.shown ? "on " : "") + (s.locked[x.slot] !== undefined ? "locked" : "") },
+        c, el("span", { className: "name", textContent: SHIP_NAMES[x.slot] }), lock);
     }));
     show(s.shown);
   }
@@ -272,59 +306,184 @@ function start() {
     const palette = state.mode === "set" ? state.set.palette : pick($("palette").value) ?? "random";
     $("credit").textContent = creditNote({ seeds: state.sheets.map((x) => x.seed), palette, date });
     $("ship-visual").textContent = shipVisual(packIdFor($("pack-name").value), ids());
+    flyShip();
   }
   /** Sheet ids in the pack: the one chosen for a single ship; 1-8 by game ship for a set. */
   const ids = () => (state.mode === "set" ? state.sheets.map((x) => ({ slot: x.slot, id: x.slot + 1 }))
     : [{ slot: Number($("for-ship").value), id: Number($("sheet-id").value) }]);
 
-  // Weapon graphics: one sheet, shown at 2x, with each row animated below it.
-  let rows = []; // [{ canvas, row }] for the animation
-  function drawGraphic() {
-    const g = state.gfx;
-    const r = makeGraphic(g);
-    if (r.problem) say(r.problem, true);
-    g.picture = r.picture ?? null;
-    const sheet = SHEETS[g.kind], c = $("gfx-sheet");
-    $("gfx-for").textContent = `· ${LABELS[g.kind]}, ${sheet.width}×${sheet.height}`;
-    $("gfx-recolor").disabled = !g.template;
-    $("gfx-recolor").title = g.template ? "" : "Load your sheet first";
+  // ---- Watch it fly: the ship, or the graphic's shots, at the game's own size and speed.
+  const flights = { ship: null, gfx: null };
+  function flyShip() {
+    flights.ship?.stop();
+    flights.ship = startFly($("fly"), { kind: "ship", sheet: canvasFor(shown.sheet), booms, zoom: 1 });
+  }
+  $("fly").addEventListener("keydown", (e) => {
+    const k = FLY_KEYS[e.key.toLowerCase()];
+    if (k) { flights.ship?.key(k, true); e.preventDefault(); }
+  });
+  $("fly").addEventListener("keyup", (e) => { const k = FLY_KEYS[e.key.toLowerCase()]; if (k) flights.ship?.key(k, false); });
+  $("fly").addEventListener("blur", () => { for (const k of new Set(Object.values(FLY_KEYS))) flights.ship?.key(k, false); });
+  $("fly").addEventListener("click", () => $("fly").focus());
+
+  let shot = 0;
+  function flyGraphic() {
+    flights.gfx?.stop();
+    flights.gfx = null;
+    const g = state.gfx, on = state.mode === "graphics" && flies(g.kind) && !!g.picture;
+    $("gfx-fly-box").hidden = !on;
+    if (!on) return;
+    const list = shots(g.kind);
+    shot = Math.min(shot, list.length - 1);
+    $("gfx-shots").replaceChildren(...list.map((x, i) => {
+      const b = el("button", { type: "button", textContent: x.label });
+      b.setAttribute("aria-pressed", String(i === shot));
+      b.addEventListener("click", () => { shot = i; flyGraphic(); });
+      return b;
+    }));
+    flights.gfx = startFly($("gfx-fly"), { kind: g.kind, sheet: canvasFor(g.picture), booms, shot, zoom: 2 });
+  }
+
+  // ---- Graphics: one sheet at twice its size, every type of it, and the detail of one.
+  const tiles = []; // [{ canvas, picture, strip, t }] animated together
+  function tile(strip, size, label) {
+    const canvas = canvasOf(size, size);
+    canvas.className = "pixel";
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", label);
+    const t = { canvas, strip, t: 0 };
+    tiles.push(t);
+    drawTile(t);
+    return canvas;
+  }
+  function drawTile(x) {
+    const g = state.gfx, s = x.strip, c = x.canvas, ctx = c.getContext("2d");
+    ctx.clearRect(0, 0, c.width, c.height);
+    if (!g.picture) return;
+    const f = frameAt(g.picture, s.first + (x.t % s.n), s.w, s.h, s.cols);
+    const k = Math.min(c.width / s.w, c.height / s.h), scale = k >= 1 ? Math.max(1, Math.floor(k * 0.9)) : k;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(canvasFor(f), Math.round((c.width - s.w * scale) / 2), Math.round((c.height - s.h * scale) / 2), Math.round(s.w * scale), Math.round(s.h * scale));
+  }
+  function openDetail(strip, label) {
+    $("gfx-detail-title").textContent = `${KINDS[state.gfx.kind].label}: ${label}`;
+    const c = $("gfx-detail-canvas");
+    tiles.splice(0, tiles.length, ...tiles.filter((x) => x.canvas !== c));
+    tiles.push({ canvas: c, strip, t: 0 });
+    drawTile(tiles.at(-1));
+    $("gfx-detail").showModal();
+  }
+  $("gfx-detail-close").addEventListener("click", () => $("gfx-detail").close());
+
+  function drawTypes() {
+    const g = state.gfx, list = strips(g.kind), types = TYPES[g.kind];
+    tiles.length = 0;
+    const byRow = new Map(list.map((s) => [s.row, s]));
+    let body;
+    if (types) {
+      const labelled = types.rows.some(([r]) => r);
+      body = el("div", { className: `lab-types${types.big ? " big" : ""}` });
+      body.setAttribute("role", "table");
+      body.style.gridTemplateColumns = `${labelled ? "auto " : ""}repeat(${types.cols.length}, max-content)`;
+      if (labelled) body.append(el("span"));
+      body.append(...types.cols.map((c) => el("span", { className: "col", textContent: c })));
+      for (const [name, rows] of types.rows) {
+        if (labelled) body.append(el("span", { className: "rowname", textContent: name }));
+        types.cols.forEach((col, i) => {
+          if (i >= rows.length) return body.append(el("span"));
+          const what = name ? `${name} ${/^\d+$/.test(col) ? "level " : ""}${col}` : col;
+          const b = el("button", { type: "button", className: "lab-type", title: `See ${what} bigger` }, tile(byRow.get(rows[i]), types.big ? 96 : 56, what));
+          b.addEventListener("click", () => openDetail(byRow.get(rows[i]), what));
+          body.append(b);
+        });
+      }
+    } else {
+      body = el("ol", { className: "lab-rows" }, ...list.map((s) => {
+        const b = el("button", { type: "button", className: "lab-type", title: `See ${s.label} bigger` }, tile(s, s.n === 1 && s.w > 96 ? 160 : 72, s.label));
+        b.addEventListener("click", () => openDetail(s, s.label));
+        return el("li", {}, b, el("span", { className: "name", textContent: s.label }));
+      }));
+    }
+    $("gfx-types").replaceChildren(body);
+  }
+
+  function hows() {
+    const g = state.gfx, list = howsOf(g.kind);
+    if (!list.includes(g.how)) g.how = list[0];
+    $("gfx-hows").replaceChildren(...list.map((h) => {
+      const b = el("button", { type: "button", textContent: howLabel(h), className: h === g.how ? "button" : "" });
+      b.setAttribute("aria-pressed", String(h === g.how));
+      b.addEventListener("click", () => { Object.assign(g, { how: h, seed: newSeed() }); say(""); drawGraphic(); });
+      return b;
+    }));
+  }
+
+  let drawing = 0; // the latest draw: an older one that finishes late is dropped
+  async function drawGraphic() {
+    const g = state.gfx, spec = KINDS[g.kind], grid = gridOf(g.kind), mine = ++drawing;
+    hows();
+    $("gfx-hint").textContent = spec.hint;
+    $("gfx-for").textContent = `· ${spec.label}, ${grid.width}×${grid.height}`;
+    $("gfx-picture-box").hidden = g.how !== "picture";
+    $("gfx-prompt-note").hidden = g.how !== "prompt";
+    const turns = turnsOf(g.kind);
+    $("gfx-turn-field").hidden = !turns.length;
+    $("gfx-turn").replaceChildren(el("option", { value: "", textContent: "As made" }), ...turns.map((t) => el("option", { value: t, textContent: t[0].toUpperCase() + t.slice(1) })));
+    if (!turns.includes(g.turn)) g.turn = "";
+    $("gfx-turn").value = g.turn;
+    $("gfx-palette").value = g.palette;
+    $("gfx-look").value = g.look;
+
+    let template = g.template;
+    if (!template && g.how === "recolor") template = await basePicture(g.kind);
+    if (mine !== drawing) return;
+    const made = g.how === "prompt" ? { problem: null } : makeGraphic({ kind: g.kind, seed: g.seed, how: g.how, template, picture: g.drawing, look: look(g.look) });
+    const done = made.picture ? finish(g.kind, made.picture, { turn: g.turn, palette: g.palette, template }) : made;
+    if (done.problem) say(done.problem, true);
+    g.picture = done.picture ?? null;
+    const c = $("gfx-sheet");
     if (g.picture) paint(c, g.picture);
-    else { c.width = sheet.width; c.height = sheet.height; c.getContext("2d").clearRect(0, 0, c.width, c.height); }
-    c.style.width = `${sheet.width * 2}px`;
-    rows = sheet.rows.map((spec, i) => {
-      const li = document.createElement("li"), canvas = canvasOf(sheet.cell, sheet.cell);
-      canvas.className = "pixel";
-      li.append(canvas, Object.assign(document.createElement("span"), { className: "name", textContent: rowLabel(spec) }));
-      return { li, canvas, row: i };
-    });
-    $("gfx-rows").replaceChildren(...rows.map((x) => x.li));
-    $("credit").textContent = graphicCredit({ kind: g.kind, seed: g.seed, how: g.how, fromSheet: !!g.template, date: today() });
+    else { c.width = grid.width; c.height = grid.height; c.getContext("2d").clearRect(0, 0, c.width, c.height); }
+    c.style.width = `${Math.min(grid.width * 2, 720)}px`;
+    drawTypes();
+    $("credit").textContent = g.picture ? graphicCredit({ kind: g.kind, seed: g.seed, how: g.how, fromSheet: !!g.template, date: today(), palette: g.palette, turn: g.turn }) : "";
     $("gfx-where").textContent = graphicWhere(g.kind);
+    flyGraphic();
   }
-  async function pictureFrom(file) {
-    const bitmap = await createImageBitmap(file);
-    const c = canvasOf(bitmap.width, bitmap.height), g = c.getContext("2d");
-    g.drawImage(bitmap, 0, 0);
-    return { width: c.width, height: c.height, data: g.getImageData(0, 0, c.width, c.height).data };
+
+  function kinds() {
+    const g = state.gfx;
+    for (const b of $("gfx-groups").children) b.setAttribute("aria-pressed", String(b.dataset.group === g.group));
+    $("gfx-kind").replaceChildren(...kindsIn(g.group).map((k) => el("option", { value: k, textContent: KINDS[k].label })));
+    if (KINDS[g.kind].group !== g.group) g.kind = kindsIn(g.group)[0];
+    $("gfx-kind").value = g.kind;
   }
+  $("gfx-groups").replaceChildren(...GROUPS.map((name) => {
+    const b = el("button", { type: "button", className: "lab-group", textContent: name });
+    b.dataset.group = name;
+    b.addEventListener("click", () => { state.gfx.group = name; kinds(); changeKind(); });
+    return b;
+  }));
+  $("gfx-palette").replaceChildren(...SHEET_PALETTES.map((n) => el("option", { value: n, textContent: n === "none" ? "As made" : n === "default" ? "The game's" : n[0].toUpperCase() + n.slice(1) })));
+  $("gfx-look").replaceChildren(...LOOKS.map((n) => el("option", { value: n, textContent: n[0].toUpperCase() + n.slice(1) })));
 
   function setMode(mode) {
     state.mode = mode;
     for (const b of document.querySelectorAll(".lab-mode[data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
-    const weapons = mode === "weapons";
+    const gfx = mode === "graphics";
     $("ship-tools").hidden = mode !== "ship";
     $("set-tools").hidden = mode !== "set";
-    $("weapon-tools").hidden = !weapons;
-    $("ship-view").hidden = $("pack-fields").hidden = $("ship-visual-box").hidden = weapons;
-    $("gfx-where-box").hidden = !weapons;
+    $("gfx-tools").hidden = !gfx;
+    $("ship-view").hidden = $("pack-fields").hidden = $("ship-visual-box").hidden = gfx;
+    $("gfx-where-box").hidden = !gfx;
     $("for-ship-field").hidden = $("sheet-id-field").hidden = mode !== "ship";
-    $("keep-name-field").hidden = false;
     $("keep").textContent = mode === "set" ? "Keep all eight in my Armory" : "Keep in my Armory";
-    $("download-png").textContent = weapons ? "Download PNG" : "Sheet PNG";
-    $("download-png").className = weapons ? "button" : "";
-    $("credit-head").textContent = weapons ? "Credit" : "In the pack's description";
+    $("download-png").textContent = gfx ? "Download PNG" : "Sheet PNG";
+    $("download-png").className = gfx ? "button" : "";
+    $("credit-head").textContent = gfx ? "Credit" : "In the pack's description";
     say("");
-    if (weapons) drawGraphic(); else if (mode === "set") drawSet(); else drawShip();
+    if (gfx) { flights.ship?.stop(); kinds(); drawGraphic(); }
+    else { flights.gfx?.stop(); $("gfx-fly-box").hidden = true; if (mode === "set") drawSet(); else drawShip(); }
   }
   for (const b of document.querySelectorAll(".lab-mode[data-mode]")) b.addEventListener("click", () => setMode(b.dataset.mode));
 
@@ -342,39 +501,46 @@ function start() {
   $("pack-name").addEventListener("input", () => show(shown.slot));
   $("reroll").addEventListener("click", () => { state.set.seed = newSeed(); for (let i = 0; i < 8; i++) if (state.set.locked[i] === undefined) state.set.fronts[i] = 0; drawSet(); });
   $("set-palette").addEventListener("change", () => { state.set.palette = $("set-palette").value; drawSet(); });
+
   function forgetSheet() {
-    Object.assign(state.gfx, { template: null, file: "", how: "new" });
+    Object.assign(state.gfx, { template: null, file: "" });
     $("gfx-file").value = "";
     $("gfx-clear").hidden = true;
-    $("gfx-loaded").textContent = "Optional: a BMP or PNG of the stock size.";
+    $("gfx-loaded").textContent = "Optional: your own sheet at the stock size. Without one, Recolor starts from the Ship Lab's base set.";
   }
-  $("gfx-kind").addEventListener("change", () => {
+  function changeKind() {
     const g = state.gfx, was = g.file;
     g.kind = $("gfx-kind").value;
-    g.how = "new";
     // A loaded sheet fits one size: keep it only where it fits.
-    const misfit = g.template && templateProblem(g.kind, g.template);
+    const misfit = g.template && sheetProblem(g.kind, g.template);
     if (misfit) forgetSheet();
-    say(misfit ? `${was} doesn't fit: ${misfit} Load a ${LABELS[g.kind].toLowerCase()} sheet to use one.` : "");
+    say(misfit ? `${was} doesn't fit: ${misfit}` : "");
     drawGraphic();
-  });
-  $("gfx-new").addEventListener("click", () => { Object.assign(state.gfx, { seed: newSeed(), how: "new" }); say(""); drawGraphic(); });
-  $("gfx-recolor").addEventListener("click", () => { Object.assign(state.gfx, { seed: newSeed(), how: "recolor" }); say(""); drawGraphic(); });
+  }
+  $("gfx-kind").addEventListener("change", changeKind);
+  $("gfx-again").addEventListener("click", () => { state.gfx.seed = newSeed(); say(""); drawGraphic(); });
+  $("gfx-palette").addEventListener("change", () => { state.gfx.palette = $("gfx-palette").value; drawGraphic(); });
+  $("gfx-turn").addEventListener("change", () => { state.gfx.turn = $("gfx-turn").value; drawGraphic(); });
+  $("gfx-look").addEventListener("change", () => { state.gfx.look = $("gfx-look").value; drawGraphic(); });
   $("gfx-file").addEventListener("change", async () => {
     const file = $("gfx-file").files?.[0];
     if (!file) return;
     let pic;
-    try { pic = await pictureFrom(file); } catch { return say(`${file.name} isn't a picture this browser can read: load a PNG or BMP.`, true); }
-    const g = state.gfx, problem = templateProblem(g.kind, pic);
+    try { pic = await pictureOf(file); } catch { return say(`${file.name} isn't a picture this browser can read: load a PNG or BMP.`, true); }
+    const g = state.gfx, problem = sheetProblem(g.kind, pic);
     if (problem) { $("gfx-file").value = ""; return say(problem, true); }
-    Object.assign(g, { template: pic, file: file.name, how: "new", seed: newSeed() });
-    $("gfx-loaded").textContent = `Using ${file.name}. New look keeps each row's colour from it; Recolor turns all of its colours to a new hue.`;
+    Object.assign(g, { template: pic, file: file.name, seed: newSeed() });
+    $("gfx-loaded").textContent = `Using ${file.name}: Recolor turns its colours to a new hue, and a new look keeps each row's colour from it.`;
     $("gfx-clear").hidden = false;
     say("");
     drawGraphic();
   });
-  $("gfx-clear").addEventListener("click", () => {
-    forgetSheet();
+  $("gfx-clear").addEventListener("click", () => { forgetSheet(); say(""); drawGraphic(); });
+  $("gfx-picture").addEventListener("change", async () => {
+    const file = $("gfx-picture").files?.[0];
+    if (!file) return;
+    try { state.gfx.drawing = await pictureOf(file); } catch { return say(`${file.name} isn't a picture this browser can read: load a PNG or BMP.`, true); }
+    state.gfx.drawingFile = file.name;
     say("");
     drawGraphic();
   });
@@ -393,38 +559,17 @@ function start() {
     say(`Frame ${n} is now frame 0, pointing up.`);
   });
 
-  // Previews: the turning ship, the roll, and the ship flying over a starfield.
-  const spin = $("spin").getContext("2d"), roll = $("roll"), view = $("fly"), g = view.getContext("2d");
-  const keys = {}, KEYS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
-  view.addEventListener("keydown", (e) => { if (KEYS[e.key]) { keys[KEYS[e.key]] = true; e.preventDefault(); } });
-  view.addEventListener("keyup", (e) => { if (KEYS[e.key]) keys[KEYS[e.key]] = false; });
-  view.addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
-  view.addEventListener("click", () => view.focus());
-  const stars = Array.from({ length: 140 }, (_, i) => ({ x: (i * 7919) % 480, y: (i * 104729) % 270, depth: 0.2 + ((i * 31) % 80) / 100 }));
-  let craft = { heading: 0, vx: 0, vy: 0, x: 240, y: 135 }, tick = 0;
-  const frameCanvas = canvasOf(CELL, CELL);
+  // Previews: the turning ship and the roll; the graphic's types, playing together.
+  const spin = $("spin").getContext("2d"), roll = $("roll");
+  let tick = 0;
   function frameLoop() {
     tick++;
-    if (state.mode === "weapons") {
-      const g = state.gfx, sheet = SHEETS[g.kind];
-      if (g.picture && tick % 6 === 0) {
-        const col = (tick / 6) % sheet.frames;
-        for (const x of rows) paint(x.canvas, cellOf(g.picture, sheet.cell, col, x.row));
-      }
+    if (state.mode === "graphics") {
+      if (!still && tick % 5 === 0) for (const x of tiles) { x.t++; drawTile(x); }
     } else if (shown) {
       const f = frameOf(shown.sheet, Math.floor(tick / 4) % FRAMES);
       spin.putImageData(new ImageData(f.data, CELL, CELL), 0, 0);
       paint(roll, rollFrame(frameOf(shown.sheet, 0), Math.sin(tick / 40) * 75));
-      craft = fly(craft, keys, view);
-      g.fillStyle = "#000";
-      g.fillRect(0, 0, view.width, view.height);
-      for (const s of stars) {
-        g.fillStyle = `rgba(205, 214, 255, ${0.25 + s.depth * 0.6})`;
-        g.fillRect(Math.floor((((s.x - craft.x * s.depth) % 480) + 480) % 480), Math.floor((((s.y - craft.y * s.depth) % 270) + 270) % 270), 1, 1);
-      }
-      paint(frameCanvas, frameOf(shown.sheet, frameForHeading(craft.heading)));
-      g.imageSmoothingEnabled = false;
-      g.drawImage(frameCanvas, Math.round(view.width / 2 - CELL / 2), Math.round(view.height / 2 - CELL / 2));
     }
     requestAnimationFrame(frameLoop);
   }
@@ -442,9 +587,9 @@ function start() {
     say(`Downloaded ${r.name}. Put it on your zone and add the [ShipVisual] lines to the arena's arena.conf.`);
   });
   $("download-png").addEventListener("click", async () => {
-    if (state.mode === "weapons") {
+    if (state.mode === "graphics") {
       const g = state.gfx;
-      if (!g.picture) return say(`Make a ${LABELS[g.kind].toLowerCase()} sheet first.`, true);
+      if (!g.picture) return say(`Make a ${lower(KINDS[g.kind].label)} sheet first.`, true);
       save(await pngBytes(g.picture), graphicFile(g.kind), "image/png");
       return say(`Downloaded ${graphicFile(g.kind)}. ${graphicWhere(g.kind).split("\n")[1]}`);
     }
@@ -456,16 +601,16 @@ function start() {
   api("/api/me").then((r) => {
     const names = r.ok && Array.isArray(r.data?.names) ? r.data.names.map((n) => n?.name).filter((n) => typeof n === "string" && n) : [];
     if (!names.length) return;
-    $("keep-as").replaceChildren(...names.map((n) => Object.assign(document.createElement("option"), { value: n, textContent: n })));
+    $("keep-as").replaceChildren(...names.map((n) => el("option", { value: n, textContent: n })));
     $("keep-in").hidden = false;
     $("keep-out").hidden = true;
   });
   $("keep").addEventListener("click", async () => {
     const madeBy = $("keep-as").value;
-    if (state.mode === "weapons") {
+    if (state.mode === "graphics") {
       const g = state.gfx;
-      if (!g.picture) return say(`Make a ${LABELS[g.kind].toLowerCase()} sheet first.`, true);
-      const r = await keepGraphic(client, { png: await pngBytes(g.picture), name: `Ship Lab ${LABELS[g.kind]} ${g.seed}`.slice(0, 48), madeBy, kind: g.kind });
+      if (!g.picture) return say(`Make a ${lower(KINDS[g.kind].label)} sheet first.`, true);
+      const r = await keepGraphic(client, { png: await pngBytes(g.picture), name: `Ship Lab ${KINDS[g.kind].label} ${g.seed}`.slice(0, 48), madeBy, kind: g.kind });
       return r.ok ? say("Kept in your Armory.") : say(r.error.message || messageFor(r), true);
     }
     const todo = state.mode === "set" ? state.sheets : [shown];
@@ -477,6 +622,7 @@ function start() {
     say(todo.length === 1 ? "Kept in your Armory." : `Kept all ${todo.length} in your Armory.`);
   });
 
+  forgetSheet();
   setMode("ship");
   requestAnimationFrame(frameLoop);
 }
