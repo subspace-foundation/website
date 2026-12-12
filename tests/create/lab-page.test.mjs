@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   packIdFor, creditNote, shipVisual, labPack, rebaseSheet, frameOf, rollFrame, keep, today,
   GRAPHIC_KINDS, makeGraphic, graphicCredit, graphicFile, graphicWhere, cellOf, frameAt, rowLabel, keepGraphic, baseSheetUrl, fromAddress,
+  addLabel, addedWords, notAdded,
 } from "../../static/create/lab/page.js";
 import { KINDS, MODES, howsOf, gridOf } from "../../static/create/lab/modes.js";
 import { SHEETS, templateProblem } from "../../static/create/lab/graphics.js";
@@ -72,7 +73,7 @@ test("the roll squeezes the ship across and shades one wing, never to pure black
     if (rolled.data[i + 3]) assert.ok(rolled.data[i] || rolled.data[i + 1] || rolled.data[i + 2]);
 });
 
-test("Keep in my Armory sends the sheet as a graphic for that game ship", async () => {
+test("Add to armory sends the sheet as a graphic for that game ship", async () => {
   const calls = [];
   const fakeFetch = async (url, init) => {
     calls.push({ url, init });
@@ -91,6 +92,32 @@ test("Keep in my Armory sends the sheet as a graphic for that game ship", async 
     { png: bytes, name: "x", madeBy: "y", slot: 0 });
   assert.equal(refused.ok, false);
   assert.equal(refused.error.message, "Your Armory is full.");
+});
+
+test("the Armory button and messages say Add to armory, as the maintainer asked", () => {
+  assert.equal(addLabel("ship"), "Add to armory");
+  assert.equal(addLabel("graphics"), "Add to armory");
+  assert.equal(addLabel("set"), "Add all eight to armory");
+  assert.equal(addedWords(1), "Added to your armory.");
+  assert.equal(addedWords(8), "Added all 8 to your armory.");
+  const html = readFileSync(new URL("../../templates/lab.html", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../../static/create/lab/page.js", import.meta.url), "utf8");
+  assert.match(html, /<button type="button" id="keep">Add to armory<\/button>/);
+  assert.match(html, /<h2 class="kicker">Add to armory<\/h2>/);
+  assert.match(html, /to add what you make to your armory\./);
+  assert.doesNotMatch(html + page, /Keep in my Armory|Keep all eight|Kept in your Armory|Kept all/);
+});
+
+test("a refused sheet says why in the Armory page's words; a site that takes no files says to download the PNG", async () => {
+  const refuse = (status, code, message = "") => armory(async () => ({ ok: false, status, headers: { get: () => null }, json: async () => ({ error: { code, message } }) }));
+  const bytes = pngOf(sheet(ship(3)));
+  const none = await keep(refuse(404, "not_found", "This site does not take uploads."), { png: bytes, name: "x", madeBy: "y", slot: 0 });
+  assert.equal(none.ok, false);
+  assert.equal(notAdded(none), "This site isn't taking files yet, so nothing was added. Download the PNG instead.");
+  const full = await keep(refuse(409, "armory_full", "Your Armory is full."), { png: bytes, name: "x", madeBy: "y", slot: 0 });
+  assert.match(notAdded(full), /full for files: it keeps 300 files/);
+  const wrong = await keepGraphic(refuse(422, "wrong_kind", "That is a banner."), { png: bytes, name: "x", madeBy: "y", kind: "bombs" });
+  assert.equal(notAdded(wrong), "The service refused the file: That is a banner.");
 });
 
 test("every element the page script looks up is in the page", () => {
@@ -213,7 +240,7 @@ test("the rows, the credit, the file name and where it goes", () => {
   assert.match(graphicWhere("bombs"), /rename it bombs\.bm2/);
 });
 
-test("Keep in my Armory sends each kind as the stock sheet it stands in for, and the service's size check accepts it", async () => {
+test("Add to armory sends each kind as the stock sheet it stands in for, and the service's size check accepts it", async () => {
   for (const kind of GRAPHIC_KINDS) {
     const calls = [], pic = makeGraphic({ kind, seed: 21, template: stockSheet(kind) }).picture;
     const r = await keepGraphic(armory(serviceStub(calls)), { png: pngOf(pic), name: `Lab ${kind}`, madeBy: "Pilot One", kind });

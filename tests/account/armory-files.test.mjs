@@ -367,6 +367,19 @@ test("upload: the service's refusals in plain words", async () => {
   assert.match(root.querySelector("#am-up-msg")._text, /full for files: it keeps 300 files/);
 });
 
+test("upload: a site that takes no files says so, and nothing is added", async () => {
+  const { root } = openArmory({ uploadRefuse: [404, "not_found", "This site does not take uploads."] });
+  await settle();
+  const input = root.querySelector("#am-upfile");
+  input.files = [{ name: "a.lvl", bytes: MAP }];
+  await input.fire("change");
+  await settle();
+  await root.querySelector(".am-upfields").fire("submit");
+  await settle();
+  assert.equal(root.querySelector("#am-up-msg")._text, "This site isn't taking files yet, so nothing was added.");
+  assert.match(root.querySelector(".am-upfields").textContent, /a\.lvl is a map/, "the form stays, to try again later");
+});
+
 test("files have Rename by default, now that the service renames them (site-service#55)", async () => {
   assert.equal(RENAME_FILES, true);
   const { card } = openArmory({ renameFiles: null, files: [FILE("f1", "banner", "Flag")] });
