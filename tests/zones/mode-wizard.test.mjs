@@ -12,6 +12,7 @@ import {
   EXPERIENCES, modePicture, modeSteps, stepNames, matchingRegion, mapProblems, stopsInstall,
   summaryLine, modeSummary, modeValue, modeText, modeToSave, fillFrom,
 } from "../../static/mode-wizard.js";
+import { modeProblem } from "../../static/armory-api.js";
 import { parseRoute, routeHash } from "../../static/zones.js";
 import { ownerFields, settingNumber, paceOf, stageStepOf, checkpointCount, lateStages, placedValues } from "../../static/zone-owner-features.js";
 import { mapOf, fromB64 } from "../../static/map-place.js";
@@ -124,7 +125,7 @@ const SHA = "c".repeat(64);
 /** `account`: the pilot names of the signed-in account (null: /api/me answers 404, no session).
     `saved`: the account's Armory, { id: mode }; a POST is kept in fetch.saved. `arenas`: the owner's
     open arenas. */
-function fakeSite({ catalogue = MODES, map = mapB64(), installed = [], mapSha = "ab", account = null, saved = {}, arenas = ["duel-pit"] } = {}) {
+function fakeSite({ catalogue = MODES, map = mapB64(), installed = [], mapSha = "ab", account = null, saved = {}, arenas = ["duel-pit"], files = [], foundry = [] } = {}) {
   const calls = [];
   const features = structuredClone(installed);
   const answer = (op, a) => {
@@ -158,6 +159,13 @@ function fakeSite({ catalogue = MODES, map = mapB64(), installed = [], mapSha = 
       const id = decodeURIComponent(path.split("/")[4]);
       fetch.shared.push(id);
       res = fetch.shareRefuse ? [429, { error: { code: "share_limit", message: "" } }] : [201, { fid: `F-${id}`, state: "shared", reason: null, shared_at: 1, updated_at: 1 }];
+    }
+    else if (path === "/api/me/armory" && init.method === "GET") res = account ? [200, { items: [...Object.entries(saved).map(([id, m]) => ({ id, kind: "mode", name: m.name })), ...files], limits: {} }] : [401, { error: { code: "no_session", message: "" } }];
+    else if (path.startsWith("/api/foundry?")) {
+      // the Foundry: two to a page, of the kind asked for
+      const q = new URLSearchParams(path.split("?")[1]);
+      const all = foundry.filter((f) => f.kind === q.get("kind")), n = Number(q.get("page") || 1);
+      res = [200, { items: all.slice((n - 1) * 2, n * 2), page: n, next: all.length > n * 2 ? n + 1 : null, per_page: 2 }];
     }
     else if (path.startsWith("/api/me/armory/") && init.method === "GET") {
       const id = decodeURIComponent(path.slice("/api/me/armory/".length));
@@ -199,6 +207,12 @@ const press = async (part, text) => {
   await b.click();
   await settle();
 };
+
+/** On to the Map step, through the Graphics step when the mode has one. */
+async function toMap(part) {
+  if (part.button("Next: Graphics")) await press(part, "Next: Graphics");
+  await press(part, "Next: Map");
+}
 
 /** duel-pit's Game mode tab on My arenas (or the page at `hash`), and its Bundles part. */
 async function openFeatures(fetch, hash = `#zone=${ZID}&arena=duel-pit&tab=mode`) {
@@ -343,16 +357,20 @@ test("Capture the flag, one step at a time: teams, rules, the map checked, a sum
   assert.match(words(part), /Two teams, a flag each: bring theirs home to score\./);
   await card(part, "Capture the flag").click();
   await settle();
-  assert.match(words(part), /1Mode2Teams3Rules4Map5Review/, "the steps, named");
+  assert.match(words(part), /1Mode2Teams3Rules4Graphics5Map6Review/, "the steps, named");
   assert.match(words(part), /Who plays against whom\?/);
   await field(part, "First team's name").type_("Lava");
   await press(part, "Next: Rules");
   assert.match(words(part), /How is a round won\?/);
   await field(part, "Captures to win").type_("12");
-  await press(part, "Next: Map");
+  await press(part, "Next: Graphics");
   assert.match(words(part), /At most 10/, "the owner's limit, said before moving on");
   assert.doesNotMatch(words(part), /Where on the map\?/);
   await field(part, "Captures to win").type_("5");
+  await press(part, "Next: Graphics");
+  // The Graphics step: the flag, as the game's own until another is picked.
+  assert.match(words(part), /Which pictures does it use\?/);
+  assert.match(words(part), /FlagThe flags on the map and on a carrier\.The game's ownThe game's own/);
   await press(part, "Next: Map");
   // The Map step: the arena's own map, placed as the owner form places it.
   assert.match(words(part), /Where on the map\?/);
@@ -452,9 +470,9 @@ test("Escort: the route laid on the map; a leg through a wall is said where, and
   await press(part, "Yes");
   await card(part, "Escort").click();
   await settle();
-  assert.match(words(part), /1Mode2Teams3Timing4Map5Review/);
+  assert.match(words(part), /1Mode2Teams3Timing4Graphics5Map6Review/);
   await press(part, "Next: Timing");
-  await press(part, "Next: Map");
+  await toMap(part);
   assert.match(words(part), /Set on the zone, not here|Beacon route/);
   const c = mapCanvas(part);
   await clickAt(c, 290, 505);
@@ -787,7 +805,7 @@ const pickLayout = (part, name) => {
 
 test("the HUD step: there when the owner may pick from two layouts or more, before the Map step", () => {
   const f = ownerFields(CTF_HUD(), "0.2.0").fields;
-  assert.deepEqual(stepNames(modeSteps(f, CTF_HUD())), ["Mode", "Teams", "Rules", "HUD", "Map", "Review"]);
+  assert.deepEqual(stepNames(modeSteps(f, CTF_HUD())), ["Mode", "Teams", "Rules", "HUD", "Graphics", "Map", "Review"]);
   const hud = modeSteps(f, CTF_HUD()).find((s) => s.id === "hud");
   assert.equal(hud.question, "How does it look on screen?");
   assert.deepEqual(hud.hud.layouts.map((l) => l.id), ["classic", "minimal", "big-score"]);
@@ -803,7 +821,7 @@ test("Capture the flag with layouts: the HUD step's cards, the pick in the revie
   await press(part, "Yes");
   await card(part, "Capture the flag").click();
   await settle();
-  assert.match(words(part), /1Mode2Teams3Rules4HUD5Map6Review/);
+  assert.match(words(part), /1Mode2Teams3Rules4HUD5Graphics6Map7Review/);
   await press(part, "Next: Rules");
   await press(part, "Next: HUD");
   assert.match(words(part), /How does it look on screen\?/);
@@ -812,12 +830,13 @@ test("Capture the flag with layouts: the HUD step's cards, the pick in the revie
   const img = part.all().find((e) => e.tagName === "IMG" && (e.src || e.getAttribute("src")) === LAYOUTS[0].preview);
   assert.ok(img, "the Hub's still of the layout");
   pickLayout(part, "Big score");
-  await press(part, "Next: Map");
+  await toMap(part);
   await clickAt(mapCanvas(part), 102, 101);
   await field(part, "Base of the second team").type_("rect:640,780,700,820");
   await press(part, "Back");
+  await press(part, "Back");
   assert.equal(radio(part, "Big score").checked, true, "Back keeps the pick");
-  await press(part, "Next: Map");
+  await toMap(part);
   await press(part, "Next: Review");
   assert.match(words(part), /Big score/);
   await press(part, "Install Capture the flag in duel-pit");
@@ -851,7 +870,7 @@ test("a saved mode's layout this version lacks: left at the default, and the rev
   await press(part, "Next: Rules");
   await press(part, "Next: HUD");
   assert.equal(radio(part, "Classic").checked, true);
-  await press(part, "Next: Map");
+  await toMap(part);
   await clickAt(mapCanvas(part), 102, 101);
   await field(part, "Base of the second team").type_("rect:640,780,700,820");
   await press(part, "Next: Review");
@@ -947,7 +966,7 @@ test("Escort 0.4.0 in the wizard: the push time under the route, each side's sta
   await press(part, "Yes");
   await card(part, "Escort").click();
   await settle();
-  await press(part, "Next: Map");
+  await toMap(part);
   const c = mapCanvas(part);
   // the route: 300 tiles from (320, 200) to (320, 500), checkpoint at its middle point
   await clickAt(c, 320, 200);
@@ -993,7 +1012,7 @@ test("a new stage further on: the stages between keep the last one's spawns", as
   await press(part, "Yes");
   await card(part, "Escort").click();
   await settle();
-  await press(part, "Next: Map");
+  await toMap(part);
   const c = mapCanvas(part);
   for (const y of [200, 300, 400, 500]) await clickAt(c, 320, y);
   await field(part, "Checkpoints").fire("focus");
@@ -1012,4 +1031,133 @@ test("a new stage further on: the stages between keep the last one's spawns", as
   await settle();
   await clickAt(c, 102, 902);
   assert.equal(field(part, "Defender spawns").value, "North Base; North Base; South Base");
+});
+
+/* ------------------------------------------------------------ the Graphics step (website#315) */
+
+const FILES = [
+  { id: "GoldFlag00000001", kind: "graphic", sheet: "flag", name: "Gold flag" },
+  { id: "RedBall000000002", kind: "graphic", sheet: "powerb", name: "Red ball" },
+  { id: "Beacon0000000003", kind: "mapobject", name: "Spinning beacon" },
+];
+const SHARED = [
+  { fid: "F1", kind: "graphic", sheet: "flag", name: "Pirate flag", made_by: "Kestrel" },
+  { fid: "F2", kind: "graphic", sheet: "bullets", name: "Green bullets", made_by: "Kestrel" },
+  { fid: "F3", kind: "graphic", sheet: "flag", name: "Checkered flag", made_by: "Vega" },
+  { fid: "F4", kind: "mapobject", name: "Crystal beacon", made_by: "Vega" },
+];
+const choices = (part) => part.all().filter((e) => e.tagName === "BUTTON" && e.className.includes("mg-choice")).map((b) => b.textContent);
+const slotCard = (part, id) => part.all().find((e) => e.dataset && e.dataset.slot === id);
+
+test("the Graphics step is there for bundles with graphics slots, between the HUD and the Map", () => {
+  const ctf = ownerFields(CTF, CTF.version).fields;
+  assert.deepEqual(stepNames(modeSteps(ctf, CTF)), ["Mode", "Teams", "Rules", "Graphics", "Map", "Review"]);
+  assert.deepEqual(stepNames(modeSteps(ctf)), ["Mode", "Teams", "Rules", "Map", "Review"], "no entry: no slots known");
+  assert.deepEqual(stepNames(modeSteps(duelFields(), DUEL)), ["Mode", "Rules", "Map", "Review"], "Duel has none");
+  const g = modeSteps(ctf, CTF).find((s) => s.graphics);
+  assert.deepEqual([g.id, g.fields, g.map], ["graphics", [], false]);
+});
+
+test("the mode saved keeps its picks when one isn't stock, and a saved mode's picks come back", () => {
+  const ctf = ownerFields(CTF, CTF.version).fields;
+  const base = { name: "Lava flags", madeBy: "Nova" };
+  assert.equal(modeToSave(CTF, ctf, {}, { ...base, graphics: { flag: { from: "stock" } } }).mode.graphics, undefined);
+  assert.equal(modeToSave(CTF, ctf, {}, base).mode.graphics, undefined);
+  const { mode } = modeToSave(CTF, ctf, {}, { ...base, graphics: { flag: { from: "mine", id: "GoldFlag00000001", name: "Gold flag" }, beacon: { from: "foundry", id: "F4" } } });
+  assert.deepEqual(mode.graphics, { flag: { from: "mine", id: "GoldFlag00000001", name: "Gold flag" } }, "only the bundle's own slots");
+  assert.equal(modeProblem(mode), "");
+  assert.deepEqual(fillFrom(mode, ctf).graphics, mode.graphics);
+  assert.deepEqual(fillFrom({ settings: {} }, ctf).graphics, {});
+});
+
+test("Capture the flag's flag: picked from my Armory, then the Foundry, saved with the mode", async () => {
+  const fetch = fakeSite({ mapSha: SHA, account: ["Nova"], files: FILES, foundry: SHARED });
+  const { part } = await openFeatures(fetch);
+  await press(part, "Yes");
+  await card(part, "Capture the flag").click();
+  await settle();
+  await press(part, "Next: Rules");
+  await press(part, "Next: Graphics");
+  const flag = slotCard(part, "flag");
+  assert.match(words(flag), /The game's own/);
+  assert.equal(flag.button("Use the game's own"), null, "already the game's own");
+  await press(flag, "Change…");
+  assert.equal(flag.button("Change…").getAttribute("aria-expanded"), "true");
+  await press(flag, "My Armory");
+  assert.deepEqual(choices(flag), ["Gold flag"], "only a graphic made for the flag sheet");
+  await press(flag, "Gold flag");
+  assert.match(words(flag), /Gold flag, from your Armory/);
+  const img = flag.all().find((e) => e.tagName === "IMG");
+  assert.equal(img.getAttribute("src"), "/api/me/armory/GoldFlag00000001/file");
+  await press(flag, "Change…");
+  await press(flag, "The Foundry");
+  assert.deepEqual(choices(flag), ["Pirate flagby Kestrel"], "two to a page: the bullets don't fit");
+  await press(flag, "More from the Foundry");
+  assert.deepEqual(choices(flag), ["Pirate flagby Kestrel", "Checkered flagby Vega"]);
+  await press(flag, "Checkered flag");
+  assert.match(words(flag), /Checkered flag, from the Foundry/);
+  await toMap(part);
+  await clickAt(mapCanvas(part), 102, 101);
+  await field(part, "Base of the second team").type_("rect:640,780,700,820");
+  await press(part, "Next: Review");
+  assert.match(words(part), /GraphicsFlag: Checkered flag, from the FoundryKept with the mode when you save it to your Armory\. The arena keeps the game's own pictures for now\./);
+  await press(part, "Save to my Armory");
+  await saveForm(part).fire("submit");
+  await settle();
+  assert.deepEqual(fetch.saved[0].graphics, { flag: { from: "foundry", id: "F3", name: "Checkered flag" } });
+  await press(part, "Install Capture the flag in duel-pit");
+  assert.deepEqual(Object.keys(sent(fetch, "install_arena_feature")[0].settings).sort(), ["BaseA", "BaseB"], "the picks aren't sent to the zone");
+});
+
+test("Use the game's own puts a pick back; Escort's beacon has a stock picture", async () => {
+  const fetch = fakeSite({ account: ["Nova"], files: FILES, foundry: SHARED });
+  const { part } = await openFeatures(fetch);
+  await press(part, "No");
+  await card(part, "Capture the flag").click();
+  await settle();
+  const flag = slotCard(part, "flag");
+  await press(flag, "Change…");
+  await press(flag, "My Armory");
+  await press(flag, "Gold flag");
+  await press(flag, "Use the game's own");
+  assert.match(words(flag), /The game's own/);
+  assert.equal(flag.all().find((e) => e.tagName === "IMG"), undefined);
+  await card(part, "Escort").click();
+  await settle();
+  const beacon = slotCard(part, "beacon");
+  assert.match(words(beacon), /The stock one/);
+  assert.equal(beacon.all().find((e) => e.tagName === "IMG").getAttribute("src"), "/static/gamemode-art/escort-beacon.bmp");
+  await press(beacon, "Change…");
+  await press(beacon, "My Armory");
+  assert.deepEqual(choices(beacon), ["Spinning beacon"], "map objects only");
+  await press(beacon, "Spinning beacon");
+  assert.ok(beacon.button("Use the stock one"));
+  await press(beacon, "Change…");
+  await press(beacon, "Stock");
+  await press(beacon, "The stock one");
+  assert.match(words(beacon), /The stock one/);
+});
+
+test("without an account session, the Armory tab says to sign in; the Foundry still lists", async () => {
+  const fetch = fakeSite({ foundry: SHARED });
+  const { part } = await openFeatures(fetch);
+  await press(part, "No");
+  await card(part, "Capture the flag").click();
+  await settle();
+  const flag = slotCard(part, "flag");
+  await press(flag, "Change…");
+  await press(flag, "My Armory");
+  assert.match(words(flag), /Sign in to pick from your Armory\./);
+  assert.equal(fetch.calls.filter((c) => c.key === "GET /api/me/armory").length, 0, "the Armory isn't asked");
+  await press(flag, "The Foundry");
+  assert.deepEqual(choices(flag), ["Pirate flagby Kestrel"]);
+});
+
+test("a saved mode's picks fill the Graphics step", async () => {
+  const saved = { Ab0: { format: "foundation.mode/1", name: "Lava flags", made_by: "Nova", feature: { id: "foundation.ctf", version: "0.2.0" }, settings: {}, graphics: { flag: { from: "mine", id: "GoldFlag00000001", name: "Gold flag" } } } };
+  const fetch = fakeSite({ saved, account: ["Nova"], files: FILES });
+  const { part } = await openSaved(fetch, "Ab0", "foundation.ctf");
+  await press(part, "Next: Rules");
+  await press(part, "Next: Graphics");
+  assert.match(words(slotCard(part, "flag")), /Gold flag, from your Armory/);
 });

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { SLOTS, find, slotsFor, fits, cleanPick, normalise, url, describe, applyPlan } from "../../static/gamemode-graphics.js";
+import { SLOTS, find, slotsFor, fits, cleanPick, normalise, url, describe, applyPlan, picksToKeep, pickLines } from "../../static/gamemode-graphics.js";
 import { ITEMS } from "../../static/gamemode-art/index.js";
 import { KINDS } from "../../static/armory-wear.js";
 
@@ -70,4 +70,15 @@ test("a pick says where it came from", () => {
   assert.equal(describe(flag, { from: "mine", id: "a2", name: "Gold" }), "Gold, from your Armory");
   assert.equal(describe(flag, { from: "foundry", id: "a2" }), "Flag, from the Foundry");
   assert.equal(describe(find("beacon"), undefined), "The stock one");
+});
+
+test("what a saved mode keeps: every slot when one isn't stock, else nothing; and the Review's lines", () => {
+  assert.equal(picksToKeep({}, "foundation.ctf"), null);
+  assert.equal(picksToKeep({ flag: { from: "stock" } }, "foundation.ctf"), null);
+  assert.equal(picksToKeep({ flag: { from: "mine", id: "a1" } }, "foundation.duel"), null, "no slots");
+  assert.deepEqual(picksToKeep({ flag: { from: "mine", id: "a1", name: "Gold" }, beacon: { from: "mine", id: "b" } }, "foundation.ctf"),
+    { flag: { from: "mine", id: "a1", name: "Gold" } });
+  assert.deepEqual(pickLines({ flag: { from: "foundry", id: "f1", name: "Pirate" } }, "foundation.ctf"), ["Flag: Pirate, from the Foundry"]);
+  assert.deepEqual(pickLines(undefined, "foundation.escort"), ["Beacon: The stock one"]);
+  assert.deepEqual(pickLines({}, "foundation.duel"), []);
 });

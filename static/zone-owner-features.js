@@ -24,7 +24,7 @@ import {
   parseStaged, stagedWords, stagedAddRect, stagedNextStage, stagedNames, stagedAt, stageWhen, stageOpensAt, stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
 } from "./map-place.js";
 import { showModeWizard } from "./mode-wizard.js";
-import { armory } from "./armory-api.js";
+import { armory, foundry } from "./armory-api.js";
 import { isLayoutField, layoutOptions, showLayoutPicker } from "./layout-picker.js";
 
 /* ------------------------------------------------------------ pure parts */
@@ -525,6 +525,13 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     },
   };
 
+  /** Where the wizard's Graphics step finds pictures: the account's Armory (null without an
+      account session) and the Foundry. */
+  const graphicsSources = {
+    mine: () => armoryCtx.names().then((n) => (n ? saved.listAll() : null)),
+    foundry: (kind, page) => foundry(fetchImpl).list({ kind, page }),
+  };
+
   /** A form of `fields`, filled from `now` (the arena's own texts; a field it has none of shows its
       default). Map-bound fields are placed on the arena's map, one map for them all. `required`:
       a map-bound field with no default must be set (an install). Returns { form, read() → { typed,
@@ -831,6 +838,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       fieldsForm, arenaMap, install: installFeature,
       full: (into, pre) => fullForm(into, can, pre),
       armory: armoryCtx,
+      graphicsSources,
     });
   }
 
