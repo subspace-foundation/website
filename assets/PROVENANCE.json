@@ -486,7 +486,7 @@
         "alias": null,
         "note": "The creators of its source sheets (see derived_from); arranged by the project's tools/classic_tilesets.mjs, which makes no one an author of the art."
       },
-      "source": "Made by tools/classic_tilesets.mjs from File0009.bmp by the block positions in tools/classic-styles.json: Orange plate, Dark red plate, Gold plate, Green-grey plate. Pieces are moved as they are, or derived from the style's own edges (each slot's origin is in the sheet's JSON).",
+      "source": "Made by tools/classic_tilesets.mjs from File0009.bmp by the block positions in tools/classic-styles.json: Orange plate, Dark red plate, Gold plate, Green-grey plate. Pieces are moved as they are, or derived from the style's own art: inside corners and missing pieces from its edges and box, and for box-style styles a plain inside piece in its field colour with calm pieces that keep its rims (each slot's origin is in the sheet's JSON).",
       "derived_from": [
         "classic-original-2003-0009"
       ],
@@ -496,7 +496,7 @@
         "evidence": null
       },
       "historical_distribution": "Its styles were carried inside zones' maps and downloaded automatically by players' clients.",
-      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Pinned at classic-tilesets 2b396d7 (sources.toml [classic_tilesets]).",
+      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Pinned at classic-tilesets 3775da7 (sources.toml [classic_tilesets]).",
       "notes": "Has the same status as its sources: rights unverified, no licence granted, never CC0. The index.json beside the sheets carries each sheet's credit."
     },
     {
@@ -513,7 +513,7 @@
         "alias": null,
         "note": "The creators of its source sheets (see derived_from); arranged by the project's tools/classic_tilesets.mjs, which makes no one an author of the art."
       },
-      "source": "Made by tools/classic_tilesets.mjs from File0009.bmp by the block positions in tools/classic-styles.json: Dark grey plate, White plate, Lavender plate, Beige plate. Pieces are moved as they are, or derived from the style's own edges (each slot's origin is in the sheet's JSON).",
+      "source": "Made by tools/classic_tilesets.mjs from File0009.bmp by the block positions in tools/classic-styles.json: Dark grey plate, White plate, Lavender plate, Beige plate. Pieces are moved as they are, or derived from the style's own art: inside corners and missing pieces from its edges and box, and for box-style styles a plain inside piece in its field colour with calm pieces that keep its rims (each slot's origin is in the sheet's JSON).",
       "derived_from": [
         "classic-original-2003-0009"
       ],
@@ -523,7 +523,7 @@
         "evidence": null
       },
       "historical_distribution": "Its styles were carried inside zones' maps and downloaded automatically by players' clients.",
-      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Pinned at classic-tilesets 2b396d7 (sources.toml [classic_tilesets]).",
+      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Pinned at classic-tilesets 3775da7 (sources.toml [classic_tilesets]).",
       "notes": "Has the same status as its sources: rights unverified, no licence granted, never CC0. The index.json beside the sheets carries each sheet's credit."
     },
     {
@@ -540,7 +540,7 @@
         "alias": null,
         "note": "The creators of its source sheets (see derived_from); arranged by the project's tools/classic_tilesets.mjs, which makes no one an author of the art."
       },
-      "source": "Made by tools/classic_tilesets.mjs from File0139.bmp by the block positions in tools/classic-styles.json: Gold pyramid, Green pyramid, Blue pyramid, Red pyramid. Pieces are moved as they are, or derived from the style's own edges (each slot's origin is in the sheet's JSON).",
+      "source": "Made by tools/classic_tilesets.mjs from File0139.bmp by the block positions in tools/classic-styles.json: Gold pyramid, Green pyramid, Blue pyramid, Red pyramid. Pieces are moved as they are, or derived from the style's own art: inside corners and missing pieces from its edges and box, and for box-style styles a plain inside piece in its field colour with calm pieces that keep its rims (each slot's origin is in the sheet's JSON).",
       "derived_from": [
         "classic-original-2003-0139"
       ],
@@ -550,7 +550,7 @@
         "evidence": null
       },
       "historical_distribution": "Its styles were carried inside zones' maps and downloaded automatically by players' clients.",
-      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Pinned at classic-tilesets 2b396d7 (sources.toml [classic_tilesets]).",
+      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Pinned at classic-tilesets 3775da7 (sources.toml [classic_tilesets]).",
       "notes": "Has the same status as its sources: rights unverified, no licence granted, never CC0. The index.json beside the sheets carries each sheet's credit."
     },
     {
@@ -567,7 +567,7 @@
         "alias": null,
         "note": "The creators of its source sheets (see derived_from); arranged by the project's tools/classic_tilesets.mjs, which makes no one an author of the art."
       },
-      "source": "Made by tools/classic_tilesets.mjs from File0009.bmp, File0139.bmp by the block positions in tools/classic-styles.json: Grey pyramid, Grey pillow, Rounded grey, Rounded pipe. Pieces are moved as they are, or derived from the style's own edges (each slot's origin is in the sheet's JSON).",
+      "source": "Made by tools/classic_tilesets.mjs from File0009.bmp, File0139.bmp by the block positions in tools/classic-styles.json: Grey pyramid, Grey pillow, Rounded grey, Rounded pipe. Pieces are moved as they are, or derived from the style's own art: inside corners and missing pieces from its edges and box, and for box-style styles a plain inside piece in its field colour with calm pieces that keep its rims (each slot's origin is in the sheet's JSON).",
       "derived_from": [
         "classic-original-2003-0009",
         "classic-original-2003-0139"
@@ -578,7 +578,7 @@
         "evidence": null
       },
       "historical_distribution": "Its styles were carried inside zones' maps and downloaded automatically by players' clients.",
-      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Pinned at classic-tilesets 2b396d7 (sources.toml [classic_tilesets]).",
+      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Pinned at classic-tilesets 3775da7 (sources.toml [classic_tilesets]).",
       "notes": "Has the same status as its sources: rights unverified, no licence granted, never CC0. The index.json beside the sheets carries each sheet's credit."
     },
     {
@@ -595,7 +595,7 @@
         "alias": null,
         "note": "The creators of its source sheets (see derived_from); arranged by the project's tools/classic_tilesets.mjs, which makes no one an author of the art."
       },
-      "source": "Made by tools/classic_tilesets.mjs from File0467.bmp by the block positions in tools/classic-styles.json: Grey pyramid plate, Orange plate, Blue plate, Green plate. Pieces are moved as they are, or derived from the style's own edges (each slot's origin is in the sheet's JSON).",
+      "source": "Made by tools/classic_tilesets.mjs from File0467.bmp by the block positions in tools/classic-styles.json: Grey pyramid plate, Orange plate, Blue plate, Green plate. Pieces are moved as they are, or derived from the style's own art: inside corners and missing pieces from its edges and box, and for box-style styles a plain inside piece in its field colour with calm pieces that keep its rims (each slot's origin is in the sheet's JSON).",
       "derived_from": [
         "classic-original-2014-0467"
       ],
@@ -605,7 +605,7 @@
         "evidence": null
       },
       "historical_distribution": "Its styles were carried inside zones' maps and downloaded automatically by players' clients.",
-      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Pinned at classic-tilesets 2b396d7 (sources.toml [classic_tilesets]).",
+      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Pinned at classic-tilesets 3775da7 (sources.toml [classic_tilesets]).",
       "notes": "Has the same status as its sources: rights unverified, no licence granted, never CC0. The index.json beside the sheets carries each sheet's credit."
     },
     {
@@ -622,7 +622,7 @@
         "alias": null,
         "note": "The creators of its source sheets (see derived_from); arranged by the project's tools/classic_tilesets.mjs, which makes no one an author of the art."
       },
-      "source": "Made by tools/classic_tilesets.mjs from File0417.bmp by the block positions in tools/classic-styles.json: Blue pyramid, Navy pillow, Cyan pillow, Navy grid. Pieces are moved as they are, or derived from the style's own edges (each slot's origin is in the sheet's JSON).",
+      "source": "Made by tools/classic_tilesets.mjs from File0417.bmp by the block positions in tools/classic-styles.json: Blue pyramid, Navy pillow, Cyan pillow, Navy grid. Pieces are moved as they are, or derived from the style's own art: inside corners and missing pieces from its edges and box, and for box-style styles a plain inside piece in its field colour with calm pieces that keep its rims (each slot's origin is in the sheet's JSON).",
       "derived_from": [
         "classic-original-2014-0417"
       ],
@@ -632,7 +632,7 @@
         "evidence": null
       },
       "historical_distribution": "Its styles were carried inside zones' maps and downloaded automatically by players' clients.",
-      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Pinned at classic-tilesets 2b396d7 (sources.toml [classic_tilesets]).",
+      "current_distribution": "Copied from the pinned private repository into builds that can fetch it (dist only), listed in the Tileset tool and map editor under \"Classic community tilesets (rights unverified)\" with its credit and the notice. Pinned at classic-tilesets 3775da7 (sources.toml [classic_tilesets]).",
       "notes": "Has the same status as its sources: rights unverified, no licence granted, never CC0. The index.json beside the sheets carries each sheet's credit."
     }
   ]
