@@ -261,7 +261,7 @@ function openArmory({ renameFiles = true, ...opts } = {}) {
   const downloads = [];
   mount(doc, { fetch, location: { assign() {} }, store: { getItem: () => null, setItem() {}, removeItem() {} },
     download: (x) => downloads.push(x), readFile: async (x) => x.text, readBytes: async (x) => x.bytes, renameFiles });
-  const section = (kind) => root.querySelectorAll(".am-files").find((s) => s.dataset.kind === kind);
+  const section = (id) => root.querySelectorAll(".am-files").find((s) => s.dataset.sec === id);
   const card = (name) => root.querySelectorAll(".am-filecard").find((c) => c.querySelector(".am-name")._text === name);
   return { doc, root, fetch, downloads, section, card };
 }
@@ -273,10 +273,12 @@ test("the Armory: a section per kind with its files and previews, apart from the
     bytes: { f1: map, f3: bmp(304, 160, 8, { pixels: true }) },
   });
   await settle();
-  assert.deepEqual(root.querySelectorAll(".am-files").map((s) => s.dataset.kind), ["map", "tileset", "graphic", "banner"]);
-  assert.equal(section("map").querySelectorAll(".am-filecard").length, 1);
-  assert.equal(section("banner").querySelector(".hint")._text, "No banners yet.");
-  assert.equal(section("banner").querySelector(".hint").hidden, false);
+  assert.deepEqual(root.querySelectorAll(".am-files").map((s) => s.dataset.sec),
+    ["ships", "weapons", "items", "effects", "mapart", "mapobjects", "screen", "hud", "banners", "tilesets", "maps"]);
+  assert.equal(section("maps").querySelectorAll(".am-filecard").length, 1);
+  assert.equal(section("ships").querySelectorAll(".am-filecard").length, 1, "a ship sheet is a ship");
+  assert.equal(section("banners").querySelector(".hint")._text, "No banners yet.");
+  assert.equal(section("banners").querySelector(".hint").hidden, false);
   assert.equal(root.querySelectorAll(".am-card").filter((c) => !c.className.includes("am-filecard")).length, 1, "the game mode is still in its own list");
   assert.match(root.querySelector(".am-files-count")._text, /^3 of 300 files · /);
   assert.ok(card("Big arena").querySelector("canvas"), "the map is drawn");
@@ -308,8 +310,8 @@ test("upload: what a file is, said before it's kept; a graphic that fits several
   const q = new URLSearchParams(post.path.split("?")[1]);
   assert.deepEqual(Object.fromEntries(q), { kind: "graphic", name: "ships", made_by: "Kestrel", sheet: "ship3" });
   assert.ok(post.body instanceof Uint8Array, "the raw file is the body");
-  assert.equal(root.querySelector("#am-up-msg")._text, "Kept ships in Graphics.");
-  assert.equal(section("graphic").querySelectorAll(".am-filecard").length, 1);
+  assert.equal(root.querySelector("#am-up-msg")._text, "Kept ships in Ships.");
+  assert.equal(section("ships").querySelectorAll(".am-filecard").length, 1);
 });
 
 test("upload: a file that isn't one of the four is refused with its reason, and never sent", async () => {
@@ -397,7 +399,7 @@ test("add a map to my arena: the zone is given the map's address, hash and size"
   await settle();
   await card("Big arena").button("Add to my arena").click();
   await settle();
-  const sel = card("Big arena").querySelector("select");
+  const sel = card("Big arena").querySelector(".am-toarena").querySelector("select");
   assert.equal(sel.children[0]._text, "duel · Hyperspace");
   await card("Big arena").button("Use this map").click();
   await settle();

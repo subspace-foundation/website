@@ -51,3 +51,45 @@
 @media (max-width: 560px) { .am-pv, .am-upfields .am-pv { width: 100%; } }
 .am-upfields .select-wrap, .am-upfields .select, .am-toarena .select-wrap, .am-toarena .select { width: 100%; }
 .am-toarena { max-width: 40ch; }
+
+/* Sections, wearing and sets (armory-sets.js, website#296). */
+.am-nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 8px; }
+.am-nav .am-navbtn { display: inline-flex; gap: 8px; align-items: center; min-height: 36px; padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.am-nav .am-navbtn i { font-style: normal; font-size: 12px; color: var(--muted); }
+.am-nav .am-navbtn[aria-pressed="true"] { border-color: var(--signal); color: var(--signal); background: var(--raised); }
+.am-nav .am-navbtn:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.am-groups { display: grid; gap: 28px; margin-top: 12px; }
+.am-gtop { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
+.am-ghead { margin: 0; font: 700 17px/1.25 var(--display); }
+.am-lab { font-size: 14px; }
+.am-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items: start; }
+.am-grid > .am-card { align-content: start; }
+.am-gtop:not(:has(h3)) { justify-content: flex-end; }
+.am-default { border-style: dashed; }
+.am-badge.am-on { color: var(--ok, #6fcf97); border-color: currentColor; }
+.am-credit, .am-set { font-size: 13px; }
+.am-pickwrap { width: auto; }
+.am-pick { min-height: 32px; font-size: 14px; }
+.am-composed { margin: 10px 0 0; display: grid; gap: 6px; justify-items: start; }
+.am-composed p { margin: 0; max-width: 72ch; }
+.am-composed-pic { width: 468px; max-width: 100%; height: auto; image-rendering: pixelated; image-rendering: crisp-edges; background: #000; border: 1px solid var(--line); border-radius: var(--r); }
+.am-setlist { display: grid; gap: 12px; margin-top: 16px; }
+.am-members { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.am-member { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.am-mname { font-weight: 600; overflow-wrap: anywhere; }
+.am-dialog { width: min(92vw, 560px); padding: 20px 22px; border: 1px solid var(--line-2); border-radius: var(--r-l); background: var(--surface); color: var(--text); }
+.am-dialog::backdrop { background: rgb(0 0 0 / .6); }
+.am-dialog .h2 { margin: 0 0 12px; }
+.am-dlgfoot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.am-namedlg form { display: grid; gap: 8px; }
+.am-setships { display: grid; gap: 8px; margin-bottom: 12px; }
+.am-setship { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.am-plan { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+.am-plan em { color: var(--warn, #e0b341); font-style: normal; }
+.am-plan i, .am-plan .skipped { color: var(--muted); }
+.am-warn { margin: 0; padding: 8px 12px; border-left: 3px solid var(--warn, #e0b341); background: var(--raised); border-radius: 0 var(--r) var(--r) 0; }
+.am-flydlg { width: min(94vw, 720px); }
+.am-fly { display: block; width: 100%; height: 300px; background: #000; border-radius: var(--r); image-rendering: pixelated; }
+.am-fly:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.am-shots { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.am-shots button[aria-pressed="true"] { border-color: var(--signal); color: var(--signal); }

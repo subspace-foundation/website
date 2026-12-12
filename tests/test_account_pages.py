@@ -306,9 +306,12 @@ class ArmoryPageTest(unittest.TestCase):
         self.assertRegex(self.html, r'<input type="file" id="am-file"[^>]* disabled>')
 
     def test_says_it_keeps_modes_and_files(self):
-        self.assertIn("It keeps game modes, and maps, tilesets, graphics and banners.", self.html)
+        self.assertIn("It keeps ships and graphics you wear, sets of them, banners, tilesets, maps and game modes.", self.html)
         self.assertIn('id="modes-h">Game modes</h2>', self.html)
         self.assertGreater(self.html.index('id="files-home"'), self.html.index('id="armory-home"'))
+        # the sections' nav comes first; game modes are the last section, as in its order
+        self.assertGreater(self.html.index('id="files-home"'), self.html.index('id="am-nav"'))
+        self.assertGreater(self.html.index('data-sec="modes"'), self.html.index('id="files-home"'))
 
     def test_no_inline_code_and_calls_only_the_armory_and_account_reads(self):
         self.assertEqual(re.findall(r'<script[^>]*src="([^"]+)"', self.html), ["/static/site.js"])
