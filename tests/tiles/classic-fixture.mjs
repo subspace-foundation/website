@@ -2,6 +2,8 @@
 // outside this repository): four styles in the classic 4x4 blocks along the top (3x3 box, vertical bar
 // to its right, flat bar below, single in the corner), drawn from the Foundry sets; a "text" tile of
 // noise at column 1, row 6 (tile 96, the sheet's "text") that must never reach a sheet; the Foundry's special tiles.
+// With `studs`, the styles it names are box-style: every piece of their box and bars carries a stud in its
+// middle (a bevelled square, away from the rims), as the classic box-style sheets do.
 //   node tests/tiles/classic-fixture.mjs <dir>   writes <dir>/2003/Fixture0001.bmp and <dir>/styles.json
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -14,13 +16,21 @@ const { n: N, e: E, s: S, w: W, ne: NE, se: SE, sw: SW, nw: NW } = T.B, TS = T.T
 // a classic piece's full mask: the diagonals between two wall sides are wall, as inside a box
 const full = (m) => m | (m & N && m & E ? NE : 0) | (m & S && m & E ? SE : 0) | (m & S && m & W ? SW : 0) | (m & N && m & W ? NW : 0);
 
-export function fixtureSheet() {
+/** A piece with a stud in its middle: an 8 x 8 square, lit from the top left, in its own colours. */
+export function studded(px) {
+  const o = new Uint8Array(px), add = (i, d) => { for (let c = 0; c < 3; c++) o[i + c] = Math.max(16, Math.min(255, o[i + c] + d)); };
+  for (let y = 4; y < 12; y++) for (let x = 4; x < 12; x++) add((y * TS + x) * 4, y === 4 || x === 4 ? 90 : y === 11 || x === 11 ? -40 : 45);
+  return o;
+}
+
+export function fixtureSheet({ studs = [] } = {}) {
   const sets = T.THEMES.foundry.sets, rgba = new Uint8Array(T.SHEET_W * T.SHEET_H * 4);
   for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
   const put = (x, y, px) => { for (let r = 0; r < TS; r++) rgba.set(px.subarray(r * TS * 4, (r + 1) * TS * 4), ((y * TS + r) * T.SHEET_W + x * TS) * 4); };
   const BOX = [[E | S, E | S | W, S | W], [N | E | S, 15, N | S | W], [N | E, N | E | W, N | W]];
   sets.forEach((spec, i) => {
-    const st = T.makeStyle(spec), x0 = 3 + 4 * i, p = (m) => T.piece(st, T.canon(full(m)));
+    const st = T.makeStyle(spec), x0 = 3 + 4 * i, plain = (m) => T.piece(st, T.canon(full(m)));
+    const p = studs.includes(i) ? (m) => (m === 0 ? plain(m) : studded(plain(m))) : plain;
     for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) put(x0 + k, j, p(BOX[j][k]));
     [S, N | S, N].forEach((m, k) => put(x0 + 3, k, p(m)));
     [E, E | W, W].forEach((m, k) => put(x0 + k, 3, p(m)));
@@ -38,8 +48,8 @@ export function fixtureSheet() {
 }
 
 /** Writes the sheet under dir/2003/ and returns { bmp, noise, spec } (spec: a styles file for it). */
-export function writeFixture(dir) {
-  const { bmp, noise } = fixtureSheet(), sha256 = createHash("sha256").update(bmp).digest("hex");
+export function writeFixture(dir, opts = {}) {
+  const { bmp, noise } = fixtureSheet(opts), sha256 = createHash("sha256").update(bmp).digest("hex");
   mkdirSync(join(dir, "2003"), { recursive: true });
   writeFileSync(join(dir, "2003", "Fixture0001.bmp"), bmp);
   const style = (i) => ({ id: `s${i}`, name: `Style ${i}`, source: "Fixture0001.bmp", box: [3 + 4 * i, 0] });
