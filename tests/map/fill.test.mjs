@@ -71,7 +71,7 @@ test("the page offers flat, with details and empty, flat first; it starts flat w
 });
 
 test("the page: every change of fill is one undo step that carries the choice, and undo puts the choice back with the tiles", () => {
-  assert.match(page, /const now = fillNow, step = now === "empty" \? Rock\.hollow\(grid\) : was === "empty" \? Rock\.refill\(grid, inLabel, insideOf\) : \[\];/);
+  assert.match(page, /const step = now === "empty" \? Rock\.hollow\(grid\) : back \? Rock\.refill\(grid, hollowed, inLabel, insideOf\) : \[\];/);
   assert.match(page, /step\.push\(\.\.\.\(sets\.length \? Autotile\.retile\(grid, sets, sets\) : \[\]\)\);/);
   assert.match(page, /step\.fill = \[was, now\];/);
   assert.match(page, /if \(s\.fill\) showFill\(s\.fill\[dir === "undo" \? 0 : 1\]\);/);
@@ -81,33 +81,54 @@ test("the page: every change of fill is one undo step that carries the choice, a
   assert.match(page, /Number\(\$\("genthick"\)\.value\) \|\| \(\$\("fillpiece"\)\.value === "empty" \? 1 : 0\)/);
 });
 
-test("hollowing leaves a band one tile deep; filling back fills the sealed hollows and nothing else", () => {
+test("hollowing leaves a band one tile deep; filling back fills only what was hollowed, still empty and sealed", () => {
   const g = new Uint8Array(N * N);
   const fill = (x0, y0, w, h, t) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) g[y * N + x] = t; };
-  fill(100, 100, 30, 20, 21);         // a block of rock
-  fill(200, 100, 12, 12, 21); fill(202, 102, 8, 8, 0); // a closed room with walls two thick: hollowing makes them one
-  fill(300, 100, 10, 10, 21); fill(303, 103, 4, 4, 0); g[103 * N + 303] = 0; // a room with a label in it
-  fill(400, 100, 10, 10, 21); g[105 * N + 405] = 170; // rock with a flag tile in it
+  fill(100, 100, 30, 20, 21);                           // a block of rock
+  fill(200, 100, 12, 12, 21); fill(202, 102, 8, 8, 0);  // a closed room drawn by hand, walls two thick: hollowing thins them
+  fill(300, 100, 64, 64, 21); fill(302, 102, 60, 60, 0); // a big closed ring room, unlabelled
+  fill(400, 100, 10, 10, 21); g[105 * N + 405] = 170;   // rock with a flag tile in it
   const before = g.slice();
   const h = Rock.hollow(g);
   assert.ok(h.length > 0);
   for (const [i, was, now] of h) {
     assert.equal(was, 21); assert.equal(now, 0);
     const x = i % N, y = (i - x) / N;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) assert.ok(before[(y + dy) * N + x + dx], "only tiles walled in all round");
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) assert.ok(before[(y + dy) * N + x + dx] >= 1 && before[(y + dy) * N + x + dx] <= 161, "only tiles walled in all round by plain wall");
   }
-  // the band: every wall that's left touches open space or what was hollowed, one tile deep
   assert.equal(g[100 * N + 100], 21); assert.equal(g[101 * N + 101], 0); assert.equal(g[119 * N + 129], 21);
-  assert.equal(g[105 * N + 405], 170, "a special stays");
-  const kept = (x, y) => x >= 303 && y >= 103 && x < 307 && y < 107;
-  const r = Rock.refill(g, kept, () => 33);
-  // every hollowed tile is filled back (as the inside piece), the labelled room and the open space aren't
-  const filled = new Set(r.map(([i]) => i));
-  for (const [i] of h) assert.ok(filled.has(i), `hollowed ${i % N},${Math.floor(i / N)} is filled back`);
-  for (const [i, was, now] of r) { assert.equal(was, 0); assert.equal(now, 33); }
-  assert.equal(g[104 * N + 304], 0, "the labelled room stays open");
+  assert.equal(g[105 * N + 405], 170, "a special stays, with its wall round it");
+  const cells = h.map(([i]) => i);
+  // a hollow the user opened up since (a door knocked through to the open space) is no longer sealed
+  g[110 * N + 100] = 0; g[110 * N + 101] = 0;
+  const r = Rock.refill(g, cells, () => false, () => 33), filled = new Set(r.map(([i]) => i));
+  for (const [, was, now] of r) { assert.equal(was, 0); assert.equal(now, 33); }
+  for (const i of filled) assert.ok(cells.includes(i), "only hollowed cells are filled");
+  assert.equal(g[105 * N + 115], 0, "the block opened to the open space stays open");
+  assert.ok(filled.has(103 * N + 403), "the hollowed rock round the flag is filled back");
+  // rooms drawn by hand stay open, the small one and the big ring one, labelled or not
+  for (const [x, y] of [[205, 105], [203, 103], [330, 130], [302, 102], [361, 161]]) assert.equal(g[y * N + x], 0, `room tile ${x},${y} stays open`);
   assert.equal(g[50 * N + 50], 0, "the open space stays open");
-  assert.ok(filled.has(104 * N + 204), "a sealed room is filled too: it can't be told from hollowed rock");
+  assert.deepEqual(Rock.refill(g, [], () => false, () => 33), [], "nothing hollowed: nothing filled");
+});
+
+test("an opened map's hollows aren't known: leaving empty fills nothing and says so; a generated one knows the generator's", () => {
+  // a file opened (or a map replaced with no hollows given) clears what was hollowed
+  assert.match(page, /change\.hollowSet = \[hollowed, pendingHollow\]; hollowed = pendingHollow; pendingHollow = new Set\(\);/);
+  assert.match(page, /: !known \? "Can't tell rock from rooms on this map, so nothing was filled: fill hollow rock by hand/);
+  // the fill puts back only those cells
+  assert.match(page, /Rock\.refill\(grid, hollowed, inLabel, insideOf\)/);
+  // Randomize with hollow rock: the cells empty here but wall in the same map drawn solid
+  assert.equal((page.match(/pendingHollow = thickness \? hollowOf\(g\.grid, (Mapgen|LvlGen)\.generate\(seed, \{ \.\.\.opts, thickness: 0 \}\)\.grid\) : new Set\(\);/g) || []).length, 2);
+  // undo and redo keep the set with the tiles
+  assert.match(page, /if \(s\.hollowed\) for \(const i of s\.hollowed\) dir === "undo" \? hollowed\.delete\(i\) : hollowed\.add\(i\);/);
+  assert.match(page, /if \(s\.refilled\) for \(const i of s\.refilled\) dir === "undo" \? hollowed\.add\(i\) : hollowed\.delete\(i\);/);
+  // and what the generator hollowed is exactly the rock a solid map has there
+  const o = { mode: "duel", layout: "two-bases", wild: 0.5 }, hol = Mapgen.generate(4, { ...o, thickness: 1 }), sol = Mapgen.generate(4, o);
+  const known = []; for (let i = 0; i < N * N; i++) if (!hol.grid[i] && sol.grid[i] >= 1 && sol.grid[i] <= 161) known.push(i);
+  const g = hol.grid.slice(), r = Rock.refill(g, known, () => false, () => 21);
+  assert.equal(r.length, known.length, "every hollow of a generated map is sealed and filled back");
+  for (let i = 0; i < N * N; i++) assert.equal(!!g[i], !!sol.grid[i], "the solid map's rock exactly");
 });
 
 test("an empty fill: every base mode drawn as a band of wall round hollow rock passes every check, the rock's inside empty", () => {

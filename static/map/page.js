@@ -37,6 +37,8 @@ let defaultTileset = null; // Continuum's classic tiles.bm2, copied in at build 
 let classicBmp = null; // the same file's bytes: a map with no tileset of its own keeps its regions on it
 // Game labels: the map's regions as labels (labels.js); a label change is one undo step like a tile change.
 let labels = [], labelSel = -1, armed = null, labelsEditing = false, labelDrag = null;
+// the cells the editor (or the generator, for a map it made) hollowed: the only ones a fill puts back
+let hollowed = new Set(), pendingHollow = new Set();
 const readLabels = (p) => { try { return Labels.fromRegions(Elvl.regions(p)); } catch { return []; } };
 let name = "map";
 let tool = "pencil", cur = 1;
@@ -47,6 +49,9 @@ const hist = history({
     applyTiles(grid, s, dir);
     if (s.labels) { labels = s.labels[dir === "undo" ? 0 : 1]; labelSel = -1; panel.render(); }
     if (s.fill) showFill(s.fill[dir === "undo" ? 0 : 1]);
+    if (s.hollowSet) hollowed = s.hollowSet[dir === "undo" ? 0 : 1];
+    if (s.hollowed) for (const i of s.hollowed) dir === "undo" ? hollowed.delete(i) : hollowed.add(i);
+    if (s.refilled) for (const i of s.refilled) dir === "undo" ? hollowed.add(i) : hollowed.delete(i);
   },
   after() { changed(); drawMini(); draw(); },
   say: (text) => say(text, true),
@@ -184,7 +189,9 @@ async function replaceMap(next, nextPrefix, nextTileset, note, madeLabels) {
     if (labels.length || nextLabels.length) change.labels = [labels, nextLabels];
     labels = nextLabels; labelSel = -1;
   }
-  if (change.length || change.labels) { undoStack.push(change); redoStack.length = 0; changed(); }
+  // what was hollowed comes with the map: the generator's for a map it made, none for a file
+  change.hollowSet = [hollowed, pendingHollow]; hollowed = pendingHollow; pendingHollow = new Set();
+  if (change.length || change.labels || change.hollowSet[0].size || change.hollowSet[1].size) { undoStack.push(change); redoStack.length = 0; changed(); }
   if (nextPrefix !== undefined) {
     prefix = nextPrefix; mapTileset = nextTileset; ownSets = null; tileUndo = null; $("tileundo").disabled = true;
     choice = choiceFor(mapTileset && prefix ? tilesetBmp(prefix) : null, arts);
@@ -271,9 +278,11 @@ $("randomize").addEventListener("click", async () => {
   const thickness = Number($("genthick").value) || ($("fillpiece").value === "empty" ? 1 : 0), size = $("gensize").value;
   if (mode) {
     const curve = Number($("gencurve").value);
-    const g = Mapgen.generate(seed, { mode, size, thickness, tile, tiles: wallLayout, tiles2: secondWallSet(), doors: $("gendoors").checked,
+    const opts = { mode, size, thickness, tile, tiles: wallLayout, tiles2: secondWallSet(), doors: $("gendoors").checked,
       shapes: $("genshapes").value, symmetry: $("genmirror").value, curve,
-      layout: $("genbaselayout").value, width: Number($("genwidth").value), loops: $("genloops").value, wild: Number($("genwild").value) });
+      layout: $("genbaselayout").value, width: Number($("genwidth").value), loops: $("genloops").value, wild: Number($("genwild").value) };
+    const g = Mapgen.generate(seed, opts);
+    pendingHollow = thickness ? hollowOf(g.grid, Mapgen.generate(seed, { ...opts, thickness: 0 }).grid) : new Set();
     // what the Walls slider made: below its middle only straight walls, past it some curves, at its end today's curves
     const walls = Mapgen.BASE_MODES[mode]
       ? (curve <= 0 ? "square corners" : curve < 0.35 ? "some corners cut" : curve < 0.7 ? "corners cut at 45°" : "rounded corners where corridors are wide enough")
@@ -291,10 +300,12 @@ $("randomize").addEventListener("click", async () => {
     showChecks(g.checks, Mapgen.BASE_MODES[mode] ? undefined : g.shapes);
     return;
   }
-  const g = LvlGen.generate(seed, {
+  const opts = {
     layout: $("genlayout").value, size, symmetry: Number($("gensym").value),
     thickness, density: Number($("gendensity").value), flags: $("genflags").checked, tile, tiles: wallLayout,
-  });
+  };
+  const g = LvlGen.generate(seed, opts);
+  pendingHollow = thickness ? hollowOf(g.grid, LvlGen.generate(seed, { ...opts, thickness: 0 }).grid) : new Set();
   if (!await replaceMap(g.grid, undefined, undefined, `A random ${LvlGen.GEN_LAYOUTS[g.layout].toLowerCase()} map. Randomize again for another, or draw on it.`)) return;
   $("genseed").textContent = `Seed ${seed}`;
   showChecks([]);
@@ -627,6 +638,12 @@ $("tileundo").addEventListener("click", () => {
 // Fill choice back with the tiles, so the choice always says how the map's rock is filled. The page
 // starts flat whatever the browser restored.
 let fillNow = "flat";
+/** The tiles empty in a hollow map that are wall in the same map drawn solid. */
+function hollowOf(hollowGrid, solidGrid) {
+  const out = new Set();
+  for (let i = 0; i < N * N; i++) if (!hollowGrid[i] && solidGrid[i] >= 1 && solidGrid[i] <= 161) out.add(i);
+  return out;
+}
 const showFill = (m) => { fillNow = Autotile.setFill(m) === "details" ? "details" : m === "empty" ? "empty" : "flat"; $("fillpiece").value = fillNow; };
 showFill("flat");
 const inLabel = (x, y) => labels.some((l) => x >= l.x && y >= l.y && x < l.x + (l.w || 1) && y < l.y + (l.h || 1));
@@ -649,12 +666,17 @@ const FILL_WORDS = { flat: "flat", details: "with the style's details", empty: "
 $("fillpiece").addEventListener("change", (e) => {
   const was = fillNow, sets = setsOf();
   showFill(e.target.value);
-  const now = fillNow, step = now === "empty" ? Rock.hollow(grid) : was === "empty" ? Rock.refill(grid, inLabel, insideOf) : [];
+  const now = fillNow, back = now !== "empty" && was === "empty", known = hollowed.size;
+  const step = now === "empty" ? Rock.hollow(grid) : back ? Rock.refill(grid, hollowed, inLabel, insideOf) : [];
   const moved = step.length;
+  if (now === "empty") { step.hollowed = step.map(([i]) => i); for (const i of step.hollowed) hollowed.add(i); }
+  if (back) { step.refilled = step.map(([i]) => i); for (const i of step.refilled) hollowed.delete(i); }
   step.push(...(sets.length ? Autotile.retile(grid, sets, sets) : []));
   const what = FILL_WORDS[now];
   const done = now === "empty" ? (moved ? `Hollowed the rock: ${tilesWord(moved)} emptied, leaving a band of wall one tile deep. Undo fills it again.` : "Rock is empty-filled: there was no solid rock to hollow.")
-    : was === "empty" ? (moved ? `Filled ${moved.toLocaleString()} hollow tile${moved === 1 ? "" : "s"} back, ${what}. Undo hollows them again.` : `Rock is filled ${what}; there were no sealed hollows to fill.`)
+    : back ? (moved ? `Filled ${moved.toLocaleString()} hollow tile${moved === 1 ? "" : "s"} back, ${what}. Undo hollows them again.`
+      : !known ? "Can't tell rock from rooms on this map, so nothing was filled: fill hollow rock by hand (the Fill tool or a filled shape). New walls are drawn " + what + "."
+      : `Rock is filled ${what}; nothing the editor hollowed is still sealed and empty.`)
     : step.length ? `Refilled ${tilesWord(step.length)} ${what}. Undo puts the old tiles back.` : `Rock is filled ${what}.`;
   step.fill = [was, now];
   step.undone = `Fill undone: back to ${FILL_WORDS[was]}.`; step.redone = done;
