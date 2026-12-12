@@ -124,6 +124,28 @@ class DesignerRuntime(unittest.TestCase):
         for i, t in enumerate(times):  # never 9 inside one second, the backlog included
             self.assertLessEqual(sum(1 for u in times[i:] if u - t < 0.95), 8, times)
 
+    def test_counter_add_set_and_tests(self):
+        text = self.run_pack("counters", "--duration", "1")
+        hud = self.lines(text, "on_draw_hud")
+        sounds = re.findall(r"plays sounds/(\w+)\.wav", text)
+        # Add and Set change the value without starting the counter; an Add that reaches the stop
+        # value ends it; a range is above and below together; a started counter tests running.
+        self.assertEqual(sounds, ["stopped", "between", "stopped", "end", "running"], text)
+        self.assertTrue(any('"C 2"' in h for h in hud), text)
+        self.assertTrue(any('"C 4"' in h for h in hud), text)
+        self.assertIn('"C 5"', hud[-1])
+
+    def test_multi_kill_in_nine_rules(self):
+        text = self.run_pack("multikill", "--duration", "5")
+        hud = self.lines(text, "on_draw_hud")
+        sounds = re.findall(r"plays sounds/(\w+)\.wav", text)
+        # Five kills in a row, then a gap: the first kill of each chain plays nothing.
+        self.assertEqual(sounds, ["double", "triple", "quad", "penta", "double"], text)
+        self.assertEqual([int(n) for n in re.findall(r"bursts (\d+) ", text)], [16, 24], text)
+        self.assertRegex(text, r"bursts 16 .* in the HUD")  # at the Quad banner
+        self.assertTrue(any('"DOUBLE KILL x2"' in h for h in hud), text)
+        self.assertTrue(any('"PENTA KILL x5"' in h and "QUAD" not in h for h in hud), text)  # each tier hides the last
+
     def test_a_big_design_stays_inside_the_limits(self):
         text = self.run_pack("budget", "--duration", "1")
         hud = self.lines(text, "on_draw_hud")[0]

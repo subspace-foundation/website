@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.1.1. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.2.0. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -13,6 +13,7 @@
 --   design.hide(id)              hide it (it fades out if it has a fade)
 --   design.set(id, field, value) change a field: 'text', 'asset', 'x', 'y', or 'opts.color'...
 --   design.counter(id)           a counter's value
+--   design.chain(moment, secs)   how many of a moment in a row, each within secs of the last
 --   design.on_draw_hud(ui) ...   the design's own hooks, to call from yours if you define one
 --
 -- On top of a pack that has its own hooks, install({ beside = true }) at the end of main.lua
@@ -24,8 +25,14 @@
 --
 -- 1.1.1: a burst at an element that isn't drawn yet (one the same rule just showed) waits for
 -- the element's first draw, up to a second and 8 bursts, instead of being skipped.
+--
+-- 1.2.0: counters take `add` and `set` actions (a `set` names a counter where an element's
+-- `set` names a target; neither starts nor stops the counter) and a `running`
+-- test; a rule's moment can carry `within = S`, which counts that moment in a row, each within S
+-- seconds of the last, for `chain_is` / `chain_at_least` tests and the {chain} and {chain.title}
+-- tokens (titles from the design's `chain_titles`, like `streak_titles`).
 
-local M = { version = '1.1.1' }
+local M = { version = '1.2.0' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -72,14 +79,35 @@ function M.load(name)
   for _, c in ipairs(spec.counters or {}) do counterSpec[c.id] = c end
   local rulesFor = {}
   local everyRules = {}
+  local withinFor = {}  -- moment -> { secs, ... }: the chains to count when it happens
   for _, r in ipairs(spec.rules or {}) do
     rulesFor[r.when] = rulesFor[r.when] or {}
     table.insert(rulesFor[r.when], r)
+    if type(r.within) == 'number' and r.within > 0 then
+      local w = withinFor[r.when] or {}
+      withinFor[r.when] = w
+      local seen = false
+      for _, v in ipairs(w) do if v == r.within then seen = true end end
+      if not seen then table.insert(w, r.within) end
+    end
     local secs = type(r.when) == 'string' and tonumber(string.match(r.when, '^every%.([%d%.]+)$'))
     if secs and secs > 0 then table.insert(everyRules, { rule = r, every = secs, acc = 0 }) end
   end
   local titles = copy(STREAK_TITLES)
   for k, v in pairs(spec.streak_titles or {}) do titles[tonumber(k) or k] = v end
+  local chainTitles = {}
+  for k, v in pairs(spec.chain_titles or {}) do
+    if tonumber(k) then chainTitles[tonumber(k)] = v end
+  end
+  -- A chain's title: its own, or the highest one below it (so 12 in a row keeps 10's title).
+  local function chainTitle(n)
+    n = tonumber(n) or 0
+    local best, bestK = '', 0
+    for k, v in pairs(chainTitles) do
+      if k <= n and k > bestK then best, bestK = v, k end
+    end
+    return best
+  end
 
   -- State
   local now = 0
@@ -91,6 +119,9 @@ function M.load(name)
   local boxes = {}      -- id -> { x, y } centre last drawn on the HUD, for bursts at an element
   local waiting = {}    -- id -> { { spec, at }, ... } bursts at an element not drawn yet (8 at most, 1 s old at most)
   local handlers = {}   -- moment -> { fn, ... } from design.on
+  local chains = {}     -- 'moment|secs' -> { last, n }: that moment in a row, each within secs
+  local lastChain = 0   -- the chain the last chain rule saw, for {chain} outside a shown element
+  local fire           -- fire(moment, ev), below; counters fire their end through it
   local rate = { burst = {}, sound = {}, music = {} }
 
   -- At most `cap` starts in any one second (a sliding window, as the client counts).
@@ -126,6 +157,10 @@ function M.load(name)
       return c and c.value
     elseif head == 'vars' then
       return vars and vars[rest]
+    elseif head == 'chain' then
+      local n = (vars and vars._chain) or lastChain
+      if rest == 'title' then return chainTitle(n) end
+      if rest == '' then return n end
     elseif head == 'streak' and rest == 'title' then
       local n = streak or stats.streak
       return titles[n] or (n >= 6 and (titles[6] or 'GODLIKE')) or ''
@@ -165,22 +200,29 @@ function M.load(name)
       if type(text) ~= 'string' or not string.find(string.lower(text), string.lower(cond.contains), 1, true) then return false end
     end
     if cond.mine ~= nil and (ev and ev.mine) ~= cond.mine then return false end
+    if cond.chain_is or cond.chain_at_least then
+      local n = ev and ev.chain
+      if not n then return false end
+      if cond.chain_is and n ~= cond.chain_is then return false end
+      if cond.chain_at_least and n < cond.chain_at_least then return false end
+    end
     if cond.counter then
       local c = counters[cond.counter]
       if not c then return false end
+      if cond.running ~= nil and c.running ~= cond.running then return false end
       if cond.below and not (c.value < cond.below) then return false end
       if cond.above and not (c.value > cond.above) then return false end
     end
     return true
   end
 
-  local function show(id, vars, mode)
+  local function show(id, vars, mode, chain)
     if not byId[id] then return end
     local s = shown[id]
     if s and not s.hiding and mode == 'keep' then return end
     gens[id] = (gens[id] or 0) + 1
-    local filled = {}
-    for k, v in pairs(vars or {}) do filled[k] = fill(v, nil) end
+    local filled = { _chain = chain }
+    for k, v in pairs(vars or {}) do filled[k] = fill(v, filled) end
     shown[id] = { born = now, vars = filled, gen = gens[id], streak = stats.streak }
   end
 
@@ -210,21 +252,36 @@ function M.load(name)
     return nil
   end
 
-  local function counterAct(act, id)
+  local function counterAct(act, id, value)
     local c, cs = counters[id], counterSpec[id]
     if not c then return end
     if act == 'start' then c.running = true; c.acc = 0
     elseif act == 'stop' then c.running = false
-    elseif act == 'reset' then c.running = false; c.acc = 0; c.value = cs.from or 0 end
+    elseif act == 'reset' then c.running = false; c.acc = 0; c.value = cs.from or 0
+    elseif act == 'add' or act == 'set' then
+      value = tonumber(value) or 0
+      c.value = act == 'add' and c.value + value or value
+      -- Reaching the stop value this way ends the counter as its own count would.
+      local step = cs.step or -1
+      if cs.stop_at ~= nil and (step < 0 and c.value <= cs.stop_at or step > 0 and c.value >= cs.stop_at) then
+        c.value = cs.stop_at
+        c.running = false
+        if cs.remember then oss.save('designer.counter.' .. id, c.value) end
+        fire('counter.' .. id .. '.end', { counter = id, value = c.value })
+        return
+      end
+    end
     if cs.remember then oss.save('designer.counter.' .. id, c.value) end
   end
 
   local function run(a, ev)
     local act = a.act
-    if act == 'show' then show(a.target, a.vars, a.mode)
+    if act == 'show' then show(a.target, a.vars, a.mode, ev and ev.chain)
     elseif act == 'hide' then hide(a.target)
-    elseif act == 'set' then D.set(a.target, a.field, a.value)
-    elseif act == 'start' or act == 'stop' or act == 'reset' then counterAct(act, a.counter)
+    elseif act == 'set' and a.counter == nil then D.set(a.target, a.field, a.value)
+    elseif act == 'start' or act == 'stop' or act == 'reset' or act == 'add' or act == 'set' then
+      -- `set` with a counter (and no target) sets the counter; with a target, an element's field.
+      counterAct(act, a.counter, a.value)
     elseif act == 'burst' then
       if not oss.burst then return end
       local spec = copy(a.spec)
@@ -257,8 +314,6 @@ function M.load(name)
   end
 
   -- Moments -------------------------------------------------------------------------------
-
-  local fire
 
   local function derive(moment, ev)
     if moment == 'kill.mine' then
@@ -294,11 +349,21 @@ function M.load(name)
       ev.mine = mp ~= nil and ev.killer ~= nil and ev.killer.pid == mp and not ev.died
     end
     derive(moment, ev)
+    for _, secs in ipairs(withinFor[moment] or {}) do
+      local k = moment .. '|' .. secs
+      local c = chains[k]
+      if c and now - c.last <= secs then c.n = c.n + 1 else c = { n = 1 }; chains[k] = c end
+      c.last = now
+    end
     for _, r in ipairs(rulesFor[moment] or {}) do
+      local c = r.within and chains[moment .. '|' .. r.within]
+      ev.chain = c and c.n or nil
+      if ev.chain then lastChain = ev.chain end
       if passes(r.cond, ev) then
         for _, a in ipairs(r.actions or {}) do run(a, ev) end
       end
     end
+    ev.chain = nil
     for _, fn in ipairs(handlers[moment] or {}) do fn(ev) end
     after(moment, ev)
   end
@@ -472,6 +537,11 @@ function M.load(name)
       over[id][key] = value
     end
   end
+  function D.chain(moment, secs)
+    local c = chains[moment .. '|' .. secs]
+    return c and now - c.last <= secs and c.n or 0
+  end
+
   function D.counter(id)
     local c = counters[id]
     return c and c.value

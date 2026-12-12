@@ -1,5 +1,5 @@
 // What the When tab offers: the moments a rule can wait for, the conditions and actions it can
-// have, and the catalogue of what a pack can show. Every one is something designer runtime 1.1.1
+// have, and the catalogue of what a pack can show. Every one is something designer runtime 1.2.0
 // already runs (static/create/designer/runtime.lua); nothing here adds to the runtime. No DOM, so
 // it's tested in node.
 
@@ -16,23 +16,24 @@ export const KEYS = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10"
  * The moments, in the order the When tab lists them. `param` is the part of the moment's name the
  * author picks (key.F9, counter.round.end, every.5); `conds` the conditions it may have beyond the
  * counter ones every moment may have. `fires` is the live stage's event that makes it happen, if any.
+ * `chain`: the moment can repeat, so a rule can count it in a row ("within S s of the last one").
  */
 export const MOMENTS = [
-  { id: "kill.mine", label: "I make a kill", conds: ["streak"], fires: "kill.mine",
+  { id: "kill.mine", label: "I make a kill", conds: ["streak"], chain: true, fires: "kill.mine",
     help: "Your ship kills another. The pack counts your kills and streak from the kill line." },
   { id: "streak", label: "My streak goes up", conds: ["streak"], fires: "kill.mine",
     help: "Right after each of your kills, with the new streak: add “streak at least 3” for a banner at three." },
-  { id: "death", label: "I die", conds: ["streak"], fires: "death",
+  { id: "death", label: "I die", conds: ["streak"], chain: true, fires: "death",
     help: "Your ship is killed. Its streak condition is the streak that just ended." },
-  { id: "kill", label: "Any kill in the arena", conds: ["mine"], fires: "kill",
+  { id: "kill", label: "Any kill in the arena", conds: ["mine"], chain: true, fires: "kill",
     help: "Every kill the kill line shows, yours and everyone else's." },
-  { id: "goal", label: "A goal is scored", conds: [], fires: "goal",
+  { id: "goal", label: "A goal is scored", conds: [], chain: true, fires: "goal",
     help: "When the client announces a goal in a ball game." },
   { id: "flag_victory", label: "A flag game is won", conds: [], fires: "flag_victory",
     help: "When the client announces a flag game's winner." },
-  { id: "chat.arena", label: "An arena message says…", conds: ["contains"], fires: "arena",
+  { id: "chat.arena", label: "An arena message says…", conds: ["contains"], chain: true, fires: "arena",
     help: "An arena message (the yellow lines) that contains your text. This is how a pack follows a classic game mode: most announce rounds and wins in arena messages." },
-  { id: "key", label: "I press a key", param: "key", conds: [],
+  { id: "key", label: "I press a key", param: "key", conds: [], chain: true,
     help: "A key the pack binds. The client refuses keys that fire, steer or type, so pick a function or editing key; the player may rebind it." },
   { id: "counter", label: "A counter ends", param: "counter", conds: [],
     help: "One of the pack's counters reaches its stop value." },
@@ -57,7 +58,18 @@ export const ACTIONS = [
   { id: "start", label: "Start", help: "Start a counter counting." },
   { id: "stop", label: "Stop", help: "Stop a counter where it is." },
   { id: "reset", label: "Reset", help: "Stop a counter and put it back to its start value." },
+  { id: "add", label: "Add to", help: "Add a number to a counter (take one away with a minus). It doesn't start or stop it; reaching its stop value ends it." },
+  { id: "setcounter", act: "set", label: "Put", help: "Put a counter at a number. It doesn't start or stop it; reaching its stop value ends it." },
 ];
+
+/**
+ * An action's kind as the When tab offers it: a `set` that names a counter is "setcounter" (the
+ * runtime's counter set); one that names an element is the element "set".
+ */
+export const actionKind = (a) => (a.act === "set" && a.counter !== undefined && a.target === undefined ? "setcounter" : a.act);
+
+/** The longest "within" a chain may have, in seconds. */
+export const MAX_WITHIN = 60;
 
 /** What a Set action may change: the field as the runtime's design.set takes it. */
 export const SET_FIELDS = [
@@ -117,6 +129,8 @@ export const CATALOGUE = [
   { group: "Arena", token: "{scores.teams.0}", where: "A team's score (team 0 here), when the scoreboard shows it." },
   { group: "Your pack", token: "{counter.<id>}", where: "One of your counters; add :clock for 1:05 or :int for a whole number." },
   { group: "Your pack", token: "{vars.<name>}", where: "A value the rule that showed the element gave it." },
+  { group: "Your pack", token: "{chain}", where: "How many in a row the rule that showed the element counted (a rule with “within”)." },
+  { group: "Your pack", token: "{chain.title}", where: "That count's title from the design's chain titles: DOUBLE KILL at 2, and so on." },
   { group: "main.lua only", lua: "oss.players()", where: "The stat box (F2) in its current view: name, team, kills." },
   { group: "main.lua only", lua: "oss.visible_players()", where: "Ships drawn on screen or on the radar; never ones out of sight." },
   { group: "main.lua only", lua: "oss.flags(), oss.balls()", where: "Flags and balls drawn on screen or on the radar." },
@@ -170,9 +184,16 @@ export function ruleTitle(rule) {
     if (c.streak_at_least) s += `, streak ${c.streak_at_least}+`;
     if (c.streak_is) s += `, streak ${c.streak_is}`;
   }
+  if (rule.within !== undefined) {
+    const n = c.chain_is ?? c.chain_at_least;
+    s += n ? `, ${n}${c.chain_at_least !== undefined ? "+" : ""} in a row within ${rule.within} s` : `, in a row within ${rule.within} s`;
+  }
   if (c.counter) {
-    if (c.below !== undefined) s += `, ${c.counter} below ${c.below}`;
-    if (c.above !== undefined) s += `, ${c.counter} above ${c.above}`;
+    if (c.running === true) s += `, while ${c.counter} runs`;
+    if (c.running === false) s += `, while ${c.counter} is stopped`;
+    if (c.below !== undefined && c.above !== undefined) s += `, ${c.counter} between ${c.above} and ${c.below}`;
+    else if (c.below !== undefined) s += `, ${c.counter} below ${c.below}`;
+    else if (c.above !== undefined) s += `, ${c.counter} above ${c.above}`;
   }
   return s;
 }
@@ -218,17 +239,29 @@ export function ruleProblems(design, { sounds = null } = {}) {
       if (c[f] !== undefined && !(Number.isInteger(c[f]) && c[f] >= 1)) out.push({ ...at, field: f, message: "A streak is a whole number from 1." });
     if (c.counter !== undefined) {
       if (!counters.has(c.counter)) out.push({ ...at, field: "counter", message: `There's no counter called ${c.counter}.` });
-      if (c.below === undefined && c.above === undefined) out.push({ ...at, field: "counter", message: "Say whether the counter is below or above a number." });
+      if (c.below === undefined && c.above === undefined && c.running === undefined) out.push({ ...at, field: "counter", message: "Say whether the counter is running, stopped, or below or above a number." });
+      if (isNum(c.below) && isNum(c.above) && c.below <= c.above) out.push({ ...at, field: "counter", message: `No number is above ${c.above} and below ${c.below}: this rule never runs.` });
+    }
+    if (r.within !== undefined) {
+      if (!momentOf(r.when)?.chain) out.push({ ...at, field: "within", message: "Only a moment that repeats (a kill, a death, a goal, a key, an arena message) can count in a row." });
+      else if (!(isNum(r.within) && r.within > 0 && r.within <= MAX_WITHIN)) out.push({ ...at, field: "within", message: `“Within” is more than 0 and at most ${MAX_WITHIN} seconds.` });
+    }
+    for (const f of ["chain_is", "chain_at_least"]) {
+      if (c[f] === undefined) continue;
+      if (!(Number.isInteger(c[f]) && c[f] >= 1)) out.push({ ...at, field: f, message: "A count in a row is a whole number from 1." });
+      else if (r.within === undefined) out.push({ ...at, field: f, message: "Say “within how many seconds” on the moment: a count in a row needs it." });
     }
     if (!(r.actions || []).length) out.push({ ...at, field: "actions", message: "This rule does nothing yet: add what happens." });
     (r.actions || []).forEach((a, j) => {
       const aat = { rule: i, action: j };
       const where = (x) => (typeof x === "string" && x.startsWith("element:") ? x.slice(8) : null);
-      if (["show", "hide", "set"].includes(a.act) && !elements.has(a.target))
+      const kind = actionKind(a);
+      if (["show", "hide", "set"].includes(kind) && !elements.has(a.target))
         out.push({ ...aat, field: "target", message: a.target ? `There's no element called ${a.target}.` : "Pick an element." });
-      if (a.act === "set" && !SET_FIELDS.some((f) => f.id === a.field)) out.push({ ...aat, field: "field", message: "Pick what to change." });
-      if (["start", "stop", "reset"].includes(a.act) && !counters.has(a.counter))
+      if (kind === "set" && !SET_FIELDS.some((f) => f.id === a.field)) out.push({ ...aat, field: "field", message: "Pick what to change." });
+      if (["start", "stop", "reset", "add", "setcounter"].includes(kind) && !counters.has(a.counter))
         out.push({ ...aat, field: "counter", message: a.counter ? `There's no counter called ${a.counter}.` : "Pick a counter." });
+      if (["add", "setcounter"].includes(kind) && !isNum(a.value)) out.push({ ...aat, field: "value", message: "This must be a number." });
       if (a.act === "burst") {
         const el = where(a.spec?.at);
         if (el !== null && !elements.has(el)) out.push({ ...aat, field: "at", message: `There's no element called ${el}.` });
@@ -272,25 +305,31 @@ export function newAction(act, design) {
   if (act === "set") return { act, target: firstShown?.id ?? "", field: "text", value: "" };
   if (act === "burst") return { act, spec: { ...structuredClone(BURSTS.sparks.spec), at: "me" } };
   if (act === "sound") return { act, asset: "", volume: 0.8 };
+  if (act === "add") return { act, counter: firstCounter ?? "", value: 1 };
+  if (act === "setcounter") return { act: "set", counter: firstCounter ?? "", value: 0 };
   return { act, counter: firstCounter ?? "" };
 }
 
 /**
  * The live stage's events (stage.js `fire` kinds and their argument) that make a rule's moment
  * happen, or null when the stage can't: keys, counters, every and main.lua moments run on their own.
- * A streak rule gets as many kills as its streak needs; an arena-message rule, its text.
+ * A streak rule gets as many kills as its streak needs; a chain rule ("in a row"), as many of its
+ * moment as the chain needs, at once, so all fall within its seconds; an arena-message rule, its text.
  */
 export function trySteps(rule) {
   const { kind } = parseMoment(rule.when);
   const c = rule.cond || {};
-  const kills = (n) => Array.from({ length: Math.min(Math.max(n, 1), 8) }, () => ["kill.mine", ""]);
+  const times = (n, cap) => Math.min(Math.max(n || 1, 1), cap);
+  const rep = (step, n) => Array.from({ length: n }, () => step);
+  const chain = rule.within !== undefined ? times(c.chain_is ?? c.chain_at_least, 10) : 1;
+  const kills = (n) => rep(["kill.mine", ""], Math.max(times(n, 8), chain));
   switch (kind) {
     case "kill.mine": case "streak": return kills(c.streak_at_least ?? c.streak_is ?? 1);
-    case "death": return [...(c.streak_at_least || c.streak_is ? kills(c.streak_at_least ?? c.streak_is) : []), ["death", ""]];
-    case "kill": return [[c.mine === true ? "kill.mine" : "kill", ""]];
-    case "goal": return [["goal", "0"]];
+    case "death": return [...(c.streak_at_least || c.streak_is ? kills(c.streak_at_least ?? c.streak_is) : []), ...rep(["death", ""], chain)];
+    case "kill": return rep([c.mine === true ? "kill.mine" : "kill", ""], chain);
+    case "goal": return rep(["goal", "0"], chain);
     case "flag_victory": return [["flag_victory", "0 1000"]];
-    case "chat.arena": return c.contains ? [["arena", c.contains]] : null;
+    case "chat.arena": return c.contains ? rep(["arena", c.contains], chain) : null;
     default: return null;
   }
 }

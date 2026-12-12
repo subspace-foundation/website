@@ -384,6 +384,7 @@ export class Editor {
       const r = d.rules?.[i];
       if (!r) return;
       r.when = when;
+      delete r.within; // a new moment starts counting each time, not in a row
       if (cond && Object.keys(cond).length) r.cond = clone(cond); else delete r.cond;
     });
   }

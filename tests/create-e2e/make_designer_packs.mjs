@@ -38,6 +38,8 @@ ${body}
 end
 `;
 
+const TIERS = ["double", "triple", "quad", "penta", "hexa", "septa", "octa", "nona", "deca"];
+
 const PACKS = {
   // Anchors, layers and tokens: drawn from the design alone, with the stub main.lua.
   hud: {
@@ -121,6 +123,39 @@ const PACKS = {
     }),
     main: authorMain(`  at(1.5, function() design.show('late') end)`),
   },
+  // Counter Add and Set (neither starts nor stops it), the running and range tests, and an Add
+  // that reaches the stop value ending the counter.
+  counters: {
+    design: design({
+      elements: [{ id: "c", kind: "text", layer: "hud", anchor: "top-left", x: 4, y: 4, text: "C {counter.c}" }],
+      counters: [{ id: "c", from: 0, step: 1, every: 100, stop_at: 5 }],
+      rules: [
+        { id: "a", when: "add2", actions: [{ act: "add", counter: "c", value: 2 }] },
+        { id: "b", when: "set4", actions: [{ act: "set", counter: "c", value: 4 }] },
+        { id: "c", when: "add1", actions: [{ act: "add", counter: "c", value: 1 }] },
+        { id: "go", when: "go", actions: [{ act: "start", counter: "c" }] },
+        { id: "stopped", when: "probe", cond: { counter: "c", running: false }, actions: [{ act: "sound", asset: "sounds/stopped.wav" }] },
+        { id: "running", when: "probe", cond: { counter: "c", running: true }, actions: [{ act: "sound", asset: "sounds/running.wav" }] },
+        { id: "between", when: "probe", cond: { counter: "c", above: 1, below: 3 }, actions: [{ act: "sound", asset: "sounds/between.wav" }] },
+        { id: "end", when: "counter.c.end", actions: [{ act: "sound", asset: "sounds/end.wav" }] },
+      ],
+    }),
+    main: authorMain(`  at(0.2, function() design.fire('add2', {}) end)
+  at(0.3, function() design.fire('probe', {}) end)
+  at(0.4, function() design.fire('set4', {}) end)
+  at(0.5, function() design.fire('probe', {}) end)
+  at(0.6, function() design.fire('add1', {}) end)
+  at(0.7, function() design.fire('go', {}) end)
+  at(0.8, function() design.fire('probe', {}) end)`),
+    sounds: ["sounds/stopped.wav", "sounds/running.wav", "sounds/between.wav", "sounds/end.wav"],
+  },
+  // Multi Kill made in the When tab: one "in a row" rule per tier, no counters (website#344).
+  multikill: {
+    design: multiKillDesign(),
+    main: authorMain([0.2, 0.4, 0.6, 0.8, 1.0, 4.5, 4.7].map((s, k) =>
+      `  at(${s}, function() design.fire('kill', { killer = { pid = 0 }, killed = { pid = ${k + 1} } }) end)`).join("\n")),
+    sounds: TIERS.map((t) => `sounds/${t}.wav`),
+  },
   // A big design stays inside the client's per-hook limits.
   budget: {
     design: design({
@@ -165,6 +200,46 @@ function whenDesign() {
   ed.setAction(chat, 1, "value", "Round over");
   const problems = ruleProblems(ed.design, { sounds: ["sounds/streak.wav"] });
   if (problems.length) throw new Error(`the When design has problems: ${JSON.stringify(problems)}`);
+  return ed.design;
+}
+
+// Multi Kill (website#344), made with the When tab's operations: kills within 3 s of each other
+// chain Double to Deca. Each tier is one rule, "I make a kill, in a row within 3 s, count is N",
+// with its own banner, voice and, from 4, a burst at its banner; Deca is "count at least 10".
+function multiKillDesign() {
+  const ed = new Editor(design({ chain_titles: Object.fromEntries(TIERS.map((t, k) => [k + 2, `${t.toUpperCase()} KILL`])) }));
+  const banners = TIERS.map(() => {
+    const id = ed.add("text", "hud");
+    ed.set(id, "visible", "shown");
+    ed.set(id, "anchor", "top");
+    ed.set(id, "y", 160);
+    ed.set(id, "life", 2);
+    ed.set(id, "text", "{chain.title} x{chain}");
+    return id;
+  });
+  TIERS.forEach((tier, k) => {
+    const n = k + 2;
+    const r = ed.addRule(newRule("kill.mine", ed.design));
+    ed.setRule(r, "within", 3);
+    ed.setCond(r, n === 10 ? { chain_at_least: 10 } : { chain_is: n });
+    ed.addAction(r, newAction("show", ed.design));
+    ed.setAction(r, 0, "target", banners[k]);
+    if (k > 0) {
+      ed.addAction(r, newAction("hide", ed.design));
+      ed.setAction(r, 1, "target", banners[k - 1]);
+    }
+    ed.addAction(r, newAction("sound", ed.design));
+    ed.setAction(r, ed.rules[r].actions.length - 1, "asset", `sounds/${tier}.wav`);
+    if (n >= 4) {
+      ed.addAction(r, newAction("burst", ed.design));
+      const j = ed.rules[r].actions.length - 1;
+      ed.setAction(r, j, "spec.count", 8 * (n - 2));
+      ed.setAction(r, j, "spec.at", `element:${banners[k]}`);
+    }
+  });
+  const problems = ruleProblems(ed.design, { sounds: TIERS.map((t) => `sounds/${t}.wav`) });
+  if (problems.length) throw new Error(`the Multi Kill design has problems: ${JSON.stringify(problems)}`);
+  if (ed.counters.length || ed.rules.length !== 9) throw new Error("Multi Kill should be 9 rules and no counters");
   return ed.design;
 }
 
