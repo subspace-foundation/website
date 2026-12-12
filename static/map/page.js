@@ -25,6 +25,7 @@ import { Autotile } from "./autotile.js";
 import { OBJECTS, MAX_SIZE, isObject, loadSheets, drawObject } from "./objects.js";
 import { FOUNDRY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff } from "./tilesets.js";
 import { CLASSIC, classicBuilt, loadIndex, sourceLine } from "../tiles/classic.js";
+import { restyleMap, fillMap, THEME_CHOICES } from "./restyle.js";
 
 const { N, TS, SPECIAL } = Lvl;
 const $ = (id) => document.getElementById(id);
@@ -44,6 +45,11 @@ const specialBtns = [];
 // the Foundry, handed-off and Classic community tilesets: { name, bmp, canvas, sets, community? }.
 let choice = "classic", wallLayout = null;
 const arts = { foundry: null, handoff: null };
+// After Restyle in place or Fill them (restyle.js) the map shows its own, new tileset: ownSets are the
+// theme's wall sets when the map followed its layout (so Auto tile still draws right), and tileUndo the
+// tileset before, for ↶ (one step).
+let ownSets = null, tileUndo = null;
+const setsOf = () => (choice === "own" ? ownSets : arts[choice] && arts[choice].sets) || [];
 const tileset = () => (choice === "own" ? mapTileset : arts[choice] ? arts[choice].canvas : null) || defaultTileset;
 
 const say = (text, ok) => { const m = $("msg"); m.textContent = text || ""; m.className = "mapmsg " + (ok ? "ok" : "bad"); };
@@ -89,13 +95,14 @@ function applyChoice() {
   group.append(...community.map((k) => new Option(arts[k].name, k, false, k === choice)));
   pick.replaceChildren(...opts.map(([v, l]) => new Option(l, v, false, v === choice)), ...(community.length ? [group] : []));
   pick.value = choice;
-  const sets = (arts[choice] && arts[choice].sets) || [];
+  const sets = setsOf();
   Autotile.clear();
   for (const l of sets) Autotile.register(l);
   const ws = $("wallset");
   ws.replaceChildren(...sets.map((l, i) => new Option(l.name.replace(/^[^:]*:\s*/, ""), String(i))));
   wallLayout = sets[0] || null;
-  ws.parentElement.hidden = !wallLayout; $("autowrap").hidden = !wallLayout;
+  const restyling = $("wallmode").value === "restyle";
+  ws.parentElement.hidden = restyling || !wallLayout; $("autowrap").hidden = restyling || !wallLayout; $("wallnote").hidden = restyling;
   $("wallnote").textContent = wallLayout ? "Walls auto tile as you draw them: ends, turns, edges and inside corners. Auto tile (T) fixes walls you drag over."
     : "This tileset has no wall sets: tiles are drawn as you pick them. Choose Foundry to auto tile walls.";
   const tidy = tidyButton(); if (tidy) tidy.hidden = !wallLayout;
@@ -109,7 +116,7 @@ function noteBlankSlots() {
   let tiles = 0;
   const kinds = new Set();
   if (blank.size) for (let i = 0; i < N * N; i++) if (blank.has(grid[i])) { tiles++; kinds.add(grid[i]); }
-  note.hidden = tiles === 0;
+  note.hidden = tiles === 0; $("fillblank").hidden = tiles === 0;
   if (tiles) note.textContent = `${tiles.toLocaleString()} wall tiles (${kinds.size} kinds) sit in slots this map's own tileset fills with one flat colour, so they show as solid blocks here and in game. Maps like this usually come with a .lvz file that draws over them.`;
 }
 function showName() { $("mapname").textContent = name + ".lvl"; }
@@ -167,7 +174,7 @@ async function replaceMap(next, nextPrefix, nextTileset, note, madeLabels) {
   }
   if (change.length || change.labels) { undoStack.push(change); redoStack.length = 0; changed(); }
   if (nextPrefix !== undefined) {
-    prefix = nextPrefix; mapTileset = nextTileset;
+    prefix = nextPrefix; mapTileset = nextTileset; ownSets = null; tileUndo = null; $("tileundo").disabled = true;
     choice = choiceFor(mapTileset && prefix ? tilesetBmp(prefix) : null, arts);
     applyChoice();
   }
@@ -239,7 +246,7 @@ function showChecks(checks, shapes) {
 }
 /** The wall set after the one walls are drawn with: the motifs' walls, so they read as built pieces. */
 function secondWallSet() {
-  const sets = (arts[choice] && arts[choice].sets) || [], i = sets.indexOf(wallLayout);
+  const sets = setsOf(), i = sets.indexOf(wallLayout);
   return sets.length > 1 && i >= 0 ? sets[(i + 1) % sets.length] : null;
 }
 $("randomize").addEventListener("click", async () => {
@@ -536,11 +543,58 @@ function savedPrefix() {
   catch { say("The classic tiles that keep this map's labels haven't loaded. Try again in a moment.", false); return undefined; }
 }
 $("tilesetpick").addEventListener("change", (e) => {
-  choice = e.target.value; applyChoice(); changed();
+  choice = e.target.value; tileUndo = null; $("tileundo").disabled = true; applyChoice(); changed();
   say(choice === "classic" ? "Showing the classic tiles. Walls are drawn as you pick them." : "Tileset changed. Download keeps it in the map.", true);
 });
+// ---- Restyle in place and Fill them (restyle.js): new art for the map's own walls, no tile changed ----
+/** The RGBA of a 304 x 160 tileset canvas, or null. */
+function rgbaOf(canvas) {
+  if (!canvas || canvas.width < 304 || canvas.height < 160) return null;
+  return canvas.getContext("2d").getImageData(0, 0, 304, 160).data;
+}
+/** Makes a restyle's or fill's tileset the map's own (restyle.js wrote it into the prefix, eLVL data
+    kept), with ↶ to put the one before back. */
+function useOwnArt(r, sets) {
+  tileUndo = { prefix, mapTileset, choice, ownSets };
+  prefix = r.prefix;
+  mapTileset = Lvl.decodeBmp(r.bmp);
+  ownSets = sets; choice = "own";
+  $("tileundo").disabled = false;
+  applyChoice(); noteBlankSlots(); changed();
+}
+const themeName = (id) => (THEME_CHOICES.find((c) => c.id === id) || { name: id }).name;
+$("restyletheme").replaceChildren(...THEME_CHOICES.map((c) => new Option(c.name, c.id)));
+$("wallmode").addEventListener("change", (e) => {
+  const re = e.target.value === "restyle";
+  $("restylerow").hidden = !re;
+  $("wallset").parentElement.hidden = re || !wallLayout; $("autowrap").hidden = re || !wallLayout; $("wallnote").hidden = re;
+});
+$("restylego").addEventListener("click", () => {
+  const id = $("restyletheme").value, r = restyleMap({ grid, prefix, shown: rgbaOf(tileset()), choice, themeId: id, n: N });
+  if (!r.changed) { $("restylenote").textContent = "This map has no walls to restyle yet."; return; }
+  useOwnArt(r, r.sets);
+  const s = (k, w) => `${k.toLocaleString()} ${w}${k === 1 ? "" : "s"}`;
+  $("restylenote").textContent = `Redrew ${s(r.redrawn, "wall slot")} in ${s(r.structures, "structure")} in ${themeName(id)}`
+    + (r.follows ? ", keeping the slots that already follow its layout" : "") + ". No tile changed; Download keeps the new tileset in the map."
+    + (r.keptArt ? "" : ` Classic tiles are never copied into a map, so its special tiles are ${themeName(id)}'s too.`);
+  say(`Walls restyled in ${themeName(id)}. ↶ puts the old tileset back.`, true);
+});
+$("fillblank").addEventListener("click", () => {
+  const id = $("restyletheme").value, r = fillMap({ grid, prefix, own: rgbaOf(mapTileset), themeId: id, n: N });
+  if (!r.changed) { say("No blank wall slots to fill.", false); return; }
+  useOwnArt(r, null);
+  say(`Filled ${r.plan.size} blank wall slot${r.plan.size === 1 ? "" : "s"} in ${themeName(id)}, each as the piece its walls need. ↶ puts the old tileset back.`, true);
+});
+$("tileundo").addEventListener("click", () => {
+  if (!tileUndo) return;
+  ({ prefix, mapTileset, choice, ownSets } = tileUndo);
+  tileUndo = null; $("tileundo").disabled = true;
+  applyChoice(); noteBlankSlots(); changed();
+  $("restylenote").textContent = "";
+  say("The map's previous tileset is back.", true);
+});
 $("wallset").addEventListener("change", (e) => {
-  const sets = (arts[choice] && arts[choice].sets) || [];
+  const sets = setsOf();
   wallLayout = sets[+e.target.value] || sets[0] || null;
   if (wallLayout && (cur < 1 || cur > 161 || Autotile.owner(cur) !== wallLayout)) pickTile(Autotile.resolve(wallLayout, "lone"));
   say(wallLayout ? `Drawing walls with ${wallLayout.name}.` : "", true);
