@@ -22,7 +22,7 @@ function walls(g) {
 
 test("Base duel keeps its name and id, and is a base mode with 7-tile corridors by default", () => {
   assert.equal(Mapgen.MODES.duel, "Base duel");
-  assert.deepEqual(Mapgen.BASE_MODES.duel, { width: 7 });
+  assert.deepEqual(Mapgen.BASE_MODES.duel, { width: 7, layouts: true });
   assert.deepEqual(Object.keys(Mapgen.BASE_LAYOUTS), ["two-bases", "long"]);
   const g = Mapgen.generate(5, { mode: "duel" });
   assert.equal(g.plan.layout, "two-bases");
