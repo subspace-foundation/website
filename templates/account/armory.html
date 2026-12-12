@@ -1,16 +1,37 @@
 <link rel="stylesheet" href="/static/armory.css">
-<div class="wrap acct armory" data-armory>
-  <header class="acct-head">
+<!-- My Armory: the maintainer's Dare zone Armory page, ported (website#333). Its markup is Dare's
+     armory.html with every id the scripts use; static/armory/ holds its scripts. Maps and Game modes
+     are this site's own sections (#am-website, static/armory.js), shown in place of a Dare section. -->
+<script src="/static/armory/api.js" defer></script>
+<script src="/static/armory/boot.js" defer></script>
+<script src="/static/armory/dropdown.js" defer></script>
+<script src="/static/armory/armory-kit.js" defer></script>
+<script src="/static/armory/armory-sets.js" defer></script>
+<script src="/static/armory/armory-icons.js" defer></script>
+<script src="/static/armory/armory.js" defer></script>
+<div class="wrap armory" data-page="armory">
+  <header class="armhead">
     <h1 class="h1">My Armory</h1>
     $nojs
-    <p class="acct-state acct-live" id="armory-state" role="status"></p>
+    <p class="dim">Everything you made or kept to fly with: ships, weapons, items and effects, sets of them, banners, tilesets, maps and game modes. Nothing in your Armory is public until you publish it to the Foundry.</p>
   </header>
+  <p class="panel signin" id="signin" hidden>Sign in to see your Armory. <a class="link" href="/sign-in/?next=%2Farmory%2F">Sign in</a></p>
+  <div class="armbody" id="body" hidden>
+    <nav class="armnav" aria-label="Armory sections"><div id="sections"></div><p class="dim small" id="capacity"></p></nav>
+    <section class="armmain" aria-live="polite">
+      <p class="msg" id="msg" role="status"></p>
+      <div id="groups"></div>
+    </section>
+  </div>
+  <input type="file" id="file" accept=".png,.bmp,.bm2,image/png,image/bmp" hidden>
+</div>
 
+<!-- This site's Maps and Game modes (static/armory.js mounts it; armory.js above shows it). -->
+<div class="acct armory am-website" id="am-website" data-armory data-hosted hidden>
+  <p class="acct-state acct-live" id="armory-state" role="status"></p>
   <div class="acct-live" id="armory-home" hidden>
-    <p class="hint am-lede">What you make and keep, for you alone: nothing in your Armory is public. It keeps ships and graphics you wear, sets of them, banners, tilesets, maps and game modes.</p>
     <p class="formmsg" id="modes-msg" role="status" tabindex="-1"></p>
-
-    <nav class="am-nav" id="am-nav" aria-label="Armory sections"></nav>
+    <nav class="am-nav" id="am-nav" aria-label="Armory sections" hidden></nav>
     <div class="am-fileparts" id="files-home"></div>
 
     <section class="set-sec" data-sec="modes" aria-labelledby="modes-h">
@@ -28,6 +49,32 @@
         <p class="formmsg" id="import-msg" role="status"></p>
       </div>
     </section>
-
   </div>
 </div>
+
+<!-- A new picture: describe it (Prompt), then see it before it's kept; Random and Upload start at the picture. -->
+<dialog id="gendlg" class="armgen" aria-labelledby="reviewtitle">
+  <h3 id="reviewtitle"></h3>
+  <form class="armprompt" id="promptform" hidden>
+    <label for="prompt" id="promptlabel">Describe it</label>
+    <div class="row"><input id="prompt" maxlength="500" placeholder="e.g. glowing green plasma" autocomplete="off">
+      <button type="submit" class="small hot" id="drawbtn">Draw it</button></div>
+    <div class="turnpick" id="lookbox" hidden></div>
+    <div id="guidebox" hidden></div>
+    <p class="dim small">Up and Down bring back what you described before.</p>
+  </form>
+  <div class="armreview" id="review" hidden>
+    <div class="armreviewart" id="reviewart" aria-label="The new picture"></div>
+    <div class="akfrontbox" id="frontbox" hidden></div>
+    <label class="armname">Name <input id="reviewname" maxlength="40" autocomplete="off"></label>
+    <div class="turnpick" id="turnbox" hidden></div>
+  </div>
+  <p class="msg" id="genmsg" role="status"></p>
+  <div class="row armgenacts">
+    <button type="button" class="small hot" id="keep" hidden>Add to Armory</button>
+    <button type="button" class="small" id="publish" hidden title="Add it to your Armory and share it on the Foundry, for every pilot to keep">Publish</button>
+    <button type="button" class="small ghost" id="fly" hidden title="Fly it at the game's own size and speed before you keep it">Watch it fly</button>
+    <button type="button" class="small ghost" id="again" hidden>Try again</button>
+    <button type="button" class="small ghost" id="discard">Cancel</button>
+  </div>
+</dialog>

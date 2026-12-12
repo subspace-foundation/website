@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "commonjs",
+  "description": "The ported Dare zone Armory (website#333) is classic scripts, not ES modules: node tests load them with require."
+}

@@ -853,7 +853,10 @@ class Build(unittest.TestCase):
                 + (["/static/create/start.js"] if page.parent.relative_to(self.out).as_posix() == "create/2" else []) \
                 + (["/static/preview-sound.js"] if 'class="pv-sound"' in text else []) \
                 + (["/static/home-clip.js"] if page == self.out / "index.html" else []) \
-                + (["/static/reel.js"] if page.parent.name == "whats-new" else [])
+                + (["/static/reel.js"] if page.parent.name == "whats-new" else []) \
+                + ([f"/static/armory/{f}.js" for f in ("api", "boot", "dropdown", "armory-kit", "armory-sets",
+                                                       "armory-icons", "armory")]
+                   if page.parent.relative_to(self.out).as_posix() == "armory" else [])  # the ported Dare page (#333)
             self.assertEqual(srcs, want, page.name)
 
     def test_pack_creator_2_is_built_but_not_linked(self):

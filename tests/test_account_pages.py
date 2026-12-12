@@ -259,8 +259,9 @@ class PassPageTest(unittest.TestCase):
 
 
 class ArmoryPageTest(unittest.TestCase):
-    """My Armory (/armory/, website#141): the pilot's saved game modes; its behaviour is
-    static/armory.js, tested under node in tests/account/armory.test.mjs."""
+    """My Armory (/armory/, website#141, #333): the Dare zone Armory, ported (static/armory/, tested
+    under node in tests/account/armory-*.test.mjs), hosting this site's Tilesets, Maps and Game
+    modes (static/armory.js, tests/account/armory.test.mjs and armory-files.test.mjs)."""
 
     @classmethod
     def setUpClass(cls):
@@ -306,7 +307,7 @@ class ArmoryPageTest(unittest.TestCase):
         self.assertRegex(self.html, r'<input type="file" id="am-file"[^>]* disabled>')
 
     def test_says_it_keeps_modes_and_files(self):
-        self.assertIn("It keeps ships and graphics you wear, sets of them, banners, tilesets, maps and game modes.", self.html)
+        self.assertIn("ships, weapons, items and effects, sets of them, banners, tilesets, maps and game modes.", self.html)
         self.assertIn('id="modes-h">Game modes</h2>', self.html)
         self.assertGreater(self.html.index('id="files-home"'), self.html.index('id="armory-home"'))
         # the sections' nav comes first; game modes are the last section, as in its order
@@ -314,7 +315,12 @@ class ArmoryPageTest(unittest.TestCase):
         self.assertGreater(self.html.index('data-sec="modes"'), self.html.index('id="files-home"'))
 
     def test_no_inline_code_and_calls_only_the_armory_and_account_reads(self):
-        self.assertEqual(re.findall(r'<script[^>]*src="([^"]+)"', self.html), ["/static/site.js"])
+        # the site's, then the ported Dare page's scripts in its order, after the adapter (website#333)
+        self.assertEqual(re.findall(r'<script[^>]*src="([^"]+)"', self.html), ["/static/site.js",
+            "/static/armory/api.js", "/static/armory/boot.js", "/static/armory/dropdown.js", "/static/armory/armory-kit.js",
+            "/static/armory/armory-sets.js", "/static/armory/armory-icons.js", "/static/armory/armory.js"])
+        self.assertNotRegex(self.html, r"<script(?![^>]*\ssrc=)[^>]*>", "no inline script")
+        self.assertNotIn("<style", self.html)
         self.assertNotIn(" style=", self.html)
         self.assertNotRegex(self.html, r"\son[a-z]+=")
         js = (build.ROOT / "static/armory.js").read_text() + (build.ROOT / "static/armory-api.js").read_text()

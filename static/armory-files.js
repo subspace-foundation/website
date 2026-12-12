@@ -1,11 +1,10 @@
-/* My Armory's files (website#145, #296): maps, tilesets, graphics, banners and map objects an
-   account keeps, in the page's sections (armory-wear.js SECTIONS): graphics by the sheet they stand
-   in for, a group per sheet with the stock one first. armory.js mounts this with the page's own
-   helpers and `ctx.wear` (armory-sets.js: badges, wearing, sets, Watch it fly); the Foundry uses
-   `fileWords` for its shared files.
+/* My Armory's files (website#145, #296, #333): the tilesets and maps an account keeps. Ships,
+   graphics, banners and map objects are the ported Dare zone Armory's (static/armory/), which
+   armory.js hosts this in. armory.js mounts this with the page's own helpers; the Foundry uses
+   `fileWords` and the previews for its shared files.
 
    Upload says what a file is in the browser (sheet-preview.js, the service's own rules) before it
-   is sent, and asks which stock sheet a graphic stands in for only where its size fits several.
+   is sent, and sends a picture to the Armory's own sections above.
    Each card shows a preview drawn from the file's bytes, read on the site's own origin
    (/api/me/armory/{id}/file). A map can go to an arena you own (the zone's set_arena_map, given
    the file's /a/ address, hash and size) or open in the map editor. Text from the service is only
@@ -13,13 +12,22 @@
 
 import { api, messageFor, dateWords } from "./account.js";
 import { armoryMessage } from "./armory-api.js";
-import { FILE_KINDS, kindOf, detect, sizeProblem, sheetNamed, bytesWords, preview, readBmpRgba } from "./sheet-preview.js";
+import { FILE_KINDS, kindOf, detect, sizeProblem, bytesWords, preview, readBmpRgba } from "./sheet-preview.js";
 import { myArenas } from "./map/arena-send.js";
-import { SECTIONS, KINDS, kindsIn, sectionOf, sectionNamed, slotOf, labHref } from "./armory-wear.js";
-
-/** The sections that list files, and the sheet groups in each (`ship` for the ships). */
-export const FILE_SECTIONS = Object.freeze(SECTIONS.filter((s) => s.id !== "sets" && s.id !== "modes")
-  .map((s) => Object.freeze({ ...s, slots: s.id === "ships" ? ["ship"] : s.group ? kindsIn(s.group) : null })));
+/** This site's own Armory sections (the rest are the ported Dare page's): `kind` is what each lists. */
+export const SECTIONS = Object.freeze([
+  { id: "tilesets", label: "Tilesets", kind: "tileset" },
+  { id: "maps", label: "Maps", kind: "map" },
+  { id: "modes", label: "Game modes", kind: "mode" },
+].map(Object.freeze));
+/** The section an item is listed in, or null for one the Dare page lists. */
+export const sectionOf = (item) => SECTIONS.find((s) => item && s.kind === item.kind)?.id ?? null;
+/** The section named `id`, or null. */
+export const sectionNamed = (id) => SECTIONS.find((s) => s.id === id) ?? null;
+/** The sections that list files. */
+export const FILE_SECTIONS = Object.freeze(SECTIONS.filter((s) => s.id !== "modes"));
+/** The words for a picture this part doesn't keep: the Dare page's sections take it. */
+export const PICTURE_ELSEWHERE = "Ships, graphics, banners and map objects go in their own sections of your Armory: open one and use its Upload.";
 /** Whether the page lists an item of this kind as a file. */
 export const isFile = (item) => !!item && item.kind !== "mode" && !!sectionOf(item);
 
@@ -116,9 +124,9 @@ export function mountFiles(ctx) {
   const home = ctx.home;
   const queue = previewQueue(3);
   const tileset = standardTileset(fetchImpl);
-  let files = [];
+  let files = [], others = [];
   const sections = new Map();
-  // a file's bytes, read once per page and version: the page draws again after each wear or set change
+  // a file's bytes, read once per page and version
   const read = new Map();
   const bytesOf = (item) => {
     const key = `${item.id}:${item.sha256 || item.updated_at || ""}`;
@@ -134,7 +142,7 @@ export function mountFiles(ctx) {
   upH.id = "am-up-h";
   const total = el("span", "aside num am-files-count");
   upHead.append(upH, total);
-  const upHint = el("p", "hint", "Ships and graphics (a BMP or PNG the size of a stock sheet, like ship1 or bombs), banners (a 12×8 BMP), tilesets (a 304×160 BMP) and maps (.lvl). Pick a file and the Armory says what it is and where it goes before it keeps it.");
+  const upHint = el("p", "hint", "Tilesets (a 304×160 BMP) and maps (.lvl). Pick a file and the Armory says what it is and where it goes before it keeps it.");
   const pickLabel = el("label", "btn btn-secondary", "Upload a file");
   const input = el("input", "sr-only");
   input.type = "file";
@@ -158,55 +166,25 @@ export function mountFiles(ctx) {
     const n = el("span", "aside num");
     head.append(h, n);
     const empty = el("p", "hint", `No ${k.label.toLowerCase()} yet.`);
-    const list = el(k.slots ? "div" : "ul", k.slots ? "am-groups" : "am-list am-filelist");
+    const list = el("ul", "am-list am-filelist");
     list.id = `am-${k.id}-list`;
     sec.append(head, empty, list);
     home.append(sec);
     sections.set(k.id, { sec, n, empty, list });
   }
 
-  /** One sheet's group: its name, where to make one, the stock sheet, then yours. */
-  function group(slot, mine) {
-    const g = el("section", "am-group");
-    g.dataset.slot = slot;
-    const head = el("div", "am-gtop");
-    const lab = el("a", "link am-lab", "Make one in the Ship Lab");
-    lab.href = labHref(slot);
-    if (slot === "ship") {
-      // the section is the group: no second "Ships" heading
-      g.setAttribute("aria-labelledby", "am-ships-h");
-      head.append(lab);
-    } else {
-      const h = el("h3", "h3 am-ghead", KINDS[slot].label);
-      h.id = `am-g-${slot}`;
-      g.setAttribute("aria-labelledby", h.id);
-      head.append(h, lab);
-    }
-    const list = el("ul", "am-list am-filelist am-grid");
-    const first = ctx.wear && slot !== "ship" ? ctx.wear.defaultCard(slot) : null;
-    list.append(...[first, ...mine.map(card)].filter(Boolean));
-    g.append(head, ...(ctx.wear ? ctx.wear.groupExtras(slot, mine) : []), list);
-    return g;
-  }
-
   function render() {
     const lim = ctx.limits();
-    const bytes = files.reduce((s, f) => s + (f.size || 0), 0);
-    total.textContent = `${files.length} of ${lim.files} files · ${bytesWords(bytes)} of ${bytesWords(lim.file_bytes)}`;
+    // the service's limits count every file the Armory keeps, pictures too (website#333)
+    const all = [...others, ...files];
+    const bytes = all.reduce((s, f) => s + (f.size || 0), 0);
+    total.textContent = `${all.length} of ${lim.files} files · ${bytesWords(bytes)} of ${bytesWords(lim.file_bytes)}`;
     for (const k of FILE_SECTIONS) {
       const s = sections.get(k.id);
       const mine = files.filter((f) => sectionOf(f) === k.id);
       s.n.textContent = mine.length ? String(mine.length) : "";
-      if (k.slots) {
-        // a sheet's group shows when you have one of it, or always where the stock one can be worn
-        const groups = k.slots.map((slot) => [slot, mine.filter((f) => (slot === "ship" ? true : slotOf(f) === slot))])
-          .filter(([slot, list]) => list.length || (ctx.wear && slot !== "ship"));
-        s.empty.hidden = mine.length > 0 || groups.length > 0;
-        s.list.replaceChildren(...groups.map(([slot, list]) => group(slot, list)));
-      } else {
-        s.empty.hidden = mine.length > 0;
-        s.list.replaceChildren(...mine.map(card));
-      }
+      s.empty.hidden = mine.length > 0;
+      s.list.replaceChildren(...mine.map(card));
     }
     if (ctx.onRender) ctx.onRender(files);
   }
@@ -218,8 +196,7 @@ export function mountFiles(ctx) {
     li.dataset.item = item.id;
     const pv = previewBox(doc, item, () => bytesOf(item), { queue, tileset, decodePng: ctx.decodePng });
     const words = el("div", "am-fwords");
-    const wear = ctx.wear ? ctx.wear.cardBits(item, note) : null;
-    words.append(el("h3", "am-name", item.name), ...(wear ? wear.badges : []), el("p", "am-meta", fileWords(item)), ...(wear ? wear.lines : []));
+    words.append(el("h3", "am-name", item.name), el("p", "am-meta", fileWords(item)));
     const top = el("div", "am-ftop");
     top.append(pv, words);
     const acts = el("div", "acts am-acts");
@@ -232,7 +209,6 @@ export function mountFiles(ctx) {
       edit.href = editorHref(item.id);
       acts.append(add, edit);
     }
-    if (wear) acts.append(...wear.buttons);
     const shareBits = ctx.sharing(item, acts, note);
     const dl = button("Download");
     const rn = ctx.renameFiles ? button("Rename") : null;
@@ -373,6 +349,7 @@ export function mountFiles(ctx) {
     try { bytes = await readBytes(f); } catch { say(upMsg, "The file could not be read."); return; }
     const got = detect(bytes);
     if (got.problem) { say(upMsg, `${f.name}: ${got.problem}`); return; }
+    if (!FILE_SECTIONS.some((s) => s.kind === got.kind)) { say(upMsg, `${f.name}: ${PICTURE_ELSEWHERE}`); return; }
     const big = sizeProblem(got, bytes.length);
     if (big) { say(upMsg, `${f.name}: ${big}`); return; }
     const lim = ctx.limits();
@@ -385,7 +362,7 @@ export function mountFiles(ctx) {
     const lim = ctx.limits();
     const fm = el("form", "acct-form am-upfields");
     fm.setAttribute("novalidate", "");
-    const what = got.kind === "graphic" && got.sheets.length === 1 ? `${an(got.sheets[0])} ${got.sheets[0]} graphic` : `a ${k.one}`;
+    const what = `a ${k.one}`;
     fm.append(el("p", "", `${f.name} is ${what}${got.width ? ` (${got.width}×${got.height})` : ""}, ${bytesWords(bytes.length)}.`));
     const pv = el("div", `am-pv am-pv-${got.kind}`);
     fm.append(pv);
@@ -397,16 +374,6 @@ export function mountFiles(ctx) {
       if (hint) w.append(el("p", "hint", hint));
       fm.append(w);
     };
-    let sheet = null;
-    if (got.kind === "graphic" && got.sheets.length > 1) {
-      sheet = el("select", "select");
-      sheet.id = "am-up-sheet";
-      const none = el("option", "", "Pick one");
-      none.value = "";
-      sheet.append(none);
-      for (const s of got.sheets) { const o = el("option", "", s); o.value = s; sheet.append(o); }
-      field("Which graphic is it?", sheet, `A ${got.width}×${got.height} image can stand in for ${orWords(got.sheets)}: say which, so it shows the right frames.`);
-    }
     const name = el("input", "input");
     name.id = "am-up-name";
     name.value = nameFromFile(f.name, lim.name_chars);
@@ -430,24 +397,21 @@ export function mountFiles(ctx) {
     fm.append(row);
     form.replaceChildren(fm);
     const draw = async () => {
-      const s = sheet ? sheet.value || got.sheets[0] : got.sheets ? got.sheets[0] : "";
       const ts = got.kind === "map" ? await tileset() : null;
-      pv.replaceChildren(await preview(doc, got.kind, bytes, { sheet: s, tileset: ts, decodePng: ctx.decodePng, label: `Preview of ${f.name}` }));
+      pv.replaceChildren(await preview(doc, got.kind, bytes, { tileset: ts, decodePng: ctx.decodePng, label: `Preview of ${f.name}` }));
     };
     draw();
-    if (sheet) sheet.addEventListener("change", draw);
 
     fm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const n = name.value.trim();
       if (!n) { say(upMsg, "A file needs a name."); return; }
       if ([...n].length > lim.name_chars) { say(upMsg, `At most ${lim.name_chars} characters.`); return; }
-      if (sheet && !sheetNamed(sheet.value)) { say(upMsg, "Say which graphic it is first."); return; }
       const madeBy = (by && by.value) || names[0];
       if (!madeBy) { say(upMsg, "Add a pilot name to your account first: a file is credited to one."); return; }
       keep.disabled = true;
       say(upMsg, `Keeping ${n}…`, "info");
-      const r = await client.uploadFile(got.kind, bytes, { name: n, madeBy, sheet: sheet ? sheet.value : "" });
+      const r = await client.uploadFile(got.kind, bytes, { name: n, madeBy });
       keep.disabled = false;
       if (out(r)) return;
       if (!r.ok) { say(upMsg, armoryMessage({ ...r, file: true })); return; }
@@ -459,5 +423,5 @@ export function mountFiles(ctx) {
     });
   }
 
-  return { show(items) { files = items.filter(isFile); render(); }, render, files: () => files };
+  return { show(items) { files = items.filter(isFile); others = items.filter((x) => x && x.kind !== "mode" && !isFile(x)); render(); }, render, files: () => files };
 }
