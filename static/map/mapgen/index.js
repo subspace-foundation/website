@@ -239,8 +239,9 @@ export function generate(seed, options = {}) {
 /**
  * A base mode's map (website#266), in tiles straight from its plan: no rock cutting or rounding, so the
  * bases' 1-tile walls stay as drawn; then the wall tile, the flags and the tile layout's tidying, and the
- * checks on the tiles as they finally are. options: size; layout two-bases|long; width 5-10 (the mode's
- * own by default); loops none|rare|some; curve 0 straight (the default) to 1; thickness, tile, tiles.
+ * checks on the tiles as they finally are. options: size; layout two-bases|balanced|long; width 5-10 (the
+ * mode's own by default); loops none|rare|some; curve 0 straight (the default) to 1; wild 0 (the
+ * default) to 1, wildness; thickness, tile, tiles.
  * A try that fails a check passes to the seed's next sub-seed, as the other modes do.
  */
 function generateBase(seed, mode, options) {
@@ -249,9 +250,10 @@ function generateBase(seed, mode, options) {
   const width = Number.isFinite(Number(options.width)) && options.width !== "" && options.width != null ? Number(options.width) : spec.width;
   const loops = LOOPS[options.loops] !== undefined ? options.loops : "rare", layout = BASE_LAYOUTS[options.layout] ? options.layout : "two-bases";
   const tile = options.tile ?? 1, thickness = options.thickness ?? 0;
+  const wild = Number.isFinite(Number(options.wild)) && options.wild !== "" && options.wild != null ? Math.max(0, Math.min(1, Number(options.wild))) : 0;
   let out = null;
   for (let k = 0; k < TRIES; k++) {
-    const m = spec.fn((seed >>> 0) * 131 + k, { size, layout, width, loops, curve }), { W, H } = m;
+    const m = spec.fn((seed >>> 0) * 131 + k, { size, layout, width, loops, curve, wild }), { W, H } = m;
     const ox = Math.floor(N_TILES / 2 - W / 2), oy = Math.floor(N_TILES / 2 - H / 2);
     // solid rock, or a band of wall `thickness` tiles deep round the open space (a base map is small
     // enough for solid rock to stay under the tile budget)

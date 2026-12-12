@@ -39,7 +39,8 @@ export function checkBase(b) {
   // every cell a ship must reach: the paths, the alcoves, the goal room and the entrances
   const cover = flyable(b, m), must = new Set([...b.paths.flatMap((p) => p.cells), ...b.alcoves.flat(), ...b.goal.cells]);
   let short = 0;
-  for (const c of must) { const [x, y] = tileOf(c); if (!cover[at(x, y)]) short++; }
+  const cellReached = (c) => { const cx = c % nx, cy = Math.floor(c / nx); for (let y = Y0[cy] + 1; y < Y0[cy + 1]; y++) for (let x = X0[cx] + 1; x < X0[cx + 1]; x++) if (cover[at(x, y)]) return true; return false; };
+  for (const c of must) if (!cellReached(c)) short++;
   for (const e of b.entrances) if (!cover[at(e.x, e.y)]) short++;
   add("width", m < 6 ? `Wide enough to fly: no gap under ${m} tiles (the width set)` : "Wide enough to fly: no gap under 6 tiles", short === 0,
     short ? `${short} places a ${m}-tile ship can't reach` : `corridors ${Math.min(...b.cw, ...b.rh)} to ${Math.max(...b.cw, ...b.rh)} tiles`);
@@ -160,7 +161,7 @@ export function checkBaseMap(m, open) {
   let tiles = 0, reached = 0;
   for (let i = 0; i < W * H; i++) if (open[i]) { tiles++; if (d0[i] >= 0) reached++; }
   add("connected", "Every corridor connects", reached === tiles, `${reached} of ${tiles} open tiles reached`);
-  add("path", m.layout === "long" ? "One main path from goal room to goal room, through the middle hall" : "One main path from each goal room to the middle hall",
+  add("path", m.layout === "long" ? "One main path from goal room to goal room, through the middle hall" : m.door ? "One main path from each goal room to the door" : "One main path from each goal room to the middle hall",
     all("path") && (m.layout !== "long" || all("fair")), of("path").map((c) => c.value).join(" / "));
   add("spawns", "Spawns on open space, in the goal rooms", m.spawns.every((s) => open[s.y * W + s.x]) && m.flags.every((f) => open[f.y * W + f.x]), m.spawns.map((s) => `r ${s.r}`).join(" / "));
 

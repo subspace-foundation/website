@@ -1,7 +1,8 @@
 // Node tests for the Base duel random map mode (static/map/mapgen/duel.js, website#266): two classic
-// bases (basegen.js) mirrored round a middle hall, or one long point-symmetric base; every check
-// passes on the final tiles, the 1-tile inner walls survive as drawn, and options it no longer has
-// (windows) are ignored.
+// bases (basegen.js) packed against each other with one door between them (website#323), mirrored or
+// each its own, or one long point-symmetric base; every check passes on the final tiles, the 1-tile
+// inner walls survive as drawn, wildness varies the bases, and options it no longer has (windows) are
+// ignored.
 //   node --test tests/map/
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +12,7 @@ import { minGap } from "../../static/map/mapgen/basegen.js";
 import { FLAG_TILE } from "../../static/map/labels.js";
 import { wallSets } from "../../static/map/tilesets.js";
 
-const N = 1024, SIZES = ["small", "medium", "large", "huge"], LAYOUTS = ["two-bases", "long"];
+const N = 1024, SIZES = ["small", "medium", "large", "huge"], LAYOUTS = ["two-bases", "balanced", "long"];
 const isWall = (t) => t >= 1 && t <= 161;
 /** The map's tiles, 1 where wall, row by row. */
 function walls(g) {
@@ -23,7 +24,7 @@ function walls(g) {
 test("Base duel keeps its name and id, and is a base mode with 7-tile corridors by default", () => {
   assert.equal(Mapgen.MODES.duel, "Base duel");
   assert.deepEqual(Mapgen.BASE_MODES.duel, { width: 7, layouts: true });
-  assert.deepEqual(Object.keys(Mapgen.BASE_LAYOUTS), ["two-bases", "long"]);
+  assert.deepEqual(Object.keys(Mapgen.BASE_LAYOUTS), ["two-bases", "balanced", "long"]);
   const g = Mapgen.generate(5, { mode: "duel" });
   assert.equal(g.plan.layout, "two-bases");
   assert.equal(g.plan.width, 7);
@@ -36,7 +37,7 @@ test("100 seeds x every size x both layouts x widths 5, 7 and 10: every check pa
     const where = `${layout} ${size} width ${width} seed ${seed}`;
     assert.deepEqual(g.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.value}`), [], where);
     for (const kind of ["spawn", "base", "flagspot"]) {
-      const teams = g.labels.filter((l) => l.kind === kind && l.name !== "Middle hall").map((l) => (kind === "flagspot" ? l.name.split(" ")[0] : l.team));
+      const teams = g.labels.filter((l) => l.kind === kind).map((l) => (kind === "flagspot" ? l.name.split(" ")[0] : l.team));
       assert.equal(teams.length, 2, `${where}: ${kind}`);
     }
     const fair = g.checks.find((c) => c.id === "fair"), [a, b] = fair.value.split(" / ").map((v) => parseInt(v, 10));
@@ -57,7 +58,7 @@ test("each team spawns in its goal room, its flag on a flag tile there; the goal
     }
     const red = g.labels.find((l) => l.kind === "spawn" && l.team === 0), blue = g.labels.find((l) => l.kind === "spawn" && l.team === 1);
     assert.ok(red.x < blue.x, "Red at the left");
-    assert.ok(g.labels.some((l) => l.kind === "area" && l.name === "Middle hall"), "the middle hall is named");
+    assert.ok(g.labels.some((l) => l.kind === "area" && l.name === (layout === "long" ? "Middle hall" : "Door")), "the middle hall or the door is named");
   }
 });
 
@@ -122,7 +123,7 @@ test("the settings change the map: layout, width, loops and the Walls slider", (
   const loops = (l) => [1, 2, 3, 4, 5, 6, 7, 8].reduce((s, seed) => s + Mapgen.generate(seed, { mode: "duel", loops: l }).plan.parts[0].b.links.length, 0);
   assert.equal(loops("none"), 0);
   assert.ok(loops("some") > loops("rare"), "more loops with some");
-  // curved: the hall is round and the base's turns are cut at 45 degrees, so the tiles differ
+  // curved: the base's turns are cut at 45 degrees, so the tiles differ
   const straight = walls(Mapgen.generate(21, { mode: "duel", curve: 0 })), curved = walls(Mapgen.generate(21, { mode: "duel", curve: 1 }));
   assert.notDeepEqual(straight, curved);
 });
@@ -130,4 +131,66 @@ test("the settings change the map: layout, width, loops and the Walls slider", (
 test("bigger map sizes give bigger bases and longer paths", () => {
   const path = (size) => Mapgen.generate(9, { mode: "duel", size }).plan.parts[0].b.paths[0].tiles;
   assert.ok(path("small") < path("medium") && path("medium") < path("large") && path("large") <= path("huge"), SIZES.map(path).join(" < "));
+});
+
+// ---- packed bases and wildness (website#323) -------------------------------------------------------
+
+/** The shared wall's open rows: the door. */
+const doorRows = (g) => {
+  const p = g.plan, xs = p.parts[1].ox, rows = [];
+  for (let y = 0; y < p.H; y++) if (!p.a[y * p.W + xs]) rows.push(y);
+  return rows;
+};
+
+test("two bases are packed against each other: one shared wall, one door in it across both entrances, no middle", () => {
+  for (const layout of ["two-bases", "balanced"]) for (const wild of [0, 0.5, 1]) for (let seed = 1; seed <= 40; seed++) {
+    const g = Mapgen.generate(seed, { mode: "duel", layout, wild }), p = g.plan, where = `${layout} wildness ${wild} seed ${seed}`;
+    const [L, R] = p.parts, rows = doorRows(g);
+    assert.equal(R.ox, L.ox + L.b.W - 1, `${where}: the right base starts on the left one's last column`);
+    assert.ok(rows.length >= minGap(7), `${where}: a door ${rows.length} tall`);
+    assert.equal(rows[rows.length - 1] - rows[0] + 1, rows.length, `${where}: one door`);
+    assert.deepEqual([p.door.y, p.door.h], [rows[0], rows.length]);
+    for (const { b, oy } of p.parts) { const e = b.entrances[0]; assert.ok(rows[0] >= oy + e.y && rows[rows.length - 1] < oy + e.y + e.h, `${where}: inside each entrance`); }
+    assert.ok(!g.labels.some((l) => l.name === "Middle hall"), `${where}: no middle hall`);
+  }
+});
+
+test("each its own: the other base is a different layout of the same outline and size, its main path as long within 3%, or the mirror, said so", () => {
+  let own = 0, mirrored = 0;
+  for (const wild of [0, 0.5, 1]) for (let seed = 1; seed <= 40; seed++) {
+    const p = Mapgen.generate(seed, { mode: "duel", layout: "balanced", wild }).plan, [L, R] = p.parts.map((x) => x.b);
+    assert.equal(p.layout, "balanced");
+    if (p.mirrored) { mirrored++; assert.equal(L, R); continue; }
+    own++;
+    assert.notEqual(L, R);
+    assert.deepEqual([R.nx, R.ny, R.cw, R.rh, R.entrances[0].cell], [L.nx, L.ny, L.cw, L.rh, L.entrances[0].cell]);
+    assert.ok(R.a.some((v, i) => v !== L.a[i]), `seed ${seed}: a layout of its own`);
+    assert.ok(Math.abs(R.paths[0].tiles - L.paths[0].tiles) <= 0.03 * L.paths[0].tiles, `seed ${seed}: ${L.paths[0].tiles} / ${R.paths[0].tiles}`);
+  }
+  assert.ok(own >= 110, `${own} of 120 found a base of their own, ${mirrored} mirrored`);
+  // the mirrored ones are flagged, for the editor's status line
+  assert.equal(Mapgen.generate(1, { mode: "duel" }).plan.mirrored, false);
+});
+
+test("wildness: every check passes at 0.5 and 1, in every layout and size, and the outlines and sizes vary", () => {
+  const shapes = new Set(), sizes = new Set();
+  for (const layout of LAYOUTS) for (const size of SIZES) for (const wild of [0.5, 1]) for (let seed = 1; seed <= 15; seed++) {
+    const g = Mapgen.generate(seed, { mode: "duel", size, layout, wild, curve: (seed % 3) / 2 });
+    assert.deepEqual(g.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.value}`), [], `${layout} ${size} wildness ${wild} seed ${seed}`);
+    assert.equal(g.plan.wild, wild);
+    if (layout !== "long") { shapes.add(g.plan.shape); sizes.add(`${g.plan.parts[0].b.nx}x${g.plan.parts[0].b.ny}`); }
+  }
+  assert.ok(shapes.size >= 8, [...shapes].join(", "));
+  assert.ok(sizes.size >= 15, `${sizes.size} sizes`);
+  // wildness 0 (the default) is today's bases, packed
+  const tame = Mapgen.generate(7, { mode: "duel" }).plan, zero = Mapgen.generate(7, { mode: "duel", wild: 0 }).plan;
+  assert.equal(Buffer.compare(Buffer.from(tame.a), Buffer.from(zero.a)), 0);
+  assert.deepEqual(tame.parts[0].b.rooms, []);
+});
+
+test("each team's flag is where a ship of the narrowest gap reaches it, even when a wall near it is cut at an angle", () => {
+  for (const layout of ["two-bases", "balanced"]) for (let seed = 1; seed <= 40; seed++) {
+    const g = Mapgen.generate(seed, { mode: "duel", layout, wild: 1, curve: 0.9 });
+    assert.ok(g.checks.find((c) => c.id === "width").ok, `${layout} seed ${seed}`);
+  }
 });
