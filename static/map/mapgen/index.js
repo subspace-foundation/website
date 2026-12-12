@@ -272,7 +272,7 @@ function generateBase(seed, mode, options) {
 
 export const Mapgen = {
   generate, MODES: Object.fromEntries(Object.entries(MODES).map(([k, v]) => [k, v.name])), SIZES: Object.keys(SIZES), SHAPES: Object.keys(SHAPES),
-  /** The base modes (basegen.js) and their default corridor widths; their layouts and loops settings. */
-  BASE_MODES: Object.fromEntries(Object.entries(MODES).filter(([, v]) => v.base).map(([k, v]) => [k, { width: v.width }])),
+  /** The base modes (basegen.js): their default corridor widths, and whether they have layouts (Base duel's); the layouts and loops settings. */
+  BASE_MODES: Object.fromEntries(Object.entries(MODES).filter(([, v]) => v.base).map(([k, v]) => [k, { width: v.width, ...(v.layouts ? { layouts: true } : {}) }])),
   BASE_LAYOUTS, LOOPS: Object.keys(LOOPS),
 };

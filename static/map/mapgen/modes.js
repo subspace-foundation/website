@@ -3,6 +3,7 @@
 // journey should be, where the battle points are. Mirrored modes draw the left half only; the
 // generator mirrors the grid and the plan. Positions are in cells (one cell = 3 x 3 tiles).
 import { duel } from "./duel.js";
+import { pack } from "./pack.js";
 import { Grid, room, corridor, door, soften, bite, clearance, nearChoke, nearProtect } from "./grid.js";
 
 const GAP = 3; // cells of flying room (9 tiles) kept round cover
@@ -293,7 +294,8 @@ export const MODES = {
   ctf: { name: "Two-flag CTF", fn: ctf },
   base: { name: "Base (flag room at the top)", fn: base },
   // a base mode (basegen.js) works in tiles: fn(seed, options) gives a tile plan; width is its default corridor width
-  duel: { name: "Base duel", fn: duel, base: true, width: 7 },
+  duel: { name: "Base duel", fn: duel, base: true, width: 7, layouts: true },
+  pack: { name: "Base pack", fn: pack, base: true, width: 6 },
   asteroids: { name: "Asteroid field", fn: asteroidField },
   escort: { name: "Escort run", fn: escort },
 };

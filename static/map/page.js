@@ -213,6 +213,7 @@ function genControls() {
   const base = mode && Mapgen.BASE_MODES[mode];
   $("gendoorsrow").hidden = mode !== "base";
   $("genbaserow").hidden = !base;
+  $("genbaselayout").hidden = !(base && base.layouts); // Base pack has one layout
   $("genshapesrow").hidden = !mode || !!base;
   $("gencurverow").hidden = !mode;
   $("genmirror").hidden = mode === "escort"; // attack against defence: not mirrored
@@ -253,7 +254,7 @@ $("randomize").addEventListener("click", async () => {
     const walls = curve < 0.5 ? "straight walls, 45° turns" : curve < 1 ? "mostly curved walls, some straight" : "curved walls";
     const count = (kind, one, many) => { const n = g.labels.filter((l) => l.kind === kind).length; return n ? `${n} ${n === 1 ? one : many}` : ""; };
     const placed = [count("spawn", "spawn", "spawns"), count("base", "base", "bases"), count("flagspot", "flag", "flags"), count("area", "area", "areas"), count("route", "route", "routes")].filter(Boolean);
-    const kind = Mapgen.BASE_MODES[mode] ? `${Mapgen.MODES[mode]}, ${Mapgen.BASE_LAYOUTS[g.plan.layout].toLowerCase()}` : Mapgen.MODES[mode];
+    const kind = Mapgen.BASE_MODES[mode]?.layouts ? `${Mapgen.MODES[mode]}, ${Mapgen.BASE_LAYOUTS[g.plan.layout].toLowerCase()}` : Mapgen.MODES[mode];
     const note = `A random map for ${kind} (${walls}), with ${placed.join(", ")} as game labels. `
       + `${g.ok ? "Every check passed" : "A check failed (see the list)"}. Randomize again for another, or draw on it.`;
     if (!await replaceMap(g.grid, undefined, undefined, note, g.labels)) return;

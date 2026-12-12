@@ -8,7 +8,7 @@ const SPEED = 14; // tiles a second, about a ship's cruising speed, for journey 
 
 export function analyse(m, tiles) {
   // a map of bases (Base duel) is checked as bases, on its final tiles (`tiles`: 1 where open)
-  if (m.base) return checkBaseMap(m, tiles);
+  if (m.base) return m.check ? m.check(tiles) : checkBaseMap(m, tiles); // Base pack brings its own (pack.js)
   const { g } = m, { W, H } = g, checks = [], stats = [];
   const add = (id, name, ok, value) => checks.push({ id, name, ok: !!ok, value });
   const at = (p) => Math.round(p.y) * W + Math.round(p.x);
