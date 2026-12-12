@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   MOMENTS, ACTIONS, KEYS, CATALOGUE, BURSTS, burstLook, parseMoment, momentId, momentOf, ruleTitle,
-  ruleProblems, neverShown, newRule, newAction, trySteps,
+  ruleProblems, neverShown, newRule, newAction, trySteps, actionKind, MAX_WITHIN,
 } from "../../static/create/rules.js";
 
 const runtime = readFileSync(new URL("../../static/create/designer/runtime.lua", import.meta.url), "utf8");
@@ -24,11 +24,13 @@ test("every built-in moment is one the runtime fires", () => {
     if (m.param) continue;
     assert.ok(runtime.includes(`'${m.id}'`), `${m.id} not in runtime.lua`);
   }
-  for (const a of ACTIONS) assert.ok(runtime.includes(`'${a.id}'`), `${a.act} not in runtime.lua`);
+  // An action's runtime act is its id, or its `act` where the When tab names it apart (Set counter).
+  for (const a of ACTIONS) assert.ok(runtime.includes(`'${a.act ?? a.id}'`), `${a.act ?? a.id} not in runtime.lua`);
 });
 
 test("the catalogue's tokens are ones the runtime fills", () => {
-  const heads = new Set(["me", "streak", "arena", "scores", "counter", "vars"]);
+  const heads = new Set(["me", "streak", "arena", "scores", "counter", "vars", "chain"]);
+  for (const h of heads) assert.ok(runtime.includes(`head == '${h}'`), `the runtime fills {${h}}`);
   for (const c of CATALOGUE.filter((x) => x.token)) {
     const head = c.token.slice(1).split(/[.:}]/)[0];
     assert.ok(heads.has(head), c.token);
@@ -133,4 +135,43 @@ test("burstLook: a look keeps its name after its count, colour or place change",
   assert.equal(burstLook({ ...BURSTS.confetti.spec, gravity: 50 }), "");
   assert.equal(burstLook({ ...BURSTS.sparks.spec, gravity: 10 }), "");
   assert.equal(burstLook(undefined), "");
+});
+
+test("chains: a repeating moment counts itself in a row", () => {
+  const design = { elements: [{ id: "b", visible: "shown" }], counters: [], rules: [] };
+  const rule = (extra) => ({ id: "r", when: "kill.mine", actions: [{ act: "show", target: "b" }], ...extra });
+  const probs = (r) => ruleProblems({ ...design, rules: [r] }).map((p) => p.field);
+  assert.deepEqual(probs(rule({ within: 3, cond: { chain_is: 2 } })), []);
+  assert.deepEqual(probs(rule({ within: 3, cond: { chain_at_least: 10 } })), []);
+  assert.deepEqual(probs(rule({ within: 0 })), ["within"]);
+  assert.deepEqual(probs(rule({ within: MAX_WITHIN + 1 })), ["within"]);
+  assert.deepEqual(probs(rule({ when: "load", within: 3 })), ["within"]); // load happens once
+  assert.deepEqual(probs(rule({ cond: { chain_is: 2 } })), ["chain_is"]); // a count needs "within"
+  assert.deepEqual(probs(rule({ within: 3, cond: { chain_is: 1.5 } })), ["chain_is"]);
+  for (const id of ["kill.mine", "kill", "death", "goal", "chat.arena", "key"]) assert.ok(MOMENTS.find((m) => m.id === id).chain, id);
+  for (const id of ["load", "streak", "counter", "every", "arena_enter"]) assert.ok(!MOMENTS.find((m) => m.id === id).chain, id);
+  assert.equal(ruleTitle(rule({ within: 3, cond: { chain_is: 4 } })), "I make a kill, 4 in a row within 3 s");
+  assert.equal(ruleTitle(rule({ within: 3, cond: { chain_at_least: 10 } })), "I make a kill, 10+ in a row within 3 s");
+  // The stage tries a chain rule with as many of its moment as the chain needs.
+  assert.equal(trySteps(rule({ within: 3, cond: { chain_is: 4 } })).length, 4);
+  assert.equal(trySteps({ when: "goal", within: 5, cond: { chain_at_least: 3 } }).length, 3);
+  assert.equal(trySteps(rule({ within: 3, cond: { chain_is: 40 } })).length, 10);
+});
+
+test("counters: Add and Set, running and range tests", () => {
+  const design = { elements: [{ id: "b" }], counters: [{ id: "c" }], rules: [] };
+  const probs = (r) => ruleProblems({ ...design, rules: [{ id: "r", when: "load", actions: [{ act: "show", target: "b" }], ...r }] })
+    .map((p) => `${p.field}${p.action !== undefined ? p.action : ""}`);
+  assert.deepEqual(newAction("add", design), { act: "add", counter: "c", value: 1 });
+  assert.deepEqual(newAction("setcounter", design), { act: "set", counter: "c", value: 0 });
+  assert.equal(actionKind({ act: "set", counter: "c", value: 0 }), "setcounter");
+  assert.equal(actionKind({ act: "set", target: "b", field: "text", value: "" }), "set");
+  assert.deepEqual(probs({ actions: [{ act: "add", counter: "c", value: -2 }, { act: "set", counter: "c", value: 4 }] }), []);
+  assert.deepEqual(probs({ actions: [{ act: "add", counter: "c" }] }), ["value0"]);
+  assert.deepEqual(probs({ actions: [{ act: "set", counter: "x", value: 1 }] }), ["counter0"]);
+  assert.deepEqual(probs({ cond: { counter: "c", running: true } }), []);
+  assert.deepEqual(probs({ cond: { counter: "c", above: 1, below: 3 } }), []);
+  assert.deepEqual(probs({ cond: { counter: "c", above: 3, below: 3 } }), ["counter"]); // no number fits
+  assert.equal(ruleTitle({ when: "load", cond: { counter: "c", running: false } }), "The pack starts, while c is stopped");
+  assert.equal(ruleTitle({ when: "load", cond: { counter: "c", above: 1, below: 3 } }), "The pack starts, c between 1 and 3");
 });

@@ -5,8 +5,11 @@
 
 import {
   MOMENTS, ACTIONS, KEYS, SET_FIELDS, PLACES, BURSTS, burstLook, CATALOGUE, parseMoment, momentId, momentOf,
-  ruleTitle, ruleProblems, neverShown, newRule, newAction, trySteps,
+  ruleTitle, ruleProblems, neverShown, newRule, newAction, trySteps, actionKind, MAX_WITHIN,
 } from "./rules.js";
+
+/** How rules run, said once under the list: order matters when two rules share a moment. */
+export const RULE_ORDER_HELP = "Every rule whose moment and test match runs, top to bottom; each action takes effect at once, so a later rule sees what an earlier one changed.";
 
 /**
  * `ed()` is the open editor; `sounds()` the pack's sound paths; `fire(steps)` plays events on the
@@ -62,6 +65,7 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
       el("h2", { class: "c2-sub c2-first", textContent: "Rules" }),
       rows.length ? el("ol", { class: "c2-rules" }, ...rows) : el("p", { class: "c2-note", textContent: "No rules yet. A rule says what happens when a moment comes: a kill, a death, an arena message." }),
       el("p", {}, add),
+      ...(rows.length > 1 ? [el("p", { class: "c2-note", id: "w-order", textContent: RULE_ORDER_HELP })] : []),
       ...(lost.length ? [el("p", { class: "c2-msg err", textContent: `Waiting for a rule that never shows ${lost.length > 1 ? "them" : "it"}: ${lost.join(", ")}.` })] : []),
       el("h2", { class: "c2-sub", textContent: "Counters" }),
       el("p", { class: "c2-note", textContent: "Numbers the pack keeps: a round clock, a countdown. Show one with {counter.name}." }),
@@ -131,6 +135,29 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
     const c = r.cond || {};
     const setCond = (patch) => e.setCond(i, { ...c, ...patch });
     const conds = [];
+    // In a row: a moment that repeats can count itself, each within so many seconds of the last.
+    if (m.chain) {
+      const row = opt([["", "each time"], ["within", "in a row, each within"]], r.within !== undefined ? "within" : "");
+      row.setAttribute("aria-label", "Each time or in a row");
+      row.addEventListener("change", () => {
+        if (row.value) e.setRule(i, "within", r.within ?? 3);
+        else { e.setRule(i, "within", undefined); setCond({ chain_is: undefined, chain_at_least: undefined }); }
+      });
+      when.push(row);
+      if (r.within !== undefined) {
+        when.push(numIn(r.within, (v) => { if (v > 0) e.setRule(i, "within", v); }, { min: "0.1", max: String(MAX_WITHIN), step: "0.1", "aria-label": "Within seconds" }),
+          el("span", { textContent: "s of the last one" }));
+        const how = opt([["", "any count"], ["is", "count is"], ["at_least", "count at least"]],
+          c.chain_is !== undefined ? "is" : c.chain_at_least !== undefined ? "at_least" : "");
+        how.setAttribute("aria-label", "Count in a row");
+        const n = numIn(c.chain_is ?? c.chain_at_least, (v) => setCond(how.value === "is" ? { chain_is: v, chain_at_least: undefined } : { chain_at_least: v, chain_is: undefined }), { min: "1", step: "1", "aria-label": "Count" });
+        n.hidden = !how.value;
+        how.addEventListener("change", () => setCond(how.value === "" ? { chain_is: undefined, chain_at_least: undefined }
+          : how.value === "is" ? { chain_is: c.chain_at_least ?? c.chain_is ?? 2, chain_at_least: undefined }
+            : { chain_at_least: c.chain_is ?? c.chain_at_least ?? 2, chain_is: undefined }));
+        conds.push(how, n);
+      }
+    }
     if (m.conds.includes("streak")) {
       const how = opt([["", "any streak"], ["at_least", "streak at least"], ["is", "streak exactly"]],
         c.streak_at_least !== undefined ? "at_least" : c.streak_is !== undefined ? "is" : "");
@@ -153,19 +180,36 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
     }
     const ctr = opt([["", "no counter test"], ...e.counters.map((x) => [x.id, `while ${x.id}`])], c.counter ?? "");
     ctr.setAttribute("aria-label", "Counter condition");
-    ctr.addEventListener("change", () => setCond(ctr.value ? { counter: ctr.value, below: c.below ?? (c.above === undefined ? 10 : undefined) } : { counter: undefined, below: undefined, above: undefined }));
+    const noTest = { counter: undefined, below: undefined, above: undefined, running: undefined };
+    ctr.addEventListener("change", () => setCond(ctr.value
+      ? { counter: ctr.value, ...(c.below === undefined && c.above === undefined && c.running === undefined ? { below: 10 } : {}) }
+      : noTest));
     const ctrBits = [ctr];
     if (c.counter) {
-      const side = opt([["below", "is below"], ["above", "is above"]], c.above !== undefined ? "above" : "below");
-      side.setAttribute("aria-label", "Below or above");
-      const v = c.above ?? c.below;
-      side.addEventListener("change", () => setCond(side.value === "above" ? { above: v, below: undefined } : { below: v, above: undefined }));
-      ctrBits.push(side, numIn(v, (n) => setCond(side.value === "above" ? { above: n } : { below: n }), { "aria-label": "Counter value" }));
+      const sideOf = c.running === true ? "running" : c.running === false ? "stopped"
+        : c.above !== undefined && c.below !== undefined ? "between" : c.above !== undefined ? "above" : "below";
+      const side = opt([["below", "is below"], ["above", "is above"], ["between", "is between"], ["running", "is running"], ["stopped", "is stopped"]], sideOf);
+      side.setAttribute("aria-label", "Counter test");
+      const v = c.above ?? c.below ?? 10;
+      side.addEventListener("change", () => {
+        const base = { ...noTest, counter: c.counter };
+        if (side.value === "running" || side.value === "stopped") setCond({ ...base, running: side.value === "running" });
+        else if (side.value === "between") setCond({ ...base, above: v, below: v + 10 }); // from the number it had, 10 wide
+        else setCond({ ...base, [side.value]: v });
+      });
+      ctrBits.push(side);
+      if (sideOf === "between") {
+        ctrBits.push(numIn(c.above, (n) => setCond({ above: n }), { "aria-label": "Above" }), el("span", { textContent: "and" }),
+          numIn(c.below, (n) => setCond({ below: n }), { "aria-label": "Below" }));
+      } else if (sideOf === "below" || sideOf === "above") {
+        ctrBits.push(numIn(v, (n) => setCond({ [sideOf]: n }), { "aria-label": "Counter value" }));
+      }
     }
 
     const rows = [
       el("div", { class: "c2-wrow" }, el("span", { class: "c2-wk", textContent: "When" }), el("span", { class: "c2-wv" }, ...when, ...(conds.length ? [el("span", { textContent: "and" }), ...conds] : []))),
-      ...fieldMsg("when", undefined), ...fieldMsg("contains", undefined), ...fieldMsg("streak_at_least", undefined), ...fieldMsg("streak_is", undefined),
+      ...fieldMsg("when", undefined), ...fieldMsg("within", undefined), ...fieldMsg("contains", undefined), ...fieldMsg("streak_at_least", undefined), ...fieldMsg("streak_is", undefined),
+      ...fieldMsg("chain_is", undefined), ...fieldMsg("chain_at_least", undefined),
       el("div", { class: "c2-wrow" }, el("span", { class: "c2-wk", textContent: "Only" }), el("span", { class: "c2-wv" }, ...ctrBits)),
       ...fieldMsg("counter", undefined),
       el("p", { class: "c2-note", textContent: m.help }),
@@ -195,7 +239,8 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
 
   function actionRow(i, j, a, mine) {
     const e = ed();
-    const kind = opt(ACTIONS.map((x) => [x.id, x.label]), a.act);
+    const act = actionKind(a);
+    const kind = opt(ACTIONS.map((x) => [x.id, x.label]), act);
     kind.setAttribute("aria-label", "Action");
     kind.addEventListener("change", () => e.replaceAction(i, j, newAction(kind.value, e.design)));
     const set = (path) => (v) => e.setAction(i, j, path, v);
@@ -206,7 +251,7 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
       return s;
     };
     const parts = [];
-    if (a.act === "show") {
+    if (act === "show") {
       parts.push(elementPick(a.target, "target", "Element to show"));
       const how = opt([["replace", "a new one replaces it"], ["keep", "keeps the one showing"]], a.mode ?? "replace");
       how.setAttribute("aria-label", "If it's already showing");
@@ -214,9 +259,9 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
       parts.push(how);
       const target = e.element(a.target);
       if (target && target.visible !== "shown") parts.push(el("span", { class: "c2-msg err", textContent: "It's always shown: set its Shown to “When a rule shows it”." }));
-    } else if (a.act === "hide") {
+    } else if (act === "hide") {
       parts.push(elementPick(a.target, "target", "Element to hide"));
-    } else if (a.act === "set") {
+    } else if (act === "set") {
       parts.push(elementPick(a.target, "target", "Element to change"));
       const f = opt(SET_FIELDS.map((x) => [x.id, x.label]), a.field);
       f.setAttribute("aria-label", "What to change");
@@ -224,7 +269,7 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
       parts.push(f, el("span", { textContent: "to" }));
       if (a.field === "opts.alpha") parts.push(numIn(a.value, set("value"), { min: "0", max: "1", step: "0.05", "aria-label": "Opacity" }));
       else parts.push(textIn(a.value, set("value"), { "aria-label": "New value", placeholder: a.field === "opts.color" ? "#ffd060" : "{streak.title}" }));
-    } else if (a.act === "burst") {
+    } else if (act === "burst") {
       const look = opt([["", "custom"], ...Object.entries(BURSTS).map(([k, b]) => [k, b.label])], burstLook(a.spec));
       look.setAttribute("aria-label", "Burst look");
       look.addEventListener("change", () => { if (look.value) e.setAction(i, j, "spec", { ...structuredClone(BURSTS[look.value].spec), at: a.spec?.at ?? "me" }); });
@@ -235,7 +280,7 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
         numIn(a.spec?.count, set("spec.count"), { min: "1", max: "64", step: "1", "aria-label": "Particles", title: "Particles, 1 to 64" }),
         el("span", { class: "muted", textContent: "particles" }),
         textIn(a.spec?.color, set("spec.color"), { class: "c2-in c2-mono c2-short", "aria-label": "Colour", placeholder: "#ffffff" }));
-    } else if (a.act === "sound") {
+    } else if (act === "sound") {
       const list = sounds();
       const s = opt([["", list.length ? "pick a sound" : "the pack has no sounds yet"], ...list.map((p) => [p, p.replace(/^sounds\//, "")])], a.asset);
       s.setAttribute("aria-label", "Sound");
@@ -250,6 +295,8 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
       s.setAttribute("aria-label", "Counter");
       s.addEventListener("change", () => set("counter")(s.value));
       parts.push(s);
+      if (act === "add") parts.push(numIn(a.value, set("value"), { step: "any", "aria-label": "Amount", title: "Take away with a minus" }));
+      if (act === "setcounter") parts.push(el("span", { textContent: "at" }), numIn(a.value, set("value"), { step: "any", "aria-label": "Counter value" }));
     }
     const errs = mine.filter((p) => p.action === j).map((p) => el("p", { class: "c2-msg err", textContent: p.message }));
     return el("div", { class: "c2-wact" },
