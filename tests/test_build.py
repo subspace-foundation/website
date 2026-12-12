@@ -392,7 +392,8 @@ class Build(unittest.TestCase):
         self.run_build()
         page = (self.out / "packs/example.kill-streak/index.html").read_text()
         self.assertIn('<img class="thumb shot" src="/static/shots/kill-streak.jpg"', page)
-        self.assertIn("Recorded in game", page)
+        self.assertIn("The banner for a third kill in a row", page)
+        self.assertNotIn("Recorded in game", page)   # website#281: no such caption
         self.assertNotIn("A sketch drawn in the page", page)
         self.assertIn('src="/static/shots/kill-streak-thumb.jpg"', (self.out / "packs/index.html").read_text())
 
@@ -489,7 +490,7 @@ class Build(unittest.TestCase):
         # further down, under "Try it here"
         self.assertLess(page.index("<video"), page.index('<h2 class="h2 pk-demo-title">Try it here</h2>'))
         self.assertLess(page.index("Try it here"), page.index('class="pk-demo"'))
-        self.assertIn('<figcaption class="stage-cap">Recorded in game: the preview show, with its sounds</figcaption>', page)
+        self.assertIn('<figcaption class="stage-cap">The preview show, with its sounds</figcaption>', page)
         listing = (self.out / "packs/index.html").read_text()
         self.assertIn('<span class="tag">API 2 demo</span>', listing)
         # the list draws its demo, as it does the older packs', and loads no picture for it
@@ -570,7 +571,7 @@ class Build(unittest.TestCase):
         self.assertIn('src="/static/shots/name-fx.mp4"', video)
         self.assertIn('poster="/static/shots/name-fx.jpg"', video)
         self.assertNotIn("autoplay", video)
-        self.assertIn("Recorded in game: one name wearing each of the six effects in turn", page)
+        self.assertIn("One name wearing each of the six effects in turn", page)
         self.assertNotIn("api2-note", page)
         listing = (self.out / "packs/index.html").read_text()
         self.assertNotIn('<span class="tag">API 2 demo</span>', listing)
@@ -641,7 +642,9 @@ class Build(unittest.TestCase):
         for pack_id, (name, caption) in build.SHOTS.items():
             for f in (f"{name}.jpg",) + (() if pack_id in build.CLIPS else (f"{name}-thumb.jpg",)):
                 self.assertTrue((build.ROOT / "static/shots" / f).is_file(), f)
-            self.assertTrue(caption.startswith("Recorded in game"), pack_id)
+            # website#281: the caption says what it shows, without "Recorded in game"
+            self.assertFalse(caption.startswith("Recorded in game"), pack_id)
+            self.assertTrue(caption[:1].isupper(), pack_id)
 
     def test_big_ship_demo_turns_its_own_sheet(self):
         png = b"\x89PNG fake"
@@ -669,7 +672,7 @@ class Build(unittest.TestCase):
         at = [home.index(x) for x in order]
         self.assertEqual(at, sorted(at), "in the order the maintainer asked for")
         self.assertIn('<a class="home-h-link" href="/create/">Creator suite</a> for anything for your arena or zone</h2>', home)
-        self.assertIn("Some tools are ready today; more are on the way.", home)
+        self.assertIn("Everything you need to build and run a zone.", home)
         self.assertNotIn("Update everything", home, "the suite isn't finished")
         # the packs: Voice Menu, then Kill Streak, as #137 had them, then Name Effects (website#176),
         # each with its note; a sound key on each stage that can make sound (website#229); nothing cycles

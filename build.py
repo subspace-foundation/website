@@ -1366,7 +1366,7 @@ def listing_media(thing_id: str, p: Pack | None) -> tuple[str, str]:
                      + (preview_sound_key(p.name if p is not None else thing_id, motion=False) if shot_has_sound(name) else ""))
         else:
             inner = (f'<img class="thumb shot" src="/static/shots/{name}.jpg" width="1280" height="720" '
-                     f'alt="{esc(cap.removeprefix("Recorded in game: "))}" decoding="async">')
+                     f'alt="{esc(cap)}" decoding="async">')
         top = (f'<figure class="pack-preview lst-shot"><div class="pack-stage">{inner}</div>'
                f'<figcaption class="stage-cap">{esc(cap)}</figcaption></figure>')
         return top, (pack_demo(p, "Try it here") if p is not None else "")
@@ -1653,13 +1653,13 @@ def layouts_section(f: "Feature") -> str:
 # Pictures recorded in game, in static/shots/: <name>.jpg (16:9, the pack page) and, unless the lists
 # draw the pack's demo instead, <name>-thumb.jpg (160x90, the lists), with the pack page's caption.
 SHOTS = {
-    "example.kill-streak": ("kill-streak", "Recorded in game: the banner for a third kill in a row"),
-    "foundation.control-deck": ("control-deck", "Recorded in game: the window's widgets setting up the HUD"),
-    "foundation.arena-board": ("arena-board", "Recorded in game: the board, markers and edge arrows, with pretend players"),
-    "foundation.fireworks": ("fireworks", "Recorded in game: the preview show, with its sounds"),
-    "foundation.soundtrack": ("soundtrack", "Recorded in game: event sounds, then the music crossfading and fading out"),
-    "foundation.round-hud": ("round-hud", "Recorded in game: a preview round, countdown to winner, with its sounds"),
-    "foundation.name-fx": ("name-fx", "Recorded in game: one name wearing each of the six effects in turn"),
+    "example.kill-streak": ("kill-streak", "The banner for a third kill in a row"),
+    "foundation.control-deck": ("control-deck", "The window's widgets setting up the HUD"),
+    "foundation.arena-board": ("arena-board", "The board, markers and edge arrows, with pretend players"),
+    "foundation.fireworks": ("fireworks", "The preview show, with its sounds"),
+    "foundation.soundtrack": ("soundtrack", "Event sounds, then the music crossfading and fading out"),
+    "foundation.round-hud": ("round-hud", "A preview round, countdown to winner, with its sounds"),
+    "foundation.name-fx": ("name-fx", "One name wearing each of the six effects in turn"),
 }
 
 # The Pack API 2 demos (oss-client's examples/README.md has what each shows). Each also has a clip
@@ -2019,7 +2019,8 @@ def home_stage(p: Pack) -> str:
     over it when it can make sound."""
     key = ""
     if p.pack_id in DEMOS and DEMOS[p.pack_id][0] != "chimes":
-        stage = f'<canvas {demo_attrs(p)} aria-hidden="true"></canvas><span class="hc-live">Live preview</span>'
+        # no label over it (website#281): the card's words say what it is
+        stage = f'<canvas {demo_attrs(p)} aria-hidden="true"></canvas>'
         key = preview_sound_key(p.name) if demo_has_sound(p) else ""
     elif p.pack_id in CLIPS:
         # The recording, at the game's own size (640x360 CSS pixels, one per game pixel): a narrower
@@ -2031,8 +2032,7 @@ def home_stage(p: Pack) -> str:
                  f'width="640" height="360" muted loop playsinline disablepictureinpicture preload="none" '
                  f'aria-label="{esc(SHOTS[p.pack_id][1]) if p.pack_id in SHOTS else esc(p.name)}">'
                  f'<source src="/static/shots/{name}.webm" type="video/webm">'
-                 f'<source src="/static/shots/{name}.mp4" type="video/mp4"></video>'
-                 f'<span class="hc-live">Recorded in game</span>')
+                 f'<source src="/static/shots/{name}.mp4" type="video/mp4"></video>')
         # under reduced motion it gets the browser's controls, so its key stays
         key = preview_sound_key(p.name, motion=False) if shot_has_sound(name) else ""
     elif p.pack_id in SHOTS:
@@ -2080,7 +2080,7 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
     return f"""{packs_sec}{feats_sec}
 <section class="section wrap home-step home-create" id="create" aria-labelledby="home-create">
   <div class="section-head"><h2 class="h2 home-h" id="home-create"><a class="home-h-link" href="/create/">Creator suite</a> for anything for your arena or zone</h2></div>
-  <p class="home-lead">Some tools are ready today; more are on the way.</p>
+  <p class="home-lead">Everything you need to build and run a zone.</p>
   {creator_tiles()}
 </section>"""
 

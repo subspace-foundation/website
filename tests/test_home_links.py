@@ -94,5 +94,31 @@ class AccountMenu(unittest.TestCase):
             self.assertIn(bit, js)
 
 
+class HomeShowcase(unittest.TestCase):
+    """website#281: the showcase cards are all one size, previews cropped rather than shrunk, and no
+    label over a preview."""
+
+    def test_cards_are_one_size_and_previews_keep_their_scale(self):
+        css = (ROOT / "static/site.css").read_text("utf-8")
+        self.assertIn(".hs { display: grid; grid-template-columns: 384px minmax(0, 1fr);", css)
+        self.assertIn("max-width: 384px; aspect-ratio: 16 / 9;", css)
+        self.assertNotIn(".hs:nth-child(even)", css)   # every card the same, on the same side
+        # the recording stays one CSS pixel per game pixel, cropped by the card
+        self.assertIn("video.hs-clip { position: absolute; left: 50%; top: 50%; width: 640px; height: 360px;", css)
+        js = (ROOT / "static/site.js").read_text("utf-8")
+        # the voice menu's narrow crop is 384x216 game pixels: one per CSS pixel on a 384-wide card
+        self.assertIn("crop: [0, 40, 400, 225], narrow: [0, 56, 384, 216]", js)
+        # the kill streak's narrow crop holds its widest banner (24 letters, 8 px each, + 24) whole
+        self.assertIn("crop: [112, 37, 416, 234], narrow: [200, 60, 240, 135]", js)
+        self.assertLessEqual(200, (640 - (24 * 8 + 24)) // 2)
+        self.assertGreaterEqual(200 + 240, (640 + 24 * 8 + 24) // 2)
+
+    def test_no_label_over_a_showcase_preview(self):
+        src = (ROOT / "build.py").read_text("utf-8")
+        stage = src[src.index("def home_stage("):src.index("def home_body(")]
+        self.assertNotIn("hc-live", stage)
+        self.assertNotIn("Recorded in game", stage)
+
+
 if __name__ == "__main__":
     unittest.main()
