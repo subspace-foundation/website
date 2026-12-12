@@ -587,6 +587,7 @@ export function mount(doc = document, env = {}) {
     const state = $("#settings-state");
     const body = $("#settings-body");
     let account = null;
+    let listsShown = false;
 
     function render(a) {
       account = a;
@@ -606,6 +607,11 @@ export function mount(doc = document, env = {}) {
       $("button[type=submit]", add).disabled = full;
       show($("#names-full"), full);
       adminLink(doc, body, a.admin);
+      // Zones and Armory, listed (website#326): their own module, read once the account is known.
+      if (!listsShown && $("#zones-list")) {
+        listsShown = true;
+        import("./account-lists.js").then((m) => m.showLists(doc, env)).catch(() => {});
+      }
     }
 
     function nameRow(n, count) {
