@@ -258,7 +258,9 @@ $("randomize").addEventListener("click", async () => {
       shapes: $("genshapes").value, symmetry: $("genmirror").value, curve,
       layout: $("genbaselayout").value, width: Number($("genwidth").value), loops: $("genloops").value });
     // what the Walls slider made: below its middle only straight walls, past it some curves, at its end today's curves
-    const walls = curve < 0.5 ? "straight walls, 45° turns" : curve < 1 ? "mostly curved walls, some straight" : "curved walls";
+    const walls = Mapgen.BASE_MODES[mode]
+      ? (curve <= 0 ? "square corners" : curve < 0.35 ? "some corners cut" : curve < 0.7 ? "corners cut at 45°" : "rounded corners where corridors are wide enough")
+      : curve < 0.5 ? "straight walls, 45° turns" : curve < 1 ? "mostly curved walls, some straight" : "curved walls";
     const count = (kind, one, many) => { const n = g.labels.filter((l) => l.kind === kind).length; return n ? `${n} ${n === 1 ? one : many}` : ""; };
     const placed = [count("spawn", "spawn", "spawns"), count("base", "base", "bases"), count("flagspot", "flag", "flags"), count("area", "area", "areas"), count("route", "route", "routes")].filter(Boolean);
     const kind = Mapgen.BASE_MODES[mode]?.layouts ? `${Mapgen.MODES[mode]}, ${Mapgen.BASE_LAYOUTS[g.plan.layout].toLowerCase()}` : Mapgen.MODES[mode];
@@ -542,9 +544,24 @@ function savedPrefix() {
   try { return Labels.prefixWith(prefixFor(prefix, choice, base), labels, base); }
   catch { say("The classic tiles that keep this map's labels haven't loaded. Try again in a moment.", false); return undefined; }
 }
+/** Pushes a retile's changes as one undo step. */
+function pushTiles(step) {
+  if (!step.length) return;
+  undoStack.push(step); redoStack.length = 0; drawMini(); draw();
+}
+const tilesWord = (n) => `${n.toLocaleString()} wall tile${n === 1 ? "" : "s"}`;
+// A new tileset puts other pieces in the slots: every wall drawn in one of the old tileset's wall sets
+// is retiled with the new one's set of the same place in its list, and the pen keeps its place too.
 $("tilesetpick").addEventListener("change", (e) => {
-  choice = e.target.value; tileUndo = null; $("tileundo").disabled = true; applyChoice(); changed();
-  say(choice === "classic" ? "Showing the classic tiles. Walls are drawn as you pick them." : "Tileset changed. Download keeps it in the map.", true);
+  const before = setsOf(), pen = before.indexOf(wallLayout);
+  choice = e.target.value; tileUndo = null; $("tileundo").disabled = true; applyChoice();
+  const sets = setsOf();
+  if (pen > 0 && sets.length) { wallLayout = sets[pen % sets.length]; $("wallset").value = String(pen % sets.length); }
+  const step = Autotile.retile(grid, before, sets);
+  pushTiles(step); changed();
+  say(choice === "classic" ? "Showing the classic tiles. Walls are drawn as you pick them."
+    : step.length ? `Tileset changed: ${tilesWord(step.length)} retiled to its wall layout. Undo puts the old tiles back; Download keeps the tileset in the map.`
+    : "Tileset changed. Download keeps it in the map.", true);
 });
 // ---- Restyle in place and Fill them (restyle.js): new art for the map's own walls, no tile changed ----
 /** The RGBA of a 304 x 160 tileset canvas, or null. */
@@ -593,11 +610,17 @@ $("tileundo").addEventListener("click", () => {
   $("restylenote").textContent = "";
   say("The map's previous tileset is back.", true);
 });
+// A new wall set recolours the walls drawn in the one before; Undo puts their colour back and keeps the
+// new set for drawing, so a second colour can still be added.
 $("wallset").addEventListener("change", (e) => {
-  const sets = setsOf();
+  const sets = setsOf(), prev = wallLayout;
   wallLayout = sets[+e.target.value] || sets[0] || null;
   if (wallLayout && (cur < 1 || cur > 161 || Autotile.owner(cur) !== wallLayout)) pickTile(Autotile.resolve(wallLayout, "lone"));
-  say(wallLayout ? `Drawing walls with ${wallLayout.name}.` : "", true);
+  const step = prev && wallLayout && prev !== wallLayout ? Autotile.retile(grid, [prev], [wallLayout]) : [];
+  pushTiles(step); if (step.length) changed();
+  const short = wallLayout ? wallLayout.name.replace(/^[^:]*:\s*/, "") : "";
+  say(!wallLayout ? "" : step.length ? `Recoloured ${tilesWord(step.length)} to ${short}. Undo keeps their old colour; new walls are drawn in ${short}.`
+    : `Drawing walls with ${wallLayout.name}.`, true);
 });
 $("undo").addEventListener("click", undo);
 $("redo").addEventListener("click", redo);

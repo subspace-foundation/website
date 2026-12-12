@@ -225,6 +225,32 @@ export const Autotile = (() => {
     return changes;
   }
 
+  /**
+   * Retile the walls drawn in some wall sets with others: every plain wall whose tile belongs to
+   * from[k] gets to[map(k)]'s piece for where it stands (by default to[k % to.length]; map may return
+   * null to leave set k's walls as they are). Walls in none of `from` (decor, text, hand-picked tiles)
+   * are left as they are. Every tile is decided from the walls as they are, then written. Returns the
+   * changes [index, old, new], applied to grid.
+   */
+  function retile(grid, from, to, map = (k) => k % to.length) {
+    if (!from.length || !to.length) return [];
+    const setOf = new Map();
+    from.forEach((l, k) => { for (const v of [...Object.values(l.pieces || {}), ...Object.values(l.roles || {})].flat()) if (!setOf.has(v)) setOf.set(v, k); });
+    const changes = [];
+    for (let i = 0; i < N * N; i++) {
+      const t = grid[i];
+      if (!t || !isPlainWall(t)) continue;
+      const k = setOf.get(t);
+      if (k === undefined) continue;
+      const m = map(k), l = m === null || m === undefined ? null : to[m];
+      if (!l) continue;
+      const x = i % N, next = pieceAt(l, grid, x, (i - x) / N);
+      if (next !== t) changes.push([i, t, next]);
+    }
+    for (const [i, , t] of changes) grid[i] = t;
+    return changes;
+  }
+
   // the registered layout a tile belongs to (the stand-in only when no real layout claims it)
   let owners = null;
   function owner(t) {
@@ -427,6 +453,6 @@ export const Autotile = (() => {
 
   return {
     B, ROLES, STAND_IN, layouts, register, clear, check, fromSpec, roleOf, roleSides, fallbacks, resolve,
-    canon, maskAt, roleAt, pieceAt, tidy, tidyCells, owner, isPlainWall, previewTileset,
+    canon, maskAt, roleAt, pieceAt, tidy, tidyCells, retile, owner, isPlainWall, previewTileset,
   };
 })();
