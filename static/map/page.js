@@ -209,13 +209,21 @@ function genControls() {
   $("gensym").hidden = !!mode;
   $("gendensity").closest(".row").hidden = !!mode;
   $("genflags").closest(".row").hidden = !!mode;
-  $("gendoorsrow").hidden = mode !== "base" && mode !== "duel";
-  $("genwindowsrow").hidden = mode !== "duel";
-  $("genshapesrow").hidden = !mode;
+  // a base mode (Base duel) draws classic bases: its layout, corridor width and loops in place of shapes and doors
+  const base = mode && Mapgen.BASE_MODES[mode];
+  $("gendoorsrow").hidden = mode !== "base";
+  $("genbaserow").hidden = !base;
+  $("genshapesrow").hidden = !mode || !!base;
   $("gencurverow").hidden = !mode;
   $("genmirror").hidden = mode === "escort"; // attack against defence: not mirrored
+  if (base && base !== genBase) $("genwidth").value = String(base.width); // each base mode's own default width
+  genBase = base || null;
+  widthNote();
 }
+let genBase = null;
+const widthNote = () => { $("genwidthnote").hidden = $("genbaserow").hidden || Number($("genwidth").value) >= 6; };
 $("genlayout").addEventListener("change", genControls);
+$("genwidth").addEventListener("change", widthNote);
 genControls();
 /** The checks a generated map passed, listed under Randomize, then the shapes placed on it. */
 function showChecks(checks, shapes) {
@@ -238,17 +246,19 @@ $("randomize").addEventListener("click", async () => {
   const thickness = Number($("genthick").value), size = $("gensize").value;
   if (mode) {
     const curve = Number($("gencurve").value);
-    const g = Mapgen.generate(seed, { mode, size, thickness, tile, tiles: wallLayout, tiles2: secondWallSet(), doors: $("gendoors").checked, windows: $("genwindows").checked,
-      shapes: $("genshapes").value, symmetry: $("genmirror").value, curve });
+    const g = Mapgen.generate(seed, { mode, size, thickness, tile, tiles: wallLayout, tiles2: secondWallSet(), doors: $("gendoors").checked,
+      shapes: $("genshapes").value, symmetry: $("genmirror").value, curve,
+      layout: $("genbaselayout").value, width: Number($("genwidth").value), loops: $("genloops").value });
     // what the Walls slider made: below its middle only straight walls, past it some curves, at its end today's curves
     const walls = curve < 0.5 ? "straight walls, 45° turns" : curve < 1 ? "mostly curved walls, some straight" : "curved walls";
     const count = (kind, one, many) => { const n = g.labels.filter((l) => l.kind === kind).length; return n ? `${n} ${n === 1 ? one : many}` : ""; };
     const placed = [count("spawn", "spawn", "spawns"), count("base", "base", "bases"), count("flagspot", "flag", "flags"), count("area", "area", "areas"), count("route", "route", "routes")].filter(Boolean);
-    const note = `A random map for ${Mapgen.MODES[mode]} (${walls}), with ${placed.join(", ")} as game labels. `
+    const kind = Mapgen.BASE_MODES[mode] ? `${Mapgen.MODES[mode]}, ${Mapgen.BASE_LAYOUTS[g.plan.layout].toLowerCase()}` : Mapgen.MODES[mode];
+    const note = `A random map for ${kind} (${walls}), with ${placed.join(", ")} as game labels. `
       + `${g.ok ? "Every check passed" : "A check failed (see the list)"}. Randomize again for another, or draw on it.`;
     if (!await replaceMap(g.grid, undefined, undefined, note, g.labels)) return;
     $("genseed").textContent = `Seed ${seed} · ${g.size[0]} × ${g.size[1]} tiles`;
-    showChecks(g.checks, g.shapes);
+    showChecks(g.checks, Mapgen.BASE_MODES[mode] ? undefined : g.shapes);
     return;
   }
   const g = LvlGen.generate(seed, {

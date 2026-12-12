@@ -1,11 +1,14 @@
 // The checks every generated map must pass, and what is measured on it. Each check is
 // { id, name, ok, value }; the generator retries the seed's next sub-seed until all pass.
 import { bfs, clearance, narrowGroups, routes } from "./grid.js";
+import { checkBaseMap } from "./basecheck.js";
 
 const S = 3; // tiles per cell
 const SPEED = 14; // tiles a second, about a ship's cruising speed, for journey times
 
-export function analyse(m) {
+export function analyse(m, tiles) {
+  // a map of bases (Base duel) is checked as bases, on its final tiles (`tiles`: 1 where open)
+  if (m.base) return checkBaseMap(m, tiles);
   const { g } = m, { W, H } = g, checks = [], stats = [];
   const add = (id, name, ok, value) => checks.push({ id, name, ok: !!ok, value });
   const at = (p) => Math.round(p.y) * W + Math.round(p.x);

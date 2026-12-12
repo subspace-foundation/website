@@ -61,18 +61,23 @@ function outline(g) {
   return f;
 }
 
+/**
+ * A base mode's inner walls are one tile thick on purpose (website#266): each is a spur along its
+ * length and a bump at its end, so those two aren't counted there; jogs, 2:1 slopes and corner touches are.
+ */
+const base = (mode, f) => (Mapgen.BASE_MODES[mode] ? { ...f, spur: 0, bump: 0 } : f);
+
 test("at curve 0 every wall edge is horizontal, vertical or a 45 degree staircase, in every mode", () => {
   for (const mode of MODES) for (const seed of SEEDS) {
-    // Base duel's windows are one-tile walls on purpose, so they are left out here
-    const g = Mapgen.generate(seed, { mode, size: "small", curve: 0, windows: false });
+    const g = Mapgen.generate(seed, { mode, size: "small", curve: 0 });
     assert.ok(g.ok, `${mode} ${seed}: ${g.checks.filter((c) => !c.ok).map((c) => c.name).join(", ")}`);
-    assert.deepEqual(outline(g), { jog: 0, slope: 0, bump: 0, spur: 0, diag: 0 }, `${mode} seed ${seed}`);
+    assert.deepEqual(base(mode, outline(g)), { jog: 0, slope: 0, bump: 0, spur: 0, diag: 0 }, `${mode} seed ${seed}`);
   }
 });
 
 test("at any curve there are no one-tile spurs and no walls meeting only at a corner", () => {
   for (const curve of [0.5, 1]) for (const mode of MODES) {
-    const f = outline(Mapgen.generate(5, { mode, size: "small", curve, windows: false }));
+    const f = base(mode, outline(Mapgen.generate(5, { mode, size: "small", curve })));
     assert.equal(f.spur, 0, `${mode} at ${curve}: spurs`);
     assert.equal(f.diag, 0, `${mode} at ${curve}: corner touches`);
   }

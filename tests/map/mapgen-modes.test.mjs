@@ -20,7 +20,8 @@ for (const mode of Object.keys(Mapgen.MODES)) {
       const failed = g.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.value}`);
       assert.deepEqual(failed, [], `${mode} ${size} seed ${seed}`);
       assert.ok(g.size[0] <= N && g.size[1] <= N);
-      for (const id of ["connected", "width", "chokes", "journey"]) assert.ok(g.checks.some((c) => c.id === id), `${mode} checks ${id}`);
+      // a base mode (Base duel) is corridors by design: its walls are checked in place of accidental chokes
+      for (const id of ["connected", "width", Mapgen.BASE_MODES[mode] ? "walls" : "chokes", "journey"]) assert.ok(g.checks.some((c) => c.id === id), `${mode} checks ${id}`);
     }
   });
 

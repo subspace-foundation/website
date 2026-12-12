@@ -11,7 +11,8 @@ import { rng, mirrorX, repair, style } from "./grid.js";
 import { MODES, cover } from "./modes.js";
 import { plazas, placeAxis, placeMotifs, motifSummary } from "./place.js";
 import { analyse } from "./check.js";
-import { windowTiles } from "./duel.js";
+import { LAYOUTS as BASE_LAYOUTS } from "./duel.js";
+import { LOOPS } from "./basegen.js";
 import { rockTiles, tidyRock, squareSteps, wallGrid } from "./tiles.js";
 
 const S = 3; // tiles per cell
@@ -19,6 +20,7 @@ const TRIES = 12;
 const SIZES = { small: 0.75, medium: 1, large: 1.3, huge: 1.6 };
 const SHAPES = { none: 0, some: 1, plenty: 2 };
 export const DOOR_TILE = 162;
+const N_TILES = 1024;
 
 /** Mirrors the plan and everything placed on it: nodes on the mirror line (m.axis) are shared. */
 function mirrorPlan(m) {
@@ -67,7 +69,6 @@ function build(mode, seed, sz, shapes = 2, loose = true) {
       if (shape && !cave) m.mk[i] = 1;
     }
   }
-  if (m.finish) m.finish(m); // after the last change to the cells: Base duel's windows
   return m;
 }
 
@@ -84,8 +85,24 @@ function routeLabel(m, tile) {
   return { kind: "route", name: "Escort route", points: pts, stops: [...new Set([...stops, pts.length - 1])].sort((a, b) => a - b) };
 }
 
+const NO_RULES = { noWeapons: false, noAntiwarp: false, noFlagDrops: false };
+
+/** A plan's named regions (m.regions: [{ name, team, rect }], rect in tiles): a team's base, or an area. */
+function regionLabels(m, ox, oy) {
+  return (m.regions || []).map(({ name, team, rect: r }) => ({ kind: team >= 0 ? "base" : "area", ...(team >= 0 ? { team } : {}), name, x: ox + r.x, y: oy + r.y, w: r.w, h: r.h, ...NO_RULES }));
+}
+
+/** The game labels for a base mode's map (its plan is in tiles): spawns, goal rooms as bases, flags. */
+function baseLabels(m, ox, oy) {
+  const out = m.spawns.map((s) => ({ kind: "spawn", team: s.team, name: `${TEAMS[s.team]} spawn`, x: ox + s.x, y: oy + s.y, r: s.r }));
+  for (const b of m.bases) out.push({ kind: "base", team: b.team, name: `${TEAMS[b.team]} base`, x: ox + b.x, y: oy + b.y, w: b.w, h: b.h, ...NO_RULES });
+  m.flags.forEach((f, i) => out.push({ kind: "flagspot", index: i, name: `${TEAMS[f.team]} flag`, x: ox + f.x, y: oy + f.y }));
+  return [...out, ...regionLabels(m, ox, oy)];
+}
+
 /** The game labels for a generated map, in tiles. */
 function labelsOf(m, mode, ox, oy) {
+  if (m.base) return baseLabels(m, ox, oy);
   const tile = (x, y) => [ox + Math.round(x * S + 1), oy + Math.round(y * S + 1)];
   const rect = (b) => ({ x: ox + Math.floor(b.x0) * S, y: oy + Math.floor(b.y0) * S, w: (Math.ceil(b.x1) - Math.floor(b.x0) + 1) * S, h: (Math.ceil(b.y1) - Math.floor(b.y0) + 1) * S });
   const out = [];
@@ -110,7 +127,7 @@ function labelsOf(m, mode, ox, oy) {
     out.push({ kind: "area", name: "Escort goal", x, y, w: Math.round(g.rx * 1.2 * S), h: Math.round(g.ry * 1.2 * S), noWeapons: false, noAntiwarp: false, noFlagDrops: false });
   }
   if (m.path) out.push(routeLabel(m, tile));
-  return out;
+  return [...out, ...regionLabels(m, ox, oy)];
 }
 
 /** Door tiles across each planned choke: the shorter open run through its middle, horizontal or vertical. */
@@ -165,24 +182,25 @@ function motifTiles(grid, m, ox, oy, N) {
 /**
  * options: mode (ctf, base, duel, asteroids, escort); size small|medium|large|huge; shapes none|some|plenty
  * (motifs, default plenty); symmetry exact|loose (on mirrored modes, each motif's twin is its exact
- * mirror image, or varied: the default); doors (Base and Base duel: real doors on the flag room's chokes); windows (Base duel, default on); thickness
+ * mirror image, or varied: the default); doors (Base: real doors on the flag room's chokes); thickness
  * 0 solid rock or 1-3 walls; tile: the wall tile when there's no tile layout; tiles: an Autotile layout
- * to tidy with; tiles2: another for the motifs' walls, so they read as built pieces.
+ * to tidy with; tiles2: another for the motifs' walls, so they read as built pieces. A base mode
+ * (Base duel) also takes layout, width and loops (generateBase); options it doesn't have are ignored.
  * Returns { grid, labels, checks, stats, shapes, ok, tries, mode, seed, size: [w, h] in tiles, origin: [x, y]
  * of the map's top-left tile, plan }.
  */
 export function generate(seed, options = {}) {
   const mode = MODES[options.mode] ? options.mode : "ctf";
+  if (MODES[mode].base) return generateBase(seed, mode, options);
   const sz = SIZES[options.size] ?? SIZES.medium;
   const shapes = SHAPES[options.shapes] ?? SHAPES.plenty, loose = options.symmetry !== "exact";
   // 0 straight (horizontal, vertical and 45 degree walls) to 1 curved; today's maps when unset
   const curve = Number.isFinite(options.curve) ? Math.max(0, Math.min(1, options.curve)) : 1;
-  // the first try that passes every check and has its shapes (and Base duel its windows); failing
-  // that, the passing try with the most of them; failing that, the last try
+  // the first try that passes every check and has its shapes; failing that, the passing try with the
+  // most of them; failing that, the last try
   let m = null, report = null, tries = 0, best = null;
-  const wins = (x) => (options.windows === false || !x.windows ? Infinity : x.windows.length);
-  const enough = (x) => x.pairs >= x.wantPairs && wins(x) >= (x.minWindows || 0);
-  const score = (x) => x.pairs + Math.min(wins(x), x.minWindows || 0);
+  const enough = (x) => x.pairs >= x.wantPairs;
+  const score = (x) => x.pairs;
   for (let k = 0; k < TRIES; k++) {
     style.curve = curve;
     let next;
@@ -212,14 +230,49 @@ export function generate(seed, options = {}) {
     if (free) grid[(oy + a.y) * N + ox + a.x] = a.t;
   }
   if (options.doors && m.doorsOk) putDoors(grid, m, ox, oy, N);
-  // Base duel's windows (on unless turned off): a one-tile slot in a one-tile wall between corridors
-  if (options.windows !== false && m.windows) for (const w of m.windows) for (const [i, v] of windowTiles(w, ox, oy, N, W * S, S)) grid[i] = v ? (options.tile ?? 1) : 0;
   if (options.tiles) Autotile.tidy(grid, options.tiles);
   if (options.tiles2 && options.tiles2 !== options.tiles) Autotile.tidyCells(grid, options.tiles2, motifTiles(grid, m, ox, oy, N), false);
-  const placed = motifSummary(m), extra = [];
-  if (m.bomb) extra.push(["Bomb lines (straight, end to end)", `${m.bomb.length}, ${W * S} tiles long`]);
-  if (m.windows && options.windows !== false) extra.push(["Windows (1-tile shot slots)", String(m.windows.length)]);
-  return { grid, labels: labelsOf(m, mode, ox, oy), checks: report.checks, stats: [...report.stats, ...extra, ["Shapes", placed || "none"]], shapes: placed, ok: report.ok, tries, mode, seed, size: [W * S, H * S], origin: [ox, oy], plan: m };
+  const placed = motifSummary(m);
+  return { grid, labels: labelsOf(m, mode, ox, oy), checks: report.checks, stats: [...report.stats, ["Shapes", placed || "none"]], shapes: placed, ok: report.ok, tries, mode, seed, size: [W * S, H * S], origin: [ox, oy], plan: m };
 }
 
-export const Mapgen = { generate, MODES: Object.fromEntries(Object.entries(MODES).map(([k, v]) => [k, v.name])), SIZES: Object.keys(SIZES), SHAPES: Object.keys(SHAPES) };
+/**
+ * A base mode's map (website#266), in tiles straight from its plan: no rock cutting or rounding, so the
+ * bases' 1-tile walls stay as drawn; then the wall tile, the flags and the tile layout's tidying, and the
+ * checks on the tiles as they finally are. options: size; layout two-bases|long; width 5-10 (the mode's
+ * own by default); loops none|rare|some; curve 0 straight (the default) to 1; thickness, tile, tiles.
+ * A try that fails a check passes to the seed's next sub-seed, as the other modes do.
+ */
+function generateBase(seed, mode, options) {
+  const spec = MODES[mode], size = SIZES[options.size] ? options.size : "medium";
+  const curve = Number.isFinite(options.curve) ? Math.max(0, Math.min(1, options.curve)) : 0;
+  const width = Number.isFinite(Number(options.width)) && options.width !== "" && options.width != null ? Number(options.width) : spec.width;
+  const loops = LOOPS[options.loops] !== undefined ? options.loops : "rare", layout = BASE_LAYOUTS[options.layout] ? options.layout : "two-bases";
+  const tile = options.tile ?? 1, thickness = options.thickness ?? 0;
+  let out = null;
+  for (let k = 0; k < TRIES; k++) {
+    const m = spec.fn((seed >>> 0) * 131 + k, { size, layout, width, loops, curve }), { W, H } = m;
+    const ox = Math.floor(N_TILES / 2 - W / 2), oy = Math.floor(N_TILES / 2 - H / 2);
+    // solid rock, or a band of wall `thickness` tiles deep round the open space (a base map is small
+    // enough for solid rock to stay under the tile budget)
+    const R = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) R[i] = m.a[i] ? 1 : 0;
+    const grid = wallGrid(R, W, H, { N: N_TILES, ox, oy, depth: thickness || 1 << 20, tile });
+    for (const f of m.flags) grid[(oy + f.y) * N_TILES + ox + f.x] = FLAG_TILE;
+    if (options.tiles) Autotile.tidy(grid, options.tiles);
+    // the checks read the tiles as they finally are
+    const open = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const t = grid[(oy + y) * N_TILES + ox + x]; open[y * W + x] = t === 0 || t === FLAG_TILE ? 1 : 0; }
+    const report = analyse(m, open);
+    out = { grid, labels: labelsOf(m, mode, ox, oy), checks: report.checks, stats: report.stats, shapes: "", ok: report.ok, tries: k + 1, mode, seed, size: [W, H], origin: [ox, oy], plan: m };
+    if (report.ok) break;
+  }
+  return out;
+}
+
+export const Mapgen = {
+  generate, MODES: Object.fromEntries(Object.entries(MODES).map(([k, v]) => [k, v.name])), SIZES: Object.keys(SIZES), SHAPES: Object.keys(SHAPES),
+  /** The base modes (basegen.js) and their default corridor widths; their layouts and loops settings. */
+  BASE_MODES: Object.fromEntries(Object.entries(MODES).filter(([, v]) => v.base).map(([k, v]) => [k, { width: v.width }])),
+  BASE_LAYOUTS, LOOPS: Object.keys(LOOPS),
+};
