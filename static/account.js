@@ -310,6 +310,22 @@ export function adminLink(doc, container, admin) {
   container.append(sec);
 }
 
+/** The account page's Zones and Armory lists (account-lists.js, website#326). If that module can't
+    be loaded or fails, each section says so instead of staying on "Reading…". `load` is for tests. */
+export async function showAccountLists(doc, env = {}, load = () => import("./account-lists.js")) {
+  try {
+    const m = await load();
+    await m.showLists(doc, env);
+  } catch {
+    const say = (id, text) => {
+      const n = doc.querySelector(`#${id}`);
+      if (n && /^Reading/.test(n.textContent || "")) n.textContent = text;
+    };
+    say("zones-note", "Your zones couldn't be shown here. Reload the page, or open All of my zones.");
+    say("armory-note", "Your Armory couldn't be shown here. Reload the page, or open All of my Armory.");
+  }
+}
+
 export function mount(doc = document, env = {}) {
   const root = doc.querySelector("[data-acct]");
   if (!root) return null;
@@ -610,7 +626,7 @@ export function mount(doc = document, env = {}) {
       // Zones and Armory, listed (website#326): their own module, read once the account is known.
       if (!listsShown && $("#zones-list")) {
         listsShown = true;
-        import("./account-lists.js").then((m) => m.showLists(doc, env)).catch(() => {});
+        showAccountLists(doc, env);
       }
     }
 

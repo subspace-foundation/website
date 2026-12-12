@@ -11,9 +11,20 @@ import { api } from "./account.js";
 import { zoneMessage, ZONES_PATH, routeHash, arenaPage } from "./zones.js";
 import { editorHref } from "./armory-files.js";
 
-/** How many Armory items the account page shows; the rest are on My Armory. */
+/** How many Armory items and zones the account page shows; the rest are on My Armory and My zones. */
 export const ARMORY_SHOWN = 5;
+export const ZONES_SHOWN = 5;
 export const ARMORY_PATH = "/armory/";
+export const MY_ARENAS_PATH = "/my-arenas/";
+
+/** Where a saved game mode opens in the game mode wizard: My arenas, at the mode's Add, which lists
+    the arenas it can go in (or opens the one); armory.js's modeHref without a zone. "" without the
+    mode's bundle. */
+export function wizardHref(item) {
+  const f = item && item.feature && typeof item.feature.id === "string" ? item.feature.id : "";
+  if (!f || typeof item.id !== "string") return "";
+  return `${MY_ARENAS_PATH}#${new URLSearchParams({ add: f, mode: item.id })}`;
+}
 
 const KIND_WORDS = { mode: ["game mode", "game modes"], map: ["map", "maps"], tileset: ["tileset", "tilesets"],
   graphic: ["graphic", "graphics"], banner: ["banner", "banners"], mapobject: ["map object", "map objects"] };
@@ -35,16 +46,18 @@ export function countWords(items) {
     .map(([k, c]) => `${c} ${KIND_WORDS[k][c === 1 ? 0 : 1]}`).join(", ");
 }
 
-/** One Armory item's row: { name, sub, href, action }. Maps open in the map editor; the rest on
-    My Armory, where each kind has its own actions. */
+/** One Armory item's row: { name, sub, href, action }. Maps open in the map editor, game modes in
+    the game mode wizard; the rest on My Armory, where each kind has its own actions. */
 export function armoryRow(it) {
   const kind = KIND_WORDS[it.kind] ? KIND_WORDS[it.kind][0] : "item";
   const sub = [kind[0].toUpperCase() + kind.slice(1), sizeWords(it.size)].filter(Boolean).join(" · ");
   if (it.kind === "map" && typeof it.id === "string") return { name: it.name, sub, href: editorHref(it.id), action: "Open in map editor" };
+  if (it.kind === "mode" && wizardHref(it)) return { name: it.name, sub, href: wizardHref(it), action: "Open in the wizard" };
   return { name: it.name, sub, href: ARMORY_PATH, action: "Open in My Armory" };
 }
 
-/** One zone's row: { name, sub, href, action, arenas: [{name, href}] }. `info` and `mine` are the
+/** One zone's row: { name, sub, href, action, groups: [{ label, arenas: [{name, href}] }] }, the
+    arenas you own ("Yours") and those you help in ("You help with") as two labelled groups. `info` and `mine` are the
     zone_info and list_my_arenas answers (null when the zone wasn't asked). */
 export function zoneRow(z, info, mine) {
   const i = info && info.ok && info.data && info.data.ok ? info.data.ok : null;
@@ -59,7 +72,9 @@ export function zoneRow(z, info, mine) {
   if (!z.owner && Array.isArray(z.bindings) && !z.bindings.length) parts.push("no player bound");
   return {
     name, sub: parts.join(" · "), href: `${ZONES_PATH}${routeHash({ zone: z.zone_id })}`, action: "Open",
-    arenas: [...own, ...help].map((r) => ({ name: r.name, href: arenaPage({ zone: z.zone_id, arena: r.name }) })),
+    groups: [["Yours", own], ["You help with", help]].filter(([, xs]) => xs.length).map(([label, xs]) => ({
+      label, arenas: xs.map((r) => ({ name: r.name, href: arenaPage({ zone: z.zone_id, arena: r.name }) })),
+    })),
   };
 }
 
@@ -74,20 +89,24 @@ export async function showLists(doc, env = {}) {
     if (text !== undefined) e.textContent = text;
     return e;
   };
-  const row = ({ name, sub, href, action, arenas }, label) => {
+  const row = ({ name, sub, href, action, groups }, label) => {
     const li = el("li", "name-row list-row");
     const main = el("div", "name-main");
     main.append(el("span", "name", name), el("span", "since", sub));
-    if (arenas && arenas.length) {
+    for (const g of groups || []) {
+      const box = el("div", "list-row-group");
+      box.append(el("span", "list-row-label", `${g.label}:`));
       const ul = el("ul", "list-row-arenas");
-      for (const a of arenas) {
+      ul.setAttribute("aria-label", `${g.label}, in ${name}`);
+      for (const a of g.arenas) {
         const ali = el("li", "");
         const link = el("a", "link", a.name);
         link.href = a.href;
         ali.append(link);
         ul.append(ali);
       }
-      main.append(ul);
+      box.append(ul);
+      main.append(box);
     }
     const acts = el("div", "name-acts");
     const a = el("a", "link", action);
@@ -115,14 +134,14 @@ export async function showLists(doc, env = {}) {
     const zid = (z) => encodeURIComponent(z.zone_id);
     const op = (z, o) => call(`/api/me/zones/${zid(z)}/ops`, { method: "POST", body: { op: o } });
     const canAsk = (z) => z.online && Array.isArray(z.bindings) && z.bindings.length > 0;
-    const rows = await Promise.all(zs.map(async (z) => {
+    const rows = await Promise.all(zs.slice(0, ZONES_SHOWN).map(async (z) => {
       if (!canAsk(z)) return zoneRow(z, null, null);
       const [info, mine] = await Promise.all([op(z, "zone_info"), op(z, "list_my_arenas")]);
       return zoneRow(z, info, mine);
     }));
     list.replaceChildren(...rows.map((x) => row(x)));
     list.hidden = false;
-    note.textContent = "";
+    note.textContent = zs.length > ZONES_SHOWN ? `${zs.length} zones. The first ${ZONES_SHOWN} are above; All of my zones has every one.` : "";
   }
 
   async function armory() {

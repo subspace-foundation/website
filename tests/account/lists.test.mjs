@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, router } from "../zones/dom.mjs";
-import { showLists, zoneRow, armoryRow, countWords, sizeWords, ARMORY_SHOWN } from "../../static/account-lists.js";
+import { showLists, zoneRow, armoryRow, countWords, sizeWords, wizardHref, ARMORY_SHOWN, ZONES_SHOWN } from "../../static/account-lists.js";
+import { showAccountLists } from "../../static/account.js";
 
 const BIND = [{ binding: "b1", name: "Nova", bound_at: 1800000000 }];
 const zone = (over = {}) => ({ zone_id: "wh", owner: false, online: true, ops: [], scopes: [], bindings: BIND, ...over });
@@ -28,10 +29,15 @@ test("sizes and counts in words", () => {
   assert.equal(countWords([item({ kind: "graphic" }), item({ kind: "tileset" })]), "1 tileset, 1 graphic", "ties in a fixed order");
 });
 
-test("an Armory row: maps open in the map editor, the rest on My Armory", () => {
+test("an Armory row: maps open in the map editor, game modes in the wizard, the rest on My Armory", () => {
   assert.deepEqual(armoryRow(item()), { name: "Twin forts", sub: "Map · 21 KB", href: "/create/map/?armory=m1", action: "Open in map editor" });
-  const mode = armoryRow(item({ kind: "mode", name: "Quick CTF", size: 900 }));
-  assert.deepEqual([mode.sub, mode.href, mode.action], ["Game mode · 900 B", "/armory/", "Open in My Armory"]);
+  const mode = armoryRow(item({ kind: "mode", id: "AAAAAAAAAAAAAAAA", name: "Quick CTF", size: 900, feature: { id: "foundation.ctf", version: "0.2.2" } }));
+  assert.deepEqual([mode.sub, mode.href, mode.action],
+    ["Game mode · 900 B", "/my-arenas/#add=foundation.ctf&mode=AAAAAAAAAAAAAAAA", "Open in the wizard"]);
+  assert.equal(wizardHref(item({ kind: "mode" })), "", "a mode without its bundle can't open the wizard");
+  assert.equal(armoryRow(item({ kind: "mode" })).href, "/armory/");
+  const tiles = armoryRow(item({ kind: "tileset", name: "Neon" }));
+  assert.deepEqual([tiles.href, tiles.action], ["/armory/", "Open in My Armory"]);
 });
 
 test("a zone row: its own name, online, and the arenas you own and help in, each linked", () => {
@@ -40,8 +46,11 @@ test("a zone row: its own name, online, and the arenas you own and help in, each
   assert.equal(r.name, "Wormhole");
   assert.equal(r.sub, "Online · you own 1 arena · you help in 1 arena");
   assert.equal(r.href, "/zones/#zone=wh");
-  assert.deepEqual(r.arenas.map((a) => a.name), ["duel", "race"], "archived arenas left out");
-  assert.equal(r.arenas[0].href, "/my-arenas/#zone=wh&arena=duel");
+  assert.deepEqual(r.groups.map((g) => [g.label, g.arenas.map((a) => a.name)]),
+    [["Yours", ["duel"]], ["You help with", ["race"]]], "two labelled groups; archived arenas left out");
+  assert.equal(r.groups[0].arenas[0].href, "/my-arenas/#zone=wh&arena=duel");
+  assert.deepEqual(zoneRow(zone(), null, ok({ arenas: [], helping: [{ name: "race", state: "active" }] })).groups.map((g) => g.label),
+    ["You help with"], "an empty group is left out");
   const off = zoneRow(zone({ online: false, owner: true }), null, null);
   assert.deepEqual([off.name, off.sub], ["wh", "Offline · you run it"], "no answer: the id");
   assert.match(zoneRow(zone({ bindings: [] }), null, null).sub, /no player bound/);
@@ -80,4 +89,41 @@ test("a failed read is said in that section only", async () => {
   assert.match(p.zn.textContent, /^Your zones could not be read: Zone links are not available/);
   assert.equal(p.al.querySelectorAll(".list-row").length, 1, "the Armory still shows");
   assert.equal(p.an.textContent, "1 map.");
+});
+
+test("the zones list stops at a few, and says how many there are", async () => {
+  const p = page();
+  const zones = Array.from({ length: ZONES_SHOWN + 2 }, (_, i) => zone({ zone_id: `z${i}`, online: false }));
+  await showLists(p.doc, { fetch: router({ "GET /api/me/zones": [200, { zones }], "GET /api/me/armory": [200, { items: [] }] }) });
+  assert.equal(p.zl.querySelectorAll(".list-row").length, ZONES_SHOWN);
+  assert.equal(p.zn.textContent, `${ZONES_SHOWN + 2} zones. The first ${ZONES_SHOWN} are above; All of my zones has every one.`);
+});
+
+test("owned and helped arenas show under their own labels on the page", async () => {
+  const p = page();
+  const fetch = router({
+    "GET /api/me/zones": [200, { zones: [zone()] }],
+    "POST /api/me/zones/wh/ops": [200, (b) => ({ zone_info: { ok: { name: "Wormhole" } },
+      list_my_arenas: { ok: { arenas: [{ name: "duel", state: "active" }], helping: [{ name: "race", state: "active" }] } } })[b.op]],
+    "GET /api/me/armory": [200, { items: [] }],
+  });
+  await showLists(p.doc, { fetch });
+  const groups = p.zl.querySelectorAll(".list-row-group");
+  assert.deepEqual(groups.map((g) => g.querySelector(".list-row-label").textContent), ["Yours:", "You help with:"]);
+  assert.equal(groups[1].querySelector("a").textContent, "race");
+});
+
+test("if the lists module can't load, each section says so instead of staying on Reading", async () => {
+  const p = page();
+  p.zn.textContent = "Reading your zones…";
+  p.an.textContent = "Reading your Armory…";
+  await showAccountLists(p.doc, {}, () => Promise.reject(new Error("offline")));
+  assert.match(p.zn.textContent, /^Your zones couldn't be shown here\. Reload the page, or open All of my zones\.$/);
+  assert.match(p.an.textContent, /^Your Armory couldn't be shown here\./);
+  const q = page();
+  q.zn.textContent = "Reading your zones…";
+  q.an.textContent = "2 maps.";
+  await showAccountLists(q.doc, {}, async () => ({ showLists: async () => { throw new Error("broke"); } }));
+  assert.match(q.zn.textContent, /couldn't be shown/, "a section still reading gets the note");
+  assert.equal(q.an.textContent, "2 maps.", "a section already filled is left alone");
 });

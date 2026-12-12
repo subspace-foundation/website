@@ -1726,7 +1726,9 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 #zones-list, #armory-list { margin-bottom: 12px; }
 .list-row .name-main { display: grid; gap: 2px; }
 .list-row .name { font-size: 16px; }
-.list-row-arenas { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+.list-row-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 4px; font-size: 13px; }
+.list-row-label { color: var(--muted); }
+.list-row-arenas { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 #zones-note:empty, #armory-note:empty { display: none; }
 .add-name { margin-top: 28px; }
 .inline-field { display: flex; gap: 12px; }
