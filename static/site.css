@@ -2014,8 +2014,6 @@ a.ct:hover { border-color: var(--line-2); background: var(--raised); }
 .hc { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); overflow: hidden; }
 .hc-stage { position: relative; border-radius: 0; border: 0; border-bottom: 1px solid var(--line); }
 .hc-stage > canvas, .hc-stage > img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.hc-live { position: absolute; right: 10px; bottom: 10px; font: 600 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase;
-  color: var(--ink); background: rgba(6, 7, 11, .8); padding: 5px 7px; border-radius: var(--r-s); }
 .pv-sound { position: absolute; z-index: 2; right: 12px; top: 12px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
   display: grid; place-items: center; color: var(--ground); background: rgba(70, 224, 238, .92); box-shadow: 0 0 0 6px rgba(70, 224, 238, .18); cursor: pointer; }
 .pv-sound svg { width: 22px; height: 22px; }

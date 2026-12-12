@@ -119,6 +119,28 @@ class HomeShowcase(unittest.TestCase):
         self.assertNotIn("hc-live", stage)
         self.assertNotIn("Recorded in game", stage)
 
+    def test_no_label_over_any_home_preview(self):
+        # website#281: the feature cards' previews have none either, and the label's style is gone
+        src = (ROOT / "build.py").read_text("utf-8")
+        card = src[src.index("def home_card("):src.index("def home_stage(")]
+        self.assertNotIn("hc-live", card)
+        self.assertNotIn("Live preview", card)
+        self.assertNotIn(".hc-live", (ROOT / "static/site.css").read_text("utf-8"))
+
+    def test_the_name_effects_clip_is_1280x720_from_the_pack_at_1_3_0(self):
+        # re-recorded from Name Effects 1.3.0 (oss-client#389), as docs/recording-shots.md says
+        import struct
+        jpg = (ROOT / "static/shots/name-fx.jpg").read_bytes()
+        i = 2
+        while jpg[i + 1] not in (0xC0, 0xC2):
+            i += 2 + struct.unpack(">H", jpg[i + 2:i + 4])[0]
+        h, w = struct.unpack(">HH", jpg[i + 5:i + 9])
+        self.assertEqual((w, h), (1280, 720))
+        src = (ROOT / "sources.toml").read_text("utf-8")
+        block = src[src.index('name = "oss-client name effects"'):]
+        self.assertIn('rev = "1890593611fbc2c8ec8aa6c3cb97f17e0b6df20d"', block[:400])
+        self.assertTrue((ROOT / "docs/recording-shots.md").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

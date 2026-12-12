@@ -1669,8 +1669,9 @@ API2_DEMOS = ["control-deck", "arena-board", "fireworks", "soundtrack", "round-h
 CLIPS = {f"foundation.{slug}": slug for slug in API2_DEMOS}
 # Name Effects has a clip too (website#176, the maintainer's pick): one pilot's name wearing each of
 # the six effects for 3 s, flames, electric, frost, orbit, sparkles, smoke, an 18 s loop. Recorded in
-# game at the client's normal size from the pack as merged (oss-client#298): 640x360 game pixels,
-# each one doubled to 1280x720 so the video's colour sampling keeps the effects sharp. Home plays it on its card at 640x360, one screen pixel
+# game at the client's normal size from the pack as merged, re-recorded from 1.3.0 (oss-client#389,
+# website#281; docs/recording-shots.md has how): 640x360 game pixels, each one doubled to 1280x720
+# so the video's colour sampling keeps the effects sharp. Home plays it on its card at 640x360, one screen pixel
 # for each of the game's; it is not an API 2 demo.
 CLIPS["foundation.name-fx"] = "name-fx"
 # Packs listed for home's showcase alone (sources.toml), apart from Wormhole's and the API 2 demos.
@@ -2003,7 +2004,8 @@ def home_card(name: str, line: str, href: str, go: str, p: Pack | None) -> str:
     """A pack or feature with its live preview: the pack's demo, drawn in the page; its recording's
     still where there is no demo. `sound`: a key over the preview that turns its sounds on."""
     if p is not None and p.pack_id in DEMOS and DEMOS[p.pack_id][0] != "chimes":
-        stage = f'<canvas {demo_attrs(p)} aria-hidden="true"></canvas><span class="hc-live">Live preview</span>'
+        # no label over it: no home preview has one (website#281)
+        stage = f'<canvas {demo_attrs(p)} aria-hidden="true"></canvas>'
     elif p is not None and p.pack_id in SHOTS:
         stage = f'<img src="/static/shots/{SHOTS[p.pack_id][0]}.jpg" alt="" loading="lazy">'
     else:
