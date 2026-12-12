@@ -38,14 +38,15 @@ repo = "https://github.com/subspace-foundation/classic-tilesets"
 rev = "2b396d7557dbc958fccffd5b91e26fd2924fa5ae"
 path = "sheets"
 
-# Name Effects 1.4.0, the flames rising from the name's baseline (oss-client#399, merged as 4436405), for home's
+# Name Effects 1.4.1, the flames rising from the name's baseline (oss-client#399), with no embers
+# (oss-client#403, merged as ed0548b), for home's
 # showcase (website#163, website#281). A source of its own so the one above keeps its rev: its packs' pack-only
 # features are signed as built from it, and a newer rev changes round-hud.zip and every bundle's
 # homepage.
 [[pack_source]]
 name = "oss-client name effects"
 repo = "https://github.com/subspace-foundation/oss-client"
-rev = "443640559444f305dcde3582e7a472181a5016f3"
+rev = "ed0548b575f44d7d3831e11fcc3a8deb9938bea7"
 path = "examples"
 packs = ["name-fx"]
 readme = "examples/README.md"

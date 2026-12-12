@@ -1669,7 +1669,7 @@ API2_DEMOS = ["control-deck", "arena-board", "fireworks", "soundtrack", "round-h
 CLIPS = {f"foundation.{slug}": slug for slug in API2_DEMOS}
 # Name Effects has a clip too (website#176, the maintainer's pick): one pilot's name wearing each of
 # the six effects for 3 s, flames, electric, frost, orbit, sparkles, smoke, an 18 s loop. Recorded in
-# game at the client's normal size from the pack as merged, re-recorded from 1.4.0 (oss-client#399,
+# game at the client's normal size from the pack as merged, re-recorded from 1.4.1 (oss-client#399, #403,
 # website#281; docs/recording-shots.md has how): 640x360 game pixels, each one doubled to 1280x720
 # so the video's colour sampling keeps the effects sharp. Home plays it on its card at 640x360, one screen pixel
 # for each of the game's; it is not an API 2 demo.

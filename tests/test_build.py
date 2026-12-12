@@ -463,10 +463,10 @@ class Build(unittest.TestCase):
         srcs = tomllib.loads((build.ROOT / "sources.toml").read_text())["pack_source"]
         listed = [p for src in srcs for p in src["packs"]]
         self.assertEqual(sorted(listed), sorted(build.WORMHOLE_PACKS + build.API2_DEMOS + build.SHOWCASE_PACKS))
-        # the flames are Name Effects 1.4.0 as merged (oss-client#399, merged as 4436405; website#281)
+        # the flames are Name Effects 1.4.1 as merged (oss-client#403, merged as ed0548b; website#281)
         [fx] = [src for src in srcs if "name-fx" in src["packs"]]
         self.assertEqual((fx["path"], fx["packs"]), ("examples", ["name-fx"]))
-        self.assertEqual(fx["rev"], "443640559444f305dcde3582e7a472181a5016f3")
+        self.assertEqual(fx["rev"], "ed0548b575f44d7d3831e11fcc3a8deb9938bea7")
         # the other examples keep the rev their pack-only features were signed at
         [examples] = [src for src in srcs if src["path"] == "examples" and src is not fx]
         self.assertEqual(examples["rev"], "86556fcabbcb35e2cd696f3d18db92e184dfe57c")
