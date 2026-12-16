@@ -1,0 +1,53 @@
+# Requirements and must-not-regress list
+
+What the site's pages promise, and behaviour that must not break again. The rows come from the Dare
+zone's list (`docs/requirements.md` in pioneermushrooms/dare-zone, commit 3914a95; the repository is
+archived), for the pages this site has or is porting from it. The Dare zone's own rows (its plugin,
+scripting, tutorial and client) stayed behind; the ship generator's rows go to site-service with its
+ship service port.
+
+Each row names the test that guards it here, or says "needs test". When you add or change required
+behaviour, update its row and its guard in the same pull request. **Never remove a row to make a change
+pass.** Only the maintainer removes or rewords one.
+
+The guards run in CI on every pull request: the `node --test` suites (`tests/*/*.test.mjs`) and
+`python3 -m unittest discover -s tests` (README.md).
+
+## Must not regress
+
+| # | Behaviour | Guard |
+|---|---|---|
+| NR6 | Imported `.lvl` maps show their real tiles, never solid placeholder blocks; maps without a tileset show the standard tiles. | needs test (#374); partial: `tests/map/tilesets.test.mjs` ("an opened map shows its own tileset…") |
+| NR13 | The header is the same on every page and does not shift on navigation. | partial: one `build.NAV` list is rendered into every page (`tests/test_whats_new.py`, the tab in every page's nav); not shifting: needs test |
+
+## Site
+
+- Long-running drawing or generation shows one shared progress popup with Cancel. — needs test
+- A public features page shows the roadmap and lets signed-in pilots suggest and vote. — needs test (with the port, #341)
+
+## Accounts and profiles
+
+- Public profiles: a grid by category with a small avatar; a wall with dated messages, replies and @mentions; direct messages. — needs test (with the port, #340)
+
+## Map editor and tilesets
+
+- The map editor shows real tile images and offers a full drawing tool set: shapes with automatic corners and caps, lines, text, wall thickness, selection, mirror. — `tests/map/drawtools.test.mjs` (tools, auto-tiling, mirror, text); real tile images: see NR6
+- Tilesets follow a documented, machine-readable tile layout ([tile-layout.md](tile-layout.md)) that can be replaced without code changes; walls auto-join. — `tests/tiles/tilegen.test.mjs` (the v2 layout and its checker), `tests/map/tilesets.test.mjs` (wall sets by mask), `tests/tiles/joins.test.mjs` (no broken joins)
+- A tile editor creates and saves tilesets and applies them to a map. Each tileset appears once, with only the colours it has. — `tests/tiles/page.test.mjs` (save as `.bm2`, put in a `.lvl`, the hand-off to the map editor), `tests/test_tiles_page.py`; each tileset once with only its colours: needs test
+- LVZ overlays can be created, placed with snapping guides and saved with the map. Stock countdown and banner images are provided. — stock images: `tests/gamemode/gamemode-art.test.mjs`; the editors: needs test (with the ports, #336 and #337; [lvz.md](lvz.md))
+- Ready-made maps and a random map generator are available. — the generator: `tests/map/mapgen.test.mjs` and the `mapgen-*` suites; ready-made maps: needs test
+
+## Game modes
+
+- Timers are programmable from game events and can be placed on the map or the player's screen through a screen designer. — needs test (with the map editor's HUD layer, #337)
+- Game modes can be published and kept like other shared items. — `tests/foundry/foundry.test.mjs` (browse shared modes, keep a copy in the Armory)
+- The wizard exposes every server game-design setting. — needs test (#377)
+
+## Graphics, Armory and Foundry
+
+- The Armory covers all game art, including HUD art. — partial: `tests/account/armory-icons.test.mjs` (item icons); every kind of art: needs test
+- Generating does not require assigning the result first. Results can be added to the Armory without applying them. Groups of pictures can be saved as sets and applied together, with a warning that shows what will be replaced. — `tests/account/armory-sets.test.mjs` (sets, and the plan of what each picture replaces); generating without assigning: needs test
+- Pictures across the site are a still frame that animates on hover, shown with their given name only, never the prompt. — needs test
+- The shared gallery (Foundry) holds ships, graphics, maps, tilesets, banners and game modes, credits the contributor, and offers "Add to my Armory" only for items not already kept. — partial: `tests/foundry/foundry.test.mjs` (game modes, the maker's credit, keeping a copy); the other kinds and "only if not kept": needs test
+- Item icons can be edited by frame, background and contents separately. — needs test (#375)
+- Slots the game has no use for are still offered as free images. — needs test (#376)

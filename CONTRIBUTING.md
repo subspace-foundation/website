@@ -37,3 +37,7 @@ tests (`python3 -m unittest discover -s tests` and the `node --test` suites CI r
 
 Fill in the template's checklist. Keep a pull request to one change, with the tests that show it
 works.
+
+[`docs/requirements.md`](docs/requirements.md) lists behaviour the site's pages must keep, each with
+the test that guards it or "needs test". A change to one of those behaviours updates its row and its
+guard in the same pull request; never remove a row to make a change pass.
