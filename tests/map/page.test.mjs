@@ -59,6 +59,7 @@ function site(opts = {}) {
     if (u === "/api/me/armory" && method === "GET") return json({ items: opts.items || [] });
     if (u === "/api/me/armory/other" && method === "GET") return json({ id: "other", kind: "map", name: "other" });
     if (u === "/api/me/armory/other/file") return new Response(arenaMap());
+    if (u.startsWith("/api/me/armory/") && method === "DELETE") { calls.push(["remove", u.split("/").pop()]); return json({}); }
     if (u.startsWith("/api/me/armory/files?") && method === "POST") {
       calls.push(["keep", new URLSearchParams(u.split("?")[1]).get("name")]);
       await keepHeld;
@@ -476,4 +477,63 @@ test("while the arena's map asks to replace your work, the Draft tag shows", asy
   assert.equal(tagShown, true, "your own work is a draft for duel-pit while asked");
   assert.equal(ed.$("drafttag").hidden, true, "replaced: duel-pit's own map");
   assert.equal(ed.$("publish").disabled, true);
+});
+
+// ---- keeps in Your maps queue, and each decides against what Your maps has when its turn comes ----
+
+/** Opens "other" from the Your maps list. */
+async function openOther(ed) {
+  const open = ed.$("libmaps").querySelectorAll("button").find((b) => b.textContent === "Open");
+  await open.click();
+  await ed.settle();
+}
+const OTHER = [{ id: "other", kind: "map", name: "other", size: 1, updated_at: 1 }];
+
+test("a Download queued behind a Save, with another map opened meanwhile, removes nothing of it", async () => {
+  const s = site({ slowKeep: true, items: OTHER });
+  confirms();
+  const ed = await draftOn(s);
+  const saving = ed.$("libsave").click();
+  await ed.settle(4);
+  const downloading = ed.$("download").click();
+  await ed.settle(4);
+  await openOther(ed);
+  assert.equal(ed.$("mapname").value, "other.lvl");
+  s.releaseKeep();
+  await Promise.all([saving, downloading]); await ed.settle();
+  assert.deepEqual(s.calls.filter(([w]) => w === "remove"), [], "other stays in Your maps");
+  assert.equal(ed.$("libsave").disabled, true, "other is open, unchanged");
+  assert.match(ed.$("msg").textContent, /A copy is in Your maps\.$/);
+});
+
+test("a Save of a newer version made while Put on sends is what Your maps keeps; Put on says so", async () => {
+  const s = site({ slowPut: true });
+  confirms();
+  const ed = await draftOn(s);
+  const putting = ed.$("publish").click();
+  await ed.settle(4);
+  await drawTile2(ed);
+  await ed.$("libsave").click();
+  await ed.settle();
+  s.releasePut();
+  await putting; await ed.settle();
+  assert.equal(s.ops().filter((w) => w === "keep").length, 1, "Save's copy only");
+  assert.equal(ed.$("msg").textContent, "duel-pit now uses duel-pit.lvl. Your maps has a newer version already.");
+});
+
+test("a saved draft: the arena's own map opens over it without asking", async () => {
+  const s = site({ slowMap: true });
+  const asked = [];
+  Dlg.confirm = async (text) => { asked.push(text); return true; };
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  await ed.$("libsave").click();
+  await ed.settle();
+  assert.equal(ed.$("drafttag").hidden, false, "saved, but a draft for duel-pit");
+  s.releaseMap();
+  await ed.settle();
+  assert.deepEqual(asked, [], "nothing unsaved: it is in Your maps");
+  assert.equal(ed.$("mapname").value, "duel-pit.lvl");
+  assert.equal(ed.$("drafttag").hidden, true);
 });

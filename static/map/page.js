@@ -861,11 +861,8 @@ async function download() {
   // As on the zone's editor, a download keeps a copy in Your maps (the map being edited, once), where
   // the site takes files for this account (not signed out or offline).
   if (takes !== true) return;
-  const seq = changeSeq, name = Lib.itemName($("mapname").value);
-  await libBusy; // a Save still keeping this version: then it's there already
-  if (libId && libSeq >= seq && libName === name) { say(`${head} It's in Your maps already.`, true); return; }
-  const kept = await keepInLib(bytes, seq, { name });
-  say(kept.ok ? `${head} A copy is in Your maps.` : `${head} It couldn't be kept in Your maps: ${kept.why}`, kept.ok);
+  const kept = await keepInLib(bytes);
+  say(`${head} ${keptWords(kept)}`, kept.ok);
 }
 
 // ---- Your maps (library.js) ----------------------------------------------------------------------
@@ -875,33 +872,41 @@ function setLibOpen(open) {
   $("libtoggle").setAttribute("aria-expanded", String(open));
 }
 $("libtoggle").addEventListener("click", () => setLibOpen($("libtoggle").getAttribute("aria-expanded") !== "true"));
-/** Save to my maps: on only with changes Your maps doesn't have, and where the site takes files. */
 /** The Name field differs from the name the map is kept under in Your maps. */
 const renamed = () => !!libId && Lib.itemName($("mapname").value) !== libName;
 $("mapname").addEventListener("input", () => noteLib());
+/** Save to my maps: on only with changes or a Name Your maps doesn't have, and where the site takes
+    files. */
 function noteLib() {
   const b = $("libsave");
   if (!b) return;
   const st = Lib.saveState(changeSeq, libSeq, takes, renamed());
   b.disabled = st.disabled; b.classList.toggle("lit", st.lit); b.title = st.title;
 }
-/** Keeps `bytes` in Your maps under the Name field, in place of the map being edited there:
-    { ok, why }. One keep at a time (Save, Download and Put on queue here), so two never both replace
-    the same item; `replaces` is read when its turn comes unless given. */
+/** Keeps `bytes` (version `seq` of the map open as `gen`) in Your maps under `name`, in place of the
+    map being edited there: { ok, why, already }. Keeps run one at a time (Save, Download and Put on
+    queue here), and each decides when its turn comes, against what Your maps has then:
+    - the same map still open, and Your maps has this version under this name, or a newer one: no
+      copy (`already` "same" or "newer");
+    - the same map still open: the copy replaces its item and becomes the map being edited;
+    - another map opened since: a copy of its own, which replaces nothing and isn't adopted. */
 let libBusy = Promise.resolve();
-function keepInLib(bytes, seq = changeSeq, opts = {}) {
-  const run = libBusy.then(() => keepNow(bytes, seq, opts));
+function keepInLib(bytes, seq = changeSeq, { name = Lib.itemName($("mapname").value), gen = mapGen } = {}) {
+  const run = libBusy.then(() => keepNow(bytes, seq, name, gen));
   libBusy = run.catch(() => {});
   return run;
 }
-async function keepNow(bytes, seq, { name = Lib.itemName($("mapname").value), replaces = libId } = {}) {
+async function keepNow(bytes, seq, name, gen) {
+  const same = mapGen === gen;
+  if (same && libId && libSeq > seq) return { ok: true, why: "", already: "newer" };
+  if (same && libId && libSeq === seq && libName === name) return { ok: true, why: "", already: "same" };
   if (!pilot) pilot = await Lib.pilotName(window.fetch.bind(window));
   if (!pilot) return { ok: false, why: "sign in to keep maps there." };
+  const replaces = same ? libId : "";
   const res = await Lib.saveMap(client, bytes, name, pilot, replaces);
   if (!res.ok) { loadLib(); return { ok: false, why: Lib.libraryWords(res.r) }; }
-  // the copy becomes the map being edited only if that is still the one it replaces (no other map
-  // was opened, or saved newer, meanwhile)
-  if (libId === replaces && !(libSeq > seq)) {
+  // still the same map, and its item (a map opened during the upload, or removed from the list, stays)
+  if (mapGen === gen && libId === replaces) {
     libId = res.item.id; libSeq = seq; libName = name; noteLib();
     // a reload opens the copy just kept, not the one it replaced
     const q = new URLSearchParams(location.search);
@@ -909,6 +914,11 @@ async function keepNow(bytes, seq, { name = Lib.itemName($("mapname").value), re
   }
   loadLib();
   return { ok: true, why: res.removed ? "" : "the copy it replaces couldn't be removed; remove it from the list." };
+}
+/** What a keep says after "…": a copy kept, Your maps having it already, or why not. */
+function keptWords(kept) {
+  if (kept.already) return kept.already === "newer" ? "Your maps has a newer version already." : "It's in Your maps already.";
+  return kept.ok ? `A copy is in Your maps.${kept.why ? ` But ${kept.why}` : ""}` : `It couldn't be kept in Your maps: ${kept.why}`;
 }
 $("libsave").addEventListener("click", async () => {
   const p = savedPrefix();
@@ -919,9 +929,10 @@ $("libsave").addEventListener("click", async () => {
   b.disabled = true;
   say("Saving to Your maps…", true);
   const seq = changeSeq, nm = Lib.itemName($("mapname").value);
-  const kept = await keepInLib(bytes, seq, { name: nm });
+  const kept = await keepInLib(bytes, seq, { name: nm, gen: mapGen });
   if (kept.ok) markSaved(seq); // as on the zone's editor: nothing unsaved once Your maps has it
   noteLib();
+  if (kept.already === "newer") { say(`Your maps has a newer version of ${nm} already.`, true); return; }
   say(kept.ok ? `Saved ${nm} in Your maps.${kept.why ? ` But ${kept.why}` : ""}${picked ? ` ${picked.arena} keeps its map until you Put it on.` : ""}` : `${nm} wasn't saved: ${kept.why}`, kept.ok);
 });
 async function loadLib() {
@@ -1028,9 +1039,9 @@ $("publish").addEventListener("click", async () => {
   if (!bytes.length) { say("The map is empty; draw something first.", false); return; }
   if (bytes.length > SITE_MAX.map) { say(`The map is ${bytes.length.toLocaleString()} bytes; the site takes maps up to ${SITE_MAX.map.toLocaleString()}.`, false); return; }
   // what is sent: these bytes, and the spawn labels they carry, as they are now
-  // and the Your maps item the copy replaces, under the name it has now
+  // and the map they are a version of, under the name it has now
   const seq = changeSeq, spawns = Labels.spawnSettings(labels);
-  const keep = { name: Lib.itemName($("mapname").value), replaces: libId }, gen = mapGen;
+  const keep = { name: Lib.itemName($("mapname").value), gen: mapGen };
   let sent = false;
   putting = true; notePick();
   try {
@@ -1052,15 +1063,8 @@ $("publish").addEventListener("click", async () => {
     // as Publish on the zone's editor: a copy is kept in Your maps, and the spawn labels become the
     // arena's spawn settings
     const more = [];
-    // a newer version saved meanwhile stays: an older one never replaces it
-    // (only while the same map is open: another one opened meanwhile says nothing about what was sent)
-    await libBusy; // a Save still keeping this version: then it's there already
-    // (the same version needs the name it was sent with; a newer one stands whatever its name)
-    if (takes === true && mapGen === gen && libId && (libSeq > seq || (libSeq === seq && libName === keep.name))) more.push(libSeq > seq ? "Your maps has a newer version already." : "It's in Your maps already.");
-    else if (takes === true) {
-      const kept = await keepInLib(bytes, seq, keep);
-      more.push(kept.ok ? "A copy is in Your maps." : `It couldn't be kept in Your maps: ${kept.why}`);
-    }
+    // (a newer version saved meanwhile stays: an older one never replaces it)
+    if (takes === true) more.push(keptWords(await keepInLib(bytes, seq, keep)));
     more.push(...await spawnsWith(a, res.pending, spawns));
     say([head, ...more].join(" "), true);
   } catch (err) {
