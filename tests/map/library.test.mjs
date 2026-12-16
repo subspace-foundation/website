@@ -57,6 +57,8 @@ test("Save to my maps is on only with changes Your maps doesn't hold, and off wh
   assert.deepEqual(saveState(3, 3, true), { disabled: true, lit: false, title: "No unsaved changes" }, "just saved or opened");
   assert.equal(saveState(4, 3, null).disabled, false, "a change after saving");
   assert.deepEqual(saveState(4, 3, false), { disabled: true, lit: false, title: NO_FILES });
+  assert.deepEqual(saveState(3, 3, true, true), { disabled: false, lit: true, title: "Keep this map in Your maps under its new name" }, "only the Name changed");
+  assert.deepEqual(saveState(3, 3, false, true), { disabled: true, lit: false, title: NO_FILES }, "a new name where the site takes no files");
 });
 
 test("whether the site takes files: a 404 not_found from uploads says no", async () => {

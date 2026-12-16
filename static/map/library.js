@@ -64,12 +64,12 @@ export function putOnState(a, takes, draft = true) {
 }
 
 /** Save to my maps: on only while the map has changes Your maps doesn't hold (`seq`, the editor's
-    change count, against `libSeq`, the count when they last matched), and where the site takes
-    files: { disabled, lit, title }. */
-export function saveState(seq, libSeq, takes) {
-  const c = seq !== libSeq;
+    change count, against `libSeq`, the count when they last matched) or a Name it isn't kept under
+    (`renamed`), and where the site takes files: { disabled, lit, title }. */
+export function saveState(seq, libSeq, takes, renamed = false) {
+  const c = seq !== libSeq || renamed;
   if (takes === false) return { disabled: true, lit: false, title: NO_FILES };
-  return { disabled: !c, lit: c, title: c ? "Keep this map in Your maps" : "No unsaved changes" };
+  return { disabled: !c, lit: c, title: c ? (seq === libSeq ? "Keep this map in Your maps under its new name" : "Keep this map in Your maps") : "No unsaved changes" };
 }
 
 /** What the page says up front when the site takes no files. */

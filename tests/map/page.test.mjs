@@ -32,7 +32,8 @@ function site(opts = {}) {
   const mapHeld = opts.slowMap ? new Promise((r) => { releaseMap = r; }) : Promise.resolve();
   let releasePut = () => {};
   const putHeld = opts.slowPut ? new Promise((r) => { releasePut = r; }) : Promise.resolve();
-  let kept = 0;
+  let kept = 0, releaseKeep = () => {};
+  const keepHeld = opts.slowKeep ? new Promise((r) => { releaseKeep = r; }) : Promise.resolve();
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
   const uploads = [];
   const fetch = async (url, init = {}) => {
@@ -42,9 +43,13 @@ function site(opts = {}) {
       try { return new Response(readFileSync(join(ROOT, u))); } catch { return new Response("", { status: 404 }); }
     }
     if (u === "/api/me/uploads" && method === "GET") return json({ uploads: [], limits: {} });
+    if (u.startsWith("/api/me/uploads?kind=map") && method === "POST" && opts.uploadRefused) {
+      calls.push(["upload", 0]);
+      return json({ error: { code: "not_an_owner", message: "" } }, 403);
+    }
     if (u.startsWith("/api/me/uploads?kind=map") && method === "POST") {
       const bytes = new Uint8Array(init.body.buffer ? init.body.buffer.slice(init.body.byteOffset, init.body.byteOffset + init.body.byteLength) : init.body);
-      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const sha256 = opts.otherBytes ? "0".repeat(64) : createHash("sha256").update(bytes).digest("hex");
       uploads.push(bytes);
       calls.push(["upload", bytes.length]);
       return json({ name: "u.lvl", kind: "map", url: `https://site.test/u/${uploads.length}`, size: bytes.length, sha256 });
@@ -56,6 +61,7 @@ function site(opts = {}) {
     if (u === "/api/me/armory/other/file") return new Response(arenaMap());
     if (u.startsWith("/api/me/armory/files?") && method === "POST") {
       calls.push(["keep", new URLSearchParams(u.split("?")[1]).get("name")]);
+      await keepHeld;
       kept++;
       return json({ id: `m${kept}`, kind: "map", name: "kept" });
     }
@@ -75,7 +81,7 @@ function site(opts = {}) {
     }
     return new Response("", { status: 404 });
   };
-  return { fetch, calls, release, releaseMap: () => releaseMap(), releasePut: () => releasePut(), ops: () => calls.map(([w]) => w) };
+  return { fetch, calls, release, releaseMap: () => releaseMap(), releasePut: () => releasePut(), releaseKeep: () => releaseKeep(), ops: () => calls.map(([w]) => w) };
 }
 
 /** Records every confirm the page asks, and answers yes. */
@@ -327,4 +333,147 @@ test("opening another of Your maps while Put on sends: a copy of what was sent i
   assert.deepEqual(s.calls.filter(([w]) => w === "keep").map(([, n]) => n), ["duel-pit"], "what was sent, under its name then");
   assert.match(ed.$("msg").textContent, /^duel-pit now uses duel-pit\.lvl\. A copy is in Your maps\.$/);
   assert.equal(ed.$("libsave").disabled, true, "other is still the open map, unchanged");
+});
+
+// ---- website#382: Put on's refusals, a Name-only change, Download's double click -----------------
+
+/** Opens duel-pit's map and draws on it: a draft, Put on on. */
+async function draftOn(s) {
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  return ed;
+}
+
+for (const [what, opts, words, asked] of [
+  ["an upload refusal", { uploadRefused: true }, "duel-pit kept its map: Only a player who owns an arena on a linked zone, or has asked for one, can upload files.", ["upload"]],
+  ["a hash mismatch", { otherBytes: true }, "The site kept a different file from the one sent, so the zone was not asked. Try again.", ["upload"]],
+  ["a zone refusal", { refuse: true }, "duel-pit kept its map: The zone said: The zone refused the map.", ["upload", "set_arena_map"]],
+]) {
+  test(`Put on after ${what}: its words, the draft kept, the button back on`, async () => {
+    const s = site(opts);
+    confirms();
+    const ed = await draftOn(s);
+    const before = s.calls.length;
+    await ed.$("publish").click();
+    await ed.settle();
+    assert.deepEqual(s.ops().slice(before), asked, "nothing asked after the refusal");
+    assert.equal(ed.$("msg").textContent, words);
+    assert.equal(ed.$("msg").className, "mapmsg bad");
+    assert.equal(ed.$("publish").disabled, false);
+    assert.equal(ed.$("publish").textContent, "Put on duel-pit");
+    assert.equal(ed.$("drafttag").hidden, false);
+    assert.equal(ed.win.fire("beforeunload").defaultPrevented, true, "still unsaved and a draft");
+  });
+}
+
+test("Put on that works: its words, the draft gone, the button off until the next change", async () => {
+  const s = site();
+  confirms();
+  const ed = await draftOn(s);
+  await ed.$("publish").click();
+  await ed.settle();
+  assert.equal(ed.$("msg").textContent, "duel-pit now uses duel-pit.lvl. A copy is in Your maps.");
+  assert.equal(ed.$("msg").className, "mapmsg ok");
+  assert.equal(ed.$("publish").disabled, true);
+  await drawTile2(ed);
+  assert.equal(ed.$("publish").disabled, false, "a change makes a draft again");
+});
+
+/** Draws one more tile, somewhere else. */
+async function drawTile2(ed) {
+  const at = { offsetX: 200, offsetY: 120, clientX: 200, clientY: 120, button: 0, pointerId: 1 };
+  await ed.$("view").fire("pointerdown", at); await ed.$("view").fire("pointerup", at);
+  await ed.settle(4);
+}
+
+test("changing only the Name turns Save to my maps on; saving keeps the map under the new name", async () => {
+  const s = site();
+  confirms();
+  const ed = await draftOn(s);
+  await ed.$("libsave").click();
+  await ed.settle();
+  assert.equal(ed.$("libsave").disabled, true, "saved");
+  ed.$("mapname").value = "Twin forts.lvl";
+  await ed.$("mapname").fire("input");
+  assert.equal(ed.$("libsave").disabled, false, "a new name is something Your maps doesn't hold");
+  assert.equal(ed.$("libsave").title, "Keep this map in Your maps under its new name");
+  assert.equal(ed.win.fire("beforeunload").defaultPrevented, true, "still a draft for duel-pit");
+  await ed.$("libsave").click();
+  await ed.settle();
+  assert.deepEqual(s.calls.filter(([w]) => w === "keep").map(([, n]) => n), ["duel-pit", "Twin forts"]);
+  assert.match(ed.$("msg").textContent, /^Saved Twin forts in Your maps\./);
+  assert.equal(ed.$("libsave").disabled, true, "Your maps has it under that name");
+  // the other rules hold: Download names the file after it and finds it kept; Put on is still on (a draft)
+  await ed.$("download").click();
+  await ed.settle();
+  assert.match(ed.$("msg").textContent, /^Downloaded Twin-forts\.lvl .* It's in Your maps already\.$/);
+  assert.equal(s.ops().filter((w) => w === "keep").length, 2, "no third copy");
+  assert.equal(ed.$("publish").disabled, false);
+  await ed.$("publish").click();
+  await ed.settle();
+  assert.equal(s.calls.find(([w]) => w === "set_arena_map")[1].file, "twin-forts.lvl");
+  assert.match(ed.$("msg").textContent, /It's in Your maps already\.$/);
+});
+
+test("a Name change back to the kept name turns Save off again", async () => {
+  const s = site();
+  confirms();
+  const ed = await draftOn(s);
+  await ed.$("libsave").click();
+  await ed.settle();
+  ed.$("mapname").value = "other.lvl"; await ed.$("mapname").fire("input");
+  assert.equal(ed.$("libsave").disabled, false);
+  ed.$("mapname").value = "duel-pit.lvl"; await ed.$("mapname").fire("input");
+  assert.equal(ed.$("libsave").disabled, true);
+});
+
+test("Download ignores a second click while the first is working: one file, one kept copy", async () => {
+  const s = site({ slowKeep: true });
+  confirms();
+  const ed = await draftOn(s);
+  const files = [];
+  const make = ed.doc.createElement;
+  ed.doc.createElement = (t) => { const e = make(t); if (t === "a") e.addEventListener("click", () => files.push(e.download)); return e; };
+  const first = ed.$("download").click();
+  await ed.settle(4);
+  const second = ed.$("download").click();
+  await ed.settle(4);
+  s.releaseKeep();
+  await Promise.all([first, second]); await ed.settle();
+  assert.deepEqual(files, ["duel-pit.lvl"]);
+  assert.equal(s.ops().filter((w) => w === "keep").length, 1);
+  assert.match(ed.$("msg").textContent, /A copy is in Your maps\.$/);
+  await ed.$("download").click();
+  await ed.settle();
+  assert.deepEqual(files, ["duel-pit.lvl", "duel-pit.lvl"], "once it's done, Download works again");
+  assert.match(ed.$("msg").textContent, /It's in Your maps already\.$/);
+});
+
+test("Put on while a Save is still keeping the map waits for it: one copy, and it says so", async () => {
+  const s = site({ slowKeep: true });
+  confirms();
+  const ed = await draftOn(s);
+  const saving = ed.$("libsave").click();
+  await ed.settle(4);
+  const putting = ed.$("publish").click();
+  await ed.settle(8);
+  s.releaseKeep();
+  await Promise.all([saving, putting]); await ed.settle();
+  assert.equal(s.ops().filter((w) => w === "keep").length, 1, "Save's copy only");
+  assert.equal(ed.$("msg").textContent, "duel-pit now uses duel-pit.lvl. It's in Your maps already.");
+});
+
+test("while the arena's map asks to replace your work, the Draft tag shows", async () => {
+  const s = site({ slowMap: true });
+  let tagShown = null;
+  Dlg.confirm = async () => { tagShown = !ed.$("drafttag").hidden; return true; };
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  s.releaseMap();
+  await ed.settle();
+  assert.equal(tagShown, true, "your own work is a draft for duel-pit while asked");
+  assert.equal(ed.$("drafttag").hidden, true, "replaced: duel-pit's own map");
+  assert.equal(ed.$("publish").disabled, true);
 });
