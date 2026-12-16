@@ -65,8 +65,10 @@ function site(opts = {}) {
       for (const m of lib) if (m.id === id) m.name = name;
       return json({ id, kind: "map", name });
     }
-    if (u === "/api/me/armory/other" && method === "GET") return json({ id: "other", kind: "map", name: "other" });
-    if (u === "/api/me/armory/other/file") return new Response(arenaMap());
+    const item = /^\/api\/me\/armory\/([^/?]+)(\/file)?$/.exec(u);
+    const m = item && method === "GET" ? lib.find((x) => x.id === decodeURIComponent(item[1])) : null;
+    if (m && item[2]) return new Response(arenaMap());
+    if (m) return json({ id: m.id, kind: "map", name: m.name });
     if (u.startsWith("/api/me/armory/") && method === "DELETE") {
       const id = decodeURIComponent(u.split("/").pop());
       calls.push(["remove", id]);
@@ -667,6 +669,48 @@ test("a rename in the list while a keep uploads: the new copy takes the new name
   s.releaseKeep();
   await saving; await ed.settle();
   assert.deepEqual(s.calls.filter(([w]) => w === "rename").map(([, id, n]) => [id, n]), [["m1", "Twin forts"], ["m2", "Twin forts"]]);
+  assert.match(ed.$("msg").textContent, /^Saved Twin forts in Your maps\./, "named as it is kept");
   assert.equal(ed.$("mapname").value, "Twin forts.lvl");
   assert.equal(ed.$("libsave").disabled, true, "kept under the name shown");
+});
+
+test("renaming the copy of a map no longer open carries over to its keeps still queued", async () => {
+  const s = site({ slowPut: true, items: OTHER });
+  confirms();
+  Dlg.prompt = async () => "Twin forts";
+  const ed = await draftOn(s);
+  await ed.$("libsave").click();
+  await ed.settle();
+  const putting = ed.$("publish").click();
+  await ed.settle(4);
+  await openOther(ed);
+  const rename = ed.$("libmaps").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Rename duel-pit");
+  await rename.click();
+  await ed.settle();
+  s.releasePut();
+  await putting; await ed.settle();
+  assert.equal(s.ops().filter((w) => w === "keep").length, 1, "no copy under the dropped name");
+  assert.match(ed.$("msg").textContent, /It's in Your maps already\.$/);
+  assert.equal(ed.$("mapname").value, "other.lvl", "the open map's Name is untouched");
+});
+
+test("a copy replaced by a keep of another map no longer counts as the first map's: its keep makes one", async () => {
+  const s = site({ slowPut: true });
+  confirms();
+  const ed = await draftOn(s);
+  await ed.$("libsave").click(); // m1: duel-pit
+  await ed.settle();
+  const putting = ed.$("publish").click();
+  await ed.settle(4);
+  const open = ed.$("libmaps").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Open duel-pit");
+  await open.click(); // m1, opened as a map of its own
+  await ed.settle();
+  await drawTile2(ed);
+  await ed.$("libsave").click(); // replaces m1
+  await ed.settle();
+  assert.deepEqual(s.calls.filter(([w]) => w === "remove").map(([, id]) => id), ["m1"]);
+  s.releasePut();
+  await putting; await ed.settle();
+  assert.equal(s.ops().filter((w) => w === "keep").length, 3, "the sent version is kept again: its copy was replaced");
+  assert.match(ed.$("msg").textContent, /A copy is in Your maps\.$/);
 });

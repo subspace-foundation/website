@@ -920,6 +920,8 @@ async function keepNow(bytes, seq, name, gen) {
   // renamed in the list while it uploaded: the copy that replaced the renamed item takes its new name
   const later = renamedSince(atTurn, gen, name);
   if (later !== name && (await client.rename(res.item.id, later)).ok) name = later;
+  // the item it replaced is gone: it no longer stands for the map it was kept from
+  if (replaces && res.removed) for (const [g, k] of keptOf) if (g !== gen && k.id === replaces) keptOf.delete(g);
   const was = keptOf.get(gen);
   if (!was || was.seq <= seq) keptOf.set(gen, { seq, name, id: res.item.id });
   // still the same map, and its item (a map opened during the upload, or removed from the list, stays)
@@ -930,7 +932,7 @@ async function keepNow(bytes, seq, name, gen) {
     if (q.has("armory")) { q.set("armory", libId); window.history.replaceState(null, "", `${location.pathname}?${q}`); }
   }
   loadLib();
-  return { ok: true, why: res.removed ? "" : "the copy it replaces couldn't be removed; remove it from the list." };
+  return { ok: true, name, why: res.removed ? "" : "the copy it replaces couldn't be removed; remove it from the list." };
 }
 /** What a keep says after "…": a copy kept, Your maps having it already, or why not. */
 function keptWords(kept) {
@@ -950,7 +952,7 @@ $("libsave").addEventListener("click", async () => {
   if (kept.ok) markSaved(seq); // as on the zone's editor: nothing unsaved once Your maps has it
   noteLib();
   if (kept.already === "newer") { say(`Your maps has a newer version of ${nm} already.`, true); return; }
-  say(kept.ok ? `Saved ${nm} in Your maps.${kept.why ? ` But ${kept.why}` : ""}${picked ? ` ${picked.arena} keeps its map until you Put it on.` : ""}` : `${nm} wasn't saved: ${kept.why}`, kept.ok);
+  say(kept.ok ? `Saved ${kept.name || nm} in Your maps.${kept.why ? ` But ${kept.why}` : ""}${picked ? ` ${picked.arena} keeps its map until you Put it on.` : ""}` : `${nm} wasn't saved: ${kept.why}`, kept.ok);
 });
 async function loadLib() {
   const list = $("libmaps");
@@ -962,7 +964,8 @@ async function loadLib() {
       const next = Lib.itemName(typed);
       const r = await client.rename(m.id, next);
       say(r.ok ? `Renamed it ${next}.` : Lib.libraryWords(r), r.ok);
-      if (r.ok) for (const k of keptOf.values()) if (k.id === m.id) k.name = next;
+      // a copy of a map no longer open: its keeps still queued take the new name too
+      if (r.ok) for (const [g, k] of keptOf) if (k.id === m.id) { if (g !== mapGen) listRenames.push({ gen: g, from: k.name, to: next }); k.name = next; }
       if (r.ok && m.id === libId) {
         listRenames.push({ gen: mapGen, from: libName, to: next });
         setName(next); libName = next; noteLib();
