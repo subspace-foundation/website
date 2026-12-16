@@ -1,7 +1,7 @@
 // What the When tab offers: the moments a rule can wait for, the conditions and actions it can
-// have, and the catalogue of what a pack can show. Every one is something designer runtime 1.2.0
-// already runs (static/create/designer/runtime.lua); nothing here adds to the runtime. No DOM, so
-// it's tested in node.
+// have, and the catalogue of what a pack can show. Every one is something the designer runtime
+// already runs (static/create/designer/runtime.lua, at the version RUNTIME_VERSION in design.js
+// names); nothing here adds to the runtime. No DOM, so it's tested in node.
 
 import { ID } from "./editor.js";
 

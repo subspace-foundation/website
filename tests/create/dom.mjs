@@ -12,19 +12,38 @@ export class El {
   set id(v) { this.attrs.id = v; } get id() { return this.attrs.id; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
-  append(...cs) { for (const c of cs) this.children.push(typeof c === "string" ? Object.assign(new El("#text"), { _text: c }) : c); }
-  replaceChildren(...cs) { this.children = []; this._text = ""; this.append(...cs); }
+  append(...cs) {
+    for (const c of cs) {
+      const e = typeof c === "string" ? Object.assign(new El("#text"), { _text: c }) : c;
+      e.remove?.();
+      e.parent = this;
+      this.children.push(e);
+    }
+  }
+  replaceChildren(...cs) { for (const c of this.children) c.parent = null; this.children = []; this._text = ""; this.append(...cs); }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
+  contains(e) { for (let x = e; x; x = x.parent) if (x === this) return true; return false; }
+  get isConnected() { let x = this; while (x.parent) x = x.parent; return x === El.root; }
+  click() { this.fire("click"); }
   addEventListener(ev, f) { (this.listeners[ev] ||= []).push(f); }
   async fire(ev) { for (const f of this.listeners[ev] || []) await f({ type: ev, target: this, preventDefault() {} }); }
   focus() { El.focused = this; }
   all() { return [this, ...this.children.flatMap((c) => c.all())]; }
+  /** The descendant whose aria-label is `label`. */
+  labelled(label) { return this.all().find((e) => e.getAttribute("aria-label") === label) ?? null; }
   /** Types `text` into an input: sets its value and fires input. */
   async type(text) { this.value = text; await this.fire("input"); }
 }
 
-/** A page holding elements with the given ids, and `$`/`el` working on it as the page's do. */
+/**
+ * A page holding elements with the given ids, and `$`/`el` working on it as the page's do. The
+ * elements sit in `body`, which also stands in as globalThis.document's body while `document` is
+ * installed (see `installDocument`).
+ */
 export function page(ids) {
-  const fixed = new Map(ids.map((id) => { const e = new El("div"); e.id = id; return [id, e]; }));
+  const body = new El("body");
+  El.root = body;
+  const fixed = new Map(ids.map((id) => { const e = new El("div"); e.id = id; body.append(e); return [id, e]; }));
   const $ = (id) => fixed.get(id) ?? [...fixed.values()].flatMap((e) => e.all()).find((e) => e.id === id) ?? null;
   const el = (tag, props = {}, ...kids) => {
     const e = new El(tag);
@@ -37,7 +56,14 @@ export function page(ids) {
     for (const kid of kids) if (kid != null) e.append(kid);
     return e;
   };
-  return { $, el };
+  return { $, el, body };
+}
+
+/** Puts a `document` with `body` (from `page`) on globalThis for modules that use it; returns undo. */
+export function installDocument(body) {
+  const had = Object.getOwnPropertyDescriptor(globalThis, "document");
+  globalThis.document = { body, activeElement: null, querySelectorAll: () => [] };
+  return () => { if (had) Object.defineProperty(globalThis, "document", had); else delete globalThis.document; };
 }
 
 export const tick = () => new Promise((r) => setTimeout(r, 0));
