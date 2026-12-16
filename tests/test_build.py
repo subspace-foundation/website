@@ -1,12 +1,15 @@
 """Tests for build.py. Run: python3 -m unittest discover -s tests -v"""
 
 import hashlib
+import os
 import struct
 import json
 import re
 import sys
 import tempfile
+import textwrap
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 import zipfile
 from pathlib import Path
@@ -22,6 +25,12 @@ rev = "0123456789abcdef0123456789abcdef01234567"
 path = "examples"
 readme = "examples/README.md"
 """
+
+# build.build's oss_pack= wins over OSS_PACK and the PATH, so a build handed this path that does not
+# exist finds no oss-pack whatever the environment holds, and skips the pack-only and candidate steps
+# as it does when oss-pack is genuinely absent. The tests that want no oss-pack pass this, so they do
+# not depend on the PATH or on OSS_PACK; the tests that want oss-pack pass its path or put it on PATH.
+NO_OSS_PACK = "/nonexistent/oss-pack"
 
 
 def manifest(files, **over):
@@ -146,7 +155,7 @@ class Build(unittest.TestCase):
 
     def run_build(self):
         return build.build(self.out, local=self.src, sources_file=self.sources, cache=self.out.parent / "c",
-                           releases={})
+                           releases={}, oss_pack=NO_OSS_PACK)
 
     def test_pages_and_download(self):
         packs = self.run_build()
@@ -926,6 +935,44 @@ class Build(unittest.TestCase):
         make_zip(self.src / "examples/again.zip", {})
         with self.assertRaisesRegex(build.PackError, "offered twice"):
             self.run_build()
+
+    def test_build_finds_and_uses_an_oss_pack_on_the_path(self):
+        # A catalogue origin is set so the pack-only candidate step is allowed to run, and a stand-in
+        # oss-pack is put on the PATH. OSS_PACK is cleared inside the patch so the PATH is what resolves
+        # the tool, and the stand-in records each call, so the test proves the build found it on the PATH
+        # and handed it the feature rather than skipping the step or bundling the feature itself.
+        self.sources.write_text(SOURCE_TOML + '\n[feature_catalogue]\norigin = "https://example.org"\n')
+        bin_dir = self.out.parent / "bin"
+        bin_dir.mkdir()
+        oss_pack = bin_dir / "oss-pack"
+        oss_pack.write_text(f"#!{sys.executable}\n" + textwrap.dedent('''\
+            import os, sys, tomllib, zipfile
+            from pathlib import Path
+            a = sys.argv[1:]
+            with open(os.environ["FAKE_LOG"], "a") as f:
+                f.write(" ".join(a) + "\\n")
+            if a[:2] == ["feature", "build"]:
+                work, out = Path(a[2]), Path(a[a.index("-o") + 1])
+                out.mkdir(parents=True, exist_ok=True)
+                ft = tomllib.loads((work / "feature.toml").read_text())
+                with zipfile.ZipFile(out / (ft["id"] + "-" + ft["version"] + ".feature.zip"), "w") as z:
+                    for p in sorted(work.rglob("*")):
+                        if p.is_file():
+                            z.writestr(p.relative_to(work).as_posix(), p.read_bytes())
+            elif a[:2] != ["feature", "check"]:
+                sys.exit(2)
+        '''))
+        oss_pack.chmod(0o755)
+        log = self.out.parent / "oss-pack.log"
+        env = {"PATH": str(bin_dir) + os.pathsep + os.environ.get("PATH", ""), "OSS_PACK": "", "FAKE_LOG": str(log)}
+        with mock.patch.dict(os.environ, env):
+            packs = build.build(self.out, local=self.src, sources_file=self.sources,
+                                cache=self.out.parent / "c", releases={})
+        self.assertEqual([p.pack_id for p in packs], ["test.hello"])
+        self.assertTrue(log.exists(), "the build never called the oss-pack it should have found on the PATH")
+        calls = log.read_text().splitlines()
+        self.assertTrue(any(c.startswith("feature build ") for c in calls), calls)
+        self.assertTrue(any(c.startswith("feature check ") for c in calls), calls)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import build  # noqa: E402
-from test_build import SOURCE_TOML, make_zip, manifest  # noqa: E402
+from test_build import SOURCE_TOML, make_zip, manifest, NO_OSS_PACK  # noqa: E402
 
 H = "a" * 64
 ALL_SUFFIXES = [s for s, *_ in build.PLATFORMS]
@@ -119,7 +119,7 @@ class Page(unittest.TestCase):
 
     def page(self, releases):
         build.build(self.out, local=self.src, sources_file=self.sources, cache=self.out.parent / "c",
-                    releases=releases)
+                    releases=releases, oss_pack=NO_OSS_PACK)
         return (self.out / "download/index.html").read_text()
 
     def asset_links(self, html):

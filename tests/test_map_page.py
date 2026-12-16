@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build  # noqa: E402
-from test_build import SOURCE_TOML, make_zip, manifest  # noqa: E402
+from test_build import SOURCE_TOML, make_zip, manifest, NO_OSS_PACK  # noqa: E402
 
 TILES = "assets/classic/graphics/tiles.bm2"
 FAKE_BMP = b"BM" + bytes(60)
@@ -32,7 +32,7 @@ class MapPage(unittest.TestCase):
     def run_build(self, toml):
         self.sources.write_text(toml)
         return build.build(self.out, local=self.src, sources_file=self.sources, cache=self.out.parent / "c",
-                           releases={})
+                           releases={}, oss_pack=NO_OSS_PACK)
 
     def test_page_and_tileset(self):
         (self.src / TILES).parent.mkdir(parents=True)
