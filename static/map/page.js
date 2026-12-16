@@ -893,7 +893,7 @@ function noteLib() {
       name, or a newer one; otherwise a copy of its own, which replaces nothing and isn't adopted.
     A rename in the Your maps list made after the keep was asked for carries over to its name. */
 let libBusy = Promise.resolve();
-let lastKept = null; // { gen, seq, name }: the latest copy kept, adopted or not
+const keptOf = new Map(); // gen → { seq, name, id }: the latest copy kept of each map opened, adopted or not
 const listRenames = []; // { gen, from, to }: the open map's renames in the Your maps list, in order
 function keepInLib(bytes, seq = changeSeq, { name = Lib.itemName($("mapname").value), gen = mapGen, at = listRenames.length } = {}) {
   const run = libBusy.then(() => keepNow(bytes, seq, renamedSince(at, gen, name), gen));
@@ -909,14 +909,19 @@ async function keepNow(bytes, seq, name, gen) {
   const same = mapGen === gen;
   if (same && libId && libSeq > seq) return { ok: true, why: "", already: "newer" };
   if (same && libId && libSeq === seq && libName === name) return { ok: true, why: "", already: "same" };
-  if (!same && lastKept && lastKept.gen === gen && lastKept.seq > seq) return { ok: true, why: "", already: "newer" };
-  if (!same && lastKept && lastKept.gen === gen && lastKept.seq === seq && lastKept.name === name) return { ok: true, why: "", already: "same" };
+  const k = same ? null : keptOf.get(gen);
+  if (k && k.seq > seq) return { ok: true, why: "", already: "newer" };
+  if (k && k.seq === seq && k.name === name) return { ok: true, why: "", already: "same" };
   if (!pilot) pilot = await Lib.pilotName(window.fetch.bind(window));
   if (!pilot) return { ok: false, why: "sign in to keep maps there." };
-  const replaces = same ? libId : "";
+  const replaces = same ? libId : "", atTurn = listRenames.length;
   const res = await Lib.saveMap(client, bytes, name, pilot, replaces);
   if (!res.ok) { loadLib(); return { ok: false, why: Lib.libraryWords(res.r) }; }
-  if (!lastKept || lastKept.gen !== gen || lastKept.seq <= seq) lastKept = { gen, seq, name };
+  // renamed in the list while it uploaded: the copy that replaced the renamed item takes its new name
+  const later = renamedSince(atTurn, gen, name);
+  if (later !== name && (await client.rename(res.item.id, later)).ok) name = later;
+  const was = keptOf.get(gen);
+  if (!was || was.seq <= seq) keptOf.set(gen, { seq, name, id: res.item.id });
   // still the same map, and its item (a map opened during the upload, or removed from the list, stays)
   if (mapGen === gen && libId === replaces) {
     libId = res.item.id; libSeq = seq; libName = name; noteLib();
@@ -957,9 +962,9 @@ async function loadLib() {
       const next = Lib.itemName(typed);
       const r = await client.rename(m.id, next);
       say(r.ok ? `Renamed it ${next}.` : Lib.libraryWords(r), r.ok);
+      if (r.ok) for (const k of keptOf.values()) if (k.id === m.id) k.name = next;
       if (r.ok && m.id === libId) {
         listRenames.push({ gen: mapGen, from: libName, to: next });
-        if (lastKept && lastKept.gen === mapGen && lastKept.name === libName) lastKept.name = next;
         setName(next); libName = next; noteLib();
       }
       loadLib();
@@ -968,6 +973,7 @@ async function loadLib() {
       if (!await Dlg.confirm(`Remove ${m.name} from your maps? Arenas using it keep their copy.`, { title: "Remove map", ok: "Remove", danger: true })) return;
       const r = await client.remove(m.id);
       say(r.ok ? `Removed ${m.name} from your maps.` : Lib.libraryWords(r), r.ok);
+      if (r.ok) for (const [g, k] of keptOf) if (k.id === m.id) keptOf.delete(g); // that copy is gone
       if (r.ok && m.id === libId) { libId = ""; libSeq = -1; noteLib(); }
       loadLib();
     },

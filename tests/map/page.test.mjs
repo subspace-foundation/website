@@ -33,7 +33,7 @@ function site(opts = {}) {
   let releasePut = () => {};
   const putHeld = opts.slowPut ? new Promise((r) => { releasePut = r; }) : Promise.resolve();
   let lib = [...(opts.items || [])];
-  let kept = 0, releaseKeep = () => {};
+  let keepCalls = 0, kept = 0, releaseKeep = () => {};
   const keepHeld = opts.slowKeep ? new Promise((r) => { releaseKeep = r; }) : Promise.resolve();
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
   const uploads = [];
@@ -75,7 +75,7 @@ function site(opts = {}) {
     }
     if (u.startsWith("/api/me/armory/files?") && method === "POST") {
       calls.push(["keep", new URLSearchParams(u.split("?")[1]).get("name")]);
-      await keepHeld;
+      if (++keepCalls >= (opts.holdFrom || 1)) await keepHeld;
       kept++;
       const name = new URLSearchParams(u.split("?")[1]).get("name");
       lib = [...lib, { id: `m${kept}`, kind: "map", name, size: 1, updated_at: kept }];
@@ -612,4 +612,61 @@ test("a rename in the list carries over to a keep of the same version: it's ther
   await putting; await ed.settle();
   assert.equal(s.ops().filter((w) => w === "keep").length, 1, "no copy under the old name");
   assert.match(ed.$("msg").textContent, /It's in Your maps already\.$/);
+});
+
+test("a keep of another map in between doesn't hide that Your maps has the first map's version", async () => {
+  const s = site({ slowPut: true, items: OTHER });
+  confirms();
+  const ed = await draftOn(s);
+  await ed.$("libsave").click();
+  await ed.settle();
+  const putting = ed.$("publish").click();
+  await ed.settle(4);
+  await openOther(ed);
+  await drawTile2(ed);
+  await ed.$("libsave").click();
+  await ed.settle();
+  s.releasePut();
+  await putting; await ed.settle();
+  assert.deepEqual(s.calls.filter(([w]) => w === "keep").map(([, n]) => n), ["duel-pit", "other"], "no second duel-pit");
+  assert.match(ed.$("msg").textContent, /It's in Your maps already\.$/);
+});
+
+test("a copy removed from the list isn't counted as kept: a later keep of that version makes one", async () => {
+  const s = site({ slowPut: true, items: OTHER });
+  confirms();
+  const ed = await draftOn(s);
+  await ed.$("libsave").click();
+  await ed.settle();
+  const putting = ed.$("publish").click();
+  await ed.settle(4);
+  const remove = ed.$("libmaps").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Remove duel-pit from your maps");
+  await remove.click();
+  await ed.settle();
+  await openOther(ed);
+  s.releasePut();
+  await putting; await ed.settle();
+  assert.equal(s.ops().filter((w) => w === "keep").length, 2, "kept again: the first copy was removed");
+  assert.match(ed.$("msg").textContent, /A copy is in Your maps\.$/);
+});
+
+test("a rename in the list while a keep uploads: the new copy takes the new name", async () => {
+  const s = site({ slowKeep: true, holdFrom: 2 });
+  confirms();
+  Dlg.prompt = async () => "Twin forts";
+  const ed = await draftOn(s);
+  await ed.$("libsave").click();
+  await ed.settle();
+  await drawTile2(ed);
+  const saving = ed.$("libsave").click();
+  await ed.settle(4);
+  assert.equal(s.ops().filter((w) => w === "keep").length, 2, "the second keep is uploading");
+  const rename = ed.$("libmaps").querySelectorAll("button").find((b) => b.textContent === "Rename");
+  await rename.click();
+  await ed.settle();
+  s.releaseKeep();
+  await saving; await ed.settle();
+  assert.deepEqual(s.calls.filter(([w]) => w === "rename").map(([, id, n]) => [id, n]), [["m1", "Twin forts"], ["m2", "Twin forts"]]);
+  assert.equal(ed.$("mapname").value, "Twin forts.lvl");
+  assert.equal(ed.$("libsave").disabled, true, "kept under the name shown");
 });
