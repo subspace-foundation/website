@@ -175,3 +175,11 @@ test("counters: Add and Set, running and range tests", () => {
   assert.equal(ruleTitle({ when: "load", cond: { counter: "c", running: false } }), "The pack starts, while c is stopped");
   assert.equal(ruleTitle({ when: "load", cond: { counter: "c", above: 1, below: 3 } }), "The pack starts, c between 1 and 3");
 });
+
+test("the kill moments say what counting in a row covers", () => {
+  const help = (id) => MOMENTS.find((m) => m.id === id).chainHelp;
+  assert.match(help("kill"), /every pilot's kills together, not one pilot's/);
+  assert.match(help("kill"), /I make a kill/);
+  assert.match(help("kill.mine"), /Your death ends it/);
+  for (const m of MOMENTS) if (m.chainHelp) assert.ok(m.chain, `${m.id} has chain help but can't count in a row`);
+});
