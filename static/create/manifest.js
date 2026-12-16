@@ -146,3 +146,55 @@ export function writeManifest(meta, files, sheets = []) {
   for (const [p, h] of files) lines.push(`${tomlString(p)} = ${tomlString(h)}`);
   return lines.join("\n") + "\n";
 }
+
+/**
+ * The Details fields the creators edit, in the order they're shown, with v1's labels, hints and
+ * placeholders. `max` is the input's length limit; fieldProblems has the spec's rules.
+ */
+export const DETAILS = [
+  { key: "name", label: "Name", required: true, max: 64, placeholder: "Kill Counter" },
+  { key: "pack_id", label: "Pack id", required: true, max: 64, mono: true, placeholder: "myzone.kill-counter",
+    hint: 'Lowercase letters, digits, ".", "_" and "-". Prefix it with your zone or name so it stays unique.' },
+  { key: "version", label: "Version", required: true, max: 32, mono: true,
+    hint: "Raise it for every change you publish: a zone names a pack by its exact bytes." },
+  { key: "description", label: "Description", required: true, max: 280, lines: 3,
+    placeholder: "What the pack does, in a sentence or two." },
+  { key: "authors", label: "Authors", placeholder: "Separate several with commas" },
+  { key: "license", label: "Licence", max: 64, mono: true, placeholder: "MIT", hint: "An SPDX id such as MIT or GPL-2.0-or-later." },
+  { key: "homepage", label: "Homepage", max: 256, mono: true, placeholder: "https://" },
+];
+
+/** The authors box's text as a list: comma separated, trimmed, empty entries dropped. */
+export const authorsFrom = (text) => text.split(",").map((a) => a.trim()).filter(Boolean);
+
+/** A pack id made from a name: lower case, spaces to "-", other characters dropped, at most 64. */
+export function idFromName(name) {
+  const s = name.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").trim().replace(/\s+/g, "-")
+    .replace(/[^a-z0-9._-]/g, "").replace(/-+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+  return s.slice(0, 64).replace(/[-.]+$/, "") || "my-design";
+}
+
+/** `id`, or id-2, id-3... until it isn't in `taken` (a Set), still at most 64 characters. */
+export function freeId(id, taken) {
+  if (!taken.has(id)) return id;
+  for (let n = 2; ; n++) {
+    const tail = `-${n}`;
+    const out = id.slice(0, 64 - tail.length) + tail;
+    if (!taken.has(out)) return out;
+  }
+}
+
+/**
+ * The manifest keys to set so a pack opened with `meta` gets the Details `next`: only the keys
+ * that changed, with an emptied licence or homepage as null (the key is removed).
+ */
+export function detailsSet(meta, next) {
+  const set = {};
+  for (const { key } of DETAILS) {
+    const was = key === "authors" ? meta.authors || [] : meta[key] || "";
+    const now = key === "authors" ? next.authors || [] : next[key] || "";
+    if (JSON.stringify(was) === JSON.stringify(now)) continue;
+    set[key] = now === "" ? null : now;
+  }
+  return set;
+}
