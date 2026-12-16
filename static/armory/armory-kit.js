@@ -689,7 +689,7 @@ window.ArmoryKit = (() => {
     { name: "right column", template: 48, cells: [...Array(30).keys(), 32, 33, 34, 35, 36, 37, 38, 39, 48] },
     { name: "left column", template: 50, cells: [30, 31, 40, 41, 42, 43, 44, 45, 46, 50] },
   ];
-  const greenish = (r, g, b) => g > r && g >= b && g > 20;
+  const greenish = (r, g, b) => g > r && g >= b;
 
   function canvasOf(w, h) { return el("canvas", { width: String(w), height: String(h) }); }
   function cloneCanvas(c) { const d = canvasOf(c.width, c.height); d.getContext("2d").drawImage(c, 0, 0); return d; }
@@ -815,7 +815,7 @@ window.ArmoryKit = (() => {
     if (t.kind === "cell") { putInCell(ced.pick, img); return; }
     if (t.kind === "contents") {
       const c = canvasOf(m.w, m.h); c.getContext("2d").drawImage(placed(img, t.w, t.h, false), t.f.box.x, t.f.box.y);
-      ced.layers.content[ced.pick] = c; compose(ced.pick); ced.changed.add(ced.pick);
+      ced.layers.content[ced.pick] = maskTo(c, t.f.bgMask); compose(ced.pick); ced.changed.add(ced.pick);
     } else if (t.kind === "background") {
       const c = canvasOf(m.w, m.h); c.getContext("2d").drawImage(placed(img, t.w, t.h, true), t.f.box.x, t.f.box.y);
       t.f.bg = maskTo(c, t.f.bgMask); composeFamily(t.fi);
@@ -934,7 +934,7 @@ window.ArmoryKit = (() => {
     const m = ced.map;
     if (layered() && ced.layers.famOf.has(from)) {
       const c = canvasOf(m.w, m.h); c.getContext("2d").drawImage(ced.layers.content[from], 0, 0);
-      ced.layers.content[to] = c; compose(to);
+      ced.layers.content[to] = maskTo(c, ced.layers.fams[ced.layers.famOf.get(to)].bgMask); compose(to);
     } else {
       const g = ced.sheet.getContext("2d");
       g.drawImage(ced.sheet, (from % m.cols) * m.w, Math.floor(from / m.cols) * m.h, m.w, m.h, (to % m.cols) * m.w, Math.floor(to / m.cols) * m.h, m.w, m.h);
