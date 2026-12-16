@@ -13,7 +13,7 @@
    GET /api/me/zones and, per zone that could take it, GET /api/me/zones/<id>/catalogue and the ops
    zone_info, list_my_arenas and arena_content (site-service docs/api.md). Text from a zone is only ever set as textContent. */
 
-import { api, signInHref } from "./account.js";
+import { api, signInHref, bundleTerms } from "./account.js";
 import { zoneMessage, routeHash, arenaPage, ZONES_PATH } from "./zones.js";
 import { cmpVersion, unmetWords } from "./zone-features.js";
 import { zoneHasOwnerFeatures, featuresMax, ownerList, ownerOf, ownerFields, needsPlacing } from "./zone-owner-features.js";
@@ -70,7 +70,7 @@ export function zoneChoice(z, cat, id) {
     });
   }
   if (e.runnable === false) {
-    return out("cannot", e.reason || "It cannot run in this zone.", { reasons: (Array.isArray(e.unmet) ? e.unmet : []).map(unmetWords) });
+    return out("cannot", e.reason ? bundleTerms(e.reason) : "It cannot run in this zone.", { reasons: (Array.isArray(e.unmet) ? e.unmet : []).map(unmetWords) });
   }
   const text = e.runnable === true ? "Ready. It can run here." : "Ready. The zone does not say what it can run, so it checks when you add it.";
   return out("ready", text, { href: `${ZONES_PATH}${routeHash({ zone: z.zone_id, tab: "features", add: id })}`, action: "Add" });

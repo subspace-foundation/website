@@ -227,7 +227,7 @@ class Build(unittest.TestCase):
         self.assertEqual([(h, z) for h, z, _ in choices],
                          [("/my-arenas/#zone-name=Wormhole", "wormhole"), ("/arena/me#overview", "dare")])
         wormhole, dare = choices[0][2], choices[1][2]
-        self.assertIn("signed feature catalogue", wormhole)
+        self.assertIn("signed bundle catalogue", wormhole)
         self.assertIn("own game-mode creator", dare)
         for _, _, body in choices:
             self.assertEqual(body.count('class="zone-choice-what"'), 1)

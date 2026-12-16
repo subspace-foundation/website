@@ -57,6 +57,15 @@ export function waitWords(seconds) {
   return h === 1 ? "an hour" : `${h} hours`;
 }
 
+/** A zone's or the site service's own message in this site's words: they call a bundle a
+    "feature" (the spec's term), and this site says bundle (website#330). Commands (?features),
+    config sections ([Features]), op and file names (update_feature, features.json, feature-bundle)
+    are left as they are, since a reader may have to type them. */
+export function bundleTerms(text) {
+  return String(text).replace(/(?<![?[\w])\b([Ff])eature(s?)\b(?![\]\w-]|\.\w)/g,
+    (_, f, s) => `${f === "F" ? "B" : "b"}undle${s}`);
+}
+
 /** The sentence to show for a failed request. The service's own message is used where it is
     the most precise (the rule a name or password broke); the rest are said here, in the site's voice. */
 export function messageFor(r, form = "") {
@@ -79,8 +88,12 @@ export function messageFor(r, form = "") {
       return "The request came from another site and was refused. Open this page on the site itself and try again.";
     case "internal":
       return "Something went wrong on our side. Try again in a minute.";
+    case "catalogue_off":
+      return "This site has no bundle catalogue yet.";
+    case "not_official":
+      return "That bundle and version are not in the Foundation's catalogue, so the site does not send it.";
     default:
-      return r.error && r.error.message ? r.error.message : "That did not work. Try again in a minute.";
+      return r.error && r.error.message ? bundleTerms(r.error.message) : "That did not work. Try again in a minute.";
   }
 }
 

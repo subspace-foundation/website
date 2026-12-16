@@ -538,14 +538,16 @@ test("Remove: deleting saved data takes its own yes, and sends confirm", async (
 });
 
 test("Remove: a bundle others need is refused with their names, and nothing changed", async () => {
-  const fetch = site({ reply: { remove_feature: () => zoneError("in_use", "Other bundles require it.", { stage: null, rolled_back: false, by: ["example.league"] }) } });
+  const fetch = site({ reply: { remove_feature: () => zoneError("in_use", "Other installed features require example.tag-run.", { stage: null, rolled_back: false, by: ["example.league"] }) } });
   const body = await openTab(fetch);
   await body.button("Remove").click();
   await settle();
   await body.querySelector("#fx-remove-id").type_("example.tag-run");
   await body.querySelector(".fx-danger").click();
   await settle();
-  assert.match(body.textContent, /The zone said: Other bundles require it\./);
+  // oss-server's own words say feature; the site says its own sentence (website#330).
+  assert.match(body.textContent, /Another bundle the zone runs needs this one, so it can't be removed\./);
+  assert.doesNotMatch(body.textContent, /\bfeatures?\b/i);
   assert.match(body.textContent, /Installed bundles need it: example\.league\./);
   assert.match(body.textContent, /Nothing in the zone was changed\./);
 });

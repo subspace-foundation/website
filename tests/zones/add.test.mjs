@@ -72,6 +72,8 @@ test("not allowed, blocked, cannot run (with why), not listed, and the zone's er
   assert.equal(cannot.reasons.length, 1);
   assert.match(cannot.reasons[0], /money and items/);
   assert.equal(cannot.href, "");
+  const said = zoneChoice(zone(), cat([entry({ runnable: false, reason: "The zone lacks what this feature needs." })]), ID);
+  assert.equal(said.text, "The zone lacks what this bundle needs.", "the site service's reason, in bundle terms (website#330)");
   assert.equal(zoneChoice(zone(), cat([entry({ id: "example.other" })]), ID).kind, "missing");
   const busy = zoneChoice(zone(), { ok: false, status: 503, data: null, error: { code: "zone_busy", message: "" } }, ID);
   assert.deepEqual([busy.kind, busy.text], ["error", "The zone is busy with other requests. Try again in a moment."]);
