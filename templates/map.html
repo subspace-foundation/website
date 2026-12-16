@@ -4,7 +4,8 @@
 <section class="page-head map-head">
   <p class="crumbs"><a class="link" href="/create/">Create</a> <span aria-hidden="true">/</span> Map editor</p>
   <h1 class="h1">Map editor</h1>
-  <p class="map-editing" id="editing" hidden></p>
+  <p class="map-editing" id="editing" hidden><span class="maptag" id="drafttag" hidden title="Not put on yet: the arena still has its old map">Draft</span>
+    <span id="editingtext"></span> <a class="link" id="backarena" href="/my-arenas/">Back to the arena</a></p>
   <p class="lede">Draw a SubSpace map, or open a <code>.lvl</code> and change it, then download it. It all
   happens in your browser, and nothing is uploaded unless you choose Save to my maps, which keeps it in
   your Armory, or Put on, which sends it to an arena you own. Walls auto tile as you draw them, in the
@@ -33,8 +34,8 @@
 
   <div class="mapbody">
     <aside class="mapside">
-      <section class="libpanel" aria-labelledby="libtitle">
-        <h2 class="kicker" id="libtitle">Your maps <span class="libcount" id="libcount"></span></h2>
+      <section class="libpanel" id="libpanel" aria-labelledby="libtitle">
+        <h2 class="kicker" id="libtitle"><button type="button" class="link libtoggle" id="libtoggle" aria-expanded="true" aria-controls="libmaps libadd">Your maps <span class="libcount" id="libcount"></span></button></h2>
         <ul class="libmaps" id="libmaps"><li class="libmap dim">Reading your maps…</li></ul>
         <div class="row" id="libadd"><label class="button-like">Add a .lvl<input type="file" id="libfile" accept=".lvl" class="sr-only"></label>
           <span class="hint">Download keeps a copy here too.</span></div>

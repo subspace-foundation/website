@@ -3,9 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, router } from "../zones/dom.mjs";
 import {
-  mapsOf, itemName, arenaOf, editorHref, pickValue, pickedOf, editingWords, putOnState, saveState, NO_FILES,
+  mapsOf, itemName, arenaOf, editorHref, pickValue, pickedOf, editingWords, putOnState, saveState, NO_FILES, arenaPageHref,
   takesFiles, pilotName, saveMap, putOnArena, putWords, renderMaps, fromBase64, sizeWords, savedWords,
 } from "../../static/map/library.js";
+import { parseArenaRoute, arenaHash, MY_ARENAS_PATH } from "../../static/my-arenas.js";
 
 const ARENAS = [{ zoneId: "zlocal1", zone: "Local Test Zone", arena: "duel-pit" }, { zoneId: "zlocal1", zone: "Local Test Zone", arena: "ctf" }];
 
@@ -30,6 +31,16 @@ test("the line under the title and the Put on button follow the picked arena", (
   assert.deepEqual(putOnState(ARENAS[0], true), { text: "Put on duel-pit", disabled: false, why: "Sends the map to duel-pit in Local Test Zone." });
   assert.deepEqual(putOnState(ARENAS[0], null), { text: "Put on duel-pit", disabled: false, why: "Sends the map to duel-pit in Local Test Zone." }, "unknown is not off");
   assert.deepEqual(putOnState(ARENAS[0], false), { text: "Put on duel-pit", disabled: true, why: NO_FILES });
+});
+
+test("a draft (website#384): Put on is off while the map is the arena's own, as Publish on the zone's editor", () => {
+  assert.equal(editingWords(ARENAS[0], "duel-pit.lvl", true), "Editing the map for duel-pit in Local Test Zone. Draft: duel-pit keeps its map until you Put this one on.");
+  assert.deepEqual(putOnState(ARENAS[0], true, false), { text: "Put on duel-pit", disabled: true, why: "duel-pit has this map already: change it first." });
+  assert.deepEqual(putOnState(ARENAS[0], true, true), putOnState(ARENAS[0], true), "a draft by default");
+  assert.deepEqual(putOnState(ARENAS[0], false, false), { text: "Put on duel-pit", disabled: true, why: NO_FILES }, "no files says so first");
+  assert.equal(arenaPageHref({ zoneId: "zlocal1", arena: "duel-pit" }), "/my-arenas/#zone=zlocal1&arena=duel-pit&tab=map", "the way back to the arena's Map tab");
+  assert.equal(arenaPageHref(ARENAS[0]), MY_ARENAS_PATH + arenaHash({ zone: "zlocal1", arena: "duel-pit", tab: "map" }), "the arena page's own address for it");
+  assert.equal(parseArenaRoute(arenaPageHref(ARENAS[0]).split("#")[1]).tab, "map");
 });
 
 test("the Name field: map.lvl by default, a file or Armory name sets it, odd text is cleaned", () => {

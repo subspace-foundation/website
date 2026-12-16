@@ -19,6 +19,13 @@
 .mapnote { margin: 0; padding: 8px 12px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
 .libpanel { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .libcount { color: var(--faint); font-weight: 400; }
+.create-page .mapside button.libtoggle { height: auto; padding: 0; border: 0; border-radius: 0; background: none; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; text-decoration: none; cursor: pointer; }
+.create-page .mapside .libtoggle::after { content: " ▾"; color: var(--faint); }
+.create-page .mapside .libtoggle[aria-expanded="false"]::after { content: " ▸"; }
+.create-page .mapside .libtoggle:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.libpanel.folded .libmaps, .libpanel.folded #libadd { display: none; }
+.maptag { display: inline-block; margin-right: 6px; padding: 1px 8px; border: 1px solid var(--signal); border-radius: 999px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; vertical-align: 1px; }
+.map-editing .link { margin-left: 6px; font-size: 14px; }
 .libmaps { list-style: none; margin: 6px 0; padding: 0; display: grid; max-height: 320px; overflow: auto; }
 .libmap { display: grid; gap: 2px; padding: 6px 0; border-top: 1px solid var(--line); min-width: 0; }
 .libmap.on .libname { color: var(--signal); }
@@ -137,3 +144,5 @@ dialog.askdlg::backdrop { background: rgba(6, 7, 11, .7); }
 /* the Classic community tilesets: the notice behind an info toggle under the tileset picker */
 .classicinfo { margin: 0 0 8px; }
 .classicinfo summary { cursor: pointer; font-size: 13px; }
+/* an off button reads as off (Put on with nothing to put on, Save with nothing unsaved), as on the zone's editor */
+.create-page .mapedit button:disabled { opacity: .45; cursor: not-allowed; }
