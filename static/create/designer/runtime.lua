@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.2.0. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.2.1. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -31,8 +31,13 @@
 -- test; a rule's moment can carry `within = S`, which counts that moment in a row, each within S
 -- seconds of the last, for `chain_is` / `chain_at_least` tests and the {chain} and {chain.title}
 -- tokens (titles from the design's `chain_titles`, like `streak_titles`).
+--
+-- 1.2.1: my death ends my kill chains: the next `kill.mine` counts 1 again, however soon. A
+-- gap of exactly S seconds continues a chain (`<= S`). A shown element's vars are filled from
+-- the event and its chain, never from the show's other vars (as in 1.1.1, so `{vars.x}`
+-- inside a show var is empty, and no var depends on the order the others were filled in).
 
-local M = { version = '1.2.0' }
+local M = { version = '1.2.1' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -221,8 +226,11 @@ function M.load(name)
     local s = shown[id]
     if s and not s.hiding and mode == 'keep' then return end
     gens[id] = (gens[id] or 0) + 1
+    -- Each var is filled from the event alone (its chain): never from the show's other vars,
+    -- whose order pairs() doesn't fix.
+    local from = { _chain = chain }
     local filled = { _chain = chain }
-    for k, v in pairs(vars or {}) do filled[k] = fill(v, filled) end
+    for k, v in pairs(vars or {}) do filled[k] = fill(v, from) end
     shown[id] = { born = now, vars = filled, gen = gens[id], streak = stats.streak }
   end
 
@@ -323,6 +331,10 @@ function M.load(name)
       ev.ended_streak = stats.streak
       stats.deaths = stats.deaths + 1
       stats.streak = 0
+      -- My death ends my kill chains, like my streak: the next kill of mine counts 1.
+      for k in pairs(chains) do
+        if string.sub(k, 1, 10) == 'kill.mine|' then chains[k] = nil end
+      end
     end
   end
 

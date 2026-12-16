@@ -156,6 +156,36 @@ const PACKS = {
       `  at(${s}, function() design.fire('kill', { killer = { pid = 0 }, killed = { pid = ${k + 1} } }) end)`).join("\n")),
     sounds: TIERS.map((t) => `sounds/${t}.wav`),
   },
+  // A chain's edges (website#367), on a clock that steps exactly 0.125 s a tick, so gaps are
+  // exact: a gap of exactly S continues the chain, one just over restarts it, and my death
+  // restarts my kill chain however soon the next kill comes. The shown element's vars are filled
+  // from the event, never from each other.
+  edges: {
+    design: design({
+      elements: [{ id: "fill", kind: "text", layer: "hud", anchor: "top-left", x: 4, y: 4, visible: "shown", life: 1000,
+        text: "[{vars.a}{vars.c}{vars.d}{vars.e}{vars.f}{vars.g}|{vars.b}|{vars.n}]" }],
+      rules: [
+        ...[1, 2, 3].map((n) => ({ id: `c${n}`, when: "kill.mine", within: 0.5, cond: { chain_is: n },
+          actions: [{ act: "sound", asset: `sounds/c${n}.wav` }] })),
+        { id: "show", when: "kill.mine", within: 0.5, cond: { chain_is: 2 },
+          actions: [{ act: "show", target: "fill", vars: { a: "{vars.b}", b: "B", c: "{vars.b}", d: "{vars.b}", e: "{vars.b}", f: "{vars.b}", g: "{vars.b}", n: "{chain}" } }] },
+      ],
+    }),
+    main: `${MAIN_LUA_STUB}
+local tick = 0
+local function kill(k) design.fire('kill', { killer = { pid = 0 }, killed = { pid = k } }) end
+local function die() design.fire('kill', { killer = { pid = 9 }, killed = { pid = 0 } }) end
+local plan = { [1] = function() kill(1) end, [5] = function() kill(2) end, [10] = function() kill(3) end,
+  [11] = die, [12] = function() kill(4) end, [13] = function() kill(5) end }
+
+function on_tick(dt)
+  tick = tick + 1
+  design.on_tick(0.125)
+  if plan[tick] then plan[tick]() end
+end
+`,
+    sounds: ["sounds/c1.wav", "sounds/c2.wav", "sounds/c3.wav"],
+  },
   // A big design stays inside the client's per-hook limits.
   budget: {
     design: design({

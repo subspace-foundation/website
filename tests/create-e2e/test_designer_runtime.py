@@ -146,6 +146,17 @@ class DesignerRuntime(unittest.TestCase):
         self.assertTrue(any('"DOUBLE KILL x2"' in h for h in hud), text)
         self.assertTrue(any('"PENTA KILL x5"' in h and "QUAD" not in h for h in hud), text)  # each tier hides the last
 
+    def test_chain_edges(self):
+        text = self.run_pack("edges", "--duration", "1")
+        sounds = re.findall(r"plays sounds/(\w+)\.wav", text)
+        # Ticks 1 and 5 are exactly 0.5 s apart: 2 in a row. Tick 10 is 0.625 s after 5: 1 again.
+        # My death at 11 ends the chain, so the kill at 12 (0.25 s after 10) counts 1, and 13 counts 2.
+        self.assertEqual(sounds, ["c1", "c2", "c1", "c1", "c2"], text)
+        hud = self.lines(text, "on_draw_hud")
+        # Vars a, c ... g are "{vars.b}": filled from the event, never from the show's own b, so
+        # all are empty whatever order they're filled in; {chain} is the count that showed it.
+        self.assertTrue(any('"[|B|2]"' in h for h in hud), text)
+
     def test_a_big_design_stays_inside_the_limits(self):
         text = self.run_pack("budget", "--duration", "1")
         hud = self.lines(text, "on_draw_hud")[0]

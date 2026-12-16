@@ -214,6 +214,7 @@ export function createWhenView({ $, el, ed, sounds, addSounds = async () => [], 
       el("div", { class: "c2-wrow" }, el("span", { class: "c2-wk", textContent: "Only" }), el("span", { class: "c2-wv" }, ...ctrBits)),
       ...fieldMsg("counter", undefined),
       el("p", { class: "c2-note", textContent: m.help }),
+      ...(r.within !== undefined && m.chainHelp ? [el("p", { class: "c2-note", textContent: m.chainHelp })] : []),
       ...(r.actions || []).map((a, j) => actionRow(i, j, a, mine)),
       ...fieldMsg("actions", undefined),
     ];

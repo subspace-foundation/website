@@ -16,17 +16,20 @@ export const KEYS = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10"
  * The moments, in the order the When tab lists them. `param` is the part of the moment's name the
  * author picks (key.F9, counter.round.end, every.5); `conds` the conditions it may have beyond the
  * counter ones every moment may have. `fires` is the live stage's event that makes it happen, if any.
- * `chain`: the moment can repeat, so a rule can count it in a row ("within S s of the last one").
+ * `chain`: the moment can repeat, so a rule can count it in a row ("within S s of the last one");
+ * `chainHelp` says what that count covers when it isn't plain.
  */
 export const MOMENTS = [
   { id: "kill.mine", label: "I make a kill", conds: ["streak"], chain: true, fires: "kill.mine",
-    help: "Your ship kills another. The pack counts your kills and streak from the kill line." },
+    help: "Your ship kills another. The pack counts your kills and streak from the kill line.",
+    chainHelp: "In a row counts your own kills. Your death ends it, like your streak: the next kill counts 1 again." },
   { id: "streak", label: "My streak goes up", conds: ["streak"], fires: "kill.mine",
     help: "Right after each of your kills, with the new streak: add “streak at least 3” for a banner at three." },
   { id: "death", label: "I die", conds: ["streak"], chain: true, fires: "death",
     help: "Your ship is killed. Its streak condition is the streak that just ended." },
   { id: "kill", label: "Any kill in the arena", conds: ["mine"], chain: true, fires: "kill",
-    help: "Every kill the kill line shows, yours and everyone else's." },
+    help: "Every kill the kill line shows, yours and everyone else's.",
+    chainHelp: "In a row counts every pilot's kills together, not one pilot's: two players each making a kill within the seconds make 2 in a row. For your own kills in a row, use “I make a kill”." },
   { id: "goal", label: "A goal is scored", conds: [], chain: true, fires: "goal",
     help: "When the client announces a goal in a ball game." },
   { id: "flag_victory", label: "A flag game is won", conds: [], fires: "flag_victory",
