@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build  # noqa: E402
-from test_build import SOURCE_TOML, make_zip, manifest  # noqa: E402
+from test_build import SOURCE_TOML, make_zip, manifest, NO_OSS_PACK  # noqa: E402
 
 ROOT = Path(build.ROOT)
 
@@ -25,7 +25,7 @@ class TilesPage(unittest.TestCase):
         sources = d / "sources.toml"
         sources.write_text(SOURCE_TOML)
         cls.out = d / "dist"
-        build.build(cls.out, local=src, sources_file=sources, cache=d / "c", releases={})
+        build.build(cls.out, local=src, sources_file=sources, cache=d / "c", releases={}, oss_pack=NO_OSS_PACK)
 
     @classmethod
     def tearDownClass(cls):

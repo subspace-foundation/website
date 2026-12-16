@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build  # noqa: E402
-from test_build import SOURCE_TOML, make_zip, manifest  # noqa: E402
+from test_build import SOURCE_TOML, make_zip, manifest, NO_OSS_PACK  # noqa: E402
 
 
 class FoundryPageTest(unittest.TestCase):
@@ -26,7 +26,7 @@ class FoundryPageTest(unittest.TestCase):
         (src / "examples/README.md").write_text("")
         (d / "sources.toml").write_text(SOURCE_TOML)
         cls.out = d / "dist"
-        build.build(cls.out, local=src, sources_file=d / "sources.toml", cache=d / "c")
+        build.build(cls.out, local=src, sources_file=d / "sources.toml", cache=d / "c", releases={}, oss_pack=NO_OSS_PACK)
         cls.html = (cls.out / "foundry/index.html").read_text("utf-8")
 
     @classmethod

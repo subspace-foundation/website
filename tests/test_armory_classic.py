@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build  # noqa: E402
-from test_build import SOURCE_TOML, make_zip, manifest  # noqa: E402
+from test_build import SOURCE_TOML, make_zip, manifest, NO_OSS_PACK  # noqa: E402
 
 TILES = "assets/classic/graphics/tiles.bm2"
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(40)
@@ -37,7 +37,8 @@ class ArmoryClassicGraphics(unittest.TestCase):
 
     def build(self, toml=SOURCE_TOML + f'classic_tiles = "{TILES}"\n'):
         self.sources.write_text(toml)
-        build.build(self.out, local=self.src, sources_file=self.sources, cache=self.out.parent / "c", releases={})
+        build.build(self.out, local=self.src, sources_file=self.sources, cache=self.out.parent / "c",
+                    releases={}, oss_pack=NO_OSS_PACK)
 
     def test_each_sheet_by_what_it_holds_with_an_index(self):
         (self.folder / "bombs.bm2").write_bytes(PNG)

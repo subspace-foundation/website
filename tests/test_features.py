@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import build  # noqa: E402
-from test_build import make_zip, manifest  # noqa: E402
+from test_build import make_zip, manifest, NO_OSS_PACK  # noqa: E402
 
 REV = "0123456789abcdef0123456789abcdef01234567"
 KEY = "ab" * 32
@@ -339,8 +339,7 @@ class Features(Fixture):
 
     def test_nothing_listed_needs_no_oss_pack(self):
         self.write_sources(features=[], keys=[])
-        os.environ.pop("OSS_PACK", None)
-        self.run_build(oss_pack=None)
+        self.run_build(oss_pack=NO_OSS_PACK)
         self.assertEqual(self.catalogue(), {"format": 1, "features": []})
         self.assertIn("No official bundles yet", self.page("bundles/index.html"))
 
@@ -644,14 +643,8 @@ class Features(Fixture):
             self.run_build()
 
     def test_without_oss_pack_a_listed_feature_stops_the_build(self):
-        os.environ.pop("OSS_PACK", None)
-        old = os.environ.get("PATH", "")
-        os.environ["PATH"] = str(self.d / "nowhere")
-        try:
-            with self.assertRaisesRegex(build.PackError, "need oss-pack"):
-                self.run_build(oss_pack=None)
-        finally:
-            os.environ["PATH"] = old
+        with self.assertRaisesRegex(build.PackError, "need oss-pack"):
+            self.run_build(oss_pack=NO_OSS_PACK)
 
     def test_uses_in_words_for_a_feature_that_touches_nothing(self):
         f = build.Feature(feature_id="example.calm", version="1.0.0", name="Calm", summary="s", license="MIT",
@@ -867,16 +860,14 @@ class Assembled(Fixture):
     def test_without_oss_pack_a_plain_build_skips_the_candidates_and_says_so(self):
         (self.sigs / "example.escort-0.3.0.feature.sig").unlink()
         self.write_sources(features=[], keys=[], candidates=[self.entry()])
-        os.environ.pop("OSS_PACK", None)
         err = io.StringIO()
-        with unittest.mock.patch("shutil.which", return_value=None), unittest.mock.patch("sys.stderr", err):
-            self.run_build(oss_pack=None)
+        with unittest.mock.patch("sys.stderr", err):
+            self.run_build(oss_pack=NO_OSS_PACK)
         self.assertIn("1 feature candidate(s) not built or checked: no oss-pack", err.getvalue())
         self.assertEqual(self.catalogue()["features"], [], "the site is built as before")
         self.assertFalse(self.log.exists(), "nothing was checked")
-        with unittest.mock.patch("shutil.which", return_value=None):
-            with self.assertRaisesRegex(build.PackError, "the feature bundles need oss-pack"):
-                self.run_build(oss_pack=None, require_oss_pack=True)
+        with self.assertRaisesRegex(build.PackError, "the feature bundles need oss-pack"):
+            self.run_build(oss_pack=NO_OSS_PACK, require_oss_pack=True)
 
     def test_the_command_line_flag_requires_oss_pack(self):
         self.write_sources(features=[], keys=[], candidates=[self.entry()])
@@ -1039,11 +1030,10 @@ class PackOnly(Fixture):
         self.assertEqual(len(s("z" * 300)), 200)
 
     def test_without_oss_pack_it_says_so_and_builds(self):
-        os.environ.pop("OSS_PACK", None)
         self.no_features(keys=[])
         err = io.StringIO()
-        with unittest.mock.patch("shutil.which", return_value=None), unittest.mock.patch("sys.stderr", err):
-            self.run_build(oss_pack=None)
+        with unittest.mock.patch("sys.stderr", err):
+            self.run_build(oss_pack=NO_OSS_PACK)
         self.assertIn("pack-only feature candidates were not built or checked: no oss-pack", err.getvalue())
         self.assertIn("add-zone-none", self.page("packs/test.hello/index.html"))
 
