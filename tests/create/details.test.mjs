@@ -103,3 +103,25 @@ test("a blank design's id comes from its name and can be made free", () => {
   assert.equal(freeId("kill-counter", new Set(["kill-counter", "kill-counter-2"])), "kill-counter-3");
   assert.equal(freeId("x".repeat(64), new Set(["x".repeat(64)])), "x".repeat(62) + "-2");
 });
+
+test("rewriteManifest replaces literal ''' strings, whatever they hold", () => {
+  const text = [
+    "description = '''",
+    'Holds """ and ] and [ and a # that is not a comment',
+    "and a ' or two ''",
+    "'''",
+    "name = '''one line ''' # a comment",
+    "license = 'C:\\path\\' # a literal string keeps its backslash",
+    "homepage = '''https://a.org'''",
+    "",
+    "[files]",
+  ].join("\n");
+  const out = rewriteManifest(text, { description: "Short", name: "N", license: "MIT", homepage: null }, []);
+  const back = readToml(out);
+  assert.equal(back.ok, true, `${back.message}\n${out}`);
+  assert.deepEqual(Object.keys(back.value).sort(), ["description", "files", "license", "name"]);
+  assert.equal(back.value.description, "Short");
+  assert.equal(back.value.name, "N");
+  assert.equal(back.value.license, "MIT");
+  assert.equal(out.split("\n").filter((l) => l.startsWith("description") || l.startsWith("name")).length, 2);
+});
