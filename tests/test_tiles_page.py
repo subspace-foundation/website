@@ -103,6 +103,13 @@ class AutoTileWording(unittest.TestCase):
 
     FILES = ["templates/map.html", "static/map/page.js", "static/map/drawtools.js", "docs/tile-layout.md", "README.md"]
 
+    def test_a_classic_sheet_of_another_set_count_says_so(self):
+        # a Classic sheet that isn't three styles (one from before website#359) gets a plain reason,
+        # not "Try again in a moment" (website#366)
+        js = (ROOT / "static" / "tiles" / "page.js").read_text("utf-8")
+        self.assertIn("if (layout.sets.length !== SETS) { say(`${c.name} has ${layout.sets.length} wall styles; the Tileset tool takes sheets of ${SETS}.", js)
+        self.assertNotIn("layout.sets.length !== SETS) throw", js)
+
     def test_no_old_names(self):
         for f in self.FILES:
             text = (ROOT / f).read_text("utf-8")

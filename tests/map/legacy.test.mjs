@@ -131,6 +131,8 @@ test("the map editor moves a map saved with an old sheet when it opens it, as on
   const page = readFileSync(join(ROOT, "static/map/page.js"), "utf8");
   assert.match(page, /if \(nextPrefix !== undefined && choice === "own"\) await moveLegacy\(note\);/);
   assert.match(page, /const plan = legacyPlan\(grid, e, old, targets\), t = targets\[plan\.sheet\];/);
+  // a map with an old sheet but no wall in an old set: no move, no undo step, no change (website#366)
+  assert.match(page, /const plan = legacyPlan\(grid, e, old, targets\), t = targets\[plan\.sheet\];\n  \/\/ [^\n]*\n  if \(!plan\.used\.length\) return;\n  const before = /);
   assert.match(page, /step\.art = \[before, \{ prefix, mapTileset, choice, ownSets \}\];/);
   assert.match(page, /if \(s\.art\) \{ \(\{ prefix, mapTileset, choice, ownSets \} = s\.art\[dir === "undo" \? 0 : 1\]\); applyChoice\(\); noteBlankSlots\(\); \}/);
   assert.match(page, /Undo puts the old tiles and tileset back\./);

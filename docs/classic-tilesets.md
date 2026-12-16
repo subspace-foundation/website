@@ -62,7 +62,7 @@ node tools/classic_tilesets.mjs <folder with the source sheets> <out folder> [st
   - Most classic styles are box-style: every piece of the 3 × 3 box carries part of a stud or a pyramid,
     so a thick wall filled with the box's middle tiles as a waffle of little panels.
   - A style counts as box-style when its middle piece's brightness, averaged over 4 × 4 blocks, spreads
-    (standard deviation) more than 10. Of the 24 styles of the first six sheets, 23 do. Plates' blue,
+    (standard deviation) more than 10. Of the 24 styles of the Classic sheets, 23 do. Plates' blue,
     an even panel, measures 8.4 and is left as it is.
   - Such a style gets a plain inside piece (derived): its field colour, the commonest colour on the
     inner side of its four edge pieces, with a speck in a near shade at two points of every 8 × 8. It
@@ -83,19 +83,24 @@ node tools/classic_tilesets.mjs <folder with the source sheets> <out folder> [st
   the tiles plus 14. A sheet over its `maxBrokenJoins` stops the build; every sheet records 0.
 - **`--legacy`:** given the collection as it was built with four styles a sheet, `index.json` also
   carries its `legacy` table: each old sheet's art fingerprint, and the new sheet and set each of its
-  styles went to (by style id). The map editor uses it to move a map saved with an old sheet. A style
+  styles went to, found by its source sheet and box (ids repeat across sheets). The map editor uses it to move a map saved with an old sheet. A style
   in no new sheet stops the build.
 
 `tests/tiles/classic.test.mjs` and `tests/test_classic_tilesets.py` test all of this on a small
 synthetic sheet (`tests/tiles/classic-fixture.mjs`).
 
-## The first six sheets
+## The sheets
+
+Eight sheets of three styles (website#366). Each of the first six kept its first three styles; their
+fourth styles make Classic metals C and Classic extras. Every sheet breaks 0 joins over the 40 maps.
 
 | Sheet | Styles |
 |---|---|
-| Classic metals A | File0009: orange, dark red, gold, green-grey plate |
-| Classic metals B | File0009: dark grey, white, lavender, beige plate |
-| Coloured pyramids | File0139: gold, green, blue, red pyramid |
-| Greys | File0139: grey pyramid, grey pillow, rounded grey; File0009: rounded pipe |
-| Plates | File0467: grey pyramid, orange, blue, green plate (specials from File0009) |
-| Blues A | File0417: blue pyramid, navy pillow, cyan pillow, navy grid |
+| Classic metals A | File0009: orange, dark red, gold plate |
+| Classic metals B | File0009: dark grey, white, lavender plate |
+| Coloured pyramids | File0139: gold, green, blue pyramid |
+| Greys | File0139: grey pyramid, grey pillow, rounded grey (specials from File0009) |
+| Plates | File0467: grey pyramid, orange, blue plate (specials from File0009) |
+| Blues A | File0417: blue pyramid, navy pillow, cyan pillow |
+| Classic metals C | File0009: green-grey plate, beige plate, rounded pipe |
+| Classic extras | File0139: red pyramid; File0467: green plate; File0417: navy grid (specials from File0139) |

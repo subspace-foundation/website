@@ -1,5 +1,5 @@
 {
- "about": "The Classic community tilesets (docs/classic-tilesets.md): the source sheets they are made from, and which wall styles make each sheet. Read by tools/classic_tilesets.mjs. Metadata only: the sheets themselves are kept outside this repository. `sources` gives each source sheet by its file name in the 2016 collection: its year folder, SHA-256, the files that are copies of it, and the zone or author text it carries (tiles, as written); that text is never copied into a sheet, and goes into the credit of every sheet made from it. In `sheets`, each style's `box` is the top-left tile [column, row] (from 0) of its 3x3 box, `vbar` the top of its vertical bar, `hbar` the left end of its horizontal bar and `single` its single tile (null: it has none, and the tool makes one). `specials` is the sheet whose tiles 162-190 are used, never one whose specials carry text. `maxBrokenJoins` is the most joins the join check may find broken.",
+ "about": "The Classic community tilesets (docs/classic-tilesets.md): the source sheets they are made from, and which wall styles make each sheet. Read by tools/classic_tilesets.mjs. Metadata only: the sheets themselves are kept outside this repository. `sources` gives each source sheet by its file name in the 2016 collection: its year folder, SHA-256, the files that are copies of it, and the zone or author text it carries (tiles, as written); that text is never copied into a sheet, and goes into the credit of every sheet made from it. In `sheets`, each style's `box` is the top-left tile [column, row] (from 0) of its 3x3 box, `vbar` the top of its vertical bar, `hbar` the left end of its horizontal bar and `single` its single tile (null: it has none, and the tool makes one). `specials` is the sheet whose tiles 162-190 are used, never one whose specials carry text. Each sheet holds three styles (website#359). `maxBrokenJoins` is the most joins the join check may find broken over its 40 stress maps: 0 for every sheet.",
  "sources": {
   "File0009.bmp": {
    "sha256": "dcfdb8f23559d1495b717ed71d0336a6fdef25de96a2439034e232c5fd389220",
@@ -51,7 +51,7 @@
    "id": "classic-metals-a",
    "name": "Classic metals A",
    "specials": "File0009.bmp",
-   "maxBrokenJoins": 3,
+   "maxBrokenJoins": 0,
    "styles": [
     {
      "id": "orange",
@@ -115,27 +115,6 @@
       14,
       3
      ]
-    },
-    {
-     "id": "green-grey",
-     "name": "Green-grey plate",
-     "source": "File0009.bmp",
-     "box": [
-      15,
-      0
-     ],
-     "vbar": [
-      18,
-      0
-     ],
-     "hbar": [
-      15,
-      3
-     ],
-     "single": [
-      18,
-      3
-     ]
     }
    ]
   },
@@ -143,7 +122,7 @@
    "id": "classic-metals-b",
    "name": "Classic metals B",
    "specials": "File0009.bmp",
-   "maxBrokenJoins": 13,
+   "maxBrokenJoins": 0,
    "styles": [
     {
      "id": "dark-grey",
@@ -205,27 +184,6 @@
      ],
      "single": [
       14,
-      7
-     ]
-    },
-    {
-     "id": "beige",
-     "name": "Beige plate",
-     "source": "File0009.bmp",
-     "box": [
-      15,
-      4
-     ],
-     "vbar": [
-      18,
-      4
-     ],
-     "hbar": [
-      15,
-      7
-     ],
-     "single": [
-      18,
       7
      ]
     }
@@ -299,27 +257,6 @@
       10,
       7
      ]
-    },
-    {
-     "id": "red-pyramid",
-     "name": "Red pyramid",
-     "source": "File0139.bmp",
-     "box": [
-      15,
-      4
-     ],
-     "vbar": [
-      18,
-      4
-     ],
-     "hbar": [
-      15,
-      7
-     ],
-     "single": [
-      18,
-      7
-     ]
     }
    ]
   },
@@ -327,7 +264,7 @@
    "id": "greys",
    "name": "Greys",
    "specials": "File0009.bmp",
-   "maxBrokenJoins": 1,
+   "maxBrokenJoins": 0,
    "styles": [
     {
      "id": "grey-pyramid",
@@ -391,27 +328,6 @@
       14,
       7
      ]
-    },
-    {
-     "id": "rounded-pipe",
-     "name": "Rounded pipe",
-     "source": "File0009.bmp",
-     "box": [
-      0,
-      2
-     ],
-     "vbar": [
-      0,
-      5
-     ],
-     "hbar": [
-      0,
-      0
-     ],
-     "single": [
-      0,
-      8
-     ]
     }
    ]
   },
@@ -419,7 +335,7 @@
    "id": "plates",
    "name": "Plates",
    "specials": "File0009.bmp",
-   "maxBrokenJoins": 1,
+   "maxBrokenJoins": 0,
    "styles": [
     {
      "id": "grey-pyramid",
@@ -483,27 +399,6 @@
       12,
       3
      ]
-    },
-    {
-     "id": "green",
-     "name": "Green plate",
-     "source": "File0467.bmp",
-     "box": [
-      13,
-      0
-     ],
-     "vbar": [
-      16,
-      0
-     ],
-     "hbar": [
-      13,
-      3
-     ],
-     "single": [
-      16,
-      3
-     ]
     }
    ]
   },
@@ -511,7 +406,7 @@
    "id": "blues-a",
    "name": "Blues A",
    "specials": "File0417.bmp",
-   "maxBrokenJoins": 8,
+   "maxBrokenJoins": 0,
    "styles": [
     {
      "id": "blue-pyramid",
@@ -573,6 +468,127 @@
      ],
      "single": [
       14,
+      3
+     ]
+    }
+   ]
+  },
+  {
+   "id": "classic-metals-c",
+   "name": "Classic metals C",
+   "specials": "File0009.bmp",
+   "maxBrokenJoins": 0,
+   "styles": [
+    {
+     "id": "green-grey",
+     "name": "Green-grey plate",
+     "source": "File0009.bmp",
+     "box": [
+      15,
+      0
+     ],
+     "vbar": [
+      18,
+      0
+     ],
+     "hbar": [
+      15,
+      3
+     ],
+     "single": [
+      18,
+      3
+     ]
+    },
+    {
+     "id": "beige",
+     "name": "Beige plate",
+     "source": "File0009.bmp",
+     "box": [
+      15,
+      4
+     ],
+     "vbar": [
+      18,
+      4
+     ],
+     "hbar": [
+      15,
+      7
+     ],
+     "single": [
+      18,
+      7
+     ]
+    },
+    {
+     "id": "rounded-pipe",
+     "name": "Rounded pipe",
+     "source": "File0009.bmp",
+     "box": [
+      0,
+      2
+     ],
+     "vbar": [
+      0,
+      5
+     ],
+     "hbar": [
+      0,
+      0
+     ],
+     "single": [
+      0,
+      8
+     ]
+    }
+   ]
+  },
+  {
+   "id": "classic-extras",
+   "name": "Classic extras",
+   "specials": "File0139.bmp",
+   "maxBrokenJoins": 0,
+   "styles": [
+    {
+     "id": "red-pyramid",
+     "name": "Red pyramid",
+     "source": "File0139.bmp",
+     "box": [
+      15,
+      4
+     ],
+     "vbar": [
+      18,
+      4
+     ],
+     "hbar": [
+      15,
+      7
+     ],
+     "single": [
+      18,
+      7
+     ]
+    },
+    {
+     "id": "green",
+     "name": "Green plate",
+     "source": "File0467.bmp",
+     "box": [
+      13,
+      0
+     ],
+     "vbar": [
+      16,
+      0
+     ],
+     "hbar": [
+      13,
+      3
+     ],
+     "single": [
+      16,
       3
      ]
     },
