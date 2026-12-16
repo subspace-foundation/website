@@ -889,22 +889,34 @@ function noteLib() {
     - the same map still open, and Your maps has this version under this name, or a newer one: no
       copy (`already` "same" or "newer");
     - the same map still open: the copy replaces its item and becomes the map being edited;
-    - another map opened since: a copy of its own, which replaces nothing and isn't adopted. */
+    - another map opened since: no copy if an earlier keep of that map has this version under this
+      name, or a newer one; otherwise a copy of its own, which replaces nothing and isn't adopted.
+    A rename in the Your maps list made after the keep was asked for carries over to its name. */
 let libBusy = Promise.resolve();
-function keepInLib(bytes, seq = changeSeq, { name = Lib.itemName($("mapname").value), gen = mapGen } = {}) {
-  const run = libBusy.then(() => keepNow(bytes, seq, name, gen));
+let lastKept = null; // { gen, seq, name }: the latest copy kept, adopted or not
+const listRenames = []; // { gen, from, to }: the open map's renames in the Your maps list, in order
+function keepInLib(bytes, seq = changeSeq, { name = Lib.itemName($("mapname").value), gen = mapGen, at = listRenames.length } = {}) {
+  const run = libBusy.then(() => keepNow(bytes, seq, renamedSince(at, gen, name), gen));
   libBusy = run.catch(() => {});
   return run;
+}
+/** `name` after the list renames of map `gen` made since `at`. */
+function renamedSince(at, gen, name) {
+  for (const r of listRenames.slice(at)) if (r.gen === gen && r.from === name) name = r.to;
+  return name;
 }
 async function keepNow(bytes, seq, name, gen) {
   const same = mapGen === gen;
   if (same && libId && libSeq > seq) return { ok: true, why: "", already: "newer" };
   if (same && libId && libSeq === seq && libName === name) return { ok: true, why: "", already: "same" };
+  if (!same && lastKept && lastKept.gen === gen && lastKept.seq > seq) return { ok: true, why: "", already: "newer" };
+  if (!same && lastKept && lastKept.gen === gen && lastKept.seq === seq && lastKept.name === name) return { ok: true, why: "", already: "same" };
   if (!pilot) pilot = await Lib.pilotName(window.fetch.bind(window));
   if (!pilot) return { ok: false, why: "sign in to keep maps there." };
   const replaces = same ? libId : "";
   const res = await Lib.saveMap(client, bytes, name, pilot, replaces);
   if (!res.ok) { loadLib(); return { ok: false, why: Lib.libraryWords(res.r) }; }
+  if (!lastKept || lastKept.gen !== gen || lastKept.seq <= seq) lastKept = { gen, seq, name };
   // still the same map, and its item (a map opened during the upload, or removed from the list, stays)
   if (mapGen === gen && libId === replaces) {
     libId = res.item.id; libSeq = seq; libName = name; noteLib();
@@ -945,7 +957,11 @@ async function loadLib() {
       const next = Lib.itemName(typed);
       const r = await client.rename(m.id, next);
       say(r.ok ? `Renamed it ${next}.` : Lib.libraryWords(r), r.ok);
-      if (r.ok && m.id === libId) { setName(next); libName = next; noteLib(); }
+      if (r.ok && m.id === libId) {
+        listRenames.push({ gen: mapGen, from: libName, to: next });
+        if (lastKept && lastKept.gen === mapGen && lastKept.name === libName) lastKept.name = next;
+        setName(next); libName = next; noteLib();
+      }
       loadLib();
     },
     remove: async (m) => {
@@ -1041,7 +1057,7 @@ $("publish").addEventListener("click", async () => {
   // what is sent: these bytes, and the spawn labels they carry, as they are now
   // and the map they are a version of, under the name it has now
   const seq = changeSeq, spawns = Labels.spawnSettings(labels);
-  const keep = { name: Lib.itemName($("mapname").value), gen: mapGen };
+  const keep = { name: Lib.itemName($("mapname").value), gen: mapGen, at: listRenames.length };
   let sent = false;
   putting = true; notePick();
   try {
