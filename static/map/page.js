@@ -79,6 +79,7 @@ const say = (text, ok) => { const m = $("msg"); m.textContent = text || ""; m.cl
 // was the picked arena's own (opened from it, or put on it).
 let changeSeq = 0, savedSeq = 0, arenaSeq = -1, arenaMap = "", arenaAt = ""; // arenaAt: whose map that was (pickValue)
 let putting = false; // Put on is sending: its button stays off
+let mapGen = 0; // counts whole-map replacements (open, new, random): which map Your maps' libId is about
 const hasChanges = () => changeSeq !== savedSeq;
 const draft = () => !!picked && !(arenaAt === Lib.pickValue(picked) && changeSeq === arenaSeq);
 const changed = () => { changeSeq++; noteLib(); notePick(); };
@@ -212,6 +213,7 @@ async function replaceMap(next, nextPrefix, nextTileset, note, madeLabels) {
   // what was hollowed comes with the map: the generator's for a map it made, none for a file
   change.hollowSet = [hollowed, pendingHollow]; hollowed = pendingHollow; pendingHollow = new Set();
   if (change.length || change.labels || change.hollowSet[0].size || change.hollowSet[1].size) { undoStack.push(change); redoStack.length = 0; changed(); }
+  mapGen++;
   if (nextPrefix !== undefined) {
     prefix = nextPrefix; mapTileset = nextTileset; ownSets = null; tileUndo = null; $("tileundo").disabled = true;
     choice = choiceFor(mapTileset && prefix ? tilesetBmp(prefix) : null, arts);
@@ -880,11 +882,12 @@ async function keepInLib(bytes, seq = changeSeq, { name = Lib.itemName($("mapnam
   if (!res.ok) { loadLib(); return { ok: false, why: Lib.libraryWords(res.r) }; }
   // the copy becomes the map being edited only if that is still the one it replaces (no other map
   // was opened, or saved newer, meanwhile)
-  if (libId === replaces && !(libSeq > seq)) { libId = res.item.id; libSeq = seq; noteLib(); }
-  else { loadLib(); return { ok: true, why: "" }; }
-  // a reload opens the copy just kept, not the one it replaced
-  const q = new URLSearchParams(location.search);
-  if (q.has("armory")) { q.set("armory", libId); window.history.replaceState(null, "", `${location.pathname}?${q}`); }
+  if (libId === replaces && !(libSeq > seq)) {
+    libId = res.item.id; libSeq = seq; noteLib();
+    // a reload opens the copy just kept, not the one it replaced
+    const q = new URLSearchParams(location.search);
+    if (q.has("armory")) { q.set("armory", libId); window.history.replaceState(null, "", `${location.pathname}?${q}`); }
+  }
   loadLib();
   return { ok: true, why: res.removed ? "" : "the copy it replaces couldn't be removed; remove it from the list." };
 }
@@ -1010,7 +1013,7 @@ $("publish").addEventListener("click", async () => {
   // what is sent: these bytes, and the spawn labels they carry, as they are now
   // and the Your maps item the copy replaces, under the name it has now
   const seq = changeSeq, spawns = Labels.spawnSettings(labels);
-  const keep = { name: Lib.itemName($("mapname").value), replaces: libId };
+  const keep = { name: Lib.itemName($("mapname").value), replaces: libId }, gen = mapGen;
   let sent = false;
   putting = true; notePick();
   try {
@@ -1033,7 +1036,8 @@ $("publish").addEventListener("click", async () => {
     // arena's spawn settings
     const more = [];
     // a newer version saved meanwhile stays: an older one never replaces it
-    if (takes === true && libId && libSeq >= seq) more.push(libSeq > seq ? "Your maps has a newer version already." : "It's in Your maps already.");
+    // (only while the same map is open: another one opened meanwhile says nothing about what was sent)
+    if (takes === true && mapGen === gen && libId && libSeq >= seq) more.push(libSeq > seq ? "Your maps has a newer version already." : "It's in Your maps already.");
     else if (takes === true) {
       const kept = await keepInLib(bytes, seq, keep);
       more.push(kept.ok ? "A copy is in Your maps." : `It couldn't be kept in Your maps: ${kept.why}`);

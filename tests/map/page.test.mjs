@@ -51,7 +51,9 @@ function site(opts = {}) {
     }
     if (u === "/api/me") return json({ names: [{ name: "Pilot" }] });
     if (u === "/api/me/zones") return json({ zones: [{ zone_id: ZONE, online: true, bindings: [{}] }] });
-    if (u === "/api/me/armory" && method === "GET") return json({ items: [] });
+    if (u === "/api/me/armory" && method === "GET") return json({ items: opts.items || [] });
+    if (u === "/api/me/armory/other" && method === "GET") return json({ id: "other", kind: "map", name: "other" });
+    if (u === "/api/me/armory/other/file") return new Response(arenaMap());
     if (u.startsWith("/api/me/armory/files?") && method === "POST") {
       calls.push(["keep", new URLSearchParams(u.split("?")[1]).get("name")]);
       kept++;
@@ -306,4 +308,23 @@ test("declining to replace your own work with the arena's map keeps it, and its 
   assert.equal(ed.$("mapname").value, "map.lvl", "duel-pit's map wasn't opened");
   assert.equal(ed.$("drafttag").hidden, false, "your own map is a draft for duel-pit, as before");
   assert.equal(ed.$("publish").disabled, false);
+});
+
+test("opening another of Your maps while Put on sends: a copy of what was sent is kept, and the open map stays", async () => {
+  const s = site({ slowPut: true, items: [{ id: "other", kind: "map", name: "other", size: 1, updated_at: 1 }] });
+  confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  ed.$("publish").click();
+  await ed.settle(4);
+  const open = ed.$("libmaps").querySelectorAll("button").find((b) => b.textContent === "Open");
+  await open.click();
+  await ed.settle();
+  assert.equal(ed.$("mapname").value, "other.lvl");
+  s.releasePut();
+  await ed.settle();
+  assert.deepEqual(s.calls.filter(([w]) => w === "keep").map(([, n]) => n), ["duel-pit"], "what was sent, under its name then");
+  assert.match(ed.$("msg").textContent, /^duel-pit now uses duel-pit\.lvl\. A copy is in Your maps\.$/);
+  assert.equal(ed.$("libsave").disabled, true, "other is still the open map, unchanged");
 });
