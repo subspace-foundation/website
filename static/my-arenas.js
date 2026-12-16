@@ -21,7 +21,7 @@ import { controlKinds } from "./arena-controls.js";
 import { showBots, zoneHasBots, ownersMayBots } from "./zone-bots.js";
 import { decodeLvl, drawLvl } from "./lvl-view.js";
 import { joinHref } from "./arena-directory.js";
-import { startArenaForm, showComods, zoneHasComods } from "./zone-arenas.js";
+import { startArenaForm, showComods, zoneHasComods, nameProblem, playerProblem, refusalWords } from "./zone-arenas.js";
 
 export const MY_ARENAS_PATH = "/my-arenas/";
 
@@ -130,6 +130,12 @@ export function arenaRows(zone, mine, listed) {
   for (const a of Array.isArray(mine && mine.helping) ? mine.helping : []) add(a, "comod");
   for (const a of Array.isArray(listed && listed.arenas) ? listed.arenas : []) if (a && a.may_edit) add(a, "staff");
   return rows;
+}
+
+/** Whether the zone gives arenas from its configuration owners through the link: its zone_info
+    lists adopt_arena (zone-link 0.20.1). */
+export function zoneAdopts(info) {
+  return !!(info && Array.isArray(info.ops) && info.ops.includes("adopt_arena"));
 }
 
 /** The rows a search (`q`, words in any order) and a zone filter (`zone`, "" for all) keep.
@@ -631,6 +637,10 @@ export function mount(doc = document, env = {}) {
         await showComods(box, { el, say, ask, zoneMessage, left, zid: z.zone_id, policy, arena });
         if (left()) return;
       }
+      if (role === "staff" && zoneAdopts(i)) {
+        await adoptPart(z, arena, body, left);
+        if (left()) return;
+      }
       const requests = `${ZONES_PATH}#${new URLSearchParams({ zone: z.zone_id, tab: "requests" })}`;
       if (role !== "owner") {
         const more = el("p", "hint ma-more");
@@ -639,6 +649,76 @@ export function mount(doc = document, env = {}) {
           : "To stop helping with this arena, step down on ", link("My zones", requests, "link"), " (Arena requests).");
         body.append(more);
       }
+    }
+  }
+
+  /** For staff, on an arena from the zone's own configuration, which has no owner's record
+      (arena_status says not_found): give it an owner with adopt_arena (zone-link 0.20.1). An arena
+      with a record shows nothing here; giving it to another player is on Arena requests. */
+  async function adoptPart(z, arena, body, left) {
+    const st = await ask(z.zone_id, "arena_status", { name: arena });
+    if (left() || !st || st.ok) return;
+    const zc = st.data && st.data.error ? st.data.error.zone_code : "";
+    if (zc !== "not_found" || /^[0-9]+$/.test(arena)) return;
+    const box = el("div", "ma-part ma-adopt");
+    box.append(el("h3", "h3", "Give this arena an owner"));
+    const problem = nameProblem(arena);
+    if (problem) {
+      box.append(el("p", "hint", `${arena} has no owner, and can't be given one with this name: ${problem} `
+        + "Rename its folder in the zone to a name players could ask for, while nobody is in it, then give it an owner here."));
+      body.append(box);
+      return;
+    }
+    box.append(el("p", "hint", `${arena} comes from the zone's own configuration and has no owner yet. `
+      + "Its owner gets the owner tools here, as for an arena they asked for. You and the other staff keep what the staff list gives you."));
+    const form = el("form", "ma-adopt-form");
+    form.setAttribute("novalidate", "");
+    const label = el("label", "label", "Player");
+    const input = el("input", "input");
+    input.id = "ma-adopt-to";
+    label.setAttribute("for", input.id);
+    input.setAttribute("maxlength", "24");
+    input.value = ((z.bindings || [])[0] || {}).name || "";
+    const hint = el("p", "hint", "A player who has logged in to the zone. It can be you.");
+    const go = el("button", "btn btn-primary btn-sm", `Give ${arena} an owner`);
+    go.type = "submit";
+    const msg = el("p", "formmsg");
+    msg.setAttribute("role", "alert");
+    msg.tabIndex = -1;
+    const acts = el("div", "acts");
+    acts.append(go);
+    form.append(label, input, hint, acts);
+    box.append(form, msg);
+    body.append(box);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault?.();
+      const to = String(input.value || "").trim();
+      const p = playerProblem(to);
+      if (p) { say(msg, p); input.setAttribute("aria-invalid", "true"); return; }
+      input.setAttribute("aria-invalid", "false");
+      go.disabled = true;
+      say(msg, "Asking the zone…", "info");
+      const r = await ask(z.zone_id, "adopt_arena", { name: arena, to });
+      go.disabled = false;
+      if (left() || !r) return;
+      if (!r.ok) { say(msg, adoptRefusal(r, arena, to)); msg.focus?.(); return; }
+      const rec = r.data && r.data.ok ? r.data.ok.arena : null;
+      const owner = (rec && rec.owner) || to;
+      await load();
+      say(state, `${arena} now belongs to ${owner}.`, "ok");
+    });
+  }
+
+  /** The zone's refusal of adopt_arena, in plain words. */
+  function adoptRefusal(r, arena, to) {
+    const zc = r && r.error && r.error.code === "zone_error" && r.data && r.data.error ? r.data.error.zone_code : "";
+    switch (zc) {
+      case "forbidden": return "Only the zone's staff who look after its arenas can give an arena an owner. The zone did not give you that.";
+      case "name_refused": return `${arena} can't have an owner: it is one of the zone's public or reserved arenas.`;
+      case "wrong_state": return `${arena} has an owner now. Reload the page to see who; giving it to another player is on My zones (Arena requests).`;
+      case "unknown_player": return `The zone knows no player called ${to}. They have to have logged in to the zone.`;
+      case "not_found": return `The zone has no arena called ${arena} any more.`;
+      default: return refusalWords(r, zoneMessage);
     }
   }
 

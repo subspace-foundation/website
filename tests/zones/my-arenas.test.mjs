@@ -274,3 +274,118 @@ test("mount: #zone-name finds the zone by the name it gives itself", async () =>
   const none = await open("#zone-name=Elsewhere");
   assert.match(none.root.querySelector("#ma-list").textContent, /None of your zones is Elsewhere yet/);
 });
+
+/* ------------------------------------------- an arena from the zone's configuration (adopt_arena) */
+
+/** fakeSite, with a zone that lists adopt_arena (zone-link 0.20.1) and knows records only for the
+    arenas in `records`; `refuse` makes adopt_arena fail with that zone code. Nova is staff in pub
+    and duel2v2, neither of which has a record. */
+function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true } = {}) {
+  const base = fakeSite({ ops: ["zone_info", "list_arenas", "arena_status", "transfer_arena", ...(adopts ? ["adopt_arena"] : [])] });
+  const recs = new Set(records);
+  const mine = [rec("duel-pit", "nova")];
+  const res = (status, body) => ({ ok: status < 300, status, headers: { get: () => null }, json: async () => body });
+  const zerr = (zone_code) => res(409, { error: { code: "zone_error", message: "The zone said no.", zone_code } });
+  const f = async (path, init) => {
+    const b = init.body ? JSON.parse(init.body) : undefined;
+    if (path !== `/api/me/zones/${ZID}/ops` || !b) return base(path, init);
+    const a = b.args || {};
+    switch (b.op) {
+      case "arena_status":
+        base.calls.push({ key: `${init.method} ${path}`, body: b });
+        return recs.has(a.name) ? res(200, { ok: { arena: rec(a.name, "vega") } }) : zerr("not_found");
+      case "adopt_arena": {
+        base.calls.push({ key: `${init.method} ${path}`, body: b });
+        if (refuse) return zerr(refuse);
+        recs.add(a.name);
+        const r = { ...rec(a.name, a.to.toLowerCase()), template: a.name, pitch: a.name };
+        if (a.to.toLowerCase() === "nova") mine.push(r);
+        return res(200, { ok: { arena: r } });
+      }
+      case "list_my_arenas":
+        base.calls.push({ key: `${init.method} ${path}`, body: b });
+        return res(200, { ok: { arenas: mine, helping: [rec("race", "vega")] } });
+      case "list_arenas": {
+        const r = await base(path, init);
+        const body = await r.json();
+        body.ok.arenas.push({ name: "duel2v2", live: false, players: 0, may_edit: true, map: null });
+        return res(200, body);
+      }
+      default: return base(path, init);
+    }
+  };
+  f.calls = base.calls;
+  return f;
+}
+
+test("zoneAdopts: only a zone whose zone_info lists adopt_arena", async () => {
+  const { zoneAdopts } = await import("../../static/my-arenas.js");
+  assert.equal(zoneAdopts({ ops: ["transfer_arena", "adopt_arena"] }), true);
+  assert.equal(zoneAdopts({ ops: ["transfer_arena"] }), false);
+  assert.equal(zoneAdopts(null), false);
+});
+
+test("mount: staff give an arena from the zone's configuration an owner, and then own it", async () => {
+  const fetch = adoptSite();
+  const { root } = await open(`#zone=${ZID}&arena=pub`, fetch);
+  const view = root.querySelector("#ma-arena");
+  const part = view.querySelector(".ma-adopt");
+  assert.ok(part, "the part, for staff on an arena with no record");
+  assert.match(part.textContent, /Give this arena an owner/);
+  assert.match(part.textContent, /You and the other staff keep what the staff list gives you/);
+  const input = part.querySelector("input");
+  assert.equal(input.value, "Nova", "the player's own name to start with");
+  await part.querySelector(".ma-adopt-form").fire("submit");
+  await settle();
+  assert.deepEqual(ops(fetch, "adopt_arena"), [{ name: "pub", to: "Nova" }]);
+  assert.match(root.querySelector("#ma-state").textContent, /pub now belongs to nova\./);
+  const after = root.querySelector("#ma-arena");
+  assert.match(after.textContent, /Owner/, "the page now shows the player as its owner");
+  assert.equal(after.querySelector(".ma-adopt"), null, "no part once it has a record");
+});
+
+test("mount: no Give an owner on an arena with a record, for owners, or where the zone doesn't adopt", async () => {
+  const owned = await open(`#zone=${ZID}&arena=pub`, adoptSite({ records: ["duel-pit", "race", "pub"] }));
+  assert.equal(owned.root.querySelector(".ma-adopt"), null, "pub has a record: Arena requests transfers it");
+  const own = await open(`#zone=${ZID}&arena=duel-pit`, adoptSite());
+  assert.equal(own.root.querySelector(".ma-adopt"), null);
+  assert.deepEqual(ops(own.fetch, "arena_status"), [], "an owner's page doesn't ask");
+  const old = await open(`#zone=${ZID}&arena=pub`, adoptSite({ adopts: false }));
+  assert.equal(old.root.querySelector(".ma-adopt"), null);
+  assert.deepEqual(ops(old.fetch, "arena_status"), [], "a zone without adopt_arena isn't asked");
+});
+
+test("mount: an arena whose name players couldn't ask for is renamed first", async () => {
+  const fetch = adoptSite();
+  const { root } = await open(`#zone=${ZID}&arena=duel2v2`, fetch);
+  const part = root.querySelector(".ma-adopt");
+  assert.ok(part);
+  assert.match(part.textContent, /can't be given one with this name: Don't end with a digit/);
+  assert.match(part.textContent, /Rename its folder in the zone/);
+  assert.equal(part.querySelector("form"), null, "nothing to send");
+});
+
+test("mount: the zone's refusals of adopt_arena are plain sentences, and a bad name is never sent", async () => {
+  const words = {
+    forbidden: /Only the zone's staff who look after its arenas can give an arena an owner/,
+    unknown_player: /The zone knows no player called Nova/,
+    wrong_state: /pub has an owner now/,
+    name_refused: /pub can't have an owner: it is one of the zone's public or reserved arenas/,
+  };
+  for (const [code, re] of Object.entries(words)) {
+    const fetch = adoptSite({ refuse: code });
+    const { root } = await open(`#zone=${ZID}&arena=pub`, fetch);
+    const part = root.querySelector(".ma-adopt");
+    await part.querySelector(".ma-adopt-form").fire("submit");
+    await settle();
+    assert.match(part.querySelector(".formmsg").textContent, re, code);
+  }
+  const fetch = adoptSite();
+  const { root } = await open(`#zone=${ZID}&arena=pub`, fetch);
+  const part = root.querySelector(".ma-adopt");
+  part.querySelector("input").value = "  ";
+  await part.querySelector(".ma-adopt-form").fire("submit");
+  await settle();
+  assert.match(part.querySelector(".formmsg").textContent, /Give the player's name/);
+  assert.deepEqual(ops(fetch, "adopt_arena"), []);
+});
