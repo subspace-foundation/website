@@ -13,6 +13,7 @@ import { packBytes } from "./open.js";
 import { createLiveStage, detect, missingText, meterRows, healthText, OverrunWindow, EVENTS, SCENES } from "./stage.js";
 import { createWhenView } from "./when-page.js";
 import { isSound, readWave, describeWave, checkSounds, toneSound, wavePlayer, TONES } from "./sounds.js";
+import { DETAILS, fieldProblems, authorsFrom, detailsSet } from "./manifest.js";
 
 const enc = new TextEncoder();
 const playWave = wavePlayer();
@@ -32,7 +33,9 @@ const FILTERS = [["all", "All"], ["hud", "HUD"], ["world", "World"], ["under", "
 export function createEditorPage({ $, el, store, onBack, onSaved }) {
   const code = (text) => el("code", { textContent: text });
   let ed = null;
-  let session = null; // { report, files, packId, name, version, set }
+  let session = null; // { report, files, packId, name, version, meta, set, keptAs }
+  let detailsBad = false; // the Details panel has a problem: nothing is saved until it's fixed
+  let detailsSeq = 0;
   let options = [];
   let screen = SCREENS[0];
   let filter = "all";
@@ -61,10 +64,14 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     if (!design) throw new Error("This pack has no design to edit.");
     session = {
       report, packId, name: report.meta.name, version: report.meta.version,
+      meta: { ...report.meta, pack_id: packId },
       files: files.filter((f) => f.path !== DESIGN_PATH),
       set: { pack_id: packId, ...(report.meta.api_version < 2 ? { api_version: 2 } : {}) },
       changed: files !== report.files || packId !== report.meta.pack_id,
+      keptAs: packId, // the id this design is kept under here: a new pack id moves it
     };
+    detailsBad = false;
+    $("e-download").disabled = false;
     let d = report.kind === "design" && files === report.files ? report.design : null;
     if (!d) {
       const read = readDesign(new TextDecoder().decode(design.data));
@@ -78,8 +85,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     });
     bitmaps.clear();
     for (const img of imagesIn(session.files)) loadBitmap(img.path);
-    $("e-title").textContent = packId;
-    $("e-meta").textContent = `${session.version} · API ${Math.max(2, report.meta.api_version)}`;
+    showTitle();
+    renderDetails();
+    showDetails(false);
     $("e-saved").textContent = session.changed ? "" : "Opened";
     lastZip = report.size;
     overruns = new OverrunWindow();
@@ -116,6 +124,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   }
 
   async function save() {
+    if (detailsBad) { $("e-saved").textContent = "Not saved: fix the details first."; return; }
     try {
       const bytes = await bytesNow();
       lastZip = bytes.length;
@@ -126,6 +135,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         $("e-saved").textContent = "This browser isn't keeping packs: download what you make.";
       } else {
         await store.keep({ pack_id: session.packId, name: session.name, version: session.version, bytes, mine: true });
+        if (session.keptAs !== session.packId) await store.remove(session.keptAs).catch(() => {});
+        session.keptAs = session.packId;
         $("e-saved").textContent = "Saved in this browser";
         onSaved?.();
       }
@@ -136,6 +147,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   }
 
   async function download() {
+    if (detailsBad) { showDetails(true); throw new Error("fix the details first."); }
     clearTimeout(saveTimer);
     const bytes = await bytesNow();
     const name = `${session.packId}-${session.version}.zip`;
@@ -146,6 +158,75 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
     save();
+  }
+
+  // ---- details ----------------------------------------------------------------------------------
+  // The manifest's name, id, version, description, authors, licence and homepage, checked as they
+  // are typed with the spec's rules (manifest.js). Valid details are saved at once; a problem
+  // holds saving and Download until it's fixed.
+
+  function showTitle() {
+    $("e-title").textContent = session.packId;
+    $("e-meta").textContent = `${session.version} · API ${Math.max(2, session.report.meta.api_version)}`;
+  }
+
+  function showDetails(on) {
+    $("e-details").hidden = !on;
+    $("e-details-btn").setAttribute("aria-expanded", String(on));
+  }
+
+  function renderDetails() {
+    const m = session.meta;
+    $("e-dfields").replaceChildren(...DETAILS.map((f) => {
+      const value = f.key === "authors" ? (m.authors || []).join(", ") : m[f.key] || "";
+      const attrs = { id: `e-d-${f.key}`, class: `c2-in${f.mono ? " c2-mono" : ""}`, autocomplete: "off", value,
+        placeholder: f.placeholder || "", oninput: checkDetails };
+      if (f.max) attrs.maxLength = f.max;
+      if (f.mono) attrs.spellcheck = false;
+      const input = f.lines ? el("textarea", { ...attrs, rows: f.lines }) : el("input", attrs);
+      const help = f.hint ? el("p", { class: "c2-note", id: `e-dh-${f.key}`, textContent: f.hint }) : null;
+      if (help) input.setAttribute("aria-describedby", help.id);
+      return el("div", { class: `c2-dfield${f.lines ? " c2-dwide" : ""}` },
+        el("label", { htmlFor: attrs.id }, f.label, f.required ? el("span", { class: "c2-req", textContent: " required" }) : ""),
+        input, ...(help ? [help] : []), el("p", { class: "c2-msg err", id: `e-dm-${f.key}`, role: "status" }));
+    }));
+  }
+
+  function readDetails() {
+    const v = (key) => $(`e-d-${key}`).value.trim();
+    return { pack_id: v("pack_id"), version: v("version"), name: v("name"), description: v("description"),
+      authors: authorsFrom(v("authors")), license: v("license"), homepage: v("homepage") };
+  }
+
+  async function checkDetails() {
+    const seq = ++detailsSeq;
+    const next = readDetails();
+    const probs = fieldProblems(next);
+    if (!probs.some((p) => p.where === "pack_id") && next.pack_id !== session.keptAs && store.available) {
+      const other = await store.get(next.pack_id).catch(() => null);
+      if (seq !== detailsSeq) return;
+      if (other) probs.push({ where: "pack_id",
+        message: `Another pack in this browser is ${next.pack_id}: pick another id, or open that one from the start.` });
+    }
+    for (const f of DETAILS) $(`e-dm-${f.key}`).textContent = probs.find((p) => p.where === f.key)?.message ?? "";
+    detailsBad = probs.length > 0;
+    $("e-download").disabled = detailsBad;
+    if (detailsBad) {
+      clearTimeout(saveTimer);
+      $("e-saved").textContent = "Not saved: fix the details first.";
+      return;
+    }
+    const was = session.packId;
+    session.meta = { ...session.meta, ...next };
+    session.packId = next.pack_id;
+    session.name = next.name;
+    session.version = next.version;
+    const { api_version } = session.set;
+    session.set = { pack_id: next.pack_id, ...(api_version ? { api_version } : {}), ...detailsSet(session.report.meta, next) };
+    // The live client runs this design: it follows the new id when the next save reloads it.
+    if (livePack === was) livePack = session.packId;
+    showTitle();
+    scheduleSave();
   }
 
   // ---- drawing the page -------------------------------------------------------------------------
@@ -803,6 +884,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   $("e-redo").addEventListener("click", () => ed?.redo());
   $("e-back").addEventListener("click", () => { clearTimeout(saveTimer); if (ed && saveTimer) save(); onBack(); });
   $("e-download").addEventListener("click", () => download().catch((e) => { $("e-saved").textContent = `Not downloaded: ${e.message}`; }));
+  $("e-details-btn").addEventListener("click", () => showDetails($("e-details").hidden));
+  $("e-details-close").addEventListener("click", () => { showDetails(false); $("e-details-btn").focus(); });
+  $("e-details").addEventListener("submit", (ev) => ev.preventDefault());
   $("e-addimg").addEventListener("change", (ev) => { addImages([...ev.target.files]); ev.target.value = ""; });
   $("e-addsnd").addEventListener("change", (ev) => { addSounds([...ev.target.files]); ev.target.value = ""; });
   $("e-tone").replaceChildren(...Object.entries(TONES).map(([k, t]) => el("option", { value: k, textContent: t.label })));

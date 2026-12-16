@@ -17,7 +17,17 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
       <h2 id="h-make">Make something</h2>
       <p class="muted">Each recipe asks a few questions, shows the result running, and leaves you a normal
       design you can change.</p>
-      <p><button type="button" id="new-design" class="btn btn-secondary">Start a blank design</button></p>
+      <p><button type="button" id="new-design" class="btn btn-secondary" aria-expanded="false" aria-controls="nd-form">Start a blank design</button></p>
+      <form id="nd-form" class="c2-own c2-newdesign" hidden novalidate>
+        <label for="nd-name">Name</label>
+        <input id="nd-name" maxlength="64" autocomplete="off" placeholder="Kill Counter">
+        <label for="nd-id">Pack id</label>
+        <input id="nd-id" maxlength="64" autocomplete="off" spellcheck="false" placeholder="myzone.kill-counter">
+        <p class="c2-note">Made from the name; change it if you like. Lowercase letters, digits, ".", "_" and "-". Prefix it with your zone or name so it stays unique.</p>
+        <p id="nd-msg" class="c2-msg err" role="status"></p>
+        <p><button type="submit" id="nd-create" class="btn btn-primary btn-sm">Make the design</button>
+          <button type="button" id="nd-cancel" class="btn btn-secondary btn-sm">Cancel</button></p>
+      </form>
       <ul id="recipes" class="c2-rows"></ul>
       <p id="no-recipes" class="c2-note">Recipes arrive here as they're built. The HUD timer comes first.</p>
     </section>
@@ -81,6 +91,7 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
 <section id="editor" class="c2-editor" hidden aria-labelledby="e-title">
   <div class="c2-ebar">
     <h1 class="c2-etitle"><span id="e-title"></span> <span id="e-meta" class="muted"></span></h1>
+    <button type="button" id="e-details-btn" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="e-details">Details</button>
     <span class="c2-seg c2-tabs" role="tablist" aria-label="What to edit">
       <button type="button" role="tab" id="e-tab-design" class="btn btn-secondary btn-sm" data-tab="design" aria-selected="true" aria-controls="editor">Design</button>
       <button type="button" role="tab" id="e-tab-when" class="btn btn-secondary btn-sm" data-tab="when" aria-selected="false" aria-controls="editor">When</button>
@@ -92,6 +103,11 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
     <button type="button" id="e-back" class="btn btn-secondary btn-sm">Back to the start</button>
     <button type="button" id="e-download" class="btn btn-primary btn-sm">Download</button>
   </div>
+  <form id="e-details" class="c2-details" hidden aria-label="Details" novalidate>
+    <p class="c2-note">What the pack is called and who made it. These go into manifest.toml when you download.</p>
+    <div id="e-dfields" class="c2-dfields"></div>
+    <p><button type="button" id="e-details-close" class="btn btn-secondary btn-sm">Done</button></p>
+  </form>
   <div class="c2-designer">
     <div class="c2-ecol" id="e-left">
       <h2 class="c2-sub c2-first">Layers</h2>

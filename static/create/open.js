@@ -235,9 +235,38 @@ export function addDesignOnTop(files, runtimeText, design = BLANK_DESIGN) {
 }
 
 /**
- * manifest.toml with top-level keys set (values are written as TOML: strings quoted, numbers
- * as they are) and [files] written afresh from `hashes` ([[path, sha256], ...] in byte order).
- * Every other line of the author's manifest is kept as it was.
+ * How many lines the `key = value` at out[at] spans: strings (basic, literal and the multi-line
+ * kinds) and brackets are followed until the value closes, without going past `end`.
+ */
+function valueLines(out, at, end) {
+  let depth = 0;
+  let quote = null; // the string's opening quotes while inside one
+  for (let i = at; i < end; i++) {
+    const line = out[i];
+    let j = i === at ? line.indexOf("=") + 1 : 0;
+    for (; j < line.length; j++) {
+      const c = line[j];
+      if (quote) {
+        if (quote.length === 1 && c === "\\" && quote === '"') j++;
+        else if (quote.length === 3 && c === "\\" && quote === '"""') j++;
+        else if (line.startsWith(quote, j)) { j += quote.length - 1; quote = null; }
+      } else if (c === "#") break;
+      else if (c === '"' || c === "'") {
+        quote = line.startsWith(c.repeat(3), j) ? c.repeat(3) : c;
+        j += quote.length - 1;
+      } else if (c === "[" || c === "{") depth++;
+      else if (c === "]" || c === "}") depth--;
+    }
+    if (quote && quote.length === 1) quote = null; // a one-line string can't run on
+    if (!quote && depth <= 0) return i - at + 1;
+  }
+  return end - at;
+}
+
+/**
+ * manifest.toml with top-level keys set (values are written as TOML: strings quoted, arrays of
+ * strings on one line, numbers as they are; null removes the key) and [files] written afresh
+ * from `hashes` ([[path, sha256], ...] in byte order). Every other line of the author's manifest is kept as it was.
  */
 export function rewriteManifest(text, set, hashes) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
@@ -252,13 +281,21 @@ export function rewriteManifest(text, set, hashes) {
     if (header && firstHeader < 0) firstHeader = out.length;
     out.push(line);
   }
-  const top = firstHeader < 0 ? out.length : firstHeader;
-  const value = (v) => (typeof v === "string" ? tomlString(v) : String(v));
+  let top = firstHeader < 0 ? out.length : firstHeader;
+  const value = (v) => (typeof v === "string" ? tomlString(v) : Array.isArray(v) ? `[${v.map(value).join(", ")}]` : String(v));
   for (const [key, v] of Object.entries(set)) {
     const re = new RegExp(`^\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=`);
     const at = out.slice(0, top).findIndex((l) => re.test(l));
-    if (at >= 0) out[at] = `${key} = ${value(v)}`;
-    else out.splice(top, 0, `${key} = ${value(v)}`);
+    if (at >= 0) {
+      // The old value may run over several lines (an array, a """ string): replace all of them.
+      const n = valueLines(out, at, top);
+      if (v === null) out.splice(at, n);
+      else out.splice(at, n, `${key} = ${value(v)}`);
+      top -= v === null ? n : n - 1;
+    } else if (v !== null) {
+      out.splice(top, 0, `${key} = ${value(v)}`);
+      top++;
+    }
   }
   while (out.length && out[out.length - 1].trim() === "") out.pop();
   out.push("", "[files]", ...hashes.map(([p, h]) => `${tomlString(p)} = "${h}"`), "");

@@ -89,6 +89,19 @@
 .c2-etitle .muted { font-weight: 500; font-size: 14px; }
 .c2-grow { flex: 1; }
 .c2-saved { color: var(--muted); font-size: 13px; }
+.c2-details { background: var(--surface); border: 1px solid var(--line); border-top: 0; padding: 4px 14px 2px; }
+.c2-dfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(18em, 1fr)); gap: 4px 20px; }
+.c2-dfield { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; }
+.c2-dfield.c2-dwide { grid-column: 1 / -1; }
+.c2-dfield label { font-size: 13px; font-weight: 600; }
+.c2-dfield .c2-req { font-weight: 500; color: var(--faint); }
+.c2-dfield .c2-in { flex: none; width: 100%; }
+.c2-dfield textarea.c2-in { height: auto; resize: vertical; font: inherit; font-size: 14px; }
+.c2-dfield > .c2-note, .c2-dfield > .c2-msg { margin: 0; font-size: 12.5px; min-height: 0; }
+.c2-dfield > .c2-msg:empty { display: none; }
+.c2-newdesign { margin: 0 0 16px; }
+.c2-newdesign label { margin-top: 10px; }
+.c2-newdesign #nd-name { font-family: var(--text); }
 .c2-designer {
   display: grid; grid-template-columns: 250px minmax(0, 1fr) 330px;
   background: var(--surface); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 var(--r-l) var(--r-l);

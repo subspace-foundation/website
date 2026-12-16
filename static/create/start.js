@@ -4,7 +4,7 @@
 
 import { openPack, ownPackId, addDesignOnTop, packBytes, BLANK_DESIGN } from "./open.js";
 import { packStore, idbBackend, savedWhen } from "./store.js";
-import { fieldProblems } from "./manifest.js";
+import { fieldProblems, idFromName, freeId } from "./manifest.js";
 import { buildPack } from "./core.js";
 import { designerFiles } from "./design.js";
 import { createEditorPage } from "./editor-page.js";
@@ -57,13 +57,42 @@ async function openEditor(args) {
   }
 }
 
-/** A new pack with an empty design, under a pack id not kept here yet. */
-async function newDesign() {
-  const taken = new Set((await store.list().catch(() => [])).map((r) => r.pack_id));
-  let packId = "myzone.my-design";
-  for (let n = 2; taken.has(packId); n++) packId = `myzone.my-design-${n}`;
-  const meta = { pack_id: packId, version: "0.1.0", name: "My design", description: "Made in the Foundation pack creator.",
-    authors: [], api_version: 2 };
+// A blank design asks for its name first; the pack id is made from it (and kept free of the ids
+// already in this browser) until the user changes the id themselves.
+let ndTaken = new Set();
+let ndIdTyped = false;
+
+async function askNewDesign() {
+  ndTaken = new Set((await store.list().catch(() => [])).map((r) => r.pack_id));
+  ndIdTyped = false;
+  $("nd-name").value = "";
+  $("nd-id").value = "";
+  $("nd-msg").textContent = "";
+  $("nd-form").hidden = false;
+  $("new-design").setAttribute("aria-expanded", "true");
+  $("nd-name").focus();
+}
+
+function closeNewDesign() {
+  $("nd-form").hidden = true;
+  $("new-design").setAttribute("aria-expanded", "false");
+}
+
+/** The name and id the form holds, with the first problem in words (or null). */
+function newDesignFields() {
+  const name = $("nd-name").value.trim();
+  const packId = $("nd-id").value.trim();
+  const meta = { pack_id: packId, version: "0.1.0", name, description: "Made in the Foundation pack creator.", authors: [] };
+  let problem = fieldProblems(meta).find((p) => p.where === "name" || p.where === "pack_id")?.message ?? null;
+  if (!problem && ndTaken.has(packId)) problem = `Another pack in this browser is ${packId}: pick another id, or open that one.`;
+  if (!name) problem = "Give the design a name.";
+  return { meta, problem };
+}
+
+/** A new pack with an empty design, under the name and pack id the form asked for. */
+async function newDesign(fields) {
+  const meta = { ...fields, api_version: 2 };
+  const packId = meta.pack_id;
   const built = await buildPack({ meta, files: designerFiles(BLANK_DESIGN, await runtime()) });
   if (!built.ok) throw new Error(built.problems[0].message);
   const report = await openPack(built.zip);
@@ -263,9 +292,21 @@ $("r-ontop").addEventListener("click", async () => {
 });
 
 $("r-edit").addEventListener("click", () => openEditor({ report: current.report, files: current.files, packId: $("r-id").value.trim() }));
-$("new-design").addEventListener("click", (ev) => {
-  ev.target.disabled = true;
-  newDesign().catch((e) => say(`A blank design couldn't be made: ${e.message}`, true)).finally(() => { ev.target.disabled = false; });
+$("new-design").addEventListener("click", () => ($("nd-form").hidden ? askNewDesign() : closeNewDesign()));
+$("nd-name").addEventListener("input", () => {
+  if (!ndIdTyped) $("nd-id").value = $("nd-name").value.trim() ? freeId(idFromName($("nd-name").value), ndTaken) : "";
+  $("nd-msg").textContent = "";
+});
+$("nd-id").addEventListener("input", () => { ndIdTyped = $("nd-id").value.trim() !== ""; $("nd-msg").textContent = ""; });
+$("nd-cancel").addEventListener("click", () => { closeNewDesign(); $("new-design").focus(); });
+$("nd-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const { meta, problem } = newDesignFields();
+  $("nd-msg").textContent = problem ?? "";
+  if (problem) return;
+  $("nd-create").disabled = true;
+  newDesign(meta).then(closeNewDesign).catch((e) => { $("nd-msg").textContent = `The design couldn't be made: ${e.message}`; })
+    .finally(() => { $("nd-create").disabled = false; });
 });
 
 show("start");
