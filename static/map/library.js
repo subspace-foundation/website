@@ -42,16 +42,24 @@ export const editorHref = (zone, arena) => `/create/map/?${new URLSearchParams({
 export const pickValue = (a) => (a ? `${a.zoneId}\n${a.arena}` : "");
 export const pickedOf = (value, arenas) => (value ? arenas.find((a) => pickValue(a) === value) || null : null);
 
-/** The line under the title for the arena being edited, or "". */
-export function editingWords(a, opened = "") {
+/** The line under the title for the arena being edited, or "". `opened`: the arena's map the editor
+    holds unchanged; `draft`: the map differs from the arena's (the Draft tag, as on the zone's editor). */
+export function editingWords(a, opened = "", draft = false) {
   if (!a) return "";
-  return `Editing the map for ${a.arena} in ${a.zone}.${opened ? ` Its current map, ${opened}, is open.` : ""}`;
+  const head = `Editing the map for ${a.arena} in ${a.zone}.`;
+  if (draft) return `${head} Draft: ${a.arena} keeps its map until you Put this one on.`;
+  return `${head}${opened ? ` Its current map, ${opened}, is open.` : ""}`;
 }
 
-/** The Put on button's words and whether it can be pressed: { text, disabled, why }. */
-export function putOnState(a, takes) {
+/** The arena's own page on My arenas, at its Map tab (my-arenas.js arenaHash): the editor's way back. */
+export const arenaPageHref = (a) => `/my-arenas/#${new URLSearchParams({ zone: a.zoneId, arena: a.arena, tab: "map" })}`;
+
+/** The Put on button's words and whether it can be pressed: { text, disabled, why }. As Publish on the
+    zone's editor, it is off while the map is the arena's own (`draft` false: nothing to put on). */
+export function putOnState(a, takes, draft = true) {
   if (takes === false) return { text: a ? `Put on ${a.arena}` : "Put on an arena", disabled: true, why: NO_FILES };
   if (!a) return { text: "Put on an arena", disabled: true, why: "Pick one of your arenas above to put the map on it." };
+  if (!draft) return { text: `Put on ${a.arena}`, disabled: true, why: `${a.arena} has this map already: change it first.` };
   return { text: `Put on ${a.arena}`, disabled: false, why: `Sends the map to ${a.arena} in ${a.zone}.` };
 }
 

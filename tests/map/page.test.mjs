@@ -1,0 +1,200 @@
+// The map editor's page, opened from an arena (website#384): the arena's map opens at once, a change
+// makes it a draft, and Put on sends it, keeps a copy in Your maps and sets the spawn labels, as
+// Publish does on the Foundation zone's own map editor.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { openEditor, ROOT } from "./page-dom.mjs";
+import { Lvl } from "../../static/map/lvl.js";
+import * as Labels from "../../static/map/labels.js";
+import { Dlg } from "../../static/map/dialogs.js";
+
+const FOUNDRY_BMP = readFileSync(join(ROOT, "static/tiles/themes/foundry.bmp"));
+const ZONE = "zlocal1";
+
+/** An arena map: a few walls, and with `spawns` a spawn label for team 0 kept as an eLVL region. */
+function arenaMap(spawns = false) {
+  const grid = new Uint8Array(Lvl.N * Lvl.N);
+  for (let x = 500; x < 520; x++) grid[500 * Lvl.N + x] = 1;
+  const labels = spawns ? [{ ...Labels.create("spawn", 510, 510, []), team: 0, r: 5 }] : [];
+  const prefix = spawns ? Labels.prefixWith(null, labels, new Uint8Array(FOUNDRY_BMP)) : null;
+  return Lvl.serialize(grid, prefix);
+}
+
+/** The site and one linked zone, answering as site-service and zone-link do. `opts`: { map, pending,
+    slowArenas }. `calls` logs [what, detail] in the order asked. */
+function site(opts = {}) {
+  const calls = [];
+  let release = () => {};
+  const arenasHeld = opts.slowArenas ? new Promise((r) => { release = r; }) : Promise.resolve();
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  const uploads = [];
+  const fetch = async (url, init = {}) => {
+    const u = String(url), method = (init.method || "GET").toUpperCase();
+    if (u === "/create/map/tiles.bm2") return new Response(FOUNDRY_BMP);
+    if (u.startsWith("/static/tiles/themes/")) {
+      try { return new Response(readFileSync(join(ROOT, u))); } catch { return new Response("", { status: 404 }); }
+    }
+    if (u === "/api/me/uploads" && method === "GET") return json({ uploads: [], limits: {} });
+    if (u.startsWith("/api/me/uploads?kind=map") && method === "POST") {
+      const bytes = new Uint8Array(init.body.buffer ? init.body.buffer.slice(init.body.byteOffset, init.body.byteOffset + init.body.byteLength) : init.body);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      uploads.push(bytes);
+      calls.push(["upload", bytes.length]);
+      return json({ name: "u.lvl", kind: "map", url: `https://site.test/u/${uploads.length}`, size: bytes.length, sha256 });
+    }
+    if (u === "/api/me") return json({ names: [{ name: "Pilot" }] });
+    if (u === "/api/me/zones") return json({ zones: [{ zone_id: ZONE, online: true, bindings: [{}] }] });
+    if (u === "/api/me/armory" && method === "GET") return json({ items: [] });
+    if (u.startsWith("/api/me/armory/files?") && method === "POST") {
+      calls.push(["keep", new URLSearchParams(u.split("?")[1]).get("name")]);
+      return json({ id: "m1", kind: "map", name: "kept" });
+    }
+    if (u === `/api/me/zones/${ZONE}/ops`) {
+      const { op, args } = JSON.parse(init.body);
+      calls.push([op, args]);
+      if (op === "zone_info") return json({ ok: { name: "Local Test Zone" } });
+      if (op === "list_my_arenas") { await arenasHeld; return json({ ok: { arenas: [{ name: "duel-pit", state: "active" }, { name: "ctf", state: "active" }] } }); }
+      if (op === "get_map") return json({ ok: { map: { name: "duel-pit.lvl", data: Buffer.from(opts.map || arenaMap()).toString("base64") } } });
+      if (op === "set_arena_map") return json({ ok: { map: { name: args.file, size: args.size }, pending: !!opts.pending } });
+      if (op === "arena_content") return json({ ok: { settings: ["X", "Y", "Radius"].map((k) => ({ section: "Spawn", key: `Team0-${k}` })) } });
+      if (op === "set_arena_settings") return json({ ok: {} });
+      return json({ error: { code: "unknown_op", message: "" } }, 400);
+    }
+    return new Response("", { status: 404 });
+  };
+  return { fetch, calls, release, ops: () => calls.map(([w]) => w) };
+}
+
+/** Records every confirm the page asks, and answers yes. */
+function confirms() {
+  const asked = [];
+  Dlg.confirm = async (text) => { asked.push(text); return true; };
+  return asked;
+}
+
+/** Draws one wall tile on the map with the pencil, as a click on the canvas would. */
+async function drawTile(ed) {
+  const view = ed.$("view");
+  const at = { offsetX: 120, offsetY: 90, clientX: 120, clientY: 90, button: 0, pointerId: 1 };
+  await view.fire("pointerdown", at); await view.fire("pointerup", at);
+  await ed.settle(4);
+}
+
+const words = (ed) => ed.$("editingtext").textContent;
+
+test("an arena's map is asked for at once, before the arena list answers, and opens unchanged", async () => {
+  const s = site({ slowArenas: true });
+  const asked = confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  assert.ok(s.ops().includes("get_map"), "get_map was asked for while list_my_arenas is still waiting");
+  s.release();
+  await ed.settle();
+  assert.equal(ed.$("editing").hidden, false);
+  assert.equal(words(ed), "Editing the map for duel-pit in Local Test Zone. Its current map, duel-pit.lvl, is open.");
+  assert.equal(ed.$("drafttag").hidden, true, "no Draft tag: the map is the arena's own");
+  assert.equal(ed.$("publish").disabled, true, "nothing to put on yet");
+  assert.equal(ed.$("publish").title, "duel-pit has this map already: change it first.");
+  assert.equal(ed.$("backarena").href, `/my-arenas/#zone=${ZONE}&arena=duel-pit&tab=map`);
+  assert.equal(ed.$("backarena").textContent, "Back to duel-pit");
+  assert.equal(ed.$("libtoggle").getAttribute("aria-expanded"), "false", "Your maps folds away once the map is open");
+  assert.ok(ed.$("libpanel").classList.contains("folded"));
+  assert.deepEqual(asked, [], "opening the arena's map asks nothing");
+  assert.equal(ed.$("mapname").value, "duel-pit.lvl");
+  assert.equal(ed.win.fire("beforeunload").defaultPrevented, false, "nothing to lose yet");
+});
+
+test("a change makes a draft; Put on sends it, keeps a copy, sets the spawns, and the draft is gone", async () => {
+  const s = site({ map: arenaMap(true) });
+  const asked = confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  assert.equal(ed.$("drafttag").hidden, false, "the Draft tag shows");
+  assert.equal(words(ed), "Editing the map for duel-pit in Local Test Zone. Draft: duel-pit keeps its map until you Put this one on.");
+  assert.equal(ed.$("publish").disabled, false);
+  assert.equal(ed.$("publish").textContent, "Put on duel-pit");
+  assert.equal(ed.win.fire("beforeunload").defaultPrevented, true, "leaving asks first");
+
+  const before = s.calls.length;
+  ed.$("publish").click();
+  await ed.settle();
+  const after = s.ops().slice(before);
+  assert.deepEqual(after, ["upload", "set_arena_map", "keep", "arena_content", "set_arena_settings"]);
+  assert.equal(s.calls.find(([w]) => w === "keep")[1], "duel-pit", "kept under the Name field");
+  const set = s.calls.find(([w]) => w === "set_arena_settings")[1];
+  assert.deepEqual(set.changes.map((c) => `${c.section}:${c.key}=${c.value}`), ["Spawn:Team0-X=510", "Spawn:Team0-Y=510", "Spawn:Team0-Radius=5"]);
+  assert.equal(ed.$("msg").textContent, "duel-pit now uses duel-pit.lvl. A copy is in Your maps. Set 3 spawn settings in duel-pit.");
+  assert.equal(ed.$("drafttag").hidden, true, "no longer a draft");
+  assert.equal(ed.$("publish").disabled, true);
+  assert.equal(words(ed), "Editing the map for duel-pit in Local Test Zone. Its current map, duel-pit.lvl, is open.");
+  assert.equal(ed.$("spawnsend").hidden, true, "no separate spawns box: they went with the map");
+  assert.equal(ed.win.fire("beforeunload").defaultPrevented, false);
+  assert.deepEqual(asked, [], "Put on asks nothing: the zone keeps players on the old map until the arena empties");
+});
+
+test("a map that is pending keeps its spawns for later: they are offered, not set", async () => {
+  const s = site({ map: arenaMap(true), pending: true });
+  confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  ed.$("publish").click();
+  await ed.settle();
+  assert.ok(!s.ops().includes("set_arena_settings"), "the old map's players keep its spawns");
+  assert.match(ed.$("msg").textContent, /is pending until duel-pit is empty, then it goes in\. A copy is in Your maps\. Its spawn settings wait for the new map: set them below once it's in\.$/);
+  assert.equal(ed.$("spawnsend").hidden, false);
+  assert.match(ed.$("spawnsend").textContent, /Set the spawn labels in duel-pit once the new map is in/);
+});
+
+test("Save to my maps leaves nothing unsaved, but the draft still asks before leaving", async () => {
+  const s = site();
+  const asked = confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  assert.equal(ed.$("libsave").disabled, false);
+  ed.$("libsave").click();
+  await ed.settle();
+  assert.equal(ed.$("libsave").disabled, true, "Your maps has it");
+  assert.match(ed.$("msg").textContent, /^Saved duel-pit in Your maps\. duel-pit keeps its map until you Put it on\.$/);
+  assert.equal(ed.win.fire("beforeunload").defaultPrevented, true, "still a draft for duel-pit");
+  ed.$("newmap").click();
+  await ed.settle();
+  assert.deepEqual(asked, ["Replace the map you're editing? Undo brings its tiles back."], "replacing a draft asks");
+});
+
+test("picking another arena makes the open map a draft there; the arena's own again is not", async () => {
+  const s = site();
+  confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  const pick = ed.$("arenapick");
+  const ctf = pick.options.find((o) => o.textContent.startsWith("ctf"));
+  pick.value = ctf.value;
+  await pick.fire("change");
+  assert.equal(ed.$("publish").textContent, "Put on ctf");
+  assert.equal(ed.$("publish").disabled, false, "duel-pit's map isn't ctf's");
+  assert.equal(ed.$("drafttag").hidden, false);
+  assert.equal(ed.$("backarena").href, `/my-arenas/#zone=${ZONE}&arena=ctf&tab=map`);
+});
+
+test("with no arena, a map kept in Your maps has nothing left to lose", async () => {
+  const s = site();
+  const asked = confirms();
+  const ed = await openEditor(s.fetch, "");
+  await ed.settle();
+  await drawTile(ed);
+  assert.equal(ed.$("editing").hidden, true);
+  assert.equal(ed.win.fire("beforeunload").defaultPrevented, true, "an unsaved change asks");
+  ed.$("libsave").click();
+  await ed.settle();
+  assert.match(ed.$("msg").textContent, /^Saved map in Your maps\.$/);
+  assert.equal(ed.win.fire("beforeunload").defaultPrevented, false, "Your maps has it: as on the zone's editor, nothing unsaved");
+  ed.$("newmap").click();
+  await ed.settle();
+  assert.deepEqual(asked, [], "so New replaces it without asking");
+});
