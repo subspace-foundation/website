@@ -71,6 +71,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       keptAs: packId, // the id this design is kept under here: a new pack id moves it
     };
     detailsBad = false;
+    detailsSeq++; // a check still waiting on the store belongs to the pack before
     $("e-download").disabled = false;
     let d = report.kind === "design" && files === report.files ? report.design : null;
     if (!d) {
@@ -200,11 +201,12 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   async function checkDetails() {
     const seq = ++detailsSeq;
+    const at = session;
     const next = readDetails();
     const probs = fieldProblems(next);
     if (!probs.some((p) => p.where === "pack_id") && next.pack_id !== session.keptAs && store.available) {
       const other = await store.get(next.pack_id).catch(() => null);
-      if (seq !== detailsSeq) return;
+      if (seq !== detailsSeq || at !== session) return;
       if (other) probs.push({ where: "pack_id",
         message: `Another pack in this browser is ${next.pack_id}: pick another id, or open that one from the start.` });
     }
