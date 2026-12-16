@@ -30,6 +30,9 @@ function site(opts = {}) {
   let release = () => {}, releaseMap = () => {};
   const arenasHeld = opts.slowArenas ? new Promise((r) => { release = r; }) : Promise.resolve();
   const mapHeld = opts.slowMap ? new Promise((r) => { releaseMap = r; }) : Promise.resolve();
+  let releasePut = () => {};
+  const putHeld = opts.slowPut ? new Promise((r) => { releasePut = r; }) : Promise.resolve();
+  let kept = 0;
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
   const uploads = [];
   const fetch = async (url, init = {}) => {
@@ -51,7 +54,8 @@ function site(opts = {}) {
     if (u === "/api/me/armory" && method === "GET") return json({ items: [] });
     if (u.startsWith("/api/me/armory/files?") && method === "POST") {
       calls.push(["keep", new URLSearchParams(u.split("?")[1]).get("name")]);
-      return json({ id: "m1", kind: "map", name: "kept" });
+      kept++;
+      return json({ id: `m${kept}`, kind: "map", name: "kept" });
     }
     if (u === `/api/me/zones/${ZONE}/ops`) {
       const { op, args } = JSON.parse(init.body);
@@ -61,6 +65,7 @@ function site(opts = {}) {
       if (op === "get_map") await mapHeld;
       if (op === "get_map") return json({ ok: { map: { name: "duel-pit.lvl", data: Buffer.from(opts.map || arenaMap()).toString("base64") } } });
       if (op === "set_arena_map" && opts.refuse) return json({ error: { code: "zone_error", message: "The zone refused the map." } }, 409);
+      if (op === "set_arena_map") await putHeld;
       if (op === "set_arena_map") return json({ ok: { map: { name: args.file, size: args.size }, pending: !!opts.pending } });
       if (op === "arena_content") return json({ ok: { settings: ["X", "Y", "Radius"].map((k) => ({ section: "Spawn", key: `Team0-${k}` })) } });
       if (op === "set_arena_settings") return json({ ok: {} });
@@ -68,7 +73,7 @@ function site(opts = {}) {
     }
     return new Response("", { status: 404 });
   };
-  return { fetch, calls, release, releaseMap: () => releaseMap(), ops: () => calls.map(([w]) => w) };
+  return { fetch, calls, release, releaseMap: () => releaseMap(), releasePut: () => releasePut(), ops: () => calls.map(([w]) => w) };
 }
 
 /** Records every confirm the page asks, and answers yes. */
@@ -236,4 +241,69 @@ test("with no arena, a map kept in Your maps has nothing left to lose", async ()
   ed.$("newmap").click();
   await ed.settle();
   assert.deepEqual(asked, [], "so New replaces it without asking");
+});
+
+test("Put on of a version Your maps holds says so, and keeps no second copy", async () => {
+  const s = site();
+  confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  ed.$("libsave").click();
+  await ed.settle();
+  ed.$("publish").click();
+  await ed.settle();
+  assert.equal(s.ops().filter((w) => w === "keep").length, 1, "only Save's copy");
+  assert.equal(ed.$("msg").textContent, "duel-pit now uses duel-pit.lvl. It's in Your maps already.");
+});
+
+test("a Save made while Put on sends stays: the older copy doesn't replace it", async () => {
+  const s = site({ slowPut: true });
+  confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  ed.$("publish").click();
+  await ed.settle(4);
+  assert.ok(s.ops().includes("set_arena_map") && !s.ops().includes("keep"), "the zone is still taking it");
+  const view = ed.$("view"), at = { offsetX: 160, offsetY: 90, clientX: 160, clientY: 90, button: 0, pointerId: 1 };
+  await view.fire("pointerdown", at); await view.fire("pointerup", at);
+  ed.$("mapname").value = "newer.lvl";
+  ed.$("libsave").click();
+  await ed.settle();
+  s.releasePut();
+  await ed.settle();
+  assert.deepEqual(s.calls.filter(([w]) => w === "keep").map(([, n]) => n), ["newer"], "one copy, Save's");
+  assert.equal(ed.$("msg").textContent, "duel-pit now uses duel-pit.lvl. Your maps has a newer version already.");
+  assert.equal(ed.$("libsave").disabled, true, "nothing unsaved: the newer version is kept");
+  assert.equal(ed.$("drafttag").hidden, false, "the newer edit isn't on duel-pit");
+});
+
+test("Put on keeps its copy under the name it was sent with, though the Name changes meanwhile", async () => {
+  const s = site({ slowPut: true });
+  confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  ed.$("publish").click();
+  await ed.settle(4);
+  ed.$("mapname").value = "renamed.lvl";
+  s.releasePut();
+  await ed.settle();
+  assert.deepEqual(s.calls.filter(([w]) => w === "keep").map(([, n]) => n), ["duel-pit"]);
+});
+
+test("declining to replace your own work with the arena's map keeps it, and its arena state", async () => {
+  const s = site({ slowMap: true });
+  const asked = [];
+  Dlg.confirm = async (text) => { asked.push(text); return false; };
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  s.releaseMap();
+  await ed.settle();
+  assert.deepEqual(asked, ["Replace the map you're editing? Undo brings its tiles back."]);
+  assert.equal(ed.$("mapname").value, "map.lvl", "duel-pit's map wasn't opened");
+  assert.equal(ed.$("drafttag").hidden, false, "your own map is a draft for duel-pit, as before");
+  assert.equal(ed.$("publish").disabled, false);
 });

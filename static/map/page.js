@@ -873,12 +873,15 @@ function noteLib() {
 }
 /** Keeps `bytes` in Your maps under the Name field, in place of the map being edited there:
     { ok, why }. */
-async function keepInLib(bytes, seq = changeSeq) {
+async function keepInLib(bytes, seq = changeSeq, { name = Lib.itemName($("mapname").value), replaces = libId } = {}) {
   if (!pilot) pilot = await Lib.pilotName(window.fetch.bind(window));
   if (!pilot) return { ok: false, why: "sign in to keep maps there." };
-  const res = await Lib.saveMap(client, bytes, Lib.itemName($("mapname").value), pilot, libId);
+  const res = await Lib.saveMap(client, bytes, name, pilot, replaces);
   if (!res.ok) { loadLib(); return { ok: false, why: Lib.libraryWords(res.r) }; }
-  libId = res.item.id; libSeq = seq; noteLib();
+  // the copy becomes the map being edited only if that is still the one it replaces (no other map
+  // was opened, or saved newer, meanwhile)
+  if (libId === replaces && !(libSeq > seq)) { libId = res.item.id; libSeq = seq; noteLib(); }
+  else { loadLib(); return { ok: true, why: "" }; }
   // a reload opens the copy just kept, not the one it replaced
   const q = new URLSearchParams(location.search);
   if (q.has("armory")) { q.set("armory", libId); window.history.replaceState(null, "", `${location.pathname}?${q}`); }
@@ -987,11 +990,12 @@ async function loadArenas(mineP, mapP, openMap = true) {
   let map;
   try { map = Lvl.parse(bytes || new Uint8Array(0)); } catch (err) { say(`${m.name} could not be read: ${err.message}`, false); return; }
   // what is open now isn't a draft for the arena yet: replacing it asks only for unsaved changes
+  const before = { arenaSeq, arenaAt };
   arenaSeq = changeSeq; arenaAt = Lib.pickValue(a);
   if (await replaceMap(map.grid, map.prefix, map.tileset, `Opened ${a.arena}'s map, ${m.name}: ${map.count.toLocaleString()} tiles.`)) {
     setName(m.name); markSaved(); libId = ""; libSeq = -1; arenaSeq = changeSeq; arenaMap = m.name;
     noteLib(); notePick(); loadLib(); setLibOpen(false);
-  } else { arenaSeq = -1; arenaAt = ""; notePick(); }
+  } else { ({ arenaSeq, arenaAt } = before); notePick(); } // kept what was open: its arena state stands
 }
 
 $("publish").addEventListener("click", async () => {
@@ -1004,7 +1008,9 @@ $("publish").addEventListener("click", async () => {
   if (!bytes.length) { say("The map is empty; draw something first.", false); return; }
   if (bytes.length > SITE_MAX.map) { say(`The map is ${bytes.length.toLocaleString()} bytes; the site takes maps up to ${SITE_MAX.map.toLocaleString()}.`, false); return; }
   // what is sent: these bytes, and the spawn labels they carry, as they are now
+  // and the Your maps item the copy replaces, under the name it has now
   const seq = changeSeq, spawns = Labels.spawnSettings(labels);
+  const keep = { name: Lib.itemName($("mapname").value), replaces: libId };
   let sent = false;
   putting = true; notePick();
   try {
@@ -1027,8 +1033,9 @@ $("publish").addEventListener("click", async () => {
     // arena's spawn settings
     const more = [];
     // a newer version saved meanwhile stays: an older one never replaces it
-    if (takes === true && !(libId && libSeq >= seq)) {
-      const kept = await keepInLib(bytes, seq);
+    if (takes === true && libId && libSeq >= seq) more.push(libSeq > seq ? "Your maps has a newer version already." : "It's in Your maps already.");
+    else if (takes === true) {
+      const kept = await keepInLib(bytes, seq, keep);
       more.push(kept.ok ? "A copy is in Your maps." : `It couldn't be kept in Your maps: ${kept.why}`);
     }
     more.push(...await spawnsWith(a, res.pending, spawns));
