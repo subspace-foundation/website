@@ -5,7 +5,8 @@
 
 import { api } from "../account.js";
 
-const ops = (fetchImpl, zoneId, op, args) =>
+/** One zone op through the site: POST /api/me/zones/<id>/ops, answered as account.js's api() does. */
+export const zoneOp = (fetchImpl, zoneId, op, args) =>
   api(`/api/me/zones/${encodeURIComponent(zoneId)}/ops`, { method: "POST", body: args ? { op, args } : { op } }, fetchImpl);
 
 /** The player's open arenas in every zone that can answer: [{ zoneId, zone, arena }], or
@@ -15,7 +16,7 @@ export async function myArenas(fetchImpl) {
   if (!r.ok || !r.data || !Array.isArray(r.data.zones)) return { error: r.error || { code: "unknown", message: "" } };
   const zones = r.data.zones.filter((z) => z && typeof z.zone_id === "string" && z.online && Array.isArray(z.bindings) && z.bindings.length);
   const per = await Promise.all(zones.map(async (z) => {
-    const [info, my] = await Promise.all([ops(fetchImpl, z.zone_id, "zone_info"), ops(fetchImpl, z.zone_id, "list_my_arenas")]);
+    const [info, my] = await Promise.all([zoneOp(fetchImpl, z.zone_id, "zone_info"), zoneOp(fetchImpl, z.zone_id, "list_my_arenas")]);
     const name = info.ok && info.data && info.data.ok && typeof info.data.ok.name === "string" ? info.data.ok.name.trim().slice(0, 64) : "";
     const list = my.ok && my.data && my.data.ok && Array.isArray(my.data.ok.arenas) ? my.data.ok.arenas : [];
     return list.filter((a) => a && typeof a.name === "string" && a.state === "active")
@@ -43,12 +44,12 @@ export function splitAllowed(settings, allowed) {
 /** Sets the spawn settings in one arena: { set, skipped, error }. `error` is the zone's answer when
     reading or changing the arena failed. */
 export async function sendSpawns(fetchImpl, zoneId, arena, settings) {
-  const content = await ops(fetchImpl, zoneId, "arena_content", { name: arena });
+  const content = await zoneOp(fetchImpl, zoneId, "arena_content", { name: arena });
   if (!content.ok) return { set: 0, skipped: [], error: content };
   const allowed = content.data && content.data.ok && Array.isArray(content.data.ok.settings) ? content.data.ok.settings : [];
   const { changes, skipped } = splitAllowed(settings, allowed);
   if (!changes.length) return { set: 0, skipped, error: null };
-  const r = await ops(fetchImpl, zoneId, "set_arena_settings", { name: arena, changes });
+  const r = await zoneOp(fetchImpl, zoneId, "set_arena_settings", { name: arena, changes });
   return r.ok ? { set: changes.length, skipped, error: null } : { set: 0, skipped, error: r };
 }
 

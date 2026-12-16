@@ -112,6 +112,21 @@ class MapPage(unittest.TestCase):
         self.assertIn('import { armory, armoryMessage } from "../armory-api.js"', js, "?armory= reads through armory-api.js")
         self.assertIn('id="publish"', (root / "templates" / "map.html").read_text("utf-8"))
 
+    def test_toolbar_has_arena_name_save_and_put_on(self):
+        # website#324: the Arena picker, the Name field, Save to my maps and Put on, and Your maps.
+        root = Path(build.ROOT)
+        html = (root / "templates" / "map.html").read_text("utf-8")
+        bar = html[html.index('class="mapbar"'):html.index('id="filesnote"')]
+        self.assertRegex(bar, r'<select id="arenapick">\s*<option value="">None: just a map</option>')
+        self.assertRegex(bar, r'<input type="text" id="mapname"[^>]*value="map.lvl"')
+        self.assertRegex(bar, r'<button type="button" id="libsave" disabled[^>]*>Save to my maps</button>')
+        self.assertRegex(bar, r'<button[^>]*id="publish" disabled[^>]*>Put on an arena</button>')
+        self.assertNotIn("Publish to my arena", html)
+        side = html[html.index('class="mapside"'):]
+        self.assertLess(side.index('id="libmaps"'), side.index("Random map"), "Your maps is at the top of the side panel")
+        self.assertIn('id="libfile" accept=".lvl"', side)
+        self.assertIn("Download keeps a copy here too.", side)
+
     def test_no_third_party_tileset_in_the_repo(self):
         root = Path(build.ROOT)
         for f in (root / "static").rglob("*"):

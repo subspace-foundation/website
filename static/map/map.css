@@ -11,6 +11,22 @@
 .mapbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .mapbar .spacer { flex: 1; }
 .mapname { font: 500 14px/1 var(--mono); color: var(--ink); margin-right: 8px; }
+.mapfield { font-size: 13px; color: var(--muted); }
+.create-page .mapbar select { height: 34px; font-size: 13px; padding-left: 10px; min-width: 190px; }
+.create-page .mapbar input.mapname { height: 34px; width: 140px; font: 500 13px/1 var(--mono); padding: 0 10px; margin-right: 4px; }
+.create-page .mapbar #libsave.lit { border-color: var(--signal); }
+.map-editing { color: var(--signal); font-size: 15px; margin: 4px 0 0; }
+.mapnote { margin: 0; padding: 8px 12px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.libpanel { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.libcount { color: var(--faint); font-weight: 400; }
+.libmaps { list-style: none; margin: 6px 0; padding: 0; display: grid; max-height: 320px; overflow: auto; }
+.libmap { display: grid; gap: 2px; padding: 6px 0; border-top: 1px solid var(--line); min-width: 0; }
+.libmap.on .libname { color: var(--signal); }
+.libmap.dim { font-size: 13px; color: var(--muted); }
+.libname { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.libmeta { font-size: 12px; color: var(--muted); }
+.libacts { display: flex; gap: 12px; font-size: 13px; }
+.create-page .mapside .libacts button.link { height: auto; padding: 0; border: 0; background: none; font-size: 13px; }
 .create-page .mapbar button:not(.button), .create-page .mapbar .button-like, .create-page .mapopts button { height: 34px; padding: 0 12px; font-size: 13px; }
 .create-page .mapbar .button { height: 38px; padding: 0 18px; font-size: 14px; }
 .mapbody { flex: 1; display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); min-height: 0; }

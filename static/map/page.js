@@ -1,8 +1,9 @@
 // The map editor (/create/map/): make or change a SubSpace map (.lvl) in the browser and download it.
-// A map opens from a file you pick or drop, and Download saves it back. Publish to my arena
-// uploads it to the site (uploads.js) for an arena you own; My zones then puts it in the arena.
-// Lifted from the Foundation zone's map editor (its drawing, palette and generator), without the
-// zone parts (Your maps, arena restarts). Text goes in with textContent only.
+// A map opens from a file you pick or drop, and Download saves it back. Lifted from the Foundation
+// zone's map editor (its drawing, palette, generator and Your maps), without the arena restarts.
+// Your maps, the Arena picker and Put on (library.js, website#324): maps kept in your Armory, and the
+// map sent to an arena you own (/create/map/?zone=<id>&arena=<name> opens that arena's map). Text
+// goes in with textContent only.
 // Game labels (labels.js) mark spawns, bases, flag spots and areas with rules, kept in the map as eLVL
 // regions; on Publish, spawn labels can also be set in an arena you own (arena-send.js).
 // /create/map/?armory=<id> opens a map kept in your Armory (website#145), read on the site's own origin.
@@ -18,7 +19,8 @@ import { upload, uploadWords, SITE_MAX } from "../uploads.js";
 import { Elvl } from "./elvl.js";
 import * as Labels from "./labels.js";
 import { Mapgen } from "./mapgen/index.js";
-import { myArenas, sendSpawns, sendWords } from "./arena-send.js";
+import { myArenas, sendSpawns, sendWords, zoneOp } from "./arena-send.js";
+import * as Lib from "./library.js";
 import { messageFor } from "../account.js";
 import { armory, armoryMessage } from "../armory-api.js";
 import { Autotile } from "./autotile.js";
@@ -40,7 +42,6 @@ let labels = [], labelSel = -1, armed = null, labelsEditing = false, labelDrag =
 // the cells the editor (or the generator, for a map it made) hollowed: the only ones a fill puts back
 let hollowed = new Set(), pendingHollow = new Set();
 const readLabels = (p) => { try { return Labels.fromRegions(Elvl.regions(p)); } catch { return []; } };
-let name = "map";
 let tool = "pencil", cur = 1;
 const cam = { x: 512 * TS, y: 512 * TS, z: 0.5 };
 // undo and redo (history.js); a retile or recolour step carries its own status text for both
@@ -75,8 +76,12 @@ const say = (text, ok) => { const m = $("msg"); m.textContent = text || ""; m.cl
 // Changes since the map was opened or downloaded: leaving or replacing the map asks first.
 let changeSeq = 0, savedSeq = 0;
 const hasChanges = () => changeSeq !== savedSeq;
-const changed = () => { changeSeq++; };
+const changed = () => { changeSeq++; noteLib(); };
 const markSaved = () => { savedSeq = changeSeq; };
+// Your maps (library.js): the Armory map being edited (opened from it or saved to it), and the change
+// count when it last matched what Your maps holds: Save to my maps is on only while they differ.
+let libId = "", libSeq = -1, takes = null, pilot = "", arenas = [], picked = null;
+const client = armory(window.fetch.bind(window));
 const ask = (text, opts) => (hasChanges() ? Dlg.confirm(text, opts) : Promise.resolve(true));
 
 function noteTileset() {
@@ -137,7 +142,9 @@ function noteBlankSlots() {
   note.hidden = tiles === 0; $("fillblank").hidden = tiles === 0;
   if (tiles) note.textContent = `${tiles.toLocaleString()} wall tiles (${kinds.size} kinds) sit in slots this map's own tileset fills with one flat colour, so they show as solid blocks here and in game. Maps like this usually come with a .lvz file that draws over them.`;
 }
-function showName() { $("mapname").textContent = name + ".lvl"; }
+/** The Name field: what the map is called in Your maps, and its file name (names.js mapName). */
+function setName(text) { $("mapname").value = `${Lib.itemName(text)}.lvl`; }
+const fileBase = () => mapName($("mapname").value);
 
 async function loadDefaultTileset() {
   try {
@@ -252,12 +259,12 @@ async function openFile(f) {
   let m;
   try { m = Lvl.parse(new Uint8Array(await f.arrayBuffer())); } catch (err) { say(`${f.name} could not be read: ${err.message}`, false); return; }
   if (await replaceMap(m.grid, m.prefix, m.tileset, `Opened ${f.name}: ${m.count.toLocaleString()} tiles.`)) {
-    name = mapName(f.name); showName(); markSaved();
+    setName(f.name); markSaved(); libId = ""; libSeq = -1; noteLib(); loadLib();
   }
 }
 $("openfile").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; openFile(f); });
 $("newmap").addEventListener("click", async () => {
-  if (await replaceMap(new Uint8Array(N * N), null, null, "Started an empty map.")) { name = "map"; showName(); markSaved(); }
+  if (await replaceMap(new Uint8Array(N * N), null, null, "Started an empty map.")) { setName("map"); markSaved(); libId = ""; libSeq = -1; noteLib(); loadLib(); }
 });
 
 // ---- random maps: by game mode (mapgen/), or shapes (lvlgen.js) -----------------------------------
@@ -826,17 +833,147 @@ $("download").addEventListener("click", async () => {
   if (p === undefined) return;
   const bytes = Lvl.serialize(grid, p);
   if (!bytes.length) { say("The map is empty; draw something first.", false); return; }
+  const file = `${fileBase()}.lvl`;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
-  a.download = `${name}.lvl`; a.click();
+  a.download = file; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   markSaved();
-  say(`Downloaded ${name}.lvl (${bytes.length.toLocaleString()} bytes). Put it in your zone's arena folder and name it in the arena's [General] Map setting.`, true);
+  const head = `Downloaded ${file} (${bytes.length.toLocaleString()} bytes). Put it in your zone's arena folder and name it in the arena's [General] Map setting.`;
+  say(head, true);
+  // As on the zone's editor, a download keeps a copy in Your maps (the map being edited, once), where
+  // the site takes files for this account (not signed out or offline).
+  if (takes !== true) return;
+  if (libId && libSeq === changeSeq) { say(`${head} It's in Your maps already.`, true); return; }
+  const kept = await keepInLib(bytes);
+  say(kept.ok ? `${head} A copy is in Your maps.` : `${head} It couldn't be kept in Your maps: ${kept.why}`, kept.ok);
 });
 
-// ---- publish ---------------------------------------------------------------------------------------
+// ---- Your maps (library.js) ----------------------------------------------------------------------
+/** Save to my maps: on only with changes Your maps doesn't have, and where the site takes files. */
+function noteLib() {
+  const b = $("libsave");
+  if (!b) return;
+  const st = Lib.saveState(changeSeq, libSeq, takes);
+  b.disabled = st.disabled; b.classList.toggle("lit", st.lit); b.title = st.title;
+}
+/** Keeps `bytes` in Your maps under the Name field, in place of the map being edited there:
+    { ok, why }. */
+async function keepInLib(bytes) {
+  if (!pilot) pilot = await Lib.pilotName(window.fetch.bind(window));
+  if (!pilot) return { ok: false, why: "sign in to keep maps there." };
+  const seq = changeSeq;
+  const res = await Lib.saveMap(client, bytes, Lib.itemName($("mapname").value), pilot, libId);
+  if (!res.ok) { loadLib(); return { ok: false, why: Lib.libraryWords(res.r) }; }
+  libId = res.item.id; libSeq = seq; noteLib();
+  // a reload opens the copy just kept, not the one it replaced
+  const q = new URLSearchParams(location.search);
+  if (q.has("armory")) { q.set("armory", libId); window.history.replaceState(null, "", `${location.pathname}?${q}`); }
+  loadLib();
+  return { ok: true, why: res.removed ? "" : "the copy it replaces couldn't be removed; remove it from the list." };
+}
+$("libsave").addEventListener("click", async () => {
+  const p = savedPrefix();
+  if (p === undefined) return;
+  const bytes = Lvl.serialize(grid, p);
+  if (!bytes.length) { say("The map is empty; draw something first.", false); return; }
+  const b = $("libsave");
+  b.disabled = true;
+  say("Saving to Your maps…", true);
+  const kept = await keepInLib(bytes);
+  noteLib();
+  const nm = Lib.itemName($("mapname").value);
+  say(kept.ok ? `Saved ${nm} in Your maps.${kept.why ? ` But ${kept.why}` : ""}${picked ? ` ${picked.arena} keeps its map until you Put it on.` : ""}` : `${nm} wasn't saved: ${kept.why}`, kept.ok);
+});
+async function loadLib() {
+  const list = $("libmaps");
+  const on = {
+    open: (m) => openArmory(m.id),
+    rename: async (m) => {
+      const typed = await Dlg.prompt(`A new name for ${m.name}:`, { title: "Rename map", value: m.name, ok: "Rename" });
+      if (typed === null || !typed.trim() || typed.trim() === m.name) return;
+      const next = Lib.itemName(typed);
+      const r = await client.rename(m.id, next);
+      say(r.ok ? `Renamed it ${next}.` : Lib.libraryWords(r), r.ok);
+      if (r.ok && m.id === libId) setName(next);
+      loadLib();
+    },
+    remove: async (m) => {
+      if (!await Dlg.confirm(`Remove ${m.name} from your maps? Arenas using it keep their copy.`, { title: "Remove map", ok: "Remove", danger: true })) return;
+      const r = await client.remove(m.id);
+      say(r.ok ? `Removed ${m.name} from your maps.` : Lib.libraryWords(r), r.ok);
+      if (r.ok && m.id === libId) { libId = ""; libSeq = -1; noteLib(); }
+      loadLib();
+    },
+  };
+  if (takes === false) { Lib.renderMaps(document, list, [], { on, state: "off" }); $("libcount").textContent = ""; return; }
+  const r = await client.listAll();
+  const state = r.ok ? "ok" : r.error && r.error.code === "not_signed_in" ? "out" : "error";
+  const maps = Lib.mapsOf(r);
+  Lib.renderMaps(document, list, maps, { current: libId, on, state });
+  $("libcount").textContent = r.ok ? String(maps.length) : "";
+}
+$("libfile").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  if (!/\.lvl$/i.test(f.name)) { say("Choose a .lvl map file.", false); return; }
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  try { Lvl.parse(bytes); } catch (err) { say(`${f.name} could not be read: ${err.message}`, false); return; }
+  if (!pilot) pilot = await Lib.pilotName(window.fetch.bind(window));
+  if (!pilot) { say("Sign in to keep maps in Your maps.", false); return; }
+  const res = await Lib.saveMap(client, bytes, Lib.itemName(f.name), pilot);
+  if (!res.ok) { say(`${f.name} wasn't added: ${Lib.libraryWords(res.r)}`, false); return; }
+  loadLib();
+  await openArmory(res.item.id);
+});
+
+// ---- the arena picker and Put on (library.js) -----------------------------------------------------
+function notePick(opened = "") {
+  const ed = $("editing");
+  ed.textContent = Lib.editingWords(picked, opened);
+  ed.hidden = !picked;
+  const st = Lib.putOnState(picked, takes);
+  const b = $("publish");
+  b.textContent = st.text; b.disabled = st.disabled; b.title = st.why;
+}
+$("arenapick").addEventListener("change", () => { picked = Lib.pickedOf($("arenapick").value, arenas); notePick(); });
+/** Fills the Arena picker with the arenas you own; ?zone=&arena= picks one and, with `openMap`, opens
+    its map. */
+async function loadArenas(openMap = true) {
+  const mine = await myArenas(window.fetch.bind(window));
+  arenas = mine.arenas || [];
+  const pick = $("arenapick");
+  pick.replaceChildren(new Option("None: just a map", ""), ...arenas.map((a) => new Option(`${a.arena} · ${a.zone}`, Lib.pickValue(a))));
+  const want = Lib.arenaOf(location.search);
+  if (!want) { notePick(); return; }
+  picked = arenas.find((a) => a.zoneId === want.zone && a.arena.toLowerCase() === want.arena.toLowerCase()) || null;
+  pick.value = Lib.pickValue(picked);
+  notePick();
+  if (!picked) {
+    say(mine.error ? `${want.arena}'s map can't be opened: ${messageFor({ ok: false, error: mine.error })}`
+      : `${want.arena} isn't one of your open arenas in that zone, so its map can't be opened here.`, false);
+    return;
+  }
+  if (!openMap) return;
+  say(`Opening ${picked.arena}'s map…`, true);
+  const r = await zoneOp(window.fetch.bind(window), picked.zoneId, "get_map", { arena: picked.arena });
+  const m = r.ok && r.data && r.data.ok ? r.data.ok.map : null;
+  if (!r.ok) { const { zoneMessage } = await import("../zones.js"); say(`${picked.arena}'s map can't be opened: ${zoneMessage(r)}`, false); return; }
+  if (!m) { say(`${picked.arena} has no map file of its own: draw one, then Put on ${picked.arena}.`, true); return; }
+  const bytes = Lib.fromBase64(m.data);
+  let map;
+  try { map = Lvl.parse(bytes || new Uint8Array(0)); } catch (err) { say(`${m.name} could not be read: ${err.message}`, false); return; }
+  if (await replaceMap(map.grid, map.prefix, map.tileset, `Opened ${picked.arena}'s map, ${m.name}: ${map.count.toLocaleString()} tiles.`)) {
+    setName(m.name); markSaved(); libId = ""; libSeq = -1; noteLib(); loadLib();
+    notePick(m.name);
+  }
+}
+
 $("publish").addEventListener("click", async () => {
-  if (!(await creditOk("Publish"))) return;
+  const a = picked;
+  if (!a) return;
+  if (!(await creditOk("Put on"))) return;
   const p = savedPrefix();
   if (p === undefined) return;
   const bytes = Lvl.serialize(grid, p);
@@ -844,19 +981,25 @@ $("publish").addEventListener("click", async () => {
   if (bytes.length > SITE_MAX.map) { say(`The map is ${bytes.length.toLocaleString()} bytes; the site takes maps up to ${SITE_MAX.map.toLocaleString()}.`, false); return; }
   const b = $("publish");
   b.disabled = true;
-  say("Uploading…", true);
-  const r = await upload(window.fetch.bind(window), "map", bytes);
-  b.disabled = false;
-  if (!r.ok) { say(uploadWords(r), false); return; }
+  say(`Sending the map to ${a.arena}… The zone fetches and checks it, which can take a little while.`, true);
+  const fetchImpl = window.fetch.bind(window);
+  const [zo, zs] = await Promise.all([import("../zone-owner.js"), import("../zones.js")]);
+  const res = await Lib.putOnArena({
+    upload: (kind, bytesOut) => upload(fetchImpl, kind, bytesOut),
+    sha256Hex: zo.sha256Hex, sameUpload: zo.sameUpload,
+    ops: (zoneId, op, args) => zoneOp(fetchImpl, zoneId, op, args),
+  }, a, zo.zoneFileName(`${fileBase()}.lvl`, ".lvl"), bytes);
+  notePick();
+  say(Lib.putWords(a, res, (x) => (x.stage === "upload" ? uploadWords(x.r) : zs.zoneMessage(x.r))), res.ok);
+  if (!res.ok) return;
   markSaved();
-  say("Published. In My arenas, open your arena's Map and spawns tab and pick this map. The site keeps it for 30 days.", true);
-  offerSpawns();
+  offerSpawns(a);
 });
 
 // ---- spawn labels to an arena (arena-send.js) ------------------------------------------------------
-/** After Publish: the spawn labels' settings, to set in one of your arenas (only those the zone lets
-    owners change there; the rest are listed as skipped). */
-async function offerSpawns() {
+/** After Put on: the spawn labels' settings, to set in one of your arenas, `preferred` first (only
+    those the zone lets owners change there; the rest are listed as skipped). */
+async function offerSpawns(preferred = null) {
   const box = $("spawnsend");
   const settings = Labels.spawnSettings(labels);
   const n = Object.keys(settings).length;
@@ -872,6 +1015,8 @@ async function offerSpawns() {
   const pick = document.createElement("select");
   pick.setAttribute("aria-label", "Arena to set the spawns in");
   mine.arenas.forEach((a, i) => pick.append(new Option(`${a.arena} · ${a.zone}`, String(i))));
+  const at = preferred ? mine.arenas.findIndex((a) => a.zoneId === preferred.zoneId && a.arena === preferred.arena) : -1;
+  if (at >= 0) pick.value = String(at);
   const go = document.createElement("button");
   go.type = "button"; go.textContent = `Set ${n} spawn setting${n === 1 ? "" : "s"}`;
   const out = line(`Sets ${Object.keys(settings).join(", ")} where the zone lets owners.`);
@@ -908,18 +1053,17 @@ async function openArmory(id) {
   const label = typeof item.name === "string" && item.name ? item.name : "map";
   let m;
   try { m = Lvl.parse(bytes); } catch (err) { say(`${label} could not be read: ${err.message}`, false); return; }
-  if (await replaceMap(m.grid, m.prefix, m.tileset, `Opened ${label} from your Armory: ${m.count.toLocaleString()} tiles.`)) {
-    name = mapName(`${label}.lvl`); showName(); markSaved();
+  if (await replaceMap(m.grid, m.prefix, m.tileset, `Opened ${label} from Your maps: ${m.count.toLocaleString()} tiles.`)) {
+    setName(label); markSaved(); libId = id; libSeq = changeSeq; noteLib(); loadLib();
   }
 }
 
 window.addEventListener("beforeunload", (e) => { if (hasChanges()) { e.preventDefault(); e.returnValue = ""; } });
 window.addEventListener("resize", resize);
-showName();
 resize();
 $("objstill").addEventListener("change", (e) => { objStill = e.target.checked; draw(); });
 loadSheets().then(({ sheets }) => { objSheets = sheets; drawSpecials(); drawPalette(); draw(); }).catch(() => { objSheets = null; });
-loadDefaultTileset().then(() => {
+const tilesReady = loadDefaultTileset().then(() => {
   let handoff = "";
   try { handoff = new URLSearchParams(location.search).get("tileset") || ""; } catch { handoff = ""; }
   if (handoff === "handoff") takeHandoff();
@@ -929,3 +1073,13 @@ loadDefaultTileset().then(() => {
   const fromArmory = armoryOf(location.search);
   if (fromArmory) openArmory(fromArmory);
 });
+// Whether the site takes files, then Your maps and the arenas you own (an arena named in the address
+// opens its map, after an Armory map if both are named).
+const filesKnown = Lib.takesFiles(window.fetch.bind(window)).then((t) => {
+  takes = t;
+  $("filesnote").hidden = t !== false;
+  $("filesnote").textContent = t === false ? Lib.NO_FILES : "";
+  $("libadd").hidden = t === false;
+  noteLib(); notePick(); loadLib();
+});
+Promise.all([filesKnown, tilesReady]).then(() => loadArenas(!armoryOf(location.search)));

@@ -273,7 +273,7 @@ export async function showOwnerEditors(name, box, ctx) {
   }
 
   // The parts after the controls: each its own module, given the same kit.
-  const kit = { el, say, name, st, limits, part, picker, button, status, sendFile, askZone, fileArgs, fetchImpl, left };
+  const kit = { el, say, name, zid, st, limits, part, picker, button, status, sendFile, askZone, fileArgs, fetchImpl, left };
   if (kinds.has("map") && want("map")) await showMapPart(box, kit);
   if (left()) return;
   if (kinds.has("files") && want("files")) showFilesPart(box, kit);
