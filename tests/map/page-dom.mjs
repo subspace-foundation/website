@@ -134,7 +134,6 @@ function templateElements() {
     new El("div").append(e); // a stand-in for the element it sits in (closest(), parentElement)
     els.set(id, e);
   }
-  // the editing line's own text, so a test can read what it says
   return els;
 }
 

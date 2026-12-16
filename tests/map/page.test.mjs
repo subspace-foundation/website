@@ -27,8 +27,9 @@ function arenaMap(spawns = false) {
     slowArenas }. `calls` logs [what, detail] in the order asked. */
 function site(opts = {}) {
   const calls = [];
-  let release = () => {};
+  let release = () => {}, releaseMap = () => {};
   const arenasHeld = opts.slowArenas ? new Promise((r) => { release = r; }) : Promise.resolve();
+  const mapHeld = opts.slowMap ? new Promise((r) => { releaseMap = r; }) : Promise.resolve();
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
   const uploads = [];
   const fetch = async (url, init = {}) => {
@@ -57,7 +58,9 @@ function site(opts = {}) {
       calls.push([op, args]);
       if (op === "zone_info") return json({ ok: { name: "Local Test Zone" } });
       if (op === "list_my_arenas") { await arenasHeld; return json({ ok: { arenas: [{ name: "duel-pit", state: "active" }, { name: "ctf", state: "active" }] } }); }
+      if (op === "get_map") await mapHeld;
       if (op === "get_map") return json({ ok: { map: { name: "duel-pit.lvl", data: Buffer.from(opts.map || arenaMap()).toString("base64") } } });
+      if (op === "set_arena_map" && opts.refuse) return json({ error: { code: "zone_error", message: "The zone refused the map." } }, 409);
       if (op === "set_arena_map") return json({ ok: { map: { name: args.file, size: args.size }, pending: !!opts.pending } });
       if (op === "arena_content") return json({ ok: { settings: ["X", "Y", "Radius"].map((k) => ({ section: "Spawn", key: `Team0-${k}` })) } });
       if (op === "set_arena_settings") return json({ ok: {} });
@@ -65,7 +68,7 @@ function site(opts = {}) {
     }
     return new Response("", { status: 404 });
   };
-  return { fetch, calls, release, ops: () => calls.map(([w]) => w) };
+  return { fetch, calls, release, releaseMap: () => releaseMap(), ops: () => calls.map(([w]) => w) };
 }
 
 /** Records every confirm the page asks, and answers yes. */
@@ -167,7 +170,7 @@ test("Save to my maps leaves nothing unsaved, but the draft still asks before le
   assert.deepEqual(asked, ["Replace the map you're editing? Undo brings its tiles back."], "replacing a draft asks");
 });
 
-test("picking another arena makes the open map a draft there; the arena's own again is not", async () => {
+test("picking another arena makes the open map a draft there; picking its own arena again does not", async () => {
   const s = site();
   confirms();
   const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
@@ -180,6 +183,42 @@ test("picking another arena makes the open map a draft there; the arena's own ag
   assert.equal(ed.$("publish").disabled, false, "duel-pit's map isn't ctf's");
   assert.equal(ed.$("drafttag").hidden, false);
   assert.equal(ed.$("backarena").href, `/my-arenas/#zone=${ZONE}&arena=ctf&tab=map`);
+  pick.value = pick.options.find((o) => o.textContent.startsWith("duel-pit")).value;
+  await pick.fire("change");
+  assert.equal(ed.$("drafttag").hidden, true, "back on duel-pit, whose map it is");
+  assert.equal(ed.$("publish").disabled, true);
+});
+
+test("picking another arena while the arena's map loads keeps that choice; the map isn't opened over it", async () => {
+  const s = site({ slowArenas: true, slowMap: true });
+  confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  s.release();
+  await ed.settle();
+  const pick = ed.$("arenapick");
+  pick.value = "";
+  await pick.fire("change");
+  s.releaseMap();
+  await ed.settle();
+  assert.equal(ed.$("msg").textContent, "duel-pit's map wasn't opened: you picked no arena meanwhile.");
+  assert.equal(ed.$("editing").hidden, true);
+  assert.equal(ed.$("mapname").value, "map.lvl");
+});
+
+test("a refused Put on says so, keeps the draft and turns the button back on", async () => {
+  const s = site({ refuse: true });
+  confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  const going = ed.$("publish").click();
+  for (let i = 0; i < 3; i++) await Promise.resolve(); // past the credit check, before any answer
+  assert.equal(ed.$("publish").disabled, true, "off while sending");
+  await going; await ed.settle();
+  assert.match(ed.$("msg").textContent, /^duel-pit kept its map: /);
+  assert.ok(!s.ops().includes("keep") && !s.ops().includes("set_arena_settings"));
+  assert.equal(ed.$("drafttag").hidden, false);
+  assert.equal(ed.$("publish").disabled, false);
 });
 
 test("with no arena, a map kept in Your maps has nothing left to lose", async () => {
