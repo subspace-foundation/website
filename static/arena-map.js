@@ -4,12 +4,13 @@
 
 import { listUploads, SITE_MAX } from "./uploads.js";
 import { bytesWords, zoneFileName } from "./zone-owner.js";
+import { editorHref } from "./map/library.js";
 
-/** Appends the Map part for arena `kit.name` to `box`. `kit`: { el, say, name, st, limits, part, picker, button, status, sendFile, askZone, fileArgs,
+/** Appends the Map part for arena `kit.name` to `box`. `kit`: { el, say, name, zid, st, limits, part, picker, button, status, sendFile, askZone, fileArgs,
     fetchImpl, left }, as showOwnerEditors makes it; `st.content` is the arena's arena_content, which
     a change here brings up to date. */
 export async function showMapPart(box, kit) {
-  const { el, say, name, st, limits, part, picker, button, status, sendFile, askZone, fileArgs, fetchImpl, left } = kit;
+  const { el, say, name, zid, st, limits, part, picker, button, status, sendFile, askZone, fileArgs, fetchImpl, left } = kit;
   const sec = part("Map");
   const now = el("p", "ow-now");
   const showMap = () => {
@@ -19,7 +20,12 @@ export async function showMapPart(box, kit) {
   };
   showMap();
   const max = Math.min(limits.map, SITE_MAX.map);
-  const pick = picker("A map file (.lvl)", ".lvl", `Up to ${bytesWords(max)}. Make one in the map editor, and Publish to my arena puts it in the list below.`);
+  // The map editor, opened on this arena's map: Put on sends the changed map back here (website#324).
+  const edit = el("p", "ow-edit");
+  const link = el("a", "link", `Edit ${name}'s map in the map editor`);
+  link.href = editorHref(zid, name);
+  edit.append(link);
+  const pick = picker("A map file (.lvl)", ".lvl", `Up to ${bytesWords(max)}. Or open the map editor above, which puts a map on ${name} itself.`);
   const go = button("Use this map", "btn btn-primary btn-sm");
   const msg = status();
   const acts = el("div", "acts");
@@ -44,7 +50,7 @@ export async function showMapPart(box, kit) {
     mapDone(await sendFile(f, "map", max, "set_arena_map", fileArgs(file), msg));
     go.disabled = false;
   });
-  sec.append(now, pick.wrap, acts, msg, published);
+  sec.append(now, ...(zid ? [edit] : []), pick.wrap, acts, msg, published);
   box.append(sec);
   // Maps published from the map editor: uploaded already, waiting to be put in an arena.
   const ups = await listUploads(fetchImpl);

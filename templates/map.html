@@ -4,16 +4,20 @@
 <section class="page-head map-head">
   <p class="crumbs"><a class="link" href="/create/">Create</a> <span aria-hidden="true">/</span> Map editor</p>
   <h1 class="h1">Map editor</h1>
+  <p class="map-editing" id="editing" hidden></p>
   <p class="lede">Draw a SubSpace map, or open a <code>.lvl</code> and change it, then download it. It all
-  happens in your browser, and nothing is uploaded unless you choose Publish to my arena, which sends the
-  map to this site for an arena you own. Walls auto tile as you draw them, in the Foundation's own Foundry
-  tiles or a tileset of your own.</p>
+  happens in your browser, and nothing is uploaded unless you choose Save to my maps, which keeps it in
+  your Armory, or Put on, which sends it to an arena you own. Walls auto tile as you draw them, in the
+  Foundation's own Foundry tiles or a tileset of your own.</p>
 </section>
 </div>
 
 <div class="mapedit" id="stage">
   <div class="mapbar" role="toolbar" aria-label="Map">
-    <span class="mapname" id="mapname">map.lvl</span>
+    <label class="mapfield" for="arenapick"><span>Arena</span></label>
+    <select id="arenapick"><option value="">None: just a map</option></select>
+    <label class="mapfield" for="mapname"><span>Name</span></label>
+    <input type="text" id="mapname" class="input mapname" value="map.lvl" maxlength="52" spellcheck="false" autocomplete="off">
     <label class="button-like">Open .lvl<input type="file" id="openfile" accept=".lvl" class="sr-only"></label>
     <button type="button" id="newmap">New</button>
     <button type="button" id="undo" title="Undo (Cmd/Ctrl-Z)">Undo</button>
@@ -21,12 +25,20 @@
     <button type="button" id="zoomOut" aria-label="Zoom out">−</button>
     <button type="button" id="zoomIn" aria-label="Zoom in">+</button>
     <span class="spacer"></span>
+    <button type="button" id="libsave" disabled title="No unsaved changes">Save to my maps</button>
     <button type="button" class="button" id="download">Download .lvl</button>
-    <button type="button" class="button" id="publish">Publish to my arena</button>
+    <button type="button" class="button" id="publish" disabled title="Pick one of your arenas above to put the map on it.">Put on an arena</button>
   </div>
+  <p class="mapnote" id="filesnote" role="note" hidden></p>
 
   <div class="mapbody">
     <aside class="mapside">
+      <section class="libpanel" aria-labelledby="libtitle">
+        <h2 class="kicker" id="libtitle">Your maps <span class="libcount" id="libcount"></span></h2>
+        <ul class="libmaps" id="libmaps"><li class="libmap dim">Reading your maps…</li></ul>
+        <div class="row" id="libadd"><label class="button-like">Add a .lvl<input type="file" id="libfile" accept=".lvl" class="sr-only"></label>
+          <span class="hint">Download keeps a copy here too.</span></div>
+      </section>
       <h2 class="kicker">Random map</h2>
       <div class="row"><button type="button" id="randomize">Randomize</button>
         <select id="genlayout" aria-label="Kind of random map"></select></div>

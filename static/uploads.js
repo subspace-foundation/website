@@ -4,7 +4,7 @@
    from a host apart from the site's own.
 
    Only the owner of an arena on a linked zone may upload. The Owned arenas tab (zone-owner.js)
-   and the map editor's "Publish to my arena" use this module; nothing else calls these endpoints. */
+   and the map editor's Put on use this module; nothing else calls these endpoints. */
 
 /** The site's largest upload of each kind, in bytes (site-service uploads.rs). The zone's own
     limits may be smaller; both are checked before anything is sent. */
