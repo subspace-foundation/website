@@ -15,13 +15,14 @@ export const RULE_ORDER_HELP = "Every rule whose moment and test match runs, top
  * `ed()` is the open editor; `sounds()` the pack's sound paths; `fire(steps)` plays events on the
  * live stage and `canFire()` says whether it's running.
  */
-export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
+export function createWhenView({ $, el, ed, sounds, addSounds = async () => [], fire, canFire }) {
   let lastText = null; // the text field a catalogue token goes into
   let msg = "";
   let typing = false; // a change from a field being typed in: keep that field, redraw the rest later
   const typed = (fn) => (v) => { typing = true; try { fn(v); } finally { typing = false; } };
 
   const btn = (text, onclick, extra = {}) => el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: text, onclick, ...extra });
+  const ADD_SOUND = "\u0000add"; // the picker's "Add a sound…": no pack path can be this
   const opt = (choices, value) => {
     const s = el("select", { class: "c2-in" }, ...choices.map(([v, t]) => el("option", { value: String(v), textContent: t })));
     s.value = String(value ?? "");
@@ -282,9 +283,23 @@ export function createWhenView({ $, el, ed, sounds, fire, canFire }) {
         textIn(a.spec?.color, set("spec.color"), { class: "c2-in c2-mono c2-short", "aria-label": "Colour", placeholder: "#ffffff" }));
     } else if (act === "sound") {
       const list = sounds();
-      const s = opt([["", list.length ? "pick a sound" : "the pack has no sounds yet"], ...list.map((p) => [p, p.replace(/^sounds\//, "")])], a.asset);
+      const s = opt([["", list.length ? "pick a sound" : "the pack has no sounds yet"], ...list.map((p) => [p, p.replace(/^sounds\//, "")]),
+        [ADD_SOUND, "Add a sound…"]], a.asset);
       s.setAttribute("aria-label", "Sound");
-      s.addEventListener("change", () => set("asset")(s.value));
+      s.addEventListener("change", () => {
+        if (s.value !== ADD_SOUND) { set("asset")(s.value); return; }
+        s.value = a.asset ?? "";
+        // A WAV or WA2 from the user's files: checked and added to the pack, then picked here.
+        const pick = el("input", { type: "file", accept: ".wav,.wa2,audio/wav,audio/x-wav", hidden: true });
+        pick.addEventListener("change", async () => {
+          const added = await addSounds([...pick.files]);
+          pick.remove();
+          if (added.length) e.setAction(i, j, "asset", added[0]);
+        });
+        pick.addEventListener("cancel", () => pick.remove());
+        document.body.append(pick);
+        pick.click();
+      });
       const place = opt([["", "not placed"], ...PLACES.map((p) => [p.id, `at ${p.label}`])], a.place ?? "");
       place.setAttribute("aria-label", "Where it plays");
       place.addEventListener("change", () => set("place")(place.value));

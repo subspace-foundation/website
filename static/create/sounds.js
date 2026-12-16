@@ -170,21 +170,33 @@ export function soundPath(name) {
 /** Whether a pack path is a sound the client plays. */
 export const isSound = (path) => /^sounds\/.+\.(wav|wa2)$/.test(path);
 
-// ---------------------------------------------------------------- DOM
-
-export function initSounds(creator) {
-  const $ = (id) => document.getElementById(id);
-  let ctx = null, playing = null;
-
-  const sel = $("tone-kind");
-  for (const [key, t] of Object.entries(TONES)) {
-    const o = document.createElement("option");
-    o.value = key;
-    o.textContent = t.label;
-    sel.append(o);
+/**
+ * Sound files to add, checked as the client checks them: `files` are { name, data }. Returns the
+ * sounds to put in the pack ({ path, data }, a same-named one replacing the old) and the message
+ * to show, with `ok` false when any file was refused.
+ */
+export function checkSounds(files) {
+  const bad = [], added = [];
+  for (const f of files) {
+    const w = readWave(f.data);
+    if (!w.ok) { bad.push(`${f.name}: ${w.message}`); continue; }
+    added.push({ path: soundPath(f.name), data: f.data });
   }
+  const parts = [];
+  if (added.length) parts.push(`Added ${added.map((a) => a.path).join(", ")}.`);
+  if (bad.length) parts.push(`Not added: ${bad.join(" ")}`);
+  return { added, message: parts.join(" "), ok: !bad.length };
+}
 
-  function play(data) {
+/** A tone from TONES as a pack sound: `name` is what the user typed (or the tone's own name). */
+export function toneSound(kind, name = "") {
+  return { path: soundPath(name.trim() || kind), data: wavBytes(TONES[kind].make()) };
+}
+
+/** Plays WAV bytes in the browser, stopping the one before; returns the player to reuse. */
+export function wavePlayer() {
+  let ctx = null, playing = null;
+  return (data) => {
     const w = readWave(data);
     if (!w.ok) return;
     ctx ||= new AudioContext();
@@ -196,6 +208,21 @@ export function initSounds(creator) {
     src.connect(ctx.destination);
     src.start();
     playing = src;
+  };
+}
+
+// ---------------------------------------------------------------- DOM
+
+export function initSounds(creator) {
+  const $ = (id) => document.getElementById(id);
+  const play = wavePlayer();
+
+  const sel = $("tone-kind");
+  for (const [key, t] of Object.entries(TONES)) {
+    const o = document.createElement("option");
+    o.value = key;
+    o.textContent = t.label;
+    sel.append(o);
   }
 
   function render() {
@@ -231,27 +258,17 @@ export function initSounds(creator) {
   }
 
   async function addFiles(files) {
-    const bad = [], added = [];
-    for (const file of files) {
-      const data = new Uint8Array(await file.arrayBuffer());
-      const w = readWave(data);
-      if (!w.ok) { bad.push(`${file.name}: ${w.message}`); continue; }
-      const path = soundPath(file.name);
-      creator.putFile(path, data);
-      added.push(path);
-    }
-    const parts = [];
-    if (added.length) parts.push(`Added ${added.join(", ")}.`);
-    if (bad.length) parts.push(`Not added: ${bad.join(" ")}`);
-    creator.say(parts.join(" "), !bad.length);
+    const r = checkSounds(await Promise.all(files.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }))));
+    for (const a of r.added) creator.putFile(a.path, a.data);
+    creator.say(r.message, r.ok);
   }
 
   $("sound-add").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
   $("tone-play").addEventListener("click", () => play(wavBytes(TONES[sel.value].make())));
   $("tone-add").addEventListener("click", () => {
-    const path = soundPath($("tone-name").value.trim() || sel.value);
+    const { path, data } = toneSound(sel.value, $("tone-name").value);
     const existed = creator.files().some((f) => f.path === path);
-    creator.putFile(path, wavBytes(TONES[sel.value].make()));
+    creator.putFile(path, data);
     creator.say(`${existed ? "Replaced" : "Added"} ${path}. Play it from a script with oss.sound("${path}").`, true);
   });
   sel.addEventListener("change", () => { $("tone-name").placeholder = `${sel.value}.wav`; });
