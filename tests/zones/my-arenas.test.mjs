@@ -280,7 +280,7 @@ test("mount: #zone-name finds the zone by the name it gives itself", async () =>
 /** fakeSite, with a zone that lists adopt_arena (zone-link 0.20.1) and knows records only for the
     arenas in `records`; `refuse` makes adopt_arena fail with that zone code. Nova is staff in pub
     and duel2v2, neither of which has a record. */
-function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true } = {}) {
+function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true, statusError = "" } = {}) {
   const base = fakeSite({ ops: ["zone_info", "list_arenas", "arena_status", "transfer_arena", ...(adopts ? ["adopt_arena"] : [])] });
   const recs = new Set(records);
   const mine = [rec("duel-pit", "nova")];
@@ -293,6 +293,8 @@ function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true 
     switch (b.op) {
       case "arena_status":
         base.calls.push({ key: `${init.method} ${path}`, body: b });
+        if (statusError === "zone_offline") return res(503, { error: { code: statusError, message: "" } });
+        if (statusError) return zerr(statusError);
         return recs.has(a.name) ? res(200, { ok: { arena: rec(a.name, "vega") } }) : zerr("not_found");
       case "adopt_arena": {
         base.calls.push({ key: `${init.method} ${path}`, body: b });
@@ -353,6 +355,16 @@ test("mount: no Give an owner on an arena with a record, for owners, or where th
   const old = await open(`#zone=${ZID}&arena=pub`, adoptSite({ adopts: false }));
   assert.equal(old.root.querySelector(".ma-adopt"), null);
   assert.deepEqual(ops(old.fetch, "arena_status"), [], "a zone without adopt_arena isn't asked");
+});
+
+test("mount: no Give an owner when arena_status fails with a code other than not_found", async () => {
+  for (const statusError of ["forbidden", "zone_offline"]) {
+    const fetch = adoptSite({ statusError });
+    const { root } = await open(`#zone=${ZID}&arena=pub`, fetch);
+    assert.deepEqual(ops(fetch, "arena_status"), [{ name: "pub" }], statusError);
+    assert.equal(root.querySelector(".ma-adopt"), null, statusError);
+    assert.deepEqual(ops(fetch, "adopt_arena"), [], statusError);
+  }
 });
 
 test("mount: an arena whose name players couldn't ask for is renamed first", async () => {
