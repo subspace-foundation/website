@@ -21,7 +21,10 @@ import { controlKinds } from "./arena-controls.js";
 import { showBots, zoneHasBots, ownersMayBots } from "./zone-bots.js";
 import { decodeLvl, drawLvl } from "./lvl-view.js";
 import { joinHref } from "./arena-directory.js";
-import { startArenaForm, showComods, zoneHasComods, nameProblem, playerProblem, refusalWords } from "./zone-arenas.js";
+import {
+  startArenaForm, makeArenaForm, showArenaLimits, showComods, zoneHasComods, zoneOffers, arenaLimit, fullWords,
+  nameProblem, playerProblem, refusalWords,
+} from "./zone-arenas.js";
 
 export const MY_ARENAS_PATH = "/my-arenas/";
 
@@ -168,11 +171,10 @@ export function roleNote(role, tab) {
   }
 }
 
-/** The names of a zone's online arena records with room for another of the player's: whether the
-    player may ask for one more in a zone, by its policy and the arenas they own there. */
-export function mayStart(policy, ownedCount) {
-  const per = policy && Number.isInteger(policy.per_player) ? policy.per_player : 1;
-  return per > ownedCount;
+/** Whether the player may ask for one more arena in a zone: the limit that applies to them (their
+    own from list_my_arenas `mine`, none for staff, else the policy's) against the arenas they own. */
+export function mayStart(policy, ownedCount, mine = null) {
+  return arenaLimit(policy, mine) > ownedCount;
 }
 
 /* ------------------------------------------------------------- the page */
@@ -210,6 +212,7 @@ export function mount(doc = document, env = {}) {
   let loaded = false;
   let loadError = "";
   const zoneInfo = new Map(); // zone id → zone_info's answer (the relayed result)
+  const myArenas = new Map(); // zone id → list_my_arenas's result (the player's records, their limit)
   const zoneNames = new Map(); // zone id → the name the zone gives itself
   const joins = new Map(); // "zone/arena" → a join link from the public directory
   const modes = new Map(); // "zone/arena" → what the arena runs, in words
@@ -272,6 +275,7 @@ export function mount(doc = document, env = {}) {
     const scopes = Array.isArray(i.scopes) ? i.scopes : z.scopes || [];
     if (!scopes.includes("arenas")) return [];
     const [mine, listed] = await Promise.all([ask(z.zone_id, "list_my_arenas"), ask(z.zone_id, "list_arenas")]);
+    myArenas.set(z.zone_id, okOf(mine));
     return arenaRows(z.zone_id, okOf(mine), okOf(listed));
   }
 
@@ -430,7 +434,10 @@ export function mount(doc = document, env = {}) {
   }
 
   /** "Start an arena in <zone>", for each zone that allows arenas and has room for another of the
-      player's: the zone's request form, folded. A new arena shows in the list once the zone has it. */
+      player's: the zone's request form, folded. A zone with no room says so: the arenas the player
+      owns there and the limit. For the zone's staff (no limit, zone-link 0.21.0), where the zone
+      offers them: Make an arena (for any player) and Players' limits. A new arena shows in the list
+      once the zone has it. */
   function startBox(only) {
     const sec = el("section", "set-sec ma-start");
     const h = el("h2", "h2", "Start an arena");
@@ -438,22 +445,49 @@ export function mount(doc = document, env = {}) {
     sec.setAttribute("aria-labelledby", h.id);
     sec.append(h);
     const forms = [];
+    const full = [];
+    const staffParts = [];
     for (const z of zones) {
       if (only && z.zone_id !== only) continue;
-      const i = okOf(zoneInfo.get(z.zone_id));
+      const info = zoneInfo.get(z.zone_id);
+      const i = okOf(info);
       if (!i || !Array.isArray(i.scopes) || !i.scopes.includes("arenas")) continue;
-      const owned = rows.filter((r) => r.zone === z.zone_id && r.role === "owner" && r.state !== "archived").length;
-      if (!mayStart(i.arenas, owned)) continue;
-      const d = el("details", "ma-start-zone");
-      d.append(el("summary", "", `Start an arena in ${zoneWords(z.zone_id)}`));
-      d.append(startArenaForm({ el, say, ask, zoneMessage, zid: z.zone_id, policy: i.arenas || null, onDone: async () => { await load(); } }));
-      forms.push(d);
+      const policy = i.arenas || null;
+      const mine = myArenas.get(z.zone_id) || null;
+      // every record that isn't declined counts towards the limit (spec zone-link "Policy")
+      const recs = mine && Array.isArray(mine.arenas) ? mine.arenas : [];
+      const owned = recs.filter((r) => r && typeof r.name === "string" && r.state !== "declined").map((r) => r.name);
+      const ctx = { el, say, ask, zoneMessage, zid: z.zone_id, policy, onDone: async () => { await load(); } };
+      if (mayStart(policy, owned.length, mine)) {
+        const d = el("details", "ma-start-zone");
+        d.append(el("summary", "", `Start an arena in ${zoneWords(z.zone_id)}`));
+        d.append(startArenaForm(ctx));
+        forms.push(d);
+      } else {
+        full.push(el("p", "hint ma-start-full", fullWords(zoneWords(z.zone_id), owned, arenaLimit(policy, mine))));
+      }
+      const staff = !!mine && mine.per_player === null;
+      if (staff && zoneOffers(i, "create_arena")) {
+        const d = el("details", "ma-make-zone");
+        d.append(el("summary", "", `Make an arena in ${zoneWords(z.zone_id)}, as staff`));
+        d.append(makeArenaForm(ctx));
+        staffParts.push(d);
+      }
+      if (staff && zoneOffers(i, "set_arena_limit") && zoneOffers(i, "list_arena_limits")) {
+        const d = el("details", "ma-limits-zone");
+        d.append(el("summary", "", `Players' arena limits in ${zoneWords(z.zone_id)}`));
+        staffParts.push(d);
+        showArenaLimits(d, ctx);
+      }
     }
-    if (!forms.length) {
-      sec.append(el("p", "hint", "None of your zones has room for another arena of yours. Each zone says how many a player may have on its Arena requests tab, on My zones."));
-    } else {
+    if (forms.length) {
       sec.append(el("p", "hint", "Ask the zone for an arena of your own. It opens at once when it passes the zone's checks, or waits for the zone's staff."), ...forms);
     }
+    sec.append(...full);
+    if (!forms.length && !full.length) {
+      sec.append(el("p", "hint", "None of your zones takes arena requests through the site. A zone's operator turns them on."));
+    }
+    sec.append(...staffParts);
     return sec;
   }
 
