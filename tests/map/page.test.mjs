@@ -67,9 +67,9 @@ function arenaMap(spawns = false) {
 }
 
 /** The site and one linked zone, answering as site-service and zone-link do. `opts`: { map, pending,
-    slowArenas }. `calls` logs [what, detail] in the order asked. */
+    slowArenas, directory } (directory: the public arena directory's pages, each a list of entries). `calls` logs [what, detail] in the order asked. */
 function site(opts = {}) {
-  const calls = [];
+  const calls = [], dirCalls = [];
   let release = () => {}, releaseMap = () => {};
   const arenasHeld = opts.slowArenas ? new Promise((r) => { release = r; }) : Promise.resolve();
   const mapHeld = opts.slowMap ? new Promise((r) => { releaseMap = r; }) : Promise.resolve();
@@ -97,6 +97,12 @@ function site(opts = {}) {
       uploads.push(bytes);
       calls.push(["upload", bytes.length]);
       return json({ name: "u.lvl", kind: "map", url: `https://site.test/u/${uploads.length}`, size: bytes.length, sha256 });
+    }
+    if (u.startsWith("/api/arenas?")) {
+      dirCalls.push(Object.fromEntries(new URLSearchParams(u.split("?")[1])));
+      const pages = opts.directory || [[]];
+      const i = Number(new URLSearchParams(u.split("?")[1]).get("after") || 0);
+      return json({ arenas: pages[i] || [], next: i + 1 < pages.length ? String(i + 1) : null });
     }
     if (u === "/api/me") return json({ names: [{ name: "Pilot" }] });
     if (u === "/api/me/zones") return json({ zones: [{ zone_id: ZONE, online: true, bindings: [{}] }] });
@@ -142,7 +148,7 @@ function site(opts = {}) {
     }
     return new Response("", { status: 404 });
   };
-  return { fetch, calls, release, releaseMap: () => releaseMap(), releasePut: () => releasePut(), releaseKeep: () => releaseKeep(), ops: () => calls.map(([w]) => w) };
+  return { fetch, calls, dirCalls, release, releaseMap: () => releaseMap(), releasePut: () => releasePut(), releaseKeep: () => releaseKeep(), ops: () => calls.map(([w]) => w) };
 }
 
 /** Records every confirm the page asks, and answers yes. */
@@ -791,4 +797,193 @@ test("a copy replaced by a keep of another map no longer counts as the first map
   await putting; await ed.settle();
   assert.equal(s.ops().filter((w) => w === "keep").length, 3, "the sent version is kept again: its copy was replaced");
   assert.match(ed.$("msg").textContent, /A copy is in Your maps\.$/);
+});
+
+// ---- website#389: Play the arena, offering Put on first for a draft --------------------------------
+
+const JOIN = "https://play.example.org/local?arena=duel-pit";
+const entry = (arena, join = JOIN, zone = ZONE) => ({ zone: { id: zone, name: "Local Test Zone" }, arena, owner: "Pilot", created_at: 1, changed_at: 1, players: 0, join });
+
+/** Opens duel-pit's map with the directory pages `directory`; `nav` logs where the page went. */
+async function playOn(directory, opts = {}) {
+  const s = site({ directory, ...opts });
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  const nav = [];
+  ed.win.location.assign = (u) => nav.push(["assign", u]);
+  ed.win.open = (...a) => { nav.push(["open", ...a]); return null; };
+  await ed.settle();
+  return { s, ed, nav };
+}
+
+/** Records every choice the page asks for, and answers `answer`. */
+function choices(answer) {
+  const asked = [];
+  Dlg.choose = async (text, opts) => { asked.push({ text, title: opts.title, choices: opts.choices.map((c) => c.label) }); return answer; };
+  return asked;
+}
+
+test("with an arena picked, Play links to its join link from the public directory", async () => {
+  confirms();
+  const { s, ed } = await playOn([[entry("duel-pit-2", "https://play.example.org/x"), entry("Duel-Pit")]]);
+  const play = ed.$("playarena");
+  assert.equal(play.hidden, false);
+  assert.equal(play.href, JOIN, "the entry named duel-pit (in any case), not another holding the name");
+  assert.equal(play.textContent, "Play duel-pit");
+  assert.deepEqual(s.dirCalls[0], { zone: ZONE, q: "duel-pit", limit: "24" }, "that zone's directory, searched by the arena's name");
+});
+
+test("Play reads on through the directory's pages for its arena", async () => {
+  confirms();
+  const { s, ed } = await playOn([[entry("duel-pit-old")], [entry("duel-pit")]]);
+  assert.equal(ed.$("playarena").href, JOIN);
+  assert.equal(s.dirCalls.length, 2);
+  assert.equal(s.dirCalls[1].after, "1");
+});
+
+for (const [what, directory] of [
+  ["not in the public directory", [[]]],
+  ["listed with no play address", [[entry("duel-pit", null)]]],
+  ["listed with a play address that isn't http or https", [[entry("duel-pit", "javascript:alert(1)")]]],
+  ["listed only in another zone", [[entry("duel-pit", JOIN, "zother")]]],
+]) {
+  test(`an arena ${what} has no Play link`, async () => {
+    confirms();
+    const { ed } = await playOn(directory);
+    assert.equal(ed.$("playarena").hidden, true);
+    assert.equal(ed.$("playarena").getAttribute("href"), null);
+  });
+}
+
+test("a directory that can't be read shows no Play link", async () => {
+  confirms();
+  const s = site();
+  const fetch = async (u, init) => (String(u).startsWith("/api/arenas?") ? new Response("", { status: 503 }) : s.fetch(u, init));
+  const ed = await openEditor(fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  assert.equal(ed.$("playarena").hidden, true);
+});
+
+test("with no arena picked there is no Play link; picking one finds its own", async () => {
+  confirms();
+  const s = site({ directory: [[entry("ctf", "https://play.example.org/local?arena=ctf")]] });
+  const ed = await openEditor(s.fetch);
+  await ed.settle();
+  assert.equal(ed.$("playarena").hidden, true, "None: just a map");
+  ed.$("arenapick")._value = `${ZONE}\nctf`;
+  await ed.$("arenapick").fire("change");
+  await ed.settle();
+  assert.equal(ed.$("playarena").hidden, false);
+  assert.equal(ed.$("playarena").href, "https://play.example.org/local?arena=ctf");
+  assert.equal(ed.$("playarena").textContent, "Play ctf");
+  ed.$("arenapick")._value = `${ZONE}\nduel-pit`;
+  await ed.$("arenapick").fire("change");
+  await ed.settle();
+  assert.equal(ed.$("playarena").hidden, true, "duel-pit isn't in the directory");
+  ed.$("arenapick")._value = "";
+  await ed.$("arenapick").fire("change");
+  await ed.settle();
+  assert.equal(ed.$("playarena").hidden, true);
+});
+
+test("Play on the arena's own map is a plain link: nothing is asked", async () => {
+  confirms();
+  const asked = choices("put");
+  const { ed, nav } = await playOn([[entry("duel-pit")]]);
+  const { event } = ed.$("playarena").fire("click");
+  await ed.settle();
+  assert.equal(event.defaultPrevented, false, "the browser follows the link");
+  assert.deepEqual(asked, []);
+  assert.deepEqual(nav, []);
+  assert.equal(ed.$("playarena").title, "Join duel-pit in Local Test Zone.");
+});
+
+test("Play on a draft asks first; Put on, then play sends the map and then goes in", async () => {
+  confirms();
+  const asked = choices("put");
+  const { s, ed, nav } = await playOn([[entry("duel-pit")]]);
+  await drawTile(ed);
+  assert.match(ed.$("playarena").title, /still has its old map/);
+  const before = s.calls.length;
+  const { event } = ed.$("playarena").fire("click");
+  await ed.settle();
+  assert.equal(event.defaultPrevented, true);
+  assert.deepEqual(asked, [{ text: "duel-pit still has its old map: this one is a draft. Put it on first?", title: "Play duel-pit", choices: ["Put on, then play", "Play the old map"] }]);
+  assert.deepEqual(s.ops().slice(before, before + 2), ["upload", "set_arena_map"]);
+  assert.equal(ed.$("drafttag").hidden, true, "no longer a draft");
+  assert.deepEqual(nav, [["assign", JOIN]], "into the arena, once it has the map");
+  assert.equal(ed.win.fire("beforeunload").defaultPrevented, false, "nothing left to lose on the way");
+});
+
+test("Play the old map opens the arena in a new tab and keeps the draft here", async () => {
+  confirms();
+  choices("old");
+  const { s, ed, nav } = await playOn([[entry("duel-pit")]]);
+  await drawTile(ed);
+  const before = s.calls.length;
+  ed.$("playarena").fire("click");
+  await ed.settle();
+  assert.deepEqual(nav, [["open", JOIN, "_blank", "noopener"]]);
+  assert.deepEqual(s.calls.slice(before), [], "nothing sent");
+  assert.equal(ed.$("drafttag").hidden, false, "still a draft");
+});
+
+test("cancelling Play's question does nothing", async () => {
+  confirms();
+  choices(null);
+  const { s, ed, nav } = await playOn([[entry("duel-pit")]]);
+  await drawTile(ed);
+  const before = s.calls.length;
+  ed.$("playarena").fire("click");
+  await ed.settle();
+  assert.deepEqual(nav, []);
+  assert.deepEqual(s.calls.slice(before), []);
+  assert.equal(ed.$("drafttag").hidden, false);
+});
+
+test("Put on, then play stays when the zone refuses the map, or keeps it pending", async () => {
+  for (const opts of [{ refuse: true }, { pending: true }]) {
+    confirms();
+    choices("put");
+    const { ed, nav } = await playOn([[entry("duel-pit")]], opts);
+    await drawTile(ed);
+    ed.$("playarena").fire("click");
+    await ed.settle();
+    assert.deepEqual(nav, [], JSON.stringify(opts));
+    assert.match(ed.$("msg").textContent, opts.refuse ? /^duel-pit kept its map/ : /is pending until duel-pit is empty/);
+  }
+});
+
+test("where the site can't put maps on, Play on a draft offers only the old map", async () => {
+  confirms();
+  const asked = choices("old");
+  const s = site({ directory: [[entry("duel-pit")]] });
+  const fetch = async (u, init) => (String(u) === "/api/me/uploads"
+    ? new Response(JSON.stringify({ error: { code: "not_found", message: "" } }), { status: 404, headers: { "Content-Type": "application/json" } }) : s.fetch(u, init));
+  const ed = await openEditor(fetch, `?zone=${ZONE}&arena=duel-pit`);
+  const nav = [];
+  ed.win.open = (...a) => { nav.push(a); return null; };
+  await ed.settle();
+  await drawTile(ed);
+  assert.equal(ed.$("publish").disabled, true, "Put on is off");
+  ed.$("playarena").fire("click");
+  await ed.settle();
+  assert.deepEqual(asked[0].choices, ["Play the old map"]);
+  assert.match(asked[0].text, /can't put it on yet/);
+  assert.deepEqual(nav, [[JOIN, "_blank", "noopener"]]);
+});
+
+test("Play while Put on is sending asks nothing", async () => {
+  confirms();
+  const asked = choices("put");
+  const { s, ed, nav } = await playOn([[entry("duel-pit")]], { slowPut: true });
+  await drawTile(ed);
+  const putting = ed.$("publish").click();
+  await ed.settle(4);
+  ed.$("playarena").fire("click");
+  await ed.settle(4);
+  assert.deepEqual(asked, []);
+  assert.match(ed.$("msg").textContent, /still being sent to duel-pit/);
+  s.releasePut();
+  await putting; await ed.settle();
+  assert.deepEqual(nav, []);
 });

@@ -6,6 +6,8 @@
 // goes in with textContent only.
 // Game labels (labels.js) mark spawns, bases, flag spots and areas with rules, kept in the map as eLVL
 // regions; on Publish, spawn labels can also be set in an arena you own (arena-send.js).
+// Play (website#389): with an arena picked, a link into it, the join link its public directory entry
+// gives (arena-directory.js); while the map is a draft it asks first: Put on, then play, or play the old map.
 // /create/map/?armory=<id> opens a map kept in your Armory (website#145), read on the site's own origin.
 // Tilesets (tilesets.js): a map shows its own, the Foundation's Foundry tiles (the default), one handed
 // over from the Tileset tool (/create/map/?tileset=handoff) or Continuum's classic tiles. Foundry and
@@ -21,7 +23,8 @@ import * as Labels from "./labels.js";
 import { Mapgen } from "./mapgen/index.js";
 import { myArenas, sendSpawns, sendWords, zoneOp } from "./arena-send.js";
 import * as Lib from "./library.js";
-import { messageFor } from "../account.js";
+import { api, messageFor } from "../account.js";
+import { directoryPath, joinHref, searchProblem } from "../arena-directory.js";
 import { armory, armoryMessage } from "../armory-api.js";
 import { Autotile } from "./autotile.js";
 import { OBJECTS, MAX_SIZE, isObject, loadSheets, drawObject } from "./objects.js";
@@ -1028,9 +1031,10 @@ function notePick() {
   const st = Lib.putOnState(picked, takes, d);
   const b = $("publish");
   b.textContent = st.text; b.disabled = st.disabled || putting; b.title = st.why;
+  notePlay();
 }
 // another arena: this map isn't its own, so it's a draft there (picking the arena it came from again is not)
-$("arenapick").addEventListener("change", () => { picked = Lib.pickedOf($("arenapick").value, arenas); notePick(); });
+$("arenapick").addEventListener("change", () => { picked = Lib.pickedOf($("arenapick").value, arenas); notePick(); findPlay(picked); });
 /** Fills the Arena picker with the arenas you own; ?zone=&arena= picks one and, with `openMap`, opens
     its map. */
 async function loadArenas(mineP, mapP, openMap = true) {
@@ -1043,6 +1047,7 @@ async function loadArenas(mineP, mapP, openMap = true) {
   picked = arenas.find((a) => a.zoneId === want.zone && a.arena.toLowerCase() === want.arena.toLowerCase()) || null;
   pick.value = Lib.pickValue(picked);
   notePick();
+  findPlay(picked);
   if (!picked) {
     say(mine.error ? `${want.arena}'s map can't be opened: ${messageFor({ ok: false, error: mine.error })}`
       : `${want.arena} isn't one of your open arenas in that zone, so its map can't be opened here.`, false);
@@ -1068,15 +1073,18 @@ async function loadArenas(mineP, mapP, openMap = true) {
   }
 }
 
-$("publish").addEventListener("click", async () => {
-  const a = picked;
-  if (!a || putting) return;
-  if (!(await creditOk("Put on"))) return;
+$("publish").addEventListener("click", () => putOn());
+/** Put on: sends the map to the picked arena. Answers { ok, pending }: whether the arena has it now, or
+    will once it empties (pending). */
+async function putOn() {
+  const a = picked, no = { ok: false, pending: false };
+  if (!a || putting) return no;
+  if (!(await creditOk("Put on"))) return no;
   const p = savedPrefix();
-  if (p === undefined) return;
+  if (p === undefined) return no;
   const bytes = Lvl.serialize(grid, p);
-  if (!bytes.length) { say("The map is empty; draw something first.", false); return; }
-  if (bytes.length > SITE_MAX.map) { say(`The map is ${bytes.length.toLocaleString()} bytes; the site takes maps up to ${SITE_MAX.map.toLocaleString()}.`, false); return; }
+  if (!bytes.length) { say("The map is empty; draw something first.", false); return no; }
+  if (bytes.length > SITE_MAX.map) { say(`The map is ${bytes.length.toLocaleString()} bytes; the site takes maps up to ${SITE_MAX.map.toLocaleString()}.`, false); return no; }
   // what is sent: these bytes, and the spawn labels they carry, as they are now
   // and the map they are a version of, under the name it has now
   const seq = changeSeq, spawns = Labels.spawnSettings(labels);
@@ -1093,7 +1101,7 @@ $("publish").addEventListener("click", async () => {
       ops: (zoneId, op, args) => zoneOp(fetchImpl, zoneId, op, args),
     }, a, zo.zoneFileName(`${fileBase()}.lvl`, ".lvl"), bytes);
     const head = Lib.putWords(a, res, (x) => (x.stage === "upload" ? uploadWords(x.r) : zs.zoneMessage(x.r)));
-    if (!res.ok) { say(head, false); return; }
+    if (!res.ok) { say(head, false); return no; }
     // the arena has this map now (or once it empties): no longer a draft there
     sent = true;
     arenaSeq = seq; arenaAt = Lib.pickValue(a); arenaMap = res.map ? res.map.name : `${fileBase()}.lvl`;
@@ -1106,12 +1114,66 @@ $("publish").addEventListener("click", async () => {
     if (takes === true) more.push(keptWords(await keepInLib(bytes, seq, keep)));
     more.push(...await spawnsWith(a, res.pending, spawns));
     say([head, ...more].join(" "), true);
+    return { ok: true, pending: res.pending };
   } catch (err) {
     const why = err && err.message ? err.message : "something went wrong";
     say(sent ? `The map is on ${a.arena}, but what comes after failed: ${why}.` : `${a.arena} kept its map: ${why}.`, false);
+    return no;
   } finally {
     putting = false; notePick();
   }
+}
+
+// ---- Play the arena (website#389) -------------------------------------------------------------------
+// The picked arena's join link, as its Play on the arena pages (arena-directory.js joinHref): only an
+// arena listed in the public directory with a play address has one. playFor is the arena it is for.
+let playHref = "", playFor = "", playSeq = 0;
+const PLAY_PAGES = 5;
+/** Reads `a`'s entry from the public directory (GET /api/arenas, that zone, searched by its name). */
+async function findPlay(a) {
+  const seq = ++playSeq;
+  playHref = ""; playFor = Lib.pickValue(a); notePlay();
+  if (!a) return;
+  const q = searchProblem(a.arena) ? "" : a.arena, name = a.arena.toLowerCase();
+  let entry = null, after = "";
+  // a short name can be in many arenas' names and pitches: read on, a few pages at most
+  for (let page = 0; page < PLAY_PAGES && !entry; page++) {
+    const r = await api(directoryPath({ zone: a.zoneId, q, after }), {}, window.fetch.bind(window));
+    if (seq !== playSeq) return; // another arena was picked meanwhile
+    const list = r.ok && r.data && Array.isArray(r.data.arenas) ? r.data.arenas : [];
+    entry = list.find((d) => d && d.zone && d.zone.id === a.zoneId && typeof d.arena === "string" && d.arena.toLowerCase() === name) || null;
+    after = r.ok && r.data && typeof r.data.next === "string" ? r.data.next : "";
+    if (!after) break;
+  }
+  playHref = entry ? joinHref(entry.join) : "";
+  notePlay();
+}
+function notePlay() {
+  const b = $("playarena");
+  const on = !!picked && !!playHref && playFor === Lib.pickValue(picked);
+  b.hidden = !on;
+  if (!on) { b.removeAttribute("href"); return; }
+  b.href = playHref;
+  b.textContent = `Play ${picked.arena}`;
+  b.title = draft() ? `${picked.arena} still has its old map: Play asks whether to Put this one on first.` : `Join ${picked.arena} in ${picked.zone}.`;
+}
+// The map is the arena's own: Play is a plain link. A draft: Play asks first, as the zone's editor's
+// Enter arena does. Put on, then play goes in once the arena has the map; Play the old map opens the
+// arena in a new tab, so the draft stays here.
+$("playarena").addEventListener("click", async (e) => {
+  const a = picked, href = playHref;
+  if (!a || !href || !draft()) return;
+  e.preventDefault();
+  if (putting) { say(`The map is still being sent to ${a.arena}: Play once it's on.`, true); return; }
+  const canPut = !Lib.putOnState(a, takes, true).disabled;
+  const choices = [...(canPut ? [{ value: "put", label: "Put on, then play" }] : []), { value: "old", label: "Play the old map" }];
+  const how = await Dlg.choose(canPut ? `${a.arena} still has its old map: this one is a draft. Put it on first?`
+    : `${a.arena} still has its old map: this one is a draft, and this site can't put it on yet.`, { title: `Play ${a.arena}`, choices });
+  if (how === "old") { window.open(href, "_blank", "noopener"); return; }
+  if (how !== "put") return;
+  const res = await putOn();
+  // a pending map goes in once the arena is empty: joining now would keep it waiting, so stay
+  if (res.ok && !res.pending && picked === a) window.location.assign(href);
 });
 
 // ---- spawn labels to an arena (arena-send.js) ------------------------------------------------------
