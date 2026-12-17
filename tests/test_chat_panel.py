@@ -78,6 +78,8 @@ class ChatPanelTest(unittest.TestCase):
         self.assertIn("reverse_proxy https://wormhole.example.org", block)
         self.assertIn("header_up -Cookie", block)
         self.assertIn("header_up -Authorization", block)
+        self.assertIn("header_up Host {upstream_hostport}", block)
+        self.assertIn("header_down -Set-Cookie", block, "a zone can't set a cookie on the site's origin")
         self.assertRegex(block, r"\n\t\trespond 404\n\t}$", "anything else under it: 404")
         # The relay keeps the page same-origin: the site's CSP is not widened for it.
         csp = re.search(r'header @site Content-Security-Policy "([^"]+)"', text).group(1)
@@ -90,7 +92,9 @@ class ChatPanelTest(unittest.TestCase):
         r = subprocess.run(["caddy", "adapt", "--config", str(SNIPPET), "--adapter", "caddyfile"], capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         json.loads(r.stdout)
-        self.assertNotIn('"level":"warn"', r.stderr)
+        # The one warning Caddy gives is that header_up Host is its default for https: kept on purpose.
+        warns = [l for l in r.stderr.splitlines() if '"level":"warn"' in l]
+        self.assertTrue(all("Unnecessary header_up Host" in w for w in warns), warns)
 
 
 if __name__ == "__main__":

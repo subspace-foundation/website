@@ -56,10 +56,24 @@ export function teams(players) {
   return keys.map((k) => ({ title: k === "spec" ? "Spectating" : `Team ${k}`, players: by.get(k).sort((a, b) => a.name.localeCompare(b.name)) }));
 }
 
+/** Whether a zone's chat ids started again: its `next` is below the last id shown, or, with no
+    `next`, it sent lines and all of them are below it. */
+export function restarted(after, next, ids) {
+  if (!(after > 0)) return false;
+  if (Number.isFinite(next)) return next < after;
+  return ids.length > 0 && Math.max(...ids) < after;
+}
+
 /** "14:05", the hour and minute a line was said, in the reader's own time. */
 export function clock(ms) {
   const d = new Date(ms);
   return Number.isFinite(d.getTime()) ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "";
+}
+
+/** The line's time for <time datetime>, or "" for one a Date can't hold (a zone's 1e20 would throw). */
+export function isoTime(ms) {
+  const d = new Date(ms);
+  return Number.isFinite(ms) && Number.isFinite(d.getTime()) ? d.toISOString() : "";
 }
 
 /** A dragged box kept to the smallest size and inside a `vw` by `vh` window (Dare's clampBox). */
@@ -143,7 +157,8 @@ export function mount(doc, env = {}) {
   const addLine = (m) => {
     const li = el("li", `line k-${String(m.kind || "pub").toLowerCase()}`);
     const t = el("time", "", clock(m.at));
-    if (Number.isFinite(m.at)) t.setAttribute("datetime", new Date(m.at).toISOString());
+    const iso = isoTime(m.at);
+    if (iso) t.setAttribute("datetime", iso);
     li.append(t);
     if (typeof m.name === "string" && m.name) li.append(el("b", "from", m.name));
     li.append(el("span", "text", typeof m.text === "string" ? m.text : ""));
@@ -175,14 +190,19 @@ export function mount(doc, env = {}) {
     if (at !== arena) return;
     if (!chat || !Array.isArray(chat.lines)) { trouble(); return; }
     readOnly();
-    // Ids only grow (also across the zone's restarts), so a line at or below the last one shown is
-    // one already shown: never twice, whatever `next` the zone gives back.
+    // Ids only grow, so a line at or below the last one shown is one already shown: never twice.
+    // A zone whose ids start again (its `next` goes back, or, without one, every line it sends is
+    // below the last shown) has restarted, and what it sends is new: read from its start again,
+    // and ask from 0 next time (what it held back, being "after" the old last id, comes then).
+    const ids = chat.lines.map((m) => (m && Number.isFinite(m.id) ? m.id : -Infinity));
+    const restart = restarted(after, chat.next, ids);
+    if (restart) { after = 0; again = true; }
     for (const m of chat.lines) {
       if (!m || !Number.isFinite(m.id) || m.id <= after) continue;
       addLine(m);
       after = m.id;
     }
-    if (Number.isFinite(chat.next)) after = Math.max(after, chat.next);
+    if (!restart && Number.isFinite(chat.next)) after = Math.max(after, chat.next);
     if (players) showPlayers(players);
   }
   function poll() {

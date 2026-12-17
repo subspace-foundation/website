@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { El, tick } from "../zones/dom.mjs";
-import { mount, read, arenaList, teams, clock, clampBox, KEEP_LINES, SIZE_KEY, FOLD_KEY, MIN_W, MIN_H, EDGE } from "../../static/chat.js";
+import { mount, read, arenaList, teams, clock, clampBox, isoTime, restarted, KEEP_LINES, SIZE_KEY, FOLD_KEY, MIN_W, MIN_H, EDGE } from "../../static/chat.js";
 
 const settle = async (n = 30) => { for (let i = 0; i < n; i++) await tick(); };
 const BASE = "/live/wormhole";
@@ -236,13 +236,13 @@ test("nothing from the zone is ever set as markup", () => {
   assert.doesNotMatch(src, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });
 
-test("a line the zone sends again (a restart, a retry) is not shown twice", async () => {
+test("a line the zone sends again (a retry, a zone that ignores after) is not shown twice", async () => {
   const { panel, api, calls } = setup();
   await settle();
   const fetch = async (url) => {
     calls.push({ url, init: {} });
-    // Every kept line, whatever `after` says, and an older `next`.
-    if (url.startsWith(`${BASE}/chat`)) return { ok: true, json: async () => ({ lines: [{ id: 1, kind: "pub", name: "Nova", text: "hello", at: 0 }, { id: 2, kind: "pub", name: "Ace", text: "<b>gg</b>", at: 0 }, { id: 3, kind: "pub", name: "Nova", text: "new", at: 0 }], next: 1 }) };
+    // Every kept line, whatever `after` says.
+    if (url.startsWith(`${BASE}/chat`)) return { ok: true, json: async () => ({ lines: [{ id: 1, kind: "pub", name: "Nova", text: "hello", at: 0 }, { id: 2, kind: "pub", name: "Ace", text: "<b>gg</b>", at: 0 }, { id: 3, kind: "pub", name: "Nova", text: "new", at: 0 }], next: 3 }) };
     return { ok: true, json: async () => [] };
   };
   // The same panel, now answered by that zone.
@@ -253,4 +253,41 @@ test("a line the zone sends again (a restart, a retry) is not shown twice", asyn
   const texts = lineTexts(panel.parent.children[0]).map((t) => t.split("|").slice(1).join("|"));
   assert.deepEqual(texts, ["Nova|hello", "Ace|<b>gg</b>", "Nova|new"]);
   void api;
+});
+
+test("a time a Date can't hold is shown without one, and the chat goes on", async () => {
+  assert.equal(isoTime(1e20), "");
+  assert.equal(isoTime(NaN), "");
+  assert.equal(isoTime(Date.UTC(2026, 0, 1)), "2026-01-01T00:00:00.000Z");
+  const { panel, api, state } = setup();
+  await settle();
+  state.lines[0].push({ id: 3, kind: "pub", name: "Odd", text: "far future", at: 1e20 }, { id: 4, kind: "pub", name: "Nova", text: "after it", at: 0 });
+  await api.poll();
+  const shown = panel.querySelector(".lines").children;
+  assert.deepEqual(shown.slice(-2).map((li) => li.children.slice(1).map((c) => c._text).join("|")), ["Odd|far future", "Nova|after it"]);
+  assert.equal(shown.at(-2).children[0].getAttribute("datetime"), null);
+  assert.equal(shown.at(-2).children[0]._text, "");
+  state.lines[0].push({ id: 5, kind: "pub", name: "Ace", text: "still going", at: 0 });
+  await api.poll();
+  assert.match(panel.querySelector(".lines").textContent, /still going$/);
+});
+
+test("a zone whose chat ids start again (a restart) has its new lines shown", async () => {
+  assert.equal(restarted(8, 2, [1, 2]), true, "next went back");
+  assert.equal(restarted(8, 8, [7, 8]), false);
+  assert.equal(restarted(8, 9, []), false);
+  assert.equal(restarted(8, undefined, [1, 2]), true, "no next, every id below");
+  assert.equal(restarted(8, undefined, [3, 8]), false, "a resend reaches the last one shown");
+  assert.equal(restarted(8, undefined, []), false);
+  assert.equal(restarted(0, 0, [1]), false);
+  const { panel, api, state } = setup();
+  await settle();
+  // The zone restarts: its ids start again from 1, below the 2 already shown.
+  state.lines[0] = [{ id: 1, kind: "pub", name: "Nova", text: "back up", at: 0 }];
+  await api.poll();
+  assert.match(lineTexts(panel).at(-1), /\|Nova\|back up$/);
+  state.lines[0].push({ id: 2, kind: "pub", name: "Ace", text: "welcome back", at: 0 });
+  await api.poll();
+  assert.match(lineTexts(panel).at(-1), /\|Ace\|welcome back$/);
+  assert.equal(lineTexts(panel).filter((t) => t.endsWith("|back up")).length, 1, "and still never twice");
 });
