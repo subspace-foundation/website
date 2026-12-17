@@ -19,6 +19,11 @@
 .ma-staff > summary { padding: 12px 0; cursor: pointer; color: var(--muted); }
 .ma-staff[open] > summary { border-bottom: 1px solid var(--line); }
 .ma-start { margin-top: 28px; }
+.ma-start-full { margin: 10px 0; }
+/* the staff parts: Make an arena and Players' limits, folded as the staff-only arenas are */
+.ma-make-zone, .ma-limits-zone { margin: 14px 0; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); padding: 0 14px 12px; }
+.ma-make-zone > summary, .ma-limits-zone > summary { padding: 12px 0; cursor: pointer; color: var(--warn); }
+.ma-make-zone[open] > summary, .ma-limits-zone[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 10px; }
 
 .ma-role { text-transform: uppercase; letter-spacing: .05em; font-size: 11px; }
 .ma-role-owner { color: var(--signal); background: var(--signal-dim); border-color: rgba(70, 224, 238, .4); }

@@ -235,6 +235,11 @@
 .ar-comod-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ar-comod-name { font-family: var(--mono); color: var(--ink); overflow-wrap: anywhere; }
 .ar-comod-add { margin-top: 4px; }
+.ar-limits { display: grid; gap: 6px; list-style: none; padding: 0; }
+.ar-limits li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ar-limit-name { font-family: var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.ar-limit-count { margin-left: -8px; color: var(--muted); }
+.ar-limits-form { margin-top: 10px; }
 .ar-step { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .ow-bar { margin-top: 12px; }
 .ow-bar { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -12,7 +12,9 @@
    links to. Since zone-link 0.10.0 an owner names co-moderators (add_arena_comod,
    remove_arena_comod) on that page, with showComods below; a co-moderator sees the arenas they
    help with under "Helping" (list_my_arenas's `helping`), with a way to step down.
-   startArenaForm is also the Start an arena form on My arenas. */
+   startArenaForm is also the Start an arena form on My arenas. Since zone-link 0.21.0 My arenas
+   also has, for the zone's staff, makeArenaForm (create_arena) and showArenaLimits
+   (list_arena_limits, set_arena_limit); arenaLimit and fullWords say the limit that applies. */
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -68,6 +70,37 @@ export function policyLines(p) {
 
 /** Whether the policy lets anyone ask now. */
 export const takesRequests = (p) => !!p && p.per_player !== 0 && p.per_day !== 0;
+
+/* ------------------------------------------------------- arena limits */
+
+/** The most a per-player limit may be (spec zone-link "Policy": 0 to 65535). */
+export const LIMIT_MAX = 65535;
+
+/** Whether the zone's zone_info lists `op`. */
+export const zoneOffers = (info, op) => !!(info && Array.isArray(info.ops) && info.ops.includes(op));
+
+/** The most arenas the player may own in a zone: their own limit as list_my_arenas gives it
+    (`mine`, zone-link 0.21.0), where `null` means none applies (the zone's staff); else the
+    policy's `per_player`; else the spec's default, 1. A zone before 0.21.0 leaves it out. */
+export function arenaLimit(policy, mine) {
+  if (mine && Object.prototype.hasOwnProperty.call(mine, "per_player")) {
+    const v = mine.per_player;
+    if (v === null) return Infinity;
+    if (Number.isInteger(v) && v >= 0) return v;
+  }
+  const p = policy ? policy.per_player : undefined;
+  return Number.isInteger(p) && p >= 0 ? p : 1;
+}
+
+const andList = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/** Why a zone has no Start an arena form for the player: the arenas they own there and the limit.
+    `raisable`: the zone's staff can set a player's own limit (zone_info lists set_arena_limit). */
+export function fullWords(zone, owned, limit, raisable = false) {
+  const staff = raisable ? " The zone's staff can raise your limit." : "";
+  if (!owned.length) return `${zone} lets you own no arenas now.${staff}`;
+  return `You own ${andList(owned)} on ${zone}: the most it allows you is ${limit}.${staff}`;
+}
 
 const STATE_WORDS = {
   requested: "Waiting for staff",
@@ -334,13 +367,25 @@ function kit(el) {
 }
 
 /** The form that asks the zone for an arena of the player's own (request_arena), with the zone's
-    policy above it. `ctx`: { el, say, ask, zoneMessage, left, zid, policy, onDone(rec) }. My zones'
-    Arena requests tab and My arenas both show it. Returns the part, to be put on the page. */
+    policy above it. `ctx`: { el, say, ask, zoneMessage, left, zid, policy, limit, onDone(rec, words) }.
+    My zones' Arena requests tab and My arenas both show it. `limit` (zone-link 0.21.0, from
+    arenaLimit): the most arenas this player may own, Infinity for staff, whom neither PerPlayer nor
+    PerDay limits; left out, the policy's. Returns the part, to be put on the page. */
 export function startArenaForm(ctx) {
-  const { el, say, ask, zoneMessage, left = () => false, zid, policy, onDone } = ctx;
+  const { el, say, ask, zoneMessage, left = () => false, zid, policy, limit, onDone } = ctx;
   const { status, field, input, button } = kit(el);
   const box = el("div", "ar-start");
-  const lines = policyLines(policy);
+  // the policy as it applies to this player: staff have no limit; a player's own limit replaces PerPlayer
+  let shown = policy;
+  const own = [];
+  if (policy && limit === Infinity) {
+    shown = { ...policy, per_player: undefined, per_day: undefined };
+    own.push("You are the zone's staff: no limit applies to you.");
+  } else if (policy && Number.isInteger(limit) && limit !== policy.per_player) {
+    shown = { ...policy, per_player: undefined };
+    own.push(`You may own ${plural(limit, "arena")} here: the zone's staff set your limit.`);
+  }
+  const lines = [...policyLines(shown), ...own];
   if (lines.length) {
     const ul = el("ul", "ar-policy");
     for (const t of lines) ul.append(el("li", "", t));
@@ -375,7 +420,7 @@ export function startArenaForm(ctx) {
   acts.append(go);
   const startMsg = status("alert");
   form.append(acts, startMsg);
-  if (policy && !takesRequests(policy)) go.disabled = true;
+  if (shown && !takesRequests(shown)) go.disabled = true;
   else if (policy && !templates.length) {
     go.disabled = true;
     startMsg.textContent = "The zone has no arena setup to start one from, so it can't take requests now.";
@@ -409,16 +454,194 @@ export function startArenaForm(ctx) {
     if (!r || left()) return;
     if (!r.ok) { say(startMsg, refusalWords(r, zoneMessage)); return; }
     const rec = r.data && r.data.ok ? r.data.ok.arena : null;
-    say(startMsg, rec && rec.state === "active"
+    const done = rec && rec.state === "active"
       ? `${rec.name} is open. In the zone, type ?go ${rec.name} to fly there.`
-      : `Asked for ${args.name}. The zone's staff will look at it; this page shows their answer.`, "ok");
+      : `Asked for ${args.name}. The zone's staff will look at it; this page shows their answer.`;
+    say(startMsg, done, "ok");
     nameIn.value = "";
     pitchIn.value = "";
     check();
-    if (onDone) await onDone(rec);
+    // onDone may draw the page again, this form with it: it gets the words to show there
+    if (onDone) await onDone(rec, done);
   });
   check();
   return box;
+}
+
+/** The zone's refusal of create_arena or set_arena_limit, in plain words. */
+function staffRefusal(r, zoneMessage, to, what) {
+  const zc = r && r.error && r.error.code === "zone_error" && r.data && r.data.error ? r.data.error.zone_code : "";
+  if (zc === "forbidden") return `Only the zone's staff who look after its arenas can ${what}. The zone did not give you that.`;
+  if (zc === "unknown_player" && to) return `The zone knows no player called ${to}. They have to have logged in to the zone.`;
+  return refusalWords(r, zoneMessage);
+}
+
+/** The staff's form to make an arena for themselves or another player (create_arena, zone-link
+    0.21.0): no limit applies, and it opens at once. `ctx`: { el, say, ask, zoneMessage, left, zid,
+    policy, onDone(rec) }. Returns the part, to be put on the page. */
+export function makeArenaForm(ctx) {
+  const { el, say, ask, zoneMessage, left = () => false, zid, policy, onDone } = ctx;
+  const { status, field, input, button } = kit(el);
+  const box = el("div", "ar-make");
+  box.append(el("p", "hint", "As the zone's staff you can make an arena for yourself or for another player. No limit applies, and it opens at once."));
+  const form = el("form", "ar-form ar-make-form");
+  form.setAttribute("novalidate", "");
+  const nameIn = input("input ar-name");
+  nameIn.setAttribute("maxlength", "15");
+  nameIn.setAttribute("spellcheck", "false");
+  const NAME_HINT = "Up to 15 letters, digits and -. Start with a letter and don't end with a digit.";
+  const name = field("Name", nameIn, NAME_HINT);
+  const toIn = input();
+  toIn.setAttribute("maxlength", String(PLAYER_MAX));
+  const TO_HINT = "A player who has logged in to the zone. Leave it empty to own it yourself.";
+  const to = field("Owner", toIn, TO_HINT);
+  const pitchIn = input();
+  pitchIn.setAttribute("maxlength", String(TEXT_MAX));
+  const PITCH_HINT = `Optional: what it is for, in one line. Up to ${TEXT_MAX} characters. Everyone can read it.`;
+  const pitch = field("Pitch", pitchIn, PITCH_HINT);
+  form.append(name.wrap, to.wrap, pitch.wrap);
+  const templates = policy && Array.isArray(policy.templates) ? policy.templates.filter((t) => typeof t === "string") : [];
+  let tplSel = null;
+  if (templates.length > 1) {
+    tplSel = el("select", "input");
+    for (const t of templates) {
+      const o = el("option", "", t);
+      o.value = t;
+      tplSel.append(o);
+    }
+    tplSel.value = templates[0];
+    form.append(field("Start from", tplSel, "The zone copies this arena setup to make it.").wrap);
+  }
+  const go = button("Make this arena", "btn btn-primary");
+  go.type = "submit";
+  const acts = el("div", "acts");
+  acts.append(go);
+  const msg = status("alert");
+  form.append(acts, msg);
+  box.append(form);
+
+  const show = (f, inp, p, hint) => {
+    f.hint.textContent = p || hint;
+    f.hint.dataset.kind = p ? "err" : "";
+    inp.setAttribute("aria-invalid", p ? "true" : "false");
+  };
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const who = String(toIn.value || "").trim();
+    const words = String(pitchIn.value || "").trim();
+    const nameP = nameProblem(nameIn.value);
+    const toP = who ? playerProblem(who) : "";
+    const pitchP = words ? textProblem(words, "The pitch") : "";
+    show(name, nameIn, nameP, NAME_HINT);
+    show(to, toIn, toP, TO_HINT);
+    show(pitch, pitchIn, pitchP, PITCH_HINT);
+    if (nameP || toP || pitchP) { say(msg, nameP || toP || pitchP); return; }
+    const args = { name: String(nameIn.value).trim().toLowerCase() };
+    if (who) args.to = who;
+    if (words) args.pitch = words;
+    if (tplSel && tplSel.value !== templates[0]) args.template = tplSel.value;
+    go.disabled = true;
+    say(msg, "Asking the zone…", "info");
+    const r = await ask(zid, "create_arena", args);
+    go.disabled = false;
+    if (!r || left()) return;
+    if (!r.ok) { say(msg, staffRefusal(r, zoneMessage, who, "make an arena for a player")); return; }
+    const rec = r.data && r.data.ok ? r.data.ok.arena : null;
+    const made = (rec && rec.name) || args.name;
+    const owner = who ? (rec && rec.owner) || who : "";
+    const done = `${made} is open. ${owner ? `${owner} owns it.` : "It is yours."} In the zone, type ?go ${made} to fly there.`;
+    say(msg, done, "ok");
+    nameIn.value = "";
+    toIn.value = "";
+    pitchIn.value = "";
+    // onDone may draw the page again, this form with it: it gets the words to show there
+    if (onDone) await onDone(rec, done);
+  });
+  return box;
+}
+
+/** For the zone's staff: the players with a limit of their own, each with a way back to the
+    zone's, and a form to set one (list_arena_limits, set_arena_limit, zone-link 0.21.0).
+    `ctx`: { el, say, ask, zoneMessage, left, zid, policy }. Fills `box`. */
+export async function showArenaLimits(box, ctx) {
+  const { el, say, ask, zoneMessage, left = () => false, zid, policy } = ctx;
+  const { status, field, input, button } = kit(el);
+  const zoneLimit = arenaLimit(policy, null);
+  box.append(el("p", "hint", `Each player may own ${plural(zoneLimit, "arena")} here, unless you give them a limit of their own. `
+    + "Staff have no limit. Lowering a limit takes no arena away: the player just can't start another."));
+  const list = el("div", "ar-limits-list");
+  const form = el("form", "ar-form ar-limits-form");
+  form.setAttribute("novalidate", "");
+  const whoIn = input();
+  whoIn.setAttribute("maxlength", String(PLAYER_MAX));
+  const WHO_HINT = "A player who has logged in to the zone.";
+  const who = field("Player", whoIn, WHO_HINT);
+  const countIn = input();
+  countIn.setAttribute("inputmode", "numeric");
+  countIn.setAttribute("maxlength", "5");
+  const COUNT_HINT = `A whole number from 0 to ${LIMIT_MAX}.`;
+  const count = field("Arenas they may own", countIn, COUNT_HINT);
+  const go = button("Set their limit", "btn btn-secondary btn-sm");
+  go.type = "submit";
+  const acts = el("div", "acts");
+  acts.append(go);
+  const msg = status("alert");
+  form.append(who.wrap, count.wrap, acts);
+  box.append(list, form, msg);
+
+  async function draw() {
+    const r = await ask(zid, "list_arena_limits");
+    if (!r || left()) return;
+    if (!r.ok) { list.replaceChildren(el("p", "formmsg", staffRefusal(r, zoneMessage, "", "see players' limits"))); return; }
+    const limits = (r.data && r.data.ok && Array.isArray(r.data.ok.limits) ? r.data.ok.limits : [])
+      .filter((l) => l && typeof l.player === "string" && Number.isInteger(l.per_player));
+    if (!limits.length) { list.replaceChildren(el("p", "hint", "No player has a limit of their own.")); return; }
+    const ul = el("ul", "ar-limits");
+    for (const l of limits) {
+      const li = el("li");
+      const back = button(`Back to the zone's ${zoneLimit}`);
+      back.setAttribute("aria-label", `Put ${l.player} back to the zone's limit of ${zoneLimit}`);
+      back.addEventListener("click", () => set(l.player, null, back));
+      li.append(el("span", "ar-limit-name", l.player), el("span", "ar-limit-count", `: may own ${plural(l.per_player, "arena")}`), back);
+      ul.append(li);
+    }
+    list.replaceChildren(ul);
+  }
+
+  async function set(player, value, btn) {
+    btn.disabled = true;
+    say(msg, "Asking the zone…", "info");
+    const r = await ask(zid, "set_arena_limit", { player, per_player: value });
+    btn.disabled = false;
+    if (!r || left()) return false;
+    if (!r.ok) { say(msg, staffRefusal(r, zoneMessage, player, "set a player's limit")); return false; }
+    say(msg, value === null
+      ? `${player} may own as many arenas as the zone allows everyone: ${zoneLimit}.`
+      : `${player} may now own ${plural(value, "arena")} here.`, "ok");
+    await draw();
+    return true;
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const player = String(whoIn.value || "").trim();
+    const raw = String(countIn.value || "").trim();
+    const p = playerProblem(player);
+    const n = /^[0-9]{1,5}$/.test(raw) ? Number(raw) : NaN;
+    const c = Number.isInteger(n) && n <= LIMIT_MAX ? "" : `Give a whole number from 0 to ${LIMIT_MAX}.`;
+    whoIn.setAttribute("aria-invalid", p ? "true" : "false");
+    countIn.setAttribute("aria-invalid", c ? "true" : "false");
+    who.hint.textContent = p || WHO_HINT;
+    who.hint.dataset.kind = p ? "err" : "";
+    count.hint.textContent = c || COUNT_HINT;
+    count.hint.dataset.kind = c ? "err" : "";
+    if (p || c) { say(msg, p || c); return; }
+    if (await set(player, n, go)) {
+      whoIn.value = "";
+      countIn.value = "";
+    }
+  });
+  await draw();
 }
 
 /** An open arena's co-moderators, for its owner: each with Remove, and a form to name another

@@ -51,7 +51,9 @@ API = {
 # "Arenas"), and the co-moderator ops of 0.10.0 (its Step down, and the owner's part on My arenas).
 ARENA_OPS = {"request_arena", "arena_status", "list_my_arenas", "arena_log", "approve_arena",
              "decline_arena", "suspend_arena", "archive_arena", "revive_arena", "transfer_arena",
-             "add_arena_comod", "remove_arena_comod"}
+             "add_arena_comod", "remove_arena_comod",
+             # zone-link 0.21.0: staff make arenas and set a player's limit (My arenas)
+             "create_arena", "list_arena_limits", "set_arena_limit"}
 # The zone link's ops the pages ask for (spec zone-link: Operations, Feature operations). The Features
 # tab installs, configures, updates and removes; it does not read a feature's log (feature_log).
 # An arena's own views (its settings, map and files) are on My arenas.

@@ -220,6 +220,14 @@ requests; it shows the newest 50 events, with Show older. The page cannot know w
 and says "Only the zone's staff can do this" when the zone refuses. Every action is an op the site
 service relays.
 
+My arenas' Start an arena (`static/my-arenas.js`) has the same form, folded, for each zone where the
+player has room for another arena. A zone without room says which arenas they own there and the
+limit, and, where the zone lets its staff set a player's limit, that they can raise it. Since
+zone-link 0.21.0 the limit is the player's own when staff set one (`list_my_arenas` `per_player`).
+For staff it is `null`: neither the per-player nor the per-day limit applies, and the form says so.
+Staff also get Make an arena, for themselves or another player (`create_arena`), and Players' arena limits
+(`list_arena_limits`, `set_arena_limit`), each where the zone's `zone_info` lists the ops.
+
 A zone whose link serves bots (zone-link 0.6.0: zone_info lists `list_bots` and `set_bots`) has a
 Bots tab (`#zone=<id>&tab=bots`, code in `static/zone-bots.js`). An owner picks one of their open
 arenas, when the zone's `owner_writes` includes `bots`; anyone can name another arena, which only
