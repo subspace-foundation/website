@@ -993,6 +993,14 @@ def load_look(setting, variant, files):
     return {"variants": variants, "settings": settings, "problems": problems}
 
 
+def check_feature_id(feature_id, what):
+    if not isinstance(feature_id, str) or not PACK_ID.fullmatch(feature_id):
+        raise PackError(f"{what}: invalid feature id {feature_id!r}")
+    if feature_id in FEATURE_RESERVED or feature_id.startswith("."):
+        raise PackError(f"{what}: id {feature_id!r} is a name the site uses for its own files"
+                        " or starts with a dot")
+
+
 def pack_look(manifest, archive, feature_id, what):
     look = load_look(manifest.get("setting"), manifest.get("variant"), manifest["files"])
     problems = look.pop("problems")
@@ -1002,6 +1010,7 @@ def pack_look(manifest, archive, feature_id, what):
         return None, {}
 
     images = {}
+    check_feature_id(feature_id, what)
     base = Path("static/shots/variants") / feature_id
     for v in look["variants"]:
         path = v["preview"]
@@ -1013,6 +1022,7 @@ def pack_look(manifest, archive, feature_id, what):
                 if name not in manifest["files"]:
                     continue
                 data = archive.read(name)
+                # Check only IHDR here. The client's PNG decoder catches a corrupt body.
                 if (len(data) < 33 or not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
                         or struct.unpack_from(">II", data, 16) != (width, height)):
                     print(f"{what}: {name} must be a {width}x{height} PNG", file=sys.stderr)
@@ -1035,6 +1045,7 @@ def pack_look(manifest, archive, feature_id, what):
 
 
 def write_variant_stills(f, out):
+    check_feature_id(f.feature_id, "variant preview")
     for url, data in f.variant_images.items():
         dest = inside(out, url.lstrip("/"), "variant preview")
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1367,10 +1378,7 @@ def check_built(e: dict, bundle: Path, source_url: str, tool: str, keys: list[st
     f = read_bundle(bundle)
     f.signature, f.key = sig_text, key
     f.source_url, f.source_name = source_url, e["name"]
-    if f.feature_id in FEATURE_RESERVED or f.feature_id.startswith("."):
-        # A leading dot covers "." and "..": the id names a folder under /features/.
-        raise PackError(f"{bundle.name}: id {f.feature_id!r} is a name the site uses for its own files"
-                        " or starts with a dot")
+    check_feature_id(f.feature_id, bundle.name)
     at = (f.feature_id, f.version)
     if at in seen:
         raise PackError(f"{f.feature_id} {f.version} is offered twice ({seen[at]} and {e['name']})")
@@ -1513,6 +1521,13 @@ def newest_with_history(found: list[tuple[Feature, Path]]) -> list[tuple[Feature
             for f, _ in older
         }
         size = len(json.dumps(newest.versions).encode())
+        # The current look lives outside versions. Drop historical looks oldest first.
+        for entry in reversed(newest.versions.values()):
+            if size <= MAX_VERSIONS_JSON:
+                break
+            if "look" in entry:
+                del entry["look"]
+                size = len(json.dumps(newest.versions).encode())
         if size > MAX_VERSIONS_JSON:
             raise PackError(f"{fid}: the older versions' settings come to {size} bytes in features.json; "
                             f"keep at most {MAX_VERSIONS_JSON} (list fewer older versions)")

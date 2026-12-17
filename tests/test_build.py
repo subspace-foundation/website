@@ -135,6 +135,31 @@ class Blurbs(unittest.TestCase):
                          "a &lt;b&gt; <code>c&lt;d&gt;</code> e")
 
 
+class FeatureHistory(unittest.TestCase):
+    def test_large_looks_are_dropped_oldest_first(self):
+        found = []
+        for i in range(build.MAX_OLDER_VERSIONS + 1):
+            f = SimpleNamespace(feature_id="demo", name="Demo", version=f"1.0.{i}",
+                                module=None, migrate=[], owner=None, pack_settings=None,
+                                variant_images={}, look={"variants": [{"name": "x" * 8192}]})
+            found.append((f, Path(f.version)))
+        newest_look = f.look
+        (newest, _), = build.newest_with_history(found)
+        self.assertIs(newest.look, newest_look)
+        self.assertEqual(len(newest.versions), build.MAX_OLDER_VERSIONS)
+        self.assertLessEqual(len(json.dumps(newest.versions).encode()), build.MAX_VERSIONS_JSON)
+        self.assertNotIn("look", newest.versions["1.0.0"])
+        self.assertIn("look", newest.versions[found[-2][0].version])
+
+    def test_variant_stills_refuse_dot_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for fid in ("..", ".x"):
+                images = {f"/static/shots/variants/{fid}/a.png": b""}
+                f = SimpleNamespace(feature_id=fid, variant_images=images)
+                with self.subTest(fid=fid), self.assertRaisesRegex(build.PackError, "starts with a dot"):
+                    build.write_variant_stills(f, Path(tmp))
+
+
 class Build(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
