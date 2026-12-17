@@ -124,7 +124,14 @@ class DocsGuides(unittest.TestCase):
 
     def test_no_private_path_or_address(self):
         for k, text in self.pages.items():
-            self.assertNotRegex(text, r"/Users/|/home/|[\w.]+@[\w-]+\.[a-z]", k)
+            self.assertNotRegex(text, r"/Users/|/home/|/private/|/tmp/|~/|[A-Za-z]:\\|[\w.]+@[\w-]+\.[a-z]", k)
+
+    def test_the_directory_is_not_said_to_leave_out_hidden_arenas(self):
+        """The site's directory lists every active owned arena, whatever its privacy
+        (site-service crates/site-link, directory and public_arenas)."""
+        for k, text in self.pages.items():
+            self.assertNotRegex(text, r"apart from hidden|isn't hidden|open owned", k)
+            self.assertIn("hidden and invite-only ones too", text, k)
 
     def test_no_link_to_the_dare_site(self):
         for k, text in self.pages.items():
