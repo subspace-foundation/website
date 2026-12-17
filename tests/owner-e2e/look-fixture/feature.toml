@@ -1,0 +1,12 @@
+id = "example.look-race"
+version = "1.0.0"
+name = "Look race"
+summary = "The owner walkthrough's look fixture: a team colour pair and a banner style. Not for play."
+license = "MIT"
+
+[requires]
+client_api = ">=0.15"
+
+[owner.settings]
+"look.banner" = { choices = ["classic", "neon"] }
+"look.team_colors" = {}

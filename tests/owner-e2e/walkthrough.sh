@@ -141,6 +141,8 @@ if [ -z "$hub" ]; then
 fi
 zone_keys=()
 if [ "$bundles" = local ]; then
+	python3 "$here/look_fixture.py" "$hub" --origin "$origin" --oss-pack "$bin/oss-pack" --work "$work" \
+		|| die "couldn't add the look fixture to the Hub"
 	say "signing the Hub's bundles with a scratch key"
 	scratch_pub=$("$bin/oss-pack" feature keygen "$scratch_key" | sed -n 's/^ *public key: *\([0-9a-f]\{64\}\)$/\1/p')
 	[ -n "$scratch_pub" ] || die "oss-pack feature keygen gave no public key"
@@ -148,7 +150,7 @@ if [ "$bundles" = local ]; then
 		--oss-pack "$bin/oss-pack" || die "couldn't sign the Hub's bundles"
 	rm -f "$scratch_key"
 	echo "   the scratch key's secret half is deleted; the zone trusts only $scratch_pub"
-	zone_keys=(--sources "$origin" --key "$scratch_pub")
+	zone_keys=(--sources "$origin" --key "$scratch_pub" --owner-extra example.look-race)
 fi
 [ -f "$hub/features/features.json" ] || die "$hub has no features/features.json"
 cat_dir=$hub
@@ -237,11 +239,14 @@ grep -q "logged in to user database server" "$work/zone.log" || die "the zone di
 step "ok   stack: Hub, site-service with its biller, and the zone linked to the site"
 
 # --- the owner's pages, in headless Chrome
+look_flag=''
+[ "$bundles" = local ] && look_flag=--look
 bind_cmd="OSS_BOT_PASSWORD=\$(cat '$work/secrets/owner.pw') '$bin/oss-bot' --server 127.0.0.1:$ZONE_PORT --name '$owner' --no-extensions --chat \"?link \$CODE\" --duration 6 2>&1"
 say "the owner's pages"
 set +e
 node "$here/drive.mjs" --hub "$origin" --work "$work" --chrome "$chrome" --name "$owner" \
-	--password "$(cat "$work/secrets/owner.pw")" --arena "$arena" --bind-cmd "$bind_cmd" --layout big-score | tee "$work/drive.log"
+	--password "$(cat "$work/secrets/owner.pw")" --arena "$arena" --bind-cmd "$bind_cmd" --layout big-score \
+	${look_flag:+"$look_flag"} | tee "$work/drive.log"
 drove=${PIPESTATUS[0]}
 set -e
 while IFS= read -r l; do case $l in ok*|FAIL*) results+=("$l") ;; esac; done <"$work/drive.log"
@@ -330,4 +335,16 @@ OWNER_E2E_BUNDLES=$bundles OWNER_E2E_OSSC=$ossc OWNER_E2E_MATE=$player OWNER_E2E
 	"$origin/api/me/zones/$zid/ops" "$ojar" | tee "$work/hud.log"
 set -e
 while IFS= read -r l; do case $l in ok*|FAIL*) results+=("$l") ;; esac; done <"$work/hud.log"
+
+# --- the look the owner applied (drive.mjs's look step): in the zone's store, and in the real client
+if [ "$bundles" = local ]; then
+	say "the look"
+	set +e
+	OWNER_E2E_OSSC=$ossc "$here/look_check.sh" "$work" "127.0.0.1:$ZONE_PORT" "$arena" "$owner" "$work/secrets/owner.pw" \
+		| tee "$work/look.log"
+	set -e
+	while IFS= read -r l; do case $l in ok*|FAIL*) results+=("$l") ;; esac; done <"$work/look.log"
+else
+	echo "   the look steps need --bundles local: the look fixture is signed with the run's scratch key"
+fi
 finish
