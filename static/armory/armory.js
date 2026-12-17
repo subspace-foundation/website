@@ -186,11 +186,11 @@
   /**
    * The cell editor for sheets of many small pictures: edit cell by cell, then keep it as a new picture,
    * for item icons either the entire sheet or just the icons changed (armory-icons.js). `patch` is a
-   * single-icon item to edit, opened over the sheet at sheetUrl.
+   * single-icon item to edit, opened over the sheet at sheetUrl. free: open on the sheet's free images.
    */
-  function openCells(kind, label, sheetUrl, patch = null) {
+  function openCells(kind, label, sheetUrl, patch = null, free = false) {
     void Kit.editCells({
-      kind, title: `${label}: cells`, sheetUrl, name: patch?.name ?? `My ${label.toLowerCase()}`, doorUrl: boomUrl("icondoor"), pictureUrl: ACCT + "/armory/picture",
+      kind, free, title: `${label}: cells`, sheetUrl, name: patch?.name ?? `My ${label.toLowerCase()}`, doorUrl: boomUrl("icondoor"), pictureUrl: ACCT + "/armory/picture",
       patch: patch && { url: `${ACCT}/armory/sheet?id=${patch.id}`, cells: patch.cells },
       actions: [{ label: "Add to Armory", primary: true, keeps: true, run: async (bytes, name, { cells } = {}) => {
         await post(ACCT + "/armory/add", { kind, name, source: "uploaded", sheet: b64(bytes), cells });
@@ -315,7 +315,16 @@
   }
 
   function group(k, label, cards, wide = false, note = "") {
-    return el("section", { class: "armgroup", "aria-label": label }, groupHead(k, label, note), el("ul", { class: "armgrid" + (wide ? " wide" : "") }, ...cards));
+    return el("section", { class: "armgroup", "aria-label": label }, groupHead(k, label, note), freeLine(k, label), el("ul", { class: "armgrid" + (wide ? " wide" : "") }, ...cards));
+  }
+  /** A cell sheet's free images (the slots the game never draws), named, and a way to fill one; null when it has none. */
+  function freeLine(k, label) {
+    const free = Kit.hasCells(k) ? Kit.freeImages(k) : [];
+    if (!free.length) return null;
+    const use = el("button", { type: "button", class: "small ghost", text: "Use a free image…", title: "Draw, upload or copy a picture into a slot the game never draws, then keep it" });
+    use.addEventListener("click", () => { kind = k; openCells(k, label, wornSheetUrl(k), null, true); });
+    return el("div", { class: "armfree" }, el("span", { class: "akbadge", text: free.length === 1 ? "1 free image" : `${free.length} free images` }),
+      el("span", { class: "dim small", text: `${Kit.freeWords(k)}: the game never draws ${free.length === 1 ? "it, so it is" : "these, so they are"} yours to fill, keep and wear.` }), use);
   }
   const empty = (text) => el("li", { class: "empty", text });
 
