@@ -1,0 +1,67 @@
+/* LVZ studio (studio.js) on /create/lvz/: Dare's LVZ editor's layout (a bar, then images and files,
+   the screen or map preview, and the objects with their form) in the site's look: site.css tokens,
+   the create pages' buttons and button-like file pickers, kickers, and the Tileset tool's panels. */
+.lvz-wrap { max-width: min(1680px, calc(100% - 2 * var(--gutter))); padding: 0; }
+.lvzstudio { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
+.create-page .lvzstudio button:not(.link) { height: 30px; padding: 0 10px; font-size: 13px; }
+.create-page .lvzstudio .button-like { height: 30px; padding: 0 10px; font-size: 13px; display: inline-flex; align-items: center; cursor: pointer; }
+.create-page .lvzstudio button.button:not(.link):not(.api-item) { height: 30px; padding: 0 14px; font-size: 13px; }
+.create-page .lvzstudio select { height: 30px; font-size: 13px; }
+.create-page .lvzstudio input[type="number"] { height: 28px; padding: 0 6px; font-size: 13px; }
+.create-page .lvzstudio input[type="checkbox"] { height: auto; width: auto; padding: 0; margin: 0 6px 0 0; accent-color: var(--signal); vertical-align: -2px; }
+.create-page .lvzstudio .hint { font-size: 13px; margin: 0; }
+.create-page .lvzstudio button.lz-danger:hover { border-color: var(--err); color: var(--err); }
+
+.lvzstudio .lz-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.lvzstudio .lz-bar select { max-width: 260px; }
+.lvzstudio .lz-name { font-size: 14px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.lvzstudio .lz-dirty { font: 600 10px/1 var(--text); letter-spacing: .06em; color: var(--warn); background: var(--warn-dim); padding: 3px 6px; border-radius: var(--r-s); }
+.lvzstudio .lz-grow { flex: 1; }
+.lvzstudio .lz-msg { margin: 0; padding: 8px 12px; min-height: 1.4em; font-size: 13px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.lvzstudio .lz-msg:empty { display: none; }
+.lvzstudio .lz-msg.ok { color: var(--ok); }
+.lvzstudio .lz-msg.bad { color: var(--err); }
+.lvzstudio .lz-body { display: grid; grid-template-columns: minmax(240px, 290px) minmax(0, 1fr) minmax(250px, 320px); align-items: start; }
+.lvzstudio .lz-col { display: flex; flex-direction: column; min-width: 0; }
+.lvzstudio .lz-body > .lz-col:first-child { border-right: 1px solid var(--line); }
+.lvzstudio .lz-body > .lz-col:last-child { border-left: 1px solid var(--line); }
+.lvzstudio .lz-card { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.lvzstudio .lz-card:last-child { border-bottom: 0; }
+.lvzstudio .lz-card .kicker { margin: 0; font: 600 11px/1 var(--text); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); display: flex; gap: 8px; align-items: center; }
+.lvzstudio .lz-card .kicker .hint { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.lvzstudio .lz-card p { margin: 0; }
+.lvzstudio .lz-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lvzstudio .lz-mini { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.create-page .lvzstudio .lz-mini input[type="number"] { width: 4.4em; height: 26px; padding: 0 4px; font-size: 12px; }
+.lvzstudio ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 340px; overflow: auto; }
+.lvzstudio .lz-images li { display: flex; gap: 10px; align-items: flex-start; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.lvzstudio .lz-thumb { width: 40px; height: 40px; flex: none; border: 1px solid var(--line); border-radius: var(--r-s); image-rendering: pixelated; }
+.lvzstudio .lz-iminfo { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; }
+.lvzstudio .lz-iminfo b { color: var(--ink); overflow-wrap: anywhere; }
+.lvzstudio .lz-iminfo b.missing { color: var(--warn); }
+.create-page .lvzstudio .lz-iminfo button { align-self: flex-start; }
+.lvzstudio .lz-files li { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.lvzstudio .lz-fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.create-page .lvzstudio button.lz-icon { width: 30px; padding: 0; justify-content: center; }
+.create-page .lvzstudio .lz-objs li button.open { width: 100%; text-align: left; justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/1 var(--mono); }
+.create-page .lvzstudio .lz-objs li button.on { border-color: var(--signal); color: var(--signal); background: var(--signal-dim); }
+.lvzstudio .lz-f { display: grid; grid-template-columns: 5.5em 1fr; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.create-page .lvzstudio .lz-f select, .create-page .lvzstudio .lz-f input { min-width: 0; width: 100%; }
+.lvzstudio .lz-warn { color: var(--warn); }
+.lvzstudio .lz-main { min-width: 0; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.lvzstudio .lz-tabs { display: flex; gap: 6px; }
+.create-page .lvzstudio .lz-tabs button.on { border-color: var(--signal); color: var(--signal); background: var(--signal-dim); }
+.lvzstudio .lz-pane { display: flex; flex-direction: column; gap: 8px; }
+.lvzstudio .lz-pane[hidden] { display: none; }
+.lvzstudio .lz-screen { width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--r-s); background: #000; image-rendering: pixelated; touch-action: none; }
+.lvzstudio .lz-screen:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.lvzstudio .lz-mapview { width: min(512px, 100%); height: auto; aspect-ratio: 1; border: 1px solid var(--line); border-radius: var(--r-s); image-rendering: pixelated; }
+@media (max-width: 1180px) {
+  .lvzstudio .lz-body { grid-template-columns: minmax(0, 1fr) minmax(240px, 300px); }
+  .lvzstudio .lz-body > .lz-col:first-child { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
+  .lvzstudio .lz-body > .lz-col:first-child .lz-card { flex: 1 1 260px; border-bottom: 0; }
+}
+@media (max-width: 760px) {
+  .lvzstudio .lz-body { grid-template-columns: minmax(0, 1fr); }
+  .lvzstudio .lz-body > .lz-col:last-child { border-left: 0; border-top: 1px solid var(--line); }
+}

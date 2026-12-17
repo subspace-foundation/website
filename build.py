@@ -3285,6 +3285,9 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         render("map.html", "Map editor · Create · Foundation", "/create/", "", classic=classic), "utf-8")
     (out / "create" / "tiles" / "index.html").write_text(
         render("tiles.html", "Tileset · Create · Foundation", "/create/", "", classic=classic), "utf-8")
+    (out / "create" / "lvz").mkdir()
+    (out / "create" / "lvz" / "index.html").write_text(
+        render("lvz.html", "LVZ studio · Create · Foundation", "/create/", ""), "utf-8")
     tiles = collect_classic_tiles(sources, local, cache or ROOT / ".cache")
     if tiles:
         (out / "create" / "map" / "tiles.bm2").write_bytes(tiles)
