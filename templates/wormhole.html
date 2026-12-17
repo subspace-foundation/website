@@ -1,5 +1,6 @@
 <link rel="stylesheet" href="/static/zones.css">
 <link rel="stylesheet" href="/static/owner-settings.css">
+<link rel="stylesheet" href="/static/chat.css">
 <div class="wrap zone-page" data-zone-page data-zone-name="$zone_name" data-owned="$owned">
 <section class="page-head zone-head">
   <h1 class="wormhole-logo zone-logo"><span class="wormhole-mark" aria-hidden="true"></span><span class="wormhole-word">Wormhole</span></h1>
@@ -19,6 +20,14 @@
   <noscript><p class="hint">The open arenas are read from the site in your browser. Turn JavaScript on to see them, or open the <a class="link" href="$all_arenas">arena directory</a>.</p></noscript>
   <p class="formmsg" id="zp-msg" role="status"></p>
   <ul class="ad-list" id="zp-list"></ul>
+</section>
+
+<section class="set-sec zone-sec" aria-labelledby="zone-chat-h">
+  <div class="sec-head"><h2 class="h2" id="zone-chat-h">Live chat</h2></div>
+  <p class="hint">What is said in Wormhole's arenas now, and who is there. Pick an arena to follow it.</p>
+  <div class="zone-chat" data-chat data-api="/live/wormhole" data-play="$wormhole_url">
+    <noscript><p class="hint">The chat is read from the zone in your browser. Turn JavaScript on to follow it, or <a class="link" href="$wormhole_url">play in your browser</a>.</p></noscript>
+  </div>
 </section>
 
 <section class="set-sec zone-sec" aria-labelledby="zone-rules-h">

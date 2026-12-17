@@ -193,6 +193,10 @@
     import("/static/roadmap.js").then((m) => m.mount(document))
       .catch(() => document.documentElement.classList.add("acct-off"));
   }
+  // Wormhole's live chat (/zones/wormhole/): read-only, through the site's relay; its own module.
+  if ($("[data-chat]")) {
+    import("/static/chat.js").then((m) => m.mount(document)).catch(() => {});
+  }
   // My Armory (/armory/): its own module, which builds on account.js.
   if ($("[data-armory]")) {
     import("/static/armory.js").then((m) => m.mount(document))

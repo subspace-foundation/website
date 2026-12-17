@@ -1,0 +1,60 @@
+/* The live chat panel (chat.js, website#342), ported from the Dare zone's chat.css. On Wormhole's page
+   it sits in the page's flow (not floating over it, as on Dare's home page), and keeps Dare's look:
+   no fills, outlined controls, players beside the lines. Everything is scoped to .chat. */
+.chat { --c-ink: #eef3fa; --c-muted: #b3bfcf; --c-line: #243247; --c-cyan: #5cc4da;
+  position: relative; display: flex; flex-direction: column; box-sizing: border-box; height: 420px; max-width: 100%;
+  color: var(--c-ink); font-size: 1rem; line-height: 1.55;
+  background: #0a0f17f2; border: 1px solid var(--c-line); border-radius: 8px; box-shadow: 0 24px 50px -18px #000e; }
+.chat *, .chat *::before, .chat *::after { box-sizing: border-box; }
+.chat.folded { height: auto !important; }
+.chat.folded .chatbody, .chat.folded .grip { display: none; }
+.chathead { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--c-line); }
+.chat.folded .chathead { border-bottom: 0; }
+.chat .dim { color: var(--c-muted); font-size: .8rem; }
+.chat .chatwhere { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+.chat .chatpick { display: inline-flex; align-items: center; gap: 8px; margin: 0; min-width: 0; color: var(--c-muted);
+  font-size: .78rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+.chat .chatpick select { appearance: none; -webkit-appearance: none; min-width: 0; max-width: 14rem; min-height: 34px; margin: 0; cursor: pointer;
+  padding: 4px 30px 4px 10px; font: inherit; font-size: .95rem; letter-spacing: .04em; text-transform: none; color: var(--c-cyan);
+  border: 1px solid var(--c-line); border-radius: 5px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%235cc4da' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 9px center / 12px 8px no-repeat; }
+.chat .chatpick select option { color: var(--c-ink); background: #0a0f17; }
+.chat .ghostbtn { flex: none; display: inline-flex; align-items: center; justify-content: center; margin: 0; padding: 6px 12px; cursor: pointer;
+  font: inherit; font-size: .8rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--c-ink);
+  border: 1px solid #3a4d68; border-radius: 5px; background: none; transition: border-color .15s, color .15s; }
+.chat .ghostbtn:hover { color: #fff; border-color: #6f86a6; }
+
+.chatbody { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(120px, 30%) minmax(0, 1fr); }
+.chatmain { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.chat .players { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--c-line); }
+.chat .players h3 { margin: 0; padding: 8px 12px; color: var(--c-muted); font-size: .78rem; font-weight: 700; letter-spacing: .16em;
+  text-transform: uppercase; border-bottom: 1px solid var(--c-line); }
+.chat .players ul { list-style: none; margin: 0; padding: 4px 6px 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.chat .players li { margin: 0; padding: 3px 6px; overflow-wrap: anywhere; }
+.chat .players li.freq { color: var(--c-muted); font-size: .74rem; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; padding: 6px 6px 2px; }
+.chat .players li.player { display: flex; justify-content: space-between; gap: 8px; font-size: .88rem; line-height: 1.4; }
+.chat .players .pname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat .players .ship { flex: none; color: var(--c-muted); font-size: .75rem; }
+
+.chat .lines { list-style: none; margin: 0; padding: 8px 12px; flex: 1 1 auto; min-height: 80px; overflow-y: auto; font-size: .88rem; line-height: 1.4; }
+.chat .lines .line { padding: 2px 0; overflow-wrap: anywhere; }
+.chat .lines time { color: #a3b1c4; font-size: .72rem; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.chat .lines .from { color: var(--c-cyan); margin-right: 6px; }
+.chat .chatnote { margin: 0; padding: 10px 12px; border-top: 1px solid var(--c-line); }
+.chat a:focus-visible, .chat button:focus-visible, .chat select:focus-visible { outline: 1px solid var(--c-cyan); outline-offset: 3px; }
+
+/* Resize handles (chat.js adds them): the right edge, the bottom edge and their corner. */
+.chat .grip { position: absolute; z-index: 2; touch-action: none; }
+.chat .grip-s { left: 10px; right: 10px; bottom: -4px; height: 8px; cursor: ns-resize; }
+.chat .grip-e { top: 10px; bottom: 10px; right: -4px; width: 8px; cursor: ew-resize; }
+.chat .grip-se { right: -5px; bottom: -5px; width: 16px; height: 16px; cursor: nwse-resize; }
+.chat .grip-se::after { content: ""; position: absolute; right: 7px; bottom: 7px; width: 8px; height: 8px;
+  border-right: 1px solid #3a4d68; border-bottom: 1px solid #3a4d68; }
+.chat:hover .grip-se::after { border-color: var(--c-cyan); }
+.chat.resizing { user-select: none; border-color: var(--c-cyan); }
+@media (max-width: 860px) {
+  .chat { height: 380px; }
+  .chatbody { grid-template-columns: minmax(100px, 34%) minmax(0, 1fr); }
+  .chat .grip { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .chat .ghostbtn { transition: none; } }
