@@ -111,7 +111,7 @@ const POLICY = { mode: "approve", per_player: 1, per_day: 5, archive_after_days:
 
 /** A zone that answers the arena ops from its own records and log; `staff` says whether the bound
     player has the zone's staff rights. Every call is kept in `calls`. */
-function fakeZone({ staff = false, records = [], refuse = {}, filler = 0, policy = POLICY } = {}) {
+function fakeZone({ staff = false, records = [], refuse = {}, filler = 0, policy = POLICY, myLimit } = {}) {
   const recs = new Map(records.map((r) => [r.name, { template: "default", reason: null, ...r }]));
   const log = [];
   let at = 1800000000;
@@ -131,7 +131,7 @@ function fakeZone({ staff = false, records = [], refuse = {}, filler = 0, policy
     const staffOnly = () => (staff ? null : zoneError("forbidden", "Your group may not decide arenas."));
     switch (op) {
       case "zone_info": return [200, { ok: { name: "Test Zone", scopes: ["read", "arenas"], players: 1, arenas: policy } }];
-      case "list_my_arenas": return [200, { ok: { arenas: [...recs.values()].filter((r) => r.owner === "nova") } }];
+      case "list_my_arenas": return [200, { ok: { arenas: [...recs.values()].filter((r) => r.owner === "nova"), ...(myLimit !== undefined ? { per_player: myLimit } : {}) } }];
       case "arena_log": return [200, { ok: { events: log.filter((e) => e.seq > (a.after || 0)).slice(0, 200) } }];
       case "arena_status": return rec ? [200, { ok: { arena: rec } }] : zoneError("not_found", "No such arena.");
       case "request_arena": {
@@ -386,6 +386,27 @@ test("with no arena setups in the policy, the start button is off and says why",
   const start = section(body, "Start an arena");
   assert.equal(start.button("Ask for this arena").disabled, true);
   assert.match(start.textContent, /no arena setup to start one from/);
+});
+
+test("zone-link 0.21.0: the form follows the limit that applies to you (staff: none; your own)", async () => {
+  // staff, on a zone that takes no requests from players: a form they can use, and why
+  const staff = await openTab(fakeZone({ myLimit: null, policy: { ...POLICY, per_day: 0 } }));
+  const s1 = section(staff.body, "Start an arena");
+  assert.equal(s1.button("Ask for this arena").disabled, false);
+  assert.match(s1.textContent, /You are the zone's staff: no limit applies to you\./);
+  assert.doesNotMatch(s1.textContent, /not taking arena requests/);
+  // a player whose own limit replaces PerPlayer; PerDay still applies to them
+  const own = await openTab(fakeZone({ myLimit: 3 }));
+  const s2 = section(own.body, "Start an arena");
+  assert.match(s2.textContent, /You may own 3 arenas here: the zone's staff set your limit\./);
+  assert.doesNotMatch(s2.textContent, /Each player may own/);
+  const noDay = await openTab(fakeZone({ myLimit: 3, policy: { ...POLICY, per_day: 0 } }));
+  assert.equal(section(noDay.body, "Start an arena").button("Ask for this arena").disabled, true);
+  // a zone before 0.21.0: the policy's, as before, with no extra request
+  const old = fakeZone();
+  const o = await openTab(old);
+  assert.match(section(o.body, "Start an arena").textContent, /Each player may own 1 arena here\./);
+  assert.deepEqual(ops(old), ["zone_info", "list_my_arenas", "arena_log"]);
 });
 
 /* ------------------------------------------------------------ the public page */
