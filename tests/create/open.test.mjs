@@ -1,6 +1,9 @@
 // Tests for opening any pack in the pack creator: the TOML and zip readers, the opened-pack
 // report, a design on top, writing an opened pack back out, and packs kept in the browser.
 // Run: node --test tests/create/
+import { readFile } from "node:fs/promises";
+import { Editor } from "../../static/create/editor.js";
+import { editorFiles } from "../../static/create/editor-page.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readToml } from "../../static/create/toml.js";
@@ -267,4 +270,24 @@ test("savedWhen says it plainly", () => {
   assert.equal(savedWhen(now - 86400000, now), "yesterday");
   assert.equal(savedWhen(now - 4 * 86400000, now), "4 days ago");
   assert.equal(savedWhen(now - 40 * 86400000, now), "2026-10-28");
+});
+
+test("saving a one-at-a-time group upgrades the opened pack's runtime", async (t) => {
+  const runtime = await readFile(new URL("../../static/create/designer/runtime.lua", import.meta.url), "utf8");
+  const old = "-- Foundation pack designer runtime 1.2.1. MIT licence\nlocal M = { version = '1.2.1' }";
+  const files = designerFiles({ ...BLANK_DESIGN, runtime: "1.2.1" }, old);
+  const report = await openPack(await pack(files, { api_version: 2 }));
+  const ed = new Editor(report.design);
+  const other = report.files.filter((f) => f.path !== DESIGN_PATH);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(url, "/static/create/designer/runtime.lua");
+    return new Response(runtime);
+  });
+  const group = ed.group(ed.add("text"));
+  const unchanged = await editorFiles(other, ed.design);
+  assert.equal(dec.decode(unchanged.find((f) => f.path === RUNTIME_PATH).data), old);
+  ed.set(group, "one_at_a_time", true);
+  const saved = await openPack(await packBytes(report, { files: await editorFiles(other, ed.design) }));
+  assert.equal(saved.design.runtime, "1.3.0");
+  assert.equal(dec.decode(saved.files.find((f) => f.path === RUNTIME_PATH).data), runtime);
 });
