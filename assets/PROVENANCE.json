@@ -165,7 +165,8 @@
       "location": "repository",
       "scope": "file",
       "paths": [
-        "data/oss-server-settings.tsv"
+        "data/oss-server-settings.tsv",
+        "data/COPYING"
       ],
       "category": "third-party",
       "creator": {

@@ -50,19 +50,19 @@ export const EXCLUDED_SECTIONS = {
   // the classic modes
   Flag: `a classic flag game's rule, ${ALL_SETTINGS} (Flags and balls), its flag spawn by the map editor's spawn labels; ${CLASSIC}`,
   Soccer: `a classic soccer game's rule, ${ALL_SETTINGS} (Flags and balls), its ball spawns by the map editor's spawn labels; ${CLASSIC}`,
-  TurfReward: `a classic turf game's reward, ${ALL_SETTINGS} (Flags and balls); ${CLASSIC}`,
+  TurfReward: `a classic turf game's reward, ${ALL_SETTINGS} (Other); ${CLASSIC}`,
   Periodic: `the classic periodic reward for holding flags, ${ALL_SETTINGS} (Game rules); ${CLASSIC}`,
   Kill: `kill points and bounty, ${ALL_SETTINGS} (Game rules): every mode shares them`,
   // the arena's other rules
   Team: `teams and frequencies, ${ALL_SETTINGS} (Game rules): a game mode's teams are its own fields`,
   Spawn: "where each team starts, set by the map editor's spawn labels and All settings (Spawns)",
   Spectator: `what spectators see, ${ALL_SETTINGS} (Game rules)`,
-  Misc: `the arena's general rules, ${ALL_SETTINGS} (Game rules); its greeting and timed messages on the arena's Controls`,
+  Misc: `the arena's general rules, ${ALL_SETTINGS} (Game rules; its messages under Chat); the greeting and timed messages also on the arena's Controls`,
   Door: `the map's doors, ${ALL_SETTINGS} (Game rules)`,
   Wormhole: `the map's wormholes, ${ALL_SETTINGS} (Game rules)`,
   Radar: `the radar, ${ALL_SETTINGS} (Chat)`,
   General: `the arena's player counts and score group, ${ALL_SETTINGS} (Game rules)`,
-  Banners: "how players' banners show, the zone's and the arena's look rather than a mode's",
+  Banners: `how players' banners show, not a mode's: the zone operator's, or ${ALL_SETTINGS} (Other)`,
   Npc: "the server's NPC packs and their limits: the zone operator's, or All settings; not the Bots tab, which runs headless bots",
   // not game design
   Chat: NOT_DESIGN,
@@ -77,7 +77,7 @@ export const EXCLUDED_SECTIONS = {
 
 /** Single settings left out for a reason of their own, ahead of their section's. */
 export const EXCLUDED_KEYS = {
-  "General:Map": "the arena's map, put on by the map editor and the Armory",
+  "General:Map": "the arena's map, set on the arena's Map, or put on from the map editor or the Armory",
   "General:LevelFiles": "the arena's level files (.lvz), put on by the arena's Look",
   "General:ExtraLevelFilesKeys": "the arena's level files (.lvz), put on by the arena's Look",
   "Misc:TimedGame": `a timed game for the whole arena, ${ALL_SETTINGS} (Game rules): a game mode times its own rounds`,
