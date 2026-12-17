@@ -76,7 +76,7 @@ function site(opts = {}) {
   let releasePut = () => {};
   const putHeld = opts.slowPut ? new Promise((r) => { releasePut = r; }) : Promise.resolve();
   let lib = (opts.items || []).map((m) => ({ ...m })); // copies: a rename here never changes the test's own items
-  const held = { me: null, rename: null }, letGo = {};
+  const held = { me: null, rename: null, list: null }, letGo = {};
   const hold = (what) => { held[what] = new Promise((r) => { letGo[what] = () => { held[what] = null; r(); }; }); };
   let keepCalls = 0, kept = 0, releaseKeep = () => {};
   const keepHeld = opts.slowKeep ? new Promise((r) => { releaseKeep = r; }) : Promise.resolve();
@@ -108,7 +108,7 @@ function site(opts = {}) {
     }
     if (u === "/api/me") { await held.me; return json({ names: [{ name: "Pilot" }] }); }
     if (u === "/api/me/zones") return json({ zones: [{ zone_id: ZONE, online: true, bindings: [{}] }] });
-    if (u === "/api/me/armory" && method === "GET") return json({ items: lib });
+    if (u === "/api/me/armory" && method === "GET") { const body = json({ items: lib }); await held.list; return body; }
     if (u.startsWith("/api/me/armory/") && method === "PATCH") {
       const id = decodeURIComponent(u.split("/").pop());
       const { name } = typeof init.body === "string" ? JSON.parse(init.body) : init.body;
@@ -1119,6 +1119,37 @@ test("a kept copy removed in another tab is forgotten: Save is on again, and the
   await ed.settle();
   assert.equal(s.ops().filter((w) => w === "keep").length, 2, "kept again");
   assert.deepEqual(s.calls.filter(([w]) => w === "remove"), [], "nothing replaced: nothing removed");
+  assert.equal(ed.$("msg").textContent, "Saved map in Your maps.");
+  assert.equal(ed.$("libsave").disabled, true, "kept under the name shown");
+});
+
+test("a stale list read landing after a keep doesn't forget the copy the keep made: the next Save updates it", async () => {
+  const s = site({ items: OTHER });
+  confirms();
+  Dlg.prompt = async () => "Twin forts";
+  const ed = await openEditor(s.fetch, "");
+  await ed.settle();
+  await drawTile(ed);
+  await ed.$("libsave").click(); // m1: this version
+  await ed.settle();
+  assert.equal(ed.$("libsave").disabled, true, "kept");
+  await drawTile2(ed); // a newer version: the next keep replaces m1 with m2
+  s.hold("list");
+  const rename = ed.$("libmaps").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Rename other");
+  await rename.click(); // a read of the list starts: its answer waits, with m1 and no m2 in it
+  await ed.$("libsave").click(); // m2 replaces m1 while the read waits
+  await ed.settle();
+  s.letGo("list"); // the stale answer lands after the keep
+  await ed.settle();
+  assert.equal(ed.$("libsave").disabled, true, "the copy just kept is still the open map's");
+  const view = ed.$("view"), at = { offsetX: 160, offsetY: 90, clientX: 160, clientY: 90, button: 0, pointerId: 1 };
+  await view.fire("pointerdown", at); await view.fire("pointerup", at);
+  await ed.settle(4);
+  await ed.$("libsave").click(); // updates m2, not a new copy beside it
+  await ed.settle();
+  assert.equal(s.ops().filter((w) => w === "keep").length, 3, "m1, m2 and this one");
+  assert.deepEqual(s.calls.filter(([w]) => w === "remove").map(([, id]) => id), ["m1", "m2"], "the last Save replaced the kept copy");
+  assert.deepEqual(s.names(), ["Twin forts", "map"], "no second copy of the map left");
   assert.equal(ed.$("msg").textContent, "Saved map in Your maps.");
   assert.equal(ed.$("libsave").disabled, true, "kept under the name shown");
 });

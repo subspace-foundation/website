@@ -912,12 +912,14 @@ function noteLib() {
     of the copy of a map no longer open carries over only to keeps of the version that copy holds (or an
     older one), since a newer version's copy is one of its own, and the two would share the name. */
 let libBusy = Promise.resolve();
+let libKeeps = 0; // keeps asked for and not done yet: a read of the list answers too late to forget the copy a keep is making
 const keptOf = new Map(); // gen → { seq, name, id }: the latest copy kept of each map opened, adopted or not
 // { gen, from, to, seq }: renames in the Your maps list of copies kept here, in order: the open map's
 // (no seq), and those of copies of maps no longer open (seq: the version that copy holds)
 const listRenames = [];
 function keepInLib(bytes, seq = changeSeq, { name = Lib.itemName($("mapname").value), gen = mapGen, at = listRenames.length } = {}) {
-  const run = libBusy.then(() => keepNow(bytes, seq, renamedSince(at, gen, name, seq), gen));
+  libKeeps++;
+  const run = libBusy.then(() => keepNow(bytes, seq, renamedSince(at, gen, name, seq), gen)).finally(() => { libKeeps--; });
   libBusy = run.catch(() => {});
   return run;
 }
@@ -1020,12 +1022,14 @@ async function loadLib() {
     },
   };
   if (takes === false) { Lib.renderMaps(document, list, [], { on, state: "off" }); $("libcount").textContent = ""; return; }
+  const was = libId; // the copy this read is about: a keep landing meanwhile changes what the open map is kept as
   const r = await client.listAll();
   const state = r.ok ? "ok" : r.error && r.error.code === "not_signed_in" ? "out" : "error";
   const maps = Lib.mapsOf(r);
   // website#420: a kept copy removed elsewhere (another tab) is gone from the list: forget it, so the
-  // next keep makes a new item instead of renaming or updating a gone one
-  if (r.ok && libId && !maps.some((m) => m.id === libId)) { libId = ""; libSeq = -1; noteLib(); }
+  // next keep makes a new item instead of renaming or updating a gone one. Only the copy this read
+  // started with, and never while a keep is on its way: a keep's copy is newer than this answer.
+  if (r.ok && libId && libId === was && !libKeeps && !maps.some((m) => m.id === libId)) { libId = ""; libSeq = -1; noteLib(); }
   Lib.renderMaps(document, list, maps, { current: libId, on, state });
   $("libcount").textContent = r.ok ? String(maps.length) : "";
 }
