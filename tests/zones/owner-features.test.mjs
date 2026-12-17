@@ -825,3 +825,98 @@ test("a co-moderator gets no Add list; a zone listing none still points to Bundl
   const { part: none } = await openFeatures(fakeSite({ more: { owner_may: "none", owner_list: [] } }));
   assert.match(words(none), /lists no bundles for owners, so none can be added from here\.Find more on Bundles\./);
 });
+
+/* ------------------------------------------------------------ the Look editor (website#208) */
+
+/** An invented HUD bundle without a module: its pack's look, three settings of which [owner] names
+    two, and a text one. */
+const HUD_LOOK = {
+  variants: [
+    { set: "banner", id: "classic", name: "Classic", description: null, dir: "b/classic", preview: null },
+    { set: "banner", id: "neon", name: "Neon", description: null, dir: "b/neon", preview: null },
+  ],
+  settings: [
+    { key: "banner", type: "variant", name: "Banner style", group: "Banners", help: null, player: false, per_team: null, from: "banner", default: "classic", show_if: null },
+    { key: "capture_text", type: "text", name: "Capture text", group: "Banners", help: null, player: false, per_team: null, max: 32, tokens: ["team"], default: "{team} CAPTURES!", show_if: null },
+    { key: "team_colors", type: "color", name: "Team colours", group: "Colours", help: null, player: true, per_team: 2, palette: null, default: ["#F5D04A", "#4AA8F5"], show_if: null },
+  ],
+};
+const HUD = {
+  id: "example.ctf-hud", version: "2.0.0", name: "CTF HUD", summary: "A HUD for capture the flag.", settings: [],
+  owner: { settings: { "look.banner": {}, "look.capture_text": {} } }, pack_settings: {}, look: HUD_LOOK, versions: {},
+};
+const hudSite = (more = {}, installed = [entry(HUD, { "look.banner": "neon" }), entry(ROUND, {})]) =>
+  fakeSite({ catalogue: [FLAG, ROUND, HUD], installed, more: { owner_list: ["example.flag-run", "example.round-mode", "example.ctf-hud"], ...more } });
+const lookBox = (part) => part.all().find((e) => e.className === "lk");
+const lookRow = (box, key) => box.all().find((e) => e.dataset.key === key);
+
+test("an owner opens a bundle's Look, sets what [owner] allows, and applies it through the zone", async () => {
+  const fetch = hudSite();
+  const { part } = await openFeatures(fetch);
+  assert.ok(byLabel(part, "Look of CTF HUD"), "a Look button for the bundle whose pack has a look");
+  assert.equal(byLabel(part, "Look of Round mode"), undefined, "none for one without");
+  assert.ok(part.button("Settings of Round mode"), "its settings as before");
+  assert.ok(pickerOf(part), "and its layout picker as before");
+  await byLabel(part, "Look of CTF HUD").click();
+  await settle();
+  const box = lookBox(part);
+  assert.ok(box);
+  assert.match(words(box), /Look of CTF HUD/);
+  assert.equal(lookRow(box, "banner").all().find((e) => e.type === "radio" && e.checked).value, "neon", "the arena's own");
+  assert.match(lookRow(box, "team_colors").className, /lk-locked/, "[owner] doesn't name it");
+  assert.match(words(lookRow(box, "team_colors")), /Set by the zone/);
+  await lookRow(box, "capture_text").querySelector("input").type_("{team} SCORES");
+  await box.button("Save…").click();
+  await settle();
+  assert.equal(sent(fetch, "set_arena_feature_settings").length, 0, "Save… only reviews");
+  assert.match(words(box), /Capture text: “\{team\} CAPTURES!” \(the zone's look\) → “\{team\} SCORES”/);
+  await box.querySelector(".lk-review").button("Apply").click();
+  await settle();
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{ name: "duel-pit", id: "example.ctf-hud", settings: { "look.capture_text": "{team} SCORES" } }]);
+  assert.match(words(box), /Applied\. Players in the arena see the new look now\./);
+  // the zone's answer is the arena's settings now: Reset takes both away
+  await box.button("Reset to the zone's look").click();
+  await settle();
+  await box.querySelector(".lk-review").button("Apply").click();
+  await settle();
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings")[1].settings, { "look.banner": null, "look.capture_text": null });
+});
+
+test("with the zone's OwnerLookText off, text is locked; the zone's own look of the pack comes first", async () => {
+  const zoneLook = { ...HUD_LOOK, settings: HUD_LOOK.settings.filter((s) => s.key !== "banner") };
+  const f = { ...entry(HUD, {}), look: zoneLook };
+  const { part } = await openFeatures(hudSite({ owner_look_text: "off" }, [f]));
+  await byLabel(part, "Look of CTF HUD").click();
+  await settle();
+  const box = lookBox(part);
+  assert.equal(lookRow(box, "banner"), undefined, "the installed pack's look, from the zone");
+  assert.match(lookRow(box, "capture_text").className, /lk-locked/);
+  assert.match(words(lookRow(box, "capture_text")), /doesn't let owners change text/);
+});
+
+test("the zone's refusal of a look value is shown on its control", async () => {
+  const fetch = fakeSite({
+    catalogue: [HUD], installed: [entry(HUD, {})], more: { owner_list: ["example.ctf-hud"] },
+    refuse: { set_arena_feature_settings: ["bad_settings", { settings: [{ arena: "duel-pit", key: "look.banner", problem: "invalid" }] }] },
+  });
+  const { part } = await openFeatures(fetch);
+  await byLabel(part, "Look of CTF HUD").click();
+  await settle();
+  const box = lookBox(part);
+  const neon = lookRow(box, "banner").all().find((e) => e.type === "radio" && e.value === "neon");
+  for (const r of lookRow(box, "banner").all().filter((e) => e.type === "radio")) r.checked = r === neon;
+  await neon.fire("change");
+  await box.button("Save…").click();
+  await settle();
+  await box.querySelector(".lk-review").button("Apply").click();
+  await settle();
+  assert.match(words(lookRow(box, "banner")), /The zone did not take this value in duel-pit\./);
+  assert.match(words(box), /The zone did not take one setting; it is marked above\./);
+});
+
+test("a co-moderator sets the look too; a bundle no longer listed has no Look", async () => {
+  const { part } = await openFeatures(hudSite(), "Edit race");
+  assert.ok(byLabel(part, "Look of CTF HUD"));
+  const { part: gone } = await openFeatures(hudSite({ owner_list: ["example.round-mode"] }));
+  assert.equal(byLabel(gone, "Look of CTF HUD"), undefined);
+});

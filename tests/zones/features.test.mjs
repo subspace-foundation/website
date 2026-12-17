@@ -640,3 +640,52 @@ test("a catalogue answer without a body says it could not be read, and &add= ope
   assert.doesNotMatch(body.textContent, /What it may do/);
   assert.match(body.textContent, /Teams <i>/, "the installed list still shows");
 });
+
+/* ------------------------------------------------------------ the Look editor for staff (website#208) */
+
+const HUD_LOOK = {
+  variants: [
+    { set: "banner", id: "classic", name: "Classic", description: null, dir: "b/classic", preview: null },
+    { set: "banner", id: "neon", name: "Neon", description: null, dir: "b/neon", preview: null },
+  ],
+  settings: [
+    { key: "banner", type: "variant", name: "Banner style", group: "Banners", help: null, player: false, per_team: null, from: "banner", default: "classic", show_if: null },
+    { key: "accent", type: "color", name: "Accent", group: "Colours", help: null, player: false, per_team: null, palette: null, default: "#46E0EE", show_if: null },
+  ],
+};
+const HUD_ENTRY = { ...ENTRY, id: "example.ctf-hud", version: "2.0.0", name: "CTF HUD", settings: [], look: HUD_LOOK, owner: null };
+const HUD_INSTALLED = {
+  id: "example.ctf-hud", version: "2.0.0", name: "CTF HUD", module: null, pack: null, scope: "arena", arenas: ["duel", "pub"],
+  settings: { zone: { "look.accent": "#112233" }, duel: { "look.banner": "neon" } },
+  status: [{ arena: "duel", state: "running", error: null }, { arena: "pub", state: "running", error: null }],
+};
+
+test("staff open a bundle's Look per arena, the zone previews the change, and Apply writes it", async () => {
+  const fetch = features({ catalogue: [HUD_ENTRY, ENTRY], ops: {
+    list_features: { features: [INSTALLED, HUD_INSTALLED], blocked: false },
+    configure_feature: { changes: [{ key: "look.accent", old: null, new: "#000000" }] },
+  } });
+  const { body } = await openTab(fetch);
+  const lookB = body.querySelectorAll("button").filter((b) => b.textContent === "Look");
+  assert.deepEqual(lookB.map((b) => b.getAttribute("aria-label")), ["Look of CTF HUD"], "only the bundle whose pack has a look");
+  await lookB[0].click();
+  await settle();
+  const box = body.querySelector(".lk");
+  assert.ok(box);
+  assert.ok(body.querySelector("#fx-look-target"), "a target per arena it runs in");
+  const row = (k) => box.all().find((e) => e.dataset.key === k);
+  assert.equal(row("banner").all().find((e) => e.type === "radio" && e.checked).value, "neon", "duel's own");
+  assert.equal(row("accent").all().find((e) => e.className.includes("lk-hex")).value, "#112233", "else the zone's");
+  assert.ok(!box.all().some((e) => /lk-locked/.test(e.className)), "nothing locked for staff");
+  await row("accent").all().find((e) => e.className.includes("lk-hex")).type_("#000000");
+  await box.button("Save…").click();
+  await settle();
+  const cf = () => fetch.calls.filter((c) => c.body && c.body.op === "configure_feature").map((c) => c.body.args);
+  assert.deepEqual(cf(), [{ id: "example.ctf-hud", target: "duel", settings: { "look.accent": "#000000" }, preview: true }]);
+  assert.match(box.textContent, /The zone checked these and would take them/);
+  assert.match(box.textContent, /Accent: #112233 \(the zone's value\) → #000000/);
+  await box.querySelector(".lk-review").button("Apply").click();
+  await settle();
+  assert.deepEqual(cf()[1], { id: "example.ctf-hud", target: "duel", settings: { "look.accent": "#000000" } });
+  assert.match(body.textContent, /Applied\. Players in the arena see the new look now\./);
+});

@@ -1,6 +1,9 @@
 /* The arena's All settings editor (owner-settings.js) and the ship wizard (ship-wizard.js).
    Loaded after zones.css. A dense grid of one-line rows: 3 columns at 1440, 1 on a phone. */
 
+/* The Look editor (look-editor.js), on every page that shows the owner editors. */
+@import url("/static/look-editor.css");
+
 /* The editors' column (zones.css) is 64ch; the settings grid takes the full width beside it. */
 .ow-editors:has(.ow-settings) { max-width: none; }
 .ow-editors:has(.ow-settings) > :not(:has(.ow-settings)) { max-width: 64ch; }

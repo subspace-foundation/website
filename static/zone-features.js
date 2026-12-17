@@ -11,7 +11,9 @@
 
    The settings form is made from the module's [[setting]] tables (spec lua-server-api, "Settings
    schema"), which the Hub's features.json carries as `settings`. Values are checked here as they are
-   typed, and the zone checks them again (check_feature) before Install.
+   typed, and the zone checks them again (check_feature) before Install. A feature whose pack has
+   a look (pack-format "Look") has Look beside Configure: the Look editor (look-editor.js), every
+   look setting unlocked, previewed with configure_feature's `preview` and applied by it.
    Text from a zone or a bundle (names, summaries, labels, help, errors) is only ever set as
    textContent. */
 
@@ -19,6 +21,7 @@ import { MAP_TILES } from "./lvl-view.js";
 import { directoryPath, joinHref } from "./arena-directory.js";
 import { routeHash } from "./zones.js";
 import { bundleTerms } from "./account.js";
+import { lookOf, lookRows, showLookEditor } from "./look-editor.js";
 import { MAP_BOUND, mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, isRectText, parseRect } from "./map-place.js";
 
 // The placing of map-bound settings lives in map-place.js, shared with the owner's form.
@@ -1210,6 +1213,7 @@ export async function showFeatures(z, body, ctx) {
       box.append(b);
     };
     mk("Configure", "Configure", () => configure(f));
+    if (lookOf(entry, f.version, f.look)) mk("Look", "Look of", () => lookPanel(f));
     if (entry && cmpVersion(entry.version, f.version) > 0) mk(`Update to ${entry.version}`, "Update", () => update(f));
     mk("Remove", "Remove", () => remove(f));
     return box;
@@ -1471,6 +1475,64 @@ export async function showFeatures(z, body, ctx) {
           }
         });
       }
+    }
+  }
+
+  /** Look: the Look editor for one target, every look setting the staff's to set. An arena starts
+      from the zone's own values where it has none; Save… asks the zone (configure_feature with
+      `preview`) before Apply writes. */
+  function lookPanel(f) {
+    const look = lookOf(catEntry(f.id), f.version, f.look);
+    if (!look) return;
+    const label = f.name || f.id;
+    const targets = targetsOf(f);
+    const panel = openManage(`Look of ${label}`);
+    let target = targets[0] || "zone";
+    const head = el("div", "fx-step");
+    const box = el("div", "fx-step");
+    panel.append(head, box);
+    if (targets.length > 1) {
+      const lab = el("label", "fx-maplabel", "Look of");
+      lab.setAttribute("for", "fx-look-target");
+      const wrap = el("span", "select-wrap");
+      const pick = el("select", "select");
+      pick.id = "fx-look-target";
+      for (const t of targets) { const o = el("option", "", t); o.value = t; pick.append(o); }
+      pick.value = target;
+      pick.addEventListener("change", () => { target = pick.value; build(); });
+      wrap.append(pick);
+      const row = el("div", "fx-maphead");
+      row.append(lab, wrap);
+      head.append(row);
+    }
+    build();
+
+    function build() {
+      const all = f.settings && typeof f.settings === "object" ? f.settings : {};
+      const own = (all[target] && typeof all[target] === "object") ? all[target] : {};
+      const zoneOwn = target !== "zone" && all.zone && typeof all.zone === "object" ? all.zone : {};
+      const button = (text, cls = "btn btn-sm") => { const b = el("button", cls, text); b.type = "button"; return b; };
+      const args = (settings) => ({ id: f.id, target, settings });
+      showLookEditor(box, {
+        el, say, button, label, look, rows: lookRows(look, { staff: true }), own, fallback: zoneOwn,
+        unset: target === "zone" ? "the pack's default" : "the zone's value",
+        check: async (settings) => {
+          const r = await ask(z.zone_id, "configure_feature", { ...args(settings), preview: true });
+          return left() ? null : r;
+        },
+        save: async (settings) => {
+          const r = await ask(z.zone_id, "configure_feature", args(settings));
+          return left() ? null : r;
+        },
+        refused: (r) => installMessage(r, zoneMessage),
+        onSaved: async () => {
+          if (await reread()) {
+            const nf = feats.find((x) => x.id === f.id);
+            if (nf) f = nf;
+          }
+        },
+        onClose: closeManage,
+      });
     }
   }
 
