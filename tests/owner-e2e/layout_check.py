@@ -36,6 +36,18 @@ def read(path: Path):
     return settings, drawings
 
 
+OLD_BOT = ("an oss-bot built before oss-client#516 offers pack script API 1, so the zone serves it "
+           "none of the API 2 packs, its HUDs among them: build --bin from oss-client main")
+
+
+def loaded(pack: str, path: Path) -> bool:
+    """Whether oss-bot's log beside `path` (<run>.log for <run>.jsonl) says it loaded `pack`."""
+    log = path.with_suffix(".log")
+    if not log.exists():
+        return True  # nothing to tell by: say only that it never drew
+    return re.search(rf"pack {re.escape(pack)} [0-9.]+ ready", log.read_text("utf-8", "replace")) is not None
+
+
 def shape(op: dict) -> tuple:
     """An op without what changes from moment to moment: digits blanked, positions rounded."""
     out = []
@@ -59,6 +71,10 @@ def check(pack: str, runs: list[tuple[str, Path]]) -> tuple[bool, list[str]]:
         hud = [d for d in drawings if d.get("pack") == pack and d.get("layer") == "hud" and d.get("ops")]
         if layout not in got:
             lines.append(f"     layout {layout}: the zone gave feature.layout {got[-1] if got else None!r} ({path})")
+            ok = False
+        elif not hud and not loaded(pack, path):
+            lines.append(f"     layout {layout}: oss-bot never loaded {pack} ({path.with_suffix('.log')}). "
+                         f"Known: {OLD_BOT}")
             ok = False
         elif not hud:
             lines.append(f"     layout {layout}: {pack} never drew on the HUD ({path})")

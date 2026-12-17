@@ -17,7 +17,8 @@
 #                        features-module  no longer needed: zone_setup.py loads `features`, as the
 #                                         test-zone installer does now (dare-zone#115); kept as a no-op
 #                        example-modules  move --init-zone's lua/ctf and lua/hold-base aside (O2)
-#                        hud-pack         [Lua] HudPack = foundation.ctf-hud in the owner's arena (O3)
+#                        hud-pack         nothing now: Capture the flag brings its own HUD pack (kept so older
+#                                         command lines still run)
 #                      Without them the run stops at the first one it meets and names it.
 #   --bundles public|local
 #                      where the zone's bundles come from. public (the default): the signed ones on
@@ -295,10 +296,7 @@ EOF
 step "$(cat "$work/zone-check.txt")"
 
 if has hud-pack; then
-	printf '\n[Lua]\nHudPack = foundation.ctf-hud\n' >>"$work/zone/arenas/$arena/arena.conf"
-	kill "$zone_pid"; wait "$zone_pid" 2>/dev/null || true
-	start_zone
-	echo "   work-around: [Lua] HudPack = foundation.ctf-hud in $arena (O3)"
+	echo "   work-around hud-pack: nothing to do; Capture the flag brings its own HUD pack, foundation.ctf-hud"
 fi
 
 # --- a client enters: the mode runs, and the HUD draws
@@ -318,13 +316,15 @@ fi
 huds=$(sed -n 's/.*pack \(foundation\.[a-z-]*hud\) draws.*/\1/p' "$work/game.log" | sort -u | tr '\n' ' ')
 if grep -q "pack foundation.ctf-hud draws" "$work/game.log"; then
 	step "ok   ctf-hud: the CTF HUD draws in $arena"
+elif grep -q "pack foundation.ctf-hud [0-9.]* ready" "$work/game.log"; then
+	step "FAIL ctf-hud: oss-bot loaded the CTF HUD in $arena, but it never drew; HUDs that drew: ${huds:-none} (see $work/game.log)"
 else
-	step "FAIL ctf-hud: the CTF HUD never draws in $arena; HUDs that drew: ${huds:-none}. Known: the ctf module names no hud pack, so the zone sends the round to foundation.round-hud (draft O3; --work-around hud-pack)"
+	step "FAIL ctf-hud: oss-bot never loaded the CTF HUD in $arena; HUDs that drew: ${huds:-none}. Known: an oss-bot or oss-client built before oss-client#516 offers pack script API 1, so the zone serves it none of the API 2 packs, its HUDs among them: build --bin from oss-client main (see $work/game.log)"
 fi
 served=$(sed -n 's/.*pack foundation\.ctf-hud \([0-9.]*\) ready.*/\1/p' "$work/game.log" | tail -n 1)
 newer() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$2" ]; }
 if [ -z "$served" ]; then
-	step "FAIL hud-version: the zone served no CTF HUD in $arena (see $work/game.log)"
+	step "FAIL hud-version: the zone served no CTF HUD in $arena, so its version is unknown (ctf-hud says why; see $work/game.log)"
 elif newer "$served" 1.1.2; then
 	step "ok   hud-version: the zone serves CTF HUD $served, which reads feature.layout"
 else
