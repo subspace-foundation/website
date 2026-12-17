@@ -7,7 +7,9 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as T from "../../static/tiles/tilegen.js";
 import * as L from "../../static/tiles/legacy.js";
-import { artHash, findLegacy, legacyPlan, legacyRetile, wallSets, sameArt, choiceFor } from "../../static/map/tilesets.js";
+import { artHash, findLegacy, legacyPlan, legacyRetile, wallSets, sameArt, tilesetBmp } from "../../static/map/tilesets.js";
+import { history, applyTiles } from "../../static/map/history.js";
+import { moveLegacyMap } from "../../static/map/legacy-move.js";
 import { Autotile } from "../../static/map/autotile.js";
 import { Bmp } from "../../static/map/tiles.js";
 import { readLegacy, CLASSIC } from "../../static/tiles/classic.js";
@@ -127,18 +129,103 @@ test("the Classic community collection's legacy table is read and checked", () =
   assert.deepEqual(readLegacy({}), []);
 });
 
-test("the map editor moves a map saved with an old sheet when it opens it, as one undo step with the tileset", () => {
-  const page = readFileSync(join(ROOT, "static/map/page.js"), "utf8");
-  assert.match(page, /if \(nextPrefix !== undefined && choice === "own"\) await moveLegacy\(note\);/);
-  assert.match(page, /const plan = legacyPlan\(grid, e, old, targets\), t = targets\[plan\.sheet\];/);
-  // a map with an old sheet but no wall in an old set: no move, no undo step, no change (website#366)
-  assert.match(page, /const plan = legacyPlan\(grid, e, old, targets\), t = targets\[plan\.sheet\];\n  \/\/ [^\n]*\n  if \(!plan\.used\.length\) return;\n  const before = /);
-  assert.match(page, /step\.art = \[before, \{ prefix, mapTileset, choice, ownSets \}\];/);
-  assert.match(page, /if \(s\.art\) \{ \(\{ prefix, mapTileset, choice, ownSets \} = s\.art\[dir === "undo" \? 0 : 1\]\); applyChoice\(\); noteBlankSlots\(\); \}/);
-  assert.match(page, /Undo puts the old tiles and tileset back\./);
-  assert.match(page, /legacy\.push\(\.\.\.collection\.legacy\);/);
-  // after the move a Foundry map shows the Foundry tiles: the new sheet's art is the Foundry's
-  const f = sheetAt("/static/tiles/themes/foundry");
-  assert.equal(choiceFor(f.bmp, { foundry: { bmp: f.bmp } }), "foundry");
-  assert.ok(!sameArt(old("foundry"), f.bmp));
+// The move on opening a map, driven without the page: legacy-move.js moveLegacyMap, wired as page.js's
+// moveLegacy wires it (replaceMap awaits it when the opened map shows its own tileset). The page takes
+// the step for its undo stack — one step with step.art — and the redraw, which is where it marks the
+// map changed; the tests stand in for those with a recording history and counters.
+const decode = (bmp) => ({ bmp }); // the page's Lvl.decodeBmp needs a canvas; the step only carries it
+const loadSheet = async (addr) => sheetAt(addr); // the page's loader fetches; the tests read the repo
+
+/** Opens a map saved with an old sheet: its move through the editor's wiring. { step, state, steps, said, redrew, hist }. */
+async function openOld(oldBmp, grid, { arts = {} } = {}) {
+  const state = { prefix: oldBmp, mapTileset: decode(oldBmp), choice: "own", ownSets: null };
+  const steps = [], said = [];
+  let redrew = 0;
+  const hist = history({
+    apply(s, dir) {
+      applyTiles(grid, s, dir);
+      if (s.art) Object.assign(state, s.art[dir === "undo" ? 0 : 1]);
+    },
+  });
+  const step = await moveLegacyMap({
+    grid, ...state, arts, legacy: table, loadSheet, decodeBmp: decode,
+    say: (text, ok) => said.push([text, ok]), opened: "map.lvl",
+    setArt: (next) => Object.assign(state, next),
+    push: (s) => { steps.push(s); hist.push(s); },
+    redraw: () => { redrew++; },
+  });
+  return { step, state, steps, said, redrew, hist };
+}
+
+test("the map editor moves a map saved with an old sheet when it opens it: one undo step with the tileset, undo puts the old tiles and tileset back, redo the move", async () => {
+  const oldBmp = old("foundry"), map = oldMap([0, 1, 2, 0]), before = map.g.slice();
+  const e = findLegacy(oldBmp, table), targets = targetsOf(e), t = targets["/static/tiles/themes/foundry"];
+  const plan = legacyPlan(before, e, oldBmp, targets);
+  const { step, state, steps, said, redrew, hist } = await openOld(oldBmp, map.g, { arts: { foundry: t } });
+  const grid = map.g;
+  assert.ok(step, "the map moved");
+  // the walls are retiled: every one a piece of the new sheet's set for where it stands, and none else
+  assert.ok(step.length > 0);
+  for (let y = 90; y < 120; y++) for (let x = 90; x < 210; x++) {
+    const s = map.wall[y * N + x];
+    if (s < 0) { assert.equal(grid[y * N + x], 0); continue; }
+    const l = t.sets[plan.map[s]], m = T.canon(T.maskAt((xx, yy) => map.wall[yy * N + xx] === s, x, y));
+    assert.ok([].concat(l.pieces[String(m)]).includes(grid[y * N + x]), `${x},${y} (old set ${s + 1}, mask ${m}) is ${l.name}'s piece`);
+  }
+  // the tileset is swapped: the map's prefix carries the new sheet's art, not the old one's, and the
+  // page shows it as the Foundry's — the new sheet's art is the Foundry's
+  assert.ok(sameArt(tilesetBmp(state.prefix), t.bmp));
+  assert.ok(!sameArt(oldBmp, tilesetBmp(state.prefix)));
+  assert.equal(state.choice, "foundry");
+  assert.equal(state.ownSets, null);
+  // exactly one undo step: the tiles, and the tileset before and after (step.art)
+  assert.equal(steps.length, 1);
+  assert.equal(hist.undoStack.length, 1);
+  assert.equal(hist.redoStack.length, 0);
+  const [artBefore, artAfter] = step.art;
+  assert.equal(artBefore.prefix, oldBmp);
+  assert.equal(artBefore.choice, "own");
+  assert.equal(artBefore.ownSets, null);
+  assert.equal(artBefore.mapTileset.bmp, oldBmp, "the map's own tileset, as opened");
+  assert.equal(artAfter.prefix, state.prefix);
+  assert.ok(sameArt(artAfter.mapTileset.bmp, t.bmp), "the tileset the move left is the new sheet's art");
+  assert.equal(artAfter.choice, "foundry");
+  assert.ok(step.undone, "the step says what undoing it does");
+  assert.match(step.redone, /Undo puts the old tiles and tileset back\./);
+  assert.equal(redrew, 1);
+  assert.deepEqual(said, [[step.redone, true]]);
+  const movedGrid = grid.slice();
+  // undo: every old tile back, and the map's own tileset (art and prefix)
+  hist.undo();
+  assert.deepEqual(grid, before);
+  assert.equal(state.prefix, oldBmp);
+  assert.equal(state.mapTileset, artBefore.mapTileset);
+  assert.equal(state.choice, "own");
+  assert.equal(state.ownSets, null);
+  assert.equal(hist.undoStack.length, 0);
+  assert.equal(hist.redoStack.length, 1);
+  // redo: the move back
+  hist.redo();
+  assert.deepEqual(grid, movedGrid);
+  assert.equal(state.prefix, artAfter.prefix);
+  assert.equal(state.mapTileset, artAfter.mapTileset);
+  assert.equal(state.choice, "foundry");
+  assert.equal(hist.undoStack.length, 1);
+  assert.equal(hist.redoStack.length, 0);
+});
+
+test("the map editor leaves an old-sheet map with no wall in an old set as it is: no move, no undo step, not marked changed (website#366)", async () => {
+  const oldBmp = old("station"), grid = new Uint8Array(N * N);
+  grid[5 * N + 7] = 170; grid[6 * N + 7] = 171; // a flag and a safe zone: tiles of no old set
+  const before = grid.slice();
+  const { step, state, steps, said, redrew } = await openOld(oldBmp, grid);
+  assert.equal(step, null);
+  assert.deepEqual(steps, []);
+  assert.equal(redrew, 0, "the page's redraw is where the map is marked changed: it never ran");
+  assert.deepEqual(said, []);
+  assert.deepEqual(grid, before);
+  assert.equal(state.prefix, oldBmp);
+  assert.equal(state.mapTileset.bmp, oldBmp);
+  assert.equal(state.choice, "own");
+  assert.equal(state.ownSets, null);
 });
