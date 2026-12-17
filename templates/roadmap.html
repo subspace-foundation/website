@@ -1,0 +1,99 @@
+<link rel="stylesheet" href="/static/roadmap.css">
+<div class="wrap acct roadmap" data-roadmap>
+  <header class="acct-head rm-head">
+    <h1 class="h1">Roadmap</h1>
+    <p class="lede rm-lede">One capable client everyone shares, and zones that shape it: their own HUD, menus, voices, skins and content, with no client fork needed. Here is how far along that is, what is planned, and what pilots and client developers have asked for. Suggest an idea, or vote on the ones you want.</p>
+    $nojs
+  </header>
+
+  <div class="acct-live" id="rm-home">
+    <section class="set-sec rm-path" aria-labelledby="path-title">
+      <div class="sec-head">
+        <h2 class="h2" id="path-title">The path: a capable client, customized by zones</h2>
+        <button type="button" class="btn btn-secondary btn-sm" id="editpath" hidden>Edit path</button>
+      </div>
+      <ol class="rm-steps" id="steps"></ol>
+    </section>
+
+    <section class="set-sec rm-tools" aria-label="Suggest and find">
+      <div class="rm-filters">
+        <div class="field rm-find">
+          <label for="q">Find</label>
+          <input type="search" id="q" class="rm-input" placeholder="e.g. HUD, voice, skins" autocomplete="off" maxlength="80">
+        </div>
+        <button type="button" class="btn btn-primary" id="suggest">Suggest an idea</button>
+      </div>
+      <p class="formmsg" id="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="rm-board" id="board" aria-label="The board"></section>
+    <p class="hint rm-howto">Votes: one per account (all your pilot names share it), up or down, and you can change it any time. The board sorts by score: up votes minus down votes. Voting closes once a card ships. Staff move cards between columns and merge duplicates.</p>
+  </div>
+</div>
+
+<dialog class="rm-box" id="suggestbox" aria-labelledby="suggest-title">
+  <form method="dialog" id="suggestform" class="acct-form">
+    <h2 class="h2" id="suggest-title">Suggest an idea</h2>
+    <div class="field">
+      <div class="label-row"><label for="stitle">Title</label><small class="rm-count" id="tcount"></small></div>
+      <input id="stitle" class="rm-input" required maxlength="100" autocomplete="off" placeholder="A few words: what should the client or zone do?">
+    </div>
+    <div class="field">
+      <div class="label-row"><label for="sbody">Details</label><small class="rm-count" id="bcount"></small></div>
+      <textarea id="sbody" class="rm-input" rows="6" maxlength="1000" placeholder="Why it matters, who it's for, how it could work. Plain text."></textarea>
+    </div>
+    <div class="field" id="scolfield" hidden>
+      <label for="scol">Column (staff)</label>
+      <span class="select-wrap"><select id="scol" class="select"></select></span>
+    </div>
+    <p class="formmsg" id="sstatus" role="status" aria-live="polite"></p>
+    <div class="acts"><button type="submit" class="btn btn-primary" id="ssend">Add it</button><button type="button" class="btn btn-secondary" data-close>Cancel</button></div>
+  </form>
+</dialog>
+
+<dialog class="rm-box" id="managebox" aria-labelledby="manage-title">
+  <form method="dialog" id="manageform" class="acct-form">
+    <h2 class="h2" id="manage-title">Edit card</h2>
+    <div class="field">
+      <label for="mtitle">Title</label>
+      <input id="mtitle" class="rm-input" required maxlength="100" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="mbody">Details</label>
+      <textarea id="mbody" class="rm-input" rows="5" maxlength="1000"></textarea>
+    </div>
+    <fieldset class="rm-staff" id="mstaff">
+      <legend>Staff</legend>
+      <div class="field">
+        <label for="mcol">Column</label>
+        <span class="select-wrap"><select id="mcol" class="select"></select></span>
+      </div>
+      <div class="field">
+        <label for="mnote">Status note</label>
+        <input id="mnote" class="rm-input" maxlength="140" autocomplete="off">
+        <p class="hint">Shown on the card, for example "Shipped in client 0.9".</p>
+      </div>
+      <div class="rm-merge">
+        <div class="field">
+          <label for="minto">Duplicate of card #</label>
+          <input id="minto" class="rm-input" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="id">
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="mmerge">Merge into it</button>
+        <button type="button" class="btn btn-secondary btn-sm rm-danger" id="mremove">Remove (spam)</button>
+      </div>
+    </fieldset>
+    <p class="formmsg" id="mstatus" role="status" aria-live="polite"></p>
+    <div class="acts"><button type="submit" class="btn btn-primary">Save</button><button type="button" class="btn btn-secondary" data-close>Cancel</button></div>
+  </form>
+</dialog>
+
+<dialog class="rm-box" id="pathbox" aria-labelledby="pathbox-title">
+  <form method="dialog" id="pathform" class="acct-form">
+    <h2 class="h2" id="pathbox-title">Edit the path</h2>
+    <p class="hint">In order. Each step is done, now (being worked on) or next. Leave a title empty to drop that step.</p>
+    <ol class="rm-pathrows" id="pathrows"></ol>
+    <p><button type="button" class="btn btn-secondary btn-sm" id="addstep">Add a step</button></p>
+    <p class="formmsg" id="pstatus" role="status" aria-live="polite"></p>
+    <div class="acts"><button type="submit" class="btn btn-primary">Save path</button><button type="button" class="btn btn-secondary" data-close>Cancel</button></div>
+  </form>
+</dialog>

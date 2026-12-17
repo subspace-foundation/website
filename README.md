@@ -263,6 +263,14 @@ read it again. A Join button appears only for an http or https `join` link, whic
 report a play address. The home page's Start an arena goes to sign in and then My zones, or straight
 to My zones for a browser that has signed in. Tests: `tests/zones/directory.test.mjs`.
 
+## The roadmap
+
+`/roadmap/` (`templates/roadmap.html`, `static/roadmap.js`, `static/roadmap.css`) is the milestone
+path and the features board, ported from the Dare zone's features page. It reads and changes the
+board through the site service's `/api/board` (site-service `docs/api.md`, "Features board"): anyone
+reads it, signed-in pilots suggest and vote, and the site's admins move, merge and remove cards and
+edit the path. Tests: `node --test 'tests/roadmap/*.test.mjs'` and `tests/test_roadmap_page.py`.
+
 ## The Download page
 
 `/download/` links each program's files on GitHub's `releases/latest/download/<name>`, whose names

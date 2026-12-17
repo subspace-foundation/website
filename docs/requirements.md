@@ -51,3 +51,13 @@ The guards run in CI on every pull request: the `node --test` suites (`tests/*/*
 - The shared gallery (Foundry) holds ships, graphics, maps, tilesets, banners and game modes, credits the contributor, and offers "Add to my Armory" only for items not already kept. — partial: `tests/foundry/foundry.test.mjs` (game modes, the maker's credit, keeping a copy); the other kinds and "only if not kept": needs test
 - Item icons can be edited by frame, background and contents separately. — needs test (#375)
 - Slots the game has no use for are still offered as free images. — needs test (#376)
+
+## Roadmap
+
+- Anyone sees the milestone path and the board, five columns in order and best first; signed in, a
+  pilot suggests a card and votes it up or down (one vote per account, taken back by pressing it
+  again); voting closes once a card ships. — `tests/roadmap/roadmap.test.mjs`
+- Staff (the site's admins) edit and move cards with a note, merge duplicates, remove spam, and edit
+  the path; members see none of those controls. — `tests/roadmap/roadmap.test.mjs`
+- What pilots type is only ever shown as text. — `tests/roadmap/roadmap.test.mjs` ("text from the
+  service is only ever text")
