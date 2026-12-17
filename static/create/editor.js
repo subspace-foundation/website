@@ -182,7 +182,7 @@ export class Editor {
   }
 
   /** Adds an element of `kind` to a group (hud, panels, world or under) and selects it. */
-  add(kind, groupId = "hud") {
+  add(kind, groupId = "hud", parent = null) {
     const k = KINDS[kind];
     const g = GROUPS.find((x) => x.id === groupId);
     if (!k) throw new Error(`there is no "${kind}" element`);
@@ -193,6 +193,11 @@ export class Editor {
     const e = { id, kind, layer: g.layer === "hud" ? undefined : g.layer, ...clone(KINDS[kind].start) };
     if (g.layer === "hud") e.anchor = "center";
     if (g.layer !== "hud") Object.assign(e, { follow: "me" });
+    if (parent) {
+      e.parent = parent;
+      delete e.layer;
+      delete e.anchor;
+    }
     if (kind === "text") e.text = KINDS.text.label;
     this.change((d) => { d.elements.push(JSON.parse(JSON.stringify(e))); });
     this.select(id);
@@ -327,7 +332,9 @@ export class Editor {
     if (value === null || value === "") value = undefined;
     this.change((d) => {
       const e = d.elements.find((x) => x.id === id);
-      if (e) setPath(e, path, value);
+      if (!e) return;
+      setPath(e, path, value);
+      if (path === "one_at_a_time" && value && /^1\.[012]\./.test(d.runtime)) d.runtime = "1.3.0";
     }, { merge: `${id}:${path}` });
   }
 

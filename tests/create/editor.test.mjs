@@ -13,6 +13,21 @@ const blank = () => ({ format: 1, runtime: "1.1.0", elements: [], counters: [], 
 
 // ---- the model ----------------------------------------------------------------------------
 
+test("one at a time is opt-in and survives a design round trip", () => {
+  const ed = new Editor(blank());
+  const group = ed.group(ed.add("text"));
+  assert.equal(ed.get(group, "one_at_a_time"), undefined);
+  assert.equal(ed.design.runtime, "1.1.0");
+  ed.set(group, "one_at_a_time", true);
+  const second = ed.add("text", "hud", group);
+  const saved = new Editor(readDesign(writeDesign(ed.design)).design);
+  assert.equal(saved.design.runtime, "1.3.0");
+  assert.equal(saved.get(group, "one_at_a_time"), true);
+  assert.equal(saved.get(second, "parent"), group);
+  saved.set(group, "one_at_a_time", undefined);
+  assert.equal(saved.get(group, "one_at_a_time"), undefined);
+});
+
 test("adding elements: fresh ids, the group's layer, HUD anchored, map ones on my ship", () => {
   const ed = new Editor(blank());
   const a = ed.add("text", "hud");

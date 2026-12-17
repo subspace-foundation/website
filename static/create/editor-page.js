@@ -5,7 +5,7 @@
 // it. Pack text only ever goes into textContent.
 
 import { Editor, GROUPS, KINDS, ANCHORS, groupOf } from "./editor.js";
-import { fieldsFor, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES } from "./help.js";
+import { fieldsFor, fieldByKey, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES } from "./help.js";
 import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf, PACK_LIMIT } from "./assets.js";
 import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
 import { writeDesign, readDesign, DESIGN_PATH } from "./design.js";
@@ -201,7 +201,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   }
 
   function appears(e) {
-    if (e.visible === "shown") return e.life ? `shown by a rule, ${e.life} s` : "shown by a rule";
+    if (e.visible === "shown" || ed.element(e.parent)?.one_at_a_time) return e.life ? `shown by a rule, ${e.life} s` : "shown by a rule";
     if (e.follow === "me") return "follows me";
     return "always";
   }
@@ -245,12 +245,14 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   function renderTools() {
     const g = targetGroup();
-    const label = GROUPS.find((x) => x.id === g).label;
+    const sel = ed.element(ed.selected);
+    const parent = sel?.kind === "group" && sel.one_at_a_time ? sel.id : null;
+    const label = parent || GROUPS.find((x) => x.id === g).label;
     $("e-tools").replaceChildren(el("span", { class: "c2-toollabel", textContent: `Add to ${label}:` }),
       ...TOOLS.filter((k) => k !== "panel" || g === "hud").map((k) => el("button", {
         type: "button", class: "btn btn-secondary btn-sm", textContent: KINDS[k].label,
         onclick: () => {
-          const id = ed.add(k, k === "panel" ? "panels" : g);
+          const id = ed.add(k, k === "panel" ? "panels" : g, parent);
           const first = imagesIn(session.files)[0];
           if (k === "image" && first) ed.set(id, "asset", first.path);
         },
@@ -626,7 +628,15 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
     const sections = [];
     let current = null;
-    for (const f of fieldsFor(e, layer)) {
+    const fields = fieldsFor(e, layer);
+    if (e.kind === "group") fields.push({
+      key: "one_at_a_time", section: "Motion", label: "Shows one at a time", input: "switch",
+      does: "Select this group to add children. They start hidden. Showing one fades out the others.",
+    });
+    if (ed.element(e.parent)?.one_at_a_time) {
+      for (const key of ["life", "fade"]) fields.push({ ...fieldByKey(key), needs: null });
+    }
+    for (const f of fields) {
       if (f.needs && ed.get(e.id, f.needs) === undefined) continue;
       if (!current || current.title !== f.section) {
         current = { title: f.section, rows: [] };

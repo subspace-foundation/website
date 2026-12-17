@@ -38,9 +38,42 @@ ${body}
 end
 `;
 
+// oss-pack's trace shows only a text's color and align, so this hook prints each frame's texts
+// with the alpha and ease the runtime gave them: `texts: "First" {alpha = 0, ease = 0.5}, ...`.
+const OPTS_PRINTER = `
+function on_draw_hud(ui)
+  local seen = {}
+  local spy = setmetatable({ text = function(x, y, s, o)
+    local parts = {}
+    for _, k in ipairs({ 'alpha', 'ease' }) do
+      if o and o[k] ~= nil then parts[#parts + 1] = k .. ' = ' .. tostring(o[k]) end
+    end
+    seen[#seen + 1] = string.format('%q {%s}', s, table.concat(parts, ', '))
+    return ui.text(x, y, s, o)
+  end }, { __index = ui })
+  design.on_draw_hud(spy)
+  print('texts: ' .. table.concat(seen, ', '))
+end
+`;
+
 const TIERS = ["double", "triple", "quad", "penta", "hexa", "septa", "octa", "nona", "deca"];
 
 const PACKS = {
+  siblings: {
+    design: design({
+      runtime: "1.3.0",
+      elements: [
+        { id: "tiers", kind: "group", layer: "hud", one_at_a_time: true },
+        { id: "first", kind: "text", parent: "tiers", text: "First", fade: 0.5 },
+        { id: "second", kind: "text", parent: "tiers", text: "Second" },
+        { id: "ordinary", kind: "group", layer: "hud" },
+        { id: "left", kind: "text", parent: "ordinary", text: "Left", visible: "shown" },
+        { id: "right", kind: "text", parent: "ordinary", text: "Right", visible: "shown" },
+      ],
+    }),
+    main: authorMain(`  at(0.2, function() design.show('first'); design.show('left') end)
+  at(0.8, function() design.show('second'); design.show('right') end)`) + OPTS_PRINTER,
+  },
   // Anchors, layers and tokens: drawn from the design alone, with the stub main.lua.
   hud: {
     design: design({
