@@ -160,6 +160,29 @@
       "notes": "See static/fonts/README.md."
     },
     {
+      "id": "oss-server-settings",
+      "title": "oss-server's setting descriptions (its cfghelp list), a pinned copy",
+      "location": "repository",
+      "scope": "file",
+      "paths": [
+        "data/oss-server-settings.tsv"
+      ],
+      "category": "third-party",
+      "creator": {
+        "alias": null,
+        "note": "The ASSS developers, whose \"cfghelp:\" comments in the ASSS sources these are, as oss-server extracts them (its tools/extract-cfg-docs.py)."
+      },
+      "source": "subspace-foundation/oss-server, crates/oss-server/src/modules/cfghelp/settings.tsv, at the revision sources.toml's [oss_server_settings] pins; copied unedited.",
+      "licence": {
+        "status": "licensed",
+        "spdx": "GPL-2.0-or-later",
+        "evidence": "oss-server's LICENSE and workspace Cargo.toml (GPL-2.0-or-later); the ASSS sources the text comes from are GPL-2.0-or-later, as oss-server's tools/extract-cfg-docs.py states. See data/README.md."
+      },
+      "historical_distribution": "Part of ASSS's sources and of oss-server.",
+      "current_distribution": "This repository only, for the game mode wizard's coverage test (website#377); not in the built site.",
+      "notes": "See data/README.md."
+    },
+    {
       "id": "wormhole-mark",
       "title": "The Wormhole mark: the classic wormhole sprite as a strip and a still",
       "location": "repository",

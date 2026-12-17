@@ -45,6 +45,29 @@ jobs:
         run: node --test 'tests/gamemode/*.test.mjs'
       - name: Unit tests (Python; includes creator zips read back by zipfile)
         run: python -m unittest discover -s tests -v
+      # The game mode wizard's coverage list (website#377) reads oss-server's setting descriptions
+      # from a pinned copy, data/oss-server-settings.tsv: it must be that file at the pinned revision.
+      - name: oss-server settings pin
+        id: settings
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import tomllib
+          pin = tomllib.load(open("sources.toml", "rb"))["oss_server_settings"]
+          print(f"rev={pin['rev']}")
+          print(f"path={pin['path']}")
+          print(f"copy={pin['copy']}")
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: subspace-foundation/oss-server
+          ref: ${{ steps.settings.outputs.rev }}
+          path: _deps/oss-server
+          sparse-checkout: ${{ steps.settings.outputs.path }}
+          sparse-checkout-cone-mode: false
+      - name: The settings copy is oss-server's at the pin
+        run: |
+          cmp "${{ steps.settings.outputs.copy }}" "_deps/oss-server/${{ steps.settings.outputs.path }}" \
+            || { echo "::error::data/oss-server-settings.tsv is not oss-server's settings.tsv at the pinned rev: copy it again"; exit 1; }
       # The creator's zips put to oss-pack's own validator, built from oss-client at the
       # revision sources.toml's [oss_pack] pins (and oss-core at the commit that revision names), with
       # oss-client's pinned toolchain. The build is cached per revision.
