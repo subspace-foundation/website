@@ -741,3 +741,89 @@ test("the keep button says where the copy goes, by kind, as the Dare zone's Foun
   assert.ok(c.button("Add to my Armory"));
   assert.equal(c.button("Keep a copy"), null);
 });
+
+// A view change commits only once its first read succeeds (website#450).
+
+/** A Foundry whose next listing read fails when `f.failNext` is set. */
+function viewFoundry() {
+  const calls = [];
+  const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data, arrayBuffer: async () => new ArrayBuffer(0) });
+  const modes = [ITEM("M1", "One", duel), ITEM("M2", "Flag one", ctf)];
+  const maps = [{ fid: "P1", kind: "map", name: "Lyra's maze", made_by: "Lyra", size: 9, shared_at: 1796000000, file: "p.lvl" }];
+  const f = async (path) => {
+    calls.push(path);
+    if (path === "/features/features.json") return answer(200, { features: [CTF, DUEL] });
+    if (path === "/api/me") return answer(401, { error: { code: "not_signed_in", message: "" } });
+    if (path.startsWith("/api/foundry?")) {
+      if (f.failNext) { f.failNext = false; return answer(500, { error: { code: "internal", message: "Something went wrong." } }); }
+      const q = new URLSearchParams(path.split("?")[1]);
+      const k = q.get("kind");
+      const items = k === "map" ? maps : k === "mode" ? modes.filter((x) => !q.get("feature") || x.feature.id === q.get("feature")) : [];
+      return answer(200, { items, page: 1, next: k === "mode" && !q.get("feature") ? 2 : null });
+    }
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  f.calls = calls;
+  return f;
+}
+
+test("a kind whose first read fails: the old cards, heading, filter and paging stay, and picking it again works", async () => {
+  const fetch = viewFoundry();
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const names = () => root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text);
+  const head = root.querySelector("#fd-modes-h");
+  const kind = root.querySelector("#fd-kind");
+  const ff = root.querySelector("#fd-feature-field");
+  kind.value = "mode";
+  head._text = "Game modes";
+  assert.deepEqual(names(), ["One", "Flag one"]);
+  assert.equal(root.querySelector("#fd-older").hidden, false);
+  fetch.failNext = true;
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(80);
+  assert.deepEqual(names(), ["One", "Flag one"], "the game modes stay");
+  assert.equal(head._text, "Game modes", "under their own heading");
+  assert.equal(kind.value, "mode", "the filter says what is shown");
+  assert.equal(ff.hidden, false, "the game mode filter stays");
+  assert.equal(root.querySelector("#fd-older").hidden, false, "and so does their paging");
+  assert.match(root.querySelector("#foundry-state")._text, /\S/, "the failure is said");
+  // Older still pages the game modes
+  await root.querySelector("#fd-older").click();
+  await settle(80);
+  assert.ok(fetch.calls.includes("/api/foundry?kind=mode&page=2"), "Older reads the game modes' next page");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(80);
+  assert.deepEqual(names(), ["Lyra's maze"]);
+  assert.equal(head._text, "Maps");
+  assert.equal(ff.hidden, true);
+  assert.equal(root.querySelector("#foundry-state")._text, "");
+});
+
+test("a game mode filter whose first read fails: the old cards and filter stay, and picking it again works", async () => {
+  const fetch = viewFoundry();
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const names = () => root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text);
+  const sel = root.querySelector("#fd-feature");
+  fetch.failNext = true;
+  sel.value = "foundation.ctf";
+  await sel.fire("change");
+  await settle(80);
+  assert.deepEqual(names(), ["One", "Flag one"]);
+  assert.equal(sel.value, "", "the filter says what is shown");
+  assert.equal(root.querySelector("#fd-older").hidden, false);
+  assert.match(root.querySelector("#foundry-state")._text, /\S/);
+  await root.querySelector("#fd-older").click();
+  await settle(80);
+  assert.ok(fetch.calls.includes("/api/foundry?kind=mode&page=2"), "Older pages every game mode, not the filter that failed");
+  sel.value = "foundation.ctf";
+  await sel.fire("change");
+  await settle(80);
+  assert.deepEqual(names(), ["Flag one"]);
+  assert.equal(root.querySelector("#fd-older").hidden, true);
+});
