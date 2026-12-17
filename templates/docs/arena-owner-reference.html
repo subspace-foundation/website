@@ -1,0 +1,101 @@
+<div class="wrap guide">
+<section class="page-head">
+  <p class="label">Arena ownership</p>
+  <h1 class="h1">Owning an arena</h1>
+  <p class="lede">On a zone linked to this site, any player can ask for an arena of their own. Once it is approved, the arena is yours: you choose its settings, its map and its game modes, and you can pick co-mods to help run it. Everything is public: who asked for what, who decided, and why.</p>
+</section>
+
+<nav aria-label="On this page" class="guide-toc">
+  <a href="#name">First: claim your name</a>
+  <a href="#making">Making an arena</a>
+  <a href="#roles">What owners and co-mods can do</a>
+  <a href="#commands">Commands</a>
+  <a href="#site">The site</a>
+  <a href="#limits">Limits</a>
+</nav>
+
+<section class="guide-sec" aria-labelledby="name">
+  <h2 class="h2" id="name">First: claim your name</h2>
+  <p>A Foundation account holds up to five pilot names. Making an arena, and owning one, work only for a player the zone knows is yours. To claim yours:</p>
+  <ol class="guide-steps">
+    <li><p>Go to <a class="link" href="/sign-up/">Create an account</a> and enter a pilot name, a password (8 to 31 characters) and, if you like, a recovery email. With an email, we send a link to confirm it; open it within 48 hours. Names are first come, first served, and "Nova" and "nova" are the same name.</p></li>
+    <li><p>In game, log in with that same name and password. On zones that use Foundation accounts, as <a class="link" href="/zones/wormhole/">Wormhole</a> does, that is your login; in the browser game, pick <strong>Sign in with your Foundation account</strong>.</p></li>
+    <li><p>On <a class="link" href="/zones/">My zones</a>, under <strong>Bind your player</strong>, get a bind code and type <code>?link &lt;code&gt;</code> in the zone. That tells the zone which of its players you are. The code works once, for 10 minutes, and only for a player who logged in with a password the zone checked.</p></li>
+    <li><p>Forgot your password? Use <a class="link" href="/sign-in/forgot/">Reset your password</a>: we email a link to your recovery email. You can also change your password and add an email on your <a class="link" href="/settings/">account</a> page.</p></li>
+  </ol>
+  <p>Without a recovery email, a forgotten password can't be recovered: nobody, staff included, can reset it for you.</p>
+</section>
+
+<section class="guide-sec" aria-labelledby="making">
+  <h2 class="h2" id="making">Making an arena</h2>
+  <p>On <a class="link" href="/my-arenas/">My arenas</a>, use <strong>Start an arena</strong>: pick the zone, name the arena and, if you like, say what it is for. There is no command for it in game. On a zone that approves requests on its own, the arena is yours at once; on others it waits for the zone's staff, who approve it, or decline it with a public reason.</p>
+  <ul class="guide-list">
+    <li>The name is 1 to 15 lower-case letters, digits and <code>-</code>. It must start with a letter, must not end in a digit or <code>-</code>, and has no <code>--</code>. Names already in use, names that look like them, and names that look like <code>admin</code>, <code>help</code>, <code>mod</code>, <code>pub</code>, <code>public</code>, <code>staff</code>, <code>sysop</code> or <code>zone</code> (and any the zone reserves) are taken.</li>
+    <li>The pitch is optional, up to 120 characters. Everyone can read it.</li>
+    <li>You can own one arena on a zone, unless the zone sets another number; staff can give one player a limit of their own.</li>
+  </ul>
+  <p>Then go to your arena with <code>?go &lt;name&gt;</code>. Staff can still suspend an arena that breaks the zone's rules.</p>
+</section>
+
+<section class="guide-sec" aria-labelledby="roles">
+  <h2 class="h2" id="roles">What owners and co-mods can do</h2>
+  <p>In <strong>your own arena</strong> (the powers don't work anywhere else):</p>
+  <ul class="guide-list">
+    <li><strong>Owner:</strong> change the settings the zone lets owners change (on the site, or with <code>?ownerset</code>), pick co-mods, and, where the zone allows it, put on the map and level files, add and remove game modes from the zone's list, run bots and use the arena's controls.</li>
+    <li><strong>Co-mods</strong> (up to 5, unless the zone says otherwise): change the settings and the game modes' settings and, where the zone allows it, run bots and use the controls apart from who may enter. They can't put on a map or level files, add or remove game modes, reopen the arena, or change who the co-mods are. A co-mod must be a player who has logged in to the zone. A co-mod can step down (on <a class="link" href="/zones/">My zones</a>, Arena requests), and giving the arena to another player removes every co-mod: the new owner names their own.</li>
+    <li><strong>Controls</strong>, where the zone allows them: who may enter (open, hidden from the in-game <code>?arena</code> list, or invite only), a restart now or at a set time, and the arena's greeting and timed messages. Kicks, bans, chat moderation and zone-wide messages stay with the zone's staff.</li>
+    <li><strong>Staff</strong> who own or co-mod an arena keep their own staff group there when the zone's staff list names them in that arena; other staff in your arena stay staff.</li>
+  </ul>
+</section>
+
+<section class="guide-sec" aria-labelledby="commands">
+  <h2 class="h2" id="commands">Commands</h2>
+  <h3 class="h3">For everyone</h3>
+  <dl class="dl guide-dl">
+    <dt><code>?arena</code></dt><dd>Lists the zone's arenas (a hidden arena isn't listed).</dd>
+    <dt><code>?go &lt;name&gt;</code></dt><dd>Takes you to an arena.</dd>
+    <dt><code>?link &lt;code&gt;</code></dt><dd>Binds your player to your account, with a code from <a class="link" href="/zones/">My zones</a>. <code>?link</code> alone says how the link stands.</dd>
+  </dl>
+  <h3 class="h3">Owners and co-mods, in their own arena</h3>
+  <dl class="dl guide-dl">
+    <dt><code>?ownerset</code></dt><dd>Lists each setting owners may change, with its value, marking the ones the owner set.</dd>
+    <dt><code>?ownerset &lt;Section:Key&gt; &lt;value&gt;</code></dt><dd>Changes one setting, for example <code>?ownerset Misc:GreetMessage Welcome</code>, if the zone lists it.</dd>
+    <dt><code>?ownerset &lt;Section:Key&gt; -</code></dt><dd>Takes the owner's value away, so the arena's own value applies again.</dd>
+  </dl>
+  <p>Where the zone allows it, owners and co-mods also add, change and remove bots in their arena, from the bots pack in game or on the site.</p>
+  <h3 class="h3">Staff</h3>
+  <dl class="dl guide-dl">
+    <dt><code>?arenaowner &lt;arena&gt; &lt;player&gt;</code></dt><dd>Gives an arena from the zone's own configuration its first owner, or gives an owned arena to another player (staff with <code>zonelink_arenas</code> and <code>cmd_arenaowner</code>).</dd>
+  </dl>
+  <p>Everything else staff do is on the site. On <a class="link" href="/zones/">My zones</a>, the zone's <strong>Arena requests</strong> tab has <strong>Approve</strong>, <strong>Decline</strong> (with a public reason), <strong>Suspend</strong> (with a public reason), <strong>Close for now</strong>, <strong>Reopen</strong> and <strong>Give to another player</strong>. On <a class="link" href="/my-arenas/">My arenas</a>, under Start an arena, staff can make an arena for themselves or for another player, and give one player an arena limit of their own. Staff have no limit.</p>
+  <p>The owner and co-mod groups come from the zone's records, so <code>?setgroup</code> refuses them: give an arena an owner with <code>?arenaowner</code> or on the site. To take an arena or its powers away from an owner, suspend it, close it or give it to another player.</p>
+</section>
+
+<section class="guide-sec" aria-labelledby="site">
+  <h2 class="h2" id="site">The site</h2>
+  <p>Sign in on this site with your account; no game command is needed to open it. The arena requests, the arena log and your own arenas are read here, not in game.</p>
+  <ul class="guide-list">
+    <li><strong>Everyone</strong> can see the <a class="link" href="/arenas/">arena directory</a>: the owned arenas of every linked zone that aren't closed or suspended (hidden and invite-only ones too), with each one's owner, its pitch and how many are playing, and each zone's co-mods and public arena log.</li>
+    <li><strong>Start an arena</strong> on <a class="link" href="/my-arenas/">My arenas</a> asks for one (the same rules as above).</li>
+    <li><strong>Owners and co-mods</strong> open their arena on My arenas, and change it tab by tab: <strong>Game mode</strong>, <strong>Map and spawns</strong>, <strong>Bots</strong>, <strong>Look</strong> and <strong>All settings</strong>, which groups the settings the zone lists, with what each does and its range. The arena's controls and its co-mods are on <strong>Overview</strong>. Co-mods can open the map and level files to look, but only the owner (or staff) changes them.</li>
+    <li><strong>Owners</strong>, where the zone allows it, also put on the map (<code>.lvl</code>) and level files (<code>.lvz</code>), and remove a level file. A new map for an arena with players in it goes in once the arena is empty.</li>
+    <li>Where the zone allows map changes, <strong>owners</strong> can also <strong>draw the map in the browser</strong>: the <a class="link" href="/create/map/">map editor</a> opens the arena's map, and <strong>Put on</strong> sends it to the arena.</li>
+  </ul>
+</section>
+
+<section class="guide-sec" aria-labelledby="limits">
+  <h2 class="h2" id="limits">Limits</h2>
+  <p>Each zone sets its own. These are the zone's defaults, for what the zone turns on; My arenas says what your zone allows.</p>
+  <ul class="guide-list">
+    <li>One arena per player (closed and suspended arenas count), and 5 requests a day for the whole zone. This site takes 3 requests a day from one account, over all zones.</li>
+    <li>Up to 5 co-mods per arena.</li>
+    <li>Map: one <code>.lvl</code> per arena, at most 2 MiB.</li>
+    <li>Level files: <code>.lvz</code> files of at most 5 MiB each, at most 10 per arena.</li>
+    <li>Game modes: at most 5 per arena, from the zone's list.</li>
+    <li>Controls: an invite list of at most 50 players; at most 4 restarts an hour, set up to 7 days ahead; a greeting and at most 5 timed messages, each 1 to 200 characters and sent at most every 5 minutes.</li>
+    <li>Settings and other changes: at most 20 a minute per arena, on the site and in game together. Owners change only the settings the zone lists.</li>
+    <li>An arena nobody enters for <strong>30 days</strong> is closed (never while players are in it). Its files are kept: its owner can reopen it, and so can staff.</li>
+    <li>Every decision (request, approval, decline, transfer, suspend, reopen, close, co-mod change) is public in the zone's arena log, on the <a class="link" href="/arenas/">arena directory</a>.</li>
+  </ul>
+</section>
+</div>

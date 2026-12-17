@@ -2998,6 +2998,14 @@ FOUNDRY_PAGE = "/foundry/"
 FOUNDRY_NOJS = ('<p class="acct-nojs notice">This page needs JavaScript: it reads the shared game modes '
                 'from the site in your browser. Turn JavaScript on for this site and reload the page.</p>')
 
+# The guides written for this site, under /docs/: (folder in dist/docs/, template in templates/docs/,
+# title). The arena owner guides (website#343) are ported from the Dare zone's, for any zone linked
+# to this site.
+DOC_PAGES = (
+    ("arena-owners", "arena-owners.html", "Arena ownership"),
+    ("arena-owner-reference", "arena-owner-reference.html", "Owning an arena"),
+)
+
 # The account pages: (folder in dist/, template in templates/account/, title). They call the site
 # service's JSON API under /api/ on the same origin (subspace-foundation/site-service, docs/api.md),
 # whose emails link to /sign-up/confirm/#t=... and /sign-in/reset/#t=.... Not under /account/: on
@@ -3234,6 +3242,10 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
                start_arena_signin=esc("/sign-in/?" + urlencode({"next": wormhole_arenas_href()})),
                wormhole_url=esc(WORMHOLE_URL)), "utf-8")
     (out / "docs" / "index.html").write_text(render("docs.html", "Docs · Foundation", "/docs/", ""), "utf-8")
+    for folder, template, title in DOC_PAGES:
+        (out / "docs" / folder).mkdir(parents=True, exist_ok=True)
+        (out / "docs" / folder / "index.html").write_text(
+            render(f"docs/{template}", f"{title} · Docs · Foundation", "/docs/", ""), "utf-8")
     (out / "packs" / "index.html").write_text(
         render("packs.html", "Packs · Foundation", "/packs/", packs_body(packs, sources)), "utf-8")
     carriers = pack_carriers(features)
