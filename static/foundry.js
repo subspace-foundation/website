@@ -13,7 +13,10 @@
 
    Shared files (maps, tilesets, graphics and banners, website#145) have a kind filter of their own:
    each card shows a preview drawn from the file's bytes (/api/foundry/{fid}/file), and can be kept
-   or downloaded. */
+   or downloaded. Graphics are also offered by what they draw, as the Dare zone's Foundry and Armory
+   group them (website#334): Ships, Weapons, Items, Effects, Map art, and Screen and HUD, by the stock
+   sheet each one replaces. The service lists graphics as one kind, so a group's page is filled from
+   as many of its pages as it takes (at most SCAN_PAGES at a time). */
 
 import { api, PATHS, dateWords } from "./account.js";
 import { foundry, armoryMessage, REPORT_REASONS, REPORT_NOTE_CHARS } from "./armory-api.js";
@@ -21,14 +24,60 @@ import { modePicture, modeSteps, modeSummary, fillFrom } from "./mode-wizard.js"
 import { ownerFields } from "./zone-owner-features.js";
 import { modeHref } from "./armory.js";
 import { previewBox, previewQueue, standardTileset, fileWords, saveName, editorHref } from "./armory-files.js";
-import { kindOf } from "./sheet-preview.js";
+import { kindOf, SHEETS } from "./sheet-preview.js";
 
 export const FOUNDRY_PATH = "/foundry/";
+/** The service's page size (site-service docs/api.md, the Foundry's per_page): a group's page holds as many. */
+export const PER_PAGE = 24;
 export const FEATURES_JSON = "/features/features.json";
 /** The feature ids the service takes in ?feature= (spec feature-bundle). */
 const FEATURE_ID = /^[a-z0-9._-]{1,64}$/;
 /** The service's Foundry ids are base64url. */
 const FID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Graphics by what they draw, as the Dare zone groups its sheets (GameGraphics.cs): each stock
+    sheet is in exactly one group. `trail`, which Dare's list lacks, is an effect. */
+export const GRAPHIC_GROUPS = Object.freeze([
+  { id: "ships", many: "Ships", sheets: ["ships", "ship1", "ship2", "ship3", "ship4", "ship5", "ship6", "ship7", "ship8"] },
+  { id: "weapons", many: "Weapons", sheets: ["bullets", "bombs", "mines", "shrapnel", "repel", "rocket"] },
+  { id: "items", many: "Items", sheets: ["prizes", "powerb", "flag", "goal"] },
+  { id: "effects", many: "Effects", sheets: ["explode0", "explode1", "explode2", "empburst", "warp", "warppnt", "exhaust", "shield", "super", "trail"] },
+  { id: "mapart", many: "Map art", sheets: ["over1", "over2", "over3", "over4", "over5", "wall"] },
+  { id: "hud", many: "Screen and HUD", sheets: ["gradient", "hlthbar", "engyfont", "icons", "icondoor", "tallfont", "colors"] },
+].map((g) => Object.freeze({ ...g, sheets: Object.freeze(g.sheets) })));
+/** The group a graphic's sheet is in, or null. */
+export const groupOfSheet = (sheet) => GRAPHIC_GROUPS.find((g) => g.sheets.includes(sheet)) || null;
+/** Service pages read at most to fill one page of a group. */
+export const SCAN_PAGES = 5;
+
+/** What the kind filter's value shows: { kind } for the service's ?kind=, and the group, if any.
+    "graphic:ships" → { kind: "graphic", group }; an unknown value → game modes. */
+export function viewOf(value) {
+  const v = String(value || "");
+  if (v.startsWith("graphic:")) {
+    const group = GRAPHIC_GROUPS.find((g) => `graphic:${g.id}` === v);
+    return group ? { kind: "graphic", group } : { kind: "mode", group: null };
+  }
+  return { kind: kindOf(v) ? v : "mode", group: null };
+}
+
+/** One page of a group: reads the service's graphic pages from `from` until `per` items of the group
+    are found, the pages run out, or SCAN_PAGES were read. `list(page)` is the service's listing.
+    Returns { ok, items, next } (`next`: the service page to read on from, or null), or the failed
+    answer. */
+export async function groupPage(list, group, from, per) {
+  const items = [];
+  let p = from;
+  for (let n = 0; n < SCAN_PAGES; n++) {
+    const r = await list(p);
+    if (!r.ok || !r.data || !Array.isArray(r.data.items)) return r;
+    for (const x of r.data.items) if (x && typeof x.fid === "string" && group.sheets.includes(x.sheet)) items.push(x);
+    if (!r.data.next) return { ok: true, items, next: null };
+    p = r.data.next;
+    if (items.length >= per) break;
+  }
+  return { ok: true, items, next: p };
+}
 
 /** The item an address names: "#item=<fid>" → "<fid>", or "". */
 export function itemOf(hash) {
@@ -139,6 +188,9 @@ export function mount(doc = document, env = {}) {
   let page = 1;
   let feature = "";
   let kind = "mode";
+  /** The graphic group shown, if any; with one, `starts[page - 1]` is the service page it begins at. */
+  let group = null;
+  let starts = [1];
   /** The staff tools, for an admin: { itemTools(li, item, note) }; else null. */
   let staff = null;
 
@@ -369,20 +421,33 @@ export function mount(doc = document, env = {}) {
 
   async function showPage() {
     say(msg, "");
-    const r = await client.list({ kind, feature, page });
-    if (!r.ok || !r.data || !Array.isArray(r.data.items)) {
-      say(state, armoryMessage(r));
-      return false;
+    let items, next;
+    if (group) {
+      const shown = group;
+      const r = await groupPage((p) => client.list({ kind: "graphic", page: p }), group, starts[page - 1] || 1, PER_PAGE);
+      if (shown !== group) return true; // another view was picked meanwhile
+      if (!r.ok) { say(state, armoryMessage(r)); return false; }
+      items = r.items;
+      next = r.next;
+      starts[page] = next;
+    } else {
+      const r = await client.list({ kind, feature, page });
+      if (!r.ok || !r.data || !Array.isArray(r.data.items)) {
+        say(state, armoryMessage(r));
+        return false;
+      }
+      items = r.data.items.filter((x) => x && typeof x.fid === "string");
+      next = r.data.next;
     }
     say(state, "");
-    const items = r.data.items.filter((x) => x && typeof x.fid === "string");
     list.replaceChildren(...items.map(card));
     empty.hidden = items.length > 0;
     const k = kindOf(kind);
-    empty.textContent = k ? `No ${k.many.toLowerCase()} shared yet.` : feature ? "Nothing shared for this game yet." : "Nothing shared here yet.";
+    empty.textContent = group ? (next ? `No ${group.many.toLowerCase()} on this page: Older reads on.` : `No ${group.many.toLowerCase()} shared yet.`)
+      : k ? `No ${k.many.toLowerCase()} shared yet.` : feature ? "Nothing shared for this game yet." : "Nothing shared here yet.";
     newer.hidden = page <= 1;
-    older.hidden = !r.data.next;
-    pageWords.textContent = page > 1 || r.data.next ? `Page ${page}` : "";
+    older.hidden = !next;
+    pageWords.textContent = page > 1 || next ? `Page ${page}` : "";
     return true;
   }
 
@@ -399,11 +464,12 @@ export function mount(doc = document, env = {}) {
 
   pick.addEventListener("change", () => { feature = FEATURE_ID.test(pick.value) ? pick.value : ""; page = 1; showPage(); });
   if (kindPick) kindPick.addEventListener("change", () => {
-    kind = kindOf(kindPick.value) ? kindPick.value : "mode";
+    ({ kind, group } = viewOf(kindPick.value));
     const k = kindOf(kind);
     if (featureField) featureField.hidden = !!k;
-    if (listHead) listHead.textContent = k ? k.many : "Game modes";
+    if (listHead) listHead.textContent = group ? group.many : k ? (kind === "graphic" ? "All graphics" : k.many) : "Game modes";
     page = 1;
+    starts = [1];
     showPage();
   });
   newer.addEventListener("click", () => { if (page > 1) { page--; showPage(); } });
