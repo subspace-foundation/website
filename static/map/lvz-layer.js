@@ -206,10 +206,19 @@ export function mount(panel, mv) {
   const store = (() => { try { return win.localStorage; } catch { return null; } })();
   // one waiting list per arena, by key: what an action reads and writes is fixed when it starts, so an
   // arena picked meanwhile doesn't change which list it touches
-  // (read from storage each time, so another tab's changes are seen; the page's own copy only without it)
   const mem = new Map();
-  const listFor = (key) => (store ? readPending(store, key) : mem.get(key) || []);
-  const setListFor = (key, list) => { if (store) writePending(store, key, list); else mem.set(key, list); if (mv.waitingChanged) mv.waitingChanged(); };
+  // read from storage each time, so another tab's changes are seen; the page keeps its own copy of a
+  // list only while storage refuses to hold it (full, or turned off)
+  const listFor = (key) => (mem.has(key) ? mem.get(key) : store ? readPending(store, key) : []);
+  const setListFor = (key, list) => {
+    let held = false;
+    if (store) {
+      writePending(store, key, list);
+      try { const now = store.getItem(key); held = list.length ? now === JSON.stringify(list) : now === null; } catch { held = false; }
+    }
+    if (held) mem.delete(key); else mem.set(key, list);
+    if (mv.waitingChanged) mv.waitingChanged();
+  };
   const loose = []; // copies this page saved with no arena picked: drafts, removed when saved again
   const publishing = new Set(); // arena keys a Put on is sending from: their drafts aren't removed meanwhile
   let listedKey = null; // the arena `files` belong to
@@ -592,9 +601,11 @@ export function mount(panel, mv) {
     if (b.length > LVZ_MAX) throw new Error(`It's ${kb(b.length)}; an arena's .lvz files must be 5 MB or smaller.`);
     return b;
   }
-  // Save LVZ: kept in Your LVZ (a new copy each time) and noted as waiting for the arena's next Put on.
-  // The copy before is removed only when it was a draft waiting here (removableCopy): a copy of one of the
-  // arena's own files, or one opened from Your LVZ, stays. Nothing on the map or in the list resets.
+  // Save LVZ: kept in Your LVZ (a new copy each time) and, with an arena picked, noted as waiting for its
+  // next Put on; with none, only kept (the copy goes in `loose`). The copy before is removed only when it
+  // was a draft (waiting for this arena, or in `loose`), never a copy of one of the arena's own files or
+  // one opened from Your LVZ (removableCopy); and only once this arena's files are listed (listedKey) and
+  // while no Put on sends from it (publishing). Nothing on the map or in the list resets.
   async function save(quiet, place = mv.place()) {
     if (!lvz) return true;
     const key = pendingKey(place), known = { files, items };
@@ -648,6 +659,12 @@ export function mount(panel, mv) {
     const place = mv.place();
     if (mv.waitingChanged) mv.waitingChanged();
     await lists();
+    // a new file, named before this arena's files were known, takes a name none of them has: its Put on
+    // must not replace one of the arena's files by chance
+    if (src && src.from === "new") {
+      const name = freeName([...files.map((f) => f.name), ...items.map((x) => x.name)]);
+      if (name !== src.name) { src = { ...src, name }; showFile(); }
+    }
     if (!dirty && (!src || src.from === "new") && !(lvz && lvz.objects.length)) {
       const v = firstOpen({ pending: pending(), files, items });
       if (v !== "new:" && (await open(v))) { await lists(); if (pending().length) say(`${pending().map((x) => x.name).join(", ")} saved with the map, not put on yet.`, true); }
