@@ -62,6 +62,9 @@ line=$(grep -o '\[example\.look-hud\] look [^:]*: .*' "$log" | tail -n 1 || true
 style=assets/banners/$banner/style.txt
 if printf '%s\n' "$line" | grep -qF "team_colors=$colors banner=$banner style=$style"; then
 	echo "ok   look-client: oss-client resolves team_colors = $colors, banner = $banner (it draws $style) ($png)"
+elif [ -z "$line" ] && refused=$(sed -n 's/.*pack example\.look-hud \([0-9.]* is \)\{0,1\}inactive: //p' "$log" | head -n 1) \
+	&& [ -n "$refused" ]; then
+	echo "FAIL look-client: oss-client was refused the look fixture's pack: $refused ($log)"
 elif [ -z "$line" ] && ! grep -Eq "pack (example\.look-hud [0-9.]+ downloaded|Look race HUD [0-9.]+ ready)" "$log"; then
 	echo "FAIL look-client: oss-client never loaded the look fixture's pack. Known: an oss-bot or oss-client built before oss-client#516 offers pack script API 1, so the zone serves it none of the API 2 packs, its HUDs among them: build --bin from oss-client main ($log)"
 elif [ -z "$line" ]; then

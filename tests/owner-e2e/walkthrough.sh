@@ -27,7 +27,8 @@
 #                      the run, which only this scratch zone trusts. The secret half is deleted once
 #                      the bundles are signed. Then the hud step checks the real HUDs of Capture the
 #                      flag, Escort and Hold the base, each layout, from what oss-bot --draw-log says
-#                      they draw
+#                      they draw, and the look steps add the look fixture (look-fixture/), set its
+#                      look in the Look editor and check it in the zone's store and the real client
 #   --catalogue public|FILE
 #                      the feature catalogue (features.json) for the site and the pages, in place of
 #                      the built Hub's: `public` is the one subspacefoundation.com publishes now. The
@@ -316,6 +317,8 @@ fi
 huds=$(sed -n 's/.*pack \(foundation\.[a-z-]*hud\) draws.*/\1/p' "$work/game.log" | sort -u | tr '\n' ' ')
 if grep -q "pack foundation.ctf-hud draws" "$work/game.log"; then
 	step "ok   ctf-hud: the CTF HUD draws in $arena"
+elif refused=$(sed -n 's/.*pack foundation\.ctf-hud \([0-9.]* is \)\{0,1\}inactive: //p' "$work/game.log" | head -n 1) && [ -n "$refused" ]; then
+	step "FAIL ctf-hud: oss-bot was refused the CTF HUD in $arena: $refused (see $work/game.log)"
 elif grep -q "pack foundation.ctf-hud [0-9.]* ready" "$work/game.log"; then
 	step "FAIL ctf-hud: oss-bot loaded the CTF HUD in $arena, but it never drew; HUDs that drew: ${huds:-none} (see $work/game.log)"
 else
@@ -344,6 +347,9 @@ if [ "$bundles" = local ]; then
 		| tee "$work/look.log"
 	set -e
 	while IFS= read -r l; do case $l in ok*|FAIL*) results+=("$l") ;; esac; done <"$work/look.log"
+	for s in look-zone look-client; do
+		grep -Eq "^(ok   |FAIL )$s:" "$work/look.log" || step "FAIL $s: look_check.sh stopped before this step (see $work/look.log)"
+	done
 else
 	echo "   the look steps need --bundles local: the look fixture is signed with the run's scratch key"
 fi

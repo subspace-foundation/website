@@ -237,6 +237,19 @@ class LayoutCheck(unittest.TestCase):
         self.assertIn("layout minimal: oss-bot never loaded foundation.ctf-hud", r.stdout)
         self.assertIn("oss-client#516", r.stdout)
 
+    def test_a_hud_oss_bot_was_refused(self):
+        # Refused, not just never loaded: the reason, and no blame on oss-client#516.
+        draw_log(self.tmp / "classic.jsonl", "classic", [self.text("a")])
+        draw_log(self.tmp / "minimal.jsonl", "minimal", [], pack="foundation.ctf-hud")
+        (self.tmp / "classic.log").write_text("INFO pack foundation.ctf-hud 1.1.2 ready (downloaded)\n")
+        (self.tmp / "minimal.log").write_text(
+            "WARN pack foundation.ctf-hud 1.1.2 is inactive: The zone could not send this pack (it refused).\n")
+        r = self.check("classic", "minimal")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("layout minimal: oss-bot was refused foundation.ctf-hud: The zone could not send this pack "
+                      "(it refused).", r.stdout)
+        self.assertNotIn("oss-client#516", r.stdout)
+
     def test_a_hud_oss_bot_loaded_that_never_drew(self):
         draw_log(self.tmp / "classic.jsonl", "classic", [self.text("a")])
         draw_log(self.tmp / "minimal.jsonl", "minimal", [], pack="foundation.ctf-hud")
@@ -370,6 +383,13 @@ class LookCheck(unittest.TestCase):
         r = self.check("INFO pack settings for pack_idx 12: revision 1, 2 key(s): look.banner, look.team_colors\\n")
         self.assertIn("FAIL look-client: oss-client never loaded the look fixture's pack", r.stdout)
         self.assertIn("oss-client#516", r.stdout)
+
+    def test_a_client_that_was_refused_the_pack(self):
+        r = self.check("WARN oss_session] pack example.look-hud 1.0.0 is inactive: The zone could not send this "
+                       "pack (it refused).\\n")
+        self.assertIn("FAIL look-client: oss-client was refused the look fixture's pack: The zone could not send "
+                      "this pack (it refused).", r.stdout)
+        self.assertNotIn("oss-client#516", r.stdout)
 
     def test_a_pack_that_loaded_and_printed_nothing(self):
         r = self.check(LOOK_READY)

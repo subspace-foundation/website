@@ -122,7 +122,7 @@ names it. `--work-around` steps past these, on the scratch zone only:
 |---|---|---|
 | `features-module` | nothing now | `zone_setup.py` loads the `features` module before `lua`, as the test-zone installer does since dare-zone#115. Kept so older command lines still run. |
 | `example-modules` | moves the zone's `lua/ctf` and `lua/hold-base` aside | `oss-server --init-zone` writes the example modules, which take the module ids of the official bundles (`module_taken`). |
-| `hud-pack` | nothing now | Capture the flag brings its HUD pack, `foundation.ctf-hud`, which the zone serves in the arena. The HUD never reached a client before oss-client#516, because oss-bot and oss-client offered pack script API 1 and the zone served neither the API 2 HUD packs. Kept so older command lines still run. |
+| `hud-pack` | nothing now | Capture the flag brings its HUD pack, `foundation.ctf-hud`, which the zone serves in the arena. The HUD never reached a client before oss-client#516, because oss-bot and oss-client offered pack script API 1, so the zone served neither of them the API 2 HUD packs. Kept so older command lines still run. |
 
 A site-service whose catalogue doesn't accept the zone's `owner_route_removed` stops the run at
 **catalogue**. Use a site-service with the fix through `--bin`.
