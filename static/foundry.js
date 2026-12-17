@@ -24,7 +24,7 @@ import { modePicture, modeSteps, modeSummary, fillFrom } from "./mode-wizard.js"
 import { ownerFields } from "./zone-owner-features.js";
 import { modeHref } from "./armory.js";
 import { previewBox, previewQueue, standardTileset, fileWords, saveName, editorHref } from "./armory-files.js";
-import { kindOf, SHEETS } from "./sheet-preview.js";
+import { kindOf } from "./sheet-preview.js";
 
 export const FOUNDRY_PATH = "/foundry/";
 /** The service's page size (site-service docs/api.md, the Foundry's per_page): a group's page holds as many. */
@@ -44,9 +44,13 @@ export const GRAPHIC_GROUPS = Object.freeze([
   { id: "effects", many: "Effects", sheets: ["explode0", "explode1", "explode2", "empburst", "warp", "warppnt", "exhaust", "shield", "super", "trail"] },
   { id: "mapart", many: "Map art", sheets: ["over1", "over2", "over3", "over4", "over5", "wall"] },
   { id: "hud", many: "Screen and HUD", sheets: ["gradient", "hlthbar", "engyfont", "icons", "icondoor", "tallfont", "colors"] },
+  // A graphic on a sheet no group lists (a sheet newer than this page, or none) lands here, so
+  // every graphic is in some group: as Dare's graphics fall back to a group of their own.
+  { id: "other", many: "Other graphics", sheets: [] },
 ].map((g) => Object.freeze({ ...g, sheets: Object.freeze(g.sheets) })));
-/** The group a graphic's sheet is in, or null. */
-export const groupOfSheet = (sheet) => GRAPHIC_GROUPS.find((g) => g.sheets.includes(sheet)) || null;
+/** The group a graphic's sheet is in: "other" for a sheet no group lists, or none. */
+export const OTHER_GROUP = GRAPHIC_GROUPS[GRAPHIC_GROUPS.length - 1];
+export const groupOfSheet = (sheet) => GRAPHIC_GROUPS.find((g) => g.sheets.includes(sheet)) || OTHER_GROUP;
 /** Service pages read at most to fill one page of a group. */
 export const SCAN_PAGES = 5;
 
@@ -71,7 +75,7 @@ export async function groupPage(list, group, from, per) {
   for (let n = 0; n < SCAN_PAGES; n++) {
     const r = await list(p);
     if (!r.ok || !r.data || !Array.isArray(r.data.items)) return r;
-    for (const x of r.data.items) if (x && typeof x.fid === "string" && group.sheets.includes(x.sheet)) items.push(x);
+    for (const x of r.data.items) if (x && typeof x.fid === "string" && groupOfSheet(x.sheet) === group) items.push(x);
     if (!r.data.next) return { ok: true, items, next: null };
     p = r.data.next;
     if (items.length >= per) break;
@@ -191,6 +195,8 @@ export function mount(doc = document, env = {}) {
   /** The graphic group shown, if any; with one, `starts[page - 1]` is the service page it begins at. */
   let group = null;
   let starts = [1];
+  /** Counts showPage's reads: an answer is shown only if no later read began meanwhile. */
+  let reads = 0;
   /** The staff tools, for an admin: { itemTools(li, item, note) }; else null. */
   let staff = null;
 
@@ -422,16 +428,17 @@ export function mount(doc = document, env = {}) {
   async function showPage() {
     say(msg, "");
     let items, next;
+    const seq = ++reads;
     if (group) {
-      const shown = group;
       const r = await groupPage((p) => client.list({ kind: "graphic", page: p }), group, starts[page - 1] || 1, PER_PAGE);
-      if (shown !== group) return true; // another view was picked meanwhile
+      if (seq !== reads) return true; // a later read (another view, page or click) began meanwhile
       if (!r.ok) { say(state, armoryMessage(r)); return false; }
       items = r.items;
       next = r.next;
       starts[page] = next;
     } else {
       const r = await client.list({ kind, feature, page });
+      if (seq !== reads) return true;
       if (!r.ok || !r.data || !Array.isArray(r.data.items)) {
         say(state, armoryMessage(r));
         return false;
@@ -473,7 +480,9 @@ export function mount(doc = document, env = {}) {
     showPage();
   });
   newer.addEventListener("click", () => { if (page > 1) { page--; showPage(); } });
-  older.addEventListener("click", () => { page++; showPage(); });
+  // In a group, Older needs to know where the next page starts: a click while that page is still
+  // being read does nothing, rather than read from a start not known yet.
+  older.addEventListener("click", () => { if (group && starts[page] == null) return; page++; showPage(); });
 
   async function load() {
     say(state, "Reading the Foundry…", "info");

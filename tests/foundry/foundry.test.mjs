@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
-import { mount, itemOf, sharedWords, settingsWords, GRAPHIC_GROUPS, groupOfSheet, viewOf, groupPage, SCAN_PAGES, PER_PAGE } from "../../static/foundry.js";
+import { mount, itemOf, sharedWords, settingsWords, GRAPHIC_GROUPS, OTHER_GROUP, groupOfSheet, viewOf, groupPage, SCAN_PAGES, PER_PAGE } from "../../static/foundry.js";
 import { SHEETS } from "../../static/sheet-preview.js";
 
 const settle = async (n = 40) => { for (let i = 0; i < n; i++) await tick(); };
@@ -263,7 +263,9 @@ test("every stock sheet is in exactly one graphic group", () => {
   for (const g of GRAPHIC_GROUPS) for (const n of g.sheets) assert.ok(known.has(n), `${g.id} names ${n}, which is no stock sheet`);
   assert.equal(groupOfSheet("ship3").id, "ships");
   assert.equal(groupOfSheet("bombs").id, "weapons");
-  assert.equal(groupOfSheet("nope"), null);
+  assert.equal(groupOfSheet("nope"), OTHER_GROUP, "a sheet no group lists");
+  assert.equal(groupOfSheet(undefined), OTHER_GROUP, "no sheet at all");
+  assert.equal(OTHER_GROUP.id, "other");
 });
 
 test("the kind filter's values: a group of graphics, a kind, or game modes", () => {
@@ -355,4 +357,100 @@ test("browse a group: Ships lists only ship graphics, and Older reads on from wh
   await settle(80);
   assert.equal(root.querySelector("#fd-modes-h")._text, "All graphics");
   assert.equal(names().length, 21);
+});
+
+test("a graphic on an unknown sheet, or with none, is under Other graphics and nowhere else", async () => {
+  const items = [GFX("u", "newsheet"), { ...GFX("n", null) }, { ...GFX("m", "ship1"), sheet: undefined }, GFX("s", "ship1")];
+  const list = async () => ok({ items, next: null });
+  assert.deepEqual((await groupPage(list, OTHER_GROUP, 1, 24)).items.map((x) => x.fid), ["u", "n", "m"]);
+  for (const g of GRAPHIC_GROUPS.filter((x) => x !== OTHER_GROUP)) {
+    const got = (await groupPage(list, g, 1, 24)).items.map((x) => x.fid);
+    assert.deepEqual(got, g.id === "ships" ? ["s"] : [], g.id);
+  }
+});
+
+/** A Foundry whose graphic pages answer only when the test says: release(page). */
+function slowFoundry(svc) {
+  const held = [];
+  const calls = [];
+  const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data, arrayBuffer: async () => new ArrayBuffer(0) });
+  const fetch = async (path) => {
+    calls.push(path);
+    if (path === "/features/features.json") return answer(200, { features: [] });
+    if (path === "/api/me") return answer(401, { error: { code: "not_signed_in", message: "" } });
+    if (path.startsWith("/api/foundry?")) {
+      const q = new URLSearchParams(path.split("?")[1]);
+      if (q.get("kind") === "map" && svc.map) {
+        const a = answer(200, { items: svc.map, page: 1, next: null });
+        return new Promise((r) => held.push({ p: "map", go: () => r(a) }));
+      }
+      if (q.get("kind") !== "graphic") return answer(200, { items: [], page: 1, next: null });
+      const p = Number(q.get("page") || 1);
+      const a = answer(200, { items: svc[p] || [], page: p, next: svc[p + 1] ? p + 1 : null });
+      if (p === 1) return a;
+      return new Promise((r) => held.push({ p, go: () => r(a) }));
+    }
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  const release = async (p) => { const h = held.splice(held.findIndex((x) => x.p === p), 1)[0]; h.go(); await settle(80); };
+  return { fetch, calls, release, held };
+}
+
+test("two quick Older clicks in a group read the next page once, and show it", async () => {
+  const ships = Array.from({ length: 30 }, (_, i) => GFX(`s${i}`, "ship1"));
+  const { fetch, calls, release } = slowFoundry({ 1: ships.slice(0, 24), 2: ships.slice(24, 27), 3: ships.slice(27) });
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "graphic:ships";
+  await kind.fire("change");
+  await settle(80);
+  const names = () => root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text);
+  assert.equal(names().length, 24);
+  root.querySelector("#fd-older").click();
+  root.querySelector("#fd-older").click();
+  await settle(40);
+  assert.deepEqual(calls.filter((c) => c.includes("kind=graphic")), ["/api/foundry?kind=graphic", "/api/foundry?kind=graphic&page=2"], "the second click read nothing");
+  await release(2);
+  await settle(40);
+  await release(3);
+  assert.deepEqual(names(), ["G s24", "G s25", "G s26", "G s27", "G s28", "G s29"]);
+  assert.equal(root.querySelector("#fd-page-words")._text, "Page 2");
+});
+
+test("a group's late answer doesn't replace the view picked since", async () => {
+  const { fetch, release } = slowFoundry({ 1: [GFX("a", "bombs")], 2: [GFX("b", "ship1")] });
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "graphic:ships";
+  await kind.fire("change");
+  await settle(40); // page 2 of the service is still being read
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(40);
+  await release(2);
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Maps");
+  assert.deepEqual(root.querySelector("#fd-list").children, [], "no ships under Maps");
+  assert.equal(root.querySelector("#fd-empty")._text, "No maps shared yet.");
+});
+
+test("a late answer for another kind doesn't replace the group picked since", async () => {
+  const map = { fid: "M1", kind: "map", name: "Late maze", made_by: "Lyra", size: 9, shared_at: 1796000000, file: "m.lvl" };
+  const { fetch, release } = slowFoundry({ 1: [GFX("s", "ship1")], map: [map] });
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(40); // the maps are still being read
+  kind.value = "graphic:ships";
+  await kind.fire("change");
+  await settle(80);
+  await release("map");
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Ships");
+  assert.deepEqual(root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text), ["G s"]);
 });
