@@ -136,7 +136,7 @@ function site(opts = {}) {
       if (op === "set_arena_map" && opts.refuse) return json({ error: { code: "zone_error", message: "The zone refused the map." } }, 409);
       if (op === "set_arena_map") await putHeld;
       if (op === "set_arena_map") return json({ ok: { map: { name: args.file, size: args.size }, pending: !!opts.pending } });
-      if (op === "arena_content") return json({ ok: { settings: ["X", "Y", "Radius"].map((k) => ({ section: "Spawn", key: `Team0-${k}` })) } });
+      if (op === "arena_content") return json({ ok: { settings: opts.settings ?? ["X", "Y", "Radius"].map((k) => ({ section: "Spawn", key: `Team0-${k}` })) } });
       if (op === "set_arena_settings") return json({ ok: {} });
       return json({ error: { code: "unknown_op", message: "" } }, 400);
     }
@@ -211,6 +211,41 @@ test("a change makes a draft; Put on sends it, keeps a copy, sets the spawns, an
   assert.equal(ed.$("spawnsend").hidden, true, "no separate spawns box: they went with the map");
   assert.equal(ed.win.fire("beforeunload").defaultPrevented, false);
   assert.deepEqual(asked, [], "Put on asks nothing: the zone keeps players on the old map until the arena empties");
+});
+
+async function putWithoutLabels(settings, pending = false) {
+  const s = site({ map: arenaMap(), settings, pending });
+  confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  ed.$("publish").click();
+  await ed.settle();
+  return { s, ed };
+}
+
+const oldSpawn = { section: "spawn", key: "team2-x", value: "321" };
+
+test("Put on resets a removed team spawn and old flag and ball settings", async () => {
+  const { s } = await putWithoutLabels([oldSpawn, { section: "Flag", key: "SpawnRadius", value: "7" },
+    { section: "Soccer", key: "SpawnX", value: "33" }, { section: "Soccer", key: "SpawnRadius7", value: "4" }]);
+  const set = s.calls.find(([w]) => w === "set_arena_settings")?.[1];
+  assert.deepEqual(set?.changes.map((c) => `${c.section}:${c.key}=${c.value}`).sort(),
+    ["Flag:SpawnRadius=50", "Soccer:SpawnRadius7=20", "Soccer:SpawnX=512", "spawn:team2-x=0"]);
+});
+
+test("Put on checks an arena that never had spawns and leaves it clean", async () => {
+  const { s } = await putWithoutLabels([null, "", undefined].map((value, i) => ({ section: "Spawn", key: `Team${i}-X`, value })));
+  assert.ok(s.ops().includes("arena_content"));
+  assert.ok(!s.ops().includes("set_arena_settings"));
+});
+
+test("a pending map without labels offers the reset for later", async () => {
+  const { s, ed } = await putWithoutLabels([oldSpawn], true);
+  assert.ok(!s.ops().includes("set_arena_settings"));
+  assert.match(ed.$("msg").textContent, /spawn settings wait/);
+  assert.equal(ed.$("spawnsend").hidden, false);
+  assert.match(ed.$("spawnsend").textContent, /reset/i);
 });
 
 test("a map that is pending keeps its spawns for later: they are offered, not set", async () => {

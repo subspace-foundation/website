@@ -144,6 +144,14 @@ function zoneFetch(answers) {
   return f;
 }
 
+test("removed balls inherit the first labelled ball where the arena has values", async () => {
+  const settings = ["SpawnX", "SpawnX1", "SpawnY1", "SpawnRadius7"].map((key) => ({ section: "Soccer", key, value: "9" }));
+  const f = zoneFetch((path, b) => [200, { ok: b.op === "arena_content" ? { settings } : {} }]);
+  await sendSpawns(f, "z1", "duel", L.spawnSettings([{ kind: "ballspawn", x: 0, y: 300, r: 4 }]));
+  assert.deepEqual(f.calls[1].body.args.changes.map((c) => `${c.key}=${c.value}`).sort(),
+    ["SpawnRadius7=4", "SpawnX1=0", "SpawnX=0", "SpawnY1=300"]);
+});
+
 test("sendSpawns: reads what the arena allows, then sets those in one change", async () => {
   const f = zoneFetch((path, b) => (path === "/api/me/zones/z1/ops" ? ({
     arena_content: [200, { ok: { arena: "duel", settings: ALLOWED } }],
