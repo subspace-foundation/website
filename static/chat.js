@@ -56,11 +56,14 @@ export function teams(players) {
   return keys.map((k) => ({ title: k === "spec" ? "Spectating" : `Team ${k}`, players: by.get(k).sort((a, b) => a.name.localeCompare(b.name)) }));
 }
 
-/** Whether a zone's chat ids started again: its `next` is below the last id shown, or, with no
-    `next`, it sent lines and all of them are below it. */
+/** Whether a zone's chat ids started again: its `next` is below the last id shown and nothing it
+    sends reaches it, or, with no `next`, it sent lines and all of them are below it. A zone that
+    always answers `next` below the ids it sends (id 1, next 0) is malformed, not restarted: its
+    lines are already shown, and counting that every round would re-read it at network pace. */
 export function restarted(after, next, ids) {
   if (!(after > 0)) return false;
-  if (Number.isFinite(next)) return next < after;
+  const reaches = ids.some((id) => id >= after);
+  if (Number.isFinite(next)) return next < after && !reaches;
   return ids.length > 0 && Math.max(...ids) < after;
 }
 
@@ -191,9 +194,10 @@ export function mount(doc, env = {}) {
     if (!chat || !Array.isArray(chat.lines)) { trouble(); return; }
     readOnly();
     // Ids only grow, so a line at or below the last one shown is one already shown: never twice.
-    // A zone whose ids start again (its `next` goes back, or, without one, every line it sends is
-    // below the last shown) has restarted, and what it sends is new: read from its start again,
-    // and ask from 0 next time (what it held back, being "after" the old last id, comes then).
+    // A zone whose ids start again (its `next` goes back while nothing it sends reaches the last
+    // shown, or, without one, every line it sends is below the last shown) has restarted, and what
+    // it sends is new: read from its start again, and ask from 0 next time (what it held back,
+    // being "after" the old last id, comes then).
     const ids = chat.lines.map((m) => (m && Number.isFinite(m.id) ? m.id : -Infinity));
     const restart = restarted(after, chat.next, ids);
     if (restart) { after = 0; again = true; }
