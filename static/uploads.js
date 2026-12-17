@@ -51,6 +51,12 @@ export function upload(fetchImpl, kind, bytes) {
 /** The account's uploads, newest first, and the site's limits: `data` is `{uploads, limits}`. */
 export const listUploads = (fetchImpl) => send(fetchImpl, "/api/me/uploads", { method: "GET" });
 
+/** Whether the site takes uploads, from `listUploads`' answer: a site with uploads off answers
+    `404 not_found` (site-service docs/api.md, "Owner uploads"). Any other answer, an outage or a
+    lapsed session included, counts as taking them: the picker stays, and the upload itself says
+    what is wrong. */
+export const takesUploads = (r) => !(r && !r.ok && r.status === 404 && r.error && r.error.code === "not_found");
+
 /** What a refused upload says, in plain words. */
 export function uploadWords(r) {
   const code = r && r.error ? r.error.code : "";
