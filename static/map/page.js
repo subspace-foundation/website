@@ -1144,24 +1144,38 @@ async function putOn() {
 // arena listed in the public directory with a play address has one. playFor is the arena it is for.
 let playHref = "", playFor = "", playSeq = 0;
 const PLAY_PAGES = 5;
-/** Reads `a`'s entry from the public directory (GET /api/arenas, that zone, searched by its name). */
+/** Reads `a`'s entry from the public directory (GET /api/arenas): that zone's arena of exactly its
+    name (name=, site-service#97). A site from before name= refuses it (400): then that zone's
+    directory searched by the name, a few pages at most. */
 async function findPlay(a) {
   const seq = ++playSeq;
   playHref = ""; playFor = Lib.pickValue(a); notePlay();
   if (!a) return;
-  const q = searchProblem(a.arena) ? "" : a.arena, name = a.arena.toLowerCase();
+  const name = a.arena.toLowerCase();
+  const mine = (r) => (r.ok && r.data && Array.isArray(r.data.arenas) ? r.data.arenas : [])
+    .find((d) => d && d.zone && d.zone.id === a.zoneId && typeof d.arena === "string" && d.arena.toLowerCase() === name) || null;
+  let entry = null;
+  const one = searchProblem(a.arena) ? null : await api(directoryPath({ zone: a.zoneId, name: a.arena }), {}, window.fetch.bind(window));
+  if (seq !== playSeq) return; // another arena was picked meanwhile
+  if (one && one.status !== 400) entry = mine(one);
+  else entry = await searchPlay(a, seq, mine);
+  if (seq !== playSeq) return;
+  playHref = entry ? joinHref(entry.join) : "";
+  notePlay();
+}
+/** The older way: that zone's directory searched by the arena's name, read on for a few pages. */
+async function searchPlay(a, seq, mine) {
+  const q = searchProblem(a.arena) ? "" : a.arena;
   let entry = null, after = "";
   // a short name can be in many arenas' names and pitches: read on, a few pages at most
   for (let page = 0; page < PLAY_PAGES && !entry; page++) {
     const r = await api(directoryPath({ zone: a.zoneId, q, after }), {}, window.fetch.bind(window));
-    if (seq !== playSeq) return; // another arena was picked meanwhile
-    const list = r.ok && r.data && Array.isArray(r.data.arenas) ? r.data.arenas : [];
-    entry = list.find((d) => d && d.zone && d.zone.id === a.zoneId && typeof d.arena === "string" && d.arena.toLowerCase() === name) || null;
+    if (seq !== playSeq) return null; // another arena was picked meanwhile
+    entry = mine(r);
     after = r.ok && r.data && typeof r.data.next === "string" ? r.data.next : "";
     if (!after) break;
   }
-  playHref = entry ? joinHref(entry.join) : "";
-  notePlay();
+  return entry;
 }
 function notePlay() {
   const b = $("playarena");

@@ -3,7 +3,8 @@
    names no zone; with ?zone=<id> it shows that zone's own arena page instead.
 
    It reads one public endpoint of the site service (site-service docs/api.md, "The arena
-   directory"): GET /api/arenas?zone=&q=&after=&limit=, which answers { arenas: [...], next }.
+   directory"): GET /api/arenas?zone=&q=&name=&after=&limit=, which answers { arenas: [...], next }
+   (name=, one arena by its exact name, since site-service#97).
    Text from a zone is only ever set as textContent, and a join link is followed only when it is an
    http or https address. */
 
@@ -23,11 +24,12 @@ export function searchProblem(q) {
   return "";
 }
 
-/** The directory's address for one read. */
-export function directoryPath({ zone = "", q = "", after = "" } = {}) {
+/** The directory's address for one read; `name` asks for one arena by its exact name. */
+export function directoryPath({ zone = "", q = "", name = "", after = "" } = {}) {
   const p = new URLSearchParams();
   if (zone) p.set("zone", zone);
   if (q.trim()) p.set("q", q.trim());
+  if (name.trim()) p.set("name", name.trim());
   if (after) p.set("after", after);
   p.set("limit", String(PAGE));
   return `/api/arenas?${p}`;
