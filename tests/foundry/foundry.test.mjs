@@ -4,7 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
-import { mount, itemOf, sharedWords, settingsWords } from "../../static/foundry.js";
+import { mount, itemOf, sharedWords, settingsWords, GRAPHIC_GROUPS, OTHER_GROUP, groupOfSheet, viewOf, groupPage, SCAN_PAGES, PER_PAGE } from "../../static/foundry.js";
+import { SHEETS } from "../../static/sheet-preview.js";
 
 const settle = async (n = 40) => { for (let i = 0; i < n; i++) await tick(); };
 
@@ -49,7 +50,8 @@ function page() {
     mk("div", { id: "foundry-home", hidden: true }, [
       mk("p", { id: "fd-msg" }),
       mk("section", { id: "fd-one", hidden: true }, [mk("ul", { id: "fd-item" })]),
-      mk("span", { id: "fd-page-words" }),
+      mk("h2", { id: "fd-modes-h" }), mk("span", { id: "fd-page-words" }),
+      mk("select", { id: "fd-kind" }), mk("div", { id: "fd-feature-field" }),
       mk("select", { id: "fd-feature" }, [Object.assign(new El("option", doc), { value: "", _text: "Every game mode" })]),
       mk("p", { id: "fd-empty", hidden: true }), mk("ul", { id: "fd-list" }),
       mk("button", { id: "fd-newer", hidden: true }), mk("button", { id: "fd-older", hidden: true }),
@@ -249,3 +251,267 @@ test("text from the service is only ever text", async () => {
   assert.ok(c, "the name, as text");
   assert.equal(c.all().filter((e) => e.tagName === "IMG").length, 1, "only the mode picture");
 });
+
+// Graphics by what they draw (website#334): Ships, Weapons, Items, Effects, Map art, Screen and HUD.
+
+test("every stock sheet is in exactly one graphic group", () => {
+  for (const sh of SHEETS) {
+    const in_ = GRAPHIC_GROUPS.filter((g) => g.sheets.includes(sh.name));
+    assert.equal(in_.length, 1, `${sh.name} is in ${in_.length} groups`);
+  }
+  const known = new Set(SHEETS.map((x) => x.name));
+  for (const g of GRAPHIC_GROUPS) for (const n of g.sheets) assert.ok(known.has(n), `${g.id} names ${n}, which is no stock sheet`);
+  assert.equal(groupOfSheet("ship3").id, "ships");
+  assert.equal(groupOfSheet("bombs").id, "weapons");
+  assert.equal(groupOfSheet("nope"), OTHER_GROUP, "a sheet no group lists");
+  assert.equal(groupOfSheet(undefined), OTHER_GROUP, "no sheet at all");
+  assert.equal(OTHER_GROUP.id, "other");
+});
+
+test("the kind filter's values: a group of graphics, a kind, or game modes", () => {
+  assert.deepEqual(viewOf("graphic:weapons"), { kind: "graphic", group: GRAPHIC_GROUPS[1] });
+  assert.deepEqual(viewOf("graphic"), { kind: "graphic", group: null });
+  assert.deepEqual(viewOf("map"), { kind: "map", group: null });
+  assert.deepEqual(viewOf("graphic:nope"), { kind: "mode", group: null });
+  assert.deepEqual(viewOf("<x>"), { kind: "mode", group: null });
+});
+
+const GFX = (fid, sheet) => ({ fid, kind: "graphic", name: `G ${fid}`, made_by: "Lyra", sheet, size: 10, shared_at: 1796000000, file: `${fid}.png` });
+const ok = (data) => ({ ok: true, status: 200, data });
+
+test("a group's page reads the service's pages until it is full, they run out, or SCAN_PAGES were read", async () => {
+  const ships = GRAPHIC_GROUPS[0];
+  const pages = { 1: [GFX("a", "bombs"), GFX("b", "ship1")], 2: [GFX("c", "ships")], 3: [GFX("d", "warp")] };
+  const read = [];
+  const list = async (p) => { read.push(p); return ok({ items: pages[p] || [], next: pages[p + 1] ? p + 1 : null }); };
+  let r = await groupPage(list, ships, 1, 24);
+  assert.deepEqual(r.items.map((x) => x.fid), ["b", "c"]);
+  assert.equal(r.next, null, "the service's pages ran out");
+  assert.deepEqual(read, [1, 2, 3]);
+  read.length = 0;
+  r = await groupPage(list, ships, 1, 1);
+  assert.deepEqual(r.items.map((x) => x.fid), ["b"]);
+  assert.equal(r.next, 2, "full: the next page starts where it stopped");
+  // never more than SCAN_PAGES at a time, however few match
+  read.length = 0;
+  const endless = async (p) => { read.push(p); return ok({ items: [GFX(`w${p}`, "warp")], next: p + 1 }); };
+  r = await groupPage(endless, ships, 1, 24);
+  assert.equal(read.length, SCAN_PAGES);
+  assert.deepEqual(r.items, []);
+  assert.equal(r.next, SCAN_PAGES + 1);
+  // a failed read is the answer
+  const bad = { ok: false, status: 500, data: null };
+  assert.equal(await groupPage(async () => bad, ships, 1, 24), bad);
+});
+
+test("browse a group: Ships lists only ship graphics, and Older reads on from where it stopped", async () => {
+  const many = Array.from({ length: PER_PAGE + 4 }, (_, i) => GFX(`s${i}`, "ship2"));
+  const svc = { 1: [GFX("x", "bombs"), ...many.slice(0, 20)], 2: [...many.slice(20, 25), GFX("y", "explode1")], 3: many.slice(25) };
+  const { doc, root } = page();
+  const calls = [];
+  const fetch = async (path) => {
+    calls.push(path);
+    const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data, arrayBuffer: async () => new ArrayBuffer(0) });
+    if (path === "/features/features.json") return answer(200, { features: [] });
+    if (path === "/api/me") return answer(401, { error: { code: "not_signed_in", message: "" } });
+    if (path.startsWith("/api/foundry?")) {
+      const q = new URLSearchParams(path.split("?")[1]);
+      if (q.get("kind") !== "graphic") return answer(200, { items: [], page: 1, next: null });
+      const p = Number(q.get("page") || 1);
+      return answer(200, { items: svc[p] || [], page: p, next: svc[p + 1] ? p + 1 : null });
+    }
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "graphic:ships";
+  await kind.fire("change");
+  await settle(80);
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Ships");
+  assert.equal(root.querySelector("#fd-feature-field").hidden, true);
+  const names = () => root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text);
+  assert.equal(names().length, 25, "two service pages, until a page's worth was found");
+  assert.ok(names().every((n) => /^G s\d+$/.test(n)), "no bombs, no explosions");
+  assert.equal(root.querySelector("#fd-older").hidden, false);
+  const first = names().length;
+  await root.querySelector("#fd-older").click();
+  await settle(80);
+  assert.deepEqual(names(), ["G s25", "G s26", "G s27"], "Older reads on from the service's third page");
+  assert.equal(calls.filter((c) => c === "/api/foundry?kind=graphic&page=2").length, 1, "not read again");
+  assert.equal(root.querySelector("#fd-older").hidden, true);
+  assert.equal(root.querySelector("#fd-newer").hidden, false);
+  await root.querySelector("#fd-newer").click();
+  await settle(80);
+  assert.equal(names().length, first, "back to the first page");
+  kind.value = "graphic:effects";
+  await kind.fire("change");
+  await settle(80);
+  assert.deepEqual(names(), ["G y"]);
+  kind.value = "graphic:mapart";
+  await kind.fire("change");
+  await settle(80);
+  assert.equal(root.querySelector("#fd-empty")._text, "No map art shared yet.");
+  kind.value = "graphic";
+  await kind.fire("change");
+  await settle(80);
+  assert.equal(root.querySelector("#fd-modes-h")._text, "All graphics");
+  assert.equal(names().length, 21);
+});
+
+test("a graphic on an unknown sheet, or with none, is under Other graphics and nowhere else", async () => {
+  const items = [GFX("u", "newsheet"), { ...GFX("n", null) }, { ...GFX("m", "ship1"), sheet: undefined }, GFX("s", "ship1")];
+  const list = async () => ok({ items, next: null });
+  assert.deepEqual((await groupPage(list, OTHER_GROUP, 1, 24)).items.map((x) => x.fid), ["u", "n", "m"]);
+  for (const g of GRAPHIC_GROUPS.filter((x) => x !== OTHER_GROUP)) {
+    const got = (await groupPage(list, g, 1, 24)).items.map((x) => x.fid);
+    assert.deepEqual(got, g.id === "ships" ? ["s"] : [], g.id);
+  }
+});
+
+/** A Foundry whose graphic pages answer only when the test says: release(page). */
+function slowFoundry(svc) {
+  const held = [];
+  const calls = [];
+  const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data, arrayBuffer: async () => new ArrayBuffer(0) });
+  const fetch = async (path) => {
+    calls.push(path);
+    if (path === "/features/features.json") return answer(200, { features: [] });
+    if (path === "/api/me") return answer(401, { error: { code: "not_signed_in", message: "" } });
+    if (path.startsWith("/api/foundry?")) {
+      const q = new URLSearchParams(path.split("?")[1]);
+      if (q.get("kind") === "map" && svc.map) {
+        const a = answer(200, { items: svc.map, page: 1, next: null });
+        return new Promise((r) => held.push({ p: "map", go: () => r(a) }));
+      }
+      if (q.get("kind") !== "graphic") return answer(200, { items: [], page: 1, next: null });
+      const p = Number(q.get("page") || 1);
+      const a = answer(200, { items: svc[p] || [], page: p, next: svc[p + 1] ? p + 1 : null });
+      if (p === 1) return a;
+      return new Promise((r) => held.push({ p, go: () => r(a) }));
+    }
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  const release = async (p) => { const h = held.splice(held.findIndex((x) => x.p === p), 1)[0]; h.go(); await settle(80); };
+  return { fetch, calls, release, held };
+}
+
+test("two quick Older clicks in a group read the next page once, and show it", async () => {
+  const ships = Array.from({ length: 30 }, (_, i) => GFX(`s${i}`, "ship1"));
+  const { fetch, calls, release } = slowFoundry({ 1: ships.slice(0, 24), 2: ships.slice(24, 27), 3: ships.slice(27) });
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "graphic:ships";
+  await kind.fire("change");
+  await settle(80);
+  const names = () => root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text);
+  assert.equal(names().length, 24);
+  root.querySelector("#fd-older").click();
+  root.querySelector("#fd-older").click();
+  await settle(40);
+  assert.deepEqual(calls.filter((c) => c.includes("kind=graphic")), ["/api/foundry?kind=graphic", "/api/foundry?kind=graphic&page=2"], "the second click read nothing");
+  await release(2);
+  await settle(40);
+  await release(3);
+  assert.deepEqual(names(), ["G s24", "G s25", "G s26", "G s27", "G s28", "G s29"]);
+  assert.equal(root.querySelector("#fd-page-words")._text, "Page 2");
+});
+
+test("a group's late answer doesn't replace the view picked since", async () => {
+  const { fetch, release } = slowFoundry({ 1: [GFX("a", "bombs")], 2: [GFX("b", "ship1")] });
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "graphic:ships";
+  await kind.fire("change");
+  await settle(40); // page 2 of the service is still being read
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(40);
+  await release(2);
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Maps");
+  assert.deepEqual(root.querySelector("#fd-list").children, [], "no ships under Maps");
+  assert.equal(root.querySelector("#fd-empty")._text, "No maps shared yet.");
+});
+
+test("a late answer for another kind doesn't replace the group picked since", async () => {
+  const map = { fid: "M1", kind: "map", name: "Late maze", made_by: "Lyra", size: 9, shared_at: 1796000000, file: "m.lvl" };
+  const { fetch, release } = slowFoundry({ 1: [GFX("s", "ship1")], map: [map] });
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(40); // the maps are still being read
+  kind.value = "graphic:ships";
+  await kind.fire("change");
+  await settle(80);
+  await release("map");
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Ships");
+  assert.deepEqual(root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text), ["G s"]);
+});
+
+/** A Foundry whose listing pages fail once each for the pages in `failOnce`. */
+function flakyFoundry(svc, failOnce) {
+  const calls = [];
+  const fails = new Set(failOnce);
+  const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data, arrayBuffer: async () => new ArrayBuffer(0) });
+  const fetch = async (path) => {
+    calls.push(path);
+    if (path === "/features/features.json") return answer(200, { features: [] });
+    if (path === "/api/me") return answer(401, { error: { code: "not_signed_in", message: "" } });
+    if (path.startsWith("/api/foundry?")) {
+      const q = new URLSearchParams(path.split("?")[1]);
+      const k = q.get("kind");
+      const p = Number(q.get("page") || 1);
+      const key = `${k}:${p}`;
+      if (fails.delete(key)) return answer(500, { error: { code: "internal", message: "Something went wrong." } });
+      const pages = svc[k] || {};
+      return answer(200, { items: pages[p] || [], page: p, next: pages[p + 1] ? p + 1 : null });
+    }
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  return { fetch, calls };
+}
+
+for (const [view, svc, failing] of [
+  ["graphic:ships", { graphic: { 1: [GFX("a", "ship1")], 2: [GFX("b", "ship1")] } }, "graphic:2"],
+  ["mode", { mode: { 1: [ITEM("M1", "One", duel)], 2: [ITEM("M2", "Two", duel)] } }, "mode:2"],
+]) {
+  test(`${view}: a failed Older keeps the page shown, and Older again tries again`, async () => {
+    // A group fills a page from as many service pages as it takes: give it 24 ships on page 1, so
+    // page 2 is Older's.
+    if (view.startsWith("graphic")) svc.graphic[1] = Array.from({ length: 24 }, (_, i) => GFX(`a${i}`, "ship1"));
+    const { fetch, calls } = flakyFoundry(svc, [failing]);
+    const { doc, root } = page();
+    mount(doc, { fetch, location: { hash: "" }, window: {} });
+    await settle();
+    const kind = root.querySelector("#fd-kind");
+    if (view !== "mode") { kind.value = view; await kind.fire("change"); await settle(80); }
+    const names = () => root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text);
+    const first = names();
+    assert.ok(first.length > 0);
+    const older = root.querySelector("#fd-older"), newer = root.querySelector("#fd-newer");
+    assert.equal(older.hidden, false);
+    await older.click();
+    await settle(80);
+    assert.deepEqual(names(), first, "still page 1");
+    assert.equal(older.hidden, false, "Older still there to try again");
+    assert.equal(newer.hidden, true, "and no Newer on page 1");
+    assert.equal(root.querySelector("#fd-page-words")._text, "Page 1");
+    assert.match(root.querySelector("#foundry-state")._text, /\S/, "the failure is said");
+    await older.click();
+    await settle(80);
+    assert.deepEqual(names(), view === "mode" ? ["Two"] : ["G b"]);
+    assert.equal(root.querySelector("#fd-page-words")._text, "Page 2");
+    assert.equal(newer.hidden, false);
+    assert.equal(older.hidden, true);
+    assert.equal(root.querySelector("#foundry-state")._text, "");
+    const twos = calls.filter((c) => c.endsWith("page=2")).length;
+    assert.equal(twos, 2, "page 2 read twice: the failure, then the retry");
+  });
+}
