@@ -14,54 +14,56 @@
 
    Today the wizard writes no arena setting itself: a game mode is a feature (CTF, base hold, duel,
    escort), and the wizard sets the fields its module gives owners. The arena's own settings are set
-   in its All settings editor (owner-settings.js), those the zone's operator lets owners set, with
-   the ship wizard for ships, and the map editor for the map and spawn places. Controls in the wizard for the classic modes those settings
-   make (flag games, soccer, turf rewards) are website#436. */
+   elsewhere: in its All settings editor (owner-settings.js), those the zone's operator lets owners
+   set; ship by ship with the ship wizard; spawn places with the map editor's spawn labels; level
+   files on the arena's Look; messages on its Controls. Controls in the wizard for the classic modes
+   those settings make (flag games, soccer, turf rewards) are website#436. */
 
 /** The settings the wizard sets, "Section:Key" → the step and control that set it. */
 export const MAPPED = {};
 
+// The arena's All settings editor shows the settings its zone's operator lets owners set, grouped
+// by the operator's groups or else by family (owner-settings.js FAMILIES): the family is named here.
 const ALL_SETTINGS = "set in the arena's All settings";
-const CLASSIC = `a classic mode's rule, ${ALL_SETTINGS} (wizard controls for classic modes are website#436)`;
-const SHIPS = `a ship or weapon setting, ${ALL_SETTINGS} (Ships, Weapons) and the ship wizard, not by a game mode`;
+const CLASSIC = "website#436 is wizard controls for the classic modes";
 const NOT_DESIGN = "not game design: how the zone runs (network, lag, chat, staff or modules), the zone operator's";
 
 /** Whole [Section]s left out, and why. */
 export const EXCLUDED_SECTIONS = {
   // ships and weapons
-  All: SHIPS,
-  Bomb: SHIPS,
-  Brick: SHIPS,
-  Bullet: SHIPS,
-  Burst: SHIPS,
-  Mine: SHIPS,
-  Repel: SHIPS,
-  Rocket: SHIPS,
-  Shrapnel: SHIPS,
-  Legalship: `which ships an arena allows, ${ALL_SETTINGS} (Ships) and the ship wizard`,
+  All: `each ship's own settings, ${ALL_SETTINGS} (Ships); the ship wizard sets their role, pace and items. Not a game mode's`,
+  Bomb: `a weapon rule, ${ALL_SETTINGS} (Weapons), not by a game mode`,
+  Brick: `a weapon rule, ${ALL_SETTINGS} (Weapons), not by a game mode`,
+  Bullet: `a weapon rule, ${ALL_SETTINGS} (Weapons), not by a game mode`,
+  Burst: `a weapon rule, ${ALL_SETTINGS} (Weapons), not by a game mode`,
+  Mine: `a weapon rule, ${ALL_SETTINGS} (Weapons), not by a game mode`,
+  Repel: `a weapon rule, ${ALL_SETTINGS} (Weapons), not by a game mode`,
+  Rocket: `a weapon rule, ${ALL_SETTINGS} (Weapons), not by a game mode`,
+  Shrapnel: `a weapon rule, ${ALL_SETTINGS} (Weapons), not by a game mode`,
+  Toggle: `how far antiwarp reaches, a ship rule, ${ALL_SETTINGS} (Game rules), not by a game mode`,
+  Legalship: `which ships the arena and its teams may fly, ${ALL_SETTINGS} (Other)`,
   // prizes and the shop
   Prize: `prizes, ${ALL_SETTINGS} (Prizes)`,
   PrizeWeight: `prizes, ${ALL_SETTINGS} (Prizes)`,
   DPrizeWeight: `prizes, ${ALL_SETTINGS} (Prizes)`,
-  Cost: `what an item costs to buy, ${ALL_SETTINGS}`,
+  Cost: `what an item costs to buy, ${ALL_SETTINGS} (Prizes)`,
   // the classic modes
-  Flag: CLASSIC,
-  Soccer: CLASSIC,
-  TurfReward: CLASSIC,
-  Periodic: CLASSIC,
+  Flag: `a classic flag game's rule, ${ALL_SETTINGS} (Flags and balls), its flag spawn by the map editor's spawn labels; ${CLASSIC}`,
+  Soccer: `a classic soccer game's rule, ${ALL_SETTINGS} (Flags and balls), its ball spawns by the map editor's spawn labels; ${CLASSIC}`,
+  TurfReward: `a classic turf game's reward, ${ALL_SETTINGS} (Flags and balls); ${CLASSIC}`,
+  Periodic: `the classic periodic reward for holding flags, ${ALL_SETTINGS} (Game rules); ${CLASSIC}`,
   Kill: `kill points and bounty, ${ALL_SETTINGS} (Game rules): every mode shares them`,
   // the arena's other rules
-  Team: `teams and frequencies, ${ALL_SETTINGS} (Teams): a game mode's teams are its own fields`,
-  Spawn: `spawn places, set in the map editor (spawn labels) and All settings (Spawns)`,
-  Spectator: `what spectators see, ${ALL_SETTINGS}`,
-  Misc: `the arena's general rules and messages, ${ALL_SETTINGS}`,
-  Door: `the map's doors, ${ALL_SETTINGS}`,
-  Toggle: `${ALL_SETTINGS}`,
-  Wormhole: `the map's wormholes, ${ALL_SETTINGS}`,
-  Radar: `the radar, ${ALL_SETTINGS}`,
-  General: `the arena's player counts and score group, ${ALL_SETTINGS}`,
-  Banners: "how players' banners show, the arena's look rather than a mode",
-  Npc: "bots, set on the arena's Bots tab",
+  Team: `teams and frequencies, ${ALL_SETTINGS} (Game rules): a game mode's teams are its own fields`,
+  Spawn: "where each team starts, set by the map editor's spawn labels and All settings (Spawns)",
+  Spectator: `what spectators see, ${ALL_SETTINGS} (Game rules)`,
+  Misc: `the arena's general rules, ${ALL_SETTINGS} (Game rules); its greeting and timed messages on the arena's Controls`,
+  Door: `the map's doors, ${ALL_SETTINGS} (Game rules)`,
+  Wormhole: `the map's wormholes, ${ALL_SETTINGS} (Game rules)`,
+  Radar: `the radar, ${ALL_SETTINGS} (Chat)`,
+  General: `the arena's player counts and score group, ${ALL_SETTINGS} (Game rules)`,
+  Banners: "how players' banners show, the zone's and the arena's look rather than a mode's",
+  Npc: "the server's NPC packs and their limits: the zone operator's, or All settings; not the Bots tab, which runs headless bots",
   // not game design
   Chat: NOT_DESIGN,
   Message: NOT_DESIGN,
@@ -75,11 +77,17 @@ export const EXCLUDED_SECTIONS = {
 
 /** Single settings left out for a reason of their own, ahead of their section's. */
 export const EXCLUDED_KEYS = {
-  "General:Map": "the arena's map, put on by the map editor",
-  "General:LevelFiles": "the arena's level files, put on by the map editor and the Armory",
-  "General:ExtraLevelFilesKeys": "the arena's level files, put on by the map editor and the Armory",
-  "Misc:TimedGame": `a timed game for the whole arena, ${ALL_SETTINGS}: a game mode times its own rounds`,
+  "General:Map": "the arena's map, put on by the map editor and the Armory",
+  "General:LevelFiles": "the arena's level files (.lvz), put on by the arena's Look",
+  "General:ExtraLevelFilesKeys": "the arena's level files (.lvz), put on by the arena's Look",
+  "Misc:TimedGame": `a timed game for the whole arena, ${ALL_SETTINGS} (Game rules): a game mode times its own rounds`,
 };
+
+/** The places a cfghelp row may name: an arena's config, the zone's, or a file of the zone's. */
+const PLACES = new Set(["Arena", "Global", "Global/Arena"]);
+/** Is `place` one the list is known to use? An unknown one fails the coverage test, rather than
+    being taken for a zone's own setting that needs no entry. */
+export const knownPlace = (place) => PLACES.has(place) || /^File: \S+$/.test(place);
 
 /** Is this cfghelp row an arena's own setting? Its place is "Arena" or "Global/Arena". */
 export const isArenaSetting = (row) => row.place.split("/").includes("Arena");
@@ -103,11 +111,13 @@ export function coverageOf(row) {
   return null;
 }
 
-/** What doesn't add up between the list `rows` and this coverage: { unplaced, stale }. `unplaced`:
-    the arena settings neither mapped nor excluded ("Section:Key"). `stale`: entries here that name
-    no arena setting in the list. */
+/** What doesn't add up between the list `rows` and this coverage: { unplaced, stale, places }.
+    `unplaced`: the arena settings neither mapped nor excluded ("Section:Key"). `stale`: entries here
+    that name no arena setting in the list. `places`: rows whose place is none the list is known to
+    use ("Section:Key (place)"), which can't be sorted into arena or zone settings. */
 export function coverageGaps(rows) {
   const arena = rows.filter(isArenaSetting);
+  const places = rows.filter((r) => !knownPlace(r.place)).map((r) => `${r.section}:${r.key} (${r.place})`);
   const ids = new Set(arena.map((r) => `${r.section}:${r.key}`));
   const sections = new Set(arena.map((r) => r.section));
   const unplaced = arena.filter((r) => !coverageOf(r)).map((r) => `${r.section}:${r.key}`);
@@ -116,5 +126,5 @@ export function coverageGaps(rows) {
     ...Object.keys(EXCLUDED_KEYS).filter((id) => !ids.has(id)),
     ...Object.keys(EXCLUDED_SECTIONS).filter((s) => !sections.has(s)).map((s) => `[${s}]`),
   ];
-  return { unplaced, stale };
+  return { unplaced, stale, places };
 }

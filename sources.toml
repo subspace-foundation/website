@@ -249,8 +249,8 @@ name = "Time Trial"
 folder = "features/time-trial"
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "d3913c79cbf17a7d4c5cb5f9545f38ab1c46681a", path = "examples/time-trial" }
 
-# oss-server's setting descriptions (its cfghelp module's list, made from ASSS's
-# "cfghelp:" comments by its tools/extract-cfg-docs.py). The game mode wizard's coverage list
+# oss-server's setting descriptions (its cfghelp module's list: ASSS's "cfghelp:" comments, extracted
+# by its tools/extract-cfg-docs.py, and its own modules' settings). The game mode wizard's coverage list
 # (static/mode-coverage.js, website#377) must place every arena setting in it: as a wizard control,
 # or as an exclusion with its reason. data/oss-server-settings.tsv is a copy of `path` at `rev`,
 # never edited by hand: CI checks it against oss-server at `rev`, and tests/test_oss_server_settings.py

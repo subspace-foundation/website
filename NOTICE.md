@@ -16,7 +16,7 @@ templates, tests, tools and documentation, and the assets that
   classic game), whose rights have not been established;
 - **third-party work** under its own licence: the fonts in `static/fonts/` (SIL Open Font License
   1.1, texts beside them), the game client's browser build (GPL-2.0-or-later), oss-server's setting
-  descriptions in `data/oss-server-settings.tsv` (GPL-2.0-or-later, see `data/README.md`), and the
+  descriptions in `data/oss-server-settings.tsv` (GPL-2.0-or-later, text beside it in `data/COPYING`), and the
   packs and feature bundles the site lists (each under the licence its manifest states).
 
 Each of these belongs to its creators or rights holders. Where the rights in an asset have not been

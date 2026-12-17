@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  MAPPED, EXCLUDED_KEYS, EXCLUDED_SECTIONS, parseSettings, isArenaSetting, coverageOf, coverageGaps,
+  MAPPED, EXCLUDED_KEYS, EXCLUDED_SECTIONS, parseSettings, isArenaSetting, knownPlace, coverageOf, coverageGaps,
 } from "../../static/mode-coverage.js";
 
 const LIST = parseSettings(readFileSync(new URL("../../data/oss-server-settings.tsv", import.meta.url), "utf8"));
@@ -22,7 +22,8 @@ test("the list is the server's: every row has its eight fields, and most are an 
 });
 
 test("website#377: every arena setting in the server's list is a wizard control or excluded with a reason", () => {
-  const { unplaced, stale } = coverageGaps(LIST);
+  const { unplaced, stale, places } = coverageGaps(LIST);
+  assert.deepEqual(places, [], "a place the list didn't use before: say in static/mode-coverage.js whether it is an arena's");
   assert.deepEqual(unplaced, [], "place each in static/mode-coverage.js: MAPPED, EXCLUDED_KEYS or EXCLUDED_SECTIONS");
   assert.deepEqual(stale, [], "entries in static/mode-coverage.js that name no arena setting in the list");
   for (const r of LIST.filter(isArenaSetting)) {
@@ -39,6 +40,13 @@ test("a zone's own settings (Global, a file) are left out as a class: none needs
   assert.equal(isArenaSetting({ place: "Global/Arena" }), true);
   assert.equal(isArenaSetting({ place: "Global" }), false);
   assert.equal(isArenaSetting({ place: "File: passwd.conf" }), false);
+});
+
+test("a place the list didn't use before fails, rather than counting as a zone's own setting", () => {
+  for (const p of ["Arena", "Global", "Global/Arena", "File: passwd.conf"]) assert.equal(knownPlace(p), true, p);
+  for (const p of ["arena", "Arena ", "Zone", "Zone/Arena", "File:", ""]) assert.equal(knownPlace(p), false, JSON.stringify(p));
+  const row = { section: "Hockey", key: "PuckCount", place: "Zone", type: "", range: "", module: "", default: "", help: "" };
+  assert.deepEqual(coverageGaps([...LIST, row]).places, ["Hockey:PuckCount (Zone)"]);
 });
 
 test("the check fails on a new setting nothing places, and on an entry that names nothing", () => {
