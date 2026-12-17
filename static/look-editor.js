@@ -470,6 +470,11 @@ export function showLookEditor(box, kit) {
   review.hidden = true;
   const summary = el("dl", "lk-summary");
   aside.append(screen, pnote, acts, pending, msg, review, summary);
+  // How tall the sketch's column is, so on a phone, where it sticks above the controls, a focused
+  // control scrolls clear of it (look-editor.css, --lk-aside-h).
+  if (typeof ResizeObserver === "function" && sec.style && typeof sec.style.setProperty === "function") {
+    new ResizeObserver(() => sec.style.setProperty("--lk-aside-h", `${Math.ceil(aside.getBoundingClientRect().height)}px`)).observe(aside);
+  }
 
   const rowNodes = new Map(); // key → { node, hint, base (its hint words), refresh() }
 
@@ -703,7 +708,9 @@ export function showLookEditor(box, kit) {
         const lo = s.type === "volume" ? 0 : Math.max(s.min ?? (s.type === "scale" ? 0.5 : -Infinity), narrow.min ?? -Infinity);
         const hi = s.type === "volume" ? 100 : Math.min(s.max ?? (s.type === "scale" ? 2 : Infinity), narrow.max ?? Infinity);
         const step = s.type === "scale" ? 0.05 : s.type === "volume" ? 1 : s.step ?? (s.type === "int" ? 1 : 0);
-        const slider = Number.isFinite(lo) && Number.isFinite(hi) && step > 0 && (hi - lo) / step <= 2000;
+        // a box when the value now is outside the range: a slider could not show it, nor pick its own end
+        const within = typeof get(i) === "number" && get(i) >= lo && get(i) <= hi;
+        const slider = within && Number.isFinite(lo) && Number.isFinite(hi) && step > 0 && (hi - lo) / step <= 2000;
         const shownV = (x) => (s.type === "scale" ? `${Math.round(x * 100)}%` : s.type === "volume" ? `${x}%` : `${x}${s.unit ? ` ${s.unit}` : ""}`);
         const read = (t) => (s.type === "int" || s.type === "volume" ? (INTEGER.test(t) ? Number(t) : NaN) : /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN);
         if (slider) {
@@ -755,7 +762,7 @@ export function showLookEditor(box, kit) {
       if (!x) continue;
       x.node.hidden = !shown(r.s, values);
       const p = refusedBy.get(r.s.key) || problems.get(r.s.key) || "";
-      const note = p ? "" : outside.get(r.s.key) || "";
+      const note = p || r.s.key in edits ? "" : outside.get(r.s.key) || "";
       x.hint.textContent = p || note || x.base;
       x.hint.dataset.kind = p ? "err" : note ? "info" : "";
       for (const i of x.inputs || []) i.setAttribute("aria-invalid", p ? "true" : "false");
@@ -808,12 +815,22 @@ export function showLookEditor(box, kit) {
       say(msg, nk
         ? `The zone did not take ${nk === 1 ? "one setting" : `${nk} settings`}; ${nk === 1 ? "it is" : "they are"} marked above.${by.other ? " " + kit.refused(r) : ""}`
         : kit.refused(r));
-      const firstBad = [...by.byKey.keys()][0];
-      const x = firstBad && rowNodes.get(firstBad);
-      if (x && x.inputs && x.inputs[0] && x.inputs[0].focus) x.inputs[0].focus();
+      focusAfterRefusal([...by.byKey.keys()]);
       return;
     }
     say(msg, kit.refused(r));
+    focusAfterRefusal([]);
+  }
+
+  /** After a refusal the button that was pressed is gone or off: the first refused setting that
+      still has a control shown takes the focus, else the editor's heading. */
+  function focusAfterRefusal(keys) {
+    for (const k of keys) {
+      const x = rowNodes.get(k);
+      const i = x && !x.node.hidden && x.inputs ? x.inputs.find((n) => !n.disabled) : null;
+      if (i && i.focus) { i.focus(); return; }
+    }
+    h.focus?.();
   }
 
   saveB.addEventListener("click", async () => {

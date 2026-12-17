@@ -133,9 +133,9 @@ legend.lk-lab + * { clear: both; }
   /* the review and its Apply scroll with the page, so a long one never hides below the fold */
   .lk-aside:has(.lk-review:not([hidden])) { position: static; }
   /* a focused control is never under the stuck sketch */
-  .lk-controls :focus { scroll-margin-top: calc(var(--header) + 280px); }
+  .lk-controls :focus { scroll-margin-top: calc(var(--header) + var(--lk-aside-h, 320px) + 12px); }
   .lk-anchor { grid-template-columns: repeat(3, 44px); gap: 6px; }
-  .lk-anchor input { width: 44px; height: 36px; }
+  .lk-anchor input { width: 44px; height: 44px; }
   .lk-banner { top: 80%; font-size: 16px; }
 }
 

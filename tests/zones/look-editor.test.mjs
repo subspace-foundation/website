@@ -384,7 +384,7 @@ test("Reset to the zone's look sends null for each value the arena has; Back kee
 });
 
 test("a refusal is shown on its control, and not_owner locks it", async () => {
-  const { sec } = kitFor({
+  const { sec, doc } = kitFor({
     save: async () => ({ ok: false, error: { code: "zone_error" }, data: { error: { zone_code: "bad_settings", detail: { settings: [
       { arena: null, key: "look.capture_text", problem: "not_owner" }, { arena: null, key: "look.accent", problem: "invalid" }] } } } }),
   });
@@ -401,6 +401,7 @@ test("a refusal is shown on its control, and not_owner locks it", async () => {
   assert.match(ct.textContent, /Set by the zone/);
   assert.match(ct.textContent, /doesn't let owners change text/);
   assert.equal(ct.querySelector("input"), null);
+  assert.ok(rowOf(sec, "accent").all().includes(doc.focused), "focus on the first refused setting that still has a control");
   // the locked setting's edit is gone: it is neither counted nor sent again
   assert.match(sec.textContent, /1 change not applied/);
   await sec.button("Save…").click();
@@ -437,6 +438,15 @@ test("an owner can pin the pack's default; Reset then Back keeps what was pendin
 test("a setting hidden by show_if is not checked or sent; a value outside the owner's limits is noted", async () => {
   const { sec, sent } = kitFor({ own: { "look.banner_secs": "6" } });
   assert.match(rowOf(sec, "banner_secs").textContent, /The arena has 6 s, which the zone no longer lets owners set/);
+  const box = rowOf(sec, "banner_secs").querySelector("input");
+  assert.equal(box.type, "text", "a box, not a slider that can't show 6");
+  assert.equal(box.value, "6");
+  await box.type_("5");
+  assert.doesNotMatch(rowOf(sec, "banner_secs").textContent, /no longer lets owners set/, "the note goes once another is picked");
+  await box.type_("6");
+  assert.match(rowOf(sec, "banner_secs").textContent, /The zone lets owners set from 2 to 5 s\./);
+  await box.type_("6");
+  sent.length = 0;
   await rowOf(sec, "round").querySelector("button").click();
   const long = rowOf(sec, "round_words").all().find((e) => e.type === "radio" && e.value === "long");
   for (const r of rowOf(sec, "round_words").all().filter((e) => e.type === "radio")) r.checked = r === long;
@@ -445,9 +455,25 @@ test("a setting hidden by show_if is not checked or sent; a value outside the ow
   assert.equal(rowOf(sec, "round_words").hidden, true);
   await sec.button("Save…").click();
   await settle();
+  assert.equal(sec.querySelector(".lk-msg").textContent, "Fix the setting marked first.", "the out-of-range 6 blocks Save");
+  assert.deepEqual(sent, []);
+  await box.type_("5");
+  await sec.button("Save…").click();
+  await settle();
   await sec.querySelector(".lk-review").button("Apply").click();
   await settle();
-  assert.deepEqual(sent, [{ "look.round": "0" }], "the switch, pinned off for the arena; not the hidden words");
+  assert.deepEqual(sent, [{ "look.banner_secs": "5", "look.round": "0" }], "the switch, pinned off for the arena; not the hidden words");
+});
+
+test("a refusal about no look setting leaves the focus on the editor's heading", async () => {
+  const { sec, doc } = kitFor({ save: async () => ({ ok: false, data: { error: { zone_code: "wrong_state" } } }) });
+  await rowOf(sec, "round").querySelector("button").click();
+  await sec.button("Save…").click();
+  await settle();
+  await sec.querySelector(".lk-review").button("Apply").click();
+  await settle();
+  assert.equal(sec.querySelector(".lk-msg").textContent, "The zone said no.");
+  assert.equal(doc.focused, sec.querySelector("h5"));
 });
 
 test("staff: the zone's dry run first, its refusal on the control, then Apply", async () => {
