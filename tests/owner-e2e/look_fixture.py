@@ -7,10 +7,9 @@ adds its entry to <hub>/features/features.json, read by build.py's own read_bund
 build would list it. local_bundles.py then signs it with the run's scratch key like every other
 bundle, so only the walkthrough's scratch zone installs it. Nothing here is published.
 
-The pack is packed by `oss-pack pack`. The bundle around it (feature.toml and pack/<zip>) is
-written here, as a stored zip with fixed timestamps, so it is the same on every run: oss-pack
-feature build checks feature-bundle 0.6.0, which has no `look.` keys in [owner] (0.8.0 added
-them), so it refuses this one. The zone checks the bundle itself when the owner adds it.
+`oss-pack feature build` builds the bundle from a copy of look-fixture/, with its pack/ folder
+given as --pack, and checks it as the feature-bundle page says (0.8.0 or later, for the `look.`
+keys in [owner]). The zone checks it again when the owner adds it.
 
   python3 look_fixture.py <hub dir> --origin http://localhost:8490 --oss-pack <oss-pack> --work <dir>
 
@@ -18,49 +17,33 @@ It prints the entry's id and version.
 """
 
 import argparse
-import hashlib
 import json
 import re
 import shutil
 import subprocess
 import sys
-import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FIXTURE = HERE / "look-fixture"
 REPO = HERE.parent.parent
-STAMP = (1980, 1, 1, 0, 0, 0)
-
-
-def stored(path: Path, files: list[tuple[str, bytes]]) -> None:
-    """Writes a stored zip of `files`, in that order, with fixed timestamps."""
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
-        for name, data in files:
-            z.writestr(zipfile.ZipInfo(name, STAMP), data)
 
 
 def build_bundle(oss_pack: str, work: Path, out: Path) -> Path:
-    """Packs the fixture's pack with oss-pack and writes <id>-<version>.feature.zip into `out`."""
+    """Builds the fixture with `oss-pack feature build` into `out`: <id>-<version>.feature.zip."""
     src = work / "look-fixture"
     if src.exists():
         shutil.rmtree(src)
-    shutil.copytree(FIXTURE, src)  # oss-pack pack fills [files] in: never in the checkout
-    manifest = (src / "pack" / "manifest.toml").read_text("utf-8")
-    pid = re.search(r'^pack_id = "([^"]+)"', manifest, re.M).group(1)
-    pver = re.search(r'^version = "([^"]+)"', manifest, re.M).group(1)
-    pack_zip = work / f"{pid}-{pver}.zip"
-    subprocess.run([oss_pack, "pack", str(src / "pack"), "-o", str(pack_zip)], check=True, stdout=subprocess.DEVNULL)
-    body = pack_zip.read_bytes()
-    feature = (src / "feature.toml").read_text("utf-8")
+    # The feature folder and the pack's folder apart, copied so that oss-pack's filling in the
+    # pack's [files] never touches the checkout.
+    shutil.copytree(FIXTURE, src / "feature", ignore=shutil.ignore_patterns("pack"))
+    shutil.copytree(FIXTURE / "pack", src / "pack")
+    feature = (src / "feature" / "feature.toml").read_text("utf-8")
     fid = re.search(r'^id = "([^"]+)"', feature, re.M).group(1)
     fver = re.search(r'^version = "([^"]+)"', feature, re.M).group(1)
-    pack_line = f'pack = {{ id = "{pid}", version = "{pver}", sha256 = "{hashlib.sha256(body).hexdigest()}" }}\n'
-    feature = feature.replace("\n[requires]", f"{pack_line}\n[requires]", 1)
     bundle = out / f"{fid}-{fver}.feature.zip"
-    stored(bundle, [("feature.toml", feature.encode("utf-8")),
-                    ("README.md", (FIXTURE / "README.md").read_bytes()),
-                    (f"pack/{pid}-{pver}.zip", body)])
+    subprocess.run([oss_pack, "feature", "build", str(src / "feature"), "--pack", str(src / "pack"),
+                    "-o", str(bundle)], check=True, stdout=subprocess.DEVNULL)
     return bundle
 
 

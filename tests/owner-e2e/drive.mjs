@@ -198,7 +198,9 @@ if (a.look) {
   await run("look-add", async () => {
     await b.goto(editor("mode"));
     await b.click(`button[aria-label="Add ${LOOK.name}"]`, "", 30000);
-    // The wizard opens on the bundle: past its settings (none here) to the review, then Install.
+    // The wizard asks how to go first, as for Capture the flag: all on one page. Then past the
+    // bundle's settings (none here) to the review, and Install.
+    await b.click(".mw-how-btn", "No");
     const said = await b.until(() => {
       const t = document.body.innerText;
       if (/Added Look race to/.test(t)) return "ok";

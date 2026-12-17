@@ -101,9 +101,10 @@ anyone signs them:
      and which banner file `oss.variant_path` picks (the client itself names `look.` keys without
      their values), and the line must show the applied colours and banner.
 
-   The bundle around the pack is written by `look_fixture.py`, not `oss-pack feature build`, which
-   still checks feature-bundle 0.6.0 and refuses `look.` keys in `[owner]` (oss-client#506). The
-   zone checks it in full when the owner adds it.
+   `look_fixture.py` builds the bundle with `oss-pack feature build`, which checks the `look.` keys
+   in `[owner]` against the pack (feature-bundle 0.8.0), and `local_bundles.py` signs it with
+   `oss-pack feature sign` like every other bundle. The zone checks it again when the owner adds
+   it, so `--bin` needs an oss-pack built after oss-client#506.
 
 A scratch key is safe to make and throw away: only this run's zone trusts it, and the zone is made
 afresh for each run.
