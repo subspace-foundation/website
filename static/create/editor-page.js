@@ -249,6 +249,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       el("span", { class: "c2-lacts" },
         act(hidden ? "Show on the stage" : "Hide on the stage", hidden ? "Show" : "Hide", () => ed.toggleHidden(e.id),
           { "aria-pressed": hidden ? "true" : "false" }),
+        act("Duplicate", "⧉", () => ed.duplicate(e.id)),
         act("Draw later (on top)", "↑", () => ed.move(e.id, "up")),
         act("Draw earlier (beneath)", "↓", () => ed.move(e.id, "down"))));
   }
@@ -638,6 +639,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
             if (problem) { idMsg.textContent = problem; idMsg.classList.add("err"); }
           } })
           : el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Put in a group", onclick: () => ed.group(e.id) }),
+        el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Duplicate", onclick: () => ed.duplicate(e.id) }),
         el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Remove", onclick: () => {
           const n = ed.remove(e.id);
           if (n) $("e-saved").textContent = `Removed ${e.id} and ${n} rule action${n > 1 ? "s" : ""} that pointed at it. Undo brings them back.`;

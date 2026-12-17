@@ -83,6 +83,45 @@ function forEachReference(design, fn) {
 }
 
 /**
+ * A number's digits plus `k`, keeping zero padding ("01" + 1 → "02", "09" + 1 → "10"). BigInt, so
+ * a long run of digits steps exactly instead of losing precision or turning into "1e+21".
+ */
+const plus = (digits, k) => (BigInt(digits) + BigInt(k)).toString().padStart(digits.length, "0");
+
+/** `s` with its trailing number stepped by one ("x3" → "x4", "x01" → "x02"), or null when it doesn't end in one. */
+export function stepNumber(s) {
+  const m = /^(.*?)(\d+)$/.exec(String(s));
+  return m ? m[1] + plus(m[2], 1) : null;
+}
+
+/**
+ * A free id for a copy of `id`: its trailing number stepped ("x3" → "x4", or x5 if x4 is taken),
+ * or else "-2", "-3"... added. Kept to 32 characters, the longest id, by shortening the stem; the
+ * stem keeps at least its first letter, so a tail too long for that gets "-2"... instead.
+ */
+export function copyId(id, taken) {
+  const m = /^(.*?)(\d+)$/.exec(id);
+  for (let k = 1; ; k++) {
+    let [stem, tail] = m ? [m[1], plus(m[2], k)] : [id, `-${k + 1}`];
+    if (!stem || tail.length > 31) [stem, tail] = [id, `-${k + 1}`];
+    const out = stem.slice(0, 32 - tail.length) + tail;
+    if (!taken.has(out)) return out;
+  }
+}
+
+/** A moment with its number stepped (key.F2 → key.F3, every.5 → every.6, counter.round2.end), or as it was. */
+function stepMoment(when, counterIds) {
+  let m = /^key\.F(\d+)$/.exec(when);
+  if (m) return Number(m[1]) < 12 ? `key.F${Number(m[1]) + 1}` : when;
+  m = /^every\.(\d+)$/.exec(when);
+  if (m) return `every.${plus(m[1], 1).replace(/^0+(?=\d)/, "")}`;
+  m = /^counter\.(.+)\.end$/.exec(when);
+  if (m) { const c = stepNumber(m[1]); return c && counterIds.has(c) ? `counter.${c}.end` : when; }
+  if (!when.includes(".")) return stepNumber(when) ?? when; // a moment from main.lua
+  return when;
+}
+
+/**
  * An editor for one design. Every change goes through `change`, which keeps the history: `undo`
  * and `redo` step through it. A change with a `merge` key that matches the last one's (typing in
  * one field) joins it, so one undo takes back the whole edit.
@@ -248,6 +287,37 @@ export class Editor {
   }
 
   /**
+   * Copies an element with all its fields (a group with its children), just above it in the
+   * drawing order, as one undo step, and selects the copy. Ids step their trailing number
+   * ("x3" → "x4") or get "-2" (copyId). Returns the copy's id, or null.
+   */
+  duplicate(id) {
+    const e = this.element(id);
+    if (!e) return null;
+    const els = this.design.elements;
+    const inside = new Set([id]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const x of els) if (x.parent && inside.has(x.parent) && !inside.has(x.id)) { inside.add(x.id); grew = true; }
+    }
+    const taken = new Set(els.map((x) => x.id));
+    const ids = new Map();
+    for (const x of els) if (inside.has(x.id)) { const n = copyId(x.id, taken); taken.add(n); ids.set(x.id, n); }
+    this.change((d) => {
+      const last = Math.max(...d.elements.map((x, k) => (inside.has(x.id) ? k : -1)));
+      const copies = d.elements.filter((x) => inside.has(x.id)).map((x) => {
+        const c = clone(x);
+        c.id = ids.get(x.id);
+        if (x.id !== id) c.parent = ids.get(x.parent);
+        return c;
+      });
+      d.elements.splice(last + 1, 0, ...copies);
+    });
+    this.select(ids.get(id));
+    return ids.get(id);
+  }
+
+  /**
    * Moves an element one step in the drawing order among its siblings (the same group and
    * parent). "up" draws it later, on top of the next one. Returns whether it moved.
    */
@@ -368,6 +438,36 @@ export class Editor {
       if (!d.rules.length) delete d.rules;
     });
     this.selectRule(Math.min(i, this.rules.length - 1));
+  }
+
+  /**
+   * Copies rule `i` (moment, conditions and actions) just below it, as one undo step, and selects
+   * the copy. With `step`, each element and counter it names that ends in a number steps on
+   * ("t2" → "t3", "x3" → "x4") when the stepped one exists, and so does a moment's number
+   * (key.F2, every.5, a counter's end, a moment from main.lua). Returns the copy's place.
+   */
+  duplicateRule(i, { step = false } = {}) {
+    const r = this.rules[i];
+    if (!r) return null;
+    const copy = clone(r);
+    copy.id = copyId(r.id ?? `r${i + 1}`, new Set(this.rules.map((x) => x.id)));
+    if (step) {
+      const elementIds = new Set(this.design.elements.map((e) => e.id));
+      const counterIds = new Set(this.counters.map((c) => c.id));
+      const stepIn = (have, v) => { const n = typeof v === "string" ? stepNumber(v) : null; return n && have.has(n) ? n : v; };
+      const stepAt = (v) => (typeof v === "string" && v.startsWith("element:") ? `element:${stepIn(elementIds, v.slice(8))}` : v);
+      copy.when = stepMoment(copy.when, counterIds);
+      if (copy.cond?.counter) copy.cond.counter = stepIn(counterIds, copy.cond.counter);
+      for (const a of copy.actions || []) {
+        if (a.target) a.target = stepIn(elementIds, a.target);
+        if (a.counter) a.counter = stepIn(counterIds, a.counter);
+        if (a.place) a.place = stepAt(a.place);
+        if (a.spec?.at) a.spec.at = stepAt(a.spec.at);
+      }
+    }
+    this.change((d) => { d.rules.splice(i + 1, 0, copy); });
+    this.selectRule(i + 1);
+    return i + 1;
   }
 
   /** Moves a rule up (earlier: it runs first on a shared moment) or down. Returns whether it moved. */
