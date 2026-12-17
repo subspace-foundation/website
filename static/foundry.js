@@ -563,37 +563,56 @@ export function mount(doc = document, env = {}) {
 
   /** Shows page `to` of the current view. `page` becomes `to` only once it is shown: a failed read
       leaves the page shown, and its Newer and Older, as they were, so Older or Newer tries again. */
-  async function showPage(to = page) {
+  /** The view shown: what the filters say, as showPage reads it. */
+  const shownView = () => ({ kind, group, feature, kindValue, starts });
+  /** The filter's value for the kind shown, put back if another kind's first read fails. */
+  let kindValue = "mode";
+
+  /** Shows page `to` of `view` (the view shown, unless a filter changed it). Nothing changes until
+      that page is read: `page`, and a new view's kind, group, feature, heading and filters, only
+      once it is shown (website#450). A failed read leaves the page shown, its Newer and Older,
+      and the filters as they were, and says what went wrong, so trying again works. */
+  async function showPage(to = page, view = shownView()) {
     say(msg, "");
     let items, next;
     const seq = ++reads;
-    const failed = (r) => { turning = 0; say(state, armoryMessage(r)); return false; };
-    if (group) {
-      const r = await groupPage((p) => client.list({ kind: "graphic", page: p }), group, starts[to - 1] || 1, PER_PAGE);
+    const failed = (r) => {
+      turning = 0;
+      if (kindPick) kindPick.value = kindValue;
+      pick.value = feature;
+      say(state, armoryMessage(r));
+      return false;
+    };
+    const st = view.starts;
+    if (view.group) {
+      const r = await groupPage((p) => client.list({ kind: "graphic", page: p }), view.group, st[to - 1] || 1, PER_PAGE);
       if (seq !== reads) return true; // a later read (another view, page or click) began meanwhile
       if (!r.ok) return failed(r);
       items = r.items;
       next = r.next;
-      starts[to] = next;
-    } else if (kind === NAME_FX_VIEW) {
+      st[to] = next;
+    } else if (view.kind === NAME_FX_VIEW) {
       const pack = await readNamePack();
       if (seq !== reads) return true;
       items = NAME_EFFECTS.map((effect) => ({ kind: NAME_FX_VIEW, effect, pack }));
       next = null;
     } else {
-      const r = await client.list({ kind, feature, page: to });
+      const r = await client.list({ kind: view.kind, feature: view.feature, page: to });
       if (seq !== reads) return true;
       if (!r.ok || !r.data || !Array.isArray(r.data.items)) return failed(r);
       items = r.data.items.filter((x) => x && typeof x.fid === "string");
       next = r.data.next;
     }
+    ({ kind, group, feature, kindValue, starts } = view);
+    const k = kindOf(kind);
+    if (featureField) featureField.hidden = !!k || kind === NAME_FX_VIEW;
+    if (listHead) listHead.textContent = kind === NAME_FX_VIEW ? "Name effects" : group ? group.many : k ? (kind === "graphic" ? "All graphics" : k.many) : "Game modes";
     page = to;
     turning = 0;
     say(state, "");
     stopWatching();
     list.replaceChildren(...items.map(card));
     empty.hidden = items.length > 0;
-    const k = kindOf(kind);
     empty.textContent = group ? (next ? `No ${group.many.toLowerCase()} on this page: Older reads on.` : `No ${group.many.toLowerCase()} shared yet.`)
       : k ? `No ${k.many.toLowerCase()} shared yet.` : feature ? "Nothing shared for this game yet." : "Nothing shared here yet.";
     newer.hidden = page <= 1;
@@ -613,15 +632,12 @@ export function mount(doc = document, env = {}) {
     one.hidden = false;
   }
 
-  pick.addEventListener("change", () => { feature = FEATURE_ID.test(pick.value) ? pick.value : ""; page = 1; showPage(); });
+  pick.addEventListener("change", () => {
+    showPage(1, { ...shownView(), feature: FEATURE_ID.test(pick.value) ? pick.value : "", starts: [1] });
+  });
   if (kindPick) kindPick.addEventListener("change", () => {
-    ({ kind, group } = viewOf(kindPick.value));
-    const k = kindOf(kind);
-    if (featureField) featureField.hidden = !!k || kind === NAME_FX_VIEW;
-    if (listHead) listHead.textContent = kind === NAME_FX_VIEW ? "Name effects" : group ? group.many : k ? (kind === "graphic" ? "All graphics" : k.many) : "Game modes";
-    page = 1;
-    starts = [1];
-    showPage();
+    const v = viewOf(kindPick.value);
+    showPage(1, { ...shownView(), kind: v.kind, group: v.group, kindValue: kindPick.value, starts: [1] });
   });
   /** A page turn: ignored while the last one is still being read. */
   const turn = (to) => { if (turning && turning === reads) return; showPage(to); turning = reads; };
