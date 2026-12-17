@@ -111,7 +111,7 @@ const POLICY = { mode: "approve", per_player: 1, per_day: 5, archive_after_days:
 
 /** A zone that answers the arena ops from its own records and log; `staff` says whether the bound
     player has the zone's staff rights. Every call is kept in `calls`. */
-function fakeZone({ staff = false, records = [], refuse = {}, filler = 0, policy = POLICY, myLimit, holdMine = null } = {}) {
+function fakeZone({ staff = false, records = [], refuse = {}, filler = 0, policy = POLICY, myLimit, holdMine = null, ops: zoneOps } = {}) {
   const recs = new Map(records.map((r) => [r.name, { template: "default", reason: null, ...r }]));
   const log = [];
   let at = 1800000000;
@@ -130,7 +130,7 @@ function fakeZone({ staff = false, records = [], refuse = {}, filler = 0, policy
     const rec = recs.get(a.name);
     const staffOnly = () => (staff ? null : zoneError("forbidden", "Your group may not decide arenas."));
     switch (op) {
-      case "zone_info": return [200, { ok: { name: "Test Zone", scopes: ["read", "arenas"], players: 1, arenas: policy } }];
+      case "zone_info": return [200, { ok: { name: "Test Zone", scopes: ["read", "arenas"], players: 1, arenas: policy, ...(zoneOps ? { ops: zoneOps } : {}) } }];
       case "list_my_arenas": return [200, { ok: { arenas: [...recs.values()].filter((r) => r.owner === "nova"), ...(myLimit !== undefined ? { per_player: myLimit } : {}) } }];
       case "arena_log": return [200, { ok: { events: log.filter((e) => e.seq > (a.after || 0)).slice(0, 200) } }];
       case "arena_status": return rec ? [200, { ok: { arena: rec } }] : zoneError("not_found", "No such arena.");
@@ -170,6 +170,7 @@ function fakeZone({ staff = false, records = [], refuse = {}, filler = 0, policy
     return { ok: status < 300, status, headers: { get: () => null }, json: async () => data };
   };
   fetch.calls = calls;
+  fetch.setLimit = (v) => { myLimit = v; };
   fetch.recs = recs;
   fetch.log = log;
   return fetch;
@@ -434,6 +435,59 @@ test("zone-link 0.21.0: the form follows the limit that applies to you (staff: n
   const o = await openTab(old);
   assert.match(section(o.body, "Start an arena").textContent, /Each player may own 1 arena here\./);
   assert.deepEqual(ops(old), ["zone_info", "list_my_arenas", "arena_log"]);
+});
+
+test("zone-link 0.21.0: at your limit the tab says so, as My arenas does, and keeps the answer to your request", async () => {
+  const full = await openTab(fakeZone({ myLimit: 1, policy: { ...POLICY, per_player: 2 }, records: [{ name: "duel", owner: "nova", state: "active", pitch: "Duels." }] }));
+  const s1 = section(full.body, "Start an arena");
+  assert.match(s1.textContent, /You own duel on Test Zone: the most it allows you is 1\./);
+  assert.doesNotMatch(s1.textContent, /staff can raise/, "the zone doesn't offer set_arena_limit");
+  assert.equal(s1.button("Ask for this arena"), null, "no form to fill in for nothing");
+  const raisable = await openTab(fakeZone({ myLimit: 1, ops: ["zone_info", "set_arena_limit", "list_arena_limits"], records: [{ name: "duel", owner: "nova", state: "active", pitch: "Duels." }] }));
+  assert.match(section(raisable.body, "Start an arena").textContent, /the most it allows you is 1\. The zone's staff can raise your limit\./);
+  // declined requests don't count; archived arenas do
+  const declined = await openTab(fakeZone({ myLimit: 1, records: [{ name: "nope", owner: "nova", state: "declined", pitch: "No." }] }));
+  assert.ok(section(declined.body, "Start an arena").button("Ask for this arena"));
+  // asking for the last arena you may own: the line replaces the form, and the answer stays
+  const fetch = fakeZone({ myLimit: 1 });
+  const { body } = await openTab(fetch);
+  const start = section(body, "Start an arena");
+  const [name, pitch] = inputs(start);
+  await name.type_("sky-hall");
+  await pitch.type_("High up.");
+  await start.querySelector("form").fire("submit");
+  await settle();
+  assert.match(start.textContent, /You own sky-hall on Test Zone: the most it allows you is 1\./);
+  assert.match(start.textContent, /Asked for sky-hall\./, "the answer to the request stays");
+  // the line turns back into the form once staff raise the limit and the tab reads it again
+  const back = fakeZone({ myLimit: 1, records: [{ name: "old-one", owner: "nova", state: "archived", pitch: "Old." }] });
+  const b = await openTab(back);
+  const sb = section(b.body, "Start an arena");
+  assert.match(sb.textContent, /You own old-one on Test Zone/);
+  back.setLimit(3);
+  await section(b.body, "Your arenas").button("Reopen").fire("click"); // an action reads list_my_arenas again
+  await settle();
+  assert.ok(sb.button("Ask for this arena"), "the form is back");
+  assert.match(sb.textContent, /You may own 3 arenas here/);
+  // a zone that takes no requests says so, as My arenas does, not that you own none
+  for (const ops of [undefined, ["zone_info", "set_arena_limit", "list_arena_limits"]]) {
+    const off = await openTab(fakeZone({ myLimit: 0, policy: { ...POLICY, per_player: 0 }, ops }));
+    const so = section(off.body, "Start an arena");
+    assert.match(so.textContent, /Test Zone is not taking arena requests now\./);
+    assert.doesNotMatch(so.textContent, /lets you own no arenas|staff can raise/);
+  }
+  // a zone before 0.21.0 is unchanged: the form, as before
+  const old = await openTab(fakeZone({ records: [{ name: "duel", owner: "nova", state: "active", pitch: "Duels." }] }));
+  assert.ok(section(old.body, "Start an arena").button("Ask for this arena"));
+});
+
+test("zone-link 0.21.0: a policy with no PerPlayer is the spec's 1, not a limit staff set", async () => {
+  const noPer = { ...POLICY };
+  delete noPer.per_player;
+  const same = await openTab(fakeZone({ myLimit: 1, policy: noPer }));
+  assert.doesNotMatch(section(same.body, "Start an arena").textContent, /set your limit/);
+  const own = await openTab(fakeZone({ myLimit: 3, policy: noPer }));
+  assert.match(section(own.body, "Start an arena").textContent, /You may own 3 arenas here: the zone's staff set your limit\./);
 });
 
 /* ------------------------------------------------------------ the public page */

@@ -17,7 +17,8 @@
 #                        features-module  no longer needed: zone_setup.py loads `features`, as the
 #                                         test-zone installer does now (dare-zone#115); kept as a no-op
 #                        example-modules  move --init-zone's lua/ctf and lua/hold-base aside (O2)
-#                        hud-pack         [Lua] HudPack = foundation.ctf-hud in the owner's arena (O3)
+#                        hud-pack         nothing now: Capture the flag brings its own HUD pack (kept so older
+#                                         command lines still run)
 #                      Without them the run stops at the first one it meets and names it.
 #   --bundles public|local
 #                      where the zone's bundles come from. public (the default): the signed ones on
@@ -26,7 +27,8 @@
 #                      the run, which only this scratch zone trusts. The secret half is deleted once
 #                      the bundles are signed. Then the hud step checks the real HUDs of Capture the
 #                      flag, Escort and Hold the base, each layout, from what oss-bot --draw-log says
-#                      they draw
+#                      they draw, and the look steps add the look fixture (look-fixture/), set its
+#                      look in the Look editor and check it in the zone's store and the real client
 #   --catalogue public|FILE
 #                      the feature catalogue (features.json) for the site and the pages, in place of
 #                      the built Hub's: `public` is the one subspacefoundation.com publishes now. The
@@ -141,6 +143,8 @@ if [ -z "$hub" ]; then
 fi
 zone_keys=()
 if [ "$bundles" = local ]; then
+	python3 "$here/look_fixture.py" "$hub" --origin "$origin" --oss-pack "$bin/oss-pack" --work "$work" \
+		|| die "couldn't add the look fixture to the Hub"
 	say "signing the Hub's bundles with a scratch key"
 	scratch_pub=$("$bin/oss-pack" feature keygen "$scratch_key" | sed -n 's/^ *public key: *\([0-9a-f]\{64\}\)$/\1/p')
 	[ -n "$scratch_pub" ] || die "oss-pack feature keygen gave no public key"
@@ -148,7 +152,7 @@ if [ "$bundles" = local ]; then
 		--oss-pack "$bin/oss-pack" || die "couldn't sign the Hub's bundles"
 	rm -f "$scratch_key"
 	echo "   the scratch key's secret half is deleted; the zone trusts only $scratch_pub"
-	zone_keys=(--sources "$origin" --key "$scratch_pub")
+	zone_keys=(--sources "$origin" --key "$scratch_pub" --owner-extra example.look-race)
 fi
 [ -f "$hub/features/features.json" ] || die "$hub has no features/features.json"
 cat_dir=$hub
@@ -237,11 +241,14 @@ grep -q "logged in to user database server" "$work/zone.log" || die "the zone di
 step "ok   stack: Hub, site-service with its biller, and the zone linked to the site"
 
 # --- the owner's pages, in headless Chrome
+look_flag=''
+[ "$bundles" = local ] && look_flag=--look
 bind_cmd="OSS_BOT_PASSWORD=\$(cat '$work/secrets/owner.pw') '$bin/oss-bot' --server 127.0.0.1:$ZONE_PORT --name '$owner' --no-extensions --chat \"?link \$CODE\" --duration 6 2>&1"
 say "the owner's pages"
 set +e
 node "$here/drive.mjs" --hub "$origin" --work "$work" --chrome "$chrome" --name "$owner" \
-	--password "$(cat "$work/secrets/owner.pw")" --arena "$arena" --bind-cmd "$bind_cmd" --layout big-score | tee "$work/drive.log"
+	--password "$(cat "$work/secrets/owner.pw")" --arena "$arena" --bind-cmd "$bind_cmd" --layout big-score \
+	${look_flag:+"$look_flag"} | tee "$work/drive.log"
 drove=${PIPESTATUS[0]}
 set -e
 while IFS= read -r l; do case $l in ok*|FAIL*) results+=("$l") ;; esac; done <"$work/drive.log"
@@ -290,10 +297,7 @@ EOF
 step "$(cat "$work/zone-check.txt")"
 
 if has hud-pack; then
-	printf '\n[Lua]\nHudPack = foundation.ctf-hud\n' >>"$work/zone/arenas/$arena/arena.conf"
-	kill "$zone_pid"; wait "$zone_pid" 2>/dev/null || true
-	start_zone
-	echo "   work-around: [Lua] HudPack = foundation.ctf-hud in $arena (O3)"
+	echo "   work-around hud-pack: nothing to do; Capture the flag brings its own HUD pack, foundation.ctf-hud"
 fi
 
 # --- a client enters: the mode runs, and the HUD draws
@@ -313,13 +317,17 @@ fi
 huds=$(sed -n 's/.*pack \(foundation\.[a-z-]*hud\) draws.*/\1/p' "$work/game.log" | sort -u | tr '\n' ' ')
 if grep -q "pack foundation.ctf-hud draws" "$work/game.log"; then
 	step "ok   ctf-hud: the CTF HUD draws in $arena"
+elif refused=$(sed -n 's/.*pack foundation\.ctf-hud \([0-9.]* is \)\{0,1\}inactive: //p' "$work/game.log" | head -n 1) && [ -n "$refused" ]; then
+	step "FAIL ctf-hud: oss-bot was refused the CTF HUD in $arena: $refused (see $work/game.log)"
+elif grep -q "pack foundation.ctf-hud [0-9.]* ready" "$work/game.log"; then
+	step "FAIL ctf-hud: oss-bot loaded the CTF HUD in $arena, but it never drew; HUDs that drew: ${huds:-none} (see $work/game.log)"
 else
-	step "FAIL ctf-hud: the CTF HUD never draws in $arena; HUDs that drew: ${huds:-none}. Known: the ctf module names no hud pack, so the zone sends the round to foundation.round-hud (draft O3; --work-around hud-pack)"
+	step "FAIL ctf-hud: oss-bot never loaded the CTF HUD in $arena; HUDs that drew: ${huds:-none}. Known: an oss-bot or oss-client built before oss-client#516 offers pack script API 1, so the zone serves it none of the API 2 packs, its HUDs among them: build --bin from oss-client main (see $work/game.log)"
 fi
 served=$(sed -n 's/.*pack foundation\.ctf-hud \([0-9.]*\) ready.*/\1/p' "$work/game.log" | tail -n 1)
 newer() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$2" ]; }
 if [ -z "$served" ]; then
-	step "FAIL hud-version: the zone served no CTF HUD in $arena (see $work/game.log)"
+	step "FAIL hud-version: the zone served no CTF HUD in $arena, so its version is unknown (ctf-hud says why; see $work/game.log)"
 elif newer "$served" 1.1.2; then
 	step "ok   hud-version: the zone serves CTF HUD $served, which reads feature.layout"
 else
@@ -330,4 +338,19 @@ OWNER_E2E_BUNDLES=$bundles OWNER_E2E_OSSC=$ossc OWNER_E2E_MATE=$player OWNER_E2E
 	"$origin/api/me/zones/$zid/ops" "$ojar" | tee "$work/hud.log"
 set -e
 while IFS= read -r l; do case $l in ok*|FAIL*) results+=("$l") ;; esac; done <"$work/hud.log"
+
+# --- the look the owner applied (drive.mjs's look step): in the zone's store, and in the real client
+if [ "$bundles" = local ]; then
+	say "the look"
+	set +e
+	OWNER_E2E_OSSC=$ossc "$here/look_check.sh" "$work" "127.0.0.1:$ZONE_PORT" "$arena" "$owner" "$work/secrets/owner.pw" \
+		| tee "$work/look.log"
+	set -e
+	while IFS= read -r l; do case $l in ok*|FAIL*) results+=("$l") ;; esac; done <"$work/look.log"
+	for s in look-zone look-client; do
+		grep -Eq "^(ok   |FAIL )$s:" "$work/look.log" || step "FAIL $s: look_check.sh stopped before this step (see $work/look.log)"
+	done
+else
+	echo "   the look steps need --bundles local: the look fixture is signed with the run's scratch key"
+fi
 finish

@@ -13,10 +13,10 @@ client:
 2. **sign-up**: a new account, through the sign-up page (no email).
 3. **bind**: My zones gives a bind code, and a headless client (`oss-bot`) logs in to the zone
    through the site's biller and types `?link <code>`.
-4. **claim-arena**: the zone's Owned arenas tab, Start an arena.
-5. **spawns**: the arena's Settings, the team spawn map: Team 0 and Team 1 dragged on the map,
+4. **claim-arena**: the zone's Arena requests tab on My zones, Start an arena.
+5. **spawns**: the arena's All settings tab on My arenas, the team spawn map: Team 0 and Team 1 dragged on the map,
    Save, Apply.
-6. **catalogue**: the Features part loads the catalogue and offers the game mode wizard.
+6. **catalogue**: the arena's Game mode tab on My arenas loads the catalogue and offers the game mode wizard.
 7. **wizard**: on one page, Capture the flag, the Big score HUD layout, and both bases dragged
    out as rectangles on the map.
 8. **review** and **install**: the summary says what will be set, then Install.
@@ -31,12 +31,15 @@ client:
     logs only how many calls a pack draws. Then the real game client, oss-client, enters the
     arena as a player does and must log `feature.layout` = that layout, with a screenshot kept
     beside the logs. oss-bot alone passed while every player saw Classic (oss-client#374).
+13. **look-add**, **look**, **look-zone** and **look-client** (`--bundles local` only): the owner
+    changes a bundle's look in the Look editor, and the zone's store and the real client get it.
+    See below.
 
 The browser half is `drive.mjs`, over `cdp.mjs`: headless Chrome driven through the DevTools
 protocol with node's own `fetch` and `WebSocket`, so the site keeps no npm dependencies. Every
 click, keystroke and drag goes through the page as a user's would. `zone_setup.py` writes the
-zone's config, `hud_check.sh` the last step; `local_bundles.py` and `layout_check.py` are the
-`--bundles local` parts.
+zone's config, `hud_check.sh` the hud step; `local_bundles.py`, `layout_check.py`, `look_fixture.py`
+and `look_check.sh` (with `look-fixture/`) are the `--bundles local` parts.
 
 ## Running it
 
@@ -84,6 +87,24 @@ anyone signs them:
    `feature.layout` = that layout, the HUD drew, and what it drew differs from every other layout's
    and holds something only that layout draws (digits blanked, so a moving clock counts for nothing).
    The real client then enters for the same layout, as in the default run.
+5. The **look** steps check the Look editor (website#208) against the real zone and client. No
+   published bundle lets owners set a look yet, so `look_fixture.py` adds one to the work folder's
+   Hub only: `example.look-race`, built from `look-fixture/`, whose pack has a per-team colour and a
+   banner variant (`classic`, `neon`) and whose `[owner]` lets owners set both. It is signed with
+   the scratch key like the rest, and `zone_setup.py --owner-extra` puts it on `OwnerList`.
+   - **look-add**: the owner adds Look race from the arena's Game mode tab, through the wizard.
+   - **look**: its Look editor; Team 1's colour typed, the Neon banner picked, Save…, the review
+     lists both, Apply.
+   - **look-zone**: the arena's pack settings store for `example.look-hud` has `look.team_colors`
+     and `look.banner` as applied (`look_check.sh`).
+   - **look-client**: the real client enters. The fixture pack prints what `oss.look()` resolves
+     and which banner file `oss.variant_path` picks (the client itself names `look.` keys without
+     their values), and the line must show the applied colours and banner.
+
+   `look_fixture.py` builds the bundle with `oss-pack feature build`, which checks the `look.` keys
+   in `[owner]` against the pack (feature-bundle 0.8.0), and `local_bundles.py` signs it with
+   `oss-pack feature sign` like every other bundle. The zone checks it again when the owner adds
+   it, so `--bin` needs an oss-pack built after oss-client#506.
 
 A scratch key is safe to make and throw away: only this run's zone trusts it, and the zone is made
 afresh for each run.
@@ -101,7 +122,7 @@ names it. `--work-around` steps past these, on the scratch zone only:
 |---|---|---|
 | `features-module` | nothing now | `zone_setup.py` loads the `features` module before `lua`, as the test-zone installer does since dare-zone#115. Kept so older command lines still run. |
 | `example-modules` | moves the zone's `lua/ctf` and `lua/hold-base` aside | `oss-server --init-zone` writes the example modules, which take the module ids of the official bundles (`module_taken`). |
-| `hud-pack` | `[Lua] HudPack = foundation.ctf-hud` in the owner's arena | The ctf module names no `hud` pack, so the zone sends the round to `foundation.round-hud` and the CTF HUD never draws. |
+| `hud-pack` | nothing now | Capture the flag brings its HUD pack, `foundation.ctf-hud`, which the zone serves in the arena. The HUD never reached a client before oss-client#516, because oss-bot and oss-client offered pack script API 1, so the zone served neither of them the API 2 HUD packs. Kept so older command lines still run. |
 
 A site-service whose catalogue doesn't accept the zone's `owner_route_removed` stops the run at
 **catalogue**. Use a site-service with the fix through `--bin`.

@@ -33,7 +33,7 @@ The guards run in CI on every pull request: the `node --test` suites (`tests/*/*
 
 - The map editor shows real tile images and offers a full drawing tool set: shapes with automatic corners and caps, lines, text, wall thickness, selection, mirror. — `tests/map/drawtools.test.mjs` (tools, auto-tiling, mirror, text); real tile images: see NR6
 - Tilesets follow a documented, machine-readable tile layout ([tile-layout.md](tile-layout.md)) that can be replaced without code changes; walls auto-join. — `tests/tiles/tilegen.test.mjs` (the v2 layout and its checker), `tests/map/tilesets.test.mjs` (wall sets by mask), `tests/tiles/joins.test.mjs` (no broken joins)
-- A tile editor creates and saves tilesets and applies them to a map. Each tileset appears once, with only the colours it has. — `tests/tiles/page.test.mjs` (save as `.bm2`, put in a `.lvl`, the hand-off to the map editor), `tests/test_tiles_page.py`; each tileset once with only its colours: needs test
+- A tile editor creates and saves tilesets and applies them to a map. Each tileset appears once, with only the colours it has. — `tests/tiles/page.test.mjs` (save as `.bm2`, put in a `.lvl`, the hand-off to the map editor), `tests/test_tiles_page.py`; Tile Studio, the pixel editor below it (drawing, roles kept in the tileset file, Your tilesets, putting it into a map in Your maps): `tests/tiles/studio.test.mjs`, `tests/tiles/studio-tiles.test.mjs`, `tests/test_tiles_page.py`, checked in a browser (website#335); each tileset once with only its colours: needs test
 - LVZ overlays can be created, placed with snapping guides and saved with the map. Stock countdown and banner images are provided. — stock images: `tests/gamemode/gamemode-art.test.mjs`; the editors: needs test (with the ports, #336 and #337; [lvz.md](lvz.md))
 - Ready-made maps and a random map generator are available. — the generator: `tests/map/mapgen.test.mjs` and the `mapgen-*` suites; ready-made maps: needs test
 
@@ -51,3 +51,22 @@ The guards run in CI on every pull request: the `node --test` suites (`tests/*/*
 - The shared gallery (Foundry) holds ships, graphics, maps, tilesets, banners and game modes, credits the contributor, and offers "Add to my Armory" only for items not already kept. — partial: `tests/foundry/foundry.test.mjs` (game modes, the maker's credit, keeping a copy); the other kinds and "only if not kept": needs test
 - Item icons can be edited by frame, background and contents separately. — needs test (#375)
 - Slots the game has no use for are still offered as free images. — needs test (#376)
+
+## Zone chat
+
+- Wormhole's page shows an arena's live public chat and who is in it, for anyone, without signing in;
+  the panel resizes from its edges and remembers its size, and Hide folds it away. — `tests/chat/chat.test.mjs`,
+  `tests/test_chat_panel.py`
+- A chat line is shown once, whatever the zone sends again, and chat from the zone is only ever
+  text. — `tests/chat/chat.test.mjs`
+- Talking from the site. — needs test (waits on a zone-side bridge in oss-server)
+
+## Roadmap
+
+- Anyone sees the milestone path and the board, five columns in order and best first; signed in, a
+  pilot suggests a card and votes it up or down (one vote per account, taken back by pressing it
+  again); voting closes once a card ships. — `tests/roadmap/roadmap.test.mjs`
+- Staff (the site's admins) edit and move cards with a note, merge duplicates, remove spam, and edit
+  the path; members see none of those controls. — `tests/roadmap/roadmap.test.mjs`
+- What pilots type is only ever shown as text. — `tests/roadmap/roadmap.test.mjs` ("text from the
+  service is only ever text")

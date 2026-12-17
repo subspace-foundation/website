@@ -28,7 +28,8 @@ import { directoryPath, joinHref, searchProblem } from "../arena-directory.js";
 import { armory, armoryMessage } from "../armory-api.js";
 import { Autotile } from "./autotile.js";
 import { OBJECTS, MAX_SIZE, isObject, loadSheets, drawObject } from "./objects.js";
-import { FOUNDRY, LEGACY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff, findLegacy, legacyPlan, legacyRetile } from "./tilesets.js";
+import { FOUNDRY, LEGACY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff } from "./tilesets.js";
+import { moveLegacyMap } from "./legacy-move.js";
 import { CLASSIC, classicBuilt, loadCollection, sourceLine } from "../tiles/classic.js";
 import { restyleMap, fillMap, THEME_CHOICES } from "./restyle.js";
 import { history, applyTiles } from "./history.js";
@@ -236,7 +237,8 @@ async function replaceMap(next, nextPrefix, nextTileset, note, madeLabels, { onl
 // ---- a map saved with an old four-set sheet (website#359) -----------------------------------------
 // The generated sheets went from four wall sets to three. A map that carries one of the old sheets
 // (known by its art: tilesets.js findLegacy) moves to the sheet that replaced it, as one undo step that
-// puts the old tiles and the old tileset back.
+// puts the old tiles and the old tileset back. The move and its step are legacy-move.js, without the
+// DOM; this is the page's wiring: the map's state, the undo stack and the screen.
 const legacy = [];
 async function loadSheet(addr) {
   const [b, j] = await Promise.all([fetch(`${addr}.bmp`), fetch(`${addr}.json`)]);
@@ -245,27 +247,12 @@ async function loadSheet(addr) {
   return bmp ? { bmp, sets: wallSets(await j.text()).sets } : null;
 }
 async function moveLegacy(opened) {
-  const old = tilesetBmp(prefix), e = findLegacy(old, legacy);
-  if (!e) return;
-  const targets = {};
-  try {
-    for (const a of new Set(e.sets.map((x) => x.sheet))) { const t = await loadSheet(a); if (!t) throw new Error(a); targets[a] = t; }
-  } catch { say(`${opened} It was saved with the old four-set ${e.name.replace(/ \(four sets\)$/, "")} tiles, and the tiles that replaced them couldn't be loaded: it keeps its own.`, false); return; }
-  const plan = legacyPlan(grid, e, old, targets), t = targets[plan.sheet];
-  // no wall in any old set: nothing to move; the map keeps its own tileset, unchanged (website#366)
-  if (!plan.used.length) return;
-  const before = { prefix, mapTileset, choice, ownSets };
-  const step = legacyRetile(grid, plan, t.sets);
-  prefix = prefixFor(prefix, "foundry", t.bmp); mapTileset = Lvl.decodeBmp(t.bmp);
-  choice = choiceFor(t.bmp, arts); ownSets = choice === "own" ? t.sets : null;
-  step.art = [before, { prefix, mapTileset, choice, ownSets }];
-  const was = e.name.replace(/ \(four sets\)$/, ""), now = (t.sets[0] && t.sets[0].name.split(": ")[0]) || "the new tiles";
-  const byColour = plan.used.filter((k) => e.sets[k].sheet !== plan.sheet).map((k) => `its ${e.sets[k].name} walls have no place on ${now}, so they took ${(t.sets[plan.map[k]].name || "").split(": ").pop()}, the closest colour`);
-  step.undone = "Back to the old four-set tiles, as the map was saved.";
-  step.redone = `${opened} Moved from the old four-set ${was} tiles to ${now}: ${tilesWord(step.length)} retiled${byColour.length ? `; ${byColour.join("; ")}` : ""}. Undo puts the old tiles and tileset back.`;
-  undoStack.push(step); redoStack.length = 0;
-  applyChoice(); noteBlankSlots(); changed(); drawMini(); draw();
-  say(step.redone, true);
+  await moveLegacyMap({
+    grid, prefix, mapTileset, choice, ownSets, arts, legacy, loadSheet, decodeBmp: Lvl.decodeBmp, say, opened,
+    setArt(next) { ({ prefix, mapTileset, choice, ownSets } = next); },
+    push(step) { undoStack.push(step); redoStack.length = 0; },
+    redraw() { applyChoice(); noteBlankSlots(); changed(); drawMini(); draw(); },
+  });
 }
 
 async function openFile(f) {
@@ -908,34 +895,40 @@ function noteLib() {
     - the same map still open: the copy replaces its item and becomes the map being edited;
     - another map opened since: no copy if an earlier keep of that map has this version under this
       name, or a newer one; otherwise a copy of its own, which replaces nothing and isn't adopted.
-    A rename in the Your maps list made after the keep was asked for carries over to its name. */
+    A rename in the Your maps list made after the keep was asked for carries over to its name; a rename
+    of the copy of a map no longer open carries over only to keeps of the version that copy holds (or an
+    older one), since a newer version's copy is one of its own, and the two would share the name. */
 let libBusy = Promise.resolve();
+let libKeeps = 0; // keeps asked for and not done yet: a read of the list answers too late to forget the copy a keep is making
 const keptOf = new Map(); // gen → { seq, name, id }: the latest copy kept of each map opened, adopted or not
-const listRenames = []; // { gen, from, to }: the open map's renames in the Your maps list, in order
+// { gen, from, to, seq }: renames in the Your maps list of copies kept here, in order: the open map's
+// (no seq), and those of copies of maps no longer open (seq: the version that copy holds)
+const listRenames = [];
 function keepInLib(bytes, seq = changeSeq, { name = Lib.itemName($("mapname").value), gen = mapGen, at = listRenames.length } = {}) {
-  const run = libBusy.then(() => keepNow(bytes, seq, renamedSince(at, gen, name), gen));
+  libKeeps++;
+  const run = libBusy.then(() => keepNow(bytes, seq, renamedSince(at, gen, name, seq), gen)).finally(() => { libKeeps--; });
   libBusy = run.catch(() => {});
   return run;
 }
-/** `name` after the list renames of map `gen` made since `at`. */
-function renamedSince(at, gen, name) {
-  for (const r of listRenames.slice(at)) if (r.gen === gen && r.from === name) name = r.to;
+/** `name` of version `seq` of map `gen` after the list renames made since `at`. */
+function renamedSince(at, gen, name, seq) {
+  for (const r of listRenames.slice(at)) if (r.gen === gen && r.from === name && !(r.seq < seq)) name = r.to;
   return name;
 }
 async function keepNow(bytes, seq, name, gen) {
-  const same = mapGen === gen;
-  if (same && libId && libSeq > seq) return { ok: true, why: "", already: "newer" };
-  if (same && libId && libSeq === seq && libName === name) return { ok: true, why: "", already: "same" };
+  const same = mapGen === gen, atTurn = listRenames.length; // renames from here on carry over to the copy
+  if (same && libId && libSeq > seq) return { ok: true, name: libName, why: "", already: "newer" };
+  if (same && libId && libSeq === seq && libName === name) return { ok: true, name, why: "", already: "same" };
   const k = same ? null : keptOf.get(gen);
-  if (k && k.seq > seq) return { ok: true, why: "", already: "newer" };
-  if (k && k.seq === seq && k.name === name) return { ok: true, why: "", already: "same" };
+  if (k && k.seq > seq) return { ok: true, name: k.name, why: "", already: "newer" };
+  if (k && k.seq === seq && k.name === name) return { ok: true, name, why: "", already: "same" };
   if (!pilot) pilot = await Lib.pilotName(window.fetch.bind(window));
   if (!pilot) return { ok: false, why: "sign in to keep maps there." };
-  const replaces = same ? libId : "", atTurn = listRenames.length;
+  const replaces = same ? libId : "";
   const res = await Lib.saveMap(client, bytes, name, pilot, replaces);
   if (!res.ok) { loadLib(); return { ok: false, why: Lib.libraryWords(res.r) }; }
   // renamed in the list while it uploaded: the copy that replaced the renamed item takes its new name
-  const later = renamedSince(atTurn, gen, name);
+  const later = renamedSince(atTurn, gen, name, seq);
   if (later !== name && (await client.rename(res.item.id, later)).ok) name = later;
   // the item it replaced is gone: it no longer stands for the map it was kept from
   if (replaces && res.removed) for (const [g, k] of keptOf) if (g !== gen && k.id === replaces) keptOf.delete(g);
@@ -968,7 +961,7 @@ $("libsave").addEventListener("click", async () => {
   const kept = await keepInLib(bytes, seq, { name: nm, gen: mapGen });
   if (kept.ok) markSaved(seq); // as on the zone's editor: nothing unsaved once Your maps has it
   noteLib();
-  if (kept.already === "newer") { say(`Your maps has a newer version of ${nm} already.`, true); return; }
+  if (kept.already === "newer") { say(`Your maps has a newer version of ${kept.name || nm} already.`, true); return; }
   say(kept.ok ? `Saved ${kept.name || nm} in Your maps.${kept.why ? ` But ${kept.why}` : ""}${picked ? ` ${picked.arena} keeps its map until you Put it on.` : ""}` : `${nm} wasn't saved: ${kept.why}`, kept.ok);
 });
 async function loadLib() {
@@ -979,10 +972,27 @@ async function loadLib() {
       const typed = await Dlg.prompt(`A new name for ${m.name}:`, { title: "Rename map", value: m.name, ok: "Rename" });
       if (typed === null || !typed.trim() || typed.trim() === m.name) return;
       const next = Lib.itemName(typed);
+      const open = m.id === libId, gen = mapGen;
       const r = await client.rename(m.id, next);
+      // a keep replaced the open map's item under its old name while the rename was on its way (the
+      // item renamed may be gone by then): the rename goes to the copy that replaced it
+      if (open && m.id !== libId && libId && mapGen === gen && libName === m.name) {
+        const was = libId, again = await client.rename(was, next);
+        if (again.ok && libId === was && libName === m.name) {
+          listRenames.push({ gen, from: libName, to: next });
+          setName(next); libName = next; noteLib();
+          const k = keptOf.get(gen);
+          if (k && k.id === was) k.name = next;
+          say(`Renamed it ${next}.`, true);
+        } else {
+          say(`${m.name} wasn't renamed: a newer copy was kept meanwhile under the old name. ${again.ok ? "Rename it again." : `Renaming that copy failed: ${Lib.libraryWords(again)}`}`, false);
+        }
+        loadLib();
+        return;
+      }
       say(r.ok ? `Renamed it ${next}.` : Lib.libraryWords(r), r.ok);
       // a copy of a map no longer open: its keeps still queued take the new name too
-      if (r.ok) for (const [g, k] of keptOf) if (k.id === m.id) { if (g !== mapGen) listRenames.push({ gen: g, from: k.name, to: next }); k.name = next; }
+      if (r.ok) for (const [g, k] of keptOf) if (k.id === m.id) { if (g !== mapGen) listRenames.push({ gen: g, from: k.name, to: next, seq: k.seq }); k.name = next; }
       if (r.ok && m.id === libId) {
         listRenames.push({ gen: mapGen, from: libName, to: next });
         setName(next); libName = next; noteLib();
@@ -999,9 +1009,14 @@ async function loadLib() {
     },
   };
   if (takes === false) { Lib.renderMaps(document, list, [], { on, state: "off" }); $("libcount").textContent = ""; return; }
+  const was = libId; // the copy this read is about: a keep landing meanwhile changes what the open map is kept as
   const r = await client.listAll();
   const state = r.ok ? "ok" : r.error && r.error.code === "not_signed_in" ? "out" : "error";
   const maps = Lib.mapsOf(r);
+  // website#420: a kept copy removed elsewhere (another tab) is gone from the list: forget it, so the
+  // next keep makes a new item instead of renaming or updating a gone one. Only the copy this read
+  // started with, and never while a keep is on its way: a keep's copy is newer than this answer.
+  if (r.ok && libId && libId === was && !libKeeps && !maps.some((m) => m.id === libId)) { libId = ""; libSeq = -1; noteLib(); }
   Lib.renderMaps(document, list, maps, { current: libId, on, state });
   $("libcount").textContent = r.ok ? String(maps.length) : "";
 }
@@ -1129,24 +1144,38 @@ async function putOn() {
 // arena listed in the public directory with a play address has one. playFor is the arena it is for.
 let playHref = "", playFor = "", playSeq = 0;
 const PLAY_PAGES = 5;
-/** Reads `a`'s entry from the public directory (GET /api/arenas, that zone, searched by its name). */
+/** Reads `a`'s entry from the public directory (GET /api/arenas): that zone's arena of exactly its
+    name (name=, site-service#97). A site from before name= refuses it (400): then that zone's
+    directory searched by the name, a few pages at most. */
 async function findPlay(a) {
   const seq = ++playSeq;
   playHref = ""; playFor = Lib.pickValue(a); notePlay();
   if (!a) return;
-  const q = searchProblem(a.arena) ? "" : a.arena, name = a.arena.toLowerCase();
+  const name = a.arena.toLowerCase();
+  const mine = (r) => (r.ok && r.data && Array.isArray(r.data.arenas) ? r.data.arenas : [])
+    .find((d) => d && d.zone && d.zone.id === a.zoneId && typeof d.arena === "string" && d.arena.toLowerCase() === name) || null;
+  let entry = null;
+  const one = searchProblem(a.arena) ? null : await api(directoryPath({ zone: a.zoneId, name: a.arena }), {}, window.fetch.bind(window));
+  if (seq !== playSeq) return; // another arena was picked meanwhile
+  if (one && one.status !== 400) entry = mine(one);
+  else entry = await searchPlay(a, seq, mine);
+  if (seq !== playSeq) return;
+  playHref = entry ? joinHref(entry.join) : "";
+  notePlay();
+}
+/** The older way: that zone's directory searched by the arena's name, read on for a few pages. */
+async function searchPlay(a, seq, mine) {
+  const q = searchProblem(a.arena) ? "" : a.arena;
   let entry = null, after = "";
   // a short name can be in many arenas' names and pitches: read on, a few pages at most
   for (let page = 0; page < PLAY_PAGES && !entry; page++) {
     const r = await api(directoryPath({ zone: a.zoneId, q, after }), {}, window.fetch.bind(window));
-    if (seq !== playSeq) return; // another arena was picked meanwhile
-    const list = r.ok && r.data && Array.isArray(r.data.arenas) ? r.data.arenas : [];
-    entry = list.find((d) => d && d.zone && d.zone.id === a.zoneId && typeof d.arena === "string" && d.arena.toLowerCase() === name) || null;
+    if (seq !== playSeq) return null; // another arena was picked meanwhile
+    entry = mine(r);
     after = r.ok && r.data && typeof r.data.next === "string" ? r.data.next : "";
     if (!after) break;
   }
-  playHref = entry ? joinHref(entry.join) : "";
-  notePlay();
+  return entry;
 }
 function notePlay() {
   const b = $("playarena");

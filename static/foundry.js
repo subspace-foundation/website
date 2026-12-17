@@ -13,7 +13,16 @@
 
    Shared files (maps, tilesets, graphics and banners, website#145) have a kind filter of their own:
    each card shows a preview drawn from the file's bytes (/api/foundry/{fid}/file), and can be kept
-   or downloaded. */
+   or downloaded. Graphics are also offered by what they draw, as the Dare zone's Foundry and Armory
+   group them (website#334): Ships, Weapons, Items, Effects, Map art, and Screen and HUD, by the stock
+   sheet each one replaces. The service lists graphics as one kind, so a group's page is filled from
+   as many of its pages as it takes (at most SCAN_PAGES at a time).
+
+   Name effects (website#334, from the Dare zone's plan for them) are a kind of their own: nobody
+   uploads them, the Name Effects pack draws them. Their cards come from NAME_EFFECTS, not the
+   service; each plays its effect's 3 seconds of the site's own clip of the pack in game
+   (static/shots/name-fx, recorded as docs/recording-shots.md says), with the pack's version and
+   credits from /packs/packs.json, and Add to my zone leads to the pack's page. */
 
 import { api, PATHS, dateWords } from "./account.js";
 import { foundry, armoryMessage, REPORT_REASONS, REPORT_NOTE_CHARS } from "./armory-api.js";
@@ -24,11 +33,110 @@ import { previewBox, previewQueue, standardTileset, fileWords, saveName, editorH
 import { kindOf } from "./sheet-preview.js";
 
 export const FOUNDRY_PATH = "/foundry/";
+/** The service's page size (site-service docs/api.md, the Foundry's per_page): a group's page holds as many. */
+export const PER_PAGE = 24;
 export const FEATURES_JSON = "/features/features.json";
 /** The feature ids the service takes in ?feature= (spec feature-bundle). */
 const FEATURE_ID = /^[a-z0-9._-]{1,64}$/;
 /** The service's Foundry ids are base64url. */
 const FID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The Name Effects pack, and its clip: one name wearing each effect for NAME_FX_SECONDS, in
+    NAME_EFFECTS' order (docs/recording-shots.md). */
+export const NAME_FX_PACK = "foundation.name-fx";
+export const NAME_FX_CLIP = "/static/shots/name-fx.mp4";
+/** Its poster: a still of it (a flames frame), shown until a card's clip plays, or instead of it. */
+export const NAME_FX_POSTER = "/static/shots/name-fx.jpg";
+export const NAME_FX_SECONDS = 3;
+export const PACKS_JSON = "/packs/packs.json";
+/** How long before its end an effect starts over: timeupdate comes about every 250 ms, so without
+    this margin a card would show a moment of the next effect. */
+export const NAME_FX_MARGIN = 0.3;
+/** The flames art is PixelLab output, which the project offers under CC BY 4.0 with this credit
+    (ASSET_POLICY.md, PixelLab; the pack's examples/name-fx.ART.md). */
+export const CC_BY = Object.freeze({ name: "CC BY 4.0", href: "https://creativecommons.org/licenses/by/4.0/" });
+export const PIXELLAB_CREDIT = '"SubSpace Foundation", made with PixelLab';
+/** The pack's effects, as `?nameeffect` names them, in the clip's order. `art`: art credited and
+    licensed apart from the pack ({ what, credit, licence }). */
+export const NAME_EFFECTS = Object.freeze([
+  { id: "flames", name: "Flames", art: Object.freeze({ what: "The flames art", credit: PIXELLAB_CREDIT, licence: CC_BY }) },
+  { id: "electric", name: "Electric arcs" },
+  { id: "frost", name: "Frost" },
+  { id: "orbit", name: "Stars and a comet in orbit" },
+  { id: "sparkles", name: "Sparkles" },
+  { id: "smoke", name: "Smoke" },
+].map((e, i) => Object.freeze({ ...e, start: i * NAME_FX_SECONDS, end: (i + 1) * NAME_FX_SECONDS })));
+/** The view value of the Name effects kind. */
+export const NAME_FX_VIEW = "namefx";
+
+/** Whether a clip `duration` (seconds) is the one NAME_EFFECTS' spans were cut for. */
+export const clipFits = (duration) => Number.isFinite(duration) && Math.abs(duration - NAME_EFFECTS[NAME_EFFECTS.length - 1].end) < 0.25;
+
+/** A name effect card's line: the pack, its version, who made it and its licence, from packs.json's
+    entry (`pack`); just the pack's name without one. */
+export function packWords(pack) {
+  if (!pack || typeof pack !== "object") return "From the Name Effects pack";
+  const authors = Array.isArray(pack.authors) ? pack.authors.filter((a) => typeof a === "string") : [];
+  return [`${pack.name || "Name Effects"} ${pack.version || ""}`.trim(), authors.length ? `by ${authors.join(", ")}` : "", pack.license || ""]
+    .filter(Boolean).join(" · ");
+}
+
+/** What a card's keep button says, by kind, as the Dare zone's Foundry says it: where the copy goes.
+    Every copy goes to the Armory; game modes, maps and tilesets have their own part of it. */
+export const KEEP_WORDS = Object.freeze({ mode: "Add to my game modes", map: "Add to my maps", tileset: "Add to my tilesets" });
+export const keepWords = (kind) => KEEP_WORDS[kind] || "Add to my Armory";
+
+/** The pack's page on this site. */
+export const packHref = (id) => `/packs/${encodeURIComponent(id)}/`;
+
+/** Graphics by what they draw, as the Dare zone groups its sheets (GameGraphics.cs): each stock
+    sheet is in exactly one group. `trail`, which Dare's list lacks, is an effect. */
+export const GRAPHIC_GROUPS = Object.freeze([
+  { id: "ships", many: "Ships", sheets: ["ships", "ship1", "ship2", "ship3", "ship4", "ship5", "ship6", "ship7", "ship8"] },
+  { id: "weapons", many: "Weapons", sheets: ["bullets", "bombs", "mines", "shrapnel", "repel", "rocket"] },
+  { id: "items", many: "Items", sheets: ["prizes", "powerb", "flag", "goal"] },
+  { id: "effects", many: "Effects", sheets: ["explode0", "explode1", "explode2", "empburst", "warp", "warppnt", "exhaust", "shield", "super", "trail"] },
+  { id: "mapart", many: "Map art", sheets: ["over1", "over2", "over3", "over4", "over5", "wall"] },
+  { id: "hud", many: "Screen and HUD", sheets: ["gradient", "hlthbar", "engyfont", "icons", "icondoor", "tallfont", "colors"] },
+  // A graphic on a sheet no group lists (a sheet newer than this page, or none) lands here, so
+  // every graphic is in some group: as Dare's graphics fall back to a group of their own.
+  { id: "other", many: "Other graphics", sheets: [] },
+].map((g) => Object.freeze({ ...g, sheets: Object.freeze(g.sheets) })));
+/** The group a graphic's sheet is in: "other" for a sheet no group lists, or none. */
+export const OTHER_GROUP = GRAPHIC_GROUPS[GRAPHIC_GROUPS.length - 1];
+export const groupOfSheet = (sheet) => GRAPHIC_GROUPS.find((g) => g.sheets.includes(sheet)) || OTHER_GROUP;
+/** Service pages read at most to fill one page of a group. */
+export const SCAN_PAGES = 5;
+
+/** What the kind filter's value shows: { kind } for the service's ?kind=, and the group, if any.
+    "graphic:ships" → { kind: "graphic", group }; an unknown value → game modes. */
+export function viewOf(value) {
+  const v = String(value || "");
+  if (v === NAME_FX_VIEW) return { kind: NAME_FX_VIEW, group: null };
+  if (v.startsWith("graphic:")) {
+    const group = GRAPHIC_GROUPS.find((g) => `graphic:${g.id}` === v);
+    return group ? { kind: "graphic", group } : { kind: "mode", group: null };
+  }
+  return { kind: kindOf(v) ? v : "mode", group: null };
+}
+
+/** One page of a group: reads the service's graphic pages from `from` until `per` items of the group
+    are found, the pages run out, or SCAN_PAGES were read. `list(page)` is the service's listing.
+    Returns { ok, items, next } (`next`: the service page to read on from, or null), or the failed
+    answer. */
+export async function groupPage(list, group, from, per) {
+  const items = [];
+  let p = from;
+  for (let n = 0; n < SCAN_PAGES; n++) {
+    const r = await list(p);
+    if (!r.ok || !r.data || !Array.isArray(r.data.items)) return r;
+    for (const x of r.data.items) if (x && typeof x.fid === "string" && groupOfSheet(x.sheet) === group) items.push(x);
+    if (!r.data.next) return { ok: true, items, next: null };
+    p = r.data.next;
+    if (items.length >= per) break;
+  }
+  return { ok: true, items, next: p };
+}
 
 /** The item an address names: "#item=<fid>" → "<fid>", or "". */
 export function itemOf(hash) {
@@ -130,6 +238,26 @@ export function mount(doc = document, env = {}) {
   });
   const oneList = $("#fd-item");
 
+  const host = env.window || globalThis;
+  const reduce = env.reduce ?? (host.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
+  /** Calls fn(true or false) as `node` comes on or goes off screen; returns a stop function. */
+  const watch = env.watch || ((node, fn) => {
+    if (!host.IntersectionObserver) { fn(true); return () => {}; }
+    const o = new host.IntersectionObserver((es) => es.forEach((e) => fn(e.isIntersecting)), { threshold: 0.4 });
+    o.observe(node);
+    return () => o.disconnect();
+  });
+  /** The cards' watches, stopped (and their clips paused) when the list is replaced. */
+  let watching = [];
+  const stopWatching = () => { for (const stop of watching) stop(); watching = []; };
+  /** packs.json's entry for the Name Effects pack, read once (null if the list has none); a read
+      that failed isn't kept, so the next showing of the kind reads again. */
+  let namePack;
+  const readNamePack = () => (namePack ??= fetchImpl(PACKS_JSON, { credentials: "same-origin" })
+    .then((x) => (x.ok ? x.json() : Promise.reject(new Error("packs.json"))))
+    .then((d) => (d && Array.isArray(d.packs) ? d.packs.find((x) => x && x.pack_id === NAME_FX_PACK) || null : null))
+    .catch(() => { namePack = undefined; return null; }));
+
   /** features.json's entries, by id. */
   const catalogue = new Map();
   /** null: not signed in; else the account's pilot names. */
@@ -139,6 +267,13 @@ export function mount(doc = document, env = {}) {
   let page = 1;
   let feature = "";
   let kind = "mode";
+  /** The graphic group shown, if any; with one, `starts[page - 1]` is the service page it begins at. */
+  let group = null;
+  let starts = [1];
+  /** Counts showPage's reads: an answer is shown only if no later read began meanwhile. */
+  let reads = 0;
+  /** The read of a page turn still in flight (its count in `reads`), or 0. */
+  let turning = 0;
   /** The staff tools, for an admin: { itemTools(li, item, note) }; else null. */
   let staff = null;
 
@@ -154,7 +289,66 @@ export function mount(doc = document, env = {}) {
   }
   const signedOutNow = (r) => r && r.error && r.error.code === "not_signed_in";
 
+  /** A name effect's card: its 3 seconds of the pack's clip, playing while on screen (still, at the
+      effect, for reduced motion), the pack's version and credits, and Add to my zone. */
+  function fxCard(item) {
+    const fx = item.effect;
+    const li = el("li", "fd-card fd-fxcard");
+    li.dataset.effect = fx.id;
+    const top = el("div", "fd-top");
+    const box = el("div", "fd-fx");
+    const v = el("video");
+    v.muted = true;
+    v.setAttribute("muted", "");
+    v.setAttribute("playsinline", "");
+    v.setAttribute("preload", "none");
+    v.setAttribute("poster", NAME_FX_POSTER);
+    v.setAttribute("aria-label", `Name effect: ${fx.name}, on a pilot's name in game`);
+    let loaded = false;
+    /** The clip isn't the one the spans were cut for: the card keeps the poster, still. */
+    let still = false;
+    const load = () => { if (!loaded) { loaded = true; v.setAttribute("src", NAME_FX_CLIP); v.load?.(); } };
+    const inSpan = () => v.currentTime >= fx.start && v.currentTime < fx.end - NAME_FX_MARGIN;
+    const play = () => { if (!reduce && !still) { if (!inSpan()) v.currentTime = fx.start; v.play?.()?.catch?.(() => {}); } };
+    v.addEventListener("loadedmetadata", () => {
+      if (!clipFits(v.duration)) {
+        still = true;
+        v.pause?.();
+        v.removeAttribute?.("src");
+        v.load?.();
+        li.dataset.still = "";
+        return;
+      }
+      v.currentTime = reduce ? fx.start + NAME_FX_SECONDS / 2 : fx.start;
+    });
+    v.addEventListener("timeupdate", () => { if (!reduce && !still && !inSpan()) v.currentTime = fx.start; });
+    v.addEventListener("ended", play);
+    box.append(v);
+    watching.push(watch(box, (on) => {
+      if (on) { if (!still) load(); play(); } else v.pause?.();
+    }) || (() => {}));
+    watching.push(() => v.pause?.());
+    const words = el("div");
+    words.append(el("h3", "fd-name", fx.name), el("p", "fd-meta", packWords(item.pack)));
+    if (fx.art) {
+      const art = el("p", "fd-meta", `${fx.art.what}: ${fx.art.credit}, under `);
+      const lic = el("a", "link", fx.art.licence.name);
+      lic.href = fx.art.licence.href;
+      lic.setAttribute("rel", "license");
+      art.append(lic, " (not the pack's licence).");
+      words.append(art);
+    }
+    top.append(box, words);
+    const acts = el("div", "fd-acts");
+    const add = el("a", "btn btn-primary btn-sm", "Add to my zone");
+    add.href = packHref(NAME_FX_PACK);
+    acts.append(add);
+    li.append(top, acts);
+    return li;
+  }
+
   function card(item) {
+    if (item.kind === NAME_FX_VIEW) return fxCard(item);
     if (item.kind && item.kind !== "mode" && kindOf(item.kind)) return fileCard(item);
     const li = el("li", "fd-card");
     li.dataset.fid = item.fid;
@@ -209,7 +403,7 @@ export function mount(doc = document, env = {}) {
       }
       acts.append(see);
     } else if (!item.mine) {
-      const keep = button("Keep a copy", "btn btn-primary btn-sm");
+      const keep = button(keepWords("mode"), "btn btn-primary btn-sm");
       keep.addEventListener("click", async () => {
         if (!signedIn) { askSignIn(note, "Keeping a copy"); return; }
         keep.disabled = true;
@@ -238,7 +432,7 @@ export function mount(doc = document, env = {}) {
     return li;
   }
 
-  /** A shared file's card: its preview, Keep a copy (or a way to it once kept), Download, Report. */
+  /** A shared file's card: its preview, its keep button (or a way to it once kept), Download, Report. */
   function fileCard(item) {
     const li = el("li", "fd-card fd-filecard");
     li.dataset.fid = item.fid;
@@ -268,7 +462,7 @@ export function mount(doc = document, env = {}) {
       a.href = "/armory/";
       acts.append(a);
     } else if (!item.mine) {
-      const keep = button("Keep a copy", "btn btn-primary btn-sm");
+      const keep = button(keepWords(item.kind), "btn btn-primary btn-sm");
       keep.addEventListener("click", async () => {
         if (!signedIn) { askSignIn(note, "Keeping a copy"); return; }
         keep.disabled = true;
@@ -367,22 +561,63 @@ export function mount(doc = document, env = {}) {
     return form;
   }
 
-  async function showPage() {
+  /** Shows page `to` of the current view. `page` becomes `to` only once it is shown: a failed read
+      leaves the page shown, and its Newer and Older, as they were, so Older or Newer tries again. */
+  /** The view shown: what the filters say, as showPage reads it. */
+  const shownView = () => ({ kind, group, feature, kindValue, starts });
+  /** The filter's value for the kind shown, put back if another kind's first read fails. */
+  let kindValue = "mode";
+
+  /** Shows page `to` of `view` (the view shown, unless a filter changed it). Nothing changes until
+      that page is read: `page`, and a new view's kind, group, feature, heading and filters, only
+      once it is shown (website#450). A failed read leaves the page shown, its Newer and Older,
+      and the filters as they were, and says what went wrong, so trying again works. */
+  async function showPage(to = page, view = shownView()) {
     say(msg, "");
-    const r = await client.list({ kind, feature, page });
-    if (!r.ok || !r.data || !Array.isArray(r.data.items)) {
+    let items, next;
+    const seq = ++reads;
+    const failed = (r) => {
+      turning = 0;
+      if (kindPick) kindPick.value = kindValue;
+      pick.value = feature;
       say(state, armoryMessage(r));
       return false;
+    };
+    const st = view.starts;
+    if (view.group) {
+      const r = await groupPage((p) => client.list({ kind: "graphic", page: p }), view.group, st[to - 1] || 1, PER_PAGE);
+      if (seq !== reads) return true; // a later read (another view, page or click) began meanwhile
+      if (!r.ok) return failed(r);
+      items = r.items;
+      next = r.next;
+      st[to] = next;
+    } else if (view.kind === NAME_FX_VIEW) {
+      const pack = await readNamePack();
+      if (seq !== reads) return true;
+      items = NAME_EFFECTS.map((effect) => ({ kind: NAME_FX_VIEW, effect, pack }));
+      next = null;
+    } else {
+      const r = await client.list({ kind: view.kind, feature: view.feature, page: to });
+      if (seq !== reads) return true;
+      if (!r.ok || !r.data || !Array.isArray(r.data.items)) return failed(r);
+      items = r.data.items.filter((x) => x && typeof x.fid === "string");
+      next = r.data.next;
     }
+    ({ kind, group, feature, kindValue, starts } = view);
+    const k = kindOf(kind);
+    if (featureField) featureField.hidden = !!k || kind === NAME_FX_VIEW;
+    if (listHead) listHead.textContent = kind === NAME_FX_VIEW ? "Name effects" : group ? group.many : k ? (kind === "graphic" ? "All graphics" : k.many) : "Game modes";
+    page = to;
+    turning = 0;
     say(state, "");
-    const items = r.data.items.filter((x) => x && typeof x.fid === "string");
+    stopWatching();
     list.replaceChildren(...items.map(card));
     empty.hidden = items.length > 0;
-    const k = kindOf(kind);
-    empty.textContent = k ? `No ${k.many.toLowerCase()} shared yet.` : feature ? "Nothing shared for this game yet." : "Nothing shared here yet.";
+    empty.textContent = group ? (next ? `No ${group.many.toLowerCase()} on this page: Older reads on.` : `No ${group.many.toLowerCase()} shared yet.`)
+      : k ? `No ${k.many.toLowerCase()} shared yet.` : feature ? "Nothing shared for this game yet." : "Nothing shared here yet.";
     newer.hidden = page <= 1;
-    older.hidden = !r.data.next;
-    pageWords.textContent = page > 1 || r.data.next ? `Page ${page}` : "";
+    older.hidden = !next;
+    pageWords.textContent = page > 1 || next ? `Page ${page}` : "";
     return true;
   }
 
@@ -397,17 +632,18 @@ export function mount(doc = document, env = {}) {
     one.hidden = false;
   }
 
-  pick.addEventListener("change", () => { feature = FEATURE_ID.test(pick.value) ? pick.value : ""; page = 1; showPage(); });
-  if (kindPick) kindPick.addEventListener("change", () => {
-    kind = kindOf(kindPick.value) ? kindPick.value : "mode";
-    const k = kindOf(kind);
-    if (featureField) featureField.hidden = !!k;
-    if (listHead) listHead.textContent = k ? k.many : "Game modes";
-    page = 1;
-    showPage();
+  pick.addEventListener("change", () => {
+    showPage(1, { ...shownView(), feature: FEATURE_ID.test(pick.value) ? pick.value : "", starts: [1] });
   });
-  newer.addEventListener("click", () => { if (page > 1) { page--; showPage(); } });
-  older.addEventListener("click", () => { page++; showPage(); });
+  if (kindPick) kindPick.addEventListener("change", () => {
+    const v = viewOf(kindPick.value);
+    showPage(1, { ...shownView(), kind: v.kind, group: v.group, kindValue: kindPick.value, starts: [1] });
+  });
+  /** A page turn: ignored while the last one is still being read. */
+  const turn = (to) => { if (turning && turning === reads) return; showPage(to); turning = reads; };
+  newer.addEventListener("click", () => { if (page > 1) turn(page - 1); });
+  // In a group, Older needs to know where the next page starts (the shown page's read records it).
+  older.addEventListener("click", () => { if (group && starts[page] == null) return; turn(page + 1); });
 
   async function load() {
     say(state, "Reading the Foundry…", "info");

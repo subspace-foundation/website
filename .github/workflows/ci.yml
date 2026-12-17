@@ -17,8 +17,20 @@ jobs:
   ci:
     name: ci
     runs-on: ubuntu-latest
+    env:
+      # The game mode wizard's coverage tests (website#377) read oss-server's setting descriptions
+      # (its cfghelp list, GPL-2.0-or-later) from this checkout; the site keeps no copy. Under CI
+      # they never skip: a missing list fails them.
+      OSS_SERVER_DIR: ${{ github.workspace }}/_deps/oss-server
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: subspace-foundation/oss-server
+          ref: main
+          path: _deps/oss-server
+          sparse-checkout: crates/oss-server/src/modules/cfghelp/settings.tsv
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -43,6 +55,8 @@ jobs:
         run: node --test 'tests/home/*.test.mjs'
       - name: Game mode art tests (node)
         run: node --test 'tests/gamemode/*.test.mjs'
+      - name: Roadmap tests (node)
+        run: node --test 'tests/roadmap/*.test.mjs'
       - name: Unit tests (Python; includes creator zips read back by zipfile)
         run: python -m unittest discover -s tests -v
       # The creator's zips put to oss-pack's own validator, built from oss-client at the

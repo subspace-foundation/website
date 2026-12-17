@@ -3,7 +3,9 @@
    lists for owners, changes the settings its publisher lets owners set (the bundle's [owner], within
    its limits), picks its layout when its pack offers some, and removes it. A co-moderator (0.10.0)
    changes those settings only. A feature whose pack offers the owner two or more HUD layouts gets
-   them as cards (layout-picker.js) instead of a box among its settings.
+   them as cards (layout-picker.js) instead of a box among its settings. A feature whose pack has a
+   look (pack-format "Look") gets a Look button beside Settings, which opens the Look editor
+   (look-editor.js): the look settings its `[owner]` names as `look.<key>`, the rest locked.
 
    zone-owner.js shows it among the arena's editors. The ops are relayed by the site
    (site-service docs/api.md, "Owner features"): arena_content lists the arena's features,
@@ -26,6 +28,7 @@ import {
 import { showModeWizard } from "./mode-wizard.js";
 import { armory, foundry } from "./armory-api.js";
 import { isLayoutField, layoutOptions, showLayoutPicker } from "./layout-picker.js";
+import { lookOf, lookRows, showLookEditor } from "./look-editor.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -404,6 +407,39 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     return { of: layouts ? { ...of, fields: of.fields.filter((x) => !isLayoutField(x)) } : of, layouts };
   }
 
+  /** The look of installed feature `f` when the operator still lists it for owners: the zone's
+      (the installed pack's), else the catalogue's for its version. Null without one. */
+  function lookFor(f) {
+    return listed.has(f.id) ? lookOf(byId.get(f.id), f.version, f.look) : null;
+  }
+
+  /** The Look editor for `f` in the editor box: the look settings `[owner]` names, the zone's
+      OwnerLookText (zone_info, when the zone says it) locking text, written by
+      set_arena_feature_settings with `look.<key>` values. */
+  function openLook(f, look) {
+    const label = f.name || f.id;
+    const rows = lookRows(look, { owner: ownerOf(byId.get(f.id), f.version), ownerLookText: policy && policy.owner_look_text ? policy.owner_look_text : "on" });
+    showLookEditor(editor, {
+      el, say, label, look, rows, own: f.settings || {}, unset: "the zone's look",
+      button: (text, cls) => button(text, cls),
+      save: async (settings) => {
+        const r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings });
+        if (!r || left()) return null;
+        if (!r.ok) await reread(r);
+        return r;
+      },
+      refused: (r) => refused(r, look.settings.map((s) => ({ key: `look.${s.key}`, label: s.name || s.key }))),
+      settingsAfter: (ok, guess) => (ok.feature && ok.feature.id === f.id && ok.feature.settings ? ok.feature.settings : guess),
+      onSaved: (settings, ok) => {
+        const feature = ok.feature && ok.feature.id === f.id ? ok.feature : { ...f, settings };
+        features = features.map((x) => (x.id === f.id ? feature : x));
+        Object.assign(f, feature);
+        after();
+      },
+      onClose: () => editor.replaceChildren(),
+    });
+  }
+
   function showList() {
     count.textContent = comod ? "" : `${features.length} of the ${max} bundles the zone allows in one arena.`;
     count.hidden = comod;
@@ -426,6 +462,13 @@ export async function showOwnerFeatures(name, box, content, ctx) {
           : "The zone's operator no longer lists it for owners: it keeps running, and you can still remove it."));
       } else if (!fields) {
         li.append(el("p", "hint", "The catalogue does not say which of this version's settings owners may change."));
+      }
+      const look = lookFor(f);
+      if (look) {
+        const b = button("Look");
+        b.setAttribute("aria-label", `Look of ${f.name || f.id}`);
+        b.addEventListener("click", () => openLook(f, look));
+        acts.append(b);
       }
       if (!comod) acts.append(removeButton(f));
       li.append(acts);

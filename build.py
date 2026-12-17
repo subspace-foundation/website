@@ -2990,13 +2990,28 @@ def mode_reel(shots: Path | None = None) -> str:
             + "\n".join(f"      {t}" for t in tiles) + "\n    </div>")
 
 
+# The roadmap (/roadmap/, website#341): the milestone path and the features board pilots suggest to
+# and vote on, ported from the Dare zone's features page. It reads the board from the site service in
+# the browser (site-service docs/api.md, "Features board"). Not /features/: that is the bundle catalogue.
+ROADMAP_PAGE = "/roadmap/"
+ROADMAP_NOJS = ('<p class="acct-nojs notice">This page needs JavaScript: it reads the roadmap and its '
+                'suggestions from the site in your browser. Turn JavaScript on for this site and reload the page.</p>')
+
 NAV = ((WHATS_NEW_PAGE, "What's new"), ("/packs/", "Packs"), (BUNDLES_PAGE, "Bundles"), ("/create/", "Create"), ("/foundry/", "Foundry"),
-       ("/docs/", "Docs"), ("/download/", "Download"))
+       (ROADMAP_PAGE, "Roadmap"), ("/docs/", "Docs"), ("/download/", "Download"))
 # The Foundry (/foundry/): game modes accounts share from their Armory, for anyone to browse. Its
 # gallery is read from the site service in the browser (site-service docs/api.md, "Foundry").
 FOUNDRY_PAGE = "/foundry/"
 FOUNDRY_NOJS = ('<p class="acct-nojs notice">This page needs JavaScript: it reads the shared game modes '
                 'from the site in your browser. Turn JavaScript on for this site and reload the page.</p>')
+
+# The guides written for this site, under /docs/: (folder in dist/docs/, template in templates/docs/,
+# title). The arena owner guides (website#343) are ported from the Dare zone's, for any zone linked
+# to this site.
+DOC_PAGES = (
+    ("arena-owners", "arena-owners.html", "Arena ownership"),
+    ("arena-owner-reference", "arena-owner-reference.html", "Owning an arena"),
+)
 
 # The account pages: (folder in dist/, template in templates/account/, title). They call the site
 # service's JSON API under /api/ on the same origin (subspace-foundation/site-service, docs/api.md),
@@ -3234,6 +3249,10 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
                start_arena_signin=esc("/sign-in/?" + urlencode({"next": wormhole_arenas_href()})),
                wormhole_url=esc(WORMHOLE_URL)), "utf-8")
     (out / "docs" / "index.html").write_text(render("docs.html", "Docs · Foundation", "/docs/", ""), "utf-8")
+    for folder, template, title in DOC_PAGES:
+        (out / "docs" / folder).mkdir(parents=True, exist_ok=True)
+        (out / "docs" / folder / "index.html").write_text(
+            render(f"docs/{template}", f"{title} · Docs · Foundation", "/docs/", ""), "utf-8")
     (out / "packs" / "index.html").write_text(
         render("packs.html", "Packs · Foundation", "/packs/", packs_body(packs, sources)), "utf-8")
     carriers = pack_carriers(features)
@@ -3288,6 +3307,9 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     (out / FOUNDRY_PAGE.strip("/")).mkdir(parents=True, exist_ok=True)
     (out / FOUNDRY_PAGE.strip("/") / "index.html").write_text(
         render("foundry.html", "Foundry · Foundation", FOUNDRY_PAGE, "", nojs=FOUNDRY_NOJS), "utf-8")
+    (out / ROADMAP_PAGE.strip("/")).mkdir(parents=True, exist_ok=True)
+    (out / ROADMAP_PAGE.strip("/") / "index.html").write_text(
+        render("roadmap.html", "Roadmap · Foundation", ROADMAP_PAGE, "", nojs=ROADMAP_NOJS), "utf-8")
     (out / WORMHOLE_PAGE.strip("/")).mkdir(parents=True, exist_ok=True)
     (out / WORMHOLE_PAGE.strip("/") / "index.html").write_text(
         render("wormhole.html", "Wormhole · Foundation", WORMHOLE_PAGE, "", **wormhole_page()), "utf-8")

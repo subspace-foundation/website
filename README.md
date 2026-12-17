@@ -84,6 +84,17 @@ reads it with `arena_content` and shows the editors the zone allows (zone_info's
     is said where.
   - **Review:** a plain summary, then Install.
 
+  - **Look:** a bundle whose pack has a look (pack-format "Look") gets a Look button beside its
+    settings, for an owner, a co-moderator and, in the zone's Bundles tab, its staff. It opens the
+    Look editor (`static/look-editor.js`, `static/look-editor.css`, the layout in
+    `docs/design/look-editor-1440.png` and `-390.png`): the pack's look settings by their group, as
+    cards, swatches, sliders, switches, text with its tokens and a 3×3 anchor grid, beside a drawn
+    sketch that follows them. An owner sets those `[owner]` names as `look.<key>`, within its limits;
+    the rest show "Set by the zone". Save… reviews the change: staff get the zone's own preview
+    (`configure_feature` with `preview`), and an owner the editor's checks, the rules of
+    `read_look_value` (the S1 vectors), since `set_arena_feature_settings` has no dry run yet
+    (subspace-extensions#242). Apply writes, and the zone's refusals show on their controls.
+
 A file goes to the site first (`static/uploads.js`), and the zone fetches it by its address and
 hash. Every refusal, the zone's and the site's (its limits and a full store included), has a plain
 sentence. A zone that allows no owner writes gets a short note in place of the editors. Tests:
@@ -251,6 +262,36 @@ lately, and when it last changed. A search box, a zone filter and More (the next
 read it again. A Join button appears only for an http or https `join` link, which is null until zones
 report a play address. The home page's Start an arena goes to sign in and then My zones, or straight
 to My zones for a browser that has signed in. Tests: `tests/zones/directory.test.mjs`.
+
+## The roadmap
+
+`/roadmap/` (`templates/roadmap.html`, `static/roadmap.js`, `static/roadmap.css`) is the milestone
+path and the features board, ported from the Dare zone's features page. It reads and changes the
+board through the site service's `/api/board` (site-service `docs/api.md`, "Features board"): anyone
+reads it, signed-in pilots suggest and vote, and the site's admins move, merge and remove cards and
+edit the path. Tests: `node --test 'tests/roadmap/*.test.mjs'` and `tests/test_roadmap_page.py`.
+
+## Wormhole's live chat
+
+Wormhole's page (`/zones/wormhole/`) shows the zone's live chat (`static/chat.js`,
+`static/chat.css`), ported from the Dare zone's home page panel: an arena's public chat and who is
+in it, with an arena picker, Hide, and a size dragged from its edges that the browser remembers. It
+is read-only. It reads the zone's webstatus (oss-server `docs/webstatus.md`: `/arenas`, `/players`,
+`/chat`) through the site: `deploy/Caddyfile.snippet` relays those three, GET only and without the
+visitor's cookies, from `/live/wormhole/` to the zone's `/play/api/`, so the page keeps
+`connect-src 'self'` and the zone needs no CORS. Talking from the site waits on a bridge in
+oss-server. Tests: `node --test 'tests/chat/*.test.mjs'` and `tests/test_chat_panel.py`.
+
+Where it differs from Dare's panel, on purpose:
+
+- Dropped, because the panel is read-only: Chat, Leave and the talk box, clicking a name to message
+  it privately, and the private and team line colours (webstatus keeps only public chat).
+- Dropped for now: the link from a player to their profile; the site has no profile pages yet
+  (website#340). Docked mode, which was the arena editor's.
+- Changed: the panel sits in the page's flow, so it resizes from its right edge, bottom edge and
+  their corner, not all eight; its smallest width is 420px (Dare's 580px made room for Dare's arena
+  list beside it, which here is the picker in its head); and spectators are webstatus's ship 8
+  (Dare's list had them as ship 0).
 
 ## The Download page
 

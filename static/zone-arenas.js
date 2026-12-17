@@ -58,7 +58,7 @@ export function policyLines(p) {
   if (!p || typeof p !== "object") return [];
   const n = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
   const perPlayer = n(p.per_player), perDay = n(p.per_day), after = n(p.archive_after_days);
-  if (perPlayer === 0 || perDay === 0) return ["This zone is not taking arena requests now."];
+  if (perPlayer === 0 || perDay === 0) return [notTakingWords("This zone")];
   const out = [p.mode === "auto"
     ? "A request that passes the zone's checks opens at once."
     : "The zone's staff look at each request before the arena opens."];
@@ -93,6 +93,20 @@ export function arenaLimit(policy, mine) {
 }
 
 const andList = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/** A zone that takes no arena requests at all (its policy's PerPlayer or PerDay is 0), in words. */
+export const notTakingWords = (zone) => `${zone} is not taking arena requests now.`;
+
+/** The line a zone without room for another of the player's arenas shows in place of the form, on
+    My arenas and on My zones' Arena requests tab alike. `owned`: the names of the player's records
+    that are not declined; `mine`: their list_my_arenas answer (its `per_player`, zone-link 0.21.0);
+    `raisable`: the zone offers set_arena_limit. A zone that takes no requests says so; otherwise
+    the arenas they own and the limit (fullWords). */
+export function noRoomWords(zone, owned, policy, mine, raisable = false) {
+  const limit = arenaLimit(policy, mine);
+  if (policy && (policy.per_player === 0 || policy.per_day === 0) && limit === 0) return notTakingWords(zone);
+  return fullWords(zone, owned, limit, raisable);
+}
 
 /** Why a zone has no Start an arena form for the player: the arenas they own there and the limit.
     `raisable`: the zone's staff can set a player's own limit (zone_info lists set_arena_limit). */
@@ -381,7 +395,7 @@ export function startArenaForm(ctx) {
   if (policy && limit === Infinity) {
     shown = { ...policy, per_player: undefined, per_day: undefined };
     own.push("You are the zone's staff: no limit applies to you.");
-  } else if (policy && Number.isInteger(limit) && limit !== policy.per_player) {
+  } else if (policy && Number.isInteger(limit) && limit !== arenaLimit(policy, null)) {
     shown = { ...policy, per_player: undefined };
     own.push(`You may own ${plural(limit, "arena")} here: the zone's staff set your limit.`);
   }
@@ -758,9 +772,29 @@ export async function showArenas(z, body, ctx) {
   // The form starts with the policy's limit; once list_my_arenas gives the player's own (zone-link
   // 0.21.0: a number, or null for staff, whom no limit applies to), it is drawn again with that,
   // only when that changes what it shows, and with what was typed in it kept.
-  const policyPer = policy && Number.isInteger(policy.per_player) ? policy.per_player : undefined;
+  // The policy's limit as the zone applies it (the spec's default, 1, when it gives none).
+  const policyPer = arenaLimit(policy, null);
   const sameAsPolicy = (limit) => limit === undefined || limit === policyPer;
   let startLimit;
+  // At their limit (zone-link 0.21.0), the player gets the line My arenas shows in place of the
+  // form, with the form's last answer kept under it.
+  const drawFull = (words) => {
+    const key = `full:${words}`;
+    if (startLimit === key) return;
+    const prev = startSlot.querySelector("[role=alert]") || startSlot.querySelector("[role=status]");
+    const active = body.ownerDocument && body.ownerDocument.activeElement;
+    const hadFocus = !!(active && typeof startSlot.contains === "function" && startSlot.contains(active));
+    startLimit = key;
+    const parts = [el("p", "hint ar-full", words)];
+    let kept = null;
+    if (prev && prev.dataset.kind === "ok" && prev.textContent) {
+      kept = status("status");
+      say(kept, prev.textContent, "ok");
+      parts.push(kept);
+    }
+    startSlot.replaceChildren(...parts);
+    if (kept && hadFocus) kept.focus?.(); // the button that sent the request is gone: focus its answer
+  };
   const drawStart = (limit) => {
     const typed = [...startSlot.querySelectorAll("input"), ...startSlot.querySelectorAll("select")].map((e) => e.value);
     startLimit = limit;
@@ -1013,7 +1047,13 @@ export async function showArenas(z, body, ctx) {
       list.forEach(notePitch);
       if (Object.prototype.hasOwnProperty.call(mineOk, "per_player")) {
         const limit = arenaLimit(policy, mineOk);
-        if (limit !== startLimit && !(sameAsPolicy(limit) && sameAsPolicy(startLimit))) drawStart(limit);
+        // every record that isn't declined counts towards the limit (spec zone-link "Policy")
+        const owned = (Array.isArray(list) ? list : []).filter((r) => r && typeof r.name === "string" && r.state !== "declined").map((r) => r.name);
+        const infoOk = info && info.ok && info.data && info.data.ok ? info.data.ok : {};
+        if (Number.isFinite(limit) && owned.length >= limit) {
+          const zoneName = typeof infoOk.name === "string" && infoOk.name.trim() ? infoOk.name.trim().slice(0, 64) : "this zone";
+          drawFull(noRoomWords(zoneName, owned, policy, mineOk, zoneOffers(infoOk, "set_arena_limit")));
+        } else if (limit !== startLimit && !(sameAsPolicy(limit) && sameAsPolicy(startLimit))) drawStart(limit);
       }
       mineBody.replaceChildren(list.length
         ? recordRows(list, (rec) => (rec.state === "archived" ? ["revive"] : rec.state === "active" && typeof rec.name === "string" ? [openLink(rec.name)] : []), mineMsg)

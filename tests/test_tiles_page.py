@@ -37,8 +37,12 @@ class TilesPage(unittest.TestCase):
         self.assertIn('<script type="module" src="/static/tiles/page.js"></script>', page)
         self.assertIn('href="/static/tiles/tiles.css"', page)
         self.assertIn('<a class="link" href="/create/">Create</a>', page)
-        for f in ("page.js", "tileset-file.js", "tilegen.js", "tiles.css", "themes/foundry.bmp", "themes/foundry.json"):
+        for f in ("page.js", "tileset-file.js", "tilegen.js", "tiles.css", "themes/foundry.bmp", "themes/foundry.json",
+                  "studio.js", "studio-data.js", "studio.css", "tile-layout.json"):
             self.assertTrue((self.out / "static" / "tiles" / f).is_file(), f)
+        self.assertIn('href="/static/tiles/studio.css"', page)
+        self.assertIn('<div class="tileapp studio" data-studio></div>', page)
+        self.assertIn('<h2 class="h2" id="studio-h">Tile Studio</h2>', page)
 
     def test_hub_tile_is_ready_and_links_here(self):
         home = (self.out / "index.html").read_text("utf-8")
@@ -82,6 +86,31 @@ class TilesPage(unittest.TestCase):
         ai = html.split('id="p-ai"', 1)[1].split("</div>\n      </div>", 1)[0]
         self.assertIn("Paid, not switched on.", ai)
         self.assertEqual(len(re.findall(r"<(?:button|textarea)\b", ai)), len(re.findall(r"\bdisabled\b", ai)))
+
+    def test_studio_classes_it_needs_are_in_its_markup(self):
+        # Tile Studio (static/tiles/studio.js) finds its parts by class inside its own markup
+        js = (ROOT / "static" / "tiles" / "studio.js").read_text("utf-8")
+        markup = js.split("const TEMPLATE = `", 1)[1].split("`;", 1)[0]
+        used = set(re.findall(r'q\("(st-[a-z0-9]+)"\)', js))
+        self.assertTrue(used)
+        have = set(c for attr in re.findall(r'class="([^"]+)"', markup) for c in attr.split())
+        self.assertEqual(sorted(used - have), [])
+        self.assertIn('id="tostudio"', (ROOT / "templates" / "tiles.html").read_text("utf-8"))
+
+    def test_studio_requests_stay_on_the_site(self):
+        # Tile Studio reads the standard layout, the built-in sheets and the Classic community sheets
+        # from this site, and the account's Armory through armory-api.js; nothing goes elsewhere.
+        for f in ("studio.js", "studio-data.js"):
+            js = (ROOT / "static" / "tiles" / f).read_text("utf-8")
+            self.assertNotRegex(js, r"XMLHttpRequest|WebSocket|sendBeacon|https?://", f)
+        js = (ROOT / "static" / "tiles" / "studio.js").read_text("utf-8")
+        self.assertEqual(re.findall(r"\bfetch\(([^,)]*)", js), ["url", "url", "LAYOUT_URL"])
+        self.assertEqual(sorted(set(re.findall(r"fetchBytes\(([^)]*)\)", js))), ["STANDARD_TILESET", "s.bmp", "themeBmp(id", "url"])
+        self.assertIn('const STANDARD_TILESET = "/create/map/tiles.bm2"', js)
+        self.assertIn('const LAYOUT_URL = "/static/tiles/tile-layout.json"', js)
+        self.assertIn("const client = armory();", js)
+        data = (ROOT / "static" / "tiles" / "studio-data.js").read_text("utf-8")
+        self.assertIn("export const themeBmp = (id) => `/static/tiles/themes/${id}.bmp`;", data)
 
     def test_pack_and_foundry_are_off_with_reasons(self):
         html = (ROOT / "templates" / "tiles.html").read_text("utf-8")

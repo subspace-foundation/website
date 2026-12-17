@@ -67,7 +67,7 @@ function arenaMap(spawns = false) {
 }
 
 /** The site and one linked zone, answering as site-service and zone-link do. `opts`: { map, pending,
-    slowArenas, directory } (directory: the public arena directory's pages, each a list of entries). `calls` logs [what, detail] in the order asked. */
+    slowArenas, directory, refuseRename } (refuseRename: an item id whose renames are refused) (directory: the public arena directory's pages, each a list of entries). `calls` logs [what, detail] in the order asked. */
 function site(opts = {}) {
   const calls = [], dirCalls = [];
   let release = () => {}, releaseMap = () => {};
@@ -75,7 +75,9 @@ function site(opts = {}) {
   const mapHeld = opts.slowMap ? new Promise((r) => { releaseMap = r; }) : Promise.resolve();
   let releasePut = () => {};
   const putHeld = opts.slowPut ? new Promise((r) => { releasePut = r; }) : Promise.resolve();
-  let lib = [...(opts.items || [])];
+  let lib = (opts.items || []).map((m) => ({ ...m })); // copies: a rename here never changes the test's own items
+  const held = { me: null, rename: null, list: null }, letGo = {};
+  const hold = (what) => { held[what] = new Promise((r) => { letGo[what] = () => { held[what] = null; r(); }; }); };
   let keepCalls = 0, kept = 0, releaseKeep = () => {};
   const keepHeld = opts.slowKeep ? new Promise((r) => { releaseKeep = r; }) : Promise.resolve();
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -99,18 +101,28 @@ function site(opts = {}) {
       return json({ name: "u.lvl", kind: "map", url: `https://site.test/u/${uploads.length}`, size: bytes.length, sha256 });
     }
     if (u.startsWith("/api/arenas?")) {
-      dirCalls.push(Object.fromEntries(new URLSearchParams(u.split("?")[1])));
+      const qs = new URLSearchParams(u.split("?")[1]);
+      dirCalls.push(Object.fromEntries(qs));
       const pages = opts.directory || [[]];
-      const i = Number(new URLSearchParams(u.split("?")[1]).get("after") || 0);
+      // name= (site-service#97): that arena of exactly the name, any case, from every page; a site
+      // from before it refuses the field it doesn't know
+      if (qs.has("name")) {
+        if (opts.oldSite) return json({ error: { code: "bad_request", message: "" } }, 400);
+        const want = qs.get("name").toLowerCase();
+        return json({ arenas: pages.flat().filter((d) => (!qs.get("zone") || d.zone.id === qs.get("zone")) && d.arena.toLowerCase() === want), next: null });
+      }
+      const i = Number(qs.get("after") || 0);
       return json({ arenas: pages[i] || [], next: i + 1 < pages.length ? String(i + 1) : null });
     }
-    if (u === "/api/me") return json({ names: [{ name: "Pilot" }] });
+    if (u === "/api/me") { await held.me; return json({ names: [{ name: "Pilot" }] }); }
     if (u === "/api/me/zones") return json({ zones: [{ zone_id: ZONE, online: true, bindings: [{}] }] });
-    if (u === "/api/me/armory" && method === "GET") return json({ items: lib });
+    if (u === "/api/me/armory" && method === "GET") { const body = json({ items: lib }); await held.list; return body; }
     if (u.startsWith("/api/me/armory/") && method === "PATCH") {
       const id = decodeURIComponent(u.split("/").pop());
       const { name } = typeof init.body === "string" ? JSON.parse(init.body) : init.body;
       calls.push(["rename", id, name]);
+      await held.rename;
+      if (opts.refuseRename === id) return json({ error: { code: "conflict", message: "" } }, 409);
       for (const m of lib) if (m.id === id) m.name = name;
       return json({ id, kind: "map", name });
     }
@@ -148,7 +160,8 @@ function site(opts = {}) {
     }
     return new Response("", { status: 404 });
   };
-  return { fetch, calls, dirCalls, release, releaseMap: () => releaseMap(), releasePut: () => releasePut(), releaseKeep: () => releaseKeep(), ops: () => calls.map(([w]) => w) };
+  // drop: an item removed as if in another tab, with no call logged
+  return { fetch, calls, dirCalls, release, releaseMap: () => releaseMap(), releasePut: () => releasePut(), releaseKeep: () => releaseKeep(), hold, letGo: (what) => letGo[what](), drop: (id) => { lib = lib.filter((m) => m.id !== id); }, names: () => lib.map((m) => m.name), ops: () => calls.map(([w]) => w) };
 }
 
 /** Records every confirm the page asks, and answers yes. */
@@ -822,22 +835,30 @@ function choices(answer) {
   return asked;
 }
 
-test("with an arena picked, Play links to its join link from the public directory", async () => {
+test("with an arena picked, Play links to its join link from the public directory, asked by exact name", async () => {
   confirms();
   const { s, ed } = await playOn([[entry("duel-pit-2", "https://play.example.org/x"), entry("Duel-Pit")]]);
   const play = ed.$("playarena");
   assert.equal(play.hidden, false);
   assert.equal(play.href, JOIN, "the entry named duel-pit (in any case), not another holding the name");
   assert.equal(play.textContent, "Play duel-pit");
-  assert.deepEqual(s.dirCalls[0], { zone: ZONE, q: "duel-pit", limit: "24" }, "that zone's directory, searched by the arena's name");
+  assert.deepEqual(s.dirCalls, [{ zone: ZONE, name: "duel-pit", limit: "24" }], "one read: that zone's arena of exactly this name");
 });
 
-test("Play reads on through the directory's pages for its arena", async () => {
+test("website#414: an arena past the fifth page of a busy zone's search still gets its Play link", async () => {
   confirms();
-  const { s, ed } = await playOn([[entry("duel-pit-old")], [entry("duel-pit")]]);
+  const busy = Array.from({ length: 6 }, (_, i) => [entry(`duel-pit-${i}`, "https://play.example.org/x")]);
+  const { s, ed } = await playOn([...busy, [entry("duel-pit")]]);
+  assert.equal(ed.$("playarena").hidden, false);
   assert.equal(ed.$("playarena").href, JOIN);
-  assert.equal(s.dirCalls.length, 2);
-  assert.equal(s.dirCalls[1].after, "1");
+  assert.equal(s.dirCalls.length, 1);
+});
+
+test("a site from before name= (400): Play reads on through the directory's search pages instead", async () => {
+  confirms();
+  const { s, ed } = await playOn([[entry("duel-pit-old")], [entry("duel-pit")]], { oldSite: true });
+  assert.equal(ed.$("playarena").href, JOIN);
+  assert.deepEqual(s.dirCalls.map((c) => [c.name, c.q, c.after]), [["duel-pit", undefined, undefined], [undefined, "duel-pit", undefined], [undefined, "duel-pit", "1"]]);
 });
 
 for (const [what, directory] of [
@@ -861,7 +882,35 @@ test("a directory that can't be read shows no Play link", async () => {
   const ed = await openEditor(fetch, `?zone=${ZONE}&arena=duel-pit`);
   await ed.settle();
   assert.equal(ed.$("playarena").hidden, true);
+  assert.equal(s.dirCalls.length, 0, "a failed read is not a refusal of name=: no search pages after it");
 });
+
+for (const oldSite of [false, true]) {
+  test(`picking another arena while ${oldSite ? "the older site's search pages are" : "the name= read is"} still on the way: the late answer doesn't set the link`, async () => {
+    confirms();
+    const s = site({ oldSite, directory: [[entry("duel-pit"), entry("ctf", "https://play.example.org/local?arena=ctf")]] });
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const fetch = async (u, init) => {
+      const r = s.fetch(u, init);
+      // hold duel-pit's reads (the name= one, or the search pages after an older site's 400)
+      if (/[?&](name|q)=duel-pit/.test(String(u)) && !(oldSite && /name=/.test(String(u)))) await gate;
+      return r;
+    };
+    const ed = await openEditor(fetch, `?zone=${ZONE}&arena=duel-pit`);
+    await ed.settle();
+    assert.equal(ed.$("playarena").hidden, true, "duel-pit's read is held");
+    ed.$("arenapick")._value = `${ZONE}\nctf`;
+    await ed.$("arenapick").fire("change");
+    await ed.settle();
+    assert.equal(ed.$("playarena").href, "https://play.example.org/local?arena=ctf");
+    release();
+    await ed.settle();
+    assert.equal(ed.$("playarena").hidden, false, "still shown");
+    assert.equal(ed.$("playarena").href, "https://play.example.org/local?arena=ctf", "still ctf's");
+    assert.equal(ed.$("playarena").textContent, "Play ctf");
+  });
+}
 
 test("with no arena picked there is no Play link; picking one finds its own", async () => {
   confirms();
@@ -986,4 +1035,165 @@ test("Play while Put on is sending asks nothing", async () => {
   s.releasePut();
   await putting; await ed.settle();
   assert.deepEqual(nav, []);
+});
+
+// ---- website#399: renames in a keep's narrow windows ---------------------------------------------
+
+test("a rename made while the first keep checks who is signed in carries over to its copy", async () => {
+  const s = site({ items: OTHER });
+  confirms();
+  Dlg.prompt = async () => "Twin forts";
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}`);
+  await ed.settle();
+  await openOther(ed);
+  await drawTile2(ed);
+  s.hold("me");
+  const saving = ed.$("libsave").click();
+  await ed.settle(4);
+  const rename = ed.$("libmaps").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Rename other");
+  await rename.click();
+  await ed.settle();
+  s.letGo("me");
+  await saving; await ed.settle();
+  assert.deepEqual(s.calls.filter(([w]) => w === "rename").map(([, id, n]) => [id, n]), [["other", "Twin forts"], ["m1", "Twin forts"]]);
+  assert.deepEqual(s.names(), ["Twin forts"], "the kept copy has the new name");
+  assert.equal(ed.$("mapname").value, "Twin forts.lvl");
+  assert.equal(ed.$("libsave").disabled, true, "kept under the name shown");
+});
+
+/** Saves duel-pit (m1), changes it, and renames m1 to "Twin forts" in the list while a second Save
+    replaces it (m2), the rename's reply coming only after that Save is done. */
+async function lateRename(s) {
+  confirms();
+  Dlg.prompt = async () => "Twin forts";
+  const ed = await draftOn(s);
+  await ed.$("libsave").click(); // m1
+  await ed.settle();
+  await drawTile2(ed);
+  s.hold("rename");
+  const rename = ed.$("libmaps").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Rename duel-pit");
+  const renaming = rename.click();
+  await ed.settle(4);
+  await ed.$("libsave").click(); // m2 replaces m1
+  await ed.settle();
+  s.letGo("rename");
+  await renaming; await ed.settle();
+  return ed;
+}
+
+test("a rename whose reply comes after a keep replaced the item goes to the copy that replaced it", async () => {
+  const s = site();
+  const ed = await lateRename(s);
+  assert.deepEqual(s.calls.filter(([w]) => w === "rename").map(([, id, n]) => [id, n]), [["m1", "Twin forts"], ["m2", "Twin forts"]]);
+  assert.deepEqual(s.names(), ["Twin forts"], "the kept copy has the new name");
+  assert.equal(ed.$("msg").textContent, "Renamed it Twin forts.");
+  assert.equal(ed.$("mapname").value, "Twin forts.lvl");
+  assert.equal(ed.$("libsave").disabled, true, "kept under the name shown");
+});
+
+test("a late rename the newer copy refuses says the rename didn't take", async () => {
+  const s = site({ refuseRename: "m2" });
+  const ed = await lateRename(s);
+  assert.deepEqual(s.names(), ["duel-pit"]);
+  assert.equal(ed.$("msg").textContent, "duel-pit wasn't renamed: a newer copy was kept meanwhile under the old name. Renaming that copy failed: That did not work. Try again in a minute.");
+  assert.equal(ed.$("msg").className, "mapmsg bad");
+  assert.equal(ed.$("mapname").value, "duel-pit.lvl", "the Name stays the copy's");
+});
+
+test("renaming the copy of a map no longer open doesn't rename a newer version's own copy: no two share a name", async () => {
+  const s = site({ slowPut: true, items: OTHER });
+  confirms();
+  Dlg.prompt = async () => "Twin forts";
+  const ed = await draftOn(s);
+  await ed.$("libsave").click(); // m1: this version
+  await ed.settle();
+  await drawTile2(ed); // a newer version, which Put on sends and keeps
+  const putting = ed.$("publish").click();
+  await ed.settle(4);
+  await openOther(ed);
+  const rename = ed.$("libmaps").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Rename duel-pit");
+  await rename.click();
+  await ed.settle();
+  s.releasePut();
+  await putting; await ed.settle();
+  assert.deepEqual(s.calls.filter(([w]) => w === "keep").map(([, n]) => n), ["duel-pit", "duel-pit"], "the newer copy under the name it was sent with");
+  assert.deepEqual(s.names().sort(), ["Twin forts", "duel-pit", "other"]);
+  assert.match(ed.$("msg").textContent, /A copy is in Your maps\.$/);
+});
+
+test("Save that finds its version kept under a carried-over rename names the new name", async () => {
+  const s = site({ slowKeep: true, holdFrom: 2 });
+  confirms();
+  Dlg.prompt = async () => "Twin forts";
+  const ed = await draftOn(s);
+  await ed.$("libsave").click(); // m1
+  await ed.settle();
+  await drawTile2(ed);
+  const downloading = ed.$("download").click(); // keeps this version: m2, held uploading
+  await ed.settle(4);
+  const saving = ed.$("libsave").click(); // the same version, queued behind it
+  await ed.settle(4);
+  const rename = ed.$("libmaps").querySelectorAll("button").find((b) => b.textContent === "Rename");
+  await rename.click();
+  await ed.settle();
+  s.releaseKeep();
+  await downloading; await saving; await ed.settle();
+  assert.equal(s.ops().filter((w) => w === "keep").length, 2, "Save made no copy of its own");
+  assert.equal(ed.$("msg").textContent, "Saved Twin forts in Your maps. duel-pit keeps its map until you Put it on.");
+});
+
+// ---- website#420: a kept copy removed elsewhere is forgotten by the next read of Your maps ----------
+
+test("a kept copy removed in another tab is forgotten: Save is on again, and the next keep makes a copy", async () => {
+  const s = site({ items: OTHER });
+  confirms();
+  Dlg.prompt = async () => "Twin forts";
+  const ed = await openEditor(s.fetch, "");
+  await ed.settle();
+  await drawTile(ed);
+  await ed.$("libsave").click(); // m1: this version
+  await ed.settle();
+  assert.equal(ed.$("libsave").disabled, true, "kept");
+  s.drop("m1"); // gone from Your maps as if removed in another tab, with no call logged
+  const rename = ed.$("libmaps").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Rename other");
+  await rename.click(); // a read of the list, which no longer lists the copy
+  await ed.settle();
+  assert.equal(ed.$("libsave").disabled, false, "the map isn't kept any more: Save is on again");
+  await ed.$("libsave").click(); // a copy of its own, not an update of the gone one
+  await ed.settle();
+  assert.equal(s.ops().filter((w) => w === "keep").length, 2, "kept again");
+  assert.deepEqual(s.calls.filter(([w]) => w === "remove"), [], "nothing replaced: nothing removed");
+  assert.equal(ed.$("msg").textContent, "Saved map in Your maps.");
+  assert.equal(ed.$("libsave").disabled, true, "kept under the name shown");
+});
+
+test("a stale list read landing after a keep doesn't forget the copy the keep made: the next Save updates it", async () => {
+  const s = site({ items: OTHER });
+  confirms();
+  Dlg.prompt = async () => "Twin forts";
+  const ed = await openEditor(s.fetch, "");
+  await ed.settle();
+  await drawTile(ed);
+  await ed.$("libsave").click(); // m1: this version
+  await ed.settle();
+  assert.equal(ed.$("libsave").disabled, true, "kept");
+  await drawTile2(ed); // a newer version: the next keep replaces m1 with m2
+  s.hold("list");
+  const rename = ed.$("libmaps").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Rename other");
+  await rename.click(); // a read of the list starts: its answer waits, with m1 and no m2 in it
+  await ed.$("libsave").click(); // m2 replaces m1 while the read waits
+  await ed.settle();
+  s.letGo("list"); // the stale answer lands after the keep
+  await ed.settle();
+  assert.equal(ed.$("libsave").disabled, true, "the copy just kept is still the open map's");
+  const view = ed.$("view"), at = { offsetX: 160, offsetY: 90, clientX: 160, clientY: 90, button: 0, pointerId: 1 };
+  await view.fire("pointerdown", at); await view.fire("pointerup", at);
+  await ed.settle(4);
+  await ed.$("libsave").click(); // updates m2, not a new copy beside it
+  await ed.settle();
+  assert.equal(s.ops().filter((w) => w === "keep").length, 3, "m1, m2 and this one");
+  assert.deepEqual(s.calls.filter(([w]) => w === "remove").map(([, id]) => id), ["m1", "m2"], "the last Save replaced the kept copy");
+  assert.deepEqual(s.names(), ["Twin forts", "map"], "no second copy of the map left");
+  assert.equal(ed.$("msg").textContent, "Saved map in Your maps.");
+  assert.equal(ed.$("libsave").disabled, true, "kept under the name shown");
 });

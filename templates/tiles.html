@@ -1,5 +1,6 @@
 <link rel="stylesheet" href="/static/map/map.css">
 <link rel="stylesheet" href="/static/tiles/tiles.css">
+<link rel="stylesheet" href="/static/tiles/studio.css">
 <div class="create-page tiles-page">
 <div class="wrap">
 <section class="page-head map-head">
@@ -8,7 +9,8 @@
   <p class="lede">Make the wall art for a map. Pick a look and tune its colours: every wall piece is drawn
   so that ends, edges, corners and inside corners join with no seams. Try it on a map, then download a
   <code>.bm2</code>, put it in your <code>.lvl</code>, or open it in the map editor, where walls auto tile
-  with it. It all happens in your browser, and nothing is uploaded.</p>
+  with it. Or draw it by hand in Tile Studio, below. It all happens in your browser: nothing is uploaded
+  unless you keep a tileset in your Armory.</p>
 </section>
 </div>
 
@@ -130,6 +132,7 @@
         <button type="button" class="button" id="download2">Download .bm2<small>the tileset, an 8-bit BMP</small></button>
         <label class="button-like">Put it in a .lvl…<small>your map, with this tileset inside</small><input type="file" id="intolvl" accept=".lvl" class="sr-only"></label>
         <button type="button" id="handoff">Open in the map editor<small>walls auto tile with these sets</small></button>
+        <button type="button" id="tostudio">Edit the pixels<small>in Tile Studio, below</small></button>
         <button type="button" id="layoutjson">Download layout .json<small>which tile is which wall piece</small></button>
         <button type="button" disabled>Make a pack<small>tilesets travel inside the map for now</small></button>
         <button type="button" disabled>Share in the Foundry<small>comes with accounts</small></button>
@@ -140,6 +143,15 @@
     </aside>
   </div>
 </div>
+<section class="studio-wrap" aria-labelledby="studio-h">
+  <div class="wrap">
+    <h2 class="h2" id="studio-h">Tile Studio</h2>
+    <p class="lede">Draw a tileset pixel by pixel: pencil, shapes, fill, selections, mirror drawing and a
+    tile-by-tile view. Say which tile is which wall piece, see how the pieces join, and keep it in Your
+    tilesets, put it into a map in Your maps, or open it in the map editor.</p>
+  </div>
+  <div class="tileapp studio" data-studio></div>
+</section>
 <noscript><p class="wrap">The Tileset tool needs JavaScript.</p></noscript>
 </div>
 <script type="module" src="/static/tiles/page.js"></script>

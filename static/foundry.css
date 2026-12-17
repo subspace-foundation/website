@@ -48,3 +48,10 @@
 /* Shared files (website#145): the preview box comes from armory.css (.am-pv). */
 .fd-filecard .fd-top { grid-template-columns: 160px minmax(0, 1fr); }
 @media (max-width: 560px) { .fd-filecard .fd-top { grid-template-columns: minmax(0, 1fr); } }
+
+/* Name effects (website#334): each card shows its effect's 3 s of the pack's clip, cropped to the
+   name at one screen pixel per game pixel (the clip is 1280x720 for 640x360 game pixels). */
+.fd-fxcard .fd-top { grid-template-columns: 240px minmax(0, 1fr); }
+.fd-fx { position: relative; width: 240px; height: 90px; overflow: hidden; border-radius: var(--r-s); background: #000; }
+.fd-fx video { position: absolute; left: -190px; top: -130px; width: 640px; height: 360px; max-width: none; }
+@media (max-width: 560px) { .fd-fxcard .fd-top { grid-template-columns: minmax(0, 1fr); } }

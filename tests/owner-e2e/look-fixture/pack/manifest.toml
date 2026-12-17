@@ -1,0 +1,30 @@
+pack_id = "example.look-hud"
+version = "1.0.0"
+api_version = 2
+name = "Look race HUD"
+description = "The owner walkthrough's look fixture. It prints the look the client resolves, so the walkthrough can read it from the client's log."
+
+[[variant]]
+set = "banner"
+id = "classic"
+name = "Classic"
+dir = "assets/banners/classic"
+
+[[variant]]
+set = "banner"
+id = "neon"
+name = "Neon"
+dir = "assets/banners/neon"
+
+[[setting]]
+key = "team_colors"
+type = "color"
+name = "Team colours"
+per_team = 2
+default = ["#F5D04A", "#4AA8F5"]
+
+[[setting]]
+key = "banner"
+type = "variant"
+from = "banner"
+name = "Banner style"

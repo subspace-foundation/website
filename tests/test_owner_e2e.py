@@ -65,6 +65,12 @@ class ZoneSetup(unittest.TestCase):
             self.assertEqual(sysop.count(cap), 1, cap)
         self.assertIn("cmd_link", (self.z / "conf/groupdef.dir/default").read_text().split())
 
+    def test_owner_extra_joins_the_owner_list(self):
+        r = setup(self.z, "--owner-extra", "example.look-race")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("OwnerList = foundation.ctf, foundation.hold-base, foundation.escort, foundation.time-trial, "
+                      "example.look-race", (self.z / "conf/global.conf").read_text())
+
     def test_twice_is_once(self):
         setup(self.z)
         first = {p: (self.z / p).read_text() for p in ("conf/modules.conf", "conf/global.conf", "conf/staff.conf",
@@ -220,6 +226,40 @@ class LayoutCheck(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("never drew on the HUD", r.stdout)
 
+    def test_a_hud_oss_bot_never_loaded(self):
+        # Its log beside the draw log has no "ready" line: an oss-bot from before oss-client#516.
+        draw_log(self.tmp / "classic.jsonl", "classic", [self.text("a")])
+        draw_log(self.tmp / "minimal.jsonl", "minimal", [], pack="foundation.ctf-hud")
+        (self.tmp / "classic.log").write_text("INFO pack foundation.ctf-hud 1.1.2 ready (downloaded)\n")
+        (self.tmp / "minimal.log").write_text("INFO the zone added 2 pack(s)\n")
+        r = self.check("classic", "minimal")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("layout minimal: oss-bot never loaded foundation.ctf-hud", r.stdout)
+        self.assertIn("oss-client#516", r.stdout)
+
+    def test_a_hud_oss_bot_was_refused(self):
+        # Refused, not just never loaded: the reason, and no blame on oss-client#516.
+        draw_log(self.tmp / "classic.jsonl", "classic", [self.text("a")])
+        draw_log(self.tmp / "minimal.jsonl", "minimal", [], pack="foundation.ctf-hud")
+        (self.tmp / "classic.log").write_text("INFO pack foundation.ctf-hud 1.1.2 ready (downloaded)\n")
+        (self.tmp / "minimal.log").write_text(
+            "WARN pack foundation.ctf-hud 1.1.2 is inactive: The zone could not send this pack (it refused).\n")
+        r = self.check("classic", "minimal")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("layout minimal: oss-bot was refused foundation.ctf-hud: The zone could not send this pack "
+                      "(it refused).", r.stdout)
+        self.assertNotIn("oss-client#516", r.stdout)
+
+    def test_a_hud_oss_bot_loaded_that_never_drew(self):
+        draw_log(self.tmp / "classic.jsonl", "classic", [self.text("a")])
+        draw_log(self.tmp / "minimal.jsonl", "minimal", [], pack="foundation.ctf-hud")
+        for layout in ("classic", "minimal"):
+            (self.tmp / f"{layout}.log").write_text("INFO pack foundation.ctf-hud 1.1.2 ready (from the cache)\n")
+        r = self.check("classic", "minimal")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("layout minimal: foundation.ctf-hud never drew on the HUD", r.stdout)
+        self.assertNotIn("oss-client#516", r.stdout)
+
     def test_nothing_of_its_own(self):
         a, b = self.text("a"), self.text("b", y=40)
         draw_log(self.tmp / "classic.jsonl", "classic", [a, b])
@@ -293,9 +333,117 @@ class ClientCheck(unittest.TestCase):
         self.assertIn("SKIP real client", r.stdout)
 
 
+LOOK_LINE = ("INFO [example.look-hud] look on_look: team_colors=#FF2E88;#4AA8F5 banner=neon "
+             "style=assets/banners/neon/style.txt\\n")
+LOOK_READY = "INFO pack Look race HUD 1.0.0 ready (downloaded)\\n"
+
+
+class LookCheck(unittest.TestCase):
+    """look_check.sh: the look the page applied, in the zone's store and in the real client (a
+    stand-in that logs what each case needs)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        (self.tmp / "ossc" / "assets" / "classic").mkdir(parents=True)
+        (self.tmp / "oss-client").write_text(FAKE_CLIENT)
+        (self.tmp / "oss-client").chmod(0o755)
+        (self.tmp / "pw").write_text("scratch")
+        (self.tmp / "drive.json").write_text(json.dumps({"look": {"team_colors": "#FF2E88;#4AA8F5", "banner": "neon"}}))
+        self.store(b"#FF2E88;#4AA8F5", b"neon")
+
+    def store(self, colors: bytes, banner: bytes):
+        d = self.tmp / "zone" / "data" / "packsettings" / "a"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "example%2elook-hud.settings").write_bytes(
+            b"\x02\x00look.banner\x00\x04" + banner + b"\x00look.team_colors\x00\x0f" + colors + b"\x00")
+
+    def check(self, log):
+        env = {"PATH": os.environ["PATH"], "FAKE_LOG": log, "OWNER_E2E_BIN": str(self.tmp),
+               "OWNER_E2E_OSSC": str(self.tmp / "ossc")}
+        return subprocess.run(["bash", str(HERE / "look_check.sh"), str(self.tmp), "127.0.0.1:5470", "a", "o",
+                               str(self.tmp / "pw")], capture_output=True, text=True, env=env, check=False)
+
+    def test_the_applied_look_reaches_the_store_and_the_client(self):
+        r = self.check(LOOK_READY + LOOK_LINE)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("ok   look-zone: a's store for example.look-hud has look.team_colors = #FF2E88;#4AA8F5, "
+                      "look.banner = neon", r.stdout)
+        self.assertIn("ok   look-client: oss-client resolves team_colors = #FF2E88;#4AA8F5, banner = neon "
+                      "(it draws assets/banners/neon/style.txt)", r.stdout)
+
+    def test_a_store_without_the_applied_look(self):
+        self.store(b"#F5D04A;#4AA8F5", b"classic")
+        r = self.check(LOOK_READY + LOOK_LINE)
+        self.assertIn("FAIL look-zone", r.stdout)
+        self.assertIn("#F5D04A;#4AA8F5 classic", r.stdout)
+
+    def test_a_client_that_never_loaded_the_pack(self):
+        # oss-client before #516: the pack's settings arrive, the pack never does.
+        r = self.check("INFO pack settings for pack_idx 12: revision 1, 2 key(s): look.banner, look.team_colors\\n")
+        self.assertIn("FAIL look-client: oss-client never loaded the look fixture's pack", r.stdout)
+        self.assertIn("oss-client#516", r.stdout)
+
+    def test_a_client_that_was_refused_the_pack(self):
+        r = self.check("WARN oss_session] pack example.look-hud 1.0.0 is inactive: The zone could not send this "
+                       "pack (it refused).\\n")
+        self.assertIn("FAIL look-client: oss-client was refused the look fixture's pack: The zone could not send "
+                      "this pack (it refused).", r.stdout)
+        self.assertNotIn("oss-client#516", r.stdout)
+
+    def test_a_pack_that_loaded_and_printed_nothing(self):
+        r = self.check(LOOK_READY)
+        self.assertIn("FAIL look-client: oss-client loaded the look fixture's pack, but it printed nothing", r.stdout)
+        self.assertNotIn("oss-client#516", r.stdout)
+
+    def test_another_look_in_the_client(self):
+        r = self.check(LOOK_READY + LOOK_LINE.replace("banner=neon style=assets/banners/neon",
+                                                      "banner=classic style=assets/banners/classic"))
+        self.assertIn('FAIL look-client: oss-client resolves "team_colors=#FF2E88;#4AA8F5 banner=classic', r.stdout)
+
+
+FAKE_FEATURE_BUILD = """#!/bin/sh
+# feature build <feature dir> --pack <pack dir> -o <bundle>: records its arguments, checks the two
+# folders, fills the pack's [files] in as oss-pack does, and writes a stand-in bundle.
+[ "$1 $2" = "feature build" ] && [ "$4" = --pack ] && [ "$6" = -o ] || exit 9
+[ -f "$3/feature.toml" ] && [ ! -e "$3/pack" ] && [ -f "$5/manifest.toml" ] || exit 8
+printf '%s\\n' "$@" >"$ARGS"
+printf '\\n[files]\\n' >>"$5/manifest.toml"
+printf 'PK' >"$7"
+"""
+
+
+class LookFixture(unittest.TestCase):
+    """look_fixture.py builds the bundle with oss-pack feature build, from a copy of look-fixture/."""
+
+    def test_builds_with_oss_pack_from_a_copy(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        tool = tmp / "oss-pack"
+        tool.write_text(FAKE_FEATURE_BUILD)
+        tool.chmod(0o755)
+        out = tmp / "files"
+        out.mkdir()
+        before = (HERE / "look-fixture" / "pack" / "manifest.toml").read_bytes()
+        script = (f"import sys; sys.path.insert(0, {str(HERE)!r}); import look_fixture; from pathlib import Path\n"
+                  f"print(look_fixture.build_bundle({str(tool)!r}, Path({str(tmp / 'work')!r}), Path({str(out)!r})))")
+        r = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False,
+                           env={"PATH": os.environ["PATH"], "ARGS": str(tmp / "args")})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        bundle = out / "example.look-race-1.0.0.feature.zip"
+        self.assertEqual(r.stdout.strip(), str(bundle))
+        self.assertEqual(bundle.read_bytes(), b"PK")
+        work = tmp / "work" / "look-fixture"
+        self.assertEqual((tmp / "args").read_text().split("\n")[:6],
+                         ["feature", "build", str(work / "feature"), "--pack", str(work / "pack"), "-o"])
+        # oss-pack filled the copy's [files] in, never the checkout's
+        self.assertEqual((HERE / "look-fixture" / "pack" / "manifest.toml").read_bytes(), before)
+        self.assertIn(b"[files]", (work / "pack" / "manifest.toml").read_bytes())
+
+
 class Scripts(unittest.TestCase):
     def test_shell_scripts_parse(self):
-        for s in ("walkthrough.sh", "hud_check.sh", "client_check.sh"):
+        for s in ("walkthrough.sh", "hud_check.sh", "client_check.sh", "look_check.sh"):
             r = subprocess.run(["bash", "-n", str(HERE / s)], capture_output=True, text=True, check=False)
             self.assertEqual(r.returncode, 0, f"{s}: {r.stderr}")
 

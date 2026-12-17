@@ -608,7 +608,7 @@ window.ArmoryKit = (() => {
     c[44] = { group: "Extra art", name: "Rocket (second picture)", use: "The game shows cell 43 for rockets and never draws this one.", unused: true };
     c[45] = { group: "Extra art", name: "Key", use: "No item uses it, and the game never draws it.", unused: true };
     c[48] = { group: "Empty slots", name: "Empty slot", use: "The thin marker for an empty slot in the right column is cut from this cell." };
-    c[50] = { group: "Extra art", name: "Empty box", use: "The game cuts its empty-slot marker for the left column from this row, but never draws the whole cell.", unused: true };
+    c[50] = { group: "Empty slots", name: "Empty box", use: "The thin marker for an empty slot in the left column is cut from this cell's right edge; the rest is never drawn." };
     for (const i of [47, 49, 51, 52, 53]) c[i] = { group: "Extra art", name: "Blank", use: "Empty, and never drawn.", unused: true };
     return c;
   }
@@ -617,12 +617,25 @@ window.ArmoryKit = (() => {
     engyfont: { w: 16, h: 24, cols: 10, digits: true, cells: Array.from({ length: 10 }, (_, d) => ({ group: "Digits", name: `Digit ${d}`, use: `The energy readout's ${d}.` })) },
     icondoor: { w: 11, h: 13, cols: 12, digits: true, cells: Array.from({ length: 24 }, (_, i) => (i >= 2 && i <= 10
       ? { group: "Counts", name: `Count ${i}`, use: `Beside an item icon when you carry ${i}${i === 10 ? " or more" : ""}.` }
-      : { group: "Never drawn", name: i < 12 ? `Count ${i}` : `Cell ${i}`, use: "The game never shows this cell.", unused: true })) },
+      : { group: "Spare cells", name: i < 12 ? `Count ${i}` : `Cell ${i}`, use: "The game never shows this cell.", unused: true })) },
     hlthbar: { w: 116, h: 28, cols: 2, cells: [
       { group: "Energy bar", name: "Bar frame", use: "Drawn over the middle of the energy bar." },
       { group: "Energy bar", name: "Second half", use: "The game never draws this half.", unused: true }] },
   };
   const hasCells = (kind) => !!CELLMAPS[kind];
+  // ---- free images: the slots the game never draws (unused above), a pilot's to fill ----
+  const FREE = "Free images";
+  /** The free images of a cell sheet, in order: [{ i, name, use }]; none for other kinds. */
+  const freeImages = (kind) => (CELLMAPS[kind]?.cells ?? []).flatMap((c, i) => (c?.unused ? [{ i, name: c.name, use: c.use }] : []));
+  /** Their names in words: "Key, Empty box and Blank (5)"; past `most` names, "and N more". */
+  function freeWords(kind, most = 4) {
+    const counts = new Map();
+    for (const f of freeImages(kind)) counts.set(f.name, (counts.get(f.name) ?? 0) + 1);
+    const names = [...counts].map(([n, k]) => (k > 1 ? `${n} (${k})` : n));
+    if (names.length > most) return `${names.slice(0, most).join(", ")} and ${names.length - most} more`;
+    return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
+  }
+  const FREE_USE = "A free image: put a picture of your own here (draw, upload or copy one), then keep it and wear it like any other.";
 
   function hueShift(data, deg) {
     const p = data.data, k = deg / 360;
@@ -758,11 +771,12 @@ window.ArmoryKit = (() => {
   }
 
   // What the selected layer is, for the cell picked: "contents" (this icon), "background", "frame";
-  // for digit sheets "digits" (all at once) or "digit" (this one); else the cell.
+  // for digit sheets "digits" (all at once) or "digit" (this one), but a free image there is a cell
+  // like any other (it has no digit shape to fill); else the cell.
   const layered = () => !!(ced?.layers && ced.layers.famOf.has(ced.pick));
   function layerTarget() {
     const m = ced.map, L = ced.layers;
-    if (m.digits) return { kind: ced.scope === "one" ? "digit" : "digits", w: m.w, h: m.h };
+    if (m.digits && !m.cells[ced.pick]?.unused) return { kind: ced.scope === "one" ? "digit" : "digits", w: m.w, h: m.h };
     if (!layered()) return { kind: "cell" };
     const fi = L.famOf.get(ced.pick), f = L.fams[fi];
     if (ced.layer === "background") return { kind: "background", fi, f, w: f.box.w, h: f.box.h };
@@ -771,7 +785,8 @@ window.ArmoryKit = (() => {
   }
 
   // ---- digits: their shapes are locked (the original sheet's), only how they're filled changes ----
-  const digitCells = () => ced.map.cells.map((_, i) => i);
+  // the digits the game draws: a free image (unused) is not a digit to restyle
+  const digitCells = () => ced.map.cells.flatMap((c, i) => (c?.unused ? [] : [i]));
   /** Fills cell i's original digit shape with `tex` (a cell-sized picture), keeping its shading. */
   function fillGlyph(i, tex) {
     const m = ced.map, x = (i % m.cols) * m.w, y = Math.floor(i / m.cols) * m.h;
@@ -843,8 +858,13 @@ window.ArmoryKit = (() => {
   function resetTarget() {
     const t = layerTarget();
     if (t.kind === "digits") {
-      const g = ced.sheet.getContext("2d"); g.clearRect(0, 0, ced.sheet.width, ced.sheet.height); g.drawImage(ced.original, 0, 0);
-      ced.changed.clear(); refreshKeyed(); renderCells(); cellNote("All digits put back as they were."); return;
+      // only the digits the game draws: a free image filled on the same sheet keeps its picture
+      const m = ced.map, g = ced.sheet.getContext("2d");
+      for (const i of digitCells()) {
+        const x = (i % m.cols) * m.w, y = Math.floor(i / m.cols) * m.h;
+        g.clearRect(x, y, m.w, m.h); g.drawImage(ced.original, x, y, m.w, m.h, x, y, m.w, m.h); ced.changed.delete(i);
+      }
+      refreshKeyed(); renderCells(); cellNote("All digits put back as they were."); return;
     }
     if (t.kind === "cell" || t.kind === "digit") { resetCell(ced.pick); return; }
     if (t.kind === "contents") { ced.layers.content[ced.pick] = cloneCanvas(ced.layers.originalContent[ced.pick]); compose(ced.pick); }
@@ -948,12 +968,12 @@ window.ArmoryKit = (() => {
   }
 
   function renderCellGrid() {
-    const m = ced.map, want = $c("akcellgroup").value || "All";
+    const m = ced.map, want = $c("akcellgroup").value || "All", shown = (cell) => want === "All" || (want === FREE ? !!cell.unused : cell.group === want);
     const scale = m.w >= 60 ? 1 : m.w >= 20 ? 2 : 3;
     $c("akcellgrid").style.gridTemplateColumns = `repeat(${m.cols}, minmax(0, ${m.w * scale}px))`;
     $c("akcellgrid").replaceChildren(...m.cells.map((cell, i) => {
-      const b = el("button", { type: "button", class: "akcell" + (cell.unused ? " unused" : "") + (ced.changed.has(i) ? " changed" : "") + (want !== "All" && cell.group !== want ? " faded" : ""),
-        "aria-pressed": String(i === ced.pick), "aria-label": `${cell.name}${cell.unused ? " (never drawn)" : ""}`, title: cell.name }, cellCanvas(i, scale));
+      const b = el("button", { type: "button", class: "akcell" + (cell.unused ? " unused" : "") + (ced.changed.has(i) ? " changed" : "") + (shown(cell) ? "" : " faded"),
+        "aria-pressed": String(i === ced.pick), "aria-label": `${cell.name}${cell.unused ? " (free image)" : ""}`, title: cell.name }, cellCanvas(i, scale));
       b.addEventListener("click", () => { ced.pick = i; renderCells(); });
       return b;
     }));
@@ -988,11 +1008,13 @@ window.ArmoryKit = (() => {
       }));
       parts.push(tabs, layerPreview(t),
         el("p", { class: "dim small", text: t.kind === "contents" ? `${cell.name}: ${cell.use}` : `Shared by all ${n} icons of the ${t.f.name}: a change shows on every one.` }));
+      if (t.kind === "contents" && cell.unused) parts.push(el("p", { class: "dim small akfreeuse", text: FREE_USE }));
     } else {
       const big = cellCanvas(ced.pick, Math.max(1, Math.floor(156 / Math.max(m.w, m.h)))); big.className = "akcellbig";
       parts.push(big, el("h4", { text: cell.name }), el("p", { class: "dim small", text: cell.use }));
+      if (cell.unused) parts.push(el("p", { class: "dim small akfreeuse", text: FREE_USE }));
     }
-    const tags = el("div", { class: "akcelltags" }, el("span", { class: "akbadge" + (cell.unused ? "" : " on"), text: cell.unused ? "Never drawn" : cell.group }),
+    const tags = el("div", { class: "akcelltags" }, el("span", { class: "akbadge" + (cell.unused ? "" : " on"), text: cell.unused ? "Free image" : cell.group }),
       ced.changed.has(ced.pick) ? el("span", { class: "akbadge arena", text: "Changed" }) : null);
     // Prompt: drawn to size by the generator
     const prompt = el("input", { type: "text", maxlength: "300", placeholder: t.kind === "digits" || t.kind === "digit" ? "e.g. molten lava, chrome" : t.kind === "background" ? "e.g. dark steel plates" : t.kind === "frame" ? "e.g. gold riveted border" : "e.g. a golden key", "aria-label": "Describe what to draw" });
@@ -1023,7 +1045,7 @@ window.ArmoryKit = (() => {
     const ops = el("div", { class: "akcellops" }, up, reset);
     if (t.kind === "cell" || t.kind === "contents") {
       const from = el("select", { "data-dd": "", "aria-label": "Copy another cell's picture here" }, el("option", { value: "", text: "Copy from…" }),
-        ...m.cells.map((c, i) => (i === ced.pick ? null : el("option", { value: String(i), text: c.name + (c.unused ? " (never drawn)" : "") }))).filter(Boolean));
+        ...m.cells.map((c, i) => (i === ced.pick ? null : el("option", { value: String(i), text: c.name + (c.unused ? " (free image)" : "") }))).filter(Boolean));
       from.addEventListener("change", () => { if (from.value !== "") { const i = Number(from.value); copyCell(i, ced.pick); cellNote(`${m.cells[i].name} copied here.`); } });
       ops.insertBefore(from, reset);
       queueMicrotask(() => window.Dropdown?.enhance(from));
@@ -1117,7 +1139,8 @@ window.ArmoryKit = (() => {
    * icons sheet: the entire sheet (cells undefined), or just the icons changed (only those cells kept in
    * the picture, and `cells` lists them). patch: { url, cells } opens a single-icon item over the sheet
    * at sheetUrl, so saving its icons again keeps them. pictureUrl draws a part from a description
-   * ({prompt, width, height, layer}).
+   * ({prompt, width, height, layer}). free: open on the sheet's first free image, with the grid showing
+   * just the free images.
    */
   async function editCells(opts) {
     cellDialog();
@@ -1125,8 +1148,9 @@ window.ArmoryKit = (() => {
     $c("akcelltitle").textContent = opts.title;
     $c("akcellname").value = opts.name;
     cellNote("Loading…");
-    const groups = ["All", ...new Set(m.cells.map((c) => c.group))];
+    const groups = ["All", ...(freeImages(opts.kind).length ? [FREE] : []), ...new Set(m.cells.map((c) => c.group))];
     $c("akcellgroup").replaceChildren(...groups.map((g) => el("option", { value: g, text: g })));
+    $c("akcellgroup").value = opts.free && freeImages(opts.kind).length ? FREE : "All";
     $c("akcellacts").replaceChildren(...opts.actions.map((a) => {
       const b = el("button", { type: "button", class: a.primary ? "hot" : "", text: a.label });
       b.addEventListener("click", async () => {
@@ -1160,7 +1184,7 @@ window.ArmoryKit = (() => {
           Icons.copyCells(d.data, p.rgba, c.width, grid, keep); g.putImageData(d, 0, 0);
         }
       }
-      ced = { map: m, kind: opts.kind, sheet, original, keyed: keyBlack(sheet), door, pick: keep.length ? keep[0] : m.cells.findIndex((c) => !c.unused), changed: new Set(), layer: "contents", scope: "all", pictureUrl: opts.pictureUrl,
+      ced = { map: m, kind: opts.kind, sheet, original, keyed: keyBlack(sheet), door, pick: keep.length ? keep[0] : opts.free && freeImages(opts.kind).length ? freeImages(opts.kind)[0].i : m.cells.findIndex((c) => !c.unused), changed: new Set(), layer: "contents", scope: "all", pictureUrl: opts.pictureUrl,
         keep: new Set(keep), keepsChoice: opts.actions.some((a) => a.keeps), save: "icons" };
       if (opts.kind === "icons" && bmp.width === 234 && bmp.height === 144) buildLayers();
       cellNote("");
@@ -1998,5 +2022,5 @@ window.ArmoryKit = (() => {
     box.hidden = false;
   }
 
-  return { shipGenerators, tripoNext, busy, aborted, guardDraft, guideChoice, guidedBy, publishKept, frontChoice, rebaseShip, TYPES, CELLS, CELLMAPS, hasTypes, hasCells, editCells, editTypes, picked, lookChoice, takesLook, types, sprite, zoom, card, detail, detailKey, closeDetail, preview, promptBox, downloadButton, watch, flies: (kind) => FLIES.has(kind), keyBlack, load, turnChoice };
+  return { shipGenerators, tripoNext, busy, aborted, guardDraft, guideChoice, guidedBy, publishKept, frontChoice, rebaseShip, TYPES, CELLS, CELLMAPS, hasTypes, hasCells, freeImages, freeWords, editCells, editTypes, picked, lookChoice, takesLook, types, sprite, zoom, card, detail, detailKey, closeDetail, preview, promptBox, downloadButton, watch, flies: (kind) => FLIES.has(kind), keyBlack, load, turnChoice };
 })();

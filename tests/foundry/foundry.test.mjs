@@ -4,7 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
-import { mount, itemOf, sharedWords, settingsWords } from "../../static/foundry.js";
+import { mount, itemOf, sharedWords, settingsWords, GRAPHIC_GROUPS, OTHER_GROUP, groupOfSheet, NAME_EFFECTS, NAME_FX_CLIP, NAME_FX_POSTER, NAME_FX_SECONDS, NAME_FX_MARGIN, clipFits, packWords, packHref, keepWords, viewOf, groupPage, SCAN_PAGES, PER_PAGE } from "../../static/foundry.js";
+import { SHEETS } from "../../static/sheet-preview.js";
+import { readFileSync } from "node:fs";
 
 const settle = async (n = 40) => { for (let i = 0; i < n; i++) await tick(); };
 
@@ -49,7 +51,8 @@ function page() {
     mk("div", { id: "foundry-home", hidden: true }, [
       mk("p", { id: "fd-msg" }),
       mk("section", { id: "fd-one", hidden: true }, [mk("ul", { id: "fd-item" })]),
-      mk("span", { id: "fd-page-words" }),
+      mk("h2", { id: "fd-modes-h" }), mk("span", { id: "fd-page-words" }),
+      mk("select", { id: "fd-kind" }), mk("div", { id: "fd-feature-field" }),
       mk("select", { id: "fd-feature" }, [Object.assign(new El("option", doc), { value: "", _text: "Every game mode" })]),
       mk("p", { id: "fd-empty", hidden: true }), mk("ul", { id: "fd-list" }),
       mk("button", { id: "fd-newer", hidden: true }), mk("button", { id: "fd-older", hidden: true }),
@@ -148,7 +151,7 @@ test("browse: a card per shared mode with its picture, maker and feature; the fi
   assert.match(c.textContent, /Made by Lyra · for Capture the flag 0\.2\.0/);
   assert.deepEqual(root.querySelector("#fd-feature").children.map((o) => o.value), ["", "foundation.ctf", "foundation.duel"], "features owners can add, by name; not the HUD");
   assert.match(card("My own duel").textContent, /Yours/);
-  assert.equal(card("My own duel").button("Keep a copy"), null);
+  assert.equal(card("My own duel").button("Add to my game modes"), null);
   assert.equal(card("My own duel").button("Report"), null);
 });
 
@@ -181,7 +184,7 @@ test("see the settings of a shared mode", async () => {
 
 test("keep a copy: it's in your Armory, and Add to an arena goes to the wizard with it", async () => {
   const { fetch, card, root } = await open();
-  await card("Lava vs Ice").button("Keep a copy").click();
+  await card("Lava vs Ice").button("Add to my game modes").click();
   await settle();
   assert.ok(fetch.calls.some((c) => c.method === "POST" && c.path === "/api/foundry/F1/keep"));
   assert.match(card("Lava vs Ice").textContent, /In your Armory/);
@@ -193,7 +196,7 @@ test("keep a copy: it's in your Armory, and Add to an arena goes to the wizard w
 
 test("keep refused: a full Armory says so", async () => {
   const { card } = await open({ full: true });
-  await card("Lava vs Ice").button("Keep a copy").click();
+  await card("Lava vs Ice").button("Add to my game modes").click();
   await settle();
   assert.match(card("Lava vs Ice").querySelector(".fd-note")._text, /Your Armory is full/);
 });
@@ -225,7 +228,7 @@ test("signed out: browsing works, and keep and report ask you to sign in", async
   const { fetch, card } = await open({ account: null });
   assert.ok(card("Lava vs Ice"));
   assert.ok(!fetch.calls.some((c) => c.path === "/api/me/zones"));
-  await card("Lava vs Ice").button("Keep a copy").click();
+  await card("Lava vs Ice").button("Add to my game modes").click();
   const note = card("Lava vs Ice").querySelector(".fd-note");
   assert.match(note.textContent, /^Keeping a copy needs an account\. Sign in or create one\.$/);
   assert.equal(note.link("Sign in").href, "/sign-in/?next=%2Ffoundry%2F");
@@ -248,4 +251,579 @@ test("text from the service is only ever text", async () => {
   const c = card("<img src=x onerror=alert(1)>");
   assert.ok(c, "the name, as text");
   assert.equal(c.all().filter((e) => e.tagName === "IMG").length, 1, "only the mode picture");
+});
+
+// Graphics by what they draw (website#334): Ships, Weapons, Items, Effects, Map art, Screen and HUD.
+
+test("every stock sheet is in exactly one graphic group", () => {
+  for (const sh of SHEETS) {
+    const in_ = GRAPHIC_GROUPS.filter((g) => g.sheets.includes(sh.name));
+    assert.equal(in_.length, 1, `${sh.name} is in ${in_.length} groups`);
+  }
+  const known = new Set(SHEETS.map((x) => x.name));
+  for (const g of GRAPHIC_GROUPS) for (const n of g.sheets) assert.ok(known.has(n), `${g.id} names ${n}, which is no stock sheet`);
+  assert.equal(groupOfSheet("ship3").id, "ships");
+  assert.equal(groupOfSheet("bombs").id, "weapons");
+  assert.equal(groupOfSheet("nope"), OTHER_GROUP, "a sheet no group lists");
+  assert.equal(groupOfSheet(undefined), OTHER_GROUP, "no sheet at all");
+  assert.equal(OTHER_GROUP.id, "other");
+});
+
+test("the kind filter's values: a group of graphics, a kind, or game modes", () => {
+  assert.deepEqual(viewOf("graphic:weapons"), { kind: "graphic", group: GRAPHIC_GROUPS[1] });
+  assert.deepEqual(viewOf("graphic"), { kind: "graphic", group: null });
+  assert.deepEqual(viewOf("map"), { kind: "map", group: null });
+  assert.deepEqual(viewOf("graphic:nope"), { kind: "mode", group: null });
+  assert.deepEqual(viewOf("<x>"), { kind: "mode", group: null });
+});
+
+const GFX = (fid, sheet) => ({ fid, kind: "graphic", name: `G ${fid}`, made_by: "Lyra", sheet, size: 10, shared_at: 1796000000, file: `${fid}.png` });
+const ok = (data) => ({ ok: true, status: 200, data });
+
+test("a group's page reads the service's pages until it is full, they run out, or SCAN_PAGES were read", async () => {
+  const ships = GRAPHIC_GROUPS[0];
+  const pages = { 1: [GFX("a", "bombs"), GFX("b", "ship1")], 2: [GFX("c", "ships")], 3: [GFX("d", "warp")] };
+  const read = [];
+  const list = async (p) => { read.push(p); return ok({ items: pages[p] || [], next: pages[p + 1] ? p + 1 : null }); };
+  let r = await groupPage(list, ships, 1, 24);
+  assert.deepEqual(r.items.map((x) => x.fid), ["b", "c"]);
+  assert.equal(r.next, null, "the service's pages ran out");
+  assert.deepEqual(read, [1, 2, 3]);
+  read.length = 0;
+  r = await groupPage(list, ships, 1, 1);
+  assert.deepEqual(r.items.map((x) => x.fid), ["b"]);
+  assert.equal(r.next, 2, "full: the next page starts where it stopped");
+  // never more than SCAN_PAGES at a time, however few match
+  read.length = 0;
+  const endless = async (p) => { read.push(p); return ok({ items: [GFX(`w${p}`, "warp")], next: p + 1 }); };
+  r = await groupPage(endless, ships, 1, 24);
+  assert.equal(read.length, SCAN_PAGES);
+  assert.deepEqual(r.items, []);
+  assert.equal(r.next, SCAN_PAGES + 1);
+  // a failed read is the answer
+  const bad = { ok: false, status: 500, data: null };
+  assert.equal(await groupPage(async () => bad, ships, 1, 24), bad);
+});
+
+test("browse a group: Ships lists only ship graphics, and Older reads on from where it stopped", async () => {
+  const many = Array.from({ length: PER_PAGE + 4 }, (_, i) => GFX(`s${i}`, "ship2"));
+  const svc = { 1: [GFX("x", "bombs"), ...many.slice(0, 20)], 2: [...many.slice(20, 25), GFX("y", "explode1")], 3: many.slice(25) };
+  const { doc, root } = page();
+  const calls = [];
+  const fetch = async (path) => {
+    calls.push(path);
+    const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data, arrayBuffer: async () => new ArrayBuffer(0) });
+    if (path === "/features/features.json") return answer(200, { features: [] });
+    if (path === "/api/me") return answer(401, { error: { code: "not_signed_in", message: "" } });
+    if (path.startsWith("/api/foundry?")) {
+      const q = new URLSearchParams(path.split("?")[1]);
+      if (q.get("kind") !== "graphic") return answer(200, { items: [], page: 1, next: null });
+      const p = Number(q.get("page") || 1);
+      return answer(200, { items: svc[p] || [], page: p, next: svc[p + 1] ? p + 1 : null });
+    }
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "graphic:ships";
+  await kind.fire("change");
+  await settle(80);
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Ships");
+  assert.equal(root.querySelector("#fd-feature-field").hidden, true);
+  const names = () => root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text);
+  assert.equal(names().length, 25, "two service pages, until a page's worth was found");
+  assert.ok(names().every((n) => /^G s\d+$/.test(n)), "no bombs, no explosions");
+  assert.equal(root.querySelector("#fd-older").hidden, false);
+  const first = names().length;
+  await root.querySelector("#fd-older").click();
+  await settle(80);
+  assert.deepEqual(names(), ["G s25", "G s26", "G s27"], "Older reads on from the service's third page");
+  assert.equal(calls.filter((c) => c === "/api/foundry?kind=graphic&page=2").length, 1, "not read again");
+  assert.equal(root.querySelector("#fd-older").hidden, true);
+  assert.equal(root.querySelector("#fd-newer").hidden, false);
+  await root.querySelector("#fd-newer").click();
+  await settle(80);
+  assert.equal(names().length, first, "back to the first page");
+  kind.value = "graphic:effects";
+  await kind.fire("change");
+  await settle(80);
+  assert.deepEqual(names(), ["G y"]);
+  kind.value = "graphic:mapart";
+  await kind.fire("change");
+  await settle(80);
+  assert.equal(root.querySelector("#fd-empty")._text, "No map art shared yet.");
+  kind.value = "graphic";
+  await kind.fire("change");
+  await settle(80);
+  assert.equal(root.querySelector("#fd-modes-h")._text, "All graphics");
+  assert.equal(names().length, 21);
+});
+
+test("a graphic on an unknown sheet, or with none, is under Other graphics and nowhere else", async () => {
+  const items = [GFX("u", "newsheet"), { ...GFX("n", null) }, { ...GFX("m", "ship1"), sheet: undefined }, GFX("s", "ship1")];
+  const list = async () => ok({ items, next: null });
+  assert.deepEqual((await groupPage(list, OTHER_GROUP, 1, 24)).items.map((x) => x.fid), ["u", "n", "m"]);
+  for (const g of GRAPHIC_GROUPS.filter((x) => x !== OTHER_GROUP)) {
+    const got = (await groupPage(list, g, 1, 24)).items.map((x) => x.fid);
+    assert.deepEqual(got, g.id === "ships" ? ["s"] : [], g.id);
+  }
+});
+
+/** A Foundry whose graphic pages answer only when the test says: release(page). */
+function slowFoundry(svc) {
+  const held = [];
+  const calls = [];
+  const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data, arrayBuffer: async () => new ArrayBuffer(0) });
+  const fetch = async (path) => {
+    calls.push(path);
+    if (path === "/features/features.json") return answer(200, { features: [] });
+    if (path === "/api/me") return answer(401, { error: { code: "not_signed_in", message: "" } });
+    if (path.startsWith("/api/foundry?")) {
+      const q = new URLSearchParams(path.split("?")[1]);
+      if (q.get("kind") === "map" && svc.map) {
+        const a = answer(200, { items: svc.map, page: 1, next: null });
+        return new Promise((r) => held.push({ p: "map", go: () => r(a) }));
+      }
+      if (q.get("kind") !== "graphic") return answer(200, { items: [], page: 1, next: null });
+      const p = Number(q.get("page") || 1);
+      const a = answer(200, { items: svc[p] || [], page: p, next: svc[p + 1] ? p + 1 : null });
+      if (p === 1) return a;
+      return new Promise((r) => held.push({ p, go: () => r(a) }));
+    }
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  const release = async (p) => { const h = held.splice(held.findIndex((x) => x.p === p), 1)[0]; h.go(); await settle(80); };
+  return { fetch, calls, release, held };
+}
+
+test("two quick Older clicks in a group read the next page once, and show it", async () => {
+  const ships = Array.from({ length: 30 }, (_, i) => GFX(`s${i}`, "ship1"));
+  const { fetch, calls, release } = slowFoundry({ 1: ships.slice(0, 24), 2: ships.slice(24, 27), 3: ships.slice(27) });
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "graphic:ships";
+  await kind.fire("change");
+  await settle(80);
+  const names = () => root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text);
+  assert.equal(names().length, 24);
+  root.querySelector("#fd-older").click();
+  root.querySelector("#fd-older").click();
+  await settle(40);
+  assert.deepEqual(calls.filter((c) => c.includes("kind=graphic")), ["/api/foundry?kind=graphic", "/api/foundry?kind=graphic&page=2"], "the second click read nothing");
+  await release(2);
+  await settle(40);
+  await release(3);
+  assert.deepEqual(names(), ["G s24", "G s25", "G s26", "G s27", "G s28", "G s29"]);
+  assert.equal(root.querySelector("#fd-page-words")._text, "Page 2");
+});
+
+test("a group's late answer doesn't replace the view picked since", async () => {
+  const { fetch, release } = slowFoundry({ 1: [GFX("a", "bombs")], 2: [GFX("b", "ship1")] });
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "graphic:ships";
+  await kind.fire("change");
+  await settle(40); // page 2 of the service is still being read
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(40);
+  await release(2);
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Maps");
+  assert.deepEqual(root.querySelector("#fd-list").children, [], "no ships under Maps");
+  assert.equal(root.querySelector("#fd-empty")._text, "No maps shared yet.");
+});
+
+test("a late answer for another kind doesn't replace the group picked since", async () => {
+  const map = { fid: "M1", kind: "map", name: "Late maze", made_by: "Lyra", size: 9, shared_at: 1796000000, file: "m.lvl" };
+  const { fetch, release } = slowFoundry({ 1: [GFX("s", "ship1")], map: [map] });
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(40); // the maps are still being read
+  kind.value = "graphic:ships";
+  await kind.fire("change");
+  await settle(80);
+  await release("map");
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Ships");
+  assert.deepEqual(root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text), ["G s"]);
+});
+
+/** A Foundry whose listing pages fail once each for the pages in `failOnce`. */
+function flakyFoundry(svc, failOnce) {
+  const calls = [];
+  const fails = new Set(failOnce);
+  const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data, arrayBuffer: async () => new ArrayBuffer(0) });
+  const fetch = async (path) => {
+    calls.push(path);
+    if (path === "/features/features.json") return answer(200, { features: [] });
+    if (path === "/api/me") return answer(401, { error: { code: "not_signed_in", message: "" } });
+    if (path.startsWith("/api/foundry?")) {
+      const q = new URLSearchParams(path.split("?")[1]);
+      const k = q.get("kind");
+      const p = Number(q.get("page") || 1);
+      const key = `${k}:${p}`;
+      if (fails.delete(key)) return answer(500, { error: { code: "internal", message: "Something went wrong." } });
+      const pages = svc[k] || {};
+      return answer(200, { items: pages[p] || [], page: p, next: pages[p + 1] ? p + 1 : null });
+    }
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  return { fetch, calls };
+}
+
+for (const [view, svc, failing] of [
+  ["graphic:ships", { graphic: { 1: [GFX("a", "ship1")], 2: [GFX("b", "ship1")] } }, "graphic:2"],
+  ["mode", { mode: { 1: [ITEM("M1", "One", duel)], 2: [ITEM("M2", "Two", duel)] } }, "mode:2"],
+]) {
+  test(`${view}: a failed Older keeps the page shown, and Older again tries again`, async () => {
+    // A group fills a page from as many service pages as it takes: give it 24 ships on page 1, so
+    // page 2 is Older's.
+    if (view.startsWith("graphic")) svc.graphic[1] = Array.from({ length: 24 }, (_, i) => GFX(`a${i}`, "ship1"));
+    const { fetch, calls } = flakyFoundry(svc, [failing]);
+    const { doc, root } = page();
+    mount(doc, { fetch, location: { hash: "" }, window: {} });
+    await settle();
+    const kind = root.querySelector("#fd-kind");
+    if (view !== "mode") { kind.value = view; await kind.fire("change"); await settle(80); }
+    const names = () => root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text);
+    const first = names();
+    assert.ok(first.length > 0);
+    const older = root.querySelector("#fd-older"), newer = root.querySelector("#fd-newer");
+    assert.equal(older.hidden, false);
+    await older.click();
+    await settle(80);
+    assert.deepEqual(names(), first, "still page 1");
+    assert.equal(older.hidden, false, "Older still there to try again");
+    assert.equal(newer.hidden, true, "and no Newer on page 1");
+    assert.equal(root.querySelector("#fd-page-words")._text, "Page 1");
+    assert.match(root.querySelector("#foundry-state")._text, /\S/, "the failure is said");
+    await older.click();
+    await settle(80);
+    assert.deepEqual(names(), view === "mode" ? ["Two"] : ["G b"]);
+    assert.equal(root.querySelector("#fd-page-words")._text, "Page 2");
+    assert.equal(newer.hidden, false);
+    assert.equal(older.hidden, true);
+    assert.equal(root.querySelector("#foundry-state")._text, "");
+    const twos = calls.filter((c) => c.endsWith("page=2")).length;
+    assert.equal(twos, 2, "page 2 read twice: the failure, then the retry");
+  });
+}
+
+// Name effects (website#334): a kind of their own, from the Name Effects pack, not the service.
+
+const NAME_PACK = { pack_id: "foundation.name-fx", name: "Name Effects", version: "1.4.1", authors: ["Open SubSpace contributors"], license: "GPL-2.0-or-later" };
+
+test("name effects: six, in the clip's order, each its own 3 seconds of it", () => {
+  assert.deepEqual(NAME_EFFECTS.map((e) => e.id), ["flames", "electric", "frost", "orbit", "sparkles", "smoke"]);
+  assert.equal(NAME_FX_SECONDS, 3);
+  NAME_EFFECTS.forEach((e, i) => { assert.equal(e.start, 3 * i); assert.equal(e.end, 3 * i + 3); });
+  assert.equal(NAME_EFFECTS.at(-1).end, 18, "the clip is 18 s");
+  assert.equal(packWords(NAME_PACK), "Name Effects 1.4.1 · by Open SubSpace contributors · GPL-2.0-or-later");
+  assert.equal(packWords(null), "From the Name Effects pack");
+  assert.equal(packHref("foundation.name-fx"), "/packs/foundation.name-fx/");
+});
+
+/** The Foundry with the Name effects kind picked. `packs`: packs.json's answer (null: it fails). */
+async function nameEffects({ packs = { packs: [NAME_PACK] }, reduce = false, watchStop = () => {} } = {}) {
+  const calls = [];
+  const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data });
+  const fetch = async (path) => {
+    calls.push(path);
+    if (path === "/features/features.json") return answer(200, { features: [] });
+    if (path === "/api/me") return answer(401, { error: { code: "not_signed_in", message: "" } });
+    if (path === "/packs/packs.json") {
+      const d = typeof packs === "function" ? packs() : packs;
+      return d ? answer(200, d) : answer(500, null);
+    }
+    if (path.startsWith("/api/foundry?")) return answer(200, { items: [], page: 1, next: null });
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  const seen = [];
+  const watch = (node, fn) => { seen.push({ node, fn }); return watchStop; };
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {}, watch, reduce });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "namefx";
+  await kind.fire("change");
+  await settle(80);
+  const cards = () => root.querySelector("#fd-list").children;
+  return { root, calls, seen, cards };
+}
+
+test("browse name effects: a card each, with the pack's version and credits, and Add to my zone", async () => {
+  const { root, calls, cards } = await nameEffects();
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Name effects");
+  assert.equal(root.querySelector("#fd-feature-field").hidden, true);
+  assert.deepEqual(cards().map((c) => c.querySelector("h3")._text), NAME_EFFECTS.map((e) => e.name));
+  const flames = cards()[0];
+  const metas = flames.querySelectorAll(".fd-meta");
+  assert.equal(metas[0]._text, "Name Effects 1.4.1 · by Open SubSpace contributors · GPL-2.0-or-later");
+  assert.equal(metas[1].textContent, 'The flames art: "SubSpace Foundation", made with PixelLab, under CC BY 4.0 (not the pack\'s licence).', "ASSET_POLICY.md's PixelLab credit");
+  assert.equal(metas[1].link("CC BY 4.0").href, "https://creativecommons.org/licenses/by/4.0/");
+  assert.equal(cards()[1].querySelectorAll(".fd-meta").length, 1, "only flames has art credited apart");
+  for (const c of cards()) assert.equal(c.link("Add to my zone").href, "/packs/foundation.name-fx/");
+  assert.ok(!calls.some((c) => c.includes("kind=namefx")), "not the service's kind");
+  assert.equal(calls.filter((c) => c === "/packs/packs.json").length, 1);
+  assert.equal(root.querySelector("#fd-older").hidden, true);
+  assert.equal(root.querySelector("#fd-empty").hidden, true);
+});
+
+test("a name effect plays its own 3 seconds while on screen, and loads nothing before", async () => {
+  const { seen, cards } = await nameEffects();
+  assert.equal(seen.length, 6);
+  const i = 3; // orbit
+  const v = cards()[i].querySelector("video");
+  assert.equal(v.getAttribute("src"), null, "nothing loaded off screen");
+  assert.equal(v.getAttribute("preload"), "none");
+  let plays = 0, pauses = 0;
+  v.play = () => { plays++; return Promise.resolve(); };
+  v.pause = () => { pauses++; };
+  v.currentTime = 0;
+  seen[i].fn(true);
+  assert.equal(v.getAttribute("src"), NAME_FX_CLIP);
+  assert.equal(v.currentTime, 9);
+  assert.equal(plays, 1);
+  assert.equal(v.getAttribute("poster"), NAME_FX_POSTER);
+  v.duration = 18;
+  await v.fire("loadedmetadata");
+  assert.equal(v.currentTime, 9);
+  v.currentTime = 12 - NAME_FX_MARGIN + 0.01;
+  await v.fire("timeupdate");
+  assert.equal(v.currentTime, 9, "back to its start a little before its end, never into the next effect");
+  v.currentTime = 12.1;
+  await v.fire("timeupdate");
+  assert.equal(v.currentTime, 9);
+  v.currentTime = 10.5;
+  await v.fire("timeupdate");
+  assert.equal(v.currentTime, 10.5, "inside its span it plays on");
+  seen[i].fn(false);
+  assert.equal(pauses, 1);
+});
+
+test("reduced motion: each effect stands still in the middle of its seconds", async () => {
+  const { seen, cards } = await nameEffects({ reduce: true });
+  const v = cards()[4].querySelector("video");
+  let plays = 0;
+  v.play = () => { plays++; return Promise.resolve(); };
+  seen[4].fn(true);
+  v.duration = 18;
+  await v.fire("loadedmetadata");
+  assert.equal(v.currentTime, 13.5);
+  v.currentTime = 15;
+  await v.fire("timeupdate");
+  assert.equal(v.currentTime, 15);
+  assert.equal(plays, 0);
+});
+
+test("without packs.json the effects still show, from the pack by name", async () => {
+  const { cards } = await nameEffects({ packs: null });
+  assert.equal(cards().length, 6);
+  assert.equal(cards()[2].querySelector(".fd-meta")._text, "From the Name Effects pack");
+});
+
+/** The movie's length from its mvhd box: seconds. */
+function mp4Seconds(b) {
+  const u32 = (o) => b.readUInt32BE(o);
+  const find = (type, from, to) => {
+    for (let o = from; o + 8 <= to;) {
+      let size = u32(o);
+      const t = b.toString("latin1", o + 4, o + 8);
+      if (size === 1) size = Number(b.readBigUInt64BE(o + 8)); else if (size === 0) size = to - o;
+      if (t === type) return { at: o, end: o + size };
+      o += size;
+    }
+    return null;
+  };
+  const moov = find("moov", 0, b.length);
+  assert.ok(moov, "a moov box");
+  const mvhd = find("mvhd", moov.at + 8, moov.end);
+  assert.ok(mvhd, "an mvhd box");
+  const v1 = b[mvhd.at + 8] === 1;
+  const scale = u32(mvhd.at + (v1 ? 28 : 20));
+  const dur = v1 ? Number(b.readBigUInt64BE(mvhd.at + 32)) : u32(mvhd.at + 24);
+  return dur / scale;
+}
+
+test("the clip is as long as the effects' spans: name-fx.mp4 runs to the last one's end", () => {
+  const secs = mp4Seconds(readFileSync(new URL("../../static/shots/name-fx.mp4", import.meta.url)));
+  assert.ok(clipFits(secs), `the clip is ${secs} s; the spans end at ${NAME_EFFECTS.at(-1).end} s`);
+  assert.ok(Math.abs(secs - NAME_EFFECTS.at(-1).end) < 0.05);
+  assert.equal(clipFits(15), false);
+  assert.equal(clipFits(NaN), false);
+});
+
+test("a clip of another length isn't played: the card keeps the still", async () => {
+  const { seen, cards } = await nameEffects();
+  const c = cards()[1];
+  const v = c.querySelector("video");
+  let plays = 0, removed = 0;
+  v.play = () => { plays++; return Promise.resolve(); };
+  v.removeAttribute = (k) => { if (k === "src") { removed++; delete v.attrs.src; } };
+  seen[1].fn(true);
+  plays = 0;
+  v.duration = 24;
+  await v.fire("loadedmetadata");
+  assert.equal(removed, 1, "the clip is let go, so the poster shows");
+  assert.equal(c.dataset.still, "");
+  seen[1].fn(false);
+  seen[1].fn(true);
+  await v.fire("timeupdate");
+  assert.equal(plays, 0);
+  assert.equal(v.getAttribute("src"), null);
+});
+
+test("replacing the list stops the cards' watches and pauses their clips", async () => {
+  const stops = [];
+  const { root, cards } = await nameEffects({ watchStop: () => stops.push(1) });
+  const vids = cards().map((c) => c.querySelector("video"));
+  let pauses = 0;
+  for (const v of vids) v.pause = () => { pauses++; };
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(80);
+  assert.equal(stops.length, 6, "each card's watch stopped");
+  assert.equal(pauses, 6);
+});
+
+test("a failed packs.json read is tried again next time", async () => {
+  let fail = true;
+  const { root, calls, cards } = await nameEffects({ packs: () => (fail ? null : { packs: [NAME_PACK] }) });
+  assert.equal(cards()[0].querySelector(".fd-meta")._text, "From the Name Effects pack");
+  fail = false;
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(40);
+  kind.value = "namefx";
+  await kind.fire("change");
+  await settle(80);
+  assert.equal(calls.filter((c) => c === "/packs/packs.json").length, 2);
+  assert.match(cards()[0].querySelector(".fd-meta")._text, /^Name Effects 1\.4\.1/);
+  // once read, it is kept
+  kind.value = "map"; await kind.fire("change"); await settle(40);
+  kind.value = "namefx"; await kind.fire("change"); await settle(80);
+  assert.equal(calls.filter((c) => c === "/packs/packs.json").length, 2);
+});
+
+test("the keep button says where the copy goes, by kind, as the Dare zone's Foundry does", async () => {
+  assert.equal(keepWords("mode"), "Add to my game modes");
+  assert.equal(keepWords("map"), "Add to my maps");
+  assert.equal(keepWords("tileset"), "Add to my tilesets");
+  assert.equal(keepWords("graphic"), "Add to my Armory");
+  assert.equal(keepWords("banner"), "Add to my Armory");
+  const { doc, root } = page();
+  const svc = { 1: [GFX("g", "ship1")] };
+  const fetch = async (path) => {
+    const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data, arrayBuffer: async () => new ArrayBuffer(0) });
+    if (path === "/features/features.json") return answer(200, { features: [] });
+    if (path === "/api/me") return answer(200, { id: 1, names: [{ name: "Nova" }] });
+    if (path === "/api/me/zones") return answer(200, { zones: [] });
+    if (path.startsWith("/api/foundry?")) return answer(200, { items: path.includes("kind=graphic") ? svc[1] : [], page: 1, next: null });
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "graphic:ships";
+  await kind.fire("change");
+  await settle(80);
+  const c = root.querySelector("#fd-list").children[0];
+  assert.ok(c.button("Add to my Armory"));
+  assert.equal(c.button("Keep a copy"), null);
+});
+
+// A view change commits only once its first read succeeds (website#450).
+
+/** A Foundry whose next listing read fails when `f.failNext` is set. */
+function viewFoundry() {
+  const calls = [];
+  const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data, arrayBuffer: async () => new ArrayBuffer(0) });
+  const modes = [ITEM("M1", "One", duel), ITEM("M2", "Flag one", ctf)];
+  const maps = [{ fid: "P1", kind: "map", name: "Lyra's maze", made_by: "Lyra", size: 9, shared_at: 1796000000, file: "p.lvl" }];
+  const f = async (path) => {
+    calls.push(path);
+    if (path === "/features/features.json") return answer(200, { features: [CTF, DUEL] });
+    if (path === "/api/me") return answer(401, { error: { code: "not_signed_in", message: "" } });
+    if (path.startsWith("/api/foundry?")) {
+      if (f.failNext) { f.failNext = false; return answer(500, { error: { code: "internal", message: "Something went wrong." } }); }
+      const q = new URLSearchParams(path.split("?")[1]);
+      const k = q.get("kind");
+      const items = k === "map" ? maps : k === "mode" ? modes.filter((x) => !q.get("feature") || x.feature.id === q.get("feature")) : [];
+      return answer(200, { items, page: 1, next: k === "mode" && !q.get("feature") ? 2 : null });
+    }
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  f.calls = calls;
+  return f;
+}
+
+test("a kind whose first read fails: the old cards, heading, filter and paging stay, and picking it again works", async () => {
+  const fetch = viewFoundry();
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const names = () => root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text);
+  const head = root.querySelector("#fd-modes-h");
+  const kind = root.querySelector("#fd-kind");
+  const ff = root.querySelector("#fd-feature-field");
+  kind.value = "mode";
+  head._text = "Game modes";
+  assert.deepEqual(names(), ["One", "Flag one"]);
+  assert.equal(root.querySelector("#fd-older").hidden, false);
+  fetch.failNext = true;
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(80);
+  assert.deepEqual(names(), ["One", "Flag one"], "the game modes stay");
+  assert.equal(head._text, "Game modes", "under their own heading");
+  assert.equal(kind.value, "mode", "the filter says what is shown");
+  assert.equal(ff.hidden, false, "the game mode filter stays");
+  assert.equal(root.querySelector("#fd-older").hidden, false, "and so does their paging");
+  assert.match(root.querySelector("#foundry-state")._text, /\S/, "the failure is said");
+  // Older still pages the game modes
+  await root.querySelector("#fd-older").click();
+  await settle(80);
+  assert.ok(fetch.calls.includes("/api/foundry?kind=mode&page=2"), "Older reads the game modes' next page");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(80);
+  assert.deepEqual(names(), ["Lyra's maze"]);
+  assert.equal(head._text, "Maps");
+  assert.equal(ff.hidden, true);
+  assert.equal(root.querySelector("#foundry-state")._text, "");
+});
+
+test("a game mode filter whose first read fails: the old cards and filter stay, and picking it again works", async () => {
+  const fetch = viewFoundry();
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const names = () => root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text);
+  const sel = root.querySelector("#fd-feature");
+  fetch.failNext = true;
+  sel.value = "foundation.ctf";
+  await sel.fire("change");
+  await settle(80);
+  assert.deepEqual(names(), ["One", "Flag one"]);
+  assert.equal(sel.value, "", "the filter says what is shown");
+  assert.equal(root.querySelector("#fd-older").hidden, false);
+  assert.match(root.querySelector("#foundry-state")._text, /\S/);
+  await root.querySelector("#fd-older").click();
+  await settle(80);
+  assert.ok(fetch.calls.includes("/api/foundry?kind=mode&page=2"), "Older pages every game mode, not the filter that failed");
+  sel.value = "foundation.ctf";
+  await sel.fire("change");
+  await settle(80);
+  assert.deepEqual(names(), ["Flag one"]);
+  assert.equal(root.querySelector("#fd-older").hidden, true);
 });
