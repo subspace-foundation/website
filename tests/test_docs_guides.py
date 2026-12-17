@@ -69,21 +69,40 @@ class DocsGuides(unittest.TestCase):
                   "For everyone", "Owners and co-mods, in their own arena", "Staff", "The site", "Limits"):
             self.assertIn(f">{h}</h", ref)
 
-    def test_every_local_link_is_a_page_the_site_builds(self):
+    def test_every_link_is_a_page_the_site_builds_or_a_section_here(self):
         for k, text in self.pages.items():
             main = text[text.index("<main"):text.index("</main>")]
-            for href in re.findall(r'href="(/[^"#?]*)', main):
+            ids = set(re.findall(r'id="([^"]+)"', main))
+            hrefs = re.findall(r'href="([^"]*)"', main)
+            self.assertTrue(hrefs, k)
+            for href in hrefs:
                 with self.subTest(k, href=href):
-                    self.assertTrue(href.endswith("/"), href)
+                    if href.startswith("#"):
+                        self.assertIn(href[1:], ids)
+                        continue
+                    self.assertTrue(href.startswith("/") and href.endswith("/"), href)
                     self.assertTrue((self.out / href.strip("/") / "index.html").is_file(), href)
 
     def test_every_command_is_one_oss_server_has(self):
+        """Any ?command in the text, in code or in prose, outside links."""
         for k, text in self.pages.items():
-            named = set(re.findall(r"<code>\?([a-z]+)", text))
+            main = text[text.index("<main"):text.index("</main>")]
+            words = re.sub(r"<[^>]*>", " ", main)
+            named = set(re.findall(r"(?<![\w/=&])\?([a-z]+)", words))
             with self.subTest(k):
-                self.assertTrue(named, "names some commands")
-                self.assertLessEqual(named, COMMANDS, named - COMMANDS)
                 self.assertFalse(named & DARE_ONLY, named & DARE_ONLY)
+                self.assertLessEqual(named, COMMANDS, named - COMMANDS)
+        self.assertEqual(set(re.findall(r"<code>\?([a-z]+)", self.pages["arena-owner-reference"])),
+                         COMMANDS, "the reference names each command oss-server gives owners and staff")
+
+    def test_owner_limits_are_the_zone_defaults(self):
+        ref = self.pages["arena-owner-reference"]
+        for fact in ("at most 2 MiB", "at most 5 MiB each, at most 10 per arena", "Up to 5 co-mods",
+                     "at most 50 players", "at most 4 restarts an hour", "up to 7 days ahead",
+                     "at most 5 timed messages", "1 to 200 characters", "at most 5 per arena",
+                     "at most 20 a minute", "<strong>30 days</strong>", "up to 120 characters",
+                     "1 to 15 lower-case letters"):
+            self.assertIn(fact, ref)
 
     def test_no_link_to_the_dare_site(self):
         for k, text in self.pages.items():
