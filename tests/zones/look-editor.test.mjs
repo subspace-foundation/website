@@ -383,6 +383,70 @@ test("Reset to the zone's look sends null for each value the arena has; Back kee
   assert.match(rowOf(sec, "music").textContent, /40%/, "the locked value the arena has");
 });
 
+// website#446: the per-row "Use the zone's look"
+test("a row's Use the zone's look sends null for that one key and re-reads; the other rows are untouched", async () => {
+  const { sec, sent } = kitFor({ own: { "look.style": "neon", "look.banner_secs": "4", "look.music": "40" } });
+  assert.ok(rowOf(sec, "style").button("Use the zone's look"), "a row the arena has a value of its own");
+  assert.equal(rowOf(sec, "style").querySelector(".lk-tag"), null, "not shown as inherited");
+  assert.equal(rowOf(sec, "accent").button("Use the zone's look"), null, "a row with no value of its own");
+  assert.match(rowOf(sec, "accent").textContent, /From the zone's look/, "the owner is not told the zone's, so it says the zone's look");
+  assert.equal(rowOf(sec, "music").button("Use the zone's look"), null, "locked: not the owner's to take away");
+  await rowOf(sec, "style").button("Use the zone's look").click();
+  await settle();
+  assert.deepEqual(sent, [{ "look.style": null }], "that one key, the null the whole-look reset sends, alone");
+  const style = rowOf(sec, "style");
+  assert.equal(style.button("Use the zone's look"), null, "the arena has no value of its own for it now");
+  assert.match(style.textContent, /From the zone's look/);
+  assert.equal(style.all().find((e) => e.type === "radio" && e.checked).value, "classic", "the control shows what it falls back to");
+  assert.match(sec.querySelector(".lk-msg").textContent, /Applied: Style uses the zone's look again\./);
+  assert.doesNotMatch(sec.textContent, /not applied/, "nothing left pending");
+  const secs = rowOf(sec, "banner_secs");
+  assert.ok(secs.button("Use the zone's look"), "the row that still has its own keeps its button");
+  assert.equal(secs.querySelector("input").value, "4", "its value untouched");
+  assert.match(rowOf(sec, "music").textContent, /40%/, "the locked row is untouched too");
+});
+
+test("staff: the taken-away row shows the zone's value or the pack's default, and where it comes from", async () => {
+  const { sec, sent } = kitFor({
+    rows: lookRows(LOOK, { staff: true }), unset: "the zone's value",
+    fallback: { "look.accent": "#112233" }, baseKnown: true,
+    own: { "look.accent": "#000000", "look.style": "neon" },
+  });
+  assert.match(rowOf(sec, "banner_secs").textContent, /From the pack's default/, "the zone has no value of its own for it");
+  await rowOf(sec, "style").button("Use the zone's look").click();
+  await settle();
+  assert.deepEqual(sent, [{ "look.style": null }]);
+  const style = rowOf(sec, "style");
+  assert.match(style.textContent, /From the pack's default/);
+  assert.equal(style.all().find((e) => e.type === "radio" && e.checked).value, "classic");
+  assert.equal(rowOf(sec, "accent").all().find((e) => e.className.includes("lk-hex")).value, "#000000", "the other rows are untouched");
+  assert.ok(rowOf(sec, "accent").button("Use the zone's look"), "it still has its own value");
+  await rowOf(sec, "accent").button("Use the zone's look").click();
+  await settle();
+  assert.deepEqual(sent, [{ "look.style": null }, { "look.accent": null }]);
+  const accent = rowOf(sec, "accent");
+  assert.match(accent.textContent, /From the zone's value/);
+  assert.equal(accent.all().find((e) => e.className.includes("lk-hex")).value, "#112233", "the zone's value it falls back to");
+  assert.match(sec.querySelector(".lk-msg").textContent, /Applied: Accent uses the zone's value again\./);
+});
+
+test("a refusal of a row's removal is shown on the row, as elsewhere", async () => {
+  const { sec, sent, doc } = kitFor({
+    own: { "look.banner_secs": "4" },
+    save: async (settings) => { sent.push(settings); return { ok: false, error: { code: "zone_error" }, data: { error: { zone_code: "bad_settings", detail: { settings: [{ arena: null, key: "look.banner_secs", problem: "invalid" }] } } } }; },
+  });
+  const b = rowOf(sec, "banner_secs").button("Use the zone's look");
+  assert.ok(b, "the arena has its own value");
+  await b.click();
+  await settle();
+  assert.deepEqual(sent, [{ "look.banner_secs": null }]);
+  assert.match(sec.querySelector(".lk-msg").textContent, /The zone did not take one setting; it is marked above\./);
+  const row = rowOf(sec, "banner_secs");
+  assert.match(row.textContent, /The zone did not take this value\./);
+  assert.equal(row.button("Use the zone's look").disabled, false, "the row keeps its button, to use again");
+  assert.ok(doc.focused && row.all().includes(doc.focused), "focus on the refused setting's control");
+});
+
 test("a refusal is shown on its control, and not_owner locks it", async () => {
   const { sec, doc } = kitFor({
     save: async () => ({ ok: false, error: { code: "zone_error" }, data: { error: { zone_code: "bad_settings", detail: { settings: [
