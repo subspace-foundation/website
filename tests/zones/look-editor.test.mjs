@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { El, tick } from "./dom.mjs";
 import {
   lookOf, readLookValue, lookText, defaultOf, lookWords, ownerLookLimits, lookRows, cardsOf, lookProblem,
-  shown, ownTexts, startValues, lookArgs, reviewLines, lookRefusals, sketchOf, groupsOf, showLookEditor,
+  shown, ownTexts, startValues, lookArgs, resetArgs, outsideNote, reviewLines, lookRefusals, sketchOf, groupsOf, showLookEditor,
 } from "../../static/look-editor.js";
 
 const vectors = (name) => JSON.parse(readFileSync(new URL(`../vectors/look/${name}.json`, import.meta.url))).cases;
@@ -184,12 +184,29 @@ test("the arena's own values, where each control starts, and the settings sent",
   });
   assert.deepEqual(args, { "look.team_colors": "#F5D04A;#33CC66", "look.banner_secs": null, "look.panel": "br" });
   assert.deepEqual(lookArgs(rows, own, start, {}), {});
+  // an owner isn't told the zone's value: an edit of a setting the arena hasn't set is sent, even to
+  // the pack's default (it pins it); one of a setting it has is still compared with its own
+  assert.deepEqual(lookArgs(rows, own, start, { accent: "#112233", banner_secs: 4 }, { baseKnown: false }), { "look.accent": "#112233" });
+  // a setting hidden by show_if is not sent, whatever its edit
+  assert.deepEqual(lookArgs(rows, own, start, { round_words: "long" }, { baseKnown: false, values: { round: false } }), {});
+  assert.deepEqual(lookArgs(rows, own, start, { round_words: "long" }, { baseKnown: false, values: { round: true } }), { "look.round_words": "long" });
+  assert.deepEqual(resetArgs(rows, { ...own, music: "40" }), { "look.style": null, "look.banner_secs": null }, "not the zone's own setting");
+  assert.deepEqual(reviewLines(LOOK, own, start, { "look.accent": "#46E0EE" }, "the zone's look", { baseKnown: false }).map((l) => [l.from, l.to]),
+    [["the zone's look", "#46E0EE"]], "an owner is not shown a value they aren't told");
   const lines = reviewLines(LOOK, own, start, args);
   assert.deepEqual(lines.map((l) => [l.label, l.from, l.to]), [
     ["Team colours", "#F5D04A, #4AA8F5 (the zone's look)", "#F5D04A, #33CC66"],
     ["Banner time", "4 s", "the zone's look"],
     ["Main panel", "Top centre (the zone's look)", "Bottom right"],
   ]);
+});
+
+test("a value the arena has outside the owner's limits now gets a note", () => {
+  const rows = by(lookRows(LOOK, { owner: OWNER }));
+  assert.match(outsideNote(rows.banner_secs.s, LOOK.variants, { banner_secs: "6" }, rows.banner_secs.narrow), /The arena has 6 s, which the zone no longer lets owners set/);
+  assert.match(outsideNote(rows.style.s, LOOK.variants, { style: "broadcast" }, rows.style.narrow), /The arena has Broadcast/);
+  assert.equal(outsideNote(rows.banner_secs.s, LOOK.variants, { banner_secs: "4" }, rows.banner_secs.narrow), "");
+  assert.equal(outsideNote(rows.banner_secs.s, LOOK.variants, {}, rows.banner_secs.narrow), "");
 });
 
 test("the zone's refusals land on their settings; not_owner locks them", () => {
@@ -253,7 +270,7 @@ function kitFor(more = {}) {
     ...more,
   };
   const sec = showLookEditor(box, kit);
-  return { box, sec, sent, kit };
+  return { box, sec, sent, kit, doc };
 }
 const rowOf = (sec, key) => sec.all().find((e) => e.dataset.key === key);
 const nameOf = (sec, node) => {
@@ -314,8 +331,8 @@ test("an owner changes colours, a banner and text, reviews them, and applies", a
   await settle();
   const review = sec.querySelector(".lk-review");
   assert.equal(review.hidden, false);
-  assert.match(review.textContent, /Team colours: #F5D04A, #4AA8F5 \(the zone's look\) → #F5D04A, #33CC66/);
-  assert.match(review.textContent, /Banner style: Classic \(the zone's look\) → Neon/);
+  assert.match(review.textContent, /Team colours: the zone's look → #F5D04A, #33CC66/);
+  assert.match(review.textContent, /Banner style: the zone's look → Neon/);
   assert.match(review.textContent, /Checked here against the pack's rules/);
   assert.equal(sent.length, 0, "nothing is written by Save…");
   await review.button("Apply").click();
@@ -384,13 +401,60 @@ test("a refusal is shown on its control, and not_owner locks it", async () => {
   assert.match(ct.textContent, /Set by the zone/);
   assert.match(ct.textContent, /doesn't let owners change text/);
   assert.equal(ct.querySelector("input"), null);
+  // the locked setting's edit is gone: it is neither counted nor sent again
+  assert.match(sec.textContent, /1 change not applied/);
+  await sec.button("Save…").click();
+  await settle();
+  const review = sec.querySelector(".lk-review");
+  assert.doesNotMatch(review.textContent, /Capture text/);
+  assert.match(review.textContent, /Accent: the zone's look → #000000/);
+});
+
+test("an owner can pin the pack's default; Reset then Back keeps what was pending", async () => {
+  const { sec, sent, doc } = kitFor();
+  const hex = rowOf(sec, "accent").all().find((e) => e.className.includes("lk-hex"));
+  await hex.type_("#46E0EE");
+  assert.match(sec.textContent, /1 change not applied/, "the zone may use another: the default is a change");
+  const classic = rowOf(sec, "style").all().find((e) => e.type === "radio" && e.value === "classic");
+  for (const r of rowOf(sec, "style").all().filter((e) => e.type === "radio")) r.checked = r === classic;
+  await classic.fire("change");
+  await sec.button("Reset to the zone's look").click();
+  await settle();
+  const review = sec.querySelector(".lk-review");
+  assert.match(review.textContent, /Style: Neon → the zone's look/);
+  assert.doesNotMatch(review.textContent, /Accent/, "Reset takes away only the arena's own values");
+  assert.match(review.textContent, /Changes you haven't applied are dropped too\./);
+  await review.button("Back").click();
+  assert.match(sec.textContent, /2 changes not applied/, "Back keeps them");
+  await sec.button("Save…").click();
+  await settle();
+  await sec.querySelector(".lk-review").button("Apply").click();
+  await settle();
+  assert.deepEqual(sent, [{ "look.style": "classic", "look.accent": "#46E0EE" }]);
+  assert.equal(doc.focused && doc.focused.id, sec.querySelector("h5").id, "focus back on the editor's heading");
+});
+
+test("a setting hidden by show_if is not checked or sent; a value outside the owner's limits is noted", async () => {
+  const { sec, sent } = kitFor({ own: { "look.banner_secs": "6" } });
+  assert.match(rowOf(sec, "banner_secs").textContent, /The arena has 6 s, which the zone no longer lets owners set/);
+  await rowOf(sec, "round").querySelector("button").click();
+  const long = rowOf(sec, "round_words").all().find((e) => e.type === "radio" && e.value === "long");
+  for (const r of rowOf(sec, "round_words").all().filter((e) => e.type === "radio")) r.checked = r === long;
+  await long.fire("change");
+  await rowOf(sec, "round").querySelector("button").click();
+  assert.equal(rowOf(sec, "round_words").hidden, true);
+  await sec.button("Save…").click();
+  await settle();
+  await sec.querySelector(".lk-review").button("Apply").click();
+  await settle();
+  assert.deepEqual(sent, [{ "look.round": "0" }], "the switch, pinned off for the arena; not the hidden words");
 });
 
 test("staff: the zone's dry run first, its refusal on the control, then Apply", async () => {
   const checks = [];
   let refuse = true;
   const { sec, sent } = kitFor({
-    rows: lookRows(LOOK, { staff: true }), unset: "the zone's value", fallback: { "look.accent": "#112233" },
+    rows: lookRows(LOOK, { staff: true }), unset: "the zone's value", fallback: { "look.accent": "#112233" }, baseKnown: true,
     check: async (settings) => {
       checks.push(settings);
       return refuse

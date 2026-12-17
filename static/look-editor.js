@@ -285,27 +285,50 @@ export function startValues(look, own = {}, fallback = {}) {
 
 /** The `settings` to send for the edits (key → value, or null to take the arena's own away): each
     `look.<key>` whose text differs from what it was, and a null only where the arena has a value
-    of its own. Only of `rows` not locked. */
-export function lookArgs(rows, own, start, edits) {
+    of its own. Only of `rows` not locked, and, given the `values` now, not hidden by `show_if`.
+    `baseKnown`: whether `start` is what a setting with no value of the arena's own really uses
+    (staff, who see the zone's values). An owner isn't told the zone's, so an owner's edit of such a
+    setting is always sent, even one to the pack's default: it pins that value for the arena. */
+export function lookArgs(rows, own, start, edits, { baseKnown = true, values = null } = {}) {
   const out = {};
   for (const { s, locked } of rows) {
     if (locked || !(s.key in edits)) continue;
+    if (values && !shown(s, values)) continue;
     const v = edits[s.key];
     if (v === null) { if (s.key in own) out[LOOK + s.key] = null; continue; }
     const text = lookText(s, v);
+    if (!(s.key in own) && !baseKnown) { out[LOOK + s.key] = text; continue; }
     const was = s.key in own ? own[s.key] : lookText(s, start[s.key]);
     if (text !== was) out[LOOK + s.key] = text;
   }
   return out;
 }
 
+/** The `settings` that take every value of the arena's own away, of `rows` not locked. */
+export function resetArgs(rows, own) {
+  const out = {};
+  for (const { s, locked } of rows) if (!locked && s.key in own) out[LOOK + s.key] = null;
+  return out;
+}
+
+/** A note for a value the arena has that the owner may no longer set as it is (outside `[owner]`'s
+    limits now), or "". */
+export function outsideNote(s, variants, own, narrow) {
+  if (!(s.key in own) || !narrow || !Object.keys(narrow).length) return "";
+  const v = readLookValue(s, variants, own[s.key]);
+  if (v === null || !lookProblem(s, variants, v, narrow)) return "";
+  return `The arena has ${lookWords(s, variants, v)}, which the zone no longer lets owners set. It stays until you pick another.`;
+}
+
 /** The review's lines for `args`: [{key, label, from, to}], in words. `unset` says what a setting
-    with no value of the arena's own uses ("the zone's look"). */
-export function reviewLines(look, own, start, args, unset = "the zone's look") {
+    with no value of the arena's own uses ("the zone's look"); with `baseKnown` false (an owner) that
+    is all it says, as the value isn't known. */
+export function reviewLines(look, own, start, args, unset = "the zone's look", { baseKnown = true } = {}) {
   const by = new Map(look.settings.map((s) => [lower(LOOK + s.key), s]));
   return Object.entries(args).map(([k, text]) => {
     const s = by.get(lower(k));
-    const from = s.key in own ? lookWords(s, look.variants, readLookValue(s, look.variants, own[s.key]) ?? start[s.key]) : `${lookWords(s, look.variants, start[s.key])} (${unset})`;
+    const from = s.key in own ? lookWords(s, look.variants, readLookValue(s, look.variants, own[s.key]) ?? start[s.key])
+      : baseKnown ? `${lookWords(s, look.variants, start[s.key])} (${unset})` : unset;
     const to = text === null ? unset : lookWords(s, look.variants, readLookValue(s, look.variants, text));
     return { key: s.key, label: s.name || s.key, from, to };
   });
@@ -388,7 +411,9 @@ let seq = 0;
     - `label`: the feature's name; `look`: lookOf's; `rows`: lookRows';
     - `own`: the target's settings (key → text, look keys among them); `fallback`: what an unset
       setting takes, key → text (for staff, the zone's own values; {} for an owner, who isn't told);
-    - `unset`: that in words ("the zone's look"); `teamNames`: the arena's team names, if known;
+    - `unset`: that in words ("the zone's look"); `baseKnown`: whether `fallback` is all an unset
+      setting can take (staff, true), so an edit back to it changes nothing; `teamNames`: the
+      arena's team names, if known;
     - `check(settings)`: staff only, the zone's dry run, → the op's answer;
     - `save(settings)` → the op's answer; `refused(r)` → words for a refusal;
     - `onSaved(settings)`: the target's settings after a write; `onClose()`.
@@ -406,6 +431,11 @@ export function showLookEditor(box, kit) {
   const problems = new Map(); // key → the editor's own problem
   const refusedBy = new Map(); // key → the zone's refusal
   const lockedNow = new Set(rows.filter((r) => r.locked).map((r) => r.s.key));
+  const baseKnown = Boolean(kit.baseKnown);
+  /** The rows with those the zone has since refused as not the owner's locked. */
+  const curRows = () => rows.map((r) => (lockedNow.has(r.s.key) && !r.locked ? { ...r, locked: true } : r));
+  const pendingArgs = () => lookArgs(curRows(), own, start, edits, { baseKnown, values });
+  const notes = () => new Map(curRows().filter((r) => !r.locked).map((r) => [r.s.key, outsideNote(r.s, look.variants, own, r.narrow)]).filter(([, w]) => w));
 
   const sec = el("section", "lk");
   sec.dataset.lookOf = label;
@@ -719,19 +749,21 @@ export function showLookEditor(box, kit) {
   }
 
   function refresh() {
+    const outside = notes();
     for (const r of rows) {
       const x = rowNodes.get(r.s.key);
       if (!x) continue;
       x.node.hidden = !shown(r.s, values);
       const p = refusedBy.get(r.s.key) || problems.get(r.s.key) || "";
-      x.hint.textContent = p || x.base;
-      x.hint.dataset.kind = p ? "err" : "";
+      const note = p ? "" : outside.get(r.s.key) || "";
+      x.hint.textContent = p || note || x.base;
+      x.hint.dataset.kind = p ? "err" : note ? "info" : "";
       for (const i of x.inputs || []) i.setAttribute("aria-invalid", p ? "true" : "false");
     }
     drawSketch();
-    const n2 = Object.keys(lookArgs(rows, own, start, edits)).length;
+    const n2 = Object.keys(pendingArgs()).length;
     pending.textContent = n2 ? `${n2} ${n2 === 1 ? "change" : "changes"} not applied: players see the old look until you apply.` : "";
-    resetB.disabled = !rows.some((r) => !lockedNow.has(r.s.key) && r.s.key in own);
+    resetB.disabled = !Object.keys(resetArgs(curRows(), own)).length;
     review.hidden = true;
     review.replaceChildren();
   }
@@ -762,7 +794,13 @@ export function showLookEditor(box, kit) {
   function showRefusal(r) {
     const by = lookRefusals(r, look);
     if (by) {
-      for (const k of by.locked) lockedNow.add(k);
+      for (const k of by.locked) {
+        // no longer the owner's: its edit goes, and it shows what the arena has
+        lockedNow.add(k);
+        delete edits[k];
+        problems.delete(k);
+        values[k] = start[k];
+      }
       if (by.locked.size) render();
       for (const [k, w] of by.byKey) refusedBy.set(k, w);
       refresh();
@@ -782,15 +820,14 @@ export function showLookEditor(box, kit) {
     say(msg, "");
     const bad = [...problems.keys()].filter((k) => { const r = rows.find((x) => x.s.key === k); return r && shown(r.s, values); });
     if (bad.length) { say(msg, `Fix ${bad.length === 1 ? "the setting" : `the ${bad.length} settings`} marked first.`); return; }
-    const args = lookArgs(rows, own, start, edits);
+    const args = pendingArgs();
     if (!Object.keys(args).length) { say(msg, "Nothing has changed.", "info"); return; }
     await showReview(args);
   });
 
   resetB.addEventListener("click", async () => {
     say(msg, "");
-    for (const r of rows) if (!lockedNow.has(r.s.key) && r.s.key in own) edits[r.s.key] = null;
-    const args = lookArgs(rows, own, start, edits);
+    const args = resetArgs(curRows(), own);
     if (!Object.keys(args).length) { say(msg, "The arena has no look of its own to take away.", "info"); return; }
     await showReview(args, true);
   });
@@ -815,8 +852,9 @@ export function showLookEditor(box, kit) {
     } else {
       review.append(el("p", "hint", "Checked here against the pack's rules and the zone's limits for owners. The zone checks them again when you apply."));
     }
+    if (reset && Object.keys(pendingArgs()).length) review.append(el("p", "hint", "Changes you haven't applied are dropped too."));
     const ul = el("ul", "lk-lines");
-    for (const l of reviewLines(look, own, start, args, unset)) {
+    for (const l of reviewLines(look, own, start, args, unset, { baseKnown })) {
       const li = el("li");
       li.append(el("span", "lk-what", `${l.label}: `), el("span", "lk-from", l.from), " → ", el("span", "lk-to", l.to));
       ul.append(li);
@@ -828,7 +866,6 @@ export function showLookEditor(box, kit) {
     review.append(ul, ra);
     rh.focus?.();
     back.addEventListener("click", () => {
-      if (reset) for (const k of Object.keys(edits)) if (edits[k] === null) delete edits[k];
       review.hidden = true;
       review.replaceChildren();
       saveB.focus?.();
@@ -842,7 +879,6 @@ export function showLookEditor(box, kit) {
       if (!r.ok) {
         review.hidden = true;
         review.replaceChildren();
-        if (reset) for (const k of Object.keys(edits)) if (edits[k] === null) delete edits[k];
         showRefusal(r);
         return;
       }
@@ -862,6 +898,7 @@ export function showLookEditor(box, kit) {
       refusedBy.clear();
       render();
       say(msg, reset ? "Applied: the arena uses the zone's look again." : "Applied. Players in the arena see the new look now.", "ok");
+      h.focus?.(); // the review and its Apply are gone: keep the keyboard's place in the editor
       if (kit.onSaved) kit.onSaved(settings, ok);
     });
   }

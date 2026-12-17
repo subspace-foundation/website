@@ -1514,7 +1514,7 @@ export async function showFeatures(z, body, ctx) {
       const button = (text, cls = "btn btn-sm") => { const b = el("button", cls, text); b.type = "button"; return b; };
       const args = (settings) => ({ id: f.id, target, settings });
       showLookEditor(box, {
-        el, say, button, label, look, rows: lookRows(look, { staff: true }), own, fallback: zoneOwn,
+        el, say, button, label, look, rows: lookRows(look, { staff: true }), own, fallback: zoneOwn, baseKnown: true,
         unset: target === "zone" ? "the pack's default" : "the zone's value",
         check: async (settings) => {
           const r = await ask(z.zone_id, "configure_feature", { ...args(settings), preview: true });

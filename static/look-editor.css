@@ -27,6 +27,7 @@ legend.lk-lab + * { clear: both; }
 .lk-hint { margin: 6px 0 0; font-size: 13px; }
 .lk-hint:empty { display: none; }
 .lk-hint[data-kind="err"] { color: var(--err, #F2728A); }
+.lk-hint[data-kind="info"] { color: var(--warn, #F5B94A); }
 
 /* cards: the layout picker's (owner-settings.css), smaller */
 .lk .lk-cards { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 8px; }
@@ -82,8 +83,8 @@ legend.lk-lab + * { clear: both; }
 .lk-screen { position: relative; aspect-ratio: 16 / 10; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-l); background: radial-gradient(circle at 30% 40%, #101a2c, #05070c 70%); }
 .lk-stars { position: absolute; inset: 0; background-image: radial-gradient(1px 1px at 20% 30%, #fff8, transparent), radial-gradient(1px 1px at 70% 60%, #fff6, transparent), radial-gradient(1px 1px at 40% 80%, #fff5, transparent), radial-gradient(1px 1px at 85% 20%, #fff7, transparent), radial-gradient(1px 1px at 10% 70%, #fff6, transparent); }
 .lk-ship { position: absolute; width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 16px solid var(--lk-c, #fff); }
-.lk-ship0 { left: 30%; top: 56%; }
-.lk-ship1 { left: 66%; top: 38%; transform: rotate(200deg); }
+.lk-ship0 { left: 14%; top: 34%; }
+.lk-ship1 { left: 84%; top: 40%; transform: rotate(200deg); }
 .lk-hud { position: absolute; min-width: 150px; padding: 8px 12px; text-align: center; background: #131826e6; border: 1px solid var(--lk-accent, var(--signal)); border-radius: 5px; box-shadow: 0 0 10px color-mix(in srgb, var(--lk-accent, var(--signal)) 40%, transparent); transform-origin: var(--lk-ox, center) var(--lk-oy, top); }
 .lk-at-tl, .lk-at-tc, .lk-at-tr { top: 4%; --lk-oy: top; }
 .lk-at-ml, .lk-at-mc, .lk-at-mr { top: 50%; --lk-oy: center; }
@@ -129,6 +130,12 @@ legend.lk-lab + * { clear: both; }
   .lk-cards .hl-card { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .lk-cards .hl-pic { border-right: 0; border-bottom: 1px solid var(--line); }
   .lk-team { flex: 1 1 100%; }
+  /* the review and its Apply scroll with the page, so a long one never hides below the fold */
+  .lk-aside:has(.lk-review:not([hidden])) { position: static; }
+  /* a focused control is never under the stuck sketch */
+  .lk-controls :focus { scroll-margin-top: calc(var(--header) + 280px); }
+  .lk-anchor { grid-template-columns: repeat(3, 44px); gap: 6px; }
+  .lk-anchor input { width: 44px; height: 36px; }
   .lk-banner { top: 80%; font-size: 16px; }
 }
 

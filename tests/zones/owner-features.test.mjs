@@ -869,7 +869,7 @@ test("an owner opens a bundle's Look, sets what [owner] allows, and applies it t
   await box.button("Save…").click();
   await settle();
   assert.equal(sent(fetch, "set_arena_feature_settings").length, 0, "Save… only reviews");
-  assert.match(words(box), /Capture text: “\{team\} CAPTURES!” \(the zone's look\) → “\{team\} SCORES”/);
+  assert.match(words(box), /Capture text: the zone's look → “\{team\} SCORES”/);
   await box.querySelector(".lk-review").button("Apply").click();
   await settle();
   assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{ name: "duel-pit", id: "example.ctf-hud", settings: { "look.capture_text": "{team} SCORES" } }]);
