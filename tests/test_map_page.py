@@ -112,6 +112,21 @@ class MapPage(unittest.TestCase):
         self.assertIn('import { armory, armoryMessage } from "../armory-api.js"', js, "?armory= reads through armory-api.js")
         self.assertIn('id="publish"', (root / "templates" / "map.html").read_text("utf-8"))
 
+    def test_lvz_layer_keeps_files_through_the_site(self):
+        # website#337: the zone's LVZ layer, with its server's routes replaced by the site's: Your LVZ in
+        # the Armory, the arena's files named by arena_content, put on through add_arena_file.
+        root = Path(build.ROOT)
+        js = (root / "static" / "map" / "lvz-layer.js").read_text("utf-8")
+        self.assertNotRegex(js, r"[`\"']/arena/", "no Dare server routes")
+        self.assertNotRegex(js, r'[`"]/api/', "the endpoints are armory-api.js's")
+        self.assertEqual(sorted(set(re.findall(r'"(arena_content|add_arena_file|[a-z_]+_arena[a-z_]*)"', js))), ["add_arena_file", "arena_content"])
+        self.assertEqual(re.findall(r"\bfetch\(", js), [], "stock art through the page's fetchImpl; the rest through the helpers")
+        self.assertNotIn("innerHTML", re.sub(r"panel\.innerHTML = `[^`]*`", "", js), "text goes in with textContent")
+        page = (root / "static" / "map" / "page.js").read_text("utf-8")
+        self.assertIn('import * as LvzLayer from "./lvz-layer.js"', page)
+        self.assertIn("lvzLayer.publish(a)", page, "Put on puts the waiting .lvz files on the arena too")
+        self.assertIn('id="lvzpanel"', (root / "templates" / "map.html").read_text("utf-8"))
+
     def test_toolbar_has_arena_name_save_and_put_on(self):
         # website#324: the Arena picker, the Name field, Save to my maps and Put on, and Your maps.
         root = Path(build.ROOT)
