@@ -84,6 +84,17 @@ reads it with `arena_content` and shows the editors the zone allows (zone_info's
     is said where.
   - **Review:** a plain summary, then Install.
 
+  - **Look:** a bundle whose pack has a look (pack-format "Look") gets a Look button beside its
+    settings, for an owner, a co-moderator and, in the zone's Bundles tab, its staff. It opens the
+    Look editor (`static/look-editor.js`, `static/look-editor.css`, the layout in
+    `docs/design/look-editor-1440.png` and `-390.png`): the pack's look settings by their group, as
+    cards, swatches, sliders, switches, text with its tokens and a 3×3 anchor grid, beside a drawn
+    sketch that follows them. An owner sets those `[owner]` names as `look.<key>`, within its limits;
+    the rest show "Set by the zone". Save… reviews the change: staff get the zone's own preview
+    (`configure_feature` with `preview`), and an owner the editor's checks, the rules of
+    `read_look_value` (the S1 vectors), since `set_arena_feature_settings` has no dry run yet
+    (subspace-extensions#242). Apply writes, and the zone's refusals show on their controls.
+
 A file goes to the site first (`static/uploads.js`), and the zone fetches it by its address and
 hash. Every refusal, the zone's and the site's (its limits and a full store included), has a plain
 sentence. A zone that allows no owner writes gets a short note in place of the editors. Tests:
