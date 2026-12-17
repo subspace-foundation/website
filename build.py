@@ -2990,8 +2990,15 @@ def mode_reel(shots: Path | None = None) -> str:
             + "\n".join(f"      {t}" for t in tiles) + "\n    </div>")
 
 
+# The roadmap (/roadmap/, website#341): the milestone path and the features board pilots suggest to
+# and vote on, ported from the Dare zone's features page. It reads the board from the site service in
+# the browser (site-service docs/api.md, "Features board"). Not /features/: that is the bundle catalogue.
+ROADMAP_PAGE = "/roadmap/"
+ROADMAP_NOJS = ('<p class="acct-nojs notice">This page needs JavaScript: it reads the roadmap and its '
+                'suggestions from the site in your browser. Turn JavaScript on for this site and reload the page.</p>')
+
 NAV = ((WHATS_NEW_PAGE, "What's new"), ("/packs/", "Packs"), (BUNDLES_PAGE, "Bundles"), ("/create/", "Create"), ("/foundry/", "Foundry"),
-       ("/docs/", "Docs"), ("/download/", "Download"))
+       (ROADMAP_PAGE, "Roadmap"), ("/docs/", "Docs"), ("/download/", "Download"))
 # The Foundry (/foundry/): game modes accounts share from their Armory, for anyone to browse. Its
 # gallery is read from the site service in the browser (site-service docs/api.md, "Foundry").
 FOUNDRY_PAGE = "/foundry/"
@@ -3300,6 +3307,9 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     (out / FOUNDRY_PAGE.strip("/")).mkdir(parents=True, exist_ok=True)
     (out / FOUNDRY_PAGE.strip("/") / "index.html").write_text(
         render("foundry.html", "Foundry · Foundation", FOUNDRY_PAGE, "", nojs=FOUNDRY_NOJS), "utf-8")
+    (out / ROADMAP_PAGE.strip("/")).mkdir(parents=True, exist_ok=True)
+    (out / ROADMAP_PAGE.strip("/") / "index.html").write_text(
+        render("roadmap.html", "Roadmap · Foundation", ROADMAP_PAGE, "", nojs=ROADMAP_NOJS), "utf-8")
     (out / WORMHOLE_PAGE.strip("/")).mkdir(parents=True, exist_ok=True)
     (out / WORMHOLE_PAGE.strip("/") / "index.html").write_text(
         render("wormhole.html", "Wormhole · Foundation", WORMHOLE_PAGE, "", **wormhole_page()), "utf-8")
