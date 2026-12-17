@@ -170,13 +170,15 @@ export function flagTiles(grid) {
   return out;
 }
 
-/** Flag spots for the classic flag tiles no flag spot is on yet, numbered after the existing ones. */
+/** Flag spots for the classic flag tiles no flag spot is on yet, numbered after the existing ones. They
+    belong to no team ("Flag 1"…): a turf map's flags are anyone's; a team can be given in the form. */
 export function flagSpotsFromTiles(labels, grid) {
   const have = new Set(labels.filter((l) => l.kind === "flagspot").map((l) => l.y * N + l.x));
   const out = [];
   for (const [x, y] of flagTiles(grid)) {
     if (have.has(y * N + x)) continue;
-    out.push(create("flagspot", x, y, [...labels, ...out]));
+    const { team, ...l } = create("flagspot", x, y, [...labels, ...out]);
+    out.push({ ...l, name: `Flag ${l.index + 1}` });
     have.add(y * N + x);
   }
   return out;
@@ -299,9 +301,14 @@ export function mountPanel(host, hooks) {
     const rows = [row("Name", name)];
     if (l.kind === "spawn" || l.kind === "base" || l.kind === "stage" || l.kind === "flagspot") {
       const team = el("select"); team.setAttribute("aria-label", "Team");
+      // a flag spot may belong to no team (a turf flag, or one marked from the map's flag tiles)
+      if (l.kind === "flagspot") team.append(new Option("No team", ""));
       TEAMS.forEach((t, k) => team.append(new Option(`${t} (team ${k})`, String(k))));
-      team.value = String(l.team ?? 0);
-      team.addEventListener("change", () => change(i, { team: +team.value }, "Team changed."));
+      team.value = l.team == null && l.kind === "flagspot" ? "" : String(l.team ?? 0);
+      team.addEventListener("change", () => {
+        if (team.value === "") { const { team: _, ...rest } = l; hooks.set(hooks.labels().map((v, k) => (k === i ? rest : v)), "Team changed."); }
+        else change(i, { team: +team.value }, "Team changed.");
+      });
       rows.push(row("Team", team));
     }
     const num = (label, key, min, max) => {

@@ -34,7 +34,6 @@ import { CLASSIC, classicBuilt, loadCollection, sourceLine } from "../tiles/clas
 import { restyleMap, fillMap, THEME_CHOICES } from "./restyle.js";
 import { history, applyTiles } from "./history.js";
 import * as Rock from "./rockfill.js";
-import * as LvzLayer from "./lvz-layer.js";
 
 const { N, TS, SPECIAL } = Lvl;
 const $ = (id) => document.getElementById(id);
@@ -772,7 +771,7 @@ $("wallset").addEventListener("change", (e) => {
 $("undo").addEventListener("click", undo);
 $("redo").addEventListener("click", redo);
 
-function pickTile(t) { cur = t; if (["erase", "pan", "pick", "select", "lasso", "wand"].includes(tool)) setTool("pencil"); drawPalette(); }
+function pickTile(t) { cur = t; if (lvzLayer) lvzLayer.stopPlacing("Placement off: drawing walls again."); if (["erase", "pan", "pick", "select", "lasso", "wand"].includes(tool)) setTool("pencil"); drawPalette(); }
 pal.addEventListener("click", (e) => { const t = palTileAt(e); if (t) pickTile(t); });
 mini.addEventListener("click", (e) => {
   const r = mini.getBoundingClientRect();
@@ -814,7 +813,7 @@ function setTool(t) {
 const tools = DrawTools.mount({
   N, get grid() { return grid; },
   cur: () => cur, tool: () => tool, layout: () => wallLayout,
-  setTool, pick: (t) => { cur = t; drawPalette(); say(`Drawing with tile ${t}.`, true); },
+  setTool, pick: (t) => { cur = t; if (lvzLayer) lvzLayer.stopPlacing("Placement off: drawing walls again."); drawPalette(); say(`Drawing with tile ${t}.`, true); },
   commit(change) { if (change.length) { undoStack.push(change); redoStack.length = 0; changed(); drawMini(); } draw(); },
   draw: () => draw(), drawTile, say,
 });
@@ -823,11 +822,13 @@ const tools = DrawTools.mount({
 setTool("pencil");
 
 // ---- LVZ images on the map (lvz-layer.js) -----------------------------------------------------------
-// An add-on to the map: if its panel can't be built, the panel says so and the map editor carries on.
-try {
+// An add-on to the map, loaded on its own: if it can't load or its panel can't be built, the panel says
+// so and the map editor carries on.
+import("./lvz-layer.js").then((LvzLayer) => {
   const fetchImpl = window.fetch.bind(window);
   lvzLayer = LvzLayer.mount($("lvzpanel"), {
-    view, cam, place: () => picked, redraw: () => draw(), changed,
+    view, cam, place: () => picked, redraw: () => draw(),
+    waitingChanged: () => notePick(), // .lvz waiting for the arena keep Put on on
     // placing LVZ takes the map's clicks from Game labels
     placingOn: () => { if (labelsEditing || armed) { labelsEditing = false; armed = null; labelSel = -1; view.classList.remove("labelling"); panel.render(); } },
     fetchImpl, api: (path) => api(path, {}, fetchImpl), lib: armory(fetchImpl), armoryMessage,
@@ -837,10 +838,11 @@ try {
     sha256Hex: async (b) => (await import("../zone-owner.js")).sha256Hex(b),
     sameUpload: async (data, sha, size) => (await import("../zone-owner.js")).sameUpload(data, sha, size),
   });
-} catch {
+  draw();
+}).catch(() => {
   lvzLayer = null;
   $("lvzpanel").textContent = "The LVZ images panel didn't load. The map itself works as before.";
-}
+});
 window.addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || document.querySelector("dialog[open]")) return;
   if (e.key === " ") { space = true; e.preventDefault(); }
@@ -1071,7 +1073,8 @@ function notePick() {
   $("drafttag").hidden = !d;
   const back = $("backarena");
   if (picked) { back.href = Lib.arenaPageHref(picked); back.textContent = `Back to ${picked.arena}`; }
-  const st = Lib.putOnState(picked, takes, d);
+  // .lvz saved with the map and waiting for this arena are something to Put on, though the map isn't
+  const st = Lib.putOnState(picked, takes, d || Boolean(lvzLayer && lvzLayer.pending()));
   const b = $("publish");
   b.textContent = st.text; b.disabled = st.disabled || putting; b.title = st.why;
   notePlay();

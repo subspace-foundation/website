@@ -4,6 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as L from "../../static/map/lvz-layer.js";
+import { createHash } from "node:crypto";
+const realSha = (b) => createHash("sha256").update(b).digest("hex");
 
 const SHA = (c) => c.repeat(64);
 const memStore = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
@@ -38,21 +40,22 @@ function fakeDeps({ refuse = [], bytes = {}, keepDifferent = false } = {}) {
   return {
     calls,
     bytesOf: async (id) => bytes[id] ?? null,
-    sha256Hex: async (b) => SHA(String(b.length % 10)),
-    upload: async (b) => { calls.push(["upload", b.length]); return { ok: true, data: { url: "https://files.example/u/" + b.length, sha256: SHA(String(b.length % 10)), size: keepDifferent ? b.length + 1 : b.length } }; },
+    sha256Hex: async (b) => realSha(b),
+    // the site answers with the hash of what it kept: the same bytes, or (keepDifferent) other bytes
+    upload: async (b) => { calls.push(["upload", b.length]); const kept = keepDifferent ? new Uint8Array([...b, 1]) : b; return { ok: true, data: { url: "https://files.example/u/" + b.length, sha256: realSha(kept), size: kept.length } }; },
     sameUpload: async (data, sha, size) => data.sha256 === sha && data.size === size,
     ops: async (zoneId, op, args) => { calls.push([zoneId, op, args]); return refuse.includes(args.file) ? { ok: false, status: 403, error: { code: "forbidden" } } : { ok: true, data: { ok: {} } }; },
   };
 }
 
 test("Put on puts each waiting .lvz on the arena with the hash and size of the bytes sent", async () => {
-  const deps = fakeDeps({ bytes: { a: new Uint8Array(3), b: new Uint8Array(5) } });
+  const deps = fakeDeps({ bytes: { a: new Uint8Array([1, 2, 3]), b: new Uint8Array([9, 9, 9, 9, 9]) } });
   const place = { zoneId: "z1", arena: "duel" };
   const r = await L.publishPending(deps, place, [{ libId: "a", name: "one.lvz" }, { libId: "b", name: "two.lvz" }]);
   assert.deepEqual(r, { done: ["one.lvz", "two.lvz"], failed: [] });
   assert.deepEqual(deps.calls.filter((c) => c[1] === "add_arena_file").map((c) => c[2]), [
-    { name: "duel", file: "one.lvz", url: "https://files.example/u/3", sha256: SHA("3"), size: 3 },
-    { name: "duel", file: "two.lvz", url: "https://files.example/u/5", sha256: SHA("5"), size: 5 }]);
+    { name: "duel", file: "one.lvz", url: "https://files.example/u/3", sha256: realSha(new Uint8Array([1, 2, 3])), size: 3 },
+    { name: "duel", file: "two.lvz", url: "https://files.example/u/5", sha256: realSha(new Uint8Array([9, 9, 9, 9, 9])), size: 5 }]);
   assert.equal(L.publishWords(place, r), "LVZ on duel: one.lvz, two.lvz; players get it when the arena next restarts.");
 });
 
@@ -116,4 +119,33 @@ test("a stock countdown shows once: its time covers every frame", () => {
   assert.equal(L.showTimeOf("go.bmp", stock), 0);
   assert.equal(L.showTimeOf(undefined, stock), 0);
   assert.ok(L.showTimeOf(undefined) === 0);
+});
+
+// ---- what Save removes, what Put on leaves waiting, and a file saved before an arena was picked (review of website#337)
+
+test("Save removes the copy before only when it is a draft waiting here, never the copy of an arena's own file", () => {
+  const items = [{ id: "arenaCopy", name: "x.lvz", sha256: SHA("a") }, { id: "draft", name: "x.lvz", sha256: SHA("b") }, { id: "studio", name: "y.lvz", sha256: SHA("c") }];
+  const files = [{ name: "x.lvz", size: 1, sha256: SHA("a") }];
+  const waiting = [{ libId: "draft", name: "x.lvz" }, { libId: "arenaCopy", name: "z.lvz" }];
+  assert.equal(L.removableCopy("draft", waiting, files, items), true);
+  assert.equal(L.removableCopy("arenaCopy", waiting, files, items), false, "after Put on, the draft is the arena's file: the only way back to it");
+  assert.equal(L.removableCopy("studio", waiting, files, items), false, "opened from Your LVZ, not a draft here: the pilot's own");
+  assert.equal(L.removableCopy(null, waiting, files, items), false);
+});
+
+test("after Put on, only what was sent and went on stops waiting; a save made meanwhile stays", () => {
+  const sent = [{ libId: "1", name: "x.lvz" }, { libId: "2", name: "y.lvz" }];
+  // while it ran, x.lvz was saved again (a new copy, 3) and the old entry replaced
+  const now = [{ libId: "2", name: "y.lvz" }, { libId: "3", name: "x.lvz" }];
+  assert.deepEqual(L.afterPublish(now, sent, ["x.lvz"]), now, "x.lvz's new copy (3) still waits; y.lvz failed and waits");
+  assert.deepEqual(L.afterPublish(now, sent, ["x.lvz", "y.lvz"]), [{ libId: "3", name: "x.lvz" }]);
+  assert.deepEqual(L.afterPublish(sent, sent, []), sent);
+});
+
+test("files saved before an arena was picked join the first one picked, one entry a name", () => {
+  const loose = [{ libId: "n1", name: "map-objects.lvz" }];
+  assert.deepEqual(L.carryOver(loose, []), loose);
+  assert.deepEqual(L.carryOver(loose, [{ libId: "o1", name: "Map-Objects.lvz" }, { libId: "o2", name: "b.lvz" }]),
+    [{ libId: "o2", name: "b.lvz" }, { libId: "n1", name: "map-objects.lvz" }], "the newer save of a name wins");
+  assert.equal(L.pendingKey(null), "lvzPending:", "no arena: its own key");
 });

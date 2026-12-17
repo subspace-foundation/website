@@ -52,6 +52,24 @@ export const stillKept = (list, items, listed) => (listed ? list.filter((p) => i
 export const withPending = (list, libId, name) =>
   [...list.filter((p) => p.name.toLowerCase() !== name.toLowerCase() && p.libId !== libId), { libId, name }];
 
+/** Whether Save may remove `old`, the copy the file was kept in before: only a draft waiting for the
+    arena (`waiting`), and never the copy of one of the arena's own files (`files`, with Your LVZ
+    `items`): on this site that copy is the only way to open that file again. */
+export function removableCopy(old, waiting, files, items) {
+  if (!old || !waiting.some((p) => p.libId === old)) return false;
+  return !files.some((f) => { const k = keptCopy(f, items); return k && k.id === old; });
+}
+
+/** The waiting list after a Put on: what was sent and went on is gone; anything else, including a
+    save made while it ran (`current`, the list as it is now), stays. `sent` is the list Put on read. */
+export function afterPublish(current, sent, done) {
+  const gone = sent.filter((p) => done.includes(p.name)).map((p) => p.libId);
+  return current.filter((p) => !gone.includes(p.libId));
+}
+
+/** Files saved before any arena was picked (`loose`) join the first arena picked: [{ libId, name }]. */
+export const carryOver = (loose, list) => loose.reduce((acc, p) => withPending(acc, p.libId, p.name), list);
+
 /** Puts every waiting .lvz on the arena `place` ({ zoneId, arena }). deps: { bytesOf(libId) -> Uint8Array
     or null, upload(bytes), sha256Hex, sameUpload, ops(zoneId, op, args) }. Answers { done, failed: [{ name,
     why }] }: what failed stays waiting. The zone is given the hash and size of the bytes sent from here. */
@@ -137,7 +155,7 @@ export function showTimeOf(file, stock = Art.ITEMS) {
 
 /**
  * Mounts the panel in `panel`. mv, from the map page: { view, cam (live), place() (the picked arena or
- * null), redraw(), changed() (the map has something new to Put on), placingOn() (another panel must let
+ * null), redraw(), waitingChanged() (what waits for Put on changed), placingOn() (another panel must let
  * go of the map), fetchImpl, api, lib (armory()), ops(zoneId, op, args), pilotName(), say? }.
  * Returns { overlay(phase, ctx, s, ox, oy), stopPlacing(note), placing(), pending(), publish(place),
  * placeChanged(), ready }.
@@ -188,10 +206,16 @@ export function mount(panel, mv) {
   let files = [], items = [], pictures = [], signedIn = true;
   const say = (t, ok) => { const m = q("lzp-msg"); m.textContent = t || ""; m.className = "lzp-msg " + (ok ? "ok" : "bad"); };
   const store = (() => { try { return win.localStorage; } catch { return null; } })();
-  let memPending = store ? readPending(store, pendingKey(mv.place())) : [];
-  const pending = () => memPending;
-  const setPending = (list) => { memPending = list; if (store) writePending(store, pendingKey(mv.place()), list); };
-  const setDirty = (d) => { dirty = d; q("lzp-save").textContent = d ? "Save LVZ •" : "Save LVZ"; q("lzp-save").classList.toggle("lit", d); };
+  // one waiting list per arena, by key: what an action reads and writes is fixed when it starts, so an
+  // arena picked meanwhile doesn't change which list it touches
+  const mem = new Map();
+  const listFor = (key) => (mem.has(key) ? mem.get(key) : store ? readPending(store, key) : []);
+  const setListFor = (key, list) => { mem.set(key, list); if (store) writePending(store, key, list); if (mv.waitingChanged) mv.waitingChanged(); };
+  const pending = () => listFor(pendingKey(mv.place()));
+  const setDirty = (d) => {
+    const was = dirty; dirty = d; q("lzp-save").textContent = d ? "Save LVZ •" : "Save LVZ"; q("lzp-save").classList.toggle("lit", d);
+    if (was !== d && mv.waitingChanged) mv.waitingChanged();
+  };
   win.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 
   // ---- drawing on the map -----------------------------------------------------------------------------
@@ -538,16 +562,18 @@ export function mount(panel, mv) {
     if (await open(v)) say(`Now placing into ${src.name}.`, true);
   });
   const group = (select, groups) => { for (const [label, list] of groups) { const g = doc.createElement("optgroup"); g.label = label; for (const [v, t] of list) g.append(new Option(t, v)); select.append(g); } };
+  let listSeq = 0;
   async function lists() {
-    const place = mv.place();
+    const my = ++listSeq, place = mv.place();
     const [content, lib, all] = await Promise.all([
       place ? mv.ops(place.zoneId, "arena_content", { name: place.arena }) : null,
       mv.api(`${ARMORY}?kind=lvz`),
       mv.api(ARMORY),
     ]);
+    if (my !== listSeq) return; // a later listing (another arena, or after a save) is the one shown
     files = content && content.ok ? arenaFiles(content.data && content.data.ok).files : [];
     items = lvzItems(lib); pictures = pictureItems(all);
-    if (lib && lib.ok) { const kept = stillKept(pending(), items, true); if (kept.length !== pending().length) setPending(kept); }
+    if (lib && lib.ok) { const key = pendingKey(place), now = listFor(key), kept = stillKept(now, items, true); if (kept.length !== now.length) setListFor(key, kept); }
     signedIn = !(lib && (lib.status === 401 || (lib.error && lib.error.code === "not_signed_in")));
     const from = q("lzp-from"); from.replaceChildren(new Option(pictures.length ? "From your Armory…" : "From another .lvz…", ""));
     group(from, fromGroups({ arena: place ? place.arena : "", files, items, pictures, src }));
@@ -563,29 +589,30 @@ export function mount(panel, mv) {
     if (b.length > LVZ_MAX) throw new Error(`It's ${kb(b.length)}; an arena's .lvz files must be 5 MB or smaller.`);
     return b;
   }
-  // Save LVZ: kept in Your LVZ (a new copy each time, the one before removed) and noted as part of the
-  // map's next Put on. Nothing on the map or in the list resets.
-  async function save(quiet) {
+  // Save LVZ: kept in Your LVZ (a new copy each time) and noted as waiting for the arena's next Put on.
+  // The copy before is removed only when it was a draft waiting here (removableCopy): a copy of one of the
+  // arena's own files, or one opened from Your LVZ, stays. Nothing on the map or in the list resets.
+  async function save(quiet, place = mv.place()) {
     if (!lvz) return true;
+    const key = pendingKey(place), known = { files, items };
     try {
       const name = arenaSafe(src.name);
       const same = (x) => x.name.toLowerCase() === name.toLowerCase();
-      const old = src.from === "lib" ? src.libId : (pending().find(same) || {}).libId || null;
+      const old = src.from === "lib" ? src.libId : (listFor(key).find(same) || {}).libId || null;
+      const drop = removableCopy(old, listFor(key), known.files, known.items);
       const madeBy = await mv.pilotName();
       const r = await mv.lib.uploadFile("lvz", await bytes(), { name, madeBy });
       if (!r.ok || !r.data || typeof r.data.id !== "string") { say(mv.armoryMessage(r), false); return false; }
       let warning = "";
-      if (old && old !== r.data.id) {
+      if (drop && old !== r.data.id) {
         const gone = await mv.lib.remove(old);
         if (!gone.ok) warning = ` The earlier copy is still in Your LVZ too: ${mv.armoryMessage(gone)}`;
       }
       src = { name, from: "lib", libId: r.data.id };
-      setPending(withPending(pending().filter((p) => p.libId !== old), r.data.id, name));
+      setListFor(key, withPending(listFor(key).filter((p) => !(drop && p.libId === old)), r.data.id, name));
       setDirty(false);
-      if (mv.changed) mv.changed();
       await lists();
-      const place = mv.place();
-      if (!quiet || warning) say((place ? `Saved with the map. Put on ${place.arena} puts ${name} on it along with the map.` : `Saved in Your LVZ. Pick one of your arenas, then Put on puts ${name} on it along with the map.`) + warning, !warning);
+      if (!quiet || warning) say((place ? `Saved with the map. Put on ${place.arena} puts ${name} on it along with the map.` : `Saved in Your LVZ. Put on puts ${name} on the arena you pick, along with the map.`) + warning, !warning);
       return true;
     } catch (err) { say(err.message, false); return false; }
   }
@@ -594,14 +621,14 @@ export function mount(panel, mv) {
   /** The map's Put on, once the map is on `place`: every .lvz waiting for it is put on too (unsaved
       placements in the open file are saved first so they aren't left behind). Answers a sentence. */
   async function publish(place) {
-    if (dirty && !(await save(true))) return "The LVZ couldn't be saved, so it wasn't put on.";
-    const list = pending();
+    if (dirty && !(await save(true, place))) return "The LVZ couldn't be saved, so it wasn't put on.";
+    const key = pendingKey(place), list = listFor(key);
     if (!list.length) return "";
     const res = await publishPending({
       bytesOf: async (libId) => { const f = await mv.lib.fileBytes(libId); return f.ok ? f.bytes : null; },
       upload: (b) => mv.upload(b), sha256Hex: mv.sha256Hex, sameUpload: mv.sameUpload, ops: mv.ops,
     }, place, list);
-    setPending(list.filter((p) => res.failed.some((f) => f.name === p.name)));
+    setListFor(key, afterPublish(listFor(key), list, res.done));
     if (res.done.length) lists();
     return publishWords(place, res);
   }
@@ -609,11 +636,16 @@ export function mount(panel, mv) {
   /** Another arena was picked: its own waiting list and files. An untouched new file gives way to what
       that arena has (as on opening the page); placements made meanwhile stay open. */
   async function placeChanged() {
-    memPending = store ? readPending(store, pendingKey(mv.place())) : [];
+    const place = mv.place(), loose = pendingKey(null);
+    // saved before an arena was picked: it waits for the first one picked, as Save said
+    if (place && listFor(loose).length) { setListFor(pendingKey(place), carryOver(listFor(loose), listFor(pendingKey(place)))); setListFor(loose, []); }
+    if (mv.waitingChanged) mv.waitingChanged();
     await lists();
     if (!dirty && (!src || src.from === "new") && !(lvz && lvz.objects.length)) {
       const v = firstOpen({ pending: pending(), files, items });
       if (v !== "new:" && (await open(v))) { await lists(); if (pending().length) say(`${pending().map((x) => x.name).join(", ")} saved with the map, not put on yet.`, true); }
+    } else if (place && src && src.from === "arena") {
+      say(`Still placing into ${src.name}, opened from another arena: Save LVZ keeps it for ${place.arena}, and Put on would replace ${place.arena}'s file of that name.`, true);
     }
   }
 
@@ -626,12 +658,14 @@ export function mount(panel, mv) {
       say(`${pending().map((x) => x.name).join(", ")} saved with the map, not put on yet.`, true);
     }
     await lists();
+    if (mv.waitingChanged) mv.waitingChanged();
     const p = new URLSearchParams(win.location.search);
     if (p.get("lvz") || p.get("lvzlib")) { setPlacing(true); panel.scrollIntoView({ block: "nearest" }); }
   })();
 
   return {
     overlay, ready, publish, placeChanged,
+    /** Whether the open arena has .lvz waiting (or unsaved placements): the map's Put on stays on for them. */
     pending: () => pending().length > 0 || dirty,
     placing: () => q("lzp-edit").checked,
     stopPlacing: (note) => { if (q("lzp-edit").checked) setPlacing(false, note); },

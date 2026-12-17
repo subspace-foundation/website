@@ -123,7 +123,8 @@ class MapPage(unittest.TestCase):
         self.assertEqual(re.findall(r"\bfetch\(", js), [], "stock art through the page's fetchImpl; the rest through the helpers")
         self.assertNotIn("innerHTML", re.sub(r"panel\.innerHTML = `[^`]*`", "", js), "text goes in with textContent")
         page = (root / "static" / "map" / "page.js").read_text("utf-8")
-        self.assertIn('import * as LvzLayer from "./lvz-layer.js"', page)
+        self.assertIn('import("./lvz-layer.js")', page, "loaded on its own: a failure leaves the map editor working")
+        self.assertNotIn('from "./lvz-layer.js"', page)
         self.assertIn("lvzLayer.publish(a)", page, "Put on puts the waiting .lvz files on the arena too")
         self.assertIn('id="lvzpanel"', (root / "templates" / "map.html").read_text("utf-8"))
 

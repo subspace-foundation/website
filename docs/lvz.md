@@ -19,9 +19,8 @@ player's screen (placed from one of twelve HUD reference points).
     objects get a display time covering every frame, so it shows once instead of looping.
     Select one, then click to place; drag to move, Alt+drag to copy, Del deletes, arrows nudge,
     Ctrl/Cmd+D copies; Esc, Done or picking any drawing tool or tile goes back to walls. Only one
-    panel has map clicks at a time: placement announces itself (`map:pointer` { owner: "lvz" } and a
-    change on `#lzp-edit`) and lets go when the Game labels panel is used or another `map:pointer`
-    owner takes over.
+    panel has map clicks at a time: starting to place stops Game labels' editing, and editing or
+    adding a label stops placement (`static/map/page.js` hands the map over between them).
   - **On the map**: drawn at its layer (BelowAll and AfterBackground under the tiles, the rest
     over them), animated; snaps to tiles unless turned off.
   - **On the screen**: a mimic game screen (`static/lvz/lvz-screen.js`) replaces the map view: the pilot's
@@ -74,7 +73,8 @@ restarts; the studio offers the restart.
 
 The zone link names an arena's files, with each one's size and SHA-256, but doesn't send their bytes
 (`arena_content`). So an arena's `.lvz` opens here only from a copy in Your LVZ with the same hash:
-one published from here has one. Any other is listed as "no copy kept here", to be opened from the
+a file saved and put on from here has one, and Save never removes the copy of an arena's own file
+(only an earlier draft waiting for the arena). Any other is listed as "no copy kept here", to be opened from the
 pilot's computer instead. (The Dare zone kept these files in its own server and read them directly:
 `/arena/api/lvzlib` and `/arena/api/upload?kind=lvz`, 10 per pilot, 5 MB each.)
 
@@ -104,4 +104,5 @@ The HUD reference points in the screen preview are approximate (from the Toolkit
 `refpoints.gif`, a default HUD at 889 × 667); real positions move with each player's HUD settings.
 
 Tests: `node --test tests/lvz/*.test.mjs` (`lvz.test.mjs`, `lvz-screen.test.mjs`), ported with the studio
-(#336).
+(#336); the map editor's layer (what waits for Put on, what Save removes, putting files on an arena):
+`node --test tests/map/lvz-layer.test.mjs` (#337).

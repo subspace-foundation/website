@@ -107,9 +107,10 @@ test("classic flag tiles: counted, and made into flag spots once", () => {
   grid[300 * N + 100] = L.FLAG_TILE; grid[300 * N + 900] = L.FLAG_TILE; grid[5] = L.GOAL_TILE;
   assert.deepEqual(L.flagTiles(grid), [[100, 300], [900, 300]]);
   const first = L.flagSpotsFromTiles([], grid);
-  assert.deepEqual(first.map((l) => [l.kind, l.name, l.x, l.y]), [["flagspot", "Red flag", 100, 300], ["flagspot", "Blue flag", 900, 300]]);
+  assert.deepEqual(first.map((l) => [l.kind, l.name, l.x, l.y]), [["flagspot", "Flag 1", 100, 300], ["flagspot", "Flag 2", 900, 300]]);
+  assert.ok(first.every((l) => l.team === undefined), "a map's flag tiles are anyone's: no team");
   assert.deepEqual(L.flagSpotsFromTiles(first, grid), [], "a flag tile with a spot on it is not marked again");
-  assert.deepEqual(L.flagSpotsFromTiles([first[0]], grid).map((l) => [l.name, l.x]), [["Blue flag", 900]]);
+  assert.deepEqual(L.flagSpotsFromTiles([first[0]], grid).map((l) => [l.name, l.x]), [["Flag 2", 900]]);
 });
 
 test("hit: the topmost label under a tile", () => {
