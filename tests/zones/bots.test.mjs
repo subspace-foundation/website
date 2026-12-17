@@ -9,6 +9,7 @@ import { oldRoute } from "../../static/zones.js";
 import { mount as mountArenas } from "../../static/my-arenas.js";
 import { eventWords } from "../../static/zone-arenas.js";
 import {
+  mapTile, tileCentre,
   botNameProblem, parseRoute as parseWaypoints, routeText, addChange, roomWords, botRefusal, zoneHasBots,
   ownersMayBots, botStateWords, shipWords, arenaName, wholeIn, skillOptions, sensesOptions, levelLine, skillsOf, sensesOf,
 } from "../../static/zone-bots.js";
@@ -282,6 +283,42 @@ test("a name the bots page refuses is not sent", async () => {
   await settle();
   assert.equal(sent(f, "set_bots").length, 0);
   assert.equal(msgOf(add).textContent, "Start with a letter or a digit.");
+});
+
+test("a click on a scaled map comes back to the same tile at its centre", () => {
+  const r = { left: 40, top: 80, width: 512, height: 512 };
+  const tile = mapTile(r, { clientX: 296, clientY: 208 });
+  assert.deepEqual(tile, [512, 256]);
+  assert.deepEqual(tileCentre(r, tile), { clientX: 296.25, clientY: 208.25 });
+  for (const p of [tile, [0, 0], [1023, 1023]]) assert.deepEqual(mapTile(r, tileCentre(r, p)), p);
+});
+
+test("editing a patrol moves, removes and adds waypoints in order in one set_bots", async () => {
+  const f = fakeSite({ link: "0.12", bots: [{ ...BOTS()[1], skill: "hard", senses: "machine" }] });
+  const body = await openArena(f);
+  const sec = sectionNamed(body, "Bots in duel-pit");
+  await sec.button("Edit route").click();
+  await settle();
+  const canvas = sec.querySelector(".bt-canvas");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 512, height: 512 });
+  const route = inputByLabel(sec, "Waypoints");
+  assert.equal(route.value, "100, 200; 300, 200");
+  await canvas.fire("pointerdown", { clientX: 50, clientY: 100, pointerId: 1 });
+  for (const ev of ["pointermove", "pointerup", "click"]) {
+    await canvas.fire(ev, { clientX: 200, clientY: 150, pointerId: 1 });
+  }
+  assert.equal(route.value, "400, 300; 300, 200");
+  await canvas.fire("click", { clientX: 150, clientY: 100 });
+  await canvas.fire("click", { clientX: 20, clientY: 30 });
+  assert.equal(sent(f, "set_bots").length, 0);
+  await sec.button("Save route").click();
+  await settle();
+  const points = [[400, 300], [40, 60]];
+  assert.deepEqual(sent(f, "set_bots"), [{ name: "duel-pit", changes: [
+    { do: "remove", bot: "Heron" },
+    { do: "add", bot: "Heron", ship: 2, behaviour: "patrol", team: 0, priority: 3, route: points, skill: "hard", senses: "machine" },
+  ] }]);
+  assert.deepEqual(f.arena.bots[0].route, points);
 });
 
 test("a patrol's waypoints come from clicks on the map, in tiles", async () => {
