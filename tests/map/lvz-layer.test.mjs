@@ -299,3 +299,20 @@ test("a listing that throws after a save doesn't turn a kept file into a failed 
   assert.equal(r.refreshFailed, "listing failed");
   assert.equal(f.k.listFor(L.pendingKey(DUEL)).length, 1);
 });
+
+test("a save doesn't go on into another file opened while it ran: it stops, and the new file is left as it is", async () => {
+  const f = fakeKeeper({ hold: true });
+  let edits = 1, file = 1, src = art("a.lvz");
+  const savedCalls = [];
+  const p = f.k.saveLatest({ place: DUEL, state: () => ({ src, files: [], items: f.items() }), bytes: async () => new Uint8Array([edits]),
+    rev: () => edits, file: () => file, saved: (r) => { savedCalls.push(r.src.name); src = r.src; } });
+  await tick();
+  file = 2; src = art("b.lvz"); edits = 2; // "Kept in" switched to b.lvz, and an image placed in it
+  f.letGo();
+  const r = await p;
+  assert.equal(r.moved, true, "the open file changed");
+  assert.deepEqual(savedCalls, [], "b.lvz's src isn't overwritten with a.lvz's copy");
+  assert.equal(src.name, "b.lvz");
+  assert.equal(f.log.filter((x) => x[0] === "upload").length, 1, "b.lvz's placements weren't saved as a.lvz");
+  assert.equal(f.log.filter((x) => x[0] === "remove").length, 0, "a.lvz's copy stays");
+});

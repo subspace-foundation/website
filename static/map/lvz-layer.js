@@ -227,13 +227,17 @@ export function keeper(deps) {
   /** Save LVZ as the panel does it: save, and save again while edits were made after the bytes were
       taken (a save joined mid-way, such as Put on's, has the running save's bytes: it mustn't mark a
       later edit saved). state() gives { src, files, items } now; saved(r) takes each copy's src; rev()
-      counts edits. Then refresh() (the panel's lists); its throw is reported, not a failed save.
-      Answers keep's answer, with rev the edits saved and refreshFailed when the refresh threw. */
-  async function saveLatest({ place, state, bytes, rev, saved, refresh }) {
+      counts edits; file() names the open file: if another file was opened meanwhile, the save stops
+      there (moved), leaving that file as it is. Then refresh() (the panel's lists); its throw is
+      reported, not a failed save. Answers keep's answer, with rev the edits saved, moved, and
+      refreshFailed when the refresh threw. */
+  async function saveLatest({ place, state, bytes, rev, file = () => 0, saved, refresh }) {
     let r;
+    const opened = file();
     for (let tries = 0; tries < 5; tries++) {
       r = await save({ place, ...state(), bytes, rev });
       if (!r.ok) return r;
+      if (file() !== opened) { r = { ...r, moved: true }; break; }
       if (saved) saved(r);
       if (r.rev === rev()) break;
     }
@@ -335,6 +339,7 @@ export function mount(panel, mv) {
   const listFor = k.listFor, loose = k.loose;
   const pending = () => listFor(pendingKey(mv.place()));
   let edits = 0; // counts edits, so a save knows whether it has the latest
+  let fileNo = 0; // counts files opened, so a save knows whether it is still the open file's
   const setDirty = (d) => {
     if (d) edits++;
     const was = dirty; dirty = d; q("lzp-save").textContent = d ? "Save LVZ •" : "Save LVZ"; q("lzp-save").classList.toggle("lit", d);
@@ -657,6 +662,7 @@ export function mount(panel, mv) {
   const srcValue = () => (!src ? "" : src.from === "lib" ? "lib:" + src.libId : src.from === "arena" ? "arena:" + src.name : "new:");
   function showFile() { q("lzp-fname").textContent = src ? src.name : NEW_NAME; if (q("lzp-src").options.length) q("lzp-src").value = srcValue(); }
   async function useLvz(next, from) {
+    fileNo++; // another file is open: a save still running for the one before stops there
     lvz = next; src = from; sel = -1; img = lvz.images.length ? 0 : -1; setDirty(false);
     pics = await Lvz.pictures(lvz);
     showPalette(); showSel(); count(); showFile(); redraw();
@@ -720,9 +726,11 @@ export function mount(panel, mv) {
     const btn = q("lzp-save");
     btn.disabled = true;
     try {
-      const r = await k.saveLatest({ place, state: () => ({ src, files, items }), bytes, rev: () => edits,
-        saved: (x) => { src = x.src; }, refresh: lists });
+      const named = src.name; // a rename made while the save runs (picking an arena) is kept
+      const r = await k.saveLatest({ place, state: () => ({ src, files, items }), bytes, rev: () => edits, file: () => fileNo,
+        saved: (x) => { src = src.name !== named ? { ...x.src, name: src.name } : x.src; }, refresh: lists });
       if (!r.ok) { say(r.message, false); return false; }
+      if (r.moved) { say(`${r.src.name} saved with the map; now placing into ${src.name}.`, true); return true; }
       if (r.rev === edits) setDirty(false); // else edits are still coming in: Save LVZ stays lit
       const name = r.src.name;
       const warning = r.warning + (r.refreshFailed ? ` The lists didn't refresh: ${r.refreshFailed}` : "");
@@ -738,7 +746,8 @@ export function mount(panel, mv) {
     if (dirty && !(await save(true, place))) return "The LVZ couldn't be saved, so it wasn't put on.";
     const res = await k.publish(place);
     if (res.done.length) lists();
-    return publishWords(place, res);
+    const later = dirty ? ` Placements made since ${src.name} was saved aren't on ${place.arena} yet: Save LVZ, then Put on.` : "";
+    return publishWords(place, res) + later;
   }
 
   /** Another arena was picked: its own waiting list and files. An untouched new file gives way to what
