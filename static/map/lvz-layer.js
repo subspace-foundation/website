@@ -661,7 +661,8 @@ export function mount(panel, mv) {
     await lists();
     // a new file, named before this arena's files were known, takes a name none of them has: its Put on
     // must not replace one of the arena's files by chance
-    if (src && src.from === "new") {
+    // (also a draft saved here with no arena picked: the name was picked without this arena's files too)
+    if (src && (src.from === "new" || (src.from === "lib" && loose.includes(src.libId)))) {
       const name = freeName([...files.map((f) => f.name), ...items.map((x) => x.name)]);
       if (name !== src.name) { src = { ...src, name }; showFile(); }
     }
