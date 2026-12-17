@@ -291,3 +291,28 @@ test("a zone whose chat ids start again (a restart) has its new lines shown", as
   assert.match(lineTexts(panel).at(-1), /\|Ace\|welcome back$/);
   assert.equal(lineTexts(panel).filter((t) => t.endsWith("|back up")).length, 1, "and still never twice");
 });
+
+test("a zone that always answers next below its own ids is not a restart: no loop, each line once", async () => {
+  assert.equal(restarted(1, 0, [1]), false, "next below after, but the answer holds a line at or past it");
+  assert.equal(restarted(3, 0, [1, 2]), true, "next below after, and nothing it sends reaches it");
+  const { panel, calls } = setup();
+  await settle();
+  let asked = 0;
+  const fetch = async (url) => {
+    calls.push({ url, init: {} });
+    if (!url.startsWith(`${BASE}/chat`)) return { ok: true, json: async () => [] };
+    asked++;
+    // The same line whatever `after` says, and `next` below its own id. After a few asks it stops
+    // answering, so a re-read loop fails here instead of running forever.
+    if (asked > 8) return { ok: false, status: 500, json: async () => ({}) };
+    return { ok: true, json: async () => ({ lines: [{ id: 1, kind: "pub", name: "Nova", text: "hello", at: 0 }], next: 0 }) };
+  };
+  // The same panel, now answered by that malformed zone.
+  const odd = mount({ querySelector: () => panel.parent, createElement: (t) => new El(t, {}) }, { fetch, window: { localStorage: { getItem: () => null, setItem() {}, removeItem() {} } }, every: () => 0 });
+  await settle();
+  await odd.poll();
+  await odd.poll();
+  const texts = lineTexts(panel.parent.children[0]).map((t) => t.split("|").slice(1).join("|"));
+  assert.deepEqual(texts, ["Nova|hello"], "each line shows once, however often the panel polls");
+  assert.equal(asked, 3, "one read on mount, one per poll: the malformed zone is not re-read");
+});
