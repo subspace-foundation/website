@@ -316,3 +316,23 @@ test("a save doesn't go on into another file opened while it ran: it stops, and 
   assert.equal(f.log.filter((x) => x[0] === "upload").length, 1, "b.lvz's placements weren't saved as a.lvz");
   assert.equal(f.log.filter((x) => x[0] === "remove").length, 0, "a.lvz's copy stays");
 });
+
+test("a save that joins one made for the file open before stops too: the new file isn't saved under the old name", async () => {
+  const f = fakeKeeper({ hold: true });
+  let edits = 1, file = 1, src = art("a.lvz");
+  const savedCalls = [];
+  const args = { place: DUEL, state: () => ({ src, files: [], items: f.items() }), bytes: async () => new Uint8Array([edits]),
+    rev: () => edits, file: () => file, saved: (r) => { savedCalls.push(r.src.name); src = r.src; } };
+  const click = f.k.saveLatest(args); // a.lvz's save
+  await tick();
+  file = 2; src = art("b.lvz"); edits = 2; // "Kept in" switched to b.lvz, an image placed
+  const putOn = f.k.saveLatest(args); // Put on's save, for b.lvz, joins a.lvz's
+  f.letGo();
+  const [a, b] = await Promise.all([click, putOn]);
+  assert.equal(a.moved, true);
+  assert.equal(b.moved, true, "the joined save was a.lvz's, not b.lvz's");
+  assert.deepEqual(savedCalls, []);
+  assert.equal(src.name, "b.lvz");
+  assert.equal(f.log.filter((x) => x[0] === "upload").length, 1);
+  assert.equal(f.log.filter((x) => x[0] === "remove").length, 0);
+});

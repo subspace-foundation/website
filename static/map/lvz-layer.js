@@ -189,7 +189,7 @@ export function keeper(deps) {
       no arena), never a copy of one of the arena's own files or one opened from Your LVZ (removableCopy),
       and only once this arena's files are listed and while no Put on sends from it.
       Answers { ok, src, warning } or { ok: false, message }. */
-  async function keep({ place, src, files, items, bytes, rev }) {
+  async function keep({ place, src, files, items, bytes, rev, file }) {
     const key = pendingKey(place);
     try {
       const name = arenaSafe(src.name);
@@ -198,7 +198,7 @@ export function keeper(deps) {
       const drop = place !== null && listedKey === key && !publishing.has(key) && removableCopy(old, listFor(key), files, items, loose)
         || place === null && loose.includes(old);
       const madeBy = await deps.pilotName();
-      const at = rev ? rev() : 0; // the edits these bytes have
+      const at = rev ? rev() : 0, of = file ? file() : 0; // the edits these bytes have, and whose file
       const r = await deps.lib.uploadFile("lvz", await bytes(), { name, madeBy });
       if (!r.ok || !r.data || typeof r.data.id !== "string") return { ok: false, message: deps.armoryMessage(r) };
       let warning = "";
@@ -210,7 +210,7 @@ export function keeper(deps) {
       // with no arena picked it is only kept: nothing waits without an arena to wait for
       if (place) setListFor(key, withPending(listFor(key).filter((p) => !(drop && p.libId === old)), r.data.id, name));
       else loose.push(r.data.id);
-      return { ok: true, src: { name, from: "lib", libId: r.data.id }, warning, rev: at };
+      return { ok: true, src: { name, from: "lib", libId: r.data.id }, warning, rev: at, file: of };
     } catch (err) { return { ok: false, message: err.message }; }
   }
   async function save(args) {
@@ -233,11 +233,11 @@ export function keeper(deps) {
       refreshFailed when the refresh threw. */
   async function saveLatest({ place, state, bytes, rev, file = () => 0, saved, refresh }) {
     let r;
-    const opened = file();
     for (let tries = 0; tries < 5; tries++) {
-      r = await save({ place, ...state(), bytes, rev });
+      r = await save({ place, ...state(), bytes, rev, file });
       if (!r.ok) return r;
-      if (file() !== opened) { r = { ...r, moved: true }; break; }
+      // the bytes saved were another file's (opened since, or a joined save's): leave the open one be
+      if (r.file !== file()) { r = { ...r, moved: true }; break; }
       if (saved) saved(r);
       if (r.rev === rev()) break;
     }
@@ -730,7 +730,7 @@ export function mount(panel, mv) {
       const r = await k.saveLatest({ place, state: () => ({ src, files, items }), bytes, rev: () => edits, file: () => fileNo,
         saved: (x) => { src = src.name !== named ? { ...x.src, name: src.name } : x.src; }, refresh: lists });
       if (!r.ok) { say(r.message, false); return false; }
-      if (r.moved) { say(`${r.src.name} saved with the map; now placing into ${src.name}.`, true); return true; }
+      if (r.moved) { if (!quiet) say(`${r.src.name} ${place ? "saved with the map" : "saved in Your LVZ"}; now placing into ${src.name}.`, true); return true; }
       if (r.rev === edits) setDirty(false); // else edits are still coming in: Save LVZ stays lit
       const name = r.src.name;
       const warning = r.warning + (r.refreshFailed ? ` The lists didn't refresh: ${r.refreshFailed}` : "");
@@ -747,7 +747,7 @@ export function mount(panel, mv) {
     const res = await k.publish(place);
     if (res.done.length) lists();
     const later = dirty ? ` Placements made since ${src.name} was saved aren't on ${place.arena} yet: Save LVZ, then Put on.` : "";
-    return publishWords(place, res) + later;
+    return (publishWords(place, res) + later).trim();
   }
 
   /** Another arena was picked: its own waiting list and files. An untouched new file gives way to what
