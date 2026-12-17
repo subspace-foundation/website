@@ -454,3 +454,64 @@ test("a late answer for another kind doesn't replace the group picked since", as
   assert.equal(root.querySelector("#fd-modes-h")._text, "Ships");
   assert.deepEqual(root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text), ["G s"]);
 });
+
+/** A Foundry whose listing pages fail once each for the pages in `failOnce`. */
+function flakyFoundry(svc, failOnce) {
+  const calls = [];
+  const fails = new Set(failOnce);
+  const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data, arrayBuffer: async () => new ArrayBuffer(0) });
+  const fetch = async (path) => {
+    calls.push(path);
+    if (path === "/features/features.json") return answer(200, { features: [] });
+    if (path === "/api/me") return answer(401, { error: { code: "not_signed_in", message: "" } });
+    if (path.startsWith("/api/foundry?")) {
+      const q = new URLSearchParams(path.split("?")[1]);
+      const k = q.get("kind");
+      const p = Number(q.get("page") || 1);
+      const key = `${k}:${p}`;
+      if (fails.delete(key)) return answer(500, { error: { code: "internal", message: "Something went wrong." } });
+      const pages = svc[k] || {};
+      return answer(200, { items: pages[p] || [], page: p, next: pages[p + 1] ? p + 1 : null });
+    }
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  return { fetch, calls };
+}
+
+for (const [view, svc, failing] of [
+  ["graphic:ships", { graphic: { 1: [GFX("a", "ship1")], 2: [GFX("b", "ship1")] } }, "graphic:2"],
+  ["mode", { mode: { 1: [ITEM("M1", "One", duel)], 2: [ITEM("M2", "Two", duel)] } }, "mode:2"],
+]) {
+  test(`${view}: a failed Older keeps the page shown, and Older again tries again`, async () => {
+    // A group fills a page from as many service pages as it takes: give it 24 ships on page 1, so
+    // page 2 is Older's.
+    if (view.startsWith("graphic")) svc.graphic[1] = Array.from({ length: 24 }, (_, i) => GFX(`a${i}`, "ship1"));
+    const { fetch, calls } = flakyFoundry(svc, [failing]);
+    const { doc, root } = page();
+    mount(doc, { fetch, location: { hash: "" }, window: {} });
+    await settle();
+    const kind = root.querySelector("#fd-kind");
+    if (view !== "mode") { kind.value = view; await kind.fire("change"); await settle(80); }
+    const names = () => root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text);
+    const first = names();
+    assert.ok(first.length > 0);
+    const older = root.querySelector("#fd-older"), newer = root.querySelector("#fd-newer");
+    assert.equal(older.hidden, false);
+    await older.click();
+    await settle(80);
+    assert.deepEqual(names(), first, "still page 1");
+    assert.equal(older.hidden, false, "Older still there to try again");
+    assert.equal(newer.hidden, true, "and no Newer on page 1");
+    assert.equal(root.querySelector("#fd-page-words")._text, "Page 1");
+    assert.match(root.querySelector("#foundry-state")._text, /\S/, "the failure is said");
+    await older.click();
+    await settle(80);
+    assert.deepEqual(names(), view === "mode" ? ["Two"] : ["G b"]);
+    assert.equal(root.querySelector("#fd-page-words")._text, "Page 2");
+    assert.equal(newer.hidden, false);
+    assert.equal(older.hidden, true);
+    assert.equal(root.querySelector("#foundry-state")._text, "");
+    const twos = calls.filter((c) => c.endsWith("page=2")).length;
+    assert.equal(twos, 2, "page 2 read twice: the failure, then the retry");
+  });
+}

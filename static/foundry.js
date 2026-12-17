@@ -197,6 +197,8 @@ export function mount(doc = document, env = {}) {
   let starts = [1];
   /** Counts showPage's reads: an answer is shown only if no later read began meanwhile. */
   let reads = 0;
+  /** The read of a page turn still in flight (its count in `reads`), or 0. */
+  let turning = 0;
   /** The staff tools, for an admin: { itemTools(li, item, note) }; else null. */
   let staff = null;
 
@@ -425,27 +427,29 @@ export function mount(doc = document, env = {}) {
     return form;
   }
 
-  async function showPage() {
+  /** Shows page `to` of the current view. `page` becomes `to` only once it is shown: a failed read
+      leaves the page shown, and its Newer and Older, as they were, so Older or Newer tries again. */
+  async function showPage(to = page) {
     say(msg, "");
     let items, next;
     const seq = ++reads;
+    const failed = (r) => { turning = 0; say(state, armoryMessage(r)); return false; };
     if (group) {
-      const r = await groupPage((p) => client.list({ kind: "graphic", page: p }), group, starts[page - 1] || 1, PER_PAGE);
+      const r = await groupPage((p) => client.list({ kind: "graphic", page: p }), group, starts[to - 1] || 1, PER_PAGE);
       if (seq !== reads) return true; // a later read (another view, page or click) began meanwhile
-      if (!r.ok) { say(state, armoryMessage(r)); return false; }
+      if (!r.ok) return failed(r);
       items = r.items;
       next = r.next;
-      starts[page] = next;
+      starts[to] = next;
     } else {
-      const r = await client.list({ kind, feature, page });
+      const r = await client.list({ kind, feature, page: to });
       if (seq !== reads) return true;
-      if (!r.ok || !r.data || !Array.isArray(r.data.items)) {
-        say(state, armoryMessage(r));
-        return false;
-      }
+      if (!r.ok || !r.data || !Array.isArray(r.data.items)) return failed(r);
       items = r.data.items.filter((x) => x && typeof x.fid === "string");
       next = r.data.next;
     }
+    page = to;
+    turning = 0;
     say(state, "");
     list.replaceChildren(...items.map(card));
     empty.hidden = items.length > 0;
@@ -479,10 +483,11 @@ export function mount(doc = document, env = {}) {
     starts = [1];
     showPage();
   });
-  newer.addEventListener("click", () => { if (page > 1) { page--; showPage(); } });
-  // In a group, Older needs to know where the next page starts: a click while that page is still
-  // being read does nothing, rather than read from a start not known yet.
-  older.addEventListener("click", () => { if (group && starts[page] == null) return; page++; showPage(); });
+  /** A page turn: ignored while the last one is still being read. */
+  const turn = (to) => { if (turning && turning === reads) return; showPage(to); turning = reads; };
+  newer.addEventListener("click", () => { if (page > 1) turn(page - 1); });
+  // In a group, Older needs to know where the next page starts (the shown page's read records it).
+  older.addEventListener("click", () => { if (group && starts[page] == null) return; turn(page + 1); });
 
   async function load() {
     say(state, "Reading the Foundry…", "info");
