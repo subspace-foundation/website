@@ -82,8 +82,11 @@ function forEachReference(design, fn) {
   }
 }
 
-/** A number's digits plus `k`, keeping zero padding ("01" + 1 → "02", "09" + 1 → "10"). */
-const plus = (digits, k) => String(Number(digits) + k).padStart(digits.length, "0");
+/**
+ * A number's digits plus `k`, keeping zero padding ("01" + 1 → "02", "09" + 1 → "10"). BigInt, so
+ * a long run of digits steps exactly instead of losing precision or turning into "1e+21".
+ */
+const plus = (digits, k) => (BigInt(digits) + BigInt(k)).toString().padStart(digits.length, "0");
 
 /** `s` with its trailing number stepped by one ("x3" → "x4", "x01" → "x02"), or null when it doesn't end in one. */
 export function stepNumber(s) {
@@ -93,12 +96,14 @@ export function stepNumber(s) {
 
 /**
  * A free id for a copy of `id`: its trailing number stepped ("x3" → "x4", or x5 if x4 is taken),
- * or else "-2", "-3"... added. Kept to 32 characters, the longest id.
+ * or else "-2", "-3"... added. Kept to 32 characters, the longest id, by shortening the stem; the
+ * stem keeps at least its first letter, so a tail too long for that gets "-2"... instead.
  */
 export function copyId(id, taken) {
   const m = /^(.*?)(\d+)$/.exec(id);
   for (let k = 1; ; k++) {
-    const [stem, tail] = m ? [m[1], plus(m[2], k)] : [id, `-${k + 1}`];
+    let [stem, tail] = m ? [m[1], plus(m[2], k)] : [id, `-${k + 1}`];
+    if (!stem || tail.length > 31) [stem, tail] = [id, `-${k + 1}`];
     const out = stem.slice(0, 32 - tail.length) + tail;
     if (!taken.has(out)) return out;
   }
@@ -109,7 +114,7 @@ function stepMoment(when, counterIds) {
   let m = /^key\.F(\d+)$/.exec(when);
   if (m) return Number(m[1]) < 12 ? `key.F${Number(m[1]) + 1}` : when;
   m = /^every\.(\d+)$/.exec(when);
-  if (m) return `every.${Number(m[1]) + 1}`;
+  if (m) return `every.${plus(m[1], 1).replace(/^0+(?=\d)/, "")}`;
   m = /^counter\.(.+)\.end$/.exec(when);
   if (m) { const c = stepNumber(m[1]); return c && counterIds.has(c) ? `counter.${c}.end` : when; }
   if (!when.includes(".")) return stepNumber(when) ?? when; // a moment from main.lua

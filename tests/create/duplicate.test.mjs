@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Editor, copyId, stepNumber } from "../../static/create/editor.js";
+import { Editor, copyId, stepNumber, ID } from "../../static/create/editor.js";
 import { writeDesign, readDesign } from "../../static/create/design.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
 
@@ -145,4 +145,29 @@ test("a design with duplicates still writes and reads back", () => {
   const back = readDesign(writeDesign(ed.design));
   assert.equal(back.ok, true, back.message);
   assert.deepEqual(back.design.rules.map((r) => r.id), ["t3", "t4"]);
+});
+
+test("a long run of digits steps exactly, stays a valid id, and never hangs", { timeout: 5000 }, () => {
+  const ed = new Editor(blank());
+  const a = ed.add("text", "hud");
+  const long = "x" + "9".repeat(20);
+  assert.equal(ed.rename(a, long), null);
+  const first = ed.duplicate(long);
+  const second = ed.duplicate(long);
+  assert.equal(first, "x100000000000000000000");
+  assert.equal(second, "x100000000000000000001");
+  assert.equal(stepNumber("x" + "9".repeat(25)), "x1" + "0".repeat(25), "no 1e+25");
+  // At the 32-character limit the stem gives way; a tail of 31 nines can't step and gets -2.
+  const ids = [];
+  const taken = new Set();
+  for (const id of ["x" + "9".repeat(30), "ab" + "9".repeat(30), "x" + "9".repeat(31), "x" + "1".repeat(31)]) {
+    taken.add(id);
+    for (let n = 0; n < 2; n++) { const c = copyId(id, taken); taken.add(c); ids.push(c); }
+  }
+  for (const c of ids) assert.match(c, ID, c);
+  assert.equal(new Set(ids).size, ids.length, "every copy is new");
+  assert.equal(ids[0], "x1" + "0".repeat(30));
+  assert.equal(ids[4], "x" + "9".repeat(29) + "-2");
+  assert.equal(ids[6], "x" + "1".repeat(30) + "2");
+  assert.equal(ed.duplicateRule(0), null, "no rule there: nothing to copy");
 });
