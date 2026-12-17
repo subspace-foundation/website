@@ -27,11 +27,11 @@ function page() {
 }
 
 /** The site and a zone where Nova owns duel-pit, helps with race, and (as staff) may change pub. */
-function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")] } = {}) {
+function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, perDay = 5, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")], refuseLimits = "" } = {}) {
   const answer = (b) => {
     const a = b.args || {};
     switch (b.op) {
-      case "zone_info": return { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: { mode: "auto", per_player: perPlayer, per_day: 5, templates: ["default"], owner_writes: writes, owner_controls: controls, owner_may: "listed", owner_list: [] } } };
+      case "zone_info": return { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: { mode: "auto", per_player: perPlayer, per_day: perDay, templates: ["default"], owner_writes: writes, owner_controls: controls, owner_may: "listed", owner_list: [] } } };
       case "list_my_arenas": return { ok: { arenas: mineRecs, helping: [rec("race", "vega")], ...(myLimit !== undefined ? { per_player: myLimit } : {}) } };
       case "create_arena":
         if (a.name === "taken-one") return { refuse: [409, { error: { code: "zone_error", message: "Taken.", zone_code: "name_taken" } }] };
@@ -40,6 +40,7 @@ function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops =
         return { ok: { arena: rec(a.name, (a.to || "nova").toLowerCase()) } };
       case "list_arena_limits": return { ok: { limits } };
       case "set_arena_limit": {
+        if (refuseLimits) return { refuse: [409, { error: { code: "zone_error", message: "No.", zone_code: refuseLimits } }] };
         const rest = limits.filter((l) => l.player !== a.player.toLowerCase());
         limits = a.per_player === null ? rest : [...rest, { player: a.player.toLowerCase(), per_player: a.per_player }].sort((x, y) => x.player.localeCompare(y.player));
         return { ok: { player: a.player.toLowerCase(), per_player: a.per_player } };
@@ -328,6 +329,66 @@ test("mount: staff (per_player null) have no limit, and get Make an arena and Pl
   await settle();
   assert.deepEqual(ops(fetch, "set_arena_limit")[1], { player: "vega", per_player: null });
   assert.doesNotMatch(lim.querySelector(".ar-limits-list").textContent, /vega/);
+});
+
+test("mount: staff can ask on a zone that takes no requests from players, and the form says why", async () => {
+  const fetch = fakeSite({ myLimit: null, perDay: 0 });
+  const { root } = await open("", fetch);
+  const d = root.querySelector(".ma-start-zone");
+  assert.ok(d, "the form, for staff");
+  assert.match(d.textContent, /You are the zone's staff: no limit applies to you\./);
+  assert.doesNotMatch(d.textContent, /not taking arena requests/);
+  const go = d.all().find((e) => e.tagName === "BUTTON");
+  assert.equal(go.disabled, false, "a form staff can use, not a dead one");
+});
+
+test("mount: a player's own limit applies where the zone's PerPlayer is 0, and PerDay still does", async () => {
+  const own = await open("", fakeSite({ myLimit: 2, perPlayer: 0 }));
+  const d = own.root.querySelector(".ma-start-zone");
+  assert.ok(d);
+  assert.match(d.textContent, /You may own 2 arenas here: the zone's staff set your limit\./);
+  assert.equal(d.all().find((e) => e.tagName === "BUTTON").disabled, false);
+  const noDay = await open("", fakeSite({ myLimit: 2, perDay: 0 }));
+  const d2 = noDay.root.querySelector(".ma-start-zone");
+  assert.match(d2.textContent, /not taking arena requests/);
+  assert.equal(d2.all().find((e) => e.tagName === "BUTTON").disabled, true, "PerDay 0 still stops players");
+});
+
+test("mount: the request form's answer stays after the list is drawn again", async () => {
+  const { root } = await open("", fakeSite({ perPlayer: 2 }));
+  const d = root.querySelector(".ma-start-zone");
+  const [name, pitch] = d.all().filter((e) => e.tagName === "INPUT");
+  await name.type_("sky-hall");
+  await pitch.type_("High up.");
+  await d.querySelector("form").fire("submit");
+  await settle();
+  assert.match(root.querySelector("#ma-state").textContent, /sky-hall is open\./);
+});
+
+test("mount: Players' limits says the zone's refusal in words", async () => {
+  const fetch = fakeSite({ myLimit: null, ops: ["zone_info", "list_arenas", "set_arena_limit", "list_arena_limits"], refuseLimits: "forbidden" });
+  const { root } = await open("", fetch);
+  const lim = root.querySelector(".ma-limits-zone");
+  lim.open = true;
+  await lim.fire("toggle");
+  await settle();
+  const [who, count] = lim.all().filter((e) => e.tagName === "INPUT");
+  await who.type_("Orion");
+  await count.type_("2");
+  await lim.querySelector("form").fire("submit");
+  await settle();
+  assert.match(lim.textContent, /Only the zone's staff who look after its arenas can set a player's limit\./);
+  const unknown = await open("", fakeSite({ myLimit: null, ops: ["zone_info", "list_arenas", "set_arena_limit", "list_arena_limits"], refuseLimits: "unknown_player" }));
+  const l2 = unknown.root.querySelector(".ma-limits-zone");
+  l2.open = true;
+  await l2.fire("toggle");
+  await settle();
+  const [w2, c2] = l2.all().filter((e) => e.tagName === "INPUT");
+  await w2.type_("Nobody");
+  await c2.type_("2");
+  await l2.querySelector("form").fire("submit");
+  await settle();
+  assert.match(l2.textContent, /The zone knows no player called Nobody\./);
 });
 
 test("mount: a staff op the zone refuses reads as a sentence", async () => {

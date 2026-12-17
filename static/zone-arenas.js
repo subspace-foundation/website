@@ -367,13 +367,25 @@ function kit(el) {
 }
 
 /** The form that asks the zone for an arena of the player's own (request_arena), with the zone's
-    policy above it. `ctx`: { el, say, ask, zoneMessage, left, zid, policy, onDone(rec) }. My zones'
-    Arena requests tab and My arenas both show it. Returns the part, to be put on the page. */
+    policy above it. `ctx`: { el, say, ask, zoneMessage, left, zid, policy, limit, onDone(rec, words) }.
+    My zones' Arena requests tab and My arenas both show it. `limit` (zone-link 0.21.0, from
+    arenaLimit): the most arenas this player may own, Infinity for staff, whom neither PerPlayer nor
+    PerDay limits; left out, the policy's. Returns the part, to be put on the page. */
 export function startArenaForm(ctx) {
-  const { el, say, ask, zoneMessage, left = () => false, zid, policy, onDone } = ctx;
+  const { el, say, ask, zoneMessage, left = () => false, zid, policy, limit, onDone } = ctx;
   const { status, field, input, button } = kit(el);
   const box = el("div", "ar-start");
-  const lines = policyLines(policy);
+  // the policy as it applies to this player: staff have no limit; a player's own limit replaces PerPlayer
+  let shown = policy;
+  const own = [];
+  if (policy && limit === Infinity) {
+    shown = { ...policy, per_player: undefined, per_day: undefined };
+    own.push("You are the zone's staff: no limit applies to you.");
+  } else if (policy && Number.isInteger(limit) && limit !== policy.per_player) {
+    shown = { ...policy, per_player: undefined };
+    own.push(`You may own ${plural(limit, "arena")} here: the zone's staff set your limit.`);
+  }
+  const lines = [...policyLines(shown), ...own];
   if (lines.length) {
     const ul = el("ul", "ar-policy");
     for (const t of lines) ul.append(el("li", "", t));
@@ -408,7 +420,7 @@ export function startArenaForm(ctx) {
   acts.append(go);
   const startMsg = status("alert");
   form.append(acts, startMsg);
-  if (policy && !takesRequests(policy)) go.disabled = true;
+  if (shown && !takesRequests(shown)) go.disabled = true;
   else if (policy && !templates.length) {
     go.disabled = true;
     startMsg.textContent = "The zone has no arena setup to start one from, so it can't take requests now.";
@@ -590,7 +602,7 @@ export async function showArenaLimits(box, ctx) {
       const back = button(`Back to the zone's ${zoneLimit}`);
       back.setAttribute("aria-label", `Put ${l.player} back to the zone's limit of ${zoneLimit}`);
       back.addEventListener("click", () => set(l.player, null, back));
-      li.append(el("span", "ar-limit-name", l.player), el("span", "ar-limit-count", `may own ${plural(l.per_player, "arena")}`), back);
+      li.append(el("span", "ar-limit-name", l.player), el("span", "ar-limit-count", `: may own ${plural(l.per_player, "arena")}`), back);
       ul.append(li);
     }
     list.replaceChildren(ul);

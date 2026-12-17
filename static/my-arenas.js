@@ -458,7 +458,7 @@ export function mount(doc = document, env = {}) {
       const recs = mine && Array.isArray(mine.arenas) ? mine.arenas : [];
       const owned = recs.filter((r) => r && typeof r.name === "string" && r.state !== "declined").map((r) => r.name);
       // a new arena redraws the list, and this section with it: its words go above the list
-      const ctx = { el, say, ask, zoneMessage, zid: z.zone_id, policy, onDone: async (_rec, done) => { await load(); if (done) say(state, done, "ok"); } };
+      const ctx = { el, say, ask, zoneMessage, zid: z.zone_id, policy, limit: arenaLimit(policy, mine), onDone: async (_rec, done) => { await load(); if (done) say(state, done, "ok"); } };
       if (mayStart(policy, owned.length, mine)) {
         const d = el("details", "ma-start-zone");
         d.append(el("summary", "", `Start an arena in ${zoneWords(z.zone_id)}`));
