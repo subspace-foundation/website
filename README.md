@@ -271,6 +271,17 @@ board through the site service's `/api/board` (site-service `docs/api.md`, "Feat
 reads it, signed-in pilots suggest and vote, and the site's admins move, merge and remove cards and
 edit the path. Tests: `node --test 'tests/roadmap/*.test.mjs'` and `tests/test_roadmap_page.py`.
 
+## Wormhole's live chat
+
+Wormhole's page (`/zones/wormhole/`) shows the zone's live chat (`static/chat.js`,
+`static/chat.css`), ported from the Dare zone's home page panel: an arena's public chat and who is
+in it, with an arena picker, Hide, and a size dragged from its edges that the browser remembers. It
+is read-only. It reads the zone's webstatus (oss-server `docs/webstatus.md`: `/arenas`, `/players`,
+`/chat`) through the site: `deploy/Caddyfile.snippet` relays those three, GET only and without the
+visitor's cookies, from `/live/wormhole/` to the zone's `/play/api/`, so the page keeps
+`connect-src 'self'` and the zone needs no CORS. Talking from the site waits on a bridge in
+oss-server. Tests: `node --test 'tests/chat/*.test.mjs'` and `tests/test_chat_panel.py`.
+
 ## The Download page
 
 `/download/` links each program's files on GitHub's `releases/latest/download/<name>`, whose names

@@ -52,6 +52,15 @@ The guards run in CI on every pull request: the `node --test` suites (`tests/*/*
 - Item icons can be edited by frame, background and contents separately. — needs test (#375)
 - Slots the game has no use for are still offered as free images. — needs test (#376)
 
+## Zone chat
+
+- Wormhole's page shows an arena's live public chat and who is in it, for anyone, without signing in;
+  the panel resizes from its edges and remembers its size, and Hide folds it away. — `tests/chat/chat.test.mjs`,
+  `tests/test_chat_panel.py`
+- A chat line is shown once, whatever the zone sends again, and chat from the zone is only ever
+  text. — `tests/chat/chat.test.mjs`
+- Talking from the site. — needs test (waits on a zone-side bridge in oss-server)
+
 ## Roadmap
 
 - Anyone sees the milestone path and the board, five columns in order and best first; signed in, a

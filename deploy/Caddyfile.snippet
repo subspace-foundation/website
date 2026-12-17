@@ -46,6 +46,27 @@ hub.example.org {
 	@static path /static/*
 	header @static Cache-Control "no-cache"
 
+	# Wormhole's page shows the zone's live chat (static/chat.js). The zone's webstatus
+	# (oss-server docs/webstatus.md) serves it under /play/api/ on the zone's own host;
+	# the site relays its three public reads here, GET only, so the page keeps
+	# connect-src 'self' and the zone needs no CORS. Nothing of the visitor's goes
+	# on: no cookie, no Authorization. Put Wormhole's host (build.py WORMHOLE_URL) in
+	# place of wormhole.example.org.
+	handle_path /live/wormhole/* {
+		@read {
+			method GET
+			path /arenas /players /chat
+		}
+		handle @read {
+			rewrite * /play/api{uri}
+			reverse_proxy https://wormhole.example.org {
+				header_up -Cookie
+				header_up -Authorization
+			}
+		}
+		respond 404
+	}
+
 	file_server
 
 	handle_errors {
