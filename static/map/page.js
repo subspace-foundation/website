@@ -28,7 +28,8 @@ import { directoryPath, joinHref, searchProblem } from "../arena-directory.js";
 import { armory, armoryMessage } from "../armory-api.js";
 import { Autotile } from "./autotile.js";
 import { OBJECTS, MAX_SIZE, isObject, loadSheets, drawObject } from "./objects.js";
-import { FOUNDRY, LEGACY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff, findLegacy, legacyPlan, legacyRetile } from "./tilesets.js";
+import { FOUNDRY, LEGACY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff } from "./tilesets.js";
+import { moveLegacyMap } from "./legacy-move.js";
 import { CLASSIC, classicBuilt, loadCollection, sourceLine } from "../tiles/classic.js";
 import { restyleMap, fillMap, THEME_CHOICES } from "./restyle.js";
 import { history, applyTiles } from "./history.js";
@@ -236,7 +237,8 @@ async function replaceMap(next, nextPrefix, nextTileset, note, madeLabels, { onl
 // ---- a map saved with an old four-set sheet (website#359) -----------------------------------------
 // The generated sheets went from four wall sets to three. A map that carries one of the old sheets
 // (known by its art: tilesets.js findLegacy) moves to the sheet that replaced it, as one undo step that
-// puts the old tiles and the old tileset back.
+// puts the old tiles and the old tileset back. The move and its step are legacy-move.js, without the
+// DOM; this is the page's wiring: the map's state, the undo stack and the screen.
 const legacy = [];
 async function loadSheet(addr) {
   const [b, j] = await Promise.all([fetch(`${addr}.bmp`), fetch(`${addr}.json`)]);
@@ -245,27 +247,12 @@ async function loadSheet(addr) {
   return bmp ? { bmp, sets: wallSets(await j.text()).sets } : null;
 }
 async function moveLegacy(opened) {
-  const old = tilesetBmp(prefix), e = findLegacy(old, legacy);
-  if (!e) return;
-  const targets = {};
-  try {
-    for (const a of new Set(e.sets.map((x) => x.sheet))) { const t = await loadSheet(a); if (!t) throw new Error(a); targets[a] = t; }
-  } catch { say(`${opened} It was saved with the old four-set ${e.name.replace(/ \(four sets\)$/, "")} tiles, and the tiles that replaced them couldn't be loaded: it keeps its own.`, false); return; }
-  const plan = legacyPlan(grid, e, old, targets), t = targets[plan.sheet];
-  // no wall in any old set: nothing to move; the map keeps its own tileset, unchanged (website#366)
-  if (!plan.used.length) return;
-  const before = { prefix, mapTileset, choice, ownSets };
-  const step = legacyRetile(grid, plan, t.sets);
-  prefix = prefixFor(prefix, "foundry", t.bmp); mapTileset = Lvl.decodeBmp(t.bmp);
-  choice = choiceFor(t.bmp, arts); ownSets = choice === "own" ? t.sets : null;
-  step.art = [before, { prefix, mapTileset, choice, ownSets }];
-  const was = e.name.replace(/ \(four sets\)$/, ""), now = (t.sets[0] && t.sets[0].name.split(": ")[0]) || "the new tiles";
-  const byColour = plan.used.filter((k) => e.sets[k].sheet !== plan.sheet).map((k) => `its ${e.sets[k].name} walls have no place on ${now}, so they took ${(t.sets[plan.map[k]].name || "").split(": ").pop()}, the closest colour`);
-  step.undone = "Back to the old four-set tiles, as the map was saved.";
-  step.redone = `${opened} Moved from the old four-set ${was} tiles to ${now}: ${tilesWord(step.length)} retiled${byColour.length ? `; ${byColour.join("; ")}` : ""}. Undo puts the old tiles and tileset back.`;
-  undoStack.push(step); redoStack.length = 0;
-  applyChoice(); noteBlankSlots(); changed(); drawMini(); draw();
-  say(step.redone, true);
+  await moveLegacyMap({
+    grid, prefix, mapTileset, choice, ownSets, arts, legacy, loadSheet, decodeBmp: Lvl.decodeBmp, say, opened,
+    setArt(next) { ({ prefix, mapTileset, choice, ownSets } = next); },
+    push(step) { undoStack.push(step); redoStack.length = 0; },
+    redraw() { applyChoice(); noteBlankSlots(); changed(); drawMini(); draw(); },
+  });
 }
 
 async function openFile(f) {
