@@ -202,7 +202,7 @@ export function cardsOf(s, variants, narrow = {}) {
   return narrow.choices ? all.filter((c) => narrow.choices.includes(lower(c.id))) : all;
 }
 
-const INT_MIN = -2147483648;
+const INT_MIN = -2147483648, INT_MAX = 2147483647;
 
 /** The values an owner (or staff, with no `narrow`) may give a number setting: { lo, hi }. A
     `volume` is always 0–100: `[owner]` takes `min` and `max` only for `int`, `number` and `scale`
@@ -222,6 +222,7 @@ export function sliderRange(s, narrow = {}) {
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || !(step > 0)) return null;
   if (s.type === "int") {
     const base = s.min ?? INT_MIN;
+    lo = Math.max(lo, INT_MIN); hi = Math.min(hi, INT_MAX);
     lo = base + Math.ceil((lo - base) / step) * step;
     hi = base + Math.floor((hi - base) / step) * step;
   }
@@ -258,7 +259,8 @@ export function lookProblem(s, variants, value, narrow = {}) {
     case "int": case "number": case "scale": case "volume": {
       const { lo, hi } = numberRange(s, narrow);
       const kind = s.type === "number" || s.type === "scale" ? "A number" : "A whole number";
-      const range = Number.isFinite(lo) && Number.isFinite(hi) ? ` from ${lo} to ${hi}${unit}` : "";
+      const steps = s.type === "int" && (s.step ?? 1) > 1 ? `, in steps of ${s.step} from ${s.min ?? INT_MIN}` : "";
+      const range = Number.isFinite(lo) && Number.isFinite(hi) ? ` from ${lo} to ${hi}${unit}${steps}` : "";
       if (typeof value !== "number" || !Number.isFinite(value)) return `${kind}${range}.`;
       if (!ok || value < lo || value > hi) {
         if (ok && (value < lo || value > hi) && (narrow.min !== undefined || narrow.max !== undefined)) return `The zone lets owners set${range}.`;
@@ -335,6 +337,18 @@ export function resetArgs(rows, own) {
   const out = {};
   for (const { s, locked } of rows) if (!locked && s.key in own) out[LOOK + s.key] = null;
   return out;
+}
+
+/** A note for an `int` whose range for owners holds no value on its step grid, or "": nothing
+    there is one the zone takes, so the owner can set none. */
+export function gridNote(s, narrow) {
+  if (s.type !== "int" || !narrow || (narrow.min === undefined && narrow.max === undefined) || !((s.step ?? 1) > 1)) return "";
+  const { lo, hi } = numberRange(s, narrow);
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return "";
+  const base = s.min ?? INT_MIN, step = s.step;
+  if (base + Math.ceil((lo - base) / step) * step <= hi) return "";
+  const unit = s.unit ? ` ${s.unit}` : "";
+  return `The zone lets owners set from ${lo} to ${hi}${unit}, and this setting goes in steps of ${step} from ${base}: there is no value you can set.`;
 }
 
 /** A note for a value the arena has that the owner may no longer set as it is (outside `[owner]`'s
@@ -462,6 +476,7 @@ export function showLookEditor(box, kit) {
   const curRows = () => rows.map((r) => (lockedNow.has(r.s.key) && !r.locked ? { ...r, locked: true } : r));
   const pendingArgs = () => lookArgs(curRows(), own, start, edits, { baseKnown, values });
   const notes = () => new Map(curRows().filter((r) => !r.locked).map((r) => [r.s.key, outsideNote(r.s, look.variants, own, r.narrow)]).filter(([, w]) => w));
+  const grids = new Map(rows.filter((r) => !r.locked).map((r) => [r.s.key, gridNote(r.s, r.narrow)]).filter(([, w]) => w));
 
   const sec = el("section", "lk");
   sec.dataset.lookOf = label;
@@ -735,7 +750,8 @@ export function showLookEditor(box, kit) {
         const { lo, hi, step } = range || {};
         // a box when the value now is off the slider: it could not show it, nor pick its own end
         const v0 = get(i);
-        const slider = range !== null && typeof v0 === "number" && v0 >= lo && v0 <= hi && (s.type !== "int" || (v0 - lo) % step === 0);
+        const onGrid = (x) => Math.abs((x - lo) / step - Math.round((x - lo) / step)) < 1e-9;
+        const slider = range !== null && typeof v0 === "number" && v0 >= lo && v0 <= hi && onGrid(v0);
         const shownV = (x) => (s.type === "scale" ? `${Math.round(x * 100)}%` : s.type === "volume" ? `${x}%` : `${x}${s.unit ? ` ${s.unit}` : ""}`);
         const read = (t) => (s.type === "int" || s.type === "volume" ? (INTEGER.test(t) ? Number(t) : NaN) : /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN);
         if (slider) {
@@ -787,7 +803,7 @@ export function showLookEditor(box, kit) {
       if (!x) continue;
       x.node.hidden = !shown(r.s, values);
       const p = refusedBy.get(r.s.key) || problems.get(r.s.key) || "";
-      const note = p || r.s.key in edits ? "" : outside.get(r.s.key) || "";
+      const note = p ? "" : grids.get(r.s.key) || (r.s.key in edits ? "" : outside.get(r.s.key) || "");
       x.hint.textContent = p || note || x.base;
       x.hint.dataset.kind = p ? "err" : note ? "info" : "";
       for (const i of x.inputs || []) i.setAttribute("aria-invalid", p ? "true" : "false");
