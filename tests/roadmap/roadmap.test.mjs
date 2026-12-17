@@ -75,11 +75,21 @@ const BOARD = (over = {}) => ({
   milestones: MILESTONES, max: { title: 100, body: 1000, note: 140, milestones: 12 }, ...over,
 });
 
-async function open(routes = {}, { board = BOARD(), hash = "", confirm = () => true } = {}) {
+/** A sessionStorage stand-in: the few methods the page uses, over a plain object. */
+function storage(items = {}) {
+  return {
+    items: { ...items },
+    getItem(k) { return k in this.items ? this.items[k] : null; },
+    setItem(k, v) { this.items[k] = String(v); },
+    removeItem(k) { delete this.items[k]; },
+  };
+}
+
+async function open(routes = {}, { board = BOARD(), hash = "", confirm = () => true, sessionStorage } = {}) {
   const page = skeleton();
   const fetch = router({ "GET /api/board": [200, board], ...routes });
   const location = { hash, href: "/roadmap/" };
-  await mount(page.doc, { fetch, location, window: { confirm } });
+  await mount(page.doc, { fetch, location, window: { confirm }, sessionStorage });
   await settle();
   const $ = (id) => page.doc.querySelector("#" + id);
   const col = (k) => page.top.querySelector("." + k);
@@ -326,6 +336,31 @@ test("a link to a card marks it", async () => {
   const { card } = await open({}, { hash: "#f2" });
   assert.ok(card(2).className.includes("linked"));
   assert.ok(!card(1).className.includes("linked"));
+});
+
+test("a card link survives sign-in: it is kept, and coming back marks and scrolls to the card", async () => {
+  const store = storage();
+  const board = BOARD({ me: null, cards: [CARD(12), CARD(1)] });
+  const away = await open({}, { board, hash: "#f12", sessionStorage: store });
+  await away.card(12).querySelector(".up").click();
+  await settle();
+  assert.equal(away.location.href, "/sign-in/?next=%2Froadmap%2F");
+  assert.equal(store.items["roadmap.card"], "#f12", "the card is kept for the way back");
+
+  const back = await open({}, { board, sessionStorage: store });
+  assert.equal(back.location.hash, "#f12");
+  assert.ok(back.card(12).className.includes("linked"));
+  assert.equal(back.doc.scrolled?.id, "f12");
+  assert.equal("roadmap.card" in store.items, false, "the key is used up");
+});
+
+test("a stored value that is not a card link is ignored and cleared", async () => {
+  const store = storage({ "roadmap.card": "not-a-card" });
+  const back = await open({}, { sessionStorage: store });
+  assert.equal(back.location.hash, "");
+  assert.equal(back.doc.scrolled, undefined);
+  assert.ok(!back.card(1).className.includes("linked"));
+  assert.equal("roadmap.card" in store.items, false, "the key is cleared");
 });
 
 test("when the service can't be reached the page says so", async () => {
