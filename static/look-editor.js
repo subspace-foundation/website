@@ -912,7 +912,8 @@ export function showLookEditor(box, kit) {
   closeB.addEventListener("click", () => { if (kit.onClose) kit.onClose(); });
 
   /** website#446, a row's "Use the zone's look": the reset's one key — `null` for it alone through
-      the same save the review applies — then the look is re-read, the other rows as they were. */
+      the same save the review applies — then the look is re-read and only that row returns to what
+      it inherits; the other rows keep their values and any edits not applied. */
   async function removeOwn(s, b) {
     say(msg, "Applying…", "info");
     b.disabled = true;
@@ -921,15 +922,18 @@ export function showLookEditor(box, kit) {
     b.disabled = false;
     if (!r) return;
     if (!r.ok) { showRefusal(r); return; }
-    const { settings, ok } = afterWrite(args, r);
+    const { settings, ok } = afterWrite(args, r, [s.key]);
     say(msg, `Applied: ${s.name || s.key} uses ${inheritedOf(s)} again.`, "ok");
     h.focus?.(); // the button is gone with the value it took away: keep the keyboard's place
     if (kit.onSaved) kit.onSaved(settings, ok);
   }
 
   /** Re-reads the target's settings after a write of `args`, and the editor with them: what the
-      target has now, every value back at what it starts at, nothing pending. The write's answer. */
-  function afterWrite(args, r) {
+      target has now, and every value back at what it starts at, nothing pending — except given
+      `keys` (a row's removal, website#446): only those rows come back to their start and lose
+      their edits, and the other rows keep their values and pending edits as they were. The write's
+      answer. */
+  function afterWrite(args, r, keys = null) {
     const after = { ...(kit.own || {}) };
     for (const [k, v] of Object.entries(args)) {
       for (const x of Object.keys(after)) if (lower(x) === lower(k)) delete after[x];
@@ -940,10 +944,19 @@ export function showLookEditor(box, kit) {
     kit.own = settings;
     own = ownTexts(look, settings);
     start = startValues(look, own, fallback);
-    values = { ...start };
-    edits = {};
-    problems.clear();
-    refusedBy.clear();
+    if (keys) {
+      for (const k of keys) {
+        values[k] = start[k];
+        delete edits[k];
+        problems.delete(k);
+        refusedBy.delete(k);
+      }
+    } else {
+      values = { ...start };
+      edits = {};
+      problems.clear();
+      refusedBy.clear();
+    }
     render();
     return { settings, ok };
   }

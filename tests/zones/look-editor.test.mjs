@@ -406,6 +406,30 @@ test("a row's Use the zone's look sends null for that one key and re-reads; the 
   assert.match(rowOf(sec, "music").textContent, /40%/, "the locked row is untouched too");
 });
 
+test("a row's Use the zone's look keeps the other rows' edits not applied", async () => {
+  const { sec, sent } = kitFor();
+  const hex = rowOf(sec, "accent").all().find((e) => e.className.includes("lk-hex"));
+  await hex.type_("#FF8800");
+  assert.match(sec.textContent, /1 change not applied/);
+  await rowOf(sec, "style").button("Use the zone's look").click();
+  await settle();
+  assert.deepEqual(sent, [{ "look.style": null }], "only Style's key is written");
+  const style = rowOf(sec, "style");
+  assert.equal(style.button("Use the zone's look"), null, "Style shows as inherited");
+  assert.match(style.textContent, /From the zone's look/);
+  assert.equal(style.all().find((e) => e.type === "radio" && e.checked).value, "classic", "Style falls back to the pack's default");
+  const accent = rowOf(sec, "accent").all().find((e) => e.className.includes("lk-hex"));
+  assert.equal(accent.value, "#FF8800", "the Accent edit survives the re-read, in its control");
+  assert.match(sec.textContent, /1 change not applied/, "and is still pending");
+  await sec.button("Save…").click();
+  await settle();
+  const review = sec.querySelector(".lk-review");
+  assert.match(review.textContent, /Accent: the zone's look → #FF8800/);
+  await review.button("Apply").click();
+  await settle();
+  assert.deepEqual(sent, [{ "look.style": null }, { "look.accent": "#FF8800" }]);
+});
+
 test("staff: the taken-away row shows the zone's value or the pack's default, and where it comes from", async () => {
   const { sec, sent } = kitFor({
     rows: lookRows(LOOK, { staff: true }), unset: "the zone's value",
