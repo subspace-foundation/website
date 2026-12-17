@@ -28,6 +28,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -536,13 +537,15 @@ class Feature:
     readme: str = ""
     changelog: str = ""  # CHANGELOG.md, as text; the Update step on My zones shows the newer entries
     migrate: dict = field(default_factory=dict)  # {version: {"rename": {old: new}, "drop": [key]}}
-    versions: dict = field(default_factory=dict)  # older version -> {"settings", "migrate", "owner", "pack_settings"}, newest first
+    versions: dict = field(default_factory=dict)  # older version -> {"settings", "migrate", "owner", "pack_settings", "look"}, newest first
     owner: dict | None = None  # [owner], {"settings": {key: {"min", "max", "choices"}}}, or None: staff only
     pack_settings: dict = field(default_factory=dict)  # [pack_settings], key -> {"type", "from", "choices"} or {"type", "min", "max"}
     signature: str = ""  # the signature file's text; "" in an --unsigned build
     key: str = ""  # the publisher key that signed it
     source_url: str = ""
     source_name: str = ""
+    look: dict | None = None
+    variant_images: dict = field(default_factory=dict)
 
     @property
     def sig_name(self) -> str:
@@ -582,6 +585,7 @@ class Feature:
             # [pack_settings] ("Pack choices"): each choice the zone passes to the pack, with the
             # pack's layouts as its choices ({"id", "name", "description"}, the default first).
             "pack_settings": self.pack_settings,
+            **({"look": self.look} if self.look else {}),
             "page": f"/features/{self.feature_id}/",
             "source": self.source_url,
         }
@@ -614,6 +618,7 @@ def read_bundle(zip_path: Path) -> Feature:
             module = {"id": mt["id"], "version": mt["version"], "api": mt["api"],
                       "settings": [{k: s[k] for k in SETTING_KEYS if k in s} for s in mt.get("setting", [])]}
         pack = None
+        look, images = None, {}
         layouts: list[dict] = []
         if isinstance(ft.get("pack"), dict):
             pt = ft["pack"]
@@ -626,7 +631,11 @@ def read_bundle(zip_path: Path) -> Feature:
                 pz.write_bytes(body)
                 p = read_pack(pz)
             with zipfile.ZipFile(io.BytesIO(body)) as inner_zip:
-                layouts = pack_layouts(tomllib.loads(inner_zip.read("manifest.toml").decode("utf-8")))
+                manifest = tomllib.loads(inner_zip.read("manifest.toml").decode("utf-8"))
+                layouts = pack_layouts(manifest)
+                look, images = pack_look(manifest, inner_zip, ft["id"], zip_path.name)
+                if len(body) > 2_621_440 and (not pt.get("cosmetic") or "game_hud" in manifest):
+                    print(f"warning: {zip_path.name}: {p.pack_id} is {len(body)} bytes, over 2.5 MiB", file=sys.stderr)
             pack = {"id": pt["id"], "version": pt["version"], "sha256": pt["sha256"],
                     "cosmetic": bool(pt.get("cosmetic", False)), "name": p.name, "size": len(body),
                     "api_version": p.api_version}
@@ -674,6 +683,7 @@ def read_bundle(zip_path: Path) -> Feature:
         changelog=changelog,
         migrate=migrate,
         owner=owner_table(ft.get("owner"), zip_path.name),
+        look=look, variant_images=images,
         pack_settings=pack_choices(ft.get("pack_settings"), layouts, zip_path.name),
     )
 
@@ -696,6 +706,339 @@ def pack_layouts(manifest: dict) -> list[dict]:
         seen.add(lid)
         out.append({"id": lid, "name": name, "description": desc})
     return out
+
+
+LOOK_MESSAGES = {
+    "variant_type": 'variant must be a list of tables, each with the text fields set, id, name and dir.',
+    "variant_count": 'variant must list 1 to 128 variants.',
+    "variant_missing": 'variant {i} is missing the field "{f}".',
+    "variant_set": 'variant {i} set "{v}" is not valid: use lowercase letters, digits or "_", starting with a letter (at most 24).',
+    "variant_sets": 'variant {i} set "{v}" would be a ninth set: a pack has at most 8.',
+    "variant_id": 'variant {i} id "{v}" is not valid: use lowercase letters, digits, "_" or "-" (at most 32).',
+    "variant_duplicate": 'variant {i} id "{v}" is already used by an earlier variant of set "{s}".',
+    "variant_set_full": 'variant {i} would be the 17th variant of set "{v}": a set has at most 16.',
+    "variant_length": 'variant {i} {f} must be {lo} to {hi} characters long.',
+    "variant_dir": 'variant {i} dir "{v}" is not a folder of the pack.',
+    "variant_preview": 'variant {i} preview "{v}" is not a .png file of the pack.',
+    "setting_type": 'setting must be a list of tables, each with the text fields key, type and name.',
+    "setting_count": 'setting must list 1 to 32 settings.',
+    "setting_missing": 'setting {i} is missing the field "{f}".',
+    "setting_key": 'setting {i} key "{v}" is not valid: use lowercase letters, digits or "_", starting with a letter (at most 24).',
+    "setting_duplicate": 'setting {i} key "{v}" is already used by an earlier setting.',
+    "setting_kind": 'setting {i} type "{v}" is not a setting type.',
+    "setting_length": 'setting {i} {f} must be {lo} to {hi} characters long.',
+    "setting_player": 'setting {i} player may be true only on a color, bool, scale or volume setting.',
+    "setting_per_team": 'setting {i} per_team must be a whole number from 1 to 8, on a color, bool, int or number setting.',
+    "setting_range": 'setting {i} {f} is not valid for a {t} setting.',
+    "setting_from": 'setting {i} from "{v}" names no variant set of the pack.',
+    "setting_default": 'setting {i} default is not a valid value for it.',
+    "setting_show_if": 'setting {i} show_if must name another setting that is a bool, choice or variant, and one of its values.',
+}
+LOOK_KEY = r"[a-z][a-z0-9_]{0,23}"
+LOOK_ID = r"[a-z0-9_-]{1,32}"
+LOOK_INTEGER = r"-?(?:0|[1-9][0-9]*)"
+
+
+def look_color(v):
+    if isinstance(v, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", v):
+        return v.upper()
+
+
+def look_number(v, places):
+    return type(v) in (int, float) and abs(v) <= 10**9 and round(v, places) == v
+
+
+def look_scalar(s, variants, v):
+    """Check and normalise one typed value, shared by defaults, show_if and store values."""
+    t = s["type"]
+    if t == "color":
+        color = look_color(v)
+        if not s["palette"] or color in s["palette"]:
+            return color
+    elif t == "text" and isinstance(v, str) and len(v.encode()) <= s["max"]:
+        plain = v
+        for token in s["tokens"]:
+            plain = plain.replace("{" + token + "}", " ")
+        if not re.search(r"[\x00-\x1f\x7f-\x9f{}]", plain):
+            return v
+    elif t == "int" and type(v) is int and s["min"] <= v <= s["max"] and (v - s["min"]) % s["step"] == 0:
+        return v
+    elif t in ("number", "scale") and look_number(v, 6 if t == "number" else 2) and s["min"] <= v <= s["max"]:
+        return v
+    elif t == "volume" and type(v) is int and 0 <= v <= 100:
+        return v
+    elif t == "bool" and type(v) is bool:
+        return v
+    elif t == "choice" and any(c["id"] == v for c in s["choices"]):
+        return v
+    elif t == "variant" and any(c["set"] == s["from"] and c["id"] == v for c in variants):
+        return v
+    elif t == "anchor" and isinstance(v, dict):
+        a, x, y = v.get("anchor"), v.get("dx", 0), v.get("dy", 0)
+        if (isinstance(a, str) and re.fullmatch("[tmb][lcr]", a)
+                and all(type(n) is int and abs(n) <= 200 for n in (x, y))):
+            return {"anchor": a, "dx": x, "dy": y}
+
+
+def read_look_value(setting, variants, text):
+    """Read the pack settings store's text form. None means use the default."""
+    def parse(v):
+        t = setting["type"]
+        if t == "bool":
+            v = {"0": False, "1": True}.get(v)
+        elif t in ("int", "volume") and re.fullmatch(LOOK_INTEGER, v):
+            v = int(v)
+        elif t == "number" and len(v) <= 16 and re.fullmatch(LOOK_INTEGER + r"(?:\.[0-9]{1,6})?", v):
+            v = float(v)
+        elif t == "scale" and re.fullmatch(r"[0-9]+(?:\.[0-9]{1,2})?", v):
+            v = float(v)
+        elif t == "anchor":
+            parts = v.split(",")
+            if len(parts) == 1:
+                v = {"anchor": v}
+            elif len(parts) == 3 and all(re.fullmatch(LOOK_INTEGER, n) for n in parts[1:]):
+                v = {"anchor": parts[0], "dx": int(parts[1]), "dy": int(parts[2])}
+        return look_scalar(setting, variants, v)
+
+    if len(text.encode()) > 135:
+        return None
+    if not setting["per_team"]:
+        return parse(text)
+    values = [parse(part) for part in text.split(";")]
+    if len(values) == setting["per_team"] and None not in values:
+        return values
+
+
+class LookProblem(ValueError):
+    def __init__(self, code, i=None, f=None, **args):
+        table = code.split("_")[0]
+        self.problem = {"code": code, "where": f"{table}.{i}.{f}" if i else table,
+                        "message": LOOK_MESSAGES[code].format(i=i, f=f, **args)}
+
+
+def look_rows(table, rows, fields, limit):
+    if rows is None:
+        return []
+    if not isinstance(rows, list) or any(
+            not isinstance(row, dict) or any(k in row and type(row[k]) is not t for k, t in fields.items())
+            for row in rows):
+        raise LookProblem(table + "_type")
+    if not 1 <= len(rows) <= limit:
+        raise LookProblem(table + "_count")
+    return rows
+
+
+def look_path(path):
+    return len(path) <= 128 and all(p not in (".", "..") and re.fullmatch(r"[a-z0-9._-]+", p)
+                                   for p in path.split("/"))
+
+
+def look_variants(rows, files):
+    fields = dict.fromkeys(("set", "id", "name", "description", "dir", "preview"), str)
+    sets, out = {}, []
+    for i, row in enumerate(look_rows("variant", rows, fields, 128), 1):
+        for f in fields:
+            if f not in row:
+                if f in ("description", "preview"):
+                    continue
+                raise LookProblem("variant_missing", i, f)
+            v = row[f]
+            if f == "set":
+                if not re.fullmatch(LOOK_KEY, v):
+                    raise LookProblem("variant_set", i, f, v=v)
+                ids = sets.setdefault(v, set())
+                if len(sets) > 8:
+                    raise LookProblem("variant_sets", i, f, v=v)
+            elif f == "id":
+                if not re.fullmatch(LOOK_ID, v):
+                    raise LookProblem("variant_id", i, f, v=v)
+                if v in ids:
+                    raise LookProblem("variant_duplicate", i, f, v=v, s=row["set"])
+                ids.add(v)
+                if len(ids) > 16:
+                    raise LookProblem("variant_set_full", i, f, v=row["set"])
+            elif f in ("name", "description"):
+                limit = 64 if f == "name" else 280
+                if not 1 <= len(v) <= limit:
+                    raise LookProblem("variant_length", i, f, lo=1, hi=limit)
+            elif f == "dir" and not (look_path(v) and any(p.startswith(v + "/") for p in files)):
+                raise LookProblem("variant_dir", i, f, v=v)
+            elif f == "preview" and not (look_path(v) and v.endswith(".png") and v in files):
+                raise LookProblem("variant_preview", i, f, v=v)
+        out.append({k: row.get(k) for k in fields})
+    return out
+
+
+def look_range(row, s, i, variants):
+    """Fill in the type's range keys and return its implicit default, if any."""
+    t = s["type"]
+
+    def check(key, valid):
+        if not valid:
+            raise LookProblem("setting_range", i, key, t=t)
+
+    if t == "color":
+        palette = row.get("palette")
+        if palette is not None:
+            check("palette", isinstance(palette, list) and 1 <= len(palette) <= 32)
+            palette = [look_color(c) for c in palette]
+            check("palette", None not in palette and len(set(palette)) == len(palette))
+        s["palette"] = palette
+    elif t == "text":
+        n, tokens = row.get("max", 32), row.get("tokens", [])
+        check("max", type(n) is int and 1 <= n <= 64)
+        check("tokens", isinstance(tokens, list) and all(x in ("team", "player", "score") for x in tokens)
+              and len(set(tokens)) == len(tokens))
+        s.update(max=n, tokens=tokens)
+    elif t in ("int", "number", "scale"):
+        lo, hi = {"int": (-2147483648, 2147483647), "number": (-10**9, 10**9), "scale": (0.5, 2.0)}[t]
+        for key, fallback in (("min", lo), ("max", hi)):
+            v = row.get(key, fallback)
+            check(key, type(v) is int if t == "int" else look_number(v, 2 if t == "scale" else 6))
+            check(key, lo <= v <= hi and (key == "min" or v >= s["min"]))
+            s[key] = v
+        if t == "scale":
+            return 1.0
+        step, unit = row.get("step", 1 if t == "int" else None), row.get("unit")
+        if step is not None:
+            check("step", (type(step) is int if t == "int" else look_number(step, 6)) and step > 0)
+        check("unit", unit is None or isinstance(unit, str) and 1 <= len(unit.encode()) <= 16)
+        s.update(step=step, unit=unit)
+    elif t == "choice":
+        if "choices" not in row:
+            raise LookProblem("setting_missing", i, "choices")
+        choices = row["choices"]
+        check("choices", isinstance(choices, list) and 1 <= len(choices) <= 16)
+        s["choices"] = []
+        for c in choices:
+            check("choices", isinstance(c, dict) and isinstance(c.get("id"), str) and re.fullmatch(LOOK_ID, c["id"])
+                  and isinstance(c.get("name"), str) and 1 <= len(c["name"]) <= 64
+                  and all(x["id"] != c["id"] for x in s["choices"]))
+            s["choices"].append({"id": c["id"], "name": c["name"]})
+        return choices[0]["id"]
+    elif t == "variant":
+        if "from" not in row:
+            raise LookProblem("setting_missing", i, "from")
+        s["from"] = row["from"]
+        check("from", isinstance(s["from"], str))
+        for v in variants:
+            if v["set"] == s["from"]:
+                return v["id"]
+        raise LookProblem("setting_from", i, "from", v=s["from"])
+    elif t == "bool":
+        return False
+    elif t == "volume":
+        return 100
+
+
+def look_settings(rows, variants):
+    fields = dict(key=str, type=str, name=str, group=str, help=str, player=bool, per_team=int, show_if=dict)
+    by_key = {}
+    for i, row in enumerate(look_rows("setting", rows, fields, 32), 1):
+        s = {k: row.get(k) for k in fields}
+        key, t = s["key"], s["type"]
+        if key is None:
+            raise LookProblem("setting_missing", i, "key")
+        if not re.fullmatch(LOOK_KEY, key):
+            raise LookProblem("setting_key", i, "key", v=key)
+        if key in by_key:
+            raise LookProblem("setting_duplicate", i, "key", v=key)
+        if t is None:
+            raise LookProblem("setting_missing", i, "type")
+        if t not in ("color", "text", "int", "number", "bool", "choice", "variant", "anchor", "scale", "volume"):
+            raise LookProblem("setting_kind", i, "type", v=t)
+        if "name" not in row:
+            raise LookProblem("setting_missing", i, "name")
+        for f, limit in (("name", 64), ("group", 32), ("help", 200)):
+            if f in row and not 1 <= len(row[f]) <= limit:
+                raise LookProblem("setting_length", i, f, lo=1, hi=limit)
+        s["player"] = row.get("player", False)
+        if s["player"] and t not in ("color", "bool", "scale", "volume"):
+            raise LookProblem("setting_player", i, "player")
+        teams = s["per_team"]
+        if teams is not None and (not 1 <= teams <= 8 or t not in ("color", "bool", "int", "number")):
+            raise LookProblem("setting_per_team", i, "per_team")
+        implicit = look_range(row, s, i, variants)
+        default = row.get("default", implicit)
+        if default is None:
+            raise LookProblem("setting_missing", i, "default")
+        values = default if teams and isinstance(default, list) else [default] * (teams or 1)
+        values = [look_scalar(s, variants, v) for v in values]
+        if len(values) != (teams or 1) or None in values:
+            raise LookProblem("setting_default", i, "default")
+        s["default"] = values if teams else values[0]
+        by_key[key] = s
+    for i, s in enumerate(by_key.values(), 1):
+        cond = s["show_if"]
+        if cond is not None:
+            key = cond.get("key")
+            other = by_key.get(key) if isinstance(key, str) else None
+            if (not other or other is s or other["per_team"] or other["type"] not in ("bool", "choice", "variant")
+                    or look_scalar(other, variants, cond.get("equals")) is None):
+                raise LookProblem("setting_show_if", i, "show_if")
+            s["show_if"] = {"key": key, "equals": cond["equals"]}
+    return list(by_key.values())
+
+
+def load_look(setting, variant, files):
+    problems, variants, settings = [], [], []
+    try:
+        variants = look_variants(variant, files)
+    except LookProblem as e:
+        problems.append(e.problem)
+    try:
+        settings = look_settings(setting, variants)
+    except LookProblem as e:
+        problems.append(e.problem)
+    return {"variants": variants, "settings": settings, "problems": problems}
+
+
+def pack_look(manifest, archive, feature_id, what):
+    look = load_look(manifest.get("setting"), manifest.get("variant"), manifest["files"])
+    problems = look.pop("problems")
+    for p in problems:
+        print(f"{what}: {p['code']} at {p['where']}: {p['message']}", file=sys.stderr)
+    if problems or not any(look.values()):
+        return None, {}
+
+    images = {}
+    base = Path("static/shots/variants") / feature_id
+    for v in look["variants"]:
+        path = v["preview"]
+        stem = base / v["set"] / v["id"]
+        if path:
+            supplied = {}
+            for key, suffix, width, height in (("preview", "", 1280, 720), ("thumb", "-thumb", 320, 180)):
+                name = path[:-4] + suffix + ".png"
+                if name not in manifest["files"]:
+                    continue
+                data = archive.read(name)
+                if (len(data) < 33 or not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+                        or struct.unpack_from(">II", data, 16) != (width, height)):
+                    print(f"{what}: {name} must be a {width}x{height} PNG", file=sys.stderr)
+                    break
+                supplied[key] = (f"/{stem}{suffix}.png", data)
+            else:
+                for key, (url, data) in supplied.items():
+                    images[url] = data
+                    v[key] = url
+                continue
+        # The Hub may have recorded a still. With no URL the picker shows the name.
+        v["preview"] = None
+        for ext in ("png", "jpg"):
+            if (ROOT / f"{stem}.{ext}").is_file():
+                v["preview"] = f"/{stem}.{ext}"
+                if (ROOT / f"{stem}-thumb.{ext}").is_file():
+                    v["thumb"] = f"/{stem}-thumb.{ext}"
+                break
+    return look, images
+
+
+def write_variant_stills(f, out):
+    for url, data in f.variant_images.items():
+        dest = inside(out, url.lstrip("/"), "variant preview")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
 
 
 def owner_table(v, what: str) -> dict | None:
@@ -1154,9 +1497,19 @@ def newest_with_history(found: list[tuple[Feature, Path]]) -> list[tuple[Feature
         older = group[1:]
         if len(older) > MAX_OLDER_VERSIONS:
             raise PackError(f"{fid}: {len(older)} older versions listed; keep at most {MAX_OLDER_VERSIONS}")
+        # Older packs may reuse a variant id for different art.
+        for f, _ in older:
+            if f.variant_images:
+                for v in f.look["variants"]:
+                    for key in ("preview", "thumb"):
+                        url = v.get(key)
+                        if url in f.variant_images:
+                            dest = url.replace(f"/variants/{fid}/", f"/variants/{fid}/{f.version}/")
+                            newest.variant_images[dest] = f.variant_images[url]
+                            v[key] = dest
         newest.versions = {
             f.version: {"settings": f.module["settings"] if f.module else [], "migrate": f.migrate,
-                        "owner": f.owner, "pack_settings": f.pack_settings}
+                        "owner": f.owner, "pack_settings": f.pack_settings, **({"look": f.look} if f.look else {})}
             for f, _ in older
         }
         size = len(json.dumps(newest.versions).encode())
@@ -2855,6 +3208,8 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
     (out / "create").mkdir()
     (out / "download").mkdir()
     shutil.copytree(ROOT / "static", out / "static")
+    for f in features:
+        write_variant_stills(f, out)
     if LAYOUT_SHOTS.is_dir() and LAYOUT_SHOTS.resolve() != (ROOT / "static" / "shots" / "layouts").resolve():
         shutil.copytree(LAYOUT_SHOTS, out / "static" / "shots" / "layouts", dirs_exist_ok=True)  # a test's own
 
