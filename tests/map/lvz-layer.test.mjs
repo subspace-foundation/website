@@ -269,3 +269,33 @@ test("with no arena picked, Save only keeps the file; saving it again replaces t
   await f.k.save({ place: null, src: a.src, files: [], items: f.items(), bytes });
   assert.deepEqual(f.log.filter((x) => x[0] === "remove"), [["remove", a.src.libId]]);
 });
+
+// ---- Follow-up to #337: a save that joins a running one, and a listing that throws after a save --------
+
+test("an edit made while a save runs isn't marked saved: the save runs again until it has the latest edits", async () => {
+  const f = fakeKeeper({ hold: true });
+  let edits = 1, src = art("x.lvz");
+  const args = { place: DUEL, state: () => ({ src, files: [], items: f.items() }), bytes: async () => new Uint8Array([edits]),
+    rev: () => edits, saved: (r) => { src = r.src; } };
+  const click = f.k.saveLatest(args);
+  await tick();
+  edits = 2; // an edit while the first save's upload runs
+  const putOn = f.k.saveLatest(args); // Put on's save joins the one running
+  f.letGo(); await tick(); await tick(); f.letGo();
+  const [a, b] = await Promise.all([click, putOn]);
+  assert.equal(a.rev, 2, "the click's save ends with the latest edits");
+  assert.equal(b.rev, 2, "so does the joined one");
+  const ups = f.log.filter((x) => x[0] === "upload");
+  assert.equal(ups.length, 2, "saved again for the edit made meanwhile");
+  assert.deepEqual(f.k.listFor(L.pendingKey(DUEL)).map((p) => p.libId), [ups[1][2]], "the latest copy waits");
+});
+
+test("a listing that throws after a save doesn't turn a kept file into a failed save", async () => {
+  const f = fakeKeeper();
+  let src = art("x.lvz");
+  const r = await f.k.saveLatest({ place: DUEL, state: () => ({ src, files: [], items: [] }), bytes: async () => new Uint8Array([1]),
+    rev: () => 0, saved: (x) => { src = x.src; }, refresh: async () => { throw new Error("listing failed"); } });
+  assert.equal(r.ok, true);
+  assert.equal(r.refreshFailed, "listing failed");
+  assert.equal(f.k.listFor(L.pendingKey(DUEL)).length, 1);
+});

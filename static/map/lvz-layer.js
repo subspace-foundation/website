@@ -189,7 +189,7 @@ export function keeper(deps) {
       no arena), never a copy of one of the arena's own files or one opened from Your LVZ (removableCopy),
       and only once this arena's files are listed and while no Put on sends from it.
       Answers { ok, src, warning } or { ok: false, message }. */
-  async function keep({ place, src, files, items, bytes }) {
+  async function keep({ place, src, files, items, bytes, rev }) {
     const key = pendingKey(place);
     try {
       const name = arenaSafe(src.name);
@@ -198,6 +198,7 @@ export function keeper(deps) {
       const drop = place !== null && listedKey === key && !publishing.has(key) && removableCopy(old, listFor(key), files, items, loose)
         || place === null && loose.includes(old);
       const madeBy = await deps.pilotName();
+      const at = rev ? rev() : 0; // the edits these bytes have
       const r = await deps.lib.uploadFile("lvz", await bytes(), { name, madeBy });
       if (!r.ok || !r.data || typeof r.data.id !== "string") return { ok: false, message: deps.armoryMessage(r) };
       let warning = "";
@@ -209,16 +210,35 @@ export function keeper(deps) {
       // with no arena picked it is only kept: nothing waits without an arena to wait for
       if (place) setListFor(key, withPending(listFor(key).filter((p) => !(drop && p.libId === old)), r.data.id, name));
       else loose.push(r.data.id);
-      return { ok: true, src: { name, from: "lib", libId: r.data.id }, warning };
+      return { ok: true, src: { name, from: "lib", libId: r.data.id }, warning, rev: at };
     } catch (err) { return { ok: false, message: err.message }; }
   }
   async function save(args) {
     const key = pendingKey(args.place);
     if (running && running.key === key) return running.p;
     while (running) await running.p;
-    const me = { key, p: keep(args) };
+    // cleared as the save settles, before anyone waiting on it carries on
+    const me = { key, p: null };
+    me.p = keep(args).finally(() => { if (running === me) running = null; });
     running = me;
-    try { return await me.p; } finally { if (running === me) running = null; }
+    return me.p;
+  }
+
+  /** Save LVZ as the panel does it: save, and save again while edits were made after the bytes were
+      taken (a save joined mid-way, such as Put on's, has the running save's bytes: it mustn't mark a
+      later edit saved). state() gives { src, files, items } now; saved(r) takes each copy's src; rev()
+      counts edits. Then refresh() (the panel's lists); its throw is reported, not a failed save.
+      Answers keep's answer, with rev the edits saved and refreshFailed when the refresh threw. */
+  async function saveLatest({ place, state, bytes, rev, saved, refresh }) {
+    let r;
+    for (let tries = 0; tries < 5; tries++) {
+      r = await save({ place, ...state(), bytes, rev });
+      if (!r.ok) return r;
+      if (saved) saved(r);
+      if (r.rev === rev()) break;
+    }
+    if (refresh) { try { await refresh(); } catch (err) { r = { ...r, refreshFailed: (err && err.message) || "an error" }; } }
+    return r;
   }
 
   /** Put on `place`: every .lvz waiting for it, after any save running. Answers publishPending's
@@ -240,7 +260,7 @@ export function keeper(deps) {
   }
 
   return {
-    listFor, setListFor, save, publish, loose,
+    listFor, setListFor, save, saveLatest, publish, loose,
     saving: () => Boolean(running),
     beginListing: () => ++listSeq,
     /** The listing `n` for `place` arrived: false when a later one began (drop it). Otherwise notes whose
@@ -314,7 +334,9 @@ export function mount(panel, mv) {
     sha256Hex: mv.sha256Hex, sameUpload: mv.sameUpload, ops: mv.ops, waitingChanged: () => { if (mv.waitingChanged) mv.waitingChanged(); } });
   const listFor = k.listFor, loose = k.loose;
   const pending = () => listFor(pendingKey(mv.place()));
+  let edits = 0; // counts edits, so a save knows whether it has the latest
   const setDirty = (d) => {
+    if (d) edits++;
     const was = dirty; dirty = d; q("lzp-save").textContent = d ? "Save LVZ •" : "Save LVZ"; q("lzp-save").classList.toggle("lit", d);
     if (was !== d && mv.waitingChanged) mv.waitingChanged();
   };
@@ -698,13 +720,13 @@ export function mount(panel, mv) {
     const btn = q("lzp-save");
     btn.disabled = true;
     try {
-      const r = await k.save({ place, src, files, items, bytes });
+      const r = await k.saveLatest({ place, state: () => ({ src, files, items }), bytes, rev: () => edits,
+        saved: (x) => { src = x.src; }, refresh: lists });
       if (!r.ok) { say(r.message, false); return false; }
-      src = r.src;
-      setDirty(false);
-      await lists();
+      if (r.rev === edits) setDirty(false); // else edits are still coming in: Save LVZ stays lit
       const name = r.src.name;
-      if (!quiet || r.warning) say((place ? `Saved with the map. Put on ${place.arena} puts ${name} on it along with the map.` : `Saved in Your LVZ. To put it on an arena, pick one of your arenas and Save LVZ again.`) + r.warning, !r.warning);
+      const warning = r.warning + (r.refreshFailed ? ` The lists didn't refresh: ${r.refreshFailed}` : "");
+      if (!quiet || warning) say((place ? `Saved with the map. Put on ${place.arena} puts ${name} on it along with the map.` : `Saved in Your LVZ. To put it on an arena, pick one of your arenas and Save LVZ again.`) + warning, !warning);
       return true;
     } finally { btn.disabled = !signedIn || k.saving(); }
   }
