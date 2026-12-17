@@ -80,23 +80,26 @@ await run("bind", async () => {
   return `code ${code} typed in game; My zones lists: ${rows[0].slice(0, 80)}`;
 });
 
-// 3. Claim an arena: the zone's Owned arenas tab, Start an arena (the zone's Mode is auto).
+// 3. Claim an arena: the zone's Arena requests tab on My zones, Start an arena (the zone's Mode is auto).
 await run("claim-arena", async () => {
   out.zone = await b.eval(() => fetch("/api/me/zones").then((r) => r.json()).then((d) => d.zones[0].zone_id));
-  await b.goto(`${hub}/zones/#zone=${out.zone}&tab=owned`);
+  await b.goto(`${hub}/zones/#zone=${out.zone}&tab=requests`);
   await b.type(".ar-form .ar-name", a.arena);
   await b.type(".ar-form input:not(.ar-name)", "Owner walkthrough test arena");
   await b.click(".ar-form button[type=submit]");
-  await b.waitFor(".ar-form [role=alert]", "is open", 60000);
-  return (await b.texts(".ar-form [role=alert]"))[0];
+  // At the zone's limit (PerPlayer 1 here) the form gives way to a line saying so, and the answer
+  // stays beside that line (as a status): so look for it anywhere on the tab, not in the form.
+  await b.waitFor("[role=alert], [role=status]", "is open", 60000);
+  return (await b.texts("[role=alert], [role=status]")).find((t) => t.includes("is open"));
 });
 
-const editor = () => `${hub}/zones/#zone=${out.zone}&tab=owned&arena=${a.arena}`;
+// The arena's own page, on My arenas (the editors moved there from My zones): a tab of it.
+const editor = (tab) => `${hub}/my-arenas/#zone=${out.zone}&arena=${a.arena}&tab=${tab}`;
 const pageText = () => b.eval(() => document.body.innerText);
 
-// 4. Team spawns, in the arena's Settings: pick a team, drag on the map, Save, Apply.
+// 4. Team spawns, on the arena's All settings tab on My arenas: pick a team, drag on the map, Save, Apply.
 await run("spawns", async () => {
-  await b.goto(editor());
+  await b.goto(editor("settings"));
   await b.waitFor(".sp-canvas", "", 30000);
   for (const [team, at] of [["Team 0", [0.30, 0.30]], ["Team 1", [0.70, 0.70]]]) {
     await b.click(".sp-team", team);
@@ -117,9 +120,9 @@ await run("spawns", async () => {
   return `Team 0 at ${out.spawns["Team0-X"]},${out.spawns["Team0-Y"]} r${out.spawns["Team0-Radius"]}; Team 1 at ${out.spawns["Team1-X"]},${out.spawns["Team1-Y"]}; saved`;
 });
 
-// 5. The Bundles part: the catalogue loads and the wizard asks how to go.
+// 5. The arena's Game mode tab on My arenas: the catalogue loads and the wizard asks how to go.
 await run("catalogue", async () => {
-  await b.goto(`${editor()}&edit=features`);
+  await b.goto(editor("mode"));
   const seen = await b.until(() => {
     const t = document.body.innerText;
     if (t.includes("First time adding a game mode?")) return "wizard";
