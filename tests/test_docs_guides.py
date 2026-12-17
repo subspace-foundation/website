@@ -19,10 +19,10 @@ from test_build import SOURCE_TOML, make_zip, manifest, NO_OSS_PACK  # noqa: E40
 
 # The in-game commands the guides may name: oss-server's, as its docs give them.
 COMMANDS = {"arena", "go", "link", "ownerset", "arenaowner", "setgroup"}
-# Dare's arena commands. oss-server has none of them: owners and staff use the site instead.
+# Dare's arena commands, which oss-server doesn't have: owners and staff use the site instead.
 DARE_ONLY = {"makearena", "requestarena", "publish", "arenarequests", "arenalog", "myarena", "weblogin",
              "arenaset", "arenaget", "comod", "arenamap", "putlvz", "rmlvz", "approvearena",
-             "declinearena", "arenaadmin", "rmgroup", "a"}
+             "declinearena", "arenaadmin", "a"}
 GUIDES = {"arena-owners": "Arena ownership", "arena-owner-reference": "Owning an arena"}
 
 
@@ -88,7 +88,7 @@ class DocsGuides(unittest.TestCase):
         for k, text in self.pages.items():
             main = text[text.index("<main"):text.index("</main>")]
             words = re.sub(r"<[^>]*>", " ", main)
-            named = set(re.findall(r"(?<![\w/=&])\?([a-z]+)", words))
+            named = {w.lower() for w in re.findall(r"(?<![\w/=&])\?([A-Za-z]+)", words)}
             with self.subTest(k):
                 self.assertFalse(named & DARE_ONLY, named & DARE_ONLY)
                 self.assertLessEqual(named, COMMANDS, named - COMMANDS)
@@ -96,13 +96,35 @@ class DocsGuides(unittest.TestCase):
                          COMMANDS, "the reference names each command oss-server gives owners and staff")
 
     def test_owner_limits_are_the_zone_defaults(self):
+        """Each limit in its own item of Limits, with what it limits (oss-server's [Arenas] and
+        [Features] defaults, site-service's 3 requests a day)."""
         ref = self.pages["arena-owner-reference"]
-        for fact in ("at most 2 MiB", "at most 5 MiB each, at most 10 per arena", "Up to 5 co-mods",
-                     "at most 50 players", "at most 4 restarts an hour", "up to 7 days ahead",
-                     "at most 5 timed messages", "1 to 200 characters", "at most 5 per arena",
-                     "at most 20 a minute", "<strong>30 days</strong>", "up to 120 characters",
-                     "1 to 15 lower-case letters"):
-            self.assertIn(fact, ref)
+        sec = ref[ref.index('id="limits"'):]
+        items = [re.sub(r"<[^>]*>", "", li) for li in re.findall(r"<li>(.*?)</li>", sec[:sec.index("</section>")], re.S)]
+        def item(label):
+            found = [i for i in items if i.startswith(label)]
+            self.assertEqual(len(found), 1, label)
+            return found[0]
+        self.assertIn("One arena per player", item("One arena per player"))
+        self.assertIn("5 requests a day for the whole zone", item("One arena per player"))
+        self.assertIn("3 requests a day from one account", item("One arena per player"))
+        self.assertIn("Up to 5 co-mods", item("Up to 5 co-mods"))
+        self.assertIn("at most 2 MiB", item("Map:"))
+        self.assertIn("at most 5 MiB each, at most 10 per arena", item("Level files:"))
+        self.assertIn("at most 5 per arena", item("Game modes:"))
+        controls = item("Controls:")
+        for fact in ("at most 50 players", "at most 4 restarts an hour", "up to 7 days ahead",
+                     "at most 5 timed messages", "1 to 200 characters", "every 5 minutes"):
+            self.assertIn(fact, controls)
+        self.assertIn("at most 20 a minute", item("Settings and other changes:"))
+        self.assertIn("30 days", item("An arena nobody enters"))
+        making = ref[ref.index('id="making"'):ref.index('id="roles"')]
+        self.assertIn("up to 120 characters", making)
+        self.assertIn("1 to 15 lower-case letters", making)
+
+    def test_no_private_path_or_address(self):
+        for k, text in self.pages.items():
+            self.assertNotRegex(text, r"/Users/|/home/|[\w.]+@[\w-]+\.[a-z]", k)
 
     def test_no_link_to_the_dare_site(self):
         for k, text in self.pages.items():
