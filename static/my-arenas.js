@@ -22,7 +22,7 @@ import { showBots, zoneHasBots, ownersMayBots } from "./zone-bots.js";
 import { decodeLvl, drawLvl } from "./lvl-view.js";
 import { joinHref } from "./arena-directory.js";
 import {
-  startArenaForm, makeArenaForm, showArenaLimits, showComods, zoneHasComods, zoneOffers, arenaLimit, fullWords,
+  startArenaForm, makeArenaForm, showArenaLimits, showComods, zoneHasComods, zoneOffers, arenaLimit, noRoomWords,
   nameProblem, playerProblem, refusalWords,
 } from "./zone-arenas.js";
 
@@ -465,9 +465,7 @@ export function mount(doc = document, env = {}) {
         d.append(startArenaForm(ctx));
         forms.push(d);
       } else {
-        const words = policy && (policy.per_player === 0 || policy.per_day === 0) && arenaLimit(policy, mine) === 0
-          ? `${zoneWords(z.zone_id)} is not taking arena requests now.`
-          : fullWords(zoneWords(z.zone_id), owned, arenaLimit(policy, mine), zoneOffers(i, "set_arena_limit"));
+        const words = noRoomWords(zoneWords(z.zone_id), owned, policy, mine, zoneOffers(i, "set_arena_limit"));
         full.push(el("p", "hint ma-start-full", words));
       }
       const staff = !!mine && mine.per_player === null;

@@ -58,7 +58,7 @@ export function policyLines(p) {
   if (!p || typeof p !== "object") return [];
   const n = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
   const perPlayer = n(p.per_player), perDay = n(p.per_day), after = n(p.archive_after_days);
-  if (perPlayer === 0 || perDay === 0) return ["This zone is not taking arena requests now."];
+  if (perPlayer === 0 || perDay === 0) return [notTakingWords("This zone")];
   const out = [p.mode === "auto"
     ? "A request that passes the zone's checks opens at once."
     : "The zone's staff look at each request before the arena opens."];
@@ -93,6 +93,20 @@ export function arenaLimit(policy, mine) {
 }
 
 const andList = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/** A zone that takes no arena requests at all (its policy's PerPlayer or PerDay is 0), in words. */
+export const notTakingWords = (zone) => `${zone} is not taking arena requests now.`;
+
+/** The line a zone without room for another of the player's arenas shows in place of the form, on
+    My arenas and on My zones' Arena requests tab alike. `owned`: the names of the player's records
+    that are not declined; `mine`: their list_my_arenas answer (its `per_player`, zone-link 0.21.0);
+    `raisable`: the zone offers set_arena_limit. A zone that takes no requests says so; otherwise
+    the arenas they own and the limit (fullWords). */
+export function noRoomWords(zone, owned, policy, mine, raisable = false) {
+  const limit = arenaLimit(policy, mine);
+  if (policy && (policy.per_player === 0 || policy.per_day === 0) && limit === 0) return notTakingWords(zone);
+  return fullWords(zone, owned, limit, raisable);
+}
 
 /** Why a zone has no Start an arena form for the player: the arenas they own there and the limit.
     `raisable`: the zone's staff can set a player's own limit (zone_info lists set_arena_limit). */
@@ -1038,10 +1052,7 @@ export async function showArenas(z, body, ctx) {
         const infoOk = info && info.ok && info.data && info.data.ok ? info.data.ok : {};
         if (Number.isFinite(limit) && owned.length >= limit) {
           const zoneName = typeof infoOk.name === "string" && infoOk.name.trim() ? infoOk.name.trim().slice(0, 64) : "this zone";
-          // as My arenas: a zone that takes no requests says so, rather than that you own none
-          drawFull(policy && (policy.per_player === 0 || policy.per_day === 0) && limit === 0
-            ? `${zoneName} is not taking arena requests now.`
-            : fullWords(zoneName, owned, limit, zoneOffers(infoOk, "set_arena_limit")));
+          drawFull(noRoomWords(zoneName, owned, policy, mineOk, zoneOffers(infoOk, "set_arena_limit")));
         } else if (limit !== startLimit && !(sameAsPolicy(limit) && sameAsPolicy(startLimit))) drawStart(limit);
       }
       mineBody.replaceChildren(list.length

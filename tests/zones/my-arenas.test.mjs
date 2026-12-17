@@ -6,7 +6,7 @@ import { El, router, tick } from "./dom.mjs";
 import {
   mount, parseArenaRoute, arenaHash, arenaRows, matchRows, roleOf, roleNote, stateWords, mayStart, TABS,
 } from "../../static/my-arenas.js";
-import { arenaLimit, fullWords } from "../../static/zone-arenas.js";
+import { arenaLimit, fullWords, noRoomWords, policyLines } from "../../static/zone-arenas.js";
 
 const settle = async (n = 60) => { for (let i = 0; i < n; i++) await tick(); };
 const ZID = "z0011223344556677";
@@ -190,6 +190,20 @@ test("arenaLimit and fullWords: the limit that applies, and why there is no form
   assert.equal(fullWords("Wormhole", ["a", "b", "c"], 3), "You own a, b and c on Wormhole: the most it allows you is 3.",
     "staff are named only where the zone lets them set a player's limit");
   assert.equal(fullWords("Wormhole", [], 0, true), "Wormhole lets you own no arenas now. The zone's staff can raise your limit.");
+});
+
+test("noRoomWords: one line for a zone without room, on My arenas and on Arena requests", () => {
+  const off = "Wormhole is not taking arena requests now.";
+  assert.equal(noRoomWords("Wormhole", [], { per_player: 0, per_day: 5 }, null), off);
+  assert.equal(noRoomWords("Wormhole", [], { per_player: 1, per_day: 0 }, { per_player: 0 }, true), off, "no requests: no word on staff");
+  assert.equal(noRoomWords("Wormhole", ["ctf"], { per_player: 1, per_day: 5 }, null),
+    "You own ctf on Wormhole: the most it allows you is 1.");
+  assert.equal(noRoomWords("Wormhole", ["ctf"], { per_player: 1, per_day: 5 }, { per_player: 1 }, true),
+    "You own ctf on Wormhole: the most it allows you is 1. The zone's staff can raise your limit.");
+  assert.equal(noRoomWords("Wormhole", [], { per_player: 1, per_day: 5 }, { per_player: 0 }), "Wormhole lets you own no arenas now.",
+    "a limit of 0 staff set is theirs, not the zone's: the zone takes requests");
+  // the policy's own sentence is the same words
+  assert.deepEqual(policyLines({ per_player: 0, per_day: 5 }), ["This zone is not taking arena requests now."]);
 });
 
 test("TABS: the arena page's six tabs, Overview first", () => {
