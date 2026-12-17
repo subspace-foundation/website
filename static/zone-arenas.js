@@ -767,15 +767,19 @@ export async function showArenas(z, body, ctx) {
   const drawFull = (words) => {
     const key = `full:${words}`;
     if (startLimit === key) return;
-    const prev = startSlot.querySelector("[role=alert]");
+    const prev = startSlot.querySelector("[role=alert]") || startSlot.querySelector("[role=status]");
+    const active = body.ownerDocument && body.ownerDocument.activeElement;
+    const hadFocus = !!(active && typeof startSlot.contains === "function" && startSlot.contains(active));
     startLimit = key;
     const parts = [el("p", "hint ar-full", words)];
+    let kept = null;
     if (prev && prev.dataset.kind === "ok" && prev.textContent) {
-      const kept = status("status");
+      kept = status("status");
       say(kept, prev.textContent, "ok");
       parts.push(kept);
     }
     startSlot.replaceChildren(...parts);
+    if (kept && hadFocus) kept.focus?.(); // the button that sent the request is gone: focus its answer
   };
   const drawStart = (limit) => {
     const typed = [...startSlot.querySelectorAll("input"), ...startSlot.querySelectorAll("select")].map((e) => e.value);
@@ -1034,7 +1038,10 @@ export async function showArenas(z, body, ctx) {
         const infoOk = info && info.ok && info.data && info.data.ok ? info.data.ok : {};
         if (Number.isFinite(limit) && owned.length >= limit) {
           const zoneName = typeof infoOk.name === "string" && infoOk.name.trim() ? infoOk.name.trim().slice(0, 64) : "this zone";
-          drawFull(fullWords(zoneName, owned, limit, zoneOffers(infoOk, "set_arena_limit")));
+          // as My arenas: a zone that takes no requests says so, rather than that you own none
+          drawFull(policy && (policy.per_player === 0 || policy.per_day === 0) && limit === 0
+            ? `${zoneName} is not taking arena requests now.`
+            : fullWords(zoneName, owned, limit, zoneOffers(infoOk, "set_arena_limit")));
         } else if (limit !== startLimit && !(sameAsPolicy(limit) && sameAsPolicy(startLimit))) drawStart(limit);
       }
       mineBody.replaceChildren(list.length

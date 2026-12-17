@@ -170,6 +170,7 @@ function fakeZone({ staff = false, records = [], refuse = {}, filler = 0, policy
     return { ok: status < 300, status, headers: { get: () => null }, json: async () => data };
   };
   fetch.calls = calls;
+  fetch.setLimit = (v) => { myLimit = v; };
   fetch.recs = recs;
   fetch.log = log;
   return fetch;
@@ -458,6 +459,23 @@ test("zone-link 0.21.0: at your limit the tab says so, as My arenas does, and ke
   await settle();
   assert.match(start.textContent, /You own sky-hall on Test Zone: the most it allows you is 1\./);
   assert.match(start.textContent, /Asked for sky-hall\./, "the answer to the request stays");
+  // the line turns back into the form once staff raise the limit and the tab reads it again
+  const back = fakeZone({ myLimit: 1, records: [{ name: "old-one", owner: "nova", state: "archived", pitch: "Old." }] });
+  const b = await openTab(back);
+  const sb = section(b.body, "Start an arena");
+  assert.match(sb.textContent, /You own old-one on Test Zone/);
+  back.setLimit(3);
+  await section(b.body, "Your arenas").button("Reopen").fire("click"); // an action reads list_my_arenas again
+  await settle();
+  assert.ok(sb.button("Ask for this arena"), "the form is back");
+  assert.match(sb.textContent, /You may own 3 arenas here/);
+  // a zone that takes no requests says so, as My arenas does, not that you own none
+  for (const ops of [undefined, ["zone_info", "set_arena_limit", "list_arena_limits"]]) {
+    const off = await openTab(fakeZone({ myLimit: 0, policy: { ...POLICY, per_player: 0 }, ops }));
+    const so = section(off.body, "Start an arena");
+    assert.match(so.textContent, /Test Zone is not taking arena requests now\./);
+    assert.doesNotMatch(so.textContent, /lets you own no arenas|staff can raise/);
+  }
   // a zone before 0.21.0 is unchanged: the form, as before
   const old = await openTab(fakeZone({ records: [{ name: "duel", owner: "nova", state: "active", pitch: "Duels." }] }));
   assert.ok(section(old.body, "Start an arena").button("Ask for this arena"));
