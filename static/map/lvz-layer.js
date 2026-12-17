@@ -229,8 +229,8 @@ export function keeper(deps) {
       later edit saved). state() gives { src, files, items } now; saved(r) takes each copy's src; rev()
       counts edits; file() names the open file: if another file was opened meanwhile, the save stops
       there (moved), leaving that file as it is. Then refresh() (the panel's lists); its throw is
-      reported, not a failed save. Answers keep's answer, with rev the edits saved, moved, and
-      refreshFailed when the refresh threw. */
+      reported, not a failed save. Answers keep's answer, with rev the edits saved, moved, behind
+      (edits still came in after the last try), and refreshFailed when the refresh threw. */
   async function saveLatest({ place, state, bytes, rev, file = () => 0, saved, refresh }) {
     let r;
     for (let tries = 0; tries < 5; tries++) {
@@ -241,6 +241,8 @@ export function keeper(deps) {
       if (saved) saved(r);
       if (r.rev === rev()) break;
     }
+    // edits came in during every try: kept, but not fully saved (the panel stays dirty)
+    if (r.ok && !r.moved && r.rev !== rev()) r = { ...r, behind: true };
     if (refresh) { try { await refresh(); } catch (err) { r = { ...r, refreshFailed: (err && err.message) || "an error" }; } }
     return r;
   }
@@ -733,6 +735,10 @@ export function mount(panel, mv) {
       if (r.moved) { if (!quiet) say(`${r.src.name} ${place ? "saved with the map" : "saved in Your LVZ"}; now placing into ${src.name}.`, true); return true; }
       if (r.rev === edits) setDirty(false); // else edits are still coming in: Save LVZ stays lit
       const name = r.src.name;
+      if (r.rev !== edits) {
+        say(`A copy of ${name} is kept, but edits were still coming in: it isn't fully saved yet. Save LVZ again once you stop.`, false);
+        return true;
+      }
       const warning = r.warning + (r.refreshFailed ? ` The lists didn't refresh: ${r.refreshFailed}` : "");
       if (!quiet || warning) say((place ? `Saved with the map. Put on ${place.arena} puts ${name} on it along with the map.` : `Saved in Your LVZ. To put it on an arena, pick one of your arenas and Save LVZ again.`) + warning, !warning);
       return true;

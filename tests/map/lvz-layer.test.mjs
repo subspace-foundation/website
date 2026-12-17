@@ -336,3 +336,15 @@ test("a save that joins one made for the file open before stops too: the new fil
   assert.equal(f.log.filter((x) => x[0] === "upload").length, 1);
   assert.equal(f.log.filter((x) => x[0] === "remove").length, 0);
 });
+
+test("edits that keep coming in during every save stop the saves at the cap: kept, but not fully saved", async () => {
+  const f = fakeKeeper();
+  let edits = 0, src = art("x.lvz");
+  const r = await f.k.saveLatest({ place: DUEL, state: () => ({ src, files: [], items: f.items() }),
+    bytes: async () => { const b = new Uint8Array([edits]); edits++; return b; }, // an edit lands during every save
+    rev: () => edits, saved: (x) => { src = x.src; } });
+  assert.equal(r.ok, true, "each copy was kept");
+  assert.equal(r.behind, true, "but the latest edits aren't in it: the panel stays dirty");
+  assert.notEqual(r.rev, edits);
+  assert.equal(f.log.filter((x) => x[0] === "upload").length, 5, "five tries, then it stops");
+});
