@@ -27,15 +27,17 @@ function page() {
 }
 
 /** The site and a zone where Nova owns duel-pit, helps with race, and (as staff) may change pub. */
-function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, myLimit, limits = [] } = {}) {
+function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")] } = {}) {
   const answer = (b) => {
     const a = b.args || {};
     switch (b.op) {
       case "zone_info": return { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: { mode: "auto", per_player: perPlayer, per_day: 5, templates: ["default"], owner_writes: writes, owner_controls: controls, owner_may: "listed", owner_list: [] } } };
-      case "list_my_arenas": return { ok: { arenas: [rec("duel-pit", "nova")], helping: [rec("race", "vega")], ...(myLimit !== undefined ? { per_player: myLimit } : {}) } };
-      case "create_arena": return a.name === "taken-one"
-        ? { refuse: [409, { error: { code: "zone_error", message: "Taken.", zone_code: "name_taken" } }] }
-        : { ok: { arena: rec(a.name, (a.to || "nova").toLowerCase()) } };
+      case "list_my_arenas": return { ok: { arenas: mineRecs, helping: [rec("race", "vega")], ...(myLimit !== undefined ? { per_player: myLimit } : {}) } };
+      case "create_arena":
+        if (a.name === "taken-one") return { refuse: [409, { error: { code: "zone_error", message: "Taken.", zone_code: "name_taken" } }] };
+        if (a.name === "no-staff") return { refuse: [409, { error: { code: "zone_error", message: "No.", zone_code: "forbidden" } }] };
+        if (a.to === "Nobody") return { refuse: [409, { error: { code: "zone_error", message: "Who?", zone_code: "unknown_player" } }] };
+        return { ok: { arena: rec(a.name, (a.to || "nova").toLowerCase()) } };
       case "list_arena_limits": return { ok: { limits } };
       case "set_arena_limit": {
         const rest = limits.filter((l) => l.player !== a.player.toLowerCase());
@@ -177,11 +179,13 @@ test("arenaLimit and fullWords: the limit that applies, and why there is no form
   assert.equal(arenaLimit({ per_player: 2 }, { per_player: null }), Infinity);
   assert.equal(arenaLimit({ per_player: 2 }, { per_player: 0 }), 0);
   assert.equal(arenaLimit({ per_player: 2 }, { per_player: "x" }), 2, "a value that isn't a count is ignored");
-  assert.equal(fullWords("Wormhole", ["ctf"], 1),
+  assert.equal(fullWords("Wormhole", ["ctf"], 1, true),
     "You own ctf on Wormhole: the most it allows you is 1. The zone's staff can raise your limit.");
-  assert.equal(fullWords("Wormhole", ["ctf", "duel"], 2),
+  assert.equal(fullWords("Wormhole", ["ctf", "duel"], 2, true),
     "You own ctf and duel on Wormhole: the most it allows you is 2. The zone's staff can raise your limit.");
-  assert.equal(fullWords("Wormhole", [], 0), "Wormhole lets you own no arenas now. The zone's staff can raise your limit.");
+  assert.equal(fullWords("Wormhole", ["a", "b", "c"], 3), "You own a, b and c on Wormhole: the most it allows you is 3.",
+    "staff are named only where the zone lets them set a player's limit");
+  assert.equal(fullWords("Wormhole", [], 0, true), "Wormhole lets you own no arenas now. The zone's staff can raise your limit.");
 });
 
 test("TABS: the arena page's six tabs, Overview first", () => {
@@ -212,8 +216,9 @@ test("mount: the list has your arenas with roles, staff-only ones folded, and Pl
 test("mount: Start an arena only where the zone has room for another of yours", async () => {
   const full = await open("");
   const fullText = full.root.querySelector("#ma-list").textContent;
-  assert.match(fullText, /You own duel-pit on Test Zone: the most it allows you is 1\. The zone's staff can raise your limit\./,
+  assert.match(fullText, /You own duel-pit on Test Zone: the most it allows you is 1\./,
     "a full zone says which arenas and the limit, not nothing");
+  assert.doesNotMatch(fullText, /staff can raise/, "a zone before 0.21.0: staff can't set a limit from here");
   assert.doesNotMatch(fullText, /None of your zones has room/);
   assert.equal(full.root.querySelectorAll(".ma-start-zone").length, 0);
   const fetch = fakeSite({ perPlayer: 2 });
@@ -232,6 +237,25 @@ test("mount: Start an arena only where the zone has room for another of yours", 
   assert.match(d.textContent, /sky-hall is open/);
 });
 
+test("mount: a full zone that lets staff set limits says they can raise yours", async () => {
+  const { root } = await open("", fakeSite({ myLimit: 1, ops: ["zone_info", "list_arenas", "set_arena_limit", "list_arena_limits"] }));
+  assert.match(root.querySelector("#ma-list").textContent, /the most it allows you is 1\. The zone's staff can raise your limit\./);
+});
+
+test("mount: archived arenas count towards the limit and declined requests don't (spec zone-link Policy)", async () => {
+  const archived = await open("", fakeSite({ perPlayer: 2, mineRecs: [rec("duel-pit", "nova"), rec("old-hall", "nova", "archived")] }));
+  assert.equal(archived.root.querySelectorAll(".ma-start-zone").length, 0, "the zone would refuse a third");
+  assert.match(archived.root.querySelector("#ma-list").textContent, /You own duel-pit and old-hall on Test Zone: the most it allows you is 2\./);
+  const declined = await open("", fakeSite({ perPlayer: 2, mineRecs: [rec("duel-pit", "nova"), rec("nope", "nova", "declined")] }));
+  assert.equal(declined.root.querySelectorAll(".ma-start-zone").length, 1);
+});
+
+test("mount: a zone whose policy takes no requests says so", async () => {
+  const { root } = await open("", fakeSite({ perPlayer: 0 }));
+  assert.match(root.querySelector("#ma-list").textContent, /Test Zone is not taking arena requests now\./);
+  assert.doesNotMatch(root.querySelector("#ma-list").textContent, /the most it allows you/);
+});
+
 test("mount: a player's own limit, from list_my_arenas, opens the form on a zone whose default is full", async () => {
   const { root } = await open("", fakeSite({ myLimit: 3 }));
   assert.equal(root.querySelectorAll(".ma-start-zone").length, 1);
@@ -244,43 +268,77 @@ test("mount: staff (per_player null) have no limit, and get Make an arena and Pl
   const list = root.querySelector("#ma-list");
   assert.equal(list.querySelectorAll(".ma-start-zone").length, 1, "the request form, though the zone's default is 1");
   // Make an arena: for another player, past every limit
-  const make = list.querySelector(".ma-make-zone");
-  assert.ok(make, "a staff form to make an arena");
-  assert.match(make.children[0].textContent, /Make an arena in Test Zone/);
-  const form = make.querySelector("form");
-  const [name, owner, pitch] = make.all().filter((e) => e.tagName === "INPUT");
-  await name.type_("Sky-Hall");
-  await owner.type_("Vega");
-  await form.fire("submit");
-  await settle();
-  assert.deepEqual(ops(fetch, "create_arena"), [{ name: "sky-hall", to: "Vega" }], "owner and pitch left out when not given");
-  assert.match(make.textContent, /sky-hall is open\. vega owns it\./);
-  await name.type_("taken-one");
-  await owner.type_("");
-  await pitch.type_("Mine.");
-  await form.fire("submit");
-  await settle();
-  assert.deepEqual(ops(fetch, "create_arena")[1], { name: "taken-one", pitch: "Mine." });
-  assert.match(make.textContent, /That name is taken/);
-  // Players' limits: the list, set one, and put one back to the zone's
-  const lim = list.querySelector(".ma-limits-zone");
+  const makePart = () => root.querySelector("#ma-list").querySelector(".ma-make-zone");
+  assert.ok(makePart(), "a staff form to make an arena");
+  assert.match(makePart().children[0].textContent, /Make an arena in Test Zone/);
+  const fill = async (n, o, pt) => {
+    const [name, owner, pitch] = makePart().all().filter((e) => e.tagName === "INPUT");
+    await name.type_(n);
+    await owner.type_(o);
+    await pitch.type_(pt);
+    await makePart().querySelector("form").fire("submit");
+    await settle();
+  };
+  const listed = () => ops(fetch, "list_my_arenas").length;
+  const before = listed();
+  await fill("Sky-Hall", "Vega", "");
+  assert.deepEqual(ops(fetch, "create_arena"), [{ name: "sky-hall", to: "Vega" }], "pitch left out when not given");
+  assert.ok(listed() > before, "the list is read again");
+  assert.match(root.querySelector("#ma-state").textContent, /sky-hall is open\. vega owns it\./, "the answer outlives the redraw");
+  await fill("mine", "", "Mine.");
+  assert.deepEqual(ops(fetch, "create_arena")[1], { name: "mine", pitch: "Mine." }, "owner left out: the staff member");
+  assert.match(root.querySelector("#ma-state").textContent, /mine is open\. It is yours\./);
+  await fill("taken-one", "", "");
+  assert.match(makePart().textContent, /That name is taken/);
+  await fill("odd-one", "Nobody", "");
+  assert.match(makePart().textContent, /The zone knows no player called Nobody/);
+  const sent = ops(fetch, "create_arena").length;
+  await fill("bad9", "", "");
+  assert.equal(ops(fetch, "create_arena").length, sent, "a bad name is never sent");
+  const nameIn = makePart().all().find((e) => e.tagName === "INPUT");
+  assert.equal(nameIn.getAttribute("aria-invalid"), "true");
+  // Players' limits: asked for only when opened; the list, set one, and put one back to the zone's
+  const lim = root.querySelector("#ma-list").querySelector(".ma-limits-zone");
   assert.ok(lim, "a staff part for players' limits");
+  assert.equal(ops(fetch, "list_arena_limits").length, 0, "not asked for while folded");
+  lim.open = true;
+  await lim.fire("toggle");
   await settle();
+  assert.equal(ops(fetch, "list_arena_limits").length, 1);
   assert.match(lim.textContent, /vega/);
-  assert.match(lim.textContent, /3 arenas/);
+  assert.match(lim.textContent, /may own 3 arenas/);
   const [who, count] = lim.all().filter((e) => e.tagName === "INPUT");
+  const limForm = lim.querySelector("form");
   await who.type_("Orion");
+  await count.type_("70000");
+  await limForm.fire("submit");
+  await settle();
+  assert.equal(ops(fetch, "set_arena_limit").length, 0, "a count out of range is never sent");
+  assert.match(lim.textContent, /Give a whole number from 0 to 65535\./);
+  assert.equal(count.getAttribute("aria-invalid"), "true");
   await count.type_("4");
-  await lim.querySelector("form").fire("submit");
+  await limForm.fire("submit");
   await settle();
   assert.deepEqual(ops(fetch, "set_arena_limit")[0], { player: "Orion", per_player: 4 });
-  assert.match(lim.textContent, /orion/);
+  assert.match(lim.textContent, /Orion may now own 4 arenas here\./);
+  assert.match(lim.querySelector(".ar-limits-list").textContent, /orion/);
   const back = lim.all().find((e) => e.tagName === "BUTTON" && /Back to the zone's/.test(e.textContent) && /vega/i.test(e.getAttribute("aria-label") || ""));
   assert.ok(back, "a way back to the zone's limit for each player");
   await back.fire("click");
   await settle();
   assert.deepEqual(ops(fetch, "set_arena_limit")[1], { player: "vega", per_player: null });
   assert.doesNotMatch(lim.querySelector(".ar-limits-list").textContent, /vega/);
+});
+
+test("mount: a staff op the zone refuses reads as a sentence", async () => {
+  const fetch = fakeSite({ myLimit: null, ops: ["zone_info", "list_arenas", "create_arena"] });
+  const { root } = await open("", fetch);
+  const make = root.querySelector(".ma-make-zone");
+  const [name] = make.all().filter((e) => e.tagName === "INPUT");
+  await name.type_("no-staff");
+  await make.querySelector("form").fire("submit");
+  await settle();
+  assert.match(make.textContent, /Only the zone's staff who look after its arenas can make an arena for a player\. The zone did not give you that\./);
 });
 
 test("mount: no staff forms for a player, or where the zone doesn't offer the ops", async () => {

@@ -12,7 +12,9 @@
    links to. Since zone-link 0.10.0 an owner names co-moderators (add_arena_comod,
    remove_arena_comod) on that page, with showComods below; a co-moderator sees the arenas they
    help with under "Helping" (list_my_arenas's `helping`), with a way to step down.
-   startArenaForm is also the Start an arena form on My arenas. */
+   startArenaForm is also the Start an arena form on My arenas. Since zone-link 0.21.0 My arenas
+   also has, for the zone's staff, makeArenaForm (create_arena) and showArenaLimits
+   (list_arena_limits, set_arena_limit); arenaLimit and fullWords say the limit that applies. */
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -92,9 +94,10 @@ export function arenaLimit(policy, mine) {
 
 const andList = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
-/** Why a zone has no Start an arena form for the player: the arenas they own there and the limit. */
-export function fullWords(zone, owned, limit) {
-  const staff = " The zone's staff can raise your limit.";
+/** Why a zone has no Start an arena form for the player: the arenas they own there and the limit.
+    `raisable`: the zone's staff can set a player's own limit (zone_info lists set_arena_limit). */
+export function fullWords(zone, owned, limit, raisable = false) {
+  const staff = raisable ? " The zone's staff can raise your limit." : "";
   if (!owned.length) return `${zone} lets you own no arenas now.${staff}`;
   return `You own ${andList(owned)} on ${zone}: the most it allows you is ${limit}.${staff}`;
 }
@@ -439,13 +442,15 @@ export function startArenaForm(ctx) {
     if (!r || left()) return;
     if (!r.ok) { say(startMsg, refusalWords(r, zoneMessage)); return; }
     const rec = r.data && r.data.ok ? r.data.ok.arena : null;
-    say(startMsg, rec && rec.state === "active"
+    const done = rec && rec.state === "active"
       ? `${rec.name} is open. In the zone, type ?go ${rec.name} to fly there.`
-      : `Asked for ${args.name}. The zone's staff will look at it; this page shows their answer.`, "ok");
+      : `Asked for ${args.name}. The zone's staff will look at it; this page shows their answer.`;
+    say(startMsg, done, "ok");
     nameIn.value = "";
     pitchIn.value = "";
     check();
-    if (onDone) await onDone(rec);
+    // onDone may draw the page again, this form with it: it gets the words to show there
+    if (onDone) await onDone(rec, done);
   });
   check();
   return box;
@@ -503,9 +508,10 @@ export function makeArenaForm(ctx) {
   form.append(acts, msg);
   box.append(form);
 
-  const show = (f, p, hint) => {
+  const show = (f, inp, p, hint) => {
     f.hint.textContent = p || hint;
     f.hint.dataset.kind = p ? "err" : "";
+    inp.setAttribute("aria-invalid", p ? "true" : "false");
   };
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -514,9 +520,9 @@ export function makeArenaForm(ctx) {
     const nameP = nameProblem(nameIn.value);
     const toP = who ? playerProblem(who) : "";
     const pitchP = words ? textProblem(words, "The pitch") : "";
-    show(name, nameP, NAME_HINT);
-    show(to, toP, TO_HINT);
-    show(pitch, pitchP, PITCH_HINT);
+    show(name, nameIn, nameP, NAME_HINT);
+    show(to, toIn, toP, TO_HINT);
+    show(pitch, pitchIn, pitchP, PITCH_HINT);
     if (nameP || toP || pitchP) { say(msg, nameP || toP || pitchP); return; }
     const args = { name: String(nameIn.value).trim().toLowerCase() };
     if (who) args.to = who;
@@ -530,12 +536,14 @@ export function makeArenaForm(ctx) {
     if (!r.ok) { say(msg, staffRefusal(r, zoneMessage, who, "make an arena for a player")); return; }
     const rec = r.data && r.data.ok ? r.data.ok.arena : null;
     const made = (rec && rec.name) || args.name;
-    const owner = (rec && rec.owner) || who;
-    say(msg, `${made} is open. ${owner ? `${owner} owns it.` : "It is yours."} In the zone, type ?go ${made} to fly there.`, "ok");
+    const owner = who ? (rec && rec.owner) || who : "";
+    const done = `${made} is open. ${owner ? `${owner} owns it.` : "It is yours."} In the zone, type ?go ${made} to fly there.`;
+    say(msg, done, "ok");
     nameIn.value = "";
     toIn.value = "";
     pitchIn.value = "";
-    if (onDone) await onDone(rec);
+    // onDone may draw the page again, this form with it: it gets the words to show there
+    if (onDone) await onDone(rec, done);
   });
   return box;
 }
@@ -554,11 +562,13 @@ export async function showArenaLimits(box, ctx) {
   form.setAttribute("novalidate", "");
   const whoIn = input();
   whoIn.setAttribute("maxlength", String(PLAYER_MAX));
-  const who = field("Player", whoIn, "A player who has logged in to the zone.");
+  const WHO_HINT = "A player who has logged in to the zone.";
+  const who = field("Player", whoIn, WHO_HINT);
   const countIn = input();
   countIn.setAttribute("inputmode", "numeric");
   countIn.setAttribute("maxlength", "5");
-  const count = field("Arenas they may own", countIn, `A whole number from 0 to ${LIMIT_MAX}.`);
+  const COUNT_HINT = `A whole number from 0 to ${LIMIT_MAX}.`;
+  const count = field("Arenas they may own", countIn, COUNT_HINT);
   const go = button("Set their limit", "btn btn-secondary btn-sm");
   go.type = "submit";
   const acts = el("div", "acts");
@@ -580,7 +590,7 @@ export async function showArenaLimits(box, ctx) {
       const back = button(`Back to the zone's ${zoneLimit}`);
       back.setAttribute("aria-label", `Put ${l.player} back to the zone's limit of ${zoneLimit}`);
       back.addEventListener("click", () => set(l.player, null, back));
-      li.append(el("span", "ar-limit-name", l.player), el("span", "ar-limit-count", plural(l.per_player, "arena")), back);
+      li.append(el("span", "ar-limit-name", l.player), el("span", "ar-limit-count", `may own ${plural(l.per_player, "arena")}`), back);
       ul.append(li);
     }
     list.replaceChildren(ul);
@@ -609,6 +619,10 @@ export async function showArenaLimits(box, ctx) {
     const c = Number.isInteger(n) && n <= LIMIT_MAX ? "" : `Give a whole number from 0 to ${LIMIT_MAX}.`;
     whoIn.setAttribute("aria-invalid", p ? "true" : "false");
     countIn.setAttribute("aria-invalid", c ? "true" : "false");
+    who.hint.textContent = p || WHO_HINT;
+    who.hint.dataset.kind = p ? "err" : "";
+    count.hint.textContent = c || COUNT_HINT;
+    count.hint.dataset.kind = c ? "err" : "";
     if (p || c) { say(msg, p || c); return; }
     if (await set(player, n, go)) {
       whoIn.value = "";

@@ -457,14 +457,18 @@ export function mount(doc = document, env = {}) {
       // every record that isn't declined counts towards the limit (spec zone-link "Policy")
       const recs = mine && Array.isArray(mine.arenas) ? mine.arenas : [];
       const owned = recs.filter((r) => r && typeof r.name === "string" && r.state !== "declined").map((r) => r.name);
-      const ctx = { el, say, ask, zoneMessage, zid: z.zone_id, policy, onDone: async () => { await load(); } };
+      // a new arena redraws the list, and this section with it: its words go above the list
+      const ctx = { el, say, ask, zoneMessage, zid: z.zone_id, policy, onDone: async (_rec, done) => { await load(); if (done) say(state, done, "ok"); } };
       if (mayStart(policy, owned.length, mine)) {
         const d = el("details", "ma-start-zone");
         d.append(el("summary", "", `Start an arena in ${zoneWords(z.zone_id)}`));
         d.append(startArenaForm(ctx));
         forms.push(d);
       } else {
-        full.push(el("p", "hint ma-start-full", fullWords(zoneWords(z.zone_id), owned, arenaLimit(policy, mine))));
+        const words = policy && (policy.per_player === 0 || policy.per_day === 0) && arenaLimit(policy, mine) === 0
+          ? `${zoneWords(z.zone_id)} is not taking arena requests now.`
+          : fullWords(zoneWords(z.zone_id), owned, arenaLimit(policy, mine), zoneOffers(i, "set_arena_limit"));
+        full.push(el("p", "hint ma-start-full", words));
       }
       const staff = !!mine && mine.per_player === null;
       if (staff && zoneOffers(i, "create_arena")) {
@@ -477,7 +481,13 @@ export function mount(doc = document, env = {}) {
         const d = el("details", "ma-limits-zone");
         d.append(el("summary", "", `Players' arena limits in ${zoneWords(z.zone_id)}`));
         staffParts.push(d);
-        showArenaLimits(d, ctx);
+        // asked for when first opened, not with every drawing of the list
+        let asked = false;
+        d.addEventListener("toggle", () => {
+          if (!d.open || asked) return;
+          asked = true;
+          showArenaLimits(d, ctx);
+        });
       }
     }
     if (forms.length) {
