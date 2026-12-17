@@ -31,7 +31,7 @@ const NOT_DESIGN = "not game design: how the zone runs (network, lag, chat, staf
 /** Whole [Section]s left out, and why. */
 export const EXCLUDED_SECTIONS = {
   // ships and weapons
-  All: `each ship's own settings, ${ALL_SETTINGS} (Ships); the ship wizard sets their role, pace and items. Not a game mode's`,
+  All: `each ship's own settings ([All] stands for every ship's section: Warbird, Javelin and the rest), ${ALL_SETTINGS} (Ships); the ship wizard sets their role, pace and items. Not a game mode's`,
   Bomb: `a weapon rule, ${ALL_SETTINGS} (Weapons), not by a game mode`,
   Brick: `a weapon rule, ${ALL_SETTINGS} (Weapons), not by a game mode`,
   Bullet: `a weapon rule, ${ALL_SETTINGS} (Weapons), not by a game mode`,

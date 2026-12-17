@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { FAMILIES, familyOf } from "../../static/owner-settings.js";
 import {
   MAPPED, EXCLUDED_KEYS, EXCLUDED_SECTIONS, parseSettings, isArenaSetting, knownPlace, coverageOf, coverageGaps,
 } from "../../static/mode-coverage.js";
@@ -55,6 +56,18 @@ test("the check fails on a new setting nothing places, and on an entry that name
   assert.deepEqual(coverageGaps(extra).unplaced, ["Hockey:PuckCount"], "a new arena section; a Global one needs nothing");
   const fewer = LIST.filter((r) => r.section !== "Soccer" && !(r.section === "General" && r.key === "Map"));
   assert.deepEqual(coverageGaps(fewer).stale.sort(), ["General:Map", "[Soccer]"]);
+});
+
+test("a family a reason names is where All settings shows that setting (owner-settings.js familyOf)", () => {
+  // [All] stands for every ship's own section: the editor shows those as Warbird:..., Javelin:...
+  const shown = (r) => (r.section === "All" ? { ...r, section: "Warbird" } : r);
+  const wrong = [];
+  for (const r of LIST.filter(isArenaSetting)) {
+    const c = coverageOf(r);
+    const named = FAMILIES.filter((f) => c.how === "excluded" && new RegExp(`\\(${f}\\b|under ${f}\\b`).test(c.why));
+    if (named.length && !named.includes(familyOf(shown(r)))) wrong.push(`${r.section}:${r.key} is in ${familyOf(shown(r))}, not ${named.join(" or ")}`);
+  }
+  assert.deepEqual(wrong, []);
 });
 
 test("a key's own reason comes before its section's", () => {
