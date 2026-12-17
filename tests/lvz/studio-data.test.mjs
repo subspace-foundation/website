@@ -2,7 +2,7 @@
 // files from arena_content, which arena file has a copy kept here, the Open menu, and names.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LVZ_MAX, kb, arenaSafe, lvzItems, arenaFiles, keptCopy, openGroups, arenaChoices } from "../../static/lvz/studio-data.js";
+import { LVZ_MAX, PICK_MAX, PICK_TOTAL_MAX, tooBig, kb, arenaSafe, lvzItems, arenaFiles, keptCopy, openGroups, arenaChoices } from "../../static/lvz/studio-data.js";
 
 const H = (c) => c.repeat(64);
 
@@ -73,4 +73,16 @@ test("the arena picker names each arena with its zone", () => {
   assert.deepEqual(arenaChoices([{ zoneId: "z1", zone: "Alpha", arena: "duel" }, { zoneId: "z2", zone: "Beta", arena: "base" }]),
     [["0", "duel · Alpha"], ["1", "base · Beta"]]);
   assert.deepEqual(arenaChoices(undefined), []);
+});
+
+test("files chosen from disk are refused by size before they are read", () => {
+  const MB = 1024 * 1024;
+  assert.equal(PICK_MAX, 16 * MB);
+  assert.equal(PICK_TOTAL_MAX, 64 * MB);
+  assert.equal(tooBig([{ name: "a.lvz", size: 16 * MB }]), "");
+  assert.match(tooBig([{ name: "a.lvz", size: 16 * MB + 1 }]), /^a\.lvz is 16\.0 MB; a file chosen here must be 16 MB or smaller\.$/);
+  assert.equal(tooBig(Array.from({ length: 4 }, (_, i) => ({ name: `${i}.bmp`, size: 16 * MB }))), "");
+  assert.match(tooBig(Array.from({ length: 5 }, (_, i) => ({ name: `${i}.bmp`, size: 16 * MB }))), /choose 64 MB or less at once/);
+  assert.equal(tooBig([]), "");
+  assert.equal(tooBig(undefined), "");
 });

@@ -32,6 +32,12 @@ export const Lvz = (() => {
     ["R", "Top-left of radar"], ["O", "Top-left of radar text"], ["W", "Top-left of weapons"], ["V", "Bottom-left of weapons"]];
   const MAP_PIXELS = 16384;
   const MAX_SECTIONS = 4096, MAX_SECTION_BYTES = 16 * 1024 * 1024;
+  // A whole .lvz as read (its bytes before unpacking), and everything its sections may unpack to
+  // together. A section never unpacks past its own declared size (inflate stops there), so the sum
+  // of the declared sizes bounds what reading and drawing one file can take.
+  const MAX_INPUT_BYTES = 16 * 1024 * 1024, MAX_TOTAL_BYTES = 64 * 1024 * 1024;
+  // The most pixels a BMP may decode to here (a 4096 x 4096 picture).
+  const MAX_PIXELS = 4096 * 4096;
 
   const enc = new TextEncoder(), dec = new TextDecoder("latin1");
   const u32 = (b, p) => (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) >>> 0;
@@ -46,7 +52,24 @@ export const Lvz = (() => {
     const out = new Response(new Blob([bytes]).stream().pipeThrough(stream));
     return new Uint8Array(await out.arrayBuffer());
   }
-  const inflate = (b) => pump(new DecompressionStream("deflate"), b);
+  /** Unpacks zlib `bytes`, reading the output a chunk at a time and stopping as soon as it passes
+      `limit` bytes, so a small stream that unpacks to far more (a zlib bomb) is refused, not held. */
+  async function inflate(bytes, limit) {
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
+    const parts = [];
+    let n = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      n += value.length;
+      if (n > limit) { await reader.cancel().catch(() => {}); throw new Error("unpacks to more than it says"); }
+      parts.push(value);
+    }
+    const out = new Uint8Array(n);
+    let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; }
+    return out;
+  }
   const deflate = (b) => pump(new CompressionStream("deflate"), b);
 
   // ---- reading -------------------------------------------------------------------------------------
@@ -54,9 +77,10 @@ export const Lvz = (() => {
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     if (b.length < 8 || ascii(b, 0, 4) !== "CONT") throw new Error("not an .lvz file");
     const count = u32(b, 4);
+    if (b.length > MAX_INPUT_BYTES) throw new Error(`it's ${(b.length / 1048576).toFixed(1)} MB; an .lvz opened here must be 16 MB or smaller`);
     if (count > MAX_SECTIONS) throw new Error("bad section count");
     const out = [];
-    let p = 8;
+    let p = 8, total = 0;
     for (let i = 0; i < count; i++) {
       if (p + 16 > b.length || ascii(b, p, 4) !== "CONT") throw new Error(`section ${i + 1} is damaged`);
       const size = u32(b, p + 4), time = u32(b, p + 8), packedSize = u32(b, p + 12);
@@ -68,12 +92,14 @@ export const Lvz = (() => {
       if (size > MAX_SECTION_BYTES || p + packedSize > b.length) throw new Error(`section ${i + 1} sizes are wrong`);
       out.push({ name, time, size, packed: b.slice(p, p + packedSize) });
       p += packedSize;
+      total += size;
+      if (total > MAX_TOTAL_BYTES) throw new Error("its sections unpack to more than 64 MB in all");
     }
     return out;
   }
   async function unpack(s) {
     try {
-      const d = await inflate(s.packed);
+      const d = await inflate(s.packed, s.size);
       if (d.length !== s.size) throw new Error("size");
       return d;
     } catch (err) {
@@ -93,6 +119,7 @@ export const Lvz = (() => {
     if (version !== "CLV1" && version !== "CLV2") throw new Error(`unknown object section ${JSON.stringify(version)}`);
     const nObj = u32(data, 4), nImg = u32(data, 8);
     if (12 + nObj * 10 > data.length) throw new Error("object count is wrong");
+    if (12 + nObj * 10 + nImg * 7 > data.length) throw new Error("image count is wrong"); // each image is at least 7 bytes
     const objects = [];
     for (let i = 0; i < nObj; i++) {
       const p = 12 + i * 10, idw = u16(data, p), xw = u16(data, p + 2), yw = u16(data, p + 4), tw = u16(data, p + 8);
@@ -313,7 +340,7 @@ export const Lvz = (() => {
     if (b.length < 54 || b[0] !== 0x42 || b[1] !== 0x4d) throw new Error("not a BMP");
     const off = u32(b, 10), hdr = u32(b, 14), w = u32(b, 18) | 0, hRaw = u32(b, 22) | 0, h = Math.abs(hRaw);
     const bpp = u16(b, 28), comp = u32(b, 30);
-    if (w <= 0 || h <= 0 || w > 8192 || h > 8192) throw new Error("bad BMP size");
+    if (w <= 0 || h <= 0 || w > 8192 || h > 8192 || w * h > MAX_PIXELS) throw new Error("bad BMP size");
     const rgba = new Uint8ClampedArray(w * h * 4);
     const row = (y) => (hRaw > 0 ? h - 1 - y : y);
     const put = (x, y, r, g, bl) => { if (x >= w || y >= h) return; const i = (row(y) * w + x) * 4; rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = bl; rgba[i + 3] = r | g | bl ? 255 : 0; };
@@ -459,6 +486,6 @@ export const Lvz = (() => {
   /** A safe file name for inside an .lvz: letters, digits, . _ - ; at most 64. */
   const safeName = (n) => (String(n).replace(/^.*[\\/]/, "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^\.+/, "").slice(-64) || "image.png");
 
-  return { LAYERS, MODES, REFS, MAP_PIXELS, read, write, fileData, parseObjects, objectBytes, blank, putFile, removeImage, newObject, nextId, isReserved, RESERVED_IDS,
+  return { LAYERS, MODES, REFS, MAP_PIXELS, MAX_INPUT_BYTES, MAX_TOTAL_BYTES, MAX_PIXELS, read, write, fileData, parseObjects, objectBytes, blank, putFile, removeImage, newObject, nextId, isReserved, RESERVED_IDS,
     fromIni, toIni, decodeBmp, imageCanvas, pictures, drawFrame, frameAt, anchor, isImageName, safeName, sections, stripFrames, imageSize, keyedBmp, keyedBmpOf };
 })();

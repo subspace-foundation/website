@@ -7,6 +7,22 @@ export const LVZ_MAX = 5 * 1024 * 1024;
 
 const SHA = /^[0-9a-f]{64}$/;
 
+/** The most a file chosen from disk may be (an .lvz opened, or an image or file added), and all the
+    files chosen at once together: lvz.js's own limits for reading an .lvz, checked before anything
+    is read. */
+export const PICK_MAX = 16 * 1024 * 1024, PICK_TOTAL_MAX = 64 * 1024 * 1024;
+
+/** Why files chosen from disk (File objects, or anything with name and size) are too large to
+    read, or "" when they aren't. */
+export function tooBig(files) {
+  const list = [...(files || [])];
+  const one = list.find((f) => f.size > PICK_MAX);
+  if (one) return `${one.name} is ${kb(one.size)}; a file chosen here must be 16 MB or smaller.`;
+  const all = list.reduce((n, f) => n + f.size, 0);
+  if (all > PICK_TOTAL_MAX) return `Those files come to ${kb(all)}; choose 64 MB or less at once.`;
+  return "";
+}
+
 export const kb = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
 
 /** The file name an arena keeps an .lvz under, as Dare's server made it: letters, digits, . _ - ;

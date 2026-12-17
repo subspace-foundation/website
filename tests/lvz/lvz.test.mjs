@@ -250,3 +250,73 @@ test("keyedBmp makes a picture LVZ-ready like the stock art: see-through to pure
   assert.deepEqual(at(5), [255, 10, 10, 255]);
   for (let i = 0; i < 6; i++) if (at(i)[3]) assert.ok(at(i)[0] | at(i)[1] | at(i)[2], `pixel ${i} must not be pure black`);
 });
+
+// ---- limits: a small file must not be able to take the tab's memory (website#457 review) ----------
+
+test("a zlib bomb is refused: unpacking stops at the section's declared size", async () => {
+  const bomb = new Uint8Array(deflateSync(new Uint8Array(64 * 1024 * 1024))); // 64 MB of zeros, packed small
+  assert.ok(bomb.length < 128 * 1024);
+  // as the object section: reading refuses it
+  const asObjects = cat(enc.encode("CONT"), u32(1), enc.encode("CONT"), u32(1000), u32(0), u32(bomb.length), new Uint8Array([0]), bomb);
+  await assert.rejects(Lvz.read(asObjects), /couldn't be unpacked/);
+  // as a file (an image): reading is lazy, and the file's bytes are refused when asked for
+  const asFile = cat(enc.encode("CONT"), u32(1), enc.encode("CONT"), u32(1000), u32(1), u32(bomb.length), enc.encode("big.bmp"), new Uint8Array([0]), bomb);
+  const lvz = await Lvz.read(asFile);
+  await assert.rejects(Lvz.fileData(lvz.files[0]), /big\.bmp couldn't be unpacked/);
+  // a stream one byte longer than it says is refused too; the exact size is taken
+  const z = (n) => new Uint8Array(deflateSync(new Uint8Array(n).fill(7)));
+  const one = (decl, data) => cat(enc.encode("CONT"), u32(1), enc.encode("CONT"), u32(decl), u32(1), u32(data.length), enc.encode("a.bin"), new Uint8Array([0]), data);
+  await assert.rejects(Lvz.fileData((await Lvz.read(one(99, z(100)))).files[0]), /couldn't be unpacked/);
+  assert.equal((await Lvz.fileData((await Lvz.read(one(100, z(100)))).files[0])).length, 100);
+});
+
+test("the sections' declared sizes may not come to more than 64 MB, and one section not more than 16 MB", async () => {
+  const sec = (size) => cat(enc.encode("CONT"), u32(size), u32(1), u32(1), enc.encode("f"), new Uint8Array([0]), new Uint8Array([0]));
+  const many = (n, size) => cat(enc.encode("CONT"), u32(n), ...Array.from({ length: n }, () => sec(size)));
+  assert.equal(Lvz.MAX_TOTAL_BYTES, 64 * 1024 * 1024);
+  assert.equal(Lvz.sections(many(4, 16 * 1024 * 1024)).length, 4); // exactly 64 MB: taken
+  assert.throws(() => Lvz.sections(many(5, 16 * 1024 * 1024)), /64 MB/);
+  assert.throws(() => Lvz.sections(many(1, 16 * 1024 * 1024 + 1)), /sizes are wrong/);
+});
+
+test("an .lvz over 16 MB is refused before its sections are read", async () => {
+  assert.equal(Lvz.MAX_INPUT_BYTES, 16 * 1024 * 1024);
+  const big = new Uint8Array(Lvz.MAX_INPUT_BYTES + 1);
+  big.set(enc.encode("CONT"), 0);
+  await assert.rejects(Lvz.read(big), /16 MB or smaller/);
+});
+
+test("huge object and image counts are refused, not looped over", () => {
+  const head = (nObj, nImg) => cat(enc.encode("CLV2"), u32(nObj), u32(nImg), new Uint8Array(20));
+  assert.throws(() => Lvz.parseObjects(head(0xffffffff, 0)), /object count/);
+  assert.throws(() => Lvz.parseObjects(head(0, 0xffffffff)), /image count/);
+  assert.throws(() => Lvz.parseObjects(head(2, 1)), /image count/); // 2 objects fill the 20 bytes; no room for an image
+  assert.equal(Lvz.parseObjects(head(2, 0)).objects.length, 2);
+});
+
+test("a BMP header can't claim more pixels than it may decode to", () => {
+  const hdr = (w, h) => { const b = new Uint8Array(54), dv = new DataView(b.buffer); b[0] = 0x42; b[1] = 0x4d; dv.setUint32(10, 54, true); dv.setUint32(14, 40, true); dv.setInt32(18, w, true); dv.setInt32(22, h, true); dv.setUint16(28, 24, true); return b; };
+  assert.throws(() => Lvz.decodeBmp(hdr(8192, 8192)), /bad BMP size/); // 54 bytes claiming 268 MB of pixels
+  assert.throws(() => Lvz.decodeBmp(hdr(4097, 4096)), /bad BMP size/);
+  assert.equal(Lvz.decodeBmp(hdr(64, 64)).width, 64);
+});
+
+test("the bomb is never expanded whole: reading stops a chunk or so past the declared size", async () => {
+  // Counts what the decompressor hands on. Reading the whole output first (as Response.arrayBuffer
+  // did) would count all 64 MB before the size could be compared.
+  const Real = globalThis.DecompressionStream;
+  let seen = 0;
+  globalThis.DecompressionStream = class {
+    constructor(f) {
+      const d = new Real(f);
+      this.writable = d.writable;
+      this.readable = d.readable.pipeThrough(new TransformStream({ transform(c, ctl) { seen += c.length; ctl.enqueue(c); } }));
+    }
+  };
+  try {
+    const bomb = new Uint8Array(deflateSync(new Uint8Array(64 * 1024 * 1024)));
+    const asFile = cat(enc.encode("CONT"), u32(1), enc.encode("CONT"), u32(1000), u32(1), u32(bomb.length), enc.encode("big.bmp"), new Uint8Array([0]), bomb);
+    await assert.rejects(Lvz.fileData((await Lvz.read(asFile)).files[0]), /couldn't be unpacked/);
+    assert.ok(seen > 1000 && seen < 4 * 1024 * 1024, `unpacked ${seen} bytes`);
+  } finally { globalThis.DecompressionStream = Real; }
+});

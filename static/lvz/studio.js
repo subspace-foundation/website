@@ -27,7 +27,7 @@ import { myArenas, zoneOp } from "../map/arena-send.js";
 import { upload, uploadWords } from "../uploads.js";
 import { sha256Hex, sameUpload, ownerRefusal } from "../zone-owner.js";
 import { zoneMessage } from "../zones.js";
-import { LVZ_MAX, kb, arenaSafe, lvzItems, arenaFiles, keptCopy, openGroups, arenaChoices } from "./studio-data.js";
+import { LVZ_MAX, kb, tooBig, arenaSafe, lvzItems, arenaFiles, keptCopy, openGroups, arenaChoices } from "./studio-data.js";
 
 const ask = (t, o) => Dlg.confirm(t, o);
 const askText = (t, o) => Dlg.prompt(t, o);
@@ -307,7 +307,14 @@ export function mount(root, opts = {}) {
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); q("lz-del").click(); }
   });
   for (const c of ["lz-size", "lz-anchors"]) q(c).addEventListener("change", drawScreen);
-  (function tick() { if (root.isConnected && tab === "screen" && q("lz-anim").checked && root.getClientRects().length && lvz.images.some((im) => (im.cols || 1) * (im.rows || 1) > 1)) drawScreen(); setTimeout(tick, 100); })();
+  // Animation: redraws while the studio is on the page; once it is taken off, it stops.
+  let ticks = 0; // whether the studio has been on the page yet (a mount before insertion waits)
+  (function tick() {
+    if (root.isConnected) ticks++;
+    else if (ticks) return;
+    if (root.isConnected && tab === "screen" && q("lz-anim").checked && root.getClientRects().length && lvz.images.some((im) => (im.cols || 1) * (im.rows || 1) > 1)) drawScreen();
+    setTimeout(tick, 100);
+  })();
 
   // ---- map overview -------------------------------------------------------------------------------
   // The arena's map, when Your maps keeps a copy with its hash (the zone link names it, no more).
@@ -379,6 +386,7 @@ export function mount(root, opts = {}) {
   // ---- images and files ---------------------------------------------------------------------------
   q("lz-addimg").addEventListener("change", async (e) => {
     const files = [...e.target.files]; e.target.value = "";
+    const big = tooBig(files); if (big) { say(big, false); return; }
     for (const f of files) {
       const name = Lvz.safeName(f.name), bytes = new Uint8Array(await f.arrayBuffer());
       try { await Lvz.imageCanvas(name, bytes); } catch { say(`${f.name} couldn't be read as an image.`, false); continue; }
@@ -390,6 +398,7 @@ export function mount(root, opts = {}) {
   });
   q("lz-addfile").addEventListener("change", async (e) => {
     const files = [...e.target.files]; e.target.value = "";
+    const big = tooBig(files); if (big) { say(big, false); return; }
     for (const f of files) Lvz.putFile(lvz, Lvz.safeName(f.name), new Uint8Array(await f.arrayBuffer()));
     setDirty(true); await refreshPics(); renderAll();
   });
@@ -422,7 +431,9 @@ export function mount(root, opts = {}) {
   q("lz-open").addEventListener("change", async (e) => { const v = e.target.value; e.target.value = ""; if (v && (await confirmDiscard())) openChoice(v); });
   q("lz-file").addEventListener("change", async (e) => {
     const files = [...e.target.files]; e.target.value = "";
-    if (!files.length || !(await confirmDiscard())) return;
+    if (!files.length) return;
+    const big = tooBig(files); if (big) { say(big, false); return; } // before reading any of them
+    if (!(await confirmDiscard())) return;
     try {
       const lvzFile = files.find((f) => /\.lvz$/i.test(f.name)), ini = files.find((f) => /\.ini$/i.test(f.name));
       if (lvzFile) { await useLvz(await Lvz.read(new Uint8Array(await lvzFile.arrayBuffer())), { name: arenaSafe(lvzFile.name), from: "file", libId: null }); setDirty(true); return; }
@@ -509,16 +520,18 @@ export function mount(root, opts = {}) {
     return b;
   }
   /** Keeps the .lvz in Your LVZ: a new copy, and with `replaces` the copy it replaces is removed
-      (the Armory has no way to change a file's bytes). The id of the copy now being edited, or null. */
+      (the Armory has no way to change a file's bytes). { id, warning } for the copy now being
+      edited, the warning set when the old copy couldn't be removed; or null, with the reason said. */
   async function keep(name, body, replaces) {
     const madeBy = await pilotName(fetchImpl);
     const r = await lib.uploadFile("lvz", body, { name, madeBy });
     if (!r.ok || !r.data || typeof r.data.id !== "string") { say(armoryMessage(r), false); return null; }
+    let warning = "";
     if (replaces) {
       const gone = await lib.remove(replaces);
-      if (!gone.ok) say(`Saved ${name}. The earlier copy is still in Your LVZ too: ${armoryMessage(gone)}`, false);
+      if (!gone.ok) warning = `The earlier copy is still in Your LVZ too: ${armoryMessage(gone)}`;
     }
-    return r.data.id;
+    return { id: r.data.id, warning };
   }
   async function save(asNew) {
     let name = src.name;
@@ -527,9 +540,10 @@ export function mount(root, opts = {}) {
     try {
       const kept = await keep(name, await bytes(), id);
       if (!kept) return;
-      src = { name, from: "lib", libId: kept }; setDirty(false);
-      say(`Saved ${name} in Your LVZ. It's a draft: ${arena() || "an arena"} doesn't change until you Publish.`, true);
+      src = { name, from: "lib", libId: kept.id }; setDirty(false);
       await loadLists(); renderAll();
+      if (kept.warning) say(`Saved ${name} in Your LVZ. ${kept.warning}`, false);
+      else say(`Saved ${name} in Your LVZ. It's a draft: ${arena() || "an arena"} doesn't change until you Publish.`, true);
     } catch (err) { say(err.message, false); }
   }
   q("lz-save").addEventListener("click", () => save(false));
