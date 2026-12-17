@@ -608,7 +608,7 @@ window.ArmoryKit = (() => {
     c[44] = { group: "Extra art", name: "Rocket (second picture)", use: "The game shows cell 43 for rockets and never draws this one.", unused: true };
     c[45] = { group: "Extra art", name: "Key", use: "No item uses it, and the game never draws it.", unused: true };
     c[48] = { group: "Empty slots", name: "Empty slot", use: "The thin marker for an empty slot in the right column is cut from this cell." };
-    c[50] = { group: "Extra art", name: "Empty box", use: "The game cuts its empty-slot marker for the left column from this row, but never draws the whole cell.", unused: true };
+    c[50] = { group: "Empty slots", name: "Empty box", use: "The thin marker for an empty slot in the left column is cut from this cell's right edge; the rest is never drawn." };
     for (const i of [47, 49, 51, 52, 53]) c[i] = { group: "Extra art", name: "Blank", use: "Empty, and never drawn.", unused: true };
     return c;
   }
@@ -771,11 +771,12 @@ window.ArmoryKit = (() => {
   }
 
   // What the selected layer is, for the cell picked: "contents" (this icon), "background", "frame";
-  // for digit sheets "digits" (all at once) or "digit" (this one); else the cell.
+  // for digit sheets "digits" (all at once) or "digit" (this one), but a free image there is a cell
+  // like any other (it has no digit shape to fill); else the cell.
   const layered = () => !!(ced?.layers && ced.layers.famOf.has(ced.pick));
   function layerTarget() {
     const m = ced.map, L = ced.layers;
-    if (m.digits) return { kind: ced.scope === "one" ? "digit" : "digits", w: m.w, h: m.h };
+    if (m.digits && !m.cells[ced.pick]?.unused) return { kind: ced.scope === "one" ? "digit" : "digits", w: m.w, h: m.h };
     if (!layered()) return { kind: "cell" };
     const fi = L.famOf.get(ced.pick), f = L.fams[fi];
     if (ced.layer === "background") return { kind: "background", fi, f, w: f.box.w, h: f.box.h };
@@ -784,7 +785,8 @@ window.ArmoryKit = (() => {
   }
 
   // ---- digits: their shapes are locked (the original sheet's), only how they're filled changes ----
-  const digitCells = () => ced.map.cells.map((_, i) => i);
+  // the digits the game draws: a free image (unused) is not a digit to restyle
+  const digitCells = () => ced.map.cells.flatMap((c, i) => (c?.unused ? [] : [i]));
   /** Fills cell i's original digit shape with `tex` (a cell-sized picture), keeping its shading. */
   function fillGlyph(i, tex) {
     const m = ced.map, x = (i % m.cols) * m.w, y = Math.floor(i / m.cols) * m.h;
@@ -1132,8 +1134,8 @@ window.ArmoryKit = (() => {
    * icons sheet: the entire sheet (cells undefined), or just the icons changed (only those cells kept in
    * the picture, and `cells` lists them). patch: { url, cells } opens a single-icon item over the sheet
    * at sheetUrl, so saving its icons again keeps them. pictureUrl draws a part from a description
-   * ({prompt, width, height, layer}). free: open on the sheet's first free image (or `pick`, a cell), with the
-   * grid showing just the free images.
+   * ({prompt, width, height, layer}). free: open on the sheet's first free image, with the grid showing
+   * just the free images.
    */
   async function editCells(opts) {
     cellDialog();
@@ -1177,7 +1179,7 @@ window.ArmoryKit = (() => {
           Icons.copyCells(d.data, p.rgba, c.width, grid, keep); g.putImageData(d, 0, 0);
         }
       }
-      ced = { map: m, kind: opts.kind, sheet, original, keyed: keyBlack(sheet), door, pick: Number.isInteger(opts.pick) ? opts.pick : keep.length ? keep[0] : opts.free && freeImages(opts.kind).length ? freeImages(opts.kind)[0].i : m.cells.findIndex((c) => !c.unused), changed: new Set(), layer: "contents", scope: "all", pictureUrl: opts.pictureUrl,
+      ced = { map: m, kind: opts.kind, sheet, original, keyed: keyBlack(sheet), door, pick: keep.length ? keep[0] : opts.free && freeImages(opts.kind).length ? freeImages(opts.kind)[0].i : m.cells.findIndex((c) => !c.unused), changed: new Set(), layer: "contents", scope: "all", pictureUrl: opts.pictureUrl,
         keep: new Set(keep), keepsChoice: opts.actions.some((a) => a.keeps), save: "icons" };
       if (opts.kind === "icons" && bmp.width === 234 && bmp.height === 144) buildLayers();
       cellNote("");
