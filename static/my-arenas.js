@@ -255,7 +255,7 @@ export function mount(doc = document, env = {}) {
     const dir = await call("/api/arenas?limit=100");
     for (const a of dir && dir.ok && dir.data && Array.isArray(dir.data.arenas) ? dir.data.arenas : []) {
       const href = joinHref(a && a.join);
-      if (href && a.zone && typeof a.zone.id === "string" && typeof a.name === "string") joins.set(key(a.zone.id, a.name.toLowerCase()), href);
+      if (href && a.zone && typeof a.zone.id === "string" && typeof a.arena === "string") joins.set(key(a.zone.id, a.arena.toLowerCase()), href);
     }
     loaded = true;
     say(state, "");
