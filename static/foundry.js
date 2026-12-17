@@ -16,7 +16,13 @@
    or downloaded. Graphics are also offered by what they draw, as the Dare zone's Foundry and Armory
    group them (website#334): Ships, Weapons, Items, Effects, Map art, and Screen and HUD, by the stock
    sheet each one replaces. The service lists graphics as one kind, so a group's page is filled from
-   as many of its pages as it takes (at most SCAN_PAGES at a time). */
+   as many of its pages as it takes (at most SCAN_PAGES at a time).
+
+   Name effects (website#334, from the Dare zone's plan for them) are a kind of their own: nobody
+   uploads them, the Name Effects pack draws them. Their cards come from NAME_EFFECTS, not the
+   service; each plays its effect's 3 seconds of the site's own clip of the pack in game
+   (static/shots/name-fx, recorded as docs/recording-shots.md says), with the pack's version and
+   credits from /packs/packs.json, and Add to my zone leads to the pack's page. */
 
 import { api, PATHS, dateWords } from "./account.js";
 import { foundry, armoryMessage, REPORT_REASONS, REPORT_NOTE_CHARS } from "./armory-api.js";
@@ -34,6 +40,36 @@ export const FEATURES_JSON = "/features/features.json";
 const FEATURE_ID = /^[a-z0-9._-]{1,64}$/;
 /** The service's Foundry ids are base64url. */
 const FID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The Name Effects pack, and its clip: one name wearing each effect for NAME_FX_SECONDS, in
+    NAME_EFFECTS' order (docs/recording-shots.md). */
+export const NAME_FX_PACK = "foundation.name-fx";
+export const NAME_FX_CLIP = "/static/shots/name-fx.mp4";
+export const NAME_FX_SECONDS = 3;
+export const PACKS_JSON = "/packs/packs.json";
+/** The pack's effects, as `?nameeffect` names them, in the clip's order. `credit`: art credited apart. */
+export const NAME_EFFECTS = Object.freeze([
+  { id: "flames", name: "Flames", credit: "Flames art made with PixelLab" },
+  { id: "electric", name: "Electric arcs" },
+  { id: "frost", name: "Frost" },
+  { id: "orbit", name: "Stars and a comet in orbit" },
+  { id: "sparkles", name: "Sparkles" },
+  { id: "smoke", name: "Smoke" },
+].map((e, i) => Object.freeze({ ...e, start: i * NAME_FX_SECONDS, end: (i + 1) * NAME_FX_SECONDS })));
+/** The view value of the Name effects kind. */
+export const NAME_FX_VIEW = "namefx";
+
+/** A name effect card's line: the pack, its version, who made it and its licence, from packs.json's
+    entry (`pack`); just the pack's name without one. */
+export function packWords(pack) {
+  if (!pack || typeof pack !== "object") return "From the Name Effects pack";
+  const authors = Array.isArray(pack.authors) ? pack.authors.filter((a) => typeof a === "string") : [];
+  return [`${pack.name || "Name Effects"} ${pack.version || ""}`.trim(), authors.length ? `by ${authors.join(", ")}` : "", pack.license || ""]
+    .filter(Boolean).join(" · ");
+}
+
+/** The pack's page on this site. */
+export const packHref = (id) => `/packs/${encodeURIComponent(id)}/`;
 
 /** Graphics by what they draw, as the Dare zone groups its sheets (GameGraphics.cs): each stock
     sheet is in exactly one group. `trail`, which Dare's list lacks, is an effect. */
@@ -58,6 +94,7 @@ export const SCAN_PAGES = 5;
     "graphic:ships" → { kind: "graphic", group }; an unknown value → game modes. */
 export function viewOf(value) {
   const v = String(value || "");
+  if (v === NAME_FX_VIEW) return { kind: NAME_FX_VIEW, group: null };
   if (v.startsWith("graphic:")) {
     const group = GRAPHIC_GROUPS.find((g) => `graphic:${g.id}` === v);
     return group ? { kind: "graphic", group } : { kind: "mode", group: null };
@@ -183,6 +220,20 @@ export function mount(doc = document, env = {}) {
   });
   const oneList = $("#fd-item");
 
+  const host = env.window || globalThis;
+  const reduce = env.reduce ?? (host.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
+  /** Calls fn(true or false) as `node` comes on or goes off screen. */
+  const watch = env.watch || ((node, fn) => {
+    if (!host.IntersectionObserver) { fn(true); return; }
+    new host.IntersectionObserver((es) => es.forEach((e) => fn(e.isIntersecting)), { threshold: 0.4 }).observe(node);
+  });
+  /** packs.json's entry for the Name Effects pack, read once; null if it can't be read. */
+  let namePack;
+  const readNamePack = () => (namePack ??= fetchImpl(PACKS_JSON, { credentials: "same-origin" })
+    .then((x) => (x.ok ? x.json() : null))
+    .then((d) => (d && Array.isArray(d.packs) ? d.packs.find((x) => x && x.pack_id === NAME_FX_PACK) || null : null))
+    .catch(() => null));
+
   /** features.json's entries, by id. */
   const catalogue = new Map();
   /** null: not signed in; else the account's pilot names. */
@@ -214,7 +265,49 @@ export function mount(doc = document, env = {}) {
   }
   const signedOutNow = (r) => r && r.error && r.error.code === "not_signed_in";
 
+  /** A name effect's card: its 3 seconds of the pack's clip, playing while on screen (still, at the
+      effect, for reduced motion), the pack's version and credits, and Add to my zone. */
+  function fxCard(item) {
+    const fx = item.effect;
+    const li = el("li", "fd-card fd-fxcard");
+    li.dataset.effect = fx.id;
+    const top = el("div", "fd-top");
+    const box = el("div", "fd-fx");
+    const v = el("video");
+    v.muted = true;
+    v.setAttribute("muted", "");
+    v.setAttribute("playsinline", "");
+    v.setAttribute("preload", "none");
+    v.setAttribute("aria-label", `Name effect: ${fx.name}, on a pilot's name in game`);
+    let loaded = false;
+    const load = () => { if (!loaded) { loaded = true; v.setAttribute("src", NAME_FX_CLIP); v.load?.(); } };
+    const inSpan = () => v.currentTime >= fx.start && v.currentTime < fx.end;
+    v.addEventListener("loadedmetadata", () => { v.currentTime = reduce ? fx.start + NAME_FX_SECONDS / 2 : fx.start; });
+    v.addEventListener("timeupdate", () => { if (!reduce && !inSpan()) v.currentTime = fx.start; });
+    v.addEventListener("ended", () => { if (!reduce) { v.currentTime = fx.start; v.play?.()?.catch?.(() => {}); } });
+    box.append(v);
+    watch(box, (on) => {
+      if (on) {
+        load();
+        if (reduce) return;
+        if (!inSpan()) v.currentTime = fx.start;
+        v.play?.()?.catch?.(() => {});
+      } else v.pause?.();
+    });
+    const words = el("div");
+    words.append(el("h3", "fd-name", fx.name), el("p", "fd-meta", packWords(item.pack)));
+    if (fx.credit) words.append(el("p", "fd-meta", fx.credit));
+    top.append(box, words);
+    const acts = el("div", "fd-acts");
+    const add = el("a", "btn btn-primary btn-sm", "Add to my zone");
+    add.href = packHref(NAME_FX_PACK);
+    acts.append(add);
+    li.append(top, acts);
+    return li;
+  }
+
   function card(item) {
+    if (item.kind === NAME_FX_VIEW) return fxCard(item);
     if (item.kind && item.kind !== "mode" && kindOf(item.kind)) return fileCard(item);
     const li = el("li", "fd-card");
     li.dataset.fid = item.fid;
@@ -441,6 +534,11 @@ export function mount(doc = document, env = {}) {
       items = r.items;
       next = r.next;
       starts[to] = next;
+    } else if (kind === NAME_FX_VIEW) {
+      const pack = await readNamePack();
+      if (seq !== reads) return true;
+      items = NAME_EFFECTS.map((effect) => ({ kind: NAME_FX_VIEW, effect, pack }));
+      next = null;
     } else {
       const r = await client.list({ kind, feature, page: to });
       if (seq !== reads) return true;
@@ -477,8 +575,8 @@ export function mount(doc = document, env = {}) {
   if (kindPick) kindPick.addEventListener("change", () => {
     ({ kind, group } = viewOf(kindPick.value));
     const k = kindOf(kind);
-    if (featureField) featureField.hidden = !!k;
-    if (listHead) listHead.textContent = group ? group.many : k ? (kind === "graphic" ? "All graphics" : k.many) : "Game modes";
+    if (featureField) featureField.hidden = !!k || kind === NAME_FX_VIEW;
+    if (listHead) listHead.textContent = kind === NAME_FX_VIEW ? "Name effects" : group ? group.many : k ? (kind === "graphic" ? "All graphics" : k.many) : "Game modes";
     page = 1;
     starts = [1];
     showPage();

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
-import { mount, itemOf, sharedWords, settingsWords, GRAPHIC_GROUPS, OTHER_GROUP, groupOfSheet, viewOf, groupPage, SCAN_PAGES, PER_PAGE } from "../../static/foundry.js";
+import { mount, itemOf, sharedWords, settingsWords, GRAPHIC_GROUPS, OTHER_GROUP, groupOfSheet, NAME_EFFECTS, NAME_FX_CLIP, NAME_FX_SECONDS, packWords, packHref, viewOf, groupPage, SCAN_PAGES, PER_PAGE } from "../../static/foundry.js";
 import { SHEETS } from "../../static/sheet-preview.js";
 
 const settle = async (n = 40) => { for (let i = 0; i < n; i++) await tick(); };
@@ -515,3 +515,102 @@ for (const [view, svc, failing] of [
     assert.equal(twos, 2, "page 2 read twice: the failure, then the retry");
   });
 }
+
+// Name effects (website#334): a kind of their own, from the Name Effects pack, not the service.
+
+const NAME_PACK = { pack_id: "foundation.name-fx", name: "Name Effects", version: "1.4.1", authors: ["Open SubSpace contributors"], license: "GPL-2.0-or-later" };
+
+test("name effects: six, in the clip's order, each its own 3 seconds of it", () => {
+  assert.deepEqual(NAME_EFFECTS.map((e) => e.id), ["flames", "electric", "frost", "orbit", "sparkles", "smoke"]);
+  assert.equal(NAME_FX_SECONDS, 3);
+  NAME_EFFECTS.forEach((e, i) => { assert.equal(e.start, 3 * i); assert.equal(e.end, 3 * i + 3); });
+  assert.equal(NAME_EFFECTS.at(-1).end, 18, "the clip is 18 s");
+  assert.equal(packWords(NAME_PACK), "Name Effects 1.4.1 · by Open SubSpace contributors · GPL-2.0-or-later");
+  assert.equal(packWords(null), "From the Name Effects pack");
+  assert.equal(packHref("foundation.name-fx"), "/packs/foundation.name-fx/");
+});
+
+/** The Foundry with the Name effects kind picked. `packs`: packs.json's answer (null: it fails). */
+async function nameEffects({ packs = { packs: [NAME_PACK] }, reduce = false } = {}) {
+  const calls = [];
+  const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data });
+  const fetch = async (path) => {
+    calls.push(path);
+    if (path === "/features/features.json") return answer(200, { features: [] });
+    if (path === "/api/me") return answer(401, { error: { code: "not_signed_in", message: "" } });
+    if (path === "/packs/packs.json") return packs ? answer(200, packs) : answer(500, null);
+    if (path.startsWith("/api/foundry?")) return answer(200, { items: [], page: 1, next: null });
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  const seen = [];
+  const watch = (node, fn) => seen.push({ node, fn });
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {}, watch, reduce });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "namefx";
+  await kind.fire("change");
+  await settle(80);
+  const cards = () => root.querySelector("#fd-list").children;
+  return { root, calls, seen, cards };
+}
+
+test("browse name effects: a card each, with the pack's version and credits, and Add to my zone", async () => {
+  const { root, calls, cards } = await nameEffects();
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Name effects");
+  assert.equal(root.querySelector("#fd-feature-field").hidden, true);
+  assert.deepEqual(cards().map((c) => c.querySelector("h3")._text), NAME_EFFECTS.map((e) => e.name));
+  const flames = cards()[0];
+  assert.deepEqual(flames.querySelectorAll(".fd-meta").map((m) => m._text), ["Name Effects 1.4.1 · by Open SubSpace contributors · GPL-2.0-or-later", "Flames art made with PixelLab"]);
+  assert.equal(cards()[1].querySelectorAll(".fd-meta").length, 1, "only flames has art credited apart");
+  for (const c of cards()) assert.equal(c.link("Add to my zone").href, "/packs/foundation.name-fx/");
+  assert.ok(!calls.some((c) => c.includes("kind=namefx")), "not the service's kind");
+  assert.equal(calls.filter((c) => c === "/packs/packs.json").length, 1);
+  assert.equal(root.querySelector("#fd-older").hidden, true);
+  assert.equal(root.querySelector("#fd-empty").hidden, true);
+});
+
+test("a name effect plays its own 3 seconds while on screen, and loads nothing before", async () => {
+  const { seen, cards } = await nameEffects();
+  assert.equal(seen.length, 6);
+  const i = 3; // orbit
+  const v = cards()[i].querySelector("video");
+  assert.equal(v.getAttribute("src"), null, "nothing loaded off screen");
+  assert.equal(v.getAttribute("preload"), "none");
+  let plays = 0, pauses = 0;
+  v.play = () => { plays++; return Promise.resolve(); };
+  v.pause = () => { pauses++; };
+  v.currentTime = 0;
+  seen[i].fn(true);
+  assert.equal(v.getAttribute("src"), NAME_FX_CLIP);
+  assert.equal(v.currentTime, 9);
+  assert.equal(plays, 1);
+  v.currentTime = 12.1;
+  await v.fire("timeupdate");
+  assert.equal(v.currentTime, 9, "back to its start at its end");
+  v.currentTime = 10.5;
+  await v.fire("timeupdate");
+  assert.equal(v.currentTime, 10.5, "inside its span it plays on");
+  seen[i].fn(false);
+  assert.equal(pauses, 1);
+});
+
+test("reduced motion: each effect stands still in the middle of its seconds", async () => {
+  const { seen, cards } = await nameEffects({ reduce: true });
+  const v = cards()[4].querySelector("video");
+  let plays = 0;
+  v.play = () => { plays++; return Promise.resolve(); };
+  seen[4].fn(true);
+  await v.fire("loadedmetadata");
+  assert.equal(v.currentTime, 13.5);
+  v.currentTime = 15;
+  await v.fire("timeupdate");
+  assert.equal(v.currentTime, 15);
+  assert.equal(plays, 0);
+});
+
+test("without packs.json the effects still show, from the pack by name", async () => {
+  const { cards } = await nameEffects({ packs: null });
+  assert.equal(cards().length, 6);
+  assert.equal(cards()[2].querySelector(".fd-meta")._text, "From the Name Effects pack");
+});
