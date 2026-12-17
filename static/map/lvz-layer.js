@@ -73,17 +73,22 @@ export function afterPublish(current, sent, done) {
     why }] }: what failed stays waiting. The zone is given the hash and size of the bytes sent from here. */
 export async function publishPending(deps, place, list) {
   const done = [], failed = [];
+  // one file's failure, thrown or answered, is that file's: the ones before it are on and say so
   for (const p of list) {
-    let body;
-    try { body = await deps.bytesOf(p.libId); } catch { body = null; }
-    if (!body) { failed.push({ name: p.name, why: "its copy in Your LVZ couldn't be read" }); continue; }
-    if (body.length > LVZ_MAX) { failed.push({ name: p.name, why: `it's ${kb(body.length)}, over 5 MB` }); continue; }
-    const sha256 = await deps.sha256Hex(body);
-    const up = await deps.upload(body);
-    if (!up.ok) { failed.push({ name: p.name, why: "the upload failed", r: up }); continue; }
-    if (!(await deps.sameUpload(up.data, sha256, body.length))) { failed.push({ name: p.name, why: "the site kept a different file" }); continue; }
-    const r = await deps.ops(place.zoneId, "add_arena_file", { name: place.arena, file: p.name, url: up.data.url, sha256, size: body.length });
-    if (r.ok) done.push(p.name); else failed.push({ name: p.name, why: "the zone refused it", r });
+    try {
+      let body;
+      try { body = await deps.bytesOf(p.libId); } catch { body = null; }
+      if (!body) { failed.push({ name: p.name, why: "its copy in Your LVZ couldn't be read" }); continue; }
+      if (body.length > LVZ_MAX) { failed.push({ name: p.name, why: `it's ${kb(body.length)}, over 5 MB` }); continue; }
+      const sha256 = await deps.sha256Hex(body);
+      const up = await deps.upload(body);
+      if (!up.ok) { failed.push({ name: p.name, why: "the upload failed", r: up }); continue; }
+      if (!(await deps.sameUpload(up.data, sha256, body.length))) { failed.push({ name: p.name, why: "the site kept a different file" }); continue; }
+      const r = await deps.ops(place.zoneId, "add_arena_file", { name: place.arena, file: p.name, url: up.data.url, sha256, size: body.length });
+      if (r.ok) done.push(p.name); else failed.push({ name: p.name, why: "the zone refused it", r });
+    } catch (err) {
+      failed.push({ name: p.name, why: `it couldn't be sent (${(err && err.message) || "an error"})` });
+    }
   }
   return { done, failed };
 }
@@ -149,6 +154,107 @@ export function showTimeOf(file, stock = Art.ITEMS) {
   return it ? Math.min(4095, Math.ceil(it.frames * it.frameMs / 100)) : 0;
 }
 
+// ---- the keeper: what waits for Put on, Save and Put on, without the page ------------------------------
+
+/**
+ * Save LVZ and Put on, and the per-arena lists of .lvz waiting for Put on, with no page around them (so
+ * they can be tested). deps: { store (localStorage or null), lib: { uploadFile, remove, fileBytes },
+ * pilotName(), armoryMessage(r), upload(bytes), sha256Hex, sameUpload, ops, waitingChanged() }.
+ *
+ * - One waiting list per arena key, read from storage each time (another tab's changes are seen); the
+ *   keeper holds its own copy of a list only while storage refuses it (full, or turned off).
+ * - One save at a time: a second save for the same arena joins the one running; one for another arena
+ *   waits for it. Put on waits for a running save before it reads the list.
+ * - A listing (beginListing / finishListing) answered after a later one began is dropped.
+ */
+export function keeper(deps) {
+  const store = deps.store || null, mem = new Map();
+  const changed = () => { if (deps.waitingChanged) deps.waitingChanged(); };
+  const listFor = (key) => (mem.has(key) ? mem.get(key) : store ? readPending(store, key) : []);
+  const setListFor = (key, list) => {
+    let held = false;
+    if (store) {
+      writePending(store, key, list);
+      try { const now = store.getItem(key); held = list.length ? now === JSON.stringify(list) : now === null; } catch { held = false; }
+    }
+    if (held) mem.delete(key); else mem.set(key, list);
+    changed();
+  };
+  const loose = []; // copies saved with no arena picked: drafts, removed when saved again
+  const publishing = new Set(); // arena keys a Put on is sending from: their drafts aren't removed meanwhile
+  let listedKey = null, listSeq = 0, running = null; // running: { key, p }
+
+  /** Save `src`'s placements (bytes()) as a new copy in Your LVZ; with a place, it waits for that arena's
+      Put on. The copy before is removed only when it was a draft (waiting for this arena, or saved with
+      no arena), never a copy of one of the arena's own files or one opened from Your LVZ (removableCopy),
+      and only once this arena's files are listed and while no Put on sends from it.
+      Answers { ok, src, warning } or { ok: false, message }. */
+  async function keep({ place, src, files, items, bytes }) {
+    const key = pendingKey(place);
+    try {
+      const name = arenaSafe(src.name);
+      const same = (x) => x.name.toLowerCase() === name.toLowerCase();
+      const old = src.from === "lib" ? src.libId : (listFor(key).find(same) || {}).libId || null;
+      const drop = place !== null && listedKey === key && !publishing.has(key) && removableCopy(old, listFor(key), files, items, loose)
+        || place === null && loose.includes(old);
+      const madeBy = await deps.pilotName();
+      const r = await deps.lib.uploadFile("lvz", await bytes(), { name, madeBy });
+      if (!r.ok || !r.data || typeof r.data.id !== "string") return { ok: false, message: deps.armoryMessage(r) };
+      let warning = "";
+      if (drop && old !== r.data.id) {
+        const gone = await deps.lib.remove(old);
+        if (!gone.ok) warning = ` The earlier copy is still in Your LVZ too: ${deps.armoryMessage(gone)}`;
+      }
+      if (drop && loose.includes(old)) loose.splice(loose.indexOf(old), 1);
+      // with no arena picked it is only kept: nothing waits without an arena to wait for
+      if (place) setListFor(key, withPending(listFor(key).filter((p) => !(drop && p.libId === old)), r.data.id, name));
+      else loose.push(r.data.id);
+      return { ok: true, src: { name, from: "lib", libId: r.data.id }, warning };
+    } catch (err) { return { ok: false, message: err.message }; }
+  }
+  async function save(args) {
+    const key = pendingKey(args.place);
+    if (running && running.key === key) return running.p;
+    while (running) await running.p;
+    const me = { key, p: keep(args) };
+    running = me;
+    try { return await me.p; } finally { if (running === me) running = null; }
+  }
+
+  /** Put on `place`: every .lvz waiting for it, after any save running. Answers publishPending's
+      { done, failed }; what went on stops waiting, anything else (and any save made meanwhile) stays. */
+  async function publish(place) {
+    while (running) await running.p;
+    const key = pendingKey(place), list = listFor(key);
+    if (!list.length) return { done: [], failed: [] };
+    publishing.add(key);
+    let res;
+    try {
+      res = await publishPending({
+        bytesOf: async (libId) => { const f = await deps.lib.fileBytes(libId); return f.ok ? f.bytes : null; },
+        upload: (b) => deps.upload(b), sha256Hex: deps.sha256Hex, sameUpload: deps.sameUpload, ops: deps.ops,
+      }, place, list);
+    } finally { publishing.delete(key); }
+    setListFor(key, afterPublish(listFor(key), list, res.done));
+    return res;
+  }
+
+  return {
+    listFor, setListFor, save, publish, loose,
+    saving: () => Boolean(running),
+    beginListing: () => ++listSeq,
+    /** The listing `n` for `place` arrived: false when a later one began (drop it). Otherwise notes whose
+        files are known, and drops waiting entries whose copy left Your LVZ (libOk: Your LVZ was read). */
+    finishListing(n, place, items, libOk) {
+      if (n !== listSeq) return false;
+      const key = pendingKey(place);
+      listedKey = key;
+      if (libOk) { const now = listFor(key), kept = stillKept(now, items, true); if (kept.length !== now.length) setListFor(key, kept); }
+      return true;
+    },
+  };
+}
+
 // ---- the panel (browser) -----------------------------------------------------------------------------
 
 /**
@@ -204,24 +310,9 @@ export function mount(panel, mv) {
   let files = [], items = [], pictures = [], signedIn = true;
   const say = (t, ok) => { const m = q("lzp-msg"); m.textContent = t || ""; m.className = "lzp-msg " + (ok ? "ok" : "bad"); };
   const store = (() => { try { return win.localStorage; } catch { return null; } })();
-  // one waiting list per arena, by key: what an action reads and writes is fixed when it starts, so an
-  // arena picked meanwhile doesn't change which list it touches
-  const mem = new Map();
-  // read from storage each time, so another tab's changes are seen; the page keeps its own copy of a
-  // list only while storage refuses to hold it (full, or turned off)
-  const listFor = (key) => (mem.has(key) ? mem.get(key) : store ? readPending(store, key) : []);
-  const setListFor = (key, list) => {
-    let held = false;
-    if (store) {
-      writePending(store, key, list);
-      try { const now = store.getItem(key); held = list.length ? now === JSON.stringify(list) : now === null; } catch { held = false; }
-    }
-    if (held) mem.delete(key); else mem.set(key, list);
-    if (mv.waitingChanged) mv.waitingChanged();
-  };
-  const loose = []; // copies this page saved with no arena picked: drafts, removed when saved again
-  const publishing = new Set(); // arena keys a Put on is sending from: their drafts aren't removed meanwhile
-  let listedKey = null; // the arena `files` belong to
+  const k = keeper({ store, lib: mv.lib, pilotName: mv.pilotName, armoryMessage: mv.armoryMessage, upload: mv.upload,
+    sha256Hex: mv.sha256Hex, sameUpload: mv.sameUpload, ops: mv.ops, waitingChanged: () => { if (mv.waitingChanged) mv.waitingChanged(); } });
+  const listFor = k.listFor, loose = k.loose;
   const pending = () => listFor(pendingKey(mv.place()));
   const setDirty = (d) => {
     const was = dirty; dirty = d; q("lzp-save").textContent = d ? "Save LVZ •" : "Save LVZ"; q("lzp-save").classList.toggle("lit", d);
@@ -573,26 +664,25 @@ export function mount(panel, mv) {
     if (await open(v)) say(`Now placing into ${src.name}.`, true);
   });
   const group = (select, groups) => { for (const [label, list] of groups) { const g = doc.createElement("optgroup"); g.label = label; for (const [v, t] of list) g.append(new Option(t, v)); select.append(g); } };
-  let listSeq = 0;
   async function lists() {
-    const my = ++listSeq, place = mv.place();
+    const my = k.beginListing(), place = mv.place();
     const [content, lib, all] = await Promise.all([
       place ? mv.ops(place.zoneId, "arena_content", { name: place.arena }) : null,
       mv.api(`${ARMORY}?kind=lvz`),
       mv.api(ARMORY),
     ]);
-    if (my !== listSeq) return; // a later listing (another arena, or after a save) is the one shown
-    listedKey = pendingKey(place);
+    const listed = lvzItems(lib);
+    // a later listing (another arena, or after a save) is the one shown
+    if (!k.finishListing(my, place, listed, Boolean(lib && lib.ok))) return;
     files = content && content.ok ? arenaFiles(content.data && content.data.ok).files : [];
-    items = lvzItems(lib); pictures = pictureItems(all);
-    if (lib && lib.ok) { const key = pendingKey(place), now = listFor(key), kept = stillKept(now, items, true); if (kept.length !== now.length) setListFor(key, kept); }
+    items = listed; pictures = pictureItems(all);
     signedIn = !(lib && (lib.status === 401 || (lib.error && lib.error.code === "not_signed_in")));
     const from = q("lzp-from"); from.replaceChildren(new Option(pictures.length ? "From your Armory…" : "From another .lvz…", ""));
     group(from, fromGroups({ arena: place ? place.arena : "", files, items, pictures, src }));
     const s2 = q("lzp-src"); s2.replaceChildren();
     group(s2, srcGroups({ arena: place ? place.arena : "", files, items }));
     if (src && ![...s2.options].some((o) => o.value === srcValue())) s2.append(new Option(src.name, srcValue()));
-    q("lzp-save").disabled = !signedIn;
+    q("lzp-save").disabled = !signedIn || k.saving();
     q("lzp-save").title = signedIn ? "Keep these placements with the map; the map's Put on puts them on the arena" : "Sign in to keep .lvz files in Your LVZ";
     showFile();
   }
@@ -601,39 +691,22 @@ export function mount(panel, mv) {
     if (b.length > LVZ_MAX) throw new Error(`It's ${kb(b.length)}; an arena's .lvz files must be 5 MB or smaller.`);
     return b;
   }
-  // Save LVZ: kept in Your LVZ (a new copy each time) and, with an arena picked, noted as waiting for its
-  // next Put on; with none, only kept (the copy goes in `loose`). The copy before is removed only when it
-  // was a draft (waiting for this arena, or in `loose`), never a copy of one of the arena's own files or
-  // one opened from Your LVZ (removableCopy); and only once this arena's files are listed (listedKey) and
-  // while no Put on sends from it (publishing). Nothing on the map or in the list resets.
+  // Save LVZ, through the keeper: one save at a time, and Save LVZ is off while one runs (a double click
+  // can't make two copies of the same file). Nothing on the map or in the list resets.
   async function save(quiet, place = mv.place()) {
     if (!lvz) return true;
-    const key = pendingKey(place), known = { files, items };
+    const btn = q("lzp-save");
+    btn.disabled = true;
     try {
-      const name = arenaSafe(src.name);
-      const same = (x) => x.name.toLowerCase() === name.toLowerCase();
-      const old = src.from === "lib" ? src.libId : (listFor(key).find(same) || {}).libId || null;
-      // removed only when the arena's files are known (listed for this arena) and no Put on is sending it
-      const drop = place !== null && listedKey === key && !publishing.has(key) && removableCopy(old, listFor(key), known.files, known.items, loose)
-        || place === null && loose.includes(old);
-      const madeBy = await mv.pilotName();
-      const r = await mv.lib.uploadFile("lvz", await bytes(), { name, madeBy });
-      if (!r.ok || !r.data || typeof r.data.id !== "string") { say(mv.armoryMessage(r), false); return false; }
-      let warning = "";
-      if (drop && old !== r.data.id) {
-        const gone = await mv.lib.remove(old);
-        if (!gone.ok) warning = ` The earlier copy is still in Your LVZ too: ${mv.armoryMessage(gone)}`;
-      }
-      src = { name, from: "lib", libId: r.data.id };
-      if (drop && loose.includes(old)) loose.splice(loose.indexOf(old), 1);
-      // with no arena picked it is only kept: nothing waits without an arena to wait for
-      if (place) setListFor(key, withPending(listFor(key).filter((p) => !(drop && p.libId === old)), r.data.id, name));
-      else loose.push(r.data.id);
+      const r = await k.save({ place, src, files, items, bytes });
+      if (!r.ok) { say(r.message, false); return false; }
+      src = r.src;
       setDirty(false);
       await lists();
-      if (!quiet || warning) say((place ? `Saved with the map. Put on ${place.arena} puts ${name} on it along with the map.` : `Saved in Your LVZ. To put it on an arena, pick one of your arenas and Save LVZ again.`) + warning, !warning);
+      const name = r.src.name;
+      if (!quiet || r.warning) say((place ? `Saved with the map. Put on ${place.arena} puts ${name} on it along with the map.` : `Saved in Your LVZ. To put it on an arena, pick one of your arenas and Save LVZ again.`) + r.warning, !r.warning);
       return true;
-    } catch (err) { say(err.message, false); return false; }
+    } finally { btn.disabled = !signedIn || k.saving(); }
   }
   q("lzp-save").addEventListener("click", () => save(false));
 
@@ -641,14 +714,7 @@ export function mount(panel, mv) {
       placements in the open file are saved first so they aren't left behind). Answers a sentence. */
   async function publish(place) {
     if (dirty && !(await save(true, place))) return "The LVZ couldn't be saved, so it wasn't put on.";
-    const key = pendingKey(place), list = listFor(key);
-    if (!list.length) return "";
-    publishing.add(key);
-    const res = await publishPending({
-      bytesOf: async (libId) => { const f = await mv.lib.fileBytes(libId); return f.ok ? f.bytes : null; },
-      upload: (b) => mv.upload(b), sha256Hex: mv.sha256Hex, sameUpload: mv.sameUpload, ops: mv.ops,
-    }, place, list).finally(() => publishing.delete(key));
-    setListFor(key, afterPublish(listFor(key), list, res.done));
+    const res = await k.publish(place);
     if (res.done.length) lists();
     return publishWords(place, res);
   }

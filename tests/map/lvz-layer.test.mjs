@@ -150,3 +150,122 @@ test("a draft this page saved with no arena picked is removed when saved again; 
   assert.equal(L.removableCopy("arenaCopy", [], files, items, ["arenaCopy"]), false, "never an arena's own file's copy");
   assert.equal(L.pendingKey(null), "lvzPending:");
 });
+
+// ---- the keeper: Save, Put on and listings, without the page (review of website#459) -----------------
+
+test("Put on goes on with the next file when one throws: the ones before it stop waiting", async () => {
+  const deps = fakeDeps({ bytes: { a: new Uint8Array([1]), b: new Uint8Array([2]), c: new Uint8Array([3]) } });
+  const upload = deps.upload;
+  deps.upload = async (b) => { if (b[0] === 2) throw new Error("network down"); return upload(b); };
+  const r = await L.publishPending(deps, { zoneId: "z1", arena: "duel" }, [{ libId: "a", name: "one.lvz" }, { libId: "b", name: "two.lvz" }, { libId: "c", name: "three.lvz" }]);
+  assert.deepEqual(r.done, ["one.lvz", "three.lvz"]);
+  assert.deepEqual(r.failed.map((f) => [f.name, f.why]), [["two.lvz", "it couldn't be sent (network down)"]]);
+  assert.deepEqual(L.afterPublish([{ libId: "a", name: "one.lvz" }, { libId: "b", name: "two.lvz" }, { libId: "c", name: "three.lvz" }],
+    [{ libId: "a", name: "one.lvz" }, { libId: "b", name: "two.lvz" }, { libId: "c", name: "three.lvz" }], r.done), [{ libId: "b", name: "two.lvz" }]);
+});
+
+/** A keeper over a fake Your LVZ whose uploads wait until let go (`hold`), and a fake zone. */
+function fakeKeeper({ store = memStore(), hold = false } = {}) {
+  const lib = new Map(), log = [], waiting = [];
+  let n = 0;
+  const deps = fakeDeps();
+  const k = L.keeper({
+    store,
+    lib: {
+      uploadFile: async (kind, bytes, { name }) => {
+        const id = "c" + ++n; log.push(["upload", name, id]);
+        if (hold) await new Promise((r) => waiting.push(r));
+        lib.set(id, { name, bytes }); return { ok: true, data: { id } };
+      },
+      remove: async (id) => { log.push(["remove", id]); lib.delete(id); return { ok: true }; },
+      fileBytes: async (id) => (lib.has(id) ? { ok: true, bytes: lib.get(id).bytes } : { ok: false }),
+    },
+    pilotName: async () => "pilot", armoryMessage: () => "refused",
+    upload: deps.upload, sha256Hex: deps.sha256Hex, sameUpload: deps.sameUpload,
+    ops: async (z, op, args) => { log.push([op, args.name, args.file]); return { ok: true, data: { ok: {} } }; },
+  });
+  const items = () => [...lib].map(([id, x]) => ({ id, name: x.name }));
+  const letGo = () => { while (waiting.length) waiting.shift()(); };
+  return { k, lib, log, items, letGo, store };
+}
+const DUEL = { zoneId: "z1", arena: "duel" }, BASE = { zoneId: "z1", arena: "base" };
+const tick = () => new Promise((r) => setImmediate(r));
+const art = (name, from = "new", libId) => ({ name, from, ...(libId ? { libId } : {}) });
+
+test("a second Save of the same arena while one runs joins it: one copy, nothing orphaned", async () => {
+  const f = fakeKeeper({ hold: true });
+  const args = { place: DUEL, src: art("x.lvz"), files: [], items: [], bytes: async () => new Uint8Array([1]) };
+  const one = f.k.save(args), two = f.k.save(args);
+  assert.equal(f.k.saving(), true);
+  await tick(); f.letGo();
+  const [a, b] = await Promise.all([one, two]);
+  assert.deepEqual(a, b);
+  assert.equal(f.log.filter((x) => x[0] === "upload").length, 1);
+  assert.deepEqual(f.k.listFor(L.pendingKey(DUEL)), [{ libId: a.src.libId, name: "x.lvz" }]);
+  assert.equal(f.k.saving(), false);
+});
+
+test("a Save for another arena waits for the one running, and each lands in its own arena's list", async () => {
+  const f = fakeKeeper({ hold: true });
+  const one = f.k.save({ place: DUEL, src: art("x.lvz"), files: [], items: [], bytes: async () => new Uint8Array([1]) });
+  const two = f.k.save({ place: BASE, src: art("y.lvz"), files: [], items: [], bytes: async () => new Uint8Array([2]) });
+  await tick();
+  assert.deepEqual(f.log.map((x) => x[1]), ["x.lvz"], "the second waits");
+  f.letGo(); await one; await tick(); f.letGo(); await two;
+  assert.deepEqual(f.k.listFor(L.pendingKey(DUEL)).map((p) => p.name), ["x.lvz"]);
+  assert.deepEqual(f.k.listFor(L.pendingKey(BASE)).map((p) => p.name), ["y.lvz"]);
+});
+
+test("Put on waits for a running Save, and sends what it saved", async () => {
+  const f = fakeKeeper({ hold: true });
+  const saving = f.k.save({ place: DUEL, src: art("x.lvz"), files: [], items: [], bytes: async () => new Uint8Array([7]) });
+  const putting = f.k.publish(DUEL);
+  await tick(); f.letGo();
+  await saving;
+  const r = await putting;
+  assert.deepEqual(r.done, ["x.lvz"]);
+  assert.deepEqual(f.log.map((x) => x[0]), ["upload", "add_arena_file"], "saved, then put on");
+  assert.deepEqual(f.k.listFor(L.pendingKey(DUEL)), [], "what went on stops waiting");
+});
+
+test("Save replaces its earlier draft once the arena is listed, but not while a Put on sends from it", async () => {
+  const f = fakeKeeper();
+  const bytes = async () => new Uint8Array([1]);
+  const first = await f.k.save({ place: DUEL, src: art("x.lvz"), files: [], items: [], bytes });
+  // not listed for duel yet: the draft stays
+  const second = await f.k.save({ place: DUEL, src: first.src, files: [], items: f.items(), bytes });
+  assert.ok(f.lib.has(first.src.libId));
+  assert.equal(f.k.finishListing(f.k.beginListing(), DUEL, f.items(), true), true);
+  await f.k.save({ place: DUEL, src: second.src, files: [], items: f.items(), bytes });
+  assert.deepEqual(f.log.filter((x) => x[0] === "remove"), [["remove", second.src.libId]]);
+});
+
+test("a listing answered after a later one began is dropped; the latest prunes entries gone from Your LVZ", () => {
+  const f = fakeKeeper();
+  f.k.setListFor(L.pendingKey(DUEL), [{ libId: "kept", name: "a.lvz" }, { libId: "gone", name: "b.lvz" }]);
+  const early = f.k.beginListing(), late = f.k.beginListing();
+  assert.equal(f.k.finishListing(early, DUEL, [], true), false, "stale: changes nothing");
+  assert.equal(f.k.listFor(L.pendingKey(DUEL)).length, 2);
+  assert.equal(f.k.finishListing(late, DUEL, [{ id: "kept", name: "a.lvz" }], true), true);
+  assert.deepEqual(f.k.listFor(L.pendingKey(DUEL)), [{ libId: "kept", name: "a.lvz" }]);
+});
+
+test("a waiting list storage refuses stays with the keeper; one storage holds is read from storage", () => {
+  const full = { getItem: () => null, setItem: () => { throw new Error("full"); }, removeItem: () => {} };
+  const f = fakeKeeper({ store: full });
+  f.k.setListFor(L.pendingKey(DUEL), [{ libId: "i", name: "x.lvz" }]);
+  assert.deepEqual(f.k.listFor(L.pendingKey(DUEL)), [{ libId: "i", name: "x.lvz" }]);
+  const g = fakeKeeper();
+  g.k.setListFor(L.pendingKey(DUEL), [{ libId: "i", name: "x.lvz" }]);
+  L.writePending(g.store, L.pendingKey(DUEL), [{ libId: "j", name: "y.lvz" }]); // another tab
+  assert.deepEqual(g.k.listFor(L.pendingKey(DUEL)), [{ libId: "j", name: "y.lvz" }]);
+});
+
+test("with no arena picked, Save only keeps the file; saving it again replaces that draft", async () => {
+  const f = fakeKeeper();
+  const bytes = async () => new Uint8Array([1]);
+  const a = await f.k.save({ place: null, src: art("x.lvz"), files: [], items: [], bytes });
+  assert.deepEqual(f.k.listFor(L.pendingKey(null)), []);
+  await f.k.save({ place: null, src: a.src, files: [], items: f.items(), bytes });
+  assert.deepEqual(f.log.filter((x) => x[0] === "remove"), [["remove", a.src.libId]]);
+});
