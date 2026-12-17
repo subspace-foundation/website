@@ -1,9 +1,9 @@
 # LVZ editor
 
 > Copied from the Dare zone's `docs/lvz.md` (pioneermushrooms/dare-zone, commit f629806; the repository
-> is archived). The editors it describes come here with the LVZ studio port (#336) and the map editor's
-> LVZ layer (#337): until those merge, the files and pages named below are where they will be. Paths and
-> page names are this site's; what the editors do is as the Dare zone had it.
+> is archived). The editors it describes came here with the LVZ studio port (#336) and the map editor's
+> LVZ layer (#337). Paths and page names are this site's; what the editors do is as the Dare zone had it,
+> with files kept and published through the site (see Drafts and publishing).
 
 An `.lvz` is an overlay package: files (images, replacement graphics, sounds) plus objects that
 show images, either on the map (decoration at pixel coordinates; doesn't block ships) or on the
@@ -12,15 +12,15 @@ player's screen (placed from one of twelve HUD reference points).
 ## Where
 
 - **Map editor** (`/create/map/`, panel "LVZ images", `static/map/lvz-layer.js`): where LVZ is placed.
-  - Images come from Upload (PNG/BMP/GIF), the pilot's Armory, the images of another `.lvz`, or
+  - Images come from the pilot's computer (PNG/BMP/GIF), their Armory's graphics and banners, the
+    images of another `.lvz` (one of the arena's that has a copy here, or one of Your LVZ), or
     **Stock images** (the game creator's, `static/gamemode-art/index.js`: digits, countdowns, banners, team
     icons). A stock image picks On the screen or On the map when it's only for one; a countdown's
     objects get a display time covering every frame, so it shows once instead of looping.
     Select one, then click to place; drag to move, Alt+drag to copy, Del deletes, arrows nudge,
     Ctrl/Cmd+D copies; Esc, Done or picking any drawing tool or tile goes back to walls. Only one
-    panel has map clicks at a time: placement announces itself (`map:pointer` { owner: "lvz" } and a
-    change on `#lzp-edit`) and lets go when the Game labels panel is used or another `map:pointer`
-    owner takes over.
+    panel has map clicks at a time: starting to place stops Game labels' editing, and editing or
+    adding a label stops placement (`static/map/page.js` hands the map over between them).
   - **On the map**: drawn at its layer (BelowAll and AfterBackground under the tiles, the rest
     over them), animated; snaps to tiles unless turned off.
   - **On the screen**: a mimic game screen (`static/lvz/lvz-screen.js`) replaces the map view: the pilot's
@@ -38,7 +38,7 @@ player's screen (placed from one of twelve HUD reference points).
   - **Show LVZ** hides them all to work on the map underneath; nothing is removed.
   - **Save LVZ** keeps the placements with the map (see below); the list under "Placed" shows
     every object, on the map and on the screen.
-- **LVZ studio** (`/create/lvz/`, `static/lvz/lvz-studio.js`; in the Dare zone, the arena editor's
+- **LVZ studio** (`/create/lvz/`, `static/lvz/studio.js`; in the Dare zone, the arena editor's
   LVZ (Advanced) tab): whole files.
   Open one of the arena's `.lvz` files, one of Your LVZ, an `.lvz` or a Toolkit `.ini` project
   (with its images) from disk, or start empty; images (frames as columns × rows, period in
@@ -62,14 +62,22 @@ in other files: publishing replaces an `.lvz` whole.
 
 ## Drafts and publishing
 
-Save keeps the `.lvz` in the account's **Your LVZ** list. In the map editor, Save LVZ also notes it
-(per arena, in the browser) as part of the map's next **Publish**, which sends it along with the map.
-Nothing in the arena changes until **Publish**: the file goes to the arena through the zone link
-(`add_arena_file`, `POST /api/me/zones/{id}/ops`; site-service docs/api.md), with the zone's usual
-rules for arena files (owner only; how many, safe names). Players get it when the arena restarts; the
-studio offers the restart. An arena's own `.lvz` files are read through the same link by its owner
-and co-mods. (The Dare zone kept these in its own server, `/arena/api/lvzlib` and
-`/arena/api/upload?kind=lvz`: 10 per pilot, 5 MB each.)
+Save keeps the `.lvz` in the account's **Your LVZ** list: the Armory, kind `lvz`, 5 MB each. The Armory
+doesn't change a file's bytes, so saving again keeps a new copy and removes the earlier draft (never
+the copy of an arena's own file, nor one opened from Your LVZ). In the map editor, Save LVZ also notes it
+(per arena, in the browser) as part of the picked arena's next **Put on**, which sends it along with the
+map; with no arena picked it is only kept, and saving again once one is picked notes it for that arena. Nothing in the arena changes until then (or the studio's **Publish**): the
+file is uploaded to the site, and the zone is asked through the zone link to fetch it (`add_arena_file`,
+`POST /api/me/zones/{id}/ops`; site-service docs/api.md) with the hash and size of the bytes sent, under
+the zone's usual rules for arena files (owner only; how many, safe names). Players get it when the arena
+restarts; the studio offers the restart.
+
+The zone link names an arena's files, with each one's size and SHA-256, but doesn't send their bytes
+(`arena_content`). So an arena's `.lvz` opens here only from a copy in Your LVZ with the same hash:
+a file saved and put on from here has one, and Save never removes the copy of an arena's own file
+(only an earlier draft waiting for the arena). Any other is listed as "no copy kept here", to be opened from the
+pilot's computer instead. (The Dare zone kept these files in its own server and read them directly:
+`/arena/api/lvzlib` and `/arena/api/upload?kind=lvz`, 10 per pilot, 5 MB each.)
 
 ## The format (`static/lvz/lvz.js`)
 
@@ -97,4 +105,5 @@ The HUD reference points in the screen preview are approximate (from the Toolkit
 `refpoints.gif`, a default HUD at 889 × 667); real positions move with each player's HUD settings.
 
 Tests: `node --test tests/lvz/*.test.mjs` (`lvz.test.mjs`, `lvz-screen.test.mjs`), ported with the studio
-(#336).
+(#336); the map editor's layer (what waits for Put on, what Save removes, putting files on an arena):
+`node --test tests/map/lvz-layer.test.mjs` (#337).

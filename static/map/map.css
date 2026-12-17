@@ -146,3 +146,47 @@ dialog.askdlg::backdrop { background: rgba(6, 7, 11, .7); }
 .classicinfo summary { cursor: pointer; font-size: 13px; }
 /* an off button reads as off (Put on with nothing to put on, Save with nothing unsaved), as on the zone's editor */
 .create-page .mapedit button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* LVZ images (lvz-layer.js), from the zone's map editor, in the site's look */
+.lvzpanel { display: grid; gap: 6px; }
+.lvzpanel p { margin: 0; }
+.lvzpanel select { max-width: 100%; }
+.lvzpanel .lzp-tip { color: var(--signal); }
+.lvzpanel .lzp-where { display: grid; gap: 2px; }
+.lvzpanel .lzp-pal { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 4px; max-height: 180px; overflow: auto; }
+.lvzpanel .lzp-pal > p { grid-column: 1 / -1; }
+.create-page .mapside .lvzpanel .lzp-pal button { padding: 0; width: 100%; height: auto; aspect-ratio: 1; background: #000; border: 1px solid var(--line); border-radius: var(--r-s); }
+.create-page .mapside .lvzpanel .lzp-pal button.on { border: 2px solid var(--signal); }
+.lvzpanel .lzp-pal button[draggable=true] { cursor: grab; }
+.lvzpanel .lzp-pal canvas { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
+.lvzpanel .lzp-f { display: grid; grid-template-columns: 4.5em 1fr; gap: 4px; align-items: center; color: var(--muted); }
+.lvzpanel .lzp-f input, .lvzpanel .lzp-f select { min-width: 0; }
+.lvzpanel .lzp-sel { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--surface); }
+.lvzpanel .lzp-sel[hidden] { display: none; }
+.lvzpanel .lzp-msg.ok { color: var(--ok); }
+.lvzpanel .lzp-msg.bad { color: var(--err); }
+.lvzpanel .lzp-editrow.lzp-on { color: #ffcf7a; font-weight: 600; }
+.lvzpanel .lzp-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; max-height: 200px; overflow: auto; }
+.create-page .mapside .lvzpanel .lzp-list button { width: 100%; height: auto; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.create-page .mapside .lvzpanel .lzp-list button.on { color: var(--signal); }
+.lvzpanel .lzp-list .lzp-lh, .lvzpanel .lzp-sh { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin-top: 4px; }
+.lvzpanel .lzp-save.lit { box-shadow: 0 0 0 2px #ffcf7a; }
+.lvzpanel details summary { cursor: pointer; }
+.lvzpanel .lzp-more select { width: 100%; margin: 4px 0; }
+.lvzpanel .lzp-stockgrid { display: grid; gap: 3px; max-height: 260px; overflow: auto; padding-top: 4px; }
+.lvzpanel .lzp-srow { display: flex; flex-wrap: wrap; gap: 3px; }
+.create-page .mapside .lvzpanel .lzp-srow button { padding: 2px; background: #000; border: 1px solid var(--line); min-width: 0; height: 32px; }
+.lvzpanel .lzp-srow img { display: block; height: 26px; width: auto; max-width: 120px; image-rendering: pixelated; }
+.lzp-badge { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; gap: 8px; align-items: center; padding: 4px 6px 4px 10px;
+  border: 1px solid #ffcf7a; background: rgba(20, 14, 4, .92); color: #ffcf7a; border-radius: var(--r-s); max-width: calc(100% - 16px); }
+.lzp-badge[hidden] { display: none; }
+body.lvzplacing #view { cursor: copy; outline: 2px solid #ffcf7a88; outline-offset: -2px; }
+body.lvzplacing #drawtools [aria-pressed=true] { opacity: .45; }
+/* the game screen view over the map (lvz-screen.js), for images fixed on the screen */
+.lvzscreen { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 58px 8px 8px; background: var(--ground); overflow: hidden; }
+.lvzscreen[hidden] { display: none; }
+.lvzscreen .lzs-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; }
+.lvzscreen .lzs-bar label { margin: 0; }
+.lvzscreen .lzs-note { min-width: 12em; color: #ffcf7a; }
+.lvzscreen .lzs-canvas { border: 1px solid var(--line); box-shadow: 0 0 0 1px #000; cursor: copy; touch-action: none; image-rendering: pixelated; }
+.lvzscreen .lzs-canvas:focus-visible { outline: 2px solid var(--signal); }

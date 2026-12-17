@@ -23,12 +23,17 @@ export const KINDS = [
   { id: "base", name: "Base", hint: "A team's base, for capture-the-flag and hold-the-base: a rectangle.", shape: "rect" },
   { id: "flagspot", name: "Flag spot", hint: "Where one flag lives in capture-the-flag: a tile.", shape: "tile" },
   { id: "area", name: "Area with rules", hint: "No weapons, no antiwarp or no flag drops inside: a rectangle.", shape: "rect" },
-  // a route (Escort's path and its stops), written by the random map's Escort mode; not drawn by hand
-  { id: "route", name: "Route", hint: "A path through the map with stops, for Escort.", shape: "path", generated: true },
+  // Escort, as the zone's map editor places them: the route a point at a time, and where a team starts
+  // at each stage. A route the random map's Escort mode writes is one label with all its points (and
+  // stops) instead: it has `points`, and is drawn and kept as a path (shapeOf).
+  { id: "route", name: "Escort route point", hint: "The beacon's path in Escort, point 1 to the end in order. Scripts read it with points(\"route\").", shape: "point" },
+  { id: "stage", name: "Escort spawn", hint: "Where a team starts at a stage of Escort: stage 0 first, then one for each checkpoint. Scripts read it with points(\"stage\").", shape: "point" },
 ];
 export const kindOf = (id) => KINDS.find((k) => k.id === id);
+/** A route with all its points in one label (the random map's Escort mode writes one): a path. */
+const isPath = (l) => l.kind === "route" && Array.isArray(l.points);
 export const RULES = [["noWeapons", "No weapons"], ["noAntiwarp", "No antiwarp"], ["noFlagDrops", "No flag drops"]];
-export const shapeOf = (l) => (l.kind === "foreign" ? "foreign" : kindOf(l.kind).shape);
+export const shapeOf = (l) => (l.kind === "foreign" ? "foreign" : isPath(l) ? "path" : kindOf(l.kind).shape);
 
 function bbox(tiles) {
   let x0 = N, y0 = N, x1 = -1, y1 = -1;
@@ -56,7 +61,7 @@ export function fromRegions(regions) {
     const m = r.meta && r.meta.v === 1 && kindOf(r.meta.kind) ? r.meta : null;
     const flags = { noWeapons: !!r.noWeapons, noAntiwarp: !!r.noAntiwarp, noFlagDrops: !!r.noFlagDrops };
     if (!m) return { kind: "foreign", name: r.name, region: r, ...flags, ...bbox(r.tiles) };
-    const shape = kindOf(m.kind).shape;
+    const shape = m.kind === "route" && Array.isArray(m.points) ? "path" : kindOf(m.kind).shape;
     const l = { kind: m.kind, name: r.name };
     if (Number.isInteger(m.team)) l.team = m.team;
     if (Number.isInteger(m.index)) l.index = m.index;
@@ -79,7 +84,7 @@ export function toRegions(labels) {
     const meta = { v: 1, kind: l.kind };
     if (l.team != null) meta.team = l.team;
     if (l.index != null) meta.index = l.index;
-    const shape = kindOf(l.kind).shape;
+    const shape = shapeOf(l);
     if (shape === "path") {
       meta.points = l.points; meta.stops = l.stops;
       return { name: l.name, tiles: pathTiles(l.points), meta };
@@ -132,7 +137,12 @@ export function create(kind, x, y, labels = []) {
     const t = Math.min(3, n(kind));
     return { kind, team: t, name: `${TEAMS[t]} base`, x, y, w: 1, h: 1, noWeapons: false, noAntiwarp: false, noFlagDrops: false };
   }
-  if (kind === "flagspot") return { kind, index: n(kind), name: `Flag ${n(kind) + 1}`, x, y };
+  if (kind === "flagspot") { const t = Math.min(3, n(kind)); return { kind, team: t, index: n(kind), name: `${TEAMS[t]} flag`, x, y }; }
+  if (kind === "route") { const k = labels.filter((l) => l.kind === "route" && !isPath(l)).length; return { kind, index: k + 1, name: `Route ${k + 1}`, x, y, r: 0 }; }
+  if (kind === "stage") {
+    const t = labels.filter((l) => l.kind === "stage" && (l.index ?? 0) === 0).length % 2;
+    return { kind, team: t, index: 0, name: `${TEAMS[t]} stage 0`, x, y, r: 3 };
+  }
   return { kind: "area", name: `Area ${n("area") + 1}`, x, y, w: 1, h: 1, noWeapons: true, noAntiwarp: false, noFlagDrops: false };
 }
 
@@ -160,21 +170,23 @@ export function flagTiles(grid) {
   return out;
 }
 
-/** Flag spots for the classic flag tiles no flag spot is on yet, numbered after the existing ones. */
+/** Flag spots for the classic flag tiles no flag spot is on yet, numbered after the existing ones. They
+    belong to no team ("Flag 1"…): a turf map's flags are anyone's; a team can be given in the form. */
 export function flagSpotsFromTiles(labels, grid) {
   const have = new Set(labels.filter((l) => l.kind === "flagspot").map((l) => l.y * N + l.x));
   const out = [];
   for (const [x, y] of flagTiles(grid)) {
     if (have.has(y * N + x)) continue;
-    out.push(create("flagspot", x, y, [...labels, ...out]));
+    const { team, ...l } = create("flagspot", x, y, [...labels, ...out]);
+    out.push({ ...l, name: `Flag ${l.index + 1}` });
     have.add(y * N + x);
   }
   return out;
 }
 
-export const colorOf = (l) => (l.kind === "spawn" || l.kind === "base" ? TEAM_COLORS[l.team ?? 0]
+export const colorOf = (l) => (l.kind === "spawn" || l.kind === "base" || l.kind === "stage" ? TEAM_COLORS[l.team ?? 0]
   : l.kind === "flagspawn" ? "#facc15" : l.kind === "ballspawn" ? "#c4b5fd" : l.kind === "area" ? "#4ade80"
-  : l.kind === "flagspot" ? "#ffcf7a" : l.kind === "route" ? "#a78bfa" : "#94a3b8");
+  : l.kind === "flagspot" ? "#ffcf7a" : l.kind === "route" ? (isPath(l) ? "#a78bfa" : "#f0abfc") : "#94a3b8");
 
 /** Draws the labels over the map: s = pixels per tile, (ox, oy) = where tile 0,0 is. */
 export function drawLabels(ctx, labels, s, ox, oy, sel = -1, dpr = 1) {
@@ -227,7 +239,7 @@ export function mountPanel(host, hooks) {
   const editBox = el("input"); editBox.type = "checkbox"; editBox.id = "lbl-edit";
   const editLabel = el("label", "lbtoggle"); editLabel.append(editBox, " Edit labels on the map");
   const add = el("select"); add.id = "lbl-add"; add.setAttribute("aria-label", "Add a label");
-  add.append(new Option("+ Add a label…", ""), ...KINDS.filter((k) => !k.generated).map((k) => new Option(k.name, k.id)));
+  add.append(new Option("+ Add a label…", ""), ...KINDS.map((k) => new Option(k.name, k.id)));
   const list = el("ul", "lblist");
   const hint = el("p", "hint lbhint");
   const form = el("div", "lbform");
@@ -259,7 +271,7 @@ export function mountPanel(host, hooks) {
       const b = el("button", i === sel ? "lbitem on" : "lbitem");
       b.type = "button";
       b.setAttribute("aria-pressed", String(i === sel));
-      b.append(dot, el("span", "lbname", l.name), el("span", "lbkind", l.kind === "foreign" ? "Region" : kindOf(l.kind).name));
+      b.append(dot, el("span", "lbname", l.name), el("span", "lbkind", l.kind === "foreign" ? "Region" : isPath(l) ? "Escort route" : kindOf(l.kind).name));
       b.addEventListener("click", () => { hooks.select(i === sel ? -1 : i); render(); hooks.redraw(); });
       const li = el("li");
       li.append(b);
@@ -287,11 +299,16 @@ export function mountPanel(host, hooks) {
     const name = el("input"); name.value = l.name; name.maxLength = 40; name.setAttribute("aria-label", "Label name");
     name.addEventListener("change", () => { const v = name.value.trim(); if (v && v !== l.name) change(i, { name: v }, "Label renamed."); });
     const rows = [row("Name", name)];
-    if (l.kind === "spawn" || l.kind === "base") {
+    if (l.kind === "spawn" || l.kind === "base" || l.kind === "stage" || l.kind === "flagspot") {
       const team = el("select"); team.setAttribute("aria-label", "Team");
+      // a flag spot may belong to no team (a turf flag, or one marked from the map's flag tiles)
+      if (l.kind === "flagspot") team.append(new Option("No team", ""));
       TEAMS.forEach((t, k) => team.append(new Option(`${t} (team ${k})`, String(k))));
-      team.value = String(l.team ?? 0);
-      team.addEventListener("change", () => change(i, { team: +team.value }, "Team changed."));
+      team.value = l.team == null && l.kind === "flagspot" ? "" : String(l.team ?? 0);
+      team.addEventListener("change", () => {
+        if (team.value === "") hooks.set(hooks.labels().map((v, k) => { if (k !== i) return v; const { team: _, ...rest } = v; return rest; }), "Team changed.");
+        else change(i, { team: +team.value }, "Team changed.");
+      });
       rows.push(row("Team", team));
     }
     const num = (label, key, min, max) => {
@@ -301,6 +318,8 @@ export function mountPanel(host, hooks) {
       return row(label, n);
     };
     const shape = shapeOf(l);
+    if (shape === "point" && l.kind === "route") rows.push(num("Order", "index", 1, 99));
+    if (l.kind === "stage") rows.push(num("Stage", "index", 0, 20));
     if (shape === "point") rows.push(num("Radius", "r", 0, 200), el("p", "hint", `At ${l.x}, ${l.y} (tiles).`));
     if (shape === "tile") rows.push(el("p", "hint", `At ${l.x}, ${l.y} (tiles).`));
     if (shape === "rect") rows.push(num("Width", "w", 1, N), num("Height", "h", 1, N), el("p", "hint", `From ${l.x}, ${l.y} (tiles).`));

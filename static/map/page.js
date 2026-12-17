@@ -43,6 +43,7 @@ let defaultTileset = null; // Continuum's classic tiles.bm2, copied in at build 
 let classicBmp = null; // the same file's bytes: a map with no tileset of its own keeps its regions on it
 // Game labels: the map's regions as labels (labels.js); a label change is one undo step like a tile change.
 let labels = [], labelSel = -1, armed = null, labelsEditing = false, labelDrag = null;
+let lvzLayer = null; // the LVZ images panel (lvz-layer.js), once mounted
 // the cells the editor (or the generator, for a map it made) hollowed: the only ones a fill puts back
 let hollowed = new Set(), pendingHollow = new Set();
 const readLabels = (p) => { try { return Labels.fromRegions(Elvl.regions(p)); } catch { return []; } };
@@ -417,6 +418,8 @@ function draw() {
     }
     vctx.stroke();
   }
+  // LVZ map objects on the BelowAll and AfterBackground layers go under the tiles (lvz-layer.js)
+  if (lvzLayer) lvzLayer.overlay("below", vctx, s, ox, oy);
   const x0 = Math.max(0, Math.floor(-ox / s)), y0 = Math.max(0, Math.floor(-oy / s));
   const x1 = Math.min(N - 1, Math.ceil((view.width - ox) / s)), y1 = Math.min(N - 1, Math.ceil((view.height - oy) / s));
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -440,6 +443,7 @@ function draw() {
   }
   // animate while objects are in view (about 20 frames a second, the fastest sprite's rate)
   if (shown && animate && !objStill && !objTimer) objTimer = setTimeout(() => requestAnimationFrame(() => { objTimer = 0; draw(); }), 50);
+  if (lvzLayer) lvzLayer.overlay("above", vctx, s, ox, oy);
   vctx.strokeStyle = "rgba(70, 224, 238, .4)"; vctx.lineWidth = 1; vctx.strokeRect(ox, oy, N * s, N * s);
   Labels.drawLabels(vctx, labels, s, ox, oy, labelsEditing ? labelSel : -1, devicePixelRatio);
   if (tools) tools.overlay(vctx, s, ox, oy, view);
@@ -589,7 +593,7 @@ function labelDown(x, y) {
     const i = Labels.hit(labels, x, y);
     if (i < 0) return false;
     const l = labels[i];
-    labelDrag = { before: labels, i, mode: l.kind === "foreign" || l.kind === "route" ? "hold" : "move", sx: x, sy: y, ox: l.x, oy: l.y };
+    labelDrag = { before: labels, i, mode: l.kind === "foreign" || Labels.shapeOf(l) === "path" ? "hold" : "move", sx: x, sy: y, ox: l.x, oy: l.y };
     labelSel = i;
   }
   panel.render(); draw();
@@ -617,9 +621,11 @@ function labelUp() {
 const panel = Labels.mountPanel($("labels"), {
   labels: () => labels, set: setLabels, grid: () => grid, redraw: () => draw(),
   selected: () => labelSel, select: (i) => { labelSel = i; },
-  armed: () => armed, arm: (k) => { armed = k; if (k) labelsEditing = true; view.classList.toggle("labelling", labelsEditing); },
-  editing: () => labelsEditing, setEditing: (on) => { labelsEditing = on; if (!on) labelSel = -1; view.classList.toggle("labelling", on); draw(); },
+  armed: () => armed, arm: (k) => { armed = k; if (k) { labelsEditing = true; lvzLetGo(); } view.classList.toggle("labelling", labelsEditing); },
+  editing: () => labelsEditing, setEditing: (on) => { labelsEditing = on; if (on) lvzLetGo(); else labelSel = -1; view.classList.toggle("labelling", on); draw(); },
 });
+/** Only one panel takes the map's clicks: Game labels taking them stops LVZ placement. */
+function lvzLetGo() { if (lvzLayer) lvzLayer.stopPlacing("LVZ placement off: Game labels has the map."); }
 /** The map's prefix with the tileset and labels in it (null: none, a map of tiles alone), or undefined
     (said) when it can't be made yet. */
 function savedPrefix() {
@@ -765,7 +771,7 @@ $("wallset").addEventListener("change", (e) => {
 $("undo").addEventListener("click", undo);
 $("redo").addEventListener("click", redo);
 
-function pickTile(t) { cur = t; if (["erase", "pan", "pick", "select", "lasso", "wand"].includes(tool)) setTool("pencil"); drawPalette(); }
+function pickTile(t) { cur = t; if (lvzLayer) lvzLayer.stopPlacing("Placement off: drawing walls again."); if (["erase", "pan", "pick", "select", "lasso", "wand"].includes(tool)) setTool("pencil"); drawPalette(); }
 pal.addEventListener("click", (e) => { const t = palTileAt(e); if (t) pickTile(t); });
 mini.addEventListener("click", (e) => {
   const r = mini.getBoundingClientRect();
@@ -799,6 +805,7 @@ function setTool(t) {
   tool = t;
   for (const b of document.querySelectorAll("[data-tool]")) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
   view.classList.toggle("panning", t === "pan");
+  if (lvzLayer) lvzLayer.stopPlacing("Placement off: drawing walls again.");
   tools.toolOn(t);
 }
 // the drawing tools (drawtools.js): shapes, fill, text, selections. Walls join up with the chosen wall
@@ -806,13 +813,34 @@ function setTool(t) {
 const tools = DrawTools.mount({
   N, get grid() { return grid; },
   cur: () => cur, tool: () => tool, layout: () => wallLayout,
-  setTool, pick: (t) => { cur = t; drawPalette(); say(`Drawing with tile ${t}.`, true); },
+  setTool, pick: (t) => { cur = t; if (lvzLayer) lvzLayer.stopPlacing("Placement off: drawing walls again."); drawPalette(); say(`Drawing with tile ${t}.`, true); },
   commit(change) { if (change.length) { undoStack.push(change); redoStack.length = 0; changed(); drawMini(); } draw(); },
   draw: () => draw(), drawTile, say,
 });
 // Auto tile (the tidy tool) needs wall sets: applyChoice shows it when the tileset has them.
 { const b = tidyButton(); if (b) b.hidden = true; }
 setTool("pencil");
+
+// ---- LVZ images on the map (lvz-layer.js) -----------------------------------------------------------
+// An add-on to the map, loaded on its own: if it can't load or its panel can't be built, the panel says
+// so and the map editor carries on.
+const lvzFailed = () => { lvzLayer = null; $("lvzpanel").textContent = "The LVZ images panel didn't load. The map itself works as before."; };
+import("./lvz-layer.js").then((LvzLayer) => {
+  const fetchImpl = window.fetch.bind(window);
+  try { lvzLayer = LvzLayer.mount($("lvzpanel"), {
+    view, cam, place: () => picked, redraw: () => draw(),
+    waitingChanged: () => notePick(), // .lvz waiting for the arena keep Put on on
+    // placing LVZ takes the map's clicks from Game labels
+    placingOn: () => { if (labelsEditing || armed) { labelsEditing = false; armed = null; labelSel = -1; view.classList.remove("labelling"); panel.render(); } },
+    fetchImpl, api: (path) => api(path, {}, fetchImpl), lib: armory(fetchImpl), armoryMessage,
+    ops: (zoneId, op, args) => zoneOp(fetchImpl, zoneId, op, args),
+    pilotName: () => Lib.pilotName(fetchImpl),
+    upload: (b) => upload(fetchImpl, "file", b),
+    sha256Hex: async (b) => (await import("../zone-owner.js")).sha256Hex(b),
+    sameUpload: async (data, sha, size) => (await import("../zone-owner.js")).sameUpload(data, sha, size),
+  }); } catch { lvzFailed(); return; }
+  draw(); notePick();
+}, lvzFailed);
 window.addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || document.querySelector("dialog[open]")) return;
   if (e.key === " ") { space = true; e.preventDefault(); }
@@ -1043,13 +1071,14 @@ function notePick() {
   $("drafttag").hidden = !d;
   const back = $("backarena");
   if (picked) { back.href = Lib.arenaPageHref(picked); back.textContent = `Back to ${picked.arena}`; }
-  const st = Lib.putOnState(picked, takes, d);
+  // .lvz saved with the map and waiting for this arena are something to Put on, though the map isn't
+  const st = Lib.putOnState(picked, takes, d || Boolean(lvzLayer && lvzLayer.pending()));
   const b = $("publish");
   b.textContent = st.text; b.disabled = st.disabled || putting; b.title = st.why;
   notePlay();
 }
 // another arena: this map isn't its own, so it's a draft there (picking the arena it came from again is not)
-$("arenapick").addEventListener("change", () => { picked = Lib.pickedOf($("arenapick").value, arenas); notePick(); findPlay(picked); });
+$("arenapick").addEventListener("change", () => { picked = Lib.pickedOf($("arenapick").value, arenas); notePick(); findPlay(picked); if (lvzLayer) lvzLayer.placeChanged(); });
 /** Fills the Arena picker with the arenas you own; ?zone=&arena= picks one and, with `openMap`, opens
     its map. */
 async function loadArenas(mineP, mapP, openMap = true) {
@@ -1062,6 +1091,7 @@ async function loadArenas(mineP, mapP, openMap = true) {
   picked = arenas.find((a) => a.zoneId === want.zone && a.arena.toLowerCase() === want.arena.toLowerCase()) || null;
   pick.value = Lib.pickValue(picked);
   notePick();
+  if (lvzLayer && picked) lvzLayer.placeChanged();
   findPlay(picked);
   if (!picked) {
     say(mine.error ? `${want.arena}'s map can't be opened: ${messageFor({ ok: false, error: mine.error })}`
@@ -1128,6 +1158,8 @@ async function putOn() {
     // (a newer version saved meanwhile stays: an older one never replaces it)
     if (takes === true) more.push(keptWords(await keepInLib(bytes, seq, keep)));
     more.push(...await spawnsWith(a, res.pending, spawns));
+    // the .lvz files saved with the map for this arena go on it too
+    if (lvzLayer) { const w = await lvzLayer.publish(a); if (w) more.push(w); }
     say([head, ...more].join(" "), true);
     return { ok: true, pending: res.pending };
   } catch (err) {
