@@ -357,7 +357,7 @@ export async function showBots(z, body, ctx) {
       return false;
     }
     list = r.data && r.data.ok ? r.data.ok : list;
-    render();
+    render(changes);
     say(msg, "Done.", "ok");
     msg.focus?.();
     return true;
@@ -435,6 +435,7 @@ export async function showBots(z, body, ctx) {
     if (b.behaviour === "patrol") {
       const edit = button("Edit route");
       edit.setAttribute("aria-label", `Edit route of ${b.name}`);
+      if (editing?.name === b.name) editing.edit = edit;
       edit.addEventListener("click", () => editRoute(b, edit));
       cell.append(edit);
     }
@@ -444,7 +445,13 @@ export async function showBots(z, body, ctx) {
 
   const editor = el("div", "bt-form");
   botsSec.append(editor);
+  let editing = null;
+  function closeRoute() {
+    editing = null;
+    editor.replaceChildren();
+  }
   function editRoute(b, edit) {
+    editing = { name: b.name, edit };
     const map = routeMap(() => true);
     map.routeIn.value = routeText(b.route);
     const save = button("Save route", "btn btn-primary btn-sm");
@@ -453,7 +460,7 @@ export async function showBots(z, body, ctx) {
     acts.append(save, cancel);
     editor.replaceChildren(el("h3", "", `Route of ${b.name}`), map.routeF.wrap, map.mapBox,
       el("p", "hint", "Saving removes and re-adds this bot."), acts);
-    cancel.addEventListener("click", () => { editor.replaceChildren(); edit.focus?.(); });
+    cancel.addEventListener("click", () => { editing.edit.focus?.(); closeRoute(); });
     save.addEventListener("click", () => {
       // set changes team, priority and levels only. Replace the patrol in one request.
       const a = addChange({ ...b, bot: b.name, route: map.routeIn.value }, list);
@@ -464,10 +471,11 @@ export async function showBots(z, body, ctx) {
     loadMap(map);
   }
 
-  function render() {
-    editor.replaceChildren();
+  function render(changes = []) {
     const l = list || {};
     const bots = Array.isArray(l.bots) ? l.bots : [];
+    if (editing && (changes.some((c) => c.bot === editing.name) ||
+        !bots.some((b) => b.name === editing.name && b.behaviour === "patrol"))) closeRoute();
     botsH.textContent = `Bots in ${arena}`;
     room.textContent = [roomWords(l), levelLine(l)].filter(Boolean).join(" ");
     if (!bots.length) listBox.replaceChildren(el("p", "hint", "No bots in this arena."));
@@ -645,9 +653,10 @@ export async function showBots(z, body, ctx) {
     routeIn.addEventListener("input", paint);
     function hit(ev, route) {
       const r = canvas.getBoundingClientRect();
+      const radius = ev.pointerType === "touch" ? 20 : 10;
       return route.findIndex((p) => {
         const c = tileCentre(r, p);
-        return Math.hypot(c.clientX - ev.clientX, c.clientY - ev.clientY) <= 10;
+        return Math.hypot(c.clientX - ev.clientX, c.clientY - ev.clientY) <= radius;
       });
     }
     function update(route) {
@@ -667,7 +676,8 @@ export async function showBots(z, body, ctx) {
     });
     function move(ev) {
       if (!drag || drag.id !== ev.pointerId) return;
-      if (!moved && Math.hypot(ev.clientX - drag.start.clientX, ev.clientY - drag.start.clientY) < 3) return;
+      const threshold = drag.start.pointerType === "touch" ? 8 : 3;
+      if (!moved && Math.hypot(ev.clientX - drag.start.clientX, ev.clientY - drag.start.clientY) < threshold) return;
       moved = true;
       drag.route[drag.index] = mapTile(canvas.getBoundingClientRect(), ev);
       update(drag.route);
@@ -681,6 +691,7 @@ export async function showBots(z, body, ctx) {
     canvas.addEventListener("pointercancel", (ev) => {
       if (!drag || drag.id !== ev.pointerId) return;
       routeIn.value = drag.before;
+      moved = false;
       drag = null;
       paint();
     });
@@ -760,7 +771,7 @@ export async function showBots(z, body, ctx) {
 
   /** Opens `name`'s bots. */
   async function load(name, focus = true) {
-    editor.replaceChildren();
+    closeRoute();
     arena = name;
     say(listMsg, "Asking the zone…", "info");
     const r = await ask(zid, "list_bots", { name });
