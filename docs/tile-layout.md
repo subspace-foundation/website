@@ -152,3 +152,18 @@ Roles are matched by `open`, never by name. A role a pack lacks drops open edges
 tell a line's turn from a block's corner (both are open on the same two sides), which is why
 generated tilesets use version 2. `TileLayout.parse` in `static/map/tiles.js` and
 `Autotile.fromSpec` in `static/map/autotile.js` read it.
+
+### Tile Studio: roles kept in the tileset file
+
+Tile Studio (on the Tileset page) edits version 1 roles. It shows a version 2 sheet (a built-in theme,
+a Classic community sheet, the tileset made above it) with each set as a pack: a role's piece is the
+set's piece for the role's open edges with no diagonal bits, `interior` its piece for 255, `calm` its
+pieces for a thick wall's edges (`ESW` 110, `NES` 55, `NSW` 205, `NEW` 155) and `inner` its inside
+corners (`NE` 239, `SE` 223, `SW` 191, `NW` 127). `packsOfV2` in `static/tiles/studio-data.js` does it.
+
+A tileset kept in the Armory carries its roles in the file, since the Armory keeps a file and nothing
+beside it: an eLVL block after the pixels, as in a `.lvl` (the BMP's reserved field at offset 6 says
+where it starts, and the BMP's length at offset 2 covers it), holding one `TLAY` chunk of the version 1
+layout as compact JSON. To the site, the map editor and the game it is still one 304 × 160, 8-bit
+tileset; readers that don't know the chunk skip it. The file stays within the Armory's 64 KiB.
+`withRoles` and `rolesOf` in `static/tiles/studio-data.js` write and read it.
