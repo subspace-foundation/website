@@ -858,8 +858,13 @@ window.ArmoryKit = (() => {
   function resetTarget() {
     const t = layerTarget();
     if (t.kind === "digits") {
-      const g = ced.sheet.getContext("2d"); g.clearRect(0, 0, ced.sheet.width, ced.sheet.height); g.drawImage(ced.original, 0, 0);
-      ced.changed.clear(); refreshKeyed(); renderCells(); cellNote("All digits put back as they were."); return;
+      // only the digits the game draws: a free image filled on the same sheet keeps its picture
+      const m = ced.map, g = ced.sheet.getContext("2d");
+      for (const i of digitCells()) {
+        const x = (i % m.cols) * m.w, y = Math.floor(i / m.cols) * m.h;
+        g.clearRect(x, y, m.w, m.h); g.drawImage(ced.original, x, y, m.w, m.h, x, y, m.w, m.h); ced.changed.delete(i);
+      }
+      refreshKeyed(); renderCells(); cellNote("All digits put back as they were."); return;
     }
     if (t.kind === "cell" || t.kind === "digit") { resetCell(ced.pick); return; }
     if (t.kind === "contents") { ced.layers.content[ced.pick] = cloneCanvas(ced.layers.originalContent[ced.pick]); compose(ced.pick); }

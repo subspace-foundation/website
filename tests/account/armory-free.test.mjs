@@ -61,3 +61,16 @@ test("on a digit sheet a free image takes a whole picture, and restyling the dig
   }
   assert.deepEqual([...c2.window.probe({ map: m, pick: 5, scope: "all" }).digits], range(2, 10), "All digits restyles only the counts the game draws");
 });
+
+test("putting all the digits back leaves a filled free image as it is", () => {
+  const c3 = { ...ctx, window: { addEventListener() {} } };
+  vm.runInNewContext(source.replace("window.ArmoryKit = (() => {", `window.ArmoryKit = (() => {
+    window.reset = (state) => { ced = state; refreshKeyed = renderCells = cellNote = () => {}; resetTarget(); return [...ced.changed]; };`), c3);
+  const m = c3.window.ArmoryKit.CELLMAPS.icondoor, drawn = [];
+  const sheet = { width: m.w * m.cols, height: m.h * 2, getContext: () => ({ clearRect() {}, drawImage: (_src, ...r) => drawn.push(r) }) };
+  // count 0 (free) and count 5 changed; Put back with All digits, count 5 picked
+  const left = c3.window.reset({ map: m, pick: 5, scope: "all", sheet, original: {}, changed: new Set([0, 5]) });
+  assert.deepEqual([...left], [0], "the free image stays changed; count 5 is put back");
+  // each drawn digit's own rectangle is redrawn from the original, and nothing else
+  assert.deepEqual(drawn.map((r) => [r[0] / m.w + (r[1] / m.h) * m.cols]), range(2, 10).map((i) => [i]));
+});
