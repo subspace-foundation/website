@@ -100,6 +100,15 @@ export function parseRoute(raw) {
 /** A route back as text. */
 export const routeText = (route) => (Array.isArray(route) ? route.map(([x, y]) => `${x}, ${y}`).join("; ") : "");
 
+/** Client pixels to a tile, and a tile back to its centre in client pixels. */
+export function mapTile(r, { clientX, clientY }) {
+  const tile = (v) => Math.min(MAP_TILES - 1, Math.max(0, Math.floor(v * MAP_TILES)));
+  return [tile((clientX - r.left) / r.width), tile((clientY - r.top) / r.height)];
+}
+export function tileCentre(r, [x, y]) {
+  return { clientX: r.left + (x + 0.5) * r.width / MAP_TILES, clientY: r.top + (y + 0.5) * r.height / MAP_TILES };
+}
+
 /** The `add` change the form asks for, or { problem }. `form`: { bot, ship, behaviour, team,
     priority, route, region, skill, senses } as typed; `list`: list_bots' answer, which says whether
     the zone takes `skill` and `senses` at all. `default` is as if left out, so it is not sent. */
@@ -423,11 +432,40 @@ export async function showBots(z, body, ctx) {
       box.addEventListener("submit", (e) => { e.preventDefault(); send(); });
     });
     cell.append(set, rm);
+    if (b.behaviour === "patrol") {
+      const edit = button("Edit route");
+      edit.setAttribute("aria-label", `Edit route of ${b.name}`);
+      edit.addEventListener("click", () => editRoute(b, edit));
+      cell.append(edit);
+    }
     tr.append(cell);
     return tr;
   }
 
+  const editor = el("div", "bt-form");
+  botsSec.append(editor);
+  function editRoute(b, edit) {
+    const map = routeMap(() => true);
+    map.routeIn.value = routeText(b.route);
+    const save = button("Save route", "btn btn-primary btn-sm");
+    const cancel = button("Cancel", "btn btn-text btn-sm");
+    const acts = el("div", "acts");
+    acts.append(save, cancel);
+    editor.replaceChildren(el("h3", "", `Route of ${b.name}`), map.routeF.wrap, map.mapBox,
+      el("p", "hint", "Saving removes and re-adds this bot."), acts);
+    cancel.addEventListener("click", () => { editor.replaceChildren(); edit.focus?.(); });
+    save.addEventListener("click", () => {
+      // set changes team, priority and levels only. Replace the patrol in one request.
+      const a = addChange({ ...b, bot: b.name, route: map.routeIn.value }, list);
+      if (a.problem) { say(listMsg, a.problem); listMsg.focus?.(); return; }
+      return change([{ do: "remove", bot: b.name }, a.change], listMsg, save);
+    });
+    map.routeIn.focus?.();
+    loadMap(map);
+  }
+
   function render() {
+    editor.replaceChildren();
     const l = list || {};
     const bots = Array.isArray(l.bots) ? l.bots : [];
     botsH.textContent = `Bots in ${arena}`;
@@ -517,8 +555,8 @@ export async function showBots(z, body, ctx) {
   teamIn.value = "0";
   const prioIn = input("input bt-num");
   prioIn.value = "5";
-  const routeIn = input("input bt-route");
-  const routeF = field("Waypoints", routeIn, "Click the map to add a tile, or type them: 10, 20; 30, 40.");
+  const addMap = routeMap(() => behSel.value === "patrol");
+  const { routeIn, routeF, mapBox } = addMap;
   const regionSel = el("select", "input");
   const regionF = field("Region", regionSel, "");
   const skillSel = el("select", "input bt-skill");
@@ -542,12 +580,6 @@ export async function showBots(z, body, ctx) {
     fill(skillSel, k ? skillOptions(k) : []);
     fill(sensesSel, se ? sensesOptions(se) : []);
   }
-  const mapBox = el("div", "bt-mapbox");
-  const canvas = doc.createElement("canvas");
-  canvas.className = "bt-canvas";
-  canvas.setAttribute("role", "img");
-  const mapNote = el("p", "hint bt-mapnote");
-  mapBox.append(canvas, mapNote);
   const addGo = button("Add the bot", "btn btn-primary");
   addGo.type = "submit";
   const addActs = el("div", "acts");
@@ -565,7 +597,7 @@ export async function showBots(z, body, ctx) {
     routeF.wrap.hidden = b !== "patrol";
     regionF.wrap.hidden = b !== "guard";
     mapBox.hidden = b !== "patrol" && b !== "guard";
-    if (!mapBox.hidden) await loadMap();
+    if (!mapBox.hidden) await loadMap(addMap);
   };
   behSel.addEventListener("change", showKind);
   nameIn.addEventListener("input", () => {
@@ -574,18 +606,101 @@ export async function showBots(z, body, ctx) {
     nameF.hint.dataset.kind = p ? "err" : "";
     nameIn.setAttribute("aria-invalid", p ? "true" : "false");
   });
-  canvas.addEventListener("click", (ev) => {
-    if (behSel.value !== "patrol" || !maps.get(arena) || !canvas.getBoundingClientRect) return;
-    const r = canvas.getBoundingClientRect();
-    const x = Math.min(MAP_TILES - 1, Math.max(0, Math.floor(((ev.clientX - r.left) / r.width) * MAP_TILES)));
-    const y = Math.min(MAP_TILES - 1, Math.max(0, Math.floor(((ev.clientY - r.top) / r.height) * MAP_TILES)));
-    const now = routeIn.value.trim();
-    routeIn.value = now ? `${now}; ${x}, ${y}` : `${x}, ${y}`;
-    routeF.hint.textContent = `Added tile ${x}, ${y}.`;
-  });
+  const mapHelp = "Click to add a waypoint. Drag a waypoint to move it or click it to remove it.";
+  function routeMap(patrol) {
+    const routeIn = input("input bt-route");
+    const routeF = field("Waypoints", routeIn, "Click the map or type tiles like 10, 20; 30, 40.");
+    const mapBox = el("div", "bt-mapbox");
+    const canvas = doc.createElement("canvas");
+    canvas.className = "bt-canvas";
+    canvas.setAttribute("role", "img");
+    const mapNote = el("p", "hint bt-mapnote");
+    mapBox.append(canvas, mapNote);
+
+    function paint() {
+      const m = maps.get(arena);
+      if (!m) return;
+      // Cache the level so dragging doesn't decode the tiles on every move.
+      if (!m.base) {
+        m.base = doc.createElement("canvas");
+        drawLvl(m.base, m.tiles);
+      }
+      if (canvas.width !== MAP_TILES || canvas.height !== MAP_TILES) canvas.width = canvas.height = MAP_TILES;
+      const g = canvas.getContext?.("2d");
+      if (!g) return;
+      g.drawImage(m.base, 0, 0);
+      if (!patrol()) return;
+      g.font = "bold 22px sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      for (const [i, [x, y]] of (parseRoute(routeIn.value).route || []).entries()) {
+        g.fillStyle = "#ffdf60";
+        g.beginPath();
+        g.arc(x + 0.5, y + 0.5, 20, 0, 2 * Math.PI);
+        g.fill();
+        g.fillStyle = "#111";
+        g.fillText(String(i + 1), x + 0.5, y + 0.5);
+      }
+    }
+    routeIn.addEventListener("input", paint);
+    function hit(ev, route) {
+      const r = canvas.getBoundingClientRect();
+      return route.findIndex((p) => {
+        const c = tileCentre(r, p);
+        return Math.hypot(c.clientX - ev.clientX, c.clientY - ev.clientY) <= 10;
+      });
+    }
+    function update(route) {
+      mapNote.textContent = mapHelp;
+      routeIn.value = routeText(route);
+      paint();
+    }
+    let drag = null, moved = false;
+    canvas.addEventListener("pointerdown", (ev) => {
+      if (ev.button > 0 || drag || !patrol() || !maps.get(arena)) return;
+      moved = false;
+      const route = parseRoute(routeIn.value).route || [];
+      const index = hit(ev, route);
+      if (index < 0) return;
+      canvas.setPointerCapture?.(ev.pointerId);
+      drag = { id: ev.pointerId, start: ev, index, route, before: routeIn.value };
+    });
+    function move(ev) {
+      if (!drag || drag.id !== ev.pointerId) return;
+      if (!moved && Math.hypot(ev.clientX - drag.start.clientX, ev.clientY - drag.start.clientY) < 3) return;
+      moved = true;
+      drag.route[drag.index] = mapTile(canvas.getBoundingClientRect(), ev);
+      update(drag.route);
+    }
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("pointerup", (ev) => {
+      if (!drag || drag.id !== ev.pointerId) return;
+      move(ev);
+      drag = null;
+    });
+    canvas.addEventListener("pointercancel", (ev) => {
+      if (!drag || drag.id !== ev.pointerId) return;
+      routeIn.value = drag.before;
+      drag = null;
+      paint();
+    });
+    canvas.addEventListener("click", (ev) => {
+      if (!patrol() || !maps.get(arena)) return;
+      if (moved) { moved = false; return; }
+      const { route, problem } = routeIn.value.trim() ? parseRoute(routeIn.value) : { route: [] };
+      if (problem) { mapNote.textContent = problem; return; }
+      const i = hit(ev, route);
+      if (i >= 0) route.splice(i, 1);
+      else if (route.length < ROUTE_MAX) route.push(mapTile(canvas.getBoundingClientRect(), ev));
+      else { mapNote.textContent = `At most ${ROUTE_MAX} waypoints.`; return; }
+      update(route);
+    });
+    return { routeIn, routeF, mapBox, canvas, mapNote, patrol, paint };
+  }
 
   /** Reads the open arena's map once: its tiles for the picture, its regions for a guard. */
-  async function loadMap() {
+  async function loadMap(map) {
+    const { canvas, mapNote, patrol, paint } = map;
     const name = arena;
     if (!maps.has(name)) {
       mapNote.textContent = `Reading the map of ${name}…`;
@@ -607,11 +722,13 @@ export async function showBots(z, body, ctx) {
     canvas.hidden = !m;
     if (m) {
       canvas.setAttribute("aria-label", `The map of ${name}`);
-      drawLvl(canvas, m.tiles);
-      mapNote.textContent = behSel.value === "patrol" ? "Click the map to add a waypoint." : "";
+      paint();
+      if (canvas.style) canvas.style.touchAction = patrol() ? "none" : "";
+      mapNote.textContent = patrol() ? mapHelp : "";
     } else if (!mapNote.textContent || mapNote.textContent.startsWith("Reading")) {
       mapNote.textContent = "The map could not be read here. Type the waypoints; the zone checks them.";
     }
+    if (map !== addMap) return;
     const regs = m ? m.regions : [];
     regionSel.replaceChildren();
     for (const n of regs) {
@@ -637,11 +754,13 @@ export async function showBots(z, body, ctx) {
         : `${a.change.bot} is added and joins the arena.`, "ok");
       nameIn.value = "";
       routeIn.value = "";
+      addMap.paint();
     }
   });
 
   /** Opens `name`'s bots. */
   async function load(name, focus = true) {
+    editor.replaceChildren();
     arena = name;
     say(listMsg, "Asking the zone…", "info");
     const r = await ask(zid, "list_bots", { name });
