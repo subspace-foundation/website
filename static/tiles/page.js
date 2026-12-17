@@ -519,3 +519,21 @@ if (classicBuilt($("classicgroup"))) {
     renderThemes();
   });
 }
+
+// Tile Studio (studio.js): draw the tileset by hand below the generator. It opens what the generator
+// made, and again whenever "Edit the pixels" is chosen.
+const studioRoot = document.querySelector("[data-studio]");
+if (studioRoot) {
+  import("./studio.js").then(({ mount }) => {
+    const studio = mount(studioRoot, {
+      classic: classicBuilt($("classicgroup")),
+      made: () => ({ name: fixed ? fixed.name : name, img: made.img, layout: made.layout, credit: fixed ? fixed.credit : "" }),
+    });
+    studio.ready.then(() => { if (!studio.dirty()) studio.open("made:"); });
+    $("tostudio").addEventListener("click", async () => {
+      if (studio.dirty() && !(await Dlg.confirm("Tile Studio has changes not saved. Open the tileset made here in their place?", { ok: "Open", danger: true }))) return;
+      await studio.open("made:");
+      studioRoot.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
+}
