@@ -754,7 +754,22 @@ export async function showArenas(z, body, ctx) {
 
   // --- start an arena
   const start = section("Start an arena");
-  start.append(startArenaForm({ el, say, ask, zoneMessage, left, zid, policy, onDone: async (rec) => { notePitch(rec); await refresh(); } }));
+  const startSlot = el("div");
+  // The form starts with the policy's limit; once list_my_arenas gives the player's own (zone-link
+  // 0.21.0: a number, or null for staff, whom no limit applies to), it is drawn again with that,
+  // only when that changes what it shows, and with what was typed in it kept.
+  const policyPer = policy && Number.isInteger(policy.per_player) ? policy.per_player : undefined;
+  const sameAsPolicy = (limit) => limit === undefined || limit === policyPer;
+  let startLimit;
+  const drawStart = (limit) => {
+    const typed = [...startSlot.querySelectorAll("input"), ...startSlot.querySelectorAll("select")].map((e) => e.value);
+    startLimit = limit;
+    startSlot.replaceChildren(startArenaForm({ el, say, ask, zoneMessage, left, zid, policy, limit, onDone: async (rec) => { notePitch(rec); await refresh(); } }));
+    const fields = [...startSlot.querySelectorAll("input"), ...startSlot.querySelectorAll("select")];
+    if (typed.length === fields.length) fields.forEach((e, i) => { if (typed[i]) e.value = typed[i]; });
+  };
+  drawStart(undefined);
+  start.append(startSlot);
   body.append(start);
 
   // --- my arenas: each open one links to its page
@@ -993,8 +1008,13 @@ export async function showArenas(z, body, ctx) {
     if (!my.ok) {
       mineBody.replaceChildren(el("p", "formmsg", refused(my)));
     } else {
-      const list = (my.data && my.data.ok && my.data.ok.arenas) || [];
+      const mineOk = (my.data && my.data.ok) || {};
+      const list = mineOk.arenas || [];
       list.forEach(notePitch);
+      if (Object.prototype.hasOwnProperty.call(mineOk, "per_player")) {
+        const limit = arenaLimit(policy, mineOk);
+        if (limit !== startLimit && !(sameAsPolicy(limit) && sameAsPolicy(startLimit))) drawStart(limit);
+      }
       mineBody.replaceChildren(list.length
         ? recordRows(list, (rec) => (rec.state === "archived" ? ["revive"] : rec.state === "active" && typeof rec.name === "string" ? [openLink(rec.name)] : []), mineMsg)
         : el("p", "hint", "You own no arenas here yet."));
