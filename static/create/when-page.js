@@ -19,6 +19,7 @@ export function createWhenView({ $, el, ed, sounds, addSounds = async () => [], 
   let lastText = null; // the text field a catalogue token goes into
   let msg = "";
   let typing = false; // a change from a field being typed in: keep that field, redraw the rest later
+  let stepNumbers = true; // Duplicate steps the numbers in the copy's names (t2 → t3)
   const typed = (fn) => (v) => { typing = true; try { fn(v); } finally { typing = false; } };
 
   const btn = (text, onclick, extra = {}) => el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: text, onclick, ...extra });
@@ -233,6 +234,10 @@ export function createWhenView({ $, el, ed, sounds, addSounds = async () => [], 
       el("div", { class: "c2-wtitle" }, title,
         btn("↑", () => e.moveRule(i, "up"), { "aria-label": "Move rule up", disabled: i === 0 }),
         btn("↓", () => e.moveRule(i, "down"), { "aria-label": "Move rule down", disabled: i === e.rules.length - 1 }),
+        btn("Duplicate", () => e.duplicateRule(i, { step: stepNumbers }), { title: "Copy this rule just below it" }),
+        el("label", { class: "c2-check-l", title: "In the copy, names ending in a number step on: x3 → x4, key F2 → F3" },
+          el("input", { type: "checkbox", class: "c2-check", checked: stepNumbers, onchange: (ev) => { stepNumbers = ev.target.checked; } }),
+          " step numbers"),
         btn("Remove", () => e.removeRule(i))),
       el("div", { class: "c2-wbox" }, ...rows, el("div", { class: "c2-wrow" }, el("span", { class: "c2-wk" }), el("span", { class: "c2-wv" }, addAct, tryBtn))),
       el("p", { class: "c2-note c2-wlua" }, "Need something the rules can't say? Add a hook in ", el("code", { textContent: "scripts/main.lua" }), ": ",

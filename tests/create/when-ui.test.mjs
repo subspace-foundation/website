@@ -109,3 +109,20 @@ test("the in-a-row help shows only once a rule counts in a row", () => {
   t.e.setRule(0, "within", undefined);
   assert.equal(shows(help("kill")), false);
 });
+
+test("Duplicate copies the selected rule below it, stepping numbers unless that's unticked", async () => {
+  const t = whenTab();
+  t.e.setRule(0, "id", "t2");
+  const dup = () => t.$("w-rule").all().find((x) => x.tagName === "BUTTON" && x.textContent === "Duplicate");
+  const step = () => t.$("w-rule").all().find((x) => x.type === "checkbox");
+  assert.equal(step().checked, true, "step numbers starts on");
+  await dup().fire("click");
+  assert.deepEqual(t.e.rules.map((r) => r.id), ["t2", "t3", t.e.rules[2].id]);
+  assert.equal(t.e.selectedRule, 1);
+  step().checked = false;
+  await step().fire("change");
+  await dup().fire("click");
+  assert.equal(t.e.rules.length, 4);
+  assert.equal(t.e.selectedRule, 2);
+  assert.equal(step().checked, false, "the choice holds across redraws");
+});
