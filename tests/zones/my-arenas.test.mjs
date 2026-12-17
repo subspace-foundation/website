@@ -27,7 +27,10 @@ function page() {
 }
 
 /** The site and a zone where Nova owns duel-pit, helps with race, and (as staff) may change pub. */
-function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, perDay = 5, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")], refuseLimits = "" } = {}) {
+function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, perDay = 5, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")], refuseLimits = "", directory = [
+  { arena: "duel-pit", zone: { id: ZID, name: "Test Zone" }, join: "https://play.example/duel-pit" },
+  { arena: "race", zone: { id: ZID, name: "Test Zone" }, join: "javascript:alert(1)" },
+] } = {}) {
   const answer = (b) => {
     const a = b.args || {};
     switch (b.op) {
@@ -63,7 +66,7 @@ function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops =
   const inner = router({
     "GET /api/me/zones": [200, { zones: [ZONE] }],
     [`POST /api/me/zones/${ZID}/ops`]: [200, answer],
-    "GET /api/arenas?limit=100": [200, { arenas: [{ name: "duel-pit", zone: { id: ZID, name: "Test Zone" }, join: "https://play.example/duel-pit" }, { name: "race", zone: { id: ZID, name: "Test Zone" }, join: "javascript:alert(1)" }], next: null }],
+    "GET /api/arenas?limit=100": [200, { arenas: directory, next: null }],
     [`GET /api/me/zones/${ZID}/catalogue`]: [200, { features: [], blocked: false, installed_known: false }],
     "GET /api/me/uploads": [200, { uploads: [] }],
   });
@@ -212,6 +215,26 @@ test("mount: the list has your arenas with roles, staff-only ones folded, and Pl
   assert.deepEqual(plays.map((a) => a.href), ["https://play.example/duel-pit"]);
   const openLink = list.link("duel-pit");
   assert.equal(openLink.href, `/my-arenas/#zone=${ZID}&arena=duel-pit`);
+});
+
+test("mount: the join link matches the directory entry's arena name, which the API gives as `arena`, in any case", async () => {
+  const { root } = await open("", fakeSite({
+    directory: [{ arena: "Duel-Pit", zone: { id: ZID, name: "Test Zone" }, owner: "nova", join: "https://play.example/duel-pit" }],
+  }));
+  const plays = root.querySelector("#ma-list").all().filter((e) => e.tagName === "A" && e._text === "Play");
+  assert.deepEqual(plays.map((a) => a.href), ["https://play.example/duel-pit"], "the row for duel-pit, matched in lower case");
+});
+
+test("mount: a directory entry without an http(s) join gets no Play link", async () => {
+  const { root } = await open("", fakeSite({
+    directory: [
+      { arena: "duel-pit", zone: { id: ZID, name: "Test Zone" }, owner: "nova", join: "https://play.example/duel-pit" },
+      { arena: "race", zone: { id: ZID, name: "Test Zone" }, owner: "vega", join: null },
+      { arena: "pub", zone: { id: ZID, name: "Test Zone" }, owner: "orion", join: "javascript:alert(1)" },
+    ],
+  }));
+  const plays = root.querySelector("#ma-list").all().filter((e) => e.tagName === "A" && e._text === "Play");
+  assert.deepEqual(plays.map((a) => a.href), ["https://play.example/duel-pit"], "only the arena with a join link gets one");
 });
 
 test("mount: Start an arena only where the zone has room for another of yours", async () => {
