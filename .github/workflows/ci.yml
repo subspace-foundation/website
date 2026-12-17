@@ -43,6 +43,8 @@ jobs:
         run: node --test 'tests/map/*.test.mjs'
       - name: Tile art tests (node)
         run: node --test 'tests/tiles/*.test.mjs'
+      - name: LVZ studio tests (node)
+        run: node --test 'tests/lvz/*.test.mjs'
       - name: Account pages tests (node)
         run: node --test 'tests/account/*.test.mjs'
       - name: Download page tests (node)

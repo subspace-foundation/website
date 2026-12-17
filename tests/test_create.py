@@ -96,7 +96,8 @@ class CreateToolStrip(unittest.TestCase):
         strip = strip[:strip.index("</nav>")]
         self.assertEqual(re.findall(r'<a href="([^"]+)"><b>([^<]+)</b></a>', strip), [
             ("#build-arena", "Build an arena"), ("/my-arenas/", "Game mode"), ("/create/map/", "Map editor"),
-            ("/create/tiles/", "Tileset"), ("/create/lab/", "Ship Lab"), ("#pack", "Pack creator"),
+            ("/create/tiles/", "Tileset"), ("/create/lvz/", "LVZ studio"), ("/create/lab/", "Ship Lab"),
+            ("#pack", "Pack creator"),
             ("/armory/", "Armory and Foundry")])
 
     def test_pack_creator_2_stays_unlinked(self):
