@@ -293,6 +293,64 @@ test("a click on a scaled map comes back to the same tile at its centre", () => 
   for (const p of [tile, [0, 0], [1023, 1023]]) assert.deepEqual(mapTile(r, tileCentre(r, p)), p);
 });
 
+async function openRoute() {
+  const f = fakeSite();
+  const sec = sectionNamed(await openArena(f), "Bots in duel-pit");
+  await sec.button("Edit route").click();
+  await settle();
+  const canvas = sec.querySelector(".bt-canvas");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 512, height: 512 });
+  const fire = (type, clientX, pointerType = "mouse") =>
+    canvas.fire(type, { clientX, clientY: 100, pointerId: 1, pointerType });
+  return { f, sec, fire, route: inputByLabel(sec, "Waypoints") };
+}
+
+test("pointercancel restores the route, ends the drag and leaves the next click alone", async () => {
+  const { fire, route } = await openRoute();
+  const before = route.value;
+  await fire("pointerdown", 50);
+  await fire("pointermove", 80);
+  assert.notEqual(route.value, before);
+  await fire("pointercancel", 80);
+  await fire("pointermove", 90);
+  assert.equal(route.value, before);
+  await fire("click", 50);
+  assert.equal(route.value, "300, 200");
+});
+
+test("a sub-threshold drag clicks the waypoint, with more leeway for touch", async () => {
+  for (const [pointer, distance] of [["mouse", 2], ["pen", 2], ["touch", 6]]) {
+    const { fire, route } = await openRoute();
+    await fire("pointerdown", 50, pointer);
+    for (const ev of ["pointermove", "pointerup", "click"]) await fire(ev, 50 + distance, pointer);
+    assert.equal(route.value, "300, 200", pointer);
+  }
+});
+
+test("only touch hits a waypoint fifteen pixels away", async () => {
+  for (const pointer of ["mouse", "pen", "touch"]) {
+    const { fire, route } = await openRoute();
+    await fire("click", 65, pointer);
+    assert.equal(route.value, pointer === "touch" ? "300, 200" : "100, 200; 300, 200; 130, 200");
+  }
+});
+
+test("saving another row keeps the open patrol and its unsaved waypoints", async () => {
+  const { f, sec, route } = await openRoute();
+  route.value = "40, 60; 80, 90";
+  await sec.all().find((e) => e.getAttribute?.("aria-label") === "Change the team or priority of Kestrel").click();
+  const ask = sec.querySelector(".ar-ask");
+  inputByLabel(ask, "Priority").value = "9";
+  await ask.button("Change Kestrel").click();
+  await settle();
+  assert.equal(f.arena.bots[0].priority, 9);
+  assert.equal(inputByLabel(sec, "Waypoints").value, "40, 60; 80, 90");
+  await sec.button("Save route").click();
+  await settle();
+  assert.deepEqual(f.arena.bots[1].route, [[40, 60], [80, 90]]);
+  assert.ok(!sec.button("Save route"));
+});
+
 test("editing a patrol moves, removes and adds waypoints in order in one set_bots", async () => {
   const f = fakeSite({ link: "0.12", bots: [{ ...BOTS()[1], skill: "hard", senses: "machine" }] });
   const body = await openArena(f);
