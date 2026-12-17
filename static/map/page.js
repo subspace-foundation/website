@@ -1119,13 +1119,14 @@ $("publish").addEventListener("click", async () => {
     the words to add. A map still pending keeps the arena on its old map, whose spawns stay, so then
     they are offered (offerSpawns) to set once the new map is in. */
 async function spawnsWith(a, pending, settings) {
-  if (!Object.keys(settings).length) { $("spawnsend").hidden = true; return []; }
   if (pending) {
-    await offerSpawns(a, `Set the spawn labels in ${a.arena} once the new map is in: until then its players fly the old map.`);
+    const action = Object.keys(settings).length ? "Set the spawn labels" : "Reset spawn settings";
+    await offerSpawns(a, `${action} in ${a.arena} once the new map is in: until then its players fly the old map.`);
     return ["Its spawn settings wait for the new map: set them below once it's in."];
   }
   $("spawnsend").hidden = true;
   const r = await sendSpawns(window.fetch.bind(window), a.zoneId, a.arena, settings);
+  if (!r.error && !r.set && !r.skipped.length) return [];
   return [sendWords(a.arena, r, (e) => messageFor(e))];
 }
 /** After Put on: the spawn labels' settings, to set in one of your arenas, `preferred` first (only
@@ -1134,7 +1135,6 @@ async function offerSpawns(preferred = null, why = "") {
   const box = $("spawnsend");
   const settings = Labels.spawnSettings(labels);
   const n = Object.keys(settings).length;
-  if (!n) { box.hidden = true; return; }
   box.hidden = false;
   const line = (text) => { const p = document.createElement("p"); p.className = "hint"; p.textContent = text; return p; };
   box.replaceChildren(line("Reading your arenas…"));
@@ -1149,8 +1149,8 @@ async function offerSpawns(preferred = null, why = "") {
   const at = preferred ? mine.arenas.findIndex((a) => a.zoneId === preferred.zoneId && a.arena === preferred.arena) : -1;
   if (at >= 0) pick.value = String(at);
   const go = document.createElement("button");
-  go.type = "button"; go.textContent = `Set ${n} spawn setting${n === 1 ? "" : "s"}`;
-  const out = line(`${why ? `${why} ` : ""}Sets ${Object.keys(settings).join(", ")} where the zone lets owners.`);
+  go.type = "button"; go.textContent = n ? "Apply spawn settings" : "Reset spawn settings";
+  const out = line(`${why} ${n ? `Sets ${Object.keys(settings).join(", ")} where allowed. ` : ""}Resets existing spawn settings without labels.`);
   out.setAttribute("role", "status");
   go.addEventListener("click", async () => {
     const a = mine.arenas[+pick.value];

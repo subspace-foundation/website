@@ -41,13 +41,31 @@ export function splitAllowed(settings, allowed) {
   return { changes, skipped };
 }
 
+/** Restore only unlabelled settings that already have a value in this arena. */
+function withResets(settings, allowed) {
+  const present = new Set(allowed.filter((s) => s && s.value != null && String(s.value).trim())
+    .map((s) => `${s.section}:${s.key}`.toLowerCase()));
+  const out = { ...settings };
+  const reset = (name, value) => {
+    if (present.has(name.toLowerCase())) out[name] ??= value;
+  };
+  for (const k of ["X", "Y", "Radius"]) {
+    for (let i = 0; i < 4; i++) reset(`Spawn:Team${i}-${k}`, 0);
+    reset(`Flag:Spawn${k}`, k === "Radius" ? 50 : 512);
+    const ball = `Soccer:Spawn${k}`;
+    const first = settings[ball] ?? (k === "Radius" ? 20 : 512);
+    for (let i = 0; i < 8; i++) reset(ball + (i || ""), first);
+  }
+  return out;
+}
+
 /** Sets the spawn settings in one arena: { set, skipped, error }. `error` is the zone's answer when
     reading or changing the arena failed. */
 export async function sendSpawns(fetchImpl, zoneId, arena, settings) {
   const content = await zoneOp(fetchImpl, zoneId, "arena_content", { name: arena });
   if (!content.ok) return { set: 0, skipped: [], error: content };
   const allowed = content.data && content.data.ok && Array.isArray(content.data.ok.settings) ? content.data.ok.settings : [];
-  const { changes, skipped } = splitAllowed(settings, allowed);
+  const { changes, skipped } = splitAllowed(withResets(settings, allowed), allowed);
   if (!changes.length) return { set: 0, skipped, error: null };
   const r = await zoneOp(fetchImpl, zoneId, "set_arena_settings", { name: arena, changes });
   return r.ok ? { set: changes.length, skipped, error: null } : { set: 0, skipped, error: r };
