@@ -101,9 +101,17 @@ function site(opts = {}) {
       return json({ name: "u.lvl", kind: "map", url: `https://site.test/u/${uploads.length}`, size: bytes.length, sha256 });
     }
     if (u.startsWith("/api/arenas?")) {
-      dirCalls.push(Object.fromEntries(new URLSearchParams(u.split("?")[1])));
+      const qs = new URLSearchParams(u.split("?")[1]);
+      dirCalls.push(Object.fromEntries(qs));
       const pages = opts.directory || [[]];
-      const i = Number(new URLSearchParams(u.split("?")[1]).get("after") || 0);
+      // name= (site-service#97): that arena of exactly the name, any case, from every page; a site
+      // from before it refuses the field it doesn't know
+      if (qs.has("name")) {
+        if (opts.oldSite) return json({ error: { code: "bad_request", message: "" } }, 400);
+        const want = qs.get("name").toLowerCase();
+        return json({ arenas: pages.flat().filter((d) => (!qs.get("zone") || d.zone.id === qs.get("zone")) && d.arena.toLowerCase() === want), next: null });
+      }
+      const i = Number(qs.get("after") || 0);
       return json({ arenas: pages[i] || [], next: i + 1 < pages.length ? String(i + 1) : null });
     }
     if (u === "/api/me") { await held.me; return json({ names: [{ name: "Pilot" }] }); }
@@ -827,22 +835,30 @@ function choices(answer) {
   return asked;
 }
 
-test("with an arena picked, Play links to its join link from the public directory", async () => {
+test("with an arena picked, Play links to its join link from the public directory, asked by exact name", async () => {
   confirms();
   const { s, ed } = await playOn([[entry("duel-pit-2", "https://play.example.org/x"), entry("Duel-Pit")]]);
   const play = ed.$("playarena");
   assert.equal(play.hidden, false);
   assert.equal(play.href, JOIN, "the entry named duel-pit (in any case), not another holding the name");
   assert.equal(play.textContent, "Play duel-pit");
-  assert.deepEqual(s.dirCalls[0], { zone: ZONE, q: "duel-pit", limit: "24" }, "that zone's directory, searched by the arena's name");
+  assert.deepEqual(s.dirCalls, [{ zone: ZONE, name: "duel-pit", limit: "24" }], "one read: that zone's arena of exactly this name");
 });
 
-test("Play reads on through the directory's pages for its arena", async () => {
+test("website#414: an arena past the fifth page of a busy zone's search still gets its Play link", async () => {
   confirms();
-  const { s, ed } = await playOn([[entry("duel-pit-old")], [entry("duel-pit")]]);
+  const busy = Array.from({ length: 6 }, (_, i) => [entry(`duel-pit-${i}`, "https://play.example.org/x")]);
+  const { s, ed } = await playOn([...busy, [entry("duel-pit")]]);
+  assert.equal(ed.$("playarena").hidden, false);
   assert.equal(ed.$("playarena").href, JOIN);
-  assert.equal(s.dirCalls.length, 2);
-  assert.equal(s.dirCalls[1].after, "1");
+  assert.equal(s.dirCalls.length, 1);
+});
+
+test("a site from before name= (400): Play reads on through the directory's search pages instead", async () => {
+  confirms();
+  const { s, ed } = await playOn([[entry("duel-pit-old")], [entry("duel-pit")]], { oldSite: true });
+  assert.equal(ed.$("playarena").href, JOIN);
+  assert.deepEqual(s.dirCalls.map((c) => [c.name, c.q, c.after]), [["duel-pit", undefined, undefined], [undefined, "duel-pit", undefined], [undefined, "duel-pit", "1"]]);
 });
 
 for (const [what, directory] of [
@@ -866,7 +882,35 @@ test("a directory that can't be read shows no Play link", async () => {
   const ed = await openEditor(fetch, `?zone=${ZONE}&arena=duel-pit`);
   await ed.settle();
   assert.equal(ed.$("playarena").hidden, true);
+  assert.equal(s.dirCalls.length, 0, "a failed read is not a refusal of name=: no search pages after it");
 });
+
+for (const oldSite of [false, true]) {
+  test(`picking another arena while ${oldSite ? "the older site's search pages are" : "the name= read is"} still on the way: the late answer doesn't set the link`, async () => {
+    confirms();
+    const s = site({ oldSite, directory: [[entry("duel-pit"), entry("ctf", "https://play.example.org/local?arena=ctf")]] });
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const fetch = async (u, init) => {
+      const r = s.fetch(u, init);
+      // hold duel-pit's reads (the name= one, or the search pages after an older site's 400)
+      if (/[?&](name|q)=duel-pit/.test(String(u)) && !(oldSite && /name=/.test(String(u)))) await gate;
+      return r;
+    };
+    const ed = await openEditor(fetch, `?zone=${ZONE}&arena=duel-pit`);
+    await ed.settle();
+    assert.equal(ed.$("playarena").hidden, true, "duel-pit's read is held");
+    ed.$("arenapick")._value = `${ZONE}\nctf`;
+    await ed.$("arenapick").fire("change");
+    await ed.settle();
+    assert.equal(ed.$("playarena").href, "https://play.example.org/local?arena=ctf");
+    release();
+    await ed.settle();
+    assert.equal(ed.$("playarena").hidden, false, "still shown");
+    assert.equal(ed.$("playarena").href, "https://play.example.org/local?arena=ctf", "still ctf's");
+    assert.equal(ed.$("playarena").textContent, "Play ctf");
+  });
+}
 
 test("with no arena picked there is no Play link; picking one finds its own", async () => {
   confirms();
