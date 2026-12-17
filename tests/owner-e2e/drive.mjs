@@ -5,6 +5,7 @@
 //
 //   node drive.mjs --hub http://localhost:8490 --work DIR --chrome PATH --name NAME --password PW
 //                  --arena NAME --bind-cmd 'CMD'   (run with the bind code as $CODE, to type ?link)
+//                  [--look]   (then add the look fixture, example.look-race, and change its look)
 //
 // It writes DIR/drive.json with what later checks need (zone id, arena, the settings it chose).
 
@@ -20,6 +21,7 @@ const { values: a } = parseArgs({
     name: { type: "string" }, password: { type: "string" }, arena: { type: "string" },
     "bind-cmd": { type: "string" }, layout: { type: "string", default: "big-score" },
     only: { type: "string", default: "" },
+    look: { type: "boolean", default: false },
   },
 });
 
@@ -187,6 +189,51 @@ await run("install", async () => {
   }
   return "Added Capture the flag; the arena lists it";
 });
+
+// 9. With --look (the look fixture is in the catalogue and on OwnerList): the owner adds Look race
+// from the same tab, then opens its Look editor, changes Team 1's colour and the banner style, and
+// applies. walkthrough.sh then checks the zone's store and what the real client resolves.
+const LOOK = { name: "Look race", team0: "#FF2E88", banner: "neon", team1: "#4AA8F5" };
+if (a.look) {
+  await run("look-add", async () => {
+    await b.goto(editor("mode"));
+    await b.click(`button[aria-label="Add ${LOOK.name}"]`, "", 30000);
+    // The wizard asks how to go first, as for Capture the flag: all on one page. Then past the
+    // bundle's settings (none here) to the review, and Install.
+    await b.click(".mw-how-btn", "No");
+    const said = await b.until(() => {
+      const t = document.body.innerText;
+      if (/Added Look race to/.test(t)) return "ok";
+      const m = /The zone said: [^\n]+|The zone does not have what this feature needs\.|The feature did not start[^\n]*/.exec(t);
+      if (m) return m[0];
+      const btn = [...document.querySelectorAll(".mw-body button.btn-primary")]
+        .find((x) => !x.disabled && x.getClientRects().length > 0 && /^(Next|Review|Install)\b/.test(x.textContent.trim()));
+      if (btn && !btn.dataset.e2eClicked) { btn.dataset.e2eClicked = "1"; btn.click(); }
+      return "";
+    }, [], "Look race to be added", 200000);
+    if (said !== "ok") throw new Error(said);
+    return `Added ${LOOK.name}; the arena lists it`;
+  });
+
+  await run("look", async () => {
+    await b.click(`button[aria-label="Look of ${LOOK.name}"]`, "", 30000);
+    await b.waitFor('[id$="-team_colors-t0"]', "", 20000);
+    await b.type('[id$="-team_colors-t0"]', LOOK.team0);
+    await b.click(`.lk-cards input[type=radio][value="${LOOK.banner}"]`);
+    await b.click("button.btn-primary", "Save…");
+    await b.waitFor(".lk-review button.btn-primary", "Apply");
+    const lines = await b.texts(".lk-review .lk-lines li");
+    if (!lines.some((l) => l.includes(LOOK.team0)) || !lines.some((l) => /neon/i.test(l))) {
+      throw new Error(`the review doesn't list both changes: ${JSON.stringify(lines)}`);
+    }
+    await b.click(".lk-review button.btn-primary", "Apply");
+    await b.until(() => /Applied\. Players in the arena see the new look now\./.test(document.body.innerText)
+      || (/The zone said: [^\n]+/.exec(document.body.innerText) || [""])[0], [], "the look to be applied", 30000)
+      .then((r) => { if (r !== true && typeof r === "string" && r) throw new Error(r); });
+    out.look = { team_colors: `${LOOK.team0};${LOOK.team1}`, banner: LOOK.banner };
+    return `review: ${lines.join(" | ")}; applied`;
+  });
+}
 
 save();
 await b.close();
