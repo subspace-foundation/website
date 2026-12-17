@@ -8,11 +8,54 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { openEditor, ROOT } from "./page-dom.mjs";
 import { Lvl } from "../../static/map/lvl.js";
+import { Bmp, LvlFile } from "../../static/map/tiles.js";
 import * as Labels from "../../static/map/labels.js";
 import { Dlg } from "../../static/map/dialogs.js";
 
 const FOUNDRY_BMP = readFileSync(join(ROOT, "static/tiles/themes/foundry.bmp"));
 const ZONE = "zlocal1";
+
+test("opening a .lvl draws its embedded tilegen art and marks unused slots", async () => {
+  const img = Bmp.read(new Uint8Array(readFileSync(join(ROOT, "static/tiles/themes/ruins.bmp"))));
+  // Paint slot 1 flat, leaving slot 21 (second row, second column) intact.
+  for (let y = 0; y < 16; y++) img.pixels.fill(1, y * 304, y * 304 + 16);
+  const grid = new Uint8Array(Lvl.N * Lvl.N);
+  grid[512 * Lvl.N + 512] = 21;
+  grid[512 * Lvl.N + 513] = 1;
+  const prefix = Labels.prefixWith(null, [Labels.create("base", 10, 10)], Bmp.write(img));
+  const { bmp, elvl } = LvlFile.split(prefix);
+  const bytes = LvlFile.join(bmp, elvl, Lvl.serialize(grid, null));
+  const { $, settle } = await openEditor(site().fetch);
+  const draws = [], ctx = $("view").getContext("2d");
+  ctx.drawImage = (...args) => draws.push(args);
+  $("openfile").files = [new File([bytes], "ruins.lvl")];
+  await $("openfile").fire("change");
+  await settle();
+  assert.equal($("tilesetpick").value, "own");
+  assert.ok(draws.length);
+  for (const [sheet, ...args] of draws) {
+    assert.deepEqual(args.slice(0, 4), [16, 16, 16, 16]);
+    const { data } = sheet.getContext("2d").getImageData(0, 0, 304, 160);
+    for (let y = 16; y < 32; y++) for (let x = 16; x < 32; x++) {
+      const i = y * 304 + x, p = img.pixels[i] * 3;
+      assert.deepEqual([...data.slice(i * 4, i * 4 + 4)], [...img.palette.slice(p, p + 3), 255]);
+    }
+  }
+  assert.equal($("blanknote").hidden, false);
+  assert.match($("blanknote").textContent, /unused slots \(1\)/);
+});
+
+test("a tile-only .lvl opens with the standard Continuum sheet", async () => {
+  const { $, settle } = await openEditor(site().fetch);
+  const draws = [];
+  $("view").getContext("2d").drawImage = (...args) => draws.push(args);
+  $("openfile").files = [new File([arenaMap()], "walls.lvl")];
+  await $("openfile").fire("change");
+  await settle();
+  assert.equal($("tilesetpick").value, "classic");
+  assert.ok(draws.length);
+  assert.deepEqual(draws[0].slice(1, 5), [0, 0, 16, 16]);
+});
 
 /** An arena map: a few walls, and with `spawns` a spawn label for team 0 kept as an eLVL region. */
 function arenaMap(spawns = false) {
