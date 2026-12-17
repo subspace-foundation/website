@@ -152,7 +152,8 @@ function site(opts = {}) {
     }
     return new Response("", { status: 404 });
   };
-  return { fetch, calls, dirCalls, release, releaseMap: () => releaseMap(), releasePut: () => releasePut(), releaseKeep: () => releaseKeep(), hold, letGo: (what) => letGo[what](), names: () => lib.map((m) => m.name), ops: () => calls.map(([w]) => w) };
+  // drop: an item removed as if in another tab, with no call logged
+  return { fetch, calls, dirCalls, release, releaseMap: () => releaseMap(), releasePut: () => releasePut(), releaseKeep: () => releaseKeep(), hold, letGo: (what) => letGo[what](), drop: (id) => { lib = lib.filter((m) => m.id !== id); }, names: () => lib.map((m) => m.name), ops: () => calls.map(([w]) => w) };
 }
 
 /** Records every confirm the page asks, and answers yes. */
@@ -1095,4 +1096,29 @@ test("Save that finds its version kept under a carried-over rename names the new
   await downloading; await saving; await ed.settle();
   assert.equal(s.ops().filter((w) => w === "keep").length, 2, "Save made no copy of its own");
   assert.equal(ed.$("msg").textContent, "Saved Twin forts in Your maps. duel-pit keeps its map until you Put it on.");
+});
+
+// ---- website#420: a kept copy removed elsewhere is forgotten by the next read of Your maps ----------
+
+test("a kept copy removed in another tab is forgotten: Save is on again, and the next keep makes a copy", async () => {
+  const s = site({ items: OTHER });
+  confirms();
+  Dlg.prompt = async () => "Twin forts";
+  const ed = await openEditor(s.fetch, "");
+  await ed.settle();
+  await drawTile(ed);
+  await ed.$("libsave").click(); // m1: this version
+  await ed.settle();
+  assert.equal(ed.$("libsave").disabled, true, "kept");
+  s.drop("m1"); // gone from Your maps as if removed in another tab, with no call logged
+  const rename = ed.$("libmaps").querySelectorAll("button").find((b) => b.getAttribute("aria-label") === "Rename other");
+  await rename.click(); // a read of the list, which no longer lists the copy
+  await ed.settle();
+  assert.equal(ed.$("libsave").disabled, false, "the map isn't kept any more: Save is on again");
+  await ed.$("libsave").click(); // a copy of its own, not an update of the gone one
+  await ed.settle();
+  assert.equal(s.ops().filter((w) => w === "keep").length, 2, "kept again");
+  assert.deepEqual(s.calls.filter(([w]) => w === "remove"), [], "nothing replaced: nothing removed");
+  assert.equal(ed.$("msg").textContent, "Saved map in Your maps.");
+  assert.equal(ed.$("libsave").disabled, true, "kept under the name shown");
 });

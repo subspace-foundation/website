@@ -1023,6 +1023,9 @@ async function loadLib() {
   const r = await client.listAll();
   const state = r.ok ? "ok" : r.error && r.error.code === "not_signed_in" ? "out" : "error";
   const maps = Lib.mapsOf(r);
+  // website#420: a kept copy removed elsewhere (another tab) is gone from the list: forget it, so the
+  // next keep makes a new item instead of renaming or updating a gone one
+  if (r.ok && libId && !maps.some((m) => m.id === libId)) { libId = ""; libSeq = -1; noteLib(); }
   Lib.renderMaps(document, list, maps, { current: libId, on, state });
   $("libcount").textContent = r.ok ? String(maps.length) : "";
 }
