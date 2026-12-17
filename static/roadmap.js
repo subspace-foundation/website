@@ -12,6 +12,8 @@ import { api, PATHS } from "./account.js";
 
 export const ROADMAP_PATH = "/roadmap/";
 export const API = "/api/board";
+/** The sessionStorage key that keeps a card's link (#f12) while the pilot signs in (website#442). */
+const CARD_KEY = "roadmap.card";
 export const COLUMNS = {
   suggested: ["Suggested", "Under review"],
   planned: ["Planned", "We mean to do these"],
@@ -61,6 +63,7 @@ export function mount(doc, env = {}) {
   const fetchImpl = env.fetch ?? globalThis.fetch;
   const loc = env.location ?? globalThis.location;
   const win = env.window ?? globalThis.window ?? {};
+  const store = env.sessionStorage ?? globalThis.sessionStorage;
   const $ = (id) => doc.querySelector("#" + id);
   let data = { cards: [], milestones: [], me: null, staff: false, max: { title: 100, body: 1000, note: 140 } };
   let editing = null; // the card in the edit dialog
@@ -186,6 +189,11 @@ export function mount(doc, env = {}) {
   }
 
   function signIn() {
+    // the card's link (#f12) is kept for the way back from sign-in (website#442)
+    const hash = String(loc.hash || "");
+    if (/^#f[0-9]+$/.test(hash)) {
+      try { store?.setItem(CARD_KEY, hash); } catch { /* private mode */ }
+    }
     loc.href = `${PATHS.signIn}?next=${encodeURIComponent(ROADMAP_PATH)}`;
   }
 
@@ -348,6 +356,12 @@ export function mount(doc, env = {}) {
     sortCards(data.cards);
     say($("status"), "");
     $("suggest").textContent = data.me ? "Suggest an idea" : "Sign in to suggest";
+    // back from sign-in with no fragment: the card the pilot left (#f12), kept in sessionStorage
+    if (store) {
+      let kept = null;
+      try { kept = store.getItem(CARD_KEY); store.removeItem(CARD_KEY); } catch { kept = null; }
+      if (kept && !loc.hash && /^#f[0-9]+$/.test(kept)) loc.hash = kept;
+    }
     drawPath();
     drawBoard();
     const hash = String(loc.hash || "").replace(/[^#\w-]/g, "");
