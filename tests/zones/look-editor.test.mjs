@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { El, tick } from "./dom.mjs";
 import {
   lookOf, readLookValue, lookText, defaultOf, lookWords, ownerLookLimits, lookRows, cardsOf, lookProblem,
-  shown, ownTexts, startValues, lookArgs, resetArgs, outsideNote, reviewLines, lookRefusals, sketchOf, groupsOf, showLookEditor,
+  shown, numberRange, sliderRange, ownTexts, startValues, lookArgs, resetArgs, outsideNote, reviewLines, lookRefusals, sketchOf, groupsOf, showLookEditor,
 } from "../../static/look-editor.js";
 
 const vectors = (name) => JSON.parse(readFileSync(new URL(`../vectors/look/${name}.json`, import.meta.url))).cases;
@@ -524,4 +524,47 @@ test("the editor asks nothing itself, sets no markup, and its copy is plain", ()
   const css = readFileSync(new URL("../../static/owner-settings.css", import.meta.url), "utf8");
   assert.match(css, /@import url\("\/static\/look-editor\.css"\);/, "every page with the owner editors loads it");
   assert.ok(css.indexOf("@import") < css.indexOf("{"), "before any rule, as @import must be");
+});
+
+// website#431: an int's steps count from its own min, wherever [owner] puts the ends
+const STEPPED = { min: 0, max: 20, step: 2 };
+const stepped = (more = {}) => ({ key: "gap", type: "int", name: "Gap", group: "Layout", ...STEPPED, default: 4, ...more });
+
+test("an int slider runs on the setting's own step grid within the owner's range", () => {
+  const s = stepped();
+  assert.deepEqual(sliderRange(s, { min: 3, max: 9 }), { lo: 4, hi: 8, step: 2 }, "not 3, 5, 7: off the grid");
+  assert.deepEqual(sliderRange(s, { min: 4, max: 10 }), { lo: 4, hi: 10, step: 2 });
+  assert.deepEqual(sliderRange(s), { lo: 0, hi: 20, step: 2 });
+  assert.deepEqual(sliderRange(stepped({ min: 1, max: 21 }), { min: 2, max: 8 }), { lo: 3, hi: 7, step: 2 }, "from the setting's own min, 1");
+  assert.equal(sliderRange(s, { min: 3, max: 3 }), null, "no value on the grid: a box");
+  // every value the slider can reach is one the editor (and so the zone) takes
+  const r = sliderRange(s, { min: 3, max: 9 });
+  for (let v = r.lo; v <= r.hi; v += r.step) assert.equal(lookProblem(s, {}, v, { min: 3, max: 9 }), "", `value ${v}`);
+  // with no min of its own an int counts from the smallest it can be
+  // (−2147483648 + 3n: …, −2, 1, 4, …)
+  assert.deepEqual(sliderRange({ key: "k", type: "int", step: 3, max: 10 }, { min: 0 }), { lo: 1, hi: 10, step: 3 });
+  assert.equal(readLookValue({ key: "k", type: "int", step: 3, max: 10 }, {}, "1"), 1, "the reader agrees");
+  // number and scale steps are only a hint for the control: their ends stay where [owner] puts them
+  assert.deepEqual(sliderRange({ key: "n", type: "number", min: 0, max: 10, step: 2 }, { min: 3 }), { lo: 3, hi: 10, step: 2 });
+});
+
+test("[owner] doesn't narrow a volume: it is always 0 to 100", () => {
+  const v = { key: "music", type: "volume", name: "Music", default: 100 };
+  assert.deepEqual(numberRange(v, { min: 10, max: 50 }), { lo: 0, hi: 100 });
+  assert.deepEqual(sliderRange(v, { min: 10, max: 50 }), { lo: 0, hi: 100, step: 1 });
+  assert.equal(lookProblem(v, {}, 90, { min: 10, max: 50 }), "");
+  assert.match(lookProblem(v, {}, 101, { min: 10, max: 50 }), /from 0 to 100/);
+});
+
+test("the editor draws an off-grid owner range as a slider on the grid, or a box when it holds none", async () => {
+  const look = { settings: [stepped(), stepped({ key: "tight", name: "Tight" })], variants: {} };
+  const owner = { settings: { "look.gap": { min: 3, max: 9 }, "look.tight": { min: 3, max: 3 } } };
+  const { sec } = kitFor({ look, rows: lookRows(look, { owner }), own: { "look.gap": "6" } });
+  const rg = rowOf(sec, "gap").querySelector("input");
+  assert.equal(rg.type, "range");
+  assert.deepEqual([rg.min, rg.max, rg.step, rg.value], ["4", "8", "2", "6"]);
+  const box = rowOf(sec, "tight").querySelector("input");
+  assert.equal(box.type, "text", "3 is off the grid and the only value the owner may set: nothing to slide");
+  await box.type_("3");
+  assert.match(rowOf(sec, "tight").textContent, /In steps of 2 from 0\./, "the box says why");
 });

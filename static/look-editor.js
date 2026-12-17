@@ -202,6 +202,33 @@ export function cardsOf(s, variants, narrow = {}) {
   return narrow.choices ? all.filter((c) => narrow.choices.includes(lower(c.id))) : all;
 }
 
+const INT_MIN = -2147483648;
+
+/** The values an owner (or staff, with no `narrow`) may give a number setting: { lo, hi }. A
+    `volume` is always 0–100: `[owner]` takes `min` and `max` only for `int`, `number` and `scale`
+    (feature-bundle, Owner), so it never narrows one. */
+export function numberRange(s, narrow = {}) {
+  if (s.type === "volume") return { lo: 0, hi: 100 };
+  const own = s.type === "scale" ? [0.5, 2] : [-Infinity, Infinity];
+  return { lo: Math.max(s.min ?? own[0], narrow.min ?? -Infinity), hi: Math.min(s.max ?? own[1], narrow.max ?? Infinity) };
+}
+
+/** A slider's { lo, hi, step } for a number setting, or null for a box. An `int` takes whole
+    `step`s counted from its own `min` (pack-format), so its slider runs from the first to the last
+    such value within the range, wherever `[owner]` puts the ends; with none there, a box. */
+export function sliderRange(s, narrow = {}) {
+  let { lo, hi } = numberRange(s, narrow);
+  const step = s.type === "scale" ? 0.05 : s.type === "volume" ? 1 : s.step ?? (s.type === "int" ? 1 : 0);
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || !(step > 0)) return null;
+  if (s.type === "int") {
+    const base = s.min ?? INT_MIN;
+    lo = base + Math.ceil((lo - base) / step) * step;
+    hi = base + Math.floor((hi - base) / step) * step;
+  }
+  if (lo > hi || (hi - lo) / step > 2000) return null;
+  return { lo, hi, step };
+}
+
 /** What is wrong with `value` for setting `s` (within `narrow`), or "": in words for the owner. */
 export function lookProblem(s, variants, value, narrow = {}) {
   if (s.per_team) {
@@ -229,14 +256,13 @@ export function lookProblem(s, variants, value, narrow = {}) {
       return "";
     }
     case "int": case "number": case "scale": case "volume": {
-      const lo = s.type === "volume" ? 0 : Math.max(s.min ?? (s.type === "scale" ? 0.5 : -Infinity), narrow.min ?? -Infinity);
-      const hi = s.type === "volume" ? 100 : Math.min(s.max ?? (s.type === "scale" ? 2 : Infinity), narrow.max ?? Infinity);
+      const { lo, hi } = numberRange(s, narrow);
       const kind = s.type === "number" || s.type === "scale" ? "A number" : "A whole number";
       const range = Number.isFinite(lo) && Number.isFinite(hi) ? ` from ${lo} to ${hi}${unit}` : "";
       if (typeof value !== "number" || !Number.isFinite(value)) return `${kind}${range}.`;
       if (!ok || value < lo || value > hi) {
         if (ok && (value < lo || value > hi) && (narrow.min !== undefined || narrow.max !== undefined)) return `The zone lets owners set${range}.`;
-        if (s.type === "int" && (s.step ?? 1) > 1 && value >= lo && value <= hi) return `In steps of ${s.step}${unit} from ${s.min}.`;
+        if (s.type === "int" && (s.step ?? 1) > 1 && value >= lo && value <= hi) return `In steps of ${s.step}${unit} from ${s.min ?? INT_MIN}.`;
         return `${kind}${range}.`;
       }
       return "";
@@ -705,12 +731,11 @@ export function showLookEditor(box, kit) {
         inputs.push(t);
       } else {
         // int, number, scale, volume: a slider when the range is small, else a box
-        const lo = s.type === "volume" ? 0 : Math.max(s.min ?? (s.type === "scale" ? 0.5 : -Infinity), narrow.min ?? -Infinity);
-        const hi = s.type === "volume" ? 100 : Math.min(s.max ?? (s.type === "scale" ? 2 : Infinity), narrow.max ?? Infinity);
-        const step = s.type === "scale" ? 0.05 : s.type === "volume" ? 1 : s.step ?? (s.type === "int" ? 1 : 0);
-        // a box when the value now is outside the range: a slider could not show it, nor pick its own end
-        const within = typeof get(i) === "number" && get(i) >= lo && get(i) <= hi;
-        const slider = within && Number.isFinite(lo) && Number.isFinite(hi) && step > 0 && (hi - lo) / step <= 2000;
+        const range = sliderRange(s, narrow);
+        const { lo, hi, step } = range || {};
+        // a box when the value now is off the slider: it could not show it, nor pick its own end
+        const v0 = get(i);
+        const slider = range !== null && typeof v0 === "number" && v0 >= lo && v0 <= hi && (s.type !== "int" || (v0 - lo) % step === 0);
         const shownV = (x) => (s.type === "scale" ? `${Math.round(x * 100)}%` : s.type === "volume" ? `${x}%` : `${x}${s.unit ? ` ${s.unit}` : ""}`);
         const read = (t) => (s.type === "int" || s.type === "volume" ? (INTEGER.test(t) ? Number(t) : NaN) : /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN);
         if (slider) {
