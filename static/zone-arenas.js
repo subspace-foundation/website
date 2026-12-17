@@ -756,11 +756,17 @@ export async function showArenas(z, body, ctx) {
   const start = section("Start an arena");
   const startSlot = el("div");
   // The form starts with the policy's limit; once list_my_arenas gives the player's own (zone-link
-  // 0.21.0: a number, or null for staff, whom no limit applies to), it is drawn again with that.
+  // 0.21.0: a number, or null for staff, whom no limit applies to), it is drawn again with that,
+  // only when that changes what it shows, and with what was typed in it kept.
+  const policyPer = policy && Number.isInteger(policy.per_player) ? policy.per_player : undefined;
+  const sameAsPolicy = (limit) => limit === undefined || limit === policyPer;
   let startLimit;
   const drawStart = (limit) => {
+    const typed = [...startSlot.querySelectorAll("input"), ...startSlot.querySelectorAll("select")].map((e) => e.value);
     startLimit = limit;
     startSlot.replaceChildren(startArenaForm({ el, say, ask, zoneMessage, left, zid, policy, limit, onDone: async (rec) => { notePitch(rec); await refresh(); } }));
+    const fields = [...startSlot.querySelectorAll("input"), ...startSlot.querySelectorAll("select")];
+    if (typed.length === fields.length) fields.forEach((e, i) => { if (typed[i]) e.value = typed[i]; });
   };
   drawStart(undefined);
   start.append(startSlot);
@@ -1007,7 +1013,7 @@ export async function showArenas(z, body, ctx) {
       list.forEach(notePitch);
       if (Object.prototype.hasOwnProperty.call(mineOk, "per_player")) {
         const limit = arenaLimit(policy, mineOk);
-        if (limit !== startLimit) drawStart(limit);
+        if (limit !== startLimit && !(sameAsPolicy(limit) && sameAsPolicy(startLimit))) drawStart(limit);
       }
       mineBody.replaceChildren(list.length
         ? recordRows(list, (rec) => (rec.state === "archived" ? ["revive"] : rec.state === "active" && typeof rec.name === "string" ? [openLink(rec.name)] : []), mineMsg)

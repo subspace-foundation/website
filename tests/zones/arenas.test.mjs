@@ -111,7 +111,7 @@ const POLICY = { mode: "approve", per_player: 1, per_day: 5, archive_after_days:
 
 /** A zone that answers the arena ops from its own records and log; `staff` says whether the bound
     player has the zone's staff rights. Every call is kept in `calls`. */
-function fakeZone({ staff = false, records = [], refuse = {}, filler = 0, policy = POLICY, myLimit } = {}) {
+function fakeZone({ staff = false, records = [], refuse = {}, filler = 0, policy = POLICY, myLimit, holdMine = null } = {}) {
   const recs = new Map(records.map((r) => [r.name, { template: "default", reason: null, ...r }]));
   const log = [];
   let at = 1800000000;
@@ -161,6 +161,7 @@ function fakeZone({ staff = false, records = [], refuse = {}, filler = 0, policy
   const fetch = async (path, init) => {
     const body = init.body ? JSON.parse(init.body) : undefined;
     calls.push({ key: `${init.method} ${path}`, body });
+    if (holdMine && body && body.op === "list_my_arenas") await holdMine; // the zone answers when the test lets it
     let res;
     if (path === "/api/me/zones") res = [200, { zones: [ZONE] }];
     else if (path === `/api/me/zones/${ZID}/ops`) res = answer(body.op, body.args || {});
@@ -402,6 +403,32 @@ test("zone-link 0.21.0: the form follows the limit that applies to you (staff: n
   assert.doesNotMatch(s2.textContent, /Each player may own/);
   const noDay = await openTab(fakeZone({ myLimit: 3, policy: { ...POLICY, per_day: 0 } }));
   assert.equal(section(noDay.body, "Start an arena").button("Ask for this arena").disabled, true);
+  // a 0.21.0 zone whose limit for you is the policy's: the form is not drawn again
+  const same = await openTab(fakeZone({ myLimit: 1 }));
+  const s3 = section(same.body, "Start an arena");
+  assert.doesNotMatch(s3.textContent, /set your limit/);
+  // a limit that does change the form keeps what was typed: type, then the zone's answer redraws it
+  let answer;
+  const late = fakeZone({ myLimit: null, holdMine: new Promise((r) => { answer = r; }) });
+  const { doc, root } = page();
+  mount(doc, { fetch: late, location: { hash: `#zone=${ZID}&tab=requests` }, window: {} });
+  let typedBefore = false;
+  for (let i = 0; i < 400; i++) {
+    await tick();
+    const st = root.querySelector("#zone-body") && section(root.querySelector("#zone-body"), "Start an arena");
+    if (st && inputs(st).length) {
+      typedBefore = !/You are the zone's staff/.test(st.textContent);
+      inputs(st)[0].value = "sky-hall";
+      inputs(st)[1].value = "High up.";
+      break;
+    }
+  }
+  assert.ok(typedBefore, "typed into the first form, before the zone's answer");
+  answer();
+  await settle();
+  const s4 = section(root.querySelector("#zone-body"), "Start an arena");
+  assert.match(s4.textContent, /You are the zone's staff/, "drawn again for staff");
+  assert.deepEqual(inputs(s4).map((e) => e.value), ["sky-hall", "High up."], "what was typed stays");
   // a zone before 0.21.0: the policy's, as before, with no extra request
   const old = fakeZone();
   const o = await openTab(old);
