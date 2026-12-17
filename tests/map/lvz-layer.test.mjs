@@ -142,10 +142,11 @@ test("after Put on, only what was sent and went on stops waiting; a save made me
   assert.deepEqual(L.afterPublish(sent, sent, []), sent);
 });
 
-test("files saved before an arena was picked join the first one picked, one entry a name", () => {
-  const loose = [{ libId: "n1", name: "map-objects.lvz" }];
-  assert.deepEqual(L.carryOver(loose, []), loose);
-  assert.deepEqual(L.carryOver(loose, [{ libId: "o1", name: "Map-Objects.lvz" }, { libId: "o2", name: "b.lvz" }]),
-    [{ libId: "o2", name: "b.lvz" }, { libId: "n1", name: "map-objects.lvz" }], "the newer save of a name wins");
-  assert.equal(L.pendingKey(null), "lvzPending:", "no arena: its own key");
+test("a draft this page saved with no arena picked is removed when saved again; nothing else of Your LVZ is", () => {
+  const items = [{ id: "arenaCopy", name: "x.lvz", sha256: SHA("a") }];
+  const files = [{ name: "x.lvz", size: 1, sha256: SHA("a") }];
+  assert.equal(L.removableCopy("n1", [], files, items, ["n1"]), true);
+  assert.equal(L.removableCopy("n2", [], files, items, ["n1"]), false);
+  assert.equal(L.removableCopy("arenaCopy", [], files, items, ["arenaCopy"]), false, "never an arena's own file's copy");
+  assert.equal(L.pendingKey(null), "lvzPending:");
 });

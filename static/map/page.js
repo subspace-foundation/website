@@ -824,9 +824,10 @@ setTool("pencil");
 // ---- LVZ images on the map (lvz-layer.js) -----------------------------------------------------------
 // An add-on to the map, loaded on its own: if it can't load or its panel can't be built, the panel says
 // so and the map editor carries on.
+const lvzFailed = () => { lvzLayer = null; $("lvzpanel").textContent = "The LVZ images panel didn't load. The map itself works as before."; };
 import("./lvz-layer.js").then((LvzLayer) => {
   const fetchImpl = window.fetch.bind(window);
-  lvzLayer = LvzLayer.mount($("lvzpanel"), {
+  try { lvzLayer = LvzLayer.mount($("lvzpanel"), {
     view, cam, place: () => picked, redraw: () => draw(),
     waitingChanged: () => notePick(), // .lvz waiting for the arena keep Put on on
     // placing LVZ takes the map's clicks from Game labels
@@ -837,12 +838,9 @@ import("./lvz-layer.js").then((LvzLayer) => {
     upload: (b) => upload(fetchImpl, "file", b),
     sha256Hex: async (b) => (await import("../zone-owner.js")).sha256Hex(b),
     sameUpload: async (data, sha, size) => (await import("../zone-owner.js")).sameUpload(data, sha, size),
-  });
-  draw();
-}).catch(() => {
-  lvzLayer = null;
-  $("lvzpanel").textContent = "The LVZ images panel didn't load. The map itself works as before.";
-});
+  }); } catch { lvzFailed(); return; }
+  draw(); notePick();
+}, lvzFailed);
 window.addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || document.querySelector("dialog[open]")) return;
   if (e.key === " ") { space = true; e.preventDefault(); }

@@ -306,7 +306,7 @@ export function mountPanel(host, hooks) {
       TEAMS.forEach((t, k) => team.append(new Option(`${t} (team ${k})`, String(k))));
       team.value = l.team == null && l.kind === "flagspot" ? "" : String(l.team ?? 0);
       team.addEventListener("change", () => {
-        if (team.value === "") { const { team: _, ...rest } = l; hooks.set(hooks.labels().map((v, k) => (k === i ? rest : v)), "Team changed."); }
+        if (team.value === "") hooks.set(hooks.labels().map((v, k) => { if (k !== i) return v; const { team: _, ...rest } = v; return rest; }), "Team changed.");
         else change(i, { team: +team.value }, "Team changed.");
       });
       rows.push(row("Team", team));

@@ -63,9 +63,10 @@ in other files: publishing replaces an `.lvz` whole.
 ## Drafts and publishing
 
 Save keeps the `.lvz` in the account's **Your LVZ** list: the Armory, kind `lvz`, 5 MB each. The Armory
-doesn't change a file's bytes, so saving again keeps a new copy and removes the one before. In the map
-editor, Save LVZ also notes it (per arena, in the browser) as part of the map's next **Put on**, which
-sends it along with the map. Nothing in the arena changes until then (or the studio's **Publish**): the
+doesn't change a file's bytes, so saving again keeps a new copy and removes the earlier draft (never
+the copy of an arena's own file, nor one opened from Your LVZ). In the map editor, Save LVZ also notes it
+(per arena, in the browser) as part of the picked arena's next **Put on**, which sends it along with the
+map; with no arena picked it is only kept, and saving again once one is picked notes it for that arena. Nothing in the arena changes until then (or the studio's **Publish**): the
 file is uploaded to the site, and the zone is asked through the zone link to fetch it (`add_arena_file`,
 `POST /api/me/zones/{id}/ops`; site-service docs/api.md) with the hash and size of the bytes sent, under
 the zone's usual rules for arena files (owner only; how many, safe names). Players get it when the arena
