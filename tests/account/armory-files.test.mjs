@@ -494,7 +494,7 @@ test("the Foundry: a kind filter lists shared files with previews; keep a copy a
   await card.button("Download").click();
   await settle();
   assert.equal(downloads[0].name, "Lyra's maze.lvl");
-  await card.button("Keep a copy").click();
+  await card.button("Add to my maps").click();
   await settle();
   assert.equal(root.querySelector("#fd-msg")._text, "Kept a copy of Lyra's maze: it's in your Armory's maps now.");
   assert.equal(card.link("Open in the map editor").href, "/create/map/?armory=K1");

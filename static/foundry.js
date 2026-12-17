@@ -81,6 +81,11 @@ export function packWords(pack) {
     .filter(Boolean).join(" · ");
 }
 
+/** What a card's keep button says, by kind, as the Dare zone's Foundry says it: where the copy goes.
+    Every copy goes to the Armory; game modes, maps and tilesets have their own part of it. */
+export const KEEP_WORDS = Object.freeze({ mode: "Add to my game modes", map: "Add to my maps", tileset: "Add to my tilesets" });
+export const keepWords = (kind) => KEEP_WORDS[kind] || "Add to my Armory";
+
 /** The pack's page on this site. */
 export const packHref = (id) => `/packs/${encodeURIComponent(id)}/`;
 
@@ -235,7 +240,6 @@ export function mount(doc = document, env = {}) {
 
   const host = env.window || globalThis;
   const reduce = env.reduce ?? (host.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
-  /** Calls fn(true or false) as `node` comes on or goes off screen. */
   /** Calls fn(true or false) as `node` comes on or goes off screen; returns a stop function. */
   const watch = env.watch || ((node, fn) => {
     if (!host.IntersectionObserver) { fn(true); return () => {}; }
@@ -246,8 +250,8 @@ export function mount(doc = document, env = {}) {
   /** The cards' watches, stopped (and their clips paused) when the list is replaced. */
   let watching = [];
   const stopWatching = () => { for (const stop of watching) stop(); watching = []; };
-  /** packs.json's entry for the Name Effects pack, read once; null if it can't be read. */
-  /** A read that failed isn't kept: the next showing of the kind reads again. */
+  /** packs.json's entry for the Name Effects pack, read once (null if the list has none); a read
+      that failed isn't kept, so the next showing of the kind reads again. */
   let namePack;
   const readNamePack = () => (namePack ??= fetchImpl(PACKS_JSON, { credentials: "same-origin" })
     .then((x) => (x.ok ? x.json() : Promise.reject(new Error("packs.json"))))
@@ -399,7 +403,7 @@ export function mount(doc = document, env = {}) {
       }
       acts.append(see);
     } else if (!item.mine) {
-      const keep = button("Keep a copy", "btn btn-primary btn-sm");
+      const keep = button(keepWords("mode"), "btn btn-primary btn-sm");
       keep.addEventListener("click", async () => {
         if (!signedIn) { askSignIn(note, "Keeping a copy"); return; }
         keep.disabled = true;
@@ -428,7 +432,7 @@ export function mount(doc = document, env = {}) {
     return li;
   }
 
-  /** A shared file's card: its preview, Keep a copy (or a way to it once kept), Download, Report. */
+  /** A shared file's card: its preview, its keep button (or a way to it once kept), Download, Report. */
   function fileCard(item) {
     const li = el("li", "fd-card fd-filecard");
     li.dataset.fid = item.fid;
@@ -458,7 +462,7 @@ export function mount(doc = document, env = {}) {
       a.href = "/armory/";
       acts.append(a);
     } else if (!item.mine) {
-      const keep = button("Keep a copy", "btn btn-primary btn-sm");
+      const keep = button(keepWords(item.kind), "btn btn-primary btn-sm");
       keep.addEventListener("click", async () => {
         if (!signedIn) { askSignIn(note, "Keeping a copy"); return; }
         keep.disabled = true;

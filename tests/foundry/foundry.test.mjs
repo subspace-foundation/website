@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
-import { mount, itemOf, sharedWords, settingsWords, GRAPHIC_GROUPS, OTHER_GROUP, groupOfSheet, NAME_EFFECTS, NAME_FX_CLIP, NAME_FX_POSTER, NAME_FX_SECONDS, NAME_FX_MARGIN, clipFits, packWords, packHref, viewOf, groupPage, SCAN_PAGES, PER_PAGE } from "../../static/foundry.js";
+import { mount, itemOf, sharedWords, settingsWords, GRAPHIC_GROUPS, OTHER_GROUP, groupOfSheet, NAME_EFFECTS, NAME_FX_CLIP, NAME_FX_POSTER, NAME_FX_SECONDS, NAME_FX_MARGIN, clipFits, packWords, packHref, keepWords, viewOf, groupPage, SCAN_PAGES, PER_PAGE } from "../../static/foundry.js";
 import { SHEETS } from "../../static/sheet-preview.js";
 import { readFileSync } from "node:fs";
 
@@ -151,7 +151,7 @@ test("browse: a card per shared mode with its picture, maker and feature; the fi
   assert.match(c.textContent, /Made by Lyra · for Capture the flag 0\.2\.0/);
   assert.deepEqual(root.querySelector("#fd-feature").children.map((o) => o.value), ["", "foundation.ctf", "foundation.duel"], "features owners can add, by name; not the HUD");
   assert.match(card("My own duel").textContent, /Yours/);
-  assert.equal(card("My own duel").button("Keep a copy"), null);
+  assert.equal(card("My own duel").button("Add to my game modes"), null);
   assert.equal(card("My own duel").button("Report"), null);
 });
 
@@ -184,7 +184,7 @@ test("see the settings of a shared mode", async () => {
 
 test("keep a copy: it's in your Armory, and Add to an arena goes to the wizard with it", async () => {
   const { fetch, card, root } = await open();
-  await card("Lava vs Ice").button("Keep a copy").click();
+  await card("Lava vs Ice").button("Add to my game modes").click();
   await settle();
   assert.ok(fetch.calls.some((c) => c.method === "POST" && c.path === "/api/foundry/F1/keep"));
   assert.match(card("Lava vs Ice").textContent, /In your Armory/);
@@ -196,7 +196,7 @@ test("keep a copy: it's in your Armory, and Add to an arena goes to the wizard w
 
 test("keep refused: a full Armory says so", async () => {
   const { card } = await open({ full: true });
-  await card("Lava vs Ice").button("Keep a copy").click();
+  await card("Lava vs Ice").button("Add to my game modes").click();
   await settle();
   assert.match(card("Lava vs Ice").querySelector(".fd-note")._text, /Your Armory is full/);
 });
@@ -228,7 +228,7 @@ test("signed out: browsing works, and keep and report ask you to sign in", async
   const { fetch, card } = await open({ account: null });
   assert.ok(card("Lava vs Ice"));
   assert.ok(!fetch.calls.some((c) => c.path === "/api/me/zones"));
-  await card("Lava vs Ice").button("Keep a copy").click();
+  await card("Lava vs Ice").button("Add to my game modes").click();
   const note = card("Lava vs Ice").querySelector(".fd-note");
   assert.match(note.textContent, /^Keeping a copy needs an account\. Sign in or create one\.$/);
   assert.equal(note.link("Sign in").href, "/sign-in/?next=%2Ffoundry%2F");
@@ -713,4 +713,31 @@ test("a failed packs.json read is tried again next time", async () => {
   kind.value = "map"; await kind.fire("change"); await settle(40);
   kind.value = "namefx"; await kind.fire("change"); await settle(80);
   assert.equal(calls.filter((c) => c === "/packs/packs.json").length, 2);
+});
+
+test("the keep button says where the copy goes, by kind, as the Dare zone's Foundry does", async () => {
+  assert.equal(keepWords("mode"), "Add to my game modes");
+  assert.equal(keepWords("map"), "Add to my maps");
+  assert.equal(keepWords("tileset"), "Add to my tilesets");
+  assert.equal(keepWords("graphic"), "Add to my Armory");
+  assert.equal(keepWords("banner"), "Add to my Armory");
+  const { doc, root } = page();
+  const svc = { 1: [GFX("g", "ship1")] };
+  const fetch = async (path) => {
+    const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data, arrayBuffer: async () => new ArrayBuffer(0) });
+    if (path === "/features/features.json") return answer(200, { features: [] });
+    if (path === "/api/me") return answer(200, { id: 1, names: [{ name: "Nova" }] });
+    if (path === "/api/me/zones") return answer(200, { zones: [] });
+    if (path.startsWith("/api/foundry?")) return answer(200, { items: path.includes("kind=graphic") ? svc[1] : [], page: 1, next: null });
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "graphic:ships";
+  await kind.fire("change");
+  await settle(80);
+  const c = root.querySelector("#fd-list").children[0];
+  assert.ok(c.button("Add to my Armory"));
+  assert.equal(c.button("Keep a copy"), null);
 });
