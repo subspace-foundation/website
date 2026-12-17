@@ -18,8 +18,11 @@
    Save… shows what would change. For staff it asks the zone first (configure_feature `preview`);
    an owner's op has no dry run (subspace-extensions#242), so the review is the editor's own checks,
    the same rules as pack-format's `read_look_value` and `[owner]`'s narrowing. Apply writes;
-   "Reset to the zone's look" sends `null` for each value the arena has of its own. A refusal shows
-   on its control. Text from a zone, a pack or the catalogue is only ever set as textContent. */
+   "Reset to the zone's look" sends `null` for each value the arena has of its own, and each row
+   whose arena has a value of its own has "Use the zone's look", sending `null` for that one key
+   alone (website#446); a row with none shows where its value comes from — the zone's or the
+   pack's default. A refusal shows on its control. Text from a zone, a pack or the catalogue is
+   only ever set as textContent. */
 
 import { layoutCards } from "./layout-picker.js";
 
@@ -548,6 +551,14 @@ export function showLookEditor(box, kit) {
     if (!multi && !locked && s.type !== "bool") name.setAttribute("for", id);
     head.append(name);
     if (locked) head.append(el("span", "lk-tag", "Set by the zone"));
+    else if (s.key in own) {
+      // website#446: take this one value away, as the whole-look Reset does for every one
+      const rb = button("Use the zone's look", "btn btn-text");
+      rb.type = "button";
+      rb.setAttribute("aria-label", `Use the zone's look for ${s.name || s.key}`);
+      rb.addEventListener("click", () => removeOwn(s, rb));
+      head.append(rb);
+    } else head.append(el("span", "lk-tag", `From ${inheritedOf(s)}`));
     node.append(head);
     const hint = el("p", "hint lk-hint");
     hint.id = `${id}-hint`;
@@ -581,6 +592,14 @@ export function showLookEditor(box, kit) {
   function lockedReason(r) {
     if (r.locked) return r.reason;
     return r.s.type === "text" ? "The zone doesn't let owners change text." : "The zone doesn't let owners change this.";
+  }
+
+  /** Where a row's value comes from when the arena has no value of its own: the fallback's — the
+      zone's, for staff — when it has the key, else the pack's default. An owner isn't told the
+      zone's (baseKnown false), so there it is `unset`: the zone's look, whichever of the two. */
+  function inheritedOf(s) {
+    if (!baseKnown) return unset;
+    return s.key in fallback ? "the zone's value" : "the pack's default";
   }
 
   /** The control of an unlocked row: { node, inputs, base? }. `set(value)` takes a new value. */
@@ -892,6 +911,56 @@ export function showLookEditor(box, kit) {
 
   closeB.addEventListener("click", () => { if (kit.onClose) kit.onClose(); });
 
+  /** website#446, a row's "Use the zone's look": the reset's one key — `null` for it alone through
+      the same save the review applies — then the look is re-read and only that row returns to what
+      it inherits; the other rows keep their values and any edits not applied. */
+  async function removeOwn(s, b) {
+    say(msg, "Applying…", "info");
+    b.disabled = true;
+    const args = { [LOOK + s.key]: null };
+    const r = await kit.save(args);
+    b.disabled = false;
+    if (!r) return;
+    if (!r.ok) { showRefusal(r); return; }
+    const { settings, ok } = afterWrite(args, r, [s.key]);
+    say(msg, `Applied: ${s.name || s.key} uses ${inheritedOf(s)} again.`, "ok");
+    h.focus?.(); // the button is gone with the value it took away: keep the keyboard's place
+    if (kit.onSaved) kit.onSaved(settings, ok);
+  }
+
+  /** Re-reads the target's settings after a write of `args`, and the editor with them: what the
+      target has now, and every value back at what it starts at, nothing pending — except given
+      `keys` (a row's removal, website#446): only those rows come back to their start and lose
+      their edits, and the other rows keep their values and pending edits as they were. The write's
+      answer. */
+  function afterWrite(args, r, keys = null) {
+    const after = { ...(kit.own || {}) };
+    for (const [k, v] of Object.entries(args)) {
+      for (const x of Object.keys(after)) if (lower(x) === lower(k)) delete after[x];
+      if (v !== null) after[k] = v;
+    }
+    const ok = r.data && r.data.ok ? r.data.ok : {};
+    const settings = kit.settingsAfter ? kit.settingsAfter(ok, after) : after;
+    kit.own = settings;
+    own = ownTexts(look, settings);
+    start = startValues(look, own, fallback);
+    if (keys) {
+      for (const k of keys) {
+        values[k] = start[k];
+        delete edits[k];
+        problems.delete(k);
+        refusedBy.delete(k);
+      }
+    } else {
+      values = { ...start };
+      edits = {};
+      problems.clear();
+      refusedBy.clear();
+    }
+    render();
+    return { settings, ok };
+  }
+
   async function showReview(args, reset = false) {
     review.replaceChildren();
     review.hidden = false;
@@ -940,21 +1009,7 @@ export function showLookEditor(box, kit) {
         showRefusal(r);
         return;
       }
-      const after = { ...(kit.own || {}) };
-      for (const [k, v] of Object.entries(args)) {
-        for (const x of Object.keys(after)) if (lower(x) === lower(k)) delete after[x];
-        if (v !== null) after[k] = v;
-      }
-      const ok = r.data && r.data.ok ? r.data.ok : {};
-      const settings = kit.settingsAfter ? kit.settingsAfter(ok, after) : after;
-      kit.own = settings;
-      own = ownTexts(look, settings);
-      start = startValues(look, own, fallback);
-      values = { ...start };
-      edits = {};
-      problems.clear();
-      refusedBy.clear();
-      render();
+      const { settings, ok } = afterWrite(args, r);
       say(msg, reset ? "Applied: the arena uses the zone's look again." : "Applied. Players in the arena see the new look now.", "ok");
       h.focus?.(); // the review and its Apply are gone: keep the keyboard's place in the editor
       if (kit.onSaved) kit.onSaved(settings, ok);
