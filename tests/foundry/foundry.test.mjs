@@ -4,8 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
-import { mount, itemOf, sharedWords, settingsWords, GRAPHIC_GROUPS, OTHER_GROUP, groupOfSheet, NAME_EFFECTS, NAME_FX_CLIP, NAME_FX_SECONDS, packWords, packHref, viewOf, groupPage, SCAN_PAGES, PER_PAGE } from "../../static/foundry.js";
+import { mount, itemOf, sharedWords, settingsWords, GRAPHIC_GROUPS, OTHER_GROUP, groupOfSheet, NAME_EFFECTS, NAME_FX_CLIP, NAME_FX_POSTER, NAME_FX_SECONDS, NAME_FX_MARGIN, clipFits, packWords, packHref, viewOf, groupPage, SCAN_PAGES, PER_PAGE } from "../../static/foundry.js";
 import { SHEETS } from "../../static/sheet-preview.js";
+import { readFileSync } from "node:fs";
 
 const settle = async (n = 40) => { for (let i = 0; i < n; i++) await tick(); };
 
@@ -531,19 +532,22 @@ test("name effects: six, in the clip's order, each its own 3 seconds of it", () 
 });
 
 /** The Foundry with the Name effects kind picked. `packs`: packs.json's answer (null: it fails). */
-async function nameEffects({ packs = { packs: [NAME_PACK] }, reduce = false } = {}) {
+async function nameEffects({ packs = { packs: [NAME_PACK] }, reduce = false, watchStop = () => {} } = {}) {
   const calls = [];
   const answer = (status, data) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data });
   const fetch = async (path) => {
     calls.push(path);
     if (path === "/features/features.json") return answer(200, { features: [] });
     if (path === "/api/me") return answer(401, { error: { code: "not_signed_in", message: "" } });
-    if (path === "/packs/packs.json") return packs ? answer(200, packs) : answer(500, null);
+    if (path === "/packs/packs.json") {
+      const d = typeof packs === "function" ? packs() : packs;
+      return d ? answer(200, d) : answer(500, null);
+    }
     if (path.startsWith("/api/foundry?")) return answer(200, { items: [], page: 1, next: null });
     return answer(404, { error: { code: "not_found", message: "" } });
   };
   const seen = [];
-  const watch = (node, fn) => seen.push({ node, fn });
+  const watch = (node, fn) => { seen.push({ node, fn }); return watchStop; };
   const { doc, root } = page();
   mount(doc, { fetch, location: { hash: "" }, window: {}, watch, reduce });
   await settle();
@@ -561,7 +565,10 @@ test("browse name effects: a card each, with the pack's version and credits, and
   assert.equal(root.querySelector("#fd-feature-field").hidden, true);
   assert.deepEqual(cards().map((c) => c.querySelector("h3")._text), NAME_EFFECTS.map((e) => e.name));
   const flames = cards()[0];
-  assert.deepEqual(flames.querySelectorAll(".fd-meta").map((m) => m._text), ["Name Effects 1.4.1 · by Open SubSpace contributors · GPL-2.0-or-later", "Flames art made with PixelLab"]);
+  const metas = flames.querySelectorAll(".fd-meta");
+  assert.equal(metas[0]._text, "Name Effects 1.4.1 · by Open SubSpace contributors · GPL-2.0-or-later");
+  assert.equal(metas[1].textContent, 'The flames art: "SubSpace Foundation", made with PixelLab, under CC BY 4.0 (not the pack\'s licence).', "ASSET_POLICY.md's PixelLab credit");
+  assert.equal(metas[1].link("CC BY 4.0").href, "https://creativecommons.org/licenses/by/4.0/");
   assert.equal(cards()[1].querySelectorAll(".fd-meta").length, 1, "only flames has art credited apart");
   for (const c of cards()) assert.equal(c.link("Add to my zone").href, "/packs/foundation.name-fx/");
   assert.ok(!calls.some((c) => c.includes("kind=namefx")), "not the service's kind");
@@ -585,9 +592,16 @@ test("a name effect plays its own 3 seconds while on screen, and loads nothing b
   assert.equal(v.getAttribute("src"), NAME_FX_CLIP);
   assert.equal(v.currentTime, 9);
   assert.equal(plays, 1);
+  assert.equal(v.getAttribute("poster"), NAME_FX_POSTER);
+  v.duration = 18;
+  await v.fire("loadedmetadata");
+  assert.equal(v.currentTime, 9);
+  v.currentTime = 12 - NAME_FX_MARGIN + 0.01;
+  await v.fire("timeupdate");
+  assert.equal(v.currentTime, 9, "back to its start a little before its end, never into the next effect");
   v.currentTime = 12.1;
   await v.fire("timeupdate");
-  assert.equal(v.currentTime, 9, "back to its start at its end");
+  assert.equal(v.currentTime, 9);
   v.currentTime = 10.5;
   await v.fire("timeupdate");
   assert.equal(v.currentTime, 10.5, "inside its span it plays on");
@@ -601,6 +615,7 @@ test("reduced motion: each effect stands still in the middle of its seconds", as
   let plays = 0;
   v.play = () => { plays++; return Promise.resolve(); };
   seen[4].fn(true);
+  v.duration = 18;
   await v.fire("loadedmetadata");
   assert.equal(v.currentTime, 13.5);
   v.currentTime = 15;
@@ -613,4 +628,89 @@ test("without packs.json the effects still show, from the pack by name", async (
   const { cards } = await nameEffects({ packs: null });
   assert.equal(cards().length, 6);
   assert.equal(cards()[2].querySelector(".fd-meta")._text, "From the Name Effects pack");
+});
+
+/** The movie's length from its mvhd box: seconds. */
+function mp4Seconds(b) {
+  const u32 = (o) => b.readUInt32BE(o);
+  const find = (type, from, to) => {
+    for (let o = from; o + 8 <= to;) {
+      let size = u32(o);
+      const t = b.toString("latin1", o + 4, o + 8);
+      if (size === 1) size = Number(b.readBigUInt64BE(o + 8)); else if (size === 0) size = to - o;
+      if (t === type) return { at: o, end: o + size };
+      o += size;
+    }
+    return null;
+  };
+  const moov = find("moov", 0, b.length);
+  assert.ok(moov, "a moov box");
+  const mvhd = find("mvhd", moov.at + 8, moov.end);
+  assert.ok(mvhd, "an mvhd box");
+  const v1 = b[mvhd.at + 8] === 1;
+  const scale = u32(mvhd.at + (v1 ? 28 : 20));
+  const dur = v1 ? Number(b.readBigUInt64BE(mvhd.at + 32)) : u32(mvhd.at + 24);
+  return dur / scale;
+}
+
+test("the clip is as long as the effects' spans: name-fx.mp4 runs to the last one's end", () => {
+  const secs = mp4Seconds(readFileSync(new URL("../../static/shots/name-fx.mp4", import.meta.url)));
+  assert.ok(clipFits(secs), `the clip is ${secs} s; the spans end at ${NAME_EFFECTS.at(-1).end} s`);
+  assert.ok(Math.abs(secs - NAME_EFFECTS.at(-1).end) < 0.05);
+  assert.equal(clipFits(15), false);
+  assert.equal(clipFits(NaN), false);
+});
+
+test("a clip of another length isn't played: the card keeps the still", async () => {
+  const { seen, cards } = await nameEffects();
+  const c = cards()[1];
+  const v = c.querySelector("video");
+  let plays = 0, removed = 0;
+  v.play = () => { plays++; return Promise.resolve(); };
+  v.removeAttribute = (k) => { if (k === "src") { removed++; delete v.attrs.src; } };
+  seen[1].fn(true);
+  plays = 0;
+  v.duration = 24;
+  await v.fire("loadedmetadata");
+  assert.equal(removed, 1, "the clip is let go, so the poster shows");
+  assert.equal(c.dataset.still, "");
+  seen[1].fn(false);
+  seen[1].fn(true);
+  await v.fire("timeupdate");
+  assert.equal(plays, 0);
+  assert.equal(v.getAttribute("src"), null);
+});
+
+test("replacing the list stops the cards' watches and pauses their clips", async () => {
+  const stops = [];
+  const { root, cards } = await nameEffects({ watchStop: () => stops.push(1) });
+  const vids = cards().map((c) => c.querySelector("video"));
+  let pauses = 0;
+  for (const v of vids) v.pause = () => { pauses++; };
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(80);
+  assert.equal(stops.length, 6, "each card's watch stopped");
+  assert.equal(pauses, 6);
+});
+
+test("a failed packs.json read is tried again next time", async () => {
+  let fail = true;
+  const { root, calls, cards } = await nameEffects({ packs: () => (fail ? null : { packs: [NAME_PACK] }) });
+  assert.equal(cards()[0].querySelector(".fd-meta")._text, "From the Name Effects pack");
+  fail = false;
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(40);
+  kind.value = "namefx";
+  await kind.fire("change");
+  await settle(80);
+  assert.equal(calls.filter((c) => c === "/packs/packs.json").length, 2);
+  assert.match(cards()[0].querySelector(".fd-meta")._text, /^Name Effects 1\.4\.1/);
+  // once read, it is kept
+  kind.value = "map"; await kind.fire("change"); await settle(40);
+  kind.value = "namefx"; await kind.fire("change"); await settle(80);
+  assert.equal(calls.filter((c) => c === "/packs/packs.json").length, 2);
 });

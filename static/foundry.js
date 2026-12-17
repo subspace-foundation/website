@@ -45,11 +45,21 @@ const FID = /^[A-Za-z0-9_-]{1,64}$/;
     NAME_EFFECTS' order (docs/recording-shots.md). */
 export const NAME_FX_PACK = "foundation.name-fx";
 export const NAME_FX_CLIP = "/static/shots/name-fx.mp4";
+/** Its poster: a still of it (a flames frame), shown until a card's clip plays, or instead of it. */
+export const NAME_FX_POSTER = "/static/shots/name-fx.jpg";
 export const NAME_FX_SECONDS = 3;
 export const PACKS_JSON = "/packs/packs.json";
-/** The pack's effects, as `?nameeffect` names them, in the clip's order. `credit`: art credited apart. */
+/** How long before its end an effect starts over: timeupdate comes about every 250 ms, so without
+    this margin a card would show a moment of the next effect. */
+export const NAME_FX_MARGIN = 0.3;
+/** The flames art is PixelLab output, which the project offers under CC BY 4.0 with this credit
+    (ASSET_POLICY.md, PixelLab; the pack's examples/name-fx.ART.md). */
+export const CC_BY = Object.freeze({ name: "CC BY 4.0", href: "https://creativecommons.org/licenses/by/4.0/" });
+export const PIXELLAB_CREDIT = '"SubSpace Foundation", made with PixelLab';
+/** The pack's effects, as `?nameeffect` names them, in the clip's order. `art`: art credited and
+    licensed apart from the pack ({ what, credit, licence }). */
 export const NAME_EFFECTS = Object.freeze([
-  { id: "flames", name: "Flames", credit: "Flames art made with PixelLab" },
+  { id: "flames", name: "Flames", art: Object.freeze({ what: "The flames art", credit: PIXELLAB_CREDIT, licence: CC_BY }) },
   { id: "electric", name: "Electric arcs" },
   { id: "frost", name: "Frost" },
   { id: "orbit", name: "Stars and a comet in orbit" },
@@ -58,6 +68,9 @@ export const NAME_EFFECTS = Object.freeze([
 ].map((e, i) => Object.freeze({ ...e, start: i * NAME_FX_SECONDS, end: (i + 1) * NAME_FX_SECONDS })));
 /** The view value of the Name effects kind. */
 export const NAME_FX_VIEW = "namefx";
+
+/** Whether a clip `duration` (seconds) is the one NAME_EFFECTS' spans were cut for. */
+export const clipFits = (duration) => Number.isFinite(duration) && Math.abs(duration - NAME_EFFECTS[NAME_EFFECTS.length - 1].end) < 0.25;
 
 /** A name effect card's line: the pack, its version, who made it and its licence, from packs.json's
     entry (`pack`); just the pack's name without one. */
@@ -223,16 +236,23 @@ export function mount(doc = document, env = {}) {
   const host = env.window || globalThis;
   const reduce = env.reduce ?? (host.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
   /** Calls fn(true or false) as `node` comes on or goes off screen. */
+  /** Calls fn(true or false) as `node` comes on or goes off screen; returns a stop function. */
   const watch = env.watch || ((node, fn) => {
-    if (!host.IntersectionObserver) { fn(true); return; }
-    new host.IntersectionObserver((es) => es.forEach((e) => fn(e.isIntersecting)), { threshold: 0.4 }).observe(node);
+    if (!host.IntersectionObserver) { fn(true); return () => {}; }
+    const o = new host.IntersectionObserver((es) => es.forEach((e) => fn(e.isIntersecting)), { threshold: 0.4 });
+    o.observe(node);
+    return () => o.disconnect();
   });
+  /** The cards' watches, stopped (and their clips paused) when the list is replaced. */
+  let watching = [];
+  const stopWatching = () => { for (const stop of watching) stop(); watching = []; };
   /** packs.json's entry for the Name Effects pack, read once; null if it can't be read. */
+  /** A read that failed isn't kept: the next showing of the kind reads again. */
   let namePack;
   const readNamePack = () => (namePack ??= fetchImpl(PACKS_JSON, { credentials: "same-origin" })
-    .then((x) => (x.ok ? x.json() : null))
+    .then((x) => (x.ok ? x.json() : Promise.reject(new Error("packs.json"))))
     .then((d) => (d && Array.isArray(d.packs) ? d.packs.find((x) => x && x.pack_id === NAME_FX_PACK) || null : null))
-    .catch(() => null));
+    .catch(() => { namePack = undefined; return null; }));
 
   /** features.json's entries, by id. */
   const catalogue = new Map();
@@ -278,25 +298,42 @@ export function mount(doc = document, env = {}) {
     v.setAttribute("muted", "");
     v.setAttribute("playsinline", "");
     v.setAttribute("preload", "none");
+    v.setAttribute("poster", NAME_FX_POSTER);
     v.setAttribute("aria-label", `Name effect: ${fx.name}, on a pilot's name in game`);
     let loaded = false;
+    /** The clip isn't the one the spans were cut for: the card keeps the poster, still. */
+    let still = false;
     const load = () => { if (!loaded) { loaded = true; v.setAttribute("src", NAME_FX_CLIP); v.load?.(); } };
-    const inSpan = () => v.currentTime >= fx.start && v.currentTime < fx.end;
-    v.addEventListener("loadedmetadata", () => { v.currentTime = reduce ? fx.start + NAME_FX_SECONDS / 2 : fx.start; });
-    v.addEventListener("timeupdate", () => { if (!reduce && !inSpan()) v.currentTime = fx.start; });
-    v.addEventListener("ended", () => { if (!reduce) { v.currentTime = fx.start; v.play?.()?.catch?.(() => {}); } });
-    box.append(v);
-    watch(box, (on) => {
-      if (on) {
-        load();
-        if (reduce) return;
-        if (!inSpan()) v.currentTime = fx.start;
-        v.play?.()?.catch?.(() => {});
-      } else v.pause?.();
+    const inSpan = () => v.currentTime >= fx.start && v.currentTime < fx.end - NAME_FX_MARGIN;
+    const play = () => { if (!reduce && !still) { if (!inSpan()) v.currentTime = fx.start; v.play?.()?.catch?.(() => {}); } };
+    v.addEventListener("loadedmetadata", () => {
+      if (!clipFits(v.duration)) {
+        still = true;
+        v.pause?.();
+        v.removeAttribute?.("src");
+        v.load?.();
+        li.dataset.still = "";
+        return;
+      }
+      v.currentTime = reduce ? fx.start + NAME_FX_SECONDS / 2 : fx.start;
     });
+    v.addEventListener("timeupdate", () => { if (!reduce && !still && !inSpan()) v.currentTime = fx.start; });
+    v.addEventListener("ended", play);
+    box.append(v);
+    watching.push(watch(box, (on) => {
+      if (on) { if (!still) load(); play(); } else v.pause?.();
+    }) || (() => {}));
+    watching.push(() => v.pause?.());
     const words = el("div");
     words.append(el("h3", "fd-name", fx.name), el("p", "fd-meta", packWords(item.pack)));
-    if (fx.credit) words.append(el("p", "fd-meta", fx.credit));
+    if (fx.art) {
+      const art = el("p", "fd-meta", `${fx.art.what}: ${fx.art.credit}, under `);
+      const lic = el("a", "link", fx.art.licence.name);
+      lic.href = fx.art.licence.href;
+      lic.setAttribute("rel", "license");
+      art.append(lic, " (not the pack's licence).");
+      words.append(art);
+    }
     top.append(box, words);
     const acts = el("div", "fd-acts");
     const add = el("a", "btn btn-primary btn-sm", "Add to my zone");
@@ -549,6 +586,7 @@ export function mount(doc = document, env = {}) {
     page = to;
     turning = 0;
     say(state, "");
+    stopWatching();
     list.replaceChildren(...items.map(card));
     empty.hidden = items.length > 0;
     const k = kindOf(kind);
