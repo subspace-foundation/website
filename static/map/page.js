@@ -109,6 +109,7 @@ async function creditOk(verb) {
 }
 // Auto tile's rail button (drawtools.js makes it)
 const tidyButton = () => document.querySelector('[data-tool="tidy"]');
+let blank = new Map();
 /** The tileset picker and the wall sets that come with the chosen tileset. */
 function applyChoice() {
   const pick = $("tilesetpick"), own = !!(prefix && mapTileset);
@@ -138,16 +139,16 @@ function applyChoice() {
   const tidy = tidyButton(); if (tidy) tidy.hidden = !wallLayout;
   $("dtTidySel").hidden = !wallLayout;
   if (!wallLayout && tool === "tidy") setTool("pencil");
+  blank = choice === "own" ? Lvl.blankSlots(mapTileset) : new Map();
   noteTileset(); drawPalette(); draw();
 }
 function noteBlankSlots() {
   const note = $("blanknote");
-  const blank = Lvl.blankSlots(mapTileset);
   let tiles = 0;
   const kinds = new Set();
   if (blank.size) for (let i = 0; i < N * N; i++) if (blank.has(grid[i])) { tiles++; kinds.add(grid[i]); }
   note.hidden = tiles === 0; $("fillblank").hidden = tiles === 0;
-  if (tiles) note.textContent = `${tiles.toLocaleString()} wall tiles (${kinds.size} kinds) sit in slots this map's own tileset fills with one flat colour, so they show as solid blocks here and in game. Maps like this usually come with a .lvz file that draws over them.`;
+  if (tiles) note.textContent = `Crosses mark wall tiles in unused slots (${[...kinds].join(", ")}). The map may use a .lvz file to draw over them in game. Choose “Fill them” to add wall art.`;
 }
 /** The Name field: what the map is called in Your maps, and its file name (names.js mapName). */
 function setName(text) { $("mapname").value = `${Lib.itemName(text)}.lvl`; }
@@ -200,7 +201,7 @@ function takeHandoff() {
 }
 
 // ---- replace the whole map (a file, empty, random) as one undoable change -----------------------
-async function replaceMap(next, nextPrefix, nextTileset, note, madeLabels, { onlyUnsaved = false } = {}) {
+async function replaceMap(next, nextPrefix, nextTileset, note, madeLabels, { onlyUnsaved = false, newMap = false } = {}) {
   // onlyUnsaved: the arena's own map, opening on its arena: a draft there isn't lost by it
   if (!await (onlyUnsaved ? (hasChanges() ? Dlg.confirm : async () => true) : ask)("Replace the map you're editing? Undo brings its tiles back.", { title: "Replace the map?", ok: "Replace" })) return false;
   const change = [];
@@ -217,7 +218,7 @@ async function replaceMap(next, nextPrefix, nextTileset, note, madeLabels, { onl
   mapGen++;
   if (nextPrefix !== undefined) {
     prefix = nextPrefix; mapTileset = nextTileset; ownSets = null; tileUndo = null; $("tileundo").disabled = true;
-    choice = choiceFor(mapTileset && prefix ? tilesetBmp(prefix) : null, arts);
+    choice = !newMap && !mapTileset && defaultTileset ? "classic" : choiceFor(mapTileset && tilesetBmp(prefix), arts);
     applyChoice();
   }
   panel.render();
@@ -267,6 +268,7 @@ async function moveLegacy(opened) {
 async function openFile(f) {
   if (!f) return;
   if (!/\.lvl$/i.test(f.name)) { say("Choose a .lvl map file.", false); return; }
+  await tilesReady;
   let m;
   try { m = Lvl.parse(new Uint8Array(await f.arrayBuffer())); } catch (err) { say(`${f.name} could not be read: ${err.message}`, false); return; }
   if (await replaceMap(m.grid, m.prefix, m.tileset, `Opened ${f.name}: ${m.count.toLocaleString()} tiles.`)) {
@@ -275,7 +277,7 @@ async function openFile(f) {
 }
 $("openfile").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; openFile(f); });
 $("newmap").addEventListener("click", async () => {
-  if (await replaceMap(new Uint8Array(N * N), null, null, "Started an empty map.")) { setName("map"); markSaved(); libId = ""; libSeq = -1; noteLib(); loadLib(); }
+  if (await replaceMap(new Uint8Array(N * N), null, null, "Started an empty map.", undefined, { newMap: true })) { setName("map"); markSaved(); libId = ""; libSeq = -1; noteLib(); loadLib(); }
 });
 
 // ---- random maps: by game mode (mapgen/), or shapes (lvlgen.js) -----------------------------------
@@ -396,6 +398,12 @@ function drawTile(ctx, t, dx, dy, s) {
   const ts = tileset();
   if (isObject(t) && objSheets) {
     drawObject(ctx, objSheets, t, dx, dy, s / OBJECTS[t].size, null);
+  } else if (blank.has(t)) {
+    ctx.strokeStyle = "#94a3b8";
+    ctx.beginPath();
+    ctx.moveTo(dx, dy); ctx.lineTo(dx + s, dy + s);
+    ctx.moveTo(dx + s, dy); ctx.lineTo(dx, dy + s);
+    ctx.stroke();
   } else if (t <= 190 && ts) {
     const i = t - 1;
     ctx.drawImage(ts, (i % 19) * TS, Math.floor(i / 19) * TS, TS, TS, dx, dy, s + 0.5, s + 0.5);
@@ -467,8 +475,14 @@ function drawPalette() {
   pctx.imageSmoothingEnabled = false;
   pctx.fillStyle = "#06070B"; pctx.fillRect(0, 0, w, h);
   const ts = tileset();
-  if (ts) pctx.drawImage(ts, 0, 0, 19 * TS, 10 * TS, 0, 0, w, h);
-  else for (let t = 1; t <= 190; t++) {
+  if (ts) {
+    pctx.drawImage(ts, 0, 0, 19 * TS, 10 * TS, 0, 0, w, h);
+    for (const t of blank.keys()) {
+      const [x, y] = at(t);
+      pctx.fillRect(x, y, k, k);
+      drawTile(pctx, t, x, y, k);
+    }
+  } else for (let t = 1; t <= 190; t++) {
     const [x, y] = at(t), g = Math.max(1, Math.round(k / 16));
     pctx.fillStyle = Lvl.color(t); pctx.fillRect(x + g, y + g, k - 2 * g, k - 2 * g);
   }
@@ -642,7 +656,7 @@ $("tilesetpick").addEventListener("change", (e) => {
     : "Tileset changed. Download keeps it in the map.";
   step.undone = `Retile undone: ${tilesWord(step.length)} back as they were. The tileset stays; Redo retiles them again.`;
   step.redone = done;
-  pushTiles(step); changed();
+  pushTiles(step); changed(); noteBlankSlots();
   say(done, true);
 });
 // ---- Restyle in place and Fill them (restyle.js): new art for the map's own walls, no tile changed ----

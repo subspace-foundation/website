@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 const ctxProxy = () => {
-  const store = {};
+  const store = { putImageData(img) { store.getImageData = () => img; } };
   return new Proxy(store, {
     get(t, k) {
       if (k in t) return t[k];
@@ -138,7 +138,12 @@ function templateElements() {
 }
 
 class Img { constructor() { this.complete = false; this.naturalWidth = 0; } set src(v) { this._src = v; } get src() { return this._src; } decode() { return new Promise(() => {}); } }
-class ImgData { constructor(data, w, h) { this.data = data; this.width = w; this.height = h; } }
+class ImgData {
+  constructor(data, w, h) {
+    if (h === undefined) { h = w; w = data; data = new Uint8ClampedArray(w * h * 4); }
+    this.data = data; this.width = w; this.height = h;
+  }
+}
 
 let run = 0;
 
