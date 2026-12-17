@@ -13,10 +13,10 @@ client:
 2. **sign-up**: a new account, through the sign-up page (no email).
 3. **bind**: My zones gives a bind code, and a headless client (`oss-bot`) logs in to the zone
    through the site's biller and types `?link <code>`.
-4. **claim-arena**: the zone's Owned arenas tab, Start an arena.
-5. **spawns**: the arena's Settings, the team spawn map: Team 0 and Team 1 dragged on the map,
+4. **claim-arena**: the zone's Arena requests tab on My zones, Start an arena.
+5. **spawns**: the arena's All settings tab on My arenas, the team spawn map: Team 0 and Team 1 dragged on the map,
    Save, Apply.
-6. **catalogue**: the Features part loads the catalogue and offers the game mode wizard.
+6. **catalogue**: the arena's Game mode tab on My arenas loads the catalogue and offers the game mode wizard.
 7. **wizard**: on one page, Capture the flag, the Big score HUD layout, and both bases dragged
    out as rectangles on the map.
 8. **review** and **install**: the summary says what will be set, then Install.
