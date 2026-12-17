@@ -5,10 +5,10 @@
 // it. Pack text only ever goes into textContent.
 
 import { Editor, GROUPS, KINDS, ANCHORS, groupOf } from "./editor.js";
-import { fieldsFor, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES } from "./help.js";
+import { fieldsFor, fieldByKey, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES } from "./help.js";
 import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf, PACK_LIMIT } from "./assets.js";
 import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
-import { writeDesign, readDesign, DESIGN_PATH } from "./design.js";
+import { writeDesign, readDesign, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
 import { createLiveStage, detect, missingText, meterRows, healthText, OverrunWindow, EVENTS, SCENES } from "./stage.js";
 import { createWhenView } from "./when-page.js";
@@ -16,6 +16,27 @@ import { isSound, readWave, describeWave, checkSounds, toneSound, wavePlayer, TO
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
 
 const enc = new TextEncoder();
+
+let runtimeData = null;
+
+export async function editorFiles(files, design) {
+  const out = [...files, { path: DESIGN_PATH, data: enc.encode(writeDesign(design)) }];
+  const index = out.findIndex((f) => f.path === RUNTIME_PATH);
+  if (design.runtime !== RUNTIME_VERSION || index < 0) return out;
+
+  const header = new TextDecoder().decode(out[index].data.subarray(0, 100));
+  const version = /^-- Foundation pack designer runtime (\d+\.\d+\.\d+)/.exec(header)?.[1];
+  if (!version || version.localeCompare(RUNTIME_VERSION, "en", { numeric: true }) >= 0) return out;
+
+  if (!runtimeData) {
+    const r = await fetch("/static/create/designer/runtime.lua");
+    if (!r.ok) throw new Error("The designer's runtime didn't load (" + r.status + ")");
+    runtimeData = enc.encode(await r.text());
+  }
+  out[index] = { path: RUNTIME_PATH, data: runtimeData };
+  return out;
+}
+
 const playWave = wavePlayer();
 const kib = (n) => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${Math.round(n / 1024)} KiB` : `${(n / 1048576).toFixed(2)} MiB`);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -106,8 +127,6 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   // ---- saving ---------------------------------------------------------------------------------
 
-  const allFiles = () => [...session.files, { path: DESIGN_PATH, data: enc.encode(writeDesign(ed.design)) }];
-
   function scheduleSave(delay = 500) {
     clearTimeout(saveTimer);
     $("e-saved").textContent = "Saving...";
@@ -115,7 +134,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   }
 
   async function bytesNow() {
-    return packBytes(session.report, { files: allFiles(), set: session.set });
+    return packBytes(session.report, { files: await editorFiles(session.files, ed.design), set: session.set });
   }
 
   async function save() {
@@ -201,7 +220,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   }
 
   function appears(e) {
-    if (e.visible === "shown") return e.life ? `shown by a rule, ${e.life} s` : "shown by a rule";
+    if (e.visible === "shown" || ed.element(e.parent)?.one_at_a_time) return e.life ? `shown by a rule, ${e.life} s` : "shown by a rule";
     if (e.follow === "me") return "follows me";
     return "always";
   }
@@ -245,12 +264,14 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   function renderTools() {
     const g = targetGroup();
-    const label = GROUPS.find((x) => x.id === g).label;
+    const sel = ed.element(ed.selected);
+    const parent = sel?.kind === "group" && sel.one_at_a_time ? sel.id : null;
+    const label = parent || GROUPS.find((x) => x.id === g).label;
     $("e-tools").replaceChildren(el("span", { class: "c2-toollabel", textContent: `Add to ${label}:` }),
       ...TOOLS.filter((k) => k !== "panel" || g === "hud").map((k) => el("button", {
         type: "button", class: "btn btn-secondary btn-sm", textContent: KINDS[k].label,
         onclick: () => {
-          const id = ed.add(k, k === "panel" ? "panels" : g);
+          const id = ed.add(k, k === "panel" ? "panels" : g, parent);
           const first = imagesIn(session.files)[0];
           if (k === "image" && first) ed.set(id, "asset", first.path);
         },
@@ -626,7 +647,15 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
     const sections = [];
     let current = null;
-    for (const f of fieldsFor(e, layer)) {
+    const fields = fieldsFor(e, layer);
+    if (e.kind === "group") fields.push({
+      key: "one_at_a_time", section: "Motion", label: "Shows one at a time", input: "switch",
+      does: "Select this group to add children. They start hidden. Showing one fades out the others.",
+    });
+    if (ed.element(e.parent)?.one_at_a_time) {
+      for (const key of ["life", "fade"]) fields.push({ ...fieldByKey(key), needs: null });
+    }
+    for (const f of fields) {
       if (f.needs && ed.get(e.id, f.needs) === undefined) continue;
       if (!current || current.title !== f.section) {
         current = { title: f.section, rows: [] };

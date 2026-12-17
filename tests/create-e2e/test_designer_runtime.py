@@ -135,6 +135,23 @@ class DesignerRuntime(unittest.TestCase):
         self.assertTrue(any('"C 4"' in h for h in hud), text)
         self.assertIn('"C 5"', hud[-1])
 
+    def test_one_at_a_time_fades_only_siblings(self):
+        text = self.run_pack("siblings", "--duration", "2")
+        hud = self.lines(text, "on_draw_hud")
+        self.assertTrue(any('"First"' in h and '"Second"' not in h for h in hud), text)
+        self.assertTrue(any('"First"' in h and '"Second"' in h for h in hud), text)
+        self.assertNotIn('"First"', hud[-1])
+        # The trace shows no alpha or ease, so the pack prints the options each text was given.
+        texts = [line.split("prints: texts: ", 1)[1] for line in text.splitlines()
+                 if "prints: texts: " in line]
+        self.assertIn('"First" {}, "Left" {}', texts, text)  # shown alone: drawn as it is
+        # Showing Second fades First out over its own fade; Second and the ordinary group's
+        # Left and Right are drawn as they are.
+        self.assertIn('"First" {alpha = 0, ease = 0.5}, "Second" {}, "Left" {}, "Right" {}', texts, text)
+        self.assertNotIn('"First" {}, "Second"', " | ".join(texts))
+        for label in ('"Second"', '"Left"', '"Right"'):
+            self.assertIn(label, hud[-1])
+
     def test_multi_kill_in_nine_rules(self):
         text = self.run_pack("multikill", "--duration", "5")
         hud = self.lines(text, "on_draw_hud")

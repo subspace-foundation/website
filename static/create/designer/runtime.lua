@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.2.1. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.3.0. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -37,7 +37,9 @@
 -- the event and its chain, never from the show's other vars (as in 1.1.1, so `{vars.x}`
 -- inside a show var is empty, and no var depends on the order the others were filled in).
 
-local M = { version = '1.2.1' }
+-- 1.3.0: a one_at_a_time group shows its children on demand, fading out the previous one.
+
+local M = { version = '1.3.0' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -221,10 +223,27 @@ function M.load(name)
     return true
   end
 
+  local function hide(id)
+    waiting[id] = nil
+    local s = shown[id]
+    if s and not s.hiding then s.hiding = now end
+  end
+
+  local function exclusiveParent(e)
+    local p = byId[e.parent]
+    if p and p.kind == 'group' and p.one_at_a_time then return p end
+  end
+
   local function show(id, vars, mode, chain)
     if not byId[id] then return end
     local s = shown[id]
     if s and not s.hiding and mode == 'keep' then return end
+    local parent = exclusiveParent(byId[id])
+    if parent then
+      for _, child in ipairs(children[parent.id]) do
+        if child.id ~= id then hide(child.id) end
+      end
+    end
     gens[id] = (gens[id] or 0) + 1
     -- Each var is filled from the event alone (its chain): never from the show's other vars,
     -- whose order pairs() doesn't fix.
@@ -232,12 +251,6 @@ function M.load(name)
     local filled = { _chain = chain }
     for k, v in pairs(vars or {}) do filled[k] = fill(v, from) end
     shown[id] = { born = now, vars = filled, gen = gens[id], streak = stats.streak }
-  end
-
-  local function hide(id)
-    waiting[id] = nil
-    local s = shown[id]
-    if s and not s.hiding then s.hiding = now end
   end
 
   local function placeOf(where, ev)
@@ -420,7 +433,7 @@ function M.load(name)
   -- Drawing -------------------------------------------------------------------------------
 
   local function visibleState(e)
-    if e.visible ~= 'shown' then return true, nil, nil end
+    if e.visible ~= 'shown' and not exclusiveParent(e) then return true, nil, nil end
     local s = shown[e.id]
     if not s then return false end
     return true, s, s.hiding
