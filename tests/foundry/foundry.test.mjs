@@ -827,3 +827,29 @@ test("a game mode filter whose first read fails: the old cards and filter stay, 
   assert.deepEqual(names(), ["Flag one"]);
   assert.equal(root.querySelector("#fd-older").hidden, true);
 });
+
+test("a filter change made while another is read builds on the view asked for, not the one shown (#456)", async () => {
+  const inner = viewFoundry();
+  const held = [];
+  const fetch = async (path, init) => {
+    if (path.startsWith("/api/foundry?kind=map") && !held.length) return new Promise((r) => held.push(() => r(inner(path, init))));
+    return inner(path, init);
+  };
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  const sel = root.querySelector("#fd-feature");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(40); // the maps are still being read
+  sel.value = "foundation.ctf";
+  await sel.fire("change");
+  await settle(80);
+  const last = inner.calls.filter((c) => c.startsWith("/api/foundry?")).at(-1);
+  assert.match(last, /kind=map/, "the second change keeps the kind the first asked for");
+  held[0]();
+  await settle(80);
+  assert.equal(kind.value, "map");
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Maps", "the list is what the kind filter says");
+});
