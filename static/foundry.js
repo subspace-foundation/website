@@ -571,9 +571,8 @@ export function mount(doc = document, env = {}) {
   let kindValue = "mode";
 
   /** Shows page `to` of `change` (the view a filter change asks for) or of the view shown. Nothing
-      changes until
-      that page is read: `page`, and a new view's kind, group, feature, heading and filters, only
-      once it is shown (website#450). A failed read leaves the page shown, its Newer and Older,
+      changes until that page is read: `page`, and a new view's kind, group, feature, heading and
+      filters, only once it is shown (website#450). A failed read leaves the page shown, its Newer and Older,
       and the filters as they were, and says what went wrong, so trying again works. */
   async function showPage(to = page, change = null) {
     const view = change || shownView();
