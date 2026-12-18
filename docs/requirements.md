@@ -42,6 +42,7 @@ The guards run in CI on every pull request: the `node --test` suites (`tests/*/*
 - Timers are programmable from game events and can be placed on the map or the player's screen through a screen designer. — needs test (the owner's HUD designer waits for the HUD layout manifest, subspace-extensions#269; the zone's map editor had one, not ported in #337 as it saved through the zone's own server)
 - Game modes can be published and kept like other shared items. — `tests/foundry/foundry.test.mjs` (browse shared modes, keep a copy in the Armory)
 - The wizard exposes every server game-design setting. — needs test (#377)
+- The wizard checks the map's spawns and spots for the chosen mode, links to the map editor on the arena's map, and checks again on return; Put on warns before an arena on the zone's shared map gets its own. — `tests/map/spot-check.test.mjs`, `tests/zones/mode-wizard.test.mjs`, `tests/map/page.test.mjs`, `tests/map/library.test.mjs` (#240)
 
 ## Graphics, Armory and Foundry
 

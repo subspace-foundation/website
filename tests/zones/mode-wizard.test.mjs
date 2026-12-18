@@ -99,9 +99,13 @@ function bmpStub() {
   const b = new Uint8Array(54 + 1024 + 4); b[0] = 0x42; b[1] = 0x4d; new DataView(b.buffer).setUint32(2, b.length, true);
   new DataView(b.buffer).setUint32(10, 54 + 1024, true); return b;
 }
-/** A map as base64: `regions` [{name, x, y, w, h}], and a wall from (300, 500) to (300, 509). */
-function mapB64(regions = [{ name: "North Base", x: 100, y: 100, w: 5, h: 5 }, { name: "South Base", x: 100, y: 900, w: 5, h: 5 }]) {
-  const prefix = Elvl.withRegions(null, regions.map((r) => ({ name: r.name, tiles: Elvl.rect(r.x, r.y, r.w, r.h) })), { bmp: bmpStub() });
+/** A map as base64: `regions` [{name, x, y, w, h}], `spawns` team spawn labels (labels.js) [{team, x, y}]
+    (by default the Red and Blue teams', as a map made for two teams has), and a wall from (300, 500)
+    to (300, 509). */
+const TWO_SPAWNS = [{ team: 0, x: 102, y: 102 }, { team: 1, x: 102, y: 902 }];
+function mapB64(regions = [{ name: "North Base", x: 100, y: 100, w: 5, h: 5 }, { name: "South Base", x: 100, y: 900, w: 5, h: 5 }], spawns = TWO_SPAWNS) {
+  const labels = spawns.map((s) => ({ name: `Spawn ${s.team}-${s.x}`, tiles: new Set([s.y * 1024 + s.x]), meta: { v: 1, kind: "spawn", team: s.team, x: s.x, y: s.y, r: 3 } }));
+  const prefix = Elvl.withRegions(null, [...regions.map((r) => ({ name: r.name, tiles: Elvl.rect(r.x, r.y, r.w, r.h) })), ...labels], { bmp: bmpStub() });
   const walls = [];
   for (let y = 500; y < 510; y++) {
     const v = (300 | (y << 12) | (1 << 24)) >>> 0;
@@ -272,7 +276,7 @@ test("the map check: a base with no region and no rectangle, a name the map lack
   assert.match(p[0].say, /this map has no region called East Base/);
   assert.deepEqual(mapProblems(ctf, { BaseA: "north base", BaseB: "rect:10,10,20,20" }, map), [], "any case, and a rectangle needs no region");
   // A map with no regions says so; one with a region named like the setting offers it.
-  const bare = mapOfB64(mapB64([]));
+  const bare = mapOfB64(mapB64([], []));
   assert.match(mapProblems(ctf, {}, bare)[0].say, /this map has no regions\. Drag a rectangle on the map to mark it\./);
   const hold = ownerFields(HOLD, "0.1.0").fields;
   const named = mapOfB64(mapB64([{ name: "the base", x: 400, y: 400, w: 9, h: 9 }]));

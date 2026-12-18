@@ -32,6 +32,8 @@ import { MODE_FORMAT, LIMITS, modeProblem, armoryMessage } from "./armory-api.js
 import { isLayoutField, layoutOptions, layoutForm, layoutName } from "./layout-picker.js";
 import { slotsFor, picksToKeep, pickLines } from "./gamemode-graphics.js";
 import { graphicsForm } from "./mode-graphics.js";
+import { fromRegions } from "./map/labels.js";
+import { spotProblems, spotsFit } from "./map/spot-check.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -632,10 +634,19 @@ export function showModeWizard(box, ctx) {
     const { map } = await ctx.arenaMap();
     const typed = typedAll();
     const probs = mapProblems(s.fields, typed, map, fromHere() ? fromHere().now : {});
+    // the map's own labels for this mode (website#240): warnings, fixed in the map editor
+    let spots = [];
+    if (map) { try { spots = spotProblems(fromRegions(map.regions || []), state.entry.id, map.walls); } catch { spots = []; } }
     into.replaceChildren();
-    const seen = probs.map((p) => p.say).join("\n");
-    if (!probs.length) { state.warned = ""; return true; }
+    const seen = [...probs, ...spots].map((p) => p.say).join("\n");
+    const fit = map ? spotsFit(spots) : "";
+    if (!probs.length && !spots.length) { state.warned = ""; if (fit) into.append(el("p", "hint mw-fit", fit)); return true; }
     const ul = el("ul", "mw-problems");
+    for (const p of spots) {
+      const li = el("li", "mw-problem mw-spot");
+      li.append(el("span", "", p.say));
+      ul.append(li);
+    }
     for (const p of probs) {
       const li = el("li", stopsInstall(p) ? "mw-problem mw-stop" : "mw-problem");
       li.append(el("span", "", p.say));
