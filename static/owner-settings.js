@@ -596,7 +596,11 @@ export function settingsEditor(sec, list, ctx) {
       }
       apply.disabled = false;
       saving = false; back.disabled = false;
-      if (refusal !== null && !saved) { if (refusal) { say(pmsg, refusal); pmsg.focus?.(); } return; }
+      if (refusal !== null && !saved) {
+        // said in the page too: the preview may have been closed while the zone answered
+        if (refusal) { say(pmsg, refusal); say(msg, `Nothing was saved: ${refusal}`); (preview.hidden ? msg : pmsg).focus?.(); }
+        return;
+      }
       for (const r2 of rows.values()) r2.check();
       closePreview();
       changed();

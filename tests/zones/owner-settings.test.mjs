@@ -513,3 +513,25 @@ test("while Apply writes, Escape doesn't close the preview, and Keep editing is 
   release(); await applying; await settle();
   assert.match(sec.textContent, /Saved 1 setting\./);
 });
+
+test("a refused Apply is said on the page too, so it shows when the preview was closed meanwhile", async () => {
+  const settings = SETTINGS();
+  const z = zone(settings);
+  let release;
+  const ask = async (op, args) => {
+    if (op === "set_arena_settings" && !args.dry_run) { await new Promise((r) => { release = r; }); return { ok: false, status: 409, data: { error: { zone_code: "limit_reached" } } }; }
+    return z.ask(op, args);
+  };
+  const { sec, box } = open(settings, { ask });
+  box("Team:MaxPerTeam").value = "10";
+  await sec.querySelector("form").fire("submit");
+  await settle();
+  const dialog = sec.all().find((e) => e.tagName === "DIALOG");
+  const applying = sec.button("Apply 1 change").click();
+  await settle();
+  await dialog.fire("close"); // a second Escape in Chrome closes it anyway
+  release(); await applying; await settle();
+  assert.equal(settings[0].value, "8", "nothing written");
+  const page = sec.all().find((e) => e.parent === sec.querySelector("form") && /formmsg/.test(e.className));
+  assert.match(page.textContent, /^Nothing was saved: refused: limit_reached/);
+});
