@@ -1,7 +1,7 @@
 """Four bundles the maintainer signed (website#179): Escort 0.3.0, Time Trial 1.0.0, Capture the flag
 0.2.1 and Name Effects 1.2.0, a pack-only bundle. Each signature is in features/ and by a catalogue
 key; the three with entries are [[features]] now, the older signed versions stay listed, and the newer
-versions after them are signed too now (website#196), so no candidates are left. The build checks each signature against its bundle (CI builds with oss-pack).
+versions after them are signed too now (website#196). The build checks each signature against its bundle (CI builds with oss-pack).
 """
 
 import sys
@@ -32,16 +32,35 @@ class SignedFour(unittest.TestCase):
 
     def test_the_three_with_entries_are_features_and_only_newer_versions_are_candidates(self):
         c = conf()
-        self.assertEqual(c.get("feature_candidates", []), [], "the newer versions are signed too (website#196)")
+        self.assertEqual([e["folder"] for e in c["feature_candidates"]],
+                         ["features/voice-menu", "features/time-trial"])
         by_name = {e["name"]: e for e in c["features"]}
         for name, folder in (("Escort 0.3.0", "features/escort-0.3.0"), ("Capture the flag 0.2.1", "features/ctf-0.2.1"),
-                             ("Time Trial", "features/time-trial")):
+                             ("Time Trial", "features/time-trial-1.0.0")):
             build.check_feature_entry(by_name[name])
             self.assertEqual(by_name[name]["folder"], folder)
         for name, version in (("Escort 0.3.0", "0.3.0"), ("Capture the flag 0.2.1", "0.2.1"),
                               ("Time Trial", "1.0.0")):
             m = tomllib.loads((build.ROOT / by_name[name]["folder"] / "feature.toml").read_text("utf-8"))
             self.assertEqual(m["version"], version, name)
+
+    def test_readme_candidates_keep_the_signed_pack_and_settings(self):
+        c = conf()
+        signed = {e["folder"]: e for e in c["features"]}
+        for entry in c["feature_candidates"]:
+            build.check_feature_entry(entry)
+            folder = entry["folder"]
+            old = signed[folder + "-1.0.0"]
+            self.assertEqual(entry["pack"], old["pack"])
+            before = build.ROOT / old["folder"]
+            after = build.ROOT / folder
+            m = tomllib.loads((before / "feature.toml").read_text("utf-8"))
+            self.assertEqual(m["version"], "1.0.0")
+            self.assertTrue((FEATURES / f"{m['id']}-1.0.0.feature.sig").is_file())
+            self.assertEqual(tomllib.loads((after / "feature.toml").read_text("utf-8")),
+                             dict(m, version="1.0.1"))
+            readme = (before / "README.md").read_text("utf-8")
+            self.assertEqual((after / "README.md").read_text("utf-8"), readme.replace("feature", "bundle"))
 
     def test_the_older_signed_versions_stay_listed(self):
         folders = {e["folder"] for e in conf()["features"]}

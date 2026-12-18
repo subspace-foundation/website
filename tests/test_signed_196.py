@@ -1,7 +1,7 @@
 """Three bundles the maintainer signed (website#196): Escort 0.4.0, Capture the flag 0.2.2 and Hold the
 base 0.2.1, each with the HUD layouts an arena's owner may pick. Each signature is in features/ and by
 a catalogue key; the three are [[features]] now, each its feature's newest version, the older signed
-versions stay listed, and no candidates are left. The build checks each signature against its bundle
+versions stay listed, and none of the three are candidates. The build checks each signature against its bundle
 (CI builds with oss-pack).
 """
 
@@ -41,7 +41,8 @@ class SignedThree(unittest.TestCase):
 
     def test_the_three_are_features_on_their_own_folders_and_none_are_candidates(self):
         c = conf()
-        self.assertEqual(c.get("feature_candidates", []), [])
+        self.assertEqual([e["folder"] for e in c["feature_candidates"]],
+                         ["features/voice-menu", "features/time-trial"])
         by_name = {e["name"]: e for e in c["features"]}
         for name, (folder, fid, version) in SIGNED.items():
             build.check_feature_entry(by_name[name])

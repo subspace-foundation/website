@@ -1,5 +1,5 @@
 id = "foundation.time-trial"
-version = "1.0.0"
+version = "1.0.1"
 name = "Time Trial"
 summary = "Race the clock through the arena's course: live splits against your best lap, and a ghost of that lap beside you. The arena's owner places the start, checkpoints and finish on the map."
 license = "GPL-2.0-or-later"

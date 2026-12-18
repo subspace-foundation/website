@@ -1,0 +1,10 @@
+id = "foundation.voice-menu"
+version = "1.0.0"
+name = "Voice menu"
+summary = "Press V, then a letter: quick voice lines to everyone or to your team, with a spoken clip for players who hold the pack."
+license = "GPL-2.0-or-later"
+authors = ["Open SubSpace contributors"]
+homepage = "https://github.com/subspace-foundation/oss-client/tree/main/packs/voice-menu"
+
+[requires]
+server = ["voice>=1"]

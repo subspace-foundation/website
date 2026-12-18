@@ -1,0 +1,31 @@
+id = "foundation.time-trial"
+version = "1.0.0"
+name = "Time Trial"
+summary = "Race the clock through the arena's course: live splits against your best lap, and a ghost of that lap beside you. The arena's owner places the start, checkpoints and finish on the map."
+license = "GPL-2.0-or-later"
+authors = ["Open SubSpace contributors"]
+homepage = "https://github.com/subspace-foundation/oss-client/tree/main/examples/time-trial"
+
+# The owner may place the whole course on their arena's map.
+[owner.settings]
+start = {}
+gates = {}
+finish = {}
+
+# The start line: two tiles, its ends.
+[pack_settings.start]
+type = "path"
+min = 2
+max = 2
+
+# The checkpoints, in order.
+[pack_settings.gates]
+type = "path"
+min = 2
+max = 32
+
+# The finish line, if a lap does not end back through the start.
+[pack_settings.finish]
+type = "path"
+min = 2
+max = 2
