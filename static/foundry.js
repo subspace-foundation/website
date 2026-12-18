@@ -570,7 +570,8 @@ export function mount(doc = document, env = {}) {
   /** The filter's value for the kind shown, put back if another kind's first read fails. */
   let kindValue = "mode";
 
-  /** Shows page `to` of `change` (the view a filter change asks for) or of the view shown. Nothing changes until
+  /** Shows page `to` of `change` (the view a filter change asks for) or of the view shown. Nothing
+      changes until
       that page is read: `page`, and a new view's kind, group, feature, heading and filters, only
       once it is shown (website#450). A failed read leaves the page shown, its Newer and Older,
       and the filters as they were, and says what went wrong, so trying again works. */
@@ -610,6 +611,9 @@ export function mount(doc = document, env = {}) {
     }
     asked = null;
     ({ kind, group, feature, kindValue, starts } = view);
+    // the filters say what is shown, also when a page turn took over from a change being read
+    if (kindPick) kindPick.value = kindValue;
+    pick.value = feature;
     const k = kindOf(kind);
     if (featureField) featureField.hidden = !!k || kind === NAME_FX_VIEW;
     if (listHead) listHead.textContent = kind === NAME_FX_VIEW ? "Name effects" : group ? group.many : k ? (kind === "graphic" ? "All graphics" : k.many) : "Game modes";
