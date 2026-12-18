@@ -220,7 +220,7 @@ export function showArmoryPart(box, kit) {
       const v = choose.value;
       const my = ++r.seq; // a later choice wins over a slow read
       if (v === "") { setPick(s.name, null); return; }
-      if (v === "picked") return;
+      if (v === "picked") { const p = picks.get(s.name); say(note, p ? p.note : "", p ? "ok" : ""); return; } // back to the pick there was
       const item = graphics.find((g) => g.id === v);
       say(note, "Reading it…", "info");
       const f = await lib.fileBytes(v);
@@ -256,7 +256,7 @@ export function showArmoryPart(box, kit) {
         try {
           for (const [slot, bytes] of await readArmory(b.bytes)) {
             if (picks.has(slot)) continue; // picked while this was read
-            picks.set(slot, { bytes, id: "", label: "On the arena now", note: "On the arena now" });
+            picks.set(slot, { bytes, id: "", label: `From the arena's ${ARMORY_FILE}`, note: "On the arena now" });
             say(rows.get(slot).note, "On the arena now", "ok");
           }
           opened = true;
@@ -330,6 +330,7 @@ export function showArmoryPart(box, kit) {
     });
   });
 
+  for (const s of SLOTS) showRow(s.name); // Stock at least, until the Armory is read
   // the Level files part adds and removes level files too, armory.lvz among them
   kit.onFilesChanged = () => { showNow(); measure(); };
   showNow();

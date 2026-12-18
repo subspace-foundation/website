@@ -245,7 +245,7 @@ test("an earlier armory.lvz is replaced, not stacked; its slots open when Your L
   assert.match(sec.textContent, /duel-pit has an armory\.lvz \(\d+ bytes\)\. Putting one on replaces it\./);
   assert.match(sec.textContent, /On the arena now/, "the flag slot, from the kept copy");
   assert.equal(pickerFor(sec, "flag").value, "picked");
-  assert.equal(pickerFor(sec, "flag").children.at(-1).textContent, "On the arena now");
+  assert.equal(pickerFor(sec, "flag").children.at(-1).textContent, "From the arena's armory.lvz");
   await drop(fileFor(sec, "bombs"), "b.bmp", bmp(160, 208));
   assert.match(sec.textContent, /armory\.lvz: 2 sheets/, "the zone's two level files are full, but armory.lvz replaces its own");
   await sec.button("Put armory.lvz on duel-pit").click();
@@ -341,6 +341,30 @@ test("a slow Armory read doesn't overwrite a later choice", async () => {
   await settle();
   assert.equal(ship3.value, "");
   assert.match(sec.textContent, /Pick at least one sheet to replace\./, "ship3 isn't in the build");
+  // and back to a pick there was, while a read is under way: its note again, not "Reading it…"
+  await drop(fileFor(sec, "ship3"), "red.bmp", bmp(360, 144));
+  ship3.value = "g1";
+  const slow = ship3.fire("change");
+  await choose(ship3, "picked");
+  await slow;
+  await settle();
+  assert.equal(ship3.value, "picked");
+  assert.match(sec.textContent, /red\.bmp, a file/);
+  assert.doesNotMatch(sec.textContent, /Reading it…/);
+});
+
+test("each picker offers Stock before the Armory is read", async () => {
+  const { showArmoryPart } = await import("../../static/arena-armory.js");
+  const { El } = await import("./dom.mjs");
+  const doc = { createElement: (tag) => new El(tag, doc) };
+  const el = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const box = el("div");
+  const kit = { el, say: (n, x) => { n.textContent = x || ""; }, name: "duel-pit", st: { content: { files: [] } }, limits: { file: 1000, filesMax: 4 },
+    part: (title) => { const s = el("div", "ow-part"); s.append(el("h4", "", title)); return s; }, button: (t) => el("button", "", t), status: () => el("p", "formmsg"),
+    sendFile: async () => null, askZone: async () => null, fileArgs: () => ({}), fetchImpl: () => new Promise(() => {}) };
+  showArmoryPart(box, kit); // the Armory never answers
+  const sel = box.all().find((e) => e.tagName === "SELECT");
+  assert.deepEqual(sel.children.map((o) => o.textContent), ["Stock"]);
 });
 
 test("the kept copy replaces only the earlier armory's own copy; another of the same name stays", async () => {
