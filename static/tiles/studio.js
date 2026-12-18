@@ -1095,6 +1095,8 @@ export const TileStudio = (() => {
     document.addEventListener("keyup", (e) => { if (e.key === " ") { spaceDown = false; view.classList.remove("panning"); } });
     document.addEventListener("keydown", (e) => {
       if (!active() || (e.target.closest && e.target.closest("input:not([type=checkbox]):not([type=range]), select, textarea"))) return;
+      // the page's own keys stay its own: only keys in the studio, or with nothing focused, are the studio's
+      if (e.target !== document.body && e.target !== document.documentElement && !root.contains(e.target)) return;
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       const go = (f) => { e.preventDefault(); f(); };
       if (e.key === " ") { spaceDown = true; view.classList.add("panning"); e.preventDefault(); return; }

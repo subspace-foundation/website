@@ -18,7 +18,8 @@
 // Map objects are typed in here; placing them on the map itself is the map editor's (#337).
 // opts: fetch; place, an arena picked up front ({ zoneId, zone, arena }, as on the arena page's
 // Look tab), which the arena picker then shows alone; onPublished(files), told the arena's .lvz files
-// after a Publish.
+// after a Publish; restart, given with place: the zone's restart (() => { ok, words } | null), or null
+// when this player may not restart the arena, so none is offered.
 // Text goes in with textContent only.
 import { Lvz } from "./lvz.js";
 import { Lvl } from "../map/lvl.js";
@@ -120,7 +121,8 @@ export function mount(root, opts = {}) {
   root.innerHTML = TEMPLATE; // fixed markup; data goes in with textContent
   const q = (c) => root.querySelector("." + c);
   // the picked arena: { zoneId, zone, arena } from myArenas, its .lvz files and map (arenaFiles)
-  let place = opts.place || null, levelFiles = [], arenaMap = null, arenas = [];
+  // with opts.place, `place` is set once the arena has been read (so a Publish knows its files)
+  let place = null, levelFiles = [], arenaMap = null, arenas = [];
   let lvz = Lvz.blank(), pics = [], src = { name: "graphics.lvz", from: "new", libId: null };
   let sel = -1, dirty = false, tab = "screen", drag = null, mapGrid = null;
   const arena = () => (place ? place.arena : "");
@@ -504,6 +506,7 @@ export function mount(root, opts = {}) {
     return true;
   }
   q("lz-arena").addEventListener("change", async (e) => {
+    if (opts.place) return; // picked up front
     const a = arenas[+e.target.value];
     place = e.target.value === "" || !a ? null : a;
     await setArena();
@@ -581,7 +584,13 @@ export function mount(root, opts = {}) {
       if (src.from !== "lib") { src = { name: src.name, from: "arena", libId: null }; setDirty(false); }
       await loadLists(); renderAll();
       say(`Published ${src.name} to ${at.arena}. Players get it when the arena restarts.`, true);
+      if ("restart" in opts && !opts.restart) return; // this zone doesn't let this player restart it
       if (await ask(`Restart ${at.arena} now, so players get ${src.name}? Everyone in it re-enters and the scores start over.`, { title: "Restart the arena", ok: "Restart now" })) {
+        if (opts.restart) {
+          const rs = await opts.restart();
+          if (rs) say(rs.ok ? `Published ${src.name}; ${at.arena} is restarting.` : `Published ${src.name}, but the restart didn't go through: ${rs.words}`, rs.ok);
+          return;
+        }
         const rs = await zoneOp(fetchImpl, at.zoneId, "restart_arena", { name: at.arena });
         say(rs.ok ? `Published ${src.name}; ${at.arena} is restarting.` : `Published ${src.name}, but the restart didn't go through: ${ownerRefusal(rs, zoneMessage)}`, rs.ok);
       }
@@ -589,6 +598,10 @@ export function mount(root, opts = {}) {
   });
 
   renderAll();
-  const ready = Promise.all([loadLists(), loadArenas()]).then(() => (opts.place ? setArena() : undefined));
+  const ready = Promise.all([loadLists(), loadArenas()]).then(() => {
+    if (!opts.place) return undefined;
+    place = opts.place;
+    return setArena();
+  });
   return { ready, get dirty() { return dirty; } };
 }

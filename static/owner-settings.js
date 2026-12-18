@@ -418,8 +418,9 @@ export function settingsEditor(sec, list, ctx) {
     return importText(f.name, text);
   }
   file.addEventListener("change", () => { const f = file.files && file.files[0]; file.value = ""; importFile(f); });
-  imp.addEventListener("dragover", (e) => { e.preventDefault(); imp.classList.add("os-over"); });
-  imp.addEventListener("dragleave", () => imp.classList.remove("os-over"));
+  const files = (e) => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files"));
+  imp.addEventListener("dragover", (e) => { if (!files(e)) return; e.preventDefault(); imp.classList.add("os-over"); });
+  imp.addEventListener("dragleave", (e) => { if (!(e.relatedTarget && imp.contains && imp.contains(e.relatedTarget))) imp.classList.remove("os-over"); });
   imp.addEventListener("drop", (e) => { e.preventDefault(); imp.classList.remove("os-over"); importFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
   const boxes = [];
   for (const p of ps) {

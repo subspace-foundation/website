@@ -89,7 +89,7 @@ export function showFilesPart(box, kit) {
   let busy = false;
   /** Adds `f` (a File) as one of the arena's level files. */
   async function addFile(f) {
-    if (busy) return;
+    if (busy) { say(msg, "Wait for the file being added first.", "info"); return; }
     if (f && !/\.lvz$/i.test(f.name)) { say(msg, `${f.name} isn't a level file: they end in .lvz.`); return; }
     const file = f ? zoneFileName(f.name, ".lvz") : "";
     const have = Array.isArray(st.content.files) ? st.content.files : [];
@@ -98,8 +98,10 @@ export function showFilesPart(box, kit) {
       return;
     }
     busy = add.disabled = true;
-    const done = await sendFile(f, "file", max, "add_arena_file", fileArgs(file), msg);
-    busy = add.disabled = false;
+    let done = null;
+    try { done = await sendFile(f, "file", max, "add_arena_file", fileArgs(file), msg); }
+    catch { say(msg, `${f.name} couldn't be read or sent. Try again.`); }
+    finally { busy = add.disabled = false; }
     if (!done) return;
     st.content = { ...st.content, files: Array.isArray(done.files) ? done.files : [] };
     showFiles();
@@ -107,10 +109,11 @@ export function showFilesPart(box, kit) {
     if (again) again.show();
   }
   add.addEventListener("click", () => addFile(pick.input.files && pick.input.files[0]));
-  sec.addEventListener("dragover", (e) => { e.preventDefault(); sec.classList.add("os-over"); });
-  sec.addEventListener("dragleave", () => sec.classList.remove("os-over"));
+  // only a drag of files lights the part; moving onto a child of it isn't leaving
+  const files = (e) => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files"));
+  sec.addEventListener("dragover", (e) => { if (!files(e)) return; e.preventDefault(); sec.classList.add("os-over"); });
+  sec.addEventListener("dragleave", (e) => { if (!(e.relatedTarget && sec.contains && sec.contains(e.relatedTarget))) sec.classList.remove("os-over"); });
   sec.addEventListener("drop", (e) => { e.preventDefault(); sec.classList.remove("os-over"); const f = dropped(e); if (f) addFile(f); });
-  kit.onFilesChanged = () => { showFiles(); if (again) again.show(); };
   sec.append(count, ul, pick.wrap, acts, msg);
   if (again) sec.append(again.box);
   box.append(sec);

@@ -3,8 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, router, tick } from "./dom.mjs";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
-  mount, parseArenaRoute, arenaHash, arenaRows, matchRows, roleOf, roleNote, stateWords, mayStart, TABS, hasOwnTiles,
+  mount, parseArenaRoute, arenaHash, arenaRows, matchRows, roleOf, roleNote, stateWords, mayStart, TABS, hasOwnTiles, STUDIOS, loadStudioWith,
 } from "../../static/my-arenas.js";
 import { arenaLimit, fullWords, noRoomWords, policyLines } from "../../static/zone-arenas.js";
 
@@ -81,10 +83,10 @@ function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops =
   return f;
 }
 
-async function open(hash, fetch = fakeSite(), { history, loadStudio } = {}) {
+async function open(hash, fetch = fakeSite(), { history, loadStudio, window = {} } = {}) {
   const { doc, root } = page();
   const loc = { hash, assign(u) { this.assigned = u; } };
-  const ui = mount(doc, { fetch, location: loc, window: {}, history, loadStudio });
+  const ui = mount(doc, { fetch, location: loc, window, history, loadStudio });
   await settle();
   return { root, loc, ui, fetch };
 }
@@ -663,17 +665,24 @@ test("mount: the zone's refusals of adopt_arena are plain sentences, and a bad n
 /* ------------------------------------------- the studios in place (website#338) */
 
 /** A studio module that keeps what it was mounted with. */
-function fakeStudios() {
-  const seen = { loads: [], mounts: [], levels: [] };
+function fakeStudios({ opens = true } = {}) {
+  const seen = { loads: [], mounts: [], levels: [], dirty: false };
   const loadStudio = async (kind) => {
     seen.loads.push(kind);
-    return { mount: (root, opts) => { seen.mounts.push({ kind, root, opts }); return { ready: Promise.resolve(), openLevel: async (...a) => { seen.levels.push(a); return true; } }; } };
+    return { mount: (root, opts) => {
+      seen.mounts.push({ kind, root, opts });
+      const h = { ready: Promise.resolve(), openLevel: async (...a) => { seen.levels.push(a); return opens; } };
+      // as the studios answer it: the LVZ studio's `dirty` is a getter, Tile Studio's a function
+      if (kind === "lvz") Object.defineProperty(h, "dirty", { get: () => seen.dirty }); else h.dirty = () => seen.dirty;
+      return h;
+    } };
   };
   return { seen, loadStudio };
 }
 const studioPart = (view, title) => view.all().find((e) => /ma-studio/.test(e.className) && e.children[0].textContent === title);
-/** A level file: with `own`, a 10-byte BM header (a bitmap, its tiles) first; then one tile. */
-const lvlBytes = (own) => Buffer.from([...(own ? [0x42, 0x4d, 10, 0, 0, 0, 0, 0, 0, 0] : []), 1, 16, 0, 1]);
+/** A level file: with `own`, a bitmap first (BM, its size, then the rest of its 54 bytes of headers);
+    then one tile. */
+const lvlBytes = (own) => Buffer.from([...(own ? [0x42, 0x4d, 54, 0, 0, 0, ...new Array(48).fill(0)] : []), 1, 16, 0, 1]);
 
 test("Look: the LVZ studio opens in place on this arena, loaded only when asked; a Publish brings Level files up to date", async () => {
   const { seen, loadStudio } = fakeStudios();
@@ -744,4 +753,82 @@ test("hasOwnTiles: a level file with a BM header has a tileset of its own", () =
   assert.equal(hasOwnTiles(new Uint8Array(lvlBytes(true))), true);
   assert.equal(hasOwnTiles(new Uint8Array(lvlBytes(false))), false);
   assert.equal(hasOwnTiles(null), false);
+  assert.equal(hasOwnTiles(new Uint8Array([0x42, 0x4d, 10, 0, 0, 0, 0, 0, 0, 0, 1, 16, 0, 1])), false, "too short for a bitmap's headers: the map readers take it as classic tiles");
+  const big = new Uint8Array(lvlBytes(true)); big[2] = 200;
+  assert.equal(hasOwnTiles(big), false, "a bitmap said to be longer than the file");
+});
+
+test("Map and spawns: a tileset the studio can't read leaves the part as it was, with the reason", async () => {
+  const { seen, loadStudio } = fakeStudios({ opens: false });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fakeSite({ map: { name: "duel-pit.lvl", data: lvlBytes(true).toString("base64") } }), { loadStudio });
+  const sec = studioPart(root.querySelector("#ma-arena"), "Tileset");
+  await sec.button("Open its tileset in Tile Studio").click();
+  await settle();
+  assert.equal(seen.levels.length, 1);
+  assert.match(sec.textContent, /The studio didn't open: the tileset in duel-pit's map couldn't be read\./);
+  assert.equal(sec.button("Open its tileset in Tile Studio").disabled, false, "can be asked again");
+  assert.ok(!sec.all().includes(seen.mounts[0].root), "no empty studio left in the page");
+});
+
+test("Look: the LVZ studio is given the zone's restart, when its operator lets this player restart", async () => {
+  for (const controls of [["restart"], []]) {
+    const { seen, loadStudio } = fakeStudios();
+    const { root, fetch } = await open(`#zone=${ZID}&arena=duel-pit&tab=look`, fakeSite({ controls }), { loadStudio });
+    await studioPart(root.querySelector("#ma-arena"), "LVZ studio").button("Open the LVZ studio here").click();
+    await settle();
+    const { restart } = seen.mounts[0].opts;
+    if (!controls.length) { assert.equal(restart, null, "none offered"); continue; }
+    assert.deepEqual(await restart(), { ok: true });
+    assert.deepEqual(ops(fetch, "restart_arena"), [{ name: "duel-pit" }]);
+  }
+});
+
+test("leaving an arena's page with unsaved work in a studio asks first; staying keeps the page", async () => {
+  const { seen, loadStudio } = fakeStudios();
+  const asked = [];
+  let answer = false;
+  const window = { confirm: (q) => { asked.push(q); return answer; } };
+  const { root, loc, ui } = await open(`#zone=${ZID}&arena=duel-pit&tab=look`, fakeSite(), { loadStudio, window });
+  const view = root.querySelector("#ma-arena");
+  await studioPart(view, "LVZ studio").button("Open the LVZ studio here").click();
+  await settle();
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=map`;
+  ui.route(); await settle();
+  assert.equal(asked.length, 0, "nothing unsaved: no question");
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=look`;
+  ui.route(); await settle();
+  await studioPart(view, "LVZ studio").button("Open the LVZ studio here").click();
+  await settle();
+  seen.dirty = true;
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=settings`;
+  ui.route(); await settle();
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /changes you haven't saved/);
+  assert.equal(loc.hash, `#zone=${ZID}&arena=duel-pit&tab=look`, "back where it was");
+  assert.ok(studioPart(view, "LVZ studio"), "the studio is still there");
+  answer = true;
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=settings`;
+  ui.route(); await settle();
+  assert.equal(asked.length, 2);
+  assert.equal(studioPart(view, "LVZ studio"), undefined, "left");
+});
+
+test("the studios' modules and stylesheets are where the arena page loads them from", () => {
+  const here = new URL("../../static/my-arenas.js", import.meta.url);
+  for (const [kind, s] of Object.entries(STUDIOS)) {
+    assert.ok(existsSync(fileURLToPath(new URL(s.module, here))), `${kind} module`);
+    for (const href of s.css) assert.ok(existsSync(fileURLToPath(new URL(".." + href, here))), href);
+  }
+});
+
+test("loadStudioWith: each stylesheet goes in once; a module that won't load is said plainly", async () => {
+  const head = [];
+  const doc = { head: { append: (l) => head.push(l) }, createElement: () => ({}), querySelector: (sel) => head.find((l) => sel === `link[href="${l.href}"]`) || null };
+  const imported = [];
+  await loadStudioWith(doc, "tiles", async (m) => { imported.push(m); return {}; });
+  await loadStudioWith(doc, "lvz", async (m) => { imported.push(m); return {}; });
+  assert.deepEqual(head.map((l) => l.href), ["/static/map/map.css", "/static/tiles/tiles.css", "/static/tiles/studio.css", "/static/lvz/lvz.css"], "map.css once");
+  assert.ok(head.every((l) => l.rel === "stylesheet"));
+  assert.deepEqual(imported, ["./tiles/studio.js", "./lvz/studio.js"]);
+  await assert.rejects(loadStudioWith(doc, "lvz", async () => { throw new TypeError("Failed to fetch dynamically imported module: https://x"); }), /couldn't be loaded\. Check your connection and try again/);
 });

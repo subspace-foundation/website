@@ -475,8 +475,11 @@ test("level files: a file dropped on the part is added; one that isn't .lvz is r
   sec.classList.remove = (c) => { sec.className = sec.className.split(" ").filter((x) => x !== c).join(" "); };
   const over = () => sec.className.split(" ").includes("os-over");
   let prevented = false;
-  await sec.fire("dragover", { preventDefault: () => { prevented = true; } });
-  assert.equal(prevented, true, "the part takes drops");
+  await sec.fire("dragover", { dataTransfer: { types: ["text/plain"] }, preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, false, "dragged text isn't a file");
+  assert.ok(!over());
+  await sec.fire("dragover", { dataTransfer: { types: ["Files"] }, preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true, "the part takes drops of files");
   assert.ok(over());
   await sec.fire("drop", { dataTransfer: { files: [fileOf("notes.txt", 10)] } });
   assert.match(sec.textContent, /notes\.txt isn't a level file: they end in \.lvz\./);
@@ -522,4 +525,17 @@ test("level files: a refused restart is worded as a control op's", async () => {
   await sec.button("Restart duel-pit").click();
   await settle();
   assert.match(sec.textContent, /The arena isn't running now, so there's nothing to restart\./);
+});
+
+test("level files: a file that can't be read leaves the part working", async () => {
+  const fetch = fakeSite();
+  const sec = part(await openEditors(fetch), "Level files");
+  sec.classList.remove = () => {}; // the fake DOM's classList has add only
+  await sec.fire("drop", { dataTransfer: { files: [{ name: "bad.lvz", size: 10, arrayBuffer: async () => { throw new Error("gone"); } }] } });
+  await settle();
+  assert.match(sec.textContent, /bad\.lvz couldn't be read or sent\. Try again\./);
+  assert.equal(sec.button("Add this file").disabled, false);
+  await sec.fire("drop", { dataTransfer: { files: [fileOf("good.lvz", 20)] } });
+  await settle();
+  assert.match(sec.textContent, /Added good\.lvz\./, "not stuck busy");
 });

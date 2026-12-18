@@ -94,5 +94,5 @@
 .ma-studio { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
 .ma-studio > .hint { max-width: 64ch; }
 .ma-studio > .formmsg:empty { display: none; }
-.ma-studio-root { margin-top: 12px; min-width: 0; overflow-x: auto; }
+.ma-studio-root { margin-top: 12px; padding-bottom: 0; min-width: 0; }
 .ma-classic { margin-top: 8px; }

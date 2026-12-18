@@ -18,9 +18,9 @@
 
 import { api, forgetPilot, PATHS } from "./account.js";
 import { zoneMessage, fromBase64, groupSettings, ZONES_PATH } from "./zones.js";
-import { showOwnerEditors, openOwnerPart, ownerKinds, comodKinds } from "./zone-owner.js";
+import { showOwnerEditors, openOwnerPart, ownerKinds, comodKinds, ownerRefusal } from "./zone-owner.js";
 import { zoneHasOwnerFeatures } from "./zone-owner-features.js";
-import { controlKinds } from "./arena-controls.js";
+import { controlKinds, controlRefusal } from "./arena-controls.js";
 import { showBots, zoneHasBots, ownersMayBots } from "./zone-bots.js";
 import { decodeLvl, drawLvl } from "./lvl-view.js";
 import { joinHref } from "./arena-directory.js";
@@ -31,14 +31,34 @@ import {
 
 export const MY_ARENAS_PATH = "/my-arenas/";
 
-/** Whether a level file's bytes carry their own tileset: a BM header (a bitmap) before the tiles. */
-export const hasOwnTiles = (bytes) => !!bytes && bytes.length > 2 && bytes[0] === 0x42 && bytes[1] === 0x4d;
+/** Whether a level file's bytes carry their own tileset: a bitmap (BM, at least its 54-byte headers,
+    its size within the file) before the tiles, as the map readers (map/tiles.js splitLvl) take one. */
+export function hasOwnTiles(bytes) {
+  if (!bytes || bytes.length < 54 || bytes[0] !== 0x42 || bytes[1] !== 0x4d) return false;
+  const size = (bytes[2] | (bytes[3] << 8) | (bytes[4] << 16) | (bytes[5] << 24)) >>> 0;
+  return size >= 54 && size <= bytes.length;
+}
 
-/** The studios the arena page opens in place: their module and stylesheets. */
+/** The studios the arena page opens in place: their module (from this file), the stylesheets their
+    own pages load, and the class their root has there. Each sits in a .create-page, as on its page. */
 export const STUDIOS = {
-  lvz: { module: "./lvz/studio.js", css: ["/static/lvz/lvz.css"] },
-  tiles: { module: "./tiles/studio.js", css: ["/static/tiles/studio.css"] },
+  lvz: { module: "./lvz/studio.js", css: ["/static/map/map.css", "/static/lvz/lvz.css"], root: "" },
+  tiles: { module: "./tiles/studio.js", css: ["/static/map/map.css", "/static/tiles/tiles.css", "/static/tiles/studio.css"], root: "tileapp" },
 };
+
+/** Loads studio `kind` (STUDIOS): its stylesheets into `doc`'s head, once each, then its module
+    through `importer`. A module that doesn't load is said in plain words. */
+export async function loadStudioWith(doc, kind, importer) {
+  const s = STUDIOS[kind];
+  for (const href of s.css) {
+    if (doc.querySelector(`link[href="${href}"]`)) continue;
+    const l = doc.createElement("link");
+    l.rel = "stylesheet";
+    l.href = href;
+    doc.head.append(l);
+  }
+  try { return await importer(s.module); } catch { throw new Error("it couldn't be loaded. Check your connection and try again"); }
+}
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -198,17 +218,10 @@ export function mount(doc = document, env = {}) {
   const fetchImpl = env.fetch || globalThis.fetch.bind(globalThis);
   const loc = env.location || globalThis.location;
   /** A studio's module (STUDIOS), its stylesheets put in the page first; `env.loadStudio` in tests. */
-  const loadStudio = env.loadStudio || (async (kind) => {
-    const s = STUDIOS[kind];
-    for (const href of s.css) {
-      if (doc.querySelector(`link[href="${href}"]`)) continue;
-      const l = doc.createElement("link");
-      l.rel = "stylesheet";
-      l.href = href;
-      doc.head.append(l);
-    }
-    return import(s.module);
-  });
+  const loadStudio = env.loadStudio || ((kind) => loadStudioWith(doc, kind, (m) => import(m)));
+  // the studios open on this arena's page: { dirty() }; leaving the page with unsaved work there asks first
+  let studios = [];
+  const unsaved = () => studios.some((h) => (typeof h.dirty === "function" ? h.dirty() : !!h.dirty));
   const call = (path, opts) => api(path, opts, fetchImpl);
   const $ = (s) => root.querySelector(s);
   const el = (tag, cls, text) => {
@@ -316,11 +329,22 @@ export function mount(doc = document, env = {}) {
 
   // --- routing
 
+  let shownHash = loc.hash;
   function route() {
     const want = parseArenaRoute(loc.hash);
     const k = JSON.stringify(want);
     if (k === shown) return;
+    if (unsaved()) {
+      const w = env.window || globalThis;
+      if (typeof w.confirm === "function" && !w.confirm("A studio on this page has changes you haven't saved. Leave it and lose them?")) {
+        loc.hash = shownHash; // back where it was; that hash is the one shown, so nothing is drawn again
+        return;
+      }
+    }
+    studios = [];
+    doc.body?.classList?.remove?.("studio-full"); // a studio left in full screen
     shown = k;
+    shownHash = loc.hash;
     const mine = ++seq;
     for (const u of urls) URL.revokeObjectURL(u);
     urls = [];
@@ -632,7 +656,16 @@ export function mount(doc = document, env = {}) {
       if (kinds.has("files") || kinds.has("pack")) await editors(["files", "pack"], look);
       else if (!comod) off("This zone's operator has not turned on level files or packs from the site.");
       if (left()) return;
-      if (kinds.has("files")) lvzStudio(body, { zoneId: zone, zone: zoneWords(zone), arena }, () => editors(["files", "pack"], look, true));
+      if (kinds.has("files")) {
+        // the zone's restart, offered after a Publish when its operator lets this player restart
+        const ctl = controlKinds(policy);
+        const restart = ctl && ctl.has("restart") ? async () => {
+          const r = await ask(zone, "restart_arena", { name: arena });
+          if (!r) return null;
+          return r.ok ? { ok: true } : { ok: false, words: controlRefusal(r, policy, (x) => ownerRefusal(x, zoneMessage)) };
+        } : null;
+        lvzStudio(body, { zoneId: zone, zone: zoneWords(zone), arena }, restart, () => editors(["files", "pack"], look, true));
+      }
       const more = el("p", "hint ma-more");
       more.append("Make art for it: ", link("Ship Lab", "/create/lab/", "link"), " · ", link("Tileset tool", "/create/tiles/", "link"), " · ", link("Pack creator", "/create/#pack", "link"), ".");
       body.append(more);
@@ -643,8 +676,9 @@ export function mount(doc = document, env = {}) {
     }
   }
 
-  /** A part that opens a studio in place on asking: `go(root)` mounts it. */
-  function studioPart(body, cls, title, hint, words, go) {
+  /** A part that opens studio `kind` in place on asking: `go(root)` mounts it, inside a .create-page
+      (as on the studio's own page) that is in the page first, so the studio can measure itself. */
+  function studioPart(body, kind, cls, title, hint, words, go) {
     const sec = el("section", `ma-part ma-studio ${cls}`);
     const h = el("h3", "h3", title);
     const open = el("button", "btn btn-secondary btn-sm", words);
@@ -655,13 +689,16 @@ export function mount(doc = document, env = {}) {
     open.addEventListener("click", async () => {
       open.disabled = true;
       say(msg, "Opening…", "info");
-      const root = el("div", "ma-studio-root");
+      const wrap = el("div", "create-page ma-studio-root");
+      const root = el("div", STUDIOS[kind].root);
+      wrap.append(root);
+      sec.append(wrap);
       try {
-        await go(root);
+        studios.push(await go(root));
         open.remove();
         say(msg, "");
-        sec.append(root);
       } catch (err) {
+        wrap.remove();
         open.disabled = false;
         say(msg, `The studio didn't open: ${err && err.message ? err.message : "try again"}.`);
       }
@@ -669,25 +706,27 @@ export function mount(doc = document, env = {}) {
     body.append(sec);
   }
 
-  /** The LVZ studio on Look, on this arena: `place` { zoneId, zone, arena }; `published()` after a
-      Publish, which brings the Level files part up to date. */
-  function lvzStudio(body, place, published) {
-    studioPart(body, "ma-lvz", "LVZ studio",
+  /** The LVZ studio on Look, on this arena: `place` { zoneId, zone, arena }; `restart` the zone's
+      restart (null when this player may not); `published()` after a Publish, which brings the Level
+      files part up to date. */
+  function lvzStudio(body, place, restart, published) {
+    studioPart(body, "lvz", "ma-lvz", "LVZ studio",
       `Make or change one of ${place.arena}'s level files: images, and objects on the screen or the map. Publish puts it on ${place.arena}.`,
       "Open the LVZ studio here", async (root) => {
         const m = await loadStudio("lvz");
-        m.mount(root, { fetch: fetchImpl, place, onPublished: () => published() });
+        return m.mount(root, { fetch: fetchImpl, place, restart, onPublished: () => { Promise.resolve(published()).catch(() => {}); } });
       });
   }
 
   /** Tile Studio on Map and spawns, opened on the tileset of `map` ({ name, bytes }, as get_map sent it). */
   function tilesetStudio(body, arena, map) {
-    studioPart(body, "ma-tiles", "Tileset",
+    studioPart(body, "tiles", "ma-tiles", "Tileset",
       `Draw on ${arena}'s own tileset, the tiles inside its map. Save keeps a copy in Your tilesets.`,
       "Open its tileset in Tile Studio", async (root) => {
         const m = await loadStudio("tiles");
         const studio = m.mount(root, {});
-        await studio.openLevel(map.name, map.bytes, `${arena}'s map`);
+        if (!(await studio.openLevel(map.name, map.bytes, `${arena}'s map`))) throw new Error(`the tileset in ${arena}'s map couldn't be read`);
+        return studio;
       });
   }
 
