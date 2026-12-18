@@ -2,7 +2,8 @@
 // node --test tests/map/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MODE_SPOTS, spotProblems, spotsFit } from "../../static/map/spot-check.js";
+import { mapProblems } from "../../static/mode-wizard.js";
+import { MODE_SPOTS, baseHints, spotProblems, spotsFit } from "../../static/map/spot-check.js";
 import { fromRegions, toRegions, create } from "../../static/map/labels.js";
 
 const spawn = (team, x = 100 + team * 10, y = 100) => ({ kind: "spawn", name: `Spawn ${team}`, team, x, y, r: 3 });
@@ -13,7 +14,7 @@ const walls = (...xy) => new Set(xy.map(([x, y]) => y * 1024 + x));
 const kinds = (ps) => ps.map((p) => p.kind);
 
 test("the modes: each catalogue game mode, and which play on the arena's team spawns", () => {
-  assert.deepEqual(Object.keys(MODE_SPOTS).sort(), ["foundation.base-duel", "foundation.ctf", "foundation.duel", "foundation.escort", "foundation.hold-base", "foundation.time-trial"]);
+  assert.deepEqual(Object.keys(MODE_SPOTS).sort(), ["foundation.base-duel", "foundation.ctf", "foundation.duel", "foundation.escort", "foundation.hold-base"]);
   assert.deepEqual(Object.entries(MODE_SPOTS).filter(([, m]) => m.teams).map(([id, m]) => [id, m.teams]), [["foundation.ctf", 2]]);
 });
 
@@ -79,7 +80,7 @@ test("bases, areas and other editors' regions are not spots; walls not known che
   assert.deepEqual(spotProblems([spawn(0), spawn(1), base, foreign, ...flags], "foundation.ctf", walls([100, 100], [102, 100])), [{ kind: "in_wall", say: "The Red team spawn is inside a wall, at 100, 100: ships can't appear there. Move it onto open tiles." }]);
   assert.deepEqual(spotProblems([spawn(0, 100, 100), spawn(1), ...flags], "foundation.ctf", null), [], "no walls: nothing to say about them");
   assert.deepEqual(spotProblems([], "example.chimes", walls()), []);
-  assert.deepEqual(kinds(spotProblems(null, "foundation.ctf")), ["no_spawn", "no_spawn", "few_flags"]);
+  assert.deepEqual(kinds(spotProblems(null, "foundation.ctf")), ["no_spawn", "no_spawn"]);
 });
 
 test("labels read back from a map's regions are checked as drawn", () => {
@@ -104,24 +105,34 @@ test("an escort spawn inside a wall is named by team and stage", () => {
   assert.equal(spotProblems([stage], "foundation.escort", walls([60, 60]))[0].say, "The escort spawn of the Red team for stage 0 is inside a wall, at 60, 60: ships can't appear there. Move it onto open tiles.");
 });
 
-test("Time Trial needs at least two gates", () => {
-  const first = create("stage", 10, 10, []);
-  const second = create("stage", 20, 20, [first]);
-  const check = (labels) => spotProblems(fromRegions(toRegions(labels)), "foundation.time-trial");
-  assert.deepEqual(kinds(check([])), ["few_stages"]);
-  assert.match(check([first])[0].say, /at least 2 gates/);
-  assert.deepEqual(check([first, second]), []);
+test("base placement hints are separate from label warnings", () => {
+  const hints = (...labels) => baseHints(labels, "foundation.ctf", {});
+  assert.deepEqual(kinds(hints()), ["base_hint"]);
+  assert.deepEqual(kinds(hints(flag)), ["base_hint"]);
+  assert.deepEqual(hints(...flags), []);
+  assert.deepEqual(hints(base, create("base", 40, 40, [base])), []);
+  assert.deepEqual(kinds(baseHints([], "foundation.hold-base", {})), ["base_hint"]);
+  assert.deepEqual(baseHints([base], "foundation.hold-base", {}), []);
 });
 
-test("capture the flag needs two flag spots or two bases even with both spawns", () => {
-  const check = (...labels) => spotProblems([spawn(0), spawn(1), ...labels], "foundation.ctf");
-  assert.deepEqual(kinds(check()), ["few_flags"]);
-  assert.match(check(flag)[0].say, /2 flag spots/);
-  assert.deepEqual(check(...flags), []);
-  assert.deepEqual(check(base, create("base", 40, 40, [base])), []);
+test("base hints recognize bundle regions and numbered bases, not Database", () => {
+  const region = (name) => ({ kind: "foreign", name });
+  assert.deepEqual(baseHints([region("ctf:BaseA"), region("ctf:BaseB")], "foundation.ctf", {}), []);
+  for (const name of ["Base_1", "Base1", "hold-base:Base", "North Base"]) {
+    assert.deepEqual(baseHints([region(name)], "foundation.hold-base", {}), [], name);
+  }
+  assert.deepEqual(kinds(baseHints([region("Database")], "foundation.hold-base", {})), ["base_hint"]);
 });
 
-test("hold the base needs one base", () => {
-  assert.deepEqual(kinds(spotProblems([], "foundation.hold-base")), ["no_base"]);
-  assert.deepEqual(spotProblems([base], "foundation.hold-base"), []);
+test("wizard-drawn bases need no base or flag labels", () => {
+  for (const [id, settings, labels] of [
+    ["foundation.ctf", { BaseA: "rect:10,10,20,20", BaseB: "rect:40,40,50,50" }, [spawn(0), spawn(1)]],
+    ["foundation.hold-base", { Base: "rect:10,10,20,20" }, []],
+  ]) {
+    const fields = Object.keys(settings).map((key) => ({ key, type: "region", map: true }));
+    const map = { regions: [], walls: walls() };
+    assert.deepEqual(mapProblems(fields, settings, map), []);
+    assert.deepEqual(spotProblems(labels, id, map.walls), []);
+    assert.deepEqual(baseHints(labels, id, settings), []);
+  }
 });
