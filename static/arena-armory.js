@@ -114,7 +114,7 @@ export function addProblem(size, max, files, filesMax) {
 /** The name a kept copy of `arena`'s armory.lvz has in Your LVZ, within the Armory's 48 characters. */
 export function keptName(arena) {
   const tail = ` ${ARMORY_FILE}`;
-  return String(arena).slice(0, 48 - tail.length) + tail;
+  return Array.from(String(arena)).slice(0, 48 - tail.length).join("") + tail; // by code points: no half emoji
 }
 
 /** Appends the This arena's armory part for arena `kit.name` to `box` (kit as showFilesPart's). */
@@ -243,6 +243,7 @@ export function showArmoryPart(box, kit) {
   }
 
   async function load() {
+    const asked = new Map([...rows].map(([slot, row]) => [slot, row.seq])); // a choice made while loading wins
     const r = await lib.listAll();
     const items = r.ok && r.data && Array.isArray(r.data.items) ? r.data.items : [];
     graphics = items.filter((x) => x && x.kind === "graphic");
@@ -255,7 +256,7 @@ export function showArmoryPart(box, kit) {
       if (b.ok) {
         try {
           for (const [slot, bytes] of await readArmory(b.bytes)) {
-            if (picks.has(slot)) continue; // picked while this was read
+            if (picks.has(slot) || rows.get(slot).seq !== asked.get(slot)) continue; // picked (or set to Stock) while this was read
             picks.set(slot, { bytes, id: "", label: `From the arena's ${ARMORY_FILE}`, note: "On the arena now" });
             say(rows.get(slot).note, "On the arena now", "ok");
           }

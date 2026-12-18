@@ -387,6 +387,30 @@ test("a kept copy's name fits the Armory's 48 characters", () => {
   const long = keptName("a".repeat(60));
   assert.equal(long.length, 48);
   assert.ok(long.endsWith(" armory.lvz"));
+  const emoji = keptName("a".repeat(36) + "🚀🚀🚀");
+  assert.equal(emoji, "a".repeat(36) + "🚀 armory.lvz", "cut by code points, never half an emoji");
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(emoji));
+});
+
+test("a slot set to Stock while the arena's armory is read stays Stock", async () => {
+  const old = await buildArmory(new Map([["flag", bmp(160, 32)]]));
+  const sha = createHash("sha256").update(old).digest("hex");
+  const fetch = fakeSite({ files: [{ name: "armory.lvz", size: old.length, sha256: sha }],
+    items: [{ id: "L1", kind: "lvz", name: "duel-pit armory.lvz", sha256: sha, size: old.length, bytes: old }] });
+  const slow = async (path, init) => {
+    if (path === "/api/me/armory/L1/file") {
+      const flag = box && part(box, "This arena's armory") && pickerFor(part(box, "This arena's armory"), "flag");
+      if (flag) { flag.value = ""; await flag.fire("change"); } // the owner picks Stock for the flag meanwhile
+    }
+    return fetch(path, init);
+  };
+  let box = null;
+  const p = ownerEditors(slow, ZID, { parts: ["files", "armory"], settle: 0 });
+  box = await p;
+  await settle();
+  const sec = part(box, "This arena's armory");
+  assert.equal(pickerFor(sec, "flag").value, "");
+  assert.doesNotMatch(sec.textContent, /On the arena now/);
 });
 
 test("removing armory.lvz in Level files updates the armory part; Reset then isn't offered", async () => {
