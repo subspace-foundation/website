@@ -1169,8 +1169,8 @@ test("a saved mode's picks fill the Graphics step", async () => {
 
 test("the Map step links to the map editor on this arena's map, and checks the map again on coming back (#240)", async () => {
   const fetch = fakeSite();
-  const listeners = {};
-  globalThis.window = { addEventListener: (type, f) => { listeners[type] = f; } };
+  const win = fakeWindow();
+  globalThis.window = win;
   try {
     const { part } = await openFeatures(fetch);
     await press(part, "Yes");
@@ -1188,13 +1188,12 @@ test("the Map step links to the map editor on this arena's map, and checks the m
     await field(part, "Second player's spawn").fire("input");
     await press(part, "Next: Review");
     assert.match(words(part), /First player's spawn: this map has no region called East Base\./);
-    assert.equal(listeners.focus, undefined, "nothing to check before the editor is opened");
+    assert.equal(win.on.focus, undefined, "nothing to check before the editor is opened");
     await link.fire("click");
     // in the editor, the owner adds East Base and puts the map on; back here, the wizard reads it again
     fetch.setMap(mapB64([{ name: "North Base", x: 100, y: 100, w: 5, h: 5 }, { name: "East Base", x: 900, y: 500, w: 5, h: 5 }]));
     const reads = sent(fetch, "get_map").length;
-    await listeners.focus();
-    await settle();
+    await win.focus();
     assert.equal(sent(fetch, "get_map").length, reads + 1, "read again");
     assert.doesNotMatch(words(part), /no region called East Base/);
     assert.equal(field(part, "First player's spawn").value, "East Base", "what was typed stays");
@@ -1274,13 +1273,19 @@ test("back from the editor: no read once the Map step is left; two quick returns
     await Promise.all([first, win.focus()]);
     assert.doesNotMatch(words(part), /No spawn for the Blue team/);
     assert.match(words(part), /The map's spawns and spots fit this mode\./);
-    // the Map step is left for the review: coming back reads nothing, and stops listening
+    // the Map step is left for the review; in the editor, still open, the owner takes Blue's spawn
+    // away again: coming back reads nothing yet, but the Map step reads it when next drawn
     await press(part, "Next: Review");
     assert.match(words(part), /Capture the flag in duel-pit/);
     const reads = sent(fetch, "get_map").length;
+    fetch.setMap(mapB64(undefined, [{ team: 0, x: 102, y: 102 }]));
     await win.focus();
-    assert.equal(sent(fetch, "get_map").length, reads);
-    assert.equal(win.on.focus.size, 0, "no longer listening");
+    assert.equal(sent(fetch, "get_map").length, reads, "nothing to check on the review");
+    assert.equal(win.on.focus.size, 1, "still listening: the editor's tab is still open");
+    await press(part, "Back");
+    assert.equal(sent(fetch, "get_map").length, reads + 1, "read again on the Map step");
+    await press(part, "Next: Review");
+    assert.match(words(part), /No spawn for the Blue team/, "the map as it is now, not as it was");
   } finally {
     delete globalThis.window;
   }
@@ -1306,6 +1311,26 @@ test("on one page, a return from the editor after Review leaves the review as it
     assert.equal(sent(fetch, "get_map").length, reads, "not read under the review");
     assert.match(words(part), /Ready to add/);
     assert.doesNotMatch(words(part), /No spawn for/);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("once the wizard is closed, a return from the editor reads nothing and stops listening (#240)", async () => {
+  const fetch = fakeSite({ map: mapB64(undefined, [{ team: 0, x: 102, y: 102 }]) }); // a warning: it stays on the Map step
+  const win = fakeWindow();
+  globalThis.window = win;
+  try {
+    const { part } = await openFeatures(fetch);
+    await ctfToCheck(part);
+    await editorLinkOf(part).fire("click");
+    const wizard = part.all().find((e) => e.className === "mw");
+    assert.ok(wizard, "the wizard's box");
+    wizard.isConnected = false; // closed: taken off the page
+    const reads = sent(fetch, "get_map").length;
+    await win.focus();
+    assert.equal(sent(fetch, "get_map").length, reads);
+    assert.equal(win.on.focus.size, 0);
   } finally {
     delete globalThis.window;
   }

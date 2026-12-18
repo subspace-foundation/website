@@ -482,7 +482,9 @@ export function showModeWizard(box, ctx) {
     return fromHere() ? fromHere().graphics : {};
   }
 
-  let shown = null, opened = false; // the Map step on screen now ({ s, into }); whether the editor was opened
+  // the Map step on screen now ({ s, into }); whether the editor was opened; whether the owner came back
+  // from it while the step was off screen, so the map is to be read again
+  let shown = null, opened = false, stale = false;
   function draw() {
     shown = null; // editorLink sets it again when the Map step is drawn
     top.replaceChildren(switcher());
@@ -692,11 +694,13 @@ export function showModeWizard(box, ctx) {
   /** "Open this map in the map editor" (website#240): the arena's map in the editor, in a tab of its
       own, so what is typed here stays. When the owner comes back to this tab, the wizard reads the
       map again and checks it, as the step's button does. */
-  /** After the map editor: reads the arena's map again and checks the Map step on screen, if any. Once
-      the step is left (or the wizard closed), it stops listening; the link listens again when pressed. */
+  /** After the map editor: reads the arena's map again and checks the Map step on screen. With the
+      step off screen (another step, the review), the map is read again when the step is next drawn.
+      Once the wizard is closed, it stops listening; the link listens again when pressed. */
   async function backFromEditor() {
+    if (top.isConnected === false) { stopListening(); return; }
     const at = shown;
-    if (!at || at.into.isConnected === false) { stopListening(); return; }
+    if (!at || at.into.isConnected === false) { stale = true; return; }
     await ctx.arenaMap(true);
     if (shown === at && at.into.isConnected !== false) await mapCheck(at.s, at.into);
   }
@@ -708,6 +712,7 @@ export function showModeWizard(box, ctx) {
   function editorLink(s, into) {
     const p = el("p", "mw-editor");
     shown = { s, into };
+    if (stale) { stale = false; ctx.arenaMap(true); } // changed in the editor while this step was off screen
     if (!ctx.mapEditor) return p;
     const a = el("a", "link", "Open this map in the map editor");
     a.setAttribute("href", ctx.mapEditor(state.entry.id));

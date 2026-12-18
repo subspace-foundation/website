@@ -22,7 +22,7 @@ export const MODE_SPOTS = Object.freeze({
   "foundation.escort": { name: "Escort", teams: 0 },
 });
 
-/** A team in words, as the map editor names it: "the Red team"; past the four named, "team 5". */
+/** A team in words, as the map editor names it: "the Red team"; past the four named, "team 4" (numbered from 0, as the editor does). */
 const teamWords = (t) => (TEAMS[t] ? `the ${TEAMS[t]} team` : `team ${t}`);
 /** A label in words: "the Red team spawn", "Flag spot 2", "Escort route point 3", "the flag spawn
     area". Route points are numbered from 1 and escort spawns by stage from 0, as the editor has them;
