@@ -6,36 +6,39 @@ import { MODE_SPOTS, spotProblems, spotsFit } from "../../static/map/spot-check.
 import { fromRegions, toRegions, create } from "../../static/map/labels.js";
 
 const spawn = (team, x = 100 + team * 10, y = 100) => ({ kind: "spawn", name: `Spawn ${team}`, team, x, y, r: 3 });
+const flag = create("flagspot", 30, 30, []);
+const flags = [flag, create("flagspot", 40, 40, [flag])];
+const base = create("base", 20, 20, []);
 const walls = (...xy) => new Set(xy.map(([x, y]) => y * 1024 + x));
 const kinds = (ps) => ps.map((p) => p.kind);
 
 test("the modes: each catalogue game mode, and which play on the arena's team spawns", () => {
-  assert.deepEqual(Object.keys(MODE_SPOTS).sort(), ["foundation.base-duel", "foundation.ctf", "foundation.duel", "foundation.escort", "foundation.hold-base"]);
+  assert.deepEqual(Object.keys(MODE_SPOTS).sort(), ["foundation.base-duel", "foundation.ctf", "foundation.duel", "foundation.escort", "foundation.hold-base", "foundation.time-trial"]);
   assert.deepEqual(Object.entries(MODE_SPOTS).filter(([, m]) => m.teams).map(([id, m]) => [id, m.teams]), [["foundation.ctf", 2]]);
 });
 
 test("capture the flag: a spawn for each of its two teams fits", () => {
-  const ps = spotProblems([spawn(0), spawn(1)], "foundation.ctf", walls());
+  const ps = spotProblems([spawn(0), spawn(1), ...flags], "foundation.ctf", walls());
   assert.deepEqual(ps, []);
   assert.equal(spotsFit(ps), "The map's spawns and spots fit this mode.");
 });
 
 test("a missing team spawn is said by team", () => {
-  const ps = spotProblems([spawn(0)], "foundation.ctf", walls());
+  const ps = spotProblems([spawn(0), ...flags], "foundation.ctf", walls());
   assert.deepEqual(kinds(ps), ["no_spawn"]);
   assert.equal(ps[0].say, "No spawn for the Blue team: Capture the flag plays 2 teams, and without one its ships appear anywhere on the map. Add a Team spawn for Blue in the map editor.");
-  assert.deepEqual(kinds(spotProblems([], "foundation.ctf")), ["no_spawn", "no_spawn"], "none at all: both");
+  assert.deepEqual(kinds(spotProblems([...flags], "foundation.ctf")), ["no_spawn", "no_spawn"], "none at all: both");
   assert.equal(spotsFit(ps), "");
 });
 
 test("two spawns for one team: the arena takes only the last", () => {
-  const ps = spotProblems([spawn(0), spawn(0, 300, 300), spawn(1)], "foundation.ctf", walls());
+  const ps = spotProblems([spawn(0), spawn(0, 300, 300), spawn(1), ...flags], "foundation.ctf", walls());
   assert.deepEqual(kinds(ps), ["two_spawns"]);
   assert.equal(ps[0].say, "2 spawns for the Red team: the arena takes only the last one. Keep one, or move the others to another team.");
 });
 
 test("a spawn for a team the mode doesn't play is said once per team", () => {
-  const ps = spotProblems([spawn(0), spawn(1), spawn(2), spawn(2, 400, 400), spawn(3)], "foundation.ctf", walls());
+  const ps = spotProblems([spawn(0), spawn(1), spawn(2), spawn(2, 400, 400), spawn(3), ...flags], "foundation.ctf", walls());
   assert.deepEqual(kinds(ps), ["extra_spawn", "extra_spawn"]);
   assert.equal(ps[0].say, "A spawn for the Green team, which Capture the flag doesn't play: its 2 teams are Red and Blue.");
   assert.match(ps[1].say, /^A spawn for the Yellow team/);
@@ -64,27 +67,28 @@ test("a spot inside a wall, for every mode: spawns, flag spots, the flag spawn a
 
 test("modes that place ships by their own settings don't ask for team spawns", () => {
   for (const id of ["foundation.duel", "foundation.base-duel", "foundation.hold-base", "foundation.escort"]) {
-    assert.deepEqual(spotProblems([], id, walls()), [], id);
-    assert.deepEqual(spotProblems([spawn(3)], id, walls()), [], `${id}: any team's spawn is fine`);
+    const labels = id === "foundation.hold-base" ? [base] : [];
+    assert.deepEqual(spotProblems(labels, id, walls()), [], id);
+    assert.deepEqual(spotProblems([...labels, spawn(3)], id, walls()), [], `${id}: any team's spawn is fine`);
   }
 });
 
 test("bases, areas and other editors' regions are not spots; walls not known check nothing; other modes have none", () => {
   const base = { kind: "base", name: "Base", team: 0, x: 100, y: 100, w: 5, h: 5 };
   const foreign = { kind: "foreign", name: "Old", region: {}, x: 100, y: 100, w: 1, h: 1 };
-  assert.deepEqual(spotProblems([spawn(0), spawn(1), base, foreign], "foundation.ctf", walls([100, 100], [102, 100])), [{ kind: "in_wall", say: "The Red team spawn is inside a wall, at 100, 100: ships can't appear there. Move it onto open tiles." }]);
-  assert.deepEqual(spotProblems([spawn(0, 100, 100), spawn(1)], "foundation.ctf", null), [], "no walls: nothing to say about them");
+  assert.deepEqual(spotProblems([spawn(0), spawn(1), base, foreign, ...flags], "foundation.ctf", walls([100, 100], [102, 100])), [{ kind: "in_wall", say: "The Red team spawn is inside a wall, at 100, 100: ships can't appear there. Move it onto open tiles." }]);
+  assert.deepEqual(spotProblems([spawn(0, 100, 100), spawn(1), ...flags], "foundation.ctf", null), [], "no walls: nothing to say about them");
   assert.deepEqual(spotProblems([], "example.chimes", walls()), []);
-  assert.deepEqual(spotProblems(null, "foundation.ctf").length, 2);
+  assert.deepEqual(kinds(spotProblems(null, "foundation.ctf")), ["no_spawn", "no_spawn", "few_flags"]);
 });
 
 test("labels read back from a map's regions are checked as drawn", () => {
   const labels = fromRegions(toRegions([spawn(0, 10, 10), spawn(0, 20, 20)]));
-  assert.deepEqual(kinds(spotProblems(labels, "foundation.ctf", walls([10, 10]))), ["two_spawns", "no_spawn", "in_wall"], "team by team, then the walls");
+  assert.deepEqual(kinds(spotProblems([...labels, ...flags], "foundation.ctf", walls([10, 10]))), ["two_spawns", "no_spawn", "in_wall"], "team by team, then the walls");
 });
 
 test("a spawn for each team past the mode's, in team order (10 after 2)", () => {
-  const ps = spotProblems([spawn(0), spawn(1), spawn(10), spawn(2)], "foundation.ctf", walls());
+  const ps = spotProblems([spawn(0), spawn(1), spawn(10), spawn(2), ...flags], "foundation.ctf", walls());
   assert.deepEqual(kinds(ps), ["extra_spawn", "extra_spawn"]);
   assert.match(ps[0].say, /^A spawn for the Green team/);
   assert.match(ps[1].say, /^A spawn for team 10, which/);
@@ -98,4 +102,26 @@ test("an escort route point inside a wall: the beacon can't reach it", () => {
 test("an escort spawn inside a wall is named by team and stage", () => {
   const stage = create("stage", 60, 60, []);
   assert.equal(spotProblems([stage], "foundation.escort", walls([60, 60]))[0].say, "The escort spawn of the Red team for stage 0 is inside a wall, at 60, 60: ships can't appear there. Move it onto open tiles.");
+});
+
+test("Time Trial needs at least two gates", () => {
+  const first = create("stage", 10, 10, []);
+  const second = create("stage", 20, 20, [first]);
+  const check = (labels) => spotProblems(fromRegions(toRegions(labels)), "foundation.time-trial");
+  assert.deepEqual(kinds(check([])), ["few_stages"]);
+  assert.match(check([first])[0].say, /at least 2 gates/);
+  assert.deepEqual(check([first, second]), []);
+});
+
+test("capture the flag needs two flag spots or two bases even with both spawns", () => {
+  const check = (...labels) => spotProblems([spawn(0), spawn(1), ...labels], "foundation.ctf");
+  assert.deepEqual(kinds(check()), ["few_flags"]);
+  assert.match(check(flag)[0].say, /2 flag spots/);
+  assert.deepEqual(check(...flags), []);
+  assert.deepEqual(check(base, create("base", 40, 40, [base])), []);
+});
+
+test("hold the base needs one base", () => {
+  assert.deepEqual(kinds(spotProblems([], "foundation.hold-base")), ["no_base"]);
+  assert.deepEqual(spotProblems([base], "foundation.hold-base"), []);
 });

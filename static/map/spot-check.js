@@ -15,10 +15,14 @@ import { N, TEAMS, kindOf, shapeOf } from "./labels.js";
     spawns; duel, base-duel, hold-base and escort place ships (or have the zone's teams) by their own
     settings, which the wizard's map step places. */
 export const MODE_SPOTS = Object.freeze({
-  "foundation.ctf": { name: "Capture the flag", teams: 2 },
+  // features/ctf/feature.toml: owner.settings BaseA and BaseB, a flag each (summary).
+  "foundation.ctf": { name: "Capture the flag", teams: 2, flags: 2 },
+  // features/time-trial/feature.toml: pack_settings.gates.min.
+  "foundation.time-trial": { name: "Time Trial", teams: 0, stages: 2 },
   "foundation.duel": { name: "Duel", teams: 0 },
   "foundation.base-duel": { name: "Base duel", teams: 0 },
-  "foundation.hold-base": { name: "Hold the base", teams: 0 },
+  // features/hold-base/feature.toml: one Base in owner.settings.
+  "foundation.hold-base": { name: "Hold the base", teams: 0, bases: 1 },
   "foundation.escort": { name: "Escort", teams: 0 },
 });
 
@@ -46,8 +50,8 @@ const wallAt = (walls, x, y) => !!walls && x >= 0 && y >= 0 && x < N && y < N &&
 /** What is wrong with the map's `labels` (labels.js fromRegions) for mode `featureId`, on a map whose
     wall tiles are `walls` (a Set of y * 1024 + x, as map-place.js mapOf has them; null: not known).
     [{ kind, say }] in the order: each team the mode plays (no spawn, or more than one), a spawn for a
-    team the mode doesn't play, then spots inside walls in the labels' order. Kinds: "no_spawn", "two_spawns",
-    "extra_spawn", "in_wall". [] when it all fits, or for a mode not in MODE_SPOTS. */
+    team the mode doesn't play, missing gates, flags or bases, then spots inside walls in the labels' order.
+    [] when it all fits, or for a mode not in MODE_SPOTS. */
 export function spotProblems(labels, featureId, walls = null) {
   const mode = MODE_SPOTS[featureId];
   if (!mode) return [];
@@ -62,6 +66,19 @@ export function spotProblems(labels, featureId, walls = null) {
     }
     for (const t of [...new Set(spawns.filter((l) => l.team >= mode.teams).map((l) => l.team))].sort((x, y) => x - y)) {
       out.push({ kind: "extra_spawn", say: `A spawn for ${teamWords(t)}, which ${mode.name} doesn't play: its ${mode.teams} teams are ${TEAMS.slice(0, mode.teams).join(" and ")}.` });
+    }
+  }
+  if (mode.stages && list.filter((l) => l.kind === "stage").length < mode.stages) {
+    out.push({ kind: "few_stages", say: `${mode.name} needs at least ${mode.stages} gates. Add the missing stages to the course.` });
+  }
+  if (mode.flags || mode.bases) {
+    // The wizard can also use named regions from other editors, such as "North Base".
+    const bases = list.filter((l) => l.kind === "base" || (l.kind === "foreign" && /\bbase\b/i.test(l.name))).length;
+    if (mode.flags && bases < mode.flags && list.filter((l) => l.kind === "flagspot").length < mode.flags) {
+      out.push({ kind: "few_flags", say: `${mode.name} needs ${mode.flags} flag spots or bases. Mark one for each team in the map editor.` });
+    }
+    if (mode.bases && bases < mode.bases) {
+      out.push({ kind: "no_base", say: `${mode.name} needs a base. Draw a Base in the map editor.` });
     }
   }
   for (const l of list) {
