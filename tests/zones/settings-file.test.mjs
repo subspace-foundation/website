@@ -122,6 +122,31 @@ test("changes go to the zone in batches of at most 64", () => {
 });
 
 test("what the import did, in a sentence", () => {
-  assert.equal(importWords("arena.conf", { changes: [1, 2, 3], same: [1], skipped: [1, 2] }), "From arena.conf: 3 settings filled in, 1 already the same, 2 lines skipped.");
+  assert.equal(importWords("arena.conf", { changes: [1, 2, 3], same: [1], skipped: [{ line: 4 }, { line: 9 }] }), "From arena.conf: 3 settings filled in, 1 already the same, 2 lines skipped.");
   assert.equal(importWords("a.set", { changes: [1], same: [], skipped: [] }), "From a.set: 1 setting filled in.");
+});
+
+test("a line of exactly MAX_LINE characters is read; one more is skipped", () => {
+  const at = "A=" + "x".repeat(MAX_LINE - 2), over = "B=" + "x".repeat(MAX_LINE - 1);
+  const { entries, skipped } = parse(`[S]\n${at}\n${over}`);
+  assert.deepEqual(entries.map((e) => e.key), ["A"]);
+  assert.deepEqual(skipped.map((s) => s.line), [3]);
+});
+
+test("a ship's section matches however the zone writes it: [Warbird] and Ship1 are one ship, both ways", () => {
+  const zone = [{ section: "Ship1", key: "InitialSpeed", type: { type: "int", min: 0, max: 5000 }, value: null },
+    { section: "Javelin", key: "MaxBombs", type: { type: "int", min: 0, max: 3 }, value: null }];
+  const out = sortOut(parse("[Warbird]\nInitialSpeed=2000\n[Ship2]\nMaxBombs=2\n").entries, zone, { problem: valueProblem });
+  assert.deepEqual(out.changes.map((c) => [c.section, c.key, c.value]), [["Ship1", "InitialSpeed", "2000"], ["Javelin", "MaxBombs", "2"]], "in the zone's spelling");
+  assert.deepEqual(out.skipped, []);
+  const all = sortOut(parse("[All]\nMaxBombs=1\n").entries, zone, { problem: valueProblem });
+  assert.deepEqual(all.changes.map((c) => c.section), ["Javelin"], "[All] reaches the ships the zone lists");
+  assert.equal(all.skipped.length, 7, "the other seven are locked");
+  assert.match(importWords("a.conf", all), /1 line skipped/, "one line, though seven settings");
+});
+
+test("two lines for one setting ([Warbird] and [Ship1]) give one change, the later line's", () => {
+  const zone = [{ section: "Warbird", key: "BulletSpeed", type: { type: "int", min: 0, max: 5000 }, value: null }];
+  const out = sortOut(parse("[Warbird]\nBulletSpeed=1\n[Ship1]\nBulletSpeed=2\n").entries, zone, { problem: valueProblem });
+  assert.deepEqual(out.changes, [{ section: "Warbird", key: "BulletSpeed", value: "2", line: 4 }]);
 });

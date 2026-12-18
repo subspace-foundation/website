@@ -17,7 +17,7 @@ import { showMapPart } from "./arena-map.js";
 import { showFilesPart, showPackPart } from "./arena-look.js";
 import { showOwnerFeatures } from "./zone-owner-features.js";
 import { settingsEditor } from "./owner-settings.js";
-import { showControls, controlKinds } from "./arena-controls.js";
+import { showControls, controlKinds, controlRefusal } from "./arena-controls.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -252,6 +252,8 @@ export async function showOwnerEditors(name, box, ctx) {
         },
         onSaved: () => { if (ctx.onChanged) ctx.onChanged(); },
         restart: Boolean(controls && controls.has("restart")), // offered after Apply
+        restartRefused: (r) => controlRefusal(r, policy, refused),
+        onRestarted: (c) => { if (ctx.onControls) ctx.onControls(c); },
       });
     }
     box.append(sec);

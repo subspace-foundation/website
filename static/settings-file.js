@@ -19,7 +19,12 @@ export const MAX_LINE = 4096;
 /** The most changes one set_arena_settings call carries (zone-link: 1–64). */
 export const BATCH = 64;
 
-export const SHIPS = ["Warbird", "Javelin", "Spider", "Leviathan", "Terrier", "Weasel", "Lancaster", "Shark"];
+import { SHIPS, shipOf } from "./ship-wizard.js";
+export { SHIPS };
+
+/** A section as the zone and a file may both mean it: a ship's name and Ship1…Ship8 are one ship
+    (settings files use one, zones may list the other); any other section in lower case. */
+const sectionId = (section) => { const i = shipOf(section); return i >= 0 ? `ship#${i}` : String(section).toLowerCase(); };
 
 /** A section or key as zone-link writes one: 1–64 of A–Z, a–z, 0–9, _ and -. */
 const isWord = (s) => /^[A-Za-z0-9_-]{1,64}$/.test(s);
@@ -98,28 +103,36 @@ export function parse(text) {
 /**
  * Sorts a file's entries against the arena's owner settings (arena_content's `settings`):
  * { changes: [{ section, key, value, line }], same: [...], skipped: [{ line, text, why }] }.
+ * - A ship's section matches either way it is written ([Warbird] and Ship1 are one ship).
  * - A setting the zone doesn't list for owners is skipped: the zone locks it, and says so.
  * - [Packs] is skipped: an arena's packs change only on the Look tab (set_arena_pack).
  * - A value its type refuses is skipped with the reason (`problem(type, value)`, owner-settings.js's
  *   valueProblem); an empty value means the arena's default.
  * - A value already the setting's current one (`now`: "Section:Key" → the editor's value, "" for the
  *   default) is `same`.
- * Changes carry the section and key as the zone writes them, in the file's order.
+ * Changes carry the section and key as the zone writes them, in the file's order; two lines for one
+ * setting ([Warbird] and [Ship1], say) give one change, the later line's.
  */
 export function sortOut(entries, settings, { now = {}, problem = () => "" } = {}) {
-  const own = new Map(settings.map((s) => [`${s.section}:${s.key}`.toLowerCase(), s]));
-  const changes = [], same = [], skipped = [];
+  const own = new Map(settings.map((s) => [`${sectionId(s.section)}:${s.key.toLowerCase()}`, s]));
+  const picked = new Map(); // the zone's "Section:Key" → its entry, the later line winning
+  const skipped = [];
   for (const e of entries) {
     const text = `${e.section}:${e.key}`;
     if (e.section.toLowerCase() === "packs") { skipped.push({ line: e.line, text, why: "packs change only on the Look tab" }); continue; }
-    const s = own.get(text.toLowerCase());
+    const s = own.get(`${sectionId(e.section)}:${e.key.toLowerCase()}`);
     if (!s) { skipped.push({ line: e.line, text, why: "this zone doesn't let owners change it" }); continue; }
     const p = problem(s.type, e.value);
     if (p) { skipped.push({ line: e.line, text, why: p }); continue; }
     const id = `${s.section}:${s.key}`;
+    picked.delete(id); // keeps the file's order for the line that counts
+    picked.set(id, { section: s.section, key: s.key, value: e.value, line: e.line });
+  }
+  const changes = [], same = [];
+  for (const [id, c] of picked) {
+    const s = settings.find((x) => `${x.section}:${x.key}` === id);
     const current = id in now ? now[id] : (s.value ?? "");
-    const c = { section: s.section, key: s.key, value: e.value, line: e.line };
-    (current === e.value ? same : changes).push(c);
+    (current === c.value ? same : changes).push(c);
   }
   return { changes, same, skipped };
 }
@@ -137,6 +150,8 @@ export function importWords(file, { changes, same, skipped }) {
   const n = (k, one, many) => (k === 1 ? `1 ${one}` : `${k} ${many}`);
   const parts = [`${n(changes.length, "setting", "settings")} filled in`];
   if (same.length) parts.push(`${same.length} already the same`);
-  if (skipped.length) parts.push(`${n(skipped.length, "line", "lines")} skipped`);
+  // [All] makes one line into eight settings: count lines, not settings
+  const lines = new Set(skipped.map((k) => k.line)).size;
+  if (lines) parts.push(`${n(lines, "line", "lines")} skipped`);
   return `From ${file}: ${parts.join(", ")}.`;
 }

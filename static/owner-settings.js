@@ -213,7 +213,8 @@ export const cannotPreview = (r) => !!(r && r.data && r.data.error && r.data.err
 /** Builds the All settings editor into `sec`. ctx: { el, id, button, status, say, name (the arena),
     op (the write: set_arena_settings), ask(op, args) → the zone's answer ({ok, data}) or null,
     refused(r) → words, onSaved(), restart (the zone lets this player restart the arena) }. `list`:
-    arena_content's settings. Returns { set(section, key, value), get(id), watch(f), importText(file,
+    arena_content's settings. restartRefused(r) words a restart's refusal, onRestarted(controls)
+    hears one. Returns { set(section, key, value), get(id), watch(f), importText(file,
     text), importFile(file) } for the wizard, the spawn placer and the settings file. */
 export function settingsEditor(sec, list, ctx) {
   const { el, id, button, status, say } = ctx;
@@ -392,18 +393,18 @@ export function settingsEditor(sec, list, ctx) {
     out.skipped = [...read.skipped, ...out.skipped].sort((a, b) => a.line - b.line);
     for (const c of out.changes) { const r = rows.get(`${c.section}:${c.key}`); if (r) r.set(c.value); }
     changed();
-    const words = importWords(name, out);
+    const words = importWords(name, out) + (out.changes.some((c) => c.value === "") ? " An empty value puts a setting back to the arena's default." : "");
     if (!read.entries.length) say(impMsg, `${name} has no settings in it (expected [Section] and Key=Value lines).`);
     else say(impMsg, out.changes.length ? `${words} Review and apply to see what the zone would change.` : words, out.changes.length ? "ok" : "info");
     skippedBox.replaceChildren();
     skippedBox.hidden = !out.skipped.length;
     if (out.skipped.length) {
-      skippedBox.append(el("summary", "", out.skipped.length === 1 ? "1 line skipped" : `${out.skipped.length} lines skipped`));
+      const n = new Set(out.skipped.map((k) => k.line)).size;
+      skippedBox.append(el("summary", "", n === 1 ? "1 line skipped" : `${n} lines skipped`));
       const ul = el("ul", "os-skiplist");
       for (const k of out.skipped) ul.append(el("li", "", `Line ${k.line}: ${k.text}: ${k.why}.`));
       skippedBox.append(ul);
     }
-    if (out.changes.length && only.checked) filter();
     return out;
   }
   /** importText for a File (or { name, size, text() }), refusing one over the size limit unread. */
@@ -451,17 +452,31 @@ export function settingsEditor(sec, list, ctx) {
   // which), so a zone that lets this player restart offers it.
   const again = el("div", "os-restart");
   again.hidden = true;
-  const againBtn = button("Restart arena now", "btn btn-secondary btn-sm");
+  const againBtn = button("Restart arena now…", "btn btn-secondary btn-sm");
   const againMsg = status();
-  again.append(el("span", "hint", "Most settings apply at once; some only once the arena restarts. A restart sends everyone in it back in, and scores start over."), againBtn, againMsg);
-  againBtn.addEventListener("click", async () => {
-    againBtn.disabled = true;
-    say(againMsg, "Asking the zone to restart the arena…", "info");
-    const r = await ctx.ask("restart_arena", { name: ctx.name });
-    againBtn.disabled = false;
-    if (!r) return;
-    if (r.ok) { say(againMsg, "The arena is restarting.", "ok"); againBtn.disabled = true; }
-    else say(againMsg, ctx.refused(r));
+  const againAsk = el("div", "os-confirm");
+  again.append(el("span", "hint", "Most settings apply at once; some only once the arena restarts."), againBtn, againAsk, againMsg);
+  // asked first, as the Controls part asks: a restart sends everyone in the arena back in
+  againBtn.addEventListener("click", () => {
+    if (againAsk.children.length) return;
+    const yes = button(`Restart ${ctx.name}`, "btn btn-primary btn-sm");
+    const no = button("Cancel", "btn btn-text btn-sm");
+    const acts = el("div", "acts");
+    acts.append(yes, no);
+    againAsk.replaceChildren(el("p", "", `Restart ${ctx.name} now? Everyone in it re-enters and the scores start over.`), acts);
+    yes.focus?.();
+    no.addEventListener("click", () => { againAsk.replaceChildren(); againBtn.focus?.(); });
+    yes.addEventListener("click", async () => {
+      yes.disabled = true;
+      say(againMsg, "Asking the zone to restart the arena…", "info");
+      const r = await ctx.ask("restart_arena", { name: ctx.name });
+      againAsk.replaceChildren();
+      if (!r) return;
+      if (!r.ok) { say(againMsg, (ctx.restartRefused || ctx.refused)(r)); againMsg.focus?.(); return; }
+      say(againMsg, `${ctx.name} restarted. Players in it re-entered and the scores started over.`, "ok");
+      againBtn.disabled = true;
+      if (ctx.onRestarted) ctx.onRestarted(r.data && r.data.ok);
+    });
   });
   // The preview: a dialog with the zone's diff (or the editor's own) and Apply.
   const preview = el("dialog", "os-preview");
@@ -516,6 +531,9 @@ export function settingsEditor(sec, list, ctx) {
     preview.replaceChildren();
   };
   preview.addEventListener("close", () => { pending = null; preview.hidden = true; });
+  // while Apply writes (in batches), the preview stays: Escape doesn't close it under a running save
+  let saving = false;
+  preview.addEventListener("cancel", (e) => { if (saving) e.preventDefault(); });
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -527,7 +545,7 @@ export function settingsEditor(sec, list, ctx) {
     review.disabled = true;
     say(msg, "Asking the zone what would change…", "info");
     // set_arena_settings takes at most 64 changes a call: a longer list is previewed in batches
-    let answer = { changes: [], refused: [] }, own = false;
+    let answer = { changes: [], refused: [] }, own = false, first = true;
     for (const part of batches(changes)) {
       const r = await ctx.ask(ctx.op, { name: ctx.name, changes: part, dry_run: true });
       if (!r) { review.disabled = false; return; }
@@ -535,8 +553,9 @@ export function settingsEditor(sec, list, ctx) {
         const a = r.data && r.data.ok ? r.data.ok : {};
         answer.changes.push(...(a.changes || []));
         answer.refused.push(...(a.refused || []));
-      } else if (cannotPreview(r)) { answer = localPreview(list, changes); own = true; break; }
+      } else if (first && cannotPreview(r)) { answer = localPreview(list, changes); own = true; break; }
       else { review.disabled = false; say(msg, ctx.refused(r)); return; }
+      first = false;
     }
     review.disabled = false;
     showPreview(changes, answer, own);
@@ -560,6 +579,7 @@ export function settingsEditor(sec, list, ctx) {
     apply.addEventListener("click", async () => {
       if (!pending || apply.disabled) return;
       apply.disabled = true;
+      saving = true; back.disabled = true;
       say(pmsg, "Saving…", "info");
       const sending = pending;
       // in batches of at most 64, in order; a refused batch stops there, and what was saved stays saved
@@ -575,11 +595,12 @@ export function settingsEditor(sec, list, ctx) {
         saved += part.length;
       }
       apply.disabled = false;
+      saving = false; back.disabled = false;
       if (refusal !== null && !saved) { if (refusal) { say(pmsg, refusal); pmsg.focus?.(); } return; }
       for (const r2 of rows.values()) r2.check();
       closePreview();
       changed();
-      if (refusal !== null) say(msg, `Saved ${saved} of ${sending.length} settings; the rest weren't${refusal ? `: ${refusal}` : "."}`);
+      if (refusal !== null) { say(msg, `Saved ${saved} of ${sending.length} settings; the rest weren't${refusal ? `: ${refusal}` : "."}`); msg.focus?.(); }
       else say(msg, sending.length === 1 ? "Saved 1 setting." : `Saved ${sending.length} settings.`, "ok");
       if (ctx.restart) { again.hidden = false; againBtn.disabled = false; say(againMsg, "", "info"); }
       if (ctx.onSaved) ctx.onSaved();

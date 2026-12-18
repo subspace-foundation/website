@@ -374,7 +374,6 @@ test("a settings file fills the rows it may, says what it skipped and why, and n
   assert.equal(box("Team:MaxPerTeam").value, "10");
   assert.equal(box("Flag:FlagDropOnDeath").value, "1");
   assert.match(sec.textContent, /From arena\.conf: 2 settings filled in, 1 already the same, 4 lines skipped\. Review and apply to see what the zone would change\./);
-  assert.match(sec.textContent, /4 lines skipped/);
   assert.match(sec.textContent, /Line 6: Javelin:BulletSpeed: this zone doesn't let owners change it\./, "a locked key, with the reason");
   assert.match(sec.textContent, /Line 8: Warbird:BulletSpeed: From 1000 to 5000\./, "a value its type refuses");
   assert.match(sec.textContent, /Line 12: Packs:Required: packs change only on the Look tab\./);
@@ -451,10 +450,66 @@ test("after Apply, a zone that lets owners restart offers a restart; one that do
     const offer = sec.all().find((e) => e.className === "os-restart");
     assert.equal(offer.hidden, !restart);
     if (restart) {
-      await sec.button("Restart arena now").click();
+      await sec.button("Restart arena now…").click();
+      await settle();
+      assert.deepEqual(calls.filter((o) => o === "restart_arena"), [], "asked first: nothing sent on one click");
+      assert.match(sec.textContent, /Restart duel-pit now\? Everyone in it re-enters and the scores start over\./);
+      await sec.button("Restart duel-pit").click();
       await settle();
       assert.deepEqual(calls.filter((o) => o === "restart_arena"), ["restart_arena"]);
-      assert.match(sec.textContent, /The arena is restarting\./);
+      assert.match(sec.textContent, /duel-pit restarted\./);
     }
   }
+});
+
+test("a refused restart is worded as a control op's; Cancel sends nothing", async () => {
+  const settings = SETTINGS();
+  const z = zone(settings);
+  const calls = [];
+  const ask = async (op, args) => { calls.push(op); if (op === "restart_arena") return { ok: false, status: 409, data: { error: { zone_code: "not_running" } } }; return z.ask(op, args); };
+  const k = kit();
+  const sec = k.el("div", "ow-part");
+  settingsEditor(sec, settings, { ...k, name: "duel-pit", op: "set_arena_settings", ask, restart: true, restartRefused: (r) => `control: ${r.data.error.zone_code}` });
+  sec.all().find((e) => e.dataset.setting === "Team:MaxPerTeam").value = "10";
+  await sec.querySelector("form").fire("submit"); await settle();
+  await sec.button("Apply 1 change").click(); await settle();
+  await sec.button("Restart arena now…").click();
+  await sec.button("Cancel").click();
+  assert.deepEqual(calls.filter((o) => o === "restart_arena"), []);
+  await sec.button("Restart arena now…").click();
+  await sec.button("Restart duel-pit").click(); await settle();
+  assert.match(sec.textContent, /control: not_running/);
+});
+
+test("an older zone that can't preview, with more than 64 changes: the site's own diff, then a write in batches", async () => {
+  const settings = MANY();
+  const { sec, z, editor } = open(settings, { dry: "old" });
+  editor.importText("big.conf", "[Many]\n" + settings.map((s) => `${s.key}=5`).join("\n"));
+  await sec.querySelector("form").fire("submit");
+  await settle();
+  assert.match(sec.textContent, /This zone can't preview changes/);
+  await sec.button("Apply 70 changes").click();
+  await settle(); await settle();
+  assert.deepEqual(z.calls.map((c) => [c.args.dry_run === true, c.args.changes.length]), [[true, 64], [false, 64], [false, 6]]);
+  assert.ok(settings.every((s) => s.value === "5"));
+});
+
+test("while Apply writes, Escape doesn't close the preview, and Keep editing is off", async () => {
+  const settings = MANY();
+  let release;
+  const z = zone(settings);
+  const ask = async (op, args) => { if (!args.dry_run && op === "set_arena_settings") await new Promise((r) => { release = r; }); return z.ask(op, args); };
+  const { sec, editor } = open(settings, { ask });
+  editor.importText("big.conf", "[Many]\nK1=5\n");
+  await sec.querySelector("form").fire("submit");
+  await settle();
+  const dialog = sec.all().find((e) => e.tagName === "DIALOG");
+  const applying = sec.button("Apply 1 change").click(); // held by the zone until release()
+  await settle();
+  let prevented = false;
+  await dialog.fire("cancel", { preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true, "Escape is held while the save runs");
+  assert.equal(sec.button("Keep editing").disabled, true);
+  release(); await applying; await settle();
+  assert.match(sec.textContent, /Saved 1 setting\./);
 });
