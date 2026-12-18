@@ -1069,7 +1069,7 @@ class SamePackAsPublished(unittest.TestCase):
     def test_the_sources_pin_the_voice_menu_to_the_published_zip(self):
         conf = tomllib.loads((Path(build.__file__).parent / "sources.toml").read_text("utf-8"))
         [shipped] = [s for s in conf["pack_source"] if "voice-menu" in s.get("packs", [])]
-        [entry] = [e for e in conf.get("feature_candidates", []) + conf.get("features", [])
+        [entry] = [e for e in conf["features"]
                    if e["folder"] == "features/voice-menu"]
         self.assertEqual((entry["pack"]["repo"], entry["pack"]["rev"], entry["pack"]["path"]),
                          (shipped["repo"], shipped["rev"], f"{shipped['path']}/voice-menu.zip"))

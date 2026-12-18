@@ -250,13 +250,13 @@ folder = "features/time-trial-1.0.0"
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "d3913c79cbf17a7d4c5cb5f9545f38ab1c46681a", path = "examples/time-trial" }
 
 # README wording only (website#368). The pack is the same as in 1.0.0.
-[[feature_candidates]]
+[[features]]
 name = "Voice menu 1.0.1"
 folder = "features/voice-menu"
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "739cdeb6adce70fff521b5fc297e5c546241fd58", path = "packs/voice-menu.zip" }
 
 # README wording only (website#368). The pack is the same as in 1.0.0.
-[[feature_candidates]]
+[[features]]
 name = "Time Trial 1.0.1"
 folder = "features/time-trial"
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "d3913c79cbf17a7d4c5cb5f9545f38ab1c46681a", path = "examples/time-trial" }

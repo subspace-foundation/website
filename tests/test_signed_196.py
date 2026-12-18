@@ -41,8 +41,7 @@ class SignedThree(unittest.TestCase):
 
     def test_the_three_are_features_on_their_own_folders_and_none_are_candidates(self):
         c = conf()
-        self.assertEqual([e["folder"] for e in c["feature_candidates"]],
-                         ["features/voice-menu", "features/time-trial"])
+        self.assertEqual(c.get("feature_candidates", []), [])
         by_name = {e["name"]: e for e in c["features"]}
         for name, (folder, fid, version) in SIGNED.items():
             build.check_feature_entry(by_name[name])
