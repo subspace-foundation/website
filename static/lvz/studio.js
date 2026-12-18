@@ -16,6 +16,9 @@
 //                                        send them: one opens when Your LVZ or Your maps keeps a copy
 //                                        with the same SHA-256.
 // Map objects are typed in here; placing them on the map itself is the map editor's (#337).
+// opts: fetch; place, an arena picked up front ({ zoneId, zone, arena }, as on the arena page's
+// Look tab), which the arena picker then shows alone; onPublished(files), told the arena's .lvz files
+// after a Publish.
 // Text goes in with textContent only.
 import { Lvz } from "./lvz.js";
 import { Lvl } from "../map/lvl.js";
@@ -27,7 +30,7 @@ import { myArenas, zoneOp } from "../map/arena-send.js";
 import { upload, uploadWords } from "../uploads.js";
 import { sha256Hex, sameUpload, ownerRefusal } from "../zone-owner.js";
 import { zoneMessage } from "../zones.js";
-import { LVZ_MAX, kb, tooBig, arenaSafe, lvzItems, arenaFiles, keptCopy, openGroups, arenaChoices } from "./studio-data.js";
+import { LVZ_MAX, kb, tooBig, arenaSafe, lvzItems, arenaFiles, keptCopy, openGroups, arenaChoices, fixedArena } from "./studio-data.js";
 
 const ask = (t, o) => Dlg.confirm(t, o);
 const askText = (t, o) => Dlg.prompt(t, o);
@@ -117,7 +120,7 @@ export function mount(root, opts = {}) {
   root.innerHTML = TEMPLATE; // fixed markup; data goes in with textContent
   const q = (c) => root.querySelector("." + c);
   // the picked arena: { zoneId, zone, arena } from myArenas, its .lvz files and map (arenaFiles)
-  let place = null, levelFiles = [], arenaMap = null, arenas = [];
+  let place = opts.place || null, levelFiles = [], arenaMap = null, arenas = [];
   let lvz = Lvz.blank(), pics = [], src = { name: "graphics.lvz", from: "new", libId: null };
   let sel = -1, dirty = false, tab = "screen", drag = null, mapGrid = null;
   const arena = () => (place ? place.arena : "");
@@ -475,6 +478,14 @@ export function mount(root, opts = {}) {
 
   // ---- the arena ----------------------------------------------------------------------------------
   async function loadArenas() {
+    if (opts.place) { // picked up front: the picker shows it alone
+      const [v, t] = fixedArena(opts.place);
+      const sel = q("lz-arena");
+      sel.replaceChildren(new Option(t, v));
+      sel.disabled = true;
+      sel.title = "The arena this page is for";
+      return;
+    }
     const r = await myArenas(fetchImpl);
     arenas = r.arenas || [];
     const sel = q("lz-arena");
@@ -566,6 +577,7 @@ export function mount(root, opts = {}) {
       if (!r.ok) { say(ownerRefusal(r, zoneMessage), false); return; }
       const done = arenaFiles(r.data && r.data.ok);
       if (place === at) levelFiles = done.files;
+      if (opts.onPublished) opts.onPublished(done.files);
       if (src.from !== "lib") { src = { name: src.name, from: "arena", libId: null }; setDirty(false); }
       await loadLists(); renderAll();
       say(`Published ${src.name} to ${at.arena}. Players get it when the arena restarts.`, true);
@@ -577,6 +589,6 @@ export function mount(root, opts = {}) {
   });
 
   renderAll();
-  const ready = Promise.all([loadLists(), loadArenas()]);
+  const ready = Promise.all([loadLists(), loadArenas()]).then(() => (opts.place ? setArena() : undefined));
   return { ready, get dirty() { return dirty; } };
 }

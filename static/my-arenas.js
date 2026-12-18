@@ -11,7 +11,10 @@
    only shows the role the zone's lists give and says plainly what a role can't do.
    Every call is an op the site relays (site-service docs/api.md). Text from a zone (arena, zone,
    player and file names) is only ever set as textContent, and a join link is followed only when it
-   is an http or https address. */
+   is an http or https address.
+   The studios open in place, on asking: the LVZ studio on Look, on this arena (lvz/studio.js with
+   `place`), and Tile Studio on Map and spawns, on the arena's own tileset (the BM header of the map
+   get_map sent). Each is loaded, with its stylesheet, only when opened. */
 
 import { api, forgetPilot, PATHS } from "./account.js";
 import { zoneMessage, fromBase64, groupSettings, ZONES_PATH } from "./zones.js";
@@ -27,6 +30,15 @@ import {
 } from "./zone-arenas.js";
 
 export const MY_ARENAS_PATH = "/my-arenas/";
+
+/** Whether a level file's bytes carry their own tileset: a BM header (a bitmap) before the tiles. */
+export const hasOwnTiles = (bytes) => !!bytes && bytes.length > 2 && bytes[0] === 0x42 && bytes[1] === 0x4d;
+
+/** The studios the arena page opens in place: their module and stylesheets. */
+export const STUDIOS = {
+  lvz: { module: "./lvz/studio.js", css: ["/static/lvz/lvz.css"] },
+  tiles: { module: "./tiles/studio.js", css: ["/static/tiles/studio.css"] },
+};
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -185,6 +197,18 @@ export function mount(doc = document, env = {}) {
   if (!root) return null;
   const fetchImpl = env.fetch || globalThis.fetch.bind(globalThis);
   const loc = env.location || globalThis.location;
+  /** A studio's module (STUDIOS), its stylesheets put in the page first; `env.loadStudio` in tests. */
+  const loadStudio = env.loadStudio || (async (kind) => {
+    const s = STUDIOS[kind];
+    for (const href of s.css) {
+      if (doc.querySelector(`link[href="${href}"]`)) continue;
+      const l = doc.createElement("link");
+      l.rel = "stylesheet";
+      l.href = href;
+      doc.head.append(l);
+    }
+    return import(s.module);
+  });
   const call = (path, opts) => api(path, opts, fetchImpl);
   const $ = (s) => root.querySelector(s);
   const el = (tag, cls, text) => {
@@ -570,8 +594,8 @@ export function mount(doc = document, env = {}) {
     const comod = role === "comod";
     const kinds = comod ? comodKinds(policy) : ownerKinds(policy);
     const featuresOn = zoneHasOwnerFeatures(i);
-    const editors = (parts, box = el("div", "ma-part")) => {
-      body.append(box);
+    const editors = (parts, box = el("div", "ma-part"), again = false) => {
+      if (!again) body.append(box); // shown again in place
       return showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, comod, features: featuresOn, parts, head: false });
     };
     const off = (text) => body.append(el("p", "hint ow-off", text));
@@ -585,9 +609,10 @@ export function mount(doc = document, env = {}) {
       if (left()) return;
       if (want.add) say(vstate, openOwnerPart(box, { edit: "features", add: want.add, mode: want.mode }), "info");
     } else if (tab === "map") {
-      await drawMap(z, arena, body, left);
+      const map = await drawMap(z, arena, body, left);
       if (left()) return;
       if (role === "read") return;
+      if (map) tilesetStudio(body, arena, map);
       if (kinds.has("map")) await editors(["map"]);
       else if (!comod) off("This zone's operator has not turned on map changes from the site.");
       if (left()) return;
@@ -603,9 +628,11 @@ export function mount(doc = document, env = {}) {
       if (left()) return;
       pickBotsArena(box, arena);
     } else if (tab === "look") {
-      if (kinds.has("files") || kinds.has("pack")) await editors(["files", "pack"]);
+      const look = el("div", "ma-part");
+      if (kinds.has("files") || kinds.has("pack")) await editors(["files", "pack"], look);
       else if (!comod) off("This zone's operator has not turned on level files or packs from the site.");
       if (left()) return;
+      if (kinds.has("files")) lvzStudio(body, { zoneId: zone, zone: zoneWords(zone), arena }, () => editors(["files", "pack"], look, true));
       const more = el("p", "hint ma-more");
       more.append("Make art for it: ", link("Ship Lab", "/create/lab/", "link"), " · ", link("Tileset tool", "/create/tiles/", "link"), " · ", link("Pack creator", "/create/#pack", "link"), ".");
       body.append(more);
@@ -614,6 +641,54 @@ export function mount(doc = document, env = {}) {
       if (kinds.has("settings")) await editors(["settings"]);
       else off("This zone's operator has not turned on settings changes from the site, so this arena's settings are changed in the zone itself.");
     }
+  }
+
+  /** A part that opens a studio in place on asking: `go(root)` mounts it. */
+  function studioPart(body, cls, title, hint, words, go) {
+    const sec = el("section", `ma-part ma-studio ${cls}`);
+    const h = el("h3", "h3", title);
+    const open = el("button", "btn btn-secondary btn-sm", words);
+    open.type = "button";
+    const msg = el("p", "formmsg");
+    msg.setAttribute("role", "status");
+    sec.append(h, el("p", "hint", hint), open, msg);
+    open.addEventListener("click", async () => {
+      open.disabled = true;
+      say(msg, "Opening…", "info");
+      const root = el("div", "ma-studio-root");
+      try {
+        await go(root);
+        open.remove();
+        say(msg, "");
+        sec.append(root);
+      } catch (err) {
+        open.disabled = false;
+        say(msg, `The studio didn't open: ${err && err.message ? err.message : "try again"}.`);
+      }
+    });
+    body.append(sec);
+  }
+
+  /** The LVZ studio on Look, on this arena: `place` { zoneId, zone, arena }; `published()` after a
+      Publish, which brings the Level files part up to date. */
+  function lvzStudio(body, place, published) {
+    studioPart(body, "ma-lvz", "LVZ studio",
+      `Make or change one of ${place.arena}'s level files: images, and objects on the screen or the map. Publish puts it on ${place.arena}.`,
+      "Open the LVZ studio here", async (root) => {
+        const m = await loadStudio("lvz");
+        m.mount(root, { fetch: fetchImpl, place, onPublished: () => published() });
+      });
+  }
+
+  /** Tile Studio on Map and spawns, opened on the tileset of `map` ({ name, bytes }, as get_map sent it). */
+  function tilesetStudio(body, arena, map) {
+    studioPart(body, "ma-tiles", "Tileset",
+      `Draw on ${arena}'s own tileset, the tiles inside its map. Save keeps a copy in Your tilesets.`,
+      "Open its tileset in Tile Studio", async (root) => {
+        const m = await loadStudio("tiles");
+        const studio = m.mount(root, {});
+        await studio.openLevel(map.name, map.bytes, `${arena}'s map`);
+      });
   }
 
   /** The bots part opens on this arena: its own button when the zone listed it among the player's,
@@ -764,7 +839,8 @@ export function mount(doc = document, env = {}) {
     }
   }
 
-  /** The arena's map, drawn from its tiles (get_map), with a Download. */
+  /** The arena's map, drawn from its tiles (get_map), with a Download. Answers { name, bytes } when the
+      map has a tileset of its own (for Tile Studio), else null. */
   async function drawMap(z, arena, box, left, small = false) {
     const map = await ask(z.zone_id, "get_map", { arena });
     if (left() || !map) return;
@@ -782,6 +858,7 @@ export function mount(doc = document, env = {}) {
     }
     fig.append(el("figcaption", "hint", `${m.name} · ${lvl ? `${lvl.tiles.length} tiles` : "could not be read as a map"}`));
     box.append(fig);
+    const got = lvl ? { name: m.name, bytes } : null;
     if (!small && bytes && globalThis.Blob && globalThis.URL && URL.createObjectURL) {
       const a = el("a", "btn btn-secondary btn-sm", "Download the map");
       a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
@@ -791,6 +868,8 @@ export function mount(doc = document, env = {}) {
       acts.append(a);
       box.append(acts);
     }
+    if (!small && got && !hasOwnTiles(bytes)) box.append(el("p", "hint ma-classic", `${arena}'s map uses the game's classic tiles: it has no tileset of its own to draw on.`));
+    return got && hasOwnTiles(bytes) ? got : null;
   }
 
   /** An arena the player may only read: its settings as the zone sent them, by section. */

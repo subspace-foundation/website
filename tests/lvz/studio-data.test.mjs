@@ -2,7 +2,7 @@
 // files from arena_content, which arena file has a copy kept here, the Open menu, and names.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LVZ_MAX, PICK_MAX, PICK_TOTAL_MAX, tooBig, kb, arenaSafe, lvzItems, arenaFiles, keptCopy, openGroups, arenaChoices } from "../../static/lvz/studio-data.js";
+import { LVZ_MAX, PICK_MAX, PICK_TOTAL_MAX, tooBig, kb, arenaSafe, lvzItems, arenaFiles, keptCopy, openGroups, arenaChoices, fixedArena } from "../../static/lvz/studio-data.js";
 
 const H = (c) => c.repeat(64);
 
@@ -85,4 +85,9 @@ test("files chosen from disk are refused by size before they are read", () => {
   assert.match(tooBig(Array.from({ length: 5 }, (_, i) => ({ name: `${i}.bmp`, size: 16 * MB }))), /choose 64 MB or less at once/);
   assert.equal(tooBig([]), "");
   assert.equal(tooBig(undefined), "");
+});
+
+test("an arena picked up front (the arena page's Look tab) is the picker's one choice", () => {
+  assert.deepEqual(fixedArena({ zoneId: "z1", zone: "Alpha", arena: "duel" }), ["here", "duel · Alpha"]);
+  assert.deepEqual(fixedArena({ zoneId: "z1", arena: "duel" }), ["here", "duel · z1"], "a zone with no name shows its id");
 });

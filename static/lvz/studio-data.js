@@ -71,3 +71,5 @@ export function openGroups({ arena = "", files = [], items = [] } = {}) {
 
 /** The arena picker's choices from arena-send.js myArenas: [[value, text]], value the index. */
 export const arenaChoices = (arenas) => (arenas || []).map((a, i) => [String(i), `${a.arena} · ${a.zone}`]);
+/** The arena picker's one choice for an arena picked up front ({ zoneId, zone, arena }). */
+export const fixedArena = (place) => ["here", `${place.arena} · ${place.zone || place.zoneId}`];

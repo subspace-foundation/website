@@ -13,6 +13,8 @@
 //   in the map editor, and putting it into a map in Your maps (a new copy of that map with this tileset).
 // opts: made() gives the tileset the generator above it on the page made, { name, img, layout, credit }
 // (credit: a Classic community sheet's, else none); classic: whether the build has the Classic community tilesets.
+// The mount answers { ready, open(choice), dirty(), openLevel(name, bytes, label) }: openLevel opens an
+// arena's own tileset, from the map its zone sent (the arena page's Map and spawns tab).
 // Text goes in with textContent only.
 import { TileSheet, Bmp, LvlFile, TileLayout, TileOps } from "../map/tiles.js";
 import { Dlg } from "../map/dialogs.js";
@@ -1151,6 +1153,17 @@ export const TileStudio = (() => {
       open: (v) => ready.then(() => openChoice(v)),
       /** Whether there are changes not saved. */
       dirty: () => dirty,
+      /** Opens the tileset in a level file's bytes (an arena's map as its zone sent it: the tiles of its
+          BM header), labelled `label`; true when it opened, else false with the reason said. */
+      openLevel: (name, bytes, label) => ready.then(() => {
+        ++openSeq;
+        try {
+          const [im, from] = fromLvl(name, bytes, { label: label || name });
+          libId = null; setImage(im, from); renderLib();
+          say(`Opened the tileset in ${label || name}. Save keeps a copy in Your tilesets; to change the arena, put it into a map in Your maps and publish that map.`, true);
+          return true;
+        } catch (err) { say(err.message, false); return false; }
+      }),
     };
   }
 
