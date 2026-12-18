@@ -178,6 +178,7 @@ function fakeSite({ catalogue = MODES, map = mapB64(), installed = [], mapSha = 
   fetch.calls = calls;
   fetch.saved = [];
   fetch.shared = [];
+  fetch.setMap = (m) => { map = m; }; // the owner changed it, as in the map editor
   return fetch;
 }
 
@@ -1160,4 +1161,40 @@ test("a saved mode's picks fill the Graphics step", async () => {
   await press(part, "Next: Rules");
   await press(part, "Next: Graphics");
   assert.match(words(slotCard(part, "flag")), /Gold flag, from your Armory/);
+});
+
+test("the Map step links to the map editor on this arena's map, and checks the map again on coming back (#240)", async () => {
+  const fetch = fakeSite();
+  const listeners = {};
+  globalThis.window = { addEventListener: (type, f) => { listeners[type] = f; } };
+  try {
+    const { part } = await openFeatures(fetch);
+    await press(part, "Yes");
+    await card(part, "Duel").click();
+    await settle();
+    await toMap(part);
+    const link = part.all().find((e) => e.tagName === "A" && e._text === "Open this map in the map editor");
+    assert.ok(link, "the link is on the Map step");
+    const back = `/my-arenas/#zone=${ZID}&arena=duel-pit&add=foundation.duel`;
+    assert.equal(link.getAttribute("href"), `/create/map/?${new URLSearchParams({ zone: ZID, arena: "duel-pit", return: back })}`);
+    assert.equal(link.getAttribute("target"), "_blank", "a tab of its own: what is typed here stays");
+    field(part, "First player's spawn").value = "East Base";
+    await field(part, "First player's spawn").fire("input");
+    field(part, "Second player's spawn").value = "North Base";
+    await field(part, "Second player's spawn").fire("input");
+    await press(part, "Next: Review");
+    assert.match(words(part), /First player's spawn: this map has no region called East Base\./);
+    assert.equal(listeners.focus, undefined, "nothing to check before the editor is opened");
+    await link.fire("click");
+    // in the editor, the owner adds East Base and puts the map on; back here, the wizard reads it again
+    fetch.setMap(mapB64([{ name: "North Base", x: 100, y: 100, w: 5, h: 5 }, { name: "East Base", x: 900, y: 500, w: 5, h: 5 }]));
+    const reads = sent(fetch, "get_map").length;
+    await listeners.focus();
+    await settle();
+    assert.equal(sent(fetch, "get_map").length, reads + 1, "read again");
+    assert.doesNotMatch(words(part), /no region called East Base/);
+    assert.equal(field(part, "First player's spawn").value, "East Base", "what was typed stays");
+  } finally {
+    delete globalThis.window;
+  }
 });

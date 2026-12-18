@@ -359,7 +359,9 @@ export function fillFrom(mode, fields, { mapSha = "" } = {}) {
       of the account's pilot names, or null without an account session (then no Save or Share) };
     - graphicsSources (optional): the Graphics step's { mine(), foundry(kind, page) }, as
       mode-graphics.js takes them. Without them, only the stock pictures are offered.
-    Returns { pick(id), fromArmory(id) }: picks that mode, as the hidden picker (a link's "&add=")
+    - mapEditor (optional): (feature id) → the map editor's address for the arena's map, with the way
+      back; arenaMap(true) reads the map anew.
+    Returns { pick(id), fromArmory(id), backFromEditor() }: picks that mode, as the hidden picker (a link's "&add=")
     does; starts from that mode in the account's Armory (a link's "&mode="). */
 export function showModeWizard(box, ctx) {
   const { el, button, say, msg, arena, entries } = ctx;
@@ -559,6 +561,7 @@ export function showModeWizard(box, ctx) {
       if (s.fields.some((f) => f.advanced)) sec.append(el("p", "hint", "The last ones are for fine-tuning: most arenas leave them as they are."));
       const checks = el("div", "mw-checks");
       sec.append(checks);
+      if (s.map) sec.append(editorLink(s, checks));
       const next = button(at === list.length ? "Next: Review" : `Next: ${list[at].title}`, "btn btn-primary");
       acts.append(back, next);
       sec.append(acts);
@@ -595,7 +598,7 @@ export function showModeWizard(box, ctx) {
       sec.append(el("h5", "h3", s.question));
       sec.append(formOf(i, s).form);
       if (s.map && fromHere() && fromHere().again.length) sec.append(el("p", "hint mw-again", againWords(fromHere())));
-      if (s.map) { mapChecks = el("div", "mw-checks"); mapStep = s; sec.append(mapChecks); }
+      if (s.map) { mapChecks = el("div", "mw-checks"); mapStep = s; sec.append(mapChecks, editorLink(s, mapChecks)); }
       page.append(sec);
     });
     const end = el("section", "mw-sec");
@@ -670,6 +673,33 @@ export function showModeWizard(box, ctx) {
     if (state.warned === seen) return true;
     state.warned = seen;
     return false;
+  }
+
+  /** "Open this map in the map editor" (website#240): the arena's map in the editor, in a tab of its
+      own, so what is typed here stays. When the owner comes back to this tab, the wizard reads the
+      map again and checks it, as the step's button does. */
+  let shown = null, opened = false; // the Map step on screen now ({ s, into }); whether the editor was opened
+  /** After the map editor: reads the arena's map again and checks the Map step on screen, if any. */
+  async function backFromEditor() {
+    const at = shown;
+    if (!opened || !at || at.into.isConnected === false) return; // the step was left: nothing to check
+    await ctx.arenaMap(true);
+    if (shown === at && at.into.isConnected !== false) await mapCheck(at.s, at.into);
+  }
+  function editorLink(s, into) {
+    const p = el("p", "mw-editor");
+    shown = { s, into };
+    if (!ctx.mapEditor) return p;
+    const a = el("a", "link", "Open this map in the map editor");
+    a.setAttribute("href", ctx.mapEditor(state.entry.id));
+    a.setAttribute("target", "_blank");
+    p.append(a, el("span", "hint", " Change its spawns, bases and labels there, then Put on: the wizard checks the map again when you come back."));
+    a.addEventListener("click", () => {
+      if (opened) return;
+      opened = true;
+      if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("focus", backFromEditor);
+    });
+    return p;
   }
 
   /** The box of field `key` in the wizard's forms. */
@@ -882,5 +912,5 @@ export function showModeWizard(box, ctx) {
   }
 
   ask();
-  return { pick, fromArmory };
+  return { pick, fromArmory, backFromEditor };
 }

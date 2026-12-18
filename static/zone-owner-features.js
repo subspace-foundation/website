@@ -26,6 +26,7 @@ import {
   parseStaged, stagedWords, stagedAddRect, stagedNextStage, stagedNames, stagedAt, stageWhen, stageOpensAt, stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
 } from "./map-place.js";
 import { showModeWizard } from "./mode-wizard.js";
+import { editorHref } from "./map/library.js";
 import { armory, foundry } from "./armory-api.js";
 import { isLayoutField, layoutOptions, showLayoutPicker } from "./layout-picker.js";
 import { lookOf, lookRows, showLookEditor } from "./look-editor.js";
@@ -535,10 +536,14 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     showAdd();
   }
 
-  /** The arena's map, read once for this part: { map, note } (map null when it can't be read). */
+  /** The arena's map, read once for this part: { map, note } (map null when it can't be read). With
+      `again`, read anew (the owner may have changed it in the map editor, website#240): each form's
+      map follows (mapWatchers). */
   let mapRead = null;
-  const arenaMap = () => {
-    mapRead ||= readMap((op, args) => ask(zid, op, args), name).then(({ map, r }) => {
+  const mapWatchers = new Set();
+  const arenaMap = (again = false) => {
+    if (mapRead && !again) return mapRead;
+    mapRead = readMap((op, args) => ask(zid, op, args), name).then(({ map, r }) => {
       // The map file's SHA-256 (get_map), which a mode saved to the Armory keeps with its placed values.
       const sha = map && r && r.ok && r.data && r.data.ok && r.data.ok.map ? String(r.data.ok.map.sha256 || "").toLowerCase() : "";
       return {
@@ -547,6 +552,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         note: map ? "" : r && !r.ok ? zoneMessage(r) : "The arena's map could not be read. Type the values; the zone checks them against the map.",
       };
     });
+    if (again) { const read = mapRead; read.then((m) => { if (read === mapRead) for (const w of mapWatchers) w(m); }); }
     return mapRead;
   };
 
@@ -714,15 +720,17 @@ export async function showOwnerFeatures(name, box, content, ctx) {
           setText(place.active, place.active.type === "stops" ? stopsShown(t) : t);
         },
       });
-      arenaMap().then(({ map, note }) => {
-        if (left()) return;
+      const showMap = ({ map, note }) => {
+        if (left()) { mapWatchers.delete(showMap); return; }
         place.map = map;
         mapNote.textContent = map ? `Region names are checked against the map of ${name}.` : note;
         canvas.hidden = !map;
         regionList.textContent = map && map.regions.length ? `Regions on this map: ${map.regions.map((r) => r.name).join(", ")}` : (map ? "This map has no regions of its own: drag a rectangle to mark a base." : "");
         for (const b of boxes) b.check();
         redraw();
-      });
+      };
+      mapWatchers.add(showMap);
+      arenaMap().then(showMap);
     }
     function setText(f, t) {
       const b = boxes.find((x) => x.f === f);
@@ -907,6 +915,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       el, button, say, msg, arena: name, entries: can,
       fieldsOf: (e) => ownerFields(e, e.version),
       fieldsForm, arenaMap, install: installFeature,
+      // the map editor on this arena's map, and back to this mode's wizard on My arenas (website#240)
+      mapEditor: (featureId) => editorHref(zid, name, `/my-arenas/#${new URLSearchParams({ zone: zid, arena: name, add: featureId })}`),
       full: (into, pre) => fullForm(into, can, pre),
       armory: armoryCtx,
       graphicsSources,

@@ -154,7 +154,7 @@ function site(opts = {}) {
       if (op === "set_arena_map" && opts.refuse) return json({ error: { code: "zone_error", message: "The zone refused the map." } }, 409);
       if (op === "set_arena_map") await putHeld;
       if (op === "set_arena_map") return json({ ok: { map: { name: args.file, size: args.size }, pending: !!opts.pending } });
-      if (op === "arena_content") return json({ ok: { settings: opts.settings ?? ["X", "Y", "Radius"].map((k) => ({ section: "Spawn", key: `Team0-${k}` })) } });
+      if (op === "arena_content") return json({ ok: { map: opts.zoneMap ? null : { name: "duel-pit.lvl", size: 1, sha256: "ab".repeat(32) }, settings: opts.settings ?? ["X", "Y", "Radius"].map((k) => ({ section: "Spawn", key: `Team0-${k}` })) } });
       if (op === "set_arena_settings") return json({ ok: {} });
       return json({ error: { code: "unknown_op", message: "" } }, 400);
     }
@@ -1196,4 +1196,53 @@ test("a stale list read landing after a keep doesn't forget the copy the keep ma
   assert.deepEqual(s.names(), ["Twin forts", "map"], "no second copy of the map left");
   assert.equal(ed.$("msg").textContent, "Saved map in Your maps.");
   assert.equal(ed.$("libsave").disabled, true, "kept under the name shown");
+});
+
+test("opened from the wizard (?return=), Back to the wizard goes back to it; without, it isn't shown (#240)", async () => {
+  const s = site();
+  confirms();
+  const back = "/my-arenas/#zone=" + ZONE + "&arena=duel-pit&add=foundation.ctf";
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit&return=${encodeURIComponent(back)}`);
+  await ed.settle();
+  assert.equal(ed.$("backwizard").hidden, false);
+  assert.equal(ed.$("backwizard").href, back);
+  const plain = await openEditor(site().fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await plain.settle();
+  assert.equal(plain.$("backwizard").hidden, true);
+  const other = await openEditor(site().fetch, `?zone=${ZONE}&arena=duel-pit&return=${encodeURIComponent("https://evil.example/")}`);
+  await other.settle();
+  assert.equal(other.$("backwizard").hidden, true, "not to another site");
+});
+
+test("Put on an arena that plays the zone's own map asks first; declined, nothing is sent; then it isn't asked again", async () => {
+  const s = site({ zoneMap: true });
+  const asked = [];
+  let answer = false;
+  Dlg.confirm = async (text) => { asked.push(text); return answer; };
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  await ed.$("publish").click(); await ed.settle();
+  assert.match(asked.at(-1), /duel-pit plays Local Test Zone's own map, which the zone's other arenas share\. Put on gives duel-pit a map of its own/);
+  assert.ok(!s.ops().includes("upload") && !s.ops().includes("set_arena_map"), "declined: nothing sent");
+  assert.equal(ed.$("publish").disabled, false);
+  answer = true;
+  await ed.$("publish").click(); await ed.settle();
+  assert.ok(s.ops().includes("set_arena_map"));
+  const n = asked.length;
+  await drawTile2(ed);
+  await ed.$("publish").click(); await ed.settle();
+  assert.equal(asked.length, n, "a map of its own now: not asked again");
+  assert.equal(s.ops().filter((w) => w === "set_arena_map").length, 2);
+});
+
+test("Put on an arena with a map of its own asks nothing about sharing", async () => {
+  const s = site();
+  const asked = confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  await ed.$("publish").click(); await ed.settle();
+  assert.ok(!asked.some((t) => /own map/.test(t)));
+  assert.ok(s.ops().includes("set_arena_map"));
 });
