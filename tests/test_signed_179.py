@@ -30,10 +30,9 @@ class SignedFour(unittest.TestCase):
             self.assertIn(lines[1].removeprefix("key "), keys, b)
             self.assertTrue(lines[2].startswith("sig "), b)
 
-    def test_the_three_with_entries_are_features_and_only_newer_versions_are_candidates(self):
+    def test_the_three_with_entries_are_features_and_none_are_candidates(self):
         c = conf()
-        self.assertEqual([e["folder"] for e in c["feature_candidates"]],
-                         ["features/voice-menu", "features/time-trial"])
+        self.assertEqual(c.get("feature_candidates", []), [])
         by_name = {e["name"]: e for e in c["features"]}
         for name, folder in (("Escort 0.3.0", "features/escort-0.3.0"), ("Capture the flag 0.2.1", "features/ctf-0.2.1"),
                              ("Time Trial", "features/time-trial-1.0.0")):
@@ -44,12 +43,12 @@ class SignedFour(unittest.TestCase):
             m = tomllib.loads((build.ROOT / by_name[name]["folder"] / "feature.toml").read_text("utf-8"))
             self.assertEqual(m["version"], version, name)
 
-    def test_readme_candidates_keep_the_signed_pack_and_settings(self):
+    def test_readme_updates_keep_the_signed_pack_and_settings(self):
         c = conf()
         signed = {e["folder"]: e for e in c["features"]}
-        for entry in c["feature_candidates"]:
+        for folder in ("features/voice-menu", "features/time-trial"):
+            entry = signed[folder]
             build.check_feature_entry(entry)
-            folder = entry["folder"]
             old = signed[folder + "-1.0.0"]
             self.assertEqual(entry["pack"], old["pack"])
             before = build.ROOT / old["folder"]
