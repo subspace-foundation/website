@@ -561,22 +561,27 @@ export function mount(doc = document, env = {}) {
     return form;
   }
 
-  /** Shows page `to` of the current view. `page` becomes `to` only once it is shown: a failed read
-      leaves the page shown, and its Newer and Older, as they were, so Older or Newer tries again. */
   /** The view shown: what the filters say, as showPage reads it. */
   const shownView = () => ({ kind, group, feature, kindValue, starts });
+  /** The view a filter change asked for while it is still being read, or null: a second change made
+      meanwhile builds on it, not on the view still shown (website#456). */
+  let asked = null;
+  const latestView = () => asked || shownView();
   /** The filter's value for the kind shown, put back if another kind's first read fails. */
   let kindValue = "mode";
 
-  /** Shows page `to` of `view` (the view shown, unless a filter changed it). Nothing changes until
-      that page is read: `page`, and a new view's kind, group, feature, heading and filters, only
-      once it is shown (website#450). A failed read leaves the page shown, its Newer and Older,
+  /** Shows page `to` of `change` (the view a filter change asks for) or of the view shown. Nothing
+      changes until that page is read: `page`, and a new view's kind, group, feature, heading and
+      filters, only once it is shown (website#450). A failed read leaves the page shown, its Newer and Older,
       and the filters as they were, and says what went wrong, so trying again works. */
-  async function showPage(to = page, view = shownView()) {
+  async function showPage(to = page, change = null) {
+    const view = change || shownView();
     say(msg, "");
     let items, next;
     const seq = ++reads;
+    asked = change; // a page turn reads the view shown, and takes over from a change being read
     const failed = (r) => {
+      asked = null;
       turning = 0;
       if (kindPick) kindPick.value = kindValue;
       pick.value = feature;
@@ -603,7 +608,11 @@ export function mount(doc = document, env = {}) {
       items = r.data.items.filter((x) => x && typeof x.fid === "string");
       next = r.data.next;
     }
+    asked = null;
     ({ kind, group, feature, kindValue, starts } = view);
+    // the filters say what is shown, also when a page turn took over from a change being read
+    if (kindPick) kindPick.value = kindValue;
+    pick.value = feature;
     const k = kindOf(kind);
     if (featureField) featureField.hidden = !!k || kind === NAME_FX_VIEW;
     if (listHead) listHead.textContent = kind === NAME_FX_VIEW ? "Name effects" : group ? group.many : k ? (kind === "graphic" ? "All graphics" : k.many) : "Game modes";
@@ -633,11 +642,11 @@ export function mount(doc = document, env = {}) {
   }
 
   pick.addEventListener("change", () => {
-    showPage(1, { ...shownView(), feature: FEATURE_ID.test(pick.value) ? pick.value : "", starts: [1] });
+    showPage(1, { ...latestView(), feature: FEATURE_ID.test(pick.value) ? pick.value : "", starts: [1] });
   });
   if (kindPick) kindPick.addEventListener("change", () => {
     const v = viewOf(kindPick.value);
-    showPage(1, { ...shownView(), kind: v.kind, group: v.group, kindValue: kindPick.value, starts: [1] });
+    showPage(1, { ...latestView(), kind: v.kind, group: v.group, kindValue: kindPick.value, starts: [1] });
   });
   /** A page turn: ignored while the last one is still being read. */
   const turn = (to) => { if (turning && turning === reads) return; showPage(to); turning = reads; };

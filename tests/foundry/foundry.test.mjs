@@ -827,3 +827,104 @@ test("a game mode filter whose first read fails: the old cards and filter stay, 
   assert.deepEqual(names(), ["Flag one"]);
   assert.equal(root.querySelector("#fd-older").hidden, true);
 });
+
+test("a filter change made while another is read builds on the view asked for, not the one shown (#456)", async () => {
+  const inner = viewFoundry();
+  const held = [];
+  const fetch = async (path, init) => {
+    if (path.startsWith("/api/foundry?kind=map") && !held.length) return new Promise((r) => held.push(() => r(inner(path, init))));
+    return inner(path, init);
+  };
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  const sel = root.querySelector("#fd-feature");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(40); // the maps are still being read
+  sel.value = "foundation.ctf";
+  await sel.fire("change");
+  await settle(80);
+  const last = inner.calls.filter((c) => c.startsWith("/api/foundry?")).at(-1);
+  assert.match(last, /kind=map/, "the second change keeps the kind the first asked for");
+  // the first change's answer comes after the second is shown: it is dropped (it would show Maps too,
+  // so the heading checks the second change's result, which a read of game modes would not give)
+  held[0]();
+  await settle(80);
+  assert.equal(kind.value, "map");
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Maps", "the list is what the kind filter says");
+});
+
+test("when the second of two overlapping changes fails, the next change builds on the view shown", async () => {
+  const inner = viewFoundry();
+  const held = [];
+  const fetch = async (path, init) => {
+    if (path.startsWith("/api/foundry?kind=map") && !held.length) return new Promise((r) => held.push(() => r(inner(path, init))));
+    return inner(path, init);
+  };
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  const sel = root.querySelector("#fd-feature");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(40); // the maps are still being read
+  inner.failNext = true;
+  sel.value = "foundation.ctf";
+  await sel.fire("change");
+  await settle(80);
+  assert.equal(kind.value, "mode", "the filters say what is shown");
+  assert.equal(sel.value, "");
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Game modes");
+  sel.value = "foundation.duel";
+  await sel.fire("change");
+  await settle(80);
+  assert.match(inner.calls.filter((c) => c.startsWith("/api/foundry?")).at(-1), /kind=mode&feature=foundation\.duel/, "not the abandoned maps");
+});
+
+test("a game mode picked while a kind is read is carried to it, and back to game modes", async () => {
+  const inner = viewFoundry();
+  const held = [];
+  const fetch = async (path, init) => {
+    if (path.includes("feature=foundation.ctf") && !held.length) return new Promise((r) => held.push(() => r(inner(path, init))));
+    return inner(path, init);
+  };
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  const sel = root.querySelector("#fd-feature");
+  sel.value = "foundation.ctf";
+  await sel.fire("change");
+  await settle(40); // Flag one is still being read
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(80);
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Maps");
+  kind.value = "mode";
+  await kind.fire("change");
+  await settle(80);
+  assert.equal(sel.value, "foundation.ctf", "the game mode picked meanwhile is kept");
+});
+
+test("a page turn that takes over from a kind being read: the kind filter says what is shown", async () => {
+  const inner = viewFoundry();
+  const held = [];
+  const fetch = async (path, init) => {
+    if (path.startsWith("/api/foundry?kind=map") && !held.length) return new Promise((r) => held.push(() => r(inner(path, init))));
+    return inner(path, init);
+  };
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const kind = root.querySelector("#fd-kind");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle(40);
+  await root.querySelector("#fd-older").click();
+  await settle(80);
+  assert.equal(root.querySelector("#fd-modes-h")._text, "Game modes");
+  assert.equal(kind.value, "mode", "not Maps over game modes");
+});
