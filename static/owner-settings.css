@@ -264,3 +264,20 @@
 .os-confirm p { margin: 0 0 8px; }
 .os-restart > .formmsg { flex: 1 0 100%; margin: 0; }
 .os-restart > .formmsg:empty { display: none; }
+
+/* This arena's armory (arena-armory.js): one row a stock sheet, its pick from the Armory or a file. */
+.aa-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 6px 16px; margin: 12px 0; }
+.aa-slot {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name up" "dims dims" "pick pick" "note note";
+  gap: 2px 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r);
+}
+.aa-slot.aa-on { border-color: var(--signal); }
+.aa-name { grid-area: name; font-weight: 500; color: var(--ink); }
+.aa-dims { grid-area: dims; font: 12px/1.3 var(--mono); color: var(--faint); }
+.aa-pick { grid-area: pick; width: 100%; min-width: 0; height: 36px; }
+.aa-up { grid-area: up; }
+.aa-up:focus-within { outline: 2px solid var(--signal); outline-offset: 2px; }
+.aa-note { grid-area: note; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.aa-note:empty { display: none; }
+.aa-note[data-kind="err"] { color: var(--err); }
+.aa-size[data-kind="err"] { color: var(--err); }
