@@ -251,6 +251,7 @@ export async function showOwnerEditors(name, box, ctx) {
           return !r || left() ? null : r;
         },
         onSaved: () => { if (ctx.onChanged) ctx.onChanged(); },
+        restart: Boolean(controls && controls.has("restart")), // offered after Apply
       });
     }
     box.append(sec);

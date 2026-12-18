@@ -11,10 +11,16 @@
    with set_arena_settings' dry_run (what would change, what the zone would refuse) in a dialog,
    and Apply writes them all at once. A zone older than 0.14.0 can't preview; then the dialog shows
    the editor's own diff. The ship wizard (ship-wizard.js) sits at the top of Ships. Text goes in
-   with textContent only. */
+   with textContent only.
+   From a settings file (settings-file.js): an arena.conf, .cfg, .ini or .set dropped or picked at
+   the top fills its owner settings into the rows, with how many were filled in, already the same and
+   skipped (each skipped line with its reason: one the zone locks, a pack, a value its type refuses,
+   a line that isn't a setting), for the same Review and apply. More than 64 changes go in batches,
+   the preview and the write both. After Apply, a zone that lets owners restart offers a restart. */
 
 import { shipWizard, shipOf } from "./ship-wizard.js";
 import { spawnPlacer, spawnTeams, isSpawnSetting } from "./owner-spawns.js";
+import { parse, sortOut, sizeProblem, batches, importWords } from "./settings-file.js";
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
@@ -206,8 +212,9 @@ export const cannotPreview = (r) => !!(r && r.data && r.data.error && r.data.err
 
 /** Builds the All settings editor into `sec`. ctx: { el, id, button, status, say, name (the arena),
     op (the write: set_arena_settings), ask(op, args) → the zone's answer ({ok, data}) or null,
-    refused(r) → words, onSaved() }. `list`: arena_content's settings. Returns
-    { set(section, key, value), get(id), watch(f) } for the wizard and the spawn placer. */
+    refused(r) → words, onSaved(), restart (the zone lets this player restart the arena) }. `list`:
+    arena_content's settings. Returns { set(section, key, value), get(id), watch(f), importText(file,
+    text), importFile(file) } for the wizard, the spawn placer and the settings file. */
 export function settingsEditor(sec, list, ctx) {
   const { el, id, button, status, say } = ctx;
   const rows = new Map(); // "Section:Key" → { s, row, get(), set(v), check() }
@@ -320,6 +327,21 @@ export function settingsEditor(sec, list, ctx) {
   const { panels: ps, missing } = panels(list);
   sec.append(el("p", "hint os-lead", `The ${list.length === 1 ? "1 setting" : `${list.length} settings`} this zone lets owners change. Point at (i), or tap it, for what a setting does. Empty, or ↺, is the arena's default.`));
 
+  // From a settings file: fills the rows, for Review and apply as any edit.
+  const imp = el("div", "os-import");
+  const pick = el("label", "btn btn-secondary btn-sm os-file");
+  const file = el("input", "sr-only");
+  file.type = "file";
+  file.id = id("os-file");
+  file.setAttribute("accept", ".conf,.cfg,.ini,.set,.txt");
+  pick.append(el("span", "", "From a settings file…"), file);
+  const impHint = el("span", "hint", "Or drop one here: an arena.conf, .cfg, .ini or .set. Its settings fill in below; nothing is applied until you review it.");
+  const impMsg = status();
+  const skippedBox = el("details", "os-skipped");
+  skippedBox.hidden = true;
+  imp.append(pick, impHint, impMsg, skippedBox);
+  sec.append(imp);
+
   // Search, Only changed, and the group chips.
   const tools = el("div", "os-tools");
   const search = el("input", "input os-search");
@@ -358,7 +380,45 @@ export function settingsEditor(sec, list, ctx) {
     set: (section, key, value) => { const r = rows.get(`${section}:${key}`); if (r) { r.set(value); changed(); } },
     get: (k) => { const r = rows.get(k); return r ? r.get() : ""; },
     watch: (f) => { watchers.push(f); },
+    importText, importFile,
   };
+
+  /** Fills the rows from a settings file's text; answers sortOut's { changes, same, skipped } with the
+      file's unreadable lines among the skipped. */
+  function importText(name, text) {
+    const read = parse(text);
+    const now = Object.fromEntries([...rows].map(([k, r]) => [k, r.get()]));
+    const out = sortOut(read.entries, list, { now, problem: valueProblem });
+    out.skipped = [...read.skipped, ...out.skipped].sort((a, b) => a.line - b.line);
+    for (const c of out.changes) { const r = rows.get(`${c.section}:${c.key}`); if (r) r.set(c.value); }
+    changed();
+    const words = importWords(name, out);
+    if (!read.entries.length) say(impMsg, `${name} has no settings in it (expected [Section] and Key=Value lines).`);
+    else say(impMsg, out.changes.length ? `${words} Review and apply to see what the zone would change.` : words, out.changes.length ? "ok" : "info");
+    skippedBox.replaceChildren();
+    skippedBox.hidden = !out.skipped.length;
+    if (out.skipped.length) {
+      skippedBox.append(el("summary", "", out.skipped.length === 1 ? "1 line skipped" : `${out.skipped.length} lines skipped`));
+      const ul = el("ul", "os-skiplist");
+      for (const k of out.skipped) ul.append(el("li", "", `Line ${k.line}: ${k.text}: ${k.why}.`));
+      skippedBox.append(ul);
+    }
+    if (out.changes.length && only.checked) filter();
+    return out;
+  }
+  /** importText for a File (or { name, size, text() }), refusing one over the size limit unread. */
+  async function importFile(f) {
+    if (!f) return null;
+    const big = sizeProblem(f.size);
+    if (big) { say(impMsg, big); skippedBox.hidden = true; return null; }
+    let text;
+    try { text = await f.text(); } catch { say(impMsg, `${f.name} couldn't be read.`); return null; }
+    return importText(f.name, text);
+  }
+  file.addEventListener("change", () => { const f = file.files && file.files[0]; file.value = ""; importFile(f); });
+  imp.addEventListener("dragover", (e) => { e.preventDefault(); imp.classList.add("os-over"); });
+  imp.addEventListener("dragleave", () => imp.classList.remove("os-over"));
+  imp.addEventListener("drop", (e) => { e.preventDefault(); imp.classList.remove("os-over"); importFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
   const boxes = [];
   for (const p of ps) {
     const box = el("fieldset", "os-panel");
@@ -387,11 +447,27 @@ export function settingsEditor(sec, list, ctx) {
   review.type = "submit";
   bar.append(count, discard, review);
   const msg = status();
+  // After Apply: most settings apply at once, some once the arena restarts (zone-link has no flag for
+  // which), so a zone that lets this player restart offers it.
+  const again = el("div", "os-restart");
+  again.hidden = true;
+  const againBtn = button("Restart arena now", "btn btn-secondary btn-sm");
+  const againMsg = status();
+  again.append(el("span", "hint", "Most settings apply at once; some only once the arena restarts. A restart sends everyone in it back in, and scores start over."), againBtn, againMsg);
+  againBtn.addEventListener("click", async () => {
+    againBtn.disabled = true;
+    say(againMsg, "Asking the zone to restart the arena…", "info");
+    const r = await ctx.ask("restart_arena", { name: ctx.name });
+    againBtn.disabled = false;
+    if (!r) return;
+    if (r.ok) { say(againMsg, "The arena is restarting.", "ok"); againBtn.disabled = true; }
+    else say(againMsg, ctx.refused(r));
+  });
   // The preview: a dialog with the zone's diff (or the editor's own) and Apply.
   const preview = el("dialog", "os-preview");
   preview.hidden = true;
   preview.setAttribute("aria-label", "Review the changes");
-  form.append(bar, msg);
+  form.append(bar, msg, again);
   sec.append(form, preview);
 
   let pending = null; // the changes the preview shows
@@ -450,13 +526,19 @@ export function settingsEditor(sec, list, ctx) {
     if (!changes.length) { say(msg, "Nothing has changed.", "info"); return; }
     review.disabled = true;
     say(msg, "Asking the zone what would change…", "info");
-    const r = await ctx.ask(ctx.op, { name: ctx.name, changes, dry_run: true });
+    // set_arena_settings takes at most 64 changes a call: a longer list is previewed in batches
+    let answer = { changes: [], refused: [] }, own = false;
+    for (const part of batches(changes)) {
+      const r = await ctx.ask(ctx.op, { name: ctx.name, changes: part, dry_run: true });
+      if (!r) { review.disabled = false; return; }
+      if (r.ok) {
+        const a = r.data && r.data.ok ? r.data.ok : {};
+        answer.changes.push(...(a.changes || []));
+        answer.refused.push(...(a.refused || []));
+      } else if (cannotPreview(r)) { answer = localPreview(list, changes); own = true; break; }
+      else { review.disabled = false; say(msg, ctx.refused(r)); return; }
+    }
     review.disabled = false;
-    if (!r) return;
-    let answer, own = false;
-    if (r.ok) answer = r.data && r.data.ok ? r.data.ok : { changes: [], refused: [] };
-    else if (cannotPreview(r)) { answer = localPreview(list, changes); own = true; }
-    else { say(msg, ctx.refused(r)); return; }
     showPreview(changes, answer, own);
   });
 
@@ -480,18 +562,26 @@ export function settingsEditor(sec, list, ctx) {
       apply.disabled = true;
       say(pmsg, "Saving…", "info");
       const sending = pending;
-      const r = await ctx.ask(ctx.op, { name: ctx.name, changes: sending });
-      apply.disabled = false;
-      if (!r) return;
-      if (!r.ok) { say(pmsg, ctx.refused(r)); pmsg.focus?.(); return; }
-      for (const c of sending) {
-        const s = list.find((x) => x.section === c.section && x.key === c.key);
-        if (s) s.value = c.value;
+      // in batches of at most 64, in order; a refused batch stops there, and what was saved stays saved
+      let saved = 0, refusal = null;
+      for (const part of batches(sending)) {
+        const r = await ctx.ask(ctx.op, { name: ctx.name, changes: part });
+        if (!r) { refusal = ""; break; }
+        if (!r.ok) { refusal = ctx.refused(r); break; }
+        for (const c of part) {
+          const s = list.find((x) => x.section === c.section && x.key === c.key);
+          if (s) s.value = c.value;
+        }
+        saved += part.length;
       }
+      apply.disabled = false;
+      if (refusal !== null && !saved) { if (refusal) { say(pmsg, refusal); pmsg.focus?.(); } return; }
       for (const r2 of rows.values()) r2.check();
       closePreview();
       changed();
-      say(msg, sending.length === 1 ? "Saved 1 setting." : `Saved ${sending.length} settings.`, "ok");
+      if (refusal !== null) say(msg, `Saved ${saved} of ${sending.length} settings; the rest weren't${refusal ? `: ${refusal}` : "."}`);
+      else say(msg, sending.length === 1 ? "Saved 1 setting." : `Saved ${sending.length} settings.`, "ok");
+      if (ctx.restart) { again.hidden = false; againBtn.disabled = false; say(againMsg, "", "info"); }
       if (ctx.onSaved) ctx.onSaved();
     });
     back.addEventListener("click", () => { closePreview(); say(msg, "", "info"); review.focus?.(); });
