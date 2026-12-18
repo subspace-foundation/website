@@ -99,9 +99,13 @@ function bmpStub() {
   const b = new Uint8Array(54 + 1024 + 4); b[0] = 0x42; b[1] = 0x4d; new DataView(b.buffer).setUint32(2, b.length, true);
   new DataView(b.buffer).setUint32(10, 54 + 1024, true); return b;
 }
-/** A map as base64: `regions` [{name, x, y, w, h}], and a wall from (300, 500) to (300, 509). */
-function mapB64(regions = [{ name: "North Base", x: 100, y: 100, w: 5, h: 5 }, { name: "South Base", x: 100, y: 900, w: 5, h: 5 }]) {
-  const prefix = Elvl.withRegions(null, regions.map((r) => ({ name: r.name, tiles: Elvl.rect(r.x, r.y, r.w, r.h) })), { bmp: bmpStub() });
+/** A map as base64: `regions` [{name, x, y, w, h}], `spawns` team spawn labels (labels.js) [{team, x, y}]
+    (by default the Red and Blue teams', as a map made for two teams has), and a wall from (300, 500)
+    to (300, 509). */
+const TWO_SPAWNS = [{ team: 0, x: 102, y: 102 }, { team: 1, x: 102, y: 902 }];
+function mapB64(regions = [{ name: "North Base", x: 100, y: 100, w: 5, h: 5 }, { name: "South Base", x: 100, y: 900, w: 5, h: 5 }], spawns = TWO_SPAWNS) {
+  const labels = spawns.map((s) => ({ name: `Spawn ${s.team}-${s.x}`, tiles: new Set([s.y * 1024 + s.x]), meta: { v: 1, kind: "spawn", team: s.team, x: s.x, y: s.y, r: 3 } }));
+  const prefix = Elvl.withRegions(null, [...regions.map((r) => ({ name: r.name, tiles: Elvl.rect(r.x, r.y, r.w, r.h) })), ...labels], { bmp: bmpStub() });
   const walls = [];
   for (let y = 500; y < 510; y++) {
     const v = (300 | (y << 12) | (1 << 24)) >>> 0;
@@ -178,6 +182,7 @@ function fakeSite({ catalogue = MODES, map = mapB64(), installed = [], mapSha = 
   fetch.calls = calls;
   fetch.saved = [];
   fetch.shared = [];
+  fetch.setMap = (m) => { map = m; }; // the owner changed it, as in the map editor
   return fetch;
 }
 
@@ -271,7 +276,7 @@ test("the map check: a base with no region and no rectangle, a name the map lack
   assert.match(p[0].say, /this map has no region called East Base/);
   assert.deepEqual(mapProblems(ctf, { BaseA: "north base", BaseB: "rect:10,10,20,20" }, map), [], "any case, and a rectangle needs no region");
   // A map with no regions says so; one with a region named like the setting offers it.
-  const bare = mapOfB64(mapB64([]));
+  const bare = mapOfB64(mapB64([], []));
   assert.match(mapProblems(ctf, {}, bare)[0].say, /this map has no regions\. Drag a rectangle on the map to mark it\./);
   const hold = ownerFields(HOLD, "0.1.0").fields;
   const named = mapOfB64(mapB64([{ name: "the base", x: 400, y: 400, w: 9, h: 9 }]));
@@ -1160,4 +1165,173 @@ test("a saved mode's picks fill the Graphics step", async () => {
   await press(part, "Next: Rules");
   await press(part, "Next: Graphics");
   assert.match(words(slotCard(part, "flag")), /Gold flag, from your Armory/);
+});
+
+test("the Map step links to the map editor on this arena's map, and checks the map again on coming back (#240)", async () => {
+  const fetch = fakeSite();
+  const win = fakeWindow();
+  globalThis.window = win;
+  try {
+    const { part } = await openFeatures(fetch);
+    await press(part, "Yes");
+    await card(part, "Duel").click();
+    await settle();
+    await toMap(part);
+    const link = part.all().find((e) => e.tagName === "A" && e._text === "Open this map in the map editor");
+    assert.ok(link, "the link is on the Map step");
+    const back = `/my-arenas/#zone=${ZID}&arena=duel-pit&add=foundation.duel`;
+    assert.equal(link.getAttribute("href"), `/create/map/?${new URLSearchParams({ zone: ZID, arena: "duel-pit", return: back })}`);
+    assert.equal(link.getAttribute("target"), "_blank", "a tab of its own: what is typed here stays");
+    field(part, "First player's spawn").value = "East Base";
+    await field(part, "First player's spawn").fire("input");
+    field(part, "Second player's spawn").value = "North Base";
+    await field(part, "Second player's spawn").fire("input");
+    await press(part, "Next: Review");
+    assert.match(words(part), /First player's spawn: this map has no region called East Base\./);
+    assert.equal(win.on.focus, undefined, "nothing to check before the editor is opened");
+    await link.fire("click");
+    // in the editor, the owner adds East Base and puts the map on; back here, the wizard reads it again
+    fetch.setMap(mapB64([{ name: "North Base", x: 100, y: 100, w: 5, h: 5 }, { name: "East Base", x: 900, y: 500, w: 5, h: 5 }]));
+    const reads = sent(fetch, "get_map").length;
+    await win.focus();
+    assert.equal(sent(fetch, "get_map").length, reads + 1, "read again");
+    assert.doesNotMatch(words(part), /no region called East Base/);
+    assert.equal(field(part, "First player's spawn").value, "East Base", "what was typed stays");
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+/** A window that keeps its listeners, for the wizard's return from the map editor. */
+function fakeWindow() {
+  const on = {};
+  return {
+    on,
+    addEventListener: (type, f) => { (on[type] ||= new Set()).add(f); },
+    removeEventListener: (type, f) => { on[type]?.delete(f); },
+    focus: async () => { await Promise.all([...(on.focus || [])].map((f) => f())); await settle(); },
+  };
+}
+const editorLinkOf = (part) => part.all().find((e) => e.tagName === "A" && e._text === "Open this map in the map editor");
+/** Capture the flag, both bases placed, on to the Map step's check (Next: Review pressed once). */
+async function ctfToCheck(part) {
+  await press(part, "Yes");
+  await card(part, "Capture the flag").click();
+  await settle();
+  await press(part, "Next: Rules");
+  await toMap(part);
+  await field(part, "Base of the first team").type_("North Base");
+  await field(part, "Base of the second team").type_("South Base");
+  await press(part, "Next: Review");
+}
+
+test("Capture the flag on a map with a spawn missing: the Map step lists it, and the next press goes on (#240)", async () => {
+  const fetch = fakeSite({ map: mapB64(undefined, [{ team: 0, x: 102, y: 102 }, { team: 2, x: 600, y: 600 }]) });
+  const { part } = await openFeatures(fetch);
+  await ctfToCheck(part);
+  const spots = part.all().filter((e) => e.tagName === "LI" && e.className.includes("mw-spot")).map((e) => e.textContent);
+  assert.deepEqual(spots, [
+    "No spawn for the Blue team: Capture the flag plays 2 teams, and without one its ships appear anywhere on the map. Add a Team spawn for Blue in the map editor.",
+    "A spawn for the Green team, which Capture the flag doesn't play: its 2 teams are Red and Blue.",
+  ]);
+  assert.match(words(part), /You can go on as it is; the zone checks it again\. Press the button again to go on\./);
+  assert.doesNotMatch(words(part), /Ready to add|Capture the flag in duel-pit, with/);
+  await press(part, "Next: Review");
+  assert.match(words(part), /Capture the flag in duel-pit/, "the second press goes on: they are warnings");
+});
+
+test("a spawn in a wall is listed with the mode's own problems; a stop still stops (#240)", async () => {
+  const fetch = fakeSite({ map: mapB64(undefined, [{ team: 0, x: 300, y: 505 }, { team: 1, x: 102, y: 902 }]) });
+  const { part } = await openFeatures(fetch);
+  await press(part, "Yes");
+  await card(part, "Capture the flag").click();
+  await settle();
+  await press(part, "Next: Rules");
+  await toMap(part);
+  await field(part, "Base of the first team").type_("North Base");
+  await press(part, "Next: Review");
+  assert.match(words(part), /The Red team spawn is inside a wall, at 300, 505: ships can't appear there\./);
+  assert.match(words(part), /Base of the second team: Place this on the map, or type it\./);
+  await press(part, "Next: Review");
+  assert.doesNotMatch(words(part), /Capture the flag in duel-pit/, "the unplaced base still stops it");
+});
+
+test("back from the editor: no read once the Map step is left; two quick returns end on the newest map (#240)", async () => {
+  const fetch = fakeSite({ map: mapB64(undefined, [{ team: 0, x: 102, y: 102 }]) });
+  const win = fakeWindow();
+  globalThis.window = win;
+  try {
+    const { part } = await openFeatures(fetch);
+    await ctfToCheck(part);
+    assert.match(words(part), /No spawn for the Blue team/);
+    await editorLinkOf(part).fire("click");
+    assert.equal(editorLinkOf(part).getAttribute("rel"), "opener", "the editor can come back to this tab");
+    // twice, quickly: the first map fixes nothing, the second adds Blue's spawn
+    fetch.setMap(mapB64(undefined, [{ team: 0, x: 102, y: 102 }]));
+    const first = win.focus();
+    fetch.setMap(mapB64());
+    await Promise.all([first, win.focus()]);
+    assert.doesNotMatch(words(part), /No spawn for the Blue team/);
+    assert.match(words(part), /The map's spawns and spots fit this mode\./);
+    // the Map step is left for the review; in the editor, still open, the owner takes Blue's spawn
+    // away again: coming back reads nothing yet, but the Map step reads it when next drawn
+    await press(part, "Next: Review");
+    assert.match(words(part), /Capture the flag in duel-pit/);
+    const reads = sent(fetch, "get_map").length;
+    fetch.setMap(mapB64(undefined, [{ team: 0, x: 102, y: 102 }]));
+    await win.focus();
+    assert.equal(sent(fetch, "get_map").length, reads, "nothing to check on the review");
+    assert.equal(win.on.focus.size, 1, "still listening: the editor's tab is still open");
+    await press(part, "Back");
+    assert.equal(sent(fetch, "get_map").length, reads + 1, "read again on the Map step");
+    await press(part, "Next: Review");
+    assert.match(words(part), /No spawn for the Blue team/, "the map as it is now, not as it was");
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("on one page, a return from the editor after Review leaves the review as it is (#240)", async () => {
+  const fetch = fakeSite();
+  const win = fakeWindow();
+  globalThis.window = win;
+  try {
+    const { part } = await openFeatures(fetch);
+    await press(part, "No");
+    await card(part, "Capture the flag").click();
+    await settle();
+    await editorLinkOf(part).fire("click");
+    await field(part, "Base of the first team").type_("North Base");
+    await field(part, "Base of the second team").type_("South Base");
+    await press(part, "Review");
+    assert.match(words(part), /Ready to add/);
+    const reads = sent(fetch, "get_map").length;
+    fetch.setMap(mapB64(undefined, []));
+    await win.focus();
+    assert.equal(sent(fetch, "get_map").length, reads, "not read under the review");
+    assert.match(words(part), /Ready to add/);
+    assert.doesNotMatch(words(part), /No spawn for/);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("once the wizard is closed, a return from the editor reads nothing and stops listening (#240)", async () => {
+  const fetch = fakeSite({ map: mapB64(undefined, [{ team: 0, x: 102, y: 102 }]) }); // a warning: it stays on the Map step
+  const win = fakeWindow();
+  globalThis.window = win;
+  try {
+    const { part } = await openFeatures(fetch);
+    await ctfToCheck(part);
+    await editorLinkOf(part).fire("click");
+    const wizard = part.all().find((e) => e.className === "mw");
+    assert.ok(wizard, "the wizard's box");
+    wizard.isConnected = false; // closed: taken off the page
+    const reads = sent(fetch, "get_map").length;
+    await win.focus();
+    assert.equal(sent(fetch, "get_map").length, reads);
+    assert.equal(win.on.focus.size, 0);
+  } finally {
+    delete globalThis.window;
+  }
 });

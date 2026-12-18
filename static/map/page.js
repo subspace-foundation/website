@@ -1064,6 +1064,22 @@ $("libfile").addEventListener("change", async (e) => {
 });
 
 // ---- the arena picker and Put on (library.js) -----------------------------------------------------
+// What each arena's map is, as arena_content says (pickValue → true: a map file of its own, which Put
+// on replaces; false: none, so it plays the zone's own map, shared with the zone's other arenas).
+const ownMaps = new Map();
+/** Reads whether arena `a` has a map of its own: true, false, or null when the zone didn't say. */
+async function ownMapOf(a) {
+  const key = Lib.pickValue(a);
+  if (ownMaps.has(key)) return ownMaps.get(key);
+  const r = await zoneOp(window.fetch.bind(window), a.zoneId, "arena_content", { name: a.arena });
+  if (ownMaps.has(key)) return ownMaps.get(key); // a Put on answered meanwhile: it is newer
+  const c = r.ok && r.data && r.data.ok ? r.data.ok : null;
+  if (!c || !("map" in c)) return null;
+  // a map waiting for the arena to empty is its own too: it was put on from here
+  const own = c.map !== null || (c.pending_map !== null && c.pending_map !== undefined);
+  ownMaps.set(key, own);
+  return own;
+}
 function notePick() {
   const d = draft();
   $("editing").hidden = !picked;
@@ -1071,6 +1087,12 @@ function notePick() {
   $("drafttag").hidden = !d;
   const back = $("backarena");
   if (picked) { back.href = Lib.arenaPageHref(picked); back.textContent = `Back to ${picked.arena}`; }
+  // opened from the game mode wizard's Map step (?return=): back to it, for the arena it is about
+  const wiz = $("backwizard"), ret = Lib.returnOf(location.search), want = Lib.arenaOf(location.search);
+  const same = (w) => !!(w && picked && picked.zoneId === w.zone && picked.arena.toLowerCase() === String(w.arena).toLowerCase());
+  const from = ret ? new URLSearchParams(ret.split("#")[1] || "") : null; // the wizard's own arena
+  wiz.hidden = !(ret && same(want) && same({ zone: from.get("zone"), arena: from.get("arena") || "" }));
+  if (ret) wiz.href = ret;
   // .lvz saved with the map and waiting for this arena are something to Put on, though the map isn't
   const st = Lib.putOnState(picked, takes, d || Boolean(lvzLayer && lvzLayer.pending()));
   const b = $("publish");
@@ -1098,6 +1120,7 @@ async function loadArenas(mineP, mapP, openMap = true) {
       : `${want.arena} isn't one of your open arenas in that zone, so its map can't be opened here.`, false);
     return;
   }
+  ownMapOf(picked); // read now, so Put on knows whether the arena plays the zone's own map
   if (!openMap || !mapP) return;
   const a = picked;
   say(`Opening ${a.arena}'s map…`, true);
@@ -1119,6 +1142,16 @@ async function loadArenas(mineP, mapP, openMap = true) {
 }
 
 $("publish").addEventListener("click", () => putOn());
+// Back to the wizard: the wizard opened this page in a tab of its own, and is still there as it was
+// (it checks the map again when you come back); without it, the link opens the wizard afresh.
+$("backwizard").addEventListener("click", (e) => {
+  let w = null;
+  try { w = window.opener && !window.opener.closed && window.opener.location.origin === location.origin ? window.opener : null; } catch { w = null; }
+  if (!w || needsAsk()) return; // unsaved changes: the page asks before it goes, as leaving does
+  e.preventDefault();
+  w.focus();
+  window.close();
+});
 /** Put on: sends the map to the picked arena. Answers { ok, pending }: whether the arena has it now, or
     will once it empties (pending). */
 async function putOn() {
@@ -1137,6 +1170,7 @@ async function putOn() {
   let sent = false;
   putting = true; notePick();
   try {
+    if (!(await ownCopyOk(a))) return no;
     say(`Sending the map to ${a.arena}… The zone fetches and checks it, which can take a little while.`, true);
     const fetchImpl = window.fetch.bind(window);
     const [zo, zs] = await Promise.all([import("../zone-owner.js"), import("../zones.js")]);
@@ -1150,6 +1184,7 @@ async function putOn() {
     // the arena has this map now (or once it empties): no longer a draft there
     sent = true;
     arenaSeq = seq; arenaAt = Lib.pickValue(a); arenaMap = res.map ? res.map.name : `${fileBase()}.lvl`;
+    ownMaps.set(Lib.pickValue(a), true); // a map of its own now
     markSaved(seq);
     say(head, true);
     // as Publish on the zone's editor: a copy is kept in Your maps, and the spawn labels become the
@@ -1169,6 +1204,14 @@ async function putOn() {
   } finally {
     putting = false; notePick();
   }
+}
+
+/** Before the first Put on of an arena that plays the zone's own map (arena_content has no map file
+    of its own for it, so the zone's other arenas share that map): says it gets a copy of its own, to
+    confirm. Arenas known to have their own are not asked again. */
+async function ownCopyOk(a) {
+  if ((await ownMapOf(a)) !== false) return true; // its own, or the zone didn't say: it has the last word
+  return Dlg.confirm(Lib.ownCopyWords(a), { title: `Give ${a.arena} a map of its own?`, ok: "Put on" });
 }
 
 // ---- Play the arena (website#389) -------------------------------------------------------------------

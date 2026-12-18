@@ -35,8 +35,20 @@ export function arenaOf(search) {
   return { zone, arena };
 }
 
-/** The editor's address for an arena's map: what the arena page's Map tab links to. */
-export const editorHref = (zone, arena) => `/create/map/?${new URLSearchParams({ zone, arena })}`;
+/** The editor's address for an arena's map: what the arena page's Map tab links to. `back`: the page
+    to go back to after Put on (the game mode wizard's), as returnOf reads it. */
+export const editorHref = (zone, arena, back = "") => `/create/map/?${new URLSearchParams({ zone, arena, ...(returnPath(back) ? { return: back } : {}) })}`;
+
+/** A page of this site that "Back to the wizard" may go to: My arenas, with its hash. Anything else
+    (another site, a protocol, //host) is not one. */
+function returnPath(v) {
+  const t = String(v || "");
+  return t.length <= 512 && /^\/my-arenas\/(#[^\s\\]*)?$/.test(t) ? t : "";
+}
+/** The page `?return=` names to go back to, or "" (website#240). */
+export function returnOf(search) {
+  try { return returnPath(new URLSearchParams(search).get("return")); } catch { return ""; }
+}
 
 /** An arena in the picker as a value, and back: "" is "None: just a map". */
 export const pickValue = (a) => (a ? `${a.zoneId}\n${a.arena}` : "");
@@ -124,6 +136,9 @@ export async function putOnArena(deps, a, file, bytes) {
   const done = r.data && r.data.ok ? r.data.ok : {};
   return { ok: true, pending: Boolean(done.pending), map: done.map && typeof done.map.name === "string" ? done.map : null };
 }
+
+/** Put on for an arena that plays the zone's own map, shared with the zone's other arenas (website#240). */
+export const ownCopyWords = (a) => `${a.arena} plays ${a.zone}'s own map, which the zone's other arenas share. Put on gives ${a.arena} a map of its own, this one; the other arenas keep theirs.`;
 
 /** What Put on did, in a sentence. */
 export function putWords(a, res, words) {

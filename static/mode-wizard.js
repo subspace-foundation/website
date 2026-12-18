@@ -32,6 +32,8 @@ import { MODE_FORMAT, LIMITS, modeProblem, armoryMessage } from "./armory-api.js
 import { isLayoutField, layoutOptions, layoutForm, layoutName } from "./layout-picker.js";
 import { slotsFor, picksToKeep, pickLines } from "./gamemode-graphics.js";
 import { graphicsForm } from "./mode-graphics.js";
+import { fromRegions } from "./map/labels.js";
+import { spotProblems, spotsFit } from "./map/spot-check.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -359,7 +361,9 @@ export function fillFrom(mode, fields, { mapSha = "" } = {}) {
       of the account's pilot names, or null without an account session (then no Save or Share) };
     - graphicsSources (optional): the Graphics step's { mine(), foundry(kind, page) }, as
       mode-graphics.js takes them. Without them, only the stock pictures are offered.
-    Returns { pick(id), fromArmory(id) }: picks that mode, as the hidden picker (a link's "&add=")
+    - mapEditor (optional): (feature id) → the map editor's address for the arena's map, with the way
+      back; arenaMap(true) reads the map anew.
+    Returns { pick(id), fromArmory(id), backFromEditor() }: picks that mode, as the hidden picker (a link's "&add=")
     does; starts from that mode in the account's Armory (a link's "&mode="). */
 export function showModeWizard(box, ctx) {
   const { el, button, say, msg, arena, entries } = ctx;
@@ -478,7 +482,11 @@ export function showModeWizard(box, ctx) {
     return fromHere() ? fromHere().graphics : {};
   }
 
+  // the Map step on screen now ({ s, into }); whether the editor was opened; whether the owner came back
+  // from it while the step was off screen, so the map is to be read again
+  let shown = null, opened = false, stale = false;
   function draw() {
+    shown = null; // editorLink sets it again when the Map step is drawn
     top.replaceChildren(switcher());
     const from = fromHere();
     if (from) top.append(el("p", "hint mw-from", `From your Armory: ${from.name}. Each step is filled in from it; change what you like.`));
@@ -559,6 +567,7 @@ export function showModeWizard(box, ctx) {
       if (s.fields.some((f) => f.advanced)) sec.append(el("p", "hint", "The last ones are for fine-tuning: most arenas leave them as they are."));
       const checks = el("div", "mw-checks");
       sec.append(checks);
+      if (s.map) sec.append(editorLink(s, checks));
       const next = button(at === list.length ? "Next: Review" : `Next: ${list[at].title}`, "btn btn-primary");
       acts.append(back, next);
       sec.append(acts);
@@ -595,7 +604,7 @@ export function showModeWizard(box, ctx) {
       sec.append(el("h5", "h3", s.question));
       sec.append(formOf(i, s).form);
       if (s.map && fromHere() && fromHere().again.length) sec.append(el("p", "hint mw-again", againWords(fromHere())));
-      if (s.map) { mapChecks = el("div", "mw-checks"); mapStep = s; sec.append(mapChecks); }
+      if (s.map) { mapChecks = el("div", "mw-checks"); mapStep = s; sec.append(mapChecks, editorLink(s, mapChecks)); }
       page.append(sec);
     });
     const end = el("section", "mw-sec");
@@ -611,6 +620,7 @@ export function showModeWizard(box, ctx) {
       if (!ok) return;
       say(msg, "", "info");
       const r = el("div", "mw-review");
+      shown = null; // the review is up: the map step's check stays as it was
       const rh = el("h5", "h3", "Ready to add");
       rh.setAttribute("tabindex", "-1");
       r.append(rh);
@@ -629,10 +639,19 @@ export function showModeWizard(box, ctx) {
     const { map } = await ctx.arenaMap();
     const typed = typedAll();
     const probs = mapProblems(s.fields, typed, map, fromHere() ? fromHere().now : {});
+    // the map's own labels for this mode (website#240): warnings, fixed in the map editor
+    let spots = [];
+    if (map) { try { spots = spotProblems(fromRegions(map.regions || []), state.entry.id, map.walls); } catch { spots = []; } }
     into.replaceChildren();
-    const seen = probs.map((p) => p.say).join("\n");
-    if (!probs.length) { state.warned = ""; return true; }
+    const seen = [...probs, ...spots].map((p) => p.say).join("\n");
+    const fit = map ? spotsFit(spots) : "";
+    if (!probs.length && !spots.length) { state.warned = ""; if (fit) into.append(el("p", "hint mw-fit", fit)); return true; }
     const ul = el("ul", "mw-problems");
+    for (const p of spots) {
+      const li = el("li", "mw-problem mw-spot");
+      li.append(el("span", "", p.say));
+      ul.append(li);
+    }
     for (const p of probs) {
       const li = el("li", stopsInstall(p) ? "mw-problem mw-stop" : "mw-problem");
       li.append(el("span", "", p.say));
@@ -670,6 +689,42 @@ export function showModeWizard(box, ctx) {
     if (state.warned === seen) return true;
     state.warned = seen;
     return false;
+  }
+
+  /** "Open this map in the map editor" (website#240): the arena's map in the editor, in a tab of its
+      own, so what is typed here stays. When the owner comes back to this tab, the wizard reads the
+      map again and checks it, as the step's button does. */
+  /** After the map editor: reads the arena's map again and checks the Map step on screen. With the
+      step off screen (another step, the review), the map is read again when the step is next drawn.
+      Once the wizard is closed, it stops listening; the link listens again when pressed. */
+  async function backFromEditor() {
+    if (top.isConnected === false) { stopListening(); return; }
+    const at = shown;
+    if (!at || at.into.isConnected === false) { stale = true; return; }
+    await ctx.arenaMap(true);
+    if (shown === at && at.into.isConnected !== false) await mapCheck(at.s, at.into);
+  }
+  function stopListening() {
+    if (!opened) return;
+    opened = false;
+    if (typeof window !== "undefined" && window.removeEventListener) window.removeEventListener("focus", backFromEditor);
+  }
+  function editorLink(s, into) {
+    const p = el("p", "mw-editor");
+    shown = { s, into };
+    if (stale) { stale = false; ctx.arenaMap(true); } // changed in the editor while this step was off screen
+    if (!ctx.mapEditor) return p;
+    const a = el("a", "link", "Open this map in the map editor");
+    a.setAttribute("href", ctx.mapEditor(state.entry.id));
+    a.setAttribute("target", "_blank");
+    a.setAttribute("rel", "opener"); // same site: the editor's "Back to the wizard" comes back to this tab
+    p.append(a, el("span", "hint", " Change its spawns, bases and labels there, then Put on: the wizard checks the map again when you come back."));
+    a.addEventListener("click", () => {
+      if (opened) return;
+      opened = true;
+      if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("focus", backFromEditor);
+    });
+    return p;
   }
 
   /** The box of field `key` in the wizard's forms. */
@@ -882,5 +937,5 @@ export function showModeWizard(box, ctx) {
   }
 
   ask();
-  return { pick, fromArmory };
+  return { pick, fromArmory, backFromEditor };
 }

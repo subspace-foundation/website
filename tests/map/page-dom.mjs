@@ -167,7 +167,7 @@ export async function openEditor(fetch, search = "") {
   const winListeners = {};
   const win = {
     fetch, devicePixelRatio: 1, innerWidth: 1280, innerHeight: 800,
-    location: { search, pathname: "/create/map/", hash: "", href: `https://site.test/create/map/${search}` },
+    location: { search, origin: "https://site.test", pathname: "/create/map/", hash: "", href: `https://site.test/create/map/${search}` },
     history: { replaceState: (_s, _t, url) => { win.location.search = String(url).replace(/^[^?]*/, ""); } },
     addEventListener: (ev, f) => { (winListeners[ev] ||= []).push(f); },
     removeEventListener() {},

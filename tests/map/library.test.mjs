@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, router } from "../zones/dom.mjs";
 import {
-  mapsOf, itemName, arenaOf, editorHref, pickValue, pickedOf, editingWords, putOnState, saveState, NO_FILES, arenaPageHref,
+  mapsOf, itemName, arenaOf, editorHref, returnOf, ownCopyWords, pickValue, pickedOf, editingWords, putOnState, saveState, NO_FILES, arenaPageHref,
   takesFiles, pilotName, saveMap, putOnArena, putWords, renderMaps, fromBase64, sizeWords, savedWords,
 } from "../../static/map/library.js";
 import { parseArenaRoute, arenaHash, MY_ARENAS_PATH } from "../../static/my-arenas.js";
@@ -179,4 +179,29 @@ test("small words and get_map's data", () => {
   assert.deepEqual(Array.from(fromBase64("AQID")), [1, 2, 3]);
   assert.equal(fromBase64("!!"), null);
   assert.equal(fromBase64(3), null);
+});
+
+test("the way back to the wizard: only a My arenas page, and only through editorHref's own form (#240)", () => {
+  const back = "/my-arenas/#zone=zlocal1&arena=duel-pit&add=foundation.ctf";
+  const href = editorHref("zlocal1", "duel-pit", back);
+  const q = new URL(href, "https://x").search;
+  assert.equal(returnOf(q), back);
+  assert.deepEqual(arenaOf(q), { zone: "zlocal1", arena: "duel-pit" });
+  assert.equal(editorHref("zlocal1", "duel-pit", "https://evil.example/"), "/create/map/?zone=zlocal1&arena=duel-pit", "no way back to another site");
+  for (const bad of ["https://evil.example/my-arenas/", "//evil.example/my-arenas/", "javascript:alert(1)", "/account/", "/my-arenas", "/my-arenas/x", "/my-arenas/#a b", "/my-arenas/#\\x"]) {
+    assert.equal(returnOf(`?return=${encodeURIComponent(bad)}`), "", bad);
+  }
+  assert.equal(returnOf(`?return=${encodeURIComponent("/my-arenas/#" + "a".repeat(600))}`), "", "too long");
+  assert.equal(returnOf(""), "");
+});
+
+test("Put on for an arena on the zone's own map says it gets a map of its own", () => {
+  assert.equal(ownCopyWords({ arena: "duel-pit", zone: "Local Test Zone" }),
+    "duel-pit plays Local Test Zone's own map, which the zone's other arenas share. Put on gives duel-pit a map of its own, this one; the other arenas keep theirs.");
+});
+
+test("the way back may be 512 characters long, no more", () => {
+  const at = (n) => "/my-arenas/#" + "a".repeat(n - "/my-arenas/#".length);
+  assert.equal(returnOf(`?return=${encodeURIComponent(at(512))}`), at(512));
+  assert.equal(returnOf(`?return=${encodeURIComponent(at(513))}`), "");
 });
