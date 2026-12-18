@@ -3,8 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, router, tick } from "./dom.mjs";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
-  mount, parseArenaRoute, arenaHash, arenaRows, matchRows, roleOf, roleNote, stateWords, mayStart, TABS,
+  mount, parseArenaRoute, arenaHash, arenaRows, matchRows, roleOf, roleNote, stateWords, mayStart, TABS, hasOwnTiles, STUDIOS, loadStudioWith,
 } from "../../static/my-arenas.js";
 import { arenaLimit, fullWords, noRoomWords, policyLines } from "../../static/zone-arenas.js";
 
@@ -27,7 +29,7 @@ function page() {
 }
 
 /** The site and a zone where Nova owns duel-pit, helps with race, and (as staff) may change pub. */
-function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, perDay = 5, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")], refuseLimits = "", directory = [
+function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, perDay = 5, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")], refuseLimits = "", map = null, directory = [
   { arena: "duel-pit", zone: { id: ZID, name: "Test Zone" }, join: "https://play.example/duel-pit" },
   { arena: "race", zone: { id: ZID, name: "Test Zone" }, join: "javascript:alert(1)" },
 ] } = {}) {
@@ -57,7 +59,7 @@ function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops =
       ] } };
       case "arena_content": return { ok: { arena: a.name, settings: [{ section: "Team", key: "MaxPerTeam", type: { type: "int", min: 0, max: 32 }, value: "8" }], map: { name: "duel-pit.lvl", size: 2048, sha256: "aa" }, pending_map: null, files: [], pack: null, features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: {} }] } };
       case "arena_controls": return { ok: { arena: a.name, privacy: "open", invited: [], restart_at: null, greeting: null, timed: [] } };
-      case "get_map": return { ok: { arena: a.arena, map: null } };
+      case "get_map": return { ok: { arena: a.arena, map } };
       case "get_settings": return { ok: { settings: [{ section: "Team", key: "MaxPerTeam", value: "8" }] } };
       case "list_bots": return { ok: { arena: a.name, bots: [], matches: [], max: 8, limits: { arena: 8, zone: 32, player: 8 }, zone_bots: 0, your_bots: 0 } };
       default: return { ok: {} };
@@ -81,10 +83,10 @@ function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops =
   return f;
 }
 
-async function open(hash, fetch = fakeSite(), { history } = {}) {
+async function open(hash, fetch = fakeSite(), { history, loadStudio, window = {} } = {}) {
   const { doc, root } = page();
   const loc = { hash, assign(u) { this.assigned = u; } };
-  const ui = mount(doc, { fetch, location: loc, window: {}, history });
+  const ui = mount(doc, { fetch, location: loc, window, history, loadStudio });
   await settle();
   return { root, loc, ui, fetch };
 }
@@ -658,4 +660,197 @@ test("mount: the zone's refusals of adopt_arena are plain sentences, and a bad n
   await settle();
   assert.match(part.querySelector(".formmsg").textContent, /Give the player's name/);
   assert.deepEqual(ops(fetch, "adopt_arena"), []);
+});
+
+/* ------------------------------------------- the studios in place (website#338) */
+
+/** A studio module that keeps what it was mounted with. */
+function fakeStudios({ opens = true } = {}) {
+  const seen = { loads: [], mounts: [], levels: [], dirty: false };
+  const loadStudio = async (kind) => {
+    seen.loads.push(kind);
+    return { mount: (root, opts) => {
+      seen.mounts.push({ kind, root, opts });
+      const h = { ready: Promise.resolve(), openLevel: async (...a) => { seen.levels.push(a); return opens; } };
+      // as the studios answer it: the LVZ studio's `dirty` is a getter, Tile Studio's a function
+      if (kind === "lvz") Object.defineProperty(h, "dirty", { get: () => seen.dirty }); else h.dirty = () => seen.dirty;
+      return h;
+    } };
+  };
+  return { seen, loadStudio };
+}
+const studioPart = (view, title) => view.all().find((e) => /ma-studio/.test(e.className) && e.children[0].textContent === title);
+/** A level file: with `own`, a bitmap first (BM, its size, then the rest of its 54 bytes of headers);
+    then one tile. */
+const lvlBytes = (own) => Buffer.from([...(own ? [0x42, 0x4d, 54, 0, 0, 0, ...new Array(48).fill(0)] : []), 1, 16, 0, 1]);
+
+test("Look: the LVZ studio opens in place on this arena, loaded only when asked; a Publish brings Level files up to date", async () => {
+  const { seen, loadStudio } = fakeStudios();
+  const { root, fetch } = await open(`#zone=${ZID}&arena=duel-pit&tab=look`, fakeSite(), { loadStudio });
+  const view = root.querySelector("#ma-arena");
+  const sec = studioPart(view, "LVZ studio");
+  assert.ok(sec, "the LVZ studio part");
+  assert.deepEqual(seen.loads, [], "nothing loaded until asked");
+  const parts = view.all().filter((e) => e.className === "ma-part" || /ma-studio/.test(e.className));
+  assert.ok(parts.indexOf(sec) > 0, "after the Level files part");
+  await sec.button("Open the LVZ studio here").click();
+  await settle();
+  assert.deepEqual(seen.loads, ["lvz"]);
+  assert.deepEqual(seen.mounts[0].opts.place, { zoneId: ZID, zone: "Test Zone", arena: "duel-pit" });
+  assert.ok(sec.all().includes(seen.mounts[0].root), "mounted inside the part");
+  const reads = ops(fetch, "arena_content").length;
+  seen.mounts[0].opts.onPublished([{ name: "x.lvz", size: 1, sha256: "cc" }]);
+  await settle();
+  assert.equal(ops(fetch, "arena_content").length, reads + 1, "Level files read again");
+  const after = view.all().filter((e) => e.className === "ma-part" || /ma-studio/.test(e.className));
+  assert.ok(after.indexOf(sec) > after.findIndex((e) => e.className === "ma-part"), "Level files stay above the studio");
+});
+
+test("Look: a co-mod, or a zone that takes no level files, gets no LVZ studio", async () => {
+  const { loadStudio } = fakeStudios();
+  const comod = await open(`#zone=${ZID}&arena=race&tab=look`, fakeSite(), { loadStudio });
+  assert.equal(studioPart(comod.root.querySelector("#ma-arena"), "LVZ studio"), undefined);
+  const none = await open(`#zone=${ZID}&arena=duel-pit&tab=look`, fakeSite({ writes: ["settings"] }), { loadStudio });
+  assert.equal(studioPart(none.root.querySelector("#ma-arena"), "LVZ studio"), undefined);
+});
+
+test("Map and spawns: Tile Studio opens on the arena's own tileset, from the map the zone sent", async () => {
+  const { seen, loadStudio } = fakeStudios();
+  const bytes = lvlBytes(true);
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fakeSite({ map: { name: "duel-pit.lvl", data: bytes.toString("base64") } }), { loadStudio });
+  const sec = studioPart(root.querySelector("#ma-arena"), "Tileset");
+  assert.ok(sec);
+  await sec.button("Open its tileset in Tile Studio").click();
+  await settle();
+  assert.deepEqual(seen.loads, ["tiles"]);
+  const [name, got, label] = seen.levels[0];
+  assert.equal(name, "duel-pit.lvl");
+  assert.deepEqual([...got], [...bytes], "the bytes get_map sent");
+  assert.equal(label, "duel-pit's map");
+});
+
+test("Map and spawns: a map on the classic tiles says so, and offers no tileset to draw on; a read-only arena gets none", async () => {
+  const { loadStudio } = fakeStudios();
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fakeSite({ map: { name: "duel-pit.lvl", data: lvlBytes(false).toString("base64") } }), { loadStudio });
+  const view = root.querySelector("#ma-arena");
+  assert.equal(studioPart(view, "Tileset"), undefined);
+  assert.match(view.textContent, /duel-pit's map uses the game's classic tiles: it has no tileset of its own to draw on\./);
+  const read = await open(`#zone=${ZID}&arena=jackpot&tab=map`, fakeSite({ map: { name: "j.lvl", data: lvlBytes(true).toString("base64") } }), { loadStudio });
+  assert.equal(studioPart(read.root.querySelector("#ma-arena"), "Tileset"), undefined);
+});
+
+test("a studio that fails to load says so, and can be asked again", async () => {
+  const loadStudio = async () => { throw new Error("offline"); };
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=look`, fakeSite(), { loadStudio });
+  const sec = studioPart(root.querySelector("#ma-arena"), "LVZ studio");
+  await sec.button("Open the LVZ studio here").click();
+  await settle();
+  assert.match(sec.textContent, /The studio didn't open: offline\./);
+  assert.equal(sec.button("Open the LVZ studio here").disabled, false);
+});
+
+test("hasOwnTiles: a level file with a BM header has a tileset of its own", () => {
+  assert.equal(hasOwnTiles(new Uint8Array(lvlBytes(true))), true);
+  assert.equal(hasOwnTiles(new Uint8Array(lvlBytes(false))), false);
+  assert.equal(hasOwnTiles(null), false);
+  assert.equal(hasOwnTiles(new Uint8Array([0x42, 0x4d, 10, 0, 0, 0, 0, 0, 0, 0, 1, 16, 0, 1])), false, "too short for a bitmap's headers: the map readers take it as classic tiles");
+  const big = new Uint8Array(lvlBytes(true)); big[2] = 200;
+  assert.equal(hasOwnTiles(big), false, "a bitmap said to be longer than the file");
+});
+
+test("Map and spawns: a tileset the studio can't read leaves the part as it was, with the reason", async () => {
+  const { seen, loadStudio } = fakeStudios({ opens: false });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fakeSite({ map: { name: "duel-pit.lvl", data: lvlBytes(true).toString("base64") } }), { loadStudio });
+  const sec = studioPart(root.querySelector("#ma-arena"), "Tileset");
+  await sec.button("Open its tileset in Tile Studio").click();
+  await settle();
+  assert.equal(seen.levels.length, 1);
+  assert.match(sec.textContent, /The studio didn't open: the tileset in duel-pit's map couldn't be read\./);
+  assert.equal(sec.button("Open its tileset in Tile Studio").disabled, false, "can be asked again");
+  assert.ok(!sec.all().includes(seen.mounts[0].root), "no empty studio left in the page");
+});
+
+test("Look: the LVZ studio is given the zone's restart, when its operator lets this player restart", async () => {
+  for (const controls of [["restart"], []]) {
+    const { seen, loadStudio } = fakeStudios();
+    const { root, fetch } = await open(`#zone=${ZID}&arena=duel-pit&tab=look`, fakeSite({ controls }), { loadStudio });
+    await studioPart(root.querySelector("#ma-arena"), "LVZ studio").button("Open the LVZ studio here").click();
+    await settle();
+    const { restart } = seen.mounts[0].opts;
+    if (!controls.length) { assert.equal(restart, null, "none offered"); continue; }
+    assert.deepEqual(await restart(), { ok: true });
+    assert.deepEqual(ops(fetch, "restart_arena"), [{ name: "duel-pit" }]);
+  }
+});
+
+test("leaving an arena's page with unsaved work in a studio asks first; staying keeps the page", async () => {
+  const { seen, loadStudio } = fakeStudios();
+  const asked = [];
+  let answer = false;
+  const window = { confirm: (q) => { asked.push(q); return answer; } };
+  const { root, loc, ui } = await open(`#zone=${ZID}&arena=duel-pit&tab=look`, fakeSite(), { loadStudio, window });
+  const view = root.querySelector("#ma-arena");
+  await studioPart(view, "LVZ studio").button("Open the LVZ studio here").click();
+  await settle();
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=map`;
+  ui.route(); await settle();
+  assert.equal(asked.length, 0, "nothing unsaved: no question");
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=look`;
+  ui.route(); await settle();
+  await studioPart(view, "LVZ studio").button("Open the LVZ studio here").click();
+  await settle();
+  seen.dirty = true;
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=settings`;
+  ui.route(); await settle();
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /changes you haven't saved/);
+  assert.equal(loc.hash, `#zone=${ZID}&arena=duel-pit&tab=look`, "back where it was");
+  assert.ok(studioPart(view, "LVZ studio"), "the studio is still there");
+  answer = true;
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=settings`;
+  ui.route(); await settle();
+  assert.equal(asked.length, 2);
+  assert.equal(studioPart(view, "LVZ studio"), undefined, "left");
+});
+
+test("the studios' modules and stylesheets are where the arena page loads them from", () => {
+  const here = new URL("../../static/my-arenas.js", import.meta.url);
+  for (const [kind, s] of Object.entries(STUDIOS)) {
+    assert.ok(existsSync(fileURLToPath(new URL(s.module, here))), `${kind} module`);
+    for (const href of s.css) assert.ok(existsSync(fileURLToPath(new URL(".." + href, here))), href);
+  }
+});
+
+test("loadStudioWith: each stylesheet goes in once; a module that won't load is said plainly", async () => {
+  const head = [];
+  const doc = { head: { append: (l) => head.push(l) }, createElement: () => ({}), querySelector: (sel) => head.find((l) => sel === `link[href="${l.href}"]`) || null };
+  const imported = [];
+  await loadStudioWith(doc, "tiles", async (m) => { imported.push(m); return {}; });
+  await loadStudioWith(doc, "lvz", async (m) => { imported.push(m); return {}; });
+  assert.deepEqual(head.map((l) => l.href), ["/static/map/map.css", "/static/tiles/tiles.css", "/static/tiles/studio.css", "/static/lvz/lvz.css"], "map.css once");
+  assert.ok(head.every((l) => l.rel === "stylesheet"));
+  assert.deepEqual(imported, ["./tiles/studio.js", "./lvz/studio.js"]);
+  await assert.rejects(loadStudioWith(doc, "lvz", async () => { throw new TypeError("Failed to fetch dynamically imported module: https://x"); }), /couldn't be loaded\. Check your connection and try again/);
+});
+
+test("a leave declined from the arena switcher puts the switcher back on the arena shown", async () => {
+  const { seen, loadStudio } = fakeStudios();
+  const window = { confirm: () => false };
+  const here = arenaHash({ zone: ZID, arena: "duel-pit", tab: "look" });
+  const { root, loc, ui } = await open(here, fakeSite(), { loadStudio, window });
+  const view = root.querySelector("#ma-arena");
+  const sw = view.all().find((e) => e.tagName === "SELECT" && /ma-switch/.test(e.className));
+  assert.ok(sw && sw.children.length > 1, "the switcher lists other arenas");
+  assert.equal(sw.value, here);
+  await studioPart(view, "LVZ studio").button("Open the LVZ studio here").click();
+  await settle();
+  seen.dirty = true;
+  const other = sw.children.map((o) => o.value).find((v) => v !== here);
+  sw.value = other;
+  await sw.fire("change");
+  assert.equal(loc.hash, other);
+  ui.route(); await settle();
+  assert.equal(loc.hash, here, "the address goes back");
+  assert.equal(sw.value, loc.hash, "and the switcher with it, so picking that arena again is a change");
+  assert.ok(studioPart(view, "LVZ studio"), "still the arena shown");
 });

@@ -276,7 +276,15 @@ export async function showOwnerEditors(name, box, ctx) {
   }
 
   // The parts after the controls: each its own module, given the same kit.
-  const kit = { el, say, name, zid, st, limits, part, picker, button, status, sendFile, askZone, fileArgs, fetchImpl, left };
+  // a restart, offered after a level file changes when the zone lets this player restart the arena
+  const restart = controls && controls.has("restart") ? async () => {
+    const r = await ask(zid, "restart_arena", { name });
+    if (!r || left()) return null;
+    if (!r.ok) return { ok: false, words: controlRefusal(r, policy, refused) };
+    if (ctx.onControls) ctx.onControls(r.data && r.data.ok);
+    return { ok: true };
+  } : null;
+  const kit = { el, say, name, zid, st, limits, part, picker, button, status, sendFile, askZone, fileArgs, fetchImpl, left, restart };
   if (kinds.has("map") && want("map")) await showMapPart(box, kit);
   if (left()) return;
   if (kinds.has("files") && want("files")) showFilesPart(box, kit);

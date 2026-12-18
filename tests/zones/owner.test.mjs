@@ -68,6 +68,8 @@ function fakeSite({ writes = ALL, refuse = {}, uploadAs = null, pending = false,
         if (!content.files.some((f) => f.name === a.file)) return zoneError("no_such_file");
         content.files = content.files.filter((f) => f.name !== a.file);
         return [200, { ok: { arena: a.name, files: content.files } }];
+      case "restart_arena": return [200, { ok: { arena: a.name } }];
+      case "list_arenas": return [200, { ok: { arenas: [{ name: "duel-pit", live: true }] } }];
       case "set_arena_pack":
         content.pack = a.url === null ? null : { id: "nova.duel-looks", version: "1.0.0", sha256: a.sha256 };
         return [200, { ok: { arena: a.name, pack: content.pack } }];
@@ -104,7 +106,7 @@ async function openEditors(fetch) {
 }
 const ops = (fetch) => fetch.calls.filter((c) => c.key.endsWith("/ops")).map((c) => c.body);
 const lastOp = (fetch, op) => ops(fetch).filter((c) => c.op === op).at(-1);
-const part = (box, title) => box.all().find((e) => e.className === "ow-part" && e.children[0]._text === title);
+const part = (box, title) => box.all().find((e) => e.className.split(" ")[0] === "ow-part" && e.children[0]._text === title);
 const fileOf = (name, size) => ({ name, size, arrayBuffer: async () => new Uint8Array(size).buffer });
 const pick = async (sec, file) => {
   const i = sec.all().find((e) => e.tagName === "INPUT" && e.type === "file");
@@ -462,4 +464,78 @@ test("a map answer that names no map is said, not a crash", async () => {
   await sec.button("Use this map").click();
   await settle();
   assert.match(sec.textContent, /did not say which/);
+});
+
+// ---- website#338: a dropped level file, and a restart offered after a level file changes -----------
+
+test("level files: a file dropped on the part is added; one that isn't .lvz is refused unsent", async () => {
+  const fetch = fakeSite();
+  const sec = part(await openEditors(fetch), "Level files");
+  // the fake DOM's classList has add only
+  sec.classList.remove = (c) => { sec.className = sec.className.split(" ").filter((x) => x !== c).join(" "); };
+  const over = () => sec.className.split(" ").includes("os-over");
+  let prevented = false;
+  await sec.fire("dragover", { dataTransfer: { types: ["text/plain"] }, preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, false, "dragged text isn't a file");
+  assert.ok(!over());
+  await sec.fire("dragover", { dataTransfer: { types: ["Files"] }, preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true, "the part takes drops of files");
+  assert.ok(over());
+  await sec.fire("drop", { dataTransfer: { files: [fileOf("notes.txt", 10)] } });
+  assert.match(sec.textContent, /notes\.txt isn't a level file: they end in \.lvz\./);
+  assert.equal(lastOp(fetch, "add_arena_file"), undefined);
+  await sec.fire("drop", { dataTransfer: { files: [fileOf("Stars.lvz", 500)] } });
+  await settle();
+  assert.deepEqual(lastOp(fetch, "add_arena_file").args, { name: "duel-pit", file: "stars.lvz", url: "https://files.example.org/u/u1", sha256: zeros(500), size: 500 });
+  assert.ok(!over());
+  assert.match(sec.textContent, /Added stars\.lvz\. Players get it when the arena restarts\./, "no restart offered: the zone gives no restart");
+  assert.equal(sec.all().find((e) => e.className === "os-restart"), undefined);
+});
+
+test("level files: after an add or a remove, a zone that lets owners restart offers it, asked first", async () => {
+  const fetch = fakeSite({ more: { owner_controls: ["restart"] } });
+  const sec = part(await openEditors(fetch), "Level files");
+  const offer = sec.all().find((e) => e.className === "os-restart");
+  assert.equal(offer.hidden, true, "nothing to restart for yet");
+  await pick(sec, fileOf("stars.lvz", 500));
+  await sec.button("Add this file").click();
+  await settle();
+  assert.equal(offer.hidden, false);
+  assert.match(sec.textContent, /Players get level files when the arena restarts\./);
+  await sec.button("Restart arena now…").click();
+  assert.equal(lastOp(fetch, "restart_arena"), undefined, "asked first");
+  assert.match(sec.textContent, /Restart duel-pit now\? Everyone in it re-enters and the scores start over\./);
+  await sec.button("Restart duel-pit").click();
+  await settle();
+  assert.deepEqual(lastOp(fetch, "restart_arena").args, { name: "duel-pit" });
+  assert.match(sec.textContent, /duel-pit restarted\./);
+  const rm = sec.all().find((e) => e.tagName === "BUTTON" && e.getAttribute("aria-label") === "Remove walls.lvz");
+  await rm.click();
+  await settle();
+  assert.equal(sec.button("Restart arena now…").disabled, false, "offered again after a remove");
+});
+
+test("level files: a refused restart is worded as a control op's", async () => {
+  const fetch = fakeSite({ more: { owner_controls: ["restart"] }, refuse: { restart_arena: ["not_running"] } });
+  const sec = part(await openEditors(fetch), "Level files");
+  await pick(sec, fileOf("stars.lvz", 500));
+  await sec.button("Add this file").click();
+  await settle();
+  await sec.button("Restart arena now…").click();
+  await sec.button("Restart duel-pit").click();
+  await settle();
+  assert.match(sec.textContent, /The arena isn't running now, so there's nothing to restart\./);
+});
+
+test("level files: a file that can't be read leaves the part working", async () => {
+  const fetch = fakeSite();
+  const sec = part(await openEditors(fetch), "Level files");
+  sec.classList.remove = () => {}; // the fake DOM's classList has add only
+  await sec.fire("drop", { dataTransfer: { files: [{ name: "bad.lvz", size: 10, arrayBuffer: async () => { throw new Error("gone"); } }] } });
+  await settle();
+  assert.match(sec.textContent, /bad\.lvz couldn't be read or sent\. Try again\./);
+  assert.equal(sec.button("Add this file").disabled, false);
+  await sec.fire("drop", { dataTransfer: { files: [fileOf("good.lvz", 20)] } });
+  await settle();
+  assert.match(sec.textContent, /Added good\.lvz\./, "not stuck busy");
 });

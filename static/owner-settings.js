@@ -21,6 +21,7 @@
 import { shipWizard, shipOf } from "./ship-wizard.js";
 import { spawnPlacer, spawnTeams, isSpawnSetting } from "./owner-spawns.js";
 import { parse, sortOut, sizeProblem, batches, importWords } from "./settings-file.js";
+import { restartOffer } from "./arena-look.js";
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
@@ -417,8 +418,9 @@ export function settingsEditor(sec, list, ctx) {
     return importText(f.name, text);
   }
   file.addEventListener("change", () => { const f = file.files && file.files[0]; file.value = ""; importFile(f); });
-  imp.addEventListener("dragover", (e) => { e.preventDefault(); imp.classList.add("os-over"); });
-  imp.addEventListener("dragleave", () => imp.classList.remove("os-over"));
+  const files = (e) => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files"));
+  imp.addEventListener("dragover", (e) => { if (!files(e)) return; e.preventDefault(); imp.classList.add("os-over"); });
+  imp.addEventListener("dragleave", (e) => { if (!(e.relatedTarget && imp.contains && imp.contains(e.relatedTarget))) imp.classList.remove("os-over"); });
   imp.addEventListener("drop", (e) => { e.preventDefault(); imp.classList.remove("os-over"); importFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
   const boxes = [];
   for (const p of ps) {
@@ -450,39 +452,19 @@ export function settingsEditor(sec, list, ctx) {
   const msg = status();
   // After Apply: most settings apply at once, some once the arena restarts (zone-link has no flag for
   // which), so a zone that lets this player restart offers it.
-  const again = el("div", "os-restart");
-  again.hidden = true;
-  const againBtn = button("Restart arena now…", "btn btn-secondary btn-sm");
-  const againMsg = status();
-  const againAsk = el("div", "os-confirm");
-  again.append(el("span", "hint", "Most settings apply at once; some only once the arena restarts."), againBtn, againAsk, againMsg);
-  // asked first, as the Controls part asks: a restart sends everyone in the arena back in
-  againBtn.addEventListener("click", () => {
-    if (againAsk.children.length) return;
-    const yes = button(`Restart ${ctx.name}`, "btn btn-primary btn-sm");
-    const no = button("Cancel", "btn btn-text btn-sm");
-    const acts = el("div", "acts");
-    acts.append(yes, no);
-    againAsk.replaceChildren(el("p", "", `Restart ${ctx.name} now? Everyone in it re-enters and the scores start over.`), acts);
-    yes.focus?.();
-    no.addEventListener("click", () => { againAsk.replaceChildren(); againBtn.focus?.(); });
-    yes.addEventListener("click", async () => {
-      yes.disabled = true;
-      say(againMsg, "Asking the zone to restart the arena…", "info");
+  const again = restartOffer({ el, button, status, say, name: ctx.name, note: "Most settings apply at once; some only once the arena restarts.",
+    restart: async () => {
       const r = await ctx.ask("restart_arena", { name: ctx.name });
-      againAsk.replaceChildren();
-      if (!r) return;
-      if (!r.ok) { say(againMsg, (ctx.restartRefused || ctx.refused)(r)); againMsg.focus?.(); return; }
-      say(againMsg, `${ctx.name} restarted. Players in it re-entered and the scores started over.`, "ok");
-      againBtn.disabled = true;
+      if (!r) return null;
+      if (!r.ok) return { ok: false, words: (ctx.restartRefused || ctx.refused)(r) };
       if (ctx.onRestarted) ctx.onRestarted(r.data && r.data.ok);
-    });
-  });
+      return { ok: true };
+    } });
   // The preview: a dialog with the zone's diff (or the editor's own) and Apply.
   const preview = el("dialog", "os-preview");
   preview.hidden = true;
   preview.setAttribute("aria-label", "Review the changes");
-  form.append(bar, msg, again);
+  form.append(bar, msg, again.box);
   sec.append(form, preview);
 
   let pending = null; // the changes the preview shows
@@ -606,7 +588,7 @@ export function settingsEditor(sec, list, ctx) {
       changed();
       if (refusal !== null) { say(msg, `Saved ${saved} of ${sending.length} settings; the rest weren't${refusal ? `: ${refusal}` : "."}`); msg.focus?.(); }
       else say(msg, sending.length === 1 ? "Saved 1 setting." : `Saved ${sending.length} settings.`, "ok");
-      if (ctx.restart) { again.hidden = false; againBtn.disabled = false; say(againMsg, "", "info"); }
+      if (ctx.restart) again.show();
       if (ctx.onSaved) ctx.onSaved();
     });
     back.addEventListener("click", () => { closePreview(); say(msg, "", "info"); review.focus?.(); });

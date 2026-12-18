@@ -88,3 +88,11 @@
 
 /* An arena's own page needs no lede for the list. */
 [data-view="arena"] .ma-lede { display: none; }
+
+/* The studios in place (my-arenas.js): the LVZ studio on Look, Tile Studio on Map and spawns. Each
+   takes the page's full width once opened; its own stylesheet comes with it. */
+.ma-studio { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+.ma-studio > .hint { max-width: 64ch; }
+.ma-studio > .formmsg:empty { display: none; }
+.ma-studio-root { margin-top: 12px; padding-bottom: 0; min-width: 0; }
+.ma-classic { margin-top: 8px; }

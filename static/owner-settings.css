@@ -238,3 +238,29 @@
   .hl-body { padding: 8px 10px 10px; }
   .hl-desc { font-size: 13px; }
 }
+
+/* From a settings file (settings-file.js): a picker and a drop target at the top of All settings;
+   the lines it skipped fold away under their count. */
+.os-import {
+  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+  padding: 12px 14px; border: 1px dashed var(--line-2); border-radius: var(--r);
+}
+.os-import .hint { flex: 1 1 260px; margin: 0; }
+.os-import > .formmsg { flex: 1 0 100%; margin: 0; }
+.os-file:focus-within { outline: 2px solid var(--signal); outline-offset: 2px; }
+/* a file over the target (the import, or Level files on Look) */
+.os-over { border-color: var(--signal); background: var(--signal-dim); }
+.os-skipped { flex: 1 0 100%; font-size: 14px; color: var(--muted); }
+.os-skipped > summary { cursor: pointer; color: var(--ink); }
+.os-skipped > summary:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.os-skiplist { margin: 6px 0 0; padding-left: 20px; max-height: 240px; overflow-y: auto; font: 13px/1.5 var(--mono); overflow-wrap: anywhere; }
+
+/* After Apply, or a level file's change: a restart, asked first. */
+.os-restart { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); }
+.os-restart[hidden] { display: none; }
+.os-restart .hint { flex: 1 1 240px; margin: 0; }
+.os-confirm:empty { display: none; }
+.os-confirm { flex: 1 0 100%; }
+.os-confirm p { margin: 0 0 8px; }
+.os-restart > .formmsg { flex: 1 0 100%; margin: 0; }
+.os-restart > .formmsg:empty { display: none; }
