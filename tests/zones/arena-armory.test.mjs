@@ -8,7 +8,7 @@ import { tick } from "./dom.mjs";
 import { ownerEditors } from "./editors.mjs";
 import { Lvz } from "../../static/lvz/lvz.js";
 import {
-  ARMORY_FILE, SLOTS, slotNamed, entryName, slotOfEntry, slotProblem, graphicsFor, buildArmory, readArmory, addProblem,
+  ARMORY_FILE, keptName, SLOTS, slotNamed, entryName, slotOfEntry, slotProblem, graphicsFor, buildArmory, readArmory, addProblem,
 } from "../../static/arena-armory.js";
 
 const settle = async (n = 60) => { for (let i = 0; i < n; i++) await tick(); };
@@ -244,7 +244,8 @@ test("an earlier armory.lvz is replaced, not stacked; its slots open when Your L
   const sec = await openArmory(fetch);
   assert.match(sec.textContent, /duel-pit has an armory\.lvz \(\d+ bytes\)\. Putting one on replaces it\./);
   assert.match(sec.textContent, /On the arena now/, "the flag slot, from the kept copy");
-  assert.equal(pickerFor(sec, "flag").value, "kept");
+  assert.equal(pickerFor(sec, "flag").value, "picked");
+  assert.equal(pickerFor(sec, "flag").children.at(-1).textContent, "On the arena now");
   await drop(fileFor(sec, "bombs"), "b.bmp", bmp(160, 208));
   assert.match(sec.textContent, /armory\.lvz: 2 sheets/, "the zone's two level files are full, but armory.lvz replaces its own");
   await sec.button("Put armory.lvz on duel-pit").click();
@@ -295,6 +296,106 @@ test("with no pilot name, no copy is kept, and it says so", async () => {
   await drop(fileFor(sec, "bombs"), "b.bmp", bmp(160, 208));
   await sec.button("Put armory.lvz on duel-pit").click();
   await settle();
-  assert.match(sec.textContent, /No copy is kept in Your LVZ \(your account has no pilot name\)/);
+  assert.match(sec.textContent, /No copy is kept in Your LVZ \(no pilot name could be read for your account\)/);
   assert.equal(ops(fetch, "add_arena_file").length, 1, "the arena has it all the same");
+});
+
+test("a slot picked from a file shows that file in its picker, and Stock undoes it", async () => {
+  const fetch = fakeSite();
+  const sec = await openArmory(fetch);
+  const bombs = pickerFor(sec, "bombs");
+  await drop(fileFor(sec, "bombs"), "boom.png", png(160, 208));
+  assert.equal(bombs.value, "picked");
+  assert.equal(bombs.children.at(-1).textContent, "boom.png");
+  assert.equal(sec.button("Put armory.lvz on duel-pit").disabled, false);
+  await choose(bombs, "");
+  assert.equal(bombs.value, "");
+  assert.equal(bombs.children.length, 1, "only Stock again");
+  assert.match(sec.textContent, /Pick at least one sheet to replace\./);
+  assert.equal(sec.button("Put armory.lvz on duel-pit").disabled, true);
+});
+
+test("a refused image or a failed read keeps the pick there was, and the picker says it", async () => {
+  const fetch = fakeSite({ items: [{ id: "g1", kind: "graphic", name: "Big Boom", sheet: "bombs", bytes: png(160, 208) }, { id: "g2", kind: "graphic", name: "Gone", sheet: "bombs", bytes: null }] });
+  const sec = await openArmory(fetch);
+  const bombs = pickerFor(sec, "bombs");
+  await choose(bombs, "g1");
+  assert.equal(bombs.value, "g1");
+  await drop(fileFor(sec, "bombs"), "small.png", png(16, 16));
+  assert.match(sec.textContent, /Bombs \(bombs\) must be a 160×208 image; this one is 16×16\./);
+  assert.equal(bombs.value, "g1", "still the Armory pick");
+  fetch.armory.find((x) => x.id === "g2").id = "g2-moved"; // its file is gone: the read fails
+  await choose(bombs, "g2");
+  assert.equal(bombs.value, "g1", "back to the pick that is still in place");
+  assert.match(sec.textContent, /armory\.lvz: 1 sheet/);
+});
+
+test("a slow Armory read doesn't overwrite a later choice", async () => {
+  const fetch = fakeSite({ items: [{ id: "g1", kind: "graphic", name: "Red", sheet: "ship3", bytes: bmp(360, 144) }] });
+  const sec = await openArmory(fetch);
+  const ship3 = pickerFor(sec, "ship3");
+  ship3.value = "g1";
+  const pending = ship3.fire("change"); // its read is under way
+  await choose(ship3, "");
+  await pending;
+  await settle();
+  assert.equal(ship3.value, "");
+  assert.match(sec.textContent, /Pick at least one sheet to replace\./, "ship3 isn't in the build");
+});
+
+test("the kept copy replaces only the earlier armory's own copy; another of the same name stays", async () => {
+  const old = await buildArmory(new Map([["flag", bmp(160, 32)]]));
+  const sha = createHash("sha256").update(old).digest("hex");
+  const fetch = fakeSite({ files: [{ name: "armory.lvz", size: old.length, sha256: sha }],
+    items: [{ id: "L1", kind: "lvz", name: "duel-pit armory.lvz", sha256: sha, size: old.length, bytes: old },
+      { id: "L2", kind: "lvz", name: "duel-pit armory.lvz", sha256: "ab".repeat(32), size: 9, bytes: new Uint8Array(9) }] });
+  const sec = await openArmory(fetch);
+  await drop(fileFor(sec, "bombs"), "b.bmp", bmp(160, 208));
+  await sec.button("Put armory.lvz on duel-pit").click();
+  await settle();
+  const ids = fetch.armory.filter((x) => x.kind === "lvz").map((x) => x.id);
+  assert.ok(!ids.includes("L1"), "the earlier armory's copy goes");
+  assert.ok(ids.includes("L2"), "another zone's (or the pilot's own) copy of that name stays");
+});
+
+test("a kept copy's name fits the Armory's 48 characters", () => {
+  assert.equal(keptName("duel-pit"), "duel-pit armory.lvz");
+  const long = keptName("a".repeat(60));
+  assert.equal(long.length, 48);
+  assert.ok(long.endsWith(" armory.lvz"));
+});
+
+test("removing armory.lvz in Level files updates the armory part; Reset then isn't offered", async () => {
+  const fetch = fakeSite({ files: [{ name: "armory.lvz", size: 50, sha256: "cd".repeat(32) }] });
+  const box = await ownerEditors(fetch, ZID, { parts: ["files", "armory"] });
+  const sec = part(box, "This arena's armory");
+  assert.equal(sec.button("Reset to stock").hidden, false);
+  await sec.button("Reset to stock").click(); // the confirm is open
+  const files = part(box, "Level files");
+  await files.all().find((e) => e.tagName === "BUTTON" && e.getAttribute("aria-label") === "Remove armory.lvz").click();
+  await settle();
+  assert.match(sec.textContent, /duel-pit uses the stock sheets/);
+  assert.equal(sec.button("Reset to stock").hidden, true);
+  assert.equal(sec.all().some((e) => e.tagName === "BUTTON" && e._text === "Remove armory.lvz"), false, "the confirm is closed");
+});
+
+test("Put and Reset wait for each other", async () => {
+  const fetch = fakeSite({ files: [{ name: "armory.lvz", size: 50, sha256: "cd".repeat(32) }] });
+  const sec = await openArmory(fetch);
+  await drop(fileFor(sec, "bombs"), "b.bmp", bmp(160, 208));
+  const put = sec.button("Put armory.lvz on duel-pit");
+  const going = put.click();
+  assert.equal(sec.button("Reset to stock").disabled, true, "while armory.lvz is being put on");
+  await going;
+  await settle();
+  assert.equal(sec.button("Reset to stock").disabled, false);
+});
+
+test("each slot's note is announced and tied to its picker; each file input is named", async () => {
+  const sec = await openArmory(fakeSite());
+  const sel = pickerFor(sec, "ship3");
+  const note = sec.all().find((e) => e.id === sel.getAttribute("aria-describedby"));
+  assert.equal(note.getAttribute("role"), "status");
+  assert.equal(fileFor(sec, "ship3").getAttribute("aria-label"), "Spider: replace with a file");
+  assert.equal(sec.dataset.part, "armory");
 });

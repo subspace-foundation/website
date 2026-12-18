@@ -16,12 +16,13 @@
    Text from the zone, the Armory and files is only ever set as textContent. */
 
 import { Lvz } from "./lvz/lvz.js";
-import { detect, sheetNamed, bytesWords } from "./sheet-preview.js";
+import { detect, sheetNamed } from "./sheet-preview.js";
 import { armory, armoryMessage } from "./armory-api.js";
 import { lvzItems, keptCopy } from "./lvz/studio-data.js";
 import { pilotName } from "./map/library.js";
 import { SITE_MAX } from "./uploads.js";
 import { restartOffer } from "./arena-look.js";
+import { bytesWords } from "./zone-owner.js";
 
 /** The level file the armory is. */
 export const ARMORY_FILE = "armory.lvz";
@@ -110,10 +111,16 @@ export function addProblem(size, max, files, filesMax) {
   return "";
 }
 
+/** The name a kept copy of `arena`'s armory.lvz has in Your LVZ, within the Armory's 48 characters. */
+export function keptName(arena) {
+  const tail = ` ${ARMORY_FILE}`;
+  return String(arena).slice(0, 48 - tail.length) + tail;
+}
+
 /** Appends the This arena's armory part for arena `kit.name` to `box` (kit as showFilesPart's). */
 export function showArmoryPart(box, kit) {
   const { el, say, name, st, limits, part, button, status, sendFile, askZone, fileArgs, fetchImpl } = kit;
-  const sec = part("This arena's armory");
+  const sec = part("This arena's armory", "armory");
   const max = Math.min(limits.file, SITE_MAX.file);
   const lib = armory(fetchImpl);
   sec.append(el("p", "hint", `Replace the game's ships, weapons and effects for everyone in ${name}. Each image is from your Armory or a file, exactly its sheet's size. They go on the arena as one level file, ${ARMORY_FILE}; players get it when the arena restarts.`));
@@ -123,20 +130,25 @@ export function showArmoryPart(box, kit) {
   size.setAttribute("role", "status");
   const msg = status();
   const put = button(`Put ${ARMORY_FILE} on ${name}`, "btn btn-primary btn-sm");
+  put.disabled = true; // until the picks are read and measured
   const reset = button("Reset to stock", "btn btn-secondary btn-sm");
   const confirm = el("div", "os-confirm");
   const acts = el("div", "acts");
   acts.append(put, reset);
   const again = kit.restart ? restartOffer({ el, button, status, say, name, note: "Players get the armory when the arena restarts.", restart: kit.restart }) : null;
 
-  const picks = new Map(); // slot → { bytes, from (words) }
+  // slot → { bytes, id (the Armory item, or ""), label (the picker's words for it), note }
+  const picks = new Map();
   let graphics = [], built = null, seq = 0, busy = false;
   const current = () => (Array.isArray(st.content.files) ? st.content.files : []).find((f) => f.name.toLowerCase() === ARMORY_FILE) || null;
+  /** Put and Reset wait for each other: one change to the arena's armory.lvz at a time. */
+  const setBusy = (b) => { busy = b; put.disabled = b || !built; reset.disabled = b; };
 
   function showNow() {
     const f = current();
     now.textContent = f ? `${name} has an ${ARMORY_FILE} (${bytesWords(f.size)}). Putting one on replaces it.` : `${name} uses the stock sheets: no ${ARMORY_FILE} yet.`;
     reset.hidden = !f;
+    if (!f) confirm.replaceChildren();
   }
   /** Builds armory.lvz from the picks and says its size against the zone's limit. */
   async function measure() {
@@ -153,7 +165,36 @@ export function showArmoryPart(box, kit) {
     put.disabled = !built || busy;
   }
 
-  const rows = new Map();
+  const rows = new Map(); // slot → { choose, note, row, seq }
+  /** Row `slot`'s picker and note as its pick is: Stock, an Armory graphic, or what else was picked. */
+  function showRow(slot) {
+    const r = rows.get(slot);
+    const p = picks.get(slot);
+    r.choose.replaceChildren();
+    const opt = (value, text) => { const o = el("option", "", text); o.value = value; r.choose.append(o); };
+    opt("", "Stock");
+    const fits = graphicsFor(slot, graphics);
+    for (const g of fits) opt(g.id, `${g.name}${g.sheet !== slot ? ` (${g.sheet})` : ""}`);
+    if (p && !(p.id && fits.some((g) => g.id === p.id))) opt("picked", p.label);
+    r.choose.value = p ? (p.id && fits.some((g) => g.id === p.id) ? p.id : "picked") : "";
+    r.row.className = p ? "aa-slot aa-on" : "aa-slot";
+  }
+  /** Sets (or with null bytes, clears) slot `slot`'s pick; a refused image keeps the pick there was. */
+  function setPick(slot, bytes, pick) {
+    const r = rows.get(slot);
+    if (bytes) {
+      const problem = slotProblem(slot, bytes);
+      if (problem) { showRow(slot); say(r.note, problem); return; }
+      picks.set(slot, { bytes, ...pick });
+      say(r.note, pick.note, "ok");
+    } else {
+      picks.delete(slot);
+      say(r.note, "");
+    }
+    showRow(slot);
+    measure();
+  }
+
   for (const s of SLOTS) {
     const row = el("div", "aa-slot");
     const label = el("span", "aa-name", s.words);
@@ -163,61 +204,42 @@ export function showArmoryPart(box, kit) {
     const file = el("input", "sr-only");
     file.type = "file";
     file.setAttribute("accept", ".png,.bmp,.bm2");
+    file.setAttribute("aria-label", `${s.words}: replace with a file`);
     const up = el("label", "btn btn-text btn-sm aa-up", "File…");
     up.append(file);
     const note = el("span", "aa-note");
+    note.id = `aa-note-${s.name}`;
+    note.setAttribute("role", "status");
+    choose.setAttribute("aria-describedby", note.id);
     row.append(label, dims, choose, up, note);
     grid.append(row);
-    rows.set(s.name, { choose, note, row });
+    const r = { choose, note, row, seq: 0 };
+    rows.set(s.name, r);
 
-    const setPick = (bytes, from) => {
-      const p = slotProblem(s.name, bytes);
-      if (p) { say(note, p); choose.value = picks.has(s.name) ? choose.value : ""; return; }
-      picks.set(s.name, { bytes, from });
-      say(note, from, "ok");
-      row.classList.add("aa-on");
-      measure();
-    };
     choose.addEventListener("change", async () => {
       const v = choose.value;
-      if (v === "") { picks.delete(s.name); say(note, ""); row.className = "aa-slot"; measure(); return; }
-      if (v === "kept") return;
+      const my = ++r.seq; // a later choice wins over a slow read
+      if (v === "") { setPick(s.name, null); return; }
+      if (v === "picked") return;
       const item = graphics.find((g) => g.id === v);
       say(note, "Reading it…", "info");
       const f = await lib.fileBytes(v);
-      if (!f.ok) { say(note, armoryMessage(f)); choose.value = ""; return; }
-      setPick(f.bytes, item ? `${item.name}, from your Armory` : "From your Armory");
+      if (my !== r.seq) return;
+      if (!f.ok) { showRow(s.name); say(note, armoryMessage(f)); return; }
+      const words = item ? item.name : "From your Armory";
+      setPick(s.name, f.bytes, { id: v, label: words, note: `${words}, from your Armory` });
     });
     file.addEventListener("change", async () => {
       const f = file.files && file.files[0];
       file.value = "";
       if (!f) return;
-      if (f.size > SITE_MAX.file) { say(note, `${f.name} is ${bytesWords(f.size)}; an image here may be at most ${bytesWords(SITE_MAX.file)}.`); return; }
+      const my = ++r.seq;
+      if (f.size > SITE_MAX.file) { showRow(s.name); say(note, `${f.name} is ${bytesWords(f.size)}; an image here may be at most ${bytesWords(SITE_MAX.file)}.`); return; }
       let bytes;
-      try { bytes = new Uint8Array(await f.arrayBuffer()); } catch { say(note, `${f.name} couldn't be read.`); return; }
-      choose.value = "";
-      setPick(bytes, `${f.name}, a file`);
+      try { bytes = new Uint8Array(await f.arrayBuffer()); } catch { if (my === r.seq) { showRow(s.name); say(note, `${f.name} couldn't be read.`); } return; }
+      if (my !== r.seq) return;
+      setPick(s.name, bytes, { id: "", label: f.name, note: `${f.name}, a file` });
     });
-  }
-  /** The slot pickers' choices: stock, the Armory graphics that fit, and a kept pick. */
-  function fillChoices() {
-    for (const s of SLOTS) {
-      const { choose } = rows.get(s.name);
-      const was = choose.value;
-      choose.replaceChildren(el("option", "", "Stock"));
-      choose.lastChild.value = "";
-      for (const g of graphicsFor(s.name, graphics)) {
-        const o = el("option", "", `${g.name}${g.sheet !== s.name ? ` (${g.sheet})` : ""}`);
-        o.value = g.id;
-        choose.append(o);
-      }
-      if (picks.has(s.name) && !graphics.some((g) => g.id === was)) {
-        const o = el("option", "", "As picked");
-        o.value = "kept";
-        choose.append(o);
-        choose.value = "kept";
-      } else choose.value = picks.has(s.name) ? was : "";
-    }
   }
 
   async function load() {
@@ -227,59 +249,65 @@ export function showArmoryPart(box, kit) {
     // the arena's armory.lvz, when Your LVZ keeps the very same bytes: its slots open here
     const f = current();
     const kept = f ? keptCopy(f, lvzItems(r)) : null;
+    let opened = false;
     if (kept) {
       const b = await lib.fileBytes(kept.id);
       if (b.ok) {
         try {
           for (const [slot, bytes] of await readArmory(b.bytes)) {
-            picks.set(slot, { bytes, from: "On the arena now" });
-            const row = rows.get(slot);
-            say(row.note, "On the arena now", "ok");
-            row.row.classList.add("aa-on");
+            if (picks.has(slot)) continue; // picked while this was read
+            picks.set(slot, { bytes, id: "", label: "On the arena now", note: "On the arena now" });
+            say(rows.get(slot).note, "On the arena now", "ok");
           }
+          opened = true;
         } catch { /* a copy that doesn't read opens nothing */ }
       }
     }
-    fillChoices();
+    for (const s of SLOTS) showRow(s.name);
     if (!r.ok && r.status === 401) say(msg, "Sign in to pick graphics from your Armory. You can still use files.", "info");
-    else if (f && !kept) say(msg, `${name}'s ${ARMORY_FILE} isn't kept in Your LVZ, so its slots don't open here: start again from stock, or from what you pick now.`, "info");
+    else if (!r.ok) say(msg, `Your Armory couldn't be read (${armoryMessage(r)}). You can still use files.`, "info");
+    else if (f && !opened) say(msg, `${name}'s ${ARMORY_FILE} isn't kept in Your LVZ, so its slots don't open here: start again from stock, or from what you pick now.`, "info");
     measure();
   }
 
-  /** Keeps `bytes` in Your LVZ as this arena's armory, replacing an earlier copy of that name. */
-  async function keepCopy(bytes) {
-    const call = `${name} ${ARMORY_FILE}`;
+  /** Keeps `bytes` in Your LVZ as this arena's armory. The copy of the armory it replaces (`was`, the
+      arena's earlier armory.lvz) goes, if it's under this name; nothing else is removed. */
+  async function keepCopy(bytes, was) {
+    const call = keptName(name);
     const madeBy = await pilotName(fetchImpl);
-    if (!madeBy) return "No copy is kept in Your LVZ (your account has no pilot name), so its slots won't open here next time.";
+    if (!madeBy) return "No copy is kept in Your LVZ (no pilot name could be read for your account), so its slots won't open here next time.";
     const r = await lib.listAll();
-    const old = lvzItems(r).filter((x) => x.name === call);
+    const old = was && was.sha256 ? lvzItems(r).filter((x) => x.name === call && x.sha256 === String(was.sha256).toLowerCase()) : [];
     const k = await lib.uploadFile("lvz", bytes, { name: call, madeBy });
     if (!k.ok) return `No copy is kept in Your LVZ (${armoryMessage(k)}), so its slots won't open here next time.`;
-    for (const o of old) await lib.remove(o.id);
+    const newId = k.data && k.data.id;
+    for (const o of old) if (o.id !== newId) await lib.remove(o.id);
     return "";
   }
 
   put.addEventListener("click", async () => {
     if (!built || busy) return;
     const bytes = built;
-    busy = put.disabled = true;
+    const was = current();
+    setBusy(true);
     try {
       const fileLike = { name: ARMORY_FILE, size: bytes.length, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) };
-      const done = await sendFile(fileLike, "file", max, "add_arena_file", fileArgs(ARMORY_FILE), msg);
+      let done = null;
+      try { done = await sendFile(fileLike, "file", max, "add_arena_file", fileArgs(ARMORY_FILE), msg); }
+      catch { say(msg, `${ARMORY_FILE} couldn't be sent. Try again.`); return; }
       if (!done) return;
       st.content = { ...st.content, files: Array.isArray(done.files) ? done.files : [] };
-      showNow();
-      if (kit.showFiles) kit.showFiles();
-      const note = await keepCopy(bytes);
+      if (kit.showFiles) kit.showFiles(); else showNow();
+      for (const [slot, p] of picks) { p.note = "On the arena now"; say(rows.get(slot).note, p.note, "ok"); }
+      const note = await keepCopy(bytes, was);
       say(msg, `Put ${ARMORY_FILE} on ${name}.${again ? "" : " Players get it when the arena restarts."}${note ? ` ${note}` : ""}`, note ? "info" : "ok");
       if (again) again.show();
     } finally {
-      busy = false;
-      put.disabled = !built;
+      setBusy(false);
     }
   });
   reset.addEventListener("click", () => {
-    if (confirm.children.length || !current()) return;
+    if (busy || confirm.children.length || !current()) return;
     const yes = button(`Remove ${ARMORY_FILE}`, "btn btn-primary btn-sm");
     const no = button("Cancel", "btn btn-text btn-sm");
     const a = el("div", "acts");
@@ -287,19 +315,23 @@ export function showArmoryPart(box, kit) {
     confirm.replaceChildren(el("p", "", `Remove ${ARMORY_FILE} from ${name}? Its ships, weapons and effects go back to the stock sheets when the arena restarts.`), a);
     no.addEventListener("click", () => confirm.replaceChildren());
     yes.addEventListener("click", async () => {
+      const f = current();
+      if (busy || !f) { confirm.replaceChildren(); return; }
       yes.disabled = true;
-      const done = await askZone("remove_arena_file", { name, file: current().name }, msg);
-      confirm.replaceChildren();
+      setBusy(true);
+      let done = null;
+      try { done = await askZone("remove_arena_file", { name, file: f.name }, msg); } finally { setBusy(false); confirm.replaceChildren(); }
       if (!done) return;
       st.content = { ...st.content, files: Array.isArray(done.files) ? done.files : [] };
-      showNow();
-      if (kit.showFiles) kit.showFiles();
+      if (kit.showFiles) kit.showFiles(); else showNow();
+      for (const [slot, p] of picks) if (p.note === "On the arena now") { p.note = "Was on the arena; put it on again to use it"; say(rows.get(slot).note, p.note, "info"); }
       say(msg, `Removed ${ARMORY_FILE}: ${name} is back to the stock sheets${again ? "" : " when it restarts"}.`, "ok");
       if (again) again.show();
-      measure();
     });
   });
 
+  // the Level files part adds and removes level files too, armory.lvz among them
+  kit.onFilesChanged = () => { showNow(); measure(); };
   showNow();
   sec.append(now, grid, size, acts, confirm, msg);
   if (again) sec.append(again.box);

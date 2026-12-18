@@ -79,6 +79,7 @@ export function showFilesPart(box, kit) {
       li.append(rm);
       ul.append(li);
     }
+    if (kit.onFilesChanged) kit.onFilesChanged(); // the armory part says whether armory.lvz is there
   };
   showFiles();
   const pick = picker("Add a level file (.lvz)", ".lvz", `Up to ${bytesWords(max)}. A file of the same name as one of yours replaces it. Or drop one on this part.`);
