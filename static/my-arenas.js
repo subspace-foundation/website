@@ -659,7 +659,7 @@ export function mount(doc = document, env = {}) {
       pickBotsArena(box, arena);
     } else if (tab === "look") {
       const look = el("div", "ma-part");
-      if (kinds.has("files") || kinds.has("pack")) await editors(["files", "pack"], look);
+      if (kinds.has("files") || kinds.has("pack")) await editors(["files", "pack", "armory"], look);
       else if (!comod) off("This zone's operator has not turned on level files or packs from the site.");
       if (left()) return;
       if (kinds.has("files")) {
@@ -670,7 +670,7 @@ export function mount(doc = document, env = {}) {
           if (!r) return null;
           return r.ok ? { ok: true } : { ok: false, words: controlRefusal(r, policy, (x) => ownerRefusal(x, zoneMessage)) };
         } : null;
-        lvzStudio(body, { zoneId: zone, zone: zoneWords(zone), arena }, restart, () => editors(["files", "pack"], look, true));
+        lvzStudio(body, { zoneId: zone, zone: zoneWords(zone), arena }, restart, () => editors(["files", "pack", "armory"], look, true));
       }
       const more = el("p", "hint ma-more");
       more.append("Make art for it: ", link("Ship Lab", "/create/lab/", "link"), " · ", link("Tileset tool", "/create/tiles/", "link"), " · ", link("Pack creator", "/create/#pack", "link"), ".");

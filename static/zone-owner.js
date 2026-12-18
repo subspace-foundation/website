@@ -15,6 +15,7 @@
 import { upload, uploadWords } from "./uploads.js";
 import { showMapPart } from "./arena-map.js";
 import { showFilesPart, showPackPart } from "./arena-look.js";
+import { showArmoryPart } from "./arena-armory.js";
 import { showOwnerFeatures } from "./zone-owner-features.js";
 import { settingsEditor } from "./owner-settings.js";
 import { showControls, controlKinds, controlRefusal } from "./arena-controls.js";
@@ -194,7 +195,7 @@ export async function showOwnerEditors(name, box, ctx) {
   // The arena as the zone has it; a part that changes it brings `st.content` up to date. Only the
   // Controls part asked for: nothing to read.
   const st = { content: {} };
-  if (["settings", "map", "files", "pack", "features"].some(want)) {
+  if (["settings", "map", "files", "pack", "armory", "features"].some(want)) {
     const loading = el("p", "hint", "Reading the arena…");
     box.append(loading);
     const read = await ask(zid, "arena_content", { name });
@@ -289,6 +290,8 @@ export async function showOwnerEditors(name, box, ctx) {
   if (left()) return;
   if (kinds.has("files") && want("files")) showFilesPart(box, kit);
   if (kinds.has("pack") && want("pack")) showPackPart(box, kit);
+  // this arena's armory: stock sheets replaced through a level file, so where level files are allowed
+  if (kinds.has("files") && want("armory")) showArmoryPart(box, kit);
 
   // --- features (zone-link 0.5.0)
   if (ctx.features && want("features")) await showOwnerFeatures(name, box, st.content, { ...ctx, part, button, status });

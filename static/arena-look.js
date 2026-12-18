@@ -114,6 +114,7 @@ export function showFilesPart(box, kit) {
   sec.addEventListener("dragover", (e) => { if (!files(e)) return; e.preventDefault(); sec.classList.add("os-over"); });
   sec.addEventListener("dragleave", (e) => { if (!(e.relatedTarget && sec.contains && sec.contains(e.relatedTarget))) sec.classList.remove("os-over"); });
   sec.addEventListener("drop", (e) => { e.preventDefault(); sec.classList.remove("os-over"); const f = dropped(e); if (f) addFile(f); });
+  kit.showFiles = showFiles; // the armory part (arena-armory.js) adds and removes a level file too
   sec.append(count, ul, pick.wrap, acts, msg);
   if (again) sec.append(again.box);
   box.append(sec);
