@@ -62,7 +62,7 @@ function open(settings, opts = {}) {
   const k = kit();
   const z = zone(settings, opts);
   const sec = k.el("div", "ow-part");
-  const editor = settingsEditor(sec, settings, { ...k, name: "duel-pit", op: "set_arena_settings", ask: z.ask });
+  const editor = settingsEditor(sec, settings, { ...k, name: "duel-pit", op: "set_arena_settings", ask: opts.ask || z.ask, restart: opts.restart });
   const box = (id) => sec.all().find((e) => e.dataset.setting === id);
   return { sec, z, box, editor };
 }
@@ -361,4 +361,177 @@ test("a refused Apply is said in the dialog and keeps the edits", async () => {
   assert.match(sec.querySelector(".os-preview").textContent, /refused: limit_reached/);
   assert.equal(box.value, "10");
   assert.equal(settings[5].value, "8");
+});
+
+// ---- From a settings file, batches of 64, and the restart offer (website#338) ---------------------
+
+test("a settings file fills the rows it may, says what it skipped and why, and nothing is sent until Review", async () => {
+  const settings = SETTINGS();
+  const { sec, z, box, editor } = open(settings);
+  const out = editor.importText("arena.conf", "[Team]\nMaxPerTeam=10\n[Flag]\nFlagDropOnDeath=1\n[Javelin]\nBulletSpeed=3000\n[Warbird]\nBulletSpeed=99\n[Misc]\nGreetMessage=Hi.\n[Packs]\nRequired=x\nnonsense\n");
+  assert.equal(z.calls.length, 0, "nothing sent");
+  assert.deepEqual(out.changes.map((c) => c.key), ["MaxPerTeam", "FlagDropOnDeath"]);
+  assert.equal(box("Team:MaxPerTeam").value, "10");
+  assert.equal(box("Flag:FlagDropOnDeath").value, "1");
+  assert.match(sec.textContent, /From arena\.conf: 2 settings filled in, 1 already the same, 4 lines skipped\. Review and apply to see what the zone would change\./);
+  assert.match(sec.textContent, /Line 6: Javelin:BulletSpeed: this zone doesn't let owners change it\./, "a locked key, with the reason");
+  assert.match(sec.textContent, /Line 8: Warbird:BulletSpeed: From 1000 to 5000\./, "a value its type refuses");
+  assert.match(sec.textContent, /Line 12: Packs:Required: packs change only on the Look tab\./);
+  assert.match(sec.textContent, /Line 13: nonsense: no value/);
+  assert.match(sec.textContent, /2 changes/, "the bar counts them before Apply");
+  await sec.querySelector("form").fire("submit");
+  await settle();
+  assert.equal(z.calls[0].args.dry_run, true);
+  assert.deepEqual(z.calls[0].args.changes.map((c) => c.key), ["MaxPerTeam", "FlagDropOnDeath"]);
+});
+
+test("a settings file over 256 KB is refused unread; one with no settings says so", async () => {
+  const { sec, editor } = open(SETTINGS());
+  let read = false;
+  const r = await editor.importFile({ name: "huge.conf", size: 300 * 1024, text: async () => { read = true; return ""; } });
+  assert.equal(r, null);
+  assert.equal(read, false);
+  assert.match(sec.textContent, /That file is 300 KB; a settings file must be 256 KB or smaller\./);
+  await editor.importFile({ name: "empty.cfg", size: 10, text: async () => "; nothing\n" });
+  assert.match(sec.textContent, /empty\.cfg has no settings in it/);
+});
+
+/** 70 int owner settings, all 0. */
+const MANY = () => Array.from({ length: 70 }, (_, i) => ({ section: "Many", key: `K${i}`, type: { type: "int", min: 0, max: 9 }, value: "0" }));
+
+test("more than 64 changes are previewed and applied in batches of at most 64", async () => {
+  const settings = MANY();
+  const { sec, z, editor } = open(settings);
+  editor.importText("big.conf", "[Many]\n" + settings.map((s) => `${s.key}=5`).join("\n"));
+  await sec.querySelector("form").fire("submit");
+  await settle();
+  assert.deepEqual(z.calls.map((c) => [c.args.dry_run === true, c.args.changes.length]), [[true, 64], [true, 6]]);
+  assert.match(sec.textContent, /Many:K69: 0 → 5/, "the second batch's answer is in the preview");
+  await sec.button("Apply 70 changes").click();
+  await settle(); await settle();
+  assert.deepEqual(z.calls.slice(2).map((c) => [c.args.dry_run === true, c.args.changes.length]), [[false, 64], [false, 6]]);
+  assert.ok(settings.every((s) => s.value === "5"));
+  assert.match(sec.textContent, /Saved 70 settings\./);
+});
+
+test("a batch the zone refuses stops there: what was saved stays saved, and the message says how many", async () => {
+  const settings = MANY();
+  let writes = 0;
+  const z = { calls: [] };
+  const ask = async (op, args) => {
+    z.calls.push(args); await tick();
+    if (args.dry_run) return { ok: true, data: { ok: { changes: args.changes.map((c) => ({ section: c.section, key: c.key, from: "0", to: c.value })), refused: [] } } };
+    if (++writes === 2) return { ok: false, status: 409, data: { error: { zone_code: "limit_reached" } } };
+    for (const c of args.changes) settings.find((s) => s.key === c.key).value = c.value;
+    return { ok: true, data: { ok: {} } };
+  };
+  const { sec, editor } = open(settings, { ask });
+  editor.importText("big.conf", "[Many]\n" + settings.map((s) => `${s.key}=5`).join("\n"));
+  await sec.querySelector("form").fire("submit");
+  await settle();
+  await sec.button("Apply 70 changes").click();
+  await settle(); await settle();
+  assert.equal(settings.filter((s) => s.value === "5").length, 64);
+  assert.match(sec.textContent, /Saved 64 of 70 settings; the rest weren't: refused: limit_reached/);
+});
+
+test("after Apply, a zone that lets owners restart offers a restart; one that doesn't, doesn't", async () => {
+  for (const restart of [true, false]) {
+    const settings = SETTINGS();
+    const z = zone(settings);
+    const calls = [];
+    const ask = async (op, args) => { calls.push(op); if (op === "restart_arena") { await tick(); return { ok: true, data: { ok: {} } }; } return z.ask(op, args); };
+    const { sec, box } = open(settings, { ask, restart });
+    box("Team:MaxPerTeam").value = "10";
+    await sec.querySelector("form").fire("submit");
+    await settle();
+    await sec.button("Apply 1 change").click();
+    await settle();
+    const offer = sec.all().find((e) => e.className === "os-restart");
+    assert.equal(offer.hidden, !restart);
+    if (restart) {
+      await sec.button("Restart arena now…").click();
+      await settle();
+      assert.deepEqual(calls.filter((o) => o === "restart_arena"), [], "asked first: nothing sent on one click");
+      assert.match(sec.textContent, /Restart duel-pit now\? Everyone in it re-enters and the scores start over\./);
+      await sec.button("Restart duel-pit").click();
+      await settle();
+      assert.deepEqual(calls.filter((o) => o === "restart_arena"), ["restart_arena"]);
+      assert.match(sec.textContent, /duel-pit restarted\./);
+    }
+  }
+});
+
+test("a refused restart is worded as a control op's; Cancel sends nothing", async () => {
+  const settings = SETTINGS();
+  const z = zone(settings);
+  const calls = [];
+  const ask = async (op, args) => { calls.push(op); if (op === "restart_arena") return { ok: false, status: 409, data: { error: { zone_code: "not_running" } } }; return z.ask(op, args); };
+  const k = kit();
+  const sec = k.el("div", "ow-part");
+  settingsEditor(sec, settings, { ...k, name: "duel-pit", op: "set_arena_settings", ask, restart: true, restartRefused: (r) => `control: ${r.data.error.zone_code}` });
+  sec.all().find((e) => e.dataset.setting === "Team:MaxPerTeam").value = "10";
+  await sec.querySelector("form").fire("submit"); await settle();
+  await sec.button("Apply 1 change").click(); await settle();
+  await sec.button("Restart arena now…").click();
+  await sec.button("Cancel").click();
+  assert.deepEqual(calls.filter((o) => o === "restart_arena"), []);
+  await sec.button("Restart arena now…").click();
+  await sec.button("Restart duel-pit").click(); await settle();
+  assert.match(sec.textContent, /control: not_running/);
+});
+
+test("an older zone that can't preview, with more than 64 changes: the site's own diff, then a write in batches", async () => {
+  const settings = MANY();
+  const { sec, z, editor } = open(settings, { dry: "old" });
+  editor.importText("big.conf", "[Many]\n" + settings.map((s) => `${s.key}=5`).join("\n"));
+  await sec.querySelector("form").fire("submit");
+  await settle();
+  assert.match(sec.textContent, /This zone can't preview changes/);
+  await sec.button("Apply 70 changes").click();
+  await settle(); await settle();
+  assert.deepEqual(z.calls.map((c) => [c.args.dry_run === true, c.args.changes.length]), [[true, 64], [false, 64], [false, 6]]);
+  assert.ok(settings.every((s) => s.value === "5"));
+});
+
+test("while Apply writes, Escape doesn't close the preview, and Keep editing is off", async () => {
+  const settings = MANY();
+  let release;
+  const z = zone(settings);
+  const ask = async (op, args) => { if (!args.dry_run && op === "set_arena_settings") await new Promise((r) => { release = r; }); return z.ask(op, args); };
+  const { sec, editor } = open(settings, { ask });
+  editor.importText("big.conf", "[Many]\nK1=5\n");
+  await sec.querySelector("form").fire("submit");
+  await settle();
+  const dialog = sec.all().find((e) => e.tagName === "DIALOG");
+  const applying = sec.button("Apply 1 change").click(); // held by the zone until release()
+  await settle();
+  let prevented = false;
+  await dialog.fire("cancel", { preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true, "Escape is held while the save runs");
+  assert.equal(sec.button("Keep editing").disabled, true);
+  release(); await applying; await settle();
+  assert.match(sec.textContent, /Saved 1 setting\./);
+});
+
+test("a refused Apply is said on the page too, so it shows when the preview was closed meanwhile", async () => {
+  const settings = SETTINGS();
+  const z = zone(settings);
+  let release;
+  const ask = async (op, args) => {
+    if (op === "set_arena_settings" && !args.dry_run) { await new Promise((r) => { release = r; }); return { ok: false, status: 409, data: { error: { zone_code: "limit_reached" } } }; }
+    return z.ask(op, args);
+  };
+  const { sec, box } = open(settings, { ask });
+  box("Team:MaxPerTeam").value = "10";
+  await sec.querySelector("form").fire("submit");
+  await settle();
+  const dialog = sec.all().find((e) => e.tagName === "DIALOG");
+  const applying = sec.button("Apply 1 change").click();
+  await settle();
+  await dialog.fire("close"); // a second Escape in Chrome closes it anyway
+  release(); await applying; await settle();
+  assert.equal(settings[0].value, "8", "nothing written");
+  const page = sec.all().find((e) => e.parent === sec.querySelector("form") && /formmsg/.test(e.className));
+  assert.match(page.textContent, /^Nothing was saved: refused: limit_reached/);
 });
