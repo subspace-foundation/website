@@ -832,3 +832,25 @@ test("loadStudioWith: each stylesheet goes in once; a module that won't load is 
   assert.deepEqual(imported, ["./tiles/studio.js", "./lvz/studio.js"]);
   await assert.rejects(loadStudioWith(doc, "lvz", async () => { throw new TypeError("Failed to fetch dynamically imported module: https://x"); }), /couldn't be loaded\. Check your connection and try again/);
 });
+
+test("a leave declined from the arena switcher puts the switcher back on the arena shown", async () => {
+  const { seen, loadStudio } = fakeStudios();
+  const window = { confirm: () => false };
+  const here = arenaHash({ zone: ZID, arena: "duel-pit", tab: "look" });
+  const { root, loc, ui } = await open(here, fakeSite(), { loadStudio, window });
+  const view = root.querySelector("#ma-arena");
+  const sw = view.all().find((e) => e.tagName === "SELECT" && /ma-switch/.test(e.className));
+  assert.ok(sw && sw.children.length > 1, "the switcher lists other arenas");
+  assert.equal(sw.value, here);
+  await studioPart(view, "LVZ studio").button("Open the LVZ studio here").click();
+  await settle();
+  seen.dirty = true;
+  const other = sw.children.map((o) => o.value).find((v) => v !== here);
+  sw.value = other;
+  await sw.fire("change");
+  assert.equal(loc.hash, other);
+  ui.route(); await settle();
+  assert.equal(loc.hash, here, "the address goes back");
+  assert.equal(sw.value, loc.hash, "and the switcher with it, so picking that arena again is a change");
+  assert.ok(studioPart(view, "LVZ studio"), "still the arena shown");
+});

@@ -31,8 +31,9 @@ import {
 
 export const MY_ARENAS_PATH = "/my-arenas/";
 
-/** Whether a level file's bytes carry their own tileset: a bitmap (BM, at least its 54-byte headers,
-    its size within the file) before the tiles, as the map readers (map/tiles.js splitLvl) take one. */
+/** Whether a level file's bytes carry their own tileset: a bitmap (BM, at least its 54-byte headers)
+    before the tiles, as the map readers (map/tiles.js splitLvl) take one, and a little stricter: its
+    declared size must lie within the file, where splitLvl would cut a longer one at the file's end. */
 export function hasOwnTiles(bytes) {
   if (!bytes || bytes.length < 54 || bytes[0] !== 0x42 || bytes[1] !== 0x4d) return false;
   const size = (bytes[2] | (bytes[3] << 8) | (bytes[4] << 16) | (bytes[5] << 24)) >>> 0;
@@ -330,6 +331,7 @@ export function mount(doc = document, env = {}) {
   // --- routing
 
   let shownHash = loc.hash;
+  let resetSwitch = null; // puts the arena switcher back on the arena shown
   function route() {
     const want = parseArenaRoute(loc.hash);
     const k = JSON.stringify(want);
@@ -338,10 +340,12 @@ export function mount(doc = document, env = {}) {
       const w = env.window || globalThis;
       if (typeof w.confirm === "function" && !w.confirm("A studio on this page has changes you haven't saved. Leave it and lose them?")) {
         loc.hash = shownHash; // back where it was; that hash is the one shown, so nothing is drawn again
+        if (resetSwitch) resetSwitch(); // and the arena switcher, if that's how they asked to leave
         return;
       }
     }
     studios = [];
+    resetSwitch = null;
     doc.body?.classList?.remove?.("studio-full"); // a studio left in full screen
     shown = k;
     shownHash = loc.hash;
@@ -580,6 +584,8 @@ export function mount(doc = document, env = {}) {
         sw.append(o);
       }
       if (row) sw.value = arenaHash({ zone, arena, tab });
+      const was = sw.value;
+      resetSwitch = () => { sw.value = was; }; // a leave the player declined: the arena shown again
       sw.addEventListener("change", () => { loc.hash = sw.value; });
       tools.append(sw);
     }
