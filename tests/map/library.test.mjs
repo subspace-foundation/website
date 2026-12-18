@@ -199,3 +199,9 @@ test("Put on for an arena on the zone's own map says it gets a map of its own", 
   assert.equal(ownCopyWords({ arena: "duel-pit", zone: "Local Test Zone" }),
     "duel-pit plays Local Test Zone's own map, which the zone's other arenas share. Put on gives duel-pit a map of its own, this one; the other arenas keep theirs.");
 });
+
+test("the way back may be 512 characters long, no more", () => {
+  const at = (n) => "/my-arenas/#" + "a".repeat(n - "/my-arenas/#".length);
+  assert.equal(returnOf(`?return=${encodeURIComponent(at(512))}`), at(512));
+  assert.equal(returnOf(`?return=${encodeURIComponent(at(513))}`), "");
+});

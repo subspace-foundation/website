@@ -75,6 +75,9 @@ function site(opts = {}) {
   const mapHeld = opts.slowMap ? new Promise((r) => { releaseMap = r; }) : Promise.resolve();
   let releasePut = () => {};
   const putHeld = opts.slowPut ? new Promise((r) => { releasePut = r; }) : Promise.resolve();
+  let releaseContent = () => {};
+  let contentCalls = 0;
+  const contentHeld = opts.slowContent ? new Promise((r) => { releaseContent = r; }) : Promise.resolve();
   let lib = (opts.items || []).map((m) => ({ ...m })); // copies: a rename here never changes the test's own items
   const held = { me: null, rename: null, list: null }, letGo = {};
   const hold = (what) => { held[what] = new Promise((r) => { letGo[what] = () => { held[what] = null; r(); }; }); };
@@ -154,14 +157,15 @@ function site(opts = {}) {
       if (op === "set_arena_map" && opts.refuse) return json({ error: { code: "zone_error", message: "The zone refused the map." } }, 409);
       if (op === "set_arena_map") await putHeld;
       if (op === "set_arena_map") return json({ ok: { map: { name: args.file, size: args.size }, pending: !!opts.pending } });
-      if (op === "arena_content") return json({ ok: { map: opts.zoneMap ? null : { name: "duel-pit.lvl", size: 1, sha256: "ab".repeat(32) }, settings: opts.settings ?? ["X", "Y", "Radius"].map((k) => ({ section: "Spawn", key: `Team0-${k}` })) } });
+      if (op === "arena_content" && ++contentCalls === 1) await contentHeld; // slowContent: only the first read
+      if (op === "arena_content") return json({ ok: { map: opts.zoneMap ? null : { name: "duel-pit.lvl", size: 1, sha256: "ab".repeat(32) }, pending_map: opts.pendingMap ? { name: "duel-pit.lvl", size: 1, sha256: "cd".repeat(32) } : null, settings: opts.settings ?? ["X", "Y", "Radius"].map((k) => ({ section: "Spawn", key: `Team0-${k}` })) } });
       if (op === "set_arena_settings") return json({ ok: {} });
       return json({ error: { code: "unknown_op", message: "" } }, 400);
     }
     return new Response("", { status: 404 });
   };
   // drop: an item removed as if in another tab, with no call logged
-  return { fetch, calls, dirCalls, release, releaseMap: () => releaseMap(), releasePut: () => releasePut(), releaseKeep: () => releaseKeep(), hold, letGo: (what) => letGo[what](), drop: (id) => { lib = lib.filter((m) => m.id !== id); }, names: () => lib.map((m) => m.name), ops: () => calls.map(([w]) => w) };
+  return { fetch, calls, dirCalls, release, releaseMap: () => releaseMap(), releasePut: () => releasePut(), releaseContent: () => releaseContent(), releaseKeep: () => releaseKeep(), hold, letGo: (what) => letGo[what](), drop: (id) => { lib = lib.filter((m) => m.id !== id); }, names: () => lib.map((m) => m.name), ops: () => calls.map(([w]) => w) };
 }
 
 /** Records every confirm the page asks, and answers yes. */
@@ -1245,4 +1249,66 @@ test("Put on an arena with a map of its own asks nothing about sharing", async (
   await ed.$("publish").click(); await ed.settle();
   assert.ok(!asked.some((t) => /own map/.test(t)));
   assert.ok(s.ops().includes("set_arena_map"));
+});
+
+test("Back to the wizard: with the wizard's tab still open (same site) and nothing unsaved, it closes this tab; else it goes there", async () => {
+  const back = "/my-arenas/#zone=" + ZONE + "&arena=duel-pit&add=foundation.ctf";
+  const ed = await openEditor(site().fetch, `?zone=${ZONE}&arena=duel-pit&return=${encodeURIComponent(back)}`);
+  await ed.settle();
+  let focused = 0, closed = 0;
+  ed.win.close = () => { closed++; };
+  ed.win.opener = { closed: false, location: { origin: "https://site.test" }, focus: () => { focused++; } };
+  let e = ed.$("backwizard").fire("click").event;
+  assert.equal(e.defaultPrevented, true);
+  assert.deepEqual([focused, closed], [1, 1]);
+  // another site's tab opened this one: the link goes to the wizard
+  ed.win.opener = { closed: false, location: { origin: "https://elsewhere.test" }, focus: () => { focused++; } };
+  e = ed.$("backwizard").fire("click").event;
+  assert.equal(e.defaultPrevented, false);
+  // a cross-origin opener throws on location: the link goes
+  ed.win.opener = { closed: false, get location() { throw new Error("cross-origin"); }, focus() {} };
+  assert.equal(ed.$("backwizard").fire("click").event.defaultPrevented, false);
+  // the wizard's tab was closed meanwhile
+  ed.win.opener = { closed: true, location: { origin: "https://site.test" }, focus() {} };
+  assert.equal(ed.$("backwizard").fire("click").event.defaultPrevented, false);
+  // unsaved changes: the link goes, and leaving asks as it always does
+  ed.win.opener = { closed: false, location: { origin: "https://site.test" }, focus: () => { focused++; } };
+  confirms();
+  await drawTile(ed);
+  assert.equal(ed.$("backwizard").fire("click").event.defaultPrevented, false);
+  assert.deepEqual([focused, closed], [1, 1]);
+});
+
+test("Back to the wizard only for the arena the wizard is about", async () => {
+  const other = "/my-arenas/#zone=" + ZONE + "&arena=ctf&add=foundation.ctf";
+  const ed = await openEditor(site().fetch, `?zone=${ZONE}&arena=duel-pit&return=${encodeURIComponent(other)}`);
+  await ed.settle();
+  assert.equal(ed.$("backwizard").hidden, true);
+});
+
+test("a map waiting for the arena to empty is the arena's own: Put on asks nothing about sharing", async () => {
+  const s = site({ zoneMap: true, pendingMap: true });
+  const asked = confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  await ed.$("publish").click(); await ed.settle();
+  assert.ok(!asked.some((t) => /own map/.test(t)));
+  assert.ok(s.ops().includes("set_arena_map"));
+});
+
+test("a slow first read of the arena doesn't undo what a Put on learned meanwhile", async () => {
+  const s = site({ zoneMap: true, slowContent: true });
+  const asked = confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle();
+  await drawTile(ed);
+  await ed.$("publish").click(); await ed.settle();
+  assert.equal(asked.filter((t) => /own map/.test(t)).length, 1);
+  assert.ok(s.ops().includes("set_arena_map"));
+  s.releaseContent(); await ed.settle(); // the first read answers late: the zone's map, as it was then
+  await drawTile2(ed);
+  await ed.$("publish").click(); await ed.settle();
+  assert.equal(asked.filter((t) => /own map/.test(t)).length, 1, "not asked again");
+  assert.equal(s.ops().filter((w) => w === "set_arena_map").length, 2);
 });

@@ -55,9 +55,9 @@ test("a spot inside a wall, for every mode: spawns, flag spots, the flag spawn a
   const say = spotProblems(labels, "foundation.duel", w).map((p) => p.say);
   assert.deepEqual(say, [
     "The Red team spawn is inside a wall, at 100, 100: ships can't appear there. Move it onto open tiles.",
-    "Flag spot 1 is inside a wall, at 50, 60: ships can't appear there. Move it onto open tiles.",
-    "Flag spawn area is inside a wall, at 70, 60: ships can't appear there. Move it onto open tiles.",
-    "Ball spawn 1 is inside a wall, at 90, 60: ships can't appear there. Move it onto open tiles.",
+    "Flag spot 1 is inside a wall, at 50, 60: the flag can't stand there. Move it onto open tiles.",
+    "The flag spawn area is inside a wall, at 70, 60: flags can't appear there. Move it onto open tiles.",
+    "Ball spawn 1 is inside a wall, at 90, 60: the ball can't appear there. Move it onto open tiles.",
     "Point 2 of the escort route is inside a wall, at 20, 10. Move it onto open tiles.",
   ]);
 });
@@ -81,4 +81,21 @@ test("bases, areas and other editors' regions are not spots; walls not known che
 test("labels read back from a map's regions are checked as drawn", () => {
   const labels = fromRegions(toRegions([spawn(0, 10, 10), spawn(0, 20, 20)]));
   assert.deepEqual(kinds(spotProblems(labels, "foundation.ctf", walls([10, 10]))), ["two_spawns", "no_spawn", "in_wall"], "team by team, then the walls");
+});
+
+test("a spawn for each team past the mode's, in team order (10 after 2)", () => {
+  const ps = spotProblems([spawn(0), spawn(1), spawn(10), spawn(2)], "foundation.ctf", walls());
+  assert.deepEqual(kinds(ps), ["extra_spawn", "extra_spawn"]);
+  assert.match(ps[0].say, /^A spawn for the Green team/);
+  assert.match(ps[1].say, /^A spawn for team 10, which/);
+});
+
+test("an escort route point inside a wall: the beacon can't reach it", () => {
+  const point = create("route", 40, 40, []); // the editor numbers route points from 1
+  assert.equal(spotProblems([point], "foundation.escort", walls([40, 40]))[0].say, "Escort route point 1 is inside a wall, at 40, 40: the beacon can't reach it. Move it onto open tiles.");
+});
+
+test("an escort spawn inside a wall is named by team and stage", () => {
+  const stage = create("stage", 60, 60, []);
+  assert.equal(spotProblems([stage], "foundation.escort", walls([60, 60]))[0].say, "The escort spawn of the Red team for stage 0 is inside a wall, at 60, 60: ships can't appear there. Move it onto open tiles.");
 });

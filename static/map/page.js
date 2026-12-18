@@ -1072,10 +1072,13 @@ async function ownMapOf(a) {
   const key = Lib.pickValue(a);
   if (ownMaps.has(key)) return ownMaps.get(key);
   const r = await zoneOp(window.fetch.bind(window), a.zoneId, "arena_content", { name: a.arena });
+  if (ownMaps.has(key)) return ownMaps.get(key); // a Put on answered meanwhile: it is newer
   const c = r.ok && r.data && r.data.ok ? r.data.ok : null;
   if (!c || !("map" in c)) return null;
-  ownMaps.set(key, c.map !== null);
-  return c.map !== null;
+  // a map waiting for the arena to empty is its own too: it was put on from here
+  const own = c.map !== null || (c.pending_map !== null && c.pending_map !== undefined);
+  ownMaps.set(key, own);
+  return own;
 }
 function notePick() {
   const d = draft();
@@ -1086,7 +1089,9 @@ function notePick() {
   if (picked) { back.href = Lib.arenaPageHref(picked); back.textContent = `Back to ${picked.arena}`; }
   // opened from the game mode wizard's Map step (?return=): back to it, for the arena it is about
   const wiz = $("backwizard"), ret = Lib.returnOf(location.search), want = Lib.arenaOf(location.search);
-  wiz.hidden = !(ret && picked && want && picked.zoneId === want.zone && picked.arena.toLowerCase() === want.arena.toLowerCase());
+  const same = (w) => !!(w && picked && picked.zoneId === w.zone && picked.arena.toLowerCase() === String(w.arena).toLowerCase());
+  const from = ret ? new URLSearchParams(ret.split("#")[1] || "") : null; // the wizard's own arena
+  wiz.hidden = !(ret && same(want) && same({ zone: from.get("zone"), arena: from.get("arena") || "" }));
   if (ret) wiz.href = ret;
   // .lvz saved with the map and waiting for this arena are something to Put on, though the map isn't
   const st = Lib.putOnState(picked, takes, d || Boolean(lvzLayer && lvzLayer.pending()));

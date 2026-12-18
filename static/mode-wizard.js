@@ -482,7 +482,9 @@ export function showModeWizard(box, ctx) {
     return fromHere() ? fromHere().graphics : {};
   }
 
+  let shown = null, opened = false; // the Map step on screen now ({ s, into }); whether the editor was opened
   function draw() {
+    shown = null; // editorLink sets it again when the Map step is drawn
     top.replaceChildren(switcher());
     const from = fromHere();
     if (from) top.append(el("p", "hint mw-from", `From your Armory: ${from.name}. Each step is filled in from it; change what you like.`));
@@ -616,6 +618,7 @@ export function showModeWizard(box, ctx) {
       if (!ok) return;
       say(msg, "", "info");
       const r = el("div", "mw-review");
+      shown = null; // the review is up: the map step's check stays as it was
       const rh = el("h5", "h3", "Ready to add");
       rh.setAttribute("tabindex", "-1");
       r.append(rh);
@@ -689,13 +692,18 @@ export function showModeWizard(box, ctx) {
   /** "Open this map in the map editor" (website#240): the arena's map in the editor, in a tab of its
       own, so what is typed here stays. When the owner comes back to this tab, the wizard reads the
       map again and checks it, as the step's button does. */
-  let shown = null, opened = false; // the Map step on screen now ({ s, into }); whether the editor was opened
-  /** After the map editor: reads the arena's map again and checks the Map step on screen, if any. */
+  /** After the map editor: reads the arena's map again and checks the Map step on screen, if any. Once
+      the step is left (or the wizard closed), it stops listening; the link listens again when pressed. */
   async function backFromEditor() {
     const at = shown;
-    if (!opened || !at || at.into.isConnected === false) return; // the step was left: nothing to check
+    if (!at || at.into.isConnected === false) { stopListening(); return; }
     await ctx.arenaMap(true);
     if (shown === at && at.into.isConnected !== false) await mapCheck(at.s, at.into);
+  }
+  function stopListening() {
+    if (!opened) return;
+    opened = false;
+    if (typeof window !== "undefined" && window.removeEventListener) window.removeEventListener("focus", backFromEditor);
   }
   function editorLink(s, into) {
     const p = el("p", "mw-editor");
@@ -704,6 +712,7 @@ export function showModeWizard(box, ctx) {
     const a = el("a", "link", "Open this map in the map editor");
     a.setAttribute("href", ctx.mapEditor(state.entry.id));
     a.setAttribute("target", "_blank");
+    a.setAttribute("rel", "opener"); // same site: the editor's "Back to the wizard" comes back to this tab
     p.append(a, el("span", "hint", " Change its spawns, bases and labels there, then Put on: the wizard checks the map again when you come back."));
     a.addEventListener("click", () => {
       if (opened) return;
