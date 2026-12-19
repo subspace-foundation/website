@@ -570,6 +570,7 @@ function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true,
       case "list_arenas": {
         const r = await base(path, init);
         const body = await r.json();
+        body.ok.arenas.push({ name: "npcs", live: false, players: 0, may_edit: true, map: null });
         body.ok.arenas.push({ name: "duel2v2", live: false, players: 0, may_edit: true, map: null });
         return res(200, body);
       }
@@ -579,6 +580,30 @@ function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true,
   f.calls = base.calls;
   return f;
 }
+
+test("arenaRows: idle configured arenas need no owner record, but still need edit permission", () => {
+  const rows = arenaRows(ZID, { arenas: [rec("ctf", "nova")], per_player: null },
+    { arenas: [{ name: "npcs", live: false, players: 0, may_edit: true }, { name: "private", may_edit: false }] });
+  assert.deepEqual(rows[1], { zone: ZID, arena: "npcs", role: "staff", state: "active", owner: "", live: false, players: 0 });
+  assert.equal(rows.length, 2);
+});
+
+test("mount: staff see running and idle zone arenas with Open and optional Adopt", async () => {
+  for (const adopts of [true, false]) {
+    const { root } = await open("", adoptSite({ adopts }));
+    const staff = root.querySelector(".ma-staff");
+    assert.equal(staff.open, true);
+    for (const arena of ["pub", "npcs"]) {
+      const row = staff.querySelectorAll("tr").find((tr) => tr.textContent.includes(arena));
+      assert.match(row.textContent, /Zone arena/);
+      const links = row.querySelectorAll("a");
+      assert.ok(links.some((a) => a.textContent === "Open"));
+      assert.equal(links.some((a) => a.textContent === "Adopt" && a.href.endsWith("arena=" + arena + "&adopt=1")), adopts);
+    }
+  }
+  const { root } = await open("", adoptSite({ statusError: "forbidden" }));
+  assert.doesNotMatch(root.querySelector(".ma-staff").textContent, /Zone arena|Adopt/);
+});
 
 test("zoneAdopts: only a zone whose zone_info lists adopt_arena", async () => {
   const { zoneAdopts } = await import("../../static/my-arenas.js");
