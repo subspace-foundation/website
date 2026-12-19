@@ -434,6 +434,7 @@ export function mount(doc = document, env = {}) {
       for (const id of [...new Set(keep.filter((r) => r.role === "staff").map((r) => r.zone))]) {
         const staff = keep.filter((r) => r.role === "staff" && r.zone === id);
         const d = el("details", "ma-staff");
+        d.open = true;
         d.append(el("summary", "", `As ${zoneWords(id)}'s staff (${staff.length} ${staff.length === 1 ? "arena" : "arenas"})`), table(staff, want));
         box.append(d);
       }
@@ -443,7 +444,10 @@ export function mount(doc = document, env = {}) {
     listView.append(startBox(only));
   }
 
+  // Reuse the status checks when the list is filtered.
+  const zoneArenas = new WeakMap();
   function table(list, want) {
+    let pending = Promise.resolve();
     const t = el("table", "ma-table");
     const head = el("tr");
     for (const h of ["Arena", "Zone", "You are", "State", "Players", "Game mode", ""]) head.append(el("th", "", h));
@@ -467,6 +471,20 @@ export function mount(doc = document, env = {}) {
       mode.dataset.mode = key(r.zone, r.arena);
       const acts = cell("", "", "ma-acts");
       acts.append(link(want.add ? "Add it here" : "Open", MY_ARENAS_PATH + arenaHash({ zone: r.zone, arena: r.arena, add: want.add, mode: want.mode })));
+      const info = okOf(zoneInfo.get(r.zone));
+      if (r.role === "staff" && !r.owner && zoneOffers(info, "arena_status")) {
+        if (!zoneArenas.has(r)) {
+          pending = pending.then(() => isZoneArena(r.zone, r.arena));
+          zoneArenas.set(r, pending);
+        }
+        zoneArenas.get(r).then((configured) => {
+          if (!configured) return;
+          name.append(el("span", "badge", "Zone arena"));
+          if (zoneAdopts(info) && !nameProblem(r.arena)) {
+            acts.append(link("Adopt", MY_ARENAS_PATH + arenaHash(r) + "&adopt=1"));
+          }
+        });
+      }
       const join = joins.get(key(r.zone, r.arena));
       if (join) {
         const play = link("Play", join, "btn btn-text btn-sm");
@@ -817,11 +835,14 @@ export function mount(doc = document, env = {}) {
   /** For staff, on an arena from the zone's own configuration, which has no owner's record
       (arena_status says not_found): give it an owner with adopt_arena (zone-link 0.20.1). An arena
       with a record shows nothing here; giving it to another player is on Arena requests. */
+  async function isZoneArena(zone, arena) {
+    if (/^[0-9]+$/.test(arena)) return false;
+    const st = await ask(zone, "arena_status", { name: arena });
+    return !!(st && !st.ok && st.data && st.data.error && st.data.error.zone_code === "not_found");
+  }
+
   async function adoptPart(z, arena, body, left) {
-    const st = await ask(z.zone_id, "arena_status", { name: arena });
-    if (left() || !st || st.ok) return;
-    const zc = st.data && st.data.error ? st.data.error.zone_code : "";
-    if (zc !== "not_found" || /^[0-9]+$/.test(arena)) return;
+    if (!await isZoneArena(z.zone_id, arena) || left()) return;
     const box = el("div", "ma-part ma-adopt");
     box.append(el("h3", "h3", "Give this arena an owner"));
     const problem = nameProblem(arena);
@@ -852,6 +873,7 @@ export function mount(doc = document, env = {}) {
     form.append(label, input, hint, acts);
     box.append(form, msg);
     body.append(box);
+    if (new URLSearchParams(loc.hash.slice(1)).get("adopt") === "1") input.focus();
     form.addEventListener("submit", async (e) => {
       e.preventDefault?.();
       const to = String(input.value || "").trim();
