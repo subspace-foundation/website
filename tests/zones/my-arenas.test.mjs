@@ -99,7 +99,6 @@ test("parseArenaRoute: the list, a zone's list, an arena and its tab", () => {
   assert.equal(parseArenaRoute(`#zone=${ZID}`).zone, ZID);
   assert.deepEqual(parseArenaRoute(`#zone=${ZID}&arena=Duel-Pit`), { zone: ZID, zoneName: "", arena: "duel-pit", tab: "overview", add: "", mode: "" });
   assert.equal(parseArenaRoute(`#zone=${ZID}&arena=duel-pit&tab=bots`).tab, "bots");
-  assert.equal(parseArenaRoute(`#zone=${ZID}&arena=duel-pit&tab=features`).tab, "mode", "the bundles are on the Game mode tab");
   assert.equal(parseArenaRoute(`#zone=${ZID}&arena=duel-pit&tab=nope`).tab, "overview");
   assert.equal(parseArenaRoute(`#zone=${ZID}&tab=bots`).tab, "bots", "a zone's one arena's Bots tab");
   assert.equal(parseArenaRoute(`#zone=${ZID}&tab=map`).tab, "", "only Bots without an arena");
@@ -109,25 +108,40 @@ test("parseArenaRoute: the list, a zone's list, an arena and its tab", () => {
   assert.equal(parseArenaRoute("#zone-name=Wormhole&arena=duel-pit").zoneName, "Wormhole");
 });
 
-test("parseArenaRoute: an add opens the Game mode tab; a mode only with an add", () => {
+test("parseArenaRoute: every menu key, and the old names that alias to Map and modes", () => {
+  for (const k of ["overview", "map", "look", "settings", "bots", "crew", "make"]) {
+    assert.equal(parseArenaRoute(`#zone=${ZID}&arena=duel-pit&tab=${k}`).tab, k, k);
+  }
+  for (const old of ["mode", "features", "bundles"]) {
+    assert.equal(parseArenaRoute(`#zone=${ZID}&arena=duel-pit&tab=${old}`).tab, "map", `${old} is on Map and modes`);
+  }
+  assert.equal(parseArenaRoute(`#zone=${ZID}&arena=duel-pit&tab=nope`).tab, "overview");
+});
+
+test("parseArenaRoute: an add opens the wizard on Map and modes; a mode only with an add", () => {
   const r = parseArenaRoute(`#zone=${ZID}&arena=duel-pit&add=foundation.ctf&mode=abcDEF_12-x`);
-  assert.equal(r.tab, "mode");
+  assert.equal(r.tab, "map");
   assert.equal(r.add, "foundation.ctf");
   assert.equal(r.mode, "abcDEF_12-x");
   assert.equal(parseArenaRoute(`#zone=${ZID}&mode=abc`).mode, "");
   assert.equal(parseArenaRoute(`#zone=${ZID}&add=Bad!`).add, "");
 });
 
-test("arenaHash: the inverse of parseArenaRoute", () => {
+test("arenaHash: the inverse of parseArenaRoute, for every key", () => {
   for (const v of [
-    { zone: ZID, arena: "duel-pit", tab: "bots" },
     { zone: ZID, arena: "duel-pit", tab: "overview" },
+    { zone: ZID, arena: "duel-pit", tab: "map" },
+    { zone: ZID, arena: "duel-pit", tab: "look" },
+    { zone: ZID, arena: "duel-pit", tab: "settings" },
+    { zone: ZID, arena: "duel-pit", tab: "bots" },
+    { zone: ZID, arena: "duel-pit", tab: "crew" },
+    { zone: ZID, arena: "duel-pit", tab: "make" },
     { zone: ZID, arena: "duel-pit", add: "foundation.ctf", mode: "m1" },
     { zoneName: "Wormhole", arena: "race", tab: "settings" },
   ]) {
     const back = parseArenaRoute(arenaHash(v));
     assert.equal(back.arena, v.arena);
-    assert.equal(back.tab, v.add ? "mode" : v.tab);
+    assert.equal(back.tab, v.add ? "map" : v.tab);
     assert.equal(back.add, v.add || "");
   }
   assert.equal(arenaHash({ zone: ZID, arena: "a", tab: "overview" }), `#zone=${ZID}&arena=a`);
@@ -208,8 +222,8 @@ test("noRoomWords: one line for a zone without room, on My arenas and on Arena r
   assert.deepEqual(policyLines({ per_player: 0, per_day: 5 }), ["This zone is not taking arena requests now."]);
 });
 
-test("TABS: the arena page's six tabs, Overview first", () => {
-  assert.deepEqual(TABS.map(([k]) => k), ["overview", "mode", "map", "bots", "look", "settings"]);
+test("TABS: the arena builder's menu, Overview first", () => {
+  assert.deepEqual(TABS.map(([k]) => k), ["overview", "map", "look", "settings", "bots", "crew", "make"]);
 });
 
 /* ------------------------------------------------------------ the page */
@@ -481,14 +495,15 @@ test("mount: signed out goes to sign in and back here", async () => {
   assert.equal(loc.assigned, "/sign-in/?next=%2Fmy-arenas%2F");
 });
 
-test("mount: an arena's page has the bar, the tabs and its Overview with the controls", async () => {
+test("mount: an arena's page has the menu, the Editing arena bar and its Overview with the controls", async () => {
   const { root, fetch } = await open(`#zone=${ZID}&arena=duel-pit`);
   const view = root.querySelector("#ma-arena");
   assert.equal(view.hidden, false);
   assert.equal(root.querySelector("#ma-list").hidden, true);
-  const tabs = view.querySelector("nav");
-  assert.deepEqual(tabs.children.map((a) => a.textContent), TABS.map(([, w]) => w));
-  assert.equal(tabs.children[0].getAttribute("aria-current"), "page");
+  const nav = view.querySelector("nav");
+  const tabs = nav.children.filter((c) => c.tagName === "A" && (c.href || "").includes("arena="));
+  assert.deepEqual(tabs.map((a) => a.textContent), TABS.map(([, w]) => w));
+  assert.equal(tabs[0].getAttribute("aria-current"), "page");
   assert.match(view.textContent, /Owner/);
   assert.match(view.textContent, /Capture the flag 0\.2\.2/, "what the arena runs");
   assert.deepEqual(ops(fetch, "arena_controls"), [{ name: "duel-pit" }], "the controls part is on the Overview");
@@ -520,7 +535,8 @@ test("mount: an arena you may not change opens read-only, with its settings as t
   const { root, fetch } = await open(`#zone=${ZID}&arena=jackpot&tab=settings`);
   const view = root.querySelector("#ma-arena");
   assert.match(view.textContent, /Read only/);
-  assert.deepEqual(view.querySelector("nav").children.map((a) => a.textContent), ["Overview", "Map and spawns", "All settings"]);
+  const tabs = view.querySelector("nav").children.filter((c) => c.tagName === "A" && (c.href || "").includes("arena="));
+  assert.deepEqual(tabs.map((a) => a.textContent), ["Overview", "Map and modes", "Settings"]);
   assert.equal(ops(fetch, "get_settings").length, 1);
   assert.match(view.textContent, /MaxPerTeam/);
   assert.equal(ops(fetch, "arena_content").filter((a) => a.name === "jackpot").length, 0, "no owner reads for it");
@@ -685,6 +701,105 @@ test("mount: the zone's refusals of adopt_arena are plain sentences, and a bad n
   await settle();
   assert.match(part.querySelector(".formmsg").textContent, /Give the player's name/);
   assert.deepEqual(ops(fetch, "adopt_arena"), []);
+});
+
+/* ------------------------------------------- the arena builder's frame (website#474) */
+
+test("mount: the frame's side menu has the seven parts, the divider, and the links after it", async () => {
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit`);
+  const nav = root.querySelector("#ma-arena").querySelector(".ab-menu");
+  const kids = nav.children;
+  assert.equal(kids[0].className, "ab-who");
+  assert.equal(kids[0].textContent, "Test Zone");
+  const tabLinks = kids.filter((c) => c.tagName === "A" && (c.href || "").includes("arena="));
+  assert.deepEqual(tabLinks.map((a) => a.textContent), TABS.map(([, w]) => w));
+  const rest = kids.slice(kids.findIndex((c) => c.tagName === "HR"));
+  assert.deepEqual(rest.map((c) => c.textContent), ["", "Guides", "My Armory", "All my arenas"]);
+  assert.equal(nav.link("Guides").href, "/docs/arena-owners/");
+  assert.equal(nav.link("My Armory").href, "/armory/");
+  assert.equal(nav.link("All my arenas").href, "/my-arenas/");
+});
+
+test("mount: the side menu shows Staff desk to staff only, and the arena picker groups the rows", async () => {
+  const staff = await open(`#zone=${ZID}&arena=pub`);
+  const sNav = staff.root.querySelector("#ma-arena").querySelector(".ab-menu");
+  assert.equal(sNav.link("Staff desk").href, `/my-arenas/#zone=${ZID}`);
+  const owner = await open(`#zone=${ZID}&arena=duel-pit`);
+  assert.equal(owner.root.querySelector("#ma-arena").querySelector(".ab-menu").link("Staff desk"), null);
+  const sw = staff.root.querySelector("#ma-arena").all().find((e) => e.tagName === "SELECT" && /ma-switch/.test(e.className));
+  const groups = sw.children.map((g) => ({ label: g.label, arenas: g.children.map((o) => o.textContent) }));
+  assert.equal(groups[0].label, "Yours");
+  assert.equal(groups[1].label, "Zone arenas (staff)");
+  assert.match(groups[1].arenas.join(" "), /pub/);
+});
+
+test("mount: the Overview has the name, buttons to each part, the facts, ?go and the join link beside it", async () => {
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit`);
+  const part = root.querySelector("#ma-arena").querySelector(".ab-part");
+  assert.match(part.textContent, /Yours · open · Test Zone/);
+  for (const words of ["Map and modes", "Look", "Settings", "Bots", "Crew"]) assert.ok(part.link(words), words);
+  assert.match(part.textContent, /In game:/);
+  assert.match(part.textContent, /\?go duel-pit/);
+  assert.equal(part.link("Owner walkthrough").href, "/docs/arena-owners/");
+  assert.equal(part.link("Enter arena").href, "https://play.example/duel-pit", "the join link sits beside ?go");
+  assert.match(part.textContent, /Game mode and bundles/);
+  assert.match(part.textContent, /Capture the flag 0\.2\.2/);
+  assert.match(part.textContent, /duel-pit\.lvl/, "the map fact");
+  assert.match(part.textContent, /Who may enter/);
+  assert.ok(part.button("Change"), "a Change for who may enter");
+});
+
+test("mount: the Overview hides Change for who may enter from a read-only viewer", async () => {
+  const { root } = await open(`#zone=${ZID}&arena=jackpot`);
+  const part = root.querySelector("#ma-arena").querySelector(".ab-part");
+  assert.match(part.textContent, /Who may enter/);
+  assert.equal(part.button("Change"), null, "read-only: nothing to change");
+});
+
+test("mount: the Overview hides Change for who may enter when the arena controls are off", async () => {
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit`, fakeSite({ controls: [] }));
+  const part = root.querySelector("#ma-arena").querySelector(".ab-part");
+  assert.match(part.textContent, /Who may enter/);
+  assert.equal(part.button("Change"), null, "controls off: nothing to change");
+});
+
+test("mount: Enter arena joins straight in; Restart and enter restarts first, then enters", async () => {
+  const { root, loc, fetch } = await open(`#zone=${ZID}&arena=duel-pit`);
+  const bar = root.querySelector("#ma-arena").querySelector(".ab-bar");
+  assert.equal(bar.link("Enter arena").href, "https://play.example/duel-pit");
+  const re = bar.button("Restart and enter");
+  assert.equal(re.disabled, false);
+  await re.click();
+  await settle();
+  assert.deepEqual(ops(fetch, "restart_arena"), [{ name: "duel-pit" }]);
+  assert.equal(loc.assigned, "https://play.example/duel-pit");
+});
+
+test("mount: a draft arena has no join link, so Enter arena offers Put on first and Restart and enter is off", async () => {
+  const fetch = fakeSite({ directory: [] });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit`, fetch);
+  const bar = root.querySelector("#ma-arena").querySelector(".ab-bar");
+  const enter = bar.button("Enter arena");
+  assert.ok(enter, "an Enter arena button");
+  await enter.click();
+  await settle();
+  assert.match(root.querySelector("#ma-arena").textContent, /Put on its map first, then enter it/);
+  assert.equal(bar.button("Restart and enter").disabled, true);
+  assert.deepEqual(ops(fetch, "restart_arena"), []);
+});
+
+test("mount: Map and modes stacks today's Game mode and Map and spawns bodies", async () => {
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`);
+  const view = root.querySelector("#ma-arena");
+  assert.ok(view.querySelector("[data-part=features]"), "the bundles' editor (Game mode)");
+  assert.ok(view.querySelector("[data-part=map]"), "the map editor (Map and spawns)");
+});
+
+test("mount: Crew names the arena's co-moderators, and Make an arena holds the start form", async () => {
+  const crew = await open(`#zone=${ZID}&arena=duel-pit&tab=crew`, fakeSite({ ops: ["zone_info", "list_arenas", "add_arena_comod", "remove_arena_comod"] }));
+  assert.ok(crew.root.querySelector("#ma-arena").querySelector(".ma-comods"), "the co-mods part");
+  const make = await open(`#zone=${ZID}&arena=duel-pit&tab=make`);
+  assert.ok(make.root.querySelector("#ma-arena").querySelector(".ma-start"), "the make-arena forms");
 });
 
 /* ------------------------------------------- the studios in place (website#338) */
@@ -865,12 +980,13 @@ test("a leave declined from the arena switcher puts the switcher back on the are
   const { root, loc, ui } = await open(here, fakeSite(), { loadStudio, window });
   const view = root.querySelector("#ma-arena");
   const sw = view.all().find((e) => e.tagName === "SELECT" && /ma-switch/.test(e.className));
-  assert.ok(sw && sw.children.length > 1, "the switcher lists other arenas");
+  const options = sw.children.flatMap((g) => g.children);
+  assert.ok(sw && options.length > 1, "the switcher lists other arenas");
   assert.equal(sw.value, here);
   await studioPart(view, "LVZ studio").button("Open the LVZ studio here").click();
   await settle();
   seen.dirty = true;
-  const other = sw.children.map((o) => o.value).find((v) => v !== here);
+  const other = options.map((o) => o.value).find((v) => v !== here);
   sw.value = other;
   await sw.fire("change");
   assert.equal(loc.hash, other);
