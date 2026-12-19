@@ -184,6 +184,15 @@ export function flagSpotsFromTiles(labels, grid) {
   return out;
 }
 
+/** A route label's point `k` as the panel's point editor edits it: moved to (x, y), its checkpoint
+    flag set or cleared. The patch for a route label: its points and stops, and the box it now spans. */
+export function editRoutePoint(l, k, x, y, stop) {
+  const points = l.points.map((p, j) => (j === k ? [clampTile(x), clampTile(y)] : p));
+  const stops = l.stops.filter((j) => j !== k);
+  if (stop) stops.push(k);
+  return { points, stops: stops.sort((a, b) => a - b), ...pathBox(points) };
+}
+
 export const colorOf = (l) => (l.kind === "spawn" || l.kind === "base" || l.kind === "stage" ? TEAM_COLORS[l.team ?? 0]
   : l.kind === "flagspawn" ? "#facc15" : l.kind === "ballspawn" ? "#c4b5fd" : l.kind === "area" ? "#4ade80"
   : l.kind === "flagspot" ? "#ffcf7a" : l.kind === "route" ? (isPath(l) ? "#a78bfa" : "#f0abfc") : "#94a3b8");
@@ -324,7 +333,29 @@ export function mountPanel(host, hooks) {
     if (shape === "tile") rows.push(el("p", "hint", `At ${l.x}, ${l.y} (tiles).`));
     if (shape === "rect") rows.push(num("Width", "w", 1, N), num("Height", "h", 1, N), el("p", "hint", `From ${l.x}, ${l.y} (tiles).`));
     if (shape === "foreign") rows.push(el("p", "hint", `A region from another editor, ${l.w}×${l.h} tiles from ${l.x}, ${l.y}. Its shape is kept.`));
-    if (shape === "path") rows.push(el("p", "hint", `${l.points.length} points, ${l.stops.length} stops. Made by Random map's Escort mode; the game mode wizard reads it.`));
+    if (shape === "path") {
+      const pick = el("select");
+      l.points.forEach((_, k) => pick.append(new Option(String(k + 1), String(k))));
+      const x = el("input"), y = el("input"), stop = el("input");
+      for (const n of [x, y]) { n.type = "number"; n.min = "0"; n.max = String(N - 1); }
+      stop.type = "checkbox";
+      const show = () => {
+        const k = Number(pick.value);
+        [x.value, y.value] = l.points[k];
+        stop.checked = l.stops.includes(k);
+      };
+      pick.addEventListener("change", show);
+      const apply = el("button", "btn btn-sm", "Update point");
+      apply.type = "button";
+      apply.addEventListener("click", () => {
+        const k = Number(pick.value);
+        change(i, editRoutePoint(l, k, x.value, y.value, stop.checked), "Route updated.");
+      });
+      if (l.points.length) {
+        show();
+        rows.push(row("Route point", pick), row("X", x), row("Y", y), row("Checkpoint", stop), apply);
+      }
+    }
     if (shape === "rect" || shape === "foreign") {
       const sw = el("div", "lbrules");
       for (const [key, text] of RULES) {
