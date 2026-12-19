@@ -7,7 +7,9 @@
 //   handoff  a tileset made in the Tileset tool and handed over (HANDOFF_KEY in localStorage);
 //   classic  Continuum's classic tiles (copied in at build time), what players see when a map has none;
 //   classic:<id>  a sheet of the Classic community tilesets (static/tiles/classic.js), when the build
-//            has them: rights unverified, listed apart with that notice.
+//            has them: rights unverified, listed apart with that notice. A map that carries one says
+//            whose tiles they are when it leaves the page (website#263): classicSheetOf knows a sheet
+//            by its recorded hash, then by its picture.
 // Because players see the classic tiles when a map carries no tileset, Download puts the Foundry or
 // handed-off tiles inside the map; Classic adds none (only the classic tiles themselves, when the map's
 // labels need a tileset to be kept in).
@@ -67,6 +69,31 @@ export function prefixFor(prefix, choice, bmp = null) {
   }
   if (!bmp) throw new Error(`no tileset for ${choice}`);
   return LvlFile.join(LvlFile.split(bmp).bmp, parts.elvl, new Uint8Array(0));
+}
+
+/** The SHA-256 of bytes as 64 hex digits, or null where the platform can't hash them (a sheet is then
+    recognised by its picture alone). */
+export async function sha256Hex(bytes) {
+  try {
+    const d = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+  } catch { return null; }
+}
+
+/**
+ * The `classic:<id>` key when a map's tileset is a Classic community sheet's art, else null (website#263):
+ * the sheet's recorded hash first, so a map that carries the sheet's own bytes is known at once, then its
+ * picture, for a sheet written differently. `arts` holds the loaded sheets, each with its `bmp` and, once
+ * its art is known, its `sha256`; `ownBmp` the map's tileset BMP (null when it has none).
+ */
+export async function classicSheetOf(arts, ownBmp) {
+  if (!ownBmp) return null;
+  const keys = Object.keys(arts || {}).filter((k) => k.startsWith("classic:") && arts[k] && arts[k].bmp);
+  if (!keys.length) return null; // the build has no Classic community sheets
+  const hash = await sha256Hex(ownBmp);
+  if (hash) for (const k of keys) if (arts[k].sha256 === hash) return k;
+  for (const k of keys) if (sameArt(ownBmp, arts[k].bmp)) return k;
+  return null;
 }
 
 /** The tileset a map shows when it's opened: its own unless that is the Foundry, handed-off or a Classic
