@@ -324,7 +324,32 @@ export function mountPanel(host, hooks) {
     if (shape === "tile") rows.push(el("p", "hint", `At ${l.x}, ${l.y} (tiles).`));
     if (shape === "rect") rows.push(num("Width", "w", 1, N), num("Height", "h", 1, N), el("p", "hint", `From ${l.x}, ${l.y} (tiles).`));
     if (shape === "foreign") rows.push(el("p", "hint", `A region from another editor, ${l.w}×${l.h} tiles from ${l.x}, ${l.y}. Its shape is kept.`));
-    if (shape === "path") rows.push(el("p", "hint", `${l.points.length} points, ${l.stops.length} stops. Made by Random map's Escort mode; the game mode wizard reads it.`));
+    if (shape === "path") {
+      const pick = el("select");
+      l.points.forEach((_, k) => pick.append(new Option(String(k + 1), String(k))));
+      const x = el("input"), y = el("input"), stop = el("input");
+      for (const n of [x, y]) { n.type = "number"; n.min = "0"; n.max = String(N - 1); }
+      stop.type = "checkbox";
+      const show = () => {
+        const k = Number(pick.value);
+        [x.value, y.value] = l.points[k];
+        stop.checked = l.stops.includes(k);
+      };
+      pick.addEventListener("change", show);
+      const apply = el("button", "btn btn-sm", "Update point");
+      apply.type = "button";
+      apply.addEventListener("click", () => {
+        const k = Number(pick.value);
+        const points = l.points.map((p, j) => j === k ? [clampTile(x.value), clampTile(y.value)] : p);
+        const stops = l.stops.filter((j) => j !== k);
+        if (stop.checked) stops.push(k);
+        change(i, { points, stops: stops.sort((a, b) => a - b), ...pathBox(points) }, "Route updated.");
+      });
+      if (l.points.length) {
+        show();
+        rows.push(row("Route point", pick), row("X", x), row("Y", y), row("Checkpoint", stop), apply);
+      }
+    }
     if (shape === "rect" || shape === "foreign") {
       const sw = el("div", "lbrules");
       for (const [key, text] of RULES) {

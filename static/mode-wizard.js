@@ -26,7 +26,7 @@
    textContent. */
 
 import { defaultText } from "./zone-features.js";
-import { pathWalls, pathNearWalls, nearWords, openTiles, parseRect, rectWords, stagedNames, stagedWords, stopsWords, lastPointOf } from "./map-place.js";
+import { stopsShown, pathWalls, pathNearWalls, nearWords, openTiles, parseRect, rectWords, stagedNames, stagedWords, stopsWords, lastPointOf } from "./map-place.js";
 import { valueWords, placedValues, placedWords, placeExtras, lateStages, lateWords, needsPlacing, installArgs } from "./zone-owner-features.js";
 import { MODE_FORMAT, LIMITS, modeProblem, armoryMessage } from "./armory-api.js";
 import { isLayoutField, layoutOptions, layoutForm, layoutName } from "./layout-picker.js";
@@ -120,6 +120,63 @@ function regionNamed(map, name) {
     owner probably means when the box is empty, or null. */
 export function matchingRegion(f, map) {
   return regionNamed(map, f && f.key) || regionNamed(map, f && f.label);
+}
+
+/** Form texts from eLVL labels. Reference regions by name so their geometry stays on the map. */
+export function labelTexts(id, fields, labels) {
+  const out = {};
+  const of = (kind) => labels.filter((l) => l.kind === kind);
+  const byIndex = (a, b) => (a.index ?? 0) - (b.index ?? 0);
+  const route = of("route").find((l) => l.points?.length >= 2);
+  const points = route ? route.points : of("route").filter((l) => !l.points).sort(byIndex).map((l) => [l.x, l.y]);
+  function stages(team) {
+    const groups = [];
+    for (const l of of("stage").filter((l) => l.team === team).sort(byIndex)) {
+      const i = l.index ?? 0;
+      if (i < 0 || i >= 16) continue;
+      if (!groups.length && i) return "";
+      while (groups.length < i) groups.push(groups.at(-1));
+      (groups[i] ??= []).push(l.name);
+    }
+    if (groups.length) return groups.map((g) => g.join(", ")).join("; ");
+    // Random maps also use numbered defender rooms and an initial attacker spawn.
+    if (!route) return "";
+    if (team === 0) return of("spawn").find((l) => l.team === 0)?.name;
+    return of("area").filter((l) => /^Defenders stage \d+$/.test(l.name))
+      .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })).map((l) => l.name).join("; ");
+  }
+  for (const f of fields) {
+    const key = lower(f.key);
+    const team = key.endsWith("b") ? 1 : 0;
+    let spot, text;
+    if (id === "foundation.escort") {
+      if (f.type === "path" && key === "route" && points.length >= 2) text = modeText(f, points);
+      if (f.type === "stops" && lower(f.path) === "route" && route?.stops?.length) text = modeText(f, route.stops);
+      if (f.type === "staged_regions" && /^(attacker|defender)spawns$/.test(key)) text = stages(key === "attackerspawns" ? 0 : 1);
+    }
+    if (id === "foundation.duel" && /^spawn[ab]$/.test(key)) {
+      spot = of("spawn").find((l) => l.team === team);
+      // A team start inside an imported region leaves two possible Duel regions.
+      // Let the owner choose between the single tile and the surrounding region.
+      if (spot && f.type === "region" && of("foreign").some((l) => {
+        const tiles = l.region.tiles;
+        return tiles.size > 1 && tiles.has(spot.y * 1024 + spot.x);
+      })) continue;
+    }
+    if (id === "foundation.hold-base") {
+      if (key === "base") spot = of("base")[0];
+      if (key === "bases" && f.type === "regions") text = of("base").map((l) => l.name).join(", ");
+    }
+    if (id === "foundation.ctf" && /^(base|flag)[ab]$/.test(key)) {
+      const flags = of("flagspot");
+      const flag = flags.find((l) => l.team === team) || flags.find((l) => l.team == null && l.index === team);
+      spot = key.startsWith("base") ? of("base").find((l) => l.team === team) || flag : flag;
+    }
+    if (spot && f.type === "region") text = spot.name;
+    if (spot && f.type === "point") text = modeText(f, [spot.x, spot.y]);
+    if (text) out[f.key] = text;
+  }
+  return out;
 }
 
 /** The map check before install: what is wrong on the arena's map with the placed fields, each
@@ -560,18 +617,19 @@ export function showModeWizard(box, ctx) {
     if (at <= list.length) {
       const s = list[at - 1];
       h.textContent = s.question;
-      if (s.map) sec.append(el("p", "hint", `Place what ${state.entry.name || state.entry.id} needs on the map of ${arena}. Click a box below, then click or drag on the map.`));
+      if (s.map) sec.append(el("p", "hint", `Check the placements on the map of ${arena}. For any missing spots, click a box below, then click or drag on the map.`));
       if (s.map && fromHere() && fromHere().again.length) sec.append(el("p", "hint mw-again", againWords(fromHere())));
       const { form } = formOf(at - 1, s);
       sec.append(form);
       if (s.fields.some((f) => f.advanced)) sec.append(el("p", "hint", "The last ones are for fine-tuning: most arenas leave them as they are."));
       const checks = el("div", "mw-checks");
       sec.append(checks);
-      if (s.map) sec.append(editorLink(s, checks));
+      if (s.map) sec.append(editorLink(s, checks, form));
       const next = button(at === list.length ? "Next: Review" : `Next: ${list[at].title}`, "btn btn-primary");
       acts.append(back, next);
       sec.append(acts);
       next.addEventListener("click", async () => {
+        if (s.map) await shown.ready;
         const { bad } = formOf(at - 1, s).read();
         // On the Map step the check runs either way, for its ways to fix what is wrong.
         const ok = s.map ? await mapCheck(s, checks) : true;
@@ -604,7 +662,7 @@ export function showModeWizard(box, ctx) {
       sec.append(el("h5", "h3", s.question));
       sec.append(formOf(i, s).form);
       if (s.map && fromHere() && fromHere().again.length) sec.append(el("p", "hint mw-again", againWords(fromHere())));
-      if (s.map) { mapChecks = el("div", "mw-checks"); mapStep = s; sec.append(mapChecks, editorLink(s, mapChecks)); }
+      if (s.map) { mapChecks = el("div", "mw-checks"); mapStep = s; sec.append(mapChecks, editorLink(s, mapChecks, state.forms[i].form)); }
       page.append(sec);
     });
     const end = el("section", "mw-sec");
@@ -614,6 +672,7 @@ export function showModeWizard(box, ctx) {
     end.append(acts);
     page.append(end);
     go.addEventListener("click", async () => {
+      if (mapStep) await shown.ready;
       const bad = state.forms.map((f) => f.read().bad).find(Boolean);
       const ok = mapStep ? await mapCheck(mapStep, mapChecks) : true;
       if (bad) { say(msg, bad); return; }
@@ -665,7 +724,8 @@ export function showModeWizard(box, ctx) {
         });
         li.append(use);
       }
-      if (input && !WARNINGS.has(p.kind)) {
+      if (input?.dataset.fromMap) li.append(editorAction("Change"));
+      else if (input && !WARNINGS.has(p.kind)) {
         const draw = button(p.kind === "wall" ? "Pick another tile" : "Draw it on the map", "btn btn-sm");
         draw.addEventListener("click", () => {
           place(input);
@@ -701,7 +761,8 @@ export function showModeWizard(box, ctx) {
     if (top.isConnected === false) { stopListening(); return; }
     const at = shown;
     if (!at || at.into.isConnected === false) { stale = true; return; }
-    await ctx.arenaMap(true);
+    at.ready = syncLabels(at, true);
+    await at.ready;
     if (shown === at && at.into.isConnected !== false) await mapCheck(at.s, at.into);
   }
   function stopListening() {
@@ -709,22 +770,62 @@ export function showModeWizard(box, ctx) {
     opened = false;
     if (typeof window !== "undefined" && window.removeEventListener) window.removeEventListener("focus", backFromEditor);
   }
-  function editorLink(s, into) {
-    const p = el("p", "mw-editor");
-    shown = { s, into };
-    if (stale) { stale = false; ctx.arenaMap(true); } // changed in the editor while this step was off screen
+  // Change edits the label itself. Only unbound settings accept clicks here.
+  async function syncLabels(at, refresh) {
+    const read = at.read = ctx.arenaMap(refresh);
+    const { map } = await read;
+    if (at.read !== read || shown !== at || !map || !ctx.mapEditor) return;
+    const { s, form, placed } = at;
+    const texts = labelTexts(state.entry.id, s.fields, fromRegions(map.regions || []));
+    placed.replaceChildren();
+    let first;
+    for (const f of s.fields.filter((f) => f.map)) {
+      const input = findInput(f.key);
+      if (!input) continue;
+      // A new label must not erase a placement the owner already made here.
+      const value = input.value && !input.dataset.fromMap ? "" : texts[f.key];
+      if (!value) first ||= input;
+      if (!value && !input.dataset.fromMap) continue;
+      input.dataset.fromMap = value ? "yes" : "";
+      input.value = f.type === "stops" ? stopsShown(value || "") : value || "";
+      input.dispatchEvent(new Event("input"));
+      const wrap = input.closest?.(".field") || input.parent;
+      wrap.hidden = !!value;
+      if (value) {
+        const row = el("p", "mw-placed", `${f.label || f.key} already placed on the map. `);
+        row.append(editorAction("Change"));
+        placed.append(row);
+      }
+    }
+    const canvas = form.querySelector(".of-canvas");
+    if (canvas) canvas.inert = !first;
+    const active = form.querySelector(".of-active");
+    if (active) active.hidden = !first;
+    if (first && (refresh || Object.keys(texts).length)) first.dispatchEvent(new Event("focus"));
+  }
+
+  function editorLink(s, into, form) {
+    const p = el("div", "mw-editor");
+    const placed = el("div", "mw-placements");
+    const at = shown = { s, into, form, placed };
+    at.ready = syncLabels(at, stale);
+    stale = false;
     if (!ctx.mapEditor) return p;
-    const a = el("a", "link", "Open this map in the map editor");
+    p.append(placed, editorAction("Open this map in the map editor"), el("span", "hint", " Change its spawns, bases and labels there, then Put on: the wizard checks the map again when you come back."));
+    return p;
+  }
+
+  function editorAction(title) {
+    const a = el("a", "link", title);
     a.setAttribute("href", ctx.mapEditor(state.entry.id));
     a.setAttribute("target", "_blank");
     a.setAttribute("rel", "opener"); // same site: the editor's "Back to the wizard" comes back to this tab
-    p.append(a, el("span", "hint", " Change its spawns, bases and labels there, then Put on: the wizard checks the map again when you come back."));
     a.addEventListener("click", () => {
       if (opened) return;
       opened = true;
       if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("focus", backFromEditor);
     });
-    return p;
+    return a;
   }
 
   /** The box of field `key` in the wizard's forms. */
