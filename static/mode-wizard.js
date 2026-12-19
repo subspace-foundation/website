@@ -424,7 +424,10 @@ export function fillFrom(mode, fields, { mapSha = "" } = {}) {
     does; starts from that mode in the account's Armory (a link's "&mode="). */
 export function showModeWizard(box, ctx) {
   const { el, button, say, msg, arena, entries } = ctx;
-  const state = { how: "", entry: null, step: 0, forms: [], warned: "", from: null, saved: null };
+  // `fromMap`: which fields were filled from the map's labels (website#472), by field key. The
+  // stamp lives here, not on the boxes: a step's form is rebuilt now and then, and a stamp on the
+  // DOM would be lost with it, leaving the map's own values read as the owner's.
+  const state = { how: "", entry: null, step: 0, forms: [], warned: "", from: null, saved: null, fromMap: {} };
   /** What a save is of: the mode and its typed settings. A save of the same is shared, not saved again. */
   const savedKey = (typed) => JSON.stringify([state.entry ? state.entry.id : "", typed, picksNow()]);
   /** What the mode from the Armory fills in, for the picked mode only. */
@@ -452,6 +455,7 @@ export function showModeWizard(box, ctx) {
     if (!e) return;
     state.entry = e;
     state.forms = [];
+    state.fromMap = {};
     if (!state.how) { ask(); return; }
     if (state.how === "full") { showFull(); return; }
     state.step = 1;
@@ -481,7 +485,7 @@ export function showModeWizard(box, ctx) {
 
   function choose(how) {
     state.how = how;
-    state.forms = [];
+    state.forms = []; // the forms are rebuilt; the fromMap stamp stays with the wizard, not with them
     if (how === "full") { showFull(); return; }
     state.step = state.entry ? 1 : 0;
     draw();
@@ -581,6 +585,7 @@ export function showModeWizard(box, ctx) {
       card.addEventListener("click", () => {
         state.entry = e;
         state.forms = [];
+        state.fromMap = {};
         then();
       });
       wrap.append(card);
@@ -724,7 +729,7 @@ export function showModeWizard(box, ctx) {
         });
         li.append(use);
       }
-      if (input?.dataset.fromMap) li.append(editorAction("Change"));
+      if (input && state.fromMap[p.key]) li.append(editorAction("Change"));
       else if (input && !WARNINGS.has(p.kind)) {
         const draw = button(p.kind === "wall" ? "Pick another tile" : "Draw it on the map", "btn btn-sm");
         draw.addEventListener("click", () => {
@@ -782,15 +787,16 @@ export function showModeWizard(box, ctx) {
     for (const f of s.fields.filter((f) => f.map)) {
       const input = findInput(f.key);
       if (!input) continue;
+      const fromMap = !!state.fromMap[f.key];
       // A new label must not erase a placement the owner already made here.
-      const value = input.value && !input.dataset.fromMap ? "" : texts[f.key];
+      const value = input.value && !fromMap ? "" : texts[f.key];
       if (!value) first ||= input;
-      if (!value && !input.dataset.fromMap) continue;
-      input.dataset.fromMap = value ? "yes" : "";
+      if (!value && !fromMap) continue;
+      state.fromMap[f.key] = !!value;
       input.value = f.type === "stops" ? stopsShown(value || "") : value || "";
       input.dispatchEvent(new Event("input"));
       const wrap = input.closest?.(".field") || input.parent;
-      wrap.hidden = !!value;
+      if (wrap) wrap.hidden = !!value;
       if (value) {
         const row = el("p", "mw-placed", `${f.label || f.key} already placed on the map. `);
         row.append(editorAction("Change"));
@@ -860,6 +866,7 @@ export function showModeWizard(box, ctx) {
     const e = entryOf(m.feature.id);
     if (state.how !== "page") state.how = "steps";
     state.forms = [];
+    state.fromMap = {};
     if (!e) {
       state.from = null;
       state.entry = null;

@@ -184,6 +184,15 @@ export function flagSpotsFromTiles(labels, grid) {
   return out;
 }
 
+/** A route label's point `k` as the panel's point editor edits it: moved to (x, y), its checkpoint
+    flag set or cleared. The patch for a route label: its points and stops, and the box it now spans. */
+export function editRoutePoint(l, k, x, y, stop) {
+  const points = l.points.map((p, j) => (j === k ? [clampTile(x), clampTile(y)] : p));
+  const stops = l.stops.filter((j) => j !== k);
+  if (stop) stops.push(k);
+  return { points, stops: stops.sort((a, b) => a - b), ...pathBox(points) };
+}
+
 export const colorOf = (l) => (l.kind === "spawn" || l.kind === "base" || l.kind === "stage" ? TEAM_COLORS[l.team ?? 0]
   : l.kind === "flagspawn" ? "#facc15" : l.kind === "ballspawn" ? "#c4b5fd" : l.kind === "area" ? "#4ade80"
   : l.kind === "flagspot" ? "#ffcf7a" : l.kind === "route" ? (isPath(l) ? "#a78bfa" : "#f0abfc") : "#94a3b8");
@@ -340,10 +349,7 @@ export function mountPanel(host, hooks) {
       apply.type = "button";
       apply.addEventListener("click", () => {
         const k = Number(pick.value);
-        const points = l.points.map((p, j) => j === k ? [clampTile(x.value), clampTile(y.value)] : p);
-        const stops = l.stops.filter((j) => j !== k);
-        if (stop.checked) stops.push(k);
-        change(i, { points, stops: stops.sort((a, b) => a - b), ...pathBox(points) }, "Route updated.");
+        change(i, editRoutePoint(l, k, x.value, y.value, stop.checked), "Route updated.");
       });
       if (l.points.length) {
         show();
