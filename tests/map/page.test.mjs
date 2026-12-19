@@ -344,7 +344,7 @@ test("a refused Put on says so, keeps the draft and turns the button back on", a
   await ed.settle();
   await drawTile(ed);
   const going = ed.$("publish").click();
-  for (let i = 0; i < 3; i++) await Promise.resolve(); // past the credit check, before any answer
+  for (let i = 0; i < 3; i++) await Promise.resolve(); // past the checks before sending, before any answer
   assert.equal(ed.$("publish").disabled, true, "off while sending");
   await going; await ed.settle();
   assert.match(ed.$("msg").textContent, /^duel-pit kept its map: /);

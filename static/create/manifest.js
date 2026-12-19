@@ -13,11 +13,16 @@ export const LIMITS = {
 const PACK_ID = /^[a-z0-9._-]{1,64}$/;
 const VERSION_PART = /^(0|[1-9][0-9]*)$/;
 const COMPONENT = /^[a-z0-9._-]+$/;
+const DESCRIPTION_MAX = 280;
 const TYPES = {
   scripts: ["lua"],
   sounds: ["wav", "wa2"],
   assets: ["png", "bmp", "bm2", "wav", "wa2", "json", "txt"],
 };
+
+// A pack that holds a sheet of the Classic community tilesets can't claim them (website#263): its
+// licence says what they are, in the field's 64 characters.
+export const CLASSIC_LICENCE = "Classic community tileset: rights unverified, no licence granted";
 
 const chars = (s) => [...s].length; // the spec counts Unicode characters
 const problem = (code, where, message) => ({ code, where, message });
@@ -49,7 +54,7 @@ export function fieldProblems(meta) {
     out.push(problem("invalid_version", "version",
       `version "${meta.version}" is not a version like "1.0.0" (each part at most 65535).`));
   text("name", meta.name, 1, 64, true);
-  text("description", meta.description, 1, 280, true);
+  text("description", meta.description, 1, DESCRIPTION_MAX, true);
   const authors = meta.authors || [];
   if (authors.length > 16) out.push(problem("too_many", "authors", "authors may list at most 16 entries."));
   if (authors.some((a) => chars(a) < 1 || chars(a) > 64))
@@ -61,6 +66,37 @@ export function fieldProblems(meta) {
       out.push(problem("bad_homepage", "homepage", "homepage must be a web address starting with https:// or http://."));
   }
   return out;
+}
+
+/**
+ * The Classic community sheets a pack holds (website#263), in the collection's order: those whose art is
+ * one of `files`. `sheets` [{ id, name, credit, sha256 }], `files` the pack's files each with its
+ * recorded `sha256`; a sheet or a file with no hash is never matched.
+ */
+export function classicHeld(sheets, files) {
+  const hashes = new Set((files || []).map((f) => f && f.sha256).filter(Boolean));
+  return (sheets || []).filter((s) => s && s.sha256 && hashes.has(s.sha256));
+}
+
+/**
+ * The Details fields for a pack holding Classic community sheets (website#263): the sheets' credit in
+ * the description, and a licence that can't claim the tiles. `credits` are the held sheets' credits, the
+ * same credit said once; with none, `meta` comes back as it was. The credit goes in whole and the
+ * pack's own words give up the room it needs; where the credits alone don't fit, the description is left
+ * over long for fieldProblems to name rather than cut.
+ */
+export function classicFields(meta, credits = []) {
+  const credit = [...new Set(credits.filter(Boolean))].join(" ");
+  if (!credit) return meta;
+  const own = meta.description || "";
+  let mine = own;
+  if (chars(own) + chars(credit) + 1 > DESCRIPTION_MAX) {
+    const room = DESCRIPTION_MAX - chars(credit) - 1;
+    const cut = own.slice(0, Math.max(0, room));
+    const at = cut.lastIndexOf(" ");
+    mine = (at > 0 ? cut.slice(0, at) : cut).trim();
+  }
+  return { ...meta, description: mine ? `${mine} ${credit}` : credit, license: CLASSIC_LICENCE };
 }
 
 /** The spec's problem with one pack path, or null. Directory entries are never written. */

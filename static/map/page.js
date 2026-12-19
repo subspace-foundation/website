@@ -12,6 +12,9 @@
 // Tilesets (tilesets.js): a map shows its own, the Foundation's Foundry tiles (the default), one handed
 // over from the Tileset tool (/create/map/?tileset=handoff) or Continuum's classic tiles. Foundry and
 // handed-off tilesets come with wall sets, so walls join up as they are drawn (autotile.js).
+// A map that carries a sheet of the Classic community tilesets says whose tiles they are when it leaves
+// the page (website#263): Download and Put on carry the sheet's credit, and the Foundation grants no
+// licence to them.
 import { Lvl } from "./lvl.js";
 import { LvlGen } from "./lvlgen.js";
 import { DrawTools } from "./drawtools.js";
@@ -28,7 +31,7 @@ import { directoryPath, joinHref, searchProblem } from "../arena-directory.js";
 import { armory, armoryMessage } from "../armory-api.js";
 import { Autotile } from "./autotile.js";
 import { OBJECTS, MAX_SIZE, isObject, loadSheets, drawObject } from "./objects.js";
-import { FOUNDRY, LEGACY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff } from "./tilesets.js";
+import { FOUNDRY, LEGACY, HANDOFF_KEY, wallSets, tilesetBmp, prefixFor, choiceFor, readHandoff, sha256Hex, classicSheetOf } from "./tilesets.js";
 import { moveLegacyMap } from "./legacy-move.js";
 import { CLASSIC, classicBuilt, loadCollection, sourceLine } from "../tiles/classic.js";
 import { restyleMap, fillMap, THEME_CHOICES } from "./restyle.js";
@@ -106,11 +109,12 @@ function noteTileset() {
     : "No tileset: tiles show as flat colours.";
   $("classicinfo").hidden = !(art && art.community);
 }
-/** Before a map with a Classic community tileset leaves the page: its credit, to confirm. */
-async function creditOk(verb) {
+/** What a message for leaving the page says of the tiles the map carries: the Classic community sheet's
+    name and credit (website#263), or "" for the map's own, the Foundry's, a handed-off sheet's or
+    Continuum's classic tiles. */
+function classicWords() {
   const art = arts[choice];
-  if (!art || !art.community) return true;
-  return Dlg.confirm(`${art.name} is from the ${CLASSIC.label}. ${art.credit}`, { title: `${verb} with a classic community tileset?`, ok: verb });
+  return art && art.community && art.credit ? ` ${art.name}: ${art.credit}` : "";
 }
 // Auto tile's rail button (drawtools.js makes it)
 const tidyButton = () => document.querySelector('[data-tool="tidy"]');
@@ -187,7 +191,9 @@ async function loadDefaultTileset() {
       if (!b.ok || !j.ok) return null;
       const bmp = tilesetBmp(new Uint8Array(await b.arrayBuffer()));
       const { sets } = wallSets(await j.text());
-      return bmp ? { name: c.name, bmp, canvas: Lvl.decodeBmp(bmp), sets, community: true, credit: c.credit || "", sources: sourceLine(c) } : null;
+      if (!bmp) return null;
+      // the sheet's own bytes' hash, so a map that carries them is known at once (website#263)
+      return { name: c.name, bmp, canvas: Lvl.decodeBmp(bmp), sets, community: true, credit: c.credit || "", sources: sourceLine(c), sha256: await sha256Hex(bmp) };
     } catch { return null; /* left out */ }
   }));
   collection.sheets.forEach((c, i) => { if (got[i]) arts[`classic:${c.id}`] = got[i]; });
@@ -223,7 +229,9 @@ async function replaceMap(next, nextPrefix, nextTileset, note, madeLabels, { onl
   mapGen++;
   if (nextPrefix !== undefined) {
     prefix = nextPrefix; mapTileset = nextTileset; ownSets = null; tileUndo = null; $("tileundo").disabled = true;
-    choice = !newMap && !mapTileset && defaultTileset ? "classic" : choiceFor(mapTileset && tilesetBmp(prefix), arts);
+    // a map that carries a Classic community sheet is known by its bytes, then its picture (website#263)
+    const own = mapTileset && tilesetBmp(prefix);
+    choice = !newMap && !mapTileset && defaultTileset ? "classic" : (await classicSheetOf(arts, own)) || choiceFor(own, arts);
     applyChoice();
   }
   panel.render();
@@ -877,7 +885,6 @@ $("download").addEventListener("click", async () => {
   try { await download(); } finally { downloading = false; }
 });
 async function download() {
-  if (!(await creditOk("Download"))) return;
   const p = savedPrefix();
   if (p === undefined) return;
   const bytes = Lvl.serialize(grid, p);
@@ -889,12 +896,13 @@ async function download() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   markSaved();
   const head = `Downloaded ${file} (${bytes.length.toLocaleString()} bytes). Put it in your zone's arena folder and name it in the arena's [General] Map setting.`;
-  say(head, true);
+  const credit = classicWords(); // whose tiles the map carries, when they are a Classic community sheet's
+  say(head + credit, true);
   // As on the zone's editor, a download keeps a copy in Your maps (the map being edited, once), where
   // the site takes files for this account (not signed out or offline).
   if (takes !== true) return;
   const kept = await keepInLib(bytes);
-  say(`${head} ${keptWords(kept)}`, kept.ok);
+  say(`${head}${credit} ${keptWords(kept)}`, kept.ok);
 }
 
 // ---- Your maps (library.js) ----------------------------------------------------------------------
@@ -1157,7 +1165,6 @@ $("backwizard").addEventListener("click", (e) => {
 async function putOn() {
   const a = picked, no = { ok: false, pending: false };
   if (!a || putting) return no;
-  if (!(await creditOk("Put on"))) return no;
   const p = savedPrefix();
   if (p === undefined) return no;
   const bytes = Lvl.serialize(grid, p);
@@ -1186,7 +1193,8 @@ async function putOn() {
     arenaSeq = seq; arenaAt = Lib.pickValue(a); arenaMap = res.map ? res.map.name : `${fileBase()}.lvl`;
     ownMaps.set(Lib.pickValue(a), true); // a map of its own now
     markSaved(seq);
-    say(head, true);
+    const credit = classicWords(); // whose tiles the map carries, when they are a Classic community sheet's
+    say(head + credit, true);
     // as Publish on the zone's editor: a copy is kept in Your maps, and the spawn labels become the
     // arena's spawn settings
     const more = [];
@@ -1195,7 +1203,7 @@ async function putOn() {
     more.push(...await spawnsWith(a, res.pending, spawns));
     // the .lvz files saved with the map for this arena go on it too
     if (lvzLayer) { const w = await lvzLayer.publish(a); if (w) more.push(w); }
-    say([head, ...more].join(" "), true);
+    say([head + credit, ...more].join(" "), true);
     return { ok: true, pending: res.pending };
   } catch (err) {
     const why = err && err.message ? err.message : "something went wrong";
