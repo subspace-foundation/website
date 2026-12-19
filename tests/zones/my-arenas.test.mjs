@@ -536,7 +536,7 @@ test("mount: an arena you may not change opens read-only, with its settings as t
   const view = root.querySelector("#ma-arena");
   assert.match(view.textContent, /Read only/);
   const tabs = view.querySelector("nav").children.filter((c) => c.tagName === "A" && (c.href || "").includes("arena="));
-  assert.deepEqual(tabs.map((a) => a.textContent), ["Overview", "Map and modes", "All settings"]);
+  assert.deepEqual(tabs.map((a) => a.textContent), ["Overview", "Map and modes", "Settings"]);
   assert.equal(ops(fetch, "get_settings").length, 1);
   assert.match(view.textContent, /MaxPerTeam/);
   assert.equal(ops(fetch, "arena_content").filter((a) => a.name === "jackpot").length, 0, "no owner reads for it");
@@ -737,7 +737,7 @@ test("mount: the Overview has the name, buttons to each part, the facts, ?go and
   const { root } = await open(`#zone=${ZID}&arena=duel-pit`);
   const part = root.querySelector("#ma-arena").querySelector(".ab-part");
   assert.match(part.textContent, /Yours · open · Test Zone/);
-  for (const words of ["Map and modes", "Look", "All settings", "Bots", "Crew"]) assert.ok(part.link(words), words);
+  for (const words of ["Map and modes", "Look", "Settings", "Bots", "Crew"]) assert.ok(part.link(words), words);
   assert.match(part.textContent, /In game:/);
   assert.match(part.textContent, /\?go duel-pit/);
   assert.equal(part.link("Owner walkthrough").href, "/docs/arena-owners/");
@@ -747,6 +747,20 @@ test("mount: the Overview has the name, buttons to each part, the facts, ?go and
   assert.match(part.textContent, /duel-pit\.lvl/, "the map fact");
   assert.match(part.textContent, /Who may enter/);
   assert.ok(part.button("Change"), "a Change for who may enter");
+});
+
+test("mount: the Overview hides Change for who may enter from a read-only viewer", async () => {
+  const { root } = await open(`#zone=${ZID}&arena=jackpot`);
+  const part = root.querySelector("#ma-arena").querySelector(".ab-part");
+  assert.match(part.textContent, /Who may enter/);
+  assert.equal(part.button("Change"), null, "read-only: nothing to change");
+});
+
+test("mount: the Overview hides Change for who may enter when the arena controls are off", async () => {
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit`, fakeSite({ controls: [] }));
+  const part = root.querySelector("#ma-arena").querySelector(".ab-part");
+  assert.match(part.textContent, /Who may enter/);
+  assert.equal(part.button("Change"), null, "controls off: nothing to change");
 });
 
 test("mount: Enter arena joins straight in; Restart and enter restarts first, then enters", async () => {

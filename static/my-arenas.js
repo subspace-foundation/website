@@ -69,7 +69,7 @@ export const TABS = Object.freeze([
   ["overview", "Overview"],
   ["map", "Map and modes"],
   ["look", "Look"],
-  ["settings", "All settings"],
+  ["settings", "Settings"],
   ["bots", "Bots"],
   ["crew", "Crew"],
   ["make", "Make an arena"],
@@ -863,16 +863,21 @@ export function mount(doc = document, env = {}) {
     info.append(tiles);
 
     // the facts: what the arena runs and has, and who may enter (the controls part below)
+    const ctl = controlKinds(policy);
     const dl = el("dl", "ab-facts");
     const fact = (k, v) => dl.append(el("dt", "", k), el("dd", "", v));
     const running = el("dd", "", modes.get(key(z.zone_id, arena)) || "…");
     dl.append(el("dt", "", "Game mode and bundles"), running);
     if (row && row.owner && role !== "owner") fact("Owner", row.owner);
     const who = el("dd", "");
-    const change = el("button", "btn-text", "Change");
-    change.type = "button";
-    change.addEventListener("click", () => part.querySelector("[data-control=privacy]")?.scrollIntoView?.({ block: "start" }));
-    who.append(change);
+    // Change scrolls to the controls part's who-may-enter: it's hidden when the role can't change
+    // it (a read-only view) or the zone's controls don't offer it.
+    if (role !== "read" && ctl && ctl.has("privacy")) {
+      const change = el("button", "btn-text", "Change");
+      change.type = "button";
+      change.addEventListener("click", () => part.querySelector("[data-control=privacy]")?.scrollIntoView?.({ block: "start" }));
+      who.append(change);
+    }
     dl.append(el("dt", "", "Who may enter"), who);
     info.append(dl);
 
@@ -897,7 +902,6 @@ export function mount(doc = document, env = {}) {
         if (c.map && c.map.name) fact("Map", c.map.name);
         if (c.pack && c.pack.id) fact("Pack", `${c.pack.id} ${c.pack.version || ""}`.trim());
       }
-      const ctl = controlKinds(policy);
       if (ctl && ctl.size) {
         await editors(["controls"]);
         if (left()) return;
