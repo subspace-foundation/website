@@ -138,16 +138,16 @@ Roles, as `roleNote` and `ROLES` in `my-arenas.js` do today:
 - **Tests run under `env -i`** (node tests in `tests/`).
 - **Org text says "the maintainer".**
 
-## Build order (issues filed after the maintainer approves this doc)
+## Build order (issues #474–#481)
 
-1. **The frame.** Port Dare's hub (menu, bar, Overview, dialogs) into My arenas' arena page. The parts are filled by today's modules as they are, with the tab keys aliased. After #471.
-2. **Map and modes.** One part, with the checklists from the map's labels, Add a game mode in place, and the bundles list. After #472.
-3. **Place it, in place.** Plus the draft and Publish on the builder's map. After 2.
-4. **Random map for the arena's modes,** in Map and modes and in the map editor. After 2.
-5. **The map editor's Game modes checklist** and Back to the arena builder. After #472.
-6. **Look, Settings, Bots and Crew** moved into the frame's parts, with nothing dropped. After 1.
-7. **Staff desk.** Requests, make for someone, limits, configured arenas with Adopt. After 1 and #471.
-8. **Staff on public arenas,** once subspace-extensions#305 and oss-server#443 land.
+1. (#474) **The frame.** Port Dare's hub (menu, bar, Overview, dialogs) into My arenas' arena page. The parts are filled by today's modules as they are, with the tab keys aliased. After #471.
+2. (#475) **Map and modes.** One part, with the checklists from the map's labels, Add a game mode in place, and the bundles list. After #472.
+3. (#476) **Place it, in place.** Plus the draft and Publish on the builder's map. After 2.
+4. (#477) **Random map for the arena's modes,** in Map and modes and in the map editor. After 2.
+5. (#478) **The map editor's Game modes checklist** and Back to the arena builder. After #472.
+6. (#479) **Look, Settings, Bots and Crew** moved into the frame's parts, with nothing dropped. After 1.
+7. (#480) **Staff desk.** Requests, make for someone, limits, configured arenas with Adopt. After 1 and #471.
+8. (#481) **Staff on public arenas,** once subspace-extensions#305 and oss-server#443 land.
 
 ## Left to the builder
 
