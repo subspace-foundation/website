@@ -7,6 +7,7 @@
 
 import { api } from "../account.js";
 import { armoryMessage } from "../armory-api.js";
+import { classicArts, classicSheetIn, CLASSIC_UPLOAD_WORDS } from "../uploads.js";
 
 /** The longest name an Armory item takes. */
 export const NAME_MAX = 48;
@@ -110,8 +111,12 @@ export async function pilotName(fetchImpl) {
 
 /** Keeps `bytes` in Your maps as `name`. `replaces`: the item the map was opened from or last saved
     as, removed once the new copy is kept, since the Armory has no way to swap a file's bytes (the
-    decision on website#324). Answers { ok, item, removed } or { ok: false, r }. */
-export async function saveMap(client, bytes, name, madeBy, replaces = "") {
+    decision on website#324). A map that carries a Classic community sheet can't be kept (website#263):
+    it is refused here, with the code the words map to. Answers { ok, item, removed } or
+    { ok: false, r }. */
+export async function saveMap(client, bytes, name, madeBy, replaces = "", fetchImpl = globalThis.fetch) {
+  const held = await classicSheetIn(bytes, await classicArts(fetchImpl)).catch(() => null);
+  if (held) return { ok: false, r: { ok: false, status: 0, data: null, error: { code: "classic_tiles", message: "" } } };
   const r = await client.uploadFile("map", bytes, { name, madeBy });
   if (!r.ok) return { ok: false, r };
   const item = r.data || {};
@@ -121,7 +126,7 @@ export async function saveMap(client, bytes, name, madeBy, replaces = "") {
 }
 
 /** The words for a Your maps call that failed. */
-export const libraryWords = (r) => armoryMessage({ ...r, file: true });
+export const libraryWords = (r) => (r && r.error && r.error.code === "classic_tiles" ? CLASSIC_UPLOAD_WORDS : armoryMessage({ ...r, file: true }));
 
 /** Puts a map's bytes on arena `a` through the site: an upload, a check that the site kept the very
     bytes sent, then the zone's set_arena_map with their hash and size. `deps` { upload, sha256Hex,

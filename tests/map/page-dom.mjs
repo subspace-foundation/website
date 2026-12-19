@@ -148,10 +148,12 @@ class ImgData {
 let run = 0;
 
 /** Opens the editor at `search` (e.g. "?zone=z&arena=a") with `fetch`. Answers { doc, $, win, events,
-    settle }; `settle()` lets the page's promises run. */
-export async function openEditor(fetch, search = "") {
+    settle }; `settle()` lets the page's promises run. With `{ classic: true }` the page is the build
+    that has the Classic community tilesets (data-classic="1" on the tileset picker). */
+export async function openEditor(fetch, search = "", { classic = false } = {}) {
   registry = [];
   const els = templateElements();
+  if (classic) els.get("tilesetpick").dataset.classic = "1";
   const body = new El("body");
   const doc = {
     body, activeElement: null,
