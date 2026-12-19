@@ -1,0 +1,45 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Map editor</title><link rel="stylesheet" href="/static/site.css"><link rel="stylesheet" href="/static/art/wormhole.css"><link rel="stylesheet" href="/static/zones.css"><link rel="stylesheet" href="/static/owner-settings.css"><link rel="stylesheet" href="/static/arena-page.css"><link rel="stylesheet" href="/static/map/map.css"><style>
+.ab{display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;align-items:start;margin:8px 0 64px}
+.ab-menu{position:sticky;top:16px;border:1px solid var(--line);border-radius:var(--r-l);background:var(--surface);padding:8px;display:flex;flex-direction:column;gap:2px}
+.ab-menu .ab-who{font:600 12px/1.3 var(--text);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);padding:8px 10px 10px}
+.ab-menu a{color:var(--muted);text-decoration:none;padding:8px 10px;border-radius:var(--r-s);font-size:15px;display:flex;justify-content:space-between}
+.ab-menu a:hover{color:var(--ink);background:var(--raised)}
+.ab-menu a[aria-current="page"]{color:var(--ink);background:var(--raised);box-shadow:inset 2px 0 0 var(--signal)}
+.ab-menu a small{color:var(--faint)}
+.ab-menu hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+.ab-main{display:flex;flex-direction:column;gap:16px;min-width:0}
+.ab-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;border:1px solid var(--line);border-radius:var(--r-l);background:var(--surface);padding:12px 14px}
+.ab-bar .sp{flex:1}
+.ab-part{border:1px solid var(--line);border-radius:var(--r-l);background:var(--surface);padding:24px}
+.ab-part .h2{margin:0 0 6px}
+.ab-split{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:24px;align-items:start}
+.ab-map{display:block;width:100%;aspect-ratio:1;border:1px solid var(--line-2);border-radius:var(--r-s);background:var(--ground)}
+.ab-tiles{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.ab-facts{display:grid;grid-template-columns:120px 1fr;gap:6px 14px;margin:0;font-size:15px}.ab-facts dt{color:var(--faint)}.ab-facts dd{margin:0;color:#c9d0dc}
+.ab-list{list-style:none;margin:10px 0 0;padding:0}.ab-list>li{border-top:1px solid var(--line);padding:12px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ab-list>li>.grow{flex:1}
+.ab-need{width:100%;list-style:none;margin:2px 0 0;padding:0;font-size:14px;color:var(--muted)}.ab-need li{padding:2px 0}
+.ok{color:var(--ok)}.miss{color:var(--warn)}
+.ab-drop{border:1px dashed var(--line-2);border-radius:var(--r-l);padding:18px;text-align:center;color:var(--muted);font-size:14px;margin:10px 0}
+.ab-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.ab-sub{font:600 12px/1.3 var(--text);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin:22px 0 6px}
+.new{outline:1px dashed var(--warn);outline-offset:4px}
+.mock{display:flex;gap:8px;align-items:center;padding:6px 14px;background:#000;font:12px var(--text);color:var(--muted);flex-wrap:wrap}
+.mock a{color:var(--signal);border:1px solid var(--line-2);padding:2px 8px;border-radius:3px;text-decoration:none}.mock a.on{border-color:var(--signal)}
+.mock .key{margin-left:auto}.mock .key i{outline:1px dashed var(--warn);padding:0 6px;font-style:normal}
+table.ab-where{width:100%;border-collapse:collapse;font-size:14px}table.ab-where th{text-align:left;font:600 12px/1.3 var(--text);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);padding:8px 12px 8px 0;border-bottom:1px solid var(--line)}
+table.ab-where td{padding:10px 12px 10px 0;border-bottom:1px solid var(--line);color:#c9d0dc;vertical-align:top}
+@media(max-width:860px){.ab{grid-template-columns:minmax(0,1fr)}.ab-bar .select{min-width:0;max-width:100%}.ab-menu{position:static;flex-direction:row;flex-wrap:wrap}.ab-split{grid-template-columns:minmax(0,1fr)}}
+</style></head><body><div class="mock">Mockup, website#473:<a href="arena-builder.html" class="">1 · Overview</a><a href="arena-builder-map.html" class="">2 · Map and modes</a><a href="arena-builder-editor.html" class="on">3 · Map editor</a><a href="arena-builder-where.html" class="">4 · Where everything lives</a><span class="key">Dare's arena editor structure, the site's styling · <i>dashed</i> = new for game modes</span></div><header class="site-header"><div class="wrap"><a class="wordmark" href="#"><i aria-hidden="true"></i>Foundation</a>
+<nav class="nav" id="nav" aria-label="Main"><a href="#">What's new</a><a href="#">Packs</a><a href="#">Bundles</a><a href="#">Create</a><a href="#">Foundry</a><a href="#">Roadmap</a><a href="#">Docs</a><a href="#">Download</a><a class="btn btn-secondary btn-sm acct-key" href="#">Sysop</a></nav></div></header><main id="main" class="page"><div class="create-page map-page"><div class="wrap">
+<section class="page-head map-head"><p class="crumbs"><a class="link" href="#">Create</a> <span aria-hidden="true">/</span> Map editor</p><h1 class="h1">Map editor</h1>
+<p class="map-editing" id="editing"><span class="maptag" id="drafttag">Draft</span> <span>Editing modeescort's map.</span> <a class="link new" href="arena-builder-map.html">Back to the arena builder</a></p></section></div>
+<div class="mapedit" id="stage"><div class="mapbar" role="toolbar" aria-label="Map"><label class="mapfield"><span>Arena</span></label><select><option>modeescort</option></select>
+<button type="button">Undo</button><button type="button">Redo</button><button type="button">−</button><button type="button">+</button><span class="spacer"></span>
+<button type="button">Save to my maps</button><button type="button" class="button">Download .lvl</button><button type="button" class="button">Put on an arena</button><a class="button">Play</a></div>
+<div class="mapbody"><aside class="mapside">
+<div class="new"><h2 class="kicker">Game modes on modeescort</h2><ul class="ab-need" style="font-size:13px"><li><b>Escort</b> <span class="ok">ready</span></li><li><span class="ok">✓</span> Route, 9 points · <span class="ok">✓</span> Escort spawns, 4 stages</li><li style="margin-top:6px"><b>Duel</b> <span class="miss">1 to place</span></li><li><span class="ok">✓</span> Duel spawn 1 · <span class="miss">●</span> Duel spawn 2 <button type="button">Place it</button></li></ul></div>
+<h2 class="kicker">Your maps</h2><p class="hint">…as today</p>
+<h2 class="kicker">Random map</h2><div class="row"><button type="button">Randomize</button><select class="new"><option>For this arena's modes: Escort, Duel</option><option>Escort</option><option>CTF</option></select></div><p class="hint new">Places the modes' spots, so they stay ready.</p>
+<h2 class="kicker">Tileset</h2><p class="hint">…as today (and Walls, Labels, LVZ images layer)</p></aside>
+<div class="mapcanvas" style="position:relative;min-height:520px;background:var(--ground)"><svg viewBox="0 0 256 256" style="position:absolute;inset:0;width:100%;height:100%"><rect width="256" height="256" fill="#06070B"/><g fill="#273049"><rect width="256" height="10"/><rect y="246" width="256" height="10"/><rect width="10" height="256"/><rect x="246" width="10" height="256"/><rect x="70" y="10" width="14" height="70"/><rect x="100" y="120" width="40" height="16"/><rect x="160" y="40" width="16" height="60"/><rect x="150" y="170" width="20" height="40"/><rect x="10" y="110" width="40" height="14"/><rect x="200" y="200" width="46" height="14"/><circle cx="128" cy="70" r="8"/></g><polyline points="45,60 90,95 150,70 200,110 215,160 175,200 120,215 80,190 60,150" fill="none" stroke="#46E0EE" stroke-width="2" stroke-dasharray="4 3"/><circle cx="35" cy="55" r="7" fill="none" stroke="#f87171" stroke-width="2"/><circle cx="55" cy="72" r="7" fill="none" stroke="#60a5fa" stroke-width="2"/><circle cx="40" cy="200" r="6" fill="none" stroke="#4ade80" stroke-width="2"/><text x="22" y="46" font-size="8" fill="#EEF1F6">stage 0</text><text x="150" y="64" font-size="8" fill="#46E0EE">route</text><text x="30" y="216" font-size="8" fill="#4ade80">duel 1</text></svg></div></div></div></div></main></body></html>
