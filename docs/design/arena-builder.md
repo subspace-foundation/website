@@ -21,7 +21,7 @@ From the play-test on Wormhole (2026-12-18): building an arena on the site is di
 
 The maintainer's direction:
 - Map and game modes are tightly linked on one page.
-- The frame is the Dare zone's arena editor. Port its code; only the design differs.
+- The frame is the Dare zone's arena editor: port its structure, layout, parts and flow. The look is the current site's (see The frame).
 - Everything the site's arena pages do today is carried over, with nothing lost.
 - The zone's sysop controls every arena from here, the public arena `0` included.
 
@@ -50,7 +50,7 @@ The maintainer's direction:
 
 - A mode asks for a spot the map already has.
 - A screen of its own for something that belongs inline. The maintainer rejected these: a "jump to missing spot" page and a "random map" page.
-- A frame that only looks like Dare's instead of being its markup and CSS.
+- A frame that drops or reshuffles Dare's layout, parts or flow, or one that brings in Dare's look instead of the site's.
 - Losing any capability the arena pages have today.
 
 ## Approaches considered
@@ -81,7 +81,7 @@ Every feature of website main (2026-12-18), placed in the frame:
 
 | Part | What it holds | From (today) |
 |---|---|---|
-| Editing arena bar (every part) | Arena picker: Yours, then Zone arenas for staff (public `0`, owned, configured arenas marked "no owner"); role tag; status; players; Enter arena; Restart and enter | Dare's bar; #471 (config arenas); Play the arena #412/#437 (Enter offers Put on first for a draft); arena controls: restart, now or on a countdown, with an announcement |
+| Editing arena bar (every part) | Arena picker: Yours, then Zone arenas for staff (public `0`, owned, configured arenas marked "no owner"); role tag; status; players; Enter arena; Restart and enter | Dare's bar; #471 (config arenas); Play the arena #412/#437 (Enter offers Put on first for a draft); arena controls: restart now, with an announcement (a countdown needs a zone op; see Decisions, 5) |
 | Overview | Map thumbnail with labels; facts (map, game modes ready or missing, look, bots, crew); who may enter (Dare's privacy switch); Discard; `?go`; a link to the owner walkthrough | arena-controls.js (who may enter); #434, #449 (walkthrough) |
 | Map and modes: Map | Current map and any map pending; Open the map editor; Random map (for this arena's modes); drop a .lvl; From your maps (Armory); Your maps; Tile Studio | arena-map.js; #444; #455/#462 |
 | Map and modes: Game modes | Each mode with its checklist from the map's labels; Place it, in place; Settings; Remove; Add a game mode (the wizard: modes the map fits first, coverage list, Graphics step, HUD layout, Save to my Armory, Share to the Foundry) | mode-wizard.js; #438; #465 (its spawn check becomes Place it); #472 |
@@ -91,6 +91,7 @@ Every feature of website main (2026-12-18), placed in the frame:
 | Settings (Dare's Rules) | All settings, with a filter; fill from a settings file (batches of 64, restart offer); the arena's messages; a read-only view where the role can't write | owner-settings.js; #461; arena-controls.js |
 | Bots | The Bots window: this arena's bots, behaviours, route and waypoint editing on the map, touch-friendly; zone bots for staff | zone-bots.js; #410 #418 |
 | Crew | Co-mods (add, remove); for staff, the owner, with Give and Transfer | co-mods (zone-link 0.10.0); `transfer_arena` |
+| All my arenas (the list, no arena open) | My arenas' list as today: search and zone filter; rows grouped per zone (owned, then co-mod, then staff rows folded); each row's game modes, its state (Closed for an archived arena) and a join link; Zone arena rows with Open and Adopt; the no-zones and zone-offline messages. Opening a row opens the builder on that arena. The join link also sits on the Overview (beside `?go`) | `my-arenas.js` (search and zone filter, `readModes`, the Closed state, grouping, messages); `arena-directory.js` `joinHref`; #471/#483 (Zone arena rows) |
 | Make an arena | Ask for or make an arena; at your limit, the no-room line | #403/#404 #425 #427 |
 | Staff desk (Dare's staff.html) | Arena requests (stuck, approve, decline); make an arena for someone; set a player's limit; player-owned arenas; the zone's configured arenas, with Adopt | #403/#404 #406; #386; #471 |
 | Guides | The owner guides; each part's heading links its guide | #439 |
@@ -151,7 +152,7 @@ Roles, as `roleNote` and `ROLES` in `my-arenas.js` do today:
 
 ## Left to the builder
 
-- **Responsive layout below 860 px.** Dare's CSS already folds the menu into a row; keep that.
+- **Responsive layout below 860 px.** The frame's own layout CSS (`static/arena-page.css`, in the site's tokens) folds the menu into a row and stacks the parts, as the mockup does; the details are the builder's.
 - **The exact zoom and highlight** for Place it.
 - **How Add a game mode shows the wizard's steps inside the part** ("First time?" choices included).
 
