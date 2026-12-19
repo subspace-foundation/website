@@ -21,6 +21,7 @@ import { Dlg } from "../map/dialogs.js";
 import { armory, armoryMessage } from "../armory-api.js";
 import { mapsOf, saveMap, pilotName } from "../map/library.js";
 import { editorHref } from "../armory-files.js";
+import { classicArts, classicSheetIn, CLASSIC_UPLOAD_WORDS } from "../uploads.js";
 import { HANDOFF_KEY, handoffText } from "./tileset-file.js";
 import { loadIndex, CLASSIC } from "./classic.js";
 import { withRoles, rolesOf, TILESET_MAX, sheetOf, readRoles, tilesetsOf, stockGroups, themeBmp, themeLayout, THEME_SHEETS, copyName } from "./studio-data.js";
@@ -932,7 +933,7 @@ export const TileStudio = (() => {
 
     // ---- Your tilesets: the account's Armory, kind tileset ----------------------------------------------------
     const client = armory();
-    const failed = (r) => (r && r.status === 401 ? "Sign in to keep tilesets in your Armory." : armoryMessage(Object.assign({}, r, { file: true })));
+    const failed = (r) => (r && r.status === 401 ? "Sign in to keep tilesets in your Armory." : r && r.error && r.error.code === "classic_tiles" ? CLASSIC_UPLOAD_WORDS : armoryMessage(Object.assign({}, r, { file: true })));
     let madeByName = null;
     async function madeBy() {
       if (!madeByName) madeByName = await pilotName(fetch);
@@ -1018,6 +1019,9 @@ export const TileStudio = (() => {
       const roles = TileLayout.toJson(Object.assign({}, layout, { name: `${name} roles` }));
       const file = withRoles(Bmp.write(img), roles);
       if (file.length > TILESET_MAX) { say("Its roles are too many to keep in the tileset file: remove a pack, or download Roles .json and keep that.", false); return; }
+      // a Classic community sheet can't be kept in the Armory (website#263), as a map carrying one can't
+      const classic = await classicSheetIn(file, await classicArts(fetch)).catch(() => null);
+      if (classic) { say(CLASSIC_UPLOAD_WORDS, false); return; }
       const r = await client.uploadFile("tileset", file, { name, madeBy: who });
       if (!r.ok) { say(failed(r), false); return; }
       // the Armory keeps a file as it was sent: a save is a new copy, and the one it replaces goes

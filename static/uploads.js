@@ -14,7 +14,7 @@
 
 import { classicSheetOf, sha256Hex, tilesetBmp } from "./map/tilesets.js";
 import { loadCollection } from "./tiles/classic.js";
-import { readZip } from "./create/unzip.js";
+import { centralDirectory, readEntry } from "./create/unzip.js";
 
 /** The site's largest upload of each kind, in bytes (site-service uploads.rs). The zone's own
     limits may be smaller; both are checked before anything is sent. */
@@ -24,6 +24,20 @@ const KINDS = new Set(["map", "file", "pack"]);
 
 /** What an upload refused for carrying a Classic community sheet says, in one sentence. */
 export const CLASSIC_UPLOAD_WORDS = "A Classic community tileset's rights are unverified, so the site keeps the classic sheets for download only and can't host a file that carries one.";
+
+/** A zip is looked into only so far (website#263): at most this many entries, and only entries that
+    can hold a sheet's art (a .bmp or .bm2, or a small file) are inflated, up to this many bytes in
+    all. A zip past any of these is refused, as a sheet would be. */
+const ZIP_MAX_ENTRIES = 2000;
+const ZIP_MAX_ENTRY = 1024 * 1024; // 1 MB
+const ZIP_MAX_INFLATED = 16 * 1024 * 1024; // 16 MB
+
+/** classicSheetIn's answer when a file is refused though no sheet was matched: a zip past its
+    bounds, or a collection whose sheets couldn't be read. Callers refuse on any truthy answer. */
+const REFUSED = Symbol("classic:refused");
+/** classicArts' marker when the collection's index listed sheets but none of their pictures could
+    be read: classicSheetIn then refuses, rather than let a sheet by. */
+const SHEETS_UNREADABLE = Symbol("classic:unreadable");
 
 /** A failed call, shaped as account.js's api() shapes one. */
 const failed = (status, data) => {
@@ -52,12 +66,15 @@ async function send(fetchImpl, path, init) {
 
 /** The build's Classic community sheets, fetched once for each `fetchImpl`: every sheet's own
     bytes and their SHA-256, as { "classic:<id>": { bmp, sha256 } }, the shape classicSheetOf reads.
-    {} when the build has none or they can't be read: the check never holds up an upload. */
+    {} when the build has none. When the collection's index listed sheets but none of their pictures
+    could be read, the object is marked SHEETS_UNREADABLE, and classicSheetIn refuses (the check can't
+    know a sheet from anything, so it never lets one by). */
 export function classicArts(fetchImpl) {
   let p = artsOf.get(fetchImpl);
   if (!p) {
     p = (async () => {
       const { sheets } = await loadCollection(fetchImpl);
+      if (!sheets.length) return {}; // the build has no Classic community sheets
       const arts = {};
       for (const s of sheets) {
         try {
@@ -67,7 +84,7 @@ export function classicArts(fetchImpl) {
           arts[`classic:${s.id}`] = { bmp, sha256: await sha256Hex(bmp) };
         } catch { /* left out */ }
       }
-      return arts;
+      return Object.keys(arts).length ? arts : { [SHEETS_UNREADABLE]: true };
     })().catch(() => ({}));
     artsOf.set(fetchImpl, p);
   }
@@ -79,14 +96,28 @@ const artsOf = new WeakMap();
  * The `classic:<id>` sheet an uploaded file carries (website#263), or null: the file is the sheet's
  * own art (a tileset, or a map's own tileset, known by its hash then its picture), or holds the
  * sheet's own art among a zip's files (a pack or a level file). `arts` is what classicArts fetched.
+ * Refused (a truthy answer that is not a sheet id) when the file can't be checked: a zip with more
+ * entries than it reads, entries that inflate past its bound, or a collection whose sheets can't be
+ * read. A zip this reader doesn't take answers null: the zone checks the file itself.
  */
 export async function classicSheetIn(bytes, arts) {
+  if (arts && arts[SHEETS_UNREADABLE]) return REFUSED;
   const held = await classicSheetOf(arts, tilesetBmp(bytes));
   if (held) return held;
-  const zip = await readZip(bytes);
-  if (!zip.ok) return null; // not a zip this reader takes: the zone checks the file itself
-  for (const f of zip.files) {
-    const inZip = await classicSheetOf(arts, tilesetBmp(f.data));
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const entries = centralDirectory(u8);
+  if (!entries) return null; // not a zip this reader takes
+  if (entries.length > ZIP_MAX_ENTRIES) return REFUSED; // too many entries to look through
+  let inflated = 0;
+  for (const e of entries) {
+    if (e.dir) continue;
+    // only entries that can be a sheet's art, or that are small enough to check, are inflated
+    if (!/\.(bmp|bm2)$/i.test(e.name) && e.size > ZIP_MAX_ENTRY) continue;
+    if (inflated + e.size > ZIP_MAX_INFLATED) return REFUSED; // inflating it would pass the bound
+    const data = await readEntry(u8, e);
+    if (!data) continue; // damaged: the zone checks the file itself
+    inflated += data.length;
+    const inZip = await classicSheetOf(arts, tilesetBmp(data));
     if (inZip) return inZip;
   }
   return null;

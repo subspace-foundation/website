@@ -38,6 +38,18 @@ const mapOn = (bmp) => {
   return LvlFile.join(bmp, null, Lvl.serialize(grid, null));
 };
 
+/** A zip whose single entry declares `size` (its central directory's uncompressed size), whatever its
+    stored bytes are: the lying size is what classicSheetIn must not trust or inflate. */
+async function zipDeclaring(name, size, data = new Uint8Array([1, 2, 3])) {
+  const zip = await writeZip([{ path: name, data }], { deflate: async () => null });
+  const dv = new DataView(zip.buffer);
+  let eocd = -1;
+  for (let o = zip.length - 22; o >= 0; o--) if (dv.getUint32(o, true) === 0x06054b50) { eocd = o; break; }
+  const cd = dv.getUint32(eocd + 16, true);
+  dv.setUint32(cd + 24, size >>> 0, true); // the entry's declared uncompressed size
+  return zip;
+}
+
 /** The site: the Classic collection (the index and the one sheet) and an uploads endpoint that
     records what it took. With `classic` false the build has no collection (the index answers 404). */
 function site({ classic = true } = {}) {
@@ -113,6 +125,44 @@ test("classicArts reads each sheet once a page, and classicSheetIn knows the thr
   assert.equal(await classicSheetIn(new Uint8Array(64), arts), null, "not a zip, not a tileset: nothing to say");
   await classicArts(s.fetch);
   assert.equal(s.reads(), 2, "the index and the one sheet, once");
+});
+
+test("a zip with more than 2000 entries is refused without being read", async () => {
+  const many = await writeZip(Array.from({ length: 2001 }, (_, i) => ({ path: `f/${i}.txt`, data: new Uint8Array([i & 255]) })), { deflate: async () => null });
+  const held = await classicSheetIn(many, {});
+  assert.ok(held, "refused for its shape alone");
+  assert.notEqual(held, "classic:fixture");
+});
+
+test("an entry declaring a huge uncompressed size is left unread, and a sheet-sized claim is refused at the bound", async () => {
+  const huge = await zipDeclaring("big.bin", 0xffffffff);
+  assert.equal(await classicSheetIn(huge, {}), null, "a huge entry that isn't a sheet's art is never inflated");
+  const bigSheet = await zipDeclaring("walls.bmp", 20 * 1024 * 1024);
+  assert.ok(await classicSheetIn(bigSheet, {}), "an entry that would inflate past the bound is refused");
+});
+
+test("when the collection's index loads but none of its sheets can be read, the check refuses", async () => {
+  let reads = 0;
+  const fetch = async (u) => {
+    if (String(u) === "/create/tiles/classic/index.json") { reads++; return new Response(INDEX, { headers: { "Content-Type": "application/json" } }); }
+    if (String(u) === "/create/tiles/classic/fixture.bmp") { reads++; return new Response("", { status: 404 }); }
+    return new Response("", { status: 404 });
+  };
+  const arts = await classicArts(fetch);
+  assert.ok(await classicSheetIn(SHEET, arts), "refused rather than passed, so a sheet can't slip by");
+  assert.equal(reads, 2, "the index, then the sheet that couldn't be read");
+
+  const posts = [];
+  const up = async (url, init = {}) => {
+    const u = String(url);
+    if (u === "/create/tiles/classic/index.json") return new Response(INDEX, { headers: { "Content-Type": "application/json" } });
+    if (u === "/create/tiles/classic/fixture.bmp") return new Response("", { status: 404 });
+    if (u.startsWith("/api/me/uploads?kind=")) { posts.push(1); return new Response(JSON.stringify({}), { status: 201, headers: { "Content-Type": "application/json" } }); }
+    return new Response("", { status: 404 });
+  };
+  const r = await upload(up, "file", SHEET);
+  assert.equal(r.error.code, "classic_tiles");
+  assert.deepEqual(posts, [], "the site was not asked");
 });
 
 /* ------------------------------------------------------- My Armory's file upload */

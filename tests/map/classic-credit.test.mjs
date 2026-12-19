@@ -13,6 +13,8 @@ import { LvlFile } from "../../static/map/tiles.js";
 import { Dlg } from "../../static/map/dialogs.js";
 import { CLASSIC, POLICY, readIndex, shortCredit } from "../../static/tiles/classic.js";
 import { classicSheetOf, sha256Hex } from "../../static/map/tilesets.js";
+import { saveMap, libraryWords } from "../../static/map/library.js";
+import { CLASSIC_UPLOAD_WORDS } from "../../static/uploads.js";
 import * as C from "../../tools/classic_tilesets.mjs";
 import { writeFixture } from "../tiles/classic-fixture.mjs";
 
@@ -153,6 +155,23 @@ test("a map opened while an older one's sheet is still being known is not overwr
   assert.equal(ed.$("tilesetpick").value, "classic", "the newer map shows its own choice, not the older map's sheet");
   assert.match(ed.$("msg").textContent, /^Opened new\.lvl: 20 tiles\./);
   assert.deepEqual(asked, [], "neither opening asks anything");
+});
+
+test("a map carrying a Classic community sheet can't be kept in Your maps", async () => {
+  const kept = [];
+  const client = {
+    uploadFile: async (kind, bytes, opts) => { kept.push([kind, opts.name]); return { ok: true, data: { id: "n1" } }; },
+    remove: async () => ({ ok: true }),
+  };
+  const res = await saveMap(client, mapOn(SHEET), "walls", "Nova", "", site().fetch);
+  assert.equal(res.ok, false);
+  assert.equal(res.r.error.code, "classic_tiles");
+  assert.equal(libraryWords(res.r), CLASSIC_UPLOAD_WORDS, "the refusal is said in the same words an upload uses");
+  assert.deepEqual(kept, [], "the Armory was not asked");
+
+  const own = await saveMap(client, mapOn(FOUNDRY_BMP), "foundry", "Nova", "", site().fetch);
+  assert.equal(own.ok, true, "a map of the site's own tiles is kept as before");
+  assert.deepEqual(kept, [["map", "foundry"]]);
 });
 
 test("a Classic community sheet is known by its recorded hash, then by its picture", async () => {
