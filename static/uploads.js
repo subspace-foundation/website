@@ -4,13 +4,26 @@
    from a host apart from the site's own.
 
    Only the owner of an arena on a linked zone may upload. The Owned arenas tab (zone-owner.js)
-   and the map editor's Put on use this module; nothing else calls these endpoints. */
+   and the map editor's Put on use this module; nothing else calls these endpoints.
+
+   A file or pack that carries a sheet of the Classic community tilesets is refused (website#263):
+   the site's upload endpoints take the bytes alone, with no field to record the sheet's hash with
+   them (R7), so the classic sheets stay download only. A map is sent as it is: the map editor
+   publishes it with the sheet's credit said. My Armory's file upload asks the same of the files
+   it keeps (armory-files.js), which is what the Foundry shares. */
+
+import { classicSheetOf, sha256Hex, tilesetBmp } from "./map/tilesets.js";
+import { loadCollection } from "./tiles/classic.js";
+import { readZip } from "./create/unzip.js";
 
 /** The site's largest upload of each kind, in bytes (site-service uploads.rs). The zone's own
     limits may be smaller; both are checked before anything is sent. */
 export const SITE_MAX = Object.freeze({ map: 2 * 1024 * 1024, file: 5 * 1024 * 1024, pack: 5 * 1024 * 1024 });
 
 const KINDS = new Set(["map", "file", "pack"]);
+
+/** What an upload refused for carrying a Classic community sheet says, in one sentence. */
+export const CLASSIC_UPLOAD_WORDS = "A Classic community tileset's rights are unverified, so the site keeps the classic sheets for download only and can't host a file that carries one.";
 
 /** A failed call, shaped as account.js's api() shapes one. */
 const failed = (status, data) => {
@@ -37,15 +50,62 @@ async function send(fetchImpl, path, init) {
   return res.ok ? { ok: true, status: res.status, data, error: null } : failed(res.status, data);
 }
 
+/** The build's Classic community sheets, fetched once for each `fetchImpl`: every sheet's own
+    bytes and their SHA-256, as { "classic:<id>": { bmp, sha256 } }, the shape classicSheetOf reads.
+    {} when the build has none or they can't be read: the check never holds up an upload. */
+export function classicArts(fetchImpl) {
+  let p = artsOf.get(fetchImpl);
+  if (!p) {
+    p = (async () => {
+      const { sheets } = await loadCollection(fetchImpl);
+      const arts = {};
+      for (const s of sheets) {
+        try {
+          const r = await fetchImpl(s.bmp);
+          if (!r.ok) continue;
+          const bmp = new Uint8Array(await r.arrayBuffer());
+          arts[`classic:${s.id}`] = { bmp, sha256: await sha256Hex(bmp) };
+        } catch { /* left out */ }
+      }
+      return arts;
+    })().catch(() => ({}));
+    artsOf.set(fetchImpl, p);
+  }
+  return p;
+}
+const artsOf = new WeakMap();
+
+/**
+ * The `classic:<id>` sheet an uploaded file carries (website#263), or null: the file is the sheet's
+ * own art (a tileset, or a map's own tileset, known by its hash then its picture), or holds the
+ * sheet's own art among a zip's files (a pack or a level file). `arts` is what classicArts fetched.
+ */
+export async function classicSheetIn(bytes, arts) {
+  const held = await classicSheetOf(arts, tilesetBmp(bytes));
+  if (held) return held;
+  const zip = await readZip(bytes);
+  if (!zip.ok) return null; // not a zip this reader takes: the zone checks the file itself
+  for (const f of zip.files) {
+    const inZip = await classicSheetOf(arts, tilesetBmp(f.data));
+    if (inZip) return inZip;
+  }
+  return null;
+}
+
 /** Sends `bytes` (a Uint8Array or ArrayBuffer) as an upload of `kind`: the result's `data` is the
-    upload, `{name, kind, url, size, sha256, created_at, expires_at}`. */
+    upload, `{name, kind, url, size, sha256, created_at, expires_at}`. A file or pack carrying a
+    Classic community sheet is refused in the browser first (website#263). */
 export function upload(fetchImpl, kind, bytes) {
   if (!KINDS.has(kind)) throw new Error(`not an upload kind: ${kind}`);
-  return send(fetchImpl, `/api/me/uploads?kind=${kind}`, {
+  const go = () => send(fetchImpl, `/api/me/uploads?kind=${kind}`, {
     method: "POST",
     headers: { "Content-Type": "application/octet-stream" },
     body: bytes,
   });
+  if (kind === "map") return go(); // published to an arena with the sheet's credit said
+  return classicArts(fetchImpl)
+    .then((arts) => classicSheetIn(bytes, arts))
+    .then((held) => (held ? { ok: false, status: 0, data: null, error: { code: "classic_tiles", message: "" } } : go()));
 }
 
 /** The account's uploads, newest first, and the site's limits: `data` is `{uploads, limits}`. */
@@ -75,6 +135,7 @@ export function uploadWords(r) {
       if (limit === "site") return "The site's storage is full just now. Try again later.";
       return "The site is not taking that upload now.";
     case "not_found": return "This site does not take uploads.";
+    case "classic_tiles": return CLASSIC_UPLOAD_WORDS;
     default:
       return r && r.status >= 500 ? "The site could not keep the file. Try again in a moment." : "The site did not take the file.";
   }

@@ -231,7 +231,12 @@ async function replaceMap(next, nextPrefix, nextTileset, note, madeLabels, { onl
     prefix = nextPrefix; mapTileset = nextTileset; ownSets = null; tileUndo = null; $("tileundo").disabled = true;
     // a map that carries a Classic community sheet is known by its bytes, then its picture (website#263)
     const own = mapTileset && tilesetBmp(prefix);
-    choice = !newMap && !mapTileset && defaultTileset ? "classic" : (await classicSheetOf(arts, own)) || choiceFor(own, arts);
+    const gen = mapGen;
+    const known = !newMap && !mapTileset && defaultTileset ? "classic" : await classicSheetOf(arts, own);
+    // another map was opened (or made, or generated) while this one's sheet was being known: that
+    // one stands, and this opening leaves its state and its words alone
+    if (mapGen !== gen) return false;
+    choice = known || choiceFor(own, arts);
     applyChoice();
   }
   panel.render();

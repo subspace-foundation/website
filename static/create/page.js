@@ -142,10 +142,13 @@ async function heldSheets() {
       if (sha256) arts.push({ ...s, sha256, size: bmp.length });
     }
     if (!arts.length) return [];
-    // only a file that could be a sheet's art is hashed, so a big pack isn't hashed twice
+    // only a file that could be a sheet's art is hashed, so a big pack isn't hashed twice — and a
+    // [[ship_sheet]]'s asset is hashed whatever its size, for it can hold classic art (the sheet's
+    // own bytes as a picture file)
     const sizes = new Set(arts.map((a) => a.size));
+    const sheetAssets = new Set(state.sheets.map((s) => s && s.asset).filter(Boolean));
     const files = [];
-    for (const f of state.files) if (sizes.has(f.data.length)) files.push({ path: f.path, sha256: await sha256Hex(f.data) });
+    for (const f of state.files) if (sizes.has(f.data.length) || sheetAssets.has(f.path)) files.push({ path: f.path, sha256: await sha256Hex(f.data) });
     return classicHeld(arts, files);
   } catch { return []; }
 }

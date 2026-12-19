@@ -137,6 +137,24 @@ test("a map with the Foundry's tiles says nothing of the classic credit on Downl
   assert.deepEqual(asked, []);
 });
 
+test("a map opened while an older one's sheet is still being known is not overwritten", async () => {
+  const asked = confirms();
+  const ed = await openEditor(site().fetch, "", { classic: true });
+  await ed.settle();
+  // the first map carries the fixture sheet, so its tileset is known by a hash of its bytes, which
+  // is still being worked out when the second map, with no tileset of its own, opens and finishes
+  const grid = new Uint8Array(Lvl.N * Lvl.N);
+  for (let x = 500; x < 520; x++) grid[500 * Lvl.N + x] = 1;
+  ed.$("openfile").files = [new File([mapOn(SHEET)], "old.lvl")];
+  const opening = ed.$("openfile").fire("change");
+  ed.$("openfile").files = [new File([Lvl.serialize(grid, null)], "new.lvl")];
+  await Promise.all([opening, ed.$("openfile").fire("change")]);
+  await ed.settle();
+  assert.equal(ed.$("tilesetpick").value, "classic", "the newer map shows its own choice, not the older map's sheet");
+  assert.match(ed.$("msg").textContent, /^Opened new\.lvl: 20 tiles\./);
+  assert.deepEqual(asked, [], "neither opening asks anything");
+});
+
 test("a Classic community sheet is known by its recorded hash, then by its picture", async () => {
   const hash = await sha256Hex(SHEET);
   assert.equal(hash.length, 64);

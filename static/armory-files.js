@@ -4,7 +4,10 @@
    `fileWords` and the previews for its shared files.
 
    Upload says what a file is in the browser (sheet-preview.js, the service's own rules) before it
-   is sent, and sends a picture to the Armory's own sections above.
+   is sent, and sends a picture to the Armory's own sections above. A file that carries a sheet of
+   the Classic community tilesets is refused (website#263, uploads.js): the Foundry shares these
+   files, and the site can't record the sheet's hash with them, so the classic sheets stay
+   download only.
    Each card shows a preview drawn from the file's bytes, read on the site's own origin
    (/api/me/armory/{id}/file). A map can go to an arena you own (the zone's set_arena_map, given
    the file's /a/ address, hash and size) or open in the map editor. Text from the service is only
@@ -14,6 +17,7 @@ import { api, messageFor, dateWords } from "./account.js";
 import { armoryMessage } from "./armory-api.js";
 import { FILE_KINDS, kindOf, detect, sizeProblem, bytesWords, preview, readBmpRgba } from "./sheet-preview.js";
 import { myArenas } from "./map/arena-send.js";
+import { classicArts, classicSheetIn, CLASSIC_UPLOAD_WORDS } from "./uploads.js";
 /** This site's own Armory sections (the rest are the ported Dare page's): `kind` is what each lists. */
 export const SECTIONS = Object.freeze([
   { id: "tilesets", label: "Tilesets", kind: "tileset" },
@@ -352,6 +356,10 @@ export function mountFiles(ctx) {
     if (!FILE_SECTIONS.some((s) => s.kind === got.kind)) { say(upMsg, `${f.name}: ${PICTURE_ELSEWHERE}`); return; }
     const big = sizeProblem(got, bytes.length);
     if (big) { say(upMsg, `${f.name}: ${big}`); return; }
+    // a file that carries a Classic community sheet can't be kept (website#263): the site takes the
+    // bytes alone, with no field to record the sheet's hash with them, so the tiles stay download only
+    const classic = await classicSheetIn(bytes, await classicArts(fetchImpl)).catch(() => null);
+    if (classic) { say(upMsg, `${f.name}: ${CLASSIC_UPLOAD_WORDS}`); return; }
     const lim = ctx.limits();
     if (files.length >= lim.files) { say(upMsg, armoryMessage({ error: { code: "armory_full" }, file: true })); return; }
     uploadForm(f, bytes, got);
