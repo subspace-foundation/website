@@ -128,7 +128,7 @@ function labelledMap() {
 const entry = (f, settings = {}, state = "running") => ({ id: f.id, version: f.version, sha256: "a".repeat(64), name: f.name, module: "m", pack: null, settings, state, error: null });
 
 /** The site and a zone where Nova owns duel-pit (Round mode installed) and helps with race. */
-function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap() } = {}) {
+function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap(), zoneFeats = [] } = {}) {
   const calls = [];
   let features = structuredClone(installed);
   const zoneError = (zone_code, detail = {}) => [409, { error: { code: "zone_error", message: "The zone said no.", zone_code, detail } }];
@@ -156,6 +156,8 @@ function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND,
       }
       case "get_map":
         return map ? [200, { ok: { map: { name: "duel-pit.lvl", size: 1, sha256: "ab", data: map } } }] : zoneError("not_found");
+      case "list_features":
+        return [200, { ok: { features: zoneFeats, blocked: false } }];
       case "remove_arena_feature":
         features = features.filter((x) => x.id !== a.id);
         return [200, { ok: { arena: a.name, removed: a.id } }];
@@ -198,7 +200,10 @@ async function fullForm(part) {
 }
 async function openFeatures(fetch, button = "Edit duel-pit") {
   const body = await openTab(fetch, button.replace(/^Edit /, ""));
-  return { body, part: group(body, "Bundles") };
+  return {
+    body, part: group(body, "Bundles"),
+    modes: group(body, "Game modes"), here: group(body, "Bundles running here"),
+  };
 }
 
 /* ------------------------------------------------------------ pure parts */
@@ -879,6 +884,63 @@ test("a co-moderator gets no Add list; a zone listing none still points to Bundl
   assert.equal(part.all().find((e) => e.getAttribute("aria-label") === "Bundles you can add to race"), undefined);
   const { part: none } = await openFeatures(fakeSite({ more: { owner_may: "none", owner_list: [] } }));
   assert.match(words(none), /lists no bundles for owners, so none can be added from here\.Find more on Bundles\./);
+});
+
+/* --------------------------------- two parts: Game modes, and Bundles running here (website#475) */
+
+test("the game modes draw in Game modes with the Add box; the other bundles draw in Bundles running here", async () => {
+  const fetch = labelledSite([entry(DUEL, {}), entry(FLAG, { Captures: "5" })]);
+  const { body, modes, here } = await openFeatures(fetch);
+  assert.ok(modes && here, "two parts inside the Bundles part");
+  assert.match(words(modes), /Duel 0\.1\.0/, "the mode's own line is under Game modes");
+  assert.doesNotMatch(words(modes), /Flag run/);
+  assert.match(words(here), /Flag run 1\.0\.0/, "the other bundle's line is under Bundles running here");
+  assert.doesNotMatch(words(here), /Duel 0\.1\.0/);
+  assert.match(words(here), /2 of the 8 bundles the zone allows in one arena\./);
+  assert.ok(modes.all().find((e) => e.className === "of-add"), "the Add box is with the game modes");
+  assert.equal(here.all().find((e) => e.className === "of-add"), undefined);
+  // A bundle that is no game mode draws under Bundles running here, whatever its settings.
+  const plain = await openFeatures(fakeSite());
+  assert.match(words(plain.modes), /No game modes in your arena yet\./);
+  assert.match(words(plain.here), /Round mode 0\.2\.0/);
+  assert.ok(plain.modes.all().find((e) => e.className === "of-add"));
+  // A co-moderator adds nothing, so no Add box with the modes.
+  const race = await openFeatures(fakeSite(), "Edit race");
+  assert.equal(race.modes.all().find((e) => e.className === "of-add"), undefined);
+  assert.match(words(race.modes), /The game modes the arena's owner added/);
+  assert.match(words(race.here), /The other bundles the arena's owner added/);
+});
+
+test("the zone's own bundles draw under Bundles running here, read-only, with the zone said", async () => {
+  const zoneFeats = [
+    { id: "example.zone-hud", version: "1.0.0", name: "Zone HUD", scope: "zone", state: "running", error: null },
+    { id: "example.zone-pause", version: "0.1.0", name: "Zone pause", scope: "zone", state: "stopped", error: null },
+    { id: "example.arena-only", version: "1.0.0", name: "Arena only", scope: "arena", state: "running", error: null },
+  ];
+  const { body, here } = await openFeatures(fakeSite({ zoneFeats }));
+  const zoneBox = here.all().find((e) => e.className === "of-zone");
+  assert.ok(zoneBox && zoneBox.hidden === false);
+  assert.match(words(zoneBox), /The zone runs these across the whole zone, in every arena:/);
+  assert.match(words(zoneBox), /Zone HUD 1\.0\.0/);
+  assert.match(words(zoneBox), /Zone pause 0\.1\.0/);
+  assert.match(words(zoneBox), /The whole zone: only the zone's operator changes it, not here\./);
+  assert.equal(zoneBox.all().filter((e) => e.tagName === "BUTTON").length, 0, "read-only: no button in the zone's rows");
+  assert.doesNotMatch(words(body), /Arena only/, "an entry of another scope is not the zone's");
+  assert.match(words(here), /Round mode 0\.2\.0/, "the arena's own bundles are still listed");
+});
+
+test("a zone that does not answer list_features shows only the arena's bundles, and is told nothing of the asking", async () => {
+  const fetch = fakeSite({
+    installed: [entry(DUEL, {})], catalogue: [...MODES], more: MODE_LIST,
+    refuse: { list_features: ["forbidden"] },
+    zoneFeats: [{ id: "example.zone-hud", version: "1.0.0", name: "Zone HUD", scope: "zone", state: "running" }],
+  });
+  const { body, here } = await openFeatures(fetch);
+  assert.match(words(body), /Duel 0\.1\.0/, "the arena's own bundles still draw");
+  assert.doesNotMatch(words(body), /Zone HUD/);
+  assert.doesNotMatch(words(body), /said no/);
+  assert.equal(here.all().find((e) => e.className === "of-zone").hidden, true);
+  assert.equal(sent(fetch, "get_map").length, 1, "the map is read once, for the checklist and the Add list");
 });
 
 /* ------------------------------------------------------------ the Look editor (website#208) */
