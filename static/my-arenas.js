@@ -199,7 +199,7 @@ export function roleNote(role, tab) {
   if (role === "read") return "You may look at this arena but not change it.";
   if (role !== "comod") return "";
   switch (tab) {
-    case "map": return "Only the arena's owner can change its map or add and remove game modes and bundles. Team spawns are settings, so you can move them under All settings.";
+    case "map": return "Only the arena's owner can change its map or add and remove game modes and bundles. Team spawns are settings, so you can move them under Settings.";
     case "look": return "Only the arena's owner can upload its level files and its pack. You can pick a game mode's HUD layout on the Map and modes part.";
     default: return "";
   }
@@ -722,7 +722,7 @@ export function mount(doc = document, env = {}) {
       else if (!comod) off("This zone's operator has not turned on map changes from the site.");
       if (left()) return;
       const sp = el("p", "hint ma-spawns");
-      sp.append("Team spawns are settings: place them on the map under ", link("All settings", MY_ARENAS_PATH + arenaHash({ zone, arena, tab: "settings" }), "link"), " (Spawns).");
+      sp.append("Team spawns are settings: place them on the map under ", link("Settings", MY_ARENAS_PATH + arenaHash({ zone, arena, tab: "settings" }), "link"), " (Spawns).");
       part.append(sp);
     } else if (tab === "bots") {
       if (!zoneHasBots(i)) { off("This zone does not manage bots through the site."); return; }

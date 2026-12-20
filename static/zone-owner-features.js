@@ -25,11 +25,13 @@ import {
   mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, pathWords, parseRect, rectWords,
   parseStaged, stagedWords, stagedAddRect, stagedNextStage, stagedNames, stagedAt, stageWhen, stageOpensAt, stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
 } from "./map-place.js";
+import { fromRegions } from "./map/labels.js";
 import { showModeWizard } from "./mode-wizard.js";
 import { editorHref } from "./map/library.js";
 import { armory, foundry } from "./armory-api.js";
 import { isLayoutField, layoutOptions, showLayoutPicker } from "./layout-picker.js";
 import { lookOf, lookRows, showLookEditor } from "./look-editor.js";
+import { modeChecklist, modesTheMapFits, showChecklist } from "./arena-builder/modes.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -441,7 +443,32 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     });
   }
 
+  /** Bumped on each redraw of the list and of the Add box, so a checklist or an ordering read from
+      the map is drawn into the part that is on the page when it arrives (website#475). */
+  let listGen = 0, addGen = 0;
+
+  /** A bundle's checklist under its line: the map-bound spots its mode needs, read from the map's
+      labels. Place it opens the bundle's settings, whose map form places the spot; website#476
+      places it on the map in place. */
+  function drawChecklist(li, f, fields, gen) {
+    const box = el("div", "of-need");
+    li.append(box);
+    void mapLabels().then((labels) => {
+      if (left() || gen !== listGen) return;
+      const rows = modeChecklist(fields, labels, f.id);
+      showChecklist(box, rows, { el, button, place: listed.has(f.id) ? (row) => placeSpot(f, row) : null });
+    });
+  }
+
+  /** Place it, until website#476 places the spot on the map in place: the bundle's settings, whose
+      map form places it and whose Save sends it. */
+  function placeSpot(f, row) {
+    openSettings(f);
+    say(msg, `Settings of ${f.name || f.id} is open: place ${row.label} on the map, then Save settings.`, "info");
+  }
+
   function showList() {
+    const gen = ++listGen;
     count.textContent = comod ? "" : `${features.length} of the ${max} bundles the zone allows in one arena.`;
     count.hidden = comod;
     ul.replaceChildren();
@@ -473,6 +500,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       }
       if (!comod) acts.append(removeButton(f));
       li.append(acts);
+      if (fields && fields.fields.some((x) => x && x.map)) drawChecklist(li, f, fields.fields, gen);
       if (layouts) {
         showLayoutPicker(li, f, {
           el, button, say, opts: layouts, label: f.name || f.id,
@@ -555,6 +583,13 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     if (again) { const read = mapRead; read.then((m) => { if (read === mapRead) for (const w of mapWatchers) w(m); }); }
     return mapRead;
   };
+
+  /** The map's labels (labels.js fromRegions), which a mode's spots are read from (website#475).
+      [] while the map can't be read: a checklist then says nothing, rather than that every spot the
+      mode needs is missing. */
+  const mapLabels = () => arenaMap().then(({ map }) => {
+    try { return fromRegions((map && map.regions) || []); } catch { return []; }
+  });
 
   /** The account's Armory, for the wizard: read a saved mode, save one, and the pilot names a mode
       may be credited to (null without an account session: then the wizard offers no Save). */
@@ -875,6 +910,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   }
 
   function showAdd() {
+    const gen = ++addGen;
     addBox.replaceChildren();
     addBox.wizard = null;
     if (comod || !listed.size) {
@@ -894,8 +930,10 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     // What the zone lets owners add, each with its own Add, which starts the wizard on it (website#328).
     const offer = el("ul", "of-offer");
     offer.setAttribute("aria-label", `Bundles you can add to ${name}`);
+    const rows = new Map();
     for (const e of can) {
       const li = el("li", "of-offer-row");
+      rows.set(e.id, li);
       const main = el("div", "of-offer-main");
       main.append(el("span", "of-offer-name", e.name || e.id));
       if (e.summary) main.append(el("span", "hint", e.summary));
@@ -909,7 +947,22 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       li.append(main, go);
       offer.append(li);
     }
-    addBox.append(el("p", "hint of-offer-head", "This zone lets you add:"), offer);
+    const note = el("p", "hint of-offer-note", "Modes the map already fits come first, and each says what the map still needs. Adding one asks only for what the map lacks, then its settings.");
+    note.hidden = true;
+    addBox.append(el("p", "hint of-offer-head", "This zone lets you add:"), offer, note);
+    // The order the map's labels suit: the modes it already fits first, then the fewest spots to
+    // place, each with what it still needs said beside it (website#475). The catalogue's own order
+    // stays when the map cannot be read or the list would lose a bundle.
+    void mapLabels().then((labels) => {
+      if (left() || gen !== addGen) return;
+      const fits = modesTheMapFits(can, labels);
+      const ordered = fits.map((x) => rows.get(x.entry.id)).filter(Boolean);
+      for (const fit of fits) {
+        const li = rows.get(fit.entry.id);
+        if (li && fit.needs) li.children[0].append(el("span", "hint of-offer-need", fit.needs));
+      }
+      if (ordered.length === offer.children.length) { offer.replaceChildren(...ordered); note.hidden = false; }
+    });
     // openOwnerPart (zone-owner.js) finds the wizard here, for an Armory link's saved mode.
     addBox.wizard = showModeWizard(addBox, {
       el, button, say, msg, arena: name, entries: can,

@@ -111,6 +111,20 @@ function arenaMap() {
   return Buffer.from(out).toString("base64");
 }
 
+/** The arena's map with the labels the map editor writes (website#472): a Red base and a Blue base,
+    and an Escort route of three points with a checkpoint on the second (labels.js fromRegions). */
+function labelledMap() {
+  const prefix = Elvl.withRegions(null, [
+    { name: "Red base", tiles: Elvl.rect(100, 100, 5, 5), meta: { v: 1, kind: "base", team: 0 } },
+    { name: "Blue base", tiles: Elvl.rect(100, 900, 5, 5), meta: { v: 1, kind: "base", team: 1 } },
+    {
+      name: "Route 1", tiles: new Set([500 * 1024 + 300, 505 * 1024 + 300, 510 * 1024 + 300]),
+      meta: { v: 1, kind: "route", points: [[300, 500], [300, 505], [300, 510]], stops: [1] },
+    },
+  ], { bmp: bmpStub() });
+  return Buffer.from(prefix).toString("base64");
+}
+
 const entry = (f, settings = {}, state = "running") => ({ id: f.id, version: f.version, sha256: "a".repeat(64), name: f.name, module: "m", pack: null, settings, state, error: null });
 
 /** The site and a zone where Nova owns duel-pit (Round mode installed) and helps with race. */
@@ -817,6 +831,47 @@ test("the Game mode tab says Find more on Bundles and lists what the zone lets o
   await settle();
   assert.match(words(part), /You picked Flag run\./, "Add starts the wizard on that bundle");
   assert.equal(sent(fetch, "install_arena_feature").length, 0, "nothing is installed until the wizard's own Add");
+});
+
+/* ------------------------------------------- the map's labels, read for each bundle (website#475) */
+
+/** The site with Hold the base and Duel installed on a map labelled with two bases and a route. */
+const labelledSite = (installed, more = {}) => fakeSite({
+  map: labelledMap(), catalogue: [CTF, DUEL, HOLD, FLAG], installed,
+  more: { owner_list: ["foundation.ctf", "foundation.duel", "foundation.hold-base", "example.flag-run"], features_max: 8, ...more },
+});
+const checklists = (part) => part.all().filter((e) => e.className === "ab-need");
+const lines = (ul) => ul.children.map((li) => li.all().find((e) => e.className === "grow")._text);
+
+test("a bundle's line lists the spots its mode needs from the map, ✓ for the ones it has and ● with Place it for the ones it lacks", async () => {
+  const fetch = labelledSite([entry(HOLD, {}), entry(DUEL, {})]);
+  const { body, part } = await openFeatures(fetch);
+  const lists = checklists(part);
+  assert.equal(lists.length, 2, "one checklist under each bundle whose mode the map's labels say something about");
+  assert.deepEqual(lines(lists[0]), ["Base: Red base, on the map"], "Hold the base's base is the map's first base");
+  assert.equal(lists[0].children[0].className, "ab-ok");
+  assert.deepEqual(lines(lists[1]), ["First spawn: not on the map", "Second spawn: not on the map"],
+    "Duel's two spawns are not on the map");
+  assert.equal(lists[1].children[0].className, "ab-miss");
+  const place = byLabel(part, "Place it: First spawn");
+  assert.ok(place, "a Place it button on each spot the map lacks and the mode needs");
+  assert.equal(byLabel(part, "Place it: Base"), undefined, "none for a spot the map already has");
+  await place.click();
+  await settle();
+  assert.ok(body.all().find((e) => e._text === "Settings of Duel"), "Place it opens the bundle's settings, whose map form places it");
+  assert.equal(sent(fetch, "get_map").length, 1, "the map is read once for every checklist and the Add list");
+});
+
+test("the Add list puts the modes the map already fits first, and says what each still needs", async () => {
+  const { part } = await openFeatures(labelledSite([entry(HOLD, {})]));
+  const offer = part.all().find((e) => e.getAttribute("aria-label") === "Bundles you can add to duel-pit");
+  assert.deepEqual(offer.children.map((li) => li.children[0].children[0]._text), ["Capture the flag", "Flag run", "Duel"],
+    "the two the map fits come first, in the catalogue's order; Duel's spawns are still to place");
+  const has = (e, c) => String((e && e.className) || "").split(" ").includes(c);
+  const need = offer.children[2].all().find((e) => has(e, "of-offer-need"));
+  assert.ok(need && need._text === "needs First spawn, Second spawn", "what the map still needs, said beside the bundle");
+  const note = part.all().find((e) => has(e, "of-offer-note"));
+  assert.ok(note && note.hidden === false, "and the list says how it is ordered");
 });
 
 test("a co-moderator gets no Add list; a zone listing none still points to Bundles", async () => {
