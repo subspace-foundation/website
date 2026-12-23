@@ -17,7 +17,10 @@
    get_map sent). Each is loaded, with its stylesheet, only when opened.
    The Scripts tab (script-editor.js, zone-link 0.27.0) holds the arena's own Lua scripts: its owner
    and staff change them while the zone's operator has owner scripts on, a co-mod only reads them.
-   Leaving with an unsaved script asks first, as a studio does. */
+   Leaving with an unsaved script asks first, as a studio does.
+   The Timers tab (arena-timers.js, zone-link 0.32.0) holds the arena's countdowns: whoever may change
+   its settings changes them while the zone's operator has `timers` among the owner writes; else
+   they are only read. Leaving with unsaved timers asks first too. */
 
 import { api, forgetPilot, PATHS } from "./account.js";
 import { zoneMessage, fromBase64, groupSettings, ZONES_PATH } from "./zones.js";
@@ -27,6 +30,7 @@ import { controlKinds, controlRefusal } from "./arena-controls.js";
 import { showBots, zoneHasBots, ownersMayBots } from "./zone-bots.js";
 import { showScripts } from "./script-editor.js";
 import { zoneHasScripts, NO_SCRIPT_OPS_NOTE } from "./script.js";
+import { showTimers, zoneHasTimers, ownerTimers, NO_TIMER_OPS_NOTE } from "./arena-timers.js";
 import { myRights, arenaRights, botsZoneWide, decidesArenas, rightKinds, rightControls, groupWords, notYoursWords } from "./zone-rights.js";
 import { decodeLvl, drawLvl } from "./lvl-view.js";
 import { builderMap, spawnChanges, spawnName } from "./arena-builder/place.js";
@@ -84,6 +88,7 @@ export const TABS = Object.freeze([
   ["map", "Map and modes"],
   ["look", "Look"],
   ["settings", "Settings"],
+  ["timers", "Timers"],
   ["scripts", "Scripts"],
   ["bots", "Bots"],
   ["crew", "Crew"],
@@ -886,6 +891,22 @@ export function mount(doc = document, env = {}) {
         refused: (x) => ownerRefusal(x, zoneMessage),
         ask: async (op, args) => { const r = await ask(zone, op, args); return left() || !r ? null : r; },
         register: (h) => { if (!left()) studios.push(h); }, // leaving with an unsaved script asks first
+      });
+    } else if (tab === "timers") {
+      if (role === "read") return;
+      if (!zoneHasTimers(i)) { off(NO_TIMER_OPS_NOTE); return; }
+      // both timer ops take arena_settings here (or zonelink_arenas zone-wide, which gives it)
+      if (ar && !ar.caps.has("arena_settings")) { off(notYours("its timers")); return; }
+      const box = el("div", "ma-part ma-timers ac-part");
+      part.append(box);
+      let uid = 0;
+      const button = (words, cls = "btn btn-secondary btn-sm") => { const b = el("button", cls, words); b.type = "button"; return b; };
+      const status = () => { const m = el("p", "formmsg"); m.setAttribute("role", "status"); m.setAttribute("tabindex", "-1"); return m; };
+      await showTimers(box, arena, {
+        el, say, button, status, id: (p) => `${p}-${++uid}`, policy, write: ownerTimers(policy),
+        refused: (x) => ownerRefusal(x, zoneMessage),
+        ask: async (op, args) => { const r = await ask(zone, op, args); return left() || !r ? null : r; },
+        register: (h) => { if (!left()) studios.push(h); }, // leaving with unsaved timers asks first
       });
     } else if (tab === "crew") {
       if (comodsOk && zoneHasComods(i)) {
