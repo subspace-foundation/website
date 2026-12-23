@@ -5,7 +5,8 @@
   <p class="crumbs"><a class="link" href="/create/">Create</a> <span aria-hidden="true">/</span> Ship Lab</p>
   <h1 class="h1">Ship Lab</h1>
   <p class="lede">Make a ship, a whole ship set or any of the game's other graphics. Watch them turn, roll and fly,
-  then download a ship pack for your zone. It all happens in your browser: nothing is uploaded, and you need no account.</p>
+  then download a ship pack for your zone. It all happens in your browser: nothing is uploaded, and you need no account.
+  Only From a 3D model leaves the browser: the Ship Lab's service renders your model, and that needs an account.</p>
 </section>
 
 <div class="lab" id="lab">
@@ -69,6 +70,33 @@
         <h2 class="kicker">Watch it fly</h2>
         <div class="row" id="gfx-shots"></div>
         <canvas id="gfx-fly" class="pixel lab-fly" aria-label="The graphic flying at the game's size and speed"></canvas>
+      </div>
+    </div>
+
+    <div id="model-tools" hidden>
+      <div class="row">
+        <label for="model-file">Your model</label>
+        <input id="model-file" type="file" accept=".glb,.gltf,.obj">
+      </div>
+      <p class="hint">A .glb, .gltf or .obj of at most 20 MB. The Ship Lab's service renders it into the
+      game's ship sheet and a real roll sheet; the render is free, and the tweaks below cost nothing to try again.</p>
+      <div class="row" id="model-tweaks" hidden>
+        <label for="model-front">Front frame</label><input id="model-front" class="narrow" type="number" min="0" max="39" value="0">
+        <label for="model-tilt">Tilt</label><input id="model-tilt" class="narrow" type="number" min="-90" max="90" value="0">
+        <label for="model-palette">Palette</label><select id="model-palette"></select>
+        <label for="model-outline">Outline</label><input id="model-outline" type="checkbox">
+        <button type="button" class="button" id="model-render">Render it</button>
+      </div>
+      <ol class="lab-steps" id="model-steps" hidden aria-label="The render's progress"></ol>
+      <div class="field" id="model-ship-field">
+        <label for="model-ship">For the</label><select id="model-ship"></select>
+      </div>
+      <h2 class="kicker">Sheet <span class="muted" id="model-for"></span></h2>
+      <canvas id="model-sheet" class="pixel lab-gfx" width="360" height="144"></canvas>
+      <p class="hint">The service's own sheet, at the game's size. Black is see-through in the game.</p>
+      <div id="model-roll-box" hidden>
+        <h2 class="kicker">Roll <span class="muted">· the service's own, not squeezed</span></h2>
+        <canvas id="model-roll" class="pixel lab-gfx" width="360" height="144"></canvas>
       </div>
     </div>
 

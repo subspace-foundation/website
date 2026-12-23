@@ -3,7 +3,9 @@
 // creator's own buildPack) or the sheet kept in the account's Armory. Its Graphics mode makes any of
 // the game's other sheets at its stock size (modes.js: drawn new, recoloured, made from a picture,
 // turned and kept to a palette), shows every type and plays it, for a PNG download or the Armory.
-// The modes down the side are modes.js's MODES.
+// Its From a 3D model mode uploads a .glb, .gltf or .obj for the Ship Lab service to render (a
+// mode-model.js job the page polls), with free front, tilt, palette and outline tweaks. The modes
+// down the side are modes.js's MODES.
 //
 // The functions down to the DOM section are pure, for node tests; the page starts only in a browser.
 
@@ -16,6 +18,7 @@ import { rebasedFrom } from "../ships.js";
 import { buildPack } from "../core.js";
 import { armory, armoryMessage } from "../../armory-api.js";
 import { api } from "../../account.js";
+import { shiplab, modelProblem, progress, failedWords, startWords, renderOn, renderPicture, modelCredit, modelFile, keepRender } from "./mode-model.js";
 
 /** A pack id from the pack's name: ships.<words>, as the pack format allows (at most 64). */
 export function packIdFor(name) {
@@ -500,18 +503,25 @@ function start() {
     state.mode = mode;
     for (const b of document.querySelectorAll(".lab-mode[data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
     const gfx = mode === "graphics";
+    const mdl = mode === "model";
     $("ship-tools").hidden = mode !== "ship";
     $("set-tools").hidden = mode !== "set";
     $("gfx-tools").hidden = !gfx;
-    $("ship-view").hidden = $("pack-fields").hidden = $("ship-visual-box").hidden = gfx;
+    $("model-tools").hidden = !mdl;
+    $("ship-view").hidden = $("pack-fields").hidden = $("ship-visual-box").hidden = gfx || mdl;
     $("gfx-where-box").hidden = !gfx;
     $("for-ship-field").hidden = $("sheet-id-field").hidden = mode !== "ship";
     $("keep").textContent = addLabel(mode);
-    $("download-png").textContent = gfx ? "Download PNG" : "Sheet PNG";
-    $("download-png").className = gfx ? "button" : "";
-    $("credit-head").textContent = gfx ? "Credit" : "In the pack's description";
+    $("download-png").textContent = gfx || mdl ? "Download PNG" : "Sheet PNG";
+    $("download-png").className = gfx || mdl ? "button" : "";
+    $("credit-head").textContent = gfx || mdl ? "Credit" : "In the pack's description";
     say("");
     if (gfx) { flights.ship?.stop(); kinds(); drawGraphic(); }
+    else if (mdl) {
+      flights.ship?.stop(); flights.gfx?.stop(); $("gfx-fly-box").hidden = true;
+      modelShow();
+      if (model.job && model.job.state !== "done" && model.job.state !== "failed") modelPoll(model.job.id);
+    }
     else { flights.gfx?.stop(); $("gfx-fly-box").hidden = true; if (mode === "set") drawSet(); else drawShip(); }
   }
   for (const b of document.querySelectorAll(".lab-mode[data-mode]")) b.addEventListener("click", () => setMode(b.dataset.mode));
@@ -574,6 +584,95 @@ function start() {
     drawGraphic();
   });
 
+  // ---- From a 3D model: the service renders it (mode-model.js); the page polls the job.
+  const lab = shiplab();
+  const model = { file: "", bytes: null, picture: null, roll: null, used: null, job: null, poll: 0 };
+  let modelDraw = 0; // the latest render: an older poll that answers late is dropped
+  $("model-palette").replaceChildren(...SHEET_PALETTES.map((n) => el("option", { value: n, textContent: n === "none" ? "As made" : n === "default" ? "The game's" : n[0].toUpperCase() + n.slice(1) })));
+  $("model-ship").replaceChildren(...SHIP_NAMES.map((n, i) => el("option", { value: String(i), textContent: n })));
+
+  function modelSteps(job) {
+    const list = $("model-steps");
+    list.hidden = !job;
+    list.replaceChildren(...(job ? progress(job).map((s) => el("li", { className: s.state, textContent: s.label })) : []));
+  }
+
+  function modelShow() {
+    const m = model;
+    $("model-for").textContent = m.file ? `· ${m.file}` : "";
+    const c = $("model-sheet");
+    if (m.picture) paint(c, m.picture);
+    else { c.width = 360; c.height = 144; c.getContext("2d").clearRect(0, 0, c.width, c.height); }
+    $("model-roll-box").hidden = !m.roll;
+    if (m.roll) paint($("model-roll"), m.roll);
+    $("credit").textContent = m.picture ? modelCredit({ file: m.file, date: today(), ...m.used }) : "";
+  }
+
+  async function modelPoll(id) {
+    const mine = ++modelDraw;
+    clearTimeout(model.poll);
+    const step = async () => {
+      if (mine !== modelDraw) return;
+      const r = await lab.job(id);
+      if (mine !== modelDraw) return;
+      if (!r.ok) return say(r.error?.message || "The Ship Lab did not answer. Try again.", true);
+      model.job = r.data;
+      modelSteps(r.data);
+      if (r.data.state === "done") {
+        model.picture = renderPicture(r.data.sheet);
+        model.roll = renderPicture(r.data.roll);
+        modelShow();
+        say("Rendered from your model.");
+      } else if (r.data.state === "failed") {
+        say(failedWords(r.data), true);
+      } else {
+        model.poll = setTimeout(step, 1500);
+      }
+    };
+    await step();
+  }
+
+  $("model-render").addEventListener("click", async () => {
+    const m = model;
+    if (!m.bytes) return say("Load a .glb, .gltf or .obj first.", true);
+    const used = {
+      front: Math.max(0, Math.min(39, Number($("model-front").value) || 0)),
+      tilt: Number($("model-tilt").value) || 0,
+      palette: $("model-palette").value,
+      outline: $("model-outline").checked,
+    };
+    const r = await lab.start(m.bytes, { name: m.file, ...used });
+    if (!r.ok) return say(startWords(r), true);
+    Object.assign(m, { used, job: r.data });
+    modelSteps(r.data);
+    say("Queued: the Ship Lab's service is rendering it.");
+    await modelPoll(r.data.id);
+  });
+  $("model-file").addEventListener("change", async () => {
+    const file = $("model-file").files?.[0];
+    if (!file) return;
+    const problem = modelProblem({ name: file.name, size: file.size });
+    if (problem) { $("model-file").value = ""; return say(problem, true); }
+    let bytes;
+    try { bytes = new Uint8Array(await file.arrayBuffer()); }
+    catch { return say("That file couldn't be read. Try again.", true); }
+    modelDraw++;
+    clearTimeout(model.poll);
+    Object.assign(model, { file: file.name, bytes, picture: null, roll: null, used: null, job: null });
+    modelSteps(null);
+    $("model-roll-box").hidden = true;
+    $("model-tweaks").hidden = false;
+    say("");
+    modelShow();
+  });
+  // The mode hides when the status says the site doesn't render (mode-model.js renderOn).
+  lab.status().then((r) => {
+    const off = r.ok && !renderOn(r);
+    const b = document.querySelector('.lab-mode[data-mode="model"]');
+    if (b) b.hidden = off;
+    if (off && state.mode === "model") setMode("ship");
+  });
+
   $("sheet").addEventListener("click", (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     const n = Math.floor(((e.clientY - r.top) / r.height) * 4) * COLS + Math.floor(((e.clientX - r.left) / r.width) * COLS);
@@ -622,6 +721,12 @@ function start() {
       save(await pngBytes(g.picture), graphicFile(g.kind), "image/png");
       return say(`Downloaded ${graphicFile(g.kind)}. ${graphicWhere(g.kind).split("\n")[1]}`);
     }
+    if (state.mode === "model") {
+      const m = model;
+      if (!m.picture) return say("Render a sheet from your model first.", true);
+      save(await pngBytes(m.picture), modelFile(m.file), "image/png");
+      return say(`Downloaded ${modelFile(m.file)}.`);
+    }
     save(await pngBytes(shown.sheet), `${SHIP_NAMES[shown.slot].toLowerCase()}-${shown.seed}.png`, "image/png");
   });
 
@@ -640,6 +745,12 @@ function start() {
       const g = state.gfx;
       if (!g.picture) return say(`Make a ${lower(KINDS[g.kind].label)} sheet first.`, true);
       const r = await keepGraphic(client, { png: await pngBytes(g.picture), name: `Ship Lab ${KINDS[g.kind].label} ${g.seed}`.slice(0, 48), madeBy, kind: g.kind });
+      return r.ok ? say(addedWords(1)) : say(notAdded(r), true);
+    }
+    if (state.mode === "model") {
+      const m = model;
+      if (!m.picture) return say("Render a sheet from your model first.", true);
+      const r = await keepRender(client, { png: await pngBytes(m.picture), name: `Rendered from ${m.file}`.slice(0, 48), madeBy, slot: Number($("model-ship").value) });
       return r.ok ? say(addedWords(1)) : say(notAdded(r), true);
     }
     const todo = state.mode === "set" ? state.sheets : [shown];

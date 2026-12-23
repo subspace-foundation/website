@@ -235,7 +235,7 @@ export const MODES = [
   { id: "set", label: "Random ship set ×8", tag: "Free" },
   { id: "graphics", label: "Graphics", tag: "Free" },
   { id: "picture", label: "Ship from a picture", tag: "Free", href: "/create/#ships" },
-  { id: "model", label: "From a 3D model", tag: "Coming" },
+  { id: "model", label: "From a 3D model", tag: "Free" },
   { id: "prompt", label: "From a prompt", tag: "Coming" },
 ];
 

@@ -129,8 +129,8 @@ test("every element the page script looks up is in the page", () => {
   assert.match(html, /<div class="lab" id="lab">/, "page.js starts on #lab");
   // The modes come from modes.js: the page fills the list down the side.
   assert.match(html, /<nav class="lab-modes" id="lab-modes"/);
-  assert.deepEqual(MODES.filter((m) => m.tag === "Free" && !m.href).map((m) => m.id), ["ship", "set", "graphics"]);
-  for (const id of ["ship", "set", "graphics"]) assert.match(page, new RegExp(`mode === "${id}"|mode !== "${id}"`), `page.js handles the ${id} mode`);
+  assert.deepEqual(MODES.filter((m) => m.tag === "Free" && !m.href).map((m) => m.id), ["ship", "set", "graphics", "model"]);
+  for (const id of ["ship", "set", "graphics", "model"]) assert.match(page, new RegExp(`mode === "${id}"|mode !== "${id}"`), `page.js handles the ${id} mode`);
   assert.doesNotMatch(page, /fly\(craft|frameForHeading/, "Watch it fly replaced the old flight preview");
   assert.match(page, /startFly\(\$\("fly"\)/);
 });
@@ -257,6 +257,7 @@ test("the address opens the Lab on a mode, or on Graphics at one sheet; anything
   assert.deepEqual(fromAddress("mode=graphics&kind=icons"), { mode: "graphics", group: "HUD", kind: "icons" });
   assert.deepEqual(fromAddress("?mode=graphics"), { mode: "graphics" });
   assert.deepEqual(fromAddress("?mode=set"), { mode: "set" });
+  assert.deepEqual(fromAddress("?mode=model"), { mode: "model" });
   assert.equal(fromAddress(""), null);
   assert.equal(fromAddress("?mode=graphics&kind=trail"), null, "a sheet the Lab doesn't make");
   assert.equal(fromAddress("?mode=graphics&kind=toString"), null, "only the Lab's own kinds");
