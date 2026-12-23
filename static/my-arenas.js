@@ -695,9 +695,9 @@ export function mount(doc = document, env = {}) {
     const comod = role === "comod";
     const kinds = comod ? comodKinds(policy) : ownerKinds(policy);
     const featuresOn = zoneHasOwnerFeatures(i);
-    const editors = (parts, box = el("div", "ma-part"), again = false) => {
+    const editors = (parts, box = el("div", "ma-part"), again = false, more = {}) => {
       if (!again) part.append(box); // shown again in place
-      return showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, comod, features: featuresOn, parts, head: false });
+      return showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, comod, features: featuresOn, parts, head: false, ...more });
     };
     const off = (text) => part.append(el("p", "hint ow-off", text));
 
@@ -705,16 +705,18 @@ export function mount(doc = document, env = {}) {
       await overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join });
     } else if (tab === "map") {
       // Map and modes stacks today's Game mode body (the bundles' editor) and Map and spawns body.
+      // The map is asked for once: the bundles' checklists and the map drawn below share the answer.
+      const mapAnswer = ask(zone, "get_map", { arena });
       if (role !== "read") {
         if (!featuresOn) off("This zone doesn't let arena owners add game modes or bundles from the site.");
         else {
           const box = el("div", "ma-part");
-          await editors(["features"], box);
+          await editors(["features"], box, false, { mapAnswer });
           if (left()) return;
           if (want.add) say(vstate, openOwnerPart(box, { edit: "features", add: want.add, mode: want.mode }), "info");
         }
       }
-      const map = await drawMap(z, arena, part, left);
+      const map = await drawMap(z, arena, part, left, false, mapAnswer);
       if (left()) return;
       if (role === "read") return;
       if (map) tilesetStudio(part, arena, map);
@@ -1002,10 +1004,11 @@ export function mount(doc = document, env = {}) {
     }
   }
 
-  /** The arena's map, drawn from its tiles (get_map), with a Download. Answers { name, bytes } when the
+  /** The arena's map, drawn from its tiles (get_map, or `answer`, a get_map answer the page already
+      asked for), with a Download. Answers { name, bytes } when the
       map has a tileset of its own (for Tile Studio), else null. */
-  async function drawMap(z, arena, box, left, small = false) {
-    const map = await ask(z.zone_id, "get_map", { arena });
+  async function drawMap(z, arena, box, left, small = false, answer = null) {
+    const map = await (answer || ask(z.zone_id, "get_map", { arena }));
     if (left() || !map) return;
     if (!map.ok) { box.append(el("p", "hint", zoneMessage(map))); return; }
     const m = map.data.ok && map.data.ok.map;

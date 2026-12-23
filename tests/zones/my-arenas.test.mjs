@@ -29,14 +29,14 @@ function page() {
 }
 
 /** The site and a zone where Nova owns duel-pit, helps with race, and (as staff) may change pub. */
-function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, perDay = 5, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")], refuseLimits = "", map = null, directory = [
+function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, perDay = 5, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")], refuseLimits = "", map = null, catalogue = [], ownerList = [], directory = [
   { arena: "duel-pit", zone: { id: ZID, name: "Test Zone" }, join: "https://play.example/duel-pit" },
   { arena: "race", zone: { id: ZID, name: "Test Zone" }, join: "javascript:alert(1)" },
 ] } = {}) {
   const answer = (b) => {
     const a = b.args || {};
     switch (b.op) {
-      case "zone_info": return { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: { mode: "auto", per_player: perPlayer, per_day: perDay, templates: ["default"], owner_writes: writes, owner_controls: controls, owner_may: "listed", owner_list: [] } } };
+      case "zone_info": return { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: { mode: "auto", per_player: perPlayer, per_day: perDay, templates: ["default"], owner_writes: writes, owner_controls: controls, owner_may: "listed", owner_list: ownerList } } };
       case "list_my_arenas": return { ok: { arenas: mineRecs, helping: [rec("race", "vega")], ...(myLimit !== undefined ? { per_player: myLimit } : {}) } };
       case "create_arena":
         if (a.name === "taken-one") return { refuse: [409, { error: { code: "zone_error", message: "Taken.", zone_code: "name_taken" } }] };
@@ -69,7 +69,7 @@ function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops =
     "GET /api/me/zones": [200, { zones: [ZONE] }],
     [`POST /api/me/zones/${ZID}/ops`]: [200, answer],
     "GET /api/arenas?limit=100": [200, { arenas: directory, next: null }],
-    [`GET /api/me/zones/${ZID}/catalogue`]: [200, { features: [], blocked: false, installed_known: false }],
+    [`GET /api/me/zones/${ZID}/catalogue`]: [200, { features: catalogue, blocked: false, installed_known: false }],
     "GET /api/me/uploads": [200, { uploads: [] }],
   });
   // an answer `{ refuse: [status, body] }` is the site's refusal of a relayed op
@@ -793,6 +793,18 @@ test("mount: Map and modes stacks today's Game mode and Map and spawns bodies", 
   const view = root.querySelector("#ma-arena");
   assert.ok(view.querySelector("[data-part=features]"), "the bundles' editor (Game mode)");
   assert.ok(view.querySelector("[data-part=map]"), "the map editor (Map and spawns)");
+});
+
+test("mount: Map and modes asks get_map once on load, for the map drawn and the bundles' checklists", async () => {
+  const CTF = {
+    id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", summary: "Two teams, a flag each.",
+    settings: [{ key: "BaseA", type: "region", label: "Team A's base" }, { key: "BaseB", type: "region", label: "Team B's base" }],
+    owner: { settings: { BaseA: {}, BaseB: {} } }, pack_settings: {}, versions: {},
+  };
+  const fetch = fakeSite({ catalogue: [CTF], ownerList: ["foundation.ctf"] });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  assert.ok(root.querySelector("#ma-arena").querySelector("[data-part=features]"), "the bundles' editor, which reads the map");
+  assert.deepEqual(ops(fetch, "get_map"), [{ arena: "duel-pit" }], "one read, shared");
 });
 
 test("mount: Crew names the arena's co-moderators, and Make an arena holds the start form", async () => {

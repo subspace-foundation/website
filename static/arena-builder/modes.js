@@ -11,6 +11,7 @@
 
 import { labelTexts } from "../mode-wizard.js";
 import { ownerFields, needsPlacing } from "../zone-owner-features.js";
+import { MODE_SPOTS } from "../map/spot-check.js";
 
 const lower = (s) => String(s || "").toLowerCase();
 
@@ -21,6 +22,18 @@ const READS_LABELS = new Set(["foundation.escort", "foundation.duel", "foundatio
 
 /** Whether #472's mapping reads mode `id`'s spots from the map's labels. */
 export const readsLabels = (id) => READS_LABELS.has(String(id || ""));
+
+/** The Foundation's game modes, by feature id: the modes spot-check.js knows the map's spots of
+    (MODE_SPOTS), and Time Trial, whose course is placed on the map too. This, not READS_LABELS,
+    decides which bundles the Bundles part draws under Game modes: a mode whose spots #472's mapping
+    does not read yet (Base duel, Time Trial) is still a game mode, only without a checklist. */
+const GAME_MODES = new Set([...Object.keys(MODE_SPOTS), "foundation.time-trial"]);
+
+/** Whether bundle `id` is a game mode (GAME_MODES). */
+export const isGameMode = (id) => GAME_MODES.has(String(id || ""));
+
+/** Whether a bundle's own setting `v` places its spot: a value the arena's settings hold. */
+const isSet = (v) => v !== null && v !== undefined && String(v).trim() !== "";
 
 /** The mode a set of fields belongs to, for a checklist called without one: the field keys
     #472's mapping reads (mode-wizard.js labelTexts), which each of those modes' map settings use.
@@ -62,26 +75,31 @@ export function placedWords(f, text) {
 
 /** A game mode's checklist: the lines for each of its map-bound fields, read from the map's
     `labels` (labels.js fromRegions), for mode `id` (a feature id; when it isn't given, the mode the
-    fields' keys say). Each line is { key, label, type, ok, say, place }: `ok` when the map already
-    has the spot, with what it is; `place` when it is missing and the mode needs it to run, for the
-    Place it button. A map-bound field with a default the labels don't fill is left out: the mode
-    runs with it. [] for a mode with no map-bound settings, and for one #472's mapping does not read
-    the labels of (READS_LABELS): the site cannot say where its spots are yet. */
-export function modeChecklist(fields, labels, id = "") {
+    fields' keys say). `settings` are the installed bundle's own (its arena_content `settings`): a
+    spot set there (a rectangle drawn, a region named, a path laid) is placed whatever the labels
+    say, and the arena runs with it, so its line is ✓ "set in this arena's settings". Each line is
+    { key, label, type, ok, say, place }: `ok` when the spot is placed, with where; `place` when it
+    is missing and the mode needs it to run, for the Place it button. A map-bound field with a
+    default nothing fills is left out: the mode runs with it. [] for a mode with no map-bound
+    settings; for one #472's mapping does not read the labels of (READS_LABELS), as the site cannot
+    say where its spots are yet; and for `labels` null, a map that could not be read, so nothing is
+    said to be missing. */
+export function modeChecklist(fields, labels, id = "", settings = {}) {
+  if (labels === null) return [];
   const list = (Array.isArray(fields) ? fields : []).filter((f) => f && f.map);
   if (!list.length) return [];
   const mode = String(id || "") || modeOfFields(list);
   if (!READS_LABELS.has(mode)) return [];
   const texts = labelTexts(mode, list, Array.isArray(labels) ? labels : []);
+  const own = new Map(Object.entries(settings && typeof settings === "object" ? settings : {}).map(([k, v]) => [lower(k), v]));
   const rows = [];
   for (const f of list) {
     const label = f.label || f.key;
+    const row = { key: f.key, label, type: f.type };
     const text = String(texts[f.key] ?? "").trim();
-    const need = needsPlacing(f);
-    if (!text && !need) continue;
-    rows.push(text
-      ? { key: f.key, label, type: f.type, ok: true, say: `${label}: ${placedWords(f, text)}, on the map`, place: false }
-      : { key: f.key, label, type: f.type, ok: false, say: `${label}: not on the map`, place: need });
+    if (isSet(own.get(lower(f.key)))) rows.push({ ...row, ok: true, say: `${label}: set in this arena's settings`, place: false });
+    else if (text) rows.push({ ...row, ok: true, say: `${label}: ${placedWords(f, text)}, on the map`, place: false });
+    else if (needsPlacing(f)) rows.push({ ...row, ok: false, say: `${label}: not on the map`, place: true });
   }
   return rows;
 }
@@ -113,11 +131,16 @@ export function modeFit(entry, labels) {
 }
 
 /** The catalogue's entries for the Add game mode list, in the order the map's labels suit them:
-    the modes the map already fits first, then those with the fewest spots to place, each group in
-    the catalogue's own order (Array#sort is stable). */
+    the game modes first (isGameMode), those the map already fits ahead, then the fewest spots to
+    place; then the other bundles, which are no game mode however few spots they need, by the same
+    count. Each group keeps the catalogue's own order (Array#sort is stable). null for `labels` null,
+    a map that could not be read: the list then keeps the catalogue's order and says nothing. */
 export function modesTheMapFits(catalogue, labels) {
+  if (labels === null) return null;
   const list = (Array.isArray(catalogue) ? catalogue : []).filter((e) => e && typeof e.id === "string");
-  return list.map((e) => modeFit(e, labels)).sort((a, b) => a.missing - b.missing);
+  const rank = (x) => (isGameMode(x.entry.id) ? 0 : 1);
+  const fewer = (a, b) => (a.missing === b.missing ? 0 : a.missing - b.missing);
+  return list.map((e) => modeFit(e, labels)).sort((a, b) => rank(a) - rank(b) || fewer(a, b));
 }
 
 /** Draws a checklist in `host`: each line ✓ or ● with its words, and a Place it button on each

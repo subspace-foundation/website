@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El } from "./dom.mjs";
 import {
-  modeChecklist, modeFit, modesTheMapFits, modeOfFields, needsWords, placedWords, readsLabels, showChecklist,
+  modeChecklist, modeFit, modesTheMapFits, modeOfFields, needsWords, placedWords, readsLabels, isGameMode, showChecklist,
 } from "../../static/arena-builder/modes.js";
 import { ownerFields } from "../../static/zone-owner-features.js";
 import { fromRegions } from "../../static/map/labels.js";
@@ -29,15 +29,23 @@ const ESCORT = {
   owner: { settings: { Route: {}, Checkpoints: {}, AttackerSpawns: {}, DefenderSpawns: {}, RoundSecs: { max: 1800 } } },
   pack_settings: {}, versions: {},
 };
+/** Capture the flag as features/ctf/feature.toml has it: [owner] names BaseA and BaseB (each a
+    region, or a rectangle the owner draws) and the round's numbers; no flag spot is the owner's. */
 const CTF = {
   id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", summary: "Two teams, a flag each.",
   settings: [
     { key: "BaseA", type: "region", label: "Team A's base" }, { key: "BaseB", type: "region", label: "Team B's base" },
-    { key: "FlagA", type: "point", label: "Team A's flag" }, { key: "FlagB", type: "point", label: "Team B's flag" },
     { key: "CapturesToWin", type: "int", label: "Captures to win", min: 1, max: 20, default: 3 },
+    { key: "RoundSecs", type: "int", label: "Round length", min: 60, max: 3600, default: 600 },
   ],
-  owner: { settings: { BaseA: {}, BaseB: {}, FlagA: {}, FlagB: {}, CapturesToWin: { max: 10 } } },
+  owner: { settings: { BaseA: {}, BaseB: {}, CapturesToWin: { min: 1, max: 10 }, RoundSecs: { min: 60, max: 1800 } } },
   pack_settings: {}, versions: {},
+};
+/** Base duel: a game mode whose spots #472's mapping does not read yet. */
+const BASE_DUEL = {
+  id: "foundation.base-duel", version: "0.1.0", name: "Base duel", summary: "Break into the other base.",
+  settings: [{ key: "BaseA", type: "region", label: "First base" }, { key: "BaseB", type: "region", label: "Second base" }],
+  owner: { settings: { BaseA: {}, BaseB: {} } }, pack_settings: {}, versions: {},
 };
 const DUEL = {
   id: "foundation.duel", version: "0.1.0", name: "Duel", summary: "One against one.",
@@ -122,25 +130,40 @@ test("a mode's checklist says ● what the map has not, with Place it on each sp
   assert.deepEqual(rows.map((r) => [r.key, r.ok, r.say, r.place]), [
     ["BaseA", false, "Team A's base: not on the map", true],
     ["BaseB", false, "Team B's base: not on the map", true],
-    ["FlagA", false, "Team A's flag: not on the map", true],
-    ["FlagB", false, "Team B's flag: not on the map", true],
   ]);
-  assert.equal(needsWords(rows), "needs Team A's base, Team B's base, Team A's flag, Team B's flag");
+  assert.equal(needsWords(rows), "needs Team A's base, Team B's base");
 });
 
-test("Capture the flag: bases and flag spots, read from a map's regions", () => {
+test("a map that could not be read (labels null) has no checklist and no ordering", () => {
+  assert.deepEqual(modeChecklist(mapFields(CTF), null, "foundation.ctf"), [], "nothing is said to be missing");
+  assert.deepEqual(modeChecklist(mapFields(DUEL), null, "foundation.duel", { SpawnA: "North" }), []);
+  assert.equal(modesTheMapFits([CTF, DUEL, HOLD], null), null, "the caller keeps the catalogue's order");
+  // An empty map is not an unread one: there every spot is still to place.
+  assert.equal(modeChecklist(mapFields(CTF), [], "foundation.ctf").length, 2);
+});
+
+test("a spot set in the installed bundle's settings is placed, whatever the labels say", () => {
+  const rows = modeChecklist(mapFields(DUEL), [], "foundation.duel", { spawna: "rect:10,10,20,20", SpawnB: "" });
+  assert.deepEqual(rows.map((r) => [r.key, r.ok, r.say, r.place]), [
+    ["SpawnA", true, "First spawn: set in this arena's settings", false],
+    ["SpawnB", false, "Second spawn: not on the map", true],
+  ], "matched without regard to case; an empty value places nothing");
+  assert.equal(needsWords(rows), "needs Second spawn");
+  // The arena runs with its own setting, so it is said over the labels' spot.
+  const both = modeChecklist(mapFields(DUEL), [{ kind: "spawn", team: 0, x: 1, y: 1, name: "North" }], "foundation.duel", { SpawnA: "South" });
+  assert.equal(both[0].say, "First spawn: set in this arena's settings");
+});
+
+test("Capture the flag: BaseA and BaseB, read from a map's regions", () => {
+  assert.deepEqual(mapFields(CTF).map((f) => f.key), ["BaseA", "BaseB"], "the real bundle's map-bound settings");
   const labels = fromRegions([
     region("North Base", { kind: "base", team: 0 }, rect(100, 100, 5, 5)),
     region("South Base", { kind: "base", team: 1 }, rect(100, 900, 5, 5)),
-    region("Red flag spot", { kind: "flagspot", team: 0, x: 120, y: 120 }, rect(120, 120, 1, 1)),
-    region("Blue flag spot", { kind: "flagspot", team: 1, x: 900, y: 120 }, rect(900, 120, 1, 1)),
   ]);
   const rows = modeChecklist(mapFields(CTF), labels, "foundation.ctf");
   assert.deepEqual(rows.map((r) => [r.ok, r.say]), [
     [true, "Team A's base: North Base, on the map"],
     [true, "Team B's base: South Base, on the map"],
-    [true, "Team A's flag: at 120, 120, on the map"],
-    [true, "Team B's flag: at 900, 120, on the map"],
   ]);
   assert.equal(needsWords(rows), "");
 });
@@ -188,8 +211,6 @@ test("team spawns: a checklist called without the mode's id reads the mode from 
   assert.deepEqual(modeChecklist(mapFields(CTF), labels).map((r) => [r.ok, r.say]), [
     [true, "Team A's base: North Base, on the map"],
     [true, "Team B's base: South Base, on the map"],
-    [true, "Team A's flag: at 120, 120, on the map"],
-    [true, "Team B's flag: at 900, 120, on the map"],
   ]);
 });
 
@@ -219,6 +240,16 @@ test("a bundle #472's mapping does not read has no checklist, and is ordered by 
   assert.equal(fit.fits, false);
 });
 
+test("what is a game mode is its own list, not the modes whose labels the site reads", () => {
+  for (const id of ["foundation.ctf", "foundation.duel", "foundation.hold-base", "foundation.escort", "foundation.base-duel", "foundation.time-trial"]) {
+    assert.equal(isGameMode(id), true, id);
+  }
+  assert.equal(readsLabels("foundation.base-duel"), false, "Base duel's spots are not read from the labels yet");
+  assert.equal(readsLabels("foundation.time-trial"), false);
+  for (const id of ["example.flag-run", "foundation.round-hud", "foundation.ctf-hud", "", null]) assert.equal(isGameMode(id), false, String(id));
+  assert.deepEqual(modeChecklist(mapFields(BASE_DUEL), [], "foundation.base-duel"), [], "a game mode without a checklist");
+});
+
 test("a mode with no map-bound setting has an empty checklist", () => {
   assert.deepEqual(modeChecklist(fieldsOf(PLAIN), [], "example.flag-run"), []);
   assert.deepEqual(modeChecklist([], [], "foundation.ctf"), []);
@@ -245,17 +276,17 @@ test("modesTheMapFits lists the modes the map already fits first, each with what
   ]);
   const fits = modesTheMapFits([CTF, DUEL, HOLD, ESCORT, STAFF], labels);
   assert.deepEqual(fits.map((f) => [f.entry.id, f.missing, f.needs]), [
-    // Hold the base has its base; Duel and Capture the flag each still need two spots, in the
-    // catalogue's own order; Escort needs its route and both sides' spawns.
+    // Capture the flag and Hold the base have their bases, in the catalogue's own order; Duel still
+    // needs its two spawns; Escort its route and both sides' spawns.
+    ["foundation.ctf", 0, ""],
     ["foundation.hold-base", 0, ""],
-    ["foundation.ctf", 2, "needs Team A's flag, Team B's flag"],
     ["foundation.duel", 2, "needs First spawn, Second spawn"],
     ["foundation.escort", 3, "needs Route, Attacker spawns, Defender spawns"],
-    // no [owner]: the catalogue says nothing, so it can't be added and goes last
+    // no game mode, and no [owner]: the catalogue says nothing, so it can't be added and goes last
     ["example.staff-only", Infinity, ""],
   ]);
-  assert.deepEqual(fits.map((f) => f.fits), [true, false, false, false, false]);
-  assert.deepEqual(fits[0].rows.map((r) => [r.key, r.ok, r.say]), [["Base", true, "Base: North Base, on the map"]]);
+  assert.deepEqual(fits.map((f) => f.fits), [true, true, false, false, false]);
+  assert.deepEqual(fits[1].rows.map((r) => [r.key, r.ok, r.say]), [["Base", true, "Base: North Base, on the map"]]);
 });
 
 test("modesTheMapFits keeps the catalogue's order among modes the map fits the same", () => {
@@ -265,18 +296,21 @@ test("modesTheMapFits keeps the catalogue's order among modes the map fits the s
     { kind: "area", name: "Defenders stage 1" },
     { kind: "base", name: "Middle" },
   ];
-  const fits = modesTheMapFits([CTF, DUEL, HOLD, ESCORT, PLAIN], labels);
+  const fits = modesTheMapFits([PLAIN, CTF, DUEL, HOLD, ESCORT], labels);
   assert.deepEqual(fits.map((f) => [f.entry.id, f.missing]), [
-    // each with nothing left to place, in the catalogue's own order; then the rest, fewest first
+    // the game modes with nothing left to place, in the catalogue's own order; then the rest of
+    // them, fewest first; then the bundle that is no game mode, though it has no spot to place
     ["foundation.hold-base", 0],
     ["foundation.escort", 0],
-    ["example.flag-run", 0],
     ["foundation.duel", 1],
-    ["foundation.ctf", 4],
+    ["foundation.ctf", 2],
+    ["example.flag-run", 0],
   ]);
   assert.equal(fits[1].needs, "", "Escort's route and stages are on the map");
+  assert.deepEqual(modesTheMapFits([PLAIN, BASE_DUEL], []).map((f) => [f.entry.id, f.missing]),
+    [["foundation.base-duel", 2], ["example.flag-run", 0]], "Base duel is a game mode: ahead of a bundle with no map spot");
   assert.deepEqual(modesTheMapFits([], labels), []);
-  assert.deepEqual(modesTheMapFits(null, null), []);
+  assert.deepEqual(modesTheMapFits(null, []), []);
   assert.deepEqual(modesTheMapFits([null, { name: "no id" }], labels), [], "nothing to add");
 });
 

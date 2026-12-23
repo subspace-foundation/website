@@ -330,7 +330,7 @@ test("an owner sees the arena's bundles and changes their settings within the li
   assert.ok(part, "a Bundles part");
   assert.match(words(part), /Round mode 0\.2\.0/);
   assert.match(words(part), /Running/);
-  assert.match(words(part), /1 of the 2 bundles the zone allows/);
+  assert.match(words(part), /1 other bundle here\. With the game modes above, 1 of the 2 the zone allows in one arena\./);
   await part.button("Settings of Round mode").click();
   await settle();
   assert.doesNotMatch(words(part), /Set on the zone/);
@@ -870,13 +870,84 @@ test("a bundle's line lists the spots its mode needs from the map, ✓ for the o
 test("the Add list puts the modes the map already fits first, and says what each still needs", async () => {
   const { part } = await openFeatures(labelledSite([entry(HOLD, {})]));
   const offer = part.all().find((e) => e.getAttribute("aria-label") === "Bundles you can add to duel-pit");
-  assert.deepEqual(offer.children.map((li) => li.children[0].children[0]._text), ["Capture the flag", "Flag run", "Duel"],
-    "the two the map fits come first, in the catalogue's order; Duel's spawns are still to place");
+  assert.deepEqual(offer.children.map((li) => li.children[0].children[0]._text), ["Capture the flag", "Duel", "Flag run"],
+    "the game modes first, the one the map fits ahead; Flag run, no game mode, after them though it needs no spot");
   const has = (e, c) => String((e && e.className) || "").split(" ").includes(c);
-  const need = offer.children[2].all().find((e) => has(e, "of-offer-need"));
+  const need = offer.children[1].all().find((e) => has(e, "of-offer-need"));
   assert.ok(need && need._text === "needs First spawn, Second spawn", "what the map still needs, said beside the bundle");
   const note = part.all().find((e) => has(e, "of-offer-note"));
   assert.ok(note && note.hidden === false, "and the list says how it is ordered");
+});
+
+test("with no readable map, no checklist is drawn and the Add list keeps the catalogue's order", async () => {
+  const fetch = fakeSite({
+    map: null, catalogue: [CTF, DUEL, HOLD, FLAG], installed: [entry(HOLD, {}), entry(DUEL, {})],
+    more: { owner_list: ["foundation.ctf", "foundation.duel", "foundation.hold-base", "example.flag-run"], features_max: 8 },
+  });
+  const { part, modes } = await openFeatures(fetch);
+  assert.deepEqual(checklists(part), [], "nothing is said to be missing from a map the site could not read");
+  assert.doesNotMatch(words(part), /not on the map/);
+  assert.match(words(modes), /Hold the base 0\.1\.0/, "the modes still draw");
+  const offer = part.all().find((e) => e.getAttribute("aria-label") === "Bundles you can add to duel-pit");
+  assert.deepEqual(offer.children.map((li) => li.children[0].children[0]._text), ["Capture the flag", "Flag run"],
+    "the catalogue's own order");
+  const has = (e, c) => String((e && e.className) || "").split(" ").includes(c);
+  assert.equal(part.all().find((e) => has(e, "of-offer-need")), undefined, "and nothing said of what the map needs");
+  assert.equal(part.all().find((e) => has(e, "of-offer-note")).hidden, true, "nor how the list is ordered");
+  assert.equal(sent(fetch, "get_map").length, 1);
+});
+
+test("a spot set in the installed bundle's settings is placed: Place it, then Save, turns the line to a tick", async () => {
+  const fetch = labelledSite([entry(DUEL, { SpawnA: "rect:10,10,20,20" })]);
+  const { part } = await openFeatures(fetch);
+  let [list] = checklists(part);
+  assert.deepEqual(lines(list), ["First spawn: set in this arena's settings", "Second spawn: not on the map"],
+    "the arena's own setting counts as placed, whatever the map's labels say");
+  assert.equal(list.children[0].className, "ab-ok");
+  await byLabel(part, "Place it: Second spawn").click();
+  await settle();
+  await field(part, "Second spawn").type_("rect:30,30,40,40");
+  await part.querySelector("form").fire("submit");
+  await settle();
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings").map((a) => a.settings), [{ SpawnB: "rect:30,30,40,40" }]);
+  [list] = checklists(part);
+  assert.deepEqual(lines(list), ["First spawn: set in this arena's settings", "Second spawn: set in this arena's settings"]);
+  assert.deepEqual(list.children.map((li) => li.className), ["ab-ok", "ab-ok"], "both ticks");
+  assert.equal(byLabel(part, "Place it: Second spawn"), undefined, "nothing left to place");
+});
+
+test("Base duel and Time Trial are game modes, though the site reads neither's spots from the labels yet", async () => {
+  const BASE_DUEL = {
+    id: "foundation.base-duel", version: "0.1.0", name: "Base duel", summary: "Break into the other base.",
+    settings: [{ key: "BaseA", type: "region", label: "First base" }, { key: "BaseB", type: "region", label: "Second base" }],
+    owner: { settings: { BaseA: {}, BaseB: {} } }, pack_settings: {}, versions: {},
+  };
+  const TRIAL = {
+    id: "foundation.time-trial", version: "1.0.1", name: "Time Trial", summary: "Race the clock.",
+    settings: [{ key: "start", type: "path", label: "Start line", min: 2, max: 2 }],
+    owner: { settings: { start: {} } }, pack_settings: {}, versions: {},
+  };
+  const fetch = fakeSite({
+    map: labelledMap(), catalogue: [BASE_DUEL, TRIAL, FLAG], installed: [entry(BASE_DUEL, {}), entry(TRIAL, {}), entry(FLAG, {})],
+    more: { owner_list: ["foundation.base-duel", "foundation.time-trial", "example.flag-run"], features_max: 8 },
+  });
+  const { modes, here } = await openFeatures(fetch);
+  assert.match(words(modes), /Base duel 0\.1\.0/, "Base duel is under Game modes");
+  assert.match(words(modes), /Time Trial 1\.0\.1/, "and so is Time Trial");
+  assert.doesNotMatch(words(here), /Base duel|Time Trial/, "neither is under Bundles running here");
+  assert.match(words(here), /Flag run 1\.0\.0/);
+  assert.deepEqual(checklists(modes), [], "no checklist for a mode whose spots the site does not read");
+  assert.match(words(here), /1 other bundle here\. With the game modes above, 3 of the 8/);
+});
+
+test("Bundles running here says nothing of zone-wide bundles to a player list_features shows none", async () => {
+  const { here } = await openFeatures(fakeSite());
+  assert.doesNotMatch(words(here), /whole zone/);
+  const race = await openFeatures(fakeSite(), "Edit race");
+  assert.doesNotMatch(words(race.here), /whole zone/);
+  const zoneFeats = [{ id: "example.zone-hud", version: "1.0.0", name: "Zone HUD", scope: "zone", state: "running", error: null }];
+  const seen = await openFeatures(fakeSite({ zoneFeats }));
+  assert.match(words(seen.here), /The other bundles for your arena, and the ones the zone's operator runs across the whole zone\./);
 });
 
 test("a co-moderator gets no Add list; a zone listing none still points to Bundles", async () => {
@@ -896,7 +967,8 @@ test("the game modes draw in Game modes with the Add box; the other bundles draw
   assert.doesNotMatch(words(modes), /Flag run/);
   assert.match(words(here), /Flag run 1\.0\.0/, "the other bundle's line is under Bundles running here");
   assert.doesNotMatch(words(here), /Duel 0\.1\.0/);
-  assert.match(words(here), /2 of the 8 bundles the zone allows in one arena\./);
+  assert.match(words(here), /1 other bundle here\. With the game modes above, 2 of the 8 the zone allows in one arena\./,
+    "the count is of the bundles listed here, not of the game mode above them");
   assert.ok(modes.all().find((e) => e.className === "of-add"), "the Add box is with the game modes");
   assert.equal(here.all().find((e) => e.className === "of-add"), undefined);
   // A bundle that is no game mode draws under Bundles running here, whatever its settings.

@@ -35,7 +35,7 @@ import { editorHref } from "./map/library.js";
 import { armory, foundry } from "./armory-api.js";
 import { isLayoutField, layoutOptions, showLayoutPicker } from "./layout-picker.js";
 import { lookOf, lookRows, showLookEditor } from "./look-editor.js";
-import { modeChecklist, modesTheMapFits, showChecklist, readsLabels } from "./arena-builder/modes.js";
+import { modeChecklist, modesTheMapFits, showChecklist, isGameMode } from "./arena-builder/modes.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -419,14 +419,15 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   modeKit.ul, modeKit.editor, modeKit.msg);
   // A co-moderator adds nothing, so the Add box and what it says are not theirs.
   if (!comod) modes.append(addBox, addMsg);
+  // The zone-wide bundles are spoken of only when list_features showed some to this player.
   here.append(el("p", "hint", comod
-    ? "The other bundles the arena's owner added, and the ones the zone runs across the whole zone."
-    : "The other bundles for your arena, and the ones the zone's operator runs across the whole zone."),
+    ? `The other bundles the arena's owner added${zoneWide.length ? ", and the ones the zone runs across the whole zone" : ""}.`
+    : `The other bundles for your arena${zoneWide.length ? ", and the ones the zone's operator runs across the whole zone" : ""}.`),
   count, otherKit.ul, zoneBox, otherKit.editor, otherKit.msg);
   sec.append(modes, here);
-  /** Which part a bundle is drawn in: the game modes whose spots #472's mapping reads from the map's
-      labels (arena-builder/modes.js), and every other bundle running here. */
-  const kitOf = (f) => (readsLabels(f.id) ? modeKit : otherKit);
+  /** Which part a bundle is drawn in: the game modes (arena-builder/modes.js isGameMode), with or
+      without a checklist, and every other bundle running here. */
+  const kitOf = (f) => (isGameMode(f.id) ? modeKit : otherKit);
 
   const labelsOf = (fields) => Object.fromEntries((fields || []).map((f) => [lower(f.key), f.label || f.key]));
   const refused = (r, fields) => featureRefusal(r, zoneMessage, labelsOf(fields));
@@ -487,8 +488,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     const box = el("div", "of-need");
     li.append(box);
     void mapLabels().then((labels) => {
-      if (left() || gen !== listGen) return;
-      const rows = modeChecklist(fields, labels, f.id);
+      if (left() || gen !== listGen || labels === null) return;
+      const rows = modeChecklist(fields, labels, f.id, f.settings);
       showChecklist(box, rows, { el, button, place: listed.has(f.id) ? (row) => placeSpot(f, row, kit) : null });
     });
   }
@@ -520,11 +521,14 @@ export async function showOwnerFeatures(name, box, content, ctx) {
 
   function showList() {
     const gen = ++listGen;
-    count.textContent = comod ? "" : `${features.length} of the ${max} bundles the zone allows in one arena.`;
-    count.hidden = comod;
     for (const kit of [modeKit, otherKit]) kit.ul.replaceChildren();
-    const modes = features.filter((f) => readsLabels(f.id));
-    const others = features.filter((f) => !readsLabels(f.id));
+    const modes = features.filter((f) => isGameMode(f.id));
+    const others = features.filter((f) => !isGameMode(f.id));
+    // The count under Bundles running here is of the bundles listed there; the zone's limit counts
+    // the game modes above too, so it is said as one for the whole arena.
+    const n = others.length, all = features.length;
+    count.textContent = comod ? "" : `${n} other ${n === 1 ? "bundle" : "bundles"} here. With the game modes above, ${all} of the ${max} the zone allows in one arena.`;
+    count.hidden = comod;
     if (!modes.length) modeKit.ul.append(el("li", "hint", comod ? "The arena has no game modes of its owner's." : "No game modes in your arena yet."));
     if (!others.length) otherKit.ul.append(el("li", "hint", comod ? "The arena has no bundles of its owner's." : "No bundles in your arena yet."));
     for (const f of features) {
@@ -626,9 +630,17 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       map follows (mapWatchers). */
   let mapRead = null;
   const mapWatchers = new Set();
+  // The page's own read of the map (ctx.mapAnswer, the get_map answer the Map and modes tab draws
+  // its map from), taken for the first read here so the tab asks get_map once on load.
+  let firstMap = ctx.mapAnswer || null;
+  const askMap = (op, args) => {
+    if (op === "get_map" && firstMap) { const p = firstMap; firstMap = null; return p; }
+    return ask(zid, op, args);
+  };
   const arenaMap = (again = false) => {
     if (mapRead && !again) return mapRead;
-    mapRead = readMap((op, args) => ask(zid, op, args), name).then(({ map, r }) => {
+    if (again) firstMap = null;
+    mapRead = readMap(askMap, name).then(({ map, r }) => {
       // The map file's SHA-256 (get_map), which a mode saved to the Armory keeps with its placed values.
       const sha = map && r && r.ok && r.data && r.data.ok && r.data.ok.map ? String(r.data.ok.map.sha256 || "").toLowerCase() : "";
       return {
@@ -642,10 +654,11 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   };
 
   /** The map's labels (labels.js fromRegions), which a mode's spots are read from (website#475).
-      [] while the map can't be read: a checklist then says nothing, rather than that every spot the
-      mode needs is missing. */
+      null while the map can't be read: no checklist and no ordering is drawn then, rather than
+      saying every spot a mode needs is missing. */
   const mapLabels = () => arenaMap().then(({ map }) => {
-    try { return fromRegions((map && map.regions) || []); } catch { return []; }
+    if (!map) return null;
+    try { return fromRegions(map.regions || []); } catch { return null; }
   });
 
   /** The account's Armory, for the wizard: read a saved mode, save one, and the pilot names a mode
@@ -943,6 +956,12 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       const ok = r.data && r.data.ok ? r.data.ok : {};
       if (ok.feature && ok.feature.id === f.id) {
         features = features.map((x) => (x.id === f.id ? ok.feature : x));
+      } else {
+        // A zone that answers without the feature: what was sent is what it now runs with, so the
+        // checklist's "set in this arena's settings" follows the save.
+        const now = { ...(f.settings || {}) };
+        for (const [k, v] of Object.entries(settings)) { if (v === null) delete now[k]; else now[k] = v; }
+        features = features.map((x) => (x.id === f.id ? { ...x, settings: now } : x));
       }
       const changes = Array.isArray(ok.changes) ? ok.changes : [];
       const byKey = new Map(of.fields.map((x) => [lower(x.key), x]));
@@ -1014,6 +1033,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     void mapLabels().then((labels) => {
       if (left() || gen !== addGen) return;
       const fits = modesTheMapFits(can, labels);
+      if (!fits) return;
       const ordered = fits.map((x) => rows.get(x.entry.id)).filter(Boolean);
       for (const fit of fits) {
         const li = rows.get(fit.entry.id);
