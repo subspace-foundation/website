@@ -149,9 +149,35 @@ test("a spot set in the installed bundle's settings is placed, whatever the labe
     ["SpawnB", false, "Second spawn: not on the map", true],
   ], "matched without regard to case; an empty value places nothing");
   assert.equal(needsWords(rows), "needs Second spawn");
-  // The arena runs with its own setting, so it is said over the labels' spot.
+  // The arena runs with its own setting; where the map's label says another spot, the line says so,
+  // with Use it for the map's (website#503: the settings may still be an old map's).
   const both = modeChecklist(mapFields(DUEL), [{ kind: "spawn", team: 0, x: 1, y: 1, name: "North" }], "foundation.duel", { SpawnA: "South" });
-  assert.equal(both[0].say, "First spawn: set in this arena's settings");
+  assert.deepEqual([both[0].ok, both[0].say, both[0].use, both[0].was, both[0].held], [true, "First spawn: set in this arena's settings to another spot than the map's", "North", "South", true]);
+  const agree = modeChecklist(mapFields(DUEL), [{ kind: "spawn", team: 0, x: 1, y: 1, name: "North" }], "foundation.duel", { SpawnA: " north " });
+  assert.equal(agree[0].say, "First spawn: set in this arena's settings", "case and spaces aside, the map's own");
+  assert.equal(agree[0].use, undefined);
+});
+
+test("a held spot in rock, or a region the map hasn't, is not on this map: Use it offers the map's (website#503)", () => {
+  // a map of rock but for row 5, x 0..20; a region "Gate" on it
+  const walls = new Set();
+  for (let y = 0; y < 12; y++) for (let x = 0; x < 30; x++) if (y !== 5 || x > 20) walls.add(y * 1024 + x);
+  const map = { tiles: [], walls, regions: [{ name: "Gate", tiles: new Set([5 * 1024 + 3]) }] };
+  const fields = [
+    { key: "SpawnA", label: "First spawn", type: "point", map: true, required: true },
+    { key: "BaseA", label: "Team A's base", type: "region", map: true, required: true },
+  ];
+  const labels = [{ kind: "spawn", team: 0, x: 4, y: 5, name: "spawn" }];
+  const rock = modeChecklist(fields, labels, "foundation.duel", { SpawnA: [10, 2] }, map);
+  assert.deepEqual([rock[0].ok, rock[0].say, rock[0].use, rock[0].was], [false, "First spawn: set in this arena's settings to a spot in rock on this map", "4, 5", "10, 2"]);
+  const open = modeChecklist(fields, labels, "foundation.duel", { SpawnA: [4, 5] }, map);
+  assert.equal(open[0].say, "First spawn: set in this arena's settings", "open, and the map's own");
+  // no map to look at: only the label's spot is compared
+  assert.equal(modeChecklist(fields, labels, "foundation.duel", { SpawnA: [10, 2] })[0].ok, true);
+  // a region by a name the map hasn't (a CTF base, the only reader of BaseA)
+  const ctf = modeChecklist([fields[1]], [], "foundation.ctf", { BaseA: "Red base" }, map);
+  assert.deepEqual([ctf[0].ok, ctf[0].say, ctf[0].place], [false, "Team A's base: set in this arena's settings to a region this map doesn't have", true]);
+  assert.equal(modeChecklist([fields[1]], [], "foundation.ctf", { BaseA: "Gate" }, map)[0].ok, true);
 });
 
 test("Capture the flag: BaseA and BaseB, read from a map's regions", () => {

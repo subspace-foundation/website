@@ -412,6 +412,11 @@ export function builderMap(host, kit) {
   // Put on waits for what the arena has to be known (ready()); a map pending that this page did not
   // put on holds placing and Put on (hold(words)), as a Put on would replace it unseen
   let isReady = kit.ready !== false, held = "", sending = false, declined = null;
+  // Put on waits, with words, while: this page's own map is pending (wait(words): a second Put on
+  // would replace it unseen), a settings write is running (writing(): an old write mustn't race a
+  // new map's), or the new map on show can't go on as it is (draftMap's `blocked`)
+  let waiting = "", writes = 0;
+  const stopped = () => waiting || (writes ? `Saving the game modes' spots on ${kit.arena}… Put on waits for it.` : "") || (fresh && fresh.blocked) || "";
   let mapNow = kit.map;
   // a whole new map here (draftMap: a random map), not on the arena yet: { bytes, name }; the
   // arena's map, its name and its labels stay in `bytes`, `arenaMap`, `arenaName` and `saved`
@@ -457,7 +462,10 @@ export function builderMap(host, kit) {
   draftActs.append(putB, dropB);
   const confirm = el("div", "ab-confirm");
   const draftMsg = status();
-  draft.append(draftHead, draftActs, confirm);
+  // why Put on waits (stopped()), said in the draft, not only on the button's title
+  const waitNote = el("p", "ab-wait hint");
+  waitNote.hidden = true;
+  draft.append(draftHead, waitNote, draftActs, confirm);
   const holdNote = el("p", "ab-held");
   holdNote.hidden = true;
   holdNote.setAttribute("role", "status");
@@ -465,7 +473,9 @@ export function builderMap(host, kit) {
   // the arena's map changed elsewhere while a draft is here: load it, or keep the draft for now
   const reloadBox = el("div", "ab-confirm ab-reload");
   const after = el("div", "ab-after");
-  host.append(fig, holdNote, reloadBox, note, draft, draftMsg, after); // what Put on did stays in view once the draft is the arena's
+  // an action offered once something has happened (offer): a new map gone in moves the modes' spots
+  const offerBox = el("div", "ab-confirm ab-offer");
+  host.append(fig, holdNote, reloadBox, offerBox, note, draft, draftMsg, after); // what Put on did stays in view once the draft is the arena's
 
   /* drawing */
   let src = null;
@@ -649,8 +659,11 @@ export function builderMap(host, kit) {
       ? `${fresh.name} is a new map here, not on ${kit.arena}. ${kit.arena} keeps its map until you put this one on. Put on also moves the game modes' spots to this map's.`
       : `The map's labels have changed here. ${kit.arena} keeps its map until you put this one on.`;
     if (!dirty) confirm.replaceChildren();
-    putB.disabled = !isReady || !!held || sending;
-    putB.title = held || (isReady ? "" : `Reading what ${kit.arena} has…`);
+    const stop = stopped();
+    putB.disabled = !isReady || !!held || sending || !!stop;
+    putB.title = held || stop || (isReady ? "" : `Reading what ${kit.arena} has…`);
+    waitNote.hidden = !dirty || !stop;
+    waitNote.textContent = dirty ? stop : "";
   }
 
   /** Shows map `m` (mapOf) with its caption. */
@@ -673,7 +686,7 @@ export function builderMap(host, kit) {
   });
 
   async function send() {
-    if (!isReady || held || sending) return;
+    if (!isReady || held || sending || stopped()) return;
     sending = true;
     putB.disabled = true; dropB.disabled = true;
     // the draft as it is now is what goes on: a change meanwhile (none can be a new map: draftMap
@@ -721,7 +734,7 @@ export function builderMap(host, kit) {
   }
 
   putB.addEventListener("click", () => {
-    if (!isReady || held || sending) return;
+    if (!isReady || held || sending || stopped()) return;
     if (ownWords && !ownAsked) {
       if (confirm.children.length) return;
       const yes = button(`Put on ${kit.arena}`, "btn btn-primary btn-sm");
@@ -845,8 +858,35 @@ export function builderMap(host, kit) {
     askOwnCopy(words) { ownWords = String(words || ""); },
     labels: () => labels,
     dirty: () => changedHere(),
-    /** For tests: the map drawn here (mapOf), the arena's or a new one. */
+    /** The map drawn here (mapOf), the arena's or a new one: where the checklists look for rock. */
     shown: () => mapNow,
+    /** This page's own map is pending (`words` say so; "" once it's in): Put on waits for it. */
+    wait(words) { waiting = String(words || ""); showDraft(); },
+    /** A settings write starts: Put on waits until the function returned is called. */
+    writing() {
+      writes++;
+      showDraft();
+      let done = false;
+      return () => { if (done) return; done = true; writes--; showDraft(); };
+    },
+    /** Offers one action: `words`, and a button `label` whose `run()` answers the words for what it
+        did. offer("") takes it away. */
+    offer(words, label, run) {
+      offerBox.replaceChildren();
+      if (!words) return;
+      const go = button(label, "btn btn-primary btn-sm");
+      const acts = el("div", "acts");
+      acts.append(go);
+      offerBox.append(el("p", "", words), acts);
+      go.addEventListener("click", async () => {
+        go.disabled = true;
+        let out = "";
+        try { out = await run(); } catch (err) { out = `Nothing was moved: ${err && err.message ? err.message : "something went wrong"}.`; }
+        offerBox.replaceChildren();
+        say(draftMsg, out || "", "info");
+        draftMsg.focus?.();
+      });
+    },
     /** A whole new map here, as a draft: `next` { bytes (a .lvl, its labels aside), map (mapOf),
         labels, name, words } (a random map). Put on sends it with its labels, as for any draft;
         Discard goes back to the arena's map. Over a change here, the player is asked first: false
@@ -860,7 +900,7 @@ export function builderMap(host, kit) {
       const go = () => {
         reloadBox.replaceChildren();
         if (sending) { say(draftMsg, `A Put on to ${kit.arena} is under way: make a new map once it's done.`, "info"); return; }
-        fresh = { bytes: next.bytes, name: next.name };
+        fresh = { bytes: next.bytes, name: next.name, blocked: next.blocked || "" };
         showMap(next.map, `${next.name} · a new map, not on ${kit.arena} yet`);
         labels = (next.labels || []).slice();
         confirm.replaceChildren();

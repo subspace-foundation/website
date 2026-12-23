@@ -728,3 +728,73 @@ test("builderMap: Load it while a Put on is sending waits, so what is drawn stay
   assert.equal(b.shown(), first.next.map);
   assert.ok(!b.dirty());
 });
+
+test("builderMap: a new map that can't go on as it is (a route over Escort's limit) holds Put on, in words (website#503)", async () => {
+  const { host, b, sent } = kit();
+  const { next } = randomDraft(11);
+  b.draftMap({ ...next, blocked: "Its escort route has 70 points: the zone would refuse it. Make another map before Put on." });
+  const put = host.querySelector(".ab-draft").button("Put on duel-pit");
+  assert.equal(put.disabled, true);
+  assert.equal(host.querySelector(".ab-wait").textContent, "Its escort route has 70 points: the zone would refuse it. Make another map before Put on.");
+  assert.equal(host.querySelector(".ab-wait").hidden, false);
+  await put.click();
+  await settle();
+  assert.equal(sent.length, 0);
+  // Discarded, then another map, one that can: Put on is free
+  await host.querySelector(".ab-draft").button("Discard changes").click();
+  await settle();
+  assert.equal(b.draftMap(randomDraft(29).next), true);
+  assert.equal(host.querySelector(".ab-draft").button("Put on duel-pit").disabled, false);
+  assert.equal(host.querySelector(".ab-wait").hidden, true);
+});
+
+test("builderMap: Put on waits while a settings write runs, and while this page's own map is pending (website#503)", async () => {
+  const { host, b, sent } = kit();
+  b.draftMap(randomDraft(11).next);
+  const put = () => host.querySelector(".ab-draft").button("Put on duel-pit");
+  const done = b.writing(), done2 = b.writing();
+  assert.equal(put().disabled, true);
+  assert.match(host.querySelector(".ab-wait").textContent, /Saving the game modes' spots on duel-pit… Put on waits for it\./);
+  await put().click();
+  await settle();
+  assert.equal(sent.length, 0);
+  done(); done();
+  assert.equal(put().disabled, true, "until every write is done");
+  done2();
+  assert.equal(put().disabled, false);
+  b.wait("new.lvl is waiting to go on duel-pit once it's empty.");
+  assert.equal(put().disabled, true);
+  assert.equal(host.querySelector(".ab-wait").textContent, "new.lvl is waiting to go on duel-pit once it's empty.");
+  b.wait("");
+  assert.equal(put().disabled, false);
+});
+
+test("builderMap: offer shows one action; its words replace it once done (website#503)", async () => {
+  const { host, b } = kit();
+  let runs = 0;
+  b.offer("Spots may be the old map's.", "Move the modes' spots to the new map", async () => { runs++; return "Moved."; });
+  const box = host.querySelector(".ab-offer");
+  assert.match(box.textContent, /Spots may be the old map's\./);
+  await box.button("Move the modes' spots to the new map").click();
+  await settle();
+  assert.equal(runs, 1);
+  assert.equal(box.children.length, 0);
+  assert.match(host.textContent, /Moved\./);
+  b.offer("Again.", "Go", async () => { throw new Error("the zone didn't answer"); });
+  await box.button("Go").click();
+  await settle();
+  assert.match(host.textContent, /Nothing was moved: the zone didn't answer\./);
+  b.offer("Once more.", "Go", async () => "");
+  b.offer("");
+  assert.equal(box.children.length, 0, "offer(\"\") takes it away");
+});
+
+test("builderMap: a Put on that waits asks nothing first, not even about the arena's own copy (website#503)", async () => {
+  const { host, b, sent } = kit();
+  b.askOwnCopy("duel-pit plays the zone's map: Put on gives it a copy of its own.");
+  b.draftMap({ ...randomDraft(11).next, blocked: "Its escort route has 70 points: the zone would refuse it. Make another map before Put on." });
+  await host.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await settle();
+  assert.equal(host.querySelector(".ab-confirm").children.length, 0, "no question over a Put on that can't go");
+  assert.equal(sent.length, 0);
+});

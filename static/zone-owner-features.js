@@ -29,8 +29,8 @@ import {
   mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, pathWords, parseRect, rectWords,
   parseStaged, stagedWords, stagedAddRect, stagedNextStage, stagedNames, stagedAt, stageWhen, stageOpensAt, stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
 } from "./map-place.js";
-import { fromRegions } from "./map/labels.js";
-import { showModeWizard, labelTexts } from "./mode-wizard.js";
+import { fromRegions, toRegions } from "./map/labels.js";
+import { showModeWizard, labelTexts, modeText } from "./mode-wizard.js";
 import { editorHref } from "./map/library.js";
 import { armory, foundry } from "./armory-api.js";
 import { isLayoutField, layoutOptions, showLayoutPicker } from "./layout-picker.js";
@@ -501,11 +501,23 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     li.append(box);
     const one = { box, f, fields, gen, kit };
     checklists.add(one);
-    void mapLabels().then((labels) => fillChecklist(one, labels));
+    void Promise.all([mapLabels(), arenaMap()]).then(([labels, read]) => { readMapNow = read.map; fillChecklist(one, labels); });
   }
+  // the arena's map as read (arenaMap), for the checklists' rock check where no builder draws one
+  let readMapNow = null;
+  // the map the checklists' labels are of: the builder's tiles (the arena's, or a new one on show)
+  // with the regions its labels make, as Put on writes them (a new map's bytes carry none of its
+  // labels yet; a placed label is a region by its name), else the arena's as read
+  const checkMap = (labels) => {
+    const shown = placer && typeof placer.shown === "function" ? placer.shown() : null;
+    if (!shown) return readMapNow;
+    let regions = shown.regions || [];
+    try { regions = toRegions(Array.isArray(labels) ? labels : []); } catch { /* the map's own, then */ }
+    return { ...shown, regions };
+  };
   function fillChecklist({ box, f, fields, gen, kit }, labels) {
     if (left() || gen !== listGen || labels === null) return;
-    const rows = modeChecklist(fields, labels, f.id, f.settings);
+    const rows = modeChecklist(fields, labels, f.id, f.settings, checkMap(labels));
     box.replaceChildren();
     showChecklist(box, rows, {
       el, button, name: f.name || f.id,
@@ -544,7 +556,10 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   async function setSpots(f, typed, fields) {
     const settings = settingsArgs(f.settings, typed, fields);
     if (!Object.keys(settings).length) return "";
-    const r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings });
+    // Put on waits while a settings write runs, so an old map's write can't land after a new map's
+    const done = placer && typeof placer.writing === "function" ? placer.writing() : () => {};
+    let r;
+    try { r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings }); } finally { done(); }
     if (!r || left()) return null;
     const label = f.name || f.id;
     const which = fields.filter((x) => x.key in settings).map((x) => x.label || x.key).join(", ");
@@ -598,7 +613,10 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     const now = features.find((x) => x.id === f.id);
     const label = f.name || f.id;
     if (!now) { say(kit.msg, `${label} isn't in the arena any more: nothing was set.`, "info"); showList(); return; }
-    if (isSet(ownOf(now).get(lower(row.key)))) {
+    // a spot held that isn't the map's (row.held) is replaced, if it is still the one the line said
+    const held = ownOf(now).get(lower(row.key));
+    const heldNow = () => { const x = fieldsOf(now).of?.fields.find((y) => y.key === row.key); return (x && modeText(x, held).trim()) || String(held ?? "").trim(); };
+    if (isSet(held) && (!row.held || heldNow() !== row.was)) {
       say(kit.msg, `${row.label} was set in ${label}'s settings meanwhile: it keeps that.`, "info");
       showList();
       return;

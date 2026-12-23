@@ -760,6 +760,8 @@ export function mount(doc = document, env = {}) {
         settles: (fn) => { settlers.push(fn); },
         puts: (fn) => { starters.push(fn); },
         usable: () => (builder ? builder.usable() : false),
+        shown: () => (builder ? builder.shown() : null),
+        writing: () => (builder ? builder.writing() : () => {}),
       } : null;
       const build = canPlace ? (box, bytes, m) => {
         const mm = mapOf(bytes);
@@ -1137,9 +1139,8 @@ export function mount(doc = document, env = {}) {
     // now and then while one is pending, and when it comes back into view.
     const heldWords = (p) => `${p.name} is waiting to go on ${arena} once it's empty, put on from elsewhere. Placing waits for it: a Put on from here would replace it unseen. This page picks it up once it's in.`;
     let poll = null, pendingSha = "";
-    // what a pending Put on from here owes once its map goes in: the spots and spawns to write from
-    // its labels ({ labels, before, whole }); dropped when another map takes its place
-    let owed = null;
+    // this page's own map pending: a second Put on would replace it unseen, so Put on waits for it
+    const waitWords = (name) => `${name} is waiting to go on ${arena} once it's empty. Put on waits until it's in; Discard drops the changes made here since.`;
     const later = (fn, ms) => { const t = (win.setTimeout || setTimeout)(fn, ms); t?.unref?.(); return t; };
     /** While a map is pending, arena_content is read again every POLL_MS, while the page is in
         view (a hidden page reads nothing: coming back into view catches up, as on focus). get_map
@@ -1207,11 +1208,12 @@ export function mount(doc = document, env = {}) {
         const ours = p.sha256 && p.sha256 === (await shaOf(mine));
         if (left()) return "";
         b.hold(ours ? "" : heldWords(p));
-        if (!ours) owed = null;
+        b.wait(ours ? waitWords(p.name || "The new map") : "");
         if (!was) b.notify();
         return ours ? "" : heldWords(p);
       }
       b.hold("");
+      b.wait("");
       if (was && o.onPut) o.onPut(); // a pending map has gone in: the Map part below says so
       if (same(now.bytes, mine)) {
         // the arena plays this page's map (a pending one has gone in): the checklists say which of
@@ -1220,24 +1222,11 @@ export function mount(doc = document, env = {}) {
         if (was) {
           download(now.bytes);
           b.notify();
-          const due = owed;
-          owed = null;
-          if (!due) {
-            b.say(`${fileName} is in: ${arena} plays it now. A spot on it that a game mode isn't using has Use it.`);
-            return "";
-          }
-          // the spots and spawns its Put on held back while it was pending, written now
-          b.say(`${fileName} is in: ${arena} plays it now. Setting the game modes' spots from it…`);
-          putting = true;
-          let more;
-          try { more = await settleAll(due.labels, due.before, due.whole); } finally { putting = false; }
-          if (left() || !more) return "";
-          b.notify();
-          b.say([`${fileName} is in: ${arena} plays it now.`, ...more].join(" "));
+          b.say(`${fileName} is in: ${arena} plays it now.`);
+          offerMove(now.bytes);
         }
         return "";
       }
-      owed = null;
       const mm = now.bytes ? mapOf(now.bytes) : null;
       if (!mm) return `${arena}'s map has changed since this page read it, and it couldn't be read here. Reload the page before Put on.`;
       const next = { bytes: now.bytes, map: mm, labels: labelsOf(mm), name: now.name };
@@ -1307,7 +1296,27 @@ export function mount(doc = document, env = {}) {
       if (sp) more.push(sp);
       return more;
     }
+    /** A map from here has gone in while the page is open: one action moves every game mode's
+        spots and the team spawns to its labels, replacing the ones held (the old map's). Asked,
+        not done by itself: the checklists say which spots aren't this map's in any case. */
+    function offerMove(bytes) {
+      const mm = mapOf(bytes);
+      if (!mm || !o.settlers.length) return;
+      const labels = labelsOf(mm);
+      b.offer(`The game modes' spots and the team spawns in ${arena}'s settings may still be the old map's. This sets them all from ${fileName}'s labels.`,
+        "Move the modes' spots to the new map", async () => {
+          if (!same(b.bytes(), bytes)) return "The map has changed again since: nothing was moved. The checklists say which spots aren't this map's.";
+          const done = b.writing();
+          putting = true;
+          let more;
+          try { more = await settleAll(labels, [], true); } finally { putting = false; done(); }
+          if (left() || !more) return "";
+          b.notify();
+          return more.length ? more.join(" ") : "The spots already were this map's.";
+        });
+    }
     async function putOnHere(out, labels, before, whole) {
+        b.offer("");
         const refusedOp = { ok: false, status: 0, error: { code: "unknown", message: "" } };
         for (const fn of o.starters || []) { try { fn(); } catch { /* a part gone meanwhile */ } }
         const res = await putOnArena({
@@ -1324,9 +1333,9 @@ export function mount(doc = document, env = {}) {
           // the arena keeps its old map, whose spots stay, until this one goes in: nothing is
           // written now. Once it's in, the checklists say which spots a mode isn't using.
           pendingNow = true;
-          owed = { labels, before, whole };
+          b.wait(waitWords(name));
           watchPending();
-          return { ok: true, pending: true, words: `${words} Once it's in, this page sets the game modes' spots and the spawns from it, if it is still open; otherwise Map and modes offers them with Use it.` };
+          return { ok: true, pending: true, words: `${words} Once it's in, this page offers to move the game modes' spots to it, if it is still open; either way, the checklists say which spots aren't this map's, with Use it.` };
         }
         fileName = name;
         download(out);
@@ -1388,7 +1397,10 @@ export function mount(doc = document, env = {}) {
       if (!mm) return "The random map couldn't be drawn. Try again.";
       const served = g.ok ? g.serves.map(nameOf) : [];
       const words = randomWords(g, arena, nameOf);
-      const drawn = b.draftMap({ bytes, map: mm, labels: g.labels, name: "Random map", words });
+      // a route over Escort's limit: the zone would refuse Route, so this map can't go on as it is
+      const route = (g.checks || []).find((x) => x.id === "route" && !x.ok);
+      const blocked = route ? `Its escort route has ${route.value}: the zone would refuse it. Make another map before Put on.` : "";
+      const drawn = b.draftMap({ bytes, map: mm, labels: g.labels, name: "Random map", words, blocked });
       if (drawn === null) return `A Put on to ${arena} is under way: make a new map once it's done.`;
       box.scrollIntoView?.({ block: "start", behavior: "smooth" });
       const made = !g.ok ? "Made a map that failed its checks" : served.length ? `Made a map for ${list(served)}` : "Made a map";
