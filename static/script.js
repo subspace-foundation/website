@@ -87,13 +87,14 @@ export function compileWords(errors) {
 }
 
 /** The sentence for a refused script op: the zone's refusals in plain words, the rest as
-    `fallback(r)` says them. */
-export function scriptRefusal(r, fallback) {
+    `fallback(r)` says them. `read`: the op only read. */
+export function scriptRefusal(r, fallback, { read = false } = {}) {
   const err = r && r.data && r.data.error ? r.data.error : {};
   const zcode = r && r.error && r.error.code === "zone_error" ? err.zone_code : "";
   const d = err.detail || {};
   switch (zcode) {
-    case "forbidden": return "The zone doesn't let you change this arena's scripts. Only its owner can, while the zone's operator has scripts on.";
+    case "forbidden": if (read) return "The zone doesn't let you see this arena's scripts.";
+      return "The zone doesn't let you change this arena's scripts. Only its owner can, while the zone's operator has scripts on.";
     case "wrong_state": return "The arena is not open now, so its scripts can't be changed.";
     case "limit_reached":
       if (d.limit === "per_minute") return "That is a lot of changes in a minute. Wait a moment and try again.";

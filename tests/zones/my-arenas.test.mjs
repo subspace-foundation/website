@@ -1124,6 +1124,17 @@ test("Scripts: a co-mod reads the scripts and the log and changes nothing", asyn
   assert.deepEqual(writes, []);
 });
 
+test("Scripts: staff change an arena's scripts as its owner does", async () => {
+  const { view, fetch } = await scriptsTab("pub");
+  assert.match(view.textContent, /Staff/);
+  const code = view.querySelector(".sc-code");
+  await code.type_("print('staff')");
+  await view.querySelector(".sc-save").click();
+  await settle();
+  assert.deepEqual(ops(fetch, "set_arena_script"), [{ name: "pub", script: "game", source: "print('staff')" }]);
+  assert.match(view.textContent, /It compiled, and the zone keeps it\./);
+});
+
 test("Scripts: a read-only arena has no Scripts in its menu", async () => {
   const { view } = await scriptsTab("jackpot");
   const tabs = view.querySelector("nav").children.filter((c) => c.tagName === "A" && (c.href || "").includes("arena="));

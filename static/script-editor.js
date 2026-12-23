@@ -31,7 +31,7 @@ export async function showScripts(sec, name, ctx) {
   sec.append(loading);
   const read = await ask("list_arena_scripts", { name });
   if (!read) return handle;
-  if (!read.ok) { loading.textContent = words(read); loading.className = "formmsg"; return handle; }
+  if (!read.ok) { loading.textContent = scriptRefusal(read, refused, { read: true }); loading.className = "formmsg"; return handle; }
   loading.remove();
   const got = read.data && read.data.ok ? read.data.ok : {};
   let scripts = Array.isArray(got.scripts) ? got.scripts.filter((s) => s && typeof s.script === "string") : [];
@@ -73,6 +73,8 @@ export async function showScripts(sec, name, ctx) {
         sw.id = id("sc-on");
         sw.checked = s.enabled === true;
         sw.disabled = !on && s.enabled !== true;
+        sw.dataset.script = s.script;
+        sw.setAttribute("aria-label", `Run ${s.script}`);
         const swL = el("label", "switch sc-switch");
         swL.setAttribute("for", sw.id);
         swL.append(sw, el("span", "track"), el("span", "", s.enabled === true ? "On" : "Off"));
@@ -113,6 +115,7 @@ export async function showScripts(sec, name, ctx) {
     const entry = r.data && r.data.ok && r.data.ok.script;
     if (entry && typeof entry.script === "string") put(entry);
     drawList();
+    listBox.all?.().find((e) => e.dataset && e.dataset.script === script && e.tagName === "INPUT")?.focus?.();
     say(msg, enabled ? `${script} is on.` : `${script} is off.`, "ok");
     changed();
   }
@@ -190,7 +193,7 @@ export async function showScripts(sec, name, ctx) {
   const showCount = () => {
     const n = sourceBytes(code.value);
     count.textContent = `${sizeWords(n)} of 64 KiB${handle.dirty() ? " · not saved" : ""}`;
-    discard.hidden = !handle.dirty() || !current || current.saved === null;
+    discard.hidden = !handle.dirty();
   };
   code.addEventListener("input", showCount);
   handle.dirty = () => !!current && write && on && code.value !== (current.saved ?? "");
@@ -240,6 +243,7 @@ export async function showScripts(sec, name, ctx) {
     if (!r.ok) { say(edMsg, words(r)); edMsg.focus?.(); return; }
     const entry = r.data && r.data.ok && r.data.ok.script;
     if (entry && typeof entry.script === "string") put(entry);
+    if (!current) { drawList(); return; }
     current = { name: current.name, saved: sending };
     codeL.textContent = `Script: ${current.name}`;
     showCount();
@@ -249,7 +253,8 @@ export async function showScripts(sec, name, ctx) {
     changed();
   });
   discard.addEventListener("click", () => {
-    if (!current || current.saved === null) return;
+    if (!current) return;
+    if (current.saved === null) { closeEditor(); drawList(); say(msg, "The new script is discarded.", "info"); return; }
     code.value = current.saved;
     showCount();
     say(edMsg, "");
@@ -287,7 +292,6 @@ export async function showScripts(sec, name, ctx) {
     dataBox.append(el("p", "hint sc-store", `The scripts keep ${sizeWords(storeBytes)}${of} of saved data together: players' progress and anything else they store. It stays when a script is changed or removed.`));
     if (write) {
       const wipe = button("Wipe the saved data", "btn btn-text btn-sm sc-wipe");
-      wipe.disabled = storeBytes === 0;
       dataBox.append(wipe);
       wipe.addEventListener("click", () => confirmWipe(wipe));
     }
@@ -315,10 +319,16 @@ export async function showScripts(sec, name, ctx) {
       say(dataMsg, "Asking the zone…", "info");
       const r = await ask("wipe_arena_script_data", { name, confirm: name });
       if (!r) return;
-      if (!r.ok) { yes.disabled = false; say(dataMsg, words(r)); return; }
+      if (!r.ok) {
+        yes.disabled = false;
+        const bad = r.data && r.data.error && r.data.error.zone_code === "bad_request";
+        say(dataMsg, bad ? "The zone didn't take the arena's name as the confirmation. Try again." : words(r));
+        return;
+      }
       storeBytes = 0;
       drawData(); // the editor and its unsaved text are left as they are
       say(dataMsg, "The saved data is wiped.", "ok");
+      dataMsg.focus?.();
       changed();
     });
   }

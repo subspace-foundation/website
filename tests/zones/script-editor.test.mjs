@@ -198,7 +198,8 @@ test("the wipe needs the arena's name typed, sends it as confirm, and keeps unsa
 test("Remove asks first, then removes; the arena's data stays", async () => {
   const zone = scriptZone({ scripts: { game: { source: "a", enabled: true }, greeting: { source: "b", enabled: false } } });
   const { sec, row } = await open({ zone });
-  assert.match(row("greeting").textContent, /Off/);
+  assert.equal(row("greeting").querySelector(".sc-state").textContent, "Off");
+  assert.equal(row("greeting").querySelector(".sc-enabled").getAttribute("aria-label"), "Run greeting", "each switch names its script");
   await row("greeting").querySelector(".sc-remove").click();
   assert.match(sec.textContent, /Remove the script greeting\? It stops and its source is gone; the arena's saved data stays\./);
   await sec.querySelector(".sc-remove-yes").click();
@@ -238,8 +239,26 @@ test("off: the note, nothing saved or switched on, but switching off, removing a
   await sw.fire("change");
   await settle();
   assert.equal(zone.have.get("game").enabled, false);
-  assert.ok(row("greeting").querySelector(".sc-remove"));
-  assert.ok(sec.querySelector(".sc-wipe"));
+  await row("greeting").querySelector(".sc-remove").click();
+  await sec.querySelector(".sc-remove-yes").click();
+  await settle();
+  assert.equal(zone.have.has("greeting"), false, "removing works while off");
+  await sec.querySelector(".sc-wipe").click();
+  sec.querySelector(".sc-wipe-name").value = "duel-pit";
+  await sec.querySelector(".sc-wipe-yes").click();
+  await settle();
+  assert.match(sec.textContent, /The saved data is wiped\./, "wiping works while off");
+});
+
+test("a new draft can be discarded, which closes it", async () => {
+  const { sec, code, handle } = await open();
+  sec.querySelector(".sc-new-name").value = "temp";
+  await sec.querySelector(".sc-new-go").click();
+  await code.type_("print(1)");
+  await sec.querySelector(".sc-discard").click();
+  assert.equal(handle.dirty(), false);
+  assert.match(sec.textContent, /The new script is discarded\./);
+  assert.equal(sec.querySelector(".sc-editor").hidden, true);
 });
 
 test("a co-mod reads the scripts, their source and the log, and changes nothing", async () => {
@@ -258,7 +277,7 @@ test("a refused read is said in words; eight scripts leave no Start a script", a
   const k = kit();
   const sec = k.el("div");
   await showScripts(sec, "duel-pit", { ...k, policy: ON, ask: async () => ({ ok: false, status: 409, error: { code: "zone_error" }, data: { error: { zone_code: "forbidden" } } }) });
-  assert.match(sec.textContent, /doesn't let you change this arena's scripts/);
+  assert.match(sec.textContent, /doesn't let you see this arena's scripts/);
   const eight = Object.fromEntries(["game", "a", "b", "c", "d", "e", "f", "g"].map((n) => [n, { source: n, enabled: true }]));
   const { sec: full } = await open({ zone: scriptZone({ scripts: eight }) });
   assert.equal(full.querySelector(".sc-new-go"), null);
