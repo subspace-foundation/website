@@ -372,6 +372,11 @@ export function featureRefusal(r, zoneMessage, labels = {}) {
 
 /* ------------------------------------------------------------ the part */
 
+/** The Game modes intro's second sentence. Only the modes whose spots the site reads from the map's
+    labels (arena-builder/modes.js readsLabels) get a checklist; Base duel and Time Trial don't yet,
+    so the intro doesn't promise one for every mode. */
+export const SPOTS_NOTE = "Where the site can read a mode's spots from the map, its line lists them: ✓ placed, ● still to place.";
+
 /** Appends the arena's Bundles part to `box`: its game modes, then the other bundles running here.
     `content` is the arena's arena_content; `ctx` as showOwnerEditors's, with `part`, `button` and
     `status` from it. */
@@ -414,8 +419,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   const modes = part("Game modes");
   const here = part("Bundles running here");
   modes.append(el("p", "hint", comod
-    ? "The game modes the arena's owner added, each with the spots its mode needs on the map."
-    : "The game modes for your arena, each with the spots its mode needs on the map."),
+    ? `The game modes the arena's owner added. ${SPOTS_NOTE}`
+    : `The game modes for your arena. ${SPOTS_NOTE}`),
   modeKit.ul, modeKit.editor, modeKit.msg);
   // A co-moderator adds nothing, so the Add box and what it says are not theirs.
   if (!comod) modes.append(addBox, addMsg);
