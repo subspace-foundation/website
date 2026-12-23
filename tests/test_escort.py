@@ -1,5 +1,7 @@
 """Escort in the catalogue: 0.1.0, 0.2.0 (matchmaking) and 0.3.0 (for arena owners, website#179)
-signed and published; 0.4.0 (the HUD's layouts, website#167) signed too (website#196), the newest.
+signed and published; 0.4.0 (the HUD's layouts, website#167) signed too (website#196), kept as an
+older version; 0.5.0 (the beacon as a flag, website#424) is a candidate until the maintainer signs
+it.
 
 The real files are checked here as they are, with no network: the pins in sources.toml and the
 feature's own files in features/. A fixture build then shows the new setting, MatchType, reaching
@@ -26,6 +28,8 @@ MATCHMAKING_REV = "4ddbced56f857913236a976f5d60eafe5fabc7e5"
 OWNERS_REV = "eadd22add5a76a46ffbac2047b54f3c0ad3628dc"
 # The oss-server commit of Escort's module 0.4.0 (oss-server#259), the same code as 0.3.0.
 LAYOUTS_REV = "aea265f50d5b69dddb9c00faff612513d86d878d"
+# The oss-server commit of Escort's module 0.5.0, the beacon as a flag (oss-server#109).
+FLAG_REV = "2e93f7677cb280b609146a15900532e42d6eac11"
 # The Escort HUD 1.1.0, with its three layouts (oss-client#356): 0.4.0's pack.
 OSS_CLIENT = "https://github.com/subspace-foundation/oss-client"
 HUD_1_1_REV = "c70ae9d7f20412c7afb8c4428bf1fb6bccdcc11d"
@@ -86,16 +90,16 @@ class RealEscort(unittest.TestCase):
         })
 
     def test_0_4_0_is_signed_with_the_hud_layouts(self):
-        self.assertEqual(escort("feature_candidates"), [])
         [_, _, _, c] = escort("features")
         build.check_feature_entry(c)
-        self.assertEqual((c["name"], c["folder"]), ("Escort 0.4.0", "features/escort"))
+        self.assertEqual((c["name"], c["folder"]), ("Escort 0.4.0", "features/escort-0.4.0"),
+                         "its files as they were signed")
         self.assertEqual((c["module"]["repo"], c["module"]["path"], c["module"]["rev"]),
                          (OSS_SERVER, "examples/lua/escort", LAYOUTS_REV))
         self.assertEqual((c["pack"]["repo"], c["pack"]["path"], c["pack"]["rev"]),
                          (OSS_CLIENT, "examples/escort-hud", HUD_1_1_REV), "the Escort HUD 1.1.0, with layouts")
         self.assertTrue((FEATURES / "foundation.escort-0.4.0.feature.sig").is_file())
-        m, old = manifest("escort"), manifest("escort-0.3.0")
+        m, old = manifest("escort-0.4.0"), manifest("escort-0.3.0")
         self.assertEqual((m["id"], m["version"]), ("foundation.escort", "0.4.0"))
         self.assertEqual(m["pack_settings"], {"layout": {"type": "choice", "from": "layouts"}})
         self.assertEqual(m["owner"]["settings"], {**old["owner"]["settings"], "layout": {}})
@@ -103,9 +107,11 @@ class RealEscort(unittest.TestCase):
 
     def test_the_changelog_and_readme_say_what_match_type_does(self):
         log = (FEATURES / "escort" / "CHANGELOG.md").read_text("utf-8")
-        self.assertEqual(re.findall(r"^## (\S+)", log, re.M), ["0.4.0", "0.3.0", "0.2.0", "0.1.0"])
+        self.assertEqual(re.findall(r"^## (\S+)", log, re.M), ["0.5.0", "0.4.0", "0.3.0", "0.2.0", "0.1.0"])
         self.assertIn("Match type", log)
         self.assertIn("For arena owners", log)
+        kept = (FEATURES / "escort-0.4.0" / "CHANGELOG.md").read_text("utf-8")
+        self.assertEqual(re.findall(r"^## (\S+)", kept, re.M), ["0.4.0", "0.3.0", "0.2.0", "0.1.0"])
         old = (FEATURES / "escort-0.2.0" / "CHANGELOG.md").read_text("utf-8")
         self.assertEqual(re.findall(r"^## (\S+)", old, re.M), ["0.2.0", "0.1.0"])
         readme = (FEATURES / "escort" / "README.md").read_text("utf-8")
@@ -113,6 +119,31 @@ class RealEscort(unittest.TestCase):
         # 0.1.0's own files are not compared here: every normal build (CI's included) checks its
         # bundle against features/foundation.escort-0.1.0.feature.sig, which holds only while they
         # and its pins are as they were signed.
+
+    def test_0_5_0_is_a_candidate_on_the_flag_commit(self):
+        [c] = escort("feature_candidates")
+        build.check_feature_entry(c)
+        self.assertEqual((c["name"], c["folder"]), ("Escort 0.5.0", "features/escort"))
+        self.assertEqual((c["module"]["repo"], c["module"]["path"], c["module"]["rev"]),
+                         (OSS_SERVER, "examples/lua/escort", FLAG_REV))
+        signed = [e for e in escort("features") if e["name"] == "Escort 0.4.0"][0]
+        self.assertEqual(c["pack"], signed["pack"], "the pack is 0.4.0's, unchanged")
+        self.assertFalse((FEATURES / "foundation.escort-0.5.0.feature.sig").exists(),
+                         "a candidate: not signed yet; signing is the maintainer's")
+        m, old = manifest("escort"), manifest("escort-0.4.0")
+        self.assertEqual((m["id"], m["version"]), ("foundation.escort", "0.5.0"))
+        self.assertEqual(m["owner"]["settings"], old["owner"]["settings"],
+                         "CartAsFlag is not an owner setting: the zone's value, on by default, applies")
+        self.assertEqual((m["requires"], m["uses"], m["pack_settings"]),
+                         (old["requires"], old["uses"], old["pack_settings"]))
+
+    def test_the_changelog_and_readme_say_the_beacon_is_a_flag(self):
+        log = (FEATURES / "escort" / "CHANGELOG.md").read_text("utf-8")
+        entry = log.split("## 0.5.0", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("CartAsFlag", entry)
+        self.assertIn("on by default", entry)
+        readme = (FEATURES / "escort" / "README.md").read_text("utf-8")
+        self.assertIn("see the beacon as a flag they can't pick up", readme)
 
 
 # MatchType as Escort 0.2.0's module.toml declares it (oss-server examples/lua/escort at MATCHMAKING_REV).

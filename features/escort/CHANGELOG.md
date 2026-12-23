@@ -1,5 +1,13 @@
 # Changes
 
+## 0.5.0
+
+- The beacon as a flag for players without the HUD pack: the module takes one of the arena's flags
+  and keeps it at the beacon, and refuses every pickup (oss-server#109). Its setting `CartAsFlag`,
+  on by default, does this; an arena another module already runs the flags for runs Escort without
+  the flag, and the module's README tells such an arena's zone to set `CartAsFlag = 0`. The HUD
+  pack is unchanged from 0.4.0.
+
 ## 0.4.0
 
 - The HUD's layout: the Escort HUD 1.1.0 (oss-client#356) offers classic, minimal and

@@ -9,7 +9,8 @@ bringing it to the end of the route; the defenders win by holding it off until t
 - An arena's owner can add it to their own arena from My zones, where the game mode wizard walks
   through the route, the checkpoints and both sides' spawns, stage by stage, on the arena's map.
 - The HUD (beacon, checkpoints, progress, banners and sounds) comes with the feature; players
-  without it still get every announcement as an arena message.
+  without it see the beacon as a flag they can't pick up, and still get every announcement as an
+  arena message.
 - The HUD has three layouts, picked with the setting `layout`: **classic** (a panel at the top with
   the route's bar and its checkpoints under it; the default), **minimal** (one small line in the
   top right corner) and **big-progress** (the route's progress large at the top middle). An arena's
