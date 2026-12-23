@@ -30,6 +30,14 @@ import {
   parseStaged, stagedWords, stagedAddRect, stagedNextStage, stagedNames, stagedAt, stageWhen, stageOpensAt, stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
 } from "./map-place.js";
 import { fromRegions, toRegions } from "./map/labels.js";
+import { fromB64 } from "./map-place.js";
+
+/** The SHA-256 of `bytes` in hex, or "" for none (or no WebCrypto). */
+async function hexSha(bytes) {
+  if (!bytes || !globalThis.crypto?.subtle) return "";
+  const d = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
+  return [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 import { showModeWizard, labelTexts, modeText } from "./mode-wizard.js";
 import { editorHref } from "./map/library.js";
 import { armory, foundry } from "./armory-api.js";
@@ -375,7 +383,7 @@ export function featureRefusal(r, zoneMessage, labels = {}) {
 /** The Game modes intro's second sentence. Only the modes whose spots the site reads from the map's
     labels (arena-builder/modes.js readsLabels) get a checklist; Base duel and Time Trial don't yet,
     so the intro doesn't promise one for every mode. */
-export const SPOTS_NOTE = "Where the site can read a mode's spots from the map, its line lists them: ✓ placed, ◐ on the map but not in use yet, ● still to place.";
+export const SPOTS_NOTE = "Where the site can read a mode's spots from the map, its line lists them: ✓ placed; ◐ on the map but not in use yet, or set to another spot than the map's; ● still to place, or set to a spot that isn't on this map.";
 
 /** Appends the arena's Bundles part to `box`: its game modes, then the other bundles running here.
     `content` is the arena's arena_content; `ctx` as showOwnerEditors's, with `part`, `button` and
@@ -548,7 +556,28 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     if (!r.ok) return { error: zoneMessage(r) };
     const c = r.data && r.data.ok ? r.data.ok : {};
     features = Array.isArray(c.features) ? c.features.filter((f) => f && typeof f.id === "string") : [];
-    return { ok: true };
+    // the map the arena plays (its SHA-256, or "" for none of its own) and one pending, for Use it
+    const sha = c.map && typeof c.map.sha256 === "string" ? c.map.sha256.toLowerCase() : "";
+    return { ok: true, sha, pending: c.pending_map || null };
+  }
+  /** The SHA-256 of the map the checklists read their lines from: the builder's (the arena's map as
+      the page has it), else the arena's as read here. "" when it isn't known. */
+  const linesSha = async () => (placer && typeof placer.sha === "function" ? placer.sha() : (await arenaMap()).sha);
+  /** Words when `fresh` (freshFeatures) says the arena's map is no longer the one the lines were
+      read from (changed elsewhere: staff, a co-mod, another tab, another device), or one is pending;
+      "" when it is that map. The checklists then read the map again. */
+  async function mapMovedWords(fresh) {
+    if (fresh.pending) return `A map is pending for ${name}, so its spots aren't this map's for long: nothing was set. Use it once it's in.`;
+    const was = await linesSha();
+    if (left()) return "";
+    if (fresh.sha && was && fresh.sha === was) return "";
+    if (!fresh.sha && !was) return ""; // the zone's own map, as before: nothing to tell apart
+    return `${name}'s map has changed since this page read it: nothing was set. The lines below are read again from the map it plays now.`;
+  }
+  /** After a refusal for a changed map: the builder or the checklists read the arena's map again. */
+  function readMapAgain() {
+    if (placer && typeof placer.resync === "function") void placer.resync();
+    else void arenaMap(true).then(() => { if (!left()) showList(); });
   }
   const ownOf = (f) => new Map(Object.entries((f && f.settings) || {}).map(([k, v]) => [lower(k), v]));
   /** Sets `typed` (field key → text) in bundle `f`: the words for what happened, or null when the
@@ -613,6 +642,10 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     const now = features.find((x) => x.id === f.id);
     const label = f.name || f.id;
     if (!now) { say(kit.msg, `${label} isn't in the arena any more: nothing was set.`, "info"); showList(); return; }
+    // the line's spot is from the map this page read: written only onto that map
+    const moved = await mapMovedWords(fresh);
+    if (left()) return;
+    if (moved) { say(kit.msg, moved, "info"); readMapAgain(); return; }
     // a spot held that isn't the map's (row.held) is replaced, if it is still the one the line said
     const held = ownOf(now).get(lower(row.key));
     const heldNow = () => { const x = fieldsOf(now).of?.fields.find((y) => y.key === row.key); return (x && modeText(x, held).trim()) || String(held ?? "").trim(); };
@@ -783,9 +816,12 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   const arenaMap = (again = false) => {
     if (mapRead && !again) return mapRead;
     if (again) firstMap = null;
-    mapRead = readMap(askMap, name).then(({ map, r }) => {
-      // The map file's SHA-256 (get_map), which a mode saved to the Armory keeps with its placed values.
-      const sha = map && r && r.ok && r.data && r.data.ok && r.data.ok.map ? String(r.data.ok.map.sha256 || "").toLowerCase() : "";
+    mapRead = readMap(askMap, name).then(async ({ map, r }) => {
+      // The map file's SHA-256 (get_map), which a mode saved to the Armory keeps with its placed values;
+      // where get_map gives none, that of the bytes read (Use it checks the arena still plays them)
+      const m = map && r && r.ok && r.data && r.data.ok ? r.data.ok.map : null;
+      let sha = m ? String(m.sha256 || "").toLowerCase() : "";
+      if (m && !/^[0-9a-f]{64}$/.test(sha)) sha = await hexSha(fromB64(m.data));
       return {
         map,
         sha: /^[0-9a-f]{64}$/.test(sha) ? sha : "",

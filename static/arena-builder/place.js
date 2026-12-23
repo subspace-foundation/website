@@ -858,6 +858,8 @@ export function builderMap(host, kit) {
     askOwnCopy(words) { ownWords = String(words || ""); },
     labels: () => labels,
     dirty: () => changedHere(),
+    /** Whether a Put on is under way (its check included). */
+    sending: () => sending,
     /** The map drawn here (mapOf), the arena's or a new one: where the checklists look for rock. */
     shown: () => mapNow,
     /** This page's own map is pending (`words` say so; "" once it's in): Put on waits for it. */

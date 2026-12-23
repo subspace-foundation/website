@@ -942,6 +942,8 @@ test("Base duel and Time Trial are game modes, though the site reads neither's s
   assert.ok(words(modes).includes(`The game modes for your arena. ${SPOTS_NOTE}`), "the intro, as drawn");
   assert.doesNotMatch(words(modes), /each with the spots its mode needs/);
   assert.match(SPOTS_NOTE, /^Where the site can read a mode's spots from the map/);
+  // a held spot that isn't the map's (website#503) has its marks said too
+  assert.match(SPOTS_NOTE, /◐ on the map but not in use yet, or set to another spot than the map's; ● still to place, or set to a spot that isn't on this map\./);
 });
 
 test("Bundles running here says nothing of zone-wide bundles to a player list_features shows none", async () => {
