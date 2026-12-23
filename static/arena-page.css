@@ -84,6 +84,7 @@
 .ab-need .ok { color: var(--ok); }
 .ab-need .miss { color: var(--warn); }
 .ab-need .unused { color: var(--signal); }
+.ab-need .going { color: var(--warn); }
 .of-need { flex-basis: 100%; margin-top: 4px; }
 .of-need:empty { display: none; }
 .of-offer-need { color: var(--warn); }

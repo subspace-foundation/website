@@ -128,7 +128,7 @@ function labelledMap() {
 const entry = (f, settings = {}, state = "running") => ({ id: f.id, version: f.version, sha256: "a".repeat(64), name: f.name, module: "m", pack: null, settings, state, error: null });
 
 /** The site and a zone where Nova owns duel-pit (Round mode installed) and helps with race. */
-function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap(), zoneFeats = [] } = {}) {
+function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap(), zoneFeats = [], pending = null } = {}) {
   const calls = [];
   let features = structuredClone(installed);
   const zoneError = (zone_code, detail = {}) => [409, { error: { code: "zone_error", message: "The zone said no.", zone_code, detail } }];
@@ -138,7 +138,7 @@ function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND,
       case "zone_info": return [200, { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: policy(more) } }];
       case "list_my_arenas": return [200, { ok: { arenas: [rec("duel-pit", "nova")], helping: [rec("race", "vega", ["nova"])] } }];
       case "arena_log": return [200, { ok: { events: [] } }];
-      case "arena_content": return [200, { ok: { arena: a.name, settings: [], map: null, pending_map: null, files: [], pack: null, features } }];
+      case "arena_content": return [200, { ok: { arena: a.name, settings: [], map: null, pending_map: pending, files: [], pack: null, features } }];
       case "set_arena_feature_settings": {
         const f = features.find((x) => x.id === a.id);
         const changes = [];
@@ -1112,4 +1112,17 @@ test("a co-moderator sets the look too; a bundle no longer listed has no Look", 
   assert.ok(byLabel(part, "Look of CTF HUD"));
   const { part: gone } = await openFeatures(hudSite({ owner_list: ["example.round-mode"] }));
   assert.equal(byLabel(gone, "Look of CTF HUD"), undefined);
+});
+
+test("My zones: while a new map is pending, a spot on the map now is marked as on the map it replaces, with no Use it", async () => {
+  const fetch = fakeSite({
+    map: labelledMap(), catalogue: [CTF, DUEL, HOLD, FLAG], installed: [entry(HOLD, {})],
+    more: { owner_list: ["foundation.ctf", "foundation.duel", "foundation.hold-base", "example.flag-run"], features_max: 8 },
+    pending: { name: "next.lvl", size: 10, sha256: "bb" },
+  });
+  const { part } = await openFeatures(fetch);
+  const [list] = checklists(part);
+  assert.deepEqual(lines(list), ["Base: Red base, on the map now, until next.lvl goes in"]);
+  assert.equal(list.children[0].className, "ab-going", "not a tick");
+  assert.equal(part.all().find((e) => e.getAttribute && /^Use it/.test(e.getAttribute("aria-label") || "")), undefined, "no Use it on a map about to go");
 });

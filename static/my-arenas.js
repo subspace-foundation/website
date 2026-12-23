@@ -750,18 +750,19 @@ export function mount(doc = document, env = {}) {
       // Place it puts a map on the arena, so it is for a player who may: the owner's map writes
       const canPlace = role !== "read" && !comod && kinds.has("map");
       let builder = null, mapPart = null;
-      const watchers = [], settlers = [];
+      const watchers = [], settlers = [], starters = [];
       const placer = canPlace ? {
         place: (id, row) => (builder ? builder.place(id, row) : false),
         labels: () => (builder ? builder.labels() : null),
         watch: (fn) => { watchers.push(fn); },
         settles: (fn) => { settlers.push(fn); },
+        puts: (fn) => { starters.push(fn); },
         usable: () => (builder ? builder.usable() : false),
       } : null;
       const build = canPlace ? (box, bytes, m) => {
         const mm = mapOf(bytes);
         if (!mm) return false;
-        const hook = mountBuilder(box, { zone, arena, bytes, m, mm, content, policy, left, showPending, settlers,
+        const hook = mountBuilder(box, { zone, arena, bytes, m, mm, content, policy, left, showPending, settlers, starters,
           canSettings: kinds.has("settings"),
           onPut: () => { if (mapPart) void editors(["map"], mapPart, true); } });
         builder = hook.builder;
@@ -1113,8 +1114,11 @@ export function mount(doc = document, env = {}) {
       as set_arena_map would replace it unseen. A pending map goes in once the arena is empty: the
       builder reads the arena again every POLL_MS while one is pending, and nothing here relies on
       a restart putting it in. */
-  /** How often the builder reads the arena again while a map is pending (ms). */
-  const POLL_MS = 20000;
+  /** How often the builder reads the arena again while a map is pending (ms): arena_content
+      alone, and only while the page is in view. The site relays 120 zone ops per 10 minutes per
+      account (site-service docs/api.md, "The zone link"), and every other action on the site
+      shares them. */
+  const POLL_MS = 60000;
   function mountBuilder(box, o) {
     const { zone, arena, left } = o;
     const button = (words, cls = "btn btn-secondary btn-sm") => { const b = el("button", cls, words); b.type = "button"; return b; };
@@ -1129,12 +1133,26 @@ export function mount(doc = document, env = {}) {
     // doesn't promise that (its players re-enter), so none is offered for it: the page checks again
     // now and then while one is pending, and when it comes back into view.
     const heldWords = (p) => `${p.name} is waiting to go on ${arena} once it's empty, put on from elsewhere. Placing waits for it: a Put on from here would replace it unseen. This page picks it up once it's in.`;
-    let poll = null;
+    let poll = null, pendingSha = "";
     const later = (fn, ms) => { const t = (win.setTimeout || setTimeout)(fn, ms); t?.unref?.(); return t; };
-    /** While a map is pending, what the arena has is read again every POLL_MS. */
+    /** While a map is pending, arena_content is read again every POLL_MS, while the page is in
+        view (a hidden page reads nothing: coming back into view catches up, as on focus). get_map
+        (up to MapMaxBytes) is read only once the pending map has gone in or changed. */
     const watchPending = () => {
       if (poll || left() || !pendingNow) return;
-      poll = later(() => { poll = null; if (left() || !pendingNow) return; resync(); syncing?.finally(watchPending); }, POLL_MS);
+      poll = later(async () => {
+        poll = null;
+        if (left() || !pendingNow) return;
+        if (doc.hidden) return; // the chain stops; visibilitychange or focus starts it again
+        if (putting || syncing) { watchPending(); return; } // a Put on or a read under way: next time
+        const c = await ask(zone, "arena_content", { name: arena });
+        if (left()) return;
+        const p = c && c.ok ? (okOf(c) || {}).pending_map : undefined;
+        if (p && p.sha256 && p.sha256 === pendingSha) { watchPending(); return; } // still the same one
+        if (p === undefined) { watchPending(); return; } // not read: try again later
+        resync();
+        syncing?.finally(watchPending);
+      }, POLL_MS);
     };
 
     /** Download the map: `bytes`, the map the arena plays now. */
@@ -1171,6 +1189,7 @@ export function mount(doc = document, env = {}) {
       o.showPending(p && p.name ? p.name : null);
       const was = pendingNow && known; // a map was pending, as this page knew it
       pendingNow = !!p;
+      pendingSha = p && p.sha256 ? p.sha256 : "";
       known = true;
       watchPending();
       if (p) {
@@ -1235,17 +1254,24 @@ export function mount(doc = document, env = {}) {
         } catch { return null; }
       },
       check: async () => sync(await readArena(), true),
+      // `putting` lasts the whole Put on, the settings writes after it included: a focus or map op
+      // meanwhile doesn't take this page's own new map for one changed elsewhere
       putOn: async (out, labels, before) => {
-        const refusedOp = { ok: false, status: 0, error: { code: "unknown", message: "" } };
         putting = true;
-        let res;
-        try {
-          res = await putOnArena({
-            upload: (kind, bytes) => upload(fetchImpl, kind, bytes),
-            sha256Hex, sameUpload,
-            ops: async (zid, op, args) => (await ask(zid, op, args)) || refusedOp,
-          }, a, zoneFileName(fileName, ".lvl"), out);
-        } finally { putting = false; }
+        try { return await putOnHere(out, labels, before); } finally { putting = false; }
+      },
+      onPut: o.onPut,
+      // the arena's map, loaded here: its name for the next Put on, and Download
+      onLoad: (next) => { fileName = next.name || fileName; download(next.bytes); },
+    });
+    async function putOnHere(out, labels, before) {
+        const refusedOp = { ok: false, status: 0, error: { code: "unknown", message: "" } };
+        for (const fn of o.starters || []) { try { fn(); } catch { /* a part gone meanwhile */ } }
+        const res = await putOnArena({
+          upload: (kind, bytes) => upload(fetchImpl, kind, bytes),
+          sha256Hex, sameUpload,
+          ops: async (zid, op, args) => (await ask(zid, op, args)) || refusedOp,
+        }, a, zoneFileName(fileName, ".lvl"), out);
         if (left()) return null;
         const words = putWords(a, res, (x) => (x.stage === "upload" ? uploadWords(x.r) : ownerRefusal(x.r, zoneMessage)));
         if (!res.ok) return { ok: false, words };
@@ -1267,11 +1293,7 @@ export function mount(doc = document, env = {}) {
         if (left()) return null;
         if (sp) more.push(sp);
         return { ok: true, pending: false, words: [words, ...more].join(" ") };
-      },
-      onPut: o.onPut,
-      // the arena's map, loaded here: its name for the next Put on, and Download
-      onLoad: (next) => { fileName = next.name || fileName; download(next.bytes); },
-    });
+    }
     // Use it sets spots from the arena's own map: not over a draft, nor while a map is pending
     b.usable = () => known && !pendingNow && !b.dirty();
 
@@ -1304,6 +1326,11 @@ export function mount(doc = document, env = {}) {
       resync();
     };
     win.addEventListener?.("focus", back);
+    const seen = () => {
+      if (left()) { doc.removeEventListener?.("visibilitychange", seen); return; }
+      if (!doc.hidden) resync();
+    };
+    doc.addEventListener?.("visibilitychange", seen);
     return { builder: b, link(x) { dl = x; } };
   }
 

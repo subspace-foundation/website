@@ -509,6 +509,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     box.replaceChildren();
     showChecklist(box, rows, {
       el, button, name: f.name || f.id,
+      // My zones (no builder): the map read is the arena's, with another one pending to replace it
+      pending: !placer && content.pending_map ? content.pending_map.name || "a new map" : "",
       place: listed.has(f.id) ? (row) => placeSpot(f, row, kit) : null,
       use: listed.has(f.id) && mayUse() ? (row, b) => useSpot(f, row, b, kit) : null,
     });
@@ -609,6 +611,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       it, and no map pending to replace it). */
   const mayUse = () => (placer && typeof placer.usable === "function" ? placer.usable() : !content.pending_map);
   if (placer && typeof placer.settles === "function") placer.settles(settleFromLabels);
+  // a new Put on: what an earlier Use it said is old news
+  if (placer && typeof placer.puts === "function") placer.puts(() => { say(modeKit.msg, ""); say(otherKit.msg, ""); });
 
   /** Place it: on the builder's map in place (ctx.placer), or the bundle's settings, whose map form
       places it and whose Save sends it. */

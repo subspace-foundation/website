@@ -159,7 +159,14 @@ export function showChecklist(host, rows, hooks) {
     // a spot on the map that the mode's settings don't hold yet: the mode isn't using it (website#476),
     // and Use it sets it, where the player may (hooks.use, with hooks.name, the mode's name)
     const unused = r.ok && r.use && typeof use === "function";
-    const li = el("li", unused ? "ab-unused" : r.ok ? "ab-ok" : "ab-miss");
+    // a map pending (hooks.pending, its name): a spot on the map now is on the map it replaces
+    const going = r.ok && hooks.pending;
+    const li = el("li", going ? "ab-going" : unused ? "ab-unused" : r.ok ? "ab-ok" : "ab-miss");
+    if (going) {
+      li.append(el("span", "going", "…"), el("span", "grow", `${r.say} now, until ${hooks.pending} goes in`));
+      ul.append(li);
+      continue;
+    }
     li.append(unused ? el("span", "unused", "◐") : el("span", r.ok ? "ok" : "miss", r.ok ? "✓" : "●"), el("span", "grow", unused ? `${r.say}, but ${hooks.name || "the mode"} isn't using it` : r.say));
     if (unused) {
       const b = button("Use it", "btn btn-secondary btn-sm");
