@@ -1697,7 +1697,7 @@ test("Map and modes: team spawns the arena's settings hold that aren't the map's
   const { st, fetch, view } = await wentIn({ spawns: [spawn("Team0-X", "1"), spawn("Team0-Y", "1"), spawn("Team0-Radius", "1"), spawn("Team1-X", "1"), spawn("Team1-Y", "1"), spawn("Team1-Radius", "1")] });
   const line = view.querySelector(".ab-spawns");
   assert.equal(line.hidden, false);
-  assert.match(line.textContent, /Red spawn and Blue spawn: set in duel-pit's settings to other spots than the map's/);
+  assert.match(line.textContent, /Red spawn and Blue spawn: set in the arena's settings to other spots than the map's/);
   await line.button("Use the map's").click();
   for (let i = 0; i < 6; i++) await settle();
   const [set] = ops(fetch, "set_arena_settings");

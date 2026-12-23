@@ -1377,7 +1377,7 @@ export function mount(doc = document, env = {}) {
       const li = el("li", "ab-unused");
       const go = button("Use the map's");
       go.setAttribute("aria-label", "Use the map's spawns");
-      li.append(el("span", "unused", "◐"), el("span", "grow", `${list(off.names)}: set in ${arena}'s settings to ${off.names.length > 1 ? "other spots" : "another spot"} than the map's`), go);
+      li.append(el("span", "unused", "◐"), el("span", "grow", `${list(off.names)}: set in the arena's settings to ${off.names.length > 1 ? "other spots" : "another spot"} than the map's`), go);
       ul.append(li);
       const msg = status();
       spawnBox.append(ul, msg);
