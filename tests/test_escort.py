@@ -132,8 +132,8 @@ class RealEscort(unittest.TestCase):
                          "a candidate: not signed yet; signing is the maintainer's")
         m, old = manifest("escort"), manifest("escort-0.4.0")
         self.assertEqual((m["id"], m["version"]), ("foundation.escort", "0.5.0"))
-        self.assertEqual(m["owner"]["settings"], old["owner"]["settings"],
-                         "CartAsFlag is not an owner setting: the zone's value, on by default, applies")
+        self.assertEqual(m["owner"]["settings"], dict(old["owner"]["settings"], CartAsFlag={}),
+                         "an arena's owner may turn CartAsFlag off; the rest is 0.4.0's")
         self.assertEqual((m["requires"], m["uses"], m["pack_settings"]),
                          (old["requires"], old["uses"], old["pack_settings"]))
 
@@ -143,7 +143,20 @@ class RealEscort(unittest.TestCase):
         self.assertIn("CartAsFlag", entry)
         self.assertIn("on by default", entry)
         readme = (FEATURES / "escort" / "README.md").read_text("utf-8")
-        self.assertIn("see the beacon as a flag they can't pick up", readme)
+        flat = " ".join(readme.split())
+        self.assertIn("see the beacon as a flag they can't pick up", flat)
+        self.assertIn("with the setting `CartAsFlag` on (the default) and no other module holding the arena's "
+                      "flags", flat)
+        self.assertIn("built-in flag game", entry)
+        self.assertIn('sorts after "escort"', entry)
+        self.assertIn("owner may turn `CartAsFlag` off", entry)
+
+    def test_the_0_5_0_readme_says_bundle(self):
+        # website#368's wording: a bundle's README takes "bundle" at its next version (test_wording), and
+        # 0.5.0 is that version for Escort, since signing freezes it.
+        readme = (FEATURES / "escort" / "README.md").read_text("utf-8")
+        self.assertIn("comes with the bundle", readme)
+        self.assertNotIn("comes with the feature", readme)
 
 
 # MatchType as Escort 0.2.0's module.toml declares it (oss-server examples/lua/escort at MATCHMAKING_REV).
