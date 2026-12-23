@@ -411,6 +411,10 @@ export function builderMap(host, kit) {
   // put on holds placing and Put on (hold(words)), as a Put on would replace it unseen
   let isReady = kit.ready !== false, held = "", sending = false, declined = null;
   let mapNow = kit.map;
+  // a whole new map here (draftMap: a random map), not on the arena yet: { bytes, name }; the
+  // arena's map, its name and its labels stay in `bytes`, `arenaMap`, `arenaName` and `saved`
+  let fresh = null, arenaMap = kit.map, arenaName = kit.mapName;
+  const changedHere = () => !!fresh || !sameLabels(labels, saved);
   let bounds = mapBounds(mapNow && mapNow.tiles);
   let whole = wholeView(bounds);
   let view = whole;
@@ -637,15 +641,29 @@ export function builderMap(host, kit) {
   }
 
   function showDraft() {
-    const dirty = !sameLabels(labels, saved);
+    const dirty = changedHere();
     draft.hidden = !dirty || !!tool;
-    if (dirty) draftHead.textContent = `The map's labels have changed here. ${kit.arena} keeps its map until you put this one on.`;
+    if (dirty) draftHead.textContent = fresh
+      ? `${fresh.name} is a new map here, not on ${kit.arena}. ${kit.arena} keeps its map until you put this one on.`
+      : `The map's labels have changed here. ${kit.arena} keeps its map until you put this one on.`;
     if (!dirty) confirm.replaceChildren();
     putB.disabled = !isReady || !!held || sending;
     putB.title = held || (isReady ? "" : `Reading what ${kit.arena} has…`);
   }
 
+  /** Shows map `m` (mapOf) with its caption. */
+  function showMap(m, words) {
+    if (tool) stop();
+    mapNow = m;
+    src = null;
+    bounds = mapBounds(mapNow && mapNow.tiles);
+    whole = wholeView(bounds);
+    view = whole;
+    caption.textContent = words;
+  }
+
   dropB.addEventListener("click", () => {
+    if (fresh) { fresh = null; showMap(arenaMap, `${arenaName} · the map with its labels`); }
     labels = saved.slice();
     confirm.replaceChildren();
     say(draftMsg, "Changes discarded: the map is as the arena has it.", "info");
@@ -667,10 +685,11 @@ export function builderMap(host, kit) {
     let out;
     try {
       let bmp = null;
-      try { out = mapWithLabels(bytes, labels); } catch {
+      const from = fresh ? fresh.bytes : bytes;
+      try { out = mapWithLabels(from, labels); } catch {
         bmp = await kit.classicBmp();
         if (!bmp) throw new Error("The classic tiles that keep this map's labels haven't loaded. Try again in a moment.");
-        out = mapWithLabels(bytes, labels, bmp);
+        out = mapWithLabels(from, labels, bmp);
       }
     } catch (err) {
       done();
@@ -684,6 +703,8 @@ export function builderMap(host, kit) {
     if (!res.ok) { done(); say(draftMsg, res.words); draftMsg.focus?.(); return; }
     bytes = out;
     saved = sent.slice();
+    // a new map goes on under the arena's own file name, as any Put on does
+    if (fresh) { arenaMap = mapNow; fresh = null; caption.textContent = `${arenaName} · the map with its labels`; }
     ownAsked = true;
     done();
     for (const w of watchers) w(labels); // the draft is the arena's: the checklists may offer Use it
@@ -765,6 +786,9 @@ export function builderMap(host, kit) {
       if (tool) stop();
       bytes = next.bytes;
       mapNow = next.map;
+      arenaMap = next.map;
+      if (next.name) arenaName = next.name;
+      fresh = null;
       src = null;
       bounds = mapBounds(mapNow && mapNow.tiles);
       whole = wholeView(bounds);
@@ -786,7 +810,7 @@ export function builderMap(host, kit) {
         say(draftMsg, `${words} The map here is the arena's now.`, "info");
         if (kit.onLoad) kit.onLoad(next);
       };
-      if (!tool && sameLabels(labels, saved)) { load(); return true; }
+      if (!tool && !changedHere()) { load(); return true; }
       // kept over this very map: not asked again (on coming back to the page) until it changes, or
       // until Put on (`ask`)
       const sameMap = declined && next.bytes && declined.length === next.bytes.length && declined.every((v, i) => v === next.bytes[i]);
@@ -811,7 +835,35 @@ export function builderMap(host, kit) {
         content says it shares the zone's map. */
     askOwnCopy(words) { ownWords = String(words || ""); },
     labels: () => labels,
-    dirty: () => !sameLabels(labels, saved),
+    dirty: () => changedHere(),
+    /** For tests: the map drawn here (mapOf), the arena's or a new one. */
+    shown: () => mapNow,
+    /** A whole new map here, as a draft: `next` { bytes (a .lvl, its labels aside), map (mapOf),
+        labels, name, words } (a random map). Put on sends it with its labels, as for any draft;
+        Discard goes back to the arena's map. Over a change here, the player is asked first: false
+        then, true when it is drawn at once. */
+    draftMap(next) {
+      const go = () => {
+        reloadBox.replaceChildren();
+        fresh = { bytes: next.bytes, name: next.name };
+        showMap(next.map, `${next.name} · a new map, not on ${kit.arena} yet`);
+        labels = (next.labels || []).slice();
+        confirm.replaceChildren();
+        changed();
+        say(draftMsg, next.words || "", "info");
+        if (!draft.hidden) putB.focus?.();
+      };
+      if (!changedHere()) { go(); return true; }
+      const yes = button("Use the new map", "btn btn-primary btn-sm");
+      const no = button("Keep my changes", "btn btn-text btn-sm");
+      const acts = el("div", "acts");
+      acts.append(yes, no);
+      reloadBox.replaceChildren(el("p", "", `A new map here replaces the changes on this page, which aren't on ${kit.arena}.`), acts);
+      yes.addEventListener("click", go);
+      no.addEventListener("click", () => { reloadBox.replaceChildren(); putB.focus?.(); });
+      yes.focus?.();
+      return false;
+    },
     placing: () => tool,
     watch(fn) { watchers.add(fn); return () => watchers.delete(fn); },
     stop,

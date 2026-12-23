@@ -11,6 +11,8 @@ import {
   sameLabels, mapWithLabels, builderMap, BASE_SIDE, nameSpots, spawnChanges, spawnName,
 } from "../../static/arena-builder/place.js";
 import { modeChecklist } from "../../static/arena-builder/modes.js";
+import { forModes } from "../../static/map/mapgen/for-modes.js";
+import { mapOf } from "../../static/map-place.js";
 import { ownerFields } from "../../static/zone-owner-features.js";
 import { fromRegions } from "../../static/map/labels.js";
 import { Elvl } from "../../static/map/elvl.js";
@@ -534,4 +536,100 @@ test("nameSpots: names near each other don't overlap, and none runs off the canv
   // zoomed in elsewhere: a label off the canvas gets no name pulled to its edge
   const off = nameSpots([{ kind: "spawn", team: 0, name: "Red spawn", x: 10, y: 10, r: 3 }], 8, -4000, -4000, W, (t) => t.length * 7, 14);
   assert.deepEqual(off, []);
+});
+
+/* ------------------------------------------------------------ a whole new map as a draft (website#477) */
+
+/** A random map for CTF and Duel, as My arenas' Random map makes it: { bytes, map, labels, name }. */
+function randomDraft(seed = 11) {
+  const g = forModes(seed, ["foundation.ctf", "foundation.duel"]);
+  const bytes = Lvl.serialize(g.grid, null);
+  return { g, next: { bytes, map: mapOf(bytes), labels: g.labels, name: "Random map", words: "A random map for Capture the flag and Duel." } };
+}
+
+test("builderMap: a new map is a draft with its labels; Put on sends its tiles with them, and it is the arena's", async () => {
+  const { host, b, sent } = kit();
+  const arenaBytes = b.bytes();
+  const { g, next } = randomDraft();
+  b.draftMap(next);
+  assert.ok(b.dirty(), "a new map, not on the arena");
+  assert.deepEqual(b.labels(), g.labels);
+  assert.equal(b.bytes(), arenaBytes, "bytes() stays the arena's map until Put on");
+  const draft = host.querySelector(".ab-draft");
+  assert.equal(draft.hidden, false);
+  assert.match(draft.textContent, /Random map is a new map here, not on duel-pit\. duel-pit keeps its map until you put this one on\./);
+  assert.match(host.querySelector("figcaption").textContent, /Random map · a new map, not on duel-pit yet/);
+  assert.match(host.textContent, /A random map for Capture the flag and Duel\./);
+  await draft.button("Put on duel-pit").click();
+  await settle();
+  assert.equal(sent.length, 1);
+  const { grid, prefix } = Lvl.parse(sent[0].bytes);
+  assert.equal(Buffer.compare(Buffer.from(grid), Buffer.from(g.grid)), 0, "the new map's tiles");
+  assert.deepEqual(fromRegions(Elvl.regions(prefix)), g.labels, "with its labels");
+  assert.ok(!b.dirty(), "the arena has it now");
+  assert.equal(b.bytes(), sent[0].bytes);
+  assert.equal(host.querySelector("figcaption").textContent, "duel-pit.lvl · the map with its labels", "under the arena's file name");
+});
+
+test("builderMap: Discard on a new map goes back to the arena's map and labels", async () => {
+  const { host, b, sent } = kit();
+  const before = b.labels();
+  b.draftMap(randomDraft().next);
+  await host.querySelector(".ab-draft").button("Discard changes").click();
+  assert.ok(!b.dirty());
+  assert.deepEqual(b.labels(), before);
+  assert.deepEqual(b.shown().tiles, [150 | (300 << 12) | (1 << 24), 450 | (300 << 12) | (1 << 24)], "the arena's tiles drawn again");
+  assert.match(host.querySelector("figcaption").textContent, /duel-pit\.lvl · the map with its labels/);
+  assert.equal(sent.length, 0);
+});
+
+test("builderMap: a new map over changes here asks first", async () => {
+  const { host, b } = kit();
+  b.place("foundation.duel", row(DUEL, "SpawnB", b.labels()));
+  b.tap(440, 300);
+  const mine = b.labels();
+  const { g, next } = randomDraft();
+  b.draftMap(next);
+  const ask = host.querySelector(".ab-reload");
+  assert.match(ask.textContent, /A new map here replaces the changes on this page, which aren't on duel-pit\./);
+  assert.deepEqual(b.labels(), mine, "nothing replaced yet");
+  await ask.button("Keep my changes").click();
+  assert.deepEqual(b.labels(), mine);
+  b.draftMap(next);
+  await host.querySelector(".ab-reload").button("Use the new map").click();
+  assert.deepEqual(b.labels(), g.labels);
+});
+
+test("builderMap: the arena's map changing elsewhere over a new map asks first, and Load it drops the new map", async () => {
+  const { host, b } = kit();
+  b.draftMap(randomDraft().next);
+  const other = { bytes: classicMap(), map: { tiles: [10 | (10 << 12) | (1 << 24)], regions: [] }, labels: [], name: "other.lvl" };
+  assert.equal(b.offerReload(other, "changed."), false, "asked: the new map is a change here");
+  await host.querySelector(".ab-reload").button("Load it").click();
+  assert.ok(!b.dirty());
+  assert.match(host.querySelector("figcaption").textContent, /other\.lvl · the map with its labels/);
+  // and Discard after that is the arena's map, not the dropped new one
+  b.place("foundation.duel", row(DUEL, "SpawnB", b.labels()));
+  b.tap(440, 300);
+  await host.querySelector(".ab-draft").button("Discard changes").click();
+  assert.match(host.querySelector("figcaption").textContent, /other\.lvl · the map with its labels/);
+  assert.equal(b.shown(), other.map, "the arena's map now, not the dropped new one");
+});
+
+test("builderMap: a new map is a change even when its labels are the arena's", () => {
+  const { host, b } = kit();
+  const { next } = randomDraft();
+  b.draftMap({ ...next, labels: b.labels() });
+  assert.ok(b.dirty(), "new tiles, the same labels: still not on the arena");
+  assert.equal(host.querySelector(".ab-draft").hidden, false);
+});
+
+test("builderMap: Discard on a new map after the arena's map changed goes back to the arena's new map", async () => {
+  const { host, b } = kit();
+  const other = { bytes: classicMap(), map: { tiles: [10 | (10 << 12) | (1 << 24)], regions: [] }, labels: [], name: "other.lvl" };
+  assert.equal(b.offerReload(other, "changed."), true, "no draft: loaded at once");
+  b.draftMap(randomDraft().next);
+  await host.querySelector(".ab-draft").button("Discard changes").click();
+  assert.equal(b.shown(), other.map);
+  assert.match(host.querySelector("figcaption").textContent, /other\.lvl · the map with its labels/);
 });

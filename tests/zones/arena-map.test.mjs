@@ -149,3 +149,8 @@ test("uploads off and no Armory maps: the note and the editor link, nothing to p
   assert.equal(select(sec), undefined);
   assert.ok(link(sec, "Edit duel-pit's map in the map editor"));
 });
+
+test("My zones' Map part has no Random map: there is no builder's map to draw it on (website#477)", async () => {
+  const sec = await mapPart(fakeSite());
+  assert.equal(sec.all().find((e) => e.tagName === "BUTTON" && /^Random map/.test(e._text || "")), undefined);
+});

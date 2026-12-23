@@ -32,6 +32,8 @@ import { builderMap, spawnChanges, spawnName } from "./arena-builder/place.js";
 import { fromRegions } from "./map/labels.js";
 import { splitAllowed } from "./map/arena-send.js";
 import { mapOf } from "./map-place.js";
+import { Lvl } from "./map/lvl.js";
+import { forModes, cannotWords } from "./map/mapgen/for-modes.js";
 import { putOnArena, putWords, ownCopyWords } from "./map/library.js";
 import { upload, uploadWords } from "./uploads.js";
 import { joinHref } from "./arena-directory.js";
@@ -749,7 +751,7 @@ export function mount(doc = document, env = {}) {
       const sideOff = (text) => side.append(el("p", "hint ow-off", text));
       // Place it puts a map on the arena, so it is for a player who may: the owner's map writes
       const canPlace = role !== "read" && !comod && kinds.has("map");
-      let builder = null, mapPart = null;
+      let builder = null, mapPart = null, random = null;
       const watchers = [], settlers = [], starters = [];
       const placer = canPlace ? {
         place: (id, row) => (builder ? builder.place(id, row) : false),
@@ -764,8 +766,9 @@ export function mount(doc = document, env = {}) {
         if (!mm) return false;
         const hook = mountBuilder(box, { zone, arena, bytes, m, mm, content, policy, left, showPending, settlers, starters,
           canSettings: kinds.has("settings"),
-          onPut: () => { if (mapPart) void editors(["map"], mapPart, true); } });
+          onPut: () => { if (mapPart) void editors(["map"], mapPart, true, { random }); } });
         builder = hook.builder;
+        random = hook.random;
         builder.watch((l) => { for (const w of watchers) w(l); });
         studios.push({ dirty: () => builder.dirty(), what: "The map" }); // leaving with a change not put on asks first
         return hook;
@@ -787,7 +790,7 @@ export function mount(doc = document, env = {}) {
       if (kinds.has("map")) {
         mapPart = el("div", "ma-part");
         side.append(mapPart);
-        await editors(["map"], mapPart, true);
+        await editors(["map"], mapPart, true, { random });
       } else if (!comod) sideOff("This zone's operator has not turned on map changes from the site.");
       if (left()) return;
       const sp = el("p", "hint ma-spawns");
@@ -1150,8 +1153,9 @@ export function mount(doc = document, env = {}) {
         const p = c && c.ok ? (okOf(c) || {}).pending_map : undefined;
         if (p && p.sha256 && p.sha256 === pendingSha) { watchPending(); return; } // still the same one
         if (p === undefined) { watchPending(); return; } // not read: try again later
-        resync();
-        syncing?.finally(watchPending);
+        // a Put on may have started meanwhile, when resync reads nothing: the chain goes on regardless
+        const run = resync();
+        if (run) run.finally(watchPending); else watchPending();
       }, POLL_MS);
     };
 
@@ -1183,7 +1187,10 @@ export function mount(doc = document, env = {}) {
         a Put on, or "". */
     async function sync(now, ask = false) {
       if (!now || !b) return "";
-      if (now.error) return `${arena}'s map couldn't be read to check it first: ${now.error} Nothing was sent.`;
+      if (now.error) {
+        watchPending(); // a read that failed (coming back into view, say) leaves the checks going
+        return `${arena}'s map couldn't be read to check it first: ${now.error} Nothing was sent.`;
+      }
       const mine = b.bytes();
       const p = now.pending;
       o.showPending(p && p.name ? p.name : null);
@@ -1220,7 +1227,13 @@ export function mount(doc = document, env = {}) {
       return loaded ? "" : `${arena}'s map has changed since this page read it. Load it first: a Put on from here would undo that change.`;
     }
     let syncing = null;
-    const resync = () => { if (left() || putting) return; syncing = syncing || readArena().then((n) => sync(n)).finally(() => { syncing = null; }); };
+    /** Reads what the arena has and brings the builder up to date: the read, or null when none was
+        started (the page left, or a Put on under way). */
+    const resync = () => {
+      if (left() || putting) return null;
+      syncing = syncing || readArena().then((n) => sync(n)).finally(() => { syncing = null; });
+      return syncing;
+    };
 
     /** The spawns this draft added or moved (`before` → `after`), set in the arena's settings with
         no reset, after reading the arena anew for which ones its owner may set: the words. */
@@ -1331,7 +1344,33 @@ export function mount(doc = document, env = {}) {
       if (!doc.hidden) resync();
     };
     doc.addEventListener?.("visibilitychange", seen);
-    return { builder: b, link(x) { dl = x; } };
+    /** Random map (website#477): a map made for the game modes on the arena (arena_content, read
+        now), with their spots placed (map/mapgen/for-modes.js), drawn here as a draft that Put on
+        sends. A mode no random map can serve alongside the others is said, and left to Place it.
+        Answers the words for the Map part. */
+    async function random() {
+      const c = await ask(zone, "arena_content", { name: arena });
+      if (left()) return "";
+      if (!c || !c.ok) return `${arena}'s game modes couldn't be read, so no map was made: ${c ? zoneMessage(c) : "the zone didn't answer."}`;
+      const feats = ((okOf(c) || {}).features || []).filter((f) => f && typeof f.id === "string");
+      const nameOf = (id) => { const f = feats.find((x) => x.id === id); return (f && f.name) || id; };
+      const seed = Math.floor(Math.random() * 0x7fffffff);
+      const g = forModes(seed, feats.map((f) => f.id));
+      const bytes = Lvl.serialize(g.grid, null);
+      const mm = mapOf(bytes);
+      if (!mm) return "The random map couldn't be drawn. Try again.";
+      const served = g.serves.map(nameOf);
+      const words = [served.length
+        ? `A random map for ${list(served)}, with ${served.length > 1 ? "their" : "its"} spots placed.`
+        : `A random map. None of ${arena}'s game modes reads its spots from a map, so it is a capture-the-flag map with its spots.`,
+      cannotWords(g.kind, g.cannot, nameOf),
+      `Put it on ${arena}, make another, or Discard it.`].filter(Boolean).join(" ");
+      const drawn = b.draftMap({ bytes, map: mm, labels: g.labels, name: "Random map", words });
+      box.scrollIntoView?.({ block: "start", behavior: "smooth" });
+      const made = served.length ? `Made a map for ${list(served)}` : "Made a map";
+      return drawn ? `${made}: it is on the map above, as a draft.` : `${made}. The map above asks first, as this page has changes of its own.`;
+    }
+    return { builder: b, link(x) { dl = x; }, random };
   }
 
   /** The arena's map, drawn from its tiles (get_map, or `answer`, a get_map answer the page already
@@ -1361,7 +1400,8 @@ export function mount(doc = document, env = {}) {
     }
     const got = lvl ? { name: m.name, bytes } : null;
     if (!small && bytes && globalThis.Blob && globalThis.URL && URL.createObjectURL) {
-      const a = el("a", "btn btn-secondary btn-sm", "Download the map");
+      // the arena's map, named so, as a new map (Random map) may be the draft on show above it
+      const a = el("a", "btn btn-secondary btn-sm", `Download ${arena}'s map`);
       a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
       urls.push(a.href);
       a.download = `${arena}.lvl`;

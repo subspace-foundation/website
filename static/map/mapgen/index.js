@@ -72,10 +72,47 @@ function build(mode, seed, sz, shapes = 2, loose = true) {
   return m;
 }
 
-/** A route's points, about every 18 tiles, with its stops: the checkpoints and the end. */
+/** The most points a route may have: Escort's Route setting takes at most 64 (oss-server
+    examples/lua/escort/module.toml). */
+export const ROUTE_MAX = 64;
+
+/** The corners of a cell path, Douglas-Peucker: every cell dropped is within `eps` cells of the
+    straight leg that replaces it, so with `eps` under the corridor's half-width (2 cells) each leg
+    stays in the carved corridor. Indexes into `path`, the first and last included. */
+function corners(path, eps) {
+  const keep = new Set([0, path.length - 1]);
+  const stack = [[0, path.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    const [ax, ay] = path[a], [bx, by] = path[b];
+    const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
+    let far = -1, worst = eps;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs(dy * (path[i][0] - ax) - dx * (path[i][1] - ay)) / len;
+      if (d > worst) { worst = d; far = i; }
+    }
+    if (far >= 0) { keep.add(far); stack.push([a, far], [far, b]); }
+  }
+  return [...keep].sort((a, b) => a - b);
+}
+
+/** A route's points, at its corners and no more than about 18 tiles apart, at most ROUTE_MAX, with
+    its stops: the checkpoints and the end. */
 function routeLabel(m, tile) {
-  const pts = [];
-  m.path.forEach(([x, y], i) => { if (i % 6 === 0 || i === m.path.length - 1) pts.push(tile(x, y)); });
+  const n = m.path.length;
+  let at = [];
+  // corners, then a point every `gap` cells along the straight legs; a long route gets fewer, farther apart
+  for (let gap = 6; ; gap += 2) {
+    const c = corners(m.path, 1);
+    at = [];
+    for (let k = 0; k < c.length; k++) {
+      at.push(c[k]);
+      if (k + 1 < c.length) for (let i = c[k] + gap; i < c[k + 1] - gap / 2; i += gap) at.push(i);
+    }
+    if (at.length <= ROUTE_MAX || gap > n) break;
+  }
+  if (at.length > ROUTE_MAX) at = corners(m.path, 1.5);
+  const pts = at.map((i) => tile(m.path[i][0], m.path[i][1]));
   const stops = m.battle.map((c) => {
     const [cx, cy] = tile(c.x, c.y);
     let best = 0;

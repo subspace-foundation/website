@@ -54,6 +54,12 @@ export function modeOfFields(fields) {
   return "";
 }
 
+/** Whether a placed path or staged field has more points or stages than field `f` takes (its max). */
+function overMax(f, text) {
+  if (!f || !Number.isInteger(f.max) || (f.type !== "path" && f.type !== "staged_regions")) return false;
+  return String(text).split(";").filter((x) => x.trim()).length > f.max;
+}
+
 /** What a placed field's value is, in words, for its ✓ line: a path's points, a staged field's
     stages, a point's tiles, a region's name. "" for nothing placed. */
 export function placedWords(f, text) {
@@ -99,6 +105,8 @@ export function modeChecklist(fields, labels, id = "", settings = {}) {
     const text = String(texts[f.key] ?? "").trim();
     if (isSet(own.get(lower(f.key)))) rows.push({ ...row, ok: true, say: `${label}: set in this arena's settings`, place: false });
     // on the map, and not in the bundle's settings: `use`, the text Use it would set (showChecklist)
+    // more points or stages than the mode takes: the zone would refuse it, so it is placed again
+    else if (text && overMax(f, text)) rows.push({ ...row, ok: false, say: `${label}: ${placedWords(f, text)} on the map, more than the ${f.max} it takes`, place: true });
     else if (text) rows.push({ ...row, ok: true, say: `${label}: ${placedWords(f, text)}, on the map`, place: false, use: text });
     else if (needsPlacing(f)) rows.push({ ...row, ok: false, say: `${label}: not on the map`, place: true });
   }
