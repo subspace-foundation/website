@@ -616,6 +616,8 @@ test("rights: the view draws while the zone answers; the staff section shows onc
   assert.ok(section(body, "Start an arena"), "the rest of the view is drawn");
   assert.ok(ops(fetch).includes("list_my_arenas"), "and read");
   assert.equal(section(body, "For the zone's staff").hidden, true, "the staff section waits");
+  assert.ok(ops(fetch).includes("arena_log"), "the log is read meanwhile");
+  assert.match(section(body, "Arena log").textContent, /duel/, "and drawn: it is everyone's");
   release();
   await settle();
   assert.equal(section(body, "For the zone's staff").hidden, false);

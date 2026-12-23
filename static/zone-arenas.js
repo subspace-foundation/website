@@ -1073,20 +1073,22 @@ export async function showArenas(z, body, ctx) {
       renderHelping(helping);
     }
 
+    // The Arena log is everyone's: drawn as soon as it is read. Only the staff section waits for
+    // the rights (website#501).
+    const log = await readNewEvents();
+    if (!log || left()) return;
+    if (log.ok) renderLog();
+    else logBody.replaceChildren(el("p", "formmsg", refused(log)));
     decides = decidesArenas(await rightsRead);
     if (left()) return;
     staff.hidden = !decides;
-    const log = await readNewEvents();
-    if (!log || left()) return;
     if (!log.ok) {
-      const t = refused(log);
-      logBody.replaceChildren(el("p", "formmsg", t));
-      queueBody.replaceChildren(el("p", "formmsg", t));
+      queueBody.replaceChildren(el("p", "formmsg", refused(log)));
       allBody.replaceChildren();
       return;
     }
+    if (!decides) return;
     const recs = arenasFromLog(events);
-    if (!decides) { renderLog(); return; }
     const waiting = recs.filter((r) => r.state === "requested");
     // Ask for the pitches the tab doesn't have yet, newest requests first.
     const missing = waiting.filter((w) => !pitches.has(w.name)).sort((x, y) => y.at - x.at).slice(0, QUEUE_PITCHES);

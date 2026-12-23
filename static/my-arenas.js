@@ -27,7 +27,7 @@ import { controlKinds, controlRefusal } from "./arena-controls.js";
 import { showBots, zoneHasBots, ownersMayBots } from "./zone-bots.js";
 import { showScripts } from "./script-editor.js";
 import { zoneHasScripts, NO_SCRIPT_OPS_NOTE } from "./script.js";
-import { myRights, arenaRights, may, botsZoneWide, decidesArenas, rightKinds, rightControls, groupWords, notYoursWords } from "./zone-rights.js";
+import { myRights, arenaRights, botsZoneWide, decidesArenas, rightKinds, rightControls, groupWords, notYoursWords } from "./zone-rights.js";
 import { decodeLvl, drawLvl } from "./lvl-view.js";
 import { builderMap, spawnChanges, spawnName } from "./arena-builder/place.js";
 import { fromRegions, spawnSettings } from "./map/labels.js";
@@ -754,10 +754,11 @@ export function mount(doc = document, env = {}) {
     // the operator's switches, then (where the zone says) the player's rights here: a mod's group has
     // settings, bots and controls; an smod's (an owner's) uploads, bundles, privacy, co-mods, scripts
     const kinds = ar ? rightKinds(ownerKinds(policy), ar) : comod ? comodKinds(policy) : ownerKinds(policy);
-    const featuresOn = zoneHasOwnerFeatures(i) && (may(ar, "arena_features") || may(ar, "arena_settings"));
+    // bundles: the caps the zone's bundle ops take (zonelink_arenas doesn't cover them)
+    const featuresOn = zoneHasOwnerFeatures(i) && (!ar || ar.bundles.has("arena_features") || ar.bundles.has("arena_settings"));
     // a co-mod's way with the bundles (their settings, no adding or removing), for anyone without
     // arena_features here
-    const asComod = ar ? !ar.caps.has("arena_features") : comod;
+    const asComod = ar ? !ar.bundles.has("arena_features") : comod;
     const editors = (parts, box = el("div", "ma-part"), again = false, more = {}) => {
       if (!again) part.append(box); // shown again in place
       return showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, comod: asComod, rights: ar, features: featuresOn, parts, head: false, ...more });

@@ -2593,3 +2593,61 @@ test("rights: the arena page says it is reading the rights while the zone answer
   assert.doesNotMatch(view.textContent, /Reading your rights/);
   assert.ok(view.querySelector("[data-part=settings]"));
 });
+
+/** duel-pit on Map and modes with the builder, Capture the flag installed, the zone's map `st.map`
+    (get_map and arena_content agree on it until a test changes it). */
+async function ctfSettings({ rights, map = classicMapB64(), settings = { BaseA: "North Base" } } = {}) {
+  const st = { map: { name: "duel-pit.lvl", data: map },
+    features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings }] };
+  const fetch = placeSite({
+    ...(rights !== undefined ? { rights } : {}),
+    scriptOp: (op, a) => {
+      if (op === "get_map") return { ok: { arena: a.arena, map: st.map } };
+      if (op === "arena_content") return { ok: { arena: a.name, settings: [], map: { name: st.map.name, size: 8, sha256: shaB64(st.map.data) }, pending_map: null, files: [], pack: null, features: st.features } };
+      return undefined;
+    },
+  });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  return { st, fetch, view: root.querySelector("#ma-arena") };
+}
+const inputFor = (node, label) => {
+  const l = node.all().find((e) => e.tagName === "LABEL" && e._text === label);
+  return l ? node.all().find((e) => e.id === l.getAttribute("for")) : undefined;
+};
+
+test("Map and modes: Settings Save after the map changed on the zone with no focus here writes no map-placed value, and reads the map again (website#506)", async () => {
+  const { st, fetch, view } = await ctfSettings();
+  await view.all().find((e) => e.tagName === "BUTTON" && e.textContent === "Settings of Capture the flag").click();
+  await settle();
+  const editor = view.querySelector(".of-editor");
+  const reads = ops(fetch, "get_map").length;
+  st.map = { name: "other.lvl", data: labelledB64([RED_BASE]) };
+  await inputFor(editor, "Team A's base").type_("rect:1,1,5,5");
+  await inputFor(editor, "Team B's base").type_("rect:10,10,20,20");
+  await editor.querySelector("form").fire("submit");
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0, "the old map's spot never written");
+  assert.match(view.textContent, /duel-pit's map has changed since this form read it, so Team A's base, Team B's base weren't saved\./);
+  assert.ok(ops(fetch, "get_map").length > reads, "the map is read again");
+  assert.match(editor.textContent, /Regions on this map: Red base/, "and the form draws the map read again");
+});
+
+test("rights: zonelink_arenas doesn't give a bundle's install or settings; zonelink_features does (website#501 review)", async () => {
+  const staffOnly = rightsFor({ caps: [], zone: ["zonelink_arenas"] });
+  const a = await viewOf("pub", "map", staffOnly);
+  assert.ok(!partOf(a.view, "features"), "no bundles part");
+  assert.match(a.view.textContent, /Your rights in this arena don't include its game modes and bundles\./);
+  const both = rightsFor({ caps: [], zone: ["zonelink_arenas", "zonelink_features"] });
+  const b = await viewOf("pub", "map", both);
+  assert.ok(partOf(b.view, "features"), "the bundles part, from zonelink_features");
+  // arena_features without arena_settings: add and remove, but no bundle's settings
+  const r = rightsFor();
+  r.arenas = r.arenas.map((x) => (x.arena === "duel-pit" ? { ...x, capabilities: ["arena_features"] } : x));
+  const useIt = (v) => v.all().find((e) => e.getAttribute && /^Use it/.test(e.getAttribute("aria-label") || ""));
+  const all = await ctfSettings({ map: labelledB64([RED_BASE]), settings: {} });
+  assert.ok(useIt(all.view), "Use it, where the rights aren't known");
+  const { view } = await ctfSettings({ rights: r, map: labelledB64([RED_BASE]), settings: {} });
+  assert.equal(view.all().find((e) => e.tagName === "BUTTON" && e.textContent === "Settings of Capture the flag"), undefined);
+  assert.match(view.textContent, /Your rights in this arena don't include its bundles' settings\./);
+  assert.equal(useIt(view), undefined, "no Use it");
+});

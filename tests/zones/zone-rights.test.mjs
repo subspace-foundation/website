@@ -120,3 +120,12 @@ test("the caps are the entry's with the zone-wide group's; a copy of a record's 
   assert.equal(copy.record, null);
   assert.equal(arenaRights(rights, "duel").record, "active");
 });
+
+test("bundles: arena_features and arena_settings held for the arena or zone-wide, or zonelink_features; never from zonelink_arenas", () => {
+  const z = (caps) => ({ zone: { group: "g", level: "smod", capabilities: caps }, arenas: [{ arena: "pub", group: "p", level: "mod", from: "staff", record: null, capabilities: ["arena_settings"] }] });
+  assert.deepEqual([...arenaRights(z(["zonelink_arenas"]), "duel").bundles], [], "the blanket grant leaves bundles out");
+  assert.ok(arenaRights(z(["zonelink_arenas"]), "duel").caps.has("arena_features"), "while its own caps are all there");
+  assert.deepEqual([...arenaRights(z(["zonelink_arenas"]), "pub").bundles], ["arena_settings"], "the arena's own arena_settings");
+  assert.deepEqual([...arenaRights(z(["zonelink_features"]), "duel").bundles].sort(), ["arena_features", "arena_settings"]);
+  assert.deepEqual([...arenaRights(z(["arena_features"]), "duel").bundles], ["arena_features"], "zone-wide arena_features");
+});
