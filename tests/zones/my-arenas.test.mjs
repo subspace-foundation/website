@@ -1140,3 +1140,32 @@ test("Scripts: a read-only arena has no Scripts in its menu", async () => {
   const tabs = view.querySelector("nav").children.filter((c) => c.tagName === "A" && (c.href || "").includes("arena="));
   assert.ok(!tabs.some((a) => a.textContent === "Scripts"));
 });
+
+test("Scripts: a draft started while the tab still loads counts; leaving asks about a script; reloading asks the browser", async () => {
+  const site = scriptSite();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const fetch = async (path, init) => {
+    if (init.body && JSON.parse(init.body).op === "get_arena_script") await gate;
+    return site(path, init);
+  };
+  fetch.calls = site.calls;
+  const asked = [];
+  const unload = [];
+  const window = { confirm: (q) => { asked.push(q); return false; }, addEventListener: (ev, f) => { if (ev === "beforeunload") unload.push(f); } };
+  const { root, loc, ui } = await open(`#zone=${ZID}&arena=duel-pit&tab=scripts`, fetch, { window });
+  const view = root.querySelector("#ma-arena");
+  view.querySelector(".sc-new-name").value = "greeting";
+  await view.querySelector(".sc-new-go").click();
+  await view.querySelector(".sc-code").type_("print('hi')");
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=settings`;
+  ui.route(); await settle();
+  assert.equal(asked.length, 1, "the draft counts though the tab hadn't finished loading");
+  assert.match(asked[0], /^A script on this page has changes you haven't saved/);
+  const e = { preventDefault() { this.prevented = true; } };
+  for (const f of unload) f(e);
+  assert.equal(e.prevented, true);
+  assert.equal(e.returnValue, "");
+  release(); await settle();
+  assert.equal(view.querySelector(".sc-code").value, "print('hi')", "the late first script doesn't replace the draft");
+});

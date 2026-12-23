@@ -230,6 +230,9 @@ export function mount(doc = document, env = {}) {
   // the studios open on this arena's page: { dirty() }; leaving the page with unsaved work there asks first
   let studios = [];
   const unsaved = () => studios.some((h) => (typeof h.dirty === "function" ? h.dirty() : !!h.dirty));
+  // reloading, closing the tab or following a link off the page with unsaved work asks the browser's question
+  const win = env.window || globalThis;
+  if (typeof win.addEventListener === "function") win.addEventListener("beforeunload", (e) => { if (unsaved()) { e.preventDefault(); e.returnValue = ""; } });
   const call = (path, opts) => api(path, opts, fetchImpl);
   const $ = (s) => root.querySelector(s);
   const el = (tag, cls, text) => {
@@ -345,7 +348,8 @@ export function mount(doc = document, env = {}) {
     if (k === shown) return;
     if (unsaved()) {
       const w = env.window || globalThis;
-      if (typeof w.confirm === "function" && !w.confirm("A studio on this page has changes you haven't saved. Leave it and lose them?")) {
+      const what = (studios.find((h) => (typeof h.dirty === "function" ? h.dirty() : !!h.dirty)) || {}).what || "A studio";
+      if (typeof w.confirm === "function" && !w.confirm(`${what} on this page has changes you haven't saved. Leave it and lose them?`)) {
         loc.hash = shownHash; // back where it was; that hash is the one shown, so nothing is drawn again
         if (resetSwitch) resetSwitch(); // and the arena switcher, if that's how they asked to leave
         return;
@@ -770,13 +774,12 @@ export function mount(doc = document, env = {}) {
       let uid = 0;
       const button = (words, cls = "btn") => { const b = el("button", cls, words); b.type = "button"; return b; };
       const status = () => { const m = el("p", "formmsg"); m.setAttribute("role", "status"); m.setAttribute("tabindex", "-1"); return m; };
-      const h = await showScripts(box, arena, {
+      await showScripts(box, arena, {
         el, say, button, status, id: (p) => `${p}-${++uid}`, policy, comod,
         refused: (x) => ownerRefusal(x, zoneMessage),
         ask: async (op, args) => { const r = await ask(zone, op, args); return left() || !r ? null : r; },
+        register: (h) => { if (!left()) studios.push(h); }, // leaving with an unsaved script asks first
       });
-      if (left()) return;
-      studios.push(h); // leaving with an unsaved script asks first
     } else if (tab === "crew") {
       if (role === "owner" && zoneHasComods(i)) {
         const box = el("div", "ma-part ma-comods");

@@ -17,13 +17,15 @@ import {
 
 /** Fills `sec` with the Scripts part for arena `name`. ctx: { el, id, button, status, say, ask(op,
     args) → the site's answer, or null once the page has moved on, policy (zone_info's `arenas`),
-    refused(r) → words, comod (a co-mod: read only), onChanged() }. Returns { dirty() }: whether the
-    editor holds text that isn't saved. */
+    refused(r) → words, comod (a co-mod: read only), onChanged(), register(handle) (called at once,
+    before any await) }. Returns that handle, { dirty(), what }: dirty() is whether the editor holds
+    text that isn't saved. */
 export async function showScripts(sec, name, ctx) {
   const { el, id, button, status, say, ask, policy, refused } = ctx;
   const on = ownerScripts(policy);
   const write = !ctx.comod;
-  const handle = { dirty: () => false };
+  const handle = { dirty: () => false, what: "A script" };
+  if (ctx.register) ctx.register(handle); // before any await: a draft started while the tab loads counts
   const changed = () => { if (ctx.onChanged) ctx.onChanged(); };
   const words = (r) => scriptRefusal(r, refused);
 
@@ -51,6 +53,8 @@ export async function showScripts(sec, name, ctx) {
   box.append(listBox);
   let confirmRemove = null; // the script whose Remove is being confirmed
 
+  /** Focuses the control of class `sel` in the row of `script` (the list is drawn anew after a change). */
+  const focusIn = (sel, script) => { for (const e of listBox.querySelectorAll(sel)) if (e.dataset.script === script) { e.focus?.(); return; } };
   const order = (list) => [...list].sort((a, b) => (a.script === "game" ? -1 : b.script === "game" ? 1 : a.script < b.script ? -1 : a.script > b.script ? 1 : 0));
   const put = (entry) => { scripts = order([...scripts.filter((s) => s.script !== entry.script), entry]); };
 
@@ -89,16 +93,18 @@ export async function showScripts(sec, name, ctx) {
       if (write) {
         const rm = button("Remove", "btn btn-text btn-sm sc-remove");
         rm.setAttribute("aria-label", `Remove ${s.script}`);
-        rm.addEventListener("click", () => { confirmRemove = s.script; drawList(); });
+        rm.dataset.script = s.script;
+        rm.addEventListener("click", () => { confirmRemove = s.script; drawList(); focusIn(".sc-remove-yes", s.script); });
         li.append(rm);
       }
       ul.append(li);
       if (confirmRemove === s.script) {
         const c = el("li", "sc-confirm");
         const yes = button(`Remove ${s.script}`, "btn btn-primary btn-sm sc-remove-yes");
+        yes.dataset.script = s.script;
         const no = button("Cancel", "btn btn-text btn-sm");
         c.append(el("p", "", `Remove the script ${s.script}? It stops and its source is gone; the arena's saved data stays.`), yes, no);
-        no.addEventListener("click", () => { confirmRemove = null; drawList(); });
+        no.addEventListener("click", () => { confirmRemove = null; drawList(); focusIn(".sc-remove", s.script); });
         yes.addEventListener("click", () => remove(s.script, yes));
         ul.append(c);
       }
@@ -115,7 +121,7 @@ export async function showScripts(sec, name, ctx) {
     const entry = r.data && r.data.ok && r.data.ok.script;
     if (entry && typeof entry.script === "string") put(entry);
     drawList();
-    listBox.all?.().find((e) => e.dataset && e.dataset.script === script && e.tagName === "INPUT")?.focus?.();
+    focusIn(".sc-enabled", script);
     say(msg, enabled ? `${script} is on.` : `${script} is off.`, "ok");
     changed();
   }
@@ -138,6 +144,7 @@ export async function showScripts(sec, name, ctx) {
     drawList();
     drawNew();
     say(msg, `${script} is removed.`, "ok");
+    msg.focus?.();
     changed();
   }
 
@@ -158,7 +165,11 @@ export async function showScripts(sec, name, ctx) {
     l.setAttribute("for", nameIn.id);
     const go = button("Start a script", "btn btn-secondary btn-sm sc-new-go");
     const nmsg = status();
-    newBox.append(l, nameIn, go, nmsg, el("p", "hint", "game runs first; the others run after it in the order of their names."));
+    const f = el("form", "sc-new-form");
+    f.setAttribute("novalidate", "");
+    f.append(l, nameIn, go);
+    f.addEventListener("submit", (e) => { e.preventDefault(); go.click(); }); // Enter in the name
+    newBox.append(f, nmsg, el("p", "hint", "game runs first; the others run after it in the order of their names."));
     go.addEventListener("click", () => {
       const n = String(nameIn.value).trim().toLowerCase();
       const p = nameProblem(n, scripts.map((s) => s.script));
@@ -213,12 +224,16 @@ export async function showScripts(sec, name, ctx) {
   }
   function closeEditor() { current = null; code.value = ""; edBox.hidden = true; }
 
+  let opening = 0; // the latest Open: an older one's answer is dropped
   async function openScript(script) {
     if (current && current.name === script && current.saved !== null) { code.focus?.(); return; }
     if (handle.dirty()) { say(msg, `${current.name} has changes you haven't saved. Save them, or Discard them, first.`); msg.focus?.(); return; }
     say(msg, "Reading the script…", "info");
+    const n = ++opening, before = current, text = code.value;
     const r = await ask("get_arena_script", { name, script });
-    if (!r) return;
+    if (!r || n !== opening) return;
+    // something changed while it loaded (a new script started, text typed, another opened): keep that
+    if (current !== before || code.value !== text) { say(msg, ""); return; }
     if (!r.ok) {
       say(msg, words(r));
       if (r.data && r.data.error && r.data.error.zone_code === "no_such_script") { scripts = scripts.filter((s) => s.script !== script); drawList(); }
@@ -235,16 +250,18 @@ export async function showScripts(sec, name, ctx) {
     const p = scriptProblem(code.value);
     if (p) { say(edMsg, p); edMsg.focus?.(); return; }
     const sending = code.value;
+    const target = current;
     save.disabled = true;
     say(edMsg, "Asking the zone to check and keep it…", "info");
-    const r = await ask("set_arena_script", { name, script: current.name, source: sending });
+    const r = await ask("set_arena_script", { name, script: target.name, source: sending });
     save.disabled = false;
     if (!r) return;
-    if (!r.ok) { say(edMsg, words(r)); edMsg.focus?.(); return; }
+    const still = current === target; // the editor may hold another script by now
+    if (!r.ok) { if (still) { say(edMsg, words(r)); edMsg.focus?.(); } else say(msg, `${target.name}: ${words(r)}`); return; }
     const entry = r.data && r.data.ok && r.data.ok.script;
     if (entry && typeof entry.script === "string") put(entry);
-    if (!current) { drawList(); return; }
-    current = { name: current.name, saved: sending };
+    if (!still) { drawList(); drawNew(); say(msg, `${target.name} compiled, and the zone keeps it.`, "ok"); changed(); return; }
+    current = { name: target.name, saved: sending };
     codeL.textContent = `Script: ${current.name}`;
     showCount();
     drawList();
@@ -309,7 +326,11 @@ export async function showScripts(sec, name, ctx) {
     l.setAttribute("for", typed.id);
     const yes = button("Wipe it", "btn btn-primary btn-sm sc-wipe-yes");
     const no = button("Cancel", "btn btn-text btn-sm");
-    c.append(l, typed, yes, no);
+    const f = el("form", "sc-wipe-form");
+    f.setAttribute("novalidate", "");
+    f.append(typed, yes, no);
+    f.addEventListener("submit", (e) => { e.preventDefault(); yes.click(); }); // Enter in the name
+    c.append(l, f);
     dataBox.append(c);
     typed.focus?.();
     no.addEventListener("click", () => { c.remove(); wipe.hidden = false; wipe.focus?.(); });

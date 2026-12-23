@@ -283,3 +283,98 @@ test("a refused read is said in words; eight scripts leave no Start a script", a
   assert.equal(full.querySelector(".sc-new-go"), null);
   assert.match(full.textContent, /The arena has 8 scripts, the most it keeps/);
 });
+
+/* ------------------------------------------------------------ slow answers, focus and Enter */
+
+/** `zone`'s ask with the answers to `ops` held until release() (each call waits for its own release). */
+function held(zone, ops) {
+  const waiting = [];
+  const ask = async (op, args) => {
+    if (ops.includes(op)) await new Promise((r) => waiting.push(r));
+    return zone.ask(op, args);
+  };
+  return { ask, release: async () => { waiting.shift()?.(); await settle(); } };
+}
+
+test("text typed while another script loads is kept; the late answer doesn't overwrite it", async () => {
+  const zone = scriptZone({ scripts: { game: { source: "a", enabled: true }, greeting: { source: "b", enabled: true } } });
+  const k = kit();
+  const sec = k.el("div");
+  const h = held(zone, ["get_arena_script"]);
+  const p = showScripts(sec, "duel-pit", { ...k, ask: h.ask, policy: ON });
+  await settle();
+  await h.release(); // game opens
+  await p;
+  const code = sec.querySelector(".sc-code");
+  const row = (n) => sec.all().find((e) => e.className === "sc-row" && e.dataset.script === n);
+  const opening = row("greeting").querySelector(".sc-open").click();
+  await settle();
+  await code.type_("a, typed while greeting loads");
+  await h.release();
+  await opening;
+  assert.equal(code.value, "a, typed while greeting loads", "kept");
+  assert.match(sec.textContent, /Script: game/);
+});
+
+test("a slow save lands on its own script: Discard and Open meanwhile don't get its source", async () => {
+  const zone = scriptZone({ scripts: { game: { source: "a", enabled: true }, greeting: { source: "b", enabled: true } } });
+  const k = kit();
+  const sec = k.el("div");
+  const h = held(zone, ["set_arena_script"]);
+  const handle = await showScripts(sec, "duel-pit", { ...k, ask: h.ask, policy: ON });
+  await settle();
+  const code = sec.querySelector(".sc-code");
+  sec.querySelector(".sc-new-name").value = "temp";
+  await sec.querySelector(".sc-new-go").click();
+  await code.type_("print('temp')");
+  const saving = sec.querySelector(".sc-save").click();
+  await settle();
+  await sec.querySelector(".sc-discard").click();
+  const row = (n) => sec.all().find((e) => e.className === "sc-row" && e.dataset.script === n);
+  await row("greeting").querySelector(".sc-open").click();
+  await settle();
+  assert.equal(code.value, "b");
+  await h.release();
+  await saving;
+  assert.equal(code.value, "b", "the editor still holds greeting's source");
+  assert.match(sec.textContent, /Script: greeting/);
+  assert.equal(handle.dirty(), false);
+  assert.equal(zone.have.get("greeting").source, "b", "greeting untouched");
+  assert.equal(zone.have.get("temp").source, "print('temp')");
+  assert.match(sec.textContent, /temp compiled, and the zone keeps it\./);
+});
+
+test("focus: the switch keeps it after a toggle; Remove moves it to the confirm, and Cancel back", async () => {
+  const zone = scriptZone({ scripts: { game: { source: "a", enabled: true }, greeting: { source: "b", enabled: true } } });
+  const { sec, k, row } = await open({ zone });
+  const sw = row("greeting").querySelector(".sc-enabled");
+  sw.checked = false;
+  await sw.fire("change");
+  await settle();
+  assert.equal(k.doc.focused, row("greeting").querySelector(".sc-enabled"), "the new switch has focus");
+  await row("greeting").querySelector(".sc-remove").click();
+  assert.equal(k.doc.focused, sec.querySelector(".sc-remove-yes"));
+  await sec.all().find((e) => e.tagName === "BUTTON" && e._text === "Cancel").click();
+  assert.equal(k.doc.focused, row("greeting").querySelector(".sc-remove"));
+});
+
+test("Enter in the new name and in the wipe's name submits", async () => {
+  const { sec, zone } = await open();
+  sec.querySelector(".sc-new-name").value = "greeting";
+  await sec.querySelector(".sc-new-form").fire("submit");
+  assert.match(sec.textContent, /New script: greeting/);
+  await sec.querySelector(".sc-wipe").click();
+  sec.querySelector(".sc-wipe-name").value = "duel-pit";
+  await sec.querySelector(".sc-wipe-form").fire("submit");
+  await settle();
+  assert.equal(zone.writes().filter((c) => c.op === "wipe_arena_script_data").length, 1);
+});
+
+test("the handle is registered at once, before any answer", () => {
+  const k = kit();
+  const got = [];
+  const sec = k.el("div");
+  showScripts(sec, "duel-pit", { ...k, policy: ON, ask: () => new Promise(() => {}), register: (h) => got.push(h) });
+  assert.equal(got.length, 1);
+  assert.equal(got[0].what, "A script");
+});
