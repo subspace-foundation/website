@@ -920,7 +920,9 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     const place = { map: null, sha: "", active: mapFields[0] || null, drag: null, stage: {} };
     // A stops box shows route points numbered from 1; the rest of the page, and the zone, get
     // the stored text, numbered from 0.
-    const stored = (b) => (b.f.type === "stops" ? stopsStored(b.input.value) : b.input.value);
+    // A choice box whose arena value isn't one of its options shows the default, and `kept` holds
+    // that value until the player picks: it is what the box stands for, so a Save leaves it alone.
+    const stored = (b) => (b.input.kept != null && b.input.value === "" ? b.input.kept : b.f.type === "stops" ? stopsStored(b.input.value) : b.input.value);
     const texts = () => Object.fromEntries(boxes.map((b) => [b.f.key, stored(b)]));
     const ctxNow = () => ({ regions: place.map ? new Set(place.map.regions.map((r) => r.name)) : null, values: placedValues(fields, texts(), now) });
     for (const f of fields) {
@@ -947,7 +949,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         // longer pick) shows as the default, and is kept unless changed.
         const want = text ? sendText(f, text) : "";
         input.value = want;
-        if (input.value !== want) input.value = "";
+        input.kept = null;
+        if (input.value !== want) { input.value = ""; input.kept = text; }
         const sw = el("span", "select-wrap");
         sw.append(input);
         wrap.append(l, sw);
@@ -978,7 +981,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         input.setAttribute("aria-invalid", p ? "true" : "false");
         return p;
       };
-      const changed = () => { check(); redraw(); };
+      const changed = () => { input.kept = null; check(); redraw(); };
       input.addEventListener("input", changed);
       input.addEventListener("change", changed);
       if (f.map) input.addEventListener("focus", () => { place.active = f; redraw(); });
@@ -1116,9 +1119,6 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       return { typed, bad: bad ? `${bad.f.label || bad.f.key}: ${fieldProblem(bad.f, bad.input.value, ctxNow(), { required })}` : "" };
     };
     const inputOf = (key) => { const b = boxes.find((x) => x.f.key === key); return b ? b.input : null; };
-    /** The map-placed boxes of `keys` back to the arena's values `own` (its settings now): a spot
-        placed on a map the arena no longer plays is never sent by a plain Save again; placing it
-        anew (a click on the map, or typing) is. */
     /** The text box `b` shows for the settings `own`, as the form first fills it. */
     const shownFor = (b, own) => {
       const o = Object.entries(own || {}).find(([k]) => lower(k) === lower(b.f.key));
@@ -1131,14 +1131,23 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         meanwhile; a box the player edited keeps their text. */
     const follow = (was, own) => {
       for (const b of boxes) {
-        if (b.input.value !== shownFor(b, was)) continue;
+        // a box still keeping an unpickable value is one the player hasn't touched either
+        if (b.input.value !== shownFor(b, was) && !(b.input.kept != null && b.input.value === "")) continue;
         const want = shownFor(b, own);
         b.input.value = want;
-        if (b.input.value !== want) b.input.value = "";
+        b.input.kept = null;
+        if (b.input.value !== want) {
+          b.input.value = "";
+          const o = Object.entries(own || {}).find(([k]) => lower(k) === lower(b.f.key));
+          if (o && o[1] !== null && o[1] !== undefined && String(o[1]) !== "") b.input.kept = String(o[1]);
+        }
         b.check();
       }
       redraw();
     };
+    /** The map-placed boxes of `keys` back to the arena's values `own` (its settings now): a spot
+        placed on a map the arena no longer plays is never sent by a plain Save again; placing it
+        anew (a click on the map, or typing) is. */
     const hold = (keys, own) => {
       const want = new Set(keys.map(lower));
       for (const b of boxes) {

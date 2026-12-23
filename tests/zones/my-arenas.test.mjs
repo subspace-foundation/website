@@ -124,7 +124,7 @@ test("parseArenaRoute: the list, a zone's list, an arena and its tab", () => {
 });
 
 test("parseArenaRoute: every menu key, and the old names that alias to Map and modes", () => {
-  for (const k of ["overview", "map", "look", "settings", "scripts", "bots", "crew", "make"]) {
+  for (const k of ["overview", "map", "look", "settings", "timers", "scripts", "bots", "crew", "make"]) {
     assert.equal(parseArenaRoute(`#zone=${ZID}&arena=duel-pit&tab=${k}`).tab, k, k);
   }
   for (const old of ["mode", "features", "bundles"]) {
@@ -148,6 +148,7 @@ test("arenaHash: the inverse of parseArenaRoute, for every key", () => {
     { zone: ZID, arena: "duel-pit", tab: "map" },
     { zone: ZID, arena: "duel-pit", tab: "look" },
     { zone: ZID, arena: "duel-pit", tab: "settings" },
+    { zone: ZID, arena: "duel-pit", tab: "timers" },
     { zone: ZID, arena: "duel-pit", tab: "scripts" },
     { zone: ZID, arena: "duel-pit", tab: "bots" },
     { zone: ZID, arena: "duel-pit", tab: "crew" },
@@ -239,7 +240,7 @@ test("noRoomWords: one line for a zone without room, on My arenas and on Arena r
 });
 
 test("TABS: the arena builder's menu, Overview first", () => {
-  assert.deepEqual(TABS.map(([k]) => k), ["overview", "map", "look", "settings", "scripts", "bots", "crew", "make"]);
+  assert.deepEqual(TABS.map(([k]) => k), ["overview", "map", "look", "settings", "timers", "scripts", "bots", "crew", "make"]);
 });
 
 /* ------------------------------------------------------------ the page */
@@ -2650,4 +2651,75 @@ test("rights: zonelink_arenas doesn't give a bundle's install or settings; zonel
   assert.equal(view.all().find((e) => e.tagName === "BUTTON" && e.textContent === "Settings of Capture the flag"), undefined);
   assert.match(view.textContent, /Your rights in this arena don't include its bundles' settings\./);
   assert.equal(useIt(view), undefined, "no Use it");
+});
+
+/* ------------------------------------------------------------ Timers (website#494, zone-link 0.32.0) */
+
+const TIMER_OPS = ["zone_info", "list_arenas", "get_arena_timers", "set_arena_timers"];
+const ROUND = { id: "round", label: "Round", seconds: 600, place: { anchor: "tc", dx: 0, dy: 0 }, look: "clock", colour: "#ffffff", team: null, start: ["set"], stop: [], restart: [], on_end: [] };
+/** A zone's timer ops for the page: every arena has Round until one is saved. */
+function timerOps() {
+  const have = new Map();
+  return (op, a) => {
+    if (op === "get_arena_timers") return { ok: { arena: a.name, timers: have.get(a.name) || [ROUND] } };
+    if (op === "set_arena_timers") { have.set(a.name, a.timers); return { ok: { arena: a.name, timers: a.timers } }; }
+    return undefined;
+  };
+}
+const timerSite = ({ writes = ["settings", "timers"], ops = TIMER_OPS, rights } = {}) => fakeSite({ writes, ops, rights, scriptOp: timerOps() });
+const timersTab = async (arena = "duel-pit", fetch = timerSite(), opts = {}) => {
+  const o = await open(`#zone=${ZID}&arena=${arena}&tab=timers`, fetch, opts);
+  return { ...o, view: o.root.querySelector("#ma-arena") };
+};
+
+test("Timers: on, the owner's page reads the arena's timers and Save sends them", async () => {
+  const { view, fetch } = await timersTab();
+  assert.equal(view.querySelector("nav").link("Timers").getAttribute("aria-current"), "page");
+  assert.deepEqual(ops(fetch, "get_arena_timers"), [{ name: "duel-pit" }]);
+  assert.match(view.textContent, /1 of the 8 timers the zone allows in an arena\./);
+  assert.match(view.querySelector(".ma-timers").querySelector("summary").textContent, /^Round · 10 minutes · clock$/);
+  await view.button("Save the timers").click();
+  await settle();
+  assert.deepEqual(ops(fetch, "set_arena_timers"), [{ name: "duel-pit", timers: [ROUND] }]);
+  assert.match(view.textContent, /Saved: 1 timer, in place now\./);
+});
+
+test("Timers: off, the zone doesn't let owners do this: the timers are read and nothing can be saved", async () => {
+  const { view, fetch } = await timersTab("duel-pit", timerSite({ writes: ["settings"] }));
+  assert.match(view.textContent, /This zone doesn't let owners do this: its operator has not turned on timer changes from the site/);
+  assert.equal(view.button("Save the timers"), null);
+  assert.equal(view.button("Add a timer"), null);
+  assert.deepEqual(ops(fetch, "get_arena_timers"), [{ name: "duel-pit" }], "still read");
+});
+
+test("Timers: a zone older than 0.32.0 says it keeps no timers through the site, and isn't asked", async () => {
+  const { view, fetch } = await timersTab("duel-pit", fakeSite());
+  assert.match(view.textContent, /This zone doesn't keep arena timers through the site\./);
+  assert.equal(ops(fetch, "get_arena_timers").length, 0);
+});
+
+test("Timers: a co-mod and staff change them too (arena_settings); rights without it are told they aren't theirs", async () => {
+  for (const arena of ["race", "pub"]) {
+    const { view } = await timersTab(arena);
+    assert.ok(view.button("Save the timers"), arena);
+  }
+  const mod = await timersTab("pub", timerSite({ rights: rightsFor() }));
+  assert.ok(mod.view.button("Save the timers"), "a moderator has arena_settings");
+  const none = rightsFor({ caps: ["arena_bots"] });
+  const { view, fetch } = await timersTab("pub", timerSite({ rights: none }));
+  assert.match(view.textContent, /Your rights in this arena don't include its timers\./);
+  assert.equal(ops(fetch, "get_arena_timers").length, 0);
+});
+
+test("Timers: leaving with unsaved timers asks first", async () => {
+  const asked = [];
+  const window = { confirm: (q) => { asked.push(q); return false; } };
+  const { view, loc, ui } = await timersTab("duel-pit", timerSite(), { window });
+  const name = view.querySelector(".ma-timers").all().find((e) => e.tagName === "INPUT" && e.value === "Round");
+  await name.type_("Round two");
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=settings`;
+  ui.route(); await settle();
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /The timers/);
+  assert.equal(loc.hash, `#zone=${ZID}&arena=duel-pit&tab=timers`);
 });
