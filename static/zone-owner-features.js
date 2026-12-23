@@ -30,12 +30,12 @@ import {
   parseStaged, stagedWords, stagedAddRect, stagedNextStage, stagedNames, stagedAt, stageWhen, stageOpensAt, stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
 } from "./map-place.js";
 import { fromRegions } from "./map/labels.js";
-import { showModeWizard } from "./mode-wizard.js";
+import { showModeWizard, labelTexts } from "./mode-wizard.js";
 import { editorHref } from "./map/library.js";
 import { armory, foundry } from "./armory-api.js";
 import { isLayoutField, layoutOptions, showLayoutPicker } from "./layout-picker.js";
 import { lookOf, lookRows, showLookEditor } from "./look-editor.js";
-import { modeChecklist, modesTheMapFits, showChecklist, isGameMode } from "./arena-builder/modes.js";
+import { modeChecklist, modesTheMapFits, showChecklist, isGameMode, readsLabels } from "./arena-builder/modes.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -375,7 +375,7 @@ export function featureRefusal(r, zoneMessage, labels = {}) {
 /** The Game modes intro's second sentence. Only the modes whose spots the site reads from the map's
     labels (arena-builder/modes.js readsLabels) get a checklist; Base duel and Time Trial don't yet,
     so the intro doesn't promise one for every mode. */
-export const SPOTS_NOTE = "Where the site can read a mode's spots from the map, its line lists them: ✓ placed, ● still to place.";
+export const SPOTS_NOTE = "Where the site can read a mode's spots from the map, its line lists them: ✓ placed, ◐ on the map but not in use yet, ● still to place.";
 
 /** Appends the arena's Bundles part to `box`: its game modes, then the other bundles running here.
     `content` is the arena's arena_content; `ctx` as showOwnerEditors's, with `part`, `button` and
@@ -383,6 +383,11 @@ export const SPOTS_NOTE = "Where the site can read a mode's spots from the map, 
 export async function showOwnerFeatures(name, box, content, ctx) {
   const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, part, button, status } = ctx;
   const comod = !!ctx.comod;
+  // The builder's map (arena-builder/place.js builderMap, website#476): { place(id, row) → whether it
+  // places the spot, labels() → its draft of the map's labels or null, watch(fn), usable() → whether
+  // the checklists read the arena's own map (Use it), settles(fn): fn(labels) is called after a Put
+  // on the arena plays at once }. Absent: none.
+  const placer = ctx.placer || null;
   // The Bundles part keeps its title and its key "features", which the tab, the Edit links and
   // openOwnerPart use. Inside it (website#475) two parts: the game modes, each with the checklist the
   // map's labels say and the Add box; then the other bundles running here, the arena's own and the
@@ -487,21 +492,132 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   let listGen = 0, addGen = 0;
 
   /** A bundle's checklist under its line: the map-bound spots its mode needs, read from the map's
-      labels. Place it opens the bundle's settings, whose map form places the spot; website#476
-      places it on the map in place. */
+      labels (the builder's draft of them while one is placed, website#476). Place it places the spot
+      on the builder's map in place; where there is none (My zones' Change, or a player who can't put
+      a map on the arena), it opens the bundle's settings, whose map form places it. */
+  const checklists = new Set();
   function drawChecklist(li, f, fields, gen, kit) {
     const box = el("div", "of-need");
     li.append(box);
-    void mapLabels().then((labels) => {
-      if (left() || gen !== listGen || labels === null) return;
-      const rows = modeChecklist(fields, labels, f.id, f.settings);
-      showChecklist(box, rows, { el, button, place: listed.has(f.id) ? (row) => placeSpot(f, row, kit) : null });
+    const one = { box, f, fields, gen, kit };
+    checklists.add(one);
+    void mapLabels().then((labels) => fillChecklist(one, labels));
+  }
+  function fillChecklist({ box, f, fields, gen, kit }, labels) {
+    if (left() || gen !== listGen || labels === null) return;
+    const rows = modeChecklist(fields, labels, f.id, f.settings);
+    box.replaceChildren();
+    showChecklist(box, rows, {
+      el, button, name: f.name || f.id,
+      // My zones (no builder): the map read is the arena's, with another one pending to replace it
+      pending: !placer && content.pending_map ? content.pending_map.name || "a new map" : "",
+      place: listed.has(f.id) ? (row) => placeSpot(f, row, kit) : null,
+      use: listed.has(f.id) && mayUse() ? (row, b) => useSpot(f, row, b, kit) : null,
+    });
+  }
+  // The builder's draft changed: each checklist reads it at once, without drawing the list again.
+  if (placer && typeof placer.watch === "function") {
+    placer.watch((labels) => {
+      for (const c of checklists) {
+        if (c.gen !== listGen) checklists.delete(c);
+        else fillChecklist(c, labels);
+      }
     });
   }
 
-  /** Place it, until website#476 places the spot on the map in place: the bundle's settings, whose
-      map form places it and whose Save sends it. */
+  /** The arena's bundles as the zone has them now (arena_content read anew), kept as `features`:
+      before any write that fills an unset setting, so a value set since this page read the arena
+      (in another tab, on My zones, in game) is never overwritten, and a bundle removed meanwhile is
+      left alone. { ok: true } or { error } in words; null when the page was left. */
+  const isSet = (v) => v !== null && v !== undefined && String(v).trim() !== "";
+  async function freshFeatures() {
+    const r = await ask(zid, "arena_content", { name });
+    if (!r || left()) return null;
+    if (!r.ok) return { error: zoneMessage(r) };
+    const c = r.data && r.data.ok ? r.data.ok : {};
+    features = Array.isArray(c.features) ? c.features.filter((f) => f && typeof f.id === "string") : [];
+    return { ok: true };
+  }
+  const ownOf = (f) => new Map(Object.entries((f && f.settings) || {}).map(([k, v]) => [lower(k), v]));
+  /** Sets `typed` (field key → text) in bundle `f`: the words for what happened, or null when the
+      page was left. */
+  async function setSpots(f, typed, fields) {
+    const settings = settingsArgs(f.settings, typed, fields);
+    if (!Object.keys(settings).length) return "";
+    const r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings });
+    if (!r || left()) return null;
+    const label = f.name || f.id;
+    const which = fields.filter((x) => x.key in settings).map((x) => x.label || x.key).join(", ");
+    if (!r.ok) return `${label} isn't using ${which}: ${refused(r, fields)}`;
+    const ok = r.data && r.data.ok ? r.data.ok : {};
+    const now = ok.feature && ok.feature.id === f.id ? ok.feature : { ...f, settings: { ...(f.settings || {}), ...settings } };
+    features = features.map((x) => (x.id === f.id ? now : x));
+    return `${label} now uses ${which} from the map.`;
+  }
+
+  /** After a Put on the arena plays at once: each game mode here whose spots #472's mapping reads
+      gets the map-bound settings the new map's labels fill and the arena's settings don't hold, as
+      the mode wizard writes them on an install (labelTexts), so a spot placed on the map is the one
+      the bundle runs with. The arena is read anew first: a setting it holds is the owner's, and
+      stays. Answers the words for what was set. */
+  async function settleFromLabels(labels) {
+    const fresh = await freshFeatures();
+    if (!fresh) return [];
+    if (fresh.error) return [`The game modes' spots weren't set, as the arena couldn't be read: ${fresh.error}`];
+    const words = [];
+    for (const f of features.filter((x) => listed.has(x.id) && readsLabels(x.id))) {
+      const { of } = fieldsOf(f);
+      const mapFields = of ? of.fields.filter((x) => x.map) : [];
+      if (!mapFields.length) continue;
+      const own = ownOf(f);
+      const texts = labelTexts(f.id, mapFields, labels);
+      const typed = {};
+      for (const x of mapFields) if (!isSet(own.get(lower(x.key))) && String(texts[x.key] ?? "").trim()) typed[x.key] = texts[x.key];
+      if (!Object.keys(typed).length) continue;
+      const w = await setSpots(f, typed, mapFields);
+      if (w === null) return words;
+      if (w) words.push(w);
+    }
+    showList();
+    return words;
+  }
+
+  /** Use it on a checklist line: a spot on the arena's map that bundle `f`'s settings don't hold
+      yet, set as that one setting, after reading the arena anew (set meanwhile: it stays). */
+  async function useSpot(f, row, b, kit) {
+    b.disabled = true;
+    say(kit.msg, "Reading the arena first…", "info");
+    const fresh = await freshFeatures();
+    if (!fresh) return;
+    b.disabled = false;
+    if (fresh.error) { say(kit.msg, `Nothing was set, as the arena couldn't be read: ${fresh.error}`); return; }
+    const now = features.find((x) => x.id === f.id);
+    const label = f.name || f.id;
+    if (!now) { say(kit.msg, `${label} isn't in the arena any more: nothing was set.`, "info"); showList(); return; }
+    if (isSet(ownOf(now).get(lower(row.key)))) {
+      say(kit.msg, `${row.label} was set in ${label}'s settings meanwhile: it keeps that.`, "info");
+      showList();
+      return;
+    }
+    const { of } = fieldsOf(now);
+    const fields = of ? of.fields.filter((x) => x.map && x.key === row.key) : [];
+    if (!fields.length) { say(kit.msg, `${label} has no ${row.label} to set here.`, "info"); return; }
+    const w = await setSpots(now, { [row.key]: row.use }, fields);
+    if (w === null) return;
+    showList();
+    say(kit.msg, w, w.includes(" now uses ") ? "ok" : "error");
+  }
+  /** Whether Use it may set spots now: the map the checklists read is the arena's (no draft over
+      it, and no map pending to replace it). */
+  const mayUse = () => (placer && typeof placer.usable === "function" ? placer.usable() : !content.pending_map);
+  if (placer && typeof placer.settles === "function") placer.settles(settleFromLabels);
+  // a new Put on: what an earlier Use it said is old news
+  if (placer && typeof placer.puts === "function") placer.puts(() => { say(modeKit.msg, ""); say(otherKit.msg, ""); });
+
+  /** Place it: on the builder's map in place (ctx.placer), or the bundle's settings, whose map form
+      places it and whose Save sends it. */
   function placeSpot(f, row, kit) {
+    if (placer && placer.place(f.id, row)) return;
     openSettings(f, kit);
     say(kit.msg, `Settings of ${f.name || f.id} is open: place ${row.label} on the map, then Save settings.`, "info");
   }
@@ -662,6 +778,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       null while the map can't be read: no checklist and no ordering is drawn then, rather than
       saying every spot a mode needs is missing. */
   const mapLabels = () => arenaMap().then(({ map }) => {
+    const draft = placer && typeof placer.labels === "function" ? placer.labels() : null;
+    if (draft) return draft;
     if (!map) return null;
     try { return fromRegions(map.regions || []); } catch { return null; }
   });

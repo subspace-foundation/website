@@ -398,3 +398,19 @@ test("a checklist drawn without a place hook has no buttons", () => {
   assert.equal(ul.children[0].children[1]._text, "Base: not on the map");
   assert.equal(host.textContent, "●Base: not on the map");
 });
+test("showChecklist: a spot on the map the mode's settings don't hold says the mode isn't using it, with Use it", async () => {
+  const el = (t, c, x) => { const e = new El(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
+  const button = (w) => el("button", "", w);
+  const rows = [{ key: "BaseA", label: "Team A's base", ok: true, say: "Team A's base: Red base, on the map", use: "Red base" },
+    { key: "BaseB", label: "Team B's base", ok: true, say: "Team B's base: set in this arena's settings" }];
+  const used = [];
+  const host = el("div");
+  showChecklist(host, rows, { el, button, name: "Capture the flag", use: (r) => used.push(r.use) });
+  assert.match(host.textContent, /Team A's base: Red base, on the map, but Capture the flag isn't using it/);
+  const b = host.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Use it: Team A's base");
+  await b.click();
+  assert.deepEqual(used, ["Red base"]);
+  const plain = el("div");
+  showChecklist(plain, rows, { el, button, name: "Capture the flag" });
+  assert.doesNotMatch(plain.textContent, /isn't using it/, "no Use it given: just on the map");
+});
