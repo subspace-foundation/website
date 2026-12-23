@@ -75,6 +75,19 @@
 .ma-map-small canvas { max-width: 300px; }
 .ma-readgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 8px 16px; align-items: start; }
 
+/* The map's labels read for each bundle (static/arena-builder/modes.js, website#475): the spots a
+   game mode needs, ✓ with what the map has and ● with a Place it button for what it lacks, and the
+   Add list ordered by what the map already fits. */
+.ab-need { width: 100%; list-style: none; margin: 0; padding: 0; font-size: 14px; color: var(--muted); }
+.ab-need li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
+.ab-need .grow { flex: 1; min-width: 0; }
+.ab-need .ok { color: var(--ok); }
+.ab-need .miss { color: var(--warn); }
+.of-need { flex-basis: 100%; margin-top: 4px; }
+.of-need:empty { display: none; }
+.of-offer-need { color: var(--warn); }
+.of-add > .of-offer-note { margin: 8px 0 0; }
+
 /* the bots part's own arena picker is replaced by this page's arena */
 .ma-bots .bt-lead { margin-top: 0; }
 

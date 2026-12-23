@@ -17,19 +17,25 @@
    arena's own map (get_map), with map-place.js as the zone-wide form places them; a region may
    also be a rectangle the owner drags, sent as `rect:tx1,ty1,tx2,ty2`, and so may each name in a
    stage of staged regions (zone-link 0.13.0). Each can be typed too.
+   The Bundles part (website#475) holds two parts inside it: Game modes, each with the checklist the
+   map's labels say and the Add box; then Bundles running here, the arena's other bundles and the
+   ones list_features says the zone runs across the whole zone, read-only — their operator, not the
+   arena's owner, changes them. A zone that does not answer list_features sees only the arena's own.
    Text from a zone or the catalogue is only ever set as textContent. */
 
 import { api } from "./account.js";
-import { parseSetting, defaultText, schemaFor, configureArgs, unmetWords } from "./zone-features.js";
+import { parseSetting, defaultText, schemaFor, configureArgs, unmetWords, whereWords } from "./zone-features.js";
 import {
   mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, pathWords, parseRect, rectWords,
   parseStaged, stagedWords, stagedAddRect, stagedNextStage, stagedNames, stagedAt, stageWhen, stageOpensAt, stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
 } from "./map-place.js";
+import { fromRegions } from "./map/labels.js";
 import { showModeWizard } from "./mode-wizard.js";
 import { editorHref } from "./map/library.js";
 import { armory, foundry } from "./armory-api.js";
 import { isLayoutField, layoutOptions, showLayoutPicker } from "./layout-picker.js";
 import { lookOf, lookRows, showLookEditor } from "./look-editor.js";
+import { modeChecklist, modesTheMapFits, showChecklist, isGameMode } from "./arena-builder/modes.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -366,11 +372,16 @@ export function featureRefusal(r, zoneMessage, labels = {}) {
 
 /* ------------------------------------------------------------ the part */
 
-/** Appends the Features part for arena `name` to `box`. `content` is the arena's arena_content;
-    `ctx` as showOwnerEditors's, with `part`, `button` and `status` from it. */
+/** Appends the arena's Bundles part to `box`: its game modes, then the other bundles running here.
+    `content` is the arena's arena_content; `ctx` as showOwnerEditors's, with `part`, `button` and
+    `status` from it. */
 export async function showOwnerFeatures(name, box, content, ctx) {
   const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, part, button, status } = ctx;
   const comod = !!ctx.comod;
+  // The Bundles part keeps its title and its key "features", which the tab, the Edit links and
+  // openOwnerPart use. Inside it (website#475) two parts: the game modes, each with the checklist the
+  // map's labels say and the Add box; then the other bundles running here, the arena's own and the
+  // zone's. Each draws its own list and opens its editors in its own.
   const sec = part("Bundles", "features");
   box.append(sec);
   const listed = ownerList(policy);
@@ -380,19 +391,43 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     : "Game modes and other bundles for your arena, from those the zone's operator lists for owners. Each one's publisher says which of its settings you can change."));
   const loading = el("p", "hint", "Reading the catalogue…");
   sec.append(loading);
-  const cat = await api(`/api/me/zones/${encodeURIComponent(zid)}/catalogue`, {}, fetchImpl);
+  // The zone's own bundles are read with the catalogue: a zone that does not answer list_features, or
+  // a player it will not ask, simply sees the arena's own, and is told nothing of the asking.
+  const [cat, zoneR] = await Promise.all([
+    api(`/api/me/zones/${encodeURIComponent(zid)}/catalogue`, {}, fetchImpl),
+    ask(zid, "list_features"),
+  ]);
   if (left()) return;
   loading.remove();
   const entries = cat && cat.ok && cat.data && Array.isArray(cat.data.features) ? cat.data.features : [];
   const byId = new Map(entries.filter((e) => e && typeof e.id === "string").map((e) => [e.id, e]));
   let features = Array.isArray(content.features) ? content.features.filter((f) => f && typeof f.id === "string") : [];
+  const zoneWide = (zoneR && zoneR.ok && zoneR.data && zoneR.data.ok && Array.isArray(zoneR.data.ok.features)
+    ? zoneR.data.ok.features : []).filter((f) => f && typeof f.id === "string" && f.scope === "zone");
 
   const count = el("p", "hint");
-  const ul = el("ul", "ow-list of-list");
-  const editor = el("div", "of-editor");
-  const msg = status();
   const addBox = el("div", "of-add");
-  sec.append(count, ul, editor, msg, addBox);
+  const modeKit = { ul: el("ul", "ow-list of-list"), editor: el("div", "of-editor"), msg: status() };
+  const otherKit = { ul: el("ul", "ow-list of-list"), editor: el("div", "of-editor"), msg: status() };
+  const addMsg = status();
+  const zoneBox = el("div", "of-zone");
+  const modes = part("Game modes");
+  const here = part("Bundles running here");
+  modes.append(el("p", "hint", comod
+    ? "The game modes the arena's owner added, each with the spots its mode needs on the map."
+    : "The game modes for your arena, each with the spots its mode needs on the map."),
+  modeKit.ul, modeKit.editor, modeKit.msg);
+  // A co-moderator adds nothing, so the Add box and what it says are not theirs.
+  if (!comod) modes.append(addBox, addMsg);
+  // The zone-wide bundles are spoken of only when list_features showed some to this player.
+  here.append(el("p", "hint", comod
+    ? `The other bundles the arena's owner added${zoneWide.length ? ", and the ones the zone runs across the whole zone" : ""}.`
+    : `The other bundles for your arena${zoneWide.length ? ", and the ones the zone's operator runs across the whole zone" : ""}.`),
+  count, otherKit.ul, zoneBox, otherKit.editor, otherKit.msg);
+  sec.append(modes, here);
+  /** Which part a bundle is drawn in: the game modes (arena-builder/modes.js isGameMode), with or
+      without a checklist, and every other bundle running here. */
+  const kitOf = (f) => (isGameMode(f.id) ? modeKit : otherKit);
 
   const labelsOf = (fields) => Object.fromEntries((fields || []).map((f) => [lower(f.key), f.label || f.key]));
   const refused = (r, fields) => featureRefusal(r, zoneMessage, labelsOf(fields));
@@ -414,10 +449,11 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     return listed.has(f.id) ? lookOf(byId.get(f.id), f.version, f.look) : null;
   }
 
-  /** The Look editor for `f` in the editor box: the look settings `[owner]` names, the zone's
+  /** The Look editor for `f` in the kit's editor box: the look settings `[owner]` names, the zone's
       OwnerLookText (zone_info, when the zone says it) locking text, written by
       set_arena_feature_settings with `look.<key>` values. */
-  function openLook(f, look) {
+  function openLook(f, look, kit) {
+    const { editor } = kit;
     const label = f.name || f.id;
     const rows = lookRows(look, { owner: ownerOf(byId.get(f.id), f.version), ownerLookText: policy && policy.owner_look_text ? policy.owner_look_text : "on" });
     showLookEditor(editor, {
@@ -441,12 +477,63 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     });
   }
 
+  /** Bumped on each redraw of the list and of the Add box, so a checklist or an ordering read from
+      the map is drawn into the part that is on the page when it arrives (website#475). */
+  let listGen = 0, addGen = 0;
+
+  /** A bundle's checklist under its line: the map-bound spots its mode needs, read from the map's
+      labels. Place it opens the bundle's settings, whose map form places the spot; website#476
+      places it on the map in place. */
+  function drawChecklist(li, f, fields, gen, kit) {
+    const box = el("div", "of-need");
+    li.append(box);
+    void mapLabels().then((labels) => {
+      if (left() || gen !== listGen || labels === null) return;
+      const rows = modeChecklist(fields, labels, f.id, f.settings);
+      showChecklist(box, rows, { el, button, place: listed.has(f.id) ? (row) => placeSpot(f, row, kit) : null });
+    });
+  }
+
+  /** Place it, until website#476 places the spot on the map in place: the bundle's settings, whose
+      map form places it and whose Save sends it. */
+  function placeSpot(f, row, kit) {
+    openSettings(f, kit);
+    say(kit.msg, `Settings of ${f.name || f.id} is open: place ${row.label} on the map, then Save settings.`, "info");
+  }
+
+  /** The zone's bundles, read-only: which arenas run them is the zone's operator's, not this
+      arena's owner's. Shown only when list_features answered. */
+  function showZone() {
+    zoneBox.replaceChildren();
+    zoneBox.hidden = !zoneWide.length;
+    if (!zoneWide.length) return;
+    zoneBox.append(el("p", "hint", "The zone runs these across the whole zone, in every arena:"));
+    const ul = el("ul", "ow-list of-list");
+    for (const f of zoneWide) {
+      const li = el("li", "of-item");
+      li.append(el("span", "of-name", `${f.name || f.id} ${f.version || ""}`.trim()),
+        el("span", `of-state of-${f.state || "unknown"}`, stateWords(f)));
+      li.append(el("p", "hint", `${whereWords(f)}: only the zone's operator changes it, not here.`));
+      ul.append(li);
+    }
+    zoneBox.append(ul);
+  }
+
   function showList() {
-    count.textContent = comod ? "" : `${features.length} of the ${max} bundles the zone allows in one arena.`;
+    const gen = ++listGen;
+    for (const kit of [modeKit, otherKit]) kit.ul.replaceChildren();
+    const modes = features.filter((f) => isGameMode(f.id));
+    const others = features.filter((f) => !isGameMode(f.id));
+    // The count under Bundles running here is of the bundles listed there; the zone's limit counts
+    // the game modes above too, so it is said as one for the whole arena.
+    const n = others.length, all = features.length;
+    count.textContent = comod ? "" : `${n} other ${n === 1 ? "bundle" : "bundles"} here. With the game modes above, ${all} of the ${max} the zone allows in one arena.`;
     count.hidden = comod;
-    ul.replaceChildren();
-    if (!features.length) ul.append(el("li", "hint", comod ? "The arena has no bundles of its owner's." : "No bundles in your arena yet."));
+    if (!modes.length) modeKit.ul.append(el("li", "hint", comod ? "The arena has no game modes of its owner's." : "No game modes in your arena yet."));
+    if (!others.length) otherKit.ul.append(el("li", "hint", comod ? "The arena has no bundles of its owner's." : "No bundles in your arena yet."));
     for (const f of features) {
+      const kit = kitOf(f);
+      const { ul } = kit;
       const li = el("li", "of-item");
       const title = el("span", "of-name", `${f.name || f.id} ${f.version || ""}`.trim());
       const state = el("span", `of-state of-${f.state || "unknown"}`, stateWords(f));
@@ -455,7 +542,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       const acts = el("span", "of-acts");
       if (listed.has(f.id) && fields && (fields.fields.length || fields.elsewhere.length)) {
         const b = button(`Settings of ${f.name || f.id}`);
-        b.addEventListener("click", () => openSettings(f));
+        b.addEventListener("click", () => openSettings(f, kit));
         acts.append(b);
       } else if (!listed.has(f.id)) {
         li.append(el("p", "hint", comod
@@ -468,11 +555,12 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       if (look) {
         const b = button("Look");
         b.setAttribute("aria-label", `Look of ${f.name || f.id}`);
-        b.addEventListener("click", () => openLook(f, look));
+        b.addEventListener("click", () => openLook(f, look, kit));
         acts.append(b);
       }
-      if (!comod) acts.append(removeButton(f));
+      if (!comod) acts.append(removeButton(f, kit));
       li.append(acts);
+      if (fields && fields.fields.some((x) => x && x.map)) drawChecklist(li, f, fields.fields, gen, kit);
       if (layouts) {
         showLayoutPicker(li, f, {
           el, button, say, opts: layouts, label: f.name || f.id,
@@ -494,7 +582,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     }
   }
 
-  function removeButton(f) {
+  function removeButton(f, kit) {
+    const { editor, msg } = kit;
     const label = f.name || f.id;
     const rm = button("Remove");
     rm.setAttribute("aria-label", `Remove ${label}`);
@@ -541,9 +630,17 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       map follows (mapWatchers). */
   let mapRead = null;
   const mapWatchers = new Set();
+  // The page's own read of the map (ctx.mapAnswer, the get_map answer the Map and modes tab draws
+  // its map from), taken for the first read here so the tab asks get_map once on load.
+  let firstMap = ctx.mapAnswer || null;
+  const askMap = (op, args) => {
+    if (op === "get_map" && firstMap) { const p = firstMap; firstMap = null; return p; }
+    return ask(zid, op, args);
+  };
   const arenaMap = (again = false) => {
     if (mapRead && !again) return mapRead;
-    mapRead = readMap((op, args) => ask(zid, op, args), name).then(({ map, r }) => {
+    if (again) firstMap = null;
+    mapRead = readMap(askMap, name).then(({ map, r }) => {
       // The map file's SHA-256 (get_map), which a mode saved to the Armory keeps with its placed values.
       const sha = map && r && r.ok && r.data && r.data.ok && r.data.ok.map ? String(r.data.ok.map.sha256 || "").toLowerCase() : "";
       return {
@@ -555,6 +652,14 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     if (again) { const read = mapRead; read.then((m) => { if (read === mapRead) for (const w of mapWatchers) w(m); }); }
     return mapRead;
   };
+
+  /** The map's labels (labels.js fromRegions), which a mode's spots are read from (website#475).
+      null while the map can't be read: no checklist and no ordering is drawn then, rather than
+      saying every spot a mode needs is missing. */
+  const mapLabels = () => arenaMap().then(({ map }) => {
+    if (!map) return null;
+    try { return fromRegions(map.regions || []); } catch { return null; }
+  });
 
   /** The account's Armory, for the wizard: read a saved mode, save one, and the pilot names a mode
       may be credited to (null without an account session: then the wizard offers no Save). */
@@ -813,7 +918,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     return help.trim();
   }
 
-  function openSettings(f) {
+  function openSettings(f, kit) {
+    const { editor, msg } = kit;
     const { of } = fieldsOf(f);
     if (!of) return;
     const label = f.name || f.id;
@@ -850,6 +956,12 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       const ok = r.data && r.data.ok ? r.data.ok : {};
       if (ok.feature && ok.feature.id === f.id) {
         features = features.map((x) => (x.id === f.id ? ok.feature : x));
+      } else {
+        // A zone that answers without the feature: what was sent is what it now runs with, so the
+        // checklist's "set in this arena's settings" follows the save.
+        const now = { ...(f.settings || {}) };
+        for (const [k, v] of Object.entries(settings)) { if (v === null) delete now[k]; else now[k] = v; }
+        features = features.map((x) => (x.id === f.id ? { ...x, settings: now } : x));
       }
       const changes = Array.isArray(ok.changes) ? ok.changes : [];
       const byKey = new Map(of.fields.map((x) => [lower(x.key), x]));
@@ -875,6 +987,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   }
 
   function showAdd() {
+    const gen = ++addGen;
     addBox.replaceChildren();
     addBox.wizard = null;
     if (comod || !listed.size) {
@@ -894,8 +1007,10 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     // What the zone lets owners add, each with its own Add, which starts the wizard on it (website#328).
     const offer = el("ul", "of-offer");
     offer.setAttribute("aria-label", `Bundles you can add to ${name}`);
+    const rows = new Map();
     for (const e of can) {
       const li = el("li", "of-offer-row");
+      rows.set(e.id, li);
       const main = el("div", "of-offer-main");
       main.append(el("span", "of-offer-name", e.name || e.id));
       if (e.summary) main.append(el("span", "hint", e.summary));
@@ -909,10 +1024,26 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       li.append(main, go);
       offer.append(li);
     }
-    addBox.append(el("p", "hint of-offer-head", "This zone lets you add:"), offer);
+    const note = el("p", "hint of-offer-note", "Modes the map already fits come first, and each says what the map still needs. Adding one asks only for what the map lacks, then its settings.");
+    note.hidden = true;
+    addBox.append(el("p", "hint of-offer-head", "This zone lets you add:"), offer, note);
+    // The order the map's labels suit: the modes it already fits first, then the fewest spots to
+    // place, each with what it still needs said beside it (website#475). The catalogue's own order
+    // stays when the map cannot be read or the list would lose a bundle.
+    void mapLabels().then((labels) => {
+      if (left() || gen !== addGen) return;
+      const fits = modesTheMapFits(can, labels);
+      if (!fits) return;
+      const ordered = fits.map((x) => rows.get(x.entry.id)).filter(Boolean);
+      for (const fit of fits) {
+        const li = rows.get(fit.entry.id);
+        if (li && fit.needs) li.children[0].append(el("span", "hint of-offer-need", fit.needs));
+      }
+      if (ordered.length === offer.children.length) { offer.replaceChildren(...ordered); note.hidden = false; }
+    });
     // openOwnerPart (zone-owner.js) finds the wizard here, for an Armory link's saved mode.
     addBox.wizard = showModeWizard(addBox, {
-      el, button, say, msg, arena: name, entries: can,
+      el, button, say, msg: addMsg, arena: name, entries: can,
       fieldsOf: (e) => ownerFields(e, e.version),
       fieldsForm, arenaMap, install: installFeature,
       // the map editor on this arena's map, and back to this mode's wizard on My arenas (website#240)
@@ -928,18 +1059,18 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   async function installFeature(e, typed, fields, go) {
     const settings = installArgs(typed, fields || []);
     go.disabled = true;
-    say(msg, "Asking the zone… It fetches the bundle, checks it and starts it in the arena, which can take a minute.", "info");
+    say(addMsg, "Asking the zone… It fetches the bundle, checks it and starts it in the arena, which can take a minute.", "info");
     const args = { name, id: e.id, version: e.version };
     if (Object.keys(settings).length) args.settings = settings;
     const r = await ask(zid, "install_arena_feature", args);
     go.disabled = false;
     if (!r || left()) return;
-    if (!r.ok) { say(msg, refused(r, fields || [])); await reread(r); return; }
+    if (!r.ok) { say(addMsg, refused(r, fields || [])); await reread(r); return; }
     const ok = r.data && r.data.ok ? r.data.ok : {};
     if (ok.feature && typeof ok.feature.id === "string") features = [...features.filter((x) => x.id !== ok.feature.id), ok.feature];
     showList();
     showAdd();
-    say(msg, `Added ${e.name || e.id} to ${name}.`, "ok");
+    say(addMsg, `Added ${e.name || e.id} to ${name}.`, "ok");
     after();
   }
 
@@ -985,7 +1116,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       formBox.append(acts);
       go.addEventListener("click", async () => {
         const got = reader ? reader() : { typed: {}, bad: "" };
-        if (got.bad) { say(msg, got.bad); return; }
+        if (got.bad) { say(addMsg, got.bad); return; }
         await installFeature(e, got.typed, of ? of.fields : [], go);
       });
     };
@@ -993,6 +1124,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     build();
   }
 
+  showZone();
   showList();
   showAdd();
 }

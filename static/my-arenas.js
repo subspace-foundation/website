@@ -199,7 +199,7 @@ export function roleNote(role, tab) {
   if (role === "read") return "You may look at this arena but not change it.";
   if (role !== "comod") return "";
   switch (tab) {
-    case "map": return "Only the arena's owner can change its map or add and remove game modes and bundles. Team spawns are settings, so you can move them under All settings.";
+    case "map": return "Only the arena's owner can change its map or add and remove game modes and bundles. Team spawns are settings, so you can move them under Settings.";
     case "look": return "Only the arena's owner can upload its level files and its pack. You can pick a game mode's HUD layout on the Map and modes part.";
     default: return "";
   }
@@ -695,9 +695,9 @@ export function mount(doc = document, env = {}) {
     const comod = role === "comod";
     const kinds = comod ? comodKinds(policy) : ownerKinds(policy);
     const featuresOn = zoneHasOwnerFeatures(i);
-    const editors = (parts, box = el("div", "ma-part"), again = false) => {
+    const editors = (parts, box = el("div", "ma-part"), again = false, more = {}) => {
       if (!again) part.append(box); // shown again in place
-      return showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, comod, features: featuresOn, parts, head: false });
+      return showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, comod, features: featuresOn, parts, head: false, ...more });
     };
     const off = (text) => part.append(el("p", "hint ow-off", text));
 
@@ -705,16 +705,18 @@ export function mount(doc = document, env = {}) {
       await overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join });
     } else if (tab === "map") {
       // Map and modes stacks today's Game mode body (the bundles' editor) and Map and spawns body.
+      // The map is asked for once: the bundles' checklists and the map drawn below share the answer.
+      const mapAnswer = ask(zone, "get_map", { arena });
       if (role !== "read") {
         if (!featuresOn) off("This zone doesn't let arena owners add game modes or bundles from the site.");
         else {
           const box = el("div", "ma-part");
-          await editors(["features"], box);
+          await editors(["features"], box, false, { mapAnswer });
           if (left()) return;
           if (want.add) say(vstate, openOwnerPart(box, { edit: "features", add: want.add, mode: want.mode }), "info");
         }
       }
-      const map = await drawMap(z, arena, part, left);
+      const map = await drawMap(z, arena, part, left, false, mapAnswer);
       if (left()) return;
       if (role === "read") return;
       if (map) tilesetStudio(part, arena, map);
@@ -722,7 +724,7 @@ export function mount(doc = document, env = {}) {
       else if (!comod) off("This zone's operator has not turned on map changes from the site.");
       if (left()) return;
       const sp = el("p", "hint ma-spawns");
-      sp.append("Team spawns are settings: place them on the map under ", link("All settings", MY_ARENAS_PATH + arenaHash({ zone, arena, tab: "settings" }), "link"), " (Spawns).");
+      sp.append("Team spawns are settings: place them on the map under ", link("Settings", MY_ARENAS_PATH + arenaHash({ zone, arena, tab: "settings" }), "link"), " (Spawns).");
       part.append(sp);
     } else if (tab === "bots") {
       if (!zoneHasBots(i)) { off("This zone does not manage bots through the site."); return; }
@@ -1002,10 +1004,11 @@ export function mount(doc = document, env = {}) {
     }
   }
 
-  /** The arena's map, drawn from its tiles (get_map), with a Download. Answers { name, bytes } when the
+  /** The arena's map, drawn from its tiles (get_map, or `answer`, a get_map answer the page already
+      asked for), with a Download. Answers { name, bytes } when the
       map has a tileset of its own (for Tile Studio), else null. */
-  async function drawMap(z, arena, box, left, small = false) {
-    const map = await ask(z.zone_id, "get_map", { arena });
+  async function drawMap(z, arena, box, left, small = false, answer = null) {
+    const map = await (answer || ask(z.zone_id, "get_map", { arena }));
     if (left() || !map) return;
     if (!map.ok) { box.append(el("p", "hint", zoneMessage(map))); return; }
     const m = map.data.ok && map.data.ok.map;
