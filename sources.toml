@@ -157,11 +157,13 @@ pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "2367
 
 # Escort 0.4.0 (website#167): the Escort HUD 1.1.0 with its three layouts as the pack choice
 # `layout` (oss-client#356), which an arena's owner may pick. The module is 0.4.0, unchanged but for
-# its version (oss-server#259). Signed (website#196); the newest, with 0.1.0, 0.2.0 and 0.3.0 above
-# kept as its older versions.
+# its version (oss-server#259). Signed (website#196). It stays the newest published version until
+# 0.5.0 below is signed, and then is kept as its older version.
+# Its own files are kept as they were signed, in features/escort-0.4.0, so its bundle builds byte
+# for byte the same.
 [[features]]
 name = "Escort 0.4.0"
-folder = "features/escort"
+folder = "features/escort-0.4.0"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "aea265f50d5b69dddb9c00faff612513d86d878d", path = "examples/lua/escort" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "c70ae9d7f20412c7afb8c4428bf1fb6bccdcc11d", path = "examples/escort-hud" }
 
@@ -260,3 +262,14 @@ pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "739c
 name = "Time Trial 1.0.1"
 folder = "features/time-trial"
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "d3913c79cbf17a7d4c5cb5f9545f38ab1c46681a", path = "examples/time-trial" }
+
+# Escort 0.5.0 (website#424): the beacon as a flag for players without the Escort HUD pack
+# (oss-server#109). The module 0.5.0 takes one of the arena's flags (its setting CartAsFlag, on by
+# default) and keeps it at the beacon, and refuses every pickup; an arena another module already
+# runs the flags for runs Escort without the flag. The pack is 0.4.0's, unchanged. A candidate
+# until the maintainer signs it: then its table is renamed to [[features]] with its .sig.
+[[feature_candidates]]
+name = "Escort 0.5.0"
+folder = "features/escort"
+module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "2e93f7677cb280b609146a15900532e42d6eac11", path = "examples/lua/escort" }
+pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "c70ae9d7f20412c7afb8c4428bf1fb6bccdcc11d", path = "examples/escort-hud" }

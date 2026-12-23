@@ -32,10 +32,11 @@ class SignedFour(unittest.TestCase):
 
     def test_the_three_with_entries_are_features_and_none_are_candidates(self):
         c = conf()
-        self.assertEqual(c.get("feature_candidates", []), [])
+        candidates = {e["name"] for e in c.get("feature_candidates", [])}
         by_name = {e["name"]: e for e in c["features"]}
         for name, folder in (("Escort 0.3.0", "features/escort-0.3.0"), ("Capture the flag 0.2.1", "features/ctf-0.2.1"),
                              ("Time Trial", "features/time-trial-1.0.0")):
+            self.assertNotIn(name, candidates, name)
             build.check_feature_entry(by_name[name])
             self.assertEqual(by_name[name]["folder"], folder)
         for name, version in (("Escort 0.3.0", "0.3.0"), ("Capture the flag 0.2.1", "0.2.1"),
