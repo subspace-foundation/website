@@ -40,10 +40,19 @@ listTest("the list is the server's: every row has its eight fields, and most are
   assert.ok(!arena.some((r) => r.section === "Billing"), "a zone's own settings are not an arena's");
 });
 
+/** What oss-server's list says of each setting `ids` names ("Section:Key"): its module and help, so
+    a failure says what a new setting is without opening the server's repository. */
+function described(ids) {
+  return ids.map((id) => {
+    const r = LIST.find((x) => `${x.section}:${x.key}` === id);
+    return r ? `  ${id} [${r.place}${r.module ? `, module ${r.module}` : ""}]: ${r.help || "(no help text)"}` : `  ${id}`;
+  }).join("\n");
+}
+
 listTest("website#377: every arena setting in the server's list is a wizard control or excluded with a reason", () => {
   const { unplaced, stale, places } = coverageGaps(LIST);
   assert.deepEqual(places, [], "a place the list didn't use before: say in static/mode-coverage.js whether it is an arena's");
-  assert.deepEqual(unplaced, [], "place each in static/mode-coverage.js: MAPPED, EXCLUDED_KEYS or EXCLUDED_SECTIONS");
+  assert.deepEqual(unplaced, [], `oss-server's settings list (${FILE}) has ${unplaced.length === 1 ? "an arena setting" : `${unplaced.length} arena settings`} this site doesn't place:\n${described(unplaced)}\nPlace each in static/mode-coverage.js: MAPPED (a wizard control), EXCLUDED_KEYS or EXCLUDED_SECTIONS (left out, with the reason; name the oss-server PR that added it).`);
   assert.deepEqual(stale, [], "entries in static/mode-coverage.js that name no arena setting in the list");
   for (const r of LIST.filter(isArenaSetting)) {
     const c = coverageOf(r);
@@ -71,7 +80,11 @@ listTest("a place the list didn't use before fails, rather than counting as a zo
 listTest("the check fails on a new setting nothing places, and on an entry that names nothing", () => {
   const row = (section, key, place = "Arena") => ({ section, key, place, type: "Integer", range: "", module: "", default: "", help: "" });
   const extra = [...LIST, row("Hockey", "PuckCount"), row("Billing", "Ignored", "Global")];
-  assert.deepEqual(coverageGaps(extra).unplaced, ["Hockey:PuckCount"], "a new arena section; a Global one needs nothing");
+  // what the list has today and nothing places is the coverage test's to name, not this one's
+  const today = new Set(coverageGaps(LIST).unplaced);
+  assert.deepEqual(coverageGaps(extra).unplaced.filter((id) => !today.has(id)), ["Hockey:PuckCount"], "a new arena section; a Global one needs nothing");
+  // a new key in a section placed key by key (Rpg: only EntryFlag) fails too
+  assert.deepEqual(coverageGaps([...LIST, row("Rpg", "StartLevel")]).unplaced.filter((id) => !today.has(id)), ["Rpg:StartLevel"]);
   const fewer = LIST.filter((r) => r.section !== "Soccer" && !(r.section === "General" && r.key === "Map"));
   assert.deepEqual(coverageGaps(fewer).stale.sort(), ["General:Map", "[Soccer]"]);
 });
@@ -83,6 +96,7 @@ listTest("a family a reason names is where All settings shows that setting (owne
   let checked = 0;
   for (const r of LIST.filter(isArenaSetting)) {
     const c = coverageOf(r);
+    if (!c) continue; // a setting nothing places: the coverage test above names it
     const named = FAMILIES.filter((f) => c.how === "excluded" && new RegExp(`\\(${f}\\b|under ${f}\\b`).test(c.why));
     if (named.length) checked++;
     if (named.length && !named.includes(familyOf(shown(r)))) wrong.push(`${r.section}:${r.key} is in ${familyOf(shown(r))}, not ${named.join(" or ")}`);
