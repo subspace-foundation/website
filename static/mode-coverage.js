@@ -81,6 +81,9 @@ export const EXCLUDED_KEYS = {
   "General:LevelFiles": "the arena's level files (.lvz), put on by the arena's Look",
   "General:ExtraLevelFilesKeys": "the arena's level files (.lvz), put on by the arena's Look",
   "Misc:TimedGame": `a timed game for the whole arena, ${ALL_SETTINGS} (Game rules): a game mode times its own rounds`,
+  // oss-server#494 (Quest Q9). Only this one: [Rpg]'s other settings are the zone's (Global), and a
+  // later arena setting in [Rpg] still fails the coverage test until it is placed here.
+  "Rpg:EntryFlag": "the arena's entry gate for its NPC pack (a flag of the pack's progress a player must hold to enter), set with the pack by the zone operator; not a game mode's spot or rule",
 };
 
 /** The places a cfghelp row may name: an arena's config, the zone's, or a file of the zone's. */
