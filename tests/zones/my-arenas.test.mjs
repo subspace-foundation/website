@@ -29,14 +29,17 @@ function page() {
 }
 
 /** The site and a zone where Nova owns duel-pit, helps with race, and (as staff) may change pub. */
-function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, perDay = 5, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")], refuseLimits = "", map = null, catalogue = [], ownerList = [], directory = [
+function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, perDay = 5, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")], refuseLimits = "", map = null, catalogue = [], ownerList = [], ownerScripts, scriptOp = null, directory = [
   { arena: "duel-pit", zone: { id: ZID, name: "Test Zone" }, join: "https://play.example/duel-pit" },
   { arena: "race", zone: { id: ZID, name: "Test Zone" }, join: "javascript:alert(1)" },
 ] } = {}) {
   const answer = (b) => {
     const a = b.args || {};
+    // the script ops (website#492): `scriptOp(op, args)` answers them, or undefined for the rest
+    const s = scriptOp ? scriptOp(b.op, a) : undefined;
+    if (s !== undefined) return s;
     switch (b.op) {
-      case "zone_info": return { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: { mode: "auto", per_player: perPlayer, per_day: perDay, templates: ["default"], owner_writes: writes, owner_controls: controls, owner_may: "listed", owner_list: ownerList } } };
+      case "zone_info": return { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: { mode: "auto", per_player: perPlayer, per_day: perDay, templates: ["default"], owner_writes: writes, owner_controls: controls, owner_may: "listed", owner_list: ownerList, ...(ownerScripts !== undefined ? { owner_scripts: ownerScripts } : {}) } } };
       case "list_my_arenas": return { ok: { arenas: mineRecs, helping: [rec("race", "vega")], ...(myLimit !== undefined ? { per_player: myLimit } : {}) } };
       case "create_arena":
         if (a.name === "taken-one") return { refuse: [409, { error: { code: "zone_error", message: "Taken.", zone_code: "name_taken" } }] };
@@ -109,7 +112,7 @@ test("parseArenaRoute: the list, a zone's list, an arena and its tab", () => {
 });
 
 test("parseArenaRoute: every menu key, and the old names that alias to Map and modes", () => {
-  for (const k of ["overview", "map", "look", "settings", "bots", "crew", "make"]) {
+  for (const k of ["overview", "map", "look", "settings", "scripts", "bots", "crew", "make"]) {
     assert.equal(parseArenaRoute(`#zone=${ZID}&arena=duel-pit&tab=${k}`).tab, k, k);
   }
   for (const old of ["mode", "features", "bundles"]) {
@@ -133,6 +136,7 @@ test("arenaHash: the inverse of parseArenaRoute, for every key", () => {
     { zone: ZID, arena: "duel-pit", tab: "map" },
     { zone: ZID, arena: "duel-pit", tab: "look" },
     { zone: ZID, arena: "duel-pit", tab: "settings" },
+    { zone: ZID, arena: "duel-pit", tab: "scripts" },
     { zone: ZID, arena: "duel-pit", tab: "bots" },
     { zone: ZID, arena: "duel-pit", tab: "crew" },
     { zone: ZID, arena: "duel-pit", tab: "make" },
@@ -223,7 +227,7 @@ test("noRoomWords: one line for a zone without room, on My arenas and on Arena r
 });
 
 test("TABS: the arena builder's menu, Overview first", () => {
-  assert.deepEqual(TABS.map(([k]) => k), ["overview", "map", "look", "settings", "bots", "crew", "make"]);
+  assert.deepEqual(TABS.map(([k]) => k), ["overview", "map", "look", "settings", "scripts", "bots", "crew", "make"]);
 });
 
 /* ------------------------------------------------------------ the page */
@@ -705,7 +709,7 @@ test("mount: the zone's refusals of adopt_arena are plain sentences, and a bad n
 
 /* ------------------------------------------- the arena builder's frame (website#474) */
 
-test("mount: the frame's side menu has the seven parts, the divider, and the links after it", async () => {
+test("mount: the frame's side menu has the eight parts, the divider, and the links after it", async () => {
   const { root } = await open(`#zone=${ZID}&arena=duel-pit`);
   const nav = root.querySelector("#ma-arena").querySelector(".ab-menu");
   const kids = nav.children;
@@ -1006,4 +1010,162 @@ test("a leave declined from the arena switcher puts the switcher back on the are
   assert.equal(loc.hash, here, "the address goes back");
   assert.equal(sw.value, loc.hash, "and the switcher with it, so picking that arena again is a change");
   assert.ok(studioPart(view, "LVZ studio"), "still the arena shown");
+});
+
+/* ------------------------------------------------------------ Scripts (website#492, zone-link 0.27.0) */
+
+/** A zone's script ops for the page, keeping duel-pit's and race's scripts: `on` is owner scripts on.
+    Refusals are the site's: { refuse: [409, body] }. */
+function scriptOps({ on = true } = {}) {
+  const have = new Map([["game", { source: "print('round')", enabled: true }]]);
+  const entry = (n) => ({ script: n, size: have.get(n).source.length, sha256: "s", enabled: have.get(n).enabled, state: !on ? "off" : have.get(n).enabled ? "running" : "disabled" });
+  const no = (zone_code, detail) => ({ refuse: [409, { error: { code: "zone_error", message: "", zone_code, ...(detail ? { detail } : {}) } }] });
+  return (op, a) => {
+    switch (op) {
+      case "list_arena_scripts": return { ok: { arena: a.name, scripts: [...have.keys()].map(entry), store_bytes: 40, store_max: 65536 } };
+      case "get_arena_script": return { ok: { arena: a.name, script: entry(a.script), source: have.get(a.script).source } };
+      case "arena_script_log": return { ok: { arena: a.name, lines: [{ at: 1800000000, script: "game", line: "round" }] } };
+      case "set_arena_script":
+        if (!on) return no("forbidden");
+        if (a.source.includes("oops")) return no("compile_failed", { errors: [{ line: 1, message: "unexpected symbol near 'oops'" }] });
+        have.set(a.script, { source: a.source, enabled: have.get(a.script)?.enabled ?? true });
+        return { ok: { arena: a.name, script: entry(a.script) } };
+      case "set_arena_script_enabled":
+        if (a.enabled && !on) return no("forbidden");
+        have.get(a.script).enabled = a.enabled;
+        return { ok: { arena: a.name, script: entry(a.script) } };
+      case "wipe_arena_script_data": return { ok: { arena: a.name, store_bytes: 0 } };
+      default: return undefined;
+    }
+  };
+}
+const SCRIPT_OPS = ["zone_info", "list_arenas", "list_arena_scripts", "get_arena_script", "set_arena_script", "remove_arena_script", "set_arena_script_enabled", "arena_script_log", "wipe_arena_script_data"];
+const scriptSite = ({ on = true, writes = ["settings", "scripts"], ops = SCRIPT_OPS } = {}) => fakeSite({ writes, ops, ownerScripts: on ? "on" : "off", scriptOp: scriptOps({ on }) });
+const scriptsTab = async (arena = "duel-pit", fetch = scriptSite(), opts = {}) => {
+  const o = await open(`#zone=${ZID}&arena=${arena}&tab=scripts`, fetch, opts);
+  return { ...o, view: o.root.querySelector("#ma-arena") };
+};
+
+test("Scripts: on, the owner's page lists the arena's scripts and opens game in the editor", async () => {
+  const { view, fetch } = await scriptsTab();
+  assert.equal(view.querySelector("nav").link("Scripts").getAttribute("aria-current"), "page");
+  assert.deepEqual(ops(fetch, "list_arena_scripts"), [{ name: "duel-pit" }]);
+  assert.match(view.textContent, /Scripts \(1 of 8\)/);
+  assert.match(view.textContent, /Running/);
+  assert.equal(view.querySelector(".sc-code").value, "print('round')");
+  assert.ok(view.querySelector(".sc-save"), "Save");
+  assert.match(view.textContent, /08:00 UTC {2}game: round/);
+});
+
+test("Scripts: off, the page says the zone doesn't let owners do this, and nothing can be saved", async () => {
+  const { view } = await scriptsTab("duel-pit", scriptSite({ on: false }));
+  assert.match(view.textContent, /This zone doesn't let owners do this/);
+  assert.match(view.textContent, /Off for the whole zone/);
+  assert.equal(view.querySelector(".sc-save"), null);
+  assert.equal(view.querySelector(".sc-code").readOnly, true);
+});
+
+test("Scripts: a zone older than 0.27.0 says it runs no arena scripts through the site, and isn't asked", async () => {
+  const { view, fetch } = await scriptsTab("duel-pit", fakeSite());
+  assert.match(view.textContent, /This zone doesn't run arena scripts through the site\./);
+  assert.equal(ops(fetch, "list_arena_scripts").length, 0);
+});
+
+test("Scripts: a compile error is said with its line, and the text stays", async () => {
+  const { view, fetch } = await scriptsTab();
+  const code = view.querySelector(".sc-code");
+  await code.type_("oops");
+  await view.querySelector(".sc-save").click();
+  await settle();
+  assert.deepEqual(ops(fetch, "set_arena_script"), [{ name: "duel-pit", script: "game", source: "oops" }]);
+  assert.match(view.textContent, /The script didn't compile: line 1: unexpected symbol near 'oops'/);
+  assert.equal(code.value, "oops");
+});
+
+test("Scripts: the switch sends set_arena_script_enabled alone, never the unsaved draft", async () => {
+  const { view, fetch } = await scriptsTab();
+  const code = view.querySelector(".sc-code");
+  await code.type_("print('draft')");
+  const sw = view.querySelector(".sc-enabled");
+  sw.checked = false;
+  await sw.fire("change");
+  await settle();
+  assert.deepEqual(ops(fetch, "set_arena_script_enabled"), [{ name: "duel-pit", script: "game", enabled: false }]);
+  assert.equal(ops(fetch, "set_arena_script").length, 0, "the draft isn't sent");
+  assert.equal(code.value, "print('draft')");
+});
+
+test("Scripts: a wipe keeps unsaved edits, and leaving with them asks first", async () => {
+  const asked = [];
+  const window = { confirm: (q) => { asked.push(q); return false; } };
+  const { view, fetch, loc, ui } = await scriptsTab("duel-pit", scriptSite(), { window });
+  const code = view.querySelector(".sc-code");
+  await code.type_("print('unsaved')");
+  await view.querySelector(".sc-wipe").click();
+  view.querySelector(".sc-wipe-name").value = "duel-pit";
+  await view.querySelector(".sc-wipe-yes").click();
+  await settle();
+  assert.deepEqual(ops(fetch, "wipe_arena_script_data"), [{ name: "duel-pit", confirm: "duel-pit" }]);
+  assert.match(view.textContent, /The saved data is wiped\./);
+  assert.equal(code.value, "print('unsaved')");
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=settings`;
+  ui.route(); await settle();
+  assert.equal(asked.length, 1, "the unsaved script asks before leaving");
+  assert.equal(loc.hash, `#zone=${ZID}&arena=duel-pit&tab=scripts`);
+});
+
+test("Scripts: a co-mod reads the scripts and the log and changes nothing", async () => {
+  const { view, fetch } = await scriptsTab("race");
+  assert.match(view.textContent, /Co-mod/);
+  assert.match(view.textContent, /Only the arena's owner can change its scripts/);
+  assert.equal(view.querySelector(".sc-code").readOnly, true);
+  for (const c of [".sc-save", ".sc-wipe", ".sc-enabled", ".sc-remove", ".sc-new-go"]) assert.equal(view.querySelector(c), null, c);
+  const writes = ["set_arena_script", "remove_arena_script", "set_arena_script_enabled", "wipe_arena_script_data"].flatMap((op) => ops(fetch, op));
+  assert.deepEqual(writes, []);
+});
+
+test("Scripts: staff change an arena's scripts as its owner does", async () => {
+  const { view, fetch } = await scriptsTab("pub");
+  assert.match(view.textContent, /Staff/);
+  const code = view.querySelector(".sc-code");
+  await code.type_("print('staff')");
+  await view.querySelector(".sc-save").click();
+  await settle();
+  assert.deepEqual(ops(fetch, "set_arena_script"), [{ name: "pub", script: "game", source: "print('staff')" }]);
+  assert.match(view.textContent, /It compiled, and the zone keeps it\./);
+});
+
+test("Scripts: a read-only arena has no Scripts in its menu", async () => {
+  const { view } = await scriptsTab("jackpot");
+  const tabs = view.querySelector("nav").children.filter((c) => c.tagName === "A" && (c.href || "").includes("arena="));
+  assert.ok(!tabs.some((a) => a.textContent === "Scripts"));
+});
+
+test("Scripts: a draft started while the tab still loads counts; leaving asks about a script; reloading asks the browser", async () => {
+  const site = scriptSite();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const fetch = async (path, init) => {
+    if (init.body && JSON.parse(init.body).op === "get_arena_script") await gate;
+    return site(path, init);
+  };
+  fetch.calls = site.calls;
+  const asked = [];
+  const unload = [];
+  const window = { confirm: (q) => { asked.push(q); return false; }, addEventListener: (ev, f) => { if (ev === "beforeunload") unload.push(f); } };
+  const { root, loc, ui } = await open(`#zone=${ZID}&arena=duel-pit&tab=scripts`, fetch, { window });
+  const view = root.querySelector("#ma-arena");
+  view.querySelector(".sc-new-name").value = "greeting";
+  await view.querySelector(".sc-new-go").click();
+  await view.querySelector(".sc-code").type_("print('hi')");
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=settings`;
+  ui.route(); await settle();
+  assert.equal(asked.length, 1, "the draft counts though the tab hadn't finished loading");
+  assert.match(asked[0], /^A script on this page has changes you haven't saved/);
+  const e = { preventDefault() { this.prevented = true; } };
+  for (const f of unload) f(e);
+  assert.equal(e.prevented, true);
+  assert.equal(e.returnValue, "");
+  release(); await settle();
+  assert.equal(view.querySelector(".sc-code").value, "print('hi')", "the late first script doesn't replace the draft");
 });
