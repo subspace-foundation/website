@@ -539,3 +539,18 @@ test("level files: a file that can't be read leaves the part working", async () 
   await settle();
   assert.match(sec.textContent, /Added good\.lvz\./, "not stuck busy");
 });
+
+test("rights (website#501): the editors show the parts the arena's rights allow, of those the operator allows", async () => {
+  // a moderator here: settings and the controls' restart and messages, no uploads
+  const mod = { group: "pubmod", level: "mod", from: "staff", caps: new Set(["arena_settings", "arena_controls"]) };
+  const box = await ownerEditors(fakeSite(), ZID, { rights: mod });
+  await settle();
+  assert.ok(part(box, "Settings"), "settings");
+  assert.equal(part(box, "Map"), undefined, "no map");
+  assert.equal(part(box, "Level files"), undefined, "no level files");
+  // no settings either: the editors say nothing is on for them
+  const none = { group: "default", level: "default", from: "zone", caps: new Set() };
+  const empty = await ownerEditors(fakeSite(), ZID, { rights: none, parts: ["settings", "map", "files", "pack"] });
+  assert.equal(part(empty, "Settings"), undefined);
+  assert.equal(part(empty, "Map"), undefined);
+});

@@ -19,6 +19,7 @@ import { showArmoryPart } from "./arena-armory.js";
 import { showOwnerFeatures } from "./zone-owner-features.js";
 import { settingsEditor } from "./owner-settings.js";
 import { showControls, controlKinds, controlRefusal } from "./arena-controls.js";
+import { rightKinds, rightControls } from "./zone-rights.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -133,10 +134,12 @@ export const OFF_NOTE = "This zone's operator has not turned on changes from the
     too. The Controls part says when the zone allows no controls (or is older than 0.16.0);
     `onControls(controls)` hears each change there. With `parts` (any of "settings", "controls",
     "map", "files", "pack", "features"), only those parts, as one tab of the arena page shows them;
-    `head: false` leaves out the "Edit <arena>" heading. */
+    `head: false` leaves out the "Edit <arena>" heading. With `rights` (zone-rights.js arenaRights,
+    website#501), the parts the player's rights in the arena allow, of those the operator allows:
+    then `comod` only says how the Bundles part reads (no adding or removing). */
 export async function showOwnerEditors(name, box, ctx) {
   const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid } = ctx;
-  const kinds = ctx.comod ? comodKinds(policy) : ownerKinds(policy);
+  const kinds = ctx.rights ? rightKinds(ownerKinds(policy), ctx.rights) : ctx.comod ? comodKinds(policy) : ownerKinds(policy);
   const limits = ownerLimits(policy);
   const refused = (r) => ownerRefusal(r, zoneMessage);
   const want = (k) => !Array.isArray(ctx.parts) || ctx.parts.includes(k);
@@ -187,7 +190,7 @@ export async function showOwnerEditors(name, box, ctx) {
     head.setAttribute("tabindex", "-1");
     box.append(head);
   }
-  const controls = controlKinds(policy);
+  const controls = rightControls(controlKinds(policy), ctx.rights || null);
   if (!kinds.size && !ctx.features && !(controls && controls.size)) {
     box.append(el("p", "hint ow-off", ctx.comod ? COMOD_OFF_NOTE : OFF_NOTE));
     return;
@@ -269,7 +272,7 @@ export async function showOwnerEditors(name, box, ctx) {
     const sec = part("Controls");
     box.append(sec);
     await showControls(sec, name, {
-      el, id, button, status, say, policy, comod: !!ctx.comod, refused, now: ctx.now,
+      el, id, button, status, say, policy, comod: !!ctx.comod, rights: ctx.rights || null, refused, now: ctx.now,
       ask: async (op, args) => {
         const r = await ask(zid, op, args);
         return !r || left() ? null : r;

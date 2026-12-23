@@ -16,6 +16,8 @@
    also has, for the zone's staff, makeArenaForm (create_arena) and showArenaLimits
    (list_arena_limits, set_arena_limit); arenaLimit and fullWords say the limit that applies. */
 
+import { myRights, decidesArenas } from "./zone-rights.js";
+
 /* ------------------------------------------------------------ pure parts */
 
 /** The longest pitch or reason, in characters (spec "Arguments of the arena ops"). */
@@ -832,6 +834,13 @@ export async function showArenas(z, body, ctx) {
   const staffMsg = status("alert");
   staff.append(staffMsg, queueH, queueBody, allH, allBody);
   body.append(staff);
+  // The decisions are for the zone's staff with zonelink_arenas, as the zone says (website#501):
+  // hidden for anyone else. A zone that can't say (before zone-link 0.28.0) shows them as before,
+  // and refuses anyone not on its staff list. Asked once each time the view opens.
+  // Hidden until the zone answers, while the rest of the view draws.
+  const rightsRead = myRights(zid, ctx.fetchImpl);
+  let decides = true;
+  staff.hidden = true;
 
   // --- log
   const logSec = section("Arena log");
@@ -1064,6 +1073,9 @@ export async function showArenas(z, body, ctx) {
       renderHelping(helping);
     }
 
+    decides = decidesArenas(await rightsRead);
+    if (left()) return;
+    staff.hidden = !decides;
     const log = await readNewEvents();
     if (!log || left()) return;
     if (!log.ok) {
@@ -1074,6 +1086,7 @@ export async function showArenas(z, body, ctx) {
       return;
     }
     const recs = arenasFromLog(events);
+    if (!decides) { renderLog(); return; }
     const waiting = recs.filter((r) => r.state === "requested");
     // Ask for the pitches the tab doesn't have yet, newest requests first.
     const missing = waiting.filter((w) => !pitches.has(w.name)).sort((x, y) => y.at - x.at).slice(0, QUEUE_PITCHES);
