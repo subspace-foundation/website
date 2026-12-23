@@ -10,7 +10,7 @@ import { ownerEditors } from "./editors.mjs";
 import {
   zoneHasOwnerFeatures, featuresMax, ownerList, ownerOf, ownerFields, installable, settingsArgs,
   installArgs, fieldProblem, valueWords, stateWords, featureRefusal, FEATURES_DEFAULT,
-  placedValues, placedWords, needsPlacing,
+  placedValues, placedWords, needsPlacing, SPOTS_NOTE,
 } from "../../static/zone-owner-features.js";
 import { schemaFor, packChoiceSettings, packChoiceLabel, readForm, needsValue } from "../../static/zone-features.js";
 import { Elvl } from "../../static/map/elvl.js";
@@ -938,6 +938,10 @@ test("Base duel and Time Trial are game modes, though the site reads neither's s
   assert.match(words(here), /Flag run 1\.0\.0/);
   assert.deepEqual(checklists(modes), [], "no checklist for a mode whose spots the site does not read");
   assert.match(words(here), /1 other bundle here\. With the game modes above, 3 of the 8/);
+  // The intro promises a checklist only where the site reads a mode's spots, not for every mode.
+  assert.ok(words(modes).includes(`The game modes for your arena. ${SPOTS_NOTE}`), "the intro, as drawn");
+  assert.doesNotMatch(words(modes), /each with the spots its mode needs/);
+  assert.match(SPOTS_NOTE, /^Where the site can read a mode's spots from the map/);
 });
 
 test("Bundles running here says nothing of zone-wide bundles to a player list_features shows none", async () => {

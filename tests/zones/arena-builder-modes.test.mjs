@@ -168,6 +168,21 @@ test("Capture the flag: BaseA and BaseB, read from a map's regions", () => {
   assert.equal(needsWords(rows), "");
 });
 
+test("Capture the flag on a map with flag spots only: each base is its team's flag spot, both ticked", () => {
+  // mode-wizard.js labelTexts falls back to a team's flag spot for its base when the map has no base.
+  const labels = fromRegions([
+    region("Red flag spot", { kind: "flagspot", team: 0, x: 120, y: 120 }, rect(120, 120, 1, 1)),
+    region("Blue flag spot", { kind: "flagspot", team: 1, x: 900, y: 120 }, rect(900, 120, 1, 1)),
+  ]);
+  assert.deepEqual(labels.map((l) => l.kind), ["flagspot", "flagspot"], "no base label on this map");
+  const rows = modeChecklist(mapFields(CTF), labels, "foundation.ctf");
+  assert.deepEqual(rows.map((r) => [r.key, r.ok, r.say, r.place]), [
+    ["BaseA", true, "Team A's base: Red flag spot, on the map", false],
+    ["BaseB", true, "Team B's base: Blue flag spot, on the map", false],
+  ]);
+  assert.equal(needsWords(rows), "", "nothing left to place");
+});
+
 test("Hold the base: its base, by name from the map", () => {
   const fields = mapFields(HOLD);
   assert.deepEqual(fields.map((f) => f.key), ["Base"], "the seconds to hold are not on the map");
