@@ -35,7 +35,7 @@ function page() {
 }
 
 /** The site and a zone where Nova owns duel-pit, helps with race, and (as staff) may change pub. */
-function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, perDay = 5, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")], refuseLimits = "", map = null, catalogue = [], ownerList = [], ownerScripts, scriptOp = null, directory = [
+function fakeSite({ rights, writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, perDay = 5, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")], refuseLimits = "", map = null, catalogue = [], ownerList = [], ownerScripts, scriptOp = null, directory = [
   { arena: "duel-pit", zone: { id: ZID, name: "Test Zone" }, join: "https://play.example/duel-pit" },
   { arena: "race", zone: { id: ZID, name: "Test Zone" }, join: "javascript:alert(1)" },
 ] } = {}) {
@@ -80,6 +80,8 @@ function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops =
     "GET /api/arenas?limit=100": [200, { arenas: directory, next: null }],
     [`GET /api/me/zones/${ZID}/catalogue`]: [200, { features: catalogue, blocked: false, installed_known: false }],
     "GET /api/me/uploads": [200, { uploads: [] }],
+    // what the zone says Nova may do (website#501); left out, the route isn't there: not known
+    ...(rights !== undefined ? { [`GET /api/me/zones/${ZID}/rights`]: [200, { ok: rights }] } : {}),
   });
   // an answer `{ refuse: [status, body] }` is the site's refusal of a relayed op
   const f = async (path, init) => {
@@ -2418,4 +2420,135 @@ test("Map and modes: a new map put on at once sets the team spawns, and no spawn
   for (let i = 0; i < 8; i++) await settle();
   assert.equal(ops(fetch, "set_arena_settings").length, 1, "the spawns set with the Put on");
   assert.equal(view.querySelector(".ab-spawns").hidden, true, "and they are the map's");
+});
+
+/* ------------------------------------------------------- rights by level (website#501) */
+
+const MOD_CAPS = ["arena_settings", "arena_bots", "arena_controls"];
+const SMOD_CAPS = [...MOD_CAPS, "arena_upload", "arena_features", "arena_privacy", "arena_comods", "arena_scripts"];
+/** Nova's rights: a plain player zone-wide, and in pub (staff, no record) the staff list's `group`
+    at `level` with `caps`; duel-pit is theirs (owner), race they co-mod. */
+const rightsFor = ({ group = "pubmod", level = "mod", caps = MOD_CAPS, zone = [] } = {}) => ({
+  zone: { group: "default", level: "default", capabilities: zone },
+  arenas: [
+    { arena: "duel-pit", group: "arenaowner", level: "smod", from: "owner", record: "active", capabilities: SMOD_CAPS },
+    { arena: "pub", group, level, from: "staff", record: null, capabilities: caps },
+    { arena: "race", group: "arenacomod", level: "mod", from: "comod", record: "active", capabilities: MOD_CAPS },
+  ],
+});
+const RIGHTS_OPS = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature", "add_arena_comod", "remove_arena_comod"];
+const partOf = (view, key) => view.all().find((e) => e.dataset && e.dataset.part === key);
+const viewOf = async (arena, tab, rights) => {
+  const fetch = fakeSite({ rights, ops: RIGHTS_OPS });
+  const { root } = await open(`#zone=${ZID}&arena=${arena}&tab=${tab}`, fetch);
+  return { view: root.querySelector("#ma-arena"), fetch };
+};
+
+test("rights: a moderator by the staff list changes settings, bots and controls, and is told what isn't theirs", async () => {
+  const rights = rightsFor();
+  const settings = await viewOf("pub", "settings", rights);
+  assert.ok(settings.view.querySelector("[data-part=settings]"), "the Settings part");
+  assert.equal(settings.fetch.calls.filter((c) => c.key === `GET /api/me/zones/${ZID}/rights`).length, 1, "the rights asked once");
+  // the bar: their group here, isolated, and its level
+  const g = settings.view.querySelector(".ma-rights");
+  assert.ok(g, "the group in the bar");
+  assert.equal(g.children.find((c) => c.tagName === "BDI")._text, "pubmod");
+  assert.match(g.textContent, /\(moderator\)/);
+
+  const look = await viewOf("pub", "look", rights);
+  assert.ok(!partOf(look.view, "level files"), "no level files");
+  assert.match(look.view.textContent, /Your rights in this arena don't include its level files and pack\./);
+
+  const map = await viewOf("pub", "map", rights);
+  assert.ok(!map.view.querySelector("[data-part=map]"), "no map upload");
+  assert.match(map.view.textContent, /Your rights in this arena don't include changing its map\./);
+  assert.ok(!map.view.querySelector(".of-add"), "no adding a bundle");
+
+  const bots = await viewOf("pub", "bots", rights);
+  assert.deepEqual(ops(bots.fetch, "list_bots").map((a) => a.name), ["pub"], "the bots");
+
+  const ov = await viewOf("pub", "overview", rights);
+  assert.ok(ov.view.querySelector("[data-control=restart]"), "a restart");
+  assert.ok(ov.view.querySelector("[data-control=privacy]"), "who may enter, shown");
+  assert.match(ov.view.querySelector("[data-control=privacy]").textContent, /Your rights in this arena don't include changing who may enter/);
+  assert.ok(!ov.view.querySelector(".ma-comods"), "no co-mods to name");
+});
+
+test("rights: a super moderator by the staff list has the owner's tools in that arena", async () => {
+  const rights = rightsFor({ group: "pubsmod", level: "smod", caps: SMOD_CAPS });
+  const look = await viewOf("pub", "look", rights);
+  assert.ok(partOf(look.view, "level files"), "level files");
+  const map = await viewOf("pub", "map", rights);
+  assert.ok(map.view.querySelector("[data-part=map]"), "the map part");
+  assert.ok(map.view.querySelector(".of-add"), "adding a bundle");
+  const ov = await viewOf("pub", "overview", rights);
+  assert.doesNotMatch(ov.view.querySelector("[data-control=privacy]").textContent, /don't include/, "who may enter, changeable");
+  assert.match(ov.view.querySelector(".ma-rights").textContent, /\(super moderator\)/);
+});
+
+test("rights: staff with no group in an arena are told the settings aren't theirs; zonelink_arenas gives every tool", async () => {
+  const none = rightsFor({ caps: [] });
+  none.arenas = none.arenas.filter((a) => a.arena !== "pub");
+  const s = await viewOf("pub", "settings", none);
+  assert.ok(!s.view.querySelector("[data-part=settings]"));
+  assert.match(s.view.textContent, /Your rights in this arena don't include its settings\./);
+  const bots = await viewOf("pub", "bots", none);
+  assert.equal(ops(bots.fetch, "list_bots").length, 0);
+  assert.match(bots.view.textContent, /Your rights in this arena don't include its bots\./);
+
+  const all = rightsFor({ caps: [] });
+  all.arenas = [];
+  all.zone = { group: "sysop", level: "sysop", capabilities: ["zonelink_arenas"] };
+  const look = await viewOf("pub", "look", all);
+  assert.ok(partOf(look.view, "level files"), "level files, from zonelink_arenas");
+});
+
+test("rights: a co-mod as the zone says (mod) gets the co-mod's tools; the owner's own entry keeps the owner's", async () => {
+  const rights = rightsFor();
+  const crew = await viewOf("race", "crew", rights);
+  assert.ok(!crew.view.querySelector(".ma-comods"), "a co-mod names no co-mods");
+  const look = await viewOf("race", "look", rights);
+  assert.ok(!partOf(look.view, "level files"));
+  const own = await viewOf("duel-pit", "crew", rights);
+  assert.ok(own.view.querySelector(".ma-comods"), "the owner names co-mods");
+  const ownLook = await viewOf("duel-pit", "look", rights);
+  assert.ok(partOf(ownLook.view, "level files"));
+});
+
+test("rights: a zone without my_rights (null) keeps today's tools, and no group in the bar", async () => {
+  const look = await viewOf("pub", "look", null);
+  assert.ok(partOf(look.view, "level files"), "staff's level files, as before");
+  assert.ok(!look.view.querySelector(".ma-rights"));
+  const map = await viewOf("race", "map", null);
+  assert.match(map.view.textContent, /Only the arena's owner can change its map/, "a co-mod's note, as before");
+});
+
+test("rights: the Bots picker lists only the arenas whose bots the zone says are the player's", async () => {
+  const rights = rightsFor();
+  rights.arenas = rights.arenas.map((a) => (a.arena === "race" ? { ...a, capabilities: ["arena_settings"] } : a));
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=bots`, fakeSite({ rights, ops: RIGHTS_OPS }));
+  const mine = root.querySelector(".bt-mine");
+  const names = mine.all().filter((e) => e.tagName === "BUTTON").map((b) => b.textContent);
+  assert.deepEqual(names, ["Bots in duel-pit"], "race's bots aren't theirs here");
+  const before = await open(`#zone=${ZID}&arena=duel-pit&tab=bots`, fakeSite({ ops: RIGHTS_OPS }));
+  assert.deepEqual(before.root.querySelector(".bt-mine").all().filter((e) => e.tagName === "BUTTON").map((b) => b.textContent),
+    ["Bots in duel-pit", "Bots in race"], "rights not known: both, as before");
+});
+
+test("rights: who may enter is changed with arena_privacy, and the restart needs arena_controls", async () => {
+  // privacy without the controls (and without the bundles' arena_features)
+  const rights = rightsFor({ group: "doorman", level: "mod", caps: ["arena_settings", "arena_privacy"] });
+  const ov = await viewOf("pub", "overview", rights);
+  const priv = ov.view.querySelector("[data-control=privacy]");
+  assert.ok(priv, "who may enter");
+  assert.doesNotMatch(priv.textContent, /don't include/, "changeable here");
+  assert.ok(!ov.view.querySelector("[data-control=restart]"), "no restart");
+  assert.ok(!ov.view.querySelector("[data-control=messages]"), "no messages");
+});
+
+test("rights: a co-mod the zone gives arena_comods names co-mods too", async () => {
+  const rights = rightsFor();
+  rights.arenas = rights.arenas.map((a) => (a.arena === "race" ? { ...a, capabilities: [...MOD_CAPS, "arena_comods"] } : a));
+  const crew = await viewOf("race", "crew", rights);
+  assert.ok(crew.view.querySelector(".ma-comods"), "the co-mods part");
 });

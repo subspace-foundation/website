@@ -507,9 +507,15 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   function drawChecklist(li, f, fields, gen, kit) {
     const box = el("div", "of-need");
     li.append(box);
-    const one = { box, f, fields, gen, kit };
+    // seq: each fill asked for is numbered, and only the latest draws, so a fill that answers late
+    // (the arena's map read) can't draw the arena's labels and hash over a draft's drawn since
+    const one = { box, f, fields, gen, kit, seq: 0 };
     checklists.add(one);
-    void Promise.all([mapLabels(), arenaMap(), linesSha()]).then(([labels, read, sha]) => { readMapNow = read.map; fillChecklist(one, labels, sha); });
+    const n = ++one.seq;
+    void Promise.all([mapLabels(), arenaMap(), linesSha()]).then(([labels, read, sha]) => {
+      readMapNow = read.map;
+      if (n === one.seq) fillChecklist(one, labels, sha);
+    });
   }
   // the arena's map as read (arenaMap), for the checklists' rock check where no builder draws one
   let readMapNow = null;
@@ -543,8 +549,9 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       // the hash of the map these labels are of, taken now: the builder's bytes as they are
       const sha = linesSha();
       for (const c of checklists) {
-        if (c.gen !== listGen) checklists.delete(c);
-        else void sha.then((x) => fillChecklist(c, labels, x));
+        if (c.gen !== listGen) { checklists.delete(c); continue; }
+        const n = ++c.seq;
+        void sha.then((x) => { if (n === c.seq) fillChecklist(c, labels, x); });
       }
     });
   }
@@ -587,7 +594,19 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       c.box.replaceChildren(el("p", "hint", `Reading ${name}'s map again…`));
     }
     const read = placer && typeof placer.resync === "function" ? Promise.resolve(placer.resync()) : arenaMap(true);
-    void read.then(() => { if (!left()) showList(); }, () => { if (!left()) showList(); });
+    // My zones: a read that failed says so where the lines were, rather than leave them empty
+    const failed = (note) => {
+      for (const c of checklists) {
+        if (c.gen !== listGen) { checklists.delete(c); continue; }
+        c.seq += 1; // a fill still under way draws nothing over this
+        c.box.replaceChildren(el("p", "formmsg", `${name}'s map could not be read again, so its spots aren't listed here.${note ? ` ${note}` : ""} Open this part again to try once more.`));
+      }
+    };
+    void read.then((m) => {
+      if (left()) return;
+      if (!placer && !(m && m.map)) failed(m && m.note ? m.note : "");
+      else showList();
+    }, () => { if (!left()) failed(""); });
   }
   const ownOf = (f) => new Map(Object.entries((f && f.settings) || {}).map(([k, v]) => [lower(k), v]));
   /** Sets `typed` (field key → text) in bundle `f`: the words for what happened, or null when the

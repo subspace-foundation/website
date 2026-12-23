@@ -111,7 +111,7 @@ const POLICY = { mode: "approve", per_player: 1, per_day: 5, archive_after_days:
 
 /** A zone that answers the arena ops from its own records and log; `staff` says whether the bound
     player has the zone's staff rights. Every call is kept in `calls`. */
-function fakeZone({ staff = false, records = [], refuse = {}, filler = 0, policy = POLICY, myLimit, holdMine = null, ops: zoneOps } = {}) {
+function fakeZone({ rights, staff = false, records = [], refuse = {}, filler = 0, policy = POLICY, myLimit, holdMine = null, ops: zoneOps } = {}) {
   const recs = new Map(records.map((r) => [r.name, { template: "default", reason: null, ...r }]));
   const log = [];
   let at = 1800000000;
@@ -165,6 +165,8 @@ function fakeZone({ staff = false, records = [], refuse = {}, filler = 0, policy
     let res;
     if (path === "/api/me/zones") res = [200, { zones: [ZONE] }];
     else if (path === `/api/me/zones/${ZID}/ops`) res = answer(body.op, body.args || {});
+    // what the zone says Nova may do (website#501); left out, the route isn't there: not known
+    else if (rights !== undefined && path === `/api/me/zones/${ZID}/rights`) res = [200, { ok: rights }];
     else res = [404, { error: { code: "not_found", message: "" } }];
     const [status, data] = res;
     return { ok: status < 300, status, headers: { get: () => null }, json: async () => data };
@@ -583,4 +585,24 @@ test("public page: no zone, an unknown zone, nothing open, and a rate limit are 
   assert.match(empty.root.querySelector("#ar-log-msg").textContent, /Nothing has happened yet/);
 
   assert.match(readMessage({ ok: false, status: 429, error: { code: "rate_limited" }, retryAfter: 30 }), /Too many tries/);
+});
+
+test("rights: For the zone's staff shows only to zonelink_arenas holders, as the zone says (website#501)", async () => {
+  const records = [{ name: "duel", owner: "lyra", state: "requested", pitch: "Duels." }];
+  const player = { zone: { group: "default", level: "default", capabilities: [] }, arenas: [{ arena: "duel", group: "duelstaff", level: "smod", from: "staff", record: null, capabilities: ["arena_settings"] }] };
+  const one = fakeZone({ staff: true, records, rights: player });
+  const { body } = await openTab(one);
+  assert.equal(section(body, "For the zone's staff").hidden, true, "a staff line for one arena decides nothing");
+  assert.equal(ops(one).filter((o) => o === "arena_status").length, 0, "no pitches asked for the queue");
+  assert.match(section(body, "Arena log").textContent, /duel/, "the log is everyone's");
+
+  const staff = { zone: { group: "smod", level: "smod", capabilities: ["zonelink_arenas"] }, arenas: [] };
+  const two = fakeZone({ staff: true, records, rights: staff });
+  const { body: b2 } = await openTab(two);
+  assert.equal(section(b2, "For the zone's staff").hidden, false);
+  assert.ok(section(b2, "For the zone's staff").all().find((e) => e.getAttribute("aria-label") === "Approve: duel"));
+
+  const older = fakeZone({ staff: true, records, rights: null });
+  const { body: b3 } = await openTab(older);
+  assert.equal(section(b3, "For the zone's staff").hidden, false, "a zone without my_rights: as before");
 });

@@ -1166,3 +1166,25 @@ test("My zones: Use it after the map changed elsewhere writes nothing, and the o
   for (let i = 0; i < 6; i++) await settle();
   assert.equal(sent(fetch, "set_arena_feature_settings").length, 1, "the new map's spot written");
 });
+
+test("My zones: when the map can't be read again after a refusal, the lines say so rather than stay empty (website#503 note)", async () => {
+  const st = { sha: "ab".repeat(32), fail: false };
+  const fetch = fakeSite({
+    map: labelledMap(), catalogue: [CTF, DUEL, HOLD, FLAG], installed: [entry(HOLD, {})],
+    more: { owner_list: ["foundation.ctf", "foundation.duel", "foundation.hold-base", "example.flag-run"], features_max: 8 },
+    mapMeta: () => ({ name: "duel-pit.lvl", size: 1, sha256: st.sha }),
+    getMap: () => (st.fail
+      ? [409, { error: { code: "zone_error", message: "The zone said no.", zone_code: "internal", detail: {} } }]
+      : [200, { ok: { map: { name: "duel-pit.lvl", size: 1, sha256: st.sha, data: labelledMap() } } }]),
+  });
+  const { part } = await openFeatures(fetch);
+  const use = part.all().find((e) => e.getAttribute && /^Use it/.test(e.getAttribute("aria-label") || ""));
+  assert.ok(use);
+  st.sha = "cd".repeat(32);
+  st.fail = true;
+  await use.click();
+  for (let i = 0; i < 8; i++) await settle();
+  assert.match(words(part), /duel-pit's map could not be read again, so its spots aren't listed here\./);
+  assert.doesNotMatch(words(part), /Reading duel-pit's map again/, "not left reading");
+  assert.equal(sent(fetch, "set_arena_feature_settings").length, 0);
+});
