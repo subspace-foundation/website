@@ -9,7 +9,7 @@
    The functions are pure: no DOM, and node tests (tests/zones/arena-builder-modes.test.mjs) run
    them. showChecklist is the part that draws; text from the catalogue is only set as textContent. */
 
-import { labelTexts } from "../mode-wizard.js";
+import { labelTexts, modeText, mapProblems } from "../mode-wizard.js";
 import { ownerFields, needsPlacing } from "../zone-owner-features.js";
 import { MODE_SPOTS } from "../map/spot-check.js";
 
@@ -34,6 +34,11 @@ export const isGameMode = (id) => GAME_MODES.has(String(id || ""));
 
 /** Whether a bundle's own setting `v` places its spot: a value the arena's settings hold. */
 const isSet = (v) => v !== null && v !== undefined && String(v).trim() !== "";
+// a setting's text as compared with the map's: case and spaces aside
+const same = (t) => lower(t).replace(/\s+/g, "");
+// the map problems (mode-wizard.js mapProblems) that put a held spot off the map: in rock, or a
+// region the map has none of
+const OFF_MAP = new Set(["no_region", "no_open", "wall", "walls"]);
 
 /** The mode a set of fields belongs to, for a checklist called without one: the field keys
     #472's mapping reads (mode-wizard.js labelTexts), which each of those modes' map settings use.
@@ -52,6 +57,12 @@ export function modeOfFields(fields) {
     if (m) return m;
   }
   return "";
+}
+
+/** Whether a placed path or staged field has more points or stages than field `f` takes (its max). */
+function overMax(f, text) {
+  if (!f || !Number.isInteger(f.max) || (f.type !== "path" && f.type !== "staged_regions")) return false;
+  return String(text).split(";").filter((x) => x.trim()).length > f.max;
 }
 
 /** What a placed field's value is, in words, for its ✓ line: a path's points, a staged field's
@@ -83,8 +94,16 @@ export function placedWords(f, text) {
     default nothing fills is left out: the mode runs with it. [] for a mode with no map-bound
     settings; for one #472's mapping does not read the labels of (READS_LABELS), as the site cannot
     say where its spots are yet; and for `labels` null, a map that could not be read, so nothing is
-    said to be missing. */
-export function modeChecklist(fields, labels, id = "", settings = {}) {
+    said to be missing.
+
+    A spot held in the settings is judged against the map the labels are of (website#503): the map
+    can change under the settings (a new map put on, here, in the map editor or pending and gone in
+    later), and the settings keep the old map's spots. With `map` (map-place.js mapOf: tiles,
+    regions, walls) a held spot in rock, or a region the map has none of, is ● "not on this map";
+    one that differs from the map's label for it is ◐ "another spot than the map's". Both carry
+    `use`, the map's own spot, when it has one (Use it), and `was`, the held one as text, so Use it
+    replaces only what was seen. */
+export function modeChecklist(fields, labels, id = "", settings = {}, map = null) {
   if (labels === null) return [];
   const list = (Array.isArray(fields) ? fields : []).filter((f) => f && f.map);
   if (!list.length) return [];
@@ -97,8 +116,18 @@ export function modeChecklist(fields, labels, id = "", settings = {}) {
     const label = f.label || f.key;
     const row = { key: f.key, label, type: f.type };
     const text = String(texts[f.key] ?? "").trim();
-    if (isSet(own.get(lower(f.key)))) rows.push({ ...row, ok: true, say: `${label}: set in this arena's settings`, place: false });
+    const held = own.get(lower(f.key));
+    if (isSet(held)) {
+      const was = modeText(f, held).trim() || String(held).trim();
+      const mapUse = text && !overMax(f, text) ? { use: text } : {};
+      const bad = map ? mapProblems([f], { [f.key]: was }, map, settings).find((p) => p.key === f.key && OFF_MAP.has(p.kind)) : null;
+      if (bad) rows.push({ ...row, ok: false, held: true, was, ...mapUse, say: `${label}: set in this arena's settings to ${bad.kind === "no_region" ? "a region this map doesn't have" : "a spot in rock on this map"}`, place: !text && needsPlacing(f) });
+      else if (text && same(text) !== same(was)) rows.push({ ...row, ok: true, held: true, was, ...mapUse, say: `${label}: set in this arena's settings to another spot than the map's` });
+      else rows.push({ ...row, ok: true, say: `${label}: set in this arena's settings`, place: false });
+    }
     // on the map, and not in the bundle's settings: `use`, the text Use it would set (showChecklist)
+    // more points or stages than the mode takes: the zone would refuse it, so it is placed again
+    else if (text && overMax(f, text)) rows.push({ ...row, ok: false, say: `${label}: ${placedWords(f, text)} on the map, more than the ${f.max} it takes`, place: true });
     else if (text) rows.push({ ...row, ok: true, say: `${label}: ${placedWords(f, text)}, on the map`, place: false, use: text });
     else if (needsPlacing(f)) rows.push({ ...row, ok: false, say: `${label}: not on the map`, place: true });
   }
@@ -158,17 +187,20 @@ export function showChecklist(host, rows, hooks) {
   for (const r of list) {
     // a spot on the map that the mode's settings don't hold yet: the mode isn't using it (website#476),
     // and Use it sets it, where the player may (hooks.use, with hooks.name, the mode's name)
-    const unused = r.ok && r.use && typeof use === "function";
+    const unused = r.ok && r.use && !r.held && typeof use === "function";
+    // a spot held in the settings that isn't the map's (modeChecklist `held`): Use it sets the map's
+    const moved = r.held && r.ok;
+    const offered = r.use && typeof use === "function";
     // a map pending (hooks.pending, its name): a spot on the map now is on the map it replaces
     const going = r.ok && hooks.pending;
-    const li = el("li", going ? "ab-going" : unused ? "ab-unused" : r.ok ? "ab-ok" : "ab-miss");
+    const li = el("li", going ? "ab-going" : unused || moved ? "ab-unused" : r.ok ? "ab-ok" : "ab-miss");
     if (going) {
       li.append(el("span", "going", "…"), el("span", "grow", `${r.say} now, until ${hooks.pending} goes in`));
       ul.append(li);
       continue;
     }
-    li.append(unused ? el("span", "unused", "◐") : el("span", r.ok ? "ok" : "miss", r.ok ? "✓" : "●"), el("span", "grow", unused ? `${r.say}, but ${hooks.name || "the mode"} isn't using it` : r.say));
-    if (unused) {
+    li.append(unused || moved ? el("span", "unused", "◐") : el("span", r.ok ? "ok" : "miss", r.ok ? "✓" : "●"), el("span", "grow", unused ? `${r.say}, but ${hooks.name || "the mode"} isn't using it` : r.say));
+    if (unused || (r.held && offered)) {
       const b = button("Use it", "btn btn-secondary btn-sm");
       b.setAttribute("aria-label", `Use it: ${r.label}`);
       b.addEventListener("click", () => use(r, b));

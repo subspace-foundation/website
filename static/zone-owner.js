@@ -288,7 +288,9 @@ export async function showOwnerEditors(name, box, ctx) {
     if (ctx.onControls) ctx.onControls(r.data && r.data.ok);
     return { ok: true };
   } : null;
-  const kit = { el, say, name, zid, st, limits, part, picker, button, status, sendFile, askZone, fileArgs, fetchImpl, left, restart };
+  // random: a random map for the arena's modes, drawn on the arena builder's map (My arenas' Map
+  // and modes, website#477), where there is one
+  const kit = { el, say, name, zid, st, limits, part, picker, button, status, sendFile, askZone, fileArgs, fetchImpl, left, restart, random: ctx.random || null };
   if (kinds.has("map") && want("map")) await showMapPart(box, kit);
   if (left()) return;
   if (kinds.has("files") && want("files")) showFilesPart(box, kit);

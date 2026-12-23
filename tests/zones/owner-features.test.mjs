@@ -128,7 +128,7 @@ function labelledMap() {
 const entry = (f, settings = {}, state = "running") => ({ id: f.id, version: f.version, sha256: "a".repeat(64), name: f.name, module: "m", pack: null, settings, state, error: null });
 
 /** The site and a zone where Nova owns duel-pit (Round mode installed) and helps with race. */
-function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap(), zoneFeats = [], pending = null } = {}) {
+function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap(), zoneFeats = [], pending = null, mapMeta = null, getMap = null } = {}) {
   const calls = [];
   let features = structuredClone(installed);
   const zoneError = (zone_code, detail = {}) => [409, { error: { code: "zone_error", message: "The zone said no.", zone_code, detail } }];
@@ -138,7 +138,7 @@ function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND,
       case "zone_info": return [200, { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: policy(more) } }];
       case "list_my_arenas": return [200, { ok: { arenas: [rec("duel-pit", "nova")], helping: [rec("race", "vega", ["nova"])] } }];
       case "arena_log": return [200, { ok: { events: [] } }];
-      case "arena_content": return [200, { ok: { arena: a.name, settings: [], map: null, pending_map: pending, files: [], pack: null, features } }];
+      case "arena_content": return [200, { ok: { arena: a.name, settings: [], map: mapMeta ? mapMeta() : null, pending_map: pending, files: [], pack: null, features } }];
       case "set_arena_feature_settings": {
         const f = features.find((x) => x.id === a.id);
         const changes = [];
@@ -155,6 +155,7 @@ function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND,
         return [200, { ok: { arena: a.name, feature: f } }];
       }
       case "get_map":
+        if (getMap) return getMap();
         return map ? [200, { ok: { map: { name: "duel-pit.lvl", size: 1, sha256: "ab", data: map } } }] : zoneError("not_found");
       case "list_features":
         return [200, { ok: { features: zoneFeats, blocked: false } }];
@@ -169,7 +170,7 @@ function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND,
     calls.push({ key: `${init.method} ${path}`, body });
     let res;
     if (path === "/api/me/zones") res = [200, { zones: [ZONE] }];
-    else if (path === `/api/me/zones/${ZID}/ops`) res = answer(body.op, body.args || {});
+    else if (path === `/api/me/zones/${ZID}/ops`) res = await answer(body.op, body.args || {});
     else if (path === `/api/me/zones/${ZID}/catalogue`) res = [200, { features: catalogue, blocked: false, installed_known: false }];
     else res = [404, { error: { code: "not_found", message: "" } }];
     const [status, data] = res;
@@ -942,6 +943,8 @@ test("Base duel and Time Trial are game modes, though the site reads neither's s
   assert.ok(words(modes).includes(`The game modes for your arena. ${SPOTS_NOTE}`), "the intro, as drawn");
   assert.doesNotMatch(words(modes), /each with the spots its mode needs/);
   assert.match(SPOTS_NOTE, /^Where the site can read a mode's spots from the map/);
+  // a held spot that isn't the map's (website#503) has its marks said too
+  assert.match(SPOTS_NOTE, /◐ on the map but not in use yet, or set to another spot than the map's; ● still to place, or set to a spot that isn't on this map\./);
 });
 
 test("Bundles running here says nothing of zone-wide bundles to a player list_features shows none", async () => {
@@ -1125,4 +1128,41 @@ test("My zones: while a new map is pending, a spot on the map now is marked as o
   assert.deepEqual(lines(list), ["Base: Red base, on the map now, until next.lvl goes in"]);
   assert.equal(list.children[0].className, "ab-going", "not a tick");
   assert.equal(part.all().find((e) => e.getAttribute && /^Use it/.test(e.getAttribute("aria-label") || "")), undefined, "no Use it on a map about to go");
+});
+
+test("My zones: Use it after the map changed elsewhere writes nothing, and the old lines can't write it while the map is read again (website#503)", async () => {
+  // the arena plays map ab…; then another is put on elsewhere (cd…), and this tab hears nothing
+  const st = { sha: "ab".repeat(32), hold: false, gates: [] };
+  const served = () => [200, { ok: { map: { name: "duel-pit.lvl", size: 1, sha256: st.sha, data: labelledMap() } } }];
+  const fetch = fakeSite({
+    map: labelledMap(), catalogue: [CTF, DUEL, HOLD, FLAG], installed: [entry(HOLD, {})],
+    more: { owner_list: ["foundation.ctf", "foundation.duel", "foundation.hold-base", "example.flag-run"], features_max: 8 },
+    mapMeta: () => ({ name: "duel-pit.lvl", size: 1, sha256: st.sha }),
+    getMap: () => (st.hold ? new Promise((r) => st.gates.push(() => r(served()))) : served()),
+  });
+  const { part } = await openFeatures(fetch);
+  const use = part.all().find((e) => e.getAttribute && /^Use it/.test(e.getAttribute("aria-label") || ""));
+  assert.ok(use, "the line drawn from map ab offers Use it");
+  st.sha = "cd".repeat(32);
+  st.hold = true;
+  await use.click();
+  for (let i = 0; i < 6; i++) await settle();
+  assert.match(words(part), /duel-pit's map has changed since this page read it: nothing was set\./);
+  assert.ok(st.gates.length >= 1, "the map is being read again");
+  assert.equal(part.all().find((e) => e.getAttribute && /^Use it/.test(e.getAttribute("aria-label") || "")), undefined, "no Use it while it is read");
+  // the old button, pressed again while get_map is held: still the old map's line
+  const second = use.click();
+  for (let i = 0; i < 6; i++) await settle();
+  // the read comes back: the old line's press still writes nothing
+  st.hold = false;
+  for (const g of st.gates.splice(0)) g();
+  await second;
+  for (let i = 0; i < 8; i++) await settle();
+  assert.equal(sent(fetch, "set_arena_feature_settings").length, 0, "the old spot never written");
+  // and the lines are the new map's: their Use it writes
+  const again = part.all().find((e) => e.getAttribute && /^Use it/.test(e.getAttribute("aria-label") || ""));
+  assert.ok(again, "the new map's line offers Use it");
+  await again.click();
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(sent(fetch, "set_arena_feature_settings").length, 1, "the new map's spot written");
 });
