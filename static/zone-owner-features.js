@@ -542,7 +542,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       el, button, name: f.name || f.id,
       // My zones (no builder): the map read is the arena's, with another one pending to replace it
       pending: !placer && content.pending_map ? content.pending_map.name || "a new map" : "",
-      place: listed.has(f.id) ? (row) => placeSpot(f, row, kit) : null,
+      // Place it ends in the bundle's settings (Save, or Use it after a Put on): not without them
+      place: listed.has(f.id) && setsOk ? (row) => placeSpot(f, row, kit) : null,
       use: listed.has(f.id) && setsOk && mayUse() ? (row, b) => useSpot(f, row, b, kit) : null,
     });
   }
@@ -761,7 +762,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       } else if (!fields) {
         li.append(el("p", "hint", "The catalogue does not say which of this version's settings owners may change."));
       }
-      const look = lookFor(f);
+      const look = setsOk ? lookFor(f) : null; // a look is the bundle's settings too
       if (look) {
         const b = button("Look");
         b.setAttribute("aria-label", `Look of ${f.name || f.id}`);
@@ -847,21 +848,25 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     if (op === "get_map" && firstMap) { const p = firstMap; firstMap = null; return p; }
     return ask(zid, op, args);
   };
+  /** readMap's answer with the map file's SHA-256 (get_map), which a mode saved to the Armory keeps
+      with its placed values; where get_map gives none, that of the bytes read (Use it and Save check
+      the arena still plays them): { map, sha, note }. */
+  async function hashedMap({ map, r }) {
+    const m = map && r && r.ok && r.data && r.data.ok ? r.data.ok.map : null;
+    let sha = m ? String(m.sha256 || "").toLowerCase() : "";
+    if (m && !/^[0-9a-f]{64}$/.test(sha)) sha = await hexSha(fromB64(m.data));
+    return {
+      map,
+      sha: /^[0-9a-f]{64}$/.test(sha) ? sha : "",
+      note: map ? "" : r && !r.ok ? zoneMessage(r) : "The arena's map could not be read. Type the values; the zone checks them against the map.",
+    };
+  }
+  /** The map the zone serves for the arena now, read for a check only: no form or line follows it. */
+  const servedMap = () => readMap((op, args) => ask(zid, op, args), name).then(hashedMap, () => ({ map: null, sha: "", note: "" }));
   const arenaMap = (again = false) => {
     if (mapRead && !again) return mapRead;
     if (again) firstMap = null;
-    mapRead = readMap(askMap, name).then(async ({ map, r }) => {
-      // The map file's SHA-256 (get_map), which a mode saved to the Armory keeps with its placed values;
-      // where get_map gives none, that of the bytes read (Use it checks the arena still plays them)
-      const m = map && r && r.ok && r.data && r.data.ok ? r.data.ok.map : null;
-      let sha = m ? String(m.sha256 || "").toLowerCase() : "";
-      if (m && !/^[0-9a-f]{64}$/.test(sha)) sha = await hexSha(fromB64(m.data));
-      return {
-        map,
-        sha: /^[0-9a-f]{64}$/.test(sha) ? sha : "",
-        note: map ? "" : r && !r.ok ? zoneMessage(r) : "The arena's map could not be read. Type the values; the zone checks them against the map.",
-      };
-    });
+    mapRead = readMap(askMap, name).then(hashedMap);
     if (again) { const read = mapRead; read.then((m) => { if (read === mapRead) for (const w of mapWatchers) w(m); }); }
     return mapRead;
   };
@@ -1044,7 +1049,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       const showMap = ({ map, note, sha }) => {
         if (left()) { mapWatchers.delete(showMap); return; }
         place.map = map;
-        place.sha = map ? sha || "" : "";
+        // a read that failed keeps the hash of the map last drawn: the spots in the boxes are its
+        if (map) place.sha = sha || "";
         mapNote.textContent = map ? `Region names are checked against the map of ${name}.` : note;
         canvas.hidden = !map;
         regionList.textContent = map && map.regions.length ? `Regions on this map: ${map.regions.map((r) => r.name).join(", ")}` : (map ? "This map has no regions of its own: drag a rectangle to mark a base." : "");
@@ -1110,7 +1116,21 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       return { typed, bad: bad ? `${bad.f.label || bad.f.key}: ${fieldProblem(bad.f, bad.input.value, ctxNow(), { required })}` : "" };
     };
     const inputOf = (key) => { const b = boxes.find((x) => x.f.key === key); return b ? b.input : null; };
-    return { form, read, inputOf, mapSha: () => place.sha };
+    /** The map-placed boxes of `keys` back to the arena's values `own` (its settings now): a spot
+        placed on a map the arena no longer plays is never sent by a plain Save again; placing it
+        anew (a click on the map, or typing) is. */
+    const hold = (keys, own) => {
+      const want = new Set(keys.map(lower));
+      for (const b of boxes) {
+        if (!b.f.map || !want.has(lower(b.f.key))) continue;
+        const o = Object.entries(own || {}).find(([k]) => lower(k) === lower(b.f.key));
+        const text = o && o[1] !== null && o[1] !== undefined ? String(o[1]) : "";
+        b.input.value = b.f.type === "stops" ? stopsShown(text) : text;
+        b.check();
+      }
+      redraw();
+    };
+    return { form, read, inputOf, mapSha: () => place.sha, hold };
   }
 
   function rangeHint(f) {
@@ -1147,7 +1167,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     if (of.elsewhere.length) wrap.append(el("p", "hint", `Set on the zone, not here: ${of.elsewhere.join(", ")}.`));
     if (!of.fields.length) { editor.replaceChildren(wrap); h.focus?.(); return; }
     wrap.append(el("p", "hint", "Leave a box at its default to use the bundle's own value."));
-    const { form, read, mapSha } = fieldsForm(of.fields, f.settings, `of-${f.id}`);
+    const { form, read, mapSha, hold } = fieldsForm(of.fields, f.settings, `of-${f.id}`);
     const save = button("Save settings", "btn btn-primary");
     save.type = "submit";
     const cancel = button("Close", "btn btn-text");
@@ -1171,6 +1191,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       const held = await holdPlaced(settings, of.fields, mapSha());
       if (held === null) { save.disabled = false; return; }
       if (held.error) { save.disabled = false; say(msg, held.error); return; }
+      // (the arena's values as just read)
+      if (held.keys.length) hold(held.keys, (features.find((x) => x.id === f.id) || f).settings);
       if (!Object.keys(settings).length) { save.disabled = false; say(msg, held.words); return; }
       say(msg, "Asking the zone… It restarts the bundle in the arena with the new settings.", "info");
       const r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings });
@@ -1194,6 +1216,10 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         const fl = byKey.get(lower(c.key));
         return `${fl ? fl.label || fl.key : c.key}: ${valueWords(fl, c.new, values)}`;
       });
+      // the form's baseline is what the arena now runs with (as Look and the layouts keep it), so a
+      // later Save in this form sends what differs from that, a value set back included
+      const now = features.find((x) => x.id === f.id);
+      if (now) Object.assign(f, now);
       // what was held back stays in the form, on the map read again, to place and save again
       if (!held.words) editor.replaceChildren();
       showList();
@@ -1212,18 +1238,32 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   async function holdPlaced(settings, fields, was) {
     const placed = new Map(fields.filter((x) => x && x.map).map((x) => [lower(x.key), x]));
     const keys = Object.keys(settings).filter((k) => placed.has(lower(k)));
-    if (!keys.length) return { words: "" };
+    if (!keys.length) return { words: "", keys: [] };
     const fresh = await freshFeatures();
     if (!fresh) return null;
     if (fresh.error) return { error: `Nothing was saved, as the arena couldn't be read to check its map: ${fresh.error}` };
+    // arena_content names no map for an arena without a folder of its own (the zone's), while
+    // get_map serves the one it plays: that one is read and hashed instead
+    let sha = fresh.sha, unread = "";
+    if (!fresh.pending && was && !sha) {
+      const served = await servedMap();
+      if (left()) return null;
+      sha = served.sha;
+      unread = served.sha ? "" : served.note || "The zone didn't send it.";
+    }
     // the form drew no map (it couldn't be read): its values were typed, and the zone checks them
-    const moved = fresh.pending || (was && fresh.sha !== was);
-    if (!moved) return { words: "" };
+    const moved = fresh.pending || (was && sha !== was);
+    if (!moved) return { words: "", keys: [] };
     for (const k of keys) delete settings[k];
     const which = keys.map((k) => placed.get(lower(k)).label || placed.get(lower(k)).key).join(", ");
     readMapAgain();
     if (placer) void arenaMap(true);
+    const one = keys.length === 1;
+    if (unread) {
+      return { keys, words: `${name}'s map couldn't be read to check it is still the one this form drew, so ${which} ${one ? "wasn't" : "weren't"} saved: ${unread} Place ${one ? "it" : "them"} again once it can be read.` };
+    }
     return {
+      keys,
       words: fresh.pending
         ? `A map is pending for ${name}, so ${which} ${keys.length === 1 ? "wasn't" : "weren't"} saved: the spots placed here may not be on it. Place ${keys.length === 1 ? "it" : "them"} again once it's in.`
         : `${name}'s map has changed since this form read it, so ${which} ${keys.length === 1 ? "wasn't" : "weren't"} saved. The map here is read again: place ${keys.length === 1 ? "it" : "them"} on it, then save again.`,
