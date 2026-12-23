@@ -539,6 +539,7 @@ test("a refused Apply is said on the page too, so it shows when the preview was 
 /* ------------------------------------------------------------ OwnerSettings = all (website#493, zone-link 0.27.0) */
 
 import { lockedReason, addProblem, ALL_TYPE } from "../../static/owner-settings.js";
+import { shipOf } from "../../static/ship-wizard.js";
 
 /** The arena's settings as arena_content gives them with `all`: a typed entry first, then the arena's
     others as text 1024. */
@@ -589,7 +590,7 @@ test("with all: the lead says so, Add a setting adds a text row under Added here
   assert.match(sec.textContent, /every setting of their arena except the locked ones/);
   assert.doesNotMatch(sec.textContent, /doesn't let owners (move team spawns|change ship settings)/, "no notes that are false under all");
   assert.ok(adder.go, "Add a setting is there");
-  const panel = sec.all().find((e) => e.dataset.panel === "new");
+  const panel = sec.all().find((e) => e.dataset.added === "1");
   assert.equal(panel.hidden, true, "Added here waits for a setting");
   adder.section.value = "Misc"; adder.key.value = "VictoryMusic";
   await adder.go.click();
@@ -644,14 +645,16 @@ test("with all: a settings file's unknown lines become new settings; locked line
   const { sec, box, editor } = openAll(settings);
   const out = editor.importText("arena.conf", "[Misc]\nVictoryMusic=3\nGreetMessage=Hi.\nAdminPassword=x\nEmptyOne=\n[Lua]\nModules=extra\n[Packs]\nRequired=x\n");
   assert.equal(box("Misc:VictoryMusic").value, "3");
-  const added = sec.all().find((e) => e.dataset.panel === "new");
+  const added = sec.all().find((e) => e.dataset.added === "1");
   assert.equal(added.hidden, false, "the new rows are shown");
   assert.equal(box("Misc:VictoryMusic").parent.parent.hidden, false);
   assert.equal(box("Misc:EmptyOne"), undefined, "an empty line adds no row");
   assert.equal(sec.querySelector(".os-chip").children[1].textContent, "4", "the All count follows");
   assert.equal(box("Misc:GreetMessage").value, "Hi.");
   assert.deepEqual(out.changes.map((c) => `${c.section}:${c.key}`), ["Misc:VictoryMusic", "Misc:GreetMessage"]);
-  assert.deepEqual(out.skipped.map((k) => k.why).filter((w) => !/doesn't let owners/.test(w)), ["locked: it holds a password or secret", "locked: it loads modules", "packs change only on the Look tab"]);
+  assert.deepEqual(out.skipped.map((k) => k.why), ["locked: it holds a password or secret", "an empty value for a setting the arena doesn't have changes nothing", "locked: it loads modules", "packs change only on the Look tab"]);
+  const long = editor.importText("long.conf", `[Misc]\nLongOne=${"x".repeat(1025)}\n`);
+  assert.deepEqual(long.skipped.map((k) => k.why), ["At most 1024 characters; this is 1025"]);
   assert.equal(box("Misc:AdminPassword"), undefined);
 });
 
@@ -666,9 +669,44 @@ test("without all: no Add a setting, and a settings file's unknown lines are ski
   const settings = ALL_SETTINGS();
   const { sec, editor, adder } = openAll(settings, { all: false });
   assert.equal(adder.go, null);
-  assert.equal(sec.all().find((e) => e.dataset.panel === "new"), undefined);
+  assert.equal(sec.all().find((e) => e.dataset.added === "1"), undefined);
   assert.match(sec.textContent, /The 3 settings this zone lets owners change/);
   const out = editor.importText("arena.conf", "[Misc]\nVictoryMusic=3\n[Lua]\nModules=x\n");
   assert.deepEqual(out.skipped.map((k) => k.why), ["this zone doesn't let owners change it", "locked: it loads modules"]);
   assert.equal(editor.add("Misc", "VictoryMusic"), "");
+});
+
+test("with all: a ship's name and ShipN are one ship, in a settings file and in Add, so the typed row is used", async () => {
+  for (const [listed, file] of [["Ship1", "Warbird"], ["Warbird", "Ship1"]]) {
+    const settings = [{ section: listed, key: "InitialSpeed", type: { type: "int", min: 0, max: 5000 }, value: "2000" }];
+    const { sec, box, editor, adder, z } = openAll(settings);
+    const id = `${listed}:InitialSpeed`;
+    let out = editor.importText("ships.conf", `[${file}]\nInitialSpeed=9000\n`);
+    assert.equal(settings.length, 1, `[${file}] adds no row beside ${listed}`);
+    assert.equal(out.changes.length, 0);
+    assert.match(out.skipped[0].why, /From 0 to 5000/, "the typed range applies");
+    out = editor.importText("ships.conf", `[${file}]\nInitialSpeed=3000\n`);
+    assert.deepEqual(out.changes.map((c) => `${c.section}:${c.key}=${c.value}`), [`${id}=3000`], "the write goes to the listed section");
+    assert.equal(box(id).value, "3000");
+    out = editor.importText("all.conf", "[All]\nInitialSpeed=2500\n");
+    assert.equal(box(id).value, "2500");
+    assert.equal(settings.filter((s) => shipOf(s.section) === 0).length, 1, "[All] adds no second row for this ship");
+    adder.section.value = file.toLowerCase(); adder.key.value = "initialspeed";
+    await adder.go.click();
+    assert.match(sec.textContent, new RegExp(`${id} is already one of the arena's settings`));
+    assert.equal(settings.filter((s) => shipOf(s.section) === 0).length, 1);
+    assert.equal(z.calls.length, 0);
+  }
+});
+
+test("with all: an operator group called New stays its own panel; Enter in Add adds", async () => {
+  const settings = [{ section: "Misc", key: "A", type: { ...ALL_TYPE }, value: "1", group: "New" }];
+  const { sec, box, adder } = openAll(settings);
+  assert.ok(sec.all().find((e) => e.dataset.panel === "new" && !e.dataset.added), "the operator's New");
+  adder.section.value = "Misc"; adder.key.value = "B";
+  await adder.key.fire("keydown", { key: "Enter" });
+  assert.ok(box("Misc:B"), "Enter adds");
+  const chipNew = sec.all().find((e) => e.dataset.group === "new");
+  await chipNew.click();
+  assert.equal(sec.all().find((e) => e.dataset.added === "1").hidden, false, "Added here shows under any chip");
 });

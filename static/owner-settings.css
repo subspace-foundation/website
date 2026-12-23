@@ -255,6 +255,17 @@
 .os-skipped > summary:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 .os-skiplist { margin: 6px 0 0; padding-left: 20px; max-height: 240px; overflow-y: auto; font: 13px/1.5 var(--mono); overflow-wrap: anywhere; }
 
+/* With OwnerSettings = all: Add a setting, a row like the import's; new settings under Added here. */
+.os-add {
+  display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center;
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised);
+}
+.os-add-title { flex: 1 0 100%; margin: 0; font-size: 15px; }
+.os-add .os-add-section, .os-add .os-add-key { flex: 1 1 180px; min-width: 0; font-family: var(--mono); }
+.os-add .os-add-section:focus, .os-add .os-add-key:focus { outline: none; border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-dim); }
+.os-add > .formmsg, .os-add > .hint { flex: 1 0 100%; margin: 0; }
+.os-added > .os-legend::after { content: " · new"; color: var(--muted); font-weight: 400; }
+
 /* After Apply, or a level file's change: a restart, asked first. */
 .os-restart { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); }
 .os-restart[hidden] { display: none; }

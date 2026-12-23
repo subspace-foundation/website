@@ -68,6 +68,10 @@ export function lockedReason(section, key) {
   return "";
 }
 
+/** A section as the zone and a settings file may both mean it, as settings-file.js matches them: a
+    ship's name and Ship1…Ship8 are one ship; any other section in lower case. */
+export const sectionId = (section) => { const i = shipOf(section); return i >= 0 ? `ship#${i}` : String(section).toLowerCase(); };
+
 /** What is wrong with a section and key typed into Add a setting, or "". */
 export function addProblem(section, key) {
   const sec = String(section ?? "").trim(), k = String(key ?? "").trim();
@@ -459,10 +463,17 @@ export function settingsEditor(sec, list, ctx) {
     }
     const now = Object.fromEntries([...rows].map(([k, r]) => [k, r.get()]));
     const out = sortOut(read.entries, list, { now, problem: valueProblem });
+    const byLine = new Map(read.entries.map((e) => [`${e.line}|${e.section}:${e.key}`, e]));
     for (const k of out.skipped) {
       const [sec2, ...rest] = String(k.text).split(":");
       const why = lockedReason(sec2, rest.join(":"));
-      if (why && sec2.toLowerCase() !== "packs") k.why = `locked: ${why}`;
+      if (why && sec2.toLowerCase() !== "packs") { k.why = `locked: ${why}`; continue; }
+      // with all, a setting the arena hasn't got was skipped for its value or its name, not by the zone
+      const e = all && byLine.get(`${k.line}|${k.text}`);
+      if (!e || list.some((s) => sectionId(s.section) === sectionId(e.section) && s.key.toLowerCase() === e.key.toLowerCase())) continue;
+      if (e.value === "") k.why = "an empty value for a setting the arena doesn't have changes nothing";
+      else if (valueProblem(ALL_TYPE, e.value)) k.why = valueProblem(ALL_TYPE, e.value).replace(/\.$/, "");
+      else if (!SETTING_NAME.test(e.section) || !SETTING_NAME.test(e.key)) k.why = "a section or key is 1 to 64 letters, digits, _ and -";
     }
     out.skipped = [...read.skipped, ...out.skipped].sort((a, b) => a.line - b.line);
     for (const c of out.changes) { const r = rows.get(`${c.section}:${c.key}`); if (r) r.set(c.value); }
@@ -512,21 +523,21 @@ export function settingsEditor(sec, list, ctx) {
   // own, after the others, hidden while it has none.
   let added = null;
   if (all) {
-    const box = el("fieldset", "os-panel");
-    box.dataset.panel = "new";
+    const box = el("fieldset", "os-panel os-added");
+    box.dataset.added = "1"; // no data-panel: an operator's group may be called anything
     box.hidden = true;
     box.append(el("legend", "os-legend", "Added here"));
     const grid = el("div", "os-grid");
     box.append(grid);
     form.append(box);
-    added = { box, grid, settings: [], name: "new" };
+    added = { box, grid, settings: [], name: null, added: true };
     boxes.push(added);
   }
   /** Adds the setting Section:Key as a new text row (with all), or finds the row the arena has.
       Answers the row's id, or "" when it can't be added. */
   function add(section, key, { quiet = false } = {}) {
     const sec2 = String(section).trim(), k = String(key).trim();
-    const have = list.find((s) => s.section.toLowerCase() === sec2.toLowerCase() && s.key.toLowerCase() === k.toLowerCase());
+    const have = list.find((s) => sectionId(s.section) === sectionId(sec2) && s.key.toLowerCase() === k.toLowerCase());
     if (have) return idOf(have);
     if (!all || addProblem(sec2, k)) return "";
     const s = { section: sec2, key: k, type: ALL_TYPE, value: null, added: true };
@@ -554,6 +565,7 @@ export function settingsEditor(sec, list, ctx) {
     const addMsg = status();
     addWrap.append(secIn, keyIn, go, addMsg,
       el("p", "hint", "Any setting of the arena that isn't locked, as text of up to 1024 characters. The zone checks the value when you review."));
+    for (const box of [secIn, keyIn]) box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go.click(); } });
     go.addEventListener("click", () => {
       const p = addProblem(secIn.value, keyIn.value);
       if (p) { say(addMsg, p); return; }
@@ -605,7 +617,7 @@ export function settingsEditor(sec, list, ctx) {
   function filter() {
     const q = search.value.trim();
     let shown = 0;
-    for (const { box, settings, name } of boxes) {
+    for (const { box, settings, name, added: extra } of boxes) {
       let n = 0;
       for (const s of settings) {
         const r = rows.get(idOf(s));
@@ -614,7 +626,7 @@ export function settingsEditor(sec, list, ctx) {
         if (ok) n++;
       }
       // Search looks through every group; the chip only narrows when nothing is typed.
-      box.hidden = !n || (!q && group !== "" && name !== group && name !== "new");
+      box.hidden = !n || (!q && group !== "" && !extra && name !== group);
       if (!box.hidden) shown += n;
     }
     found.textContent = q || only.checked ? (shown ? `${shown === 1 ? "1 setting" : `${shown} settings`} shown.` : "No setting matches.") : "";
