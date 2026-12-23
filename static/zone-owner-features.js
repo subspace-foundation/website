@@ -509,7 +509,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     li.append(box);
     const one = { box, f, fields, gen, kit };
     checklists.add(one);
-    void Promise.all([mapLabels(), arenaMap()]).then(([labels, read]) => { readMapNow = read.map; fillChecklist(one, labels); });
+    void Promise.all([mapLabels(), arenaMap(), linesSha()]).then(([labels, read, sha]) => { readMapNow = read.map; fillChecklist(one, labels, sha); });
   }
   // the arena's map as read (arenaMap), for the checklists' rock check where no builder draws one
   let readMapNow = null;
@@ -523,9 +523,11 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     try { regions = toRegions(Array.isArray(labels) ? labels : []); } catch { /* the map's own, then */ }
     return { ...shown, regions };
   };
-  function fillChecklist({ box, f, fields, gen, kit }, labels) {
+  /** Draws one checklist from `labels`, read from the map whose SHA-256 is `sha`: each line carries
+      it (row.sha), and Use it writes only while the arena still plays that map. */
+  function fillChecklist({ box, f, fields, gen, kit }, labels, sha) {
     if (left() || gen !== listGen || labels === null) return;
-    const rows = modeChecklist(fields, labels, f.id, f.settings, checkMap(labels));
+    const rows = modeChecklist(fields, labels, f.id, f.settings, checkMap(labels)).map((r) => ({ ...r, sha }));
     box.replaceChildren();
     showChecklist(box, rows, {
       el, button, name: f.name || f.id,
@@ -538,9 +540,11 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   // The builder's draft changed: each checklist reads it at once, without drawing the list again.
   if (placer && typeof placer.watch === "function") {
     placer.watch((labels) => {
+      // the hash of the map these labels are of, taken now: the builder's bytes as they are
+      const sha = linesSha();
       for (const c of checklists) {
         if (c.gen !== listGen) checklists.delete(c);
-        else fillChecklist(c, labels);
+        else void sha.then((x) => fillChecklist(c, labels, x));
       }
     });
   }
@@ -563,21 +567,27 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   /** The SHA-256 of the map the checklists read their lines from: the builder's (the arena's map as
       the page has it), else the arena's as read here. "" when it isn't known. */
   const linesSha = async () => (placer && typeof placer.sha === "function" ? placer.sha() : (await arenaMap()).sha);
-  /** Words when `fresh` (freshFeatures) says the arena's map is no longer the one the lines were
-      read from (changed elsewhere: staff, a co-mod, another tab, another device), or one is pending;
-      "" when it is that map. The checklists then read the map again. */
-  async function mapMovedWords(fresh) {
+  /** Words when `fresh` (freshFeatures) says the arena's map is no longer `was`, the SHA-256 of the
+      map a line was drawn from (changed elsewhere: staff, a co-mod, another tab, another device), or
+      one is pending; "" when it is that map. The checklists then read the map again. */
+  function mapMovedWords(fresh, was) {
     if (fresh.pending) return `A map is pending for ${name}, so its spots aren't this map's for long: nothing was set. Use it once it's in.`;
-    const was = await linesSha();
-    if (left()) return "";
     if (fresh.sha && was && fresh.sha === was) return "";
-    if (!fresh.sha && !was) return ""; // the zone's own map, as before: nothing to tell apart
+    // Neither has a hash: arena_content names no map of the arena's own and the line's map had
+    // none either. Anything else fails closed: arena_content saying map: null while the line was
+    // drawn from bytes get_map served (so it has their hash) sets nothing.
+    if (!fresh.sha && !was) return "";
     return `${name}'s map has changed since this page read it: nothing was set. The lines below are read again from the map it plays now.`;
   }
-  /** After a refusal for a changed map: the builder or the checklists read the arena's map again. */
+  /** After a refusal for a changed map: the builder or the checklists read the arena's map again.
+      Meanwhile the lines say so and offer nothing to press: none can write the old map's spot. */
   function readMapAgain() {
-    if (placer && typeof placer.resync === "function") void placer.resync();
-    else void arenaMap(true).then(() => { if (!left()) showList(); });
+    for (const c of checklists) {
+      if (c.gen !== listGen) { checklists.delete(c); continue; }
+      c.box.replaceChildren(el("p", "hint", `Reading ${name}'s map again…`));
+    }
+    const read = placer && typeof placer.resync === "function" ? Promise.resolve(placer.resync()) : arenaMap(true);
+    void read.then(() => { if (!left()) showList(); }, () => { if (!left()) showList(); });
   }
   const ownOf = (f) => new Map(Object.entries((f && f.settings) || {}).map(([k, v]) => [lower(k), v]));
   /** Sets `typed` (field key → text) in bundle `f`: the words for what happened, or null when the
@@ -642,8 +652,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     const now = features.find((x) => x.id === f.id);
     const label = f.name || f.id;
     if (!now) { say(kit.msg, `${label} isn't in the arena any more: nothing was set.`, "info"); showList(); return; }
-    // the line's spot is from the map this page read: written only onto that map
-    const moved = await mapMovedWords(fresh);
+    // the line's spot is from the map it was drawn from: written only onto that map
+    const moved = mapMovedWords(fresh, row.sha);
     if (left()) return;
     if (moved) { say(kit.msg, moved, "info"); readMapAgain(); return; }
     // a spot held that isn't the map's (row.held) is replaced, if it is still the one the line said

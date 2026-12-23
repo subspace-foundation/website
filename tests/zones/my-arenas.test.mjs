@@ -11,7 +11,7 @@ import {
 } from "../../static/my-arenas.js";
 import { arenaLimit, fullWords, noRoomWords, policyLines } from "../../static/zone-arenas.js";
 import { Lvl } from "../../static/map/lvl.js";
-import { prefixWith, fromRegions } from "../../static/map/labels.js";
+import { prefixWith, fromRegions, spawnSettings } from "../../static/map/labels.js";
 import { Elvl } from "../../static/map/elvl.js";
 
 const settle = async (n = 60) => { for (let i = 0; i < n; i++) await tick(); };
@@ -1599,14 +1599,17 @@ test("Map and modes: a pending Put on writes nothing; once the map is in, a page
     map), then the arena empties and the map goes in, and the page hears of it (a focus). CTF holds
     BaseA "North Base", the old map's; `spawns` are the arena's spawn settings owners may set. */
 async function wentIn({ labels = false, spawns = [] } = {}) {
-  const st = { map: { name: "duel-pit.lvl", data: classicMapB64() }, pending: null, settings: spawns,
+  const st = { map: { name: "duel-pit.lvl", data: classicMapB64() }, pending: null, settings: spawns, hold: 0, gates: [],
     features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: { BaseA: "North Base" } }] };
   let sent = null;
   const fetch = placeSite({
     scriptOp: (op, a) => {
       if (op === "get_map") return { ok: { arena: a.arena, map: st.map } };
       // copies, as from the zone: what the page holds changes only by what it reads or writes
-      if (op === "arena_content") return { ok: { arena: a.name, settings: st.settings.map((x) => ({ ...x })), map: { name: st.map.name, size: 8, sha256: shaB64(st.map.data) }, pending_map: st.pending, files: [], pack: null, features: st.features } };
+      const content = () => ({ ok: { arena: a.name, settings: st.settings.map((x) => ({ ...x })), map: { name: st.map.name, size: 8, sha256: shaB64(st.map.data) }, pending_map: st.pending, files: [], pack: null, features: st.features } });
+      // the next st.hold reads are held: the test does something meanwhile, then lets each answer (st.gates)
+      if (op === "arena_content" && st.hold > 0) { st.hold -= 1; return new Promise((r) => st.gates.push(() => r(content()))); }
+      if (op === "arena_content") return content();
       if (op === "set_arena_map") { sent = a; st.pending = { name: a.file, size: a.size, sha256: a.sha256 }; return { ok: { pending: true, map: { name: a.file } } }; }
       if (op === "set_arena_settings") { for (const c of a.changes) { const s = st.settings.find((x) => x.section === c.section && x.key === c.key); if (s) s.value = c.value; } return { ok: { changed: a.changes.length } }; }
       return undefined;
@@ -1706,6 +1709,28 @@ test("Map and modes: team spawns the arena's settings hold that aren't the map's
   assert.equal(view.querySelector(".ab-spawns").hidden, true, "they are the map's now");
   assert.match(view.textContent, /Set the Red spawn and Blue spawn in duel-pit's settings from the map\./);
   void st;
+});
+
+test("Map and modes: Use the map's spawns writes what its line said, even if the builder shows another map before the zone answers (website#503)", async () => {
+  const spawn = (key, value) => ({ section: "Spawn", key, type: { type: "int", min: 0, max: 1023 }, value });
+  const six = () => ["Team0-X", "Team0-Y", "Team0-Radius", "Team1-X", "Team1-Y", "Team1-Radius"].map((k) => spawn(k, "1"));
+  const { st, fetch, view } = await wentIn({ spawns: six() });
+  // the spawns of the map the arena plays, as its line says
+  const want = Object.entries(spawnSettings(fromRegions(Elvl.regions(Lvl.parse(new Uint8Array(Buffer.from(st.map.data, "base64"))).prefix))))
+    .map(([k, value]) => ({ section: k.split(":")[0], key: k.split(":")[1], value }));
+  assert.equal(want.length, 6);
+  // pressed, and while the zone's answer is held a Random map draft goes on show
+  st.hold = 1;
+  const click = view.querySelector(".ab-spawns").button("Use the map's").click();
+  for (let i = 0; i < 4 && !st.gates.length; i++) await settle();
+  assert.equal(st.gates.length, 1, "the check's read is held");
+  await randomB(view).click();
+  await settle(); await settle();
+  st.gates.shift()();
+  await click;
+  for (let i = 0; i < 6; i++) await settle();
+  const [set] = ops(fetch, "set_arena_settings");
+  assert.deepEqual(set && set.changes, want, "the spawns of the map the check was for, not the draft's");
 });
 
 test("Map and modes: Use the map's spawns, pressed after the map changed elsewhere, sets nothing (website#503)", async () => {

@@ -1384,7 +1384,9 @@ export function mount(doc = document, env = {}) {
       go.addEventListener("click", async () => {
         go.disabled = true;
         if (putting || b.sending()) { say(msg, `A Put on to ${arena} is under way: nothing was set.`, "info"); go.disabled = false; return; }
+        // what the line said, from the map as it is now: written only if the arena still plays it
         const bytes = b.bytes();
+        const { changes } = spawnsOff();
         const done = b.writing();
         let words;
         try {
@@ -1392,7 +1394,6 @@ export function mount(doc = document, env = {}) {
           if (moved === null) return;
           if (moved) { words = moved; void Promise.resolve().then(resync); }
           else {
-            const { changes } = spawnsOff();
             const { changes: set, skipped } = splitAllowed(changes, held || []);
             if (!set.length) words = skipped.length ? `The zone doesn't let owners set the ${list([...new Set(skipped.map(spawnName))])} here.` : "The spawns already are the map's.";
             else {
