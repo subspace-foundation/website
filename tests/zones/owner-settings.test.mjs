@@ -587,6 +587,7 @@ test("with all: the lead says so, Add a setting adds a text row under Added here
   const settings = ALL_SETTINGS();
   const { sec, z, box, adder } = openAll(settings);
   assert.match(sec.textContent, /every setting of their arena except the locked ones/);
+  assert.doesNotMatch(sec.textContent, /doesn't let owners (move team spawns|change ship settings)/, "no notes that are false under all");
   assert.ok(adder.go, "Add a setting is there");
   const panel = sec.all().find((e) => e.dataset.panel === "new");
   assert.equal(panel.hidden, true, "Added here waits for a setting");
@@ -625,10 +626,13 @@ test("with all: a locked setting is refused with its reason, and one the arena h
 
 test("with all: a typed entry still narrows its key; a text row takes up to 1024 characters", async () => {
   const settings = ALL_SETTINGS();
-  const { sec, box } = openAll(settings);
+  const { sec, box, z, editor } = openAll(settings);
   await box("Ship1:InitialSpeed").type_("9000");
   await sec.querySelector("form").fire("submit");
   assert.match(sec.textContent, /From 0 to 5000\./);
+  assert.equal(z.calls.length, 0, "nothing sent");
+  assert.equal(editor.add("ship1", "initialspeed"), "Ship1:InitialSpeed", "Add finds the typed row");
+  assert.equal(settings.length, 3, "no text row beside it");
   await box("Ship1:InitialSpeed").type_("2000");
   await box("Misc:GreetMessage").type_("x".repeat(1025));
   await sec.querySelector("form").fire("submit");
@@ -637,19 +641,25 @@ test("with all: a typed entry still narrows its key; a text row takes up to 1024
 
 test("with all: a settings file's unknown lines become new settings; locked lines are skipped with the reason", async () => {
   const settings = ALL_SETTINGS();
-  const { box, editor } = openAll(settings);
-  const out = editor.importText("arena.conf", "[Misc]\nVictoryMusic=3\nGreetMessage=Hi.\nAdminPassword=x\n[Lua]\nModules=extra\n[Packs]\nRequired=x\n");
+  const { sec, box, editor } = openAll(settings);
+  const out = editor.importText("arena.conf", "[Misc]\nVictoryMusic=3\nGreetMessage=Hi.\nAdminPassword=x\nEmptyOne=\n[Lua]\nModules=extra\n[Packs]\nRequired=x\n");
   assert.equal(box("Misc:VictoryMusic").value, "3");
+  const added = sec.all().find((e) => e.dataset.panel === "new");
+  assert.equal(added.hidden, false, "the new rows are shown");
+  assert.equal(box("Misc:VictoryMusic").parent.parent.hidden, false);
+  assert.equal(box("Misc:EmptyOne"), undefined, "an empty line adds no row");
+  assert.equal(sec.querySelector(".os-chip").children[1].textContent, "4", "the All count follows");
   assert.equal(box("Misc:GreetMessage").value, "Hi.");
   assert.deepEqual(out.changes.map((c) => `${c.section}:${c.key}`), ["Misc:VictoryMusic", "Misc:GreetMessage"]);
-  assert.deepEqual(out.skipped.map((k) => k.why), ["locked: it holds a password or secret", "locked: it loads modules", "packs change only on the Look tab"]);
+  assert.deepEqual(out.skipped.map((k) => k.why).filter((w) => !/doesn't let owners/.test(w)), ["locked: it holds a password or secret", "locked: it loads modules", "packs change only on the Look tab"]);
   assert.equal(box("Misc:AdminPassword"), undefined);
 });
 
 test("with all: the zone's own refusal of a locked setting is worded with its reason when known", () => {
-  const lines = previewLines(ALL_SETTINGS(), { changes: [], refused: [
-    { section: "Grants", key: "Owner", code: "forbidden" }, { section: "ctf_lite", key: "WinScore", code: "forbidden" }] });
-  assert.deepEqual(lines.map((l) => l.text), ["Grants:Owner: locked: it gives players rights", "ctf_lite:WinScore: owners may not change it"]);
+  const refused = [{ section: "Grants", key: "Owner", code: "forbidden" }, { section: "ctf_lite", key: "WinScore", code: "forbidden" }];
+  const lines = previewLines(ALL_SETTINGS(), { changes: [], refused }, true);
+  assert.deepEqual(lines.map((l) => l.text), ["Grants:Owner: locked: it gives players rights", "ctf_lite:WinScore: the zone locks it"]);
+  assert.equal(previewLines(ALL_SETTINGS(), { changes: [], refused })[1].text, "ctf_lite:WinScore: owners may not change it", "without all, as before");
 });
 
 test("without all: no Add a setting, and a settings file's unknown lines are skipped as before", async () => {

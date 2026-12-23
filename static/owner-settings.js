@@ -232,7 +232,7 @@ export function valueWords(s, v) {
 
 /** The preview's lines: from a dry run's answer ({changes, refused}), or from the editor's own diff
     when the zone can't preview ({changes: [{section, key, from, to}]}). Each line {setting, text}. */
-export function previewLines(settings, answer) {
+export function previewLines(settings, answer, all = false) {
   const find = (sec, key) => settings.find((s) => s.section.toLowerCase() === String(sec).toLowerCase() && s.key.toLowerCase() === String(key).toLowerCase());
   const lines = [];
   for (const c of (answer && answer.changes) || []) {
@@ -243,7 +243,7 @@ export function previewLines(settings, answer) {
     const s = find(r.section, r.key) || { section: r.section, key: r.key };
     const locked = lockedReason(r.section, r.key);
     const why = r.code === "bad_value" ? "the zone won't take that value"
-      : r.code === "forbidden" ? (locked ? `locked: ${locked}` : "owners may not change it") : `refused (${r.code})`;
+      : r.code === "forbidden" ? (locked ? `locked: ${locked}` : all ? "the zone locks it" : "owners may not change it") : `refused (${r.code})`;
     lines.push({ kind: "refused", text: `${nameOf(s)}: ${why}` });
   }
   return lines;
@@ -430,6 +430,7 @@ export function settingsEditor(sec, list, ctx) {
     chips.append(b);
   };
   chip("", "All", list.length);
+  const allCount = chips.children[0].children[1];
   for (const p of ps) chip(p.name.toLowerCase(), p.name, p.settings.length);
   const found = el("p", "hint os-found");
   found.setAttribute("role", "status");
@@ -449,7 +450,13 @@ export function settingsEditor(sec, list, ctx) {
   function importText(name, text) {
     const read = parse(text);
     // With all, a line for a setting the arena doesn't have becomes a new one, unless it's locked.
-    if (all) for (const e of read.entries) if (!lockedReason(e.section, e.key) && SETTING_NAME.test(e.section) && SETTING_NAME.test(e.key)) add(e.section, e.key, { quiet: true });
+    if (all) {
+      for (const e of read.entries) {
+        if (e.value === "" || valueProblem(ALL_TYPE, e.value) || lockedReason(e.section, e.key)) continue;
+        if (SETTING_NAME.test(e.section) && SETTING_NAME.test(e.key)) add(e.section, e.key, { quiet: true });
+      }
+      filter(); // shows Added here with its new rows
+    }
     const now = Object.fromEntries([...rows].map(([k, r]) => [k, r.get()]));
     const out = sortOut(read.entries, list, { now, problem: valueProblem });
     for (const k of out.skipped) {
@@ -526,6 +533,7 @@ export function settingsEditor(sec, list, ctx) {
     list.push(s);
     added.settings.push(s);
     added.grid.append(row(s));
+    allCount.textContent = String(list.length);
     if (!quiet) { filter(); changed(); }
     return idOf(s);
   }
@@ -552,7 +560,7 @@ export function settingsEditor(sec, list, ctx) {
       const rid = add(secIn.value, keyIn.value);
       const r = rows.get(rid);
       say(addMsg, r && r.s.added ? `${rid} added below, under Added here. Give it a value, then review.` : `${rid} is already one of the arena's settings.`, "ok");
-      if (r) { r.row.hidden = false; r.row.querySelector?.("[data-setting]")?.focus?.(); }
+      if (r) { search.value = ""; filter(); r.row.querySelector?.("[data-setting]")?.focus?.(); }
       secIn.value = ""; keyIn.value = "";
     });
     sec.append(addWrap);
@@ -560,8 +568,8 @@ export function settingsEditor(sec, list, ctx) {
 
   const note = all ? "" : missingNote(missing);
   if (note) sec.append(el("p", "hint os-missing", note));
-  if (!spawnTeams(list).length) sec.append(el("p", "hint os-missing", "Spawns: this zone doesn't let owners move team spawns. Its operator can list Spawn:Team0-X, -Y and -Radius in OwnerSettings."));
-  if (!ps.some((p) => p.name === "Ships")) sec.append(el("p", "hint os-missing", "Ships: this zone doesn't let owners change ship settings, so the ship wizard is off."));
+  if (!all && !spawnTeams(list).length) sec.append(el("p", "hint os-missing", "Spawns: this zone doesn't let owners move team spawns. Its operator can list Spawn:Team0-X, -Y and -Radius in OwnerSettings."));
+  if (!all && !ps.some((p) => p.name === "Ships")) sec.append(el("p", "hint os-missing", "Ships: this zone doesn't let owners change ship settings, so the ship wizard is off."));
 
   // The sticky bar: N changes · Discard · Review and apply.
   const bar = el("div", "os-bar");
@@ -667,7 +675,7 @@ export function settingsEditor(sec, list, ctx) {
   });
 
   function showPreview(changes, answer, own) {
-    const lines = previewLines(list, answer);
+    const lines = previewLines(list, answer, all);
     const refused = (answer.refused || []).length;
     const title = el("h3", "os-preview-title", "Review and apply");
     const head = el("p", "os-preview-head", own
