@@ -30,12 +30,12 @@ import {
   parseStaged, stagedWords, stagedAddRect, stagedNextStage, stagedNames, stagedAt, stageWhen, stageOpensAt, stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
 } from "./map-place.js";
 import { fromRegions } from "./map/labels.js";
-import { showModeWizard } from "./mode-wizard.js";
+import { showModeWizard, labelTexts } from "./mode-wizard.js";
 import { editorHref } from "./map/library.js";
 import { armory, foundry } from "./armory-api.js";
 import { isLayoutField, layoutOptions, showLayoutPicker } from "./layout-picker.js";
 import { lookOf, lookRows, showLookEditor } from "./look-editor.js";
-import { modeChecklist, modesTheMapFits, showChecklist, isGameMode } from "./arena-builder/modes.js";
+import { modeChecklist, modesTheMapFits, showChecklist, isGameMode, readsLabels } from "./arena-builder/modes.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -384,7 +384,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, part, button, status } = ctx;
   const comod = !!ctx.comod;
   // The builder's map (arena-builder/place.js builderMap, website#476): { place(id, row) → whether it
-  // places the spot, labels() → its draft of the map's labels or null, watch(fn) }. Absent: none.
+  // places the spot, labels() → its draft of the map's labels or null, watch(fn), settles(fn): fn
+  // (labels) is called once the arena plays a map with those labels }. Absent: none.
   const placer = ctx.placer || null;
   // The Bundles part keeps its title and its key "features", which the tab, the Edit links and
   // openOwnerPart use. Inside it (website#475) two parts: the game modes, each with the checklist the
@@ -516,6 +517,40 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       }
     });
   }
+
+  /** Once the arena plays the builder's map (its Put on applied, or a pending one gone in): each
+      game mode here whose spots #472's mapping reads gets the map-bound settings its labels now
+      fill and the arena's settings don't hold yet, as the mode wizard writes them on an install
+      (labelTexts), so a spot placed on the map is the one the bundle runs with. A setting the
+      arena already holds is the owner's, and stays. Answers the words for what was set. */
+  const isSet = (v) => v !== null && v !== undefined && String(v).trim() !== "";
+  async function settleFromLabels(labels) {
+    const words = [];
+    for (const f of features.filter((x) => listed.has(x.id) && readsLabels(x.id))) {
+      const { of } = fieldsOf(f);
+      const mapFields = of ? of.fields.filter((x) => x.map) : [];
+      if (!mapFields.length) continue;
+      const own = new Map(Object.entries(f.settings || {}).map(([k, v]) => [lower(k), v]));
+      const texts = labelTexts(f.id, mapFields, labels);
+      const typed = {};
+      for (const x of mapFields) if (!isSet(own.get(lower(x.key))) && String(texts[x.key] ?? "").trim()) typed[x.key] = texts[x.key];
+      if (!Object.keys(typed).length) continue;
+      const settings = settingsArgs(f.settings, typed, mapFields);
+      if (!Object.keys(settings).length) continue;
+      const r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings });
+      if (!r || left()) return words;
+      const label = f.name || f.id;
+      if (!r.ok) { words.push(`${label}'s spots from the map were not set: ${refused(r, mapFields)}`); continue; }
+      const ok = r.data && r.data.ok ? r.data.ok : {};
+      const now = ok.feature && ok.feature.id === f.id ? ok.feature : { ...f, settings: { ...(f.settings || {}), ...settings } };
+      features = features.map((x) => (x.id === f.id ? now : x));
+      const which = mapFields.filter((x) => x.key in settings).map((x) => x.label || x.key);
+      words.push(`${label} now runs with ${which.join(", ")} from the map.`);
+    }
+    if (words.length) showList();
+    return words;
+  }
+  if (placer && typeof placer.settles === "function") placer.settles(settleFromLabels);
 
   /** Place it: on the builder's map in place (ctx.placer), or the bundle's settings, whose map form
       places it and whose Save sends it. */

@@ -102,6 +102,10 @@
   border: 1px solid var(--line-2); border-radius: var(--r-s); image-rendering: pixelated; touch-action: manipulation;
 }
 .ab-bmap[data-placing] .ab-map { cursor: crosshair; border-color: var(--warn); box-shadow: 0 0 0 3px var(--warn-dim); }
+/* a base is dragged on the map: the finger draws its rectangle, and doesn't pan the page */
+.ab-bmap[data-placing="rect"] .ab-map { touch-action: none; }
+.ab-bmap .ab-map:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+.ab-held { margin: 0; border: 1px solid #43361A; background: var(--warn-dim); border-radius: var(--r); padding: 10px 14px; color: var(--ink); font-size: 14px; }
 .ab-bmap figcaption { margin: 6px 0 0; }
 .ab-placing, .ab-draft { border: 1px solid var(--line-2); border-radius: var(--r); padding: 12px 14px; }
 .ab-placing { border-color: #43361A; background: var(--warn-dim); }
@@ -115,6 +119,7 @@
 .ma-mapcol > .formmsg { margin: 0; }
 .ab-confirm { margin-top: 10px; border-left: 2px solid var(--warn); padding: 2px 10px; }
 .ab-confirm:empty, .ab-after:empty { display: none; }
+.ab-reload { margin-top: 0; }
 .ab-confirm p { margin: 0 0 8px; }
 .ab-bar .ab-pending { cursor: help; }
 

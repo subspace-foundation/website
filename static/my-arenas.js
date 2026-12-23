@@ -29,7 +29,8 @@ import { showScripts } from "./script-editor.js";
 import { zoneHasScripts, NO_SCRIPT_OPS_NOTE } from "./script.js";
 import { decodeLvl, drawLvl } from "./lvl-view.js";
 import { builderMap } from "./arena-builder/place.js";
-import { fromRegions } from "./map/labels.js";
+import { fromRegions, spawnSettings } from "./map/labels.js";
+import { sendSpawns, sendWords } from "./map/arena-send.js";
 import { mapOf } from "./map-place.js";
 import { putOnArena, putWords, ownCopyWords } from "./map/library.js";
 import { upload, uploadWords } from "./uploads.js";
@@ -282,9 +283,14 @@ export function mount(doc = document, env = {}) {
     if (r && r.error && r.error.code === "not_signed_in") { signedOut(); return true; }
     return false;
   }
+  // ops that change an arena's map, or put a pending one in: the builder's map hears of them
+  // (mapHooks), whichever part of the page asked
+  const MAP_OPS = new Set(["set_arena_map", "restart_arena"]);
+  const mapHooks = new Set();
   async function ask(zoneId, op, args = {}) {
     const r = await call(`/api/me/zones/${encodeURIComponent(zoneId)}/ops`, { method: "POST", body: { op, args } });
     if (common(r)) return null;
+    if (r && r.ok && MAP_OPS.has(op)) for (const h of [...mapHooks]) h(zoneId, op, args, r);
     return r;
   }
   const okOf = (r) => (r && r.ok && r.data && r.data.ok ? r.data.ok : null);
@@ -745,22 +751,22 @@ export function mount(doc = document, env = {}) {
       // Place it puts a map on the arena, so it is for a player who may: the owner's map writes
       const canPlace = role !== "read" && !comod && kinds.has("map");
       let builder = null, mapPart = null;
-      const watchers = [];
+      const watchers = [], settlers = [];
       const placer = canPlace ? {
         place: (id, row) => (builder ? builder.place(id, row) : false),
         labels: () => (builder ? builder.labels() : null),
         watch: (fn) => { watchers.push(fn); },
+        settles: (fn) => { settlers.push(fn); },
       } : null;
       const build = canPlace ? (box, bytes, m) => {
         const mm = mapOf(bytes);
         if (!mm) return false;
-        let labels = [];
-        try { labels = fromRegions(mm.regions || []); } catch { labels = []; }
-        builder = mountBuilder(box, { zone, arena, bytes, m, mm, labels, content, policy, left, showPending,
+        const hook = mountBuilder(box, { zone, arena, bytes, m, mm, content, policy, left, showPending, settlers,
           onPut: () => { if (mapPart) void editors(["map"], mapPart, true); } });
+        builder = hook.builder;
         builder.watch((l) => { for (const w of watchers) w(l); });
         studios.push({ dirty: () => builder.dirty(), what: "The map" }); // leaving with a change not put on asks first
-        return true;
+        return hook;
       } : null;
       const map = await drawMap(z, arena, mapCol, left, false, mapAnswer, build);
       if (left()) return;
@@ -1085,55 +1091,164 @@ export function mount(doc = document, env = {}) {
 
   /** The builder's map in `box` (arena-builder/place.js builderMap), with Put on wired to the zone:
       the labelled map uploaded and set with set_arena_map, as the map editor's Put on does
-      (map/library.js putOnArena). `o`: { zone, arena, bytes, m (get_map's map), mm (map-place.js
-      mapOf), labels, content (the arena_content answer), policy, left, showPending, onPut }. */
+      (map/library.js putOnArena), and once the arena plays it, the labels' spawn settings and each
+      game mode's spots set, as the map editor and the mode wizard set them. `o`: { zone, arena,
+      bytes, m (get_map's map), mm (map-place.js mapOf), content (the arena_content answer), policy,
+      left, showPending, settlers (the Bundles part's settle functions), onPut }. Answers { builder,
+      link(a) }: `link` takes the Download link, which an applied Put on points at the new map.
+
+      The map can change under the builder: the Map part below (upload, Use it, From your maps), the
+      map editor in another tab, or a pending map going in. So the builder's map is read again when
+      the page hears of a map op (mapHooks) or comes back into view, and before each Put on: a map
+      changed elsewhere is loaded (asked first over a draft), and Put on is refused until then, so it
+      never undoes that change. A map pending that this page didn't put on holds placing and Put on,
+      as set_arena_map would replace it unseen. */
   function mountBuilder(box, o) {
     const { zone, arena, left } = o;
     const button = (words, cls = "btn btn-secondary btn-sm") => { const b = el("button", cls, words); b.type = "button"; return b; };
     const status = () => { const p = el("p", "formmsg"); p.setAttribute("role", "status"); p.setAttribute("tabindex", "-1"); return p; };
     const a = { zoneId: zone, zone: zoneWords(zone), arena };
     const ctl = controlKinds(o.policy);
+    let b = null, dl = null, owed = null, putting = false;
+    const labelsOf = (mm) => { try { return fromRegions(mm.regions || []); } catch { return []; } };
+    const restart = ctl && ctl.has("restart") ? async () => {
+      const r = await ask(zone, "restart_arena", { name: arena });
+      if (!r || left()) return null;
+      return r.ok ? { ok: true } : { ok: false, words: controlRefusal(r, o.policy, (x) => ownerRefusal(x, zoneMessage)) };
+    } : null;
     // Dare's dialog after Put on: a map pending until the arena empties, or restart it now
-    const offer = ctl && ctl.has("restart") ? restartOffer({
-      el, button, status, say, name: arena,
+    const offer = restart ? restartOffer({
+      el, button, status, say, name: arena, restart,
       note: `The new map goes in when ${arena} is empty. A restart puts it in now.`,
-      restart: async () => {
-        const r = await ask(zone, "restart_arena", { name: arena });
-        if (!r || left()) return null;
-        return r.ok ? { ok: true } : { ok: false, words: controlRefusal(r, o.policy, (x) => ownerRefusal(x, zoneMessage)) };
-      },
     }) : null;
-    const b = builderMap(box, {
-      el, button, status, say, doc, arena, mapName: o.m.name, bytes: o.bytes, map: o.mm, labels: o.labels,
-      ownCopyWords: "", restartOffer: offer,
+    const heldWords = (p) => `${p.name} is waiting to go on ${arena} once it's empty, put on from elsewhere. Placing waits for it: a Put on from here would replace it unseen. ${restart ? "Restart the arena to put it in now." : "Place here once it's in."}`;
+
+    /** What the arena has now: { bytes (get_map's), name, pending (arena_content's pending_map) },
+        or { error } in words. */
+    async function readArena() {
+      const [g, c] = await Promise.all([ask(zone, "get_map", { arena }), ask(zone, "arena_content", { name: arena })]);
+      if (left()) return null;
+      const bad = [g, c].find((r) => !r || !r.ok);
+      if (bad) return { error: bad ? zoneMessage(bad) : "the zone didn't answer" };
+      const m = okOf(g) && okOf(g).map;
+      const cc = okOf(c) || {};
+      return { bytes: m ? fromBase64(m.data) : null, name: m ? m.name : "", pending: cc.pending_map || null };
+    }
+    const same = (x, y) => !!x && !!y && x.length === y.length && x.every((v, i) => v === y[i]);
+    const shaOf = async (bytes) => (bytes ? sha256Hex(bytes) : "");
+
+    /** Brings the builder up to date with `now` (readArena): the badge, a hold for a pending map not
+        this page's, and a map changed elsewhere loaded (asked first over a draft). Answers the words
+        that refuse a Put on, or "". */
+    async function sync(now) {
+      if (!now || !b) return "";
+      if (now.error) return `${arena}'s map couldn't be read to check it first: ${now.error} Nothing was sent.`;
+      const mine = b.bytes();
+      const p = now.pending;
+      o.showPending(p && p.name ? p.name : null);
+      if (p) {
+        // pending: this page's own map (its last Put on), or another one that Put on would replace
+        const ours = p.sha256 && p.sha256 === (await shaOf(mine));
+        if (left()) return "";
+        b.hold(ours ? "" : heldWords(p));
+        return ours ? "" : heldWords(p);
+      }
+      b.hold("");
+      if (same(now.bytes, mine)) {
+        // the arena plays this page's map: a Put on that was pending has gone in
+        if (owed) { const l = owed; owed = null; await settle(l); }
+        return "";
+      }
+      const mm = now.bytes ? mapOf(now.bytes) : null;
+      if (!mm) return `${arena}'s map has changed since this page read it, and it couldn't be read here. Reload the page before Put on.`;
+      const next = { bytes: now.bytes, map: mm, labels: labelsOf(mm), name: now.name };
+      owed = null;
+      b.offerReload(next, `${arena}'s map has changed since this page read it (on the Map part below, or in another tab).`);
+      return `${arena}'s map has changed since this page read it. Load it first: a Put on from here would undo that change.`;
+    }
+    let syncing = null;
+    const resync = () => { if (left() || putting) return; syncing = syncing || readArena().then(sync).finally(() => { syncing = null; }); };
+
+    /** The labels' spawn settings and each game mode's spots, once the arena plays a map with
+        `labels`: the words for what was set. */
+    async function settle(labels) {
+      const words = [];
+      for (const fn of o.settlers) { try { words.push(...await fn(labels)); } catch { /* a part gone meanwhile */ } }
+      if (left()) return;
+      const r = await sendSpawns(fetchImpl, zone, arena, spawnSettings(labels));
+      if (left()) return;
+      if (r.error || r.set || r.skipped.length) words.push(sendWords(arena, r, (e) => ownerRefusal(e, zoneMessage)));
+      if (words.length) b.say(words.join(" "));
+    }
+
+    b = builderMap(box, {
+      el, button, status, say, doc, arena, mapName: o.m.name, bytes: o.bytes, map: o.mm, labels: labelsOf(o.mm),
+      ownCopyWords: "", restartOffer: offer, ready: false,
       classicBmp: async () => {
         try {
           const r = await fetchImpl("/create/map/tiles.bm2");
           return r && r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
         } catch { return null; }
       },
-      putOn: async (out) => {
+      check: async () => sync(await readArena()),
+      putOn: async (out, labels) => {
         const refusedOp = { ok: false, status: 0, error: { code: "unknown", message: "" } };
-        const res = await putOnArena({
-          upload: (kind, bytes) => upload(fetchImpl, kind, bytes),
-          sha256Hex, sameUpload,
-          ops: async (zid, op, args) => (await ask(zid, op, args)) || refusedOp,
-        }, a, zoneFileName(o.m.name, ".lvl"), out);
+        putting = true;
+        let res;
+        try {
+          res = await putOnArena({
+            upload: (kind, bytes) => upload(fetchImpl, kind, bytes),
+            sha256Hex, sameUpload,
+            ops: async (zid, op, args) => (await ask(zid, op, args)) || refusedOp,
+          }, a, zoneFileName(o.m.name, ".lvl"), out);
+        } finally { putting = false; }
         if (left()) return null;
         const words = putWords(a, res, (x) => (x.stage === "upload" ? uploadWords(x.r) : ownerRefusal(x.r, zoneMessage)));
-        if (res.ok) o.showPending(res.pending ? (res.map ? res.map.name : o.m.name) : null);
-        return { ok: res.ok, pending: res.ok && res.pending, words };
+        if (!res.ok) return { ok: false, words };
+        o.showPending(res.pending ? (res.map ? res.map.name : o.m.name) : null);
+        if (res.pending) {
+          // the arena keeps its old map, whose spots stay, until this one goes in: set then
+          owed = labels;
+          return { ok: true, pending: true, words: `${words} Its game modes' spots and spawn settings are set once it's in, while this page is open.` };
+        }
+        if (dl) {
+          // Download the map: the map the arena plays now
+          try { URL.revokeObjectURL?.(dl.href); } catch { /* not ours to revoke */ }
+          dl.href = URL.createObjectURL(new Blob([out], { type: "application/octet-stream" }));
+          urls.push(dl.href);
+        }
+        void settle(labels);
+        return { ok: true, pending: false, words };
       },
       onPut: o.onPut,
     });
-    // an arena that plays the zone's own map, shared with the zone's other arenas, gets a copy of its
-    // own: said before the first Put on, as the map editor does
-    void o.content.then((r) => {
+
+    // what the arena has: an arena that plays the zone's own map, shared with the zone's other
+    // arenas, gets a copy of its own, said before the first Put on, as the map editor does; a map
+    // pending holds the builder unless it is this page's. Put on waits for the answer.
+    void o.content.then(async (r) => {
       const c = okOf(r);
-      if (left() || !c) return;
-      if (c.map === null && !c.pending_map) b.askOwnCopy(ownCopyWords(a));
+      if (left()) return;
+      if (c && c.map === null && !c.pending_map) b.askOwnCopy(ownCopyWords(a));
+      if (c && c.pending_map) await sync({ bytes: o.bytes, name: o.m.name, pending: c.pending_map });
+      if (!left()) b.ready();
     });
-    return b;
+    // a map op from anywhere on the page, and the page coming back into view (the map editor in
+    // another tab): the builder reads the arena's map again
+    const hook = (zid, op, args, r) => {
+      if (left()) { mapHooks.delete(hook); return; }
+      if (zid !== zone || putting || (args && args.name !== arena)) return;
+      void r;
+      if (op === "restart_arena" && o.onPut) o.onPut(); // the Map part below: the pending map is in
+      resync(); // a restart puts a pending map in: the badge goes, and the builder plays it
+    };
+    mapHooks.add(hook);
+    const back = () => {
+      if (left()) { win.removeEventListener?.("focus", back); return; }
+      resync();
+    };
+    win.addEventListener?.("focus", back);
+    return { builder: b, link(x) { dl = x; } };
   }
 
   /** The arena's map, drawn from its tiles (get_map, or `answer`, a get_map answer the page already
@@ -1167,6 +1282,7 @@ export function mount(doc = document, env = {}) {
       a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
       urls.push(a.href);
       a.download = `${arena}.lvl`;
+      if (built && built.link) built.link(a); // Put on brings it up to date
       const acts = el("div", "acts");
       acts.append(a);
       box.append(acts);

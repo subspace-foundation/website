@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { El } from "./dom.mjs";
 import {
   placeTool, modeKinds, toolWords, placeHint, mapBounds, wholeView, zoomTarget, tileInView, placeClick, placeRect,
-  sameLabels, mapWithLabels, builderMap, BASE_SIDE,
+  sameLabels, mapWithLabels, builderMap, BASE_SIDE, nameSpots,
 } from "../../static/arena-builder/place.js";
 import { modeChecklist } from "../../static/arena-builder/modes.js";
 import { ownerFields } from "../../static/zone-owner-features.js";
@@ -283,7 +283,7 @@ test("builderMap: Place it zooms in, says to click the map with Done, and a one-
   assert.equal(note.hidden, false);
   assert.match(note.textContent, /Placing Second spawn: click the map\. Tool: Team spawn, Blue\./);
   assert.match(note.textContent, /mirror of the other team's/, "Red's spawn is on the map: its mirror");
-  assert.equal(host.querySelector(".ab-bmap").dataset.placing, "", "the map is marked as placing");
+  assert.equal(host.querySelector(".ab-bmap").dataset.placing, "point", "the map is marked as placing");
   assert.equal(b.placing().team, 1);
   b.tap(440, 300);
   assert.equal(note.hidden, true, "placed: placing stops");
@@ -372,4 +372,147 @@ test("builderMap: a refused Put on keeps the draft and says why; an arena on the
   assert.equal(sent.length, 1);
   assert.equal(offer.shown, 1, "pending: the restart offer");
   assert.match(two.host.textContent, /pending until duel-pit is empty/);
+});
+
+/* ------------------------------------------------------------ review fixes (website#502) */
+
+test("builderMap: Put on waits until what the arena has is known (ready), so the own-copy question can't be skipped", async () => {
+  const { host, b, sent } = kit({ ready: false });
+  b.place("foundation.duel", row(DUEL, "SpawnB", b.labels()));
+  b.tap(440, 300);
+  const put = host.querySelector(".ab-draft").button("Put on duel-pit");
+  assert.equal(put.disabled, true, "disabled while arena_content is read");
+  await put.click();
+  await settle();
+  assert.equal(sent.length, 0, "nothing sent before ready");
+  b.askOwnCopy("duel-pit plays Test Zone's own map.");
+  b.ready();
+  assert.equal(put.disabled, false);
+  await put.click();
+  await settle();
+  assert.equal(sent.length, 0, "the own-copy question comes first");
+  assert.match(host.textContent, /plays Test Zone's own map/);
+});
+
+test("builderMap: a map pending from elsewhere holds Place it and Put on, offers the restart, and lets go", async () => {
+  const offer = { shown: 0, box: new El("div", { createElement: () => null }), show() { this.shown++; } };
+  const { host, b, sent } = kit({ restartOffer: offer });
+  b.place("foundation.duel", row(DUEL, "SpawnB", b.labels()));
+  b.tap(440, 300);
+  b.hold("other.lvl is waiting to go on duel-pit once it's empty.");
+  const put = host.querySelector(".ab-draft").button("Put on duel-pit");
+  assert.equal(put.disabled, true);
+  await put.click();
+  await settle();
+  assert.equal(sent.length, 0, "a Put on would replace the pending map unseen");
+  assert.equal(b.place("foundation.duel", row(DUEL, "SpawnA", [])), true, "Place it is handled");
+  assert.equal(b.placing(), null, "but nothing is placed");
+  assert.equal(host.querySelector(".ab-placing").hidden, true);
+  assert.ok(offer.shown >= 1, "the restart is offered");
+  assert.match(host.textContent, /other\.lvl is waiting to go on duel-pit/);
+  b.hold("");
+  assert.equal(put.disabled, false);
+  await put.click();
+  await settle();
+  assert.equal(sent.length, 1);
+});
+
+test("builderMap: Put on checks the arena's map first and sends nothing when it changed elsewhere", async () => {
+  let why = "duel-pit's map has changed since this page read it. Load it first: a Put on from here would undo that change.";
+  const { host, b, sent } = kit({ check: async () => why });
+  b.place("foundation.duel", row(DUEL, "SpawnB", b.labels()));
+  b.tap(440, 300);
+  const put = host.querySelector(".ab-draft").button("Put on duel-pit");
+  await put.click();
+  await settle();
+  assert.equal(sent.length, 0);
+  assert.ok(b.dirty(), "the draft stays");
+  assert.match(host.textContent, /would undo that change/);
+  why = "";
+  await put.click();
+  await settle();
+  assert.equal(sent.length, 1);
+});
+
+test("builderMap: a map changed elsewhere is loaded at once with no draft, and asked first over one", async () => {
+  const { host, b } = kit();
+  const next = { bytes: classicMap(), map: { tiles: [10 | (10 << 12) | (1 << 24)], regions: [] }, labels: [], name: "new.lvl" };
+  b.offerReload(next, "duel-pit's map has changed since this page read it.");
+  assert.deepEqual(b.labels(), [], "no draft: the arena's map now");
+  assert.equal(b.bytes(), next.bytes);
+  assert.match(host.textContent, /new\.lvl · the map with its labels/);
+  // over a draft: asked
+  b.place("foundation.duel", row(DUEL, "SpawnA", []));
+  b.tap(160, 300);
+  const again = { ...next, labels: [{ kind: "spawn", team: 1, name: "Blue spawn", x: 440, y: 300, r: 3 }] };
+  b.offerReload(again, "duel-pit's map has changed since this page read it.");
+  assert.ok(b.dirty(), "the draft stays until the player says");
+  const ask = host.querySelector(".ab-reload");
+  assert.match(ask.textContent, /The changes on this page aren't on it/);
+  await ask.button("Keep my changes for now").click();
+  assert.ok(b.dirty());
+  b.offerReload(again, "duel-pit's map has changed since this page read it.");
+  await host.querySelector(".ab-reload").button("Load it").click();
+  assert.ok(!b.dirty());
+  assert.deepEqual(b.labels(), again.labels);
+});
+
+test("builderMap: a drag the browser cancels, or one left without a click, is never placed by the next tap", async () => {
+  const labels = [{ kind: "base", team: 0, name: "Red base", x: 100, y: 290, w: 9, h: 9, noWeapons: false, noAntiwarp: false, noFlagDrops: false }];
+  const { host, b } = kit({ labels });
+  b.place("foundation.ctf", row(CTF, "BaseB", labels));
+  const fig = host.querySelector(".ab-bmap");
+  assert.equal(fig.dataset.placing, "rect", "a rect tool: the map takes the finger (touch-action: none)");
+  const canvas = host.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 640 });
+  await canvas.fire("pointerdown", { clientX: 100, clientY: 100, pointerId: 1 });
+  await canvas.fire("pointermove", { clientX: 300, clientY: 300, pointerId: 1 });
+  await canvas.fire("pointercancel", { pointerId: 1 });
+  await canvas.fire("click", { clientX: 320, clientY: 320 });
+  const one = b.labels().find((l) => l.kind === "base" && l.team === 1);
+  assert.equal(one.w, 9, "a click's base, the twin's size, not the cancelled rectangle");
+  // a drag that got no click: the next pointerdown forgets it
+  await host.querySelector(".ab-draft").button("Discard changes").click();
+  b.place("foundation.ctf", row(CTF, "BaseB", labels));
+  await canvas.fire("pointerdown", { clientX: 100, clientY: 100, pointerId: 2 });
+  await canvas.fire("pointermove", { clientX: 300, clientY: 300, pointerId: 2 });
+  await canvas.fire("pointerdown", { clientX: 320, clientY: 320, pointerId: 3 });
+  await canvas.fire("click", { clientX: 320, clientY: 320 });
+  assert.equal(b.labels().find((l) => l.kind === "base" && l.team === 1).w, 9);
+});
+
+test("builderMap: the keyboard places too: arrows move the cursor from where the spot belongs, Enter places", async () => {
+  const { host, b } = kit();
+  b.place("foundation.duel", row(DUEL, "SpawnB", b.labels()));
+  const canvas = host.querySelector(".ab-map");
+  assert.equal(canvas.getAttribute("tabindex"), "0", "the map takes focus while placing");
+  const t = zoomTarget(placeTool("foundation.duel", row(DUEL, "SpawnB", b.labels())), b.labels(), mapBounds([150 | (300 << 12), 450 | (300 << 12)]));
+  await canvas.fire("keydown", { key: "ArrowRight" });
+  await canvas.fire("keydown", { key: "ArrowRight", shiftKey: true });
+  await canvas.fire("keydown", { key: "ArrowUp" });
+  assert.match(canvas.getAttribute("aria-label"), new RegExp(`cursor is at tile ${t.x + 9}, ${t.y - 1}`));
+  await canvas.fire("keydown", { key: "Enter" });
+  assert.deepEqual([b.labels()[1].x, b.labels()[1].y], [t.x + 9, t.y - 1]);
+  assert.equal(b.placing(), null);
+  assert.equal(canvas.getAttribute("tabindex"), "-1");
+});
+
+test("nameSpots: names near each other don't overlap, and none runs off the canvas", () => {
+  const labels = [
+    { kind: "base", team: 1, name: "Blue base", x: 950, y: 290, w: 60, h: 20 },
+    { kind: "spawn", team: 1, name: "Blue spawn", x: 1000, y: 300, r: 3 },
+    { kind: "flagspot", team: 1, name: "Blue flag", x: 990, y: 302 },
+  ];
+  const W = 768, s = W / 1024;
+  const spots = nameSpots(labels, s, 0, 0, W, (t) => t.length * 7, 14);
+  assert.equal(spots.length, 3);
+  for (const n of spots) assert.ok(n.x >= 2 && n.x + n.w <= W - 2 && n.y >= 2 && n.y + n.h <= W - 2, `${n.label.name} on the canvas`);
+  for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) {
+    const a = spots[i], c = spots[j];
+    const apart = a.x + a.w <= c.x || c.x + c.w <= a.x || a.y + a.h <= c.y || c.y + c.h <= a.y;
+    assert.ok(apart, `${a.label.name} and ${c.label.name} apart`);
+  }
+  // zoomed in elsewhere: a label off the canvas gets no name pulled to its edge
+  const off = nameSpots([{ kind: "spawn", team: 0, name: "Red spawn", x: 10, y: 10, r: 3 }], 8, -4000, -4000, W, (t) => t.length * 7, 14);
+  assert.deepEqual(off, []);
 });

@@ -17,7 +17,7 @@
    The pure part (no DOM) runs in node tests (tests/zones/arena-builder-place.test.mjs). builderMap
    draws; text from a zone or a map is only set as textContent. */
 
-import { TEAMS, kindOf, drawLabels, prefixWith } from "../map/labels.js";
+import { TEAMS, kindOf, drawLabels, prefixWith, shapeOf, colorOf } from "../map/labels.js";
 import { Lvl } from "../map/lvl.js";
 import { drawLvl, MAP_TILES } from "../lvl-view.js";
 
@@ -305,6 +305,58 @@ export function mapWithLabels(bytes, labels, bmp = null) {
   return Lvl.serialize(grid, prefixWith(prefix, labels, bmp));
 }
 
+/** Where each label's name goes on a canvas `W` pixels wide, so that names don't cover each other
+    and none runs off the edge: labels.js drawLabels puts each name at one spot, which on a whole
+    map puts a base's, its spawn's and its flag's names on top of each other. Each label gets the
+    first of its candidate spots (under a point, above it, beside it; inside a base's corner, above
+    it) that stays on the canvas and overlaps no name laid out before it, else the one that overlaps
+    least, moved inside the canvas. Points are laid out first, as they are the smaller marks. A label
+    whose mark is off the canvas gets no name.
+    `measure(text)` → its width; `h`, a line's height. [{ label, x, y, w, h }], top-left corners. */
+export function nameSpots(labels, s, ox, oy, W, measure, h, dpr = 1) {
+  const out = [];
+  const order = labels.map((l, i) => ({ l, i, shape: shapeOf(l) }))
+    .sort((a, b) => (a.shape === "rect" || a.shape === "foreign") - (b.shape === "rect" || b.shape === "foreign") || a.i - b.i);
+  const fit = (x, y, w) => [Math.max(2, Math.min(W - w - 2, x)), Math.max(2, Math.min(W - h - 2, y))];
+  const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  for (const { l, shape } of order) {
+    const name = String(l.name || "");
+    if (!name) continue;
+    const w = measure(name);
+    let c, mark;
+    if (shape === "point") {
+      const cx = ox + (l.x + 0.5) * s, cy = oy + (l.y + 0.5) * s, rad = Math.max(6 * dpr, (l.r || 0) * s);
+      mark = [cx - rad, cy - rad, cx + rad, cy + rad];
+      c = [[cx - w / 2, cy + rad + 2], [cx - w / 2, cy - rad - 2 - h], [cx + rad + 3, cy - h / 2], [cx - rad - 3 - w, cy - h / 2]];
+    } else if (shape === "tile") {
+      const x = ox + l.x * s, y = oy + l.y * s, z = Math.max(s, 10 * dpr);
+      mark = [x, y, x + z, y + z];
+      c = [[x, y + z + 2], [x, y - h - 2], [x + z + 3, y], [x - w - 3, y]];
+    } else if (shape === "path") {
+      const [px, py] = l.points && l.points.length ? [ox + (l.points[0][0] + 0.5) * s, oy + (l.points[0][1] + 0.5) * s] : [ox, oy];
+      mark = [px - 1, py - 1, px + 1, py + 1];
+      c = [[px + 6, py + 6], [px + 6, py - h - 6], [px - w - 6, py + 6]];
+    } else {
+      const x = ox + l.x * s, y = oy + l.y * s, bw = (l.w || 1) * s, bh = (l.h || 1) * s;
+      mark = [x, y, x + bw, y + bh];
+      c = [[x + 3, y + 3], [x, y - h - 2], [x + 3, y + bh - h - 3], [x, y + bh + 2], [x + bw + 3, y]];
+    }
+    // a mark off the canvas (zoomed in elsewhere) gets no name: one pulled to the edge would mislead
+    if (mark[2] < 0 || mark[3] < 0 || mark[0] > W || mark[1] > W) continue;
+    let best = null, least = Infinity;
+    for (const [x0, y0] of c) {
+      const [x, y] = fit(x0, y0, w);
+      const moved = x !== x0 || y !== y0;
+      const box = { label: l, x, y, w, h };
+      const hit = out.reduce((n, o) => n + overlap(box, o), 0) + (moved ? 0.5 : 0);
+      if (hit < least) { least = hit; best = box; }
+      if (hit === 0) break;
+    }
+    out.push(best);
+  }
+  return out;
+}
+
 /* ------------------------------------------------------------ the builder's map (browser) */
 
 /** The canvas's drawing size, in pixels: sharp on a phone's and a desktop's screen alike. */
@@ -325,8 +377,14 @@ export function builderMap(host, kit) {
   let saved = (kit.labels || []).slice(); // what the arena has
   let labels = saved.slice(); // the draft
   let tool = null, target = null, undo = [], drag = null, ownAsked = false, ownWords = kit.ownCopyWords || "";
-  const bounds = mapBounds(kit.map && kit.map.tiles);
-  const whole = wholeView(bounds);
+  // the keyboard's cursor while placing (arrow keys move it, Enter places), shown once a key moved it
+  let cur = null, keyed = false;
+  // Put on waits for what the arena has to be known (ready()); a map pending that this page did not
+  // put on holds placing and Put on (hold(words)), as a Put on would replace it unseen
+  let isReady = kit.ready !== false, held = "", sending = false;
+  let mapNow = kit.map;
+  let bounds = mapBounds(mapNow && mapNow.tiles);
+  let whole = wholeView(bounds);
   let view = whole;
   const watchers = new Set();
   const changed = () => { draw(); showDraft(); for (const w of watchers) w(labels); };
@@ -338,7 +396,9 @@ export function builderMap(host, kit) {
   canvas.setAttribute("aria-label", `The map of ${kit.arena}, with its labels`);
   canvas.width = VIEW_PX;
   canvas.height = VIEW_PX;
-  fig.append(canvas, el("figcaption", "hint", `${kit.mapName} · the map with its labels`));
+  const mapWords = `The map of ${kit.arena}, with its labels`;
+  const caption = el("figcaption", "hint", `${kit.mapName} · the map with its labels`);
+  fig.append(canvas, caption);
 
   // placing: the note, Undo and Done
   const note = el("div", "ab-placing");
@@ -364,16 +424,22 @@ export function builderMap(host, kit) {
   const confirm = el("div", "ab-confirm");
   const draftMsg = status();
   draft.append(draftHead, draftActs, confirm);
+  const holdNote = el("p", "ab-held");
+  holdNote.hidden = true;
+  holdNote.setAttribute("role", "status");
+  holdNote.setAttribute("tabindex", "-1");
+  // the arena's map changed elsewhere while a draft is here: load it, or keep the draft for now
+  const reloadBox = el("div", "ab-confirm ab-reload");
   const after = el("div", "ab-after");
   if (kit.restartOffer) after.append(kit.restartOffer.box);
-  host.append(fig, note, draft, draftMsg, after); // what Put on did stays in view once the draft is the arena's
+  host.append(fig, holdNote, reloadBox, note, draft, draftMsg, after); // what Put on did stays in view once the draft is the arena's
 
   /* drawing */
   let src = null;
   function source() {
-    if (src || !kit.map) return src;
+    if (src || !mapNow) return src;
     const c = doc.createElement("canvas");
-    if (drawLvl(c, kit.map.tiles)) src = c;
+    if (drawLvl(c, mapNow.tiles)) src = c;
     return src;
   }
   function draw() {
@@ -390,17 +456,34 @@ export function builderMap(host, kit) {
     const mine = tool ? modeKinds(tool.mode) : null;
     const faded = mine ? labels.filter((l) => !mine.has(l.kind)) : [];
     const lit = mine ? labels.filter((l) => mine.has(l.kind)) : labels;
-    if (faded.length) { g.save(); g.globalAlpha = 0.28; drawLabels(g, faded, s, -view.x * s, -view.y * s, -1, dpr); g.restore(); }
-    drawLabels(g, lit, s, -view.x * s, -view.y * s, -1, dpr);
-    if (tool && target && !undo.length) {
-      // where the spot belongs: a ring to click in, or for a base the base a click there makes
-      const cx = (target.x + 0.5 - view.x) * s, cy = (target.y + 0.5 - view.y) * s;
+    // the marks as the map editor draws them, the names laid out apart (nameSpots)
+    const bare = (list) => list.map((l) => ({ ...l, name: "" }));
+    if (faded.length) { g.save(); g.globalAlpha = 0.28; drawLabels(g, bare(faded), s, -view.x * s, -view.y * s, -1, dpr); g.restore(); }
+    drawLabels(g, bare(lit), s, -view.x * s, -view.y * s, -1, dpr);
+    g.save();
+    g.font = `${Math.round(12 * dpr)}px "Inter Tight", system-ui, sans-serif`;
+    g.textBaseline = "top"; g.lineJoin = "round";
+    const lineH = Math.round(14 * dpr);
+    const fadedSet = new Set(faded);
+    for (const n of nameSpots([...lit, ...faded], s, -view.x * s, -view.y * s, W, (t) => g.measureText(t).width, lineH, dpr)) {
+      g.globalAlpha = fadedSet.has(n.label) ? 0.28 : 1;
+      g.strokeStyle = "#06070B"; g.lineWidth = 3 * dpr;
+      g.strokeText(n.label.name, n.x, n.y);
+      g.fillStyle = colorOf(n.label);
+      g.fillText(n.label.name, n.x, n.y);
+    }
+    g.restore();
+    const ghost = keyed ? cur : !undo.length ? target : null;
+    if (tool && ghost) {
+      // where the spot belongs: a ring to click in, or for a base the base a click there makes; with
+      // the keyboard, where Enter places it
+      const cx = (ghost.x + 0.5 - view.x) * s, cy = (ghost.y + 0.5 - view.y) * s;
       g.save();
       g.strokeStyle = "#F5B94A"; g.fillStyle = "#F5B94A"; g.lineWidth = 2 * dpr;
       g.setLineDash([5 * dpr, 4 * dpr]);
       let lx, ly;
       if (tool.shape === "rect") {
-        const [x1, y1, x2, y2] = baseAt(tool, labels, target.x, target.y);
+        const [x1, y1, x2, y2] = baseAt(tool, labels, ghost.x, ghost.y);
         const px = (x1 - view.x) * s, py = (y1 - view.y) * s, pw = (x2 - x1 + 1) * s, ph = (y2 - y1 + 1) * s;
         g.fillStyle = "rgba(245, 185, 74, .12)"; g.fillRect(px, py, pw, ph);
         g.strokeRect(px, py, pw, ph);
@@ -416,8 +499,10 @@ export function builderMap(host, kit) {
       g.textBaseline = "bottom";
       // outlined in the ground's colour, as the map editor does a picked label, to read on rock too
       g.strokeStyle = "#06070B"; g.lineWidth = 3 * dpr; g.lineJoin = "round";
-      g.strokeText(`${tool.what} here?`, lx, ly);
-      g.fillText(`${tool.what} here?`, lx, ly);
+      const ask = keyed ? `${tool.what} at ${ghost.x}, ${ghost.y}: Enter` : `${tool.what} here?`;
+      [lx, ly] = [Math.max(2, Math.min(W - g.measureText(ask).width - 2, lx)), Math.max(Math.round(14 * dpr), ly)];
+      g.strokeText(ask, lx, ly);
+      g.fillText(ask, lx, ly);
       g.restore();
     }
     if (drag) {
@@ -435,7 +520,11 @@ export function builderMap(host, kit) {
   let start = null, from = null;
   const tileOf = (ev) => tileInView(view, canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null, ev.clientX, ev.clientY);
   const box = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+  /** Forgets a gesture under way: a drag the browser took over (pointercancel) places nothing. */
+  const forget = () => { const had = !!drag; start = null; from = null; drag = null; if (had) draw(); };
+  canvas.addEventListener("pointercancel", forget);
   canvas.addEventListener("pointerdown", (ev) => {
+    forget(); // a gesture left over is never placed by this one
     if (!tool || tool.shape !== "rect") return;
     start = tileOf(ev);
     from = start ? [ev.clientX, ev.clientY] : null;
@@ -455,6 +544,33 @@ export function builderMap(host, kit) {
     else apply(placeClick(tool, labels, at[0], at[1]));
   });
 
+  // the keyboard: while placing, the map takes focus; arrows move the cursor (Shift: 8 tiles), Enter
+  // or Space places there, Escape is Done
+  canvas.addEventListener("keydown", (ev) => {
+    if (!tool || !cur) return;
+    const step = ev.shiftKey ? 8 : 1;
+    const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key];
+    if (move) {
+      ev.preventDefault?.();
+      cur = { x: Math.max(0, Math.min(MAP_TILES - 1, cur.x + move[0])), y: Math.max(0, Math.min(MAP_TILES - 1, cur.y + move[1])) };
+      keyed = true;
+      // the view follows the cursor out of it
+      if (cur.x < view.x || cur.y < view.y || cur.x >= view.x + view.span || cur.y >= view.y + view.span) {
+        const half = Math.floor(view.span / 2);
+        view = { ...view, x: Math.max(0, Math.min(MAP_TILES - view.span, cur.x - half)), y: Math.max(0, Math.min(MAP_TILES - view.span, cur.y - half)) };
+      }
+      canvas.setAttribute("aria-label", `${mapWords}. Placing ${tool.what}: the cursor is at tile ${cur.x}, ${cur.y}. Enter places it there.`);
+      draw();
+    } else if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault?.();
+      keyed = true;
+      apply(placeClick(tool, labels, cur.x, cur.y));
+    } else if (ev.key === "Escape") {
+      ev.preventDefault?.();
+      finish();
+    }
+  });
+
   /** A placement's result: the draft, the note and the checklists brought up to date. */
   function apply(res) {
     if (res.labels !== labels) { undo.push(labels); labels = res.labels; }
@@ -471,19 +587,22 @@ export function builderMap(host, kit) {
     say(noteMsg, "Took the last one back.", "info");
     changed();
   });
-  doneB.addEventListener("click", () => {
+  function finish() {
     const placed = undo.length;
     stop();
     say(draftMsg, placed ? `Placed. Put on sends it to ${kit.arena}.` : "Nothing placed.", placed ? "ok" : "info");
-  });
+  }
+  doneB.addEventListener("click", finish);
 
   /** Ends placing: the whole map again, every label at full strength. */
   function stop() {
     if (!tool) return;
-    tool = null; target = null; undo = []; drag = null;
+    tool = null; target = null; undo = []; drag = null; cur = null; keyed = false;
     view = whole;
     note.hidden = true;
     delete fig.dataset.placing;
+    canvas.setAttribute("tabindex", "-1");
+    canvas.setAttribute("aria-label", mapWords);
     draw();
     showDraft();
     for (const w of watchers) w(labels);
@@ -495,6 +614,8 @@ export function builderMap(host, kit) {
     draft.hidden = !dirty || !!tool;
     if (dirty) draftHead.textContent = `The map's labels have changed here. ${kit.arena} keeps its map until you put this one on.`;
     if (!dirty) confirm.replaceChildren();
+    putB.disabled = !isReady || !!held || sending;
+    putB.title = held || (isReady ? "" : `Reading what ${kit.arena} has…`);
   }
 
   dropB.addEventListener("click", () => {
@@ -505,7 +626,16 @@ export function builderMap(host, kit) {
   });
 
   async function send() {
+    if (!isReady || held || sending) return;
+    sending = true;
     putB.disabled = true; dropB.disabled = true;
+    const done = () => { sending = false; dropB.disabled = false; showDraft(); };
+    // the arena's map as it is now: changed elsewhere since this page read it, a Put on would undo that
+    if (kit.check) {
+      say(draftMsg, `Checking ${kit.arena}'s map…`, "info");
+      const why = await kit.check(bytes);
+      if (why) { done(); say(draftMsg, why); draftMsg.focus?.(); return; }
+    }
     say(draftMsg, `Sending the map to ${kit.arena}… The zone fetches and checks it, which can take a little while.`, "info");
     let out;
     try {
@@ -516,27 +646,27 @@ export function builderMap(host, kit) {
         out = mapWithLabels(bytes, labels, bmp);
       }
     } catch (err) {
-      putB.disabled = false; dropB.disabled = false;
+      done();
       say(draftMsg, err && err.message ? err.message : "The map could not be written.");
       draftMsg.focus?.();
       return;
     }
     const sent = labels;
     const res = await kit.putOn(out, sent);
-    putB.disabled = false; dropB.disabled = false;
-    if (!res) return;
-    if (!res.ok) { say(draftMsg, res.words); draftMsg.focus?.(); return; }
+    if (!res) { done(); return; }
+    if (!res.ok) { done(); say(draftMsg, res.words); draftMsg.focus?.(); return; }
     bytes = out;
     saved = sent.slice();
     ownAsked = true;
-    showDraft();
+    done();
     say(draftMsg, res.words, "ok");
     draftMsg.focus?.();
     if (kit.restartOffer && res.pending) kit.restartOffer.show();
-    if (kit.onPut) kit.onPut(res);
+    if (kit.onPut) kit.onPut(res, out);
   }
 
   putB.addEventListener("click", () => {
+    if (!isReady || held || sending) return;
     if (ownWords && !ownAsked) {
       if (confirm.children.length) return;
       const yes = button(`Put on ${kit.arena}`, "btn btn-primary btn-sm");
@@ -560,26 +690,89 @@ export function builderMap(host, kit) {
     place(mode, row) {
       const t = placeTool(mode, row);
       if (!t) return false;
+      if (held) {
+        // nothing is placed on a map that a pending one replaces: the note under the map says why
+        if (kit.restartOffer) kit.restartOffer.show();
+        holdNote.focus?.();
+        holdNote.scrollIntoView?.({ block: "center", behavior: "smooth" });
+        return true;
+      }
       if (tool) stop();
       tool = t;
       undo = [];
       target = zoomTarget(t, labels, bounds);
       view = target.view;
+      cur = { x: target.x, y: target.y }; keyed = false;
       noteHead.replaceChildren("Placing ", el("b", "", t.what), `: click the map. Tool: ${toolWords(t)}.`);
       const zoom = t.shape === "path" || t.shape === "stops" ? "The whole map, as the route runs across it."
         : target.from === "twin" ? "It zoomed to the mirror of the other team's." : "It zoomed to where the spot belongs.";
-      noteHint.textContent = `${zoom} ${placeHint(t)}`;
+      noteHint.textContent = `${zoom} ${placeHint(t)} With the keyboard: arrow keys on the map, then Enter.`;
       say(noteMsg, "", "info");
       say(draftMsg, "", "info"); // what an earlier Put on said is done with
       undoB.disabled = true;
       note.hidden = false;
       draft.hidden = true;
-      fig.dataset.placing = "";
+      // a base's rectangle is dragged: the page doesn't pan under the finger then (arena-page.css)
+      fig.dataset.placing = t.shape === "rect" ? "rect" : "point";
+      canvas.setAttribute("tabindex", "0");
+      canvas.setAttribute("aria-label", `${mapWords}. Placing ${t.what}: arrow keys move the cursor, Enter places it.`);
       draw();
       fig.scrollIntoView?.({ block: "center", behavior: "smooth" });
-      doneB.focus?.();
+      canvas.focus?.();
       return true;
     },
+    /** What the arena has is known: Put on may go (until then it waits, so the own-copy question
+        can't be skipped). */
+    ready() { isReady = true; showDraft(); },
+    /** Holds placing and Put on with `words` (a map pending that this page didn't put on), or lets
+        them go again with "". */
+    hold(words) {
+      held = String(words || "");
+      holdNote.hidden = !held;
+      holdNote.textContent = held;
+      if (held && tool) stop();
+      if (held && kit.restartOffer) kit.restartOffer.show(); // the note says to restart: the button is there
+      showDraft();
+    },
+    /** The arena's map changed: `next` { bytes, map (mapOf), labels, name }. The draft is dropped;
+        the caller asks first when there is one. */
+    reload(next) {
+      if (tool) stop();
+      bytes = next.bytes;
+      mapNow = next.map;
+      src = null;
+      bounds = mapBounds(mapNow && mapNow.tiles);
+      whole = wholeView(bounds);
+      view = whole;
+      saved = (next.labels || []).slice();
+      labels = saved.slice();
+      confirm.replaceChildren();
+      if (next.name) caption.textContent = `${next.name} · the map with its labels`;
+      changed();
+    },
+    /** The arena's map changed elsewhere (`words` says so): `next` is loaded at once with no
+        draft here; over a draft, the player is asked first (Load it drops the draft; Keep leaves
+        it, and Put on asks again). */
+    offerReload(next, words) {
+      const load = () => {
+        this.reload(next);
+        reloadBox.replaceChildren();
+        say(draftMsg, `${words} The map here is the arena's now.`, "info");
+      };
+      if (!tool && sameLabels(labels, saved)) { load(); return; }
+      const yes = button("Load it", "btn btn-primary btn-sm");
+      const no = button("Keep my changes for now", "btn btn-text btn-sm");
+      const acts = el("div", "acts");
+      acts.append(yes, no);
+      reloadBox.replaceChildren(el("p", "", `${words} Load it here? The changes on this page aren't on it, and go.`), acts);
+      yes.addEventListener("click", load);
+      no.addEventListener("click", () => { reloadBox.replaceChildren(); putB.focus?.(); });
+      yes.focus?.();
+    },
+    /** Says `words` under the map (what came after a Put on). */
+    say(words) { say(draftMsg, words, "info"); },
+    /** The map's bytes as this page has them: the arena's, or what Put on last sent. */
+    bytes: () => bytes,
     /** The question to ask before the first Put on (map/library.js ownCopyWords), once the arena's
         content says it shares the zone's map. */
     askOwnCopy(words) { ownWords = String(words || ""); },
@@ -588,7 +781,7 @@ export function builderMap(host, kit) {
     placing: () => tool,
     watch(fn) { watchers.add(fn); return () => watchers.delete(fn); },
     stop,
-    /** For tests and keyboard users alike: a click on tile (x, y) while placing. */
+    /** For tests: a click on tile (x, y) while placing. */
     tap(x, y) { if (tool) apply(placeClick(tool, labels, x, y)); },
   };
 }
