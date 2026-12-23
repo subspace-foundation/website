@@ -4,7 +4,7 @@
    The map's labels are the one place a spot lives (static/map/labels.js, website#472), and a mode's
    map settings follow from them (mode-wizard.js labelTexts), so the builder keeps no second store:
    a checklist is the mode's map-bound fields checked against the labels, and each line reads
-   ✓ — with what the map has — or ●, with a Place it button (website#476 places it on the map).
+   ✓ — with what the map has — or ●, with a Place it button (place.js places it on the map, website#476).
 
    The functions are pure: no DOM, and node tests (tests/zones/arena-builder-modes.test.mjs) run
    them. showChecklist is the part that draws; text from the catalogue is only set as textContent. */
@@ -144,8 +144,9 @@ export function modesTheMapFits(catalogue, labels) {
 }
 
 /** Draws a checklist in `host`: each line ✓ or ● with its words, and a Place it button on each
-    missing spot the mode needs (website#476 places it on the map; until then `hooks.place` says
-    where the spot goes). `hooks`: { el, button, place(row) }. The list, or null for no lines. */
+    missing spot the mode needs: `hooks.place(row)` places it, on the builder's map in place
+    (arena-builder/place.js, website#476) or, where there is none, through the bundle's settings.
+    `hooks`: { el, button, place(row) }. The list, or null for no lines. */
 export function showChecklist(host, rows, hooks) {
   const { el, button, place } = hooks;
   const list = (Array.isArray(rows) ? rows : []).filter((r) => r && String(r.say || "").trim() !== "");

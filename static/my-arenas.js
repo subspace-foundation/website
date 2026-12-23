@@ -21,13 +21,19 @@
 
 import { api, forgetPilot, PATHS } from "./account.js";
 import { zoneMessage, fromBase64, groupSettings, ZONES_PATH } from "./zones.js";
-import { showOwnerEditors, openOwnerPart, ownerKinds, comodKinds, ownerRefusal } from "./zone-owner.js";
+import { showOwnerEditors, openOwnerPart, ownerKinds, comodKinds, ownerRefusal, sha256Hex, sameUpload, zoneFileName } from "./zone-owner.js";
 import { zoneHasOwnerFeatures } from "./zone-owner-features.js";
 import { controlKinds, controlRefusal } from "./arena-controls.js";
 import { showBots, zoneHasBots, ownersMayBots } from "./zone-bots.js";
 import { showScripts } from "./script-editor.js";
 import { zoneHasScripts, NO_SCRIPT_OPS_NOTE } from "./script.js";
 import { decodeLvl, drawLvl } from "./lvl-view.js";
+import { builderMap } from "./arena-builder/place.js";
+import { fromRegions } from "./map/labels.js";
+import { mapOf } from "./map-place.js";
+import { putOnArena, putWords, ownCopyWords } from "./map/library.js";
+import { upload, uploadWords } from "./uploads.js";
+import { restartOffer } from "./arena-look.js";
 import { joinHref } from "./arena-directory.js";
 import {
   startArenaForm, makeArenaForm, showArenaLimits, showComods, zoneHasComods, zoneOffers, arenaLimit, noRoomWords,
@@ -595,6 +601,9 @@ export function mount(doc = document, env = {}) {
     const i = okOf(info) || {};
     const policy = i.arenas || null;
     const join = joins.get(key(zone, arena));
+    // The arena as the zone has it (arena_content), asked once: the bar's pending map, the Overview's
+    // facts and Map and modes share the answer. A read-only view asks nothing of it.
+    const content = role !== "read" ? ask(zone, "arena_content", { name: arena }) : Promise.resolve(null);
 
     // the frame: a side menu that stays in view, and beside it the bar and the part
     const grid = el("div", "ab");
@@ -647,6 +656,15 @@ export function mount(doc = document, env = {}) {
     const stateW = stateWords(row ? row.state : "active");
     bar.append(el("span", stateW === "Open" ? "badge badge-ok" : "badge badge-warn", stateW));
     bar.append(roleBadge(role));
+    // a map waiting for the arena to empty (set_arena_map's pending, arena_content's pending_map)
+    const pendingBadge = el("span", "badge badge-warn ab-pending", "New map pending");
+    pendingBadge.hidden = true;
+    bar.append(pendingBadge);
+    const showPending = (name) => {
+      pendingBadge.hidden = !name;
+      if (name) pendingBadge.title = `${name} goes in when ${arena} is empty: players in it keep the map they have.`;
+    };
+    void content.then((r) => { const c = okOf(r); if (!left() && c && c.pending_map && c.pending_map.name) showPending(c.pending_map.name); });
     if (row) {
       const pw = row.players === null ? "" : row.live ? `${row.players} playing` : "not running";
       if (pw) bar.append(el("span", "faint", pw));
@@ -712,30 +730,61 @@ export function mount(doc = document, env = {}) {
     const off = (text) => part.append(el("p", "hint ow-off", text));
 
     if (tab === "overview") {
-      await overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join });
+      await overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join, content });
     } else if (tab === "map") {
-      // Map and modes stacks today's Game mode body (the bundles' editor) and Map and spawns body.
-      // The map is asked for once: the bundles' checklists and the map drawn below share the answer.
+      // Map and modes (website#475, #476): the arena's map with its labels beside the game modes and
+      // bundles, then the map's own part. Place it on a mode's checklist places the missing spot on
+      // this map in place, as a draft that Put on sends to the arena. The map is asked for once: the
+      // bundles' checklists and the map drawn share the answer.
       const mapAnswer = ask(zone, "get_map", { arena });
+      const split = el("div", "ab-split ma-mapsplit");
+      const mapCol = role === "read" ? part : el("div", "ma-mapcol");
+      const side = role === "read" ? part : el("div", "ma-mapside");
+      if (role !== "read") { split.append(mapCol, side); part.append(split); }
+      const sideOff = (text) => side.append(el("p", "hint ow-off", text));
+      // Place it puts a map on the arena, so it is for a player who may: the owner's map writes
+      const canPlace = role !== "read" && !comod && kinds.has("map");
+      let builder = null, mapPart = null;
+      const watchers = [];
+      const placer = canPlace ? {
+        place: (id, row) => (builder ? builder.place(id, row) : false),
+        labels: () => (builder ? builder.labels() : null),
+        watch: (fn) => { watchers.push(fn); },
+      } : null;
+      const build = canPlace ? (box, bytes, m) => {
+        const mm = mapOf(bytes);
+        if (!mm) return false;
+        let labels = [];
+        try { labels = fromRegions(mm.regions || []); } catch { labels = []; }
+        builder = mountBuilder(box, { zone, arena, bytes, m, mm, labels, content, policy, left, showPending,
+          onPut: () => { if (mapPart) void editors(["map"], mapPart, true); } });
+        builder.watch((l) => { for (const w of watchers) w(l); });
+        studios.push({ dirty: () => builder.dirty(), what: "The map" }); // leaving with a change not put on asks first
+        return true;
+      } : null;
+      const map = await drawMap(z, arena, mapCol, left, false, mapAnswer, build);
+      if (left()) return;
       if (role !== "read") {
-        if (!featuresOn) off("This zone doesn't let arena owners add game modes or bundles from the site.");
+        if (!featuresOn) sideOff("This zone doesn't let arena owners add game modes or bundles from the site.");
         else {
           const box = el("div", "ma-part");
-          await editors(["features"], box, false, { mapAnswer });
+          side.append(box);
+          await editors(["features"], box, true, { mapAnswer, placer });
           if (left()) return;
           if (want.add) say(vstate, openOwnerPart(box, { edit: "features", add: want.add, mode: want.mode }), "info");
         }
       }
-      const map = await drawMap(z, arena, part, left, false, mapAnswer);
-      if (left()) return;
       if (role === "read") return;
-      if (map) tilesetStudio(part, arena, map);
-      if (kinds.has("map")) await editors(["map"]);
-      else if (!comod) off("This zone's operator has not turned on map changes from the site.");
+      if (map) tilesetStudio(side, arena, map);
+      if (kinds.has("map")) {
+        mapPart = el("div", "ma-part");
+        side.append(mapPart);
+        await editors(["map"], mapPart, true);
+      } else if (!comod) sideOff("This zone's operator has not turned on map changes from the site.");
       if (left()) return;
       const sp = el("p", "hint ma-spawns");
       sp.append("Team spawns are settings: place them on the map under ", link("Settings", MY_ARENAS_PATH + arenaHash({ zone, arena, tab: "settings" }), "link"), " (Spawns).");
-      part.append(sp);
+      side.append(sp);
     } else if (tab === "bots") {
       if (!zoneHasBots(i)) { off("This zone does not manage bots through the site."); return; }
       if (role !== "staff" && !ownersMayBots(policy)) { off("This zone's operator has not turned on bots from the site for arena owners, so this arena's bots are managed in the zone itself."); return; }
@@ -871,7 +920,7 @@ export function mount(doc = document, env = {}) {
     if (pickSec) pickSec.hidden = true;
   }
 
-  async function overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join }) {
+  async function overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join, content }) {
     const split = el("div", "ab-split");
     const mapBox = el("div", "ma-ov-map");
     const info = el("div", "ma-ov-info");
@@ -920,12 +969,18 @@ export function mount(doc = document, env = {}) {
     await drawMap(z, arena, mapBox, left, true);
     if (left()) return;
     if (role !== "read") {
-      const c = okOf(await ask(z.zone_id, "arena_content", { name: arena }));
+      const c = okOf(await content);
       if (left()) return;
       if (c) {
         const feats = Array.isArray(c.features) ? c.features.filter((f) => f && typeof f.id === "string") : [];
         running.textContent = feats.length ? feats.map((f) => `${f.name || f.id} ${f.version || ""}`.trim()).join(", ") : featuresOn ? "None yet: add one on the Map and modes part." : "None";
         if (c.map && c.map.name) fact("Map", c.map.name);
+        // a map waiting for the arena to empty, as the bar says it
+        if (c.pending_map && c.pending_map.name) {
+          const dd = el("dd", "");
+          dd.append(el("span", "badge badge-warn", "Pending"), ` ${c.pending_map.name} goes in when ${arena} is empty.`);
+          dl.append(el("dt", "", "New map"), dd);
+        }
         if (c.pack && c.pack.id) fact("Pack", `${c.pack.id} ${c.pack.version || ""}`.trim());
       }
       if (ctl && ctl.size) {
@@ -1028,10 +1083,64 @@ export function mount(doc = document, env = {}) {
     }
   }
 
+  /** The builder's map in `box` (arena-builder/place.js builderMap), with Put on wired to the zone:
+      the labelled map uploaded and set with set_arena_map, as the map editor's Put on does
+      (map/library.js putOnArena). `o`: { zone, arena, bytes, m (get_map's map), mm (map-place.js
+      mapOf), labels, content (the arena_content answer), policy, left, showPending, onPut }. */
+  function mountBuilder(box, o) {
+    const { zone, arena, left } = o;
+    const button = (words, cls = "btn btn-secondary btn-sm") => { const b = el("button", cls, words); b.type = "button"; return b; };
+    const status = () => { const p = el("p", "formmsg"); p.setAttribute("role", "status"); p.setAttribute("tabindex", "-1"); return p; };
+    const a = { zoneId: zone, zone: zoneWords(zone), arena };
+    const ctl = controlKinds(o.policy);
+    // Dare's dialog after Put on: a map pending until the arena empties, or restart it now
+    const offer = ctl && ctl.has("restart") ? restartOffer({
+      el, button, status, say, name: arena,
+      note: `The new map goes in when ${arena} is empty. A restart puts it in now.`,
+      restart: async () => {
+        const r = await ask(zone, "restart_arena", { name: arena });
+        if (!r || left()) return null;
+        return r.ok ? { ok: true } : { ok: false, words: controlRefusal(r, o.policy, (x) => ownerRefusal(x, zoneMessage)) };
+      },
+    }) : null;
+    const b = builderMap(box, {
+      el, button, status, say, doc, arena, mapName: o.m.name, bytes: o.bytes, map: o.mm, labels: o.labels,
+      ownCopyWords: "", restartOffer: offer,
+      classicBmp: async () => {
+        try {
+          const r = await fetchImpl("/create/map/tiles.bm2");
+          return r && r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+        } catch { return null; }
+      },
+      putOn: async (out) => {
+        const refusedOp = { ok: false, status: 0, error: { code: "unknown", message: "" } };
+        const res = await putOnArena({
+          upload: (kind, bytes) => upload(fetchImpl, kind, bytes),
+          sha256Hex, sameUpload,
+          ops: async (zid, op, args) => (await ask(zid, op, args)) || refusedOp,
+        }, a, zoneFileName(o.m.name, ".lvl"), out);
+        if (left()) return null;
+        const words = putWords(a, res, (x) => (x.stage === "upload" ? uploadWords(x.r) : ownerRefusal(x.r, zoneMessage)));
+        if (res.ok) o.showPending(res.pending ? (res.map ? res.map.name : o.m.name) : null);
+        return { ok: res.ok, pending: res.ok && res.pending, words };
+      },
+      onPut: o.onPut,
+    });
+    // an arena that plays the zone's own map, shared with the zone's other arenas, gets a copy of its
+    // own: said before the first Put on, as the map editor does
+    void o.content.then((r) => {
+      const c = okOf(r);
+      if (left() || !c) return;
+      if (c.map === null && !c.pending_map) b.askOwnCopy(ownCopyWords(a));
+    });
+    return b;
+  }
+
   /** The arena's map, drawn from its tiles (get_map, or `answer`, a get_map answer the page already
-      asked for), with a Download. Answers { name, bytes } when the
-      map has a tileset of its own (for Tile Studio), else null. */
-  async function drawMap(z, arena, box, left, small = false, answer = null) {
+      asked for), with a Download; `build(box, bytes, m)` draws the builder's map in its place, and
+      answers whether it could. Answers { name, bytes } when the map has a tileset of its own (for
+      Tile Studio), else null. */
+  async function drawMap(z, arena, box, left, small = false, answer = null, build = null) {
     const map = await (answer || ask(z.zone_id, "get_map", { arena }));
     if (left() || !map) return;
     if (!map.ok) { box.append(el("p", "hint", zoneMessage(map))); return; }
@@ -1039,15 +1148,19 @@ export function mount(doc = document, env = {}) {
     if (!m) { box.append(el("p", "hint", "This arena has no map file of its own.")); return; }
     const bytes = fromBase64(m.data);
     const lvl = bytes && decodeLvl(bytes);
-    const fig = el("figure", small ? "mz-map ma-map ma-map-small" : "mz-map ma-map");
-    if (lvl) {
-      const canvas = doc.createElement("canvas");
-      canvas.setAttribute("role", "img");
-      canvas.setAttribute("aria-label", `The map of ${arena}`);
-      if (drawLvl(canvas, lvl.tiles)) fig.append(canvas);
+    // the builder's map (arena-builder/place.js), with its labels and Place it, where `build` is given
+    const built = !small && lvl && build ? build(box, bytes, m) : false;
+    if (!built) {
+      const fig = el("figure", small ? "mz-map ma-map ma-map-small" : "mz-map ma-map");
+      if (lvl) {
+        const canvas = doc.createElement("canvas");
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", `The map of ${arena}`);
+        if (drawLvl(canvas, lvl.tiles)) fig.append(canvas);
+      }
+      fig.append(el("figcaption", "hint", `${m.name} · ${lvl ? `${lvl.tiles.length} tiles` : "could not be read as a map"}`));
+      box.append(fig);
     }
-    fig.append(el("figcaption", "hint", `${m.name} · ${lvl ? `${lvl.tiles.length} tiles` : "could not be read as a map"}`));
-    box.append(fig);
     const got = lvl ? { name: m.name, bytes } : null;
     if (!small && bytes && globalThis.Blob && globalThis.URL && URL.createObjectURL) {
       const a = el("a", "btn btn-secondary btn-sm", "Download the map");

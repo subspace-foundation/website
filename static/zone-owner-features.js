@@ -383,6 +383,9 @@ export const SPOTS_NOTE = "Where the site can read a mode's spots from the map, 
 export async function showOwnerFeatures(name, box, content, ctx) {
   const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, part, button, status } = ctx;
   const comod = !!ctx.comod;
+  // The builder's map (arena-builder/place.js builderMap, website#476): { place(id, row) → whether it
+  // places the spot, labels() → its draft of the map's labels or null, watch(fn) }. Absent: none.
+  const placer = ctx.placer || null;
   // The Bundles part keeps its title and its key "features", which the tab, the Edit links and
   // openOwnerPart use. Inside it (website#475) two parts: the game modes, each with the checklist the
   // map's labels say and the Add box; then the other bundles running here, the arena's own and the
@@ -487,21 +490,37 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   let listGen = 0, addGen = 0;
 
   /** A bundle's checklist under its line: the map-bound spots its mode needs, read from the map's
-      labels. Place it opens the bundle's settings, whose map form places the spot; website#476
-      places it on the map in place. */
+      labels (the builder's draft of them while one is placed, website#476). Place it places the spot
+      on the builder's map in place; where there is none (My zones' Change, or a player who can't put
+      a map on the arena), it opens the bundle's settings, whose map form places it. */
+  const checklists = new Set();
   function drawChecklist(li, f, fields, gen, kit) {
     const box = el("div", "of-need");
     li.append(box);
-    void mapLabels().then((labels) => {
-      if (left() || gen !== listGen || labels === null) return;
-      const rows = modeChecklist(fields, labels, f.id, f.settings);
-      showChecklist(box, rows, { el, button, place: listed.has(f.id) ? (row) => placeSpot(f, row, kit) : null });
+    const one = { box, f, fields, gen, kit };
+    checklists.add(one);
+    void mapLabels().then((labels) => fillChecklist(one, labels));
+  }
+  function fillChecklist({ box, f, fields, gen, kit }, labels) {
+    if (left() || gen !== listGen || labels === null) return;
+    const rows = modeChecklist(fields, labels, f.id, f.settings);
+    box.replaceChildren();
+    showChecklist(box, rows, { el, button, place: listed.has(f.id) ? (row) => placeSpot(f, row, kit) : null });
+  }
+  // The builder's draft changed: each checklist reads it at once, without drawing the list again.
+  if (placer && typeof placer.watch === "function") {
+    placer.watch((labels) => {
+      for (const c of checklists) {
+        if (c.gen !== listGen) checklists.delete(c);
+        else fillChecklist(c, labels);
+      }
     });
   }
 
-  /** Place it, until website#476 places the spot on the map in place: the bundle's settings, whose
-      map form places it and whose Save sends it. */
+  /** Place it: on the builder's map in place (ctx.placer), or the bundle's settings, whose map form
+      places it and whose Save sends it. */
   function placeSpot(f, row, kit) {
+    if (placer && placer.place(f.id, row)) return;
     openSettings(f, kit);
     say(kit.msg, `Settings of ${f.name || f.id} is open: place ${row.label} on the map, then Save settings.`, "info");
   }
@@ -662,6 +681,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       null while the map can't be read: no checklist and no ordering is drawn then, rather than
       saying every spot a mode needs is missing. */
   const mapLabels = () => arenaMap().then(({ map }) => {
+    const draft = placer && typeof placer.labels === "function" ? placer.labels() : null;
+    if (draft) return draft;
     if (!map) return null;
     try { return fromRegions(map.regions || []); } catch { return null; }
   });

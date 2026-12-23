@@ -1,0 +1,594 @@
+/* The arena builder's Place it (website#476): a game mode's missing spot placed right on the
+   builder's map, in Map and modes.
+
+   Place it on a checklist line (arena-builder/modes.js showChecklist) picks the label tool that
+   spot needs (a team spawn, a base, a flag spot, the Escort route, an Escort spawn), zooms the map
+   in place to where the spot belongs, fades the labels the mode does not use, and says to click
+   the map, with Done to stop. A route takes its points in order. What is placed is a label of the
+   map's own (map/labels.js, the one place a spot lives), so the checklists read it at once. It is a
+   draft until Put on sends the labelled map to the arena (set_arena_map, as the map editor's Put on
+   does with map/library.js putOnArena); Discard drops it.
+
+   Where a spot belongs: the mirror of its twin when the map has the other team's (a mirrored mode
+   gives both teams the same spot, as the random map does, mapgen/index.js mirrorPlan), or else
+   where the random map's generator puts that spot (mapgen/modes.js and duel.js), on the part of
+   the map that has tiles.
+
+   The pure part (no DOM) runs in node tests (tests/zones/arena-builder-place.test.mjs). builderMap
+   draws; text from a zone or a map is only set as textContent. */
+
+import { TEAMS, kindOf, drawLabels, prefixWith } from "../map/labels.js";
+import { Lvl } from "../map/lvl.js";
+import { drawLvl, MAP_TILES } from "../lvl-view.js";
+
+const N = MAP_TILES;
+const lower = (s) => String(s || "").toLowerCase();
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/* ------------------------------------------------------------ which tool */
+
+/** The label tool a missing checklist line of mode `mode` needs (a feature id; `row` a
+    modeChecklist line, { key, label, type }), as #472's mapping reads the labels back
+    (mode-wizard.js labelTexts): { mode, key, what, kind, shape, team?, many? }, or null for a spot
+    the map's labels do not hold (the mode's settings place it). `shape`: "point" (a spawn, with a
+    radius), "tile" (a flag spot), "rect" (a base: a click or a drag), "path" (the Escort route, its
+    points in order), "stops" (the route's checkpoints) or "stage" (an Escort spawn, one a stage).
+    `many`: the spot takes more than one click, so placing goes on until Done. */
+export function placeTool(mode, row) {
+  if (!row || typeof row !== "object") return null;
+  const key = lower(row.key), type = row.type, what = String(row.label || row.key || "");
+  const team = key.endsWith("b") ? 1 : 0;
+  const tool = (t) => ({ mode, key: row.key, what, ...t });
+  if (mode === "foundation.escort") {
+    if (type === "path" && key === "route") return tool({ kind: "route", shape: "path", many: true });
+    if (type === "stops") return tool({ kind: "route", shape: "stops", many: true });
+    if (type === "staged_regions" && /^(attacker|defender)spawns$/.test(key)) {
+      return tool({ kind: "stage", shape: "stage", team: key === "attackerspawns" ? 0 : 1, many: true });
+    }
+  }
+  if (mode === "foundation.duel" && /^spawn[ab]$/.test(key)) return tool({ kind: "spawn", shape: "point", team });
+  if (mode === "foundation.hold-base") {
+    if (key === "base") return tool({ kind: "base", shape: "rect" });
+    if (key === "bases" && type === "regions") return tool({ kind: "base", shape: "rect", many: true });
+  }
+  if (mode === "foundation.ctf" && /^base[ab]$/.test(key)) return tool({ kind: "base", shape: "rect", team });
+  if (mode === "foundation.ctf" && /^flag[ab]$/.test(key)) return tool({ kind: "flagspot", shape: "tile", team });
+  return null;
+}
+
+/** The label kinds mode `mode` reads its spots from: the rest fade while one of its spots is placed. */
+const MODE_KINDS = {
+  "foundation.escort": ["route", "stage"],
+  "foundation.duel": ["spawn"],
+  "foundation.hold-base": ["base"],
+  "foundation.ctf": ["base", "flagspot"],
+};
+export const modeKinds = (mode) => new Set(MODE_KINDS[mode] || []);
+
+/** The tool in words, as the map editor's label tools name it: "Team spawn, Blue". */
+export function toolWords(tool) {
+  if (!tool) return "";
+  const k = kindOf(tool.kind);
+  const name = tool.shape === "stops" ? "Escort checkpoint" : tool.shape === "path" ? "Escort route" : k ? k.name : tool.kind;
+  return tool.team == null ? name : `${name}, ${TEAMS[tool.team]}`;
+}
+
+/** What to do on the map, in words, for the note above it. */
+export function placeHint(tool) {
+  if (!tool) return "";
+  switch (tool.shape) {
+    case "path": return "Click the map to add the route's points in order, from where the beacon starts to where it ends. Done when it reaches the end.";
+    case "stops": return "Click a point of the route to make it a checkpoint, or click it again to undo. Done when they are all marked.";
+    case "stage": return "Click the map where the team starts: stage 0 first, then one for each checkpoint. Done when each stage has one.";
+    case "rect": return tool.many ? "Click the map for a base, or drag a rectangle to mark its tiles. Each one adds a base; Done when they are all there." : "Click the map for the base, or drag a rectangle to mark its tiles.";
+    case "tile": return "Click the tile the flag stands on.";
+    default: return "Click the map where the team's ships appear.";
+  }
+}
+
+/* ------------------------------------------------------------ where it goes */
+
+/** The part of the map that has tiles: { x0, y0, x1, y1 } in tiles, inclusive (the whole map when
+    it has none). `tiles`: the map's tiles as lvl-view.js decodeLvl has them (x | y << 12 | t << 24). */
+export function mapBounds(tiles) {
+  let x0 = N, y0 = N, x1 = -1, y1 = -1;
+  for (const v of tiles || []) {
+    const x = v & 0xfff, y = (v >>> 12) & 0xfff;
+    if (x >= N || y >= N) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return x1 < 0 ? { x0: 0, y0: 0, x1: N - 1, y1: N - 1 } : { x0, y0, x1, y1 };
+}
+
+/** Where the random map's generator puts each spot, as fractions of the map's width and height
+    (team 0's; a mirrored mode's team 1 is its mirror):
+    - Capture the flag (mapgen/modes.js ctf): the flag room near the end, about 0.067 across, and the
+      base, where the team spawns, 0.18 across, both at mid height.
+    - Duel (mapgen/duel.js): each team's spawn in the goal room of its own base, one base each side.
+    - Hold the base (mapgen/modes.js base): the flag room in the middle at the top.
+    - Escort (mapgen/modes.js escort): the beacon starts 0.07 across and ends 0.93 across, with the
+      checkpoints 0.27, 0.50 and 0.73 across; the attackers start at the start, the defenders by the
+      next checkpoint. */
+function generatorSpot(tool, labels) {
+  const n = (kind, team) => labels.filter((l) => l.kind === kind && (team == null || l.team === team)).length;
+  switch (`${tool.mode} ${tool.kind}`) {
+    case "foundation.ctf base": return [0.18, 0.5];
+    case "foundation.ctf flagspot": return [0.067, 0.5];
+    case "foundation.duel spawn": return [0.2, 0.5];
+    case "foundation.hold-base base": return [0.5, 0.09];
+    case "foundation.escort route": return [0.07, 0.5];
+    case "foundation.escort stage": {
+      const k = n("stage", tool.team);
+      const at = tool.team === 0 ? (k === 0 ? 0.07 : 0.27 + 0.23 * (k - 1)) : 0.27 + 0.23 * k;
+      return [Math.min(at, 0.93), 0.5];
+    }
+    default: return [0.5, 0.5];
+  }
+}
+
+/** A label's middle, in tiles. */
+function middle(l) {
+  if (Array.isArray(l.points) && l.points.length) return l.points[0];
+  if (Number.isFinite(l.w) && Number.isFinite(l.h) && l.kind !== "spawn") return [l.x + (l.w - 1) / 2, l.y + (l.h - 1) / 2];
+  return [l.x, l.y];
+}
+
+/** The square of the map shown while placing: { x, y, span } in tiles, kept on the map. */
+function viewAt(cx, cy, span) {
+  const s = clamp(Math.round(span), 24, N);
+  return { x: clamp(Math.round(cx - s / 2), 0, N - s), y: clamp(Math.round(cy - s / 2), 0, N - s), span: s };
+}
+
+/** The whole map's view: a square round the part with tiles, with a little room. */
+export function wholeView(bounds) {
+  const w = bounds.x1 - bounds.x0 + 1, h = bounds.y1 - bounds.y0 + 1;
+  return viewAt((bounds.x0 + bounds.x1) / 2, (bounds.y0 + bounds.y1) / 2, Math.max(w, h) + 16);
+}
+
+/** Where tool `tool` zooms the map to, on a map with `labels` and tiles in `bounds`: { x, y, view,
+    from }. (x, y) is the tile the spot belongs on: from "twin", the mirror across the map's middle of
+    the other team's spot of the same kind; else from "generator", where the random map puts it (a
+    route and its checkpoints show the whole map, as they run across it). `view`: the square shown. */
+export function zoomTarget(tool, labels, bounds) {
+  const list = Array.isArray(labels) ? labels : [];
+  const b = bounds || { x0: 0, y0: 0, x1: N - 1, y1: N - 1 };
+  const w = b.x1 - b.x0 + 1, h = b.y1 - b.y0 + 1;
+  const mirrored = tool.mode !== "foundation.escort" && tool.team != null;
+  const twin = mirrored ? list.find((l) => l.kind === tool.kind && l.team === 1 - tool.team) : null;
+  let x, y, from;
+  if (twin) {
+    const [mx, my] = middle(twin);
+    x = Math.round(b.x0 + b.x1 - mx); y = Math.round(my); from = "twin";
+  } else {
+    const [fx, fy] = generatorSpot(tool, list);
+    const side = mirrored && tool.team === 1 ? 1 - fx : fx; // Escort is not mirrored: its teams keep their places
+    x = Math.round(b.x0 + side * (w - 1)); y = Math.round(b.y0 + fy * (h - 1)); from = "generator";
+  }
+  x = clamp(x, 0, N - 1); y = clamp(y, 0, N - 1);
+  if (tool.shape === "path" || tool.shape === "stops") return { x, y, view: wholeView(b), from };
+  // a base gets room round the base a click makes (its twin's size, baseAt), to see it and drag one
+  let span = 64;
+  if (tool.shape === "rect") {
+    const [x1, y1, x2, y2] = baseAt(tool, list, x, y);
+    span = Math.max(96, Math.round(Math.max(x2 - x1 + 1, y2 - y1 + 1) * 1.8));
+  }
+  return { x, y, view: viewAt(x, y, Math.min(span, Math.max(w, h) + 16)), from };
+}
+
+/** The tile under a pointer at (cx, cy) on a canvas whose box is `rect` ({ left, top, width,
+    height }) showing `view`, or null off the map. */
+export function tileInView(view, rect, cx, cy) {
+  if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
+  const fx = (cx - rect.left) / rect.width, fy = (cy - rect.top) / rect.height;
+  if (fx < 0 || fy < 0 || fx >= 1 || fy >= 1) return null;
+  return [clamp(Math.floor(view.x + fx * view.span), 0, N - 1), clamp(Math.floor(view.y + fy * view.span), 0, N - 1)];
+}
+
+/* ------------------------------------------------------------ placing */
+
+/** A base's side when a click (not a drag) places it, in tiles. */
+export const BASE_SIDE = 9;
+
+const NO_RULES = { noWeapons: false, noAntiwarp: false, noFlagDrops: false };
+/** The box a route's points span. */
+function pathBox(points) {
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x + 1, h: Math.max(...ys) - y + 1 };
+}
+const isPath = (l) => l.kind === "route" && Array.isArray(l.points);
+
+/** The labels with the route as one path (as the random map writes it): the route's single points
+    (the map editor places them a point at a time) put together in order, when there is no path. */
+function withPath(labels) {
+  if (labels.some(isPath)) return labels;
+  const pts = labels.filter((l) => l.kind === "route" && !isPath(l)).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  if (pts.length < 2) return labels;
+  const points = pts.map((l) => [l.x, l.y]);
+  const rest = labels.filter((l) => !(l.kind === "route" && !isPath(l)));
+  return [...rest, { kind: "route", name: "Escort route", points, stops: [], ...pathBox(points) }];
+}
+
+/** A base of tool `tool` over the tiles [x1, y1, x2, y2], named as the map editor names them. */
+function baseLabel(tool, labels, [x1, y1, x2, y2]) {
+  const x = clamp(Math.min(x1, x2), 0, N - 1), y = clamp(Math.min(y1, y2), 0, N - 1);
+  const w = clamp(Math.abs(x2 - x1) + 1, 1, N - x), h = clamp(Math.abs(y2 - y1) + 1, 1, N - y);
+  if (tool.team != null) return { kind: "base", team: tool.team, name: `${TEAMS[tool.team]} base`, x, y, w, h, ...NO_RULES };
+  const n = labels.filter((l) => l.kind === "base").length;
+  return { kind: "base", name: tool.many ? `Base ${n + 1}` : "Base", x, y, w, h, ...NO_RULES };
+}
+
+/** The tiles [x1, y1, x2, y2] a click on (x, y) makes a base of: the size of the other team's base
+    where the map has it (the two match, as the random map's mirrored bases do), else a square of
+    BASE_SIDE, centred on the click. */
+export function baseAt(tool, labels, x, y) {
+  const twin = tool.team != null ? (labels || []).find((l) => l.kind === "base" && l.team === 1 - tool.team && l.w > 0 && l.h > 0) : null;
+  const w = twin ? twin.w : BASE_SIDE, h = twin ? twin.h : BASE_SIDE;
+  const x1 = x - Math.floor((w - 1) / 2), y1 = y - Math.floor((h - 1) / 2);
+  return [x1, y1, x1 + w - 1, y1 + h - 1];
+}
+
+/** A click on tile (x, y) with tool `tool`, on the draft `labels`: { labels, done, say }. `labels`
+    is the new list (the one given when the click places nothing); `done` when the spot is placed and
+    placing stops by itself (a spot of one click); `say` what happened, in words. */
+export function placeClick(tool, labels, x, y) {
+  const list = Array.isArray(labels) ? labels : [];
+  x = clamp(Math.round(x), 0, N - 1); y = clamp(Math.round(y), 0, N - 1);
+  const at = `${x}, ${y}`;
+  switch (tool.shape) {
+    case "point": {
+      const l = { kind: tool.kind, team: tool.team, name: `${TEAMS[tool.team]} spawn`, x, y, r: 3 };
+      return { labels: [...list, l], done: true, say: `${l.name} placed at ${at}.` };
+    }
+    case "tile": {
+      const l = { kind: "flagspot", team: tool.team, index: tool.team, name: `${TEAMS[tool.team]} flag`, x, y };
+      return { labels: [...list, l], done: true, say: `${l.name} placed at ${at}.` };
+    }
+    case "rect": return placeRect(tool, list, baseAt(tool, list, x, y));
+    case "stage": {
+      const k = list.filter((l) => l.kind === "stage" && l.team === tool.team).length;
+      const l = { kind: "stage", team: tool.team, index: k, name: `${TEAMS[tool.team]} stage ${k}`, x, y, r: 3 };
+      return { labels: [...list, l], done: false, say: `${tool.what}: stage ${k} placed at ${at}.` };
+    }
+    case "path": {
+      const i = list.findIndex(isPath);
+      if (i < 0) {
+        // a route started a point at a time keeps those points, in order, as the path's first ones
+        const singles = list.filter((l) => l.kind === "route").sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+        const points = [...singles.map((l) => [l.x, l.y]), [x, y]];
+        const rest = list.filter((l) => l.kind !== "route");
+        const l = { kind: "route", name: "Escort route", points, stops: [], ...pathBox(points) };
+        return { labels: [...rest, l], done: false, say: `Route point ${points.length} at ${at}.` };
+      }
+      const old = list[i], last = old.points[old.points.length - 1];
+      if (last && last[0] === x && last[1] === y) return { labels: list, done: false, say: "That is the route's last point already." };
+      const points = [...old.points, [x, y]];
+      const next = list.slice();
+      next[i] = { ...old, points, ...pathBox(points) };
+      return { labels: next, done: false, say: `Route point ${points.length} at ${at}.` };
+    }
+    case "stops": {
+      const merged = withPath(list);
+      const i = merged.findIndex(isPath);
+      if (i < 0) return { labels: list, done: false, say: "Place the route first: its checkpoints are points of it." };
+      const route = merged[i];
+      let best = -1, dist = Infinity;
+      route.points.forEach(([px, py], k) => { const d = Math.hypot(px - x, py - y); if (d < dist) { dist = d; best = k; } });
+      if (best < 0 || dist > 3) return { labels: list, done: false, say: "Click on one of the route's points." };
+      const on = route.stops.includes(best);
+      const stops = on ? route.stops.filter((k) => k !== best) : [...route.stops, best].sort((a, b) => a - b);
+      const next = merged.slice();
+      next[i] = { ...route, stops };
+      return { labels: next, done: false, say: on ? `Point ${best + 1} is no longer a checkpoint.` : `Point ${best + 1} is a checkpoint.` };
+    }
+    default: return { labels: list, done: false, say: "" };
+  }
+}
+
+/** A dragged rectangle [x1, y1, x2, y2] with a base tool: { labels, done, say }, as placeClick. */
+export function placeRect(tool, labels, rect) {
+  const list = Array.isArray(labels) ? labels : [];
+  const l = baseLabel(tool, list, rect);
+  return { labels: [...list, l], done: !tool.many, say: `${l.name} placed: ${l.w} by ${l.h} tiles at ${l.x}, ${l.y}.` };
+}
+
+/** Whether two label lists say the same: the draft against what the arena has. */
+export function sameLabels(a, b) {
+  return JSON.stringify(a || []) === JSON.stringify(b || []);
+}
+
+/** The map's bytes with its labels replaced by `labels`, as the map editor saves them (labels.js
+    prefixWith): the tiles kept. `bmp`: Continuum's classic tiles.bm2, for a map without a tileset of
+    its own to keep its labels on. Throws when that is needed and not given. */
+export function mapWithLabels(bytes, labels, bmp = null) {
+  const { grid, prefix } = Lvl.parse(bytes);
+  return Lvl.serialize(grid, prefixWith(prefix, labels, bmp));
+}
+
+/* ------------------------------------------------------------ the builder's map (browser) */
+
+/** The canvas's drawing size, in pixels: sharp on a phone's and a desktop's screen alike. */
+const VIEW_PX = 768;
+
+/** The builder's map in `host`: the arena's map drawn with its labels, Place it in place, and the
+    draft with Put on and Discard. `kit`: { el, button, status, say, arena, mapName, bytes, map
+    (map-place.js mapOf: tiles, regions), labels (labels.js fromRegions), putOn(bytes) →
+    Promise<{ ok, pending, words } | null>, classicBmp() → Promise<Uint8Array | null>, ownCopyWords
+    (the question before the first Put on of an arena that shares the zone's map, or ""),
+    restartOffer (arena-look.js restartOffer's { box, show } or null: shown when the new map is
+    pending), onPut(res) }. Returns { place(mode, row), askOwnCopy(words), labels(), dirty(),
+    watch(fn), stop(), placing(), tap(x, y) }. */
+export function builderMap(host, kit) {
+  const { el, button, status, say } = kit;
+  const doc = kit.doc || host.ownerDocument || host.doc || globalThis.document;
+  let bytes = kit.bytes;
+  let saved = (kit.labels || []).slice(); // what the arena has
+  let labels = saved.slice(); // the draft
+  let tool = null, target = null, undo = [], drag = null, ownAsked = false, ownWords = kit.ownCopyWords || "";
+  const bounds = mapBounds(kit.map && kit.map.tiles);
+  const whole = wholeView(bounds);
+  let view = whole;
+  const watchers = new Set();
+  const changed = () => { draw(); showDraft(); for (const w of watchers) w(labels); };
+
+  const fig = el("figure", "ab-bmap");
+  const canvas = doc.createElement("canvas");
+  canvas.className = "ab-map";
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", `The map of ${kit.arena}, with its labels`);
+  canvas.width = VIEW_PX;
+  canvas.height = VIEW_PX;
+  fig.append(canvas, el("figcaption", "hint", `${kit.mapName} · the map with its labels`));
+
+  // placing: the note, Undo and Done
+  const note = el("div", "ab-placing");
+  note.hidden = true;
+  note.setAttribute("role", "group");
+  const noteHead = el("p", "ab-placing-head");
+  const noteHint = el("p", "hint");
+  const noteMsg = status();
+  const undoB = button("Undo", "btn btn-secondary btn-sm");
+  const doneB = button("Done", "btn btn-primary btn-sm");
+  const noteActs = el("div", "acts");
+  noteActs.append(undoB, doneB);
+  note.append(noteHead, noteHint, noteActs, noteMsg);
+
+  // the draft: Put on and Discard
+  const draft = el("div", "ab-draft");
+  draft.hidden = true;
+  const draftHead = el("p", "ab-draft-head");
+  const putB = button(`Put on ${kit.arena}`, "btn btn-primary btn-sm");
+  const dropB = button("Discard changes", "btn btn-text btn-sm");
+  const draftActs = el("div", "acts");
+  draftActs.append(putB, dropB);
+  const confirm = el("div", "ab-confirm");
+  const draftMsg = status();
+  draft.append(draftHead, draftActs, confirm);
+  const after = el("div", "ab-after");
+  if (kit.restartOffer) after.append(kit.restartOffer.box);
+  host.append(fig, note, draft, draftMsg, after); // what Put on did stays in view once the draft is the arena's
+
+  /* drawing */
+  let src = null;
+  function source() {
+    if (src || !kit.map) return src;
+    const c = doc.createElement("canvas");
+    if (drawLvl(c, kit.map.tiles)) src = c;
+    return src;
+  }
+  function draw() {
+    const g = canvas.getContext && canvas.getContext("2d");
+    const s0 = source();
+    if (!g || !s0) return;
+    const W = canvas.width, s = W / view.span;
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = "#06070B";
+    g.fillRect(0, 0, W, W);
+    g.drawImage(s0, view.x, view.y, view.span, view.span, 0, 0, W, W);
+    const shown = canvas.clientWidth || W;
+    const dpr = W / shown;
+    const mine = tool ? modeKinds(tool.mode) : null;
+    const faded = mine ? labels.filter((l) => !mine.has(l.kind)) : [];
+    const lit = mine ? labels.filter((l) => mine.has(l.kind)) : labels;
+    if (faded.length) { g.save(); g.globalAlpha = 0.28; drawLabels(g, faded, s, -view.x * s, -view.y * s, -1, dpr); g.restore(); }
+    drawLabels(g, lit, s, -view.x * s, -view.y * s, -1, dpr);
+    if (tool && target && !undo.length) {
+      // where the spot belongs: a ring to click in, or for a base the base a click there makes
+      const cx = (target.x + 0.5 - view.x) * s, cy = (target.y + 0.5 - view.y) * s;
+      g.save();
+      g.strokeStyle = "#F5B94A"; g.fillStyle = "#F5B94A"; g.lineWidth = 2 * dpr;
+      g.setLineDash([5 * dpr, 4 * dpr]);
+      let lx, ly;
+      if (tool.shape === "rect") {
+        const [x1, y1, x2, y2] = baseAt(tool, labels, target.x, target.y);
+        const px = (x1 - view.x) * s, py = (y1 - view.y) * s, pw = (x2 - x1 + 1) * s, ph = (y2 - y1 + 1) * s;
+        g.fillStyle = "rgba(245, 185, 74, .12)"; g.fillRect(px, py, pw, ph);
+        g.strokeRect(px, py, pw, ph);
+        g.fillStyle = "#F5B94A";
+        lx = px; ly = py - 4 * dpr;
+      } else {
+        const rad = Math.max(14 * dpr, 4 * s);
+        g.beginPath(); g.arc(cx, cy, rad, 0, Math.PI * 2); g.stroke();
+        lx = cx - rad; ly = cy - rad - 4 * dpr;
+      }
+      g.setLineDash([]);
+      g.font = `600 ${Math.round(12 * dpr)}px "Inter Tight", system-ui, sans-serif`;
+      g.textBaseline = "bottom";
+      // outlined in the ground's colour, as the map editor does a picked label, to read on rock too
+      g.strokeStyle = "#06070B"; g.lineWidth = 3 * dpr; g.lineJoin = "round";
+      g.strokeText(`${tool.what} here?`, lx, ly);
+      g.fillText(`${tool.what} here?`, lx, ly);
+      g.restore();
+    }
+    if (drag) {
+      const [x1, y1, x2, y2] = drag;
+      g.save();
+      g.fillStyle = "rgba(245, 185, 74, .25)"; g.strokeStyle = "#F5B94A"; g.lineWidth = 2 * dpr;
+      g.fillRect((x1 - view.x) * s, (y1 - view.y) * s, (x2 - x1 + 1) * s, (y2 - y1 + 1) * s);
+      g.strokeRect((x1 - view.x) * s, (y1 - view.y) * s, (x2 - x1 + 1) * s, (y2 - y1 + 1) * s);
+      g.restore();
+    }
+  }
+
+  /* the pointer: a click places; with a base tool, a drag marks a rectangle */
+  const DRAG_PX = 4;
+  let start = null, from = null;
+  const tileOf = (ev) => tileInView(view, canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null, ev.clientX, ev.clientY);
+  const box = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+  canvas.addEventListener("pointerdown", (ev) => {
+    if (!tool || tool.shape !== "rect") return;
+    start = tileOf(ev);
+    from = start ? [ev.clientX, ev.clientY] : null;
+    if (start && canvas.setPointerCapture && ev.pointerId !== undefined) canvas.setPointerCapture(ev.pointerId);
+  });
+  canvas.addEventListener("pointermove", (ev) => {
+    if (!start || !from || Math.hypot(ev.clientX - from[0], ev.clientY - from[1]) < DRAG_PX) return;
+    const at = tileOf(ev);
+    if (at) { drag = box(start, at); draw(); }
+  });
+  canvas.addEventListener("click", (ev) => {
+    const at = tileOf(ev);
+    const first = start, dragged = drag;
+    start = null; from = null; drag = null;
+    if (!tool || !at) { draw(); return; }
+    if (first && dragged) apply(placeRect(tool, labels, dragged));
+    else apply(placeClick(tool, labels, at[0], at[1]));
+  });
+
+  /** A placement's result: the draft, the note and the checklists brought up to date. */
+  function apply(res) {
+    if (res.labels !== labels) { undo.push(labels); labels = res.labels; }
+    undoB.disabled = !undo.length;
+    changed();
+    if (res.done) { stop(); say(draftMsg, `${res.say} Put on sends it to ${kit.arena}.`, "ok"); return; }
+    say(noteMsg, res.say, "info");
+  }
+
+  undoB.addEventListener("click", () => {
+    if (!undo.length) return;
+    labels = undo.pop();
+    undoB.disabled = !undo.length;
+    say(noteMsg, "Took the last one back.", "info");
+    changed();
+  });
+  doneB.addEventListener("click", () => {
+    const placed = undo.length;
+    stop();
+    say(draftMsg, placed ? `Placed. Put on sends it to ${kit.arena}.` : "Nothing placed.", placed ? "ok" : "info");
+  });
+
+  /** Ends placing: the whole map again, every label at full strength. */
+  function stop() {
+    if (!tool) return;
+    tool = null; target = null; undo = []; drag = null;
+    view = whole;
+    note.hidden = true;
+    delete fig.dataset.placing;
+    draw();
+    showDraft();
+    for (const w of watchers) w(labels);
+    if (!draft.hidden) putB.focus?.();
+  }
+
+  function showDraft() {
+    const dirty = !sameLabels(labels, saved);
+    draft.hidden = !dirty || !!tool;
+    if (dirty) draftHead.textContent = `The map's labels have changed here. ${kit.arena} keeps its map until you put this one on.`;
+    if (!dirty) confirm.replaceChildren();
+  }
+
+  dropB.addEventListener("click", () => {
+    labels = saved.slice();
+    confirm.replaceChildren();
+    say(draftMsg, "Changes discarded: the map is as the arena has it.", "info");
+    changed();
+  });
+
+  async function send() {
+    putB.disabled = true; dropB.disabled = true;
+    say(draftMsg, `Sending the map to ${kit.arena}… The zone fetches and checks it, which can take a little while.`, "info");
+    let out;
+    try {
+      let bmp = null;
+      try { out = mapWithLabels(bytes, labels); } catch {
+        bmp = await kit.classicBmp();
+        if (!bmp) throw new Error("The classic tiles that keep this map's labels haven't loaded. Try again in a moment.");
+        out = mapWithLabels(bytes, labels, bmp);
+      }
+    } catch (err) {
+      putB.disabled = false; dropB.disabled = false;
+      say(draftMsg, err && err.message ? err.message : "The map could not be written.");
+      draftMsg.focus?.();
+      return;
+    }
+    const sent = labels;
+    const res = await kit.putOn(out, sent);
+    putB.disabled = false; dropB.disabled = false;
+    if (!res) return;
+    if (!res.ok) { say(draftMsg, res.words); draftMsg.focus?.(); return; }
+    bytes = out;
+    saved = sent.slice();
+    ownAsked = true;
+    showDraft();
+    say(draftMsg, res.words, "ok");
+    draftMsg.focus?.();
+    if (kit.restartOffer && res.pending) kit.restartOffer.show();
+    if (kit.onPut) kit.onPut(res);
+  }
+
+  putB.addEventListener("click", () => {
+    if (ownWords && !ownAsked) {
+      if (confirm.children.length) return;
+      const yes = button(`Put on ${kit.arena}`, "btn btn-primary btn-sm");
+      const no = button("Cancel", "btn btn-text btn-sm");
+      const acts = el("div", "acts");
+      acts.append(yes, no);
+      confirm.replaceChildren(el("p", "", ownWords), acts);
+      yes.focus?.();
+      no.addEventListener("click", () => { confirm.replaceChildren(); putB.focus?.(); });
+      yes.addEventListener("click", () => { confirm.replaceChildren(); ownAsked = true; void send(); });
+      return;
+    }
+    void send();
+  });
+
+  draw();
+
+  return {
+    /** Starts placing the spot of checklist line `row` for mode `mode`: false when the map's labels
+        don't hold it (the mode's settings do). */
+    place(mode, row) {
+      const t = placeTool(mode, row);
+      if (!t) return false;
+      if (tool) stop();
+      tool = t;
+      undo = [];
+      target = zoomTarget(t, labels, bounds);
+      view = target.view;
+      noteHead.replaceChildren("Placing ", el("b", "", t.what), `: click the map. Tool: ${toolWords(t)}.`);
+      const zoom = t.shape === "path" || t.shape === "stops" ? "The whole map, as the route runs across it."
+        : target.from === "twin" ? "It zoomed to the mirror of the other team's." : "It zoomed to where the spot belongs.";
+      noteHint.textContent = `${zoom} ${placeHint(t)}`;
+      say(noteMsg, "", "info");
+      say(draftMsg, "", "info"); // what an earlier Put on said is done with
+      undoB.disabled = true;
+      note.hidden = false;
+      draft.hidden = true;
+      fig.dataset.placing = "";
+      draw();
+      fig.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      doneB.focus?.();
+      return true;
+    },
+    /** The question to ask before the first Put on (map/library.js ownCopyWords), once the arena's
+        content says it shares the zone's map. */
+    askOwnCopy(words) { ownWords = String(words || ""); },
+    labels: () => labels,
+    dirty: () => !sameLabels(labels, saved),
+    placing: () => tool,
+    watch(fn) { watchers.add(fn); return () => watchers.delete(fn); },
+    stop,
+    /** For tests and keyboard users alike: a click on tile (x, y) while placing. */
+    tap(x, y) { if (tool) apply(placeClick(tool, labels, x, y)); },
+  };
+}

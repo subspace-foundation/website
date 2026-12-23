@@ -1169,3 +1169,132 @@ test("Scripts: a draft started while the tab still loads counts; leaving asks ab
   release(); await settle();
   assert.equal(view.querySelector(".sc-code").value, "print('hi')", "the late first script doesn't replace the draft");
 });
+
+/* ------------------------------------------- Place it, in place on the builder's map (website#476) */
+
+const CTF_ENTRY = {
+  id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", summary: "Two teams, a flag each.",
+  settings: [{ key: "BaseA", type: "region", label: "Team A's base" }, { key: "BaseB", type: "region", label: "Team B's base" }],
+  owner: { settings: { BaseA: {}, BaseB: {} } }, pack_settings: {}, versions: {},
+};
+/** A classic map (tiles only, no tileset of its own) with two tiles, 150 and 450 across at row 300. */
+function classicMapB64() {
+  const words = [150 | (300 << 12) | (1 << 24), 450 | (300 << 12) | (1 << 24)];
+  const b = Buffer.alloc(words.length * 4);
+  words.forEach((w, i) => b.writeUInt32LE(w >>> 0, i * 4));
+  return b.toString("base64");
+}
+/** A tiny BMP standing in for Continuum's classic tiles.bm2. */
+function bmpStub() {
+  const b = new Uint8Array(54 + 1024 + 4); b[0] = 0x42; b[1] = 0x4d; new DataView(b.buffer).setUint32(2, b.length, true);
+  new DataView(b.buffer).setUint32(10, 54 + 1024, true); return b;
+}
+/** fakeSite, with the site's uploads (which carry bytes, not JSON) and the classic tiles answered
+    here: `uploads` keeps what was sent. */
+function placeSite(opts = {}) {
+  const base = fakeSite({ catalogue: [CTF_ENTRY], ownerList: ["foundation.ctf"], map: { name: "duel-pit.lvl", data: classicMapB64() }, ...opts });
+  const uploads = [];
+  const f = async (path, init = {}) => {
+    if (path === "/create/map/tiles.bm2") { const b = bmpStub(); return { ok: true, status: 200, arrayBuffer: async () => b.buffer }; }
+    if (path === "/api/me/uploads?kind=map" && init.method === "POST") {
+      const bytes = new Uint8Array(init.body);
+      uploads.push(bytes);
+      const d = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
+      const sha256 = Array.from(d, (x) => x.toString(16).padStart(2, "0")).join("");
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ name: "map.lvl", kind: "map", url: "https://site.example/u/map.lvl", size: bytes.length, sha256 }) };
+    }
+    return base(path, init);
+  };
+  f.calls = base.calls;
+  f.uploads = uploads;
+  return f;
+}
+
+test("Map and modes: the map with its labels sits beside the game modes, and Place it places the spot on it in place", async () => {
+  const fetch = placeSite();
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  const split = view.querySelector(".ma-mapsplit");
+  assert.ok(split, "the map and the modes side by side");
+  assert.ok(split.children[0].querySelector(".ab-bmap"), "the builder's map on the left");
+  assert.ok(split.children[1].querySelector("[data-part=features]"), "the game modes beside it");
+  const place = view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Place it: Team B's base");
+  assert.ok(place, "Place it on the missing spot");
+  await place.click();
+  await settle();
+  const note = view.querySelector(".ab-placing");
+  assert.equal(note.hidden, false, "the note says to click the map");
+  assert.match(note.textContent, /Placing Team B's base: click the map\. Tool: Base, Blue\./);
+  assert.equal(view.querySelector(".of-editor").children.length, 0, "the bundle's settings don't open");
+  // a click on the map, at its middle
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await canvas.fire("click", { clientX: 300, clientY: 300 });
+  await settle();
+  assert.equal(note.hidden, true, "a base is one click: placing stops");
+  assert.match(view.textContent, /Team B's base: Blue base, on the map/, "the checklist updates at once");
+  assert.ok(view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Place it: Team A's base"), "Team A's is still to place");
+  assert.equal(ops(fetch, "set_arena_map").length, 0, "nothing sent before Put on");
+});
+
+test("Map and modes: Put on sends the labelled map with set_arena_map; a pending map shows in the bar", async () => {
+  const fetch = placeSite({ scriptOp: (op) => (op === "set_arena_map" ? { ok: { pending: true, map: { name: "duel-pit.lvl", size: 10, sha256: "bb" } } } : undefined) });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  const badge = view.querySelector(".ab-pending");
+  assert.equal(badge.hidden, true, "no map pending yet");
+  await view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Place it: Team A's base").click();
+  await settle();
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await canvas.fire("click", { clientX: 300, clientY: 300 });
+  await settle();
+  const draft = view.querySelector(".ab-draft");
+  assert.equal(draft.hidden, false);
+  await draft.button("Put on duel-pit").click();
+  await settle();
+  assert.equal(fetch.uploads.length, 1, "the map uploaded");
+  const [args] = ops(fetch, "set_arena_map");
+  assert.equal(args.name, "duel-pit");
+  assert.equal(args.file, "duel-pit.lvl");
+  assert.equal(args.size, fetch.uploads[0].length);
+  assert.equal(args.url, "https://site.example/u/map.lvl");
+  assert.equal(draft.hidden, true, "the draft is the arena's now");
+  assert.match(view.textContent, /duel-pit\.lvl is pending until duel-pit is empty, then it goes in\./);
+  assert.equal(badge.hidden, false, "the bar says a map is pending");
+  assert.match(badge.title, /duel-pit\.lvl goes in when duel-pit is empty/);
+  assert.equal(view.querySelector(".os-restart").hidden, false, "restart now, or later");
+});
+
+test("Map and modes: leaving with a change not put on asks first", async () => {
+  let asked = "";
+  const fetch = placeSite();
+  const { root, loc, ui } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch, { window: { confirm: (q) => { asked = q; return false; } } });
+  const view = root.querySelector("#ma-arena");
+  await view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Place it: Team A's base").click();
+  await settle();
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await canvas.fire("click", { clientX: 300, clientY: 300 });
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=settings`;
+  ui.route();
+  await settle();
+  assert.match(asked, /^The map on this page has changes you haven't saved/);
+  assert.equal(loc.hash, `#zone=${ZID}&arena=duel-pit&tab=map`, "stayed");
+});
+
+test("Map and modes: a co-mod can't put a map on, so Place it opens the bundle's settings as before", async () => {
+  const fetch = placeSite();
+  const { root } = await open(`#zone=${ZID}&arena=race&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  assert.equal(view.querySelector(".ab-bmap"), null, "no builder's map to place on");
+});
+
+test("Overview: a map pending until the arena is empty is among the facts", async () => {
+  const fetch = fakeSite({ scriptOp: (op, a) => (op === "arena_content" ? { ok: { arena: a.name, settings: [], map: { name: "duel-pit.lvl", size: 2048, sha256: "aa" }, pending_map: { name: "new-pit.lvl", size: 10, sha256: "bb" }, files: [], pack: null, features: [] } } : undefined) });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit`, fetch);
+  const view = root.querySelector("#ma-arena");
+  assert.match(view.querySelector(".ab-facts").textContent, /New mapPending new-pit\.lvl goes in when duel-pit is empty\./);
+  assert.equal(view.querySelector(".ab-pending").hidden, false, "and the bar says so");
+  assert.equal(ops(fetch, "arena_content").filter((a) => a.name === "duel-pit").length, 2, "the list's read, and one for the bar and the facts");
+});
