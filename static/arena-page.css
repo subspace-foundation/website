@@ -83,6 +83,7 @@
 .ab-need .grow { flex: 1; min-width: 0; }
 .ab-need .ok { color: var(--ok); }
 .ab-need .miss { color: var(--warn); }
+.ab-need .unused { color: var(--signal); }
 .of-need { flex-basis: 100%; margin-top: 4px; }
 .of-need:empty { display: none; }
 .of-offer-need { color: var(--warn); }

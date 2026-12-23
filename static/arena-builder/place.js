@@ -17,7 +17,7 @@
    The pure part (no DOM) runs in node tests (tests/zones/arena-builder-place.test.mjs). builderMap
    draws; text from a zone or a map is only set as textContent. */
 
-import { TEAMS, kindOf, drawLabels, prefixWith, shapeOf, colorOf } from "../map/labels.js";
+import { TEAMS, kindOf, drawLabels, prefixWith, shapeOf, colorOf, spawnSettings } from "../map/labels.js";
 import { Lvl } from "../map/lvl.js";
 import { drawLvl, MAP_TILES } from "../lvl-view.js";
 
@@ -305,6 +305,35 @@ export function mapWithLabels(bytes, labels, bmp = null) {
   return Lvl.serialize(grid, prefixWith(prefix, labels, bmp));
 }
 
+/** The arena's spawn settings a Put on should set: only those of the spawn labels (team spawns, the
+    flag spawn area, the balls) that `after` added or moved from `before`, as labels.js spawnSettings
+    names them. A spawn the draft left alone, or one set in the arena with no label, is not touched,
+    and nothing is reset: an owner's own spawn settings stay. { settings: { "Section:Key": value },
+    names: the spawns in words, as the player knows them } */
+export function spawnChanges(before, after) {
+  const was = spawnSettings(Array.isArray(before) ? before : []);
+  const now = spawnSettings(Array.isArray(after) ? after : []);
+  const settings = {}, names = [];
+  for (const [k, v] of Object.entries(now)) {
+    if (was[k] === v) continue;
+    settings[k] = v;
+    const n = spawnName(k);
+    if (!names.includes(n)) names.push(n);
+  }
+  return { settings, names };
+}
+
+/** A spawn setting's spawn in words: "Spawn:Team1-X" → "Blue spawn". */
+export function spawnName(key) {
+  const k = String(key);
+  const team = /^Spawn:Team(\d)-/i.exec(k);
+  if (team) return `${TEAMS[+team[1]] || `Team ${team[1]}`} spawn`;
+  if (/^Flag:Spawn/i.test(k)) return "flag spawn area";
+  const ball = /^Soccer:Spawn(?:X|Y|Radius)(\d*)$/i.exec(k);
+  if (ball) return `ball ${(+ball[1] || 0) + 1} spawn`;
+  return k;
+}
+
 /** Where each label's name goes on a canvas `W` pixels wide, so that names don't cover each other
     and none runs off the edge: labels.js drawLabels puts each name at one spot, which on a whole
     map puts a base's, its spawn's and its flag's names on top of each other. Each label gets the
@@ -367,8 +396,7 @@ const VIEW_PX = 768;
     (map-place.js mapOf: tiles, regions), labels (labels.js fromRegions), putOn(bytes) →
     Promise<{ ok, pending, words } | null>, classicBmp() → Promise<Uint8Array | null>, ownCopyWords
     (the question before the first Put on of an arena that shares the zone's map, or ""),
-    restartOffer (arena-look.js restartOffer's { box, show } or null: shown when the new map is
-    pending), onPut(res) }. Returns { place(mode, row), askOwnCopy(words), labels(), dirty(),
+    onPut(res) }. Returns { place(mode, row), askOwnCopy(words), labels(), dirty(),
     watch(fn), stop(), placing(), tap(x, y) }. */
 export function builderMap(host, kit) {
   const { el, button, status, say } = kit;
@@ -381,7 +409,7 @@ export function builderMap(host, kit) {
   let cur = null, keyed = false;
   // Put on waits for what the arena has to be known (ready()); a map pending that this page did not
   // put on holds placing and Put on (hold(words)), as a Put on would replace it unseen
-  let isReady = kit.ready !== false, held = "", sending = false;
+  let isReady = kit.ready !== false, held = "", sending = false, declined = null;
   let mapNow = kit.map;
   let bounds = mapBounds(mapNow && mapNow.tiles);
   let whole = wholeView(bounds);
@@ -431,7 +459,6 @@ export function builderMap(host, kit) {
   // the arena's map changed elsewhere while a draft is here: load it, or keep the draft for now
   const reloadBox = el("div", "ab-confirm ab-reload");
   const after = el("div", "ab-after");
-  if (kit.restartOffer) after.append(kit.restartOffer.box);
   host.append(fig, holdNote, reloadBox, note, draft, draftMsg, after); // what Put on did stays in view once the draft is the arena's
 
   /* drawing */
@@ -651,17 +678,17 @@ export function builderMap(host, kit) {
       draftMsg.focus?.();
       return;
     }
-    const sent = labels;
-    const res = await kit.putOn(out, sent);
+    const sent = labels, before = saved;
+    const res = await kit.putOn(out, sent, before);
     if (!res) { done(); return; }
     if (!res.ok) { done(); say(draftMsg, res.words); draftMsg.focus?.(); return; }
     bytes = out;
     saved = sent.slice();
     ownAsked = true;
     done();
+    for (const w of watchers) w(labels); // the draft is the arena's: the checklists may offer Use it
     say(draftMsg, res.words, "ok");
     draftMsg.focus?.();
-    if (kit.restartOffer && res.pending) kit.restartOffer.show();
     if (kit.onPut) kit.onPut(res, out);
   }
 
@@ -692,7 +719,6 @@ export function builderMap(host, kit) {
       if (!t) return false;
       if (held) {
         // nothing is placed on a map that a pending one replaces: the note under the map says why
-        if (kit.restartOffer) kit.restartOffer.show();
         holdNote.focus?.();
         holdNote.scrollIntoView?.({ block: "center", behavior: "smooth" });
         return true;
@@ -731,7 +757,6 @@ export function builderMap(host, kit) {
       holdNote.hidden = !held;
       holdNote.textContent = held;
       if (held && tool) stop();
-      if (held && kit.restartOffer) kit.restartOffer.show(); // the note says to restart: the button is there
       showDraft();
     },
     /** The arena's map changed: `next` { bytes, map (mapOf), labels, name }. The draft is dropped;
@@ -753,22 +778,31 @@ export function builderMap(host, kit) {
     /** The arena's map changed elsewhere (`words` says so): `next` is loaded at once with no
         draft here; over a draft, the player is asked first (Load it drops the draft; Keep leaves
         it, and Put on asks again). */
-    offerReload(next, words) {
+    offerReload(next, words, ask = false) {
       const load = () => {
+        declined = null;
         this.reload(next);
         reloadBox.replaceChildren();
         say(draftMsg, `${words} The map here is the arena's now.`, "info");
+        if (kit.onLoad) kit.onLoad(next);
       };
-      if (!tool && sameLabels(labels, saved)) { load(); return; }
+      if (!tool && sameLabels(labels, saved)) { load(); return true; }
+      // kept over this very map: not asked again (on coming back to the page) until it changes, or
+      // until Put on (`ask`)
+      const sameMap = declined && next.bytes && declined.length === next.bytes.length && declined.every((v, i) => v === next.bytes[i]);
+      if (sameMap && !ask) return false;
       const yes = button("Load it", "btn btn-primary btn-sm");
       const no = button("Keep my changes for now", "btn btn-text btn-sm");
       const acts = el("div", "acts");
       acts.append(yes, no);
       reloadBox.replaceChildren(el("p", "", `${words} Load it here? The changes on this page aren't on it, and go.`), acts);
       yes.addEventListener("click", load);
-      no.addEventListener("click", () => { reloadBox.replaceChildren(); putB.focus?.(); });
+      no.addEventListener("click", () => { declined = next.bytes; reloadBox.replaceChildren(); putB.focus?.(); });
       yes.focus?.();
+      return false;
     },
+    /** The checklists hear of the labels again (what they may offer changed: Use it). */
+    notify() { for (const w of watchers) w(labels); },
     /** Says `words` under the map (what came after a Put on). */
     say(words) { say(draftMsg, words, "info"); },
     /** The map's bytes as this page has them: the arena's, or what Put on last sent. */

@@ -98,7 +98,8 @@ export function modeChecklist(fields, labels, id = "", settings = {}) {
     const row = { key: f.key, label, type: f.type };
     const text = String(texts[f.key] ?? "").trim();
     if (isSet(own.get(lower(f.key)))) rows.push({ ...row, ok: true, say: `${label}: set in this arena's settings`, place: false });
-    else if (text) rows.push({ ...row, ok: true, say: `${label}: ${placedWords(f, text)}, on the map`, place: false });
+    // on the map, and not in the bundle's settings: `use`, the text Use it would set (showChecklist)
+    else if (text) rows.push({ ...row, ok: true, say: `${label}: ${placedWords(f, text)}, on the map`, place: false, use: text });
     else if (needsPlacing(f)) rows.push({ ...row, ok: false, say: `${label}: not on the map`, place: true });
   }
   return rows;
@@ -145,16 +146,27 @@ export function modesTheMapFits(catalogue, labels) {
 
 /** Draws a checklist in `host`: each line ✓ or ● with its words, and a Place it button on each
     missing spot the mode needs: `hooks.place(row)` places it, on the builder's map in place
-    (arena-builder/place.js, website#476) or, where there is none, through the bundle's settings.
-    `hooks`: { el, button, place(row) }. The list, or null for no lines. */
+    (arena-builder/place.js, website#476) or, where there is none, through the bundle's settings. A
+    spot on the map the mode's settings don't hold says the mode isn't using it, with Use it
+    (`hooks.use(row, button)`), when given. `hooks`: { el, button, place(row), use?, name? }. The
+    list, or null for no lines. */
 export function showChecklist(host, rows, hooks) {
-  const { el, button, place } = hooks;
+  const { el, button, place, use } = hooks;
   const list = (Array.isArray(rows) ? rows : []).filter((r) => r && String(r.say || "").trim() !== "");
   if (!list.length) return null;
   const ul = el("ul", "ab-need");
   for (const r of list) {
-    const li = el("li", r.ok ? "ab-ok" : "ab-miss");
-    li.append(el("span", r.ok ? "ok" : "miss", r.ok ? "✓" : "●"), el("span", "grow", r.say));
+    // a spot on the map that the mode's settings don't hold yet: the mode isn't using it (website#476),
+    // and Use it sets it, where the player may (hooks.use, with hooks.name, the mode's name)
+    const unused = r.ok && r.use && typeof use === "function";
+    const li = el("li", unused ? "ab-unused" : r.ok ? "ab-ok" : "ab-miss");
+    li.append(unused ? el("span", "unused", "◐") : el("span", r.ok ? "ok" : "miss", r.ok ? "✓" : "●"), el("span", "grow", unused ? `${r.say}, but ${hooks.name || "the mode"} isn't using it` : r.say));
+    if (unused) {
+      const b = button("Use it", "btn btn-secondary btn-sm");
+      b.setAttribute("aria-label", `Use it: ${r.label}`);
+      b.addEventListener("click", () => use(r, b));
+      li.append(b);
+    }
     if (!r.ok && r.place && typeof place === "function") {
       const b = button("Place it", "btn btn-primary btn-sm");
       b.setAttribute("aria-label", `Place it: ${r.label}`);

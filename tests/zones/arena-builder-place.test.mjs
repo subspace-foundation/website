@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { El } from "./dom.mjs";
 import {
   placeTool, modeKinds, toolWords, placeHint, mapBounds, wholeView, zoomTarget, tileInView, placeClick, placeRect,
-  sameLabels, mapWithLabels, builderMap, BASE_SIDE, nameSpots,
+  sameLabels, mapWithLabels, builderMap, BASE_SIDE, nameSpots, spawnChanges, spawnName,
 } from "../../static/arena-builder/place.js";
 import { modeChecklist } from "../../static/arena-builder/modes.js";
 import { ownerFields } from "../../static/zone-owner-features.js";
@@ -344,10 +344,8 @@ test("builderMap: Discard drops the draft; Put on sends the labelled map and the
 });
 
 test("builderMap: a refused Put on keeps the draft and says why; an arena on the zone's map is asked first", async () => {
-  const offer = { shown: 0, box: new El("div", { createElement: () => null }), show() { this.shown++; } };
   const { host, b, sent } = kit({
     putOn: async () => ({ ok: false, words: "duel-pit kept its map: The zone refused." }),
-    restartOffer: offer,
   });
   b.place("foundation.duel", row(DUEL, "SpawnB", b.labels()));
   b.tap(440, 300);
@@ -356,9 +354,8 @@ test("builderMap: a refused Put on keeps the draft and says why; an arena on the
   await settle();
   assert.ok(b.dirty());
   assert.match(host.textContent, /The zone refused/);
-  assert.equal(offer.shown, 0);
   // the zone's own map: Put on gives the arena a copy of its own, said first
-  const two = kit({ restartOffer: offer, putOn: async (bytes) => { sent.push(bytes); return { ok: true, pending: true, words: "duel-pit.lvl is pending until duel-pit is empty, then it goes in." }; } });
+  const two = kit({ putOn: async (bytes) => { sent.push(bytes); return { ok: true, pending: true, words: "duel-pit.lvl is pending until duel-pit is empty, then it goes in." }; } });
   two.b.askOwnCopy("duel-pit plays Test Zone's own map, which the zone's other arenas share.");
   two.b.place("foundation.duel", row(DUEL, "SpawnB", two.b.labels()));
   two.b.tap(440, 300);
@@ -370,7 +367,6 @@ test("builderMap: a refused Put on keeps the draft and says why; an arena on the
   await d2.querySelector(".ab-confirm").button("Put on duel-pit").click();
   await settle();
   assert.equal(sent.length, 1);
-  assert.equal(offer.shown, 1, "pending: the restart offer");
   assert.match(two.host.textContent, /pending until duel-pit is empty/);
 });
 
@@ -394,9 +390,8 @@ test("builderMap: Put on waits until what the arena has is known (ready), so the
   assert.match(host.textContent, /plays Test Zone's own map/);
 });
 
-test("builderMap: a map pending from elsewhere holds Place it and Put on, offers the restart, and lets go", async () => {
-  const offer = { shown: 0, box: new El("div", { createElement: () => null }), show() { this.shown++; } };
-  const { host, b, sent } = kit({ restartOffer: offer });
+test("builderMap: a map pending from elsewhere holds Place it and Put on, and lets go", async () => {
+  const { host, b, sent } = kit();
   b.place("foundation.duel", row(DUEL, "SpawnB", b.labels()));
   b.tap(440, 300);
   b.hold("other.lvl is waiting to go on duel-pit once it's empty.");
@@ -408,7 +403,6 @@ test("builderMap: a map pending from elsewhere holds Place it and Put on, offers
   assert.equal(b.place("foundation.duel", row(DUEL, "SpawnA", [])), true, "Place it is handled");
   assert.equal(b.placing(), null, "but nothing is placed");
   assert.equal(host.querySelector(".ab-placing").hidden, true);
-  assert.ok(offer.shown >= 1, "the restart is offered");
   assert.match(host.textContent, /other\.lvl is waiting to go on duel-pit/);
   b.hold("");
   assert.equal(put.disabled, false);
@@ -451,10 +445,35 @@ test("builderMap: a map changed elsewhere is loaded at once with no draft, and a
   assert.match(ask.textContent, /The changes on this page aren't on it/);
   await ask.button("Keep my changes for now").click();
   assert.ok(b.dirty());
-  b.offerReload(again, "duel-pit's map has changed since this page read it.");
+  // kept over this very map: coming back to the page doesn't ask again; a Put on does (`ask`)
+  assert.equal(b.offerReload(again, "duel-pit's map has changed since this page read it."), false);
+  assert.equal(host.querySelector(".ab-reload").children.length, 0, "not asked again for the same map");
+  b.offerReload(again, "duel-pit's map has changed since this page read it.", true);
   await host.querySelector(".ab-reload").button("Load it").click();
   assert.ok(!b.dirty());
   assert.deepEqual(b.labels(), again.labels);
+});
+
+test("builderMap: a map loaded here is told to the page (its name for the next Put on, and Download)", () => {
+  const loaded = [];
+  const { b } = kit({ onLoad: (n) => loaded.push(n.name) });
+  const next = { bytes: classicMap(), map: { tiles: [10 | (10 << 12) | (1 << 24)], regions: [] }, labels: [], name: "new.lvl" };
+  assert.equal(b.offerReload(next, "changed."), true);
+  assert.deepEqual(loaded, ["new.lvl"]);
+});
+
+test("spawnChanges: only the spawns added or moved, named in words; the rest are not touched or reset", () => {
+  const red = { kind: "spawn", team: 0, name: "Red spawn", x: 160, y: 300, r: 3 };
+  const blue = { kind: "spawn", team: 1, name: "Blue spawn", x: 440, y: 300, r: 3 };
+  const base = { kind: "base", team: 0, name: "Red base", x: 100, y: 290, w: 9, h: 9 };
+  assert.deepEqual(spawnChanges([red], [red, base]), { settings: {}, names: [] }, "a base Put on touches no spawn");
+  assert.deepEqual(spawnChanges([red], [red, blue]), { settings: { "Spawn:Team1-X": "440", "Spawn:Team1-Y": "300", "Spawn:Team1-Radius": "3" }, names: ["Blue spawn"] });
+  assert.deepEqual(spawnChanges([red], [{ ...red, x: 170 }]).settings, { "Spawn:Team0-X": "170" }, "moved: just what changed");
+  assert.deepEqual(spawnChanges([red, blue], [blue]), { settings: {}, names: [] }, "a spawn taken off is not reset");
+  const flag = { kind: "flagspawn", name: "Flags", x: 512, y: 512, r: 40 };
+  assert.deepEqual(spawnChanges([], [flag]).names, ["flag spawn area"]);
+  assert.equal(spawnName("Soccer:SpawnX1"), "ball 2 spawn");
+  assert.equal(spawnName("Spawn:Team2-Radius"), "Green spawn");
 });
 
 test("builderMap: a drag the browser cancels, or one left without a click, is never placed by the next tap", async () => {

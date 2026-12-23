@@ -853,8 +853,8 @@ test("a bundle's line lists the spots its mode needs from the map, ✓ for the o
   const { body, part } = await openFeatures(fetch);
   const lists = checklists(part);
   assert.equal(lists.length, 2, "one checklist under each bundle whose mode the map's labels say something about");
-  assert.deepEqual(lines(lists[0]), ["Base: Red base, on the map"], "Hold the base's base is the map's first base");
-  assert.equal(lists[0].children[0].className, "ab-ok");
+  assert.deepEqual(lines(lists[0]), ["Base: Red base, on the map, but Hold the base isn't using it"], "Hold the base's base is the map's first base, not yet in its settings: Use it");
+  assert.equal(lists[0].children[0].className, "ab-unused", "marked apart from a spot in use");
   assert.deepEqual(lines(lists[1]), ["First spawn: not on the map", "Second spawn: not on the map"],
     "Duel's two spawns are not on the map");
   assert.equal(lists[1].children[0].className, "ab-miss");
