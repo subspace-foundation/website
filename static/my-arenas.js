@@ -14,7 +14,10 @@
    is an http or https address.
    The studios open in place, on asking: the LVZ studio on Look, on this arena (lvz/studio.js with
    `place`), and Tile Studio on Map and spawns, on the arena's own tileset (the BM header of the map
-   get_map sent). Each is loaded, with its stylesheet, only when opened. */
+   get_map sent). Each is loaded, with its stylesheet, only when opened.
+   The Scripts tab (script-editor.js, zone-link 0.27.0) holds the arena's own Lua scripts: its owner
+   and staff change them while the zone's operator has owner scripts on, a co-mod only reads them.
+   Leaving with an unsaved script asks first, as a studio does. */
 
 import { api, forgetPilot, PATHS } from "./account.js";
 import { zoneMessage, fromBase64, groupSettings, ZONES_PATH } from "./zones.js";
@@ -22,6 +25,8 @@ import { showOwnerEditors, openOwnerPart, ownerKinds, comodKinds, ownerRefusal }
 import { zoneHasOwnerFeatures } from "./zone-owner-features.js";
 import { controlKinds, controlRefusal } from "./arena-controls.js";
 import { showBots, zoneHasBots, ownersMayBots } from "./zone-bots.js";
+import { showScripts } from "./script-editor.js";
+import { zoneHasScripts, NO_SCRIPT_OPS_NOTE } from "./script.js";
 import { decodeLvl, drawLvl } from "./lvl-view.js";
 import { joinHref } from "./arena-directory.js";
 import {
@@ -70,6 +75,7 @@ export const TABS = Object.freeze([
   ["map", "Map and modes"],
   ["look", "Look"],
   ["settings", "Settings"],
+  ["scripts", "Scripts"],
   ["bots", "Bots"],
   ["crew", "Crew"],
   ["make", "Make an arena"],
@@ -756,6 +762,21 @@ export function mount(doc = document, env = {}) {
       if (role === "read") { await readSettings(z, arena, part, left); return; }
       if (kinds.has("settings")) await editors(["settings"]);
       else off("This zone's operator has not turned on settings changes from the site, so this arena's settings are changed in the zone itself.");
+    } else if (tab === "scripts") {
+      if (role === "read") return;
+      if (!zoneHasScripts(i)) { off(NO_SCRIPT_OPS_NOTE); return; }
+      const box = el("div", "ma-part ma-scripts");
+      part.append(box);
+      let uid = 0;
+      const button = (words, cls = "btn") => { const b = el("button", cls, words); b.type = "button"; return b; };
+      const status = () => { const m = el("p", "formmsg"); m.setAttribute("role", "status"); m.setAttribute("tabindex", "-1"); return m; };
+      const h = await showScripts(box, arena, {
+        el, say, button, status, id: (p) => `${p}-${++uid}`, policy, comod,
+        refused: (x) => ownerRefusal(x, zoneMessage),
+        ask: async (op, args) => { const r = await ask(zone, op, args); return left() || !r ? null : r; },
+      });
+      if (left()) return;
+      studios.push(h); // leaving with an unsaved script asks first
     } else if (tab === "crew") {
       if (role === "owner" && zoneHasComods(i)) {
         const box = el("div", "ma-part ma-comods");
