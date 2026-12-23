@@ -38,8 +38,8 @@ export async function myRights(zid, fetchImpl = globalThis.fetch) {
 const capsOf = (x) => new Set(x && Array.isArray(x.capabilities) ? x.capabilities.filter((c) => typeof c === "string") : []);
 
 /** The player's rights in arena `arena`, from `rights` (myRights): { group, level, from, record,
-    caps } with caps a Set of capability names, record the state of the player's own record there
-    (or null); null when `rights` is null (not known). The entry is the arena's own; for a public
+    caps, bundles } with caps a Set of capability names, record the state of the player's own record
+    there (or null); null when `rights` is null (not known). The entry is the arena's own; for a public
     arena (a number) the zone's "(public)" entry; for a numbered copy (duel2) its base name's (duel),
     since a staff list line covers its copies; else the zone-wide group's. The caps are the entry's
     with the zone-wide group's (the zone counts both), and a zone-wide `zonelink_arenas` allows every
@@ -47,7 +47,10 @@ const capsOf = (x) => new Set(x && Array.isArray(x.capabilities) ? x.capabilitie
     A copy has no record of the player's: where the base name's entry is their record's (owned or
     co-moderated, `record` set), its caps may be the record's grants, which hold only in that arena,
     and the zone's answer doesn't say which of them a staff line there gives. So the copy gets the
-    zone-wide group's alone: the site offers less, never more, and the zone decides each request. */
+    zone-wide group's alone: the site offers less, never more, and the zone decides each request.
+    `bundles` is what the bundle ops look at, which zonelink_arenas doesn't cover: install_arena_feature
+    takes arena_features and set_arena_feature_settings arena_settings, held for the arena, or the
+    zone-wide zonelink_features, which gives both. */
 export function arenaRights(rights, arena) {
   if (!rights || typeof rights !== "object" || !rights.zone) return null;
   const list = Array.isArray(rights.arenas) ? rights.arenas.filter((a) => a && typeof a.arena === "string") : [];
@@ -62,6 +65,7 @@ export function arenaRights(rights, arena) {
   const zoneCaps = capsOf(rights.zone);
   const from = e || rights.zone;
   const caps = new Set([...zoneCaps, ...capsOf(e)]);
+  const bundles = new Set(["arena_features", "arena_settings"].filter((c) => caps.has(c) || zoneCaps.has("zonelink_features")));
   if (zoneCaps.has("zonelink_arenas")) for (const c of ARENA_CAPS) caps.add(c);
   return {
     group: typeof from.group === "string" ? from.group : "",
@@ -69,6 +73,7 @@ export function arenaRights(rights, arena) {
     from: e ? (typeof e.from === "string" ? e.from : "") : "zone",
     record: e && typeof e.record === "string" ? e.record : null,
     caps,
+    bundles,
   };
 }
 

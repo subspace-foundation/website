@@ -391,6 +391,9 @@ export const SPOTS_NOTE = "Where the site can read a mode's spots from the map, 
 export async function showOwnerFeatures(name, box, content, ctx) {
   const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, part, button, status } = ctx;
   const comod = !!ctx.comod;
+  // A bundle's settings, where the zone says the player's rights (website#501): set_arena_feature_settings
+  // takes arena_settings for the arena or the zone-wide zonelink_features (zone-rights.js `bundles`)
+  const setsOk = !ctx.rights || !ctx.rights.bundles || ctx.rights.bundles.has("arena_settings");
   // The builder's map (arena-builder/place.js builderMap, website#476): { place(id, row) → whether it
   // places the spot, labels() → its draft of the map's labels or null, watch(fn), usable() → whether
   // the checklists read the arena's own map (Use it), settles(fn): fn(labels) is called after a Put
@@ -540,7 +543,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       // My zones (no builder): the map read is the arena's, with another one pending to replace it
       pending: !placer && content.pending_map ? content.pending_map.name || "a new map" : "",
       place: listed.has(f.id) ? (row) => placeSpot(f, row, kit) : null,
-      use: listed.has(f.id) && mayUse() ? (row, b) => useSpot(f, row, b, kit) : null,
+      use: listed.has(f.id) && setsOk && mayUse() ? (row, b) => useSpot(f, row, b, kit) : null,
     });
   }
   // The builder's draft changed: each checklist reads it at once, without drawing the list again.
@@ -694,7 +697,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   /** Whether Use it may set spots now: the map the checklists read is the arena's (no draft over
       it, and no map pending to replace it). */
   const mayUse = () => (placer && typeof placer.usable === "function" ? placer.usable() : !content.pending_map);
-  if (placer && typeof placer.settles === "function") placer.settles(settleFromLabels);
+  if (setsOk && placer && typeof placer.settles === "function") placer.settles(settleFromLabels);
   // a new Put on: what an earlier Use it said is old news
   if (placer && typeof placer.puts === "function") placer.puts(() => { say(modeKit.msg, ""); say(otherKit.msg, ""); });
 
@@ -745,7 +748,9 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       li.append(title, state);
       const { of: fields, layouts } = fieldsOf(f);
       const acts = el("span", "of-acts");
-      if (listed.has(f.id) && fields && (fields.fields.length || fields.elsewhere.length)) {
+      if (listed.has(f.id) && fields && (fields.fields.length || fields.elsewhere.length) && !setsOk) {
+        li.append(el("p", "hint", "Your rights in this arena don't include its bundles' settings. The zone's staff list decides that."));
+      } else if (listed.has(f.id) && fields && (fields.fields.length || fields.elsewhere.length)) {
         const b = button(`Settings of ${f.name || f.id}`);
         b.addEventListener("click", () => openSettings(f, kit));
         acts.append(b);
@@ -766,7 +771,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       if (!comod) acts.append(removeButton(f, kit));
       li.append(acts);
       if (fields && fields.fields.some((x) => x && x.map)) drawChecklist(li, f, fields.fields, gen, kit);
-      if (layouts) {
+      if (layouts && setsOk) {
         showLayoutPicker(li, f, {
           el, button, say, opts: layouts, label: f.name || f.id,
           save: async (settings) => {
@@ -906,7 +911,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     const boxes = [];
     const mapFields = fields.filter((f) => f.map);
     // `stage`: for each staged field, the stage (from 0) clicks go into; -1 or none, the last
-    const place = { map: null, active: mapFields[0] || null, drag: null, stage: {} };
+    // sha: the SHA-256 of the map drawn here, which the map-placed values are placed on ("" for none)
+    const place = { map: null, sha: "", active: mapFields[0] || null, drag: null, stage: {} };
     // A stops box shows route points numbered from 1; the rest of the page, and the zone, get
     // the stored text, numbered from 0.
     const stored = (b) => (b.f.type === "stops" ? stopsStored(b.input.value) : b.input.value);
@@ -1035,9 +1041,10 @@ export async function showOwnerFeatures(name, box, content, ctx) {
           setText(place.active, place.active.type === "stops" ? stopsShown(t) : t);
         },
       });
-      const showMap = ({ map, note }) => {
+      const showMap = ({ map, note, sha }) => {
         if (left()) { mapWatchers.delete(showMap); return; }
         place.map = map;
+        place.sha = map ? sha || "" : "";
         mapNote.textContent = map ? `Region names are checked against the map of ${name}.` : note;
         canvas.hidden = !map;
         regionList.textContent = map && map.regions.length ? `Regions on this map: ${map.regions.map((r) => r.name).join(", ")}` : (map ? "This map has no regions of its own: drag a rectangle to mark a base." : "");
@@ -1103,7 +1110,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       return { typed, bad: bad ? `${bad.f.label || bad.f.key}: ${fieldProblem(bad.f, bad.input.value, ctxNow(), { required })}` : "" };
     };
     const inputOf = (key) => { const b = boxes.find((x) => x.f.key === key); return b ? b.input : null; };
-    return { form, read, inputOf };
+    return { form, read, inputOf, mapSha: () => place.sha };
   }
 
   function rangeHint(f) {
@@ -1140,7 +1147,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     if (of.elsewhere.length) wrap.append(el("p", "hint", `Set on the zone, not here: ${of.elsewhere.join(", ")}.`));
     if (!of.fields.length) { editor.replaceChildren(wrap); h.focus?.(); return; }
     wrap.append(el("p", "hint", "Leave a box at its default to use the bundle's own value."));
-    const { form, read } = fieldsForm(of.fields, f.settings, `of-${f.id}`);
+    const { form, read, mapSha } = fieldsForm(of.fields, f.settings, `of-${f.id}`);
     const save = button("Save settings", "btn btn-primary");
     save.type = "submit";
     const cancel = button("Close", "btn btn-text");
@@ -1158,6 +1165,13 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       const settings = settingsArgs(f.settings, typed, of.fields);
       if (!Object.keys(settings).length) { say(msg, "Nothing has changed.", "info"); return; }
       save.disabled = true;
+      // website#506: a map-placed value (a base's region, a spawn's spot) is written only while the
+      // arena still plays the map it was placed on, as Use it does: the map may have been replaced
+      // elsewhere since this form read it, or one may be pending. The other settings still save.
+      const held = await holdPlaced(settings, of.fields, mapSha());
+      if (held === null) { save.disabled = false; return; }
+      if (held.error) { save.disabled = false; say(msg, held.error); return; }
+      if (!Object.keys(settings).length) { save.disabled = false; say(msg, held.words); return; }
       say(msg, "Asking the zone… It restarts the bundle in the arena with the new settings.", "info");
       const r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings });
       save.disabled = false;
@@ -1180,11 +1194,40 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         const fl = byKey.get(lower(c.key));
         return `${fl ? fl.label || fl.key : c.key}: ${valueWords(fl, c.new, values)}`;
       });
-      editor.replaceChildren();
+      // what was held back stays in the form, on the map read again, to place and save again
+      if (!held.words) editor.replaceChildren();
       showList();
-      say(msg, lines.length ? `Saved. ${lines.join("; ")}.` : "Saved: nothing needed to change.", "ok");
+      const saved = lines.length ? `Saved. ${lines.join("; ")}.` : "Saved: nothing needed to change.";
+      say(msg, held.words ? `${saved} ${held.words}` : saved, held.words ? "info" : "ok");
       after();
     });
+  }
+
+  /** Before a Settings form's Save (website#506): where `settings` (key → value, as sent) holds a
+      map-placed field of `fields`, reads the arena anew (arena_content) and, when a map is pending
+      or the arena's map isn't `was` (the SHA-256 of the map the form drew, "" for none), takes those
+      fields out of `settings` and reads the map again. Answers { words } (words "" when nothing was
+      held back), { error } when the arena couldn't be read (nothing is saved then), or null when the
+      page was left. The check and the write are two requests: the zone has no compare-and-set. */
+  async function holdPlaced(settings, fields, was) {
+    const placed = new Map(fields.filter((x) => x && x.map).map((x) => [lower(x.key), x]));
+    const keys = Object.keys(settings).filter((k) => placed.has(lower(k)));
+    if (!keys.length) return { words: "" };
+    const fresh = await freshFeatures();
+    if (!fresh) return null;
+    if (fresh.error) return { error: `Nothing was saved, as the arena couldn't be read to check its map: ${fresh.error}` };
+    // the form drew no map (it couldn't be read): its values were typed, and the zone checks them
+    const moved = fresh.pending || (was && fresh.sha !== was);
+    if (!moved) return { words: "" };
+    for (const k of keys) delete settings[k];
+    const which = keys.map((k) => placed.get(lower(k)).label || placed.get(lower(k)).key).join(", ");
+    readMapAgain();
+    if (placer) void arenaMap(true);
+    return {
+      words: fresh.pending
+        ? `A map is pending for ${name}, so ${which} ${keys.length === 1 ? "wasn't" : "weren't"} saved: the spots placed here may not be on it. Place ${keys.length === 1 ? "it" : "them"} again once it's in.`
+        : `${name}'s map has changed since this form read it, so ${which} ${keys.length === 1 ? "wasn't" : "weren't"} saved. The map here is read again: place ${keys.length === 1 ? "it" : "them"} on it, then save again.`,
+    };
   }
 
   /** "Find more on Bundles": a link to the Bundles list, where any bundle can be added (website#328). */

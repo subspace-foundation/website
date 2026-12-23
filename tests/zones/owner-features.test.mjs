@@ -125,6 +125,8 @@ function labelledMap() {
   return Buffer.from(prefix).toString("base64");
 }
 
+/** The SHA-256 of the fake arena's map, as get_map and arena_content both say it. */
+const MAP_SHA = "cd".repeat(32);
 const entry = (f, settings = {}, state = "running") => ({ id: f.id, version: f.version, sha256: "a".repeat(64), name: f.name, module: "m", pack: null, settings, state, error: null });
 
 /** The site and a zone where Nova owns duel-pit (Round mode installed) and helps with race. */
@@ -138,7 +140,7 @@ function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND,
       case "zone_info": return [200, { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: policy(more) } }];
       case "list_my_arenas": return [200, { ok: { arenas: [rec("duel-pit", "nova")], helping: [rec("race", "vega", ["nova"])] } }];
       case "arena_log": return [200, { ok: { events: [] } }];
-      case "arena_content": return [200, { ok: { arena: a.name, settings: [], map: mapMeta ? mapMeta() : null, pending_map: pending, files: [], pack: null, features } }];
+      case "arena_content": return [200, { ok: { arena: a.name, settings: [], map: mapMeta ? mapMeta() : map ? { name: "duel-pit.lvl", size: 1, sha256: MAP_SHA } : null, pending_map: pending, files: [], pack: null, features } }];
       case "set_arena_feature_settings": {
         const f = features.find((x) => x.id === a.id);
         const changes = [];
@@ -156,7 +158,7 @@ function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND,
       }
       case "get_map":
         if (getMap) return getMap();
-        return map ? [200, { ok: { map: { name: "duel-pit.lvl", size: 1, sha256: "ab", data: map } } }] : zoneError("not_found");
+        return map ? [200, { ok: { map: { name: "duel-pit.lvl", size: 1, sha256: MAP_SHA, data: map } } }] : zoneError("not_found");
       case "list_features":
         return [200, { ok: { features: zoneFeats, blocked: false } }];
       case "remove_arena_feature":
@@ -1187,4 +1189,91 @@ test("My zones: when the map can't be read again after a refusal, the lines say 
   assert.match(words(part), /duel-pit's map could not be read again, so its spots aren't listed here\./);
   assert.doesNotMatch(words(part), /Reading duel-pit's map again/, "not left reading");
   assert.equal(sent(fetch, "set_arena_feature_settings").length, 0);
+});
+
+/** My zones (no builder), website#506: Duel's form, its map read (ab…); then `change` on the zone,
+    which this tab hears nothing of, and Save with Lives and First spawn changed. */
+async function saveAfter(change) {
+  const st = { sha: "ab".repeat(32), pending: null, fail: false };
+  const fetch = fakeSite({
+    map: labelledMap(), catalogue: [...MODES], more: MODE_LIST, installed: [entry(DUEL, { SpawnA: "Red base" })],
+    mapMeta: () => ({ name: "duel-pit.lvl", size: 1, sha256: st.sha }),
+    getMap: () => [200, { ok: { map: { name: "duel-pit.lvl", size: 1, sha256: st.sha, data: labelledMap() } } }],
+  });
+  const { part } = await openFeatures(fetch);
+  await part.button("Settings of Duel").click();
+  await settle();
+  const reads = sent(fetch, "get_map").length;
+  change(st, fetch);
+  await field(part, "Lives").type_("5");
+  await field(part, "First spawn").type_("Blue base");
+  await part.querySelector("form").fire("submit");
+  for (let i = 0; i < 6; i++) await settle();
+  return { fetch, part, reads };
+}
+
+test("Settings Save: on the map the form read, map-placed values and the rest are written (website#506)", async () => {
+  const { fetch, part } = await saveAfter(() => {});
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{ name: "duel-pit", id: "foundation.duel", settings: { Lives: "5", SpawnA: "Blue base" } }]);
+  assert.match(words(part), /Saved\./);
+  assert.equal(part.querySelector("form"), null, "the form closes");
+});
+
+test("Settings Save: after the map changed on the zone with no focus here, no map-placed value is written; the rest is, and the map is read again (website#506)", async () => {
+  const { fetch, part, reads } = await saveAfter((st) => { st.sha = "cd".repeat(32); });
+  assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{ name: "duel-pit", id: "foundation.duel", settings: { Lives: "5" } }]);
+  assert.match(words(part), /Saved\. Lives: 5\. duel-pit's map has changed since this form read it, so First spawn wasn't saved\. The map here is read again: place it on it, then save again\./);
+  assert.ok(part.querySelector("form"), "the form stays open, to place it again");
+  assert.ok(sent(fetch, "get_map").length > reads, "the map is read again");
+});
+
+test("Settings Save: only map-placed values changed, on a changed map: nothing is written, and it says so (website#506)", async () => {
+  const st = { sha: "ab".repeat(32) };
+  const fetch = fakeSite({
+    map: labelledMap(), catalogue: [...MODES], more: MODE_LIST, installed: [entry(DUEL, { SpawnA: "Red base" })],
+    mapMeta: () => ({ name: "duel-pit.lvl", size: 1, sha256: st.sha }),
+    getMap: () => [200, { ok: { map: { name: "duel-pit.lvl", size: 1, sha256: st.sha, data: labelledMap() } } }],
+  });
+  const { part } = await openFeatures(fetch);
+  await part.button("Settings of Duel").click();
+  await settle();
+  st.sha = "cd".repeat(32);
+  await field(part, "First spawn").type_("Blue base");
+  await field(part, "Second spawn").type_("Red base");
+  await part.querySelector("form").fire("submit");
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(sent(fetch, "set_arena_feature_settings").length, 0);
+  assert.match(words(part), /duel-pit's map has changed since this form read it, so First spawn, Second spawn weren't saved\. The map here is read again: place them on it, then save again\./);
+  assert.equal(part.button("Save settings").disabled, false, "Save can be pressed again");
+});
+
+test("Settings Save: with a map pending, or the arena not read, no map-placed value is written (website#506)", async () => {
+  const pending = fakeSite({
+    map: labelledMap(), catalogue: [...MODES], more: MODE_LIST, installed: [entry(DUEL, { SpawnA: "Red base" })],
+    pending: { name: "next.lvl", size: 10, sha256: "bb".repeat(32) },
+  });
+  const one = await openFeatures(pending);
+  await one.part.button("Settings of Duel").click();
+  await settle();
+  await field(one.part, "First spawn").type_("Blue base");
+  await one.part.querySelector("form").fire("submit");
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(sent(pending, "set_arena_feature_settings").length, 0);
+  assert.match(words(one.part), /A map is pending for duel-pit, so First spawn wasn't saved: the spots placed here may not be on it\. Place it again once it's in\./);
+  // the arena can't be read for the check: nothing at all is written
+  const st = { fail: false };
+  const broken = fakeSite({
+    map: labelledMap(), catalogue: [...MODES], more: MODE_LIST, installed: [entry(DUEL, { SpawnA: "Red base" })],
+    refuse: new Proxy({}, { get: (_, op) => (op === "arena_content" && st.fail ? ["zone_error", "The zone is busy."] : undefined) }),
+  });
+  const two = await openFeatures(broken);
+  await two.part.button("Settings of Duel").click();
+  await settle();
+  st.fail = true;
+  await field(two.part, "Lives").type_("5");
+  await field(two.part, "First spawn").type_("Blue base");
+  await two.part.querySelector("form").fire("submit");
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(sent(broken, "set_arena_feature_settings").length, 0);
+  assert.match(words(two.part), /Nothing was saved, as the arena couldn't be read to check its map:/);
 });
