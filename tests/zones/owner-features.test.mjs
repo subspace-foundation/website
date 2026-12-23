@@ -1284,7 +1284,7 @@ test("Settings Save: with a map pending, or the arena not read, no map-placed va
 async function duelForm(st) {
   const served = () => (st.fail ? zoneError503() : [200, { ok: { map: { name: "duel-pit.lvl", size: 1, sha256: st.sha, data: labelledMap() } } }]);
   const fetch = fakeSite({
-    map: labelledMap(), catalogue: [...MODES], more: MODE_LIST, installed: [entry(DUEL, { Lives: "3", SpawnA: "Red base" })],
+    map: labelledMap(), catalogue: [...MODES], more: MODE_LIST, installed: [entry(DUEL, { Lives: "3", SpawnA: "Red base", ...(st.spawnB ? { SpawnB: st.spawnB } : {}) })],
     mapMeta: () => (st.content === null ? null : { name: "duel-pit.lvl", size: 1, sha256: st.content || st.sha }),
     getMap: served,
   });
@@ -1353,7 +1353,6 @@ test("Settings Save: an arena whose arena_content names no map (no folder of its
 });
 
 test("rights: arena_features without arena_settings: no Settings, Look, Place it or Use it (website#509 review)", async () => {
-  const rights = { zone: { group: "default", level: "default", capabilities: [] }, arenas: [] };
   const ar = (caps) => ({ group: "g", level: "smod", from: "staff", record: null, caps: new Set(caps), bundles: new Set(caps) });
   const byAria = (box, re) => box.all().find((e) => e.getAttribute && re.test(e.getAttribute("aria-label") || ""));
   const hud = await ownerEditors(hudSite(), ZID, { parts: ["features"], rights: ar(["arena_features"]) });
@@ -1366,5 +1365,39 @@ test("rights: arena_features without arena_settings: no Settings, Look, Place it
   assert.equal(byAria(spots, /^Use it/), undefined, "no Use it");
   const all = await ownerEditors(labelledSite([entry(HOLD, {}), entry(DUEL, {})]), ZID, { parts: ["features"], rights: ar(["arena_features", "arena_settings"]) });
   assert.ok(byAria(all, /^Place it/) && byAria(all, /^Use it/), "both with arena_settings");
-  void rights;
+});
+
+test("Settings Save: boxes the player didn't edit follow what the arena now runs with, so a re-Save sends only the re-placed spot (website#509 review 2)", async () => {
+  for (const withLives of [true, false]) {
+    const st = { sha: "ab".repeat(32), spawnB: "rect:10,10,20,20" };
+    const { fetch, part, submit } = await duelForm(st);
+    // elsewhere: another map, and Second spawn set on it
+    st.sha = "cd".repeat(32);
+    await fetch(`/api/me/zones/${ZID}/ops`, { method: "POST", headers: {}, body: JSON.stringify({ op: "set_arena_feature_settings", args: { name: "duel-pit", id: "foundation.duel", settings: { SpawnB: "rect:30,30,40,40" } } }) });
+    const before = sent(fetch, "set_arena_feature_settings").length;
+    if (withLives) await field(part, "Lives").type_("5");
+    await field(part, "First spawn").type_("Blue base");
+    await submit();
+    assert.match(words(part), /First spawn wasn't saved/);
+    assert.equal(field(part, "Second spawn").value, "rect:30,30,40,40", "the box no one edited here shows the arena's value now");
+    // First spawn placed again on the map read again, and Save
+    await field(part, "First spawn").type_("Blue base");
+    await submit();
+    const after = sent(fetch, "set_arena_feature_settings").slice(before).map((x) => x.settings);
+    assert.deepEqual(after, withLives ? [{ Lives: "5" }, { SpawnA: "Blue base" }] : [{ SpawnA: "Blue base" }], "only the re-placed key, never the old Second spawn");
+  }
+});
+
+test("Settings Save: a box the player edits while the Save is under way keeps their text (website#509 review 2)", async () => {
+  const st = { sha: "ab".repeat(32), spawnB: "rect:10,10,20,20" };
+  const { part } = await duelForm(st);
+  st.sha = "cd".repeat(32);
+  await field(part, "Lives").type_("5");
+  await field(part, "First spawn").type_("Blue base");
+  const saving = part.querySelector("form").fire("submit");
+  await field(part, "Second spawn").type_("rect:50,50,60,60");
+  await saving;
+  for (let i = 0; i < 8; i++) await settle();
+  assert.match(words(part), /First spawn wasn't saved/);
+  assert.equal(field(part, "Second spawn").value, "rect:50,50,60,60", "not put back to the arena's value");
 });

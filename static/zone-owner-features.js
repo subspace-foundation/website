@@ -1119,6 +1119,26 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     /** The map-placed boxes of `keys` back to the arena's values `own` (its settings now): a spot
         placed on a map the arena no longer plays is never sent by a plain Save again; placing it
         anew (a click on the map, or typing) is. */
+    /** The text box `b` shows for the settings `own`, as the form first fills it. */
+    const shownFor = (b, own) => {
+      const o = Object.entries(own || {}).find(([k]) => lower(k) === lower(b.f.key));
+      const text = o && o[1] !== null && o[1] !== undefined ? String(o[1]) : "";
+      if (b.input.tagName === "SELECT") return text ? sendText(b.f, text) : "";
+      return b.f.type === "stops" ? stopsShown(text) : text;
+    };
+    /** The form's baseline moves from `was` to `own` (the arena's settings now): each box still
+        showing its `was` value shows its `own` one, so a later Save sends no value changed elsewhere
+        meanwhile; a box the player edited keeps their text. */
+    const follow = (was, own) => {
+      for (const b of boxes) {
+        if (b.input.value !== shownFor(b, was)) continue;
+        const want = shownFor(b, own);
+        b.input.value = want;
+        if (b.input.value !== want) b.input.value = "";
+        b.check();
+      }
+      redraw();
+    };
     const hold = (keys, own) => {
       const want = new Set(keys.map(lower));
       for (const b of boxes) {
@@ -1130,7 +1150,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       }
       redraw();
     };
-    return { form, read, inputOf, mapSha: () => place.sha, hold };
+    return { form, read, inputOf, mapSha: () => place.sha, hold, follow };
   }
 
   function rangeHint(f) {
@@ -1167,7 +1187,14 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     if (of.elsewhere.length) wrap.append(el("p", "hint", `Set on the zone, not here: ${of.elsewhere.join(", ")}.`));
     if (!of.fields.length) { editor.replaceChildren(wrap); h.focus?.(); return; }
     wrap.append(el("p", "hint", "Leave a box at its default to use the bundle's own value."));
-    const { form, read, mapSha, hold } = fieldsForm(of.fields, f.settings, `of-${f.id}`);
+    const { form, read, mapSha, hold, follow } = fieldsForm(of.fields, f.settings, `of-${f.id}`);
+    // The form's baseline becomes `now` (the feature as the zone has it), as Look and the layouts
+    // keep theirs: the boxes the player didn't edit follow it, and a later Save sends what differs.
+    const rebase = (now) => {
+      if (!now) return;
+      follow(f.settings, now.settings);
+      Object.assign(f, now);
+    };
     const save = button("Save settings", "btn btn-primary");
     save.type = "submit";
     const cancel = button("Close", "btn btn-text");
@@ -1193,7 +1220,12 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       if (held.error) { save.disabled = false; say(msg, held.error); return; }
       // (the arena's values as just read)
       if (held.keys.length) hold(held.keys, (features.find((x) => x.id === f.id) || f).settings);
-      if (!Object.keys(settings).length) { save.disabled = false; say(msg, held.words); return; }
+      if (!Object.keys(settings).length) {
+        rebase(features.find((x) => x.id === f.id));
+        save.disabled = false;
+        say(msg, held.words);
+        return;
+      }
       say(msg, "Asking the zone… It restarts the bundle in the arena with the new settings.", "info");
       const r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings });
       save.disabled = false;
@@ -1216,10 +1248,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         const fl = byKey.get(lower(c.key));
         return `${fl ? fl.label || fl.key : c.key}: ${valueWords(fl, c.new, values)}`;
       });
-      // the form's baseline is what the arena now runs with (as Look and the layouts keep it), so a
-      // later Save in this form sends what differs from that, a value set back included
-      const now = features.find((x) => x.id === f.id);
-      if (now) Object.assign(f, now);
+      // a later Save in this form sends what differs from what the arena now runs with
+      rebase(features.find((x) => x.id === f.id));
       // what was held back stays in the form, on the map read again, to place and save again
       if (!held.words) editor.replaceChildren();
       showList();
