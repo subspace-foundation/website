@@ -6,16 +6,19 @@
 import {
   MOMENTS, ACTIONS, KEYS, SET_FIELDS, PLACES, BURSTS, burstLook, CATALOGUE, parseMoment, momentId, momentOf,
   ruleTitle, ruleProblems, neverShown, newRule, newAction, trySteps, actionKind, MAX_WITHIN,
+  SOUND_LIMITS, soundUse,
 } from "./rules.js";
+import { WARN_AT } from "./stage.js";
 
 /** How rules run, said once under the list: order matters when two rules share a moment. */
 export const RULE_ORDER_HELP = "Every rule whose moment and test match runs, top to bottom; each action takes effect at once, so a later rule sees what an earlier one changed.";
 
 /**
- * `ed()` is the open editor; `sounds()` the pack's sound paths; `fire(steps)` plays events on the
- * live stage and `canFire()` says whether it's running.
+ * `ed()` is the open editor; `sounds()` the pack's sound paths; `luaSounds()` the oss.sound and
+ * oss.music calls in the pack's own scripts; `fire(steps)` plays events on the live stage and
+ * `canFire()` says whether it's running.
  */
-export function createWhenView({ $, el, ed, sounds, addSounds = async () => [], fire, canFire }) {
+export function createWhenView({ $, el, ed, sounds, luaSounds = () => [], addSounds = async () => [], fire, canFire }) {
   let lastText = null; // the text field a catalogue token goes into
   let msg = "";
   let typing = false; // a change from a field being typed in: keep that field, redraw the rest later
@@ -24,10 +27,27 @@ export function createWhenView({ $, el, ed, sounds, addSounds = async () => [], 
 
   const btn = (text, onclick, extra = {}) => el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: text, onclick, ...extra });
   const ADD_SOUND = "\u0000add"; // the picker's "Add a sound…": no pack path can be this
+  const STOP_MUSIC = "\u0000stop"; // the music picker's "stop the music": no pack path can be this
   const opt = (choices, value) => {
     const s = el("select", { class: "c2-in" }, ...choices.map(([v, t]) => el("option", { value: String(v), textContent: t })));
     s.value = String(value ?? "");
     return s;
+  };
+  /**
+   * Asks the user for a sound file, adds it to the pack and hands its path to `onPicked`. A WAV or
+   * WA2 is checked as the pack checks it; an .ogg is taken as it is, since the page can't read a
+   * Vorbis header or play one back.
+   */
+  const pickSound = (onPicked) => {
+    const pick = el("input", { type: "file", accept: ".wav,.wa2,.ogg,audio/wav,audio/x-wav,audio/ogg", hidden: true });
+    pick.addEventListener("change", async () => {
+      const added = await addSounds([...pick.files]);
+      pick.remove();
+      if (added.length) onPicked(added[0]);
+    });
+    pick.addEventListener("cancel", () => pick.remove());
+    document.body.append(pick);
+    pick.click();
   };
   const textIn = (value, onInput, attrs = {}) => {
     const i = el("input", { class: "c2-in", value: value ?? "", spellcheck: false, autocomplete: "off", ...attrs });
@@ -73,7 +93,38 @@ export function createWhenView({ $, el, ed, sounds, addSounds = async () => [], 
       el("p", { class: "c2-note", textContent: "Numbers the pack keeps: a round clock, a countdown. Show one with {counter.name}." }),
       ...counters,
       el("p", {}, btn("Add a counter", () => e.addCounter())),
+      ...soundSection(),
       el("p", { class: "c2-msg", role: "status", id: "w-listmsg", textContent: msg }));
+  }
+
+  /**
+   * Sound under the counters: how hard the rules press on what the client allows (its own meters,
+   * as the live stage's are), and what the pack's own Lua does with sound. Read-only: the designer
+   * never changes a script, so a call it lists is the author's to change.
+   */
+  function soundSection() {
+    const use = soundUse(ed().design);
+    const level = (v, cap) => (v / cap >= 0.9 ? "c2-over" : v / cap >= WARN_AT ? "c2-warn" : "");
+    const shown = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+    const calls = luaSounds();
+    const have = sounds();
+    return [
+      el("h2", { class: "c2-sub", textContent: "Sound" }),
+      el("p", { class: "c2-note", textContent: `The client lets a pack start ${SOUND_LIMITS.starts} sounds a second and hold ${SOUND_LIMITS.voices} of its sounds at once. These are the most your rules could ask for at the worst moment; past the line the client skips the start or stops the oldest sound. Music is one track, and has no such limit.` }),
+      el("p", { class: "c2-meters" },
+        el("span", { class: level(use.starts, SOUND_LIMITS.starts), textContent: `Sound starts ${shown(use.starts)} / ${SOUND_LIMITS.starts} a second` }),
+        " · ",
+        el("span", { class: level(use.voices, SOUND_LIMITS.voices), textContent: `Sounds held ${Math.round(use.voices)} / ${SOUND_LIMITS.voices}` })),
+      el("h3", { class: "c2-cath", textContent: "Sound in your scripts" }),
+      ...(calls.length
+        ? [el("p", { class: "c2-note", textContent: "Your own Lua plays sound too. The designer never changes these: they're here so you can see what the pack does with sound all together." }),
+           ...calls.map((c) => el("p", { class: "c2-note" },
+             el("code", { class: "c2-mono", textContent: `${c.path}:${c.line}` }), " ",
+             el("code", { class: "c2-mono", textContent: `oss.${c.fn}(${c.arg})` }),
+             ...(c.asset && !have.includes(c.asset)
+               ? [el("span", { class: "c2-warn", textContent: ` The pack has no ${c.asset}.` })] : [])))]
+        : [el("p", { class: "c2-note", textContent: "No script of yours plays a sound or music." })]),
+    ];
   }
 
   function counterRow(c, problems) {
@@ -287,30 +338,43 @@ export function createWhenView({ $, el, ed, sounds, addSounds = async () => [], 
         numIn(a.spec?.count, set("spec.count"), { min: "1", max: "64", step: "1", "aria-label": "Particles", title: "Particles, 1 to 64" }),
         el("span", { class: "muted", textContent: "particles" }),
         textIn(a.spec?.color, set("spec.color"), { class: "c2-in c2-mono c2-short", "aria-label": "Colour", placeholder: "#ffffff" }));
-    } else if (act === "sound") {
+    } else if (act === "sound" || act === "music") {
       const list = sounds();
-      const s = opt([["", list.length ? "pick a sound" : "the pack has no sounds yet"], ...list.map((p) => [p, p.replace(/^sounds\//, "")]),
-        [ADD_SOUND, "Add a sound…"]], a.asset);
-      s.setAttribute("aria-label", "Sound");
+      const music = act === "music";
+      // Music has no place, pitch or voice to replace: it's one track, and stopping it is a choice.
+      const tracks = (music ? [[STOP_MUSIC, "stop the music"]] : [["", list.length ? "pick a sound" : "the pack has no sounds yet"]])
+        .concat(list.map((p) => [p, p.replace(/^sounds\//, "")]), [[ADD_SOUND, "Add a sound…"]]);
+      const s = opt(tracks, music ? (a.asset || STOP_MUSIC) : a.asset);
+      s.setAttribute("aria-label", music ? "Music track" : "Sound");
       s.addEventListener("change", () => {
-        if (s.value !== ADD_SOUND) { set("asset")(s.value); return; }
-        s.value = a.asset ?? "";
-        // A WAV or WA2 from the user's files: checked and added to the pack, then picked here.
-        const pick = el("input", { type: "file", accept: ".wav,.wa2,audio/wav,audio/x-wav", hidden: true });
-        pick.addEventListener("change", async () => {
-          const added = await addSounds([...pick.files]);
-          pick.remove();
-          if (added.length) e.setAction(i, j, "asset", added[0]);
-        });
-        pick.addEventListener("cancel", () => pick.remove());
-        document.body.append(pick);
-        pick.click();
+        if (s.value === ADD_SOUND) { s.value = a.asset ?? (music ? STOP_MUSIC : ""); pickSound((p) => e.setAction(i, j, "asset", p)); return; }
+        set("asset")(music && s.value === STOP_MUSIC ? undefined : s.value);
       });
-      const place = opt([["", "not placed"], ...PLACES.map((p) => [p.id, `at ${p.label}`])], a.place ?? "");
-      place.setAttribute("aria-label", "Where it plays");
-      place.addEventListener("change", () => set("place")(place.value));
-      parts.push(s, el("span", { class: "muted", textContent: "volume" }),
-        numIn(a.volume, set("volume"), { min: "0", max: "1", step: "0.05", "aria-label": "Volume" }), place);
+      if (music) {
+        const loop = el("input", { type: "checkbox", class: "c2-check", checked: a.loop !== false,
+          onchange: (ev) => e.setAction(i, j, "loop", ev.target.checked) });
+        parts.push(s, el("span", { class: "muted", textContent: "volume" }),
+          numIn(a.volume, set("volume"), { min: "0", max: "1", step: "0.05", "aria-label": "Volume" }),
+          el("label", { class: "c2-check-l" }, loop, " loop"),
+          numIn(a.fade, set("fade"), { min: "0", max: "10", step: "0.5", "aria-label": "Fade in", title: "Fade in over 0 to 10 seconds" }),
+          el("span", { class: "muted", textContent: "s in" }),
+          numIn(a.crossfade, set("crossfade"), { min: "0", max: "10", step: "0.5", "aria-label": "Crossfade", title: "Crossfade from the track before, over 0 to 10 seconds" }),
+          el("span", { class: "muted", textContent: "s over" }));
+      } else {
+        const place = opt([["", "not placed"], ...PLACES.map((p) => [p.id, `at ${p.label}`])], a.place ?? "");
+        place.setAttribute("aria-label", "Where it plays");
+        place.addEventListener("change", () => set("place")(place.value));
+        const over = opt([["", "a new one overlaps it"], ["replace", "it replaces one still playing"]], a.key ? "replace" : "");
+        over.setAttribute("aria-label", "If it's still playing");
+        // A voice is named by the file it plays, and keeps that name if the file changes: a sound
+        // fired again and again then replaces its own voice instead of stacking new ones.
+        over.addEventListener("change", () => set("key")(over.value && a.asset ? a.asset : undefined));
+        parts.push(s, el("span", { class: "muted", textContent: "volume" }),
+          numIn(a.volume, set("volume"), { min: "0", max: "1", step: "0.05", "aria-label": "Volume" }),
+          el("span", { class: "muted", textContent: "pitch" }),
+          numIn(a.pitch, set("pitch"), { min: "0.5", max: "2", step: "0.05", "aria-label": "Pitch", title: "0.5 to 2: 1 is the sound's own rate" }),
+          place, over);
+      }
     } else {
       const s = opt([["", "pick a counter"], ...e.counters.map((x) => [x.id, x.id])], a.counter);
       s.setAttribute("aria-label", "Counter");

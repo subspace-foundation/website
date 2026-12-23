@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   MOMENTS, ACTIONS, KEYS, CATALOGUE, BURSTS, burstLook, parseMoment, momentId, momentOf, ruleTitle,
-  ruleProblems, neverShown, newRule, newAction, trySteps, actionKind, MAX_WITHIN,
+  ruleProblems, neverShown, newRule, newAction, trySteps, actionKind, MAX_WITHIN, SOUND_LIMITS, soundUse,
 } from "../../static/create/rules.js";
 
 const runtime = readFileSync(new URL("../../static/create/designer/runtime.lua", import.meta.url), "utf8");
@@ -182,4 +182,86 @@ test("the kill moments say what counting in a row covers", () => {
   assert.match(help("kill"), /I make a kill/);
   assert.match(help("kill.mine"), /Your death ends it/);
   for (const m of MOMENTS) if (m.chainHelp) assert.ok(m.chain, `${m.id} has chain help but can't count in a row`);
+});
+
+/** One action on a rule of its own, as "field: message" in the order the row checks them. */
+function actionProblems(a, sounds = ["sounds/a.wav"]) {
+  const d = { elements: [], counters: [], rules: [{ id: "r", when: "load", actions: [a] }] };
+  return ruleProblems(d, { sounds }).map((p) => `${p.field}: ${p.message}`);
+}
+
+test("a sound's pitch and the voice it names are checked", () => {
+  const PITCH = "pitch: Pitch is 0.5 to 2: 1 is the sound's own rate.";
+  const KEY = "key: A sound's name while it plays is 1 to 64 characters.";
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", volume: 0.8, pitch: 1 }), []);
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", pitch: 0.5 }), [], "the bounds are in");
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", pitch: 2 }), []);
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", key: "ding" }), []);
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", pitch: 0.4 }), [PITCH]);
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", pitch: 2.1 }), [PITCH]);
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", pitch: "high" }), [PITCH]);
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", key: "" }), [KEY]);
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", key: 7 }), [KEY]);
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", key: "k".repeat(65) }), [KEY]);
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", key: "k".repeat(64) }), []);
+  assert.deepEqual(actionProblems({ act: "sound" }), ["asset: Pick a sound."]);
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/gone.wav" }), ["asset: The pack has no sounds/gone.wav."]);
+  // With no list of the pack's sounds, only a missing file is a problem.
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/gone.wav" }, null), []);
+  // The fields are checked in the order the row offers them.
+  assert.deepEqual(actionProblems({ act: "sound", asset: "", volume: 2, pitch: 9, key: 7 }),
+    ["asset: Pick a sound.", "volume: Volume is 0 to 1.", PITCH, KEY]);
+});
+
+test("a music action's track, volume and fades are checked", () => {
+  const FADE = "fade: A fade is 0 to 10 seconds.";
+  const CROSS = "crossfade: A fade is 0 to 10 seconds.";
+  const THEME = ["sounds/theme.ogg"];
+  const probs = (a, sounds = THEME) => actionProblems(a, sounds);
+  const pick = { act: "music", asset: "sounds/theme.ogg", volume: 1, loop: true, fade: 2, crossfade: 3 };
+  assert.deepEqual(probs(pick), []);
+  // Stopping the music is an action too: no track, and nothing else to say.
+  assert.deepEqual(probs({ act: "music", volume: 0.5, loop: false }, []), []);
+  assert.deepEqual(probs({ act: "music", asset: "" }), ["asset: Pick a track to play, or stop the music."]);
+  assert.deepEqual(probs({ act: "music", asset: "sounds/gone.ogg" }), ["asset: The pack has no sounds/gone.ogg."]);
+  assert.deepEqual(probs({ ...pick, volume: 1.5 }), ["volume: Volume is 0 to 1."]);
+  assert.deepEqual(probs({ ...pick, fade: 11 }), [FADE]);
+  assert.deepEqual(probs({ ...pick, crossfade: -1 }), [CROSS]);
+  assert.deepEqual(probs({ act: "music", asset: "", volume: 2, fade: 11, crossfade: 11 }),
+    ["asset: Pick a track to play, or stop the music.", "volume: Volume is 0 to 1.", FADE, CROSS]);
+  // A pitch and a voice name are a sound's; music is one track and has neither.
+  assert.deepEqual(probs({ ...pick, pitch: 9, key: 7 }), []);
+});
+
+test("a new Music action starts as a looping track at full volume", () => {
+  assert.deepEqual(newAction("music", base()), { act: "music", asset: "", volume: 1, loop: true });
+  const help = (id) => ACTIONS.find((a) => a.id === id).help;
+  assert.match(help("music"), /ten-second limit/);
+  assert.match(help("music"), /Play nothing to stop it/);
+  assert.match(help("sound"), /8 starts a second/);
+});
+
+test("SOUND_LIMITS are the client's own, and soundUse counts what the rules could ask for", () => {
+  assert.deepEqual(SOUND_LIMITS, { starts: 8, voices: 16 });
+  const use = (rules) => soundUse({ elements: [], counters: [], rules });
+  const on = (when, actions) => ({ id: "r", when, actions });
+  const one = { act: "sound", asset: "sounds/a.wav" };
+  assert.deepEqual(use([]), { starts: 0, voices: 0 });
+  assert.deepEqual(use([on("load", [one])]), { starts: 1, voices: 1 });
+  // A moment that repeats over and over starts as often as it runs.
+  assert.deepEqual(use([on("every.0.5", [one])]), { starts: 2, voices: 1 });
+  assert.deepEqual(use([on("every.5", [one])]), { starts: 0.2, voices: 1 });
+  // "In a row": as often as the count in a row needs, in its seconds.
+  const chain = (cond) => use([{ ...on("kill.mine", [one]), within: 2, cond }]);
+  assert.deepEqual(chain({ chain_is: 3 }), { starts: 1.5, voices: 1 });
+  assert.deepEqual(chain({ chain_at_least: 3 }), { starts: 1.5, voices: 1 });
+  assert.deepEqual(chain({}), { starts: 0.5, voices: 1 });
+  // A voice the design names holds one however often it starts; one it doesn't, holds a new voice each.
+  const named = { act: "sound", asset: "sounds/a.wav", key: "ding" };
+  assert.deepEqual(use([on("kill.mine", [named, { ...named }])]), { starts: 2, voices: 1 });
+  assert.deepEqual(use([on("load", [one]), on("load", [{ ...one }])]), { starts: 2, voices: 2 });
+  // Music is one track and has no such limit; a sound with no file starts nothing.
+  assert.deepEqual(use([on("load", [{ act: "music", asset: "sounds/theme.ogg" }])]), { starts: 0, voices: 0 });
+  assert.deepEqual(use([on("load", [{ act: "sound", asset: "" }])]), { starts: 0, voices: 0 });
+  assert.deepEqual(use([on("load", [{ act: "show", target: "b" }, one])]), { starts: 1, voices: 1 });
 });

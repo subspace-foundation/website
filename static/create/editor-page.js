@@ -6,13 +6,13 @@
 
 import { Editor, GROUPS, KINDS, ANCHORS, groupOf } from "./editor.js";
 import { fieldsFor, fieldByKey, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES } from "./help.js";
-import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf, PACK_LIMIT } from "./assets.js";
+import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf } from "./assets.js";
 import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
 import { writeDesign, readDesign, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
 import { createLiveStage, detect, missingText, meterRows, healthText, OverrunWindow, EVENTS, SCENES } from "./stage.js";
 import { createWhenView } from "./when-page.js";
-import { isSound, readWave, describeWave, checkSounds, toneSound, wavePlayer, TONES } from "./sounds.js";
+import { isSound, isOgg, readWave, describeWave, checkPackSounds, packSoundProblem, packSoundNote, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
 
 const enc = new TextEncoder();
@@ -39,6 +39,9 @@ export async function editorFiles(files, design) {
 
 const playWave = wavePlayer();
 const kib = (n) => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${Math.round(n / 1024)} KiB` : `${(n / 1048576).toFixed(2)} MiB`);
+// The pack format's aim since 0.5.0: a pack an arena requires, or that draws a HUD, is at most
+// 2.5 MiB, so it downloads in a few seconds. Under the 4 MiB limit, but past it the page says so.
+const PACK_AIM = 2621440;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ANCHOR_NAMES = {
   "top-left": "top left", top: "top centre", "top-right": "top right", left: "middle left", center: "centre",
@@ -545,18 +548,24 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     renderSize();
   }
 
-  // Sounds: WAV and WA2 checked as the v1 creator checks them; one a rule plays can't be removed.
+  // Sounds: WAV and WA2 checked as a pack's sounds are, an .ogg taken as it is (the page can't read
+  // a Vorbis header or play one back); one a rule plays can't be removed.
   function renderSounds() {
-    const list = session.files.filter((f) => isSound(f.path));
+    const list = session.files.filter((f) => isSound(f.path) || isOgg(f.path));
     $("e-sounds").replaceChildren(...list.map((f) => {
-      const w = readWave(f.data);
-      const used = ed.soundUses(f.path);
+      const ogg = isOgg(f.path);
+      const w = ogg ? null : readWave(f.data);
+      // What the client refuses is said as an error; what plays but is outside the pack format is a
+      // note, since the author may well mean a long one as music.
+      const info = ogg ? "Ogg Vorbis, the format music plays in"
+        : !w.ok ? w.message : packSoundProblem(w) || packSoundNote(w) || describeWave(w);
+      const used = soundRuleUses(f.path);
       return el("li", {},
         el("span", { class: "c2-row-main" }, code(f.path.slice(7)), el("br"),
-          el("span", { class: w.ok ? "muted" : "c2-msg err", textContent: `${w.ok ? describeWave(w) : w.message} · ${kib(f.data.length)}${used.length ? ` · rule${used.length > 1 ? "s" : ""} ${used.join(", ")}` : ""}` })),
-        ...(w.ok ? [el("button", { type: "button", class: "c2-lact", textContent: "Play", "aria-label": `Play ${f.path}`, onclick: () => playWave(f.data) })] : []),
+          el("span", { class: !ogg && !w.ok ? "c2-msg err" : "muted", textContent: `${info} · ${kib(f.data.length)}${used.length ? ` · rule${used.length > 1 ? "s" : ""} ${used.join(", ")}` : ""}` })),
+        ...(w && w.ok ? [el("button", { type: "button", class: "c2-lact", textContent: "Play", "aria-label": `Play ${f.path}`, onclick: () => playWave(f.data) })] : []),
         el("button", { type: "button", class: "c2-lact", textContent: "Remove", "aria-label": `Remove ${f.path}`, onclick: () => {
-          const problem = ed.soundRemoveProblem(f.path);
+          const problem = soundRemoveProblem(f.path);
           if (problem) { assetMsg(problem, false); return; }
           session.files = session.files.filter((x) => x.path !== f.path);
           assetMsg(`Removed ${f.path.slice(7)}.`, true);
@@ -564,6 +573,24 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
           renderAll(true);
         } }));
     }));
+  }
+
+  /**
+   * The rules (by number from 1) that play a pack sound, as a sound or as music. The Editor's own
+   * soundUses counts sound actions only; a track a music rule plays is as much in use as one a rule
+   * plays as a sound, and this page is where a sound is removed.
+   */
+  function soundRuleUses(path) {
+    const rules = [];
+    ed.rules.forEach((r, i) => { if ((r.actions || []).some((a) => (a.act === "sound" || a.act === "music") && a.asset === path)) rules.push(i + 1); });
+    return rules;
+  }
+
+  /** Why a sound can't leave the pack (a rule plays it), or null when it can. Changes nothing. */
+  function soundRemoveProblem(path) {
+    const rules = soundRuleUses(path);
+    if (!rules.length) return null;
+    return `${path.replace(/^sounds\//, "")} is played by rule${rules.length > 1 ? "s" : ""} ${rules.join(", ")}: change ${rules.length > 1 ? "them" : "it"} first.`;
   }
 
   function assetMsg(text, ok) {
@@ -582,16 +609,15 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   }
 
   async function addSounds(fileList) {
-    const r = checkSounds(await Promise.all(fileList.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }))));
+    const r = checkPackSounds(await Promise.all(fileList.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }))));
     const paths = putSounds(r.added);
     assetMsg(r.message, r.ok);
     return paths;
   }
 
   function renderSize() {
-    const share = lastZip / PACK_LIMIT;
-    $("e-size").textContent = `The pack is ${kib(lastZip)} of 4 MiB. Images are PNG or BMP; a grid font is an image of 16 × 6 cells. Sounds are WAV or WA2.`;
-    $("e-size").classList.toggle("c2-warn", share >= 0.7);
+    $("e-size").textContent = `The pack is ${kib(lastZip)} of 4 MiB. A pack an arena requires is at most 2.5 MiB, so it downloads in a few seconds. Images are PNG or BMP; a grid font is an image of 16 × 6 cells. Sounds are WAV, WA2 or Ogg Vorbis.`;
+    $("e-size").classList.toggle("c2-warn", lastZip > PACK_AIM);
   }
 
   async function addImages(fileList) {
@@ -874,7 +900,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     const snd = toneSound($("e-tone").value, $("e-tonename").value);
     const existed = session.files.some((f) => f.path === snd.path);
     putSounds([snd]);
-    assetMsg(`${existed ? "Replaced" : "Added"} ${snd.path}. A rule's Sound action plays it.`, true);
+    assetMsg(`${existed ? "Replaced" : "Added"} ${snd.path}. A rule's Sound or Music action plays it.`, true);
   });
   document.addEventListener("keydown", (ev) => {
     if (!ed || $("editor").hidden) return;
@@ -893,7 +919,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) b.addEventListener("click", () => setTab(b.dataset.tab));
   const when = createWhenView({
     $, el, ed: () => ed,
-    sounds: () => (session ? session.files.map((f) => f.path).filter(isSound) : []),
+    // Music plays any of the pack's sounds, an .ogg as much as a WAV, so the pickers offer both.
+    sounds: () => (session ? session.files.map((f) => f.path).filter((p) => isSound(p) || isOgg(p)) : []),
+    luaSounds: () => (session ? luaSoundCalls(session.files) : []),
     addSounds: (files) => (session ? addSounds(files) : Promise.resolve([])),
     fire: (steps) => { if (steps) fire(steps); },
     canFire: () => mode === "live" && !!live?.started && livePack === session?.packId,

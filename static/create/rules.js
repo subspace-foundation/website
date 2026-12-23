@@ -57,7 +57,8 @@ export const ACTIONS = [
   { id: "hide", label: "Hide", help: "Hide an element now, with its fade." },
   { id: "set", label: "Set", help: "Change one thing about an element from now on: its text, colour or opacity." },
   { id: "burst", label: "Burst", help: "A burst of particles the client moves and draws itself. At most 8 a second: the runtime skips the rest." },
-  { id: "sound", label: "Sound", help: "Play one of the pack's sounds. At most 8 starts a second. Sound has the rest: music, pitch, and what happens when it's still playing." },
+  { id: "sound", label: "Sound", help: "Play one of the pack's sounds. At most 8 starts a second. Sound has the rest: pitch, and what happens when it's still playing." },
+  { id: "music", label: "Music", help: "Play one of the pack's sounds as the music, looped, with a fade in and out. Music has no ten-second limit, so a long track is fine. Play nothing to stop it." },
   { id: "start", label: "Start", help: "Start a counter counting." },
   { id: "stop", label: "Stop", help: "Stop a counter where it is." },
   { id: "reset", label: "Reset", help: "Stop a counter and put it back to its start value." },
@@ -275,10 +276,54 @@ export function ruleProblems(design, { sounds = null } = {}) {
         if (!a.asset) out.push({ ...aat, field: "asset", message: "Pick a sound." });
         else if (sounds && !sounds.includes(a.asset)) out.push({ ...aat, field: "asset", message: `The pack has no ${a.asset}.` });
         if (a.volume !== undefined && !(isNum(a.volume) && a.volume >= 0 && a.volume <= 1)) out.push({ ...aat, field: "volume", message: "Volume is 0 to 1." });
+        if (a.pitch !== undefined && !(isNum(a.pitch) && a.pitch >= 0.5 && a.pitch <= 2)) out.push({ ...aat, field: "pitch", message: "Pitch is 0.5 to 2: 1 is the sound's own rate." });
+        if (a.key !== undefined && !(typeof a.key === "string" && a.key.length >= 1 && a.key.length <= 64)) out.push({ ...aat, field: "key", message: "A sound's name while it plays is 1 to 64 characters." });
+      }
+      if (a.act === "music") {
+        if (a.asset === "") out.push({ ...aat, field: "asset", message: "Pick a track to play, or stop the music." });
+        else if (a.asset !== undefined && sounds && !sounds.includes(a.asset)) out.push({ ...aat, field: "asset", message: `The pack has no ${a.asset}.` });
+        if (a.volume !== undefined && !(isNum(a.volume) && a.volume >= 0 && a.volume <= 1)) out.push({ ...aat, field: "volume", message: "Volume is 0 to 1." });
+        for (const f of ["fade", "crossfade"])
+          if (a[f] !== undefined && !(isNum(a[f]) && a[f] >= 0 && a[f] <= 10)) out.push({ ...aat, field: f, message: "A fade is 0 to 10 seconds." });
       }
     });
   });
   return out;
+}
+
+/**
+ * What the client lets a pack do with sound at once (lua-client-api "Sound and music"): at most
+ * SOUND_LIMITS.starts starts a second, and SOUND_LIMITS.voices of the pack's sounds held at once.
+ * The client stops the oldest when a start would make a 17th, so passing these is not an error: the
+ * When tab warns about them, and says what to take away.
+ */
+export const SOUND_LIMITS = { starts: 8, voices: 16 };
+
+/**
+ * How hard a design's rules press on sound at the worst moment, as { starts, voices }: `starts` the
+ * most the rules could start in a second, `voices` how many of the pack's sounds they could hold at
+ * once. A rule that runs every `param` seconds starts its sounds that often; one with "within" as
+ * often as its count in a row needs. Music counts for neither: the client plays one track at a time,
+ * and has no such limit. A sound with a name while it plays (a `key`) replaces that voice, so it
+ * holds one however often it starts; one without holds a new voice each start.
+ */
+export function soundUse(design) {
+  let starts = 0;
+  let voices = 0;
+  const named = new Set();
+  for (const r of design.rules || []) {
+    const { kind, param } = parseMoment(r.when);
+    const c = r.cond || {};
+    const seconds = kind === "every" && param > 0 ? param : 0;
+    const per = r.within > 0 ? (c.chain_is ?? c.chain_at_least ?? 1) / r.within : seconds > 0 ? 1 / seconds : 1;
+    for (const a of r.actions || []) {
+      if (a.act !== "sound" || !a.asset) continue;
+      starts += per;
+      if (typeof a.key === "string" && a.key) named.add(a.key);
+      else voices++;
+    }
+  }
+  return { starts, voices: voices + named.size };
 }
 
 /** Elements no rule shows though they wait for one: they'd never appear. */
@@ -308,6 +353,7 @@ export function newAction(act, design) {
   if (act === "set") return { act, target: firstShown?.id ?? "", field: "text", value: "" };
   if (act === "burst") return { act, spec: { ...structuredClone(BURSTS.sparks.spec), at: "me" } };
   if (act === "sound") return { act, asset: "", volume: 0.8 };
+  if (act === "music") return { act, asset: "", volume: 1, loop: true };
   if (act === "add") return { act, counter: firstCounter ?? "", value: 1 };
   if (act === "setcounter") return { act: "set", counter: firstCounter ?? "", value: 0 };
   return { act, counter: firstCounter ?? "" };
