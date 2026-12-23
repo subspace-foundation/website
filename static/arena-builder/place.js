@@ -346,7 +346,9 @@ export function nameSpots(labels, s, ox, oy, W, measure, h, dpr = 1) {
   const out = [];
   const order = labels.map((l, i) => ({ l, i, shape: shapeOf(l) }))
     .sort((a, b) => (a.shape === "rect" || a.shape === "foreign") - (b.shape === "rect" || b.shape === "foreign") || a.i - b.i);
-  const fit = (x, y, w) => [Math.max(2, Math.min(W - w - 2, x)), Math.max(2, Math.min(W - h - 2, y))];
+  // inside the frame with room for the text's outline (3 px wide) and a little air, at any scale
+  const pad = 6 * dpr;
+  const fit = (x, y, w) => [Math.max(pad, Math.min(W - w - pad, x)), Math.max(pad, Math.min(W - h - pad, y))];
   const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
   for (const { l, shape } of order) {
     const name = String(l.name || "");
@@ -644,7 +646,7 @@ export function builderMap(host, kit) {
     const dirty = changedHere();
     draft.hidden = !dirty || !!tool;
     if (dirty) draftHead.textContent = fresh
-      ? `${fresh.name} is a new map here, not on ${kit.arena}. ${kit.arena} keeps its map until you put this one on.`
+      ? `${fresh.name} is a new map here, not on ${kit.arena}. ${kit.arena} keeps its map until you put this one on. Put on also moves the game modes' spots to this map's.`
       : `The map's labels have changed here. ${kit.arena} keeps its map until you put this one on.`;
     if (!dirty) confirm.replaceChildren();
     putB.disabled = !isReady || !!held || sending;
@@ -674,6 +676,9 @@ export function builderMap(host, kit) {
     if (!isReady || held || sending) return;
     sending = true;
     putB.disabled = true; dropB.disabled = true;
+    // the draft as it is now is what goes on: a change meanwhile (none can be a new map: draftMap
+    // waits for this send) stays a draft over it
+    const sentFresh = fresh, sentMap = mapNow, sent = labels.slice(), before = saved;
     const done = () => { sending = false; dropB.disabled = false; showDraft(); };
     // the arena's map as it is now: changed elsewhere since this page read it, a Put on would undo that
     if (kit.check) {
@@ -685,11 +690,11 @@ export function builderMap(host, kit) {
     let out;
     try {
       let bmp = null;
-      const from = fresh ? fresh.bytes : bytes;
-      try { out = mapWithLabels(from, labels); } catch {
+      const from = sentFresh ? sentFresh.bytes : bytes;
+      try { out = mapWithLabels(from, sent); } catch {
         bmp = await kit.classicBmp();
         if (!bmp) throw new Error("The classic tiles that keep this map's labels haven't loaded. Try again in a moment.");
-        out = mapWithLabels(from, labels, bmp);
+        out = mapWithLabels(from, sent, bmp);
       }
     } catch (err) {
       done();
@@ -697,14 +702,16 @@ export function builderMap(host, kit) {
       draftMsg.focus?.();
       return;
     }
-    const sent = labels, before = saved;
-    const res = await kit.putOn(out, sent, before);
+    // a whole new map: the modes' spots on the arena move to its labels (the old map's are gone)
+    const res = await kit.putOn(out, sent, before, { whole: !!sentFresh });
     if (!res) { done(); return; }
     if (!res.ok) { done(); say(draftMsg, res.words); draftMsg.focus?.(); return; }
     bytes = out;
     saved = sent.slice();
     // a new map goes on under the arena's own file name, as any Put on does
-    if (fresh) { arenaMap = mapNow; fresh = null; caption.textContent = `${arenaName} · the map with its labels`; }
+    // nothing swaps the draft while sending (draftMap, Load it and Discard wait), so the new map
+    // sent is the one on show
+    if (sentFresh) { arenaMap = sentMap; fresh = null; caption.textContent = `${arenaName} · the map with its labels`; }
     ownAsked = true;
     done();
     for (const w of watchers) w(labels); // the draft is the arena's: the checklists may offer Use it
@@ -804,6 +811,8 @@ export function builderMap(host, kit) {
         it, and Put on asks again). */
     offerReload(next, words, ask = false) {
       const load = () => {
+        // a Put on under way sends the draft it started with: loading over it waits for it
+        if (sending) { say(draftMsg, `A Put on to ${kit.arena} is under way: load the arena's map once it's done.`, "info"); return; }
         declined = null;
         this.reload(next);
         reloadBox.replaceChildren();
@@ -841,10 +850,16 @@ export function builderMap(host, kit) {
     /** A whole new map here, as a draft: `next` { bytes (a .lvl, its labels aside), map (mapOf),
         labels, name, words } (a random map). Put on sends it with its labels, as for any draft;
         Discard goes back to the arena's map. Over a change here, the player is asked first: false
-        then, true when it is drawn at once. */
+        then, true when it is drawn at once, null while a Put on is sending (it isn't drawn). */
     draftMap(next) {
+      // a Put on under way sends the draft it started with: a new map waits for it
+      if (sending) {
+        say(draftMsg, `A Put on to ${kit.arena} is under way: make a new map once it's done.`, "info");
+        return null;
+      }
       const go = () => {
         reloadBox.replaceChildren();
+        if (sending) { say(draftMsg, `A Put on to ${kit.arena} is under way: make a new map once it's done.`, "info"); return; }
         fresh = { bytes: next.bytes, name: next.name };
         showMap(next.map, `${next.name} · a new map, not on ${kit.arena} yet`);
         labels = (next.labels || []).slice();

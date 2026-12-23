@@ -555,12 +555,13 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     return `${label} now uses ${which} from the map.`;
   }
 
-  /** After a Put on the arena plays at once: each game mode here whose spots #472's mapping reads
-      gets the map-bound settings the new map's labels fill and the arena's settings don't hold, as
-      the mode wizard writes them on an install (labelTexts), so a spot placed on the map is the one
-      the bundle runs with. The arena is read anew first: a setting it holds is the owner's, and
-      stays. Answers the words for what was set. */
-  async function settleFromLabels(labels) {
+  /** After a Put on the arena plays: each game mode here whose spots #472's mapping reads gets the
+      map-bound settings the new map's labels fill and the arena's settings don't hold, as the mode
+      wizard writes them on an install (labelTexts), so a spot placed on the map is the one the
+      bundle runs with. The arena is read anew first: a setting it holds is the owner's, and stays,
+      except on a whole new map (`replace`, a random map): its spots were the old map's, so every
+      one the new labels fill is set from them. Answers the words for what was set. */
+  async function settleFromLabels(labels, { replace = false } = {}) {
     const fresh = await freshFeatures();
     if (!fresh) return [];
     if (fresh.error) return [`The game modes' spots weren't set, as the arena couldn't be read: ${fresh.error}`];
@@ -572,7 +573,10 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       const own = ownOf(f);
       const texts = labelTexts(f.id, mapFields, labels);
       const typed = {};
-      for (const x of mapFields) if (!isSet(own.get(lower(x.key))) && String(texts[x.key] ?? "").trim()) typed[x.key] = texts[x.key];
+      for (const x of mapFields) {
+        const text = String(texts[x.key] ?? "").trim();
+        if (text && (replace || !isSet(own.get(lower(x.key)))) && String(own.get(lower(x.key)) ?? "").trim() !== text) typed[x.key] = texts[x.key];
+      }
       if (!Object.keys(typed).length) continue;
       const w = await setSpots(f, typed, mapFields);
       if (w === null) return words;

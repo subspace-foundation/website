@@ -4,8 +4,8 @@
 //   node --test tests/map/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { forModes, kindFor, cannotWords, editorPick, SERVES, KNOWN } from "../../static/map/mapgen/for-modes.js";
-import { Mapgen, ROUTE_MAX } from "../../static/map/mapgen/index.js";
+import { forModes, kindFor, cannotWords, editorPick, nextKind, randomWords, SERVES, KNOWN } from "../../static/map/mapgen/for-modes.js";
+import { Mapgen, ROUTE_MAX, routeLabel, routeCheck } from "../../static/map/mapgen/index.js";
 import { modeChecklist } from "../../static/arena-builder/modes.js";
 import { ownerFields } from "../../static/zone-owner-features.js";
 
@@ -101,7 +101,7 @@ test("SERVES and KNOWN: every map kind listed is one the generator has, and ever
 
 test("an escort route has at most the 64 points Escort takes, at every size, and no leg crosses a wall", () => {
   assert.equal(ROUTE_MAX, 64);
-  for (const size of SIZES) for (let seed = 1; seed <= 12; seed++) {
+  for (const size of [...SIZES, "huge"]) for (let seed = 1; seed <= 25; seed++) {
     const g = Mapgen.generate(seed, { mode: "escort", size });
     const r = g.labels.find((l) => l.kind === "route" && Array.isArray(l.points));
     assert.ok(r.points.length >= 2 && r.points.length <= ROUTE_MAX, `${size} seed ${seed}: ${r.points.length} points`);
@@ -146,4 +146,70 @@ test("editorPick: the map editor's random map starts at the kind for the arena's
   assert.equal(editorPick(undefined, "duel-pit"), null);
   // the value is one of the editor's kinds of random map
   assert.ok(Object.keys(Mapgen.MODES).includes(editorPick([f("foundation.hold-base", "Hold")], "a").kind));
+});
+
+test("nextKind: an arena's pick shows its kind, an arena with none puts back the start, and the player's choice stays", () => {
+  const pick = { value: "mode:escort" };
+  assert.deepEqual(nextKind({ start: "mode:ctf", auto: false, chosen: false }, pick), { value: "mode:escort", auto: true });
+  assert.deepEqual(nextKind({ start: "mode:ctf", auto: true, chosen: false }, null), { value: "mode:ctf", auto: false }, "switched to an arena with no pick");
+  assert.deepEqual(nextKind({ start: "mode:ctf", auto: false, chosen: false }, null), { value: null, auto: false }, "nothing to put back");
+  assert.deepEqual(nextKind({ start: "mode:ctf", auto: true, chosen: true }, pick), { value: null, auto: false }, "the player's own kind");
+});
+
+test("randomWords: a map that failed its checks isn't offered as spots placed, and says which", () => {
+  const g = forModes(5, ["foundation.ctf", "foundation.duel"]);
+  assert.equal(randomWords(g, "duel-pit", (id) => ({ "foundation.ctf": "Capture the flag", "foundation.duel": "Duel" })[id]),
+    "A random map for Capture the flag and Duel, with their spots placed. Put it on duel-pit, make another, or Discard it.");
+  const bad = { ...g, ok: false, checks: [{ name: "Connected", ok: true }, { name: "Escort route", ok: false, value: "70 points, more than the 64 Escort takes" }] };
+  assert.equal(randomWords(bad, "duel-pit"), "This random map failed its checks: Escort route (70 points, more than the 64 Escort takes). Make another, or Discard it.");
+  assert.doesNotMatch(randomWords(bad, "duel-pit"), /spots placed/);
+});
+
+test("an escort map's own checks include its route, and fail one over Escort's 64 points", () => {
+  const g = Mapgen.generate(3, { mode: "escort", size: "huge" });
+  const c = g.checks.find((x) => x.id === "route");
+  assert.ok(c && c.ok, c && c.value);
+  assert.match(c.value, /^\d+ points$/);
+});
+
+// routeLabel on paths made for the case: real maps rarely need the repair or the fallback
+const one = (x, y) => [x, y];
+const legsClear = (pts, clear) => pts.slice(1).every((p, k) => clear(pts[k], p));
+
+test("routeLabel: a leg through rock gets the path's points between its ends until none is", () => {
+  // an L-shaped corridor; the rock is the inside corner, so a leg cutting it is refused
+  const path = [];
+  for (let x = 0; x <= 40; x++) path.push([x, 0]);
+  for (let y = 1; y <= 40; y++) path.push([40, y]);
+  const clear = ([ax, ay], [bx, by]) => ax === bx || ay === by;
+  const r = routeLabel({ path, battle: [] }, one, clear);
+  assert.ok(legsClear(r.points, clear), JSON.stringify(r.points));
+  assert.equal(r.over, false);
+  assert.deepEqual(r.points[0], [0, 0]);
+  assert.deepEqual(r.points.at(-1), [40, 40]);
+});
+
+test("routeLabel: a staircase corridor whose straight legs would cut its steps is walked step by step", () => {
+  // a 40-cell staircase: its corners within a cell of the diagonal, so the first route cuts every step
+  const path = Array.from({ length: 40 }, (_, i) => [(i + 1) >> 1, i >> 1]);
+  const clear = ([ax, ay], [bx, by]) => ax === bx || ay === by; // only along the steps
+  const r = routeLabel({ path, battle: [] }, one, clear);
+  assert.ok(legsClear(r.points, clear), JSON.stringify(r.points));
+  assert.ok(r.points.length <= ROUTE_MAX);
+  assert.deepEqual(r.points.at(-1), path.at(-1));
+});
+
+test("routeLabel: a winding route over 64 points takes the fewest clear legs; when even those are too many, it says so", () => {
+  // a zigzag of 3000 cells, 3 cells high: every cell a corner, so the corners alone are thousands
+  const path = Array.from({ length: 3000 }, (_, i) => [i, (i % 2) * 3]);
+  const near = (n) => ([ax, ay], [bx, by]) => Math.hypot(bx - ax, by - ay) <= n;
+  const fits = routeLabel({ path, battle: [] }, one, near(100));
+  assert.ok(fits.points.length <= ROUTE_MAX, `${fits.points.length} points`);
+  assert.ok(legsClear(fits.points, near(100)));
+  assert.equal(fits.over, false);
+  assert.deepEqual(routeCheck(fits), { id: "route", name: "Escort route", ok: true, value: `${fits.points.length} points` });
+  const long = routeLabel({ path, battle: [] }, one, near(20));
+  assert.equal(long.over, true, "more than 64 even at their fewest");
+  assert.ok(legsClear(long.points, near(20)), "still never through rock");
+  assert.deepEqual(routeCheck(long), { id: "route", name: "Escort route", ok: false, value: `${long.points.length} points, more than the 64 Escort takes` });
 });

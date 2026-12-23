@@ -51,6 +51,17 @@ export function cannotWords(kind, cannot, name = (id) => id, how = "with Place i
 
 const listOf = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 
+/** The kind of random map the map editor shows once an arena is picked (`pick`, editorPick's, or
+    null): `state` { start (the kind it opened at), auto (the kind shown came from an arena), chosen
+    (the player chose one) }. Answers { value (the kind to show, or null to leave it), auto }: the
+    player's choice stays; an arena with a pick shows its kind; one with none puts back the kind an
+    earlier arena set. */
+export function nextKind(state, pick) {
+  if (state.chosen) return { value: null, auto: false };
+  if (pick) return { value: pick.value, auto: true };
+  return state.auto ? { value: state.start, auto: false } : { value: null, auto: false };
+}
+
 /** The map editor's Random map for an arena (website#477): the kind of random map to start at, for
     `features` (arena_content's: { id, name }) of arena `arena`, as the kind select's value
     ("mode:ctf"), with words for it, and `other`, words for when another kind is chosen. null when
@@ -70,6 +81,26 @@ export function editorPick(features, arena) {
     the most of them, with { kind, serves, cannot }. `options` as generate's (size, curve, …), mode aside. */
 export function forModes(seed, ids, options = {}) {
   const pick = kindFor(ids);
-  const g = generate(seed, { ...options, mode: pick.kind });
+  // a map that fails its checks is tried again with the next seeds, a few times
+  let g = null;
+  for (let k = 0; k < TRIES && !(g && g.ok); k++) g = generate((seed + k) >>> 0, { ...options, mode: pick.kind });
   return { ...g, kind: pick.kind, serves: pick.serves, cannot: pick.cannot };
+}
+/** How many seeds forModes tries for a map that passes its checks. */
+const TRIES = 4;
+
+/** The words for random map `g` (forModes) made for arena `arena`, modes named by `name(id)`: what
+    it has, what it can't serve, and, for a map that failed its checks, which ones (not offered as
+    "spots placed"). */
+export function randomWords(g, arena, name = (id) => id) {
+  if (!g.ok) {
+    const failed = (g.checks || []).filter((c) => !c.ok).map((c) => `${c.name}${c.value ? ` (${c.value})` : ""}`);
+    return `This random map failed its checks${failed.length ? `: ${failed.join("; ")}` : ""}. Make another, or Discard it.`;
+  }
+  const served = g.serves.map(name);
+  return [served.length
+    ? `A random map for ${listOf(served)}, with ${served.length > 1 ? "their" : "its"} spots placed.`
+    : `A random map. None of ${arena}'s game modes reads its spots from a map, so it is a capture-the-flag map with its spots.`,
+  cannotWords(g.kind, g.cannot, name),
+  `Put it on ${arena}, make another, or Discard it.`].filter(Boolean).join(" ");
 }

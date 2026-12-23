@@ -533,6 +533,11 @@ test("nameSpots: names near each other don't overlap, and none runs off the canv
     const apart = a.x + a.w <= c.x || c.x + c.w <= a.x || a.y + a.h <= c.y || c.y + c.h <= a.y;
     assert.ok(apart, `${a.label.name} and ${c.label.name} apart`);
   }
+  // on a high-density canvas (768 drawn in 440 CSS px) a name by the edge keeps clear of the frame:
+  // its outline and some air, in the canvas's own pixels
+  const dpr = 768 / 440;
+  const edge = nameSpots([{ kind: "flagspot", team: 1, name: "Blue flag", x: 1022, y: 302 }], s, 0, 0, W, (t) => t.length * 7 * dpr, 14 * dpr, dpr);
+  assert.ok(edge[0].x + edge[0].w <= W - 6 * dpr && edge[0].x >= 6 * dpr, "inside the frame with room to spare");
   // zoomed in elsewhere: a label off the canvas gets no name pulled to its edge
   const off = nameSpots([{ kind: "spawn", team: 0, name: "Red spawn", x: 10, y: 10, r: 3 }], 8, -4000, -4000, W, (t) => t.length * 7, 14);
   assert.deepEqual(off, []);
@@ -632,4 +637,94 @@ test("builderMap: Discard on a new map after the arena's map changed goes back t
   await host.querySelector(".ab-draft").button("Discard changes").click();
   assert.equal(b.shown(), other.map);
   assert.match(host.querySelector("figcaption").textContent, /other\.lvl · the map with its labels/);
+});
+
+/* ------------------------------------------- a Put on under way keeps its draft (website#503 review) */
+
+/** A builder whose putOn (or check) waits on a gate the test opens. */
+function heldKit(which = "putOn") {
+  const gate = {};
+  const sent = [];
+  const over = which === "putOn"
+    ? { putOn: async (bytes, labels, before, how) => { sent.push({ bytes, labels, how }); await new Promise((r) => { gate.open = r; }); return { ok: true, pending: false, words: "duel-pit now uses duel-pit.lvl." }; } }
+    : { check: async () => { await new Promise((r) => { gate.open = r; }); return ""; },
+        putOn: async (bytes, labels, before, how) => { sent.push({ bytes, labels, how }); return { ok: true, pending: false, words: "duel-pit now uses duel-pit.lvl." }; } };
+  return { ...kit(over), gate, sentHeld: sent };
+}
+
+test("builderMap: a new map made while a Put on is sending is refused, and the Put on settles only what it sent", async () => {
+  const { host, b, gate, sentHeld } = heldKit("putOn");
+  const first = randomDraft(11), second = randomDraft(29);
+  b.draftMap(first.next);
+  const going = host.querySelector(".ab-draft").button("Put on duel-pit").click();
+  for (let i = 0; i < 20 && !gate.open; i++) await settle();
+  assert.ok(gate.open, "the Put on is sending");
+  assert.equal(sentHeld[0].how.whole, true, "a whole new map, said to putOn");
+  assert.equal(b.draftMap(second.next), null, "refused while sending");
+  assert.match(host.textContent, /A Put on to duel-pit is under way: make a new map once it's done\./);
+  assert.deepEqual(b.labels(), first.g.labels, "the draft on show is still the one being sent");
+  gate.open();
+  await going; await settle();
+  assert.ok(!b.dirty(), "what was sent is the arena's");
+  const { grid } = Lvl.parse(b.bytes());
+  assert.equal(Buffer.compare(Buffer.from(grid), Buffer.from(first.g.grid)), 0, "the arena's bytes are the sent map's tiles");
+  assert.equal(b.shown(), first.next.map, "and the map drawn is that one");
+  assert.equal(host.querySelector("figcaption").textContent, "duel-pit.lvl · the map with its labels");
+});
+
+test("builderMap: while Put on waits on its check, a new map is refused too, and nothing else is sent", async () => {
+  const { host, b, gate, sentHeld } = heldKit("check");
+  b.place("foundation.duel", row(DUEL, "SpawnB", b.labels()));
+  b.tap(440, 300);
+  const mine = b.labels();
+  const going = host.querySelector(".ab-draft").button("Put on duel-pit").click();
+  for (let i = 0; i < 20 && !gate.open; i++) await settle();
+  assert.equal(b.draftMap(randomDraft().next), null);
+  gate.open();
+  await going; await settle();
+  assert.equal(sentHeld.length, 1);
+  assert.deepEqual(sentHeld[0].labels, mine, "the labels Put on was pressed for");
+  assert.equal(sentHeld[0].how.whole, false, "not a new map");
+  assert.deepEqual(fromRegions(Elvl.regions(Lvl.parse(sentHeld[0].bytes).prefix)), mine);
+});
+
+test("builderMap: Use the new map, asked before a Put on began, waits for it", async () => {
+  const { host, b, gate } = heldKit("putOn");
+  b.place("foundation.duel", row(DUEL, "SpawnB", b.labels()));
+  b.tap(440, 300);
+  b.draftMap(randomDraft().next); // asks first: changes here
+  const use = host.querySelector(".ab-reload").button("Use the new map");
+  const going = host.querySelector(".ab-draft").button("Put on duel-pit").click();
+  for (let i = 0; i < 20 && !gate.open; i++) await settle();
+  const mine = b.labels();
+  await use.click();
+  assert.deepEqual(b.labels(), mine, "not swapped mid-send");
+  gate.open();
+  await going; await settle();
+  assert.ok(!b.dirty());
+});
+
+test("builderMap: a new map's draft says Put on moves the game modes' spots to it", () => {
+  const { host, b } = kit();
+  b.draftMap(randomDraft().next);
+  assert.match(host.querySelector(".ab-draft").textContent, /Put on also moves the game modes' spots to this map's\./);
+});
+
+test("builderMap: Load it while a Put on is sending waits, so what is drawn stays what was sent", async () => {
+  const { host, b, gate, sentHeld } = heldKit("check");
+  const first = randomDraft(11);
+  b.draftMap(first.next);
+  const going = host.querySelector(".ab-draft").button("Put on duel-pit").click();
+  for (let i = 0; i < 20 && !gate.open; i++) await settle();
+  const other = { bytes: classicMap(), map: { tiles: [10 | (10 << 12) | (1 << 24)], regions: [] }, labels: [], name: "other.lvl" };
+  b.offerReload(other, "changed.");
+  await host.querySelector(".ab-reload").button("Load it").click();
+  assert.match(host.textContent, /A Put on to duel-pit is under way: load the arena's map once it's done\./);
+  assert.equal(b.shown(), first.next.map, "not loaded over the send");
+  gate.open();
+  await going; await settle();
+  const { grid } = Lvl.parse(sentHeld[0].bytes);
+  assert.equal(Buffer.compare(Buffer.from(grid), Buffer.from(first.g.grid)), 0, "the random map was sent");
+  assert.equal(b.shown(), first.next.map);
+  assert.ok(!b.dirty());
 });

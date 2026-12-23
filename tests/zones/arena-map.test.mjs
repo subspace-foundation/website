@@ -51,8 +51,8 @@ function fakeSite({ uploadsOff = false, armory = ARMORY, armoryDown = false, upl
   return fetch;
 }
 
-const mapPart = async (fetch) => {
-  const box = await ownerEditors(fetch, ZID);
+const mapPart = async (fetch, opts = {}) => {
+  const box = await ownerEditors(fetch, ZID, opts);
   await settle();
   return box.all().find((e) => e.className === "ow-part" && e.children[0]._text === "Map");
 };
@@ -153,4 +153,15 @@ test("uploads off and no Armory maps: the note and the editor link, nothing to p
 test("My zones' Map part has no Random map: there is no builder's map to draw it on (website#477)", async () => {
   const sec = await mapPart(fakeSite());
   assert.equal(sec.all().find((e) => e.tagName === "BUTTON" && /^Random map/.test(e._text || "")), undefined);
+});
+
+test("Random map that fails says so in words, and the button works again (website#503 review)", async () => {
+  const sec = await mapPart(fakeSite(), { random: async () => { throw new Error("the zone didn't answer"); } });
+  const make = sec.all().find((e) => e.tagName === "BUTTON" && e._text === "Random map for its modes");
+  assert.ok(make);
+  await make.click();
+  await settle();
+  assert.match(sec.textContent, /No map was made: the zone didn't answer\. Try again\./);
+  assert.doesNotMatch(sec.textContent, /Making a map/);
+  assert.equal(make.disabled, false);
 });

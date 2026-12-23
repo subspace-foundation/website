@@ -24,7 +24,7 @@ import { upload, uploadWords, SITE_MAX } from "../uploads.js";
 import { Elvl } from "./elvl.js";
 import * as Labels from "./labels.js";
 import { Mapgen } from "./mapgen/index.js";
-import { editorPick } from "./mapgen/for-modes.js";
+import { editorPick, nextKind } from "./mapgen/for-modes.js";
 import { myArenas, sendSpawns, sendWords, zoneOp } from "./arena-send.js";
 import * as Lib from "./library.js";
 import { api, messageFor } from "../account.js";
@@ -322,24 +322,32 @@ const widthNote = () => { $("genwidthnote").hidden = $("genbaserow").hidden || N
 $("genlayout").addEventListener("change", genControls);
 // Random map for the arena's modes (website#477): with an arena picked, the kind of random map starts
 // at the one that places the spots its game modes read; a kind the player chose stays theirs.
-let genChosen = false, genPick = null;
+// the kind the editor opened at, and whether the kind shown came from an arena
+const genStart = $("genlayout").value;
+let genChosen = false, genAuto = false, genPick = null;
 /** The line under the kind: what the arena's modes get from it, or which kind they need. */
 function genForNote() {
   const note = $("genfor");
   note.hidden = !genPick;
   note.textContent = !genPick ? "" : $("genlayout").value === genPick.value ? genPick.words : genPick.other;
 }
-$("genlayout").addEventListener("change", () => { genChosen = true; genForNote(); });
+$("genlayout").addEventListener("change", () => { genChosen = true; genAuto = false; genForNote(); });
+/** Shows the kind for the arena's pick (nextKind). */
+function genKind() {
+  const next = nextKind({ start: genStart, auto: genAuto, chosen: genChosen }, genPick);
+  genAuto = next.auto;
+  if (next.value !== null && $("genlayout").value !== next.value) { $("genlayout").value = next.value; genControls(); }
+  genForNote();
+}
 async function genForArena(a) {
   genPick = null;
+  if (!a) { genKind(); return; }
   genForNote();
-  if (!a) return;
   const r = await zoneOp(window.fetch.bind(window), a.zoneId, "arena_content", { name: a.arena });
   if (picked !== a) return; // another arena picked meanwhile
   const c = r.ok && r.data && r.data.ok ? r.data.ok : null;
   genPick = c ? editorPick(c.features, a.arena) : null;
-  if (genPick && !genChosen) { $("genlayout").value = genPick.value; genControls(); }
-  genForNote();
+  genKind();
 }
 $("genwidth").addEventListener("change", widthNote);
 genControls();

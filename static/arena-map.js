@@ -57,7 +57,9 @@ export async function showMapPart(box, kit) {
       make.disabled = true;
       say(rmsg, "Making a map for the arena's game modes…", "info");
       let words = "";
-      try { words = await random(); } finally { make.disabled = false; }
+      try { words = await random(); } catch (err) {
+        words = `No map was made: ${err && err.message ? err.message : "something went wrong making it"}. Try again.`;
+      } finally { make.disabled = false; }
       if (left()) return;
       say(rmsg, words || "", "info");
     });

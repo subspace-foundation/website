@@ -33,7 +33,7 @@ import { fromRegions } from "./map/labels.js";
 import { splitAllowed } from "./map/arena-send.js";
 import { mapOf } from "./map-place.js";
 import { Lvl } from "./map/lvl.js";
-import { forModes, cannotWords } from "./map/mapgen/for-modes.js";
+import { forModes, randomWords } from "./map/mapgen/for-modes.js";
 import { putOnArena, putWords, ownCopyWords } from "./map/library.js";
 import { upload, uploadWords } from "./uploads.js";
 import { joinHref } from "./arena-directory.js";
@@ -1137,6 +1137,9 @@ export function mount(doc = document, env = {}) {
     // now and then while one is pending, and when it comes back into view.
     const heldWords = (p) => `${p.name} is waiting to go on ${arena} once it's empty, put on from elsewhere. Placing waits for it: a Put on from here would replace it unseen. This page picks it up once it's in.`;
     let poll = null, pendingSha = "";
+    // what a pending Put on from here owes once its map goes in: the spots and spawns to write from
+    // its labels ({ labels, before, whole }); dropped when another map takes its place
+    let owed = null;
     const later = (fn, ms) => { const t = (win.setTimeout || setTimeout)(fn, ms); t?.unref?.(); return t; };
     /** While a map is pending, arena_content is read again every POLL_MS, while the page is in
         view (a hidden page reads nothing: coming back into view catches up, as on focus). get_map
@@ -1204,6 +1207,7 @@ export function mount(doc = document, env = {}) {
         const ours = p.sha256 && p.sha256 === (await shaOf(mine));
         if (left()) return "";
         b.hold(ours ? "" : heldWords(p));
+        if (!ours) owed = null;
         if (!was) b.notify();
         return ours ? "" : heldWords(p);
       }
@@ -1216,10 +1220,24 @@ export function mount(doc = document, env = {}) {
         if (was) {
           download(now.bytes);
           b.notify();
-          b.say(`${fileName} is in: ${arena} plays it now. A spot on it that a game mode isn't using has Use it.`);
+          const due = owed;
+          owed = null;
+          if (!due) {
+            b.say(`${fileName} is in: ${arena} plays it now. A spot on it that a game mode isn't using has Use it.`);
+            return "";
+          }
+          // the spots and spawns its Put on held back while it was pending, written now
+          b.say(`${fileName} is in: ${arena} plays it now. Setting the game modes' spots from it…`);
+          putting = true;
+          let more;
+          try { more = await settleAll(due.labels, due.before, due.whole); } finally { putting = false; }
+          if (left() || !more) return "";
+          b.notify();
+          b.say([`${fileName} is in: ${arena} plays it now.`, ...more].join(" "));
         }
         return "";
       }
+      owed = null;
       const mm = now.bytes ? mapOf(now.bytes) : null;
       if (!mm) return `${arena}'s map has changed since this page read it, and it couldn't be read here. Reload the page before Put on.`;
       const next = { bytes: now.bytes, map: mm, labels: labelsOf(mm), name: now.name };
@@ -1269,15 +1287,27 @@ export function mount(doc = document, env = {}) {
       check: async () => sync(await readArena(), true),
       // `putting` lasts the whole Put on, the settings writes after it included: a focus or map op
       // meanwhile doesn't take this page's own new map for one changed elsewhere
-      putOn: async (out, labels, before) => {
+      putOn: async (out, labels, before, how = {}) => {
         putting = true;
-        try { return await putOnHere(out, labels, before); } finally { putting = false; }
+        try { return await putOnHere(out, labels, before, !!how.whole); } finally { putting = false; }
       },
       onPut: o.onPut,
       // the arena's map, loaded here: its name for the next Put on, and Download
       onLoad: (next) => { fileName = next.name || fileName; download(next.bytes); },
     });
-    async function putOnHere(out, labels, before) {
+    /** What a Put on sets once its map plays: each game mode's spots from the map's labels (on a
+        `whole` new map, replacing the ones the arena held: they were the old map's) and the spawns
+        added or moved. The words, or null when the page was left. */
+    async function settleAll(labels, before, whole) {
+      const more = [];
+      for (const fn of o.settlers) { try { more.push(...await fn(labels, { replace: whole })); } catch { /* a part gone meanwhile */ } }
+      if (left()) return null;
+      const sp = await writeSpawns(before, labels);
+      if (left()) return null;
+      if (sp) more.push(sp);
+      return more;
+    }
+    async function putOnHere(out, labels, before, whole) {
         const refusedOp = { ok: false, status: 0, error: { code: "unknown", message: "" } };
         for (const fn of o.starters || []) { try { fn(); } catch { /* a part gone meanwhile */ } }
         const res = await putOnArena({
@@ -1294,17 +1324,14 @@ export function mount(doc = document, env = {}) {
           // the arena keeps its old map, whose spots stay, until this one goes in: nothing is
           // written now. Once it's in, the checklists say which spots a mode isn't using.
           pendingNow = true;
+          owed = { labels, before, whole };
           watchPending();
-          return { ok: true, pending: true, words: `${words} Once it's in, Map and modes shows any of its spots a game mode isn't using yet, with Use it, and its spawns can be set under Settings.` };
+          return { ok: true, pending: true, words: `${words} Once it's in, this page sets the game modes' spots and the spawns from it, if it is still open; otherwise Map and modes offers them with Use it.` };
         }
         fileName = name;
         download(out);
-        const more = [];
-        for (const fn of o.settlers) { try { more.push(...await fn(labels)); } catch { /* a part gone meanwhile */ } }
-        if (left()) return null;
-        const sp = await writeSpawns(before, labels);
-        if (left()) return null;
-        if (sp) more.push(sp);
+        const more = await settleAll(labels, before, whole);
+        if (!more) return null;
         return { ok: true, pending: false, words: [words, ...more].join(" ") };
     }
     // Use it sets spots from the arena's own map: not over a draft, nor while a map is pending
@@ -1359,15 +1386,12 @@ export function mount(doc = document, env = {}) {
       const bytes = Lvl.serialize(g.grid, null);
       const mm = mapOf(bytes);
       if (!mm) return "The random map couldn't be drawn. Try again.";
-      const served = g.serves.map(nameOf);
-      const words = [served.length
-        ? `A random map for ${list(served)}, with ${served.length > 1 ? "their" : "its"} spots placed.`
-        : `A random map. None of ${arena}'s game modes reads its spots from a map, so it is a capture-the-flag map with its spots.`,
-      cannotWords(g.kind, g.cannot, nameOf),
-      `Put it on ${arena}, make another, or Discard it.`].filter(Boolean).join(" ");
+      const served = g.ok ? g.serves.map(nameOf) : [];
+      const words = randomWords(g, arena, nameOf);
       const drawn = b.draftMap({ bytes, map: mm, labels: g.labels, name: "Random map", words });
+      if (drawn === null) return `A Put on to ${arena} is under way: make a new map once it's done.`;
       box.scrollIntoView?.({ block: "start", behavior: "smooth" });
-      const made = served.length ? `Made a map for ${list(served)}` : "Made a map";
+      const made = !g.ok ? "Made a map that failed its checks" : served.length ? `Made a map for ${list(served)}` : "Made a map";
       return drawn ? `${made}: it is on the map above, as a draft.` : `${made}. The map above asks first, as this page has changes of its own.`;
     }
     return { builder: b, link(x) { dl = x; }, random };
@@ -1401,7 +1425,7 @@ export function mount(doc = document, env = {}) {
     const got = lvl ? { name: m.name, bytes } : null;
     if (!small && bytes && globalThis.Blob && globalThis.URL && URL.createObjectURL) {
       // the arena's map, named so, as a new map (Random map) may be the draft on show above it
-      const a = el("a", "btn btn-secondary btn-sm", `Download ${arena}'s map`);
+      const a = el("a", "btn btn-secondary btn-sm", `Download the map of ${arena}`);
       a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
       urls.push(a.href);
       a.download = `${arena}.lvl`;

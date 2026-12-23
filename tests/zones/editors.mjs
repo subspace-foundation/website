@@ -8,7 +8,7 @@ import { zoneHasOwnerFeatures } from "../../static/zone-owner-features.js";
 
 /** The editors of `arena` in zone `zid` (all parts, or `parts`), for an owner or (`comod`) a
     co-moderator, against `fetch`. Returns the box, class ow-editors, once it has settled. */
-export async function ownerEditors(fetch, zid, { arena = "duel-pit", comod = false, parts, settle = 60 } = {}) {
+export async function ownerEditors(fetch, zid, { arena = "duel-pit", comod = false, parts, settle = 60, random } = {}) {
   const doc = { createElement: (t) => new El(t, doc) };
   const el = (tag, cls, text) => {
     const e = doc.createElement(tag);
@@ -24,7 +24,7 @@ export async function ownerEditors(fetch, zid, { arena = "duel-pit", comod = fal
   const top = el("body");
   top.append(box);
   doc.querySelector = (s) => top.querySelector(s);
-  await showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left: () => false, policy: i.arenas || null, fetchImpl: fetch, zid, comod, features: zoneHasOwnerFeatures(i), parts });
+  await showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left: () => false, policy: i.arenas || null, fetchImpl: fetch, zid, comod, features: zoneHasOwnerFeatures(i), parts, ...(random ? { random } : {}) });
   for (let n = 0; n < settle; n++) await tick();
   return box;
 }
