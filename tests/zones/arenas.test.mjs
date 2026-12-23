@@ -166,7 +166,7 @@ function fakeZone({ rights, staff = false, records = [], refuse = {}, filler = 0
     if (path === "/api/me/zones") res = [200, { zones: [ZONE] }];
     else if (path === `/api/me/zones/${ZID}/ops`) res = answer(body.op, body.args || {});
     // what the zone says Nova may do (website#501); left out, the route isn't there: not known
-    else if (rights !== undefined && path === `/api/me/zones/${ZID}/rights`) res = [200, { ok: rights }];
+    else if (rights !== undefined && path === `/api/me/zones/${ZID}/rights`) res = [200, typeof rights === "function" ? await rights() : { ok: rights }];
     else res = [404, { error: { code: "not_found", message: "" } }];
     const [status, data] = res;
     return { ok: status < 300, status, headers: { get: () => null }, json: async () => data };
@@ -605,4 +605,19 @@ test("rights: For the zone's staff shows only to zonelink_arenas holders, as the
   const older = fakeZone({ staff: true, records, rights: null });
   const { body: b3 } = await openTab(older);
   assert.equal(section(b3, "For the zone's staff").hidden, false, "a zone without my_rights: as before");
+});
+
+test("rights: the view draws while the zone answers; the staff section shows once it says (website#501)", async () => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const staff = { zone: { group: "smod", level: "smod", capabilities: ["zonelink_arenas"] }, arenas: [] };
+  const fetch = fakeZone({ staff: true, records: [{ name: "duel", owner: "lyra", state: "requested", pitch: "Duels." }], rights: async () => { await held; return { ok: staff }; } });
+  const { body } = await openTab(fetch);
+  assert.ok(section(body, "Start an arena"), "the rest of the view is drawn");
+  assert.ok(ops(fetch).includes("list_my_arenas"), "and read");
+  assert.equal(section(body, "For the zone's staff").hidden, true, "the staff section waits");
+  release();
+  await settle();
+  assert.equal(section(body, "For the zone's staff").hidden, false);
+  assert.ok(section(body, "For the zone's staff").all().find((e) => e.getAttribute("aria-label") === "Approve: duel"));
 });

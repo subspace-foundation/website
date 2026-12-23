@@ -27,7 +27,7 @@ import { controlKinds, controlRefusal } from "./arena-controls.js";
 import { showBots, zoneHasBots, ownersMayBots } from "./zone-bots.js";
 import { showScripts } from "./script-editor.js";
 import { zoneHasScripts, NO_SCRIPT_OPS_NOTE } from "./script.js";
-import { myRights, arenaRights, may, botsZoneWide, rightKinds, rightControls, groupWords, notYoursWords } from "./zone-rights.js";
+import { myRights, arenaRights, may, botsZoneWide, decidesArenas, rightKinds, rightControls, groupWords, notYoursWords } from "./zone-rights.js";
 import { decodeLvl, drawLvl } from "./lvl-view.js";
 import { builderMap, spawnChanges, spawnName } from "./arena-builder/place.js";
 import { fromRegions, spawnSettings } from "./map/labels.js";
@@ -471,6 +471,15 @@ export function mount(doc = document, env = {}) {
 
   // Reuse the status checks when the list is filtered.
   const zoneArenas = new WeakMap();
+  // whether the player decides on arenas in a zone (website#501): asked once per zone each time the
+  // list is loaded (keyed by its rows), never kept past that
+  const decidesIn = new WeakMap();
+  const decidesThere = (zone) => {
+    let m = decidesIn.get(rows);
+    if (!m) { m = new Map(); decidesIn.set(rows, m); }
+    if (!m.has(zone)) m.set(zone, myRights(zone, fetchImpl).then(decidesArenas));
+    return m.get(zone);
+  };
   function table(list, want) {
     let pending = Promise.resolve();
     const t = el("table", "ma-table");
@@ -502,10 +511,11 @@ export function mount(doc = document, env = {}) {
           pending = pending.then(() => isZoneArena(r.zone, r.arena));
           zoneArenas.set(r, pending);
         }
-        zoneArenas.get(r).then((configured) => {
+        zoneArenas.get(r).then(async (configured) => {
           if (!configured) return;
           name.append(el("span", "badge", "Zone arena"));
-          if (zoneAdopts(info) && !nameProblem(r.arena)) {
+          // Adopt is for the zone's staff with zonelink_arenas, as the zone says
+          if (zoneAdopts(info) && !nameProblem(r.arena) && await decidesThere(r.zone)) {
             acts.append(link("Adopt", MY_ARENAS_PATH + arenaHash(r) + "&adopt=1"));
           }
         });
@@ -614,9 +624,14 @@ export function mount(doc = document, env = {}) {
     const content = role !== "read" ? ask(zone, "arena_content", { name: arena }) : Promise.resolve(null);
     // What the zone says this player may do here (website#501), asked each time the page opens:
     // null where it isn't known (a zone before zone-link 0.28.0), and the tools are as before.
+    if (role !== "read") arenaView.append(el("p", "hint ma-reading", `Reading your rights in ${arena}…`));
     const rights = role !== "read" ? await myRights(zone, fetchImpl) : null;
     if (left()) return;
+    arenaView.replaceChildren();
     const ar = arenaRights(rights, arena);
+    // deciding on arenas (giving one an owner, suspending, closing, giving it away) is for the zone's
+    // staff with zonelink_arenas, as the zone says; not known: as before (the zone decides)
+    const decides = decidesArenas(rights);
 
     // the frame: a side menu that stays in view, and beside it the bar and the part
     const grid = el("div", "ab");
@@ -747,14 +762,18 @@ export function mount(doc = document, env = {}) {
       if (!again) part.append(box); // shown again in place
       return showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, comod: asComod, rights: ar, features: featuresOn, parts, head: false, ...more });
     };
-    const offFor = (cap, what, operator) => off(ar && !ar.caps.has(cap) ? notYoursWords(what) : operator);
+    // a part the rights here don't include: for the player's own record that isn't open, that's why
+    const notYours = (what) => (ar && ar.record && ar.record !== "active" && (ar.from === "owner" || ar.from === "comod")
+      ? `${arena} is ${stateWords(ar.record).toLowerCase()} now, so ${what} can't be changed from here.`
+      : notYoursWords(what));
+    const offFor = (cap, what, operator) => off(ar && !ar.caps.has(cap) ? notYours(what) : operator);
     // co-moderators named here: the owner, or (as the zone says) whoever has arena_comods, for an
     // arena with an owner's record
     const comodsOk = ar ? ar.caps.has("arena_comods") && (role === "owner" || role === "comod" || !!(row && row.owner)) : role === "owner";
     const off = (text) => part.append(el("p", "hint ow-off", text));
 
     if (tab === "overview") {
-      await overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join, content, ctl, comodsOk });
+      await overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join, content, ctl, comodsOk, decides });
     } else if (tab === "map") {
       // Map and modes (website#475, #476): the arena's map with its labels beside the game modes and
       // bundles, then the map's own part. Place it on a mode's checklist places the missing spot on
@@ -797,7 +816,7 @@ export function mount(doc = document, env = {}) {
       const map = await drawMap(z, arena, mapCol, left, false, mapAnswer, build);
       if (left()) return;
       if (role !== "read") {
-        if (!featuresOn) sideOff(zoneHasOwnerFeatures(i) ? notYoursWords("its game modes and bundles") : "This zone doesn't let arena owners add game modes or bundles from the site.");
+        if (!featuresOn) sideOff(zoneHasOwnerFeatures(i) ? notYours("its game modes and bundles") : "This zone doesn't let arena owners add game modes or bundles from the site.");
         else {
           const box = el("div", "ma-part");
           side.append(box);
@@ -812,7 +831,7 @@ export function mount(doc = document, env = {}) {
         mapPart = el("div", "ma-part");
         side.append(mapPart);
         await editors(["map"], mapPart, true, { random });
-      } else if (ar && !ar.caps.has("arena_upload")) sideOff(notYoursWords("changing its map"));
+      } else if (ar && !ar.caps.has("arena_upload")) sideOff(notYours("its map"));
       else if (!comod) sideOff("This zone's operator has not turned on map changes from the site.");
       if (left()) return;
       const sp = el("p", "hint ma-spawns");
@@ -820,7 +839,7 @@ export function mount(doc = document, env = {}) {
       side.append(sp);
     } else if (tab === "bots") {
       if (!zoneHasBots(i)) { off("This zone does not manage bots through the site."); return; }
-      if (ar && !ar.caps.has("arena_bots")) { off(notYoursWords("its bots")); return; }
+      if (ar && !ar.caps.has("arena_bots")) { off(notYours("its bots")); return; }
       // a zone-wide arena_bots or zonelink_arenas sets bots whatever OwnerWrites says
       const staffBots = ar ? botsZoneWide(rights) : role === "staff";
       if (!staffBots && !ownersMayBots(policy)) { off("This zone's operator has not turned on bots from the site for arena owners, so this arena's bots are managed in the zone itself."); return; }
@@ -832,7 +851,7 @@ export function mount(doc = document, env = {}) {
     } else if (tab === "look") {
       const look = el("div", "ma-part");
       if (kinds.has("files") || kinds.has("pack")) await editors(["files", "pack", "armory"], look);
-      else if (ar && !ar.caps.has("arena_upload")) off(notYoursWords("its level files and pack"));
+      else if (ar && !ar.caps.has("arena_upload")) off(notYours("its level files and pack"));
       else if (!comod) off("This zone's operator has not turned on level files or packs from the site.");
       if (left()) return;
       if (kinds.has("files")) {
@@ -873,8 +892,11 @@ export function mount(doc = document, env = {}) {
         part.append(box);
         await showComods(box, { el, say, ask, zoneMessage, left, zid: zone, policy, arena });
         if (left()) return;
+      } else if (ar && zoneHasComods(i) && (role === "owner" || role === "comod") && !ar.caps.has("arena_comods")) {
+        off(notYours("its co-moderators"));
       } else if (role === "staff") {
-        off("Suspending, closing and giving an arena to another player are on My zones (Arena requests).");
+        if (decides) off("Suspending, closing and giving an arena to another player are on My zones (Arena requests).");
+        else off("Its co-moderators are named by its owner, and deciding on arenas is for the zone's staff who look after its arenas.");
       } else if (role === "comod") {
         off("Only the arena's owner names its co-moderators. To stop helping with this arena, step down on My zones (Arena requests).");
       } else {
@@ -958,7 +980,7 @@ export function mount(doc = document, env = {}) {
     if (pickSec) pickSec.hidden = true;
   }
 
-  async function overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join, content, ctl, comodsOk }) {
+  async function overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join, content, ctl, comodsOk, decides = true }) {
     const split = el("div", "ab-split");
     const mapBox = el("div", "ma-ov-map");
     const info = el("div", "ma-ov-info");
@@ -1032,12 +1054,14 @@ export function mount(doc = document, env = {}) {
         await showComods(box, { el, say, ask, zoneMessage, left, zid: z.zone_id, policy, arena });
         if (left()) return;
       }
-      if (role === "staff" && zoneAdopts(i)) {
+      // giving an arena an owner needs the zone-wide zonelink_arenas (`decides`)
+      if (role === "staff" && decides && zoneAdopts(i)) {
         await adoptPart(z, arena, part, left);
         if (left()) return;
       }
       const requests = `${ZONES_PATH}#${new URLSearchParams({ zone: z.zone_id, tab: "requests" })}`;
-      if (role !== "owner") {
+      // staff without zonelink_arenas have no decisions on My zones: nothing to point them to
+      if (role !== "owner" && (role !== "staff" || decides)) {
         const more = el("p", "hint ma-more");
         more.append(role === "staff"
           ? "Suspending, closing and giving an arena to another player are on "

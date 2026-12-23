@@ -37,11 +37,17 @@ export async function myRights(zid, fetchImpl = globalThis.fetch) {
 
 const capsOf = (x) => new Set(x && Array.isArray(x.capabilities) ? x.capabilities.filter((c) => typeof c === "string") : []);
 
-/** The player's rights in arena `arena`, from `rights` (myRights): { group, level, from, caps } with
-    caps a Set of capability names; null when `rights` is null (not known). The entry is the arena's
-    own; for a public arena (a number) the zone's "(public)" entry; for a numbered copy of a staff
-    list's arena (duel2) that arena's (duel), since a staff list line covers its copies; else the
-    zone-wide group's. A zone-wide `zonelink_arenas` allows every owner op in every arena. */
+/** The player's rights in arena `arena`, from `rights` (myRights): { group, level, from, record,
+    caps } with caps a Set of capability names, record the state of the player's own record there
+    (or null); null when `rights` is null (not known). The entry is the arena's own; for a public
+    arena (a number) the zone's "(public)" entry; for a numbered copy (duel2) its base name's (duel),
+    since a staff list line covers its copies; else the zone-wide group's. The caps are the entry's
+    with the zone-wide group's (the zone counts both), and a zone-wide `zonelink_arenas` allows every
+    owner op in every arena.
+    A copy has no record of the player's: where the base name's entry is their record's (owned or
+    co-moderated, `record` set), its caps may be the record's grants, which hold only in that arena,
+    and the zone's answer doesn't say which of them a staff line there gives. So the copy gets the
+    zone-wide group's alone: the site offers less, never more, and the zone decides each request. */
 export function arenaRights(rights, arena) {
   if (!rights || typeof rights !== "object" || !rights.zone) return null;
   const list = Array.isArray(rights.arenas) ? rights.arenas.filter((a) => a && typeof a.arena === "string") : [];
@@ -50,16 +56,18 @@ export function arenaRights(rights, arena) {
   if (!e && /^[0-9]+$/.test(name)) e = list.find((a) => a.arena === "(public)");
   if (!e) {
     const base = name.replace(/[0-9]+$/, "");
-    // an owner's or co-mod's entry names exactly its record's arena: only a staff list's covers copies
-    if (base && base !== name) e = list.find((a) => a.arena === base && a.from !== "owner" && a.from !== "comod");
+    const b = base && base !== name ? list.find((a) => a.arena === base) : null;
+    if (b && (b.record === null || b.record === undefined)) e = b; // a staff line's: it covers copies
   }
+  const zoneCaps = capsOf(rights.zone);
   const from = e || rights.zone;
-  const caps = capsOf(from);
-  if (capsOf(rights.zone).has("zonelink_arenas")) for (const c of ARENA_CAPS) caps.add(c);
+  const caps = new Set([...zoneCaps, ...capsOf(e)]);
+  if (zoneCaps.has("zonelink_arenas")) for (const c of ARENA_CAPS) caps.add(c);
   return {
     group: typeof from.group === "string" ? from.group : "",
     level: typeof from.level === "string" ? from.level : "",
     from: e ? (typeof e.from === "string" ? e.from : "") : "zone",
+    record: e && typeof e.record === "string" ? e.record : null,
     caps,
   };
 }

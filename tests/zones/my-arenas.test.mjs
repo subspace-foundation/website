@@ -81,7 +81,8 @@ function fakeSite({ rights, writes = ["settings", "map", "files", "pack", "bots"
     [`GET /api/me/zones/${ZID}/catalogue`]: [200, { features: catalogue, blocked: false, installed_known: false }],
     "GET /api/me/uploads": [200, { uploads: [] }],
     // what the zone says Nova may do (website#501); left out, the route isn't there: not known
-    ...(rights !== undefined ? { [`GET /api/me/zones/${ZID}/rights`]: [200, { ok: rights }] } : {}),
+    // (a function answers it when it likes: `() => Promise<{ ok }>`)
+    ...(rights !== undefined ? { [`GET /api/me/zones/${ZID}/rights`]: [200, typeof rights === "function" ? rights : { ok: rights }] } : {}),
   });
   // an answer `{ refuse: [status, body] }` is the site's refusal of a relayed op
   const f = async (path, init) => {
@@ -571,8 +572,8 @@ test("mount: #zone-name finds the zone by the name it gives itself", async () =>
 /** fakeSite, with a zone that lists adopt_arena (zone-link 0.20.1) and knows records only for the
     arenas in `records`; `refuse` makes adopt_arena fail with that zone code. Nova is staff in pub
     and duel2v2, neither of which has a record. */
-function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true, statusError = "" } = {}) {
-  const base = fakeSite({ ops: ["zone_info", "list_arenas", "arena_status", "transfer_arena", ...(adopts ? ["adopt_arena"] : [])] });
+function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true, statusError = "", rights } = {}) {
+  const base = fakeSite({ rights, ops: ["zone_info", "list_arenas", "arena_status", "transfer_arena", ...(adopts ? ["adopt_arena"] : [])] });
   const recs = new Set(records);
   const mine = [rec("duel-pit", "nova")];
   const res = (status, body) => ({ ok: status < 300, status, headers: { get: () => null }, json: async () => body });
@@ -2461,7 +2462,7 @@ test("rights: a moderator by the staff list changes settings, bots and controls,
 
   const map = await viewOf("pub", "map", rights);
   assert.ok(!map.view.querySelector("[data-part=map]"), "no map upload");
-  assert.match(map.view.textContent, /Your rights in this arena don't include changing its map\./);
+  assert.match(map.view.textContent, /Your rights in this arena don't include its map\./);
   assert.ok(!map.view.querySelector(".of-add"), "no adding a bundle");
 
   const bots = await viewOf("pub", "bots", rights);
@@ -2551,4 +2552,44 @@ test("rights: a co-mod the zone gives arena_comods names co-mods too", async () 
   rights.arenas = rights.arenas.map((a) => (a.arena === "race" ? { ...a, capabilities: [...MOD_CAPS, "arena_comods"] } : a));
   const crew = await viewOf("race", "crew", rights);
   assert.ok(crew.view.querySelector(".ma-comods"), "the co-mods part");
+});
+
+test("rights: Adopt and Give this arena an owner are for zonelink_arenas holders; a moderator sees neither, and isn't pointed to My zones", async () => {
+  const mod = rightsFor();
+  const holder = rightsFor();
+  holder.zone = { group: "smod", level: "smod", capabilities: ["zonelink_arenas"] };
+  for (const [rights, shown, what] of [[mod, false, "a moderator"], [holder, true, "a holder"], [null, true, "a zone without my_rights"]]) {
+    const list = await open("", adoptSite({ rights }));
+    const row = list.root.querySelector(".ma-staff").querySelectorAll("tr").find((tr) => tr.textContent.includes("npcs"));
+    assert.match(row.textContent, /Zone arena/, what);
+    assert.equal(row.querySelectorAll("a").some((a) => a.textContent === "Adopt"), shown, `Adopt for ${what}`);
+    const ov = await open(`#zone=${ZID}&arena=pub`, adoptSite({ rights }));
+    const view = ov.root.querySelector("#ma-arena");
+    assert.equal(!!view.querySelector(".ma-adopt"), shown, `Give this arena an owner for ${what}`);
+    assert.equal(/Suspending, closing and giving an arena to another player are on/.test(view.textContent), shown, `the pointer to My zones for ${what}`);
+  }
+});
+
+test("rights: an owner's own arena that isn't open says why its parts are off, not that their rights don't include them", async () => {
+  const rights = rightsFor();
+  rights.arenas = rights.arenas.map((a) => (a.arena === "duel-pit" ? { ...a, record: "suspended", capabilities: [] } : a));
+  const s = await viewOf("duel-pit", "settings", rights);
+  assert.match(s.view.textContent, /duel-pit is suspended now, so its settings can't be changed from here\./);
+  assert.doesNotMatch(s.view.textContent, /Your rights in this arena/);
+  const crew = await viewOf("duel-pit", "crew", rights);
+  assert.ok(!crew.view.querySelector(".ma-comods"));
+  assert.match(crew.view.textContent, /duel-pit is suspended now, so its co-moderators can't be changed from here\./);
+});
+
+test("rights: the arena page says it is reading the rights while the zone answers, then draws", async () => {
+  let release;
+  const rights = () => new Promise((r) => { release = () => r({ ok: rightsFor() }); });
+  const fetch = fakeSite({ rights, ops: RIGHTS_OPS });
+  const { root } = await open(`#zone=${ZID}&arena=pub&tab=settings`, fetch);
+  const view = root.querySelector("#ma-arena");
+  assert.match(view.textContent, /Reading your rights in pub…/);
+  release();
+  for (let i = 0; i < 10; i++) await settle();
+  assert.doesNotMatch(view.textContent, /Reading your rights/);
+  assert.ok(view.querySelector("[data-part=settings]"));
 });

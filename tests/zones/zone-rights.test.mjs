@@ -102,3 +102,21 @@ test("myRights: an answer without the zone-wide group isn't a rights answer: not
   assert.equal(await myRights("z1", answer({ ok: { zone: "sysop", arenas: [] } })), null);
   assert.equal(await myRights("z1", answer({ ok: "yes" })), null);
 });
+
+test("the caps are the entry's with the zone-wide group's; a copy of a record's arena never gets the record's", () => {
+  const rights = {
+    zone: { group: "botmod", level: "mod", capabilities: ["arena_bots"] },
+    arenas: [
+      { arena: "pub", group: "pubset", level: "mod", from: "staff", record: null, capabilities: ["arena_settings"] },
+      // owner of duel who also has a staff line there: one entry, the zone's answer merges them
+      { arena: "duel", group: "duelstaff", level: "smod", from: "staff", record: "active", capabilities: ["arena_settings", "arena_upload", "arena_comods"] },
+    ],
+  };
+  assert.deepEqual([...arenaRights(rights, "pub").caps].sort(), ["arena_bots", "arena_settings"], "the union");
+  assert.deepEqual([...arenaRights(rights, "pub2").caps].sort(), ["arena_bots", "arena_settings"], "a staff line's copy");
+  const copy = arenaRights(rights, "duel2");
+  assert.deepEqual([...copy.caps], ["arena_bots"], "the zone-wide group's alone: the entry's caps may be the record's grants");
+  assert.equal(copy.from, "zone");
+  assert.equal(copy.record, null);
+  assert.equal(arenaRights(rights, "duel").record, "active");
+});

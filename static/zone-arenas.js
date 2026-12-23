@@ -837,8 +837,10 @@ export async function showArenas(z, body, ctx) {
   // The decisions are for the zone's staff with zonelink_arenas, as the zone says (website#501):
   // hidden for anyone else. A zone that can't say (before zone-link 0.28.0) shows them as before,
   // and refuses anyone not on its staff list. Asked once each time the view opens.
+  // Hidden until the zone answers, while the rest of the view draws.
   const rightsRead = myRights(zid, ctx.fetchImpl);
   let decides = true;
+  staff.hidden = true;
 
   // --- log
   const logSec = section("Arena log");
@@ -1044,9 +1046,6 @@ export async function showArenas(z, body, ctx) {
   }
 
   async function refresh() {
-    decides = decidesArenas(await rightsRead);
-    if (left()) return;
-    staff.hidden = !decides;
     const my = await ask(zid, "list_my_arenas");
     if (!my || left()) return;
     if (!my.ok) {
@@ -1074,6 +1073,9 @@ export async function showArenas(z, body, ctx) {
       renderHelping(helping);
     }
 
+    decides = decidesArenas(await rightsRead);
+    if (left()) return;
+    staff.hidden = !decides;
     const log = await readNewEvents();
     if (!log || left()) return;
     if (!log.ok) {
