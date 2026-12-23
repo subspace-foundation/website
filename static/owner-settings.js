@@ -16,7 +16,12 @@
    the top fills its owner settings into the rows, with how many were filled in, already the same and
    skipped (each skipped line with its reason: one the zone locks, a pack, a value its type refuses,
    a line that isn't a setting), for the same Review and apply. More than 64 changes go in batches,
-   the preview and the write both. After Apply, a zone that lets owners restart offers a restart. */
+   the preview and the write both. After Apply, a zone that lets owners restart offers a restart.
+   With OwnerSettings = all (zone-link 0.27.0, zone_info's arenas.owner_settings_all), every setting
+   of the arena that isn't locked is an owner setting: arena_content lists the typed ones and the
+   arena's others as text, "Add a setting" adds one the arena doesn't have yet, and a settings file's
+   unknown lines become new settings instead of being skipped. A locked setting (Locked settings in
+   zone-link) is refused here with its reason, before the zone is asked. */
 
 import { shipWizard, shipOf } from "./ship-wizard.js";
 import { spawnPlacer, spawnTeams, isSpawnSetting } from "./owner-spawns.js";
@@ -24,6 +29,53 @@ import { parse, sortOut, sizeProblem, batches, importWords } from "./settings-fi
 import { restartOffer } from "./arena-look.js";
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+
+/* ------------------------------------------------------------ locked settings (zone-link 0.27.0) */
+
+/** A section or key as the zone takes it: 1–64 letters, digits, _ and -. */
+export const SETTING_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The type of a setting only OwnerSettings = all makes an owner setting. */
+export const ALL_TYPE = Object.freeze({ type: "text", max: 1024 });
+
+const LOCKED_SECTIONS = new Map([
+  ["packs", "packs change only on the Look tab"],
+  ["modules", "it loads modules"],
+  ["lua", "it loads modules"],
+  ["npc", "it holds the zone's NPC limits"],
+  ["grants", "it gives players rights"],
+  ["security", "it gives players rights"],
+  ["features", "it is the zone's own policy"],
+  ["zonelink", "it is the zone's own policy"],
+  ["arenas", "it is the zone's own policy"],
+  ["ownersettingtext", "it is the operator's wording for owner settings"],
+]);
+const DENIED_GENERAL = new Map([
+  ["map", "the map changes on the Map tab"],
+  ["levelfiles", "level files change on the Files tab"],
+  ["scoregroup", "it shares points with other arenas"],
+  ["needcap", "it decides who may enter"],
+]);
+
+/** Why the zone never lets an owner change a setting, or "" when nothing here says so. These are
+    the locked settings a site can tell from the name alone (zone-link's Locked settings); the zone
+    also locks the section of any module the arena runs, and may lock more, and refuses those itself. */
+export function lockedReason(section, key) {
+  const sec = String(section ?? "").toLowerCase(), k = String(key ?? "").toLowerCase();
+  if (LOCKED_SECTIONS.has(sec)) return LOCKED_SECTIONS.get(sec);
+  if (sec === "general" && DENIED_GENERAL.has(k)) return DENIED_GENERAL.get(k);
+  if (/password|passwd|secret|token/.test(k)) return "it holds a password or secret";
+  return "";
+}
+
+/** What is wrong with a section and key typed into Add a setting, or "". */
+export function addProblem(section, key) {
+  const sec = String(section ?? "").trim(), k = String(key ?? "").trim();
+  if (!sec || !k) return "Give both a section and a key, like Misc and GreetMessage.";
+  if (!SETTING_NAME.test(sec) || !SETTING_NAME.test(k)) return "A section or key is 1 to 64 letters, digits, _ and -.";
+  const why = lockedReason(sec, k);
+  return why ? `${sec}:${k} is locked: ${why}.` : "";
+}
 
 /** A setting's name for people: the operator's label, else "Section:Key". */
 export const nameOf = (s) => (s && typeof s.label === "string" && s.label) || `${s.section}:${s.key}`;
@@ -189,7 +241,9 @@ export function previewLines(settings, answer) {
   }
   for (const r of (answer && answer.refused) || []) {
     const s = find(r.section, r.key) || { section: r.section, key: r.key };
-    const why = r.code === "bad_value" ? "the zone won't take that value" : r.code === "forbidden" ? "owners may not change it" : `refused (${r.code})`;
+    const locked = lockedReason(r.section, r.key);
+    const why = r.code === "bad_value" ? "the zone won't take that value"
+      : r.code === "forbidden" ? (locked ? `locked: ${locked}` : "owners may not change it") : `refused (${r.code})`;
     lines.push({ kind: "refused", text: `${nameOf(s)}: ${why}` });
   }
   return lines;
@@ -215,10 +269,13 @@ export const cannotPreview = (r) => !!(r && r.data && r.data.error && r.data.err
     op (the write: set_arena_settings), ask(op, args) → the zone's answer ({ok, data}) or null,
     refused(r) → words, onSaved(), restart (the zone lets this player restart the arena) }. `list`:
     arena_content's settings. restartRefused(r) words a restart's refusal, onRestarted(controls)
-    hears one. Returns { set(section, key, value), get(id), watch(f), importText(file,
-    text), importFile(file) } for the wizard, the spawn placer and the settings file. */
+    hears one. all: the zone's OwnerSettings begins with all (zone_info's
+    arenas.owner_settings_all), so settings the arena doesn't have yet can be added. Returns
+    { set(section, key, value), get(id), watch(f), importText(file, text), importFile(file),
+    add(section, key) } for the wizard, the spawn placer and the settings file. */
 export function settingsEditor(sec, list, ctx) {
   const { el, id, button, status, say } = ctx;
+  const all = ctx.all === true;
   const rows = new Map(); // "Section:Key" → { s, row, get(), set(v), check() }
   const watchers = [];
   const changed = () => { for (const f of watchers) f(); };
@@ -327,7 +384,9 @@ export function settingsEditor(sec, list, ctx) {
   };
 
   const { panels: ps, missing } = panels(list);
-  sec.append(el("p", "hint os-lead", `The ${list.length === 1 ? "1 setting" : `${list.length} settings`} this zone lets owners change. Point at (i), or tap it, for what a setting does. Empty, or ↺, is the arena's default.`));
+  sec.append(el("p", "hint os-lead", all
+    ? "This zone lets owners change every setting of their arena except the locked ones (the map, packs, modules, rights, secrets and the zone's own policy). Below are the arena's settings; add one it doesn't have yet with Add a setting. Point at (i), or tap it, for what a setting does. Empty, or ↺, is the arena's default."
+    : `The ${list.length === 1 ? "1 setting" : `${list.length} settings`} this zone lets owners change. Point at (i), or tap it, for what a setting does. Empty, or ↺, is the arena's default.`));
 
   // From a settings file: fills the rows, for Review and apply as any edit.
   const imp = el("div", "os-import");
@@ -382,15 +441,22 @@ export function settingsEditor(sec, list, ctx) {
     set: (section, key, value) => { const r = rows.get(`${section}:${key}`); if (r) { r.set(value); changed(); } },
     get: (k) => { const r = rows.get(k); return r ? r.get() : ""; },
     watch: (f) => { watchers.push(f); },
-    importText, importFile,
+    importText, importFile, add,
   };
 
   /** Fills the rows from a settings file's text; answers sortOut's { changes, same, skipped } with the
       file's unreadable lines among the skipped. */
   function importText(name, text) {
     const read = parse(text);
+    // With all, a line for a setting the arena doesn't have becomes a new one, unless it's locked.
+    if (all) for (const e of read.entries) if (!lockedReason(e.section, e.key) && SETTING_NAME.test(e.section) && SETTING_NAME.test(e.key)) add(e.section, e.key, { quiet: true });
     const now = Object.fromEntries([...rows].map(([k, r]) => [k, r.get()]));
     const out = sortOut(read.entries, list, { now, problem: valueProblem });
+    for (const k of out.skipped) {
+      const [sec2, ...rest] = String(k.text).split(":");
+      const why = lockedReason(sec2, rest.join(":"));
+      if (why && sec2.toLowerCase() !== "packs") k.why = `locked: ${why}`;
+    }
     out.skipped = [...read.skipped, ...out.skipped].sort((a, b) => a.line - b.line);
     for (const c of out.changes) { const r = rows.get(`${c.section}:${c.key}`); if (r) r.set(c.value); }
     changed();
@@ -435,7 +501,64 @@ export function settingsEditor(sec, list, ctx) {
     form.append(box);
     boxes.push({ box, settings: p.settings, name: p.name.toLowerCase() });
   }
-  const note = missingNote(missing);
+  // With all: Add a setting, for one the arena doesn't have yet. New ones gather in a panel of their
+  // own, after the others, hidden while it has none.
+  let added = null;
+  if (all) {
+    const box = el("fieldset", "os-panel");
+    box.dataset.panel = "new";
+    box.hidden = true;
+    box.append(el("legend", "os-legend", "Added here"));
+    const grid = el("div", "os-grid");
+    box.append(grid);
+    form.append(box);
+    added = { box, grid, settings: [], name: "new" };
+    boxes.push(added);
+  }
+  /** Adds the setting Section:Key as a new text row (with all), or finds the row the arena has.
+      Answers the row's id, or "" when it can't be added. */
+  function add(section, key, { quiet = false } = {}) {
+    const sec2 = String(section).trim(), k = String(key).trim();
+    const have = list.find((s) => s.section.toLowerCase() === sec2.toLowerCase() && s.key.toLowerCase() === k.toLowerCase());
+    if (have) return idOf(have);
+    if (!all || addProblem(sec2, k)) return "";
+    const s = { section: sec2, key: k, type: ALL_TYPE, value: null, added: true };
+    list.push(s);
+    added.settings.push(s);
+    added.grid.append(row(s));
+    if (!quiet) { filter(); changed(); }
+    return idOf(s);
+  }
+  if (all) {
+    const addWrap = el("div", "os-add");
+    addWrap.append(el("h4", "os-add-title", "Add a setting"));
+    const secIn = el("input", "input os-add-section");
+    secIn.type = "text"; secIn.id = id("os-add-sec");
+    secIn.setAttribute("placeholder", "Section, e.g. Misc");
+    secIn.setAttribute("aria-label", "Section");
+    secIn.setAttribute("autocomplete", "off"); secIn.setAttribute("spellcheck", "false");
+    const keyIn = el("input", "input os-add-key");
+    keyIn.type = "text"; keyIn.id = id("os-add-key");
+    keyIn.setAttribute("placeholder", "Key, e.g. GreetMessage");
+    keyIn.setAttribute("aria-label", "Key");
+    keyIn.setAttribute("autocomplete", "off"); keyIn.setAttribute("spellcheck", "false");
+    const go = button("Add", "btn btn-secondary btn-sm os-add-go");
+    const addMsg = status();
+    addWrap.append(secIn, keyIn, go, addMsg,
+      el("p", "hint", "Any setting of the arena that isn't locked, as text of up to 1024 characters. The zone checks the value when you review."));
+    go.addEventListener("click", () => {
+      const p = addProblem(secIn.value, keyIn.value);
+      if (p) { say(addMsg, p); return; }
+      const rid = add(secIn.value, keyIn.value);
+      const r = rows.get(rid);
+      say(addMsg, r && r.s.added ? `${rid} added below, under Added here. Give it a value, then review.` : `${rid} is already one of the arena's settings.`, "ok");
+      if (r) { r.row.hidden = false; r.row.querySelector?.("[data-setting]")?.focus?.(); }
+      secIn.value = ""; keyIn.value = "";
+    });
+    sec.append(addWrap);
+  }
+
+  const note = all ? "" : missingNote(missing);
   if (note) sec.append(el("p", "hint os-missing", note));
   if (!spawnTeams(list).length) sec.append(el("p", "hint os-missing", "Spawns: this zone doesn't let owners move team spawns. Its operator can list Spawn:Team0-X, -Y and -Radius in OwnerSettings."));
   if (!ps.some((p) => p.name === "Ships")) sec.append(el("p", "hint os-missing", "Ships: this zone doesn't let owners change ship settings, so the ship wizard is off."));
@@ -483,7 +606,7 @@ export function settingsEditor(sec, list, ctx) {
         if (ok) n++;
       }
       // Search looks through every group; the chip only narrows when nothing is typed.
-      box.hidden = !n || (!q && group !== "" && name !== group);
+      box.hidden = !n || (!q && group !== "" && name !== group && name !== "new");
       if (!box.hidden) shown += n;
     }
     found.textContent = q || only.checked ? (shown ? `${shown === 1 ? "1 setting" : `${shown} settings`} shown.` : "No setting matches.") : "";
