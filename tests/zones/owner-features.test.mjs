@@ -130,11 +130,23 @@ const MAP_SHA = "cd".repeat(32);
 const entry = (f, settings = {}, state = "running") => ({ id: f.id, version: f.version, sha256: "a".repeat(64), name: f.name, module: "m", pack: null, settings, state, error: null });
 
 /** The site and a zone where Nova owns duel-pit (Round mode installed) and helps with race. */
-function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap(), zoneFeats = [], pending = null, mapMeta = null, getMap = null } = {}) {
+/** `dry`: how the zone answers set_arena_feature_settings' dry_run (zone-link 0.30.0): a list of the
+    problems it would refuse (default none), or "old", a zone before 0.30.0 that answers bad_request.
+    `refuse` is for the writes alone, as a zone whose state changed after the dry run. */
+function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap(), zoneFeats = [], pending = null, mapMeta = null, getMap = null, dry = [] } = {}) {
   const calls = [];
   let features = structuredClone(installed);
   const zoneError = (zone_code, detail = {}) => [409, { error: { code: "zone_error", message: "The zone said no.", zone_code, detail } }];
   const answer = (op, a) => {
+    if (op === "set_arena_feature_settings" && a.dry_run !== undefined) {
+      if (dry === "old") return zoneError("bad_request");
+      const f = features.find((x) => x.id === a.id);
+      const bad = new Set(dry.map((p) => p.key.toLowerCase()));
+      const changes = Object.entries(a.settings).sort(([x], [y]) => (x < y ? -1 : 1))
+        .filter(([k, v]) => !bad.has(k.toLowerCase()) && (f.settings[k] ?? null) !== v)
+        .map(([k, v]) => ({ key: k, old: f.settings[k] ?? null, new: v }));
+      return [200, { ok: { arena: a.name, id: a.id, dry_run: true, changes, refused: structuredClone(dry) } }];
+    }
     if (refuse[op]) return zoneError(...refuse[op]);
     switch (op) {
       case "zone_info": return [200, { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: policy(more) } }];
@@ -189,6 +201,9 @@ async function openTab(fetch, arena = "duel-pit") {
   return box;
 }
 const sent = (fetch, op) => fetch.calls.filter((c) => c.key.endsWith("/ops") && c.body.op === op).map((c) => c.body.args);
+/** The set_arena_feature_settings writes, without the Look editor's dry runs. */
+const writes = (fetch) => sent(fetch, "set_arena_feature_settings").filter((a) => a.dry_run === undefined);
+const dryRuns = (fetch) => sent(fetch, "set_arena_feature_settings").filter((a) => a.dry_run === true);
 const group = (node, title) => node.all().find((e) => e.getAttribute("role") === "group" && e.children[0] && e.children[0]._text === title);
 const byLabel = (node, label) => node.all().find((e) => e.tagName === "BUTTON" && e.getAttribute("aria-label") === label);
 const field = (node, label) => {
@@ -1066,18 +1081,69 @@ test("an owner opens a bundle's Look, sets what [owner] allows, and applies it t
   await lookRow(box, "capture_text").querySelector("input").type_("{team} SCORES");
   await box.button("Save…").click();
   await settle();
-  assert.equal(sent(fetch, "set_arena_feature_settings").length, 0, "Save… only reviews");
+  assert.equal(writes(fetch).length, 0, "Save… only reviews");
+  assert.deepEqual(dryRuns(fetch), [{ name: "duel-pit", id: "example.ctf-hud", settings: { "look.capture_text": "{team} SCORES" }, dry_run: true }],
+    "it asks the zone first (website#508)");
+  assert.match(words(box), /The zone checked these and would take them/);
   assert.match(words(box), /Capture text: the zone's look → “\{team\} SCORES”/);
   await box.querySelector(".lk-review").button("Apply").click();
   await settle();
-  assert.deepEqual(sent(fetch, "set_arena_feature_settings"), [{ name: "duel-pit", id: "example.ctf-hud", settings: { "look.capture_text": "{team} SCORES" } }]);
+  assert.deepEqual(writes(fetch), [{ name: "duel-pit", id: "example.ctf-hud", settings: { "look.capture_text": "{team} SCORES" } }]);
   assert.match(words(box), /Applied\. Players in the arena see the new look now\./);
   // the zone's answer is the arena's settings now: Reset takes both away
   await box.button("Reset to the zone's look").click();
   await settle();
   await box.querySelector(".lk-review").button("Apply").click();
   await settle();
-  assert.deepEqual(sent(fetch, "set_arena_feature_settings")[1].settings, { "look.banner": null, "look.capture_text": null });
+  assert.deepEqual(writes(fetch)[1].settings, { "look.banner": null, "look.capture_text": null });
+});
+
+test("the zone's dry run refuses a look value: it shows on its control with what would still change, and nothing is written (website#508)", async () => {
+  const fetch = fakeSite({
+    catalogue: [HUD], installed: [entry(HUD, {})], more: { owner_list: ["example.ctf-hud"] },
+    dry: [{ arena: "duel-pit", key: "look.banner", problem: "not_allowed" }],
+  });
+  const { part } = await openFeatures(fetch);
+  await byLabel(part, "Look of CTF HUD").click();
+  await settle();
+  const box = lookBox(part);
+  const neon = lookRow(box, "banner").all().find((e) => e.type === "radio" && e.value === "neon");
+  for (const r of lookRow(box, "banner").all().filter((e) => e.type === "radio")) r.checked = r === neon;
+  await neon.fire("change");
+  await lookRow(box, "capture_text").querySelector("input").type_("{team} SCORES");
+  await box.button("Save…").click();
+  await settle();
+  assert.equal(dryRuns(fetch).length, 1);
+  assert.equal(writes(fetch).length, 0, "a dry run writes nothing");
+  assert.match(words(lookRow(box, "banner")), /The zone did not take this value in duel-pit\./);
+  assert.match(words(box), /The zone did not take one setting; it is marked above\./);
+  const review = box.querySelector(".lk-review");
+  assert.equal(review.hidden, false);
+  assert.match(words(review), /What the zone would take/);
+  assert.match(words(review), /Capture text: the zone's look → “\{team\} SCORES”/);
+  assert.doesNotMatch(words(review), /Banner style/, "the refused key is not among the changes");
+  assert.equal(review.button("Apply"), null, "nothing applies until the owner reviews again");
+});
+
+test("a zone before 0.30.0 answers the dry run bad_request: the editor's own checks, and it isn't asked again (website#508)", async () => {
+  const fetch = fakeSite({ catalogue: [HUD], installed: [entry(HUD, {})], more: { owner_list: ["example.ctf-hud"] }, dry: "old" });
+  const { part } = await openFeatures(fetch);
+  await byLabel(part, "Look of CTF HUD").click();
+  await settle();
+  const box = lookBox(part);
+  await lookRow(box, "capture_text").querySelector("input").type_("{team} SCORES");
+  await box.button("Save…").click();
+  await settle();
+  assert.match(words(box), /This zone can't check changes before they are made/);
+  assert.match(words(box), /Capture text: the zone's look → “\{team\} SCORES”/);
+  await box.querySelector(".lk-review").button("Apply").click();
+  await settle();
+  assert.deepEqual(writes(fetch), [{ name: "duel-pit", id: "example.ctf-hud", settings: { "look.capture_text": "{team} SCORES" } }]);
+  await lookRow(box, "capture_text").querySelector("input").type_("{team} WINS");
+  await box.button("Save…").click();
+  await settle();
+  assert.equal(dryRuns(fetch).length, 1, "asked once; the second review uses the editor's own checks");
+  assert.match(words(box), /This zone can't check changes before they are made/);
 });
 
 test("with the zone's OwnerLookText off, text is locked; the zone's own look of the pack comes first", async () => {

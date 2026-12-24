@@ -10,6 +10,7 @@ import { El, tick } from "./dom.mjs";
 import {
   lookOf, readLookValue, lookText, defaultOf, lookWords, ownerLookLimits, lookRows, cardsOf, lookProblem,
   shown, numberRange, sliderRange, gridNote, ownTexts, startValues, lookArgs, resetArgs, outsideNote, reviewLines, lookRefusals, sketchOf, groupsOf, showLookEditor,
+  dryRunAnswer, zoneChangeLines, pacer,
 } from "../../static/look-editor.js";
 
 const vectors = (name) => JSON.parse(readFileSync(new URL(`../vectors/look/${name}.json`, import.meta.url))).cases;
@@ -592,6 +593,123 @@ test("staff: the zone's dry run first, its refusal on the control, then Apply", 
   await sec.querySelector(".lk-review").button("Apply").click();
   await settle();
   assert.deepEqual(sent, [{ "look.music": "50" }]);
+});
+
+test("an owner's dry run as the editor's check: refused as bad_settings, an old zone's bad_request as its own checks (website#508)", () => {
+  assert.equal(dryRunAnswer(null), null);
+  const ok = dryRunAnswer({ ok: true, data: { ok: { dry_run: true, changes: [{ key: "look.banner", old: null, new: "neon" }], refused: [] } } });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.changes, [{ key: "look.banner", old: null, new: "neon" }]);
+  const problem = { arena: "duel-pit", key: "look.music", problem: "invalid" };
+  const no = dryRunAnswer({ ok: true, data: { ok: { dry_run: true, changes: [], refused: [problem, "junk"] } } });
+  assert.equal(no.ok, false);
+  assert.deepEqual(no.data.error.detail.settings, [problem]);
+  assert.equal(no.data.error.zone_code, "bad_settings");
+  assert.equal(no.error.code, "zone_error");
+  assert.deepEqual([...lookRefusals(no, LOOK).byKey.keys()], ["music"], "it lands on its control as the write's refusal would");
+  assert.deepEqual(dryRunAnswer({ ok: false, data: { error: { code: "zone_error", zone_code: "bad_request" } } }), { own: true });
+  const busy = { ok: false, data: { error: { code: "zone_error", zone_code: "busy" } } };
+  assert.equal(dryRunAnswer(busy), busy, "any other refusal is the zone's");
+});
+
+test("a dry run's changes in words, only look settings", () => {
+  const lines = zoneChangeLines(LOOK, [
+    { key: "look.banner", old: null, new: "neon" },
+    { key: "Look.Accent", old: "#112233", new: null },
+    { key: "RoundSecs", old: "300", new: "200" },
+  ]);
+  assert.deepEqual(lines.map((l) => [l.key, l.from, l.to]), [["banner", "the zone's look", "Neon"], ["accent", "#112233", "the zone's look"]]);
+});
+
+test("dry runs are spaced out: each waits until the gap since the last has passed", async () => {
+  let t = 1000;
+  const waits = [];
+  const pace = pacer(2000, () => t, async (ms) => { waits.push(ms); t += ms; });
+  await pace();
+  t += 500;
+  await pace();
+  t += 2500;
+  await pace();
+  assert.deepEqual(waits, [1500]);
+});
+
+test("overlapping calls take their slots in turn rather than all waking at once", async () => {
+  const t = 1000;
+  const waits = [];
+  const pace = pacer(2000, () => t, async (ms) => { waits.push(ms); });
+  await Promise.all([pace(), pace(), pace()]);
+  assert.deepEqual(waits, [2000, 4000], "the second waits one gap, the third two");
+});
+
+/** A check the test answers when it chooses: { kit's check, calls [{settings, current}], answer(r) }. */
+function heldCheck() {
+  const calls = [];
+  const check = (settings, current) => new Promise((done) => { calls.push({ settings, current, done }); });
+  return { check, calls, answer: (r, i = calls.length - 1) => calls[i].done(r) };
+}
+const clean = { ok: true, changes: [] };
+const refusedMusic = { ok: false, data: { error: { zone_code: "bad_settings", detail: { settings: [{ arena: "nightctf", key: "look.capture_text", problem: "invalid" }] } } }, error: { code: "zone_error" } };
+
+test("an edit while the zone checks drops its answer: the review stays shut and says to Save… again (website#508)", async () => {
+  const held = heldCheck();
+  const { sec } = kitFor({ check: held.check });
+  const text = rowOf(sec, "capture_text").querySelector("input");
+  await text.type_("{team} SCORES");
+  void sec.button("Save…").click();
+  await settle();
+  assert.equal(held.calls.length, 1);
+  assert.equal(held.calls[0].current(), true);
+  await text.type_("{team} WINS");
+  assert.equal(held.calls[0].current(), false, "the check is out of date once the look changes");
+  held.answer(clean);
+  await settle();
+  const review = sec.querySelector(".lk-review");
+  assert.equal(review.hidden, true, "no review of the old values");
+  assert.equal(review.button("Apply"), null);
+  assert.match(sec.querySelector(".lk-msg").textContent, /The look changed while the zone was checking it\. Save… again/);
+  assert.equal(sec.button("Save…").disabled, false);
+  // a refusal that arrives late marks nothing either
+  void sec.button("Save…").click();
+  await settle();
+  await text.type_("{team} TAKES IT");
+  held.answer(refusedMusic);
+  await settle();
+  assert.doesNotMatch(rowOf(sec, "capture_text").textContent, /did not take/, "the just-edited control isn't marked");
+  assert.equal(sec.querySelector(".lk-review").hidden, true);
+});
+
+test("Reset is off while Save's check is pending, so their answers can't mix; Reset's own review follows (website#508)", async () => {
+  const held = heldCheck();
+  const { sec, sent } = kitFor({ check: held.check });
+  await rowOf(sec, "capture_text").querySelector("input").type_("{team} SCORES");
+  void sec.button("Save…").click();
+  await settle();
+  const reset = sec.button("Reset to the zone's look");
+  assert.equal(reset.disabled, true, "Reset waits for the check");
+  assert.equal(sec.button("Save…").disabled, true);
+  void reset.click();
+  await settle();
+  assert.equal(held.calls.length, 1, "a disabled Reset asks nothing");
+  held.answer(clean);
+  await settle();
+  assert.equal(reset.disabled, false);
+  let review = sec.querySelector(".lk-review");
+  assert.match(review.textContent, /What would change/);
+  void reset.click();
+  await settle();
+  assert.equal(held.calls.length, 2);
+  assert.ok("look.style" in held.calls[1].settings, "Reset's own args");
+  assert.equal(held.calls[0].current(), false, "Save's review is overtaken");
+  held.answer(clean);
+  await settle();
+  review = sec.querySelector(".lk-review");
+  assert.match(review.textContent, /Back to the zone's look/);
+  assert.doesNotMatch(review.textContent, /What would change/);
+  assert.equal(review.all().filter((e) => e.tagName === "UL").length, 1, "one list");
+  await review.button("Apply").click();
+  await settle();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]["look.style"], null, "Apply writes Reset's args");
 });
 
 test("text from the pack is only ever set as text", () => {
