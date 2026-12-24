@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, router, tick } from "./dom.mjs";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
@@ -2886,6 +2886,27 @@ test("parts: on Crew, a public arena is the zone's and has no owner", async () =
 test("parts: the arena's messages on Settings have their own space above them", async () => {
   const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=settings`);
   assert.ok(root.querySelector("#ma-arena").querySelector(".ma-controls-messages"));
+  // and the stylesheet gives that part a space above it
+  const css = readFileSync(fileURLToPath(new URL("../../static/arena-page.css", import.meta.url)), "utf8");
+  const rule = css.match(/\.ma-controls-messages\s*\{([^}]*)\}/);
+  assert.ok(rule, "a rule for .ma-controls-messages");
+  const top = rule[1].match(/margin-top:\s*([0-9.]+)(px|rem|em)\b/);
+  assert.ok(top && Number(top[1]) > 0, `a top margin above the messages, got: ${rule[1].trim()}`);
+});
+
+test("parts: a declined request whose arena was never made gets no Give, since adopt_arena needs the arena", async () => {
+  // "ghost" has a declined record but the zone doesn't list it (list_arenas lists the arenas that
+  // exist), so staff have no row for it and its Crew is a read-only view
+  const fetch = adoptSite({ records: ["duel-pit", "race", "ghost"], states: { ghost: "declined" } });
+  const { root } = await open(`#zone=${ZID}&arena=ghost&tab=crew`, fetch);
+  const view = root.querySelector("#ma-arena");
+  assert.equal(view.querySelector(".ma-adopt-form"), null, "no Give");
+  assert.equal(view.querySelector(".ma-transfer"), null, "no Transfer");
+  assert.match(view.textContent, /You may look at this arena but not change it\./);
+  assert.deepEqual(ops(fetch, "adopt_arena"), []);
+  // a declined record whose arena the zone lists still gets Give (the existing test's "pub")
+  const listed = await open(`#zone=${ZID}&arena=npcs&tab=crew`, adoptSite({ records: ["duel-pit", "race", "npcs"], states: { npcs: "declined" } }));
+  assert.ok(listed.root.querySelector("#ma-arena").querySelector(".ma-adopt-form"), "Give for a declined arena that exists");
 });
 
 test("parts: after a Transfer whose answer has no record, the part names the player it was given to", async () => {

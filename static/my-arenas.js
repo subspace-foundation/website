@@ -1172,6 +1172,9 @@ export function mount(doc = document, env = {}) {
       : `${arena} is ${owner}'s.`;
     box.append(line);
     if (!decides) { off("Its co-moderators are named by its owner, and deciding on arenas is for the zone's staff who look after its arenas."); return; }
+    // adopt_arena needs the arena to exist. It does here: staff reach this part only through a row
+    // from list_arenas, which lists the arenas that exist, so a declined request that was never
+    // made into an arena has no row and gets the read-only view instead (arenaRows, roleOf).
     if (noRecord || (owner && state === "declined")) {
       if (zoneAdopts(i)) await adoptPart(z, arena, body, left, noRecord ? "none" : "declined");
       else off("This zone doesn't give its own arenas an owner through the site.");
