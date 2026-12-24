@@ -8,6 +8,7 @@ import { buildPack } from "../../static/create/core.js";
 import { designerFiles, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB } from "../../static/create/design.js";
 import { addDesignOnTop } from "../../static/create/open.js";
 import { Editor } from "../../static/create/editor.js";
+import { turnIntoLua } from "../../static/create/files-page.js";
 import { fieldByKey, PIVOTS, COMES_IN } from "../../static/create/help.js";
 import { sliceGrid } from "../../static/create/assets.js";
 import { BURSTS, newRule, newAction, ruleProblems } from "../../static/create/rules.js";
@@ -461,6 +462,78 @@ function editorDesign() {
   ed.add("panel", "panels");
   return ed.design;
 }
+
+// Prints every HUD draw call with all its arguments, tables written out in key order, then
+// "frame end": `call: text(512, 40, "Title", {align="center",key="title",...})`. It is defined
+// last, so it wraps whatever draws the HUD: the design, or the Lua a layer was turned into.
+// The first 3 frames only: oss-pack prints a limited number of lines a frame.
+const DRAW_SPY = `
+local function ser(v)
+  if type(v) == 'string' then return string.format('%q', v) end
+  if type(v) ~= 'table' then return tostring(v) end
+  local ks = {}
+  for k in pairs(v) do ks[#ks + 1] = tostring(k) end
+  table.sort(ks)
+  local out = {}
+  for _, k in ipairs(ks) do out[#out + 1] = k .. '=' .. ser(v[k]) end
+  return '{' .. table.concat(out, ',') .. '}'
+end
+local spied = on_draw_hud
+local frames = 0
+function on_draw_hud(ui)
+  frames = frames + 1
+  if frames > 3 then return spied(ui) end
+  local spy = setmetatable({}, { __index = function(_, name)
+    local f = ui[name]
+    if type(f) ~= 'function' then return f end
+    return function(...)
+      local parts = {}
+      for i = 1, select('#', ...) do parts[i] = ser((select(i, ...))) end
+      print('call: ' .. name .. '(' .. table.concat(parts, ', ') .. ')')
+      return f(...)
+    end
+  end })
+  spied(spy)
+  print('frame end')
+end
+`;
+
+// A HUD layer of every kind (outline, shadow, glow and from; anchored edges and corners; a grid
+// font's line height; an image; a group's children), a world shape and a panel left in the
+// design: drawn by the runtime, and again after the HUD layer is turned into Lua.
+function turnDesigns() {
+  const ed = new Editor({ format: DESIGN_FORMAT, runtime: "1.1.0", elements: [], counters: [], rules: [] },
+    { scripts: { "scripts/main.lua": MAIN_LUA_STUB } });
+  const add = (kind, group, fields, parent) => {
+    const id = ed.add(kind, group, parent);
+    for (const [k, v] of Object.entries(fields)) ed.set(id, k, v);
+    return id;
+  };
+  add("text", "hud", { anchor: "top", y: 40, text: "Title", outline: { color: "#102030", width: 2 },
+    shadow: { color: "#00000080", dx: 3, dy: 3 }, "opts.scale": 2, "opts.blend": "add",
+    "opts.from": { x: 0, y: -40, alpha: 0 }, "opts.ease": 0.5 });
+  add("text", "hud", { anchor: "bottom-right", x: -10, y: -10, text: "Score 0" });
+  add("text", "hud", { anchor: "bottom", y: -30, text: "123", "opts.font": "assets/digits.png", "opts.scale": 2 });
+  add("rect", "hud", { anchor: "center", x: 5, "opts.fill": true });
+  add("image", "hud", { anchor: "right", asset: "assets/sheet.png" });
+  const g = add("group", "hud", { anchor: "bottom-left", x: 20, y: -20 });
+  add("line", "hud", { x2: 60 }, g);
+  add("text", "hud", { y: -18, text: "in a group" }, g);
+  add("rect", "world", { x: 100, y: 50 });
+  add("panel", "panels", { anchor: "top-right", x: -250 });
+  const before = { design: JSON.parse(JSON.stringify(ed.design)), main: ed.scripts["scripts/main.lua"] + DRAW_SPY };
+  const t = turnIntoLua(ed, "hud");
+  if (!t.ok) throw new Error(`the HUD layer should turn into Lua: ${t.why} ${JSON.stringify(t.blocked)}`);
+  return { before, after: { design: ed.design, main: ed.scripts["scripts/main.lua"] + DRAW_SPY } };
+}
+const TURN = turnDesigns();
+const TURN_IMAGES = {
+  "assets/digits.png": png(128, 96, () => [255, 255, 255, 255]),
+  "assets/sheet.png": png(64, 16, (x) => [x * 4, 128, 255, 255]),
+};
+// Files & Lua's Turn into Lua: the same drawing before and after.
+PACKS.turn_before = { ...TURN.before, images: TURN_IMAGES };
+PACKS.turn_after = { ...TURN.after, images: TURN_IMAGES };
 
 // The smallest valid WAV: 1 sample of silence, 8 kHz mono 8-bit.
 function silence() {

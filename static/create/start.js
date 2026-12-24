@@ -192,14 +192,15 @@ function renderReport() {
         el("strong", { textContent: "add a design on top" }),
         ": new layers drawn beside what its Lua draws. It adds ", code("scripts/designer/"),
         " and three marked lines at the end of ", code("scripts/main.lua"), "."),
-      ...(r.designProblem ? [el("p", { class: "c2-msg err", textContent: `Its design doesn't open: ${r.designProblem}.` })] : []));
+      ...(r.designProblem ? [el("p", { class: "c2-msg err", textContent: `Its design doesn't open: ${r.designProblem}.` }),
+        el("p", { textContent: "Open it in the design editor to fix that line in Files & Lua: the rest of the pack opens as files." })] : []));
   } else {
     how.replaceChildren(el("p", { textContent:
       "This pack has no script: it brings files (art, sounds, ship sheets) for the game to use. You can add a design to give it layers of its own." }));
   }
   how.append(...luaSoundList(r));
   $("r-ontop").hidden = r.kind === "design" || !!r.designProblem || !r.mainIsText || files !== r.files || !r.ok;
-  $("r-edit").hidden = !r.ok || !(r.kind === "design" || files !== r.files);
+  $("r-edit").hidden = !r.ok || !(r.kind === "design" || files !== r.files || r.designProblem);
 
   const id = $("r-id");
   id.value = mine || !m ? (m?.pack_id ?? "") : ownPackId(m.pack_id);

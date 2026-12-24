@@ -280,6 +280,28 @@ class DesignerRuntime(unittest.TestCase):
             # Every outline is drawn and keyed: 27 texts of 9, within the 250 keys.
             self.assertEqual(tuple(map(int, c)), (243, 243, 27, 27))
 
+    def drawn(self, name):
+        """A pack's draw calls: every HUD call with all its arguments (the spy), and oss-pack's trace."""
+        out = []
+        for line in self.run_pack(name, "--duration", "0.3").splitlines():
+            if "prints: call: " in line or "prints: frame end" in line or " draws " in line:
+                out.append(re.sub(r"^\[\s*[\d.]+s\]\s*", "", line))
+        return out
+
+    def test_a_layer_turned_into_lua_draws_the_same(self):
+        before, after = self.drawn("turn_before"), self.drawn("turn_after")
+        spied = [c for c in after if c.startswith("prints: ")]
+        first = spied[:spied.index("prints: frame end")]
+        # The outline, shadow, glow, from, anchors, grid font (with its line height asked for),
+        # image, group and the panel left in the design are all there: the title and its 9 copies,
+        # 6 more, and then the design's panel.
+        self.assertEqual(len(first), 18, first)
+        self.assertIn('call: image_size("assets/digits.png")', first[11])
+        self.assertIn('text(512, 706, "123", {align="center",color="#ffffff",font="assets/digits.png",key="text3",scale=2})', first[12])
+        self.assertIn('call: panel(', first[17])
+        self.assertTrue(any("on_draw_world draws" in c for c in after), after)
+        self.assertEqual(before, after)
+
     def test_a_big_design_stays_inside_the_limits(self):
         text = self.run_pack("budget", "--duration", "1")
         hud = self.lines(text, "on_draw_hud")[0]

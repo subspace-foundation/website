@@ -142,11 +142,16 @@ function stepMoment(when, counterIds) {
  * An editor for one design. Every change goes through `change`, which keeps the history: `undo`
  * and `redo` step through it. A change with a `merge` key that matches the last one's (typing in
  * one field) joins it, so one undo takes back the whole edit.
+ *
+ * `scripts` are the pack's own Lua files ({ path: text }), edited in the Files & Lua view. They
+ * share the history, so a change to the design and a script together (turning a layer into Lua)
+ * is one undo step.
  */
 export class Editor {
-  constructor(design, { limit = 200 } = {}) {
+  constructor(design, { limit = 200, scripts = {} } = {}) {
     this.design = clone(design);
     this.design.elements ??= [];
+    this.scripts = { ...scripts };
     this.past = [];
     this.future = [];
     this.limit = limit;
@@ -163,15 +168,21 @@ export class Editor {
   get canUndo() { return this.past.length > 0; }
   get canRedo() { return this.future.length > 0; }
 
+  // The history keeps the design and the scripts together.
+  snapshot() { return JSON.stringify({ design: this.design, scripts: this.scripts }); }
+  restore(s) { ({ design: this.design, scripts: this.scripts } = JSON.parse(s)); }
+
+  /** Changes the design: `fn(draft, scripts)` may change both drafts. One undo step. */
   change(fn, { merge = null } = {}) {
-    const before = JSON.stringify(this.design);
+    const before = this.snapshot();
     const draft = clone(this.design);
-    const result = fn(draft);
+    const scripts = { ...this.scripts };
+    const result = fn(draft, scripts);
     // A design that starts using what its runtime can't draw moves to this page's runtime, so the
     // pack's scripts/designer/runtime.lua is replaced with it when the pack is saved (editorFiles).
     const need = runtimeNeeded(draft);
     if (need && older(draft.runtime, need)) draft.runtime = RUNTIME_VERSION;
-    if (JSON.stringify(draft) === before) return result;
+    if (JSON.stringify({ design: draft, scripts }) === before) return result;
     if (!(merge && merge === this.lastMerge && this.past.length)) {
       this.past.push(before);
       if (this.past.length > this.limit) this.past.shift();
@@ -179,15 +190,21 @@ export class Editor {
     this.lastMerge = merge;
     this.future = [];
     this.design = draft;
+    this.scripts = scripts;
     this.keepSelection();
     this.emit("design");
     return result;
   }
 
+  /** Sets one of the pack's own scripts; typing in it (`merge`) is one undo step. */
+  setScript(path, text, merge = `script:${path}`) {
+    this.change((_d, s) => { s[path] = text; }, { merge });
+  }
+
   undo() {
     if (!this.past.length) return false;
-    this.future.push(JSON.stringify(this.design));
-    this.design = JSON.parse(this.past.pop());
+    this.future.push(this.snapshot());
+    this.restore(this.past.pop());
     this.lastMerge = null;
     this.keepSelection();
     this.emit("design");
@@ -196,8 +213,8 @@ export class Editor {
 
   redo() {
     if (!this.future.length) return false;
-    this.past.push(JSON.stringify(this.design));
-    this.design = JSON.parse(this.future.pop());
+    this.past.push(this.snapshot());
+    this.restore(this.future.pop());
     this.lastMerge = null;
     this.keepSelection();
     this.emit("design");
