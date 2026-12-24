@@ -184,6 +184,68 @@ class DesignerRuntime(unittest.TestCase):
         # all are empty whatever order they're filled in; {chain} is the count that showed it.
         self.assertTrue(any('"[|B|2]"' in h for h in hud), text)
 
+    def effect_frames(self, text):
+        """Each frame's texts as the effects pack prints them: a line each, then the frame's count."""
+        frames, cur = [], []
+        for line in text.splitlines():
+            if "prints: fx: " in line:
+                cur.append(line.split("prints: fx: ", 1)[1])
+            elif "prints: count: " in line:
+                frames.append(cur)
+                cur = []
+        return frames
+
+    def test_text_outline_and_shadow_are_copies_beneath_the_text(self):
+        frames = self.effect_frames(self.run_pack("effects", "--duration", "1"))
+        self.assertTrue(frames, "the pack printed its frames")
+        first = frames[0]
+        # Shadow, then the outline's 8 copies 2 units off each side and corner, then the text. The
+        # copies are normal blend in their own colour, keyed after the text, and come in from where
+        # the text does, offset as they are; the text keeps its own glow.
+        dirs = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)]
+        self.assertEqual([s for s in first if s.startswith('"Outlined"')], [
+            '"Outlined"@104,104{color=#000000,key=text~s,blend=nil,from=54,64}',
+            *[f'"Outlined"@{100 + 2 * dx},{100 + 2 * dy}{{color=#102030,key=text~o{i},blend=nil,from={50 + 2 * dx},{60 + 2 * dy}}}'
+              for i, (dx, dy) in enumerate(dirs, 1)],
+            '"Outlined"@100,100{color=#ffffff,key=text,blend=add,from=50,60}',
+        ])
+        # A shadow's offset grows with the text's scale.
+        self.assertEqual([s for s in first if s.startswith('"Shadowed"')], [
+            '"Shadowed"@106,192{color=#00000099,key=text2~s,blend=nil,from=nil}',
+            '"Shadowed"@100,200{color=#ffffff,key=text2,blend=nil,from=nil}',
+        ])
+        # A text without effects draws once, as before 1.5.0.
+        for f in frames:
+            self.assertEqual([s for s in f if s.startswith('"Plain"')],
+                             ['"Plain"@100,400{color=#ffffff,key=text4,blend=nil,from=nil}'])
+            self.assertEqual([s for s in f if s.startswith('"Flat"')],
+                             ['"Flat"@100,500{color=#ffffff,key=text5,blend=nil,from=nil}'])
+
+    def test_text_shake_moves_the_text_and_its_outline(self):
+        frames = self.effect_frames(self.run_pack("effects", "--duration", "2"))
+        at = re.compile(r'^"Shaken"@(-?\d+),(-?\d+)\{color=([^,]+),key=([^,]+),')
+        places = set()
+        for f in frames:
+            shaken = [at.match(s).groups() for s in f if s.startswith('"Shaken"')]
+            self.assertEqual(len(shaken), 9, f)
+            x, y, color, key = shaken[-1]
+            x, y = int(x), int(y)
+            self.assertEqual((color, key), ("#ffffff", "text3"))
+            self.assertLessEqual(abs(x - 100), 5)
+            self.assertLessEqual(abs(y - 300), 5)
+            places.add((x, y))
+            # The outline goes with it, 1 unit round wherever it is this frame.
+            self.assertEqual(shaken[0][:3], (str(x - 1), str(y), "#ff0000"))
+            self.assertEqual(shaken[7][:3], (str(x + 1), str(y + 1), "#ff0000"))
+        self.assertGreater(len(places), 5, places)
+
+    def test_text_effects_keep_to_the_clients_caps(self):
+        # run_pack fails on a limit error; the copies that don't fit are left out, never the text.
+        text = self.run_pack("effects_budget", "--duration", "0.5")
+        # Exactly the runtime's own caps: 990 calls and 250 keyed shapes, short of the client's.
+        n, keyed = map(int, re.search(r"prints: count: (\d+) keyed (\d+)", text).groups())
+        self.assertEqual((n, keyed), (990, 250))
+
     def test_a_big_design_stays_inside_the_limits(self):
         text = self.run_pack("budget", "--duration", "1")
         hud = self.lines(text, "on_draw_hud")[0]

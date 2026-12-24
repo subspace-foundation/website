@@ -1,9 +1,80 @@
 // The design editor page's own helpers, which need no DOM: the pack-size line and sound lengths.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { packSizeNote, soundSeconds } from "../../static/create/editor-page.js";
+import { packSizeNote, soundSeconds, effectControl } from "../../static/create/editor-page.js";
 import { wavBytes, soundPath, TONES, TONE_RATE } from "../../static/create/sounds.js";
+import { fieldByKey, fieldProblem, EFFECTS } from "../../static/create/help.js";
 import { ogg } from "./ogg.mjs";
+import { page } from "./dom.mjs";
+
+/** An effect's control as the inspector draws it, with what it commits and how often it redraws. */
+function effect(key, value) {
+  const { el } = page([]);
+  const f = fieldByKey(key);
+  const out = { commits: [], redraws: 0 };
+  out.box = effectControl(el, f, value, `e-f-${key}`, (v) => out.commits.push(v), () => { out.redraws++; });
+  out.labelled = (label) => out.box.labelled(label);
+  out.last = () => out.commits.at(-1);
+  return out;
+}
+const fill = async (input, text) => { input.value = text; await input.fire("input"); };
+
+test("an effect that's off is a switch; switching it on commits its starting table and redraws", async () => {
+  for (const key of ["outline", "shadow", "shake"]) {
+    const t = effect(key, undefined);
+    const sw = t.labelled(`${fieldByKey(key).label} on`);
+    assert.equal(sw.checked, false);
+    assert.ok(t.box.all().some((x) => x.textContent === "off"));
+    assert.equal(t.box.all().filter((x) => x.type === "number").length, 0, "nothing else until it's on");
+    sw.checked = true;
+    await sw.fire("change");
+    assert.deepEqual(t.commits, [EFFECTS[key]]);
+    assert.notEqual(t.last(), EFFECTS[key], "a copy, never the shared default");
+    assert.equal(fieldProblem(fieldByKey(key), t.last()), null, `${key}'s starting table is valid`);
+    assert.equal(t.redraws, 1);
+  }
+  const on = effect("shake", { amp: 4, rate: 12 });
+  const sw = on.labelled("Shake on");
+  sw.checked = false;
+  await sw.fire("change");
+  assert.deepEqual(on.commits, [undefined], "off removes it");
+  assert.equal(on.redraws, 1);
+});
+
+test("an outline's colour and width: each change commits the whole table", async () => {
+  const t = effect("outline", { color: "#11223380", width: 1 });
+  assert.equal(t.labelled("Outline: colour, #rrggbb or #rrggbbaa").value, "#11223380");
+  assert.equal(t.labelled("Outline: pick a colour").value, "#112233", "the picker shows the colour without opacity");
+  await fill(t.labelled("Outline: width"), "3");
+  assert.deepEqual(t.last(), { color: "#11223380", width: 3 });
+  // The picker has no opacity: a picked colour keeps the opacity the hex had, and the hex shows it.
+  await fill(t.labelled("Outline: pick a colour"), "#ff0000");
+  assert.deepEqual(t.last(), { color: "#ff000080", width: 3 });
+  assert.equal(t.labelled("Outline: colour, #rrggbb or #rrggbbaa").value, "#ff000080");
+  await fill(t.labelled("Outline: colour, #rrggbb or #rrggbbaa"), " #000000 ");
+  assert.deepEqual(t.last(), { color: "#000000", width: 3 });
+  await fill(t.labelled("Outline: pick a colour"), "#00ff00");
+  assert.deepEqual(t.last(), { color: "#00ff00", width: 3 }, "no opacity to keep");
+  assert.equal(t.redraws, 0, "typing never redraws (it would take the focus)");
+  assert.deepEqual([t.labelled("Outline: width").min, t.labelled("Outline: width").max], ["1", "3"]);
+});
+
+test("a shadow's offset and a shake's distance and speed", async () => {
+  const s = effect("shadow", { color: "#00000099", dx: 2, dy: 2 });
+  await fill(s.labelled("Shadow: across"), "-4");
+  await fill(s.labelled("Shadow: down"), "6");
+  assert.deepEqual(s.last(), { color: "#00000099", dx: -4, dy: 6 });
+  await fill(s.labelled("Shadow: down"), "");
+  assert.deepEqual(s.last(), { color: "#00000099", dx: -4, dy: undefined }, "an empty box is no value, which the check refuses");
+  assert.match(fieldProblem(fieldByKey("shadow"), s.last()), /−16 to 16/);
+  assert.deepEqual([s.labelled("Shadow: across").min, s.labelled("Shadow: across").max], ["-16", "16"]);
+  const k = effect("shake", { amp: 4, rate: 12 });
+  assert.equal(k.labelled("Shake: pick a colour"), null, "a shake has no colour");
+  await fill(k.labelled("Shake: by"), "9");
+  await fill(k.labelled("Shake: at"), "2.5");
+  assert.deepEqual(k.last(), { amp: 9, rate: 2.5 });
+  assert.deepEqual([k.labelled("Shake: at").min, k.labelled("Shake: at").max], ["0.5", "20"]);
+});
 
 test("the pack-size line gives the 2.5 MiB advice as a SHOULD, and warns only past it", () => {
   const small = packSizeNote(1500);

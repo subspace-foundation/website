@@ -6,9 +6,11 @@ import { RUNTIME_VERSION } from "./design.js";
 
 /**
  * The oldest runtime that draws everything `design` uses, or null when any does: a group shown one
- * at a time needs 1.3.0, a burst or sound at the nearest flag 1.4.0.
+ * at a time needs 1.3.0, a burst or sound at the nearest flag 1.4.0, a text's outline, shadow or
+ * shake 1.5.0.
  */
 export function runtimeNeeded(design) {
+  if ((design.elements || []).some((e) => e.outline || e.shadow || e.shake)) return "1.5.0";
   const actions = (design.rules || []).flatMap((r) => r.actions || []);
   if (actions.some((a) => a.place === "flag" || a.spec?.at === "flag")) return "1.4.0";
   if ((design.elements || []).some((e) => e.one_at_a_time)) return "1.3.0";

@@ -113,6 +113,23 @@ test("a good file sets the new sound on that action only, and the input goes", a
   assert.equal(t.fileInputs().length, 0);
 });
 
+test("a sound added from the row while it replaces its own voice is named after the new file", async () => {
+  const t = whenTab({ addSounds: async (list, files) => { files.push("sounds/boom.wav"); return ["sounds/boom.wav"]; } });
+  t.e.setAction(0, 0, "key", soundKey("sounds/a.wav"));
+  // Set while the file picker is open: the new file keeps it.
+  const s = t.picker();
+  s.value = ADD;
+  await s.fire("change");
+  t.e.setAction(0, 0, "volume", 0.5);
+  const [pick] = t.fileInputs();
+  pick.files = [{ name: "Boom.wav" }];
+  await pick.fire("change");
+  await tick();
+  const a = t.e.rules[0].actions[0];
+  assert.deepEqual([a.asset, a.key, a.volume], ["sounds/boom.wav", soundKey("sounds/boom.wav"), 0.5]);
+  assert.equal(t.e.rules[1].actions[0].key, undefined, "the other rule's sound is untouched");
+});
+
 test("a refused file, or none added, leaves the action as it was", async () => {
   const t = whenTab({ addSounds: async () => [] });
   const s = t.picker();
@@ -231,6 +248,32 @@ test("the music row's volume and fades", async () => {
   assert.deepEqual(t.e.rules[0].actions[0], { act: "music", asset: "", volume: 0.5, loop: true, fade: 2, crossfade: 3 });
 });
 
+test("stopping the music offers only its fade out", async () => {
+  const t = kindsTab(["music"], { files: ["sounds/theme.ogg"] });
+  const pick = () => t.labelled("Music track");
+  const act = () => t.e.rules[0].actions[0];
+  pick().value = "sounds/theme.ogg";
+  await pick().fire("change");
+  await fill(t.labelled("Fade in"), "2");
+  pick().value = stopValue(t);
+  await pick().fire("change");
+  // Volume, loop and crossfade do nothing to a track that stops, so they go; the fade is a fade out.
+  for (const label of ["Volume", "Crossfade", "Fade in"]) assert.equal(t.labelled(label), null, label);
+  assert.equal(t.$("w-rule").all().some((x) => x.tagName === "LABEL" && x.textContent.trim() === "loop"), false, "no loop box");
+  const out = t.labelled("Fade out");
+  assert.ok(out, "a fade out");
+  assert.equal(String(out.value), "2", "showing the fade the action has");
+  assert.match(out.title, /Fade out over 0 to 10 seconds/);
+  assert.ok(t.$("w-rule").all().some((x) => x.textContent === "fading out over"));
+  await fill(out, "4");
+  assert.equal(act().fade, 4);
+  // Back to a track: everything a starting track takes is offered again.
+  pick().value = "sounds/theme.ogg";
+  await pick().fire("change");
+  for (const label of ["Volume", "Crossfade", "Fade in"]) assert.ok(t.labelled(label), label);
+  assert.equal(t.labelled("Fade out"), null);
+});
+
 // ---- the Sound row ---------------------------------------------------------------------------------
 
 test("a Sound action's pitch is 0.5 to 2, and the row says so", async () => {
@@ -260,10 +303,13 @@ test("a sound that replaces one still playing is named by the file it plays", as
   assert.equal(act().key, soundKey("sounds/ding.wav"), "the voice is named after the file");
   assert.match(act().key, /^sound:[0-9a-f]{8}$/);
   assert.equal(over().value, "replace");
-  // A new file keeps the name, so it replaces the voice the old one had instead of stacking a new one.
-  t.e.setAction(0, 0, "asset", "sounds/dong.wav");
-  assert.equal(act().key, soundKey("sounds/ding.wav"));
+  // A new file picked in the row is named after itself, in the same undo step.
+  t.picker().value = "sounds/dong.wav";
+  await t.picker().fire("change");
+  assert.deepEqual([act().asset, act().key], ["sounds/dong.wav", soundKey("sounds/dong.wav")]);
   assert.equal(over().value, "replace");
+  t.e.undo();
+  assert.deepEqual([act().asset, act().key], ["sounds/ding.wav", soundKey("sounds/ding.wav")], "one undo puts both back");
   // However long the file's path, the name is within the client's 64 bytes.
   const longPath = `sounds/${"é".repeat(80)}.wav`;
   t.files.push(longPath);

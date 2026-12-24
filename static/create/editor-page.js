@@ -5,7 +5,7 @@
 // it. Pack text only ever goes into textContent.
 
 import { Editor, GROUPS, KINDS, ANCHORS, groupOf } from "./editor.js";
-import { fieldsFor, fieldByKey, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES } from "./help.js";
+import { fieldsFor, fieldByKey, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES, EFFECTS } from "./help.js";
 import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf } from "./assets.js";
 import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
 import { writeDesign, readDesign, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
@@ -70,6 +70,46 @@ const FILTERS = [["all", "All"], ["hud", "HUD"], ["world", "World"], ["under", "
  * The editor page. `el` builds DOM (textContent only), `store` keeps packs, `onBack` returns to the
  * start, `onSaved` is told when the kept list changed.
  */
+/**
+ * The inspector's control for a text's outline, shadow or shake (`f.input`): a switch and its colour
+ * on one line, its numbers on the next. Each change calls `commit` with the whole table, so the
+ * runtime always gets all of it; switching it on or off also calls `redraw`, to show or hide the rest.
+ */
+export function effectControl(el, f, value, id, commit, redraw) {
+  const on = !!value;
+  const c = el("input", { id, type: "checkbox", class: "c2-check", checked: on, "aria-label": `${f.label} on` });
+  c.addEventListener("change", () => { commit(c.checked ? { ...EFFECTS[f.input] } : undefined); redraw(); });
+  if (!on) return el("span", { class: "c2-ictl" }, c, el("span", { class: "muted", textContent: "off" }));
+  const cur = { ...value };
+  const first = [c];
+  if (f.input !== "shake") {
+    const alpha = () => (/^#[0-9a-f]{8}$/i.test(cur.color ?? "") ? cur.color.slice(7) : "");
+    const hex = el("input", { class: "c2-in c2-mono c2-hex", value: cur.color ?? "", spellcheck: false, autocomplete: "off",
+      "aria-label": `${f.label}: colour, #rrggbb or #rrggbbaa` });
+    const pick = el("input", { type: "color", class: "c2-pick", "aria-label": `${f.label}: pick a colour`,
+      value: /^#[0-9a-f]{6}/i.test(cur.color ?? "") ? cur.color.slice(0, 7).toLowerCase() : "#000000" });
+    hex.addEventListener("input", () => { cur.color = hex.value.trim(); commit({ ...cur }); });
+    // The picker has no opacity, so a picked colour keeps the opacity the hex had.
+    pick.addEventListener("input", () => { cur.color = pick.value + alpha(); hex.value = cur.color; commit({ ...cur }); });
+    first.push(pick, hex);
+  }
+  // `label` names the box for a screen reader; `shown` is the word beside it, short to fit the column.
+  const number = (key, label, min, max, step, { shown = label, unit } = {}) => {
+    const inp = el("input", { type: "number", class: "c2-in c2-num", min: String(min), max: String(max), step: String(step),
+      value: String(cur[key] ?? ""), "aria-label": `${f.label}: ${label}`, title: `${label[0].toUpperCase()}${label.slice(1)}, ${min} to ${max}` });
+    inp.addEventListener("input", () => { cur[key] = inp.value.trim() === "" ? undefined : Number(inp.value); commit({ ...cur }); });
+    return [el("span", { class: "muted", textContent: shown }), inp, ...(unit ? [el("span", { class: "muted", textContent: unit })] : [])];
+  };
+  const line = (...kids) => el("span", { class: "c2-effect-line" }, ...kids);
+  const lines = {
+    outline: () => [line(...first), line(...number("width", "width", 1, 3, 1, { unit: "units" }))],
+    shadow: () => [line(...first), line(...number("dx", "across", -16, 16, 1, { shown: "x" }), ...number("dy", "down", -16, 16, 1, { shown: "y" }))],
+    shake: () => [line(...first, ...number("amp", "by", 1, 20, 1, { unit: "units" })),
+      line(...number("rate", "at", 0.5, 20, 0.5, { unit: "jolts a second" }))],
+  }[f.input]();
+  return el("span", { class: "c2-ictl c2-effect" }, ...lines);
+}
+
 export function createEditorPage({ $, el, store, onBack, onSaved }) {
   const code = (text) => el("code", { textContent: text });
   let ed = null;
@@ -813,6 +853,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         return select(id, choices, name || "custom", (v) => commit(e, f, COMES_IN[v] ?? undefined));
       }
       case "pulse": return pulseControl(e, f, value, id);
+      case "outline": case "shadow": case "shake":
+        return effectControl(el, f, value, id, (v) => commit(e, f, v), renderInspector);
       case "asset": {
         const imgs = imagesIn(session.files);
         const choices = [["", imgs.length ? "Pick an image" : "Add an image first"], ...imgs.map((i) => [i.path, i.path.slice(7)])];

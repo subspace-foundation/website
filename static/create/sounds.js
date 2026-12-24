@@ -315,10 +315,26 @@ export function checkPackSounds(files) {
   return { added, refused, message: parts.join(" "), ok: !refused.length };
 }
 
+// A call's first argument as written, from `at` to the first "," or ")" outside strings and
+// brackets (or the line's end), trimmed.
+function firstArg(line, at) {
+  let depth = 0, quote = "", i = at;
+  for (; i < line.length; i++) {
+    const c = line[i];
+    if (quote) { if (c === "\\") i++; else if (c === quote) quote = ""; continue; }
+    if (c === "'" || c === '"') quote = c;
+    else if (c === "(" || c === "{" || c === "[") depth++;
+    else if (c === ")" || c === "}" || c === "]") { if (!depth) break; depth--; }
+    else if (c === "," && !depth) break;
+  }
+  return line.slice(at, i).trim();
+}
+
 /**
  * The oss.sound and oss.music calls in a pack's own scripts, as { path, line, fn, asset, arg } in
- * path then line order: `fn` is "sound" or "music", `asset` the file the call names when it's a
- * string literal (else null: a variable, a concatenation, or nil), and `arg` what was written.
+ * path then line order: `fn` is "sound" or "music", `asset` the file the call names when its first
+ * argument is a string on its own (else null: a variable, a concatenation, or nil), and `arg` that
+ * argument as written.
  *
  * A rough read of the text, not a Lua parser: it looks at every scripts/**.lua but those in
  * scripts/designer/ (the runtime's own calls) and drops each line from its first "--", so a call in
@@ -336,9 +352,12 @@ export function luaSoundCalls(files) {
     text.split(/\r?\n/).forEach((raw, i) => {
       const cut = raw.indexOf("--");
       const line = cut < 0 ? raw : raw.slice(0, cut);
-      for (const m of line.matchAll(/\boss\.(sound|music)\s*\(\s*('[^']*'|"[^"]*"|[\w.:]+)/g)) {
-        const q = m[2][0];
-        out.push({ path: f.path, line: i + 1, fn: m[1], asset: q === "'" || q === '"' ? m[2].slice(1, -1) : null, arg: m[2] });
+      for (const m of line.matchAll(/\boss\.(sound|music)\s*\(\s*/g)) {
+        const arg = firstArg(line, m.index + m[0].length);
+        if (!arg) continue;
+        // Only a string on its own names the file: 'sounds/kill' .. n .. '.wav' is worked out as it runs.
+        const literal = /^('[^']*'|"[^"]*")$/.test(arg);
+        out.push({ path: f.path, line: i + 1, fn: m[1], asset: literal ? arg.slice(1, -1) : null, arg });
       }
     });
   }

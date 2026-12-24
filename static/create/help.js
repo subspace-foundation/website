@@ -19,6 +19,16 @@ export const COMES_IN = {
   "spin in": { alpha: 0, rotate: -1.5708 },
 };
 
+/** What a text's outline, shadow and shake start as when switched on in the inspector. */
+export const EFFECTS = {
+  outline: { color: "#000000", width: 1 },
+  shadow: { color: "#00000099", dx: 2, dy: 2 },
+  shake: { amp: 4, rate: 12 },
+};
+
+const HEX = /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const num = (v) => typeof v === "number" && Number.isFinite(v);
+
 const round = (n, d = 3) => Math.round(n * 10 ** d) / 10 ** d;
 
 /**
@@ -56,6 +66,12 @@ export const FIELDS = [
   { key: "opts.blend", section: "Content", label: "Blend", input: "choice", choices: ["normal", "add"],
     names: { normal: "Normal", add: "Add (glow)" }, spec: "blend",
     does: "Add makes it glow: its colour is added to what's beneath, so dark parts vanish and bright parts shine." },
+  { key: "outline", section: "Content", label: "Outline", kinds: ["text"], input: "outline",
+    does: "A border round each letter: the text drawn 8 more times in this colour, just off each side and corner, beneath it.",
+    range: "A hex colour (#rrggbb or #rrggbbaa) and a width of 1 to 3 units. Costs 8 draw calls." },
+  { key: "shadow", section: "Content", label: "Shadow", kinds: ["text"], input: "shadow",
+    does: "The text drawn once more beneath it, offset, in this colour. A see-through dark colour looks like a drop shadow.",
+    range: "A hex colour (#rrggbb or #rrggbbaa) and an offset of −16 to 16 units across and down. Costs 1 draw call." },
   // Place
   { key: "anchor", section: "Place", label: "Anchor", layers: ["hud"], top: true, input: "anchor",
     does: "The corner, edge or centre of the screen it holds to, so it stays put on any screen size and UI scale.",
@@ -90,6 +106,9 @@ export const FIELDS = [
   { key: "opts.spin", dflt: "0", section: "Motion", label: "Spin", kinds: ["text", "image", "rect", "panel"], input: "number",
     min: -7.95, max: 7.95, step: 0.05, unit: "turns/s", spec: "spin", toUi: (v) => round(v / TAU, 3), fromUi: (v) => round(v * TAU, 4),
     does: "Keeps it turning. The game runs it every frame." },
+  { key: "shake", section: "Motion", label: "Shake", kinds: ["text"], input: "shake",
+    does: "Jolts the text and its outline and shadow about, as on a hit. With an ease, the shake is softer.",
+    range: "1 to 20 units from its place at most, 0.5 to 20 jolts a second." },
   { key: "visible", section: "Motion", label: "Shown", top: true, input: "choice", choices: ["", "shown"],
     names: { "": "Always", shown: "When a rule shows it" },
     does: "Always there, or only once a rule in When shows it (on a kill, a key, a timer...).",
@@ -157,6 +176,9 @@ function exampleOf(f) {
     case "pivot": return [0.5, 0.5];
     case "comes-in": return COMES_IN.pop;
     case "pulse": return { rate: 1.5, scale: 1.08 };
+    case "outline": return EFFECTS.outline;
+    case "shadow": return EFFECTS.shadow;
+    case "shake": return EFFECTS.shake;
     case "frame": return [0, 0, 32, 32];
     case "font": return "assets/digits.png";
     case "asset": return "assets/glow.png";
@@ -185,6 +207,19 @@ export function fieldProblem(field, v) {
     if (v.alpha === undefined && v.scale === undefined) return "A pulse swings opacity, size or both.";
     if (v.alpha !== undefined && !(v.alpha >= 0 && v.alpha <= 1)) return "Pulse opacity is 0 to 1.";
     if (v.scale !== undefined && !(v.scale >= 0 && v.scale <= 16)) return "Pulse size is 0 to 16.";
+  }
+  if (field.input === "outline" || field.input === "shadow") {
+    if (typeof v !== "object") return `${field.label}: a colour and ${field.input === "outline" ? "a width" : "an offset"}.`;
+    if (!HEX.test(v.color ?? "")) return `${field.label} colour: a hex colour, #rrggbb or #rrggbbaa.`;
+    if (field.input === "outline" && !(Number.isInteger(v.width) && v.width >= 1 && v.width <= 3)) return "Outline width is 1, 2 or 3.";
+    if (field.input === "shadow") {
+      if (!num(v.dx) || !num(v.dy) || Math.abs(v.dx) > 16 || Math.abs(v.dy) > 16) return "Shadow offset is −16 to 16 each way.";
+      if (v.dx === 0 && v.dy === 0) return "A shadow right under the text can't be seen: move it a unit or more.";
+    }
+  }
+  if (field.input === "shake") {
+    if (typeof v !== "object" || !num(v.amp) || v.amp < 1 || v.amp > 20) return "Shake distance is 1 to 20 units.";
+    if (!num(v.rate) || v.rate < 0.5 || v.rate > 20) return "Shake speed is 0.5 to 20 jolts a second.";
   }
   return null;
 }

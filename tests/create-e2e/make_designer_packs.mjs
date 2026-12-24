@@ -56,6 +56,57 @@ function on_draw_hud(ui)
 end
 `;
 
+// For text effects (runtime 1.5.0): prints each frame's texts, one line each (oss-pack cuts a long
+// print), with where they are and the colour, key, blend and from the runtime gave them,
+// `fx: "Text"@x,y{color=...,key=...,blend=...,from=x,y}`, then `count: <text calls> keyed <keyed ones>`
+// to end the frame. With `detail` false, only the count.
+const effectsPrinter = (detail) => `
+function on_draw_hud(ui)
+  local seen, n, keyed = {}, 0, 0
+  local spy = setmetatable({ text = function(x, y, s, o)
+    n = n + 1
+    if o and o.key then keyed = keyed + 1 end
+    ${detail ? `local from = o and o.from and (tostring(o.from.x) .. ',' .. tostring(o.from.y)) or 'nil'
+    seen[#seen + 1] = string.format('%q@%s,%s{color=%s,key=%s,blend=%s,from=%s}', s, tostring(x), tostring(y),
+      tostring(o and o.color), tostring(o and o.key), tostring(o and o.blend), from)` : ""}
+    return ui.text(x, y, s, o)
+  end }, { __index = ui })
+  design.on_draw_hud(spy)
+  ${detail ? "for _, s in ipairs(seen) do print('fx: ' .. s) end" : ""}
+  print('count: ' .. n .. ' keyed ' .. keyed)
+end
+`;
+
+// Text effects set the inspector's way, through the editor: an outline with a shadow (and the
+// text's own glow and from, which the copies must not take or must follow), a shadow on a text at
+// scale 2, a shake with an outline, and a plain text that draws once, as before.
+function effectsDesign() {
+  const ed = new Editor({ format: DESIGN_FORMAT, runtime: "1.1.0", elements: [], counters: [], rules: [] });
+  const add = (text, x, y) => {
+    const id = ed.add("text", "hud");
+    for (const [k, v] of [["anchor", "top-left"], ["x", x], ["y", y], ["text", text]]) ed.set(id, k, v);
+    return id;
+  };
+  const o = add("Outlined", 100, 100);
+  ed.set(o, "outline", { color: "#102030", width: 2 });
+  ed.set(o, "shadow", { color: "#000000", dx: 4, dy: 4 });
+  ed.set(o, "opts.blend", "add");
+  ed.set(o, "opts.from", { x: 50, y: 60, alpha: 0 });
+  ed.set(o, "opts.ease", 0.5);
+  const s = add("Shadowed", 100, 200);
+  ed.set(s, "shadow", { color: "#00000099", dx: 3, dy: -4 });
+  ed.set(s, "opts.scale", 2);
+  const k = add("Shaken", 100, 300);
+  ed.set(k, "shake", { amp: 5, rate: 7 });
+  ed.set(k, "outline", { color: "#ff0000", width: 1 });
+  add("Plain", 100, 400);
+  // A shadow right under its text (the inspector refuses it; a hand-written design may have it)
+  // would be a draw no one sees, so none is made.
+  ed.set(add("Flat", 100, 500), "shadow", { color: "#000000", dx: 0, dy: 0 });
+  if (ed.design.runtime !== RUNTIME_VERSION) throw new Error("effects should move the design to this runtime");
+  return ed.design;
+}
+
 const TIERS = ["double", "triple", "quad", "penta", "hexa", "septa", "octa", "nona", "deca"];
 
 const PACKS = {
@@ -232,6 +283,23 @@ function on_tick(dt)
 end
 `,
     sounds: ["sounds/c1.wav", "sounds/c2.wav", "sounds/c3.wav"],
+  },
+  // Outline, shadow and shake, drawn with ordinary text calls beneath the text.
+  effects: {
+    design: effectsDesign(),
+    main: authorMain("") + effectsPrinter(true),
+  },
+  // 400 outlined texts: 9 calls and 9 keys each would pass the client's 1000 calls and 256 keyed
+  // shapes a hook, so the runtime draws the copies only where they fit. 9 doesn't divide the
+  // runtime's own 990 and 250, so a text whose copies would pass either one comes up.
+  effects_budget: {
+    design: design({
+      elements: Array.from({ length: 400 }, (_, i) => ({
+        id: `t${i}`, kind: "text", layer: "hud", anchor: "top-left", x: i % 1000, y: Math.floor(i / 10), text: "many",
+        outline: { color: "#000000", width: 1 },
+      })),
+    }),
+    main: authorMain("") + effectsPrinter(false),
   },
   // A big design stays inside the client's per-hook limits.
   budget: {

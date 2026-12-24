@@ -353,12 +353,25 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
       const s = opt(tracks, shownAsset);
       if (music) for (const o of s.children) if (o.value === "") o.disabled = true;
       s.setAttribute("aria-label", music ? "Music track" : "Sound");
+      // A sound that replaces its own voice is keyed by its file, so a new file gets the new file's
+      // key in the same step. The action is read again here: the file picker may have taken a while.
+      const setAsset = (p) => {
+        const cur = e.rules[i]?.actions?.[j];
+        if (!music && cur?.key && p) e.replaceAction(i, j, { ...cur, asset: p, key: soundKey(p) });
+        else e.setAction(i, j, "asset", p);
+      };
       s.addEventListener("change", () => {
-        if (s.value === ADD_SOUND) { s.value = shownAsset ?? ""; pickSound((p) => e.setAction(i, j, "asset", p)); return; }
+        if (s.value === ADD_SOUND) { s.value = shownAsset ?? ""; pickSound(setAsset); return; }
         if (music && s.value === "") { s.value = shownAsset ?? ""; return; }
-        set("asset")(music && s.value === STOP_MUSIC ? undefined : s.value);
+        setAsset(music && s.value === STOP_MUSIC ? undefined : s.value);
       });
-      if (music) {
+      if (music && a.asset === undefined) {
+        // Stopping takes only a fade: the track falls to silence over it (volume, loop and
+        // crossfade belong to a track that starts, so they aren't offered).
+        parts.push(s, el("span", { class: "muted", textContent: "fading out over" }),
+          numIn(a.fade, set("fade"), { min: "0", max: "10", step: "0.5", "aria-label": "Fade out", title: "Fade out over 0 to 10 seconds" }),
+          el("span", { class: "muted", textContent: "s" }));
+      } else if (music) {
         const loop = el("input", { type: "checkbox", class: "c2-check", checked: a.loop !== false,
           onchange: (ev) => e.setAction(i, j, "loop", ev.target.checked) });
         parts.push(s, el("span", { class: "muted", textContent: "volume" }),
@@ -374,9 +387,8 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
         place.addEventListener("change", () => set("place")(place.value));
         const over = opt([["", "a new one overlaps it"], ["replace", "it replaces one still playing"]], a.key ? "replace" : "");
         over.setAttribute("aria-label", "If it's still playing");
-        // A voice is named after the file it plays (a short hash: a key is at most 64 bytes), and
-        // keeps that name if the file changes: a sound fired again and again then replaces its own
-        // voice instead of stacking new ones.
+        // A voice is named after the file it plays (a short hash: a key is at most 64 bytes): a sound
+        // fired again and again then replaces its own voice instead of stacking new ones.
         over.addEventListener("change", () => set("key")(over.value && a.asset ? soundKey(a.asset) : undefined));
         parts.push(s, el("span", { class: "muted", textContent: "volume" }),
           numIn(a.volume, set("volume"), { min: "0", max: "1", step: "0.05", "aria-label": "Volume" }),
