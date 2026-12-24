@@ -6,8 +6,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
 import { designerFiles, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB } from "../../static/create/design.js";
-import { addDesignOnTop } from "../../static/create/open.js";
+import { addDesignOnTop, ON_TOP_LINES } from "../../static/create/open.js";
 import { Editor } from "../../static/create/editor.js";
+import { turnIntoLua } from "../../static/create/files-page.js";
 import { fieldByKey, PIVOTS, COMES_IN } from "../../static/create/help.js";
 import { sliceGrid } from "../../static/create/assets.js";
 import { BURSTS, newRule, newAction, ruleProblems } from "../../static/create/rules.js";
@@ -83,6 +84,25 @@ function on_draw_hud(ui)
 end
 `;
 
+// Long ids written by hand: their copies' keys must stay inside the client's 64 bytes, and apart.
+// (A pack of their own: the effects pack is near the lines oss-pack prints a frame.)
+function longKeysDesign() {
+  const ed = new Editor({ format: DESIGN_FORMAT, runtime: "1.1.0", elements: [], counters: [], rules: [] });
+  const add = (text, y, id, k, v) => {
+    const made = ed.add("text", "hud");
+    for (const [f, x] of [["anchor", "top-left"], ["x", 100], ["y", y], ["text", text], [k, v]]) ed.set(made, f, x);
+    ed.design.elements.find((e) => e.id === made).id = id;
+  };
+  add("Long", 100, "a_very_long_hand_written_element_id_for_the_victory_banner_text", "outline", { color: "#000000", width: 1 });
+  // 32 two-byte letters (64 bytes): a copy's cut at byte 55 would fall inside the 28th, so it steps back to 54.
+  add("Wide", 200, "é".repeat(32), "shadow", { color: "#000000", dx: 1, dy: 1 });
+  // Three-byte letters (21, 63 bytes): the cut steps back to 54, after the 18th. Four-byte ones
+  // (16, 64 bytes): back to 52, after the 13th.
+  add("Euro", 300, "€".repeat(21), "shadow", { color: "#000000", dx: 1, dy: 1 });
+  add("Face", 400, "😀".repeat(16), "shadow", { color: "#000000", dx: 1, dy: 1 });
+  return ed.design;
+}
+
 // Text effects set the inspector's way, through the editor: an outline with a shadow (and the
 // text's own glow and from, which the copies must not take or must follow), a shadow on a text at
 // scale 2, a shake with an outline, and a plain text that draws once, as before.
@@ -110,11 +130,6 @@ function effectsDesign() {
   // would be a draw no one sees, so none is made.
   ed.set(add("Flat", 100, 500), "shadow", { color: "#000000", dx: 0, dy: 0 });
   if (ed.design.runtime !== RUNTIME_VERSION) throw new Error("effects should move the design to this runtime");
-  // A long id written by hand: its copies' keys must stay inside the client's 64 bytes, and apart.
-  const longId = add("Long", 100, 600);
-  const long = ed.design.elements.find((e) => e.id === longId);
-  long.id = "a_very_long_hand_written_element_id_for_the_victory_banner_text";
-  long.outline = { color: "#000000", width: 1 };
   return ed.design;
 }
 
@@ -315,6 +330,10 @@ end
   // hook if every outline were drawn. Every text and rect is still drawn and the first 250 keep
   // their keys; the keys run out first, so those texts' copies are left out, and the later
   // (keyless) texts get theirs only while the calls leave room for everything after them.
+  effects_long_keys: {
+    design: longKeysDesign(),
+    main: authorMain("") + effectsPrinter(true),
+  },
   effects_budget: {
     design: design({
       elements: [
@@ -447,6 +466,125 @@ function editorDesign() {
   ed.add("panel", "panels");
   return ed.design;
 }
+
+// Prints every HUD draw call with all its arguments, tables written out in key order, then
+// "frame end": `call: text(512, 40, "Title", {align="center",key="title",...})`. It is defined
+// last, so it wraps whatever draws the HUD: the design, or the Lua a layer was turned into.
+// The first 3 frames only: oss-pack prints a limited number of lines a frame.
+const DRAW_SPY = `
+local function ser(v)
+  if type(v) == 'string' then return string.format('%q', v) end
+  if type(v) ~= 'table' then return tostring(v) end
+  local ks = {}
+  for k in pairs(v) do ks[#ks + 1] = tostring(k) end
+  table.sort(ks)
+  local out = {}
+  for _, k in ipairs(ks) do out[#out + 1] = k .. '=' .. ser(v[k]) end
+  return '{' .. table.concat(out, ',') .. '}'
+end
+local spied = on_draw_hud
+local frames = 0
+function on_draw_hud(ui)
+  frames = frames + 1
+  if frames > 3 then return spied(ui) end
+  local spy = setmetatable({}, { __index = function(_, name)
+    local f = ui[name]
+    if type(f) ~= 'function' then return f end
+    return function(...)
+      local parts = {}
+      for i = 1, select('#', ...) do parts[i] = ser((select(i, ...))) end
+      print('call: ' .. name .. '(' .. table.concat(parts, ', ') .. ')')
+      return f(...)
+    end
+  end })
+  spied(spy)
+  print('frame end')
+end
+`;
+
+// A HUD layer of every kind (outline, shadow, glow and from; anchored edges and corners; a grid
+// font's line height; an image; a group's children), a world shape and a panel left in the
+// design: drawn by the runtime, and again after the HUD layer is turned into Lua.
+function turnDesigns() {
+  const ed = new Editor({ format: DESIGN_FORMAT, runtime: "1.1.0", elements: [], counters: [], rules: [] },
+    { scripts: { "scripts/main.lua": MAIN_LUA_STUB } });
+  const add = (kind, group, fields, parent) => {
+    const id = ed.add(kind, group, parent);
+    for (const [k, v] of Object.entries(fields)) ed.set(id, k, v);
+    return id;
+  };
+  add("text", "hud", { anchor: "top", y: 40, text: "Title", outline: { color: "#102030", width: 2 },
+    shadow: { color: "#00000080", dx: 3, dy: 3 }, "opts.scale": 2, "opts.blend": "add",
+    "opts.from": { x: 0, y: -40, alpha: 0 }, "opts.ease": 0.5 });
+  add("text", "hud", { anchor: "bottom-right", x: -10, y: -10, text: "Score 0" });
+  add("text", "hud", { anchor: "bottom", y: -30, text: "123", "opts.font": "assets/digits.png", "opts.scale": 2 });
+  add("rect", "hud", { anchor: "center", x: 5, "opts.fill": true });
+  add("image", "hud", { anchor: "right", asset: "assets/sheet.png" });
+  const g = add("group", "hud", { anchor: "bottom-left", x: 20, y: -20 });
+  add("line", "hud", { x2: 60 }, g);
+  add("text", "hud", { y: -18, text: "in a group" }, g);
+  add("rect", "world", { x: 100, y: 50 });
+  add("panel", "panels", { anchor: "top-right", x: -250 });
+  const before = { design: JSON.parse(JSON.stringify(ed.design)), main: ed.scripts["scripts/main.lua"] + DRAW_SPY };
+  const t = turnIntoLua(ed, "hud");
+  if (!t.ok) throw new Error(`the HUD layer should turn into Lua: ${t.why} ${JSON.stringify(t.blocked)}`);
+  return { before, after: { design: ed.design, main: ed.scripts["scripts/main.lua"] + DRAW_SPY } };
+}
+const TURN = turnDesigns();
+const TURN_IMAGES = {
+  "assets/digits.png": png(128, 96, () => [255, 255, 255, 255]),
+  "assets/sheet.png": png(64, 16, (x) => [x * 4, 128, 255, 255]),
+};
+// Files & Lua's Turn into Lua: the same drawing before and after.
+PACKS.turn_before = { ...TURN.before, images: TURN_IMAGES };
+PACKS.turn_after = { ...TURN.after, images: TURN_IMAGES };
+
+/**
+ * A design `build` makes, drawn as it is and again after `turns` (layer ids, in order) are turned
+ * into Lua, with `main` as scripts/main.lua: { before, after } packs, both with the draw spy.
+ */
+function turnCase(build, turns, main = MAIN_LUA_STUB) {
+  const ed = new Editor({ format: DESIGN_FORMAT, runtime: "1.1.0", elements: [], counters: [], rules: [] },
+    { scripts: { "scripts/main.lua": main } });
+  const add = (kind, group, fields) => {
+    const id = ed.add(kind, group);
+    for (const [k, v] of Object.entries(fields)) ed.set(id, k, v);
+    return id;
+  };
+  build(add);
+  const before = { design: JSON.parse(JSON.stringify(ed.design)), main: ed.scripts["scripts/main.lua"] + DRAW_SPY };
+  for (const g of turns) {
+    const t = turnIntoLua(ed, g);
+    if (!t.ok) throw new Error(`the ${g} layer should turn into Lua: ${t.why}`);
+  }
+  return { before, after: { design: ed.design, main: ed.scripts["scripts/main.lua"] + DRAW_SPY } };
+}
+// A panel with a text on it: the HUD layer, drawn after the panel, turns in after the rest.
+const panelUnder = (add) => {
+  add("panel", "panels", { anchor: "center", w: 300, h: 120, title: "Board" });
+  add("text", "hud", { anchor: "center", text: "On the board", outline: { color: "#000000", width: 1 } });
+  add("rect", "hud", { anchor: "center", y: 30, w: 200, h: 4, "opts.fill": true });
+};
+const OVER = turnCase(panelUnder, ["hud"]);
+PACKS.turn_over_before = OVER.before;
+PACKS.turn_over_after = OVER.after;
+// Then the panel too: each turned layer keeps its place, the panel's under the text.
+PACKS.turn_both_after = turnCase(panelUnder, ["hud", "panels"]).after;
+// A pack with its own HUD drawing and a design beside it: its own drawing stays first.
+const OWN = `-- A pack's own HUD, drawn before the design beside it.
+function on_draw_hud(ui)
+  ui.rect(10, 10, 80, 30, { color = '#203040', fill = true, key = 'own_box' })
+  ui.text(20, 16, 'Own', { color = '#ffffff', key = 'own_text' })
+end
+
+${ON_TOP_LINES.join("\n")}
+`;
+const BESIDE = turnCase((add) => {
+  add("rect", "hud", { anchor: "top-left", x: 40, y: 20, w: 60, h: 20, "opts.fill": true });
+  add("text", "hud", { anchor: "top-left", x: 45, y: 22, text: "Design" });
+}, ["hud"], OWN);
+PACKS.turn_beside_before = BESIDE.before;
+PACKS.turn_beside_after = BESIDE.after;
 
 // The smallest valid WAV: 1 sample of silence, 8 kHz mono 8-bit.
 function silence() {

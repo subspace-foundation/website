@@ -95,6 +95,7 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
     <span class="c2-seg c2-tabs" role="tablist" aria-label="What to edit">
       <button type="button" role="tab" id="e-tab-design" class="btn btn-secondary btn-sm" data-tab="design" aria-selected="true" aria-controls="editor">Design</button>
       <button type="button" role="tab" id="e-tab-when" class="btn btn-secondary btn-sm" data-tab="when" aria-selected="false" aria-controls="editor">When</button>
+      <button type="button" role="tab" id="e-tab-files" class="btn btn-secondary btn-sm" data-tab="files" aria-selected="false" aria-controls="f-view">Files &amp; Lua</button>
     </span>
     <button type="button" id="e-undo" class="btn btn-secondary btn-sm" aria-keyshortcuts="Control+Z Meta+Z">Undo</button>
     <button type="button" id="e-redo" class="btn btn-secondary btn-sm" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z">Redo</button>
@@ -153,6 +154,43 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
     </div>
     <div class="c2-ecol c2-insp" id="e-insp" aria-label="Inspector"></div>
     <div class="c2-ecol c2-insp" id="w-cat" hidden aria-label="What you can show"></div>
+  </div>
+  <div class="c2-files" id="f-view" hidden>
+    <div class="c2-ecol" id="f-left">
+      <h2 class="c2-sub c2-first">Files</h2>
+      <div id="f-tree" aria-label="The pack's files"></div>
+      <h2 class="c2-sub">Turn into Lua</h2>
+      <p class="c2-note">Writes a layer as plain Lua calls in <code>scripts/main.lua</code>, drawn where the layer drew, and takes it out of the design: from then on it's yours to change in Lua, and the designer no longer shows it. <code>design.show</code>, <code>hide</code> and <code>set</code> stop reaching those elements, so rules and your own Lua that name them no longer move them. Undo puts it back.</p>
+      <p id="f-msg" class="c2-msg" role="status"></p>
+      <div id="f-turn"></div>
+    </div>
+    <div class="c2-fmain">
+      <div id="f-head"></div>
+      <div id="f-show"></div>
+      <div id="f-script" hidden>
+        <div class="script-grid">
+          <div class="script-edit">
+            <div class="row">
+              <select id="script-file" aria-label="Script" hidden></select>
+              <input id="script-name" class="c2-in c2-mono" placeholder="name.lua" aria-label="New script name" spellcheck="false" autocomplete="off">
+              <button type="button" id="script-new" class="btn btn-secondary btn-sm">New script</button>
+              <span id="script-size" class="muted"></span>
+            </div>
+            <p id="script-empty" class="c2-note">No scripts yet: add one with New script.</p>
+            <div class="editor">
+              <pre id="script-lines" aria-hidden="true"></pre>
+              <textarea id="script-text" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Script text" disabled></textarea>
+            </div>
+            <ul id="script-warnings" class="warnings"></ul>
+          </div>
+          <div class="api">
+            <h3 class="api-title">API <span id="api-version" class="muted"></span></h3>
+            <input id="api-filter" type="search" class="c2-in" placeholder="Filter, e.g. kill or draw" aria-label="Filter the API">
+            <div id="api-list" class="api-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 </div>

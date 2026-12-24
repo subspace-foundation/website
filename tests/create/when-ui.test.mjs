@@ -315,6 +315,16 @@ test("a sound that replaces one still playing is named by the file it plays", as
   t.picker().value = "sounds/dong.wav";
   await t.picker().fire("change");
   assert.deepEqual([act().asset, act().key], ["sounds/dong.wav", "voice"]);
+  // Emptied, then a file picked: a key the row made follows the new file; a hand-written one stays.
+  t.e.setAction(0, 0, "asset", undefined);
+  t.picker().value = "sounds/ding.wav";
+  await t.picker().fire("change");
+  assert.deepEqual([act().asset, act().key], ["sounds/ding.wav", "voice"]);
+  t.e.setAction(0, 0, "key", soundKey("sounds/dong.wav"));
+  t.e.setAction(0, 0, "asset", undefined);
+  t.picker().value = "sounds/ding.wav";
+  await t.picker().fire("change");
+  assert.deepEqual([act().asset, act().key], ["sounds/ding.wav", soundKey("sounds/ding.wav")]);
   // However long the file's path, the name is within the client's 64 bytes.
   const longPath = `sounds/${"é".repeat(80)}.wav`;
   t.files.push(longPath);

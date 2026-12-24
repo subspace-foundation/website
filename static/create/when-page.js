@@ -358,8 +358,10 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
       const setAsset = (p) => {
         const cur = e.rules[i]?.actions?.[j];
         // Only the key this row made follows the file: a name given by hand ('voice', shared by
-        // several sounds so each replaces the others) is the author's, and stays.
-        if (!music && cur?.key && p && cur.key === soundKey(cur.asset ?? "")) e.replaceAction(i, j, { ...cur, asset: p, key: soundKey(p) });
+        // several sounds so each replaces the others) is the author's, and stays. With no file
+        // (it was emptied), a key in the row's own form was the row's.
+        const made = cur?.asset ? cur?.key === soundKey(cur.asset) : /^sound:[0-9a-f]{8}$/.test(cur?.key ?? "");
+        if (!music && cur?.key && p && made) e.replaceAction(i, j, { ...cur, asset: p, key: soundKey(p) });
         else e.setAction(i, j, "asset", p);
       };
       s.addEventListener("change", () => {

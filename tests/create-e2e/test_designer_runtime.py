@@ -220,15 +220,30 @@ class DesignerRuntime(unittest.TestCase):
                              ['"Plain"@100,400{color=#ffffff,key=text4,blend=nil,from=nil}'])
             self.assertEqual([s for s in f if s.startswith('"Flat"')],
                              ['"Flat"@100,500{color=#ffffff,key=text5,blend=nil,from=nil}'])
+
+    def test_long_keys_stay_inside_the_clients_64_bytes(self):
+        frames = self.effect_frames(self.run_pack("effects_long_keys", "--duration", "0.5"))
+        self.assertTrue(frames, "the pack printed its frames")
+        long_id = "a_very_long_hand_written_element_id_for_the_victory_banner_text"
+        for f in frames:
             # A long hand-written id: the text keeps it (63 bytes), and its copies' keys are cut to
             # the client's 64 bytes, keeping the start and ending in a hash, each its own.
-            long_id = "a_very_long_hand_written_element_id_for_the_victory_banner_text"
             keys = [re.search(r"key=([^,]*)", s).group(1) for s in f if s.startswith('"Long"')]
             self.assertEqual(len(keys), 9, f)
             self.assertEqual(keys[-1], long_id)
             for k in keys[:-1]:
                 self.assertRegex(k, "^" + long_id[:55] + "~[0-9a-f]{8}$")
             self.assertEqual(len(set(keys)), 9, keys)
+            # A key of two-byte letters is cut on a letter (54 bytes), never inside one.
+            wide = [re.search(r"key=([^,]*)", s).group(1) for s in f if s.startswith('"Wide"')]
+            self.assertEqual(wide[-1], "é" * 32)
+            self.assertRegex(wide[0], "^" + "é" * 27 + "~[0-9a-f]{8}$")
+            # Three- and four-byte letters: cut after the last whole one before byte 55.
+            for name, ch, n, whole in (("Euro", "€", 21, 18), ("Face", "😀", 16, 13)):
+                ks = [re.search(r"key=([^,]*)", s).group(1) for s in f if s.startswith('"%s"' % name)]
+                self.assertEqual(ks[-1], ch * n, name)
+                self.assertRegex(ks[0], "^" + ch * whole + "~[0-9a-f]{8}$", name)
+                self.assertLessEqual(len(ks[0].encode()), 64, name)
 
     def test_text_shake_moves_the_text_and_its_outline(self):
         frames = self.effect_frames(self.run_pack("effects", "--duration", "2"))
@@ -270,6 +285,52 @@ class DesignerRuntime(unittest.TestCase):
         for c in counts:
             # Every outline is drawn and keyed: 27 texts of 9, within the 250 keys.
             self.assertEqual(tuple(map(int, c)), (243, 243, 27, 27))
+
+    def drawn(self, name):
+        """A pack's draw calls: every HUD call with all its arguments (the spy), and oss-pack's trace."""
+        out = []
+        for line in self.run_pack(name, "--duration", "0.3").splitlines():
+            if "prints: call: " in line or "prints: frame end" in line or " draws " in line:
+                out.append(re.sub(r"^\[\s*[\d.]+s\]\s*", "", line))
+        return out
+
+    def test_a_layer_turned_into_lua_draws_the_same(self):
+        before, after = self.drawn("turn_before"), self.drawn("turn_after")
+        spied = [c for c in after if c.startswith("prints: ")]
+        first = spied[:spied.index("prints: frame end")]
+        # The outline, shadow, glow, from, anchors, grid font (with its line height asked for),
+        # image, group and the panel left in the design are all there: the title and its 9 copies,
+        # 6 more, and then the design's panel.
+        self.assertEqual(len(first), 18, first)
+        self.assertIn('call: image_size("assets/digits.png")', first[11])
+        self.assertIn('text(512, 706, "123", {align="center",color="#ffffff",font="assets/digits.png",key="text3",scale=2})', first[12])
+        self.assertIn('call: panel(', first[17])
+        self.assertTrue(any("on_draw_world draws" in c for c in after), after)
+        self.assertEqual(before, after)
+
+    def first_frame(self, calls):
+        spied = [c for c in calls if c.startswith("prints: ")]
+        return spied[:spied.index("prints: frame end")]
+
+    def test_a_layer_turned_into_lua_keeps_its_place_over_a_panel(self):
+        # The text and its bar are drawn over the panel: turned, they still are, and turning the
+        # panel too keeps it beneath them.
+        before = self.drawn("turn_over_before")
+        first = self.first_frame(before)
+        self.assertIn("call: panel(", first[0])
+        self.assertEqual(len(first), 11, first)
+        self.assertIn('"On the board"', first[9])
+        self.assertIn("call: rect(", first[10])
+        self.assertEqual(before, self.drawn("turn_over_after"))
+        self.assertEqual(before, self.drawn("turn_both_after"))
+
+    def test_a_packs_own_hud_stays_first_beside_a_turned_layer(self):
+        before = self.drawn("turn_beside_before")
+        first = self.first_frame(before)
+        self.assertIn('key="own_box"', first[0])
+        self.assertIn('key="own_text"', first[1])
+        self.assertIn('"Design"', first[-1])
+        self.assertEqual(before, self.drawn("turn_beside_after"))
 
     def test_a_big_design_stays_inside_the_limits(self):
         text = self.run_pack("budget", "--duration", "1")

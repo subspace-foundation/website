@@ -5,7 +5,7 @@
 // anything else is refused with its line, never run. No DOM here.
 
 export const DESIGN_FORMAT = 1;
-export const RUNTIME_VERSION = "1.5.0";
+export const RUNTIME_VERSION = "1.5.1";
 export const DESIGN_PATH = "scripts/designer/design.lua";
 export const RUNTIME_PATH = "scripts/designer/runtime.lua";
 export const MAIN_PATH = "scripts/main.lua";
@@ -68,34 +68,71 @@ function keyText(k) {
   return NAME.test(k) && !RESERVED.has(k) ? k : `[${luaString(k)}]`;
 }
 
-function value(v, indent) {
-  if (v === null || v === undefined) return "nil";
-  if (typeof v === "string") return luaString(v);
-  if (typeof v === "number") return luaNumber(v);
-  if (typeof v === "boolean") return v ? "true" : "false";
-  if (Array.isArray(v)) {
-    const items = v.map((x) => value(x, indent + "  "));
-    const flat = `{ ${items.join(", ")} }`;
-    if (!items.length) return "{}";
-    if (flat.length <= 96 && !flat.includes("\n")) return flat;
-    return `{\n${items.map((s) => indent + "  " + s + ",").join("\n")}\n${indent}}`;
-  }
-  if (typeof v === "object") {
+// A value as Lua lines, each with the path to what it starts ([] for the value itself), so the
+// Files view can say what each line of design.lua is. A table fits on one line when it can
+// (at most 96 characters), else it takes a line per entry and one to close (`end: true`).
+function valueLines(v, indent, path) {
+  if (v === null || v === undefined) return [{ text: "nil", path }];
+  if (typeof v === "string") return [{ text: luaString(v), path }];
+  if (typeof v === "number") return [{ text: luaNumber(v), path }];
+  if (typeof v === "boolean") return [{ text: v ? "true" : "false", path }];
+  let entries;
+  if (Array.isArray(v)) entries = v.map((x, i) => ({ head: "", lines: valueLines(x, indent + "  ", [...path, i]) }));
+  else if (typeof v === "object") {
     const keys = Object.keys(v).filter((k) => v[k] !== undefined && v[k] !== null).sort(byKey);
-    if (!keys.length) return "{}";
-    const parts = keys.map((k) => `${keyText(k)} = ${value(v[k], indent + "  ")}`);
-    const flat = `{ ${parts.join(", ")} }`;
-    if (flat.length <= 96 && !flat.includes("\n")) return flat;
-    return `{\n${parts.map((s) => indent + "  " + s + ",").join("\n")}\n${indent}}`;
+    entries = keys.map((k) => ({ head: `${keyText(k)} = `, lines: valueLines(v[k], indent + "  ", [...path, k]) }));
+  } else throw new Error(`a design can't hold a ${typeof v}`);
+  if (!entries.length) return [{ text: "{}", path }];
+  if (entries.every((e) => e.lines.length === 1)) {
+    const flat = `{ ${entries.map((e) => e.head + e.lines[0].text).join(", ")} }`;
+    if (flat.length <= 96) return [{ text: flat, path }];
   }
-  throw new Error(`a design can't hold a ${typeof v}`);
+  const out = [{ text: "{", path }];
+  for (const { head, lines } of entries) {
+    lines.forEach((l, i) => {
+      let text = l.text;
+      if (i === 0) text = indent + "  " + head + text;
+      if (i === lines.length - 1) text += ",";
+      out.push({ ...l, text });
+    });
+  }
+  out.push({ text: `${indent}}`, path, end: true });
+  return out;
+}
+
+const value = (v, indent) => valueLines(v, indent, []).map((l) => l.text).join("\n");
+
+/**
+ * scripts/designer/design.lua for `design` as lines: { text, path, end }. `path` is where in the
+ * design the line's value starts (["elements", 2, "opts", "color"]), null for the header and the
+ * `return {` / `}` around it; `end` marks the line that closes a table. The lines joined with
+ * newlines are writeDesign's text.
+ */
+export function designLines(design) {
+  const keys = Object.keys(design).filter((k) => design[k] !== undefined && design[k] !== null).sort(byKey);
+  const out = HEADER.trimEnd().split("\n").map((text) => ({ text, path: null }));
+  out.push({ text: "return {", path: null });
+  for (const k of keys) {
+    const lines = valueLines(design[k], "  ", [k]);
+    lines.forEach((l, i) => {
+      let text = l.text;
+      if (i === 0) text = `  ${keyText(k)} = ${text}`;
+      if (i === lines.length - 1) text += ",";
+      out.push({ ...l, text });
+    });
+  }
+  out.push({ text: "}", path: null, end: true });
+  return out;
 }
 
 /** The text of scripts/designer/design.lua for `design`. */
 export function writeDesign(design) {
-  const keys = Object.keys(design).filter((k) => design[k] !== undefined && design[k] !== null).sort(byKey);
-  const body = keys.map((k) => `  ${keyText(k)} = ${value(design[k], "  ")},`).join("\n");
-  return `${HEADER}return {\n${body}\n}\n`;
+  return designLines(design).map((l) => l.text).join("\n") + "\n";
+}
+
+/** A plain value (string, number, boolean or table of them) as Lua source, as design.lua writes it. */
+export function luaValue(v, indent = "") {
+  return value(v, indent);
 }
 
 // ---- reading ----------------------------------------------------------------------------

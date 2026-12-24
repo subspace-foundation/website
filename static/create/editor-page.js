@@ -8,12 +8,13 @@ import { Editor, GROUPS, KINDS, ANCHORS, groupOf } from "./editor.js";
 import { fieldsFor, fieldByKey, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES, EFFECTS } from "./help.js";
 import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf } from "./assets.js";
 import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
-import { writeDesign, readDesign, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
+import { writeDesign, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
 import { createLiveStage, detect, missingText, meterRows, healthText, OverrunWindow, EVENTS, SCENES } from "./stage.js";
 import { createWhenView } from "./when-page.js";
 import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
+import { createFilesView, openDesign, withScripts, brokenBytes } from "./files-page.js";
 
 const enc = new TextEncoder();
 
@@ -148,17 +149,10 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       changed: files !== report.files || packId !== report.meta.pack_id,
       keptAs: packId, // the id this design is kept under here: a new pack id moves it
     };
-    let d = report.kind === "design" && files === report.files ? report.design : null;
-    if (!d) {
-      const read = readDesign(new TextDecoder().decode(design.data));
-      if (!read.ok) throw new Error(`${DESIGN_PATH} line ${read.line}: ${read.message}`);
-      d = read.design;
-    }
-    ed = new Editor(d);
-    ed.onChange((kind) => {
-      if (kind === "design") { scheduleSave(); renderAll(!fromInspector); }
-      else renderAll(true);
-    });
+    // A design.lua that no longer reads opens in Files & Lua, with the line named (openDesign).
+    const opened = openDesign(files, report.kind === "design" && files === report.files ? report.design : null);
+    session.broken = opened.broken;
+    makeEditor(opened.design, opened.scripts);
     bitmaps.clear();
     for (const img of imagesIn(session.files)) loadBitmap(img.path);
     showTitle();
@@ -171,8 +165,17 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       setHealth("warn", `The client is still running ${livePack}: it runs one pack a page. Reload the page to run ${packId} in it.`);
     }
     setMode(liveProblem ? "sketch" : mode);
-    renderAll(true);
+    setTab(session.broken ? "files" : tab === "files" ? "files" : tab);
     if (session.changed) scheduleSave(0);
+  }
+
+  // The editor for a design and the pack's own scripts, drawing the page on every change.
+  function makeEditor(design, scripts) {
+    ed = new Editor(design, { scripts });
+    ed.onChange((kind) => {
+      if (kind === "design") { scheduleSave(); renderAll(!fromInspector); }
+      else renderAll(true);
+    });
   }
 
   async function loadBitmap(path) {
@@ -192,8 +195,17 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     saveTimer = setTimeout(save, delay);
   }
 
+  // The pack's files as a save writes them: its own scripts from the editor, the design, and the
+  // runtime it needs. A design.lua that doesn't read is kept as it is, as the author left it.
+  async function filesNow() {
+    const own = withScripts(session.files, ed.scripts);
+    if (session.broken) return [...own, { path: DESIGN_PATH, data: brokenBytes(session.broken) }];
+    return editorFiles(own, ed.design);
+  }
+
   async function bytesNow() {
-    return packBytes(session.report, { files: await editorFiles(session.files, ed.design), set: session.set });
+    filesView.flush();
+    return packBytes(session.report, { files: await filesNow(), set: session.set });
   }
 
   async function save() {
@@ -266,15 +278,24 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     renderAssets();
     if (inspector) renderInspector();
     if (tab === "when") when.render();
+    filesView.changed();
+    if (tab === "files") filesView.render();
   }
 
   // The Design and When tabs share the stage: When puts the selected rule over it, so a rule can
   // be tried on the live client, and swaps Layers and the inspector for the rules and catalogue.
+  // Files & Lua takes the whole width. While design.lua doesn't read, only Files & Lua opens.
   function setTab(t) {
+    if (session?.broken) t = "files";
     tab = t;
     for (const id of ["e-left", "e-toolbar", "e-insp"]) $(id).hidden = t !== "design";
     for (const id of ["w-list", "w-rule", "w-cat"]) $(id).hidden = t !== "when";
-    for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === t));
+    document.querySelector(".c2-designer").hidden = t === "files";
+    $("f-view").hidden = t !== "files";
+    for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) {
+      b.setAttribute("aria-selected", String(b.dataset.tab === t));
+      b.disabled = !!session?.broken && b.dataset.tab !== "files";
+    }
     renderAll(true);
   }
 
@@ -954,12 +975,23 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     textContent: ev.label, onclick: () => fire(ev.fire) })));
   $("e-arena-send").addEventListener("click", () => fire([["arena", $("e-arena").value]]));
   for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) b.addEventListener("click", () => setTab(b.dataset.tab));
+  const filesView = createFilesView({
+    $, el, ed: () => ed, session: () => session, files: () => filesNow(),
+    // design.lua reads again: the design opens, with the scripts as they are now.
+    onFixed: (design) => {
+      session.broken = null;
+      makeEditor(design, ed.scripts);
+      scheduleSave(0);
+      setTab("design");
+    },
+    onBrokenText: () => scheduleSave(),
+  });
   const when = createWhenView({
     $, el, ed: () => ed,
     // Music plays any of the pack's sounds, an .ogg as much as a WAV, so the pickers offer both.
     sounds: () => (session ? session.files.map((f) => f.path).filter((p) => isSound(p) || isOgg(p)) : []),
     soundSeconds: (path) => soundSeconds(session?.files ?? [], path),
-    luaSounds: () => (session ? luaSoundCalls(session.files) : []),
+    luaSounds: () => (session ? luaSoundCalls(withScripts(session.files, ed.scripts)) : []),
     addSounds: (files) => (session ? addSounds(files) : Promise.resolve([])),
     fire: (steps) => { if (steps) fire(steps); },
     canFire: () => mode === "live" && !!live?.started && livePack === session?.packId,

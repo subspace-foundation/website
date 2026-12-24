@@ -7,6 +7,9 @@ export class El {
     this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {}; this.listeners = {};
     this.hidden = false; this.disabled = false; this.value = ""; this.className = ""; this._text = "";
   }
+  // A textarea's value keeps only LF line endings, as a browser's does.
+  set value(v) { this._value = this.tagName === "TEXTAREA" && typeof v === "string" ? v.replace(/\r\n?/g, "\n") : v; }
+  get value() { return this._value; }
   set textContent(t) { this._text = String(t); this.children = []; }
   get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); }
   set id(v) { this.attrs.id = v; } get id() { return this.attrs.id; }
@@ -28,6 +31,8 @@ export class El {
   addEventListener(ev, f) { (this.listeners[ev] ||= []).push(f); }
   async fire(ev) { for (const f of this.listeners[ev] || []) await f({ type: ev, target: this, preventDefault() {} }); }
   focus() { El.focused = this; }
+  blur() { if (El.focused === this) El.focused = null; }
+  matches(sel) { return sel === ":focus" && El.focused === this; }
   all() { return [this, ...this.children.flatMap((c) => c.all())]; }
   /** The descendant whose aria-label is `label`. */
   labelled(label) { return this.all().find((e) => e.getAttribute("aria-label") === label) ?? null; }
@@ -40,10 +45,11 @@ export class El {
  * elements sit in `body`, which also stands in as globalThis.document's body while `document` is
  * installed (see `installDocument`).
  */
-export function page(ids) {
+export function page(ids, tags = {}) {
   const body = new El("body");
   El.root = body;
-  const fixed = new Map(ids.map((id) => { const e = new El("div"); e.id = id; body.append(e); return [id, e]; }));
+  // Each id is a div unless `tags` names its tag ({ "script-text": "textarea" }).
+  const fixed = new Map(ids.map((id) => { const e = new El(tags[id] ?? "div"); e.id = id; body.append(e); return [id, e]; }));
   const $ = (id) => fixed.get(id) ?? [...fixed.values()].flatMap((e) => e.all()).find((e) => e.id === id) ?? null;
   const el = (tag, props = {}, ...kids) => {
     const e = new El(tag);

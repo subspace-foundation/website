@@ -2,7 +2,7 @@
 // Run: node --test tests/create/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readDesign, writeDesign, designerFiles, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB } from "../../static/create/design.js";
+import { readDesign, writeDesign, designerFiles, designLines, luaValue, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB } from "../../static/create/design.js";
 
 const FULL = {
   format: DESIGN_FORMAT,
@@ -107,4 +107,27 @@ test("designerFiles gives the two designer files and a main.lua stub", () => {
 test("designerFiles keeps an existing main.lua", () => {
   const files = designerFiles(FULL, "-- runtime", "print('mine')\n");
   assert.equal(files.length, 2);
+});
+
+test("designLines: writeDesign's lines, each with where in the design its value starts", () => {
+  const lines = designLines(FULL);
+  assert.equal(lines.map((l) => l.text).join("\n") + "\n", writeDesign(FULL));
+  assert.equal(lines.at(-1).text, "}");
+  assert.equal(lines.at(-1).end, true);
+  assert.equal(lines.find((l) => l.text === "return {").path, null);
+  const at = (re) => lines.find((l) => re.test(l.text));
+  assert.deepEqual(at(/^ {2}format = /).path, ["format"]);
+  assert.deepEqual(at(/id = 'title'/).path, ["elements", 1, "id"]);
+  const open = lines.findIndex((l) => l.text === "    {");
+  assert.deepEqual(lines[open].path, ["elements", 0]);
+  const close = lines.findIndex((l, i) => i > open && l.text === "    },");
+  assert.deepEqual([lines[close].path, lines[close].end], [["elements", 0], true]);
+});
+
+test("luaValue writes a plain value as design.lua does", () => {
+  assert.equal(luaValue("it's"), "'it\\'s'");
+  assert.equal(luaValue(1.5), "1.5");
+  assert.equal(luaValue(true), "true");
+  assert.equal(luaValue({ color: "#ffffff", alpha: 0.5 }), "{ alpha = 0.5, color = '#ffffff' }");
+  assert.equal(luaValue([1, 2]), "{ 1, 2 }");
 });
