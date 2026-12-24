@@ -36,20 +36,21 @@ test("the credit note and the [ShipVisual] lines", () => {
 });
 
 test("a single ship and a set of eight build into valid ship packs", async () => {
-  const one = labPack({ name: "One Ship", author: "pilot", description: "A test ship.", ships: [{ id: 3, png: pngOf(sheet(ship(5))) }] });
+  const one = labPack({ name: "One Ship", author: "pilot", description: "A test ship.", ships: [{ slot: 4, id: 3, png: pngOf(sheet(ship(5))) }] });
   const r1 = await buildPack(one);
   assert.ok(r1.ok, JSON.stringify(r1.problems));
   assert.equal(r1.name, "ships.one-ship-1.0.0.zip");
-  assert.match(r1.manifest, /\[\[ship_sheet\]\]\nid = 3\nasset = "assets\/ship-3\.png"/);
+  assert.match(r1.manifest, /\[\[ship_sheet\]\]\nid = 3\nasset = "assets\/ship-3\.png"\nskin_ships = \[4\]\n/, "a skin for the ship it was made for");
   assert.match(r1.manifest, /authors = \["pilot"\]/);
 
-  const set = shipSet(77).map((s) => ({ id: s.slot + 1, png: pngOf(sheet(s.picture)) }));
+  const set = shipSet(77).map((s) => ({ slot: s.slot, id: s.slot + 1, png: pngOf(sheet(s.picture)) }));
   const r8 = await buildPack(labPack({ name: "Eight", description: "Eight test ships.", ships: set }));
   assert.ok(r8.ok, JSON.stringify(r8.problems));
   assert.equal((r8.manifest.match(/\[\[ship_sheet\]\]/g) || []).length, 8);
+  for (let slot = 0; slot < 8; slot++) assert.match(r8.manifest, new RegExp(`id = ${slot + 1}\nasset = "assets/ship-${slot + 1}\\.png"\nskin_ships = \\[${slot}\\]\n`));
   assert.match(r8.manifest, /authors = \[\]/);
 
-  const bad = await buildPack(labPack({ name: "", description: "x", ships: [{ id: 1, png: pngOf(sheet(ship(1))) }] }));
+  const bad = await buildPack(labPack({ name: "", description: "x", ships: [{ slot: 0, id: 1, png: pngOf(sheet(ship(1))) }] }));
   assert.ok(!bad.ok && bad.problems.some((p) => p.where === "name"));
 });
 

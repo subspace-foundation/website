@@ -15,7 +15,7 @@ import { KINDS, GROUPS, MODES, PALETTES as SHEET_PALETTES, LOOKS, TYPES, howsOf,
   sheetProblem, make, finish, flies, turnsOf, rowLabel, lower, mode as modeNamed } from "./modes.js";
 import { look } from "./looks.js";
 import { startFly, shots, FLY_KEYS } from "./fly.js";
-import { rebasedFrom } from "../ships.js";
+import { rebasedFrom, skinProblem } from "../ships.js";
 import { buildPack } from "../core.js";
 import { armory, armoryMessage } from "../../armory-api.js";
 import { api } from "../../account.js";
@@ -40,8 +40,10 @@ export function shipVisual(packId, ships) {
 }
 
 /**
- * The pack builder's input for a ship pack: { meta, files, sheets }. `ships` is [{ id, png }], the
- * sheets as PNG bytes; each is stored as assets/ship-<id>.png.
+ * The pack builder's input for a ship pack: { meta, files, sheets }. `ships` is [{ slot, id, png }]:
+ * the game ship (0-7) each sheet is for, its id and its PNG bytes, stored as assets/ship-<id>.png.
+ * Each sheet is a skin for its ship (`skin_ships`): at the stock size, a client draws a sheet only
+ * as a skin that lists the ship (ship-visual, "Drawing a skin").
  */
 export function labPack({ name, author = "", packId = packIdFor(name), version = "1.0.0", description, ships }) {
   const files = ships.map(({ id, png }) => ({ path: `assets/ship-${id}.png`, data: png }));
@@ -51,8 +53,17 @@ export function labPack({ name, author = "", packId = packIdFor(name), version =
       authors: author.trim() ? [author.trim()] : [], license: "", homepage: "",
     },
     files,
-    sheets: ships.map(({ id }) => ({ id, asset: `assets/ship-${id}.png` })),
+    sheets: ships.map(({ slot, id }) => ({ id, asset: `assets/ship-${id}.png`, skin_ships: [slot] })),
   };
+}
+
+/** Why the ships ([{ slot, sheet }], RGBA sheets) can't go in a pack as skins, or null. */
+export function skinsProblem(ships) {
+  for (const { slot, sheet } of ships) {
+    const problem = skinProblem(sheet);
+    if (problem) return `The ${SHIP_NAMES[slot]} can't be a skin: ${problem} Make it again.`;
+  }
+  return null;
 }
 
 /** The sheet (RGBA { width, height, data }) with frame `front` as frame 0, clockwise order kept. */
@@ -743,11 +754,14 @@ function start() {
   }
 
   // Download.
+  const sheetFor = (slot) => state.sheets.find((x) => x.slot === slot)?.sheet ?? shown.sheet;
   async function packShips() {
-    return Promise.all(ids().map(async ({ slot, id }) => ({ id, png: await pngBytes(state.sheets.find((x) => x.slot === slot)?.sheet ?? shown.sheet) })));
+    return Promise.all(ids().map(async ({ slot, id }) => ({ slot, id, png: await pngBytes(sheetFor(slot)) })));
   }
   $("download-pack").addEventListener("click", async () => {
     const name = $("pack-name").value.trim() || "Ship Lab ships";
+    const problem = skinsProblem(ids().map(({ slot }) => ({ slot, sheet: sheetFor(slot) })));
+    if (problem) return say(problem, true);
     const input = labPack({ name, author: $("pack-author").value, description: $("credit").textContent, ships: await packShips() });
     const r = await buildPack(input);
     if (!r.ok) return say(r.problems.map((p) => p.message).join(" "), true);

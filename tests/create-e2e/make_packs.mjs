@@ -47,8 +47,8 @@ const GOOD = {
 // The Ship Lab's packs: one procedural ship, and a set of eight (sheet ids 1-8), as its page builds them.
 const pngOf = (pic) => png(pic.width, pic.height, (x, y) => [...pic.data.subarray((y * pic.width + x) * 4, (y * pic.width + x) * 4 + 4)]);
 for (const [name, ships] of [
-  ["lab-ship", [{ id: 2, png: pngOf(shipSheet(ship(12345))) }]],
-  ["lab-set", shipSet(777).map((s) => ({ id: s.slot + 1, png: pngOf(shipSheet(s.picture)) }))],
+  ["lab-ship", [{ slot: 1, id: 2, png: pngOf(shipSheet(ship(12345))) }]],
+  ["lab-set", shipSet(777).map((s) => ({ slot: s.slot, id: s.slot + 1, png: pngOf(shipSheet(s.picture)) }))],
 ]) {
   const { meta: m, files, sheets } = labPack({ name: `E2E ${name}`, packId: `e2e.${name}`, author: "Open SubSpace contributors", description: `The Ship Lab's ${name} pack.`, ships });
   GOOD[name] = { meta: m, files, sheets };

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { labPack, shipVisual, packIdFor } from "../../static/create/lab/page.js";
+import { labPack, shipVisual, packIdFor, skinsProblem } from "../../static/create/lab/page.js";
 import { ship, sheet } from "../../static/create/lab/procgen.js";
 import { buildPack } from "../../static/create/core.js";
 import { skinProblem } from "../../static/create/ships.js";
@@ -40,6 +40,12 @@ test("the first-pack page matches the pack the Ship Lab builds for it", async ()
   assert.match(r.manifest, /\[\[ship_sheet\]\]\nid = 1\nasset = "assets\/ship-1\.png"\nskin_ships = \[0\]\n/);
   assert.ok(code("skin_ships"), "the page explains skin_ships");
   assert.equal(skinProblem(picture), null);
+});
+
+test("the Lab won't pack a sheet a client would refuse as a skin", () => {
+  assert.equal(skinsProblem([{ slot: 0, sheet: sheet(ship(1)) }, { slot: 7, sheet: sheet(ship(2)) }]), null);
+  const thin = { width: 360, height: 144, data: new Uint8ClampedArray(360 * 144 * 4) };
+  assert.match(skinsProblem([{ slot: 0, sheet: sheet(ship(1)) }, { slot: 7, sheet: thin }]), /^The Shark can't be a skin: Frame 0 has 0 solid pixels/);
 });
 
 test("a ship set's pack makes each sheet a skin for its own ship", async () => {
