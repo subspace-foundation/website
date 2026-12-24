@@ -3180,8 +3180,11 @@ SPEC_MAIN = f"{ORG}/subspace-extensions/blob/main/spec"
 # stubs add later is listed after these, under its own name.
 REFERENCE_GROUPS = (("Hooks", "Hooks"), ("oss", "The oss table"), ("Drawing", "Drawing"),
                     ("timer", "Timers"), ("Globals", "Globals"))
-MANUAL_INLINE = re.compile(r"`([^`]+)`|\*\*(.+?)\*\*|\*(.+?)\*|\[([^\]]+)\]\(([^)\s]+)\)")
-MANUAL_ORDERED = re.compile(r"\d+\.\s+")
+MANUAL_INLINE = re.compile(r"`([^`]+)`|(?<!\w)\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\w)|(?<!\w)\*(?=\S)(.+?)(?<=\S)\*(?!\w)"
+                           r"|\[([^\]]+)\]\(([^)\s]+)\)")
+# Ids the manual's page template uses itself, which no heading may take.
+MANUAL_TEMPLATE_IDS = {"manual-q", "manual-count", "manual-results", "manual-chapters"}
+MANUAL_ORDERED = re.compile(r"(\d+)\.\s+")
 
 
 def manual_anchor(text: str) -> str:
@@ -3189,17 +3192,22 @@ def manual_anchor(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
-def github_anchors(headings: list[str]) -> set[str]:
-    """The anchors GitHub gives a Markdown page's headings (lower case, punctuation dropped, spaces to
-    "-", a repeat numbered -1, -2 ...), so the manual's links into a spec page can be checked."""
+def github_anchor_list(headings: list[str]) -> list[str]:
+    """The anchor GitHub gives each of a Markdown page's headings, in order (lower case, punctuation
+    dropped, spaces to "-", a repeat numbered -1, -2 ...), so links into a spec page can be checked."""
     seen: dict[str, int] = {}
-    out = set()
+    out = []
     for h in headings:
         a = re.sub(r"[^\w\- ]", "", h.strip().lower()).replace(" ", "-")
         n = seen.get(a, 0)
         seen[a] = n + 1
-        out.add(a if n == 0 else f"{a}-{n}")
+        out.append(a if n == 0 else f"{a}-{n}")
     return out
+
+
+def github_anchors(headings: list[str]) -> set[str]:
+    """github_anchor_list, as a set."""
+    return set(github_anchor_list(headings))
 
 
 def md_headings(text: str) -> list[tuple[int, str]]:
@@ -3263,6 +3271,7 @@ def manual_markdown(text: str, link, where: str) -> dict:
     docs/manual/README.md; anything else stops the build, so a page never shows broken markup."""
     blocks: list[str] = []
     sections = [{"id": "", "title": "", "parts": []}]
+    start = 1
     title = lede = None
     para: list[str] = []
     items: list[str] = []
@@ -3275,7 +3284,7 @@ def manual_markdown(text: str, link, where: str) -> dict:
         sections[-1]["parts"].append(block)
 
     def flush() -> None:
-        nonlocal kind, lede
+        nonlocal kind, lede, start
         if para:
             body = manual_inline(" ".join(para), link)
             if lede is None and len(sections) == 1:
@@ -3286,7 +3295,8 @@ def manual_markdown(text: str, link, where: str) -> dict:
             para.clear()
         if items:
             tag = "ol" if kind == "ol" else "ul"
-            add(f"<{tag}>" + "".join(f"<li>{manual_inline(i, link)}</li>" for i in items) + f"</{tag}>")
+            first = f' start="{start}"' if tag == "ol" and start != 1 else ""
+            add(f"<{tag}{first}>" + "".join(f"<li>{manual_inline(i, link)}</li>" for i in items) + f"</{tag}>")
             items.clear()
         if note:
             add(f'<aside class="manual-note"><p>{manual_inline(" ".join(note), link)}</p></aside>')
@@ -3297,7 +3307,7 @@ def manual_markdown(text: str, link, where: str) -> dict:
         flush()
         inner = manual_inline(words, link)
         anchor = manual_anchor(plain_text(inner))
-        if not anchor or anchor in ids:
+        if not anchor or anchor in ids or anchor in MANUAL_TEMPLATE_IDS:
             raise PackError(f"{where}: heading {words!r} needs a name of its own")
         ids.add(anchor)
         if level == 2:
@@ -3338,9 +3348,13 @@ def manual_markdown(text: str, link, where: str) -> dict:
             kind = "note"
             note.append(s[1:].strip())
         elif s.startswith("- ") or MANUAL_ORDERED.match(s):
+            if line[:1] == " ":
+                raise PackError(f"{where}: lists don't nest: {s!r}")
             want = "ul" if s.startswith("- ") else "ol"
             if kind != want:
                 flush()
+                if want == "ol":
+                    start = int(MANUAL_ORDERED.match(s).group(1))
             kind = want
             items.append(s[2:].strip() if want == "ul" else MANUAL_ORDERED.sub("", s, count=1))
         elif items and line.startswith("  "):
@@ -3355,8 +3369,10 @@ def manual_markdown(text: str, link, where: str) -> dict:
         raise PackError(f"{where}: a page starts with its # title")
     if lede is None:
         raise PackError(f"{where}: a page needs a first paragraph saying what it is for")
-    sections[0]["title"] = title
-    return {"title": title, "lede": lede, "html": "\n".join(blocks),
+    title_html = manual_inline(title, link)
+    sections[0]["title"] = plain_text(title_html)
+    return {"title": plain_text(title_html), "title_html": title_html, "lede": lede, "html": "\n".join(blocks),
+            "ids": ids,
             "sections": [{"id": sec["id"], "title": sec["title"], "text": plain_text(" ".join(sec["parts"]))}
                          for sec in sections if sec["parts"]]}
 
@@ -3389,9 +3405,10 @@ def manual_reference(conf: dict, cache: Path) -> dict | None:
         if front.get("id") != f.stem:
             continue  # README and the template are not spec pages
         heads = md_headings(text)
+        anchors = github_anchor_list([h for _, h in heads])
         pages[f.stem] = {"title": front.get("title", f.stem), "version": front.get("version", ""),
-                         "sections": [h for level, h in heads if level == 2],
-                         "anchors": github_anchors([h for _, h in heads])}
+                         "sections": [(h, a) for (level, h), a in zip(heads, anchors) if level == 2],
+                         "anchors": set(anchors), "text": text}
     try:
         api = luals_api.build_api(luals_dir)
     except (OSError, ValueError) as e:
@@ -3402,6 +3419,11 @@ def manual_reference(conf: dict, cache: Path) -> dict | None:
         if page is None or page["version"] != version:
             raise PackError(f"[manual_reference]: the stubs describe {v}, but the spec at {spec_src['rev'][:7]} has "
                             f"{sid} {page['version'] if page else '(no such page)'}; pin revisions that agree")
+    # The drawing options from the pinned spec itself (the stubs' folder carries a copy of its own).
+    if "lua-client-api" in pages:
+        api["options"] = luals_api.spec_options(pages["lua-client-api"]["text"])
+    for page in pages.values():
+        del page["text"]
     listed = ref.get("pages", [])
     for p in listed:
         if p not in pages:
@@ -3440,12 +3462,12 @@ def reference_article(ref: dict) -> tuple[str, list[dict]]:
         page = ref["pages"][sid]
         url = f'{ref["spec_base"]}/{sid}.md'
         links = "".join(f'<li><a class="link" href="{esc(url)}#{esc(a)}">{esc(re.sub(r"`", "", h))}</a></li>'
-                        for h in page["sections"] for a in [sorted(github_anchors([h]))[0]])
+                        for h, a in page["sections"])
         parts.append(f'<div class="ref-spec"><h3 class="h3" id="spec-{esc(sid)}"><a class="link" href="{esc(url)}">'
                      f'{esc(page["title"])} <span class="out" aria-hidden="true">↗</span></a></h3>'
                      f'<p class="ref-ver">{esc(sid)} {esc(page["version"])}</p><ul class="ref-sections">{links}</ul></div>')
         search.append({"title": page["title"], "section": "The spec", "url": f"{MANUAL_PAGE}reference/#spec-{sid}",
-                       "text": " ".join(re.sub(r"`", "", h) for h in page["sections"])})
+                       "text": " ".join(re.sub(r"`", "", h) for h, _ in page["sections"])})
 
     for g in groups + extra:
         entries = [e for e in api["entries"] if e["group"] == g]
@@ -3479,8 +3501,9 @@ def reference_article(ref: dict) -> tuple[str, list[dict]]:
 def read_manual(manual_dir: Path, ref: dict | None) -> list[dict]:
     """The manual's chapters, in order, each {'title', 'pages': [{'slug', 'title', 'lede', 'html',
     'sections'}]}, with the Reference last when it is built. Every link in a page goes somewhere: a
-    page of the manual, a page of this site (check_links), a section of the page, or a spec page (and,
-    when the spec is pinned, one of its sections at that revision)."""
+    page of the manual and, with #, one of its sections; a section of the page itself; a page of this
+    site (check_links checks the page, not a # after it); an https:// address (not checked); or a spec
+    page and, when the spec is pinned, one of its sections at that revision."""
     toc = tomllib.loads((manual_dir / "manual.toml").read_text("utf-8"))
     chapters = toc.get("chapter", [])
     if not chapters:
@@ -3490,10 +3513,14 @@ def read_manual(manual_dir: Path, ref: dict | None) -> list[dict]:
         raise PackError("docs/manual/manual.toml: page names are unique, lower-case words with -, and not 'reference'")
     known = set(slugs) | ({"reference"} if ref else set())
     spec_base = ref["spec_base"] if ref else SPEC_MAIN
+    anchored: list[tuple[str, str, str]] = []  # (where, page, anchor): checked once every page is read
 
     def linker(where: str):
         def link(href: str) -> str:
-            if href.startswith(("/", "#", "https://")):
+            if href.startswith("#"):
+                anchored.append((where, where, href[1:]))
+                return href
+            if href.startswith(("/", "https://")):
                 return href
             if href.startswith("spec:"):
                 page, _, anchor = href[5:].partition("#")
@@ -3511,6 +3538,8 @@ def read_manual(manual_dir: Path, ref: dict | None) -> list[dict]:
                 return f"{spec_base}/lua-client-api.md"
             if slug not in known:
                 raise PackError(f"{where}: link {href!r} is to no page of the manual")
+            if anchor:
+                anchored.append((where, f"docs/manual/{slug}.md", anchor))
             return f"{MANUAL_PAGE}{slug}/" + (f"#{anchor}" if anchor else "")
         return link
 
@@ -3526,11 +3555,16 @@ def read_manual(manual_dir: Path, ref: dict | None) -> list[dict]:
             page = manual_markdown(f.read_text("utf-8"), linker(f"docs/manual/{slug}.md"), f"docs/manual/{slug}.md")
             pages.append({"slug": slug, **page})
         out.append({"title": c["title"], "pages": pages})
+    ids = {f'docs/manual/{p["slug"]}.md': p["ids"] for c in out for p in c["pages"]}
     if ref:
         html_, search = reference_article(ref)
+        ids["docs/manual/reference.md"] = set(re.findall(r'id="([^"]+)"', html_))
         out.append({"title": "Reference", "pages": [{
             "slug": "reference", "title": "Reference", "generated": True, "html": html_, "search": search,
             "lede": "Every hook and function a script can use, and the spec pages that define them."}]})
+    for where, page, anchor in anchored:
+        if anchor not in ids[page]:
+            raise PackError(f"{where}: no section #{anchor} on {page}")
     return out
 
 
@@ -3585,7 +3619,7 @@ def build_manual(out: Path, manual_dir: Path, ref: dict | None) -> None:
             index.extend({"chapter": c["title"], **e} for e in p["search"])
         else:
             body = (f'<p class="label">{esc(c["title"])} · {i + 1} of {len(c["pages"])}</p>'
-                    f'<h1 class="h1">{esc(p["title"])}</h1>{p["html"]}')
+                    f'<h1 class="h1">{p["title_html"]}</h1>{p["html"]}')
             for sec in p["sections"]:
                 index.append({"title": p["title"], "chapter": c["title"], "section": "" if not sec["id"] else sec["title"],
                               "url": f'{MANUAL_PAGE}{p["slug"]}/' + (f'#{sec["id"]}' if sec["id"] else ""),

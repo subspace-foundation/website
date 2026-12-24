@@ -21,8 +21,10 @@ home and the pack creator. Its pages are Markdown in `docs/manual/` (its README 
 Markdown may hold, and `manual.toml` lists the chapters). `build.py` builds them with the chapter
 list, a static search index (`/docs/manual/search.json`, which `static/manual-search.js` reads) and
 the Reference, generated from oss-pack's LuaLS stubs and the spec pages that `sources.toml`'s
-`[manual_reference]` pins. The build checks every link: a spec link must name a section the pinned
-spec has, and the stubs and the spec must describe the same API versions. Tests:
+`[manual_reference]` pins. The build checks the manual's links: a link to a page of the manual, or to
+a section of one, must find it; a spec link must name a page and section the pinned spec has; and the
+stubs and the spec must describe the same API versions. Links to the site's other pages get the
+build's usual check. Tests:
 `tests/test_manual_page.py`.
 
 ## The pack creator

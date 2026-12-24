@@ -64,6 +64,13 @@ OPTIONS = """
 | `glow` | text, rect | 0 to 1 |
 | `pulse` | any | `{ speed }` |
 """
+STALE_OPTIONS = """
+### More options
+
+| Option | On | Values |
+|---|---|---|
+| `stale_copy` | text | 0 to 1 |
+"""
 
 
 def git(repo: Path, *args) -> str:
@@ -96,9 +103,10 @@ def spec_links() -> dict[str, set[str]]:
 
 
 def spec_page(sid: str, version: str, sections: set[str]) -> str:
-    heads = "".join(f"\n## {a.replace('-', ' ').capitalize()}\n\nText.\n" for a in sorted(sections))
+    heads = "".join(f"\n### {a.replace('-', ' ').capitalize()}\n\nText.\n" for a in sorted(sections))
+    tail = OPTIONS if sid == "lua-client-api" else ""
     return (f"---\nid: {sid}\ntitle: The {sid} page\nversion: {version}\nstatus: draft\n---\n\n# The {sid} page\n\n"
-            f"Intro.\n\n```\n## not a heading\n```\n{heads}")
+            f"Intro.\n\n```\n## not a heading\n```\n\n## Linked parts\n{heads}\n## Limits\n\nOne.\n\n## Limits\n\nTwo.\n{tail}")
 
 
 def make_sources(d: Path, client_version="0.18.0", extra_sections=None) -> str:
@@ -115,7 +123,7 @@ def make_sources(d: Path, client_version="0.18.0", extra_sections=None) -> str:
     luals_rev = commit_repo(d / "client-repo", {
         f"{luals}/client.lua": CLIENT_LUA.replace("0.18.0", client_version),
         f"{luals}/sandbox.lua": SANDBOX_LUA,
-        f"{luals}/spec/lua-client-api.md": "---\nid: lua-client-api\nversion: 0.18.0\n---\n" + OPTIONS,
+        f"{luals}/spec/lua-client-api.md": "---\nid: lua-client-api\nversion: 0.18.0\n---\n" + STALE_OPTIONS,
     })
     return SOURCE_TOML + f"""
 [manual_reference]
@@ -203,9 +211,20 @@ class ManualPages(unittest.TestCase):
         lab = (ROOT / "static/create/lab/page.js").read_text("utf-8")
         self.assertIn("return `ships.${slug", lab)
         self.assertIn('version = "1.0.0"', lab)
-        self.assertIn('id="download-pack">Download ship pack<', (ROOT / "templates/lab.html").read_text("utf-8"))
+        self.assertIn("path: `assets/ship-${id}.png`", lab)
+        self.assertIn('"[ShipVisual]", ...ships.map(({ slot, id }) => `${SHIP_NAMES[slot]}Sheet = ${packId}:${id}`)', lab)
+        self.assertIn("<code>[ShipVisual]</code>", text)
+        page = (ROOT / "templates/lab.html").read_text("utf-8")
+        for words in ('id="random">Random ship<', 'id="download-pack">Download ship pack<', '<label for="for-ship">For the<',
+                      '<label for="sheet-id">Sheet id<', 'value="1"', "For your zone's arena.conf</h2>", ">Download</h2>"):
+            self.assertIn(words, page)
+        for words in ("<strong>For the</strong>", "<strong>Sheet id</strong>", "<strong>Download</strong>"):
+            self.assertIn(words, text)
 
     def test_spec_links_go_to_the_pinned_spec_and_name_real_sections(self):
+        # the sections exist as ### headings in the fixture: a link may name any heading, not only a ##
+        self.assertIn(f'href="{self.spec_base}/lua-client-api.md#what-a-pack-can-see"',
+                      main_of(self.page("what-packs-can-do")))
         text = main_of(self.page("how-packs-reach-players"))
         self.assertIn(f'href="{self.spec_base}/pack-format.md#zone-declaration"', text)
         self.assertIn(f'href="{self.spec_base}/pack-format.md#download-and-cache"', text)
@@ -236,9 +255,14 @@ class ManualPages(unittest.TestCase):
         for h in ("Hooks", "The oss table", "Drawing", "Timers", "Drawing options", "The spec"):
             self.assertIn(f">{h}</h2>", text)
         self.assertIn("<code>glow</code>", text)
+        self.assertNotIn("stale_copy", text, "the options come from the pinned spec, not the stubs' copy")
         for sid in SPEC_PAGES:
             self.assertIn(f'href="{self.spec_base}/{sid}.md"', text)
-        self.assertIn(f'href="{self.spec_base}/lua-client-api.md#what-a-pack-can-see"', text)
+        # each spec page's ## sections, by GitHub's anchors: a repeated heading's second is -1; ### aren't listed
+        self.assertIn(f'href="{self.spec_base}/lua-client-api.md#linked-parts"', text)
+        self.assertIn(f'href="{self.spec_base}/pack-format.md#limits"', text)
+        self.assertIn(f'href="{self.spec_base}/pack-format.md#limits-1"', text)
+        self.assertNotIn("#what-a-pack-can-see", text)
         self.assertNotIn("not a heading", text, "headings inside code blocks aren't sections")
         self.assertIn(self.pin["luals"]["rev"][:7], text)
 
@@ -311,6 +335,21 @@ class ManualPins(unittest.TestCase):
             with self.assertRaisesRegex(build.PackError, "no spec page"):
                 build.read_manual(m, ref)
 
+    def test_a_link_to_a_section_no_manual_page_has_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as t:
+            m = Path(t)
+            (m / "manual.toml").write_text('[[chapter]]\ntitle = "T"\npages = ["a", "b"]\n')
+            (m / "b.md").write_text("# B\n\nIntro.\n\n## Here\n\nText.\n")
+            for link, why in (("b#here", None), ("#intro-part", None), ("b#nowhere", "no section #nowhere on docs/manual/b.md"),
+                              ("#nowhere", "no section #nowhere on docs/manual/a.md")):
+                (m / "a.md").write_text(f"# A\n\nSee [it]({link}).\n\n## Intro part\n\nText.\n")
+                with self.subTest(link):
+                    if why:
+                        with self.assertRaisesRegex(build.PackError, why):
+                            build.read_manual(m, None)
+                    else:
+                        build.read_manual(m, None)
+
     def test_the_real_pins(self):
         conf = tomllib.loads((ROOT / "sources.toml").read_text("utf-8"))["manual_reference"]
         self.assertEqual(conf["spec"]["repo"], "https://github.com/subspace-foundation/subspace-extensions")
@@ -355,9 +394,17 @@ class ManualMarkdown(unittest.TestCase):
         for text, why in (("No title\n", "starts with its # title"), ("# T\n\n## S\n\ntext\n", "first paragraph"),
                           ("# T\n\nx\n\n# Again\n", "only the first line"), ("# T\n\nx\n\n#### Deep\n", "only #, ## and ###"),
                           ("# T\n\nx\n\n```\nopen\n", "never closed"), ("# T\n\nx\n\n## S\n\n## S\n", "name of its own"),
-                          ("# T\n\n[x](nowhere)\n", "link 'nowhere'")):
+                          ("# T\n\n[x](nowhere)\n", "link 'nowhere'"),
+                          ("# T\n\n- a\n  - nested\n", "lists don't nest"),
+                          ("# T\n\nx\n\n## Manual chapters\n", "name of its own")):
             with self.subTest(why), self.assertRaisesRegex(build.PackError, why):
                 self.render(text)
+
+    def test_ordered_lists_keep_their_first_number_and_stray_asterisks_stay(self):
+        page = self.render("# The `x` page\n\nSay 2*3 and 4*5, or *this*.\n\n3. third\n4. fourth\n")
+        self.assertIn('<ol start="3"><li>third</li><li>fourth</li></ol>', page["html"])
+        self.assertIn("Say 2*3 and 4*5, or <em>this</em>.", page["html"])
+        self.assertEqual((page["title"], page["title_html"]), ("The x page", "The <code>x</code> page"))
 
     def test_github_anchors(self):
         self.assertEqual(build.github_anchors(["Graphics (API 2)", "The `hud_slots` operation", "Limits", "Limits"]),

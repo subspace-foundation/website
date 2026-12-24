@@ -12,11 +12,12 @@ A page starts with `# Title`, then a first paragraph that says what the page is 
 list shows it). Then `##` sections (each gets an anchor and its own search entry) and `###`
 headings. The Markdown is a small, strict subset; anything else is plain text:
 
-- paragraphs, `-` lists, `1.` lists, fenced code blocks and `>` notes;
+- paragraphs, `-` lists, `1.` lists (not nested), fenced code blocks and `>` notes;
 - `` `code` ``, `**bold**` and `*italic*`;
 - links: `[text](/a/site/page/)`, `[text](https://…)`, `[text](#a-section)`, `[text](other-page)`
   for another page of the manual (it must exist), and `[text](spec:pack-format#zone-declaration)`
   for a spec page, which links to it at the pinned revision.
 
-No raw HTML: every character is escaped. Link to the spec, don't copy it: a fact the manual states
+No raw HTML: every character is escaped. A link to a manual page or section, or to a spec page or
+section, that isn't there stops the build. Link to the spec, don't copy it: a fact the manual states
 must hold at the pinned revision, and the spec stays the place that says it in full.

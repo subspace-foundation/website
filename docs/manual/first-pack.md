@@ -11,7 +11,7 @@ Open the [Ship Lab](/create/lab/). Press **Random ship** until you see one you l
 Under **Download**:
 
 1. Give the pack a name, like *Blue fleet*. The Lab makes the pack's id from it: *Blue fleet* becomes `ships.blue-fleet`.
-2. Choose which ship it is **for the**: Warbird, Javelin, and so on.
+2. In **For the**, choose which ship it is: Warbird, Javelin, and so on.
 3. Leave **Sheet id** at 1.
 4. Press **Download ship pack**.
 

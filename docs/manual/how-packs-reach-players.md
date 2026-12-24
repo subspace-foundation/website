@@ -1,6 +1,6 @@
 # How a pack reaches players
 
-A zone lists the packs each arena uses, and every player's game fetches them as the player enters. This page follows a pack from the zone's folder to a player's screen.
+A zone lists the packs each arena uses, and each player's game, if it supports packs, fetches them as the player enters. This page follows a pack from the zone's folder to a player's screen.
 
 ## The zone lists the pack
 

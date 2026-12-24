@@ -8,7 +8,7 @@ A pack is one zip file. Inside it are:
 
 - **`manifest.toml`**, a short text file with the pack's name, its id (like `myzone.kill-feed`), its version and who made it;
 - **pictures and sounds**, in `assets/` and `sounds/`;
-- **scripts**, in `scripts/`, which tell the game what to draw and when. The one that runs first is `scripts/main.lua`.
+- **scripts**, in `scripts/`, which tell the game what to draw and when. The one that runs first is usually `scripts/main.lua`.
 
 A pack doesn't need scripts. A pack of pictures alone is fine: a ship pack, for example, is just the ship's art and a manifest that says what it is. The [pack format](spec:pack-format#archive-layout) has the full layout.
 

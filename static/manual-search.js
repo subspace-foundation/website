@@ -39,6 +39,7 @@ function start() {
   const chapters = document.getElementById("manual-chapters");
   let entries = null;
   let loading = null;
+  let failed = false;
   form.hidden = false;
   form.addEventListener("submit", ev => {
     ev.preventDefault();
@@ -49,8 +50,8 @@ function start() {
   function load() {
     loading ??= fetch(input.dataset.index)
       .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then(j => { entries = j.entries || []; })
-      .catch(() => { entries = []; count.textContent = "The search index couldn't be loaded."; });
+      .then(j => { entries = j.entries || []; failed = false; })
+      .catch(() => { failed = true; loading = null; });
     return loading;
   }
 
@@ -63,7 +64,18 @@ function start() {
       count.textContent = "";
       return;
     }
-    if (entries === null) { load().then(show); return; }
+    if (entries === null) {
+      if (failed) {
+        // the last try failed: say so, and try again on the next keystroke
+        failed = false;
+        list.hidden = true;
+        chapters.hidden = false;
+        count.textContent = "The search index couldn't be loaded. Type again to retry.";
+        return;
+      }
+      load().then(show);
+      return;
+    }
     const found = search(entries, q);
     for (const e of found) {
       const a = document.createElement("a");
