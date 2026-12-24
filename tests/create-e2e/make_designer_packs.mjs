@@ -83,6 +83,21 @@ function on_draw_hud(ui)
 end
 `;
 
+// Long ids written by hand: their copies' keys must stay inside the client's 64 bytes, and apart.
+// (A pack of their own: the effects pack is near the lines oss-pack prints a frame.)
+function longKeysDesign() {
+  const ed = new Editor({ format: DESIGN_FORMAT, runtime: "1.1.0", elements: [], counters: [], rules: [] });
+  const add = (text, y, id, k, v) => {
+    const made = ed.add("text", "hud");
+    for (const [f, x] of [["anchor", "top-left"], ["x", 100], ["y", y], ["text", text], [k, v]]) ed.set(made, f, x);
+    ed.design.elements.find((e) => e.id === made).id = id;
+  };
+  add("Long", 100, "a_very_long_hand_written_element_id_for_the_victory_banner_text", "outline", { color: "#000000", width: 1 });
+  // 32 two-byte letters (64 bytes): a copy's cut at byte 55 would fall inside the 28th, so it steps back to 54.
+  add("Wide", 200, "é".repeat(32), "shadow", { color: "#000000", dx: 1, dy: 1 });
+  return ed.design;
+}
+
 // Text effects set the inspector's way, through the editor: an outline with a shadow (and the
 // text's own glow and from, which the copies must not take or must follow), a shadow on a text at
 // scale 2, a shake with an outline, and a plain text that draws once, as before.
@@ -110,11 +125,6 @@ function effectsDesign() {
   // would be a draw no one sees, so none is made.
   ed.set(add("Flat", 100, 500), "shadow", { color: "#000000", dx: 0, dy: 0 });
   if (ed.design.runtime !== RUNTIME_VERSION) throw new Error("effects should move the design to this runtime");
-  // A long id written by hand: its copies' keys must stay inside the client's 64 bytes, and apart.
-  const longId = add("Long", 100, 600);
-  const long = ed.design.elements.find((e) => e.id === longId);
-  long.id = "a_very_long_hand_written_element_id_for_the_victory_banner_text";
-  long.outline = { color: "#000000", width: 1 };
   return ed.design;
 }
 
@@ -315,6 +325,10 @@ end
   // hook if every outline were drawn. Every text and rect is still drawn and the first 250 keep
   // their keys; the keys run out first, so those texts' copies are left out, and the later
   // (keyless) texts get theirs only while the calls leave room for everything after them.
+  effects_long_keys: {
+    design: longKeysDesign(),
+    main: authorMain("") + effectsPrinter(true),
+  },
   effects_budget: {
     design: design({
       elements: [

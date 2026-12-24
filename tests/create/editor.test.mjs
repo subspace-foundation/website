@@ -29,7 +29,7 @@ test("one at a time is opt-in and survives a design round trip", () => {
 });
 
 test("a design moves to this runtime when it starts using what its own can't draw", () => {
-  assert.equal(RUNTIME_VERSION, "1.5.0");
+  assert.equal(RUNTIME_VERSION, "1.5.1");
   const ed = new Editor(blank());
   const t = ed.add("text");
   ed.addRule({ id: "r", when: "kill.mine", actions: [] });
@@ -59,7 +59,7 @@ test("runtimeNeeded: the oldest runtime that draws a design", () => {
   assert.equal(runtimeNeeded(d({ rules: [{ when: "load", actions: [{ act: "burst", spec: { at: "flag" } }] }] })), "1.4.0");
   assert.equal(runtimeNeeded(d({ rules: [{ when: "load", actions: [{ act: "sound", place: "me" }] }] })), null);
   for (const k of ["outline", "shadow", "shake"]) {
-    assert.equal(runtimeNeeded(d({ elements: [{ id: "t", kind: "text", [k]: EFFECTS[k] }] })), "1.5.0", k);
+    assert.equal(runtimeNeeded(d({ elements: [{ id: "t", kind: "text", [k]: EFFECTS[k] }] })), "1.5.1", k);
   }
 });
 
@@ -105,6 +105,7 @@ test("outline, shadow and shake: text only, checked, written to design.lua, and 
   assert.equal(helpFor(f("shake"), { value: { amp: 6, rate: 8 } }).lua, "shake = { amp = 6, rate = 8 }");
   // A grid font's colours are multiplied, so the help says copies of a coloured font aren't solid.
   for (const k of ["outline", "shadow"]) assert.match(f(k).does, /grid font.*coloured one mixes with it/);
+  for (const k of ["outline", "shadow"]) assert.match(f(k).range, /more than about 250 elements/);
 
   assert.equal(ed.design.runtime, "1.1.0");
   ed.set(t, "shadow", { color: "#00000099", dx: 2, dy: 3 });

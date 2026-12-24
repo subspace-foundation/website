@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.5.0. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.5.1. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -49,8 +49,10 @@
 -- room for every element after them: past that the text is drawn alone, and nothing else is lost.
 -- Colours are hex; a value out of range is held to its range. A key longer than the client's 64
 -- bytes (a long id) keeps its first 55 and ends in a hash of the whole.
+--
+-- 1.5.1: a long key is cut on a character, never inside one.
 
-local M = { version = '1.5.0' }
+local M = { version = '1.5.1' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -496,7 +498,14 @@ function M.load(name)
     if #k <= 64 then return k end
     local h = 5381
     for i = 1, #k do h = (h * 33 + string.byte(k, i)) % 4294967296 end
-    return string.sub(k, 1, 55) .. '~' .. string.format('%08x', math.floor(h))
+    -- Cut on a character: back over UTF-8 continuation bytes (0x80-0xBF) so none is split.
+    local cut = 55
+    while cut > 0 do
+      local b = string.byte(k, cut + 1)
+      if not b or b < 0x80 or b >= 0xC0 then break end
+      cut = cut - 1
+    end
+    return string.sub(k, 1, cut) .. '~' .. string.format('%08x', math.floor(h))
   end
 
   local function within(v, lo, hi, dflt)

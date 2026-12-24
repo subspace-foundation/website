@@ -220,15 +220,24 @@ class DesignerRuntime(unittest.TestCase):
                              ['"Plain"@100,400{color=#ffffff,key=text4,blend=nil,from=nil}'])
             self.assertEqual([s for s in f if s.startswith('"Flat"')],
                              ['"Flat"@100,500{color=#ffffff,key=text5,blend=nil,from=nil}'])
+
+    def test_long_keys_stay_inside_the_clients_64_bytes(self):
+        frames = self.effect_frames(self.run_pack("effects_long_keys", "--duration", "0.5"))
+        self.assertTrue(frames, "the pack printed its frames")
+        long_id = "a_very_long_hand_written_element_id_for_the_victory_banner_text"
+        for f in frames:
             # A long hand-written id: the text keeps it (63 bytes), and its copies' keys are cut to
             # the client's 64 bytes, keeping the start and ending in a hash, each its own.
-            long_id = "a_very_long_hand_written_element_id_for_the_victory_banner_text"
             keys = [re.search(r"key=([^,]*)", s).group(1) for s in f if s.startswith('"Long"')]
             self.assertEqual(len(keys), 9, f)
             self.assertEqual(keys[-1], long_id)
             for k in keys[:-1]:
                 self.assertRegex(k, "^" + long_id[:55] + "~[0-9a-f]{8}$")
             self.assertEqual(len(set(keys)), 9, keys)
+            # A key of two-byte letters is cut on a letter (54 bytes), never inside one.
+            wide = [re.search(r"key=([^,]*)", s).group(1) for s in f if s.startswith('"Wide"')]
+            self.assertEqual(wide[-1], "é" * 32)
+            self.assertRegex(wide[0], "^" + "é" * 27 + "~[0-9a-f]{8}$")
 
     def test_text_shake_moves_the_text_and_its_outline(self):
         frames = self.effect_frames(self.run_pack("effects", "--duration", "2"))

@@ -30,6 +30,11 @@ export const EFFECTS = {
 const FONT_COPIES = "With a grid font the colour is multiplied into the font's pixels: a font drawn in white " +
   "takes it exactly, a coloured one mixes with it, so the copies aren't solid in this colour.";
 
+// The runtime keys the first 250 shapes of a layer (so they can move), and keeps a key for each:
+// in a very big design the early texts' copies give way, while later, keyless texts keep theirs.
+const PAST_KEYS = "In a design of more than about 250 elements in a layer, copies are left out of the " +
+  "first texts (they'd take the keys that let later elements move), while texts after the 250th keep theirs.";
+
 const HEX = /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const num = (v) => typeof v === "number" && Number.isFinite(v);
 
@@ -73,11 +78,11 @@ export const FIELDS = [
   { key: "outline", section: "Content", label: "Outline", kinds: ["text"], input: "outline",
     does: "A border round each letter: the text drawn 8 more times in this colour, just off each side and corner, beneath it. " +
       FONT_COPIES,
-    range: "A hex colour (#rrggbb or #rrggbbaa) and a width of 1 to 3 units. Costs 8 draw calls." },
+    range: "A hex colour (#rrggbb or #rrggbbaa) and a width of 1 to 3 units. Costs 8 draw calls. " + PAST_KEYS },
   { key: "shadow", section: "Content", label: "Shadow", kinds: ["text"], input: "shadow",
     does: "The text drawn once more beneath it, offset, in this colour. A see-through dark colour looks like a drop shadow. " +
       FONT_COPIES,
-    range: "A hex colour (#rrggbb or #rrggbbaa) and an offset of −16 to 16 units across and down. Costs 1 draw call." },
+    range: "A hex colour (#rrggbb or #rrggbbaa) and an offset of −16 to 16 units across and down. Costs 1 draw call. " + PAST_KEYS },
   // Place
   { key: "anchor", section: "Place", label: "Anchor", layers: ["hud"], top: true, input: "anchor",
     does: "The corner, edge or centre of the screen it holds to, so it stays put on any screen size and UI scale.",
