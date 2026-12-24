@@ -7,6 +7,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { page, installDocument, tick, El } from "./dom.mjs";
+import { keepEndings, splitLines, mainEnding } from "../../static/create/scripts.js";
 import { openPack } from "../../static/create/open.js";
 import { buildPack } from "../../static/create/core.js";
 import { Editor } from "../../static/create/editor.js";
@@ -306,6 +307,71 @@ test("a script with mixed line endings is left exactly as it is until it's edite
   t.view.flush();
   assert.equal(t.ed.scripts[MAIN_PATH], mixed);
   assert.equal(t.ed.canUndo, false);
+  // An edit in the middle: every untouched line keeps its own ending, the new one takes the main one.
+  const text = t.$("script-text").value.replace("print('b')\n", "print('b')\nprint('new')\n");
+  await t.$("script-text").type(text);
+  t.view.flush();
+  assert.equal(t.ed.scripts[MAIN_PATH], MAIN_LUA_STUB + "print('a')\r\nprint('b')\nprint('new')\nprint('c')\r\n");
+  // Turn into Lua leaves every line of main.lua as it was too.
+  t.ed.undo();
+  await tick();
+  await t.turn("HUD").fire("click");
+  const lua = turnLayer(design([TITLE]), "hud", mixed).lua;
+  assert.equal(t.ed.scripts[MAIN_PATH], insertAfterLoad(mixed, lua));
+  assert.ok(t.ed.scripts[MAIN_PATH].endsWith("print('a')\r\nprint('b')\nprint('c')\r\n"), "its own lines untouched");
+});
+
+test("keepEndings: the lines that didn't change keep their endings; new ones take the file's main one", () => {
+  assert.equal(keepEndings("a\r\nb\nc\r\n", "a\nb\nc\n"), "a\r\nb\nc\r\n", "unchanged: byte for byte");
+  assert.equal(keepEndings("a\r\nb\r\nc\n", "a\nx\nb\nc\n"), "a\r\nx\r\nb\r\nc\n", "an added line: the main ending");
+  assert.equal(keepEndings("a\r\nb\nc", "a\nc"), "a\r\nc", "a removed line");
+  assert.equal(keepEndings("a\rb\r", "a\nb\nz\n"), "a\rb\rz\r", "old Mac endings are a file's main one too");
+  assert.equal(keepEndings("", "a\nb"), "a\nb");
+  assert.equal(keepEndings("a\r\n", "a\n"), "a\r\n");
+  assert.deepEqual(splitLines("a\r\nb\rc\n"), [{ text: "a", eol: "\r\n" }, { text: "b", eol: "\r" }, { text: "c", eol: "\n" }, { text: "", eol: "" }]);
+  assert.equal(mainEnding(splitLines("a\r\nb\r\nc\n")), "\r\n");
+  assert.equal(mainEnding(splitLines("a\r\nb\nc")), "\n", "a tie is LF");
+});
+
+test("a script with a BOM keeps it on save, unedited and edited, and the editor doesn't show it", async () => {
+  const bom = "\uFEFF" + MAIN_LUA_STUB;
+  const raw = new Uint8Array([0xef, 0xbb, 0xbf, ...enc.encode(MAIN_LUA_STUB)]);
+  const t = await openFiles(await designZip(design([TITLE]), undefined, raw));
+  assert.equal(t.ed.scripts[MAIN_PATH], bom);
+  assert.equal(t.$("script-text").value, MAIN_LUA_STUB, "no invisible character at the start of the editor");
+  await t.$("script-text").fire("blur");
+  t.view.flush();
+  assert.equal(t.ed.canUndo, false);
+  assert.deepEqual((await t.files()).find((f) => f.path === MAIN_PATH).data, raw, "saved as it came");
+  await t.$("script-text").type(MAIN_LUA_STUB + "print('x')\n");
+  t.view.flush();
+  assert.equal(t.ed.scripts[MAIN_PATH], bom + "print('x')\n");
+  t.ed.undo();
+  await tick();
+  await t.turn("HUD").fire("click");
+  assert.ok(t.ed.scripts[MAIN_PATH].startsWith("\uFEFF-- Your pack's own script."), "a turned layer keeps it too");
+  assert.match(t.ed.scripts[MAIN_PATH], /-- HUD layer, turned into Lua/);
+});
+
+test("Turn into Lua reads main.lua when it's clicked, not as it was drawn", async () => {
+  const t = await openFiles(await designZip(design([TITLE])));
+  const b = t.turn("HUD");
+  assert.equal(b.disabled, false);
+  // main.lua changes after the tab was drawn: it no longer loads the design.
+  t.ed.setScript(MAIN_PATH, "print('mine only')\n");
+  await b.fire("click");
+  assert.equal(t.ed.scripts[MAIN_PATH], "print('mine only')\n", "nothing written at the top of a file that no longer loads the design");
+  assert.equal(t.ed.design.elements.length, 1);
+  assert.match(t.$("f-msg").textContent, /has no line loading the design/);
+  // Typed in the script editor but not yet saved: saved first, then the layer goes in after it.
+  t.ed.undo();
+  await tick();
+  const typed = t.$("script-text").value + "print('typed')\n";
+  t.$("script-text").value = typed;
+  await t.$("script-text").fire("input");
+  await t.turn("HUD").fire("click");
+  assert.match(t.ed.scripts[MAIN_PATH], /print\('typed'\)\n$/, "what was typed is kept");
+  assert.match(t.ed.scripts[MAIN_PATH], /-- HUD layer, turned into Lua/);
 });
 
 test("a main.lua that isn't text is left as it is: Turn into Lua and New script refuse to replace it", async () => {

@@ -110,11 +110,51 @@ function distance(a, b) {
 /** Whether two script texts are the same but for line endings (a textarea keeps only LF). */
 export const sameText = (a, b) => a.replace(/\r\n?/g, "\n") === b.replace(/\r\n?/g, "\n");
 
+/** `s` as lines, each { text, eol } with the ending it has ("\r\n", "\n", "\r", or "" on the last). */
+export function splitLines(s) {
+  const out = [];
+  const re = /([^\r\n]*)(\r\n|\n|\r|$)/g;
+  for (let m = re.exec(s); m; m = re.exec(s)) {
+    out.push({ text: m[1], eol: m[2] });
+    if (!m[2]) break;
+  }
+  return out;
+}
+
+/** The ending most of `lines` have (LF when none has one, or on a tie). */
+export function mainEnding(lines) {
+  const n = { "\n": 0, "\r\n": 0, "\r": 0 };
+  for (const l of lines) if (l.eol) n[l.eol]++;
+  return n["\r\n"] > n["\n"] && n["\r\n"] >= n["\r"] ? "\r\n" : n["\r"] > n["\n"] ? "\r" : "\n";
+}
+
+/**
+ * `next` (as a textarea holds it, LF only) with the line endings `old` had: the lines before and
+ * after the part that changed keep their own endings, and new lines take the file's main ending.
+ */
+export function keepEndings(old, next) {
+  const was = splitLines(old);
+  const now = next.replace(/\r\n?/g, "\n").split("\n");
+  const nl = mainEnding(was);
+  let pre = 0;
+  while (pre < now.length - 1 && pre < was.length - 1 && was[pre].text === now[pre]) pre++;
+  let suf = 0;
+  while (suf < now.length - pre && suf < was.length - pre && was[was.length - 1 - suf].text === now[now.length - 1 - suf]) suf++;
+  return now.map((t, k) => {
+    if (k === now.length - 1) return t;
+    if (k < pre) return t + was[k].eol;
+    if (k >= now.length - suf) return t + (was[was.length - (now.length - k)].eol || nl);
+    return t + nl;
+  }).join("");
+}
+
+const BOM = "\uFEFF";
+
 // ---------------------------------------------------------------- DOM
 
 export function initScripts(creator) {
   const $ = (id) => document.getElementById(id);
-  const enc = new TextEncoder(), dec = new TextDecoder();
+  const enc = new TextEncoder(), dec = new TextDecoder(), keepBom = new TextDecoder("utf-8", { ignoreBOM: true });
   const editor = $("script-text"), gutter = $("script-lines"), pick = $("script-file");
   let api = [];
   let current = null; // path being edited
@@ -150,14 +190,17 @@ export function initScripts(creator) {
   }
 
   // A textarea holds lines ending in LF whatever the file had, so a script is written back only
-  // when its text really changed, and with the CRLF endings it came with.
+  // when its text really changed, with the endings its untouched lines had and its BOM, if any.
   function flush() {
     clearTimeout(saveTimer);
     if (!current) return;
     const f = creator.files().find((x) => x.path === current);
-    const was = f ? dec.decode(f.data) : null;
+    // The file as it is, BOM and all (the editor shows it without one).
+    const raw = f ? keepBom.decode(f.data) : null;
+    const bom = raw?.startsWith(BOM) ? BOM : "";
+    const was = raw === null ? null : raw.slice(bom.length);
     if (was !== null && sameText(was, editor.value)) return;
-    const text = was !== null && was.includes("\r\n") ? editor.value.replace(/\r?\n/g, "\r\n") : editor.value;
+    const text = was === null ? editor.value : bom + keepEndings(was, editor.value);
     creator.putFile(current, enc.encode(text));
   }
 

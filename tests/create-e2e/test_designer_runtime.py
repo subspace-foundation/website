@@ -324,6 +324,20 @@ class DesignerRuntime(unittest.TestCase):
         self.assertEqual(before, self.drawn("turn_over_after"))
         self.assertEqual(before, self.drawn("turn_both_after"))
 
+    def test_the_map_layers_turned_into_lua_draw_the_same(self):
+        # World and Under ships and names: each turned on its own, with the other and the HUD left
+        # in the design. The spy watches the turned layer's own hook.
+        for layer, hook, text in (("world", "on_draw_world", "Over ships"), ("under", "on_draw_under", "Under ships")):
+            before = self.drawn("turn_%s_before" % layer)
+            first = self.first_frame(before)
+            # A rect, the text's 8 outline copies and the text, and a line, in map pixels.
+            self.assertEqual(len(first), 11, (layer, first))
+            self.assertIn("call: rect(200, ", first[0])
+            self.assertIn('"%s"' % text, first[9])
+            self.assertIn("call: line(200, ", first[10])
+            self.assertTrue(any(hook + " draws" in c for c in before), (layer, before))
+            self.assertEqual(before, self.drawn("turn_%s_after" % layer), layer)
+
     def test_a_packs_own_hud_stays_first_beside_a_turned_layer(self):
         before = self.drawn("turn_beside_before")
         first = self.first_frame(before)
