@@ -193,6 +193,26 @@ export function reloadedText(how, at) {
     : `Reloaded at ${at}. This build of the client also says so in its chat for a few seconds.`;
 }
 
+const clockTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+/**
+ * What the editor page does to the stage's plans and its reload line (under the stage, not in the
+ * game's chat, which at the top centre hides the HUD under it) when:
+ * - a pack opens: a running plan stops, and the last pack's reload line goes;
+ * - Back is pressed: a running plan stops;
+ * - the stage changes mode: the line shows in Live only;
+ * - an edit reloads the pack: the line says when, and how (run()'s answer).
+ * `now` gives the time shown, for tests.
+ */
+export function createStageEvents({ runner, reloadLine, now = clockTime }) {
+  return {
+    opened() { runner.stop(); reloadLine.textContent = ""; },
+    back() { runner.stop(); },
+    mode(m) { reloadLine.hidden = m !== "live"; },
+    reloaded(how) { reloadLine.textContent = reloadedText(how, now()); },
+  };
+}
+
 /**
  * The timed kills' controls: `n` and `every` (number inputs) start at TIMED's defaults and ranges,
  * and are held to them once changed; `go` fires timedKills through `onGo`. Returns a function that
