@@ -12,6 +12,7 @@ import { initScripts, splitLines, mainEnding } from "./scripts.js";
 import { GROUPS, KINDS, groupOf } from "./editor.js";
 import { fieldByKey } from "./help.js";
 import { ACTIONS, actionKind, ruleTitle } from "./rules.js";
+import { ON_TOP_LINES } from "./open.js";
 
 const dec = new TextDecoder();
 const keepBom = new TextDecoder("utf-8", { ignoreBOM: true }); // a script's BOM is the author's
@@ -303,7 +304,7 @@ const TURNED_RE = /^-- [^\n]+ layer, turned into Lua by the pack creator \([^\n]
 // The line a turn writes when the layer's {chain}s are all filled from its own shows' chains,
 // with a check of the rest of its Lua: while that still matches, a later turn needn't keep the
 // design's "within" rules counting for it.
-const OWN_CHAIN = (check) => `-- It counts its own chain (check ${check}): its {chain}s don't need the design's "within" rules.`;
+const OWN_CHAIN = (check) => `-- It counts its own chain (check ${check}): its {chain}s don't need the designer's "within" rules.`;
 const OWN_CHAIN_RE = /^-- It counts its own chain \(check ([0-9a-f]{8})\)[^\n]*\n/m;
 // FNV-1a, 32 bits, as 8 hex digits.
 const check = (s) => {
@@ -330,10 +331,26 @@ const namedByLua = (scripts, id) => Object.values(scripts).some((s) => typeof s 
 // as a value (`local d = design`, `f(design)`, `design[...]`), which could hide either.
 const unwritten = (scripts, fns) => Object.entries(scripts).filter(([, s]) => {
   if (typeof s !== "string") return false;
+  const code = withoutKnownLines(s);
   const after = fns === "chain" ? "," : "[,)]";
-  if (new RegExp(`design\\s*\\.\\s*(${fns})\\b(?!\\s*\\(\\s*${LIT}2\\s*${after})`).test(s)) return true;
-  return /design\s*\[/.test(s) || /(?:[=(,{]|\breturn)\s*design\b(?!\s*[.:\w])/.test(s);
+  if (new RegExp(`design\\s*\\.\\s*(${fns})\\b(?!\\s*\\(\\s*${LIT}2\\s*${after})`).test(code)) return true;
+  // Every other design is design.member or design:member, on the same line.
+  return /\bdesign\b(?![ \t]*[.:][ \t]*[A-Za-z_])/.test(code);
 }).map(([path]) => path);
+// Whole lines known to hold no code that matters here: the lines the pack creator starts main.lua
+// with, or adds to a pack's own main.lua (their comments, the require of the design,
+// design.install), and the comment lines an older turn wrote above its Lua ("design.show, hide
+// and set" there is prose).
+const KNOWN_LINES = new Set([...MAIN_LUA_STUB.split("\n"), ...ON_TOP_LINES].filter((l) => l.trim()));
+const OLD_TURN_LINES = [
+  /^-- It's yours now: the creator won't change it, and design\.show, hide and set no longer reach these\.$/,
+  /^-- The rules that showed, hid or set them are here too, as design\.on handlers; the design keeps the rest\.$/,
+  /^-- It draws where the layer drew: (?:(?:before|after) the rest of the design's on_draw_(?:hud|world|under)|as on_draw_(?:hud|world|under) did), inside design\.install's hooks\.$/,
+  /^ *-- Where a shaking text is now, in whole units, on the design's clock\.$/,
+  /^ *-- rule (?:“[^\n]*”|\d+) \(its other actions stay in the design\)$/,
+];
+const withoutKnownLines = (s) => s.split("\n").map((l) => l.replace(/\r$/, ""))
+  .filter((l) => !KNOWN_LINES.has(l) && !OLD_TURN_LINES.some((re) => re.test(l))).join("\n");
 // The scripts that read a chain with design.chain(moment, secs).
 const readsChain = (scripts, moment, secs) => Object.values(scripts).some((s) => typeof s === "string"
   && [...s.matchAll(new RegExp(`design\\s*\\.\\s*chain\\s*\\(\\s*(['"])${escRe(moment)}\\1\\s*,\\s*([^)]*?)\\s*\\)`, "g"))]
@@ -602,11 +619,13 @@ export function turnLayer(design, groupId, main = undefined, scripts = {}) {
     } else draw(e, "0", "0", 0, 0, pad);
   }
   const ids = all.map((e) => e.id);
-  const rest = `the rest of the design's ${hook}`;
+  // (Its comments never use the word design but as design.something: a later turn refuses any
+  // other, reading scripts as written. ids are an element's; layer labels are fixed words.)
+  const rest = `what else the designer draws in ${hook}`;
   const lines = [
     `-- ${group.label} layer, turned into Lua by the pack creator (${ids.length} element${ids.length === 1 ? "" : "s"}: ${oneLine(ids.join(", "))}).`,
-    `-- It's yours now: the creator won't change it, and the design's show, hide and set no longer reach these.`,
-    ...(turned.length ? [`-- The rules that showed, hid or set them are here too, as design.on handlers; the design keeps the rest.`] : []),
+    `-- It's yours now: the creator won't change it, and the designer's show, hide and set no longer reach these.`,
+    ...(turned.length ? [`-- The rules that showed, hid or set them are here too, as design.on handlers; the others stay in the designer.`] : []),
     `-- It draws where the layer drew: ${rIdx.length ? `${before ? "before" : "after"} ${rest}` : `as ${hook} did`}, inside design.install's hooks.`,
     "do",
     ...stateLines(),
@@ -676,7 +695,7 @@ export function turnLayer(design, groupId, main = undefined, scripts = {}) {
       `    return string.sub(k, 1, cut) .. '~' .. string.format('%08x', math.floor(h))`,
       `  end`);
     if (need.shake) helpers.push(
-      `  -- Where a shaking text is now, in whole units, on the design's clock.`,
+      `  -- Where a shaking text is now, in whole units, on the designer's clock.`,
       `  local function shake(amp, rate)`,
       `    local t = 2 * math.pi * rate * design.now()`,
       `    return math.floor(amp * math.sin(t) + 0.5), math.floor(amp * math.sin(t * 1.3 + 2) + 0.5)`,
@@ -750,7 +769,7 @@ export function turnLayer(design, groupId, main = undefined, scripts = {}) {
     };
     const ruleLines = (t, P, ev) => {
       const r = t.r;
-      const res = [`${P}-- ${r.id ? `rule “${oneLine(r.id)}”` : `rule ${t.i + 1}`}${t.mine.length < (r.actions || []).length ? " (its other actions stay in the design)" : ""}`];
+      const res = [`${P}-- ${r.id ? `rule “${oneLine(r.id)}”` : `rule ${t.i + 1}`}${t.mine.length < (r.actions || []).length ? " (its other actions stay in the designer)" : ""}`];
       let chain = "nil";
       if (ev && typeof r.within === "number" && r.within > 0) {
         res.push(`${P}${ev}.chain = chains[${luaValue(r.when)} .. '|' .. ${num(r.within)}].n`);

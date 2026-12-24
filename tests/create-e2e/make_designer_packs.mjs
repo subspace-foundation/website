@@ -591,7 +591,7 @@ PACKS.turn_over_after = OVER.after;
 // Then the panel too: each turned layer keeps its place, the panel's under the text.
 PACKS.turn_both_after = turnCase(panelUnder, ["hud", "panels"]).after;
 // A pack with its own HUD drawing and a design beside it: its own drawing stays first.
-const OWN = `-- A pack's own HUD, drawn before the design beside it.
+const OWN = `-- A pack's own HUD, drawn before the designer's beside it.
 function on_draw_hud(ui)
   ui.rect(10, 10, 80, 30, { color = '#203040', fill = true, key = 'own_box' })
   ui.text(20, 16, 'Own', { color = '#ffffff', key = 'own_text' })
