@@ -360,13 +360,14 @@ export function mount(doc = document, env = {}) {
   let staffAsks = new Map(); // zone id → the asking under way: → how many rows it added
   let staffSettled = new Set(); // zones whose rights answered this load: their staff rows are in
   /** One zone's staff rows: → how many it added. A null answer settles nothing, so the next list
-      or page asks again. */
-  function staffRowsIn(zone) {
+      or page asks again. `fresh`, the arena page's own rights ask, takes the place of an older ask
+      still under way, so a stale answer can't leave its arena read-only. */
+  function staffRowsIn(zone, fresh = null) {
     const l = staffLists.get(zone);
     if (!l || staffSettled.has(zone)) return Promise.resolve(0);
-    if (!staffAsks.has(zone)) {
+    if (fresh || !staffAsks.has(zone)) {
       const gen = loadGen;
-      const p = rightsIn(zone).then((rights) => {
+      const p = (fresh || rightsIn(zone)).then((rights) => {
         if (gen !== loadGen) return 0;
         if (staffAsks.get(zone) === p) staffAsks.delete(zone);
         if (!rights) return 0;
@@ -381,13 +382,13 @@ export function mount(doc = document, env = {}) {
     }
     return staffAsks.get(zone);
   }
-  /** Every zone's staff rows still to come: → how many they added. */
-  function staffRows() {
-    return Promise.all([...staffLists.keys()].map(staffRowsIn)).then((n) => n.reduce((a, b) => a + b, 0));
+  /** Each zone's staff rows still to come, `then(n)` called for each zone as it answers, so a fast
+      zone's rows don't wait for the slowest. */
+  function eachStaffRows(then) {
+    for (const zone of staffLists.keys()) if (!staffSettled.has(zone)) staffRowsIn(zone).then(then);
   }
-  const staffPending = () => [...staffLists.keys()].some((zone) => !staffSettled.has(zone));
   let listRefresh = null; // the list on show: draws its rows again, keeping its search and Start form
-  /** Whether `arena` is one a zone lists without may_edit, so staffRows() may make it a staff row. */
+  /** Whether `arena` is one a zone lists without may_edit, so staffRowsIn() may make it a staff row. */
   const listedOnly = (zone, arena) => {
     const l = staffLists.get(zone);
     return Boolean(l) && l.listed.arenas.some((a) => a && !a.may_edit && typeof a.name === "string" && a.name.toLowerCase() === arena);
@@ -449,7 +450,7 @@ export function mount(doc = document, env = {}) {
     const [mine, listed] = await Promise.all([ask(z.zone_id, "list_my_arenas"), ask(z.zone_id, "list_arenas")]);
     myArenas.set(z.zone_id, okOf(mine));
     const l = okOf(listed);
-    // an arena listed without may_edit may still be the zone's staff's (website#471): staffRows()
+    // an arena listed without may_edit may still be the zone's staff's (website#471): staffRowsIn()
     if (l && Array.isArray(l.arenas) && l.arenas.some((a) => a && !a.may_edit)) lists.set(z.zone_id, { mine: okOf(mine), listed: l });
     return arenaRows(z.zone_id, okOf(mine), l);
   }
@@ -523,7 +524,7 @@ export function mount(doc = document, env = {}) {
     // the zone's staff rows (website#471): drawn when the rights answer, by whichever list is shown
     // then; a zone whose answer failed is asked again (website#547)
     forgetFailedRights();
-    if (staffPending()) staffRows().then((n) => { if (n && root.dataset.view === "list" && listRefresh) listRefresh(); });
+    eachStaffRows((n) => { if (n && root.dataset.view === "list" && listRefresh) listRefresh(); });
     root.dataset.view = "list";
     arenaView.hidden = true;
     listView.hidden = false;
@@ -758,11 +759,11 @@ export function mount(doc = document, env = {}) {
     // the page waits on its own zone's staff rows alone; another zone's join the switcher when
     // they come (website#547)
     if (asks && staffLists.has(zone) && !staffSettled.has(zone)) {
-      await staffRowsIn(zone);
+      await staffRowsIn(zone, rightsAsk);
       if (left()) return;
     }
-    let refillSwitch = null; // set once the switcher is drawn
-    if (staffPending()) staffRows().then((n) => { if (n && !left() && refillSwitch) refillSwitch(); });
+    let refillSwitch = null; // set once the bar is drawn
+    eachStaffRows((n) => { if (n && !left() && refillSwitch) refillSwitch(); });
     const role = roleOf(rows, zone, arena);
     const row = rows.find((x) => x.zone === zone && x.arena === arena);
     const info = zoneInfo.get(zone);
@@ -806,34 +807,40 @@ export function mount(doc = document, env = {}) {
     // the Editing arena bar: the arena picker, its status, players, role, Enter and Restart
     const bar = el("div", "ab-bar");
     bar.append(el("span", "label", "Editing arena"));
-    if (rows.length > 1) {
-      const sw = el("select", "select ma-switch");
+    // the arena picker once there is more than one arena to pick, else the arena's name; another
+    // zone's staff rows may come after the page is drawn and make it a picker then (website#547)
+    const pickSlot = el("span", "ab-arena");
+    let sw = null;
+    let was = "";
+    const fill = () => {
+      const yours = el("optgroup");
+      yours.label = "Yours";
+      const zoned = el("optgroup");
+      zoned.label = "Zone arenas (staff)";
+      for (const r of rows) {
+        const o = el("option", "", `${r.arena} · ${zoneWords(r.zone)}`);
+        o.value = arenaHash({ zone: r.zone, arena: r.arena, tab });
+        (r.role === "staff" ? zoned : yours).append(o);
+      }
+      sw.replaceChildren();
+      if (yours.children.length) sw.append(yours);
+      if (zoned.children.length) sw.append(zoned);
+    };
+    const drawPick = () => {
+      if (rows.length <= 1) { pickSlot.replaceChildren(el("span", "ab-arena-name", arena)); return; }
+      if (sw) { fill(); sw.value = was; return; } // the arena shown stays picked
+      sw = el("select", "select ma-switch");
       sw.setAttribute("aria-label", "Arena");
-      const fill = () => {
-        const yours = el("optgroup");
-        yours.label = "Yours";
-        const zoned = el("optgroup");
-        zoned.label = "Zone arenas (staff)";
-        for (const r of rows) {
-          const o = el("option", "", `${r.arena} · ${zoneWords(r.zone)}`);
-          o.value = arenaHash({ zone: r.zone, arena: r.arena, tab });
-          (r.role === "staff" ? zoned : yours).append(o);
-        }
-        sw.replaceChildren();
-        if (yours.children.length) sw.append(yours);
-        if (zoned.children.length) sw.append(zoned);
-      };
       fill();
       if (row) sw.value = arenaHash({ zone, arena, tab });
-      const was = sw.value;
-      // another zone's staff rows, come after the page was drawn (website#547): the arena shown stays picked
-      refillSwitch = () => { fill(); sw.value = was; };
+      was = sw.value;
       resetSwitch = () => { sw.value = was; }; // a leave the player declined: the arena shown again
       sw.addEventListener("change", () => { loc.hash = sw.value; });
-      bar.append(sw);
-    } else {
-      bar.append(el("span", "ab-arena-name", arena));
-    }
+      pickSlot.replaceChildren(sw);
+    };
+    drawPick();
+    refillSwitch = drawPick;
+    bar.append(pickSlot);
     const stateW = stateWords(row ? row.state : "active");
     bar.append(el("span", stateW === "Open" ? "badge badge-ok" : "badge badge-warn", stateW));
     bar.append(roleBadge(role));

@@ -3093,8 +3093,9 @@ const heldRights = () => {
 };
 /** The test zone (rights `first`), and a second one, Far Zone, whose staff rows are FAR (rights
     `second`). Each rights is an answer, or a function → Promise of one. */
-function twoZones({ first, second }) {
-  const base = fakeSite({ ops: RIGHTS_OPS, rights: first });
+function twoZones({ first, second, onlyOwn = false }) {
+  // onlyOwn: in the test zone Nova has duel-pit alone, the one arena it lists
+  const base = fakeSite({ ops: RIGHTS_OPS, rights: first, mineRecs: [rec("duel-pit", "nova")] });
   const res = (body) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => body });
   const farOp = (b) => {
     switch (b.op) {
@@ -3110,6 +3111,12 @@ function twoZones({ first, second }) {
     if (key === "GET /api/me/zones") { base.calls.push({ key }); return res({ zones: [ZONE, ZONE2] }); }
     if (key === `POST /api/me/zones/${ZID2}/ops`) { base.calls.push({ key, body: b }); return res(farOp(b)); }
     if (key === `GET /api/me/zones/${ZID2}/rights`) { base.calls.push({ key }); return res(await (typeof second === "function" ? second() : { ok: second })); }
+    if (onlyOwn && key === `POST /api/me/zones/${ZID}/ops` && b && ["list_my_arenas", "list_arenas"].includes(b.op)) {
+      base.calls.push({ key, body: b });
+      return res(b.op === "list_my_arenas"
+        ? { ok: { arenas: [rec("duel-pit", "nova")], helping: [] } }
+        : { ok: { arenas: [{ name: "duel-pit", live: true, players: 2, may_edit: true, map: null }] } });
+    }
     return base(path, init);
   };
   fetch.calls = base.calls;
@@ -3148,6 +3155,7 @@ test("website#547: a staff section the player folded stays folded when late rows
   for (let i = 0; i < 5; i++) await settle();
   const mine = staffOf(root, ZID);
   assert.ok(mine, "the test zone's staff rows are in");
+  assert.ok(mine.querySelectorAll("tr").some((tr) => tr.textContent.includes("jackpot")), "its staff rows drawn while Far Zone's answer is held");
   assert.equal(mine.open, true);
   mine.open = false;
   await mine.fire("toggle");
@@ -3211,4 +3219,45 @@ test("website#547: a failed rights answer isn't kept: the next list or arena pag
   assert.equal(rightsAsks(fetch2, ZID2), 2, "the arena page asks Far Zone again");
   const sw = two.root.querySelector(".ma-switch");
   assert.ok(sw.querySelectorAll("option").some((o) => o.value.includes(ZID2)), "and its rows reach the switcher");
+});
+
+test("website#547: an arena page drawn with one arena gets the switcher when another zone's rows come", async () => {
+  const far = heldRights();
+  const fetch = twoZones({ first: rightsFor(), second: far.answer, onlyOwn: true });
+  const { root, loc } = await open(`#zone=${ZID}&arena=duel-pit`, fetch);
+  for (let i = 0; i < 5; i++) await settle();
+  const view = root.querySelector("#ma-arena");
+  assert.equal(view.querySelector(".ma-switch"), null, "one arena: no switcher yet");
+  assert.equal(view.querySelector(".ab-arena-name").textContent, "duel-pit", "its name instead");
+  far.release(sysopRights());
+  for (let i = 0; i < 5; i++) await settle();
+  const sw = view.querySelector(".ma-switch");
+  assert.ok(sw, "the switcher, once Far Zone's rows come");
+  assert.equal(view.querySelector(".ab-arena-name"), null, "in the name's place");
+  const values = sw.querySelectorAll("option").map((o) => o.value);
+  assert.deepEqual(FAR.filter((a) => values.some((v) => v.includes(ZID2) && v.includes(`arena=${a}`))), FAR, "with Far Zone's arenas");
+  const shown = arenaHash({ zone: ZID, arena: "duel-pit", tab: "overview" });
+  assert.equal(sw.value, shown, "the arena shown picked");
+  const reef = values.find((v) => v.includes("arena=reef"));
+  sw.value = reef;
+  await sw.fire("change");
+  assert.equal(loc.hash, reef, "picking an arena goes there");
+});
+
+test("website#547: an arena page uses its own fresh rights ask, not an older one still under way for the list", async () => {
+  // the list's ask is held, and comes back null after the page has asked again and been told staff
+  let n = 0;
+  let stale = null;
+  const fetch = twoZones({ first: () => (++n === 1 ? new Promise((r) => { stale = () => r({ ok: null }); }) : Promise.resolve({ ok: sysopRights() })), second: rightsFor() });
+  const { root, loc, ui } = await open("", fetch);
+  for (let i = 0; i < 5; i++) await settle();
+  loc.hash = `#zone=${ZID}&arena=jackpot`; ui.route();
+  for (let i = 0; i < 5; i++) await settle();
+  assert.equal(rightsAsks(fetch, ZID), 2, "the page asks again");
+  const view = root.querySelector("#ma-arena");
+  assert.equal(view.querySelector(".ma-reading"), null, "the page is drawn without waiting on the list's ask");
+  assert.doesNotMatch(view.textContent, /Read only/, "as staff's, from its own answer");
+  stale();
+  for (let i = 0; i < 5; i++) await settle();
+  assert.doesNotMatch(root.querySelector("#ma-arena").textContent, /Read only/, "the stale null changes nothing");
 });
