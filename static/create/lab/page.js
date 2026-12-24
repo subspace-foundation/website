@@ -3,7 +3,10 @@
 // creator's own buildPack) or the sheet kept in the account's Armory. Its Graphics mode makes any of
 // the game's other sheets at its stock size (modes.js: drawn new, recoloured, made from a picture,
 // turned and kept to a palette), shows every type and plays it, for a PNG download or the Armory.
-// The modes down the side are modes.js's MODES.
+// Its From a 3D model mode sends a signed-in player's .glb, .gltf or .obj to the site's Ship Lab
+// worker to render (a mode-model.js job the page polls), with front, tilt, palette and outline
+// tweaks; it shows only when /api/shiplab/status says the site renders. The modes down the side are
+// modes.js's MODES.
 //
 // The functions down to the DOM section are pure, for node tests; the page starts only in a browser.
 
@@ -16,6 +19,8 @@ import { rebasedFrom } from "../ships.js";
 import { buildPack } from "../core.js";
 import { armory, armoryMessage } from "../../armory-api.js";
 import { api } from "../../account.js";
+import { shiplab, modelProblem, progress, renderJob, pollJob, startRender, modelAvailable, modelCredit, modelFile, keepRender,
+  PALETTES as MODEL_PALETTES } from "./mode-model.js";
 
 /** A pack id from the pack's name: ships.<words>, as the pack format allows (at most 64). */
 export function packIdFor(name) {
@@ -199,6 +204,19 @@ export function fromAddress(search) {
   return { mode: "graphics", group: KINDS[kind].group, kind };
 }
 
+/** The mode the Lab opens on: the one the address asks for, except a mode that waits for the site
+    (modes.js `needs`), which opens once the status says it can: until then the Lab opens on ship. */
+export function openingMode(asked) {
+  return asked && !modeNamed(asked.mode)?.needs ? asked.mode : "ship";
+}
+
+/** Once /api/shiplab/status answers: the mode to switch to, or null. The address's From a 3D model
+    opens now, unless the player has picked a mode meanwhile; a mode the site can't do closes. */
+export function modeOnStatus({ asked, current, moved, available }) {
+  if (available) return asked?.mode === "model" && !moved && current !== "model" ? "model" : null;
+  return current === "model" ? "ship" : null;
+}
+
 export const baseSheetUrl = (kind, index) => (index?.sheets?.[kind] ? `/static/create/lab/base/${index.sheets[kind].file}` : null);
 
 // ---------------------------------------------------------------- DOM
@@ -260,6 +278,7 @@ function start() {
     const b = el("button", { type: "button", className: "lab-mode" }, `${m.label} `, tag);
     b.dataset.mode = m.id;
     b.setAttribute("aria-pressed", "false");
+    if (m.needs) { b.dataset.needs = m.needs; b.hidden = true; } // shown once the site says it can
     return [...head, b];
   }));
 
@@ -500,21 +519,31 @@ function start() {
     state.mode = mode;
     for (const b of document.querySelectorAll(".lab-mode[data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
     const gfx = mode === "graphics";
+    const mdl = mode === "model";
     $("ship-tools").hidden = mode !== "ship";
     $("set-tools").hidden = mode !== "set";
     $("gfx-tools").hidden = !gfx;
-    $("ship-view").hidden = $("pack-fields").hidden = $("ship-visual-box").hidden = gfx;
+    $("model-tools").hidden = !mdl;
+    $("ship-view").hidden = $("pack-fields").hidden = $("ship-visual-box").hidden = gfx || mdl;
     $("gfx-where-box").hidden = !gfx;
     $("for-ship-field").hidden = $("sheet-id-field").hidden = mode !== "ship";
     $("keep").textContent = addLabel(mode);
-    $("download-png").textContent = gfx ? "Download PNG" : "Sheet PNG";
-    $("download-png").className = gfx ? "button" : "";
-    $("credit-head").textContent = gfx ? "Credit" : "In the pack's description";
+    $("download-png").textContent = gfx || mdl ? "Download PNG" : "Sheet PNG";
+    $("download-png").className = gfx || mdl ? "button" : "";
+    $("credit-head").textContent = gfx || mdl ? "Credit" : "In the pack's description";
     say("");
     if (gfx) { flights.ship?.stop(); kinds(); drawGraphic(); }
+    else if (mdl) {
+      flights.ship?.stop(); flights.gfx?.stop(); $("gfx-fly-box").hidden = true;
+      modelShow();
+      if (model.msg) say(model.msg.text, model.msg.bad);
+      if (model.waiting && !model.lost) modelWatch();
+    }
     else { flights.gfx?.stop(); $("gfx-fly-box").hidden = true; if (mode === "set") drawSet(); else drawShip(); }
+    if (!mdl) modelStop(); // a render keeps going on the service; the page asks again on the way back
   }
-  for (const b of document.querySelectorAll(".lab-mode[data-mode]")) b.addEventListener("click", () => setMode(b.dataset.mode));
+  let moved = false; // the player picked a mode: the address's mode no longer opens on its own
+  for (const b of document.querySelectorAll(".lab-mode[data-mode]")) b.addEventListener("click", () => { moved = true; setMode(b.dataset.mode); });
 
   $("random").addEventListener("click", () => { state.one = { seed: newSeed(), front: 0 }; drawShip(); });
   $("use-seed").addEventListener("click", () => {
@@ -574,6 +603,116 @@ function start() {
     drawGraphic();
   });
 
+  // ---- From a 3D model: the site's Ship Lab worker renders it (mode-model.js); the page polls the job.
+  const lab = shiplab();
+  const me = api("/api/me");
+  const model = { file: "", bytes: null, png: null, picture: null, roll: null, jobId: null, waiting: false, lost: false,
+    poller: null, gen: 0, starting: false, msg: null };
+  $("model-palette").replaceChildren(...MODEL_PALETTES.map((n) => el("option", { value: String(n), textContent: n ? `${n} colours` : "As rendered" })));
+  $("model-ship").replaceChildren(...SHIP_NAMES.map((n, i) => el("option", { value: String(i), textContent: n })));
+  me.then((r) => { $("model-signin").hidden = r.ok; });
+
+  // The mode's words and credit show only while it is the mode: another mode's lines stay its own.
+  function modelSay(text, bad = false) {
+    model.msg = text ? { text, bad } : null;
+    if (state.mode === "model") say(text, bad);
+  }
+  function modelSteps(job) {
+    const list = $("model-steps");
+    list.hidden = !job;
+    list.replaceChildren(...(job ? progress(job).map((s) => el("li", { className: s.state, textContent: s.label })) : []));
+  }
+  function modelShow() {
+    const m = model;
+    $("model-check").hidden = !m.lost;
+    if (state.mode !== "model") return;
+    $("model-for").textContent = m.file ? `· ${m.file}` : "";
+    const c = $("model-sheet");
+    if (m.picture) paint(c, m.picture);
+    else { c.width = 360; c.height = 144; c.getContext("2d").clearRect(0, 0, c.width, c.height); }
+    $("model-roll-box").hidden = !m.roll;
+    if (m.roll) paint($("model-roll"), m.roll);
+    $("credit").textContent = m.picture ? modelCredit({ file: m.file, date: today() }) : "";
+  }
+  function modelStop() {
+    model.poller?.stop();
+    model.poller = null;
+  }
+  /** Polls the current job; an answer for an older render or file is dropped. */
+  function modelWatch() {
+    modelStop();
+    const gen = model.gen;
+    model.lost = false;
+    $("model-check").hidden = true;
+    model.poller = pollJob({ id: model.jobId, fetchJob: lab.job, onUpdate: (v) => { if (gen === model.gen) modelUpdate(v, gen); } });
+  }
+  async function modelUpdate(v, gen) {
+    if (v.job) modelSteps(v.job);
+    if (v.kind === "wait") return modelSay(v.job.state === "queued" ? "Queued: waiting for the Ship Lab." : "Rendering your model…");
+    if (v.kind === "retrying") return modelSay(v.message);
+    if (v.kind === "lost") {
+      model.lost = true;
+      $("model-check").hidden = false;
+      return modelSay(v.message, true);
+    }
+    model.waiting = false;
+    if (v.kind !== "done") return modelSay(v.message, true); // failed, gone or a state this page doesn't know
+    let picture, roll = null;
+    try {
+      picture = await pictureOf(new Blob([v.sheet], { type: "image/png" }));
+      if (v.roll) roll = await pictureOf(new Blob([v.roll], { type: "image/png" }));
+    } catch { return gen === model.gen && modelSay("The render came back as a picture this browser can't read. Render it again.", true); }
+    if (gen !== model.gen) return;
+    Object.assign(model, { png: v.sheet, picture, roll });
+    modelShow();
+    modelSay("Rendered from your model.");
+  }
+
+  $("model-render").addEventListener("click", async () => {
+    if (model.starting) return;
+    if (!model.bytes) return modelSay("Load a .glb, .gltf or .obj first.", true);
+    const gen = ++model.gen; // taken before any wait: a newer file or render makes this one stale
+    modelStop();
+    Object.assign(model, { jobId: null, waiting: false, lost: false });
+    model.starting = true;
+    $("model-render").disabled = true;
+    modelSteps(null);
+    modelSay("Sending your model to the Ship Lab…");
+    try {
+      const { bytes, file } = model;
+      const tweaked = { front: $("model-front").value, tilt: $("model-tilt").value, palette: $("model-palette").value, outline: $("model-outline").checked };
+      const s = await startRender({ token: gen, isCurrent: (t) => t === model.gen, signedIn: me.then((r) => r.ok),
+        start: lab.start, job: () => renderJob(bytes, file, tweaked) });
+      if (s.kind === "stale") return;
+      if (s.kind !== "started") return modelSay(s.message, true);
+      Object.assign(model, { jobId: s.id, waiting: true });
+      modelSteps({ state: "queued" });
+      modelSay("Queued: waiting for the Ship Lab.");
+      if (state.mode === "model") modelWatch();
+    } finally {
+      model.starting = false;
+      $("model-render").disabled = false;
+    }
+  });
+  $("model-check").addEventListener("click", () => { if (model.waiting) modelWatch(); });
+  $("model-file").addEventListener("change", async () => {
+    const file = $("model-file").files?.[0];
+    if (!file) return;
+    const problem = modelProblem({ name: file.name, size: file.size });
+    if (problem) { $("model-file").value = ""; return modelSay(problem, true); }
+    const gen = ++model.gen;
+    let bytes;
+    try { bytes = new Uint8Array(await file.arrayBuffer()); }
+    catch { return gen === model.gen && modelSay("That file couldn't be read. Try again.", true); }
+    if (gen !== model.gen) return;
+    modelStop();
+    Object.assign(model, { file: file.name, bytes, png: null, picture: null, roll: null, jobId: null, waiting: false, lost: false });
+    modelSteps(null);
+    $("model-tweaks").hidden = false;
+    modelSay("");
+    modelShow();
+  });
+
   $("sheet").addEventListener("click", (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     const n = Math.floor(((e.clientY - r.top) / r.height) * 4) * COLS + Math.floor(((e.clientX - r.left) / r.width) * COLS);
@@ -622,12 +761,18 @@ function start() {
       save(await pngBytes(g.picture), graphicFile(g.kind), "image/png");
       return say(`Downloaded ${graphicFile(g.kind)}. ${graphicWhere(g.kind).split("\n")[1]}`);
     }
+    if (state.mode === "model") {
+      const m = model;
+      if (!m.png) return say("Render a sheet from your model first.", true);
+      save(m.png, modelFile(m.file), "image/png");
+      return say(`Downloaded ${modelFile(m.file)}.`);
+    }
     save(await pngBytes(shown.sheet), `${SHIP_NAMES[shown.slot].toLowerCase()}-${shown.seed}.png`, "image/png");
   });
 
   // Add to the Armory, for a signed-in account.
   const client = armory();
-  api("/api/me").then((r) => {
+  me.then((r) => {
     const names = r.ok && Array.isArray(r.data?.names) ? r.data.names.map((n) => n?.name).filter((n) => typeof n === "string" && n) : [];
     if (!names.length) return;
     $("keep-as").replaceChildren(...names.map((n) => el("option", { value: n, textContent: n })));
@@ -642,6 +787,12 @@ function start() {
       const r = await keepGraphic(client, { png: await pngBytes(g.picture), name: `Ship Lab ${KINDS[g.kind].label} ${g.seed}`.slice(0, 48), madeBy, kind: g.kind });
       return r.ok ? say(addedWords(1)) : say(notAdded(r), true);
     }
+    if (state.mode === "model") {
+      const m = model;
+      if (!m.png) return say("Render a sheet from your model first.", true);
+      const r = await keepRender({ png: m.png, name: `Rendered from ${m.file}`.slice(0, 48), madeBy, slot: Number($("model-ship").value) });
+      return r.ok ? say(addedWords(1)) : say(notAdded(r), true);
+    }
     const todo = state.mode === "set" ? state.sheets : [shown];
     for (const x of todo) {
       const name = `${$("pack-name").value.trim() || "Ship Lab"} ${SHIP_NAMES[x.slot]}`.slice(0, 48);
@@ -654,8 +805,18 @@ function start() {
   forgetSheet();
   const asked = fromAddress(location.search);
   if (asked && asked.kind) Object.assign(state.gfx, { group: asked.group, kind: asked.kind });
-  setMode(asked ? asked.mode : "ship");
+  setMode(openingMode(asked));
   requestAnimationFrame(frameLoop);
+
+  // From a 3D model shows only when the site says it renders: a 404, an error or no answer keeps it
+  // hidden (mode-model.js modelAvailable), with the lede's line about it.
+  lab.status().then((r) => {
+    const on = modelAvailable(r);
+    for (const b of document.querySelectorAll('.lab-mode[data-needs="render"]')) b.hidden = !on;
+    $("model-note").hidden = !on;
+    const next = modeOnStatus({ asked, current: state.mode, moved, available: on });
+    if (next) setMode(next);
+  });
 }
 
 if (typeof document !== "undefined" && document.getElementById("lab")) start();
