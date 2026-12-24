@@ -411,13 +411,14 @@ export function zoneChangeLines(look, changes, unset = "the zone's look") {
 }
 
 /** Spaces out the zone checks a page sends, since the link limits them only by `busy`: each call
-    of the returned function waits until `gap` ms have passed since the last one began. */
+    of the returned function takes the next slot at least `gap` ms after the one before, before it
+    sleeps, so calls that overlap go one after another rather than all at once. */
 export function pacer(gap, now = () => Date.now(), sleep = (ms) => new Promise((done) => setTimeout(done, ms))) {
   let last = -Infinity;
   return async () => {
-    const wait = last + gap - now();
-    if (wait > 0) await sleep(wait);
-    last = now();
+    const t = now(), at = Math.max(t, last + gap);
+    last = at;
+    if (at > t) await sleep(at - t);
   };
 }
 
@@ -501,7 +502,11 @@ let seq = 0;
     - `unset`: that in words ("the zone's look"); `baseKnown`: whether `fallback` is all an unset
       setting can take (staff, true), so an edit back to it changes nothing; `teamNames`: the
       arena's team names, if known;
-    - `check(settings)`: staff only, the zone's dry run, → the op's answer;
+    - `check(settings, current)`: the zone's check before a write (staff: configure_feature
+      `preview`; an owner: dryRunAnswer's of set_arena_feature_settings `dry_run`), → the op's
+      answer, `{ own: true }` for the editor's own checks, or null. `current()` is false once the
+      review it is for has been overtaken (an edit, another review), so a check still waiting to
+      be sent is not sent;
     - `save(settings)` → the op's answer; `refused(r)` → words for a refusal;
     - `onSaved(settings)`: the target's settings after a write; `onClose()`.
     Returns the editor's section. */
@@ -874,9 +879,10 @@ export function showLookEditor(box, kit) {
     drawSketch();
     const n2 = Object.keys(pendingArgs()).length;
     pending.textContent = n2 ? `${n2} ${n2 === 1 ? "change" : "changes"} not applied: players see the old look until you apply.` : "";
-    resetB.disabled = !Object.keys(resetArgs(curRows(), own)).length;
+    resetB.disabled = checking !== 0 || !Object.keys(resetArgs(curRows(), own)).length;
     review.hidden = true;
     review.replaceChildren();
+    reviewSeq++; // a review asked for before this is out of date
   }
 
   function drawSketch() {
@@ -938,6 +944,7 @@ export function showLookEditor(box, kit) {
   }
 
   saveB.addEventListener("click", async () => {
+    if (saveB.disabled) return; // a check is pending
     say(msg, "");
     const bad = [...problems.keys()].filter((k) => { const r = rows.find((x) => x.s.key === k); return r && shown(r.s, values); });
     if (bad.length) { say(msg, `Fix ${bad.length === 1 ? "the setting" : `the ${bad.length} settings`} marked first.`); return; }
@@ -947,6 +954,7 @@ export function showLookEditor(box, kit) {
   });
 
   resetB.addEventListener("click", async () => {
+    if (resetB.disabled) return; // a check is pending, or nothing to reset
     say(msg, "");
     const args = resetArgs(curRows(), own);
     if (!Object.keys(args).length) { say(msg, "The arena has no look of its own to take away.", "info"); return; }
@@ -1031,7 +1039,13 @@ export function showLookEditor(box, kit) {
     });
   }
 
+  // Each review is numbered: an edit (refresh) or a newer review moves the number on, and a zone
+  // check that answers for an older one is dropped. `checking`: the review whose check is pending, 0
+  // for none; Save and Reset stay off meanwhile.
+  let reviewSeq = 0, checking = 0;
+
   async function showReview(args, reset = false) {
+    const my = ++reviewSeq;
     review.replaceChildren();
     review.hidden = false;
     const rh = el("h6", "lk-group", reset ? "Back to the zone's look" : "What would change");
@@ -1040,9 +1054,20 @@ export function showLookEditor(box, kit) {
     if (kit.check) {
       say(msg, "Asking the zone what would change…", "info");
       saveB.disabled = true;
-      const r = await kit.check(args);
-      saveB.disabled = false;
-      if (!r) return;
+      resetB.disabled = true;
+      checking = my;
+      const r = await kit.check(args, () => my === reviewSeq);
+      if (checking === my) {
+        checking = 0;
+        saveB.disabled = false;
+        resetB.disabled = !Object.keys(resetArgs(curRows(), own)).length;
+      }
+      if (my !== reviewSeq) {
+        // the look changed while the zone was checking: what it said is about the old one
+        if (!checking) say(msg, "The look changed while the zone was checking it. Save… again to check the new one.", "info");
+        return;
+      }
+      if (!r) { say(msg, ""); review.hidden = true; return; }
       say(msg, "");
       if (r.own) {
         review.append(el("p", "hint", "This zone can't check changes before they are made, so these are checked here against the pack's rules and the zone's limits for owners. The zone checks them again when you apply."));
