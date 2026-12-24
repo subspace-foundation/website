@@ -2588,6 +2588,72 @@ test("rights: an owner's own arena that isn't open says why its parts are off, n
   assert.match(crew.view.textContent, /duel-pit is suspended now, so its co-moderators can't be changed from here\./);
 });
 
+test("website#471 arenaRows: with zonelink_arenas zone-wide, every arena the zone lists is staff's, may_edit or not", () => {
+  const mine = { arenas: [rec("duel-pit", "nova")] };
+  const listed = { arenas: [{ name: "npcs", live: false, players: 0, may_edit: false }, { name: "duel-pit", may_edit: true }, { name: "pub", live: true, players: 4, may_edit: true }] };
+  assert.deepEqual(arenaRows(ZID, mine, listed).map((r) => [r.arena, r.role]), [["duel-pit", "owner"], ["pub", "staff"]], "without: only may_edit");
+  assert.deepEqual(arenaRows(ZID, mine, listed, { staff: true }).map((r) => [r.arena, r.role]), [["duel-pit", "owner"], ["npcs", "staff"], ["pub", "staff"]],
+    "with: the idle configured arena too, its own row keeping its first role");
+});
+
+/** The list for a sysop whose rights are `rights` (zone-wide `zone` caps), the zone listing jackpot without may_edit. */
+const sysopList = async (zone, rightsAnswer) => {
+  const all = rightsFor();
+  all.zone = { group: "sysop", level: "sysop", capabilities: zone };
+  const fetch = fakeSite({ rights: rightsAnswer === undefined ? all : rightsAnswer, ops: [...RIGHTS_OPS, "arena_status", "adopt_arena"] });
+  const { root } = await open("", fetch);
+  for (let i = 0; i < 10; i++) await settle();
+  const staff = root.querySelector(".ma-staff");
+  const rowOf = (arena) => (staff ? staff.querySelectorAll("tr").find((tr) => tr.querySelector("a")?.textContent === arena) : undefined);
+  return { root, fetch, staff, rowOf };
+};
+
+test("website#471: the zone's staff with zonelink_arenas see the arenas it lists without may_edit, with Open", async () => {
+  const { fetch, rowOf } = await sysopList(["zonelink_arenas"]);
+  const row = rowOf("jackpot");
+  assert.ok(row, "listed among the staff's arenas");
+  assert.match(row.textContent, /Staff/);
+  assert.ok(row.querySelectorAll("a").some((a) => a.textContent === "Open" && a.href.endsWith(`zone=${ZID}&arena=jackpot`)));
+  assert.equal(fetch.calls.filter((c) => c.key === `GET /api/me/zones/${ZID}/rights`).length >= 1, true);
+  assert.ok(rowOf("pub"), "the may_edit ones as before");
+});
+
+test("website#471: without zonelink_arenas zone-wide, or with rights the zone doesn't give, the list is as before", async () => {
+  for (const [zone, answer, why] of [[["zonelink_zone"], undefined, "another zone-wide cap"], [[], undefined, "no caps"], [["zonelink_arenas"], () => [404, { error: { code: "not_found", message: "" } }], "rights unknown"]]) {
+    const { rowOf } = await sysopList(zone, answer);
+    assert.equal(rowOf("jackpot"), undefined, why);
+    assert.ok(rowOf("pub"), why);
+  }
+});
+
+test("website#471: a zone whose list has no arena without may_edit isn't asked for rights by the list", async () => {
+  const base = fakeSite({ rights: rightsFor(), ops: RIGHTS_OPS });
+  const res = (body) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => body });
+  const fetch = async (path, init) => {
+    const b = init && init.body ? JSON.parse(init.body) : null;
+    if (b && b.op === "list_arenas") return res({ ok: { arenas: [{ name: "pub", live: true, players: 5, may_edit: true, map: null }] } });
+    return base(path, init);
+  };
+  fetch.calls = base.calls;
+  const { root } = await open("", fetch);
+  for (let i = 0; i < 10; i++) await settle();
+  assert.ok(root.querySelector(".ma-staff"), "the list is drawn");
+  assert.equal(base.calls.filter((c) => c.key === `GET /api/me/zones/${ZID}/rights`).length, 0);
+});
+
+test("website#471: a zone arena opened straight away by zonelink_arenas staff opens as staff's, and as read-only for anyone else", async () => {
+  for (const [zone, staff] of [[["zonelink_arenas"], true], [[], false]]) {
+    const all = rightsFor();
+    all.zone = { group: "sysop", level: "sysop", capabilities: zone };
+    const fetch = fakeSite({ rights: all, ops: RIGHTS_OPS });
+    const { root } = await open(`#zone=${ZID}&arena=jackpot`, fetch);
+    for (let i = 0; i < 10; i++) await settle();
+    const view = root.querySelector("#ma-arena");
+    assert.equal(/Read only/.test(view.textContent), !staff, staff ? "staff's" : "read only");
+    assert.equal(/Staff/.test(view.querySelector(".ma-sub")?.textContent || view.textContent), staff);
+  }
+});
+
 test("rights: the arena page says it is reading the rights while the zone answers, then draws", async () => {
   let release;
   const rights = () => new Promise((r) => { release = () => r({ ok: rightsFor() }); });

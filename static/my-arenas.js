@@ -3,7 +3,8 @@
 
    The list asks each linked zone that allows arenas (scope `arenas`) list_my_arenas (the player's
    own arenas, and since zone-link 0.10.0 those they help with as a co-moderator, `helping`) and
-   list_arenas (an arena with `may_edit` that is neither is one they may change as the zone's staff).
+   list_arenas (an arena with `may_edit` that is neither is one they may change as the zone's staff;
+   for a player whose zone-wide group has `zonelink_arenas`, every arena it lists, website#471).
    An arena's page (#zone=<id>&arena=<name>&tab=<tab>) shows the editors My zones has had, one part
    per tab, with the same code: zone-owner.js (settings, controls, and the bundles with the game mode
    wizard), arena-map.js, arena-look.js and zone-bots.js, and an owner names co-moderators with
@@ -177,8 +178,12 @@ export function stateWords(state) {
 /** The arenas a player may change in one zone, from list_my_arenas (`mine`) and list_arenas
     (`listed`): [{ zone, arena, role, state, live, players, owner }], owners' first, then those they
     help with, then those only staff may change, each in the zone's order. Names are compared in
-    lower case; a name in two lists keeps its first role. */
-export function arenaRows(zone, mine, listed) {
+    lower case; a name in two lists keeps its first role. A listed arena is staff's when its
+    `may_edit` says so, or, with `staff` (the player's zone-wide group has `zonelink_arenas`,
+    website#471), whatever it says: `may_edit` covers only the read ops, which `zonelink_arenas`
+    doesn't give, while the zone lets such staff change any arena, running or not (spec zone-link
+    "Who may use each op"). */
+export function arenaRows(zone, mine, listed, { staff = false } = {}) {
   const rows = [];
   const seen = new Set();
   const live = new Map();
@@ -201,7 +206,7 @@ export function arenaRows(zone, mine, listed) {
   };
   for (const a of Array.isArray(mine && mine.arenas) ? mine.arenas : []) add(a, "owner");
   for (const a of Array.isArray(mine && mine.helping) ? mine.helping : []) add(a, "comod");
-  for (const a of Array.isArray(listed && listed.arenas) ? listed.arenas : []) if (a && a.may_edit) add(a, "staff");
+  for (const a of Array.isArray(listed && listed.arenas) ? listed.arenas : []) if (a && (a.may_edit || staff)) add(a, "staff");
   return rows;
 }
 
@@ -317,6 +322,32 @@ export function mount(doc = document, env = {}) {
   }
   const okOf = (r) => (r && r.ok && r.data && r.data.ok ? r.data.ok : null);
   const zoneWords = (id) => zoneNames.get(id) || id;
+
+  // website#471: list_arenas gives `may_edit` only for its read ops, which the zone-wide
+  // `zonelink_arenas` doesn't give, though the zone lets such staff change any arena. So in a zone
+  // that lists arenas without may_edit, the player's rights are asked, once a load and only when
+  // the list is shown or such an arena opened, and with zonelink_arenas zone-wide (as the zone
+  // says: unknown rights add nothing) each of those arenas becomes a staff row too.
+  const staffLists = new Map(); // zone id → { mine, listed } of a zone listing arenas without may_edit
+  let staffAsked = null; // the asking, once a load: → how many rows it added
+  function staffRows() {
+    if (!staffAsked) {
+      staffAsked = Promise.all([...staffLists].map(async ([zone, { mine, listed }]) => {
+        const rights = await myRights(zone, fetchImpl);
+        if (!rights || !decidesArenas(rights)) return 0;
+        const have = new Set(rows.filter((r) => r.zone === zone).map((r) => r.arena));
+        const more = arenaRows(zone, mine, listed, { staff: true }).filter((r) => !have.has(r.arena));
+        rows.push(...more);
+        return more.length;
+      })).then((n) => n.reduce((a, b) => a + b, 0));
+    }
+    return staffAsked;
+  }
+  /** Whether `arena` is one a zone lists without may_edit, so staffRows() may make it a staff row. */
+  const listedOnly = (zone, arena) => {
+    const l = staffLists.get(zone);
+    return Boolean(l) && l.listed.arenas.some((a) => a && !a.may_edit && typeof a.name === "string" && a.name.toLowerCase() === arena);
+  };
   const key = (zone, arena) => `${zone}/${arena}`;
 
   // --- reading every zone's arenas
@@ -331,6 +362,8 @@ export function mount(doc = document, env = {}) {
       return;
     }
     zones = r.data.zones;
+    staffLists.clear();
+    staffAsked = null;
     const per = await Promise.all(zones.map(readZone));
     rows = per.flat();
     // Join links, from the public directory (open arenas whose zone reported a play address).
@@ -358,7 +391,10 @@ export function mount(doc = document, env = {}) {
     if (!scopes.includes("arenas")) return [];
     const [mine, listed] = await Promise.all([ask(z.zone_id, "list_my_arenas"), ask(z.zone_id, "list_arenas")]);
     myArenas.set(z.zone_id, okOf(mine));
-    return arenaRows(z.zone_id, okOf(mine), okOf(listed));
+    const l = okOf(listed);
+    // an arena listed without may_edit may still be the zone's staff's (website#471): staffRows()
+    if (l && Array.isArray(l.arenas) && l.arenas.some((a) => a && !a.may_edit)) staffLists.set(z.zone_id, { mine: okOf(mine), listed: l });
+    return arenaRows(z.zone_id, okOf(mine), l);
   }
 
   /** What each arena the player owns or helps with runs (arena_content's features), filled in
@@ -427,6 +463,10 @@ export function mount(doc = document, env = {}) {
   // --- the list
 
   function showList(zone, note, want) {
+    if (staffLists.size && !staffAsked) {
+      const at = seq;
+      staffRows().then((n) => { if (n && at === seq && root.dataset.view === "list") { shown = ""; route(); } });
+    }
     root.dataset.view = "list";
     arenaView.hidden = true;
     listView.hidden = false;
@@ -633,6 +673,12 @@ export function mount(doc = document, env = {}) {
     arenaView.hidden = false;
     arenaView.replaceChildren();
     const z = zones.find((x) => x.zone_id === zone);
+    if (roleOf(rows, zone, arena) === "read" && listedOnly(zone, arena)) {
+      arenaView.append(el("p", "hint ma-reading", `Reading your rights in ${arena}…`));
+      await staffRows();
+      if (left()) return;
+      arenaView.replaceChildren();
+    }
     const role = roleOf(rows, zone, arena);
     const row = rows.find((x) => x.zone === zone && x.arena === arena);
     const info = zoneInfo.get(zone);
