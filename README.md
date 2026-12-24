@@ -14,6 +14,17 @@ python3 -m http.server -d dist 8000
 Python 3.11 or newer, standard library only. `--source DIR` reads the packs from a local checkout
 instead of fetching them (for example `--source ../oss-client`).
 
+## The Pack Manual
+
+`/docs/manual/` is a manual for people who have never made a pack or written code, linked from Docs,
+home and the pack creator. Its pages are Markdown in `docs/manual/` (its README says what the
+Markdown may hold, and `manual.toml` lists the chapters). `build.py` builds them with the chapter
+list, a static search index (`/docs/manual/search.json`, which `static/manual-search.js` reads) and
+the Reference, generated from oss-pack's LuaLS stubs and the spec pages that `sources.toml`'s
+`[manual_reference]` pins. The build checks every link: a spec link must name a section the pinned
+spec has, and the stubs and the spec must describe the same API versions. Tests:
+`tests/test_manual_page.py`.
+
 ## The pack creator
 
 `/create/` builds a pack in the browser: a form for the manifest, a list of files (or a start

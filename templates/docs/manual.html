@@ -1,0 +1,19 @@
+<div class="wrap manual">
+<p class="manual-crumbs">$crumbs</p>
+<div class="manual-grid">
+  <nav class="manual-side" aria-label="Pack Manual">
+    <form class="manual-search" role="search" hidden>
+      <input id="manual-q" type="search" placeholder="Search the manual" aria-label="Search the manual" aria-describedby="manual-count"
+        autocomplete="off" spellcheck="false" data-index="$search_index">
+      <kbd class="manual-key" aria-hidden="true">/</kbd>
+      <p class="manual-count" id="manual-count" role="status"></p>
+      <ol class="manual-results" id="manual-results" hidden></ol>
+    </form>
+    <div class="manual-chapters" id="manual-chapters">$side</div>
+  </nav>
+  <article class="manual-article guide">
+$article
+  </article>
+</div>
+</div>
+<script type="module" src="/static/manual-search.js"></script>
