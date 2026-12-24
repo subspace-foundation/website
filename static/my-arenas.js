@@ -26,7 +26,7 @@ import { api, forgetPilot, PATHS } from "./account.js";
 import { zoneMessage, fromBase64, groupSettings, ZONES_PATH } from "./zones.js";
 import { showOwnerEditors, openOwnerPart, ownerKinds, comodKinds, ownerRefusal, sha256Hex, sameUpload, zoneFileName } from "./zone-owner.js";
 import { zoneHasOwnerFeatures } from "./zone-owner-features.js";
-import { controlKinds, controlRefusal } from "./arena-controls.js";
+import { controlKinds, controlRefusal, showControls } from "./arena-controls.js";
 import { showBots, zoneHasBots, ownersMayBots } from "./zone-bots.js";
 import { showScripts } from "./script-editor.js";
 import { zoneHasScripts, NO_SCRIPT_OPS_NOTE } from "./script.js";
@@ -44,7 +44,7 @@ import { upload, uploadWords } from "./uploads.js";
 import { joinHref } from "./arena-directory.js";
 import {
   startArenaForm, makeArenaForm, showArenaLimits, showComods, zoneHasComods, zoneOffers, arenaLimit, noRoomWords,
-  nameProblem, playerProblem, refusalWords,
+  nameProblem, playerProblem, refusalWords, ACTIONS, doneWords,
 } from "./zone-arenas.js";
 
 export const MY_ARENAS_PATH = "/my-arenas/";
@@ -95,6 +95,21 @@ export const TABS = Object.freeze([
   ["make", "Make an arena"],
 ]);
 const TAB_KEYS = new Set(TABS.map(([k]) => k));
+/** The owner guide each part's heading links (website#439's pages, by section). */
+/** The states transfer_arena acts on (spec zone-link "Arena lifecycle"). */
+const TRANSFERABLE = new Set(["active", "suspended", "archived"]);
+
+export const PART_GUIDES = Object.freeze({
+  overview: "/docs/arena-owners/#running",
+  map: "/docs/arena-owner-reference/#site",
+  look: "/docs/arena-owner-reference/#site",
+  settings: "/docs/arena-owner-reference/#site",
+  timers: "/docs/arena-owner-reference/#site",
+  scripts: "/docs/arena-owner-reference/#site",
+  bots: "/docs/arena-owner-reference/#site",
+  crew: "/docs/arena-owner-reference/#roles",
+  make: "/docs/arena-owner-reference/#making",
+});
 /** Older or other names for a tab: "mode" (Game mode), "features" and "bundles" are on Map and modes. */
 const TAB_ALIASES = { mode: "map", features: "map", bundles: "map" };
 
@@ -743,7 +758,12 @@ export function mount(doc = document, env = {}) {
     main.append(bar);
 
     const part = el("section", "ab-part");
-    part.setAttribute("aria-label", (TABS.find(([k]) => k === tab) || TABS[0])[1]);
+    const [partKey, partWords] = TABS.find(([k]) => k === tab) || TABS[0];
+    part.setAttribute("aria-label", partWords);
+    // the part's heading, with its owner guide
+    const head = el("div", "ab-head");
+    head.append(el("h2", "h2 ab-title", partWords), link("Guide", PART_GUIDES[partKey], "link ab-guide"));
+    part.append(head);
     const vstate = el("p", "acct-state ma-vstate");
     vstate.setAttribute("role", "status");
     part.append(vstate);
@@ -777,9 +797,26 @@ export function mount(doc = document, env = {}) {
     // arena with an owner's record
     const comodsOk = ar ? ar.caps.has("arena_comods") && (role === "owner" || role === "comod" || !!(row && row.owner)) : role === "owner";
     const off = (text) => part.append(el("p", "hint ow-off", text));
+    // the arena's controls, as zone-owner.js shows them, with only `only` of them: who may enter and
+    // the restart on the Overview, the messages on Settings
+    const controlsPart = async (title, only) => {
+      const sec = el("div", `ma-part ma-controls ma-controls-${only.join("-")}`);
+      const h = el("h3", "h3", title);
+      sec.append(h);
+      part.append(sec);
+      let uid = 0;
+      await showControls(sec, arena, {
+        el, say, policy, comod: asComod, rights: ar, only,
+        id: (p) => `${p}-${++uid}`,
+        button: (words, cls = "btn btn-secondary btn-sm") => { const b = el("button", cls, words); b.type = "button"; return b; },
+        status: () => { const m = el("p", "formmsg"); m.setAttribute("role", "status"); m.setAttribute("tabindex", "-1"); return m; },
+        refused: (x) => ownerRefusal(x, zoneMessage),
+        ask: async (op, args) => { const r = await ask(zone, op, args); return !r || left() ? null : r; },
+      });
+    };
 
     if (tab === "overview") {
-      await overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join, content, ctl, comodsOk, decides });
+      await overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join, content, ctl, comodsOk, decides, controlsPart });
     } else if (tab === "map") {
       // Map and modes (website#475, #476): the arena's map with its labels beside the game modes and
       // bundles, then the map's own part. Place it on a mode's checklist places the missing spot on
@@ -872,11 +909,17 @@ export function mount(doc = document, env = {}) {
       }
       const more = el("p", "hint ma-more");
       more.append("Make art for it: ", link("Ship Lab", "/create/lab/", "link"), " · ", link("Tileset tool", "/create/tiles/", "link"), " · ", link("Pack creator", "/create/#pack", "link"), ".");
-      part.append(more);
+      const foundry = el("p", "hint ma-foundry");
+      foundry.append("Or find art others made: ", link("Foundry graphics", "/foundry/", "link"), ", by what they draw (Ships, Weapons, Items, Effects, Map art, Screen and HUD).");
+      part.append(more, foundry);
     } else if (tab === "settings") {
       if (role === "read") { await readSettings(z, arena, part, left); return; }
       if (kinds.has("settings")) await editors(["settings"]);
       else offFor("arena_settings", "its settings", "This zone's operator has not turned on settings changes from the site, so this arena's settings are changed in the zone itself.");
+      if (left()) return;
+      // the arena's messages: its greeting and timed messages (the controls' messages)
+      const ctlk = rightControls(controlKinds(policy), ar);
+      if (ctlk && ctlk.has("messages")) await controlsPart("The arena's messages", ["messages"]);
     } else if (tab === "scripts") {
       if (role === "read") return;
       if (!zoneHasScripts(i)) { off(NO_SCRIPT_OPS_NOTE); return; }
@@ -917,8 +960,7 @@ export function mount(doc = document, env = {}) {
       } else if (ar && zoneHasComods(i) && (role === "owner" || role === "comod") && !ar.caps.has("arena_comods")) {
         off(notYours("its co-moderators"));
       } else if (role === "staff") {
-        if (decides) off("Suspending, closing and giving an arena to another player are on My zones (Arena requests).");
-        else off("Its co-moderators are named by its owner, and deciding on arenas is for the zone's staff who look after its arenas.");
+        await staffCrew(z, arena, row, part, left, decides, off);
       } else if (role === "comod") {
         off("Only the arena's owner names its co-moderators. To stop helping with this arena, step down on My zones (Arena requests).");
       } else {
@@ -1002,7 +1044,7 @@ export function mount(doc = document, env = {}) {
     if (pickSec) pickSec.hidden = true;
   }
 
-  async function overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join, content, ctl, comodsOk, decides = true }) {
+  async function overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join, content, ctl, comodsOk, decides = true, controlsPart = null }) {
     const split = el("div", "ab-split");
     const mapBox = el("div", "ma-ov-map");
     const info = el("div", "ma-ov-info");
@@ -1065,8 +1107,10 @@ export function mount(doc = document, env = {}) {
         }
         if (c.pack && c.pack.id) fact("Pack", `${c.pack.id} ${c.pack.version || ""}`.trim());
       }
-      if (ctl && ctl.size) {
-        await editors(["controls"]);
+      // who may enter and the restart; the messages are on Settings
+      if (ctl && (ctl.has("privacy") || ctl.has("restart"))) {
+        if (controlsPart) await controlsPart("Controls", ["privacy", "restart"]);
+        else await editors(["controls"]);
         if (left()) return;
       }
       const i = okOf(zoneInfo.get(z.zone_id)) || {};
@@ -1093,6 +1137,95 @@ export function mount(doc = document, env = {}) {
     }
   }
 
+  /** Crew for the zone's staff: the arena's owner, as arena_status says, and by the record's state
+      what may be done (spec zone-link "Arena lifecycle"). A public arena (its name only digits) is
+      the zone's and has none. With zonelink_arenas (`decides`): an arena with no record, or a
+      declined one, can be given an owner (adopt_arena, which takes a declined record's place); an
+      active, suspended or archived one can be transferred to another player (transfer_arena), where
+      the zone has the op; one waiting for a decision is decided on My zones. Without, the line
+      saying who decides. */
+  async function staffCrew(z, arena, row, body, left, decides, off) {
+    const i = okOf(zoneInfo.get(z.zone_id)) || {};
+    const box = el("div", "ma-part ma-owner");
+    box.append(el("h3", "h3", "Owner"));
+    body.append(box);
+    if (/^[0-9]+$/.test(arena)) {
+      box.append(el("p", "", `${arena} is one of the zone's public arenas. It belongs to the zone and has no owner.`));
+      return;
+    }
+    let rec = null, noRecord = false;
+    if (zoneOffers(i, "arena_status")) {
+      const st = await ask(z.zone_id, "arena_status", { name: arena });
+      if (left()) return;
+      rec = st && st.ok && st.data && st.data.ok && st.data.ok.arena && typeof st.data.ok.arena === "object" ? st.data.ok.arena : null;
+      noRecord = !rec && !!(st && !st.ok && st.data && st.data.error && st.data.error.zone_code === "not_found");
+    } else if (row && row.owner) {
+      rec = { owner: row.owner, state: row.state || "active" };
+    }
+    const owner = rec && typeof rec.owner === "string" ? rec.owner : "";
+    const state = rec && typeof rec.state === "string" ? rec.state : "active";
+    const line = el("p", "ma-owner-line");
+    line.textContent = noRecord ? `${arena} comes from the zone's own configuration and has no owner.`
+      : !owner ? `The zone didn't say who owns ${arena}.`
+      : state === "declined" ? `${arena} was asked for by ${owner} and declined, so it has no owner.`
+      : state === "requested" ? `${owner} asked for ${arena}; the zone's staff haven't decided yet.`
+      : `${arena} is ${owner}'s.`;
+    box.append(line);
+    if (!decides) { off("Its co-moderators are named by its owner, and deciding on arenas is for the zone's staff who look after its arenas."); return; }
+    if (noRecord || (owner && state === "declined")) {
+      if (zoneAdopts(i)) await adoptPart(z, arena, body, left, noRecord ? "none" : "declined");
+      else off("This zone doesn't give its own arenas an owner through the site.");
+      return;
+    }
+    if (!owner) return;
+    if (state === "requested") { off("Approving or declining it is on My zones (Arena requests)."); return; }
+    if (!TRANSFERABLE.has(state)) return;
+    if (!zoneOffers(i, ACTIONS.transfer.op)) { off("This zone doesn't give arenas to another player through the site."); return; }
+    let current = owner;
+    const form = el("form", "ma-transfer");
+    form.setAttribute("novalidate", "");
+    const label = el("label", "", "Give to another player");
+    const input = el("input", "input");
+    input.type = "text";
+    input.id = "ma-transfer-to";
+    input.setAttribute("maxlength", "24");
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("aria-describedby", "ma-transfer-hint");
+    label.setAttribute("for", input.id);
+    const go = el("button", "btn btn-secondary btn-sm", "Transfer");
+    go.type = "submit";
+    const msg = el("p", "formmsg");
+    msg.setAttribute("role", "status");
+    msg.tabIndex = -1;
+    const acts = el("div", "acts");
+    acts.append(go);
+    const field = el("div", "field");
+    const hint = el("p", "hint", ACTIONS.transfer.prompt);
+    hint.id = "ma-transfer-hint";
+    field.append(label, input, hint);
+    form.append(field, acts);
+    box.append(form, msg);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault?.();
+      const to = String(input.value || "").trim();
+      if (!to) { say(msg, "Give the player's name."); return; }
+      const w = env.window || globalThis;
+      if (typeof w.confirm === "function" && !w.confirm(transferQuestion(arena, current, to))) return;
+      go.disabled = true;
+      say(msg, "Asking the zone…", "info");
+      const r = await ask(z.zone_id, ACTIONS.transfer.op, { name: arena, to });
+      go.disabled = false;
+      if (!r || left()) return;
+      if (!r.ok) { say(msg, transferRefusal(r, arena, to)); msg.focus?.(); return; }
+      const done = r.data && r.data.ok ? r.data.ok.arena : null;
+      current = (done && typeof done.owner === "string" && done.owner) || to.toLowerCase();
+      line.textContent = `${arena} is ${current}'s.`;
+      input.value = "";
+      say(msg, doneWords("transfer", { owner: current }, arena), "ok");
+      msg.focus?.();
+    });
+  }
+
   /** For staff, on an arena from the zone's own configuration, which has no owner's record
       (arena_status says not_found): give it an owner with adopt_arena (zone-link 0.20.1). An arena
       with a record shows nothing here; giving it to another player is on Arena requests. */
@@ -1102,8 +1235,10 @@ export function mount(doc = document, env = {}) {
     return !!(st && !st.ok && st.data && st.data.error && st.data.error.zone_code === "not_found");
   }
 
-  async function adoptPart(z, arena, body, left) {
-    if (!await isZoneArena(z.zone_id, arena) || left()) return;
+  async function adoptPart(z, arena, body, left, known = "") {
+    // `known`: "none" (arena_status said not_found) or "declined" (its record was declined), as Crew
+    // already asked; otherwise ask here
+    if (!known && (!await isZoneArena(z.zone_id, arena) || left())) return;
     const box = el("div", "ma-part ma-adopt");
     box.append(el("h3", "h3", "Give this arena an owner"));
     const problem = nameProblem(arena);
@@ -1113,7 +1248,9 @@ export function mount(doc = document, env = {}) {
       body.append(box);
       return;
     }
-    box.append(el("p", "hint", `${arena} comes from the zone's own configuration and has no owner yet. `
+    box.append(el("p", "hint", (known === "declined"
+      ? `${arena} was declined and has no owner. Giving it one replaces the declined request. `
+      : `${arena} comes from the zone's own configuration and has no owner yet. `)
       + "Its owner gets the owner tools here, as for an arena they asked for. You and the other staff keep what the staff list gives you."));
     const form = el("form", "ma-adopt-form");
     form.setAttribute("novalidate", "");
@@ -1152,6 +1289,25 @@ export function mount(doc = document, env = {}) {
       await load();
       say(state, `${arena} now belongs to ${owner}.`, "ok");
     });
+  }
+
+  /** What Transfer asks before it sends transfer_arena: what moving an arena undoes. */
+  function transferQuestion(arena, owner, to) {
+    return `Give ${arena} to ${to}? ${owner} stops owning it, its co-moderators are removed (${to} names their own), `
+      + "and every owner script of the arena is turned off until its new owner turns it on again.";
+  }
+
+  /** The zone's refusal of transfer_arena, in plain words. This form refreshes nothing, so it says
+      what to reload rather than that the page is up to date. */
+  function transferRefusal(r, arena, to) {
+    const zc = r && r.error && r.error.code === "zone_error" && r.data && r.data.error ? r.data.error.zone_code : "";
+    switch (zc) {
+      case "wrong_state": return `${to} already owns ${arena}, or its record has changed. Reload the page to see.`;
+      case "unknown_player": return `The zone knows no player called ${to}. They have to have logged in to the zone.`;
+      case "forbidden": return "Only the zone's staff who look after its arenas can give an arena to another player. The zone did not give you that.";
+      case "not_found": return `The zone has no record of ${arena} any more. Reload the page to see.`;
+      default: return refusalWords(r, zoneMessage);
+    }
   }
 
   /** The zone's refusal of adopt_arena, in plain words. */

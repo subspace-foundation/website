@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
-  mount, parseArenaRoute, arenaHash, arenaRows, matchRows, roleOf, roleNote, stateWords, mayStart, TABS, hasOwnTiles, STUDIOS, loadStudioWith,
+  mount, parseArenaRoute, arenaHash, arenaRows, matchRows, roleOf, roleNote, stateWords, mayStart, TABS, PART_GUIDES, hasOwnTiles, STUDIOS, loadStudioWith,
 } from "../../static/my-arenas.js";
 import { arenaLimit, fullWords, noRoomWords, policyLines } from "../../static/zone-arenas.js";
 import { Lvl } from "../../static/map/lvl.js";
@@ -573,7 +573,7 @@ test("mount: #zone-name finds the zone by the name it gives itself", async () =>
 /** fakeSite, with a zone that lists adopt_arena (zone-link 0.20.1) and knows records only for the
     arenas in `records`; `refuse` makes adopt_arena fail with that zone code. Nova is staff in pub
     and duel2v2, neither of which has a record. */
-function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true, statusError = "", rights } = {}) {
+function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true, statusError = "", rights, states = {}, transferRefuse = "", publicArena = false, transferBare = false } = {}) {
   const base = fakeSite({ rights, ops: ["zone_info", "list_arenas", "arena_status", "transfer_arena", ...(adopts ? ["adopt_arena"] : [])] });
   const recs = new Set(records);
   const mine = [rec("duel-pit", "nova")];
@@ -588,7 +588,12 @@ function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true,
         base.calls.push({ key: `${init.method} ${path}`, body: b });
         if (statusError === "zone_offline") return res(503, { error: { code: statusError, message: "" } });
         if (statusError) return zerr(statusError);
-        return recs.has(a.name) ? res(200, { ok: { arena: rec(a.name, "vega") } }) : zerr("not_found");
+        return recs.has(a.name) ? res(200, { ok: { arena: rec(a.name, "vega", states[a.name] || "active") } }) : zerr("not_found");
+      case "transfer_arena":
+        base.calls.push({ key: `${init.method} ${path}`, body: b });
+        if (transferRefuse) return zerr(transferRefuse);
+        if (transferBare) return res(200, { ok: {} });
+        return res(200, { ok: { arena: rec(a.name, a.to.toLowerCase(), states[a.name] || "active") } });
       case "adopt_arena": {
         base.calls.push({ key: `${init.method} ${path}`, body: b });
         if (refuse) return zerr(refuse);
@@ -605,6 +610,7 @@ function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true,
         const body = await r.json();
         body.ok.arenas.push({ name: "npcs", live: false, players: 0, may_edit: true, map: null });
         body.ok.arenas.push({ name: "duel2v2", live: false, players: 0, may_edit: true, map: null });
+        if (publicArena) body.ok.arenas.push({ name: "0", live: true, players: 3, may_edit: true, map: null });
         return res(200, body);
       }
       default: return base(path, init);
@@ -2722,4 +2728,174 @@ test("Timers: leaving with unsaved timers asks first", async () => {
   assert.equal(asked.length, 1);
   assert.match(asked[0], /The timers/);
   assert.equal(loc.hash, `#zone=${ZID}&arena=duel-pit&tab=timers`);
+});
+
+/* ------------------------------------- the builder's parts (website#479) */
+
+test("parts: each part's heading names it and links its owner guide", async () => {
+  for (const [k, words] of TABS) {
+    const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=${k}`);
+    const head = root.querySelector("#ma-arena").querySelector(".ab-head");
+    assert.ok(head, k);
+    assert.equal(head.querySelector("h2").textContent, words, k);
+    assert.equal(head.link("Guide").href, PART_GUIDES[k], k);
+    assert.match(PART_GUIDES[k], /^\/docs\/arena-owner(s|-reference)\/#[a-z]+$/, k);
+  }
+});
+
+test("parts: the arena's messages are on Settings; the Overview keeps who may enter and the restart", async () => {
+  const set = await open(`#zone=${ZID}&arena=duel-pit&tab=settings`);
+  const sv = set.root.querySelector("#ma-arena");
+  assert.ok(sv.querySelector("[data-control=messages]"), "the messages, on Settings");
+  assert.ok(!sv.querySelector("[data-control=privacy]"), "not who may enter");
+  assert.ok(!sv.querySelector("[data-control=restart]"), "not the restart");
+  assert.match(sv.textContent, /The arena's messages/);
+  const ov = await open(`#zone=${ZID}&arena=duel-pit`);
+  const o = ov.root.querySelector("#ma-arena");
+  assert.ok(o.querySelector("[data-control=privacy]"), "who may enter, on the Overview");
+  assert.ok(o.querySelector("[data-control=restart]"), "the restart, on the Overview");
+  assert.ok(!o.querySelector("[data-control=messages]"), "the messages are on Settings now");
+  // a zone that lets owners set no messages: no messages part on Settings
+  const none = await open(`#zone=${ZID}&arena=duel-pit&tab=settings`, fakeSite({ controls: ["privacy"] }));
+  assert.ok(!none.root.querySelector("#ma-arena").querySelector(".ma-controls"));
+});
+
+test("parts: Look links the Foundry's graphics, by what they draw", async () => {
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=look`);
+  const view = root.querySelector("#ma-arena");
+  assert.equal(view.link("Foundry graphics").href, "/foundry/");
+  assert.match(view.querySelector(".ma-foundry").textContent, /Ships, Weapons, Items, Effects, Map art, Screen and HUD/);
+});
+
+test("parts: on Crew, staff see the arena's owner and Transfer it; an arena with no owner gets Give", async () => {
+  const fetch = adoptSite({ records: ["duel-pit", "race", "pub"] });
+  const asked = [];
+  const window = { confirm: (q) => { asked.push(q); return true; } };
+  const { root } = await open(`#zone=${ZID}&arena=pub&tab=crew`, fetch, { window });
+  const view = root.querySelector("#ma-arena");
+  const box = view.querySelector(".ma-owner");
+  assert.equal(box.querySelector(".ma-owner-line").textContent, "pub is vega's.", "the owner, as arena_status says");
+  const form = box.querySelector(".ma-transfer");
+  await form.fire("submit");
+  await settle();
+  assert.match(box.textContent, /Give the player's name\./);
+  assert.deepEqual(ops(fetch, "transfer_arena"), [], "nothing sent without a name");
+  form.querySelector("input").value = " Rigel ";
+  await form.fire("submit");
+  await settle();
+  assert.deepEqual(ops(fetch, "transfer_arena"), [{ name: "pub", to: "Rigel" }]);
+  assert.equal(asked.length, 1, "Transfer asks first");
+  assert.match(asked[0], /Give pub to Rigel\? vega stops owning it, its co-moderators are removed .*every owner script of the arena is turned off/);
+  assert.match(box.textContent, /pub now belongs to rigel/);
+  assert.equal(box.querySelector(".ma-owner-line").textContent, "pub is rigel's.", "the owner line follows the transfer");
+  assert.doesNotMatch(box.textContent, /vega's/, "the old owner is gone from the part");
+  assert.equal(form.querySelector("input").value, "");
+
+  const noOwner = await open(`#zone=${ZID}&arena=pub&tab=crew`, adoptSite());
+  const nv = noOwner.root.querySelector("#ma-arena");
+  assert.match(nv.querySelector(".ma-owner").textContent, /comes from the zone's own configuration and has no owner/);
+  assert.ok(nv.querySelector(".ma-adopt-form"), "Give this arena an owner");
+  assert.equal(nv.querySelector(".ma-transfer"), null);
+});
+
+test("parts: Crew's Transfer is for zonelink_arenas holders, and only where the zone has the op", async () => {
+  const mod = rightsFor();
+  const fetch = adoptSite({ records: ["duel-pit", "race", "pub"], rights: mod });
+  const { root } = await open(`#zone=${ZID}&arena=pub&tab=crew`, fetch);
+  const view = root.querySelector("#ma-arena");
+  assert.equal(view.querySelector(".ma-transfer"), null, "a moderator: no Transfer");
+  assert.match(view.textContent, /deciding on arenas is for the zone's staff who look after its arenas/);
+  // a zone without transfer_arena
+  const base = fakeSite({ ops: ["zone_info", "list_arenas", "arena_status"] });
+  const res = (status, body) => ({ ok: status < 300, status, headers: { get: () => null }, json: async () => body });
+  const f = async (path, init) => {
+    const b = init && init.body ? JSON.parse(init.body) : undefined;
+    if (b && b.op === "arena_status") return res(200, { ok: { arena: rec(b.args.name, "vega") } });
+    return base(path, init);
+  };
+  f.calls = base.calls;
+  const old = await open(`#zone=${ZID}&arena=pub&tab=crew`, f);
+  const ov = old.root.querySelector("#ma-arena");
+  assert.equal(ov.querySelector(".ma-transfer"), null);
+  assert.match(ov.textContent, /doesn't give arenas to another player through the site/);
+});
+
+test("parts: Crew's Transfer sends nothing when its question is declined", async () => {
+  const fetch = adoptSite({ records: ["duel-pit", "race", "pub"] });
+  const window = { confirm: () => false };
+  const { root } = await open(`#zone=${ZID}&arena=pub&tab=crew`, fetch, { window });
+  const box = root.querySelector("#ma-arena").querySelector(".ma-owner");
+  const form = box.querySelector(".ma-transfer");
+  form.querySelector("input").value = "rigel";
+  await form.fire("submit");
+  await settle();
+  assert.deepEqual(ops(fetch, "transfer_arena"), []);
+  assert.equal(box.querySelector(".ma-owner-line").textContent, "pub is vega's.");
+});
+
+test("parts: Crew's Transfer says, in its own words, why the zone refused", async () => {
+  const cases = [
+    ["wrong_state", "rigel already owns pub, or its record has changed. Reload the page to see."],
+    ["unknown_player", "The zone knows no player called rigel. They have to have logged in to the zone."],
+  ];
+  for (const [code, words] of cases) {
+    const fetch = adoptSite({ records: ["duel-pit", "race", "pub"], transferRefuse: code });
+    const { root } = await open(`#zone=${ZID}&arena=pub&tab=crew`, fetch, { window: { confirm: () => true } });
+    const box = root.querySelector("#ma-arena").querySelector(".ma-owner");
+    const form = box.querySelector(".ma-transfer");
+    form.querySelector("input").value = "rigel";
+    await form.fire("submit");
+    await settle();
+    assert.deepEqual(ops(fetch, "transfer_arena"), [{ name: "pub", to: "rigel" }], code);
+    assert.equal(box.querySelector(".formmsg").textContent, words, code);
+    assert.doesNotMatch(box.textContent, /brought up to date/, `${code}: this form refreshes nothing`);
+    assert.equal(box.querySelector(".ma-owner-line").textContent, "pub is vega's.", `${code}: the owner is unchanged`);
+  }
+});
+
+test("parts: Crew follows the record's state: a declined arena gets Give, a requested one neither", async () => {
+  const declined = await open(`#zone=${ZID}&arena=pub&tab=crew`, adoptSite({ records: ["duel-pit", "race", "pub"], states: { pub: "declined" } }));
+  const dv = declined.root.querySelector("#ma-arena");
+  assert.equal(dv.querySelector(".ma-owner-line").textContent, "pub was asked for by vega and declined, so it has no owner.");
+  assert.equal(dv.querySelector(".ma-transfer"), null, "transfer_arena refuses a declined record");
+  assert.ok(dv.querySelector(".ma-adopt-form"), "Give this arena an owner");
+  assert.match(dv.querySelector(".ma-adopt").textContent, /pub was declined and has no owner\. Giving it one replaces the declined request\./);
+
+  const fetch = adoptSite({ records: ["duel-pit", "race", "pub"], states: { pub: "requested" } });
+  const requested = await open(`#zone=${ZID}&arena=pub&tab=crew`, fetch);
+  const rv = requested.root.querySelector("#ma-arena");
+  assert.equal(rv.querySelector(".ma-owner-line").textContent, "vega asked for pub; the zone's staff haven't decided yet.");
+  assert.equal(rv.querySelector(".ma-transfer"), null);
+  assert.equal(rv.querySelector(".ma-adopt-form"), null);
+  assert.match(rv.textContent, /Approving or declining it is on My zones \(Arena requests\)\./);
+
+  const suspended = await open(`#zone=${ZID}&arena=pub&tab=crew`, adoptSite({ records: ["duel-pit", "race", "pub"], states: { pub: "suspended" } }));
+  assert.ok(suspended.root.querySelector("#ma-arena").querySelector(".ma-transfer"), "a suspended arena can be transferred");
+});
+
+test("parts: on Crew, a public arena is the zone's and has no owner", async () => {
+  const fetch = adoptSite({ publicArena: true });
+  const { root } = await open(`#zone=${ZID}&arena=0&tab=crew`, fetch);
+  const view = root.querySelector("#ma-arena");
+  assert.match(view.querySelector(".ma-owner").textContent, /0 is one of the zone's public arenas\. It belongs to the zone and has no owner\./);
+  assert.equal(view.querySelector(".ma-transfer"), null);
+  assert.equal(view.querySelector(".ma-adopt-form"), null);
+  assert.deepEqual(ops(fetch, "arena_status").filter((a) => a.name === "0"), [], "nothing asked about a public arena");
+});
+
+test("parts: the arena's messages on Settings have their own space above them", async () => {
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=settings`);
+  assert.ok(root.querySelector("#ma-arena").querySelector(".ma-controls-messages"));
+});
+
+test("parts: after a Transfer whose answer has no record, the part names the player it was given to", async () => {
+  const fetch = adoptSite({ records: ["duel-pit", "race", "pub"], transferBare: true });
+  const { root } = await open(`#zone=${ZID}&arena=pub&tab=crew`, fetch, { window: { confirm: () => true } });
+  const box = root.querySelector("#ma-arena").querySelector(".ma-owner");
+  const form = box.querySelector(".ma-transfer");
+  form.querySelector("input").value = "Rigel";
+  await form.fire("submit");
+  await settle();
+  assert.equal(box.querySelector(".ma-owner-line").textContent, "pub is rigel's.");
+  assert.match(box.querySelector(".formmsg").textContent, /pub now belongs to rigel\./);
 });

@@ -116,7 +116,9 @@ export function controlRefusal(r, policy, fallback) {
 
 /** Fills `sec` (the Controls part) for arena `name`. ctx: { el, id, button, status, say, ask(op,
     args) → the site's answer or null if the page moved on, policy, comod, refused(r),
-    onChanged(controls), rights }. With `rights` (zone-rights.js arenaRights, website#501), the
+    onChanged(controls), rights, only }. `only`: the kinds this part shows, of those allowed (the
+    arena builder's Overview shows who may enter and the restart, its Settings the messages); all
+    when absent. With `rights` (zone-rights.js arenaRights, website#501), the
     controls the player's rights in the arena allow, and who may enter is changed only with
     arena_privacy; without, a co-mod sees who may enter and the owner changes it. */
 export async function showControls(sec, name, ctx) {
@@ -125,7 +127,8 @@ export async function showControls(sec, name, ctx) {
   // who may enter is shown to anyone here, and changed only as `may` below says; the restart and
   // the messages need arena_controls
   const all = controlKinds(policy);
-  const kinds = ar && all ? new Set([...all].filter((k) => k === "privacy" || ar.caps.has("arena_controls"))) : all;
+  const allowed = ar && all ? new Set([...all].filter((k) => k === "privacy" || ar.caps.has("arena_controls"))) : all;
+  const kinds = allowed && Array.isArray(ctx.only) ? new Set([...allowed].filter((k) => ctx.only.includes(k))) : allowed;
   if (!kinds || !kinds.size) { sec.append(el("p", "hint ow-off", CONTROLS_OFF_NOTE)); return; }
   const lim = controlLimits(policy);
   const refused = (r) => controlRefusal(r, policy, ctx.refused);
