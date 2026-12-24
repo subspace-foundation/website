@@ -62,10 +62,16 @@ end
 // to end the frame. With `detail` false, only the count.
 const effectsPrinter = (detail) => `
 function on_draw_hud(ui)
-  local seen, n, keyed = {}, 0, 0
-  local spy = setmetatable({ text = function(x, y, s, o)
+  local seen, n, keyed, base, baseKeyed, rects = {}, 0, 0, 0, 0, 0
+  local spy = setmetatable({ rect = function(...) rects = rects + 1; return ui.rect(...) end,
+  text = function(x, y, s, o)
     n = n + 1
     if o and o.key then keyed = keyed + 1 end
+    -- The texts themselves (their black outlines left out), and how many kept a key.
+    if not (o and o.color == '#000000') then
+      base = base + 1
+      if o and o.key then baseKeyed = baseKeyed + 1 end
+    end
     ${detail ? `local from = o and o.from and (tostring(o.from.x) .. ',' .. tostring(o.from.y)) or 'nil'
     seen[#seen + 1] = string.format('%q@%s,%s{color=%s,key=%s,blend=%s,from=%s}', s, tostring(x), tostring(y),
       tostring(o and o.color), tostring(o and o.key), tostring(o and o.blend), from)` : ""}
@@ -73,7 +79,7 @@ function on_draw_hud(ui)
   end }, { __index = ui })
   design.on_draw_hud(spy)
   ${detail ? "for _, s in ipairs(seen) do print('fx: ' .. s) end" : ""}
-  print('count: ' .. n .. ' keyed ' .. keyed)
+  print('count: ' .. n .. ' keyed ' .. keyed .. ' texts ' .. base .. ' keyed ' .. baseKeyed .. ' rects ' .. rects)
 end
 `;
 
@@ -104,6 +110,11 @@ function effectsDesign() {
   // would be a draw no one sees, so none is made.
   ed.set(add("Flat", 100, 500), "shadow", { color: "#000000", dx: 0, dy: 0 });
   if (ed.design.runtime !== RUNTIME_VERSION) throw new Error("effects should move the design to this runtime");
+  // A long id written by hand: its copies' keys must stay inside the client's 64 bytes, and apart.
+  const longId = add("Long", 100, 600);
+  const long = ed.design.elements.find((e) => e.id === longId);
+  long.id = "a_very_long_hand_written_element_id_for_the_victory_banner_text";
+  long.outline = { color: "#000000", width: 1 };
   return ed.design;
 }
 
@@ -289,15 +300,32 @@ end
     design: effectsDesign(),
     main: authorMain("") + effectsPrinter(true),
   },
-  // 400 outlined texts: 9 calls and 9 keys each would pass the client's 1000 calls and 256 keyed
-  // shapes a hook, so the runtime draws the copies only where they fit. 9 doesn't divide the
-  // runtime's own 990 and 250, so a text whose copies would pass either one comes up.
+  // 27 outlined texts take 27 × 9 = 243 of the 250 keys: all fit, as long as each text's room is
+  // counted against only the elements still after it.
+  effects_keys: {
+    design: design({
+      elements: Array.from({ length: 27 }, (_, i) => ({
+        id: `t${i}`, kind: "text", layer: "hud", anchor: "top-left", x: 10, y: i * 10,
+        text: "near", outline: { color: "#000000", width: 1 },
+      })),
+    }),
+    main: authorMain("") + effectsPrinter(false),
+  },
+  // 400 outlined texts, then 10 rects: far past the client's 1000 calls and 256 keyed shapes a
+  // hook if every outline were drawn. Every text and rect is still drawn and the first 250 keep
+  // their keys; the keys run out first, so those texts' copies are left out, and the later
+  // (keyless) texts get theirs only while the calls leave room for everything after them.
   effects_budget: {
     design: design({
-      elements: Array.from({ length: 400 }, (_, i) => ({
-        id: `t${i}`, kind: "text", layer: "hud", anchor: "top-left", x: i % 1000, y: Math.floor(i / 10), text: "many",
-        outline: { color: "#000000", width: 1 },
-      })),
+      elements: [
+        ...Array.from({ length: 400 }, (_, i) => ({
+          id: `t${i}`, kind: "text", layer: "hud", anchor: "top-left", x: i % 1000, y: Math.floor(i / 10),
+          text: "many", outline: { color: "#000000", width: 1 },
+        })),
+        ...Array.from({ length: 10 }, (_, i) => ({
+          id: `r${i}`, kind: "rect", layer: "hud", anchor: "top-left", x: i * 10, y: 500, w: 4, h: 4,
+        })),
+      ],
     }),
     main: authorMain("") + effectsPrinter(false),
   },

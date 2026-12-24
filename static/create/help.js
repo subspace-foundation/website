@@ -26,6 +26,10 @@ export const EFFECTS = {
   shake: { amp: 4, rate: 12 },
 };
 
+// A grid font's pixels are multiplied by the colour, so only a white font draws copies in it exactly.
+const FONT_COPIES = "With a grid font the colour is multiplied into the font's pixels: a font drawn in white " +
+  "takes it exactly, a coloured one mixes with it, so the copies aren't solid in this colour.";
+
 const HEX = /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const num = (v) => typeof v === "number" && Number.isFinite(v);
 
@@ -67,10 +71,12 @@ export const FIELDS = [
     names: { normal: "Normal", add: "Add (glow)" }, spec: "blend",
     does: "Add makes it glow: its colour is added to what's beneath, so dark parts vanish and bright parts shine." },
   { key: "outline", section: "Content", label: "Outline", kinds: ["text"], input: "outline",
-    does: "A border round each letter: the text drawn 8 more times in this colour, just off each side and corner, beneath it.",
+    does: "A border round each letter: the text drawn 8 more times in this colour, just off each side and corner, beneath it. " +
+      FONT_COPIES,
     range: "A hex colour (#rrggbb or #rrggbbaa) and a width of 1 to 3 units. Costs 8 draw calls." },
   { key: "shadow", section: "Content", label: "Shadow", kinds: ["text"], input: "shadow",
-    does: "The text drawn once more beneath it, offset, in this colour. A see-through dark colour looks like a drop shadow.",
+    does: "The text drawn once more beneath it, offset, in this colour. A see-through dark colour looks like a drop shadow. " +
+      FONT_COPIES,
     range: "A hex colour (#rrggbb or #rrggbbaa) and an offset of −16 to 16 units across and down. Costs 1 draw call." },
   // Place
   { key: "anchor", section: "Place", label: "Anchor", layers: ["hud"], top: true, input: "anchor",

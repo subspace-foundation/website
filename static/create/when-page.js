@@ -357,7 +357,9 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
       // key in the same step. The action is read again here: the file picker may have taken a while.
       const setAsset = (p) => {
         const cur = e.rules[i]?.actions?.[j];
-        if (!music && cur?.key && p) e.replaceAction(i, j, { ...cur, asset: p, key: soundKey(p) });
+        // Only the key this row made follows the file: a name given by hand ('voice', shared by
+        // several sounds so each replaces the others) is the author's, and stays.
+        if (!music && cur?.key && p && cur.key === soundKey(cur.asset ?? "")) e.replaceAction(i, j, { ...cur, asset: p, key: soundKey(p) });
         else e.setAction(i, j, "asset", p);
       };
       s.addEventListener("change", () => {

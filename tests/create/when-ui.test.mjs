@@ -310,6 +310,11 @@ test("a sound that replaces one still playing is named by the file it plays", as
   assert.equal(over().value, "replace");
   t.e.undo();
   assert.deepEqual([act().asset, act().key], ["sounds/ding.wav", soundKey("sounds/ding.wav")], "one undo puts both back");
+  // A key written by hand, shared so several sounds cut each other off, is the author's: it stays.
+  t.e.setAction(0, 0, "key", "voice");
+  t.picker().value = "sounds/dong.wav";
+  await t.picker().fire("change");
+  assert.deepEqual([act().asset, act().key], ["sounds/dong.wav", "voice"]);
   // However long the file's path, the name is within the client's 64 bytes.
   const longPath = `sounds/${"é".repeat(80)}.wav`;
   t.files.push(longPath);

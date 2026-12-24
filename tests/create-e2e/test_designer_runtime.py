@@ -220,6 +220,15 @@ class DesignerRuntime(unittest.TestCase):
                              ['"Plain"@100,400{color=#ffffff,key=text4,blend=nil,from=nil}'])
             self.assertEqual([s for s in f if s.startswith('"Flat"')],
                              ['"Flat"@100,500{color=#ffffff,key=text5,blend=nil,from=nil}'])
+            # A long hand-written id: the text keeps it (63 bytes), and its copies' keys are cut to
+            # the client's 64 bytes, keeping the start and ending in a hash, each its own.
+            long_id = "a_very_long_hand_written_element_id_for_the_victory_banner_text"
+            keys = [re.search(r"key=([^,]*)", s).group(1) for s in f if s.startswith('"Long"')]
+            self.assertEqual(len(keys), 9, f)
+            self.assertEqual(keys[-1], long_id)
+            for k in keys[:-1]:
+                self.assertRegex(k, "^" + long_id[:55] + "~[0-9a-f]{8}$")
+            self.assertEqual(len(set(keys)), 9, keys)
 
     def test_text_shake_moves_the_text_and_its_outline(self):
         frames = self.effect_frames(self.run_pack("effects", "--duration", "2"))
@@ -242,9 +251,25 @@ class DesignerRuntime(unittest.TestCase):
     def test_text_effects_keep_to_the_clients_caps(self):
         # run_pack fails on a limit error; the copies that don't fit are left out, never the text.
         text = self.run_pack("effects_budget", "--duration", "0.5")
-        # Exactly the runtime's own caps: 990 calls and 250 keyed shapes, short of the client's.
-        n, keyed = map(int, re.search(r"prints: count: (\d+) keyed (\d+)", text).groups())
-        self.assertEqual((n, keyed), (990, 250))
+        counts = re.findall(r"prints: count: (\d+) keyed (\d+) texts (\d+) keyed (\d+) rects (\d+)", text)
+        self.assertTrue(counts, text)
+        for c in counts:
+            n, keyed, texts, texts_keyed, rects = map(int, c)
+            # Every text and rect is drawn, and the first 250 elements keep their keys: copies
+            # never take the room of an element after them.
+            self.assertEqual((texts, texts_keyed, rects), (400, 250, 10))
+            # The keys run out first, so texts 0-249 have no copies (they'd take later texts'
+            # keys). Texts 250 on get theirs while the calls leave room for the rest: text i
+            # needs i + 8(i - 250) + 9 + (399 - i) + 10 <= 990, so 250-321, 72 outlines of 8.
+            self.assertEqual((n, keyed), (400 + 72 * 8, 250))
+
+    def test_text_effects_fill_the_keys_they_can(self):
+        text = self.run_pack("effects_keys", "--duration", "0.3")
+        counts = re.findall(r"prints: count: (\d+) keyed (\d+) texts (\d+) keyed (\d+)", text)
+        self.assertTrue(counts, text)
+        for c in counts:
+            # Every outline is drawn and keyed: 27 texts of 9, within the 250 keys.
+            self.assertEqual(tuple(map(int, c)), (243, 243, 27, 27))
 
     def test_a_big_design_stays_inside_the_limits(self):
         text = self.run_pack("budget", "--duration", "1")

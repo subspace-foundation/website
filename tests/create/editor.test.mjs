@@ -103,6 +103,8 @@ test("outline, shadow and shake: text only, checked, written to design.lua, and 
   // The help shows the table as design.lua holds it, at the element's top level (not in opts).
   assert.equal(helpFor(f("outline")).lua, "outline = { color = '#000000', width = 1 }");
   assert.equal(helpFor(f("shake"), { value: { amp: 6, rate: 8 } }).lua, "shake = { amp = 6, rate = 8 }");
+  // A grid font's colours are multiplied, so the help says copies of a coloured font aren't solid.
+  for (const k of ["outline", "shadow"]) assert.match(f(k).does, /grid font.*coloured one mixes with it/);
 
   assert.equal(ed.design.runtime, "1.1.0");
   ed.set(t, "shadow", { color: "#00000099", dx: 2, dy: 3 });

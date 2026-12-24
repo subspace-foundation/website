@@ -45,8 +45,10 @@
 -- 1.5.0: a text element can have `outline = { color, width }` (8 copies of the text round it,
 -- width 1 to 3), `shadow = { color, dx, dy }` (one copy, offset -16 to 16) and
 -- `shake = { amp, rate }` (the text and its copies jump about by up to amp units, rate times a
--- second). They are ordinary text calls, drawn beneath the text; when the caps leave no room for
--- them, the text is drawn alone. Colours are hex; a value out of range is held to its range.
+-- second). They are ordinary text calls, drawn beneath the text, and only where the caps leave
+-- room for every element after them: past that the text is drawn alone, and nothing else is lost.
+-- Colours are hex; a value out of range is held to its range. A key longer than the client's 64
+-- bytes (a long id) keeps its first 55 and ends in a hash of the whole.
 
 local M = { version = '1.5.0' }
 
@@ -488,6 +490,15 @@ function M.load(name)
 
   -- Text effects (1.5.0) -------------------------------------------------------------------
 
+  -- A shape's key within the client's 64 bytes: a longer one (a long id written by hand, or its
+  -- copies' "~o1" after it) keeps its start and ends in a hash of the whole, so keys stay apart.
+  local function fitKey(k)
+    if #k <= 64 then return k end
+    local h = 5381
+    for i = 1, #k do h = (h * 33 + string.byte(k, i)) % 4294967296 end
+    return string.sub(k, 1, 55) .. '~' .. string.format('%08x', math.floor(h))
+  end
+
   local function within(v, lo, hi, dflt)
     if type(v) ~= 'number' or v ~= v then return dflt end
     if v < lo then return lo elseif v > hi then return hi end
@@ -528,20 +539,43 @@ function M.load(name)
     return math.floor(amp * math.sin(t) + 0.5), math.floor(amp * math.sin(t * 1.3 + 2) + 0.5)
   end
 
+  -- The shapes and keys an element takes before any text effects: a shape draws one of each, a
+  -- group takes a key and draws nothing itself. Hidden ones take none.
+  local function needs(e)
+    if not visibleState(e) then return 0, 0 end
+    if e.kind ~= 'group' then return 1, 1 end
+    local c, k = 0, 1
+    for _, ch in ipairs(children[e.id] or {}) do
+      local cc, kk = needs(ch)
+      c, k = c + cc, k + kk
+    end
+    return c, k
+  end
+
   local function drawLayer(ctx, layer)
     local calls, keyed = 0, 0
+    -- What the elements not drawn yet will take, so a text's copies never use up their room.
+    local callsLeft, keysLeft = 0, 0
+    for _, e in ipairs(elements) do
+      if (e.layer or 'hud') == layer then
+        local c, k = needs(e)
+        callsLeft, keysLeft = callsLeft + c, keysLeft + k
+      end
+    end
     local me
     local function one(e, baseX, baseY, fx, fy, vars, hidingParent, genParent, streakParent)
       if calls >= MAX_CALLS then return end
       local ok, s, hiding = visibleState(e)
       if not ok then return end
+      keysLeft = keysLeft - 1
       hiding = hiding or hidingParent
       vars = (s and s.vars) or vars
       local gen = (s and s.gen) or genParent
       local streak = (s and s.streak) or streakParent
+      local rawKey = e.id .. (gen and ('#' .. gen) or '')
       local keyName
       if keyed < MAX_KEYED then
-        keyName = e.id .. (gen and ('#' .. gen) or '')
+        keyName = fitKey(rawKey)
         keyed = keyed + 1
       end
       local x, y = baseX + (field(e, 'x') or 0), baseY + (field(e, 'y') or 0)
@@ -551,6 +585,7 @@ function M.load(name)
         for _, c in ipairs(children[e.id] or {}) do one(c, x, y, fx, fy, vars, hiding, gen, streak) end
         return
       end
+      callsLeft = callsLeft - 1
       local opts, fillOpt = optsFor(e, keyName, hiding)
       if layer ~= 'hud' and e.follow == 'me' then
         me = me or meNow()
@@ -569,12 +604,15 @@ function M.load(name)
         local sx, sy = shakeOffset(field(e, 'shake'))
         local scale = type(opts.scale) == 'number' and opts.scale or 1
         local copies = textCopies(field(e, 'outline'), field(e, 'shadow'), scale)
-        if #copies > 0 and calls + #copies + 1 <= MAX_CALLS and (not keyName or keyed + #copies <= MAX_KEYED) then
+        -- Copies only where they fit with room left for every element still to draw, and keyed
+        -- (so they move with the text) only with a key left for each of those too.
+        if #copies > 0 and calls + #copies + 1 + callsLeft <= MAX_CALLS
+            and (not keyName or keyed + #copies + keysLeft <= MAX_KEYED) then
           if keyName then keyed = keyed + #copies end
           for _, c in ipairs(copies) do
             local o = copy(opts)
             o.color, o.blend = c.color, nil
-            if keyName then o.key = keyName .. c.suffix end
+            if keyName then o.key = fitKey(rawKey .. c.suffix) end
             if type(o.from) == 'table' then
               o.from = copy(o.from)
               if type(o.from.x) == 'number' then o.from.x = o.from.x + c.dx end
