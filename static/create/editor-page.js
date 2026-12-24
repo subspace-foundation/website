@@ -10,7 +10,8 @@ import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf } from "
 import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
 import { writeDesign, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
-import { createLiveStage, detect, missingText, meterRows, healthText, OverrunWindow, EVENTS, SCENES } from "./stage.js";
+import { createLiveStage, detect, missingText, meterRows, soundRow, healthText, OverrunWindow, EVENTS, SCENES,
+  TIMED, clampTimed, timedKills, stepTimes, GAP } from "./stage.js";
 import { createWhenView } from "./when-page.js";
 import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
@@ -214,7 +215,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       const bytes = await bytesNow();
       lastZip = bytes.length;
       if (live?.started && livePack === session.packId) {
-        live.run(bytes).catch((e) => setHealth("over", `The client didn't take the new version: ${e.message}`));
+        live.run(bytes).then(reloaded, (e) => setHealth("over", `The client didn't take the new version: ${e.message}`));
       }
       if (!store.available) {
         $("e-saved").textContent = "This browser isn't keeping packs: download what you make.";
@@ -573,25 +574,37 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       ", which are not this project's work.");
   }
 
+  // Under the stage, not in the game's chat (which, at the top centre, hides the HUD under it).
+  function reloaded(how) {
+    const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    $("e-reload").textContent = how === "quiet" ? `Reloaded at ${at}.`
+      : `Reloaded at ${at}. This build of the client also says so in its chat for a few seconds.`;
+  }
+
   function onStats(list) {
     if (!session || !Array.isArray(list)) return;
     const stat = list.find((x) => x.pack_id === session.packId);
     if (!stat) return;
-    const rows = meterRows(stat);
+    const sound = soundRow(stat);
+    const rows = [...meterRows(stat), ...(sound ? [sound] : [])];
     $("e-meters").replaceChildren(...rows.flatMap((r, i) => [i ? " · " : "",
       el("span", { class: r.level === "ok" ? "" : r.level === "warn" ? "c2-warn" : "c2-over", textContent: r.text })]));
     const h = healthText(stat, overruns.add(stat.overruns, performance.now() / 1000));
     setHealth(h.level, h.text);
   }
 
-  function fire(steps) {
-    let at = 0;
-    for (const [kind, arg] of steps) {
-      setTimeout(() => {
-        try { live?.fire(kind, arg); } catch (e) { setHealth("warn", e.message); }
-      }, at);
-      at += 250;
-    }
+  // A plan's steps, each at its time; a new plan stops what's left of the last one.
+  let pending = [];
+  function fire(plan) {
+    for (const t of pending) clearTimeout(t);
+    const times = stepTimes(plan);
+    pending = plan.steps.map(([kind, arg], i) => setTimeout(() => {
+      try { live?.fire(kind, arg); } catch (e) { setHealth("warn", e.message); }
+    }, times[i]));
+  }
+
+  function timedNow() {
+    return clampTimed({ n: $("e-timed-n").value, every: $("e-timed-t").value });
   }
 
   // ---- assets -----------------------------------------------------------------------------------
@@ -972,8 +985,14 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   for (const b of document.querySelectorAll("#e-mode button")) b.addEventListener("click", () => setMode(b.dataset.mode));
   $("e-scenes").replaceChildren(...SCENES.map((x) => el("option", { value: x.id, textContent: x.label })));
   $("e-events").replaceChildren(...EVENTS.map((ev) => el("button", { type: "button", class: "btn btn-secondary btn-sm",
-    textContent: ev.label, onclick: () => fire(ev.fire) })));
-  $("e-arena-send").addEventListener("click", () => fire([["arena", $("e-arena").value]]));
+    textContent: ev.label, onclick: () => fire({ steps: ev.fire, every: GAP }) })));
+  $("e-arena-send").addEventListener("click", () => fire({ steps: [["arena", $("e-arena").value]], every: GAP }));
+  for (const [id, f] of [["e-timed-n", TIMED.n], ["e-timed-t", TIMED.every]]) {
+    Object.assign($(id), { min: f.min, max: f.max, step: f.step ?? 1, value: f.value });
+    // Held to the range once typed, so the button says what it fires.
+    $(id).addEventListener("change", () => { const t = timedNow(); $("e-timed-n").value = t.n; $("e-timed-t").value = t.every; });
+  }
+  $("e-timed").addEventListener("click", () => fire(timedKills(timedNow())));
   for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) b.addEventListener("click", () => setTab(b.dataset.tab));
   const filesView = createFilesView({
     $, el, ed: () => ed, session: () => session, files: () => filesNow(),
@@ -993,7 +1012,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     soundSeconds: (path) => soundSeconds(session?.files ?? [], path),
     luaSounds: () => (session ? luaSoundCalls(withScripts(session.files, ed.scripts)) : []),
     addSounds: (files) => (session ? addSounds(files) : Promise.resolve([])),
-    fire: (steps) => { if (steps) fire(steps); },
+    fire: (plan) => { if (plan) fire(plan); },
+    timed: () => timedNow(),
     canFire: () => mode === "live" && !!live?.started && livePack === session?.packId,
   });
 
