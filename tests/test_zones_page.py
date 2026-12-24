@@ -35,7 +35,10 @@ CONTROL_OPS = {"arena_controls", "set_arena_privacy", "restart_arena", "cancel_r
 # The owner feature ops of zone-link 0.5.0 the Features part asks for, and arena_content to read the
 # arena again (site-service docs/api.md, "Owner features").
 # list_features (read only): the zone-wide bundles shown under "Bundles running here" (website#475).
-OWNER_FEATURE_OPS = {"arena_content", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature", "list_features"}
+# set_arena_settings: the classic modes (soccer, flag games) the wizard sets up from the arena's own
+# settings (website#436).
+OWNER_FEATURE_OPS = {"arena_content", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature", "list_features",
+                     "set_arena_settings"}
 # The ops the Bots tab asks for: the player's own arenas, zone-link 0.6.0's bot ops, and the map for
 # a patrol's waypoints and a guard's regions (site-service docs/api.md, the ops endpoint).
 BOTS_OPS = {"list_my_arenas", "list_bots", "set_bots", "get_map"}
