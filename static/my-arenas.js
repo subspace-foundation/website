@@ -96,6 +96,9 @@ export const TABS = Object.freeze([
 ]);
 const TAB_KEYS = new Set(TABS.map(([k]) => k));
 /** The owner guide each part's heading links (website#439's pages, by section). */
+/** The states transfer_arena acts on (spec zone-link "Arena lifecycle"). */
+const TRANSFERABLE = new Set(["active", "suspended", "archived"]);
+
 export const PART_GUIDES = Object.freeze({
   overview: "/docs/arena-owners/#running",
   map: "/docs/arena-owner-reference/#site",
@@ -797,7 +800,7 @@ export function mount(doc = document, env = {}) {
     // the arena's controls, as zone-owner.js shows them, with only `only` of them: who may enter and
     // the restart on the Overview, the messages on Settings
     const controlsPart = async (title, only) => {
-      const sec = el("div", "ma-part ma-controls");
+      const sec = el("div", `ma-part ma-controls ma-controls-${only.join("-")}`);
       const h = el("h3", "h3", title);
       sec.append(h);
       part.append(sec);
@@ -1134,34 +1137,51 @@ export function mount(doc = document, env = {}) {
     }
   }
 
-  /** Crew for the zone's staff: the arena's owner, as arena_status says (an arena from the zone's
-      configuration has none); with zonelink_arenas (`decides`), Give it an owner (adopt_arena) or
-      Transfer it to another player (transfer_arena), where the zone has the op; without, the line
+  /** Crew for the zone's staff: the arena's owner, as arena_status says, and by the record's state
+      what may be done (spec zone-link "Arena lifecycle"). A public arena (its name only digits) is
+      the zone's and has none. With zonelink_arenas (`decides`): an arena with no record, or a
+      declined one, can be given an owner (adopt_arena, which takes a declined record's place); an
+      active, suspended or archived one can be transferred to another player (transfer_arena), where
+      the zone has the op; one waiting for a decision is decided on My zones. Without, the line
       saying who decides. */
   async function staffCrew(z, arena, row, body, left, decides, off) {
     const i = okOf(zoneInfo.get(z.zone_id)) || {};
-    let owner = row && row.owner ? row.owner : "", noRecord = false;
-    if (!owner && zoneOffers(i, "arena_status") && !/^[0-9]+$/.test(arena)) {
-      const st = await ask(z.zone_id, "arena_status", { name: arena });
-      if (left()) return;
-      const rec = st && st.ok && st.data && st.data.ok ? st.data.ok.arena : null;
-      if (rec && typeof rec.owner === "string") owner = rec.owner;
-      else noRecord = !!(st && !st.ok && st.data && st.data.error && st.data.error.zone_code === "not_found");
-    }
     const box = el("div", "ma-part ma-owner");
     box.append(el("h3", "h3", "Owner"));
-    box.append(el("p", "", owner ? `${arena} is ${owner}'s.`
-      : noRecord ? `${arena} comes from the zone's own configuration and has no owner.`
-      : `The zone didn't say who owns ${arena}.`));
     body.append(box);
+    if (/^[0-9]+$/.test(arena)) {
+      box.append(el("p", "", `${arena} is one of the zone's public arenas. It belongs to the zone and has no owner.`));
+      return;
+    }
+    let rec = null, noRecord = false;
+    if (zoneOffers(i, "arena_status")) {
+      const st = await ask(z.zone_id, "arena_status", { name: arena });
+      if (left()) return;
+      rec = st && st.ok && st.data && st.data.ok && st.data.ok.arena && typeof st.data.ok.arena === "object" ? st.data.ok.arena : null;
+      noRecord = !rec && !!(st && !st.ok && st.data && st.data.error && st.data.error.zone_code === "not_found");
+    } else if (row && row.owner) {
+      rec = { owner: row.owner, state: row.state || "active" };
+    }
+    const owner = rec && typeof rec.owner === "string" ? rec.owner : "";
+    const state = rec && typeof rec.state === "string" ? rec.state : "active";
+    const line = el("p", "ma-owner-line");
+    line.textContent = noRecord ? `${arena} comes from the zone's own configuration and has no owner.`
+      : !owner ? `The zone didn't say who owns ${arena}.`
+      : state === "declined" ? `${arena} was asked for by ${owner} and declined, so it has no owner.`
+      : state === "requested" ? `${owner} asked for ${arena}; the zone's staff haven't decided yet.`
+      : `${arena} is ${owner}'s.`;
+    box.append(line);
     if (!decides) { off("Its co-moderators are named by its owner, and deciding on arenas is for the zone's staff who look after its arenas."); return; }
-    if (noRecord) {
-      if (zoneAdopts(i)) await adoptPart(z, arena, body, left);
+    if (noRecord || (owner && state === "declined")) {
+      if (zoneAdopts(i)) await adoptPart(z, arena, body, left, noRecord ? "none" : "declined");
       else off("This zone doesn't give its own arenas an owner through the site.");
       return;
     }
     if (!owner) return;
+    if (state === "requested") { off("Approving or declining it is on My zones (Arena requests)."); return; }
+    if (!TRANSFERABLE.has(state)) return;
     if (!zoneOffers(i, ACTIONS.transfer.op)) { off("This zone doesn't give arenas to another player through the site."); return; }
+    let current = owner;
     const form = el("form", "ma-transfer");
     form.setAttribute("novalidate", "");
     const label = el("label", "", "Give to another player");
@@ -1189,14 +1209,19 @@ export function mount(doc = document, env = {}) {
       e.preventDefault?.();
       const to = String(input.value || "").trim();
       if (!to) { say(msg, "Give the player's name."); return; }
+      const w = env.window || globalThis;
+      if (typeof w.confirm === "function" && !w.confirm(transferQuestion(arena, current, to))) return;
       go.disabled = true;
       say(msg, "Asking the zone…", "info");
       const r = await ask(z.zone_id, ACTIONS.transfer.op, { name: arena, to });
       go.disabled = false;
       if (!r || left()) return;
-      if (!r.ok) { say(msg, refusalWords(r, zoneMessage)); msg.focus?.(); return; }
-      const rec = r.data && r.data.ok ? r.data.ok.arena : null;
-      say(msg, doneWords("transfer", rec, arena), "ok");
+      if (!r.ok) { say(msg, transferRefusal(r, arena, to)); msg.focus?.(); return; }
+      const done = r.data && r.data.ok ? r.data.ok.arena : null;
+      current = (done && typeof done.owner === "string" && done.owner) || to.toLowerCase();
+      line.textContent = `${arena} is ${current}'s.`;
+      input.value = "";
+      say(msg, doneWords("transfer", { owner: current }, arena), "ok");
       msg.focus?.();
     });
   }
@@ -1210,8 +1235,10 @@ export function mount(doc = document, env = {}) {
     return !!(st && !st.ok && st.data && st.data.error && st.data.error.zone_code === "not_found");
   }
 
-  async function adoptPart(z, arena, body, left) {
-    if (!await isZoneArena(z.zone_id, arena) || left()) return;
+  async function adoptPart(z, arena, body, left, known = "") {
+    // `known`: "none" (arena_status said not_found) or "declined" (its record was declined), as Crew
+    // already asked; otherwise ask here
+    if (!known && (!await isZoneArena(z.zone_id, arena) || left())) return;
     const box = el("div", "ma-part ma-adopt");
     box.append(el("h3", "h3", "Give this arena an owner"));
     const problem = nameProblem(arena);
@@ -1221,7 +1248,9 @@ export function mount(doc = document, env = {}) {
       body.append(box);
       return;
     }
-    box.append(el("p", "hint", `${arena} comes from the zone's own configuration and has no owner yet. `
+    box.append(el("p", "hint", (known === "declined"
+      ? `${arena} was declined and has no owner. Giving it one replaces the declined request. `
+      : `${arena} comes from the zone's own configuration and has no owner yet. `)
       + "Its owner gets the owner tools here, as for an arena they asked for. You and the other staff keep what the staff list gives you."));
     const form = el("form", "ma-adopt-form");
     form.setAttribute("novalidate", "");
@@ -1260,6 +1289,25 @@ export function mount(doc = document, env = {}) {
       await load();
       say(state, `${arena} now belongs to ${owner}.`, "ok");
     });
+  }
+
+  /** What Transfer asks before it sends transfer_arena: what moving an arena undoes. */
+  function transferQuestion(arena, owner, to) {
+    return `Give ${arena} to ${to}? ${owner} stops owning it, its co-moderators are removed (${to} names their own), `
+      + "and every owner script of the arena is turned off until its new owner turns it on again.";
+  }
+
+  /** The zone's refusal of transfer_arena, in plain words. This form refreshes nothing, so it says
+      what to reload rather than that the page is up to date. */
+  function transferRefusal(r, arena, to) {
+    const zc = r && r.error && r.error.code === "zone_error" && r.data && r.data.error ? r.data.error.zone_code : "";
+    switch (zc) {
+      case "wrong_state": return `${to} already owns ${arena}, or its record has changed. Reload the page to see.`;
+      case "unknown_player": return `The zone knows no player called ${to}. They have to have logged in to the zone.`;
+      case "forbidden": return "Only the zone's staff who look after its arenas can give an arena to another player. The zone did not give you that.";
+      case "not_found": return `The zone has no record of ${arena} any more. Reload the page to see.`;
+      default: return refusalWords(r, zoneMessage);
+    }
   }
 
   /** The zone's refusal of adopt_arena, in plain words. */
