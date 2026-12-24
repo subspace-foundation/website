@@ -185,15 +185,19 @@ function renderReport() {
       `${d.rules?.length ?? 0} rules and ${d.counters?.length ?? 0} counters` +
       (onTop ? `, drawn on top of its own Lua (scripts/main.lua, ${r.mainLines} lines).` : ".") +
       " The design editor opens it." }));
+  } else if (r.designProblem) {
+    // A design.lua edited by hand that no longer reads: the editor opens it in Files & Lua.
+    how.replaceChildren(
+      el("p", {}, "This pack has a design made in the pack creator, but its ", code("scripts/designer/design.lua"), " doesn't read:"),
+      el("p", { class: "c2-msg err", textContent: r.designProblem.replace(/\.*$/, ".") }),
+      el("p", { textContent: "Open it in the design editor: Files & Lua shows that line to put right, and the rest of the pack opens as files." }));
   } else if (r.kind === "lua") {
     how.replaceChildren(
       el("p", {}, "This pack draws with its own Lua", r.mainLines ? el("span", {}, " (", code("scripts/main.lua"), `, ${r.mainLines} lines)`) : "",
         ", so it has no design to edit as layers. You can look through its files, and ",
         el("strong", { textContent: "add a design on top" }),
         ": new layers drawn beside what its Lua draws. It adds ", code("scripts/designer/"),
-        " and three marked lines at the end of ", code("scripts/main.lua"), "."),
-      ...(r.designProblem ? [el("p", { class: "c2-msg err", textContent: `Its design doesn't open: ${r.designProblem}.` }),
-        el("p", { textContent: "Open it in the design editor to fix that line in Files & Lua: the rest of the pack opens as files." })] : []));
+        " and three marked lines at the end of ", code("scripts/main.lua"), "."));
   } else {
     how.replaceChildren(el("p", { textContent:
       "This pack has no script: it brings files (art, sounds, ship sheets) for the game to use. You can add a design to give it layers of its own." }));

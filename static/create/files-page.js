@@ -7,13 +7,15 @@
 // Down to the DOM section the functions are pure, for node tests. Pack text only ever goes into
 // textContent.
 
-import { designLines, luaValue, DESIGN_PATH, RUNTIME_PATH, MAIN_PATH, MAIN_LUA_STUB } from "./design.js";
+import { designLines, luaValue, readDesign, DESIGN_PATH, RUNTIME_PATH, MAIN_PATH, MAIN_LUA_STUB, DESIGN_FORMAT, RUNTIME_VERSION } from "./design.js";
+import { initScripts } from "./scripts.js";
 import { GROUPS, KINDS, groupOf } from "./editor.js";
 import { fieldByKey } from "./help.js";
 import { ACTIONS, actionKind, ruleTitle } from "./rules.js";
 
 const dec = new TextDecoder();
 const enc = new TextEncoder();
+const BLANK = { format: DESIGN_FORMAT, elements: [], counters: [], rules: [] };
 
 // ---- files and owners ---------------------------------------------------------------------------
 
@@ -244,7 +246,7 @@ export function turnLayer(design, groupId) {
   // As the runtime draws them: top-level elements, each with its children (one whose group is
   // missing is never drawn, so it stays as it is).
   const tops = els.filter((e) => !e.parent && groupOf(design, e) === groupId);
-  if (!tops.length) return { ok: false, why: `The ${group.label} layer has nothing in it.`, blocked: [] };
+  if (!tops.length) return { ok: false, empty: true, why: `The ${group.label} layer has nothing in it.`, blocked: [] };
   const kids = (id) => els.filter((c) => c.parent === id);
   const all = [];
   const walk = (e) => { all.push(e); for (const c of kids(e.id)) walk(c); };
@@ -364,4 +366,178 @@ export function turnIntoLua(ed, groupId) {
     scripts[MAIN_PATH] = main.replace(/\n*$/, "\n") + t.lua;
   });
   return t;
+}
+
+// ---- opening ------------------------------------------------------------------------------------
+
+/**
+ * What the editor opens for a pack: { design, scripts, broken }. `design` is read from design.lua
+ * (`known` is the report's, when the files are the report's own). When it no longer reads,
+ * `broken` is { line, message, text } and `design` an empty one: the rest of the pack opens as
+ * files, and design.lua can be put right in Files & Lua.
+ */
+export function openDesign(files, known = null) {
+  const scripts = ownScripts(files);
+  if (known) return { design: known, scripts, broken: null };
+  const file = files.find((f) => f.path === DESIGN_PATH);
+  const text = file ? dec.decode(file.data) : "";
+  const read = readDesign(text);
+  if (read.ok) return { design: read.design, scripts, broken: null };
+  return { design: { ...BLANK, runtime: RUNTIME_VERSION }, scripts, broken: { line: read.line, message: read.message, text } };
+}
+
+/** The text of line `n` (from 1) of `text`, or "". */
+export const lineOf = (text, n) => String(text).split("\n")[n - 1] ?? "";
+
+// ---- the view -----------------------------------------------------------------------------------
+
+const IMAGE = /\.(png|bmp)$/i;
+const SOUND = /\.(wav|wa2|ogg)$/i;
+const kib = (n) => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${Math.round(n / 1024)} KiB` : `${(n / 1048576).toFixed(2)} MiB`);
+
+/**
+ * The Files & Lua view. `ed()` and `session()` are the editor's; `files()` resolves to the pack's
+ * files as the next save writes them (design.lua and runtime.lua among them); `onFixed(design)` is
+ * told when a design.lua that didn't read reads again; `onBrokenText()` when its text is edited.
+ * The pack's own scripts open in the script editor (scripts.js), whose edits go into the editor's
+ * history (`ed().setScript`). Call `changed()` after every change, `render()` to draw.
+ */
+export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenText }) {
+  let selected = null;
+  let msg = { text: "", ok: true };
+  let last = []; // the files as last drawn
+  const listeners = new Set();
+  const flushers = new Set();
+
+  // The script editor works on the pack's own scripts in the editor's history.
+  initScripts({
+    files: () => (session() ? Object.entries(ed().scripts).map(([path, text]) => ({ path, data: enc.encode(text) })) : []),
+    putFile: (path, data) => ed().setScript(path, dec.decode(data)),
+    onChange: (fn) => listeners.add(fn),
+    beforeBuild: (fn) => flushers.add(fn),
+  });
+
+  function changed() { for (const fn of listeners) fn(); }
+  /** Saves what's typed in the script editor into the editor (before a save or download). */
+  function flush() { for (const fn of flushers) fn(); }
+
+  function select(path) {
+    selected = path;
+    if (isOwnScript(path)) {
+      const pick = $("script-file");
+      pick.value = path;
+      pick.fire ? pick.fire("change") : pick.dispatchEvent(new Event("change"));
+    }
+    render();
+  }
+
+  async function render() {
+    if (!session()) return;
+    last = await files();
+    const broken = session().broken;
+    if (!selected || !last.some((f) => f.path === selected)) {
+      selected = broken ? DESIGN_PATH : last.some((f) => f.path === MAIN_PATH) ? MAIN_PATH : DESIGN_PATH;
+      if (isOwnScript(selected)) return select(selected);
+    }
+    renderTree();
+    renderFile();
+    renderTurn();
+    $("f-msg").textContent = msg.text;
+    $("f-msg").className = `c2-msg${msg.ok ? " ok" : " err"}`;
+  }
+
+  function renderTree() {
+    $("f-tree").replaceChildren(...fileTree(last).map(({ folder, files: list }) => el("div", { class: "c2-fgroup" },
+      el("h3", { class: "c2-lgroup c2-mono", textContent: folder || "(the pack's top folder)" }),
+      el("ul", { class: "c2-frows" }, ...list.map((f) => el("li", {},
+        el("button", {
+          type: "button", class: `c2-frow${f.path === selected ? " sel" : ""}`, "aria-pressed": String(f.path === selected),
+          "aria-label": `${f.path}, ${f.owner.tag}`, onclick: () => select(f.path),
+        },
+        el("span", { class: "c2-mono c2-fname", textContent: f.name }),
+        el("span", { class: `c2-tag c2-tag-${f.owner.tag === "yours" ? "yours" : f.path === DESIGN_PATH ? "design" : "runtime"}`, textContent: f.owner.tag }),
+        el("span", { class: "muted c2-fsize", textContent: kib(f.size) }))))))));
+  }
+
+  function renderFile() {
+    const f = last.find((x) => x.path === selected);
+    const owner = ownerOf(selected, dec.decode(last.find((x) => x.path === RUNTIME_PATH)?.data ?? new Uint8Array()));
+    $("f-head").replaceChildren(
+      el("h2", { class: "c2-fpath c2-mono", textContent: selected }),
+      el("p", { class: "c2-note" }, el("span", { class: "c2-tag", textContent: owner.tag }), " ", owner.note));
+    const script = isOwnScript(selected);
+    $("f-script").hidden = !script;
+    $("f-show").hidden = script;
+    if (script) return;
+    const broken = session().broken;
+    if (selected === DESIGN_PATH && broken) return $("f-show").replaceChildren(...brokenDesign(broken));
+    if (selected === DESIGN_PATH) return $("f-show").replaceChildren(designNotes());
+    if (!f) return $("f-show").replaceChildren();
+    if (IMAGE.test(selected)) return $("f-show").replaceChildren(el("p", { class: "c2-note", textContent: `An image, ${kib(f.size)}. Layers draw it with an Image element; Assets lists it.` }));
+    if (SOUND.test(selected)) return $("f-show").replaceChildren(el("p", { class: "c2-note", textContent: `A sound, ${kib(f.size)}. A rule's Sound or Music action plays it.` }));
+    let text = null;
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(f.data); } catch { /* not text */ }
+    if (text === null) return $("f-show").replaceChildren(el("p", { class: "c2-note", textContent: `${kib(f.size)}, not text.` }));
+    $("f-show").replaceChildren(el("pre", { class: "c2-code", tabIndex: 0, "aria-label": `${selected}, read only`, textContent: text }));
+  }
+
+  // design.lua as the next save writes it, each line with its note.
+  function designNotes() {
+    return el("ol", { class: "c2-dlines", "aria-label": "design.lua, line by line" },
+      ...lineNotes(ed().design).map((l) => el("li", { class: "c2-dline" },
+        el("span", { class: "c2-dn muted", textContent: String(l.n) }),
+        el("code", { class: "c2-dcode", textContent: l.text }),
+        el("span", { class: "c2-dnote", textContent: l.note }))));
+  }
+
+  // A design.lua that doesn't read: the line named, the text to put right, and a way back in.
+  function brokenDesign(broken) {
+    const area = el("textarea", { class: "c2-in c2-mono c2-dtext", value: broken.text, spellcheck: false, wrap: "off",
+      autocomplete: "off", "aria-label": "design.lua text", rows: 24 });
+    const problem = el("p", { class: "c2-msg err", role: "alert" });
+    const at = el("pre", { class: "c2-code c2-dbad", "aria-label": "The line it can't read" });
+    const say = (b) => {
+      problem.textContent = `${DESIGN_PATH} line ${b.line} can't be read: ${b.message}`;
+      at.textContent = `${b.line} | ${lineOf(b.text, b.line)}`;
+    };
+    say(broken);
+    area.addEventListener("input", () => { broken.text = area.value; onBrokenText(); });
+    const retry = el("button", { type: "button", class: "btn btn-primary btn-sm", textContent: "Open the design" });
+    retry.addEventListener("click", () => {
+      const read = readDesign(area.value);
+      if (read.ok) { msg = { text: "The design reads again: Design and When are open.", ok: true }; onFixed(read.design); return; }
+      Object.assign(broken, { line: read.line, message: read.message, text: area.value });
+      say(broken);
+    });
+    return [
+      problem, at,
+      el("p", { class: "c2-note", textContent: "Put that line right here, then open the design. Until then Design and When wait; the rest of the pack is here as files, and Download keeps design.lua as it is." }),
+      area, el("p", {}, retry),
+    ];
+  }
+
+  function renderTurn() {
+    if (session().broken) return $("f-turn").replaceChildren(el("p", { class: "c2-note", textContent: "Open the design first." }));
+    $("f-turn").replaceChildren(...GROUPS.filter((g) => !g.later).map((g) => {
+      const t = turnLayer(ed().design, g.id);
+      const empty = !!t.empty;
+      const b = el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Turn into Lua",
+        disabled: !t.ok, "aria-label": `Turn the ${g.label} layer into Lua` });
+      b.addEventListener("click", () => {
+        const r = turnIntoLua(ed(), g.id);
+        msg = r.ok
+          ? { text: `The ${g.label} layer is Lua now, at the end of ${MAIN_PATH} (${r.ids.length} element${r.ids.length === 1 ? "" : "s"}). Undo puts it back.`, ok: true }
+          : { text: r.why, ok: false };
+        if (r.ok) select(MAIN_PATH);
+        else render();
+      });
+      return el("div", { class: "c2-turn" },
+        el("p", { class: "c2-turnrow" }, el("strong", { textContent: g.label }), ...(empty ? [] : [" ", b])),
+        ...(empty || t.ok ? [] : [el("p", { class: "c2-note", textContent: t.why }),
+          ...(t.blocked.length ? [el("ul", { class: "c2-blocked" }, ...t.blocked.map((x) => el("li", { textContent: `“${x.id}”: ${x.why}` })))] : [])]),
+        ...(empty ? [el("p", { class: "c2-note", textContent: "Nothing in it." })] : []));
+    }));
+  }
+
+  return { render, changed, flush, select, get selected() { return selected; }, say(text, ok = true) { msg = { text, ok }; } };
 }

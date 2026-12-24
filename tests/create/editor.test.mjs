@@ -530,3 +530,28 @@ test("sounds: rules that play one are named, and its removal is refused while th
   ed.removeRule(0);
   assert.equal(ed.soundRemoveProblem("sounds/double.wav"), "double.wav is played by rule 2: change it first.");
 });
+
+test("the history keeps the pack's own scripts with the design: typing is one step, a change to both is one", () => {
+  const e = new Editor(blank(), { scripts: { "scripts/main.lua": "-- mine\n" } });
+  e.setScript("scripts/main.lua", "-- mine\nprint(1)\n");
+  e.setScript("scripts/main.lua", "-- mine\nprint(12)\n");
+  assert.equal(e.past.length, 1, "typing in one script is one undo step");
+  e.add("text");
+  e.change((d, s) => { d.elements = []; s["scripts/main.lua"] += "-- turned\n"; });
+  assert.equal(e.past.length, 3);
+  e.undo();
+  assert.equal(e.design.elements.length, 1, "undo puts the design back");
+  assert.equal(e.scripts["scripts/main.lua"], "-- mine\nprint(12)\n", "and the script, in the same step");
+  e.redo();
+  assert.deepEqual([e.design.elements, e.scripts["scripts/main.lua"]], [[], "-- mine\nprint(12)\n-- turned\n"]);
+  e.undo(); e.undo(); e.undo();
+  assert.deepEqual(e.scripts, { "scripts/main.lua": "-- mine\n" });
+  assert.equal(e.canUndo, false);
+  const before = e.past.length;
+  e.setScript("scripts/main.lua", "-- mine\n");
+  assert.equal(e.past.length, before, "setting a script to what it holds is no step");
+  const outside = { "scripts/main.lua": "x" };
+  const f = new Editor(blank(), { scripts: outside });
+  f.setScript("scripts/main.lua", "y");
+  assert.equal(outside["scripts/main.lua"], "x", "the editor keeps its own copy");
+});

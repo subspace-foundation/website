@@ -28,6 +28,8 @@ export class El {
   addEventListener(ev, f) { (this.listeners[ev] ||= []).push(f); }
   async fire(ev) { for (const f of this.listeners[ev] || []) await f({ type: ev, target: this, preventDefault() {} }); }
   focus() { El.focused = this; }
+  blur() { if (El.focused === this) El.focused = null; }
+  matches(sel) { return sel === ":focus" && El.focused === this; }
   all() { return [this, ...this.children.flatMap((c) => c.all())]; }
   /** The descendant whose aria-label is `label`. */
   labelled(label) { return this.all().find((e) => e.getAttribute("aria-label") === label) ?? null; }

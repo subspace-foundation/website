@@ -262,7 +262,19 @@ export function initScripts(creator) {
     editor.focus();
   });
 
-  creator.onChange(() => { if (!editor.matches(":focus")) renderPicker(); });
+  // A change made elsewhere (an undo, or a layer turned into Lua) shows in the open script, unless
+  // it's being typed in: blur saves what was typed first.
+  creator.onChange(() => {
+    if (editor.matches(":focus")) return;
+    renderPicker();
+    const f = current && creator.files().find((x) => x.path === current);
+    if (f && dec.decode(f.data) !== editor.value) {
+      clearTimeout(saveTimer);
+      editor.value = dec.decode(f.data);
+      renderLines();
+      check();
+    }
+  });
   creator.beforeBuild(flush);
 
   fetch("/create/api.json")
