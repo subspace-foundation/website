@@ -119,6 +119,32 @@ test("Set up writes what the owner changed and what the arena still lacks; a val
   assert.deepEqual(classicChanges(fields.filter((f) => f.key === "balls" || f.key === "spawn"), { balls: "two", spawn: "512" }, after, start), []);
 });
 
+test("website#535: a zone typing the flags as a count, with a range in the arena, sends them to All settings", () => {
+  const ranged = classicFields("classic.flags", [own("Flag:FlagCount", INT(0, 50), "5 - 7"), own("Flag:CarryFlags", undefined, "1")]);
+  assert.ok(!ranged.fields.some((f) => f.key === "flags"), "not asked: its untouched value would be refused");
+  assert.deepEqual(ranged.retyped, ["Flags"]);
+  assert.deepEqual(classicEntries([own("Flag:FlagCount", INT(0, 50), "5 - 7")]).map((e) => e.id), [],
+    "with its core setting in All settings, the Flag game isn't offered");
+  // a count the zone takes, or no value yet: asked as before
+  assert.equal(classicFields("classic.flags", [own("Flag:FlagCount", INT(0, 50), "6")]).fields[0].key, "flags");
+  assert.equal(classicFields("classic.flags", [own("Flag:FlagCount", INT(0, 50))]).fields[0].key, "flags");
+});
+
+test("website#535: an untouched point with no value writes only the half still without one", () => {
+  const start = classicFields("classic.soccer", [], true);
+  assert.ok(start.unset.includes("spawn"));
+  // meanwhile, the ball's x is set elsewhere
+  const meanwhile = [own("Soccer:SpawnX", undefined, "300")];
+  const spawn = (changes) => changes.filter((c) => c.key === "SpawnX" || c.key === "SpawnY");
+  assert.deepEqual(spawn(classicChanges(start.fields, start.now, meanwhile, start)), [{ section: "Soccer", key: "SpawnY", value: "512" }],
+    "the x set elsewhere stays");
+  // both set meanwhile: nothing for the point
+  assert.deepEqual(spawn(classicChanges(start.fields, start.now, [...meanwhile, own("Soccer:SpawnY", undefined, "40")], start)), []);
+  // the owner's own point writes both halves
+  assert.deepEqual(spawn(classicChanges(start.fields, { ...start.now, spawn: "100, 200" }, meanwhile, start)),
+    [{ section: "Soccer", key: "SpawnX", value: "100" }, { section: "Soccer", key: "SpawnY", value: "200" }]);
+});
+
 test("Flags: the arena's own range (5 - 7) is kept untouched, can be typed, and is checked", () => {
   const settings = [own("Flag:FlagCount", undefined, "5 - 7"), own("Flag:CarryFlags", undefined, "1")];
   const start = classicFields("classic.flags", settings, true);

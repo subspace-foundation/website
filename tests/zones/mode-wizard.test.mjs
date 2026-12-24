@@ -651,6 +651,38 @@ test("website#436: Set up leaves a setting changed elsewhere meanwhile as it is,
     "the owner's own change, and not the untouched pass delay back to 20");
 });
 
+test("website#535: with nothing to change, the wizard starts again from the arena as it is, and says what changed", async () => {
+  const all = [
+    owned("Soccer:BallCount", null, "2"), owned("Soccer:CapturePoints", null, "-5"), owned("Soccer:WinBy", null, "1"),
+    owned("Soccer:PassDelay", null, "20"), owned("Soccer:AllowGuns", null, "1"), owned("Soccer:AllowBombs", null, "1"),
+    owned("Soccer:BallLocation", null, "1"), owned("Soccer:SpawnX", null, "512"), owned("Soccer:SpawnY", null, "512"),
+    owned("Soccer:SpawnRadius", null, "20"),
+  ];
+  const fetch = fakeSite({ all: true, settings: all });
+  const { part } = await openFeatures(fetch);
+  await press(part, "No");
+  await card(part, "Soccer").click();
+  await settle();
+  await press(part, "Review");
+  await press(part, "Set up Soccer in duel-pit");
+  assert.match(words(part), /duel-pit has these settings already: nothing to change\./);
+  // again, with the pass delay changed elsewhere while the form is open
+  await press(part, "No");
+  await card(part, "Soccer").click();
+  await settle();
+  assert.equal(field(part, "Pass delay").value, "20");
+  fetch.setSetting("Soccer", "PassDelay", "60");
+  await press(part, "Review");
+  await press(part, "Set up Soccer in duel-pit");
+  assert.deepEqual(sent(fetch, "set_arena_settings"), []);
+  assert.match(words(part), /Nothing to change: some of these settings were changed elsewhere since you opened Soccer, and stay as they are\. The wizard now starts from duel-pit's settings as they are\./);
+  assert.doesNotMatch(words(part), /has these settings already/);
+  await press(part, "No");
+  await card(part, "Soccer").click();
+  await settle();
+  assert.equal(field(part, "Pass delay").value, "60", "the wizard starts from the arena as read");
+});
+
 test("website#436: a flag game keeps the arena's own range of flags untouched, and takes a range typed", async () => {
   const fetch = fakeSite({ all: true, settings: [owned("Flag:FlagCount", null, "5 - 7"), owned("Flag:CarryFlags", null, "1")] });
   const { part } = await openFeatures(fetch);
