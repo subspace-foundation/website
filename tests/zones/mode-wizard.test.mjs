@@ -196,6 +196,7 @@ function fakeSite({ catalogue = MODES, map = mapB64(), installed = [], mapSha = 
   fetch.shared = [];
   fetch.setMap = (m) => { map = m; }; // the owner changed it, as in the map editor
   // a setting changed elsewhere (All settings, a co-mod, another tab)
+  fetch.ownSettings = () => own;
   fetch.setSetting = (section, key, value) => {
     const x = own.find((o) => o.section === section && o.key === key);
     if (x) x.value = value; else own.push({ section, key, type: { type: "text", max: 1024 }, value });
@@ -651,6 +652,24 @@ test("website#436: Set up leaves a setting changed elsewhere meanwhile as it is,
     "the owner's own change, and not the untouched pass delay back to 20");
 });
 
+test("website#535: a range the zone can't take as a count: the Flag game is offered, Flags is sent to All settings and kept", async () => {
+  const fetch = fakeSite({ all: true, settings: [owned("Flag:FlagCount", { type: "int", min: 0, max: 50 }, "5 - 7"), owned("Flag:CarryFlags", null, "1")] });
+  const { part } = await openFeatures(fetch);
+  await press(part, "Yes");
+  assert.ok(card(part, "Flag game"), "still offered");
+  await card(part, "Flag game").click();
+  await settle();
+  assert.equal(field(part, "Flags"), undefined, "not asked");
+  await press(part, "Next: Scoring");
+  await press(part, "Next: Map");
+  await press(part, "Next: Review");
+  assert.match(words(part), /Set these in the arena's All settings, where the zone says what they take: Flags\./);
+  await press(part, "Set up Flag game in duel-pit");
+  const [first] = sent(fetch, "set_arena_settings");
+  assert.ok(first && first.changes.length, "the other settings are set");
+  assert.ok(!first.changes.some((c) => c.key === "FlagCount"), JSON.stringify(first.changes));
+});
+
 test("website#535: with nothing to change, the wizard starts again from the arena as it is, and says what changed", async () => {
   const all = [
     owned("Soccer:BallCount", null, "2"), owned("Soccer:CapturePoints", null, "-5"), owned("Soccer:WinBy", null, "1"),
@@ -681,6 +700,15 @@ test("website#535: with nothing to change, the wizard starts again from the aren
   await card(part, "Soccer").click();
   await settle();
   assert.equal(field(part, "Pass delay").value, "60", "the wizard starts from the arena as read");
+  // a field the zone retypes meanwhile (Balls, now a choice of words) is a change too
+  await press(part, "Review");
+  fetch.setSetting("Soccer", "BallCount", "2");
+  const balls = fetch.ownSettings().find((o) => o.key === "BallCount");
+  balls.type = { type: "choice", options: ["one", "two"] };
+  balls.value = "two";
+  await press(part, "Set up Soccer in duel-pit");
+  assert.deepEqual(sent(fetch, "set_arena_settings"), []);
+  assert.match(words(part), /Nothing to change: some of these settings were changed elsewhere/);
 });
 
 test("website#436: a flag game keeps the arena's own range of flags untouched, and takes a range typed", async () => {

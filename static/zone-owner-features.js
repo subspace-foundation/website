@@ -1472,8 +1472,9 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       // elsewhere meanwhile, the form showed what it no longer holds. Start the wizard again from
       // the arena's values, and say so, rather than that it has what the form showed.
       const fresh = classicFields(e.id, ownerSettings, allSettings);
-      const moved = fresh && (fields || []).some((f) => fresh.now[f.key] !== undefined
-        && fresh.now[f.key] !== (start && start.now ? start.now[f.key] : undefined));
+      // a field the fresh read no longer asks (now undefined: retyped meanwhile) counts too
+      const moved = fresh && (fields || []).some((f) => fresh.now[f.key]
+        !== (start && start.now ? start.now[f.key] : undefined));
       showAdd();
       say(addMsg, moved
         ? `Nothing to change: some of these settings were changed elsewhere since you opened ${e.name}, and stay as they are. The wizard now starts from ${name}'s settings as they are.`

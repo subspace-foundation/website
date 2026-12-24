@@ -119,15 +119,24 @@ test("Set up writes what the owner changed and what the arena still lacks; a val
   assert.deepEqual(classicChanges(fields.filter((f) => f.key === "balls" || f.key === "spawn"), { balls: "two", spawn: "512" }, after, start), []);
 });
 
-test("website#535: a zone typing the flags as a count, with a range in the arena, sends them to All settings", () => {
-  const ranged = classicFields("classic.flags", [own("Flag:FlagCount", INT(0, 50), "5 - 7"), own("Flag:CarryFlags", undefined, "1")]);
+test("website#535: a zone typing the flags as a count, with a range in the arena, keeps the range and still offers the game", () => {
+  const settings = [own("Flag:FlagCount", INT(0, 50), "5 - 7"), own("Flag:CarryFlags", undefined, "1")];
+  const ranged = classicFields("classic.flags", settings);
   assert.ok(!ranged.fields.some((f) => f.key === "flags"), "not asked: its untouched value would be refused");
   assert.deepEqual(ranged.retyped, ["Flags"]);
-  assert.deepEqual(classicEntries([own("Flag:FlagCount", INT(0, 50), "5 - 7")]).map((e) => e.id), [],
-    "with its core setting in All settings, the Flag game isn't offered");
+  assert.deepEqual(ranged.held, ["flags"]);
+  assert.deepEqual(classicEntries(settings).map((e) => e.id), ["classic.flags"],
+    "offered: only the arena's own range keeps its core setting from being asked");
+  assert.ok(!classicChanges(ranged.fields, ranged.now, settings, ranged).some((c) => c.key === "FlagCount"), "the range stays");
   // a count the zone takes, or no value yet: asked as before
   assert.equal(classicFields("classic.flags", [own("Flag:FlagCount", INT(0, 50), "6")]).fields[0].key, "flags");
   assert.equal(classicFields("classic.flags", [own("Flag:FlagCount", INT(0, 50))]).fields[0].key, "flags");
+  // only a range triggers it: another value the zone's int can't read is asked, and its form says so
+  const odd = classicFields("classic.flags", [own("Flag:FlagCount", INT(0, 50), "lots")]);
+  assert.equal(odd.fields[0].key, "flags");
+  assert.deepEqual(odd.held, []);
+  // a core setting the zone types otherwise (not for the arena's value) still hides the game
+  assert.deepEqual(classicEntries([own("Flag:FlagCount", { type: "choice", options: ["few", "many"] }, "few")]).map((e) => e.id), []);
 });
 
 test("website#535: an untouched point with no value writes only the half still without one", () => {

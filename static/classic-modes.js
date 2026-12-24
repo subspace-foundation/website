@@ -188,33 +188,43 @@ function textOf(f, vals) {
     both) with a type that takes the field's values, narrowed to it, the point ones placed on the
     map; `elsewhere`, the labels of those owners can't set, which stay as the zone has them;
     `retyped`, the labels of those the zone types otherwise (or so narrowly no value is left, or
-    so that the arena's own value isn't one the field can write), to set in All settings; `now`, each field's starting text: the arena's own value, else the mode's
+    so that the arena's own value, a range, isn't one the field can write), to set in All settings;
+    `held`, the keys of those last ones, which the zone would let owners set but for that value; `now`, each field's starting text: the arena's own value, else the mode's
     default; `unset`, the keys of the fields the arena has no value for (a point: either half). */
 export function classicFields(id, settings, all = false) {
   const m = isClassic(id) ? CLASSIC_MODES[id] : null;
   if (!m) return null;
-  const fields = [], elsewhere = [], retyped = [], now = {}, unset = [];
+  const fields = [], elsewhere = [], retyped = [], held = [], now = {}, unset = [];
   for (const f of m.fields) {
     const ids = [].concat(f.setting);
     if (!ids.every((x) => allowed(x, settings, all))) { elsewhere.push(f.label); continue; }
     const field = narrowed({ ...f, map: f.type === "point" }, settings);
     const vals = ids.map((x) => valueOf(settings, x));
-    // the arena's own value isn't one the field, as the zone types it, can write back: a range of
-    // flags where the zone takes a count only. Asked here, it would be refused untouched.
-    const holds = field.type !== "int" || vals[0] === null || valuesOf(field, vals[0]) !== null;
-    if (!ids.every((x) => fits(f, typeOf(settings, x))) || !usable(field) || !holds) { retyped.push(f.label); continue; }
+    if (!ids.every((x) => fits(f, typeOf(settings, x))) || !usable(field)) { retyped.push(f.label); continue; }
+    // the arena holds a range ("5 - 7") where the zone takes a count only: asked here, its untouched
+    // value would be refused, so it stays as the arena has it, to change in All settings
+    if (field.type === "int" && !field.ranges && vals[0] !== null && RANGE.test(vals[0].trim())) {
+      retyped.push(f.label);
+      held.push(f.key);
+      continue;
+    }
     fields.push(field);
     now[f.key] = textOf(field, vals);
     if (vals.includes(null)) unset.push(f.key);
   }
-  return { fields, elsewhere, retyped, now, unset };
+  return { fields, elsewhere, retyped, held, now, unset };
 }
 
 /** The classic modes this arena may take, as wizard entries { id, name, summary, note, classic,
-    version: "" }: each whose core setting the zone lets owners set. */
+    version: "" }: each whose core setting the zone lets owners set, asked or, where only the
+    arena's own range keeps it from being asked, kept as the arena has it (its Review says so). */
 export function classicEntries(settings, all = false) {
   return Object.entries(CLASSIC_MODES)
-    .filter(([id, m]) => classicFields(id, settings, all).fields.some((f) => f.setting === m.core))
+    .filter(([id, m]) => {
+      const r = classicFields(id, settings, all);
+      return r.fields.some((f) => f.setting === m.core)
+        || r.held.some((k) => m.fields.some((f) => f.key === k && f.setting === m.core));
+    })
     .map(([id, m]) => ({ id, name: m.name, summary: m.summary, note: m.note, classic: true, version: "" }));
 }
 
