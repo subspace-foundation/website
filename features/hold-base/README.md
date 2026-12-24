@@ -8,7 +8,7 @@ longest when time runs out (level is a draw).
 - Draw the base on the arena's map when you configure it, or as a rectangle of tiles where the zone
   lets an arena's owner draw one.
 - The HUD (each team's seconds against the target, who holds the base, the clock, banners and
-  sounds) comes with the feature; players without it still get every announcement as an arena
+  sounds) comes with the bundle; players without it still get every announcement as an arena
   message, and `?hold` gives the score.
 - The HUD has three layouts, picked with the setting `layout`: **classic** (a panel at the top and
   a bar for each team's seconds under it; the default), **minimal** (one small line in the top

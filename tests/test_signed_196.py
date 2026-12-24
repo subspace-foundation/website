@@ -2,7 +2,9 @@
 base 0.2.1, each with the HUD layouts an arena's owner may pick. Each signature is in features/ and by
 a catalogue key; the three are [[features]] now, each its feature's newest signed version, the older
 signed versions stay listed, and none of the three are candidates (Escort 0.5.0, the beacon as a
-flag, is a candidate since, website#424). The build checks each signature against its bundle
+flag, is a candidate since, website#424; so are Capture the flag 0.2.3 and Hold the base 0.2.2,
+whose READMEs say "bundle", website#368, and the three signed ones keep their files in folders of
+their own). The build checks each signature against its bundle
 (CI builds with oss-pack).
 """
 
@@ -16,8 +18,8 @@ import build  # noqa: E402
 
 FEATURES = build.ROOT / "features"
 SIGNED = {"Escort 0.4.0": ("features/escort-0.4.0", "foundation.escort", "0.4.0"),
-          "Capture the flag 0.2.2": ("features/ctf", "foundation.ctf", "0.2.2"),
-          "Hold the base 0.2.1": ("features/hold-base", "foundation.hold-base", "0.2.1")}
+          "Capture the flag 0.2.2": ("features/ctf-0.2.2", "foundation.ctf", "0.2.2"),
+          "Hold the base 0.2.1": ("features/hold-base-0.2.1", "foundation.hold-base", "0.2.1")}
 OLDER = {"foundation.escort": ["0.1.0", "0.2.0", "0.3.0"],
          "foundation.ctf": ["0.1.0", "0.2.0", "0.2.1"],
          "foundation.hold-base": ["0.1.0"]}

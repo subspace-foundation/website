@@ -9,7 +9,7 @@ team to the target captures wins the round, or the team ahead when time runs out
 - Draw each team's base on the arena's map when you configure it, or as a rectangle of tiles where
   the zone lets an arena's owner draw one.
 - The HUD (both flags at home, taken and by whom, or dropped, the captures, the clock, banners and
-  sounds) comes with the feature; players without it still get every announcement as an arena
+  sounds) comes with the bundle; players without it still get every announcement as an arena
   message, and `?ctf` gives the score.
 - The HUD has three layouts, picked with the setting `layout`: **classic** (a panel at the top and
   a row for each flag under it; the default), **minimal** (one small line in the top right corner)

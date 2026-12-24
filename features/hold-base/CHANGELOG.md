@@ -1,5 +1,10 @@
 # Changes
 
+## 0.2.2
+
+- The README says "bundle" where it said "feature" (website#368). The module is 0.2.2, changed
+  only in its version (oss-server#551); the pack is 0.2.1's.
+
 ## 0.2.1
 
 - The HUD's layout: the Hold Base HUD 1.1.1 (oss-client#357 and #362) offers classic, minimal and
