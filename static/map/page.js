@@ -344,6 +344,8 @@ function genKind() {
 }
 async function genForArena(a) {
   genPick = null;
+  arenaModes = null; // the last arena's checklist goes now, not when this arena's content answers
+  drawArenaModes();
   if (!a) { genKind(); return; }
   genForNote();
   const r = await zoneOp(window.fetch.bind(window), a.zoneId, "arena_content", { name: a.arena });
@@ -654,8 +656,8 @@ const undo = () => hist.undo(), redo = () => hist.redo();
 function setLabels(next, note) {
   const step = [];
   step.labels = [labels, next];
+  labels = next; // before changed(): it redraws the game-mode checklist from these labels
   undoStack.push(step); redoStack.length = 0; changed();
-  labels = next;
   if (labelSel >= labels.length) labelSel = -1;
   panel.render(); draw();
   if (note) say(note, true);

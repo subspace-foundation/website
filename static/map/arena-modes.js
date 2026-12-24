@@ -26,17 +26,24 @@ export async function zoneCatalogue(fetchImpl, zoneId) {
 /** The map problems (mode-wizard.js mapProblems) that mean a spot on the map no longer works for
     the mode: a path through walls, a point on a wall, a region or rectangle all rock, a name the
     map has no region of. A path running near walls is only a warning in the wizard, so not here. */
+// The same kinds as arena-builder/modes.js OFF_MAP: website#518 shares the one set.
 const BREAKS = new Set(["walls", "wall", "no_open", "no_region"]);
 
 /** The map the checklist checks: the editor's tiles (`grid`, N×N tile ids, index y·N + x) with the
     regions its labels make, as Put on writes them. { tiles, regions, walls } as map-place.js mapOf
     gives for a map's bytes; `regions` are the map's own when the labels can't be made into regions. */
 export function editorMap(grid, labels, n = 1024) {
-  const walls = new Set();
-  for (let i = 0; i < (grid ? grid.length : 0); i++) {
-    const t = grid[i];
-    if (t && tileKind(t) === "wall") walls.add(Math.floor(i / n) * 1024 + (i % n));
-  }
+  // A view of the grid, read tile by tile, not a Set of every wall: the checks ask about a few
+  // tiles, and this runs on every change. mapProblems only asks `has`, and `size` for "any walls?".
+  const walls = {
+    size: grid && grid.length ? 1 : 0,
+    has(t) {
+      const x = t % 1024, y = Math.floor(t / 1024);
+      if (!grid || x >= n || y >= n) return false;
+      const v = grid[y * n + x];
+      return !!v && tileKind(v) === "wall";
+    },
+  };
   let regions = [];
   try { regions = toRegions(Array.isArray(labels) ? labels : []); } catch { regions = []; }
   return { tiles: [], regions, walls };

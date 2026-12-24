@@ -1359,3 +1359,37 @@ test("an arena without game modes, or no arena picked, shows no checklist", asyn
   await plain.settle(30);
   assert.equal(plain.$("arenamodes").hidden, true);
 });
+
+test("editing a label changes the checklist at once, not at the next change", async () => {
+  const s = site({ map: arenaMap(true), features: DUEL_ON, catalogue: [DUEL_ENTRY] });
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle(60);
+  assert.deepEqual(lines(ed), ["✓First spawn: Red spawn, on the map", "●Second spawn: not on the map"]);
+  const item = ed.$("labels").all().find((e) => e.tag === "button" && e.className.startsWith("lbitem"));
+  await item.click();
+  const team = ed.$("labels").all().find((e) => e.tag === "select" && e.getAttribute("aria-label") === "Team");
+  team.value = "1";
+  await team.fire("change");
+  assert.deepEqual(lines(ed), ["●First spawn: not on the map", "✓Second spawn: Red spawn, on the map"], "the spawn is team 1's now");
+});
+
+test("picking None after an arena with game modes takes its checklist away; so does picking another arena", async () => {
+  const s = site({ map: arenaMap(true), features: DUEL_ON, catalogue: [DUEL_ENTRY], slowContent: true });
+  confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  s.releaseContent(); await ed.settle(60);
+  assert.equal(ed.$("arenamodes").hidden, false);
+  const pick = ed.$("arenapick");
+  pick.value = pick.options.find((o) => o.textContent.startsWith("ctf")).value;
+  await pick.fire("change");
+  assert.equal(ed.$("arenamodes").hidden, true, "duel-pit's list goes before ctf's content answers");
+  pick.value = pick.options.find((o) => o.textContent.startsWith("duel-pit")).value;
+  await pick.fire("change");
+  s.releaseContent(); await ed.settle(60);
+  assert.equal(ed.$("arenamodes").hidden, false);
+  pick.value = "";
+  await pick.fire("change");
+  await ed.settle(10);
+  assert.equal(ed.$("arenamodes").hidden, true, "None: just a map");
+  assert.equal(lines(ed).length, 0);
+});

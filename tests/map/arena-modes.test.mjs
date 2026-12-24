@@ -47,12 +47,24 @@ const ESCORT_LABELS = [
 
 test("the editor's map: wall tiles from the grid, regions from the labels", () => {
   const m = editorMap(grid([[5, 7], [6, 7]]), [{ kind: "spawn", team: 0, x: 3, y: 4, name: "North" }]);
-  assert.deepEqual([...m.walls].sort((a, b) => a - b), [7 * 1024 + 5, 7 * 1024 + 6]);
+  assert.equal(m.walls.has(7 * 1024 + 5), true);
+  assert.equal(m.walls.has(7 * 1024 + 6), true);
+  assert.equal(m.walls.has(7 * 1024 + 4), false);
+  assert.equal(m.walls.has(4 * 1024 + 3), false);
   assert.ok(m.regions.some((r) => r.name === "North"), "a label is a region by its name, as Put on writes it");
   // a door, a flag or a safe tile is no wall
   const g = grid();
   g[0] = 162; g[1] = 170; g[2] = 171;
-  assert.equal(editorMap(g, []).walls.size, 0);
+  const open = editorMap(g, []).walls;
+  assert.deepEqual([0, 1, 2].map((t) => open.has(t)), [false, false, false]);
+  // a smaller editor grid: index y·n + x there, y·1024 + x in the map; past its edge is open
+  const small = new Uint8Array(4 * 4);
+  small[2 * 4 + 1] = 1;
+  const sm = editorMap(small, [], 4).walls;
+  assert.equal(sm.has(2 * 1024 + 1), true);
+  assert.equal(sm.has(2 * 4 + 1), false);
+  assert.equal(sm.has(1 * 1024 + 5), false);
+  assert.equal(editorMap(null, []).walls.size, 0, "no grid: no walls to check");
 });
 
 test("a wall drawn across Escort's route flags the route, in the wizard's words", () => {
