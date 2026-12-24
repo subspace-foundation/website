@@ -21,7 +21,7 @@ The [client API](spec:lua-client-api) lists every one of these in full, and the 
 Every pack follows two rules, so that packs are fair to play against:
 
 - **It only shows what the player could already see.** A pack sees what the game is showing the player right now. It can't see a cloaked ship, a player off the radar, anyone else's energy, or another arena. If it could, a pack would be a cheat.
-- **It never plays for the player.** A pack can't steer, fire, pick a ship or press keys. It only hears the keys it was given and clicks on its own buttons, and it can never take the keys used for flying, firing or chat.
+- **It never plays for the player.** A pack can't steer, fire, pick a ship or press keys. It only hears the keys it was given and clicks on its own buttons, and it can't bind the keys used for flying, firing or chat for itself. A menu the player opens may borrow the keyboard for a moment: the letters and digits, and for a form also Enter and the arrows. Esc, or a few seconds without a key, gives them back. The client API's [menu keys and key capture](spec:lua-client-api#menu-keys-and-key-capture) sets out exactly what a menu may borrow.
 
 The [client API](spec:lua-client-api#what-a-pack-can-see) sets out both rules and what each value a pack reads shows.
 
@@ -37,6 +37,6 @@ That is why a zone can ask its players to accept its packs, and why a player can
 
 ## Two versions of the API
 
-A pack says which version of the script API it was written for, in its manifest. **API 1** is drawing, keys, sounds, saved data and talking to the zone. **API 2** adds richer graphics, the game state a player can see, widgets, sound options and music, and HUD slots. A client that doesn't know the API a pack needs leaves that pack out, and the player keeps playing.
+A pack says which version of the script API it was written for, in its manifest. **API 1** is drawing, keys, sounds, saved data and talking to the zone. **API 2** adds richer graphics, the game state a player can see, widgets, sound options and music, and HUD slots. A client that doesn't know the API an optional pack needs leaves that pack out, and the player keeps playing. If the pack is required, the zone counts the client as not having it and refuses it that arena: see [how a pack reaches players](how-packs-reach-players).
 
 Next: [how a pack reaches players](how-packs-reach-players).

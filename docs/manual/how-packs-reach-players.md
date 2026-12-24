@@ -33,7 +33,7 @@ A pack that only changes how players look, such as ship skins or name effects, c
 
 ## When something goes wrong
 
-If a pack doesn't arrive, or fails its checks, the game leaves it out: the player keeps flying and is told which pack failed and why. If the pack was required, the player isn't let into that arena.
+If a pack doesn't arrive, or fails its checks, the game leaves it out: the player keeps flying and is told which pack failed and why. If the pack was required, the player isn't let into that arena: the zone sends them to another arena that admits them, with a message saying why, and disconnects them, with that message, when no running arena does. The [pack format](spec:pack-format#compatibility) has the rule.
 
 ## Signed packs
 

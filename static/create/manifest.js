@@ -117,8 +117,10 @@ export function pathProblem(p) {
 }
 
 /**
- * Problems with [[ship_sheet]] entries ([{ id, asset }]) against the pack's file paths. The spec
- * loads a pack with a bad sheet but never uses the sheet, so the creator refuses to write one.
+ * Problems with [[ship_sheet]] entries ([{ id, asset, skin_ships? }]) against the pack's file paths.
+ * The spec loads a pack with a bad sheet but never uses the sheet, so the creator refuses to write
+ * one. `skin_ships` (ship-visual, "Ship sheets") is a non-empty list of distinct ships 0-7: the
+ * ships that may wear the sheet as a skin, which is how a stock-sized sheet is drawn at all.
  */
 export function sheetProblems(sheets, paths) {
   const out = [];
@@ -134,6 +136,11 @@ export function sheetProblems(sheets, paths) {
       out.push(problem("bad_ship_sheet", where, `Ship sheet ${s.id}'s asset must be a PNG under assets/.`));
     else if (!paths.includes(s.asset))
       out.push(problem("bad_ship_sheet", where, `Ship sheet ${s.id}'s asset ${s.asset} is not in the pack.`));
+    if (s.skin_ships !== undefined) {
+      const k = s.skin_ships;
+      if (!Array.isArray(k) || !k.length || k.some((n) => !Number.isInteger(n) || n < 0 || n > 7) || new Set(k).size !== k.length)
+        out.push(problem("bad_ship_sheet", where, `Ship sheet ${s.id}'s skin_ships must list different ships, each 0 (Warbird) to 7 (Shark).`));
+    }
   }
   return out;
 }
@@ -161,8 +168,8 @@ export function tomlString(s) {
 }
 
 /**
- * manifest.toml for `meta`, the `[[ship_sheet]]` tables in `sheets` ([{ id, asset }]) and the
- * `[files]` table `files` ([[path, sha256], ...], already in byte order).
+ * manifest.toml for `meta`, the `[[ship_sheet]]` tables in `sheets` ([{ id, asset, skin_ships? }])
+ * and the `[files]` table `files` ([[path, sha256], ...], already in byte order).
  */
 export function writeManifest(meta, files, sheets = []) {
   const lines = [
@@ -177,7 +184,10 @@ export function writeManifest(meta, files, sheets = []) {
   ];
   if (meta.license) lines.push(`license = ${tomlString(meta.license)}`);
   if (meta.homepage) lines.push(`homepage = ${tomlString(meta.homepage)}`);
-  for (const s of sheets) lines.push("", "[[ship_sheet]]", `id = ${s.id}`, `asset = ${tomlString(s.asset)}`);
+  for (const s of sheets) {
+    lines.push("", "[[ship_sheet]]", `id = ${s.id}`, `asset = ${tomlString(s.asset)}`);
+    if (s.skin_ships?.length) lines.push(`skin_ships = [${s.skin_ships.join(", ")}]`);
+  }
   lines.push("", "[files]");
   for (const [p, h] of files) lines.push(`${tomlString(p)} = ${tomlString(h)}`);
   return lines.join("\n") + "\n";

@@ -3420,8 +3420,12 @@ def manual_reference(conf: dict, cache: Path) -> dict | None:
             raise PackError(f"[manual_reference]: the stubs describe {v}, but the spec at {spec_src['rev'][:7]} has "
                             f"{sid} {page['version'] if page else '(no such page)'}; pin revisions that agree")
     # The drawing options from the pinned spec itself (the stubs' folder carries a copy of its own).
-    if "lua-client-api" in pages:
-        api["options"] = luals_api.spec_options(pages["lua-client-api"]["text"])
+    if "lua-client-api" not in pages:
+        raise PackError(f"[manual_reference]: no lua-client-api page in the spec at {spec_src['rev'][:7]}")
+    api["options"] = luals_api.spec_options(pages["lua-client-api"]["text"])
+    if not api["options"]:
+        raise PackError(f"[manual_reference]: found no drawing options in lua-client-api at {spec_src['rev'][:7]} "
+                        "(its More options table moved or changed shape)")
     for page in pages.values():
         del page["text"]
     listed = ref.get("pages", [])

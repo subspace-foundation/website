@@ -102,21 +102,21 @@ def spec_links() -> dict[str, set[str]]:
     return out
 
 
-def spec_page(sid: str, version: str, sections: set[str]) -> str:
+def spec_page(sid: str, version: str, sections: set[str], options: bool = True) -> str:
     heads = "".join(f"\n### {a.replace('-', ' ').capitalize()}\n\nText.\n" for a in sorted(sections))
-    tail = OPTIONS if sid == "lua-client-api" else ""
+    tail = OPTIONS if sid == "lua-client-api" and options else ""
     return (f"---\nid: {sid}\ntitle: The {sid} page\nversion: {version}\nstatus: draft\n---\n\n# The {sid} page\n\n"
             f"Intro.\n\n```\n## not a heading\n```\n\n## Linked parts\n{heads}\n## Limits\n\nOne.\n\n## Limits\n\nTwo.\n{tail}")
 
 
-def make_sources(d: Path, client_version="0.18.0", extra_sections=None) -> str:
+def make_sources(d: Path, client_version="0.18.0", extra_sections=None, options=True) -> str:
     """A spec repository and a luals repository, each one commit; the sources file that pins them."""
     links = spec_links()
     spec_files = {}
     for sid in SPEC_PAGES:
         version = {"lua-client-api": "0.18.0", "lua-sandbox": "0.4.0"}.get(sid, "1.0.0")
         sections = set(links.get(sid, set())) | (extra_sections or {}).get(sid, set())
-        spec_files[f"spec/{sid}.md"] = spec_page(sid, version, sections)
+        spec_files[f"spec/{sid}.md"] = spec_page(sid, version, sections, options)
     spec_files["spec/README.md"] = "# Spec\n"
     spec_rev = commit_repo(d / "spec-repo", spec_files)
     luals = "crates/oss-pack/luals"
@@ -207,13 +207,11 @@ class ManualPages(unittest.TestCase):
                       "<code>ships.blue-fleet</code>", "<code>[[ship_sheet]]</code>", "<code>assets/ship-1.png</code>",
                       "<code>Optional = ships.blue-fleet 1.0.0</code>", "<code>WarbirdSheet = ships.blue-fleet:1</code>"):
             self.assertIn(words, text)
-        # what the Ship Lab really does: its pack id and default version, and its button's words
-        lab = (ROOT / "static/create/lab/page.js").read_text("utf-8")
-        self.assertIn("return `ships.${slug", lab)
-        self.assertIn('version = "1.0.0"', lab)
-        self.assertIn("path: `assets/ship-${id}.png`", lab)
-        self.assertIn('"[ShipVisual]", ...ships.map(({ slot, id }) => `${SHIP_NAMES[slot]}Sheet = ${packId}:${id}`)', lab)
+        # The pack itself (its id, version, asset, skin_ships and [ShipVisual] line) is checked against
+        # what the Ship Lab's own code builds, in tests/create/manual-first-pack.test.mjs. Here: the
+        # Lab's controls the page names.
         self.assertIn("<code>[ShipVisual]</code>", text)
+        self.assertIn("<code>skin_ships</code>", text)
         page = (ROOT / "templates/lab.html").read_text("utf-8")
         for words in ('id="random">Random ship<', 'id="download-pack">Download ship pack<', '<label for="for-ship">For the<',
                       '<label for="sheet-id">Sheet id<', 'value="1"', "For your zone's arena.conf</h2>", ">Download</h2>"):
@@ -319,6 +317,12 @@ class ManualPins(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             sources = make_sources(Path(t), client_version="0.19.0")
             with self.assertRaisesRegex(build.PackError, r"lua-client-api 0\.19\.0.*lua-client-api 0\.18\.0"):
+                build.manual_reference(tomllib.loads(sources), Path(t) / "c")
+
+    def test_no_drawing_options_in_the_pinned_spec_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as t:
+            sources = make_sources(Path(t), options=False)
+            with self.assertRaisesRegex(build.PackError, "found no drawing options in lua-client-api"):
                 build.manual_reference(tomllib.loads(sources), Path(t) / "c")
 
     def test_a_spec_link_to_a_section_the_pinned_spec_lacks_stops_the_build(self):

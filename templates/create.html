@@ -120,7 +120,9 @@ $build_arena
   <h2>Ship sheets</h2>
   <p class="hint">A sheet gives a ship new art: its 40 rotation frames, 10 across and 4 down, frame 0
   pointing up and each next one 9 degrees further clockwise. A zone gives a ship the sheet with
-  <code>SHIP_VISUAL</code>; clients holding the pack draw it, others draw the stock ship.</p>
+  <code>SHIP_VISUAL</code>; clients holding the pack draw it, others draw the stock ship. At the stock
+  size (36×36 frames) it is drawn only as a skin for the ship you choose; a bigger sheet needs the zone
+  to give the ship a bigger radius.</p>
   <p class="hint">No picture? <a class="link" href="/create/lab/">Make one in the Ship Lab</a>: a random ship, a
   set of eight, or new weapon graphics.</p>
   <div class="row">
@@ -145,6 +147,7 @@ $build_arena
   <div class="row">
     <label for="sheet-id">Sheet id</label>
     <input id="sheet-id" type="number" min="1" max="65535" value="1" class="narrow">
+    <select id="sheet-skin" aria-label="Which ship wears it"></select>
     <button type="button" id="sheet-add" disabled>Add to pack</button>
   </div>
   <ul id="sheet-list" class="sheet-list"></ul>
