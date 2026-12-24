@@ -131,14 +131,14 @@ const SHA = "c".repeat(64);
     `saved`: the account's Armory, { id: mode }; a POST is kept in fetch.saved. `arenas`: the owner's
     open arenas. `settings`: the arena's owner settings, as arena_content lists them; `all`: the zone's
     OwnerSettings begins with all. set_arena_settings sets them, or answers `refuse` (an error). */
-function fakeSite({ catalogue = MODES, map = mapB64(), installed = [], mapSha = "ab", account = null, saved = {}, arenas = ["duel-pit"], files = [], foundry = [], settings = [], all = false, refuse = null } = {}) {
+function fakeSite({ catalogue = MODES, map = mapB64(), installed = [], mapSha = "ab", account = null, saved = {}, arenas = ["duel-pit"], files = [], foundry = [], settings = [], all = false, refuse = null, ownerWrites = ["settings"] } = {}) {
   const calls = [];
   const features = structuredClone(installed);
   const own = structuredClone(settings);
   const answer = (op, a) => {
     switch (op) {
       case "zone_info": return [200, { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops: OPS, arenas: {
-        mode: "auto", per_player: 1, per_day: 5, archive_after_days: 30, templates: ["default"], owner_writes: ["settings"],
+        mode: "auto", per_player: 1, per_day: 5, archive_after_days: 30, templates: ["default"], owner_writes: ownerWrites,
         owner_may: "listed", owner_list: catalogue.map((m) => m.id), features_max: 5, comods_max: 2, owner_settings_all: all,
       } } }];
       case "list_my_arenas": return [200, { ok: { arenas: arenas.map((n) => ({ name: n, owner: "nova", state: "active", template: "default", pitch: "A pit.", reason: null })), helping: [] } }];
@@ -195,6 +195,11 @@ function fakeSite({ catalogue = MODES, map = mapB64(), installed = [], mapSha = 
   fetch.saved = [];
   fetch.shared = [];
   fetch.setMap = (m) => { map = m; }; // the owner changed it, as in the map editor
+  // a setting changed elsewhere (All settings, a co-mod, another tab)
+  fetch.setSetting = (section, key, value) => {
+    const x = own.find((o) => o.section === section && o.key === key);
+    if (x) x.value = value; else own.push({ section, key, type: { type: "text", max: 1024 }, value });
+  };
   return fetch;
 }
 
@@ -547,7 +552,12 @@ test("website#436: Soccer, a step at a time: rules, the ball, the map, a Review 
   assert.match(words(part), /1Mode2Rules3The ball4Map5Review/);
   assert.match(words(part), /How is a round won\?/);
   assert.equal(field(part, "Balls").value, "1", "the mode's own, the arena has none");
-  assert.equal(field(part, "Goals").value, "1");
+  assert.equal(field(part, "Goals"), undefined, "no goal layout until oss-server#572");
+  assert.equal(field(part, "Win by").value, "1");
+  await field(part, "Win by").type_("0");
+  await press(part, "Next: The ball");
+  assert.match(words(part), /At least 1/, "0 would never end a race to a score");
+  await field(part, "Win by").type_("1");
   await field(part, "Balls").type_("9");
   await press(part, "Next: The ball");
   assert.match(words(part), /At most 8/);
@@ -561,7 +571,8 @@ test("website#436: Soccer, a step at a time: rules, the ball, the map, a Review 
   await field(part, "Where the ball appears").type_("300, 400");
   await press(part, "Next: Review");
   assert.match(words(part), /Ready to set up/);
-  assert.match(words(part), /Soccer in duel-pit, with 9 of its settings to set, the rest as the arena has them already\./);
+  assert.match(words(part), /Soccer in duel-pit, with 8 of its settings to set, the rest as the arena has them already\./);
+  assert.doesNotMatch(words(part), /Goals:|goal layout|left and right/, "no goal layout said");
   assert.match(words(part), /Balls: 3/);
   assert.match(words(part), /Where the ball appears: tile 300, 400/);
   assert.match(words(part), /The goals are the map's goal tiles/);
@@ -571,9 +582,8 @@ test("website#436: Soccer, a step at a time: rules, the ball, the map, a Review 
   await press(part, "Set up Soccer in duel-pit");
   assert.deepEqual(sent(fetch, "set_arena_settings"), [{ name: "duel-pit", changes: [
     { section: "Soccer", key: "BallCount", value: "3" },
-    { section: "Soccer", key: "Mode", value: "1" },
     { section: "Soccer", key: "CapturePoints", value: "-5" },
-    { section: "Soccer", key: "WinBy", value: "0" },
+    { section: "Soccer", key: "WinBy", value: "1" },
     { section: "Soccer", key: "PassDelay", value: "20" },
     { section: "Soccer", key: "AllowBombs", value: "1" },
     { section: "Soccer", key: "BallLocation", value: "1" },
@@ -582,7 +592,7 @@ test("website#436: Soccer, a step at a time: rules, the ball, the map, a Review 
     { section: "Soccer", key: "SpawnRadius", value: "20" },
   ] }], "every setting the arena didn't have, and those changed; the guns as they were");
   assert.equal(sent(fetch, "install_arena_feature").length, 0, "nothing is installed");
-  assert.match(words(part), /Set up Soccer in duel-pit\. The goals are the map's goal tiles/);
+  assert.match(words(part), /Set up Soccer in duel-pit\. Goals count only when the zone runs soccer scoring in this arena/);
   // Again: each step starts at what the arena has now, and nothing is left to change.
   await press(part, "Yes");
   await card(part, "Soccer").click();
@@ -599,7 +609,8 @@ test("website#436: Soccer, a step at a time: rules, the ball, the map, a Review 
 });
 
 test("website#436: only what the zone lets owners set is asked, the rest said; with no bundles listed, a classic mode is still offered", async () => {
-  const fetch = fakeSite({ catalogue: [], settings: [owned("Soccer:BallCount", { type: "int", min: 0, max: 4 }, "2")] });
+  const fetch = fakeSite({ catalogue: [], settings: [owned("Soccer:BallCount", { type: "int", min: 0, max: 4 }, "2"),
+    owned("Soccer:AllowGuns", { type: "choice", options: ["never", "always"] }, "always")] });
   const { part } = await openFeatures(fetch);
   assert.match(words(part), /The zone's operator lists no bundles for owners\./);
   await press(part, "No");
@@ -608,13 +619,75 @@ test("website#436: only what the zone lets owners set is asked, the rest said; w
   await card(part, "Soccer").click();
   await settle();
   assert.equal(field(part, "Balls").value, "2", "the arena's own");
-  assert.equal(field(part, "Goals"), undefined);
   await field(part, "Balls").type_("4");
   await press(part, "Review");
   assert.match(words(part), /Soccer in duel-pit, with 1 of its settings to set\./);
-  assert.match(words(part), /Owners can't set these here, so they stay as the zone has them: Goals, Points, Win by, Pass delay, The carrier can fire guns, The carrier can fire bombs, Everyone sees where the ball is, Where the ball appears, How far from it\./);
+  assert.match(words(part), /Owners can't set these here, so they stay as the zone has them: Points, Win by, Pass delay, The carrier can fire bombs, Everyone sees where the ball is, Where the ball appears, How far from it\./);
+  assert.match(words(part), /Set these in the arena's All settings, where the zone says what they take: The carrier can fire guns\./,
+    "the zone types it as a choice of its own words");
   await press(part, "Set up Soccer in duel-pit");
   assert.deepEqual(sent(fetch, "set_arena_settings"), [{ name: "duel-pit", changes: [{ section: "Soccer", key: "BallCount", value: "4" }] }]);
+});
+
+test("website#436: Set up leaves a setting changed elsewhere meanwhile as it is, and sends only what the owner changed", async () => {
+  const fetch = fakeSite({ all: true, settings: [
+    owned("Soccer:BallCount", null, "2"), owned("Soccer:CapturePoints", null, "-5"), owned("Soccer:WinBy", null, "1"),
+    owned("Soccer:PassDelay", null, "20"), owned("Soccer:AllowGuns", null, "1"), owned("Soccer:AllowBombs", null, "1"),
+    owned("Soccer:BallLocation", null, "1"), owned("Soccer:SpawnX", null, "512"), owned("Soccer:SpawnY", null, "512"),
+    owned("Soccer:SpawnRadius", null, "20"),
+  ] });
+  const { part } = await openFeatures(fetch);
+  await press(part, "No");
+  await card(part, "Soccer").click();
+  await settle();
+  assert.equal(field(part, "Pass delay").value, "20");
+  await field(part, "Balls").type_("3");
+  // meanwhile, someone sets the pass delay and the ball count in All settings
+  fetch.setSetting("Soccer", "PassDelay", "60");
+  fetch.setSetting("Soccer", "BallCount", "5");
+  await press(part, "Review");
+  await press(part, "Set up Soccer in duel-pit");
+  assert.deepEqual(sent(fetch, "set_arena_settings"), [{ name: "duel-pit", changes: [{ section: "Soccer", key: "BallCount", value: "3" }] }],
+    "the owner's own change, and not the untouched pass delay back to 20");
+});
+
+test("website#436: a flag game keeps the arena's own range of flags untouched, and takes a range typed", async () => {
+  const fetch = fakeSite({ all: true, settings: [owned("Flag:FlagCount", null, "5 - 7"), owned("Flag:CarryFlags", null, "1")] });
+  const { part } = await openFeatures(fetch);
+  await press(part, "Yes");
+  await card(part, "Flag game").click();
+  await settle();
+  assert.equal(field(part, "Flags").value, "5 - 7");
+  await press(part, "Next: Scoring");
+  assert.match(words(part), /What scores\?/, "the range is a value: on to the next step");
+  await press(part, "Next: Map");
+  await press(part, "Next: Review");
+  assert.match(words(part), /Flags: 5 - 7/);
+  await press(part, "Set up Flag game in duel-pit");
+  const [first] = sent(fetch, "set_arena_settings");
+  assert.ok(!first.changes.some((c) => c.key === "FlagCount" || c.key === "CarryFlags"), JSON.stringify(first.changes));
+  // a range typed, and a wrong one said before moving on
+  await press(part, "Yes");
+  await card(part, "Flag game").click();
+  await settle();
+  await field(part, "Flags").type_("9 - 4");
+  await press(part, "Next: Scoring");
+  assert.match(words(part), /The smaller number first, like 5 - 7\./);
+  await field(part, "Flags").type_("4-9");
+  await press(part, "Next: Scoring");
+  await press(part, "Next: Map");
+  await press(part, "Next: Review");
+  await press(part, "Set up Flag game in duel-pit");
+  assert.deepEqual(sent(fetch, "set_arena_settings")[1].changes, [{ section: "Flag", key: "FlagCount", value: "4 - 9" }]);
+});
+
+test("website#436: a zone that doesn't let owners write settings from the site offers no classic mode", async () => {
+  const fetch = fakeSite({ all: true, ownerWrites: [] });
+  const { part } = await openFeatures(fetch);
+  await press(part, "Yes");
+  assert.equal(card(part, "Soccer"), undefined);
+  assert.equal(card(part, "Flag game"), undefined);
+  assert.ok(card(part, "Duel"), "the bundles as before");
 });
 
 test("website#436: a refused setup says which setting, by its label", async () => {

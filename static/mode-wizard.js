@@ -422,8 +422,9 @@ export function fillFrom(mode, fields, { mapSha = "" } = {}) {
 /** Shows the wizard in `box` (the Features part's Add). `ctx`:
     - el(tag, cls, text), button(text, cls?), say(node, text, kind?), msg: the part's status line;
     - arena: the arena's name; entries: the catalogue entries the owner may add;
-    - fieldsOf(entry) → { fields, elsewhere, now? } | null: its owner fields, and for a classic
-      mode the text each starts at (classic-modes.js classicFields);
+    - fieldsOf(entry) → { fields, elsewhere, now?, unset?, retyped? } | null: its owner fields, and
+      for a classic mode the text each starts at, those the arena has no value for, and those to
+      set in All settings (classic-modes.js classicFields);
     - fieldsForm(fields, now, idPrefix, { required }) → { form, read() → { typed, bad }, inputOf(key) };
     - arenaMap() → Promise<{ map, note }>;
     - install(entry, typed, fields, buttonEl) → Promise: asks the zone and says how it went (for a
@@ -1020,8 +1021,8 @@ export function showModeWizard(box, ctx) {
   function review(sec, list, acts, back) {
     const typed = typedAll();
     ctx.arenaMap().then(({ map, sha }) => {
-      const of = ctx.fieldsOf(state.entry);
-      const unset = !fromHere() && of && Array.isArray(of.unset) ? of.unset : [];
+      const begun = ctx.fieldsOf(state.entry);
+      const unset = !fromHere() && begun && Array.isArray(begun.unset) ? begun.unset : [];
       const sum = modeSummary(state.entry, list, typed, { arena, walls: map ? map.walls : null, now: startTexts(), unset });
       sec.append(el("p", "mw-lead", sum.lead));
       for (const p of sum.parts) {
@@ -1043,6 +1044,10 @@ export function showModeWizard(box, ctx) {
       const classic = !!state.entry.classic;
       const away = elsewhere();
       if (away.length) sec.append(el("p", "hint", classic ? `Owners can't set these here, so they stay as the zone has them: ${away.join(", ")}.` : `Set on the zone, not here: ${away.join(", ")}.`));
+      // a classic mode's settings the zone types otherwise than the wizard asks them
+      const of = ctx.fieldsOf(state.entry);
+      const retyped = of && Array.isArray(of.retyped) ? of.retyped : [];
+      if (retyped.length) sec.append(el("p", "hint", `Set these in the arena's All settings, where the zone says what they take: ${retyped.join(", ")}.`));
       fromNotes(sec);
       if (state.entry.note) sec.append(el("p", "hint mw-note", state.entry.note));
       sec.append(el("p", "hint", classic

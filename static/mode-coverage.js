@@ -86,6 +86,7 @@ export const EXCLUDED_KEYS = {
   "Misc:TimedGame": `a timed game for the whole arena, ${ALL_SETTINGS} (Game rules): a game mode times its own rounds`,
   // oss-server#494 (Quest Q9). Only this one: [Rpg]'s other settings are the zone's (Global), and a
   // later arena setting in [Rpg] still fails the coverage test until it is placed here.
+  "Soccer:Mode": `which goal tiles count for which team, ${ALL_SETTINGS} (Flags and balls): not in the wizard's Soccer mode until oss-server#572, as the clients read it as a number and the server's scoring only as a GOAL_* name`,
   "Rpg:EntryFlag": "the arena's entry gate for its NPC pack (a flag of the pack's progress a player must hold to enter), set with the pack by the zone operator; not a game mode's spot or rule",
 };
 

@@ -100,11 +100,13 @@ listTest("website#436: the wizard's soccer and flag settings are its controls; t
     assert.ok(r && isArenaSetting(r), `${id} is an arena setting in the server's list`);
     assert.equal(coverageOf(r).how, "control", id);
   }
-  for (const id of ["Soccer:BallCount", "Soccer:Mode", "Soccer:SpawnX", "Soccer:SpawnY", "Flag:FlagCount", "Flag:CarryFlags", "Flag:SpawnX"]) {
+  for (const id of ["Soccer:BallCount", "Soccer:SpawnX", "Soccer:SpawnY", "Flag:FlagCount", "Flag:CarryFlags", "Flag:SpawnX"]) {
     assert.equal(coverageOf(row(id)).how, "control", id);
   }
   assert.match(coverageOf(row("Flag:FlagCount")).where, /Flag game mode, its Flags step: Flags/);
-  for (const id of ["Soccer:SendTime", "Soccer:BallBounce", "Flag:FlaggerOnRadar", "Flag:DropOwned", "Flag:FriendlyTransfer "]) {
+  // Soccer:Mode waits for oss-server#572: the clients and the server's scoring read it differently
+  assert.match(coverageOf(row("Soccer:Mode")).why, /oss-server#572/);
+  for (const id of ["Soccer:Mode", "Soccer:SendTime", "Soccer:BallBounce", "Flag:FlaggerOnRadar", "Flag:DropOwned", "Flag:FriendlyTransfer "]) {
     assert.equal(coverageOf(row(id)).how, "excluded", id);
   }
   for (const r of LIST.filter((x) => x.section === "TurfReward")) assert.equal(coverageOf(r).how, "excluded", `${r.section}:${r.key}`);

@@ -1457,6 +1457,11 @@ test("website#436: rights: without arena_settings, no classic mode is offered", 
   assert.ok(byLabel(without, "Add Flag run"), "the bundles as before");
   const withIt = await ownerEditors(fakeSite({ settings: BALLS }), ZID, { parts: ["features"], rights: ar(["arena_features", "arena_settings"]) });
   assert.ok(byLabel(withIt, "Add Soccer"));
+  // zonelink_features gives a bundle's settings (`bundles`), but not set_arena_settings: no classic mode
+  const zoneWide = { ...ar(["arena_features"]), bundles: new Set(["arena_features", "arena_settings"]) };
+  const features = await ownerEditors(fakeSite({ settings: BALLS }), ZID, { parts: ["features"], rights: zoneWide });
+  assert.equal(byLabel(features, "Add Soccer"), undefined);
+  assert.ok(byLabel(features, "Add Flag run"));
 });
 
 test("rights: arena_features without arena_settings: no Settings, Look, Place it or Use it (website#509 review)", async () => {

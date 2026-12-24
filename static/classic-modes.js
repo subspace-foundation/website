@@ -28,28 +28,20 @@ export const CLASSIC_MODES = Object.freeze({
     name: "Soccer",
     summary: "Powerball: teams carry a ball into the other side's goal, the map's goal tiles.",
     core: "Soccer:BallCount",
-    note: "The goals are the map's goal tiles: a map without them has nowhere to score.",
+    note: "Goals count only when the zone runs soccer scoring in this arena: if they don't, ask the zone's staff to turn it on. The goals are the map's goal tiles: a map without them has nowhere to score.",
+    // Not Soccer:Mode, which goal tiles count for which team: the clients read it as a number and
+    // the server's scoring only as a GOAL_* name, so no value means the same to both until
+    // oss-server#572. It stays in All settings, and the wizard never writes it.
     fields: [
       { key: "balls", setting: "Soccer:BallCount", type: "int", group: "Rules", label: "Balls", min: 1, max: 8, default: 1,
         help: "How many balls are in play at once." },
-      // Soccer:Mode as the clients read it, a number (ASSS's $GOAL_* defines). oss-server#572: the
-      // server's own scoring reads only the GOAL_* names for now.
-      { key: "goals", setting: "Soccer:Mode", type: "choice", group: "Rules", label: "Goals", default: "1",
-        choices: ["0", "1", "2", "3", "4", "5", "6"],
-        choice_names: {
-          0: "Any goal, for the scorer's team",
-          1: "Two teams: the left and right halves",
-          2: "Two teams: the top and bottom halves",
-          3: "Four teams, a corner each: defend one goal",
-          4: "Four teams, a corner each: defend three goals",
-          5: "Four teams, a side each: defend one goal",
-          6: "Four teams, a side each: defend three goals",
-        },
-        help: "Which goal tiles count for which team." },
       { key: "points", setting: "Soccer:CapturePoints", type: "int", group: "Rules", label: "Points", min: -100, max: 100, default: -5,
         help: "Negative: each goal is a point, and the first team to that many (without the minus) wins. Positive: each team starts with that many, a goal takes them from the team scored on, and a team with them all wins." },
-      { key: "win_by", setting: "Soccer:WinBy", type: "int", group: "Rules", label: "Win by", min: 0, max: 100, default: 0,
-        help: "How many goals ahead a team must be to win. 0: any lead." },
+      // At least 1: in a race to a score (negative Points) the server ends the game only when every
+      // other team is at least WinBy behind the leader, and with 0 the leader counts too, so a game
+      // never ends (oss-server points_goal, as ASSS). With positive Points it has no effect.
+      { key: "win_by", setting: "Soccer:WinBy", type: "int", group: "Rules", label: "Win by", min: 1, max: 100, default: 1,
+        help: "With negative Points: how many goals ahead the winners must be. 1: any lead." },
       { key: "pass_delay", setting: "Soccer:PassDelay", type: "int", group: "The ball", label: "Pass delay", min: 0, max: 1000, default: 20, unit: TICKS,
         help: "How long after the ball is fired before anyone can pick it up." },
       { key: "guns", setting: "Soccer:AllowGuns", type: "bool", group: "The ball", label: "The carrier can fire guns", default: true },
@@ -67,8 +59,10 @@ export const CLASSIC_MODES = Object.freeze({
     core: "Flag:FlagCount",
     note: "The flags come out only when the zone runs a flag game in this arena: if none appear, ask the zone's staff to turn one on.",
     fields: [
-      { key: "flags", setting: "Flag:FlagCount", type: "int", group: "Flags", label: "Flags", min: 1, max: 256, default: 5,
-        help: "How many flags are in play." },
+      // A count, or a range "5 - 7" the server picks from each game: the arena's own range is kept
+      // unless the owner changes it.
+      { key: "flags", setting: "Flag:FlagCount", type: "int", ranges: true, group: "Flags", label: "Flags", min: 1, max: 255, default: 5,
+        help: "How many flags are in play: a number, or a range like 5 - 7 for a number picked each game." },
       // 0, flags that stay where they lie, is a turf game: the zone's other flag game, with turf
       // rewards, in All settings.
       { key: "carry", setting: "Flag:CarryFlags", type: "choice", group: "Flags", label: "Carrying", default: "1",
@@ -130,21 +124,54 @@ export function allowed(id, settings, all = false) {
   return all === true && !lockedReason(sec, key);
 }
 
+/** The zone's type for setting `id` (arena_content's `type`), or null when it gives none. */
+function typeOf(settings, id) {
+  const s = settingOf(settings, id);
+  return s && s.type && typeof s.type === "object" ? s.type : null;
+}
+
+/** Whether the zone's type `t` for one of `f`'s settings takes the values the field writes: text
+    takes any; an int field's or a point's, an int; a bool's, a bool or an int with 0 and 1; a
+    choice's, a choice. A range of flags is text, so a zone typing them as an int takes counts only. */
+function fits(f, t) {
+  if (!t || t.type === "text") return true;
+  if (f.type === "int" || f.type === "point") return t.type === "int";
+  if (f.type === "bool") return t.type === "bool" || (t.type === "int" && t.min <= 0 && t.max >= 1);
+  if (f.type === "choice") return t.type === "choice";
+  return false;
+}
+
 /** `f` narrowed to what the zone's owner setting takes: an int's bounds, a choice's options. */
 function narrowed(f, settings) {
-  const s = settingOf(settings, [].concat(f.setting)[0]);
-  const t = s && s.type && typeof s.type === "object" ? s.type : null;
+  const t = typeOf(settings, [].concat(f.setting)[0]);
   const out = { ...f };
   if (t && t.type === "int" && f.type === "int") {
     if (Number.isFinite(t.min)) out.min = Math.max(f.min, t.min);
     if (Number.isFinite(t.max)) out.max = Math.min(f.max, t.max);
+    out.ranges = false;
   }
   if (t && t.type === "choice" && f.type === "choice" && Array.isArray(t.options)) out.choices = f.choices.filter((c) => t.options.includes(c));
+  if (out.ranges) out.problem = (text) => countProblem(out, text);
   return out;
 }
 
 /** Whether `f`, narrowed to the zone's type, still has a value to take. */
 const usable = (f) => (f.type === "int" ? f.min <= f.max : f.type === "choice" ? f.choices.length > 0 : true);
+
+const RANGE = /^(\d+)\s*-\s*(\d+)$/;
+
+/** What is wrong with `text` for a field of counts or ranges, or "": a whole number, or a range
+    "a - b", each within its bounds, the first no more than the second (zone-owner-features.js
+    fieldProblem asks a field's own `problem` first). */
+export function countProblem(f, text) {
+  const t = String(text ?? "").trim();
+  const r = RANGE.exec(t);
+  const nums = r ? [Number(r[1]), Number(r[2])] : /^\d+$/.test(t) ? [Number(t)] : null;
+  if (!nums) return "A whole number, like 5, or a range, like 5 - 7.";
+  if (nums.some((n) => n < f.min || n > f.max)) return `From ${f.min} to ${f.max}.`;
+  if (r && nums[0] > nums[1]) return "The smaller number first, like 5 - 7.";
+  return "";
+}
 
 /** A field's text from the values of its settings (`vals`, each text or null): a point "x, y", a
     bool yes or no. A part the arena has no value for is the field's default. */
@@ -156,26 +183,28 @@ function textOf(f, vals) {
   return v.trim();
 }
 
-/** A classic mode's fields for the wizard, { fields, elsewhere, now }, or null for an id that isn't
-    one: `fields`, those whose settings the zone lets owners set (a point needs both) and whose type
-    leaves a value, narrowed to the zone's types, the point ones placed on the map; `elsewhere`, the
-    labels of the rest, which stay as the zone has them; `now`, each field's starting text: the
-    arena's own value, else the mode's default; `unset`, the keys of the fields the arena has no
-    value for (a point: either half), which Set up writes even at that default. */
+/** A classic mode's fields for the wizard, { fields, elsewhere, retyped, now, unset }, or null for
+    an id that isn't one: `fields`, those whose settings the zone lets owners set (a point needs
+    both) with a type that takes the field's values, narrowed to it, the point ones placed on the
+    map; `elsewhere`, the labels of those owners can't set, which stay as the zone has them;
+    `retyped`, the labels of those the zone types otherwise (or so narrowly no value is left), to
+    set in All settings; `now`, each field's starting text: the arena's own value, else the mode's
+    default; `unset`, the keys of the fields the arena has no value for (a point: either half). */
 export function classicFields(id, settings, all = false) {
   const m = isClassic(id) ? CLASSIC_MODES[id] : null;
   if (!m) return null;
-  const fields = [], elsewhere = [], now = {}, unset = [];
+  const fields = [], elsewhere = [], retyped = [], now = {}, unset = [];
   for (const f of m.fields) {
     const ids = [].concat(f.setting);
+    if (!ids.every((x) => allowed(x, settings, all))) { elsewhere.push(f.label); continue; }
     const field = narrowed({ ...f, map: f.type === "point" }, settings);
-    if (!ids.every((x) => allowed(x, settings, all)) || !usable(field)) { elsewhere.push(f.label); continue; }
+    if (!ids.every((x) => fits(f, typeOf(settings, x))) || !usable(field)) { retyped.push(f.label); continue; }
     fields.push(field);
     const vals = ids.map((x) => valueOf(settings, x));
     now[f.key] = textOf(field, vals);
     if (vals.includes(null)) unset.push(f.key);
   }
-  return { fields, elsewhere, now, unset };
+  return { fields, elsewhere, retyped, now, unset };
 }
 
 /** The classic modes this arena may take, as wizard entries { id, name, summary, note, classic,
@@ -196,22 +225,43 @@ function valuesOf(f, text) {
     return p.length === 2 && p.every((x) => /^\d+$/.test(x)) ? p.map((x) => String(Number(x))) : null;
   }
   if (f.type === "bool") return /^(yes|on|true|1)$/i.test(t) ? ["1"] : /^(no|off|false|0)$/i.test(t) ? ["0"] : null;
-  if (f.type === "int") return /^-?\d+$/.test(t) ? [String(Number(t))] : null;
+  if (f.type === "int") {
+    if (/^-?\d+$/.test(t)) return [String(Number(t))];
+    const r = f.ranges ? RANGE.exec(t) : null;
+    return r ? [`${Number(r[1])} - ${Number(r[2])}`] : null;
+  }
   return [t];
 }
 
-/** set_arena_settings' `changes` for a classic mode's typed `fields`: { section, key, value } for each
-    setting whose value isn't the arena's own already (`settings`, arena_content's), in the fields'
-    order. A field whose text isn't a value of its type writes nothing (the form says so first). */
-export function classicChanges(fields, typed, settings) {
+/** Whether a setting's value `was` is the value `v` a field writes: a bool's any non-zero is 1, a
+    range's spacing doesn't count. */
+function same(f, was, v) {
+  if (was === null) return false;
+  if (f.type === "bool") return (/^\s*0*\s*$/.test(was) ? "0" : "1") === v;
+  const norm = (x) => String(x).trim().replace(/\s*-\s*/g, "-");
+  return norm(was) === norm(v);
+}
+
+/** set_arena_settings' `changes` for a classic mode's typed `fields`, { section, key, value } in the
+    fields' order. `start` is what the form started from (classicFields' { now, unset }), `settings`
+    the arena's settings read just before (arena_content's). A field is written only when the owner
+    changed it from where it started, or when the arena had no value for it and still hasn't, so a
+    value set meanwhile elsewhere (All settings, a co-mod, another tab) is left as it is; of those,
+    only the settings whose value isn't the arena's own already. A field whose text isn't a value of
+    its type writes nothing (the form says so first). */
+export function classicChanges(fields, typed, settings, start = { now: {}, unset: [] }) {
   const out = [];
+  const begun = (start && start.now) || {}, unset = (start && start.unset) || [];
   for (const f of fields || []) {
-    const vals = valuesOf(f, typed ? typed[f.key] : "");
+    const text = String(typed ? typed[f.key] ?? "" : "").trim();
+    const ids = [].concat(f.setting);
+    const changed = text !== String(begun[f.key] ?? "").trim();
+    const stillUnset = unset.includes(f.key) && ids.some((id) => valueOf(settings, id) === null);
+    if (!changed && !stillUnset) continue;
+    const vals = valuesOf(f, text);
     if (!vals) continue;
-    [].concat(f.setting).forEach((id, i) => {
-      const was = valueOf(settings, id);
-      const same = was !== null && (f.type === "bool" ? (/^\s*0*\s*$/.test(was) ? "0" : "1") : was.trim()) === vals[i];
-      if (same) return;
+    ids.forEach((id, i) => {
+      if (same(f, valueOf(settings, id), vals[i])) return;
       const [section, key] = split(id);
       out.push({ section, key, value: vals[i] });
     });

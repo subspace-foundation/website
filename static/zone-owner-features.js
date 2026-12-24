@@ -248,6 +248,8 @@ export const needsPlacing = (f) => Boolean(f && f.map && f.type !== "stops" && !
 export function fieldProblem(f, raw, ctx = {}, { required = false } = {}) {
   const t = String(raw ?? "").trim();
   if (!t) return required && needsPlacing(f) ? "Place this on the map, or type it." : "";
+  // a field's own check, where it takes more than its type does (classic-modes.js: a range of flags)
+  if (typeof f.problem === "function") return f.problem(t);
   if (f.type === "staged_regions") return parseStaged(f, t, ctx).error || "";
   if (f.type === "stops") return stopsProblem(f, t, ctx.values ? ctx.values[f.path] : undefined);
   return parseSetting(f, t, { ...ctx, rect: true }).error || "";
@@ -439,6 +441,12 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   // (classic-modes.js, website#436): soccer and flag games. Read again before each setup.
   let ownerSettings = Array.isArray(content.settings) ? content.settings : [];
   const allSettings = Boolean(policy && policy.owner_settings_all === true);
+  // A classic mode is set with set_arena_settings, so as the arena's All settings: where the zone
+  // lets owners write settings from the site (zone-owner.js ownerKinds' "settings"), and, where the
+  // zone says the player's rights, with arena_settings itself (zonelink_features alone doesn't give
+  // this op).
+  const classicOk = Array.isArray(policy && policy.owner_writes) && policy.owner_writes.includes("settings")
+    && (!ctx.rights || Boolean(ctx.rights.caps && ctx.rights.caps.has("arena_settings")));
   const zoneWide = (zoneR && zoneR.ok && zoneR.data && zoneR.data.ok && Array.isArray(zoneR.data.ok.features)
     ? zoneR.data.ok.features : []).filter((f) => f && typeof f.id === "string" && f.scope === "zone");
 
@@ -1371,7 +1379,9 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     addBox.wizard = null;
     // The classic modes the arena's own settings make (soccer, flag games), where the zone lets its
     // owner set them: offered beside the bundles, whatever the zone's bundle list (website#436).
-    const classic = comod || !setsOk ? [] : classicEntries(ownerSettings, allSettings);
+    const classic = comod || !classicOk ? [] : classicEntries(ownerSettings, allSettings);
+    // what the wizard's forms start from: Set up writes only what the owner changed from it
+    const begun = ownerSettings;
     if (comod || (!listed.size && !classic.length)) {
       if (!comod && !listed.size) addBox.append(el("p", "hint", "The zone's operator lists no bundles for owners, so none can be added from here."), findMore());
       return;
@@ -1428,9 +1438,11 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     // openOwnerPart (zone-owner.js) finds the wizard here, for an Armory link's saved mode.
     addBox.wizard = showModeWizard(addBox, {
       el, button, say, msg: addMsg, arena: name, entries: [...can, ...classic],
-      fieldsOf: (e) => (e.classic ? classicFields(e.id, ownerSettings, allSettings) : ownerFields(e, e.version)),
+      fieldsOf: (e) => (e.classic ? classicFields(e.id, begun, allSettings) : ownerFields(e, e.version)),
       fieldsForm, arenaMap,
-      install: (e, typed, fields, go) => (e.classic ? setUpClassic(e, typed, fields, go) : installFeature(e, typed, fields, go)),
+      install: (e, typed, fields, go) => (e.classic
+        ? setUpClassic(e, typed, fields, go, classicFields(e.id, begun, allSettings))
+        : installFeature(e, typed, fields, go)),
       // the map editor on this arena's map, and back to this mode's wizard on My arenas (website#240)
       mapEditor: (featureId) => editorHref(zid, name, `/my-arenas/#${new URLSearchParams({ zone: zid, arena: name, add: featureId })}`),
       // the full form lists bundles; a classic mode's full form is the arena's All settings
@@ -1443,17 +1455,17 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     });
   }
 
-  /** Sets up classic mode `e` (classic-modes.js) in the arena: reads the arena's settings anew,
-      writes with set_arena_settings each one whose typed value isn't the arena's own already, and
-      says how it went. Nothing is installed. `go` is the button, kept disabled while the zone is
-      asked. */
-  async function setUpClassic(e, typed, fields, go) {
+  /** Sets up classic mode `e` (classic-modes.js) in the arena: reads the arena's settings anew and
+      writes with set_arena_settings what the owner changed from `start` (classicFields' answer the
+      form began with), and what the arena still has no value for (classicChanges), then says how
+      it went. Nothing is installed. `go` is the button, kept disabled while the zone is asked. */
+  async function setUpClassic(e, typed, fields, go, start) {
     go.disabled = true;
     say(addMsg, "Asking the zone…", "info");
     const c = await ask(zid, "arena_content", { name });
     if (!c || left()) { go.disabled = false; return; }
     if (c.ok && c.data && c.data.ok && Array.isArray(c.data.ok.settings)) ownerSettings = c.data.ok.settings;
-    const changes = classicChanges(fields || [], typed, ownerSettings);
+    const changes = classicChanges(fields || [], typed, ownerSettings, start);
     if (!changes.length) {
       go.disabled = false;
       say(addMsg, `${name} has these settings already: nothing to change.`, "ok");

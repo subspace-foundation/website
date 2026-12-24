@@ -98,9 +98,11 @@ reads it with `arena_content` and shows the editors the zone allows (zone_info's
   - **Review:** a plain summary, then Install.
 
   Beside the bundles, the wizard sets up the classic modes an arena's own settings make, soccer
-  and flag games (`static/classic-modes.js`), where the zone lets owners set the number of balls or
-  of flags. Their steps ask only what setting the mode up needs, each starting at the arena's own
-  value, and Set up writes the ones that change with `set_arena_settings`. Nothing is installed,
+  and flag games (`static/classic-modes.js`), where the zone lets owners change settings from the
+  site and set the number of balls or of flags. Their steps ask only what setting the mode up
+  needs, each starting at the arena's own value, and Set up writes, with `set_arena_settings`, what
+  the owner changed and what the arena had no value for, so a setting changed meanwhile elsewhere
+  stays as it is. The goal layout (`Soccer:Mode`) waits for oss-server#572. Nothing is installed,
   and the rest of their settings, turf rewards included, stay in the arena's All settings.
   `static/mode-coverage.js` lists which server settings the wizard sets and where the rest are
   set.
