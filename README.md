@@ -104,9 +104,11 @@ reads it with `arena_content` and shows the editors the zone allows (zone_info's
     cards, swatches, sliders, switches, text with its tokens and a 3×3 anchor grid, beside a drawn
     sketch that follows them. An owner sets those `[owner]` names as `look.<key>`, within its limits;
     the rest show "Set by the zone". Save… reviews the change: staff get the zone's own preview
-    (`configure_feature` with `preview`), and an owner the editor's checks, the rules of
-    `read_look_value` (the S1 vectors), since `set_arena_feature_settings` has no dry run yet
-    (subspace-extensions#242). Apply writes, and the zone's refusals show on their controls.
+    (`configure_feature` with `preview`), and an owner the zone's dry run
+    (`set_arena_feature_settings` with `dry_run`, zone-link 0.30.0; website#508), at most one every
+    2 seconds, its refused keys marked on their controls. A zone too old for a dry run answers
+    `bad_request`, and an owner then gets the editor's checks, the rules of `read_look_value` (the
+    S1 vectors). Apply writes, and the zone's refusals show on their controls.
 
 A file goes to the site first (`static/uploads.js`), and the zone fetches it by its address and
 hash. Every refusal, the zone's and the site's (its limits and a full store included), has a plain
