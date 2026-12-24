@@ -106,3 +106,12 @@ canvas.pixel { image-rendering: pixelated; background: #000; border: 1px solid v
 .lab-detail { background: var(--surface); color: var(--ink); border: 1px solid var(--line-2); border-radius: var(--r-l); padding: 18px; }
 .lab-detail::backdrop { background: rgba(0, 0, 0, .6); }
 .lab-detail canvas { width: 320px; height: 320px; }
+
+/* Model: the render's steps — queued, rendering, sheet, roll — each waiting, under way, done or failed. */
+.lab-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 10px 0 0; }
+.lab-steps li { font-size: 12px; color: var(--faint); border: 1px solid var(--line-2); border-radius: var(--r-s); padding: 4px 8px; }
+.lab-steps li.now { color: var(--ink); border-color: var(--signal); background: var(--signal-dim); }
+.lab-steps li.done { color: var(--ok); }
+.lab-steps li.failed { color: var(--err); border-color: var(--err); }
+#model-check { margin-top: 8px; }
+.lab-roll-sheet { max-height: 480px; width: auto; }

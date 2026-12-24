@@ -2,11 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { Editor, GROUPS, groupOf } from "../../static/create/editor.js";
+import { Editor, GROUPS, groupOf, runtimeNeeded } from "../../static/create/editor.js";
 import { FIELDS, fieldsFor, fieldByKey, helpFor, fieldProblem, luaValue } from "../../static/create/help.js";
 import { imageSize, assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf } from "../../static/create/assets.js";
 import { layoutBoxes, offScreen, offScreenAnywhere } from "../../static/create/layout.js";
-import { writeDesign, readDesign } from "../../static/create/design.js";
+import { writeDesign, readDesign, RUNTIME_VERSION } from "../../static/create/design.js";
 import { png } from "./png.mjs";
 
 const blank = () => ({ format: 1, runtime: "1.1.0", elements: [], counters: [], rules: [] });
@@ -21,11 +21,43 @@ test("one at a time is opt-in and survives a design round trip", () => {
   ed.set(group, "one_at_a_time", true);
   const second = ed.add("text", "hud", group);
   const saved = new Editor(readDesign(writeDesign(ed.design)).design);
-  assert.equal(saved.design.runtime, "1.3.0");
+  assert.equal(saved.design.runtime, RUNTIME_VERSION);
   assert.equal(saved.get(group, "one_at_a_time"), true);
   assert.equal(saved.get(second, "parent"), group);
   saved.set(group, "one_at_a_time", undefined);
   assert.equal(saved.get(group, "one_at_a_time"), undefined);
+});
+
+test("a design moves to this runtime when it starts using what its own can't draw", () => {
+  assert.equal(RUNTIME_VERSION, "1.4.0");
+  const ed = new Editor(blank());
+  const t = ed.add("text");
+  ed.addRule({ id: "r", when: "kill.mine", actions: [] });
+  ed.addAction(0, { act: "sound", asset: "sounds/a.wav" });
+  assert.equal(ed.design.runtime, "1.1.0", "an ordinary sound needs nothing newer");
+  ed.setAction(0, 0, "place", "me");
+  assert.equal(ed.design.runtime, "1.1.0");
+  ed.setAction(0, 0, "place", "flag");
+  assert.equal(ed.design.runtime, RUNTIME_VERSION);
+  ed.undo();
+  assert.equal(ed.design.runtime, "1.1.0", "undo takes the runtime back with the place");
+  ed.addAction(0, { act: "burst", spec: { count: 4 } });
+  ed.setAction(0, 1, "spec.at", "flag");
+  assert.equal(ed.design.runtime, RUNTIME_VERSION, "a burst at the flag too");
+  // A design already on a newer runtime is never moved back.
+  const newer = new Editor({ ...blank(), runtime: "9.0.0" });
+  newer.set(newer.group(newer.add("text")), "one_at_a_time", true);
+  assert.equal(newer.design.runtime, "9.0.0");
+  assert.ok(t);
+});
+
+test("runtimeNeeded: the oldest runtime that draws a design", () => {
+  const d = (parts) => ({ ...blank(), ...parts });
+  assert.equal(runtimeNeeded(d({})), null);
+  assert.equal(runtimeNeeded(d({ elements: [{ id: "g", kind: "group", one_at_a_time: true }] })), "1.3.0");
+  assert.equal(runtimeNeeded(d({ rules: [{ when: "load", actions: [{ act: "sound", place: "flag" }] }] })), "1.4.0");
+  assert.equal(runtimeNeeded(d({ rules: [{ when: "load", actions: [{ act: "burst", spec: { at: "flag" } }] }] })), "1.4.0");
+  assert.equal(runtimeNeeded(d({ rules: [{ when: "load", actions: [{ act: "sound", place: "me" }] }] })), null);
 });
 
 test("adding elements: fresh ids, the group's layer, HUD anchored, map ones on my ship", () => {
@@ -394,6 +426,16 @@ test("counters: a rename reaches element states and show values; a state keeps i
   ed.removeRule(0);
   assert.deepEqual(ed.counterUses("clock"), { rules: [], elements: ["banner"] });
   assert.equal(ed.removeCounter("clock"), "clock is used by the look of banner: change it first.");
+});
+
+test("sounds: a track a Music action plays is in use, as one a Sound action plays", () => {
+  const ed = new Editor(whenDesign());
+  ed.addRule({ id: "r1", when: "load", actions: [{ act: "music", asset: "sounds/theme.ogg", loop: true }] });
+  ed.addRule({ id: "r2", when: "death", actions: [{ act: "music", fade: 2 }] }); // stops the music
+  assert.deepEqual(ed.soundUses("sounds/theme.ogg"), [1]);
+  assert.equal(ed.soundRemoveProblem("sounds/theme.ogg"), "theme.ogg is played by rule 1: change it first.");
+  ed.setAction(0, 0, "asset", undefined);
+  assert.deepEqual(ed.soundUses("sounds/theme.ogg"), []);
 });
 
 test("rules: changing the moment is one undo step", () => {

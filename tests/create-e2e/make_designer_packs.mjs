@@ -122,6 +122,20 @@ const PACKS = {
     design: design({ rules: [{ id: "spam", when: "every.0.05", actions: [{ act: "sound", asset: "sounds/gg.wav" }] }] }),
     sounds: ["sounds/gg.wav"],
   },
+  // Sounds and bursts at the nearest flag the client draws (runtime 1.4.0). oss-pack draws no flags,
+  // so the author's Lua stands in for the client's list: two flags, then none. It prints where each
+  // sound is placed, which oss-pack's trace doesn't show.
+  flag: {
+    design: design({ rules: [{ id: "at", when: "every.0.5", actions: [
+      { act: "sound", asset: "sounds/gg.wav", place: "flag" },
+      { act: "burst", spec: { count: 3, speed: [10, 20], life: [0.2, 0.3], color: "#ffd060", at: "flag" } }] }] }),
+    main: `local flagsNow = { { id = 1, x = 9000, y = 9000 }, { id = 2, x = 8200, y = 8300 } }
+oss.flags = function() return flagsNow end
+local play = oss.sound
+oss.sound = function(asset, o) print('sound at ' .. tostring(o.x) .. ',' .. tostring(o.y)); return play(asset, o) end
+` + authorMain("  at(0.8, function() flagsNow = {} end)"),
+    sounds: ["sounds/gg.wav"],
+  },
   // A Lua pack of someone else's with a design added on top: both draw.
   ontop: {
     files: addDesignOnTop(

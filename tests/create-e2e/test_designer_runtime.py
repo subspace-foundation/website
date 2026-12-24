@@ -86,6 +86,16 @@ class DesignerRuntime(unittest.TestCase):
         for i, t in enumerate(times):  # never 9 starts inside one second
             self.assertLessEqual(sum(1 for u in times[i:] if u - t < 0.95), 8, times)
 
+    def test_sounds_and_bursts_at_the_nearest_flag(self):
+        text = self.run_pack("flag", "--duration", "1.3")
+        # Two flags drawn: the one nearest my ship (8192, 8192) is at (8200, 8300).
+        self.assertRegex(text, r"\[\s*0\.5\ds\] prints: sound at 8200,8300")
+        self.assertRegex(text, r"\[\s*0\.5\ds\] bursts 3 squares at \(8200, 8300\) in the world")
+        # No flag drawn: the sound plays without a place and the burst, which needs one, is skipped.
+        self.assertRegex(text, r"\[\s*1\.0\ds\] prints: sound at nil,nil")
+        self.assertRegex(text, r"\[\s*1\.0\ds\] plays sounds/gg\.wav")
+        self.assertEqual(len(re.findall(r"bursts 3 ", text)), 1, text)
+
     def test_a_design_on_top_keeps_the_packs_own_hooks(self):
         text = self.run_pack("ontop", "--duration", "1")
         hud = self.lines(text, "on_draw_hud")[0]

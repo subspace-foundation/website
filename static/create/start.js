@@ -163,8 +163,8 @@ function renderReport() {
     m.authors.join(", ") || "no authors given"] : [];
   $("r-summary").textContent = parts.join(" · ");
 
-  $("r-checks").replaceChildren(...r.checks.map((c) => el("li", { class: c.ok ? "pass" : "fail" },
-    el("span", { class: "c2-verdict", textContent: c.ok ? "Pass" : "Fails" }), el("span", { textContent: c.text }))));
+  $("r-checks").replaceChildren(...r.checks.map((c) => el("li", { class: c.note ? "note" : c.ok ? "pass" : "fail" },
+    el("span", { class: "c2-verdict", textContent: c.note ? "Note" : c.ok ? "Pass" : "Fails" }), el("span", { textContent: c.text }))));
   if (!r.ok) {
     $("r-checks").append(el("li", { class: "c2-note",
       textContent: "The game would refuse this pack as it is. Fix what fails, or download it only to look inside." }));
@@ -197,6 +197,7 @@ function renderReport() {
     how.replaceChildren(el("p", { textContent:
       "This pack has no script: it brings files (art, sounds, ship sheets) for the game to use. You can add a design to give it layers of its own." }));
   }
+  how.append(...luaSoundList(r));
   $("r-ontop").hidden = r.kind === "design" || !!r.designProblem || !r.mainIsText || files !== r.files || !r.ok;
   $("r-edit").hidden = !r.ok || !(r.kind === "design" || files !== r.files);
 
@@ -207,6 +208,21 @@ function renderReport() {
   $("r-licence").textContent = mine ? "" :
     `Making your own version? Give it your own pack id (set above) and keep the licence's terms: ${lic
       ? `this pack is ${lic}.` : "this pack names no licence, so ask its authors before you share a changed copy."}`;
+}
+
+/**
+ * What the pack's own Lua does with sound, read-only: each oss.sound and oss.music call in its
+ * scripts (scripts/designer/ aside), and a warning for a file it names that the pack hasn't got.
+ */
+function luaSoundList(r) {
+  const calls = r.luaSounds ?? [];
+  if (!calls.length) return [];
+  return [
+    el("p", { textContent: `Its own Lua plays sound in ${calls.length} place${calls.length > 1 ? "s" : ""}:` }),
+    el("ul", { class: "c2-luasounds", "aria-label": "Sound in its scripts" }, ...calls.map((c) => el("li", {},
+      code(`${c.path}:${c.line}`), " ", code(`oss.${c.fn}(${c.arg})`),
+      ...(c.missing ? [el("span", { class: "c2-warn", textContent: ` The pack has no ${c.asset}.` })] : [])))),
+  ];
 }
 
 function checkId() {
