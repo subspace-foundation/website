@@ -187,31 +187,44 @@ function textOf(f, vals) {
     an id that isn't one: `fields`, those whose settings the zone lets owners set (a point needs
     both) with a type that takes the field's values, narrowed to it, the point ones placed on the
     map; `elsewhere`, the labels of those owners can't set, which stay as the zone has them;
-    `retyped`, the labels of those the zone types otherwise (or so narrowly no value is left), to
-    set in All settings; `now`, each field's starting text: the arena's own value, else the mode's
+    `retyped`, the labels of those the zone types otherwise (or so narrowly no value is left, or
+    so that the arena's own value, a range, isn't one the field can write), to set in All settings;
+    `held`, the keys of those last ones, which the zone would let owners set but for that value; `now`, each field's starting text: the arena's own value, else the mode's
     default; `unset`, the keys of the fields the arena has no value for (a point: either half). */
 export function classicFields(id, settings, all = false) {
   const m = isClassic(id) ? CLASSIC_MODES[id] : null;
   if (!m) return null;
-  const fields = [], elsewhere = [], retyped = [], now = {}, unset = [];
+  const fields = [], elsewhere = [], retyped = [], held = [], now = {}, unset = [];
   for (const f of m.fields) {
     const ids = [].concat(f.setting);
     if (!ids.every((x) => allowed(x, settings, all))) { elsewhere.push(f.label); continue; }
     const field = narrowed({ ...f, map: f.type === "point" }, settings);
-    if (!ids.every((x) => fits(f, typeOf(settings, x))) || !usable(field)) { retyped.push(f.label); continue; }
-    fields.push(field);
     const vals = ids.map((x) => valueOf(settings, x));
+    if (!ids.every((x) => fits(f, typeOf(settings, x))) || !usable(field)) { retyped.push(f.label); continue; }
+    // the arena holds a range ("5 - 7") where the zone takes a count only: asked here, its untouched
+    // value would be refused, so it stays as the arena has it, to change in All settings
+    if (field.type === "int" && !field.ranges && vals[0] !== null && RANGE.test(vals[0].trim())) {
+      retyped.push(f.label);
+      held.push(f.key);
+      continue;
+    }
+    fields.push(field);
     now[f.key] = textOf(field, vals);
     if (vals.includes(null)) unset.push(f.key);
   }
-  return { fields, elsewhere, retyped, now, unset };
+  return { fields, elsewhere, retyped, held, now, unset };
 }
 
 /** The classic modes this arena may take, as wizard entries { id, name, summary, note, classic,
-    version: "" }: each whose core setting the zone lets owners set. */
+    version: "" }: each whose core setting the zone lets owners set, asked or, where only the
+    arena's own range keeps it from being asked, kept as the arena has it (its Review says so). */
 export function classicEntries(settings, all = false) {
   return Object.entries(CLASSIC_MODES)
-    .filter(([id, m]) => classicFields(id, settings, all).fields.some((f) => f.setting === m.core))
+    .filter(([id, m]) => {
+      const r = classicFields(id, settings, all);
+      return r.fields.some((f) => f.setting === m.core)
+        || r.held.some((k) => m.fields.some((f) => f.key === k && f.setting === m.core));
+    })
     .map(([id, m]) => ({ id, name: m.name, summary: m.summary, note: m.note, classic: true, version: "" }));
 }
 
@@ -245,9 +258,10 @@ function same(f, was, v) {
 /** set_arena_settings' `changes` for a classic mode's typed `fields`, { section, key, value } in the
     fields' order. `start` is what the form started from (classicFields' { now, unset }), `settings`
     the arena's settings read just before (arena_content's). A field is written only when the owner
-    changed it from where it started, or when the arena had no value for it and still hasn't, so a
-    value set meanwhile elsewhere (All settings, a co-mod, another tab) is left as it is; of those,
-    only the settings whose value isn't the arena's own already. A field whose text isn't a value of
+    changed it from where it started, or when the arena had no value for it and still hasn't (then
+    only its settings still without one: a point's half set meanwhile stays), so a value set
+    meanwhile elsewhere (All settings, a co-mod, another tab) is left as it is; of those, only the
+    settings whose value isn't the arena's own already. A field whose text isn't a value of
     its type writes nothing (the form says so first). */
 export function classicChanges(fields, typed, settings, start = { now: {}, unset: [] }) {
   const out = [];
@@ -261,7 +275,11 @@ export function classicChanges(fields, typed, settings, start = { now: {}, unset
     const vals = valuesOf(f, text);
     if (!vals) continue;
     ids.forEach((id, i) => {
-      if (same(f, valueOf(settings, id), vals[i])) return;
+      const was = valueOf(settings, id);
+      // untouched: only a setting still without a value (a point's other half may have been set
+      // elsewhere meanwhile, and stays as it is)
+      if (!changed && was !== null) return;
+      if (same(f, was, vals[i])) return;
       const [section, key] = split(id);
       out.push({ section, key, value: vals[i] });
     });
