@@ -341,6 +341,6 @@ test("saving a one-at-a-time group upgrades the opened pack's runtime", async (t
   assert.equal(dec.decode(unchanged.find((f) => f.path === RUNTIME_PATH).data), old);
   ed.set(group, "one_at_a_time", true);
   const saved = await openPack(await packBytes(report, { files: await editorFiles(other, ed.design) }));
-  assert.equal(saved.design.runtime, "1.4.0");
+  assert.equal(saved.design.runtime, "1.5.0");
   assert.equal(dec.decode(saved.files.find((f) => f.path === RUNTIME_PATH).data), runtime);
 });

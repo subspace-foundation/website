@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.4.0. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.5.0. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -41,8 +41,16 @@
 --
 -- 1.4.0: a burst's `at` and a sound's `place` can be 'flag': the flag the client draws (on screen
 -- or on the radar) nearest my ship, from oss.flags(). With no flag drawn, nothing is placed.
+--
+-- 1.5.0: a text element can have `outline = { color, width }` (8 copies of the text round it,
+-- width 1 to 3), `shadow = { color, dx, dy }` (one copy, offset -16 to 16) and
+-- `shake = { amp, rate }` (the text and its copies jump about by up to amp units, rate times a
+-- second). They are ordinary text calls, drawn beneath the text, and only where the caps leave
+-- room for every element after them: past that the text is drawn alone, and nothing else is lost.
+-- Colours are hex; a value out of range is held to its range. A key longer than the client's 64
+-- bytes (a long id) keeps its first 55 and ends in a hash of the whole.
 
-local M = { version = '1.4.0' }
+local M = { version = '1.5.0' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -53,6 +61,7 @@ local ALIGN = { [0] = 'left', [0.5] = 'center', [1] = 'right' }
 local STREAK_TITLES = { [2] = 'DOUBLE KILL', [3] = 'TRIPLE KILL', [4] = 'RAMPAGE', [5] = 'UNSTOPPABLE' }
 local MAX_CALLS = 990
 local MAX_KEYED = 250
+local OUTLINE_DIRS = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } }
 
 local function copy(t)
   local out = {}
@@ -479,20 +488,94 @@ function M.load(name)
     return o, fillOpt
   end
 
+  -- Text effects (1.5.0) -------------------------------------------------------------------
+
+  -- A shape's key within the client's 64 bytes: a longer one (a long id written by hand, or its
+  -- copies' "~o1" after it) keeps its start and ends in a hash of the whole, so keys stay apart.
+  local function fitKey(k)
+    if #k <= 64 then return k end
+    local h = 5381
+    for i = 1, #k do h = (h * 33 + string.byte(k, i)) % 4294967296 end
+    return string.sub(k, 1, 55) .. '~' .. string.format('%08x', math.floor(h))
+  end
+
+  local function within(v, lo, hi, dflt)
+    if type(v) ~= 'number' or v ~= v then return dflt end
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+  end
+
+  local function hex(v, dflt)
+    if type(v) == 'string' and (string.match(v, '^#%x%x%x%x%x%x$') or string.match(v, '^#%x%x%x%x%x%x%x%x$')) then
+      return v
+    end
+    return dflt
+  end
+
+  -- The copies drawn beneath a text: its shadow, then its outline, each { dx, dy, color, suffix }.
+  local function textCopies(outline, shadow, scale)
+    local out = {}
+    if type(shadow) == 'table' then
+      local dx, dy = within(shadow.dx, -16, 16, 2), within(shadow.dy, -16, 16, 2)
+      if dx ~= 0 or dy ~= 0 then
+        out[#out + 1] = { dx = dx * scale, dy = dy * scale, color = hex(shadow.color, '#00000099'), suffix = '~s' }
+      end
+    end
+    if type(outline) == 'table' then
+      local w = math.floor(within(outline.width, 1, 3, 1) + 0.5) * scale
+      local color = hex(outline.color, '#000000')
+      for i, d in ipairs(OUTLINE_DIRS) do
+        out[#out + 1] = { dx = d[1] * w, dy = d[2] * w, color = color, suffix = '~o' .. i }
+      end
+    end
+    return out
+  end
+
+  -- Where a shaking text is now, as an offset in whole units.
+  local function shakeOffset(shake)
+    if type(shake) ~= 'table' then return 0, 0 end
+    local amp, rate = within(shake.amp, 0, 20, 4), within(shake.rate, 0.5, 20, 12)
+    local t = 2 * math.pi * rate * now
+    return math.floor(amp * math.sin(t) + 0.5), math.floor(amp * math.sin(t * 1.3 + 2) + 0.5)
+  end
+
+  -- The shapes and keys an element takes before any text effects: a shape draws one of each, a
+  -- group takes a key and draws nothing itself. Hidden ones take none.
+  local function needs(e)
+    if not visibleState(e) then return 0, 0 end
+    if e.kind ~= 'group' then return 1, 1 end
+    local c, k = 0, 1
+    for _, ch in ipairs(children[e.id] or {}) do
+      local cc, kk = needs(ch)
+      c, k = c + cc, k + kk
+    end
+    return c, k
+  end
+
   local function drawLayer(ctx, layer)
     local calls, keyed = 0, 0
+    -- What the elements not drawn yet will take, so a text's copies never use up their room.
+    local callsLeft, keysLeft = 0, 0
+    for _, e in ipairs(elements) do
+      if (e.layer or 'hud') == layer then
+        local c, k = needs(e)
+        callsLeft, keysLeft = callsLeft + c, keysLeft + k
+      end
+    end
     local me
     local function one(e, baseX, baseY, fx, fy, vars, hidingParent, genParent, streakParent)
       if calls >= MAX_CALLS then return end
       local ok, s, hiding = visibleState(e)
       if not ok then return end
+      keysLeft = keysLeft - 1
       hiding = hiding or hidingParent
       vars = (s and s.vars) or vars
       local gen = (s and s.gen) or genParent
       local streak = (s and s.streak) or streakParent
+      local rawKey = e.id .. (gen and ('#' .. gen) or '')
       local keyName
       if keyed < MAX_KEYED then
-        keyName = e.id .. (gen and ('#' .. gen) or '')
+        keyName = fitKey(rawKey)
         keyed = keyed + 1
       end
       local x, y = baseX + (field(e, 'x') or 0), baseY + (field(e, 'y') or 0)
@@ -502,6 +585,7 @@ function M.load(name)
         for _, c in ipairs(children[e.id] or {}) do one(c, x, y, fx, fy, vars, hiding, gen, streak) end
         return
       end
+      callsLeft = callsLeft - 1
       local opts, fillOpt = optsFor(e, keyName, hiding)
       if layer ~= 'hud' and e.follow == 'me' then
         me = me or meNow()
@@ -516,7 +600,29 @@ function M.load(name)
           local _, ih = ctx.image_size(opts.font)
           lh = ih and math.floor(ih / 6) * (opts.scale or 1) or 16
         elseif lh == 0 then lh = 16 end
-        ctx.text(x, y - fy * lh, fill(field(e, 'text') or '', vars, streak), opts)
+        local str, ty = fill(field(e, 'text') or '', vars, streak), y - fy * lh
+        local sx, sy = shakeOffset(field(e, 'shake'))
+        local scale = type(opts.scale) == 'number' and opts.scale or 1
+        local copies = textCopies(field(e, 'outline'), field(e, 'shadow'), scale)
+        -- Copies only where they fit with room left for every element still to draw, and keyed
+        -- (so they move with the text) only with a key left for each of those too.
+        if #copies > 0 and calls + #copies + 1 + callsLeft <= MAX_CALLS
+            and (not keyName or keyed + #copies + keysLeft <= MAX_KEYED) then
+          if keyName then keyed = keyed + #copies end
+          for _, c in ipairs(copies) do
+            local o = copy(opts)
+            o.color, o.blend = c.color, nil
+            if keyName then o.key = fitKey(rawKey .. c.suffix) end
+            if type(o.from) == 'table' then
+              o.from = copy(o.from)
+              if type(o.from.x) == 'number' then o.from.x = o.from.x + c.dx end
+              if type(o.from.y) == 'number' then o.from.y = o.from.y + c.dy end
+            end
+            ctx.text(x + sx + c.dx, ty + sy + c.dy, str, o)
+          end
+          calls = calls + #copies
+        end
+        ctx.text(x + sx, ty + sy, str, opts)
         boxes[e.id] = { x = x, y = y - fy * lh + lh / 2, layer = layer }
       elseif kind == 'image' then
         ctx.image(field(e, 'asset'), left, top, w > 0 and w or nil, h > 0 and h or nil, opts)

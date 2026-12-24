@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { Editor, GROUPS, groupOf, runtimeNeeded } from "../../static/create/editor.js";
-import { FIELDS, fieldsFor, fieldByKey, helpFor, fieldProblem, luaValue } from "../../static/create/help.js";
+import { FIELDS, fieldsFor, fieldByKey, helpFor, fieldProblem, luaValue, EFFECTS } from "../../static/create/help.js";
 import { imageSize, assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf } from "../../static/create/assets.js";
 import { layoutBoxes, offScreen, offScreenAnywhere } from "../../static/create/layout.js";
 import { writeDesign, readDesign, RUNTIME_VERSION } from "../../static/create/design.js";
@@ -29,7 +29,7 @@ test("one at a time is opt-in and survives a design round trip", () => {
 });
 
 test("a design moves to this runtime when it starts using what its own can't draw", () => {
-  assert.equal(RUNTIME_VERSION, "1.4.0");
+  assert.equal(RUNTIME_VERSION, "1.5.0");
   const ed = new Editor(blank());
   const t = ed.add("text");
   ed.addRule({ id: "r", when: "kill.mine", actions: [] });
@@ -58,6 +58,70 @@ test("runtimeNeeded: the oldest runtime that draws a design", () => {
   assert.equal(runtimeNeeded(d({ rules: [{ when: "load", actions: [{ act: "sound", place: "flag" }] }] })), "1.4.0");
   assert.equal(runtimeNeeded(d({ rules: [{ when: "load", actions: [{ act: "burst", spec: { at: "flag" } }] }] })), "1.4.0");
   assert.equal(runtimeNeeded(d({ rules: [{ when: "load", actions: [{ act: "sound", place: "me" }] }] })), null);
+  for (const k of ["outline", "shadow", "shake"]) {
+    assert.equal(runtimeNeeded(d({ elements: [{ id: "t", kind: "text", [k]: EFFECTS[k] }] })), "1.5.0", k);
+  }
+});
+
+test("outline, shadow and shake: text only, checked, written to design.lua, and they move the runtime", () => {
+  const ed = new Editor(blank());
+  const t = ed.add("text");
+  const img = ed.add("image", "hud");
+  const keys = (id) => fieldsFor(ed.element(id), "hud").map((f) => f.key);
+  for (const k of ["outline", "shadow", "shake"]) {
+    assert.ok(keys(t).includes(k), `text has ${k}`);
+    assert.ok(!keys(img).includes(k), `image has no ${k}`);
+  }
+  // In the inspector's order: outline and shadow under Content after Blend, shake under Motion after Spin.
+  const all = FIELDS.map((f) => f.key);
+  assert.deepEqual(all.slice(all.indexOf("opts.blend") + 1, all.indexOf("opts.blend") + 3), ["outline", "shadow"]);
+  assert.equal(all[all.indexOf("opts.spin") + 1], "shake");
+  assert.equal(fieldByKey("shake").section, "Motion");
+
+  const f = (k) => fieldByKey(k);
+  for (const k of ["outline", "shadow", "shake"]) assert.equal(fieldProblem(f(k), EFFECTS[k]), null, `${k} default is fine`);
+  assert.match(fieldProblem(f("outline"), { color: "black", width: 1 }), /hex colour/);
+  assert.match(fieldProblem(f("outline"), { color: "#000", width: 1 }), /hex colour/);
+  assert.equal(fieldProblem(f("outline"), { color: "#00000080", width: 3 }), null);
+  assert.match(fieldProblem(f("outline"), { color: "#000000", width: 4 }), /1, 2 or 3/);
+  assert.match(fieldProblem(f("outline"), { color: "#000000", width: 0 }), /1, 2 or 3/);
+  assert.match(fieldProblem(f("outline"), { color: "#000000", width: 1.5 }), /1, 2 or 3/);
+  assert.match(fieldProblem(f("outline"), "thick"), /a colour and a width/);
+  assert.equal(fieldProblem(f("shadow"), { color: "#000000", dx: -16, dy: 16 }), null);
+  assert.match(fieldProblem(f("shadow"), { color: "#000000", dx: 17, dy: 0 }), /−16 to 16/);
+  assert.match(fieldProblem(f("shadow"), { color: "#000000", dx: 0, dy: -17 }), /−16 to 16/);
+  assert.match(fieldProblem(f("shadow"), { color: "#000000", dx: 0 }), /−16 to 16/);
+  assert.match(fieldProblem(f("shadow"), { color: "#000000", dx: 0, dy: 0 }), /can't be seen/);
+  assert.match(fieldProblem(f("shadow"), { color: "#zzzzzz", dx: 1, dy: 1 }), /Shadow colour/);
+  assert.equal(fieldProblem(f("shake"), { amp: 1, rate: 0.5 }), null);
+  assert.equal(fieldProblem(f("shake"), { amp: 20, rate: 20 }), null);
+  assert.match(fieldProblem(f("shake"), { amp: 0.5, rate: 12 }), /1 to 20 units/);
+  assert.match(fieldProblem(f("shake"), { amp: 21, rate: 12 }), /1 to 20 units/);
+  assert.match(fieldProblem(f("shake"), { amp: 4, rate: 0.4 }), /0.5 to 20 jolts/);
+  assert.match(fieldProblem(f("shake"), { amp: 4, rate: 21 }), /0.5 to 20 jolts/);
+  assert.match(fieldProblem(f("shake"), { amp: 4 }), /0.5 to 20 jolts/);
+  // The help shows the table as design.lua holds it, at the element's top level (not in opts).
+  assert.equal(helpFor(f("outline")).lua, "outline = { color = '#000000', width = 1 }");
+  assert.equal(helpFor(f("shake"), { value: { amp: 6, rate: 8 } }).lua, "shake = { amp = 6, rate = 8 }");
+  // A grid font's colours are multiplied, so the help says copies of a coloured font aren't solid.
+  for (const k of ["outline", "shadow"]) assert.match(f(k).does, /grid font.*coloured one mixes with it/);
+
+  assert.equal(ed.design.runtime, "1.1.0");
+  ed.set(t, "shadow", { color: "#00000099", dx: 2, dy: 3 });
+  assert.equal(ed.design.runtime, RUNTIME_VERSION);
+  ed.undo();
+  assert.equal(ed.design.runtime, "1.1.0", "undo takes the runtime back with the shadow");
+  ed.set(t, "outline", { color: "#102030", width: 2 });
+  ed.set(t, "shake", { amp: 5, rate: 10 });
+  const text = writeDesign(ed.design);
+  assert.match(text, /outline = \{ color = '#102030', width = 2 \}/);
+  assert.ok(text.indexOf("outline = ") < text.indexOf("shake = "), "outline, shadow, shake in a fixed order");
+  const back = new Editor(readDesign(text).design);
+  assert.deepEqual(back.get(t, "outline"), { color: "#102030", width: 2 });
+  assert.deepEqual(back.get(t, "shake"), { amp: 5, rate: 10 });
+  assert.equal(back.design.runtime, RUNTIME_VERSION);
+  back.set(t, "outline", undefined);
+  assert.equal(back.get(t, "outline"), undefined);
 });
 
 test("adding elements: fresh ids, the group's layer, HUD anchored, map ones on my ship", () => {

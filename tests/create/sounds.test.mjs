@@ -238,6 +238,29 @@ test("ogg paths and names", () => {
   assert.ok(!isSound("sounds/a.ogg"), "an .ogg is not a WAV: the page can't read or play it");
 });
 
+test("luaSoundCalls: a string names the file only when it's the whole first argument", () => {
+  const src = [
+    "oss.sound('sounds/kill' .. n .. '.wav')",
+    "oss.sound('sounds/hit.wav', { volume = 0.5 })",
+    "oss.sound( 'sounds/sp.wav' )",
+    "oss.music('sounds/a,b.ogg')",
+    "oss.sound(pick('sounds/x.wav', 2), { key = 'k' })",
+    "oss.sound(\"sounds/q'.wav\")",
+    "oss.sound('sounds/open.wav'",
+    "oss.sound()",
+  ].join("\n");
+  assert.deepEqual(luaSoundCalls([{ path: "scripts/main.lua", data: src }]).map((c) => [c.line, c.asset, c.arg]), [
+    [1, null, "'sounds/kill' .. n .. '.wav'"],
+    [2, "sounds/hit.wav", "'sounds/hit.wav'"],
+    [3, "sounds/sp.wav", "'sounds/sp.wav'"],
+    [4, "sounds/a,b.ogg", "'sounds/a,b.ogg'"],
+    [5, null, "pick('sounds/x.wav', 2)"],
+    [6, "sounds/q'.wav", "\"sounds/q'.wav\""],
+    // A call that goes on to the next line: what's on this one is the argument.
+    [7, "sounds/open.wav", "'sounds/open.wav'"],
+  ]);
+});
+
 test("luaSoundCalls: the pack's own scripts' oss.sound and oss.music calls", () => {
   const src = [
     "local theme = 'sounds/theme.ogg'",

@@ -188,6 +188,14 @@
 }
 .c2-in:focus { border-color: var(--signal); outline: none; }
 .c2-num { flex: 0 0 76px; }
+/* A text's outline, shadow or shake: the switch and colour, then its numbers on a line below. */
+.c2-effect { flex-direction: column; align-items: stretch; gap: 6px; }
+.c2-effect-line { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.c2-effect .c2-num { flex: 0 0 56px; width: 56px; }
+.c2-hex { flex: 1 1 auto; min-width: 0; width: 0; }
+.c2-irow:has(.c2-effect-line + .c2-effect-line) { align-items: flex-start; }
+.c2-irow:has(.c2-effect-line + .c2-effect-line) > .c2-ik,
+.c2-irow:has(.c2-effect-line + .c2-effect-line) > .c2-info { margin-top: 8px; }
 select.c2-in { padding-right: 4px; }
 .c2-range { flex: 1; accent-color: var(--ink); }
 .c2-check { width: 18px; height: 18px; accent-color: var(--ink); }
