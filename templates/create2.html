@@ -146,7 +146,13 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
         <span class="c2-seg" id="e-events"></span>
         <span class="c2-seg"><input id="e-arena" class="c2-in" value="gg" maxlength="200" aria-label="Arena message text">
           <button type="button" id="e-arena-send" class="btn btn-secondary btn-sm">Arena message</button></span>
+        <span class="c2-seg c2-timed" role="group" aria-label="Timed kills">
+          <label>I kill × <input id="e-timed-n" class="c2-in c2-num" type="number" inputmode="numeric" aria-label="How many kills"></label>
+          <label>every <input id="e-timed-t" class="c2-in c2-num" type="number" inputmode="decimal" aria-label="Seconds between kills"> s</label>
+          <button type="button" id="e-timed" class="btn btn-secondary btn-sm" aria-label="Make the timed kills happen">Go</button>
+        </span>
       </div>
+      <p id="e-reload" class="c2-note" role="status"></p>
       <p id="e-meters" class="c2-meters" role="status"></p>
       <p id="e-health" class="c2-msg" role="status"></p>
       <p id="e-stagenote" class="c2-note"></p>

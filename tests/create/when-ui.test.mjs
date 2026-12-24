@@ -19,7 +19,8 @@ after(() => undo());
  * `luaSounds` what the pack's own Lua plays; a test may push onto the returned `files` and re-render
  * to change what the pack holds.
  */
-function tab(build = () => {}, { addSounds, files = ["sounds/a.wav"], luaSounds = () => [], soundSeconds } = {}) {
+function tab(build = () => {}, { addSounds, files = ["sounds/a.wav"], luaSounds = () => [], soundSeconds,
+  fire = () => {}, canFire = () => false, timed } = {}) {
   undo();
   const { $, el, body } = page(IDS);
   undo = installDocument(body);
@@ -27,7 +28,7 @@ function tab(build = () => {}, { addSounds, files = ["sounds/a.wav"], luaSounds 
   build(e);
   const calls = [];
   const view = createWhenView({
-    $, el, ed: () => e, sounds: () => files, soundSeconds, luaSounds, fire: () => {}, canFire: () => false,
+    $, el, ed: () => e, sounds: () => files, soundSeconds, luaSounds, fire, canFire, timed,
     addSounds: async (list) => { calls.push(list); return addSounds ? addSounds(list, files) : []; },
   });
   e.onChange(() => view.render());
@@ -402,4 +403,26 @@ test("the Sound section says so when no script of yours plays a sound", () => {
   assert.ok(t.inList("c2-cath").some((x) => x.textContent === "Sound in your scripts"));
   assert.ok(t.inList("c2-note").some((x) => x.textContent === "No script of yours plays a sound or music."));
   assert.deepEqual(t.inList("c2-warn"), []);
+});
+
+test("Try it on the stage: a counter rule fires its moment as the stage's timed kills say, read at the click", async () => {
+  const plans = [];
+  let timed = { n: 3, every: 1 };
+  const t = tab((e) => {
+    e.addCounter("kills");
+    e.addRule(newRule("kill.mine", e.design));
+    e.setCond(0, { counter: e.counters[0].id, above: 2 });
+    e.addRule(newRule("death", e.design));
+  }, { fire: (p) => plans.push(p), canFire: () => true, timed: () => timed });
+  const tryIt = () => t.$("w-rule").all().find((x) => x.tagName === "BUTTON" && x.textContent === "Try it on the stage");
+  assert.match(tryIt().title, /I kill ×N, every T s/);
+  timed = { n: 5, every: 0.5 }; // changed on the stage after the rule was drawn
+  await tryIt().fire("click");
+  assert.deepEqual(plans.at(-1), { steps: Array(5).fill(["kill.mine", ""]), every: 0.5, timed: true });
+  // A rule without a counter test: one try, a quarter second a step, as before.
+  t.e.selectRule(1);
+  t.view.render();
+  assert.match(tryIt().title, /I die starts it again/);
+  await tryIt().fire("click");
+  assert.deepEqual(plans.at(-1), { steps: [["death", ""]], every: 0.25, timed: false });
 });

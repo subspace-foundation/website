@@ -165,6 +165,10 @@
 .c2-scene { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .c2-scene .c2-screen { margin-left: 0; }
 .c2-scene .c2-in { flex: 0 1 140px; }
+.c2-scene .c2-timed { align-items: center; gap: 6px; }
+.c2-scene .c2-timed label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.c2-scene .c2-timed .c2-num { flex: none; width: 56px; }
+#e-reload:empty { display: none; }
 .c2-meters { margin: 0; font: 12.5px var(--mono); color: var(--muted); }
 .c2-meters:empty { display: none; }
 .c2-over { color: var(--err); }

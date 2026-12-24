@@ -10,7 +10,8 @@ import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf } from "
 import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
 import { writeDesign, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
-import { createLiveStage, detect, missingText, meterRows, healthText, OverrunWindow, EVENTS, SCENES } from "./stage.js";
+import { createLiveStage, detect, missingText, meterRows, soundRow, healthText, OverrunWindow, EVENTS, SCENES,
+  GAP, createPlanRunner, reloadedText, wireTimed } from "./stage.js";
 import { createWhenView } from "./when-page.js";
 import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
@@ -161,6 +162,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     lastZip = report.size;
     overruns = new OverrunWindow();
     $("e-meters").replaceChildren();
+    // What the last pack's stage had going is not this one's.
+    stopPlan();
+    $("e-reload").textContent = "";
     if (live?.started && livePack !== packId) {
       setHealth("warn", `The client is still running ${livePack}: it runs one pack a page. Reload the page to run ${packId} in it.`);
     }
@@ -214,7 +218,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       const bytes = await bytesNow();
       lastZip = bytes.length;
       if (live?.started && livePack === session.packId) {
-        live.run(bytes).catch((e) => setHealth("over", `The client didn't take the new version: ${e.message}`));
+        live.run(bytes).then(reloaded, (e) => setHealth("over", `The client didn't take the new version: ${e.message}`));
       }
       if (!store.available) {
         $("e-saved").textContent = "This browser isn't keeping packs: download what you make.";
@@ -532,6 +536,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       if (b.dataset.mode === "live") b.disabled = !!liveProblem;
     }
     $("e-live").hidden = m !== "live";
+    $("e-reload").hidden = m !== "live";
     $("e-stage").hidden = m !== "sketch";
     $("e-scene").hidden = m !== "live";
     $("e-meters").hidden = m !== "live";
@@ -573,26 +578,31 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       ", which are not this project's work.");
   }
 
+  // Under the stage, not in the game's chat (which, at the top centre, hides the HUD under it).
+  function reloaded(how) {
+    const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    $("e-reload").textContent = reloadedText(how, at);
+  }
+
   function onStats(list) {
     if (!session || !Array.isArray(list)) return;
     const stat = list.find((x) => x.pack_id === session.packId);
     if (!stat) return;
-    const rows = meterRows(stat);
+    const sound = soundRow(stat);
+    const rows = [...meterRows(stat), ...(sound ? [sound] : [])];
     $("e-meters").replaceChildren(...rows.flatMap((r, i) => [i ? " · " : "",
       el("span", { class: r.level === "ok" ? "" : r.level === "warn" ? "c2-warn" : "c2-over", textContent: r.text })]));
     const h = healthText(stat, overruns.add(stat.overruns, performance.now() / 1000));
     setHealth(h.level, h.text);
   }
 
-  function fire(steps) {
-    let at = 0;
-    for (const [kind, arg] of steps) {
-      setTimeout(() => {
-        try { live?.fire(kind, arg); } catch (e) { setHealth("warn", e.message); }
-      }, at);
-      at += 250;
-    }
-  }
+  // A plan's steps, each at its time; a new plan stops what's left of the last one.
+  // A plan's steps, each at its time; a new plan, opening a pack or going back stops the rest.
+  const plans = createPlanRunner((kind, arg) => {
+    try { live?.fire(kind, arg); } catch (e) { setHealth("warn", e.message); }
+  });
+  const fire = (plan) => plans.run(plan);
+  const stopPlan = () => plans.stop();
 
   // ---- assets -----------------------------------------------------------------------------------
 
@@ -944,7 +954,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   $("e-screen").addEventListener("change", () => { screen = SCREENS.find((s) => s.id === $("e-screen").value); renderAll(false); });
   $("e-undo").addEventListener("click", () => ed?.undo());
   $("e-redo").addEventListener("click", () => ed?.redo());
-  $("e-back").addEventListener("click", () => { clearTimeout(saveTimer); if (ed && saveTimer) save(); onBack(); });
+  $("e-back").addEventListener("click", () => { clearTimeout(saveTimer); stopPlan(); if (ed && saveTimer) save(); onBack(); });
   $("e-download").addEventListener("click", () => download().catch((e) => { $("e-saved").textContent = `Not downloaded: ${e.message}`; }));
   $("e-addimg").addEventListener("change", (ev) => { addImages([...ev.target.files]); ev.target.value = ""; });
   $("e-addsnd").addEventListener("change", (ev) => { addSounds([...ev.target.files]); ev.target.value = ""; });
@@ -972,8 +982,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   for (const b of document.querySelectorAll("#e-mode button")) b.addEventListener("click", () => setMode(b.dataset.mode));
   $("e-scenes").replaceChildren(...SCENES.map((x) => el("option", { value: x.id, textContent: x.label })));
   $("e-events").replaceChildren(...EVENTS.map((ev) => el("button", { type: "button", class: "btn btn-secondary btn-sm",
-    textContent: ev.label, onclick: () => fire(ev.fire) })));
-  $("e-arena-send").addEventListener("click", () => fire([["arena", $("e-arena").value]]));
+    textContent: ev.label, onclick: () => fire({ steps: ev.fire, every: GAP }) })));
+  $("e-arena-send").addEventListener("click", () => fire({ steps: [["arena", $("e-arena").value]], every: GAP }));
+  const timedNow = wireTimed({ n: $("e-timed-n"), every: $("e-timed-t"), go: $("e-timed") }, fire);
   for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) b.addEventListener("click", () => setTab(b.dataset.tab));
   const filesView = createFilesView({
     $, el, ed: () => ed, session: () => session, files: () => filesNow(),
@@ -993,7 +1004,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     soundSeconds: (path) => soundSeconds(session?.files ?? [], path),
     luaSounds: () => (session ? luaSoundCalls(withScripts(session.files, ed.scripts)) : []),
     addSounds: (files) => (session ? addSounds(files) : Promise.resolve([])),
-    fire: (steps) => { if (steps) fire(steps); },
+    fire: (plan) => { if (plan) fire(plan); },
+    timed: () => timedNow(),
     canFire: () => mode === "live" && !!live?.started && livePack === session?.packId,
   });
 

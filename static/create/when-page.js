@@ -8,7 +8,7 @@ import {
   ruleTitle, ruleProblems, neverShown, newRule, newAction, trySteps, actionKind, MAX_WITHIN,
   SOUND_LIMITS, soundUse, UNKNOWN_SOUND_SECONDS, soundKey,
 } from "./rules.js";
-import { WARN_AT } from "./stage.js";
+import { WARN_AT, tryPlan, clampTimed } from "./stage.js";
 
 /** How rules run, said once under the list: order matters when two rules share a moment. */
 export const RULE_ORDER_HELP = "Every rule whose moment and test match runs, top to bottom; each action takes effect at once, so a later rule sees what an earlier one changed.";
@@ -16,10 +16,12 @@ export const RULE_ORDER_HELP = "Every rule whose moment and test match runs, top
 /**
  * `ed()` is the open editor; `sounds()` the pack's sound paths; `soundSeconds(path)` a sound's length
  * in seconds, or null when the page can't tell; `luaSounds()` the oss.sound and
- * oss.music calls in the pack's own scripts; `fire(steps)` plays events on the live stage and
- * `canFire()` says whether it's running.
+ * oss.music calls in the pack's own scripts; `fire(plan)` plays a plan's events (stage.js tryPlan)
+ * on the live stage, `canFire()` says whether it's running and `timed()` gives the stage's
+ * timed-kill settings, { n, every }.
  */
-export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, luaSounds = () => [], addSounds = async () => [], fire, canFire }) {
+export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, luaSounds = () => [], addSounds = async () => [], fire, canFire,
+  timed = () => clampTimed() }) {
   let lastText = null; // the text field a catalogue token goes into
   let msg = "";
   let typing = false; // a change from a field being typed in: keep that field, redraw the rest later
@@ -276,10 +278,14 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
     addAct.addEventListener("change", () => { if (addAct.value) e.addAction(i, newAction(addAct.value, e.design)); });
 
     const steps = trySteps(r);
-    const tryBtn = btn("Try it on the stage", () => fire(steps), { disabled: !steps || !canFire(),
+    // The timed-kill settings are read when it's clicked, as the stage's controls say then.
+    const counted = !!(steps && tryPlan(r, steps, timed()).timed);
+    const tryBtn = btn("Try it on the stage", () => fire(tryPlan(r, steps, timed())), { disabled: !steps || !canFire(),
       title: !steps ? "The stage can't make this moment happen; press the key or wait in the game."
         : !canFire() ? "Start the live client first."
-          : "Your streak on the stage keeps counting from one try to the next; I die starts it again." });
+          : counted && r.within !== undefined ? `Makes its moment happen as many times as the stage's "I kill ×N, every T s" says (at least as many as the chain needs), T seconds apart, or closer if the chain's ${r.within} s needs it.`
+          : counted ? "Makes its moment happen as many times, and as far apart, as the stage's \"I kill ×N, every T s\" says, so your other rules can move the counter into range."
+            : "Your streak on the stage keeps counting from one try to the next; I die starts it again." });
     const title = textIn(r.title, (v) => e.setRule(i, "title", v), { "aria-label": "Rule name", placeholder: ruleTitle({ ...r, title: undefined }), maxLength: 80 });
 
     $("w-rule").replaceChildren(

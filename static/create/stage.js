@@ -1,6 +1,7 @@
 // The pack creator's live stage: the SubSpace Foundation Client's browser build, run offline on the
 // pack being made (oss-client's preview export: start_preview, reload_pack, fire and the
-// ossPreviewStats callback). The build puts the client at /create/client/ when it has it. Nothing
+// ossPreviewStats callback; reload_pack_quiet and the stats' music and last_sound where the build
+// has them). The build puts the client at /create/client/ when it has it. Nothing
 // goes over the network but fetching the client itself. The meters and the support checks are
 // plain functions, tested in node.
 
@@ -23,6 +24,30 @@ export function meterRows(stat) {
     const text = `${m.label} ${shown} / ${m.cap}${m.unit ? " " + m.unit : ""}`;
     return { key: m.key, label: m.label, text, level };
   });
+}
+
+// The client API's sound limits (lua-client-api: sound and music): at most 16 of a pack's sounds
+// play at once, starting another stops the oldest; music changes at most twice a second.
+export const SOUND_VOICES = 16;
+export const MUSIC_PER_SECOND = 2;
+
+/**
+ * The sound meter, from one pack's stats: the sounds it started in the last second, and, from a
+ * client that reports them, its music changes and the last sound it played. { text, level } or
+ * null when the client doesn't count sounds.
+ */
+export function soundRow(stat) {
+  if (stat?.sounds === undefined) return null;
+  const n = Math.round(Number(stat.sounds) || 0);
+  const parts = [`Sounds ${n} in the last second`];
+  let level = n >= SOUND_VOICES ? "warn" : "ok";
+  if (stat.music !== undefined) {
+    const m = Math.round(Number(stat.music) || 0);
+    parts.push(`music changes ${m}`);
+    if (m > MUSIC_PER_SECOND) level = "over";
+  }
+  if (typeof stat.last_sound === "string" && stat.last_sound) parts.push(`last ${stat.last_sound}`);
+  return { key: "sounds", text: parts.join(", "), level };
 }
 
 /**
@@ -98,16 +123,107 @@ export const EVENTS = [
 ];
 export const SCENES = [{ id: "solo", label: "Solo: the built-in map, your ship alone" }];
 
+/** The stage's timed kills: "I kill ×N, every T s". Seconds between kills for events fired one by one. */
+export const TIMED = { n: { min: 2, max: 10, value: 3 }, every: { min: 0.2, max: 5, step: 0.1, value: 1 } };
+export const GAP = 0.25;
+
+/** N and T held to TIMED's ranges (N whole, T to a tenth of a second); anything else is its default. */
+export function clampTimed({ n, every } = {}) {
+  const num = (v, d) => (Number.isFinite(Number(v)) && v !== "" && v !== null ? Number(v) : d);
+  const nn = Math.min(TIMED.n.max, Math.max(TIMED.n.min, Math.round(num(n, TIMED.n.value))));
+  const tt = Math.min(TIMED.every.max, Math.max(TIMED.every.min, Math.round(num(every, TIMED.every.value) * 10) / 10));
+  return { n: nn, every: tt };
+}
+
+/** The stage's "I kill ×N, every T s": { steps, every } for the stage's fire. */
+export function timedKills(timed) {
+  const { n, every } = clampTimed(timed);
+  return { steps: Array.from({ length: n }, () => ["kill.mine", ""]), every };
+}
+
+/**
+ * How "Try it on the stage" fires a rule's moment, given its steps (rules.js trySteps) and the
+ * stage's timed-kill settings: { steps, every, timed } or null when the stage can't.
+ * Both use the timed kills' N and T:
+ * - A chain ("in a row, within S seconds"): its moment max(N, as many as the chain needs) times
+ *   (after any kills a streak needs first). The runtime keeps a chain going only while each gap is
+ *   at most S (designer/runtime.lua), so the gap is T, but never more than 80 % of S.
+ * - A rule that tests a counter's value: the moment N times, T seconds apart, so the other rules
+ *   that move the counter get it into range. With a chain too, as a chain.
+ * - Anything else: one step after another, a quarter second apart.
+ */
+export function tryPlan(rule, steps, timed) {
+  if (!steps) return null;
+  const c = rule?.cond || {};
+  const counted = !!c.counter && (c.above !== undefined || c.below !== undefined);
+  const chain = rule?.within !== undefined;
+  if (!counted && !(chain && steps.length > 1)) return { steps, every: GAP, timed: false };
+  const { n, every } = clampTimed(timed);
+  if (!chain) return { steps: Array.from({ length: n }, () => steps).flat(), every, timed: true };
+  // The chain's moment is the last step; the steps before its run (a streak's kills) go first.
+  const moment = steps.at(-1);
+  let run = 0;
+  while (run < steps.length && steps[steps.length - 1 - run][0] === moment[0] && steps[steps.length - 1 - run][1] === moment[1]) run++;
+  const lead = steps.slice(0, steps.length - run);
+  const cap = Math.max(0.001, Math.floor(Math.max(0, Number(rule.within) || 0) * 0.8 * 1000) / 1000);
+  return { steps: [...lead, ...Array.from({ length: Math.max(n, run) }, () => moment)], every: Math.min(every, cap), timed: true };
+}
+
+/**
+ * Runs plans: each step through `fireOne(kind, arg)` at its time. A new plan, or stop(), drops
+ * what's left of the last one. `timers` is for tests.
+ */
+export function createPlanRunner(fireOne, timers = globalThis) {
+  let pending = [];
+  const stop = () => { for (const t of pending) timers.clearTimeout(t); pending = []; };
+  return {
+    stop,
+    run(plan) {
+      stop();
+      const times = stepTimes(plan);
+      pending = plan.steps.map(([kind, arg], i) => timers.setTimeout(() => fireOne(kind, arg), times[i]));
+    },
+    get pending() { return pending.length; },
+  };
+}
+
+/** The line under the stage after an edit reloads the pack: how is run()'s answer, at the time. */
+export function reloadedText(how, at) {
+  return how === "quiet" ? `Reloaded at ${at}.`
+    : `Reloaded at ${at}. This build of the client also says so in its chat for a few seconds.`;
+}
+
+/**
+ * The timed kills' controls: `n` and `every` (number inputs) start at TIMED's defaults and ranges,
+ * and are held to them once changed; `go` fires timedKills through `onGo`. Returns a function that
+ * reads the settings, held to their ranges.
+ */
+export function wireTimed({ n, every, go }, onGo) {
+  const read = () => clampTimed({ n: n.value, every: every.value });
+  for (const [input, f] of [[n, TIMED.n], [every, TIMED.every]]) {
+    Object.assign(input, { min: String(f.min), max: String(f.max), step: String(f.step ?? 1), value: String(f.value) });
+    input.addEventListener("change", () => { const t = read(); n.value = String(t.n); every.value = String(t.every); });
+  }
+  go.addEventListener("click", () => onGo(timedKills(read())));
+  return read;
+}
+
+/** When each step of a plan goes, in milliseconds from now. */
+export function stepTimes({ steps, every = GAP }) {
+  return steps.map((_, i) => Math.round(i * every * 1000));
+}
+
 /**
  * The live client, loaded on first use from `base`. `host` is the element the game's canvas goes
  * in; `onStats` gets the parsed stats about once a second. load() resolves to the build's
- * build.json, or throws with a sentence to show.
+ * build.json, or throws with a sentence to show. `game`, for tests: the client's exports, already
+ * loaded, with `info` as its build.json.
  */
-export function createLiveStage({ host, base = "/create/client/", onStats }) {
-  let game = null;
-  let info = null;
+export function createLiveStage({ host, base = "/create/client/", onStats, game: loaded = null, info: loadedInfo = null }) {
+  let game = loaded;
+  let info = loadedInfo;
   let started = false;
-  let loading = null;
+  let loading = loaded ? Promise.resolve(info) : null;
 
   async function load() {
     loading ??= (async () => {
@@ -143,6 +259,11 @@ export function createLiveStage({ host, base = "/create/client/", onStats }) {
     load,
     get info() { return info; },
     get started() { return started; },
+    /**
+     * Starts the client on the pack, or reloads it. Resolves to "started", "quiet" (a reload the
+     * client keeps out of its chat) or "reloaded" (a client without quiet reloads, which says so in
+     * its chat).
+     */
     async run(bytes, scene = "solo") {
       await load();
       globalThis.ossPreviewStats = (json) => { try { onStats?.(JSON.parse(json)); } catch { /* a bad report is skipped */ } };
@@ -150,9 +271,14 @@ export function createLiveStage({ host, base = "/create/client/", onStats }) {
         started = true;
         adoptCanvas();
         game.start_preview(bytes, scene);
-      } else {
-        game.reload_pack(bytes);
+        return "started";
       }
+      if (typeof game.reload_pack_quiet === "function") {
+        game.reload_pack_quiet(bytes);
+        return "quiet";
+      }
+      game.reload_pack(bytes);
+      return "reloaded";
     },
     fire(kind, arg = "") {
       if (!started) throw new Error("The client isn't running yet.");
