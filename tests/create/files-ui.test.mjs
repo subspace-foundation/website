@@ -344,7 +344,69 @@ test("what a turned layer's Lua can't follow stays in the design, naming the rul
   assert.deepEqual(blockedBy([chain, { id: "k", when: "goal", actions: [show] }], [], [banner]), LAST, "also shown by a rule with no chain");
   assert.deepEqual(blockedBy([chain, { id: "k", when: "goal", actions: [{ act: "show", target: "title", vars: { n: "{chain}" } }] }], [], [shownT]), LAST, "a show's vars with no chain");
   assert.deepEqual(blockedBy([chain], [], [shownT], { [MAIN_PATH]: "print(design.fill('{chain}'))" }), LAST, "the pack's own Lua");
-  assert.deepEqual(blockedBy([chain], [], [shownT], { "scripts/hud.lua": "-- {chain} in an earlier turn" }), LAST, "another script");
+  assert.deepEqual(blockedBy([chain], [], [shownT], { "scripts/hud.lua": "local s = '{chain} kills'" }), LAST, "another script");
+  assert.equal(blockedBy([chain], [], [shownT], { "scripts/hud.lua": "-- {chain} is the count\n--[[\n{chain}\n]]\n--[==[\n{chain}\n]==]" }), null, "a comment");
+});
+
+test("a turned layer's own {chain} counts only where it relies on the runtime's last chain", () => {
+  const T = { ...TITLE, outline: undefined };
+  // The HUD turned first, then a World chain banner: does the HUD's Lua stop the World turning?
+  const second = (hud, hudRules) => {
+    const ed = new Editor(design([{ ...hud }]), { scripts: { [MAIN_PATH]: MAIN_LUA_STUB } });
+    ed.change((d) => { d.rules = hudRules; });
+    const t1 = turnIntoLua(ed, "hud");
+    assert.equal(t1.ok, true, t1.why);
+    ed.change((d) => {
+      d.elements.push({ id: "w", kind: "text", layer: "world", text: "{chain}", visible: "shown" });
+      d.rules.push({ id: "wr", when: "kill.mine", within: 3, actions: [{ act: "show", target: "w" }] });
+    });
+    return { lua: ed.scripts[MAIN_PATH], t: turnLayer(ed.design, "world", ed.scripts[MAIN_PATH], ed.scripts) };
+  };
+  const banner = second({ ...T, visible: "shown", text: "{chain} {chain.title}" }, [{ id: "r", when: "kill.mine", within: 2, actions: [{ act: "show", target: "title" }] }]);
+  assert.doesNotMatch(banner.lua, /last chain/);
+  assert.match(banner.lua, /design\.fill\('\{chain\} \{chain\.title\}'/, "its {chain} is there, filled from its own show");
+  assert.equal(banner.t.ok, true, banner.t.why);
+  const plain = second({ ...T, text: "best {chain}" }, []);
+  assert.match(plain.lua, /^-- Its \{chain\} is the runtime's last chain, which the design's "within" rules count\.$/m);
+  assert.equal(plain.t.ok, false, "the HUD's {chain} still counts the World's rule");
+  assert.deepEqual(plain.t.blocked.map((b) => b.id), ["w"]);
+  // Only the layer's own elements and rules mark it: a {chain} the design keeps elsewhere doesn't.
+  const kept = { id: "k", kind: "text", layer: "world", text: "{chain}" };
+  const hudOnly = turnLayer({ ...design([{ ...T }, kept]), rules: [{ id: "s", when: "goal", actions: [{ act: "set", target: "k", field: "text", value: "{chain}" }] }] }, "hud");
+  assert.equal(hudOnly.ok, true, hudOnly.why);
+  assert.doesNotMatch(hudOnly.lua, /last chain/);
+});
+
+test("the pack's Lua that reads a chain, or names elements it can't be sure of, keeps them in the design", () => {
+  const T = { ...TITLE, outline: undefined, visible: "shown" };
+  // main.lua is the stub, with the line given after it.
+  const why = (rules, scripts) => {
+    const s = { ...scripts };
+    if (s[MAIN_PATH] !== undefined) s[MAIN_PATH] = `${MAIN_LUA_STUB}\n${s[MAIN_PATH]}\n`;
+    const t = turnLayer({ ...design([T]), rules }, "hud", s[MAIN_PATH], s);
+    assert.ok(t.ok || t.blocked.length, t.why);
+    return t.ok ? null : t.blocked.map((b) => `${b.id}: ${b.why}`);
+  };
+  const r = { id: "r", when: "kill.mine", within: 2, actions: [{ act: "show", target: "title" }] };
+  const READS = "title: Rule “r” counts in a row, and the pack's own Lua reads that count with design.chain, which would stay 0.";
+  for (const call of ["design.chain('kill.mine', 2)", 'design.chain("kill.mine", 2.0)', "design.chain('kill.mine', secs)", "local c = design.chain", "design['chain']('kill.mine', 2)"])
+    assert.deepEqual(why([r], { [MAIN_PATH]: `print(${call})` }), [READS], call);
+  assert.equal(why([r], { [MAIN_PATH]: "print(design.chain('kill.mine', 5))" }), null, "another count");
+  assert.equal(why([r], { [MAIN_PATH]: "print(design.chain('flag', 2))" }), null, "another moment");
+  assert.equal(why([r], { [MAIN_PATH]: "-- design.chain('kill.mine', 2)" }), null, "a comment");
+  assert.equal(why([r, { id: "s", when: "kill.mine", within: 2, actions: [{ act: "sound", asset: "sounds/a.wav" }] }],
+    { [MAIN_PATH]: "print(design.chain('kill.mine', 2))" }), null, "a rule that stays counts it");
+  assert.equal(why([{ ...r, actions: [...r.actions, { act: "sound", asset: "sounds/a.wav" }] }],
+    { [MAIN_PATH]: "print(design.chain('kill.mine', 2))" }), null, "the rule stays, and counts it");
+  // An id that isn't written out could be one of these.
+  const UNSURE = "scripts/more.lua: It calls design.show, hide or set with an id that isn't written out, which could be one of these: once they're Lua, those calls wouldn't reach them.";
+  const shown = [r];
+  for (const call of ["design.show(id)", "design.hide(ids[1])", "design.set(name, 'text', 'x')", "local show = design.show", "design['show']('title')"])
+    assert.deepEqual(why(shown, { "scripts/more.lua": call }), [UNSURE], call);
+  for (const call of ["design.show('other')", "design.settings = 1", "-- design.show(id)", "design.install()"])
+    assert.equal(why(shown, { "scripts/more.lua": call }), null, call);
+  const t = turnLayer({ ...design([T]), rules: shown }, "hud", undefined, { "scripts/more.lua": "design.show(id)" });
+  assert.equal(t.why, "The layer can't be drawn the same by plain Lua beside the design.");
 });
 
 test("an element only the pack's own Lua shows or changes stays in the design", () => {

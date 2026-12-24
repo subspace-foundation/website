@@ -271,14 +271,18 @@ function rulesOn(design, ids) {
  * which a rule leaving the design would stop feeding: anywhere in the pack's scripts, or in the
  * design where no chain of its own fills it. A text's {chain} is filled from the show that shows
  * it (its own, or the shown group it's in, the innermost), and only a "within" rule's show passes
- * a chain; so are that show's vars.
+ * a chain; so are that show's vars. In scripts, a turned layer's own Lua counts only when its
+ * header says it relies on the last chain (LAST_CHAIN), and comments not at all. With `only`
+ * (element ids), just those elements and the rules' actions on them are looked at: what a turned
+ * layer's header says.
  */
-function onLastChain(design, scripts) {
+function onLastChain(design, scripts, only = null) {
   const has = (v) => JSON.stringify(v ?? "").includes("{chain");
-  if (Object.values(scripts).some((s) => typeof s === "string" && s.includes("{chain"))) return true;
+  if (Object.values(scripts).some((s) => typeof s === "string" && (LAST_CHAIN_RE.test(s) || luaCode(s).includes("{chain")))) return true;
   const els = design.elements || [];
   const byId = new Map(els.map((e) => [e.id, e]));
-  const shows = (design.rules || []).flatMap((r) => (r.actions || []).filter((a) => a.act === "show").map((a) => ({ r, a })));
+  const mine = (id) => !only || only.has(id);
+  const shows = (design.rules || []).flatMap((r) => (r.actions || []).filter((a) => a.act === "show" && mine(a.target)).map((a) => ({ r, a })));
   const tracked = (e) => e.visible === "shown" || !!byId.get(e.parent)?.one_at_a_time;
   // Shown only by "within" rules: every show of it passes a chain.
   const chained = (e) => { const s = shows.filter((x) => x.a.target === e.id); return s.length > 0 && s.every((x) => x.r.within > 0); };
@@ -286,17 +290,38 @@ function onLastChain(design, scripts) {
     for (let p = e, seen = 0; p && seen <= els.length; p = byId.get(p.parent), seen++) if (tracked(p)) return chained(p);
     return false;
   };
-  for (const e of els) if (has(e.text) && !ownChain(e)) return true;
+  for (const e of els) if (mine(e.id) && has(e.text) && !ownChain(e)) return true;
   for (const { r, a } of shows) if (has(a.vars) && !(r.within > 0)) return true;
   for (const r of design.rules || []) for (const a of r.actions || []) {
-    if (a.act === "set" && a.counter == null && has(a.value)) { const e = byId.get(a.target); if (!e || !ownChain(e)) return true; }
+    if (a.act === "set" && a.counter == null && mine(a.target) && has(a.value)) { const e = byId.get(a.target); if (!e || !ownChain(e)) return true; }
   }
   return false;
 }
 
+// A turned layer's own Lua, in a script: from its first line to its last. Its {chain}s are filled
+// from the shows that pass one, unless its header says otherwise (LAST_CHAIN).
+const TURNED_RE = /^-- [^\n]+ layer, turned into Lua by the pack creator \([^\n]*\n[\s\S]*?^-- \(end of the [^\n]+ layer\)$/gm;
+const LAST_CHAIN = `-- Its {chain} is the runtime's last chain, which the design's "within" rules count.`;
+const LAST_CHAIN_RE = new RegExp(`^${LAST_CHAIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m");
+// A script's Lua as it runs: without turned layers' own Lua, or comments.
+const luaCode = (s) => s.replace(TURNED_RE, "").replace(/--\[(=*)\[[\s\S]*?\]\1\]/g, "").replace(/--[^\n]*/g, "");
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // The pack's own Lua naming an element to design.show, hide or set it: those stop reaching it.
 const namedByLua = (scripts, id) => Object.values(scripts).some((s) => typeof s === "string"
-  && new RegExp(`design\\s*\\.\\s*(show|hide|set)\\s*\\(\\s*(['"])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\2`).test(s));
+  && new RegExp(`design\\s*\\.\\s*(show|hide|set)\\s*\\(\\s*(['"])${escRe(id)}\\2`).test(luaCode(s)));
+// The scripts that use design.show, hide, set or chain other than by a call with a written-out
+// string first: an id or a chain the pack creator can't tell.
+const unwritten = (scripts, fns) => Object.entries(scripts).filter(([, s]) => {
+  if (typeof s !== "string") return false;
+  const code = luaCode(s);
+  if (new RegExp(`design\\s*\\.\\s*(${fns})\\b(?!\\s*\\(\\s*['"])`).test(code)) return true;
+  // design[...]: a written-out name other than these is fine.
+  return [...code.matchAll(/design\s*\[\s*(?:(['"])(\w*)\1)?/g)].some((m) => m[1] === undefined || new RegExp(`^(${fns})$`).test(m[2]));
+}).map(([path]) => path);
+// The scripts that read a chain with design.chain(moment, secs).
+const readsChain = (scripts, moment, secs) => Object.values(scripts).some((s) => typeof s === "string"
+  && [...luaCode(s).matchAll(new RegExp(`design\\s*\\.\\s*chain\\s*\\(\\s*(['"])${escRe(moment)}\\1\\s*,\\s*([^)]*?)\\s*\\)`, "g"))]
+    .some((m) => !/^[\d.]+$/.test(m[2]) || Number(m[2]) === Number(secs)));
 // A Lua comment can't hold a line break: an id in one keeps to its line.
 const oneLine = (s) => String(s).replace(/[\u0000-\u001f\u007f]/g, " ");
 
@@ -349,14 +374,24 @@ export function turnLayer(design, groupId, main = undefined, scripts = {}) {
     else if ((e.visible === "shown" || oneOfKid) && !shownByRule.has(e.id))
       blocked.push({ id: e.id, why: "It waits to be shown, and no rule shows it: only the pack's own Lua could, and design.show wouldn't reach it as Lua." });
   }
-  // A "within" rule leaving the design stops feeding the runtime's last chain.
+  for (const path of unwritten(texts, "show|hide|set"))
+    blocked.push({ id: path, script: true, why: "It calls design.show, hide or set with an id that isn't written out, which could be one of these: once they're Lua, those calls wouldn't reach them." });
+  // A "within" rule leaving the design stops feeding the runtime's last chain, and its own count,
+  // unless a rule that stays counts the same.
+  const leaves = (t) => t.mine.length === (t.r.actions || []).length;
+  const gone = new Set(turned.filter(leaves).map((t) => t.r));
   for (const t of turned) {
-    if (t.r.within > 0 && t.mine.length === (t.r.actions || []).length && onLastChain(design, texts))
+    if (!(t.r.within > 0) || !leaves(t)) continue;
+    if (onLastChain(design, texts))
       blocked.push({ id: t.mine[0].target, why: `${ruleName(t.r, t.i)} counts in a row, and a {chain} that the runtime fills from the last such count would stop counting it.` });
+    const counted = (design.rules || []).some((r) => !gone.has(r) && r.when === t.r.when && r.within === t.r.within);
+    if (!counted && (readsChain(texts, t.r.when, t.r.within) || unwritten(texts, "chain").length))
+      blocked.push({ id: t.mine[0].target, why: `${ruleName(t.r, t.i)} counts in a row, and the pack's own Lua reads that count with design.chain, which would stay 0.` });
   }
   if (blocked.length) {
-    const n = new Set(blocked.map((b) => b.id)).size;
-    return { ok: false, blocked, why: `${n === 1 ? "One element" : `${n} elements`} can't be drawn the same by plain Lua beside the design.` };
+    const n = new Set(blocked.filter((b) => !b.script).map((b) => b.id)).size;
+    const what = n === 0 ? "The layer" : n === 1 ? "One element" : `${n} elements`;
+    return { ok: false, blocked, why: `${what} can't be drawn the same by plain Lua beside the design.` };
   }
 
   const layer = group.layer;
@@ -555,6 +590,8 @@ export function turnLayer(design, groupId, main = undefined, scripts = {}) {
   const lines = [
     `-- ${group.label} layer, turned into Lua by the pack creator (${ids.length} element${ids.length === 1 ? "" : "s"}: ${oneLine(ids.join(", "))}).`,
     `-- It's yours now: the creator won't change it, and design.show, hide and set no longer reach these.`,
+    // So that a later turn knows this Lua still relies on the design's chain rules.
+    ...(onLastChain(design, {}, new Set(ids)) ? [LAST_CHAIN] : []),
     ...(turned.length ? [`-- The rules that showed, hid or set them are here too, as design.on handlers; the design keeps the rest.`] : []),
     `-- It draws where the layer drew: ${rIdx.length ? `${before ? "before" : "after"} ${rest}` : `as ${hook} did`}, inside design.install's hooks.`,
     "do",
