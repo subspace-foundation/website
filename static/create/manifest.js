@@ -16,7 +16,7 @@ const COMPONENT = /^[a-z0-9._-]+$/;
 const DESCRIPTION_MAX = 280;
 const TYPES = {
   scripts: ["lua"],
-  sounds: ["wav", "wa2"],
+  sounds: ["wav", "wa2", "ogg"], // ogg: Ogg Vorbis, for api_version 2 or later (needs_api_2)
   assets: ["png", "bmp", "bm2", "wav", "wa2", "json", "txt"],
 };
 

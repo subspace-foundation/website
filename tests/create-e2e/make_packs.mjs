@@ -10,6 +10,7 @@ import { writeManifest, LIMITS } from "../../static/create/manifest.js";
 import { writeZip } from "../../static/create/zip.js";
 import { TONES, wavBytes, soundPath } from "../../static/create/sounds.js";
 import { png } from "../create/png.mjs";
+import { ogg } from "../create/ogg.mjs";
 import { labPack } from "../../static/create/lab/page.js";
 import { ship, shipSet, sheet as shipSheet } from "../../static/create/lab/procgen.js";
 
@@ -32,6 +33,8 @@ const sheetPng = png(320, 128, (x, y) => {
   return v > -12 && v < 10 && Math.abs(u) < (v + 12) / 3 ? [230, 180, 60, 255] : [0, 0, 0, 0];
 });
 const sheet = { path: "assets/ship-7.png", data: sheetPng };
+// Ten seconds of Ogg Vorbis (pack-format 0.3.0): for script API 2 only.
+const music = { path: "sounds/theme.ogg", data: ogg() };
 
 const GOOD = {
   blank: { files: [], sheets: [] },
@@ -42,6 +45,7 @@ const GOOD = {
     files: [sheet, script, ...Object.keys(TONES).map((k) => ({ path: soundPath(k), data: wavBytes(TONES[k].make()) }))],
     sheets: [{ id: 7, asset: sheet.path }],
   },
+  ogg: { meta: meta("ogg", { api_version: 2 }), files: [script, sound, music], sheets: [] },
 };
 
 // The Ship Lab's packs: one procedural ship, and a set of eight (sheet ids 1-8), as its page builds them.
@@ -84,6 +88,11 @@ const BAD = {
   "too-many-files": {
     code: "too_many_files",
     input: () => ({ meta: meta("many"), files: Array.from({ length: LIMITS.files }, (_, i) => ({ path: `assets/n${String(i).padStart(3, "0")}.txt`, data: enc.encode(String(i)) })) }),
+  },
+  // The same Ogg sound in a pack at script API 1.
+  "ogg-api-1": {
+    code: "needs_api_2",
+    input: () => ({ meta: meta("ogg-api-1"), files: [script, music] }),
   },
   "bad-version": {
     code: "invalid_version",

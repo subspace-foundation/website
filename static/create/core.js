@@ -3,7 +3,7 @@
 // node tests and CI's oss-pack check all build packs the same way.
 
 import { writeZip, byteOrder } from "./zip.js";
-import { fieldProblems, pathProblem, sheetProblems, writeManifest, LIMITS } from "./manifest.js";
+import { fieldProblems, pathProblem, sheetProblems, writeManifest, LIMITS, API_VERSION } from "./manifest.js";
 
 const enc = new TextEncoder();
 
@@ -47,11 +47,25 @@ export function fileProblems(files) {
 }
 
 /**
+ * The spec's needs_api_2: in a pack whose api_version is 1, each Ogg Vorbis sound, in the zip's
+ * order (paths in byte order, as buildPack writes them and oss-pack reports them). An API 1 pack
+ * then still loads on a client that knows only WAV.
+ */
+export function oggProblems(files, apiVersion = API_VERSION) {
+  if (apiVersion >= 2) return [];
+  return files.filter((f) => /^sounds\/.*\.ogg$/.test(f.path)) // sounds/.ogg is a path too
+    .sort((a, b) => byteOrder(a.path, b.path)).map((f) => ({ code: "needs_api_2", where: f.path,
+    message: `${f.path} is Ogg Vorbis audio, which needs api_version 2 or later.` }));
+}
+
+/**
  * Build a pack. Returns { ok: true, zip, sha256, size, unpacked, manifest, name } or
  * { ok: false, problems: [{ code, where, message }] }.
  */
 export async function buildPack({ meta, files, sheets = [] }, opts = {}) {
   const problems = [...fieldProblems(meta), ...fileProblems(files), ...sheetProblems(sheets, files.map((f) => f.path))];
+  // Only once the paths and fields are good, as the spec's archive checks order it.
+  if (!problems.length) problems.push(...oggProblems(files, meta.api_version || API_VERSION));
   if (problems.length) return { ok: false, problems };
 
   const sorted = [...files].sort((a, b) => byteOrder(a.path, b.path));
