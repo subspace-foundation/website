@@ -410,15 +410,26 @@ export function zoneChangeLines(look, changes, unset = "the zone's look") {
   });
 }
 
-/** Spaces out the zone checks a page sends, since the link limits them only by `busy`: each call
-    of the returned function takes the next slot at least `gap` ms after the one before, before it
-    sleeps, so calls that overlap go one after another rather than all at once. */
+/** Spaces out the zone checks a page sends, since the link limits them only by `busy`. The
+    returned function, given `current()` (false once the check is overtaken), waits its turn: calls
+    that overlap go one after another rather than all at once, each at least `gap` ms after the last
+    check sent. It answers true when the check may be sent now, and it then takes that slot; false
+    when the check was overtaken before its turn or while it waited, and then it takes none, so the
+    next check isn't kept waiting for one that was never sent (website#526). */
 export function pacer(gap, now = () => Date.now(), sleep = (ms) => new Promise((done) => setTimeout(done, ms))) {
   let last = -Infinity;
-  return async () => {
-    const t = now(), at = Math.max(t, last + gap);
-    last = at;
-    if (at > t) await sleep(at - t);
+  let chain = Promise.resolve();
+  return (current = () => true) => {
+    const turn = chain.then(async () => {
+      if (!current()) return false;
+      const t = now(), at = Math.max(t, last + gap);
+      if (at > t) await sleep(at - t);
+      if (!current()) return false;
+      last = at;
+      return true;
+    });
+    chain = turn.then(() => {}, () => {});
+    return turn;
   };
 }
 
@@ -527,6 +538,12 @@ export function showLookEditor(box, kit) {
   /** The rows with those the zone has since refused as not the owner's locked. */
   const curRows = () => rows.map((r) => (lockedNow.has(r.s.key) && !r.locked ? { ...r, locked: true } : r));
   const pendingArgs = () => lookArgs(curRows(), own, start, edits, { baseKnown, values });
+  // Each review is numbered: an edit (refresh) or a newer review moves the number on, and a zone
+  // check that answers for an older one is dropped. `checking`: the review whose check is pending, 0
+  // for none; Save, Reset and each row's "Use the zone's look" stay off meanwhile (website#526).
+  let reviewSeq = 0, checking = 0;
+  const rowResets = new Set(); // the rows' "Use the zone's look" buttons drawn now
+  const rowResetsOff = (off) => { for (const b of rowResets) b.disabled = off; };
   const notes = () => new Map(curRows().filter((r) => !r.locked).map((r) => [r.s.key, outsideNote(r.s, look.variants, own, r.narrow)]).filter(([, w]) => w));
   const grids = new Map(rows.filter((r) => !r.locked).map((r) => [r.s.key, gridNote(r.s, r.narrow)]).filter(([, w]) => w));
 
@@ -574,6 +591,7 @@ export function showLookEditor(box, kit) {
   function render() {
     controls.replaceChildren();
     rowNodes.clear();
+    rowResets.clear();
     for (const g of groupsOf(rows)) {
       const panel = el("section", "lk-panel");
       const gh = el("h6", "lk-group", g.name);
@@ -605,6 +623,8 @@ export function showLookEditor(box, kit) {
       const rb = button("Use the zone's look", "btn btn-text");
       rb.type = "button";
       rb.setAttribute("aria-label", `Use the zone's look for ${s.name || s.key}`);
+      rb.disabled = checking !== 0;
+      rowResets.add(rb);
       rb.addEventListener("click", () => removeOwn(s, rb));
       head.append(rb);
     } else head.append(el("span", "lk-tag", `From ${inheritedOf(s)}`));
@@ -967,6 +987,7 @@ export function showLookEditor(box, kit) {
       the same save the review applies — then the look is re-read and only that row returns to what
       it inherits; the other rows keep their values and any edits not applied. */
   async function removeOwn(s, b) {
+    if (b.disabled || checking) return; // a check is pending: its answer would overwrite this one's
     say(msg, "Applying…", "info");
     b.disabled = true;
     const args = { [LOOK + s.key]: null };
@@ -1039,11 +1060,6 @@ export function showLookEditor(box, kit) {
     });
   }
 
-  // Each review is numbered: an edit (refresh) or a newer review moves the number on, and a zone
-  // check that answers for an older one is dropped. `checking`: the review whose check is pending, 0
-  // for none; Save and Reset stay off meanwhile.
-  let reviewSeq = 0, checking = 0;
-
   async function showReview(args, reset = false) {
     const my = ++reviewSeq;
     review.replaceChildren();
@@ -1055,12 +1071,14 @@ export function showLookEditor(box, kit) {
       say(msg, "Asking the zone what would change…", "info");
       saveB.disabled = true;
       resetB.disabled = true;
+      rowResetsOff(true);
       checking = my;
       const r = await kit.check(args, () => my === reviewSeq);
       if (checking === my) {
         checking = 0;
         saveB.disabled = false;
         resetB.disabled = !Object.keys(resetArgs(curRows(), own)).length;
+        rowResetsOff(false);
       }
       if (my !== reviewSeq) {
         // the look changed while the zone was checking: what it said is about the old one
