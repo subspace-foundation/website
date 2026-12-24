@@ -128,24 +128,71 @@ export function mainEnding(lines) {
   return n["\r\n"] > n["\n"] && n["\r\n"] >= n["\r"] ? "\r\n" : n["\r"] > n["\n"] ? "\r" : "\n";
 }
 
+/** The most cells the line diff in keepEndings will use; past it, the lines between the common
+    start and end are taken as all changed (a script that big, edited in many places at once). */
+const DIFF_CELLS = 1 << 20;
+
 /**
- * `next` (as a textarea holds it, LF only) with the line endings `old` had: the lines before and
- * after the part that changed keep their own endings, and new lines take the file's main ending.
+ * `next` (as a textarea holds it, LF only) with the line endings `old` had. Each line of `next`
+ * that is a line of `old` (by a line diff: the common start and end, then a longest common
+ * subsequence of the lines between) keeps its ending; so does a line edited in place, where a run
+ * of changed lines has as many lines as the run it replaced. Other new lines take the file's main
+ * ending. Where a lone CR would be followed by an empty line ending in LF, which reads back as
+ * one CRLF and loses a line, the new one of the two takes CRLF instead.
  */
 export function keepEndings(old, next) {
   const was = splitLines(old);
   const now = next.replace(/\r\n?/g, "\n").split("\n");
   const nl = mainEnding(was);
+  // from[k]: the line of `old` that line k of `next` is, or -1 for a new one
+  const from = new Array(now.length).fill(-1);
   let pre = 0;
-  while (pre < now.length - 1 && pre < was.length - 1 && was[pre].text === now[pre]) pre++;
+  while (pre < now.length - 1 && pre < was.length - 1 && was[pre].text === now[pre]) { from[pre] = pre; pre++; }
   let suf = 0;
-  while (suf < now.length - pre && suf < was.length - pre && was[was.length - 1 - suf].text === now[now.length - 1 - suf]) suf++;
-  return now.map((t, k) => {
-    if (k === now.length - 1) return t;
-    if (k < pre) return t + was[k].eol;
-    if (k >= now.length - suf) return t + (was[was.length - (now.length - k)].eol || nl);
-    return t + nl;
-  }).join("");
+  while (suf < now.length - pre && suf < was.length - pre && was[was.length - 1 - suf].text === now[now.length - 1 - suf]) {
+    from[now.length - 1 - suf] = was.length - 1 - suf;
+    suf++;
+  }
+  matchLines(was, now, pre, was.length - suf, pre, now.length - suf, from);
+  // a run of changed lines as long as the run it replaced: each line edited in place
+  const kept = from.map((i) => i >= 0);
+  for (let k = 0, i = 0; k <= now.length; k++) {
+    if (k < now.length && from[k] < 0) continue;
+    const to = k < now.length ? from[k] : was.length;
+    let start = k - 1;
+    while (start >= 0 && from[start] < 0) start--;
+    const gap = k - start - 1;
+    if (gap > 0 && to - i === gap) for (let g = 0; g < gap; g++) from[start + 1 + g] = i + g;
+    i = to + 1;
+  }
+  const eol = now.map((t, k) => (k === now.length - 1 ? "" : from[k] >= 0 ? was[from[k]].eol || nl : nl));
+  for (let k = 0; k + 1 < now.length; k++) {
+    if (eol[k] === "\r" && now[k + 1] === "" && eol[k + 1] === "\n") {
+      if (kept[k + 1] && !kept[k]) eol[k] = "\r\n";
+      else eol[k + 1] = "\r\n";
+    }
+  }
+  return now.map((t, k) => t + eol[k]).join("");
+}
+
+/** Pairs lines `was[a0..a1)` with `now[b0..b1)` by a longest common subsequence of their texts,
+    writing each pair into `from` (index in `now` → index in `was`). Leaves them unpaired past
+    DIFF_CELLS. */
+function matchLines(was, now, a0, a1, b0, b1, from) {
+  const n = a1 - a0, m = b1 - b0;
+  if (n <= 0 || m <= 0 || (n + 1) * (m + 1) > DIFF_CELLS) return;
+  const w = m + 1;
+  const len = new Int32Array((n + 1) * w); // len[i*w+j]: the LCS of was[a0+i..a1) and now[b0+j..b1)
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      len[i * w + j] = was[a0 + i].text === now[b0 + j] ? len[(i + 1) * w + j + 1] + 1 : Math.max(len[(i + 1) * w + j], len[i * w + j + 1]);
+    }
+  }
+  for (let i = 0, j = 0; i < n && j < m;) {
+    if (was[a0 + i].text === now[b0 + j]) { from[b0 + j] = a0 + i; i++; j++; }
+    else if (len[(i + 1) * w + j] >= len[i * w + j + 1]) i++;
+    else j++;
+  }
 }
 
 const BOM = "\uFEFF";
