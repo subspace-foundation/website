@@ -67,6 +67,7 @@ function arenaMap(spawns = false) {
 }
 
 /** The site and one linked zone, answering as site-service and zone-link do. `opts`: { map, pending,
+    features (arena_content's bundles), catalogue (the zone's catalogue entries),
     slowArenas, directory, refuseRename } (refuseRename: an item id whose renames are refused) (directory: the public arena directory's pages, each a list of entries). `calls` logs [what, detail] in the order asked. */
 function site(opts = {}) {
   const calls = [], dirCalls = [];
@@ -147,6 +148,7 @@ function site(opts = {}) {
       lib = [...lib, { id: `m${kept}`, kind: "map", name, size: 1, updated_at: kept }];
       return json({ id: `m${kept}`, kind: "map", name });
     }
+    if (u === `/api/me/zones/${ZONE}/catalogue` && opts.catalogue) return json({ features: opts.catalogue });
     if (u === `/api/me/zones/${ZONE}/ops`) {
       const { op, args } = JSON.parse(init.body);
       calls.push([op, args]);
@@ -158,7 +160,7 @@ function site(opts = {}) {
       if (op === "set_arena_map") await putHeld;
       if (op === "set_arena_map") return json({ ok: { map: { name: args.file, size: args.size }, pending: !!opts.pending } });
       if (op === "arena_content" && ++contentCalls === 1) await contentHeld; // slowContent: only the first read
-      if (op === "arena_content") return json({ ok: { map: opts.zoneMap ? null : { name: "duel-pit.lvl", size: 1, sha256: "ab".repeat(32) }, pending_map: opts.pendingMap ? { name: "duel-pit.lvl", size: 1, sha256: "cd".repeat(32) } : null, settings: opts.settings ?? ["X", "Y", "Radius"].map((k) => ({ section: "Spawn", key: `Team0-${k}` })) } });
+      if (op === "arena_content") return json({ ok: { features: opts.features || [], map: opts.zoneMap ? null : { name: "duel-pit.lvl", size: 1, sha256: "ab".repeat(32) }, pending_map: opts.pendingMap ? { name: "duel-pit.lvl", size: 1, sha256: "cd".repeat(32) } : null, settings: opts.settings ?? ["X", "Y", "Radius"].map((k) => ({ section: "Spawn", key: `Team0-${k}` })) } });
       if (op === "set_arena_settings") return json({ ok: {} });
       return json({ error: { code: "unknown_op", message: "" } }, 400);
     }
@@ -199,7 +201,8 @@ test("an arena's map is asked for at once, before the arena list answers, and op
   assert.equal(ed.$("publish").disabled, true, "nothing to put on yet");
   assert.equal(ed.$("publish").title, "duel-pit has this map already: change it first.");
   assert.equal(ed.$("backarena").href, `/my-arenas/#zone=${ZONE}&arena=duel-pit&tab=map`);
-  assert.equal(ed.$("backarena").textContent, "Back to duel-pit");
+  assert.equal(ed.$("backarena").textContent, "Back to the arena builder");
+  assert.equal(ed.$("backarena").getAttribute("aria-label"), "Back to the arena builder for duel-pit");
   assert.equal(ed.$("libtoggle").getAttribute("aria-expanded"), "false", "Your maps folds away once the map is open");
   assert.ok(ed.$("libpanel").classList.contains("folded"));
   assert.deepEqual(asked, [], "opening the arena's map asks nothing");
@@ -1311,4 +1314,82 @@ test("a slow first read of the arena doesn't undo what a Put on learned meanwhil
   await ed.$("publish").click(); await ed.settle();
   assert.equal(asked.filter((t) => /own map/.test(t)).length, 1, "not asked again");
   assert.equal(s.ops().filter((w) => w === "set_arena_map").length, 2);
+});
+
+/* ------------------------------------------------- Game modes on <arena> (website#478) */
+
+/** Duel as the catalogue gives it: two spawns an owner places, read from team spawn labels. */
+const DUEL_ENTRY = {
+  id: "foundation.duel", version: "0.1.0", name: "Duel", summary: "One against one.",
+  settings: [{ key: "SpawnA", type: "region", label: "First spawn" }, { key: "SpawnB", type: "region", label: "Second spawn" }],
+  owner: { settings: { SpawnA: {}, SpawnB: {} } }, pack_settings: {}, versions: {},
+};
+const DUEL_ON = [{ id: "foundation.duel", version: "0.1.0", name: "Duel", settings: {} }];
+const lines = (ed) => ed.$("arenamodeslist").all().filter((e) => e.tag === "li").map((li) => li.textContent);
+
+test("opened on an arena, the side column lists its game modes with the builder's checklist", async () => {
+  const s = site({ map: arenaMap(true), features: DUEL_ON, catalogue: [DUEL_ENTRY] });
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle(60);
+  assert.equal(ed.$("arenamodes").hidden, false);
+  assert.equal(ed.$("arenamodestitle").textContent, "Game modes on duel-pit");
+  assert.deepEqual(lines(ed), ["✓First spawn: Red spawn, on the map", "●Second spawn: not on the map"]);
+  assert.equal(ed.$("arenamodeslist").all().filter((e) => e.tag === "button").length, 0, "nothing to press: spots are placed with Game labels");
+});
+
+test("a spawn the map has walled in is flagged in the checklist", async () => {
+  // the arena's map with its team 0 spawn label, and rock over every tile of it
+  const grid = new Uint8Array(Lvl.N * Lvl.N);
+  for (let y = 495; y < 526; y++) for (let x = 495; x < 526; x++) grid[y * Lvl.N + x] = 1;
+  const labels = [{ ...Labels.create("spawn", 510, 510, []), team: 0, r: 5 }];
+  const map = Lvl.serialize(grid, Labels.prefixWith(null, labels, new Uint8Array(FOUNDRY_BMP)));
+  const s = site({ map, features: DUEL_ON, catalogue: [DUEL_ENTRY] });
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle(60);
+  const [first] = lines(ed);
+  assert.match(first, /^●First spawn: /);
+  assert.match(first, /all wall/);
+});
+
+test("an arena without game modes, or no arena picked, shows no checklist", async () => {
+  const none = await openEditor(site({ map: arenaMap(true), catalogue: [DUEL_ENTRY] }).fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await none.settle(60);
+  assert.equal(none.$("arenamodes").hidden, true);
+  const plain = await openEditor(site({ features: DUEL_ON, catalogue: [DUEL_ENTRY] }).fetch, "");
+  await plain.settle(30);
+  assert.equal(plain.$("arenamodes").hidden, true);
+});
+
+test("editing a label changes the checklist at once, not at the next change", async () => {
+  const s = site({ map: arenaMap(true), features: DUEL_ON, catalogue: [DUEL_ENTRY] });
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  await ed.settle(60);
+  assert.deepEqual(lines(ed), ["✓First spawn: Red spawn, on the map", "●Second spawn: not on the map"]);
+  const item = ed.$("labels").all().find((e) => e.tag === "button" && e.className.startsWith("lbitem"));
+  await item.click();
+  const team = ed.$("labels").all().find((e) => e.tag === "select" && e.getAttribute("aria-label") === "Team");
+  team.value = "1";
+  await team.fire("change");
+  assert.deepEqual(lines(ed), ["●First spawn: not on the map", "✓Second spawn: Red spawn, on the map"], "the spawn is team 1's now");
+});
+
+test("picking None after an arena with game modes takes its checklist away; so does picking another arena", async () => {
+  const s = site({ map: arenaMap(true), features: DUEL_ON, catalogue: [DUEL_ENTRY], slowContent: true });
+  confirms();
+  const ed = await openEditor(s.fetch, `?zone=${ZONE}&arena=duel-pit`);
+  s.releaseContent(); await ed.settle(60);
+  assert.equal(ed.$("arenamodes").hidden, false);
+  const pick = ed.$("arenapick");
+  pick.value = pick.options.find((o) => o.textContent.startsWith("ctf")).value;
+  await pick.fire("change");
+  assert.equal(ed.$("arenamodes").hidden, true, "duel-pit's list goes before ctf's content answers");
+  pick.value = pick.options.find((o) => o.textContent.startsWith("duel-pit")).value;
+  await pick.fire("change");
+  s.releaseContent(); await ed.settle(60);
+  assert.equal(ed.$("arenamodes").hidden, false);
+  pick.value = "";
+  await pick.fire("change");
+  await ed.settle(10);
+  assert.equal(ed.$("arenamodes").hidden, true, "None: just a map");
+  assert.equal(lines(ed).length, 0);
 });

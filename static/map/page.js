@@ -25,6 +25,8 @@ import { Elvl } from "./elvl.js";
 import * as Labels from "./labels.js";
 import { Mapgen } from "./mapgen/index.js";
 import { editorPick, nextKind } from "./mapgen/for-modes.js";
+import { editorMap, modeLines, zoneCatalogue } from "./arena-modes.js";
+import { showChecklist } from "../arena-builder/modes.js";
 import { myArenas, sendSpawns, sendWords, zoneOp } from "./arena-send.js";
 import * as Lib from "./library.js";
 import { api, messageFor } from "../account.js";
@@ -91,11 +93,12 @@ let putting = false; // Put on is sending: its button stays off
 let mapGen = 0; // counts whole-map replacements (open, new, random): which map Your maps' libId is about
 const hasChanges = () => changeSeq !== savedSeq;
 const draft = () => !!picked && !(arenaAt === Lib.pickValue(picked) && changeSeq === arenaSeq);
-const changed = () => { changeSeq++; noteLib(); notePick(); };
+const changed = () => { changeSeq++; noteLib(); notePick(); drawArenaModes(); };
 const markSaved = (seq = changeSeq) => { savedSeq = Math.max(savedSeq, seq); }; // never back to an older state
 // Your maps (library.js): the Armory map being edited (opened from it or saved to it), and the change
 // count when it last matched what Your maps holds: Save to my maps is on only while they differ.
 let libId = "", libSeq = -1, libName = "", takes = null, pilot = "", arenas = [], picked = null;
+let arenaModes = null; // Game modes on <arena> (website#478): { a, features, entries } for the picked arena, once read
 const client = armory(window.fetch.bind(window));
 const needsAsk = () => hasChanges() || draft();
 const ask = (text, opts) => (needsAsk() ? Dlg.confirm(text, opts) : Promise.resolve(true));
@@ -341,6 +344,8 @@ function genKind() {
 }
 async function genForArena(a) {
   genPick = null;
+  arenaModes = null; // the last arena's checklist goes now, not when this arena's content answers
+  drawArenaModes();
   if (!a) { genKind(); return; }
   genForNote();
   const r = await zoneOp(window.fetch.bind(window), a.zoneId, "arena_content", { name: a.arena });
@@ -348,6 +353,39 @@ async function genForArena(a) {
   const c = r.ok && r.data && r.data.ok ? r.data.ok : null;
   genPick = c ? editorPick(c.features, a.arena) : null;
   genKind();
+  void modesForArena(a, c);
+}
+
+// ---- Game modes on <arena> (website#478) -----------------------------------------------------------
+// Opened on an arena, the side column starts with the game modes it runs, each with the arena builder's
+// checklist (arena-builder/modes.js), read from the labels being edited and checked against the tiles
+// being drawn (arena-modes.js): a tile edit that breaks a mode is flagged here before it goes on.
+async function modesForArena(a, content) {
+  arenaModes = null;
+  drawArenaModes();
+  if (!a || !content) return;
+  const features = Array.isArray(content.features) ? content.features : [];
+  if (!features.length) return;
+  const entries = await zoneCatalogue(window.fetch.bind(window), a.zoneId);
+  if (picked !== a) return; // another arena picked meanwhile
+  arenaModes = { a, features, entries };
+  drawArenaModes();
+}
+/** Draws the checklist for the picked arena from the labels and tiles as they are now. */
+function drawArenaModes() {
+  const box = $("arenamodes"), list = $("arenamodeslist");
+  const lines = arenaModes && arenaModes.a === picked ? modeLines(arenaModes.features, arenaModes.entries, labels, editorMap(grid, labels, N)) : [];
+  box.hidden = !lines.length;
+  list.replaceChildren();
+  if (!lines.length) return;
+  $("arenamodestitle").textContent = `Game modes on ${picked.arena}`;
+  const el = (tag, cls = "", text = "") => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  const button = (text, cls) => { const b = el("button", cls, text); b.type = "button"; return b; };
+  for (const m of lines) {
+    list.append(el("p", "am-mode", m.name));
+    if (m.note) list.append(el("p", "am-note", m.note));
+    showChecklist(list, m.rows, { el, button, name: m.name });
+  }
 }
 $("genwidth").addEventListener("change", widthNote);
 genControls();
@@ -618,8 +656,8 @@ const undo = () => hist.undo(), redo = () => hist.redo();
 function setLabels(next, note) {
   const step = [];
   step.labels = [labels, next];
+  labels = next; // before changed(): it redraws the game-mode checklist from these labels
   undoStack.push(step); redoStack.length = 0; changed();
-  labels = next;
   if (labelSel >= labels.length) labelSel = -1;
   panel.render(); draw();
   if (note) say(note, true);
@@ -1129,7 +1167,8 @@ function notePick() {
   $("editingtext").textContent = Lib.editingWords(picked, d ? "" : arenaMap, d);
   $("drafttag").hidden = !d;
   const back = $("backarena");
-  if (picked) { back.href = Lib.arenaPageHref(picked); back.textContent = `Back to ${picked.arena}`; }
+  // the arena builder is the arena's page on My arenas, at its Map tab
+  if (picked) { back.href = Lib.arenaPageHref(picked); back.textContent = "Back to the arena builder"; back.setAttribute("aria-label", `Back to the arena builder for ${picked.arena}`); }
   // opened from the game mode wizard's Map step (?return=): back to it, for the arena it is about
   const wiz = $("backwizard"), ret = Lib.returnOf(location.search), want = Lib.arenaOf(location.search);
   const same = (w) => !!(w && picked && picked.zoneId === w.zone && picked.arena.toLowerCase() === String(w.arena).toLowerCase());
