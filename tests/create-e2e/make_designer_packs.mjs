@@ -675,6 +675,35 @@ const DRIVEN = drivenCase(design({
   [19] = function() design.fire('key.F5', {}) end,`);
 PACKS.turn_driven_before = { ...DRIVEN.before, sounds: ["sounds/a.wav"] };
 PACKS.turn_driven_after = { ...DRIVEN.after, sounds: ["sounds/a.wav"] };
+// The usual kill-chain banner: shown only by a "within" rule, which leaves the design whole, with
+// its own {chain} and title filled from that show; a death ends the chain.
+const CHAIN = drivenCase(design({
+  runtime: "1.5.1",
+  chain_titles: { 2: "DOUBLE", 3: "TRIPLE" },
+  elements: [
+    { id: "combo", kind: "text", anchor: "center", text: "{chain} in a row: {chain.title}", visible: "shown", life: 0.5, fade: 0.2 },
+    { id: "kept", kind: "text", anchor: "top", y: 10, text: "Kept" },
+  ],
+  rules: [{ id: "combo", when: "kill.mine", within: 1, cond: { chain_at_least: 2 }, actions: [{ act: "show", target: "combo" }] }],
+}), "hud", `  [2] = function() kill(1) end,
+  [4] = function() kill(2) end,
+  [6] = function() kill(3) end,
+  [9] = function() die() end,
+  [10] = function() kill(4) end,
+  [12] = function() kill(5) end,
+  [24] = function() kill(6) end,`);
+PACKS.turn_chain_before = CHAIN.before;
+PACKS.turn_chain_after = CHAIN.after;
+// More shown elements than a Lua function may hold locals for (200), had each kept one at the
+// top of the hook.
+const MANY = Array.from({ length: 210 }, (_, i) => ({ id: `m${i}`, kind: "text", anchor: "top-left", x: 10 * i, y: 10, text: `m${i}`, visible: "shown" }));
+const MANY_CASE = drivenCase(design({
+  runtime: "1.5.1",
+  elements: MANY,
+  rules: [{ id: "all", when: "kill.mine", actions: MANY.map((e) => ({ act: "show", target: e.id })) }],
+}), "hud", "  [2] = function() kill(1) end,");
+PACKS.turn_many_before = MANY_CASE.before;
+PACKS.turn_many_after = MANY_CASE.after;
 // The World layer, following my ship and fading in on a key: drawn on the map, keyed to my pid.
 const FOLLOW = drivenCase(design({
   runtime: "1.5.1",

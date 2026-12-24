@@ -246,23 +246,59 @@ function rulesOn(design, ids) {
   const moment = (w) => (typeof w === "string" && w.startsWith("every.") ? "every" : w);
   const counters = new Map((design.counters || []).map((c) => [c.id, c]));
   const endsHere = (id) => counters.get(id)?.stop_at !== undefined && turned.some((t) => t.r.when === `counter.${id}.end`);
+  const readsCounter = (a) => JSON.stringify(a.vars ?? a.value ?? "").includes("{counter.");
   for (const t of turned) {
-    const reads = t.r.cond?.counter !== undefined || t.mine.some((a) => JSON.stringify(a.vars ?? a.value ?? "").includes("{counter."));
+    const condReads = t.r.cond?.counter !== undefined;
+    const reads = condReads || t.mine.some(readsCounter);
     for (let j = t.i; j < rules.length; j++) {
       if (moment(rules[j].when) !== moment(t.r.when)) continue;
-      const a = (rules[j].actions || []).find((x) => isCounterAct(x) && !t.mine.includes(x) && (reads || endsHere(x.counter)));
+      const acts = rules[j].actions || [];
+      // In its own rule, the test comes before every action, but an action only after those
+      // before it: a change there before the turned actions is seen by both.
+      const late = (x) => j !== t.i || condReads || acts.slice(0, acts.indexOf(x)).some((y) => t.mine.includes(y));
+      const a = acts.find((x) => isCounterAct(x) && (reads || endsHere(x.counter)) && late(x));
       if (a) {
         problems.push({ id: t.mine[0].target, why: `${ruleName(t.r, t.i)} would run after ${j === t.i ? "its own" : `${ruleName(rules[j], j).replace(/^R/, "r")}'s`} change to counter “${a.counter}”, not before: plain Lua beside the design runs after the design's rules for a moment.` });
         break;
       }
     }
-    // A rule that leaves the design no longer feeds the runtime's last chain, which {chain} shows
-    // wherever no shown element's own chain fills it.
-    if (t.r.within > 0 && t.mine.length === (t.r.actions || []).length && JSON.stringify(design).includes("{chain"))
-      problems.push({ id: t.mine[0].target, why: `${ruleName(t.r, t.i)} counts in a row, and a {chain} in the design would stop counting it.` });
   }
   return { turned, problems };
 }
+
+/**
+ * Whether some {chain} relies on the runtime's last chain (the chain the last "within" rule saw),
+ * which a rule leaving the design would stop feeding: anywhere in the pack's scripts, or in the
+ * design where no chain of its own fills it. A text's {chain} is filled from the show that shows
+ * it (its own, or the shown group it's in, the innermost), and only a "within" rule's show passes
+ * a chain; so are that show's vars.
+ */
+function onLastChain(design, scripts) {
+  const has = (v) => JSON.stringify(v ?? "").includes("{chain");
+  if (Object.values(scripts).some((s) => typeof s === "string" && s.includes("{chain"))) return true;
+  const els = design.elements || [];
+  const byId = new Map(els.map((e) => [e.id, e]));
+  const shows = (design.rules || []).flatMap((r) => (r.actions || []).filter((a) => a.act === "show").map((a) => ({ r, a })));
+  const tracked = (e) => e.visible === "shown" || !!byId.get(e.parent)?.one_at_a_time;
+  // Shown only by "within" rules: every show of it passes a chain.
+  const chained = (e) => { const s = shows.filter((x) => x.a.target === e.id); return s.length > 0 && s.every((x) => x.r.within > 0); };
+  const ownChain = (e) => {
+    for (let p = e, seen = 0; p && seen <= els.length; p = byId.get(p.parent), seen++) if (tracked(p)) return chained(p);
+    return false;
+  };
+  for (const e of els) if (has(e.text) && !ownChain(e)) return true;
+  for (const { r, a } of shows) if (has(a.vars) && !(r.within > 0)) return true;
+  for (const r of design.rules || []) for (const a of r.actions || []) {
+    if (a.act === "set" && a.counter == null && has(a.value)) { const e = byId.get(a.target); if (!e || !ownChain(e)) return true; }
+  }
+  return false;
+}
+
+// The pack's own Lua naming an element to design.show, hide or set it: those stop reaching it.
+const namedByLua = (scripts, id) => Object.values(scripts).some((s) => typeof s === "string"
+  && new RegExp(`design\\s*\\.\\s*(show|hide|set)\\s*\\(\\s*(['"])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\2`).test(s));
+// A Lua comment can't hold a line break: an id in one keeps to its line.
+const oneLine = (s) => String(s).replace(/[\u0000-\u001f\u007f]/g, " ");
 
 // A Lua number, as design.lua writes one.
 const num = (n) => luaValue(n);
@@ -284,11 +320,13 @@ const minus = (a, f, size) => (!f ? a : f === 1 ? `${a} - ${size}` : `${a} - ${n
  * rules' actions on them as design.on handlers: `rules` and `keys` are then the design's rules
  * and keys without them, and `runtime` the runtime the Lua needs (for design.now, fill, test and
  * streak). When a rule acts on an element in a way the Lua can't follow the same, `blocked` names
- * the element and the rule, and nothing is written. `main` is
+ * the element and the rule, and nothing is written; so it does for an element only the pack's own
+ * Lua shows or changes (design.show, hide and set no longer reach it). `main` is
  * scripts/main.lua's text, null when the pack has none, or false when it has one that isn't text:
- * the Lua goes in after its line that loads the design (insertAfterLoad).
+ * the Lua goes in after its line that loads the design (insertAfterLoad). `scripts` are the
+ * pack's other scripts' texts by path, read for the ids and {chain}s they name.
  */
-export function turnLayer(design, groupId, main = undefined) {
+export function turnLayer(design, groupId, main = undefined, scripts = {}) {
   const group = GROUPS.find((g) => g.id === groupId);
   if (!group || group.later) return { ok: false, why: "This layer isn't made in the designer." };
   const els = design.elements;
@@ -301,9 +339,24 @@ export function turnLayer(design, groupId, main = undefined) {
   const walk = (e) => { all.push(e); for (const c of kids(e.id)) walk(c); };
   tops.forEach(walk);
   const { turned, problems: blocked } = rulesOn(design, new Set(all.map((e) => e.id)));
+  const texts = { ...scripts };
+  if (typeof main === "string") texts[MAIN_PATH] = main;
+  const shownByRule = new Set((design.rules || []).flatMap((r) => (r.actions || []).filter((a) => a.act === "show").map((a) => a.target)));
+  for (const e of all) {
+    const oneOfKid = !!els.find((p) => p.id === e.parent && p.kind === "group" && p.one_at_a_time);
+    if (namedByLua(texts, e.id))
+      blocked.push({ id: e.id, why: "The pack's own Lua shows, hides or sets it with design.show, hide or set, which wouldn't reach it as Lua." });
+    else if ((e.visible === "shown" || oneOfKid) && !shownByRule.has(e.id))
+      blocked.push({ id: e.id, why: "It waits to be shown, and no rule shows it: only the pack's own Lua could, and design.show wouldn't reach it as Lua." });
+  }
+  // A "within" rule leaving the design stops feeding the runtime's last chain.
+  for (const t of turned) {
+    if (t.r.within > 0 && t.mine.length === (t.r.actions || []).length && onLastChain(design, texts))
+      blocked.push({ id: t.mine[0].target, why: `${ruleName(t.r, t.i)} counts in a row, and a {chain} that the runtime fills from the last such count would stop counting it.` });
+  }
   if (blocked.length) {
     const n = new Set(blocked.map((b) => b.id)).size;
-    return { ok: false, blocked, why: `${n === 1 ? "One element" : `${n} elements`} can't be drawn the same by plain Lua: a rule acts on ${n === 1 ? "it" : "them"} in a way the Lua beside the design can't follow.` };
+    return { ok: false, blocked, why: `${n === 1 ? "One element" : `${n} elements`} can't be drawn the same by plain Lua beside the design.` };
   }
 
   const layer = group.layer;
@@ -356,11 +409,12 @@ export function turnLayer(design, groupId, main = undefined) {
     if (!tracked(e)) return shape(e, x, y, baseX, baseY, fx, fy, pad, st);
     // Drawn while shown, with the show's vars, generation (a fresh key, so it comes in again) and
     // streak; and fading out, with its children, while it hides.
+    // Its own do ... end, so its locals end with it: a hook may hold no more than 200.
     const n = ++seq, s = `s${n}`, h = `h${n}`;
-    body.push(`${pad}local ${s} = shown[${luaValue(e.id)}]`, `${pad}if ${s} then`,
-      `${pad}  local ${h} = ${s}.hiding${st ? ` or ${st.hiding}` : ""}`);
-    shape(e, x, y, baseX, baseY, fx, fy, pad + "  ", { hiding: h, vars: `${s}.vars`, gen: `${s}.gen`, streak: `${s}.streak` });
-    body.push(`${pad}end`);
+    body.push(`${pad}do -- shown ${oneLine(e.id)}`, `${pad}  local ${s} = shown[${luaValue(e.id)}]`, `${pad}  if ${s} then`,
+      `${pad}    local ${h} = ${s}.hiding${st ? ` or ${st.hiding}` : ""}`);
+    shape(e, x, y, baseX, baseY, fx, fy, pad + "    ", { hiding: h, vars: `${s}.vars`, gen: `${s}.gen`, streak: `${s}.streak` });
+    body.push(`${pad}  end`, `${pad}end`);
   };
   // The key the runtime gives an element (and a copy, by its suffix): with the generation of the
   // show it's drawn by, if any, and cut to the client's 64 bytes.
@@ -373,7 +427,7 @@ export function turnLayer(design, groupId, main = undefined) {
   };
   const shape = (e, x, y, baseX, baseY, fx, fy, pad, st) => {
     if (e.kind === "group") {
-      body.push(`${pad}-- group ${e.id}`);
+      body.push(`${pad}-- group ${oneLine(e.id)}`);
       for (const c of kids(e.id)) draw(c, x, y, fx, fy, pad, st);
       return;
     }
@@ -422,7 +476,7 @@ export function turnLayer(design, groupId, main = undefined) {
   const livelyShape = (e, x, y, baseX, baseY, fx, fy, pad, st) => {
     need.lively = true;
     let P = pad + "  ";
-    const out = [`${pad}do -- ${e.id}`, `${P}local o = ${luaValue({ ...(e.opts || {}) }, P)}`];
+    const out = [`${pad}do -- ${oneLine(e.id)}`, `${P}local o = ${luaValue({ ...(e.opts || {}) }, P)}`];
     const set = setTargets.has(e.id);
     if (set) out.push(`${P}local ov = over[${luaValue(e.id)}]`, `${P}if ov and ov.opts then for k, v in pairs(ov.opts) do o[k] = v end end`);
     for (const s of e.states || []) {
@@ -499,7 +553,7 @@ export function turnLayer(design, groupId, main = undefined) {
   const ids = all.map((e) => e.id);
   const rest = `the rest of the design's ${hook}`;
   const lines = [
-    `-- ${group.label} layer, turned into Lua by the pack creator (${ids.length} element${ids.length === 1 ? "" : "s"}: ${ids.join(", ")}).`,
+    `-- ${group.label} layer, turned into Lua by the pack creator (${ids.length} element${ids.length === 1 ? "" : "s"}: ${oneLine(ids.join(", "))}).`,
     `-- It's yours now: the creator won't change it, and design.show, hide and set no longer reach these.`,
     ...(turned.length ? [`-- The rules that showed, hid or set them are here too, as design.on handlers; the design keeps the rest.`] : []),
     `-- It draws where the layer drew: ${rIdx.length ? `${before ? "before" : "after"} ${rest}` : `as ${hook} did`}, inside design.install's hooks.`,
@@ -641,7 +695,7 @@ export function turnLayer(design, groupId, main = undefined) {
     };
     const ruleLines = (t, P, ev) => {
       const r = t.r;
-      const res = [`${P}-- ${r.id ? `rule “${r.id}”` : `rule ${t.i + 1}`}${t.mine.length < (r.actions || []).length ? " (its other actions stay in the design)" : ""}`];
+      const res = [`${P}-- ${r.id ? `rule “${oneLine(r.id)}”` : `rule ${t.i + 1}`}${t.mine.length < (r.actions || []).length ? " (its other actions stay in the design)" : ""}`];
       let chain = "nil";
       if (ev && typeof r.within === "number" && r.within > 0) {
         res.push(`${P}${ev}.chain = chains[${luaValue(r.when)} .. '|' .. ${num(r.within)}].n`);
@@ -655,7 +709,7 @@ export function turnLayer(design, groupId, main = undefined) {
     };
     // The clock: what the runtime does each tick for shown elements and every-N-seconds rules.
     const everies = turned.map((t) => ({ t, secs: Number(/^every\.([\d.]+)$/.exec(t.r.when)?.[1]) })).filter((x) => x.secs > 0);
-    everies.forEach((_, k) => out.push(`  local every${k + 1} = 0`));
+    if (everies.length) out.push(`  local every = { ${everies.map(() => "0").join(", ")} } -- seconds since each every-N rule last ran`);
     out.push(
       `  local design_on_tick = design.on_tick`,
       `  function design.on_tick(dt)`,
@@ -667,9 +721,9 @@ export function turnLayer(design, groupId, main = undefined) {
       `      if s.hiding and now - s.hiding >= (l and l.fade or 0) then shown[id] = nil end`,
       `    end`);
     everies.forEach(({ t, secs }, k) => out.push(
-      `    every${k + 1} = every${k + 1} + dt`,
-      `    if every${k + 1} >= ${num(secs)} then`,
-      `      every${k + 1} = every${k + 1} - ${num(secs)}`,
+      `    every[${k + 1}] = every[${k + 1}] + dt`,
+      `    if every[${k + 1}] >= ${num(secs)} then`,
+      `      every[${k + 1}] = every[${k + 1}] - ${num(secs)}`,
       ...ruleLines(t, "      ", null),
       `    end`));
     out.push(`  end`);
@@ -725,7 +779,7 @@ export function insertAfterLoad(main, lua) {
  * turnLayer's result.
  */
 export function turnIntoLua(ed, groupId, main = ed.scripts[MAIN_PATH] ?? null) {
-  const t = turnLayer(ed.design, groupId, main);
+  const t = turnLayer(ed.design, groupId, main, ed.scripts);
   if (!t.ok) return t;
   const gone = new Set(t.ids);
   ed.change((d, scripts) => {
@@ -916,7 +970,7 @@ export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenTe
     if (session().broken) return $("f-turn").replaceChildren(el("p", { class: "c2-note", textContent: "Open the design first." }));
     $("f-turn").replaceChildren(...GROUPS.filter((g) => !g.later).map((g) => {
       const main = mainState(last, ed().scripts);
-      const t = turnLayer(ed().design, g.id, main);
+      const t = turnLayer(ed().design, g.id, main, ed().scripts);
       const empty = !!t.empty;
       const b = el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Turn into Lua",
         disabled: !t.ok, "aria-label": `Turn the ${g.label} layer into Lua` });

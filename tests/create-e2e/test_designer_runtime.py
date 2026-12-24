@@ -376,6 +376,24 @@ class DesignerRuntime(unittest.TestCase):
         self.assertGreater(len(set(re.findall(r'text\((\d+, \d+), "K ', seen))), 5)
         self.assertEqual(before, after)
 
+    def test_a_banner_only_a_chain_shows_turned_into_lua_draws_the_same(self):
+        before, after = self.stepped("turn_chain_before"), self.stepped("turn_chain_after")
+        seen = "\n".join(before)
+        # Kills 1-3 in a row (2 and 3 shown), a death, then 4 and 5 start a new chain (2 again,
+        # not 4); kill 6, 1.2 s later, is past the second, so it starts another (not shown).
+        self.assertIn('"2 in a row: DOUBLE", {align="center",key="combo#1"}', seen)
+        self.assertIn('"3 in a row: TRIPLE", {align="center",key="combo#2"}', seen)
+        self.assertIn('"2 in a row: DOUBLE", {align="center",key="combo#3"}', seen)
+        self.assertNotIn('key="combo#4"', seen)
+        self.assertNotIn("4 in a row", seen)
+        self.assertEqual(before, after)
+
+    def test_a_layer_of_more_shown_elements_than_a_function_has_locals_for_turned_into_lua_draws_the_same(self):
+        before, after = self.stepped("turn_many_before"), self.stepped("turn_many_after")
+        # The client keeps the first 99 prints of a frame: enough to see the turned hook loads and runs.
+        self.assertIn('text(980, 10, "m98", {align="left",key="m98#1"})', "\n".join(after))
+        self.assertEqual(before, after)
+
     def test_a_map_layer_that_follows_my_ship_turned_into_lua_draws_the_same(self):
         before, after = self.stepped("turn_follow_before"), self.stepped("turn_follow_after")
         seen = "\n".join(before)
