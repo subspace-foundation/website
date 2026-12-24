@@ -196,16 +196,16 @@ export function lengthWords(secs) {
 /** What a field breaks, in words, for a timer's bad_timer. */
 export const FIELD_WORDS = Object.freeze({
   id: "its short name has to be 1 to 32 lower-case letters, digits, _ or -, and no other timer may have it.",
-  label: "give it a name of 1 to 32 bytes, on one line.",
+  label: "give it a name of 1 to 32 bytes, on one line, and not only spaces.",
   seconds: "the length has to be from 1 second to 24 hours, in whole seconds.",
   place: "the nudges have to be whole numbers from −1000 to 1000.",
   look: "pick a clock or a bar.",
   colour: "pick a colour.",
-  team: "the team has to be a freq from 0 to 9999, or everyone.",
+  team: "the team has to be a freq from 0 to 9999, or left empty for everyone.",
   start: "what starts it can't also stop or restart it, and at most 8 things may.",
   stop: "what stops it can't also start or restart it, and at most 8 things may.",
   restart: "what restarts it can't also start or stop it, and at most 8 things may.",
-  on_end: "check what it does when it runs out: at most 4 things, a message of 1 to 200 characters, a banner's text of 1 to 64 bytes, and a timer to start.",
+  on_end: "check what it does when it runs out: at most 4 things, a message of 1 to 200 characters, a banner's text of 1 to 64 bytes (neither only spaces), and a timer to start.",
 });
 
 /** A timer op's refusal in plain words; `fallback(r)` for the rest. */
@@ -276,11 +276,18 @@ export function idFor(label, taken) {
   return id;
 }
 
-const num = (s) => (String(s ?? "").trim() === "" ? NaN : Number(s));
+/** A box's whole number, or NaN for any other text (which the check then refuses): "4e", "1e2"
+    or "0x10" too, which Number() would read. */
+const num = (s) => (/^\s*-?\d+\s*$/.test(String(s ?? "")) ? Number(s) : NaN);
 
 /** The list set_arena_timers takes for `rows`: a row with no id yet gets one from its name. */
 export function toTimers(rows) {
   const taken = new Set(rows.map((r) => r.id).filter(Boolean));
+  // nor one a reference to a timer the list lacks names: a new timer would answer to it unasked
+  for (const r of rows) {
+    for (const k of r.when.keys()) if (k.startsWith("raw:end:")) taken.add(k.slice(8));
+    for (const a of r.actions) if (String(a.timer || "").startsWith("raw:")) taken.add(a.timer.slice(4));
+  }
   const idOf = new Map();
   for (const r of rows) {
     let id = r.id;
@@ -387,6 +394,9 @@ export async function showTimers(sec, name, ctx) {
     }
     return f;
   };
+  // The numbers (the nudges, the team) are text boxes, read by num(): a browser's number box
+  // reads "" for text that isn't a number, as for an empty one, so a slip would save as empty
+  // (the team as everyone); a text box keeps what was typed, shown again after a redraw.
   const input = (value, onInput, type = "text") => {
     const i = el("input", "input");
     i.type = type;
@@ -414,10 +424,14 @@ export async function showTimers(sec, name, ctx) {
   function card(r, i) {
     const li = el("li", bad && bad.key === r.key ? "tm-card tm-bad" : "tm-card");
     li.dataset.timer = r.key;
+    // each control by a name of its own, which a redraw finds the focus by (refocus)
+    const ctl = {};
+    const at = (f, node) => { node.tmAt = { key: r.key, f }; ctl[f] = node; return node; };
+    li.ctl = ctl;
     const box = el("details", "tm-box");
     box.open = open.has(r.key) || !!(bad && bad.key === r.key);
     box.addEventListener("toggle", () => { if (box.open) open.add(r.key); else open.delete(r.key); });
-    const sum = el("summary", "tm-sum");
+    const sum = at("sum", el("summary", "tm-sum"));
     const sname = el("strong", "tm-name");
     names.push({ key: r.key, node: sname });
     const slen = el("span", "hint tm-len");
@@ -430,35 +444,37 @@ export async function showTimers(sec, name, ctx) {
     const put = (f, node) => { box.append(node); const w = why(f); if (w) box.append(w); };
 
     // name and length
-    const lab = input(r.label, (v) => { r.label = v; showNames(); });
+    const lab = at("label", input(r.label, (v) => { r.label = v; showNames(); }));
     lab.setAttribute("maxlength", "32");
     marks.label = marks.id = lab;
     put("label", field("Name", lab, "What players see on the timer, such as Next wave. At most 32 bytes."));
-    const len = input(r.length, (v) => { r.length = v; showLen(); });
+    const len = at("length", input(r.length, (v) => { r.length = v; showLen(); }));
     len.setAttribute("inputmode", "numeric");
     marks.seconds = len;
     put("seconds", field("Length", len, "Minutes and seconds, such as 5:00, or with hours, such as 1:30:00. From 1 second to 24 hours."));
 
     // how it looks
     const look = select(LOOKS, r.look, (v) => { r.look = v; showLen(); });
+    at("look", look.s);
     marks.look = look.s;
     put("look", field("Looks", look.s, "", look.wrap));
-    const col = input(r.colour, (v) => { r.colour = v; }, "color");
+    const col = at("colour", input(r.colour, (v) => { r.colour = v; }, "color"));
     marks.colour = col;
     put("colour", field("Colour", col));
     const anchor = select(ANCHORS, r.anchor, (v) => { r.anchor = v; });
-    const dx = input(r.dx, (v) => { r.dx = v; }, "number");
-    const dy = input(r.dy, (v) => { r.dy = v; }, "number");
-    for (const n of [dx, dy]) { n.setAttribute("min", String(-PLACE_MAX)); n.setAttribute("max", String(PLACE_MAX)); n.setAttribute("step", "1"); }
+    at("anchor", anchor.s);
+    const dx = at("dx", input(r.dx, (v) => { r.dx = v; }));
+    const dy = at("dy", input(r.dy, (v) => { r.dy = v; }));
+    for (const n of [dx, dy]) n.classList.add("tm-num");
     marks.place = dx;
     const where = el("div", "tm-where");
     where.append(field("Where on the screen", anchor.s, "", anchor.wrap), field("Nudge right", dx), field("Nudge down", dy));
     put("place", where);
     box.append(el("p", "hint", "Nudges are in pixels from that place; negative ones move it left or up."));
     // who sees it
-    const team = input(r.team, (v) => { r.team = v; }, "number");
-    team.setAttribute("min", "0");
-    team.setAttribute("max", String(TEAM_MAX));
+    const team = at("team", input(r.team, (v) => { r.team = v; }));
+    team.classList.add("tm-num");
+    team.setAttribute("inputmode", "numeric");
     team.setAttribute("placeholder", "Everyone");
     marks.team = team;
     put("team", field("Only for team", team, "A team's freq, from 0 to 9999, to show it to that team alone. Empty: everyone in the arena."));
@@ -475,6 +491,7 @@ export async function showTimers(sec, name, ctx) {
       const row = el("div", "tm-run");
       const sel = select(RUNS, r.when.get(k) || "", (v) => { if (v) r.when.set(k, v); else r.when.delete(k); });
       sel.s.id = id("tm-run");
+      at(`run-${k}`, sel.s);
       firstRun = firstRun || sel.s;
       const l = el("label", "tm-run-words");
       l.setAttribute("for", sel.s.id);
@@ -498,38 +515,48 @@ export async function showTimers(sec, name, ctx) {
       const row = el("div", "tm-act");
       const kind = select(ACTIONS, a.do, (v) => { a.do = v; if (v === "start" && !a.timer) a.timer = r.key; showList(); });
       kind.s.setAttribute("aria-label", `What happens, step ${ai + 1}`);
+      at(`kind-${ai}`, kind.s);
       if (ai === 0) marks.on_end = kind.s;
       row.append(kind.wrap);
       if (a.do === "message" || a.do === "banner") {
         if (a.do === "banner") {
           const st = select(BANNER_STYLES, a.style, (v) => { a.style = v; });
           st.s.setAttribute("aria-label", `Banner style, step ${ai + 1}`);
+          at(`style-${ai}`, st.s);
           row.append(st.wrap);
         }
         const t = input(a.text, (v) => { a.text = v; });
         t.setAttribute("maxlength", a.do === "banner" ? "64" : "200");
         t.setAttribute("aria-label", a.do === "banner" ? `Banner text, step ${ai + 1}` : `Message, step ${ai + 1}`);
         t.className = "input tm-text";
+        at(`text-${ai}`, t);
         row.append(t);
       } else if (a.do === "start") {
         const opts = rows.map((o, oi) => [o.key, o.key === r.key ? "This timer again" : nameOf(o, oi)]);
         if (String(a.timer).startsWith("raw:")) opts.push([a.timer, `${a.timer.slice(4)} (no timer here has that id)`]);
         const pick = select(opts, a.timer, (v) => { a.timer = v; });
         pick.s.setAttribute("aria-label", `Timer to start, step ${ai + 1}`);
+        at(`timer-${ai}`, pick.s);
+        for (const o of pick.s.children) if (o.value !== r.key && !String(o.value).startsWith("raw:")) names.push({ key: o.value, node: o });
         row.append(pick.wrap);
       }
       if (write) {
         const rm = button("Remove", "btn btn-text btn-sm");
         rm.setAttribute("aria-label", `Remove step ${ai + 1}`);
+        at(`rm-${ai}`, rm);
         rm.addEventListener("click", () => { r.actions.splice(ai, 1); showList(); });
         row.append(rm);
       }
       ends.append(row);
     });
     if (write) {
-      const more = button("Add a step", "btn btn-secondary btn-sm");
+      const more = at("more", button("Add a step", "btn btn-secondary btn-sm"));
       more.disabled = r.actions.length >= ACTIONS_MAX;
-      more.addEventListener("click", () => { r.actions.push({ do: "message", text: "", style: "info", timer: "" }); open.add(r.key); showList(); });
+      more.addEventListener("click", () => {
+        r.actions.push({ do: "message", text: "", style: "info", timer: "" });
+        open.add(r.key);
+        showList({ key: r.key, f: `kind-${r.actions.length - 1}` }); // on to the new step
+      });
       ends.append(more);
     }
     put("on_end", ends);
@@ -537,9 +564,9 @@ export async function showTimers(sec, name, ctx) {
     // order and remove
     if (write) {
       const acts = el("div", "acts tm-acts");
-      const up = button("Move up", "btn btn-text btn-sm");
-      const down = button("Move down", "btn btn-text btn-sm");
-      const rm = button("Remove the timer", "btn btn-text btn-sm");
+      const up = at("up", button("Move up", "btn btn-text btn-sm"));
+      const down = at("down", button("Move down", "btn btn-text btn-sm"));
+      const rm = at("rm", button("Remove the timer", "btn btn-text btn-sm"));
       up.disabled = i === 0;
       down.disabled = i === rows.length - 1;
       const move = (to) => { const [x] = rows.splice(i, 1); rows.splice(to, 0, x); showList(); };
@@ -547,9 +574,10 @@ export async function showTimers(sec, name, ctx) {
       down.addEventListener("click", () => move(i + 1));
       rm.addEventListener("click", () => {
         const label = nameOf(r, i);
+        const near = rows[i + 1] || rows[i - 1];
         const gone = removeRow(rows, r.key);
         if (bad && bad.key === r.key) bad = null;
-        showList();
+        showList({ key: near ? near.key : "", f: "sum" }); // the focus on the timer next to it
         say(msg, `${label} is taken out${gone ? `, with ${gone} ${gone === 1 ? "trigger or step" : "triggers or steps"} of other timers that named it` : ""}. Save to put this into effect.`, "info");
       });
       acts.append(up, down, rm);
@@ -560,7 +588,12 @@ export async function showTimers(sec, name, ctx) {
     return li;
   }
 
-  function showList() {
+  /** Redraws the cards. The focus stays on the control it was on (`keep`, else the one that has
+      it now), as rebuilt; failing that, on the nearest that is (refocus). */
+  function showList(keep) {
+    const doc = sec.ownerDocument;
+    const now = doc && doc.activeElement;
+    const back = keep || (now && now.tmAt) || null;
     names = [];
     count.textContent = max
       ? `${rows.length} of the ${max} ${max === 1 ? "timer" : "timers"} the zone allows in an arena.`
@@ -569,6 +602,34 @@ export async function showTimers(sec, name, ctx) {
     if (!rows.length) list.append(el("li", "hint", "The arena has no timers."));
     add.disabled = rows.length >= max;
     showNames();
+    if (back) refocus(back);
+  }
+
+  /** Focuses control `f` of timer `key`'s card; a step's gone, the step before it, then Add a
+      step; a move button that can't move, the other; then the card's summary. With the card gone,
+      Add a timer, or the status line. */
+  function refocus({ key, f }) {
+    const li = [...list.children].find((c) => c.dataset && c.dataset.timer === key);
+    const ctl = li && li.ctl;
+    const tries = [f];
+    const step = /^(.+)-(\d+)$/.exec(f);
+    if (step && !f.startsWith("run-")) {
+      for (let n = Number(step[2]) - 1; n >= 0; n--) tries.push(`${step[1]}-${n}`);
+      tries.push(`kind-${Number(step[2]) - 1}`, "more");
+    }
+    if (f === "up") tries.push("down");
+    if (f === "down") tries.push("up");
+    tries.push("sum");
+    const t = ctl ? tries.map((x) => ctl[x]).find((c) => c && !c.disabled) : null;
+    (t || (write && !add.disabled ? add : msg)).focus?.();
+  }
+
+  /** Disables every control of the editor that isn't already; answers the function that enables
+      them again. While a Save is asked, so no edit is made that its answer would drop. */
+  function lock() {
+    const on = ["input", "select", "button"].flatMap((t) => [...sec.querySelectorAll(t)]).filter((c) => !c.disabled);
+    for (const c of on) c.disabled = true;
+    return () => { for (const c of on) c.disabled = false; };
   }
 
   /** Marks timer `index`'s `field` and focuses it. */
@@ -596,10 +657,10 @@ export async function showTimers(sec, name, ctx) {
     if (p && p.limit) { say(msg, `The arena can have at most ${max} ${max === 1 ? "timer" : "timers"}. Remove one first.`); return; }
     if (p && p.shape) { say(msg, "Check the timers: something in them can't be sent."); return; }
     if (p) { mark(p.index, p.field); say(msg, `${nameOf(rows[p.index], p.index)}: ${FIELD_WORDS[p.field]}`); return; }
-    save.disabled = true;
+    const unlock = lock();
     say(msg, "Asking the zone…", "info");
     const r = await ask("set_arena_timers", { name, timers });
-    save.disabled = false;
+    unlock();
     if (!r) return;
     if (!r.ok) {
       const d = r.data && r.data.error ? r.data.error.detail || {} : {};

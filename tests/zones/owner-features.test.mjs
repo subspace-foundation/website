@@ -1402,13 +1402,17 @@ test("Settings Save: a box the player edits while the Save is under way keeps th
   assert.equal(field(part, "Second spawn").value, "rect:50,50,60,60", "not put back to the arena's value");
 });
 
-test("a choice the owner may no longer pick shows the default and is kept: a Save sends no null for it until it's picked (website#509 note)", async () => {
+// the words of the option a select shows
+const shownWords = (s) => (s.children.find((o) => o.value === s.value) || { textContent: "" }).textContent;
+
+test("a choice the owner may no longer pick shows as an option of its own and is kept: a Save sends no null for it until it's picked (website#509 note, website#511)", async () => {
   const fetch = fakeSite({ installed: [entry(ROUND, { RoundSecs: "300", Mode: "chaos" })] });
   const { part } = await openFeatures(fetch);
   await part.button("Settings of Round mode").click();
   await settle();
   const mode = field(part, "Mode");
-  assert.equal(mode.value, "", "chaos isn't among the owner's choices, so the box shows the default");
+  assert.match(shownWords(mode), /chaos.*can't pick it/, "chaos isn't among the owner's choices: the box shows it, saying so");
+  assert.match(mode.children[0].textContent, /^Default/, "Default stays first, a pick of its own");
   await field(part, "Round length").type_("450");
   await part.querySelector("form").fire("submit");
   await settle();
@@ -1416,13 +1420,14 @@ test("a choice the owner may no longer pick shows the default and is kept: a Sav
   // opened again, the box still keeps chaos: a Save of nothing changed sends nothing
   if (!part.querySelector("form")) { await part.button("Settings of Round mode").click(); await settle(); }
   const again = field(part, "Mode");
-  assert.equal(again.value, "");
+  assert.match(shownWords(again), /chaos/);
   await part.querySelector("form").fire("submit");
   await settle();
   assert.equal(sent(fetch, "set_arena_feature_settings").length, 1);
   assert.match(words(part), /Nothing has changed/);
-  // picking the default on purpose sends it
+  // picking the default on purpose changes the box (in a browser, a change event), and sends it
   again.value = "";
+  assert.equal(again.value, "", "Default is an option the box can change to");
   await again.fire("change");
   await part.querySelector("form").fire("submit");
   await settle();
@@ -1442,7 +1447,7 @@ test("a kept choice follows the arena: changed elsewhere while the form is open,
   await part.button("Settings of Duel").click();
   await settle();
   const submit = async () => { await part.querySelector("form").fire("submit"); for (let i = 0; i < 8; i++) await settle(); };
-  assert.equal(field(part, "Mode").value, "");
+  assert.match(shownWords(field(part, "Mode")), /^three/);
   // elsewhere: the map changes, and the arena's Mode becomes another the owner can't pick
   st.sha = "cd".repeat(32);
   await fetch(`/api/me/zones/${ZID}/ops`, { method: "POST", headers: {}, body: JSON.stringify({ op: "set_arena_feature_settings", args: { name: "duel-pit", id: "foundation.duel", settings: { Mode: "four" } } }) });
@@ -1451,6 +1456,8 @@ test("a kept choice follows the arena: changed elsewhere while the form is open,
   await field(part, "First spawn").type_("Blue base");
   await submit();
   assert.match(words(part), /First spawn wasn't saved/);
+  assert.match(shownWords(field(part, "Mode")), /^four.*can't pick it/, "the box follows the arena to four");
+  assert.equal(field(part, "Mode").children.filter((x) => /can't pick it/.test(x.textContent)).length, 1, "one such option, not three's too");
   const before = sent(fetch, "set_arena_feature_settings").length;
   await field(part, "Lives").type_("4");
   await submit();

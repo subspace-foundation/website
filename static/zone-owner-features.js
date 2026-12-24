@@ -58,6 +58,8 @@ const EDITABLE = new Set(["int", "number", "choice", "text", "bool", "freq"]);
     0.6.0, for zones that take them. */
 export const OWNER_MAP = new Set(["region", "regions", "staged_regions", "point", "path", "stops"]);
 const lower = (s) => String(s).toLowerCase();
+/** The value of the option a choice box shows the arena's own value by, when the owner may not pick it. */
+const KEPT = "\u0000kept";
 
 /** What the zone link can't say about a mode's map settings, for the modes the site knows: how
     fast its path is pushed (setting keys of the speed in pixels a second, the share each extra
@@ -920,9 +922,23 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     const place = { map: null, sha: "", active: mapFields[0] || null, drag: null, stage: {} };
     // A stops box shows route points numbered from 1; the rest of the page, and the zone, get
     // the stored text, numbered from 0.
-    // A choice box whose arena value isn't one of its options shows the default, and `kept` holds
-    // that value until the player picks: it is what the box stands for, so a Save leaves it alone.
-    const stored = (b) => (b.input.kept != null && b.input.value === "" ? b.input.kept : b.f.type === "stops" ? stopsStored(b.input.value) : b.input.value);
+    // A choice box whose arena value isn't one of its options (one the owner may no longer pick)
+    // shows it as an option of its own, KEPT, until the player picks another: it is what the box
+    // stands for, so a Save leaves it alone, and Default is a pick of its own (setChoice).
+    const stored = (b) => (b.input.value === KEPT ? b.input.kept : b.f.type === "stops" ? stopsStored(b.input.value) : b.input.value);
+    const setChoice = (input, f, text) => {
+      for (const o of [...input.children]) if (o.value === KEPT) o.remove();
+      const want = text ? sendText(f, text) : "";
+      input.value = want;
+      input.kept = null;
+      if (input.value === want) return;
+      const k = el("option", "", `${valueWords(f, text)} (the arena's now; you can't pick it)`);
+      k.value = KEPT;
+      const [def, ...rest] = [...input.children];
+      input.replaceChildren(def, k, ...rest);
+      input.value = KEPT;
+      input.kept = text;
+    };
     const texts = () => Object.fromEntries(boxes.map((b) => [b.f.key, stored(b)]));
     const ctxNow = () => ({ regions: place.map ? new Set(place.map.regions.map((r) => r.name)) : null, values: placedValues(fields, texts(), now) });
     for (const f of fields) {
@@ -945,12 +961,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
           o.value = String(c);
           input.append(o);
         }
-        // The arena's own value, as one of the options; one that is not (a choice the owner may no
-        // longer pick) shows as the default, and is kept unless changed.
-        const want = text ? sendText(f, text) : "";
-        input.value = want;
-        input.kept = null;
-        if (input.value !== want) { input.value = ""; input.kept = text; }
+        // the arena's own value, as one of the options, or as one of its own (setChoice)
+        setChoice(input, f, text);
         const sw = el("span", "select-wrap");
         sw.append(input);
         wrap.append(l, sw);
@@ -975,13 +987,13 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       input.setAttribute("aria-describedby", `${hint.id} ${id}-placed`);
       placed.id = `${id}-placed`;
       const check = () => {
-        const p = fieldProblem(f, input.value, ctxNow(), { required });
+        const p = fieldProblem(f, input.value === KEPT ? "" : input.value, ctxNow(), { required });
         hint.textContent = p || words;
         hint.dataset.kind = p ? "err" : "";
         input.setAttribute("aria-invalid", p ? "true" : "false");
         return p;
       };
-      const changed = () => { input.kept = null; check(); redraw(); };
+      const changed = () => { check(); redraw(); };
       input.addEventListener("input", changed);
       input.addEventListener("change", changed);
       if (f.map) input.addEventListener("focus", () => { place.active = f; redraw(); });
@@ -1131,16 +1143,13 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         meanwhile; a box the player edited keeps their text. */
     const follow = (was, own) => {
       for (const b of boxes) {
-        // a box still keeping an unpickable value is one the player hasn't touched either
-        if (b.input.value !== shownFor(b, was) && !(b.input.kept != null && b.input.value === "")) continue;
-        const want = shownFor(b, own);
-        b.input.value = want;
-        b.input.kept = null;
-        if (b.input.value !== want) {
-          b.input.value = "";
+        // a box still showing the arena's unpickable value shows its `was` one too
+        const showing = b.input.value === KEPT ? sendText(b.f, b.input.kept) : b.input.value;
+        if (showing !== shownFor(b, was)) continue;
+        if (b.input.tagName === "SELECT") {
           const o = Object.entries(own || {}).find(([k]) => lower(k) === lower(b.f.key));
-          if (o && o[1] !== null && o[1] !== undefined && String(o[1]) !== "") b.input.kept = String(o[1]);
-        }
+          setChoice(b.input, b.f, o && o[1] !== null && o[1] !== undefined ? String(o[1]) : "");
+        } else b.input.value = shownFor(b, own);
         b.check();
       }
       redraw();

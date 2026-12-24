@@ -32,7 +32,8 @@ export class El {
       this.children.push(e);
     }
   }
-  focus() { this.doc.focused = this; }
+  focus() { this.doc.focused = this; this.doc.activeElement = this; }
+  get ownerDocument() { return this.doc; }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
   replaceChildren(...cs) { this.children = []; this._text = ""; this.append(...cs); }
   addEventListener(ev, f) { (this.listeners[ev] ||= []).push(f); }

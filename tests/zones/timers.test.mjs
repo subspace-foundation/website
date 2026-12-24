@@ -348,3 +348,132 @@ test("a stored timer naming one the arena no longer has keeps it, shown as namin
   assert.deepEqual(zone.sets()[0][0].restart, []);
   assert.deepEqual(zone.sets()[0][0].on_end, [{ do: "start", timer: "wave" }]);
 });
+
+/* ------------------------------------------------------------ website#511: the #510 review */
+
+test("while a Save is asked nothing can be edited, so no edit is lost under the zone's answer; after it, all can again", async () => {
+  const zone = timerZone();
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const ask = zone.ask;
+  zone.ask = async (op, args) => { if (op === "set_arena_timers") await held; return ask(op, args); };
+  const { sec, cards, byLabel } = await open({ zone });
+  const controls = () => ["INPUT", "SELECT", "BUTTON"].flatMap((t) => sec.all().filter((e) => e.tagName === t));
+  const saving = sec.button("Save the timers").click();
+  await settle(5);
+  assert.ok(controls().length > 10);
+  assert.deepEqual(controls().filter((c) => !c.disabled).map((c) => c.textContent || c.getAttribute("aria-label") || c.id), [], "every control is locked");
+  release();
+  await saving;
+  await settle();
+  assert.equal(byLabel(cards()[0], "Name").disabled, false);
+  assert.equal(sec.button("Add a timer").disabled, false);
+  assert.equal(sec.button("Save the timers").disabled, false);
+});
+
+test("a team or nudge typed as text that isn't a whole number is refused, not saved as empty, and stays shown to correct", async () => {
+  const { cards, byLabel, msg, save, zone } = await open();
+  const team = byLabel(cards()[0], "Only for team");
+  assert.equal(team.type, "text", "a browser's number box would read \"4e\" as empty");
+  await team.type_("4e");
+  await save();
+  assert.equal(zone.sets().length, 0, "the zone isn't asked");
+  assert.equal(msg().textContent, `Next wave: ${FIELD_WORDS.team}`);
+  assert.ok(cards()[0].className.includes("tm-bad"));
+  assert.equal(byLabel(cards()[0], "Only for team").value, "4e", "the redrawn box shows what was typed");
+  for (const odd of ["1e2", "0x10", "2.5", " 7 x"]) {
+    await byLabel(cards()[0], "Only for team").type_(odd);
+    await save();
+    assert.equal(zone.sets().length, 0, `${odd} isn't a freq`);
+  }
+  await byLabel(cards()[0], "Only for team").type_(" 7 ");
+  await save();
+  assert.equal(zone.sets()[0][0].team, 7);
+  await byLabel(cards()[0], "Only for team").type_("");
+  await byLabel(cards()[0], "Nudge right").type_("-0x5");
+  await save();
+  assert.equal(zone.sets().length, 1);
+  assert.equal(msg().textContent, `Next wave: ${FIELD_WORDS.place}`);
+  await byLabel(cards()[0], "Nudge right").type_("-5");
+  await save();
+  assert.deepEqual([zone.sets()[1][0].team, zone.sets()[1][0].place.dx], [null, -5], "emptied: everyone");
+});
+
+test("a new timer's id is never one that a kept reference to a missing timer names, in a trigger or a step", () => {
+  const odd = { ...WAVE, restart: ["end:gate-2"], on_end: [{ do: "start", timer: "gate-3" }] };
+  const rows = toRows([odd]);
+  rows.push({ ...newRow(), label: "Gate 2" }, { ...newRow(), label: "Gate 3" });
+  const out = toTimers(rows);
+  assert.deepEqual(out.map((t) => t.id), ["wave", "gate-2-2", "gate-3-2"]);
+  assert.deepEqual(out[0].restart, ["end:gate-2"], "the reference still names no timer, as stored");
+  assert.deepEqual(out[0].on_end, [{ do: "start", timer: "gate-3" }]);
+});
+
+test("a step's timer to start is named as the timer is now: renamed, the option says the new name", async () => {
+  const { sec, cards, byLabel, aria } = await open();
+  await sec.button("Add a timer").click();
+  await byLabel(cards()[1], "Name").type_("Boss");
+  await cards()[0].button("Add a step").click();
+  const kind = aria(cards()[0], "What happens, step 2");
+  kind.value = "start";
+  await kind.fire("change");
+  const pick = () => aria(cards()[0], "Timer to start, step 2");
+  assert.deepEqual(pick().children.map((o) => o.textContent), ["This timer again", "Boss"]);
+  await byLabel(cards()[1], "Name").type_("Boss fight");
+  assert.deepEqual(pick().children.map((o) => o.textContent), ["This timer again", "Boss fight"], "no redraw needed");
+  await byLabel(cards()[1], "Name").type_("");
+  assert.deepEqual(pick().children.map((o) => o.textContent), ["This timer again", "Timer 2"]);
+});
+
+test("a redraw keeps the focus: on a step's kind, on a new step, after a removed step, on a moved timer's button, and next to a removed timer", async () => {
+  const { sec, cards, aria, k } = await open({ zone: timerZone({ timers: [WAVE, { ...WAVE, id: "gate", label: "Gate", on_end: [] }] }) });
+  const focused = () => k.doc.activeElement;
+  // the kind of step 1, changed: its redrawn select has the focus
+  const kind = aria(cards()[0], "What happens, step 1");
+  kind.focus();
+  kind.value = "message";
+  await kind.fire("change");
+  assert.ok(focused() === aria(cards()[0], "What happens, step 1") && focused() !== kind, "the new select, not the old one");
+  // Add a step: on to the new step's kind
+  await cards()[0].button("Add a step").click();
+  assert.ok(focused() === aria(cards()[0], "What happens, step 2"));
+  // Remove step 2: on to step 1's Remove
+  const rm2 = aria(cards()[0], "Remove step 2");
+  rm2.focus();
+  await rm2.click();
+  assert.ok(focused() === aria(cards()[0], "Remove step 1"));
+  // Remove the only step: on to Add a step
+  await aria(cards()[0], "Remove step 1").click();
+  assert.ok(focused() === cards()[0].button("Add a step"));
+  // Move down: the focus goes with the timer; it is last now, so on its Move up
+  const down = cards()[0].button("Move down");
+  down.focus();
+  await down.click();
+  assert.equal(cards()[1].dataset.timer, focused().tmAt.key);
+  assert.ok(focused() === cards()[1].button("Move up"));
+  // Move up: first again, and Move up can't move it, so Move down
+  await focused().click();
+  assert.ok(focused() === cards()[0].button("Move down"));
+  // Remove the timer: on the summary of the one after it
+  const keep = cards()[1].dataset.timer;
+  const rm = cards()[0].button("Remove the timer");
+  rm.focus();
+  await rm.click();
+  assert.ok(focused() === cards()[0].querySelector("summary") && cards()[0].dataset.timer === keep);
+  // the last one too: on Add a timer
+  await cards()[0].button("Remove the timer").click();
+  assert.ok(focused() === sec.button("Add a timer"));
+});
+
+test("a name, message or banner text of spaces alone is refused, as no name or text (subspace-extensions#389)", async () => {
+  const { cards, byLabel, aria, msg, save, zone } = await open();
+  await byLabel(cards()[0], "Name").type_("   ");
+  await save();
+  assert.equal(zone.sets().length, 0);
+  assert.match(msg().textContent, /not only spaces/);
+  await byLabel(cards()[0], "Name").type_("Next wave");
+  await aria(cards()[0], "Banner text, step 1").type_("  ");
+  await save();
+  assert.equal(zone.sets().length, 0);
+  assert.match(msg().textContent, /neither only spaces/);
+});
