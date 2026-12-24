@@ -17,19 +17,33 @@
    arena's own map (get_map), with map-place.js as the zone-wide form places them; a region may
    also be a rectangle the owner drags, sent as `rect:tx1,ty1,tx2,ty2`, and so may each name in a
    stage of staged regions (zone-link 0.13.0). Each can be typed too.
+   The Bundles part (website#475) holds two parts inside it: Game modes, each with the checklist the
+   map's labels say and the Add box; then Bundles running here, the arena's other bundles and the
+   ones list_features says the zone runs across the whole zone, read-only — their operator, not the
+   arena's owner, changes them. A zone that does not answer list_features sees only the arena's own.
    Text from a zone or the catalogue is only ever set as textContent. */
 
 import { api } from "./account.js";
-import { parseSetting, defaultText, schemaFor, configureArgs, unmetWords } from "./zone-features.js";
+import { parseSetting, defaultText, schemaFor, configureArgs, unmetWords, whereWords } from "./zone-features.js";
 import {
   mapHint, clickText, regionAt, readMap, drawPlacement, listenForPlacing, pathWords, parseRect, rectWords,
   parseStaged, stagedWords, stagedAddRect, stagedNextStage, stagedNames, stagedAt, stageWhen, stageOpensAt, stopsShown, stopsStored, stopsProblem, stopsWords, endsAtLastPoint, lastPointOf,
 } from "./map-place.js";
-import { showModeWizard } from "./mode-wizard.js";
+import { fromRegions, toRegions } from "./map/labels.js";
+import { fromB64 } from "./map-place.js";
+
+/** The SHA-256 of `bytes` in hex, or "" for none (or no WebCrypto). */
+async function hexSha(bytes) {
+  if (!bytes || !globalThis.crypto?.subtle) return "";
+  const d = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
+  return [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+import { showModeWizard, labelTexts, modeText } from "./mode-wizard.js";
 import { editorHref } from "./map/library.js";
 import { armory, foundry } from "./armory-api.js";
 import { isLayoutField, layoutOptions, showLayoutPicker } from "./layout-picker.js";
 import { lookOf, lookRows, showLookEditor } from "./look-editor.js";
+import { modeChecklist, modesTheMapFits, showChecklist, isGameMode, readsLabels } from "./arena-builder/modes.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -44,6 +58,8 @@ const EDITABLE = new Set(["int", "number", "choice", "text", "bool", "freq"]);
     0.6.0, for zones that take them. */
 export const OWNER_MAP = new Set(["region", "regions", "staged_regions", "point", "path", "stops"]);
 const lower = (s) => String(s).toLowerCase();
+/** The value of the option a choice box shows the arena's own value by, when the owner may not pick it. */
+const KEPT = "\u0000kept";
 
 /** What the zone link can't say about a mode's map settings, for the modes the site knows: how
     fast its path is pushed (setting keys of the speed in pixels a second, the share each extra
@@ -366,11 +382,29 @@ export function featureRefusal(r, zoneMessage, labels = {}) {
 
 /* ------------------------------------------------------------ the part */
 
-/** Appends the Features part for arena `name` to `box`. `content` is the arena's arena_content;
-    `ctx` as showOwnerEditors's, with `part`, `button` and `status` from it. */
+/** The Game modes intro's second sentence. Only the modes whose spots the site reads from the map's
+    labels (arena-builder/modes.js readsLabels) get a checklist; Base duel and Time Trial don't yet,
+    so the intro doesn't promise one for every mode. */
+export const SPOTS_NOTE = "Where the site can read a mode's spots from the map, its line lists them: ✓ placed; ◐ on the map but not in use yet, or set to another spot than the map's; ● still to place, or set to a spot that isn't on this map.";
+
+/** Appends the arena's Bundles part to `box`: its game modes, then the other bundles running here.
+    `content` is the arena's arena_content; `ctx` as showOwnerEditors's, with `part`, `button` and
+    `status` from it. */
 export async function showOwnerFeatures(name, box, content, ctx) {
   const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, part, button, status } = ctx;
   const comod = !!ctx.comod;
+  // A bundle's settings, where the zone says the player's rights (website#501): set_arena_feature_settings
+  // takes arena_settings for the arena or the zone-wide zonelink_features (zone-rights.js `bundles`)
+  const setsOk = !ctx.rights || !ctx.rights.bundles || ctx.rights.bundles.has("arena_settings");
+  // The builder's map (arena-builder/place.js builderMap, website#476): { place(id, row) → whether it
+  // places the spot, labels() → its draft of the map's labels or null, watch(fn), usable() → whether
+  // the checklists read the arena's own map (Use it), settles(fn): fn(labels) is called after a Put
+  // on the arena plays at once }. Absent: none.
+  const placer = ctx.placer || null;
+  // The Bundles part keeps its title and its key "features", which the tab, the Edit links and
+  // openOwnerPart use. Inside it (website#475) two parts: the game modes, each with the checklist the
+  // map's labels say and the Add box; then the other bundles running here, the arena's own and the
+  // zone's. Each draws its own list and opens its editors in its own.
   const sec = part("Bundles", "features");
   box.append(sec);
   const listed = ownerList(policy);
@@ -380,19 +414,43 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     : "Game modes and other bundles for your arena, from those the zone's operator lists for owners. Each one's publisher says which of its settings you can change."));
   const loading = el("p", "hint", "Reading the catalogue…");
   sec.append(loading);
-  const cat = await api(`/api/me/zones/${encodeURIComponent(zid)}/catalogue`, {}, fetchImpl);
+  // The zone's own bundles are read with the catalogue: a zone that does not answer list_features, or
+  // a player it will not ask, simply sees the arena's own, and is told nothing of the asking.
+  const [cat, zoneR] = await Promise.all([
+    api(`/api/me/zones/${encodeURIComponent(zid)}/catalogue`, {}, fetchImpl),
+    ask(zid, "list_features"),
+  ]);
   if (left()) return;
   loading.remove();
   const entries = cat && cat.ok && cat.data && Array.isArray(cat.data.features) ? cat.data.features : [];
   const byId = new Map(entries.filter((e) => e && typeof e.id === "string").map((e) => [e.id, e]));
   let features = Array.isArray(content.features) ? content.features.filter((f) => f && typeof f.id === "string") : [];
+  const zoneWide = (zoneR && zoneR.ok && zoneR.data && zoneR.data.ok && Array.isArray(zoneR.data.ok.features)
+    ? zoneR.data.ok.features : []).filter((f) => f && typeof f.id === "string" && f.scope === "zone");
 
   const count = el("p", "hint");
-  const ul = el("ul", "ow-list of-list");
-  const editor = el("div", "of-editor");
-  const msg = status();
   const addBox = el("div", "of-add");
-  sec.append(count, ul, editor, msg, addBox);
+  const modeKit = { ul: el("ul", "ow-list of-list"), editor: el("div", "of-editor"), msg: status() };
+  const otherKit = { ul: el("ul", "ow-list of-list"), editor: el("div", "of-editor"), msg: status() };
+  const addMsg = status();
+  const zoneBox = el("div", "of-zone");
+  const modes = part("Game modes");
+  const here = part("Bundles running here");
+  modes.append(el("p", "hint", comod
+    ? `The game modes the arena's owner added. ${SPOTS_NOTE}`
+    : `The game modes for your arena. ${SPOTS_NOTE}`),
+  modeKit.ul, modeKit.editor, modeKit.msg);
+  // A co-moderator adds nothing, so the Add box and what it says are not theirs.
+  if (!comod) modes.append(addBox, addMsg);
+  // The zone-wide bundles are spoken of only when list_features showed some to this player.
+  here.append(el("p", "hint", comod
+    ? `The other bundles the arena's owner added${zoneWide.length ? ", and the ones the zone runs across the whole zone" : ""}.`
+    : `The other bundles for your arena${zoneWide.length ? ", and the ones the zone's operator runs across the whole zone" : ""}.`),
+  count, otherKit.ul, zoneBox, otherKit.editor, otherKit.msg);
+  sec.append(modes, here);
+  /** Which part a bundle is drawn in: the game modes (arena-builder/modes.js isGameMode), with or
+      without a checklist, and every other bundle running here. */
+  const kitOf = (f) => (isGameMode(f.id) ? modeKit : otherKit);
 
   const labelsOf = (fields) => Object.fromEntries((fields || []).map((f) => [lower(f.key), f.label || f.key]));
   const refused = (r, fields) => featureRefusal(r, zoneMessage, labelsOf(fields));
@@ -414,10 +472,11 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     return listed.has(f.id) ? lookOf(byId.get(f.id), f.version, f.look) : null;
   }
 
-  /** The Look editor for `f` in the editor box: the look settings `[owner]` names, the zone's
+  /** The Look editor for `f` in the kit's editor box: the look settings `[owner]` names, the zone's
       OwnerLookText (zone_info, when the zone says it) locking text, written by
       set_arena_feature_settings with `look.<key>` values. */
-  function openLook(f, look) {
+  function openLook(f, look, kit) {
+    const { editor } = kit;
     const label = f.name || f.id;
     const rows = lookRows(look, { owner: ownerOf(byId.get(f.id), f.version), ownerLookText: policy && policy.owner_look_text ? policy.owner_look_text : "on" });
     showLookEditor(editor, {
@@ -441,21 +500,262 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     });
   }
 
+  /** Bumped on each redraw of the list and of the Add box, so a checklist or an ordering read from
+      the map is drawn into the part that is on the page when it arrives (website#475). */
+  let listGen = 0, addGen = 0;
+
+  /** A bundle's checklist under its line: the map-bound spots its mode needs, read from the map's
+      labels (the builder's draft of them while one is placed, website#476). Place it places the spot
+      on the builder's map in place; where there is none (My zones' Change, or a player who can't put
+      a map on the arena), it opens the bundle's settings, whose map form places it. */
+  const checklists = new Set();
+  function drawChecklist(li, f, fields, gen, kit) {
+    const box = el("div", "of-need");
+    li.append(box);
+    // seq: each fill asked for is numbered, and only the latest draws, so a fill that answers late
+    // (the arena's map read) can't draw the arena's labels and hash over a draft's drawn since
+    const one = { box, f, fields, gen, kit, seq: 0 };
+    checklists.add(one);
+    const n = ++one.seq;
+    void Promise.all([mapLabels(), arenaMap(), linesSha()]).then(([labels, read, sha]) => {
+      readMapNow = read.map;
+      if (n === one.seq) fillChecklist(one, labels, sha);
+    });
+  }
+  // the arena's map as read (arenaMap), for the checklists' rock check where no builder draws one
+  let readMapNow = null;
+  // the map the checklists' labels are of: the builder's tiles (the arena's, or a new one on show)
+  // with the regions its labels make, as Put on writes them (a new map's bytes carry none of its
+  // labels yet; a placed label is a region by its name), else the arena's as read
+  const checkMap = (labels) => {
+    const shown = placer && typeof placer.shown === "function" ? placer.shown() : null;
+    if (!shown) return readMapNow;
+    let regions = shown.regions || [];
+    try { regions = toRegions(Array.isArray(labels) ? labels : []); } catch { /* the map's own, then */ }
+    return { ...shown, regions };
+  };
+  /** Draws one checklist from `labels`, read from the map whose SHA-256 is `sha`: each line carries
+      it (row.sha), and Use it writes only while the arena still plays that map. */
+  function fillChecklist({ box, f, fields, gen, kit }, labels, sha) {
+    if (left() || gen !== listGen || labels === null) return;
+    const rows = modeChecklist(fields, labels, f.id, f.settings, checkMap(labels)).map((r) => ({ ...r, sha }));
+    box.replaceChildren();
+    showChecklist(box, rows, {
+      el, button, name: f.name || f.id,
+      // My zones (no builder): the map read is the arena's, with another one pending to replace it
+      pending: !placer && content.pending_map ? content.pending_map.name || "a new map" : "",
+      // Place it ends in the bundle's settings (Save, or Use it after a Put on): not without them
+      place: listed.has(f.id) && setsOk ? (row) => placeSpot(f, row, kit) : null,
+      use: listed.has(f.id) && setsOk && mayUse() ? (row, b) => useSpot(f, row, b, kit) : null,
+    });
+  }
+  // The builder's draft changed: each checklist reads it at once, without drawing the list again.
+  if (placer && typeof placer.watch === "function") {
+    placer.watch((labels) => {
+      // the hash of the map these labels are of, taken now: the builder's bytes as they are
+      const sha = linesSha();
+      for (const c of checklists) {
+        if (c.gen !== listGen) { checklists.delete(c); continue; }
+        const n = ++c.seq;
+        void sha.then((x) => { if (n === c.seq) fillChecklist(c, labels, x); });
+      }
+    });
+  }
+
+  /** The arena's bundles as the zone has them now (arena_content read anew), kept as `features`:
+      before any write that fills an unset setting, so a value set since this page read the arena
+      (in another tab, on My zones, in game) is never overwritten, and a bundle removed meanwhile is
+      left alone. { ok: true } or { error } in words; null when the page was left. */
+  const isSet = (v) => v !== null && v !== undefined && String(v).trim() !== "";
+  async function freshFeatures() {
+    const r = await ask(zid, "arena_content", { name });
+    if (!r || left()) return null;
+    if (!r.ok) return { error: zoneMessage(r) };
+    const c = r.data && r.data.ok ? r.data.ok : {};
+    features = Array.isArray(c.features) ? c.features.filter((f) => f && typeof f.id === "string") : [];
+    // the map the arena plays (its SHA-256, or "" for none of its own) and one pending, for Use it
+    const sha = c.map && typeof c.map.sha256 === "string" ? c.map.sha256.toLowerCase() : "";
+    return { ok: true, sha, pending: c.pending_map || null };
+  }
+  /** The SHA-256 of the map the checklists read their lines from: the builder's (the arena's map as
+      the page has it), else the arena's as read here. "" when it isn't known. */
+  const linesSha = async () => (placer && typeof placer.sha === "function" ? placer.sha() : (await arenaMap()).sha);
+  /** Words when `fresh` (freshFeatures) says the arena's map is no longer `was`, the SHA-256 of the
+      map a line was drawn from (changed elsewhere: staff, a co-mod, another tab, another device), or
+      one is pending; "" when it is that map. The checklists then read the map again. */
+  function mapMovedWords(fresh, was) {
+    if (fresh.pending) return `A map is pending for ${name}, so its spots aren't this map's for long: nothing was set. Use it once it's in.`;
+    if (fresh.sha && was && fresh.sha === was) return "";
+    // Neither has a hash: arena_content names no map of the arena's own and the line's map had
+    // none either. Anything else fails closed: arena_content saying map: null while the line was
+    // drawn from bytes get_map served (so it has their hash) sets nothing.
+    if (!fresh.sha && !was) return "";
+    return `${name}'s map has changed since this page read it: nothing was set. The lines below are read again from the map it plays now.`;
+  }
+  /** After a refusal for a changed map: the builder or the checklists read the arena's map again.
+      Meanwhile the lines say so and offer nothing to press: none can write the old map's spot. */
+  function readMapAgain() {
+    for (const c of checklists) {
+      if (c.gen !== listGen) { checklists.delete(c); continue; }
+      c.box.replaceChildren(el("p", "hint", `Reading ${name}'s map again…`));
+    }
+    const read = placer && typeof placer.resync === "function" ? Promise.resolve(placer.resync()) : arenaMap(true);
+    // My zones: a read that failed says so where the lines were, rather than leave them empty
+    const failed = (note) => {
+      for (const c of checklists) {
+        if (c.gen !== listGen) { checklists.delete(c); continue; }
+        c.seq += 1; // a fill still under way draws nothing over this
+        c.box.replaceChildren(el("p", "formmsg", `${name}'s map could not be read again, so its spots aren't listed here.${note ? ` ${note}` : ""} Open this part again to try once more.`));
+      }
+    };
+    void read.then((m) => {
+      if (left()) return;
+      if (!placer && !(m && m.map)) failed(m && m.note ? m.note : "");
+      else showList();
+    }, () => { if (!left()) failed(""); });
+  }
+  const ownOf = (f) => new Map(Object.entries((f && f.settings) || {}).map(([k, v]) => [lower(k), v]));
+  /** Sets `typed` (field key → text) in bundle `f`: the words for what happened, or null when the
+      page was left. */
+  async function setSpots(f, typed, fields) {
+    const settings = settingsArgs(f.settings, typed, fields);
+    if (!Object.keys(settings).length) return "";
+    // Put on waits while a settings write runs, so an old map's write can't land after a new map's
+    const done = placer && typeof placer.writing === "function" ? placer.writing() : () => {};
+    let r;
+    try { r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings }); } finally { done(); }
+    if (!r || left()) return null;
+    const label = f.name || f.id;
+    const which = fields.filter((x) => x.key in settings).map((x) => x.label || x.key).join(", ");
+    if (!r.ok) return `${label} isn't using ${which}: ${refused(r, fields)}`;
+    const ok = r.data && r.data.ok ? r.data.ok : {};
+    const now = ok.feature && ok.feature.id === f.id ? ok.feature : { ...f, settings: { ...(f.settings || {}), ...settings } };
+    features = features.map((x) => (x.id === f.id ? now : x));
+    return `${label} now uses ${which} from the map.`;
+  }
+
+  /** After a Put on the arena plays: each game mode here whose spots #472's mapping reads gets the
+      map-bound settings the new map's labels fill and the arena's settings don't hold, as the mode
+      wizard writes them on an install (labelTexts), so a spot placed on the map is the one the
+      bundle runs with. The arena is read anew first: a setting it holds is the owner's, and stays,
+      except on a whole new map (`replace`, a random map): its spots were the old map's, so every
+      one the new labels fill is set from them. Answers the words for what was set. */
+  async function settleFromLabels(labels, { replace = false } = {}) {
+    const fresh = await freshFeatures();
+    if (!fresh) return [];
+    if (fresh.error) return [`The game modes' spots weren't set, as the arena couldn't be read: ${fresh.error}`];
+    const words = [];
+    for (const f of features.filter((x) => listed.has(x.id) && readsLabels(x.id))) {
+      const { of } = fieldsOf(f);
+      const mapFields = of ? of.fields.filter((x) => x.map) : [];
+      if (!mapFields.length) continue;
+      const own = ownOf(f);
+      const texts = labelTexts(f.id, mapFields, labels);
+      const typed = {};
+      for (const x of mapFields) {
+        const text = String(texts[x.key] ?? "").trim();
+        if (text && (replace || !isSet(own.get(lower(x.key)))) && String(own.get(lower(x.key)) ?? "").trim() !== text) typed[x.key] = texts[x.key];
+      }
+      if (!Object.keys(typed).length) continue;
+      const w = await setSpots(f, typed, mapFields);
+      if (w === null) return words;
+      if (w) words.push(w);
+    }
+    showList();
+    return words;
+  }
+
+  /** Use it on a checklist line: a spot on the arena's map that bundle `f`'s settings don't hold
+      yet, set as that one setting, after reading the arena anew (set meanwhile: it stays). */
+  async function useSpot(f, row, b, kit) {
+    b.disabled = true;
+    say(kit.msg, "Reading the arena first…", "info");
+    const fresh = await freshFeatures();
+    if (!fresh) return;
+    b.disabled = false;
+    if (fresh.error) { say(kit.msg, `Nothing was set, as the arena couldn't be read: ${fresh.error}`); return; }
+    const now = features.find((x) => x.id === f.id);
+    const label = f.name || f.id;
+    if (!now) { say(kit.msg, `${label} isn't in the arena any more: nothing was set.`, "info"); showList(); return; }
+    // the line's spot is from the map it was drawn from: written only onto that map
+    const moved = mapMovedWords(fresh, row.sha);
+    if (left()) return;
+    if (moved) { say(kit.msg, moved, "info"); readMapAgain(); return; }
+    // a spot held that isn't the map's (row.held) is replaced, if it is still the one the line said
+    const held = ownOf(now).get(lower(row.key));
+    const heldNow = () => { const x = fieldsOf(now).of?.fields.find((y) => y.key === row.key); return (x && modeText(x, held).trim()) || String(held ?? "").trim(); };
+    if (isSet(held) && (!row.held || heldNow() !== row.was)) {
+      say(kit.msg, `${row.label} was set in ${label}'s settings meanwhile: it keeps that.`, "info");
+      showList();
+      return;
+    }
+    const { of } = fieldsOf(now);
+    const fields = of ? of.fields.filter((x) => x.map && x.key === row.key) : [];
+    if (!fields.length) { say(kit.msg, `${label} has no ${row.label} to set here.`, "info"); return; }
+    const w = await setSpots(now, { [row.key]: row.use }, fields);
+    if (w === null) return;
+    showList();
+    say(kit.msg, w, w.includes(" now uses ") ? "ok" : "error");
+  }
+  /** Whether Use it may set spots now: the map the checklists read is the arena's (no draft over
+      it, and no map pending to replace it). */
+  const mayUse = () => (placer && typeof placer.usable === "function" ? placer.usable() : !content.pending_map);
+  if (setsOk && placer && typeof placer.settles === "function") placer.settles(settleFromLabels);
+  // a new Put on: what an earlier Use it said is old news
+  if (placer && typeof placer.puts === "function") placer.puts(() => { say(modeKit.msg, ""); say(otherKit.msg, ""); });
+
+  /** Place it: on the builder's map in place (ctx.placer), or the bundle's settings, whose map form
+      places it and whose Save sends it. */
+  function placeSpot(f, row, kit) {
+    if (placer && placer.place(f.id, row)) return;
+    openSettings(f, kit);
+    say(kit.msg, `Settings of ${f.name || f.id} is open: place ${row.label} on the map, then Save settings.`, "info");
+  }
+
+  /** The zone's bundles, read-only: which arenas run them is the zone's operator's, not this
+      arena's owner's. Shown only when list_features answered. */
+  function showZone() {
+    zoneBox.replaceChildren();
+    zoneBox.hidden = !zoneWide.length;
+    if (!zoneWide.length) return;
+    zoneBox.append(el("p", "hint", "The zone runs these across the whole zone, in every arena:"));
+    const ul = el("ul", "ow-list of-list");
+    for (const f of zoneWide) {
+      const li = el("li", "of-item");
+      li.append(el("span", "of-name", `${f.name || f.id} ${f.version || ""}`.trim()),
+        el("span", `of-state of-${f.state || "unknown"}`, stateWords(f)));
+      li.append(el("p", "hint", `${whereWords(f)}: only the zone's operator changes it, not here.`));
+      ul.append(li);
+    }
+    zoneBox.append(ul);
+  }
+
   function showList() {
-    count.textContent = comod ? "" : `${features.length} of the ${max} bundles the zone allows in one arena.`;
+    const gen = ++listGen;
+    for (const kit of [modeKit, otherKit]) kit.ul.replaceChildren();
+    const modes = features.filter((f) => isGameMode(f.id));
+    const others = features.filter((f) => !isGameMode(f.id));
+    // The count under Bundles running here is of the bundles listed there; the zone's limit counts
+    // the game modes above too, so it is said as one for the whole arena.
+    const n = others.length, all = features.length;
+    count.textContent = comod ? "" : `${n} other ${n === 1 ? "bundle" : "bundles"} here. With the game modes above, ${all} of the ${max} the zone allows in one arena.`;
     count.hidden = comod;
-    ul.replaceChildren();
-    if (!features.length) ul.append(el("li", "hint", comod ? "The arena has no bundles of its owner's." : "No bundles in your arena yet."));
+    if (!modes.length) modeKit.ul.append(el("li", "hint", comod ? "The arena has no game modes of its owner's." : "No game modes in your arena yet."));
+    if (!others.length) otherKit.ul.append(el("li", "hint", comod ? "The arena has no bundles of its owner's." : "No bundles in your arena yet."));
     for (const f of features) {
+      const kit = kitOf(f);
+      const { ul } = kit;
       const li = el("li", "of-item");
       const title = el("span", "of-name", `${f.name || f.id} ${f.version || ""}`.trim());
       const state = el("span", `of-state of-${f.state || "unknown"}`, stateWords(f));
       li.append(title, state);
       const { of: fields, layouts } = fieldsOf(f);
       const acts = el("span", "of-acts");
-      if (listed.has(f.id) && fields && (fields.fields.length || fields.elsewhere.length)) {
+      if (listed.has(f.id) && fields && (fields.fields.length || fields.elsewhere.length) && !setsOk) {
+        li.append(el("p", "hint", "Your rights in this arena don't include its bundles' settings. The zone's staff list decides that."));
+      } else if (listed.has(f.id) && fields && (fields.fields.length || fields.elsewhere.length)) {
         const b = button(`Settings of ${f.name || f.id}`);
-        b.addEventListener("click", () => openSettings(f));
+        b.addEventListener("click", () => openSettings(f, kit));
         acts.append(b);
       } else if (!listed.has(f.id)) {
         li.append(el("p", "hint", comod
@@ -464,16 +764,17 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       } else if (!fields) {
         li.append(el("p", "hint", "The catalogue does not say which of this version's settings owners may change."));
       }
-      const look = lookFor(f);
+      const look = setsOk ? lookFor(f) : null; // a look is the bundle's settings too
       if (look) {
         const b = button("Look");
         b.setAttribute("aria-label", `Look of ${f.name || f.id}`);
-        b.addEventListener("click", () => openLook(f, look));
+        b.addEventListener("click", () => openLook(f, look, kit));
         acts.append(b);
       }
-      if (!comod) acts.append(removeButton(f));
+      if (!comod) acts.append(removeButton(f, kit));
       li.append(acts);
-      if (layouts) {
+      if (fields && fields.fields.some((x) => x && x.map)) drawChecklist(li, f, fields.fields, gen, kit);
+      if (layouts && setsOk) {
         showLayoutPicker(li, f, {
           el, button, say, opts: layouts, label: f.name || f.id,
           save: async (settings) => {
@@ -494,7 +795,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     }
   }
 
-  function removeButton(f) {
+  function removeButton(f, kit) {
+    const { editor, msg } = kit;
     const label = f.name || f.id;
     const rm = button("Remove");
     rm.setAttribute("aria-label", `Remove ${label}`);
@@ -541,20 +843,45 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       map follows (mapWatchers). */
   let mapRead = null;
   const mapWatchers = new Set();
+  // The page's own read of the map (ctx.mapAnswer, the get_map answer the Map and modes tab draws
+  // its map from), taken for the first read here so the tab asks get_map once on load.
+  let firstMap = ctx.mapAnswer || null;
+  const askMap = (op, args) => {
+    if (op === "get_map" && firstMap) { const p = firstMap; firstMap = null; return p; }
+    return ask(zid, op, args);
+  };
+  /** readMap's answer with the map file's SHA-256 (get_map), which a mode saved to the Armory keeps
+      with its placed values; where get_map gives none, that of the bytes read (Use it and Save check
+      the arena still plays them): { map, sha, note }. */
+  async function hashedMap({ map, r }) {
+    const m = map && r && r.ok && r.data && r.data.ok ? r.data.ok.map : null;
+    let sha = m ? String(m.sha256 || "").toLowerCase() : "";
+    if (m && !/^[0-9a-f]{64}$/.test(sha)) sha = await hexSha(fromB64(m.data));
+    return {
+      map,
+      sha: /^[0-9a-f]{64}$/.test(sha) ? sha : "",
+      note: map ? "" : r && !r.ok ? zoneMessage(r) : "The arena's map could not be read. Type the values; the zone checks them against the map.",
+    };
+  }
+  /** The map the zone serves for the arena now, read for a check only: no form or line follows it. */
+  const servedMap = () => readMap((op, args) => ask(zid, op, args), name).then(hashedMap, () => ({ map: null, sha: "", note: "" }));
   const arenaMap = (again = false) => {
     if (mapRead && !again) return mapRead;
-    mapRead = readMap((op, args) => ask(zid, op, args), name).then(({ map, r }) => {
-      // The map file's SHA-256 (get_map), which a mode saved to the Armory keeps with its placed values.
-      const sha = map && r && r.ok && r.data && r.data.ok && r.data.ok.map ? String(r.data.ok.map.sha256 || "").toLowerCase() : "";
-      return {
-        map,
-        sha: /^[0-9a-f]{64}$/.test(sha) ? sha : "",
-        note: map ? "" : r && !r.ok ? zoneMessage(r) : "The arena's map could not be read. Type the values; the zone checks them against the map.",
-      };
-    });
+    if (again) firstMap = null;
+    mapRead = readMap(askMap, name).then(hashedMap);
     if (again) { const read = mapRead; read.then((m) => { if (read === mapRead) for (const w of mapWatchers) w(m); }); }
     return mapRead;
   };
+
+  /** The map's labels (labels.js fromRegions), which a mode's spots are read from (website#475).
+      null while the map can't be read: no checklist and no ordering is drawn then, rather than
+      saying every spot a mode needs is missing. */
+  const mapLabels = () => arenaMap().then(({ map }) => {
+    const draft = placer && typeof placer.labels === "function" ? placer.labels() : null;
+    if (draft) return draft;
+    if (!map) return null;
+    try { return fromRegions(map.regions || []); } catch { return null; }
+  });
 
   /** The account's Armory, for the wizard: read a saved mode, save one, and the pilot names a mode
       may be credited to (null without an account session: then the wizard offers no Save). */
@@ -591,10 +918,31 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     const boxes = [];
     const mapFields = fields.filter((f) => f.map);
     // `stage`: for each staged field, the stage (from 0) clicks go into; -1 or none, the last
-    const place = { map: null, active: mapFields[0] || null, drag: null, stage: {} };
+    // sha: the SHA-256 of the map drawn here, which the map-placed values are placed on ("" for none)
+    const place = { map: null, sha: "", active: mapFields[0] || null, drag: null, stage: {} };
     // A stops box shows route points numbered from 1; the rest of the page, and the zone, get
     // the stored text, numbered from 0.
-    const stored = (b) => (b.f.type === "stops" ? stopsStored(b.input.value) : b.input.value);
+    // A choice box whose arena value isn't one of its options (one the owner may no longer pick)
+    // shows it as an option of its own, KEPT, until the player picks another: it is what the box
+    // stands for, so a Save leaves it alone, and Default is a pick of its own (setChoice).
+    const stored = (b) => (b.input.value === KEPT ? b.input.kept : b.f.type === "stops" ? stopsStored(b.input.value) : b.input.value);
+    // The KEPT option for the arena's value `text`, when no other option is it; none otherwise.
+    // Answers whether there is one. Leaves the box's pick to the caller.
+    const keepOption = (input, f, text) => {
+      for (const o of [...input.children]) if (o.value === KEPT) o.remove();
+      input.kept = null;
+      const want = text ? sendText(f, text) : "";
+      if (!want || [...input.children].some((o) => o.value === want)) return false;
+      const k = el("option", "", `${valueWords(f, text)} (the arena's now; you can't pick it)`);
+      k.value = KEPT;
+      const [def, ...rest] = [...input.children];
+      input.replaceChildren(def, k, ...rest);
+      input.kept = text;
+      return true;
+    };
+    const setChoice = (input, f, text) => {
+      input.value = keepOption(input, f, text) ? KEPT : text ? sendText(f, text) : "";
+    };
     const texts = () => Object.fromEntries(boxes.map((b) => [b.f.key, stored(b)]));
     const ctxNow = () => ({ regions: place.map ? new Set(place.map.regions.map((r) => r.name)) : null, values: placedValues(fields, texts(), now) });
     for (const f of fields) {
@@ -617,11 +965,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
           o.value = String(c);
           input.append(o);
         }
-        // The arena's own value, as one of the options; one that is not (a choice the owner may no
-        // longer pick) shows as the default, and is kept unless changed.
-        const want = text ? sendText(f, text) : "";
-        input.value = want;
-        if (input.value !== want) input.value = "";
+        // the arena's own value, as one of the options, or as one of its own (setChoice)
+        setChoice(input, f, text);
         const sw = el("span", "select-wrap");
         sw.append(input);
         wrap.append(l, sw);
@@ -646,7 +991,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       input.setAttribute("aria-describedby", `${hint.id} ${id}-placed`);
       placed.id = `${id}-placed`;
       const check = () => {
-        const p = fieldProblem(f, input.value, ctxNow(), { required });
+        const p = fieldProblem(f, input.value === KEPT ? "" : input.value, ctxNow(), { required });
         hint.textContent = p || words;
         hint.dataset.kind = p ? "err" : "";
         input.setAttribute("aria-invalid", p ? "true" : "false");
@@ -720,9 +1065,11 @@ export async function showOwnerFeatures(name, box, content, ctx) {
           setText(place.active, place.active.type === "stops" ? stopsShown(t) : t);
         },
       });
-      const showMap = ({ map, note }) => {
+      const showMap = ({ map, note, sha }) => {
         if (left()) { mapWatchers.delete(showMap); return; }
         place.map = map;
+        // a read that failed keeps the hash of the map last drawn: the spots in the boxes are its
+        if (map) place.sha = sha || "";
         mapNote.textContent = map ? `Region names are checked against the map of ${name}.` : note;
         canvas.hidden = !map;
         regionList.textContent = map && map.regions.length ? `Regions on this map: ${map.regions.map((r) => r.name).join(", ")}` : (map ? "This map has no regions of its own: drag a rectangle to mark a base." : "");
@@ -788,7 +1135,53 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       return { typed, bad: bad ? `${bad.f.label || bad.f.key}: ${fieldProblem(bad.f, bad.input.value, ctxNow(), { required })}` : "" };
     };
     const inputOf = (key) => { const b = boxes.find((x) => x.f.key === key); return b ? b.input : null; };
-    return { form, read, inputOf };
+    /** The text box `b` shows for the settings `own`, as the form first fills it. */
+    const shownFor = (b, own) => {
+      const o = Object.entries(own || {}).find(([k]) => lower(k) === lower(b.f.key));
+      const text = o && o[1] !== null && o[1] !== undefined ? String(o[1]) : "";
+      if (b.input.tagName === "SELECT") return text ? sendText(b.f, text) : "";
+      return b.f.type === "stops" ? stopsShown(text) : text;
+    };
+    /** The form's baseline moves from `was` to `own` (the arena's settings now): each box still
+        showing its `was` value shows its `own` one, so a later Save sends no value changed elsewhere
+        meanwhile; a box the player edited keeps their text. */
+    const follow = (was, own) => {
+      for (const b of boxes) {
+        // a box still showing the arena's unpickable value shows its `was` one too
+        const showing = b.input.value === KEPT ? sendText(b.f, b.input.kept) : b.input.value;
+        const o = Object.entries(own || {}).find(([k]) => lower(k) === lower(b.f.key));
+        const ownText = o && o[1] !== null && o[1] !== undefined ? String(o[1]) : "";
+        if (showing !== shownFor(b, was)) {
+          // the player's pick stays; the option for the arena's own value follows the arena, so
+          // the value it moved from, unpickable, is offered no more (nor sent, picked again)
+          if (b.input.tagName === "SELECT" && shownFor(b, was) !== shownFor(b, own)) {
+            const pick = b.input.value;
+            keepOption(b.input, b.f, ownText);
+            b.input.value = pick;
+          }
+          continue;
+        }
+        if (b.input.tagName === "SELECT") setChoice(b.input, b.f, ownText);
+        else b.input.value = shownFor(b, own);
+        b.check();
+      }
+      redraw();
+    };
+    /** The map-placed boxes of `keys` back to the arena's values `own` (its settings now): a spot
+        placed on a map the arena no longer plays is never sent by a plain Save again; placing it
+        anew (a click on the map, or typing) is. */
+    const hold = (keys, own) => {
+      const want = new Set(keys.map(lower));
+      for (const b of boxes) {
+        if (!b.f.map || !want.has(lower(b.f.key))) continue;
+        const o = Object.entries(own || {}).find(([k]) => lower(k) === lower(b.f.key));
+        const text = o && o[1] !== null && o[1] !== undefined ? String(o[1]) : "";
+        b.input.value = b.f.type === "stops" ? stopsShown(text) : text;
+        b.check();
+      }
+      redraw();
+    };
+    return { form, read, inputOf, mapSha: () => place.sha, hold, follow };
   }
 
   function rangeHint(f) {
@@ -813,7 +1206,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     return help.trim();
   }
 
-  function openSettings(f) {
+  function openSettings(f, kit) {
+    const { editor, msg } = kit;
     const { of } = fieldsOf(f);
     if (!of) return;
     const label = f.name || f.id;
@@ -824,7 +1218,14 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     if (of.elsewhere.length) wrap.append(el("p", "hint", `Set on the zone, not here: ${of.elsewhere.join(", ")}.`));
     if (!of.fields.length) { editor.replaceChildren(wrap); h.focus?.(); return; }
     wrap.append(el("p", "hint", "Leave a box at its default to use the bundle's own value."));
-    const { form, read } = fieldsForm(of.fields, f.settings, `of-${f.id}`);
+    const { form, read, mapSha, hold, follow } = fieldsForm(of.fields, f.settings, `of-${f.id}`);
+    // The form's baseline becomes `now` (the feature as the zone has it), as Look and the layouts
+    // keep theirs: the boxes the player didn't edit follow it, and a later Save sends what differs.
+    const rebase = (now) => {
+      if (!now) return;
+      follow(f.settings, now.settings);
+      Object.assign(f, now);
+    };
     const save = button("Save settings", "btn btn-primary");
     save.type = "submit";
     const cancel = button("Close", "btn btn-text");
@@ -842,6 +1243,20 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       const settings = settingsArgs(f.settings, typed, of.fields);
       if (!Object.keys(settings).length) { say(msg, "Nothing has changed.", "info"); return; }
       save.disabled = true;
+      // website#506: a map-placed value (a base's region, a spawn's spot) is written only while the
+      // arena still plays the map it was placed on, as Use it does: the map may have been replaced
+      // elsewhere since this form read it, or one may be pending. The other settings still save.
+      const held = await holdPlaced(settings, of.fields, mapSha());
+      if (held === null) { save.disabled = false; return; }
+      if (held.error) { save.disabled = false; say(msg, held.error); return; }
+      // (the arena's values as just read)
+      if (held.keys.length) hold(held.keys, (features.find((x) => x.id === f.id) || f).settings);
+      if (!Object.keys(settings).length) {
+        rebase(features.find((x) => x.id === f.id));
+        save.disabled = false;
+        say(msg, held.words);
+        return;
+      }
       say(msg, "Asking the zone… It restarts the bundle in the arena with the new settings.", "info");
       const r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings });
       save.disabled = false;
@@ -850,6 +1265,12 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       const ok = r.data && r.data.ok ? r.data.ok : {};
       if (ok.feature && ok.feature.id === f.id) {
         features = features.map((x) => (x.id === f.id ? ok.feature : x));
+      } else {
+        // A zone that answers without the feature: what was sent is what it now runs with, so the
+        // checklist's "set in this arena's settings" follows the save.
+        const now = { ...(f.settings || {}) };
+        for (const [k, v] of Object.entries(settings)) { if (v === null) delete now[k]; else now[k] = v; }
+        features = features.map((x) => (x.id === f.id ? { ...x, settings: now } : x));
       }
       const changes = Array.isArray(ok.changes) ? ok.changes : [];
       const byKey = new Map(of.fields.map((x) => [lower(x.key), x]));
@@ -858,11 +1279,56 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         const fl = byKey.get(lower(c.key));
         return `${fl ? fl.label || fl.key : c.key}: ${valueWords(fl, c.new, values)}`;
       });
-      editor.replaceChildren();
+      // a later Save in this form sends what differs from what the arena now runs with
+      rebase(features.find((x) => x.id === f.id));
+      // what was held back stays in the form, on the map read again, to place and save again
+      if (!held.words) editor.replaceChildren();
       showList();
-      say(msg, lines.length ? `Saved. ${lines.join("; ")}.` : "Saved: nothing needed to change.", "ok");
+      const saved = lines.length ? `Saved. ${lines.join("; ")}.` : "Saved: nothing needed to change.";
+      say(msg, held.words ? `${saved} ${held.words}` : saved, held.words ? "info" : "ok");
       after();
     });
+  }
+
+  /** Before a Settings form's Save (website#506): where `settings` (key → value, as sent) holds a
+      map-placed field of `fields`, reads the arena anew (arena_content) and, when a map is pending
+      or the arena's map isn't `was` (the SHA-256 of the map the form drew, "" for none), takes those
+      fields out of `settings` and reads the map again. Answers { words } (words "" when nothing was
+      held back), { error } when the arena couldn't be read (nothing is saved then), or null when the
+      page was left. The check and the write are two requests: the zone has no compare-and-set. */
+  async function holdPlaced(settings, fields, was) {
+    const placed = new Map(fields.filter((x) => x && x.map).map((x) => [lower(x.key), x]));
+    const keys = Object.keys(settings).filter((k) => placed.has(lower(k)));
+    if (!keys.length) return { words: "", keys: [] };
+    const fresh = await freshFeatures();
+    if (!fresh) return null;
+    if (fresh.error) return { error: `Nothing was saved, as the arena couldn't be read to check its map: ${fresh.error}` };
+    // arena_content names no map for an arena without a folder of its own (the zone's), while
+    // get_map serves the one it plays: that one is read and hashed instead
+    let sha = fresh.sha, unread = "";
+    if (!fresh.pending && was && !sha) {
+      const served = await servedMap();
+      if (left()) return null;
+      sha = served.sha;
+      unread = served.sha ? "" : served.note || "The zone didn't send it.";
+    }
+    // the form drew no map (it couldn't be read): its values were typed, and the zone checks them
+    const moved = fresh.pending || (was && sha !== was);
+    if (!moved) return { words: "", keys: [] };
+    for (const k of keys) delete settings[k];
+    const which = keys.map((k) => placed.get(lower(k)).label || placed.get(lower(k)).key).join(", ");
+    readMapAgain();
+    if (placer) void arenaMap(true);
+    const one = keys.length === 1;
+    if (unread) {
+      return { keys, words: `${name}'s map couldn't be read to check it is still the one this form drew, so ${which} ${one ? "wasn't" : "weren't"} saved: ${unread} Place ${one ? "it" : "them"} again once it can be read.` };
+    }
+    return {
+      keys,
+      words: fresh.pending
+        ? `A map is pending for ${name}, so ${which} ${keys.length === 1 ? "wasn't" : "weren't"} saved: the spots placed here may not be on it. Place ${keys.length === 1 ? "it" : "them"} again once it's in.`
+        : `${name}'s map has changed since this form read it, so ${which} ${keys.length === 1 ? "wasn't" : "weren't"} saved. The map here is read again: place ${keys.length === 1 ? "it" : "them"} on it, then save again.`,
+    };
   }
 
   /** "Find more on Bundles": a link to the Bundles list, where any bundle can be added (website#328). */
@@ -875,6 +1341,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   }
 
   function showAdd() {
+    const gen = ++addGen;
     addBox.replaceChildren();
     addBox.wizard = null;
     if (comod || !listed.size) {
@@ -894,8 +1361,10 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     // What the zone lets owners add, each with its own Add, which starts the wizard on it (website#328).
     const offer = el("ul", "of-offer");
     offer.setAttribute("aria-label", `Bundles you can add to ${name}`);
+    const rows = new Map();
     for (const e of can) {
       const li = el("li", "of-offer-row");
+      rows.set(e.id, li);
       const main = el("div", "of-offer-main");
       main.append(el("span", "of-offer-name", e.name || e.id));
       if (e.summary) main.append(el("span", "hint", e.summary));
@@ -909,10 +1378,26 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       li.append(main, go);
       offer.append(li);
     }
-    addBox.append(el("p", "hint of-offer-head", "This zone lets you add:"), offer);
+    const note = el("p", "hint of-offer-note", "Modes the map already fits come first, and each says what the map still needs. Adding one asks only for what the map lacks, then its settings.");
+    note.hidden = true;
+    addBox.append(el("p", "hint of-offer-head", "This zone lets you add:"), offer, note);
+    // The order the map's labels suit: the modes it already fits first, then the fewest spots to
+    // place, each with what it still needs said beside it (website#475). The catalogue's own order
+    // stays when the map cannot be read or the list would lose a bundle.
+    void mapLabels().then((labels) => {
+      if (left() || gen !== addGen) return;
+      const fits = modesTheMapFits(can, labels);
+      if (!fits) return;
+      const ordered = fits.map((x) => rows.get(x.entry.id)).filter(Boolean);
+      for (const fit of fits) {
+        const li = rows.get(fit.entry.id);
+        if (li && fit.needs) li.children[0].append(el("span", "hint of-offer-need", fit.needs));
+      }
+      if (ordered.length === offer.children.length) { offer.replaceChildren(...ordered); note.hidden = false; }
+    });
     // openOwnerPart (zone-owner.js) finds the wizard here, for an Armory link's saved mode.
     addBox.wizard = showModeWizard(addBox, {
-      el, button, say, msg, arena: name, entries: can,
+      el, button, say, msg: addMsg, arena: name, entries: can,
       fieldsOf: (e) => ownerFields(e, e.version),
       fieldsForm, arenaMap, install: installFeature,
       // the map editor on this arena's map, and back to this mode's wizard on My arenas (website#240)
@@ -928,18 +1413,18 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   async function installFeature(e, typed, fields, go) {
     const settings = installArgs(typed, fields || []);
     go.disabled = true;
-    say(msg, "Asking the zone… It fetches the bundle, checks it and starts it in the arena, which can take a minute.", "info");
+    say(addMsg, "Asking the zone… It fetches the bundle, checks it and starts it in the arena, which can take a minute.", "info");
     const args = { name, id: e.id, version: e.version };
     if (Object.keys(settings).length) args.settings = settings;
     const r = await ask(zid, "install_arena_feature", args);
     go.disabled = false;
     if (!r || left()) return;
-    if (!r.ok) { say(msg, refused(r, fields || [])); await reread(r); return; }
+    if (!r.ok) { say(addMsg, refused(r, fields || [])); await reread(r); return; }
     const ok = r.data && r.data.ok ? r.data.ok : {};
     if (ok.feature && typeof ok.feature.id === "string") features = [...features.filter((x) => x.id !== ok.feature.id), ok.feature];
     showList();
     showAdd();
-    say(msg, `Added ${e.name || e.id} to ${name}.`, "ok");
+    say(addMsg, `Added ${e.name || e.id} to ${name}.`, "ok");
     after();
   }
 
@@ -985,7 +1470,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       formBox.append(acts);
       go.addEventListener("click", async () => {
         const got = reader ? reader() : { typed: {}, bad: "" };
-        if (got.bad) { say(msg, got.bad); return; }
+        if (got.bad) { say(addMsg, got.bad); return; }
         await installFeature(e, got.typed, of ? of.fields : [], go);
       });
     };
@@ -993,6 +1478,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     build();
   }
 
+  showZone();
   showList();
   showAdd();
 }

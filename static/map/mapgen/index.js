@@ -72,17 +72,98 @@ function build(mode, seed, sz, shapes = 2, loose = true) {
   return m;
 }
 
-/** A route's points, about every 18 tiles, with its stops: the checkpoints and the end. */
-function routeLabel(m, tile) {
-  const pts = [];
-  m.path.forEach(([x, y], i) => { if (i % 6 === 0 || i === m.path.length - 1) pts.push(tile(x, y)); });
+/** The most points a route may have: Escort's Route setting takes at most 64 (oss-server
+    examples/lua/escort/module.toml). */
+export const ROUTE_MAX = 64;
+
+/** The corners of a cell path, Douglas-Peucker: every cell dropped is within `eps` cells of the
+    straight leg that replaces it, so with `eps` under the corridor's half-width (2 cells) each leg
+    stays in the carved corridor. Indexes into `path`, the first and last included. */
+function corners(path, eps) {
+  const keep = new Set([0, path.length - 1]);
+  const stack = [[0, path.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    const [ax, ay] = path[a], [bx, by] = path[b];
+    const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
+    let far = -1, worst = eps;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs(dy * (path[i][0] - ax) - dx * (path[i][1] - ay)) / len;
+      if (d > worst) { worst = d; far = i; }
+    }
+    if (far >= 0) { keep.add(far); stack.push([a, far], [far, b]); }
+  }
+  return [...keep].sort((a, b) => a - b);
+}
+
+/** A map's check for its escort route (routeLabel's): at most ROUTE_MAX points. */
+export function routeCheck(route) {
+  return { id: "route", name: "Escort route", ok: !route.over, value: `${route.points.length} points${route.over ? `, more than the ${ROUTE_MAX} Escort takes` : ""}` };
+}
+
+/** Whether the straight leg from tile a to tile b crosses no rock on `grid` (N wide), a quarter
+    tile at a time, as the beacon flies it. */
+function clearLeg(grid, N, [ax, ay], [bx, by]) {
+  const L = Math.hypot(bx - ax, by - ay);
+  for (let t = 0; t <= L; t += 0.25) {
+    const x = Math.round(ax + ((bx - ax) * t) / (L || 1)), y = Math.round(ay + ((by - ay) * t) / (L || 1));
+    if (x < 0 || y < 0 || x >= N || y >= N || grid[y * N + x]) return false;
+  }
+  return true;
+}
+
+/** A route's points, at its corners and no more than about 18 tiles apart, at most ROUTE_MAX, with
+    its stops: the checkpoints and the end. Every leg is checked on the map's own tiles (`clear`):
+    one through rock gets the path's points between its ends until none is. Over ROUTE_MAX, it takes
+    the fewest points whose legs are all clear, farthest first. `over` says when even those are too
+    many (the map then fails its route check). */
+export function routeLabel(m, tile, clear) {
+  const n = m.path.length;
+  const at$ = (i) => tile(m.path[i][0], m.path[i][1]);
+  const ok = (i, j) => clear(at$(i), at$(j));
+  /** `at` with each leg through rock split at the path's points between its ends. */
+  const repair = (at) => {
+    const out = [at[0]];
+    for (let k = 1; k < at.length; k++) {
+      const stack = [[out[out.length - 1], at[k]]];
+      while (stack.length) {
+        const [a, b] = stack.pop();
+        if (b - a <= 1 || ok(a, b)) out.push(b);
+        else { const mid = (a + b) >> 1; stack.push([mid, b], [a, mid]); }
+      }
+    }
+    return out;
+  };
+  let at = [];
+  // corners, then a point every `gap` cells along the straight legs; a long route gets fewer, farther apart
+  for (let gap = 6; ; gap += 2) {
+    const c = corners(m.path, 1);
+    at = [];
+    for (let k = 0; k < c.length; k++) {
+      at.push(c[k]);
+      if (k + 1 < c.length) for (let i = c[k] + gap; i < c[k + 1] - gap / 2; i += gap) at.push(i);
+    }
+    at = repair(at);
+    if (at.length <= ROUTE_MAX || gap > n) break;
+  }
+  if (at.length > ROUTE_MAX) {
+    // the fewest points: from each, the farthest point along the path it can see
+    at = [0];
+    while (at[at.length - 1] < n - 1) {
+      const i = at[at.length - 1];
+      let j = i + 1;
+      while (j + 1 < n && ok(i, j + 1)) j++;
+      at.push(j);
+    }
+  }
+  const pts = at.map(at$);
   const stops = m.battle.map((c) => {
     const [cx, cy] = tile(c.x, c.y);
     let best = 0;
     pts.forEach(([x, y], i) => { if (Math.hypot(x - cx, y - cy) < Math.hypot(pts[best][0] - cx, pts[best][1] - cy)) best = i; });
     return best;
   });
-  return { kind: "route", name: "Escort route", points: pts, stops: [...new Set([...stops, pts.length - 1])].sort((a, b) => a - b) };
+  return { kind: "route", name: "Escort route", points: pts, over: pts.length > ROUTE_MAX, stops: [...new Set([...stops, pts.length - 1])].sort((a, b) => a - b) };
 }
 
 const NO_RULES = { noWeapons: false, noAntiwarp: false, noFlagDrops: false };
@@ -101,7 +182,7 @@ function baseLabels(m, ox, oy) {
 }
 
 /** The game labels for a generated map, in tiles. */
-function labelsOf(m, mode, ox, oy) {
+function labelsOf(m, mode, ox, oy, grid, N = 1024) {
   if (m.base) return baseLabels(m, ox, oy);
   const tile = (x, y) => [ox + Math.round(x * S + 1), oy + Math.round(y * S + 1)];
   const rect = (b) => ({ x: ox + Math.floor(b.x0) * S, y: oy + Math.floor(b.y0) * S, w: (Math.ceil(b.x1) - Math.floor(b.x0) + 1) * S, h: (Math.ceil(b.y1) - Math.floor(b.y0) + 1) * S });
@@ -126,7 +207,7 @@ function labelsOf(m, mode, ox, oy) {
     const g = m.goal, [x, y] = tile(g.x - g.rx * 0.6, g.y - g.ry * 0.6);
     out.push({ kind: "area", name: "Escort goal", x, y, w: Math.round(g.rx * 1.2 * S), h: Math.round(g.ry * 1.2 * S), noWeapons: false, noAntiwarp: false, noFlagDrops: false });
   }
-  if (m.path) out.push(routeLabel(m, tile));
+  if (m.path) out.push(routeLabel(m, tile, (a, b) => !grid || clearLeg(grid, N, a, b)));
   return [...out, ...regionLabels(m, ox, oy)];
 }
 
@@ -233,7 +314,12 @@ export function generate(seed, options = {}) {
   if (options.tiles) Autotile.tidy(grid, options.tiles);
   if (options.tiles2 && options.tiles2 !== options.tiles) Autotile.tidyCells(grid, options.tiles2, motifTiles(grid, m, ox, oy, N), false);
   const placed = motifSummary(m);
-  return { grid, labels: labelsOf(m, mode, ox, oy), checks: report.checks, stats: [...report.stats, ["Shapes", placed || "none"]], shapes: placed, ok: report.ok, tries, mode, seed, size: [W * S, H * S], origin: [ox, oy], plan: m };
+  // an escort route over what Escort takes (ROUTE_MAX points) fails the map: said, never sent unseen
+  const labels = labelsOf(m, mode, ox, oy, grid, N);
+  const route = labels.find((l) => l.kind === "route" && Array.isArray(l.points));
+  const checks = route ? [...report.checks, routeCheck(route)] : report.checks;
+  if (route) delete route.over;
+  return { grid, labels, checks, stats: [...report.stats, ["Shapes", placed || "none"]], shapes: placed, ok: report.ok && checks.every((c) => c.ok), tries, mode, seed, size: [W * S, H * S], origin: [ox, oy], plan: m };
 }
 
 /**

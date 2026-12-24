@@ -535,3 +535,178 @@ test("a refused Apply is said on the page too, so it shows when the preview was 
   const page = sec.all().find((e) => e.parent === sec.querySelector("form") && /formmsg/.test(e.className));
   assert.match(page.textContent, /^Nothing was saved: refused: limit_reached/);
 });
+
+/* ------------------------------------------------------------ OwnerSettings = all (website#493, zone-link 0.27.0) */
+
+import { lockedReason, addProblem, ALL_TYPE } from "../../static/owner-settings.js";
+import { shipOf } from "../../static/ship-wizard.js";
+
+/** The arena's settings as arena_content gives them with `all`: a typed entry first, then the arena's
+    others as text 1024. */
+const ALL_SETTINGS = () => [
+  { section: "Ship1", key: "InitialSpeed", type: { type: "int", min: 0, max: 5000 }, value: "2000" },
+  { section: "Misc", key: "GreetMessage", type: { ...ALL_TYPE }, value: "Welcome." },
+  { section: "Team", key: "MaxPerTeam", type: { ...ALL_TYPE }, value: "8" },
+];
+
+function openAll(settings, opts = {}) {
+  const k = kit();
+  const z = zone(settings, opts);
+  const sec = k.el("div", "ow-part");
+  const editor = settingsEditor(sec, settings, { ...k, name: "duel-pit", op: "set_arena_settings", ask: z.ask, all: opts.all ?? true });
+  const box = (id) => sec.all().find((e) => e.dataset.setting === id);
+  const adder = {
+    section: sec.querySelector(".os-add-section"), key: sec.querySelector(".os-add-key"),
+    go: sec.querySelector(".os-add-go"),
+  };
+  return { sec, z, box, editor, adder };
+}
+
+test("locked settings: the ones a site can tell from the name, each with its reason", () => {
+  assert.match(lockedReason("Lua", "Modules"), /loads modules/);
+  assert.match(lockedReason("modules", "AttachModules"), /loads modules/);
+  assert.match(lockedReason("Packs", "Required"), /Look tab/);
+  assert.match(lockedReason("Npc", "MaxPerArena"), /NPC limits/);
+  assert.match(lockedReason("Grants", "Owner"), /rights/);
+  assert.match(lockedReason("Security", "SecurityKickoff"), /rights/);
+  for (const s of ["Arenas", "Features", "ZoneLink"]) assert.match(lockedReason(s, "X"), /zone's own policy/);
+  assert.match(lockedReason("OwnerSettingText", "Misc.GreetMessage.Label"), /operator's wording/);
+  assert.match(lockedReason("General", "Map"), /Map tab/);
+  assert.match(lockedReason("general", "NEEDCAP"), /who may enter/);
+  assert.match(lockedReason("General", "ScoreGroup"), /other arenas/);
+  for (const k of ["AdminPassword", "passwd", "BotSecret", "ApiToken"]) assert.match(lockedReason("Misc", k), /password or secret/);
+  assert.equal(lockedReason("General", "MaxPlayers"), "", "other General keys are not locked");
+  assert.equal(lockedReason("Misc", "GreetMessage"), "");
+  assert.equal(lockedReason("ctf_lite", "WinScore"), "", "a module's section is the zone's to refuse");
+  assert.match(addProblem("", "X"), /both a section and a key/);
+  assert.match(addProblem("My Section", "Key"), /1 to 64 letters/);
+  assert.match(addProblem("Lua", "Modules"), /^Lua:Modules is locked: it loads modules\.$/);
+  assert.equal(addProblem("Misc", "VictoryMusic"), "");
+});
+
+test("with all: the lead says so, Add a setting adds a text row under Added here, and Review sends it", async () => {
+  const settings = ALL_SETTINGS();
+  const { sec, z, box, adder } = openAll(settings);
+  assert.match(sec.textContent, /every setting of their arena except the locked ones/);
+  assert.doesNotMatch(sec.textContent, /doesn't let owners (move team spawns|change ship settings)/, "no notes that are false under all");
+  assert.ok(adder.go, "Add a setting is there");
+  const panel = sec.all().find((e) => e.dataset.added === "1");
+  assert.equal(panel.hidden, true, "Added here waits for a setting");
+  adder.section.value = "Misc"; adder.key.value = "VictoryMusic";
+  await adder.go.click();
+  assert.match(sec.textContent, /Misc:VictoryMusic added below, under Added here/);
+  assert.equal(panel.hidden, false);
+  assert.ok(box("Misc:VictoryMusic"), "a row for it");
+  assert.match(sec.textContent, /Text, up to 1024 characters\./);
+  await box("Misc:VictoryMusic").type_("2");
+  await sec.querySelector("form").fire("submit");
+  await settle();
+  assert.deepEqual(z.calls[0].args.changes, [{ section: "Misc", key: "VictoryMusic", value: "2" }]);
+  assert.match(sec.textContent, /Misc:VictoryMusic: \(default\) → 2/);
+  await sec.button("Apply 1 change").click();
+  await settle();
+  assert.equal(settings.find((s) => s.key === "VictoryMusic").value, "2");
+});
+
+test("with all: a locked setting is refused with its reason, and one the arena has is found, not doubled", async () => {
+  const settings = ALL_SETTINGS();
+  const { sec, box, adder, editor } = openAll(settings);
+  adder.section.value = "Lua"; adder.key.value = "Modules";
+  await adder.go.click();
+  assert.match(sec.textContent, /Lua:Modules is locked: it loads modules\./);
+  assert.equal(box("Lua:Modules"), undefined);
+  adder.section.value = "Misc"; adder.key.value = "AdminPassword";
+  await adder.go.click();
+  assert.match(sec.textContent, /Misc:AdminPassword is locked: it holds a password or secret\./);
+  adder.section.value = "team"; adder.key.value = "maxperteam";
+  await adder.go.click();
+  assert.match(sec.textContent, /Team:MaxPerTeam is already one of the arena's settings\./);
+  assert.equal(settings.length, 3, "nothing added");
+  assert.equal(editor.add("Security", "SecurityKickoff"), "", "add() refuses a locked one too");
+});
+
+test("with all: a typed entry still narrows its key; a text row takes up to 1024 characters", async () => {
+  const settings = ALL_SETTINGS();
+  const { sec, box, z, editor } = openAll(settings);
+  await box("Ship1:InitialSpeed").type_("9000");
+  await sec.querySelector("form").fire("submit");
+  assert.match(sec.textContent, /From 0 to 5000\./);
+  assert.equal(z.calls.length, 0, "nothing sent");
+  assert.equal(editor.add("ship1", "initialspeed"), "Ship1:InitialSpeed", "Add finds the typed row");
+  assert.equal(settings.length, 3, "no text row beside it");
+  await box("Ship1:InitialSpeed").type_("2000");
+  await box("Misc:GreetMessage").type_("x".repeat(1025));
+  await sec.querySelector("form").fire("submit");
+  assert.match(sec.textContent, /At most 1024 characters; this is 1025\./);
+});
+
+test("with all: a settings file's unknown lines become new settings; locked lines are skipped with the reason", async () => {
+  const settings = ALL_SETTINGS();
+  const { sec, box, editor } = openAll(settings);
+  const out = editor.importText("arena.conf", "[Misc]\nVictoryMusic=3\nGreetMessage=Hi.\nAdminPassword=x\nEmptyOne=\n[Lua]\nModules=extra\n[Packs]\nRequired=x\n");
+  assert.equal(box("Misc:VictoryMusic").value, "3");
+  const added = sec.all().find((e) => e.dataset.added === "1");
+  assert.equal(added.hidden, false, "the new rows are shown");
+  assert.equal(box("Misc:VictoryMusic").parent.parent.hidden, false);
+  assert.equal(box("Misc:EmptyOne"), undefined, "an empty line adds no row");
+  assert.equal(sec.querySelector(".os-chip").children[1].textContent, "4", "the All count follows");
+  assert.equal(box("Misc:GreetMessage").value, "Hi.");
+  assert.deepEqual(out.changes.map((c) => `${c.section}:${c.key}`), ["Misc:VictoryMusic", "Misc:GreetMessage"]);
+  assert.deepEqual(out.skipped.map((k) => k.why), ["locked: it holds a password or secret", "an empty value for a setting the arena doesn't have changes nothing", "locked: it loads modules", "packs change only on the Look tab"]);
+  const long = editor.importText("long.conf", `[Misc]\nLongOne=${"x".repeat(1025)}\n`);
+  assert.deepEqual(long.skipped.map((k) => k.why), ["At most 1024 characters; this is 1025"]);
+  assert.equal(box("Misc:AdminPassword"), undefined);
+});
+
+test("with all: the zone's own refusal of a locked setting is worded with its reason when known", () => {
+  const refused = [{ section: "Grants", key: "Owner", code: "forbidden" }, { section: "ctf_lite", key: "WinScore", code: "forbidden" }];
+  const lines = previewLines(ALL_SETTINGS(), { changes: [], refused }, true);
+  assert.deepEqual(lines.map((l) => l.text), ["Grants:Owner: locked: it gives players rights", "ctf_lite:WinScore: the zone locks it"]);
+  assert.equal(previewLines(ALL_SETTINGS(), { changes: [], refused })[1].text, "ctf_lite:WinScore: owners may not change it", "without all, as before");
+});
+
+test("without all: no Add a setting, and a settings file's unknown lines are skipped as before", async () => {
+  const settings = ALL_SETTINGS();
+  const { sec, editor, adder } = openAll(settings, { all: false });
+  assert.equal(adder.go, null);
+  assert.equal(sec.all().find((e) => e.dataset.added === "1"), undefined);
+  assert.match(sec.textContent, /The 3 settings this zone lets owners change/);
+  const out = editor.importText("arena.conf", "[Misc]\nVictoryMusic=3\n[Lua]\nModules=x\n");
+  assert.deepEqual(out.skipped.map((k) => k.why), ["this zone doesn't let owners change it", "locked: it loads modules"]);
+  assert.equal(editor.add("Misc", "VictoryMusic"), "");
+});
+
+test("with all: a ship's name and ShipN are one ship, in a settings file and in Add, so the typed row is used", async () => {
+  for (const [listed, file] of [["Ship1", "Warbird"], ["Warbird", "Ship1"]]) {
+    const settings = [{ section: listed, key: "InitialSpeed", type: { type: "int", min: 0, max: 5000 }, value: "2000" }];
+    const { sec, box, editor, adder, z } = openAll(settings);
+    const id = `${listed}:InitialSpeed`;
+    let out = editor.importText("ships.conf", `[${file}]\nInitialSpeed=9000\n`);
+    assert.equal(settings.length, 1, `[${file}] adds no row beside ${listed}`);
+    assert.equal(out.changes.length, 0);
+    assert.match(out.skipped[0].why, /From 0 to 5000/, "the typed range applies");
+    out = editor.importText("ships.conf", `[${file}]\nInitialSpeed=3000\n`);
+    assert.deepEqual(out.changes.map((c) => `${c.section}:${c.key}=${c.value}`), [`${id}=3000`], "the write goes to the listed section");
+    assert.equal(box(id).value, "3000");
+    out = editor.importText("all.conf", "[All]\nInitialSpeed=2500\n");
+    assert.equal(box(id).value, "2500");
+    assert.equal(settings.filter((s) => shipOf(s.section) === 0).length, 1, "[All] adds no second row for this ship");
+    adder.section.value = file.toLowerCase(); adder.key.value = "initialspeed";
+    await adder.go.click();
+    assert.match(sec.textContent, new RegExp(`${id} is already one of the arena's settings`));
+    assert.equal(settings.filter((s) => shipOf(s.section) === 0).length, 1);
+    assert.equal(z.calls.length, 0);
+  }
+});
+
+test("with all: an operator group called New stays its own panel; Enter in Add adds", async () => {
+  const settings = [{ section: "Misc", key: "A", type: { ...ALL_TYPE }, value: "1", group: "New" }];
+  const { sec, box, adder } = openAll(settings);
+  assert.ok(sec.all().find((e) => e.dataset.panel === "new" && !e.dataset.added), "the operator's New");
+  adder.section.value = "Misc"; adder.key.value = "B";
+  await adder.key.fire("keydown", { key: "Enter" });
+  assert.ok(box("Misc:B"), "Enter adds");
+  const chipNew = sec.all().find((e) => e.dataset.group === "new");
+  await chipNew.click();
+  assert.equal(sec.all().find((e) => e.dataset.added === "1").hidden, false, "Added here shows under any chip");
+});

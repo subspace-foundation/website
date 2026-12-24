@@ -116,10 +116,16 @@ export function controlRefusal(r, policy, fallback) {
 
 /** Fills `sec` (the Controls part) for arena `name`. ctx: { el, id, button, status, say, ask(op,
     args) → the site's answer or null if the page moved on, policy, comod, refused(r),
-    onChanged(controls) }. */
+    onChanged(controls), rights }. With `rights` (zone-rights.js arenaRights, website#501), the
+    controls the player's rights in the arena allow, and who may enter is changed only with
+    arena_privacy; without, a co-mod sees who may enter and the owner changes it. */
 export async function showControls(sec, name, ctx) {
   const { el, id, button, status, say, ask, policy } = ctx;
-  const kinds = controlKinds(policy);
+  const ar = ctx.rights || null;
+  // who may enter is shown to anyone here, and changed only as `may` below says; the restart and
+  // the messages need arena_controls
+  const all = controlKinds(policy);
+  const kinds = ar && all ? new Set([...all].filter((k) => k === "privacy" || ar.caps.has("arena_controls"))) : all;
   if (!kinds || !kinds.size) { sec.append(el("p", "hint ow-off", CONTROLS_OFF_NOTE)); return; }
   const lim = controlLimits(policy);
   const refused = (r) => controlRefusal(r, policy, ctx.refused);
@@ -147,8 +153,8 @@ export async function showControls(sec, name, ctx) {
   if (kinds.has("privacy")) {
     const box = sub("privacy", "Who may enter");
     const msg = status();
-    const may = !ctx.comod;
-    if (!may) box.append(el("p", "hint", "Only the arena's owner can change who may enter. You can see it here."));
+    const may = ar ? ar.caps.has("arena_privacy") : !ctx.comod;
+    if (!may) box.append(el("p", "hint", ar ? "Your rights in this arena don't include changing who may enter. You can see it here." : "Only the arena's owner can change who may enter. You can see it here."));
     let invited = Array.isArray(c.invited) ? c.invited.slice() : [];
     let bad = -1; // the invite list's name the zone didn't know
     const group = el("div", "ac-radios");

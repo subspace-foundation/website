@@ -17,6 +17,7 @@
 
 import { decodeLvl, drawLvl, MAP_TILES } from "./lvl-view.js";
 import { Elvl } from "./map/elvl.js";
+import { arenaRights, botsZoneWide } from "./zone-rights.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -244,7 +245,9 @@ export const arenaName = (raw) => {
 /** Fills `body` with the tab. `ctx` comes from zones.js: { doc, el, say, ask, zoneMessage, left,
     vstate, info, fromBase64 } (info: zone_info's answer). */
 export async function showBots(z, body, ctx) {
-  const { doc, el, say, ask, zoneMessage, left, vstate, info, fromBase64 } = ctx;
+  // `rights` (zone-rights.js myRights, website#501): the arenas listed are those whose bots the
+  // player's rights there allow; null (not known) lists them as before
+  const { doc, el, say, ask, zoneMessage, left, vstate, info, fromBase64, rights = null } = ctx;
   const zinfo = info && info.ok && info.data && info.data.ok ? info.data.ok : {};
   const policy = zinfo.arenas || null;
   const zid = z.zone_id;
@@ -812,8 +815,10 @@ export async function showBots(z, body, ctx) {
   if (!mine || left()) return;
   const got = mine.ok && mine.data && mine.data.ok ? mine.data.ok : {};
   const open = [...(Array.isArray(got.arenas) ? got.arenas : []), ...(Array.isArray(got.helping) ? got.helping : [])]
-    .filter((a) => a && a.state === "active" && typeof a.name === "string");
-  if (!ownersMayBots(policy)) {
+    .filter((a) => a && a.state === "active" && typeof a.name === "string")
+    .filter((a) => { const ar = arenaRights(rights, a.name); return !ar || ar.caps.has("arena_bots"); });
+  // a zone-wide arena_bots or zonelink_arenas sets bots whatever the operator's OwnerWrites says
+  if (!ownersMayBots(policy) && !(rights && botsZoneWide(rights))) {
     if (open.length) mineBox.append(el("p", "hint bt-off", "This zone's operator has not turned on bots from the site for arena owners, so the bots in your arena are managed in the zone itself."));
   } else if (open.length) {
     for (const a of open) {

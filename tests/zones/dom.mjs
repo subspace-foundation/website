@@ -6,8 +6,18 @@ export class El {
     this.tagName = tag.toUpperCase(); this.doc = doc; this.children = []; this.attrs = {};
     this.dataset = {}; this.className = ""; this.hidden = false; this.disabled = false; this._text = "";
     this.listeners = {}; this.classList = { add: (c) => { this.className += ` ${c}`; } };
-    this.value = ""; this.checked = false; this.type = ""; this.name = "";
+    this._value = ""; this.checked = false; this.type = ""; this.name = "";
   }
+  // A select with options takes, as in a browser, only the value of one of them: any other reads
+  // as "". One with none yet keeps what it is given (some pages set it before adding them).
+  set value(v) {
+    const s = String(v ?? "");
+    const opts = this.tagName === "SELECT" ? this.all().filter((o) => o.tagName === "OPTION") : [];
+    this._value = opts.length && !opts.some((o) => String(o.value) === s) ? "" : s;
+    this._set = true;
+  }
+  // an option with no value of its own has its text as its value
+  get value() { return this.tagName === "OPTION" && !this._set ? this.textContent : this._value; }
   set textContent(t) { this._text = String(t); this.children = []; }
   get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); }
   set id(v) { this.attrs.id = v; } get id() { return this.attrs.id; }
@@ -22,7 +32,8 @@ export class El {
       this.children.push(e);
     }
   }
-  focus() { this.doc.focused = this; }
+  focus() { this.doc.focused = this; this.doc.activeElement = this; }
+  get ownerDocument() { return this.doc; }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
   replaceChildren(...cs) { this.children = []; this._text = ""; this.append(...cs); }
   addEventListener(ev, f) { (this.listeners[ev] ||= []).push(f); }

@@ -32,7 +32,7 @@ export async function armoryMaps(fetchImpl) {
     fetchImpl, left }, as showOwnerEditors makes it; `st.content` is the arena's arena_content, which
     a change here brings up to date. */
 export async function showMapPart(box, kit) {
-  const { el, say, name, zid, st, limits, part, picker, button, status, sendFile, askZone, fileArgs, fetchImpl, left } = kit;
+  const { el, say, name, zid, st, limits, part, picker, button, status, sendFile, askZone, fileArgs, fetchImpl, left, random } = kit;
   const sec = part("Map");
   const now = el("p", "ow-now");
   const showMap = () => {
@@ -43,10 +43,28 @@ export async function showMapPart(box, kit) {
   showMap();
   const max = Math.min(limits.map, SITE_MAX.map);
   // The map editor, opened on this arena's map: Put on sends the changed map back here (website#324).
+  const rmsg = status(); // what Random map did
   const edit = el("p", "ow-edit");
   const link = el("a", "link", `Edit ${name}'s map in the map editor`);
   link.href = editorHref(zid, name);
   edit.append(link);
+  // Random map (website#477): a new map made for the arena's game modes, with their spots placed,
+  // drawn on the builder's map as a draft. Only where there is a builder to draw it on.
+  if (typeof random === "function") {
+    const make = button("Random map for its modes", "btn btn-secondary btn-sm");
+    make.setAttribute("aria-label", `Random map for ${name}'s game modes`);
+    make.addEventListener("click", async () => {
+      make.disabled = true;
+      say(rmsg, "Making a map for the arena's game modes…", "info");
+      let words = "";
+      try { words = await random(); } catch (err) {
+        words = `No map was made: ${err && err.message ? err.message : "something went wrong making it"}. Try again.`;
+      } finally { make.disabled = false; }
+      if (left()) return;
+      say(rmsg, words || "", "info");
+    });
+    edit.append(" ", make);
+  }
   // The file picker, or the note that the site takes no files: put in once the site has said which.
   const fileBox = el("div", "ow-file");
   const fromArmory = el("div", "ow-armory");
@@ -75,7 +93,7 @@ export async function showMapPart(box, kit) {
     mapDone(await sendFile(f, "map", max, "set_arena_map", fileArgs(file), msg));
     go.disabled = false;
   });
-  sec.append(now, ...(zid ? [edit] : []), fileBox, msg, fromArmory, published);
+  sec.append(now, ...(zid ? [edit, rmsg] : []), fileBox, msg, fromArmory, published);
   box.append(sec);
   const [ups, mine] = await Promise.all([listUploads(fetchImpl), armoryMaps(fetchImpl)]);
   if (left()) return;

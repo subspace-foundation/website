@@ -380,7 +380,7 @@ test("Capture the flag, one step at a time: teams, rules, the map checked, a sum
   // The Map step: the arena's own map, placed as the owner form places it.
   assert.match(words(part), /Where on the map\?/);
   assert.match(words(part), /On the map of duel-pit/);
-  assert.deepEqual(sent(fetch, "get_map"), [{ arena: "duel-pit" }, { arena: "duel-pit" }], "the map body reads it once, the Map step once");
+  assert.deepEqual(sent(fetch, "get_map"), [{ arena: "duel-pit" }], "the map body and the Map step share one read");
   await clickAt(mapCanvas(part), 102, 101);
   assert.equal(field(part, "Base of the first team").value, "North Base");
   // The second base is missing: the map check says so and offers to draw it.

@@ -4,13 +4,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { El, router, tick } from "./dom.mjs";
 import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
   mount, parseArenaRoute, arenaHash, arenaRows, matchRows, roleOf, roleNote, stateWords, mayStart, TABS, hasOwnTiles, STUDIOS, loadStudioWith,
 } from "../../static/my-arenas.js";
 import { arenaLimit, fullWords, noRoomWords, policyLines } from "../../static/zone-arenas.js";
+import { Lvl } from "../../static/map/lvl.js";
+import { prefixWith, fromRegions, spawnSettings } from "../../static/map/labels.js";
+import { Elvl } from "../../static/map/elvl.js";
 
 const settle = async (n = 60) => { for (let i = 0; i < n; i++) await tick(); };
+/** The SHA-256 (hex) of a map's base64 bytes: what arena_content says of the map get_map serves. */
+const shaB64 = (b64) => createHash("sha256").update(Buffer.from(b64, "base64")).digest("hex");
 const ZID = "z0011223344556677";
 const ZONE = { zone_id: ZID, owner: false, online: true, software: "oss-server 0.9.0", ops: [], scopes: ["read", "arenas"], linked_at: 1800000000, seen_at: 1800000100, bindings: [{ binding: "b1", name: "Nova", bound_at: 1800000000 }] };
 const rec = (name, owner, state = "active") => ({ name, owner, state, template: "default", pitch: `${name}.`, reason: null });
@@ -29,14 +35,17 @@ function page() {
 }
 
 /** The site and a zone where Nova owns duel-pit, helps with race, and (as staff) may change pub. */
-function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, perDay = 5, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")], refuseLimits = "", map = null, directory = [
+function fakeSite({ rights, writes = ["settings", "map", "files", "pack", "bots"], ops = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature"], controls = ["privacy", "restart", "messages"], perPlayer = 1, perDay = 5, myLimit, limits = [], mineRecs = [rec("duel-pit", "nova")], refuseLimits = "", map = null, catalogue = [], ownerList = [], ownerScripts, scriptOp = null, directory = [
   { arena: "duel-pit", zone: { id: ZID, name: "Test Zone" }, join: "https://play.example/duel-pit" },
   { arena: "race", zone: { id: ZID, name: "Test Zone" }, join: "javascript:alert(1)" },
 ] } = {}) {
   const answer = (b) => {
     const a = b.args || {};
+    // the script ops (website#492): `scriptOp(op, args)` answers them, or undefined for the rest
+    const s = scriptOp ? scriptOp(b.op, a) : undefined;
+    if (s !== undefined) return s;
     switch (b.op) {
-      case "zone_info": return { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: { mode: "auto", per_player: perPlayer, per_day: perDay, templates: ["default"], owner_writes: writes, owner_controls: controls, owner_may: "listed", owner_list: [] } } };
+      case "zone_info": return { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: { mode: "auto", per_player: perPlayer, per_day: perDay, templates: ["default"], owner_writes: writes, owner_controls: controls, owner_may: "listed", owner_list: ownerList, ...(ownerScripts !== undefined ? { owner_scripts: ownerScripts } : {}) } } };
       case "list_my_arenas": return { ok: { arenas: mineRecs, helping: [rec("race", "vega")], ...(myLimit !== undefined ? { per_player: myLimit } : {}) } };
       case "create_arena":
         if (a.name === "taken-one") return { refuse: [409, { error: { code: "zone_error", message: "Taken.", zone_code: "name_taken" } }] };
@@ -57,7 +66,7 @@ function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops =
         { name: "race", live: false, players: 0, may_edit: true, map: null },
         { name: "jackpot", live: true, players: 1, may_edit: false, map: null },
       ] } };
-      case "arena_content": return { ok: { arena: a.name, settings: [{ section: "Team", key: "MaxPerTeam", type: { type: "int", min: 0, max: 32 }, value: "8" }], map: { name: "duel-pit.lvl", size: 2048, sha256: "aa" }, pending_map: null, files: [], pack: null, features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: {} }] } };
+      case "arena_content": return { ok: { arena: a.name, settings: [{ section: "Team", key: "MaxPerTeam", type: { type: "int", min: 0, max: 32 }, value: "8" }], map: { name: "duel-pit.lvl", size: 2048, sha256: map ? shaB64(map.data) : "aa" }, pending_map: null, files: [], pack: null, features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: {} }] } };
       case "arena_controls": return { ok: { arena: a.name, privacy: "open", invited: [], restart_at: null, greeting: null, timed: [] } };
       case "get_map": return { ok: { arena: a.arena, map } };
       case "get_settings": return { ok: { settings: [{ section: "Team", key: "MaxPerTeam", value: "8" }] } };
@@ -69,8 +78,11 @@ function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops =
     "GET /api/me/zones": [200, { zones: [ZONE] }],
     [`POST /api/me/zones/${ZID}/ops`]: [200, answer],
     "GET /api/arenas?limit=100": [200, { arenas: directory, next: null }],
-    [`GET /api/me/zones/${ZID}/catalogue`]: [200, { features: [], blocked: false, installed_known: false }],
+    [`GET /api/me/zones/${ZID}/catalogue`]: [200, { features: catalogue, blocked: false, installed_known: false }],
     "GET /api/me/uploads": [200, { uploads: [] }],
+    // what the zone says Nova may do (website#501); left out, the route isn't there: not known
+    // (a function answers it when it likes: `() => Promise<{ ok }>`)
+    ...(rights !== undefined ? { [`GET /api/me/zones/${ZID}/rights`]: [200, typeof rights === "function" ? rights : { ok: rights }] } : {}),
   });
   // an answer `{ refuse: [status, body] }` is the site's refusal of a relayed op
   const f = async (path, init) => {
@@ -85,10 +97,13 @@ function fakeSite({ writes = ["settings", "map", "files", "pack", "bots"], ops =
 
 async function open(hash, fetch = fakeSite(), { history, loadStudio, window = {} } = {}) {
   const { doc, root } = page();
+  // the document's own events (visibilitychange), fired by hand
+  doc.listeners = {}; doc.addEventListener = (t, f) => { (doc.listeners[t] ||= []).push(f); }; doc.removeEventListener = () => {};
+  doc.fire = async (t, e = {}) => { for (const f of doc.listeners[t] || []) await f(e); };
   const loc = { hash, assign(u) { this.assigned = u; } };
   const ui = mount(doc, { fetch, location: loc, window, history, loadStudio });
   await settle();
-  return { root, loc, ui, fetch };
+  return { root, loc, ui, fetch, doc };
 }
 const ops = (fetch, op) => fetch.calls.filter((c) => c.body && c.body.op === op).map((c) => c.body.args);
 
@@ -109,7 +124,7 @@ test("parseArenaRoute: the list, a zone's list, an arena and its tab", () => {
 });
 
 test("parseArenaRoute: every menu key, and the old names that alias to Map and modes", () => {
-  for (const k of ["overview", "map", "look", "settings", "bots", "crew", "make"]) {
+  for (const k of ["overview", "map", "look", "settings", "timers", "scripts", "bots", "crew", "make"]) {
     assert.equal(parseArenaRoute(`#zone=${ZID}&arena=duel-pit&tab=${k}`).tab, k, k);
   }
   for (const old of ["mode", "features", "bundles"]) {
@@ -133,6 +148,8 @@ test("arenaHash: the inverse of parseArenaRoute, for every key", () => {
     { zone: ZID, arena: "duel-pit", tab: "map" },
     { zone: ZID, arena: "duel-pit", tab: "look" },
     { zone: ZID, arena: "duel-pit", tab: "settings" },
+    { zone: ZID, arena: "duel-pit", tab: "timers" },
+    { zone: ZID, arena: "duel-pit", tab: "scripts" },
     { zone: ZID, arena: "duel-pit", tab: "bots" },
     { zone: ZID, arena: "duel-pit", tab: "crew" },
     { zone: ZID, arena: "duel-pit", tab: "make" },
@@ -223,7 +240,7 @@ test("noRoomWords: one line for a zone without room, on My arenas and on Arena r
 });
 
 test("TABS: the arena builder's menu, Overview first", () => {
-  assert.deepEqual(TABS.map(([k]) => k), ["overview", "map", "look", "settings", "bots", "crew", "make"]);
+  assert.deepEqual(TABS.map(([k]) => k), ["overview", "map", "look", "settings", "timers", "scripts", "bots", "crew", "make"]);
 });
 
 /* ------------------------------------------------------------ the page */
@@ -556,8 +573,8 @@ test("mount: #zone-name finds the zone by the name it gives itself", async () =>
 /** fakeSite, with a zone that lists adopt_arena (zone-link 0.20.1) and knows records only for the
     arenas in `records`; `refuse` makes adopt_arena fail with that zone code. Nova is staff in pub
     and duel2v2, neither of which has a record. */
-function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true, statusError = "" } = {}) {
-  const base = fakeSite({ ops: ["zone_info", "list_arenas", "arena_status", "transfer_arena", ...(adopts ? ["adopt_arena"] : [])] });
+function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true, statusError = "", rights } = {}) {
+  const base = fakeSite({ rights, ops: ["zone_info", "list_arenas", "arena_status", "transfer_arena", ...(adopts ? ["adopt_arena"] : [])] });
   const recs = new Set(records);
   const mine = [rec("duel-pit", "nova")];
   const res = (status, body) => ({ ok: status < 300, status, headers: { get: () => null }, json: async () => body });
@@ -705,7 +722,7 @@ test("mount: the zone's refusals of adopt_arena are plain sentences, and a bad n
 
 /* ------------------------------------------- the arena builder's frame (website#474) */
 
-test("mount: the frame's side menu has the seven parts, the divider, and the links after it", async () => {
+test("mount: the frame's side menu has the eight parts, the divider, and the links after it", async () => {
   const { root } = await open(`#zone=${ZID}&arena=duel-pit`);
   const nav = root.querySelector("#ma-arena").querySelector(".ab-menu");
   const kids = nav.children;
@@ -793,6 +810,18 @@ test("mount: Map and modes stacks today's Game mode and Map and spawns bodies", 
   const view = root.querySelector("#ma-arena");
   assert.ok(view.querySelector("[data-part=features]"), "the bundles' editor (Game mode)");
   assert.ok(view.querySelector("[data-part=map]"), "the map editor (Map and spawns)");
+});
+
+test("mount: Map and modes asks get_map once on load, for the map drawn and the bundles' checklists", async () => {
+  const CTF = {
+    id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", summary: "Two teams, a flag each.",
+    settings: [{ key: "BaseA", type: "region", label: "Team A's base" }, { key: "BaseB", type: "region", label: "Team B's base" }],
+    owner: { settings: { BaseA: {}, BaseB: {} } }, pack_settings: {}, versions: {},
+  };
+  const fetch = fakeSite({ catalogue: [CTF], ownerList: ["foundation.ctf"] });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  assert.ok(root.querySelector("#ma-arena").querySelector("[data-part=features]"), "the bundles' editor, which reads the map");
+  assert.deepEqual(ops(fetch, "get_map"), [{ arena: "duel-pit" }], "one read, shared");
 });
 
 test("mount: Crew names the arena's co-moderators, and Make an arena holds the start form", async () => {
@@ -994,4 +1023,1703 @@ test("a leave declined from the arena switcher puts the switcher back on the are
   assert.equal(loc.hash, here, "the address goes back");
   assert.equal(sw.value, loc.hash, "and the switcher with it, so picking that arena again is a change");
   assert.ok(studioPart(view, "LVZ studio"), "still the arena shown");
+});
+
+/* ------------------------------------------------------------ Scripts (website#492, zone-link 0.27.0) */
+
+/** A zone's script ops for the page, keeping duel-pit's and race's scripts: `on` is owner scripts on.
+    Refusals are the site's: { refuse: [409, body] }. */
+function scriptOps({ on = true } = {}) {
+  const have = new Map([["game", { source: "print('round')", enabled: true }]]);
+  const entry = (n) => ({ script: n, size: have.get(n).source.length, sha256: "s", enabled: have.get(n).enabled, state: !on ? "off" : have.get(n).enabled ? "running" : "disabled" });
+  const no = (zone_code, detail) => ({ refuse: [409, { error: { code: "zone_error", message: "", zone_code, ...(detail ? { detail } : {}) } }] });
+  return (op, a) => {
+    switch (op) {
+      case "list_arena_scripts": return { ok: { arena: a.name, scripts: [...have.keys()].map(entry), store_bytes: 40, store_max: 65536 } };
+      case "get_arena_script": return { ok: { arena: a.name, script: entry(a.script), source: have.get(a.script).source } };
+      case "arena_script_log": return { ok: { arena: a.name, lines: [{ at: 1800000000, script: "game", line: "round" }] } };
+      case "set_arena_script":
+        if (!on) return no("forbidden");
+        if (a.source.includes("oops")) return no("compile_failed", { errors: [{ line: 1, message: "unexpected symbol near 'oops'" }] });
+        have.set(a.script, { source: a.source, enabled: have.get(a.script)?.enabled ?? true });
+        return { ok: { arena: a.name, script: entry(a.script) } };
+      case "set_arena_script_enabled":
+        if (a.enabled && !on) return no("forbidden");
+        have.get(a.script).enabled = a.enabled;
+        return { ok: { arena: a.name, script: entry(a.script) } };
+      case "wipe_arena_script_data": return { ok: { arena: a.name, store_bytes: 0 } };
+      default: return undefined;
+    }
+  };
+}
+const SCRIPT_OPS = ["zone_info", "list_arenas", "list_arena_scripts", "get_arena_script", "set_arena_script", "remove_arena_script", "set_arena_script_enabled", "arena_script_log", "wipe_arena_script_data"];
+const scriptSite = ({ on = true, writes = ["settings", "scripts"], ops = SCRIPT_OPS } = {}) => fakeSite({ writes, ops, ownerScripts: on ? "on" : "off", scriptOp: scriptOps({ on }) });
+const scriptsTab = async (arena = "duel-pit", fetch = scriptSite(), opts = {}) => {
+  const o = await open(`#zone=${ZID}&arena=${arena}&tab=scripts`, fetch, opts);
+  return { ...o, view: o.root.querySelector("#ma-arena") };
+};
+
+test("Scripts: on, the owner's page lists the arena's scripts and opens game in the editor", async () => {
+  const { view, fetch } = await scriptsTab();
+  assert.equal(view.querySelector("nav").link("Scripts").getAttribute("aria-current"), "page");
+  assert.deepEqual(ops(fetch, "list_arena_scripts"), [{ name: "duel-pit" }]);
+  assert.match(view.textContent, /Scripts \(1 of 8\)/);
+  assert.match(view.textContent, /Running/);
+  assert.equal(view.querySelector(".sc-code").value, "print('round')");
+  assert.ok(view.querySelector(".sc-save"), "Save");
+  assert.match(view.textContent, /08:00 UTC {2}game: round/);
+});
+
+test("Scripts: off, the page says the zone doesn't let owners do this, and nothing can be saved", async () => {
+  const { view } = await scriptsTab("duel-pit", scriptSite({ on: false }));
+  assert.match(view.textContent, /This zone doesn't let owners do this/);
+  assert.match(view.textContent, /Off for the whole zone/);
+  assert.equal(view.querySelector(".sc-save"), null);
+  assert.equal(view.querySelector(".sc-code").readOnly, true);
+});
+
+test("Scripts: a zone older than 0.27.0 says it runs no arena scripts through the site, and isn't asked", async () => {
+  const { view, fetch } = await scriptsTab("duel-pit", fakeSite());
+  assert.match(view.textContent, /This zone doesn't run arena scripts through the site\./);
+  assert.equal(ops(fetch, "list_arena_scripts").length, 0);
+});
+
+test("Scripts: a compile error is said with its line, and the text stays", async () => {
+  const { view, fetch } = await scriptsTab();
+  const code = view.querySelector(".sc-code");
+  await code.type_("oops");
+  await view.querySelector(".sc-save").click();
+  await settle();
+  assert.deepEqual(ops(fetch, "set_arena_script"), [{ name: "duel-pit", script: "game", source: "oops" }]);
+  assert.match(view.textContent, /The script didn't compile: line 1: unexpected symbol near 'oops'/);
+  assert.equal(code.value, "oops");
+});
+
+test("Scripts: the switch sends set_arena_script_enabled alone, never the unsaved draft", async () => {
+  const { view, fetch } = await scriptsTab();
+  const code = view.querySelector(".sc-code");
+  await code.type_("print('draft')");
+  const sw = view.querySelector(".sc-enabled");
+  sw.checked = false;
+  await sw.fire("change");
+  await settle();
+  assert.deepEqual(ops(fetch, "set_arena_script_enabled"), [{ name: "duel-pit", script: "game", enabled: false }]);
+  assert.equal(ops(fetch, "set_arena_script").length, 0, "the draft isn't sent");
+  assert.equal(code.value, "print('draft')");
+});
+
+test("Scripts: a wipe keeps unsaved edits, and leaving with them asks first", async () => {
+  const asked = [];
+  const window = { confirm: (q) => { asked.push(q); return false; } };
+  const { view, fetch, loc, ui } = await scriptsTab("duel-pit", scriptSite(), { window });
+  const code = view.querySelector(".sc-code");
+  await code.type_("print('unsaved')");
+  await view.querySelector(".sc-wipe").click();
+  view.querySelector(".sc-wipe-name").value = "duel-pit";
+  await view.querySelector(".sc-wipe-yes").click();
+  await settle();
+  assert.deepEqual(ops(fetch, "wipe_arena_script_data"), [{ name: "duel-pit", confirm: "duel-pit" }]);
+  assert.match(view.textContent, /The saved data is wiped\./);
+  assert.equal(code.value, "print('unsaved')");
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=settings`;
+  ui.route(); await settle();
+  assert.equal(asked.length, 1, "the unsaved script asks before leaving");
+  assert.equal(loc.hash, `#zone=${ZID}&arena=duel-pit&tab=scripts`);
+});
+
+test("Scripts: a co-mod reads the scripts and the log and changes nothing", async () => {
+  const { view, fetch } = await scriptsTab("race");
+  assert.match(view.textContent, /Co-mod/);
+  assert.match(view.textContent, /Only the arena's owner can change its scripts/);
+  assert.equal(view.querySelector(".sc-code").readOnly, true);
+  for (const c of [".sc-save", ".sc-wipe", ".sc-enabled", ".sc-remove", ".sc-new-go"]) assert.equal(view.querySelector(c), null, c);
+  const writes = ["set_arena_script", "remove_arena_script", "set_arena_script_enabled", "wipe_arena_script_data"].flatMap((op) => ops(fetch, op));
+  assert.deepEqual(writes, []);
+});
+
+test("Scripts: staff change an arena's scripts as its owner does", async () => {
+  const { view, fetch } = await scriptsTab("pub");
+  assert.match(view.textContent, /Staff/);
+  const code = view.querySelector(".sc-code");
+  await code.type_("print('staff')");
+  await view.querySelector(".sc-save").click();
+  await settle();
+  assert.deepEqual(ops(fetch, "set_arena_script"), [{ name: "pub", script: "game", source: "print('staff')" }]);
+  assert.match(view.textContent, /It compiled, and the zone keeps it\./);
+});
+
+test("Scripts: a read-only arena has no Scripts in its menu", async () => {
+  const { view } = await scriptsTab("jackpot");
+  const tabs = view.querySelector("nav").children.filter((c) => c.tagName === "A" && (c.href || "").includes("arena="));
+  assert.ok(!tabs.some((a) => a.textContent === "Scripts"));
+});
+
+test("Scripts: a draft started while the tab still loads counts; leaving asks about a script; reloading asks the browser", async () => {
+  const site = scriptSite();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const fetch = async (path, init) => {
+    if (init.body && JSON.parse(init.body).op === "get_arena_script") await gate;
+    return site(path, init);
+  };
+  fetch.calls = site.calls;
+  const asked = [];
+  const unload = [];
+  const window = { confirm: (q) => { asked.push(q); return false; }, addEventListener: (ev, f) => { if (ev === "beforeunload") unload.push(f); } };
+  const { root, loc, ui } = await open(`#zone=${ZID}&arena=duel-pit&tab=scripts`, fetch, { window });
+  const view = root.querySelector("#ma-arena");
+  view.querySelector(".sc-new-name").value = "greeting";
+  await view.querySelector(".sc-new-go").click();
+  await view.querySelector(".sc-code").type_("print('hi')");
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=settings`;
+  ui.route(); await settle();
+  assert.equal(asked.length, 1, "the draft counts though the tab hadn't finished loading");
+  assert.match(asked[0], /^A script on this page has changes you haven't saved/);
+  const e = { preventDefault() { this.prevented = true; } };
+  for (const f of unload) f(e);
+  assert.equal(e.prevented, true);
+  assert.equal(e.returnValue, "");
+  release(); await settle();
+  assert.equal(view.querySelector(".sc-code").value, "print('hi')", "the late first script doesn't replace the draft");
+});
+
+/* ------------------------------------------- Place it, in place on the builder's map (website#476) */
+
+const CTF_ENTRY = {
+  id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", summary: "Two teams, a flag each.",
+  settings: [{ key: "BaseA", type: "region", label: "Team A's base" }, { key: "BaseB", type: "region", label: "Team B's base" }],
+  owner: { settings: { BaseA: {}, BaseB: {} } }, pack_settings: {}, versions: {},
+};
+/** A classic map (tiles only, no tileset of its own) with two tiles, 150 and 450 across at row 300. */
+function classicMapB64() {
+  const words = [150 | (300 << 12) | (1 << 24), 450 | (300 << 12) | (1 << 24)];
+  const b = Buffer.alloc(words.length * 4);
+  words.forEach((w, i) => b.writeUInt32LE(w >>> 0, i * 4));
+  return b.toString("base64");
+}
+/** A tiny BMP standing in for Continuum's classic tiles.bm2. */
+function bmpStub() {
+  const b = new Uint8Array(54 + 1024 + 4); b[0] = 0x42; b[1] = 0x4d; new DataView(b.buffer).setUint32(2, b.length, true);
+  new DataView(b.buffer).setUint32(10, 54 + 1024, true); return b;
+}
+/** fakeSite, with the site's uploads (which carry bytes, not JSON) and the classic tiles answered
+    here: `uploads` keeps what was sent. */
+function placeSite(opts = {}) {
+  const base = fakeSite({ catalogue: [CTF_ENTRY], ownerList: ["foundation.ctf"], map: { name: "duel-pit.lvl", data: classicMapB64() }, ...opts });
+  const uploads = [];
+  const f = async (path, init = {}) => {
+    if (path === "/create/map/tiles.bm2") { const b = bmpStub(); return { ok: true, status: 200, arrayBuffer: async () => b.buffer }; }
+    if (path === "/api/me/uploads?kind=map" && init.method === "POST") {
+      const bytes = new Uint8Array(init.body);
+      uploads.push(bytes);
+      const d = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
+      const sha256 = Array.from(d, (x) => x.toString(16).padStart(2, "0")).join("");
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ name: "map.lvl", kind: "map", url: "https://site.example/u/map.lvl", size: bytes.length, sha256 }) };
+    }
+    return base(path, init);
+  };
+  f.calls = base.calls;
+  f.uploads = uploads;
+  return f;
+}
+
+test("Map and modes: the map with its labels sits beside the game modes, and Place it places the spot on it in place", async () => {
+  const fetch = placeSite();
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  const split = view.querySelector(".ma-mapsplit");
+  assert.ok(split, "the map and the modes side by side");
+  assert.ok(split.children[0].querySelector(".ab-bmap"), "the builder's map on the left");
+  assert.ok(split.children[1].querySelector("[data-part=features]"), "the game modes beside it");
+  const place = view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Place it: Team B's base");
+  assert.ok(place, "Place it on the missing spot");
+  await place.click();
+  await settle();
+  const note = view.querySelector(".ab-placing");
+  assert.equal(note.hidden, false, "the note says to click the map");
+  assert.match(note.textContent, /Placing Team B's base: click the map\. Tool: Base, Blue\./);
+  assert.equal(view.querySelector(".of-editor").children.length, 0, "the bundle's settings don't open");
+  // a click on the map, at its middle
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await canvas.fire("click", { clientX: 300, clientY: 300 });
+  await settle();
+  assert.equal(note.hidden, true, "a base is one click: placing stops");
+  assert.match(view.textContent, /Team B's base: Blue base, on the map/, "the checklist updates at once");
+  assert.ok(view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Place it: Team A's base"), "Team A's is still to place");
+  assert.equal(ops(fetch, "set_arena_map").length, 0, "nothing sent before Put on");
+});
+
+test("Map and modes: Put on sends the labelled map with set_arena_map; a pending map shows in the bar", async () => {
+  const fetch = placeSite({ scriptOp: (op) => (op === "set_arena_map" ? { ok: { pending: true, map: { name: "duel-pit.lvl", size: 10, sha256: "bb" } } } : undefined) });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  const badge = view.querySelector(".ab-pending");
+  assert.equal(badge.hidden, true, "no map pending yet");
+  await view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Place it: Team A's base").click();
+  await settle();
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await canvas.fire("click", { clientX: 300, clientY: 300 });
+  await settle();
+  const draft = view.querySelector(".ab-draft");
+  assert.equal(draft.hidden, false);
+  await draft.button("Put on duel-pit").click();
+  await settle();
+  assert.equal(fetch.uploads.length, 1, "the map uploaded");
+  const [args] = ops(fetch, "set_arena_map");
+  assert.equal(args.name, "duel-pit");
+  assert.equal(args.file, "duel-pit.lvl");
+  assert.equal(args.size, fetch.uploads[0].length);
+  assert.equal(args.url, "https://site.example/u/map.lvl");
+  assert.equal(draft.hidden, true, "the draft is the arena's now");
+  assert.match(view.textContent, /duel-pit\.lvl is pending until duel-pit is empty, then it goes in\./);
+  assert.equal(badge.hidden, false, "the bar says a map is pending");
+  assert.match(badge.title, /duel-pit\.lvl goes in when duel-pit is empty/);
+  assert.doesNotMatch(view.textContent, /A restart puts it in/, "a restart isn't promised to put it in");
+});
+
+test("Map and modes: leaving with a change not put on asks first", async () => {
+  let asked = "";
+  const fetch = placeSite();
+  const { root, loc, ui } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch, { window: { confirm: (q) => { asked = q; return false; } } });
+  const view = root.querySelector("#ma-arena");
+  await view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Place it: Team A's base").click();
+  await settle();
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await canvas.fire("click", { clientX: 300, clientY: 300 });
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=settings`;
+  ui.route();
+  await settle();
+  assert.match(asked, /^The map on this page has changes you haven't saved/);
+  assert.equal(loc.hash, `#zone=${ZID}&arena=duel-pit&tab=map`, "stayed");
+});
+
+test("Map and modes: a co-mod can't put a map on, so Place it opens the bundle's settings as before", async () => {
+  const fetch = placeSite();
+  const { root } = await open(`#zone=${ZID}&arena=race&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  assert.equal(view.querySelector(".ab-bmap"), null, "no builder's map to place on");
+  const place = view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Place it: Team A's base");
+  assert.ok(place, "Place it on the missing spot");
+  await place.click();
+  await settle();
+  assert.match(view.querySelector(".of-editor").textContent, /Settings of Capture the flag/, "the bundle's settings open, whose map form places it");
+  assert.match(view.textContent, /place Team A's base on the map, then Save settings/);
+});
+
+test("Overview: a map pending until the arena is empty is among the facts", async () => {
+  const fetch = fakeSite({ scriptOp: (op, a) => (op === "arena_content" ? { ok: { arena: a.name, settings: [], map: { name: "duel-pit.lvl", size: 2048, sha256: "aa" }, pending_map: { name: "new-pit.lvl", size: 10, sha256: "bb" }, files: [], pack: null, features: [] } } : undefined) });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit`, fetch);
+  const view = root.querySelector("#ma-arena");
+  assert.match(view.querySelector(".ab-facts").textContent, /New mapPending new-pit\.lvl goes in when duel-pit is empty\./);
+  assert.equal(view.querySelector(".ab-pending").hidden, false, "and the bar says so");
+  assert.equal(ops(fetch, "arena_content").filter((a) => a.name === "duel-pit").length, 2, "the list's read, and one for the bar and the facts");
+});
+
+/* ------------------------------------------- review fixes (website#502) */
+
+/** A classic map of `words` (x | y << 12 | tile << 24), base64, as get_map sends it. */
+function mapB64(words) {
+  const b = Buffer.alloc(words.length * 4);
+  words.forEach((w, i) => b.writeUInt32LE(w >>> 0, i * 4));
+  return b.toString("base64");
+}
+const placeIt = (view, label) => view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === `Place it: ${label}`);
+/** Places Team A's base with a click at the map's middle. */
+async function placeBaseA(view) {
+  await placeIt(view, "Team A's base").click();
+  await settle();
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await canvas.fire("click", { clientX: 300, clientY: 300 });
+  await settle();
+}
+/** A zone whose map and pending map can change under the page: `st.map` (get_map's) and
+    `st.pending` (arena_content's pending_map); `empties()` puts the pending map in, as the zone
+    does once the arena has no players. */
+function changingSite(st, more = () => undefined) {
+  return placeSite({
+    scriptOp: (op, a) => {
+      const m = more(op, a);
+      if (m !== undefined) return m;
+      if (op === "get_map") return { ok: { arena: a.arena, map: st.map } };
+      if (op === "arena_content") return { ok: { arena: a.name, settings: [], map: { name: st.map.name, size: 8, sha256: shaB64(st.map.data) }, pending_map: st.pending, files: [], pack: null, features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: {} }] } };
+      return undefined;
+    },
+  });
+}
+
+test("Map and modes: an applied Put on sets the mode's spots from the map, and Download has the new map", async () => {
+  const fetch = placeSite();
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  const dl = view.all().find((e) => e.tagName === "A" && e.textContent === "Download the map of duel-pit");
+  const before = dl.href;
+  assert.ok(before, "a Download link");
+  await placeBaseA(view);
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await settle(); await settle();
+  assert.equal(ops(fetch, "set_arena_map").length, 1);
+  const [set] = ops(fetch, "set_arena_feature_settings");
+  assert.deepEqual(set, { name: "duel-pit", id: "foundation.ctf", settings: { BaseA: "Red base" } }, "the bundle runs with the placed base");
+  assert.match(view.textContent, /Capture the flag now uses Team A's base from the map\./);
+  assert.equal(ops(fetch, "set_arena_settings").length, 0, "no spawn on the map changed: no spawn setting is touched");
+  assert.notEqual(dl.href, before, "Download has the map the arena plays now");
+});
+
+test("Map and modes: a map changed elsewhere is never undone by Put on; it is loaded, asked first over a draft", async () => {
+  const st = { map: { name: "duel-pit.lvl", data: classicMapB64() }, pending: null };
+  const win = { listeners: {}, addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }, removeEventListener() {} };
+  const fetch = changingSite(st);
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch, { window: win });
+  const view = root.querySelector("#ma-arena");
+  await placeBaseA(view);
+  // the Map part, or the editor in another tab, puts another map on
+  st.map = { name: "other.lvl", data: mapB64([10 | (10 << 12) | (1 << 24)]) };
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await settle(); await settle();
+  assert.equal(fetch.uploads.length, 0, "nothing sent: it would undo that change");
+  assert.equal(ops(fetch, "set_arena_map").length, 0);
+  assert.match(view.textContent, /duel-pit's map has changed since this page read it\. Load it first/);
+  const ask = view.querySelector(".ab-reload");
+  assert.match(ask.textContent, /The changes on this page aren't on it/);
+  await ask.button("Load it").click();
+  await settle();
+  assert.match(view.textContent, /other\.lvl · the map with its labels/, "the arena's map now");
+  assert.equal(view.querySelector(".ab-draft").hidden, true, "no draft");
+  // with no draft, coming back to the page loads a change at once
+  st.map = { name: "third.lvl", data: mapB64([20 | (20 << 12) | (1 << 24)]) };
+  for (const f of win.listeners.focus || []) f();
+  await settle(); await settle();
+  assert.match(view.textContent, /third\.lvl · the map with its labels/);
+});
+
+test("Map and modes: a map pending from elsewhere holds Place it and Put on; once the arena empties, the page picks it up and the badge goes", async () => {
+  const st = { map: { name: "duel-pit.lvl", data: classicMapB64() }, pending: { name: "other.lvl", size: 4, sha256: "ff".repeat(32) },
+    pendingMap: { name: "other.lvl", data: mapB64([10 | (10 << 12) | (1 << 24)]) } };
+  const fetch = changingSite(st);
+  // the page's timers, run by hand: the builder reads the arena again while a map is pending
+  const timers = [];
+  const win = { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, addEventListener() {}, removeEventListener() {} };
+  const { root, doc } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch, { window: win });
+  const view = root.querySelector("#ma-arena");
+  const badge = view.querySelector(".ab-pending");
+  assert.equal(badge.hidden, false, "the bar says a map is pending");
+  assert.match(view.querySelector(".ab-held").textContent, /other\.lvl is waiting to go on duel-pit once it's empty, put on from elsewhere/);
+  await placeIt(view, "Team A's base").click();
+  await settle();
+  assert.equal(view.querySelector(".ab-placing").hidden, true, "nothing is placed on the map it replaces");
+  assert.doesNotMatch(view.querySelector(".ab-held").textContent, /[Rr]estart/, "no restart promised to put it in");
+  const ticks = () => timers.filter((t) => t.ms === 60000);
+  assert.equal(ticks().length, 1, "one check scheduled while it is pending, a minute on");
+  const maps = () => ops(fetch, "get_map").length, contents = () => ops(fetch, "arena_content").length;
+  // still pending at the first check: arena_content alone, and another check
+  let m0 = maps(), c0 = contents();
+  await ticks()[0].fn();
+  await settle(); await settle();
+  assert.equal(badge.hidden, false);
+  assert.equal(contents() - c0, 1, "arena_content read");
+  assert.equal(maps() - m0, 0, "no get_map while the same map is pending");
+  assert.equal(ticks().length, 2);
+  // a hidden page reads nothing, and the chain stops until it is seen again
+  doc.hidden = true;
+  m0 = maps(); c0 = contents();
+  await ticks().at(-1).fn();
+  await settle(); await settle();
+  assert.equal(maps() - m0 + contents() - c0, 0, "nothing sent while hidden");
+  assert.equal(ticks().length, 2, "no more checks while hidden");
+  // the arena empties: the zone puts the map in; the page comes back into view
+  st.map = st.pendingMap; st.pending = null;
+  doc.hidden = false;
+  m0 = maps();
+  await doc.fire("visibilitychange", {});
+  await settle(); await settle(); await settle();
+  assert.equal(maps() - m0, 1, "get_map read once, now the map is in");
+  assert.equal(badge.hidden, true, "the badge goes once the map is in");
+  assert.match(view.textContent, /Now: other\.lvl/, "the Map part below reads it too");
+  assert.equal(view.querySelector(".ab-held").hidden, true, "placing is free again");
+  assert.match(view.textContent, /other\.lvl · the map with its labels/, "on the map the arena plays now");
+  await placeIt(view, "Team A's base").click();
+  await settle();
+  assert.equal(view.querySelector(".ab-placing").hidden, false);
+});
+
+test("Map and modes: the map part making a map pending shows the badge and holds the builder", async () => {
+  const st = { map: { name: "duel-pit.lvl", data: classicMapB64() }, pending: null };
+  const fetch = changingSite(st, (op) => {
+    if (op === "set_arena_map") { st.pending = { name: "up.lvl", size: 4, sha256: "ee".repeat(32) }; return { ok: { pending: true, map: { name: "up.lvl" } } }; }
+    return undefined;
+  });
+  const up = { name: "u9", kind: "map", url: "https://files.example.org/u/u9", size: 4, sha256: "ee".repeat(32), created_at: 1800000000 };
+  const site = async (path, init = {}) => (path.startsWith("/api/me/uploads") && (init.method || "GET") === "GET"
+    ? { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ uploads: [up] }) } : fetch(path, init));
+  site.calls = fetch.calls;
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, site);
+  const view = root.querySelector("#ma-arena");
+  assert.equal(view.querySelector(".ab-pending").hidden, true);
+  // the Map part below: one published from the map editor, put in
+  const use = view.all().find((e) => e.tagName === "BUTTON" && e._text === "Use it");
+  assert.ok(use, "the Map part's Use it");
+  await use.click();
+  await settle(); await settle();
+  assert.equal(view.querySelector(".ab-pending").hidden, false);
+  assert.match(view.querySelector(".ab-held").textContent, /up\.lvl is waiting to go on duel-pit/);
+});
+
+/* ------------------------------------------- settings follow the map, never over an owner's (website#502, round 2) */
+
+const DUEL_ENTRY = {
+  id: "foundation.duel", version: "0.1.0", name: "Duel", summary: "One on one.",
+  settings: [{ key: "SpawnA", type: "region", label: "First spawn" }, { key: "SpawnB", type: "region", label: "Second spawn" }],
+  owner: { settings: { SpawnA: {}, SpawnB: {} } }, pack_settings: {}, versions: {},
+};
+/** The classic map with `labels` (labels.js), base64, as get_map sends it. */
+function labelledB64(labels) {
+  const g = new Uint8Array(1024 * 1024); g[300 * 1024 + 150] = 1; g[300 * 1024 + 450] = 1;
+  return Buffer.from(Lvl.serialize(g, prefixWith(new Uint8Array(0), labels, bmpStub()))).toString("base64");
+}
+const RED_SPAWN = { kind: "spawn", name: "Red spawn", team: 0, x: 160, y: 300, r: 3 };
+const RED_BASE = { kind: "base", name: "Red base", team: 0, x: 140, y: 290, w: 20, h: 20 };
+const spawnRow = (team, x, y, r) => ["X", "Y", "Radius"].map((k, i) => ({ section: "Spawn", key: `Team${team}-${k}`, type: { type: "int", min: 0, max: 1023 }, value: String([x, y, r][i]) }));
+
+test("Map and modes: Put on sets only the spawns the draft added; an owner's own spawn settings stay, and nothing is reset", async () => {
+  const st = { features: [{ id: "foundation.duel", version: "0.1.0", name: "Duel", state: "running", settings: { SpawnA: "Red spawn" } }] };
+  const fetch = placeSite({
+    catalogue: [DUEL_ENTRY], ownerList: ["foundation.duel"],
+    map: { name: "duel-pit.lvl", data: labelledB64([RED_SPAWN]) },
+    scriptOp: (op, a) => (op === "arena_content" ? { ok: { arena: a.name, map: { name: "duel-pit.lvl", size: 8, sha256: "aa" }, pending_map: null, files: [], pack: null, features: st.features,
+      // the owner tuned Red's spawn by hand, away from its label; Flag and Soccer are set too
+      settings: [...spawnRow(0, 500, 500, 9), ...spawnRow(1, 0, 0, 0),
+        { section: "Flag", key: "SpawnX", type: { type: "int" }, value: "700" }, { section: "Soccer", key: "SpawnX", type: { type: "int" }, value: "33" }] } } : undefined),
+  });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  await placeIt(view, "Second spawn").click();
+  await settle();
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await canvas.fire("click", { clientX: 300, clientY: 300 });
+  await settle();
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await settle(); await settle(); await settle();
+  const sets = ops(fetch, "set_arena_settings");
+  assert.equal(sets.length, 1);
+  const keys = sets[0].changes.map((c) => `${c.section}:${c.key}`);
+  assert.deepEqual(keys.sort(), ["Spawn:Team1-Radius", "Spawn:Team1-X", "Spawn:Team1-Y"], "the Blue spawn placed here, and nothing else");
+  assert.match(view.textContent, /Set the Blue spawn in duel-pit's settings\./, "named in words");
+  assert.doesNotMatch(view.textContent, /Spawn:Team/, "no raw keys");
+  assert.deepEqual(ops(fetch, "set_arena_feature_settings").map((x) => x.settings), [{ SpawnB: "Blue spawn" }], "the mode's own Red spawn stays");
+});
+
+test("Map and modes: a zone that doesn't let owners change settings gets no spawn write, and says so", async () => {
+  const fetch = placeSite({
+    writes: ["map"], catalogue: [DUEL_ENTRY], ownerList: ["foundation.duel"],
+    scriptOp: (op, a) => (op === "arena_content" ? { ok: { arena: a.name, settings: spawnRow(1, 0, 0, 0), map: { name: "duel-pit.lvl", size: 8, sha256: "aa" }, pending_map: null, files: [], pack: null, features: [{ id: "foundation.duel", version: "0.1.0", name: "Duel", state: "running", settings: {} }] } } : undefined),
+  });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  await placeIt(view, "Second spawn").click();
+  await settle();
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await canvas.fire("click", { clientX: 300, clientY: 300 });
+  await settle();
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await settle(); await settle(); await settle();
+  assert.equal(ops(fetch, "set_arena_map").length, 1);
+  assert.equal(ops(fetch, "set_arena_settings").length, 0, "not sent to a zone that refuses it");
+  assert.match(view.textContent, /The zone doesn't let owners change duel-pit's settings here, so the Blue spawn isn't set in them\./);
+});
+
+test("Map and modes: Put on reads the arena anew before setting a mode's spots: one set meanwhile stays, a bundle removed meanwhile is left alone", async () => {
+  const st = { features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: {} }] };
+  const fetch = placeSite({ scriptOp: (op, a) => (op === "arena_content" ? { ok: { arena: a.name, settings: [], map: { name: "duel-pit.lvl", size: 8, sha256: "aa" }, pending_map: null, files: [], pack: null, features: st.features } } : undefined) });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  await placeBaseA(view);
+  // in another tab, on My zones or in game: Team A's base is set to another region
+  st.features = [{ ...st.features[0], settings: { BaseA: "North Base" } }];
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await settle(); await settle(); await settle();
+  assert.equal(ops(fetch, "set_arena_map").length, 1);
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0, "the owner's North Base stays");
+  // and once the bundle is gone, nothing is written to it
+  const fetch2 = placeSite({ scriptOp: (op, a) => (op === "arena_content" ? { ok: { arena: a.name, settings: [], map: { name: "duel-pit.lvl", size: 8, sha256: "aa" }, pending_map: null, files: [], pack: null, features: st.features } } : undefined) });
+  st.features = [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: {} }];
+  const two = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch2);
+  const v2 = two.root.querySelector("#ma-arena");
+  await placeBaseA(v2);
+  st.features = [];
+  await v2.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await settle(); await settle(); await settle();
+  assert.equal(ops(fetch2, "set_arena_map").length, 1);
+  assert.equal(ops(fetch2, "set_arena_feature_settings").length, 0, "no write to a bundle removed meanwhile");
+});
+
+test("Map and modes: a pending Put on writes nothing; once the map is in, a page that wasn't open offers Use it for the spot the mode isn't using", async () => {
+  const st = { map: { name: "duel-pit.lvl", data: classicMapB64() }, pending: null, pendingMap: null,
+    features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: {} }] };
+  let sent = null;
+  const fetch = placeSite({
+    scriptOp: (op, a) => {
+      if (op === "get_map") return { ok: { arena: a.arena, map: st.map } };
+      if (op === "arena_content") return { ok: { arena: a.name, settings: [], map: { name: st.map.name, size: 8, sha256: shaB64(st.map.data) }, pending_map: st.pending, files: [], pack: null, features: st.features } };
+      if (op === "set_arena_map") { sent = a; st.pending = { name: a.file, size: a.size, sha256: a.sha256 }; return { ok: { pending: true, map: { name: a.file } } }; }
+      return undefined;
+    },
+  });
+  const win = { listeners: {}, addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }, removeEventListener() {} };
+  const one = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch, { window: win });
+  const v1 = one.root.querySelector("#ma-arena");
+  await placeBaseA(v1);
+  await v1.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await settle(); await settle();
+  assert.ok(sent, "the map was put on");
+  assert.match(v1.textContent, /Once it's in, this page offers to move the game modes' spots to it, if it is still open; either way, the checklists say which spots aren't this map's, with Use it\./);
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0, "nothing written for a pending map");
+  assert.equal(ops(fetch, "set_arena_settings").length, 0);
+  // the arena empties, and the map goes in (no restart from this page); the owner comes back later
+  st.map = { name: sent.file, data: Buffer.from(fetch.uploads[0]).toString("base64") };
+  st.pending = null;
+  const two = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = two.root.querySelector("#ma-arena");
+  await settle();
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0, "never written on load");
+  assert.match(view.textContent, /Team A's base: Red base, on the map, but Capture the flag isn't using it/);
+  const use = view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Use it: Team A's base");
+  assert.ok(use, "Use it on that line");
+  const reads = ops(fetch, "arena_content").length;
+  await use.click();
+  await settle(); await settle();
+  assert.ok(ops(fetch, "arena_content").length > reads, "the arena read anew first");
+  assert.deepEqual(ops(fetch, "set_arena_feature_settings"), [{ name: "duel-pit", id: "foundation.ctf", settings: { BaseA: "Red base" } }], "just that one");
+  assert.match(view.textContent, /Capture the flag now uses Team A's base from the map\./);
+  assert.match(view.textContent, /✓Team A's base: set in this arena's settings|Team A's base: Red base, on the map(?!, but)/);
+});
+
+/** A page whose Put on is pending (a random map, or `labels`: Team A's base placed on the arena's
+    map), then the arena empties and the map goes in, and the page hears of it (a focus). CTF holds
+    BaseA "North Base", the old map's; `spawns` are the arena's spawn settings owners may set. */
+async function wentIn({ labels = false, spawns = [] } = {}) {
+  const st = { map: { name: "duel-pit.lvl", data: classicMapB64() }, pending: null, settings: spawns, hold: 0, gates: [],
+    features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: { BaseA: "North Base" } }] };
+  let sent = null;
+  const fetch = placeSite({
+    scriptOp: (op, a) => {
+      if (op === "get_map") return { ok: { arena: a.arena, map: st.map } };
+      // copies, as from the zone: what the page holds changes only by what it reads or writes
+      const content = () => ({ ok: { arena: a.name, settings: st.settings.map((x) => ({ ...x })), map: { name: st.map.name, size: 8, sha256: shaB64(st.map.data) }, pending_map: st.pending, files: [], pack: null, features: st.features } });
+      // the next st.hold reads are held: the test does something meanwhile, then lets each answer (st.gates)
+      if (op === "arena_content" && st.hold > 0) { st.hold -= 1; return new Promise((r) => st.gates.push(() => r(content()))); }
+      if (op === "arena_content") return content();
+      if (op === "set_arena_map") { sent = a; st.pending = { name: a.file, size: a.size, sha256: a.sha256 }; return { ok: { pending: true, map: { name: a.file } } }; }
+      if (op === "set_arena_settings") { for (const c of a.changes) { const s = st.settings.find((x) => x.section === c.section && x.key === c.key); if (s) s.value = c.value; } return { ok: { changed: a.changes.length } }; }
+      return undefined;
+    },
+  });
+  const win = { listeners: {}, addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }, removeEventListener() {} };
+  const one = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch, { window: win });
+  const view = one.root.querySelector("#ma-arena");
+  if (labels) await placeBaseA(view);
+  else { await randomB(view).click(); await settle(); await settle(); }
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  for (let i = 0; i < 4; i++) await settle();
+  assert.ok(sent, "the map was put on");
+  assert.ok(st.pending, "pending");
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0, "nothing written for a pending map");
+  assert.equal(ops(fetch, "set_arena_settings").length, 0);
+  // the arena empties, and the map goes in (no restart from this page)
+  st.map = { name: sent.file, data: Buffer.from(fetch.uploads.at(-1)).toString("base64") };
+  st.pending = null;
+  for (const f of win.listeners.focus || []) f();
+  for (let i = 0; i < 4; i++) await settle();
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0, "nothing written by itself");
+  assert.match(view.textContent, new RegExp(`${sent.file.replace(".", "\\.")} is in: duel-pit plays it now\\.`));
+  // another map put on elsewhere (staff, a co-mod, another device): this tab hears nothing of it
+  const elsewhere = () => { st.map = { name: "other.lvl", data: labelledB64([RED_BASE]) }; };
+  // or one pending, put on elsewhere while the arena is busy
+  const pendingElsewhere = () => { st.pending = { name: "other.lvl", size: 4, sha256: "ab".repeat(32) }; };
+  return { st, fetch, view, win, elsewhere, pendingElsewhere };
+}
+const moveB = (view) => view.querySelector(".ab-offer").button("Move the modes' spots to the new map");
+
+test("Map and modes: once a pending new map goes in, the page still open offers to move the modes' spots, and writes them only when asked (website#503)", async () => {
+  const { fetch, view } = await wentIn();
+  assert.match(view.textContent, /This sets them all from .*'s labels\./);
+  await moveB(view).click();
+  for (let i = 0; i < 6; i++) await settle();
+  assert.deepEqual(ops(fetch, "set_arena_feature_settings"), [{ name: "duel-pit", id: "foundation.ctf", settings: { BaseA: "Red base", BaseB: "Blue base" } }]);
+  assert.match(view.textContent, /Capture the flag now uses Team A's base, Team B's base from the map\.|Capture the flag now uses/);
+  assert.equal(view.querySelector(".ab-offer").children.length, 0, "the offer is done with");
+});
+
+test("Map and modes: a pending labels-only Put on that goes in offers no move: its map is the arena's (website#503)", async () => {
+  const { view } = await wentIn({ labels: true });
+  assert.equal(view.querySelector(".ab-offer").children.length, 0);
+});
+
+test("Map and modes: the offer, pressed after the map changed on the zone with no focus here, writes nothing, says so and reads it again (website#503)", async () => {
+  const { fetch, view, elsewhere } = await wentIn();
+  elsewhere();
+  const reads = ops(fetch, "get_map").length;
+  await moveB(view).click();
+  for (let i = 0; i < 8; i++) await settle();
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0, "nothing written onto another map");
+  assert.equal(ops(fetch, "set_arena_settings").length, 0);
+  // said, then the page reads the map again and loads it, saying so in its place
+  assert.match(view.textContent, /duel-pit's map has changed since this page read it/);
+  assert.ok(ops(fetch, "get_map").length > reads, "the arena's map read again");
+  assert.match(view.querySelector(".ab-bmap").textContent, /other\.lvl/, "and the map it plays now loaded");
+});
+
+test("Map and modes: the offer pressed while a Put on is sending writes nothing (website#503)", async () => {
+  const { fetch, view } = await wentIn();
+  const offer = moveB(view);
+  // another new map, and its Put on under way: the offer is pressed meanwhile
+  await randomB(view).click();
+  await settle(); await settle();
+  const going = view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await offer.click();
+  assert.match(view.textContent, /A Put on to duel-pit is under way: nothing was moved\./);
+  await going;
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0, "the move never ran (and the new map is pending)");
+});
+
+test("Map and modes: Use it pressed after the map changed on the zone with no focus here sets nothing (website#503)", async () => {
+  const { fetch, view, elsewhere } = await wentIn({ labels: true });
+  const use = view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Use it: Team A's base");
+  assert.ok(use, "North Base isn't the map's Red base: Use it");
+  elsewhere();
+  await use.click();
+  for (let i = 0; i < 8; i++) await settle();
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0);
+  assert.match(view.textContent, /duel-pit's map has changed since this page read it: nothing was set\. The lines below are read again from the map it plays now\./);
+});
+
+test("Map and modes: team spawns the arena's settings hold that aren't the map's have a line, and Use the map's sets them (website#503)", async () => {
+  const spawn = (key, value) => ({ section: "Spawn", key, type: { type: "int", min: 0, max: 1023 }, value });
+  const { st, fetch, view } = await wentIn({ spawns: [spawn("Team0-X", "1"), spawn("Team0-Y", "1"), spawn("Team0-Radius", "1"), spawn("Team1-X", "1"), spawn("Team1-Y", "1"), spawn("Team1-Radius", "1")] });
+  const line = view.querySelector(".ab-spawns");
+  assert.equal(line.hidden, false);
+  assert.match(line.textContent, /Red spawn and Blue spawn: set in the arena's settings to other spots than the map's/);
+  await line.button("Use the map's").click();
+  for (let i = 0; i < 6; i++) await settle();
+  const [set] = ops(fetch, "set_arena_settings");
+  assert.ok(set && set.changes.length === 6, "the six spawn settings");
+  assert.ok(set.changes.every((c) => c.section === "Spawn" && c.value !== "1"));
+  assert.equal(view.querySelector(".ab-spawns").hidden, true, "they are the map's now");
+  assert.match(view.textContent, /Set the Red spawn and Blue spawn in duel-pit's settings from the map\./);
+  void st;
+});
+
+test("Map and modes: Use the map's spawns writes what its line said, even if the builder shows another map before the zone answers (website#503)", async () => {
+  const spawn = (key, value) => ({ section: "Spawn", key, type: { type: "int", min: 0, max: 1023 }, value });
+  const six = () => ["Team0-X", "Team0-Y", "Team0-Radius", "Team1-X", "Team1-Y", "Team1-Radius"].map((k) => spawn(k, "1"));
+  const { st, fetch, view } = await wentIn({ spawns: six() });
+  // the spawns of the map the arena plays, as its line says
+  const want = Object.entries(spawnSettings(fromRegions(Elvl.regions(Lvl.parse(new Uint8Array(Buffer.from(st.map.data, "base64"))).prefix))))
+    .map(([k, value]) => ({ section: k.split(":")[0], key: k.split(":")[1], value }));
+  assert.equal(want.length, 6);
+  // pressed, and while the zone's answer is held a Random map draft goes on show
+  st.hold = 1;
+  const click = view.querySelector(".ab-spawns").button("Use the map's").click();
+  for (let i = 0; i < 4 && !st.gates.length; i++) await settle();
+  assert.equal(st.gates.length, 1, "the check's read is held");
+  await randomB(view).click();
+  await settle(); await settle();
+  st.gates.shift()();
+  await click;
+  for (let i = 0; i < 6; i++) await settle();
+  const [set] = ops(fetch, "set_arena_settings");
+  assert.deepEqual(set && set.changes, want, "the spawns of the map the check was for, not the draft's");
+});
+
+test("Map and modes: Use the map's spawns, pressed after the map changed elsewhere, sets nothing (website#503)", async () => {
+  const spawn = (key, value) => ({ section: "Spawn", key, type: { type: "int", min: 0, max: 1023 }, value });
+  const { fetch, view, elsewhere } = await wentIn({ spawns: [spawn("Team0-X", "1"), spawn("Team0-Y", "1"), spawn("Team0-Radius", "1")] });
+  elsewhere();
+  await view.querySelector(".ab-spawns").button("Use the map's").click();
+  for (let i = 0; i < 8; i++) await settle();
+  assert.equal(ops(fetch, "set_arena_settings").length, 0);
+  assert.match(view.textContent, /duel-pit's map has changed since this page read it: nothing was set\./);
+});
+
+test("Map and modes: Use it reads the arena first, and a spot set meanwhile keeps its value", async () => {
+  const st = { features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: {} }] };
+  const fetch = placeSite({
+    map: { name: "duel-pit.lvl", data: labelledB64([RED_BASE]) },
+    scriptOp: (op, a) => (op === "arena_content" ? { ok: { arena: a.name, settings: [], map: { name: "duel-pit.lvl", size: 8, sha256: shaB64(labelledB64([RED_BASE])) }, pending_map: null, files: [], pack: null, features: st.features } } : undefined),
+  });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  await settle();
+  const use = view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Use it: Team A's base");
+  assert.ok(use);
+  st.features = [{ ...st.features[0], settings: { BaseA: "North Base" } }];
+  await use.click();
+  await settle(); await settle();
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0);
+  assert.match(view.textContent, /Team A's base was set in Capture the flag's settings meanwhile: it keeps that\./);
+});
+
+test("Map and modes: over a draft, Use it isn't offered (the checklists read the draft, not the arena's map)", async () => {
+  const fetch = placeSite({ map: { name: "duel-pit.lvl", data: labelledB64([RED_BASE]) } });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  await settle();
+  const useA = () => view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Use it: Team A's base");
+  assert.ok(useA());
+  await placeIt(view, "Team B's base").click();
+  await settle();
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await canvas.fire("click", { clientX: 450, clientY: 300 });
+  await settle();
+  assert.equal(useA(), undefined, "a draft is not the arena's map");
+});
+
+test("Map and modes: a map loaded from elsewhere refreshes Download, and the next Put on keeps its file name", async () => {
+  const st = { map: { name: "duel-pit.lvl", data: classicMapB64() }, pending: null };
+  const win = { listeners: {}, addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }, removeEventListener() {} };
+  const fetch = changingSite(st);
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch, { window: win });
+  const view = root.querySelector("#ma-arena");
+  const dl = view.all().find((e) => e.tagName === "A" && e.textContent === "Download the map of duel-pit");
+  const before = dl.href;
+  st.map = { name: "other.lvl", data: mapB64([10 | (10 << 12) | (1 << 24)]) };
+  for (const f of win.listeners.focus || []) f();
+  await settle(); await settle();
+  assert.match(view.textContent, /other\.lvl · the map with its labels/);
+  assert.notEqual(dl.href, before, "Download has the map loaded");
+  await placeBaseA(view);
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await settle(); await settle();
+  assert.equal(ops(fetch, "set_arena_map")[0].file, "other.lvl", "the file the arena plays, not the one first read");
+});
+
+test("Map and modes: Keep my changes for now isn't asked again on focus until the map changes again", async () => {
+  const st = { map: { name: "duel-pit.lvl", data: classicMapB64() }, pending: null };
+  const win = { listeners: {}, addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }, removeEventListener() {} };
+  const fetch = changingSite(st);
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch, { window: win });
+  const view = root.querySelector("#ma-arena");
+  await placeBaseA(view);
+  const focus = async () => { for (const f of win.listeners.focus || []) f(); await settle(); await settle(); };
+  st.map = { name: "other.lvl", data: mapB64([10 | (10 << 12) | (1 << 24)]) };
+  await focus();
+  const box = view.querySelector(".ab-reload");
+  assert.match(box.textContent, /Load it/);
+  await box.button("Keep my changes for now").click();
+  await focus();
+  assert.equal(box.textContent, "", "not asked again for the same map");
+  st.map = { name: "third.lvl", data: mapB64([20 | (20 << 12) | (1 << 24)]) };
+  await focus();
+  assert.match(box.textContent, /Load it/, "asked again once it changes");
+  await box.button("Keep my changes for now").click();
+  // Put on still refuses, and asks
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await settle(); await settle();
+  assert.equal(ops(fetch, "set_arena_map").length, 0);
+  assert.match(box.textContent, /Load it/);
+});
+
+/* ------------------------------------------- the pending poll and Put on, polish (website#502, round 3) */
+
+test("Map and modes: while this page's own map is pending, a second Put on waits, in words; the checks go on (website#503)", async () => {
+  const st = { map: { name: "duel-pit.lvl", data: classicMapB64() }, pending: null };
+  let gate = null, puts = 0;
+  const base = changingSite(st);
+  const slow = async (path, init = {}) => {
+    const b = init.body && typeof init.body === "string" ? JSON.parse(init.body) : init.body;
+    if (b && b.op === "set_arena_map") {
+      base.calls.push({ key: `${init.method} ${path}`, body: b });
+      if (++puts === 2) await new Promise((r) => { gate = r; });
+      st.pending = { name: b.args.file, size: b.args.size, sha256: b.args.sha256 };
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ ok: { pending: true, map: { name: b.args.file } } }) };
+    }
+    return base(path, init);
+  };
+  slow.calls = base.calls; slow.uploads = base.uploads;
+  const timers = [];
+  const win = { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, addEventListener() {}, removeEventListener() {} };
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, slow, { window: win });
+  const view = root.querySelector("#ma-arena");
+  const ticks = () => timers.filter((t) => t.ms === 60000);
+  // a first Put on: pending, this page's own; a check is due
+  await placeBaseA(view);
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await settle(); await settle();
+  assert.equal(ticks().length, 1);
+  // more changes here: Put on waits for the pending map, and says why (a second set_arena_map
+  // would replace it unseen)
+  await placeIt(view, "Team B's base").click();
+  await settle();
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await canvas.fire("click", { clientX: 450, clientY: 300 });
+  await settle();
+  const put = view.querySelector(".ab-draft").button("Put on duel-pit");
+  assert.equal(put.disabled, true);
+  assert.match(view.querySelector(".ab-wait").textContent, /is waiting to go on duel-pit once it's empty\. Put on waits until it's in; Discard drops the changes made here since\./);
+  await put.click();
+  await settle();
+  assert.equal(puts, 1, "no second set_arena_map");
+  assert.equal(gate, null);
+  const reads = ops(slow, "arena_content").length;
+  await ticks()[0].fn();
+  await settle();
+  assert.ok(ops(slow, "arena_content").length > reads, "the check reads");
+  assert.equal(ticks().length, 2, "and the next is scheduled");
+  // the map goes in: Put on is free again
+  st.map = { name: st.pending.name, data: Buffer.from(slow.uploads.at(-1)).toString("base64") };
+  st.pending = null;
+  await ticks().at(-1).fn();
+  await settle(); await settle();
+  assert.equal(view.querySelector(".ab-draft").button("Put on duel-pit").disabled, false);
+  assert.equal(view.querySelector(".ab-wait").hidden, true);
+});
+
+test("Map and modes: a focus during the settings writes after Put on doesn't ask to load this page's own map", async () => {
+  const st = { map: { name: "duel-pit.lvl", data: classicMapB64() }, pending: null };
+  let gate = null, release = null;
+  const site = placeSite({
+    scriptOp: (op, a) => {
+      if (op === "get_map") return { ok: { arena: a.arena, map: st.map } };
+      if (op === "set_arena_map") { st.map = { name: a.file, data: Buffer.from(site.uploads.at(-1)).toString("base64") }; return { ok: { pending: false, map: { name: a.file } } }; }
+      return undefined;
+    },
+  });
+  const slow = async (path, init = {}) => {
+    const b = init.body && typeof init.body === "string" ? JSON.parse(init.body) : init.body;
+    if (b && b.op === "set_arena_feature_settings" && !release) { gate = new Promise((r) => { release = r; }); await gate; }
+    return site(path, init);
+  };
+  slow.calls = site.calls; slow.uploads = site.uploads;
+  const win = { listeners: {}, addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }, removeEventListener() {} };
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, slow, { window: win });
+  const view = root.querySelector("#ma-arena");
+  await placeBaseA(view);
+  void view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  for (let i = 0; i < 30 && !release; i++) await settle();
+  assert.ok(release, "the settings write under way");
+  for (const f of win.listeners.focus || []) f();
+  await settle(); await settle();
+  release();
+  await settle(); await settle(); await settle();
+  assert.equal(view.querySelector(".ab-reload").children.length, 0, "not asked to load its own map");
+  assert.doesNotMatch(view.textContent, /has changed since this page read it/);
+});
+
+test("Map and modes: a new Put on clears what an earlier Use it said", async () => {
+  const fetch = placeSite({ map: { name: "duel-pit.lvl", data: labelledB64([RED_BASE]) } });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  await settle();
+  await view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Use it: Team A's base").click();
+  await settle(); await settle();
+  assert.match(view.textContent, /Capture the flag now uses Team A's base from the map\./);
+  await placeIt(view, "Team B's base").click();
+  await settle();
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await canvas.fire("click", { clientX: 450, clientY: 300 });
+  await settle();
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await settle(); await settle();
+  assert.equal(view.textContent.split("Capture the flag now uses Team A's base from the map.").length, 1, "the old message is gone");
+});
+
+/* ------------------------------------------- the pending poll's chain never breaks (website#502 follow-ups, in #477) */
+
+/** A zone with a map pending from this page's own Put on, whose replies can be held (`hold.content`
+    holds the next arena_content, `hold.put` the next set_arena_map) or refused (`st.fail`); timers
+    run by hand. */
+async function pendingPage({ random = false } = {}) {
+  const st = { map: { name: "duel-pit.lvl", data: classicMapB64() }, pending: null, fail: false };
+  const hold = { content: false, put: false }, gates = {};
+  const base = changingSite(st);
+  const reply = (ok) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ok });
+  const site = async (path, init = {}) => {
+    const b = init.body && typeof init.body === "string" ? JSON.parse(init.body) : init.body;
+    if (b && st.fail && (b.op === "arena_content" || b.op === "get_map")) {
+      base.calls.push({ key: `${init.method} ${path}`, body: b });
+      return { ok: false, status: 502, headers: { get: () => null }, json: async () => ({ error: { code: "zone_unreachable", message: "The zone didn't answer." } }) };
+    }
+    if (b && b.op === "arena_content" && hold.content) {
+      hold.content = false;
+      await new Promise((r) => { gates.content = r; });
+      return base(path, init);
+    }
+    if (b && b.op === "set_arena_map") {
+      base.calls.push({ key: `${init.method} ${path}`, body: b });
+      if (hold.put) { hold.put = false; await new Promise((r) => { gates.put = r; }); }
+      st.pending = { name: b.args.file, size: b.args.size, sha256: b.args.sha256 };
+      return reply({ ok: { pending: true, map: { name: b.args.file } } });
+    }
+    return base(path, init);
+  };
+  site.calls = base.calls; site.uploads = base.uploads;
+  const timers = [];
+  const win = { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, addEventListener() {}, removeEventListener() {} };
+  const { root, doc } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, site, { window: win });
+  const view = root.querySelector("#ma-arena");
+  if (random) { await randomB(view).click(); await settle(); await settle(); }
+  else await placeBaseA(view);
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await settle(); await settle();
+  return { st, hold, gates, site, view, doc, ticks: () => timers.filter((t) => t.ms === 60000) };
+}
+
+test("Map and modes: a check whose read is answered with another pending map still schedules the next one", async () => {
+  const { st, hold, gates, view, doc, ticks } = await pendingPage();
+  assert.equal(ticks().length, 1);
+  hold.content = true;
+  const tick = ticks()[0].fn();
+  await settle();
+  assert.ok(gates.content, "the check's arena_content under way");
+  void view;
+  // the check's answer comes back with another pending map: the page reads the arena again (a
+  // resync) and the chain goes on
+  st.pending = { name: "other.lvl", size: 4, sha256: "ab".repeat(32) };
+  // any other check due meanwhile finds the page hidden, so this one is all that keeps the chain
+  doc.hidden = true;
+  await ticks().at(-1).fn();
+  doc.hidden = false;
+  const n = ticks().length;
+  gates.content();
+  await tick;
+  await settle();
+  assert.equal(ticks().length, n + 1, "the next check is scheduled");
+});
+
+test("Map and modes: a hidden page stops the checks; seen again while still pending, they start again", async () => {
+  const { site, doc, ticks } = await pendingPage();
+  doc.hidden = true;
+  const reads = ops(site, "arena_content").length;
+  await ticks()[0].fn();
+  await settle();
+  assert.equal(ops(site, "arena_content").length, reads, "nothing read while hidden");
+  assert.equal(ticks().length, 1, "and no next check");
+  doc.hidden = false;
+  await doc.fire("visibilitychange", {});
+  await settle(); await settle();
+  assert.equal(ticks().length, 2, "the checks start again");
+});
+
+test("Map and modes: when the read on coming back fails, the checks still go on", async () => {
+  const { st, doc, ticks } = await pendingPage();
+  doc.hidden = true;
+  await ticks()[0].fn();
+  await settle();
+  assert.equal(ticks().length, 1);
+  st.fail = true;
+  doc.hidden = false;
+  await doc.fire("visibilitychange", {});
+  await settle(); await settle();
+  assert.equal(ticks().length, 2, "rescheduled after the failed read");
+});
+
+/* ------------------------------------------- Random map for the arena's modes (website#477) */
+
+const ESCORT_ENTRY = {
+  id: "foundation.escort", version: "0.4.0", name: "Escort", summary: "Escort a beacon along a route.",
+  settings: [{ key: "Route", type: "path", label: "Route", min: 2, max: 8 }, { key: "Checkpoints", type: "stops", label: "Checkpoints", path: "Route", max: 4 },
+    { key: "AttackerSpawns", type: "staged_regions", label: "Attacker spawns" }, { key: "DefenderSpawns", type: "staged_regions", label: "Defender spawns" }],
+  owner: { settings: { Route: {}, Checkpoints: {}, AttackerSpawns: {}, DefenderSpawns: {} } }, pack_settings: {}, versions: {},
+};
+const randomB = (view) => view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Random map for duel-pit's game modes");
+
+test("Map and modes: Random map makes a map for the arena's modes as a draft, with every spot placed, and Put on sends it", async () => {
+  const st = { features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: {} }, { id: "foundation.duel", version: "0.1.0", name: "Duel", state: "running", settings: {} }] };
+  const fetch = placeSite({
+    catalogue: [CTF_ENTRY, DUEL_ENTRY], ownerList: ["foundation.ctf", "foundation.duel"],
+    scriptOp: (op, a) => (op === "arena_content" ? { ok: { arena: a.name, settings: [], map: { name: "duel-pit.lvl", size: 8, sha256: "aa" }, pending_map: null, files: [], pack: null, features: st.features } } : undefined),
+  });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  assert.ok(placeIt(view, "Team A's base"), "spots to place on the arena's map");
+  const make = randomB(view);
+  assert.ok(make, "Random map beside the map editor's link");
+  assert.equal(make.textContent, "Random map for its modes");
+  const reads = ops(fetch, "arena_content").length;
+  await make.click();
+  await settle(); await settle();
+  assert.ok(ops(fetch, "arena_content").length > reads, "the arena's modes read now");
+  assert.match(view.textContent, /Random map · a new map, not on duel-pit yet/);
+  assert.match(view.textContent, /A random map for Capture the flag and Duel, with their spots placed\. Put it on duel-pit, make another, or Discard it\./);
+  assert.match(view.textContent, /Made a map for Capture the flag and Duel: it is on the map above, as a draft\./);
+  for (const label of ["Team A's base", "Team B's base", "First spawn", "Second spawn"]) assert.equal(placeIt(view, label), undefined, `${label} is placed`);
+  assert.match(view.textContent, /Team A's base: Red base, on the map/);
+  assert.equal(ops(fetch, "set_arena_map").length, 0, "nothing sent before Put on");
+  const dl = view.all().find((e) => e.tagName === "A" && e.download === "duel-pit.lvl");
+  assert.equal(dl.textContent, "Download the map of duel-pit", "the download says it is the arena's map, not the draft");
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  await settle(); await settle(); await settle();
+  assert.equal(ops(fetch, "set_arena_map").length, 1);
+  const sentBytes = fetch.uploads[0];
+  const { prefix } = Lvl.parse(sentBytes);
+  const kinds = fromRegions(Elvl.regions(prefix)).map((l) => l.kind);
+  assert.ok(kinds.includes("base") && kinds.includes("spawn") && kinds.includes("flagspot"), "the map went with its labels");
+});
+
+test("Map and modes: Random map names a mode no map can serve with the others, and leaves it to Place it", async () => {
+  const st = { features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: {} }, { id: "foundation.escort", version: "0.4.0", name: "Escort", state: "running", settings: {} }] };
+  const fetch = placeSite({
+    catalogue: [CTF_ENTRY, ESCORT_ENTRY], ownerList: ["foundation.ctf", "foundation.escort"],
+    scriptOp: (op, a) => (op === "arena_content" ? { ok: { arena: a.name, settings: [], map: { name: "duel-pit.lvl", size: 8, sha256: "aa" }, pending_map: null, files: [], pack: null, features: st.features } } : undefined),
+  });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  await randomB(view).click();
+  await settle(); await settle();
+  assert.match(view.textContent, /No random map has spots for every mode here: this is a capture-the-flag map\. Escort needs an escort route with its stages: place that with Place it\./);
+  assert.ok(placeIt(view, "Route"), "Escort's route is left to Place it");
+  assert.equal(placeIt(view, "Team A's base"), undefined, "Capture the flag's bases are placed");
+});
+
+test("Map and modes: Random map over changes on the page says the map asks first, and draws nothing yet", async () => {
+  const st = { features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: {} }, { id: "foundation.duel", version: "0.1.0", name: "Duel", state: "running", settings: {} }] };
+  const fetch = placeSite({
+    catalogue: [CTF_ENTRY, DUEL_ENTRY], ownerList: ["foundation.ctf", "foundation.duel"],
+    scriptOp: (op, a) => (op === "arena_content" ? { ok: { arena: a.name, settings: [], map: { name: "duel-pit.lvl", size: 8, sha256: "aa" }, pending_map: null, files: [], pack: null, features: st.features } } : undefined),
+  });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  await placeBaseA(view);
+  await randomB(view).click();
+  await settle(); await settle();
+  assert.match(view.textContent, /Made a map for Capture the flag and Duel\. The map above asks first, as this page has changes of its own\./);
+  assert.match(view.textContent, /A new map here replaces the changes on this page, which aren't on duel-pit\./);
+  assert.doesNotMatch(view.textContent, /Random map · a new map/);
+});
+
+test("Map and modes: Random map isn't offered where there is no builder to draw it on", async () => {
+  const fetch = placeSite();
+  const { root } = await open(`#zone=${ZID}&arena=race&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  assert.equal(view.all().find((e) => e.getAttribute && /^Random map for/.test(e.getAttribute("aria-label") || "")), undefined, "a co-mod: no builder, no Random map");
+});
+
+test("Map and modes: Put on of a random map replaces the modes' spots the arena held (the old map's) with the new map's", async () => {
+  const st = { features: [
+    { id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: { BaseA: "North Base", BaseB: "South Base" } },
+    { id: "foundation.duel", version: "0.1.0", name: "Duel", state: "running", settings: { SpawnA: "Old A", SpawnB: "Old B" } }] };
+  const fetch = placeSite({
+    catalogue: [CTF_ENTRY, DUEL_ENTRY], ownerList: ["foundation.ctf", "foundation.duel"],
+    scriptOp: (op, a) => {
+      if (op === "arena_content") return { ok: { arena: a.name, settings: [], map: { name: "duel-pit.lvl", size: 8, sha256: "aa" }, pending_map: null, files: [], pack: null, features: st.features } };
+      if (op === "set_arena_map") return { ok: { pending: false, map: { name: a.file } } };
+      return undefined;
+    },
+  });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  await randomB(view).click();
+  await settle(); await settle();
+  assert.match(view.textContent, /Put on also moves the game modes' spots to this map's\./, "said before Put on");
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  for (let i = 0; i < 6; i++) await settle();
+  const writes = ops(fetch, "set_arena_feature_settings");
+  const ctf = writes.find((w) => w.id === "foundation.ctf"), duel = writes.find((w) => w.id === "foundation.duel");
+  assert.deepEqual(ctf && ctf.settings, { BaseA: "Red base", BaseB: "Blue base" }, "the bases moved to the new map's");
+  assert.ok(duel && duel.settings.SpawnA && duel.settings.SpawnA !== "Old A" && duel.settings.SpawnB !== "Old B", "the duel spawns too");
+});
+
+test("Map and modes: a Put on of labels on the same map keeps the spots the arena holds", async () => {
+  const st = { features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: { BaseA: "North Base" } }] };
+  const fetch = placeSite({
+    scriptOp: (op, a) => {
+      if (op === "arena_content") return { ok: { arena: a.name, settings: [], map: { name: "duel-pit.lvl", size: 8, sha256: "aa" }, pending_map: null, files: [], pack: null, features: st.features } };
+      if (op === "set_arena_map") return { ok: { pending: false, map: { name: a.file } } };
+      return undefined;
+    },
+  });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await placeIt(view, "Team B's base").click();
+  await settle();
+  await canvas.fire("click", { clientX: 450, clientY: 300 });
+  await settle();
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  for (let i = 0; i < 6; i++) await settle();
+  const writes = ops(fetch, "set_arena_feature_settings");
+  assert.ok(writes.length >= 1);
+  for (const w of writes) assert.ok(!("BaseA" in w.settings), "Team A's base stays the owner's");
+});
+
+// website#503: a random map put on while the arena is busy, with modes whose spots the arena holds
+function busyArena(held = { ctf: { BaseA: "North Base", BaseB: "South Base" }, duel: { SpawnA: "Old A", SpawnB: "Old B" } }) {
+  const st = { map: { name: "duel-pit.lvl", data: classicMapB64() }, pending: null, busy: true, features: [
+    { id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: { ...held.ctf } },
+    { id: "foundation.duel", version: "0.1.0", name: "Duel", state: "running", settings: { ...held.duel } }] };
+  const sentMaps = [];
+  const fetch = placeSite({
+    catalogue: [CTF_ENTRY, DUEL_ENTRY], ownerList: ["foundation.ctf", "foundation.duel"],
+    scriptOp: (op, a) => {
+      if (op === "get_map") return { ok: { arena: a.arena, map: st.map } };
+      if (op === "arena_content") return { ok: { arena: a.name, settings: [], map: { name: st.map.name, size: 8, sha256: shaB64(st.map.data) }, pending_map: st.pending, files: [], pack: null, features: st.features } };
+      if (op === "set_arena_map") {
+        const data = Buffer.from(fetch.uploads.at(-1)).toString("base64");
+        sentMaps.push({ file: a.file, data });
+        if (st.busy) { st.pending = { name: a.file, size: a.size, sha256: a.sha256, data }; return { ok: { pending: true, map: { name: a.file } } }; }
+        st.map = { name: a.file, data };
+        return { ok: { pending: false, map: { name: a.file } } };
+      }
+      return undefined;
+    },
+  });
+  // the arena empties: the pending map goes in
+  const empties = () => { st.map = { name: st.pending.name, data: st.pending.data }; st.pending = null; st.busy = false; };
+  return { st, fetch, sentMaps, empties };
+}
+const lineOf = (view, label) => view.all().find((e) => e.tagName === "LI" && e.textContent.includes(label));
+
+test("Map and modes: a reload after a pending random map went in says each held spot isn't on this map, with Use it (website#503)", async () => {
+  const { st, fetch, sentMaps, empties } = busyArena();
+  const one = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const v1 = one.root.querySelector("#ma-arena");
+  await randomB(v1).click();
+  await settle(); await settle();
+  await v1.querySelector(".ab-draft").button("Put on duel-pit").click();
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(sentMaps.length, 1);
+  assert.ok(st.pending, "pending: the arena is busy");
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0, "nothing written for a pending map");
+  // another random map meanwhile: Put on waits for the pending one, in words
+  await randomB(v1).click();
+  await settle(); await settle();
+  const put = v1.querySelector(".ab-draft").button("Put on duel-pit");
+  assert.equal(put.disabled, true);
+  assert.match(v1.querySelector(".ab-wait").textContent, /is waiting to go on duel-pit once it's empty\. Put on waits until it's in/);
+  await put.click();
+  await settle();
+  assert.equal(sentMaps.length, 1, "no second set_arena_map");
+  // the page closes; the arena empties; the owner comes back
+  empties();
+  const two = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = two.root.querySelector("#ma-arena");
+  for (let i = 0; i < 4; i++) await settle();
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0, "never written on load");
+  for (const label of ["Team A's base", "Team B's base", "First spawn", "Second spawn"]) {
+    const li = lineOf(view, `${label}: set in this arena's settings to`);
+    assert.ok(li, `${label}: said not to be this map's`);
+    assert.match(li.textContent, /a region this map doesn't have|another spot than the map's|a spot in rock on this map/);
+    assert.ok(li.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === `Use it: ${label}`), `${label}: Use it`);
+  }
+  // Use it replaces the old map's spot with this one's
+  await view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Use it: Team A's base").click();
+  for (let i = 0; i < 4; i++) await settle();
+  assert.deepEqual(ops(fetch, "set_arena_feature_settings"), [{ name: "duel-pit", id: "foundation.ctf", settings: { BaseA: "Red base" } }]);
+});
+
+test("Map and modes: Use it on a held spot changed meanwhile keeps the new value (website#503)", async () => {
+  const { st, fetch, sentMaps, empties } = busyArena();
+  const one = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const v1 = one.root.querySelector("#ma-arena");
+  await randomB(v1).click();
+  await settle(); await settle();
+  await v1.querySelector(".ab-draft").button("Put on duel-pit").click();
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(sentMaps.length, 1);
+  empties();
+  const two = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = two.root.querySelector("#ma-arena");
+  for (let i = 0; i < 4; i++) await settle();
+  st.features[0] = { ...st.features[0], settings: { ...st.features[0].settings, BaseA: "Somewhere else" } };
+  await view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Use it: Team A's base").click();
+  for (let i = 0; i < 4; i++) await settle();
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0);
+  assert.match(view.textContent, /Team A's base was set in Capture the flag's settings meanwhile: it keeps that\./);
+});
+
+test("Map and modes: map A pending, gone in, then map B put on at once: only B's spots are written, once (website#503)", async () => {
+  const { st, fetch, sentMaps, empties } = busyArena();
+  const win = { listeners: {}, addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }, removeEventListener() {} };
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch, { window: win });
+  const view = root.querySelector("#ma-arena");
+  await randomB(view).click();
+  await settle(); await settle();
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(sentMaps.length, 1);
+  empties();
+  for (const f of win.listeners.focus || []) f();
+  for (let i = 0; i < 4; i++) await settle();
+  assert.ok(view.querySelector(".ab-offer").button("Move the modes' spots to the new map"), "A's spots offered, not written");
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0);
+  // map B, put on at once (the arena is empty now)
+  await randomB(view).click();
+  await settle(); await settle();
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  for (let i = 0; i < 8; i++) await settle();
+  assert.equal(sentMaps.length, 2);
+  assert.equal(st.pending, null);
+  const writes = ops(fetch, "set_arena_feature_settings");
+  assert.deepEqual(writes.map((w) => w.id).sort(), ["foundation.ctf", "foundation.duel"], "one write per mode: B's");
+  assert.equal(view.querySelector(".ab-offer").children.length, 0, "A's offer is gone");
+  // what was written is B's: its labels' spots
+  const { Lvl } = await import("../../static/map/lvl.js");
+  void Lvl;
+  const duel = writes.find((w) => w.id === "foundation.duel");
+  assert.ok(duel.settings.SpawnA && duel.settings.SpawnA !== "Old A");
+});
+
+test("Map and modes: Put on waits while Use it's settings write runs, then is free again (website#503)", async () => {
+  const st = { features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: { BaseA: "North Base" } }] };
+  let gate = null;
+  const fetch = placeSite({
+    map: { name: "duel-pit.lvl", data: labelledB64([RED_BASE]) },
+    scriptOp: (op, a) => {
+      if (op === "arena_content") return { ok: { arena: a.name, settings: [], map: { name: "duel-pit.lvl", size: 8, sha256: shaB64(labelledB64([RED_BASE])) }, pending_map: null, files: [], pack: null, features: st.features } };
+      if (op === "set_arena_feature_settings") return new Promise((r) => { gate = () => r({ ok: { settings: a.settings } }); });
+      return undefined;
+    },
+  });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  await settle();
+  const li = lineOf(view, "Team A's base: set in this arena's settings to ");
+  assert.ok(li, "North Base isn't the map's Red base");
+  const use = li.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Use it: Team A's base");
+  void use.click();
+  for (let i = 0; i < 20 && !gate; i++) await settle();
+  assert.ok(gate, "the write under way");
+  // a change on the map meanwhile: Put on waits for the write
+  await placeIt(view, "Team B's base").click();
+  await settle();
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await canvas.fire("click", { clientX: 450, clientY: 300 });
+  await settle();
+  const put = () => view.querySelector(".ab-draft").button("Put on duel-pit");
+  assert.equal(put().disabled, true);
+  assert.match(view.querySelector(".ab-wait").textContent, /Saving the game modes' spots on duel-pit… Put on waits for it\./);
+  gate();
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(put().disabled, false);
+});
+
+test("Map and modes: a held spot the map has no region for is said, though no label names one (website#503)", async () => {
+  const st = { features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: { BaseA: "Nowhere" } }] };
+  const fetch = placeSite({
+    map: { name: "duel-pit.lvl", data: labelledB64([]) },
+    scriptOp: (op, a) => (op === "arena_content" ? { ok: { arena: a.name, settings: [], map: { name: "duel-pit.lvl", size: 8, sha256: "aa" }, pending_map: null, files: [], pack: null, features: st.features } } : undefined),
+  });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  await settle();
+  assert.ok(lineOf(view, "Team A's base: set in this arena's settings to a region this map doesn't have"));
+});
+
+test("Map and modes: this page's map pending, then another map pending in its place: Put on says that one holds it, not ours (website#503)", async () => {
+  const { st, view, ticks } = await pendingPage();
+  await placeIt(view, "Team B's base").click();
+  await settle();
+  const canvas = view.querySelector(".ab-map");
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 600 });
+  await canvas.fire("click", { clientX: 450, clientY: 300 });
+  await settle();
+  assert.equal(view.querySelector(".ab-wait").hidden, false, "ours: Put on waits for it");
+  st.pending = { name: "other.lvl", size: 4, sha256: "ab".repeat(32) };
+  await ticks().at(-1).fn();
+  await settle(); await settle();
+  assert.equal(view.querySelector(".ab-wait").textContent, "", "no longer ours to wait for");
+  assert.match(view.textContent, /other\.lvl is waiting to go on duel-pit once it's empty, put on from elsewhere\./);
+});
+
+test("Map and modes: over a random draft, a held region the draft labels (Blue base) is that map's, not missing (website#503)", async () => {
+  const st = { features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: { BaseA: "North Base", BaseB: "Blue base" } }] };
+  const fetch = placeSite({
+    catalogue: [CTF_ENTRY], ownerList: ["foundation.ctf"],
+    scriptOp: (op, a) => (op === "arena_content" ? { ok: { arena: a.name, settings: [], map: { name: "duel-pit.lvl", size: 8, sha256: "aa" }, pending_map: null, files: [], pack: null, features: st.features } } : undefined),
+  });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  await randomB(view).click();
+  await settle(); await settle();
+  assert.ok(lineOf(view, "Team A's base: set in this arena's settings to a region this map doesn't have"), "North Base: no such region on the draft");
+  const b = view.all().find((e) => e.tagName === "LI" && e.textContent.includes("Team B's base:"));
+  assert.match(b.textContent, /Team B's base: set in this arena's settings(?! to)/, "Blue base: the draft's own");
+});
+
+test("Map and modes: a check answered while the page's own move is writing reads nothing more; the chain goes on (website#503)", async () => {
+  const { st, hold, gates, site, view, doc, ticks } = await pendingPage({ random: true });
+  assert.equal(ticks().length, 1);
+  // a check comes due; its read is held
+  hold.content = true;
+  const tick = ticks()[0].fn();
+  await settle();
+  const tickRead = gates.content;
+  assert.ok(tickRead, "the check's arena_content under way");
+  // meanwhile the map goes in, and the page hears of it (back into view): the move is offered
+  st.map = { name: st.pending.name, data: Buffer.from(site.uploads.at(-1)).toString("base64") };
+  st.pending = null;
+  await doc.fire("visibilitychange", {});
+  for (let i = 0; i < 4; i++) await settle();
+  const move = view.querySelector(".ab-offer").button("Move the modes' spots to the new map");
+  assert.ok(move);
+  // the move starts (its own read held): the page is writing
+  hold.content = true;
+  gates.content = null;
+  const moving = move.click();
+  for (let i = 0; i < 10 && !gates.content; i++) await settle();
+  assert.ok(gates.content, "the move's check of the arena under way");
+  // the check's answer: no map pending now; the page is writing, so it reads nothing more
+  const maps = ops(site, "get_map").length;
+  tickRead();
+  await tick;
+  await settle();
+  assert.equal(ops(site, "get_map").length, maps, "no read while the move writes");
+  gates.content();
+  await moving;
+  for (let i = 0; i < 6; i++) await settle();
+  assert.ok(ops(site, "set_arena_feature_settings").length >= 1, "the move went on");
+});
+
+test("Map and modes: Use it and the move, pressed once a map is pending elsewhere (no focus here), set nothing (website#503)", async () => {
+  const one = await wentIn({ labels: true });
+  const use = one.view.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Use it: Team A's base");
+  one.pendingElsewhere();
+  await use.click();
+  for (let i = 0; i < 8; i++) await settle();
+  assert.equal(ops(one.fetch, "set_arena_feature_settings").length, 0);
+  assert.match(one.view.textContent, /A map is pending for duel-pit, so its spots aren't this map's for long: nothing was set\./);
+
+  const two = await wentIn();
+  two.pendingElsewhere();
+  await moveB(two.view).click();
+  assert.equal(ops(two.fetch, "set_arena_feature_settings").length, 0);
+  for (let i = 0; i < 2; i++) await settle();
+  assert.match(two.view.textContent, /A map is pending for duel-pit: nothing was set\./);
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(ops(two.fetch, "set_arena_feature_settings").length, 0);
+});
+
+test("Map and modes: a new map put on at once sets the team spawns, and no spawn line is left over (website#503)", async () => {
+  const spawn = (key, value) => ({ section: "Spawn", key, type: { type: "int", min: 0, max: 1023 }, value });
+  const st = { settings: ["Team0-X", "Team0-Y", "Team0-Radius", "Team1-X", "Team1-Y", "Team1-Radius"].map((k) => spawn(k, "1")),
+    features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings: {} }] };
+  const fetch = placeSite({
+    scriptOp: (op, a) => {
+      if (op === "arena_content") return { ok: { arena: a.name, settings: st.settings.map((x) => ({ ...x })), map: { name: "duel-pit.lvl", size: 8, sha256: shaB64(classicMapB64()) }, pending_map: null, files: [], pack: null, features: st.features } };
+      if (op === "set_arena_map") return { ok: { pending: false, map: { name: a.file } } };
+      if (op === "set_arena_settings") { for (const c of a.changes) { const x = st.settings.find((y) => y.section === c.section && y.key === c.key); if (x) x.value = c.value; } return { ok: { changed: a.changes.length } }; }
+      return undefined;
+    },
+  });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  const view = root.querySelector("#ma-arena");
+  await settle();
+  assert.equal(view.querySelector(".ab-spawns").hidden, true, "the classic map has no spawn labels: nothing to say");
+  await randomB(view).click();
+  await settle(); await settle();
+  await view.querySelector(".ab-draft").button("Put on duel-pit").click();
+  for (let i = 0; i < 8; i++) await settle();
+  assert.equal(ops(fetch, "set_arena_settings").length, 1, "the spawns set with the Put on");
+  assert.equal(view.querySelector(".ab-spawns").hidden, true, "and they are the map's");
+});
+
+/* ------------------------------------------------------- rights by level (website#501) */
+
+const MOD_CAPS = ["arena_settings", "arena_bots", "arena_controls"];
+const SMOD_CAPS = [...MOD_CAPS, "arena_upload", "arena_features", "arena_privacy", "arena_comods", "arena_scripts"];
+/** Nova's rights: a plain player zone-wide, and in pub (staff, no record) the staff list's `group`
+    at `level` with `caps`; duel-pit is theirs (owner), race they co-mod. */
+const rightsFor = ({ group = "pubmod", level = "mod", caps = MOD_CAPS, zone = [] } = {}) => ({
+  zone: { group: "default", level: "default", capabilities: zone },
+  arenas: [
+    { arena: "duel-pit", group: "arenaowner", level: "smod", from: "owner", record: "active", capabilities: SMOD_CAPS },
+    { arena: "pub", group, level, from: "staff", record: null, capabilities: caps },
+    { arena: "race", group: "arenacomod", level: "mod", from: "comod", record: "active", capabilities: MOD_CAPS },
+  ],
+});
+const RIGHTS_OPS = ["zone_info", "list_arenas", "list_bots", "set_bots", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature", "add_arena_comod", "remove_arena_comod"];
+const partOf = (view, key) => view.all().find((e) => e.dataset && e.dataset.part === key);
+const viewOf = async (arena, tab, rights) => {
+  const fetch = fakeSite({ rights, ops: RIGHTS_OPS });
+  const { root } = await open(`#zone=${ZID}&arena=${arena}&tab=${tab}`, fetch);
+  return { view: root.querySelector("#ma-arena"), fetch };
+};
+
+test("rights: a moderator by the staff list changes settings, bots and controls, and is told what isn't theirs", async () => {
+  const rights = rightsFor();
+  const settings = await viewOf("pub", "settings", rights);
+  assert.ok(settings.view.querySelector("[data-part=settings]"), "the Settings part");
+  assert.equal(settings.fetch.calls.filter((c) => c.key === `GET /api/me/zones/${ZID}/rights`).length, 1, "the rights asked once");
+  // the bar: their group here, isolated, and its level
+  const g = settings.view.querySelector(".ma-rights");
+  assert.ok(g, "the group in the bar");
+  assert.equal(g.children.find((c) => c.tagName === "BDI")._text, "pubmod");
+  assert.match(g.textContent, /\(moderator\)/);
+
+  const look = await viewOf("pub", "look", rights);
+  assert.ok(!partOf(look.view, "level files"), "no level files");
+  assert.match(look.view.textContent, /Your rights in this arena don't include its level files and pack\./);
+
+  const map = await viewOf("pub", "map", rights);
+  assert.ok(!map.view.querySelector("[data-part=map]"), "no map upload");
+  assert.match(map.view.textContent, /Your rights in this arena don't include its map\./);
+  assert.ok(!map.view.querySelector(".of-add"), "no adding a bundle");
+
+  const bots = await viewOf("pub", "bots", rights);
+  assert.deepEqual(ops(bots.fetch, "list_bots").map((a) => a.name), ["pub"], "the bots");
+
+  const ov = await viewOf("pub", "overview", rights);
+  assert.ok(ov.view.querySelector("[data-control=restart]"), "a restart");
+  assert.ok(ov.view.querySelector("[data-control=privacy]"), "who may enter, shown");
+  assert.match(ov.view.querySelector("[data-control=privacy]").textContent, /Your rights in this arena don't include changing who may enter/);
+  assert.ok(!ov.view.querySelector(".ma-comods"), "no co-mods to name");
+});
+
+test("rights: a super moderator by the staff list has the owner's tools in that arena", async () => {
+  const rights = rightsFor({ group: "pubsmod", level: "smod", caps: SMOD_CAPS });
+  const look = await viewOf("pub", "look", rights);
+  assert.ok(partOf(look.view, "level files"), "level files");
+  const map = await viewOf("pub", "map", rights);
+  assert.ok(map.view.querySelector("[data-part=map]"), "the map part");
+  assert.ok(map.view.querySelector(".of-add"), "adding a bundle");
+  const ov = await viewOf("pub", "overview", rights);
+  assert.doesNotMatch(ov.view.querySelector("[data-control=privacy]").textContent, /don't include/, "who may enter, changeable");
+  assert.match(ov.view.querySelector(".ma-rights").textContent, /\(super moderator\)/);
+});
+
+test("rights: staff with no group in an arena are told the settings aren't theirs; zonelink_arenas gives every tool", async () => {
+  const none = rightsFor({ caps: [] });
+  none.arenas = none.arenas.filter((a) => a.arena !== "pub");
+  const s = await viewOf("pub", "settings", none);
+  assert.ok(!s.view.querySelector("[data-part=settings]"));
+  assert.match(s.view.textContent, /Your rights in this arena don't include its settings\./);
+  const bots = await viewOf("pub", "bots", none);
+  assert.equal(ops(bots.fetch, "list_bots").length, 0);
+  assert.match(bots.view.textContent, /Your rights in this arena don't include its bots\./);
+
+  const all = rightsFor({ caps: [] });
+  all.arenas = [];
+  all.zone = { group: "sysop", level: "sysop", capabilities: ["zonelink_arenas"] };
+  const look = await viewOf("pub", "look", all);
+  assert.ok(partOf(look.view, "level files"), "level files, from zonelink_arenas");
+});
+
+test("rights: a co-mod as the zone says (mod) gets the co-mod's tools; the owner's own entry keeps the owner's", async () => {
+  const rights = rightsFor();
+  const crew = await viewOf("race", "crew", rights);
+  assert.ok(!crew.view.querySelector(".ma-comods"), "a co-mod names no co-mods");
+  const look = await viewOf("race", "look", rights);
+  assert.ok(!partOf(look.view, "level files"));
+  const own = await viewOf("duel-pit", "crew", rights);
+  assert.ok(own.view.querySelector(".ma-comods"), "the owner names co-mods");
+  const ownLook = await viewOf("duel-pit", "look", rights);
+  assert.ok(partOf(ownLook.view, "level files"));
+});
+
+test("rights: a zone without my_rights (null) keeps today's tools, and no group in the bar", async () => {
+  const look = await viewOf("pub", "look", null);
+  assert.ok(partOf(look.view, "level files"), "staff's level files, as before");
+  assert.ok(!look.view.querySelector(".ma-rights"));
+  const map = await viewOf("race", "map", null);
+  assert.match(map.view.textContent, /Only the arena's owner can change its map/, "a co-mod's note, as before");
+});
+
+test("rights: the Bots picker lists only the arenas whose bots the zone says are the player's", async () => {
+  const rights = rightsFor();
+  rights.arenas = rights.arenas.map((a) => (a.arena === "race" ? { ...a, capabilities: ["arena_settings"] } : a));
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=bots`, fakeSite({ rights, ops: RIGHTS_OPS }));
+  const mine = root.querySelector(".bt-mine");
+  const names = mine.all().filter((e) => e.tagName === "BUTTON").map((b) => b.textContent);
+  assert.deepEqual(names, ["Bots in duel-pit"], "race's bots aren't theirs here");
+  const before = await open(`#zone=${ZID}&arena=duel-pit&tab=bots`, fakeSite({ ops: RIGHTS_OPS }));
+  assert.deepEqual(before.root.querySelector(".bt-mine").all().filter((e) => e.tagName === "BUTTON").map((b) => b.textContent),
+    ["Bots in duel-pit", "Bots in race"], "rights not known: both, as before");
+});
+
+test("rights: who may enter is changed with arena_privacy, and the restart needs arena_controls", async () => {
+  // privacy without the controls (and without the bundles' arena_features)
+  const rights = rightsFor({ group: "doorman", level: "mod", caps: ["arena_settings", "arena_privacy"] });
+  const ov = await viewOf("pub", "overview", rights);
+  const priv = ov.view.querySelector("[data-control=privacy]");
+  assert.ok(priv, "who may enter");
+  assert.doesNotMatch(priv.textContent, /don't include/, "changeable here");
+  assert.ok(!ov.view.querySelector("[data-control=restart]"), "no restart");
+  assert.ok(!ov.view.querySelector("[data-control=messages]"), "no messages");
+});
+
+test("rights: a co-mod the zone gives arena_comods names co-mods too", async () => {
+  const rights = rightsFor();
+  rights.arenas = rights.arenas.map((a) => (a.arena === "race" ? { ...a, capabilities: [...MOD_CAPS, "arena_comods"] } : a));
+  const crew = await viewOf("race", "crew", rights);
+  assert.ok(crew.view.querySelector(".ma-comods"), "the co-mods part");
+});
+
+test("rights: Adopt and Give this arena an owner are for zonelink_arenas holders; a moderator sees neither, and isn't pointed to My zones", async () => {
+  const mod = rightsFor();
+  const holder = rightsFor();
+  holder.zone = { group: "smod", level: "smod", capabilities: ["zonelink_arenas"] };
+  for (const [rights, shown, what] of [[mod, false, "a moderator"], [holder, true, "a holder"], [null, true, "a zone without my_rights"]]) {
+    const list = await open("", adoptSite({ rights }));
+    const row = list.root.querySelector(".ma-staff").querySelectorAll("tr").find((tr) => tr.textContent.includes("npcs"));
+    assert.match(row.textContent, /Zone arena/, what);
+    assert.equal(row.querySelectorAll("a").some((a) => a.textContent === "Adopt"), shown, `Adopt for ${what}`);
+    const ov = await open(`#zone=${ZID}&arena=pub`, adoptSite({ rights }));
+    const view = ov.root.querySelector("#ma-arena");
+    assert.equal(!!view.querySelector(".ma-adopt"), shown, `Give this arena an owner for ${what}`);
+    assert.equal(/Suspending, closing and giving an arena to another player are on/.test(view.textContent), shown, `the pointer to My zones for ${what}`);
+  }
+});
+
+test("rights: an owner's own arena that isn't open says why its parts are off, not that their rights don't include them", async () => {
+  const rights = rightsFor();
+  rights.arenas = rights.arenas.map((a) => (a.arena === "duel-pit" ? { ...a, record: "suspended", capabilities: [] } : a));
+  const s = await viewOf("duel-pit", "settings", rights);
+  assert.match(s.view.textContent, /duel-pit is suspended now, so its settings can't be changed from here\./);
+  assert.doesNotMatch(s.view.textContent, /Your rights in this arena/);
+  const crew = await viewOf("duel-pit", "crew", rights);
+  assert.ok(!crew.view.querySelector(".ma-comods"));
+  assert.match(crew.view.textContent, /duel-pit is suspended now, so its co-moderators can't be changed from here\./);
+});
+
+test("rights: the arena page says it is reading the rights while the zone answers, then draws", async () => {
+  let release;
+  const rights = () => new Promise((r) => { release = () => r({ ok: rightsFor() }); });
+  const fetch = fakeSite({ rights, ops: RIGHTS_OPS });
+  const { root } = await open(`#zone=${ZID}&arena=pub&tab=settings`, fetch);
+  const view = root.querySelector("#ma-arena");
+  assert.match(view.textContent, /Reading your rights in pub…/);
+  release();
+  for (let i = 0; i < 10; i++) await settle();
+  assert.doesNotMatch(view.textContent, /Reading your rights/);
+  assert.ok(view.querySelector("[data-part=settings]"));
+});
+
+/** duel-pit on Map and modes with the builder, Capture the flag installed, the zone's map `st.map`
+    (get_map and arena_content agree on it until a test changes it). */
+async function ctfSettings({ rights, map = classicMapB64(), settings = { BaseA: "North Base" } } = {}) {
+  const st = { map: { name: "duel-pit.lvl", data: map },
+    features: [{ id: "foundation.ctf", version: "0.2.2", name: "Capture the flag", state: "running", settings }] };
+  const fetch = placeSite({
+    ...(rights !== undefined ? { rights } : {}),
+    scriptOp: (op, a) => {
+      if (op === "get_map") return { ok: { arena: a.arena, map: st.map } };
+      if (op === "arena_content") return { ok: { arena: a.name, settings: [], map: { name: st.map.name, size: 8, sha256: shaB64(st.map.data) }, pending_map: null, files: [], pack: null, features: st.features } };
+      return undefined;
+    },
+  });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  return { st, fetch, view: root.querySelector("#ma-arena") };
+}
+const inputFor = (node, label) => {
+  const l = node.all().find((e) => e.tagName === "LABEL" && e._text === label);
+  return l ? node.all().find((e) => e.id === l.getAttribute("for")) : undefined;
+};
+
+test("Map and modes: Settings Save after the map changed on the zone with no focus here writes no map-placed value, and reads the map again (website#506)", async () => {
+  const { st, fetch, view } = await ctfSettings();
+  await view.all().find((e) => e.tagName === "BUTTON" && e.textContent === "Settings of Capture the flag").click();
+  await settle();
+  const editor = view.querySelector(".of-editor");
+  const reads = ops(fetch, "get_map").length;
+  st.map = { name: "other.lvl", data: labelledB64([RED_BASE]) };
+  await inputFor(editor, "Team A's base").type_("rect:1,1,5,5");
+  await inputFor(editor, "Team B's base").type_("rect:10,10,20,20");
+  await editor.querySelector("form").fire("submit");
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(ops(fetch, "set_arena_feature_settings").length, 0, "the old map's spot never written");
+  assert.match(view.textContent, /duel-pit's map has changed since this form read it, so Team A's base, Team B's base weren't saved\./);
+  assert.ok(ops(fetch, "get_map").length > reads, "the map is read again");
+  assert.match(editor.textContent, /Regions on this map: Red base/, "and the form draws the map read again");
+});
+
+test("rights: zonelink_arenas doesn't give a bundle's install or settings; zonelink_features does (website#501 review)", async () => {
+  const staffOnly = rightsFor({ caps: [], zone: ["zonelink_arenas"] });
+  const a = await viewOf("pub", "map", staffOnly);
+  assert.ok(!partOf(a.view, "features"), "no bundles part");
+  assert.match(a.view.textContent, /Your rights in this arena don't include its game modes and bundles\./);
+  const both = rightsFor({ caps: [], zone: ["zonelink_arenas", "zonelink_features"] });
+  const b = await viewOf("pub", "map", both);
+  assert.ok(partOf(b.view, "features"), "the bundles part, from zonelink_features");
+  // arena_features without arena_settings: add and remove, but no bundle's settings
+  const r = rightsFor();
+  r.arenas = r.arenas.map((x) => (x.arena === "duel-pit" ? { ...x, capabilities: ["arena_features"] } : x));
+  const useIt = (v) => v.all().find((e) => e.getAttribute && /^Use it/.test(e.getAttribute("aria-label") || ""));
+  const all = await ctfSettings({ map: labelledB64([RED_BASE]), settings: {} });
+  assert.ok(useIt(all.view), "Use it, where the rights aren't known");
+  const { view } = await ctfSettings({ rights: r, map: labelledB64([RED_BASE]), settings: {} });
+  assert.equal(view.all().find((e) => e.tagName === "BUTTON" && e.textContent === "Settings of Capture the flag"), undefined);
+  assert.match(view.textContent, /Your rights in this arena don't include its bundles' settings\./);
+  assert.equal(useIt(view), undefined, "no Use it");
+});
+
+/* ------------------------------------------------------------ Timers (website#494, zone-link 0.32.0) */
+
+const TIMER_OPS = ["zone_info", "list_arenas", "get_arena_timers", "set_arena_timers"];
+const ROUND = { id: "round", label: "Round", seconds: 600, place: { anchor: "tc", dx: 0, dy: 0 }, look: "clock", colour: "#ffffff", team: null, start: ["set"], stop: [], restart: [], on_end: [] };
+/** A zone's timer ops for the page: every arena has Round until one is saved. */
+function timerOps() {
+  const have = new Map();
+  return (op, a) => {
+    if (op === "get_arena_timers") return { ok: { arena: a.name, timers: have.get(a.name) || [ROUND] } };
+    if (op === "set_arena_timers") { have.set(a.name, a.timers); return { ok: { arena: a.name, timers: a.timers } }; }
+    return undefined;
+  };
+}
+const timerSite = ({ writes = ["settings", "timers"], ops = TIMER_OPS, rights } = {}) => fakeSite({ writes, ops, rights, scriptOp: timerOps() });
+const timersTab = async (arena = "duel-pit", fetch = timerSite(), opts = {}) => {
+  const o = await open(`#zone=${ZID}&arena=${arena}&tab=timers`, fetch, opts);
+  return { ...o, view: o.root.querySelector("#ma-arena") };
+};
+
+test("Timers: on, the owner's page reads the arena's timers and Save sends them", async () => {
+  const { view, fetch } = await timersTab();
+  assert.equal(view.querySelector("nav").link("Timers").getAttribute("aria-current"), "page");
+  assert.deepEqual(ops(fetch, "get_arena_timers"), [{ name: "duel-pit" }]);
+  assert.match(view.textContent, /1 of the 8 timers the zone allows in an arena\./);
+  assert.match(view.querySelector(".ma-timers").querySelector("summary").textContent, /^Round · 10 minutes · clock$/);
+  await view.button("Save the timers").click();
+  await settle();
+  assert.deepEqual(ops(fetch, "set_arena_timers"), [{ name: "duel-pit", timers: [ROUND] }]);
+  assert.match(view.textContent, /Saved: 1 timer, in place now\./);
+});
+
+test("Timers: off, the zone doesn't let owners do this: the timers are read and nothing can be saved", async () => {
+  const { view, fetch } = await timersTab("duel-pit", timerSite({ writes: ["settings"] }));
+  assert.match(view.textContent, /This zone doesn't let owners do this: its operator has not turned on timer changes from the site/);
+  assert.equal(view.button("Save the timers"), null);
+  assert.equal(view.button("Add a timer"), null);
+  assert.deepEqual(ops(fetch, "get_arena_timers"), [{ name: "duel-pit" }], "still read");
+});
+
+test("Timers: a zone older than 0.32.0 says it keeps no timers through the site, and isn't asked", async () => {
+  const { view, fetch } = await timersTab("duel-pit", fakeSite());
+  assert.match(view.textContent, /This zone doesn't keep arena timers through the site\./);
+  assert.equal(ops(fetch, "get_arena_timers").length, 0);
+});
+
+test("Timers: a co-mod and staff change them too (arena_settings); rights without it are told they aren't theirs", async () => {
+  for (const arena of ["race", "pub"]) {
+    const { view } = await timersTab(arena);
+    assert.ok(view.button("Save the timers"), arena);
+  }
+  const mod = await timersTab("pub", timerSite({ rights: rightsFor() }));
+  assert.ok(mod.view.button("Save the timers"), "a moderator has arena_settings");
+  const none = rightsFor({ caps: ["arena_bots"] });
+  const { view, fetch } = await timersTab("pub", timerSite({ rights: none }));
+  assert.match(view.textContent, /Your rights in this arena don't include its timers\./);
+  assert.equal(ops(fetch, "get_arena_timers").length, 0);
+});
+
+test("Timers: leaving with unsaved timers asks first", async () => {
+  const asked = [];
+  const window = { confirm: (q) => { asked.push(q); return false; } };
+  const { view, loc, ui } = await timersTab("duel-pit", timerSite(), { window });
+  const name = view.querySelector(".ma-timers").all().find((e) => e.tagName === "INPUT" && e.value === "Round");
+  await name.type_("Round two");
+  loc.hash = `#zone=${ZID}&arena=duel-pit&tab=settings`;
+  ui.route(); await settle();
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /The timers/);
+  assert.equal(loc.hash, `#zone=${ZID}&arena=duel-pit&tab=timers`);
 });
