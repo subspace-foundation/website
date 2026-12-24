@@ -130,6 +130,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   let livePack = null; // the pack id the client was started on
   let liveProblem = null; // why the live stage can't run here, in words
   let overruns = new OverrunWindow();
+  let lastStats = null; // when the last stats report came, in seconds (performance.now)
   let tab = "design"; // the Design or When tab
   const bitmaps = new Map(); // image path -> ImageBitmap, for the asset thumbnails
   const slicers = new Map(); // image path -> { cols, rows }, the sheet slicer's grid
@@ -161,6 +162,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     $("e-saved").textContent = session.changed ? "" : "Opened";
     lastZip = report.size;
     overruns = new OverrunWindow();
+    lastStats = null;
     $("e-meters").replaceChildren();
     // What the last pack's stage had going is not this one's.
     stageEvents.opened();
@@ -581,7 +583,11 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     if (!session || !Array.isArray(list)) return;
     const stat = list.find((x) => x.pack_id === session.packId);
     if (!stat) return;
-    const sound = soundRow(stat);
+    // How long this report covers: the time since the last one (a second for the first).
+    const now = performance.now() / 1000;
+    const seconds = lastStats === null ? 1 : now - lastStats;
+    lastStats = now;
+    const sound = soundRow(stat, seconds);
     const rows = [...meterRows(stat), ...(sound ? [sound] : [])];
     $("e-meters").replaceChildren(...rows.flatMap((r, i) => [i ? " · " : "",
       el("span", { class: r.level === "ok" ? "" : r.level === "warn" ? "c2-warn" : "c2-over", textContent: r.text })]));

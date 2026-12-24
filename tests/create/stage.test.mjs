@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { meterRows, OverrunWindow, healthText, detect, missingText, EVENTS, SCENES, soundRow, SOUND_VOICES,
+  musicMax, MUSIC_PER_SECOND,
   TIMED, GAP, clampTimed, timedKills, stepTimes, tryPlan, createLiveStage, createPlanRunner, reloadedText, wireTimed,
   createStageEvents } from "../../static/create/stage.js";
 import { page } from "./dom.mjs";
@@ -12,12 +13,35 @@ test("the sound meter counts the last second's sounds, and names the last one wh
   assert.equal(soundRow({ draws: 3 }), null, "a client that doesn't count sounds: no meter");
   assert.deepEqual(soundRow({ sounds: 0 }), { key: "sounds", text: "Sounds 0 in the last second", level: "ok" });
   assert.deepEqual(soundRow({ sounds: 2, music: 1, last_sound: "sounds/chime.wav" }),
-    { key: "sounds", text: "Sounds 2 in the last second, music changes 1, last sounds/chime.wav", level: "ok" });
+    { key: "sounds", text: "Sounds 2 in the last second, music starts and stops 1, last sounds/chime.wav", level: "ok" });
   assert.equal(soundRow({ sounds: SOUND_VOICES - 1 }).level, "ok");
   assert.equal(soundRow({ sounds: SOUND_VOICES }).level, "warn", "16 at once is the most a pack plays");
   assert.equal(soundRow({ sounds: 1, music: 2 }).level, "ok");
-  assert.equal(soundRow({ sounds: 1, music: 3 }).level, "over", "music changes at most twice a second");
   assert.equal(soundRow({ sounds: 1, last_sound: null }).text, "Sounds 1 in the last second");
+});
+
+test("the music meter judges a report by the per-second cap for the seconds it can touch", () => {
+  // A report of about a second can take in the end of one of the client's seconds and the start
+  // of the next: a pack within 2 a second shows up to 4 there, and isn't over.
+  assert.equal(musicMax(1), 3 * MUSIC_PER_SECOND);
+  assert.equal(musicMax(1.02), 3 * MUSIC_PER_SECOND, "a report a little over a second");
+  assert.equal(musicMax(0.9), 3 * MUSIC_PER_SECOND, "the page's timing a little short of the client's");
+  assert.equal(musicMax(2.1), 4 * MUSIC_PER_SECOND, "a late report, after a stall");
+  assert.equal(musicMax(undefined), musicMax(1), "unknown: a second");
+  assert.equal(musicMax(-3), musicMax(1));
+  for (const music of [3, 4]) {
+    assert.equal(soundRow({ sounds: 0, music }, 1.01).level, "ok",
+      `${music} in a report that straddles two seconds is within 2 a second`);
+  }
+  // A pack changing music twice every second never reads as over, however the reports fall.
+  for (let offset = 0; offset < 1; offset += 0.05) {
+    const changes = [0.1, 0.6, 1.1, 1.6, 2.1, 2.6, 3.1, 3.6];
+    for (let start = offset; start + 1.01 <= 4; start += 1.01) {
+      const n = changes.filter((t) => t >= start && t < start + 1.01).length;
+      assert.equal(soundRow({ sounds: 0, music: n }, 1.01).level, "ok", `${n} from ${start.toFixed(2)}`);
+    }
+  }
+  assert.equal(soundRow({ sounds: 0, music: musicMax(1) + 1 }, 1).level, "over", "more than a capped client reports");
 });
 
 test("timed kills: I kill ×N, every T s, held to 2-10 kills and 0.2-5 seconds", () => {
