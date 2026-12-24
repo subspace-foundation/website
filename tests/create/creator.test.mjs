@@ -132,10 +132,15 @@ test("buildPack writes an Ogg Vorbis sound at script API 2 and refuses it at API
     const one = await buildPack({ meta, files });
     assert.equal(one.ok, false);
     assert.deepEqual(one.problems, [
-      { code: "needs_api_2", where: "sounds/theme.ogg", message: "sounds/theme.ogg is Ogg Vorbis audio, which needs api_version 2 or later." },
       { code: "needs_api_2", where: "sounds/intro.ogg", message: "sounds/intro.ogg is Ogg Vorbis audio, which needs api_version 2 or later." },
-    ], "each one, in file order");
+      { code: "needs_api_2", where: "sounds/theme.ogg", message: "sounds/theme.ogg is Ogg Vorbis audio, which needs api_version 2 or later." },
+    ], "each one, in the zip's order, not the order given");
   }
+  // The zip's order is byte order ("-" before "." before "_", where a locale puts "_" first), and
+  // sounds/.ogg is an Ogg sound too.
+  const more = [...files, ...["sounds/a_b.ogg", "sounds/a.ogg", "sounds/.ogg", "sounds/a-b.ogg"].map((path) => ({ path, data: ogg() }))];
+  assert.deepEqual((await buildPack({ meta: META, files: more })).problems.map((p) => p.where),
+    ["sounds/.ogg", "sounds/a-b.ogg", "sounds/a.ogg", "sounds/a_b.ogg", "sounds/intro.ogg", "sounds/theme.ogg"]);
   // As the spec orders its checks, needs_api_2 comes after the field and path checks: a pack with
   // those problems reports them, not this.
   const both = await buildPack({ meta: { ...META, version: "1.0" }, files: [...files, { path: "sounds/x.mp3", data: lua.data }] });

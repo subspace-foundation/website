@@ -47,12 +47,14 @@ export function fileProblems(files) {
 }
 
 /**
- * The spec's needs_api_2: in a pack whose api_version is 1, each Ogg Vorbis sound, in file order.
- * An API 1 pack then still loads on a client that knows only WAV.
+ * The spec's needs_api_2: in a pack whose api_version is 1, each Ogg Vorbis sound, in the zip's
+ * order (paths in byte order, as buildPack writes them and oss-pack reports them). An API 1 pack
+ * then still loads on a client that knows only WAV.
  */
 export function oggProblems(files, apiVersion = API_VERSION) {
   if (apiVersion >= 2) return [];
-  return files.filter((f) => /^sounds\/.+\.ogg$/.test(f.path)).map((f) => ({ code: "needs_api_2", where: f.path,
+  return files.filter((f) => /^sounds\/.*\.ogg$/.test(f.path)) // sounds/.ogg is a path too
+    .sort((a, b) => byteOrder(a.path, b.path)).map((f) => ({ code: "needs_api_2", where: f.path,
     message: `${f.path} is Ogg Vorbis audio, which needs api_version 2 or later.` }));
 }
 
