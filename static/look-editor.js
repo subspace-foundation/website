@@ -410,6 +410,9 @@ export function zoneChangeLines(look, changes, unset = "the zone's look") {
   });
 }
 
+/** The editor's message while the zone checks a review. */
+const ASKING = "Asking the zone what would change…";
+
 /** Spaces out the zone checks a page sends, since the link limits them only by `busy`. The
     returned function, given `current()` (false once the check is overtaken), waits its turn: calls
     that overlap go one after another rather than all at once, each at least `gap` ms after the last
@@ -425,7 +428,7 @@ export function pacer(gap, now = () => Date.now(), sleep = (ms) => new Promise((
       const t = now(), at = Math.max(t, last + gap);
       if (at > t) await sleep(at - t);
       if (!current()) return false;
-      last = at;
+      last = Math.max(at, now()); // a sleep that overslept: the gap runs from when it is sent
       return true;
     });
     chain = turn.then(() => {}, () => {});
@@ -992,7 +995,7 @@ export function showLookEditor(box, kit) {
     b.disabled = true;
     const args = { [LOOK + s.key]: null };
     const r = await kit.save(args);
-    b.disabled = false;
+    b.disabled = checking !== 0; // a check that began while this wrote keeps it off
     if (!r) return;
     if (!r.ok) { showRefusal(r); return; }
     const { settings, ok } = afterWrite(args, r, [s.key]);
@@ -1068,7 +1071,7 @@ export function showLookEditor(box, kit) {
     rh.setAttribute("tabindex", "-1");
     review.append(rh);
     if (kit.check) {
-      say(msg, "Asking the zone what would change…", "info");
+      say(msg, ASKING, "info");
       saveB.disabled = true;
       resetB.disabled = true;
       rowResetsOff(true);
@@ -1081,8 +1084,9 @@ export function showLookEditor(box, kit) {
         rowResetsOff(false);
       }
       if (my !== reviewSeq) {
-        // the look changed while the zone was checking: what it said is about the old one
-        if (!checking) say(msg, "The look changed while the zone was checking it. Save… again to check the new one.", "info");
+        // the look changed while the zone was checking: what it said is about the old one. Said
+        // only over the check's own "Asking…": a write that answered meanwhile keeps its message.
+        if (!checking && msg.textContent === ASKING) say(msg, "The look changed while the zone was checking it. Save… again to check the new one.", "info");
         return;
       }
       if (!r) { say(msg, ""); review.hidden = true; return; }
