@@ -43,8 +43,9 @@ class OssPackAcceptsCreatorPacks(unittest.TestCase):
         return subprocess.run([OSS_PACK, "validate", str(path)], capture_output=True, text=True)
 
     def test_every_kind_is_made(self):
-        self.assertEqual(set(self.summary["good"]), {"blank", "script", "sound", "sheet", "everything", "lab-ship", "lab-set"})
-        self.assertGreaterEqual(len(self.summary["bad"]), 6)
+        self.assertEqual(set(self.summary["good"]), {"blank", "script", "sound", "sheet", "everything", "lab-ship", "lab-set", "ogg"})
+        self.assertGreaterEqual(len(self.summary["bad"]), 7)
+        self.assertEqual(self.summary["bad"]["ogg-api-1"]["code"], "needs_api_2")
 
     def test_good_packs_pass(self):
         for name, info in self.summary["good"].items():

@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { crc32, writeZip, byteOrder } from "../../static/create/zip.js";
 import { fieldProblems, pathProblem, tomlString, writeManifest, safeName, validVersion } from "../../static/create/manifest.js";
-import { buildPack, fileProblems, sha256Hex } from "../../static/create/core.js";
+import { buildPack, fileProblems, oggProblems, sha256Hex } from "../../static/create/core.js";
+import { ogg } from "./ogg.mjs";
 
 const enc = new TextEncoder();
 const META = { pack_id: "test.hello", version: "1.0.0", name: "Hello", description: "Says hello.", authors: ["A"], license: "MIT", homepage: "" };
@@ -61,13 +62,13 @@ test("field problems use the spec's codes and messages", () => {
 });
 
 test("path problems", () => {
-  for (const ok of ["scripts/main.lua", "sounds/a.wav", "assets/graphics/ship.png", "assets/data.json", "manifest.toml"])
+  for (const ok of ["scripts/main.lua", "sounds/a.wav", "sounds/theme.ogg", "assets/graphics/ship.png", "assets/data.json", "manifest.toml"])
     assert.equal(pathProblem(ok), null, ok);
   const cases = {
     "Scripts/main.lua": "unsafe_path", "scripts/../x.lua": "unsafe_path", "/scripts/a.lua": "unsafe_path",
     "scripts//a.lua": "unsafe_path", "scripts/a b.lua": "unsafe_path", ["scripts/" + "a".repeat(130) + ".lua"]: "unsafe_path",
     "main.lua": "unexpected_path", "docs/readme.txt": "unexpected_path",
-    "scripts/a.txt": "file_type", "sounds/a.mp3": "file_type", "assets/a.exe": "file_type", "scripts/noext": "file_type",
+    "scripts/a.txt": "file_type", "sounds/a.mp3": "file_type", "assets/a.ogg": "file_type", "scripts/a.ogg": "file_type", "assets/a.exe": "file_type", "scripts/noext": "file_type",
   };
   for (const [p, code] of Object.entries(cases)) assert.equal(pathProblem(p)?.code, code, p);
   assert.equal(pathProblem("main.lua").message, "main.lua is outside manifest.toml, scripts/, assets/ and sounds/.");
@@ -118,6 +119,29 @@ test("buildPack refuses a bad pack and says why", async () => {
   const out = await buildPack({ meta: { ...META, pack_id: "X" }, files: [{ path: "x.lua", data: new Uint8Array(1) }] });
   assert.equal(out.ok, false);
   assert.deepEqual(codes(out.problems), ["invalid_pack_id", "unexpected_path"]);
+});
+
+test("buildPack writes an Ogg Vorbis sound at script API 2 and refuses it at API 1 (needs_api_2)", async () => {
+  const lua = { path: "scripts/main.lua", data: new TextEncoder().encode("-- hi\n") };
+  const files = [lua, { path: "sounds/theme.ogg", data: ogg() }, { path: "sounds/intro.ogg", data: ogg({ samples: 44100 }) }];
+  const two = await buildPack({ meta: { ...META, api_version: 2 }, files });
+  assert.equal(two.ok, true, JSON.stringify(two.problems));
+  assert.match(two.manifest, /^api_version = 2$/m);
+  assert.match(two.manifest, /"sounds\/theme\.ogg" = "[0-9a-f]{64}"/);
+  for (const meta of [META, { ...META, api_version: 1 }]) {
+    const one = await buildPack({ meta, files });
+    assert.equal(one.ok, false);
+    assert.deepEqual(one.problems, [
+      { code: "needs_api_2", where: "sounds/theme.ogg", message: "sounds/theme.ogg is Ogg Vorbis audio, which needs api_version 2 or later." },
+      { code: "needs_api_2", where: "sounds/intro.ogg", message: "sounds/intro.ogg is Ogg Vorbis audio, which needs api_version 2 or later." },
+    ], "each one, in file order");
+  }
+  // As the spec orders its checks, needs_api_2 comes after the field and path checks: a pack with
+  // those problems reports them, not this.
+  const both = await buildPack({ meta: { ...META, version: "1.0" }, files: [...files, { path: "sounds/x.mp3", data: lua.data }] });
+  assert.deepEqual(both.problems.map((p) => p.code), ["invalid_version", "file_type"]);
+  assert.deepEqual(oggProblems(files, 3), []);
+  assert.equal(oggProblems([{ path: "assets/a.ogg", data: lua.data }], 1).length, 0, "only sounds/ holds Ogg");
 });
 
 test("buildPack refuses a zip over 4 MiB", async () => {

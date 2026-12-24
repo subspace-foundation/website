@@ -4,7 +4,7 @@
 // A pack holding a sheet of the Classic community tilesets carries that sheet's credit and a licence
 // that can't claim the tiles (website#263): the sheets are known by their art's hash.
 
-import { buildPack, sha256Hex } from "./core.js";
+import { buildPack, oggProblems, sha256Hex } from "./core.js";
 import { fieldProblems, pathProblem, safeName, classicFields, classicHeld } from "./manifest.js";
 import { initShips } from "./ships.js";
 import { initScripts } from "./scripts.js";
@@ -69,7 +69,8 @@ function renderFiles() {
     const code = document.createElement("code");
     code.textContent = f.path;
     path.append(code);
-    const p = pathProblem(f.path);
+    // This creator writes script API 1 packs, so an Ogg Vorbis sound is flagged here, as Build would.
+    const p = pathProblem(f.path) ?? oggProblems([f])[0];
     if (p) {
       const warn = document.createElement("div");
       warn.className = "fieldmsg";
