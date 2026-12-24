@@ -226,3 +226,10 @@
   .sc-new-name, .sc-wipe-name { flex: 1 1 100%; }
 }
 .sc-new:empty { display: none; }
+
+/* a part's heading, with its owner guide (website#479) */
+.ab-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.ab-title { margin: 0; }
+.ab-guide { font-size: .9em; }
+.ma-transfer .field { display: grid; gap: 6px; max-width: 360px; margin-top: 10px; }
+.ma-transfer .acts { margin-top: 10px; }
