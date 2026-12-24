@@ -926,18 +926,22 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     // shows it as an option of its own, KEPT, until the player picks another: it is what the box
     // stands for, so a Save leaves it alone, and Default is a pick of its own (setChoice).
     const stored = (b) => (b.input.value === KEPT ? b.input.kept : b.f.type === "stops" ? stopsStored(b.input.value) : b.input.value);
-    const setChoice = (input, f, text) => {
+    // The KEPT option for the arena's value `text`, when no other option is it; none otherwise.
+    // Answers whether there is one. Leaves the box's pick to the caller.
+    const keepOption = (input, f, text) => {
       for (const o of [...input.children]) if (o.value === KEPT) o.remove();
-      const want = text ? sendText(f, text) : "";
-      input.value = want;
       input.kept = null;
-      if (input.value === want) return;
+      const want = text ? sendText(f, text) : "";
+      if (!want || [...input.children].some((o) => o.value === want)) return false;
       const k = el("option", "", `${valueWords(f, text)} (the arena's now; you can't pick it)`);
       k.value = KEPT;
       const [def, ...rest] = [...input.children];
       input.replaceChildren(def, k, ...rest);
-      input.value = KEPT;
       input.kept = text;
+      return true;
+    };
+    const setChoice = (input, f, text) => {
+      input.value = keepOption(input, f, text) ? KEPT : text ? sendText(f, text) : "";
     };
     const texts = () => Object.fromEntries(boxes.map((b) => [b.f.key, stored(b)]));
     const ctxNow = () => ({ regions: place.map ? new Set(place.map.regions.map((r) => r.name)) : null, values: placedValues(fields, texts(), now) });
@@ -1145,11 +1149,20 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       for (const b of boxes) {
         // a box still showing the arena's unpickable value shows its `was` one too
         const showing = b.input.value === KEPT ? sendText(b.f, b.input.kept) : b.input.value;
-        if (showing !== shownFor(b, was)) continue;
-        if (b.input.tagName === "SELECT") {
-          const o = Object.entries(own || {}).find(([k]) => lower(k) === lower(b.f.key));
-          setChoice(b.input, b.f, o && o[1] !== null && o[1] !== undefined ? String(o[1]) : "");
-        } else b.input.value = shownFor(b, own);
+        const o = Object.entries(own || {}).find(([k]) => lower(k) === lower(b.f.key));
+        const ownText = o && o[1] !== null && o[1] !== undefined ? String(o[1]) : "";
+        if (showing !== shownFor(b, was)) {
+          // the player's pick stays; the option for the arena's own value follows the arena, so
+          // the value it moved from, unpickable, is offered no more (nor sent, picked again)
+          if (b.input.tagName === "SELECT" && shownFor(b, was) !== shownFor(b, own)) {
+            const pick = b.input.value;
+            keepOption(b.input, b.f, ownText);
+            b.input.value = pick;
+          }
+          continue;
+        }
+        if (b.input.tagName === "SELECT") setChoice(b.input, b.f, ownText);
+        else b.input.value = shownFor(b, own);
         b.check();
       }
       redraw();

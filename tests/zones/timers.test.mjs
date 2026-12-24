@@ -477,3 +477,36 @@ test("a name, message or banner text of spaces alone is refused, as no name or t
   assert.equal(zone.sets().length, 0);
   assert.match(msg().textContent, /neither only spaces/);
 });
+
+test("text that isn't a number in an empty team box is unsaved work, though it sends as an empty one would", async () => {
+  const { handle, cards, byLabel } = await open();
+  assert.equal(handle.dirty(), false);
+  await byLabel(cards()[0], "Only for team").type_("abc");
+  assert.equal(handle.dirty(), true);
+  await byLabel(cards()[0], "Only for team").type_("");
+  assert.equal(handle.dirty(), false);
+  await byLabel(cards()[0], "Nudge right").type_("x");
+  assert.equal(handle.dirty(), true);
+});
+
+test("after a Save the focus is back on Save; a refusal naming a field moves it there", async () => {
+  const zone = timerZone();
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const ask = zone.ask;
+  zone.ask = async (op, args) => { if (op === "set_arena_timers") await held; return ask(op, args); };
+  const { sec, cards, byLabel, save, k } = await open({ zone });
+  const btn = () => sec.button("Save the timers");
+  btn().focus();
+  const saving = btn().click();
+  await settle(5);
+  k.doc.activeElement = k.doc.focused = null; // a browser takes the focus off a button it disables
+  release();
+  await saving;
+  await settle();
+  assert.ok(k.doc.activeElement === btn(), "saved: on Save");
+  await byLabel(cards()[0], "Length").type_("0");
+  btn().focus();
+  await save();
+  assert.ok(k.doc.activeElement === byLabel(cards()[0], "Length"), "refused: on the field");
+});

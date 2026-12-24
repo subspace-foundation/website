@@ -359,8 +359,11 @@ export async function showTimers(sec, name, ctx) {
   if (!read.ok) { loading.textContent = words(read); loading.className = "formmsg"; return handle; }
   loading.remove();
   rows = toRows(read.data && read.data.ok ? read.data.ok.timers : []);
-  let saved = JSON.stringify(toTimers(rows));
-  handle.dirty = () => write && JSON.stringify(toTimers(rows)) !== saved;
+  // what the list sends, and the number boxes' text as typed: text that isn't a number sends
+  // NaN, which JSON writes as null, as for an empty box, and is unsaved all the same
+  const snapshot = () => JSON.stringify([toTimers(rows), rows.map((r) => [r.dx, r.dy, r.team])]);
+  let saved = snapshot();
+  handle.dirty = () => write && snapshot() !== saved;
   let bad = null; // {key, field}: the timer and field the last check or refusal named
   let open = new Set(); // the keys of the cards shown open
 
@@ -661,6 +664,7 @@ export async function showTimers(sec, name, ctx) {
     say(msg, "Asking the zone…", "info");
     const r = await ask("set_arena_timers", { name, timers });
     unlock();
+    save.focus?.(); // back where it was; a refusal naming a field moves it on
     if (!r) return;
     if (!r.ok) {
       const d = r.data && r.data.error ? r.data.error.detail || {} : {};
@@ -678,7 +682,7 @@ export async function showTimers(sec, name, ctx) {
     const wasOpen = rows.map((x) => open.has(x.key));
     rows = toRows(got);
     open = new Set(rows.filter((x, i) => wasOpen[i]).map((x) => x.key));
-    saved = JSON.stringify(toTimers(rows));
+    saved = snapshot();
     showList();
     const n = rows.length;
     say(msg, n ? `Saved: ${n} ${n === 1 ? "timer" : "timers"}, in place now.` : "Saved: the arena has no timers now.", "ok");
