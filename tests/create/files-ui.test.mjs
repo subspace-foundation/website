@@ -166,13 +166,15 @@ test("a script typed in the editor is one undo step with the design's, and an un
   assert.equal(t.$("script-text").value, main, "the editor shows the script as undo left it");
 });
 
-test("a layer plain Lua can't draw the same stays, and says which element and why", async () => {
-  const live = { ...TITLE, text: "Kills {me.kills}" };
-  const t = await openFiles(await designZip(design([live, BOX])));
+test("a layer plain Lua can't draw the same stays, and says which element and which rule", async () => {
+  const d = design([TITLE, BOX]);
+  d.rules = [{ id: "pop", when: "kill.mine", actions: [{ act: "burst", spec: { at: "element:title" } }] }];
+  const t = await openFiles(await designZip(d));
   const b = t.turn("HUD");
   assert.equal(b.disabled, true);
-  assert.match(t.$("f-turn").textContent, /One element can't be drawn the same by plain Lua\./);
-  assert.deepEqual(t.$("f-turn").all().filter((x) => x.tagName === "LI").map((x) => x.textContent), ["“title”: its text fills in as the game goes"]);
+  assert.match(t.$("f-turn").textContent, /One element can't be drawn the same by plain Lua beside the design\./);
+  assert.deepEqual(t.$("f-turn").all().filter((x) => x.tagName === "LI").map((x) => x.textContent),
+    ["“title”: Rule “pop” bursts where it's drawn, and only the design knows where that is."]);
   const elements = structuredClone(t.ed.design.elements);
   await b.fire("click");
   assert.deepEqual(t.ed.design.elements, elements, "nothing changes");
@@ -233,25 +235,165 @@ test("lineNotes covers rules and counters too", () => {
   assert.ok(notes.some((l) => /rule/i.test(l.note)));
 });
 
-test("what keeps an element in the design: each reason plain Lua can't draw the same", () => {
-  const blockedBy = (els, rules = []) => {
-    const t = turnLayer({ ...design(els), rules }, "hud");
+test("what rules drive turns too: shown by a rule or one at a time, tokens, states, a shake, following my ship", () => {
+  const T = (more) => ({ ...TITLE, outline: undefined, ...more });
+  // With a rule that shows each element waiting to be shown.
+  const turns = (els, layer = "hud") => turnLayer({ ...design(els), rules: [{ id: "on", when: "goal",
+    actions: els.filter((e) => e.visible === "shown" || e.parent === "g").map((e) => ({ act: "show", target: e.id })) }] }, layer);
+  for (const els of [
+    [T({ visible: "shown", life: 2, fade: 0.5 })],
+    [{ id: "g", kind: "group", anchor: "top", one_at_a_time: true }, T({ parent: "g" })],
+    [T({ states: [{ test: { counter: "c", above: 1 }, opts: { color: "#ff0000" } }] })],
+    [T({ text: "Kills {me.kills}" })],
+    [T({ shake: { amp: 4, rate: 12 } })],
+  ]) {
+    const t = turns(els);
+    assert.equal(t.ok, true, JSON.stringify(els));
+    assert.equal(t.runtime, "1.6.0", "the Lua asks the runtime for its clock, tokens and tests");
+  }
+  const map = turns([{ ...T({ layer: "world", follow: "me" }), anchor: undefined }], "world");
+  assert.match(map.lua, /me = me or oss\.me\(\)\n\s+if me then\n\s+o\.follow = me\.pid/);
+  assert.match(turns([T({ text: "Kills {me.kills}" })]).lua, /local str = design\.fill\('Kills \{me\.kills\}'\)/);
+  assert.match(turns([T({ states: [{ test: { counter: "c", above: 1 }, opts: { color: "#ff0000" } }] })]).lua,
+    /if design\.test\(\{ counter = 'c', above = 1 \}\) then o\.color = '#ff0000' end/);
+  const shown = turns([T({ visible: "shown", life: 2, fade: 0.5 })]).lua;
+  assert.match(shown, /local LIFE = \{ title = \{ life = 2, fade = 0\.5 \} \}/);
+  assert.match(shown, /local s1 = shown\['title'\]\n\s+if s1 then/);
+  assert.match(shown, /o\.key = 'title#' \.\. s1\.gen/);
+  assert.match(shown, /if h1 then o\.alpha = 0; o\.ease = 0\.5; o\.from = nil end/);
+  assert.equal(turns([T({}), BOX]).runtime, null, "a layer nothing drives needs no newer runtime");
+  assert.doesNotMatch(turns([T({}), BOX]).lua, /design\.(now|fill|test|streak)|shown/, "and is written as before");
+  const g = { id: "g", kind: "group", anchor: "bottom_left", x: 10, y: -10 };
+  assert.deepEqual(turnLayer(design([g, { ...BOX, parent: "g" }]), "hud").ids, ["g", "box"], "a group goes with its children");
+});
+
+test("the rules that act on a turned layer become handlers in its Lua, and leave the design", () => {
+  const d = design([{ ...TITLE, visible: "shown" }, BOX, { id: "other", kind: "text", layer: "world", text: "x" }]);
+  d.keys = ["F1"];
+  d.rules = [
+    { id: "both", when: "kill.mine", within: 2, cond: { chain_at_least: 2 },
+      actions: [{ act: "show", target: "title", vars: { n: "{chain}" } }, { act: "sound", asset: "sounds/a.wav" }] },
+    { id: "key", when: "key.F5", actions: [{ act: "hide", target: "title" }, { act: "set", target: "box", field: "opts.color", value: "#ff0000" }] },
+    { id: "clock", when: "every.2", actions: [{ act: "show", target: "title", mode: "keep" }] },
+    { id: "stays", when: "key.F6", actions: [{ act: "show", target: "other" }] },
+  ];
+  const t = turnLayer(d, "hud");
+  assert.equal(t.ok, true, t.why);
+  assert.deepEqual(t.rules, [
+    { id: "both", when: "kill.mine", within: 2, cond: { chain_at_least: 2 }, actions: [{ act: "sound", asset: "sounds/a.wav" }] },
+    d.rules[3],
+  ], "a rule keeps its other actions; one left with none goes");
+  assert.deepEqual(t.keys, ["F1", "F5"], "a key only a turned rule listened for stays bound");
+  assert.match(t.lua, /design\.on\('kill\.mine', function\(ev\)\n\s+count\('kill\.mine', 2\)\n\s+-- rule “both” \(its other actions stay in the design\)\n\s+ev\.chain = chains\['kill\.mine' \.\. '\|' \.\. 2\]\.n\n\s+if design\.test\(\{ chain_at_least = 2 \}, ev\) then\n\s+show\('title', \{ n = '\{chain\}' \}, nil, ev\.chain\)\n\s+end\n\s+ev\.chain = nil/);
+  assert.match(t.lua, /design\.on\('key\.F5', function\(ev\)\n\s+-- rule “key”\n\s+hide\('title'\)\n\s+set\('box', 'opts\.color', '#ff0000'\)/);
+  assert.match(t.lua, /local every = \{ 0 \} -- seconds since each every-N rule last ran/);
+  assert.match(t.lua, /every\[1\] = every\[1\] \+ dt\n\s+if every\[1\] >= 2 then\n\s+every\[1\] = every\[1\] - 2\n\s+-- rule “clock”\n\s+show\('title', nil, 'keep'\)/);
+  assert.doesNotMatch(t.lua, /design\.on\('every\.2'/, "the clock runs it, as the runtime does");
+  assert.match(t.lua, /design\.on\('death', function\(ev\)\n\s+-- My death ends my kill chains/, "a death ends the Lua's kill chains too");
+  assert.doesNotMatch(t.lua, /'other'/, "rules on elements that stay are the design's");
+});
+
+test("what a turned layer's Lua can't follow stays in the design, naming the rule", () => {
+  const T = { ...TITLE, outline: undefined };
+  const blockedBy = (rules, counters = [], els = [T], scripts = {}) => {
+    const t = turnLayer({ ...design(els), rules, counters }, "hud", undefined, scripts);
     return t.ok ? null : t.blocked.map((b) => `${b.id}: ${b.why}`);
   };
-  const T = (more) => ({ ...TITLE, outline: undefined, ...more });
-  assert.deepEqual(blockedBy([T({ visible: "shown" })]), ["title: a rule shows it"]);
-  assert.deepEqual(blockedBy([{ id: "g", kind: "group", anchor: "top", one_at_a_time: true }, T({ parent: "g" })]),
-    ["g: it shows one child at a time, by rules", "title: a rule shows it"]);
-  assert.deepEqual(blockedBy([T({ states: [{ when: "me.kills > 1", opts: { color: "#ff0000" } }] })]), ["title: its look changes with a test"]);
-  assert.deepEqual(blockedBy([T({ shake: { amp: 4, rate: 12 } })]), ["title: it shakes on the design's clock"]);
-  assert.deepEqual(blockedBy([T({ follow: "me" })]), ["title: it follows your ship"]);
-  for (const a of [{ kind: "show", target: "title" }, { kind: "burst", place: "element:title" }, { kind: "text", spec: { at: "element:title" } }]) {
-    assert.deepEqual(blockedBy([T({})], [{ id: "r", on: "kill.mine", actions: [a] }]), ["title: a rule acts on it"], JSON.stringify(a));
-  }
-  assert.equal(blockedBy([T({}), BOX]), null, "nothing in the way");
-  const g = { id: "g", kind: "group", anchor: "bottom_left", x: 10, y: -10 };
-  const t = turnLayer(design([g, { ...BOX, parent: "g" }]), "hud");
-  assert.deepEqual(t.ids, ["g", "box"], "a group goes with its children");
+  assert.deepEqual(blockedBy([{ id: "r", when: "kill.mine", actions: [{ act: "burst", spec: { at: "element:title" } }] }]),
+    ["title: Rule “r” bursts where it's drawn, and only the design knows where that is."]);
+  assert.deepEqual(blockedBy([{ when: "goal", actions: [{ act: "sound", asset: "sounds/a.wav", place: "element:title" }] }]),
+    ["title: Rule 1 (goal) plays a sound where it's drawn, and only the design knows where that is."]);
+  assert.deepEqual(blockedBy([{ id: "r", when: "goal", actions: [{ act: "set", target: "title", field: "x", value: 5 }] }]),
+    ["title: Rule “r” sets its x: the Lua keeps a Set of its text, colour or another option, not that."]);
+  assert.equal(blockedBy([{ id: "r", when: "goal", actions: [{ act: "set", target: "title", field: "opts.scale", value: 2 }] }]), null, "any option");
+  // A counter changed at the same moment after a turned rule that reads it.
+  const c = [{ id: "c" }];
+  const show = { act: "show", target: "title" };
+  const add = { act: "add", counter: "c", value: 1 };
+  assert.deepEqual(blockedBy([{ id: "r", when: "goal", cond: { counter: "c", above: 1 }, actions: [show] }, { id: "s", when: "goal", actions: [add] }], c),
+    ["title: Rule “r” would run after rule “s”'s change to counter “c”, not before: plain Lua beside the design runs after the design's rules for a moment."]);
+  // In its own rule: the test comes before every action, a show's vars only after the actions before it.
+  const reading = { ...show, vars: { n: "{counter.c}" } };
+  assert.deepEqual(blockedBy([{ id: "r", when: "goal", actions: [reading, add] }], c),
+    ["title: Rule “r” would run after its own change to counter “c”, not before: plain Lua beside the design runs after the design's rules for a moment."]);
+  assert.equal(blockedBy([{ id: "r", when: "goal", actions: [add, reading] }], c), null, "the show already saw the change");
+  assert.deepEqual(blockedBy([{ id: "r", when: "goal", cond: { counter: "c", above: 1 }, actions: [add, show] }], c),
+    ["title: Rule “r” would run after its own change to counter “c”, not before: plain Lua beside the design runs after the design's rules for a moment."]);
+  assert.equal(blockedBy([{ id: "s", when: "goal", actions: [add] }, { id: "r", when: "goal", cond: { counter: "c", above: 1 }, actions: [show] }], c), null, "a change before it is seen by both");
+  assert.equal(blockedBy([{ id: "r", when: "goal", cond: { counter: "c", above: 1 }, actions: [show] }, { id: "s", when: "flag_victory", actions: [add] }], c), null, "another moment");
+  assert.equal(blockedBy([{ id: "r", when: "goal", actions: [show] }, { id: "s", when: "goal", actions: [add] }], c), null, "one that doesn't read it");
+  // ...or that ends a counter whose end a turned rule follows (it would run first).
+  const ends = [{ id: "c", stop_at: 3, step: 1 }];
+  assert.deepEqual(blockedBy([{ id: "r", when: "goal", actions: [show] }, { id: "s", when: "goal", actions: [add] },
+    { id: "e", when: "counter.c.end", actions: [{ act: "hide", target: "title" }] }], ends),
+  ["title: Rule “r” would run after rule “s”'s change to counter “c”, not before: plain Lua beside the design runs after the design's rules for a moment."]);
+  // A chain counted only by a rule that leaves the design, with a {chain} the runtime fills from
+  // the last chain it saw.
+  const chain = { id: "r", when: "kill.mine", within: 2, actions: [show] };
+  const LAST = ["title: Rule “r” counts in a row, and a {chain} that the runtime fills from the last such count would stop counting it."];
+  const shownT = { ...T, visible: "shown" };
+  assert.deepEqual(blockedBy([chain], [], [T, { ...BOX, id: "n", kind: "text", text: "{chain}" }]), LAST, "a text no chain shows");
+  assert.equal(blockedBy([chain]), null, "no {chain} to fill");
+  assert.equal(blockedBy([{ ...chain, actions: [show, { act: "sound", asset: "sounds/a.wav" }] }], [], [T, { ...BOX, id: "n", kind: "text", text: "{chain}" }]), null, "the rule stays, and counts");
+  // The usual banner: shown by the chain alone, its own {chain} filled from that show.
+  const banner = { ...shownT, text: "{chain} {chain.title}" };
+  assert.equal(blockedBy([chain], [], [banner]), null, "a banner the chain shows");
+  assert.equal(blockedBy([{ ...chain, actions: [{ ...show, vars: { n: "{chain}" } }] }], [], [shownT]), null, "and the chain's own show vars");
+  const g = { id: "g", kind: "group", anchor: "top", visible: "shown" };
+  assert.equal(blockedBy([{ ...chain, actions: [{ act: "show", target: "g" }] }], [], [g, { ...T, parent: "g", text: "{chain}" }]), null, "inside a group the chain shows");
+  assert.deepEqual(blockedBy([chain, { id: "k", when: "goal", actions: [show] }], [], [banner]), LAST, "also shown by a rule with no chain");
+  assert.deepEqual(blockedBy([chain, { id: "k", when: "goal", actions: [{ act: "show", target: "title", vars: { n: "{chain}" } }] }], [], [shownT]), LAST, "a show's vars with no chain");
+  assert.deepEqual(blockedBy([chain], [], [shownT], { [MAIN_PATH]: "print(design.fill('{chain}'))" }), LAST, "the pack's own Lua");
+  assert.deepEqual(blockedBy([chain], [], [shownT], { "scripts/hud.lua": "-- {chain} in an earlier turn" }), LAST, "another script");
+});
+
+test("an element only the pack's own Lua shows or changes stays in the design", () => {
+  const T = { ...TITLE, outline: undefined };
+  const why = (els, rules = [], scripts = {}) => {
+    const t = turnLayer({ ...design(els), rules }, "hud", scripts[MAIN_PATH], scripts);
+    return t.ok ? null : t.blocked.map((b) => `${b.id}: ${b.why}`);
+  };
+  const WAITS = "It waits to be shown, and no rule shows it: only the pack's own Lua could, and design.show wouldn't reach it as Lua.";
+  const NAMED = "The pack's own Lua shows, hides or sets it with design.show, hide or set, which wouldn't reach it as Lua.";
+  assert.deepEqual(why([{ ...T, visible: "shown" }]), [`title: ${WAITS}`]);
+  const g = { id: "g", kind: "group", anchor: "top", one_at_a_time: true };
+  assert.deepEqual(why([g, { ...T, parent: "g" }], [{ id: "x", when: "goal", actions: [{ act: "hide", target: "title" }] }]), [`title: ${WAITS}`], "a hide isn't a show");
+  assert.equal(why([g, { ...T, parent: "g" }], [{ id: "x", when: "goal", actions: [{ act: "show", target: "title" }] }]), null);
+  for (const call of ["design.show('title', { n = 1 })", 'design.hide("title")', "design . set ( 'title', 'text', 'x')"])
+    assert.deepEqual(why([T], [], { [MAIN_PATH]: `${MAIN_LUA_STUB}\n${call}\n` }), [`title: ${NAMED}`], call);
+  assert.deepEqual(why([T], [], { "scripts/more.lua": "design.set('title', 'opts.color', '#ff0000')" }), [`title: ${NAMED}`], "any script");
+  assert.equal(why([T], [], { [MAIN_PATH]: `${MAIN_LUA_STUB}\ndesign.show('titles')\n` }), null, "another id");
+});
+
+test("an id or a rule's name with a line break stays on its comment's line in the Lua", () => {
+  const d = design([{ ...TITLE, id: "a\nos.exit()", visible: "shown" }]);
+  d.rules = [{ id: "r\nos.exit()", when: "goal", actions: [{ act: "show", target: "a\nos.exit()" }] }];
+  const t = turnLayer(d, "hud");
+  assert.equal(t.ok, true, t.why);
+  assert.doesNotMatch(t.lua, /^\s*os\.exit\(\)/m);
+  assert.match(t.lua, /-- rule “r os\.exit\(\)”/);
+  assert.match(t.lua, /do -- shown a os\.exit\(\)/);
+});
+
+test("Turn into Lua takes the rules and moves the design to the runtime the Lua needs, in one undo step", () => {
+  const d = { ...design([{ ...TITLE, visible: "shown" }]), runtime: "1.3.0" };
+  d.rules = [{ id: "k", when: "key.F5", actions: [{ act: "show", target: "title" }] }];
+  const ed = new Editor(d, { scripts: { [MAIN_PATH]: MAIN_LUA_STUB } });
+  const t = turnIntoLua(ed, "hud");
+  assert.equal(t.ok, true, t.why);
+  assert.deepEqual(ed.design.elements, []);
+  assert.deepEqual(ed.design.rules, []);
+  assert.deepEqual(ed.design.keys, ["F5"]);
+  assert.equal(ed.design.runtime, RUNTIME_VERSION);
+  assert.match(ed.scripts[MAIN_PATH], /design\.on\('key\.F5'/);
+  ed.undo();
+  assert.deepEqual(ed.design, d);
+  assert.equal(ed.scripts[MAIN_PATH], MAIN_LUA_STUB);
+  const plain = { ...design([BOX]), runtime: "1.1.0" };
+  const ed2 = new Editor(plain, { scripts: { [MAIN_PATH]: MAIN_LUA_STUB } });
+  turnIntoLua(ed2, "hud");
+  assert.equal(ed2.design.runtime, "1.1.0", "a layer nothing drives keeps the design's runtime");
+  assert.equal(ed2.design.keys, undefined);
 });
 
 test("a copy's key past 64 bytes is cut as the runtime cuts it: on a character, never inside one", () => {

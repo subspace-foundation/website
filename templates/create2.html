@@ -167,7 +167,7 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
       <h2 class="c2-sub c2-first">Files</h2>
       <div id="f-tree" aria-label="The pack's files"></div>
       <h2 class="c2-sub">Turn into Lua</h2>
-      <p class="c2-note">Writes a layer as plain Lua calls in <code>scripts/main.lua</code>, drawn where the layer drew, and takes it out of the design: from then on it's yours to change in Lua, and the designer no longer shows it. <code>design.show</code>, <code>hide</code> and <code>set</code> stop reaching those elements, so rules and your own Lua that name them no longer move them. Undo puts it back.</p>
+      <p class="c2-note">Writes a layer as plain Lua calls in <code>scripts/main.lua</code>, drawn where the layer drew, and takes it out of the design: from then on it's yours to change in Lua, and the designer no longer shows it. The rules that show, hide or set them come along, written into the same Lua; your own Lua's <code>design.show</code>, <code>hide</code> and <code>set</code> no longer reach them. Undo puts it back.</p>
       <p id="f-msg" class="c2-msg" role="status"></p>
       <div id="f-turn"></div>
     </div>

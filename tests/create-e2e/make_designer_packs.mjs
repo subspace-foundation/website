@@ -470,8 +470,9 @@ function editorDesign() {
 // Prints every draw call of `hook` (on_draw_hud by default) with all its arguments, tables written
 // out in key order, then "frame end": `call: text(512, 40, "Title", {align="center",key="title",...})`.
 // It is defined last, so it wraps whatever draws in that hook: the design, or the Lua a layer was
-// turned into. The first 3 frames only: oss-pack prints a limited number of lines a frame.
-const drawSpy = (hook = "on_draw_hud") => `
+// turned into. The first `upTo` frames only (3 unless asked): oss-pack prints a limited number of
+// lines a frame.
+const drawSpy = (hook = "on_draw_hud", upTo = 3, step = "") => `
 local function ser(v)
   if type(v) == 'string' then return string.format('%q', v) end
   if type(v) ~= 'table' then return tostring(v) end
@@ -486,7 +487,7 @@ local spied = ${hook}
 local frames = 0
 function ${hook}(ui)
   frames = frames + 1
-  if frames > 3 then return spied(ui) end
+  if frames > ${upTo} then return spied(ui) end${step}
   local spy = setmetatable({}, { __index = function(_, name)
     local f = ui[name]
     if type(f) ~= 'function' then return f end
@@ -604,6 +605,118 @@ const BESIDE = turnCase((add) => {
 }, ["hud"], OWN);
 PACKS.turn_beside_before = BESIDE.before;
 PACKS.turn_beside_after = BESIDE.after;
+
+/**
+ * `d` (a whole design, rules and all) drawn as it is and after `layer` is turned into Lua, with
+ * the author's `events` (authorMain's body) driving it and the spy on `hook` for 25 frames.
+ */
+function drivenCase(d, layer, events, hook = "on_draw_hud") {
+  // oss-pack ticks on the wall clock, so a shake or a fade would land differently run to run. Here
+  // the design's clock moves only with the spied frames, 0.1 s each, with each frame's moments.
+  const spy = drawSpy(hook, 25, `
+  design.on_tick(0.1)
+  local at = MOMENTS[frames]
+  if at then at() end`);
+  const main = `${MAIN_LUA_STUB}
+function on_tick() end
+local function kill(k) design.fire('kill', { killer = { pid = 0 }, killed = { pid = k } }) end
+local function die() design.fire('kill', { killer = { pid = 9 }, killed = { pid = 0 } }) end
+MOMENTS = {
+${events}
+}
+`;
+  const before = { design: structuredClone(d), main: main + spy };
+  const ed = new Editor(structuredClone(d), { scripts: { "scripts/main.lua": main } });
+  const t = turnIntoLua(ed, layer);
+  if (!t.ok) throw new Error(`the ${layer} layer should turn into Lua: ${t.why} ${JSON.stringify(t.blocked)}`);
+  if (ed.design.elements.some((e) => t.ids.includes(e.id))) throw new Error("the turned elements should leave the design");
+  return { before, after: { design: ed.design, main: ed.scripts["scripts/main.lua"] + spy } };
+}
+// A HUD layer that rules drive: a banner shown by a kill chain (vars, a chain title, its life and
+// fade, a hide by a death that cuts it short), a one-at-a-time group (a key and the clock take
+// turns), a token text that shakes, a rect a state colours by a counter, a text a Set rewrites
+// and an element whose key is cut to 64 bytes; with a text the design keeps, a rule left with
+// a sound, and a counter rule that stays.
+const LONG = `shown-${"x".repeat(58)}`; // with "#1", 66 bytes: its key is cut
+const DRIVEN = drivenCase(design({
+  runtime: "1.5.1",
+  chain_titles: { 2: "DOUBLE" },
+  counters: [{ id: "c", from: 0 }],
+  elements: [
+    { id: "banner", kind: "text", anchor: "top", y: 80, text: "{vars.who} {chain.title} {streak.title}", visible: "shown", life: 0.4, fade: 0.2,
+      outline: { color: "#000000", width: 1 }, shadow: { color: "#00000080", dx: 2, dy: 2 }, opts: { scale: 2, from: { y: -20, alpha: 0 }, ease: 0.3 } },
+    { id: "pop", kind: "group", anchor: "center", y: 40, one_at_a_time: true },
+    { id: "a", kind: "text", parent: "pop", text: "A", fade: 0.1 },
+    { id: "b", kind: "rect", parent: "pop", w: 10, h: 10, opts: { fill: true } },
+    { id: "score", kind: "text", x: 10, y: 10, text: "K {me.kills} D {me.deaths} C {counter.c}", shake: { amp: 3, rate: 8 } },
+    { id: "bar", kind: "rect", x: 10, y: 40, w: 50, h: 6, opts: { color: "#ffffff", fill: false },
+      states: [{ test: { counter: "c", above: 1 }, opts: { color: "#ff0000", fill: true } }] },
+    { id: "msg", kind: "text", anchor: "bottom-left", x: 10, y: -20, text: "hello" },
+    { id: LONG, kind: "panel", anchor: "right", x: -100, w: 80, h: 30, title: "Long", visible: "shown" },
+    { id: "kept", kind: "panel", anchor: "top-right", x: -200, w: 100, h: 40, title: "Kept" },
+  ],
+  rules: [
+    { id: "big", when: "kill.mine", within: 2, cond: { chain_at_least: 2 },
+      actions: [{ act: "show", target: "banner", vars: { who: "x{chain}" } }, { act: "sound", asset: "sounds/a.wav" }] },
+    { id: "pa", when: "key.F5", actions: [{ act: "show", target: "a" }, { act: "show", target: LONG, mode: "keep" }] },
+    { id: "pb", when: "every.0.7", actions: [{ act: "show", target: "b" }] },
+    { id: "up", when: "up", actions: [{ act: "add", counter: "c", value: 2 }] },
+    { id: "m", when: "death", actions: [{ act: "set", target: "msg", field: "text", value: "dead {me.deaths}" },
+      { act: "set", target: "msg", field: "opts.color", value: "#ff8000" }, { act: "hide", target: "banner" }] },
+  ],
+}), "hud", `  [2] = function() kill(1) end,
+  [4] = function() kill(2) end,
+  [6] = function() design.fire('key.F5', {}) end,
+  [9] = function() design.fire('up', {}) end,
+  [11] = function() kill(3) end,
+  [12] = function() kill(4) end,
+  [13] = function() die() end,
+  [16] = function() kill(5) end,
+  [19] = function() design.fire('key.F5', {}) end,`);
+PACKS.turn_driven_before = { ...DRIVEN.before, sounds: ["sounds/a.wav"] };
+PACKS.turn_driven_after = { ...DRIVEN.after, sounds: ["sounds/a.wav"] };
+// The usual kill-chain banner: shown only by a "within" rule, which leaves the design whole, with
+// its own {chain} and title filled from that show; a death ends the chain.
+const CHAIN = drivenCase(design({
+  runtime: "1.5.1",
+  chain_titles: { 2: "DOUBLE", 3: "TRIPLE" },
+  elements: [
+    { id: "combo", kind: "text", anchor: "center", text: "{chain} in a row: {chain.title}", visible: "shown", life: 0.5, fade: 0.2 },
+    { id: "kept", kind: "text", anchor: "top", y: 10, text: "Kept" },
+  ],
+  rules: [{ id: "combo", when: "kill.mine", within: 1, cond: { chain_at_least: 2 }, actions: [{ act: "show", target: "combo" }] }],
+}), "hud", `  [2] = function() kill(1) end,
+  [4] = function() kill(2) end,
+  [6] = function() kill(3) end,
+  [9] = function() die() end,
+  [10] = function() kill(4) end,
+  [12] = function() kill(5) end,
+  [24] = function() kill(6) end,`);
+PACKS.turn_chain_before = CHAIN.before;
+PACKS.turn_chain_after = CHAIN.after;
+// More shown elements than a Lua function may hold locals for (200), had each kept one at the
+// top of the hook.
+const MANY = Array.from({ length: 210 }, (_, i) => ({ id: `m${i}`, kind: "text", anchor: "top-left", x: 10 * i, y: 10, text: `m${i}`, visible: "shown" }));
+const MANY_CASE = drivenCase(design({
+  runtime: "1.5.1",
+  elements: MANY,
+  rules: [{ id: "all", when: "kill.mine", actions: MANY.map((e) => ({ act: "show", target: e.id })) }],
+}), "hud", "  [2] = function() kill(1) end,");
+PACKS.turn_many_before = MANY_CASE.before;
+PACKS.turn_many_after = MANY_CASE.after;
+// The World layer, following my ship and fading in on a key: drawn on the map, keyed to my pid.
+const FOLLOW = drivenCase(design({
+  runtime: "1.5.1",
+  elements: [
+    { id: "tag", kind: "text", layer: "world", follow: "me", y: -30, text: "me {me.kills}", visible: "shown", life: 0.5 },
+    { id: "ring", kind: "rect", layer: "world", follow: "me", x: -20, y: -20, w: 40, h: 40 },
+    { id: "hud", kind: "text", anchor: "top", y: 10, text: "Stays" },
+  ],
+  rules: [{ id: "t", when: "kill.mine", actions: [{ act: "show", target: "tag" }] }],
+}), "world", `  [3] = function() kill(1) end,
+  [12] = function() kill(2) end,`, "on_draw_world");
+PACKS.turn_follow_before = FOLLOW.before;
+PACKS.turn_follow_after = FOLLOW.after;
 
 // The smallest valid WAV: 1 sample of silence, 8 kHz mono 8-bit.
 function silence() {

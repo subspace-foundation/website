@@ -346,6 +346,62 @@ class DesignerRuntime(unittest.TestCase):
         self.assertIn('"Design"', first[-1])
         self.assertEqual(before, self.drawn("turn_beside_after"))
 
+    def stepped(self, name):
+        """A pack whose spied hook moves the design's clock 0.1 s a frame and fires that frame's
+        moments: its draw calls and sounds, the same run to run."""
+        out = []
+        for line in self.run_pack(name, "--duration", "3").splitlines():
+            if "prints: call: " in line or "prints: frame end" in line or " draws " in line or " plays " in line:
+                out.append(re.sub(r"^\[\s*[\d.]+s\]\s*", "", line))
+        return out
+
+    def test_a_layer_rules_drive_turned_into_lua_draws_the_same(self):
+        before, after = self.stepped("turn_driven_before"), self.stepped("turn_driven_after")
+        self.assertGreater(before.count("prints: frame end"), 15, before)
+        seen = "\n".join(before)
+        # A kill chain shows the banner with its vars and titles, again on each kill in the chain
+        # (a new key); its life ends in a fade, and a death cuts the third short.
+        self.assertIn('"x2 DOUBLE DOUBLE KILL", {align="center",ease=0.3,from={alpha=0,y=-20},key="banner#1",scale=2}', seen)
+        self.assertIn('alpha=0,color="#000000",ease=0.2,key="banner#1~o1"', seen)
+        self.assertIn('"x4 DOUBLE RAMPAGE", {align="center",alpha=0,ease=0.2,key="banner#3",scale=2}', seen)
+        # A key and the clock take turns in the one-at-a-time group: A fades as B comes in.
+        self.assertIn('"A", {align="center",alpha=0,ease=0.1,key="a#1"}', seen)
+        self.assertIn('key="b#2"', seen)
+        # A state by a counter, a Set's text (filled) and colour, a key cut to 64 bytes, the sound
+        # the turned rule left in the design, and a shaking token text.
+        self.assertIn('{color="#ff0000",fill=true,key="bar"}', seen)
+        self.assertIn('"dead 1", {align="left",color="#ff8000",key="msg"}', seen)
+        self.assertRegex(seen, r'key="shown-x{49}~[0-9a-f]{8}"')
+        self.assertIn("plays sounds/a.wav", seen)
+        self.assertGreater(len(set(re.findall(r'text\((\d+, \d+), "K ', seen))), 5)
+        self.assertEqual(before, after)
+
+    def test_a_banner_only_a_chain_shows_turned_into_lua_draws_the_same(self):
+        before, after = self.stepped("turn_chain_before"), self.stepped("turn_chain_after")
+        seen = "\n".join(before)
+        # Kills 1-3 in a row (2 and 3 shown), a death, then 4 and 5 start a new chain (2 again,
+        # not 4); kill 6, 1.2 s later, is past the second, so it starts another (not shown).
+        self.assertIn('"2 in a row: DOUBLE", {align="center",key="combo#1"}', seen)
+        self.assertIn('"3 in a row: TRIPLE", {align="center",key="combo#2"}', seen)
+        self.assertIn('"2 in a row: DOUBLE", {align="center",key="combo#3"}', seen)
+        self.assertNotIn('key="combo#4"', seen)
+        self.assertNotIn("4 in a row", seen)
+        self.assertEqual(before, after)
+
+    def test_a_layer_of_more_shown_elements_than_a_function_has_locals_for_turned_into_lua_draws_the_same(self):
+        before, after = self.stepped("turn_many_before"), self.stepped("turn_many_after")
+        # The client keeps the first 99 prints of a frame: enough to see the turned hook loads and runs.
+        self.assertIn('text(980, 10, "m98", {align="left",key="m98#1"})', "\n".join(after))
+        self.assertEqual(before, after)
+
+    def test_a_map_layer_that_follows_my_ship_turned_into_lua_draws_the_same(self):
+        before, after = self.stepped("turn_follow_before"), self.stepped("turn_follow_after")
+        seen = "\n".join(before)
+        self.assertIn('"me 1", {align="left",follow=0,key="tag#1"}', seen)
+        self.assertIn('"me 2", {align="left",follow=0,key="tag#2"}', seen)
+        self.assertIn('rect(-20, -20, 40, 40, {follow=0,key="ring"})', seen)
+        self.assertEqual(before, after)
+
     def test_a_big_design_stays_inside_the_limits(self):
         text = self.run_pack("budget", "--duration", "1")
         hud = self.lines(text, "on_draw_hud")[0]
