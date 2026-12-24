@@ -8,12 +8,13 @@
 // textContent.
 
 import { designLines, luaValue, readDesign, DESIGN_PATH, RUNTIME_PATH, MAIN_PATH, MAIN_LUA_STUB, DESIGN_FORMAT, RUNTIME_VERSION } from "./design.js";
-import { initScripts } from "./scripts.js";
+import { initScripts, splitLines, mainEnding } from "./scripts.js";
 import { GROUPS, KINDS, groupOf } from "./editor.js";
 import { fieldByKey } from "./help.js";
 import { ACTIONS, actionKind, ruleTitle } from "./rules.js";
 
 const dec = new TextDecoder();
+const keepBom = new TextDecoder("utf-8", { ignoreBOM: true }); // a script's BOM is the author's
 const enc = new TextEncoder();
 const BLANK = { format: DESIGN_FORMAT, elements: [], counters: [], rules: [] };
 
@@ -45,7 +46,8 @@ export function ownScripts(files) {
   const out = {};
   for (const f of files) {
     if (!isOwnScript(f.path)) continue;
-    try { out[f.path] = new TextDecoder("utf-8", { fatal: true }).decode(f.data); } catch { /* not text: left as a file */ }
+    // A BOM stays in the text, so a script saved unedited keeps it.
+    try { out[f.path] = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(f.data); } catch { /* not text: left as a file */ }
   }
   return out;
 }
@@ -382,18 +384,22 @@ export function turnLayer(design, groupId, main = undefined) {
 const LOAD = /^\s*local\s+design\s*=\s*require\(\s*['"]designer\.runtime['"]\s*\)\.load\(.*--\s*designer\s*$/;
 const INSTALL = /^\s*design\.install\(.*--\s*designer\s*$/;
 export function loadLineAt(main) {
-  const lines = String(main).split(/\r?\n/);
+  const lines = splitLines(String(main)).map((l) => l.text);
   const at = lines.findIndex((l) => LOAD.test(l));
   return at >= 0 && lines.slice(at + 1).some((l) => INSTALL.test(l)) ? at : -1;
 }
 
-/** main.lua with `lua` (whole lines) put right after the line that loads the design. */
+/**
+ * main.lua with `lua` (whole lines) put right after the line that loads the design. Every line of
+ * main.lua keeps its own ending; the new lines take the file's main one.
+ */
 export function insertAfterLoad(main, lua) {
-  const nl = main.includes("\r\n") ? "\r\n" : "\n";
-  const lines = main.split(/\r?\n/);
+  const lines = splitLines(main);
+  const nl = mainEnding(lines);
   const at = loadLineAt(main);
   const block = ["", ...lua.replace(/\n$/, "").split("\n"), ""];
-  return [...lines.slice(0, at + 1), ...block, ...lines.slice(at + 1)].join(nl);
+  const whole = (ls) => ls.map((l) => l.text + l.eol).join("");
+  return whole(lines.slice(0, at + 1)) + block.map((t) => t + nl).join("") + whole(lines.slice(at + 1));
 }
 
 /**
@@ -474,7 +480,7 @@ export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenTe
   // The script editor works on the pack's own scripts in the editor's history.
   initScripts({
     files: () => (session() ? Object.entries(ed().scripts).map(([path, text]) => ({ path, data: enc.encode(text) })) : []),
-    putFile: (path, data) => ed().setScript(path, dec.decode(data)),
+    putFile: (path, data) => ed().setScript(path, keepBom.decode(data)),
     onChange: (fn) => listeners.add(fn),
     beforeBuild: (fn) => flushers.add(fn),
     // A path the pack holds as a file that isn't text: New script must not replace it.
@@ -594,7 +600,9 @@ export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenTe
       const b = el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Turn into Lua",
         disabled: !t.ok, "aria-label": `Turn the ${g.label} layer into Lua` });
       b.addEventListener("click", () => {
-        const r = turnIntoLua(ed(), g.id, main);
+        // main.lua as it is now, with anything typed in the script editor saved into it first.
+        flush();
+        const r = turnIntoLua(ed(), g.id, mainState(last, ed().scripts));
         msg = r.ok
           ? { text: `The ${g.label} layer is Lua now, in ${MAIN_PATH} after the line that loads the design (${r.ids.length} element${r.ids.length === 1 ? "" : "s"}). Undo puts it back.`, ok: true }
           : { text: r.why, ok: false };

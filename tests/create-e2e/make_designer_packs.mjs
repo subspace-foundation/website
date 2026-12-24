@@ -467,11 +467,11 @@ function editorDesign() {
   return ed.design;
 }
 
-// Prints every HUD draw call with all its arguments, tables written out in key order, then
-// "frame end": `call: text(512, 40, "Title", {align="center",key="title",...})`. It is defined
-// last, so it wraps whatever draws the HUD: the design, or the Lua a layer was turned into.
-// The first 3 frames only: oss-pack prints a limited number of lines a frame.
-const DRAW_SPY = `
+// Prints every draw call of `hook` (on_draw_hud by default) with all its arguments, tables written
+// out in key order, then "frame end": `call: text(512, 40, "Title", {align="center",key="title",...})`.
+// It is defined last, so it wraps whatever draws in that hook: the design, or the Lua a layer was
+// turned into. The first 3 frames only: oss-pack prints a limited number of lines a frame.
+const drawSpy = (hook = "on_draw_hud") => `
 local function ser(v)
   if type(v) == 'string' then return string.format('%q', v) end
   if type(v) ~= 'table' then return tostring(v) end
@@ -482,9 +482,9 @@ local function ser(v)
   for _, k in ipairs(ks) do out[#out + 1] = k .. '=' .. ser(v[k]) end
   return '{' .. table.concat(out, ',') .. '}'
 end
-local spied = on_draw_hud
+local spied = ${hook}
 local frames = 0
-function on_draw_hud(ui)
+function ${hook}(ui)
   frames = frames + 1
   if frames > 3 then return spied(ui) end
   local spy = setmetatable({}, { __index = function(_, name)
@@ -501,6 +501,7 @@ function on_draw_hud(ui)
   print('frame end')
 end
 `;
+const DRAW_SPY = drawSpy();
 
 // A HUD layer of every kind (outline, shadow, glow and from; anchored edges and corners; a grid
 // font's line height; an image; a group's children), a world shape and a panel left in the
@@ -543,7 +544,7 @@ PACKS.turn_after = { ...TURN.after, images: TURN_IMAGES };
  * A design `build` makes, drawn as it is and again after `turns` (layer ids, in order) are turned
  * into Lua, with `main` as scripts/main.lua: { before, after } packs, both with the draw spy.
  */
-function turnCase(build, turns, main = MAIN_LUA_STUB) {
+function turnCase(build, turns, main = MAIN_LUA_STUB, spy = DRAW_SPY) {
   const ed = new Editor({ format: DESIGN_FORMAT, runtime: "1.1.0", elements: [], counters: [], rules: [] },
     { scripts: { "scripts/main.lua": main } });
   const add = (kind, group, fields) => {
@@ -552,13 +553,31 @@ function turnCase(build, turns, main = MAIN_LUA_STUB) {
     return id;
   };
   build(add);
-  const before = { design: JSON.parse(JSON.stringify(ed.design)), main: ed.scripts["scripts/main.lua"] + DRAW_SPY };
+  const before = { design: JSON.parse(JSON.stringify(ed.design)), main: ed.scripts["scripts/main.lua"] + spy };
   for (const g of turns) {
     const t = turnIntoLua(ed, g);
     if (!t.ok) throw new Error(`the ${g} layer should turn into Lua: ${t.why}`);
   }
-  return { before, after: { design: ed.design, main: ed.scripts["scripts/main.lua"] + DRAW_SPY } };
+  return { before, after: { design: ed.design, main: ed.scripts["scripts/main.lua"] + spy } };
 }
+// The map's layers: World (on the map, over ships) and Under ships and names, each with a shape,
+// a text and a line in map pixels, beside a HUD text that stays. Not following a ship: a layer
+// that follows one stays in the design.
+const mapLayers = (add) => {
+  add("text", "hud", { anchor: "top", y: 20, text: "Stays" });
+  for (const [g, y] of [["world", 300], ["under", 500]]) {
+    add("rect", g, { follow: undefined, x: 200, y, w: 40, h: 20, "opts.fill": true });
+    add("text", g, { follow: undefined, x: 210, y: y + 4, text: g === "world" ? "Over ships" : "Under ships",
+      outline: { color: "#000000", width: 1 } });
+    add("line", g, { follow: undefined, x: 200, y: y + 30, x2: 80 });
+  }
+};
+const WORLD = turnCase(mapLayers, ["world"], MAIN_LUA_STUB, drawSpy("on_draw_world"));
+PACKS.turn_world_before = WORLD.before;
+PACKS.turn_world_after = WORLD.after;
+const UNDER = turnCase(mapLayers, ["under"], MAIN_LUA_STUB, drawSpy("on_draw_under"));
+PACKS.turn_under_before = UNDER.before;
+PACKS.turn_under_after = UNDER.after;
 // A panel with a text on it: the HUD layer, drawn after the panel, turns in after the rest.
 const panelUnder = (add) => {
   add("panel", "panels", { anchor: "center", w: 300, h: 120, title: "Board" });
