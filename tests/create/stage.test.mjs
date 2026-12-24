@@ -41,6 +41,14 @@ test("the music meter judges a report by the per-second cap for the seconds it c
       assert.equal(soundRow({ sounds: 0, music: n }, 1.01).level, "ok", `${n} from ${start.toFixed(2)}`);
     }
   }
+  // A burst at the limit: 2 in each of three of the client's seconds, in one 1.01 s report.
+  const burst = [0.998, 0.999, 1.1, 1.2, 2.001, 2.002];
+  for (const sec of [0, 1, 2]) {
+    assert.ok(burst.filter((t) => Math.floor(t) === sec).length <= MUSIC_PER_SECOND, `within 2 in second ${sec}`);
+  }
+  const inBurst = burst.filter((t) => t >= 0.998 && t < 0.998 + 1.01).length;
+  assert.equal(inBurst, 6);
+  assert.equal(soundRow({ sounds: 0, music: inBurst }, 1.01).level, "ok", "6 at the limit is not over");
   assert.equal(soundRow({ sounds: 0, music: musicMax(1) + 1 }, 1).level, "over", "more than a capped client reports");
 });
 
