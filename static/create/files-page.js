@@ -237,9 +237,11 @@ const minus = (a, f, size) => (!f ? a : f === 1 ? `${a} - ${size}` : `${a} - ${n
  * A layer of the Layers list (hud, panels, world, under) as plain Lua: { ok, lua, ids, blocked,
  * why }. `ids` are the elements it takes out of the design (the layer's, with their children).
  * When an element can't be drawn the same by plain Lua (a rule shows it or acts on it, its text
- * fills in, it shakes, ...), `blocked` names it and why, and nothing is written.
+ * fills in, it shakes, ...), `blocked` names it and why, and nothing is written. `main` is
+ * scripts/main.lua's text, null when the pack has none, or false when it has one that isn't text:
+ * the Lua goes in after its line that loads the design (insertAfterLoad).
  */
-export function turnLayer(design, groupId) {
+export function turnLayer(design, groupId, main = undefined) {
   const group = GROUPS.find((g) => g.id === groupId);
   if (!group || group.later) return { ok: false, why: "This layer isn't made in the designer." };
   const els = design.elements;
@@ -259,15 +261,38 @@ export function turnLayer(design, groupId) {
   const blocked = all.map((e) => ({ id: e.id, why: lockedBy(design, e, actedOn) })).filter((b) => b.why);
   if (blocked.length) return { ok: false, blocked, why: `${blocked.length === 1 ? "One element" : `${blocked.length} elements`} can't be drawn the same by plain Lua.` };
 
-  // Every element is always drawn, so the runtime's caps are known now: with all of them keyed and
-  // every copy drawn, the Lua below draws exactly what the runtime did.
-  const shapes = all.filter((e) => e.kind !== "group");
-  const copies = shapes.reduce((n, e) => n + (e.kind === "text" ? textCopies(e.outline, e.shadow, typeof e.opts?.scale === "number" ? e.opts.scale : 1).length : 0), 0);
-  if (shapes.length + copies > MAX_CALLS || all.length + copies > MAX_KEYED)
-    return { ok: false, blocked: [], why: `The ${group.label} layer is too big to write out: ${shapes.length + copies} draws and ${all.length + copies} keyed shapes, past the runtime's 990 and 250.` };
-
   const layer = group.layer;
   const [hook, ctx] = HOOK[layer];
+
+  // The runtime draws a hook's top-level elements in the design's order, HUD and Panels together
+  // in on_draw_hud. The turned calls go in just before or just after what's left of the hook, so
+  // the layer must sit wholly before or wholly after the rest of it.
+  const inHook = els.filter((e) => !e.parent && (e.layer || "hud") === layer);
+  const turned = new Set(tops);
+  const pos = inHook.map((e, i) => [i, turned.has(e)]);
+  const tIdx = pos.filter(([, t]) => t).map(([i]) => i), rIdx = pos.filter(([, t]) => !t).map(([i]) => i);
+  const before = !rIdx.length || Math.max(...tIdx) < Math.min(...rIdx);
+  const after = !before && Math.min(...tIdx) > Math.max(...rIdx);
+  if (!before && !after) {
+    const rest = inHook.filter((e) => !turned.has(e)).map((e) => e.id);
+    return { ok: false, blocked: [], why: `The ${group.label} layer draws in between the rest of ${hook} (${rest.join(", ")}), so plain Lua beside the design can't keep that order. In the Layers list, move its elements all up or all down past ${rest.length === 1 ? "that one" : "those"} first.` };
+  }
+
+  // The runtime's caps count the whole hook: only while every element of it, copies and all, fits
+  // under them does the runtime draw every copy and key, so that the Lua below draws the same.
+  const hookAll = [];
+  const walkAll = (e) => { hookAll.push(e); for (const c of kids(e.id)) walkAll(c); };
+  inHook.forEach(walkAll);
+  const shapes = hookAll.filter((e) => e.kind !== "group");
+  const copies = shapes.reduce((n, e) => n + (e.kind === "text" ? textCopies(e.outline, e.shadow, typeof e.opts?.scale === "number" ? e.opts.scale : 1).length : 0), 0);
+  if (shapes.length + copies > MAX_CALLS || hookAll.length + copies > MAX_KEYED)
+    return { ok: false, blocked: [], why: `The design draws too much in ${hook} to write this layer out the same: ${shapes.length + copies} draws and ${hookAll.length + copies} keyed shapes, past the runtime's ${MAX_CALLS} and ${MAX_KEYED}, where it starts leaving outline and shadow copies out.` };
+
+  // Where the Lua goes: right after the line of scripts/main.lua that loads the design, before
+  // design.install, so the pack's own drawing and any layer turned before keep their places.
+  if (main === false) return { ok: false, blocked: [], why: `${MAIN_PATH} isn't text the creator can read (UTF-8), so it can't add to it: the file stays as it is.` };
+  if (typeof main === "string" && loadLineAt(main) < 0)
+    return { ok: false, blocked: [], why: `${MAIN_PATH} has no line loading the design followed by design.install (the lines ending "-- designer"), so the creator can't tell where the layer drew.` };
   const body = [];
   let needsLine = false;
   const draw = (e, baseX, baseY, fx, fy, pad) => {
@@ -324,14 +349,14 @@ export function turnLayer(design, groupId) {
     } else draw(e, "0", "0", 0, 0, pad);
   }
   const ids = all.map((e) => e.id);
+  const rest = `the rest of the design's ${hook}`;
   const lines = [
-    "",
     `-- ${group.label} layer, turned into Lua by the pack creator (${ids.length} element${ids.length === 1 ? "" : "s"}: ${ids.join(", ")}).`,
     `-- It's yours now: the creator won't change it, and design.show, hide and set no longer reach these.`,
-    `-- It draws beneath what's left of the design's ${group.layer === "hud" ? "HUD" : group.layer} layer.`,
+    `-- It draws where the layer drew: ${rIdx.length ? `${before ? "before" : "after"} ${rest}` : `as ${hook} did`}, inside design.install's hooks.`,
     "do",
-    `  local design_${hook} = ${hook}`,
-    `  function ${hook}(${ctx})`,
+    `  local design_${hook} = design.${hook}`,
+    `  function design.${hook}(${ctx})`,
   ];
   if (layer === "hud") lines.push(`    local W, H = ${ctx}.width, ${ctx}.height`);
   if (needsLine) {
@@ -343,27 +368,47 @@ export function turnLayer(design, groupId) {
       `      return ih and math.floor(ih / 6) * scale or 16`,
       `    end`);
   }
-  lines.push(...body,
-    `    if design_${hook} then design_${hook}(${ctx}) end`,
+  const call = `    design_${hook}(${ctx})`;
+  lines.push(...(before ? [...body, call] : [call, ...body]),
     "  end",
     "end",
     `-- (end of the ${group.label} layer)`,
     "");
-  return { ok: true, ids, lua: lines.join("\n"), blocked: [] };
+  return { ok: true, ids, lua: lines.join("\n"), blocked: [], before };
+}
+
+// The line of main.lua that loads the design, when design.install follows it: the turned Lua goes
+// right after it. -1 when there's none.
+const LOAD = /^\s*local\s+design\s*=\s*require\(\s*['"]designer\.runtime['"]\s*\)\.load\(.*--\s*designer\s*$/;
+const INSTALL = /^\s*design\.install\(.*--\s*designer\s*$/;
+export function loadLineAt(main) {
+  const lines = String(main).split(/\r?\n/);
+  const at = lines.findIndex((l) => LOAD.test(l));
+  return at >= 0 && lines.slice(at + 1).some((l) => INSTALL.test(l)) ? at : -1;
+}
+
+/** main.lua with `lua` (whole lines) put right after the line that loads the design. */
+export function insertAfterLoad(main, lua) {
+  const nl = main.includes("\r\n") ? "\r\n" : "\n";
+  const lines = main.split(/\r?\n/);
+  const at = loadLineAt(main);
+  const block = ["", ...lua.replace(/\n$/, "").split("\n"), ""];
+  return [...lines.slice(0, at + 1), ...block, ...lines.slice(at + 1)].join(nl);
 }
 
 /**
- * Turns a layer into Lua in the editor `ed`, as one undo step: the Lua goes at the end of
- * scripts/main.lua and the layer's elements leave the design. Returns turnLayer's result.
+ * Turns a layer into Lua in the editor `ed`, as one undo step: the Lua goes into scripts/main.lua
+ * right after the line that loads the design, and the layer's elements leave the design. `main`
+ * is as turnLayer takes it (the view passes false for a main.lua that isn't text). Returns
+ * turnLayer's result.
  */
-export function turnIntoLua(ed, groupId) {
-  const t = turnLayer(ed.design, groupId);
+export function turnIntoLua(ed, groupId, main = ed.scripts[MAIN_PATH] ?? null) {
+  const t = turnLayer(ed.design, groupId, main);
   if (!t.ok) return t;
   const gone = new Set(t.ids);
   ed.change((d, scripts) => {
     d.elements = d.elements.filter((e) => !gone.has(e.id));
-    const main = scripts[MAIN_PATH] ?? MAIN_LUA_STUB;
-    scripts[MAIN_PATH] = main.replace(/\n*$/, "\n") + t.lua;
+    scripts[MAIN_PATH] = insertAfterLoad(scripts[MAIN_PATH] ?? MAIN_LUA_STUB, t.lua);
   });
   return t;
 }
@@ -383,7 +428,21 @@ export function openDesign(files, known = null) {
   const text = file ? dec.decode(file.data) : "";
   const read = readDesign(text);
   if (read.ok) return { design: read.design, scripts, broken: null };
-  return { design: { ...BLANK, runtime: RUNTIME_VERSION }, scripts, broken: { line: read.line, message: read.message, text } };
+  // `bytes` is the file as it came: saved as it is until its text is edited here (`edited`).
+  return { design: { ...BLANK, runtime: RUNTIME_VERSION }, scripts,
+    broken: { line: read.line, message: read.message, text, bytes: file ? file.data : enc.encode(""), edited: false } };
+}
+
+/** The bytes design.lua is saved with while it doesn't read: as it came, until it's edited. */
+export const brokenBytes = (broken) => (broken.edited ? enc.encode(broken.text) : broken.bytes);
+
+/**
+ * The state of scripts/main.lua for Turn into Lua and New script: its text, null when the pack
+ * has none, or false when it has one that isn't text (left as it is, never replaced).
+ */
+export function mainState(files, scripts) {
+  if (MAIN_PATH in scripts) return scripts[MAIN_PATH];
+  return files.some((f) => f.path === MAIN_PATH) ? false : null;
 }
 
 /** The text of line `n` (from 1) of `text`, or "". */
@@ -409,12 +468,20 @@ export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenTe
   const listeners = new Set();
   const flushers = new Set();
 
+  // Only scripts that are text open in the script editor; one that isn't is left as it is.
+  const editable = (path) => isOwnScript(path) && !!session() && path in ed().scripts;
+
   // The script editor works on the pack's own scripts in the editor's history.
   initScripts({
     files: () => (session() ? Object.entries(ed().scripts).map(([path, text]) => ({ path, data: enc.encode(text) })) : []),
     putFile: (path, data) => ed().setScript(path, dec.decode(data)),
     onChange: (fn) => listeners.add(fn),
     beforeBuild: (fn) => flushers.add(fn),
+    // A path the pack holds as a file that isn't text: New script must not replace it.
+    unreadable: (path) => last.some((f) => f.path === path) && !editable(path),
+    // The script the editor opened (New script, the picker): the tree and heading follow it.
+    opened: (path) => { if (selected !== path) { selected = path; render(); } },
+    say: (text) => { msg = { text, ok: false }; render(); },
   });
 
   function changed() { for (const fn of listeners) fn(); }
@@ -423,7 +490,7 @@ export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenTe
 
   function select(path) {
     selected = path;
-    if (isOwnScript(path)) {
+    if (editable(path)) {
       const pick = $("script-file");
       pick.value = path;
       pick.fire ? pick.fire("change") : pick.dispatchEvent(new Event("change"));
@@ -436,8 +503,8 @@ export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenTe
     last = await files();
     const broken = session().broken;
     if (!selected || !last.some((f) => f.path === selected)) {
-      selected = broken ? DESIGN_PATH : last.some((f) => f.path === MAIN_PATH) ? MAIN_PATH : DESIGN_PATH;
-      if (isOwnScript(selected)) return select(selected);
+      selected = !broken && editable(MAIN_PATH) ? MAIN_PATH : DESIGN_PATH;
+      if (editable(selected)) return select(selected);
     }
     renderTree();
     renderFile();
@@ -465,7 +532,7 @@ export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenTe
     $("f-head").replaceChildren(
       el("h2", { class: "c2-fpath c2-mono", textContent: selected }),
       el("p", { class: "c2-note" }, el("span", { class: "c2-tag", textContent: owner.tag }), " ", owner.note));
-    const script = isOwnScript(selected);
+    const script = editable(selected);
     $("f-script").hidden = !script;
     $("f-show").hidden = script;
     if (script) return;
@@ -477,7 +544,9 @@ export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenTe
     if (SOUND.test(selected)) return $("f-show").replaceChildren(el("p", { class: "c2-note", textContent: `A sound, ${kib(f.size)}. A rule's Sound or Music action plays it.` }));
     let text = null;
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(f.data); } catch { /* not text */ }
-    if (text === null) return $("f-show").replaceChildren(el("p", { class: "c2-note", textContent: `${kib(f.size)}, not text.` }));
+    if (text === null) return $("f-show").replaceChildren(el("p", { class: "c2-note", textContent: isOwnScript(selected)
+      ? `${kib(f.size)}, not text the creator can read (UTF-8). It stays in the pack as it is: the creator won't open it, add to it or replace it.`
+      : `${kib(f.size)}, not text.` }));
     $("f-show").replaceChildren(el("pre", { class: "c2-code", tabIndex: 0, "aria-label": `${selected}, read only`, textContent: text }));
   }
 
@@ -501,7 +570,7 @@ export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenTe
       at.textContent = `${b.line} | ${lineOf(b.text, b.line)}`;
     };
     say(broken);
-    area.addEventListener("input", () => { broken.text = area.value; onBrokenText(); });
+    area.addEventListener("input", () => { broken.text = area.value; broken.edited = true; onBrokenText(); });
     const retry = el("button", { type: "button", class: "btn btn-primary btn-sm", textContent: "Open the design" });
     retry.addEventListener("click", () => {
       const read = readDesign(area.value);
@@ -519,14 +588,15 @@ export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenTe
   function renderTurn() {
     if (session().broken) return $("f-turn").replaceChildren(el("p", { class: "c2-note", textContent: "Open the design first." }));
     $("f-turn").replaceChildren(...GROUPS.filter((g) => !g.later).map((g) => {
-      const t = turnLayer(ed().design, g.id);
+      const main = mainState(last, ed().scripts);
+      const t = turnLayer(ed().design, g.id, main);
       const empty = !!t.empty;
       const b = el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Turn into Lua",
         disabled: !t.ok, "aria-label": `Turn the ${g.label} layer into Lua` });
       b.addEventListener("click", () => {
-        const r = turnIntoLua(ed(), g.id);
+        const r = turnIntoLua(ed(), g.id, main);
         msg = r.ok
-          ? { text: `The ${g.label} layer is Lua now, at the end of ${MAIN_PATH} (${r.ids.length} element${r.ids.length === 1 ? "" : "s"}). Undo puts it back.`, ok: true }
+          ? { text: `The ${g.label} layer is Lua now, in ${MAIN_PATH} after the line that loads the design (${r.ids.length} element${r.ids.length === 1 ? "" : "s"}). Undo puts it back.`, ok: true }
           : { text: r.why, ok: false };
         if (r.ok) select(MAIN_PATH);
         else render();

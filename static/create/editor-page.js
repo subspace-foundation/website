@@ -14,7 +14,7 @@ import { createLiveStage, detect, missingText, meterRows, healthText, OverrunWin
 import { createWhenView } from "./when-page.js";
 import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
-import { createFilesView, openDesign, withScripts } from "./files-page.js";
+import { createFilesView, openDesign, withScripts, brokenBytes } from "./files-page.js";
 
 const enc = new TextEncoder();
 
@@ -199,7 +199,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   // runtime it needs. A design.lua that doesn't read is kept as it is, as the author left it.
   async function filesNow() {
     const own = withScripts(session.files, ed.scripts);
-    if (session.broken) return [...own, { path: DESIGN_PATH, data: enc.encode(session.broken.text) }];
+    if (session.broken) return [...own, { path: DESIGN_PATH, data: brokenBytes(session.broken) }];
     return editorFiles(own, ed.design);
   }
 
@@ -991,7 +991,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     // Music plays any of the pack's sounds, an .ogg as much as a WAV, so the pickers offer both.
     sounds: () => (session ? session.files.map((f) => f.path).filter((p) => isSound(p) || isOgg(p)) : []),
     soundSeconds: (path) => soundSeconds(session?.files ?? [], path),
-    luaSounds: () => (session ? luaSoundCalls(session.files) : []),
+    luaSounds: () => (session ? luaSoundCalls(withScripts(session.files, ed.scripts)) : []),
     addSounds: (files) => (session ? addSounds(files) : Promise.resolve([])),
     fire: (steps) => { if (steps) fire(steps); },
     canFire: () => mode === "live" && !!live?.started && livePack === session?.packId,

@@ -238,6 +238,12 @@ class DesignerRuntime(unittest.TestCase):
             wide = [re.search(r"key=([^,]*)", s).group(1) for s in f if s.startswith('"Wide"')]
             self.assertEqual(wide[-1], "é" * 32)
             self.assertRegex(wide[0], "^" + "é" * 27 + "~[0-9a-f]{8}$")
+            # Three- and four-byte letters: cut after the last whole one before byte 55.
+            for name, ch, n, whole in (("Euro", "€", 21, 18), ("Face", "😀", 16, 13)):
+                ks = [re.search(r"key=([^,]*)", s).group(1) for s in f if s.startswith('"%s"' % name)]
+                self.assertEqual(ks[-1], ch * n, name)
+                self.assertRegex(ks[0], "^" + ch * whole + "~[0-9a-f]{8}$", name)
+                self.assertLessEqual(len(ks[0].encode()), 64, name)
 
     def test_text_shake_moves_the_text_and_its_outline(self):
         frames = self.effect_frames(self.run_pack("effects", "--duration", "2"))
@@ -301,6 +307,30 @@ class DesignerRuntime(unittest.TestCase):
         self.assertIn('call: panel(', first[17])
         self.assertTrue(any("on_draw_world draws" in c for c in after), after)
         self.assertEqual(before, after)
+
+    def first_frame(self, calls):
+        spied = [c for c in calls if c.startswith("prints: ")]
+        return spied[:spied.index("prints: frame end")]
+
+    def test_a_layer_turned_into_lua_keeps_its_place_over_a_panel(self):
+        # The text and its bar are drawn over the panel: turned, they still are, and turning the
+        # panel too keeps it beneath them.
+        before = self.drawn("turn_over_before")
+        first = self.first_frame(before)
+        self.assertIn("call: panel(", first[0])
+        self.assertEqual(len(first), 11, first)
+        self.assertIn('"On the board"', first[9])
+        self.assertIn("call: rect(", first[10])
+        self.assertEqual(before, self.drawn("turn_over_after"))
+        self.assertEqual(before, self.drawn("turn_both_after"))
+
+    def test_a_packs_own_hud_stays_first_beside_a_turned_layer(self):
+        before = self.drawn("turn_beside_before")
+        first = self.first_frame(before)
+        self.assertIn('key="own_box"', first[0])
+        self.assertIn('key="own_text"', first[1])
+        self.assertIn('"Design"', first[-1])
+        self.assertEqual(before, self.drawn("turn_beside_after"))
 
     def test_a_big_design_stays_inside_the_limits(self):
         text = self.run_pack("budget", "--duration", "1")

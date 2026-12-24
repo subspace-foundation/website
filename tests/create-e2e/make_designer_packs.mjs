@@ -6,7 +6,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
 import { designerFiles, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB } from "../../static/create/design.js";
-import { addDesignOnTop } from "../../static/create/open.js";
+import { addDesignOnTop, ON_TOP_LINES } from "../../static/create/open.js";
 import { Editor } from "../../static/create/editor.js";
 import { turnIntoLua } from "../../static/create/files-page.js";
 import { fieldByKey, PIVOTS, COMES_IN } from "../../static/create/help.js";
@@ -96,6 +96,10 @@ function longKeysDesign() {
   add("Long", 100, "a_very_long_hand_written_element_id_for_the_victory_banner_text", "outline", { color: "#000000", width: 1 });
   // 32 two-byte letters (64 bytes): a copy's cut at byte 55 would fall inside the 28th, so it steps back to 54.
   add("Wide", 200, "é".repeat(32), "shadow", { color: "#000000", dx: 1, dy: 1 });
+  // Three-byte letters (21, 63 bytes): the cut steps back to 54, after the 18th. Four-byte ones
+  // (16, 64 bytes): back to 52, after the 13th.
+  add("Euro", 300, "€".repeat(21), "shadow", { color: "#000000", dx: 1, dy: 1 });
+  add("Face", 400, "😀".repeat(16), "shadow", { color: "#000000", dx: 1, dy: 1 });
   return ed.design;
 }
 
@@ -534,6 +538,53 @@ const TURN_IMAGES = {
 // Files & Lua's Turn into Lua: the same drawing before and after.
 PACKS.turn_before = { ...TURN.before, images: TURN_IMAGES };
 PACKS.turn_after = { ...TURN.after, images: TURN_IMAGES };
+
+/**
+ * A design `build` makes, drawn as it is and again after `turns` (layer ids, in order) are turned
+ * into Lua, with `main` as scripts/main.lua: { before, after } packs, both with the draw spy.
+ */
+function turnCase(build, turns, main = MAIN_LUA_STUB) {
+  const ed = new Editor({ format: DESIGN_FORMAT, runtime: "1.1.0", elements: [], counters: [], rules: [] },
+    { scripts: { "scripts/main.lua": main } });
+  const add = (kind, group, fields) => {
+    const id = ed.add(kind, group);
+    for (const [k, v] of Object.entries(fields)) ed.set(id, k, v);
+    return id;
+  };
+  build(add);
+  const before = { design: JSON.parse(JSON.stringify(ed.design)), main: ed.scripts["scripts/main.lua"] + DRAW_SPY };
+  for (const g of turns) {
+    const t = turnIntoLua(ed, g);
+    if (!t.ok) throw new Error(`the ${g} layer should turn into Lua: ${t.why}`);
+  }
+  return { before, after: { design: ed.design, main: ed.scripts["scripts/main.lua"] + DRAW_SPY } };
+}
+// A panel with a text on it: the HUD layer, drawn after the panel, turns in after the rest.
+const panelUnder = (add) => {
+  add("panel", "panels", { anchor: "center", w: 300, h: 120, title: "Board" });
+  add("text", "hud", { anchor: "center", text: "On the board", outline: { color: "#000000", width: 1 } });
+  add("rect", "hud", { anchor: "center", y: 30, w: 200, h: 4, "opts.fill": true });
+};
+const OVER = turnCase(panelUnder, ["hud"]);
+PACKS.turn_over_before = OVER.before;
+PACKS.turn_over_after = OVER.after;
+// Then the panel too: each turned layer keeps its place, the panel's under the text.
+PACKS.turn_both_after = turnCase(panelUnder, ["hud", "panels"]).after;
+// A pack with its own HUD drawing and a design beside it: its own drawing stays first.
+const OWN = `-- A pack's own HUD, drawn before the design beside it.
+function on_draw_hud(ui)
+  ui.rect(10, 10, 80, 30, { color = '#203040', fill = true, key = 'own_box' })
+  ui.text(20, 16, 'Own', { color = '#ffffff', key = 'own_text' })
+end
+
+${ON_TOP_LINES.join("\n")}
+`;
+const BESIDE = turnCase((add) => {
+  add("rect", "hud", { anchor: "top-left", x: 40, y: 20, w: 60, h: 20, "opts.fill": true });
+  add("text", "hud", { anchor: "top-left", x: 45, y: 22, text: "Design" });
+}, ["hud"], OWN);
+PACKS.turn_beside_before = BESIDE.before;
+PACKS.turn_beside_after = BESIDE.after;
 
 // The smallest valid WAV: 1 sample of silence, 8 kHz mono 8-bit.
 function silence() {

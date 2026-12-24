@@ -10,8 +10,8 @@ import { page, installDocument, tick, El } from "./dom.mjs";
 import { openPack } from "../../static/create/open.js";
 import { buildPack } from "../../static/create/core.js";
 import { Editor } from "../../static/create/editor.js";
-import { designerFiles, writeDesign, readDesign, DESIGN_FORMAT, RUNTIME_VERSION, DESIGN_PATH, MAIN_PATH } from "../../static/create/design.js";
-import { createFilesView, openDesign, withScripts, turnLayer, lineNotes, fitKey, ownerOf } from "../../static/create/files-page.js";
+import { designerFiles, writeDesign, readDesign, DESIGN_FORMAT, RUNTIME_VERSION, DESIGN_PATH, MAIN_PATH, MAIN_LUA_STUB } from "../../static/create/design.js";
+import { createFilesView, openDesign, withScripts, turnLayer, turnIntoLua, lineNotes, fitKey, ownerOf, insertAfterLoad, brokenBytes } from "../../static/create/files-page.js";
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 const RUNTIME = await readFile(new URL("../../static/create/designer/runtime.lua", import.meta.url), "utf8");
@@ -24,9 +24,10 @@ after(() => undo());
 /** A design-made pack's zip, with `edit(text)` applied to its design.lua as a hand edit would. */
 async function designZip(design, edit = (t) => t, main = null) {
   const files = designerFiles(design, RUNTIME, main);
-  if (main !== null) files.push({ path: MAIN_PATH, data: enc.encode(main) });
+  if (main !== null) files.push({ path: MAIN_PATH, data: typeof main === "string" ? enc.encode(main) : main });
   const f = files.find((x) => x.path === DESIGN_PATH);
-  f.data = enc.encode(edit(writeDesign(design)));
+  const text = edit(writeDesign(design));
+  f.data = typeof text === "string" ? enc.encode(text) : text;
   const r = await buildPack({ meta: { pack_id: "test.files", version: "1.0.0", name: "Files", api_version: 2,
     description: "Opened in Files & Lua.", authors: ["Open SubSpace contributors"], license: "MIT", homepage: "" }, files });
   assert.ok(r.ok, JSON.stringify(r.problems));
@@ -44,7 +45,7 @@ const BOX = { id: "box", kind: "rect", anchor: "center", w: 160, h: 40, opts: { 
 async function openFiles(zip) {
   undo();
   const report = await openPack(zip);
-  const { $, el, body } = page(IDS);
+  const { $, el, body } = page(IDS, { "script-text": "textarea", "script-file": "select", "script-name": "input" });
   const restore = installDocument(body);
   // initScripts looks elements up and makes <option>s through `document`.
   Object.assign(globalThis.document, { getElementById: $, createElement: (tag) => el(tag) });
@@ -55,7 +56,7 @@ async function openFiles(zip) {
   const fixed = [];
   let ed = new Editor(opened.design, { scripts: opened.scripts });
   const files = () => withScripts(report.files.filter((f) => f.path !== DESIGN_PATH), ed.scripts)
-    .concat([{ path: DESIGN_PATH, data: enc.encode(session.broken ? session.broken.text : writeDesign(ed.design)) }]);
+    .concat([{ path: DESIGN_PATH, data: session.broken ? brokenBytes(session.broken) : enc.encode(writeDesign(ed.design)) }]);
   const view = createFilesView({
     $, el, ed: () => ed, session: () => session, files: async () => files(),
     onFixed: (d) => { fixed.push(d); session.broken = null; ed = new Editor(d, { scripts: ed.scripts }); hook(); },
@@ -67,7 +68,7 @@ async function openFiles(zip) {
   await tick();
   const rows = () => $("f-tree").all().filter((x) => x.tagName === "BUTTON" && x.className.startsWith("c2-frow"));
   return {
-    report, view, $, body, session, fixed, get ed() { return ed; }, rows,
+    report, view, $, body, session, fixed, get ed() { return ed; }, rows, files,
     row: (label) => rows().find((x) => x.getAttribute("aria-label") === label) ?? null,
     lines: () => $("f-show").all().filter((x) => x.className === "c2-dline"),
     turn: (label) => $("f-turn").labelled(`Turn the ${label} layer into Lua`),
@@ -116,7 +117,7 @@ test("design.lua line by line: every line as the next save writes it, each with 
   assert.match(t.$("f-head").textContent, /made by the designer.*change the design, not the file/s);
 });
 
-test("Turn into Lua: the layer goes to the end of main.lua and leaves the design; undo and redo, both at once", async () => {
+test("Turn into Lua: the layer goes into main.lua after the line that loads the design and leaves the design; undo and redo, both at once", async () => {
   const t = await openFiles(await designZip(design([TITLE, BOX])));
   const before = { design: structuredClone(t.ed.design), main: t.ed.scripts[MAIN_PATH] };
   const want = turnLayer(t.ed.design, "hud");
@@ -126,11 +127,18 @@ test("Turn into Lua: the layer goes to the end of main.lua and leaves the design
   await t.turn("HUD").fire("click");
   await tick();
   assert.deepEqual(t.ed.design.elements, []);
-  assert.equal(t.ed.scripts[MAIN_PATH], before.main.replace(/\n*$/, "\n") + want.lua);
-  assert.match(t.$("f-msg").textContent, /The HUD layer is Lua now, at the end of scripts\/main\.lua \(2 elements\)\. Undo puts it back\./);
+  assert.equal(t.ed.scripts[MAIN_PATH], insertAfterLoad(before.main, want.lua));
+  assert.match(t.$("f-msg").textContent, /The HUD layer is Lua now, in scripts\/main\.lua after the line that loads the design \(2 elements\)\. Undo puts it back\./);
   assert.equal(t.view.selected, MAIN_PATH);
   assert.equal(t.$("script-text").value, t.ed.scripts[MAIN_PATH], "the script editor shows the new Lua");
   assert.match(t.$("script-text").value, /-- HUD layer, turned into Lua by the pack creator \(2 elements: title, box\)\./);
+  // Between the line that loads the design and design.install, so install's hooks draw it.
+  const lines = t.ed.scripts[MAIN_PATH].split("\n");
+  const load = lines.findIndex((l) => l.startsWith("local design = require("));
+  assert.equal(lines[load + 2], "-- HUD layer, turned into Lua by the pack creator (2 elements: title, box).");
+  assert.ok(lines.findIndex((l) => l.startsWith("design.install(")) > lines.indexOf("-- (end of the HUD layer)"));
+  assert.match(t.ed.scripts[MAIN_PATH], /function design\.on_draw_hud\(ui\)\n {4}local W, H = ui\.width, ui\.height\n {4}ui\.text\(/,
+    "drawn before the rest of the design's HUD, as the layer was");
   assert.match(t.$("f-turn").textContent, /HUD.*Nothing in it\./s);
   t.ed.undo();
   await tick();
@@ -141,7 +149,7 @@ test("Turn into Lua: the layer goes to the end of main.lua and leaves the design
   t.ed.redo();
   await tick();
   assert.deepEqual(t.ed.design.elements, []);
-  assert.equal(t.ed.scripts[MAIN_PATH], before.main.replace(/\n*$/, "\n") + want.lua);
+  assert.equal(t.ed.scripts[MAIN_PATH], insertAfterLoad(before.main, want.lua));
 });
 
 test("a script typed in the editor is one undo step with the design's, and an undo shows in the editor", async () => {
@@ -252,6 +260,8 @@ test("a copy's key past 64 bytes is cut as the runtime cuts it: on a character, 
   const wide = fitKey(`${"é".repeat(32)}~s`);
   assert.match(wide, /^é{27}~[0-9a-f]{8}$/);
   assert.ok(new TextEncoder().encode(wide).length <= 64);
+  assert.match(fitKey(`${"€".repeat(21)}~s`), /^€{18}~[0-9a-f]{8}$/, "three-byte letters: back to 54 bytes");
+  assert.match(fitKey(`${"😀".repeat(16)}~s`), /^(😀){13}~[0-9a-f]{8}$/u, "four-byte letters: back to 52 bytes");
   assert.notEqual(fitKey(`${ascii}~o1`), fitKey(`${ascii}~o2`), "each copy keeps a key of its own");
 });
 
@@ -261,4 +271,143 @@ test("owner tags: the designer's file, the runtime with its version, and yours",
   assert.equal(ownerOf("scripts/designer/runtime.lua", "-- something else\n").tag, "runtime");
   assert.equal(ownerOf("scripts/hud.lua").tag, "yours");
   assert.equal(ownerOf("assets/a.png").tag, "yours");
+});
+
+test("a script with CRLF endings: opening, leaving it and saving change nothing; an edit keeps CRLF and undoes", async () => {
+  const crlf = MAIN_LUA_STUB.replace(/\n/g, "\r\n") + "print('mine')\r\n";
+  const t = await openFiles(await designZip(design([TITLE]), undefined, crlf));
+  assert.equal(t.ed.scripts[MAIN_PATH], crlf);
+  assert.equal(t.$("script-text").value, crlf.replace(/\r\n/g, "\n"), "a textarea keeps only LF");
+  // Leaving the script, saving (flush, as a save from any tab does) and coming back: no change.
+  await t.$("script-text").fire("blur");
+  t.view.flush();
+  await t.row("scripts/designer/design.lua, made by the designer").fire("click");
+  await t.row("scripts/main.lua, yours").fire("click");
+  t.view.flush();
+  assert.equal(t.ed.canUndo, false, "nothing to undo: the pack wasn't changed");
+  assert.equal(t.ed.scripts[MAIN_PATH], crlf);
+  assert.deepEqual((await t.files()).find((f) => f.path === MAIN_PATH).data, enc.encode(crlf));
+  // A real edit is written with the endings the file had, as one undo step.
+  await t.$("script-text").type(t.$("script-text").value + "print('more')\n");
+  t.view.flush();
+  assert.equal(t.ed.scripts[MAIN_PATH], crlf + "print('more')\r\n");
+  t.ed.undo();
+  await tick();
+  assert.equal(t.ed.scripts[MAIN_PATH], crlf);
+  assert.equal(t.ed.canUndo, false, "undo isn't trapped by a write-back");
+  t.view.flush();
+  assert.equal(t.ed.canUndo, false);
+});
+
+test("a script with mixed line endings is left exactly as it is until it's edited", async () => {
+  const mixed = MAIN_LUA_STUB + "print('a')\r\nprint('b')\nprint('c')\r\n";
+  const t = await openFiles(await designZip(design([TITLE]), undefined, mixed));
+  await t.$("script-text").fire("blur");
+  t.view.flush();
+  assert.equal(t.ed.scripts[MAIN_PATH], mixed);
+  assert.equal(t.ed.canUndo, false);
+});
+
+test("a main.lua that isn't text is left as it is: Turn into Lua and New script refuse to replace it", async () => {
+  const raw = new Uint8Array([0x2d, 0x2d, 0x20, 0xff, 0xfe, 0x0a, 0x70, 0x72, 0x69, 0x6e, 0x74, 0x0a]);
+  const t = await openFiles(await designZip(design([TITLE]), undefined, raw));
+  assert.equal(MAIN_PATH in t.ed.scripts, false);
+  assert.equal(t.view.selected, DESIGN_PATH, "it doesn't open in the script editor");
+  await t.row("scripts/main.lua, yours").fire("click");
+  assert.equal(t.$("f-script").hidden, true);
+  assert.match(t.$("f-show").textContent, /not text the creator can read \(UTF-8\)\. It stays in the pack as it is/);
+  const b = t.turn("HUD");
+  assert.equal(b.disabled, true);
+  assert.match(t.$("f-turn").textContent, /scripts\/main\.lua isn't text the creator can read \(UTF-8\)/);
+  await b.fire("click");
+  assert.equal(MAIN_PATH in t.ed.scripts, false);
+  assert.equal(t.ed.design.elements.length, 1);
+  // New script with no name makes main.lua when there's no script: here that would replace it.
+  await t.$("script-new").fire("click");
+  assert.equal(MAIN_PATH in t.ed.scripts, false);
+  assert.match(t.$("f-msg").textContent, /scripts\/main\.lua is in the pack but isn't text .* Give the new script another name\./);
+  t.$("script-name").value = "main";
+  await t.$("script-new").fire("click");
+  assert.equal(MAIN_PATH in t.ed.scripts, false);
+  assert.equal(t.$("script-name").value, "main", "the name is kept to change");
+  assert.deepEqual((await t.files()).find((f) => f.path === MAIN_PATH).data, raw, "saved as it came");
+  t.$("script-name").value = "hud";
+  await t.$("script-new").fire("click");
+  assert.equal(t.ed.scripts["scripts/hud.lua"], "");
+});
+
+test("New script: the heading, the owner note and the tree follow the script the editor opened", async () => {
+  const t = await openFiles(await designZip(design([TITLE])));
+  assert.equal(t.view.selected, MAIN_PATH);
+  t.$("script-name").value = "Score board";
+  await t.$("script-new").fire("click");
+  await tick();
+  assert.equal(t.$("script-text").value, "");
+  assert.equal(t.view.selected, "scripts/score-board.lua");
+  assert.match(t.$("f-head").textContent, /^scripts\/score-board\.lua.*yours/s);
+  assert.equal(t.row("scripts/score-board.lua, yours").getAttribute("aria-pressed"), "true");
+  assert.equal(t.row("scripts/main.lua, yours").getAttribute("aria-pressed"), "false");
+  // The picker does the same.
+  t.$("script-file").value = MAIN_PATH;
+  await t.$("script-file").fire("change");
+  await tick();
+  assert.equal(t.view.selected, MAIN_PATH);
+  assert.match(t.$("f-head").textContent, /^scripts\/main\.lua/);
+});
+
+test("Turn into Lua keeps the drawing order or says why it can't", () => {
+  const PANEL = { id: "board", kind: "panel", anchor: "center", w: 300, h: 120, title: "Board" };
+  const order = (els, g) => { const t = turnLayer(design(els), g, MAIN_LUA_STUB); return t.ok ? (t.before ? "before" : "after") : t.why; };
+  assert.equal(order([TITLE, BOX, PANEL], "hud"), "before");
+  assert.equal(order([PANEL, TITLE, BOX], "hud"), "after", "text over a panel stays over it");
+  assert.equal(order([PANEL, TITLE, BOX], "panels"), "before");
+  assert.equal(order([TITLE, PANEL, BOX], "hud"), "The HUD layer draws in between the rest of on_draw_hud (board), so plain Lua beside the design can't keep that order. In the Layers list, move its elements all up or all down past that one first.");
+  // The Layers list's own move puts it right: moving the box down passes the panel.
+  const ed = new Editor(design([TITLE, PANEL, BOX]), { scripts: { [MAIN_PATH]: MAIN_LUA_STUB } });
+  ed.move("box", "down");
+  assert.equal(turnLayer(ed.design, "hud", MAIN_LUA_STUB).ok, true);
+  assert.match(order([TITLE, PANEL, BOX], "panels"), /in between/);
+  // A world layer doesn't share the HUD's hook.
+  assert.equal(order([TITLE, { ...BOX, id: "w", layer: "world" }, BOX], "world"), "before");
+  // main.lua must still load the design before installing it.
+  const t = turnLayer(design([TITLE]), "hud", "print('no design here')\n");
+  assert.match(t.why, /has no line loading the design followed by design\.install/);
+  const noInstall = MAIN_LUA_STUB.replace("design.install()  -- designer\n", "");
+  assert.match(turnLayer(design([TITLE]), "hud", noInstall).why, /followed by design\.install/, "loaded but never installed");
+  const installFirst = noInstall.replace("local design = ", "design.install()  -- designer\nlocal design = ");
+  assert.match(turnLayer(design([TITLE]), "hud", installFirst).why, /followed by design\.install/, "installed before it's loaded");
+  assert.equal(turnLayer(design([TITLE]), "hud", false).ok, false);
+  assert.equal(turnLayer(design([TITLE]), "hud", null).ok, true, "no main.lua: the stub is written");
+});
+
+test("the caps count the whole hook, and a new element never takes a turned element's id", () => {
+  // 26 outlined texts are 234 keyed shapes, under 250; 20 panels in the same hook take it past.
+  const hud = Array.from({ length: 26 }, (_, i) => ({ id: `t${i}`, kind: "text", anchor: "top-left", text: "x", outline: { color: "#000000", width: 1 } }));
+  const panels = Array.from({ length: 20 }, (_, i) => ({ id: `p${i}`, kind: "panel", anchor: "center", w: 10, h: 10 }));
+  assert.equal(turnLayer(design(hud), "hud").ok, true);
+  const t = turnLayer(design([...hud, ...panels]), "hud");
+  assert.match(t.why ?? "", /^The design draws too much in on_draw_hud to write this layer out the same: 254 draws and 254 keyed shapes, past the runtime's 990 and 250, where it starts leaving outline and shadow copies out\.$/);
+  assert.equal(turnLayer(design([...hud, ...panels.map((p) => ({ ...p, layer: "world" }))]), "hud").ok, true, "another hook's elements don't count");
+  const ed = new Editor(design([{ id: "text", kind: "text", anchor: "top", text: "Hi" }]), { scripts: { [MAIN_PATH]: MAIN_LUA_STUB } });
+  assert.ok(turnIntoLua(ed, "hud").ok);
+  assert.equal(ed.design.elements.length, 0);
+  assert.equal(ed.add("text", "hud"), "text2", "“text” is a key the turned Lua draws with");
+});
+
+test("a design.lua that doesn't read and isn't UTF-8 is saved byte for byte until it's edited", async () => {
+  const bad = (s) => {
+    const b = enc.encode(s.replace("y = 40,", "y = 40 + 2, -- \u00e9"));
+    const at = b.indexOf(0xc3);
+    b[at] = 0xe9; b[at + 1] = 0x20; // Latin-1 "é" and a space: not UTF-8
+    return b;
+  };
+  const zip = await designZip(design([TITLE]), bad);
+  const t = await openFiles(zip);
+  const sent = (await openPack(zip)).files.find((f) => f.path === DESIGN_PATH).data;
+  assert.ok(t.session.broken);
+  assert.deepEqual((await t.files()).find((f) => f.path === DESIGN_PATH).data, sent);
+  assert.deepEqual(brokenBytes(t.session.broken), sent);
+  const area = t.$("f-show").labelled("design.lua text");
+  await area.type(area.value.replace("40 + 2", "42"));
+  assert.deepEqual(brokenBytes(t.session.broken), enc.encode(area.value), "edited: what's typed");
 });

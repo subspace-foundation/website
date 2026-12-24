@@ -107,6 +107,9 @@ function distance(a, b) {
   return prev[b.length];
 }
 
+/** Whether two script texts are the same but for line endings (a textarea keeps only LF). */
+export const sameText = (a, b) => a.replace(/\r\n?/g, "\n") === b.replace(/\r\n?/g, "\n");
+
 // ---------------------------------------------------------------- DOM
 
 export function initScripts(creator) {
@@ -146,13 +149,16 @@ export function initScripts(creator) {
     editor.scrollTop = 0;
   }
 
+  // A textarea holds lines ending in LF whatever the file had, so a script is written back only
+  // when its text really changed, and with the CRLF endings it came with.
   function flush() {
     clearTimeout(saveTimer);
     if (!current) return;
     const f = creator.files().find((x) => x.path === current);
-    const bytes = enc.encode(editor.value);
-    if (f && dec.decode(f.data) === editor.value) return;
-    creator.putFile(current, bytes);
+    const was = f ? dec.decode(f.data) : null;
+    if (was !== null && sameText(was, editor.value)) return;
+    const text = was !== null && was.includes("\r\n") ? editor.value.replace(/\r?\n/g, "\r\n") : editor.value;
+    creator.putFile(current, enc.encode(text));
   }
 
   function renderLines() {
@@ -246,19 +252,25 @@ export function initScripts(creator) {
     }
   });
   editor.addEventListener("blur", flush);
-  pick.addEventListener("change", () => { open(pick.value); renderLines(); check(); });
+  pick.addEventListener("change", () => { open(pick.value); renderLines(); check(); creator.opened?.(current); });
   $("api-filter").addEventListener("input", (e) => renderApi(e.target.value));
   $("script-new").addEventListener("click", () => {
     const raw = $("script-name").value.trim() || (scripts().length ? "" : "main.lua");
     if (!raw) { $("script-name").focus(); return; }
-    $("script-name").value = "";
     let name = raw.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9._-]/g, "").replace(/^\.+/, "");
     if (!name) return;
     if (!name.endsWith(".lua")) name += ".lua";
     const path = `scripts/${name}`;
+    // A file the pack holds that isn't text is never replaced by an empty script.
+    if (creator.unreadable?.(path)) {
+      creator.say?.(`${path} is in the pack but isn't text the creator can read (UTF-8): it stays as it is. Give the new script another name.`);
+      return;
+    }
+    $("script-name").value = "";
     if (!creator.files().some((f) => f.path === path)) creator.putFile(path, enc.encode(""));
     open(path);
     renderPicker();
+    creator.opened?.(path);
     editor.focus();
   });
 
@@ -268,7 +280,7 @@ export function initScripts(creator) {
     if (editor.matches(":focus")) return;
     renderPicker();
     const f = current && creator.files().find((x) => x.path === current);
-    if (f && dec.decode(f.data) !== editor.value) {
+    if (f && !sameText(dec.decode(f.data), editor.value)) {
       clearTimeout(saveTimer);
       editor.value = dec.decode(f.data);
       renderLines();

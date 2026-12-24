@@ -254,6 +254,11 @@ export class Editor {
   freshId(stem) {
     const base = stem.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[^a-z]+/, "").slice(0, 28) || "element";
     const taken = new Set(this.design.elements.map((e) => e.id));
+    // A layer turned into Lua keeps its elements' ids as the keys of its draw calls: a new element
+    // with one of them would share a key with a shape the pack's own Lua draws.
+    for (const text of Object.values(this.scripts)) {
+      for (const m of text.matchAll(/key = '((?:[^'\\]|\\.)*)'/g)) taken.add(m[1].replace(/\\(.)/g, "$1").split("~")[0]);
+    }
     if (!taken.has(base)) return base;
     for (let n = 2; ; n++) if (!taken.has(base + n)) return base + n;
   }
