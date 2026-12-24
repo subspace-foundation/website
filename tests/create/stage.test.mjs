@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { meterRows, OverrunWindow, healthText, detect, missingText, EVENTS, SCENES, soundRow, SOUND_VOICES,
-  TIMED, GAP, clampTimed, timedKills, stepTimes, tryPlan, createLiveStage, createPlanRunner, reloadedText, wireTimed } from "../../static/create/stage.js";
+  TIMED, GAP, clampTimed, timedKills, stepTimes, tryPlan, createLiveStage, createPlanRunner, reloadedText, wireTimed,
+  createStageEvents } from "../../static/create/stage.js";
 import { page } from "./dom.mjs";
 import { trySteps } from "../../static/create/rules.js";
 
@@ -145,6 +146,54 @@ test("the timed controls start at their ranges, pull a typed value back into the
   await go.fire("click");
   assert.deepEqual(plans, [{ steps: Array(10).fill(["kill.mine", ""]), every: 0.5 }]);
   assert.deepEqual(read(), { n: 10, every: 0.5 });
+});
+
+/** The editor page's stage events on a plan runner with a fake clock and a reload line. */
+function stagePage() {
+  const c = clock();
+  const fired = [];
+  const runner = createPlanRunner((kind) => fired.push(kind), c);
+  const { el } = page([]);
+  const reloadLine = el("p", {});
+  const events = createStageEvents({ runner, reloadLine, now: () => "10:02:03" });
+  return { c, fired, runner, reloadLine, events };
+}
+
+test("opening a pack stops the last pack's plan and clears its reload line", () => {
+  const t = stagePage();
+  t.runner.run(timedKills({ n: 5, every: 1 }));
+  t.c.advance(1500);
+  t.events.reloaded("quiet");
+  assert.equal(t.reloadLine.textContent, "Reloaded at 10:02:03.");
+  t.events.opened();
+  t.c.advance(10000);
+  assert.deepEqual(t.fired, ["kill.mine", "kill.mine"], "no kill of the last pack's plan after the open");
+  assert.equal(t.runner.pending, 0);
+  assert.equal(t.reloadLine.textContent, "", "the last pack's reload is not this one's");
+});
+
+test("Back stops a running plan and leaves the reload line", () => {
+  const t = stagePage();
+  t.events.reloaded("reloaded");
+  t.runner.run(timedKills({ n: 3, every: 2 }));
+  t.c.advance(100);
+  t.events.back();
+  t.c.advance(10000);
+  assert.deepEqual(t.fired, ["kill.mine"]);
+  assert.equal(t.reloadLine.textContent, reloadedText("reloaded", "10:02:03"));
+});
+
+test("the reload line shows in Live only, and says when and how the pack reloaded", () => {
+  const t = stagePage();
+  t.events.mode("sketch");
+  assert.equal(t.reloadLine.hidden, true);
+  t.events.mode("live");
+  assert.equal(t.reloadLine.hidden, false);
+  t.events.reloaded("reloaded");
+  assert.equal(t.reloadLine.textContent, "Reloaded at 10:02:03. This build of the client also says so in its chat for a few seconds.");
+  t.events.mode("sketch");
+  assert.equal(t.reloadLine.hidden, true, "hidden in Sketch, text kept for Live");
+  assert.match(t.reloadLine.textContent, /^Reloaded at/);
 });
 
 test("the line under the stage after a reload says whether the chat says it too", () => {
