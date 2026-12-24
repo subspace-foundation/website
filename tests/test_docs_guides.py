@@ -66,8 +66,17 @@ class DocsGuides(unittest.TestCase):
             self.assertIn(h, owners)
         ref = self.pages["arena-owner-reference"]
         for h in ("First: claim your name", "Making an arena", "What owners and co-mods can do", "Commands",
-                  "For everyone", "Owners and co-mods, in their own arena", "Staff", "The site", "Limits"):
+                  "For everyone", "Owners and co-mods, in their own arena", "Staff", "The site", "Limits",
+                  "Staff levels and scopes"):
             self.assertIn(f">{h}</h", ref)
+
+    def test_the_reference_explains_staff_levels_and_scopes(self):
+        # website#501: what each level does in an arena, where a level holds, and an older zone
+        ref = self.pages["arena-owner-reference"]
+        self.assertIn('href="#levels"', ref)
+        for words in ("moderator", "super moderator", "operator", "(public)", "<code>duel2</code>",
+                      "zonelink_arenas", "older than 0.28.0"):
+            self.assertIn(words, ref)
 
     def test_every_link_is_a_page_the_site_builds_or_a_section_here(self):
         for k, text in self.pages.items():

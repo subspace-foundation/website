@@ -9,6 +9,7 @@
   <a href="#name">First: claim your name</a>
   <a href="#making">Making an arena</a>
   <a href="#roles">What owners and co-mods can do</a>
+  <a href="#levels">Staff levels and scopes</a>
   <a href="#commands">Commands</a>
   <a href="#site">The site</a>
   <a href="#limits">Limits</a>
@@ -46,6 +47,19 @@
     <li><strong>Controls</strong>, where the zone allows them: who may enter (open, hidden from the in-game <code>?arena</code> list, or invite only), a restart now or at a set time, and the arena's greeting and timed messages. Kicks, bans, chat moderation and zone-wide messages stay with the zone's staff.</li>
     <li><strong>Staff</strong> who own or co-mod an arena keep their own staff group there when the zone's staff list names them in that arena; other staff in your arena stay staff.</li>
   </ul>
+</section>
+
+<section class="guide-sec" aria-labelledby="levels">
+  <h2 class="h2" id="levels">Staff levels and scopes</h2>
+  <p>Zones from Foundation Server 0.28.0 use the classic staff levels: <strong>player</strong>, <strong>moderator</strong>, <strong>super moderator</strong> and <strong>operator</strong>. Each group a zone uses ranks at one of them. The arena's owner counts as a super moderator in their arena, and a co-mod as a moderator.</p>
+  <p>A level holds where the group holds, which is its <strong>scope</strong>:</p>
+  <ul class="guide-list">
+    <li><strong>Zone-wide:</strong> the player's group in the zone's staff list for every arena, or the default group.</li>
+    <li><strong>One arena:</strong> a staff list line for that arena. A line for <code>duel</code> also covers its numbered copies (<code>duel2</code>), and <code>(public)</code> covers the zone's public arenas.</li>
+    <li><strong>Your own arena:</strong> owning it, or being its co-mod while it is open.</li>
+  </ul>
+  <p>In an arena, a <strong>moderator</strong> changes its settings, its game modes' settings and its timers, runs its bots and uses its controls (a restart, the messages). A <strong>super moderator</strong> also puts on the map, level files and pack, adds and removes game modes and bundles, decides who may enter, names co-mods and edits scripts. Deciding on arena requests (approve, decline, suspend, close, reopen, give to another player) needs <code>zonelink_arenas</code> in the zone-wide group.</p>
+  <p>On My arenas, the bar shows your group in the arena you're editing and its level, and each part shows only the tools that level gives. On My zones, <strong>For the zone's staff</strong> shows only to staff who decide on arenas. The site asks the zone each time a page opens. The zone still checks every change, and its operator's switches still apply, to staff too. A zone older than 0.28.0 can't say, so the site shows the tools as before and the zone decides.</p>
 </section>
 
 <section class="guide-sec" aria-labelledby="commands">

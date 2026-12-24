@@ -75,6 +75,56 @@
 .ma-map-small canvas { max-width: 300px; }
 .ma-readgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 8px 16px; align-items: start; }
 
+/* The map's labels read for each bundle (static/arena-builder/modes.js, website#475): the spots a
+   game mode needs, ✓ with what the map has and ● with a Place it button for what it lacks, and the
+   Add list ordered by what the map already fits. */
+.ab-need { width: 100%; list-style: none; margin: 0; padding: 0; font-size: 14px; color: var(--muted); }
+.ab-need li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
+.ab-need .grow { flex: 1; min-width: 0; }
+.ab-need .ok { color: var(--ok); }
+.ab-need .miss { color: var(--warn); }
+.ab-need .unused { color: var(--signal); }
+.ab-need .going { color: var(--warn); }
+.of-need { flex-basis: 100%; margin-top: 4px; }
+.of-need:empty { display: none; }
+.of-offer-need { color: var(--warn); }
+.of-add > .of-offer-note { margin: 8px 0 0; }
+
+/* Map and modes' map (static/arena-builder/place.js, website#476): the arena's map with its labels
+   beside the game modes, staying in view while the list scrolls. Place it zooms it in place, with a
+   note to click the map; what is placed is a draft until Put on. */
+.ma-mapsplit { grid-template-columns: minmax(0, 440px) minmax(0, 1fr); }
+.ma-mapcol { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ma-mapcol > .ma-map, .ma-mapcol > .acts, .ma-mapcol > .hint { margin: 0; }
+.ma-mapside { min-width: 0; }
+.ma-mapside > .ma-part > .ow-part:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.ab-bmap { margin: 0; }
+.ab-bmap .ab-map {
+  display: block; width: 100%; aspect-ratio: 1; background: var(--ground);
+  border: 1px solid var(--line-2); border-radius: var(--r-s); image-rendering: pixelated; touch-action: manipulation;
+}
+.ab-bmap[data-placing] .ab-map { cursor: crosshair; border-color: var(--warn); box-shadow: 0 0 0 3px var(--warn-dim); }
+/* a base is dragged on the map: the finger draws its rectangle, and doesn't pan the page */
+.ab-bmap[data-placing="rect"] .ab-map { touch-action: none; }
+.ab-bmap .ab-map:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+.ab-held { margin: 0; border: 1px solid #43361A; background: var(--warn-dim); border-radius: var(--r); padding: 10px 14px; color: var(--ink); font-size: 14px; }
+.ab-bmap figcaption { margin: 6px 0 0; }
+.ab-placing, .ab-draft { border: 1px solid var(--line-2); border-radius: var(--r); padding: 12px 14px; }
+.ab-placing { border-color: #43361A; background: var(--warn-dim); }
+.ab-placing-head, .ab-draft-head { margin: 0; color: var(--ink); font-size: 15px; }
+.ab-placing-head b { color: var(--warn); font-weight: 600; }
+.ab-placing .hint { margin: 4px 0 0; }
+.ab-draft { background: var(--raised); }
+.ab-placing .acts, .ab-draft .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ab-placing .formmsg { margin: 8px 0 0; }
+.ab-placing .formmsg:empty, .ma-mapcol > .formmsg:empty { display: none; }
+.ma-mapcol > .formmsg { margin: 0; }
+.ab-confirm { margin-top: 10px; border-left: 2px solid var(--warn); padding: 2px 10px; }
+.ab-confirm:empty, .ab-after:empty { display: none; }
+.ab-reload { margin-top: 0; }
+.ab-confirm p { margin: 0 0 8px; }
+.ab-bar .ab-pending { cursor: help; }
+
 /* the bots part's own arena picker is replaced by this page's arena */
 .ma-bots .bt-lead { margin-top: 0; }
 
@@ -83,6 +133,7 @@
   .ab-bar .select { min-width: 0; max-width: 100%; }
   .ab-menu { position: static; flex-direction: row; flex-wrap: wrap; }
   .ab-split { grid-template-columns: minmax(0, 1fr); }
+  .ma-mapcol { position: static; }
 }
 
 #ma-list { margin-top: 20px; }
@@ -97,3 +148,81 @@
 .ma-studio > .formmsg:empty { display: none; }
 .ma-studio-root { margin-top: 12px; padding-bottom: 0; min-width: 0; }
 .ma-classic { margin-top: 8px; }
+
+/* The Scripts tab (script-editor.js): the arena's own Lua scripts. A list of rows (name, state, size,
+   switch, Open, Remove), the editor, the log and the saved data, each a section with a rule above. */
+.sc-part { display: grid; gap: 20px; min-width: 0; }
+.sc-part > .hint, .sc-part > .formmsg { margin: 0; max-width: 72ch; }
+.sc-part > .formmsg:empty { display: none; }
+.sc-sub { margin: 0 0 10px; font: 600 15px var(--display); color: var(--ink); }
+.sc-list, .sc-editor, .sc-log, .sc-data { padding-top: 16px; border-top: 1px solid var(--line); min-width: 0; }
+.sc-list > .hint { margin: 0; }
+
+.sc-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sc-row {
+  display: grid; align-items: center; gap: 8px 14px;
+  grid-template-columns: minmax(8ch, 1.2fr) minmax(0, 1.6fr) auto auto auto auto;
+  padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised);
+}
+.sc-row[data-open="1"] { border-color: var(--signal); box-shadow: 0 0 0 1px var(--signal-dim) inset; }
+.sc-name { font: 600 15px var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.sc-state { font-size: 14px; color: var(--muted); }
+.sc-state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--faint); vertical-align: 1px; }
+.sc-state[data-state="running"] { color: var(--ink); }
+.sc-state[data-state="running"]::before { background: var(--ok); }
+.sc-state[data-state="failed"] { color: var(--err); }
+.sc-state[data-state="failed"]::before { background: var(--err); }
+.sc-state[data-state="stopped"]::before { background: var(--warn); }
+.sc-size { margin: 0; font: 13px var(--mono); white-space: nowrap; }
+.sc-switch { white-space: nowrap; }
+
+.sc-confirm {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  padding: 12px 14px; border: 1px solid var(--warn); border-radius: var(--r); background: var(--warn-dim);
+}
+.sc-confirm > p, .sc-confirm > label { flex: 1 0 100%; margin: 0; color: var(--ink); }
+.sc-confirm > form { flex: 1 0 100%; }
+
+.sc-new-form, .sc-wipe-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.sc-new-form > label { flex: 1 0 100%; font-size: 14px; color: var(--muted); }
+.sc-new-name, .sc-wipe-name {
+  flex: 0 1 26ch; min-width: 0; font: 15px var(--mono); color: var(--ink);
+  background: var(--ground); border: 1px solid var(--line-2); border-radius: var(--r); padding: 7px 10px;
+}
+.sc-new > .hint, .sc-new > .formmsg { margin: 6px 0 0; }
+.sc-new > .formmsg:empty { display: none; }
+
+.sc-editor[hidden] { display: none; }
+.sc-code-label { display: block; margin-bottom: 8px; font: 600 14px var(--mono); color: var(--ink); }
+.sc-code {
+  display: block; box-sizing: border-box; width: 100%; min-height: 18em; resize: vertical;
+  font: 14px/1.55 var(--mono); color: var(--ink); tab-size: 2; white-space: pre; overflow: auto;
+  background: var(--ground); border: 1px solid var(--line-2); border-radius: var(--r); padding: 12px 14px;
+}
+.sc-code:focus, .sc-new-name:focus, .sc-wipe-name:focus { outline: none; border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-dim); }
+.sc-code[readonly] { color: var(--text); background: var(--surface); }
+.sc-bytes { margin: 6px 0 0; font: 13px var(--mono); }
+.sc-editor > .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; }
+.sc-editor > .formmsg { margin: 8px 0 0; overflow-wrap: anywhere; }
+
+.sc-log > .hint { margin: 0 0 10px; max-width: 72ch; }
+.sc-log-lines { max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--ground); }
+.sc-log-lines > p { margin: 0; padding: 10px 14px; }
+.sc-events { list-style: none; margin: 0; padding: 6px 0; font: 13px/1.6 var(--mono); }
+.sc-event { padding: 2px 14px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sc-event + .sc-event { border-top: 1px solid var(--line); }
+.sc-log-again { margin-top: 8px; }
+
+.sc-store { margin: 0 0 10px; max-width: 72ch; }
+.sc-data > .formmsg { margin: 8px 0 0; }
+.sc-data > .formmsg:empty { display: none; }
+
+@media (max-width: 600px) {
+  .sc-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .sc-state, .sc-size { grid-column: 1 / -1; }
+  .sc-name { grid-column: 1; }
+  .sc-switch { grid-column: 2; grid-row: 1; }
+  .sc-open, .sc-remove { justify-self: start; }
+  .sc-new-name, .sc-wipe-name { flex: 1 1 100%; }
+}
+.sc-new:empty { display: none; }
