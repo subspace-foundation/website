@@ -508,8 +508,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       button: (text, cls) => button(text, cls),
       check: async (settings, current = () => true) => {
         if (ownChecks) return { own: true };
-        await paceDryRuns();
-        if (left() || !current()) return null; // overtaken while it waited its turn: not sent
+        // overtaken before its turn or while it waited: not sent, and its slot isn't taken
+        if (!(await paceDryRuns(() => !left() && current()))) return null;
         const a = dryRunAnswer(await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings, dry_run: true }));
         if (!a || left()) return null;
         if (a.own) ownChecks = true;

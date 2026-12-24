@@ -641,6 +641,38 @@ test("overlapping calls take their slots in turn rather than all waking at once"
   assert.deepEqual(waits, [2000, 4000], "the second waits one gap, the third two");
 });
 
+test("website#526: a check overtaken while it waits takes no slot, so the next isn't kept waiting", async () => {
+  let t = 1000, live = true;
+  const waits = [];
+  // an edit while it sleeps overtakes the check waiting
+  const pace = pacer(2000, () => t, async (ms) => { waits.push(ms); t += ms; live = false; });
+  assert.equal(await pace(), true, "sent at once");
+  assert.equal(await pace(() => live), false, "overtaken while it waited: not sent");
+  assert.deepEqual(waits, [2000]);
+  assert.equal(await pace(), true);
+  assert.deepEqual(waits, [2000], "the next check goes at once: the gap since the last one sent has passed");
+  // overtaken before its turn (queued behind another): no wait at all, no slot
+  t += 5000;
+  waits.length = 0;
+  const first = pace();
+  const gone = pace(() => false);
+  const next = pace();
+  assert.equal(await gone, false);
+  assert.deepEqual(waits, [], "it never waited: it was out of date before its turn");
+  assert.deepEqual(await Promise.all([first, next]), [true, true]);
+  assert.deepEqual(waits, [2000], "one gap, for the check after the first; none for the one never sent");
+});
+
+test("website#526: a sleep that oversleeps: the gap runs from when the check is sent", async () => {
+  let t = 1000;
+  const waits = [];
+  const pace = pacer(2000, () => t, async (ms) => { waits.push(ms); t += ms + 700; });
+  await pace();
+  await pace(); // asked to sleep 2000, woke 700 late: sent at 3700
+  await pace();
+  assert.deepEqual(waits, [2000, 2000], "the third waits a full gap after the second was sent");
+});
+
 /** A check the test answers when it chooses: { kit's check, calls [{settings, current}], answer(r) }. */
 function heldCheck() {
   const calls = [];
@@ -676,6 +708,64 @@ test("an edit while the zone checks drops its answer: the review stays shut and 
   await settle();
   assert.doesNotMatch(rowOf(sec, "capture_text").textContent, /did not take/, "the just-edited control isn't marked");
   assert.equal(sec.querySelector(".lk-review").hidden, true);
+});
+
+test("website#526: a row's \"Use the zone's look\" is off while a check is pending, so the late answer can't overwrite its message", async () => {
+  const held = heldCheck();
+  const { sec, sent } = kitFor({ check: held.check });
+  await rowOf(sec, "capture_text").querySelector("input").type_("{team} SCORES");
+  void sec.button("Save…").click();
+  await settle();
+  const use = rowOf(sec, "style").button("Use the zone's look");
+  assert.equal(use.disabled, true, "waits for the check");
+  await use.click();
+  await settle();
+  assert.deepEqual(sent, [], "a disabled row button writes nothing");
+  held.answer(clean);
+  await settle();
+  assert.equal(rowOf(sec, "style").button("Use the zone's look").disabled, false, "back on once the zone answers");
+  await rowOf(sec, "style").button("Use the zone's look").click();
+  await settle();
+  assert.deepEqual(sent, [{ "look.style": null }]);
+  assert.match(sec.querySelector(".lk-msg").textContent, /^Applied: /);
+});
+
+test("website#526: rows drawn again while a check is pending have \"Use the zone's look\" off until it answers", async () => {
+  const held = heldCheck();
+  let write;
+  const save = (settings) => new Promise((done) => { write = () => done({ ok: true, data: { ok: { feature: { settings: { "look.accent": "#112233" } } } } }); });
+  const { sec } = kitFor({ check: held.check, save, own: { "look.style": "neon", "look.accent": "#112233" } });
+  void rowOf(sec, "style").button("Use the zone's look").click(); // its write is still on its way…
+  await rowOf(sec, "capture_text").querySelector("input").type_("{team} SCORES");
+  void sec.button("Save…").click(); // …when a check starts
+  await settle();
+  write(); // the write answers: the rows are drawn again, the check still pending
+  await settle();
+  const use = rowOf(sec, "accent").button("Use the zone's look");
+  assert.ok(use, "drawn again from the write's answer");
+  assert.equal(use.disabled, true, "drawn off while the check is pending");
+  assert.match(sec.querySelector(".lk-msg").textContent, /^Applied: /, "the write's answer");
+  held.answer(clean);
+  await settle();
+  assert.equal(rowOf(sec, "accent").button("Use the zone's look").disabled, false);
+  assert.match(sec.querySelector(".lk-msg").textContent, /^Applied: /, "the check's late answer doesn't replace it");
+});
+
+test("website#526: a row write with no answer while a check began leaves its button off until the check answers", async () => {
+  const held = heldCheck();
+  let write;
+  const save = () => new Promise((done) => { write = () => done(null); });
+  const { sec } = kitFor({ check: held.check, save });
+  void rowOf(sec, "style").button("Use the zone's look").click();
+  await rowOf(sec, "capture_text").querySelector("input").type_("{team} SCORES");
+  void sec.button("Save…").click();
+  await settle();
+  write(); // no answer from the zone: the row isn't drawn again
+  await settle();
+  assert.equal(rowOf(sec, "style").button("Use the zone's look").disabled, true, "still off: the check is pending");
+  held.answer(clean);
+  await settle();
+  assert.equal(rowOf(sec, "style").button("Use the zone's look").disabled, false);
 });
 
 test("Reset is off while Save's check is pending, so their answers can't mix; Reset's own review follows (website#508)", async () => {

@@ -10,7 +10,7 @@ import { ownerEditors } from "./editors.mjs";
 import {
   zoneHasOwnerFeatures, featuresMax, ownerList, ownerOf, ownerFields, installable, settingsArgs,
   installArgs, fieldProblem, valueWords, stateWords, featureRefusal, FEATURES_DEFAULT,
-  placedValues, placedWords, needsPlacing, SPOTS_NOTE,
+  placedValues, placedWords, needsPlacing, SPOTS_NOTE, DRY_RUN_GAP,
 } from "../../static/zone-owner-features.js";
 import { schemaFor, packChoiceSettings, packChoiceLabel, readForm, needsValue } from "../../static/zone-features.js";
 import { Elvl } from "../../static/map/elvl.js";
@@ -1096,6 +1096,31 @@ test("an owner opens a bundle's Look, sets what [owner] allows, and applies it t
   await box.querySelector(".lk-review").button("Apply").click();
   await settle();
   assert.deepEqual(writes(fetch)[1].settings, { "look.banner": null, "look.capture_text": null });
+});
+
+test("website#526: a dry run overtaken while it waits its turn isn't sent, and doesn't delay the next (real clock, about 2 s)", async () => {
+  const fetch = hudSite();
+  const { part } = await openFeatures(fetch);
+  await byLabel(part, "Look of CTF HUD").click();
+  await settle();
+  const box = lookBox(part);
+  const until = async (cond, ms = 6000) => { const end = Date.now() + ms; while (!cond() && Date.now() < end) await tick(); };
+  const text = lookRow(box, "capture_text").querySelector("input");
+  await text.type_("{team} SCORES");
+  await box.button("Save…").click();
+  await until(() => dryRuns(fetch).length === 1 && !box.button("Save…").disabled); // after any earlier test's gap
+  assert.equal(dryRuns(fetch).length, 1);
+  await text.type_("{team} WINS");
+  void box.button("Save…").click();
+  await settle();
+  assert.equal(dryRuns(fetch).length, 1, "the second waits its turn, a gap after the first");
+  await text.type_("{team} TAKES IT"); // overtaken while it waits
+  await until(() => !box.button("Save…").disabled, DRY_RUN_GAP + 3000);
+  assert.equal(dryRuns(fetch).length, 1, "the overtaken check is never sent");
+  void box.button("Save…").click();
+  await settle();
+  assert.equal(dryRuns(fetch).length, 2, "the next goes at once: the gap since the last sent has passed");
+  assert.deepEqual(dryRuns(fetch)[1].settings, { "look.capture_text": "{team} TAKES IT" });
 });
 
 test("the zone's dry run refuses a look value: it shows on its control with what would still change, and nothing is written (website#508)", async () => {
