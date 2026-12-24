@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   MOMENTS, ACTIONS, KEYS, CATALOGUE, BURSTS, burstLook, parseMoment, momentId, momentOf, ruleTitle,
-  ruleProblems, neverShown, newRule, newAction, trySteps, actionKind, MAX_WITHIN, SOUND_LIMITS, soundUse,
+  ruleProblems, neverShown, newRule, newAction, trySteps, actionKind, MAX_WITHIN, SOUND_LIMITS, soundUse, PLACES, UNKNOWN_SOUND_SECONDS, soundKey,
 } from "../../static/create/rules.js";
 
 const runtime = readFileSync(new URL("../../static/create/designer/runtime.lua", import.meta.url), "utf8");
@@ -192,7 +192,7 @@ function actionProblems(a, sounds = ["sounds/a.wav"]) {
 
 test("a sound's pitch and the voice it names are checked", () => {
   const PITCH = "pitch: Pitch is 0.5 to 2: 1 is the sound's own rate.";
-  const KEY = "key: A sound's name while it plays is 1 to 64 characters.";
+  const KEY = "key: A sound's name while it plays is 1 to 64 bytes.";
   assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", volume: 0.8, pitch: 1 }), []);
   assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", pitch: 0.5 }), [], "the bounds are in");
   assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", pitch: 2 }), []);
@@ -204,6 +204,9 @@ test("a sound's pitch and the voice it names are checked", () => {
   assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", key: 7 }), [KEY]);
   assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", key: "k".repeat(65) }), [KEY]);
   assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", key: "k".repeat(64) }), []);
+  // Bytes, as the client counts: 32 two-byte characters fit, 33 don't.
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", key: "é".repeat(32) }), []);
+  assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/a.wav", key: "é".repeat(33) }), [KEY]);
   assert.deepEqual(actionProblems({ act: "sound" }), ["asset: Pick a sound."]);
   assert.deepEqual(actionProblems({ act: "sound", asset: "sounds/gone.wav" }), ["asset: The pack has no sounds/gone.wav."]);
   // With no list of the pack's sounds, only a missing file is a problem.
@@ -243,25 +246,71 @@ test("a new Music action starts as a looping track at full volume", () => {
 
 test("SOUND_LIMITS are the client's own, and soundUse counts what the rules could ask for", () => {
   assert.deepEqual(SOUND_LIMITS, { starts: 8, voices: 16 });
-  const use = (rules) => soundUse({ elements: [], counters: [], rules });
-  const on = (when, actions) => ({ id: "r", when, actions });
+  assert.equal(UNKNOWN_SOUND_SECONDS, 10);
+  const lengths = { "sounds/a.wav": 0.5, "sounds/long.wav": 3, "sounds/huge.wav": 30 };
+  const use = (rules, seconds = (p) => lengths[p] ?? null) => soundUse({ elements: [], counters: [], rules }, { seconds });
+  const on = (when, actions, extra = {}) => ({ id: "r", when, actions, ...extra });
   const one = { act: "sound", asset: "sounds/a.wav" };
   assert.deepEqual(use([]), { starts: 0, voices: 0 });
   assert.deepEqual(use([on("load", [one])]), { starts: 1, voices: 1 });
-  // A moment that repeats over and over starts as often as it runs.
+  // A rule the design repeats starts as many times as fit in the second: every 5 s is still one
+  // start in the worst second, never a fifth of one; every 0.3 s is four.
   assert.deepEqual(use([on("every.0.5", [one])]), { starts: 2, voices: 1 });
-  assert.deepEqual(use([on("every.5", [one])]), { starts: 0.2, voices: 1 });
-  // "In a row": as often as the count in a row needs, in its seconds.
-  const chain = (cond) => use([{ ...on("kill.mine", [one]), within: 2, cond }]);
-  assert.deepEqual(chain({ chain_is: 3 }), { starts: 1.5, voices: 1 });
-  assert.deepEqual(chain({ chain_at_least: 3 }), { starts: 1.5, voices: 1 });
-  assert.deepEqual(chain({}), { starts: 0.5, voices: 1 });
-  // A voice the design names holds one however often it starts; one it doesn't, holds a new voice each.
-  const named = { act: "sound", asset: "sounds/a.wav", key: "ding" };
-  assert.deepEqual(use([on("kill.mine", [named, { ...named }])]), { starts: 2, voices: 1 });
+  assert.deepEqual(use([on("every.5", [one])]), { starts: 1, voices: 1 });
+  assert.deepEqual(use([on("every.0.3", [one])]), { starts: 4, voices: 2 });
+  assert.deepEqual(use([on("every.0.05", [one])]), { starts: 20, voices: 10 });
+  // A voice is held as long as the sound plays: 3 s every 0.5 s holds 6; a 3 s sound on a kill
+  // (the game's moments count once a second) holds 3.
+  const long = { act: "sound", asset: "sounds/long.wav" };
+  assert.deepEqual(use([on("every.0.5", [long])]), { starts: 2, voices: 6 });
+  assert.deepEqual(use([on("kill.mine", [long])]), { starts: 1, voices: 3 });
+  // Pitch changes how long it plays: twice as fast is half as long, half as fast twice.
+  assert.deepEqual(use([on("every.0.5", [{ ...long, pitch: 2 }])]), { starts: 2, voices: 3 });
+  assert.deepEqual(use([on("every.0.5", [{ ...long, pitch: 0.5 }])]), { starts: 2, voices: 12 });
+  // A length not known (an .ogg, a file the pack lacks) is taken as the most a sound plays, 10 s,
+  // and a longer one is cut there.
+  const unknown = { act: "sound", asset: "sounds/theme.ogg" };
+  assert.deepEqual(use([on("kill.mine", [unknown])]), { starts: 1, voices: 10 });
+  assert.deepEqual(use([on("kill.mine", [{ act: "sound", asset: "sounds/huge.wav" }])]), { starts: 1, voices: 10 });
+  assert.deepEqual(use([on("kill.mine", [one])], () => null), { starts: 1, voices: 10 }, "no lengths at all");
+  // Exactly N in a row runs once a chain, and the next chain starts after a gap of its "within".
+  const chainIs = (within, sound = long) => use([on("kill.mine", [sound], { within, cond: { chain_is: 3 } })]);
+  assert.deepEqual(chainIs(2), { starts: 1, voices: 2 });
+  assert.deepEqual(chainIs(0.5), { starts: 1, voices: 3 }, "never more than the game's own rate");
+  assert.deepEqual(chainIs(5), { starts: 1, voices: 1 });
+  // At least N in a row runs on every one after the Nth: the game's rate.
+  assert.deepEqual(use([on("kill.mine", [long], { within: 2, cond: { chain_at_least: 3 } })]), { starts: 1, voices: 3 });
+  // A sound the design names holds one voice however often it starts; one it doesn't, a voice each.
+  const named = { act: "sound", asset: "sounds/long.wav", key: "ding" };
+  assert.deepEqual(use([on("every.0.5", [named, { ...named }])]), { starts: 4, voices: 1 });
   assert.deepEqual(use([on("load", [one]), on("load", [{ ...one }])]), { starts: 2, voices: 2 });
   // Music is one track and has no such limit; a sound with no file starts nothing.
   assert.deepEqual(use([on("load", [{ act: "music", asset: "sounds/theme.ogg" }])]), { starts: 0, voices: 0 });
   assert.deepEqual(use([on("load", [{ act: "sound", asset: "" }])]), { starts: 0, voices: 0 });
   assert.deepEqual(use([on("load", [{ act: "show", target: "b" }, one])]), { starts: 1, voices: 1 });
+});
+
+test("every place a burst or sound can be at is one the runtime places", () => {
+  assert.deepEqual(PLACES.map((p) => p.id), ["me", "killed", "killer", "flag"]);
+  for (const p of PLACES) {
+    const named = p.id === "killed" || p.id === "killer"
+      ? runtime.includes("where == 'killed' or where == 'killer'")
+      : runtime.includes(`where == '${p.id}'`);
+    assert.ok(named, `runtime.lua places ${p.id}`);
+  }
+  assert.match(runtime, /oss\.flags and oss\.flags\(\)/, "the flag comes from what the client draws");
+});
+
+test("soundKey: a short name for a sound's voice, the same for the same file", () => {
+  assert.equal(soundKey("sounds/a.wav"), soundKey("sounds/a.wav"));
+  assert.notEqual(soundKey("sounds/a.wav"), soundKey("sounds/b.wav"));
+  assert.equal(soundKey(""), "sound:811c9dc5", "FNV-1a's offset basis for nothing");
+  assert.equal(soundKey("a"), "sound:e40c292c", "FNV-1a of one byte");
+  for (const p of ["sounds/a.wav", `sounds/${"x".repeat(500)}.wav`, `sounds/${"é".repeat(100)}.ogg`]) {
+    const k = soundKey(p);
+    assert.match(k, /^sound:[0-9a-f]{8}$/);
+    // A key the rule check takes is one the client takes: 1 to 64 bytes.
+    const d = { elements: [], counters: [], rules: [{ id: "r", when: "load", actions: [{ act: "sound", asset: p, key: k }] }] };
+    assert.deepEqual(ruleProblems(d, { sounds: [p] }), []);
+  }
 });

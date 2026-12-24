@@ -13,6 +13,7 @@ import { buildPack, sha256Hex } from "../../static/create/core.js";
 import { writeManifest } from "../../static/create/manifest.js";
 import { designerFiles, DESIGN_PATH, RUNTIME_PATH, MAIN_PATH } from "../../static/create/design.js";
 import { TONES, wavBytes, soundPath } from "../../static/create/sounds.js";
+import { ogg } from "./ogg.mjs";
 import { openPack, ownPackId, addDesignOnTop, rewriteManifest, packBytes, ON_TOP_LINES, BLANK_DESIGN } from "../../static/create/open.js";
 import { packStore, memoryBackend, savedWhen } from "../../static/create/store.js";
 
@@ -124,9 +125,61 @@ test("a Lua pack opens as files, with every check passing", async () => {
   assert.equal(r.mainIsText, true);
   const latin = await openPack(await pack([{ path: lua.path, data: new Uint8Array([0x2d, 0x2d, 0x20, 0xe9, 0x0a]) }]));
   assert.equal(latin.mainIsText, false); // so "Add a design on top" isn't offered
-  assert.deepEqual(r.checks.map((c) => c.ok), [true, true, true, true]);
+  assert.deepEqual(r.checks.map((c) => c.ok), [true, true, true, true, true]);
   assert.match(r.checks[2].text, /^Limits: .* of 4 MiB, 3 of 256 files$/);
-  assert.match(r.checks[3].text, /Sounds: 1 WAV/);
+  assert.equal(r.checks[3].text, "Sounds: 1 WAV, each one the client reads");
+  assert.equal(r.checks[4].text, "Sound limits: every sound within the pack format's channels, sample rates and 10 seconds");
+});
+
+test("an opened pack's sounds are held to the pack format's sound limits, Ogg Vorbis too", async () => {
+  // With an .ogg added as the designer adds one (packBytes; buildPack's own path check predates Ogg).
+  const withFiles = async (files) => {
+    const base = await openPack(await pack([lua], { api_version: 2 }));
+    return openPack(await packBytes(base, { files: [...base.files, ...files] }));
+  };
+  const theme = { path: "sounds/theme.ogg", data: ogg({ samples: 44100 * 60 }) };
+  const good = await withFiles([chime, theme]);
+  const soundChecks = (r) => r.checks.filter((c) => /^(Sound|sounds\/)/.test(c.text)).map((c) => [c.note ? "note" : c.ok ? "pass" : "fail", c.text]);
+  // A long track plays as music; as a sound it's cut at 10 s, which a note says. The pack still
+  // loads, so it opens.
+  assert.deepEqual(soundChecks(good), [
+    ["pass", "Sounds: 1 WAV and 1 Ogg Vorbis, each one the client reads"],
+    ["note", "Sound limits: sounds/theme.ogg: A sound plays at most 10 seconds and is cut off after that; music plays a track of any length."],
+  ]);
+  assert.equal(good.ok, true);
+  assert.deepEqual(good.sounds.map((x) => [x.path, x.ok, x.plays, x.seconds]),
+    [["sounds/chime.wav", true, true, good.sounds[0].seconds], ["sounds/theme.ogg", true, true, 60]]);
+  // Within every limit, it says so; only where it ran: an .ogg that gives no length isn't "10 seconds".
+  assert.deepEqual(soundChecks(await withFiles([chime])), [
+    ["pass", "Sounds: 1 WAV, each one the client reads"],
+    ["pass", "Sound limits: every sound within the pack format's channels, sample rates and 10 seconds"]]);
+  assert.deepEqual(soundChecks(await withFiles([{ path: "sounds/first.ogg", data: ogg().subarray(0, 58) }]))[1],
+    ["pass", "Sound limits: every sound within the pack format's channels and sample rates"]);
+  // One outside the channels plays nothing: a note that says what to do, and the pack still opens.
+  // One the decoder can't read at all fails, as a bad WAV always has.
+  const wide = await withFiles([{ path: "sounds/wide.ogg", data: ogg({ channels: 6 }) }]);
+  assert.deepEqual(soundChecks(wide), [
+    ["pass", "Sounds: 1 Ogg Vorbis, each one the client reads"],
+    ["note", "Sound limits: sounds/wide.ogg: A pack's sounds are mono or stereo: save this as 1 or 2 channels. As it is, it plays nothing."]]);
+  assert.equal(wide.ok, true);
+  assert.equal(wide.sounds[0].plays, false);
+  const opus = await withFiles([{ path: "sounds/opus.ogg", data: ogg({ head: new TextEncoder().encode("OpusHead".padEnd(30, "\0")) }) }]);
+  assert.deepEqual(soundChecks(opus), [
+    ["fail", "sounds/opus.ogg: This is Ogg Opus. Sounds and music play Ogg Vorbis: export it as Ogg Vorbis and try again."]]);
+  assert.equal(opus.ok, false);
+});
+
+test("an opened pack lists what its own Lua plays, and the files it names that aren't there", async () => {
+  const main = { path: "scripts/main.lua", data: enc.encode("oss.sound('sounds/chime.wav')\r\noss.music('sounds/gone.ogg')\r\noss.sound(name)\n") };
+  const helper = { path: "scripts/lib/fx.lua", data: enc.encode("-- oss.sound('sounds/no.wav')\noss.sound('sounds/fx.wav')\n") };
+  const r = await openPack(await pack([main, helper, chime]));
+  assert.deepEqual(r.luaSounds.map((c) => [`${c.path}:${c.line}`, `oss.${c.fn}(${c.arg})`, c.missing]), [
+    ["scripts/lib/fx.lua:2", "oss.sound('sounds/fx.wav')", true],
+    ["scripts/main.lua:1", "oss.sound('sounds/chime.wav')", false],
+    ["scripts/main.lua:2", "oss.music('sounds/gone.ogg')", true],
+    ["scripts/main.lua:3", "oss.sound(name)", false],
+  ]);
+  assert.deepEqual((await openPack(await pack([lua]))).luaSounds, [], "none in a pack whose Lua plays nothing");
 });
 
 test("a designer pack opens as a design", async () => {
@@ -288,6 +341,6 @@ test("saving a one-at-a-time group upgrades the opened pack's runtime", async (t
   assert.equal(dec.decode(unchanged.find((f) => f.path === RUNTIME_PATH).data), old);
   ed.set(group, "one_at_a_time", true);
   const saved = await openPack(await packBytes(report, { files: await editorFiles(other, ed.design) }));
-  assert.equal(saved.design.runtime, "1.3.0");
+  assert.equal(saved.design.runtime, "1.4.0");
   assert.equal(dec.decode(saved.files.find((f) => f.path === RUNTIME_PATH).data), runtime);
 });

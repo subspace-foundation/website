@@ -9,8 +9,9 @@
 // 8000 to 48000 Hz, 8- or 16-bit, and 10 seconds for a sound played as a sound. checkSounds is what
 // the client's decoder takes; checkPackSounds refuses what the client would refuse (channels, rate)
 // and only notes what plays but is outside the format (24-bit, over 10 seconds). Music is a track of
-// any length, and .ogg is the format for it: taken as it is, since the page can't read a Vorbis
-// header or play one back.
+// any length, and Ogg Vorbis is the format for it: readOgg reads its channels and sample rate from
+// the Vorbis identification header, as the client does before decoding, and its length from the
+// last page, so an .ogg is held to the same limits. The page doesn't play one back.
 //
 // Everything down to the DOM section is pure, for node tests.
 
@@ -76,6 +77,51 @@ export function readWave(bytes) {
   };
 }
 
+/**
+ * Reads an Ogg Vorbis file's identification header, as the client reads it before decoding any of
+ * it (pack-format "Sound limits"). Returns `{ ok: true, channels, sampleRate, seconds }` (seconds
+ * from the last page's granule position, or null when the file doesn't say) or
+ * `{ ok: false, message }` with a message to show as is. The header is the first packet of the
+ * first page: "\x01vorbis", a version of 0, channels (1 byte) and the sample rate (4 bytes, little
+ * endian). Anything else in an Ogg file (Opus, FLAC, Speex) is not Vorbis, and plays nothing.
+ */
+export function readOgg(bytes) {
+  const no = (message) => ({ ok: false, message });
+  const str = (at, n) => String.fromCharCode(...bytes.subarray(at, at + n));
+  if (bytes.length < 27 || str(0, 4) !== "OggS") {
+    return no("This is not an Ogg file: it must start with OggS. Export it as Ogg Vorbis and try again.");
+  }
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const segments = bytes[26];
+  const at = 27 + segments;
+  if (bytes.length < at + 30) return no("The Ogg file's first page is cut short.");
+  if (bytes[at] !== 1 || str(at + 1, 6) !== "vorbis") {
+    const what = str(at, 8) === "OpusHead" ? "Ogg Opus" : str(at + 1, 4) === "FLAC" ? "Ogg FLAC" : "not Ogg Vorbis";
+    return no(`This is ${what}. Sounds and music play Ogg Vorbis: export it as Ogg Vorbis and try again.`);
+  }
+  if (dv.getUint32(at + 7, true) !== 0) return no("The Ogg file's Vorbis version isn't 0. Export it again as Ogg Vorbis.");
+  const channels = bytes[at + 11];
+  const sampleRate = dv.getUint32(at + 12, true);
+  if (!channels || !sampleRate) return no("The Ogg file's Vorbis header has no channels or no sample rate.");
+  // The length: the granule position (samples per channel) of the stream's last page.
+  const serial = dv.getUint32(14, true);
+  let seconds = null;
+  for (let i = bytes.length - 27; i >= at && i >= bytes.length - 65536 - 27; i--) {
+    if (bytes[i] !== 0x4f || str(i, 4) !== "OggS" || bytes[i + 4] !== 0 || dv.getUint32(i + 14, true) !== serial) continue;
+    const lo = dv.getUint32(i + 6, true), hi = dv.getUint32(i + 10, true);
+    if (hi === 0xffffffff && lo === 0xffffffff) continue; // a page where no packet ends
+    if (hi < 0x200000) seconds = (hi * 2 ** 32 + lo) / sampleRate;
+    break;
+  }
+  return { ok: true, channels, sampleRate, seconds };
+}
+
+/** A one-line description of an Ogg Vorbis file, such as "Ogg Vorbis, 62.50 s, 44100 Hz, stereo". */
+export function describeOgg(o) {
+  const ch = o.channels === 1 ? "mono" : o.channels === 2 ? "stereo" : `${o.channels} channels`;
+  return `Ogg Vorbis, ${o.seconds === null ? "length not given" : `${o.seconds.toFixed(2)} s`}, ${o.sampleRate} Hz, ${ch}`;
+}
+
 /** The sound as one Float32Array per channel, -1 to 1, for Web Audio. */
 export function waveChannels(w) {
   const out = Array.from({ length: w.channels }, () => new Float32Array(w.frames));
@@ -124,7 +170,7 @@ export function packSoundProblem(w) {
  * The page adds the file and says, since the author may well mean a long one as music.
  */
 export function packSoundNote(w) {
-  if (!PACK_SOUND.bits.includes(w.bits)) return `${w.bits}-bit samples are outside a pack's 8- or 16-bit, though the client plays them.`;
+  if (w.bits !== undefined && !PACK_SOUND.bits.includes(w.bits)) return `${w.bits}-bit samples are outside a pack's 8- or 16-bit, though the client plays them.`;
   if (w.seconds > PACK_SOUND.maxSeconds) return `A sound plays at most ${PACK_SOUND.maxSeconds} seconds and is cut off after that; music plays a track of any length.`;
   return null;
 }
@@ -218,10 +264,9 @@ export const isSound = (path) => /^sounds\/.+\.(wav|wa2)$/.test(path);
 
 /**
  * Whether a pack path is an Ogg Vorbis sound: the format music plays in, and one a pack needs
- * api_version 2 for (lua-client-api "Sound and music"). The client decodes it as it plays, so the
- * ten seconds and the 16 MiB held at once don't bind it; its channels and sample rate are read from
- * the header and refused outside them, as for a WAV. The page can't read a Vorbis header or play one
- * back, so it takes the file as it is and says nothing about it.
+ * api_version 2 for (lua-client-api "Sound and music"). Played as music it's decoded as it plays, so
+ * it has no ten-second limit; its channels and sample rate are read from the header and refused
+ * outside the limits, as for a WAV (readOgg).
  */
 export const isOgg = (path) => /^sounds\/.+\.ogg$/.test(path);
 
@@ -247,20 +292,21 @@ export function checkSounds(files) {
  * Sound files to add, as checkSounds, but held to what a pack's sounds may be (PACK_SOUND) as well
  * as to what the client's decoder takes. A file the client would refuse outright (packSoundProblem)
  * is not added; one that plays but is outside the pack format (packSoundNote) is added, with its note
- * in the message. `files` are { name, data }; an .ogg is taken as it is, since the page can't read a
- * Vorbis header. Returns { added, refused, message, ok }, `ok` false when any file was refused.
+ * in the message. `files` are { name, data }; an .ogg is read with readOgg and held to the same
+ * limits. Returns { added, refused, message, ok }, `ok` false when any file was refused.
  */
 export function checkPackSounds(files) {
   const added = [], refused = [], noted = [];
   for (const f of files) {
-    if (/\.ogg$/i.test(f.name)) { added.push({ path: oggPath(f.name), data: f.data }); continue; }
-    const w = readWave(f.data);
+    const ogg = /\.ogg$/i.test(f.name);
+    const w = ogg ? readOgg(f.data) : readWave(f.data);
     if (!w.ok) { refused.push(`${f.name}: ${w.message}`); continue; }
     const problem = packSoundProblem(w);
     if (problem) { refused.push(`${f.name}: ${problem}`); continue; }
-    added.push({ path: soundPath(f.name), data: f.data });
+    const path = ogg ? oggPath(f.name) : soundPath(f.name);
+    added.push({ path, data: f.data });
     const note = packSoundNote(w);
-    if (note) noted.push(`${soundPath(f.name).slice(7)}: ${note}`);
+    if (note) noted.push(`${path.slice(7)}: ${note}`);
   }
   const parts = [];
   if (added.length) parts.push(`Added ${added.map((a) => a.path).join(", ")}.`);
@@ -274,19 +320,22 @@ export function checkPackSounds(files) {
  * path then line order: `fn` is "sound" or "music", `asset` the file the call names when it's a
  * string literal (else null: a variable, a concatenation, or nil), and `arg` what was written.
  *
- * A rough read of the text, not a Lua parser: it looks only at scripts/*.lua (never
- * scripts/designer/, the runtime's own calls) and drops -- comments, so a call inside a comment or a
- * string can be listed by mistake. It's for showing an author what their scripts do with sound; the
+ * A rough read of the text, not a Lua parser: it looks at every scripts/**.lua but those in
+ * scripts/designer/ (the runtime's own calls) and drops each line from its first "--", so a call in
+ * a long comment or a string can be listed by mistake, and one after a "--" inside a string missed.
+ * Lines end at LF or CRLF. It's for showing an author what their scripts do with sound; the
  * designer never changes a script, and a call it misses is still the pack's own.
  */
 export function luaSoundCalls(files) {
   const dec = new TextDecoder();
   const out = [];
   for (const f of files) {
-    if (!/^scripts\/[^/]+\.lua$/.test(f.path || "")) continue;
+    const path = f.path || "";
+    if (!/^scripts\/.+\.lua$/.test(path) || path.startsWith("scripts/designer/")) continue;
     const text = typeof f.data === "string" ? f.data : dec.decode(f.data || new Uint8Array());
-    text.split("\n").forEach((raw, i) => {
-      const line = raw.replace(/--.*$/, "");
+    text.split(/\r?\n/).forEach((raw, i) => {
+      const cut = raw.indexOf("--");
+      const line = cut < 0 ? raw : raw.slice(0, cut);
       for (const m of line.matchAll(/\boss\.(sound|music)\s*\(\s*('[^']*'|"[^"]*"|[\w.:]+)/g)) {
         const q = m[2][0];
         out.push({ path: f.path, line: i + 1, fn: m[1], asset: q === "'" || q === '"' ? m[2].slice(1, -1) : null, arg: m[2] });
@@ -294,6 +343,25 @@ export function luaSoundCalls(files) {
     });
   }
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line));
+}
+
+/**
+ * What the page says about one of the pack's sounds, from its path and bytes: { text, refused,
+ * playable, seconds }. `text` is the line under its name (what's wrong, or what it is), `refused`
+ * whether the client won't play it (said as an error), `playable` whether the page can play it back
+ * (a WAV it reads), and `seconds` its length, or null when the file doesn't say.
+ */
+export function soundInfo(path, data) {
+  const ogg = isOgg(path);
+  const w = ogg ? readOgg(data) : readWave(data);
+  if (!w.ok) return { text: w.message, refused: true, playable: false, seconds: null };
+  const problem = packSoundProblem(w);
+  return {
+    text: problem || packSoundNote(w) || (ogg ? describeOgg(w) : describeWave(w)),
+    refused: !!problem,
+    playable: !ogg && !problem,
+    seconds: w.seconds,
+  };
 }
 
 /** A tone from TONES as a pack sound: `name` is what the user typed (or the tone's own name). */

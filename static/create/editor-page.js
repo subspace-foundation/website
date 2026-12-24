@@ -12,7 +12,7 @@ import { writeDesign, readDesign, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } f
 import { packBytes } from "./open.js";
 import { createLiveStage, detect, missingText, meterRows, healthText, OverrunWindow, EVENTS, SCENES } from "./stage.js";
 import { createWhenView } from "./when-page.js";
-import { isSound, isOgg, readWave, describeWave, checkPackSounds, packSoundProblem, packSoundNote, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
+import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
 
 const enc = new TextEncoder();
@@ -39,9 +39,25 @@ export async function editorFiles(files, design) {
 
 const playWave = wavePlayer();
 const kib = (n) => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${Math.round(n / 1024)} KiB` : `${(n / 1048576).toFixed(2)} MiB`);
-// The pack format's aim since 0.5.0: a pack an arena requires, or that draws a HUD, is at most
-// 2.5 MiB, so it downloads in a few seconds. Under the 4 MiB limit, but past it the page says so.
+// The pack format's advice since 0.5.0: a pack an arena requires, or that draws a game mode's HUD,
+// SHOULD be at most 2.5 MiB, so it downloads in a few seconds. Under the 4 MiB limit, a pack past it
+// still loads, so the page says so as a warning.
 const PACK_AIM = 2621440;
+
+/** A pack sound's length in seconds, from its header (an .ogg's from its last page); null when the
+ * pack hasn't got it, it isn't a sound, or the file doesn't say. The When tab's meters use it. */
+export function soundSeconds(files, path) {
+  const f = files.find((x) => x.path === path);
+  return f && (isSound(path) || isOgg(path)) ? soundInfo(path, f.data).seconds : null;
+}
+
+/** The line under the assets about the pack's size: { text, warn }, `warn` past the 2.5 MiB advice. */
+export function packSizeNote(bytes) {
+  return {
+    text: `The pack is ${kib(bytes)} of 4 MiB. A pack an arena requires should be at most 2.5 MiB, so it downloads in a few seconds. Images are PNG or BMP; a grid font is an image of 16 × 6 cells. Sounds are WAV, WA2 or Ogg Vorbis.`,
+    warn: bytes > PACK_AIM,
+  };
+}
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ANCHOR_NAMES = {
   "top-left": "top left", top: "top centre", "top-right": "top right", left: "middle left", center: "centre",
@@ -548,24 +564,20 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     renderSize();
   }
 
-  // Sounds: WAV and WA2 checked as a pack's sounds are, an .ogg taken as it is (the page can't read
-  // a Vorbis header or play one back); one a rule plays can't be removed.
+  // Sounds: WAV, WA2 and Ogg Vorbis checked as a pack's sounds are (the page plays back only a WAV).
+  // What the client refuses is said as an error; what plays but is outside the pack format is a
+  // note, since the author may well mean a long one as music. One a rule plays can't be removed.
   function renderSounds() {
     const list = session.files.filter((f) => isSound(f.path) || isOgg(f.path));
     $("e-sounds").replaceChildren(...list.map((f) => {
-      const ogg = isOgg(f.path);
-      const w = ogg ? null : readWave(f.data);
-      // What the client refuses is said as an error; what plays but is outside the pack format is a
-      // note, since the author may well mean a long one as music.
-      const info = ogg ? "Ogg Vorbis, the format music plays in"
-        : !w.ok ? w.message : packSoundProblem(w) || packSoundNote(w) || describeWave(w);
-      const used = soundRuleUses(f.path);
+      const info = soundInfo(f.path, f.data);
+      const used = ed.soundUses(f.path);
       return el("li", {},
         el("span", { class: "c2-row-main" }, code(f.path.slice(7)), el("br"),
-          el("span", { class: !ogg && !w.ok ? "c2-msg err" : "muted", textContent: `${info} · ${kib(f.data.length)}${used.length ? ` · rule${used.length > 1 ? "s" : ""} ${used.join(", ")}` : ""}` })),
-        ...(w && w.ok ? [el("button", { type: "button", class: "c2-lact", textContent: "Play", "aria-label": `Play ${f.path}`, onclick: () => playWave(f.data) })] : []),
+          el("span", { class: info.refused ? "c2-msg err" : "muted", textContent: `${info.text} · ${kib(f.data.length)}${used.length ? ` · rule${used.length > 1 ? "s" : ""} ${used.join(", ")}` : ""}` })),
+        ...(info.playable ? [el("button", { type: "button", class: "c2-lact", textContent: "Play", "aria-label": `Play ${f.path}`, onclick: () => playWave(f.data) })] : []),
         el("button", { type: "button", class: "c2-lact", textContent: "Remove", "aria-label": `Remove ${f.path}`, onclick: () => {
-          const problem = soundRemoveProblem(f.path);
+          const problem = ed.soundRemoveProblem(f.path);
           if (problem) { assetMsg(problem, false); return; }
           session.files = session.files.filter((x) => x.path !== f.path);
           assetMsg(`Removed ${f.path.slice(7)}.`, true);
@@ -573,24 +585,6 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
           renderAll(true);
         } }));
     }));
-  }
-
-  /**
-   * The rules (by number from 1) that play a pack sound, as a sound or as music. The Editor's own
-   * soundUses counts sound actions only; a track a music rule plays is as much in use as one a rule
-   * plays as a sound, and this page is where a sound is removed.
-   */
-  function soundRuleUses(path) {
-    const rules = [];
-    ed.rules.forEach((r, i) => { if ((r.actions || []).some((a) => (a.act === "sound" || a.act === "music") && a.asset === path)) rules.push(i + 1); });
-    return rules;
-  }
-
-  /** Why a sound can't leave the pack (a rule plays it), or null when it can. Changes nothing. */
-  function soundRemoveProblem(path) {
-    const rules = soundRuleUses(path);
-    if (!rules.length) return null;
-    return `${path.replace(/^sounds\//, "")} is played by rule${rules.length > 1 ? "s" : ""} ${rules.join(", ")}: change ${rules.length > 1 ? "them" : "it"} first.`;
   }
 
   function assetMsg(text, ok) {
@@ -616,8 +610,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   }
 
   function renderSize() {
-    $("e-size").textContent = `The pack is ${kib(lastZip)} of 4 MiB. A pack an arena requires is at most 2.5 MiB, so it downloads in a few seconds. Images are PNG or BMP; a grid font is an image of 16 × 6 cells. Sounds are WAV, WA2 or Ogg Vorbis.`;
-    $("e-size").classList.toggle("c2-warn", lastZip > PACK_AIM);
+    const note = packSizeNote(lastZip);
+    $("e-size").textContent = note.text;
+    $("e-size").classList.toggle("c2-warn", note.warn);
   }
 
   async function addImages(fileList) {
@@ -921,6 +916,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     $, el, ed: () => ed,
     // Music plays any of the pack's sounds, an .ogg as much as a WAV, so the pickers offer both.
     sounds: () => (session ? session.files.map((f) => f.path).filter((p) => isSound(p) || isOgg(p)) : []),
+    soundSeconds: (path) => soundSeconds(session?.files ?? [], path),
     luaSounds: () => (session ? luaSoundCalls(session.files) : []),
     addSounds: (files) => (session ? addSounds(files) : Promise.resolve([])),
     fire: (steps) => { if (steps) fire(steps); },

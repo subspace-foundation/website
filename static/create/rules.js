@@ -87,6 +87,7 @@ export const PLACES = [
   { id: "me", label: "my ship" },
   { id: "killed", label: "the killed ship, if on screen" },
   { id: "killer", label: "the killer's ship, if on screen" },
+  { id: "flag", label: "the nearest flag, if drawn" },
 ];
 
 /** Burst looks to start from: oss.burst fields. The author can change each after. */
@@ -277,7 +278,7 @@ export function ruleProblems(design, { sounds = null } = {}) {
         else if (sounds && !sounds.includes(a.asset)) out.push({ ...aat, field: "asset", message: `The pack has no ${a.asset}.` });
         if (a.volume !== undefined && !(isNum(a.volume) && a.volume >= 0 && a.volume <= 1)) out.push({ ...aat, field: "volume", message: "Volume is 0 to 1." });
         if (a.pitch !== undefined && !(isNum(a.pitch) && a.pitch >= 0.5 && a.pitch <= 2)) out.push({ ...aat, field: "pitch", message: "Pitch is 0.5 to 2: 1 is the sound's own rate." });
-        if (a.key !== undefined && !(typeof a.key === "string" && a.key.length >= 1 && a.key.length <= 64)) out.push({ ...aat, field: "key", message: "A sound's name while it plays is 1 to 64 characters." });
+        if (a.key !== undefined && !(typeof a.key === "string" && a.key.length >= 1 && new TextEncoder().encode(a.key).length <= 64)) out.push({ ...aat, field: "key", message: "A sound's name while it plays is 1 to 64 bytes." });
       }
       if (a.act === "music") {
         if (a.asset === "") out.push({ ...aat, field: "asset", message: "Pick a track to play, or stop the music." });
@@ -300,27 +301,57 @@ export function ruleProblems(design, { sounds = null } = {}) {
 export const SOUND_LIMITS = { starts: 8, voices: 16 };
 
 /**
- * How hard a design's rules press on sound at the worst moment, as { starts, voices }: `starts` the
- * most the rules could start in a second, `voices` how many of the pack's sounds they could hold at
- * once. A rule that runs every `param` seconds starts its sounds that often; one with "within" as
- * often as its count in a row needs. Music counts for neither: the client plays one track at a time,
- * and has no such limit. A sound with a name while it plays (a `key`) replaces that voice, so it
- * holds one however often it starts; one without holds a new voice each start.
+ * The name a sound's voice plays under when it replaces one still playing: "sound:" and 8 hex digits
+ * of an FNV-1a hash of the file's pack path. A key is 1 to 64 bytes (lua-client-api "Sound options")
+ * and a path can be longer, so the path itself won't do; the same file always gets the same name.
  */
-export function soundUse(design) {
+export function soundKey(path) {
+  let h = 0x811c9dc5;
+  for (const b of new TextEncoder().encode(String(path))) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+  return `sound:${h.toString(16).padStart(8, "0")}`;
+}
+
+/** How long a sound holds a voice when its length isn't known: the most a sound plays. */
+export const UNKNOWN_SOUND_SECONDS = 10;
+
+/**
+ * How often a rule can run inside `secs` seconds at the worst moment. A rule the design repeats
+ * (every N s) runs as many times as fit; one that counts exactly N in a row runs once a chain, and a
+ * chain starts again only after a gap longer than its "within", so those fit too. Any other moment
+ * is the game's (a kill, a key, a goal) and is counted as happening once a second: the design can't
+ * know more, and the client's caps hold whatever really happens.
+ */
+function runsIn(r, secs) {
+  const { kind, param } = parseMoment(r.when);
+  if (kind === "load") return 1;
+  if (kind === "every" && param > 0) return Math.ceil(secs / param - 1e-9);
+  const atGameRate = Math.max(1, Math.ceil(secs - 1e-9));
+  if (r.within > 0 && r.cond?.chain_is !== undefined) return Math.min(atGameRate, Math.max(1, Math.ceil(secs / r.within - 1e-9)));
+  return atGameRate;
+}
+
+/**
+ * How hard a design's rules press on sound at the worst moment, as { starts, voices }: `starts` the
+ * most sounds its rules could start inside one second, `voices` the most of the pack's sounds they
+ * could hold at once. A sound holds a voice for as long as it plays: `seconds(path)` is its length
+ * (null when not known, so UNKNOWN_SOUND_SECONDS), over its pitch, and the voices it needs are the
+ * starts that fit inside that time. A sound with a name while it plays (a `key`) replaces its own
+ * voice, so each name holds one however often it starts. Music counts for neither: it's one track,
+ * and has no such limit.
+ */
+export function soundUse(design, { seconds = () => null } = {}) {
   let starts = 0;
   let voices = 0;
   const named = new Set();
   for (const r of design.rules || []) {
-    const { kind, param } = parseMoment(r.when);
-    const c = r.cond || {};
-    const seconds = kind === "every" && param > 0 ? param : 0;
-    const per = r.within > 0 ? (c.chain_is ?? c.chain_at_least ?? 1) / r.within : seconds > 0 ? 1 / seconds : 1;
     for (const a of r.actions || []) {
       if (a.act !== "sound" || !a.asset) continue;
-      starts += per;
-      if (typeof a.key === "string" && a.key) named.add(a.key);
-      else voices++;
+      starts += runsIn(r, 1);
+      if (typeof a.key === "string" && a.key) { named.add(a.key); continue; }
+      const len = seconds(a.asset);
+      const pitch = isNum(a.pitch) && a.pitch > 0 ? a.pitch : 1;
+      const plays = Math.min(isNum(len) && len > 0 ? len : UNKNOWN_SOUND_SECONDS, UNKNOWN_SOUND_SECONDS) / pitch;
+      voices += runsIn(r, plays);
     }
   }
   return { starts, voices: voices + named.size };

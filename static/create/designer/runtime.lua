@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.3.0. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.4.0. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -38,8 +38,11 @@
 -- inside a show var is empty, and no var depends on the order the others were filled in).
 
 -- 1.3.0: a one_at_a_time group shows its children on demand, fading out the previous one.
+--
+-- 1.4.0: a burst's `at` and a sound's `place` can be 'flag': the flag the client draws (on screen
+-- or on the radar) nearest my ship, from oss.flags(). With no flag drawn, nothing is placed.
 
-local M = { version = '1.3.0' }
+local M = { version = '1.4.0' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -264,6 +267,19 @@ function M.load(name)
           if v.pid == p.pid and v.on_screen ~= false then return 'world', v.x, v.y end
         end
       end
+    elseif where == 'flag' then
+      -- The flag the client draws nearest my ship (the first one listed when I have no place).
+      local flags = oss.flags and oss.flags()
+      if type(flags) ~= 'table' then return nil end
+      local me = meNow()
+      local best, bestD
+      for _, f in ipairs(flags) do
+        if type(f.x) == 'number' and type(f.y) == 'number' then
+          local d = (me and me.x and me.y) and ((f.x - me.x) ^ 2 + (f.y - me.y) ^ 2) or 0
+          if not bestD or d < bestD then best, bestD = f, d end
+        end
+      end
+      if best then return 'world', best.x, best.y end
     elseif type(where) == 'string' and string.sub(where, 1, 8) == 'element:' then
       local b = boxes[string.sub(where, 9)]
       if b then return b.layer, b.x, b.y end

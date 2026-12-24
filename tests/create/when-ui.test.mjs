@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { page, installDocument, tick } from "./dom.mjs";
 import { createWhenView } from "../../static/create/when-page.js";
 import { Editor } from "../../static/create/editor.js";
-import { newRule, newAction, MOMENTS } from "../../static/create/rules.js";
+import { newRule, newAction, MOMENTS, soundKey, ruleProblems } from "../../static/create/rules.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
 
 const IDS = ["editor", "w-list", "w-rule", "w-cat"];
@@ -19,7 +19,7 @@ after(() => undo());
  * `luaSounds` what the pack's own Lua plays; a test may push onto the returned `files` and re-render
  * to change what the pack holds.
  */
-function tab(build = () => {}, { addSounds, files = ["sounds/a.wav"], luaSounds = () => [] } = {}) {
+function tab(build = () => {}, { addSounds, files = ["sounds/a.wav"], luaSounds = () => [], soundSeconds } = {}) {
   undo();
   const { $, el, body } = page(IDS);
   undo = installDocument(body);
@@ -27,7 +27,7 @@ function tab(build = () => {}, { addSounds, files = ["sounds/a.wav"], luaSounds 
   build(e);
   const calls = [];
   const view = createWhenView({
-    $, el, ed: () => e, sounds: () => files, luaSounds, fire: () => {}, canFire: () => false,
+    $, el, ed: () => e, sounds: () => files, soundSeconds, luaSounds, fire: () => {}, canFire: () => false,
     addSounds: async (list) => { calls.push(list); return addSounds ? addSounds(list, files) : []; },
   });
   e.onChange(() => view.render());
@@ -177,19 +177,37 @@ test("a Music action offers the pack's tracks, and stopping the music", async ()
   const stop = stopValue(t);
   const act = () => t.e.rules[0].actions[0];
   const options = () => pick().all().filter((x) => x.tagName === "OPTION");
-  // An option's value is the pack path; its label is the file's name without the folder.
-  assert.deepEqual(options().map((o) => o.value), [stop, "sounds/theme.ogg", ADD]);
-  assert.deepEqual(options().map((o) => o.textContent), ["stop the music", "theme.ogg", "Add a sound…"]);
-  assert.equal(pick().value, stop, "a new Music action stops the music until a track is picked");
+  // An option's value is the pack path; its label is the file's name without the folder. A new
+  // Music action has no track yet: it shows "pick a track", which isn't stopping the music.
+  assert.equal(act().asset, "");
+  assert.deepEqual(options().map((o) => o.value), ["", stop, "sounds/theme.ogg", ADD]);
+  assert.deepEqual(options().map((o) => o.textContent), ["pick a track", "stop the music", "theme.ogg", "Add a sound…"]);
+  assert.equal(pick().value, "", "a new Music action asks for a track");
+  assert.deepEqual(options().map((o) => o.disabled), [true, false, false, false], "and that can't be chosen back");
+  assert.notEqual(stop, "", "stop is its own choice");
   // Music is one track: no place, no pitch, and no voice to replace.
   for (const label of ["Where it plays", "Pitch", "If it's still playing"]) assert.equal(t.labelled(label), null, label);
   pick().value = "sounds/theme.ogg";
   await pick().fire("change");
   assert.equal(act().asset, "sounds/theme.ogg");
+  assert.deepEqual(options().map((o) => o.textContent), ["stop the music", "theme.ogg", "Add a sound…"],
+    "once there's a track, there's no going back to none picked");
   pick().value = stop;
   await pick().fire("change");
   assert.equal("asset" in act(), false, "stopping the music leaves no track");
   assert.equal(act().loop, true, "and leaves the rest of the action alone");
+  assert.equal(pick().value, stop, "and the row shows it stops the music");
+});
+
+test("a new Music action's empty track is a problem until a track or stop is chosen", async () => {
+  const t = kindsTab(["music"], { files: ["sounds/theme.ogg"] });
+  const pick = () => t.labelled("Music track");
+  pick().value = "";
+  await pick().fire("change");
+  assert.equal(t.e.rules[0].actions[0].asset, "", "choosing the placeholder changes nothing");
+  pick().value = stopValue(t);
+  await pick().fire("change");
+  assert.equal("asset" in t.e.rules[0].actions[0], false);
 });
 
 test("the music row's loop box is on unless the track is set to play once", async () => {
@@ -239,12 +257,23 @@ test("a sound that replaces one still playing is named by the file it plays", as
   assert.equal(over().value, "");
   over().value = "replace";
   await over().fire("change");
-  assert.equal(act().key, "sounds/ding.wav", "the voice is named by the file");
+  assert.equal(act().key, soundKey("sounds/ding.wav"), "the voice is named after the file");
+  assert.match(act().key, /^sound:[0-9a-f]{8}$/);
   assert.equal(over().value, "replace");
   // A new file keeps the name, so it replaces the voice the old one had instead of stacking a new one.
   t.e.setAction(0, 0, "asset", "sounds/dong.wav");
-  assert.equal(act().key, "sounds/ding.wav");
+  assert.equal(act().key, soundKey("sounds/ding.wav"));
   assert.equal(over().value, "replace");
+  // However long the file's path, the name is within the client's 64 bytes.
+  const longPath = `sounds/${"é".repeat(80)}.wav`;
+  t.files.push(longPath);
+  t.e.setAction(0, 0, "key", undefined);
+  t.e.setAction(0, 0, "asset", longPath);
+  over().value = "replace";
+  await over().fire("change");
+  assert.equal(act().key, soundKey(longPath));
+  assert.ok(new TextEncoder().encode(act().key).length <= 64);
+  assert.deepEqual(ruleProblems(t.e.design, { sounds: t.files }), []);
   // Unticked, each start holds a voice of its own.
   over().value = "";
   await over().fire("change");
@@ -268,8 +297,24 @@ test("the Sound section meters what the rules could start and hold, and colours 
   assert.deepEqual(at(15).levels, ["c2-over", "c2-over"]);
   assert.equal(at(15).text, "Sound starts 15 / 8 a second · Sounds held 15 / 16");
   const note = kindsTab(["sound"], { files: ["sounds/a.wav"] }).inList("c2-note").map((x) => x.textContent);
-  assert.ok(note.some((x) => /start 8 sounds a second and hold 16 of its sounds at once/.test(x)));
-  assert.ok(note.some((x) => /Music is one track, and has no such limit/.test(x)));
+  assert.ok(note.some((x) => /start 8 sounds a second and hold 16 at once/.test(x)));
+  assert.ok(note.some((x) => /Music is one track, with no such limit/.test(x)));
+});
+
+test("the Sound section's meters count repeats in a second and hold a voice as long as the sound plays", () => {
+  const meters = (soundSeconds) => {
+    const t = tab((e) => {
+      e.addRule(newRule("every.0.5", e.design));
+      e.addAction(0, newAction("sound", e.design));
+      e.setAction(0, 0, "asset", "sounds/a.wav");
+    }, { soundSeconds });
+    return t.inList("c2-meters")[0].textContent;
+  };
+  assert.equal(meters((p) => (p === "sounds/a.wav" ? 3 : null)), "Sound starts 2 / 8 a second · Sounds held 6 / 16");
+  assert.equal(meters(() => 0.4), "Sound starts 2 / 8 a second · Sounds held 1 / 16");
+  assert.equal(meters(undefined), "Sound starts 2 / 8 a second · Sounds held 20 / 16", "a length not known is 10 s");
+  const note = tab().inList("c2-note").map((x) => x.textContent);
+  assert.ok(note.some((x) => /a kill or a key once a second/.test(x) && /10 s if the page can't tell/.test(x)));
 });
 
 test("the Sound section lists what the pack's own Lua plays, and what the pack hasn't got", () => {
@@ -280,7 +325,9 @@ test("the Sound section lists what the pack's own Lua plays, and what the pack h
   ];
   const t = kindsTab([], { files: ["sounds/theme.ogg"], luaSounds: () => calls });
   assert.ok(t.inList("c2-cath").some((x) => x.textContent === "Sound in your scripts"));
-  assert.deepEqual(t.inList("c2-note").map((x) => x.textContent).filter((x) => x.startsWith("scripts/")), [
+  const list = t.$("w-list").labelled("Sound in your scripts");
+  assert.equal(list.tagName, "UL");
+  assert.deepEqual(list.children.map((x) => x.textContent), [
     "scripts/main.lua:3 oss.music('sounds/theme.ogg')",
     "scripts/main.lua:9 oss.sound('sounds/gone.wav') The pack has no sounds/gone.wav.",
     "scripts/other.lua:1 oss.sound(what)",

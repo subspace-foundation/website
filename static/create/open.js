@@ -7,7 +7,7 @@ import { readToml } from "./toml.js";
 import { writeZip, byteOrder } from "./zip.js";
 import { sha256Hex } from "./core.js";
 import { fieldProblems, pathProblem, sheetProblems, tomlString, LIMITS } from "./manifest.js";
-import { readWave } from "./sounds.js";
+import { readWave, readOgg, packSoundProblem, packSoundNote, luaSoundCalls } from "./sounds.js";
 import { readDesign, writeDesign, DESIGN_PATH, RUNTIME_PATH, MAIN_PATH, DESIGN_FORMAT, RUNTIME_VERSION } from "./design.js";
 
 const enc = new TextEncoder();
@@ -88,8 +88,10 @@ async function archive(u8) {
  * Reads a pack zip. When the client would refuse it before reading its manifest (not a zip, too
  * big, a bad path, a damaged entry, no manifest, a manifest that isn't TOML) it returns
  * { ok: false, message } with the client's own words. Otherwise a report: { ok, checks:
- * [{ ok, text }], meta, manifest, manifestText, files, sheets, size, unpacked, kind: "design" |
- * "lua" | "files", design, designProblem, mainLines, mainIsText, sounds }. `ok` says whether the client
+ * [{ ok, text, note? }] (a `note` passes: the game loads the pack, but something won't work as meant), meta, manifest, manifestText, files, sheets, size, unpacked, kind: "design" |
+ * "lua" | "files", design, designProblem, mainLines, mainIsText, sounds, luaSounds }. `luaSounds` is
+ * the oss.sound and oss.music calls in the pack's own scripts (sounds.js luaSoundCalls), each with
+ * `missing` true when it names a file the pack hasn't got. `ok` says whether the client
  * would load it; each failed check says why in the client's words.
  */
 export async function openPack(bytes) {
@@ -104,9 +106,11 @@ export async function openPack(bytes) {
   const files = a.files;
   const checks = [];
   const check = (ok, text) => { checks.push({ ok, text }); return ok; };
+  // Something the game loads the pack with, but that won't work as meant: said, not failed.
+  const note = (text) => { checks.push({ ok: true, note: true, text }); };
   const report = {
     ok: false, checks, bytes: u8, size: u8.length, files, meta: null, manifest: toml.value, manifestText,
-    sheets: [], unpacked: a.unpacked, kind: "files", design: null, designProblem: null, mainLines: 0, mainIsText: true, sounds: [],
+    sheets: [], unpacked: a.unpacked, kind: "files", design: null, designProblem: null, mainLines: 0, mainIsText: true, sounds: [], luaSounds: [],
   };
   const m = toml.value;
   const str = (v) => (typeof v === "string" ? v : "");
@@ -162,17 +166,36 @@ export async function openPack(bytes) {
     check(!p.length, p.length ? p.join(" ") : `Ship sheets: ${sheets.length}, each a PNG in the pack`);
   }
 
-  // Sounds, as the client's decoder reads them.
+  // Sounds, read as the client reads them (a WAV's header and data, an Ogg Vorbis file's
+  // identification header and last page). One the client's decoder can't read fails, as before. The
+  // pack format's sound limits are said apart, as a note: the game still loads a pack with a sound
+  // outside them, and only that sound plays nothing (outside the channels or sample rate) or is cut
+  // off at 10 seconds when played as a sound.
+  let wavs = 0, oggs = 0;
+  const outside = [];
   for (const f of files) {
-    if (!/\.(wav|wa2)$/.test(f.path)) continue;
-    const w = readWave(f.data);
-    report.sounds.push({ path: f.path, ok: w.ok, message: w.ok ? "" : w.message, seconds: w.ok ? w.seconds : 0 });
+    const ogg = OGG.test(f.path);
+    if (!ogg && !/\.(wav|wa2)$/.test(f.path)) continue;
+    if (ogg) oggs++; else wavs++;
+    const w = ogg ? readOgg(f.data) : readWave(f.data);
+    const problem = w.ok ? packSoundProblem(w) : null;
+    report.sounds.push({ path: f.path, ok: w.ok, plays: w.ok && !problem, message: w.ok ? problem || "" : w.message, seconds: w.ok ? w.seconds : 0 });
+    if (problem) outside.push(`${f.path}: ${problem} As it is, it plays nothing.`);
+    else if (w.ok && packSoundNote(w)) outside.push(`${f.path}: ${packSoundNote(w)}`);
   }
   if (report.sounds.length) {
     const bad = report.sounds.filter((s) => !s.ok);
-    check(!bad.length, bad.length ? bad.map((s) => `${s.path}: ${s.message}`).join(" ")
-      : `Sounds: ${report.sounds.length} WAV, all within the sound limits`);
+    const kinds = [wavs && `${wavs} WAV`, oggs && `${oggs} Ogg Vorbis`].filter(Boolean).join(" and ");
+    check(!bad.length, bad.length ? bad.map((s) => `${s.path}: ${s.message}`).join(" ") : `Sounds: ${kinds}, each one the client reads`);
+    if (outside.length) note(`Sound limits: ${outside.join(" ")}`);
+    else if (!bad.length) {
+      // An .ogg whose last page gives no length can't be said to be within 10 seconds.
+      const timed = report.sounds.every((s) => s.seconds !== null);
+      check(true, `Sound limits: every sound within the pack format's ${timed ? "channels, sample rates and 10 seconds" : "channels and sample rates"}`);
+    }
   }
+  const paths = new Set(files.map((f) => f.path));
+  report.luaSounds = luaSoundCalls(files).map((c) => ({ ...c, missing: !!c.asset && !paths.has(c.asset) }));
 
   report.ok = checks.every((c) => c.ok);
 

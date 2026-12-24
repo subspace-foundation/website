@@ -6,7 +6,7 @@
 import {
   MOMENTS, ACTIONS, KEYS, SET_FIELDS, PLACES, BURSTS, burstLook, CATALOGUE, parseMoment, momentId, momentOf,
   ruleTitle, ruleProblems, neverShown, newRule, newAction, trySteps, actionKind, MAX_WITHIN,
-  SOUND_LIMITS, soundUse,
+  SOUND_LIMITS, soundUse, UNKNOWN_SOUND_SECONDS, soundKey,
 } from "./rules.js";
 import { WARN_AT } from "./stage.js";
 
@@ -14,11 +14,12 @@ import { WARN_AT } from "./stage.js";
 export const RULE_ORDER_HELP = "Every rule whose moment and test match runs, top to bottom; each action takes effect at once, so a later rule sees what an earlier one changed.";
 
 /**
- * `ed()` is the open editor; `sounds()` the pack's sound paths; `luaSounds()` the oss.sound and
+ * `ed()` is the open editor; `sounds()` the pack's sound paths; `soundSeconds(path)` a sound's length
+ * in seconds, or null when the page can't tell; `luaSounds()` the oss.sound and
  * oss.music calls in the pack's own scripts; `fire(steps)` plays events on the live stage and
  * `canFire()` says whether it's running.
  */
-export function createWhenView({ $, el, ed, sounds, luaSounds = () => [], addSounds = async () => [], fire, canFire }) {
+export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, luaSounds = () => [], addSounds = async () => [], fire, canFire }) {
   let lastText = null; // the text field a catalogue token goes into
   let msg = "";
   let typing = false; // a change from a field being typed in: keep that field, redraw the rest later
@@ -34,9 +35,8 @@ export function createWhenView({ $, el, ed, sounds, luaSounds = () => [], addSou
     return s;
   };
   /**
-   * Asks the user for a sound file, adds it to the pack and hands its path to `onPicked`. A WAV or
-   * WA2 is checked as the pack checks it; an .ogg is taken as it is, since the page can't read a
-   * Vorbis header or play one back.
+   * Asks the user for a sound file, adds it to the pack and hands its path to `onPicked`. A WAV, WA2
+   * or Ogg Vorbis file is checked against the pack's sound limits first.
    */
   const pickSound = (onPicked) => {
     const pick = el("input", { type: "file", accept: ".wav,.wa2,.ogg,audio/wav,audio/x-wav,audio/ogg", hidden: true });
@@ -103,26 +103,27 @@ export function createWhenView({ $, el, ed, sounds, luaSounds = () => [], addSou
    * never changes a script, so a call it lists is the author's to change.
    */
   function soundSection() {
-    const use = soundUse(ed().design);
+    const use = soundUse(ed().design, { seconds: soundSeconds });
     const level = (v, cap) => (v / cap >= 0.9 ? "c2-over" : v / cap >= WARN_AT ? "c2-warn" : "");
     const shown = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
     const calls = luaSounds();
     const have = sounds();
     return [
       el("h2", { class: "c2-sub", textContent: "Sound" }),
-      el("p", { class: "c2-note", textContent: `The client lets a pack start ${SOUND_LIMITS.starts} sounds a second and hold ${SOUND_LIMITS.voices} of its sounds at once. These are the most your rules could ask for at the worst moment; past the line the client skips the start or stops the oldest sound. Music is one track, and has no such limit.` }),
+      el("p", { class: "c2-note", textContent: `The client lets a pack start ${SOUND_LIMITS.starts} sounds a second and hold ${SOUND_LIMITS.voices} at once; past that it skips the start or stops the oldest. The meters are your rules at their busiest.` }),
+      el("p", { class: "c2-note", textContent: `A repeating rule counts each run in a second, a kill or a key once a second. A sound holds its place while it plays (${UNKNOWN_SOUND_SECONDS} s if the page can't tell). Music is one track, with no such limit.` }),
       el("p", { class: "c2-meters" },
         el("span", { class: level(use.starts, SOUND_LIMITS.starts), textContent: `Sound starts ${shown(use.starts)} / ${SOUND_LIMITS.starts} a second` }),
         " · ",
         el("span", { class: level(use.voices, SOUND_LIMITS.voices), textContent: `Sounds held ${Math.round(use.voices)} / ${SOUND_LIMITS.voices}` })),
       el("h3", { class: "c2-cath", textContent: "Sound in your scripts" }),
       ...(calls.length
-        ? [el("p", { class: "c2-note", textContent: "Your own Lua plays sound too. The designer never changes these: they're here so you can see what the pack does with sound all together." }),
-           ...calls.map((c) => el("p", { class: "c2-note" },
-             el("code", { class: "c2-mono", textContent: `${c.path}:${c.line}` }), " ",
-             el("code", { class: "c2-mono", textContent: `oss.${c.fn}(${c.arg})` }),
+        ? [el("p", { class: "c2-note", textContent: "Your own Lua plays sound too. The designer never changes these: they're here so you can see all the pack's sound together." }),
+           el("ul", { class: "c2-luasounds", "aria-label": "Sound in your scripts" }, ...calls.map((c) => el("li", {},
+             el("code", { textContent: `${c.path}:${c.line}` }), " ",
+             el("code", { textContent: `oss.${c.fn}(${c.arg})` }),
              ...(c.asset && !have.includes(c.asset)
-               ? [el("span", { class: "c2-warn", textContent: ` The pack has no ${c.asset}.` })] : [])))]
+               ? [el("span", { class: "c2-warn", textContent: ` The pack has no ${c.asset}.` })] : []))))]
         : [el("p", { class: "c2-note", textContent: "No script of yours plays a sound or music." })]),
     ];
   }
@@ -342,12 +343,19 @@ export function createWhenView({ $, el, ed, sounds, luaSounds = () => [], addSou
       const list = sounds();
       const music = act === "music";
       // Music has no place, pitch or voice to replace: it's one track, and stopping it is a choice.
-      const tracks = (music ? [[STOP_MUSIC, "stop the music"]] : [["", list.length ? "pick a sound" : "the pack has no sounds yet"]])
-        .concat(list.map((p) => [p, p.replace(/^sounds\//, "")]), [[ADD_SOUND, "Add a sound…"]]);
-      const s = opt(tracks, music ? (a.asset || STOP_MUSIC) : a.asset);
+      // A new Music action has no track yet (asset ""): that's "pick a track", which can't be chosen
+      // back, and it's not "stop the music" (no asset at all), which can.
+      const start = music
+        ? [...(a.asset === "" ? [["", "pick a track"]] : []), [STOP_MUSIC, "stop the music"]]
+        : [["", list.length ? "pick a sound" : "the pack has no sounds yet"]];
+      const tracks = start.concat(list.map((p) => [p, p.replace(/^sounds\//, "")]), [[ADD_SOUND, "Add a sound…"]]);
+      const shownAsset = music && a.asset === undefined ? STOP_MUSIC : a.asset;
+      const s = opt(tracks, shownAsset);
+      if (music) for (const o of s.children) if (o.value === "") o.disabled = true;
       s.setAttribute("aria-label", music ? "Music track" : "Sound");
       s.addEventListener("change", () => {
-        if (s.value === ADD_SOUND) { s.value = a.asset ?? (music ? STOP_MUSIC : ""); pickSound((p) => e.setAction(i, j, "asset", p)); return; }
+        if (s.value === ADD_SOUND) { s.value = shownAsset ?? ""; pickSound((p) => e.setAction(i, j, "asset", p)); return; }
+        if (music && s.value === "") { s.value = shownAsset ?? ""; return; }
         set("asset")(music && s.value === STOP_MUSIC ? undefined : s.value);
       });
       if (music) {
@@ -366,9 +374,10 @@ export function createWhenView({ $, el, ed, sounds, luaSounds = () => [], addSou
         place.addEventListener("change", () => set("place")(place.value));
         const over = opt([["", "a new one overlaps it"], ["replace", "it replaces one still playing"]], a.key ? "replace" : "");
         over.setAttribute("aria-label", "If it's still playing");
-        // A voice is named by the file it plays, and keeps that name if the file changes: a sound
-        // fired again and again then replaces its own voice instead of stacking new ones.
-        over.addEventListener("change", () => set("key")(over.value && a.asset ? a.asset : undefined));
+        // A voice is named after the file it plays (a short hash: a key is at most 64 bytes), and
+        // keeps that name if the file changes: a sound fired again and again then replaces its own
+        // voice instead of stacking new ones.
+        over.addEventListener("change", () => set("key")(over.value && a.asset ? soundKey(a.asset) : undefined));
         parts.push(s, el("span", { class: "muted", textContent: "volume" }),
           numIn(a.volume, set("volume"), { min: "0", max: "1", step: "0.05", "aria-label": "Volume" }),
           el("span", { class: "muted", textContent: "pitch" }),

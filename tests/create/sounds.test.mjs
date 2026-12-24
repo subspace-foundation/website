@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   readWave, waveChannels, describeWave, wavBytes, soundPath, isSound, TONES, TONE_RATE, checkSounds, toneSound,
-  PACK_SOUND, packSoundProblem, packSoundNote, checkPackSounds, oggPath, isOgg, luaSoundCalls,
+  PACK_SOUND, packSoundProblem, packSoundNote, checkPackSounds, oggPath, isOgg, luaSoundCalls, readOgg, describeOgg, soundInfo,
 } from "../../static/create/sounds.js";
+import { ogg, oggPage } from "./ogg.mjs";
 
 // A WAV with the fields given; `extra` chunks go before "data".
 function wav({ tag = 1, channels = 1, rate = 8000, bits = 8, data = new Uint8Array(100).fill(128), extra = [], fmtLen = 16, ext } = {}) {
@@ -160,20 +161,72 @@ test("checkPackSounds: refuses what the client refuses, adds and notes the rest,
   const r = checkPackSounds([
     { name: "Ding.WAV", data: wav() },
     { name: "long.wav", data: wav({ rate: 8000, data: new Uint8Array(88000) }) },
-    { name: "Theme Song.OGG", data: new TextEncoder().encode("OggS") },
+    { name: "Theme Song.OGG", data: ogg({ samples: 44100 * 90 }) },
     { name: "wide.wav", data: wav({ channels: 3, data: new Uint8Array(30) }) },
     { name: "notes.txt", data: new Uint8Array([1, 2, 3]) },
   ]);
   assert.deepEqual(r.added.map((a) => a.path), ["sounds/ding.wav", "sounds/long.wav", "sounds/theme-song.ogg"]);
-  assert.deepEqual(r.added[2].data, new TextEncoder().encode("OggS"), "an .ogg is taken as it is");
+  assert.deepEqual(r.added[2].data, ogg({ samples: 44100 * 90 }), "an .ogg goes in as it is");
   assert.deepEqual(r.refused.map((x) => x.split(":")[0]), ["wide.wav", "notes.txt"]);
+  assert.match(r.message, /theme-song\.ogg: A sound plays at most 10 seconds/, "a long track is noted, as for a WAV");
   assert.equal(r.ok, false);
   assert.match(r.message, /^Added sounds\/ding\.wav, sounds\/long\.wav, sounds\/theme-song\.ogg\. /);
   assert.match(r.message, /long\.wav: A sound plays at most 10 seconds/);
   assert.match(r.message, / Not added: wide\.wav: A pack's sounds are mono or stereo/);
   // The notes come before what was refused, and a clean batch says only what it added.
-  const good = checkPackSounds([{ name: "a.wav", data: wav() }, { name: "t.ogg", data: new Uint8Array(4) }]);
+  const good = checkPackSounds([{ name: "a.wav", data: wav() }, { name: "t.ogg", data: ogg({ samples: 44100 }) }]);
   assert.deepEqual([good.ok, good.refused, good.message], [true, [], "Added sounds/a.wav, sounds/t.ogg."]);
+});
+
+test("readOgg: channels, rate and length from an Ogg Vorbis file's pages", () => {
+  assert.deepEqual(readOgg(ogg()), { ok: true, channels: 2, sampleRate: 44100, seconds: 10 });
+  assert.deepEqual(readOgg(ogg({ channels: 1, rate: 22050, samples: 22050 * 3 })), { ok: true, channels: 1, sampleRate: 22050, seconds: 3 });
+  assert.equal(describeOgg(readOgg(ogg())), "Ogg Vorbis, 10.00 s, 44100 Hz, stereo");
+  // A page with no packet ending on it says nothing about the length; an earlier one does.
+  const tail = ogg({ samples: 44100 * 4 });
+  const noEnd = oggPage(new Uint8Array(10), { granule: 2 ** 64 - 1, seq: 3 });
+  noEnd.fill(0xff, 6, 14);
+  const both = new Uint8Array(tail.length + noEnd.length);
+  both.set(tail); both.set(noEnd, tail.length);
+  assert.equal(readOgg(both).seconds, 4);
+  // Another stream's page at the end isn't this stream's length.
+  const other = oggPage(new Uint8Array(10), { serial: 99, granule: 44100 * 50 });
+  const mixed = new Uint8Array(tail.length + other.length);
+  mixed.set(tail); mixed.set(other, tail.length);
+  assert.equal(readOgg(mixed).seconds, 4);
+  // Only the first page: no length, which the meters take as the most.
+  const first = ogg().subarray(0, 27 + 1 + 30);
+  assert.deepEqual(readOgg(first), { ok: true, channels: 2, sampleRate: 44100, seconds: null });
+  assert.equal(describeOgg(readOgg(first)), "Ogg Vorbis, length not given, 44100 Hz, stereo");
+});
+
+test("readOgg refuses what isn't Ogg Vorbis, with what to do", () => {
+  const msg = (b) => readOgg(b).message;
+  assert.match(msg(new TextEncoder().encode("RIFF....WAVE")), /^This is not an Ogg file: it must start with OggS\. Export it as Ogg Vorbis/);
+  assert.match(msg(new Uint8Array(0)), /not an Ogg file/);
+  assert.match(msg(ogg().subarray(0, 40)), /first page is cut short/);
+  const opus = new Uint8Array(30); opus.set(new TextEncoder().encode("OpusHead"), 0);
+  assert.match(msg(ogg({ head: opus })), /^This is Ogg Opus\. Sounds and music play Ogg Vorbis: export it as Ogg Vorbis/);
+  const flac = new Uint8Array(30); flac.set([0x7f, ...new TextEncoder().encode("FLAC")], 0);
+  assert.match(msg(ogg({ head: flac })), /^This is Ogg FLAC\./);
+  assert.match(msg(ogg({ head: new Uint8Array(30) })), /^This is not Ogg Vorbis\./);
+  assert.match(msg(ogg({ version: 1 })), /Vorbis version isn't 0/);
+  assert.match(msg(ogg({ channels: 0 })), /no channels or no sample rate/);
+  assert.match(msg(ogg({ rate: 0 })), /no channels or no sample rate/);
+});
+
+test("checkPackSounds holds an .ogg to the pack's channels and rate", () => {
+  const r = checkPackSounds([
+    { name: "six.ogg", data: ogg({ channels: 6 }) },
+    { name: "hifi.ogg", data: ogg({ rate: 96000 }) },
+    { name: "opus.ogg", data: (() => { const h = new Uint8Array(30); h.set(new TextEncoder().encode("OpusHead")); return ogg({ head: h }); })() },
+    { name: "fine.ogg", data: ogg({ channels: 1, rate: 8000, samples: 8000 }) },
+  ]);
+  assert.deepEqual(r.added.map((a) => a.path), ["sounds/fine.ogg"]);
+  assert.equal(r.ok, false);
+  assert.match(r.message, /six\.ogg: A pack's sounds are mono or stereo: save this as 1 or 2 channels\./);
+  assert.match(r.message, /hifi\.ogg: A pack's sounds play at 8000 to 48000 Hz: save this at a rate in that range\./);
+  assert.match(r.message, /opus\.ogg: This is Ogg Opus\./);
 });
 
 test("ogg paths and names", () => {
@@ -204,7 +257,11 @@ test("luaSoundCalls: the pack's own scripts' oss.sound and oss.music calls", () 
     { path: "scripts/main.lua", line: 3, fn: "sound", asset: "sounds/ding.wav", arg: "'sounds/ding.wav'" },
     { path: "scripts/main.lua", line: 5, fn: "music", asset: null, arg: "nil" },
     { path: "scripts/main.lua", line: 6, fn: "sound", asset: "dq.wav", arg: "\"dq.wav\"" },
+    // A script in a folder of scripts/ is the pack's own too; only scripts/designer/ is the runtime's.
+    { path: "scripts/sub/deep.lua", line: 1, fn: "sound", asset: "sounds/deep.wav", arg: "'sounds/deep.wav'" },
   ]);
+  assert.deepEqual(luaSoundCalls([{ path: "scripts/designer/extra/x.lua", data: "oss.sound('x.wav')" },
+    { path: "scripts/designerish/x.lua", data: "oss.sound('y.wav')" }]).map((c) => c.path), ["scripts/designerish/x.lua"]);
   // Bytes as well as text, and nothing at all from a script with no calls.
   assert.deepEqual(luaSoundCalls([{ path: "scripts/a.lua", data: new TextEncoder().encode("oss.sound('b.wav')") }]),
     [{ path: "scripts/a.lua", line: 1, fn: "sound", asset: "b.wav", arg: "'b.wav'" }]);
@@ -212,9 +269,39 @@ test("luaSoundCalls: the pack's own scripts' oss.sound and oss.music calls", () 
   // Stopping the music is a call too, with no file to name.
   assert.deepEqual(luaSoundCalls([{ path: "scripts/a.lua", data: "oss.music(nil, { fade = 2 })" }]),
     [{ path: "scripts/a.lua", line: 1, fn: "music", asset: null, arg: "nil" }]);
+  // CRLF line ends: the lines count the same, and a comment ends at the line's end.
+  assert.deepEqual(luaSoundCalls([{ path: "scripts/a.lua", data: "oss.sound('a.wav') -- one\r\n-- oss.sound('no.wav')\r\noss.music('m.ogg')\r\n" }]),
+    [{ path: "scripts/a.lua", line: 1, fn: "sound", asset: "a.wav", arg: "'a.wav'" },
+     { path: "scripts/a.lua", line: 3, fn: "music", asset: "m.ogg", arg: "'m.ogg'" }]);
+  // A comment after the call keeps the call; a call after a comment marker is dropped.
+  assert.deepEqual(luaSoundCalls([{ path: "scripts/a.lua", data: "x = 1 -- oss.sound('c.wav')" }]), []);
+  // A long line of dashes and calls reads in time linear in its length (no backtracking).
+  const big = "oss.sound('a.wav') " + "-".repeat(200000) + " oss.sound('b.wav')\n" + "x".repeat(200000) + "oss.sound(";
+  const t0 = performance.now();
+  assert.deepEqual(luaSoundCalls([{ path: "scripts/big.lua", data: big }]).map((c) => c.asset), ["a.wav"]);
+  assert.ok(performance.now() - t0 < 500, "a big script reads quickly");
   // In path, then line, order however the files came.
   assert.deepEqual(luaSoundCalls([
     { path: "scripts/z.lua", data: "oss.sound('z.wav')\noss.sound('y.wav')" },
     { path: "scripts/a.lua", data: "oss.sound('a.wav')" },
   ]).map((c) => `${c.path}:${c.line}`), ["scripts/a.lua:1", "scripts/z.lua:1", "scripts/z.lua:2"]);
+});
+
+test("soundInfo: the line under a pack sound, and whether it's refused or can be played back", () => {
+  assert.deepEqual(soundInfo("sounds/a.wav", wav({ channels: 2, rate: 22050, bits: 16, data: new Uint8Array(22050 * 2) })),
+    { text: "0.50 s, 22050 Hz, 16-bit stereo", refused: false, playable: true, seconds: 0.5 });
+  assert.deepEqual(soundInfo("sounds/t.ogg", ogg({ samples: 44100 * 2 })),
+    { text: "Ogg Vorbis, 2.00 s, 44100 Hz, stereo", refused: false, playable: false, seconds: 2 });
+  // What the client refuses is an error, and isn't played back.
+  const wide = soundInfo("sounds/w.wav", wav({ channels: 3, data: new Uint8Array(30) }));
+  assert.deepEqual([wide.refused, wide.playable], [true, false]);
+  assert.match(wide.text, /mono or stereo/);
+  const fast = soundInfo("sounds/f.ogg", ogg({ rate: 96000 }));
+  assert.deepEqual([fast.refused, fast.playable, fast.seconds], [true, false, 441000 / 96000]);
+  assert.deepEqual(soundInfo("sounds/x.wav", new Uint8Array(3)).refused, true);
+  assert.match(soundInfo("sounds/x.ogg", new Uint8Array(3)).text, /not an Ogg file/);
+  // What plays but is outside the format is a note, not an error.
+  const long = soundInfo("sounds/l.wav", wav({ rate: 8000, data: new Uint8Array(88000) }));
+  assert.deepEqual([long.refused, long.playable], [false, true]);
+  assert.match(long.text, /at most 10 seconds/);
 });
