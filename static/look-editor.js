@@ -1156,7 +1156,8 @@ export function showLookEditor(box, kit) {
     - `targets`: "zone" or arena names, the first picked at the start (["zone"] when empty);
     - `values`: `{target: {key: text}}`, what each target has now;
     - `check(target, settings, current)` and `save(target, settings)`: the zone's preview and write;
-    - `reread()`: each target's values again after a write, or null to keep those it has;
+    - `reread()`: each target's values again after a write (`{}` for none), or null to keep those it
+      has;
     - `el`, `say`, `label`, `look`, `rows`, `refused` and `onClose`, as the editor takes them.
     `pickId` is the picker's id ("fx-look-target" unless given). Returns `{head, box}`. */
 export function showLookPanel(panel, kit) {
@@ -1186,19 +1187,22 @@ export function showLookPanel(panel, kit) {
   return { head, box };
 
   function build() {
+    const t = target; // this editor's own target: its check and save write it whatever the picker says later
     const all = values && typeof values === "object" ? values : {};
-    const own = all[target] && typeof all[target] === "object" ? all[target] : {};
-    const zoneOwn = target !== "zone" && all.zone && typeof all.zone === "object" ? all.zone : {};
+    const own = all[t] && typeof all[t] === "object" ? all[t] : {};
+    const zoneOwn = t !== "zone" && all.zone && typeof all.zone === "object" ? all.zone : {};
     const button = (text, cls = "btn btn-sm") => { const b = el("button", cls, text); b.type = "button"; return b; };
     showLookEditor(box, {
       el, say: kit.say, button, label, look, rows, own, fallback: zoneOwn, baseKnown: true,
-      unset: target === "zone" ? "the pack's default" : "the zone's value",
-      check: (settings, current) => kit.check(target, settings, current),
-      save: (settings) => kit.save(target, settings),
+      unset: t === "zone" ? "the pack's default" : "the zone's value",
+      check: (settings, current) => kit.check(t, settings, current),
+      save: (settings) => kit.save(t, settings),
       refused: kit.refused,
       onSaved: async () => {
         const again = kit.reread ? await kit.reread() : null;
-        if (again && typeof again === "object") values = again;
+        // null: no fresh record, keep what it has; anything else is the record's values, none
+        // when it has no object of them
+        if (again !== null && again !== undefined) values = typeof again === "object" ? again : {};
       },
       onClose: kit.onClose,
     });

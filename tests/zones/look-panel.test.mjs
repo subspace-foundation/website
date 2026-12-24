@@ -101,6 +101,12 @@ test("after a write the panel takes what reread gives; null keeps what it had", 
   assert.equal(reads, 2);
   await pick(panel, "south");
   assert.equal(hex(panel).value, "#445566", "a null reread keeps the values it had");
+  next = {};
+  await hex(panel).type_("#010203");
+  await apply(panel);
+  await pick(panel, "north");
+  assert.equal(picked(panel, "frame"), "plain", "a record with no values: none of north's own");
+  assert.equal(hex(panel).value, "#46E0EE", "and no zone value: the pack's default");
 });
 
 test("one target, or none: no picker, and the zone's own values against the pack's defaults", async () => {

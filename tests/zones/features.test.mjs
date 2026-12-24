@@ -689,3 +689,42 @@ test("staff open a bundle's Look per arena, the zone previews the change, and Ap
   assert.deepEqual(cf()[1], { id: "example.ctf-hud", target: "duel", settings: { "look.accent": "#000000" } });
   assert.match(body.textContent, /Applied\. Players in the arena see the new look now\./);
 });
+
+test("staff: after Apply the Look reads the installed bundles again, and another arena shows the new values", async () => {
+  const list = { features: [INSTALLED, HUD_INSTALLED], blocked: false };
+  const fetch = features({ catalogue: [HUD_ENTRY, ENTRY], ops: {
+    list_features: list,
+    configure_feature: { changes: [{ key: "look.accent", old: null, new: "#000000" }] },
+  } });
+  const { body } = await openTab(fetch);
+  await body.querySelectorAll("button").find((b) => b.textContent === "Look").click();
+  await settle();
+  const box = () => body.querySelector(".lk");
+  const row = (k) => box().all().find((e) => e.dataset.key === k);
+  const hex = () => row("accent").all().find((e) => e.className.includes("lk-hex"));
+  const banner = () => row("banner").all().find((e) => e.type === "radio" && e.checked).value;
+  const pick = async (t) => { const p = body.querySelector("#fx-look-target"); p.value = t; await p.fire("change"); await settle(); };
+  const apply = async () => {
+    await box().button("Save…").click();
+    await settle();
+    await box().querySelector(".lk-review").button("Apply").click();
+    await settle();
+  };
+  const lists = () => fetch.calls.filter((c) => c.body && c.body.op === "list_features").length;
+  // the zone's record after the write: a new zone value, and pub's own banner
+  list.features = [INSTALLED, { ...HUD_INSTALLED, settings: { zone: { "look.accent": "#445566" }, pub: { "look.banner": "neon" } } }];
+  const before = lists();
+  await hex().type_("#000000");
+  await apply();
+  assert.equal(lists(), before + 1, "Apply reads the installed bundles again");
+  await pick("pub");
+  assert.equal(banner(), "neon", "pub's own value, as re-read");
+  assert.equal(hex().value, "#445566", "the zone's value, as re-read");
+  // a record with no settings at all: no values of its own, as the zone said
+  list.features = [INSTALLED, { ...HUD_INSTALLED, settings: undefined }];
+  await hex().type_("#000000");
+  await apply();
+  await pick("duel");
+  assert.equal(banner(), "classic", "duel has none of its own now");
+  assert.equal(hex().value, "#46E0EE", "nor a zone value: the pack's default");
+});

@@ -1501,7 +1501,7 @@ export async function showFeatures(z, body, ctx) {
         const nf = feats.find((x) => x.id === f.id);
         if (!nf) return null;
         f = nf;
-        return f.settings;
+        return f.settings && typeof f.settings === "object" ? f.settings : {};
       },
       refused: (r) => installMessage(r, zoneMessage),
       onClose: closeManage,
