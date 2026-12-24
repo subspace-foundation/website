@@ -889,6 +889,7 @@ class Build(unittest.TestCase):
                 + (["/static/preview-sound.js"] if 'class="pv-sound"' in text else []) \
                 + (["/static/home-clip.js"] if page == self.out / "index.html" else []) \
                 + (["/static/reel.js"] if page.parent.name == "whats-new" else []) \
+                + (["/static/manual-search.js"] if "docs/manual" in page.parent.relative_to(self.out).as_posix() else []) \
                 + ([f"/static/armory/{f}.js" for f in ("api", "boot", "dropdown", "armory-kit", "armory-sets",
                                                        "armory-icons", "armory")]
                    if page.parent.relative_to(self.out).as_posix() == "armory" else [])  # the ported Dare page (#333)

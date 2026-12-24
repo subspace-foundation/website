@@ -73,6 +73,17 @@ readme = "packs/README.md"
 repo = "https://github.com/subspace-foundation/oss-client"
 rev = "d3913c79cbf17a7d4c5cb5f9545f38ab1c46681a"
 
+# The Pack Manual's Reference (/docs/manual/reference/, website#34), generated when the site is built:
+# every hook and function from oss-pack's LuaLS stubs (`luals`, in oss-client), and links to the spec
+# pages that define them (`spec`, in subspace-extensions), whose sections the manual's spec links are
+# checked against. The stubs name the API versions they describe, and a spec page at another version
+# stops the build: raise both revisions together. `pages`: the spec pages the Reference lists first.
+# Apart from the pack sources above so the Reference follows the spec without changing any pack.
+[manual_reference]
+spec = { repo = "https://github.com/subspace-foundation/subspace-extensions", rev = "34e659d50bcfb38920e587d90e5aaa96fa074fa3", path = "spec" }
+luals = { repo = "https://github.com/subspace-foundation/oss-client", rev = "103661d4ed9b370401650c19f4157b8ab3790609", path = "crates/oss-pack/luals" }
+pages = ["pack-format", "lua-client-api", "lua-sandbox", "pack-settings", "ship-visual", "name-effects"]
+
 # The Features list (/features/): official feature bundles, built and checked when the site is
 # built. `origin` is where zones fetch them (features.json gives each bundle's full address there);
 # `keys` are the publisher keys (Ed25519, hex) whose signatures the build accepts. Each bundle's

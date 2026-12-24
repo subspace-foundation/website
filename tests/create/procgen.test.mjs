@@ -18,11 +18,13 @@ test("the generator gives the same numbers for the same seed", () => {
 });
 
 test("a seed always gives the same ship and the same sheet (golden pixels)", () => {
+  // The sheets turn about the centre of the ship's solid pixels, so each frame passes ship-visual's
+  // skin rules (website#34): that moved every sheet's pixels, not the ships.
   const golden = {
-    0: ["db6424eb7f1e566f", "fb6913779d982eeb"],
-    1: ["66a95f26e8f945d9", "99a15c69f8ba49c2"],
-    12345: ["a6d69b94b56b7293", "e9b33f3440e9b180"],
-    2147483647: ["354e8dfd11321171", "561dbd94b51aa200"],
+    0: ["db6424eb7f1e566f", "52552226e39844e9"],
+    1: ["66a95f26e8f945d9", "7f2082829a18a91a"],
+    12345: ["a6d69b94b56b7293", "3fca0aa4e06e86af"],
+    2147483647: ["354e8dfd11321171", "c9e9013082870a88"],
   };
   for (const [seed, [pic, sh]] of Object.entries(golden)) {
     const p = ship(Number(seed));

@@ -1,0 +1,11 @@
+# The Pack Manual (/docs/manual/, website#34): its chapters in order, each a list of pages, one
+# Markdown file each (<page>.md in this folder). build.py turns them into pages, the chapter list and
+# the search index. The Reference chapter is generated at build time from the spec pages and LuaLS
+# stubs that sources.toml's [manual_reference] pins, so it is not listed here.
+#
+# Chapters still to come (pack creator 2's design): Making things, Your first Lua, Task guides and For
+# zone owners. Each lands with the creator pieces it describes.
+
+[[chapter]]
+title = "Start here"
+pages = ["what-a-pack-is", "what-packs-can-do", "how-packs-reach-players", "first-pack"]

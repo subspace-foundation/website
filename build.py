@@ -2493,7 +2493,8 @@ def home_body(packs: list[Pack], features: list["Feature"] | None = None) -> str
     return f"""{packs_sec}{feats_sec}
 <section class="section wrap home-step home-create" id="create" aria-labelledby="home-create">
   <div class="section-head"><h2 class="h2 home-h" id="home-create"><a class="home-h-link" href="/create/">Creator suite</a> for anything for your arena or zone</h2></div>
-  <p class="home-lead">Everything you need to build and run a zone.</p>
+  <p class="home-lead">Everything you need to build and run a zone. New to packs? Start with the
+    <a class="link" href="/docs/manual/">Pack Manual</a>.</p>
   {creator_tiles()}
 </section>"""
 
@@ -3165,6 +3166,474 @@ def copy_client_web(src: Path, dest: Path) -> dict:
     return meta
 
 
+# The Pack Manual (/docs/manual/, website#34): a manual for people who have never made a pack or written
+# code. Its pages are Markdown in docs/manual/ (manual.toml lists the chapters in order; the folder's
+# README says what the Markdown may hold); the build turns them into pages with the chapter list, a
+# static search index (search.json, read by static/manual-search.js) and the Reference, generated from
+# the spec pages and LuaLS stubs sources.toml's [manual_reference] pins, so it can't drift from them.
+MANUAL_DIR = ROOT / "docs" / "manual"
+MANUAL_PAGE = "/docs/manual/"
+MANUAL_TITLE = "Pack Manual"
+# Where spec: links go when no [manual_reference] pins the spec (tests' own sources files).
+SPEC_MAIN = f"{ORG}/subspace-extensions/blob/main/spec"
+# The Reference's sections, in order: the stub groups luals_api gives, with their headings. A group the
+# stubs add later is listed after these, under its own name.
+REFERENCE_GROUPS = (("Hooks", "Hooks"), ("oss", "The oss table"), ("Drawing", "Drawing"),
+                    ("timer", "Timers"), ("Globals", "Globals"))
+MANUAL_INLINE = re.compile(r"`([^`]+)`|(?<!\w)\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\w)|(?<!\w)\*(?=\S)(.+?)(?<=\S)\*(?!\w)"
+                           r"|\[([^\]]+)\]\(([^)\s]+)\)")
+# Ids the manual's page template uses itself, which no heading may take.
+MANUAL_TEMPLATE_IDS = {"manual-q", "manual-count", "manual-results", "manual-chapters"}
+MANUAL_ORDERED = re.compile(r"(\d+)\.\s+")
+
+
+def manual_anchor(text: str) -> str:
+    """A section's id on this site: lower-case words joined by "-"."""
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def github_anchor_list(headings: list[str]) -> list[str]:
+    """The anchor GitHub gives each of a Markdown page's headings, in order (lower case, punctuation
+    dropped, spaces to "-", a repeat numbered -1, -2 ...), so links into a spec page can be checked."""
+    seen: dict[str, int] = {}
+    out = []
+    for h in headings:
+        a = re.sub(r"[^\w\- ]", "", h.strip().lower()).replace(" ", "-")
+        n = seen.get(a, 0)
+        seen[a] = n + 1
+        out.append(a if n == 0 else f"{a}-{n}")
+    return out
+
+
+def github_anchors(headings: list[str]) -> set[str]:
+    """github_anchor_list, as a set."""
+    return set(github_anchor_list(headings))
+
+
+def md_headings(text: str) -> list[tuple[int, str]]:
+    """A Markdown page's headings outside code blocks and its front matter: [(level, text)]."""
+    out, fence = [], False
+    lines = text.splitlines()
+    if lines and lines[0].strip() == "---":
+        end = next((i for i, line in enumerate(lines[1:], 1) if line.strip() == "---"), 0)
+        lines = lines[end + 1:]
+    for line in lines:
+        if line.startswith("```"):
+            fence = not fence
+        elif not fence and (m := re.match(r"(#{1,6})\s+(.+?)\s*#*\s*$", line)):
+            out.append((len(m.group(1)), m.group(2)))
+    return out
+
+
+def front_matter(text: str) -> dict[str, str]:
+    """A spec page's front matter (id, title, version ...), as plain strings."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}
+    out = {}
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        k, sep, v = line.partition(":")
+        if sep:
+            out[k.strip()] = v.strip()
+    return out
+
+
+def manual_inline(text: str, link) -> str:
+    """One line of manual Markdown: everything escaped, then `code`, **bold**, *italic* and links,
+    whose targets `link` resolves (it raises on one that goes nowhere)."""
+    out, last = [], 0
+    for m in MANUAL_INLINE.finditer(text):
+        out.append(esc(text[last:m.start()]))
+        if m.group(1) is not None:
+            out.append(f"<code>{esc(m.group(1))}</code>")
+        elif m.group(2) is not None:
+            out.append(f"<strong>{manual_inline(m.group(2), link)}</strong>")
+        elif m.group(3) is not None:
+            out.append(f"<em>{manual_inline(m.group(3), link)}</em>")
+        else:
+            href = link(m.group(5))
+            out_mark = ' <span class="out" aria-hidden="true">↗</span>' if href.startswith("https://") else ""
+            out.append(f'<a class="link" href="{esc(href)}">{manual_inline(m.group(4), link)}{out_mark}</a>')
+        last = m.end()
+    out.append(esc(text[last:]))
+    return "".join(out)
+
+
+def plain_text(fragment: str) -> str:
+    """The words of an HTML fragment, for the search index."""
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", fragment)).split())
+
+
+def manual_markdown(text: str, link, where: str) -> dict:
+    """One manual page: {'title', 'lede', 'html', 'sections': [{'id', 'title', 'text'}]}. The subset in
+    docs/manual/README.md; anything else stops the build, so a page never shows broken markup."""
+    blocks: list[str] = []
+    sections = [{"id": "", "title": "", "parts": []}]
+    start = 1
+    title = lede = None
+    para: list[str] = []
+    items: list[str] = []
+    note: list[str] = []
+    kind = ""
+    ids: set[str] = set()
+
+    def add(block: str) -> None:
+        blocks.append(block)
+        sections[-1]["parts"].append(block)
+
+    def flush() -> None:
+        nonlocal kind, lede, start
+        if para:
+            body = manual_inline(" ".join(para), link)
+            if lede is None and len(sections) == 1:
+                lede = body
+                add(f'<p class="lede">{body}</p>')
+            else:
+                add(f"<p>{body}</p>")
+            para.clear()
+        if items:
+            tag = "ol" if kind == "ol" else "ul"
+            first = f' start="{start}"' if tag == "ol" and start != 1 else ""
+            add(f"<{tag}{first}>" + "".join(f"<li>{manual_inline(i, link)}</li>" for i in items) + f"</{tag}>")
+            items.clear()
+        if note:
+            add(f'<aside class="manual-note"><p>{manual_inline(" ".join(note), link)}</p></aside>')
+            note.clear()
+        kind = ""
+
+    def heading(level: int, words: str) -> None:
+        flush()
+        inner = manual_inline(words, link)
+        anchor = manual_anchor(plain_text(inner))
+        if not anchor or anchor in ids or anchor in MANUAL_TEMPLATE_IDS:
+            raise PackError(f"{where}: heading {words!r} needs a name of its own")
+        ids.add(anchor)
+        if level == 2:
+            sections.append({"id": anchor, "title": plain_text(inner), "parts": []})
+        add(f'<h{level} class="h{level}" id="{anchor}">{inner}</h{level}>')
+
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        s = line.strip()
+        i += 1
+        if s.startswith("```"):
+            flush()
+            code = []
+            while i < len(lines) and not lines[i].strip().startswith("```"):
+                code.append(lines[i])
+                i += 1
+            if i == len(lines):
+                raise PackError(f"{where}: a code block is never closed")
+            i += 1
+            add(f'<pre class="manual-code"><code>{esc(chr(10).join(code))}</code></pre>')
+        elif not s:
+            flush()
+        elif s.startswith("# "):
+            if title is not None or blocks or para or items or note:
+                raise PackError(f"{where}: only the first line may be a # title")
+            title = s[2:].strip()
+        elif s.startswith("## "):
+            heading(2, s[3:].strip())
+        elif s.startswith("### "):
+            heading(3, s[4:].strip())
+        elif s.startswith("#"):
+            raise PackError(f"{where}: only #, ## and ### headings: {s!r}")
+        elif s.startswith("> ") or s == ">":
+            if kind != "note":
+                flush()
+            kind = "note"
+            note.append(s[1:].strip())
+        elif s.startswith("- ") or MANUAL_ORDERED.match(s):
+            if line[:1] == " ":
+                raise PackError(f"{where}: lists don't nest: {s!r}")
+            want = "ul" if s.startswith("- ") else "ol"
+            if kind != want:
+                flush()
+                if want == "ol":
+                    start = int(MANUAL_ORDERED.match(s).group(1))
+            kind = want
+            items.append(s[2:].strip() if want == "ul" else MANUAL_ORDERED.sub("", s, count=1))
+        elif items and line.startswith("  "):
+            items[-1] += " " + s
+        else:
+            if kind and kind != "p":
+                flush()
+            kind = "p"
+            para.append(s)
+    flush()
+    if not title:
+        raise PackError(f"{where}: a page starts with its # title")
+    if lede is None:
+        raise PackError(f"{where}: a page needs a first paragraph saying what it is for")
+    title_html = manual_inline(title, link)
+    sections[0]["title"] = plain_text(title_html)
+    return {"title": plain_text(title_html), "title_html": title_html, "lede": lede, "html": "\n".join(blocks),
+            "ids": ids,
+            "sections": [{"id": sec["id"], "title": sec["title"], "text": plain_text(" ".join(sec["parts"]))}
+                         for sec in sections if sec["parts"]]}
+
+
+def manual_reference(conf: dict, cache: Path) -> dict | None:
+    """The Reference's sources, fetched at the revisions sources.toml's [manual_reference] pins: the
+    spec pages (subspace-extensions) and oss-pack's LuaLS stubs (oss-client). None without the table,
+    and the manual is built without its Reference. The stubs name the API versions they describe; a
+    spec page at another version stops the build, so the two pins move together."""
+    ref = conf.get("manual_reference")
+    if not ref:
+        return None
+    got = {}
+    for part in ("spec", "luals"):
+        src = ref.get(part)
+        if not isinstance(src, dict) or not all(isinstance(src.get(k), str) and src[k] for k in ("repo", "rev", "path")):
+            raise PackError(f"sources.toml [manual_reference] {part} needs repo, rev and path")
+        try:
+            folder = fetch_source({"name": f"manual {part}", **src}, cache) / src["path"]
+        except subprocess.CalledProcessError:
+            raise PackError(f"[manual_reference] {part}: {src['repo']} at {src['rev']} couldn't be fetched") from None
+        if not folder.is_dir():
+            raise PackError(f"[manual_reference] {part}: no folder {src['path']} at {src['rev']}")
+        got[part] = (src, folder)
+    (spec_src, spec_dir), (luals_src, luals_dir) = got["spec"], got["luals"]
+    pages = {}
+    for f in sorted(spec_dir.glob("*.md")):
+        text = f.read_text("utf-8")
+        front = front_matter(text)
+        if front.get("id") != f.stem:
+            continue  # README and the template are not spec pages
+        heads = md_headings(text)
+        anchors = github_anchor_list([h for _, h in heads])
+        pages[f.stem] = {"title": front.get("title", f.stem), "version": front.get("version", ""),
+                         "sections": [(h, a) for (level, h), a in zip(heads, anchors) if level == 2],
+                         "anchors": set(anchors), "text": text}
+    try:
+        api = luals_api.build_api(luals_dir)
+    except (OSError, ValueError) as e:
+        raise PackError(f"[manual_reference] luals: {e}") from None
+    for v in api["versions"]:
+        sid, _, version = v.partition(" ")
+        page = pages.get(sid)
+        if page is None or page["version"] != version:
+            raise PackError(f"[manual_reference]: the stubs describe {v}, but the spec at {spec_src['rev'][:7]} has "
+                            f"{sid} {page['version'] if page else '(no such page)'}; pin revisions that agree")
+    # The drawing options from the pinned spec itself (the stubs' folder carries a copy of its own).
+    if "lua-client-api" not in pages:
+        raise PackError(f"[manual_reference]: no lua-client-api page in the spec at {spec_src['rev'][:7]}")
+    api["options"] = luals_api.spec_options(pages["lua-client-api"]["text"])
+    if not api["options"]:
+        raise PackError(f"[manual_reference]: found no drawing options in lua-client-api at {spec_src['rev'][:7]} "
+                        "(its More options table moved or changed shape)")
+    for page in pages.values():
+        del page["text"]
+    listed = ref.get("pages", [])
+    for p in listed:
+        if p not in pages:
+            raise PackError(f"[manual_reference] pages: no spec page {p!r} at {spec_src['rev'][:7]}")
+    return {"spec_base": f"{spec_src['repo']}/blob/{spec_src['rev']}/{spec_src['path']}",
+            "spec_rev": spec_src["rev"], "pages": pages, "listed": listed, "api": api,
+            "luals_url": f"{luals_src['repo']}/tree/{luals_src['rev']}/{luals_src['path']}",
+            "luals_rev": luals_src["rev"]}
+
+
+def reference_article(ref: dict) -> tuple[str, list[dict]]:
+    """The Reference page's article and its search entries, from manual_reference()."""
+    api = ref["api"]
+    versions = ", ".join(api["versions"])
+    parts = [f'<p class="label">Reference</p>',
+             '<h1 class="h1">Reference</h1>',
+             f'<p class="lede">Every hook and function a pack\'s script can use, with its arguments, as the '
+             f'LuaLS stubs for {esc(versions)} describe them, and the spec pages that define them in full. This '
+             f'page is made from both when the site is built.</p>']
+    search = []
+    toc = ['<li><a class="link" href="#the-spec">The spec</a></li>']
+    groups = [g for g, _ in REFERENCE_GROUPS]
+    extra = sorted({e["group"] for e in api["entries"]} - set(groups))
+    named = dict(REFERENCE_GROUPS)
+    for g in groups + extra:
+        if any(e["group"] == g for e in api["entries"]):
+            toc.append(f'<li><a class="link" href="#{manual_anchor("ref " + g)}">{esc(named.get(g, g))}</a></li>')
+    if api["options"]:
+        toc.append('<li><a class="link" href="#drawing-options">Drawing options</a></li>')
+    parts.append(f'<ul class="ref-toc">{"".join(toc)}</ul>')
+
+    parts.append('<h2 class="h2" id="the-spec">The spec</h2>')
+    parts.append('<p>The spec says exactly what every client does with a pack. These pages, at the revision this '
+                 'site was built from, are the ones a pack author needs most.</p>')
+    for sid in ref["listed"]:
+        page = ref["pages"][sid]
+        url = f'{ref["spec_base"]}/{sid}.md'
+        links = "".join(f'<li><a class="link" href="{esc(url)}#{esc(a)}">{esc(re.sub(r"`", "", h))}</a></li>'
+                        for h, a in page["sections"])
+        parts.append(f'<div class="ref-spec"><h3 class="h3" id="spec-{esc(sid)}"><a class="link" href="{esc(url)}">'
+                     f'{esc(page["title"])} <span class="out" aria-hidden="true">↗</span></a></h3>'
+                     f'<p class="ref-ver">{esc(sid)} {esc(page["version"])}</p><ul class="ref-sections">{links}</ul></div>')
+        search.append({"title": page["title"], "section": "The spec", "url": f"{MANUAL_PAGE}reference/#spec-{sid}",
+                       "text": " ".join(re.sub(r"`", "", h) for h, _ in page["sections"])})
+
+    for g in groups + extra:
+        entries = [e for e in api["entries"] if e["group"] == g]
+        if not entries:
+            continue
+        gid = manual_anchor("ref " + g)
+        parts.append(f'<h2 class="h2" id="{gid}">{esc(named.get(g, g))}</h2>')
+        for e in entries:
+            eid = manual_anchor("ref " + e["name"])
+            params = "".join(f'<dt><code>{esc(p["name"])}</code></dt><dd>{inline_md(p["doc"])}</dd>' for p in e["params"])
+            parts.append(f'<div class="ref-entry" id="{eid}"><h3 class="ref-sig"><code>{esc(e["signature"])}</code></h3>'
+                         + (f'<p>{inline_md(e["doc"])}</p>' if e["doc"] else "")
+                         + (f'<dl class="ref-params">{params}</dl>' if params else "") + "</div>")
+            search.append({"title": e["name"], "section": named.get(g, g), "url": f"{MANUAL_PAGE}reference/#{eid}",
+                           "text": f'{e["signature"]} {e["doc"].replace("`", "")}'.strip()})
+    if api["options"]:
+        rows = "".join(f'<tr><td><code>{esc(o["name"])}</code></td><td>{inline_md(o["on"])}</td><td>{inline_md(o["values"])}</td></tr>'
+                       for o in api["options"])
+        parts.append('<h2 class="h2" id="drawing-options">Drawing options</h2>'
+                     '<p>The options a drawing call takes in API 2, from the client API\'s '
+                     f'<a class="link" href="{esc(ref["spec_base"])}/lua-client-api.md#more-options">More options</a> table.</p>'
+                     f'<div class="ref-table"><table><thead><tr><th>Option</th><th>On</th><th>Values</th></tr></thead>'
+                     f'<tbody>{rows}</tbody></table></div>')
+        search.append({"title": "Drawing options", "section": "Reference", "url": f"{MANUAL_PAGE}reference/#drawing-options",
+                       "text": " ".join(f'{o["name"]} {o["on"]}' for o in api["options"])})
+    parts.append(f'<p class="ref-source">Made from oss-pack\'s <a class="link" href="{esc(ref["luals_url"])}">LuaLS stubs</a> '
+                 f'at <code>{esc(ref["luals_rev"][:7])}</code> and the spec at <code>{esc(ref["spec_rev"][:7])}</code>.</p>')
+    return "\n".join(parts), search
+
+
+def read_manual(manual_dir: Path, ref: dict | None) -> list[dict]:
+    """The manual's chapters, in order, each {'title', 'pages': [{'slug', 'title', 'lede', 'html',
+    'sections'}]}, with the Reference last when it is built. Every link in a page goes somewhere: a
+    page of the manual and, with #, one of its sections; a section of the page itself; a page of this
+    site (check_links checks the page, not a # after it); an https:// address (not checked); or a spec
+    page and, when the spec is pinned, one of its sections at that revision."""
+    toc = tomllib.loads((manual_dir / "manual.toml").read_text("utf-8"))
+    chapters = toc.get("chapter", [])
+    if not chapters:
+        raise PackError("docs/manual/manual.toml lists no chapters")
+    slugs = [s for c in chapters for s in c.get("pages", [])]
+    if len(set(slugs)) != len(slugs) or "reference" in slugs or not all(re.fullmatch(r"[a-z0-9-]+", s) for s in slugs):
+        raise PackError("docs/manual/manual.toml: page names are unique, lower-case words with -, and not 'reference'")
+    known = set(slugs) | ({"reference"} if ref else set())
+    spec_base = ref["spec_base"] if ref else SPEC_MAIN
+    anchored: list[tuple[str, str, str]] = []  # (where, page, anchor): checked once every page is read
+
+    def linker(where: str):
+        def link(href: str) -> str:
+            if href.startswith("#"):
+                anchored.append((where, where, href[1:]))
+                return href
+            if href.startswith(("/", "https://")):
+                return href
+            if href.startswith("spec:"):
+                page, _, anchor = href[5:].partition("#")
+                if not re.fullmatch(r"[a-z0-9-]+", page):
+                    raise PackError(f"{where}: bad spec link {href!r}")
+                if ref:
+                    if page not in ref["pages"]:
+                        raise PackError(f"{where}: no spec page {page!r} at {ref['spec_rev'][:7]}")
+                    if anchor and anchor not in ref["pages"][page]["anchors"]:
+                        raise PackError(f"{where}: spec page {page!r} has no section #{anchor} at {ref['spec_rev'][:7]}")
+                return f"{spec_base}/{page}.md" + (f"#{anchor}" if anchor else "")
+            slug, _, anchor = href.partition("#")
+            if slug == "reference" and not ref:
+                # no Reference in this build: the client API page is where its entries come from
+                return f"{spec_base}/lua-client-api.md"
+            if slug not in known:
+                raise PackError(f"{where}: link {href!r} is to no page of the manual")
+            if anchor:
+                anchored.append((where, f"docs/manual/{slug}.md", anchor))
+            return f"{MANUAL_PAGE}{slug}/" + (f"#{anchor}" if anchor else "")
+        return link
+
+    out = []
+    for c in chapters:
+        if not c.get("title") or not c.get("pages"):
+            raise PackError("docs/manual/manual.toml: each chapter has a title and pages")
+        pages = []
+        for slug in c["pages"]:
+            f = manual_dir / f"{slug}.md"
+            if not f.is_file():
+                raise PackError(f"docs/manual/manual.toml names {slug}, but there is no {slug}.md")
+            page = manual_markdown(f.read_text("utf-8"), linker(f"docs/manual/{slug}.md"), f"docs/manual/{slug}.md")
+            pages.append({"slug": slug, **page})
+        out.append({"title": c["title"], "pages": pages})
+    ids = {f'docs/manual/{p["slug"]}.md': p["ids"] for c in out for p in c["pages"]}
+    if ref:
+        html_, search = reference_article(ref)
+        ids["docs/manual/reference.md"] = set(re.findall(r'id="([^"]+)"', html_))
+        out.append({"title": "Reference", "pages": [{
+            "slug": "reference", "title": "Reference", "generated": True, "html": html_, "search": search,
+            "lede": "Every hook and function a script can use, and the spec pages that define them."}]})
+    for where, page, anchor in anchored:
+        if anchor not in ids[page]:
+            raise PackError(f"{where}: no section #{anchor} on {page}")
+    return out
+
+
+def manual_side(chapters: list[dict], current: str) -> str:
+    """The chapter list beside every manual page; `current` is the page's slug ("" for the contents)."""
+    out = []
+    for n, c in enumerate(chapters, 1):
+        items = []
+        for p in c["pages"]:
+            cur = ' aria-current="page"' if p["slug"] == current else ""
+            items.append(f'<li><a href="{MANUAL_PAGE}{p["slug"]}/"{cur}>{esc(p["title"])}</a></li>')
+        out.append(f'<div class="manual-chapter"><p class="label">{n} · {esc(c["title"])}</p><ol>{"".join(items)}</ol></div>')
+    return "".join(out)
+
+
+def build_manual(out: Path, manual_dir: Path, ref: dict | None) -> None:
+    """/docs/manual/: the contents, a page for each page of each chapter, and search.json."""
+    chapters = read_manual(manual_dir, ref)
+    root = out / MANUAL_PAGE.strip("/")
+    root.mkdir(parents=True, exist_ok=True)
+    index = []
+    flat = [(n, c, i, p) for n, c in enumerate(chapters, 1) for i, p in enumerate(c["pages"])]
+
+    def page_html(side_current: str, crumbs: str, article: str, title: str) -> str:
+        return render("docs/manual.html", f"{title} · Docs · Foundation", "/docs/", "",
+                      crumbs=crumbs, side=manual_side(chapters, side_current), article=article,
+                      search_index=f"{MANUAL_PAGE}search.json")
+
+    home_crumbs = f'<a href="/docs/">Docs</a> <span aria-hidden="true">/</span> {MANUAL_TITLE}'
+    contents = []
+    for n, c in enumerate(chapters, 1):
+        rows = "".join(f'<li><a class="manual-toc-link" href="{MANUAL_PAGE}{p["slug"]}/"><b>{esc(p["title"])}</b>'
+                       f'<span>{esc(plain_text(p["lede"]))}</span></a></li>' for p in c["pages"])
+        contents.append(f'<h2 class="h2" id="{manual_anchor(c["title"])}">{n} · {esc(c["title"])}</h2>'
+                        f'<ol class="manual-toc">{rows}</ol>')
+    article = (f'<h1 class="h1">{MANUAL_TITLE}</h1>'
+               '<p class="lede">How to make packs for SubSpace zones, for people who have never made one, or written '
+               'any code. Start at the beginning: in ten minutes you\'ll have made your first pack.</p>'
+               + "".join(contents))
+    (root / "index.html").write_text(page_html("", home_crumbs, article, MANUAL_TITLE), "utf-8")
+
+    for k, (n, c, i, p) in enumerate(flat):
+        prev = flat[k - 1][3] if k else None
+        nxt = flat[k + 1][3] if k + 1 < len(flat) else None
+        pager = "".join(
+            f'<a class="manual-{rel}" href="{MANUAL_PAGE}{q["slug"]}/" rel="{rel}"><small>{label}</small>{esc(q["title"])}</a>'
+            for rel, label, q in (("prev", "Previous", prev), ("next", "Next", nxt)) if q)
+        crumbs = (f'<a href="/docs/">Docs</a> <span aria-hidden="true">/</span> <a href="{MANUAL_PAGE}">{MANUAL_TITLE}</a> '
+                  f'<span aria-hidden="true">/</span> {esc(c["title"])}')
+        if p.get("generated"):
+            body = p["html"]
+            index.extend({"chapter": c["title"], **e} for e in p["search"])
+        else:
+            body = (f'<p class="label">{esc(c["title"])} · {i + 1} of {len(c["pages"])}</p>'
+                    f'<h1 class="h1">{p["title_html"]}</h1>{p["html"]}')
+            for sec in p["sections"]:
+                index.append({"title": p["title"], "chapter": c["title"], "section": "" if not sec["id"] else sec["title"],
+                              "url": f'{MANUAL_PAGE}{p["slug"]}/' + (f'#{sec["id"]}' if sec["id"] else ""),
+                              "text": sec["text"]})
+        article = body + (f'<nav class="manual-pager" aria-label="Previous and next">{pager}</nav>' if pager else "")
+        (root / p["slug"]).mkdir(exist_ok=True)
+        (root / p["slug"] / "index.html").write_text(page_html(p["slug"], crumbs, article, p["title"]), "utf-8")
+    (root / "search.json").write_text(json.dumps({"format": 1, "entries": index}, indent=1) + "\n", "utf-8")
+
+
 def build(out: Path, local: Path | None = None, sources_file: Path | None = None,
           cache: Path | None = None, releases: dict[str, Release] | None = None,
           oss_pack: str | None = None, unsigned: bool = False, signatures: Path = SIGNATURES,
@@ -3253,6 +3722,7 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         (out / "docs" / folder).mkdir(parents=True, exist_ok=True)
         (out / "docs" / folder / "index.html").write_text(
             render(f"docs/{template}", f"{title} · Docs · Foundation", "/docs/", ""), "utf-8")
+    build_manual(out, MANUAL_DIR, manual_reference(conf, cache or ROOT / ".cache"))
     (out / "packs" / "index.html").write_text(
         render("packs.html", "Packs · Foundation", "/packs/", packs_body(packs, sources)), "utf-8")
     carriers = pack_carriers(features)

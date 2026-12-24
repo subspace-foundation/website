@@ -74,3 +74,51 @@ test("buildPack writes a sheet into the manifest and refuses a bad one", async (
 test("the manifest writer only ever sees checked ids", () => {
   assert.doesNotThrow(() => writeManifest({ pack_id: "a", version: "1.0.0", name: "a", description: "a" }, [], [{ id: 1, asset: "assets/a.png" }]));
 });
+
+// A stock-sized sheet is drawn only as a skin (ship-visual 0.4.1, "Drawing a skin"): the pack names
+// the ships that may wear it, and its frames pass the skin pixel rules.
+import { skinProblem, SHIPS } from "../../static/create/ships.js";
+import { ship, sheet as labSheet, HULLS } from "../../static/create/lab/procgen.js";
+
+/** A 360×144 sheet whose every frame is a filled square of `side` pixels at (x, y) in the frame. */
+function squares(side, x = Math.floor((36 - side) / 2), y = x) {
+  const s = { width: 360, height: 144, data: new Uint8ClampedArray(360 * 144 * 4) };
+  for (let f = 0; f < 40; f++)
+    for (let j = 0; j < side; j++)
+      for (let i = 0; i < side; i++) s.data[((Math.floor(f / 10) * 36 + y + j) * 360 + (f % 10) * 36 + x + i) * 4 + 3] = 255;
+  return s;
+}
+
+test("skin_ships goes into the manifest, and a bad list is refused", async () => {
+  assert.equal(SHIPS.length, 8);
+  const m = writeManifest({ pack_id: "ships.a", version: "1.0.0", name: "A", description: "d", authors: [] }, [],
+    [{ id: 1, asset: "assets/ship-1.png", skin_ships: [0] }, { id: 2, asset: "assets/ship-2.png" }]);
+  assert.match(m, /\[\[ship_sheet\]\]\nid = 1\nasset = "assets\/ship-1\.png"\nskin_ships = \[0\]\n\n\[\[ship_sheet\]\]\nid = 2\nasset = "assets\/ship-2\.png"\n\n/);
+  const paths = ["assets/ship-1.png"];
+  assert.deepEqual(sheetProblems([{ id: 1, asset: "assets/ship-1.png", skin_ships: [7, 3] }], paths), []);
+  for (const bad of [[], [8], [-1], [1.5], [2, 2], "0", null])
+    assert.match(sheetProblems([{ id: 1, asset: "assets/ship-1.png", skin_ships: bad }], paths)[0]?.message ?? "", /skin_ships/, JSON.stringify(bad));
+  const r = await buildPack({ meta: { pack_id: "ships.a", version: "1.0.0", name: "A", description: "d", authors: [] },
+    files: [{ path: "assets/ship-1.png", data: png(360, 144, () => [0, 200, 200, 255]) }], sheets: [{ id: 1, asset: "assets/ship-1.png", skin_ships: [5] }] });
+  assert.equal(r.ok, true);
+  assert.match(r.manifest, /skin_ships = \[5\]/);
+});
+
+test("the skin pixel rules: stock size, 200 solid pixels a frame, centred within 5 pixels", () => {
+  assert.equal(skinProblem(squares(15)), null, "225 pixels, centred");
+  assert.match(skinProblem(squares(14)), /196 solid pixels/);
+  assert.equal(skinProblem(squares(15, 13, 10)), null, "centre 2.5 pixels up: within 5");
+  assert.match(skinProblem(squares(15, 10, 0)), /off centre/);
+  assert.match(skinProblem({ width: 560, height: 224, data: new Uint8ClampedArray(560 * 224 * 4) }), /360×144/);
+});
+
+test("Ship Lab ships are valid skins: their frames turn about the centre of their solid pixels", () => {
+  for (const hull of Object.keys(HULLS))
+    for (let i = 0; i < 150; i++) {
+      const seed = i * 7919 + 1;
+      const problem = skinProblem(labSheet(ship(seed, { hull })));
+      assert.equal(problem, null, `${hull} seed ${seed}: ${problem}`);
+    }
+  // Seed 118's frames were 5.01 pixels off centre when they turned about its box's centre.
+  assert.equal(skinProblem(labSheet(ship(118))), null);
+});

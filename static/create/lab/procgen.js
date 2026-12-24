@@ -202,7 +202,13 @@ export function frames(picture) {
     for (let x = 0; x < width; x++)
       if (data[(y * width + x) * 4 + 3]) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   if (x1 < 0) throw new RangeError("The picture is empty.");
-  const cx = (x0 + x1 + 1) / 2, cy = (y0 + y1 + 1) / 2;
+  // The pivot is the centre of the opaque pixels (alpha 128 or more), not of their box: a skin
+  // sheet's frames must each keep that centre within 5 pixels of the frame's (ship-visual, "Skins").
+  let n = 0, sx = 0, sy = 0;
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++)
+      if (data[(y * width + x) * 4 + 3] >= 128) { n++; sx += x + 0.5; sy += y + 0.5; }
+  const cx = n ? sx / n : (x0 + x1 + 1) / 2, cy = n ? sy / n : (y0 + y1 + 1) / 2;
   let radius = 0;
   for (let y = y0; y <= y1; y++)
     for (let x = x0; x <= x1; x++)

@@ -4,10 +4,41 @@
 // apart. Load a finished sheet, or one picture of the ship pointing up, which is turned into the
 // 40 frames here. Clicking the frame that points up makes it frame 0, keeping the clockwise order.
 //
+// A sheet at the stock ship size (36×36 frames) is drawn with the ship's own radius only as a skin:
+// its [[ship_sheet]] names the ships that may wear it (`skin_ships`), and its frames pass the
+// spec's pixel rules (skinProblem). A sheet for a bigger hull needs neither; the zone gives it a
+// radius.
+//
 // The functions down to the DOM section are pure, for node tests.
 
 export const COLS = 10, ROWS = 4, FRAMES = 40, STEP_DEGREES = 9;
 export const MIN_FRAME = 8, MAX_FRAME = 1024;
+/** The game's ships, 0 to 7, as skin_ships numbers them. */
+export const SHIPS = Object.freeze(["Warbird", "Javelin", "Spider", "Leviathan", "Terrier", "Weasel", "Lancaster", "Shark"]);
+/** A skin sheet's rules (ship-visual, "Skins"): stock-sized frames, each with at least this many
+    opaque pixels (alpha 128 or more), whose centre is at most this far from the frame's. */
+export const SKIN_FRAME = 36, SKIN_MIN_OPAQUE = 200, SKIN_MAX_OFFSET = 5;
+
+/**
+ * Why a sheet (RGBA { width, height, data }) can't be a skin, or null: its frames must be 36×36,
+ * and each must hold at least 200 opaque pixels centred within 5 pixels of the frame's centre, so
+ * a skin can't hide or disguise the ship.
+ */
+export function skinProblem({ width, height, data }) {
+  if (width !== SKIN_FRAME * COLS || height !== SKIN_FRAME * ROWS)
+    return `A skin is the stock ship's size: 360×144, frames of 36×36. This sheet is ${width}×${height}.`;
+  for (let f = 0; f < FRAMES; f++) {
+    const { x: ox, y: oy } = frameAt(f, SKIN_FRAME, SKIN_FRAME);
+    let n = 0, sx = 0, sy = 0;
+    for (let y = 0; y < SKIN_FRAME; y++)
+      for (let x = 0; x < SKIN_FRAME; x++)
+        if (data[((oy + y) * width + ox + x) * 4 + 3] >= 128) { n++; sx += x + 0.5; sy += y + 0.5; }
+    if (n < SKIN_MIN_OPAQUE) return `Frame ${f} has ${n} solid pixels; a skin needs at least ${SKIN_MIN_OPAQUE} in every frame.`;
+    const off = Math.hypot(sx / n - SKIN_FRAME / 2, sy / n - SKIN_FRAME / 2);
+    if (off > SKIN_MAX_OFFSET) return `Frame ${f}'s ship is ${off.toFixed(1)} pixels off centre; a skin's must be within ${SKIN_MAX_OFFSET}.`;
+  }
+  return null;
+}
 
 /** Frame size of an image as a sheet, or { problem } saying why it is not one. */
 export function sheetGeometry(width, height) {
@@ -205,7 +236,7 @@ export function initShips(creator) {
     for (const s of creator.sheets()) {
       const li = document.createElement("li");
       const code = document.createElement("code");
-      code.textContent = `id ${s.id}: ${s.asset}`;
+      code.textContent = `id ${s.id}: ${s.asset}${s.skin_ships ? `, a skin for the ${s.skin_ships.map((n) => SHIPS[n]).join(" and ")}` : ""}`;
       const rm = document.createElement("button");
       rm.type = "button";
       rm.className = "link";
@@ -227,15 +258,28 @@ export function initShips(creator) {
       note("Sheet id must be a whole number from 1 to 65535.", true);
       return;
     }
-    const asset = `assets/ship-${id}.png`;
+    const skin = $("sheet-skin").value;
+    const entry = { id, asset: `assets/ship-${id}.png` };
+    if (skin !== "") {
+      const problem = skinProblem(sheet.getContext("2d").getImageData(0, 0, sheet.width, sheet.height));
+      if (problem) {
+        note(`${problem} Choose "Not a skin" for a sheet a zone gives a bigger radius.`, true);
+        return;
+      }
+      entry.skin_ships = [Number(skin)];
+    }
     const others = creator.sheets().filter((s) => s.id !== id);
-    creator.putFile(asset, await pngBytes(sheet));
-    creator.setSheets([...others, { id, asset }].sort((a, b) => a.id - b.id));
+    creator.putFile(entry.asset, await pngBytes(sheet));
+    creator.setSheets([...others, entry].sort((a, b) => a.id - b.id));
     renderList();
     $("sheet-id").value = nextSheetId(creator.sheets());
-    creator.say(`Added ship sheet ${id} as ${asset}. A zone gives a ship this sheet with SHIP_VISUAL as <pack id>:${id}.`, true);
+    creator.say(entry.skin_ships
+      ? `Added ship sheet ${id} as ${entry.asset}, a skin for the ${SHIPS[entry.skin_ships[0]]}. A zone shows it with [ShipVisual] ${SHIPS[entry.skin_ships[0]]}Sheet = <pack id>:${id}.`
+      : `Added ship sheet ${id} as ${entry.asset}. A zone gives a ship this sheet and a bigger radius with [ShipVisual] as <pack id>:${id}.`, true);
   });
 
+  $("sheet-skin").replaceChildren(new Option("Not a skin (a zone gives it a bigger radius)", ""),
+    ...SHIPS.map((name, i) => new Option(`A skin for the ${name}`, String(i))));
   creator.onChange(() => renderList());
   $("sheet-id").value = nextSheetId(creator.sheets());
   renderList();
