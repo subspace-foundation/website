@@ -30,21 +30,42 @@ export function meterRows(stat) {
 // play at once, starting another stops the oldest; music changes at most twice a second.
 export const SOUND_VOICES = 16;
 export const MUSIC_PER_SECOND = 2;
+/** Slack for the page's own timing of a stats window against the client's, in seconds. */
+export const WINDOW_SLACK = 0.25;
+
+/**
+ * The most music starts and stops a pack within the limit can show in one stats report covering
+ * `seconds`. The client caps them per second of its own clock, and a report covers at least a
+ * second, so it can take in a whole second's changes and part of the seconds either side: up to
+ * the cap for each second it touches. The page times reports by its own clock, so a little slack
+ * keeps a report that ran slightly long on the client's side from reading as over.
+ */
+export function musicMax(seconds = 1) {
+  const s = Number(seconds);
+  const span = Number.isFinite(s) && s > 0 ? s : 1;
+  return MUSIC_PER_SECOND * (Math.floor(span + WINDOW_SLACK) + 2);
+}
 
 /**
  * The sound meter, from one pack's stats: the sounds it started in the last second, and, from a
- * client that reports them, its music changes and the last sound it played. { text, level } or
- * null when the client doesn't count sounds.
+ * client that reports them, its music starts and stops and the last sound it played. `seconds`
+ * is how long the report covers (about a second). { text, level } or null when the client doesn't
+ * count sounds.
+ *
+ * `music` counts every start and stop the client carried out, `oss.music(nil)` with nothing
+ * playing and a muted pack's stop included, so it is not a count of changes a player heard. The
+ * client refuses changes past the cap, so a pack that calls oss.music more often shows only the
+ * ones it kept; "over" is a count no capped client could report.
  */
-export function soundRow(stat) {
+export function soundRow(stat, seconds = 1) {
   if (stat?.sounds === undefined) return null;
   const n = Math.round(Number(stat.sounds) || 0);
   const parts = [`Sounds ${n} in the last second`];
   let level = n >= SOUND_VOICES ? "warn" : "ok";
   if (stat.music !== undefined) {
     const m = Math.round(Number(stat.music) || 0);
-    parts.push(`music changes ${m}`);
-    if (m > MUSIC_PER_SECOND) level = "over";
+    parts.push(`music starts and stops ${m}`);
+    if (m > musicMax(seconds)) level = "over";
   }
   if (typeof stat.last_sound === "string" && stat.last_sound) parts.push(`last ${stat.last_sound}`);
   return { key: "sounds", text: parts.join(", "), level };
