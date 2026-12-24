@@ -2887,7 +2887,8 @@ test("parts: the arena's messages on Settings have their own space above them", 
   const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=settings`);
   assert.ok(root.querySelector("#ma-arena").querySelector(".ma-controls-messages"));
   // and the stylesheet gives that part a space above it
-  const css = readFileSync(fileURLToPath(new URL("../../static/arena-page.css", import.meta.url)), "utf8");
+  // comments taken out first, so a rule that is commented out doesn't count
+  const css = readFileSync(fileURLToPath(new URL("../../static/arena-page.css", import.meta.url)), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const rule = css.match(/\.ma-controls-messages\s*\{([^}]*)\}/);
   assert.ok(rule, "a rule for .ma-controls-messages");
   const top = rule[1].match(/margin-top:\s*([0-9.]+)(px|rem|em)\b/);
@@ -2904,7 +2905,7 @@ test("parts: a declined request whose arena was never made gets no Give, since a
   assert.equal(view.querySelector(".ma-transfer"), null, "no Transfer");
   assert.match(view.textContent, /You may look at this arena but not change it\./);
   assert.deepEqual(ops(fetch, "adopt_arena"), []);
-  // a declined record whose arena the zone lists still gets Give (the existing test's "pub")
+  // a declined record whose arena the zone lists ("npcs", which list_arenas has) still gets Give
   const listed = await open(`#zone=${ZID}&arena=npcs&tab=crew`, adoptSite({ records: ["duel-pit", "race", "npcs"], states: { npcs: "declined" } }));
   assert.ok(listed.root.querySelector("#ma-arena").querySelector(".ma-adopt-form"), "Give for a declined arena that exists");
 });
