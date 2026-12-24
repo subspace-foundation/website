@@ -1,8 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { loadLook, lookScalar, lookRoom, LOOK_ROOM } from "../../static/create/look.js";
+import { loadLook, lookScalar, lookRoom, settingsToml, tomlValue, LOOK_ROOM } from "../../static/create/look.js";
 import { readToml, TomlFloat } from "../../static/create/toml.js";
+import { openPack, rewriteManifest, rewriteProblem, packBytes } from "../../static/create/open.js";
+import { tomlString } from "../../static/create/manifest.js";
+import { sha256Hex } from "../../static/create/core.js";
+import { writeZip, byteOrder } from "../../static/create/zip.js";
+
+const enc = new TextEncoder();
 
 // The spec's vectors, a float (2.0) kept a float as Python's json keeps it.
 const floats = (key, v, ctx) => (typeof v === "number" && ctx && /[.eE]/.test(ctx.source) ? new TomlFloat(v) : v);
@@ -51,4 +57,147 @@ test("a value checked against its setting", () => {
   assert.equal(lookScalar(s, [], "ééééé"), null, "8 bytes at most, not characters");
   assert.equal(lookScalar({ type: "color", palette: null }, [], "#aabbcc"), "#AABBCC");
   assert.deepEqual(lookScalar({ type: "anchor" }, [], { anchor: "tl" }), { anchor: "tl", dx: 0, dy: 0 });
+});
+
+// ---- writing [[setting]] and opened packs ---------------------------------------------------
+
+const HASH = [["scripts/main.lua", "f".repeat(64)]];
+const exact = (text) => {
+  const r = readToml(text, { floats: true });
+  assert.equal(r.ok, true, r.message);
+  return r.value;
+};
+
+test("settingsToml writes each row so it reads back the same, floats as floats", () => {
+  const rows = [
+    { key: "teams", type: "color", name: "Team \"colours\"", per_team: 2, default: ["#FF0000", "#0000FF"], palette: ["#FF0000", "#0000FF"] },
+    { key: "size", type: "scale", name: "Size", min: new TomlFloat(0.5), max: new TomlFloat(2), default: 1.25, player: true },
+    { key: "mode", type: "choice", name: "Mode", choices: [{ id: "a", name: "A" }, { id: "b-2", name: "B" }], future_field: { deep: [1, new TomlFloat(3)] } },
+    { key: "where", type: "anchor", name: "Where", default: { anchor: "tl", dx: -4, dy: 0 }, show_if: { key: "mode", equals: "a" }, "odd key": "x" },
+    { key: "gone", type: "bool", name: "Gone", help: undefined },
+  ];
+  const text = settingsToml(rows);
+  assert.match(text, /^\n\[\[setting\]\]\nkey = "teams"\ntype = "color"\nname = "Team \\"colours\\""\npalette = /);
+  assert.match(text, /^max = 2\.0$/m, "a whole float keeps its point");
+  assert.match(text, /^default = 1\.25$/m);
+  assert.ok(!/help/.test(text), "an unset field is left out");
+  const back = exact(text).setting;
+  assert.equal(back.length, 5);
+  assert.ok(back[1].max instanceof TomlFloat && back[1].min instanceof TomlFloat);
+  assert.deepEqual(back[2].future_field.deep.map(Number), [1, 3], "a field the creator doesn't know is kept");
+  assert.ok(back[2].future_field.deep[1] instanceof TomlFloat);
+  assert.equal(back[3]["odd key"], "x");
+  assert.deepEqual(loadLook(back, null, []).problems, []);
+  assert.equal(settingsToml([]), "");
+  assert.equal(tomlValue(new TomlFloat(Infinity)), "inf");
+  assert.equal(tomlValue(7), "7");
+});
+
+test("rewriteManifest replaces the settings wherever they were written, and keeps the rest", () => {
+  const text = [
+    'pack_id = "a.b"',
+    'setting = [{ key = "old", type = "bool", name = "Old" }]',
+    'help = """',
+    '[[setting]] is not a header inside a string',
+    '"""',
+    "",
+    "[[variant]]",
+    'set = "sky"',
+    'id = "blue"',
+    'name = "Blue"',
+    'dir = "assets/sky/blue"',
+    "",
+    "# the look",
+    "[[setting]]",
+    'key = "older"',
+    'type = "choice"',
+    'name = "Older"',
+    "choices = [",
+    '  { id = "x", name = "X" },',
+    "]",
+    "[setting.show_if]",
+    'key = "a"',
+    "equals = true",
+    "",
+    '[[ "setting" ]]',
+    'key = "quoted"',
+    "",
+    "[owner]",
+    "settings.size = { min = 1.0 }",
+    "",
+    "[files]",
+    '"x" = "1"',
+  ].join("\n");
+  const rows = [{ key: "size", type: "scale", name: "Size" }];
+  const out = rewriteManifest(text, { setting: rows }, HASH);
+  const back = exact(out);
+  assert.deepEqual(back.setting, [{ key: "size", type: "scale", name: "Size" }]);
+  assert.equal(back.help, "[[setting]] is not a header inside a string\n");
+  assert.deepEqual(back.variant, [{ set: "sky", id: "blue", name: "Blue", dir: "assets/sky/blue" }]);
+  assert.ok(back.owner.settings.size.min instanceof TomlFloat, "the owner's float stays a float");
+  assert.deepEqual(back.files, { "scripts/main.lua": "f".repeat(64) });
+  assert.match(out, /# the look\n\[owner\]/, "comments before a dropped table stay");
+  assert.equal(rewriteProblem(text, { setting: rows }, HASH, out), "");
+  // None left: no [[setting]] at all.
+  const none = exact(rewriteManifest(text, { setting: [] }, HASH));
+  assert.equal(none.setting, undefined);
+  assert.equal(exact(rewriteManifest(text, { setting: null }, HASH)).setting, undefined);
+  // Not given: the author's settings are kept as they were.
+  const kept = rewriteManifest(text, { pack_id: "c.d" }, HASH);
+  assert.equal(kept.includes('key = "older"'), true);
+});
+
+test("a rewrite that wouldn't read back as the manifest said is refused", async () => {
+  const text = 'pack_id = "a.b"\nversion = "1.0.0"\n\n[files]\n';
+  assert.equal(rewriteProblem(text, { pack_id: "c.d" }, HASH, 'pack_id = "c.d"\nversion = "1.0.0"\n[files]\n"scripts/main.lua" = "' + "f".repeat(64) + '"\n'), "");
+  assert.equal(rewriteProblem(text, { pack_id: "c.d" }, HASH, 'pack_id = "c.d"\n[files]\n"scripts/main.lua" = "' + "f".repeat(64) + '"\n'),
+    'its "version" would not read back as it was');
+  assert.match(rewriteProblem(text, {}, HASH, "pack_id = \n"), /would not read as TOML \(line 1/);
+  assert.equal(rewriteProblem(text, { setting: [{ key: "n", type: "number", name: "N", default: 0.5 }] }, HASH,
+    rewriteManifest(text, { setting: [{ key: "n", type: "number", name: "N", default: 0.5 }] }, HASH)), "", "0.5 reads back as a float");
+});
+
+// A pack whose manifest has `look` (TOML) before [files].
+async function lookPack(look, extraFiles = []) {
+  const files = [{ path: "scripts/main.lua", data: enc.encode("function on_load() end\n") }, ...extraFiles]
+    .sort((a, b) => byteOrder(a.path, b.path));
+  const hashes = [];
+  for (const f of files) hashes.push(`${tomlString(f.path)} = "${await sha256Hex(f.data)}"`);
+  const manifest = ['pack_id = "someone.look"', 'version = "1.0.0"', "api_version = 2", 'name = "Look"',
+    'description = "A look."', 'authors = ["Someone"]', look, "", "[files]", ...hashes, ""].join("\n");
+  return writeZip([{ path: "manifest.toml", data: enc.encode(manifest) }, ...files]);
+}
+
+test("the opened-pack report says what look a pack has, or why the game leaves it out", async () => {
+  const sky = (id) => ({ path: `assets/sky/${id}/stars.png`, data: new Uint8Array([1]) });
+  const variants = '[[variant]]\nset = "sky"\nid = "blue"\nname = "Blue"\ndir = "assets/sky/blue"\n\n[[variant]]\nset = "sky"\nid = "red"\nname = "Red"\ndir = "assets/sky/red"\n';
+  const good = await openPack(await lookPack(`${variants}\n[[setting]]\nkey = "sky"\ntype = "variant"\nname = "Sky"\nfrom = "sky"\n\n[[setting]]\nkey = "size"\ntype = "scale"\nname = "Size"\nmax = 1.5\n`, [sky("blue"), sky("red")]));
+  assert.equal(good.ok, true);
+  assert.ok(good.checks.some((c) => c.ok && c.text === "Look: 2 settings, 2 variants in 1 set, each within the pack format"), JSON.stringify(good.checks));
+  assert.equal(good.look.settings.length, 2);
+  assert.ok(good.look.setting[1].max instanceof TomlFloat, "the rows keep their floats");
+
+  // A variant folder that isn't there: no variants, so no setting that picks one; the pack still loads.
+  const bad = await openPack(await lookPack(`${variants}\n[[setting]]\nkey = "sky"\ntype = "variant"\nname = "Sky"\nfrom = "sky"\n`, [sky("blue")]));
+  assert.equal(bad.ok, true, "a bad look doesn't fail the pack");
+  const notes = bad.checks.filter((c) => c.note).map((c) => c.text);
+  assert.deepEqual(notes, [
+    'Look: variant 2 dir "assets/sky/red" is not a folder of the pack. As it is, the game loads the pack without its variants.',
+    'Look: setting 1 from "sky" names no variant set of the pack. As it is, the game loads the pack without its look settings.',
+  ]);
+
+  const plain = await openPack(await lookPack(""));
+  assert.ok(!plain.checks.some((c) => c.text.startsWith("Look")), "a pack with no look says nothing of one");
+  assert.deepEqual(plain.look, { setting: null, variant: null, variants: [], settings: [], problems: [] });
+});
+
+test("an opened pack saved with new settings keeps its variants, and opens with the settings", async () => {
+  const sky = { path: "assets/sky/blue/stars.png", data: new Uint8Array([1]) };
+  const r = await openPack(await lookPack('[[variant]]\nset = "sky"\nid = "blue"\nname = "Blue"\ndir = "assets/sky/blue"\nfuture = 1\n', [sky]));
+  const rows = [{ key: "accent", type: "color", name: "Accent", default: "#00FF88", player: true }];
+  const again = await openPack(await packBytes(r, { set: { setting: rows } }));
+  assert.equal(again.ok, true);
+  assert.deepEqual(again.look.setting, rows);
+  assert.equal(again.look.variant[0].future, 1, "a field of the variant the creator doesn't know is kept");
+  assert.deepEqual(again.look.problems, []);
 });

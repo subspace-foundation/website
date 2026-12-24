@@ -13,6 +13,7 @@
 // rules as build.py's load_look, tested against the spec's vectors (tests/vectors/look/look.json).
 
 import { TomlFloat } from "./toml.js";
+import { tomlString } from "./manifest.js";
 
 const MESSAGES = {
   variant_type: 'variant must be a list of tables, each with the text fields set, id, name and dir.',
@@ -314,4 +315,40 @@ export function loadLook(setting, variant, files) {
   try { variants = lookVariants(variant, files); } catch (e) { if (!(e instanceof LookProblem)) throw e; problems.push(e.problem); }
   try { settings = lookSettings(setting, variants); } catch (e) { if (!(e instanceof LookProblem)) throw e; problems.push(e.problem); }
   return { variants, settings, problems };
+}
+
+// ---- writing [[setting]] ----------------------------------------------------------------------
+
+// The fields in the order the creator writes them; a field it doesn't know follows, as it came.
+const ORDER = ["key", "type", "name", "group", "help", "palette", "max", "tokens", "min", "step", "unit",
+  "choices", "from", "default", "player", "per_team", "show_if"];
+const BARE = /^[A-Za-z0-9_-]+$/;
+const tomlKey = (k) => (BARE.test(k) ? k : tomlString(k));
+
+/** One TOML value: a TomlFloat (or a number that isn't whole) as a float, tables inline. */
+export function tomlValue(v) {
+  if (typeof v === "string") return tomlString(v);
+  if (typeof v === "boolean") return String(v);
+  if (v instanceof TomlFloat || typeof v === "number") {
+    const n = Number(v);
+    if (Number.isNaN(n)) return "nan";
+    if (!Number.isFinite(n)) return n > 0 ? "inf" : "-inf";
+    const s = String(n);
+    return v instanceof TomlFloat && !/[.eE]/.test(s) ? `${s}.0` : s;
+  }
+  if (Array.isArray(v)) return `[${v.map(tomlValue).join(", ")}]`;
+  if (v && typeof v === "object") {
+    const kv = Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => `${tomlKey(k)} = ${tomlValue(x)}`);
+    return kv.length ? `{ ${kv.join(", ")} }` : "{}";
+  }
+  throw new Error(`${String(v)} can't be written as TOML`);
+}
+
+/** `rows` as [[setting]] tables, each after a blank line; "" for none. Unset (undefined) fields are left out. */
+export function settingsToml(rows) {
+  return rows.map((row) => {
+    const keys = [...ORDER.filter((k) => k in row), ...Object.keys(row).filter((k) => !ORDER.includes(k))];
+    const lines = keys.filter((k) => row[k] !== undefined).map((k) => `${tomlKey(k)} = ${tomlValue(row[k])}`);
+    return ["", "[[setting]]", ...lines].join("\n");
+  }).join("\n");
 }

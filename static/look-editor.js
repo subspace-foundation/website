@@ -524,6 +524,225 @@ let seq = 0;
     - `save(settings)` → the op's answer; `refused(r)` → words for a refusal;
     - `onSaved(settings)`: the target's settings after a write; `onClose()`.
     Returns the editor's section. */
+/**
+ * The control of a look setting's value: { node, inputs, base? }. `r` is { s, narrow } (a row of
+ * lookRows), `id` the row's id (its name is `${id}-name`, its hint `${id}-hint`), `value()` the value
+ * now and `set(value)` takes a new one. `kit` has el, button and, for per_team rows, teamNames.
+ * The owner's Look editor and the pack creator's Look tab both draw values with it.
+ */
+export function lookControl(kit, r, variants, id, value, set) {
+  const { el, button } = kit;
+  const { s, narrow } = r;
+  const v = value();
+  const described = (i) => { i.setAttribute("aria-describedby", `${id}-hint`); return i; };
+  if (s.type === "variant" || s.type === "choice") {
+    const opts = { layouts: cardsOf(s, variants, narrow) };
+    const { group, cards } = layoutCards(el, opts, v, `${id}-name`);
+    group.className = "hl-grid lk-cards";
+    for (const c of cards) {
+      described(c.r);
+      c.r.addEventListener("change", () => { if (c.r.checked) set(c.l.id); });
+    }
+    return { node: group, inputs: cards.map((c) => c.r) };
+  }
+  if (s.type === "anchor") {
+    const box = el("div", "lk-pos");
+    const grid3 = el("div", "lk-anchor");
+    grid3.setAttribute("role", "radiogroup");
+    grid3.setAttribute("aria-labelledby", `${id}-name`);
+    const inputs = [];
+    const now = () => value();
+    for (const [a, words] of ANCHORS) {
+      const rb = el("input", "lk-cell");
+      rb.type = "radio";
+      rb.name = `${id}-anchor`;
+      rb.value = a;
+      rb.id = `${id}-${a}`;
+      rb.checked = v.anchor === a;
+      rb.setAttribute("aria-label", words);
+      described(rb);
+      rb.addEventListener("change", () => { if (rb.checked) set({ ...now(), anchor: a }); });
+      grid3.append(rb);
+      inputs.push(rb);
+    }
+    const offs = el("div", "lk-offsets");
+    for (const [k, words] of [["dx", "Across"], ["dy", "Down"]]) {
+      const f = el("label", "lk-off");
+      const i = el("input", "input lk-num");
+      i.type = "text";
+      i.setAttribute("inputmode", "numeric");
+      i.value = String(v[k] || 0);
+      i.id = `${id}-${k}`;
+      described(i);
+      i.addEventListener("input", () => {
+        const t = i.value.trim();
+        set({ ...now(), [k]: INTEGER.test(t) ? Number(t) : NaN });
+      });
+      f.append(el("span", "", words), i);
+      offs.append(f);
+      inputs.push(i);
+    }
+    box.append(grid3, offs);
+    return { node: box, inputs, base: [s.help || "", "Where it sits on the screen, and how far it is moved from there, in HUD units."].filter(Boolean).join(" ") };
+  }
+  const teams = s.per_team ? s.per_team : 0;
+  const each = teams ? Array.from({ length: teams }, (_, i) => i) : [null];
+  const wrap = el("div", teams ? "lk-teams" : "lk-one");
+  const inputs = [];
+  const get = (i) => (i === null ? value() : value()[i]);
+  const put = (i, x) => {
+    if (i === null) return set(x);
+    const list = value().slice();
+    list[i] = x;
+    set(list);
+  };
+  for (const i of each) {
+    const teamLabel = i === null ? null : (kit.teamNames && kit.teamNames[i]) || `Team ${i + 1}`;
+    const cell = el(teams ? "div" : "div", teams ? "lk-team" : "lk-cell1");
+    const cid = i === null ? id : `${id}-t${i}`;
+    if (teamLabel) {
+      const tl = el(s.type === "bool" ? "span" : "label", "lk-teamname", teamLabel);
+      tl.id = `${cid}-name`;
+      if (s.type !== "bool") tl.setAttribute("for", cid);
+      cell.append(tl);
+    }
+    const nameId = teamLabel ? `${cid}-name` : `${id}-name`;
+    if (s.type === "color") {
+      if (Array.isArray(s.palette)) {
+        const pal = el("div", "lk-palette");
+        pal.setAttribute("role", "radiogroup");
+        pal.setAttribute("aria-labelledby", nameId);
+        for (const c of s.palette) {
+          const rb = el("input", "lk-swatch");
+          rb.type = "radio";
+          rb.name = `${cid}-pal`;
+          rb.value = String(c).toUpperCase();
+          rb.checked = String(get(i)).toUpperCase() === rb.value;
+          rb.setAttribute("aria-label", rb.value);
+          paint(rb, rb.value);
+          described(rb);
+          rb.addEventListener("change", () => { if (rb.checked) put(i, rb.value); });
+          pal.append(rb);
+          inputs.push(rb);
+        }
+        cell.append(pal);
+      } else {
+        const pick = el("input", "lk-color");
+        pick.type = "color";
+        pick.value = String(get(i)).slice(0, 7).toLowerCase();
+        pick.setAttribute("aria-label", `${teamLabel || s.name || s.key}: pick a colour`);
+        const hex = el("input", "input lk-hex");
+        hex.type = "text";
+        hex.id = cid;
+        hex.value = String(get(i)).toUpperCase();
+        hex.setAttribute("spellcheck", "false");
+        hex.setAttribute("autocomplete", "off");
+        if (!teamLabel) hex.setAttribute("aria-labelledby", `${id}-name`);
+        described(hex);
+        pick.addEventListener("input", () => {
+          const alpha = String(get(i)).length === 9 ? String(get(i)).slice(7) : "";
+          hex.value = (pick.value + alpha).toUpperCase();
+          put(i, hex.value);
+        });
+        hex.addEventListener("input", () => {
+          const t = hex.value.trim();
+          if (HEX.test(t)) pick.value = t.slice(0, 7).toLowerCase();
+          put(i, t);
+        });
+        cell.append(pick, hex);
+        inputs.push(pick, hex);
+      }
+    } else if (s.type === "bool") {
+      const sw = el("button", "lk-switch");
+      sw.type = "button";
+      sw.setAttribute("role", "switch");
+      sw.setAttribute("aria-checked", get(i) ? "true" : "false");
+      sw.setAttribute("aria-labelledby", nameId);
+      described(sw);
+      sw.addEventListener("click", () => {
+        const on = sw.getAttribute("aria-checked") !== "true";
+        sw.setAttribute("aria-checked", on ? "true" : "false");
+        put(i, on);
+      });
+      cell.append(sw);
+      inputs.push(sw);
+    } else if (s.type === "text") {
+      const box2 = el("div", "lk-field");
+      const t = el("input", "input lk-text");
+      t.type = "text";
+      t.id = cid;
+      t.value = String(get(i));
+      t.setAttribute("autocomplete", "off");
+      described(t);
+      const max = s.max ?? 32;
+      const count = el("span", "lk-count", `${bytes(t.value)}/${max}`);
+      count.setAttribute("aria-hidden", "true");
+      const typed = () => { count.textContent = `${bytes(t.value)}/${max}`; put(i, t.value); };
+      t.addEventListener("input", typed);
+      box2.append(t);
+      for (const tok of s.tokens || []) {
+        const b = button(`{${tok}}`, "lk-tok");
+        b.type = "button";
+        b.setAttribute("aria-label", `Add {${tok}} to ${s.name || s.key}`);
+        b.addEventListener("click", () => { t.value = `${t.value}${t.value && !t.value.endsWith(" ") ? " " : ""}{${tok}}`; typed(); });
+        box2.append(b);
+        inputs.push(b);
+      }
+      box2.append(count);
+      cell.append(box2);
+      inputs.push(t);
+    } else {
+      // int, number, scale, volume: a slider when the range is small, else a box
+      const range = sliderRange(s, narrow);
+      const { lo, hi, step } = range || {};
+      // a box when the value now is off the slider: it could not show it, nor pick its own end
+      const v0 = get(i);
+      const onGrid = (x) => Math.abs((x - lo) / step - Math.round((x - lo) / step)) < 1e-9;
+      const slider = range !== null && typeof v0 === "number" && v0 >= lo && v0 <= hi && onGrid(v0);
+      const shownV = (x) => (s.type === "scale" ? `${Math.round(x * 100)}%` : s.type === "volume" ? `${x}%` : `${x}${s.unit ? ` ${s.unit}` : ""}`);
+      const read = (t) => (s.type === "int" || s.type === "volume" ? (INTEGER.test(t) ? Number(t) : NaN) : /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN);
+      if (slider) {
+        const rg = el("input", "lk-range");
+        rg.type = "range";
+        rg.id = cid;
+        rg.min = String(lo); rg.max = String(hi); rg.step = String(step);
+        rg.setAttribute("min", String(lo)); rg.setAttribute("max", String(hi)); rg.setAttribute("step", String(step));
+        rg.value = String(get(i));
+        const out = el("output", "lk-out", shownV(get(i)));
+        out.setAttribute("for", cid);
+        rg.setAttribute("aria-valuetext", shownV(get(i)));
+        described(rg);
+        rg.addEventListener("input", () => {
+          const x = read(rg.value);
+          out.textContent = Number.isFinite(x) ? shownV(x) : "";
+          rg.setAttribute("aria-valuetext", out.textContent);
+          put(i, x);
+        });
+        cell.append(rg, out);
+        inputs.push(rg);
+      } else {
+        const t = el("input", "input lk-num");
+        t.type = "text";
+        t.id = cid;
+        t.setAttribute("inputmode", s.type === "int" ? "numeric" : "decimal");
+        t.value = String(get(i));
+        described(t);
+        t.addEventListener("input", () => put(i, read(t.value.trim())));
+        cell.append(t);
+        if (s.unit) cell.append(el("span", "lk-unit", s.unit));
+        inputs.push(t);
+      }
+    }
+    wrap.append(cell);
+  }
+  return { node: wrap, inputs };
+}
+
+/** Sets a node's colour through its style (the site's CSP allows no style attributes). */
+function paint(node, color, prop = "--lk-c") {
+  if (node.style && typeof node.style.setProperty === "function" && HEX.test(color)) node.style.setProperty(prop, color);
+}
+
 export function showLookEditor(box, kit) {
   const { el, button, say, label, look, rows } = kit;
   const n = ++seq;
@@ -652,7 +871,7 @@ export function showLookEditor(box, kit) {
       if (p) problems.set(s.key, p); else problems.delete(s.key);
       refresh();
     };
-    const extra = controlOf(r, id, set, base);
+    const extra = lookControl(kit, r, look.variants, id, () => values[s.key], set);
     if (extra.base !== undefined) base = extra.base;
     node.append(extra.node);
     hint.textContent = base;
@@ -672,219 +891,6 @@ export function showLookEditor(box, kit) {
   function inheritedOf(s) {
     if (!baseKnown) return unset;
     return s.key in fallback ? "the zone's value" : "the pack's default";
-  }
-
-  /** The control of an unlocked row: { node, inputs, base? }. `set(value)` takes a new value. */
-  function controlOf(r, id, set) {
-    const { s, narrow } = r;
-    const v = values[s.key];
-    const described = (i) => { i.setAttribute("aria-describedby", `${id}-hint`); return i; };
-    if (s.type === "variant" || s.type === "choice") {
-      const opts = { layouts: cardsOf(s, look.variants, narrow) };
-      const { group, cards } = layoutCards(el, opts, v, `${id}-name`);
-      group.className = "hl-grid lk-cards";
-      for (const c of cards) {
-        described(c.r);
-        c.r.addEventListener("change", () => { if (c.r.checked) set(c.l.id); });
-      }
-      return { node: group, inputs: cards.map((c) => c.r) };
-    }
-    if (s.type === "anchor") {
-      const box = el("div", "lk-pos");
-      const grid3 = el("div", "lk-anchor");
-      grid3.setAttribute("role", "radiogroup");
-      grid3.setAttribute("aria-labelledby", `${id}-name`);
-      const inputs = [];
-      const now = () => values[s.key];
-      for (const [a, words] of ANCHORS) {
-        const rb = el("input", "lk-cell");
-        rb.type = "radio";
-        rb.name = `${id}-anchor`;
-        rb.value = a;
-        rb.id = `${id}-${a}`;
-        rb.checked = v.anchor === a;
-        rb.setAttribute("aria-label", words);
-        described(rb);
-        rb.addEventListener("change", () => { if (rb.checked) set({ ...now(), anchor: a }); });
-        grid3.append(rb);
-        inputs.push(rb);
-      }
-      const offs = el("div", "lk-offsets");
-      for (const [k, words] of [["dx", "Across"], ["dy", "Down"]]) {
-        const f = el("label", "lk-off");
-        const i = el("input", "input lk-num");
-        i.type = "text";
-        i.setAttribute("inputmode", "numeric");
-        i.value = String(v[k] || 0);
-        i.id = `${id}-${k}`;
-        described(i);
-        i.addEventListener("input", () => {
-          const t = i.value.trim();
-          set({ ...now(), [k]: INTEGER.test(t) ? Number(t) : NaN });
-        });
-        f.append(el("span", "", words), i);
-        offs.append(f);
-        inputs.push(i);
-      }
-      box.append(grid3, offs);
-      return { node: box, inputs, base: [s.help || "", "Where it sits on the screen, and how far it is moved from there, in HUD units."].filter(Boolean).join(" ") };
-    }
-    const teams = s.per_team ? s.per_team : 0;
-    const each = teams ? Array.from({ length: teams }, (_, i) => i) : [null];
-    const wrap = el("div", teams ? "lk-teams" : "lk-one");
-    const inputs = [];
-    const get = (i) => (i === null ? values[s.key] : values[s.key][i]);
-    const put = (i, x) => {
-      if (i === null) return set(x);
-      const list = values[s.key].slice();
-      list[i] = x;
-      set(list);
-    };
-    for (const i of each) {
-      const teamLabel = i === null ? null : (kit.teamNames && kit.teamNames[i]) || `Team ${i + 1}`;
-      const cell = el(teams ? "div" : "div", teams ? "lk-team" : "lk-cell1");
-      const cid = i === null ? id : `${id}-t${i}`;
-      if (teamLabel) {
-        const tl = el(s.type === "bool" ? "span" : "label", "lk-teamname", teamLabel);
-        tl.id = `${cid}-name`;
-        if (s.type !== "bool") tl.setAttribute("for", cid);
-        cell.append(tl);
-      }
-      const nameId = teamLabel ? `${cid}-name` : `${id}-name`;
-      if (s.type === "color") {
-        if (Array.isArray(s.palette)) {
-          const pal = el("div", "lk-palette");
-          pal.setAttribute("role", "radiogroup");
-          pal.setAttribute("aria-labelledby", nameId);
-          for (const c of s.palette) {
-            const rb = el("input", "lk-swatch");
-            rb.type = "radio";
-            rb.name = `${cid}-pal`;
-            rb.value = String(c).toUpperCase();
-            rb.checked = String(get(i)).toUpperCase() === rb.value;
-            rb.setAttribute("aria-label", rb.value);
-            paint(rb, rb.value);
-            described(rb);
-            rb.addEventListener("change", () => { if (rb.checked) put(i, rb.value); });
-            pal.append(rb);
-            inputs.push(rb);
-          }
-          cell.append(pal);
-        } else {
-          const pick = el("input", "lk-color");
-          pick.type = "color";
-          pick.value = String(get(i)).slice(0, 7).toLowerCase();
-          pick.setAttribute("aria-label", `${teamLabel || s.name || s.key}: pick a colour`);
-          const hex = el("input", "input lk-hex");
-          hex.type = "text";
-          hex.id = cid;
-          hex.value = String(get(i)).toUpperCase();
-          hex.setAttribute("spellcheck", "false");
-          hex.setAttribute("autocomplete", "off");
-          if (!teamLabel) hex.setAttribute("aria-labelledby", `${id}-name`);
-          described(hex);
-          pick.addEventListener("input", () => {
-            const alpha = String(get(i)).length === 9 ? String(get(i)).slice(7) : "";
-            hex.value = (pick.value + alpha).toUpperCase();
-            put(i, hex.value);
-          });
-          hex.addEventListener("input", () => {
-            const t = hex.value.trim();
-            if (HEX.test(t)) pick.value = t.slice(0, 7).toLowerCase();
-            put(i, t);
-          });
-          cell.append(pick, hex);
-          inputs.push(pick, hex);
-        }
-      } else if (s.type === "bool") {
-        const sw = el("button", "lk-switch");
-        sw.type = "button";
-        sw.setAttribute("role", "switch");
-        sw.setAttribute("aria-checked", get(i) ? "true" : "false");
-        sw.setAttribute("aria-labelledby", nameId);
-        described(sw);
-        sw.addEventListener("click", () => {
-          const on = sw.getAttribute("aria-checked") !== "true";
-          sw.setAttribute("aria-checked", on ? "true" : "false");
-          put(i, on);
-        });
-        cell.append(sw);
-        inputs.push(sw);
-      } else if (s.type === "text") {
-        const box2 = el("div", "lk-field");
-        const t = el("input", "input lk-text");
-        t.type = "text";
-        t.id = cid;
-        t.value = String(get(i));
-        t.setAttribute("autocomplete", "off");
-        described(t);
-        const max = s.max ?? 32;
-        const count = el("span", "lk-count", `${bytes(t.value)}/${max}`);
-        count.setAttribute("aria-hidden", "true");
-        const typed = () => { count.textContent = `${bytes(t.value)}/${max}`; put(i, t.value); };
-        t.addEventListener("input", typed);
-        box2.append(t);
-        for (const tok of s.tokens || []) {
-          const b = button(`{${tok}}`, "lk-tok");
-          b.type = "button";
-          b.setAttribute("aria-label", `Add {${tok}} to ${s.name || s.key}`);
-          b.addEventListener("click", () => { t.value = `${t.value}${t.value && !t.value.endsWith(" ") ? " " : ""}{${tok}}`; typed(); });
-          box2.append(b);
-          inputs.push(b);
-        }
-        box2.append(count);
-        cell.append(box2);
-        inputs.push(t);
-      } else {
-        // int, number, scale, volume: a slider when the range is small, else a box
-        const range = sliderRange(s, narrow);
-        const { lo, hi, step } = range || {};
-        // a box when the value now is off the slider: it could not show it, nor pick its own end
-        const v0 = get(i);
-        const onGrid = (x) => Math.abs((x - lo) / step - Math.round((x - lo) / step)) < 1e-9;
-        const slider = range !== null && typeof v0 === "number" && v0 >= lo && v0 <= hi && onGrid(v0);
-        const shownV = (x) => (s.type === "scale" ? `${Math.round(x * 100)}%` : s.type === "volume" ? `${x}%` : `${x}${s.unit ? ` ${s.unit}` : ""}`);
-        const read = (t) => (s.type === "int" || s.type === "volume" ? (INTEGER.test(t) ? Number(t) : NaN) : /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN);
-        if (slider) {
-          const rg = el("input", "lk-range");
-          rg.type = "range";
-          rg.id = cid;
-          rg.min = String(lo); rg.max = String(hi); rg.step = String(step);
-          rg.setAttribute("min", String(lo)); rg.setAttribute("max", String(hi)); rg.setAttribute("step", String(step));
-          rg.value = String(get(i));
-          const out = el("output", "lk-out", shownV(get(i)));
-          out.setAttribute("for", cid);
-          rg.setAttribute("aria-valuetext", shownV(get(i)));
-          described(rg);
-          rg.addEventListener("input", () => {
-            const x = read(rg.value);
-            out.textContent = Number.isFinite(x) ? shownV(x) : "";
-            rg.setAttribute("aria-valuetext", out.textContent);
-            put(i, x);
-          });
-          cell.append(rg, out);
-          inputs.push(rg);
-        } else {
-          const t = el("input", "input lk-num");
-          t.type = "text";
-          t.id = cid;
-          t.setAttribute("inputmode", s.type === "int" ? "numeric" : "decimal");
-          t.value = String(get(i));
-          described(t);
-          t.addEventListener("input", () => put(i, read(t.value.trim())));
-          cell.append(t);
-          if (s.unit) cell.append(el("span", "lk-unit", s.unit));
-          inputs.push(t);
-        }
-      }
-      wrap.append(cell);
-    }
-    return { node: wrap, inputs };
-  }
-
-  /** Sets a node's colour through its style (the site's CSP allows no style attributes). */
-  function paint(node, color, prop = "--lk-c") {
-    if (node.style && typeof node.style.setProperty === "function" && HEX.test(color)) node.style.setProperty(prop, color);
   }
 
   function refresh() {
