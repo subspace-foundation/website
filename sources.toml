@@ -200,11 +200,12 @@ pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "1b60
 # pack choice `layout` (oss-client#357; 1.1.1 keeps the banner clear of classic's bars, #362),
 # which an arena's owner may pick, and the module 0.2.1, which names that HUD as its own so it
 # draws in an arena that installs the bundle (oss-server#264). 0.2.0 was never signed; a bundle's
-# version is its module's. Signed (website#196); the newest, with 0.1.0 above kept as its older
-# version.
+# version is its module's. Signed (website#196), and kept as an older version of 0.2.2 below, with
+# 0.1.0 above. Its own files are kept as they were signed, in features/hold-base-0.2.1, so its
+# bundle builds byte for byte the same.
 [[features]]
 name = "Hold the base 0.2.1"
-folder = "features/hold-base"
+folder = "features/hold-base-0.2.1"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "455b96432a3b00dbee37131abaea68b80cb2c6b4", path = "examples/lua/hold-base" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "f10305a84d35345d442ba9a036d98a5773a3fbcc", path = "examples/hold-base-hud" }
 
@@ -239,10 +240,12 @@ pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "cb78
 
 # Capture the flag 0.2.2 (website#188): the module 0.2.2 names its HUD pack, so the CTF HUD draws in
 # an arena that installs the bundle (oss-server#264). The pack is 0.2.1's, the CTF HUD 1.1.2. Signed
-# (website#196); the newest, with 0.1.0, 0.2.0 and 0.2.1 above kept as its older versions.
+# (website#196), and kept as an older version of 0.2.3 below, with 0.1.0, 0.2.0 and 0.2.1 above.
+# Its own files are kept as they were signed, in features/ctf-0.2.2, so its bundle builds byte
+# for byte the same.
 [[features]]
 name = "Capture the flag 0.2.2"
-folder = "features/ctf"
+folder = "features/ctf-0.2.2"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "455b96432a3b00dbee37131abaea68b80cb2c6b4", path = "examples/lua/ctf" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "cb7890cc9a1e2d42ef6b84db3c6d3b0ad7c1fe73", path = "examples/ctf-hud" }
 
@@ -284,3 +287,19 @@ name = "Escort 0.5.0"
 folder = "features/escort"
 module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "2e93f7677cb280b609146a15900532e42d6eac11", path = "examples/lua/escort" }
 pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "c70ae9d7f20412c7afb8c4428bf1fb6bccdcc11d", path = "examples/escort-hud" }
+
+# Capture the flag 0.2.3 and Hold the base 0.2.2 (website#368): their READMEs say "bundle". A
+# bundle's version is its module's, so the modules are 0.2.3 and 0.2.2, changed only in their
+# version (oss-server#551). The packs are 0.2.2's and 0.2.1's. Candidates until the maintainer
+# signs them: then each table is renamed to [[features]] with its .sig.
+[[feature_candidates]]
+name = "Capture the flag 0.2.3"
+folder = "features/ctf"
+module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "ef1e4300bcbf37e5f1062c77abd37da08e6c7c8d", path = "examples/lua/ctf" }
+pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "cb7890cc9a1e2d42ef6b84db3c6d3b0ad7c1fe73", path = "examples/ctf-hud" }
+
+[[feature_candidates]]
+name = "Hold the base 0.2.2"
+folder = "features/hold-base"
+module = { repo = "https://github.com/subspace-foundation/oss-server", rev = "ef1e4300bcbf37e5f1062c77abd37da08e6c7c8d", path = "examples/lua/hold-base" }
+pack = { repo = "https://github.com/subspace-foundation/oss-client", rev = "f10305a84d35345d442ba9a036d98a5773a3fbcc", path = "examples/hold-base-hud" }

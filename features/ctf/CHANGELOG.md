@@ -1,5 +1,10 @@
 # Changes
 
+## 0.2.3
+
+- The README says "bundle" where it said "feature" (website#368). The module is 0.2.3, changed
+  only in its version (oss-server#551); the pack is 0.2.2's.
+
 ## 0.2.2
 
 - The CTF HUD draws in an arena that installs the bundle: the module (0.2.2) names its HUD pack in
