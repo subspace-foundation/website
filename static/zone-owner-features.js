@@ -42,7 +42,7 @@ import { showModeWizard, labelTexts, modeText } from "./mode-wizard.js";
 import { editorHref } from "./map/library.js";
 import { armory, foundry } from "./armory-api.js";
 import { isLayoutField, layoutOptions, showLayoutPicker } from "./layout-picker.js";
-import { lookOf, lookRows, showLookEditor } from "./look-editor.js";
+import { dryRunAnswer, lookOf, lookRows, pacer, showLookEditor } from "./look-editor.js";
 import { modeChecklist, modesTheMapFits, showChecklist, isGameMode, readsLabels } from "./arena-builder/modes.js";
 
 /* ------------------------------------------------------------ pure parts */
@@ -387,6 +387,9 @@ export function featureRefusal(r, zoneMessage, labels = {}) {
     so the intro doesn't promise one for every mode. */
 export const SPOTS_NOTE = "Where the site can read a mode's spots from the map, its line lists them: ✓ placed; ◐ on the map but not in use yet, or set to another spot than the map's; ● still to place, or set to a spot that isn't on this map.";
 
+/** The shortest time between two of an owner's Look dry runs, in ms (website#508). */
+export const DRY_RUN_GAP = 2000;
+
 /** Appends the arena's Bundles part to `box`: its game modes, then the other bundles running here.
     `content` is the arena's arena_content; `ctx` as showOwnerEditors's, with `part`, `button` and
     `status` from it. */
@@ -396,6 +399,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   // A bundle's settings, where the zone says the player's rights (website#501): set_arena_feature_settings
   // takes arena_settings for the arena or the zone-wide zonelink_features (zone-rights.js `bundles`)
   const setsOk = !ctx.rights || !ctx.rights.bundles || ctx.rights.bundles.has("arena_settings");
+  // The Look editors' dry runs, spaced out (website#508): the link limits them only by `busy`
+  const paceDryRuns = ctx.paceDryRuns || pacer(DRY_RUN_GAP);
   // The builder's map (arena-builder/place.js builderMap, website#476): { place(id, row) → whether it
   // places the spot, labels() → its draft of the map's labels or null, watch(fn), usable() → whether
   // the checklists read the arena's own map (Use it), settles(fn): fn(labels) is called after a Put
@@ -479,9 +484,20 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     const { editor } = kit;
     const label = f.name || f.id;
     const rows = lookRows(look, { owner: ownerOf(byId.get(f.id), f.version), ownerLookText: policy && policy.owner_look_text ? policy.owner_look_text : "on" });
+    // a zone that answered bad_request to a dry run is older than 0.30.0: it isn't asked again here
+    let ownChecks = false;
     showLookEditor(editor, {
       el, say, label, look, rows, own: f.settings || {}, unset: "the zone's look",
       button: (text, cls) => button(text, cls),
+      check: async (settings) => {
+        if (ownChecks) return { own: true };
+        await paceDryRuns();
+        if (left()) return null;
+        const a = dryRunAnswer(await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings, dry_run: true }));
+        if (!a || left()) return null;
+        if (a.own) ownChecks = true;
+        return a;
+      },
       save: async (settings) => {
         const r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings });
         if (!r || left()) return null;

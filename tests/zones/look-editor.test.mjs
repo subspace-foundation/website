@@ -10,6 +10,7 @@ import { El, tick } from "./dom.mjs";
 import {
   lookOf, readLookValue, lookText, defaultOf, lookWords, ownerLookLimits, lookRows, cardsOf, lookProblem,
   shown, numberRange, sliderRange, gridNote, ownTexts, startValues, lookArgs, resetArgs, outsideNote, reviewLines, lookRefusals, sketchOf, groupsOf, showLookEditor,
+  dryRunAnswer, zoneChangeLines, pacer,
 } from "../../static/look-editor.js";
 
 const vectors = (name) => JSON.parse(readFileSync(new URL(`../vectors/look/${name}.json`, import.meta.url))).cases;
@@ -592,6 +593,44 @@ test("staff: the zone's dry run first, its refusal on the control, then Apply", 
   await sec.querySelector(".lk-review").button("Apply").click();
   await settle();
   assert.deepEqual(sent, [{ "look.music": "50" }]);
+});
+
+test("an owner's dry run as the editor's check: refused as bad_settings, an old zone's bad_request as its own checks (website#508)", () => {
+  assert.equal(dryRunAnswer(null), null);
+  const ok = dryRunAnswer({ ok: true, data: { ok: { dry_run: true, changes: [{ key: "look.banner", old: null, new: "neon" }], refused: [] } } });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.changes, [{ key: "look.banner", old: null, new: "neon" }]);
+  const problem = { arena: "duel-pit", key: "look.music", problem: "invalid" };
+  const no = dryRunAnswer({ ok: true, data: { ok: { dry_run: true, changes: [], refused: [problem, "junk"] } } });
+  assert.equal(no.ok, false);
+  assert.deepEqual(no.data.error.detail.settings, [problem]);
+  assert.equal(no.data.error.zone_code, "bad_settings");
+  assert.equal(no.error.code, "zone_error");
+  assert.deepEqual([...lookRefusals(no, LOOK).byKey.keys()], ["music"], "it lands on its control as the write's refusal would");
+  assert.deepEqual(dryRunAnswer({ ok: false, data: { error: { code: "zone_error", zone_code: "bad_request" } } }), { own: true });
+  const busy = { ok: false, data: { error: { code: "zone_error", zone_code: "busy" } } };
+  assert.equal(dryRunAnswer(busy), busy, "any other refusal is the zone's");
+});
+
+test("a dry run's changes in words, only look settings", () => {
+  const lines = zoneChangeLines(LOOK, [
+    { key: "look.banner", old: null, new: "neon" },
+    { key: "Look.Accent", old: "#112233", new: null },
+    { key: "RoundSecs", old: "300", new: "200" },
+  ]);
+  assert.deepEqual(lines.map((l) => [l.key, l.from, l.to]), [["banner", "the zone's look", "Neon"], ["accent", "#112233", "the zone's look"]]);
+});
+
+test("dry runs are spaced out: each waits until the gap since the last has passed", async () => {
+  let t = 1000;
+  const waits = [];
+  const pace = pacer(2000, () => t, async (ms) => { waits.push(ms); t += ms; });
+  await pace();
+  t += 500;
+  await pace();
+  t += 2500;
+  await pace();
+  assert.deepEqual(waits, [1500]);
 });
 
 test("text from the pack is only ever set as text", () => {
