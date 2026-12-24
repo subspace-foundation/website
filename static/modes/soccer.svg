@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90" width="160" height="90">
+  <title>Soccer: a ball between two goals</title>
+  <rect width="160" height="90" fill="#0C0F16"/>
+  <path d="M0 30h160M0 60h160M40 0v90M80 0v90M120 0v90" stroke="#1C2232"/>
+  <path d="M80 8v74" stroke="#273049" stroke-width="2"/>
+  <circle cx="80" cy="45" r="16" fill="none" stroke="#273049" stroke-width="2"/>
+  <rect x="6" y="30" width="10" height="30" rx="2" fill="rgba(255,107,94,.14)" stroke="#FF6B5E"/>
+  <rect x="144" y="30" width="10" height="30" rx="2" fill="rgba(70,224,238,.14)" stroke="#46E0EE"/>
+  <path d="M60 52c14 6 40 6 70-7" fill="none" stroke="#9AA3B5" stroke-dasharray="3 4"/>
+  <path d="M127 41l7 3-6 4z" fill="#9AA3B5"/>
+  <circle cx="54" cy="50" r="6" fill="#EEF1F6"/>
+  <path d="M54 44v12M48 50h12" stroke="#0C0F16" stroke-width="1.2" opacity=".5"/>
+</svg>

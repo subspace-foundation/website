@@ -12,20 +12,23 @@
    tests/zones/mode-coverage.test.mjs fails on an arena setting in the list that is neither, and on
    an entry here that names no setting in the list, so the two can't drift apart.
 
-   Today the wizard writes no arena setting itself: a game mode is a feature (CTF, base hold, duel,
-   escort), and the wizard sets the fields its module gives owners. The arena's own settings are set
-   elsewhere: in its All settings editor (owner-settings.js), those the zone's operator lets owners
-   set; ship by ship with the ship wizard; spawn places with the map editor's spawn labels; level
-   files on the arena's Look; messages on its Controls. Controls in the wizard for the classic modes
-   those settings make (flag games, soccer, turf rewards) are website#436. */
+   A game mode is mostly a feature (CTF, base hold, duel, escort), whose module's fields the wizard
+   sets. The arena settings it sets itself are those of the classic modes soccer and flag games
+   (classic-modes.js, website#436): the ones setting each mode up needs, as MAPPED says. The rest of
+   the arena's own settings are set elsewhere: in its All settings editor (owner-settings.js), those
+   the zone's operator lets owners set, the rest of [Soccer] and [Flag] and the turf game's rewards
+   included; ship by ship with the ship wizard; spawn places with the map editor's spawn labels;
+   level files on the arena's Look; messages on its Controls. */
+
+import { classicSettings } from "./classic-modes.js";
 
 /** The settings the wizard sets, "Section:Key" → the step and control that set it. */
-export const MAPPED = {};
+export const MAPPED = Object.freeze(classicSettings());
 
 // The arena's All settings editor shows the settings its zone's operator lets owners set, grouped
 // by the operator's groups or else by family (owner-settings.js FAMILIES): the family is named here.
 const ALL_SETTINGS = "set in the arena's All settings";
-const CLASSIC = "website#436 is wizard controls for the classic modes";
+const CLASSIC = "the wizard's classic modes (website#436) set only those a setup needs";
 const NOT_DESIGN = "not game design: how the zone runs (network, lag, chat, staff or modules), the zone operator's";
 
 /** Whole [Section]s left out, and why. */
@@ -48,10 +51,10 @@ export const EXCLUDED_SECTIONS = {
   DPrizeWeight: `prizes, ${ALL_SETTINGS} (Prizes)`,
   Cost: `what an item costs to buy, ${ALL_SETTINGS} (Prizes)`,
   // the classic modes
-  Flag: `a classic flag game's rule, ${ALL_SETTINGS} (Flags and balls), its flag spawn by the map editor's spawn labels; ${CLASSIC}`,
-  Soccer: `a classic soccer game's rule, ${ALL_SETTINGS} (Flags and balls), its ball spawns by the map editor's spawn labels; ${CLASSIC}`,
-  TurfReward: `a classic turf game's reward, ${ALL_SETTINGS} (Other); ${CLASSIC}`,
-  Periodic: `the classic periodic reward for holding flags, ${ALL_SETTINGS} (Game rules); ${CLASSIC}`,
+  Flag: `a flag game's finer rule (the flaggers' ship, drops and their owners), ${ALL_SETTINGS} (Flags and balls); ${CLASSIC}`,
+  Soccer: `a soccer game's finer rule (the ball's feel, rewards, more balls' spawns), ${ALL_SETTINGS} (Flags and balls), the ball spawns also by the map editor's spawn labels; ${CLASSIC}`,
+  TurfReward: `a turf game's reward, ${ALL_SETTINGS} (Other): turf games stay there (website#436)`,
+  Periodic: `the classic periodic reward for holding flags, ${ALL_SETTINGS} (Game rules), with turf games' rewards`,
   Kill: `kill points and bounty, ${ALL_SETTINGS} (Game rules): every mode shares them`,
   // the arena's other rules
   Team: `teams and frequencies, ${ALL_SETTINGS} (Game rules): a game mode's teams are its own fields`,
@@ -83,6 +86,7 @@ export const EXCLUDED_KEYS = {
   "Misc:TimedGame": `a timed game for the whole arena, ${ALL_SETTINGS} (Game rules): a game mode times its own rounds`,
   // oss-server#494 (Quest Q9). Only this one: [Rpg]'s other settings are the zone's (Global), and a
   // later arena setting in [Rpg] still fails the coverage test until it is placed here.
+  "Soccer:Mode": `which goal tiles count for which team, ${ALL_SETTINGS} (Flags and balls): not in the wizard's Soccer mode until oss-server#572, as the clients read it as a number and the server's scoring only as a GOAL_* name`,
   "Rpg:EntryFlag": "the arena's entry gate for its NPC pack (a flag of the pack's progress a player must hold to enter), set with the pack by the zone operator; not a game mode's spot or rule",
 };
 

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90" width="160" height="90">
+  <title>Flag game: flags spread around the map, one team holding most</title>
+  <rect width="160" height="90" fill="#0C0F16"/>
+  <path d="M0 30h160M0 60h160M40 0v90M80 0v90M120 0v90" stroke="#1C2232"/>
+  <circle cx="80" cy="45" r="30" fill="none" stroke="#273049" stroke-width="2" stroke-dasharray="4 5"/>
+  <path d="M58 24v16" stroke="#EEF1F6" stroke-width="2"/><path d="M59 24l10 4-10 4z" fill="#FF6B5E"/>
+  <path d="M94 20v16" stroke="#EEF1F6" stroke-width="2"/><path d="M95 20l10 4-10 4z" fill="#FF6B5E"/>
+  <path d="M70 52v16" stroke="#EEF1F6" stroke-width="2"/><path d="M71 52l10 4-10 4z" fill="#FF6B5E"/>
+  <path d="M100 50v16" stroke="#EEF1F6" stroke-width="2"/><path d="M101 50l10 4-10 4z" fill="#46E0EE"/>
+  <path d="M30 40l7 12h-14z" fill="#FF6B5E"/>
+  <path d="M136 40l7 12h-14z" fill="#46E0EE"/>
+</svg>

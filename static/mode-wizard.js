@@ -17,6 +17,11 @@
      "Armory"). Saving never installs, and installing never saves. Share to the Foundry shares it
      for everyone to browse (docs/api.md, "Foundry"), saving it to the Armory first when it isn't.
 
+   Beside the bundles it sets up the classic modes an arena's own settings make, soccer and flag
+   games (classic-modes.js, website#436): entries with `classic` set, whose fields start at the
+   arena's own values. Their Review says what changes, and Set up writes it with set_arena_settings.
+   A classic mode isn't saved to the Armory: it is the arena's settings, not a bundle.
+
    It can also start from a mode saved in the Armory (fromArmory, for an "&mode=" link): each step
    is filled in from it. A setting this version of the feature no longer has is left out, and
    values placed on another map are asked for again on the Map step; the Review says both.
@@ -50,6 +55,8 @@ const PICTURES = {
   "foundation.duel": "duel",
   "foundation.hold-base": "hold-base",
   "foundation.escort": "escort",
+  "classic.soccer": "soccer",
+  "classic.flags": "flags",
 };
 
 /** The picture of a mode: a path under /static/modes/. */
@@ -67,6 +74,8 @@ const QUESTIONS = {
   map: "Where on the map?",
   hud: "How does it look on screen?",
   graphics: "Which pictures does it use?",
+  flags: "How do the flags work?",
+  "the ball": "How does the ball play?",
 };
 
 /** The steps for a mode's owner fields: one per group, in the order the module first uses each,
@@ -299,9 +308,11 @@ export function summaryLine(f, text, value, walls = null, values = null, extra =
 
 /** The Review's summary: a lead sentence and, for each step, its lines. `texts` the fields' box
     texts. { lead, parts: [{ title, lines }], changed } where `changed` counts the settings set
-    away from the mode's own values. */
-export function modeSummary(entry, steps, texts, { arena = "", walls = null, now = {} } = {}) {
+    away from the mode's own values; for a classic mode (classic-modes.js), the fields its Set up
+    writes: those away from the arena's own (`now`), and those it has no value for (`unset`). */
+export function modeSummary(entry, steps, texts, { arena = "", walls = null, now = {}, unset = [] } = {}) {
   const name = (entry && (entry.name || entry.id)) || "This mode";
+  const classic = !!(entry && entry.classic);
   const all = (steps || []).flatMap((s) => s.fields);
   const values = placedValues(all, texts || {}, now);
   let changed = 0;
@@ -309,11 +320,14 @@ export function modeSummary(entry, steps, texts, { arena = "", walls = null, now
     title: s.title,
     lines: s.fields.map((f) => {
       const t = String((texts || {})[f.key] ?? "").trim();
-      if (t && t !== defaultText(f)) changed++;
+      // a classic mode's starting values are the arena's own (classic-modes.js classicFields)
+      if (classic ? unset.includes(f.key) || t !== String((now || {})[f.key] ?? "").trim() : t && t !== defaultText(f)) changed++;
       return summaryLine(f, t, values[f.key], walls, values, placeExtras(f, all, texts || {}, now, values));
     }),
   })).filter((p) => p.lines.length);
-  const set = changed === 0 ? "every setting at the mode's own value" : `${changed} ${changed === 1 ? "setting" : "settings"} of yours, the rest at the mode's own values`;
+  const set = classic
+    ? (changed === 0 ? "every setting as the arena has it already" : `${changed} of its settings to set${changed < all.length ? ", the rest as the arena has them already" : ""}`)
+    : changed === 0 ? "every setting at the mode's own value" : `${changed} ${changed === 1 ? "setting" : "settings"} of yours, the rest at the mode's own values`;
   const lead = `${name}${arena ? ` in ${arena}` : ""}, with ${set}.${entry && entry.summary ? ` ${entry.summary}` : ""}`;
   return { lead, parts, changed };
 }
@@ -408,10 +422,13 @@ export function fillFrom(mode, fields, { mapSha = "" } = {}) {
 /** Shows the wizard in `box` (the Features part's Add). `ctx`:
     - el(tag, cls, text), button(text, cls?), say(node, text, kind?), msg: the part's status line;
     - arena: the arena's name; entries: the catalogue entries the owner may add;
-    - fieldsOf(entry) → { fields, elsewhere } | null: its owner fields;
+    - fieldsOf(entry) → { fields, elsewhere, now?, unset?, retyped? } | null: its owner fields, and
+      for a classic mode the text each starts at, those the arena has no value for, and those to
+      set in All settings (classic-modes.js classicFields);
     - fieldsForm(fields, now, idPrefix, { required }) → { form, read() → { typed, bad }, inputOf(key) };
     - arenaMap() → Promise<{ map, note }>;
-    - install(entry, typed, fields, buttonEl) → Promise: asks the zone and says how it went;
+    - install(entry, typed, fields, buttonEl) → Promise: asks the zone and says how it went (for a
+      classic mode, sets the arena's settings);
     - full(box, preselect): draws the full form (the answer "I know what I'm doing");
     - arena map: arenaMap() also answers `sha`, the map file's SHA-256 ("" when not known);
     - armory (optional): { load(id), save(mode), share(id) → account.js answers; names() → Promise
@@ -520,12 +537,19 @@ export function showModeWizard(box, ctx) {
     const of = state.entry ? ctx.fieldsOf(state.entry) : null;
     return of ? of.elsewhere : [];
   };
+  /** The texts the fields start at: a mode from the Armory's, else a classic mode's (the arena's own
+      values), else none (each the mode's own default). */
+  const startTexts = () => {
+    if (fromHere()) return fromHere().now;
+    const of = state.entry ? ctx.fieldsOf(state.entry) : null;
+    return (of && of.now) || {};
+  };
 
   /** Each step's form, made once per mode so what was typed stays as the owner moves about. */
   function formOf(i, s) {
     if (!state.forms[i]) {
       const idp = `mw-${state.entry.id.replace(/[^a-z0-9]+/gi, "-")}-${s.id}`;
-      const now = fromHere() ? fromHere().now : {};
+      const now = startTexts();
       state.forms[i] = s.hud
         ? layoutForm(el, s.hud, now, state.entry.name || state.entry.id)
         : s.graphics
@@ -612,7 +636,7 @@ export function showModeWizard(box, ctx) {
     });
     if (at === 0) {
       h.textContent = "Which game?";
-      sec.append(el("p", "hint", `The modes ${arena} can have, from those the zone's operator lists for owners.`));
+      sec.append(el("p", "hint", `The modes ${arena} can have, from those the zone's operator lists for owners${entries.some((e) => e.classic) ? ", and the classic ones its settings make" : ""}.`));
       sec.append(modeCards(() => { state.step = 1; draw(); }));
       acts.append(back);
       sec.append(acts);
@@ -647,7 +671,7 @@ export function showModeWizard(box, ctx) {
       h.focus?.();
       return;
     }
-    h.textContent = "Ready to add";
+    h.textContent = state.entry.classic ? "Ready to set up" : "Ready to add";
     review(sec, list, acts, back);
     h.focus?.();
   }
@@ -685,7 +709,7 @@ export function showModeWizard(box, ctx) {
       say(msg, "", "info");
       const r = el("div", "mw-review");
       shown = null; // the review is up: the map step's check stays as it was
-      const rh = el("h5", "h3", "Ready to add");
+      const rh = el("h5", "h3", state.entry.classic ? "Ready to set up" : "Ready to add");
       rh.setAttribute("tabindex", "-1");
       r.append(rh);
       end.replaceChildren(r);
@@ -997,7 +1021,9 @@ export function showModeWizard(box, ctx) {
   function review(sec, list, acts, back) {
     const typed = typedAll();
     ctx.arenaMap().then(({ map, sha }) => {
-      const sum = modeSummary(state.entry, list, typed, { arena, walls: map ? map.walls : null, now: fromHere() ? fromHere().now : {} });
+      const begun = ctx.fieldsOf(state.entry);
+      const unset = !fromHere() && begun && Array.isArray(begun.unset) ? begun.unset : [];
+      const sum = modeSummary(state.entry, list, typed, { arena, walls: map ? map.walls : null, now: startTexts(), unset });
       sec.append(el("p", "mw-lead", sum.lead));
       for (const p of sum.parts) {
         const d = el("div", "mw-part");
@@ -1015,19 +1041,28 @@ export function showModeWizard(box, ctx) {
         d.append(ul, el("p", "hint", "Kept with the mode when you save it to your Armory. The arena keeps the game's own pictures for now."));
         sec.append(d);
       }
+      const classic = !!state.entry.classic;
       const away = elsewhere();
-      if (away.length) sec.append(el("p", "hint", `Set on the zone, not here: ${away.join(", ")}.`));
+      if (away.length) sec.append(el("p", "hint", classic ? `Owners can't set these here, so they stay as the zone has them: ${away.join(", ")}.` : `Set on the zone, not here: ${away.join(", ")}.`));
+      // a classic mode's settings the zone types otherwise than the wizard asks them
+      const of = ctx.fieldsOf(state.entry);
+      const retyped = of && Array.isArray(of.retyped) ? of.retyped : [];
+      if (retyped.length) sec.append(el("p", "hint", `Set these in the arena's All settings, where the zone says what they take: ${retyped.join(", ")}.`));
       fromNotes(sec);
-      sec.append(el("p", "hint", "You can change these settings later from the arena's bundle list."));
-      const go = button(`Install ${state.entry.name || state.entry.id} in ${arena}`, "btn btn-primary");
+      if (state.entry.note) sec.append(el("p", "hint mw-note", state.entry.note));
+      sec.append(el("p", "hint", classic
+        ? "You can change these settings later in the arena's All settings, or set the mode up again here."
+        : "You can change these settings later from the arena's bundle list."));
+      const go = button(`${classic ? "Set up" : "Install"} ${state.entry.name || state.entry.id} in ${arena}`, "btn btn-primary");
       acts.append(back, go);
       sec.append(acts);
       const saveBox = el("div", "mw-savebox");
       sec.append(saveBox);
       const fields = list.flatMap((s) => s.fields);
       go.addEventListener("click", () => ctx.install(state.entry, typed, fields, go));
-      // Save to my Armory and Share to the Foundry, with an account session only.
-      if (!ctx.armory) return;
+      // Save to my Armory and Share to the Foundry, with an account session only, for a bundle: a
+      // classic mode is the arena's settings.
+      if (!ctx.armory || classic) return;
       ctx.armory.names().then((names) => {
         if (!names || !names.length) return;
         const save = button("Save to my Armory", "btn btn-secondary");
