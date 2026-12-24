@@ -228,14 +228,15 @@ export function finish(kind, picture, { turn = "", palette = "none", template = 
 
 /**
  * The modes down the side of the page: { id, label, tag ("Free" or "Coming"), href? (a mode that
- * is another page) }. A later mode adds a file of its own and one line here.
+ * is another page), needs? (a mode hidden until the site says it can: "render" is the Ship Lab
+ * worker's renders, from /api/shiplab/status) }. A later mode adds a file of its own and one line here.
  */
 export const MODES = [
   { id: "ship", label: "Random ship", tag: "Free" },
   { id: "set", label: "Random ship set ×8", tag: "Free" },
   { id: "graphics", label: "Graphics", tag: "Free" },
   { id: "picture", label: "Ship from a picture", tag: "Free", href: "/create/#ships" },
-  { id: "model", label: "From a 3D model", tag: "Free" },
+  { id: "model", label: "From a 3D model", tag: "Free", needs: "render" },
   { id: "prompt", label: "From a prompt", tag: "Coming" },
 ];
 

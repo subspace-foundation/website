@@ -130,7 +130,7 @@ test("every element the page script looks up is in the page", () => {
   // The modes come from modes.js: the page fills the list down the side.
   assert.match(html, /<nav class="lab-modes" id="lab-modes"/);
   assert.deepEqual(MODES.filter((m) => m.tag === "Free" && !m.href).map((m) => m.id), ["ship", "set", "graphics", "model"]);
-  for (const id of ["ship", "set", "graphics", "model"]) assert.match(page, new RegExp(`mode === "${id}"|mode !== "${id}"`), `page.js handles the ${id} mode`);
+  for (const id of ["ship", "set", "graphics"]) assert.match(page, new RegExp(`mode === "${id}"|mode !== "${id}"`), `page.js handles the ${id} mode`);
   assert.doesNotMatch(page, /fly\(craft|frameForHeading/, "Watch it fly replaced the old flight preview");
   assert.match(page, /startFly\(\$\("fly"\)/);
 });

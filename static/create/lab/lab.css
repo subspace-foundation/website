@@ -113,3 +113,5 @@ canvas.pixel { image-rendering: pixelated; background: #000; border: 1px solid v
 .lab-steps li.now { color: var(--ink); border-color: var(--signal); background: var(--signal-dim); }
 .lab-steps li.done { color: var(--ok); }
 .lab-steps li.failed { color: var(--err); border-color: var(--err); }
+#model-check { margin-top: 8px; }
+.lab-roll-sheet { max-height: 480px; width: auto; }
