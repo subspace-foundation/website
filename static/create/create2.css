@@ -67,6 +67,11 @@
 .c2-verdict { flex: none; width: 3.2em; font-weight: 600; }
 .c2-checks .pass .c2-verdict { color: var(--ok); }
 .c2-checks .fail .c2-verdict { color: var(--err); }
+.c2-checks .note .c2-verdict { color: var(--warn); }
+.c2-luasounds { list-style: none; margin: 4px 0 0; padding: 0; font-size: 13px; }
+.c2-luasounds li { padding: 4px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.c2-luasounds code { font: 12px var(--mono); }
+.c2-luasounds .c2-warn { display: block; }
 .c2-checks li.c2-note { display: block; }
 
 .c2-own { margin-top: 20px; }

@@ -2,6 +2,21 @@
 // page makes to it, with undo and redo. No DOM here, so every edit is tested in node. The page
 // (editor-page.js) draws it and writes the design back through design.js after each change.
 
+import { RUNTIME_VERSION } from "./design.js";
+
+/**
+ * The oldest runtime that draws everything `design` uses, or null when any does: a group shown one
+ * at a time needs 1.3.0, a burst or sound at the nearest flag 1.4.0.
+ */
+export function runtimeNeeded(design) {
+  const actions = (design.rules || []).flatMap((r) => r.actions || []);
+  if (actions.some((a) => a.place === "flag" || a.spec?.at === "flag")) return "1.4.0";
+  if ((design.elements || []).some((e) => e.one_at_a_time)) return "1.3.0";
+  return null;
+}
+
+const older = (a, b) => String(a ?? "0").localeCompare(b, "en", { numeric: true }) < 0;
+
 /** Where elements draw, as the Layers column groups them. Ships and Names are made in Ships & names. */
 export const GROUPS = [
   { id: "hud", label: "HUD", layer: "hud", note: "Your own screen. Anchored, so it holds on any screen size." },
@@ -150,6 +165,10 @@ export class Editor {
     const before = JSON.stringify(this.design);
     const draft = clone(this.design);
     const result = fn(draft);
+    // A design that starts using what its runtime can't draw moves to this page's runtime, so the
+    // pack's scripts/designer/runtime.lua is replaced with it when the pack is saved (editorFiles).
+    const need = runtimeNeeded(draft);
+    if (need && older(draft.runtime, need)) draft.runtime = RUNTIME_VERSION;
     if (JSON.stringify(draft) === before) return result;
     if (!(merge && merge === this.lastMerge && this.past.length)) {
       this.past.push(before);
@@ -404,7 +423,6 @@ export class Editor {
       const e = d.elements.find((x) => x.id === id);
       if (!e) return;
       setPath(e, path, value);
-      if (path === "one_at_a_time" && value && /^1\.[012]\./.test(d.runtime)) d.runtime = "1.3.0";
     }, { merge: `${id}:${path}` });
   }
 
@@ -590,10 +608,10 @@ export class Editor {
     return { rules, elements };
   }
 
-  /** The rules (by number from 1) whose sound actions play a pack sound. */
+  /** The rules (by number from 1) that play a pack sound, as a sound or as the music. */
   soundUses(path) {
     const rules = [];
-    this.rules.forEach((r, i) => { if ((r.actions || []).some((a) => a.act === "sound" && a.asset === path)) rules.push(i + 1); });
+    this.rules.forEach((r, i) => { if ((r.actions || []).some((a) => (a.act === "sound" || a.act === "music") && a.asset === path)) rules.push(i + 1); });
     return rules;
   }
 
