@@ -295,9 +295,19 @@ class ManualPages(unittest.TestCase):
         self.assertIn('<script type="module" src="/static/manual-search.js"></script>', text)
 
     def test_docs_the_hub_and_the_creator_link_the_manual(self):
-        for page in ("docs/index.html", "index.html", "create/index.html"):
+        for page in ("docs/index.html", "index.html", "create/index.html", "create/2/index.html"):
             with self.subTest(page):
                 self.assertIn('href="/docs/manual/"', main_of((self.out / page).read_text("utf-8")))
+
+    def test_pack_creator_2_start_opens_with_the_manual(self):
+        # website#513: the Start page's first line points newcomers to chapter 1, Start here.
+        main = main_of((self.out / "create/2/index.html").read_text("utf-8"))
+        start = main[main.index('<section id="start"'):]
+        first = re.search(r"<p\b[^>]*>(.*?)</p>", start, re.S)
+        self.assertIsNotNone(first)
+        self.assertIn('href="/docs/manual/"', first.group(1))
+        self.assertLess(start.index("/docs/manual/"), start.index('<h1'), "before the page's title")
+        self.assertTrue((self.out / "docs/manual/index.html").is_file())
 
 
 class ManualWithoutReference(unittest.TestCase):
