@@ -11,7 +11,7 @@ import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
 import { writeDesign, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
 import { createLiveStage, detect, missingText, meterRows, soundRow, healthText, OverrunWindow, EVENTS, SCENES,
-  TIMED, clampTimed, timedKills, stepTimes, GAP } from "./stage.js";
+  GAP, createPlanRunner, reloadedText, wireTimed } from "./stage.js";
 import { createWhenView } from "./when-page.js";
 import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
@@ -162,6 +162,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     lastZip = report.size;
     overruns = new OverrunWindow();
     $("e-meters").replaceChildren();
+    // What the last pack's stage had going is not this one's.
+    stopPlan();
+    $("e-reload").textContent = "";
     if (live?.started && livePack !== packId) {
       setHealth("warn", `The client is still running ${livePack}: it runs one pack a page. Reload the page to run ${packId} in it.`);
     }
@@ -533,6 +536,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       if (b.dataset.mode === "live") b.disabled = !!liveProblem;
     }
     $("e-live").hidden = m !== "live";
+    $("e-reload").hidden = m !== "live";
     $("e-stage").hidden = m !== "sketch";
     $("e-scene").hidden = m !== "live";
     $("e-meters").hidden = m !== "live";
@@ -577,8 +581,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   // Under the stage, not in the game's chat (which, at the top centre, hides the HUD under it).
   function reloaded(how) {
     const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    $("e-reload").textContent = how === "quiet" ? `Reloaded at ${at}.`
-      : `Reloaded at ${at}. This build of the client also says so in its chat for a few seconds.`;
+    $("e-reload").textContent = reloadedText(how, at);
   }
 
   function onStats(list) {
@@ -594,18 +597,12 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   }
 
   // A plan's steps, each at its time; a new plan stops what's left of the last one.
-  let pending = [];
-  function fire(plan) {
-    for (const t of pending) clearTimeout(t);
-    const times = stepTimes(plan);
-    pending = plan.steps.map(([kind, arg], i) => setTimeout(() => {
-      try { live?.fire(kind, arg); } catch (e) { setHealth("warn", e.message); }
-    }, times[i]));
-  }
-
-  function timedNow() {
-    return clampTimed({ n: $("e-timed-n").value, every: $("e-timed-t").value });
-  }
+  // A plan's steps, each at its time; a new plan, opening a pack or going back stops the rest.
+  const plans = createPlanRunner((kind, arg) => {
+    try { live?.fire(kind, arg); } catch (e) { setHealth("warn", e.message); }
+  });
+  const fire = (plan) => plans.run(plan);
+  const stopPlan = () => plans.stop();
 
   // ---- assets -----------------------------------------------------------------------------------
 
@@ -957,7 +954,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   $("e-screen").addEventListener("change", () => { screen = SCREENS.find((s) => s.id === $("e-screen").value); renderAll(false); });
   $("e-undo").addEventListener("click", () => ed?.undo());
   $("e-redo").addEventListener("click", () => ed?.redo());
-  $("e-back").addEventListener("click", () => { clearTimeout(saveTimer); if (ed && saveTimer) save(); onBack(); });
+  $("e-back").addEventListener("click", () => { clearTimeout(saveTimer); stopPlan(); if (ed && saveTimer) save(); onBack(); });
   $("e-download").addEventListener("click", () => download().catch((e) => { $("e-saved").textContent = `Not downloaded: ${e.message}`; }));
   $("e-addimg").addEventListener("change", (ev) => { addImages([...ev.target.files]); ev.target.value = ""; });
   $("e-addsnd").addEventListener("change", (ev) => { addSounds([...ev.target.files]); ev.target.value = ""; });
@@ -987,12 +984,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   $("e-events").replaceChildren(...EVENTS.map((ev) => el("button", { type: "button", class: "btn btn-secondary btn-sm",
     textContent: ev.label, onclick: () => fire({ steps: ev.fire, every: GAP }) })));
   $("e-arena-send").addEventListener("click", () => fire({ steps: [["arena", $("e-arena").value]], every: GAP }));
-  for (const [id, f] of [["e-timed-n", TIMED.n], ["e-timed-t", TIMED.every]]) {
-    Object.assign($(id), { min: f.min, max: f.max, step: f.step ?? 1, value: f.value });
-    // Held to the range once typed, so the button says what it fires.
-    $(id).addEventListener("change", () => { const t = timedNow(); $("e-timed-n").value = t.n; $("e-timed-t").value = t.every; });
-  }
-  $("e-timed").addEventListener("click", () => fire(timedKills(timedNow())));
+  const timedNow = wireTimed({ n: $("e-timed-n"), every: $("e-timed-t"), go: $("e-timed") }, fire);
   for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) b.addEventListener("click", () => setTab(b.dataset.tab));
   const filesView = createFilesView({
     $, el, ed: () => ed, session: () => session, files: () => filesNow(),

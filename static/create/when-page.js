@@ -283,6 +283,7 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
     const tryBtn = btn("Try it on the stage", () => fire(tryPlan(r, steps, timed())), { disabled: !steps || !canFire(),
       title: !steps ? "The stage can't make this moment happen; press the key or wait in the game."
         : !canFire() ? "Start the live client first."
+          : counted && r.within !== undefined ? `Makes its moment happen as many times as the stage's "I kill ×N, every T s" says (at least as many as the chain needs), T seconds apart, or closer if the chain's ${r.within} s needs it.`
           : counted ? "Makes its moment happen as many times, and as far apart, as the stage's \"I kill ×N, every T s\" says, so your other rules can move the counter into range."
             : "Your streak on the stage keeps counting from one try to the next; I die starts it again." });
     const title = textIn(r.title, (v) => e.setRule(i, "title", v), { "aria-label": "Rule name", placeholder: ruleTitle({ ...r, title: undefined }), maxLength: 80 });

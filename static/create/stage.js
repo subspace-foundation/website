@@ -144,25 +144,68 @@ export function timedKills(timed) {
 /**
  * How "Try it on the stage" fires a rule's moment, given its steps (rules.js trySteps) and the
  * stage's timed-kill settings: { steps, every, timed } or null when the stage can't.
- * - A rule that tests a counter's value: the moment N times, T seconds apart (the timed kills'
- *   settings), so the other rules that move the counter get it into range.
- * - A chain ("in a row, within S seconds"): its moments spread over most of those seconds, as a
- *   player would make them, at most a second apart.
+ * Both use the timed kills' N and T:
+ * - A chain ("in a row, within S seconds"): its moment max(N, as many as the chain needs) times
+ *   (after any kills a streak needs first). The runtime keeps a chain going only while each gap is
+ *   at most S (designer/runtime.lua), so the gap is T, but never more than 80 % of S.
+ * - A rule that tests a counter's value: the moment N times, T seconds apart, so the other rules
+ *   that move the counter get it into range. With a chain too, as a chain.
  * - Anything else: one step after another, a quarter second apart.
  */
 export function tryPlan(rule, steps, timed) {
   if (!steps) return null;
   const c = rule?.cond || {};
-  if (c.counter && (c.above !== undefined || c.below !== undefined)) {
-    const { n, every } = clampTimed(timed);
-    return { steps: Array.from({ length: n }, () => steps).flat(), every, timed: true };
+  const counted = !!c.counter && (c.above !== undefined || c.below !== undefined);
+  const chain = rule?.within !== undefined;
+  if (!counted && !(chain && steps.length > 1)) return { steps, every: GAP, timed: false };
+  const { n, every } = clampTimed(timed);
+  if (!chain) return { steps: Array.from({ length: n }, () => steps).flat(), every, timed: true };
+  // The chain's moment is the last step; the steps before its run (a streak's kills) go first.
+  const moment = steps.at(-1);
+  let run = 0;
+  while (run < steps.length && steps[steps.length - 1 - run][0] === moment[0] && steps[steps.length - 1 - run][1] === moment[1]) run++;
+  const lead = steps.slice(0, steps.length - run);
+  const cap = Math.max(0.001, Math.floor(Math.max(0, Number(rule.within) || 0) * 0.8 * 1000) / 1000);
+  return { steps: [...lead, ...Array.from({ length: Math.max(n, run) }, () => moment)], every: Math.min(every, cap), timed: true };
+}
+
+/**
+ * Runs plans: each step through `fireOne(kind, arg)` at its time. A new plan, or stop(), drops
+ * what's left of the last one. `timers` is for tests.
+ */
+export function createPlanRunner(fireOne, timers = globalThis) {
+  let pending = [];
+  const stop = () => { for (const t of pending) timers.clearTimeout(t); pending = []; };
+  return {
+    stop,
+    run(plan) {
+      stop();
+      const times = stepTimes(plan);
+      pending = plan.steps.map(([kind, arg], i) => timers.setTimeout(() => fireOne(kind, arg), times[i]));
+    },
+    get pending() { return pending.length; },
+  };
+}
+
+/** The line under the stage after an edit reloads the pack: how is run()'s answer, at the time. */
+export function reloadedText(how, at) {
+  return how === "quiet" ? `Reloaded at ${at}.`
+    : `Reloaded at ${at}. This build of the client also says so in its chat for a few seconds.`;
+}
+
+/**
+ * The timed kills' controls: `n` and `every` (number inputs) start at TIMED's defaults and ranges,
+ * and are held to them once changed; `go` fires timedKills through `onGo`. Returns a function that
+ * reads the settings, held to their ranges.
+ */
+export function wireTimed({ n, every, go }, onGo) {
+  const read = () => clampTimed({ n: n.value, every: every.value });
+  for (const [input, f] of [[n, TIMED.n], [every, TIMED.every]]) {
+    Object.assign(input, { min: String(f.min), max: String(f.max), step: String(f.step ?? 1), value: String(f.value) });
+    input.addEventListener("change", () => { const t = read(); n.value = String(t.n); every.value = String(t.every); });
   }
-  if (rule?.within !== undefined && steps.length > 1) {
-    const span = Math.max(0, Number(rule.within) || 0) * 0.8;
-    const every = Math.min(1, Math.max(0.05, Math.floor((span / (steps.length - 1)) * 20) / 20));
-    return { steps, every, timed: false };
-  }
-  return { steps, every: GAP, timed: false };
+  go.addEventListener("click", () => onGo(timedKills(read())));
+  return read;
 }
 
 /** When each step of a plan goes, in milliseconds from now. */

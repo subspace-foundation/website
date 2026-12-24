@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { meterRows, OverrunWindow, healthText, detect, missingText, EVENTS, SCENES, soundRow, SOUND_VOICES,
-  TIMED, GAP, clampTimed, timedKills, stepTimes, tryPlan, createLiveStage } from "../../static/create/stage.js";
+  TIMED, GAP, clampTimed, timedKills, stepTimes, tryPlan, createLiveStage, createPlanRunner, reloadedText, wireTimed } from "../../static/create/stage.js";
+import { page } from "./dom.mjs";
 import { trySteps } from "../../static/create/rules.js";
 
 test("the sound meter counts the last second's sounds, and names the last one where the client says", () => {
@@ -43,16 +44,112 @@ test("Try it: a counter rule uses the timed kills; a chain spreads over its seco
   // A counter that's only running or stopped: one try is enough.
   const running = { when: "kill.mine", cond: { counter: "t", running: true } };
   assert.deepEqual(tryPlan(running, trySteps(running), timed), { steps: [["kill.mine", ""]], every: GAP, timed: false });
-  // A chain: 4 kills within 3 s, spread over 80 % of it (0.8 s apart), not a burst.
-  const chain = { when: "kill.mine", within: 3, cond: { chain_is: 4 } };
-  const p = tryPlan(chain, trySteps(chain), timed);
-  assert.deepEqual([p.steps.length, p.every, p.timed], [4, 0.8, false]);
-  assert.ok(stepTimes(p).at(-1) < 3000, "all within the chain's seconds");
-  assert.equal(tryPlan({ ...chain, within: 20 }, trySteps(chain), timed).every, 1, "at most a second apart");
-  const tight = { when: "kill.mine", within: 1, cond: { chain_is: 10 } };
-  const q = tryPlan(tight, trySteps(tight), timed);
-  assert.ok(stepTimes(q).at(-1) < 1000 && q.every >= 0.05, `10 in a second: ${q.every}`);
   assert.equal(tryPlan({ when: "key.F2" }, trySteps({ when: "key.F2" }), timed), null);
+});
+
+// The longest chain a plan makes of `moment`, counted as designer/runtime.lua counts one: the next
+// moment continues it only when it comes at most `within` seconds after the last.
+function longestChain(plan, within, moment = "kill.mine") {
+  const times = stepTimes(plan);
+  let best = 0, n = 0, last = null;
+  plan.steps.forEach(([kind], i) => {
+    if (kind !== moment) return;
+    n = last !== null && (times[i] - last) / 1000 <= within ? n + 1 : 1;
+    last = times[i];
+    best = Math.max(best, n);
+  });
+  return best;
+}
+
+test("Try it: a chain uses the timed kills too, N at least what the chain needs, T no more than the chain holds", () => {
+  // T within the chain's seconds: N and T as set.
+  const chain = { when: "kill.mine", within: 3, cond: { chain_is: 4 } };
+  assert.deepEqual(tryPlan(chain, trySteps(chain), { n: 6, every: 2 }), { steps: Array(6).fill(["kill.mine", ""]), every: 2, timed: true });
+  // N below what the chain needs: as many as it needs.
+  assert.equal(tryPlan(chain, trySteps(chain), { n: 2, every: 1 }).steps.length, 4);
+  // T past the chain's seconds: no more than 80 % of them, so every gap holds the chain.
+  for (const [within, every] of [[3, 4], [0.8, 1], [0.25, 5], [0.1, 0.2]]) {
+    const r = { when: "kill.mine", within, cond: { chain_at_least: 3 } };
+    const p = tryPlan(r, trySteps(r), { n: 3, every });
+    assert.ok(p.every <= within * 0.8 + 1e-9 && p.every > 0, `${within} s: ${p.every}`);
+    assert.ok(longestChain(p, within) >= 3, `the chain holds within ${within} s`);
+  }
+  // A death chain after a streak: trySteps' kills first (as many as it asks for), then the
+  // deaths, the gaps holding.
+  const deaths = { when: "death", within: 2, cond: { streak_at_least: 2, chain_is: 3 } };
+  const d = tryPlan(deaths, trySteps(deaths), { n: 2, every: 5 });
+  const kills = trySteps(deaths).filter(([k]) => k === "kill.mine").length;
+  assert.deepEqual(d.steps.map(([k]) => k), [...Array(kills).fill("kill.mine"), "death", "death", "death"]);
+  assert.ok(longestChain(d, 2, "death") >= 3);
+});
+
+test("Try it: a rule with a chain and a counter test is fired as a chain (blocker: T past within)", () => {
+  // The default T (1 s) with 0.8 s, and T 4 s with 3 s: each would break the chain.
+  for (const [within, timed] of [[0.8, {}], [3, { n: 5, every: 4 }]]) {
+    const r = { when: "kill.mine", within, cond: { chain_at_least: 3, counter: "kills", above: 1 } };
+    const p = tryPlan(r, trySteps(r), timed);
+    assert.equal(p.timed, true);
+    assert.ok(p.every <= within, `${within} s: every ${p.every}`);
+    assert.ok(longestChain(p, within) >= Math.max(3, clampTimed(timed).n), `the whole plan is one chain within ${within} s`);
+  }
+});
+
+/** setTimeout and clearTimeout on a clock that moves only when told to. */
+function clock() {
+  let now = 0, id = 0;
+  const due = new Map();
+  return {
+    setTimeout: (fn, ms) => { due.set(++id, { at: now + ms, fn }); return id; },
+    clearTimeout: (t) => { due.delete(t); },
+    advance(ms) {
+      now += ms;
+      for (const [t, d] of [...due].sort((a, b) => a[1].at - b[1].at)) if (d.at <= now) { due.delete(t); d.fn(); }
+    },
+  };
+}
+
+test("plans run step by step; a new plan, or stop (opening a pack, going back), drops the rest of the last", () => {
+  const c = clock();
+  const fired = [];
+  const runner = createPlanRunner((kind, arg) => fired.push(`${kind}${arg ? " " + arg : ""}`), c);
+  runner.run(timedKills({ n: 4, every: 1 }));
+  c.advance(1500);
+  assert.deepEqual(fired, ["kill.mine", "kill.mine"]);
+  assert.equal(runner.pending, 4);
+  runner.run({ steps: [["death", ""], ["goal", "0"]], every: 0.5 });
+  c.advance(5000);
+  assert.deepEqual(fired, ["kill.mine", "kill.mine", "death", "goal 0"], "the last two kills never came");
+  runner.run(timedKills({ n: 3, every: 2 }));
+  c.advance(100);
+  runner.stop();
+  assert.equal(runner.pending, 0);
+  c.advance(10000);
+  assert.equal(fired.length, 5, "after stop, nothing more");
+});
+
+test("the timed controls start at their ranges, pull a typed value back into them, and fire what they say", async () => {
+  const { el } = page([]);
+  const n = el("input", { type: "number" }), every = el("input", { type: "number" }), go = el("button", {});
+  const plans = [];
+  const read = wireTimed({ n, every, go }, (p) => plans.push(p));
+  assert.deepEqual([n.min, n.max, n.step, n.value], ["2", "10", "1", "3"]);
+  assert.deepEqual([every.min, every.max, every.step, every.value], ["0.2", "5", "0.1", "1"]);
+  n.value = "40";
+  await n.fire("change");
+  every.value = "0.01";
+  await every.fire("change");
+  assert.deepEqual([n.value, every.value], ["10", "0.2"], "held to the range as soon as it's changed");
+  every.value = "0.46";
+  await every.fire("change");
+  assert.equal(every.value, "0.5");
+  await go.fire("click");
+  assert.deepEqual(plans, [{ steps: Array(10).fill(["kill.mine", ""]), every: 0.5 }]);
+  assert.deepEqual(read(), { n: 10, every: 0.5 });
+});
+
+test("the line under the stage after a reload says whether the chat says it too", () => {
+  assert.equal(reloadedText("quiet", "10:02:03"), "Reloaded at 10:02:03.");
+  assert.equal(reloadedText("reloaded", "10:02:03"), "Reloaded at 10:02:03. This build of the client also says so in its chat for a few seconds.");
 });
 
 test("the stage reloads quietly where the client can, and says how it reloaded", async () => {
