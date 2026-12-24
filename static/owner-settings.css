@@ -226,7 +226,7 @@
 .tm-run .select-wrap { justify-self: stretch; }
 .tm-run .select { width: 100%; }
 .ac-part .tm-box > .field input[type="text"] { max-width: 28em; }
-.ac-part .tm-where input[type="number"], .ac-part .tm-box > .field input[type="number"] { max-width: 9em; }
+.ac-part .tm-box .field input.tm-num { max-width: 9em; }
 @media (max-width: 720px) {
   .tm-where { grid-template-columns: 1fr 1fr; }
   .tm-where > :first-child { grid-column: 1 / -1; }
