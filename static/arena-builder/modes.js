@@ -36,9 +36,11 @@ export const isGameMode = (id) => GAME_MODES.has(String(id || ""));
 const isSet = (v) => v !== null && v !== undefined && String(v).trim() !== "";
 // a setting's text as compared with the map's: case and spaces aside
 const same = (t) => lower(t).replace(/\s+/g, "");
-// the map problems (mode-wizard.js mapProblems) that put a held spot off the map: in rock, or a
-// region the map has none of
-const OFF_MAP = new Set(["no_region", "no_open", "wall", "walls"]);
+/** The map problems (mode-wizard.js mapProblems) that put a spot off the map: a path through
+    walls, a point on a wall, a region or rectangle all rock, a name the map has no region of. A
+    path running near walls is only a warning in the wizard, so not here. The map editor's
+    checklist (map/arena-modes.js) uses the same set. */
+export const OFF_MAP = new Set(["no_region", "no_open", "wall", "walls"]);
 
 /** The mode a set of fields belongs to, for a checklist called without one: the field keys
     #472's mapping reads (mode-wizard.js labelTexts), which each of those modes' map settings use.

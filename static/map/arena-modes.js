@@ -10,7 +10,7 @@
    showChecklist; text from the zone or the catalogue is only ever set as textContent. */
 
 import { api } from "../account.js";
-import { modeChecklist, isGameMode, readsLabels } from "../arena-builder/modes.js";
+import { modeChecklist, isGameMode, readsLabels, OFF_MAP } from "../arena-builder/modes.js";
 import { ownerFields } from "../zone-owner-features.js";
 import { mapProblems } from "../mode-wizard.js";
 import { toRegions } from "./labels.js";
@@ -23,11 +23,6 @@ export async function zoneCatalogue(fetchImpl, zoneId) {
   return r && r.ok && r.data && Array.isArray(r.data.features) ? r.data.features : [];
 }
 
-/** The map problems (mode-wizard.js mapProblems) that mean a spot on the map no longer works for
-    the mode: a path through walls, a point on a wall, a region or rectangle all rock, a name the
-    map has no region of. A path running near walls is only a warning in the wizard, so not here. */
-// The same kinds as arena-builder/modes.js OFF_MAP: website#518 shares the one set.
-const BREAKS = new Set(["walls", "wall", "no_open", "no_region"]);
 
 /** The map the checklist checks: the editor's tiles (`grid`, N×N tile ids, index y·N + x) with the
     regions its labels make, as Put on writes them. { tiles, regions, walls } as map-place.js mapOf
@@ -61,7 +56,7 @@ export function editorChecklist(fields, labels, id, settings = {}, map = null) {
     if (!r.ok || r.held || !r.use) return r;
     const f = byKey.get(r.key);
     if (!f) return r;
-    const bad = mapProblems([f], { [f.key]: r.use }, map, settings).find((p) => p.key === f.key && BREAKS.has(p.kind));
+    const bad = mapProblems([f], { [f.key]: r.use }, map, settings).find((p) => p.key === f.key && OFF_MAP.has(p.kind));
     return bad ? { ...r, ok: false, flag: bad.kind, say: bad.say, place: false } : r;
   });
 }
