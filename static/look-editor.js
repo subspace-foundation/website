@@ -1146,3 +1146,61 @@ export function showLookEditor(box, kit) {
   h.focus?.();
   return sec;
 }
+
+/* ------------------------------------------------------------ the panel */
+
+/** The Look panel for staff (website#548): a "Look of" picker when there is more than one target,
+    and the Look editor for the picked one, every setting the staff's to set. An arena starts from
+    the zone's own values where it has none. Its caller hands it the ops, so an installed feature
+    (configure_feature) and a zone's own pack (configure_zone_pack, website#360) share it:
+    - `targets`: "zone" or arena names, the first picked at the start (["zone"] when empty);
+    - `values`: `{target: {key: text}}`, what each target has now;
+    - `check(target, settings, current)` and `save(target, settings)`: the zone's preview and write;
+    - `reread()`: each target's values again after a write, or null to keep those it has;
+    - `el`, `say`, `label`, `look`, `rows`, `refused` and `onClose`, as the editor takes them.
+    `pickId` is the picker's id ("fx-look-target" unless given). Returns `{head, box}`. */
+export function showLookPanel(panel, kit) {
+  const { el, label, look, rows } = kit;
+  const targets = Array.isArray(kit.targets) && kit.targets.length ? kit.targets : ["zone"];
+  const pickId = kit.pickId || "fx-look-target";
+  let values = kit.values;
+  let target = targets[0];
+  const head = el("div", "fx-step");
+  const box = el("div", "fx-step");
+  panel.append(head, box);
+  if (targets.length > 1) {
+    const lab = el("label", "fx-maplabel", "Look of");
+    lab.setAttribute("for", pickId);
+    const wrap = el("span", "select-wrap");
+    const pick = el("select", "select");
+    pick.id = pickId;
+    for (const t of targets) { const o = el("option", "", t); o.value = t; pick.append(o); }
+    pick.value = target;
+    pick.addEventListener("change", () => { target = pick.value; build(); });
+    wrap.append(pick);
+    const row = el("div", "fx-maphead");
+    row.append(lab, wrap);
+    head.append(row);
+  }
+  build();
+  return { head, box };
+
+  function build() {
+    const all = values && typeof values === "object" ? values : {};
+    const own = all[target] && typeof all[target] === "object" ? all[target] : {};
+    const zoneOwn = target !== "zone" && all.zone && typeof all.zone === "object" ? all.zone : {};
+    const button = (text, cls = "btn btn-sm") => { const b = el("button", cls, text); b.type = "button"; return b; };
+    showLookEditor(box, {
+      el, say: kit.say, button, label, look, rows, own, fallback: zoneOwn, baseKnown: true,
+      unset: target === "zone" ? "the pack's default" : "the zone's value",
+      check: (settings, current) => kit.check(target, settings, current),
+      save: (settings) => kit.save(target, settings),
+      refused: kit.refused,
+      onSaved: async () => {
+        const again = kit.reread ? await kit.reread() : null;
+        if (again && typeof again === "object") values = again;
+      },
+      onClose: kit.onClose,
+    });
+  }
+}
