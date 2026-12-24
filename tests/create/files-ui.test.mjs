@@ -477,3 +477,75 @@ test("a design.lua that doesn't read and isn't UTF-8 is saved byte for byte unti
   await area.type(area.value.replace("40 + 2", "42"));
   assert.deepEqual(brokenBytes(t.session.broken), enc.encode(area.value), "edited: what's typed");
 });
+
+test("keepEndings: untouched lines between two edits keep their own endings", () => {
+  // b and c changed in one save; m1 (LF) and m2 (CRLF) between them are untouched
+  assert.equal(keepEndings("a\r\nb\r\nm1\nm2\r\nc\r\nd\r\n", "a\nB\nm1\nm2\nC\nd\n"), "a\r\nB\r\nm1\nm2\r\nC\r\nd\r\n");
+  // and with lines added and removed in both places
+  assert.equal(keepEndings("a\r\nb\r\nm1\nm2\r\nc\r\nd\r\n", "a\nb\nnew\nm1\nm2\nd\n"), "a\r\nb\r\nnew\r\nm1\nm2\r\nd\r\n");
+});
+
+test("keepEndings: a split, a join and an edit inside a line", () => {
+  // split: the two halves are new lines and take the main ending (CRLF); x (LF) and z (LF) keep theirs
+  assert.equal(keepEndings("p\r\nx\nabcd\r\ny\r\nz\n", "p\nx\nab\ncd\ny\nz\n"), "p\r\nx\nab\r\ncd\r\ny\r\nz\n");
+  // join: the joined line is new and takes the main ending
+  assert.equal(keepEndings("p\r\nx\nab\r\ncd\r\ny\r\nz\n", "p\nx\nabcd\ny\nz\n"), "p\r\nx\nabcd\r\ny\r\nz\n");
+  // edited in place: the line keeps its own ending (LF in a CRLF file)
+  assert.equal(keepEndings("p\r\nab\ny\r\nz\r\n", "p\naXb\ny\nz\n"), "p\r\naXb\ny\r\nz\r\n");
+  // two lines edited in place at once, each keeps its own
+  assert.equal(keepEndings("p\r\nab\ncd\ry\r\n", "p\nAB\nCD\ny\n"), "p\r\nAB\nCD\ry\r\n");
+});
+
+test("keepEndings: a blank line next to a lone CR stays a line of its own, and the CR stays alone", () => {
+  // an LF file: the new blank line's LF would join the CR into one CRLF, losing the line
+  const lf = keepEndings("a\nb\rc\n", "a\nb\n\nc\n");
+  assert.equal(lf, "a\nb\r\r\nc\n");
+  assert.deepEqual(splitLines(lf).map((l) => l.text), ["a", "b", "", "c", ""]);
+  assert.equal(splitLines(lf)[1].eol, "\r", "b's CR as it was");
+  // a CRLF file, as the review had it
+  assert.equal(keepEndings("a\r\nb\rc\r\n", "a\nb\n\nc\n"), "a\r\nb\r\r\nc\r\n");
+  // a blank line added before the CR line
+  assert.equal(keepEndings("a\nb\rc\n", "a\n\nb\nc\n"), "a\n\nb\rc\n");
+  // a new line ending in a lone CR (a CR file) before an untouched blank LF line: the new one takes
+  // CRLF, and the blank line keeps its LF
+  const cr = keepEndings("a\rb\r\n\nc\rd\r", "a\nb\nN\n\nc\nd\n");
+  assert.equal(cr, "a\rb\r\nN\r\n\nc\rd\r");
+  assert.deepEqual(splitLines(cr).map((l) => l.text), ["a", "b", "N", "", "c", "d", ""]);
+  // a line removed from between a lone-CR line and a blank LF line
+  const cut = keepEndings("b\rX\n\nc\n", "b\n\nc\n");
+  assert.equal(cut, "b\r\r\nc\n");
+  assert.deepEqual(splitLines(cut).map((l) => l.text), ["b", "", "c", ""]);
+});
+
+test("keepEndings: any edit keeps every line, and an unedited script comes back byte for byte", () => {
+  let seed = 0x2545f491;
+  const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+  const ENDS = ["\n", "\r\n", "\r"];
+  const WORDS = ["", "", "end", "x = 1", "print(x)", "-- note"];
+  for (let run = 0; run < 2000; run++) {
+    const lines = Array.from({ length: 1 + rnd(12) }, () => WORDS[rnd(WORDS.length)]);
+    let old = "";
+    lines.forEach((t, k) => { old += t + (k < lines.length - 1 || rnd(2) ? ENDS[rnd(3)] : ""); });
+    // the file as a textarea would show it: unedited, it is written back as it was
+    const shown = old.replace(/\r\n?/g, "\n");
+    assert.equal(keepEndings(old, shown), old, JSON.stringify(old));
+    // a few random edits: insert, delete or change lines
+    const now = shown.split("\n");
+    for (let e = 1 + rnd(3); e > 0; e--) {
+      const at = rnd(now.length + 1), what = rnd(3);
+      if (what === 0) now.splice(at, 0, WORDS[rnd(WORDS.length)]);
+      else if (what === 1 && now.length > 1) now.splice(Math.min(at, now.length - 1), 1);
+      else now[Math.min(at, now.length - 1)] = WORDS[rnd(WORDS.length)] + "!";
+    }
+    const out = keepEndings(old, now.join("\n"));
+    assert.deepEqual(splitLines(out).map((l) => l.text), now, `${JSON.stringify(old)} -> ${JSON.stringify(now)}: ${JSON.stringify(out)}`);
+  }
+});
+
+test("keepEndings: a script too big to diff line by line still keeps its lines", () => {
+  const old = Array.from({ length: 1500 }, (_, k) => `a${k}` + (k % 2 ? "\r\n" : "\n")).join("");
+  const now = old.replace(/\r\n?/g, "\n").split("\n").map((t, k) => (k % 3 ? t : `${t}!`));
+  const out = keepEndings(old, now.join("\n"));
+  assert.deepEqual(splitLines(out).map((l) => l.text), now);
+  assert.equal(keepEndings(old, old.replace(/\r\n?/g, "\n")), old);
+});
