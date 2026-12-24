@@ -133,7 +133,7 @@ const entry = (f, settings = {}, state = "running") => ({ id: f.id, version: f.v
 /** `dry`: how the zone answers set_arena_feature_settings' dry_run (zone-link 0.30.0): a list of the
     problems it would refuse (default none), or "old", a zone before 0.30.0 that answers bad_request.
     `refuse` is for the writes alone, as a zone whose state changed after the dry run. */
-function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap(), zoneFeats = [], pending = null, mapMeta = null, getMap = null, dry = [] } = {}) {
+function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap(), zoneFeats = [], pending = null, mapMeta = null, getMap = null, dry = [], settings = [] } = {}) {
   const calls = [];
   let features = structuredClone(installed);
   const zoneError = (zone_code, detail = {}) => [409, { error: { code: "zone_error", message: "The zone said no.", zone_code, detail } }];
@@ -152,7 +152,7 @@ function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND,
       case "zone_info": return [200, { ok: { name: "Test Zone", scopes: ["read", "arenas"], ops, arenas: policy(more) } }];
       case "list_my_arenas": return [200, { ok: { arenas: [rec("duel-pit", "nova")], helping: [rec("race", "vega", ["nova"])] } }];
       case "arena_log": return [200, { ok: { events: [] } }];
-      case "arena_content": return [200, { ok: { arena: a.name, settings: [], map: mapMeta ? mapMeta() : map ? { name: "duel-pit.lvl", size: 1, sha256: MAP_SHA } : null, pending_map: pending, files: [], pack: null, features: structuredClone(features) } }];
+      case "arena_content": return [200, { ok: { arena: a.name, settings: structuredClone(settings), map: mapMeta ? mapMeta() : map ? { name: "duel-pit.lvl", size: 1, sha256: MAP_SHA } : null, pending_map: pending, files: [], pack: null, features: structuredClone(features) } }];
       case "set_arena_feature_settings": {
         const f = features.find((x) => x.id === a.id);
         const changes = [];
@@ -1416,6 +1416,47 @@ test("Settings Save: an arena whose arena_content names no map (no folder of its
   await submit();
   assert.equal(sent(fetch, "set_arena_feature_settings").length, 1);
   assert.match(words(part), /duel-pit's map couldn't be read to check it is still the one this form drew, so First spawn wasn't saved:/);
+});
+
+test("website#436: the classic modes the arena's settings make are offered beside the bundles, also with no room for another bundle", async () => {
+  const BALLS = [{ section: "Soccer", key: "BallCount", type: { type: "int", min: 0, max: 8 }, value: null }];
+  // without an owner setting for them: the Add part as before
+  const plain = await openFeatures(fakeSite());
+  assert.match(words(plain.part), /Add a bundle/);
+  assert.equal(byLabel(plain.part, "Add Soccer"), undefined);
+  // with one: offered after the bundles
+  const { part } = await openFeatures(fakeSite({ settings: BALLS }));
+  assert.match(words(part), /Add a game mode or bundle/);
+  const offer = part.all().find((e) => e.tagName === "UL" && e.getAttribute("aria-label") === "Game modes and bundles you can add to duel-pit");
+  assert.ok(offer, "the list says it holds game modes too");
+  assert.deepEqual(offer.children.map((li) => li.children[0].children[0]._text), ["Flag run", "Soccer"]);
+  // with no bundle to offer, the map's fit says nothing over the classic modes
+  const only = await openFeatures(fakeSite({ settings: BALLS, catalogue: [] }));
+  assert.ok(byLabel(only.part, "Add Soccer"));
+  const note = only.part.all().find((e) => e.className === "hint of-offer-note");
+  assert.ok(note && note.hidden, "no note that modes the map fits come first");
+  assert.equal(byLabel(part, "Add Flag game"), undefined, "the zone doesn't let owners set the number of flags");
+  // the arena has as many bundles as the zone allows: a classic mode is still offered, as it installs nothing
+  const full = await openFeatures(fakeSite({ settings: BALLS, installed: [entry(ROUND, {}), entry(FLAG, {})] }));
+  assert.match(words(full.part), /duel-pit has as many bundles as the zone allows: 2\. Remove one to add another\./);
+  assert.ok(byLabel(full.part, "Add Soccer"));
+  assert.equal(byLabel(full.part, "Add Flag run"), undefined);
+  // "I know what I'm doing" lists bundles only, and says where a classic mode is set up
+  await fullForm(full.part);
+  assert.match(words(full.part), /Soccer and flag games are set up a step at a time, or setting by setting in the arena's All settings\./);
+  // a co-mod adds nothing
+  const race = await openFeatures(fakeSite({ settings: BALLS }), "Edit race");
+  assert.equal(byLabel(race.part, "Add Soccer"), undefined);
+});
+
+test("website#436: rights: without arena_settings, no classic mode is offered", async () => {
+  const BALLS = [{ section: "Soccer", key: "BallCount", type: { type: "int", min: 0, max: 8 }, value: null }];
+  const ar = (caps) => ({ group: "g", level: "smod", from: "staff", record: null, caps: new Set(caps), bundles: new Set(caps) });
+  const without = await ownerEditors(fakeSite({ settings: BALLS }), ZID, { parts: ["features"], rights: ar(["arena_features"]) });
+  assert.equal(byLabel(without, "Add Soccer"), undefined);
+  assert.ok(byLabel(without, "Add Flag run"), "the bundles as before");
+  const withIt = await ownerEditors(fakeSite({ settings: BALLS }), ZID, { parts: ["features"], rights: ar(["arena_features", "arena_settings"]) });
+  assert.ok(byLabel(withIt, "Add Soccer"));
 });
 
 test("rights: arena_features without arena_settings: no Settings, Look, Place it or Use it (website#509 review)", async () => {

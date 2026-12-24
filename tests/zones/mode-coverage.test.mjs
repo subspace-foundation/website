@@ -16,6 +16,7 @@ import { FAMILIES, familyOf } from "../../static/owner-settings.js";
 import {
   MAPPED, EXCLUDED_KEYS, EXCLUDED_SECTIONS, parseSettings, isArenaSetting, knownPlace, coverageOf, coverageGaps,
 } from "../../static/mode-coverage.js";
+import { CLASSIC_MODES, classicSettings } from "../../static/classic-modes.js";
 
 /** Where oss-server keeps the list, in its repository. */
 const SETTINGS_TSV = "crates/oss-server/src/modules/cfghelp/settings.tsv";
@@ -85,8 +86,35 @@ listTest("the check fails on a new setting nothing places, and on an entry that 
   assert.deepEqual(coverageGaps(extra).unplaced.filter((id) => !today.has(id)), ["Hockey:PuckCount"], "a new arena section; a Global one needs nothing");
   // a new key in a section placed key by key (Rpg: only EntryFlag) fails too
   assert.deepEqual(coverageGaps([...LIST, row("Rpg", "StartLevel")]).unplaced.filter((id) => !today.has(id)), ["Rpg:StartLevel"]);
-  const fewer = LIST.filter((r) => r.section !== "Soccer" && !(r.section === "General" && r.key === "Map"));
-  assert.deepEqual(coverageGaps(fewer).stale.sort(), ["General:Map", "[Soccer]"]);
+  const fewer = LIST.filter((r) => r.section !== "TurfReward" && !(r.section === "General" && r.key === "Map"));
+  assert.deepEqual(coverageGaps(fewer).stale.sort(), ["General:Map", "[TurfReward]"]);
+  // a mapped setting the list no longer has is stale too
+  const gone = LIST.filter((r) => !(r.section === "Soccer" && r.key === "WinBy"));
+  assert.deepEqual(coverageGaps(gone).stale, ["Soccer:WinBy"]);
+});
+
+listTest("website#436: the wizard's soccer and flag settings are its controls; the rest of their sections and turf rewards are excluded", () => {
+  const row = (id) => LIST.find((r) => `${r.section}:${r.key}` === id);
+  for (const id of Object.keys(MAPPED)) {
+    const r = row(id);
+    assert.ok(r && isArenaSetting(r), `${id} is an arena setting in the server's list`);
+    assert.equal(coverageOf(r).how, "control", id);
+  }
+  for (const id of ["Soccer:BallCount", "Soccer:Mode", "Soccer:SpawnX", "Soccer:SpawnY", "Flag:FlagCount", "Flag:CarryFlags", "Flag:SpawnX"]) {
+    assert.equal(coverageOf(row(id)).how, "control", id);
+  }
+  assert.match(coverageOf(row("Flag:FlagCount")).where, /Flag game mode, its Flags step: Flags/);
+  for (const id of ["Soccer:SendTime", "Soccer:BallBounce", "Flag:FlaggerOnRadar", "Flag:DropOwned", "Flag:FriendlyTransfer "]) {
+    assert.equal(coverageOf(row(id)).how, "excluded", id);
+  }
+  for (const r of LIST.filter((x) => x.section === "TurfReward")) assert.equal(coverageOf(r).how, "excluded", `${r.section}:${r.key}`);
+  // every int field's site bounds sit inside the range the server's list gives the setting, where it gives one
+  for (const m of Object.values(CLASSIC_MODES)) {
+    for (const f of m.fields.filter((x) => x.type === "int")) {
+      const range = /^(-?\d+)-(-?\d+)$/.exec(row(f.setting).range || "");
+      if (range) assert.ok(f.min >= Number(range[1]) && f.max <= Number(range[2]), `${f.setting} ${f.min}..${f.max} within ${row(f.setting).range}`);
+    }
+  }
 });
 
 listTest("a family a reason names is where All settings shows that setting (owner-settings.js familyOf)", () => {
@@ -111,6 +139,13 @@ listTest("a key's own reason comes before its section's", () => {
   assert.equal(coverageOf(map).why, EXCLUDED_KEYS["General:Map"]);
   const other = LIST.find((r) => r.section === "General" && r.key === "MaxPlaying");
   assert.equal(coverageOf(other).why, EXCLUDED_SECTIONS.General);
+});
+
+test("the mapped settings are the classic modes' own, each with where the wizard sets it", () => {
+  assert.deepEqual(Object.keys(MAPPED).sort(), Object.keys(classicSettings()).sort());
+  assert.ok(Object.isFrozen(MAPPED));
+  for (const [id, where] of Object.entries(MAPPED)) assert.match(where, /^the wizard's (Soccer|Flag game) mode, its .+ step: .+/, id);
+  assert.ok(!Object.keys(MAPPED).some((id) => Object.hasOwn(EXCLUDED_KEYS, id)), "a mapped setting is never also excluded by its key");
 });
 
 test("parseSettings reads tab-separated rows and skips a trailing newline", () => {
