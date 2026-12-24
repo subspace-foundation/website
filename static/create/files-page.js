@@ -178,8 +178,6 @@ const OUTLINE_DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 
 const MAX_CALLS = 990;
 const MAX_KEYED = 250;
 const HOOK = { hud: ["on_draw_hud", "ui"], world: ["on_draw_world", "g"], under: ["on_draw_under", "g"] };
-// A token the runtime fills in ({me.kills}, {counter.t:clock}), as its fill() finds them.
-const TOKEN = /\{[A-Za-z0-9_.-]+:?[A-Za-z]*\}/;
 
 const within = (v, lo, hi, dflt) => (typeof v !== "number" || Number.isNaN(v) ? dflt : v < lo ? lo : v > hi ? hi : v);
 const isHex = (v) => typeof v === "string" && /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v);
@@ -210,17 +208,60 @@ function textCopies(outline, shadow, scale) {
   return out;
 }
 
-/** Why an element can't be written as plain Lua that draws the same, or null when it can. */
-function lockedBy(design, e, actedOn) {
-  const parent = design.elements.find((p) => p.id === e.parent);
-  if (e.visible === "shown" || parent?.one_at_a_time) return "a rule shows it";
-  if (e.one_at_a_time) return "it shows one child at a time, by rules";
-  if (e.states?.length) return "its look changes with a test";
-  if (e.kind === "text" && typeof e.text === "string" && TOKEN.test(e.text)) return "its text fills in as the game goes";
-  if (e.shake) return "it shakes on the design's clock";
-  if (e.follow === "me") return "it follows your ship";
-  if (actedOn.has(e.id)) return "a rule acts on it";
-  return null;
+// The runtime's actions on a counter: `set` with a counter (and no target) is one too.
+const COUNTER_ACTS = new Set(["start", "stop", "reset", "add", "set"]);
+const isCounterAct = (a) => COUNTER_ACTS.has(a.act) && !(a.act === "set" && a.counter == null);
+// The Set fields the turned Lua keeps, as design.set takes them: the text and any of opts.
+const SETTABLE = (field) => field === "text" || /^opts\.[^.]+$/.test(String(field));
+const ruleName = (r, i) => (r.id ? `Rule “${r.id}”` : `Rule ${i + 1} (${r.when})`);
+const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const LUA_WORDS = new Set("and break do else elseif end false for function goto if in local nil not or repeat return then true until while".split(" "));
+const luaKey = (k) => (IDENT.test(k) && !LUA_WORDS.has(k) ? `.${k}` : `[${luaValue(k)}]`);
+
+/**
+ * The rules that act on `ids` (elements about to leave the design), as the turned Lua takes them
+ * over: { turned: [{ r, i, mine }], problems: [{ id, why }] }. `mine` are a rule's actions on those
+ * elements (show, hide, set); the Lua runs them in design.on handlers, after the design's own
+ * rules for the moment. A problem is a rule plain Lua beside the design can't follow the same way.
+ */
+function rulesOn(design, ids) {
+  const rules = design.rules || [];
+  const at = (x) => (typeof x === "string" && x.startsWith("element:") ? x.slice(8) : null);
+  const mineOf = (a) => (a.act === "show" || a.act === "hide" || (a.act === "set" && a.counter == null)) && ids.has(a.target);
+  const turned = [];
+  const problems = [];
+  rules.forEach((r, i) => {
+    const acts = r.actions || [];
+    for (const a of acts) {
+      const id = a.act === "burst" ? at(a.spec?.at) : a.act === "sound" ? at(a.place) : null;
+      if (id && ids.has(id)) problems.push({ id, why: `${ruleName(r, i)} ${a.act === "burst" ? "bursts" : "plays a sound"} where it's drawn, and only the design knows where that is.` });
+    }
+    const mine = acts.filter(mineOf);
+    for (const a of mine) if (a.act === "set" && !SETTABLE(a.field)) problems.push({ id: a.target, why: `${ruleName(r, i)} sets its ${a.field}: the Lua keeps a Set of its text, colour or another option, not that.` });
+    if (mine.length) turned.push({ r, i, mine });
+  });
+  // The Lua's handler for a moment runs after all the design's rules for it, so a counter one of
+  // them changes after a turned rule would change before it instead: what it reads, and the
+  // counter's end (which runs its rules there and then) would come first.
+  const moment = (w) => (typeof w === "string" && w.startsWith("every.") ? "every" : w);
+  const counters = new Map((design.counters || []).map((c) => [c.id, c]));
+  const endsHere = (id) => counters.get(id)?.stop_at !== undefined && turned.some((t) => t.r.when === `counter.${id}.end`);
+  for (const t of turned) {
+    const reads = t.r.cond?.counter !== undefined || t.mine.some((a) => JSON.stringify(a.vars ?? a.value ?? "").includes("{counter."));
+    for (let j = t.i; j < rules.length; j++) {
+      if (moment(rules[j].when) !== moment(t.r.when)) continue;
+      const a = (rules[j].actions || []).find((x) => isCounterAct(x) && !t.mine.includes(x) && (reads || endsHere(x.counter)));
+      if (a) {
+        problems.push({ id: t.mine[0].target, why: `${ruleName(t.r, t.i)} would run after ${j === t.i ? "its own" : `${ruleName(rules[j], j).replace(/^R/, "r")}'s`} change to counter “${a.counter}”, not before: plain Lua beside the design runs after the design's rules for a moment.` });
+        break;
+      }
+    }
+    // A rule that leaves the design no longer feeds the runtime's last chain, which {chain} shows
+    // wherever no shown element's own chain fills it.
+    if (t.r.within > 0 && t.mine.length === (t.r.actions || []).length && JSON.stringify(design).includes("{chain"))
+      problems.push({ id: t.mine[0].target, why: `${ruleName(t.r, t.i)} counts in a row, and a {chain} in the design would stop counting it.` });
+  }
+  return { turned, problems };
 }
 
 // A Lua number, as design.lua writes one.
@@ -238,8 +279,12 @@ const minus = (a, f, size) => (!f ? a : f === 1 ? `${a} - ${size}` : `${a} - ${n
 /**
  * A layer of the Layers list (hud, panels, world, under) as plain Lua: { ok, lua, ids, blocked,
  * why }. `ids` are the elements it takes out of the design (the layer's, with their children).
- * When an element can't be drawn the same by plain Lua (a rule shows it or acts on it, its text
- * fills in, it shakes, ...), `blocked` names it and why, and nothing is written. `main` is
+ * Elements that rules drive (shown by a rule or one at a time, with {tokens}, states, a shake or
+ * following my ship) are written as Lua that works each frame out as the runtime does, and the
+ * rules' actions on them as design.on handlers: `rules` and `keys` are then the design's rules
+ * and keys without them, and `runtime` the runtime the Lua needs (for design.now, fill, test and
+ * streak). When a rule acts on an element in a way the Lua can't follow the same, `blocked` names
+ * the element and the rule, and nothing is written. `main` is
  * scripts/main.lua's text, null when the pack has none, or false when it has one that isn't text:
  * the Lua goes in after its line that loads the design (insertAfterLoad).
  */
@@ -255,13 +300,11 @@ export function turnLayer(design, groupId, main = undefined) {
   const all = [];
   const walk = (e) => { all.push(e); for (const c of kids(e.id)) walk(c); };
   tops.forEach(walk);
-  const actedOn = new Set();
-  const at = (x) => (typeof x === "string" && x.startsWith("element:") ? x.slice(8) : null);
-  for (const r of design.rules || []) {
-    for (const a of r.actions || []) for (const id of [a.target, at(a.place), at(a.spec?.at)]) if (id) actedOn.add(id);
+  const { turned, problems: blocked } = rulesOn(design, new Set(all.map((e) => e.id)));
+  if (blocked.length) {
+    const n = new Set(blocked.map((b) => b.id)).size;
+    return { ok: false, blocked, why: `${n === 1 ? "One element" : `${n} elements`} can't be drawn the same by plain Lua: a rule acts on ${n === 1 ? "it" : "them"} in a way the Lua beside the design can't follow.` };
   }
-  const blocked = all.map((e) => ({ id: e.id, why: lockedBy(design, e, actedOn) })).filter((b) => b.why);
-  if (blocked.length) return { ok: false, blocked, why: `${blocked.length === 1 ? "One element" : `${blocked.length} elements`} can't be drawn the same by plain Lua.` };
 
   const layer = group.layer;
   const [hook, ctx] = HOOK[layer];
@@ -270,13 +313,13 @@ export function turnLayer(design, groupId, main = undefined) {
   // in on_draw_hud. The turned calls go in just before or just after what's left of the hook, so
   // the layer must sit wholly before or wholly after the rest of it.
   const inHook = els.filter((e) => !e.parent && (e.layer || "hud") === layer);
-  const turned = new Set(tops);
-  const pos = inHook.map((e, i) => [i, turned.has(e)]);
+  const ours = new Set(tops);
+  const pos = inHook.map((e, i) => [i, ours.has(e)]);
   const tIdx = pos.filter(([, t]) => t).map(([i]) => i), rIdx = pos.filter(([, t]) => !t).map(([i]) => i);
   const before = !rIdx.length || Math.max(...tIdx) < Math.min(...rIdx);
   const after = !before && Math.min(...tIdx) > Math.max(...rIdx);
   if (!before && !after) {
-    const rest = inHook.filter((e) => !turned.has(e)).map((e) => e.id);
+    const rest = inHook.filter((e) => !ours.has(e)).map((e) => e.id);
     return { ok: false, blocked: [], why: `The ${group.label} layer draws in between the rest of ${hook} (${rest.join(", ")}), so plain Lua beside the design can't keep that order. In the Layers list, move its elements all up or all down past ${rest.length === 1 ? "that one" : "those"} first.` };
   }
 
@@ -295,15 +338,46 @@ export function turnLayer(design, groupId, main = undefined) {
   if (main === false) return { ok: false, blocked: [], why: `${MAIN_PATH} isn't text the creator can read (UTF-8), so it can't add to it: the file stays as it is.` };
   if (typeof main === "string" && loadLineAt(main) < 0)
     return { ok: false, blocked: [], why: `${MAIN_PATH} has no line loading the design followed by design.install (the lines ending "-- designer"), so the creator can't tell where the layer drew.` };
+  // Elements a rule shows (visible = "shown", or a child of a one-at-a-time group): drawn only
+  // while the Lua's `shown` has them, as the runtime's did.
+  const byId = new Map(els.map((e) => [e.id, e]));
+  const oneOf = (e) => { const p = byId.get(e.parent); return !!(p && p.kind === "group" && p.one_at_a_time); };
+  const tracked = (e) => e.visible === "shown" || oneOf(e);
+  const setTargets = new Set(turned.flatMap((t) => t.mine.filter((a) => a.act === "set").map((a) => a.target)));
+  // An element drawn with what only the game knows: a test, a token, the clock, a ship, a Set.
+  const lively = (e) => !!(e.states?.length || setTargets.has(e.id) || (layer !== "hud" && e.follow === "me")
+    || (e.kind === "text" && (String(e.text ?? "").includes("{") || (e.shake && typeof e.shake === "object"))));
+  const need = { shown: turned.length > 0 || all.some(tracked), me: false, shake: false, copy: false, key: false, lively: false };
   const body = [];
   let needsLine = false;
-  const draw = (e, baseX, baseY, fx, fy, pad) => {
+  let seq = 0;
+  const draw = (e, baseX, baseY, fx, fy, pad, st = null) => {
     const x = plus(baseX, e.x), y = plus(baseY, e.y);
+    if (!tracked(e)) return shape(e, x, y, baseX, baseY, fx, fy, pad, st);
+    // Drawn while shown, with the show's vars, generation (a fresh key, so it comes in again) and
+    // streak; and fading out, with its children, while it hides.
+    const n = ++seq, s = `s${n}`, h = `h${n}`;
+    body.push(`${pad}local ${s} = shown[${luaValue(e.id)}]`, `${pad}if ${s} then`,
+      `${pad}  local ${h} = ${s}.hiding${st ? ` or ${st.hiding}` : ""}`);
+    shape(e, x, y, baseX, baseY, fx, fy, pad + "  ", { hiding: h, vars: `${s}.vars`, gen: `${s}.gen`, streak: `${s}.streak` });
+    body.push(`${pad}end`);
+  };
+  // The key the runtime gives an element (and a copy, by its suffix): with the generation of the
+  // show it's drawn by, if any, and cut to the client's 64 bytes.
+  const keyOf = (e, st, suffix = "") => {
+    if (!st) return luaValue(fitKey(e.id + suffix));
+    const tail = suffix ? ` .. ${luaValue(suffix)}` : "";
+    if (enc.encode(e.id).length + 1 + 10 + suffix.length <= 64) return `${luaValue(e.id + "#")} .. ${st.gen}${tail}`;
+    need.key = true;
+    return `key(${luaValue(e.id + "#")} .. ${st.gen}${tail})`;
+  };
+  const shape = (e, x, y, baseX, baseY, fx, fy, pad, st) => {
     if (e.kind === "group") {
       body.push(`${pad}-- group ${e.id}`);
-      for (const c of kids(e.id)) draw(c, x, y, fx, fy, pad);
+      for (const c of kids(e.id)) draw(c, x, y, fx, fy, pad, st);
       return;
     }
+    if (st || lively(e)) return livelyShape(e, x, y, baseX, baseY, fx, fy, pad, st);
     const opts = { ...(e.opts || {}) };
     const fill = opts.fill;
     delete opts.fill;
@@ -343,6 +417,78 @@ export function turnLayer(design, groupId, main = undefined) {
       body.push(`${pad}${ctx}.line(${x}, ${y}, ${plus(baseX, e.x2)}, ${plus(baseY, e.y2)}, ${luaValue(opts, pad)})`);
     }
   };
+  // An element whose look is worked out each frame, step by step as the runtime's optsFor and
+  // draw do: its options, a Set's, its states', its key, its fade out, the ship it follows.
+  const livelyShape = (e, x, y, baseX, baseY, fx, fy, pad, st) => {
+    need.lively = true;
+    let P = pad + "  ";
+    const out = [`${pad}do -- ${e.id}`, `${P}local o = ${luaValue({ ...(e.opts || {}) }, P)}`];
+    const set = setTargets.has(e.id);
+    if (set) out.push(`${P}local ov = over[${luaValue(e.id)}]`, `${P}if ov and ov.opts then for k, v in pairs(ov.opts) do o[k] = v end end`);
+    for (const s of e.states || []) {
+      const sets = Object.entries(s.opts || {}).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `o${luaKey(k)} = ${luaValue(v)}`);
+      if (!sets.length) continue;
+      out.push(s.test == null ? `${P}${sets.join("; ")}` : `${P}if design.test(${luaValue(s.test)}) then ${sets.join("; ")} end`);
+    }
+    out.push(e.kind === "rect" ? `${P}if not o.fill then o.fill = nil end` : `${P}o.fill = nil`, `${P}o.key = ${keyOf(e, st)}`);
+    if (st) out.push(`${P}if ${st.hiding} then o.alpha = 0;${e.fade != null ? ` o.ease = ${num(e.fade)};` : ""} o.from = nil end`);
+    const follows = layer !== "hud" && e.follow === "me";
+    if (follows) {
+      need.me = true;
+      out.push(`${P}me = me or oss.me()`, `${P}if me then`, `${P}  o.follow = me.pid`);
+      P += "  ";
+    }
+    const w = e.w ?? 0, h = e.h ?? 0;
+    const left = minus(x, fx, num(w)), top = minus(y, fy, num(h));
+    if (e.kind === "text") {
+      out.push(`${P}o.align = o.align or ${luaValue(ALIGN[fx] ?? "left")}`);
+      if (h) out.push(`${P}local lh = ${num(h)}`);
+      else out.push(`${P}local lh = 16`,
+        `${P}if o.font and ${ctx}.image_size then local _, ih = ${ctx}.image_size(o.font); lh = ih and math.floor(ih / 6) * (o.scale or 1) or 16 end`);
+      let text = luaValue(e.text ?? "");
+      if (set) { out.push(`${P}local text = ${text}`, `${P}if ov and ov.text ~= nil then text = ov.text or '' end`); text = "text"; }
+      const fills = set || String(e.text ?? "").includes("{");
+      const args = [text, st?.vars ?? "nil", st?.streak ?? "nil"];
+      while (args.length > 1 && args[args.length - 1] === "nil") args.pop();
+      out.push(`${P}local str = ${fills ? `design.fill(${args.join(", ")})` : text}`);
+      const shake = e.shake && typeof e.shake === "object";
+      if (shake) {
+        need.shake = true;
+        out.push(`${P}local sx, sy = shake(${num(within(e.shake.amp, 0, 20, 4))}, ${num(within(e.shake.rate, 0.5, 20, 12))})`);
+      }
+      out.push(`${P}local px, py = ${x}${shake ? " + sx" : ""}, ${fy ? `${y} - ${num(fy)} * lh` : y}${shake ? " + sy" : ""}`);
+      // The runtime's textCopies, with the scale the options have now.
+      const copies = [];
+      const shadow = e.shadow, outline = e.outline;
+      if (shadow && typeof shadow === "object") {
+        const dx = within(shadow.dx, -16, 16, 2), dy = within(shadow.dy, -16, 16, 2);
+        if (dx !== 0 || dy !== 0) copies.push([`${num(dx)} * sc`, `${num(dy)} * sc`, isHex(shadow.color) ? shadow.color : "#00000099", "~s"]);
+      }
+      if (outline && typeof outline === "object") {
+        out.push(`${P}local ow = ${num(Math.floor(within(outline.width, 1, 3, 1) + 0.5))} * (type(o.scale) == 'number' and o.scale or 1)`);
+        const color = isHex(outline.color) ? outline.color : "#000000";
+        OUTLINE_DIRS.forEach(([dx, dy], i) => copies.push([`${dx} * ow`, `${dy} * ow`, color, `~o${i + 1}`]));
+      }
+      if (copies.length) {
+        need.copy = true;
+        if (copies[0][3] === "~s") out.push(`${P}local sc = type(o.scale) == 'number' and o.scale or 1`);
+        for (const [dx, dy, color, suffix] of copies)
+          out.push(`${P}copy(${ctx}, o, str, px, py, ${dx}, ${dy}, ${luaValue(color)}, ${keyOf(e, st, suffix)})`);
+      }
+      out.push(`${P}${ctx}.text(px, py, str, o)`);
+    } else if (e.kind === "image") {
+      out.push(`${P}${ctx}.image(${luaValue(e.asset)}, ${left}, ${top}, ${w > 0 ? num(w) : "nil"}, ${h > 0 ? num(h) : "nil"}, o)`);
+    } else if (e.kind === "rect") {
+      out.push(`${P}${ctx}.rect(${left}, ${top}, ${num(w)}, ${num(h)}, o)`);
+    } else if (e.kind === "panel") {
+      out.push(`${P}o.title = ${e.title !== undefined ? luaValue(e.title) : "nil"}`, `${P}${ctx}.panel(${left}, ${top}, ${num(w)}, ${num(h)}, o)`);
+    } else if (e.kind === "line") {
+      out.push(`${P}${ctx}.line(${x}, ${y}, ${plus(baseX, e.x2)}, ${plus(baseY, e.y2)}, o)`);
+    }
+    if (follows) out.push(`${pad}  end`);
+    out.push(`${pad}end`);
+    body.push(...out);
+  };
   const pad = "    ";
   for (const e of tops) {
     if (layer === "hud") {
@@ -355,12 +501,15 @@ export function turnLayer(design, groupId, main = undefined) {
   const lines = [
     `-- ${group.label} layer, turned into Lua by the pack creator (${ids.length} element${ids.length === 1 ? "" : "s"}: ${ids.join(", ")}).`,
     `-- It's yours now: the creator won't change it, and design.show, hide and set no longer reach these.`,
+    ...(turned.length ? [`-- The rules that showed, hid or set them are here too, as design.on handlers; the design keeps the rest.`] : []),
     `-- It draws where the layer drew: ${rIdx.length ? `${before ? "before" : "after"} ${rest}` : `as ${hook} did`}, inside design.install's hooks.`,
     "do",
+    ...stateLines(),
     `  local design_${hook} = design.${hook}`,
     `  function design.${hook}(${ctx})`,
   ];
   if (layer === "hud") lines.push(`    local W, H = ${ctx}.width, ${ctx}.height`);
+  if (need.me) lines.push(`    local me`);
   if (needsLine) {
     lines.push(
       `    -- A grid font's line height, as the runtime finds it: a sixth of the sheet, scaled.`,
@@ -376,7 +525,173 @@ export function turnLayer(design, groupId, main = undefined) {
     "end",
     `-- (end of the ${group.label} layer)`,
     "");
-  return { ok: true, ids, lua: lines.join("\n"), blocked: [], before };
+
+  // The design without what the Lua took over: the rules' actions on these elements (a rule left
+  // with none goes), and a key such a rule listened for, which the design still binds.
+  const takes = new Map(turned.map((t) => [t.i, new Set(t.mine)]));
+  const rules = (design.rules || []).flatMap((r, i) => {
+    const mine = takes.get(i);
+    if (!mine) return [r];
+    const left = (r.actions || []).filter((a) => !mine.has(a));
+    return left.length ? [{ ...r, actions: left }] : [];
+  });
+  let keys;
+  for (const t of turned) {
+    const k = /^key\.(.+)$/.exec(t.r.when)?.[1];
+    if (k && !rules.some((r) => r.when === t.r.when) && !(keys ?? design.keys ?? []).includes(k)) keys = [...(keys ?? design.keys ?? []), k];
+  }
+  return {
+    ok: true, ids, lua: lines.join("\n"), blocked: [], before,
+    rules: turned.length ? rules : undefined, keys,
+    // design.now, fill, test and streak: runtime 1.6.0.
+    runtime: need.shown || need.lively ? "1.6.0" : null,
+  };
+
+  // What goes before the hook: the shown elements' state and the runtime's helpers the frames use,
+  // the clock that fades them out, and the rules as design.on handlers.
+  function stateLines() {
+    const out = [];
+    const helpers = [];
+    if (need.key) helpers.push(
+      `  -- A key within the client's 64 bytes, cut as the runtime cuts it.`,
+      `  local function key(k)`,
+      `    if #k <= 64 then return k end`,
+      `    local h = 5381`,
+      `    for i = 1, #k do h = (h * 33 + string.byte(k, i)) % 4294967296 end`,
+      `    local cut = 55`,
+      `    while cut > 0 do`,
+      `      local b = string.byte(k, cut + 1)`,
+      `      if not b or b < 0x80 or b >= 0xC0 then break end`,
+      `      cut = cut - 1`,
+      `    end`,
+      `    return string.sub(k, 1, cut) .. '~' .. string.format('%08x', math.floor(h))`,
+      `  end`);
+    if (need.shake) helpers.push(
+      `  -- Where a shaking text is now, in whole units, on the design's clock.`,
+      `  local function shake(amp, rate)`,
+      `    local t = 2 * math.pi * rate * design.now()`,
+      `    return math.floor(amp * math.sin(t) + 0.5), math.floor(amp * math.sin(t * 1.3 + 2) + 0.5)`,
+      `  end`);
+    if (need.copy) helpers.push(
+      `  -- An outline's or a shadow's copy of a text, beneath it: dx, dy units off, in its own colour.`,
+      `  local function copy(ui, o, s, x, y, dx, dy, color, key)`,
+      `    local c = {}`,
+      `    for k, v in pairs(o) do c[k] = v end`,
+      `    c.color, c.blend, c.key = color, nil, key`,
+      `    if type(c.from) == 'table' then`,
+      `      local f = {}`,
+      `      for k, v in pairs(c.from) do f[k] = v end`,
+      `      if type(f.x) == 'number' then f.x = f.x + dx end`,
+      `      if type(f.y) == 'number' then f.y = f.y + dy end`,
+      `      c.from = f`,
+      `    end`,
+      `    ui.text(x + dx, y + dy, s, c)`,
+      `  end`);
+    if (!need.shown) return helpers;
+    const life = {};
+    for (const e of all) if (e.life != null || e.fade != null) life[e.id] = { life: e.life, fade: e.fade };
+    const groups = {};
+    for (const e of all) if (oneOf(e)) groups[e.id] = kids(e.parent).map((c) => c.id);
+    out.push(
+      `  -- Which of these a rule has shown: since when, with what vars, and since when it's been hiding.`,
+      `  local shown, gens${setTargets.size ? ", over" : ""} = {}, {}${setTargets.size ? ", {}" : ""}`,
+      `  local LIFE = ${luaValue(life, "  ")} -- seconds each stays, and fades`);
+    if (Object.keys(groups).length) out.push(`  local ONE_OF = ${luaValue(groups, "  ")} -- one at a time: showing one hides the others`);
+    out.push(
+      `  local function hide(id)`,
+      `    local s = shown[id]`,
+      `    if s and not s.hiding then s.hiding = design.now() end`,
+      `  end`,
+      `  local function show(id, vars, mode, chain)`,
+      `    local s = shown[id]`,
+      `    if s and not s.hiding and mode == 'keep' then return end`);
+    if (Object.keys(groups).length) out.push(`    for _, other in ipairs(ONE_OF[id] or {}) do if other ~= id then hide(other) end end`);
+    out.push(
+      `    gens[id] = (gens[id] or 0) + 1`,
+      `    -- Each var filled from the moment alone (its chain), as the runtime fills them.`,
+      `    local from, filled = { _chain = chain }, { _chain = chain }`,
+      `    for k, v in pairs(vars or {}) do filled[k] = design.fill(v, from) end`,
+      `    shown[id] = { born = design.now(), vars = filled, gen = gens[id], streak = design.streak() }`,
+      `  end`);
+    if (setTargets.size) out.push(
+      `  local function set(id, field, value)`,
+      `    over[id] = over[id] or {}`,
+      `    local opt = string.match(field, '^opts%.(.+)$')`,
+      `    if opt then`,
+      `      over[id].opts = over[id].opts or {}`,
+      `      over[id].opts[opt] = value`,
+      `    else over[id][field] = value end`,
+      `  end`);
+    const chained = turned.filter((t) => typeof t.r.within === "number" && t.r.within > 0);
+    if (chained.length) out.push(
+      `  -- Moments in a row, each within secs of the last, counted as the runtime counts them.`,
+      `  local chains = {}`,
+      `  local function count(moment, secs)`,
+      `    local k, now = moment .. '|' .. secs, design.now()`,
+      `    local c = chains[k]`,
+      `    if c and now - c.last <= secs then c.n = c.n + 1 else c = { n = 1 }; chains[k] = c end`,
+      `    c.last = now`,
+      `    return c.n`,
+      `  end`);
+    const act = (a, chain) => {
+      const args = a.act === "show" ? [luaValue(a.target), a.vars ? luaValue(a.vars) : "nil", a.mode ? luaValue(a.mode) : "nil", chain]
+        : a.act === "hide" ? [luaValue(a.target)] : [luaValue(a.target), luaValue(a.field), luaValue(a.value)];
+      while (args.length > 1 && args[args.length - 1] === "nil") args.pop();
+      return `${a.act}(${args.join(", ")})`;
+    };
+    const ruleLines = (t, P, ev) => {
+      const r = t.r;
+      const res = [`${P}-- ${r.id ? `rule “${r.id}”` : `rule ${t.i + 1}`}${t.mine.length < (r.actions || []).length ? " (its other actions stay in the design)" : ""}`];
+      let chain = "nil";
+      if (ev && typeof r.within === "number" && r.within > 0) {
+        res.push(`${P}${ev}.chain = chains[${luaValue(r.when)} .. '|' .. ${num(r.within)}].n`);
+        chain = `${ev}.chain`;
+      }
+      const acts = t.mine.map((a) => act(a, chain));
+      if (r.cond != null) res.push(`${P}if design.test(${luaValue(r.cond, P)}, ${ev ?? "nil"}) then`, ...acts.map((l) => `${P}  ${l}`), `${P}end`);
+      else res.push(...acts.map((l) => P + l));
+      if (chain !== "nil") res.push(`${P}${ev}.chain = nil`);
+      return res;
+    };
+    // The clock: what the runtime does each tick for shown elements and every-N-seconds rules.
+    const everies = turned.map((t) => ({ t, secs: Number(/^every\.([\d.]+)$/.exec(t.r.when)?.[1]) })).filter((x) => x.secs > 0);
+    everies.forEach((_, k) => out.push(`  local every${k + 1} = 0`));
+    out.push(
+      `  local design_on_tick = design.on_tick`,
+      `  function design.on_tick(dt)`,
+      `    design_on_tick(dt)`,
+      `    local now = design.now()`,
+      `    for id, s in pairs(shown) do`,
+      `      local l = LIFE[id]`,
+      `      if l and not s.hiding and l.life and now - s.born >= l.life then s.hiding = now end`,
+      `      if s.hiding and now - s.hiding >= (l and l.fade or 0) then shown[id] = nil end`,
+      `    end`);
+    everies.forEach(({ t, secs }, k) => out.push(
+      `    every${k + 1} = every${k + 1} + dt`,
+      `    if every${k + 1} >= ${num(secs)} then`,
+      `      every${k + 1} = every${k + 1} - ${num(secs)}`,
+      ...ruleLines(t, "      ", null),
+      `    end`));
+    out.push(`  end`);
+    // The moments, each a handler after the design's own rules for it, its rules in their order.
+    const moments = [];
+    // (An every-N-seconds rule runs on the clock above, as the runtime runs it.)
+    for (const t of turned) if (!moments.includes(t.r.when) && !String(t.r.when).startsWith("every.")) moments.push(t.r.when);
+    const killChains = chained.some((t) => t.r.when === "kill.mine");
+    if (killChains && !moments.includes("death")) moments.push("death");
+    for (const m of moments) {
+      const here = turned.filter((t) => t.r.when === m);
+      out.push(`  design.on(${luaValue(m)}, function(ev)`);
+      if (m === "death" && killChains) out.push(
+        `    -- My death ends my kill chains, as in the runtime.`,
+        `    for k in pairs(chains) do if string.sub(k, 1, 10) == 'kill.mine|' then chains[k] = nil end end`);
+      const secs = [...new Set(here.filter((t) => typeof t.r.within === "number" && t.r.within > 0).map((t) => t.r.within))];
+      for (const s of secs) out.push(`    count(${luaValue(m)}, ${num(s)})`);
+      for (const t of here) out.push(...ruleLines(t, "    ", "ev"));
+      out.push(`  end)`);
+    }
+    return [...helpers, ...out];
+  }
 }
 
 // The line of main.lua that loads the design, when design.install follows it: the turned Lua goes
@@ -404,7 +719,8 @@ export function insertAfterLoad(main, lua) {
 
 /**
  * Turns a layer into Lua in the editor `ed`, as one undo step: the Lua goes into scripts/main.lua
- * right after the line that loads the design, and the layer's elements leave the design. `main`
+ * right after the line that loads the design, and the layer's elements leave the design, with
+ * the rules' actions on them; the design moves to the runtime the Lua needs. `main`
  * is as turnLayer takes it (the view passes false for a main.lua that isn't text). Returns
  * turnLayer's result.
  */
@@ -414,6 +730,11 @@ export function turnIntoLua(ed, groupId, main = ed.scripts[MAIN_PATH] ?? null) {
   const gone = new Set(t.ids);
   ed.change((d, scripts) => {
     d.elements = d.elements.filter((e) => !gone.has(e.id));
+    if (t.rules) d.rules = structuredClone(t.rules);
+    if (t.keys) d.keys = [...t.keys];
+    // The Lua asks the runtime for its clock, tokens and tests: the pack's runtime.lua moves to
+    // this page's when it's older (editorFiles, on save).
+    if (t.runtime && String(d.runtime ?? "0").localeCompare(t.runtime, "en", { numeric: true }) < 0) d.runtime = RUNTIME_VERSION;
     scripts[MAIN_PATH] = insertAfterLoad(scripts[MAIN_PATH] ?? MAIN_LUA_STUB, t.lua);
   });
   return t;

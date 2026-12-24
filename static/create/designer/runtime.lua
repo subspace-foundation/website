@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.5.1. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.6.0. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -14,6 +14,10 @@
 --   design.set(id, field, value) change a field: 'text', 'asset', 'x', 'y', or 'opts.color'...
 --   design.counter(id)           a counter's value
 --   design.chain(moment, secs)   how many of a moment in a row, each within secs of the last
+--   design.now()                 the design's clock: seconds of ticks since it loaded
+--   design.fill(text, vars, n)   text with its {tokens} filled in, as an element's (n: a streak)
+--   design.test(cond, ev)        whether a rule's or a state's test passes
+--   design.streak()              my kills in a row now
 --   design.on_draw_hud(ui) ...   the design's own hooks, to call from yours if you define one
 --
 -- On top of a pack that has its own hooks, install({ beside = true }) at the end of main.lua
@@ -51,8 +55,11 @@
 -- bytes (a long id) keeps its first 55 and ends in a hash of the whole.
 --
 -- 1.5.1: a long key is cut on a character, never inside one.
+--
+-- 1.6.0: design.now, design.fill, design.test and design.streak, read-only, so Lua beside the
+-- design (a layer the pack creator turned into Lua) fills tokens and tests as the design does.
 
-local M = { version = '1.5.1' }
+local M = { version = '1.6.0' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -702,6 +709,11 @@ function M.load(name)
     local c = counters[id]
     return c and c.value
   end
+
+  function D.now() return now end
+  function D.fill(text, vars, streak) return fill(text, vars, streak) end
+  function D.test(cond, ev) return passes(cond, ev) end
+  function D.streak() return stats.streak end
 
   function D.on_load()
     local keys = {}
