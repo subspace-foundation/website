@@ -138,15 +138,17 @@ test("a BMP's pixels, top row first", () => {
   assert.deepEqual([...img.rgba.slice(0, 4)], [3, 252, 3, 255], "palette entry 3, as RGB");
 });
 
-test("a graphic previews its first frame and plays its frames on hover; a map is drawn from its tiles", async () => {
+test("a graphic is drawn whole and plays nothing (sprites.js plays the Foundry's); a map is drawn from its tiles", async () => {
   const doc = canvasDoc();
+  // a ship's sheet, said as callers used to say it: the old player cropped it to one 36 px frame
   const g = await preview(doc, "graphic", bmp(360, 144, 8, { pixels: true }), { sheet: "ship1", label: "Preview of ship1" });
   const c = g.querySelector("canvas");
-  assert.equal(c.width, 36);
-  assert.equal(c.drawn.width, 36);
-  assert.equal(g.dataset.frames, "40");
+  assert.equal(c.width, 360);
+  assert.equal(c.drawn.width, 360);
   assert.equal(c.getAttribute("aria-label"), "Preview of ship1");
-  assert.ok(g.listeners.mouseenter && g.listeners.mouseleave && g.listeners.focus);
+  assert.equal(g.dataset.frames, undefined);
+  assert.equal(g.getAttribute("tabindex"), null, "not a focus stop of its own");
+  assert.deepEqual(Object.keys(g.listeners), [], "no hover or focus player");
   const m = mapPicture(MAP);
   assert.equal(m.width, 3 + 16, "cropped to its tiles, with a margin");
   const mp = await preview(doc, "map", MAP);

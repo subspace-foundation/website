@@ -115,7 +115,7 @@ export function previewBox(doc, item, bytesOf, { queue, tileset, decodePng } = {
     if (!r || !r.ok) { wait.textContent = "Can't preview this file."; return; }
     const ts = item.kind === "map" && tileset ? await tileset() : null;
     const label = `${kindOf(item.kind) ? kindOf(item.kind).one : "file"} ${item.name}`;
-    box.replaceChildren(await preview(doc, item.kind, r.bytes, { sheet: item.sheet || "", tileset: ts, decodePng, label: `Preview of the ${label}` }));
+    box.replaceChildren(await preview(doc, item.kind, r.bytes, { tileset: ts, decodePng, label: `Preview of the ${label}` }));
   };
   (queue || ((j) => j()))(job);
   return box;

@@ -613,7 +613,10 @@ export function mount(doc = document, env = {}) {
         if (!r.ok) { say(note, armoryMessage({ ...r, file: true })); return; }
         item.kept = r.data && r.data.id ? r.data.id : true;
         // only the keep button changes, so the card (and its picture's play) stays as it is
-        acts.replaceChildren(...keptParts(), ...Array.from(acts.children).filter((c) => c !== keep));
+        const parts = keptParts();
+        acts.replaceChildren(...parts, ...Array.from(acts.children).filter((c) => c !== keep));
+        // the button that had focus is gone: focus goes to the note in its place (website#574)
+        parts[0].focus?.();
         say(note, "");
         say(msg, `Kept a copy of ${item.name}: it's in your Armory's ${k.many.toLowerCase()} now.`, "ok");
       });

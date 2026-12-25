@@ -333,6 +333,7 @@ test("keep a graphic: the note takes the button's place, and the same card still
     assert.equal(p.root.querySelector("#fd-list").children[0], card, "the same card");
     assert.equal(button(card, "Add to my Armory"), null);
     assert.equal(card.querySelector(".fd-have")._text, "✓ In your Armory");
+    assert.equal(card.querySelector(".fd-have").doc.focused, card.querySelector(".fd-have"), "focus moves to the note, not lost with the button (website#574)");
     assert.ok(button(card, "Download"), "the other actions stay");
     assert.match(p.root.querySelector("#fd-msg").textContent, /Kept a copy of G b1/);
     const icon = card.querySelector(".fd-zoomer").children[0];

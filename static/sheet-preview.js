@@ -7,8 +7,8 @@
    checks it once more.
 
    Previews are drawn here, in the browser, from the bytes: a map with its own tileset or the
-   standard one, a tileset whole, a graphic's first frame (its frames play while the pointer is on
-   it), a banner scaled up. A file that can't be drawn says so in plain words; nothing here throws. */
+   standard one, a tileset whole, a graphic whole (the Foundry plays a graphic's frames with
+   sprites.js), a banner scaled up. A file that can't be drawn says so in plain words; nothing here throws. */
 
 import { decodeLvl, MAP_TILES } from "./lvl-view.js";
 
@@ -272,10 +272,11 @@ export function mapPicture(bytes, tileset = null) {
 /* ------------------------------------------------------------------ previews */
 
 /** A preview of a file, as an element: a canvas for what can be drawn, else a line saying it
-    can't be. `kind`: map, tileset, graphic or banner; `sheet`: a graphic's stock sheet.
+    can't be. `kind`: map, tileset, graphic or banner.
     `opts.tileset`: the standard tileset's pixels, for maps; `opts.decodePng`: for tests. Never
-    rejects. A graphic plays its frames while the pointer or focus is on it. */
-export async function preview(doc, kind, bytes, { sheet = "", tileset = null, decodePng, label = "" } = {}) {
+    rejects. A graphic is drawn whole: the Foundry and the Armory's picture sections draw graphics
+    their own way (sprites.js, armory/armory-kit.js), so nothing here plays frames (website#574). */
+export async function preview(doc, kind, bytes, { tileset = null, decodePng, label = "" } = {}) {
   const none = (why = "Can't preview this file.") => {
     const p = doc.createElement("p");
     p.className = "pv-none";
@@ -306,22 +307,7 @@ export async function preview(doc, kind, bytes, { sheet = "", tileset = null, de
       }
       ctx.putImageData(out, 0, 0);
     };
-    if (kind === "graphic") {
-      const f = framesOf(sheet) || { fw: img.width, fh: img.height, cols: 1, count: 1 };
-      const show = (i) => blit((i % f.cols) * f.fw, Math.floor(i / f.cols) * f.fh, Math.min(f.fw, img.width), Math.min(f.fh, img.height));
-      show(0);
-      if (f.count > 1) {
-        let timer = null, i = 0;
-        const play = () => { if (timer) return; timer = setInterval(() => { i = (i + 1) % f.count; show(i); }, 80); };
-        const stop = () => { clearInterval(timer); timer = null; i = 0; show(0); };
-        wrap.setAttribute("tabindex", "0");
-        wrap.dataset.frames = String(f.count);
-        for (const ev of ["mouseenter", "focus"]) wrap.addEventListener(ev, play);
-        for (const ev of ["mouseleave", "blur"]) wrap.addEventListener(ev, stop);
-      }
-    } else {
-      blit(0, 0, img.width, img.height);
-    }
+    blit(0, 0, img.width, img.height);
     wrap.append(c);
     return wrap;
   } catch {
