@@ -10,7 +10,7 @@ import { ownerEditors } from "./editors.mjs";
 import {
   zoneHasOwnerFeatures, featuresMax, ownerList, ownerOf, ownerFields, installable, settingsArgs,
   installArgs, fieldProblem, valueWords, stateWords, featureRefusal, FEATURES_DEFAULT,
-  placedValues, placedWords, needsPlacing, SPOTS_NOTE, DRY_RUN_GAP, zonePacksOf,
+  placedValues, placedWords, needsPlacing, SPOTS_NOTE, DRY_RUN_GAP, zonePacksOf, packsUnknown, zonePackRefusal,
 } from "../../static/zone-owner-features.js";
 import { schemaFor, packChoiceSettings, packChoiceLabel, readForm, needsValue } from "../../static/zone-features.js";
 import { Elvl } from "../../static/map/elvl.js";
@@ -133,7 +133,7 @@ const entry = (f, settings = {}, state = "running") => ({ id: f.id, version: f.v
 /** `dry`: how the zone answers set_arena_feature_settings' dry_run (zone-link 0.30.0): a list of the
     problems it would refuse (default none), or "old", a zone before 0.30.0 that answers bad_request.
     `refuse` is for the writes alone, as a zone whose state changed after the dry run. */
-function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap(), zoneFeats = [], pending = null, mapMeta = null, getMap = null, dry = [], settings = [], zonePacks = null, packDry = [] } = {}) {
+function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap(), zoneFeats = [], pending = null, mapMeta = null, getMap = null, dry = [], settings = [], zonePacks = null, packDry = [], packsRefuse = null } = {}) {
   const calls = [];
   let features = structuredClone(installed);
   const zoneError = (zone_code, detail = {}) => [409, { error: { code: "zone_error", message: "The zone said no.", zone_code, detail } }];
@@ -141,6 +141,7 @@ function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND,
   // (unknown_op); packDry: the problems set_arena_zone_pack's dry run finds
   const packs = zonePacks ? structuredClone(zonePacks) : null;
   const answer = (op, a) => {
+    if (op === "arena_zone_packs" && packsRefuse) return packsRefuse;
     if (op === "arena_zone_packs") return packs ? [200, { ok: { arena: a.name, packs: structuredClone(packs) } }] : [400, { error: { code: "unknown_op", message: "" } }];
     if (op === "set_arena_zone_pack") {
       const p = packs && packs.find((x) => x.pack_id === a.pack_id);
@@ -1776,12 +1777,44 @@ test("website#549: a pack a bundle running here carries, a zone that doesn't let
   }
 });
 
-test("website#549: no Zone packs part for a site or zone that doesn't answer arena_zone_packs, or for none with a look", async () => {
-  for (const [fetch, why] of [[fakeSite(), "unknown_op"], [packSite([]), "no packs"]]) {
+test("website#549: no Zone packs part for a site or zone that doesn't know arena_zone_packs, or for none with a look", async () => {
+  const older = [409, { error: { code: "zone_error", message: "", zone_code: "unknown_op", detail: {} } }];
+  for (const [fetch, why] of [[fakeSite(), "the site's unknown_op"], [fakeSite({ packsRefuse: older }), "an older zone's unknown_op"], [packSite([]), "no packs"]]) {
     const { part, here } = await openFeatures(fetch);
     assert.equal(group(part, "Zone packs"), undefined, why);
     assert.ok(here, `the rest as before: ${why}`);
   }
+});
+
+test("website#549 review: any other refusal of arena_zone_packs shows the Zone packs part, saying why, not nothing", async () => {
+  const cases = [
+    [[503, { error: { code: "zone_busy", message: "" } }], /The zone is busy with other requests\. Try again in a moment\./],
+    [[504, { error: { code: "zone_timeout", message: "" } }], /The zone did not answer in time\. Try again in a moment\./],
+    [[409, { error: { code: "zone_error", message: "", zone_code: "forbidden", detail: {} } }], /doesn't let you change zone pack looks here/],
+  ];
+  for (const [refusal, why] of cases) {
+    const { part, here } = await openFeatures(packSite([ZONE_HUD()], {}, { packsRefuse: refusal }));
+    const zp = group(part, "Zone packs");
+    assert.ok(zp, `the part is shown: ${why}`);
+    assert.match(words(zp), why);
+    assert.equal(byLabel(zp, "Look of example.zone-hud"), undefined, "and no Look");
+    assert.ok(here, "the rest as before");
+  }
+});
+
+test("website#549 review: packsUnknown and a zone pack refusal's words", () => {
+  const zoneErr = (zone_code) => ({ ok: false, status: 409, data: { error: { code: "zone_error", zone_code, detail: {} } }, error: { code: "zone_error", message: "" } });
+  assert.equal(packsUnknown({ ok: false, status: 400, data: null, error: { code: "unknown_op", message: "" } }), true);
+  assert.equal(packsUnknown(zoneErr("unknown_op")), true);
+  for (const r of [zoneErr("forbidden"), { ok: false, error: { code: "zone_busy" } }, { ok: false, error: { code: "network" } }, null, { ok: true, data: { ok: { packs: [] } } }]) {
+    assert.equal(packsUnknown(r), false, JSON.stringify(r));
+  }
+  const zm = () => "the zone's words";
+  assert.equal(zonePackRefusal(zoneErr("name_refused"), zm), "Zone pack looks can't be set in a numbered arena.");
+  assert.match(zonePackRefusal(zoneErr("no_such_pack"), zm), /The zone no longer has that pack\./);
+  assert.match(zonePackRefusal(zoneErr("forbidden"), zm), /zone pack looks/);
+  assert.equal(featureRefusal(zoneErr("name_refused"), zm), "Zone pack looks can't be set in a numbered arena.");
+  assert.match(featureRefusal(zoneErr("forbidden"), zm), /bundles owners may add/, "a bundle's forbidden keeps its words");
 });
 
 test("website#549: with the zone's OwnerLookText off, text is locked for an owner, but not for zonelink_features staff", async () => {

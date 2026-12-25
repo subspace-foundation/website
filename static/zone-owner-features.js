@@ -345,12 +345,10 @@ export function stateWords(entry) {
   }
 }
 
-/** The sentence for a refused owner feature op: each of the zone's refusals in plain words, the
-    rest as `zoneMessage` says them. `labels` maps a setting key to its label, for bad_settings. */
 /** The zone's own packs with a look from an arena_zone_packs answer (zone-link 0.41.0): [{pack_id,
     version, required, feature, zone, arena, look}], each look as the Look editor takes it and each
-    values map `{key: text}`. None for a refusal (an older zone, a site that doesn't relay the op)
-    or a pack whose look the editor can't read. */
+    values map `{key: text}`. None for a refusal (packsUnknown says which ones hide the part) or a
+    pack whose look the editor can't read. */
 export function zonePacksOf(r) {
   const ok = r && r.ok && r.data && r.data.ok && typeof r.data.ok === "object" ? r.data.ok : null;
   const texts = (m) => (m && typeof m === "object" && !Array.isArray(m)
@@ -366,6 +364,25 @@ export function zonePacksOf(r) {
   });
 }
 
+/** Whether an arena_zone_packs refusal says the op isn't known: the site doesn't relay it
+    (unknown_op), or the zone is older than 0.41.0 (zone_error unknown_op). Only these hide the Zone
+    packs part; any other refusal (busy, a timeout, forbidden, no answer) is shown in it in words. */
+export function packsUnknown(r) {
+  if (!r || r.ok || !r.error) return false;
+  if (r.error.code === "unknown_op") return true;
+  return r.error.code === "zone_error" && Boolean(r.data && r.data.error && r.data.error.zone_code === "unknown_op");
+}
+
+/** The sentence for a refused arena_zone_packs or set_arena_zone_pack: forbidden in a zone pack's
+    words (OwnerWrites without `look`), the rest as featureRefusal says them. */
+export function zonePackRefusal(r, zoneMessage, labels = {}) {
+  const zcode = r && r.error && r.error.code === "zone_error" && r.data && r.data.error ? r.data.error.zone_code : "";
+  if (zcode === "forbidden") return "The zone doesn't let you change zone pack looks here. Its operator decides whether owners may.";
+  return featureRefusal(r, zoneMessage, labels);
+}
+
+/** The sentence for a refused owner feature op: each of the zone's refusals in plain words, the
+    rest as `zoneMessage` says them. `labels` maps a setting key to its label, for bad_settings. */
 export function featureRefusal(r, zoneMessage, labels = {}) {
   const err = r && r.data && r.data.error ? r.data.error : {};
   const zcode = r && r.error && r.error.code === "zone_error" ? err.zone_code : "";
@@ -401,6 +418,8 @@ export function featureRefusal(r, zoneMessage, labels = {}) {
     case "start_failed": case "load_failed": return `The bundle did not start, so the zone put the arena back as it was.${err.message ? ` It said: ${err.message}` : ""}`;
     case "scope_denied": return "This zone does not take arena changes through the site.";
     case "not_found": return "The zone has no such arena.";
+    case "name_refused": return "Zone pack looks can't be set in a numbered arena.";
+    case "no_such_pack": return "The zone no longer has that pack. Open the arena again to see its packs now.";
     default: return zoneMessage(r);
   }
 }
@@ -496,8 +515,16 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     : `The other bundles for your arena${zoneWide.length ? ", and the ones the zone's operator runs across the whole zone" : ""}.`),
   count, otherKit.ul, zoneBox, otherKit.editor, otherKit.msg);
   sec.append(modes, here);
-  const packs = zonePacksOf(packsR);
-  if (packs.length) sec.append(zonePacksPart(packs));
+  // the Zone packs part: hidden only where the op isn't known; any other refusal is said in it
+  if (packsR && packsR.ok) {
+    const packs = zonePacksOf(packsR);
+    if (packs.length) sec.append(zonePacksPart(packs));
+  } else if (!packsUnknown(packsR)) {
+    const zp = part("Zone packs");
+    const why = el("p", "hint of-packs-refused", packsR ? zonePackRefusal(packsR, zoneMessage) : "The zone did not answer.");
+    zp.append(el("p", "hint", "Packs the zone's operator gives every arena, such as a HUD."), why);
+    sec.append(zp);
+  }
   /** Which part a bundle is drawn in: the game modes (arena-builder/modes.js isGameMode), with or
       without a checklist, and every other bundle running here. */
   const kitOf = (f) => (isGameMode(f.id) ? modeKit : otherKit);
@@ -567,7 +594,8 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   function zonePacksPart(list) {
     const zp = part("Zone packs");
     // set_arena_zone_pack is allowed only when OwnerWrites names `look`; where the zone says the
-    // player's rights, it also takes arena_settings (as set_arena_feature_settings, website#501)
+    // player's rights, it takes arena_settings (as set_arena_feature_settings, website#501), or the
+    // zone-wide zonelink_arenas in an arena with an owner's record (`ctx.packStaff`, my-arenas.js)
     const writes = Array.isArray(policy && policy.owner_writes) && policy.owner_writes.includes("look");
     const ul = el("ul", "ow-list of-list of-packs");
     const editor = el("div", "of-editor");
@@ -579,7 +607,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       li.append(el("span", "grow", `${pack.pack_id} ${pack.version}`), el("span", "faint", pack.required ? "Required" : "Optional"));
       if (pack.feature) li.append(el("span", "hint", "A bundle running here carries this pack: its look comes from that bundle's Look."));
       else if (!writes) li.append(el("span", "hint", "The zone's operator doesn't let owners change looks."));
-      else if (!setsOk) li.append(el("span", "hint", "Your rights in this arena don't include its looks."));
+      else if (!setsOk && !ctx.packStaff) li.append(el("span", "hint", "Your rights in this arena don't include its looks."));
       else {
         const b = button("Look", "btn btn-text btn-sm");
         b.setAttribute("aria-label", `Look of ${pack.pack_id}`);
@@ -620,7 +648,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         const r = await ask(zid, "set_arena_zone_pack", { name, pack_id: pack.pack_id, settings });
         return !r || left() ? null : r;
       },
-      refused: (r) => featureRefusal(r, zoneMessage, labels),
+      refused: (r) => zonePackRefusal(r, zoneMessage, labels),
       settingsAfter: (ok, guess) => (ok.pack && ok.pack.pack_id === pack.pack_id && ok.pack.arena && typeof ok.pack.arena === "object" ? ok.pack.arena : guess),
       onSaved: (settings, ok) => {
         const fresh = ok.pack && ok.pack.pack_id === pack.pack_id ? zonePacksOf({ ok: true, data: { ok: { packs: [ok.pack] } } })[0] : null;

@@ -3261,3 +3261,60 @@ test("website#547: an arena page uses its own fresh rights ask, not an older one
   for (let i = 0; i < 5; i++) await settle();
   assert.doesNotMatch(root.querySelector("#ma-arena").textContent, /Read only/, "the stale null changes nothing");
 });
+
+test("website#547 review: when an arena page's own rights ask fails and the list's older one then succeeds, its rows reach the switcher", async () => {
+  // the list's ask is held and comes back with zonelink_arenas; the page's own comes back null
+  let n = 0;
+  let release = null;
+  const fetch = twoZones({ first: () => (++n === 1 ? new Promise((r) => { release = () => r({ ok: sysopRights() }); }) : Promise.resolve({ ok: null })), second: rightsFor() });
+  const { root, loc, ui } = await open("", fetch);
+  for (let i = 0; i < 5; i++) await settle();
+  loc.hash = `#zone=${ZID}&arena=duel-pit`; ui.route();
+  for (let i = 0; i < 5; i++) await settle();
+  assert.equal(rightsAsks(fetch, ZID), 2, "the page asked again, and was told nothing");
+  const sw = root.querySelector("#ma-arena").querySelector(".ma-switch");
+  const values = () => sw.querySelectorAll("option").map((o) => o.value);
+  assert.ok(!values().some((v) => v.includes("arena=jackpot")), "no staff arena yet");
+  release();
+  for (let i = 0; i < 5; i++) await settle();
+  assert.equal(root.querySelector("#ma-arena").querySelector(".ma-switch"), sw, "the same switcher");
+  assert.ok(values().some((v) => v.includes(`zone=${ZID}`) && v.includes("arena=jackpot")), "the list's answer brought the staff arenas to it");
+  assert.equal(sw.value, arenaHash({ zone: ZID, arena: "duel-pit", tab: "overview" }), "the arena shown stays picked");
+});
+
+/* --------------------------------------- zone pack looks for zone-wide staff (website#549) */
+
+/** An invented zone HUD pack whose look has one text setting. */
+const PACK_LOOK = { variants: [], settings: [{ key: "capture_text", type: "text", name: "Capture text", group: "Banners", help: null, player: false, per_team: null, max: 32, tokens: [], default: "GO", show_if: null }] };
+/** The site, where the zone has the zone pack ops and arena_status, and Nova's zone-wide group has
+    zonelink_arenas alone. `owner`: arena_status's owner of the arena asked about, or null (a zone
+    arena: not_found). */
+const packStaffSite = (owner) => fakeSite({
+  rights: rightsFor({ caps: [], zone: ["zonelink_arenas"] }),
+  ops: [...RIGHTS_OPS, "arena_status", "arena_zone_packs", "set_arena_zone_pack"],
+  writes: ["settings", "map", "files", "pack", "bots", "look"],
+  scriptOp: (op, a) => {
+    if (op === "arena_status") return owner ? { ok: { arena: rec(a.name, owner) } } : { refuse: [409, { error: { code: "zone_error", message: "", zone_code: "not_found" } }] };
+    if (op === "arena_zone_packs") return { ok: { arena: a.name, packs: [{ pack_id: "example.zone-hud", version: "1.0.0", sha256: "b".repeat(64), required: true, feature: false, zone: {}, arena: {}, look: PACK_LOOK }] } };
+    return undefined;
+  },
+});
+const packLook = (view) => view.all().find((e) => e.tagName === "BUTTON" && e.getAttribute("aria-label") === "Look of example.zone-hud");
+
+test("website#549 review: zone-wide zonelink_arenas staff get a zone pack's Look in an arena with an owner's record, not on a zone arena", async () => {
+  const owned = packStaffSite("vega");
+  const { root } = await open(`#zone=${ZID}&arena=pub&tab=map`, owned);
+  for (let i = 0; i < 5; i++) await settle();
+  const view = root.querySelector("#ma-arena");
+  assert.deepEqual(ops(owned, "arena_status").map((a) => a.name), ["pub"], "arena_status says whether pub has an owner's record");
+  assert.ok(partOf(view, "features"), "the Bundles part, for the zone packs");
+  assert.ok(packLook(view), "with the zone pack's Look");
+
+  const zoneArena = packStaffSite(null);
+  const z = await open(`#zone=${ZID}&arena=pub&tab=map`, zoneArena);
+  for (let i = 0; i < 5; i++) await settle();
+  const zview = z.root.querySelector("#ma-arena");
+  assert.ok(!partOf(zview, "features"), "a zone arena: zonelink_arenas alone gives no Bundles part");
+  assert.equal(packLook(zview), undefined);
+  assert.deepEqual(ops(zoneArena, "set_arena_zone_pack"), []);
+});
