@@ -35,6 +35,7 @@ import { showTimers, zoneHasTimers, ownerTimers, NO_TIMER_OPS_NOTE } from "./are
 import { myRights, arenaRights, botsZoneWide, decidesArenas, rightKinds, rightControls, groupWords, notYoursWords } from "./zone-rights.js";
 import { decodeLvl, drawLvl } from "./lvl-view.js";
 import { builderMap, spawnChanges, spawnName } from "./arena-builder/place.js";
+import { deskFor, showStaffDesk } from "./arena-builder/staff-desk.js";
 import { fromRegions, spawnSettings } from "./map/labels.js";
 import { splitAllowed } from "./map/arena-send.js";
 import { mapOf } from "./map-place.js";
@@ -44,7 +45,7 @@ import { putOnArena, putWords, ownCopyWords } from "./map/library.js";
 import { upload, uploadWords } from "./uploads.js";
 import { joinHref } from "./arena-directory.js";
 import {
-  startArenaForm, makeArenaForm, showArenaLimits, showComods, zoneHasComods, zoneOffers, arenaLimit, noRoomWords,
+  startArenaForm, showComods, zoneHasComods, zoneOffers, arenaLimit, noRoomWords,
   nameProblem, playerProblem, refusalWords, ACTIONS, doneWords,
 } from "./zone-arenas.js";
 
@@ -133,7 +134,8 @@ const ARMORY_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** What the address asks for: { zone, zoneName, arena, tab, add, mode }. With no arena it is the
     list (perhaps of one zone); `add` (a feature id) with `mode` (an Armory id) asks for a saved game
     mode to be opened in an arena's Game mode tab. With no arena, "&tab=bots" asks for the Bots tab
-    of the zone's one arena (the list, when there are several). */
+    of the zone's one arena (the list, when there are several), and "&tab=staff" the zone's Staff
+    desk (website#480). */
 export function parseArenaRoute(hash) {
   const none = { zone: "", zoneName: "", arena: "", tab: "", add: "", mode: "" };
   let p;
@@ -143,10 +145,10 @@ export function parseArenaRoute(hash) {
   const zoneName = !zone && named && named.length <= 64 && !/[\u0000-\u001f]/.test(named) ? named : "";
   const arena = (zone || zoneName) && ARENA.test(p.get("arena") || "") ? p.get("arena").toLowerCase() : "";
   const asked = p.get("tab") || "";
-  const tab = !arena ? (asked === "bots" && (zone || zoneName) ? "bots" : "") : TAB_KEYS.has(asked) ? asked : TAB_ALIASES[asked] || "overview";
+  const tab = !arena ? ((asked === "bots" || asked === "staff") && (zone || zoneName) ? asked : "") : TAB_KEYS.has(asked) ? asked : TAB_ALIASES[asked] || "overview";
   const add = FEATURE_ID.test(p.get("add") || "") ? p.get("add") : "";
   const mode = add && ARMORY_ID.test(p.get("mode") || "") ? p.get("mode") : "";
-  return { zone, zoneName, arena, tab: add && arena ? "map" : tab, add, mode };
+  return { zone, zoneName, arena, tab: add && arena ? "map" : add && tab === "staff" ? "" : tab, add, mode };
 }
 
 /** The hash for a view (the inverse of parseArenaRoute). The Overview tab is left out. */
@@ -158,7 +160,7 @@ export function arenaHash({ zone = "", zoneName = "", arena = "", tab = "", add 
   if (arena) {
     p.set("arena", arena);
     if (tab && tab !== "overview" && !add) p.set("tab", tab);
-  } else if (tab === "bots" && !add) p.set("tab", tab);
+  } else if ((tab === "bots" || tab === "staff") && !add) p.set("tab", tab);
   if (add) { p.set("add", add); if (mode) p.set("mode", mode); }
   return `#${p}`;
 }
@@ -322,6 +324,8 @@ export function mount(doc = document, env = {}) {
   }
   const okOf = (r) => (r && r.ok && r.data && r.data.ok ? r.data.ok : null);
   const zoneWords = (id) => zoneNames.get(id) || id;
+  /** Whether My arenas lists staff rows of `zone` for the player (deskFor's last word). */
+  const staffRowsOf = (zone) => rows.some((r) => r.zone === zone && r.role === "staff");
 
   // What one load of the list knows, replaced whole by the next load (`loadGen` counts them), so
   // an answer that comes after a reload changes nothing.
@@ -511,6 +515,7 @@ export function mount(doc = document, env = {}) {
       }
     }
     if (zone && want.arena) { showArena(zone, want.arena, want.tab, want, mine); return; }
+    if (zone && want.tab === "staff") { showDesk(zone, mine); return; }
     // A saved mode, or the Bots tab, for a zone where the player has one arena it fits: that arena.
     if (zone && (want.add || want.tab === "bots")) {
       const fits = rows.filter((r) => r.zone === zone && r.state === "active" && (want.add ? r.role === "owner" : true));
@@ -717,24 +722,12 @@ export function mount(doc = document, env = {}) {
         const words = noRoomWords(zoneWords(z.zone_id), owned, policy, mine, zoneOffers(i, "set_arena_limit"));
         full.push(el("p", "hint ma-start-full", words));
       }
-      const staff = !!mine && mine.per_player === null;
-      if (staff && zoneOffers(i, "create_arena")) {
-        const d = el("details", "ma-make-zone");
-        d.append(el("summary", "", `Make an arena in ${zoneWords(z.zone_id)}, as staff`));
-        d.append(makeArenaForm(ctx));
-        staffParts.push(d);
-      }
-      if (staff && zoneOffers(i, "set_arena_limit") && zoneOffers(i, "list_arena_limits")) {
-        const d = el("details", "ma-limits-zone");
-        d.append(el("summary", "", `Players' arena limits in ${zoneWords(z.zone_id)}`));
-        staffParts.push(d);
-        // asked for when first opened, not with every drawing of the list
-        let asked = false;
-        d.addEventListener("toggle", () => {
-          if (!d.open || asked) return;
-          asked = true;
-          showArenaLimits(d, ctx);
-        });
+      // the zone's staff (no limit of their own) make arenas for others and set players' limits on
+      // the zone's Staff desk (website#480): a link to it in their place
+      if (deskFor(null, mine, staffRowsOf(z.zone_id))) {
+        const p = el("p", "ma-desk-zone");
+        p.append(link(`Staff desk for ${zoneWords(z.zone_id)}`, MY_ARENAS_PATH + arenaHash({ zone: z.zone_id, tab: "staff" }), "link"));
+        staffParts.push(p);
       }
     }
     if (forms.length) {
@@ -746,6 +739,45 @@ export function mount(doc = document, env = {}) {
     }
     sec.append(...staffParts);
     return sec;
+  }
+
+  // --- the Staff desk (website#480)
+
+  async function showDesk(zone, mine) {
+    const left = () => mine !== seq;
+    root.dataset.view = "desk";
+    listView.hidden = true;
+    arenaView.hidden = false;
+    arenaView.replaceChildren();
+    const box = el("div", "sd");
+    arenaView.append(box);
+    const z = zones.find((x) => x.zone_id === zone);
+    const info = zoneInfo.get(zone);
+    const i = okOf(info);
+    const vstate = el("p", "acct-state ma-vstate");
+    vstate.setAttribute("role", "status");
+    if (!z || !z.online || !i) {
+      box.append(vstate);
+      say(vstate, !z ? "None of your zones has that id."
+        : !z.online ? `${zoneWords(zone)} is offline now, so its Staff desk can't be read. Try again later.`
+        : info ? zoneMessage(info) : "The zone did not answer.");
+      return;
+    }
+    box.append(el("p", "hint ma-reading", `Reading your rights in ${zoneWords(zone)}…`));
+    forgetFailedRights();
+    const rights = await rightsIn(zone);
+    if (left()) return;
+    box.replaceChildren();
+    const my = myArenas.get(zone) || null;
+    await showStaffDesk(box, {
+      el, say, ask, zoneMessage, left, zid: zone, zoneName: zoneWords(zone), fetchImpl, info: i, mine: my,
+      staff: deskFor(rights, my, staffRowsOf(zone)),
+      listHref: MY_ARENAS_PATH + arenaHash({ zone }),
+      arenaHref: (arena) => MY_ARENAS_PATH + arenaHash({ zone, arena }),
+      isZoneArena: (arena) => isZoneArena(zone, arena),
+      adopt: (arena, into) => adoptPart(z, arena, into, left, "none", { heading: false }),
+      onDone: async (_rec, done) => { await load(); if (done) say(state, done, "ok"); },
+    });
   }
 
   // --- one arena
@@ -806,7 +838,8 @@ export function mount(doc = document, env = {}) {
       menu.append(a);
     }
     menu.append(el("hr"));
-    if (role === "staff") menu.append(link("Staff desk", MY_ARENAS_PATH + arenaHash({ zone }), "ab-item"));
+    // the zone's Staff desk (website#480), for its staff
+    if (deskFor(rights, myArenas.get(zone), staffRowsOf(zone))) menu.append(link("Staff desk", MY_ARENAS_PATH + arenaHash({ zone, tab: "staff" }), "ab-item"));
     menu.append(
       link("Guides", "/docs/arena-owners/", "ab-item"),
       link("My Armory", "/armory/", "ab-item"),
@@ -933,7 +966,7 @@ export function mount(doc = document, env = {}) {
     // does, in an arena with an owner's record; on a zone arena it takes zonelink_features alone.
     // A staff row doesn't say whether the arena has one: arena_status does, where the zone offers it
     // (without it, the site offers less, and the zone decides)
-    let packStaff = Boolean(rights && decidesArenas(rights) && row && row.owner);
+    let packStaff = Boolean(rights && decidesArenas(rights) && row && row.owner && row.state !== "declined");
     if (!packStaff && rights && decidesArenas(rights) && ar && !ar.bundles.has("arena_settings")
       && zoneHasOwnerFeatures(i) && zoneOffers(i, "arena_status") && !/^[0-9]+$/.test(arena)) {
       const st = await ask(zone, "arena_status", { name: arena });
@@ -977,7 +1010,7 @@ export function mount(doc = document, env = {}) {
     };
 
     if (tab === "overview") {
-      await overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join, content, ctl, comodsOk, decides, controlsPart });
+      await overview(z, arena, row, role, part, left, { editors, featuresOn, featuresAdd: featuresOn && !asComod, policy, join, content, ctl, comodsOk, decides, controlsPart });
     } else if (tab === "map") {
       // Map and modes (website#475, #476): the arena's map with its labels beside the game modes and
       // bundles, then the map's own part. Place it on a mode's checklist places the missing spot on
@@ -1205,7 +1238,7 @@ export function mount(doc = document, env = {}) {
     if (pickSec) pickSec.hidden = true;
   }
 
-  async function overview(z, arena, row, role, part, left, { editors, featuresOn, policy, join, content, ctl, comodsOk, decides = true, controlsPart = null }) {
+  async function overview(z, arena, row, role, part, left, { editors, featuresOn, featuresAdd = featuresOn, policy, join, content, ctl, comodsOk, decides = true, controlsPart = null }) {
     const split = el("div", "ab-split");
     const mapBox = el("div", "ma-ov-map");
     const info = el("div", "ma-ov-info");
@@ -1258,7 +1291,7 @@ export function mount(doc = document, env = {}) {
       if (left()) return;
       if (c) {
         const feats = Array.isArray(c.features) ? c.features.filter((f) => f && typeof f.id === "string") : [];
-        running.textContent = feats.length ? feats.map((f) => `${f.name || f.id} ${f.version || ""}`.trim()).join(", ") : featuresOn ? "None yet: add one on the Map and modes part." : "None";
+        running.textContent = feats.length ? feats.map((f) => `${f.name || f.id} ${f.version || ""}`.trim()).join(", ") : featuresAdd ? "None yet: add one on the Map and modes part." : "None";
         if (c.map && c.map.name) fact("Map", c.map.name);
         // a map waiting for the arena to empty, as the bar says it
         if (c.pending_map && c.pending_map.name) {
@@ -1290,9 +1323,9 @@ export function mount(doc = document, env = {}) {
       // staff without zonelink_arenas have no decisions on My zones: nothing to point them to
       if (role !== "owner" && (role !== "staff" || decides)) {
         const more = el("p", "hint ma-more");
-        more.append(role === "staff"
-          ? "Suspending, closing and giving an arena to another player are on "
-          : "To stop helping with this arena, step down on ", link("My zones", requests, "link"), " (Arena requests).");
+        // staff: the zone's Staff desk (website#480), where its player-owned arenas are
+        if (role === "staff") more.append("Suspending, closing and giving an arena to another player are on the ", link("Staff desk", MY_ARENAS_PATH + arenaHash({ zone: z.zone_id, tab: "staff" }), "link"), ".");
+        else more.append("To stop helping with this arena, step down on ", link("My zones", requests, "link"), " (Arena requests).");
         part.append(more);
       }
     }
@@ -1399,12 +1432,13 @@ export function mount(doc = document, env = {}) {
     return !!(st && !st.ok && st.data && st.data.error && st.data.error.zone_code === "not_found");
   }
 
-  async function adoptPart(z, arena, body, left, known = "") {
+  async function adoptPart(z, arena, body, left, known = "", { heading = true } = {}) {
     // `known`: "none" (arena_status said not_found) or "declined" (its record was declined), as Crew
-    // already asked; otherwise ask here
+    // already asked; otherwise ask here. `heading`: false on the Staff desk, whose line names the
+    // arena; there several of these share the page, so each input's id names its arena
     if (!known && (!await isZoneArena(z.zone_id, arena) || left())) return;
     const box = el("div", "ma-part ma-adopt");
-    box.append(el("h3", "h3", "Give this arena an owner"));
+    if (heading) box.append(el("h3", "h3", "Give this arena an owner"));
     const problem = nameProblem(arena);
     if (problem) {
       box.append(el("p", "hint", `${arena} has no owner, and can't be given one with this name: ${problem} `
@@ -1420,7 +1454,7 @@ export function mount(doc = document, env = {}) {
     form.setAttribute("novalidate", "");
     const label = el("label", "label", "Player");
     const input = el("input", "input");
-    input.id = "ma-adopt-to";
+    input.id = heading ? "ma-adopt-to" : `ma-adopt-to-${arena}`;
     label.setAttribute("for", input.id);
     input.setAttribute("maxlength", "24");
     input.value = ((z.bindings || [])[0] || {}).name || "";
