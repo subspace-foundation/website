@@ -5,7 +5,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
-import { designerFiles, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB } from "../../static/create/design.js";
+import { designerFiles, withPack, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB } from "../../static/create/design.js";
 import { addDesignOnTop, ON_TOP_LINES } from "../../static/create/open.js";
 import { Editor } from "../../static/create/editor.js";
 import { turnIntoLua } from "../../static/create/files-page.js";
@@ -823,6 +823,62 @@ function on_tick(dt)
   end
 end
 ${drawSpy("on_draw_hud", 12)}`);
+
+// Groups the player can move (runtime 1.8.0). oss-pack has no HUD panels, so the pack's own Lua
+// stands in for the client: oss.hud_panel prints what it was asked and refuses the radar's name, as
+// the client does, and ui.slot gives the panels where "the player" put them, for this pack's id
+// only. "clock" is moved, then hidden at 0.5 s; "two-part" and "two_part" share a panel name, so
+// the second is drawn at its anchor; "radar" can't be a panel; "plain" isn't one. on_look at 0.3 s
+// places the panels again.
+const panelDesign = () => design({ elements: [
+  { id: "clock", kind: "group", layer: "hud", anchor: "top-right", x: -8, y: 120, panel: { w: 80, h: 20, frame: "box" } },
+  { id: "clock-text", kind: "text", layer: "hud", parent: "clock", x: -4, y: 2, text: "CLOCK" },
+  { id: "two-part", kind: "group", layer: "hud", anchor: "bottom-left", x: 10, y: -30, panel: { w: 60, h: 16 } },
+  { id: "two-text", kind: "text", layer: "hud", parent: "two-part", text: "FIRST" },
+  { id: "two_part", kind: "group", layer: "hud", anchor: "left", x: 6, y: 0, panel: { w: 60, h: 16 } },
+  { id: "dup-text", kind: "text", layer: "hud", parent: "two_part", text: "SECOND" },
+  { id: "radar", kind: "group", layer: "hud", anchor: "top", x: 0, y: 40, panel: { w: 40, h: 16 } },
+  { id: "radar-text", kind: "text", layer: "hud", parent: "radar", text: "SLOT" },
+  { id: "plain", kind: "group", layer: "hud", anchor: "top-left", x: 20, y: 20 },
+  { id: "plain-text", kind: "text", layer: "hud", parent: "plain", text: "PLAIN" },
+] });
+const PANEL_STUB = `local t = 0
+local placed = {}
+oss.hud_panel = function(name, spec)
+  if name == 'radar' then error('oss.hud_panel: radar is a HUD slot') end
+  placed[name] = spec
+  print(string.format('hud_panel %s %dx%d %s %d %d %s', name, spec.w, spec.h, spec.place.anchor, spec.place.dx, spec.place.dy, spec.frame))
+  return true
+end
+local PLAYER = { clock = { 100, 200 }, two_part = { 300, 400 } }
+local function slot(full)
+  local name = string.match(full, '^e2e%.designer%-panel:(.+)$')
+  local at, spec = name and PLAYER[name], name and placed[name]
+  if not (at and spec) then return nil end
+  return { x = at[1], y = at[2], w = spec.w, h = spec.h, shown = not (name == 'clock' and t >= 0.5), by = 'player', frame = spec.frame }
+end
+function on_tick(dt)
+  design.on_tick(dt)
+  local was = t
+  t = t + dt
+  if was < 0.3 and t >= 0.3 then on_look({}) end
+end
+function on_draw_hud(ui)
+  ui.slot = slot
+  design.on_draw_hud(ui)
+end
+`;
+PACKS.panel = { design: withPack(panelDesign(), "e2e.designer-panel"), main: `${MAIN_LUA_STUB}
+${PANEL_STUB}` };
+// The same design, saved without the pack's id: the runtime can't read a panel, so it asks for none.
+PACKS.panel_nopack = { design: panelDesign(), main: `${MAIN_LUA_STUB}
+${PANEL_STUB}` };
+// A client without panels: every group is drawn at its anchor.
+PACKS.panel_old = { design: withPack(panelDesign(), "e2e.designer-panel_old"),
+  main: `${MAIN_LUA_STUB}
+${PANEL_STUB}
+oss.hud_panel = nil
+` };
 
 // The smallest valid WAV: 1 sample of silence, 8 kHz mono 8-bit.
 function silence() {

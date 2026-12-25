@@ -5,7 +5,7 @@
 // anything else is refused with its line, never run. No DOM here.
 
 export const DESIGN_FORMAT = 1;
-export const RUNTIME_VERSION = "1.7.0";
+export const RUNTIME_VERSION = "1.8.0";
 export const DESIGN_PATH = "scripts/designer/design.lua";
 export const RUNTIME_PATH = "scripts/designer/runtime.lua";
 export const MAIN_PATH = "scripts/main.lua";
@@ -30,7 +30,7 @@ const HEADER = `-- Made by the Foundation pack creator. Plain values only, so th
 
 // Keys are written in this order, then any others alphabetically, so the same design is the same text.
 const KEY_ORDER = [
-  "format", "runtime", "id", "kind", "layer", "parent", "anchor", "follow", "x", "y", "x2", "y2", "w", "h",
+  "format", "runtime", "pack", "id", "kind", "layer", "parent", "anchor", "follow", "x", "y", "x2", "y2", "w", "h", "panel",
   "text", "asset", "title", "visible", "shown_if", "life", "fade", "opts", "outline", "shadow", "shake", "states", "test", "when", "within", "cond", "actions",
   "act", "target", "mode", "vars", "field", "value", "counter", "spec", "volume", "pitch", "key", "place",
   "loop", "crossfade", "from", "step", "every", "stop_at", "remember", "elements", "counters", "rules", "keys",
@@ -128,6 +128,20 @@ export function designLines(design) {
   }
   out.push({ text: "}", path: null, end: true });
   return out;
+}
+
+/** Whether `e` is a group the player can move: a HUD panel (runtime 1.8.0), at the top of the HUD. */
+export const isPanelGroup = (e) =>
+  e.kind === "group" && !e.parent && (e.layer || "hud") === "hud" && !!e.panel && typeof e.panel === "object" && !Array.isArray(e.panel);
+
+/**
+ * `design` as it's written for the pack `packId`: with `pack`, the pack's id, when it has a group
+ * the player can move (the runtime reads its panel by the pack's id), and without one otherwise.
+ * The id is written at each save, so it follows the pack's id; reading a design drops it.
+ */
+export function withPack(design, packId) {
+  const { pack: _, ...rest } = design;
+  return typeof packId === "string" && packId && (rest.elements || []).some(isPanelGroup) ? { ...rest, pack: packId } : rest;
 }
 
 /** The text of scripts/designer/design.lua for `design`. */
@@ -310,6 +324,8 @@ export function readDesign(src) {
         return { ok: false, line: 1, message: `This design was made by a newer pack creator (format ${design.format}); this one reads format ${DESIGN_FORMAT}.` };
       return { ok: false, line: 1, message: `A design needs format = ${DESIGN_FORMAT}.` };
     }
+    // The pack's id, written at each save (withPack), is the pack's, not the design's.
+    delete design.pack;
     return { ok: true, design };
   } catch (e) {
     if (e instanceof ReadError) return { ok: false, line: e.line, message: e.message };

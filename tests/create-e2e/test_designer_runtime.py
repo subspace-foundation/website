@@ -478,6 +478,31 @@ class DesignerRuntime(unittest.TestCase):
         self.assertIn('rect(512, 469, 20, 10, {alpha=0.5,color="#123456",fill=true,key="team1"})', frame)
         self.assertIn("oss-pack ON 0", self.look_frame(text)[0])  # before: the look as it loaded
 
+    def test_a_group_the_player_moves_is_a_hud_panel(self):
+        text = self.run_pack("panel", "--duration", "1")
+        # Asked for at load and again on on_look, each once a time; the radar's name is refused.
+        asks = [line.split("prints: ", 1)[1] for line in text.splitlines() if "prints: hud_panel" in line]
+        self.assertEqual(asks, ["hud_panel clock 80x20 tr -8 120 box", "hud_panel two_part 60x16 bl 10 -30 none"] * 2, text)
+        first = self.lines(text, "on_draw_hud")[0]
+        # Drawn where the player put it: the panel's top-right point, then the child's own offset.
+        self.assertIn('text(176, 202, "CLOCK", {align = "right"})', first)
+        self.assertIn('text(300, 400, "FIRST", {align = "left"})', first)        # bottom-left of 300,400 60x16, lifted 16
+        self.assertIn('text(6, 376, "SECOND", {align = "left"})', first)         # same panel name: at its anchor
+        self.assertIn('text(512, 40, "SLOT", {align = "center"})', first)        # refused: at its anchor
+        self.assertIn('text(20, 20, "PLAIN", {align = "left"})', first)
+        # Hidden by the player at 0.5 s: not drawn at all, the others as they were.
+        later = [line for line in self.lines(text, "on_draw_hud") if "FIRST" in line][-1]
+        self.assertNotIn("CLOCK", later)
+        self.assertIn('text(300, 400, "FIRST", {align = "left"})', later)
+
+    def test_a_group_the_player_moves_falls_back_to_its_anchor(self):
+        for name in ("panel_nopack", "panel_old"):
+            text = self.run_pack(name, "--duration", "1")
+            self.assertNotIn("hud_panel", text.replace("on_draw_hud", ""), name)
+            first = self.lines(text, "on_draw_hud")[0]
+            self.assertIn('text(1012, 122, "CLOCK", {align = "right"})', first, name)  # top-right, -8 -4, 120 + 2
+            self.assertIn('text(10, 722, "FIRST", {align = "left"})', first, name)     # bottom-left, 10, -30, lifted 16
+
 
 if __name__ == "__main__":
     unittest.main()

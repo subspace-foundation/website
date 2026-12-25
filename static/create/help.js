@@ -135,6 +135,18 @@ export const FIELDS = [
     unit: "s", does: "How long it takes to fade when it's hidden.", range: "0 to 2 seconds." },
 ];
 
+/**
+ * A group at the top of the HUD can be a panel the player moves (runtime 1.8.0): its anchor, x and
+ * y are where the panel starts.
+ */
+export const PANEL_FIELD = {
+  key: "panel", section: "Place", label: "Player moves it", input: "panel",
+  does: "Makes the group a HUD panel: the player can move it, hide it and put it back from the client's HUD menu, like the game's own HUD parts. " +
+    "Its anchor and offset are where it asks to start; if the client's own HUD is there, the client moves it along that edge to the nearest free place. " +
+    "The sketch's dotted box is where it asks. Clients without panels draw it at its anchor.",
+  range: "A size of 8 to 1000 units each way that holds everything in the group, and a box behind it or none.",
+};
+
 /** The fields an element shows, by its kind, layer and whether it's in a group. */
 export function fieldsFor(e, layer) {
   const groupKeys = ["anchor", "x", "y", "visible", "shown_if", "life", "fade"];
@@ -233,6 +245,11 @@ export function fieldProblem(field, v) {
       if (!num(v.dx) || !num(v.dy) || Math.abs(v.dx) > 16 || Math.abs(v.dy) > 16) return "Shadow offset is −16 to 16 each way.";
       if (v.dx === 0 && v.dy === 0) return "A shadow right under the text can't be seen: move it a unit or more.";
     }
+  }
+  if (field.input === "panel") {
+    if (typeof v !== "object" || Array.isArray(v)) return "A panel has a size.";
+    if (![v.w, v.h].every((n) => Number.isInteger(n) && n >= 8 && n <= 1000)) return "A panel is 8 to 1000 units each way, in whole units.";
+    if (v.frame !== undefined && v.frame !== "box") return "A panel has the client's box behind it, or nothing.";
   }
   if (field.input === "shake") {
     if (typeof v !== "object" || !num(v.amp) || v.amp < 1 || v.amp > 20) return "Shake distance is 1 to 20 units.";

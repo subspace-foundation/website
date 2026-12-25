@@ -2,21 +2,50 @@
 // page makes to it, with undo and redo. No DOM here, so every edit is tested in node. The page
 // (editor-page.js) draws it and writes the design back through design.js after each change.
 
-import { RUNTIME_VERSION } from "./design.js";
+import { RUNTIME_VERSION, isPanelGroup } from "./design.js";
 import { hasBindings, BIND_RUNTIME } from "./bind.js";
 
 /**
  * The oldest runtime that draws everything `design` uses, or null when any does: a group shown one
  * at a time needs 1.3.0, a burst or sound at the nearest flag 1.4.0, a text's outline, shadow or
- * shake 1.5.1 (1.5.0 cut a long key inside a character), a value from the pack's look 1.7.0.
+ * shake 1.5.1 (1.5.0 cut a long key inside a character), a value from the pack's look 1.7.0, a
+ * group the player can move 1.8.0.
  */
 export function runtimeNeeded(design) {
+  if ((design.elements || []).some(isPanelGroup)) return "1.8.0";
   if (hasBindings(design)) return BIND_RUNTIME;
   if ((design.elements || []).some((e) => e.outline || e.shadow || e.shake)) return "1.5.1";
   const actions = (design.rules || []).flatMap((r) => r.actions || []);
   if (actions.some((a) => a.place === "flag" || a.spec?.at === "flag")) return "1.4.0";
   if ((design.elements || []).some((e) => e.one_at_a_time)) return "1.3.0";
   return null;
+}
+
+// The client's own HUD parts (lua-client-api "The slots"): a panel may not take one's name.
+const HUD_SLOTS = ["energy_bar", "energy_number", "effects", "status", "items", "weapons", "radar", "stat_box", "chat", "centre_note"];
+/** The most panels a pack may have (lua-client-api "Pack panels"). */
+export const MAX_PANELS = 16;
+
+/** A group's panel name, as the runtime asks for it: its id with each - as _. */
+export const panelName = (id) => String(id).replace(/-/g, "_");
+
+/**
+ * Why the client won't make a group the player can move into a panel: { [group id]: message }. Its
+ * name (the id with - as _) can't be one of the client's own HUD parts or another panel's, and a
+ * pack has at most 16 panels; the runtime draws such a group at its anchor.
+ */
+export function panelProblems(design) {
+  const out = {};
+  const seen = new Map();
+  let n = 0;
+  for (const e of (design.elements || []).filter(isPanelGroup)) {
+    const name = panelName(e.id);
+    if (HUD_SLOTS.includes(name)) out[e.id] = `The client has a HUD part called ${name}: rename the group so it can be a panel.`;
+    else if (seen.has(name)) out[e.id] = `Its panel would be called ${name}, like ${seen.get(name)}'s: rename one of them.`;
+    else if (++n > MAX_PANELS) out[e.id] = `A pack has at most ${MAX_PANELS} panels: this group is past them, so it's drawn at its anchor.`;
+    if (!seen.has(name)) seen.set(name, e.id);
+  }
+  return out;
 }
 
 const older = (a, b) => String(a ?? "0").localeCompare(b, "en", { numeric: true }) < 0;

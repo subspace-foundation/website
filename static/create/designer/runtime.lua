@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.7.0. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.8.0. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -74,8 +74,17 @@
 --   shown_if = { look = 'banners', equals = true, default = false }  drawn only while equal
 --   { set = 'banner', file = 'flag.png', default = '...' }  an element's asset or a sound's, the
 --                                                     file in the chosen variant (oss.variant_path)
+--
+-- 1.8.0: a group at the top of the HUD with `panel = { w, h, frame }` is one of the pack's HUD
+-- panels (oss.hud_panel), which the player can move, hide and reset like the game's own HUD parts.
+-- Its name is the group's id with each - as _, its size w x h (8 to 1000), its default place the
+-- group's anchor with its x and y, and `frame = 'box'` has the client draw its box behind it. The
+-- group is drawn where the player put the panel (its anchor's point of the panel's rect), and not
+-- at all while the player hides it. Reading the panel needs the pack's id, which the pack creator
+-- writes as the design's `pack`. On a client without panels, or when the panel can't be read, the
+-- group is drawn at its anchor as before. The panel is placed at load and again on on_look.
 
-local M = { version = '1.7.0' }
+local M = { version = '1.8.0' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -654,6 +663,38 @@ function M.load(name)
     return ANCHORS[ANCHOR_CODES[a.anchor]], math.floor(within(a.dx, -200, 200, 0)), math.floor(within(a.dy, -200, 200, 0))
   end
 
+  -- HUD panels (1.8.0): group id -> the panel's slot name, '<pack id>:<name>', for each group the
+  -- client made a panel of.
+  local panels = {}
+  local CODE_OF = {}
+  for code, name in pairs(ANCHOR_CODES) do CODE_OF[ANCHORS[name]] = code end
+  local function isPanel(e)
+    return e.kind == 'group' and not e.parent and (e.layer or 'hud') == 'hud' and type(e.panel) == 'table'
+  end
+  -- Asks the client for each panel, or changes its default place: at load, and when the look
+  -- (which can move an anchor) changes. The player's own place always wins.
+  local function placePanels()
+    if type(oss.hud_panel) ~= 'function' or type(spec.pack) ~= 'string' then return end
+    local used = {}  -- a second group with the same panel name is drawn at its anchor
+    for _, e in ipairs(elements) do
+      if isPanel(e) and used[(string.gsub(e.id, '-', '_'))] then panels[e.id] = nil
+      elseif isPanel(e) then
+        local a, dx, dy = anchorOf(e)
+        local p = e.panel
+        local name = string.gsub(e.id, '-', '_')
+        local ok, made = pcall(oss.hud_panel, name, {
+          w = math.floor(within(p.w, 8, 1000, 64)), h = math.floor(within(p.h, 8, 1000, 24)),
+          place = { anchor = CODE_OF[a],
+                    dx = math.floor(within(dx + (field(e, 'x') or 0), -1000, 1000, 0)),
+                    dy = math.floor(within(dy + (field(e, 'y') or 0), -1000, 1000, 0)) },
+          frame = p.frame == 'box' and 'box' or 'none',
+        })
+        used[name] = true
+        panels[e.id] = (ok and made == true) and (spec.pack .. ':' .. name) or nil
+      end
+    end
+  end
+
   local function hex(v, dflt)
     if type(v) == 'string' and (string.match(v, '^#%x%x%x%x%x%x$') or string.match(v, '^#%x%x%x%x%x%x%x%x$')) then
       return v
@@ -809,7 +850,17 @@ function M.load(name)
       if (e.layer or 'hud') == layer then
         if layer == 'hud' then
           local a, dx, dy = anchorOf(e)
-          one(e, a[1] * ctx.width + dx, a[2] * ctx.height + dy, a[1], a[2], nil, nil, nil)
+          local slot = panels[e.id] and type(ctx.slot) == 'function' and ctx.slot(panels[e.id])
+          if type(slot) == 'table' then
+            -- Where the player put the panel: its rect's point at the group's anchor. The group's
+            -- own x and y are already in the panel's place, so they aren't added again.
+            if slot.shown then
+              one(e, slot.x + math.floor(a[1] * slot.w) - (field(e, 'x') or 0),
+                slot.y + math.floor(a[2] * slot.h) - (field(e, 'y') or 0), a[1], a[2], nil, nil, nil)
+            end
+          else
+            one(e, a[1] * ctx.width + dx, a[2] * ctx.height + dy, a[1], a[2], nil, nil, nil)
+          end
         else
           one(e, 0, 0, 0, 0, nil, nil, nil)
         end
@@ -855,6 +906,7 @@ function M.load(name)
 
   function D.on_load()
     readLook()
+    placePanels()
     local keys = {}
     for _, k in ipairs(spec.keys or {}) do keys[k] = true end
     for moment in pairs(rulesFor) do
@@ -885,7 +937,10 @@ function M.load(name)
   end
   -- The look changed (a zone's settings arrived or went, or my own override): what's drawn reads
   -- it from the next frame.
-  function D.on_look() readLook() end
+  function D.on_look()
+    readLook()
+    placePanels()
+  end
   function D.on_draw_hud(ui) drawLayer(ui, 'hud') end
   function D.on_draw_world(g) drawLayer(g, 'world') end
   function D.on_draw_under(g) drawLayer(g, 'under') end

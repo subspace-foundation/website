@@ -11,7 +11,7 @@ import { readZip } from "../../static/create/unzip.js";
 import { writeZip } from "../../static/create/zip.js";
 import { buildPack, sha256Hex } from "../../static/create/core.js";
 import { writeManifest } from "../../static/create/manifest.js";
-import { designerFiles, DESIGN_PATH, RUNTIME_PATH, MAIN_PATH } from "../../static/create/design.js";
+import { designerFiles, DESIGN_PATH, RUNTIME_PATH, MAIN_PATH, RUNTIME_VERSION } from "../../static/create/design.js";
 import { TONES, wavBytes, soundPath } from "../../static/create/sounds.js";
 import { ogg } from "./ogg.mjs";
 import { openPack, ownPackId, addDesignOnTop, rewriteManifest, packBytes, ON_TOP_LINES, BLANK_DESIGN } from "../../static/create/open.js";
@@ -341,6 +341,6 @@ test("saving a one-at-a-time group upgrades the opened pack's runtime", async (t
   assert.equal(dec.decode(unchanged.find((f) => f.path === RUNTIME_PATH).data), old);
   ed.set(group, "one_at_a_time", true);
   const saved = await openPack(await packBytes(report, { files: await editorFiles(other, ed.design) }));
-  assert.equal(saved.design.runtime, "1.7.0");
+  assert.equal(saved.design.runtime, RUNTIME_VERSION);
   assert.equal(dec.decode(saved.files.find((f) => f.path === RUNTIME_PATH).data), runtime);
 });
