@@ -465,6 +465,11 @@ test("the pack's Lua that reads a chain, or names elements it can't be sure of, 
   for (const line of older) assert.equal(why(shown, { [MAIN_PATH]: line }), null, line);
   assert.notEqual(why(shown, { [MAIN_PATH]: `${older[1]} design.show(id)` }), null, "only the whole line");
   for (const line of older.slice(1)) assert.notEqual(why(shown, { [MAIN_PATH]: `print(design) ${line.trim()}` }), null, `code before: ${line}`);
+  // A rule's name can't hold "]": after a long comment's "--[[", the "]]" would end it and what
+  // follows on that line would be code, so the line is read as code.
+  const closing = "    -- rule “x]] design.show(id) --” (its other actions stay in the design)";
+  assert.notEqual(why(shown, { [MAIN_PATH]: `--[[\n${closing}` }), null, "a long comment closed in the name");
+  assert.notEqual(why(shown, { [MAIN_PATH]: "    -- rule “a]” (its other actions stay in the design)" }), null, "any ] in the name");
   const t = turnLayer({ ...design([T]), rules: shown }, "hud", undefined, { "scripts/more.lua": "design.show(id)" });
   assert.equal(t.why, "The layer can't be drawn the same by plain Lua beside the design.");
 });
