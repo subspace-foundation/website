@@ -8,7 +8,8 @@
 
    The steps:
    - the mode, a picture and a line each, from those the arena may take (the operator's owner list
-     and the catalogue);
+     and the catalogue), and last, when the page offers it (ctx.makeOwn), Make your own: the game
+     mode editor (gamemode-editor.js, website#339) for a mode of the owner's own;
    - a step for each of the module's setting groups, the settings its publisher lets owners set;
    - the Map step, only when the mode has map-bound settings: the arena's own map, from
      map-place.js, as the owner form places them, with a check of the map before install;
@@ -58,6 +59,9 @@ const PICTURES = {
   "classic.soccer": "soccer",
   "classic.flags": "flags",
 };
+
+/** The mode step's last card, when the page offers the game mode editor (ctx.makeOwn). */
+export const OWN = Object.freeze({ name: "Make your own", line: "Your own rules: what pilots try to do, the teams, scoring, time and ships." });
 
 /** The picture of a mode: a path under /static/modes/. */
 export function modePicture(id) {
@@ -612,6 +616,21 @@ export function showModeWizard(box, ctx) {
         state.fromMap = {};
         then();
       });
+      wrap.append(card);
+    }
+    // A mode of the owner's own, from the game mode editor (gamemode-editor.js, website#339): the
+    // page that shows the wizard opens it in the wizard's place.
+    if (typeof ctx.makeOwn === "function") {
+      const card = button("", "mw-card mw-own");
+      card.setAttribute("role", "listitem");
+      card.setAttribute("aria-label", `${OWN.name}: ${OWN.line}`);
+      const img = el("img", "mw-pic");
+      img.setAttribute("src", modePicture(""));
+      img.setAttribute("alt", "");
+      img.setAttribute("width", "160");
+      img.setAttribute("height", "90");
+      card.append(img, el("span", "mw-card-name", OWN.name), el("span", "mw-card-line", OWN.line));
+      card.addEventListener("click", () => ctx.makeOwn());
       wrap.append(card);
     }
     return wrap;

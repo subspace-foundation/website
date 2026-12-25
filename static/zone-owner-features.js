@@ -42,6 +42,7 @@ async function hexSha(bytes) {
   return [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 import { showModeWizard, labelTexts, modeText } from "./mode-wizard.js";
+import { showGameModeEditor } from "./gamemode-editor.js";
 import { classicEntries, classicFields, classicChanges, settingsAfter, classicRefusal } from "./classic-modes.js";
 import { editorHref } from "./map/library.js";
 import { armory, foundry } from "./armory-api.js";
@@ -1586,6 +1587,18 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       },
       armory: armoryCtx,
       graphicsSources,
+      // Make your own: the game mode editor in the wizard's place (gamemode-editor.js, website#339)
+      makeOwn: () => {
+        addBox.replaceChildren();
+        addBox.wizard = null;
+        showGameModeEditor(addBox, {
+          arena: name, settings: () => ownerSettings, all: allSettings,
+          ask: async (op, args) => { const r = await ask(zid, op, args); return left() ? null : r; },
+          timersHref: `/my-arenas/#${new URLSearchParams({ zone: zid, arena: name, tab: "timers" })}`,
+          bundles: () => showAdd(),
+          onApplied: (done) => { ownerSettings = settingsAfter(ownerSettings, done); after(); },
+        });
+      },
     });
   }
 

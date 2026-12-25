@@ -400,3 +400,83 @@
 .ad-players { color: var(--ok); }
 .ad-join { justify-self: start; }
 .ad-note { margin-top: 24px; max-width: 70ch; }
+
+/* ---- The game mode editor (gamemode-editor.js, website#339): Dare's Game mode tab in the site's
+   style. Locked rows and values (the zone doesn't let owners set them) are faint, with the reason. */
+.gm { display: grid; gap: 12px; }
+.gm-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.gm-top select { max-width: 100%; }
+.gm-empty { border: 1px dashed var(--line-2); border-radius: var(--r-l); padding: 16px; display: grid; gap: 10px; justify-items: start; }
+.gm-make, .gm-ask { display: grid; gap: 10px; justify-items: start; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r-l); background: var(--raised); }
+.gm-ask { grid-auto-flow: row; }
+.gm-name, .gm-text { min-width: 16ch; }
+.gm-how { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); width: 100%; }
+.gm-cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); width: 100%; }
+.gm-card {
+  display: grid; gap: 4px; align-content: start; text-align: left; cursor: pointer;
+  padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--r-l);
+  background: var(--raised); color: var(--ink); font: 600 15px/1.3 var(--text);
+}
+.gm-card .hint { font-weight: 400; }
+.gm-card:hover { border-color: var(--signal); }
+.gm-card:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.gm-card.on { border-color: var(--signal); background: var(--signal-dim); }
+.gm-card.soon { opacity: .6; cursor: default; }
+.gm-badge { order: -1; justify-self: start; font: 600 11px/1.4 var(--mono); letter-spacing: .06em; color: var(--muted); border: 1px solid var(--line-2); border-radius: var(--r-s); padding: 0 5px; }
+.gm-summary { background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-l); padding: 10px 12px; }
+.gm-summary p { margin: 0 0 4px; }
+.gm-views { display: flex; flex-wrap: wrap; gap: 6px; }
+.gm-steps, .gm-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.gm-tabs { border-bottom: 1px solid var(--line); }
+.gm-steps button, .gm-tabs button {
+  background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted);
+  padding: 6px 10px; font: 500 14px/1.3 var(--text); cursor: pointer;
+}
+.gm-steps button.on, .gm-tabs button.on { color: var(--ink); border-bottom-color: var(--signal); }
+.gm-steps button.done { color: var(--ink); }
+.gm-panel { display: grid; gap: 10px; }
+.gm-section { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.gm-q { font: 600 17px/1.3 var(--display); margin: 4px 0; }
+.gm-big { font-size: 17px; margin: 0; }
+.gm-row2 { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); gap: 4px 16px; align-items: start; }
+.gm-lab { display: grid; gap: 2px; }
+.gm-val { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.gm-seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line-2); border-radius: var(--r); overflow: hidden; }
+.gm-seg button {
+  border: 0; border-right: 1px solid var(--line-2); background: var(--surface); color: var(--muted);
+  padding: 5px 10px; font: 500 14px/1.3 var(--text); cursor: pointer;
+}
+.gm-seg button:last-child { border-right: 0; }
+.gm-seg button.on { background: var(--signal-dim); color: var(--ink); box-shadow: inset 0 -2px 0 var(--signal); }
+.gm-num { width: 7em; }
+.gm-shiptoggles { display: flex; flex-wrap: wrap; gap: 4px; }
+.gm-shiptoggles button { border: 1px solid var(--line-2); border-radius: var(--r); background: var(--surface); color: var(--muted); padding: 4px 8px; cursor: pointer; }
+.gm-shiptoggles button.on { border-color: var(--signal); color: var(--ink); background: var(--signal-dim); }
+.gm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px 24px; }
+.gm-ctl { display: grid; gap: 4px; align-content: start; }
+.gm-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.gm-items { display: flex; flex-wrap: wrap; gap: 6px; }
+.gm-items label { font-size: 13px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-s); padding: 2px 6px; }
+.gm-items input { width: 3.4em; }
+.gm-shipcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.gm-ship { background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-l); padding: 10px; display: grid; gap: 4px; align-content: start; }
+.gm-ship.open { border-color: var(--signal); }
+.gm-shipname { font-weight: 600; }
+.gm-tuned { color: var(--signal); }
+.gm-drawer { border: 1px solid var(--signal); border-radius: var(--r-l); padding: 12px; background: var(--raised); display: grid; gap: 8px; }
+.gm-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px 20px; }
+.gm-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; align-items: center; font-size: 14px; margin: 3px 0; }
+.gm-row.tuned > span:first-child { color: var(--signal); }
+.gm-row .gm-num { width: 6em; }
+.gm-why, .gm-row > .btn { grid-column: 1 / -1; justify-self: start; }
+.gm-locked { color: var(--faint); }
+.gm-lock { padding: 8px 10px; border: 1px dashed var(--line-2); border-radius: var(--r); }
+.gm-changes summary, .gm-list summary { cursor: pointer; color: var(--muted); }
+.gm-changes ul, .gm-list ul, .gm-lines { max-height: 240px; overflow: auto; font: 13px/1.5 var(--mono); margin: 6px 0 0; padding-left: 18px; }
+.gm-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-top: 12px; border-top: 1px solid var(--line); }
+.gm-nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; width: 100%; }
+.gm-preview { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--signal); border-radius: var(--r-l); background: var(--raised); }
+@media (max-width: 640px) {
+  .gm-row2 { grid-template-columns: 1fr; }
+}
+.gm-make > .h3, .gm-preview > .h3, .gm-drawer > .h3, .gm-section > .h3 { margin: 0; }

@@ -1583,3 +1583,32 @@ test("once the wizard is closed, a return from the editor reads nothing and stop
     delete globalThis.window;
   }
 });
+
+test("website#339: Make your own opens the game mode editor in the wizard's place, and Apply writes only the owner settings", async () => {
+  const kept = new Map();
+  globalThis.localStorage = { getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => kept.set(k, v) };
+  try {
+    const fetch = fakeSite({ settings: [owned("Team:DesiredTeams", { type: "int", min: 1, max: 8 }, "1")] });
+    const { part } = await openFeatures(fetch);
+    await press(part, "Yes");
+    const own = part.all().find((e) => e.tagName === "BUTTON" && e.className.includes("mw-own"));
+    assert.ok(own, "the mode step ends with Make your own");
+    await own.click();
+    await settle();
+    assert.equal(part.all().find((e) => e.className === "mw"), undefined, "the editor took the wizard's place");
+    await press(part, "Make a game mode");
+    await part.byText("Classic CTF").parent.click();
+    await settle();
+    await press(part, "I know what I'm doing");
+    await press(part, "Make it");
+    await press(part, "Apply to duel-pit…");
+    const writes = sent(fetch, "set_arena_settings");
+    assert.ok(writes.length >= 1, "asked the zone");
+    for (const w of writes) assert.deepEqual(w.changes.map((c) => `${c.section}:${c.key}`), ["Team:DesiredTeams"], "nothing the zone doesn't offer");
+    assert.equal(writes[0].dry_run, true, "a dry run first");
+    await press(part, "Back to the game modes list");
+    assert.ok(part.all().find((e) => e.className === "mw"), "back to the wizard");
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
