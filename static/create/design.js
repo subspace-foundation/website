@@ -162,7 +162,7 @@ export function panelProblems(design) {
     const name = panelNameOf(e);
     if (!PANEL_NAME.test(name)) out[e.id] = `The client takes a panel name of 1 to 32 lower-case letters, digits and _: rename the group so it can be a panel.`;
     else if (HUD_SLOTS.includes(name)) out[e.id] = `The client has a HUD part called ${name}: rename the group so it can be a panel.`;
-    else if (seen.has(name)) out[e.id] = `Its panel is called ${name}, like ${seen.get(name)}'s: rename one of them.`;
+    else if (seen.has(name)) out[e.id] = `Its panel is called ${name}, like ${seen.get(name)}'s: rename this group so it gets a name of its own.`;
     else if (++n > MAX_PANELS) out[e.id] = `A pack has at most ${MAX_PANELS} panels: this group is past them, so it's drawn at its anchor.`;
     if (!seen.has(name)) seen.set(name, e.id);
   }

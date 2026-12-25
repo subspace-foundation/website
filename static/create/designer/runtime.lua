@@ -802,25 +802,44 @@ function M.load(name)
         opts.follow = me.pid
       end
       local left, top = x - fx * w, y - fy * h
-      if k ~= 1 and (kind == 'text' or (kind == 'image' and w == 0)) then
-        -- Grown from the point it's placed by: a text's top at its align, an image's top left.
-        opts.scale = (type(opts.scale) == 'number' and opts.scale or 1) * k
-        if kind == 'text' then
-          local px = ({ left = 0, center = 0.5, right = 1 })[opts.align or ALIGN[fx] or 'left'] or 0
-          opts.pivot = opts.pivot or { px, 0 }
-        else opts.pivot = opts.pivot or { 0, 0 } end
-      end
       if kind == 'text' then
         opts.align = opts.align or ALIGN[fx] or 'left'
-        local lh = h
-        if lh == 0 and opts.font and ctx.image_size then
+        local s = type(opts.scale) == 'number' and opts.scale or 1
+        local line, lh = 16, h  -- the font's line (the text's box is that tall), and its line height
+        if opts.font and ctx.image_size then
           local _, ih = ctx.image_size(opts.font)
-          lh = ih and math.floor(ih / 6) * (opts.scale or 1) or 16
-        elseif lh == 0 then lh = sc(16) end
+          if ih then line = math.floor(ih / 6) end
+          if lh == 0 then lh = ih and line * s or 16 end
+        end
+        if lh == 0 then lh = 16 end
+        if h == 0 then lh = lh * k end
         local raw = field(e, 'text') or ''
         local fromLook = isBinding(e.text) and not (over[e.id] and over[e.id].text ~= nil)
         local str, ty = fill(raw, vars, streak, fromLook), y - fy * lh
         local sx, sy = shakeOffset(field(e, 'shake'))
+        if k ~= 1 then
+          -- A resized panel: the text as drawn at k = 1, grown by k about the group's anchor point.
+          -- Its own scale, pivot and motion stay; its scale is at most the client's 16.
+          local kt = s > 0 and math.min(k, 16 / s) or k
+          opts.scale = s * kt
+          for _, o in ipairs({ 'pulse', 'from' }) do
+            if type(opts[o]) == 'table' and type(opts[o].scale) == 'number' then
+              opts[o] = copy(opts[o])
+              opts[o].scale = math.min(16, opts[o].scale * kt)
+            end
+          end
+          -- The pivot stays still under the text's own scale, so it's moved where the grown drawing
+          -- has it: the box (left edge after align, the top) keeps its size about it.
+          local pv = type(opts.pivot) == 'table' and opts.pivot or { 0.5, 0.5 }
+          local px, py = tonumber(pv[1]) or 0.5, tonumber(pv[2]) or 0.5
+          local af = ({ left = 0, center = 0.5, right = 1 })[opts.align] or 0
+          local tw = 0
+          if px ~= af and type(ctx.text_width) == 'function' then
+            local ok, n = pcall(ctx.text_width, str, { font = opts.font, font_advance = opts.font_advance })
+            tw = ok and tonumber(n) or 0
+          end
+          sx, sy = sx + (kt - 1) * (px - af) * tw, sy + (kt - 1) * py * line
+        end
         local scale = type(opts.scale) == 'number' and opts.scale or 1
         local copies = textCopies(field(e, 'outline'), field(e, 'shadow'), scale)
         -- Copies only where they fit with room left for every element still to draw, and keyed
@@ -844,7 +863,16 @@ function M.load(name)
         ctx.text(x + sx, ty + sy, str, opts)
         boxes[e.id] = { x = x, y = y - fy * lh + lh / 2, layer = layer }
       elseif kind == 'image' then
-        ctx.image(field(e, 'asset'), left, top, w > 0 and w or nil, h > 0 and h or nil, opts)
+        local dw, dh = w > 0 and w or nil, h > 0 and h or nil
+        if k ~= 1 and not (dw and dh) then
+          -- A resized panel: a side the image takes at its own size (its src's, or the whole
+          -- image's) is given k times that, so the image grows like everything else.
+          local iw, ih
+          if type(opts.src) == 'table' then iw, ih = tonumber(opts.src[3]), tonumber(opts.src[4])
+          elseif type(ctx.image_size) == 'function' then iw, ih = ctx.image_size(field(e, 'asset')) end
+          if iw and ih then dw, dh = dw or sc(iw), dh or sc(ih) end
+        end
+        ctx.image(field(e, 'asset'), left, top, dw, dh, opts)
         boxes[e.id] = { x = left + w / 2, y = top + h / 2, layer = layer }
       elseif kind == 'rect' then
         opts.fill = fillOpt or nil

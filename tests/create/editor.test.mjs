@@ -33,7 +33,7 @@ test("a group the player moves, put in a group, hands its panel to the new group
   const inner = ed.group(ed.add("text"));
   ed.set(inner, "panel", { w: 80, h: 24, frame: "box" });
   const outer = ed.group(inner);
-  assert.deepEqual(ed.element(outer).panel, { w: 80, h: 24, frame: "box" });
+  assert.deepEqual(ed.element(outer).panel, { w: 80, h: 24, frame: "box", name: inner.replace(/-/g, "_") }, "with the name it had");
   assert.equal(ed.element(inner).panel, undefined);
   // A group already inside a group isn't the top: a panel it has (written by hand) stays where it is.
   ed.set(inner, "panel", { w: 40, h: 10 });

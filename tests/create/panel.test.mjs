@@ -144,6 +144,18 @@ test("a group keeps its panel's name when renamed or put in a group; a copy and 
   assert.equal(ed.element(outer).panel.name, "clock");
   const copy = ed.duplicate(outer);
   assert.equal(ed.element(copy).panel.name, panelName(copy));
+  // A panel without a name of its own keeps the one it had through a rename and Put in a group.
+  const old = new Editor(design([group("old-one", { panel: { w: 40, h: 16 } })]));
+  old.rename("old-one", "new-one");
+  assert.equal(old.element("new-one").panel.name, "old_one");
+  const bare = new Editor(design([group("bare", { panel: { w: 40, h: 16 } })]));
+  assert.equal(bare.element(bare.group("bare")).panel.name, "bare");
+  // A taken name is put right by renaming the group it's refused for, which takes the new id's.
+  const twice = new Editor(design([group("face", { panel: { w: 8, h: 8 } }), group("clock", { panel: { w: 8, h: 8, name: "face" } })]));
+  assert.match(panelProblems(twice.design).clock, /rename this group/);
+  twice.rename("clock", "clock-2");
+  assert.deepEqual(panelProblems(twice.design), {});
+  assert.equal(twice.element("clock-2").panel.name, "clock_2");
   // A name the client refuses is put right by renaming.
   const bad = new Editor(design([group("radar", { panel: { w: 40, h: 16 } })]));
   bad.rename("radar", "radar-2");

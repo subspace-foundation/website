@@ -853,7 +853,7 @@ oss.hud_panel = function(name, spec)
   print(string.format('hud_range %s %d-%d %d-%d', name, spec.min_w, spec.max_w, spec.min_h, spec.max_h))
   return true
 end
-local PLAYER = { clock = { 100, 200 }, two_part = { 300, 400 }, face = { 100, 200 } }
+local PLAYER = { clock = { 100, 200 }, two_part = { 300, 400 }, face = { 100, 200 }, big = { 50, 60 }, foot = { 50, 600 } }
 local function slot(full)
   local name = string.sub(full, 1, #OWN) == OWN and string.sub(full, #OWN + 1) or nil
   local at, spec = name and PLAYER[name], name and placed[name]
@@ -930,7 +930,39 @@ function on_draw_hud(ui)
   ui.text = function(x, y, s, o)
     if not told and type(o) == 'table' and o.scale then
       told = true
-      print(string.format('text_scale %s %g pivot %g,%g', s, o.scale, o.pivot[1], o.pivot[2]))
+      print(string.format('text_scale %s %g pivot %s', s, o.scale, o.pivot and (o.pivot[1] .. ',' .. o.pivot[2]) or 'none'))
+    end
+    return text(x, y, s, o)
+  end
+  was_draw(ui)
+  ui.text = text
+end
+`,
+};
+// Made four times bigger: a text whose own Size is 5 (its scale stops at the client's 16, and its
+// pulse grows with it) at its own pivot, an image at its own size, and one with only a width.
+PACKS.panel_big = {
+  design: withPack(design({ elements: [
+    { id: "big", kind: "group", layer: "hud", anchor: "top-left", x: 10, y: 10, panel: { w: 100, h: 40, name: "big" } },
+    { id: "big-text", kind: "text", layer: "hud", parent: "big", x: 2, y: 2, text: "HI",
+      opts: { scale: 5, pivot: [0, 0], pulse: { rate: 1.5, scale: 1.08 } } },
+    { id: "big-image", kind: "image", layer: "hud", parent: "big", y: 20, asset: "assets/sheet.png" },
+    { id: "big-wide", kind: "image", layer: "hud", parent: "big", y: 30, w: 32, asset: "assets/sheet.png" },
+    { id: "foot", kind: "group", layer: "hud", anchor: "bottom-left", x: 10, y: -10, panel: { w: 60, h: 20, name: "foot" } },
+    { id: "foot-text", kind: "text", layer: "hud", parent: "foot", text: "LOW" },
+  ] }), "e2e.designer-panel_big"),
+  images: { "assets/sheet.png": png(64, 16, (x) => [x * 4, 128, 255, 255]) },
+  main: `${MAIN_LUA_STUB}
+${panelStub("e2e.designer-panel_big", 4)}
+-- oss-pack's trace leaves out a text's scale, pivot and pulse: say them once.
+local was_draw = on_draw_hud
+local told = false
+function on_draw_hud(ui)
+  local text = ui.text
+  ui.text = function(x, y, s, o)
+    if not told and type(o) == 'table' and o.scale then
+      told = true
+      print(string.format('text_scale %s %g pivot %g,%g pulse %g', s, o.scale, o.pivot[1], o.pivot[2], o.pulse.scale))
     end
     return text(x, y, s, o)
   end

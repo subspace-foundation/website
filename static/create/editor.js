@@ -2,7 +2,7 @@
 // page makes to it, with undo and redo. No DOM here, so every edit is tested in node. The page
 // (editor-page.js) draws it and writes the design back through design.js after each change.
 
-import { RUNTIME_VERSION, isPanelGroup, panelName, panelProblems } from "./design.js";
+import { RUNTIME_VERSION, isPanelGroup, panelName, panelNameOf, panelProblems } from "./design.js";
 export { MAX_PANELS, panelName, panelNameOf, panelProblems } from "./design.js";
 import { hasBindings, BIND_RUNTIME } from "./bind.js";
 
@@ -304,7 +304,9 @@ export class Editor {
       e.id = to;
       // A panel keeps its name, so the player keeps their place for it; one the client refuses
       // takes the new id's, since renaming is how it's put right.
-      if (refused && e.panel && typeof e.panel === "object") e.panel = { ...e.panel, name: panelName(to) };
+      // A panel without a name of its own (written by hand) is given the one it had, the old id's.
+      if (e.panel && typeof e.panel === "object")
+        e.panel = { ...e.panel, name: refused ? panelName(to) : panelNameOf({ id, panel: e.panel }) };
       forEachReference(d, (obj, key, prefix = "") => { if (obj[key] === prefix + id) obj[key] = prefix + to; });
     });
     if (wasSelected) this.selected = to;
@@ -410,7 +412,7 @@ export class Editor {
       if (el.y) g.y = el.y;
       if (el.visible) { g.visible = el.visible; delete el.visible; }
       // A group the player moves stays movable: its panel goes to the group that now holds it.
-      if (el.panel && !el.parent) { g.panel = el.panel; delete el.panel; }
+      if (el.panel && !el.parent) { g.panel = { ...el.panel, name: panelNameOf(el) }; delete el.panel; }
       el.parent = gid;
       // `follow` stays on the element: the runtime reads it on each shape, not on its group.
       for (const k of ["layer", "anchor", "x", "y"]) delete el[k];

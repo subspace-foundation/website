@@ -503,16 +503,35 @@ class DesignerRuntime(unittest.TestCase):
         self.assertEqual(prints, ["hud_panel face 80x20 tr -8 120 box", "hud_range face 80-320 20-80"] * 2, text)
         frames = self.lines(text, "on_draw_hud")
         # The panel is 160 x 40 at 100,200: its top-right point is 260,200, and what's in the group
-        # is twice as far from it and twice the size.
+        # is twice as far from it and twice the size. The text keeps the client's own pivot, its
+        # box's centre, so it's moved where the grown drawing has that: its 40 x 16 box at
+        # 212..252 x 204..220 at k = 1's place, grown 2 times about 260,200, is 172..252 x 204..236,
+        # whose centre is 212,220: drawn right-aligned at 232,212.
         first = frames[0]
-        self.assertIn('text(252, 204, "CLOCK", {align = "right"})', first)
-        self.assertIn("prints: text_scale CLOCK 2 pivot 1,0", text)  # grown from its right edge's top
+        self.assertIn('text(232, 212, "CLOCK", {align = "right"})', first)
+        self.assertIn("prints: text_scale CLOCK 2 pivot none", text)
         self.assertIn("rect(100, 220, 80, 8)", first)
         self.assertIn("line(180, 236, 240, 236)", first)
         # Moved 10 to the left by a rule: 20 within the grown panel.
         last = frames[-1]
-        self.assertIn('text(232, 204, "CLOCK", {align = "right"})', last)
+        self.assertIn('text(212, 212, "CLOCK", {align = "right"})', last)
         self.assertIn("rect(80, 220, 80, 8)", last)
+
+    def test_a_panel_four_times_bigger_keeps_to_the_clients_limits(self):
+        text = self.run_pack("panel_big", "--duration", "1")
+        first = self.lines(text, "on_draw_hud")[0]
+        # 400 x 160 at 50,60: k = 4. The text's own Size 5 would be 20; it stops at 16 (k = 3.2 for
+        # it), its pulse with it (1.08 x 3.2), at its own pivot, its top left.
+        self.assertIn('text(58, 68, "HI", {align = "left"})', first)
+        self.assertIn("prints: text_scale HI 16 pivot 0,0 pulse 3.456", text)
+        # The image at its own size (64 x 16) is given 4 times that; the one with only a width of 32
+        # gets 128 and its image's own height, 16, 4 times.
+        self.assertIn('image("assets/sheet.png", 50, 140, 256, 64)', first)
+        self.assertIn('image("assets/sheet.png", 50, 180, 128, 64)', first)
+        # A text on its line at the bottom: 240 x 80 at 50,600, its bottom-left point 50,680. Its
+        # 24 x 16 box sat on that line at k = 1; grown 4 times about it, it's 50..146 x 616..680,
+        # whose centre is 98,648 (the client's pivot): drawn at 86,640.
+        self.assertIn('text(86, 640, "LOW", {align = "left"})', first)
 
     def test_a_panel_groups_place_from_the_look_follows_on_look(self):
         text = self.run_pack("panel_look", "--duration", "1")
