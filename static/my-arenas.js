@@ -359,6 +359,7 @@ export function mount(doc = document, env = {}) {
   // Each zone is asked on its own (website#547), so an arena page waits only on its own zone's.
   let staffAsks = new Map(); // zone id → the asking under way: → how many rows it added
   let staffSettled = new Set(); // zones whose rights answered this load: their staff rows are in
+  const staffAnswered = new WeakSet(); // the staff asks that have answered
   /** One zone's staff rows: → how many it added. A null answer settles nothing, so the next list
       or page asks again. `fresh`, the arena page's own rights ask, takes the place of an older ask
       still under way, so a stale answer can't leave its arena read-only. */
@@ -367,10 +368,18 @@ export function mount(doc = document, env = {}) {
     if (!l || staffSettled.has(zone)) return Promise.resolve(0);
     if (fresh || !staffAsks.has(zone)) {
       const gen = loadGen;
+      // an older ask still under way that `fresh` takes the place of: should `fresh` come back null
+      // and the older one then succeed, the older one stands for the zone again, so a page that
+      // waits on the zone's rows (eachStaffRows) gets them when it answers
+      const older = fresh && staffAsks.has(zone) && !staffAnswered.has(staffAsks.get(zone)) ? staffAsks.get(zone) : null;
       const p = (fresh || rightsIn(zone)).then((rights) => {
+        staffAnswered.add(p);
         if (gen !== loadGen) return 0;
         if (staffAsks.get(zone) === p) staffAsks.delete(zone);
-        if (!rights) return 0;
+        if (!rights) {
+          if (older && !staffAnswered.has(older) && !staffAsks.has(zone)) staffAsks.set(zone, older);
+          return 0;
+        }
         staffSettled.add(zone);
         if (!decidesArenas(rights)) return 0;
         const have = new Set(rows.filter((r) => r.zone === zone).map((r) => r.arena));
@@ -920,13 +929,25 @@ export function mount(doc = document, env = {}) {
     // settings, bots and controls; an smod's (an owner's) uploads, bundles, privacy, co-mods, scripts
     const kinds = ar ? rightKinds(ownerKinds(policy), ar) : comod ? comodKinds(policy) : ownerKinds(policy);
     // bundles: the caps the zone's bundle ops take (zonelink_arenas doesn't cover them)
-    const featuresOn = zoneHasOwnerFeatures(i) && (!ar || ar.bundles.has("arena_features") || ar.bundles.has("arena_settings"));
+    // set_arena_zone_pack (website#549) also takes the zone-wide zonelink_arenas, as every owner op
+    // does, in an arena with an owner's record; on a zone arena it takes zonelink_features alone.
+    // A staff row doesn't say whether the arena has one: arena_status does, where the zone offers it
+    // (without it, the site offers less, and the zone decides)
+    let packStaff = Boolean(rights && decidesArenas(rights) && row && row.owner);
+    if (!packStaff && rights && decidesArenas(rights) && ar && !ar.bundles.has("arena_settings")
+      && zoneHasOwnerFeatures(i) && zoneOffers(i, "arena_status") && !/^[0-9]+$/.test(arena)) {
+      const st = await ask(zone, "arena_status", { name: arena });
+      if (left()) return;
+      const rec = st && st.ok && st.data && st.data.ok && st.data.ok.arena && typeof st.data.ok.arena === "object" ? st.data.ok.arena : null;
+      packStaff = Boolean(rec && typeof rec.owner === "string" && rec.owner && rec.state !== "declined");
+    }
+    const featuresOn = zoneHasOwnerFeatures(i) && (!ar || ar.bundles.has("arena_features") || ar.bundles.has("arena_settings") || packStaff);
     // a co-mod's way with the bundles (their settings, no adding or removing), for anyone without
     // arena_features here
     const asComod = ar ? !ar.bundles.has("arena_features") : comod;
     const editors = (parts, box = el("div", "ma-part"), again = false, more = {}) => {
       if (!again) part.append(box); // shown again in place
-      return showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, comod: asComod, rights: ar, features: featuresOn, parts, head: false, ...more });
+      return showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, comod: asComod, rights: ar, packStaff, features: featuresOn, parts, head: false, ...more });
     };
     // a part the rights here don't include: for the player's own record that isn't open, that's why
     const notYours = (what) => (ar && ar.record && ar.record !== "active" && (ar.from === "owner" || ar.from === "comod")
