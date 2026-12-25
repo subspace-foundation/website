@@ -245,6 +245,14 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
   const say = (text, ok = true, set = null) => { msg = { text, ok, set }; };
   const said = () => el("p", { class: `c2-msg${msg.ok ? "" : " err"}`, role: "status", id: "l-vdone", textContent: msg.text });
   const commit = (focus) => { edit.changed(rows()); redraw(focus); };
+  // Every file the panel adds goes through here: a path the pack format refuses (a variant whose
+  // folder is under scripts/ or sounds/, say) is said, and nothing is put. True when put.
+  const put = (list, set) => {
+    const bad = list.map((f) => pathProblem(f.path)).find(Boolean);
+    if (bad) { say(`${bad.message} Choose a folder under assets/ for this variant.`, false, set); return false; }
+    edit.putFiles(list);
+    return true;
+  };
   // A field's change: redrawn once focus has gone where Tab or a click sent it (look-page's redrawSoon).
   const commitSoon = () => { edit.changed(rows()); redrawSoon(); };
   // A file picker as the page has them: a button-like label around a hidden input (its focus shows on the label).
@@ -335,10 +343,10 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
       btn("Add a variant", () => {
         const made = newVariant(rows(), set, files());
         if (!made) return;
+        if (!put(made.copies, set)) { redraw(`l-vadd-${n}`); return; }
         const list2 = rows();
         const last = setRows(list2, set).at(-1).i;
         list2.splice(last + 1, 0, made.row);
-        edit.putFiles(made.copies);
         opened = made.row;
         say(`Added ${made.row.dir}, a copy of the default's ${plural(made.copies.length, "file")}. Replace the ones it changes; the copies left can go back to the default's.`, true, set);
         commit(`l-${last + 1}-vname`);
@@ -449,7 +457,7 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
         : "";
     const putPreview = (data, how) => {
       if (shotBad) { say(shotBad, false, row.set); redraw(`l-${i}-vpreview`); return; }
-      edit.putFiles([{ path: shotPath, data }]);
+      if (!put([{ path: shotPath, data }], row.set)) { redraw(`l-${i}-vpreview`); return; }
       row.preview = shotPath;
       say(`${how} as ${shotPath}.`, true, row.set);
       commit(`l-${i}-vpreview`);
@@ -494,7 +502,7 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
       }
       if (x.status !== "only" && x.status !== "own") {
         acts.push(chooser(`l-${i}-vrep-${n}`, "Replace", "c2-lact", `Replace ${x.name} in ${row.name || row.id}`, false, ([f]) => {
-            edit.putFiles([{ path: x.path, data: f.data }]);
+            if (!put([{ path: x.path, data: f.data }], row.set)) { redraw(`l-${i}-vrep-${n}`); return; }
             say(`Replaced ${x.name} in ${row.name || row.id} with ${f.name}.`, true, row.set);
             commit(`l-${i}-vrep-${n}`);
           }));
@@ -505,15 +513,15 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
     })));
     box.append(el("div", { class: "c2-lkadd" },
       chooser(`l-${i}-vaddf`, "Add files", "btn btn-secondary btn-sm", `Add files to ${row.name || row.id}`, true, (list) => {
-        const put = [];
+        const adds = [];
         for (const f of list) {
           const path = `${row.dir}/${safeName(f.name)}`;
           const bad = pathProblem(path);
           if (bad) { say(bad.message, false, row.set); redraw(`l-${i}-vaddf`); return; }
-          put.push({ path, data: f.data });
+          adds.push({ path, data: f.data });
         }
-        edit.putFiles(put);
-        say(`Added ${plural(put.length, "file")} to ${row.dir}${k === 0 ? "" : ": the other variants of the set fall back to the default's, not these"}.`, true, row.set);
+        if (!put(adds, row.set)) { redraw(`l-${i}-vaddf`); return; }
+        say(`Added ${plural(adds.length, "file")} to ${row.dir}${k === 0 ? "" : ": the other variants of the set fall back to the default's, not these"}.`, true, row.set);
         commit(`l-${i}-vaddf`);
       }),
       el("span", { class: "c2-note", textContent: k === 0 ? "A file named as one here replaces it in the folder." : "Name a file as the default's to change it." })));
@@ -548,10 +556,10 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
           const made = newSet(rows(), name.value.trim(), draft.picked, files());
           if (made.problem) { local.set("new:set", made.problem); redraw("l-newset"); return; }
           local.delete("new:set");
+          if (!put(made.files, made.row.set)) { redraw("l-newset"); return; }
           adding = false;
           draft = { ...draft, name: "", picked: [] };
           rows().push(made.row);
-          edit.putFiles(made.files);
           say(`Added set ${made.row.set}: its default is ${made.row.dir}, with ${plural(made.files.length, "file")}.`, true, made.row.set);
           commit(`l-vadd-${rows().length - 1}`);
         }, { id: "l-newset-ok", class: "btn btn-primary btn-sm" }),

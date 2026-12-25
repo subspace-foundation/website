@@ -55,13 +55,13 @@ export function soundSeconds(files, path) {
   return f && (isSound(path) || isOgg(path)) ? soundInfo(path, f.data).seconds : null;
 }
 
-/** The line under the assets about the pack's size: { text, warn }, `warn` past the 2.5 MiB advice. */
 /** The manifest fields a save writes afresh: the Details' fields, and the Look tab's variants and
  *  settings once it changed them (null until then: the manifest's own are kept as written). */
 export function savedSet(session) {
   return { ...session.set, ...(session.variant ? { variant: session.variant } : {}), ...(session.look ? { setting: session.look } : {}) };
 }
 
+/** The line under the assets about the pack's size: { text, warn }, `warn` past the 2.5 MiB advice. */
 export function packSizeNote(bytes) {
   return {
     text: `The pack is ${kib(bytes)} of 4 MiB. A pack an arena requires should be at most 2.5 MiB, so it downloads in a few seconds. Images are PNG or BMP; a grid font is an image of 16 × 6 cells. Sounds are WAV, WA2 or Ogg Vorbis.`,

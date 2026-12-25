@@ -255,12 +255,6 @@ export function stepTimes({ steps, every = GAP }) {
 }
 
 /**
- * The live client, loaded on first use from `base`. `host` is the element the game's canvas goes
- * in; `onStats` gets the parsed stats about once a second. load() resolves to the build's
- * build.json, or throws with a sentence to show. `game`, for tests: the client's exports, already
- * loaded, with `info` as its build.json.
- */
-/**
  * The Look tab's "Use the stage": { png } from the live client when it runs this pack, or
  * { problem } saying what to do. `mode` is the stage's mode, `livePack` the pack id the client
  * runs and `packId` the open pack's.
@@ -269,9 +263,15 @@ export async function stageFrame(live, { mode, livePack, packId }) {
   if (mode !== "live" || !live?.started) return { problem: "Switch the stage to the live client first: the preview is the frame it shows." };
   if (livePack !== packId) return { problem: `The client is running ${livePack}, not this pack: reload the page to run this one.` };
   const png = await live.frame();
-  return png ? { png } : { problem: "The client showed no frame to save yet: try again while the stage runs." };
+  return png ? { png } : { problem: "The client showed no frame to save yet (an all-black frame counts as none): try again while the stage shows the scene." };
 }
 
+/**
+ * The live client, loaded on first use from `base`. `host` is the element the game's canvas goes
+ * in; `onStats` gets the parsed stats about once a second. load() resolves to the build's
+ * build.json, or throws with a sentence to show. `game`, for tests: the client's exports, already
+ * loaded, with `info` as its build.json.
+ */
 export function createLiveStage({ host, base = "/create/client/", onStats, game: loaded = null, info: loadedInfo = null }) {
   let game = loaded;
   let info = loadedInfo;

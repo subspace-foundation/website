@@ -517,6 +517,24 @@ test("a preview isn't saved in a folder that can't hold a PNG", async () => {
   assert.equal("preview" in p.rows()[0], false);
 });
 
+test("Replace and Add a variant put no file the pack format refuses", async () => {
+  // Red's folder moved to sounds/: its default's stars.png can't be replaced there.
+  const variant = [{ set: "sky", id: "blue", name: "Blue", dir: "assets/sky/blue" }, { set: "sky", id: "red", name: "Red", dir: "sounds" }];
+  const files = [f("assets/sky/blue/stars.png", 1), f("sounds/beep.wav", 2)];
+  const p = panel({ variant, files });
+  await p.$("l-1-vedit").click();
+  await p.pickFiles("l-1-vrep-1", [{ name: "stars.png", data: bytes(9) }]);
+  assert.equal(p.calls.put.length, 0);
+  assert.equal(p.$("l-vdone").textContent, "sounds/stars.png has a file type packs may not contain. Choose a folder under assets/ for this variant.");
+  assert.match(p.$("l-vdone").className, /err/);
+  // A default kept in scripts/: its copy would be a script under assets/, which packs refuse.
+  const q = panel({ variant: [{ set: "code", id: "a", name: "A", dir: "scripts/lib" }], files: [f("scripts/lib/x.lua", 1)] });
+  await q.$("l-vadd-0").click();
+  assert.equal(q.calls.put.length, 0);
+  assert.equal(q.rows().length, 1, "no row without its files");
+  assert.match(q.$("l-vdone").textContent, /^assets\/code\/new\/x\.lua has a file type packs may not contain\./);
+});
+
 test("a capture that throws is said, not lost", async () => {
   const q = panel({ stage: () => { throw new Error("no canvas"); } });
   await q.$("l-2-vedit").click();
