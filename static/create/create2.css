@@ -162,6 +162,10 @@
 .c2-live .c2-client { display: block; width: 100%; height: 100%; outline: none; }
 .c2-live .c2-client:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
 .c2-stage[hidden], .c2-scene[hidden], .c2-meters[hidden] { display: none; }
+/* The live stage shown over the Look tab while "Use the stage" takes its frame (editor-page captureLook). */
+.c2-shot { position: fixed; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 16px; background: rgb(4 6 10 / 0.72); }
+.c2-shot > .c2-live { width: min(92vw, 960px, (100vh - 96px) * 16 / 9); }
+.c2-shot > .c2-note { margin: 0; color: var(--ink); }
 .c2-scene { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .c2-scene .c2-screen { margin-left: 0; }
 .c2-scene .c2-in { flex: 0 1 140px; }

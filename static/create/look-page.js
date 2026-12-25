@@ -166,9 +166,10 @@ export function rangeValue(text, type) {
  * `look` and `variant`, the rows as edited, or null while unchanged); `onChange(rows)` takes every
  * edit of the settings and `onVariants(rows)` of the variants. The variants panel puts and drops
  * files through `putFiles(list)` and `dropFiles(paths)`, and `captureStage()` resolves to the live
- * stage's frame as { png } or to { problem }.
+ * stage's frame as { png } or to { problem }. `packFiles()` resolves to the pack's files as a save
+ * writes them, for the limits a copied variant must keep to.
  */
-export function createLookView({ $, el, session, onChange, onVariants = () => {}, putFiles = () => {}, dropFiles = () => {}, captureStage = async () => ({ problem: "There's no stage here." }) }) {
+export function createLookView({ $, el, session, onChange, onVariants = () => {}, putFiles = () => {}, dropFiles = () => {}, captureStage = async () => ({ problem: "There's no stage here." }), packFiles = async () => session()?.files ?? [] }) {
   let rows = [];
   let unreadable = false; // the manifest's `setting` isn't a list of tables: shown, not edited
   let vrows = []; // the [[variant]] rows as edited
@@ -272,6 +273,7 @@ export function createLookView({ $, el, session, onChange, onVariants = () => {}
       },
       dropFiles: (paths) => { for (const p of paths) bitmaps.delete(p); dropFiles(paths); },
       captureStage: () => captureStage(),
+      packFiles: () => packFiles(),
     },
   });
 

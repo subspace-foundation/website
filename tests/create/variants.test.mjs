@@ -3,10 +3,12 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { El, page, installDocument, tick } from "./dom.mjs";
+import { png } from "./png.mjs";
 import { createLookView } from "../../static/create/look-page.js";
 import {
   variantFolder, filesUnder, foldersOf, setRows, setsOf, freeId, variantFiles, changesText, newVariant,
   newSet, renameSet, renameId, moveInSet, variantOf, limitsText, assetVariantWords, ownFiles, lostFallbacks,
+  fileProblem, copyProblem,
 } from "../../static/create/variants-page.js";
 import { loadLook, LIMITS } from "../../static/create/look.js";
 import { savedSet } from "../../static/create/editor-page.js";
@@ -29,6 +31,8 @@ if (!Object.getOwnPropertyDescriptor(El.prototype, "classList")) {
 }
 
 const bytes = (...b) => new Uint8Array(b);
+/** A real 2 × 2 PNG, shade n: what the panel's checks take as an image. */
+const img = (n = 1) => png(2, 2, () => [n, n, n, 255]);
 const f = (path, ...b) => ({ path, data: bytes(...b) });
 const SKY = [
   { set: "sky", id: "blue", name: "Blue", dir: "assets/sky/blue", preview: "assets/sky/blue/p.png" },
@@ -194,9 +198,9 @@ test("Use the stage takes the live client's frame only when it runs this pack", 
   const live = { started: true, frame: async () => new Uint8Array([1]) };
   const at = { mode: "live", livePack: "a.b", packId: "a.b" };
   assert.deepEqual(await stageFrame(live, at), { png: new Uint8Array([1]) });
-  assert.match((await stageFrame(live, { ...at, mode: "sketch" })).problem, /^Switch the stage to the live client first/);
-  assert.match((await stageFrame({ ...live, started: false }, at)).problem, /^Switch the stage/);
-  assert.match((await stageFrame(null, at)).problem, /^Switch the stage/);
+  assert.equal((await stageFrame(live, { ...at, mode: "sketch" })).problem, "Turn on the live client first: in the Design tab, set the stage to Live client. Its frame is the preview.");
+  assert.match((await stageFrame({ ...live, started: false }, at)).problem, /^Turn on the live client first/);
+  assert.match((await stageFrame(null, at)).problem, /^Turn on the live client first/);
   assert.equal((await stageFrame(live, { ...at, livePack: "c.d" })).problem, "The client is running c.d, not this pack: reload the page to run this one.");
   assert.match((await stageFrame({ ...live, frame: async () => null }, at)).problem, /^The client showed no frame to save yet/);
 });
@@ -243,7 +247,7 @@ let undo = () => {};
 after(() => undo());
 
 /** The Look tab on a pack with `variant` rows and `files`; the panel's calls are recorded. */
-function panel({ variant = SKY, files = FILES, setting = null, stage = { problem: "No stage." } } = {}) {
+function panel({ variant = SKY, files = FILES, setting = null, stage = { problem: "No stage." }, saved = (list) => list } = {}) {
   undo();
   const { $, el, body } = page(["l-view"]);
   undo = installDocument(body);
@@ -260,6 +264,7 @@ function panel({ variant = SKY, files = FILES, setting = null, stage = { problem
     },
     dropFiles: (paths) => { calls.drop.push(paths); session.files = session.files.filter((x) => !paths.includes(x.path)); },
     captureStage: async () => (typeof stage === "function" ? stage() : stage),
+    packFiles: async () => saved(session.files),
   });
   view.open();
   view.render();
@@ -294,7 +299,7 @@ test("the panel lists each set's variants, its default first, with what each cha
 
 test("adding a variant copies the default's folder, puts it after the set's last and opens it", async () => {
   const p = panel();
-  await p.$("l-vadd-0").click();
+  await p.$("l-vadd-0").fire("click");
   assert.deepEqual(p.calls.put[0].map((x) => x.path), ["assets/sky/new/stars.png", "assets/sky/new/p.png", "assets/sky/new/moon.png"]);
   assert.deepEqual(p.rows().map((r) => r.id), ["blue", "neon", "red", "new"]);
   assert.equal(p.rows()[3].preview, "assets/sky/new/p.png");
@@ -316,7 +321,7 @@ test("adding a variant copies the default's folder, puts it after the set's last
 
 test("a variant added to a set that isn't the last goes after that set's last, not at the end", async () => {
   const p = panel();
-  await p.$("l-vadd-1").click();
+  await p.$("l-vadd-1").fire("click");
   assert.deepEqual(p.rows().map((r) => `${r.set}/${r.id}`), ["sky/blue", "hud/neon", "hud/new", "sky/red"]);
   assert.equal(El.focused?.id, "l-2-vname");
 });
@@ -393,27 +398,29 @@ test("a copy can go back to the default's, but not a folder's last file; its pre
 test("a file is replaced under its name, and files are added to a folder under safe names", async () => {
   const p = panel();
   await p.$("l-2-vedit").click();
-  await p.pickFiles("l-2-vrep-1", [{ name: "My Moon.png", data: bytes(8) }]);
-  assert.deepEqual(p.calls.put[0].map((x) => [x.path, [...x.data]]), [["assets/sky/red/moon.png", [8]]]);
+  const moon = img(8);
+  await p.pickFiles("l-2-vrep-1", [{ name: "My Moon.png", data: moon }]);
+  assert.deepEqual(p.calls.put[0].map((x) => [x.path, [...x.data]]), [["assets/sky/red/moon.png", [...moon]]]);
   assert.match(p.$("l-vdone").textContent, /Replaced moon\.png in Red with My Moon\.png\./);
   assert.equal(p.$("l-2-vedit").getAttribute("aria-expanded"), "true", "its editor stays open");
-  await p.pickFiles("l-2-vaddf", [{ name: "Tail Fin.PNG", data: bytes(1) }]);
+  await p.pickFiles("l-2-vaddf", [{ name: "Tail Fin.PNG", data: img() }]);
   assert.deepEqual(p.calls.put[1].map((x) => x.path), ["assets/sky/red/tail-fin.png"]);
   assert.match(p.$("l-vdone").textContent, /Added 1 file to assets\/sky\/red: the other variants of the set fall back to the default's, not these\./);
 });
 
 test("a preview is picked from a PNG, or saved from the stage's frame", async () => {
-  const p = panel({ stage: { png: bytes(137, 80) } });
+  const frame = img(80);
+  const p = panel({ stage: { png: frame } });
   await p.$("l-2-vedit").click();
   await p.pickFiles("l-2-vpickpic", [{ name: "shot.jpg", data: bytes(1) }]);
   assert.match(p.$("l-vdone").textContent, /shot\.jpg isn't a PNG/);
   assert.equal(p.calls.put.length, 0);
-  await p.pickFiles("l-2-vpickpic", [{ name: "Shot.PNG", data: bytes(2) }]);
+  await p.pickFiles("l-2-vpickpic", [{ name: "Shot.PNG", data: img(2) }]);
   assert.deepEqual(p.calls.put[0].map((x) => x.path), ["assets/sky/red/preview.png"]);
   assert.equal(p.rows()[2].preview, "assets/sky/red/preview.png");
   await p.$("l-2-vshot").click();
   await tick();
-  assert.deepEqual([...p.calls.put[1][0].data], [137, 80]);
+  assert.deepEqual([...p.calls.put[1][0].data], [...frame]);
   assert.match(p.$("l-vdone").textContent, /Saved the stage's frame as assets\/sky\/red\/preview\.png\./);
   const off = panel({ stage: { problem: "Switch the stage to the live client first." } });
   await off.$("l-2-vedit").click();
@@ -513,7 +520,7 @@ test("moving or removing a default whose folder the others needed is warned of",
 });
 
 test("a preview isn't saved in a folder that can't hold a PNG", async () => {
-  const p = panel({ variant: [{ set: "sky", id: "a", name: "A", dir: "sounds/sky" }], files: [f("sounds/sky/x.wav", 1)], stage: { png: bytes(1) } });
+  const p = panel({ variant: [{ set: "sky", id: "a", name: "A", dir: "sounds/sky" }], files: [f("sounds/sky/x.wav", 1)], stage: { png: img() } });
   await p.$("l-0-vedit").click();
   await p.$("l-0-vshot").click();
   await tick();
@@ -528,16 +535,147 @@ test("Replace and Add a variant put no file the pack format refuses", async () =
   const files = [f("assets/sky/blue/stars.png", 1), f("sounds/beep.wav", 2)];
   const p = panel({ variant, files });
   await p.$("l-1-vedit").click();
-  await p.pickFiles("l-1-vrep-1", [{ name: "stars.png", data: bytes(9) }]);
+  await p.pickFiles("l-1-vrep-1", [{ name: "stars.png", data: img(9) }]);
   assert.equal(p.calls.put.length, 0);
   assert.equal(p.$("l-vdone").textContent, "sounds/stars.png has a file type packs may not contain. Choose a folder under assets/ for this variant.");
   assert.match(p.$("l-vdone").className, /err/);
   // A default kept in scripts/: its copy would be a script under assets/, which packs refuse.
   const q = panel({ variant: [{ set: "code", id: "a", name: "A", dir: "scripts/lib" }], files: [f("scripts/lib/x.lua", 1)] });
-  await q.$("l-vadd-0").click();
+  await q.$("l-vadd-0").fire("click");
   assert.equal(q.calls.put.length, 0);
   assert.equal(q.rows().length, 1, "no row without its files");
   assert.equal(q.$("l-vdone").textContent, "assets/code/new/x.lua has a file type packs may not contain. The default's files can't be copied there: keep the set's art under assets/ and its sounds under sounds/.");
+});
+
+test("Add files refuses names that come out as one path, and the pack still saves", async () => {
+  for (const [a, b, path] of [["A.png", "a.png", "assets/sky/red/a.png"], ["my moon.png", "my-moon.png", "assets/sky/red/my-moon.png"], ["bg-日.png", "bg-月.png", "assets/sky/red/bg-.png"]]) {
+    const p = panel();
+    await p.$("l-2-vedit").click();
+    await p.pickFiles("l-2-vaddf", [{ name: a, data: img(1) }, { name: b, data: img(2) }]);
+    assert.equal(p.calls.put.length, 0, `${a} and ${b}`);
+    assert.equal(p.$("l-vdone").textContent, `Two of the files would both be ${path}. Rename one and pick them again.`);
+    assert.match(p.$("l-vdone").className, /err/);
+    assert.equal(new Set(p.session.files.map((x) => x.path)).size, p.session.files.length, "no path twice");
+  }
+});
+
+test("Replace and Add files take only an image or sound of the type its name says", async () => {
+  const p = panel();
+  await p.$("l-2-vedit").click();
+  await p.pickFiles("l-2-vrep-1", [{ name: "moon.png", data: bytes(1, 2, 3) }]);
+  assert.equal(p.calls.put.length, 0);
+  assert.equal(p.$("l-vdone").textContent, "sky/red/moon.png isn't a PNG or BMP image.");
+  await p.pickFiles("l-2-vaddf", [{ name: "hum.wav", data: bytes(1, 2, 3) }]);
+  assert.equal(p.calls.put.length, 0);
+  assert.match(p.$("l-vdone").textContent, /^assets\/sky\/red\/hum\.wav: /);
+  assert.deepEqual(fileProblem("assets/x/a.txt", bytes(1)), null, "a file of another kind: its path only");
+  const bmp = Uint8Array.from([66, 77, ...new Array(16).fill(0), 2, 0, 0, 0, 2, 0, 0, 0, 1, 0, 24, 0]);
+  assert.equal(fileProblem("assets/x/a.png", bmp), "assets/x/a.png is named .png, but this is a BMP image: pick a PNG.");
+  assert.equal(fileProblem("assets/x/a.png", img()), null);
+});
+
+test("a set of sounds only keeps its default, and its variants, under sounds/", () => {
+  const made = newSet([], "hum", [{ name: "loop.ogg", data: bytes(1) }, { name: "Hit.WAV", data: bytes(2) }], []);
+  assert.equal(made.row.dir, "sounds/hum/default");
+  assert.deepEqual(made.files.map((x) => x.path), ["sounds/hum/default/loop.ogg", "sounds/hum/default/hit.wav"]);
+  assert.equal(newSet([], "mix", [{ name: "a.png", data: bytes(1) }, { name: "b.wav", data: bytes(2) }], []).row.dir, "assets/mix/default");
+});
+
+test("a copy that would break the pack's limits is refused before anything is put", async () => {
+  const many = Array.from({ length: 250 }, (_, n) => f(`assets/x/${n}.png`, 1));
+  const zipped = async () => 0;
+  assert.match(await copyProblem({ files: many, copies: many.slice(0, 6), zipped }), /would make the pack 257 files, counting manifest\.toml; a pack holds at most 256\./);
+  assert.equal(await copyProblem({ files: many, copies: many.slice(0, 5), zipped }), "");
+  const big = [{ path: "assets/b.png", data: new Uint8Array(9 * 1048576) }];
+  assert.equal(await copyProblem({ files: big, copies: big, zipped }), "A copy would make the pack unpack to 18.0 MiB; packs unpack to at most 16 MiB.");
+  const seen = [];
+  const at = (n) => async (list) => { seen.push(list.map((x) => x.path)); return n; };
+  assert.equal(await copyProblem({ files: [f("a.png", 1)], copies: [f("b.png", 2)], zipped: at(4194305) }), "A copy would make the pack about 4.0 MiB zipped; packs are at most 4 MiB.");
+  assert.deepEqual(seen[0], ["a.png", "b.png"], "the zip is measured on the pack with the copies");
+  assert.equal(await copyProblem({ files: [], copies: [], zipped: at(4194304 - 4096) }), "", "with manifest.toml's own 4 KiB");
+  // The real zip: random bytes don't compress, so 5 MiB of them zip to more than 4 MiB.
+  const noise = new Uint8Array(5 * 1048576);
+  for (let i = 0; i < noise.length; i += 65536) crypto.getRandomValues(noise.subarray(i, i + 65536));
+  assert.match(await copyProblem({ files: [{ path: "assets/n.bmp", data: noise }], copies: [] }), /zipped; packs are at most 4 MiB\.$/);
+  assert.equal(await copyProblem({ files: [{ path: "assets/z.bmp", data: new Uint8Array(5 * 1048576) }], copies: [] }), "", "zeros zip small");
+  // In the panel: a full pack refuses Add a variant, with no files and no row.
+  const full = panel({ files: [...FILES, ...Array.from({ length: 246 }, (_, n) => f(`assets/z/${n}.png`, 1))] });
+  await full.$("l-vadd-0").fire("click");
+  assert.equal(full.calls.put.length, 0);
+  assert.equal(full.rows().length, 3);
+  assert.match(full.$("l-vdone").textContent, /a pack holds at most 256\./);
+});
+
+test("the limits count the pack as a save writes it: design.lua and the editor's scripts too", async () => {
+  // 245 files in the session: a copy of the default's 3 makes 248, plus manifest.toml 249. With the
+  // save's 8 more (design.lua among them) it is 257.
+  const extra = Array.from({ length: 245 - FILES.length }, (_, n) => f(`assets/z/${n}.png`, 1));
+  const ok = panel({ files: [...FILES, ...extra] });
+  await ok.$("l-vadd-0").fire("click");
+  assert.equal(ok.calls.put.length, 1, "without the save's own files it fits");
+  const saved = (list) => [...list, ...Array.from({ length: 8 }, (_, n) => f(`scripts/s${n}.lua`, 1))];
+  const over = panel({ files: [...FILES, ...extra], saved });
+  await over.$("l-vadd-0").fire("click");
+  assert.equal(over.calls.put.length, 0);
+  assert.match(over.$("l-vdone").textContent, /would make the pack 257 files/);
+});
+
+test("Add a variant says a pack it couldn't measure, and adds nothing to a set changed meanwhile", async () => {
+  const failing = panel({ saved: () => { throw new Error("The designer's runtime didn't load (503)"); } });
+  await failing.$("l-vadd-0").fire("click");
+  assert.equal(failing.calls.put.length, 0);
+  assert.equal(failing.$("l-vdone").textContent, "The pack couldn't be measured for the copy: The designer's runtime didn't load (503)");
+  // One of the default's files is replaced while the pack is measured: the copy would be stale.
+  let p;
+  p = panel({ saved: (list) => { const k = p.session.files.findIndex((x) => x.path.startsWith("assets/sky/blue/")); p.session.files[k] = { ...p.session.files[k], data: img(7) }; return list; } });
+  await p.$("l-vadd-0").fire("click");
+  assert.equal(p.calls.put.length, 0);
+  assert.equal(p.$("l-vdone").textContent, "The set changed while the copy was measured: press Add a variant again.");
+  // A variant of the set is removed while the pack is measured.
+  let q;
+  q = panel({ saved: (list) => { q.$("l-2-vremove").click(); return list; } });
+  await q.$("l-vadd-0").fire("click");
+  assert.equal(q.calls.put.length, 0);
+  assert.equal(q.$("l-vdone").textContent, "The set changed while the copy was measured: press Add a variant again.");
+  assert.deepEqual(setRows(q.rows(), "sky").map(({ row }) => row.id), ["blue"]);
+});
+
+test("the limits count manifest.toml's bytes too: a line for each file", async () => {
+  const files = [{ path: "assets/a.png", data: new Uint8Array(16777216 - 4096 - 92 - 1) }];
+  assert.equal(await copyProblem({ files, copies: [], zipped: async () => 0 }), "");
+  files[0].data = new Uint8Array(16777216 - 4096 - 92 + 1);
+  assert.match(await copyProblem({ files, copies: [], zipped: async () => 0 }), /unpack to 16\.0 MiB/);
+  assert.match(await copyProblem({ files: [], copies: [], zipped: async () => 4194304 - 4095 }), /zipped/);
+});
+
+test("a second click on Add a variant while the pack is measured adds nothing more", async () => {
+  const p = panel();
+  const a = p.$("l-vadd-0").fire("click");
+  const b = p.$("l-vadd-0").fire("click");
+  await Promise.all([a, b]);
+  assert.equal(p.calls.put.length, 1);
+  assert.deepEqual(setRows(p.rows(), "sky").map(({ row }) => row.id), ["blue", "red", "new"]);
+});
+
+test("keyboard focus stays on the variant after a move or Use the default's", async () => {
+  const p = panel();
+  await p.$("l-2-vup").click();
+  assert.equal(El.focused?.id, "l-0-vdown", "Red is the default: its ↑ is off, so its ↓");
+  await p.$("l-0-vdown").click();
+  assert.equal(El.focused?.id, "l-2-vup", "back in the last place: its ↓ is off, so its ↑");
+  await p.$("l-2-vedit").click();
+  await p.$("l-2-vfile-2").click(); // p.png, a copy: now the default's
+  assert.equal(El.focused?.id, "l-2-vrep-2", "its Replace, where Use the default's was");
+});
+
+test("a removed variant whose set is renamed comes back under the new name", async () => {
+  const p = panel();
+  await p.$("l-2-vremove").click();
+  await p.$("l-vren-0").click();
+  p.$("l-vset-0").value = "night";
+  await p.$("l-vrenok-0").click();
+  await p.$("l-vputback").click();
+  assert.deepEqual(p.rows().map((r) => `${r.set}/${r.id}`), ["night/blue", "hud/neon", "night/red"]);
 });
 
 test("a capture that throws is said, not lost", async () => {
@@ -563,7 +701,7 @@ test("a new set is added from the author's files, and is refused without them", 
   await p.$("l-addset").click();
   assert.equal(El.focused?.id, "l-newset");
   p.$("l-newset").value = "Banner";
-  await p.pickFiles("l-newset-pick", [{ name: "x.png", data: bytes(1) }]);
+  await p.pickFiles("l-newset-pick", [{ name: "x.png", data: img() }]);
   await p.$("l-newset-ok").click();
   assert.match(p.$("l-newset-hint").textContent, /"Banner" isn't a set name/);
   assert.equal(p.$("l-newset").value, "Banner", "the name typed stays, to correct");
@@ -575,7 +713,7 @@ test("a new set is added from the author's files, and is refused without them", 
   p.$("l-newset").value = "banner";
   await p.$("l-newset-ok").click();
   assert.match(p.text(), /Pick the default's files/);
-  await p.pickFiles("l-newset-pick", [{ name: "Wide.png", data: bytes(1) }, { name: "edge.png", data: bytes(2) }]);
+  await p.pickFiles("l-newset-pick", [{ name: "Wide.png", data: img(1) }, { name: "edge.png", data: img(2) }]);
   assert.equal(p.$("l-newset-files").textContent, "2 files: Wide.png, edge.png");
   await p.$("l-newset-ok").click();
   assert.deepEqual(p.rows().at(-1), { set: "banner", id: "default", name: "Default", dir: "assets/banner/default" });
@@ -610,7 +748,7 @@ test("a preview put again is decoded again, not drawn from the old picture", asy
   const closed = [];
   globalThis.createImageBitmap = async (blob) => { decoded.push(blob); const b = { width: 16, height: 9, close() { closed.push(b); } }; return b; };
   try {
-    const p = panel({ stage: { png: bytes(5) } });
+    const p = panel({ stage: { png: img(5) } });
     await tick();
     const before = decoded.length;
     await p.$("l-0-vedit").click();

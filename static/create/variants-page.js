@@ -7,13 +7,37 @@
 // ever goes into textContent.
 
 import { LIMITS } from "./look.js";
-import { safeName, pathProblem } from "./manifest.js";
+import { safeName, pathProblem, LIMITS as PACK } from "./manifest.js";
+import { writeZip } from "./zip.js";
+import { imageProblem, imageSize } from "./assets.js";
+import { soundInfo } from "./sounds.js";
 
 const KEY = /^[a-z][a-z0-9_]{0,23}$/;
 const ID = /^[a-z0-9_-]{1,32}$/;
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const copies = (n) => (n === 1 ? "1 copy" : `${n} copies`);
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * Why a file the author gives can't go in the pack at `path`, or null: a path the format refuses,
+ * an image that isn't the PNG or BMP its name says (or is too big), or a sound the client won't
+ * play. The checks the Assets list's uploads make.
+ */
+export function fileProblem(path, data) {
+  const p = pathProblem(path);
+  if (p) return p.message;
+  if (/\.(png|bmp)$/.test(path)) {
+    // Replace keeps the file's name, so an image of the other kind is said as such.
+    const type = imageSize(data)?.type;
+    if (type && type !== path.slice(-3)) return `${path} is named .${path.slice(-3)}, but this is a ${type.toUpperCase()} image: pick a ${path.slice(-3).toUpperCase()}.`;
+    return imageProblem(path, data);
+  }
+  if (/\.(wav|wa2|ogg)$/.test(path)) {
+    const s = soundInfo(path, data);
+    return s.refused ? `${path}: ${s.text}` : null;
+  }
+  return null;
+}
 
 /** The folder a new variant gets: assets/<set>/<id>, or sounds/<set>/<id> for a set kept in sounds/
  *  (an Ogg sound may only be there). */
@@ -108,6 +132,27 @@ export function newVariant(rows, set, files) {
   return { row, copies: made };
 }
 
+const mib = (n) => `${(n / 1048576).toFixed(1)} MiB`;
+
+/**
+ * Why copying `copies` into the pack would break its limits, or "": at most 256 files counting
+ * manifest.toml, 16 MiB unpacked, 4 MiB zipped. `files` are the pack's files as a save writes
+ * them (design.lua and the editor's scripts too), and the zip is measured on them with the copies.
+ */
+export async function copyProblem({ files, copies, zipped = async (list) => (await writeZip(list)).length }) {
+  const n = files.length + copies.length + 1;
+  if (n > PACK.files) return `A copy of the default's ${plural(copies.length, "file")} would make the pack ${n} files, counting manifest.toml; a pack holds at most ${PACK.files}.`;
+  const bytes = (list) => list.reduce((t, f) => t + f.data.length, 0);
+  const all = [...files, ...copies];
+  // manifest.toml, which a save writes: its tables and a [files] line (path and hash) for each file.
+  const manifest = 4096 + all.reduce((t, f) => t + f.path.length + 80, 0);
+  const unpacked = bytes(all) + manifest;
+  if (unpacked > PACK.unpacked) return `A copy would make the pack unpack to ${mib(unpacked)}; packs unpack to at most 16 MiB.`;
+  const zip = (await zipped(all)) + manifest;
+  if (zip > PACK.zip) return `A copy would make the pack about ${mib(zip)} zipped; packs are at most 4 MiB.`;
+  return "";
+}
+
 /**
  * The new set's default from the author's files: { row, files } with the files under
  * assets/<set>/default, or { problem } saying why not.
@@ -117,7 +162,8 @@ export function newSet(rows, set, picked, files) {
   if (setsOf(rows).includes(set)) return { problem: `The pack already has a set called ${set}.` };
   if (setsOf(rows).length >= LIMITS.sets) return { problem: `A pack has at most ${LIMITS.sets} sets.` };
   if (!picked.length) return { problem: "Pick the default's files: a set's folder needs one file at least." };
-  const dir = variantFolder(set, "default");
+  const sounds = picked.every((p) => /\.(wav|wa2|ogg)$/i.test(p.name));
+  const dir = variantFolder(set, "default", sounds ? "sounds" : "assets");
   if (files.some((f) => f.path.startsWith(`${dir}/`))) return { problem: `The pack already has a folder ${dir}.` };
   const out = [];
   for (const p of picked) {
@@ -242,6 +288,7 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
   let removed = null; // { row, at }: the last variant removed, to put back
   let msg = null; // { text, ok, set }: what the last action did, shown after its set's variants (or at the end)
   let adding = false; // the new-set form is open
+  let copying = false; // Add a variant is measuring the pack
   let draft = { name: "", picked: [], rename: "" }; // what the author typed or picked, kept across redraws
   const local = new Map(); // "i:field" → a problem caught before look.js (a set name)
 
@@ -250,9 +297,16 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
   const commit = (focus) => { edit.changed(rows()); redraw(focus); };
   // Every file the panel adds goes through here: a path the pack format refuses (a variant whose
   // folder is under scripts/ or sounds/, say) is said, and nothing is put. True when put.
-  const put = (list, set, advice = "Choose a folder under assets/ for this variant.") => {
+  // `given` files came from the author (or the stage), so their bytes are checked as Assets
+  // uploads are; copies of the default's files are the pack's already.
+  const put = (list, set, advice = "Choose a folder under assets/ for this variant.", given = true) => {
     const bad = list.map((f) => pathProblem(f.path)).find(Boolean);
     if (bad) { say(`${bad.message} ${advice}`, false, set); return false; }
+    const wrong = given ? list.map((f) => fileProblem(f.path, f.data)).find(Boolean) : null;
+    if (wrong) { say(wrong, false, set); return false; }
+    // Names that come out the same ("A.png" and "a.png") would be one path twice: [files] can't hold that.
+    const twice = list.find((f, n) => list.findIndex((g) => g.path === f.path) !== n);
+    if (twice) { say(`Two of the files would both be ${twice.path}. Rename one and pick them again.`, false, set); return false; }
     edit.putFiles(list);
     return true;
   };
@@ -326,6 +380,8 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
           local.delete(`${n}:set`);
           // The settings are written afresh only when one picks from the set.
           const picked = renameSet(all, settings(), set, to);
+          // A variant of the set waiting to be put back comes back under the new name.
+          if (removed?.row?.set === set) removed.row.set = to;
           renaming = null;
           say(`Renamed set ${set} to ${to}${picked ? ", and the settings that pick from it" : ""}. Its folders keep their names.`, true, to);
           if (picked) edit.settingsChanged();
@@ -343,10 +399,26 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
     const full = list.length >= LIMITS.perSet || all.length >= LIMITS.variants;
     const canCopy = ownFiles(def, all, files()).length > 0;
     section.append(el("div", { class: "c2-lkadd" },
-      btn("Add a variant", () => {
+      btn("Add a variant", async () => {
+        // The limits are measured before anything changes; a second click meanwhile does nothing.
+        if (copying) return;
         const made = newVariant(rows(), set, files());
         if (!made) return;
-        if (!put(made.copies, set, "The default's files can't be copied there: keep the set's art under assets/ and its sounds under sounds/.")) { redraw(`l-vadd-${n}`); return; }
+        copying = true;
+        const before = JSON.stringify(rows());
+        let over;
+        try { over = await copyProblem({ files: await edit.packFiles(), copies: made.copies }); }
+        catch (e) { over = `The pack couldn't be measured for the copy: ${e.message}`; }
+        finally { copying = false; }
+        if (over) { say(over, false, set); redraw(`l-vadd-${n}`); return; }
+        // Measuring takes a moment: if the set changed meanwhile, this copy is no longer the one to add.
+        const now = newVariant(rows(), set, files());
+        if (JSON.stringify(rows()) !== before || !now || now.copies.length !== made.copies.length || now.copies.some((c, k) => c.path !== made.copies[k].path || c.data !== made.copies[k].data)) {
+          say("The set changed while the copy was measured: press Add a variant again.", false, set);
+          redraw(`l-vadd-${n}`);
+          return;
+        }
+        if (!put(made.copies, set, "The default's files can't be copied there: keep the set's art under assets/ and its sounds under sounds/.", false)) { redraw(`l-vadd-${n}`); return; }
         const list2 = rows();
         const last = setRows(list2, set).at(-1).i;
         list2.splice(last + 1, 0, made.row);
@@ -379,12 +451,12 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
         btn("↑", () => {
           if (!moveInSet(rows(), i, -1)) return;
           if (k === 1) newDefault(def, row, list);
-          commit(list[k - 1] ? `l-${list[k - 1].i}-vup` : null);
+          commit([`l-${list[k - 1].i}-vup`, `l-${list[k - 1].i}-vdown`]); // its ↑ is off once it is the default
         }, { id: `${id}up`, class: "c2-lact", disabled: k === 0, "aria-label": k === 1 ? `Make ${row.name || row.id} the default` : `Move ${row.name || row.id} up` }),
         btn("↓", () => {
           if (!moveInSet(rows(), i, 1)) return;
           if (k === 0) newDefault(row, list[1].row, list);
-          commit(`l-${list[k + 1].i}-vdown`);
+          commit([`l-${list[k + 1].i}-vdown`, `l-${list[k + 1].i}-vup`]); // its ↓ is off in the last place
         }, { id: `${id}down`, class: "c2-lact", disabled: k === list.length - 1, "aria-label": `Move ${row.name || row.id} down` }),
         btn("Remove", () => {
           const all = rows();
@@ -500,7 +572,7 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
           // Its preview, when that was the file, is the default's now: a preview must be a file of the pack.
           if (row.preview === x.path) row.preview = x.defPath;
           say(`${x.name} is now the default's.`, true, row.set);
-          commit(`l-${i}-vfile-${n}`);
+          commit([`l-${i}-vfile-${n}`, `l-${i}-vrep-${n}`]); // the file is the default's now: its Replace
         }, { id: `l-${i}-vfile-${n}`, class: "c2-lact", disabled: ownCount <= 1, title: ownCount <= 1 ? "A variant's folder needs one file at least" : "", "aria-label": `Use the default's ${x.name}` }));
       }
       if (x.status !== "only" && x.status !== "own") {

@@ -11,7 +11,7 @@ import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
 import { writeDesign, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
 import { createLiveStage, detect, missingText, meterRows, soundRow, healthText, OverrunWindow, EVENTS, SCENES,
-  GAP, createPlanRunner, createStageEvents, wireTimed, stageFrame } from "./stage.js";
+  GAP, createPlanRunner, createStageEvents, wireTimed, stageFrame, stageShower } from "./stage.js";
 import { createWhenView } from "./when-page.js";
 import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
@@ -297,6 +297,21 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     filesView.changed();
     if (tab === "files") filesView.render();
     if (tab === "look") lookView.render();
+  }
+
+  // The Look tab's "Use the stage". The tab hides the stage, and a hidden canvas isn't drawn the
+  // same in every browser, so the live client's stage is shown over the page while its frame is
+  // taken: the canvas (and its WebGPU or WebGL context) moves into the overlay and back. The author sees
+  // what is saved.
+  const showStage = stageShower(() => el("div", { class: "c2-shot", role: "status", "aria-live": "polite" },
+    el("p", { class: "c2-note", textContent: "Taking the stage's frame for the preview…" })));
+  function captureLook() {
+    const at = { mode, livePack, packId: session?.packId };
+    const host = $("e-live");
+    if (at.mode !== "live" || !live?.started || at.livePack !== at.packId || !host) return stageFrame(live, at);
+    // At once: the frame the client last drew while hidden reads in the first animation frame
+    // after the stage shows (stage.js frame()).
+    return showStage(host, () => stageFrame(live, at));
   }
 
   // The Design and When tabs share the stage: When puts the selected rule over it, so a rule can
@@ -1030,7 +1045,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       scheduleSave();
       renderAssets();
     },
-    captureStage: () => stageFrame(live, { mode, livePack, packId: session?.packId }),
+    captureStage: () => captureLook(),
+    packFiles: () => filesNow(),
   });
   const when = createWhenView({
     $, el, ed: () => ed,
