@@ -85,7 +85,7 @@ export function imagesIn(files) {
   return out.sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
-/** Elements that use an image, as its asset, font or nothing. */
+/** Elements that use an image, as its asset (or a variant set's default, for one bound), font or nothing. */
 export function usesOf(design, path) {
-  return (design.elements || []).filter((e) => e.asset === path || e.opts?.font === path).map((e) => e.id);
+  return (design.elements || []).filter((e) => e.asset === path || e.asset?.default === path || e.opts?.font === path).map((e) => e.id);
 }

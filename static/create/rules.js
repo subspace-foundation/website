@@ -4,6 +4,7 @@
 // names); nothing here adds to the runtime. No DOM, so it's tested in node.
 
 import { ID } from "./editor.js";
+import { isBinding, bindingProblem, plainValue } from "./bind.js";
 
 /**
  * Keys a pack can bind and actually get: the client refuses keys that fire, steer, thrust or
@@ -209,9 +210,10 @@ const isNum = (v) => typeof v === "number" && Number.isFinite(v);
  * What's wrong with the design's rules and counters, each as { rule (index) or counter (id),
  * action (index, if one), field, message }. A rule with a problem still saves: the runtime skips
  * what points at nothing, so these say what won't happen, not what will break.
- * `sounds`: the pack paths of its sounds, to check a sound action's file.
+ * `sounds`: the pack paths of its sounds, to check a sound action's file. `look` (bind.js's loaded
+ * look) and `paths` (the pack's files), to check one bound to a variant set.
  */
-export function ruleProblems(design, { sounds = null } = {}) {
+export function ruleProblems(design, { sounds = null, look = null, paths = [] } = {}) {
   const out = [];
   const elements = new Set((design.elements || []).map((e) => e.id));
   const counters = new Set((design.counters || []).map((c) => c.id));
@@ -275,7 +277,10 @@ export function ruleProblems(design, { sounds = null } = {}) {
       }
       if (a.act === "sound") {
         if (!a.asset) out.push({ ...aat, field: "asset", message: "Pick a sound." });
-        else if (sounds && !sounds.includes(a.asset)) out.push({ ...aat, field: "asset", message: `The pack has no ${a.asset}.` });
+        else if (isBinding(a.asset)) {
+          const m = look && bindingProblem("asset", a.asset, look, paths);
+          if (m) out.push({ ...aat, field: "asset", message: m });
+        } else if (sounds && !sounds.includes(a.asset)) out.push({ ...aat, field: "asset", message: `The pack has no ${a.asset}.` });
         if (a.volume !== undefined && !(isNum(a.volume) && a.volume >= 0 && a.volume <= 1)) out.push({ ...aat, field: "volume", message: "Volume is 0 to 1." });
         if (a.pitch !== undefined && !(isNum(a.pitch) && a.pitch >= 0.5 && a.pitch <= 2)) out.push({ ...aat, field: "pitch", message: "Pitch is 0.5 to 2: 1 is the sound's own rate." });
         if (a.key !== undefined && !(typeof a.key === "string" && a.key.length >= 1 && new TextEncoder().encode(a.key).length <= 64)) out.push({ ...aat, field: "key", message: "A sound's name while it plays is 1 to 64 bytes." });
@@ -306,6 +311,8 @@ export const SOUND_LIMITS = { starts: 8, voices: 16 };
  * and a path can be longer, so the path itself won't do; the same file always gets the same name.
  */
 export function soundKey(path) {
+  // A sound from a variant set is named after its set and file, whichever variant plays it.
+  if (isBinding(path)) path = `${path.set}/${path.file}`;
   let h = 0x811c9dc5;
   for (const b of new TextEncoder().encode(String(path))) h = Math.imul(h ^ b, 0x01000193) >>> 0;
   return `sound:${h.toString(16).padStart(8, "0")}`;
@@ -348,7 +355,7 @@ export function soundUse(design, { seconds = () => null } = {}) {
       if (a.act !== "sound" || !a.asset) continue;
       starts += runsIn(r, 1);
       if (typeof a.key === "string" && a.key) { named.add(a.key); continue; }
-      const len = seconds(a.asset);
+      const len = seconds(plainValue(a.asset));
       const pitch = isNum(a.pitch) && a.pitch > 0 ? a.pitch : 1;
       const plays = Math.min(isNum(len) && len > 0 ? len : UNKNOWN_SOUND_SECONDS, UNKNOWN_SOUND_SECONDS) / pitch;
       voices += runsIn(r, plays);

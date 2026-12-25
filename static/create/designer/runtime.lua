@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.6.0. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.7.0. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -18,6 +18,8 @@
 --   design.fill(text, vars, n)   text with its {tokens} filled in, as an element's (n: a streak)
 --   design.test(cond, ev)        whether a rule's or a state's test passes
 --   design.streak()              my kills in a row now
+--   design.value(v, kind)        a design value as drawn: one from the look resolved (kind:
+--                                'color', 'number', 'anchor', 'string' or nil), else v itself
 --   design.on_draw_hud(ui) ...   the design's own hooks, to call from yours if you define one
 --
 -- On top of a pack that has its own hooks, install({ beside = true }) at the end of main.lua
@@ -58,8 +60,22 @@
 --
 -- 1.6.0: design.now, design.fill, design.test and design.streak, read-only, so Lua beside the
 -- design (a layer the pack creator turned into Lua) fills tokens and tests as the design does.
+--
+-- 1.7.0: a value can come from the pack's look (pack-format's [[setting]] and [[variant]]), read
+-- with oss.look() at load and again on on_look. A bound value is a table with the default beside
+-- it, drawn on a client without oss.look and whenever the look's value isn't of the right kind:
+--   { look = 'team_colors', default = '#F5D04A' }   a field: text and title (a text setting, its
+--                                                     {team}, {player} and {score} filled), opts.color
+--                                                     and opts.tint (color), opts.alpha and opts.scale
+--                                                     (number or scale), anchor (an anchor, its dx
+--                                                     and dy added to x and y)
+--   { look = 'team_colors', team = 1, default = {...} }  a per_team setting's value for that team;
+--                                                     without team, my own team's (my freq)
+--   shown_if = { look = 'banners', equals = true, default = false }  drawn only while equal
+--   { set = 'banner', file = 'flag.png', default = '...' }  an element's asset or a sound's, the
+--                                                     file in the chosen variant (oss.variant_path)
 
-local M = { version = '1.6.0' }
+local M = { version = '1.7.0' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -67,6 +83,14 @@ local ANCHORS = {
   ['bottom-left'] = { 0, 1 }, bottom = { 0.5, 1 }, ['bottom-right'] = { 1, 1 },
 }
 local ALIGN = { [0] = 'left', [0.5] = 'center', [1] = 'right' }
+-- A look anchor's codes (pack-format's anchor setting) as the design's anchors.
+local ANCHOR_CODES = {
+  tl = 'top-left', tc = 'top', tr = 'top-right', ml = 'left', mc = 'center', mr = 'right',
+  bl = 'bottom-left', bc = 'bottom', br = 'bottom-right',
+}
+-- What a bound field takes from the look: its value is used only if it is of this kind.
+local LOOK_KINDS = { text = 'string', title = 'string', anchor = 'anchor' }
+local LOOK_OPTS = { color = 'color', tint = 'color', alpha = 'number', scale = 'number' }
 local STREAK_TITLES = { [2] = 'DOUBLE KILL', [3] = 'TRIPLE KILL', [4] = 'RAMPAGE', [5] = 'UNSTOPPABLE' }
 local MAX_CALLS = 990
 local MAX_KEYED = 250
@@ -163,6 +187,64 @@ function M.load(name)
 
   local function meNow() return oss.me() end
 
+  -- The look (1.7.0) ---------------------------------------------------------------------
+
+  local look = {}  -- oss.look(), read at load and on on_look
+  local function readLook()
+    look = {}
+    if oss.look then
+      local ok, t = pcall(oss.look)
+      if ok and type(t) == 'table' then look = t end
+    end
+  end
+  readLook()
+
+  local function isColor(v)
+    return type(v) == 'string' and (string.match(v, '^#%x%x%x%x%x%x$') or string.match(v, '^#%x%x%x%x%x%x%x%x$')) ~= nil
+  end
+  local function ofKind(v, kind)
+    if kind == 'color' then return isColor(v) end
+    if kind == 'number' then return type(v) == 'number' and v == v end
+    if kind == 'anchor' then return type(v) == 'table' and ANCHOR_CODES[v.anchor] ~= nil end
+    if kind then return type(v) == kind end
+    return v ~= nil
+  end
+  -- A per_team value's entry for the binding's team, or my own (the last for a team past it).
+  local function forTeam(v, b)
+    if type(v) ~= 'table' or v[1] == nil then return v end
+    local t = b.team
+    if type(t) ~= 'number' then
+      local me = meNow()
+      t = me and me.freq or 0
+    end
+    t = math.max(0, math.floor(t))
+    return v[math.min(t + 1, #v)]
+  end
+  local function isBinding(v)
+    return type(v) == 'table' and (type(v.look) == 'string' or (type(v.set) == 'string' and type(v.file) == 'string'))
+  end
+  -- A value as drawn: a binding resolved from the look, else its default; anything else as it is.
+  local function bound(v, kind)
+    if not isBinding(v) then return v end
+    if v.set then
+      if oss.variant_path then
+        local ok, p = pcall(oss.variant_path, v.set, v.file)
+        if ok and type(p) == 'string' then return p end
+      end
+      return v.default
+    end
+    local val = forTeam(look[v.look], v)
+    if ofKind(val, kind) then return val end
+    return forTeam(v.default, v)
+  end
+  -- Whether a shown_if lets an element draw: the look's value, else the default, equals it.
+  local function lookShows(c)
+    if type(c) ~= 'table' or type(c.look) ~= 'string' then return true end
+    local val = forTeam(look[c.look], c)
+    if val == nil or type(val) ~= type(c.equals) then val = forTeam(c.default, c) end
+    return val == c.equals
+  end
+
   for id, c in pairs(counterSpec) do
     local v = c.from or 0
     if c.remember then
@@ -204,15 +286,46 @@ function M.load(name)
     return nil
   end
 
-  local function fill(text, vars, streak)
+  -- A look text's own tokens (pack-format's text setting): {team}, {player} and {score}, from the
+  -- shown element's vars when it has them, else mine. nil for any other name.
+  local function lookToken(t, vars)
+    local me = meNow()
+    local v
+    if t == 'team' then v = vars and vars.team; if v == nil then v = me and me.freq end
+    elseif t == 'player' then v = vars and vars.player; if v == nil then v = me and me.name end
+    elseif t == 'score' then
+      v = vars and vars.score
+      if v == nil then
+        local s = oss.scores and oss.scores()
+        local freq = me and me.freq
+        v = s and s.teams and freq and s.teams[freq]
+      end
+    else return nil end
+    if v == nil then return '' end
+    return num(v)
+  end
+
+  -- `fromLook`: the text came from the look, so its own tokens are filled in the same pass (a player
+  -- named '{me.kills}' is drawn as written, never filled again).
+  local function fill(text, vars, streak, fromLook)
     if type(text) ~= 'string' or not string.find(text, '{', 1, true) then return text end
     return (string.gsub(text, '{([%w_%.%-]+):?([%a]*)}', function(path, fmt)
+      if fromLook and fmt == '' then
+        local t = lookToken(path, vars)
+        if t ~= nil then return t end
+      end
       local v = lookup(path, vars, streak)
       if v == nil then return '' end
       if fmt == 'clock' then return clock(tonumber(v)) end
       if fmt == 'int' and tonumber(v) then return string.format('%d', math.floor(tonumber(v) + 0.5)) end
       return num(v)
     end))
+  end
+
+  -- A panel title from the look: its own tokens only (a title fills no others), in one pass.
+  local function lookTokens(text, vars)
+    if type(text) ~= 'string' or not string.find(text, '{', 1, true) then return text end
+    return (string.gsub(text, '{(%a+)}', function(t) return lookToken(t, vars) end))
   end
 
   -- Conditions and actions ---------------------------------------------------------------
@@ -360,7 +473,8 @@ function M.load(name)
       local opts = { volume = a.volume, pitch = a.pitch, key = a.key }
       local layer, x, y = placeOf(a.place, ev)
       if layer == 'world' then opts.x, opts.y = x, y end
-      oss.sound(a.asset, opts)
+      local asset = bound(a.asset)
+      if type(asset) == 'string' then oss.sound(asset, opts) end
     elseif act == 'music' then
       if not oss.music or not allow('music', 2) then return end
       local opts = { volume = a.volume, loop = a.loop, fade = a.fade, crossfade = a.crossfade }
@@ -467,6 +581,7 @@ function M.load(name)
   -- Drawing -------------------------------------------------------------------------------
 
   local function visibleState(e)
+    if e.shown_if and not lookShows(e.shown_if) then return false end
     if e.visible ~= 'shown' and not exclusiveParent(e) then return true, nil, nil end
     local s = shown[e.id]
     if not s then return false end
@@ -476,7 +591,7 @@ function M.load(name)
   local function field(e, k)
     local o = over[e.id]
     if o and o[k] ~= nil then return o[k] end
-    return e[k]
+    return bound(e[k], LOOK_KINDS[k])
   end
 
   local function optsFor(e, keyName, hiding)
@@ -485,6 +600,15 @@ function M.load(name)
     if ov and ov.opts then for k, v in pairs(ov.opts) do o[k] = v end end
     for _, st in ipairs(e.states or {}) do
       if passes(st.test, nil) then for k, v in pairs(st.opts or {}) do o[k] = v end end
+    end
+    for k, kind in pairs(LOOK_OPTS) do
+      if isBinding(o[k]) then
+        local v = bound(o[k], kind)
+        if kind == 'number' and type(v) == 'number' then
+          v = k == 'alpha' and math.max(0, math.min(1, v)) or math.max(0, math.min(16, v))
+        end
+        o[k] = v
+      end
     end
     local fillOpt = o.fill
     o.fill = nil
@@ -519,6 +643,15 @@ function M.load(name)
     if type(v) ~= 'number' or v ~= v then return dflt end
     if v < lo then return lo elseif v > hi then return hi end
     return v
+  end
+
+  -- An element's anchor and the offset a look anchor adds to it: (ANCHORS entry, dx, dy).
+  local function anchorOf(e)
+    local v = e.anchor
+    if not isBinding(v) then return ANCHORS[v or 'top-left'] or ANCHORS['top-left'], 0, 0 end
+    local a = bound(v, 'anchor')
+    if not ofKind(a, 'anchor') then return ANCHORS['top-left'], 0, 0 end
+    return ANCHORS[ANCHOR_CODES[a.anchor]], math.floor(within(a.dx, -200, 200, 0)), math.floor(within(a.dy, -200, 200, 0))
   end
 
   local function hex(v, dflt)
@@ -616,7 +749,9 @@ function M.load(name)
           local _, ih = ctx.image_size(opts.font)
           lh = ih and math.floor(ih / 6) * (opts.scale or 1) or 16
         elseif lh == 0 then lh = 16 end
-        local str, ty = fill(field(e, 'text') or '', vars, streak), y - fy * lh
+        local raw = field(e, 'text') or ''
+        local fromLook = isBinding(e.text) and not (over[e.id] and over[e.id].text ~= nil)
+        local str, ty = fill(raw, vars, streak, fromLook), y - fy * lh
         local sx, sy = shakeOffset(field(e, 'shake'))
         local scale = type(opts.scale) == 'number' and opts.scale or 1
         local copies = textCopies(field(e, 'outline'), field(e, 'shadow'), scale)
@@ -648,7 +783,9 @@ function M.load(name)
         ctx.rect(left, top, w, h, opts)
         boxes[e.id] = { x = left + w / 2, y = top + h / 2, layer = layer }
       elseif kind == 'panel' then
-        opts.title = field(e, 'title')
+        local title = field(e, 'title')
+        if isBinding(e.title) and not (over[e.id] and over[e.id].title ~= nil) then title = lookTokens(title, vars) end
+        opts.title = title
         ctx.panel(left, top, w, h, opts)
         boxes[e.id] = { x = left + w / 2, y = top + h / 2, layer = layer }
       elseif kind == 'line' then
@@ -671,8 +808,8 @@ function M.load(name)
     for _, e in ipairs(elements) do
       if (e.layer or 'hud') == layer then
         if layer == 'hud' then
-          local a = ANCHORS[e.anchor or 'top-left'] or ANCHORS['top-left']
-          one(e, a[1] * ctx.width, a[2] * ctx.height, a[1], a[2], nil, nil, nil)
+          local a, dx, dy = anchorOf(e)
+          one(e, a[1] * ctx.width + dx, a[2] * ctx.height + dy, a[1], a[2], nil, nil, nil)
         else
           one(e, 0, 0, 0, 0, nil, nil, nil)
         end
@@ -714,8 +851,10 @@ function M.load(name)
   function D.fill(text, vars, streak) return fill(text, vars, streak) end
   function D.test(cond, ev) return passes(cond, ev) end
   function D.streak() return stats.streak end
+  function D.value(v, kind) return bound(v, kind) end
 
   function D.on_load()
+    readLook()
     local keys = {}
     for _, k in ipairs(spec.keys or {}) do keys[k] = true end
     for moment in pairs(rulesFor) do
@@ -744,12 +883,15 @@ function M.load(name)
     if ev.kind == 'key' and ev.down then fire('key.' .. ev.key, ev)
     elseif ev.kind == 'click' then fire('click.' .. tostring(ev.id), ev) end
   end
+  -- The look changed (a zone's settings arrived or went, or my own override): what's drawn reads
+  -- it from the next frame.
+  function D.on_look() readLook() end
   function D.on_draw_hud(ui) drawLayer(ui, 'hud') end
   function D.on_draw_world(g) drawLayer(g, 'world') end
   function D.on_draw_under(g) drawLayer(g, 'under') end
 
   local HOOKS = { 'on_load', 'on_arena_enter', 'on_arena_leave', 'on_tick', 'on_kill', 'on_chat', 'on_goal',
-    'on_flag_victory', 'on_ui_event', 'on_draw_hud', 'on_draw_world', 'on_draw_under' }
+    'on_flag_victory', 'on_ui_event', 'on_look', 'on_draw_hud', 'on_draw_world', 'on_draw_under' }
   -- install() makes the design's hooks the pack's. install({ beside = true }) keeps hooks the
   -- pack's own Lua already defined and runs the design's after each: a design on top of a pack.
   function D.install(opts)

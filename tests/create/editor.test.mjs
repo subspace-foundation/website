@@ -29,7 +29,7 @@ test("one at a time is opt-in and survives a design round trip", () => {
 });
 
 test("a design moves to this runtime when it starts using what its own can't draw", () => {
-  assert.equal(RUNTIME_VERSION, "1.6.0");
+  assert.equal(RUNTIME_VERSION, "1.7.0");
   const ed = new Editor(blank());
   const t = ed.add("text");
   ed.addRule({ id: "r", when: "kill.mine", actions: [] });
@@ -44,6 +44,15 @@ test("a design moves to this runtime when it starts using what its own can't dra
   ed.addAction(0, { act: "burst", spec: { count: 4 } });
   ed.setAction(0, 1, "spec.at", "flag");
   assert.equal(ed.design.runtime, RUNTIME_VERSION, "a burst at the flag too");
+  // A value from the pack's look needs 1.7.0, whatever else the design has.
+  const bound = new Editor(blank());
+  bound.set(bound.add("text"), "opts.color", { look: "team_colors", default: "#FF0000" });
+  assert.equal(bound.design.runtime, "1.7.0");
+  bound.undo();
+  assert.equal(bound.design.runtime, "1.1.0");
+  bound.addRule({ id: "r", when: "kill.mine", actions: [] });
+  bound.addAction(0, { act: "sound", asset: { set: "hits", file: "hit.wav", default: "sounds/hits/default/hit.wav" } });
+  assert.equal(bound.design.runtime, "1.7.0", "a sound from a variant set too");
   // A design already on a newer runtime is never moved back.
   const newer = new Editor({ ...blank(), runtime: "9.0.0" });
   newer.set(newer.group(newer.add("text")), "one_at_a_time", true);
@@ -250,6 +259,27 @@ test("group and ungroup keep where things are", () => {
     { id: "c", kind: "text", parent: "g", visible: "shown" }] });
   assert.match(both.ungroup("g"), /each shown by a rule/);
   assert.equal(both.element("g").kind, "group");
+  // A group shown while a look setting has a value: its children take that, each their own copy.
+  const when = { look: "banners", equals: true, default: true };
+  const looked = new Editor({ ...blank(), elements: [{ id: "g", kind: "group", shown_if: when },
+    { id: "a", kind: "text", parent: "g" }, { id: "b", kind: "text", parent: "g" }] });
+  assert.equal(looked.ungroup("g"), null);
+  assert.deepEqual([looked.element("a").shown_if, looked.element("b").shown_if], [when, when]);
+  assert.notEqual(looked.element("a").shown_if, looked.element("b").shown_if, "a copy each");
+  assert.equal(looked.element("g"), null);
+  // A child with its own "Shown while": ungrouping would lose one, so it's refused.
+  const own = new Editor({ ...blank(), elements: [{ id: "g", kind: "group", shown_if: when },
+    { id: "a", kind: "text", parent: "g", shown_if: { look: "mode", equals: "big", default: "big" } }] });
+  assert.match(own.ungroup("g"), /each have their own "Shown while"/);
+  // Inside another group: the children move up a level and still take it; one undo puts it back.
+  const nested = new Editor({ ...blank(), elements: [{ id: "outer", kind: "group" },
+    { id: "g", kind: "group", parent: "outer", shown_if: when }, { id: "a", kind: "text", parent: "g" }] });
+  assert.equal(nested.ungroup("g"), null);
+  assert.deepEqual([nested.element("a").parent, nested.element("a").shown_if], ["outer", when]);
+  nested.undo();
+  assert.deepEqual([nested.element("g").shown_if, nested.element("a").shown_if], [when, undefined]);
+  assert.equal(own.element("g").kind, "group");
+  assert.equal(own.element("a").shown_if.look, "mode");
   assert.deepEqual([ed.element("l").x, ed.element("l").x2, ed.element("l").layer], [5, 25, "world"]);
 });
 
@@ -300,7 +330,7 @@ test("fields by kind, layer and grouping", () => {
   assert.ok(keys({ kind: "image" }, "world").includes("follow"));
   assert.ok(!keys({ kind: "image" }, "world").includes("anchor"));
   assert.ok(!keys({ kind: "text", parent: "g" }, "hud").includes("anchor"));
-  assert.deepEqual(keys({ kind: "group" }, "hud"), ["anchor", "x", "y", "visible", "life", "fade"]);
+  assert.deepEqual(keys({ kind: "group" }, "hud"), ["anchor", "x", "y", "visible", "shown_if", "life", "fade"]);
 });
 
 test("field values are checked against their ranges", () => {
