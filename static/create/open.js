@@ -416,6 +416,6 @@ export async function packBytes(report, { files = report.files, set = {} } = {})
   const manifest = rewriteManifest(report.manifestText, set, hashes);
   // Never lose what the author wrote: a manifest that doesn't read back is not written.
   const problem = rewriteProblem(report.manifestText, set, hashes, manifest);
-  if (problem) throw new Error(`manifest.toml can't be rewritten safely: ${problem}. Edit it in Files & Lua and try again.`);
+  if (problem) throw new Error(`manifest.toml can't be rewritten safely: ${problem}, so the pack is left as it was`);
   return writeZip([{ path: "manifest.toml", data: enc.encode(manifest) }, ...sorted]);
 }
