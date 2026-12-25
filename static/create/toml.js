@@ -9,7 +9,16 @@ class TomlError extends Error {
 
 const ESC = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", '"': '"', "\\": "\\" };
 
-export function readToml(text) {
+/**
+ * A TOML float, kept apart from an integer of the same value (`1.0` from `1`): readToml returns
+ * one for every float when asked ({ floats: true }), for a reader whose rules tell them apart (a
+ * pack's look). It is a Number, so arithmetic and comparisons work on it as on any number.
+ */
+export class TomlFloat extends Number {}
+
+/** `floats`: return each float as a TomlFloat rather than a plain number. */
+export function readToml(text, { floats = false } = {}) {
+  const float = (n) => (floats ? new TomlFloat(n) : n);
   let i = 0;
   let line = 1;
   const fail = (message) => { throw new TomlError(line, message); };
@@ -159,8 +168,8 @@ export function readToml(text) {
     if (word === "false") return false;
     if (/^[+-]?(0|[1-9](_?[0-9])*)$/.test(word)) return Number(word.replace(/_/g, ""));
     if (/^0x[0-9a-fA-F](_?[0-9a-fA-F])*$/.test(word)) return parseInt(word.slice(2).replace(/_/g, ""), 16);
-    if (/^[+-]?(0|[1-9](_?[0-9])*)(\.[0-9](_?[0-9])*)?([eE][+-]?[0-9](_?[0-9])*)?$/.test(word)) return Number(word.replace(/_/g, ""));
-    if (/^[+-]?(inf|nan)$/.test(word)) return Number(word.replace("inf", "Infinity").replace("nan", "NaN"));
+    if (/^[+-]?(0|[1-9](_?[0-9])*)(\.[0-9](_?[0-9])*)?([eE][+-]?[0-9](_?[0-9])*)?$/.test(word)) return float(Number(word.replace(/_/g, "")));
+    if (/^[+-]?(inf|nan)$/.test(word)) return float(Number(word.replace("inf", "Infinity").replace("nan", "NaN")));
     if (/^\d{4}-\d{2}-\d{2}/.test(word)) fail("dates are not used in pack manifests");
     fail(`"${word}" is not a TOML value`);
   }

@@ -347,7 +347,7 @@ const OLD_TURN_LINES = [
   /^-- The rules that showed, hid or set them are here too, as design\.on handlers; the design keeps the rest\.$/,
   /^-- It draws where the layer drew: (?:(?:before|after) the rest of the design's on_draw_(?:hud|world|under)|as on_draw_(?:hud|world|under) did), inside design\.install's hooks\.$/,
   /^ *-- Where a shaking text is now, in whole units, on the design's clock\.$/,
-  /^ *-- rule (?:“[^\n]*”|\d+) \(its other actions stay in the design\)$/,
+  /^ *-- rule (?:“[^\n\]]*”|\d+) \(its other actions stay in the design\)$/,
 ];
 const withoutKnownLines = (s) => s.split("\n").map((l) => l.replace(/\r$/, ""))
   .filter((l) => !KNOWN_LINES.has(l) && !OLD_TURN_LINES.some((re) => re.test(l))).join("\n");

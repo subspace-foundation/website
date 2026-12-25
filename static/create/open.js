@@ -3,7 +3,8 @@
 // of a Lua pack, and writing an opened pack back out with its own manifest kept. No DOM here.
 
 import { centralDirectory, readEntry } from "./unzip.js";
-import { readToml } from "./toml.js";
+import { readToml, TomlFloat } from "./toml.js";
+import { loadLook, settingsToml } from "./look.js";
 import { writeZip, byteOrder } from "./zip.js";
 import { sha256Hex } from "./core.js";
 import { fieldProblems, pathProblem, sheetProblems, tomlString, LIMITS } from "./manifest.js";
@@ -26,6 +27,8 @@ export const BLANK_DESIGN = Object.freeze({ format: DESIGN_FORMAT, runtime: RUNT
 function kib(n) {
   return n < 1024 ? `${n} bytes` : `${Math.round(n / 1024)} KiB`;
 }
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // The client's archive rules (pack-format "Archive checks"), in its order and words.
 const MAX_FILES = 256;
@@ -166,6 +169,24 @@ export async function openPack(bytes) {
     check(!p.length, p.length ? p.join(" ") : `Ship sheets: ${sheets.length}, each a PNG in the pack`);
   }
 
+  // The look (pack-format, "look"): its [[setting]] and [[variant]] rows, floats kept apart from
+  // whole numbers as the spec's checks need, read as the client reads them. A table with a problem
+  // is left out by the game, which still loads the pack: said, not failed.
+  const exact = readToml(manifestText, { floats: true }).value;
+  const setting = exact.setting ?? null, variant = exact.variant ?? null;
+  report.look = { setting, variant, ...loadLook(setting, variant, files.map((f) => f.path)) };
+  if (setting !== null || variant !== null) {
+    const { settings, variants, problems } = report.look;
+    for (const p of problems) {
+      note(`Look: ${p.message} ${p.code.startsWith("variant_") ? "As it is, the game loads the pack without its variants." : "As it is, the game loads the pack without its look settings."}`);
+    }
+    if (!problems.length) {
+      const sets = new Set(variants.map((v) => v.set)).size;
+      const parts = [settings.length && plural(settings.length, "setting"), variants.length && `${plural(variants.length, "variant")} in ${plural(sets, "set")}`];
+      check(true, `Look: ${parts.filter(Boolean).join(", ")}, each within the pack format`);
+    }
+  }
+
   // Sounds, read as the client reads them (a WAV's header and data, an Ogg Vorbis file's
   // identification header and last page). One the client's decoder can't read fails, as before. The
   // pack format's sound limits are said apart, as a note: the game still loads a pack with a sound
@@ -286,27 +307,57 @@ function valueLines(out, at, end) {
   return end - at;
 }
 
+// A table header's first key ("setting" in [[setting]] and [setting.show_if]), unquoted.
+const HEADER = /^\s*\[\[?\s*("[^"\n]*"|'[^'\n]*'|[A-Za-z0-9_-]+)/;
+const KEY_LINE = /^\s*("[^"\n]*"|'[^'\n]*'|[A-Za-z0-9_-]+)\s*[.=]/;
+const unquote = (k) => k.replace(/^(["'])(.*)\1$/, "$2");
+
 /**
  * manifest.toml with top-level keys set (values are written as TOML: strings quoted, arrays of
  * strings on one line, numbers as they are; null removes the key) and [files] written afresh
- * from `hashes` ([[path, sha256], ...] in byte order). Every other line of the author's manifest is kept as it was.
+ * from `hashes` ([[path, sha256], ...] in byte order). `set.setting`, when given, is the pack's
+ * [[setting]] rows (look.js): the old ones go, wherever and however they were written, and these
+ * are written before [files]; null or [] leaves none. Comments inside the old [[setting]] tables
+ * go with them (the Look tab says so). Every other line of the author's manifest is kept as it was.
  */
 export function rewriteManifest(text, set, hashes) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
-  // Drop the old [files] table: from its header to the next header (or the end).
+  const { setting, ...topSet } = set;
+  const settings = "setting" in set;
+  // Drop the old [files] table and, when the look's settings are set, the old ones: each key's
+  // value is followed to its end (valueLines), so a line of a multi-line value that starts with
+  // "[" is never taken for a header.
   const out = [];
-  let inFiles = false;
+  let dropping = false; // inside a table that goes
+  let lead = []; // comments and blank lines at the end of a table that goes: they may head the next
   let firstHeader = -1;
-  for (const line of lines) {
-    const header = /^\s*\[/.test(line);
-    if (header) inFiles = /^\s*\[\s*files\s*\]\s*(#.*)?$/.test(line);
-    if (inFiles) continue;
-    if (header && firstHeader < 0) firstHeader = out.length;
-    out.push(line);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*\[/.test(line)) {
+      const first = unquote(HEADER.exec(line)?.[1] ?? "");
+      dropping = first === "files" || (settings && first === "setting");
+      if (!dropping) {
+        if (firstHeader < 0) firstHeader = out.length;
+        out.push(...lead, line);
+      }
+      lead = [];
+      continue;
+    }
+    const key = KEY_LINE.exec(line);
+    const n = key ? valueLines(lines, i, lines.length) : 1;
+    // A top-level `files = {...}` or `files.x = ...` goes as [files] does: the files are written afresh.
+    const topKey = key && firstHeader < 0 && !dropping ? unquote(key[1]) : null;
+    const topSetting = topKey === "files" || (settings && topKey === "setting");
+    if (dropping) {
+      // A comment that a key of the dropped table follows is that table's; one a kept header follows, the next's.
+      if (!key && /^\s*(#.*)?$/.test(line)) lead.push(line);
+      else lead = [];
+    } else if (!topSetting) out.push(...lines.slice(i, i + n));
+    i += n - 1;
   }
   let top = firstHeader < 0 ? out.length : firstHeader;
   const value = (v) => (typeof v === "string" ? tomlString(v) : Array.isArray(v) ? `[${v.map(value).join(", ")}]` : String(v));
-  for (const [key, v] of Object.entries(set)) {
+  for (const [key, v] of Object.entries(topSet)) {
     const re = new RegExp(`^\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=`);
     const at = out.slice(0, top).findIndex((l) => re.test(l));
     if (at >= 0) {
@@ -321,8 +372,44 @@ export function rewriteManifest(text, set, hashes) {
     }
   }
   while (out.length && out[out.length - 1].trim() === "") out.pop();
+  if (setting?.length) out.push(...settingsToml(setting).split("\n"));
   out.push("", "[files]", ...hashes.map(([p, h]) => `${tomlString(p)} = "${h}"`), "");
   return out.join("\n");
+}
+
+// Two TOML values the same, a float apart from a whole number of the same value.
+function sameToml(a, b) {
+  if (a instanceof TomlFloat || b instanceof TomlFloat) return a instanceof TomlFloat && b instanceof TomlFloat && Object.is(+a, +b);
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameToml(x, b[i]));
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    const ka = Object.keys(a).filter((k) => a[k] !== undefined), kb = Object.keys(b).filter((k) => b[k] !== undefined);
+    return ka.length === kb.length && ka.every((k) => sameToml(a[k], b[k]));
+  }
+  return Object.is(a, b);
+}
+
+/**
+ * Why `written` doesn't say what the manifest `text` says with `set` and `hashes` applied, or ""
+ * when it does: every key the author wrote reads back the same.
+ */
+export function rewriteProblem(text, set, hashes, written) {
+  const was = readToml(text, { floats: true });
+  const now = readToml(written, { floats: true });
+  if (!was.ok) return `it doesn't read as TOML now (line ${was.line}: ${was.message})`;
+  if (!now.ok) return `it would not read as TOML (line ${now.line}: ${now.message})`;
+  // A number that isn't whole is written as a float, so it reads back as one.
+  const asWritten = (v) => (typeof v === "number" && !Number.isInteger(v) ? new TomlFloat(v)
+    : Array.isArray(v) ? v.map(asWritten)
+    : v && typeof v === "object" && !(v instanceof TomlFloat) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, asWritten(x)]))
+    : v);
+  const want = { ...was.value, files: Object.fromEntries(hashes) };
+  for (const [k, v] of Object.entries(set)) {
+    if (v === null || (k === "setting" && !v.length)) delete want[k];
+    else want[k] = asWritten(v);
+  }
+  const keys = new Set([...Object.keys(want), ...Object.keys(now.value)]);
+  const differs = [...keys].find((k) => !sameToml(want[k], now.value[k]));
+  return differs ? `its "${differs}" would not read back as it was` : "";
 }
 
 /**
@@ -337,5 +424,8 @@ export async function packBytes(report, { files = report.files, set = {} } = {})
   const hashes = [];
   for (const f of sorted) hashes.push([f.path, await sha256Hex(f.data)]);
   const manifest = rewriteManifest(report.manifestText, set, hashes);
+  // Never lose what the author wrote: a manifest that doesn't read back is not written.
+  const problem = rewriteProblem(report.manifestText, set, hashes, manifest);
+  if (problem) throw new Error(`manifest.toml can't be rewritten safely: ${problem}, so the pack is left as it was`);
   return writeZip([{ path: "manifest.toml", data: enc.encode(manifest) }, ...sorted]);
 }

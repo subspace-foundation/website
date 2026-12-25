@@ -86,13 +86,20 @@ export function layoutCards(el, opts, checkedId, labelId) {
     const card = el("label", "hl-card");
     card.setAttribute("for", r.id);
     card.append(r);
-    if (l.thumb || l.preview) {
+    // `opts.picture(l)`, when given, draws the card's picture itself (a node, or null for none): a
+    // page whose pictures aren't URLs of the site, such as a pack's own files, which the CSP's
+    // img-src 'self' wouldn't load, draws them into a canvas.
+    const art = opts.picture ? opts.picture(l) : null;
+    if (art || (!opts.picture && (l.thumb || l.preview))) {
       const pic = el("span", "hl-pic");
-      const img = el("img");
-      img.src = l.preview || l.thumb;
-      img.alt = "";
-      img.loading = "lazy";
-      pic.append(img);
+      if (art) pic.append(art);
+      else {
+        const img = el("img");
+        img.src = l.preview || l.thumb;
+        img.alt = "";
+        img.loading = "lazy";
+        pic.append(img);
+      }
       card.append(pic);
     } else {
       card.classList.add("hl-nopic");
