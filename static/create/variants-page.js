@@ -15,8 +15,9 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const copies = (n) => (n === 1 ? "1 copy" : `${n} copies`);
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-/** The folder a new variant gets: assets/<set>/<id>. */
-export const variantFolder = (set, id) => `assets/${set}/${id}`;
+/** The folder a new variant gets: assets/<set>/<id>, or sounds/<set>/<id> for a set kept in sounds/
+ *  (an Ogg sound may only be there). */
+export const variantFolder = (set, id, top = "assets") => `${top}/${set}/${id}`;
 
 /** The pack's files under `dir` (its files and its subfolders'). */
 export function filesUnder(dir, files) {
@@ -88,16 +89,18 @@ export function changesText(list) {
 
 /**
  * A new variant of `set`, a copy of its default's folder: { row, copies } where copies are the new
- * files ({ path, data }) under assets/<set>/<id>. Null when the set has no default with files.
+ * files ({ path, data }) under assets/<set>/<id> (sounds/<set>/<id> when the default is in
+ * sounds/). Null when the set has no default with files.
  */
 export function newVariant(rows, set, files) {
   const def = setRows(rows, set)[0]?.row;
   const src = def ? ownFiles(def, rows, files) : [];
   if (!src.length) return null;
+  const top = def.dir.startsWith("sounds/") ? "sounds" : "assets";
   let id = freeId("new", rows, set);
   // The folder must be a new one, not another variant's or a file's.
-  while (files.some((f) => f.path.startsWith(`${variantFolder(set, id)}/`))) id = freeId(`${id}-x`, rows, set);
-  const dir = variantFolder(set, id);
+  while (files.some((f) => f.path.startsWith(`${variantFolder(set, id, top)}/`))) id = freeId(`${id}-x`, rows, set);
+  const dir = variantFolder(set, id, top);
   const made = src.map((f) => ({ path: `${dir}/${f.path.slice(def.dir.length + 1)}`, data: f.data }));
   const row = { set, id, name: "New variant", dir };
   // The default's preview, when it is in its folder, is copied too: the copy is the new one's preview.
@@ -247,9 +250,9 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
   const commit = (focus) => { edit.changed(rows()); redraw(focus); };
   // Every file the panel adds goes through here: a path the pack format refuses (a variant whose
   // folder is under scripts/ or sounds/, say) is said, and nothing is put. True when put.
-  const put = (list, set) => {
+  const put = (list, set, advice = "Choose a folder under assets/ for this variant.") => {
     const bad = list.map((f) => pathProblem(f.path)).find(Boolean);
-    if (bad) { say(`${bad.message} Choose a folder under assets/ for this variant.`, false, set); return false; }
+    if (bad) { say(`${bad.message} ${advice}`, false, set); return false; }
     edit.putFiles(list);
     return true;
   };
@@ -343,7 +346,7 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
       btn("Add a variant", () => {
         const made = newVariant(rows(), set, files());
         if (!made) return;
-        if (!put(made.copies, set)) { redraw(`l-vadd-${n}`); return; }
+        if (!put(made.copies, set, "The default's files can't be copied there: keep the set's art under assets/ and its sounds under sounds/.")) { redraw(`l-vadd-${n}`); return; }
         const list2 = rows();
         const last = setRows(list2, set).at(-1).i;
         list2.splice(last + 1, 0, made.row);

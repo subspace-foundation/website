@@ -90,6 +90,11 @@ test("a new variant is a copy of the default's folder, under assets/<set>/<id>, 
   assert.equal("preview" in outside.row, false);
   assert.equal(newVariant(SKY, "sky", FILES.filter((x) => !x.path.startsWith("assets/sky/blue/"))), null, "a default with no files");
   assert.equal(newVariant(SKY, "nope", FILES), null);
+  // A set of sounds kept in sounds/ is copied there: an Ogg may not go under assets/.
+  const hum = newVariant([{ set: "hum", id: "default", name: "Hum", dir: "sounds/hum/default" }], "hum", [f("sounds/hum/default/loop.ogg", 1)]);
+  assert.equal(hum.row.dir, "sounds/hum/new");
+  assert.deepEqual(hum.copies.map((x) => x.path), ["sounds/hum/new/loop.ogg"]);
+  assert.equal(variantFolder("hum", "a", "sounds"), "sounds/hum/a");
 });
 
 test("a new set's default is a folder of the author's files under assets/<set>/default", () => {
@@ -532,7 +537,7 @@ test("Replace and Add a variant put no file the pack format refuses", async () =
   await q.$("l-vadd-0").click();
   assert.equal(q.calls.put.length, 0);
   assert.equal(q.rows().length, 1, "no row without its files");
-  assert.match(q.$("l-vdone").textContent, /^assets\/code\/new\/x\.lua has a file type packs may not contain\./);
+  assert.equal(q.$("l-vdone").textContent, "assets/code/new/x.lua has a file type packs may not contain. The default's files can't be copied there: keep the set's art under assets/ and its sounds under sounds/.");
 });
 
 test("a capture that throws is said, not lost", async () => {
