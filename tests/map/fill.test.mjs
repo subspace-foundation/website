@@ -68,6 +68,8 @@ test("the page offers flat, with details, with panels (hidden until a set has on
   assert.match(page, /const showFill = \(m\) => \{ const f = Autotile\.setFill\(m\); fillNow = f === "details" \|\| f === "panels" \? f : m === "empty" \? "empty" : "flat"; \$\("fillpiece"\)\.value = fillNow; \};/);
   // with panels is offered only when a wall set has a panel (website#217)
   assert.match(page, /panelsOpt\.hidden = panelsOpt\.disabled = !sets\.some\(\(l\) => l\.motifs && l\.motifs\.length\);/);
+  // and a tileset without panels puts the fill back to flat
+  assert.match(page, /if \(panelsOpt && panelsOpt\.disabled && fillNow === "panels"\) showFill\("flat"\);/);
   assert.equal((page.match(/\$\("fillpiece"\)\.value = /g) || []).length, 1);
   assert.equal((page.match(/Autotile\.setFill\(/g) || []).length, 1);
 });

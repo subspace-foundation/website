@@ -154,6 +154,8 @@ function applyChoice() {
   // fill with panels (website#217): offered when a wall set has a panel (the Tileset tool's Panels)
   const panelsOpt = $("fillpiece").querySelector('option[value="panels"]');
   if (panelsOpt) panelsOpt.hidden = panelsOpt.disabled = !sets.some((l) => l.motifs && l.motifs.length);
+  // a tileset with no panels can't be filled with them: the fill goes back to flat
+  if (panelsOpt && panelsOpt.disabled && fillNow === "panels") showFill("flat");
   if (!wallLayout && tool === "tidy") setTool("pencil");
   blank = choice === "own" ? Lvl.blankSlots(mapTileset) : new Map();
   noteTileset(); drawPalette(); draw();

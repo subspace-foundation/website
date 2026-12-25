@@ -123,22 +123,79 @@ export const Autotile = (() => {
   const pick = (v, x, y, fill) => (fill && fillMode !== "details" ? v[0] : v[cellHash(x, y) % v.length]);
 
   // Panels: a layout's first motif (w x h tiles) goes on blocks of an aligned grid, one block in
-  // PANEL_EVERY by the hash of its corner, where every cell of the block is wall all round and drawn
-  // in this layout. Each cell decides alone, from the walls as they are, so the order of retiling
-  // doesn't matter, the same map always gets the same panels, and a panel whose block stops being
-  // rock all round goes back to plain pieces as its cells are retiled.
+  // PANEL_EVERY by the hash of its corner, where every cell of the block is wall all round and, in
+  // this pass, is drawn in this layout or keeps the panel's own tile. `target(i)` says which layout
+  // cell i is drawn in by the pass under way (undefined: the pass leaves it as it is). Each cell
+  // decides alone, from the walls as they are, so the order of retiling doesn't matter and the same
+  // map always gets the same panels; unbreak() then takes back any panel a pass left part laid.
   const PANEL_EVERY = 6;
+  const NO_TARGET = () => undefined;
   /** The motif tile for (x, y) in layout, or undefined. */
-  function motifAt(layout, grid, x, y) {
+  function motifAt(layout, grid, x, y, target) {
     const mo = fillMode === "panels" && layout.motifs && layout.motifs[0];
     if (!mo) return undefined;
     const bx = x - (x % mo.w), by = y - (y % mo.h);
     if (bx + mo.w > N || by + mo.h > N || cellHash(bx, by) % PANEL_EVERY) return undefined;
     for (let j = 0; j < mo.h; j++) for (let k = 0; k < mo.w; k++) {
-      const cx = bx + k, cy = by + j, c = grid[cy * N + cx];
-      if (!isPlainWall(c) || owner(c) !== layout || canon(maskAt(grid, cx, cy)) !== 255) return undefined;
+      const cx = bx + k, cy = by + j, ci = cy * N + cx, c = grid[ci];
+      if (!isPlainWall(c) || canon(maskAt(grid, cx, cy)) !== 255) return undefined;
+      const l = target(ci);
+      if (l !== layout && !(l === undefined && c === mo.tiles[j * mo.w + k])) return undefined;
     }
     return mo.tiles[(y - by) * mo.w + (x - bx)];
+  }
+  // every registered layout's motif tiles: tile -> { l, mo }; and the widest motif (for tidyCells)
+  let motifOwners = null, motifReach = 1;
+  function motifIndex() {
+    if (!motifOwners) {
+      motifOwners = new Map(); motifReach = 1;
+      for (const l of layouts.values()) for (const mo of l.motifs || []) {
+        motifReach = Math.max(motifReach, mo.w, mo.h);
+        for (const v of mo.tiles) if (!motifOwners.has(v)) motifOwners.set(v, { l, mo });
+      }
+    }
+    return motifOwners;
+  }
+  /**
+   * After a pass: a motif near a changed cell that is no longer whole (a tile missing or out of
+   * place, or a cell no longer wall all round) goes back to its layout's plain pieces, so no pass
+   * leaves part of a panel. Adds to `changes` [index, old, new] and to grid; returns changes.
+   */
+  function unbreak(grid, changes) {
+    const idx = motifIndex();
+    if (!changes.length || !idx.size) return changes;
+    const at = new Map(changes.map((c) => [c[0], c])), seen = new Set(), r = motifReach - 1;
+    for (const [i] of changes.slice()) {
+      const x = i % N, y = (i - x) / N;
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+        const m = idx.get(grid[ny * N + nx]);
+        if (!m) continue;
+        const { l, mo } = m, bx = nx - (nx % mo.w), by = ny - (ny % mo.h), key = `${by * N + bx}:${l.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        let whole = bx + mo.w <= N && by + mo.h <= N;
+        for (let j = 0; whole && j < mo.h; j++) for (let k = 0; whole && k < mo.w; k++) {
+          const cx = bx + k, cy = by + j;
+          whole = grid[cy * N + cx] === mo.tiles[j * mo.w + k] && canon(maskAt(grid, cx, cy)) === 255;
+        }
+        if (whole) continue;
+        const back = [];
+        for (let j = 0; j < mo.h; j++) for (let k = 0; k < mo.w; k++) {
+          const cx = bx + k, cy = by + j, ci = cy * N + cx;
+          if (cx >= N || cy >= N) continue;
+          const o = idx.get(grid[ci]);
+          if (o && o.l === l) back.push([ci, pieceAt(l, grid, cx, cy, NO_TARGET, false)]);
+        }
+        for (const [ci, next] of back) {
+          const c = at.get(ci);
+          if (c) c[2] = next; else { const n = [ci, grid[ci], next]; changes.push(n); at.set(ci, n); }
+          grid[ci] = next;
+        }
+      }
+    }
+    return changes.filter((c) => c[1] !== c[2]);
   }
 
   /** The mask with the diagonals that can't matter dropped: a diagonal counts only when both sides
@@ -198,9 +255,9 @@ export const Autotile = (() => {
 
   /** The tile layout gives the wall at (x, y): by its canonical mask when the layout has pieces for
       it (version 2), else by its role. */
-  function pieceAt(layout, grid, x, y) {
+  function pieceAt(layout, grid, x, y, target = (i) => owner(grid[i]) || undefined, motifs = true) {
     const m = canon(maskAt(grid, x, y)), v = layout.pieces && layout.pieces[m];
-    if (m === 255) { const p = motifAt(layout, grid, x, y); if (p !== undefined) return p; }
+    if (m === 255 && motifs) { const p = motifAt(layout, grid, x, y, target); if (p !== undefined) return p; }
     if (Array.isArray(v) ? v.length : v !== undefined && v !== null) return Array.isArray(v) ? pick(v, x, y, m === 255) : v;
     return resolve(layout, roleAt(grid, x, y), x, y);
   }
@@ -213,15 +270,16 @@ export const Autotile = (() => {
   function tidy(grid, layout, area = null) {
     const [x0, y0, x1, y1] = area ? area.map((v, i) => Math.max(0, Math.min(N - 1, v))) : [0, 0, N - 1, N - 1];
     const changes = [];
+    const target = (i) => { const x = i % N, y = (i - x) / N; return x >= x0 && x <= x1 && y >= y0 && y <= y1 ? layout : undefined; };
     // decide every tile from the walls as they are, then write, so the order doesn't matter
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = y * N + x, t = grid[i];
       if (!isPlainWall(t)) continue;
-      const next = pieceAt(layout, grid, x, y);
+      const next = pieceAt(layout, grid, x, y, target);
       if (next !== t) changes.push([i, t, next]);
     }
     for (const [i, , t] of changes) grid[i] = t;
-    return changes;
+    return unbreak(grid, changes);
   }
 
   /**
@@ -233,24 +291,27 @@ export const Autotile = (() => {
   function tidyCells(grid, layout, cells, ring = true) {
     const todo = new Map(); // index -> layout
     for (const i of cells) if (isPlainWall(grid[i])) todo.set(i, layout);
+    motifIndex();
+    // two deep: a change can make a neighbour interior, which calms the edge beyond it; and as deep as
+    // the widest motif, so a panel beside the change is decided again
+    const reach = Math.max(2, motifReach);
     if (ring) for (const i of cells) {
       const x = i % N, y = (i - x) / N;
-      // two deep: a change can make a neighbour interior, which calms the edge beyond it
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
         const nx = x + dx, ny = y + dy, j = ny * N + nx;
         if ((!dx && !dy) || nx < 0 || ny < 0 || nx >= N || ny >= N || todo.has(j)) continue;
         const own = owner(grid[j]);
         if (own) todo.set(j, own);
       }
     }
-    const changes = [];
+    const changes = [], target = (i) => todo.get(i);
     for (const [i, l] of todo) {
       const x = i % N, y = (i - x) / N, t = grid[i];
-      const next = pieceAt(l, grid, x, y);
+      const next = pieceAt(l, grid, x, y, target);
       if (next !== t) changes.push([i, t, next]);
     }
     for (const [i, , t] of changes) grid[i] = t;
-    return changes;
+    return unbreak(grid, changes);
   }
 
   /**
@@ -265,18 +326,23 @@ export const Autotile = (() => {
     const setOf = new Map();
     from.forEach((l, k) => { for (const v of tilesOf(l)) if (!setOf.has(v)) setOf.set(v, k); });
     const changes = [];
+    /** The layout cell i is drawn in by this retile, or undefined. */
+    const target = (i) => {
+      const k = isPlainWall(grid[i]) ? setOf.get(grid[i]) : undefined;
+      if (k === undefined) return undefined;
+      const m = map(k);
+      return (m === null || m === undefined ? null : to[m]) || undefined;
+    };
     for (let i = 0; i < N * N; i++) {
       const t = grid[i];
       if (!t || !isPlainWall(t)) continue;
-      const k = setOf.get(t);
-      if (k === undefined) continue;
-      const m = map(k), l = m === null || m === undefined ? null : to[m];
+      const l = target(i);
       if (!l) continue;
-      const x = i % N, next = pieceAt(l, grid, x, (i - x) / N);
+      const x = i % N, next = pieceAt(l, grid, x, (i - x) / N, target);
       if (next !== t) changes.push([i, t, next]);
     }
     for (const [i, , t] of changes) grid[i] = t;
-    return changes;
+    return unbreak(grid, changes);
   }
 
   /** Every tile a layout draws: its pieces, its roles and its motifs' tiles. */
@@ -435,11 +501,11 @@ export const Autotile = (() => {
     const errs = check(layout);
     if (errs.length) throw new Error(`tile layout ${layout && layout.id}: ${errs.join("; ")}`);
     layouts.set(layout.id, layout);
-    owners = null;
+    owners = null; motifOwners = null;
     return layout;
   }
   /** Forget every registered layout (the editor's tileset changed: its tile numbers mean other pieces). */
-  function clear() { layouts.clear(); owners = null; }
+  function clear() { layouts.clear(); owners = null; motifOwners = null; }
 
   /**
    * A tileset canvas (304x160, the 19x10 grid of 16px tiles) that draws each of a layout's tiles as

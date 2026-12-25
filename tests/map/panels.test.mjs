@@ -88,6 +88,72 @@ test("a panel whose block stops being rock all round goes back to plain pieces a
   Autotile.setFill("flat");
 });
 
+/** Every panel of set `si` on g (top-left indices), each asserted whole; no stray panel tile of any set. */
+function panelsOf(g, s, si) {
+  const all = new Set(s.flatMap((l) => l.motifs[0].tiles)), mine = s[si].motifs[0].tiles, tops = [];
+  for (let i = 0; i < N * N; i++) {
+    if (!all.has(g[i])) continue;
+    const x = i % N, y = (i - x) / N, bx = x - (x % 2), by = y - (y % 2), o = s.find((l) => l.motifs[0].tiles.includes(g[i])).motifs[0].tiles;
+    assert.deepEqual([g[by * N + bx], g[by * N + bx + 1], g[(by + 1) * N + bx], g[(by + 1) * N + bx + 1]], o, `a whole panel at ${bx},${by}`);
+    if (g[i] === mine[0]) tops.push(i);
+  }
+  return tops;
+}
+
+test("changing the wall set with panels on recolours the panels too, with sets 2 and 3 (the wall set choice's retile)", () => {
+  const s = sets(true);
+  const g = rock(s[0], "panels"), before = panelsOf(g, s, 0);
+  assert.ok(before.length >= 10);
+  for (const [from, to] of [[0, 1], [1, 2], [2, 0]]) {
+    Autotile.retile(g, [s[from]], [s[to]]);
+    assert.deepEqual(panelsOf(g, s, to), before, `set ${from + 1} to set ${to + 1}: the same panels, in set ${to + 1}`);
+    assert.equal(panelsOf(g, s, from).length, 0);
+  }
+  Autotile.setFill("flat");
+});
+
+test("Auto tile over walls drawn in another set lays that set's panels in one pass (sets 2 and 3)", () => {
+  const s = sets(true);
+  const g = rock(s[0], "flat");
+  Autotile.setFill("panels");
+  Autotile.tidy(g, s[1], [100, 100, 139, 129]);
+  const two = panelsOf(g, s, 1);
+  assert.ok(two.length >= 10, `${two.length} panels in set 2 after one pass`);
+  Autotile.tidy(g, s[2]);
+  assert.deepEqual(panelsOf(g, s, 2), two, "set 3, whole map: the same blocks");
+  Autotile.setFill("flat");
+});
+
+test("Auto tile on a selection that cuts panels leaves no part of a panel, in either direction", () => {
+  const s = sets(true);
+  // a selection whose edge runs through blocks: odd columns 101..119, so every block it touches at
+  // x 100 or 120 is cut
+  const sel = [];
+  for (let y = 100; y <= 129; y++) for (let x = 101; x <= 120; x++) sel.push(y * N + x);
+  // flat rock, then fill with panels in the selection only: only panels wholly inside it
+  const g = rock(s[0], "flat");
+  Autotile.setFill("panels");
+  Autotile.tidyCells(g, s[0], sel, false);
+  const inside = panelsOf(g, s, 0);
+  assert.ok(inside.length >= 2, `${inside.length} panels inside the selection`);
+  for (const i of inside) { const x = i % N; assert.ok(x >= 101 && x + 1 <= 120, `panel at ${x} lies inside`); }
+  // the rule itself (before the clean-up after a pass): a cell lays its panel tile only when every
+  // other cell of the block is drawn in the set this pass, or already holds its panel tile
+  const full = rock(s[0], "panels"), [top] = panels(full), tx = top % N, ty = (top - tx) / N;
+  const flat = rock(s[0], "flat"), only = (cells) => (i) => (cells.includes(i) ? s[0] : undefined);
+  const right = [top + 1, top + N + 1], left = [top, top + N];
+  Autotile.setFill("panels");
+  assert.notEqual(Autotile.pieceAt(s[0], flat, tx + 1, ty, only(right)), full[top + 1], "half the block in the pass, the rest plain: no panel");
+  assert.equal(Autotile.pieceAt(s[0], full, tx + 1, ty, only(right)), full[top + 1], "the rest already the panel: the panel");
+  assert.equal(Autotile.pieceAt(s[0], flat, tx + 1, ty, only([...left, ...right])), full[top + 1], "the whole block in the pass: the panel");
+  // panelled rock, then the selection auto tiled in set 2: cut panels of set 1 go back to plain pieces
+  const h = rock(s[0], "panels"), changes = Autotile.tidyCells(h, s[1], sel, false);
+  panelsOf(h, s, 0); panelsOf(h, s, 1); // every panel left, of either set, is whole
+  for (const i of panelsOf(h, s, 1)) { const x = i % N; assert.ok(x >= 101 && x + 1 <= 120); }
+  assert.ok(changes.every(([i, o, n]) => o !== n && h[i] === n), "the changes are what the grid holds");
+  Autotile.setFill("flat");
+});
+
 test("switching the fill retiles panels in and out (Autotile.retile, as the Fill choice does)", () => {
   const s = sets(true);
   const g = rock(s[0], "flat");

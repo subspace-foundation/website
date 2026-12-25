@@ -7,6 +7,11 @@ import assert from "node:assert/strict";
 import * as T from "../../static/tiles/tilegen.js";
 import { build, checks } from "../../static/tiles/tileset-file.js";
 import { Bmp } from "../../static/map/tiles.js";
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const THEMES_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../static/tiles/themes");
 
 const ALL_SETS = Object.values(T.THEMES).flatMap((th) => th.sets);
 const px = (rgba, x, y) => { const i = (y * T.TS + x) * 4; return [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]; };
@@ -56,9 +61,18 @@ test("a sheet with panels: each set's panel in four of its damage slots, listed 
   assert.equal(T.PANEL_SLOTS.filter((s) => s.band === "motif").length, 4 * T.SETS);
 });
 
-test("a sheet without panels is drawn and laid out as before: no motifs, the damage band as it was", () => {
-  const specs = T.THEMES.foundry.sets, plain = build(specs, "Plain"), again = build(specs, "Plain", { panels: false });
-  assert.deepEqual(plain.bmp, again.bmp);
+test("a sheet without panels is drawn and laid out as before: the committed built-in files, byte for byte", () => {
+  // static/tiles/themes/* are written by tools/tilesets.mjs before this change and pinned by
+  // tests/tiles/tilegen.test.mjs; a build without panels must still give exactly them
+  for (const [id, th] of Object.entries(T.THEMES)) {
+    for (const made of [build(th.sets, th.name), build(th.sets, th.name, { panels: false })]) {
+      assert.deepEqual(new Uint8Array(made.bmp), new Uint8Array(readFileSync(join(THEMES_DIR, `${id}.bmp`))), `${id}.bmp`);
+      const { licence, ...want } = JSON.parse(readFileSync(join(THEMES_DIR, `${id}.json`), "utf8"));
+      assert.equal(licence, "CC0-1.0");
+      assert.deepEqual(made.layout, want, `${id}.json`);
+    }
+  }
+  const specs = T.THEMES.foundry.sets, plain = build(specs, "Plain");
   assert.ok(plain.layout.sets.every((s) => s.motifs === undefined));
   assert.deepEqual(plain.layout.slots.map((s) => s.band), T.SLOTS.map((s) => s.band));
   assert.ok(!plain.layout.slots.some((s) => s.band === "motif"));
