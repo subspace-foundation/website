@@ -317,8 +317,8 @@ const unquote = (k) => k.replace(/^(["'])(.*)\1$/, "$2");
  * strings on one line, numbers as they are; null removes the key) and [files] written afresh
  * from `hashes` ([[path, sha256], ...] in byte order). `set.setting`, when given, is the pack's
  * [[setting]] rows (look.js): the old ones go, wherever and however they were written, and these
- * are written before [files]; null or [] leaves none. Every other line of the author's manifest is
- * kept as it was.
+ * are written before [files]; null or [] leaves none. Comments inside the old [[setting]] tables
+ * go with them (the Look tab says so). Every other line of the author's manifest is kept as it was.
  */
 export function rewriteManifest(text, set, hashes) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");

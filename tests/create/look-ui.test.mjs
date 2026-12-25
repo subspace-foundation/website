@@ -4,6 +4,7 @@
 
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { El, page, installDocument, tick } from "./dom.mjs";
 import { createLookView, newSetting, retype, freeKey, rangeValue, settingOf, defaultShown, cloneRows, TYPE_WORDS } from "../../static/create/look-page.js";
 import { loadLook, settingsToml, TYPES, PLAYER_TYPES, TEAM_TYPES } from "../../static/create/look.js";
@@ -58,6 +59,7 @@ function tab(setting = null, { variant = VARIANTS, files = FILES } = {}) {
 test("a setting of each type can be added, and each one starts valid", async () => {
   const t = tab();
   assert.match(t.$("l-view").textContent, /No settings yet/);
+  assert.equal(t.$("l-sets-note").textContent, "Once a setting is changed here, manifest.toml's [[setting]] tables are written afresh, so comments inside them aren't kept. The rest of the manifest stays as written.");
   for (const type of TYPES) await t.add(type);
   const rows = t.rows();
   assert.equal(rows.length, TYPES.length);
@@ -240,6 +242,95 @@ test("a variant setting's default is picked from the set's cards", async () => {
   radios[1].checked = true;
   await radios[1].fire("change");
   assert.equal(t.rows()[0].default, "red");
+});
+
+test("previews are drawn into canvases from the pack's files, never shown through an image URL", async () => {
+  // /create/* has the CSP img-src 'self': a blob: or data: image would not load there.
+  const made = [];
+  const decoded = [];
+  const was = { url: URL.createObjectURL, bitmap: globalThis.createImageBitmap };
+  URL.createObjectURL = (b) => { made.push(b); return "blob:x"; };
+  globalThis.createImageBitmap = async (blob) => { decoded.push(blob); return { width: 1280, height: 720, close() {} }; };
+  try {
+    const pics = [{ path: "assets/sky/blue/p.png", data: new Uint8Array([7]) }];
+    const variant = [{ ...VARIANTS[0], preview: "assets/sky/blue/p.png" }, VARIANTS[1]];
+    const t = tab([{ key: "sky", type: "variant", name: "Sky", from: "sky" }], { variant, files: [...FILES, ...pics] });
+    const all = t.$("l-view").all();
+    assert.equal(all.filter((e) => e.tagName === "IMG").length, 0, "no <img> at all");
+    const canvases = all.filter((e) => e.tagName === "CANVAS");
+    // One in the variants column, one on the default's card for blue; red has no preview.
+    assert.equal(canvases.length, 2);
+    assert.equal(canvases[0].className, "c2-lkvpic");
+    assert.equal(canvases[1].parent.className, "hl-pic");
+    assert.deepEqual([canvases[1].width, canvases[1].height], [320, 180]);
+    const drawn = [];
+    for (const c of canvases) c.getContext = () => ({ drawImage: (...a) => drawn.push(a.slice(1)) });
+    await tick();
+    assert.equal(decoded.length, 1, "each file decoded once");
+    assert.deepEqual(drawn, [[0, 0, 1280, 720, 0, 0, 320, 180], [0, 0, 1280, 720, 0, 0, 320, 180]]);
+    assert.equal(made.length, 0, "no object URL made");
+  } finally {
+    URL.createObjectURL = was.url;
+    if (was.bitmap === undefined) delete globalThis.createImageBitmap; else globalThis.createImageBitmap = was.bitmap;
+  }
+  // And none in the source: the Look tab and the controls it borrows make no image URL.
+  for (const f of ["../../static/create/look-page.js", "../../static/look-editor.js", "../../static/layout-picker.js"]) {
+    assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), "utf8"), /createObjectURL|["'`]blob:|["'`]data:image/, f);
+  }
+});
+
+test("the creator page links a rule for every class the borrowed Look controls draw", () => {
+  // The default's controls come from the owner's Look editor; their rules must reach /create/2/,
+  // not only the owner page's own stylesheet.
+  const root = new URL("../../", import.meta.url);
+  const sheet = (href, seen = new Set()) => {
+    if (seen.has(href)) return "";
+    seen.add(href);
+    const css = readFileSync(new URL(href.replace(/^\//, ""), root), "utf8");
+    return css + [...css.matchAll(/@import url\("([^"]+)"\)/g)].map((m) => sheet(m[1], seen)).join("\n");
+  };
+  const html = readFileSync(new URL("templates/create2.html", root), "utf8");
+  const css = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((m) => sheet(m[1])).join("\n");
+  assert.doesNotMatch(html, /owner-settings\.css/, "not the owner page's whole sheet");
+  const t = tab([
+    { key: "sky", type: "variant", name: "Sky", from: "sky" },
+    { key: "mode", type: "choice", name: "Mode", choices: [{ id: "a", name: "A" }, { id: "b", name: "B" }] },
+    { key: "c", type: "color", name: "C", palette: ["#FF0000", "#00FF00"], default: "#FF0000", per_team: 2 },
+    { key: "at", type: "anchor", name: "At", default: { anchor: "tl" } },
+    { key: "s", type: "scale", name: "S" }, { key: "v", type: "volume", name: "V" }, { key: "b", type: "bool", name: "B" },
+    { key: "t", type: "text", name: "T", default: "", tokens: ["team"] },
+  ]);
+  const used = new Set();
+  for (const e of t.$("l-view").all()) {
+    if (!e.className || !e.parent) continue;
+    let p = e; let inDefault = false;
+    while (p) { if (p.className === "c2-lkdefault") { inDefault = true; break; } p = p.parent; }
+    if (inDefault) for (const c of e.className.split(/\s+/)) if (/^(hl|lk)-/.test(c)) used.add(c);
+  }
+  for (const c of ["hl-grid", "hl-card", "hl-pic", "hl-body", "hl-dot", "lk-cards"]) used.add(c);
+  // A class with a rule somewhere on the site must have it here too (some, like lk-cell, are only
+  // hooks, styled through their parent).
+  const ruleFor = (c, text) => new RegExp(`\\.${c}(?![\\w-])`).test(text);
+  const site = ["static/owner-settings.css", "static/look-editor.css", "static/layout-picker.css"].map((f) => readFileSync(new URL(f, root), "utf8")).join("\n");
+  const styled = [...used].filter((c) => ruleFor(c, site));
+  assert.ok(styled.includes("hl-card") && styled.includes("lk-cards"), "the cards are among them");
+  assert.deepEqual(styled.filter((c) => !ruleFor(c, css)), []);
+});
+
+test("a preview that isn't 16:9 is cropped to fill its canvas", async () => {
+  const was = globalThis.createImageBitmap;
+  globalThis.createImageBitmap = async () => ({ width: 400, height: 400, close() {} });
+  try {
+    const variant = [{ ...VARIANTS[0], preview: "assets/sky/blue/p.png" }];
+    const t = tab(null, { variant, files: [...FILES, { path: "assets/sky/blue/p.png", data: new Uint8Array([1]) }] });
+    const c = t.$("l-view").all().find((e) => e.tagName === "CANVAS");
+    const drawn = [];
+    c.getContext = () => ({ drawImage: (...a) => drawn.push(a.slice(1)) });
+    await tick();
+    assert.deepEqual(drawn, [[0, 87.5, 400, 225, 0, 0, 320, 180]]);
+  } finally {
+    if (was === undefined) delete globalThis.createImageBitmap; else globalThis.createImageBitmap = was;
+  }
 });
 
 test("settings move within their group and can be removed and put back", async () => {

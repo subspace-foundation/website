@@ -170,7 +170,7 @@ export function createLookView({ $, el, session, onChange }) {
   let removed = null; // { row, at }: the last setting removed, to put back
   const local = new Map(); // "i:field" → a problem the page catches before look.js could (a number that isn't one)
   let cards = []; // per row: { msgs: Map(field → p), drawDefault(), legend }
-  let previews = new Map(); // a variant's preview path → an object URL
+  let bitmaps = new Map(); // a variant's preview path → a promise of its ImageBitmap (or null)
   let look = { variants: [], settings: [], problems: [] };
   let keyWas = new WeakMap(); // row → its key before the edit being typed
   // A press in progress: a redraw waits for its release, or the click it makes would be lost
@@ -200,8 +200,8 @@ export function createLookView({ $, el, session, onChange }) {
     removed = null;
     local.clear();
     keyWas = new WeakMap();
-    for (const url of previews.values()) URL.revokeObjectURL?.(url);
-    previews = new Map();
+    for (const p of bitmaps.values()) p.then((b) => b?.close?.());
+    bitmaps = new Map();
   }
 
   function changed() {
@@ -212,17 +212,33 @@ export function createLookView({ $, el, session, onChange }) {
     look = loadLook(rows.length ? rows : null, variantRows(), paths());
   }
 
-  // The variants with their previews as pictures the page can show (a pack path isn't a URL).
-  function shownVariants() {
-    return look.variants.map((v) => {
-      if (!v.preview) return v;
-      if (!previews.has(v.preview)) {
-        const f = (session()?.files ?? []).find((x) => x.path === v.preview);
-        previews.set(v.preview, f && typeof URL.createObjectURL === "function" ? URL.createObjectURL(new Blob([f.data], { type: "image/png" })) : "");
-      }
-      return { ...v, preview: previews.get(v.preview) };
-    });
+  // A preview is a file of the pack, not a URL of the site, and the page's CSP (img-src 'self')
+  // loads no other image: so it is decoded to an ImageBitmap, as the asset thumbnails are, and
+  // drawn into a canvas. Each file is decoded once.
+  function bitmapOf(path) {
+    if (!bitmaps.has(path)) {
+      const f = (session()?.files ?? []).find((x) => x.path === path);
+      bitmaps.set(path, f && typeof createImageBitmap === "function"
+        ? createImageBitmap(new Blob([f.data], { type: "image/png" })).catch(() => null)
+        : Promise.resolve(null));
+    }
+    return bitmaps.get(path);
   }
+
+  /** A variant's preview as a 16:9 canvas, the picture cropped to fill it; null when it has none. */
+  function picture(v, cls = "") {
+    if (!v.preview) return null;
+    const c = el("canvas", { width: 320, height: 180, class: cls, "aria-hidden": "true" });
+    bitmapOf(v.preview).then((b) => {
+      const g = b && c.getContext?.("2d");
+      if (!g) return;
+      const k = Math.max(c.width / b.width, c.height / b.height);
+      const w = c.width / k, h = c.height / k;
+      g.drawImage(b, (b.width - w) / 2, (b.height - h) / 2, w, h, 0, 0, c.width, c.height);
+    });
+    return c;
+  }
+  kit.picture = (card) => picture(card);
 
   // ---- drawing ----------------------------------------------------------------------------------
 
@@ -237,7 +253,9 @@ export function createLookView({ $, el, session, onChange }) {
       el("p", { class: "c2-lkroom", id: "l-room", role: "status" }),
       el("p", { class: "c2-msg", id: "l-tablemsg", role: "status" }));
     const settingsCol = el("div", { class: "c2-lkcol c2-lksettings", "aria-labelledby": "l-sets-h" },
-      el("h2", { class: "c2-sub", id: "l-sets-h", textContent: "Settings" }));
+      el("h2", { class: "c2-sub", id: "l-sets-h", textContent: "Settings" }),
+      // The rewrite writes the tables afresh (open.js rewriteManifest): said where the author edits them.
+      el("p", { class: "c2-note", id: "l-sets-note", textContent: "Once a setting is changed here, manifest.toml's [[setting]] tables are written afresh, so comments inside them aren't kept. The rest of the manifest stays as written." }));
     if (unreadable) {
       settingsCol.append(el("p", { class: "c2-msg err", textContent: "manifest.toml's setting isn't a list of tables, so the game loads this pack without look settings. Starting again leaves the rest of the manifest as it is." }),
         btn("Start again with no settings", () => { unreadable = false; rows = []; changed(); render({ focus: "l-addtype" }); }));
@@ -333,7 +351,7 @@ export function createLookView({ $, el, session, onChange }) {
       el("p", { class: "c2-note", textContent: "Folders of art, sound or fonts the pack ships, in sets; the first of each set is its default, and a variant's missing files fall back to it. A variant setting picks one. They're kept as manifest.toml has them." }));
     const problem = look.problems.find((p) => p.code.startsWith("variant_"));
     if (problem) col.append(el("p", { class: "c2-msg err", role: "status", textContent: `${problem.message} With this problem the game loads the pack without its variants.` }));
-    const shown = shownVariants();
+    const shown = look.variants;
     if (!shown.length) {
       if (!problem) col.append(el("p", { class: "c2-note", textContent: "This pack has no variants." }));
       return col;
@@ -342,7 +360,7 @@ export function createLookView({ $, el, session, onChange }) {
       const list = shown.filter((v) => v.set === set);
       col.append(el("h3", { class: "c2-lkgname", textContent: set }),
         el("ul", { class: "c2-lkvlist" }, ...list.map((v, n) => el("li", { class: "c2-lkvar" },
-          v.preview ? el("img", { class: "c2-lkvpic", src: v.preview, alt: "" }) : el("span", { class: "c2-lkvpic c2-lkvnone", "aria-hidden": "true" }),
+          picture(v, "c2-lkvpic") ?? el("span", { class: "c2-lkvpic c2-lkvnone", "aria-hidden": "true" }),
           el("span", { class: "c2-lkvtext" },
             el("span", { class: "c2-lkvname", textContent: v.name }),
             el("code", { class: "c2-lkvdir", textContent: v.dir })),
@@ -649,8 +667,7 @@ export function createLookView({ $, el, session, onChange }) {
     const s = settingOf(row, variantRows(), paths());
     if (!s) return el("p", { class: "c2-note", textContent: "Fix the setting's type or range first: the default is picked within it." });
     let value = defaultShown(row, s);
-    const variants = shownVariants();
-    const { node } = lookControl(kit, { s, narrow: {} }, variants, `l-${i}-default`, () => value, (v) => {
+    const { node } = lookControl(kit, { s, narrow: {} }, look.variants, `l-${i}-default`, () => value, (v) => {
       if (hasNaN(v)) {
         local.set(`${i}:default`, "Type a number.");
         refresh();

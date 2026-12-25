@@ -2,7 +2,7 @@
 // Its box in the Features part is tested in owner-features.test.mjs. Run: node --test 'tests/zones/*.test.mjs'
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isLayoutField, catalogueLayouts, layoutOptions, layoutNow, layoutArgs, layoutName } from "../../static/layout-picker.js";
+import { isLayoutField, catalogueLayouts, layoutOptions, layoutNow, layoutArgs, layoutName, layoutCards } from "../../static/layout-picker.js";
 
 const LAYOUTS = [
   { id: "classic", name: "Classic", description: "A panel at the top." },
@@ -54,4 +54,42 @@ test("the layout in use, the args a pick sends, and its name", () => {
   assert.deepEqual(layoutArgs(o, "classic"), { layout: null });
   assert.equal(layoutName(o, "minimal"), "Minimal");
   assert.equal(layoutName(o, "nope"), "nope");
+});
+
+test("the cards' rules live in layout-picker.css, which the owner page's sheet imports", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (f) => readFileSync(new URL(`../../static/${f}`, import.meta.url), "utf8");
+  const own = read("owner-settings.css");
+  const cards = read("layout-picker.css");
+  assert.match(own, /^@import url\("\/static\/layout-picker\.css"\);$/m);
+  for (const c of ["hl-grid", "hl-card", "hl-pic", "hl-body", "hl-name", "hl-dot", "hl-desc", "hl-tags", "hl-tag", "hl-nopic"]) {
+    assert.match(cards, new RegExp(`\\.${c}(?![\\w-])`), c);
+    assert.doesNotMatch(own, new RegExp(`^\\s*\\.${c}(?![\\w-])`, "m"), `${c} only once`);
+  }
+  assert.match(cards, /\.hl-pic canvas \{/, "a drawn picture fills its box too");
+});
+
+// A small stand-in for the page's el(tag, class, text).
+function fakeEl(tag, cls = "", text) {
+  const node = { tagName: tag.toUpperCase(), className: cls, textContent: text ?? "", children: [], attrs: {},
+    append(...kids) { this.children.push(...kids); }, setAttribute(k, v) { this.attrs[k] = v; },
+    classList: { add(c) { node.className = `${node.className} ${c}`.trim(); } } };
+  return node;
+}
+const walk = (n) => [n, ...(n.children || []).flatMap(walk)];
+
+test("each card shows its picture as an image of the site, or as the page draws it", () => {
+  const plain = layoutCards(fakeEl, { layouts: LAYOUTS }, "classic", "lab");
+  const imgs = walk(plain.group).filter((n) => n.tagName === "IMG");
+  assert.deepEqual(imgs.map((i) => i.src), ["/s/m.jpg"], "the owner page: its catalogue's pictures");
+  assert.match(plain.group.children[0].className, /hl-nopic/);
+  const drawn = [];
+  const picture = (l) => { drawn.push(l.id); return l.id === "classic" ? fakeEl("canvas") : null; };
+  const drawnCards = layoutCards(fakeEl, { layouts: LAYOUTS, picture }, "classic", "lab");
+  assert.deepEqual(drawn, ["classic", "minimal", "big-score"]);
+  const nodes = walk(drawnCards.group);
+  assert.equal(nodes.filter((n) => n.tagName === "IMG").length, 0, "no image URL when the page draws them");
+  assert.equal(nodes.filter((n) => n.tagName === "CANVAS").length, 1);
+  assert.doesNotMatch(drawnCards.group.children[0].className, /hl-nopic/);
+  assert.match(drawnCards.group.children[1].className, /hl-nopic/, "nothing drawn: no picture, though it has a preview URL");
 });

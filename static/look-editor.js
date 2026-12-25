@@ -511,7 +511,8 @@ let seq = 0;
 /**
  * The control of a look setting's value: { node, inputs, base? }. `r` is { s, narrow } (a row of
  * lookRows), `id` the row's id (its name is `${id}-name`, its hint `${id}-hint`), `value()` the value
- * now and `set(value)` takes a new one. `kit` has el, button and, for per_team rows, teamNames.
+ * now and `set(value)` takes a new one. `kit` has el, button, for per_team rows teamNames, and
+ * optionally picture(card), which draws a card's picture (layoutCards).
  * The owner's Look editor and the pack creator's Look tab both draw values with it.
  */
 export function lookControl(kit, r, variants, id, value, set) {
@@ -520,7 +521,8 @@ export function lookControl(kit, r, variants, id, value, set) {
   const v = value();
   const described = (i) => { i.setAttribute("aria-describedby", `${id}-hint`); return i; };
   if (s.type === "variant" || s.type === "choice") {
-    const opts = { layouts: cardsOf(s, variants, narrow) };
+    // kit.picture, when the page has one, draws each card's picture (see layoutCards).
+    const opts = { layouts: cardsOf(s, variants, narrow), ...(kit.picture ? { picture: kit.picture } : {}) };
     const { group, cards } = layoutCards(el, opts, v, `${id}-name`);
     group.className = "hl-grid lk-cards";
     for (const c of cards) {

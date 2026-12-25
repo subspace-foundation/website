@@ -336,7 +336,7 @@ button.c2-token:hover { border-color: var(--muted); }
 .c2-lkgname { margin: 14px 0 6px; font: 600 12px/1.4 var(--text); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .c2-lkvlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .c2-lkvar { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: var(--r); background: var(--ground); }
-.c2-lkvpic { width: 56px; height: 32px; object-fit: cover; border-radius: var(--r-s); background: var(--raised); }
+.c2-lkvpic { display: block; flex: none; width: 56px; height: 32px; object-fit: cover; border-radius: var(--r-s); background: var(--raised); }
 .c2-lkvnone { display: block; background: repeating-linear-gradient(135deg, var(--raised) 0 6px, var(--surface) 6px 12px); }
 .c2-lkvtext { display: grid; min-width: 0; }
 .c2-lkvname { overflow-wrap: anywhere; }

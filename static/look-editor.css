@@ -29,8 +29,8 @@ legend.lk-lab + * { clear: both; }
 .lk-hint[data-kind="err"] { color: var(--err, #F2728A); }
 .lk-hint[data-kind="info"] { color: var(--warn, #F5B94A); }
 
-/* cards: the layout picker's (owner-settings.css), smaller */
-.lk .lk-cards { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 8px; }
+/* cards: the layout picker's (layout-picker.css), smaller; wherever a Look control is drawn */
+.lk-cards.hl-grid { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 8px; }
 .lk-cards .hl-body { padding: 8px 10px 10px; }
 
 /* colours */
@@ -126,7 +126,7 @@ legend.lk-lab + * { clear: both; }
   .lk-screen { aspect-ratio: 16 / 8; }
   .lk-acts .btn { padding-inline: 12px; }
   .lk-pnote, .lk-summary { display: none; }
-  .lk .lk-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lk-cards.hl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lk-cards .hl-card { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .lk-cards .hl-pic { border-right: 0; border-bottom: 1px solid var(--line); }
   .lk-team { flex: 1 1 100%; }
