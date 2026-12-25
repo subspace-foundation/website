@@ -82,10 +82,11 @@ only. The secret key never comes near this or any other repository, CI, or the s
    packs' signatures, then signs each of those bundles (`oss-pack feature sign`). Only oss-pack
    reads the key. Every `.pack.sig` and `.feature.sig` it writes goes in `--sign-to`, and the
    `.pack.sig` files also go here. It checks each new signature, and that each signed bundle with
-   a pack carries the pack's signature. If the build after the packs are signed fails (say
-   `untrusted_key`: the key isn't in `[feature_catalogue] keys`), it removes the `.pack.sig` files
-   it wrote. The build it leaves in `--out` is unsigned, for signing only: build the site again
-   before deploying it.
+   a pack carries the pack's signature. It never overwrites a file: if one it would write is in
+   `--sign-to` already, it stops before signing anything. If anything fails once it has started
+   signing the packs (say the build after them fails with `untrusted_key`: the key isn't in
+   `[feature_catalogue] keys`), it removes the `.pack.sig` files it wrote, and only those. The build
+   it leaves in `--out` is unsigned, for signing only: build the site again before deploying it.
 3. **Or sign by hand, in the same order.** Sign each pack's archive (the zip in the bundle's `pack/`)
    first with `oss-pack pack sign <pack zip> --key <key file> -o features/<pack id>-<version>.pack.sig`,
    build with `--unsigned` again, and only then sign each bundle, today Escort and the voice menu:

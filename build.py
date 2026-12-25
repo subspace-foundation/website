@@ -542,7 +542,9 @@ class Feature:
     pack_settings: dict = field(default_factory=dict)  # [pack_settings], key -> {"type", "from", "choices"} or {"type", "min", "max"}
     signature: str = ""  # the signature file's text; "" in an --unsigned build
     key: str = ""  # the publisher key that signed it
-    # The pack's own signature the bundle carries (feature-bundle 0.13.0), as text; "" for none.
+    # The pack's own signature (feature-bundle 0.13.0), as text; "" for none: the one the bundle
+    # carries, or, for a bundle that doesn't (one kept as it was signed, or a prebuilt one), the one
+    # in features/ that is published beside it once it verifies (beside_pack_signature).
     pack_signature: str = ""
     source_url: str = ""
     source_name: str = ""
@@ -572,8 +574,9 @@ class Feature:
             "size": self.size,
             "signature": self.signature,
             "publisher_key": self.key or None,
-            # The pack's own signature, carried in the bundle and published beside it
-            # (/features/files/<pack id>-<version>.pack.sig); null when the bundle carries none.
+            # The pack's own signature, published beside the bundle
+            # (/features/files/<pack id>-<version>.pack.sig): the one it carries, or the verified one
+            # from features/ for a kept or prebuilt bundle that doesn't; null when there is none.
             "pack_signature": self.pack_signature or None,
             "module": {"id": self.module["id"], "api": self.module["api"]} if self.module else None,
             # The module's [[setting]] tables, for the Add form on My zones (spec lua-server-api,
@@ -3959,33 +3962,47 @@ def sign_bundles(out: Path, key: Path, sign_to: Path, oss_pack: str | None = Non
         return [z for z in sorted(files.glob("*.feature.zip"))
                 if not (signatures / (z.name.removesuffix(".zip") + ".sig")).is_file()]
 
-    wrote: list[str] = []
     todo = pending()
+    packs: dict[str, Path] = {}  # each pack with no .pack.sig in features/ -> a bundle that holds it
     for z in todo:
         pk = built_pack(z)
-        if not pk or (signatures / f"{pk[0]}-{pk[1]}.pack.sig").is_file():
-            continue
-        name = f"{pk[0]}-{pk[1]}"
-        with tempfile.TemporaryDirectory() as t:
-            archive = Path(t) / f"{name}.zip"
-            with zipfile.ZipFile(z) as zf:
-                archive.write_bytes(zf.read(f"pack/{name}.zip"))
-            run_oss_pack(tool, ["pack", "sign", archive, "--key", key, "-o", signatures / f"{name}.pack.sig"],
-                         f"pack {name}: oss-pack pack sign")
-        shutil.copyfile(signatures / f"{name}.pack.sig", sign_to / f"{name}.pack.sig")
-        wrote.append(f"{name}.pack.sig")
-    if wrote:
-        try:
+        if pk and not (signatures / f"{pk[0]}-{pk[1]}.pack.sig").is_file():
+            packs.setdefault(f"{pk[0]}-{pk[1]}", z)
+    # Nothing that was there before the run is overwritten, and so the cleanup below, which removes
+    # only what this run wrote, never removes one either
+    there = [n for n in [f"{p}.pack.sig" for p in packs] + [z.name.removesuffix(".zip") + ".sig" for z in todo]
+             if (sign_to / n).exists()]
+    if there:
+        raise PackError(f"{sign_to / there[0]} is there already: move it away, or sign into an empty "
+                        f"--sign-to; nothing was signed")
+    same = sign_to.resolve() == signatures.resolve()
+
+    wrote: list[str] = []
+    try:
+        for name, z in packs.items():
+            with tempfile.TemporaryDirectory() as t:
+                archive = Path(t) / f"{name}.zip"
+                with zipfile.ZipFile(z) as zf:
+                    archive.write_bytes(zf.read(f"pack/{name}.zip"))
+                wrote.append(f"{name}.pack.sig")
+                run_oss_pack(tool, ["pack", "sign", archive, "--key", key, "-o", signatures / f"{name}.pack.sig"],
+                             f"pack {name}: oss-pack pack sign")
+            if not same:
+                shutil.copyfile(signatures / f"{name}.pack.sig", sign_to / f"{name}.pack.sig")
+        if wrote:
             todo = pending()
-        except PackError:
-            # say [untrusted_key]: the key signing isn't one the catalogue trusts, so the .pack.sig
-            # files just written could never be published; none is left behind
-            for name in wrote:
-                (signatures / name).unlink(missing_ok=True)
-                (sign_to / name).unlink(missing_ok=True)
-            raise
+    except BaseException:
+        # say [untrusted_key] (the key isn't one the catalogue trusts), or any other failure: the
+        # .pack.sig files this run wrote could never be published, so none is left behind. Each was
+        # new (checked above), so no signature from before the run is removed.
+        for name in wrote:
+            (signatures / name).unlink(missing_ok=True)
+            (sign_to / name).unlink(missing_ok=True)
+        raise
     for z in todo:
         sig = sign_to / (z.name.removesuffix(".zip") + ".sig")
+        if sig.exists():
+            raise PackError(f"{sig} is there already: move it away, or sign into an empty --sign-to")
         run_oss_pack(tool, ["feature", "sign", z, "--key", key, "-o", sig], f"{z.name}: oss-pack feature sign")
         m = SIG_TEXT.match(sig.read_text("utf-8"))
         run_oss_pack(tool, ["feature", "check", z, "--sig", sig, "--trust", m.group(1)],

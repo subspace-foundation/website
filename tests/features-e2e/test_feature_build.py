@@ -277,12 +277,78 @@ class FeatureBundles(unittest.TestCase):
 
     def test_sign_takes_back_the_pack_signatures_when_the_catalogue_does_not_trust_its_key(self):
         signed = self.d / "signed"
+        # website#566: signatures from before the run, in features/ and in --sign-to, stay
+        (self.sigs / "example.other-1.0.0.pack.sig").write_text("from before\n")
+        signed.mkdir()
+        (signed / "example.other-1.0.0.pack.sig").write_text("from before too\n")
         _, other_public = self.other_key()
         with self.assertRaisesRegex(build.PackError, r"\[untrusted_key\]"):
             build.sign_bundles(self.d / "unsigned", self.key, signed, oss_pack=OSS_PACK, signatures=self.sigs,
                                **self.build_kw([other_public]))
+        self.assertEqual([p.name for p in self.sigs.glob("*.pack.sig")], ["example.other-1.0.0.pack.sig"])
+        self.assertEqual((self.sigs / "example.other-1.0.0.pack.sig").read_text(), "from before\n")
+        self.assertEqual([p.name for p in signed.glob("*.pack.sig")], ["example.other-1.0.0.pack.sig"])
+        self.assertEqual((signed / "example.other-1.0.0.pack.sig").read_text(), "from before too\n")
+
+    def test_sign_takes_back_the_pack_signatures_on_any_failure_of_the_build_after_them(self):
+        signed = self.d / "signed"
+        real, calls = build.build, []
+
+        def second_fails(*a, **kw):
+            calls.append(1)
+            if len(calls) == 2:
+                raise subprocess.CalledProcessError(1, ["git", "fetch"])
+            return real(*a, **kw)
+
+        with unittest.mock.patch.object(build, "build", side_effect=second_fails), \
+                self.assertRaises(subprocess.CalledProcessError):
+            build.sign_bundles(self.d / "unsigned", self.key, signed, oss_pack=OSS_PACK, signatures=self.sigs,
+                               **self.build_kw([self.public]))
+        self.assertEqual(len(calls), 2)
         self.assertEqual(list(self.sigs.glob("*.pack.sig")), [])
         self.assertEqual(list(signed.glob("*.pack.sig")), [])
+
+    def test_sign_never_overwrites_a_signature_already_in_sign_to(self):
+        signed = self.d / "signed"
+        signed.mkdir()
+        mine = signed / "example.tag-hud-0.1.0.pack.sig"
+        mine.write_text("the maintainer's\n")
+        with self.assertRaisesRegex(build.PackError, r"example\.tag-hud-0\.1\.0\.pack\.sig is there already: .*"
+                                                     r"nothing was signed"):
+            build.sign_bundles(self.d / "unsigned", self.key, signed, oss_pack=OSS_PACK, signatures=self.sigs,
+                               **self.build_kw([self.public]))
+        self.assertEqual(mine.read_text(), "the maintainer's\n")
+        self.assertEqual(list(self.sigs.glob("*.sig")), [])
+        self.assertEqual(sorted(p.name for p in signed.iterdir()), ["example.tag-hud-0.1.0.pack.sig"])
+
+    def test_sign_never_overwrites_a_feature_signature_already_in_sign_to(self):
+        signed = self.d / "signed"
+        signed.mkdir()
+        mine = signed / "example.tag-run-0.3.0.feature.sig"
+        mine.write_text("the maintainer's\n")
+        with self.assertRaisesRegex(build.PackError, r"example\.tag-run-0\.3\.0\.feature\.sig is there already"):
+            build.sign_bundles(self.d / "unsigned", self.key, signed, oss_pack=OSS_PACK, signatures=self.sigs,
+                               **self.build_kw([self.public]))
+        self.assertEqual(mine.read_text(), "the maintainer's\n")
+        self.assertEqual(list(self.sigs.glob("*.sig")), [])
+
+    def test_a_prebuilt_bundle_s_pack_signature_for_another_archive_stops_the_build(self):
+        first = self.d / "unsigned"
+        self.run_build(first, [self.public], unsigned=True)
+        _, sig_name = self.pack_archive(first)
+        prebuilt = self.src / "dist-bundles" / self.bundle(first).name
+        prebuilt.parent.mkdir()
+        prebuilt.write_bytes(self.bundle(first).read_bytes())
+        self.oss("pack", "sign", self.src / "examples" / "hello.zip", "--key", self.key, "-o", self.sigs / sig_name)
+        sources = self.sources([self.public])
+        sources.write_text(sources.read_text().replace(
+            'folder = "features/tag-run"\npack = "packs/tag-hud"',
+            f'bundle = "dist-bundles/{prebuilt.name}"'))
+        self.assertIn("bundle = ", sources.read_text())
+        with self.assertRaisesRegex(build.PackError,
+                                    rf"pack verify of features/{re.escape(sig_name)}: .*\[bad_signature\]"):
+            build.build(self.d / "dist", local=self.src, sources_file=sources, cache=self.d / "cache",
+                        releases={}, oss_pack=OSS_PACK, unsigned=True, signatures=self.sigs)
 
     def test_a_signature_from_a_key_not_trusted_stops_the_build(self):
         first = self.d / "unsigned"
