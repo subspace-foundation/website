@@ -140,7 +140,8 @@ test("a BMP's pixels, top row first", () => {
 
 test("a graphic is drawn whole and plays nothing (sprites.js plays the Foundry's); a map is drawn from its tiles", async () => {
   const doc = canvasDoc();
-  const g = await preview(doc, "graphic", bmp(360, 144, 8, { pixels: true }), { label: "Preview of ship1" });
+  // a ship's sheet, said as callers used to say it: the old player cropped it to one 36 px frame
+  const g = await preview(doc, "graphic", bmp(360, 144, 8, { pixels: true }), { sheet: "ship1", label: "Preview of ship1" });
   const c = g.querySelector("canvas");
   assert.equal(c.width, 360);
   assert.equal(c.drawn.width, 360);

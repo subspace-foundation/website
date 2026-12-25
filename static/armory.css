@@ -43,9 +43,7 @@
 .am-pv .pv, .am-pv canvas { max-width: 100%; }
 .am-pv canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
 .am-pv-map canvas, .am-pv-tileset canvas { width: 100%; height: auto; }
-.am-pv-graphic canvas { width: auto; height: 72px; max-width: 100%; }
 .am-pv-banner canvas { width: 96px; height: 64px; }
-.am-pv .pv[tabindex]:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 .am-pv .pv-none { margin: 0; font-size: 13px; color: var(--muted); text-align: center; background: transparent; }
 .am-upfields .am-pv { width: 240px; }
 @media (max-width: 560px) { .am-pv, .am-upfields .am-pv { width: 100%; } }
