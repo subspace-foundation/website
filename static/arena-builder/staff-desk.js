@@ -94,41 +94,31 @@ export async function showStaffDesk(box, ctx) {
 
 /** The Zone arenas section: the arenas list_arenas gives that have no owner's record, each with
     Open and, where the zone offers adopt_arena, Give it an owner. Public (numbered) arenas are
-    left out: they can't be given an owner. So are those in `logged` (names the arena log shows a
-    record for). The rest are asked about one at a time; any the zone refused or didn't answer for
-    are named, as the list may be missing them. */
+    left out: they can't be given an owner. A zone that speaks zone-link 0.25.0 says which with each
+    arena's `record` (false: a zone arena), so nothing more is asked (website#481). An older zone is
+    asked arena_status one arena at a time, after the log, skipping `logged` (names the arena log
+    shows a record for); a "Reading…" line shows meanwhile and each zone arena is drawn as its
+    answer comes. Any the zone refused or didn't answer for are named, as the list may be missing
+    them. */
 async function zoneArenas(sec, ctx, logged = new Set()) {
   const { el, ask, zoneMessage, left, zid, info } = ctx;
   sec.append(el("p", "hint", "Arenas from the zone's own configuration, with no owner yet. Staff change them on their page; giving one an owner gives it the owner tools."));
   const gaps = el("p", "formmsg sd-zone-gaps");
   gaps.hidden = true;
+  const reading = el("p", "hint sd-zone-reading");
+  reading.hidden = true;
   const body = el("div", "sd-zone-list");
-  sec.append(gaps, body);
+  sec.append(gaps, reading, body);
   const r = await ask(zid, "list_arenas");
   if (left()) return;
   if (!r || !r.ok) { body.append(el("p", "formmsg", r ? zoneMessage(r) : "The zone did not answer.")); return; }
-  const listed = r.data && r.data.ok && Array.isArray(r.data.ok.arenas) ? r.data.ok.arenas : [];
-  const names = [...new Set(listed.filter((a) => a && typeof a.name === "string" && !/^[0-9]+$/.test(a.name)).map((a) => a.name.toLowerCase()))]
-    .filter((n) => !logged.has(n)).sort();
-  const zoneOnes = [], failed = [];
-  let why = null;
-  for (const n of names) {
-    const s = await ctx.arenaState(n);
-    if (left()) return;
-    if (s.state === "none") zoneOnes.push(n);
-    else if (s.state === "failed") { failed.push(n); if (!why) why = s.r; }
-  }
-  if (failed.length) {
-    const words = why ? zoneMessage(why) : "The zone did not answer.";
-    gaps.textContent = `This list may be incomplete: the zone didn't say whether ${failed.join(", ")} ${failed.length === 1 ? "has" : "have"} an owner. ${words}`;
-    gaps.hidden = false;
-  }
-  if (!zoneOnes.length) {
-    body.append(el("p", "hint", failed.length ? "No arena the zone answered for is without an owner." : "Every arena the zone lists has an owner's record."));
-    return;
-  }
+  const listed = r.data && r.data.ok && Array.isArray(r.data.ok.arenas) ? r.data.ok.arenas.filter((a) => a && typeof a.name === "string") : [];
+  const says = listed.some((a) => typeof a.record === "boolean");
+  const named = (a) => !/^[0-9]+$/.test(a.name);
   const adopts = zoneOffers(info, "adopt_arena");
-  for (const name of zoneOnes) {
+  let shown = 0;
+  const draw = async (name) => {
+    shown++;
     const row = el("div", "sd-zone-arena");
     row.dataset.arena = name;
     const line = el("div", "sd-zone-line");
@@ -139,6 +129,32 @@ async function zoneArenas(sec, ctx, logged = new Set()) {
     row.append(line);
     body.append(row);
     if (adopts) await ctx.adopt(name, row);
-    if (left()) return;
+  };
+  const failed = [];
+  let why = null;
+  if (says) {
+    const zoneOnes = [...new Set(listed.filter((a) => named(a) && a.record === false).map((a) => a.name.toLowerCase()))].sort();
+    for (const name of zoneOnes) {
+      await draw(name);
+      if (left()) return;
+    }
+  } else {
+    const names = [...new Set(listed.filter(named).map((a) => a.name.toLowerCase()))].filter((n) => !logged.has(n)).sort();
+    for (const [k, n] of names.entries()) {
+      reading.textContent = `Reading which arenas have an owner: ${k + 1} of ${names.length}…`;
+      reading.hidden = false;
+      const s = await ctx.arenaState(n);
+      if (left()) return;
+      if (s.state === "none") await draw(n);
+      else if (s.state === "failed") { failed.push(n); if (!why) why = s.r; }
+      if (left()) return;
+    }
+    reading.hidden = true;
   }
+  if (failed.length) {
+    const words = why ? zoneMessage(why) : "The zone did not answer.";
+    gaps.textContent = `This list may be incomplete: the zone didn't say whether ${failed.join(", ")} ${failed.length === 1 ? "has" : "have"} an owner. ${words}`;
+    gaps.hidden = false;
+  }
+  if (!shown) body.append(el("p", "hint", failed.length ? "No arena the zone answered for is without an owner." : "Every arena the zone lists has an owner's record."));
 }

@@ -50,7 +50,9 @@
 .ab-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .ab-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); padding: 12px 14px; }
 .ab-bar .sp { flex: 1; }
-.ab-bar .ma-switch { max-width: 260px; height: 36px; }
+/* the picker grows to fit "· no owner" when there's room, and gives way before the bar wraps (website#481) */
+.ab-bar .ab-arena { flex: 1 1 160px; min-width: 0; max-width: 340px; display: flex; }
+.ab-bar .ma-switch { width: 100%; max-width: 340px; height: 36px; }
 .ab-part { border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); padding: 24px; }
 .ab-part .h2 { margin: 0 0 6px; }
 .ab-part > .ma-part > .ow-part:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
@@ -248,3 +250,7 @@
 .sd-zone-arena .ma-adopt-form { display: grid; gap: 6px; max-width: 360px; margin-top: 8px; }
 .sd-zone-arena .ma-adopt-form .acts { margin-top: 4px; }
 .ma-desk-zone { margin: 12px 0 0; }
+
+/* a zone arena on a zone before zone-link 0.25.0: read-only, and why (website#481) */
+.ab-frozen { margin: 0 0 12px; }
+.sd-zone-reading { margin: 0 0 8px; }
