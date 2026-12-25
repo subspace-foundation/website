@@ -81,7 +81,10 @@ export function unbound(key, b, e) {
   const d = plainValue(b);
   if (key === "anchor") {
     const a = d && typeof d === "object" ? d : {};
-    return { anchor: anchorName(a) === "top-left" ? undefined : anchorName(a), x: (e.x || 0) + (a.dx || 0), y: (e.y || 0) + (a.dy || 0) };
+    const out = { anchor: anchorName(a) === "top-left" ? undefined : anchorName(a), x: (e.x || 0) + (a.dx || 0), y: (e.y || 0) + (a.dy || 0) };
+    // A line's end is from the same base as its start, so the offset moves both.
+    if (e.kind === "line") Object.assign(out, { x2: (e.x2 || 0) + (a.dx || 0), y2: (e.y2 || 0) + (a.dy || 0) });
+    return out;
   }
   if ((key === "text" || key === "title") && typeof d === "string") {
     return { [key]: d.replace(/\{(team|player|score)\}/g, (_, t) => (key === "title" ? "" : t === "team" ? "{me.freq}" : t === "player" ? "{me.name}" : "")) };
@@ -244,6 +247,10 @@ export function withDefaults(design) {
       const a = plainValue(e.anchor);
       out.x = (e.x || 0) + (a?.dx || 0);
       out.y = (e.y || 0) + (a?.dy || 0);
+      if (e.kind === "line") {
+        out.x2 = (e.x2 || 0) + (a?.dx || 0);
+        out.y2 = (e.y2 || 0) + (a?.dy || 0);
+      }
     }
     return out;
   });

@@ -245,6 +245,12 @@ test("set here: the value it drew, as the field takes it", () => {
   assert.deepEqual(unbound("text", { look: "t", default: "{player} ON {team}: {score} {me.kills}" }, e), { text: "{me.name} ON {me.freq}:  {me.kills}" });
   assert.deepEqual(unbound("title", { look: "t", default: "{player} ON {team}" }, e), { title: " ON " }, "a title fills no tokens");
   assert.deepEqual(unbound("opts.color", bindTo(s("team_colors"), 1), e), { "opts.color": "#0000FF" });
+  // A line's end moves with its start: the runtime adds the offset to the base of both.
+  const line = { kind: "line", x: 0, y: 0, x2: 120, y2: 0 };
+  const mc = { look: "p", default: { anchor: "mc", dx: -16, dy: -8 } };
+  assert.deepEqual(unbound("anchor", mc, line), { anchor: "center", x: -16, y: -8, x2: 104, y2: -8 });
+  const laid = withDefaults({ elements: [{ id: "l", layer: "hud", ...line, anchor: mc }] }).elements[0];
+  assert.deepEqual([laid.anchor, laid.x, laid.y, laid.x2, laid.y2], ["center", -16, -8, 104, -8]);
   assert.deepEqual(unbound("asset", bindVariant("skin", "flag.png", LOOK), e), { asset: "assets/skin/red/flag.png" });
   // In the editor, one undo step.
   const ed = new Editor(bound());
