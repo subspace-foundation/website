@@ -3744,25 +3744,26 @@ test("website#481: on an older zone the desk shows Reading… while it asks, and
 
 /* ------------------------------------- website#471: the case reported from Wormhole */
 
-// The eight test arenas installed from foundation-ops: in the zone's configuration, with no
-// owner's record, most of them idle. Only ctf had shown, the player's own.
+// The eight test arenas in the zone's configuration, with no owner's record, most of them idle.
+// Only ctf had shown, the player's own.
 const WORMHOLE_ARENAS = ["npcs", "looklab", "botlab", "race", "modeescort", "modectf", "modehold", "modebaseduel"];
 /** A zone listing the eight with no record beside the player's own ctf. `newer`: it speaks
     zone-link 0.28.0 (my_rights, and list_arenas' `record`), and the player holds zonelink_arenas
-    zone-wide, so list_arenas sets may_edit for none of the eight; else an older zone, which sets
-    may_edit for the player's zonelink_zone and says nothing of records. */
-const wormholeSite = ({ newer }) => {
+    zone-wide; list_arenas sets may_edit for the eight only with `mayEdit` (as 0.43.0 and later do).
+    Else an older zone, which sets may_edit for the player's zonelink_zone and says nothing of
+    records. */
+const wormholeSite = ({ newer, mayEdit = !newer }) => {
   const all = rightsFor();
   all.zone = { group: "sysop", level: "sysop", capabilities: ["zonelink_arenas"] };
   return fakeSite({
-    rights: newer ? all : undefined, myLimit: null, mineRecs: [rec("ctf", "nova")],
+    rights: newer ? all : undefined,
     ops: ["zone_info", "list_arenas", "arena_status", "adopt_arena"],
     scriptOp: (op, a) => {
       const said = (record) => (newer ? { record } : {});
       if (op === "list_my_arenas") return { ok: { arenas: [rec("ctf", "nova")], helping: [], per_player: null } };
       if (op === "list_arenas") return { ok: { arenas: [
         { name: "ctf", live: true, players: 3, may_edit: true, map: null, ...said(true) },
-        ...WORMHOLE_ARENAS.map((name, k) => ({ name, live: k === 0, players: k === 0 ? 1 : 0, may_edit: !newer, map: null, ...said(false) })),
+        ...WORMHOLE_ARENAS.map((name, k) => ({ name, live: k === 0, players: k === 0 ? 1 : 0, may_edit: mayEdit, map: null, ...said(false) })),
       ] } };
       if (op === "arena_status") return a.name === "ctf" ? { ok: { arena: rec("ctf", "nova") } } : { refuse: [409, { error: { code: "zone_error", message: "", zone_code: "not_found" } }] };
       return undefined;
@@ -3771,9 +3772,13 @@ const wormholeSite = ({ newer }) => {
 };
 
 test("website#471: staff see the zone's configured arenas, running or not, as zone arenas with Open and Adopt (the Wormhole case)", async () => {
-  for (const newer of [true, false]) {
-    const why = newer ? "zone-link 0.28.0, zonelink_arenas" : "an older zone, zonelink_zone";
-    const fetch = wormholeSite({ newer });
+  const cases = [
+    { newer: true, mayEdit: false, why: "zone-link 0.28.0, zonelink_arenas" },
+    { newer: true, mayEdit: true, why: "zone-link 0.43.0, zonelink_arenas with may_edit" },
+    { newer: false, mayEdit: true, why: "an older zone, zonelink_zone" },
+  ];
+  for (const { newer, mayEdit, why } of cases) {
+    const fetch = wormholeSite({ newer, mayEdit });
     const { root } = await open("", fetch);
     for (let i = 0; i < 12; i++) await settle();
     const rowOf = (arena) => root.querySelector("#ma-list").querySelectorAll("tr").find((tr) => tr.querySelector("a")?.textContent === arena);
@@ -3788,6 +3793,11 @@ test("website#471: staff see the zone's configured arenas, running or not, as zo
     const ctf = rowOf("ctf");
     assert.ok(ctf, `the player's own ctf: ${why}`);
     assert.doesNotMatch(ctf.textContent, /Zone arena/, `ctf has an owner: ${why}`);
+    // ctf is the player's own: its row says Owner and offers no Adopt (a staff row would)
+    if (newer) {
+      assert.ok(ctf.querySelector(".ma-role-owner"), `ctf: the owner's badge: ${why}`);
+      assert.ok(!ctf.querySelectorAll("a").some((a) => a.textContent === "Adopt"), `ctf: no Adopt: ${why}`);
+    }
     // a zone that says `record` is asked nothing more; an older one, once for each arena with no owner known
     const asked = ops(fetch, "arena_status").map((x) => x.name).sort();
     assert.deepEqual(asked, newer ? [] : [...WORMHOLE_ARENAS].sort(), `arena_status: ${why}`);
