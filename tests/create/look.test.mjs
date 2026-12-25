@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { loadLook, lookScalar, lookRoom, settingsToml, tomlValue, LOOK_ROOM } from "../../static/create/look.js";
+import { loadLook, lookScalar, lookRoom, settingsToml, variantsToml, tomlValue, LOOK_ROOM } from "../../static/create/look.js";
 import { readToml, TomlFloat } from "../../static/create/toml.js";
 import { openPack, rewriteManifest, rewriteProblem, packBytes } from "../../static/create/open.js";
 import { tomlString } from "../../static/create/manifest.js";
@@ -274,6 +274,84 @@ test("the opened-pack report says what look a pack has, or why the game leaves i
   const plain = await openPack(await lookPack(""));
   assert.ok(!plain.checks.some((c) => c.text.startsWith("Look")), "a pack with no look says nothing of one");
   assert.deepEqual(plain.look, { setting: null, variant: null, variants: [], settings: [], problems: [] });
+});
+
+test("variantsToml writes the spec's field order, then fields it doesn't know, as they came", () => {
+  const rows = [
+    { dir: "assets/sky/blue", name: "Blue", id: "blue", set: "sky", future: [1, 2], preview: "assets/sky/blue/p.png" },
+    { set: "sky", id: "red", name: "Red \"giant\"", description: "Warm.", dir: "assets/sky/red", preview: undefined },
+  ];
+  const text = variantsToml(rows);
+  assert.equal(text, [
+    "", "[[variant]]", 'set = "sky"', 'id = "blue"', 'name = "Blue"', 'dir = "assets/sky/blue"', 'preview = "assets/sky/blue/p.png"', "future = [1, 2]",
+    "", "[[variant]]", 'set = "sky"', 'id = "red"', 'name = "Red \\"giant\\""', 'description = "Warm."', 'dir = "assets/sky/red"',
+  ].join("\n"));
+  assert.deepEqual(readToml(text).value.variant, [rows[0], { set: "sky", id: "red", name: "Red \"giant\"", description: "Warm.", dir: "assets/sky/red" }]);
+  assert.equal(variantsToml([]), "");
+});
+
+test("rewriteManifest replaces the variants wherever they were written, before the settings, and keeps the rest", () => {
+  const text = [
+    'pack_id = "a.b"',
+    'variant = [{ set = "old", id = "x", name = "X", dir = "d" }]',
+    "",
+    "# the sky",
+    '[["variant"]]',
+    'set = "sky"',
+    'id = "blue"',
+    'name = "Blue" # its name',
+    'dir = "assets/sky/blue"',
+    "",
+    "# the settings, kept",
+    "[[setting]]",
+    'key = "k"',
+    'type = "bool"',
+    'name = "K"',
+    "",
+    "[[ variant ]]",
+    'set = "sky"',
+    'id = "red"',
+    'name = "Red"',
+    'dir = "assets/sky/red"',
+    "",
+    "[files]",
+    '"a" = "00"',
+  ].join("\n");
+  const variant = [{ set: "night", id: "dark", name: "Dark", dir: "assets/night/dark" }];
+  const out = rewriteManifest(text, { variant }, [["x", "11"]]);
+  const back = readToml(out, { floats: true });
+  assert.equal(back.ok, true, back.message);
+  assert.deepEqual(back.value.variant, variant);
+  assert.deepEqual(back.value.setting, [{ key: "k", type: "bool", name: "K" }], "the settings, not set, are kept as written");
+  assert.deepEqual(back.value.files, { x: "11" });
+  assert.match(out, /# the settings, kept\n\[\[setting\]\]/, "a comment heading a kept table stays with it");
+  assert.doesNotMatch(out, /# its name|old|"red"/, "the old variants go, and the comments inside them");
+  assert.ok(out.indexOf("[[variant]]") < out.indexOf("[files]"));
+  assert.equal(rewriteProblem(text, { variant }, [["x", "11"]], out), "");
+  // Both set: the variants come before the settings.
+  const both = rewriteManifest(text, { variant, setting: [{ key: "n", type: "bool", name: "N" }] }, []);
+  assert.ok(both.indexOf("[[variant]]") < both.indexOf("[[setting]]"));
+  assert.equal(readToml(both).value.setting.length, 1);
+  // None left: the pack has no [[variant]] at all.
+  const none = rewriteManifest(text, { variant: [] }, []);
+  assert.equal("variant" in readToml(none).value, false);
+  assert.equal(rewriteProblem(text, { variant: [] }, [], none), "");
+});
+
+test("an opened pack saved with new variants and their files opens with them, its settings as written", async () => {
+  const blue = { path: "assets/sky/blue/stars.png", data: new Uint8Array([1]) };
+  const r = await openPack(await lookPack([
+    '[[variant]]\nset = "sky"\nid = "blue"\nname = "Blue"\ndir = "assets/sky/blue"',
+    '[[setting]]\nkey = "sky"\ntype = "variant"\nfrom = "sky"\nname = "Sky" # which sky',
+  ].join("\n\n"), [blue]));
+  const red = { path: "assets/sky/red/stars.png", data: new Uint8Array([2]) };
+  const variant = [...r.look.variant, { set: "sky", id: "red", name: "Red", dir: "assets/sky/red", preview: "assets/sky/red/stars.png" }];
+  const again = await openPack(await packBytes(r, { files: [...r.files, red], set: { variant } }));
+  assert.equal(again.ok, true);
+  assert.deepEqual(again.look.variant, variant);
+  assert.deepEqual(again.look.problems, []);
+  assert.deepEqual(again.look.variants.map((v) => v.id), ["blue", "red"]);
+  assert.match(again.manifestText, /name = "Sky" # which sky/, "the settings' own lines, comments and all");
 });
 
 test("an opened pack saved with new settings keeps its variants, and opens with the settings", async () => {

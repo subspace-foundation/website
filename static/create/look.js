@@ -317,11 +317,16 @@ export function loadLook(setting, variant, files) {
   return { variants, settings, problems };
 }
 
-// ---- writing [[setting]] ----------------------------------------------------------------------
+// ---- writing [[variant]] and [[setting]] -------------------------------------------------------
 
-// The fields in the order the creator writes them; a field it doesn't know follows, as it came.
-const ORDER = ["key", "type", "name", "group", "help", "palette", "tokens", "min", "max", "step", "unit",
-  "choices", "from", "default", "player", "per_team", "show_if"];
+// Each table's fields in the order the creator writes them; a field it doesn't know follows, as it came.
+const ORDER = {
+  variant: ["set", "id", "name", "description", "dir", "preview"],
+  setting: ["key", "type", "name", "group", "help", "palette", "tokens", "min", "max", "step", "unit",
+    "choices", "from", "default", "player", "per_team", "show_if"],
+};
+/** The look's tables, in the order the spec checks them and the creator writes them. */
+export const LOOK_TABLES = Object.keys(ORDER);
 const BARE = /^[A-Za-z0-9_-]+$/;
 const tomlKey = (k) => (BARE.test(k) ? k : tomlString(k));
 
@@ -345,11 +350,17 @@ export function tomlValue(v) {
   throw new Error(`${String(v)} can't be written as TOML`);
 }
 
-/** `rows` as [[setting]] tables, each after a blank line; "" for none. Unset (undefined) fields are left out. */
-export function settingsToml(rows) {
+/** `rows` as [[table]] tables (variant or setting), each after a blank line; "" for none. Unset (undefined) fields are left out. */
+export function lookToml(table, rows) {
+  const order = ORDER[table];
   return rows.map((row) => {
-    const keys = [...ORDER.filter((k) => k in row), ...Object.keys(row).filter((k) => !ORDER.includes(k))];
+    const keys = [...order.filter((k) => k in row), ...Object.keys(row).filter((k) => !order.includes(k))];
     const lines = keys.filter((k) => row[k] !== undefined).map((k) => `${tomlKey(k)} = ${tomlValue(row[k])}`);
-    return ["", "[[setting]]", ...lines].join("\n");
+    return ["", `[[${table}]]`, ...lines].join("\n");
   }).join("\n");
 }
+
+/** `rows` as [[setting]] tables. */
+export const settingsToml = (rows) => lookToml("setting", rows);
+/** `rows` as [[variant]] tables. */
+export const variantsToml = (rows) => lookToml("variant", rows);

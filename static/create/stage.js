@@ -325,5 +325,19 @@ export function createLiveStage({ host, base = "/create/client/", onStats, game:
       if (!started) throw new Error("The client isn't running yet.");
       game.fire(kind, arg);
     },
+    /**
+     * The frame the client shows now, as PNG bytes at its canvas's size, or null when it isn't
+     * running. Read from its canvas with drawImage (the browser keeps the last frame shown).
+     */
+    async frame() {
+      const c = started ? host.querySelector("canvas") : null;
+      if (!c || !c.width || !c.height) return null;
+      const out = document.createElement("canvas");
+      out.width = c.width;
+      out.height = c.height;
+      out.getContext("2d").drawImage(c, 0, 0);
+      const blob = await new Promise((resolve) => out.toBlob(resolve, "image/png"));
+      return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+    },
   };
 }

@@ -233,6 +233,36 @@ test("the line under the stage after a reload says whether the chat says it too"
   assert.equal(reloadedText("reloaded", "10:02:03"), "Reloaded at 10:02:03. This build of the client also says so in its chat for a few seconds.");
 });
 
+test("the live stage's frame is the client canvas's pixels as a PNG, or none before the client runs", async () => {
+  const saved = { document: globalThis.document, HTMLCanvasElement: globalThis.HTMLCanvasElement, MutationObserver: globalThis.MutationObserver };
+  const drawn = [];
+  const made = (w, h) => ({ width: w, height: h });
+  const fake = {
+    body: { children: [] },
+    createElement: () => ({
+      width: 0, height: 0,
+      getContext: () => ({ drawImage: (src, x, y) => drawn.push([src, x, y]) }),
+      toBlob(cb, type) { cb(type === "image/png" ? { arrayBuffer: async () => new Uint8Array([137, 80, this.width / 10]).buffer } : null); },
+    }),
+  };
+  Object.assign(globalThis, { document: fake, HTMLCanvasElement: class {}, MutationObserver: class { observe() {} disconnect() {} } });
+  try {
+    let canvas = made(1280, 720);
+    const host = { querySelector: (q) => (q === "canvas" ? canvas : null) };
+    const s = createLiveStage({ host, game: { start_preview() {}, reload_pack() {} }, info: {} });
+    assert.equal(await s.frame(), null, "not started: the canvas may be another run's");
+    await s.run("v1");
+    assert.deepEqual([...(await s.frame())], [137, 80, 128]);
+    assert.deepEqual(drawn, [[canvas, 0, 0]]);
+    canvas = made(0, 0);
+    assert.equal(await s.frame(), null, "an empty canvas has no frame");
+    canvas = null;
+    assert.equal(await s.frame(), null);
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+});
+
 test("the stage reloads quietly where the client can, and says how it reloaded", async () => {
   const saved = { document: globalThis.document, HTMLCanvasElement: globalThis.HTMLCanvasElement, MutationObserver: globalThis.MutationObserver };
   Object.assign(globalThis, { document: { body: { children: [] } }, HTMLCanvasElement: class {}, MutationObserver: class { observe() {} disconnect() {} } });

@@ -4,7 +4,7 @@
 
 import { centralDirectory, readEntry } from "./unzip.js";
 import { readToml, TomlFloat } from "./toml.js";
-import { loadLook, settingsToml } from "./look.js";
+import { loadLook, lookToml, LOOK_TABLES } from "./look.js";
 import { writeZip, byteOrder } from "./zip.js";
 import { sha256Hex } from "./core.js";
 import { fieldProblems, pathProblem, sheetProblems, tomlString, LIMITS } from "./manifest.js";
@@ -315,16 +315,18 @@ const unquote = (k) => k.replace(/^(["'])(.*)\1$/, "$2");
 /**
  * manifest.toml with top-level keys set (values are written as TOML: strings quoted, arrays of
  * strings on one line, numbers as they are; null removes the key) and [files] written afresh
- * from `hashes` ([[path, sha256], ...] in byte order). `set.setting`, when given, is the pack's
- * [[setting]] rows (look.js): the old ones go, wherever and however they were written, and these
- * are written before [files]; null or [] leaves none. Comments inside the old [[setting]] tables
- * go with them (the Look tab says so). Every other line of the author's manifest is kept as it was.
+ * from `hashes` ([[path, sha256], ...] in byte order). `set.variant` and `set.setting`, when
+ * given, are the pack's [[variant]] and [[setting]] rows (look.js): the old tables of each one given
+ * go, wherever and however they were written, and these are written before [files], variants
+ * first; null or [] leaves none. Comments inside the old tables go with them (the Look tab says so).
+ * Every other line of the author's manifest is kept as it was.
  */
 export function rewriteManifest(text, set, hashes) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const { setting, ...topSet } = set;
-  const settings = "setting" in set;
-  // Drop the old [files] table and, when the look's settings are set, the old ones: each key's
+  const topSet = Object.fromEntries(Object.entries(set).filter(([k]) => !LOOK_TABLES.includes(k)));
+  const looks = LOOK_TABLES.filter((t) => t in set); // the look tables written afresh
+  const goes = (k) => k === "files" || looks.includes(k);
+  // Drop the old [files] table and, for each look table set, the old one: each key's
   // value is followed to its end (valueLines), so a line of a multi-line value that starts with
   // "[" is never taken for a header.
   const out = [];
@@ -335,7 +337,7 @@ export function rewriteManifest(text, set, hashes) {
     const line = lines[i];
     if (/^\s*\[/.test(line)) {
       const first = unquote(HEADER.exec(line)?.[1] ?? "");
-      dropping = first === "files" || (settings && first === "setting");
+      dropping = goes(first);
       if (!dropping) {
         if (firstHeader < 0) firstHeader = out.length;
         out.push(...lead, line);
@@ -347,12 +349,12 @@ export function rewriteManifest(text, set, hashes) {
     const n = key ? valueLines(lines, i, lines.length) : 1;
     // A top-level `files = {...}` or `files.x = ...` goes as [files] does: the files are written afresh.
     const topKey = key && firstHeader < 0 && !dropping ? unquote(key[1]) : null;
-    const topSetting = topKey === "files" || (settings && topKey === "setting");
+    const topGoes = topKey !== null && goes(topKey);
     if (dropping) {
       // A comment that a key of the dropped table follows is that table's; one a kept header follows, the next's.
       if (!key && /^\s*(#.*)?$/.test(line)) lead.push(line);
       else lead = [];
-    } else if (!topSetting) out.push(...lines.slice(i, i + n));
+    } else if (!topGoes) out.push(...lines.slice(i, i + n));
     i += n - 1;
   }
   let top = firstHeader < 0 ? out.length : firstHeader;
@@ -372,7 +374,7 @@ export function rewriteManifest(text, set, hashes) {
     }
   }
   while (out.length && out[out.length - 1].trim() === "") out.pop();
-  if (setting?.length) out.push(...settingsToml(setting).split("\n"));
+  for (const t of looks) if (set[t]?.length) out.push(...lookToml(t, set[t]).split("\n"));
   out.push("", "[files]", ...hashes.map(([p, h]) => `${tomlString(p)} = "${h}"`), "");
   return out.join("\n");
 }
@@ -404,7 +406,7 @@ export function rewriteProblem(text, set, hashes, written) {
     : v);
   const want = { ...was.value, files: Object.fromEntries(hashes) };
   for (const [k, v] of Object.entries(set)) {
-    if (v === null || (k === "setting" && !v.length)) delete want[k];
+    if (v === null || (LOOK_TABLES.includes(k) && !v.length)) delete want[k];
     else want[k] = asWritten(v);
   }
   const keys = new Set([...Object.keys(want), ...Object.keys(now.value)]);
