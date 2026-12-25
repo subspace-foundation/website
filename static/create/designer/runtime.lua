@@ -305,12 +305,12 @@ function M.load(name)
     return num(v)
   end
 
-  -- `look`: the text came from the look, so its own tokens are filled in the same pass (a player
+  -- `fromLook`: the text came from the look, so its own tokens are filled in the same pass (a player
   -- named '{me.kills}' is drawn as written, never filled again).
-  local function fill(text, vars, streak, look)
+  local function fill(text, vars, streak, fromLook)
     if type(text) ~= 'string' or not string.find(text, '{', 1, true) then return text end
     return (string.gsub(text, '{([%w_%.%-]+):?([%a]*)}', function(path, fmt)
-      if look and fmt == '' then
+      if fromLook and fmt == '' then
         local t = lookToken(path, vars)
         if t ~= nil then return t end
       end

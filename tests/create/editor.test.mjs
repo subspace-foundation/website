@@ -271,6 +271,13 @@ test("group and ungroup keep where things are", () => {
   const own = new Editor({ ...blank(), elements: [{ id: "g", kind: "group", shown_if: when },
     { id: "a", kind: "text", parent: "g", shown_if: { look: "mode", equals: "big", default: "big" } }] });
   assert.match(own.ungroup("g"), /each have their own "Shown while"/);
+  // Inside another group: the children move up a level and still take it; one undo puts it back.
+  const nested = new Editor({ ...blank(), elements: [{ id: "outer", kind: "group" },
+    { id: "g", kind: "group", parent: "outer", shown_if: when }, { id: "a", kind: "text", parent: "g" }] });
+  assert.equal(nested.ungroup("g"), null);
+  assert.deepEqual([nested.element("a").parent, nested.element("a").shown_if], ["outer", when]);
+  nested.undo();
+  assert.deepEqual([nested.element("g").shown_if, nested.element("a").shown_if], [when, undefined]);
   assert.equal(own.element("g").kind, "group");
   assert.equal(own.element("a").shown_if.look, "mode");
   assert.deepEqual([ed.element("l").x, ed.element("l").x2, ed.element("l").layer], [5, 25, "world"]);
