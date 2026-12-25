@@ -172,6 +172,28 @@
 .c2-scene .c2-timed { align-items: center; gap: 6px; }
 .c2-scene .c2-timed label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .c2-scene .c2-timed .c2-num { flex: none; width: 56px; }
+/* Try the look: one row a setting, its name, its controls and "Default" once tried. */
+.c2-try { margin-top: 10px; padding-top: 2px; border-top: 1px solid var(--line); }
+.c2-try > .c2-note { margin: 4px 0 8px; font-size: 13px; }
+.c2-tryhead { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.c2-tryhead .c2-sub { margin: 10px auto 0 0; }
+.c2-trygrid { display: grid; grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; }
+.c2-tryrow { display: contents; }
+.c2-tryname { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.c2-tryhelp { display: block; font-size: 12px; color: var(--faint); font-weight: 400; }
+.c2-tryback { min-width: 0; }
+.c2-tried .c2-tryname { color: var(--ink); font-weight: 600; }
+.c2-tryctl { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; min-width: 0; }
+.c2-tryctl > .c2-in:not(.c2-num) { flex: 0 1 14rem; min-width: 0; }
+.c2-tryteam { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: var(--faint); font-family: var(--mono); }
+.c2-tryrange { width: 9rem; accent-color: var(--signal); }
+.c2-tryout { min-width: 3ch; font-size: 13px; font-family: var(--mono); color: var(--ink); }
+.c2-trybad { grid-column: 1 / -1; font-size: 13px; color: var(--warn); }
+.c2-trybad:empty { display: none; }
+@media (max-width: 640px) {
+  .c2-trygrid { grid-template-columns: minmax(0, 1fr) auto; grid-auto-flow: row dense; }
+  .c2-tryctl { grid-column: 1 / -1; }
+}
 #e-reload:empty { display: none; }
 .c2-meters { margin: 0; font: 12.5px var(--mono); color: var(--muted); }
 .c2-meters:empty { display: none; }

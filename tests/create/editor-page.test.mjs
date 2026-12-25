@@ -105,7 +105,7 @@ test("soundSeconds: a pack sound's length for the When tab's meters", () => {
 // The page itself needs most of the creator to build, so this checks its source: each of the stage
 // events (stage.js createStageEvents, tested in stage.test.mjs) is called where the page does that
 // thing. A guard against a call being dropped, not a test of the behaviour.
-test("the page tells the stage when a pack opens, Back is pressed, the mode changes and an edit reloads", async () => {
+test("the page tells the stage when a pack opens, Back is pressed, the mode changes and an edit reloads, and tries the look", async () => {
   const src = await readFile(new URL("../../static/create/editor-page.js", import.meta.url), "utf8");
   /** The body of the page's function `head` (two-space indented, up to its closing brace). */
   const body = (head) => {
@@ -114,7 +114,10 @@ test("the page tells the stage when a pack opens, Back is pressed, the mode chan
     return src.slice(at, src.indexOf("\n  }\n", at));
   };
   assert.match(body("async function open("), /\n    stageEvents\.opened\(\);/, "opening a pack");
-  assert.match(body("async function save("), /live\.run\(bytes\)\.then\(\(how\) => stageEvents\.reloaded\(how\)/, "a reload after an edit");
+  assert.match(body("async function save("), /live\.run\(bytes\)\.then\(\(how\) => \{\n\s*stageEvents\.reloaded\(how\);\n(?:\s*\/\/.*\n)*\s*tryLook\.apply\(\);/,
+    "a reload after an edit, then the tried look again if the look changed what it sends");
+  assert.match(body("async function startLive("), /await live\.run\([^\n]*\);\n(?:\s*\/\/.*\n)*\s*tryLook\.restarted\(\);/, "a started client gets the tried look");
+  assert.match(body("function setMode("), /\$\("e-try"\)\.hidden = m !== "live";/, "the strip shows with the live stage only");
   assert.match(body("function setMode("), /\n    stageEvents\.mode\(m\);/, "a mode change");
   const back = src.split("\n").find((l) => l.includes('$("e-back").addEventListener("click"'));
   assert.ok(back, "the page wires Back");

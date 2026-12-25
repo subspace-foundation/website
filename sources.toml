@@ -71,7 +71,7 @@ readme = "packs/README.md"
 # the creator writes for (API 2 for designer packs), and `oss-pack feature`.
 [oss_pack]
 repo = "https://github.com/subspace-foundation/oss-client"
-rev = "79e07abba7b34c16c7f68317db6cecd21e6d521d"
+rev = "8e08c9f9c2b338309108dfb6593a5be01a8d9335"
 
 # The Pack Manual's Reference (/docs/manual/reference/, website#34), generated when the site is built:
 # every hook and function from oss-pack's LuaLS stubs (`luals`, in oss-client), and links to the spec

@@ -1,7 +1,7 @@
 // The pack creator's live stage: the SubSpace Foundation Client's browser build, run offline on the
 // pack being made (oss-client's preview export: start_preview, reload_pack, fire and the
-// ossPreviewStats callback; reload_pack_quiet and the stats' music and last_sound where the build
-// has them). The build puts the client at /create/client/ when it has it. Nothing
+// ossPreviewStats callback; reload_pack_quiet, the stats' music and last_sound, and set_look with
+// its ossPreviewLook report where the build has them). The build puts the client at /create/client/ when it has it. Nothing
 // goes over the network but fetching the client itself. The meters and the support checks are
 // plain functions, tested in node.
 
@@ -291,11 +291,12 @@ export async function stageFrame(live, { mode, livePack, packId }) {
 
 /**
  * The live client, loaded on first use from `base`. `host` is the element the game's canvas goes
- * in; `onStats` gets the parsed stats about once a second. load() resolves to the build's
+ * in; `onStats` gets the parsed stats about once a second, `onLook` the parsed report of the keys
+ * each pack dropped from the look last tried (setLook). load() resolves to the build's
  * build.json, or throws with a sentence to show. `game`, for tests: the client's exports, already
  * loaded, with `info` as its build.json.
  */
-export function createLiveStage({ host, base = "/create/client/", onStats, game: loaded = null, info: loadedInfo = null }) {
+export function createLiveStage({ host, base = "/create/client/", onStats, onLook, game: loaded = null, info: loadedInfo = null }) {
   let game = loaded;
   let info = loadedInfo;
   let started = false;
@@ -343,6 +344,7 @@ export function createLiveStage({ host, base = "/create/client/", onStats, game:
     async run(bytes, scene = "solo") {
       await load();
       globalThis.ossPreviewStats = (json) => { try { onStats?.(JSON.parse(json)); } catch { /* a bad report is skipped */ } };
+      globalThis.ossPreviewLook = (json) => { try { onLook?.(JSON.parse(json)); } catch { /* a bad report is skipped */ } };
       if (!started) {
         started = true;
         adoptCanvas();
@@ -359,6 +361,17 @@ export function createLiveStage({ host, base = "/create/client/", onStats, game:
     fire(kind, arg = "") {
       if (!started) throw new Error("The client isn't running yet.");
       game.fire(kind, arg);
+    },
+    /**
+     * Tries look values on the running packs: `values` maps setting keys to text forms, and each
+     * call replaces the last ({} is the defaults). "sent", "unsupported" for a build without
+     * set_look, "refused" if it threw, or null while the client isn't running.
+     */
+    setLook(values) {
+      if (!started) return null;
+      if (typeof game.set_look !== "function") return "unsupported";
+      try { game.set_look(JSON.stringify(values)); } catch { return "refused"; }
+      return "sent";
     },
     /**
      * The frame the client shows, as PNG bytes at its canvas's size, or null when it isn't running
