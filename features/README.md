@@ -8,8 +8,29 @@ The official bundles' own files and their signatures.
   `[[features]]`. The build makes each bundle from its pinned sources and checks its signature here
   against `[feature_catalogue] keys`; a bundle without one stops the build.
 
+- `<pack id>-<version>.pack.sig`: a pack's own signature (see [Pack signatures](#pack-signatures)).
+
 A bundle builds byte for byte the same each time, so a signature made once stays good until a
 pinned source or a file here changes.
+
+## Pack signatures
+
+A pack's signature, `<pack id>-<version>.pack.sig`, signs the pack's archive, so a player who runs
+only signed packs' scripts can check it. When it is here, the build puts it into each bundle that
+carries that pack and has no signature yet (`oss-pack feature build --pack-sig`, feature-bundle
+0.13.0). A zone that installs the bundle keeps it, and the site publishes it beside the bundle's
+`.feature.sig`, with a link on the bundle's page and as `pack_signature` in `features.json`.
+
+- None here: the bundle is built as before.
+- One that does not verify against that pack's archive stops the build, with oss-pack's code:
+  `bad_signature` (it signs another archive) or `bad_signature_file` (it is not a pack signature).
+  One by a key that is not in `[feature_catalogue] keys` stops it too (`untrusted_key`).
+- A bundle already signed without it keeps its bytes: its `.feature.sig` signs the bundle without
+  the pack's signature, so it is published as it was signed, and the build says so. That is how an
+  older version sharing the pack stays as zones installed it. Its next version carries it.
+
+The pack is signed before the bundle that carries it, because carrying the pack's signature changes
+the bundle. `build.py --sign` does both in that order (below).
 
 ## Candidates
 
@@ -51,9 +72,17 @@ only. The secret key never comes near this or any other repository, CI, or the s
    `oss-pack feature keygen ~/.config/subspace-foundation/feature-signing.key`. It writes a new
    secret key that only its owner can read (it never replaces a file) and prints its public key.
    Keep an offline backup of the key file.
-2. **Build the bundles to sign:** `python3 build.py --unsigned --oss-pack <oss-pack>`. The bundles
-   are in `dist/features/files/`.
-3. **Sign each one,** today Escort and the voice menu:
+2. **Sign, in one pass:**
+   `python3 build.py --oss-pack <oss-pack> --sign ~/.config/subspace-foundation/feature-signing.key --sign-to ~/subspace-signatures`.
+   It builds with `--unsigned`. For each bundle with no `.sig` here whose pack has no `.pack.sig`,
+   it signs the pack's archive (`oss-pack pack sign`). It builds again, so those bundles carry their
+   packs' signatures, then signs each of those bundles (`oss-pack feature sign`). Only oss-pack
+   reads the key. Every `.pack.sig` and `.feature.sig` it writes goes in `--sign-to`, and the
+   `.pack.sig` files also go here. It checks each new signature, and that each signed bundle with
+   a pack carries the pack's signature.
+3. **Or sign by hand, in the same order.** Sign each pack's archive (the zip in the bundle's `pack/`)
+   first with `oss-pack pack sign <pack zip> --key <key file> -o features/<pack id>-<version>.pack.sig`,
+   build with `--unsigned` again, and only then sign each bundle, today Escort and the voice menu:
 
    ```
    oss-pack feature sign dist/features/files/foundation.escort-0.1.0.feature.zip --key ~/.config/subspace-foundation/feature-signing.key -o features/foundation.escort-0.1.0.feature.sig
@@ -64,7 +93,7 @@ only. The secret key never comes near this or any other repository, CI, or the s
 4. **Publish them:** put the public key in `[feature_catalogue] keys` in `sources.toml` (the first
    time only), rename each signed candidate's `[[feature_candidates]]` to `[[features]]` (a
    [pack-only candidate](#pack-only-candidates) has no entry to rename), and commit the `.sig`
-   files with those changes. A normal build (`python3 build.py`) must then pass:
+   files, `.pack.sig` included, with those changes. A normal build (`python3 build.py`) must then pass:
    it checks every signature against the keys.
 5. **Zones trust the same public key** in `[Features] Keys` (the zone-link spec). The server's
    default configuration ships it, so a new key also goes there.
