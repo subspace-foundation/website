@@ -374,9 +374,12 @@ export function packsUnknown(r) {
 }
 
 /** The sentence for a refused arena_zone_packs or set_arena_zone_pack: forbidden in a zone pack's
-    words (OwnerWrites without `look`), the rest as featureRefusal says them. */
-export function zonePackRefusal(r, zoneMessage, labels = {}) {
+    words, the rest as featureRefusal says them. With `read` (arena_zone_packs, which OwnerWrites
+    doesn't gate) forbidden is the player's rights; else OwnerWrites without `look`. */
+export function zonePackRefusal(r, zoneMessage, labels = {}, { read = false } = {}) {
   const zcode = r && r.error && r.error.code === "zone_error" && r.data && r.data.error ? r.data.error.zone_code : "";
+  // arena_zone_packs is a read, allowed whatever OwnerWrites says: its forbidden is the player's rights
+  if (zcode === "forbidden" && read) return "Your rights in this zone don't let you see this arena's zone packs.";
   if (zcode === "forbidden") return "The zone doesn't let you change zone pack looks here. Its operator decides whether owners may.";
   return featureRefusal(r, zoneMessage, labels);
 }
@@ -462,7 +465,12 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   box.append(sec);
   const listed = ownerList(policy);
   const max = featuresMax(policy);
-  sec.append(el("p", "hint", comod
+  // staff here only for the zone packs' looks (ctx.packStaff, without arena_settings): not a
+  // co-moderator's way with the bundles' settings
+  const packsOnly = comod && !setsOk && Boolean(ctx.packStaff);
+  sec.append(el("p", "hint", packsOnly
+    ? "The game modes and other bundles the arena's owner added. As the zone's staff you can change its zone packs' looks here, not its bundles."
+    : comod
     ? "The game modes and other bundles the arena's owner added. You can change the settings their publishers let owners change."
     : "Game modes and other bundles for your arena, from those the zone's operator lists for owners. Each one's publisher says which of its settings you can change."));
   const loading = el("p", "hint", "Reading the catalogue…");
@@ -521,7 +529,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     if (packs.length) sec.append(zonePacksPart(packs));
   } else if (!packsUnknown(packsR)) {
     const zp = part("Zone packs");
-    const why = el("p", "hint of-packs-refused", packsR ? zonePackRefusal(packsR, zoneMessage) : "The zone did not answer.");
+    const why = el("p", "hint of-packs-refused", packsR ? zonePackRefusal(packsR, zoneMessage, {}, { read: true }) : "The zone did not answer.");
     zp.append(el("p", "hint", "Packs the zone's operator gives every arena, such as a HUD."), why);
     sec.append(zp);
   }

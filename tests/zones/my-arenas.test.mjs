@@ -333,15 +333,21 @@ test("mount: a player's own limit, from list_my_arenas, opens the form on a zone
   assert.doesNotMatch(root.querySelector("#ma-list").textContent, /the most it allows you/);
 });
 
-test("mount: staff (per_player null) have no limit, and get Make an arena and Players' limits", async () => {
+test("mount: staff (per_player null) have no limit, and get Make an arena and Players' limits on the Staff desk (website#480)", async () => {
   const fetch = fakeSite({ myLimit: null, ops: ["zone_info", "list_arenas", "create_arena", "set_arena_limit", "list_arena_limits"], limits: [{ player: "vega", per_player: 3 }] });
-  const { root } = await open("", fetch);
+  const { root, loc, ui } = await open("", fetch);
   const list = root.querySelector("#ma-list");
   assert.equal(list.querySelectorAll(".ma-start-zone").length, 1, "the request form, though the zone's default is 1");
+  assert.equal(list.querySelector(".ma-make-zone"), null, "Make an arena is on the Staff desk now");
+  assert.equal(list.querySelector(".ma-limits-zone"), null, "and so are Players' limits");
+  assert.equal(list.querySelector(".ma-desk-zone").link("Staff desk for Test Zone").href, `/my-arenas/#zone=${ZID}&tab=staff`, "a link to it in their place");
+  loc.hash = `#zone=${ZID}&tab=staff`; ui.route();
+  await settle();
+  const desk = () => root.querySelector("#ma-arena");
   // Make an arena: for another player, past every limit
-  const makePart = () => root.querySelector("#ma-list").querySelector(".ma-make-zone");
+  const makePart = () => desk().all().find((e) => e.dataset && e.dataset.desk === "make");
   assert.ok(makePart(), "a staff form to make an arena");
-  assert.match(makePart().children[0].textContent, /Make an arena in Test Zone/);
+  assert.match(makePart().children[0].textContent, /Make an arena for someone/);
   const fill = async (n, o, pt) => {
     const [name, owner, pitch] = makePart().all().filter((e) => e.tagName === "INPUT");
     await name.type_(n);
@@ -368,14 +374,10 @@ test("mount: staff (per_player null) have no limit, and get Make an arena and Pl
   assert.equal(ops(fetch, "create_arena").length, sent, "a bad name is never sent");
   const nameIn = makePart().all().find((e) => e.tagName === "INPUT");
   assert.equal(nameIn.getAttribute("aria-invalid"), "true");
-  // Players' limits: asked for only when opened; the list, set one, and put one back to the zone's
-  const lim = root.querySelector("#ma-list").querySelector(".ma-limits-zone");
+  // Players' limits: the list, set one, and put one back to the zone's
+  const lim = desk().all().find((e) => e.dataset && e.dataset.desk === "limits");
   assert.ok(lim, "a staff part for players' limits");
-  assert.equal(ops(fetch, "list_arena_limits").length, 0, "not asked for while folded");
-  lim.open = true;
-  await lim.fire("toggle");
-  await settle();
-  assert.equal(ops(fetch, "list_arena_limits").length, 1);
+  assert.ok(ops(fetch, "list_arena_limits").length >= 1, "asked for with the desk");
   assert.match(lim.textContent, /vega/);
   assert.match(lim.textContent, /may own 3 arenas/);
   const [who, count] = lim.all().filter((e) => e.tagName === "INPUT");
@@ -436,23 +438,18 @@ test("mount: the request form's answer stays after the list is drawn again", asy
 });
 
 test("mount: Players' limits says the zone's refusal in words", async () => {
+  const limitsOf = (root) => root.querySelector("#ma-arena").all().find((e) => e.dataset && e.dataset.desk === "limits");
   const fetch = fakeSite({ myLimit: null, ops: ["zone_info", "list_arenas", "set_arena_limit", "list_arena_limits"], refuseLimits: "forbidden" });
-  const { root } = await open("", fetch);
-  const lim = root.querySelector(".ma-limits-zone");
-  lim.open = true;
-  await lim.fire("toggle");
-  await settle();
+  const { root } = await open(`#zone=${ZID}&tab=staff`, fetch);
+  const lim = limitsOf(root);
   const [who, count] = lim.all().filter((e) => e.tagName === "INPUT");
   await who.type_("Orion");
   await count.type_("2");
   await lim.querySelector("form").fire("submit");
   await settle();
   assert.match(lim.textContent, /Only the zone's staff who look after its arenas can set a player's limit\./);
-  const unknown = await open("", fakeSite({ myLimit: null, ops: ["zone_info", "list_arenas", "set_arena_limit", "list_arena_limits"], refuseLimits: "unknown_player" }));
-  const l2 = unknown.root.querySelector(".ma-limits-zone");
-  l2.open = true;
-  await l2.fire("toggle");
-  await settle();
+  const unknown = await open(`#zone=${ZID}&tab=staff`, fakeSite({ myLimit: null, ops: ["zone_info", "list_arenas", "set_arena_limit", "list_arena_limits"], refuseLimits: "unknown_player" }));
+  const l2 = limitsOf(unknown.root);
   const [w2, c2] = l2.all().filter((e) => e.tagName === "INPUT");
   await w2.type_("Nobody");
   await c2.type_("2");
@@ -463,8 +460,8 @@ test("mount: Players' limits says the zone's refusal in words", async () => {
 
 test("mount: a staff op the zone refuses reads as a sentence", async () => {
   const fetch = fakeSite({ myLimit: null, ops: ["zone_info", "list_arenas", "create_arena"] });
-  const { root } = await open("", fetch);
-  const make = root.querySelector(".ma-make-zone");
+  const { root } = await open(`#zone=${ZID}&tab=staff`, fetch);
+  const make = root.querySelector("#ma-arena").all().find((e) => e.dataset && e.dataset.desk === "make");
   const [name] = make.all().filter((e) => e.tagName === "INPUT");
   await name.type_("no-staff");
   await make.querySelector("form").fire("submit");
@@ -495,13 +492,20 @@ test("mount: the Bots tab, or a saved mode, for a zone where the player has one 
   assert.equal(hist.at(-1), `#zone=${ZID}&arena=duel-pit&add=foundation.ctf&mode=Ab0`);
 });
 
-test("mount: an owner names co-moderators on the Overview; staff and co-moderators are pointed to Arena requests", async () => {
+test("mount: an owner names co-moderators on the Overview; co-moderators are pointed to Arena requests, staff to the Staff desk", async () => {
   const { root } = await open(`#zone=${ZID}&arena=race`);
   const view = root.querySelector("#ma-arena");
   assert.match(view.textContent, /step down on My zones \(Arena requests\)/);
   assert.equal(view.link("My zones").href, `/zones/#zone=${ZID}&tab=requests`);
   const staff = await open(`#zone=${ZID}&arena=pub`);
-  assert.match(staff.root.querySelector("#ma-arena").textContent, /Suspending, closing and giving an arena to another player are on My zones \(Arena requests\)/);
+  const sView = staff.root.querySelector("#ma-arena");
+  assert.match(sView.textContent, /Suspending, closing and giving an arena to another player are on the Staff desk\./);
+  assert.equal(sView.querySelector(".ma-more").link("Staff desk").href, `/my-arenas/#zone=${ZID}&tab=staff`, "the zone's Staff desk (website#480)");
+  // a staff row for a player list_my_arenas gives a limit of their own: no desk, so no pointer to it (website#564 review)
+  const limited = await open(`#zone=${ZID}&arena=pub`, fakeSite({ myLimit: 2 }));
+  const lView = limited.root.querySelector("#ma-arena");
+  assert.doesNotMatch(lView.textContent, /are on the Staff desk/);
+  assert.equal(lView.querySelector(".ab-menu").link("Staff desk"), null, "as the menu");
 });
 
 test("mount: signed out goes to sign in and back here", async () => {
@@ -729,7 +733,8 @@ test("mount: the zone's refusals of adopt_arena are plain sentences, and a bad n
 /* ------------------------------------------- the arena builder's frame (website#474) */
 
 test("mount: the frame's side menu has the eight parts, the divider, and the links after it", async () => {
-  const { root } = await open(`#zone=${ZID}&arena=duel-pit`);
+  // a player with a limit of their own: not the zone's staff, so no Staff desk (website#480)
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit`, fakeSite({ myLimit: 1 }));
   const nav = root.querySelector("#ma-arena").querySelector(".ab-menu");
   const kids = nav.children;
   assert.equal(kids[0].className, "ab-who");
@@ -746,8 +751,12 @@ test("mount: the frame's side menu has the eight parts, the divider, and the lin
 test("mount: the side menu shows Staff desk to staff only, and the arena picker groups the rows", async () => {
   const staff = await open(`#zone=${ZID}&arena=pub`);
   const sNav = staff.root.querySelector("#ma-arena").querySelector(".ab-menu");
-  assert.equal(sNav.link("Staff desk").href, `/my-arenas/#zone=${ZID}`);
-  const owner = await open(`#zone=${ZID}&arena=duel-pit`);
+  assert.equal(sNav.link("Staff desk").href, `/my-arenas/#zone=${ZID}&tab=staff`, "the zone's Staff desk (website#480)");
+  // the zone says the player's rights: without zonelink_arenas, no Staff desk, even on a staff row
+  const notStaff = await open(`#zone=${ZID}&arena=pub`, fakeSite({ rights: rightsFor(), ops: RIGHTS_OPS }));
+  assert.equal(notStaff.root.querySelector("#ma-arena").querySelector(".ab-menu").link("Staff desk"), null);
+  // a player list_my_arenas gives a limit of their own isn't the zone's staff
+  const owner = await open(`#zone=${ZID}&arena=duel-pit`, fakeSite({ myLimit: 1 }));
   assert.equal(owner.root.querySelector("#ma-arena").querySelector(".ab-menu").link("Staff desk"), null);
   const sw = staff.root.querySelector("#ma-arena").all().find((e) => e.tagName === "SELECT" && /ma-switch/.test(e.className));
   const groups = sw.children.map((g) => ({ label: g.label, arenas: g.children.map((o) => o.textContent) }));
@@ -2573,7 +2582,7 @@ test("rights: Adopt and Give this arena an owner are for zonelink_arenas holders
     const ov = await open(`#zone=${ZID}&arena=pub`, adoptSite({ rights }));
     const view = ov.root.querySelector("#ma-arena");
     assert.equal(!!view.querySelector(".ma-adopt"), shown, `Give this arena an owner for ${what}`);
-    assert.equal(/Suspending, closing and giving an arena to another player are on/.test(view.textContent), shown, `the pointer to My zones for ${what}`);
+    assert.equal(/Suspending, closing and giving an arena to another player are on/.test(view.textContent), shown, `the pointer to the Staff desk for ${what}`);
   }
 });
 
@@ -3317,4 +3326,224 @@ test("website#549 review: zone-wide zonelink_arenas staff get a zone pack's Look
   assert.ok(!partOf(zview, "features"), "a zone arena: zonelink_arenas alone gives no Bundles part");
   assert.equal(packLook(zview), undefined);
   assert.deepEqual(ops(zoneArena, "set_arena_zone_pack"), []);
+});
+
+test("website#549 review (folded into #480): zone pack staff see staff wording, not a co-moderator's or 'add one'", async () => {
+  // the arena has no features: the Overview says None, since these staff can't add one
+  const site = fakeSite({
+    rights: rightsFor({ caps: [], zone: ["zonelink_arenas"] }),
+    ops: [...RIGHTS_OPS, "arena_status", "arena_zone_packs", "set_arena_zone_pack"],
+    writes: ["settings", "map", "files", "pack", "bots", "look"],
+    scriptOp: (op, a) => {
+      if (op === "arena_status") return { ok: { arena: rec(a.name, "vega") } };
+      if (op === "arena_zone_packs") return { ok: { arena: a.name, packs: [] } };
+      if (op === "arena_content") return { ok: { arena: a.name, settings: [], map: null, pending_map: null, files: [], pack: null, features: [] } };
+      return undefined;
+    },
+  });
+  const map = await open(`#zone=${ZID}&arena=pub&tab=map`, site);
+  for (let i = 0; i < 5; i++) await settle();
+  const bundles = partOf(map.root.querySelector("#ma-arena"), "features");
+  assert.ok(bundles, "the Bundles part, for the zone packs");
+  assert.match(bundles.textContent, /As the zone's staff you can change its zone packs' looks here, not its bundles\./);
+  assert.doesNotMatch(bundles.textContent, /You can change the settings their publishers let owners change/, "not a co-moderator's words");
+  const ov = await open(`#zone=${ZID}&arena=pub`, site);
+  for (let i = 0; i < 5; i++) await settle();
+  const view = ov.root.querySelector("#ma-arena");
+  assert.doesNotMatch(view.textContent, /add one on the Map and modes part/, "they can't add a bundle");
+});
+
+test("website#549 review (folded into #480): a declined record of the player's own doesn't count as an owner's record for zone pack staff", async () => {
+  // no arena_status: the row's own record alone decides
+  const site = (state) => fakeSite({
+    rights: rightsFor({ caps: [], zone: ["zonelink_arenas"] }),
+    ops: [...RIGHTS_OPS, "arena_zone_packs", "set_arena_zone_pack"],
+    writes: ["settings", "map", "files", "pack", "bots", "look"],
+    mineRecs: [{ ...rec("pub", "nova"), state }],
+    scriptOp: (op, a) => (op === "arena_zone_packs" ? { ok: { arena: a.name, packs: [{ pack_id: "example.zone-hud", version: "1.0.0", sha256: "b".repeat(64), required: true, feature: false, zone: {}, arena: {}, look: PACK_LOOK }] } } : undefined),
+  });
+  const active = await open(`#zone=${ZID}&arena=pub&tab=map`, site("active"));
+  for (let i = 0; i < 5; i++) await settle();
+  assert.ok(packLook(active.root.querySelector("#ma-arena")), "an open record of theirs: the Look");
+  const declined = await open(`#zone=${ZID}&arena=pub&tab=map`, site("declined"));
+  for (let i = 0; i < 5; i++) await settle();
+  assert.equal(packLook(declined.root.querySelector("#ma-arena")), undefined, "a declined one: none");
+});
+
+/* --------------------------------------------------------- the Staff desk (website#480) */
+
+const DESK_OPS = ["zone_info", "list_arenas", "arena_log", "arena_status", "approve_arena", "suspend_arena", "create_arena", "list_arena_limits", "set_arena_limit", "adopt_arena"];
+/** The site, where the zone's log has a request (sky-hall, by lyra) and an owned arena (duel-pit),
+    and jackpot is one of its configured arenas with no record. `more`: fakeSite's options. */
+const deskSite = (more = {}, { arenas = null, status = null } = {}) => {
+  const log = [
+    { seq: 1, at: 1800000000, arena: "duel-pit", kind: "created", owner: "nova", by: "nova", reason: null },
+    { seq: 2, at: 1800000100, arena: "sky-hall", kind: "requested", owner: "lyra", by: "lyra", reason: null },
+  ];
+  return fakeSite({
+    myLimit: null, ops: DESK_OPS, ...more,
+    scriptOp: (op, a) => {
+      if (op === "arena_log") return { ok: { events: log.filter((e) => e.seq > (a.after || 0)) } };
+      // `arenas`: list_arenas' names instead of fakeSite's; `status(name)`: arena_status's answer, or undefined
+      if (op === "list_arenas" && arenas) return { ok: { arenas: arenas.map((name) => ({ name, live: false, players: 0, may_edit: false, map: null })) } };
+      if (op === "arena_status" && status && status(a.name) !== undefined) return status(a.name);
+      if (op === "arena_status") {
+        if (a.name === "jackpot") return { refuse: [409, { error: { code: "zone_error", message: "", zone_code: "not_found" } }] };
+        return { ok: { arena: rec(a.name, a.name === "sky-hall" ? "lyra" : "nova") } };
+      }
+      if (op === "approve_arena") { log.push({ seq: log.length + 1, at: 1800000200, arena: a.name, kind: "approved", owner: "lyra", by: "nova", reason: null }); return { ok: { arena: { ...rec(a.name, "lyra"), state: "active" } } }; }
+      if (op === "adopt_arena") return { ok: { arena: rec(a.name, a.to.toLowerCase()) } };
+      return undefined;
+    },
+  });
+};
+const deskOf = (root) => root.querySelector("#ma-arena");
+const deskPart = (root, key) => deskOf(root).all().find((e) => e.dataset && e.dataset.desk === key);
+
+test("website#480: the Staff desk has Dare's sections in order, each filled by today's code", async () => {
+  const fetch = deskSite();
+  const { root } = await open(`#zone=${ZID}&tab=staff`, fetch);
+  for (let i = 0; i < 4; i++) await settle();
+  const desk = deskOf(root);
+  assert.equal(root.dataset.view, "desk");
+  assert.match(desk.querySelector("h1").textContent, /Staff desk/);
+  assert.match(desk.textContent, /Test Zone/);
+  assert.equal(desk.link("All my arenas").href, `/my-arenas/#zone=${ZID}`, "back to the zone's list");
+  const order = desk.all().filter((e) => e.dataset && e.dataset.desk).map((e) => e.dataset.desk);
+  assert.deepEqual(order, ["requests", "make", "limits", "owned", "zone"]);
+  // Arena requests: sky-hall, waiting, with Approve and Decline
+  const req = deskPart(root, "requests");
+  assert.match(req.textContent, /sky-hall/);
+  assert.ok(req.all().find((e) => e.tagName === "BUTTON" && e.getAttribute("aria-label") === "Approve: sky-hall"));
+  assert.ok(req.all().find((e) => e.tagName === "BUTTON" && e.getAttribute("aria-label") === "Decline: sky-hall"));
+  // Player-owned arenas: duel-pit, with Suspend
+  const owned = deskPart(root, "owned");
+  assert.match(owned.querySelector("h2").textContent, /Player-owned arenas/);
+  assert.ok(owned.all().find((e) => e.tagName === "BUTTON" && e.getAttribute("aria-label") === "Suspend: duel-pit"));
+  assert.doesNotMatch(owned.textContent, /sky-hall/, "the request isn't owned yet");
+  // Approve: the zone is asked, and the lists are drawn again from the log
+  await req.all().find((e) => e.getAttribute && e.getAttribute("aria-label") === "Approve: sky-hall").fire("click");
+  for (let i = 0; i < 3; i++) await settle();
+  assert.deepEqual(ops(fetch, "approve_arena"), [{ name: "sky-hall" }]);
+  assert.match(req.textContent, /No requests are waiting\./);
+  assert.match(deskPart(root, "owned").textContent, /sky-hall/);
+  // Zone arenas: jackpot alone (the others have records; pub, duel-pit and race), with Open and Give
+  const zone = deskPart(root, "zone");
+  const lines = zone.all().filter((e) => e.className === "sd-zone-arena").map((e) => e.dataset.arena);
+  assert.deepEqual(lines, ["jackpot"]);
+  assert.equal(zone.link("Open jackpot").href, `/my-arenas/#zone=${ZID}&arena=jackpot`);
+  const to = zone.all().find((e) => e.id === "ma-adopt-to-jackpot");
+  assert.ok(to, "the Give it an owner form, its input named for the arena");
+  to.value = "Vega";
+  await zone.querySelector("form").fire("submit");
+  for (let i = 0; i < 3; i++) await settle();
+  assert.deepEqual(ops(fetch, "adopt_arena"), [{ name: "jackpot", to: "Vega" }]);
+  assert.match(root.querySelector("#ma-state").textContent, /jackpot now belongs to vega\./);
+});
+
+test("website#480: who sees the Staff desk: zonelink_arenas where the zone says rights, else no limit of their own", async () => {
+  // the zone says the rights: zonelink_arenas zone-wide gets the desk, a mod's group doesn't
+  const sysop = await open(`#zone=${ZID}&tab=staff`, deskSite({ rights: sysopRights() }));
+  await settle();
+  assert.ok(deskPart(sysop.root, "requests"), "the desk, for zonelink_arenas");
+  const mod = await open(`#zone=${ZID}&tab=staff`, deskSite({ rights: rightsFor() }));
+  await settle();
+  assert.equal(deskPart(mod.root, "requests"), undefined, "no sections without zonelink_arenas");
+  assert.match(deskOf(mod.root).textContent, /The Staff desk is for the zone's staff\./, "a direct link says why");
+  assert.equal(deskOf(mod.root).link("All my arenas").href, `/my-arenas/#zone=${ZID}`, "and leads back");
+  // rights not known: a limit of their own is not staff, and the desk asks the zone nothing
+  const player = deskSite({ myLimit: 2 });
+  const p = await open(`#zone=${ZID}&tab=staff`, player);
+  await settle();
+  assert.match(deskOf(p.root).textContent, /The Staff desk is for the zone's staff\./);
+  for (const op of ["arena_log", "list_arena_limits", "arena_status"]) assert.deepEqual(ops(player, op), [], `${op} not asked`);
+  // the list links each zone's desk only for its staff
+  const list = await open("", deskSite({ myLimit: 2 }));
+  assert.equal(list.root.querySelector(".ma-desk-zone"), null);
+});
+
+test("website#480: an offline zone, or none with that id, says so on the Staff desk", async () => {
+  const off = await open(`#zone=${ZID}&tab=staff`, (() => {
+    const f = deskSite();
+    const g = async (path, init) => {
+      if (path === "/api/me/zones") return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ zones: [{ ...ZONE, online: false }] }) };
+      return f(path, init);
+    };
+    g.calls = f.calls;
+    return g;
+  })());
+  await settle();
+  assert.match(deskOf(off.root).textContent, /Test Zone is offline now|is offline now, so its Staff desk can't be read/);
+  const none = await open("#zone=zffffffffffffffff&tab=staff", deskSite());
+  await settle();
+  assert.match(deskOf(none.root).textContent, /None of your zones has that id\./);
+});
+
+/** `site`, behind the site service's limit of 8 relayed requests in flight per zone (website#564
+    review): each op is held for a few turns, and one asked while 8 are out is answered zone_busy.
+    `peak()`: the most that were out at once. */
+const behindRelay = (site) => {
+  let out = 0, most = 0;
+  const f = async (path, init) => {
+    if (!/\/ops$/.test(path)) return site(path, init);
+    if (out >= 8) return { ok: false, status: 503, headers: { get: () => null }, json: async () => ({ error: { code: "zone_busy", message: "" } }) };
+    out++;
+    most = Math.max(most, out);
+    try {
+      for (let i = 0; i < 5; i++) await null;
+      return await site(path, init);
+    } finally { out--; }
+  };
+  f.calls = site.calls;
+  f.peak = () => most;
+  return f;
+};
+
+test("website#564 review: Zone arenas asks after the log, one arena at a time, and not about arenas the log shows", async () => {
+  const many = ["duel-pit", "sky-hall", ...Array.from({ length: 14 }, (_, k) => `cfg-${String.fromCharCode(97 + k)}`)];
+  const none = { refuse: [409, { error: { code: "zone_error", message: "", zone_code: "not_found" } }] };
+  const site = deskSite({}, { arenas: many, status: (n) => (n.startsWith("cfg-") ? none : undefined) });
+  const fetch = behindRelay(site);
+  const { root } = await open(`#zone=${ZID}&tab=staff`, fetch);
+  for (let i = 0; i < 30; i++) await settle();
+  assert.ok(fetch.peak() <= 8, `at most 8 out at once (was ${fetch.peak()})`);
+  const zone = deskPart(root, "zone");
+  const lines = zone.all().filter((e) => e.className === "sd-zone-arena").map((e) => e.dataset.arena);
+  assert.deepEqual(lines, many.slice(2).sort(), "every configured arena, none lost to zone_busy");
+  assert.equal(zone.querySelector(".sd-zone-gaps").hidden, true, "nothing missing");
+  const asked = ops(site, "arena_status").map((a) => a.name);
+  assert.ok(!asked.includes("duel-pit"), "the log shows duel-pit's record: not asked");
+  assert.equal(asked.filter((n) => n === "sky-hall").length, 1, "sky-hall only for its pitch, by Arena requests");
+  // after the log's read: no arena_status for a configured arena comes before arena_log
+  const order = site.calls.filter((c) => c.body && c.body.op).map((c) => (c.body.op === "arena_status" && /^cfg-/.test(c.body.args.name) ? "cfg" : c.body.op));
+  assert.ok(order.indexOf("arena_log") >= 0 && order.lastIndexOf("arena_log") < order.indexOf("cfg"), "Zone arenas asks after the log");
+});
+
+test("website#564 review: an arena_status the zone refuses is named, not read as an owner's record", async () => {
+  const busy = { refuse: [503, { error: { code: "zone_busy", message: "" } }] };
+  const site = deskSite({}, { arenas: ["cfg-a", "cfg-b", "cfg-c"], status: (n) => (n === "cfg-b" ? busy : n.startsWith("cfg-") ? { refuse: [409, { error: { code: "zone_error", message: "", zone_code: "not_found" } }] } : undefined) });
+  const { root } = await open(`#zone=${ZID}&tab=staff`, site);
+  for (let i = 0; i < 10; i++) await settle();
+  const zone = deskPart(root, "zone");
+  assert.deepEqual(zone.all().filter((e) => e.className === "sd-zone-arena").map((e) => e.dataset.arena), ["cfg-a", "cfg-c"]);
+  const gaps = zone.querySelector(".sd-zone-gaps");
+  assert.equal(gaps.hidden, false);
+  assert.match(gaps.textContent, /^This list may be incomplete: the zone didn't say whether cfg-b has an owner\. /);
+  // all refused: it doesn't claim every arena has a record
+  const all = deskSite({}, { arenas: ["cfg-a"], status: () => busy });
+  const r2 = await open(`#zone=${ZID}&tab=staff`, all);
+  for (let i = 0; i < 10; i++) await settle();
+  const z2 = deskPart(r2.root, "zone");
+  assert.doesNotMatch(z2.textContent, /Every arena the zone lists has an owner's record/);
+  assert.match(z2.textContent, /No arena the zone answered for is without an owner\./);
+});
+
+test("website#564 review: Player-owned arenas has its own line for an action's outcome", async () => {
+  const fetch = deskSite();
+  const { root } = await open(`#zone=${ZID}&tab=staff`, fetch);
+  for (let i = 0; i < 4; i++) await settle();
+  const owned = deskPart(root, "owned");
+  const msg = owned.all().find((e) => e.getAttribute && e.getAttribute("role") === "alert");
+  assert.ok(msg, "a status line in Player-owned arenas");
+  assert.notEqual(msg, deskPart(root, "requests").all().find((e) => e.getAttribute && e.getAttribute("role") === "alert"));
 });

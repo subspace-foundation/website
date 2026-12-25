@@ -755,98 +755,44 @@ export async function showComods(box, ctx) {
 /** The address of an arena's page on My arenas. */
 const arenaHref = (zid, arena) => `/my-arenas/#${new URLSearchParams({ zone: zid, arena })}`;
 
-/** Fills `body` with the Arena requests tab. `ctx` comes from zones.js: { doc, el, say, ask,
-    zoneMessage, left, vstate, info } (info: zone_info's answer). */
-export async function showArenas(z, body, ctx) {
-  const { el, say, ask, zoneMessage, left, vstate, info } = ctx;
-  const policy = info && info.ok && info.data && info.data.ok ? info.data.ok.arenas : null;
-  const zid = z.zone_id;
-  const { status, section, field, input, button } = kit(el);
-  const refused = (r) => refusalWords(r, zoneMessage);
-
-  say(vstate, "");
-  const lead = el("p", "hint ar-lead", "Players here can ask for an arena of their own. The arena log below is public: names, pitches and staff decisions are shown to everyone. An open arena is changed on its own page, under My arenas.");
-  body.append(lead);
-
-  // --- start an arena
-  const start = section("Start an arena");
-  const startSlot = el("div");
-  // The form starts with the policy's limit; once list_my_arenas gives the player's own (zone-link
-  // 0.21.0: a number, or null for staff, whom no limit applies to), it is drawn again with that,
-  // only when that changes what it shows, and with what was typed in it kept.
-  // The policy's limit as the zone applies it (the spec's default, 1, when it gives none).
-  const policyPer = arenaLimit(policy, null);
-  const sameAsPolicy = (limit) => limit === undefined || limit === policyPer;
-  let startLimit;
-  // At their limit (zone-link 0.21.0), the player gets the line My arenas shows in place of the
-  // form, with the form's last answer kept under it.
-  const drawFull = (words) => {
-    const key = `full:${words}`;
-    if (startLimit === key) return;
-    const prev = startSlot.querySelector("[role=alert]") || startSlot.querySelector("[role=status]");
-    const active = body.ownerDocument && body.ownerDocument.activeElement;
-    const hadFocus = !!(active && typeof startSlot.contains === "function" && startSlot.contains(active));
-    startLimit = key;
-    const parts = [el("p", "hint ar-full", words)];
-    let kept = null;
-    if (prev && prev.dataset.kind === "ok" && prev.textContent) {
-      kept = status("status");
-      say(kept, prev.textContent, "ok");
-      parts.push(kept);
+/** What a page has read of a zone's arena log, kept between refreshes: an action reads only the
+    events after the newest one here, so staff stay well inside the site's limit on relayed
+    requests. Pitches come from records (answers, arena_status, or an event's `record` when the
+    zone sends one) and are asked for once per arena. Answers { events, pitches, notePitch(rec),
+    readNew() → { ok: true }, the refusal, or null }. */
+export function arenaLogReader(ask, zid, left) {
+  const events = [];
+  let lastSeq = 0;
+  const pitches = new Map();
+  const notePitch = (rec) => {
+    if (rec && typeof rec.name === "string" && typeof rec.pitch === "string") pitches.set(rec.name, rec.pitch);
+  };
+  /** Reads the zone's log after the newest event this page has, to its end. */
+  async function readNew() {
+    for (;;) {
+      const r = await ask(zid, "arena_log", { after: lastSeq });
+      if (!r) return null;
+      if (!r.ok) return r;
+      const page = (r.data && r.data.ok && Array.isArray(r.data.ok.events)) ? r.data.ok.events : [];
+      for (const e of page) {
+        if (!e || !Number.isInteger(e.seq) || e.seq <= lastSeq) continue;
+        events.push(e);
+        lastSeq = e.seq;
+        notePitch(e.record);
+      }
+      if (page.length < LOG_PAGE || left()) return { ok: true };
     }
-    startSlot.replaceChildren(...parts);
-    if (kept && hadFocus) kept.focus?.(); // the button that sent the request is gone: focus its answer
-  };
-  const drawStart = (limit) => {
-    const typed = [...startSlot.querySelectorAll("input"), ...startSlot.querySelectorAll("select")].map((e) => e.value);
-    startLimit = limit;
-    startSlot.replaceChildren(startArenaForm({ el, say, ask, zoneMessage, left, zid, policy, limit, onDone: async (rec) => { notePitch(rec); await refresh(); } }));
-    const fields = [...startSlot.querySelectorAll("input"), ...startSlot.querySelectorAll("select")];
-    if (typed.length === fields.length) fields.forEach((e, i) => { if (typed[i]) e.value = typed[i]; });
-  };
-  drawStart(undefined);
-  start.append(startSlot);
-  body.append(start);
+  }
+  return { events, pitches, notePitch, readNew };
+}
 
-  // --- my arenas: each open one links to its page
-  const mine = section("Your arenas");
-  const mineBody = el("div");
-  const mineMsg = status("alert");
-  mine.append(mineBody, mineMsg);
-  body.append(mine);
-
-  // --- arenas the player helps with as a co-moderator; shown when there are any
-  const help = section("Helping");
-  help.append(el("p", "hint", `Arenas whose owners named you a co-moderator. ${COMOD_NOTE}`));
-  const helpBody = el("div");
-  const helpMsg = status("alert");
-  help.append(helpBody, helpMsg);
-  help.hidden = true;
-  body.append(help);
-
-  // --- staff
-  const staff = section("For the zone's staff");
-  staff.append(el("p", "hint", "Deciding requests and looking after owned arenas. The zone checks its staff list on each action; for anyone else it refuses."));
-  const queueH = el("h3", "h3", "Waiting for a decision");
-  const queueBody = el("div");
-  const allH = el("h3", "h3", "Owned arenas");
-  const allBody = el("div");
-  const staffMsg = status("alert");
-  staff.append(staffMsg, queueH, queueBody, allH, allBody);
-  body.append(staff);
-  // The decisions are for the zone's staff with zonelink_arenas, as the zone says (website#501):
-  // hidden for anyone else. A zone that can't say (before zone-link 0.28.0) shows them as before,
-  // and refuses anyone not on its staff list. Asked once each time the view opens.
-  // Hidden until the zone answers, while the rest of the view draws.
-  const rightsRead = myRights(zid, ctx.fetchImpl);
-  let decides = true;
-  staff.hidden = true;
-
-  // --- log
-  const logSec = section("Arena log");
-  const logBody = el("div");
-  logSec.append(logBody);
-  body.append(logSec);
+/** The table of arena records a page shows, with each record's actions (staffActions, or a link),
+    a reason or player name asked for in place. `ctx`: { el, say, ask, zoneMessage, zid, left,
+    notePitch, refresh }, `refresh` called after each action. Answers { openLink, recordRows }. */
+export function recordTools(ctx) {
+  const { el, say, ask, zoneMessage, zid, left, notePitch, refresh } = ctx;
+  const { field, input, button } = kit(el);
+  const refused = (r) => refusalWords(r, zoneMessage);
 
   /** "Open <arena>": its page on My arenas. */
   const openLink = (arena) => {
@@ -940,35 +886,179 @@ export async function showArenas(z, body, ctx) {
     table.append(thead, tbody);
     return table;
   }
+  return { openLink, recordRows };
+}
 
-  // What this tab has read of the zone's log, kept between refreshes: an action reads only the
-  // events after the newest one here, so staff stay well inside the site's limit on relayed
-  // requests. Pitches come from records (answers, arena_status, or an event's `record` when the
-  // zone sends one) and are asked for once per arena.
-  const events = [];
-  let lastSeq = 0;
-  const pitches = new Map();
-  let shownLog = LOG_SHOWN;
-  const notePitch = (rec) => {
-    if (rec && typeof rec.name === "string" && typeof rec.pitch === "string") pitches.set(rec.name, rec.pitch);
-  };
-
-  /** Reads the zone's log after the newest event this tab has, to its end. */
-  async function readNewEvents() {
-    for (;;) {
-      const r = await ask(zid, "arena_log", { after: lastSeq });
-      if (!r) return null;
-      if (!r.ok) return r;
-      const page = (r.data && r.data.ok && Array.isArray(r.data.ok.events)) ? r.data.ok.events : [];
-      for (const e of page) {
-        if (!e || !Number.isInteger(e.seq) || e.seq <= lastSeq) continue;
-        events.push(e);
-        lastSeq = e.seq;
-        notePitch(e.record);
-      }
-      if (page.length < LOG_PAGE || left()) return { ok: true };
-    }
+/** The zone's staff part: requests waiting for a decision and the owned arenas, each with its
+    staff actions (approve, decline, suspend...). Shown only to the zone's staff with zonelink_arenas,
+    as the zone says (website#501); a zone that can't say shows it, and refuses anyone not on its
+    staff list. My zones' Arena requests tab and My arenas' Staff desk (website#480) both show it.
+    `ctx`: { el, say, ask, zoneMessage, left, zid, fetchImpl }, and, from a page that reads the log
+    itself, `log` (arenaLogReader) and `tools` (recordTools). Appends the part to `body` and answers
+    { section, owned, log, draw(log) → whether it drew the lists, refresh() }: `draw` takes readNew's
+    answer; `refresh` reads the log and draws (a page that has no log of its own). With `split`
+    (the desk) it is two sections the page places, `section` (Arena requests) and `owned`
+    (Player-owned arenas), and appends neither; without, `owned` is null. */
+export function showStaffArenas(body, ctx) {
+  const { el, ask, zoneMessage, left, zid } = ctx;
+  const { status, section } = kit(el);
+  const refused = (r) => refusalWords(r, zoneMessage);
+  const log = ctx.log || arenaLogReader(ask, zid, left);
+  const { events, pitches, notePitch } = log;
+  const tools = ctx.tools || recordTools({ ...ctx, notePitch, refresh: () => refresh() });
+  const { recordRows } = tools;
+  const queueBody = el("div");
+  const allBody = el("div");
+  const staffMsg = status("alert");
+  // `split` (the Staff desk, in Dare's order): two sections the page places, Arena requests and
+  // Player-owned arenas, each with its own line for an action's outcome; else one, appended to `body`
+  let staff, owned = null;
+  let ownedMsg = staffMsg;
+  if (ctx.split) {
+    staff = section("Arena requests");
+    staff.append(el("p", "hint", "Requests waiting for a decision. The zone checks its staff list on each action."), staffMsg, queueBody);
+    owned = section("Player-owned arenas");
+    ownedMsg = status("alert");
+    owned.append(ownedMsg, allBody);
+  } else {
+    staff = section("For the zone's staff");
+    staff.append(el("p", "hint", "Deciding requests and looking after owned arenas. The zone checks its staff list on each action; for anyone else it refuses."));
+    staff.append(staffMsg, el("h3", "h3", "Waiting for a decision"), queueBody, el("h3", "h3", "Owned arenas"), allBody);
+    body.append(staff);
   }
+  // The decisions are for the zone's staff with zonelink_arenas, as the zone says (website#501):
+  // hidden for anyone else. A zone that can't say (before zone-link 0.28.0) shows them as before,
+  // and refuses anyone not on its staff list. Asked once each time the view opens.
+  // Hidden until the zone answers, while the rest of the view draws.
+  const rightsRead = myRights(zid, ctx.fetchImpl);
+  let decides = true;
+  staff.hidden = true;
+  if (owned) owned.hidden = true;
+
+  async function draw(read) {
+    if (!read || left()) return false;
+    decides = decidesArenas(await rightsRead);
+    if (left()) return false;
+    staff.hidden = !decides;
+    if (owned) owned.hidden = !decides;
+    if (!read.ok) {
+      queueBody.replaceChildren(el("p", "formmsg", refused(read)));
+      allBody.replaceChildren();
+      return false;
+    }
+    if (!decides) return false;
+    const recs = arenasFromLog(events);
+    const waiting = recs.filter((r) => r.state === "requested");
+    // Ask for the pitches the tab doesn't have yet, newest requests first.
+    const missing = waiting.filter((w) => !pitches.has(w.name)).sort((x, y) => y.at - x.at).slice(0, QUEUE_PITCHES);
+    for (const w of missing) {
+      const st = await ask(zid, "arena_status", { name: w.name });
+      if (left()) return false;
+      notePitch(st && st.ok && st.data && st.data.ok ? st.data.ok.arena : null);
+    }
+    for (const r of recs) if (pitches.has(r.name)) r.pitch = pitches.get(r.name);
+    queueBody.replaceChildren(waiting.length
+      ? recordRows(waiting, (rec) => staffActions(rec.state), staffMsg)
+      : el("p", "hint", "No requests are waiting."));
+    const rest = recs.filter((r) => r.state && r.state !== "requested" && r.state !== "declined");
+    allBody.replaceChildren(rest.length
+      ? recordRows(rest, (rec) => staffActions(rec.state), ownedMsg)
+      : el("p", "hint", "No owned arenas yet."));
+    return true;
+  }
+  async function refresh() {
+    return draw(await log.readNew());
+  }
+  return { section: staff, owned, log, draw, refresh };
+}
+
+/** Fills `body` with the Arena requests tab. `ctx` comes from zones.js: { doc, el, say, ask,
+    zoneMessage, left, vstate, info } (info: zone_info's answer). */
+export async function showArenas(z, body, ctx) {
+  const { el, say, ask, zoneMessage, left, vstate, info } = ctx;
+  const policy = info && info.ok && info.data && info.data.ok ? info.data.ok.arenas : null;
+  const zid = z.zone_id;
+  const { status, section, field, input, button } = kit(el);
+  const refused = (r) => refusalWords(r, zoneMessage);
+
+  say(vstate, "");
+  const lead = el("p", "hint ar-lead", "Players here can ask for an arena of their own. The arena log below is public: names, pitches and staff decisions are shown to everyone. An open arena is changed on its own page, under My arenas.");
+  body.append(lead);
+
+  // What this tab has read of the zone's log, and the record rows its sections share (arenaLogReader,
+  // recordTools): an action refreshes the whole tab
+  const arenaLog = arenaLogReader(ask, zid, left);
+  const { events, pitches, notePitch } = arenaLog;
+  const readNewEvents = arenaLog.readNew;
+  let shownLog = LOG_SHOWN;
+  const arenaTools = recordTools({ el, say, ask, zoneMessage, zid, left, notePitch, refresh: () => refresh() });
+  const { openLink, recordRows } = arenaTools;
+
+  // --- start an arena
+  const start = section("Start an arena");
+  const startSlot = el("div");
+  // The form starts with the policy's limit; once list_my_arenas gives the player's own (zone-link
+  // 0.21.0: a number, or null for staff, whom no limit applies to), it is drawn again with that,
+  // only when that changes what it shows, and with what was typed in it kept.
+  // The policy's limit as the zone applies it (the spec's default, 1, when it gives none).
+  const policyPer = arenaLimit(policy, null);
+  const sameAsPolicy = (limit) => limit === undefined || limit === policyPer;
+  let startLimit;
+  // At their limit (zone-link 0.21.0), the player gets the line My arenas shows in place of the
+  // form, with the form's last answer kept under it.
+  const drawFull = (words) => {
+    const key = `full:${words}`;
+    if (startLimit === key) return;
+    const prev = startSlot.querySelector("[role=alert]") || startSlot.querySelector("[role=status]");
+    const active = body.ownerDocument && body.ownerDocument.activeElement;
+    const hadFocus = !!(active && typeof startSlot.contains === "function" && startSlot.contains(active));
+    startLimit = key;
+    const parts = [el("p", "hint ar-full", words)];
+    let kept = null;
+    if (prev && prev.dataset.kind === "ok" && prev.textContent) {
+      kept = status("status");
+      say(kept, prev.textContent, "ok");
+      parts.push(kept);
+    }
+    startSlot.replaceChildren(...parts);
+    if (kept && hadFocus) kept.focus?.(); // the button that sent the request is gone: focus its answer
+  };
+  const drawStart = (limit) => {
+    const typed = [...startSlot.querySelectorAll("input"), ...startSlot.querySelectorAll("select")].map((e) => e.value);
+    startLimit = limit;
+    startSlot.replaceChildren(startArenaForm({ el, say, ask, zoneMessage, left, zid, policy, limit, onDone: async (rec) => { notePitch(rec); await refresh(); } }));
+    const fields = [...startSlot.querySelectorAll("input"), ...startSlot.querySelectorAll("select")];
+    if (typed.length === fields.length) fields.forEach((e, i) => { if (typed[i]) e.value = typed[i]; });
+  };
+  drawStart(undefined);
+  start.append(startSlot);
+  body.append(start);
+
+  // --- my arenas: each open one links to its page
+  const mine = section("Your arenas");
+  const mineBody = el("div");
+  const mineMsg = status("alert");
+  mine.append(mineBody, mineMsg);
+  body.append(mine);
+
+  // --- arenas the player helps with as a co-moderator; shown when there are any
+  const help = section("Helping");
+  help.append(el("p", "hint", `Arenas whose owners named you a co-moderator. ${COMOD_NOTE}`));
+  const helpBody = el("div");
+  const helpMsg = status("alert");
+  help.append(helpBody, helpMsg);
+  help.hidden = true;
+  body.append(help);
+
+  // --- staff: deciding requests and looking after owned arenas (showStaffArenas, which the Staff
+  // desk on My arenas shows too), with this tab's log and its refresh
+  const staffPart = showStaffArenas(body, { ...ctx, zid, log: arenaLog, tools: arenaTools });
+
+  // --- log
+  const logSec = section("Arena log");
+  const logBody = el("div");
+  logSec.append(logBody);
+  body.append(logSec);
 
   function renderLog() {
     if (!events.length) { logBody.replaceChildren(el("p", "hint", "Nothing has happened yet.")); return; }
@@ -1079,32 +1169,7 @@ export async function showArenas(z, body, ctx) {
     if (!log || left()) return;
     if (log.ok) renderLog();
     else logBody.replaceChildren(el("p", "formmsg", refused(log)));
-    decides = decidesArenas(await rightsRead);
-    if (left()) return;
-    staff.hidden = !decides;
-    if (!log.ok) {
-      queueBody.replaceChildren(el("p", "formmsg", refused(log)));
-      allBody.replaceChildren();
-      return;
-    }
-    if (!decides) return;
-    const recs = arenasFromLog(events);
-    const waiting = recs.filter((r) => r.state === "requested");
-    // Ask for the pitches the tab doesn't have yet, newest requests first.
-    const missing = waiting.filter((w) => !pitches.has(w.name)).sort((x, y) => y.at - x.at).slice(0, QUEUE_PITCHES);
-    for (const w of missing) {
-      const st = await ask(zid, "arena_status", { name: w.name });
-      if (left()) return;
-      notePitch(st && st.ok && st.data && st.data.ok ? st.data.ok.arena : null);
-    }
-    for (const r of recs) if (pitches.has(r.name)) r.pitch = pitches.get(r.name);
-    queueBody.replaceChildren(waiting.length
-      ? recordRows(waiting, (rec) => staffActions(rec.state), staffMsg)
-      : el("p", "hint", "No requests are waiting."));
-    const rest = recs.filter((r) => r.state && r.state !== "requested" && r.state !== "declined");
-    allBody.replaceChildren(rest.length
-      ? recordRows(rest, (rec) => staffActions(rec.state), staffMsg)
-      : el("p", "hint", "No owned arenas yet."));
+    if (!(await staffPart.draw(log))) return;
     renderLog();
   }
 

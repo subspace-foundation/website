@@ -1790,7 +1790,7 @@ test("website#549 review: any other refusal of arena_zone_packs shows the Zone p
   const cases = [
     [[503, { error: { code: "zone_busy", message: "" } }], /The zone is busy with other requests\. Try again in a moment\./],
     [[504, { error: { code: "zone_timeout", message: "" } }], /The zone did not answer in time\. Try again in a moment\./],
-    [[409, { error: { code: "zone_error", message: "", zone_code: "forbidden", detail: {} } }], /doesn't let you change zone pack looks here/],
+    [[409, { error: { code: "zone_error", message: "", zone_code: "forbidden", detail: {} } }], /Your rights in this zone don't let you see this arena's zone packs\./],
   ];
   for (const [refusal, why] of cases) {
     const { part, here } = await openFeatures(packSite([ZONE_HUD()], {}, { packsRefuse: refusal }));
@@ -1813,6 +1813,8 @@ test("website#549 review: packsUnknown and a zone pack refusal's words", () => {
   assert.equal(zonePackRefusal(zoneErr("name_refused"), zm), "Zone pack looks can't be set in a numbered arena.");
   assert.match(zonePackRefusal(zoneErr("no_such_pack"), zm), /The zone no longer has that pack\./);
   assert.match(zonePackRefusal(zoneErr("forbidden"), zm), /zone pack looks/);
+  assert.equal(zonePackRefusal(zoneErr("forbidden"), zm, {}, { read: true }), "Your rights in this zone don't let you see this arena's zone packs.", "arena_zone_packs is a read: its forbidden is the rights, not the operator (website#549 review)");
+  assert.doesNotMatch(zonePackRefusal(zoneErr("forbidden"), zm, {}, { read: true }), /operator/);
   assert.equal(featureRefusal(zoneErr("name_refused"), zm), "Zone pack looks can't be set in a numbered arena.");
   assert.match(featureRefusal(zoneErr("forbidden"), zm), /bundles owners may add/, "a bundle's forbidden keeps its words");
 });

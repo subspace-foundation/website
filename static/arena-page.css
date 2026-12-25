@@ -20,10 +20,6 @@
 .ma-staff[open] > summary { border-bottom: 1px solid var(--line); }
 .ma-start { margin-top: 28px; }
 .ma-start-full { margin: 10px 0; }
-/* the staff parts: Make an arena and Players' limits, folded as the staff-only arenas are */
-.ma-make-zone, .ma-limits-zone { margin: 14px 0; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); padding: 0 14px 12px; }
-.ma-make-zone > summary, .ma-limits-zone > summary { padding: 12px 0; cursor: pointer; color: var(--warn); }
-.ma-make-zone[open] > summary, .ma-limits-zone[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 10px; }
 
 .ma-role { text-transform: uppercase; letter-spacing: .05em; font-size: 11px; }
 .ma-role-owner { color: var(--signal); background: var(--signal-dim); border-color: rgba(70, 224, 238, .4); }
@@ -140,6 +136,8 @@
 
 /* An arena's own page needs no lede for the list. */
 [data-view="arena"] .ma-lede { display: none; }
+/* The Staff desk has its own heading (website#480): the page keeps only its status line. */
+[data-view="desk"] .acct-head > .h1, [data-view="desk"] .ma-lede { display: none; }
 
 /* The studios in place (my-arenas.js): the LVZ studio on Look, Tile Studio on Map and modes. Each
    takes the page's full width once opened; its own stylesheet comes with it. */
@@ -234,3 +232,19 @@
 .ma-transfer .field { display: grid; gap: 6px; max-width: 360px; margin-top: 10px; }
 .ma-transfer .acts { margin-top: 10px; }
 .ma-controls-messages { margin-top: 24px; }
+
+/* the Staff desk (website#480): Dare's staff page sections, one column, in the site's look */
+.sd { max-width: 960px; }
+.sd-head { margin-bottom: 8px; }
+.sd-eyebrow { margin: 0 0 4px; text-transform: uppercase; letter-spacing: .08em; font-size: .8em; }
+.sd-head .h1 { margin: 0 0 4px; }
+.sd-zone-name { margin: 0 0 8px; }
+.sd-gate { margin-top: 24px; }
+.sd-sec .ar-form, .sd-sec .ar-limits-form { max-width: 520px; }
+.sd-zone-list { display: grid; gap: 12px; }
+.sd-zone-arena { border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); padding: 12px 16px; }
+.sd-zone-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.sd-zone-line .h3 { margin: 0; }
+.sd-zone-arena .ma-adopt-form { display: grid; gap: 6px; max-width: 360px; margin-top: 8px; }
+.sd-zone-arena .ma-adopt-form .acts { margin-top: 4px; }
+.ma-desk-zone { margin: 12px 0 0; }
