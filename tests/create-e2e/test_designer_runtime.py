@@ -495,6 +495,25 @@ class DesignerRuntime(unittest.TestCase):
         self.assertNotIn("CLOCK", later)
         self.assertIn('text(300, 400, "FIRST", {align = "left"})', later)
 
+    def test_a_panel_the_player_resized_grows_what_is_in_it(self):
+        text = self.run_pack("panel_resized", "--duration", "1")
+        prints = [line.split("prints: ", 1)[1] for line in text.splitlines() if "prints: hud_" in line]
+        # Asked for under its own name, resizable from its size up to 4 times; a rule's move isn't
+        # sent as its default place on on_look.
+        self.assertEqual(prints, ["hud_panel face 80x20 tr -8 120 box", "hud_range face 80-320 20-80"] * 2, text)
+        frames = self.lines(text, "on_draw_hud")
+        # The panel is 160 x 40 at 100,200: its top-right point is 260,200, and what's in the group
+        # is twice as far from it and twice the size.
+        first = frames[0]
+        self.assertIn('text(252, 204, "CLOCK", {align = "right"})', first)
+        self.assertIn("prints: text_scale CLOCK 2 pivot 1,0", text)  # grown from its right edge's top
+        self.assertIn("rect(100, 220, 80, 8)", first)
+        self.assertIn("line(180, 236, 240, 236)", first)
+        # Moved 10 to the left by a rule: 20 within the grown panel.
+        last = frames[-1]
+        self.assertIn('text(232, 204, "CLOCK", {align = "right"})', last)
+        self.assertIn("rect(80, 220, 80, 8)", last)
+
     def test_a_panel_groups_place_from_the_look_follows_on_look(self):
         text = self.run_pack("panel_look", "--duration", "1")
         asks = [line.split("prints: ", 1)[1] for line in text.splitlines() if "prints: hud_panel" in line]
@@ -508,7 +527,7 @@ class DesignerRuntime(unittest.TestCase):
 
     def test_a_panel_the_runtime_cant_read_is_released(self):
         text = self.run_pack("panel_wrongid", "--duration", "1")
-        prints = [line.split("prints: ", 1)[1] for line in text.splitlines() if "prints: hud_" in line]
+        prints = [line.split("prints: ", 1)[1] for line in text.splitlines() if "prints: hud_" in line and "hud_range" not in line]
         # Asked for once at load, released at the first draw, and not asked for again on on_look.
         self.assertEqual(prints, ["hud_panel clock 80x20 tr -8 120 box", "hud_panel two_part 60x16 bl 10 -30 none",
                                   "hud_release clock", "hud_release two_part"], text)

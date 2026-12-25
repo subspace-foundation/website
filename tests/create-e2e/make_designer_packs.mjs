@@ -842,21 +842,23 @@ const panelDesign = () => design({ elements: [
   { id: "plain", kind: "group", layer: "hud", anchor: "top-left", x: 20, y: 20 },
   { id: "plain-text", kind: "text", layer: "hud", parent: "plain", text: "PLAIN" },
 ] });
-const panelStub = (packId) => `local t = 0
+// `grow`: how much "the player" made each panel bigger than it asked.
+const panelStub = (packId, grow = 1) => `local t = 0
 local OWN = '${packId}:'
 local placed = {}
 oss.hud_panel = function(name, spec)
   if name == 'radar' then error('oss.hud_panel: radar is a HUD slot') end
   placed[name] = spec
   print(string.format('hud_panel %s %dx%d %s %d %d %s', name, spec.w, spec.h, spec.place.anchor, spec.place.dx, spec.place.dy, spec.frame))
+  print(string.format('hud_range %s %d-%d %d-%d', name, spec.min_w, spec.max_w, spec.min_h, spec.max_h))
   return true
 end
-local PLAYER = { clock = { 100, 200 }, two_part = { 300, 400 } }
+local PLAYER = { clock = { 100, 200 }, two_part = { 300, 400 }, face = { 100, 200 } }
 local function slot(full)
   local name = string.sub(full, 1, #OWN) == OWN and string.sub(full, #OWN + 1) or nil
   local at, spec = name and PLAYER[name], name and placed[name]
   if not (at and spec) then return nil end
-  return { x = at[1], y = at[2], w = spec.w, h = spec.h, shown = not (name == 'clock' and t >= 0.5), by = 'player', frame = spec.frame }
+  return { x = at[1], y = at[2], w = spec.w * ${grow}, h = spec.h * ${grow}, shown = not (name == 'clock' and t >= 0.5), by = 'player', frame = spec.frame }
 end
 function on_tick(dt)
   design.on_tick(dt)
@@ -900,6 +902,40 @@ function on_tick(dt)
   n = n + dt
   if place.anchor == 'tr' and n >= 0.25 then place = { anchor = 'mc', dx = 4, dy = 0 } end
   was_tick(dt)
+end
+`,
+};
+// Resized by the player to twice its size, under a name of its own (kept from before a rename);
+// a rule moves the group 10 to the left at 0.2 s, within the panel.
+PACKS.panel_resized = {
+  design: withPack(design({ elements: [
+    { id: "clock", kind: "group", layer: "hud", anchor: "top-right", x: -8, y: 120, panel: { w: 80, h: 20, frame: "box", name: "face" } },
+    { id: "clock-text", kind: "text", layer: "hud", parent: "clock", x: -4, y: 2, text: "CLOCK" },
+    { id: "clock-bar", kind: "rect", layer: "hud", parent: "clock", x: -40, y: 10, w: 40, h: 4 },
+    { id: "clock-line", kind: "line", layer: "hud", parent: "clock", x: -40, y: 18, x2: -10, y2: 18 },
+  ] }), "e2e.designer-panel_resized"),
+  main: `${MAIN_LUA_STUB}
+${panelStub("e2e.designer-panel_resized", 2)}
+local was_tick = on_tick
+local moved = false
+function on_tick(dt)
+  if not moved and t >= 0.2 then moved = true; design.set('clock', 'x', -18) end
+  was_tick(dt)
+end
+-- oss-pack's trace leaves out a text's scale and pivot: say them once.
+local was_draw = on_draw_hud
+local told = false
+function on_draw_hud(ui)
+  local text = ui.text
+  ui.text = function(x, y, s, o)
+    if not told and type(o) == 'table' and o.scale then
+      told = true
+      print(string.format('text_scale %s %g pivot %g,%g', s, o.scale, o.pivot[1], o.pivot[2]))
+    end
+    return text(x, y, s, o)
+  end
+  was_draw(ui)
+  ui.text = text
 end
 `,
 };

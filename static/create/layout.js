@@ -5,7 +5,7 @@
 // since only the client knows its own font; those boxes say `rough`. No DOM here.
 
 import { withDefaults } from "./bind.js";
-import { isPanelGroup } from "./design.js";
+import { madePanel } from "./design.js";
 
 const ANCHOR = {
   "top-left": [0, 0], top: [0.5, 0], "top-right": [1, 0], left: [0, 0.5], center: [0.5, 0.5], right: [1, 0.5],
@@ -107,7 +107,7 @@ export function layoutBoxes(design, { width, height, images = {} }) {
   for (const e of els) {
     if (e.parent) continue;
     const layer = e.layer || "hud";
-    if (layer === "hud" && isPanelGroup(e)) {
+    if (layer === "hud" && madePanel(design, e)) {
       // A panel's group is drawn from its anchor's point of the panel, which the client keeps on screen.
       const r = panelRect(e, width, height);
       one(e, r.x + Math.floor(r.fx * r.w) - (e.x || 0), r.y + Math.floor(r.fy * r.h) - (e.y || 0), r.fx, r.fy, layer);
@@ -134,7 +134,7 @@ export function panelBoxes(design, { width, height, images = {} }) {
     for (let p = parent.get(id), n = 0; p && n < 64; p = parent.get(p), n++) if (p === top) return true;
     return false;
   };
-  return els.filter(isPanelGroup).map((g) => {
+  return els.filter((g) => madePanel(design, g)).map((g) => {
     const r = panelRect(g, width, height);
     const outside = boxes.filter((b) => b.layer === "hud" && under(b.id, g.id) &&
       (b.x < r.x - 0.5 || b.y < r.y - 0.5 || b.x + b.w > r.x + r.w + 0.5 || b.y + b.h > r.y + r.h + 0.5)).map((b) => b.id);

@@ -98,7 +98,7 @@ const ELEMENT_KEYS = {
   opts: "How it looks: colour, size, motion and the rest, as the draw call takes them.",
   states: "Looks it takes while a test passes.",
   one_at_a_time: "Shows one of its children at a time: showing one hides the others.",
-  panel: "The player can move it: a HUD panel this size, which the player places, hides and resets.",
+  panel: "The player can move it: a HUD panel this size (the smallest the player can make it), which the player places, resizes, hides and resets; its name keeps the player's place.",
 };
 const RULE_KEYS = {
   id: "The rule's id.",

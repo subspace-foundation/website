@@ -134,6 +134,44 @@ export function designLines(design) {
 export const isPanelGroup = (e) =>
   e.kind === "group" && !e.parent && (e.layer || "hud") === "hud" && !!e.panel && typeof e.panel === "object" && !Array.isArray(e.panel);
 
+// The client's own HUD parts (lua-client-api "The slots"): a panel may not take one's name.
+const HUD_SLOTS = ["energy_bar", "energy_number", "effects", "status", "items", "weapons", "radar", "stat_box", "chat", "centre_note"];
+/** The most panels a pack may have (lua-client-api "Pack panels"). */
+export const MAX_PANELS = 16;
+/** A panel name the client takes: 1 to 32 of a-z, 0-9 and _. */
+export const PANEL_NAME = /^[a-z0-9_]{1,32}$/;
+/** The panel name a group of id `id` starts with: its id with each - as _. */
+export const panelName = (id) => String(id).replace(/-/g, "_");
+/**
+ * A group's panel name, as the runtime asks for it: its panel's `name` when that's one the client
+ * takes, or else its id with each - as _. The name is kept when the group is renamed or put in a
+ * group, since the client keeps the player's place for a panel by its name.
+ */
+export const panelNameOf = (e) => (typeof e.panel?.name === "string" && PANEL_NAME.test(e.panel.name) ? e.panel.name : panelName(e.id));
+
+/**
+ * Why the client won't make a group the player can move into a panel: { [group id]: message }. Its
+ * name can't be one of the client's own HUD parts or another panel's, and a pack has at most 16
+ * panels; the runtime draws such a group at its anchor.
+ */
+export function panelProblems(design) {
+  const out = {};
+  const seen = new Map();
+  let n = 0;
+  for (const e of (design.elements || []).filter(isPanelGroup)) {
+    const name = panelNameOf(e);
+    if (!PANEL_NAME.test(name)) out[e.id] = `The client takes a panel name of 1 to 32 lower-case letters, digits and _: rename the group so it can be a panel.`;
+    else if (HUD_SLOTS.includes(name)) out[e.id] = `The client has a HUD part called ${name}: rename the group so it can be a panel.`;
+    else if (seen.has(name)) out[e.id] = `Its panel is called ${name}, like ${seen.get(name)}'s: rename one of them.`;
+    else if (++n > MAX_PANELS) out[e.id] = `A pack has at most ${MAX_PANELS} panels: this group is past them, so it's drawn at its anchor.`;
+    if (!seen.has(name)) seen.set(name, e.id);
+  }
+  return out;
+}
+
+/** Whether the client makes a panel of `e`: a group the player can move whose panel isn't refused. */
+export const madePanel = (design, e) => isPanelGroup(e) && !panelProblems(design)[e.id];
+
 /**
  * `design` as it's written for the pack `packId`: with `pack`, the pack's id, when it has a group
  * the player can move (the runtime reads its panel by the pack's id), and without one otherwise.

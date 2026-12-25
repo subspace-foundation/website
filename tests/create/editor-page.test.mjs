@@ -107,6 +107,12 @@ test("Player moves it: each size and the box commit the whole table as typed, an
   assert.deepEqual(commits.at(-1), { w: 200, h: 40 });
   assert.equal(on.all().find((x) => x.role === "status").hidden, true, "no notes: hidden");
   assert.equal(redraws, 1, "typing and the box don't redraw");
+  // A size the field refuses is committed, so its message shows, but the box then saves the last good one.
+  await fill(on.labelled("Panel width"), "5");
+  assert.deepEqual(commits.at(-1), { w: 5, h: 40 });
+  on.labelled("The client's box behind it").checked = true;
+  await on.labelled("The client's box behind it").fire("change");
+  assert.deepEqual(commits.at(-1), { w: 200, h: 40, frame: "box" });
   // Off again: commits nothing and redraws.
   on.labelled("The player can move it").checked = false;
   await on.labelled("The player can move it").fire("change");

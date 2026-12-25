@@ -141,10 +141,12 @@ export const FIELDS = [
  */
 export const PANEL_FIELD = {
   key: "panel", section: "Place", label: "Player moves it", input: "panel",
-  does: "Makes the group a HUD panel: the player can move it, hide it and put it back from the client's HUD menu, like the game's own HUD parts. " +
+  does: "Makes the group a HUD panel: the player can move it, resize it, hide it and put it back from the client's HUD menu, like the game's own HUD parts. " +
     "Its anchor and offset are where it asks to start; if the client's own HUD is there, the client moves it along that edge to the nearest free place. " +
-    "The sketch's dotted box is where it asks. Clients without panels draw it at its anchor.",
-  range: "A size of 8 to 1000 units each way that holds everything in the group, and a box behind it or none.",
+    "The player can make it up to 4 times bigger (at most 1000 units), and what's in the group grows with it, from the group's anchor. " +
+    "The panel keeps its name when you rename the group, so players keep their place for it. " +
+    "The sketch's dotted box is where it asks, at its own size. Clients without panels draw it at its anchor.",
+  range: "A size of 8 to 1000 units each way that holds everything in the group (the smallest the player can make it), and a box behind it or none.",
 };
 
 /** The fields an element shows, by its kind, layer and whether it's in a group. */
@@ -250,6 +252,7 @@ export function fieldProblem(field, v) {
     if (typeof v !== "object" || Array.isArray(v)) return "A panel has a size.";
     if (![v.w, v.h].every((n) => Number.isInteger(n) && n >= 8 && n <= 1000)) return "A panel is 8 to 1000 units each way, in whole units.";
     if (v.frame !== undefined && v.frame !== "box") return "A panel has the client's box behind it, or nothing.";
+    if (v.name !== undefined && !(typeof v.name === "string" && /^[a-z0-9_]{1,32}$/.test(v.name))) return "A panel's name is 1 to 32 lower-case letters, digits and _.";
   }
   if (field.input === "shake") {
     if (typeof v !== "object" || !num(v.amp) || v.amp < 1 || v.amp > 20) return "Shake distance is 1 to 20 units.";

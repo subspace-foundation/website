@@ -75,12 +75,14 @@
 --   { set = 'banner', file = 'flag.png', default = '...' }  an element's asset or a sound's, the
 --                                                     file in the chosen variant (oss.variant_path)
 --
--- 1.8.0: a group at the top of the HUD with `panel = { w, h, frame }` is one of the pack's HUD
--- panels (oss.hud_panel), which the player can move, hide and reset like the game's own HUD parts.
--- Its name is the group's id with each - as _, its size w x h (8 to 1000), its default place the
--- group's anchor with its x and y, and `frame = 'box'` has the client draw its box behind it. The
--- group is drawn where the player put the panel (its anchor's point of the panel's rect), and not
--- at all while the player hides it. Reading the panel needs the pack's id, which the pack creator
+-- 1.8.0: a group at the top of the HUD with `panel = { w, h, frame, name }` is one of the pack's
+-- HUD panels (oss.hud_panel), which the player can move, resize, hide and reset like the game's own
+-- HUD parts. Its name is `name` (1 to 32 of a-z, 0-9 and _), or else the group's id with each - as
+-- _; its size w x h (8 to 1000), which the player can make up to 4 times bigger (at most 1000); its
+-- default place the group's anchor with its x and y as designed; and `frame = 'box'` has the client
+-- draw its box behind it. The group is drawn where the player put the panel (its anchor's point of
+-- the panel's rect), grown by as much as the panel was, and not at all while the player hides it.
+-- A rule or design.set that moves the group moves it within the panel. Reading the panel needs the pack's id, which the pack creator
 -- writes as the design's `pack`. On a client without panels, or when the panel can't be read, the
 -- group is drawn at its anchor as before; a panel made but not readable (the pack's id changed
 -- since design.lua was written) is released. The panel is placed at load and again on on_look.
@@ -667,6 +669,14 @@ function M.load(name)
   -- HUD panels (1.8.0): group id -> the panel's slot name, '<pack id>:<name>', for each group the
   -- client made a panel of.
   local panels = {}
+  -- The design's own value of a field, without what a rule or design.set changed.
+  local function own(e, k) return bound(e[k], LOOK_KINDS[k]) end
+  -- A group's panel name: its panel's `name`, or else its id with each - as _.
+  local function nameOf(e)
+    local n = type(e.panel) == 'table' and e.panel.name
+    if type(n) == 'string' and #n <= 32 and string.match(n, '^[a-z0-9_]+$') then return n end
+    return (string.gsub(e.id, '-', '_'))
+  end
   local unread = {}  -- group id -> true: its panel couldn't be read (a pack id that isn't this pack's)
   local CODE_OF = {}
   for code, name in pairs(ANCHOR_CODES) do CODE_OF[ANCHORS[name]] = code end
@@ -680,18 +690,19 @@ function M.load(name)
     local used = {}  -- a second group with the same panel name is drawn at its anchor
     for _, e in ipairs(elements) do
       -- One released as unreadable keeps its name taken, so a later group of that name stays as it was.
-      if isPanel(e) and (used[(string.gsub(e.id, '-', '_'))] or unread[e.id]) then
+      if isPanel(e) and (used[nameOf(e)] or unread[e.id]) then
         panels[e.id] = nil
-        used[(string.gsub(e.id, '-', '_'))] = true
+        used[nameOf(e)] = true
       elseif isPanel(e) then
         local a, dx, dy = anchorOf(e)
         local p = e.panel
-        local name = string.gsub(e.id, '-', '_')
+        local name = nameOf(e)
+        local w, h = math.floor(within(p.w, 8, 1000, 64)), math.floor(within(p.h, 8, 1000, 24))
         local ok, made = pcall(oss.hud_panel, name, {
-          w = math.floor(within(p.w, 8, 1000, 64)), h = math.floor(within(p.h, 8, 1000, 24)),
+          w = w, h = h, min_w = w, min_h = h, max_w = math.min(1000, w * 4), max_h = math.min(1000, h * 4),
           place = { anchor = CODE_OF[a],
-                    dx = math.floor(within(dx + (field(e, 'x') or 0), -1000, 1000, 0)),
-                    dy = math.floor(within(dy + (field(e, 'y') or 0), -1000, 1000, 0)) },
+                    dx = math.floor(within(dx + (own(e, 'x') or 0), -1000, 1000, 0)),
+                    dy = math.floor(within(dy + (own(e, 'y') or 0), -1000, 1000, 0)) },
           frame = p.frame == 'box' and 'box' or 'none',
         })
         used[name] = true
@@ -758,7 +769,8 @@ function M.load(name)
       end
     end
     local me
-    local function one(e, baseX, baseY, fx, fy, vars, hidingParent, genParent, streakParent)
+    -- `k`: how much a panel the player resized grows what's in it (nil: 1).
+    local function one(e, baseX, baseY, fx, fy, vars, hidingParent, genParent, streakParent, k)
       if calls >= MAX_CALLS then return end
       local ok, s, hiding = visibleState(e)
       if not ok then return end
@@ -773,11 +785,13 @@ function M.load(name)
         keyName = fitKey(rawKey)
         keyed = keyed + 1
       end
-      local x, y = baseX + (field(e, 'x') or 0), baseY + (field(e, 'y') or 0)
-      local w, h = field(e, 'w') or 0, field(e, 'h') or 0
+      k = k or 1
+      local function sc(v) return k == 1 and v or math.floor(v * k + 0.5) end
+      local x, y = baseX + sc(field(e, 'x') or 0), baseY + sc(field(e, 'y') or 0)
+      local w, h = sc(field(e, 'w') or 0), sc(field(e, 'h') or 0)
       local kind = e.kind
       if kind == 'group' then
-        for _, c in ipairs(children[e.id] or {}) do one(c, x, y, fx, fy, vars, hiding, gen, streak) end
+        for _, c in ipairs(children[e.id] or {}) do one(c, x, y, fx, fy, vars, hiding, gen, streak, k) end
         return
       end
       callsLeft = callsLeft - 1
@@ -788,13 +802,21 @@ function M.load(name)
         opts.follow = me.pid
       end
       local left, top = x - fx * w, y - fy * h
+      if k ~= 1 and (kind == 'text' or (kind == 'image' and w == 0)) then
+        -- Grown from the point it's placed by: a text's top at its align, an image's top left.
+        opts.scale = (type(opts.scale) == 'number' and opts.scale or 1) * k
+        if kind == 'text' then
+          local px = ({ left = 0, center = 0.5, right = 1 })[opts.align or ALIGN[fx] or 'left'] or 0
+          opts.pivot = opts.pivot or { px, 0 }
+        else opts.pivot = opts.pivot or { 0, 0 } end
+      end
       if kind == 'text' then
         opts.align = opts.align or ALIGN[fx] or 'left'
         local lh = h
         if lh == 0 and opts.font and ctx.image_size then
           local _, ih = ctx.image_size(opts.font)
           lh = ih and math.floor(ih / 6) * (opts.scale or 1) or 16
-        elseif lh == 0 then lh = 16 end
+        elseif lh == 0 then lh = sc(16) end
         local raw = field(e, 'text') or ''
         local fromLook = isBinding(e.text) and not (over[e.id] and over[e.id].text ~= nil)
         local str, ty = fill(raw, vars, streak, fromLook), y - fy * lh
@@ -835,7 +857,7 @@ function M.load(name)
         ctx.panel(left, top, w, h, opts)
         boxes[e.id] = { x = left + w / 2, y = top + h / 2, layer = layer }
       elseif kind == 'line' then
-        ctx.line(x, y, baseX + (field(e, 'x2') or 0), baseY + (field(e, 'y2') or 0), opts)
+        ctx.line(x, y, baseX + sc(field(e, 'x2') or 0), baseY + sc(field(e, 'y2') or 0), opts)
       end
       calls = calls + 1
       local queued = waiting[e.id]
@@ -859,15 +881,20 @@ function M.load(name)
           if panels[e.id] and type(ctx.slot) == 'function' and type(slot) ~= 'table' then
             -- Made, but not readable by the id written in the design: take it away again, so the
             -- player isn't left an empty panel, and draw the group at its anchor from now on.
-            if type(oss.hud_release) == 'function' then pcall(oss.hud_release, (string.gsub(e.id, '-', '_'))) end
+            if type(oss.hud_release) == 'function' then pcall(oss.hud_release, nameOf(e)) end
             panels[e.id], unread[e.id] = nil, true
           end
           if type(slot) == 'table' then
-            -- Where the player put the panel: its rect's point at the group's anchor. The group's
-            -- own x and y are already in the panel's place, so they aren't added again.
+            -- Where the player put the panel: its rect's point at the group's anchor, grown by as much
+            -- as the player grew the panel. The group's own x and y as designed are already in the
+            -- panel's place, so only what a rule changed is added again.
             if slot.shown then
-              one(e, slot.x + math.floor(a[1] * slot.w) - (field(e, 'x') or 0),
-                slot.y + math.floor(a[2] * slot.h) - (field(e, 'y') or 0), a[1], a[2], nil, nil, nil)
+              local p = e.panel
+              local pw, ph = math.floor(within(p.w, 8, 1000, 64)), math.floor(within(p.h, 8, 1000, 24))
+              local k = within(math.min((tonumber(slot.w) or pw) / pw, (tonumber(slot.h) or ph) / ph), 0.25, 4, 1)
+              local function sc(v) return k == 1 and v or math.floor(v * k + 0.5) end
+              one(e, slot.x + math.floor(a[1] * slot.w) - sc(own(e, 'x') or 0),
+                slot.y + math.floor(a[2] * slot.h) - sc(own(e, 'y') or 0), a[1], a[2], nil, nil, nil, nil, k)
             end
           else
             one(e, a[1] * ctx.width + dx, a[2] * ctx.height + dy, a[1], a[2], nil, nil, nil)

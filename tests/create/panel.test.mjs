@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { withPack, isPanelGroup, writeDesign, readDesign, DESIGN_FORMAT, RUNTIME_VERSION } from "../../static/create/design.js";
 import { layoutBoxes, panelRect, panelBoxes, panelSize } from "../../static/create/layout.js";
-import { panelProblems, panelName, MAX_PANELS } from "../../static/create/editor.js";
+import { panelProblems, panelName, panelNameOf, MAX_PANELS, Editor } from "../../static/create/editor.js";
 import { fieldProblem, PANEL_FIELD } from "../../static/create/help.js";
 import { turnLayer, lineNotes } from "../../static/create/files-page.js";
 
@@ -118,10 +118,50 @@ test("the names the client won't make a panel of: its own HUD parts, a name take
   assert.match(odd.Clock, /1 to 32 lower-case letters, digits and _/);
 });
 
+test("a panel's name: its own when the client takes it, else from the group's id", () => {
+  assert.equal(panelNameOf(group("two-part", { panel: { w: 8, h: 8 } })), "two_part");
+  assert.equal(panelNameOf(group("renamed", { panel: { w: 8, h: 8, name: "face" } })), "face");
+  assert.equal(panelNameOf(group("g-1", { panel: { w: 8, h: 8, name: "Face" } })), "g_1", "one the client refuses");
+  // Names are compared as the runtime asks for them: a kept name can clash with an id's.
+  const out = panelProblems(design([group("face", { panel: { w: 8, h: 8 } }), group("clock", { panel: { w: 8, h: 8, name: "face" } })]));
+  assert.match(out.clock, /called face, like face's/);
+});
+
+test("the sketch lays out a group whose panel the client refuses at its anchor, as the runtime draws it", () => {
+  const panel = { w: 40, h: 16 };
+  // At the top centre, 40 down: the client won't make a panel called radar.
+  const d = design([group("radar", { anchor: "top", y: 40, panel }), { id: "t", kind: "rect", layer: "hud", parent: "radar", w: 10, h: 10 }]);
+  assert.deepEqual(panelBoxes(d, SCREEN), [], "no panel outline");
+  const t = layoutBoxes(d, SCREEN).find((b) => b.id === "t");
+  assert.deepEqual([t.x, t.y], [507, 40]);
+});
+
+test("a group keeps its panel's name when renamed or put in a group; a copy and a refused name take new ones", () => {
+  const ed = new Editor(design([group("clock", { panel: { w: 80, h: 20, name: "clock" } }), { id: "t", kind: "text", layer: "hud", parent: "clock", text: "T" }]));
+  assert.equal(ed.rename("clock", "timer"), null);
+  assert.equal(ed.element("timer").panel.name, "clock", "the player keeps their place");
+  const outer = ed.group("timer");
+  assert.equal(ed.element(outer).panel.name, "clock");
+  const copy = ed.duplicate(outer);
+  assert.equal(ed.element(copy).panel.name, panelName(copy));
+  // A name the client refuses is put right by renaming.
+  const bad = new Editor(design([group("radar", { panel: { w: 40, h: 16 } })]));
+  bad.rename("radar", "radar-2");
+  assert.equal(bad.element("radar-2").panel.name, "radar_2");
+  // Taking it apart would lose the panel: it's refused, with what to do.
+  assert.match(ed.ungroup(outer), /switch "Player moves it" off first/);
+  assert.ok(ed.element(outer));
+  ed.set(outer, "panel", undefined);
+  assert.equal(ed.ungroup(outer), null);
+});
+
 test("the inspector's panel: whole sizes of 8 to 1000, and a box or nothing", () => {
   assert.equal(fieldProblem(PANEL_FIELD, { w: 80, h: 20 }), null);
   assert.equal(fieldProblem(PANEL_FIELD, { w: 8, h: 1000, frame: "box" }), null);
   assert.equal(fieldProblem(PANEL_FIELD, undefined), null, "off");
+  assert.match(fieldProblem(PANEL_FIELD, { w: 80, h: 20, name: "Clock" }) ?? "", /1 to 32 lower-case/);
+  assert.equal(fieldProblem(PANEL_FIELD, { w: 80, h: 20, name: "clock_2" }), null);
+
   assert.match(fieldProblem(PANEL_FIELD, "big"), /has a size/);
   assert.match(fieldProblem(PANEL_FIELD, { w: 7, h: 20 }), /8 to 1000/);
   assert.match(fieldProblem(PANEL_FIELD, { w: 80.5, h: 20 }), /whole units/);

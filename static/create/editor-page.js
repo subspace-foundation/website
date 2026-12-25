@@ -4,7 +4,7 @@
 // browser. The stage shows a still sketch of where things sit until the live client is wired to
 // it. Pack text only ever goes into textContent.
 
-import { Editor, GROUPS, KINDS, ANCHORS, groupOf, panelProblems } from "./editor.js";
+import { Editor, GROUPS, KINDS, ANCHORS, groupOf, panelProblems, panelName } from "./editor.js";
 import { fieldsFor, fieldByKey, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES, EFFECTS, PANEL_FIELD } from "./help.js";
 import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf } from "./assets.js";
 import { layoutBoxes, panelBoxes, panelSize, offScreenAnywhere, SCREENS } from "./layout.js";
@@ -140,7 +140,14 @@ export function panelControl(el, f, value, id, commit, redraw, { start, notes })
   const size = (key, label) => {
     const inp = el("input", { type: "number", class: "c2-in c2-num", min: "8", max: "1000", step: "1", value: String(cur[key] ?? ""),
       "aria-label": `Panel ${label}`, title: `Panel ${label}, 8 to 1000 units` });
-    inp.addEventListener("input", () => { cur[key] = inp.value.trim() === "" ? undefined : Number(inp.value); commit({ ...cur }); show(); });
+    // A size the field refuses is committed (so its message shows) but not kept: the box, ticked
+    // next, saves with the last size that was.
+    inp.addEventListener("input", () => {
+      const v = inp.value.trim() === "" ? undefined : Number(inp.value);
+      if (Number.isInteger(v) && v >= 8 && v <= 1000) cur[key] = v;
+      commit({ ...cur, [key]: v });
+      show();
+    });
     return inp;
   };
   const box = el("input", { type: "checkbox", class: "c2-check", checked: cur.frame === "box", "aria-label": "The client's box behind it" });
@@ -1114,7 +1121,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   function panelStart(e) {
     const { width, height } = hudSize();
-    return panelSize(shownDesign(), e.id, { width, height, images: imageDims() });
+    return { ...panelSize(shownDesign(), e.id, { width, height, images: imageDims() }), name: panelName(e.id) };
   }
 
   function pulseControl(e, f, value, id) {
