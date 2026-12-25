@@ -168,6 +168,13 @@ test("rewriteManifest replaces the settings wherever they were written, and keep
   assert.match(midOut, /\n\n# Owner limits: keep sizes small\n\[owner\]\nx = 1\n/);
   assert.doesNotMatch(midOut, /about b/);
   assert.equal(rewriteProblem(mid, { setting: [] }, HASH, midOut), "");
+  // Files written as a top-level key go as [files] does, so they aren't written twice.
+  for (const form of ['files = { "old" = "1" }', 'files.old = "1"', '"files" = {}']) {
+    const was = `pack_id = "a.b"\n${form}\n`;
+    const now = rewriteManifest(was, { pack_id: "c.d" }, HASH);
+    assert.deepEqual(exact(now).files, { "scripts/main.lua": "f".repeat(64) }, form);
+    assert.equal(now.match(/files/g).length, 1, form);
+  }
   // Not given: the author's settings are kept as they were.
   const kept = rewriteManifest(text, { pack_id: "c.d" }, HASH);
   assert.equal(kept.includes('key = "older"'), true);

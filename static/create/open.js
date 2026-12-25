@@ -345,7 +345,9 @@ export function rewriteManifest(text, set, hashes) {
     }
     const key = KEY_LINE.exec(line);
     const n = key ? valueLines(lines, i, lines.length) : 1;
-    const topSetting = key && firstHeader < 0 && !dropping && settings && unquote(key[1]) === "setting";
+    // A top-level `files = {...}` or `files.x = ...` goes as [files] does: the files are written afresh.
+    const topKey = key && firstHeader < 0 && !dropping ? unquote(key[1]) : null;
+    const topSetting = topKey === "files" || (settings && topKey === "setting");
     if (dropping) {
       // A comment that a key of the dropped table follows is that table's; one a kept header follows, the next's.
       if (!key && /^\s*(#.*)?$/.test(line)) lead.push(line);
