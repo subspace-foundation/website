@@ -360,6 +360,9 @@ export function mount(doc = document, env = {}) {
     note.append(b, ".");
   }
   const signedOutNow = (r) => r && r.error && r.error.code === "not_signed_in";
+  /** Whether focus is still where a disabled `btn` left it (on it, or dropped to the page), so giving
+      it back takes nothing the player moved focus to while the keep was pending (website#588). */
+  const focusLost = (btn) => { const a = doc.activeElement; return !a || a === btn || a === doc.body; };
 
   /** A name effect's card: its 3 seconds of the pack's clip, playing while on screen (still, at the
       effect, for reduced motion), the pack's version and credits, and Add to my zone. */
@@ -536,9 +539,12 @@ export function mount(doc = document, env = {}) {
       const keep = button(keepWords("mode"), "btn btn-primary btn-sm");
       keep.addEventListener("click", async () => {
         if (!signedIn) { askSignIn(note, "Keeping a copy"); return; }
+        // a browser may drop focus from a disabled button: give it back if it had it (website#588)
+        const hadFocus = doc.activeElement === keep;
         keep.disabled = true;
         const r = await client.keep(item.fid);
         keep.disabled = false;
+        if (hadFocus && focusLost(keep)) keep.focus?.();
         if (signedOutNow(r)) { signedIn = null; askSignIn(note, "Keeping a copy"); return; }
         if (!r.ok) { say(note, armoryMessage(r)); return; }
         item.kept = r.data && r.data.id ? r.data.id : true;
@@ -620,9 +626,12 @@ export function mount(doc = document, env = {}) {
       const keep = button(keepWords(item.kind), "btn btn-primary btn-sm");
       keep.addEventListener("click", async () => {
         if (!signedIn) { askSignIn(note, "Keeping a copy"); return; }
+        // a browser may drop focus from a disabled button: give it back if it had it (website#588)
+        const hadFocus = doc.activeElement === keep;
         keep.disabled = true;
         const r = await client.keep(item.fid);
         keep.disabled = false;
+        if (hadFocus && focusLost(keep)) keep.focus?.();
         if (signedOutNow(r)) { signedIn = null; askSignIn(note, "Keeping a copy"); return; }
         if (!r.ok) { say(note, armoryMessage({ ...r, file: true })); return; }
         item.kept = r.data && r.data.id ? r.data.id : true;

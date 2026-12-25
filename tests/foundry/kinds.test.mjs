@@ -413,3 +413,19 @@ test("the address keeps its other parts when the filters change", async () => {
   await settle();
   assert.equal(p.location.search, "?ref=news&group=weapons&kind=mines");
 });
+
+test("keep refused: focus goes back to the file card's keep button, even where a browser drops it while disabled (website#588)", async () => {
+  const p = await open([GFX("b1", "bombs")], { search: "?group=weapons", signedIn: true, keep: 409 });
+  const card = p.root.querySelector("#fd-list").children[0];
+  const keep = button(card, "Add to my Armory");
+  let off = false;
+  Object.defineProperty(keep, "disabled", {
+    get: () => off,
+    set: (v) => { off = v; if (v && keep.doc.activeElement === keep) keep.doc.activeElement = null; },
+  });
+  keep.focus();
+  await keep.click();
+  await settle();
+  assert.equal(button(card, "Add to my Armory"), keep);
+  assert.equal(p.root.doc.activeElement, keep);
+});
