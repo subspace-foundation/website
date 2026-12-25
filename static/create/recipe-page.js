@@ -50,41 +50,50 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   const sameBuild = (a, b) => KINDS.every((k) => canon(a[k]) === canon(b[k]));
 
   /**
-   * The build the design shows: one with none of its parts or files there in another form, if any,
-   * then the one with most of them there just as it made them (Undo and Redo move between builds;
-   * on a tie, the newest). Of it, the ids and files there
-   * as made, and whether any of its parts or files is there in another form. Parts with ids only
-   * other builds used are someone else's: a rule the author adds later may take such an id.
+   * The build the design shows, and of it the ids and files there as the recipe made them.
+   * - Undo, Redo or nothing since: every part of a build is there just as it made it, and no other
+   *   part of the recipe's (any part of the newest build, or another build's part as that build
+   *   made it). The newest such build.
+   * - Otherwise the newest build, less what was deleted since. Any of its parts there in another
+   *   form, or a file of its holding bytes no build wrote, means the author changed it by hand.
+   * Parts with ids only other builds had are someone else's: a rule the author adds later may take
+   * such an id.
    */
   function match() {
     const d = ed().design;
     const now = Object.fromEntries(KINDS.map((k) => [k, new Map((d[k] || []).map((x) => [x.id, x]))]));
     const canonNow = new Map();
     const formNow = (k, x) => { const key = `${k}:${x.id}`; if (!canonNow.has(key)) canonNow.set(key, canon(x)); return canonNow.get(key); };
-    let best = null;
+    const asMade = (b, k, id) => { const x = now[k].get(id); return !!x && formNow(k, x) === formsOf(b)[k].get(id); };
+    // A recipe file holding what any build wrote at its path is still the recipe's (a tone changed
+    // at the same path, then undone): only bytes no build wrote are the author's.
+    const anyBuild = (path, bytes) => builds.some((b) => b.files.some((x) => x.path === path && sameBytes(bytes, x.data)));
+    const result = (b, changed, exact) => ({
+      build: b, changed, exact,
+      ...Object.fromEntries(KINDS.map((k) => [k, [...formsOf(b)[k].keys()].filter((id) => asMade(b, k, id))])),
+      files: b.files.filter((x) => fileBytes(x.path)).map((x) => x.path), // bytes no build wrote make it changed
+    });
+    const latest = builds.at(-1);
     for (let i = builds.length - 1; i >= 0; i--) {
-      const f = formsOf(builds[i]);
-      const m = { build: builds[i], elements: [], counters: [], rules: [], files: [], changed: false, score: 0 };
-      for (const k of KINDS) for (const [id, form] of f[k]) {
-        const x = now[k].get(id);
-        if (!x) continue;
-        if (formNow(k, x) === form) { m[k].push(id); m.score++; } else m.changed = true;
-      }
-      for (const [path, data] of f.files) {
-        const bytes = fileBytes(path);
-        if (!bytes) continue;
-        if (sameBytes(bytes, data)) { m.files.push(path); m.score++; } else m.changed = true;
-      }
-      if (!best || (best.changed && !m.changed) || (best.changed === m.changed && m.score > best.score)) best = m;
+      const b = builds[i], f = formsOf(b);
+      if (!KINDS.every((k) => [...f[k].keys()].every((id) => asMade(b, k, id)))) continue;
+      const other = KINDS.some((k) => [...now[k].keys()].some((id) => !f[k].has(id)
+        && (formsOf(latest)[k].has(id) || builds.some((o) => o !== b && formsOf(o)[k].has(id) && asMade(o, k, id)))));
+      if (other) continue;
+      const foreign = b.files.some((x) => { const bytes = fileBytes(x.path); return bytes && !anyBuild(x.path, bytes); });
+      return result(b, foreign, !foreign);
     }
-    return best;
+    const f = formsOf(latest);
+    const changed = KINDS.some((k) => [...f[k].keys()].some((id) => now[k].has(id) && !asMade(latest, k, id)))
+      || latest.files.some((x) => { const bytes = fileBytes(x.path); return bytes && !anyBuild(x.path, bytes); });
+    return result(latest, changed, false);
   }
 
   /**
    * The ids and files in the design that are still the recipe's, as partIds. A part deleted since
-   * is simply made again. A part or file of the build the design shows that is there in another
-   * form (changed by hand, or a rule deleted and a new one given its id) makes all of it the
-   * author's: the next build takes none of its places, ids or files, and makes a new timer beside it.
+   * is simply made again. A part or file changed by hand (or a rule deleted and a new one given its
+   * id) makes all of it the author's: the next build takes none of its places, ids or files, and
+   * makes a new timer beside it.
    */
   function ours() {
     const m = builds.length ? match() : null;
@@ -93,11 +102,10 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     return { elements: m.elements, counters: m.counters, rules: m.rules, files: m.files };
   }
 
-  /** Whether the design holds the last build just as it was made, and nothing of an earlier one. */
+  /** Whether the design holds the last build just as it was made, its files included. */
   function showsLastBuild() {
     const m = builds.length ? match() : null;
-    return !!m && m.build === parts && !m.changed
-      && m.score === KINDS.reduce((n, k) => n + parts[k].length, 0) + parts.files.length;
+    return !!m && m.exact && m.build === parts && parts.files.every((x) => sameBytes(fileBytes(x.path), x.data));
   }
 
   // Every path a build of the recipe wrote.
@@ -105,14 +113,19 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
 
   /**
    * While the panel is open the recipe's files follow the design: one the build it shows names
-   * that has gone (after an Undo, say) comes back, and one neither the design nor the pack's
-   * scripts name goes, if it is still as the recipe made it.
+   * that has gone or holds what another build wrote (after an Undo, say) gets that build's bytes
+   * back, and one neither the design nor the pack's scripts name goes, if it is still as one of the
+   * recipe's builds made it.
    */
   function syncFiles() {
     if (!packOpen()) { stopSync(); return; }
     const used = JSON.stringify([ed().design, ed().scripts ?? {}]);
     const m = match();
-    const back = m ? [...formsOf(m.build).files].filter(([path]) => used.includes(path) && !fileBytes(path)).map(([path, data]) => ({ path, data })) : [];
+    const back = m ? [...formsOf(m.build).files].filter(([path, data]) => {
+      if (!used.includes(path)) return false;
+      const bytes = fileBytes(path);
+      return !bytes || (!sameBytes(bytes, data) && builds.some((b) => b.files.some((x) => x.path === path && sameBytes(bytes, x.data))));
+    }).map(([path, data]) => ({ path, data })) : [];
     const gone = new Set();
     for (const b of builds) for (const x of b.files) {
       const bytes = fileBytes(x.path);

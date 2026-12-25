@@ -307,6 +307,42 @@ test("a file of the recipe's replaced by the author's makes the timer theirs too
   assert.equal(t.ed.element("timer-text").opts.font, "assets/timer-digits-segment.png", "their timer keeps their font");
 });
 
+test("a file of the recipe's replaced after one of its parts was deleted makes the timer the author's", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.pick("Stop", "death");
+  t.ed.removeRule(t.ed.design.rules.findIndex((r) => r.when === "load"));
+  const theirs = new Uint8Array([5, 5]);
+  t.files.set("assets/timer-digits-segment.png", theirs);
+  await t.pick("Reset", "death");
+  assert.match(t.host.textContent, /timer was changed by hand/);
+  assert.equal(t.files.get("assets/timer-digits-segment.png"), theirs);
+});
+
+test("a file of the recipe's the author replaced is never written over, whatever the design does", async () => {
+  const t = panel();
+  await t.settle();
+  const theirs = new Uint8Array([9, 9]);
+  t.files.set("assets/timer-digits-segment.png", theirs);
+  t.ed.select("timer");
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = 0.5; });
+  t.ed.undo();
+  assert.equal(t.files.get("assets/timer-digits-segment.png"), theirs);
+});
+
+test("Finish puts back a part of the recipe's deleted by hand", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.pick("Stop", "death");
+  t.ed.removeRule(t.ed.design.rules.findIndex((r) => r.when === "load"));
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.ed.design.rules.filter((r) => r.when === "load").length, 1);
+});
+
 test("a part of the recipe's deleted by hand is made again by the next answer", async () => {
   const t = panel();
   await t.settle();
@@ -414,6 +450,65 @@ test("a recipe file the author replaced stays, used or not", async () => {
   t.files.set("sounds/timer-tick.wav", theirs);
   t.ed.removeRule(t.ed.design.rules.findIndex((r) => r.when === "every.1"));
   assert.equal(t.files.get("sounds/timer-tick.wav"), theirs);
+  // With the tick rule gone the design is the build before it, and the file is just the author's:
+  // the next answer's tick tone takes a name of its own.
+  await t.pick("When it starts", "tone");
+  assert.doesNotMatch(t.host.textContent, /changed by hand/);
+  assert.equal(t.files.get("sounds/timer-tick.wav"), theirs);
+  assert.equal(t.ed.design.rules.find((r) => r.when === "every.1").actions[0].asset, "sounds/timer-tick-2.wav");
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-box", "timer-text"]);
+});
+
+test("a hand edit to a part only the newest build has makes the timer the author's", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.pick("Each of the last seconds", "tone");
+  const tick = t.ed.design.rules.findIndex((r) => r.when === "every.1");
+  t.ed.change((d) => { d.rules[tick].actions[0].volume = 0.3; });
+  await t.pick("When it starts", "tone");
+  assert.match(t.host.textContent, /timer was changed by hand/);
+  const ticks = t.ed.design.rules.filter((r) => r.when === "every.1");
+  assert.deepEqual(ticks.map((r) => [r.cond.counter, r.actions[0].volume]), [["timer", 0.3], ["timer_2", 0.6]], "the author's rule as they left it, and the new timer's own");
+  assert.ok(t.ed.element("timer_2"));
+});
+
+test("a hand edit to a moment rule only the newest build has makes the timer the author's", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.pick("Stop", "chat.arena");
+  await t.enter("Stop: the arena message contains", "halt");
+  const stop = t.ed.design.rules.findIndex((r) => r.when === "chat.arena");
+  t.ed.change((d) => { d.rules[stop].cond.contains = "freeze"; });
+  await t.pick("Reset", "death");
+  assert.match(t.host.textContent, /timer was changed by hand/);
+  assert.deepEqual(t.ed.design.rules.filter((r) => r.when === "chat.arena").map((r) => r.cond.contains), ["freeze", "halt"]);
+});
+
+test("Undo across a tone change gives the tone file back its bytes, with no split", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.pick("Each of the last seconds", "tone");
+  const blip = t.files.get("sounds/timer-tick.wav");
+  await t.button("Back").click();
+  await t.button("Back").click();
+  t.ed.select("timer");
+  const numbers = t.labelled("Numbers");
+  numbers.value = "#ff0000";
+  await numbers.fire("input");
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  await t.pick("Each of the last seconds: the tone", "ding");
+  assert.notDeepEqual(t.files.get("sounds/timer-tick.wav"), blip);
+  t.ed.undo();
+  assert.equal(t.ed.element("timer-text").opts.color, "#ffffff");
+  assert.deepEqual(t.files.get("sounds/timer-tick.wav"), blip, "the undone design's tone");
+  await t.pick("When it starts", "tone");
+  assert.doesNotMatch(t.host.textContent, /changed by hand/);
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-box", "timer-text"]);
 });
 
 test("Finish on an undone build drops what the answers no longer make", async () => {
