@@ -11,12 +11,13 @@ import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
 import { writeDesign, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
 import { createLiveStage, detect, missingText, meterRows, soundRow, healthText, OverrunWindow, EVENTS, SCENES,
-  GAP, createPlanRunner, createStageEvents, wireTimed } from "./stage.js";
+  GAP, createPlanRunner, createStageEvents, wireTimed, stageFrame, stageShower } from "./stage.js";
 import { createWhenView } from "./when-page.js";
 import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
 import { createFilesView, openDesign, withScripts, brokenBytes } from "./files-page.js";
 import { createLookView } from "./look-page.js";
+import { assetVariantWords } from "./variants-page.js";
 
 const enc = new TextEncoder();
 
@@ -52,6 +53,12 @@ const PACK_AIM = 2621440;
 export function soundSeconds(files, path) {
   const f = files.find((x) => x.path === path);
   return f && (isSound(path) || isOgg(path)) ? soundInfo(path, f.data).seconds : null;
+}
+
+/** The manifest fields a save writes afresh: the Details' fields, and the Look tab's variants and
+ *  settings once it changed them (null until then: the manifest's own are kept as written). */
+export function savedSet(session) {
+  return { ...session.set, ...(session.variant ? { variant: session.variant } : {}), ...(session.look ? { setting: session.look } : {}) };
 }
 
 /** The line under the assets about the pack's size: { text, warn }, `warn` past the 2.5 MiB advice. */
@@ -150,6 +157,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       files: files.filter((f) => f.path !== DESIGN_PATH),
       set: { pack_id: packId, ...(report.meta.api_version < 2 ? { api_version: 2 } : {}) },
       look: null, // the [[setting]] rows once the Look tab has changed them (look-page.js)
+      variant: null, // the [[variant]] rows once the Look tab has changed them (variants-page.js)
       changed: files !== report.files || packId !== report.meta.pack_id,
       keptAs: packId, // the id this design is kept under here: a new pack id moves it
     };
@@ -213,9 +221,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   async function bytesNow() {
     filesView.flush();
-    // The Look tab's settings, once changed, go into the manifest beside the Details' fields.
-    const set = session.look ? { ...session.set, setting: session.look } : session.set;
-    return packBytes(session.report, { files: await filesNow(), set });
+    return packBytes(session.report, { files: await filesNow(), set: savedSet(session) });
   }
 
   async function save() {
@@ -291,6 +297,21 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     filesView.changed();
     if (tab === "files") filesView.render();
     if (tab === "look") lookView.render();
+  }
+
+  // The Look tab's "Use the stage". The tab hides the stage, and a hidden canvas isn't drawn the
+  // same in every browser, so the live client's stage is shown over the page while its frame is
+  // taken: the canvas (and its WebGPU or WebGL context) moves into the overlay and back. The author sees
+  // what is saved.
+  const showStage = stageShower(() => el("div", { class: "c2-shot", role: "status", "aria-live": "polite" },
+    el("p", { class: "c2-note", textContent: "Taking the stage's frame for the preview…" })));
+  function captureLook() {
+    const at = { mode, livePack, packId: session?.packId };
+    const host = $("e-live");
+    if (at.mode !== "live" || !live?.started || at.livePack !== at.packId || !host) return stageFrame(live, at);
+    // At once: the frame the client last drew while hidden reads in the first animation frame
+    // after the stage shows (stage.js frame()).
+    return showStage(host, () => stageFrame(live, at));
   }
 
   // The Design and When tabs share the stage: When puts the selected rule over it, so a rule can
@@ -626,7 +647,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       const used = usesOf(ed.design, i.path);
       return el("li", {}, thumb,
         el("span", { class: "c2-row-main" }, code(i.path.slice(7)), el("br"),
-          el("span", { class: "muted", textContent: `${i.width} × ${i.height} · ${kib(i.bytes)}${used.length ? ` · used by ${used.join(", ")}` : ""}` })),
+          el("span", { class: "muted", textContent: `${i.width} × ${i.height} · ${kib(i.bytes)}${variantWords(i.path)}${used.length ? ` · used by ${used.join(", ")}` : ""}` })),
         el("button", { type: "button", class: "c2-lact", textContent: "Remove", "aria-label": `Remove ${i.path}`,
           disabled: used.length > 0, title: used.length ? "In use: change the elements that use it first" : "Remove from the pack",
           onclick: () => {
@@ -650,7 +671,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       const used = ed.soundUses(f.path);
       return el("li", {},
         el("span", { class: "c2-row-main" }, code(f.path.slice(7)), el("br"),
-          el("span", { class: info.refused ? "c2-msg err" : "muted", textContent: `${info.text} · ${kib(f.data.length)}${used.length ? ` · rule${used.length > 1 ? "s" : ""} ${used.join(", ")}` : ""}` })),
+          el("span", { class: info.refused ? "c2-msg err" : "muted", textContent: `${info.text} · ${kib(f.data.length)}${variantWords(f.path)}${used.length ? ` · rule${used.length > 1 ? "s" : ""} ${used.join(", ")}` : ""}` })),
         ...(info.playable ? [el("button", { type: "button", class: "c2-lact", textContent: "Play", "aria-label": `Play ${f.path}`, onclick: () => playWave(f.data) })] : []),
         el("button", { type: "button", class: "c2-lact", textContent: "Remove", "aria-label": `Remove ${f.path}`, onclick: () => {
           const problem = ed.soundRemoveProblem(f.path);
@@ -662,6 +683,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         } }));
     }));
   }
+
+  // Which variant an asset belongs to, for its line: " · variant red of set sky", " · the default of set sky".
+  const variantWords = (path) => assetVariantWords(path, session.variant ?? session.report.look?.variant);
 
   function assetMsg(text, ok) {
     $("e-assetmsg").textContent = text;
@@ -1005,6 +1029,24 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   const lookView = createLookView({
     $, el, session: () => session,
     onChange: (rows) => { session.look = rows; scheduleSave(); },
+    onVariants: (rows) => { session.variant = rows; scheduleSave(); renderAssets(); },
+    // The variants panel's files: one put again replaces the one at its path.
+    putFiles: (list) => {
+      const paths = new Set(list.map((f) => f.path));
+      session.files = [...session.files.filter((f) => !paths.has(f.path)), ...list];
+      for (const f of list) if (/\.(png|bmp)$/.test(f.path)) loadBitmap(f.path);
+      scheduleSave();
+      renderAssets();
+    },
+    dropFiles: (paths) => {
+      const gone = new Set(paths);
+      session.files = session.files.filter((f) => !gone.has(f.path));
+      for (const p of paths) bitmaps.delete(p);
+      scheduleSave();
+      renderAssets();
+    },
+    captureStage: () => captureLook(),
+    packFiles: () => filesNow(),
   });
   const when = createWhenView({
     $, el, ed: () => ed,

@@ -16,6 +16,7 @@ import { ship, shipSet, sheet as shipSheet } from "../../static/create/lab/procg
 import { openPack, packBytes } from "../../static/create/open.js";
 import { TYPES } from "../../static/create/look.js";
 import { newSetting } from "../../static/create/look-page.js";
+import { newSet, newVariant } from "../../static/create/variants-page.js";
 
 const enc = new TextEncoder();
 const out = process.argv[2];
@@ -154,5 +155,30 @@ for (const [name, bad] of Object.entries(BAD)) {
   const zip = await packBytes(opened, { set: { setting: rows } });
   await writeFile(join(out, "good", "look.zip"), zip);
   summary.look = { sha256: await sha256Hex(zip), settings: rows.map((r) => r.key), variants: 2 };
+
+  // The same pack given variants as the Look tab's panel makes them: a new set from the author's
+  // files, a variant of it copied from its default with one file replaced and one gone back to the
+  // default's, the copied preview its own, and a variant setting picking from the new set.
+  const made = newSet(opened.look.variant, "banner", [
+    { name: "Wide.png", data: png(4, 2, () => [200, 40, 40, 255]) },
+    { name: "edge.png", data: png(2, 2, () => [240, 240, 240, 255]) },
+    { name: "preview.png", data: png(16, 9, () => [20, 20, 60, 255]) },
+  ], opened.files);
+  if (made.problem) { console.error(`newSet: ${made.problem}`); process.exit(1); }
+  const vrows = [...opened.look.variant, { ...made.row, preview: `${made.row.dir}/preview.png` }];
+  let vfiles = [...opened.files, ...made.files];
+  const copy = newVariant(vrows, "banner", vfiles);
+  copy.row.name = "Neon";
+  vrows.push(copy.row);
+  vfiles = [...vfiles, ...copy.copies]
+    .map((f) => (f.path === `${copy.row.dir}/wide.png` ? { ...f, data: png(4, 2, () => [40, 240, 200, 255]) } : f))
+    .filter((f) => f.path !== `${copy.row.dir}/edge.png`);
+  const vsettings = [...rows, { key: "banner", type: "variant", name: "Banner", from: "banner" }];
+  const vzip = await packBytes(opened, { files: vfiles, set: { variant: vrows, setting: vsettings } });
+  await writeFile(join(out, "good", "variants.zip"), vzip);
+  summary.variants = {
+    sha256: await sha256Hex(vzip), variants: vrows.map((v) => `${v.set}/${v.id}`), settings: vsettings.map((s) => s.key),
+    copy: copy.row.dir, preview: copy.row.preview,
+  };
 }
 console.log(JSON.stringify(summary, null, 2));

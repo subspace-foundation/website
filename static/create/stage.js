@@ -255,6 +255,41 @@ export function stepTimes({ steps, every = GAP }) {
 }
 
 /**
+ * For taking the stage's frame while its tab is hidden: the function returned runs `take()` with
+ * the stage's `host` shown over the page in a fresh `overlay()`, then puts the host back where it
+ * was, also when `take` fails. A call while one runs shares it, since a second would take the host
+ * from the first's overlay and put it back there, out of the page.
+ */
+export function stageShower(overlay) {
+  let running = null;
+  async function show(host, take) {
+    const home = host.parentNode, next = host.nextSibling;
+    const shot = overlay();
+    shot.prepend(host);
+    document.body.append(shot);
+    try {
+      return await take();
+    } finally {
+      home.insertBefore(host, next);
+      shot.remove();
+    }
+  }
+  return (host, take) => (running ??= show(host, take).finally(() => { running = null; }));
+}
+
+/**
+ * The Look tab's "Use the stage": { png } from the live client when it runs this pack, or
+ * { problem } saying what to do. `mode` is the stage's mode, `livePack` the pack id the client
+ * runs and `packId` the open pack's.
+ */
+export async function stageFrame(live, { mode, livePack, packId }) {
+  if (mode !== "live" || !live?.started) return { problem: "Turn on the live client first: in the Design tab, set the stage to Live client. Its frame is the preview." };
+  if (livePack !== packId) return { problem: `The client is running ${livePack}, not this pack: reload the page to run this one.` };
+  const png = await live.frame();
+  return png ? { png } : { problem: "The client showed no frame to save yet (an all-black frame counts as none): try again while the stage shows the scene." };
+}
+
+/**
  * The live client, loaded on first use from `base`. `host` is the element the game's canvas goes
  * in; `onStats` gets the parsed stats about once a second. load() resolves to the build's
  * build.json, or throws with a sentence to show. `game`, for tests: the client's exports, already
@@ -324,6 +359,36 @@ export function createLiveStage({ host, base = "/create/client/", onStats, game:
     fire(kind, arg = "") {
       if (!started) throw new Error("The client isn't running yet.");
       game.fire(kind, arg);
+    },
+    /**
+     * The frame the client shows, as PNG bytes at its canvas's size, or null when it isn't running
+     * or no drawn frame could be read. The client draws only when something changes, into a
+     * WebGPU (or WebGL) canvas the browser clears once a frame is shown, so a frame reads only in
+     * an animation frame before that: one it draws then, or the last it drew while its canvas was
+     * hidden (the Look tab), which stays until the canvas is shown. So it is copied in each
+     * animation frame, from the next, until a copy isn't all black (cleared), for `tries` frames.
+     */
+    async frame({ tries = 30 } = {}) {
+      const c = started ? host.querySelector("canvas") : null;
+      if (!c || !c.width || !c.height) return null;
+      const out = document.createElement("canvas");
+      const g = out.getContext("2d", { willReadFrequently: true });
+      const nextFrame = (f) => new Promise((resolve, reject) => (globalThis.requestAnimationFrame ?? setTimeout)(() => {
+        try { resolve(f()); } catch (e) { reject(e); }
+      }));
+      let drawn = false;
+      for (let n = 0; n < tries && !drawn; n++) {
+        drawn = await nextFrame(() => {
+          out.width = c.width; // also clears the copy
+          out.height = c.height;
+          g.drawImage(c, 0, 0);
+          const px = g.getImageData?.(0, 0, out.width, out.height).data;
+          return !px || px.some((v, i) => i % 4 !== 3 && v !== 0);
+        });
+      }
+      if (!drawn) return null;
+      const blob = await new Promise((resolve) => out.toBlob(resolve, "image/png"));
+      return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
     },
   };
 }

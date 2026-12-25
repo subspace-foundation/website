@@ -79,7 +79,7 @@ test("a variant setting is offered only when the pack has variants", async () =>
   const opt = t.$("l-addtype").children.find((o) => o.value === "variant");
   assert.equal(opt.disabled, true);
   assert.equal(opt.textContent, "Variant (the pack has no variants)");
-  assert.match(t.$("l-view").textContent, /This pack has no variants\./);
+  assert.match(t.$("l-view").textContent, /No variants yet\. Add a set/);
   const t2 = tab();
   assert.ok(!t2.$("l-addtype").children.find((o) => o.value === "variant").disabled);
   assert.match(t2.$("l-view").textContent, /2 variants of 128, 1 set of 8/);
@@ -443,7 +443,7 @@ test("a manifest whose setting isn't a list of tables is said, and can be starte
 
 test("a variant problem is said in the variants column", () => {
   const t = tab(null, { files: [FILES[0]] });
-  assert.match(t.$("l-view").textContent, /variant 2 dir "assets\/sky\/red" is not a folder of the pack\. With this problem the game loads the pack without its variants\./);
+  assert.match(t.$("l-view").textContent, /variant 2 dir "assets\/sky\/red" is not a folder of the pack\. With this problem the game loads the pack without its variants; it's marked on the variant below\. The pack still saves\./);
 });
 
 test("the ⓘ opens a field's help, with how older clients draw it for the default", async () => {

@@ -3,13 +3,15 @@
 // type's range, who may set it, when the Look page shows it, and its default, drawn with the same
 // controls as the owner's Look editor (look-editor.js lookControl). look.js checks the rows as the
 // client does, and its first problem shows on its field. A pack with a problem still saves: the game
-// loads it without its look settings, as the spec has it, and the tab says so. Variants are listed as
-// the manifest has them. Every change goes to `onChange(rows)`, which saves the pack and so reloads
-// the live stage. Pack text only ever goes into textContent.
+// loads it without its look settings, as the spec has it, and the tab says so. The variants are edited
+// in variants-page.js's panel, beside them. Every change goes to `onChange(rows)` (the settings) or
+// `onVariants(rows)`, which save the pack and so reload the live stage. Pack text only ever goes into
+// textContent.
 
 import { loadLook, lookRoom, tomlValue, LOOK_ROOM, TYPES, PLAYER_TYPES, TEAM_TYPES, TOKENS, LIMITS } from "./look.js";
 import { TomlFloat } from "./toml.js";
 import { lookControl, groupsOf } from "../look-editor.js";
+import { createVariantsPanel } from "./variants-page.js";
 
 /** Each type in words, as the Type picker offers it. */
 export const TYPE_WORDS = {
@@ -161,11 +163,17 @@ export function rangeValue(text, type) {
 
 /**
  * The Look tab in `$("l-view")`. `session()` is the open pack (its report's look, its files, and
- * `look`, the rows as edited, or null while unchanged); `onChange(rows)` takes every edit.
+ * `look` and `variant`, the rows as edited, or null while unchanged); `onChange(rows)` takes every
+ * edit of the settings and `onVariants(rows)` of the variants. The variants panel puts and drops
+ * files through `putFiles(list)` and `dropFiles(paths)`, and `captureStage()` resolves to the live
+ * stage's frame as { png } or to { problem }. `packFiles()` resolves to the pack's files as a save
+ * writes them, for the limits a copied variant must keep to.
  */
-export function createLookView({ $, el, session, onChange }) {
+export function createLookView({ $, el, session, onChange, onVariants = () => {}, putFiles = () => {}, dropFiles = () => {}, captureStage = async () => ({ problem: "There's no stage here." }), packFiles = async () => session()?.files ?? [] }) {
   let rows = [];
   let unreadable = false; // the manifest's `setting` isn't a list of tables: shown, not edited
+  let vrows = []; // the [[variant]] rows as edited
+  let vunreadable = false; // the manifest's `variant` isn't a list of tables: shown, not edited
   let openHelp = null; // "i:field" whose help is open
   let removed = null; // { row, at }: the last setting removed, to put back
   const local = new Map(); // "i:field" → a problem the page catches before look.js could (a number that isn't one)
@@ -188,7 +196,8 @@ export function createLookView({ $, el, session, onChange }) {
   };
 
   const report = () => session()?.report;
-  const variantRows = () => report()?.look?.variant ?? null;
+  // What look.js reads: the variants as edited (none written when there are none left).
+  const variantRows = () => (vunreadable ? report()?.look?.variant ?? null : vrows.length ? vrows : null);
   const paths = () => (session()?.files ?? []).map((f) => f.path);
   const sets = () => [...new Set(look.variants.map((v) => v.set))];
 
@@ -196,6 +205,10 @@ export function createLookView({ $, el, session, onChange }) {
     const raw = report()?.look?.setting ?? null;
     unreadable = !(raw === null || (Array.isArray(raw) && raw.every(isTable)));
     rows = session()?.look ?? (unreadable ? [] : cloneRows(raw ?? []));
+    const vraw = report()?.look?.variant ?? null;
+    vunreadable = !session()?.variant && !(vraw === null || (Array.isArray(vraw) && vraw.every(isTable)));
+    vrows = session()?.variant ?? (vunreadable ? [] : cloneRows(vraw ?? []));
+    panel.reset();
     openHelp = null;
     removed = null;
     local.clear();
@@ -214,8 +227,7 @@ export function createLookView({ $, el, session, onChange }) {
 
   // A preview is a file of the pack, not a URL of the site, and the page's CSP (img-src 'self')
   // loads no other image: so it is decoded to an ImageBitmap, as the asset thumbnails are, and
-  // drawn into a canvas. Each file is decoded once per opened pack (keyed by path: open() clears
-  // them, and the tab never replaces a preview file in place).
+  // drawn into a canvas. Each file is decoded once, until it is put again (the panel's putFiles).
   function bitmapOf(path) {
     if (!bitmaps.has(path)) {
       const f = (session()?.files ?? []).find((x) => x.path === path);
@@ -240,6 +252,30 @@ export function createLookView({ $, el, session, onChange }) {
     return c;
   }
   kit.picture = (card) => picture(card);
+
+  const panel = createVariantsPanel({
+    el, btn, picture,
+    rows: () => (vunreadable ? null : vrows),
+    settings: () => rows,
+    look: () => look,
+    files: () => session()?.files ?? [],
+    redraw: (focus) => render({ focus }),
+    redrawSoon: () => redrawSoon(),
+    edit: {
+      changed: (list) => { vunreadable = false; vrows = list; onVariants(vrows); },
+      settingsChanged: () => changed(),
+      putFiles: (list) => {
+        for (const f of list) {
+          bitmaps.get(f.path)?.then((b) => b?.close?.());
+          bitmaps.delete(f.path);
+        }
+        putFiles(list);
+      },
+      dropFiles: (paths) => { for (const p of paths) bitmaps.delete(p); dropFiles(paths); },
+      captureStage: () => captureStage(),
+      packFiles: () => packFiles(),
+    },
+  });
 
   // ---- drawing ----------------------------------------------------------------------------------
 
@@ -282,7 +318,7 @@ export function createLookView({ $, el, session, onChange }) {
           })));
       }
     }
-    box.replaceChildren(head, el("div", { class: "c2-lkgrid" }, variantsCol(), settingsCol));
+    box.replaceChildren(head, el("div", { class: "c2-lkgrid" }, panel.column(), settingsCol));
     refresh();
     // The first of the ids given that can take focus (a button at the end of its list is disabled).
     for (const id of [focus].flat().filter(Boolean)) {
@@ -344,32 +380,6 @@ export function createLookView({ $, el, session, onChange }) {
       room.textContent = `Room in the arena's settings: ${plural(rows.length, "setting")} of ${LOOK_ROOM.keys}, ${bytes} of ${LOOK_ROOM.bytes} bytes at most${keys < rows.length ? " (a setting with a problem in its range isn't counted)" : ""}.`;
       room.setAttribute("data-kind", near ? "warn" : "");
     }
-  }
-
-  function variantsCol() {
-    const col = el("div", { class: "c2-lkcol c2-lkvariants", "aria-labelledby": "l-var-h" },
-      el("h2", { class: "c2-sub", id: "l-var-h", textContent: "Variants" }),
-      el("p", { class: "c2-note", textContent: "Folders of art, sound or fonts the pack ships, in sets; the first of each set is its default, and a variant's missing files fall back to it. A variant setting picks one. They're kept as manifest.toml has them." }));
-    const problem = look.problems.find((p) => p.code.startsWith("variant_"));
-    if (problem) col.append(el("p", { class: "c2-msg err", role: "status", textContent: `${problem.message} With this problem the game loads the pack without its variants.` }));
-    const shown = look.variants;
-    if (!shown.length) {
-      if (!problem) col.append(el("p", { class: "c2-note", textContent: "This pack has no variants." }));
-      return col;
-    }
-    for (const set of sets()) {
-      const list = shown.filter((v) => v.set === set);
-      col.append(el("h3", { class: "c2-lkgname", textContent: set }),
-        el("ul", { class: "c2-lkvlist" }, ...list.map((v, n) => el("li", { class: "c2-lkvar" },
-          picture(v, "c2-lkvpic") ?? el("span", { class: "c2-lkvpic c2-lkvnone", "aria-hidden": "true" }),
-          el("span", { class: "c2-lkvtext" },
-            el("span", { class: "c2-lkvname", textContent: v.name }),
-            el("code", { class: "c2-lkvdir", textContent: v.dir })),
-          n === 0 ? el("span", { class: "c2-lktag", textContent: "Default" }) : null))));
-    }
-    const n = look.variants.length, k = sets().length;
-    col.append(el("p", { class: "c2-note", textContent: `${plural(n, "variant")} of ${LIMITS.variants}, ${plural(k, "set")} of ${LIMITS.sets}; at most ${LIMITS.perSet} in a set.` }));
-    return col;
   }
 
   function addBar() {

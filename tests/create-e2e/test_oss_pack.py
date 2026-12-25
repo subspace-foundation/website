@@ -95,6 +95,28 @@ class OssPackAcceptsCreatorPacks(unittest.TestCase):
         self.assertEqual(len(look["variants"]), self.summary["look"]["variants"])
         self.assertEqual(build.read_pack(path).sha256, self.summary["look"]["sha256"])
 
+    def test_variants_made_in_the_creator_read_back(self):
+        # The look pack with a new set and a variant copied from its default (one file replaced,
+        # one gone back to the default's), as the Look tab's panel makes them: oss-pack accepts
+        # it, and the spec's load_look reads every variant, and the setting that picks from the
+        # new set, with no problems.
+        path = self.out / "good" / "variants.zip"
+        res = self.validate(path)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn(self.summary["variants"]["sha256"], res.stdout)
+        with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+            manifest = tomllib.loads(z.read("manifest.toml").decode("utf-8"))
+        look = build.load_look(manifest.get("setting"), manifest.get("variant"), manifest["files"])
+        self.assertEqual(look["problems"], [])
+        self.assertEqual([f'{v["set"]}/{v["id"]}' for v in look["variants"]], self.summary["variants"]["variants"])
+        self.assertEqual([s["key"] for s in look["settings"]], self.summary["variants"]["settings"])
+        copy = self.summary["variants"]["copy"]
+        self.assertIn(f"{copy}/wide.png", names)
+        self.assertNotIn(f"{copy}/edge.png", names, "gone back to the default's")
+        self.assertIn("assets/banner/default/edge.png", names)
+        self.assertEqual(manifest["variant"][-1]["preview"], self.summary["variants"]["preview"])
+
     def test_bad_hash_fails_everywhere(self):
         # The creator hashes what it zips, so it can't write this pack; the site's own reader
         # (what the Packs page uses) and oss-pack both refuse it.

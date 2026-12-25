@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { meterRows, OverrunWindow, healthText, detect, missingText, EVENTS, SCENES, soundRow, SOUND_VOICES,
   musicMax, MUSIC_PER_SECOND,
   TIMED, GAP, clampTimed, timedKills, stepTimes, tryPlan, createLiveStage, createPlanRunner, reloadedText, wireTimed,
-  createStageEvents } from "../../static/create/stage.js";
+  createStageEvents, stageShower } from "../../static/create/stage.js";
 import { page } from "./dom.mjs";
 import { trySteps } from "../../static/create/rules.js";
 
@@ -231,6 +231,103 @@ test("the reload line shows in Live only, and says when and how the pack reloade
 test("the line under the stage after a reload says whether the chat says it too", () => {
   assert.equal(reloadedText("quiet", "10:02:03"), "Reloaded at 10:02:03.");
   assert.equal(reloadedText("reloaded", "10:02:03"), "Reloaded at 10:02:03. This build of the client also says so in its chat for a few seconds.");
+});
+
+test("the live stage's frame is the client canvas's pixels as a PNG, or none before the client runs", async () => {
+  const saved = { document: globalThis.document, HTMLCanvasElement: globalThis.HTMLCanvasElement, MutationObserver: globalThis.MutationObserver };
+  const drawn = [];
+  const src = { blank: false };
+  const made = (w, h) => ({ width: w, height: h });
+  const fake = {
+    body: { children: [] },
+    createElement: () => ({
+      width: 0, height: 0,
+      getContext: () => ({
+        drawImage: (src, x, y) => drawn.push([src, x, y]),
+        // What was drawn: the canvas's own pixels, or a cleared buffer (all zero, alpha too).
+        getImageData: () => ({ data: src.blank ? new Uint8ClampedArray(8) : Uint8ClampedArray.from([0, 0, 0, 255, 0, 9, 0, 255]) }),
+      }),
+      toBlob(cb, type) { cb(type === "image/png" ? { arrayBuffer: async () => new Uint8Array([137, 80, this.width / 10]).buffer } : null); },
+    }),
+  };
+  Object.assign(globalThis, { document: fake, HTMLCanvasElement: class {}, MutationObserver: class { observe() {} disconnect() {} } });
+  try {
+    let canvas = made(1280, 720);
+    const host = { querySelector: (q) => (q === "canvas" ? canvas : null) };
+    const s = createLiveStage({ host, game: { start_preview() {}, reload_pack() {} }, info: {} });
+    assert.equal(await s.frame(), null, "not started: the canvas may be another run's");
+    await s.run("v1");
+    assert.deepEqual([...(await s.frame())], [137, 80, 128]);
+    assert.deepEqual(drawn, [[canvas, 0, 0]]);
+    src.blank = true;
+    assert.equal(await s.frame(), null, "a cleared buffer, all black, is no frame");
+    // Cleared for two frames, then drawn: the third frame's copy is taken.
+    let reads = 0;
+    Object.defineProperty(src, "blank", { get: () => ++reads <= 2, configurable: true });
+    assert.deepEqual([...(await s.frame())], [137, 80, 128]);
+    assert.equal(reads, 3);
+    assert.equal(await s.frame({ tries: 0 }), null, "no frames to try");
+    Object.defineProperty(src, "blank", { value: false, writable: true, configurable: true });
+    canvas = made(0, 0);
+    assert.equal(await s.frame(), null, "an empty canvas has no frame");
+    canvas = null;
+    assert.equal(await s.frame(), null);
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+});
+
+test("a frame copy that throws rejects, so whoever waits on it hears, not waits for good", async () => {
+  const saved = { document: globalThis.document, HTMLCanvasElement: globalThis.HTMLCanvasElement, MutationObserver: globalThis.MutationObserver };
+  const fake = {
+    body: { children: [] },
+    createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage() {}, getImageData: () => { throw new RangeError("IndexSizeError"); } }) }),
+  };
+  Object.assign(globalThis, { document: fake, HTMLCanvasElement: class {}, MutationObserver: class { observe() {} disconnect() {} } });
+  try {
+    const host = { querySelector: (q) => (q === "canvas" ? { width: 8, height: 8 } : null) };
+    const s = createLiveStage({ host, game: { start_preview() {}, reload_pack() {} }, info: {} });
+    await s.run("v1");
+    await assert.rejects(s.frame(), /IndexSizeError/);
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+});
+
+test("the stage is shown over the page while its frame is taken, and put back after, once at a time", async () => {
+  // Just enough of the DOM: nodes with a parent and children in order.
+  const node = (name) => ({
+    name, parentNode: null, kids: [],
+    get nextSibling() { const k = this.parentNode?.kids; return k ? k[k.indexOf(this) + 1] ?? null : null; },
+    insertBefore(n, ref) { n.parentNode?.kids.splice(n.parentNode.kids.indexOf(n), 1); this.kids.splice(ref ? this.kids.indexOf(ref) : this.kids.length, 0, n); n.parentNode = this; },
+    append(n) { this.insertBefore(n, null); },
+    prepend(n) { this.insertBefore(n, this.kids[0] ?? null); },
+    remove() { this.parentNode?.kids.splice(this.parentNode.kids.indexOf(this), 1); this.parentNode = null; },
+  });
+  const saved = globalThis.document;
+  const body = node("body"), home = node("designer"), host = node("e-live"), after = node("meters");
+  globalThis.document = { body };
+  body.append(home); home.append(host); home.append(after);
+  const made = [];
+  const show = stageShower(() => { const o = node(`shot${made.length}`); o.append(node("note")); made.push(o); return o; });
+  try {
+    let release;
+    const first = show(host, () => { assert.equal(host.parentNode, made[0], "shown in the overlay"); assert.equal(made[0].kids[0], host, "before the note"); assert.equal(made[0].parentNode, body); return new Promise((r) => { release = r; }); });
+    await Promise.resolve();
+    const second = show(host, async () => "a second frame");
+    assert.equal(second, first, "a call while one runs shares it");
+    release("frame");
+    assert.equal(await first, "frame");
+    assert.equal(made.length, 1);
+    assert.deepEqual(home.kids.map((k) => k.name), ["e-live", "meters"], "back where it was");
+    assert.deepEqual(body.kids.map((k) => k.name), ["designer"], "the overlay is gone");
+    await assert.rejects(show(host, () => { throw new Error("no frame"); }), /no frame/);
+    assert.deepEqual(home.kids.map((k) => k.name), ["e-live", "meters"], "put back when taking fails");
+    assert.deepEqual(body.kids.map((k) => k.name), ["designer"]);
+    assert.equal(await show(host, async () => "again"), "again", "a failed one doesn't block the next");
+  } finally {
+    globalThis.document = saved;
+  }
 });
 
 test("the stage reloads quietly where the client can, and says how it reloaded", async () => {
