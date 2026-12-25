@@ -9,6 +9,7 @@ import { createNewDesignForm } from "./new-design.js";
 import { buildPack } from "./core.js";
 import { designerFiles } from "./design.js";
 import { createEditorPage } from "./editor-page.js";
+import { RECIPES } from "./recipes.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -58,8 +59,12 @@ async function openEditor(args) {
   }
 }
 
+// The recipe the new-design form is making a design for, or null for a blank design.
+let pendingRecipe = null;
+
 /** A new pack with an empty design, under the name and pack id the form asked for. */
 async function newDesign(fields) {
+  const recipe = pendingRecipe;
   const meta = { ...fields, api_version: 2 };
   const packId = meta.pack_id;
   const built = await buildPack({ meta, files: designerFiles(BLANK_DESIGN, await runtime()) });
@@ -68,7 +73,7 @@ async function newDesign(fields) {
   let kept = store.available;
   await store.keep({ pack_id: packId, name: meta.name, version: meta.version, bytes: built.zip, mine: true })
     .catch(() => { kept = false; });
-  await openEditor({ report, files: report.files, packId });
+  await openEditor({ report, files: report.files, packId, recipe });
   if (!kept) $("e-saved").textContent = "This browser isn't keeping packs: download what you make.";
 }
 
@@ -282,7 +287,31 @@ $("r-ontop").addEventListener("click", async () => {
 });
 
 $("r-edit").addEventListener("click", () => openEditor({ report: current.report, files: current.files, packId: $("r-id").value.trim() }));
-createNewDesignForm({ $, store, make: newDesign });
+const designForm = createNewDesignForm({ $, store, make: newDesign });
+
+// "Make something": each recipe asks for the new design's name and id with the same form, then
+// opens the editor with its steps beside the stage.
+function useForm(recipe) {
+  pendingRecipe = recipe?.id ?? null;
+  $("nd-recipe").hidden = !recipe;
+  $("nd-recipe").textContent = recipe ? `Recipe: ${recipe.title}. This makes a new design, then asks the recipe's questions beside the stage.` : "";
+  $("nd-create").textContent = recipe ? `Make the design and start` : "Make the design";
+}
+$("new-design").addEventListener("click", () => useForm(null));
+$("nd-cancel").addEventListener("click", () => useForm(null));
+$("recipes").replaceChildren(...RECIPES.map((r) => el("li", {},
+  el("span", { class: "c2-row-main" }, el("strong", { textContent: r.title }), " ", el("span", { class: "muted", textContent: r.blurb })),
+  el("span", { class: "c2-row-acts" }, el("button", {
+    type: "button", class: "btn btn-secondary btn-sm", textContent: "Make one", "aria-label": `Make a ${r.title}`,
+    onclick: async () => {
+      await designForm.ask();
+      useForm(r);
+      $("nd-name").value = r.title;
+      $("nd-name").dispatchEvent(new Event("input"));
+      $("nd-name").select();
+    },
+  })))));
+$("no-recipes").hidden = RECIPES.length > 0;
 
 show("start");
 listKept();

@@ -11,6 +11,8 @@ import { layoutBoxes, panelBoxes, panelSize, offScreenAnywhere, SCREENS } from "
 import { writeDesign, withPack, isPanelGroup, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
 import { createTryLook } from "./try-look.js";
+import { createRecipePanel } from "./recipe-page.js";
+import { recipeById } from "./recipes.js";
 import { createLiveStage, detect, missingText, meterRows, soundRow, healthText, OverrunWindow, EVENTS, SCENES,
   GAP, createPlanRunner, createStageEvents, wireTimed, stageFrame, stageShower } from "./stage.js";
 import { createWhenView } from "./when-page.js";
@@ -185,6 +187,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   let overruns = new OverrunWindow();
   let lastStats = null; // when the last stats report came, in seconds (performance.now)
   let tab = "design"; // the Design, When, Look or Files & Lua tab
+  let recipe = null; // the recipe panel (recipe-page.js) while a recipe's steps show, in the inspector's place
   const bitmaps = new Map(); // image path -> ImageBitmap, for the asset thumbnails
   const slicers = new Map(); // image path -> { cols, rows }, the sheet slicer's grid
 
@@ -193,7 +196,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   // ---- opening --------------------------------------------------------------------------------
 
-  async function open({ report, files, packId }) {
+  async function open({ report, files, packId, recipe: recipeId = null }) {
     const design = files.find((f) => f.path === DESIGN_PATH);
     if (!design) throw new Error("This pack has no design to edit.");
     session = {
@@ -225,6 +228,12 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     stageEvents.opened();
     if (live?.started && livePack !== packId) {
       setHealth("warn", `The client is still running ${livePack}: it runs one pack a page. Reload the page to run ${packId} in it.`);
+    }
+    recipe = null;
+    const steps = recipeId && !session.broken ? recipeById(recipeId) : null;
+    if (steps) {
+      recipe = startRecipe(steps);
+      tab = "design";
     }
     setMode(liveProblem ? "sketch" : mode);
     setTab(session.broken ? "files" : tab === "files" ? "files" : tab);
@@ -269,6 +278,56 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   async function bytesNow() {
     filesView.flush();
     return packBytes(session.report, { files: await filesNow(), set: savedSet(session) });
+  }
+
+  // The pack as a save writes it, with `design` in place of the editor's: for the stage only (a
+  // recipe's "Jump to the last seconds"), never kept.
+  async function bytesWith(design) {
+    const own = withScripts(session.files, ed.scripts);
+    const files = await editorFiles(own, withPack(withLookDefaults(design, lookNow()), session.packId));
+    return packBytes(session.report, { files, set: savedSet(session) });
+  }
+
+  // ---- recipes ----------------------------------------------------------------------------------
+  // A recipe's steps show in the inspector's place, beside the stage; each answer changes the design,
+  // which is saved (and run on the live stage) like any other change.
+
+  function startRecipe(r) {
+    const putFiles = (list) => {
+      const paths = new Set(list.map((f) => f.path));
+      session.files = [...session.files.filter((f) => !paths.has(f.path)), ...list];
+      for (const f of list) if (/\.(png|bmp)$/.test(f.path)) loadBitmap(f.path);
+      scheduleSave();
+      renderAssets();
+    };
+    return createRecipePanel({
+      el, host: $("e-recipe"), recipe: r, ed: () => ed, putFiles,
+      dropFiles: (paths) => {
+        const gone = new Set(paths);
+        session.files = session.files.filter((f) => !gone.has(f.path));
+        for (const p of paths) bitmaps.delete(p);
+        scheduleSave();
+        renderAssets();
+      },
+      fonts: () => imagesIn(session.files).filter((i) => gridFont(i.width, i.height).ok),
+      fileBytes: (path) => session.files.find((f) => f.path === path)?.data,
+      sounds: () => session.files.map((f) => f.path).filter((p) => isSound(p) || isOgg(p)),
+      addSounds: (list) => addSounds(list),
+      canFire: () => mode === "live" && !!live?.started && livePack === session?.packId,
+      fire: (plan) => fire(plan),
+      restart: () => { clearTimeout(saveTimer); return save(); },
+      tryDesign: async (design) => {
+        if (!live?.started || livePack !== session.packId) return;
+        live.run(await bytesWith(design)).then((how) => stageEvents.reloaded(how),
+          (e) => setHealth("over", `The client didn't take the new version: ${e.message}`));
+      },
+      onDone: (made, parts) => {
+        recipe = null;
+        const group = parts?.elements?.find((e) => e.kind === "group");
+        setTab("design");
+        if (group && ed.element(group.id)) ed.select(group.id);
+      },
+    });
   }
 
   async function save() {
@@ -373,7 +432,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   function setTab(t) {
     if (session?.broken) t = "files";
     tab = t;
-    for (const id of ["e-left", "e-toolbar", "e-insp"]) $(id).hidden = t !== "design";
+    for (const id of ["e-left", "e-toolbar"]) $(id).hidden = t !== "design";
+    $("e-insp").hidden = t !== "design" || !!recipe;
+    $("e-recipe").hidden = t !== "design" || !recipe;
     for (const id of ["w-list", "w-rule", "w-cat"]) $(id).hidden = t !== "when";
     document.querySelector(".c2-designer").hidden = t === "files" || t === "look";
     $("f-view").hidden = t !== "files";

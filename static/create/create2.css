@@ -262,6 +262,51 @@ select.c2-in { padding-right: 4px; }
 }
 .c2-anchor button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); }
 
+/* A recipe's steps, in the inspector's place beside the stage (recipe-page.js) */
+.c2-recipe { display: flex; flex-direction: column; gap: 4px; }
+.c2-recipe[hidden] { display: none; }
+.c2-rkicker { margin: 14px 0 0; font: 600 11px/1 var(--text); letter-spacing: .08em; text-transform: uppercase; }
+.c2-rsteps { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; counter-reset: rstep; }
+.c2-rsteps li { counter-increment: rstep; }
+.c2-rstep {
+  font: 12px var(--text); color: var(--faint); background: none; border: 1px solid var(--line); border-radius: 999px;
+  padding: 3px 9px; cursor: pointer;
+}
+.c2-rstep::before { content: counter(rstep) " "; color: var(--faint); }
+.c2-rsteps .c2-done .c2-rstep { color: var(--muted); border-color: var(--line-2); }
+.c2-rsteps .c2-now .c2-rstep { color: var(--ink); border-color: var(--signal); background: var(--ground); }
+.c2-rstep:disabled { cursor: default; opacity: .5; }
+.c2-rstep:focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; }
+.c2-recipe > .c2-note { margin: 0 0 6px; }
+.c2-rbody { display: flex; flex-direction: column; gap: 14px; margin-top: 6px; }
+.c2-rfield { display: flex; flex-direction: column; gap: 6px; }
+.c2-rfield > .c2-note { margin: 0; font-size: 13px; }
+.c2-rlabel { font-size: 13px; color: var(--muted); }
+.c2-rseg .btn { white-space: nowrap; }
+.c2-rinline { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
+.c2-rinline .c2-in { flex: 1 1 8rem; }
+.c2-rinline .c2-num { flex: 0 0 64px; }
+.c2-rcolour { width: 32px; height: 28px; padding: 0; border: 1px solid var(--line-2); border-radius: var(--r-s); background: var(--ground); cursor: pointer; }
+.c2-rgallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.c2-rstyle {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 8px; cursor: pointer;
+  background: #05070c; border: 1px solid var(--line); border-radius: var(--r); color: var(--muted); font: 12px var(--text);
+}
+.c2-rstyle[aria-pressed="true"] { border-color: var(--signal); color: var(--ink); box-shadow: inset 0 0 0 1px var(--signal-dim); }
+.c2-rstyle:focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; }
+.c2-rsample { height: 24px; width: auto; image-rendering: pixelated; }
+.c2-rclient { font: 700 18px/24px var(--mono); }
+.c2-rgrid { display: grid; grid-template-columns: repeat(3, 36px); gap: 4px; padding: 6px; width: max-content;
+  background: var(--ground); border: 1px solid var(--line); border-radius: var(--r); }
+.c2-rgrid .btn { width: 36px; height: 24px; padding: 0; display: grid; place-items: center; }
+.c2-rdot { width: 8px; height: 8px; border-radius: 2px; background: var(--line-2); }
+.c2-rgrid .btn[aria-pressed="true"] .c2-rdot { background: var(--signal); }
+.c2-rnav { display: flex; gap: 6px; justify-content: flex-end; margin: 4px 0 6px; }
+.c2-rmade { list-style: none; margin: 6px 0 8px; padding: 0; }
+.c2-rmade li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.c2-rmade li strong { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.c2-rmade li span { font-size: 13px; }
+
 /* The Design and When tabs */
 .c2-tabs { margin-left: 8px; }
 .c2-tabs .btn[aria-selected="true"] { color: var(--ink); border-color: var(--muted); background: var(--ground); }

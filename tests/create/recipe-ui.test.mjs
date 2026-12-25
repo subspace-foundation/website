@@ -1,0 +1,267 @@
+// A recipe's steps in the editor (recipe-page.js) on a small DOM stand-in (dom.mjs): each answer
+// rebuilds the recipe's parts in the design, Back and Next walk the steps, a problem holds Next,
+// files the recipe made come and go with its answers, Try makes moments happen on the stage, and
+// Finish ends with the Made list. Run with: node --test tests/create/
+
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { page, installDocument, tick, El } from "./dom.mjs";
+import { createRecipePanel } from "../../static/create/recipe-page.js";
+import { HUD_TIMER } from "../../static/create/recipes.js";
+import { Editor } from "../../static/create/editor.js";
+import { BLANK_DESIGN } from "../../static/create/open.js";
+
+let undo = () => {};
+after(() => undo());
+
+// A style object, as a browser element has: this file's elements only (each test file runs alone).
+Object.defineProperty(El.prototype, "style", { configurable: true, get() { return (this._style ??= {}); } });
+
+/** The HUD timer's panel on a fresh design, with everything the editor page gives it recorded. */
+function panel({ canFire = () => true, sounds = [], fonts = [], addSounds = async () => [], design = BLANK_DESIGN, packFonts = false } = {}) {
+  undo();
+  const { el, body, $ } = page(["e-recipe"]);
+  undo = installDocument(body);
+  const ed = new Editor(structuredClone({ ...design }));
+  const log = { put: [], dropped: [], fired: [], restarts: 0, tried: [], done: null, added: [] };
+  const files = new Map();
+  const p = createRecipePanel({
+    el, host: $("e-recipe"), recipe: HUD_TIMER, ed: () => ed,
+    putFiles: (list) => { for (const f of list) files.set(f.path, f.data); log.put.push(list.map((f) => f.path)); },
+    dropFiles: (paths) => { for (const x of paths) files.delete(x); log.dropped.push(paths); },
+    // packFonts: the pack's grid fonts are what it holds now, the recipe's own font among them.
+    fonts: () => (packFonts ? [...files.keys()].filter((x) => x.endsWith(".png")).map((path) => ({ path, width: 256, height: 144 })) : fonts),
+    fileBytes: (path) => files.get(path), sounds: () => sounds,
+    addSounds: async (list) => { log.added.push(list); return addSounds(list); },
+    canFire, fire: (plan) => log.fired.push(plan), restart: () => { log.restarts++; },
+    tryDesign: (d) => log.tried.push(d), onDone: (made, parts) => { log.done = { made, parts }; },
+  });
+  const host = $("e-recipe");
+  const button = (text) => host.all().find((x) => x.tagName === "BUTTON" && x.textContent.trim() === text) ?? null;
+  const labelled = (label) => host.labelled(label);
+  const settle = async () => { await tick(); await p.settled(); await tick(); };
+  const title = () => host.all().find((x) => x.tagName === "H2")?.textContent;
+  const msg = () => host.all().find((x) => x.tagName === "P" && x.className.startsWith("c2-msg"))?.textContent ?? "";
+  const pick = async (label, value) => { const s = labelled(label); s.value = value; await s.fire("change"); await settle(); };
+  // A number input's `type` is "number", which hides El's type(): set its value and fire input.
+  const enter = async (label, value) => { const i = labelled(label); i.value = value; await i.fire("input"); await settle(); };
+  return { p, ed, log, files, host, button, labelled, settle, title, msg, pick, enter, body };
+}
+
+test("the first answers make the timer at once, and Next walks the steps", async () => {
+  const t = panel();
+  await t.settle();
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-box", "timer-text"]);
+  assert.deepEqual(t.ed.design.counters.map((c) => c.id), ["timer"]);
+  assert.deepEqual(t.log.put, [["assets/timer-digits-segment.png"]]);
+  assert.equal(t.title(), "1. What it counts");
+  assert.ok(t.button("Back").disabled);
+  const titles = [];
+  for (let i = 0; i < 5; i++) { await t.button("Next").click(); titles.push(t.title()); }
+  assert.deepEqual(titles, ["2. Start, stop and reset", "3. How it looks", "4. Where it starts", "5. Sounds", "6. Try it"]);
+  assert.ok(t.button("Finish"));
+  await t.button("Back").click();
+  assert.equal(t.title(), "5. Sounds");
+});
+
+test("an answer changes the parts in place, one undo step for the recipe's changes", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click(); // How it looks
+  await t.button("Box with a title").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-box", "timer-title", "timer-text"]);
+  await t.labelled("Title").type("ROUND");
+  await t.settle();
+  assert.equal(t.ed.element("timer-title").text, "ROUND");
+  await t.button("Just the numbers").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-text"]);
+  // The recipe's changes merge into one undo step: Undo goes back to the blank design.
+  t.ed.undo();
+  assert.deepEqual(t.ed.design.elements, []);
+});
+
+test("a problem in the step holds Next and says why; fixing it lets the timer change again", async () => {
+  const t = panel();
+  await t.settle();
+  await t.enter("Minutes", "0");
+  await t.enter("Seconds", "0");
+  assert.match(t.msg(), /needs a time to count down from/);
+  assert.ok(t.button("Next").disabled);
+  assert.equal(t.ed.design.counters[0].from, 120, "the last good timer stays");
+  await t.enter("Seconds", "45");
+  assert.equal(t.msg(), "");
+  assert.ok(!t.button("Next").disabled);
+  assert.equal(t.ed.design.counters[0].from, 45);
+});
+
+test("the arena's timer skips the moments, and its sounds step says why there are none", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("The arena's timer").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.counters, []);
+  assert.deepEqual(t.ed.design.rules, []);
+  await t.button("Next").click();
+  assert.equal(t.title(), "2. How it looks");
+  await t.button("Next").click();
+  await t.button("Next").click();
+  assert.equal(t.title(), "4. Sounds");
+  assert.match(t.host.textContent, /no moments to play sounds at/);
+});
+
+test("the moments: a control's arena text and key are asked for only when it needs them", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  assert.equal(t.labelled("Stop: the arena message contains"), null);
+  await t.pick("Stop", "chat.arena");
+  assert.match(t.msg(), /arena message for stop/);
+  await t.labelled("Stop: the arena message contains").type("Round over");
+  await t.settle();
+  await t.pick("Reset", "key");
+  await t.pick("Reset: the key", "F12");
+  assert.deepEqual(t.ed.design.rules.map((r) => [r.when, r.cond?.contains]), [["load", undefined], ["chat.arena", "Round over"], ["key.F12", undefined]]);
+});
+
+test("a number style the recipe made goes when another is picked, and the pack's own fonts are offered", async () => {
+  const t = panel({ fonts: [{ path: "assets/big.png", width: 128, height: 96 }] });
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  const styles = t.host.all().filter((x) => x.className === "c2-rstyle").map((b) => b.textContent);
+  assert.deepEqual(styles, ["1:23The client's font", "LCD segments", "Round", "Square", "Pixel", "Dot matrix", "big.png"]);
+  await t.host.all().find((x) => x.className === "c2-rstyle" && x.textContent === "Round").click();
+  await t.settle();
+  assert.equal(t.ed.element("timer-text").opts.font, "assets/timer-digits-round.png");
+  assert.deepEqual(t.log.dropped, [["assets/timer-digits-segment.png"]]);
+  await t.host.all().find((x) => x.className === "c2-rstyle" && x.textContent === "big.png").click();
+  await t.settle();
+  assert.equal(t.ed.element("timer-text").opts.font, "assets/big.png");
+  assert.equal(t.ed.element("timer-text").opts.scale, 1, "its 8 × 16 cells: a 16 line in the box's 18 units");
+  assert.deepEqual(t.log.dropped.at(-1), ["assets/timer-digits-round.png"]);
+  assert.ok(!t.files.has("assets/timer-digits-round.png"));
+});
+
+test("the number styles leave out the font this recipe made: it's one of the digit styles", async () => {
+  const t = panel({ packFonts: true });
+  await t.settle();
+  assert.ok(t.files.has("assets/timer-digits-segment.png"));
+  await t.button("Next").click();
+  await t.button("Next").click();
+  const styles = t.host.all().filter((x) => x.className === "c2-rstyle").map((b) => b.textContent);
+  assert.equal(styles.length, 6);
+  assert.ok(!styles.includes("timer-digits-segment.png"));
+});
+
+test("the client's font sample takes the timer's colour by style property, never a style attribute", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  const sample = () => t.host.all().find((x) => x.className === "c2-rclient");
+  assert.equal(sample().style.color, "#ffffff");
+  assert.equal(sample().getAttribute("style"), null, "the site's CSP refuses style attributes");
+  const colour = t.labelled("Numbers");
+  colour.value = "#00ff80";
+  await colour.fire("input");
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Back").click();
+  assert.equal(sample().style.color, "#00ff80");
+  for (const x of t.host.all()) assert.equal(x.getAttribute("style"), null, x.tagName);
+});
+
+test("sounds: a tone becomes a pack sound the rules play; a file of your own is added and picked", async () => {
+  const t = panel({ addSounds: async () => ["sounds/mine.wav"] });
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  assert.equal(t.title(), "5. Sounds");
+  await t.pick("Each of the last seconds", "tone");
+  const tone = t.labelled("Each of the last seconds: the tone");
+  assert.equal(tone.children.find((o) => o.selected)?.value, "blip", "a blip a second, to start with");
+  assert.ok(t.files.has("sounds/timer-tick.wav"));
+  assert.ok(t.ed.design.rules.some((r) => r.when === "every.1" && r.actions[0].asset === "sounds/timer-tick.wav"));
+  // A file of your own: the picker opens the file input, whose file the editor adds.
+  const input = t.labelled("When it ends: your own sound");
+  let opened = false;
+  input.click = () => { opened = true; };
+  await t.pick("When it ends", "own");
+  assert.ok(opened);
+  input.files = [{ name: "mine.wav" }];
+  await input.fire("change");
+  await t.settle();
+  assert.equal(t.log.added.length, 1);
+  assert.deepEqual(t.ed.design.rules.find((r) => r.when === "counter.timer.end").actions, [{ act: "sound", asset: "sounds/mine.wav", volume: 0.9 }]);
+  // Back to none: the tone the recipe made goes.
+  await t.pick("Each of the last seconds", "none");
+  assert.ok(!t.files.has("sounds/timer-tick.wav"));
+});
+
+test("Try makes the moments happen, and the timer as designed comes back after the last seconds", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.pick("Stop", "chat.arena");
+  await t.labelled("Stop: the arena message contains").type("halt");
+  await t.settle();
+  await t.pick("Reset", "key");
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  assert.equal(t.title(), "6. Try it");
+  await t.button("Start: restart the pack").click();
+  assert.equal(t.log.restarts, 1);
+  await t.button("Stop: arena message").click();
+  assert.deepEqual(t.log.fired, [{ steps: [["arena", "halt"]], every: 0.25 }]);
+  assert.match(t.host.textContent, /Reset: click the stage, then press F11\./);
+  await t.button("Jump to the last seconds").click();
+  assert.equal(t.log.tried.length, 1);
+  assert.equal(t.log.tried[0].counters[0].from, 13);
+  assert.equal(t.ed.design.counters[0].from, 120, "the design keeps its own");
+  // Leaving the step puts the timer as designed back on the stage.
+  await t.button("Back").click();
+  assert.equal(t.log.restarts, 2);
+  await t.button("Next").click();
+  assert.equal(t.log.restarts, 2, "nothing to put back");
+});
+
+test("without the live client, Try says how to get it", async () => {
+  const t = panel({ canFire: () => false });
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  assert.match(t.host.textContent, /Turn on the live client to try it here/);
+  assert.equal(t.button("Jump to the last seconds"), null);
+});
+
+test("Finish shows what was made and where it lives; Back to the editor closes the panel", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "Made");
+  const items = t.host.all().filter((x) => x.tagName === "LI").map((x) => x.textContent);
+  assert.deepEqual(items, [
+    "The timer: layer group timer, with timer-box, timer-textDesign tab, Layers, HUD. Players move and resize it (panel timer); it starts at the top left.",
+    "The LCD segments digits, a grid fontAssets: timer-digits-segment.png",
+    "The counter timer, counting down from 2:00When tab, Counters",
+    "Rule r1: starts itWhen tab, Rules",
+  ]);
+  await t.button("Change the answers").click();
+  assert.equal(t.title(), "6. Try it");
+  await t.button("Finish").click();
+  await t.button("Back to the editor").click();
+  assert.equal(t.log.done.made.length, 4);
+  assert.equal(t.log.done.parts.elements[0].id, "timer");
+});
+
+test("a recipe run on a design with parts of its own keeps them", async () => {
+  const design = { ...BLANK_DESIGN, elements: [{ id: "timer", kind: "text", layer: "hud", text: "mine" }],
+    rules: [{ id: "r1", when: "death", actions: [] }] };
+  const t = panel({ design });
+  await t.settle();
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer_2", "timer_2-box", "timer_2-text"]);
+  assert.deepEqual(t.ed.design.rules.map((r) => r.id), ["r1", "r2"]);
+  assert.equal(t.ed.element("timer").text, "mine");
+});
