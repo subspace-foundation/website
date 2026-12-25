@@ -19,7 +19,7 @@ import { createFilesView, openDesign, withScripts, brokenBytes } from "./files-p
 import { createLookView } from "./look-page.js";
 import { assetVariantWords } from "./variants-page.js";
 import { BIND, isBinding, plainValue, settingsFor, bindTo, bindShown, shownValues, variantFiles, bindVariant,
-  bindingProblem, bindingProblems, withLookDefaults, anchorName } from "./bind.js";
+  bindingProblem, bindingProblems, withLookDefaults, freshBinding, anchorName, unbound } from "./bind.js";
 
 const enc = new TextEncoder();
 
@@ -846,7 +846,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   // A value from the look, in words: the setting's name and the default it draws without one.
   function boundSummary(b, look, key) {
     const s = look.settings.find((x) => x.key === b.look);
-    const d = plainValue(bindingProblem(key, b, look, []) ? b : bindTo(s, b.team ?? null));
+    const d = plainValue(freshBinding(key, b, look));
     const shown = d && typeof d === "object" ? `${anchorName(d)}${d.dx || d.dy ? ` ${d.dx ?? 0}, ${d.dy ?? 0}` : ""}` : String(d);
     const team = Array.isArray(b.default) ? (b.team !== undefined ? `team ${b.team}'s` : "my team's") : null;
     // The swatch is coloured through the CSSOM: the page's CSP refuses style attributes.
@@ -873,7 +873,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     const cur = isBinding(value) && value.look !== undefined ? `${value.look}@${value.team ?? ""}` : "";
     if (cur && !choices.some(([v]) => v === cur)) choices.push([cur, `${value.look} (not in the look now)`, true]);
     const s = select(`${id}-look`, choices, cur, (v) => {
-      if (!v) { commit(e, f, plainValue(value)); renderInspector(); return; }
+      if (!v) { ed.setFields(e.id, unbound(f.key, freshBinding(f.key, value, look), e)); renderInspector(); return; }
       const [key, team] = v.split("@");
       commit(e, f, bindTo(look.settings.find((x) => x.key === key), team === "" ? null : Number(team)));
       renderInspector();

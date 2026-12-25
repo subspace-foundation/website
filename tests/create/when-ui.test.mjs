@@ -449,7 +449,7 @@ test("a sound can be a file of a variant set: the look picks the variant, and a 
   await t.labelled("If it's still playing").fire("change");
   assert.equal(act().key, soundKey(act().asset));
   // The set leaves the look: the rule says so, and the picker still shows what it plays.
-  look.value = loadLook([], [], paths);
+  look.value = loadLook(null, null, paths);
   t.view.render();
   assert.ok(options(t.picker()).some((o) => o.textContent === "hit.wav from the hits variants (not in the look now)"));
   assert.ok($text(t).includes("The look has no variant set hits now, so this draws sounds/hits/loud/hit.wav."), $text(t));

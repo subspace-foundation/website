@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BIND, isBinding, plainValue, settingsFor, bindTo, bindShown, shownValues, variantFiles, bindVariant,
+import { unbound, freshBinding, BIND, isBinding, plainValue, settingsFor, bindTo, bindShown, shownValues, variantFiles, bindVariant,
   bindingsOf, bindingProblem, bindingProblems, withLookDefaults, withDefaults, anchorName, hasBindings } from "../../static/create/bind.js";
 import { loadLook } from "../../static/create/look.js";
 import { TomlFloat } from "../../static/create/toml.js";
@@ -33,7 +33,7 @@ const lookOf = (settings = SETTINGS, variants = VARIANTS) => loadLook(settings, 
 const LOOK = lookOf();
 const s = (k, look = LOOK) => look.settings.find((x) => x.key === k);
 
-test("the e2e look loads clean", () => assert.deepEqual(LOOK.problems, []));
+test("this test's look loads clean", () => assert.deepEqual(LOOK.problems, []));
 
 test("a binding is a table with a setting's look, or a variant set and file", () => {
   assert.equal(isBinding({ look: "a", default: 1 }), true);
@@ -198,4 +198,65 @@ test("a sound from a variant set: one voice name whichever variant, its default 
   soundUse(bound(), { seconds: (p) => { secs.push(p); return 1; } });
   assert.deepEqual(secs, ["sounds/hits/loud/hit.wav"]);
   assert.equal(fieldProblem(fieldByKey("opts.color"), bindTo(s("hi"))), null, "a binding isn't a bad colour");
+});
+
+test("shown_if takes no per_team setting: it equals one value, and a per_team one has one a team", () => {
+  const teams = lookOf([...SETTINGS, { key: "flags", type: "bool", name: "Flags", per_team: 2, default: [true, false] }]);
+  assert.deepEqual(teams.problems, []);
+  assert.ok(!settingsFor("shown_if", teams).some((x) => x.key === "flags"));
+  assert.ok(settingsFor("shown_if", teams).some((x) => x.key === "banners"));
+  // One bound before the setting became per_team (or by hand) is a problem.
+  const was = { look: "flags", equals: true, default: true };
+  assert.match(bindingProblem("shown_if", was, teams, PATHS), /has a value for each team now/);
+});
+
+test("a binding's team past the setting's teams is a problem; a team on a setting no longer per_team too", () => {
+  const b = { look: "team_colors", team: 1, default: ["#FF0000", "#0000FF"] };
+  assert.equal(bindingProblem("opts.color", b, LOOK, PATHS), null);
+  assert.match(bindingProblem("opts.color", { ...b, team: 2 }, LOOK, PATHS), /has teams 0 to 1 now, not team 2/);
+  const single = lookOf(SETTINGS.map((x) => (x.key === "team_colors" ? { key: x.key, type: "color", name: x.name, default: "#FF0000" } : x)));
+  assert.deepEqual(single.problems, []);
+  assert.match(bindingProblem("opts.color", b, single, PATHS), /one value for every team now, not team 1/);
+  assert.equal(bindingProblem("opts.color", { look: "team_colors", default: "#FF0000" }, single, PATHS), null);
+});
+
+test("a look with a row that doesn't load reports no binding problems: the Look tab says what's wrong", () => {
+  const broken = lookOf([...SETTINGS, { key: "bad", type: "nope", name: "Bad" }]);
+  assert.ok(broken.problems.length);
+  assert.deepEqual(bindingProblems(bound(), broken, PATHS), []);
+  // And the defaults written stay as they are.
+  assert.deepEqual(withLookDefaults(bound(), broken), bound());
+});
+
+test("a binding with its setting's default now; one gone or retyped keeps its own", () => {
+  const older = { look: "place", default: { anchor: "tl", dx: 0, dy: 0 } };
+  assert.deepEqual(freshBinding("anchor", older, LOOK), bindTo(s("place")));
+  assert.deepEqual(freshBinding("opts.alpha", { look: "banners", default: 0.5 }, LOOK), { look: "banners", default: 0.5 }, "retyped");
+  assert.deepEqual(freshBinding("text", { look: "gone", default: "x" }, LOOK), { look: "gone", default: "x" });
+  assert.deepEqual(freshBinding("asset", { set: "skin", file: "flag.png", default: "old" }, LOOK).default, "assets/skin/red/flag.png");
+  // Set here takes it: what the stage drew, not an older default written in design.lua.
+  assert.deepEqual(unbound("anchor", freshBinding("anchor", older, LOOK), { x: 0, y: 0 }), { anchor: "bottom-right", x: -10, y: 4 });
+});
+
+test("set here: the value it drew, as the field takes it", () => {
+  const e = { x: 5, y: 6 };
+  assert.deepEqual(unbound("anchor", bindTo(s("place")), e), { anchor: "bottom-right", x: -5, y: 10 });
+  assert.deepEqual(unbound("anchor", { look: "p", default: { anchor: "tl", dx: 3, dy: 0 } }, e), { anchor: undefined, x: 8, y: 6 });
+  assert.deepEqual(unbound("text", { look: "t", default: "{player} ON {team}: {score} {me.kills}" }, e), { text: "{me.name} ON {me.freq}:  {me.kills}" });
+  assert.deepEqual(unbound("title", { look: "t", default: "{player} ON {team}" }, e), { title: " ON " }, "a title fills no tokens");
+  assert.deepEqual(unbound("opts.color", bindTo(s("team_colors"), 1), e), { "opts.color": "#0000FF" });
+  assert.deepEqual(unbound("asset", bindVariant("skin", "flag.png", LOOK), e), { asset: "assets/skin/red/flag.png" });
+  // In the editor, one undo step.
+  const ed = new Editor(bound());
+  ed.setFields("p", unbound("anchor", ed.get("p", "anchor"), ed.element("p")));
+  assert.deepEqual([ed.get("p", "anchor"), ed.get("p", "x"), ed.get("p", "y")], ["bottom-right", -5, 10]);
+  ed.undo();
+  assert.deepEqual(ed.get("p", "anchor"), bindTo(s("place")));
+});
+
+test("a binding's keys go setting first and default last; an author's own keys stay alphabetical", () => {
+  const d = { format: DESIGN_FORMAT, runtime: "1.1.0", counters: [], elements: [],
+    rules: [{ id: "r", when: "load", actions: [{ act: "show", target: "x", vars: { team: 1, player: "a", default: 2, file: 3 } }] }] };
+  assert.match(writeDesign(d), /vars = \{ default = 2, file = 3, player = 'a', team = 1 \}/);
+  assert.match(writeDesign(bound()), /\{ set = 'hits', file = 'hit.wav', default = 'sounds\/hits\/loud\/hit.wav' \}/);
 });

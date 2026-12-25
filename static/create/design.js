@@ -22,6 +22,8 @@ design.install()  -- designer
 -- design's own from yours, e.g. design.on_draw_hud(ui).
 `;
 
+import { isBinding } from "./bind.js";
+
 const HEADER = `-- Made by the Foundation pack creator. Plain values only, so the creator can read it back:
 -- change it in the creator, or by hand as long as it stays a table of plain values.
 `;
@@ -31,10 +33,12 @@ const KEY_ORDER = [
   "format", "runtime", "id", "kind", "layer", "parent", "anchor", "follow", "x", "y", "x2", "y2", "w", "h",
   "text", "asset", "title", "visible", "shown_if", "life", "fade", "opts", "outline", "shadow", "shake", "states", "test", "when", "within", "cond", "actions",
   "act", "target", "mode", "vars", "field", "value", "counter", "spec", "volume", "pitch", "key", "place",
-  "loop", "crossfade", "from", "step", "every", "stop_at", "remember", "look", "set", "file", "team", "equals", "default",
-  "elements", "counters", "rules", "keys",
+  "loop", "crossfade", "from", "step", "every", "stop_at", "remember", "elements", "counters", "rules", "keys",
 ];
 const RANK = new Map(KEY_ORDER.map((k, i) => [k, i]));
+// A value from the pack's look (bind.js) reads setting first, default last.
+const BIND_RANK = new Map(["look", "set", "file", "team", "equals", "default"].map((k, i) => [k, i]));
+const byBindKey = (a, b) => (BIND_RANK.get(a) ?? Infinity) - (BIND_RANK.get(b) ?? Infinity) || (a < b ? -1 : a > b ? 1 : 0);
 const byKey = (a, b) => {
   const ra = RANK.has(a) ? RANK.get(a) : Infinity, rb = RANK.has(b) ? RANK.get(b) : Infinity;
   return ra - rb || (a < b ? -1 : a > b ? 1 : 0);
@@ -80,7 +84,7 @@ function valueLines(v, indent, path) {
   let entries;
   if (Array.isArray(v)) entries = v.map((x, i) => ({ head: "", lines: valueLines(x, indent + "  ", [...path, i]) }));
   else if (typeof v === "object") {
-    const keys = Object.keys(v).filter((k) => v[k] !== undefined && v[k] !== null).sort(byKey);
+    const keys = Object.keys(v).filter((k) => v[k] !== undefined && v[k] !== null).sort(isBinding(v) ? byBindKey : byKey);
     entries = keys.map((k) => ({ head: `${keyText(k)} = `, lines: valueLines(v[k], indent + "  ", [...path, k]) }));
   } else throw new Error(`a design can't hold a ${typeof v}`);
   if (!entries.length) return [{ text: "{}", path }];

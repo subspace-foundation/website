@@ -433,6 +433,20 @@ class DesignerRuntime(unittest.TestCase):
         # The image in the variant oss.variant_path picks (the set's default), not the written default.
         self.assertIn('image("assets/skin/red/flag.png", 522, 504, nil, nil, {key="flag"})', frame)
         self.assertIn("plays sounds/hits/loud/hit.wav", text)
+        self.assertTrue(any(c.startswith("panel(") and '"oss-pack ON 0"' in c for c in frame), frame)
+        self.assertIn('text(10, 150, "MINE", {align="left",key="mine"})', frame)  # team 0: on
+
+    def test_a_team_past_a_per_team_settings_last_uses_the_last(self):
+        frame = self.look_frame(self.run_pack("look", "--me", "8192,8192,1,7", "--duration", "0.2"))
+        self.assertIn('text(522, 386, "oss-pack ON 7", {align="center",alpha=0.25,color="#2222BB",key="title",scale=1.5})', frame)
+        self.assertFalse(any("MINE" in c for c in frame), frame)  # team 1's entry (the last): off
+
+    def test_variant_path_raising_draws_the_written_default(self):
+        text = self.run_pack("look_novariant", "--key", "1:F5", "--duration", "1.5")
+        frame = self.look_frame(text)
+        self.assertIn('image("assets/skin/blue/flag.png", 522, 504, nil, nil, {key="flag"})', frame)
+        self.assertIn("plays sounds/hits/loud/hit.wav", text)
+        self.assertIn('color="#11AA11"', frame[0], "the look itself still read")
 
     def test_a_client_without_oss_look_draws_the_written_defaults(self):
         text = self.run_pack("look_none", "--key", "1:F5", "--duration", "1.5")
@@ -440,6 +454,7 @@ class DesignerRuntime(unittest.TestCase):
         self.assertIn('text(522, 386, "OLD TITLE", {align="center",alpha=0.75,color="#FF0000",key="title",scale=1})', frame)
         self.assertIn('text(0, 0, "PLACED", {align="left",color="#ffffff",key="placed"})', frame)
         self.assertFalse(any("BANNER" in c for c in frame), frame)  # its default is off
+        self.assertIn('text(10, 150, "MINE", {align="left",key="mine"})', frame)  # a per_team default: team 0's
         self.assertIn('rect(512, 469, 20, 10, {alpha=0.5,color="#0000FF",fill=true,key="team1"})', frame)
         self.assertIn('image("assets/skin/blue/flag.png", 522, 504, nil, nil, {key="flag"})', frame)
         self.assertIn("plays sounds/hits/loud/hit.wav", text)

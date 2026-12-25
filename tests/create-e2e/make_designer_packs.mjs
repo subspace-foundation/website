@@ -734,6 +734,7 @@ const LOOK_SETTINGS = [
   { key: "place", type: "anchor", name: "Score place", default: { anchor: "br", dx: -16, dy: -8 } },
   { key: "skin", type: "variant", name: "Skin", from: "skin" },
   { key: "hits", type: "variant", name: "Hit sound", from: "hits" },
+  { key: "flags", type: "bool", name: "Flags", per_team: 2, default: [true, false] },
 ];
 const LOOK_VARIANTS = [
   { set: "skin", id: "red", name: "Red", dir: "assets/skin/red" },
@@ -773,6 +774,13 @@ function lookDesign() {
   const flag = variantFiles("image", look, paths).find((f) => f.set === "skin" && f.file === "flag.png");
   // Its written default is the other variant's file, so the drawn path shows variant_path picked it.
   ed.rename(add("image", { x: 10, y: 120, asset: { ...bindVariant(flag.set, flag.file, look), default: "assets/skin/blue/flag.png" } }), "flag");
+  // A panel's title from the text setting: its look tokens filled as a text's are.
+  const panel = ed.add("panel", "panels");
+  ed.set(panel, "title", bindTo(s("title")));
+  ed.rename(panel, "box");
+  // A shown_if on a per_team on/off, written by hand (the editor offers none): my team's entry.
+  ed.design.elements.push({ id: "mine", kind: "text", layer: "hud", x: 10, y: 150, text: "MINE",
+    shown_if: { look: "flags", equals: true, default: [true, false] } });
   const hit = variantFiles("sound", look, paths).find((f) => f.set === "hits");
   ed.addRule({ id: "hit", when: "key.F5", actions: [{ act: "sound", asset: bindVariant(hit.set, hit.file, look) }] });
   ed.design.keys = ["F5"];
@@ -783,6 +791,8 @@ const lookPack = (main) => ({ design: lookDesign(), main, images: LOOK_IMAGES, s
   look: { setting: LOOK_SETTINGS, variant: LOOK_VARIANTS } });
 // The client's look: oss.look's values (the manifest's defaults here).
 PACKS.look = lookPack(MAIN_LUA_STUB + LOOK_SPY);
+// oss.variant_path raising, as it does for a set the client hasn't loaded: the written default.
+PACKS.look_novariant = lookPack("oss.variant_path = function() error('no such set') end\n" + MAIN_LUA_STUB + LOOK_SPY);
 // A client without oss.look (one that predates it): the defaults written in design.lua.
 PACKS.look_none = lookPack("oss.look = nil\noss.variant_path = nil\n" + MAIN_LUA_STUB + LOOK_SPY);
 // The look changing as the client tells a pack: oss.look gives other values from 0.5 s on, and

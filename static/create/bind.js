@@ -60,12 +60,33 @@ export function plainValue(v, team = 0) {
 /** The settings of the look a field can take its value from. */
 export function settingsFor(key, look) {
   const types = BIND[key]?.types;
-  return types ? look.settings.filter((s) => types.includes(s.type)) : [];
+  // A shown_if equals one value, and a per_team setting has one for each team (pack-format's own
+  // show_if refuses them too).
+  return types ? look.settings.filter((s) => types.includes(s.type) && !(key === "shown_if" && s.per_team)) : [];
 }
 
 /** A binding of `key` to setting `s` (`team` picks a per_team setting's team; omitted, mine). */
 export function bindTo(s, team = null) {
   return { look: s.key, ...(s.per_team && team !== null ? { team } : {}), default: plain(s.default) };
+}
+
+/**
+ * The fields to set when a bound field is set here instead: the value it drew while the look kept
+ * its defaults, as the field takes it. An anchor becomes its anchor's name, its dx and dy moved into
+ * x and y; a text's look tokens become the design's own ({team} is {me.freq}, {player} {me.name};
+ * {score}, which the design has no token for, is left out). A panel title fills no tokens, so it
+ * drops all three. `e` is the element. { path: value }.
+ */
+export function unbound(key, b, e) {
+  const d = plainValue(b);
+  if (key === "anchor") {
+    const a = d && typeof d === "object" ? d : {};
+    return { anchor: anchorName(a) === "top-left" ? undefined : anchorName(a), x: (e.x || 0) + (a.dx || 0), y: (e.y || 0) + (a.dy || 0) };
+  }
+  if ((key === "text" || key === "title") && typeof d === "string") {
+    return { [key]: d.replace(/\{(team|player|score)\}/g, (_, t) => (key === "title" ? "" : t === "team" ? "{me.freq}" : t === "player" ? "{me.name}" : "")) };
+  }
+  return { [key]: d };
 }
 
 /** shown_if for setting `s`: drawn while its value equals `equals`. */
@@ -130,6 +151,8 @@ const listOf = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(",
  * without the file. `paths` are the pack's files. The runtime then draws the default written.
  */
 export function bindingProblem(key, b, look, paths) {
+  // A look with a row that doesn't load has no settings to check against: the Look tab says why.
+  if (look.problems?.length) return null;
   if (b.set !== undefined) {
     const def = defaultOf(b.set, look);
     if (!def) return `The look has no variant set ${b.set} now, so this draws ${b.default}.`;
@@ -141,6 +164,10 @@ export function bindingProblem(key, b, look, paths) {
   const types = BIND[key]?.types ?? [];
   if (!types.includes(s.type))
     return `${b.look} is ${a(TYPE_WORDS[s.type])} setting now, and this takes ${a(listOf(types.map((t) => TYPE_WORDS[t])))} one: it draws its default.`;
+  if (key === "shown_if" && s.per_team)
+    return `${b.look} has a value for each team now, so it can't say whether this shows: pick another setting.`;
+  if (b.team !== undefined && !(s.per_team > b.team))
+    return `${b.look} has ${s.per_team ? `teams 0 to ${s.per_team - 1}` : "one value for every team"} now, not team ${b.team}: pick the team again.`;
   if (key === "shown_if" && !shownValues(s, look).some((v) => v.value === b.equals))
     return `${b.look} can't be ${JSON.stringify(b.equals)} now: pick what it shows for again.`;
   return null;
@@ -168,16 +195,22 @@ export function bindingProblems(design, look, paths) {
  * `design` with each binding's default set to its setting's (or variant's) default now, as it is
  * written: a binding whose setting is gone or retyped keeps the default it has. A copy.
  */
+/**
+ * Binding `b` of field `key` with its setting's (or variant set's) default now; one whose setting
+ * is gone or of another type keeps the default it has.
+ */
+export function freshBinding(key, b, look) {
+  if (b.set !== undefined) {
+    const def = defaultOf(b.set, look);
+    return def ? { ...b, default: `${def.dir}/${b.file}` } : b;
+  }
+  const s = look.settings.find((x) => x.key === b.look);
+  return s && (BIND[key]?.types ?? []).includes(s.type) ? { ...b, default: plain(s.default) } : b;
+}
+
 export function withLookDefaults(design, look) {
   const d = structuredClone(design);
-  const fresh = (key, b) => {
-    if (b.set !== undefined) {
-      const def = defaultOf(b.set, look);
-      return def ? { ...b, default: `${def.dir}/${b.file}` } : b;
-    }
-    const s = look.settings.find((x) => x.key === b.look);
-    return s && (BIND[key]?.types ?? []).includes(s.type) ? { ...b, default: plain(s.default) } : b;
-  };
+  const fresh = (key, b) => freshBinding(key, b, look);
   for (const e of d.elements || []) {
     for (const key of Object.keys(BIND)) {
       const b = valueAt(e, key);

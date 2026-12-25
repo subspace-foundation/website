@@ -238,8 +238,8 @@ function M.load(name)
   -- Whether a shown_if lets an element draw: the look's value, else the default, equals it.
   local function lookShows(c)
     if type(c) ~= 'table' or type(c.look) ~= 'string' then return true end
-    local val = look[c.look]
-    if val == nil or type(val) ~= type(c.equals) then val = c.default end
+    local val = forTeam(look[c.look], c)
+    if val == nil or type(val) ~= type(c.equals) then val = forTeam(c.default, c) end
     return val == c.equals
   end
 
@@ -771,7 +771,9 @@ function M.load(name)
         ctx.rect(left, top, w, h, opts)
         boxes[e.id] = { x = left + w / 2, y = top + h / 2, layer = layer }
       elseif kind == 'panel' then
-        opts.title = field(e, 'title')
+        local title = field(e, 'title')
+        if isBinding(e.title) and not (over[e.id] and over[e.id].title ~= nil) then title = lookTokens(title, vars) end
+        opts.title = title
         ctx.panel(left, top, w, h, opts)
         boxes[e.id] = { x = left + w / 2, y = top + h / 2, layer = layer }
       elseif kind == 'line' then

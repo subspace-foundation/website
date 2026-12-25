@@ -442,6 +442,15 @@ export class Editor {
   /** A field of an element: "x", "text", "opts.alpha", "opts.pulse.rate". */
   get(id, path) { const e = this.element(id); return e ? getPath(e, path) : undefined; }
 
+  /** Sets several fields of an element at once, { path: value }, in one undo step. */
+  setFields(id, fields) {
+    this.change((d) => {
+      const e = d.elements.find((x) => x.id === id);
+      if (!e) return;
+      for (const [path, value] of Object.entries(fields)) setPath(e, path, value === null || value === "" ? undefined : value);
+    });
+  }
+
   /** Sets a field (undefined, null or "" removes it). Typing in one field is one undo step. */
   set(id, path, value) {
     if (value === null || value === "") value = undefined;
