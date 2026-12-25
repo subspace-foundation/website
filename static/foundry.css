@@ -51,7 +51,28 @@
 
 /* Name effects (website#334): each card shows its effect's 3 s of the pack's clip, cropped to the
    name at one screen pixel per game pixel (the clip is 1280x720 for 640x360 game pixels). */
-.fd-fxcard .fd-top { grid-template-columns: 240px minmax(0, 1fr); }
 .fd-fx { position: relative; width: 240px; height: 90px; overflow: hidden; border-radius: var(--r-s); background: #000; }
 .fd-fx video { position: absolute; left: -190px; top: -130px; width: 640px; height: 360px; max-width: none; }
-@media (max-width: 560px) { .fd-fxcard .fd-top { grid-template-columns: minmax(0, 1fr); } }
+
+/* Graphics and name effects (website#573): the Dare zone's card, the picture on top, then the name
+   and what it is. A graphic's picture is sprites.js's icon; a click on it shows the whole sheet. */
+.fd-filter + .fd-filter { margin-top: 8px; }
+.fd-artcard { padding: 0 0 14px; overflow: hidden; }
+.fd-artcard > :not(.fd-art) { margin-left: 16px; margin-right: 16px; }
+.fd-art { display: grid; place-items: center; height: 132px; border-bottom: 1px solid var(--line); background: var(--raised); }
+.fd-artcard .fd-body { padding-top: 4px; min-width: 0; }
+.fd-kind { color: var(--signal); font-weight: 600; }
+.sp-icon { display: block; image-rendering: pixelated; }
+.fd-zoomer { display: grid; place-items: center; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.fd-zoomer:hover .sp-icon { outline: 1px solid var(--line-2); }
+.fd-zoomer:disabled { cursor: default; }
+.fd-nopreview { color: var(--muted); font-size: 14px; }
+.fd-zoomer:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+.fd-have { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 10px; border-radius: var(--r); border: 1px solid var(--signal); color: var(--signal); font-size: 14px; font-weight: 600; text-decoration: none; }
+.fd-have:hover { background: var(--signal-dim); }
+.fd-zoombox { width: min(700px, calc(100vw - 24px)); }
+.fd-zoomart { display: grid; place-items: center; overflow: auto; max-height: 70vh; padding: 8px; border-radius: var(--r); background: var(--ground); }
+.fd-zoomed { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
+/* the name effect's clip in the picture's place */
+.fd-art-fx { padding: 0 8px; }
+.fd-fxcard .fd-fx { max-width: 100%; }

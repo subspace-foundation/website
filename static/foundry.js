@@ -22,7 +22,14 @@
    uploads them, the Name Effects pack draws them. Their cards come from NAME_EFFECTS, not the
    service; each plays its effect's 3 seconds of the site's own clip of the pack in game
    (static/shots/name-fx, recorded as docs/recording-shots.md says), with the pack's version and
-   credits from /packs/packs.json, and Add to my zone leads to the pack's page. */
+   credits from /packs/packs.json, and Add to my zone leads to the pack's page.
+
+   Graphics and name effects use the Dare zone's card (website#573): the picture on top, then the
+   name and what it is ("Bombs · by Lyra"). A graphic is drawn by sprites.js, Dare's icon helper: its
+   first frame, playing as the game plays it while the pointer is on the card, and a click on it
+   shows the whole sheet bigger. The filters are Dare's two menus: a Category, then, for graphics, a
+   Kind with each sheet by its name; both are kept in the address (?group= and ?kind=), so a
+   filtered view can be linked. A kept file says so in place of its keep button. */
 
 import { api, PATHS, dateWords } from "./account.js";
 import { foundry, armoryMessage, REPORT_REASONS, REPORT_NOTE_CHARS } from "./armory-api.js";
@@ -30,7 +37,8 @@ import { modePicture, modeSteps, modeSummary, fillFrom } from "./mode-wizard.js"
 import { ownerFields } from "./zone-owner-features.js";
 import { modeHref } from "./armory.js";
 import { previewBox, previewQueue, standardTileset, fileWords, saveName, editorHref } from "./armory-files.js";
-import { kindOf } from "./sheet-preview.js";
+import { kindOf, SHEETS } from "./sheet-preview.js";
+import { iconCanvas, iconFrom } from "./sprites.js";
 
 export const FOUNDRY_PATH = "/foundry/";
 /** The service's page size (site-service docs/api.md, the Foundry's per_page): a group's page holds as many. */
@@ -108,6 +116,63 @@ export const groupOfSheet = (sheet) => GRAPHIC_GROUPS.find((g) => g.sheets.inclu
 /** Service pages read at most to fill one page of a group. */
 export const SCAN_PAGES = 5;
 
+/** Each stock sheet by name, as the Dare zone's Armory and Foundry say them (GameGraphics.cs);
+    `ships`, the whole fleet on one sheet, and `trail`, which Dare's list lacks, added. */
+export const SHEET_LABELS = Object.freeze({
+  ships: "All ships", ship1: "Warbird", ship2: "Javelin", ship3: "Spider", ship4: "Leviathan",
+  ship5: "Terrier", ship6: "Weasel", ship7: "Lancaster", ship8: "Shark",
+  bullets: "Bullets", bombs: "Bombs", mines: "Mines", shrapnel: "Shrapnel", repel: "Repel", rocket: "Rocket",
+  prizes: "Greens", powerb: "Powerball", flag: "Flag", goal: "Goal",
+  explode0: "Bullet hit", explode1: "Explosion", explode2: "Big explosion", empburst: "EMP burst", warp: "Warp",
+  warppnt: "Warp point", exhaust: "Exhaust", shield: "Shield", super: "Super", trail: "Trails",
+  over1: "Small asteroid", over2: "Large asteroid", over3: "Small asteroid 2", over4: "Space station",
+  over5: "Wormhole", wall: "Bricks",
+  gradient: "Gradient", hlthbar: "Energy bar", engyfont: "Energy digits", icons: "Item icons",
+  icondoor: "Item counts", tallfont: "Text font", colors: "UI colours",
+});
+/** A graphic's sheet in words; the sheet's own name for one the list doesn't have. */
+export const sheetLabel = (sheet) => SHEET_LABELS[sheet] || (sheet ? String(sheet) : "Graphic");
+
+/** The Category menu's value as the address writes it (?group=): a graphic group by its id, All
+    graphics as "graphics", any other kind by its own value. */
+export function groupParam(value) {
+  const v = String(value || "");
+  if (v.startsWith("graphic:")) return v.slice("graphic:".length);
+  return v === "graphic" ? "graphics" : v;
+}
+/** The Category menu's value an address's ?group= names; game modes for anything else. */
+export function valueOfGroup(param) {
+  const p = String(param || "");
+  if (p === "graphics") return "graphic";
+  if (GRAPHIC_GROUPS.some((g) => g.id === p)) return `graphic:${p}`;
+  return ["map", "tileset", "banner", NAME_FX_VIEW].includes(p) ? p : "mode";
+}
+/** The sheet of view `v` that `sheet` names, if it is one of the view's: "" otherwise. */
+export function sheetOf(v, sheet) {
+  const s = String(sheet || "");
+  if (!v || v.kind !== "graphic" || !SHEETS.some((x) => x.name === s)) return "";
+  return !v.group || v.group.sheets.includes(s) ? s : "";
+}
+/** The filters an address's query asks for: { value, sheet }. */
+export function filtersOf(search) {
+  let q;
+  try { q = new URLSearchParams(String(search || "")); } catch { q = new URLSearchParams(); }
+  const value = valueOfGroup(q.get("group"));
+  return { value, sheet: sheetOf(viewOf(value), q.get("kind")) };
+}
+/** The address's query for the filters, keeping any other part of `base` (the address's query):
+    "" for game modes with no kind and nothing else. */
+export function searchOf(value, sheet, base = "") {
+  let q;
+  try { q = new URLSearchParams(String(base || "")); } catch { q = new URLSearchParams(); }
+  q.delete("group");
+  q.delete("kind");
+  if (value && value !== "mode") q.set("group", groupParam(value));
+  if (sheet) q.set("kind", sheet);
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
+
 /** What the kind filter's value shows: { kind } for the service's ?kind=, and the group, if any.
     "graphic:ships" → { kind: "graphic", group }; an unknown value → game modes. */
 export function viewOf(value) {
@@ -122,15 +187,17 @@ export function viewOf(value) {
 
 /** One page of a group: reads the service's graphic pages from `from` until `per` items of the group
     are found, the pages run out, or SCAN_PAGES were read. `list(page)` is the service's listing.
+    `sheet`, if given, keeps only that sheet's graphics; `group` null takes every group.
     Returns { ok, items, next } (`next`: the service page to read on from, or null), or the failed
     answer. */
-export async function groupPage(list, group, from, per) {
+export async function groupPage(list, group, from, per, sheet = "") {
   const items = [];
   let p = from;
+  const fits = (x) => (!group || groupOfSheet(x.sheet) === group) && (!sheet || x.sheet === sheet);
   for (let n = 0; n < SCAN_PAGES; n++) {
     const r = await list(p);
     if (!r.ok || !r.data || !Array.isArray(r.data.items)) return r;
-    for (const x of r.data.items) if (x && typeof x.fid === "string" && groupOfSheet(x.sheet) === group) items.push(x);
+    for (const x of r.data.items) if (x && typeof x.fid === "string" && fits(x)) items.push(x);
     if (!r.data.next) return { ok: true, items, next: null };
     p = r.data.next;
     if (items.length >= per) break;
@@ -221,6 +288,9 @@ export function mount(doc = document, env = {}) {
   const older = $("#fd-older");
   const one = $("#fd-one");
   const kindPick = $("#fd-kind");
+  const sheetPick = $("#fd-sheet");
+  const sheetField = $("#fd-sheet-field");
+  const zoomBox = $("#fd-zoom");
   const featureField = $("#fd-feature-field");
   const listHead = $("#fd-modes-h");
   const queue = previewQueue(3);
@@ -269,6 +339,8 @@ export function mount(doc = document, env = {}) {
   let kind = "mode";
   /** The graphic group shown, if any; with one, `starts[page - 1]` is the service page it begins at. */
   let group = null;
+  /** The graphic sheet shown (the Kind menu), or "". */
+  let sheet = "";
   let starts = [1];
   /** Counts showPage's reads: an answer is shown only if no later read began meanwhile. */
   let reads = 0;
@@ -328,7 +400,7 @@ export function mount(doc = document, env = {}) {
       if (on) { if (!still) load(); play(); } else v.pause?.();
     }) || (() => {}));
     watching.push(() => v.pause?.());
-    const words = el("div");
+    const words = el("div", "fd-body");
     words.append(el("h3", "fd-name", fx.name), el("p", "fd-meta", packWords(item.pack)));
     if (fx.art) {
       const art = el("p", "fd-meta", `${fx.art.what}: ${fx.art.credit}, under `);
@@ -338,13 +410,67 @@ export function mount(doc = document, env = {}) {
       art.append(lic, " (not the pack's licence).");
       words.append(art);
     }
-    top.append(box, words);
+    li.className = "fd-card fd-fxcard fd-artcard";
+    top.className = "fd-art fd-art-fx";
+    top.append(box);
     const acts = el("div", "fd-acts");
     const add = el("a", "btn btn-primary btn-sm", "Add to my zone");
     add.href = packHref(NAME_FX_PACK);
     acts.append(add);
-    li.append(top, acts);
+    li.append(top, words, acts);
     return li;
+  }
+
+  /** A graphic's picture (sprites.js): its first frame, playing while the pointer is on the card
+      `li`; a click shows the whole sheet bigger. */
+  function graphicArt(item, li) {
+    const label = `${sheetLabel(item.sheet)}: ${item.name}`;
+    const c = iconCanvas(doc, 104, label, host.devicePixelRatio);
+    // the button is what a screen reader reads, so it carries the picture's words
+    c.setAttribute("aria-hidden", "true");
+    const zoom = button("", "fd-zoomer");
+    zoom.setAttribute("title", "Show it bigger");
+    zoom.setAttribute("aria-label", `${label}. Show it bigger`);
+    zoom.append(c);
+    let sheetPic = null;
+    const undrawable = () => {
+      zoom.disabled = true;
+      zoom.removeAttribute?.("title");
+      zoom.setAttribute("aria-label", `${label} (couldn't be drawn)`);
+      zoom.replaceChildren(el("span", "fd-nopreview", "Can't preview this file."));
+    };
+    queue(async () => {
+      const r = await client.fileBytes(item.fid);
+      if (!r || !r.ok) { undrawable(); return; }
+      sheetPic = await iconFrom(doc, c, r.bytes, item.sheet, { target: li, still: reduce, decodePng: env.decodePng });
+      if (!sheetPic) undrawable();
+    });
+    zoom.addEventListener("click", () => showZoom(item, sheetPic));
+    return zoom;
+  }
+
+  /** The zoom view: the whole sheet, at the largest whole size that fits. */
+  function showZoom(item, pic) {
+    if (!zoomBox || !pic) return;
+    const s = Math.max(1, Math.floor(Math.min(640 / pic.width, 480 / pic.height)));
+    const big = doc.createElement("canvas");
+    big.className = "fd-zoomed";
+    big.width = pic.width * s;
+    big.height = pic.height * s;
+    big.setAttribute("role", "img");
+    big.setAttribute("aria-label", `${item.name}, the whole ${sheetLabel(item.sheet).toLowerCase()} sheet`);
+    const g = big.getContext && big.getContext("2d");
+    if (g) { g.imageSmoothingEnabled = false; g.drawImage(pic, 0, 0, big.width, big.height); }
+    $("#fd-zoom-title").textContent = `${item.name} · ${sheetLabel(item.sheet)}`;
+    $("#fd-zoom-art").replaceChildren(big);
+    zoomBox.showModal?.();
+  }
+
+  /** What a kept file's card says in place of its keep button, as Dare's Foundry: a way to it. */
+  function haveNote() {
+    const a = el("a", "fd-have", "✓ In your Armory");
+    a.href = "/armory/";
+    return a;
   }
 
   function card(item) {
@@ -434,17 +560,29 @@ export function mount(doc = document, env = {}) {
 
   /** A shared file's card: its preview, its keep button (or a way to it once kept), Download, Report. */
   function fileCard(item) {
-    const li = el("li", "fd-card fd-filecard");
+    const graphic = item.kind === "graphic";
+    const li = el("li", graphic ? "fd-card fd-filecard fd-artcard" : "fd-card fd-filecard");
     li.dataset.fid = item.fid;
-    const top = el("div", "fd-top");
-    const pv = previewBox(doc, item, () => client.fileBytes(item.fid), { queue, tileset, decodePng: env.decodePng });
-    const words = el("div");
-    words.append(el("h3", "fd-name", item.name), el("p", "fd-meta", fileWords(item, { shared: true })));
-    top.append(pv, words);
-    li.append(top);
+    if (graphic) {
+      // Dare's card: the picture on top, then the name and what it is
+      const art = el("div", "fd-art");
+      art.append(graphicArt(item, li));
+      const words = el("div", "fd-body");
+      const meta = el("p", "fd-meta");
+      meta.append(el("span", "fd-kind", sheetLabel(item.sheet)), ` · by ${item.made_by}`);
+      if (item.shared_at) meta.append(` · shared ${dateWords(item.shared_at)}`);
+      words.append(el("h3", "fd-name", item.name), meta);
+      li.append(art, words);
+    } else {
+      const top = el("div", "fd-top");
+      const pv = previewBox(doc, item, () => client.fileBytes(item.fid), { queue, tileset, decodePng: env.decodePng });
+      const words = el("div");
+      words.append(el("h3", "fd-name", item.name), el("p", "fd-meta", fileWords(item, { shared: true })));
+      top.append(pv, words);
+      li.append(top);
+    }
     const badges = el("p", "fd-badges");
     if (item.mine) badges.append(el("span", "fd-badge", "Yours"));
-    if (item.kept) badges.append(el("span", "fd-badge", "In your Armory"));
     if (badges.children.length) li.append(badges);
     const acts = el("div", "fd-acts");
     const extra = el("div", "fd-extra");
@@ -452,15 +590,18 @@ export function mount(doc = document, env = {}) {
     note.setAttribute("role", "status");
     li.append(acts, extra, note);
     const k = kindOf(item.kind);
-    if (item.kept) {
+    /** What a kept file shows in place of its keep button: the note, and for a map the editor. */
+    const keptParts = () => {
+      const parts = [haveNote()];
       if (item.kind === "map" && typeof item.kept === "string") {
         const ed = el("a", "btn btn-primary btn-sm", "Open in the map editor");
         ed.href = editorHref(item.kept);
-        acts.append(ed);
+        parts.push(ed);
       }
-      const a = el("a", "btn btn-secondary btn-sm", "See My Armory");
-      a.href = "/armory/";
-      acts.append(a);
+      return parts;
+    };
+    if (item.kept) {
+      acts.append(...keptParts());
     } else if (!item.mine) {
       const keep = button(keepWords(item.kind), "btn btn-primary btn-sm");
       keep.addEventListener("click", async () => {
@@ -471,7 +612,9 @@ export function mount(doc = document, env = {}) {
         if (signedOutNow(r)) { signedIn = null; askSignIn(note, "Keeping a copy"); return; }
         if (!r.ok) { say(note, armoryMessage({ ...r, file: true })); return; }
         item.kept = r.data && r.data.id ? r.data.id : true;
-        li.replaceChildren(...Array.from(fileCard(item).children));
+        // only the keep button changes, so the card (and its picture's play) stays as it is
+        acts.replaceChildren(...keptParts(), ...Array.from(acts.children).filter((c) => c !== keep));
+        say(note, "");
         say(msg, `Kept a copy of ${item.name}: it's in your Armory's ${k.many.toLowerCase()} now.`, "ok");
       });
       acts.append(keep);
@@ -562,7 +705,7 @@ export function mount(doc = document, env = {}) {
   }
 
   /** The view shown: what the filters say, as showPage reads it. */
-  const shownView = () => ({ kind, group, feature, kindValue, starts });
+  const shownView = () => ({ kind, group, sheet, feature, kindValue, starts });
   /** The view a filter change asked for while it is still being read, or null: a second change made
       meanwhile builds on it, not on the view still shown (website#456). */
   let asked = null;
@@ -584,13 +727,14 @@ export function mount(doc = document, env = {}) {
       asked = null;
       turning = 0;
       if (kindPick) kindPick.value = kindValue;
+      fillSheets(shownView());
       pick.value = feature;
       say(state, armoryMessage(r));
       return false;
     };
     const st = view.starts;
-    if (view.group) {
-      const r = await groupPage((p) => client.list({ kind: "graphic", page: p }), view.group, st[to - 1] || 1, PER_PAGE);
+    if (view.group || (view.kind === "graphic" && view.sheet)) {
+      const r = await groupPage((p) => client.list({ kind: "graphic", page: p }), view.group, st[to - 1] || 1, PER_PAGE, view.sheet);
       if (seq !== reads) return true; // a later read (another view, page or click) began meanwhile
       if (!r.ok) return failed(r);
       items = r.items;
@@ -609,20 +753,23 @@ export function mount(doc = document, env = {}) {
       next = r.data.next;
     }
     asked = null;
-    ({ kind, group, feature, kindValue, starts } = view);
+    ({ kind, group, sheet, feature, kindValue, starts } = view);
     // the filters say what is shown, also when a page turn took over from a change being read
     if (kindPick) kindPick.value = kindValue;
+    fillSheets(view);
     pick.value = feature;
+    writeAddress();
     const k = kindOf(kind);
     if (featureField) featureField.hidden = !!k || kind === NAME_FX_VIEW;
-    if (listHead) listHead.textContent = kind === NAME_FX_VIEW ? "Name effects" : group ? group.many : k ? (kind === "graphic" ? "All graphics" : k.many) : "Game modes";
+    if (listHead) listHead.textContent = kind === NAME_FX_VIEW ? "Name effects" : sheet ? sheetLabel(sheet) : group ? group.many : k ? (kind === "graphic" ? "All graphics" : k.many) : "Game modes";
     page = to;
     turning = 0;
     say(state, "");
     stopWatching();
     list.replaceChildren(...items.map(card));
     empty.hidden = items.length > 0;
-    empty.textContent = group ? (next ? `No ${group.many.toLowerCase()} on this page: Older reads on.` : `No ${group.many.toLowerCase()} shared yet.`)
+    const many = sheet ? sheetLabel(sheet) : group ? group.many : "";
+    empty.textContent = many ? (next ? `No ${many.toLowerCase()} on this page: Older reads on.` : `No ${many.toLowerCase()} shared yet.`)
       : k ? `No ${k.many.toLowerCase()} shared yet.` : feature ? "Nothing shared for this game yet." : "Nothing shared here yet.";
     newer.hidden = page <= 1;
     older.hidden = !next;
@@ -646,13 +793,70 @@ export function mount(doc = document, env = {}) {
   });
   if (kindPick) kindPick.addEventListener("change", () => {
     const v = viewOf(kindPick.value);
-    showPage(1, { ...latestView(), kind: v.kind, group: v.group, kindValue: kindPick.value, starts: [1] });
+    showPage(1, { ...latestView(), kind: v.kind, group: v.group, sheet: "", kindValue: kindPick.value, starts: [1] });
   });
+  if (sheetPick) sheetPick.addEventListener("change", () => {
+    const base = latestView();
+    showPage(1, { ...base, sheet: sheetOf(base, sheetPick.value), starts: [1] });
+  });
+
+  /** The Kind menu for view `v`: each sheet of its group by name (every group's, in sections, for
+      All graphics), hidden where there is no choice to make. */
+  function fillSheets(v) {
+    if (!sheetPick) return;
+    const option = (parent, s) => { const o = el("option", "", sheetLabel(s)); o.value = s; parent.append(o); };
+    const any = el("option", "", v.group ? `Any of ${v.group.many.toLowerCase()}` : "Any graphic");
+    any.value = "";
+    sheetPick.replaceChildren(any);
+    if (v.kind === "graphic") {
+      if (v.group) for (const s of v.group.sheets) option(sheetPick, s);
+      else {
+        for (const g of GRAPHIC_GROUPS) {
+          if (!g.sheets.length) continue;
+          const og = el("optgroup");
+          og.setAttribute("label", g.many);
+          for (const s of g.sheets) option(og, s);
+          sheetPick.append(og);
+        }
+      }
+    }
+    sheetPick.value = v.sheet || "";
+    if (sheetField) sheetField.hidden = v.kind !== "graphic" || (!!v.group && v.group.sheets.length < 2);
+  }
+
+  /** Puts the filters in the address (?group= and ?kind=), keeping its other parts and #item=. */
+  function writeAddress() {
+    const h = env.history || globalThis.history;
+    if (!h || !h.replaceState || typeof loc.pathname !== "string") return;
+    const want = loc.pathname + searchOf(kindValue, sheet, loc.search) + (loc.hash || "");
+    if (want !== loc.pathname + (loc.search || "") + (loc.hash || "")) h.replaceState(null, "", want);
+  }
   /** A page turn: ignored while the last one is still being read. */
   const turn = (to) => { if (turning && turning === reads) return; showPage(to); turning = reads; };
   newer.addEventListener("click", () => { if (page > 1) turn(page - 1); });
   // In a group, Older needs to know where the next page starts (the shown page's read records it).
   older.addEventListener("click", () => { if (group && starts[page] == null) return; turn(page + 1); });
+
+  if (zoomBox) {
+    $("#fd-zoom-close")?.addEventListener("click", () => zoomBox.close?.());
+    // a click on the backdrop closes it; one on the dialog's own padding (also the dialog) doesn't
+    zoomBox.addEventListener("click", (e) => {
+      if (!e || e.target !== zoomBox || !zoomBox.getBoundingClientRect) return;
+      const r = zoomBox.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) zoomBox.close?.();
+    });
+  }
+
+  // the view the address asks for (?group= and ?kind=)
+  {
+    const f = filtersOf(loc.search);
+    const v = viewOf(f.value);
+    ({ kind, group } = v);
+    kindValue = f.value;
+    sheet = f.sheet;
+    if (kindPick) kindPick.value = kindValue;
+    fillSheets(shownView());
+  }
 
   async function load() {
     say(state, "Reading the Foundry…", "info");

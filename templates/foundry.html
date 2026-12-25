@@ -21,8 +21,12 @@
       <div class="sec-head"><h2 class="h2" id="fd-modes-h">Game modes</h2><span class="aside num" id="fd-page-words"></span></div>
       <p class="hint">Share your own from <a class="link" href="/armory/">My Armory</a> or from the game mode wizard. Staff take down what breaks the rules; report anything that should go.</p>
       <div class="field fd-filter">
-        <label for="fd-kind">Kind</label>
+        <label for="fd-kind">Category</label>
         <span class="select-wrap"><select id="fd-kind" class="select"><option value="mode">Game modes</option><option value="map">Maps</option><option value="tileset">Tilesets</option><option value="graphic:ships">Ships</option><option value="graphic:weapons">Weapons</option><option value="graphic:items">Items</option><option value="graphic:effects">Effects</option><option value="graphic:mapart">Map art</option><option value="graphic:hud">Screen and HUD</option><option value="graphic:other">Other graphics</option><option value="graphic">All graphics</option><option value="banner">Banners</option><option value="namefx">Name effects</option></select></span>
+      </div>
+      <div class="field fd-filter" id="fd-sheet-field" hidden>
+        <label for="fd-sheet">Kind</label>
+        <span class="select-wrap"><select id="fd-sheet" class="select"><option value="">Any graphic</option></select></span>
       </div>
       <div class="field fd-filter" id="fd-feature-field">
         <label for="fd-feature">Show</label>
@@ -36,4 +40,9 @@
       </div>
     </section>
   </div>
+
+  <dialog class="am-dialog fd-zoombox" id="fd-zoom" aria-labelledby="fd-zoom-title">
+    <div class="sec-head"><h2 class="h2" id="fd-zoom-title">Bigger</h2><button class="btn btn-text btn-sm" type="button" id="fd-zoom-close">Close</button></div>
+    <div class="fd-zoomart" id="fd-zoom-art"></div>
+  </dialog>
 </div>

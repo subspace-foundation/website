@@ -1,0 +1,414 @@
+// The Foundry's graphic kinds and cards (website#573), ported from the Dare zone's Foundry: its icon
+// helper (static/sprites.js), the Category and Kind menus kept in the address, the card that names
+// a graphic's sheet, the zoom view, and the note a kept file shows. Run: node --test 'tests/foundry/*.test.mjs'
+import { test, mock } from "node:test";
+import assert from "node:assert/strict";
+import { El, tick } from "../zones/dom.mjs";
+import { mount, SHEET_LABELS, sheetLabel, groupParam, valueOfGroup, filtersOf, searchOf, sheetOf, viewOf, groupPage, GRAPHIC_GROUPS } from "../../static/foundry.js";
+import { SPRITES, layoutOf, framePlan, frameAt, fitFrame, keyBlack, showIcon, play, stop, iconOf, FRAME_MS } from "../../static/sprites.js";
+import { SHEETS } from "../../static/sheet-preview.js";
+
+const settle = async (n = 60) => { for (let i = 0; i < n; i++) await tick(); };
+
+/* ------------------------------------------------------------------ sprites.js */
+
+test("each sheet plays as Dare's table says: a weapon's first row, a ship's 40 headings, bricks still", () => {
+  assert.deepEqual(framePlan("bombs", 160, 208), { fw: 16, fh: 16, cols: 10, count: 10 }, "row: level 1 only, not EMP or bouncing");
+  assert.deepEqual(framePlan("ship3", 360, 144), { fw: 36, fh: 36, cols: 10, count: 40 });
+  assert.deepEqual(framePlan("explode1", 288, 288), { fw: 48, fh: 48, cols: 6, count: 36 });
+  assert.deepEqual(framePlan("wall", 160, 32), { fw: 160, fh: 32, cols: 1, count: 1 }, "sheet: the whole picture, still");
+  assert.deepEqual(framePlan("tallfont", 384, 192), { fw: 384, fh: 192, cols: 1, count: 1 }, "an unlisted sheet: whole and still");
+  assert.deepEqual(layoutOf("ship8"), SPRITES.ship);
+  assert.deepEqual(layoutOf("nothing"), [1, 1, "sheet"]);
+  // frames read along the first row and wrap
+  const p = framePlan("bombs", 160, 208);
+  assert.deepEqual(frameAt(p, 3), { sx: 48, sy: 0 });
+  assert.deepEqual(frameAt(p, 10), { sx: 0, sy: 0 });
+  // every sheet the table lists divides its stock size into whole frames
+  for (const s of SHEETS) {
+    const plan = framePlan(s.name, s.width, s.height);
+    assert.ok(Number.isInteger(plan.fw) && Number.isInteger(plan.fh), s.name);
+  }
+});
+
+test("a frame is drawn as large as fits, by a whole number; a tiny one smaller", () => {
+  assert.deepEqual(fitFrame(104, 104, 16, 16), { x: 4, y: 4, w: 96, h: 96 }, "6 times, centred");
+  assert.deepEqual(fitFrame(104, 104, 5, 5), { x: 24, y: 24, w: 55, h: 55 }, "a bullet at 0.55 of what fits");
+  assert.deepEqual(fitFrame(104, 104, 160, 32), { x: 0, y: 41, w: 104, h: 21 }, "bigger than the icon: shrunk, not by a whole number");
+});
+
+test("pure black is made see-through, nothing else", () => {
+  const out = keyBlack(new Uint8ClampedArray([0, 0, 0, 255, 1, 0, 0, 255, 0, 0, 0, 0]));
+  assert.deepEqual([...out], [0, 0, 0, 0, 1, 0, 0, 255, 0, 0, 0, 0]);
+});
+
+/** A canvas stand-in that records what is drawn. */
+function fakeCanvas(w = 104, h = 104) {
+  const draws = [];
+  const target = new El("li", {});
+  const c = {
+    width: w, height: h, dataset: {}, attrs: {}, isConnected: true,
+    setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] ?? null; },
+    getContext: () => ({ clearRect() {}, drawImage: (...a) => draws.push(a) }),
+  };
+  return { c, draws, target };
+}
+
+test("an icon shows its first frame, plays on the card while hovered or focused, and stops at frame 0", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const { c, draws, target } = fakeCanvas();
+    showIcon(c, { width: 160, height: 208 }, "bombs", { target });
+    assert.equal(iconOf(c).frames, 10);
+    assert.deepEqual(draws.at(-1).slice(1, 5), [0, 0, 16, 16], "first frame");
+    await target.fire("pointerenter");
+    mock.timers.tick(FRAME_MS * 3);
+    assert.deepEqual(draws.at(-1).slice(1, 3), [48, 0], "the fourth frame, still on the first row");
+    mock.timers.tick(FRAME_MS * 10);
+    assert.equal(draws.at(-1)[2], 0, "never past the first row");
+    await target.fire("pointerleave");
+    assert.deepEqual(draws.at(-1).slice(1, 3), [0, 0], "back at the first frame");
+    const n = draws.length;
+    mock.timers.tick(FRAME_MS * 5);
+    assert.equal(draws.length, n, "stopped");
+    await target.fire("focusin");
+    mock.timers.tick(FRAME_MS);
+    assert.equal(draws.length, n + 1, "keyboard focus plays it too");
+    stop(c);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("reduced motion and one-frame sheets stay still", () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const a = fakeCanvas();
+    showIcon(a.c, { width: 160, height: 208 }, "bombs", { target: a.target, still: true });
+    play(a.c, true);
+    mock.timers.tick(FRAME_MS * 5);
+    assert.equal(a.draws.length, 1);
+    const b = fakeCanvas();
+    showIcon(b.c, { width: 160, height: 32 }, "wall", { target: b.target });
+    play(b.c);
+    mock.timers.tick(FRAME_MS * 5);
+    assert.equal(b.draws.length, 1);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+/* ------------------------------------------------------------------ labels and the address */
+
+test("every stock sheet has Dare's name for it", () => {
+  for (const s of SHEETS) assert.ok(SHEET_LABELS[s.name], s.name);
+  assert.equal(sheetLabel("bombs"), "Bombs");
+  assert.equal(sheetLabel("prizes"), "Greens");
+  assert.equal(sheetLabel("ship1"), "Warbird");
+  assert.equal(sheetLabel("newsheet"), "newsheet");
+  assert.equal(sheetLabel(null), "Graphic");
+});
+
+test("the address keeps the Category (?group=) and the Kind (?kind=), and only sensible pairs", () => {
+  for (const v of ["mode", "map", "tileset", "banner", "namefx", "graphic", ...GRAPHIC_GROUPS.map((g) => `graphic:${g.id}`)]) {
+    assert.equal(valueOfGroup(groupParam(v)), v, v);
+  }
+  assert.equal(groupParam("graphic:weapons"), "weapons");
+  assert.equal(groupParam("graphic"), "graphics");
+  assert.equal(valueOfGroup("nonsense"), "mode");
+  assert.deepEqual(filtersOf("?group=weapons&kind=bombs"), { value: "graphic:weapons", sheet: "bombs" });
+  assert.deepEqual(filtersOf("?group=graphics&kind=warp"), { value: "graphic", sheet: "warp" });
+  assert.deepEqual(filtersOf("?group=ships&kind=bombs"), { value: "graphic:ships", sheet: "" }, "bombs aren't ships");
+  assert.deepEqual(filtersOf("?group=map&kind=bombs"), { value: "map", sheet: "" });
+  assert.deepEqual(filtersOf("?kind=newsheet&group=graphics"), { value: "graphic", sheet: "" });
+  assert.deepEqual(filtersOf(""), { value: "mode", sheet: "" });
+  assert.equal(searchOf("graphic:weapons", "bombs"), "?group=weapons&kind=bombs");
+  assert.equal(searchOf("mode", ""), "");
+  assert.equal(searchOf("banner", ""), "?group=banner");
+  assert.equal(sheetOf(viewOf("graphic:items"), "flag"), "flag");
+});
+
+test("a group's page with a sheet keeps only that sheet; with no group, any group's", async () => {
+  const items = [{ fid: "a", sheet: "bombs" }, { fid: "b", sheet: "mines" }, { fid: "c", sheet: "warp" }, { fid: "d", sheet: "bombs" }];
+  const list = async () => ({ ok: true, data: { items, next: null } });
+  const weapons = GRAPHIC_GROUPS.find((g) => g.id === "weapons");
+  assert.deepEqual((await groupPage(list, weapons, 1, 24, "bombs")).items.map((x) => x.fid), ["a", "d"]);
+  assert.deepEqual((await groupPage(list, weapons, 1, 24)).items.map((x) => x.fid), ["a", "b", "d"]);
+  assert.deepEqual((await groupPage(list, null, 1, 24, "warp")).items.map((x) => x.fid), ["c"]);
+});
+
+/* ------------------------------------------------------------------ the page */
+
+const GFX = (fid, sheet, extra = {}) => ({ fid, kind: "graphic", name: `G ${fid}`, made_by: "Lyra", sheet, size: 10, shared_at: 1796000000, file: `${fid}.png`, ...extra });
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+
+/** The page as templates/foundry.html has it, with canvases that record what is drawn. */
+function page() {
+  const draws = [];
+  const doc = {
+    createElement: (t) => {
+      const e = new El(t, doc);
+      if (t === "canvas") {
+        e.getContext = () => ({
+          imageSmoothingEnabled: true, clearRect() {}, putImageData() {},
+          createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+          drawImage: (...a) => draws.push({ canvas: e, a }),
+        });
+      }
+      return e;
+    },
+  };
+  const mk = (tag, props = {}, kids = []) => {
+    const e = new El(tag, doc);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "id") e.id = v; else if (k === "data") Object.assign(e.dataset, v); else e[k] = v;
+    }
+    e.append(...kids);
+    return e;
+  };
+  const zoom = mk("dialog", { id: "fd-zoom" }, [mk("h2", { id: "fd-zoom-title" }), mk("button", { id: "fd-zoom-close" }), mk("div", { id: "fd-zoom-art" })]);
+  zoom.open = false;
+  zoom.showModal = () => { zoom.open = true; };
+  zoom.close = () => { zoom.open = false; };
+  const root = mk("div", { data: { foundry: "" } }, [
+    mk("p", { id: "foundry-state" }),
+    mk("div", { id: "foundry-home", hidden: true }, [
+      mk("p", { id: "fd-msg" }),
+      mk("section", { id: "fd-one", hidden: true }, [mk("ul", { id: "fd-item" })]),
+      mk("h2", { id: "fd-modes-h" }), mk("span", { id: "fd-page-words" }),
+      mk("select", { id: "fd-kind" }, ["mode", "map", "tileset", ...GRAPHIC_GROUPS.map((g) => `graphic:${g.id}`), "graphic", "banner", "namefx"].map((v) => Object.assign(new El("option", doc), { value: v }))),
+      mk("div", { id: "fd-sheet-field", hidden: true }, [mk("select", { id: "fd-sheet" })]),
+      mk("div", { id: "fd-feature-field" }),
+      mk("select", { id: "fd-feature" }, [Object.assign(new El("option", doc), { value: "", _text: "Every game mode" })]),
+      mk("p", { id: "fd-empty", hidden: true }), mk("ul", { id: "fd-list" }),
+      mk("button", { id: "fd-newer", hidden: true }), mk("button", { id: "fd-older", hidden: true }),
+    ]),
+    zoom,
+  ]);
+  const body = mk("body", {}, [root]);
+  doc.querySelector = (s) => body.querySelector(s);
+  return { doc, root, draws, zoom };
+}
+
+/** Mounts the page on a stub service whose graphics are `items` (one page), at address `search`. */
+async function open(items, { search = "", signedIn = false, reduce = true, keep = 201, file = 200, decodePng: decode } = {}) {
+  const { doc, root, draws, zoom } = page();
+  const calls = [];
+  const fetch = async (path, init = {}) => {
+    calls.push(init.method === "POST" ? `POST ${path}` : path);
+    const answer = (status, data, bytes) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data, arrayBuffer: async () => (bytes || new Uint8Array(0)).buffer });
+    if (path === "/features/features.json") return answer(200, { features: [] });
+    if (path === "/api/me") return signedIn ? answer(200, { id: 1, names: [{ name: "Nova" }] }) : answer(401, { error: { code: "not_signed_in", message: "" } });
+    if (path === "/api/me/zones") return answer(200, { zones: [] });
+    if (path.startsWith("/api/foundry?")) {
+      const q = new URLSearchParams(path.split("?")[1]);
+      return answer(200, { items: q.get("kind") === "graphic" ? items : [], page: 1, next: null });
+    }
+    if (/^\/api\/foundry\/[^/]+\/file$/.test(path)) return file === 200 ? answer(200, null, PNG) : answer(file, { error: { code: "not_found", message: "" } });
+    const kept = /^\/api\/foundry\/([^/]+)\/keep$/.exec(path);
+    if (kept && init.method === "POST") {
+      if (!signedIn) return answer(401, { error: { code: "not_signed_in", message: "" } });
+      if (keep === 201) return { ...answer(200, { id: `K-${kept[1]}`, kind: "graphic", kept_from: kept[1] }), status: 201 };
+      return answer(keep, { error: { code: "armory_full", message: "" } });
+    }
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  const replaced = [];
+  const location = { pathname: "/foundry/", search, hash: "" };
+  const history = { replaceState: (_s, _t, url) => { replaced.push(url); const u = new URL(url, "https://x"); location.search = u.search; } };
+  const decodePng = decode || (async () => ({ width: 160, height: 208, rgba: new Uint8ClampedArray(160 * 208 * 4) }));
+  mount(doc, { fetch, location, history, window: {}, decodePng, reduce });
+  await settle();
+  const names = () => root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text);
+  const sheetOptions = () => root.querySelector("#fd-sheet").all().filter((o) => o.tagName === "OPTION").map((o) => o.value);
+  return { root, calls, names, sheetOptions, replaced, location, draws, zoom };
+}
+
+test("Category, then Kind: Weapons offers each weapon by name, and Bombs shows only bombs", async () => {
+  const p = await open([GFX("b1", "bombs"), GFX("m1", "mines"), GFX("w1", "warp"), GFX("b2", "bombs")]);
+  const kind = p.root.querySelector("#fd-kind");
+  const sheet = p.root.querySelector("#fd-sheet");
+  assert.equal(p.root.querySelector("#fd-sheet-field").hidden, true, "no Kind for game modes");
+  kind.value = "graphic:weapons";
+  await kind.fire("change");
+  await settle();
+  assert.equal(p.root.querySelector("#fd-sheet-field").hidden, false);
+  assert.deepEqual(p.sheetOptions(), ["", "bullets", "bombs", "mines", "shrapnel", "repel", "rocket"]);
+  assert.equal(sheet.all().find((o) => o.value === "bombs")._text, "Bombs");
+  assert.deepEqual(p.names(), ["G b1", "G m1", "G b2"]);
+  sheet.value = "bombs";
+  await sheet.fire("change");
+  await settle();
+  assert.deepEqual(p.names(), ["G b1", "G b2"]);
+  assert.equal(p.root.querySelector("#fd-modes-h")._text, "Bombs");
+  assert.equal(p.location.search, "?group=weapons&kind=bombs", "the address says what is shown");
+  // a new Category starts with any of its kinds
+  kind.value = "graphic:effects";
+  await kind.fire("change");
+  await settle();
+  assert.equal(sheet.value, "");
+  assert.deepEqual(p.names(), ["G w1"]);
+  assert.equal(p.location.search, "?group=effects");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle();
+  assert.equal(p.root.querySelector("#fd-sheet-field").hidden, true);
+  assert.equal(p.location.search, "?group=map");
+});
+
+test("All graphics: the Kind menu lists every sheet in sections, and a sheet is found in any group", async () => {
+  const p = await open([GFX("b1", "bombs"), GFX("w1", "warp")], { search: "?group=graphics" });
+  const sheet = p.root.querySelector("#fd-sheet");
+  const sections = sheet.children.filter((c) => c.tagName === "OPTGROUP").map((g) => g.getAttribute("label"));
+  assert.deepEqual(sections, GRAPHIC_GROUPS.filter((g) => g.sheets.length).map((g) => g.many));
+  assert.equal(p.sheetOptions().length, 1 + SHEETS.length, "Any graphic, then every stock sheet");
+  sheet.value = "warp";
+  await sheet.fire("change");
+  await settle();
+  assert.deepEqual(p.names(), ["G w1"]);
+  assert.equal(p.location.search, "?group=graphics&kind=warp");
+});
+
+test("a linked address opens on its Category and Kind; a kind outside the category is dropped", async () => {
+  const p = await open([GFX("b1", "bombs"), GFX("m1", "mines")], { search: "?group=weapons&kind=mines" });
+  assert.equal(p.root.querySelector("#fd-kind").value, "graphic:weapons");
+  assert.equal(p.root.querySelector("#fd-sheet").value, "mines");
+  assert.deepEqual(p.names(), ["G m1"]);
+  const q = await open([GFX("s1", "ship1"), GFX("b1", "bombs")], { search: "?group=ships&kind=bombs" });
+  assert.equal(q.root.querySelector("#fd-sheet").value, "");
+  assert.deepEqual(q.names(), ["G s1"]);
+  assert.equal(q.location.search, "?group=ships", "the address is put right");
+});
+
+test("a graphic's card names its sheet and who made it, and draws its first frame", async () => {
+  const p = await open([GFX("b1", "bombs")], { search: "?group=weapons" });
+  const card = p.root.querySelector("#fd-list").children[0];
+  assert.match(card.querySelector(".fd-meta").textContent, /^Bombs · by Lyra · shared \d+ \w+ 2026$/);
+  assert.equal(card.querySelector(".fd-kind")._text, "Bombs");
+  const icon = card.querySelector(".fd-zoomer").children[0];
+  assert.equal(icon.getAttribute("aria-label"), "Bombs: G b1");
+  const drawn = p.draws.filter((d) => d.canvas === icon);
+  assert.equal(drawn.length, 1);
+  assert.deepEqual(drawn[0].a.slice(1, 5), [0, 0, 16, 16], "the first 16×16 frame");
+});
+
+test("the picture opens the zoom view of the whole sheet; Close shuts it", async () => {
+  const p = await open([GFX("b1", "bombs")], { search: "?group=weapons" });
+  const card = p.root.querySelector("#fd-list").children[0];
+  await card.querySelector(".fd-zoomer").click();
+  assert.equal(p.zoom.open, true);
+  assert.equal(p.root.querySelector("#fd-zoom-title")._text, "G b1 · Bombs");
+  const big = p.root.querySelector("#fd-zoom-art").children[0];
+  assert.equal(big.width, 160 * 2);
+  assert.equal(big.height, 208 * 2, "the largest whole size within 640×480");
+  assert.deepEqual(p.draws.at(-1).a.slice(1), [0, 0, 320, 416]);
+  await p.root.querySelector("#fd-zoom-close").click();
+  assert.equal(p.zoom.open, false);
+});
+
+test("a kept file says ✓ In your Armory in place of its keep button; others keep the button", async () => {
+  const p = await open([GFX("k1", "bombs", { kept: "A1" }), GFX("n1", "bombs")], { search: "?group=weapons", signedIn: true });
+  const [kept, other] = p.root.querySelector("#fd-list").children;
+  const have = kept.querySelector(".fd-have");
+  assert.equal(have._text, "✓ In your Armory");
+  assert.equal(have.href, "/armory/");
+  assert.ok(!kept.all().some((e) => e.tagName === "BUTTON" && e._text === "Add to my Armory"));
+  assert.equal(kept.querySelector(".fd-badges"), null, "no badge besides it");
+  assert.ok(other.all().some((e) => e.tagName === "BUTTON" && e._text === "Add to my Armory"));
+  assert.equal(other.querySelector(".fd-have"), null);
+});
+
+/* ------------------------------------------------------------------ review fold-ins */
+
+const button = (card, words) => card.all().find((e) => e.tagName === "BUTTON" && e._text === words) || null;
+
+test("keep a graphic: the note takes the button's place, and the same card still plays its picture", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const p = await open([GFX("b1", "bombs")], { search: "?group=weapons", signedIn: true, reduce: false });
+    const card = p.root.querySelector("#fd-list").children[0];
+    await button(card, "Add to my Armory").click();
+    await settle();
+    assert.ok(p.calls.includes("POST /api/foundry/b1/keep"));
+    assert.equal(p.root.querySelector("#fd-list").children[0], card, "the same card");
+    assert.equal(button(card, "Add to my Armory"), null);
+    assert.equal(card.querySelector(".fd-have")._text, "✓ In your Armory");
+    assert.ok(button(card, "Download"), "the other actions stay");
+    assert.match(p.root.querySelector("#fd-msg").textContent, /Kept a copy of G b1/);
+    const icon = card.querySelector(".fd-zoomer").children[0];
+    const n = p.draws.filter((d) => d.canvas === icon).length;
+    await card.fire("pointerenter");
+    mock.timers.tick(70 * 3);
+    const after = p.draws.filter((d) => d.canvas === icon);
+    assert.equal(after.length, n + 3, "frames advance");
+    assert.deepEqual(after.at(-1).a.slice(1, 3), [48, 0]);
+    await card.fire("pointerleave");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("keep refused: a full Armory says so and the button stays", async () => {
+  const p = await open([GFX("b1", "bombs")], { search: "?group=weapons", signedIn: true, keep: 409 });
+  const card = p.root.querySelector("#fd-list").children[0];
+  await button(card, "Add to my Armory").click();
+  await settle();
+  assert.match(card.querySelector(".fd-note").textContent, /full/i);
+  assert.ok(button(card, "Add to my Armory"));
+  assert.equal(button(card, "Add to my Armory").disabled, false);
+  assert.equal(card.querySelector(".fd-have"), null);
+});
+
+test("keep signed out: it asks you to sign in and keeps nothing", async () => {
+  const p = await open([GFX("b1", "bombs")], { search: "?group=weapons" });
+  const card = p.root.querySelector("#fd-list").children[0];
+  await button(card, "Add to my Armory").click();
+  await settle();
+  assert.match(card.querySelector(".fd-note").textContent, /needs an account/);
+  assert.ok(!p.calls.some((c) => c.startsWith("POST")));
+  assert.ok(button(card, "Add to my Armory"));
+});
+
+test("a graphic that can't be read or drawn says so, and its zoom is off", async () => {
+  for (const opts of [{ file: 404 }, { decodePng: async () => { throw new Error("bad"); } }]) {
+    const p = await open([GFX("b1", "bombs")], { search: "?group=weapons", ...opts });
+    const card = p.root.querySelector("#fd-list").children[0];
+    const zoom = card.querySelector(".fd-zoomer");
+    assert.equal(zoom.disabled, true, JSON.stringify(Object.keys(opts)));
+    assert.equal(zoom.textContent, "Can't preview this file.");
+    assert.equal(zoom.getAttribute("aria-label"), "Bombs: G b1 (couldn't be drawn)");
+    await zoom.click();
+    assert.equal(p.zoom.open, false);
+  }
+});
+
+test("the picture's button says what the picture is", async () => {
+  const p = await open([GFX("b1", "bombs")], { search: "?group=weapons" });
+  const zoom = p.root.querySelector("#fd-list").children[0].querySelector(".fd-zoomer");
+  assert.equal(zoom.getAttribute("aria-label"), "Bombs: G b1. Show it bigger");
+  assert.equal(zoom.children[0].getAttribute("aria-hidden"), "true");
+});
+
+test("the zoom closes on a click on its backdrop, not on its own padding", async () => {
+  const p = await open([GFX("b1", "bombs")], { search: "?group=weapons" });
+  p.zoom.getBoundingClientRect = () => ({ left: 100, right: 700, top: 50, bottom: 550 });
+  await p.root.querySelector("#fd-list").children[0].querySelector(".fd-zoomer").click();
+  assert.equal(p.zoom.open, true);
+  await p.zoom.fire("click", { target: p.zoom, clientX: 105, clientY: 60 });
+  assert.equal(p.zoom.open, true, "padding: still open");
+  await p.zoom.fire("click", { target: p.root.querySelector("#fd-zoom-art"), clientX: 10, clientY: 10 });
+  assert.equal(p.zoom.open, true, "a click inside the art is not the backdrop");
+  await p.zoom.fire("click", { target: p.zoom, clientX: 20, clientY: 300 });
+  assert.equal(p.zoom.open, false, "backdrop: closed");
+});
+
+test("the address keeps its other parts when the filters change", async () => {
+  assert.equal(searchOf("graphic:weapons", "mines", "?x=1&group=ships&kind=ship1"), "?x=1&group=weapons&kind=mines");
+  assert.equal(searchOf("mode", "", "?x=1&group=ships"), "?x=1");
+  const p = await open([GFX("m1", "mines")], { search: "?ref=news&group=weapons" });
+  const sheet = p.root.querySelector("#fd-sheet");
+  sheet.value = "mines";
+  await sheet.fire("change");
+  await settle();
+  assert.equal(p.location.search, "?ref=news&group=weapons&kind=mines");
+});
