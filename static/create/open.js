@@ -335,7 +335,7 @@ export function rewriteManifest(text, set, hashes) {
     const line = lines[i];
     if (/^\s*\[/.test(line)) {
       const first = unquote(HEADER.exec(line)?.[1] ?? "");
-      dropping = /^\s*\[\s*files\s*\]\s*(#.*)?$/.test(line) || (settings && first === "setting");
+      dropping = first === "files" || (settings && first === "setting");
       if (!dropping) {
         if (firstHeader < 0) firstHeader = out.length;
         out.push(...lead, line);

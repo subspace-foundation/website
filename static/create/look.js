@@ -333,6 +333,7 @@ export function tomlValue(v) {
     const n = Number(v);
     if (Number.isNaN(n)) return "nan";
     if (!Number.isFinite(n)) return n > 0 ? "inf" : "-inf";
+    if (Object.is(n, -0)) return v instanceof TomlFloat ? "-0.0" : "-0"; // String(-0) is "0"
     const s = String(n);
     return v instanceof TomlFloat && !/[.eE]/.test(s) ? `${s}.0` : s;
   }

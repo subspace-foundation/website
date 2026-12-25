@@ -437,6 +437,9 @@ export function createLookView({ $, el, session, onChange }) {
     // may be another setting's.
     const rekey = () => {
       const was = keyWas.has(row) ? keyWas.get(row) : row.key;
+      // A key another setting has: nothing is carried yet, and the key from before is kept, so the
+      // next one of its own carries from it (never from the shared one, which names that other setting).
+      if (rows.some((r) => r !== row && r.key === row.key)) return;
       keyWas.delete(row);
       if (was === row.key || rows.some((r) => r !== row && r.key === was)) return;
       let carried = false;

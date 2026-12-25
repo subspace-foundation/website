@@ -508,22 +508,6 @@ export function groupsOf(rows) {
 
 let seq = 0;
 
-/** Shows the Look editor in `box` (its children replaced). `kit`:
-    - `el(tag, cls, text)`, `button(text, cls)`, `say(node, text, kind)`: the page's makers;
-    - `label`: the feature's name; `look`: lookOf's; `rows`: lookRows';
-    - `own`: the target's settings (key → text, look keys among them); `fallback`: what an unset
-      setting takes, key → text (for staff, the zone's own values; {} for an owner, who isn't told);
-    - `unset`: that in words ("the zone's look"); `baseKnown`: whether `fallback` is all an unset
-      setting can take (staff, true), so an edit back to it changes nothing; `teamNames`: the
-      arena's team names, if known;
-    - `check(settings, current)`: the zone's check before a write (staff: configure_feature
-      `preview`; an owner: dryRunAnswer's of set_arena_feature_settings `dry_run`), → the op's
-      answer, `{ own: true }` for the editor's own checks, or null. `current()` is false once the
-      review it is for has been overtaken (an edit, another review), so a check still waiting to
-      be sent is not sent;
-    - `save(settings)` → the op's answer; `refused(r)` → words for a refusal;
-    - `onSaved(settings)`: the target's settings after a write; `onClose()`.
-    Returns the editor's section. */
 /**
  * The control of a look setting's value: { node, inputs, base? }. `r` is { s, narrow } (a row of
  * lookRows), `id` the row's id (its name is `${id}-name`, its hint `${id}-hint`), `value()` the value
@@ -743,6 +727,22 @@ function paint(node, color, prop = "--lk-c") {
   if (node.style && typeof node.style.setProperty === "function" && HEX.test(color)) node.style.setProperty(prop, color);
 }
 
+/** Shows the Look editor in `box` (its children replaced). `kit`:
+    - `el(tag, cls, text)`, `button(text, cls)`, `say(node, text, kind)`: the page's makers;
+    - `label`: the feature's name; `look`: lookOf's; `rows`: lookRows';
+    - `own`: the target's settings (key → text, look keys among them); `fallback`: what an unset
+      setting takes, key → text (for staff, the zone's own values; {} for an owner, who isn't told);
+    - `unset`: that in words ("the zone's look"); `baseKnown`: whether `fallback` is all an unset
+      setting can take (staff, true), so an edit back to it changes nothing; `teamNames`: the
+      arena's team names, if known;
+    - `check(settings, current)`: the zone's check before a write (staff: configure_feature
+      `preview`; an owner: dryRunAnswer's of set_arena_feature_settings `dry_run`), → the op's
+      answer, `{ own: true }` for the editor's own checks, or null. `current()` is false once the
+      review it is for has been overtaken (an edit, another review), so a check still waiting to
+      be sent is not sent;
+    - `save(settings)` → the op's answer; `refused(r)` → words for a refusal;
+    - `onSaved(settings)`: the target's settings after a write; `onClose()`.
+    Returns the editor's section. */
 export function showLookEditor(box, kit) {
   const { el, button, say, label, look, rows } = kit;
   const n = ++seq;

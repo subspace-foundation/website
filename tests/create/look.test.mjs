@@ -175,6 +175,14 @@ test("rewriteManifest replaces the settings wherever they were written, and keep
     assert.deepEqual(exact(now).files, { "scripts/main.lua": "f".repeat(64) }, form);
     assert.equal(now.match(/files/g).length, 1, form);
   }
+  // [files] in any header form goes, and comments after the last dropped table go with it.
+  for (const form of ['["files"]', "[ files ] # hashes", "[files.more]"]) {
+    const was = `pack_id = "a.b"\n\n[owner]\nx = 1\n\n${form}\n"old" = "1"\n# trailing, the dropped table's\n`;
+    const now = rewriteManifest(was, { pack_id: "c.d" }, HASH);
+    assert.deepEqual(exact(now).files, { "scripts/main.lua": "f".repeat(64) }, form);
+    assert.doesNotMatch(now, /old|trailing/, form);
+    assert.equal(rewriteProblem(was, { pack_id: "c.d" }, HASH, now), "", form);
+  }
   // Not given: the author's settings are kept as they were.
   const kept = rewriteManifest(text, { pack_id: "c.d" }, HASH);
   assert.equal(kept.includes('key = "older"'), true);
@@ -222,6 +230,14 @@ test("tomlValue writes what TOML reads: nan and inf, and leaves unset fields of 
   assert.equal(tomlValue(Infinity), "inf");
   assert.equal(tomlValue({ key: "a", equals: undefined }), '{ key = "a" }');
   assert.equal(tomlValue({}), "{}");
+  // -0 as typed, so it reads back as it was (String(-0) is "0").
+  assert.equal(tomlValue(-0), "-0");
+  assert.equal(tomlValue(new TomlFloat(-0)), "-0.0");
+  const zeros = 'z = 1\n[files]\n';
+  for (const v of [-0, new TomlFloat(-0)]) {
+    const rows = [{ key: "n", type: "number", name: "N", default: v }];
+    assert.equal(rewriteProblem(zeros, { setting: rows }, HASH, rewriteManifest(zeros, { setting: rows }, HASH)), "", String(v));
+  }
   assert.equal(tomlValue(new TomlFloat(1e21)), "1e+21");
   assert.ok(readToml(`x = ${tomlValue(new TomlFloat(1e21))}`, { floats: true }).value.x instanceof TomlFloat);
 });

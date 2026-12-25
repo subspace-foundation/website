@@ -271,6 +271,20 @@ test("a key typed through another setting's key leaves that setting's dependants
   await t.$("l-0-key").fire("change");
   assert.deepEqual(t.rows()[2].show_if, { key: "show", equals: true });
   assert.deepEqual(t.rows()[3].show_if, { key: "show_shadow", equals: true });
+  // Left on another setting's key, then on one of its own: carried once, from the key before,
+  // never pointing at the other setting on the way.
+  const via = tab([
+    { key: "a", type: "bool", name: "A" },
+    { key: "b", type: "bool", name: "B" },
+    { key: "c", type: "bool", name: "C", show_if: { key: "a", equals: true } },
+  ]);
+  await typeIn(via.$("l-0-key"), "b");
+  await via.$("l-0-key").fire("change");
+  await tick();
+  assert.deepEqual(via.rows()[2].show_if, { key: "a", equals: true }, "not carried onto B's key");
+  await typeIn(via.$("l-0-key"), "z");
+  await via.$("l-0-key").fire("change");
+  assert.deepEqual(via.rows()[2].show_if, { key: "z", equals: true });
   // A key two settings shared before the edit isn't carried: which one was meant can't be told.
   const twin = tab([
     { key: "x", type: "bool", name: "X1" },
