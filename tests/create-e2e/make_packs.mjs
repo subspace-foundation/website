@@ -13,6 +13,9 @@ import { png } from "../create/png.mjs";
 import { ogg } from "../create/ogg.mjs";
 import { labPack } from "../../static/create/lab/page.js";
 import { ship, shipSet, sheet as shipSheet } from "../../static/create/lab/procgen.js";
+import { openPack, packBytes } from "../../static/create/open.js";
+import { TYPES } from "../../static/create/look.js";
+import { newSetting } from "../../static/create/look-page.js";
 
 const enc = new TextEncoder();
 const out = process.argv[2];
@@ -129,5 +132,27 @@ for (const [name, bad] of Object.entries(BAD)) {
     summary.bad[name] = { code: null, message: null };
   }
   await writeFile(join(out, "bad", `${name}.zip`), zip);
+}
+
+// A pack with variants, opened in the creator and saved with a setting of every type as the Look
+// tab adds them (pack-format 0.5.0): its [[variant]] tables are kept as written, the settings written.
+{
+  const m = meta("look", { api_version: 2 });
+  const files = [script, ...["blue", "red"].map((v) => ({ path: `assets/sky/${v}/stars.png`, data: png(2, 2, () => [9, 9, 9, 255]) }))];
+  const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : 1));
+  const hashes = [];
+  for (const f of sorted) hashes.push([f.path, await sha256Hex(f.data)]);
+  const variants = ["blue", "red"].map((v) => `\n[[variant]]\nset = "sky"\nid = "${v}"\nname = "${v}"\ndir = "assets/sky/${v}"\n`).join("");
+  const text = writeManifest(m, hashes, []).replace("\n[files]", `${variants}\n[files]`);
+  const opened = await openPack(await writeZip([{ path: "manifest.toml", data: enc.encode(text) }, ...sorted]));
+  const rows = [];
+  for (const type of TYPES) rows.push(newSetting(type, rows, ["sky"]));
+  rows.find((r) => r.type === "color").per_team = 2;
+  rows.find((r) => r.type === "color").default = ["#FF0000", "#00FF00"];
+  rows.find((r) => r.type === "scale").show_if = { key: "bool", equals: true };
+  if (!opened.ok) { console.error(`the creator could not open the look pack: ${opened.message}`); process.exit(1); }
+  const zip = await packBytes(opened, { set: { setting: rows } });
+  await writeFile(join(out, "good", "look.zip"), zip);
+  summary.look = { sha256: await sha256Hex(zip), settings: rows.map((r) => r.key), variants: 2 };
 }
 console.log(JSON.stringify(summary, null, 2));

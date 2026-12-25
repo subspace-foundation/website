@@ -13,7 +13,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -76,6 +78,22 @@ class OssPackAcceptsCreatorPacks(unittest.TestCase):
                 self.assertNotEqual(res.returncode, 0, f"oss-pack accepted {name}: {res.stdout}")
                 if info["message"]:
                     self.assertIn(info["message"], res.stderr)
+
+    def test_look_written_by_the_creator_reads_back(self):
+        # An opened pack saved with a setting of every type: oss-pack accepts it, and the spec's
+        # load_look (pack-format 0.5.0) reads every setting and both variants, with no problems.
+        path = self.out / "good" / "look.zip"
+        res = self.validate(path)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("valid pack e2e.look 1.0.0", res.stdout)
+        self.assertIn(self.summary["look"]["sha256"], res.stdout)
+        with zipfile.ZipFile(path) as z:
+            manifest = tomllib.loads(z.read("manifest.toml").decode("utf-8"))
+        look = build.load_look(manifest.get("setting"), manifest.get("variant"), manifest["files"])
+        self.assertEqual(look["problems"], [])
+        self.assertEqual([s["key"] for s in look["settings"]], self.summary["look"]["settings"])
+        self.assertEqual(len(look["variants"]), self.summary["look"]["variants"])
+        self.assertEqual(build.read_pack(path).sha256, self.summary["look"]["sha256"])
 
     def test_bad_hash_fails_everywhere(self):
         # The creator hashes what it zips, so it can't write this pack; the site's own reader
