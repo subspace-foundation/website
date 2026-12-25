@@ -5,7 +5,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
-import { designerFiles, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB } from "../../static/create/design.js";
+import { designerFiles, withPack, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB } from "../../static/create/design.js";
 import { addDesignOnTop, ON_TOP_LINES } from "../../static/create/open.js";
 import { Editor } from "../../static/create/editor.js";
 import { turnIntoLua } from "../../static/create/files-page.js";
@@ -823,6 +823,160 @@ function on_tick(dt)
   end
 end
 ${drawSpy("on_draw_hud", 12)}`);
+
+// Groups the player can move (runtime 1.8.0). oss-pack has no HUD panels, so the pack's own Lua
+// stands in for the client: oss.hud_panel prints what it was asked and refuses the radar's name, as
+// the client does, and ui.slot gives the panels where "the player" put them, for this pack's id
+// only. "clock" is moved, then hidden at 0.5 s; "two-part" and "two_part" share a panel name, so
+// the second is drawn at its anchor; "radar" can't be a panel; "plain" isn't one. on_look at 0.3 s
+// places the panels again.
+const panelDesign = () => design({ elements: [
+  { id: "clock", kind: "group", layer: "hud", anchor: "top-right", x: -8, y: 120, panel: { w: 80, h: 20, frame: "box" } },
+  { id: "clock-text", kind: "text", layer: "hud", parent: "clock", x: -4, y: 2, text: "CLOCK" },
+  { id: "two-part", kind: "group", layer: "hud", anchor: "bottom-left", x: 10, y: -30, panel: { w: 60, h: 16 } },
+  { id: "two-text", kind: "text", layer: "hud", parent: "two-part", text: "FIRST" },
+  { id: "two_part", kind: "group", layer: "hud", anchor: "left", x: 6, y: 0, panel: { w: 60, h: 16 } },
+  { id: "dup-text", kind: "text", layer: "hud", parent: "two_part", text: "SECOND" },
+  { id: "radar", kind: "group", layer: "hud", anchor: "top", x: 0, y: 40, panel: { w: 40, h: 16 } },
+  { id: "radar-text", kind: "text", layer: "hud", parent: "radar", text: "SLOT" },
+  { id: "plain", kind: "group", layer: "hud", anchor: "top-left", x: 20, y: 20 },
+  { id: "plain-text", kind: "text", layer: "hud", parent: "plain", text: "PLAIN" },
+] });
+// `grow`: how much "the player" made each panel bigger than it asked.
+const panelStub = (packId, grow = 1) => `local t = 0
+local OWN = '${packId}:'
+local placed = {}
+oss.hud_panel = function(name, spec)
+  if name == 'radar' then error('oss.hud_panel: radar is a HUD slot') end
+  placed[name] = spec
+  print(string.format('hud_panel %s %dx%d %s %d %d %s', name, spec.w, spec.h, spec.place.anchor, spec.place.dx, spec.place.dy, spec.frame))
+  print(string.format('hud_range %s %d-%d %d-%d', name, spec.min_w, spec.max_w, spec.min_h, spec.max_h))
+  return true
+end
+local PLAYER = { clock = { 100, 200 }, two_part = { 300, 400 }, face = { 100, 200 }, big = { 50, 60 }, foot = { 50, 600 } }
+local function slot(full)
+  local name = string.sub(full, 1, #OWN) == OWN and string.sub(full, #OWN + 1) or nil
+  local at, spec = name and PLAYER[name], name and placed[name]
+  if not (at and spec) then return nil end
+  return { x = at[1], y = at[2], w = spec.w * ${grow}, h = spec.h * ${grow}, shown = not (name == 'clock' and t >= 0.5), by = 'player', frame = spec.frame }
+end
+function on_tick(dt)
+  design.on_tick(dt)
+  local was = t
+  t = t + dt
+  if was < 0.3 and t >= 0.3 then on_look({}) end
+end
+function on_draw_hud(ui)
+  ui.slot = slot
+  design.on_draw_hud(ui)
+end
+`;
+const PANEL_STUB = panelStub("e2e.designer-panel");
+PACKS.panel = { design: withPack(panelDesign(), "e2e.designer-panel"), main: `${MAIN_LUA_STUB}
+${PANEL_STUB}` };
+// The same design, saved without the pack's id: the runtime can't read a panel, so it asks for none.
+PACKS.panel_nopack = { design: panelDesign(), main: `${MAIN_LUA_STUB}
+${PANEL_STUB}` };
+// Saved with another pack's id (the pack's id changed since): the client makes the panels, the
+// runtime can't read them, so it releases them and draws the groups at their anchors.
+PACKS.panel_wrongid = { design: withPack(panelDesign(), "e2e.someone-else"),
+  main: `${MAIN_LUA_STUB}
+${PANEL_STUB}
+oss.hud_release = function(name) print('hud_release ' .. tostring(name)); return true end
+` };
+// A panel group whose anchor comes from the look: the look's place is its default place, and a new
+// place on on_look (at 0.3 s) asks for the panel again with it. "The player" has it at 100,200.
+PACKS.panel_look = {
+  design: withPack(design({ elements: [
+    { id: "clock", kind: "group", layer: "hud", anchor: { look: "place", default: { anchor: "br", dx: -16, dy: -8 } },
+      panel: { w: 80, h: 20, frame: "box" } },
+    { id: "clock-text", kind: "text", layer: "hud", parent: "clock", x: -4, y: 2, text: "CLOCK" },
+  ] }), "e2e.designer-panel_look"),
+  main: `local place = { anchor = 'tr', dx = -8, dy = 100 }
+oss.look = function() return { place = place } end
+${MAIN_LUA_STUB}
+${panelStub("e2e.designer-panel_look")}
+local was_tick = on_tick
+local n = 0
+function on_tick(dt)
+  n = n + dt
+  if place.anchor == 'tr' and n >= 0.25 then place = { anchor = 'mc', dx = 4, dy = 0 } end
+  was_tick(dt)
+end
+`,
+};
+// Resized by the player to twice its size, under a name of its own (kept from before a rename);
+// a rule moves the group 10 to the left at 0.2 s, within the panel.
+PACKS.panel_resized = {
+  design: withPack(design({ elements: [
+    { id: "clock", kind: "group", layer: "hud", anchor: "top-right", x: -8, y: 120, panel: { w: 80, h: 20, frame: "box", name: "face" } },
+    { id: "clock-text", kind: "text", layer: "hud", parent: "clock", x: -4, y: 2, text: "CLOCK" },
+    { id: "clock-bar", kind: "rect", layer: "hud", parent: "clock", x: -40, y: 10, w: 40, h: 4 },
+    { id: "clock-line", kind: "line", layer: "hud", parent: "clock", x: -40, y: 18, x2: -10, y2: 18 },
+  ] }), "e2e.designer-panel_resized"),
+  main: `${MAIN_LUA_STUB}
+${panelStub("e2e.designer-panel_resized", 2)}
+local was_tick = on_tick
+local moved = false
+function on_tick(dt)
+  if not moved and t >= 0.2 then moved = true; design.set('clock', 'x', -18) end
+  was_tick(dt)
+end
+-- oss-pack's trace leaves out a text's scale and pivot: say them once.
+local was_draw = on_draw_hud
+local told = false
+function on_draw_hud(ui)
+  local text = ui.text
+  ui.text = function(x, y, s, o)
+    if not told and type(o) == 'table' and o.scale then
+      told = true
+      print(string.format('text_scale %s %g pivot %s', s, o.scale, o.pivot and (o.pivot[1] .. ',' .. o.pivot[2]) or 'none'))
+    end
+    return text(x, y, s, o)
+  end
+  was_draw(ui)
+  ui.text = text
+end
+`,
+};
+// Made four times bigger: a text whose own Size is 5 (its scale stops at the client's 16, and its
+// pulse grows with it) at its own pivot, an image at its own size, and one with only a width.
+PACKS.panel_big = {
+  design: withPack(design({ elements: [
+    { id: "big", kind: "group", layer: "hud", anchor: "top-left", x: 10, y: 10, panel: { w: 100, h: 40, name: "big" } },
+    { id: "big-text", kind: "text", layer: "hud", parent: "big", x: 2, y: 2, text: "HI",
+      opts: { scale: 5, pivot: [0, 0], pulse: { rate: 1.5, scale: 1.08 } } },
+    { id: "big-image", kind: "image", layer: "hud", parent: "big", y: 20, asset: "assets/sheet.png" },
+    { id: "big-wide", kind: "image", layer: "hud", parent: "big", y: 30, w: 32, asset: "assets/sheet.png" },
+    { id: "foot", kind: "group", layer: "hud", anchor: "bottom-left", x: 10, y: -10, panel: { w: 60, h: 20, name: "foot" } },
+    { id: "foot-text", kind: "text", layer: "hud", parent: "foot", text: "LOW" },
+  ] }), "e2e.designer-panel_big"),
+  images: { "assets/sheet.png": png(64, 16, (x) => [x * 4, 128, 255, 255]) },
+  main: `${MAIN_LUA_STUB}
+${panelStub("e2e.designer-panel_big", 4)}
+-- oss-pack's trace leaves out a text's scale, pivot and pulse: say them once.
+local was_draw = on_draw_hud
+local told = false
+function on_draw_hud(ui)
+  local text = ui.text
+  ui.text = function(x, y, s, o)
+    if not told and type(o) == 'table' and o.scale then
+      told = true
+      print(string.format('text_scale %s %g pivot %g,%g pulse %g', s, o.scale, o.pivot[1], o.pivot[2], o.pulse.scale))
+    end
+    return text(x, y, s, o)
+  end
+  was_draw(ui)
+  ui.text = text
+end
+`,
+};
+// A client without panels: every group is drawn at its anchor.
+PACKS.panel_old = { design: withPack(panelDesign(), "e2e.designer-panel_old"),
+  main: `${MAIN_LUA_STUB}
+${PANEL_STUB}
+oss.hud_panel = nil
+` };
 
 // The smallest valid WAV: 1 sample of silence, 8 kHz mono 8-bit.
 function silence() {

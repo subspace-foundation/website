@@ -478,6 +478,90 @@ class DesignerRuntime(unittest.TestCase):
         self.assertIn('rect(512, 469, 20, 10, {alpha=0.5,color="#123456",fill=true,key="team1"})', frame)
         self.assertIn("oss-pack ON 0", self.look_frame(text)[0])  # before: the look as it loaded
 
+    def test_a_group_the_player_moves_is_a_hud_panel(self):
+        text = self.run_pack("panel", "--duration", "1")
+        # Asked for at load and again on on_look, each once a time; the radar's name is refused.
+        asks = [line.split("prints: ", 1)[1] for line in text.splitlines() if "prints: hud_panel" in line]
+        self.assertEqual(asks, ["hud_panel clock 80x20 tr -8 120 box", "hud_panel two_part 60x16 bl 10 -30 none"] * 2, text)
+        first = self.lines(text, "on_draw_hud")[0]
+        # Drawn where the player put it: the panel's top-right point, then the child's own offset.
+        self.assertIn('text(176, 202, "CLOCK", {align = "right"})', first)
+        self.assertIn('text(300, 400, "FIRST", {align = "left"})', first)        # bottom-left of 300,400 60x16, lifted 16
+        self.assertIn('text(6, 376, "SECOND", {align = "left"})', first)         # same panel name: at its anchor
+        self.assertIn('text(512, 40, "SLOT", {align = "center"})', first)        # refused: at its anchor
+        self.assertIn('text(20, 20, "PLAIN", {align = "left"})', first)
+        # Hidden by the player at 0.5 s: not drawn at all, the others as they were.
+        later = [line for line in self.lines(text, "on_draw_hud") if "FIRST" in line][-1]
+        self.assertNotIn("CLOCK", later)
+        self.assertIn('text(300, 400, "FIRST", {align = "left"})', later)
+
+    def test_a_panel_the_player_resized_grows_what_is_in_it(self):
+        text = self.run_pack("panel_resized", "--duration", "1")
+        prints = [line.split("prints: ", 1)[1] for line in text.splitlines() if "prints: hud_" in line]
+        # Asked for under its own name, resizable from its size up to 4 times; a rule's move isn't
+        # sent as its default place on on_look.
+        self.assertEqual(prints, ["hud_panel face 80x20 tr -8 120 box", "hud_range face 80-320 20-80"] * 2, text)
+        frames = self.lines(text, "on_draw_hud")
+        # The panel is 160 x 40 at 100,200: its top-right point is 260,200, and what's in the group
+        # is twice as far from it and twice the size. The text keeps the client's own pivot, its
+        # box's centre, so it's moved where the grown drawing has that: its 40 x 16 box at
+        # 212..252 x 204..220 at k = 1's place, grown 2 times about 260,200, is 172..252 x 204..236,
+        # whose centre is 212,220: drawn right-aligned at 232,212.
+        first = frames[0]
+        self.assertIn('text(232, 212, "CLOCK", {align = "right"})', first)
+        self.assertIn("prints: text_scale CLOCK 2 pivot none", text)
+        self.assertIn("rect(100, 220, 80, 8)", first)
+        self.assertIn("line(180, 236, 240, 236)", first)
+        # Moved 10 to the left by a rule: 20 within the grown panel.
+        last = frames[-1]
+        self.assertIn('text(212, 212, "CLOCK", {align = "right"})', last)
+        self.assertIn("rect(80, 220, 80, 8)", last)
+
+    def test_a_panel_four_times_bigger_keeps_to_the_clients_limits(self):
+        text = self.run_pack("panel_big", "--duration", "1")
+        first = self.lines(text, "on_draw_hud")[0]
+        # 400 x 160 at 50,60: k = 4. The text's own Size 5 would be 20; it stops at 16 (k = 3.2 for
+        # it), its pulse with it (1.08 x 3.2), at its own pivot, its top left.
+        self.assertIn('text(58, 68, "HI", {align = "left"})', first)
+        self.assertIn("prints: text_scale HI 16 pivot 0,0 pulse 3.456", text)
+        # The image at its own size (64 x 16) is given 4 times that; the one with only a width of 32
+        # gets 128 and its image's own height, 16, 4 times.
+        self.assertIn('image("assets/sheet.png", 50, 140, 256, 64)', first)
+        self.assertIn('image("assets/sheet.png", 50, 180, 128, 64)', first)
+        # A text on its line at the bottom: 240 x 80 at 50,600, its bottom-left point 50,680. Its
+        # 24 x 16 box sat on that line at k = 1; grown 4 times about it, it's 50..146 x 616..680,
+        # whose centre is 98,648 (the client's pivot): drawn at 86,640.
+        self.assertIn('text(86, 640, "LOW", {align = "left"})', first)
+
+    def test_a_panel_groups_place_from_the_look_follows_on_look(self):
+        text = self.run_pack("panel_look", "--duration", "1")
+        asks = [line.split("prints: ", 1)[1] for line in text.splitlines() if "prints: hud_panel" in line]
+        self.assertEqual(asks, ["hud_panel clock 80x20 tr -8 100 box", "hud_panel clock 80x20 mc 4 0 box"], text)
+        frames = self.lines(text, "on_draw_hud")
+        # At the player's place either way: from its top-right point, then from its centre.
+        self.assertIn('text(176, 202, "CLOCK", {align = "right"})', frames[0])
+        moved = [f for f in frames if '"CLOCK", {align = "center"}' in f]
+        self.assertTrue(moved, "\n".join(frames))
+        self.assertIn('text(136, 204, "CLOCK", {align = "center"})', moved[0])
+
+    def test_a_panel_the_runtime_cant_read_is_released(self):
+        text = self.run_pack("panel_wrongid", "--duration", "1")
+        prints = [line.split("prints: ", 1)[1] for line in text.splitlines() if "prints: hud_" in line and "hud_range" not in line]
+        # Asked for once at load, released at the first draw, and not asked for again on on_look.
+        self.assertEqual(prints, ["hud_panel clock 80x20 tr -8 120 box", "hud_panel two_part 60x16 bl 10 -30 none",
+                                  "hud_release clock", "hud_release two_part"], text)
+        first = self.lines(text, "on_draw_hud")[0]
+        self.assertIn('text(1012, 122, "CLOCK", {align = "right"})', first)
+        self.assertIn('text(10, 722, "FIRST", {align = "left"})', first)
+
+    def test_a_group_the_player_moves_falls_back_to_its_anchor(self):
+        for name in ("panel_nopack", "panel_old"):
+            text = self.run_pack(name, "--duration", "1")
+            self.assertNotIn("hud_panel", text.replace("on_draw_hud", ""), name)
+            first = self.lines(text, "on_draw_hud")[0]
+            self.assertIn('text(1012, 122, "CLOCK", {align = "right"})', first, name)  # top-right, -8 -4, 120 + 2
+            self.assertIn('text(10, 722, "FIRST", {align = "left"})', first, name)     # bottom-left, 10, -30, lifted 16
+
 
 if __name__ == "__main__":
     unittest.main()

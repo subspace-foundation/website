@@ -2,15 +2,18 @@
 // page makes to it, with undo and redo. No DOM here, so every edit is tested in node. The page
 // (editor-page.js) draws it and writes the design back through design.js after each change.
 
-import { RUNTIME_VERSION } from "./design.js";
+import { RUNTIME_VERSION, isPanelGroup, panelName, panelNameOf, panelProblems } from "./design.js";
+export { MAX_PANELS, panelName, panelNameOf, panelProblems } from "./design.js";
 import { hasBindings, BIND_RUNTIME } from "./bind.js";
 
 /**
  * The oldest runtime that draws everything `design` uses, or null when any does: a group shown one
  * at a time needs 1.3.0, a burst or sound at the nearest flag 1.4.0, a text's outline, shadow or
- * shake 1.5.1 (1.5.0 cut a long key inside a character), a value from the pack's look 1.7.0.
+ * shake 1.5.1 (1.5.0 cut a long key inside a character), a value from the pack's look 1.7.0, a
+ * group the player can move 1.8.0.
  */
 export function runtimeNeeded(design) {
+  if ((design.elements || []).some(isPanelGroup)) return "1.8.0";
   if (hasBindings(design)) return BIND_RUNTIME;
   if ((design.elements || []).some((e) => e.outline || e.shadow || e.shake)) return "1.5.1";
   const actions = (design.rules || []).flatMap((r) => r.actions || []);
@@ -295,8 +298,15 @@ export class Editor {
     if (this.element(to)) return `There is already an element called ${to}.`;
     if (!this.element(id)) return `There is no element called ${id}.`;
     const wasSelected = this.selected === id;
+    const refused = !!panelProblems(this.design)[id];
     this.change((d) => {
-      d.elements.find((e) => e.id === id).id = to;
+      const e = d.elements.find((x) => x.id === id);
+      e.id = to;
+      // A panel keeps its name, so the player keeps their place for it; one the client refuses
+      // takes the new id's, since renaming is how it's put right.
+      // A panel without a name of its own (written by hand) is given the one it had, the old id's.
+      if (e.panel && typeof e.panel === "object")
+        e.panel = { ...e.panel, name: refused ? panelName(to) : panelNameOf({ id, panel: e.panel }) };
       forEachReference(d, (obj, key, prefix = "") => { if (obj[key] === prefix + id) obj[key] = prefix + to; });
     });
     if (wasSelected) this.selected = to;
@@ -354,6 +364,7 @@ export class Editor {
         const c = clone(x);
         c.id = ids.get(x.id);
         if (x.id !== id) c.parent = ids.get(x.parent);
+        if (c.panel && typeof c.panel === "object") c.panel = { ...c.panel, name: panelName(c.id) };
         return c;
       });
       d.elements.splice(last + 1, 0, ...copies);
@@ -400,6 +411,8 @@ export class Editor {
       if (el.x) g.x = el.x;
       if (el.y) g.y = el.y;
       if (el.visible) { g.visible = el.visible; delete el.visible; }
+      // A group the player moves stays movable: its panel goes to the group that now holds it.
+      if (el.panel && !el.parent) { g.panel = { ...el.panel, name: panelNameOf(el) }; delete el.panel; }
       el.parent = gid;
       // `follow` stays on the element: the runtime reads it on each shape, not on its group.
       for (const k of ["layer", "anchor", "x", "y"]) delete el[k];
@@ -423,6 +436,8 @@ export class Editor {
       return `${gid} and something in it are each shown by a rule; ungrouping would lose one of them.`;
     if (g.shown_if && this.design.elements.some((c) => c.parent === gid && c.shown_if))
       return `${gid} and something in it each have their own "Shown while"; ungrouping would lose one of them.`;
+    if (isPanelGroup(g))
+      return `The player can move ${gid}: switch "Player moves it" off first, as ungrouping would lose its panel and the player's place for it.`;
     this.change((d) => {
       const grp = d.elements.find((x) => x.id === gid);
       for (const c of d.elements) {

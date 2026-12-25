@@ -5,6 +5,7 @@
 // since only the client knows its own font; those boxes say `rough`. No DOM here.
 
 import { withDefaults } from "./bind.js";
+import { madePanel } from "./design.js";
 
 const ANCHOR = {
   "top-left": [0, 0], top: [0.5, 0], "top-right": [1, 0], left: [0, 0.5], center: [0.5, 0.5], right: [1, 0.5],
@@ -20,6 +21,25 @@ export const SCREENS = [
 ];
 
 const ROUGH_CHAR = 8, ROUGH_LINE = 16;
+
+const whole = (v, lo, hi, dflt) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.floor(v))) : dflt);
+
+/**
+ * Where a group's HUD panel (runtime 1.8.0) asks to start on a screen of width × height HUD units:
+ * { x, y, w, h, fx, fy }. As the client places a panel's default: the group's anchor with its x
+ * and y as the offset, then kept on screen. The client also moves a default clear of its own HUD
+ * parts, which differ between clients, so that last step isn't here. `g` has its look values at
+ * their defaults.
+ */
+export function panelRect(g, width, height) {
+  const [fx, fy] = ANCHOR[g.anchor || "top-left"] || ANCHOR["top-left"];
+  const w = Math.min(whole(g.panel?.w, 8, 1000, 64), Math.floor(width)), h = Math.min(whole(g.panel?.h, 8, 1000, 24), Math.floor(height));
+  const dx = whole(g.x, -1000, 1000, 0), dy = whole(g.y, -1000, 1000, 0);
+  const place = (f, size, room, d) => (f === 0 ? d : f === 0.5 ? Math.floor((room - size) / 2) + d : room - size + d);
+  const x = Math.min(Math.max(place(fx, w, Math.floor(width), dx), 0), Math.floor(width) - w);
+  const y = Math.min(Math.max(place(fy, h, Math.floor(height), dy), 0), Math.floor(height) - h);
+  return { x, y, w, h, fx, fy };
+}
 
 /**
  * Boxes for every element, in HUD units for a screen of `width` × `height` HUD units:
@@ -87,7 +107,11 @@ export function layoutBoxes(design, { width, height, images = {} }) {
   for (const e of els) {
     if (e.parent) continue;
     const layer = e.layer || "hud";
-    if (layer === "hud") {
+    if (layer === "hud" && madePanel(design, e)) {
+      // A panel's group is drawn from its anchor's point of the panel, which the client keeps on screen.
+      const r = panelRect(e, width, height);
+      one(e, r.x + Math.floor(r.fx * r.w) - (e.x || 0), r.y + Math.floor(r.fy * r.h) - (e.y || 0), r.fx, r.fy, layer);
+    } else if (layer === "hud") {
       const [fx, fy] = ANCHOR[e.anchor || "top-left"] || ANCHOR["top-left"];
       one(e, fx * width, fy * height, fx, fy, layer);
     } else {
@@ -95,6 +119,52 @@ export function layoutBoxes(design, { width, height, images = {} }) {
     }
   }
   return out;
+}
+
+/**
+ * The panels of the groups the player can move, where they ask to start (panelRect):
+ * [{ id, x, y, w, h, outside }], `outside` the ids of the group's elements that go past the panel's
+ * edge (they would hang off it wherever the player moves it).
+ */
+export function panelBoxes(design, { width, height, images = {} }) {
+  const els = withDefaults(design).elements || [];
+  const boxes = layoutBoxes(design, { width, height, images });
+  const parent = new Map(els.map((e) => [e.id, e.parent]));
+  const under = (id, top) => {
+    for (let p = parent.get(id), n = 0; p && n < 64; p = parent.get(p), n++) if (p === top) return true;
+    return false;
+  };
+  return els.filter((g) => madePanel(design, g)).map((g) => {
+    const r = panelRect(g, width, height);
+    const outside = boxes.filter((b) => b.layer === "hud" && under(b.id, g.id) &&
+      (b.x < r.x - 0.5 || b.y < r.y - 0.5 || b.x + b.w > r.x + r.w + 0.5 || b.y + b.h > r.y + r.h + 0.5)).map((b) => b.id);
+    return { id: g.id, x: r.x, y: r.y, w: r.w, h: r.h, outside };
+  });
+}
+
+/**
+ * A new panel's size for the group `id` (at the top of the HUD): big enough that what's in it, laid
+ * out from the group's anchor point as the panel's own point, sits inside with 4 units to spare
+ * (8 to 1000 each way), or 96 × 24 when nothing in it has a box.
+ */
+export function panelSize(design, id, { width, height, images = {} }) {
+  const inside = new Set([id]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const x of design.elements || []) if (inside.has(x.parent) && !inside.has(x.id)) { inside.add(x.id); grew = true; }
+  }
+  const bs = layoutBoxes(design, { width, height, images }).filter((b) => b.id !== id && inside.has(b.id));
+  if (!bs.length) return { w: 96, h: 24 };
+  const g = (withDefaults(design).elements || []).find((e) => e.id === id) || {};
+  const [fx, fy] = ANCHOR[g.anchor || "top-left"] || ANCHOR["top-left"];
+  // The panel spans its point less f of its size to its point plus the rest, so each side needs room
+  // for what's past the point that way.
+  const fit = (f, point, lo, hi) => {
+    const before = f > 0 ? (point - lo + 4) / f : 0, after = f < 1 ? (hi - point + 4) / (1 - f) : 0;
+    return Math.min(1000, Math.max(8, Math.ceil(Math.max(before, after))));
+  };
+  return { w: fit(fx, fx * width + (g.x || 0), Math.min(...bs.map((b) => b.x)), Math.max(...bs.map((b) => b.x + b.w))),
+    h: fit(fy, fy * height + (g.y || 0), Math.min(...bs.map((b) => b.y)), Math.max(...bs.map((b) => b.y + b.h))) };
 }
 
 /** HUD boxes that go past the screen's edge: [{ id, by }] with how far, in HUD units. */

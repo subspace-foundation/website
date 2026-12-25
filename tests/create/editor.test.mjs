@@ -28,8 +28,22 @@ test("one at a time is opt-in and survives a design round trip", () => {
   assert.equal(saved.get(group, "one_at_a_time"), undefined);
 });
 
+test("a group the player moves, put in a group, hands its panel to the new group", () => {
+  const ed = new Editor(blank());
+  const inner = ed.group(ed.add("text"));
+  ed.set(inner, "panel", { w: 80, h: 24, frame: "box" });
+  const outer = ed.group(inner);
+  assert.deepEqual(ed.element(outer).panel, { w: 80, h: 24, frame: "box", name: inner.replace(/-/g, "_") }, "with the name it had");
+  assert.equal(ed.element(inner).panel, undefined);
+  // A group already inside a group isn't the top: a panel it has (written by hand) stays where it is.
+  ed.set(inner, "panel", { w: 40, h: 10 });
+  const again = ed.group(inner);
+  assert.equal(ed.element(again).panel, undefined);
+  assert.deepEqual(ed.element(inner).panel, { w: 40, h: 10 });
+});
+
 test("a design moves to this runtime when it starts using what its own can't draw", () => {
-  assert.equal(RUNTIME_VERSION, "1.7.0");
+  assert.equal(RUNTIME_VERSION, "1.8.0");
   const ed = new Editor(blank());
   const t = ed.add("text");
   ed.addRule({ id: "r", when: "kill.mine", actions: [] });
@@ -44,15 +58,28 @@ test("a design moves to this runtime when it starts using what its own can't dra
   ed.addAction(0, { act: "burst", spec: { count: 4 } });
   ed.setAction(0, 1, "spec.at", "flag");
   assert.equal(ed.design.runtime, RUNTIME_VERSION, "a burst at the flag too");
-  // A value from the pack's look needs 1.7.0, whatever else the design has.
+  // A value from the pack's look needs 1.7.0, whatever else the design has: it moves to this page's.
   const bound = new Editor(blank());
   bound.set(bound.add("text"), "opts.color", { look: "team_colors", default: "#FF0000" });
-  assert.equal(bound.design.runtime, "1.7.0");
+  assert.equal(runtimeNeeded(bound.design), "1.7.0");
+  assert.equal(bound.design.runtime, RUNTIME_VERSION);
   bound.undo();
   assert.equal(bound.design.runtime, "1.1.0");
   bound.addRule({ id: "r", when: "kill.mine", actions: [] });
   bound.addAction(0, { act: "sound", asset: { set: "hits", file: "hit.wav", default: "sounds/hits/default/hit.wav" } });
-  assert.equal(bound.design.runtime, "1.7.0", "a sound from a variant set too");
+  assert.equal(runtimeNeeded(bound.design), "1.7.0", "a sound from a variant set too");
+  assert.equal(bound.design.runtime, RUNTIME_VERSION);
+  // A group the player can move needs 1.8.0; one inside another group isn't a panel.
+  const moved = new Editor({ ...blank(), runtime: "1.7.0" });
+  const top = moved.group(moved.add("text"));
+  moved.set(top, "panel", { w: 80, h: 24 });
+  assert.equal(runtimeNeeded(moved.design), "1.8.0");
+  assert.equal(moved.design.runtime, "1.8.0");
+  moved.undo();
+  assert.equal(moved.design.runtime, "1.7.0", "undo takes it back");
+  const inner = moved.group(moved.add("text"));
+  moved.change((d) => { d.elements.find((e) => e.id === inner).parent = top; d.elements.find((e) => e.id === inner).panel = { w: 80, h: 24 }; });
+  assert.equal(runtimeNeeded(moved.design), null, "a group inside a group is drawn with it");
   // A design already on a newer runtime is never moved back.
   const newer = new Editor({ ...blank(), runtime: "9.0.0" });
   newer.set(newer.group(newer.add("text")), "one_at_a_time", true);

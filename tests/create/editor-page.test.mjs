@@ -1,7 +1,7 @@
 // The design editor page's own helpers, which need no DOM: the pack-size line and sound lengths.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { packSizeNote, soundSeconds, effectControl } from "../../static/create/editor-page.js";
+import { packSizeNote, soundSeconds, effectControl, panelControl } from "../../static/create/editor-page.js";
 import { wavBytes, soundPath, TONES, TONE_RATE } from "../../static/create/sounds.js";
 import { fieldByKey, fieldProblem, EFFECTS } from "../../static/create/help.js";
 import { ogg } from "./ogg.mjs";
@@ -75,6 +75,48 @@ test("a shadow's offset and a shake's distance and speed", async () => {
   await fill(k.labelled("Shake: at"), "2.5");
   assert.deepEqual(k.last(), { amp: 9, rate: 2.5 });
   assert.deepEqual([k.labelled("Shake: at").min, k.labelled("Shake: at").max], ["0.5", "20"]);
+});
+
+test("Player moves it: each size and the box commit the whole table as typed, and the notes follow", async () => {
+  const { el } = page([]);
+  const f = { key: "panel", label: "Player moves it" };
+  const commits = [];
+  let redraws = 0;
+  let notes = [];
+  // Off: switching it on commits the starting table and redraws.
+  const off = panelControl(el, f, undefined, "e-f-panel", (v) => commits.push(v), () => { redraws++; },
+    { start: () => ({ w: 96, h: 24 }), notes: () => notes });
+  off.labelled("The player can move it").checked = true;
+  await off.labelled("The player can move it").fire("change");
+  assert.deepEqual(commits.at(-1), { w: 96, h: 24 });
+  assert.equal(redraws, 1);
+  // On: the inspector isn't redrawn while you type, so each change builds on the last.
+  const on = panelControl(el, f, { w: 96, h: 24 }, "e-f-panel", (v) => commits.push(v), () => { redraws++; },
+    { start: () => ({ w: 1, h: 1 }), notes: () => notes });
+  await fill(on.labelled("Panel width"), "200");
+  notes = ["Past the panel's edge: t."];
+  await fill(on.labelled("Panel height"), "40");
+  assert.deepEqual(commits.at(-1), { w: 200, h: 40 }, "the width typed first is kept");
+  assert.equal(on.all().find((x) => x.role === "status").textContent, "Past the panel's edge: t.");
+  on.labelled("The client's box behind it").checked = true;
+  await on.labelled("The client's box behind it").fire("change");
+  assert.deepEqual(commits.at(-1), { w: 200, h: 40, frame: "box" }, "and both sizes with the box");
+  notes = [];
+  on.labelled("The client's box behind it").checked = false;
+  await on.labelled("The client's box behind it").fire("change");
+  assert.deepEqual(commits.at(-1), { w: 200, h: 40 });
+  assert.equal(on.all().find((x) => x.role === "status").hidden, true, "no notes: hidden");
+  assert.equal(redraws, 1, "typing and the box don't redraw");
+  // A size the field refuses is committed, so its message shows, but the box then saves the last good one.
+  await fill(on.labelled("Panel width"), "5");
+  assert.deepEqual(commits.at(-1), { w: 5, h: 40 });
+  on.labelled("The client's box behind it").checked = true;
+  await on.labelled("The client's box behind it").fire("change");
+  assert.deepEqual(commits.at(-1), { w: 200, h: 40, frame: "box" });
+  // Off again: commits nothing and redraws.
+  on.labelled("The player can move it").checked = false;
+  await on.labelled("The player can move it").fire("change");
+  assert.equal(commits.at(-1), undefined);
 });
 
 test("the pack-size line gives the 2.5 MiB advice as a SHOULD, and warns only past it", () => {

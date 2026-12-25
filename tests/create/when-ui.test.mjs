@@ -10,6 +10,7 @@ import { Editor } from "../../static/create/editor.js";
 import { newRule, newAction, MOMENTS, soundKey, ruleProblems } from "../../static/create/rules.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
 import { loadLook } from "../../static/create/look.js";
+import { RUNTIME_VERSION } from "../../static/create/design.js";
 
 const IDS = ["editor", "w-list", "w-rule", "w-cat"];
 let undo = () => {};
@@ -442,7 +443,7 @@ test("a sound can be a file of a variant set: the look picks the variant, and a 
   t.picker().value = fromSet[0].value;
   await t.picker().fire("change");
   assert.deepEqual(act().asset, { set: "hits", file: "hit.wav", default: "sounds/hits/loud/hit.wav" });
-  assert.equal(t.e.design.runtime, "1.7.0");
+  assert.equal(t.e.design.runtime, RUNTIME_VERSION, "moved to the page's runtime, which reads the look");
   assert.equal(t.picker().value, fromSet[0].value, "the picker shows it picked");
   // Replacing its own voice: named after the set and file, whichever variant plays.
   t.labelled("If it's still playing").value = "replace";

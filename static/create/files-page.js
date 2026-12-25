@@ -7,7 +7,7 @@
 // Down to the DOM section the functions are pure, for node tests. Pack text only ever goes into
 // textContent.
 
-import { designLines, luaValue, readDesign, DESIGN_PATH, RUNTIME_PATH, MAIN_PATH, MAIN_LUA_STUB, DESIGN_FORMAT, RUNTIME_VERSION } from "./design.js";
+import { designLines, luaValue, readDesign, withPack, isPanelGroup, DESIGN_PATH, RUNTIME_PATH, MAIN_PATH, MAIN_LUA_STUB, DESIGN_FORMAT, RUNTIME_VERSION } from "./design.js";
 import { initScripts, splitLines, mainEnding } from "./scripts.js";
 import { GROUPS, KINDS, groupOf } from "./editor.js";
 import { fieldByKey } from "./help.js";
@@ -85,6 +85,7 @@ const firstSentence = (s) => (String(s ?? "").match(/^.*?[.!?](\s|$)/)?.[0] ?? S
 const TOP = {
   format: "The design format: this pack creator reads format 1.",
   runtime: `The runtime this design needs: ${RUNTIME_PATH} draws it.`,
+  pack: "The pack's id, written at each save: the runtime finds the HUD panels the player moves by it.",
   elements: "The elements, in drawing order: each one draws over the ones before it.",
   counters: "The counters: numbers the pack keeps, like a round clock.",
   rules: "The rules: what happens, and when.",
@@ -97,6 +98,7 @@ const ELEMENT_KEYS = {
   opts: "How it looks: colour, size, motion and the rest, as the draw call takes them.",
   states: "Looks it takes while a test passes.",
   one_at_a_time: "Shows one of its children at a time: showing one hides the others.",
+  panel: "The player can move it: a HUD panel this size (the smallest the player can make it), which the player places, resizes, hides and resets; its name keeps the player's place.",
 };
 const RULE_KEYS = {
   id: "The rule's id.",
@@ -405,6 +407,8 @@ export function turnLayer(design, groupId, main = undefined, scripts = {}) {
     const oneOfKid = !!els.find((p) => p.id === e.parent && p.kind === "group" && p.one_at_a_time);
     if (namedByLua(texts, e.id))
       blocked.push({ id: e.id, why: "The pack's own Lua shows, hides or sets it with design.show, hide or set, which wouldn't reach it as Lua." });
+    else if (isPanelGroup(e))
+      blocked.push({ id: e.id, why: "The player can move it: the runtime draws it where the player put its panel, and plain Lua would draw it at its anchor." });
     else if (bindingsOf({ elements: [e] }).length)
       blocked.push({ id: e.id, why: "It takes a value from the pack's look, which the runtime reads as the look changes: plain Lua would draw one value." });
     else if ((e.visible === "shown" || oneOfKid) && !shownByRule.has(e.id))
@@ -1011,7 +1015,7 @@ export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenTe
   // design.lua as the next save writes it, each line with its note.
   function designNotes() {
     return el("ol", { class: "c2-dlines", "aria-label": "design.lua, line by line" },
-      ...lineNotes(ed().design).map((l) => el("li", { class: "c2-dline" },
+      ...lineNotes(withPack(ed().design, session()?.packId)).map((l) => el("li", { class: "c2-dline" },
         el("span", { class: "c2-dn muted", textContent: String(l.n) }),
         el("code", { class: "c2-dcode", textContent: l.text }),
         el("span", { class: "c2-dnote", textContent: l.note }))));

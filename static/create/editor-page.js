@@ -4,11 +4,11 @@
 // browser. The stage shows a still sketch of where things sit until the live client is wired to
 // it. Pack text only ever goes into textContent.
 
-import { Editor, GROUPS, KINDS, ANCHORS, groupOf } from "./editor.js";
-import { fieldsFor, fieldByKey, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES, EFFECTS } from "./help.js";
+import { Editor, GROUPS, KINDS, ANCHORS, groupOf, panelProblems, panelName } from "./editor.js";
+import { fieldsFor, fieldByKey, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES, EFFECTS, PANEL_FIELD } from "./help.js";
 import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf } from "./assets.js";
-import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
-import { writeDesign, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
+import { layoutBoxes, panelBoxes, panelSize, offScreenAnywhere, SCREENS } from "./layout.js";
+import { writeDesign, withPack, isPanelGroup, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
 import { createTryLook } from "./try-look.js";
 import { createLiveStage, detect, missingText, meterRows, soundRow, healthText, OverrunWindow, EVENTS, SCENES,
@@ -123,6 +123,47 @@ export function effectControl(el, f, value, id, commit, redraw) {
   return el("span", { class: "c2-ictl c2-effect" }, ...lines);
 }
 
+/**
+ * The inspector's "Player moves it" for a group: a switch, then its size and the client's box. Each
+ * change commits the whole table, kept here as it's typed (the inspector isn't redrawn while you
+ * type, so `value` would go stale); switching it on or off also calls `redraw`. `start()` is a new
+ * panel's table, and `notes()` what to say about it now, read again after each change.
+ */
+export function panelControl(el, f, value, id, commit, redraw, { start, notes }) {
+  const on = !!value && typeof value === "object";
+  const c = el("input", { id, type: "checkbox", class: "c2-check", checked: on, "aria-label": "The player can move it" });
+  c.addEventListener("change", () => { commit(c.checked ? start() : undefined); redraw(); });
+  if (!on) return el("span", { class: "c2-ictl" }, c, el("span", { class: "muted", textContent: "no: drawn at its anchor" }));
+  const cur = { ...value };
+  const note = el("span", { class: "c2-small c2-msg err", role: "status" });
+  const show = () => { const n = notes(); note.textContent = n.join(" "); note.hidden = !n.length; };
+  const size = (key, label) => {
+    const inp = el("input", { type: "number", class: "c2-in c2-num", min: "8", max: "1000", step: "1", value: String(cur[key] ?? ""),
+      "aria-label": `Panel ${label}`, title: `Panel ${label}, 8 to 1000 units` });
+    // A size the field refuses is committed (so its message shows) but not kept: the box, ticked
+    // next, saves with the last size that was.
+    inp.addEventListener("input", () => {
+      const v = inp.value.trim() === "" ? undefined : Number(inp.value);
+      if (Number.isInteger(v) && v >= 8 && v <= 1000) cur[key] = v;
+      commit({ ...cur, [key]: v });
+      show();
+    });
+    return inp;
+  };
+  const box = el("input", { type: "checkbox", class: "c2-check", checked: cur.frame === "box", "aria-label": "The client's box behind it" });
+  box.addEventListener("change", () => {
+    if (box.checked) cur.frame = "box"; else delete cur.frame;
+    commit({ ...cur });
+    show();
+  });
+  show();
+  return el("span", { class: "c2-ictl c2-effect" },
+    el("span", { class: "c2-effect-line" }, c, el("span", { class: "muted", textContent: "size" }), size("w", "width"),
+      el("span", { class: "muted", textContent: "×" }), size("h", "height"), el("span", { class: "muted", textContent: "units" })),
+    el("label", { class: "c2-effect-line" }, box, el("span", { class: "muted", textContent: "the client's box behind it" })),
+    note);
+}
+
 export function createEditorPage({ $, el, store, onBack, onSaved }) {
   const code = (text) => el("code", { textContent: text });
   let ed = null;
@@ -222,7 +263,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     const own = withScripts(session.files, ed.scripts);
     if (session.broken) return [...own, { path: DESIGN_PATH, data: brokenBytes(session.broken) }];
     // Each value from the look is written with its setting's default as it is now.
-    return editorFiles(own, withLookDefaults(ed.design, lookNow()));
+    return editorFiles(own, withPack(withLookDefaults(ed.design, lookNow()), session.packId));
   }
 
   async function bytesNow() {
@@ -486,6 +527,21 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       g.fillStyle = sel ? signal : muted;
       const label = e?.kind === "text" ? `${b.id}: ${String(plainValue(texts.get(b.id)) ?? "").slice(0, 40)}` : b.id;
       g.fillText(label, b.x + 3 * px, b.y > 16 * px ? b.y - 4 * px : b.y + b.h + 14 * px);
+    }
+    if (filter === "all" || filter === "hud") { // panels the player moves, where they ask to start
+      g.setLineDash([2, 3]);
+      for (const p of panelBoxes(shownDesign(), { width, height, images: imageDims() })) {
+        if (ed.hidden.has(p.id)) continue;
+        g.strokeStyle = p.id === ed.selected ? signal : muted;
+        g.lineWidth = px;
+        g.strokeRect(p.x + 0.5, p.y + 0.5, p.w, p.h);
+        g.fillStyle = muted;
+        const label = `${p.id}: the player moves it`;
+        const lw = g.measureText(label).width;
+        g.fillText(label, Math.max(3 * px, Math.min(p.x + 3 * px, width - lw - 3 * px)),
+          p.y + p.h + 14 * px <= height ? p.y + p.h + 14 * px : p.y - 4 * px);
+      }
+      g.setLineDash([]);
     }
     const selected = ed.selected && ed.element(ed.selected);
     if (selected?.kind === "group") { // a group has no box of its own: outline what's in it
@@ -802,6 +858,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     const sections = [];
     let current = null;
     const fields = fieldsFor(e, layer);
+    // Under Place, after the anchor and offset it starts from.
+    if (e.kind === "group" && !e.parent && (e.layer || "hud") === "hud") fields.splice(fields.findLastIndex((x) => x.section === "Place") + 1, 0, PANEL_FIELD);
     if (e.kind === "group") fields.push({
       key: "one_at_a_time", section: "Motion", label: "Shows one at a time", input: "switch",
       does: "Select this group to add children. They start hidden. Showing one fades out the others.",
@@ -1014,6 +1072,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         return select(id, choices, name || "custom", (v) => commit(e, f, COMES_IN[v] ?? undefined));
       }
       case "pulse": return pulseControl(e, f, value, id);
+      case "panel": return panelControl(el, f, value, id, (v) => commit(e, f, v), renderInspector,
+        { start: () => panelStart(e), notes: () => panelNotes(e) });
       case "outline": case "shadow": case "shake":
         return effectControl(el, f, value, id, (v) => commit(e, f, v), renderInspector);
       case "asset": {
@@ -1040,6 +1100,28 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       case "frame": return frameControl(e, f, value, id);
       default: return el("span", { class: "muted", textContent: String(value ?? "") });
     }
+  }
+
+  // A group the player can move: on or off, its size, and the client's box behind it or none.
+  // A group the player can move: its notes are read again after each change, since the
+  // inspector isn't redrawn while you type.
+  function panelNotes(e) {
+    const g = ed.element(e.id);
+    if (!g?.panel) return [];
+    const { width, height } = hudSize();
+    const out = panelBoxes(shownDesign(), { width, height, images: imageDims() }).find((p) => p.id === e.id)?.outside ?? [];
+    const hidden = g.visible === "shown" || g.shown_if || g.one_at_a_time;
+    return [
+      panelProblems(ed.design)[e.id],
+      out.length ? `Past the panel's edge: ${out.join(", ")}. Make the panel bigger or move them in.` : null,
+      g.panel.frame === "box" && hidden
+        ? "The client draws its box whenever the panel is shown, even while the group is hidden: turn the box off, or put a background of your own in the group." : null,
+    ].filter(Boolean);
+  }
+
+  function panelStart(e) {
+    const { width, height } = hudSize();
+    return { ...panelSize(shownDesign(), e.id, { width, height, images: imageDims() }), name: panelName(e.id) };
   }
 
   function pulseControl(e, f, value, id) {
