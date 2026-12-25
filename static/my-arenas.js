@@ -859,8 +859,15 @@ export function mount(doc = document, env = {}) {
     // by these rights: none to write.
     let frozen = "";
     if (role === "staff" && !rights && !zoneSaysRecords(rows, zone) && !(row && row.owner)) {
+      // an arena whose arena_status answer failed stays read-only too (fails closed). A zone without
+      // arena_status can't tell its staff's arenas apart at all: it keeps its tools, as before, since
+      // freezing there would also freeze every arena with an owner
       if (/^[0-9]+$/.test(arena)) frozen = "public";
-      else if (zoneOffers(i, "arena_status") && (await zoneArenaState(zone, arena)).state === "none") frozen = "none";
+      else if (zoneOffers(i, "arena_status")) {
+        const st = (await zoneArenaState(zone, arena)).state;
+        if (st === "none") frozen = "none";
+        else if (st === "failed") frozen = "unknown";
+      }
       if (left()) return;
     }
     const ar = frozen ? { group: "", level: "", from: "zone", record: null, caps: new Set(), bundles: new Set() } : arenaRights(rights, arena);
@@ -998,9 +1005,14 @@ export function mount(doc = document, env = {}) {
     bar.append(re);
     main.append(bar);
     if (frozen) {
+      const older = `${zoneWords(zone)}'s link is older than zone-link 0.25.0`;
+      const update = "ask the zone's operator to update the zone.";
+      const adopt = frozen === "none" && zoneOffers(i, "adopt_arena") ? `Give it an owner, or ${update}` : `${update[0].toUpperCase()}${update.slice(1)}`;
       main.append(el("p", "notice ab-frozen", frozen === "public"
-        ? `${zoneWords(zone)}'s link is older than zone-link 0.25.0, so its staff can't change a public arena from here. Ask the zone's operator to update the zone.`
-        : `${zoneWords(zone)}'s link is older than zone-link 0.25.0, so its staff can't change an arena with no owner from here. Give it an owner, or ask the zone's operator to update the zone.`));
+        ? `${older}, so its staff can't change a public arena from here. ${adopt}`
+        : frozen === "none"
+          ? `${older}, so its staff can't change an arena with no owner from here. ${adopt}`
+          : `${older}, so its staff can change only an arena with an owner from here, and the zone didn't say whether ${arena} has one. Look again later, or ${update}`));
     }
 
     const part = el("section", "ab-part");
@@ -1047,6 +1059,8 @@ export function mount(doc = document, env = {}) {
       return showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, comod: asComod, rights: ar, packStaff, features: featuresOn, parts, head: false, ...more });
     };
     // a part the rights here don't include: for the player's own record that isn't open, that's why
+    // a frozen arena's part that has nothing it may show: one short line, the notice above says why
+    const frozenNote = (what) => `Nothing to show: ${arena}'s ${what} can't be read or changed from here, as the line above says.`;
     const notYours = (what) => frozen ? "" : (ar && ar.record && ar.record !== "active" && (ar.from === "owner" || ar.from === "comod")
       ? `${arena} is ${stateWords(ar.record).toLowerCase()} now, so ${what} can't be changed from here.`
       : notYoursWords(what));
@@ -1117,7 +1131,7 @@ export function mount(doc = document, env = {}) {
       const map = await drawMap(z, arena, mapCol, left, false, mapAnswer, build);
       if (left()) return;
       if (role !== "read") {
-        if (!featuresOn) sideOff(zoneHasOwnerFeatures(i) ? notYours("its game modes and bundles") : "This zone doesn't let arena owners add game modes or bundles from the site.");
+        if (!featuresOn) sideOff(frozen ? "" : zoneHasOwnerFeatures(i) ? notYours("its game modes and bundles") : "This zone doesn't let arena owners add game modes or bundles from the site.");
         else {
           const box = el("div", "ma-part");
           side.append(box);
@@ -1139,6 +1153,7 @@ export function mount(doc = document, env = {}) {
       sp.append("Team spawns are settings: place them on the map under ", link("Settings", MY_ARENAS_PATH + arenaHash({ zone, arena, tab: "settings" }), "link"), " (Spawns).");
       side.append(sp);
     } else if (tab === "bots") {
+      if (frozen) { off(frozenNote("bots")); return; }
       if (!zoneHasBots(i)) { off("This zone does not manage bots through the site."); return; }
       if (ar && !ar.caps.has("arena_bots")) { off(notYours("its bots")); return; }
       // a zone-wide arena_bots or zonelink_arenas sets bots whatever OwnerWrites says
@@ -1150,6 +1165,7 @@ export function mount(doc = document, env = {}) {
       if (left()) return;
       pickBotsArena(box, arena);
     } else if (tab === "look") {
+      if (frozen) { off(frozenNote("level files and pack")); return; }
       const look = el("div", "ma-part");
       if (kinds.has("files") || kinds.has("pack")) await editors(["files", "pack", "armory"], look);
       else if (ar && !ar.caps.has("arena_upload")) off(notYours("its level files and pack"));
@@ -1171,7 +1187,8 @@ export function mount(doc = document, env = {}) {
       foundry.append("Or find art others made: ", link("Foundry graphics", "/foundry/", "link"), ", by what they draw (Ships, Weapons, Items, Effects, Map art, Screen and HUD).");
       part.append(more, foundry);
     } else if (tab === "settings") {
-      if (role === "read") { await readSettings(z, arena, part, left); return; }
+      // a frozen arena's settings may still be read (get_settings): shown as a player who may only read sees them
+      if (role === "read" || frozen) { await readSettings(z, arena, part, left); return; }
       if (kinds.has("settings")) await editors(["settings"]);
       else offFor("arena_settings", "its settings", "This zone's operator has not turned on settings changes from the site, so this arena's settings are changed in the zone itself.");
       if (left()) return;
@@ -1181,8 +1198,8 @@ export function mount(doc = document, env = {}) {
     } else if (tab === "scripts") {
       if (role === "read") return;
       if (!zoneHasScripts(i)) { off(NO_SCRIPT_OPS_NOTE); return; }
-      // such a zone doesn't let its staff read a zone arena's scripts either: the line says why
-      if (frozen) return;
+      // such a zone doesn't let its staff read a zone arena's scripts either
+      if (frozen) { off(frozenNote("scripts")); return; }
       const box = el("div", "ma-part ma-scripts");
       part.append(box);
       let uid = 0;
@@ -1198,6 +1215,7 @@ export function mount(doc = document, env = {}) {
     } else if (tab === "timers") {
       if (role === "read") return;
       if (!zoneHasTimers(i)) { off(NO_TIMER_OPS_NOTE); return; }
+      if (frozen) { off(frozenNote("timers")); return; } // nor its timers
       // both timer ops take arena_settings here (or zonelink_arenas zone-wide, which gives it)
       if (ar && !ar.caps.has("arena_settings")) { off(notYours("its timers")); return; }
       const box = el("div", "ma-part ma-timers ac-part");

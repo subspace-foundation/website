@@ -3562,8 +3562,8 @@ const ZA_NOT_FOUND = { refuse: [409, { error: { code: "zone_error", message: "",
     speaks zone-link 0.25.0, so list_arenas says each arena's `record`; else it says nothing of
     records (before 0.25.0). Without my_rights the sysop's arenas are listed may_edit (zonelink_zone),
     with it the staff rows come from zonelink_arenas (website#471). */
-const zoneArenaSite = ({ newer = true, rights } = {}) => fakeSite({
-  rights, myLimit: null, ops: ZA_OPS,
+const zoneArenaSite = ({ newer = true, rights, without = [], status } = {}) => fakeSite({
+  rights, myLimit: null, ops: ZA_OPS.filter((o) => !without.includes(o)),
   scriptOp: (op, a) => {
     const said = (record) => (newer ? { record } : {});
     const edit = !rights;
@@ -3575,6 +3575,7 @@ const zoneArenaSite = ({ newer = true, rights } = {}) => fakeSite({
       { name: "race", live: false, players: 0, may_edit: true, map: null, ...said(true) },
     ] } };
     const owners = { "duel-pit": "nova", race: "vega", jackpot: "lyra" };
+    if (op === "arena_status" && status) return status(a.name);
     if (op === "arena_status") return a.name === "botlab" ? ZA_NOT_FOUND : { ok: { arena: rec(a.name, owners[a.name] || "nova") } };
     return undefined;
   },
@@ -3649,7 +3650,9 @@ test("website#481: on a zone before 0.25.0, a zone arena is read-only under one 
     const lines = view.all().filter((e) => e.className === "notice ab-frozen");
     assert.equal(lines.length, 1, `one line: ${tab}`);
     assert.equal(lines[0].textContent, "Test Zone's link is older than zone-link 0.25.0, so its staff can't change an arena with no owner from here. Give it an owner, or ask the zone's operator to update the zone.");
-    assert.equal(view.querySelector(".ow-off"), null, `no other line on why: ${tab}`);
+    const nothing = { look: "level files and pack", timers: "timers", scripts: "scripts", bots: "bots" }[tab];
+    const offs = view.all().filter((e) => e.className === "hint ow-off").map((e) => e.textContent);
+    assert.deepEqual(offs, nothing ? [`Nothing to show: botlab's ${nothing} can't be read or changed from here, as the line above says.`] : [], `no other line on why: ${tab}`);
     assert.equal(view.querySelector(".sc-ro"), null, `no owner's words: ${tab}`);
     for (const sel of ["[data-part=settings]", "[data-part=map]", ".ma-timers", ".ma-scripts", ".ma-bots", "[data-control=privacy]", "[data-control=restart]"]) {
       assert.equal(view.querySelector(sel), null, `${sel} on ${tab}`);
@@ -3658,12 +3661,37 @@ test("website#481: on a zone before 0.25.0, a zone arena is read-only under one 
     for (const op of WRITE_OPS) assert.deepEqual(ops(site, op), [], `${op} not sent: ${tab}`);
     assert.ok(ops(site, "arena_status").length <= 2, `arena_status asked once, and once by Crew: ${tab}`);
     if (tab === "overview" || tab === "crew") assert.ok(view.querySelector(".ma-adopt"), `Give it an owner: ${tab}`);
+    if (tab === "settings") {
+      assert.deepEqual(ops(site, "get_settings"), [{ arena: "botlab" }], "its settings are read");
+      const grid = view.querySelector(".ma-readgrid");
+      assert.ok(grid, "shown read-only");
+      assert.deepEqual(grid.all().filter((e) => e.tagName === "DD" || e.className === "v").map((e) => e.textContent), ["8"]);
+      assert.equal(view.all().filter((e) => e.tagName === "INPUT" || e.tagName === "input").length, 0, "nothing to type in");
+    }
   }
   const pub = await zaOpen("0", "settings", zoneArenaSite({ newer: false }));
   assert.equal(pub.querySelector(".ab-frozen").textContent, "Test Zone's link is older than zone-link 0.25.0, so its staff can't change a public arena from here. Ask the zone's operator to update the zone.");
   assert.equal(pub.querySelector("[data-part=settings]"), null);
+  assert.ok(pub.querySelector(".ma-readgrid"), "a public arena's settings shown read-only too");
   const pubOv = await zaOpen("0", "overview", zoneArenaSite({ newer: false }));
   assert.equal(pubOv.querySelector(".ma-adopt"), null, "a public arena can't be given an owner");
+  // a zone that can't give arenas an owner: the line doesn't offer it
+  const noAdopt = await zaOpen("botlab", "overview", zoneArenaSite({ newer: false, without: ["adopt_arena"] }));
+  assert.equal(noAdopt.querySelector(".ab-frozen").textContent, "Test Zone's link is older than zone-link 0.25.0, so its staff can't change an arena with no owner from here. Ask the zone's operator to update the zone.");
+  // a zone without game modes from the site: Map and modes still has only the one line on why
+  const noModes = await zaOpen("botlab", "map", zoneArenaSite({ newer: false, without: ["install_arena_feature"] }));
+  assert.equal(noModes.all().filter((e) => e.className === "notice ab-frozen").length, 1);
+  assert.deepEqual(noModes.all().filter((e) => e.className === "hint ow-off").map((e) => e.textContent), [], "no second line on why");
+  // fails closed: an arena_status answer that failed leaves the arena read-only
+  const unknown = "Test Zone's link is older than zone-link 0.25.0, so its staff can change only an arena with an owner from here, and the zone didn't say whether botlab has one. Look again later, or ask the zone's operator to update the zone.";
+  for (const [why, more] of [["arena_status failed", { status: (n) => (n === "botlab" ? { refuse: [503, { error: { code: "zone_busy", message: "" } }] } : undefined) }]]) {
+    const site = zoneArenaSite({ newer: false, ...more });
+    const v = await zaOpen("botlab", "settings", site);
+    assert.equal(v.querySelector(".ab-frozen") && v.querySelector(".ab-frozen").textContent, unknown, why);
+    assert.equal(v.querySelector("[data-part=settings]"), null, why);
+    assert.ok(v.querySelector(".ma-readgrid"), why);
+    for (const op of WRITE_OPS) assert.deepEqual(ops(site, op), [], `${op}: ${why}`);
+  }
   // an arena with an owner's record, and an owner's own, aren't read-only
   for (const arena of ["race", "duel-pit"]) {
     const v = await zaOpen(arena, "settings", zoneArenaSite({ newer: false }));
