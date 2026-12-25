@@ -10,12 +10,13 @@ export const slug = (name) => String(name || "tileset").toLowerCase().replace(/[
 
 /**
  * The tileset for three wall set specs: { rgba (the sheet), img (8-bit: palette + pixels), bmp (the
- * .bm2 file's bytes), layout (the tile layout v2) }.
+ * .bm2 file's bytes), layout (the tile layout v2) }. `panels`: each set's 2 x 2 panel in four of its
+ * damage slots, listed as the set's motif (website#217).
  */
-export function build(specs, name = "My tileset") {
-  const s = sheet(specs);
+export function build(specs, name = "My tileset", { panels = false } = {}) {
+  const s = sheet(specs, { panels });
   const img = Bmp.quantize(s.rgba, s.width, s.height);
-  return { rgba: s.rgba, img, bmp: Bmp.write(img), layout: layout(specs, { name }) };
+  return { rgba: s.rgba, img, bmp: Bmp.write(img), layout: layout(specs, panels ? { name, panels } : { name }) };
 }
 
 /** Index 0 (black: see-through in the game) in a wall tile's pixels, as a list of tiles. */

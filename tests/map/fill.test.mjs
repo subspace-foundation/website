@@ -61,11 +61,13 @@ test("refilling retiles only the rock that changes, every set's walls in their o
   } finally { Autotile.setFill("flat"); }
 });
 
-test("the page offers flat, with details and empty, flat first; it starts flat whatever the browser restored", () => {
-  assert.match(html, /<select id="fillpiece" autocomplete="off"[^>]*><option value="flat">flat fill<\/option><option value="details">fill with details<\/option><option value="empty">empty fill<\/option><\/select>/);
+test("the page offers flat, with details, with panels (hidden until a set has one) and empty, flat first; it starts flat whatever the browser restored", () => {
+  assert.match(html, /<select id="fillpiece" autocomplete="off"[^>]*><option value="flat">flat fill<\/option><option value="details">fill with details<\/option><option value="panels" hidden disabled>fill with panels<\/option><option value="empty">empty fill<\/option><\/select>/);
   assert.match(page, /\nshowFill\("flat"\);\n/);
   // the select is set only through showFill, which also sets Autotile's mode
-  assert.match(page, /const showFill = \(m\) => \{ fillNow = Autotile\.setFill\(m\) === "details" \? "details" : m === "empty" \? "empty" : "flat"; \$\("fillpiece"\)\.value = fillNow; \};/);
+  assert.match(page, /const showFill = \(m\) => \{ const f = Autotile\.setFill\(m\); fillNow = f === "details" \|\| f === "panels" \? f : m === "empty" \? "empty" : "flat"; \$\("fillpiece"\)\.value = fillNow; \};/);
+  // with panels is offered only when a wall set has a panel (website#217)
+  assert.match(page, /panelsOpt\.hidden = panelsOpt\.disabled = !sets\.some\(\(l\) => l\.motifs && l\.motifs\.length\);/);
   assert.equal((page.match(/\$\("fillpiece"\)\.value = /g) || []).length, 1);
   assert.equal((page.match(/Autotile\.setFill\(/g) || []).length, 1);
 });

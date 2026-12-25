@@ -92,7 +92,7 @@ const BANDS = [
   ["double", ["double top", "double right", "double bottom", "double left"], "triple", ["triple, SW wall", "triple, NW wall"]],
 ];
 /** The bands a layout's `slots` may name. */
-export const BAND_NAMES = ["fold", "inside", "turns", "tees", "double", "edges", "triple", "damage", "extra"];
+export const BAND_NAMES = ["fold", "inside", "turns", "tees", "double", "edges", "triple", "damage", "extra", "motif"];
 const DAMAGE = ["span start", "span middle", "span end", "shot top", "shot left"];
 const at = (c, r) => r * COLS + c + 1;
 /** Where damage label j of type i goes: the span in row 9, the shots in column 19. */
@@ -106,6 +106,14 @@ export const PIECES = DRAWN.length;
 /** The edge piece each damage label goes on. */
 const DAMAGE_EDGE = { "span start": BOX(E | S | W), "span middle": BOX(E | S | W), "span end": BOX(E | S | W),
   "shot top": BOX(E | S | W), "shot left": BOX(N | E | S) };
+// Panels (website#217): a sheet made with the Tileset tool's Panels option trades each set's first
+// four damage slots (the span, and the shot on a top edge) for a 2 x 2 panel: an ornamental plate
+// drawn across the four tiles, which the map editor lays on rock walled in all round. A 3 x 3 needs
+// nine slots, more than a set has free. The built-in themes keep their damage slots.
+export const MOTIF_W = 2, MOTIF_H = 2;
+const MOTIF_LABELS = ["panel, top left", "panel, top right", "panel, bottom left", "panel, bottom right"];
+/** The tiles of set i's panel on a sheet made with Panels, row by row. */
+export const motifTiles = (i) => [0, 1, 2, 3].map((j) => damageAt(i, j));
 /** Every wall slot (1-161) with its set (-1 for none), band and label: what the key shows. */
 export const SLOTS = (() => {
   const out = [];
@@ -120,9 +128,14 @@ export const SLOTS = (() => {
   out.push({ t: at(18, 6), set: -1, band: "extra", label: "spare" }, { t: at(18, 7), set: -1, band: "extra", label: "spare" });
   return out.sort((a, b) => a.t - b.t);
 })();
-const SLOT = new Map(SLOTS.map((s) => [s.t, s]));
-/** The key entry for wall tile t: { t, set, band, label }, or null. */
-export const slotOf = (t) => SLOT.get(t) || null;
+/** The slots of a sheet made with Panels: each set's panel in place of four of its damage slots. */
+export const PANEL_SLOTS = SLOTS.map((s) => {
+  const j = s.band === "damage" ? motifTiles(s.set).indexOf(s.t) : -1;
+  return j < 0 ? s : { ...s, band: "motif", label: MOTIF_LABELS[j] };
+});
+const SLOT = new Map(SLOTS.map((s) => [s.t, s])), PANEL_SLOT = new Map(PANEL_SLOTS.map((s) => [s.t, s]));
+/** The key entry for wall tile t: { t, set, band, label }, or null; `panels`: on a sheet made with Panels. */
+export const slotOf = (t, panels = false) => (panels ? PANEL_SLOT : SLOT).get(t) || null;
 
 /** The drawn mask a mask uses: every canonical mask is drawn, so its canonical form. */
 export const nearest = (mask) => canon(mask);
@@ -350,6 +363,33 @@ export function variant(style, k) {
   return out;
 }
 
+// The panel's plate sits this far in from the edge of its block; the ring outside it is the plain
+// inside piece, pixel for pixel, so the block joins the rock round it with no seam.
+export const MOTIF_INSET = 3;
+
+/**
+ * A w x h panel as w * h pieces (RGBA, row by row): one picture across the block. The plate is a
+ * smaller wall drawn in the style's own material, from its distance to the plate's edge (lit from
+ * the top left as walls are); outside the plate the plain inside piece. Every pixel keeps its place
+ * in its own tile for the material's pattern, so the pattern runs on as across any join.
+ */
+export function motif(style, w = MOTIF_W, h = MOTIF_H) {
+  const W = w * TS, H = h * TS, inset = MOTIF_INSET;
+  const outs = Array.from({ length: w * h }, () => new Uint8ClampedArray(TS * TS * 4));
+  for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+    const x = px % TS, y = py % TS;
+    let c;
+    const sides = [[py - inset, "N"], [px - inset, "W"], [H - 1 - inset - py, "S"], [W - 1 - inset - px, "E"]];
+    let best = sides[0];
+    for (const s of sides) if (s[0] < best[0]) best = s;
+    if (best[0] < 0) c = shade(style, 255, x, y);
+    else c = noBlack(SHADERS[style.material](style, best[0], best[1], x, y));
+    const o = outs[Math.floor(py / TS) * w + Math.floor(px / TS)], i = (y * TS + x) * 4;
+    o[i] = c[0]; o[i + 1] = c[1]; o[i + 2] = c[2]; o[i + 3] = 255;
+  }
+  return outs;
+}
+
 // ---- special tiles --------------------------------------------------------------------------------
 // The classic special slots: doors (vertical 162-165, horizontal 166-169, four frames), the flag
 // (170, drawn by the game from its own sprite: left empty), safe zone (171), goal (172), fly-over
@@ -383,9 +423,10 @@ export const tileOf = (set, mask) => PLACE.get(`${set},${nearest(mask)}`);
 /**
  * A whole tileset (304 x 160 RGBA) from three style specs, in the band layout above: each set's 47
  * pieces and its inside scuff in its block, the specials in set 1's colours (the damage slots hold
- * plain edge pieces for now). Returns { width, height, rgba }.
+ * plain edge pieces for now). `panels`: each set's panel in four of its damage slots (motifTiles).
+ * Returns { width, height, rgba }.
  */
-export function sheet(specs) {
+export function sheet(specs, { panels = false } = {}) {
   if (!Array.isArray(specs) || specs.length !== SETS) throw new Error(`a tileset has ${SETS} wall sets`);
   const styles = specs.map(makeStyle), rgba = new Uint8ClampedArray(SHEET_W * SHEET_H * 4);
   const blit = (t, px) => {
@@ -399,6 +440,7 @@ export function sheet(specs) {
     if (sl.band === "damage") blit(sl.t, piece(styles[sl.set], DAMAGE_EDGE[sl.label]));
     else if (sl.set < 0) blit(sl.t, piece(styles[0], 255));
   }
+  if (panels) styles.forEach((s, i) => { const px = motif(s); motifTiles(i).forEach((t, j) => blit(t, px[j])); });
   for (let t = 162; t <= 190; t++) blit(t, special(styles[0], t));
   // the rest stays black (index 0, see-through): only empty slots
   for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
@@ -412,6 +454,7 @@ const FILL_WEIGHT = 12;
 /**
  * The Foundation tile layout v2 for a tileset drawn by sheet(): one set per style, every canonical
  * mask -> its own tile; the inside piece (mask 255) also lists the set's inside scuff. `slots` names every wall slot for the key (band, label).
+ * `meta.panels`: the sheet was drawn with panels, so each set lists its panel in `motifs`.
  */
 export function layout(specs, meta = {}) {
   const sets = specs.map((s, i) => {
@@ -420,13 +463,15 @@ export function layout(specs, meta = {}) {
     const variants = [];
     for (const t of VARIANTS) if (variantOf(t).set === i) variants.push(t);
     pieces["255"] = [...Array(FILL_WEIGHT).fill(tileOf(i, 255)), ...variants];
-    return { id: s.id || `set-${i + 1}`, name: s.name || `Set ${i + 1}`, pieces };
+    const set = { id: s.id || `set-${i + 1}`, name: s.name || `Set ${i + 1}`, pieces };
+    if (meta.panels) set.motifs = [{ size: [MOTIF_W, MOTIF_H], tiles: motifTiles(i) }];
+    return set;
   });
   const out = { format: "subspace-tile-layout", version: 2, name: meta.name || "Generated tileset" };
   if (meta.licence) out.licence = meta.licence;
   out.tileset = { columns: COLS, rows: ROWS, tileSize: TS };
   out.sets = sets;
-  out.slots = SLOTS.map(({ t, set, band, label }) => ({ tile: t, set: set < 0 ? null : sets[set].id, band, label }));
+  out.slots = (meta.panels ? PANEL_SLOTS : SLOTS).map(({ t, set, band, label }) => ({ tile: t, set: set < 0 ? null : sets[set].id, band, label }));
   return out;
 }
 
@@ -454,6 +499,23 @@ export function checkLayout(spec) {
         owner.set(t, si);
       }
     }
+    // motifs (website#217): pictures across w x h tiles that a reader may lay on wall that is wall
+    // all round; their tiles are their own, in no piece and in no other motif
+    if (set.motifs === undefined) return;
+    if (!Array.isArray(set.motifs)) { errs.push(`${where}: motifs is not a list`); return; }
+    const pieceTiles = new Set(Object.values(set.pieces).flat()), used = new Set();
+    set.motifs.forEach((mo, k) => {
+      const at = `${where}: motif ${k + 1}`;
+      const size = mo && Array.isArray(mo.size) ? mo.size : null;
+      if (!size || size.length !== 2 || !size.every((v) => Number.isInteger(v) && v >= 1 && v <= 8) || size[0] * size[1] < 2) { errs.push(`${at}: size is not [w, h] (1-8 each, two tiles at least)`); return; }
+      if (!Array.isArray(mo.tiles) || mo.tiles.length !== size[0] * size[1]) { errs.push(`${at}: needs ${size[0] * size[1]} tiles, row by row`); return; }
+      for (const t of mo.tiles) {
+        if (!Number.isInteger(t) || t < 1 || t > 161) { errs.push(`${at}: tile ${t} is not a wall tile (1-161)`); continue; }
+        if (pieceTiles.has(t) || used.has(t)) errs.push(`${at}: tile ${t} is also a piece or in another motif`);
+        if (owner.has(t) && owner.get(t) !== si) errs.push(`${at}: tile ${t} is also in another set`);
+        used.add(t); owner.set(t, si);
+      }
+    });
   });
   if (spec.slots !== undefined) {
     if (!Array.isArray(spec.slots)) errs.push("slots is not a list");

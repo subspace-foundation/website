@@ -4,7 +4,7 @@
 // page's only requests read this site's own Classic community tilesets (classic.js) when the build has
 // them, and a picture or map you pick is read here and kept here.
 // Text goes in with textContent only.
-import { THEMES, SETS, COLS, ROWS, TS, SHEET_W, SHEET_H, VARIANTS, WALL_LAST, SLOTS, B, canon, tileOf, tileWhat, slotOf, rng, surfaceFromImage } from "./tilegen.js";
+import { THEMES, SETS, COLS, ROWS, TS, SHEET_W, SHEET_H, VARIANTS, WALL_LAST, SLOTS, PANEL_SLOTS, B, canon, tileOf, tileWhat, slotOf, rng, surfaceFromImage } from "./tilegen.js";
 import { build, checks, intoLvl, handoffText, HANDOFF_KEY, slug, WORDS, ACCENTS, fromWords, materialList, previewMap, FLAG } from "./tileset-file.js";
 import { Lvl } from "../map/lvl.js";
 import { Bmp } from "../map/tiles.js";
@@ -17,6 +17,7 @@ const KEYS = ["#46E0EE", "#F5B94A", "#5BD49A", "#F472B6"]; // the sets' colours 
 // ---- state: the tileset being made, one undo step per change ----------------------------------------
 const copy = (o) => JSON.parse(JSON.stringify(o));
 let themeId = "foundry", name = THEMES.foundry.name, specs = copy(THEMES.foundry.sets), cur = 0;
+let panels = false; // each set's 2 x 2 panel in four of its damage slots (website#217)
 let made = null; // build(specs): { rgba, img, bmp, layout }
 // A Classic community sheet (static/tiles/classic.js) in place of the generated art, used as it is:
 // { id, name, bmp, layout, from: Map(tile -> where it came from), sources, credit }, or null.
@@ -27,7 +28,7 @@ const undoStack = [], redoStack = [];
 const pictures = [null, null, null, null]; // each set's last picture (64 x 64 RGBA), so Texture can redo it
 let mapSeed = 1, zoom = 1, ownMap = null;
 
-const snapshot = () => ({ themeId, name, specs: copy(specs), cur, fixed });
+const snapshot = () => ({ themeId, name, specs: copy(specs), cur, fixed, panels });
 function change(fn) {
   undoStack.push(snapshot());
   if (undoStack.length > 100) undoStack.shift();
@@ -35,7 +36,7 @@ function change(fn) {
   fn();
   redraw();
 }
-function restore(s) { ({ themeId, name, cur, fixed } = s); specs = copy(s.specs); redraw(); }
+function restore(s) { ({ themeId, name, cur, fixed } = s); panels = !!s.panels; specs = copy(s.specs); redraw(); }
 const setName = (i) => (fixed ? fixed.layout.sets[i].name : specs[i].name);
 function undo() { if (undoStack.length) { redoStack.push(snapshot()); restore(undoStack.pop()); } }
 function redo() { if (redoStack.length) { undoStack.push(snapshot()); restore(redoStack.pop()); } }
@@ -121,12 +122,15 @@ function drawSheet() {
 }
 
 // The key over the sheet: a frame round every band of every set, and a faint label on every slot.
-const BAND_COLOURS = { fold: "#94a3b8", inside: "#38bdf8", turns: "#a78bfa", tees: "#34d399", double: "#fbbf24", edges: "#2dd4bf", triple: "#f472b6", damage: "#f87171", extra: "#e2e8f0" };
+const BAND_COLOURS = { fold: "#94a3b8", inside: "#38bdf8", turns: "#a78bfa", tees: "#34d399", double: "#fbbf24", edges: "#2dd4bf", triple: "#f472b6", damage: "#f87171", extra: "#e2e8f0", motif: "#fb923c" };
+// the sheet's slots as drawn: with Panels, each set's panel in four of its damage slots
+const panelsOn = () => panels && !fixed;
+const keySlots = () => (panelsOn() ? PANEL_SLOTS : SLOTS);
 // a frame round each run of touching slots of one set's band (a band may sit in two places: the
 // doubles under the fold and beside it, the damage in row 9 and column 19)
-const BAND_FRAMES = (() => {
-  const at = new Map(SLOTS.map((sl) => [sl.t, sl])), seen = new Set(), out = [];
-  for (const sl of SLOTS) {
+const framesOf = (slots) => {
+  const at = new Map(slots.map((sl) => [sl.t, sl])), seen = new Set(), out = [];
+  for (const sl of slots) {
     if (seen.has(sl.t)) continue;
     const f = { band: sl.band, c0: COLS, c1: -1, r0: ROWS, r1: -1 }, todo = [sl.t];
     seen.add(sl.t);
@@ -141,15 +145,16 @@ const BAND_FRAMES = (() => {
     out.push(f);
   }
   return out;
-})();
+};
+const BAND_FRAMES = framesOf(SLOTS), PANEL_FRAMES = framesOf(PANEL_SLOTS);
 function drawKey(g) {
   g.save();
   g.fillStyle = "rgba(0, 0, 0, .45)";
-  for (const sl of SLOTS) g.fillRect(((sl.t - 1) % COLS) * 32, Math.floor((sl.t - 1) / COLS) * 32, 32, 32);
+  for (const sl of keySlots()) g.fillRect(((sl.t - 1) % COLS) * 32, Math.floor((sl.t - 1) / COLS) * 32, 32, 32);
   g.lineWidth = 2;
-  for (const f of BAND_FRAMES) { g.strokeStyle = BAND_COLOURS[f.band]; g.strokeRect(f.c0 * 32 + 2, f.r0 * 32 + 2, (f.c1 - f.c0 + 1) * 32 - 4, (f.r1 - f.r0 + 1) * 32 - 4); }
+  for (const f of panelsOn() ? PANEL_FRAMES : BAND_FRAMES) { g.strokeStyle = BAND_COLOURS[f.band]; g.strokeRect(f.c0 * 32 + 2, f.r0 * 32 + 2, (f.c1 - f.c0 + 1) * 32 - 4, (f.r1 - f.r0 + 1) * 32 - 4); }
   g.font = "600 8px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-  for (const sl of SLOTS) {
+  for (const sl of keySlots()) {
     const x = ((sl.t - 1) % COLS) * 32 + 16, y = Math.floor((sl.t - 1) / COLS) * 32 + 16, words = sl.label.split(" ");
     g.fillStyle = "rgba(255, 255, 255, .8)";
     words.forEach((w, k) => g.fillText(w, x, y + (k - (words.length - 1) / 2) * 9));
@@ -199,9 +204,10 @@ function tileFrom(t) {
 }
 function tileInfo(t) { return tileKind(t) + tileFrom(t); }
 function tileKind(t) {
-  const w = t <= WALL_LAST ? tileWhat(t) : null, sl = t <= WALL_LAST ? slotOf(t) : null;
+  const w = t <= WALL_LAST ? tileWhat(t) : null, sl = t <= WALL_LAST ? slotOf(t, panelsOn()) : null;
   if (w && w.mask !== undefined) return `set ${w.set + 1} (${setName(w.set)}), ${sl.label}: ${describe(w.mask)}`;
   if (w) return `set ${w.set + 1} (${setName(w.set)}), inside scuff: the inside piece with a small mark`;
+  if (sl && sl.band === "motif") return `set ${sl.set + 1} (${setName(sl.set)}), ${sl.label}: a quarter of the set's 2 × 2 panel, which the map editor lays on solid rock`;
   if (sl && sl.band === "damage") return `set ${sl.set + 1} (${setName(sl.set)}), ${sl.label}: damage, drawn plain for now`;
   if (sl) return "spare";
   if (t <= 165) return "door (vertical)";
@@ -286,6 +292,7 @@ function renderSets() {
 const EDITS = ["material", "c-base", "c-hi", "c-lo", "c-accent", "noise", "wordsgo", "words", "imagefile", "imageamount", "reseed"];
 function syncControls() {
   for (const id of EDITS) $(id).disabled = !!fixed;
+  $("panels").disabled = !!fixed; $("panels").checked = panelsOn();
   $("fixednote").hidden = !fixed;
   $("licencenote").textContent = fixed ? `${fixed.name} is from the ${CLASSIC.label}. ${fixed.credit}` : LICENCE_NOTE;
   if (fixed) { $("surfacenote").hidden = true; return; }
@@ -317,7 +324,7 @@ function renderChecks() {
 }
 
 function redraw() {
-  made = fixed ? { img: Bmp.read(fixed.bmp), bmp: fixed.bmp, layout: fixed.layout } : build(specs, name);
+  made = fixed ? { img: Bmp.read(fixed.bmp), bmp: fixed.bmp, layout: fixed.layout } : build(specs, name, { panels });
   sheetCanvas = toCanvas(made.img);
   const n = new Set(made.img.pixels).size - (made.img.pixels.includes(0) ? 1 : 0);
   $("colours").textContent = `${n} colours`;
@@ -481,6 +488,7 @@ $("sheet").addEventListener("keydown", (e) => {
 });
 $("sheet").addEventListener("focus", () => { if (!sheetAt) pointSheet(1); });
 
+$("panels").addEventListener("change", (e) => change(() => { panels = e.target.checked; }));
 $("download").addEventListener("click", downloadBmp);
 $("download2").addEventListener("click", downloadBmp);
 $("layoutjson").addEventListener("click", async () => {

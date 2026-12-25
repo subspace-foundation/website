@@ -115,11 +115,31 @@ export const Autotile = (() => {
   };
   // how rock is filled (website#332): "flat", every inside tile (wall all round) the plain piece, its
   // list's first entry, or "details", the list's other pieces scattered among it by the cell's hash.
-  // Other pieces' variants are always scattered
+  // "panels" (website#217) is flat with the set's motif laid on some of the rock (motifAt). Other
+  // pieces' variants are always scattered
   let fillMode = "flat";
-  /** Sets the fill: "details", or anything else for flat. Returns the mode now in use. */
-  function setFill(mode) { fillMode = mode === "details" ? "details" : "flat"; return fillMode; }
-  const pick = (v, x, y, fill) => (fill && fillMode === "flat" ? v[0] : v[cellHash(x, y) % v.length]);
+  /** Sets the fill: "details", "panels", or anything else for flat. Returns the mode now in use. */
+  function setFill(mode) { fillMode = mode === "details" || mode === "panels" ? mode : "flat"; return fillMode; }
+  const pick = (v, x, y, fill) => (fill && fillMode !== "details" ? v[0] : v[cellHash(x, y) % v.length]);
+
+  // Panels: a layout's first motif (w x h tiles) goes on blocks of an aligned grid, one block in
+  // PANEL_EVERY by the hash of its corner, where every cell of the block is wall all round and drawn
+  // in this layout. Each cell decides alone, from the walls as they are, so the order of retiling
+  // doesn't matter, the same map always gets the same panels, and a panel whose block stops being
+  // rock all round goes back to plain pieces as its cells are retiled.
+  const PANEL_EVERY = 6;
+  /** The motif tile for (x, y) in layout, or undefined. */
+  function motifAt(layout, grid, x, y) {
+    const mo = fillMode === "panels" && layout.motifs && layout.motifs[0];
+    if (!mo) return undefined;
+    const bx = x - (x % mo.w), by = y - (y % mo.h);
+    if (bx + mo.w > N || by + mo.h > N || cellHash(bx, by) % PANEL_EVERY) return undefined;
+    for (let j = 0; j < mo.h; j++) for (let k = 0; k < mo.w; k++) {
+      const cx = bx + k, cy = by + j, c = grid[cy * N + cx];
+      if (!isPlainWall(c) || owner(c) !== layout || canon(maskAt(grid, cx, cy)) !== 255) return undefined;
+    }
+    return mo.tiles[(y - by) * mo.w + (x - bx)];
+  }
 
   /** The mask with the diagonals that can't matter dropped: a diagonal counts only when both sides
       beside it are wall too. 47 masks are left (the keys of a version 2 layout's pieces). */
@@ -180,6 +200,7 @@ export const Autotile = (() => {
       it (version 2), else by its role. */
   function pieceAt(layout, grid, x, y) {
     const m = canon(maskAt(grid, x, y)), v = layout.pieces && layout.pieces[m];
+    if (m === 255) { const p = motifAt(layout, grid, x, y); if (p !== undefined) return p; }
     if (Array.isArray(v) ? v.length : v !== undefined && v !== null) return Array.isArray(v) ? pick(v, x, y, m === 255) : v;
     return resolve(layout, roleAt(grid, x, y), x, y);
   }
@@ -242,7 +263,7 @@ export const Autotile = (() => {
   function retile(grid, from, to, map = (k) => k % to.length) {
     if (!from.length || !to.length) return [];
     const setOf = new Map();
-    from.forEach((l, k) => { for (const v of [...Object.values(l.pieces || {}), ...Object.values(l.roles || {})].flat()) if (!setOf.has(v)) setOf.set(v, k); });
+    from.forEach((l, k) => { for (const v of tilesOf(l)) if (!setOf.has(v)) setOf.set(v, k); });
     const changes = [];
     for (let i = 0; i < N * N; i++) {
       const t = grid[i];
@@ -258,6 +279,8 @@ export const Autotile = (() => {
     return changes;
   }
 
+  /** Every tile a layout draws: its pieces, its roles and its motifs' tiles. */
+  const tilesOf = (l) => [...Object.values(l.pieces || {}), ...Object.values(l.roles || {}), ...(l.motifs || []).map((mo) => mo.tiles)].flat();
   // the registered layout a tile belongs to (the stand-in only when no real layout claims it)
   let owners = null;
   function owner(t) {
@@ -265,7 +288,7 @@ export const Autotile = (() => {
     if (!owners) {
       owners = new Map();
       const all = [...layouts.values()].sort((a, b) => (a === STAND_IN) - (b === STAND_IN));
-      for (const l of all) for (const v of [...Object.values(l.pieces || {}), ...Object.values(l.roles)].flat()) if (!owners.has(v)) owners.set(v, l);
+      for (const l of all) for (const v of tilesOf(l)) if (!owners.has(v)) owners.set(v, l);
     }
     return owners.get(t) || null;
   }
@@ -388,8 +411,20 @@ export const Autotile = (() => {
       const roles = {};
       for (const m of masks) { const r = roleOf(m); if (!(r in roles)) roles[r] = pieces[m]; }
       const plain = (v) => (Array.isArray(v) ? v[0] : v);
+      // motifs (website#217): kept when well formed, with tiles of their own; a bad one is left out
+      // (the set still auto tiles) and said
+      const motifs = [];
+      if (Array.isArray(set.motifs)) set.motifs.forEach((mo, k) => {
+        const size = mo && Array.isArray(mo.size) ? mo.size : [];
+        const [w, h] = size, tiles = mo && Array.isArray(mo.tiles) ? mo.tiles : [];
+        const fits = size.length === 2 && [w, h].every((v) => Number.isInteger(v) && v >= 1 && v <= 8) && w * h >= 2 && tiles.length === w * h;
+        const own = fits && tiles.every((t) => ok(t) && !(seen.has(t)) && tiles.indexOf(t) === tiles.lastIndexOf(t));
+        if (!own) { errors.push(`set ${id}: motif ${k + 1} left out (its size or tiles don't fit)`); return; }
+        tiles.forEach((t) => seen.set(t, si));
+        motifs.push({ w, h, tiles: [...tiles] });
+      });
       out.push({ id, name: `${base}${set.name || id}`, roles, pieces, spec: true, version: 2,
-        fallback: [plain(pieces[0]), plain(pieces[255]), plain(pieces[masks[0]])].find(Number.isInteger) });
+        fallback: [plain(pieces[0]), plain(pieces[255]), plain(pieces[masks[0]])].find(Number.isInteger), ...(motifs.length ? { motifs } : {}) });
     });
     if (!out.length && !errors.length) errors.push("no sets");
     return { layouts: out, errors };
