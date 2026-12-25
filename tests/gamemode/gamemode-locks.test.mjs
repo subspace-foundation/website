@@ -15,8 +15,29 @@ test("a zone that offers nothing locks every value, each with the reason, and wr
   assert.equal(p.write.length, 0);
   assert.equal(p.same, 0);
   assert.equal(p.locked.length, Object.keys(L.intended(ctf())).length);
-  for (const x of p.locked) assert.equal(x.reason, L.NOT_OFFERED, x.id);
-  assert.match(L.lockedWords(p), /^\d+ settings stay as they are: this zone doesn't let arena owners set them\.$/);
+  for (const x of p.locked) assert.equal(x.reason, x.id.startsWith("GameMode:") ? L.neverSent("GameMode", "x") : L.NOT_OFFERED, x.id);
+  assert.match(L.lockedWords(p), /^\d+ settings stay as they are: this zone doesn't let arena owners set them, or a Foundation server doesn't read them\.$/);
+});
+
+test("Soccer:Mode and GameMode settings are never sent, even when the zone offers them or has OwnerSettings all", () => {
+  const t = T.find("powerball");
+  const data = { ships: t.ships, game: t.game };
+  assert.ok("Soccer:Mode" in L.intended(data), "Powerball means a goal layout");
+  const offered = [
+    { section: "Soccer", key: "Mode", type: { type: "text" }, value: null },
+    { section: "GameMode", key: "WinScore", type: int(0, 100), value: null },
+    { section: "Soccer", key: "BallCount", type: int(1, 8), value: null },
+  ];
+  for (const [settings, all] of [[offered, false], [offered, true], [[], true]]) {
+    const p = L.applyPlan(data, settings, all);
+    assert.ok(!p.write.some((w) => /^soccer$/i.test(w.section) && /^mode$/i.test(w.key)), "no Soccer:Mode");
+    assert.ok(!p.write.some((w) => /^gamemode$/i.test(w.section)), "no GameMode:*");
+    assert.match(p.locked.find((x) => x.id === "Soccer:Mode").reason, /oss-server#572/);
+    assert.match(p.locked.find((x) => x.id === "GameMode:WinScore").reason, /doesn't read GameMode settings/);
+  }
+  assert.ok(L.applyPlan(data, offered, false).write.some((w) => w.key === "BallCount"), "the rest still go");
+  assert.equal(L.canSet("Soccer:Mode", offered, true), false);
+  assert.equal(L.canSet("GameMode:WinScore", offered, true), false);
 });
 
 test("only the owner settings the zone lists are written, clamped to the zone's range", () => {
@@ -47,8 +68,11 @@ test("a value the arena holds already is counted, not written", () => {
 
 test("OwnerSettings all writes every value the zone doesn't lock, as the mode means it", () => {
   const p = L.applyPlan(ctf(), [], true);
-  assert.equal(p.locked.length, 0);
-  assert.equal(p.write.length, Object.keys(L.intended(ctf())).length);
+  const names = Object.keys(L.intended(ctf()));
+  const never = names.filter((n) => L.neverSent(...n.split(":")));
+  assert.ok(never.length > 0 && never.every((n) => n.startsWith("GameMode:")));
+  assert.deepEqual(p.locked.map((x) => x.id).sort(), never.sort(), "only what a Foundation server doesn't read");
+  assert.equal(p.write.length, names.length - never.length);
 });
 
 test("OwnerSettings all still locks what the zone always locks, with the zone's reason", () => {
@@ -64,8 +88,10 @@ test("OwnerSettings all still locks what the zone always locks, with the zone's 
 test("a bool and a choice take the zone's types", () => {
   const settings = [
     { section: "Team", key: "ForceEvenTeams", type: { type: "bool" }, value: "0" },
-    { section: "Flag", key: "FlagMode", type: { type: "choice", choices: ["0", "1", "2"] }, value: null },
+    { section: "Flag", key: "FlagMode", type: { type: "choice", options: ["0", "1", "2"] }, value: null },
   ];
+  // the zone's shape is type.options (zone-link); a `choices` member is not the zone's and reads as text
+  assert.deepEqual(L.specsFrom([{ section: "Flag", key: "FlagMode", type: { type: "choice", choices: ["0"] } }], ["Flag:FlagMode"])["Flag:FlagMode"], { type: "text" });
   const specs = L.specsFrom(settings, ["Team:ForceEvenTeams", "Flag:FlagMode", "Warbird:Gravity"]);
   assert.deepEqual(specs["Team:ForceEvenTeams"], { type: "bool" });
   assert.deepEqual(specs["Flag:FlagMode"], { type: "enum", choices: ["0", "1", "2"] });

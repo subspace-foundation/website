@@ -109,13 +109,13 @@ function raw(game) {
     "Misc:ShipChangeInterval": ticks(t.shipChangeSec),
     "Kill:FixedKillReward": s.kill === "fixed" ? +s.fixedKill : -1,
     "Misc:TeamKillPoints": b(s.teamKills),
-    // The plugin's round clock (ArenaOwnership.FlagHold.cs), not Misc:TimedGame: a flag win can start the next
+    // The Dare zone's round clock, not Misc:TimedGame: a flag win can start the next
     // round, and at zero the team with the most flags wins. TimedGame 0 so the server's clock stays out of it.
     "Misc:TimedGame": 0,
     "GameMode:RoundTime": Math.round(Math.max(0, +g.time.minutes || 0) * 6000),
     "Misc:TimerWarnings": g.time.warnings.map((w) => Math.round(+w)).filter((w) => w > 0).join(","),
     "GameMode:Attach": attach(g).join(", ") || "None",
-    // the zone's rules (ArenaOwnership.Rules.cs)
+    // the Dare zone's own rule setting
     "GameMode:Rule": g.objective === "ctf" ? "Ctf" : g.objective === "holdbase" ? "HoldBase" : "None",
     "GameMode:Lives": livesOf(g),
     "GameMode:WinScore": Math.max(0, Math.round(+s.winScore || 0)),
@@ -133,7 +133,7 @@ function raw(game) {
         "Flag:FlagCount": g.objective === "rabbit" ? 1 : +f.count,
         "Flag:WinDelay": ticks(f.holdSec),
         "Flag:FlagReward": +s.winReward,
-        "GameMode:FlatFlagReward": b(s.winScale !== "players"), // the plugin's flag rule pays it (ArenaOwnership.FlagHold.cs)
+        "GameMode:FlatFlagReward": b(s.winScale !== "players"), // the Dare zone's flag rule pays it
         "Flag:SplitPoints": b(s.split),
         "Flag:DropOwned": 1,
         "Flag:DropCenter": b(f.dropCenter),
@@ -176,7 +176,7 @@ function raw(game) {
       break;
     case "king":
       Object.assign(v, noFlags, noBall, noPeriodic, {
-        "King:DeathCount": +k.deaths, "King:MinPlayers": +k.minPlayers, // as written: Koth pays nothing and the plugin pays GameMode:KingReward (ArenaOwnership.KingReward.cs)
+        "King:DeathCount": +k.deaths, "King:MinPlayers": +k.minPlayers, // as written: the classic king game pays nothing and the Dare zone pays GameMode:KingReward
         "King:RewardFactor": s.kingScale === "players" ? +s.kingReward : 0,
         "GameMode:KingReward": s.kingScale === "players" ? 0 : +s.kingReward, "King:AutoStart": 1,
       });
@@ -262,8 +262,8 @@ const TEAM_NAMES = ["Red", "Blue", "Green", "Yellow"];
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // ---- capture the flag on a map: its Game labels, or a classic map's own flags and team regions ----
-// Kept in step with Dare.Arenas.Core.CtfLayout (the server's check): tests/ctf-layout-vectors.json runs
-// through both.
+// Kept in step with the Dare zone's own map check: the same layout vectors run
+// through both there.
 const N = 1024;
 const TEAM_WORDS = ["red", "blue", "green", "yellow"];
 const NUMBERED = /(?:^|[^a-z])(?:team|freq|base|side)[\s_-]*([0-9])(?![0-9])/;

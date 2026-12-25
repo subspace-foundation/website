@@ -33,7 +33,7 @@
 import * as G from "./gamemode-ships.js";
 import * as R from "./gamemode-rules.js";
 import * as T from "./gamemode-templates.js";
-import { applyPlan, canSet, specsFrom, intended, lockedWords, NOT_OFFERED } from "./gamemode-locks.js";
+import { applyPlan, canSet, specsFrom, intended, lockedWords, neverSent, NOT_OFFERED } from "./gamemode-locks.js";
 import { lockedReason, previewLines, cannotPreview, localPreview } from "./owner-settings.js";
 import { batches } from "./settings-file.js";
 
@@ -87,12 +87,21 @@ export function newData(start, experience) {
 }
 
 /** The modes kept in `storage`: [{ id, name, data }], or [] when none or unreadable. */
-export function loadModes(storage) {
-  try {
-    const list = JSON.parse((storage && storage.getItem(STORE_KEY)) || "[]");
-    return Array.isArray(list) ? list.filter((m) => m && typeof m.id === "string" && typeof m.name === "string" && m.data && typeof m.data === "object")
-      .slice(0, MAX_MODES).map((m) => ({ id: m.id, name: m.name.slice(0, NAME_CHARS), data: normalise(m.data) })) : [];
-  } catch { return []; }
+export function loadModes(storage) { return readModes(storage).modes; }
+
+/** The modes kept in `storage`, and whether what is kept there could be read: { modes, readable }.
+    Nothing kept reads as no modes; a value that won't parse, isn't a list, or a storage that throws
+    is unreadable, and the editor then never writes over it (it may be another version's). */
+export function readModes(storage) {
+  let raw;
+  try { raw = storage ? storage.getItem(STORE_KEY) : null; } catch { return { modes: [], readable: false }; }
+  if (raw === null || raw === undefined) return { modes: [], readable: true };
+  let list;
+  try { list = JSON.parse(raw); } catch { return { modes: [], readable: false }; }
+  if (!Array.isArray(list)) return { modes: [], readable: false };
+  const modes = list.filter((m) => m && typeof m.id === "string" && typeof m.name === "string" && m.data && typeof m.data === "object")
+    .slice(0, MAX_MODES).map((m) => ({ id: m.id, name: m.name.slice(0, NAME_CHARS), data: normalise(m.data) }));
+  return { modes, readable: true };
 }
 
 /** Keeps `modes` in `storage`; false when the browser refuses (full, or private browsing). */
@@ -130,7 +139,46 @@ export function panelSettings(id, game) {
 export function lockOf(name, settings, all) {
   if (canSet(name, settings, all)) return "";
   const i = name.indexOf(":");
-  return lockedReason(name.slice(0, i), name.slice(i + 1)) || NOT_OFFERED;
+  return neverSent(name.slice(0, i), name.slice(i + 1)) || lockedReason(name.slice(0, i), name.slice(i + 1)) || NOT_OFFERED;
+}
+
+/** What the map checks read from an arena's map: its packed tile entries (lvl-view.js decodeLvl:
+    x in bits 0-11, y in 12-23, the tile in 24-31) and its Game labels (map/labels.js fromRegions).
+    { flags, goals, flagTiles: [[x, y]], labels }: flag tiles are 170, goal tiles 172. */
+export function mapFacts(tiles, labels) {
+  let flags = 0, goals = 0;
+  const flagTiles = [];
+  for (const v of tiles || []) {
+    const t = v >>> 24;
+    if (t === 170) { flags++; flagTiles.push([v & 0xfff, (v >>> 12) & 0xfff]); } else if (t === 172) goals++;
+  }
+  return { flags, goals, flagTiles, labels: Array.isArray(labels) ? labels : [] };
+}
+
+/** The map check for objective `game` on map facts `m` (mapFacts), as the Dare zone's editor gave
+    it: { warn, text } or null (nothing to say). `arena` names the arena in the words. */
+export function mapCheck(game, m, arena) {
+  if (!m || !game) return null;
+  const o = game.objective;
+  const s = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  if (o === "turf") return m.flags ? { warn: false, text: `${arena}'s map has ${s(m.flags, "flag")}.` } : { warn: true, text: `Turf needs flags on the map, and ${arena}'s map has none.` };
+  if (o === "powerball" && !m.goals) return { warn: true, text: `Powerball needs goals on the map, and ${arena}'s map has none.` };
+  const parts = [];
+  if (o === "powerball") {
+    parts.push(`${arena}'s map has ${s(m.goals, "goal tile")}.`);
+    const balls = m.labels.filter((l) => l.kind === "ballspawn").length;
+    parts.push(balls ? `Balls start at the map's ${s(balls, "ball spawn label")}.` : "Balls start in the middle of the map; place Ball spawn labels in the map editor to choose.");
+  }
+  if (["carryall", "ownall", "rabbit"].includes(o)) {
+    const f = m.labels.find((l) => l.kind === "flagspawn");
+    parts.push(f ? `Flags appear at the map's Flag spawn area (${f.x}, ${f.y}, radius ${f.r}).` : "Flags appear near the middle of the map; place a Flag spawn area label in the map editor to choose.");
+  }
+  if (RULE_GAMES.includes(o)) {
+    const check = R.labelCheck(game, m.labels, m.flagTiles);
+    if (!check.ok) return { warn: true, text: `${check.lines.join(" ")} Add them in the map editor's Game labels.` };
+    parts.push(...check.lines);
+  }
+  return parts.length ? { warn: false, text: parts.join(" ") } : null;
 }
 
 /* ------------------------------------------------------------ the editor */
@@ -154,11 +202,13 @@ function el(tag, attrs, ...kids) {
 /** Shows the editor in `box`. ctx: { arena, settings() (arena_content's owner settings), all
     (OwnerSettings all), ask(op, args) (the zone, as the arena's page asks it), timersHref,
     bundles() (back to the game modes list), storage (default localStorage), onApplied(written)
-    (the { section, key, value } the zone set) }. */
+    (the { section, key, value } the zone set, also after a write that stopped partway),
+    writesPerMinute (the zone's WritesPerMinute, zone_info's policy.writes_per_minute) }. */
 export function showGameModeEditor(box, ctx) {
   doc = box.ownerDocument || doc;
   const storage = ctx.storage || (typeof localStorage !== "undefined" ? localStorage : null);
-  const st = { modes: loadModes(storage), id: null, data: null, open: null, tab: "objective", step: 0, making: null, asking: null, preview: null };
+  const read = readModes(storage);
+  const st = { modes: read.modes, readable: read.readable, id: null, data: null, open: null, tab: "objective", step: 0, making: null, asking: null, preview: null, map: null, mapAsked: false };
   const settings = () => (typeof ctx.settings === "function" ? ctx.settings() : ctx.settings) || [];
   const all = ctx.all === true;
   const top = el("div", { class: "gm" });
@@ -180,9 +230,11 @@ export function showGameModeEditor(box, ctx) {
   function keep() {
     const m = current();
     if (m) m.data = st.data;
+    if (!st.readable) { say("Not kept: the game modes this browser keeps couldn't be read, so they aren't written over. Your changes are still here until you leave.", "err"); return; }
     if (!saveModes(storage, st.modes)) say("Not kept: this browser won't keep it (full, or private browsing). Your changes are still here until you leave.", "err");
   }
-  function changed() { keep(); renderBody(); }
+  // an edit closes the apply preview (and stops its dry run): its plan is no longer the mode's
+  function changed() { st.preview = null; keep(); renderBody(); }
   function open(id) {
     const m = st.modes.find((x) => x.id === id);
     st.id = m ? m.id : null; st.data = m ? normalise(m.data) : null;
@@ -442,7 +494,27 @@ export function showGameModeEditor(box, ctx) {
       else c.addEventListener("click", () => setG((x) => { x.objective = o.id; }));
       cards.append(c);
     }
-    return [el("p", { class: "gm-q", text: "What do pilots try to do?" }), cards];
+    return [el("p", { class: "gm-q", text: "What do pilots try to do?" }), cards, mapNote()];
+  }
+
+  // ---- the map check: what the objective needs on the arena's map ------------------------------
+  /** Reads the arena's map once (ctx.map(): { tiles, labels } or null); no note while unread. */
+  function loadMap() {
+    if (st.mapAsked || typeof ctx.map !== "function") return;
+    st.mapAsked = true;
+    Promise.resolve().then(() => ctx.map()).then((m) => {
+      if (!m) return;
+      st.map = mapFacts(m.tiles, m.labels);
+      if (st.data) renderBody();
+    }, () => { /* no map check */ });
+  }
+  function mapNote() {
+    loadMap();
+    const c = mapCheck(game(), st.map, ctx.arena);
+    if (!c) return null;
+    const note = el("div", { class: c.warn ? "gm-map gm-warn" : "gm-map hint" }, el("span", { text: `${c.text} ` }));
+    if (ctx.mapHref) note.append(el("a", { class: "link", href: ctx.mapHref, text: c.warn ? "Fix the map" : "Open the map editor" }));
+    return note;
   }
 
   function teamsPanel() {
@@ -555,12 +627,15 @@ export function showGameModeEditor(box, ctx) {
         c.addEventListener("click", () => setG((x) => { x.ball.layout = l.id; }));
         layouts.append(c);
       }
-      out.push(row("Goals each team defends", "Goals are the goal tiles on your map.", layouts));
+      const layoutLock = lockOf("Soccer:Mode", settings(), all);
+      if (layoutLock) for (const c of layouts.children) c.disabled = true;
+      out.push(row("Goals each team defends", layoutLock ? `Locked: ${layoutLock}. Any goal tile scores.` : "Goals are the goal tiles on your map.", layouts));
       out.push(row("Ball bounces off walls", "", yesNo(b.bounce, (v) => setG((x) => { x.ball.bounce = v; }), "Ball bounces")));
       out.push(row("Carrier can fire guns", "", yesNo(b.guns, (v) => setG((x) => { x.ball.guns = v; }), "Carrier guns")));
       out.push(row("Carrier can fire bombs", "", yesNo(b.bombs, (v) => setG((x) => { x.ball.bombs = v; }), "Carrier bombs")));
       out.push(row("Win by", "Goals ahead needed to win; 0 for any lead.", numBox(b.winBy, 0, 100, (v) => setG((x) => { x.ball.winBy = v; }), "Win by", "goals")));
     }
+    out.push(mapNote());
     return out;
   }
 
@@ -735,6 +810,7 @@ export function showGameModeEditor(box, ctx) {
     box.append(status);
     renderBody();
     const lines = [];
+    const refused = new Set();
     let local = false;
     for (const part of batches(plan.write)) {
       const r = await ctx.ask("set_arena_settings", { name: ctx.arena, changes: part, dry_run: true });
@@ -745,15 +821,29 @@ export function showGameModeEditor(box, ctx) {
         status.textContent = `The zone refused: ${(r.error && r.error.message) || "nothing was applied."}`;
         return;
       }
-      lines.push(...previewLines(settings(), (r.data && r.data.ok) || {}, all));
+      const answer = (r.data && r.data.ok) || {};
+      for (const x of answer.refused || []) refused.add(`${x.section}:${x.key}`.toLowerCase());
+      lines.push(...previewLines(settings(), answer, all));
     }
     if (local) lines.splice(0, lines.length, ...previewLines(settings(), localPreview(settings(), plan.write), all));
+    // The zone takes a batch whole or not at all, so a refused setting would stop its batch and
+    // leave the arena half changed: what it would refuse is left out, and said.
+    const sending = { ...plan, write: plan.write.filter((w) => !refused.has(`${w.section}:${w.key}`.toLowerCase())) };
     status.textContent = local ? "This zone can't preview: these are the changes as the editor works them out." : `What would change in ${ctx.arena}:`;
     box.append(el("ul", { class: "gm-lines" }, ...lines.map((l) => el("li", { class: l.kind === "refused" ? "gm-locked" : "", text: l.text }))));
-    const go = el("button", { type: "button", class: "btn btn-primary", text: `Apply ${plan.write.length} change${plan.write.length === 1 ? "" : "s"}` });
+    if (refused.size) box.append(el("p", { class: "gm-lock hint", text: `The zone would refuse ${refused.size} of these, so ${refused.size === 1 ? "it is" : "they are"} left out${sending.write.length ? `: the other ${sending.write.length} can still be applied` : ""}.` }));
+    const writes = batches(sending.write).length;
+    const wpm = Number(ctx.writesPerMinute);
+    if (writes > 1) {
+      box.append(el("p", { class: wpm > 0 && writes > wpm ? "gm-lock hint" : "hint", text: wpm > 0 && writes > wpm
+        ? `Applying takes ${writes} writes, more than the ${wpm} a minute this zone allows: it would stop partway, with the first ${wpm} applied. Apply again after a minute for the rest.`
+        : `Applying takes ${writes} writes (at most 64 settings each).` }));
+    }
     const cancel = el("button", { type: "button", class: "btn btn-text btn-sm", text: "Cancel" });
     cancel.addEventListener("click", () => { st.preview = null; renderBody(); });
-    go.addEventListener("click", () => write(plan, go));
+    if (!sending.write.length) { box.append(el("div", { class: "gm-nav" }, cancel)); return; }
+    const go = el("button", { type: "button", class: "btn btn-primary", text: `Apply ${sending.write.length} change${sending.write.length === 1 ? "" : "s"}` });
+    go.addEventListener("click", () => write(sending, go));
     box.append(el("div", { class: "gm-nav" }, cancel, go));
   }
 
@@ -767,6 +857,8 @@ export function showGameModeEditor(box, ctx) {
       if (!r || !r.ok) {
         go.disabled = false;
         say(`${done ? `${done} settings were applied, then the zone ` : "The zone "}${!r ? "didn't answer" : `refused: ${(r.error && r.error.message) || "see the preview"}`}.`, "err");
+        // the batches before it stay applied: the page's copy of the arena's settings follows them
+        if (written.length && ctx.onApplied) ctx.onApplied(written);
         return;
       }
       done += part.length;

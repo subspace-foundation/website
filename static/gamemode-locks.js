@@ -20,6 +20,15 @@ import * as Rules from "./gamemode-rules.js";
 /** Why a value the zone doesn't offer is locked, when the zone gives no reason of its own. */
 export const NOT_OFFERED = "this zone doesn't let arena owners set it";
 
+/** Why a value is never sent to a Foundation zone, whatever it offers owners: the server doesn't
+    read it, or reads it differently from the clients. "" when it may be sent. */
+export function neverSent(section, key) {
+  const s = String(section).toLowerCase(), k = String(key).toLowerCase();
+  if (s === "gamemode") return "a Foundation server doesn't read GameMode settings (the Dare zone's own)";
+  if (s === "soccer" && k === "mode") return "the server and the clients read which goal is whose differently until oss-server#572";
+  return "";
+}
+
 /** The spec the editor's modules write every value against when no zone narrows it: the value as
     the mode means it, unclamped. */
 const ANY = new Proxy({}, { get: (_, name) => (typeof name === "string" ? { type: "text" } : undefined), has: () => true });
@@ -49,7 +58,7 @@ export function specsFrom(settings, names) {
     const num = (x) => (x !== null && x !== undefined && x !== "" && Number.isFinite(Number(x)) ? Number(x) : null);
     if (t.type === "int") out[name] = { type: "int", min: num(t.min), max: num(t.max) };
     else if (t.type === "bool") out[name] = { type: "bool" };
-    else if (t.type === "choice" && Array.isArray(t.choices)) out[name] = { type: "enum", choices: t.choices.map(String) };
+    else if (t.type === "choice" && Array.isArray(t.options)) out[name] = { type: "enum", choices: t.options.map(String) };
     else out[name] = { type: "text" };
   }
   return out;
@@ -80,7 +89,9 @@ export function applyPlan(data, settings, all = false) {
   for (const name of names) {
     const [section, key] = split(name);
     const listed = have.get(idOf(section, key));
-    if (!listed && !(all === true && !lockedReason(section, key))) {
+    const never = neverSent(section, key);
+    if (never) { locked.push({ id: name, value: want[name], reason: never }); continue; }
+    if (!listed &&!(all === true && !lockedReason(section, key))) {
       locked.push({ id: name, value: want[name], reason: lockedReason(section, key) || NOT_OFFERED });
       continue;
     }
@@ -93,6 +104,7 @@ export function applyPlan(data, settings, all = false) {
 
 /** Whether the zone lets an owner set "Section:Key" (for drawing a control locked). */
 export function canSet(name, settings, all = false) {
+  if (neverSent(...split(name))) return false;
   if (byId(settings).has(idOf(...split(name)))) return true;
   return allowed(name, settings, all);
 }
@@ -101,5 +113,5 @@ export function canSet(name, settings, all = false) {
 export function lockedWords(plan) {
   const n = plan.locked.length;
   if (!n) return "";
-  return `${n} ${n === 1 ? "setting stays" : "settings stay"} as they are: this zone doesn't let arena owners set ${n === 1 ? "it" : "them"}.`;
+  return `${n} ${n === 1 ? "setting stays" : "settings stay"} as ${n === 1 ? "it is" : "they are"}: this zone doesn't let arena owners set ${n === 1 ? "it" : "them"}, or a Foundation server doesn't read ${n === 1 ? "it" : "them"}.`;
 }

@@ -1587,14 +1587,18 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       },
       armory: armoryCtx,
       graphicsSources,
-      // Make your own: the game mode editor in the wizard's place (gamemode-editor.js, website#339)
-      makeOwn: () => {
+      // Make your own: the game mode editor in the wizard's place (gamemode-editor.js, website#339),
+      // where the zone lets owners write settings (as the classic modes)
+      makeOwn: !classicOk ? undefined : () => {
         addBox.replaceChildren();
         addBox.wizard = null;
         showGameModeEditor(addBox, {
-          arena: name, settings: () => ownerSettings, all: allSettings,
+          arena: name, settings: () => ownerSettings, all: allSettings, writesPerMinute: policy && policy.writes_per_minute,
           ask: async (op, args) => { const r = await ask(zid, op, args); return left() ? null : r; },
           timersHref: `/my-arenas/#${new URLSearchParams({ zone: zid, arena: name, tab: "timers" })}`,
+          // the map checks: the map's tiles and Game labels, as the wizard reads them
+          map: () => Promise.all([arenaMap(), mapLabels()]).then(([{ map }, labels]) => (map ? { tiles: map.tiles, labels: labels || [] } : null)),
+          mapHref: editorHref(zid, name, `/my-arenas/#${new URLSearchParams({ zone: zid, arena: name, tab: "mode" })}`),
           bundles: () => showAdd(),
           onApplied: (done) => { ownerSettings = settingsAfter(ownerSettings, done); after(); },
         });
