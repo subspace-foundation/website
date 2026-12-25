@@ -10,7 +10,7 @@ import { ownerEditors } from "./editors.mjs";
 import {
   zoneHasOwnerFeatures, featuresMax, ownerList, ownerOf, ownerFields, installable, settingsArgs,
   installArgs, fieldProblem, valueWords, stateWords, featureRefusal, FEATURES_DEFAULT,
-  placedValues, placedWords, needsPlacing, SPOTS_NOTE, DRY_RUN_GAP,
+  placedValues, placedWords, needsPlacing, SPOTS_NOTE, DRY_RUN_GAP, zonePacksOf,
 } from "../../static/zone-owner-features.js";
 import { schemaFor, packChoiceSettings, packChoiceLabel, readForm, needsValue } from "../../static/zone-features.js";
 import { Elvl } from "../../static/map/elvl.js";
@@ -133,11 +133,26 @@ const entry = (f, settings = {}, state = "running") => ({ id: f.id, version: f.v
 /** `dry`: how the zone answers set_arena_feature_settings' dry_run (zone-link 0.30.0): a list of the
     problems it would refuse (default none), or "old", a zone before 0.30.0 that answers bad_request.
     `refuse` is for the writes alone, as a zone whose state changed after the dry run. */
-function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap(), zoneFeats = [], pending = null, mapMeta = null, getMap = null, dry = [], settings = [] } = {}) {
+function fakeSite({ refuse = {}, more = {}, ops = OPS, installed = [entry(ROUND, { RoundSecs: "300" })], catalogue = [FLAG, ROUND, STAFF], map = arenaMap(), zoneFeats = [], pending = null, mapMeta = null, getMap = null, dry = [], settings = [], zonePacks = null, packDry = [] } = {}) {
   const calls = [];
   let features = structuredClone(installed);
   const zoneError = (zone_code, detail = {}) => [409, { error: { code: "zone_error", message: "The zone said no.", zone_code, detail } }];
+  // zonePacks (website#549): arena_zone_packs' packs, or null for a site that doesn't relay it
+  // (unknown_op); packDry: the problems set_arena_zone_pack's dry run finds
+  const packs = zonePacks ? structuredClone(zonePacks) : null;
   const answer = (op, a) => {
+    if (op === "arena_zone_packs") return packs ? [200, { ok: { arena: a.name, packs: structuredClone(packs) } }] : [400, { error: { code: "unknown_op", message: "" } }];
+    if (op === "set_arena_zone_pack") {
+      const p = packs && packs.find((x) => x.pack_id === a.pack_id);
+      if (!p) return zoneError("no_such_pack");
+      const bad = new Set(packDry.map((x) => x.key.toLowerCase()));
+      const changes = Object.entries(a.settings).sort(([x], [y]) => (x < y ? -1 : 1))
+        .filter(([k, v]) => !bad.has(k.toLowerCase()) && (p.arena[k] ?? null) !== v)
+        .map(([k, v]) => ({ key: k, old: p.arena[k] ?? null, new: v }));
+      if (a.dry_run) return [200, { ok: { arena: a.name, pack_id: a.pack_id, dry_run: true, changes, refused: structuredClone(packDry) } }];
+      for (const [k, v] of Object.entries(a.settings)) { if (v === null) delete p.arena[k]; else p.arena[k] = v; }
+      return [200, { ok: { arena: a.name, changes, pack: structuredClone(p) } }];
+    }
     if (op === "set_arena_feature_settings" && a.dry_run !== undefined) {
       if (dry === "old") return zoneError("bad_request");
       const f = features.find((x) => x.id === a.id);
@@ -1669,4 +1684,116 @@ test("a kept option goes once the arena's value is one the owner can pick, chang
   await field(part, "Lives").type_("4");
   await submit();
   assert.deepEqual(sent(fetch, "set_arena_feature_settings").slice(before).map((x) => x.settings), [{ Lives: "4" }]);
+});
+
+/* ------------------------------------------------- the zone's own packs' look (website#549) */
+
+/** An invented zone HUD pack with HUD_LOOK; the zone set its team colours, the arena its banner. */
+const ZONE_HUD = (more = {}) => ({
+  pack_id: "example.zone-hud", version: "1.0.0", sha256: "b".repeat(64), required: true, feature: false,
+  zone: { "look.team_colors": "#112233;#445566" }, arena: { "look.banner": "neon" }, look: HUD_LOOK, ...more,
+});
+const packSite = (packs = [ZONE_HUD()], more = {}, extra = {}) => fakeSite({ zonePacks: packs, more: { owner_writes: ["settings", "look"], ...more }, ...extra });
+const packWrites = (fetch) => sent(fetch, "set_arena_zone_pack").filter((a) => !a.dry_run);
+const packDryRuns = (fetch) => sent(fetch, "set_arena_zone_pack").filter((a) => a.dry_run === true);
+const until = async (cond, ms = DRY_RUN_GAP + 3000) => { const end = Date.now() + ms; while (!cond() && Date.now() < end) await tick(); };
+
+test("website#549: zonePacksOf reads arena_zone_packs, leaving out packs without a look and any refusal", () => {
+  const r = { ok: true, data: { ok: { arena: "duel-pit", packs: [ZONE_HUD(), { pack_id: "example.bare", version: "1.0.0", look: null }, { pack_id: "", look: HUD_LOOK }] } } };
+  const list = zonePacksOf(r);
+  assert.deepEqual(list.map((p) => p.pack_id), ["example.zone-hud"]);
+  assert.deepEqual(list[0].arena, { "look.banner": "neon" });
+  assert.deepEqual(list[0].zone, { "look.team_colors": "#112233;#445566" });
+  assert.equal(list[0].required, true);
+  assert.equal(list[0].feature, false);
+  assert.deepEqual(zonePacksOf({ ok: false, data: { error: { code: "unknown_op" } } }), []);
+  assert.deepEqual(zonePacksOf(null), []);
+});
+
+test("website#549: an owner opens a zone pack's Look for the arena, the zone's values beneath, checked then applied with set_arena_zone_pack", async () => {
+  const fetch = packSite();
+  const { part } = await openFeatures(fetch);
+  assert.deepEqual(sent(fetch, "arena_zone_packs"), [{ name: "duel-pit" }], "the arena's zone packs asked once");
+  const zp = group(part, "Zone packs");
+  assert.ok(zp, "a Zone packs part");
+  assert.match(words(zp), /example\.zone-hud 1\.0\.0/);
+  assert.match(words(zp), /Required/);
+  await byLabel(zp, "Look of example.zone-hud").click();
+  await settle();
+  const box = lookBox(zp);
+  assert.ok(box, "the Look editor, in the Zone packs part");
+  assert.equal(lookRow(box, "banner").all().find((e) => e.type === "radio" && e.checked).value, "neon", "the arena's own value");
+  assert.deepEqual(lookRow(box, "team_colors").all().filter((e) => e.className.includes("lk-hex")).map((e) => e.value), ["#112233", "#445566"], "else the zone's");
+  assert.ok(!box.all().some((e) => /lk-locked/.test(e.className)), "every look setting is the owner's: a zone pack has no [owner]");
+  await lookRow(box, "capture_text").querySelector("input").type_("{team} SCORES");
+  await box.button("Save…").click();
+  await until(() => packDryRuns(fetch).length === 1 && !box.button("Save…").disabled);
+  assert.deepEqual(packDryRuns(fetch), [{ name: "duel-pit", pack_id: "example.zone-hud", settings: { "look.capture_text": "{team} SCORES" }, dry_run: true }], "the zone checks first");
+  assert.equal(packWrites(fetch).length, 0, "Save… only reviews");
+  assert.match(words(box), /The zone checked these and would take them/);
+  await box.querySelector(".lk-review").button("Apply").click();
+  await settle();
+  assert.deepEqual(packWrites(fetch), [{ name: "duel-pit", pack_id: "example.zone-hud", settings: { "look.capture_text": "{team} SCORES" } }]);
+  assert.match(words(box), /Applied\. Players in the arena see the new look now\./);
+  assert.equal(writes(fetch).length, 0, "no bundle's settings are written");
+  // the zone's answer is the arena's values now: the reset takes both away
+  await box.button("Reset to the zone's look").click();
+  await settle();
+  await box.querySelector(".lk-review").button("Apply").click();
+  await settle();
+  assert.deepEqual(packWrites(fetch)[1].settings, { "look.banner": null, "look.capture_text": null });
+});
+
+test("website#549: the zone's dry run refuses a value: it shows on its control and nothing is written", async () => {
+  const fetch = packSite([ZONE_HUD()], {}, { packDry: [{ arena: "duel-pit", key: "look.banner", problem: "invalid" }] });
+  const { part } = await openFeatures(fetch);
+  const zp = group(part, "Zone packs");
+  await byLabel(zp, "Look of example.zone-hud").click();
+  await settle();
+  const box = lookBox(zp);
+  const classic = lookRow(box, "banner").all().find((e) => e.type === "radio" && e.value === "classic");
+  for (const r of lookRow(box, "banner").all().filter((e) => e.type === "radio")) r.checked = r === classic;
+  await classic.fire("change");
+  await box.button("Save…").click();
+  await until(() => packDryRuns(fetch).length === 1 && !box.button("Save…").disabled);
+  assert.match(words(lookRow(box, "banner")), /The zone did not take this value in duel-pit\./);
+  assert.equal(packWrites(fetch).length, 0);
+});
+
+test("website#549: a pack a bundle running here carries, a zone that doesn't let owners set looks, and no rights: no Look button, and why", async () => {
+  const cases = [
+    [packSite([ZONE_HUD({ feature: true })]), {}, /its look comes from that bundle's Look/],
+    [packSite([ZONE_HUD()], { owner_writes: ["settings"] }), {}, /doesn't let owners change looks/],
+    [packSite(), { rights: { caps: new Set(["arena_bots"]), bundles: new Set() } }, /Your rights in this arena don't include its looks/],
+  ];
+  for (const [fetch, opts, why] of cases) {
+    const body = await ownerEditors(fetch, ZID, { arena: "duel-pit", ...opts });
+    await settle();
+    const zp = group(group(body, "Bundles"), "Zone packs");
+    assert.ok(zp, `the part is shown: ${why}`);
+    assert.equal(byLabel(zp, "Look of example.zone-hud"), undefined, `no Look: ${why}`);
+    assert.match(words(zp), why);
+  }
+});
+
+test("website#549: no Zone packs part for a site or zone that doesn't answer arena_zone_packs, or for none with a look", async () => {
+  for (const [fetch, why] of [[fakeSite(), "unknown_op"], [packSite([]), "no packs"]]) {
+    const { part, here } = await openFeatures(fetch);
+    assert.equal(group(part, "Zone packs"), undefined, why);
+    assert.ok(here, `the rest as before: ${why}`);
+  }
+});
+
+test("website#549: with the zone's OwnerLookText off, text is locked for an owner, but not for zonelink_features staff", async () => {
+  for (const [rights, locked] of [[undefined, true], [{ caps: new Set(["arena_settings", "zonelink_features"]), bundles: new Set(["arena_settings"]) }, false]]) {
+    const fetch = packSite([ZONE_HUD()], { owner_look_text: "off" });
+    const body = await ownerEditors(fetch, ZID, { arena: "duel-pit", ...(rights ? { rights } : {}) });
+    await settle();
+    const zp = group(group(body, "Bundles"), "Zone packs");
+    await byLabel(zp, "Look of example.zone-hud").click();
+    await settle();
+    const row = lookRow(lookBox(zp), "capture_text");
+    assert.equal(/lk-locked/.test(row.className), locked, rights ? "staff" : "an owner");
+    assert.equal(/lk-locked/.test(lookRow(lookBox(zp), "banner").className), false, "other settings stay the owner's");
+  }
 });

@@ -38,7 +38,7 @@ CONTROL_OPS = {"arena_controls", "set_arena_privacy", "restart_arena", "cancel_r
 # set_arena_settings: the classic modes (soccer, flag games) the wizard sets up from the arena's own
 # settings (website#436).
 OWNER_FEATURE_OPS = {"arena_content", "install_arena_feature", "set_arena_feature_settings", "remove_arena_feature", "list_features",
-                     "set_arena_settings"}
+                     "set_arena_settings", "arena_zone_packs", "set_arena_zone_pack"}
 # The ops the Bots tab asks for: the player's own arenas, zone-link 0.6.0's bot ops, and the map for
 # a patrol's waypoints and a guard's regions (site-service docs/api.md, the ops endpoint).
 BOTS_OPS = {"list_my_arenas", "list_bots", "set_bots", "get_map"}
