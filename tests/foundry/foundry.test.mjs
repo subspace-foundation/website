@@ -928,3 +928,50 @@ test("a page turn that takes over from a kind being read: the kind filter says w
   assert.equal(root.querySelector("#fd-modes-h")._text, "Game modes");
   assert.equal(kind.value, "mode", "not Maps over game modes");
 });
+
+// Keeping a mode swaps only its keep button, and focus moves to what took its place (website#580).
+
+test("keep a copy: the same card stays, an open See the settings stays open, and focus moves to Add to an arena", async () => {
+  const { card, root } = await open({ modes: { F1: mode("Lava vs Ice", ctf, { NameA: "Lava" }) } });
+  const li = card("Lava vs Ice");
+  assert.equal(li.querySelector(".fd-badges"), null, "no badge row before");
+  await li.button("See the settings").click();
+  await settle();
+  const keep = li.button("Add to my game modes");
+  keep.focus();
+  await keep.click();
+  await settle();
+  assert.equal(card("Lava vs Ice"), li, "the same card, not made again");
+  assert.equal(li.button("Add to my game modes"), null);
+  const add = li.link("Add to an arena");
+  assert.equal(add.href, "/my-arenas/#zone=zmine&add=foundation.ctf&mode=K-F1");
+  assert.equal(root.doc.activeElement, add, "focus on what replaced the button");
+  assert.ok(li.button("Hide the settings"), "the open settings stay open");
+  assert.match(li.textContent, /First team's name: Lava/);
+  const kids = li.children.map((c) => c.className);
+  assert.ok(kids.indexOf("fd-badges") === kids.indexOf("fd-acts") - 1, "the new badge row sits above the buttons");
+  assert.match(li.querySelector(".fd-badges").textContent, /In your Armory/);
+  assert.deepEqual(li.querySelector(".fd-acts").children.map((c) => c._text), ["Add to an arena", "Hide the settings", "Report"]);
+});
+
+test("keep a copy with no zones: focus moves to See My Armory", async () => {
+  const { card, root } = await open({ zones: [] });
+  const li = card("Lava vs Ice");
+  await li.button("Add to my game modes").click();
+  await settle();
+  assert.equal(root.doc.activeElement, li.link("See My Armory"));
+});
+
+test("a refused keep, and a signed-out keep, leave the button and focus where they were", async () => {
+  for (const opts of [{ full: true }, { account: null }]) {
+    const { card, root } = await open(opts);
+    const li = card("Lava vs Ice");
+    const keep = li.button("Add to my game modes");
+    keep.focus();
+    await keep.click();
+    await settle();
+    assert.equal(li.button("Add to my game modes"), keep, "the button stays");
+    assert.equal(root.doc.activeElement, keep, "focus stays");
+    assert.equal(li.querySelector(".fd-badges"), null);
+  }
+});
