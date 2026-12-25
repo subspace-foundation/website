@@ -975,3 +975,47 @@ test("a refused keep, and a signed-out keep, leave the button and focus where th
     assert.equal(li.querySelector(".fd-badges"), null);
   }
 });
+
+// A browser may drop focus from a button while it is disabled; a refused or signed-out keep gives it
+// back (website#588). `blurs` makes the fake button do what such a browser does.
+const blurs = (btn) => {
+  let off = false;
+  Object.defineProperty(btn, "disabled", {
+    get: () => off,
+    set: (v) => { off = v; if (v && btn.doc.activeElement === btn) btn.doc.activeElement = null; },
+  });
+};
+
+test("a refused keep, and a keep that finds the account signed out, give focus back to the keep button", async () => {
+  for (const how of ["full", "signed out"]) {
+    const { doc, root } = page();
+    const base = site();
+    const fetch = async (path, init = {}) => {
+      if (how === "signed out" && /\/keep$/.test(path)) return { ok: false, status: 401, headers: { get: () => null }, json: async () => ({ error: { code: "not_signed_in", message: "" } }) };
+      return base(path, init);
+    };
+    if (how === "full") base.full = true;
+    mount(doc, { fetch, location: { hash: "" }, window: {} });
+    await settle();
+    const li = root.querySelector("#fd-list").children.find((c) => c.querySelector("h3")._text === "Lava vs Ice");
+    const keep = li.button("Add to my game modes");
+    blurs(keep);
+    keep.focus();
+    await keep.click();
+    await settle();
+    assert.equal(li.button("Add to my game modes"), keep, `${how}: the button stays`);
+    assert.equal(doc.activeElement, keep, `${how}: focus is back on it`);
+  }
+});
+
+test("a refused keep doesn't take focus that was elsewhere", async () => {
+  const { card, root } = await open({ full: true });
+  const li = card("Lava vs Ice");
+  const keep = li.button("Add to my game modes");
+  const see = li.button("See the settings");
+  blurs(keep);
+  see.focus();
+  await keep.click();
+  await settle();
+  assert.equal(root.doc.activeElement, see);
+});
