@@ -349,6 +349,31 @@ test("the stage reloads quietly where the client can, and says how it reloaded",
   }
 });
 
+test("look values go to the running client as JSON, and its report of dropped keys comes back parsed", async () => {
+  const saved = { document: globalThis.document, HTMLCanvasElement: globalThis.HTMLCanvasElement, MutationObserver: globalThis.MutationObserver, ossPreviewLook: globalThis.ossPreviewLook };
+  Object.assign(globalThis, { document: { body: { children: [] } }, HTMLCanvasElement: class {}, MutationObserver: class { observe() {} disconnect() {} } });
+  try {
+    const calls = [];
+    const reports = [];
+    const game = { start_preview() {}, reload_pack() {}, set_look: (json) => calls.push(json) };
+    const s = createLiveStage({ host: {}, game, info: {}, onLook: (r) => reports.push(r) });
+    assert.equal(s.setLook({ count: "6" }), null, "not running yet: nothing is sent");
+    assert.deepEqual(calls, []);
+    await s.run("v1");
+    assert.equal(s.setLook({ count: "6", where: "br,-16,8" }), "sent");
+    assert.equal(s.setLook({}), "sent");
+    assert.deepEqual(calls, ['{"count":"6","where":"br,-16,8"}', "{}"]);
+    globalThis.ossPreviewLook('[{"pack_id":"me","dropped":["count"]}]');
+    globalThis.ossPreviewLook("not json");
+    assert.deepEqual(reports, [[{ pack_id: "me", dropped: ["count"] }]], "a bad report is skipped");
+    const old = createLiveStage({ host: {}, game: { start_preview() {}, reload_pack() {} }, info: {} });
+    await old.run("v1");
+    assert.equal(old.setLook({ count: "6" }), "unsupported", "a build before set_look");
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+});
+
 test("meters warn at 70 % of a cap and go red near it", () => {
   const rows = meterRows({ draws: 212, keyed: 190, particles: 470, area: 0.8 });
   assert.deepEqual(rows.map((r) => r.text), ["Draw calls 212 / 1000", "Keyed 190 / 256", "Particles 470 / 512", "Area 0.80 / 4 × screen"]);

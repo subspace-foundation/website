@@ -278,6 +278,8 @@ test("group and ungroup keep where things are", () => {
   assert.deepEqual([nested.element("a").parent, nested.element("a").shown_if], ["outer", when]);
   nested.undo();
   assert.deepEqual([nested.element("g").shown_if, nested.element("a").shown_if], [when, undefined]);
+  nested.redo();
+  assert.deepEqual([nested.element("g"), nested.element("a").parent, nested.element("a").shown_if], [null, "outer", when], "redo ungroups again");
   assert.equal(own.element("g").kind, "group");
   assert.equal(own.element("a").shown_if.look, "mode");
   assert.deepEqual([ed.element("l").x, ed.element("l").x2, ed.element("l").layer], [5, 25, "world"]);

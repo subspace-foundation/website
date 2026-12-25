@@ -10,6 +10,7 @@ import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf } from "
 import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
 import { writeDesign, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
+import { createTryLook } from "./try-look.js";
 import { createLiveStage, detect, missingText, meterRows, soundRow, healthText, OverrunWindow, EVENTS, SCENES,
   GAP, createPlanRunner, createStageEvents, wireTimed, stageFrame, stageShower } from "./stage.js";
 import { createWhenView } from "./when-page.js";
@@ -235,7 +236,11 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       const bytes = await bytesNow();
       lastZip = bytes.length;
       if (live?.started && livePack === session.packId) {
-        live.run(bytes).then((how) => stageEvents.reloaded(how), (e) => setHealth("over", `The client didn't take the new version: ${e.message}`));
+        live.run(bytes).then((how) => {
+          stageEvents.reloaded(how);
+          // The client keeps tried values over a reload; a changed look may change what is sent.
+          tryLook.apply();
+        }, (e) => setHealth("over", `The client didn't take the new version: ${e.message}`));
       }
       if (!store.available) {
         $("e-saved").textContent = "This browser isn't keeping packs: download what you make.";
@@ -335,6 +340,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       b.disabled = !!session?.broken && b.dataset.tab !== "files";
     }
     renderAll(true);
+    // Back from the Look tab, the strip shows the look as it is now.
+    if (mode === "live" && session) tryLook.render();
   }
 
   function appears(e) {
@@ -586,6 +593,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     stageEvents.mode(m);
     $("e-stage").hidden = m !== "sketch";
     $("e-scene").hidden = m !== "live";
+    $("e-try").hidden = m !== "live";
+    if (m === "live" && session) tryLook.render();
     $("e-meters").hidden = m !== "live";
     if (m === "live") startLive();
     if (ed) renderStage();
@@ -594,7 +603,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   async function startLive() {
     const miss = missingText(detect());
     if (miss) return unavailable(miss);
-    live ??= createLiveStage({ host: $("e-live"), onStats });
+    live ??= createLiveStage({ host: $("e-live"), onStats, onLook: (list) => tryLook.report(list) });
     try {
       if (live.started) return;
       setHealth("ok", "Loading the client...");
@@ -603,6 +612,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       if (!session || mode !== "live") return;
       livePack = session.packId;
       await live.run(await bytesNow(), $("e-scenes").value);
+      // Values tried before (kept in this browser) go to the new client at once.
+      tryLook.restarted();
       setHealth("ok", "Running your pack. The meters come once a second.");
     } catch (e) {
       unavailable(e.message);
@@ -1122,6 +1133,13 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       setTab("design");
     },
     onBrokenText: () => scheduleSave(),
+  });
+  // The "Try the look" strip under the live stage: tried values go only to a client running this pack.
+  let storage = null;
+  try { storage = globalThis.localStorage ?? null; } catch { /* storage blocked: tried values last until the page closes */ }
+  const tryLook = createTryLook({
+    host: $("e-try"), el, look: lookNow, packId: () => session?.packId, storage,
+    send: (values) => (live && session && livePack === session.packId ? live.setLook(values) : null),
   });
   const lookView = createLookView({
     $, el, session: () => session,
