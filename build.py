@@ -1133,8 +1133,9 @@ def run_oss_pack(oss_pack: str, args: list, what: str) -> None:
     r = subprocess.run([oss_pack, *map(str, args)], capture_output=True, text=True)
     if r.returncode != 0:
         lines = (r.stderr.strip() or r.stdout.strip() or f"exit {r.returncode}").splitlines()
-        # the line with oss-pack's [code], when a hint follows it; else the last line
-        coded = [ln for ln in lines if re.search(r"\[[a-z_]+\]", ln)]
+        # oss-pack's error line, which ends with its [code], when an indented hint follows it (a hint
+        # may name a table in brackets, such as [uses]); else the last line
+        coded = [ln for ln in lines if not ln[:1].isspace() and re.search(r"\[[a-z_]+\]\s*$", ln)]
         raise PackError(f"{what}: {(coded or lines)[-1].strip()}")
 
 
@@ -1417,6 +1418,26 @@ def collect_features(cat: dict, entries: list[dict], local: Path | None, cache: 
     return newest_with_history(found)
 
 
+def beside_pack_signature(tool: str, bundle: Path, f: Feature, keys: list[str], signatures: Path,
+                          what: str) -> str:
+    """The pack's signature in features/ for a bundle that doesn't carry it (one kept as it was
+    signed, or a prebuilt one): it is published beside the bundle all the same, once it verifies
+    against the archive in the bundle's pack/ with a key in [feature_catalogue] keys. "" for none."""
+    sig = signatures / f.pack_sig_name
+    if not sig.is_file():
+        return ""
+    name = f.pack_sig_name.removesuffix(".pack.sig")
+    with tempfile.TemporaryDirectory() as t:
+        archive = Path(t) / f"{name}.zip"
+        with zipfile.ZipFile(bundle) as zf:
+            archive.write_bytes(zf.read(f"pack/{name}.zip"))
+        args = ["pack", "verify", archive, "--sig", sig]
+        for k in keys:
+            args += ["--trust", k]
+        run_oss_pack(tool, args, f"{what}: oss-pack pack verify of features/{sig.name}")
+    return sig.read_text("utf-8")
+
+
 def check_built(e: dict, bundle: Path, source_url: str, tool: str, keys: list[str], unsigned: bool,
                 signatures: Path, seen: dict) -> tuple[Feature, Path]:
     """Check a built bundle (its signature too, unless unsigned) and read it."""
@@ -1449,6 +1470,8 @@ def check_built(e: dict, bundle: Path, source_url: str, tool: str, keys: list[st
         for k in keys:
             args += ["--trust", k]
         run_oss_pack(tool, args, f"{what}: oss-pack pack verify of the pack signature it carries")
+    elif f.pack and keys:
+        f.pack_signature = beside_pack_signature(tool, bundle, f, keys, signatures, what)
     f.signature, f.key = sig_text, key
     f.source_url, f.source_name = source_url, e["name"]
     check_feature_id(f.feature_id, bundle.name)
@@ -3952,7 +3975,15 @@ def sign_bundles(out: Path, key: Path, sign_to: Path, oss_pack: str | None = Non
         shutil.copyfile(signatures / f"{name}.pack.sig", sign_to / f"{name}.pack.sig")
         wrote.append(f"{name}.pack.sig")
     if wrote:
-        todo = pending()
+        try:
+            todo = pending()
+        except PackError:
+            # say [untrusted_key]: the key signing isn't one the catalogue trusts, so the .pack.sig
+            # files just written could never be published; none is left behind
+            for name in wrote:
+                (signatures / name).unlink(missing_ok=True)
+                (sign_to / name).unlink(missing_ok=True)
+            raise
     for z in todo:
         sig = sign_to / (z.name.removesuffix(".zip") + ".sig")
         run_oss_pack(tool, ["feature", "sign", z, "--key", key, "-o", sig], f"{z.name}: oss-pack feature sign")
@@ -4003,6 +4034,8 @@ def main(argv=None) -> int:
             for name in wrote:
                 print(f"  wrote {name}")
             print(f"signed: {plural(len(wrote), 'file')} in {args.sign_to}" if wrote else "nothing new to sign")
+            print(f"{args.out} is an --unsigned build, for signing only: build the site again "
+                  f"(python3 build.py) before deploying it")
             return 0
         packs = build(args.out, args.source, releases=releases, oss_pack=args.oss_pack, unsigned=args.unsigned,
                       require_oss_pack=args.require_oss_pack, client_web=args.client_web,

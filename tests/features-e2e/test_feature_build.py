@@ -252,8 +252,37 @@ class FeatureBundles(unittest.TestCase):
         self.assertEqual(self.bundle(out).read_bytes(), self.bundle(first).read_bytes())
         self.assertIn("note: features/example.tag-run-0.3.0.feature.sig signs example.tag-run-0.3.0.feature.zip "
                       "without features/example.tag-hud-0.1.0.pack.sig", err.getvalue())
+        # website#562: the pack's signature is published beside it all the same, without being carried
+        sig_text = (self.sigs / "example.tag-hud-0.1.0.pack.sig").read_text()
+        with zipfile.ZipFile(self.bundle(out)) as zf:
+            self.assertFalse([n for n in zf.namelist() if n.endswith(".pack.sig")])
         [e] = json.loads((out / "features" / "features.json").read_text())["features"]
-        self.assertIsNone(e["pack_signature"])
+        self.assertEqual(e["pack_signature"], sig_text)
+        self.assertEqual((out / "features" / "files" / "example.tag-hud-0.1.0.pack.sig").read_text(), sig_text)
+        self.assertIn('href="/features/files/example.tag-hud-0.1.0.pack.sig" download>Pack signature file',
+                      (out / "bundles/example.tag-run/index.html").read_text())
+
+    def test_a_kept_bundle_s_pack_signature_by_a_key_not_trusted_stops_the_build(self):
+        first = self.d / "unsigned"
+        self.run_build(first, [], unsigned=True)
+        self.oss("feature", "sign", self.bundle(first), "--key", self.key,
+                 "-o", self.d / "example.tag-run-0.3.0.feature.sig")
+        (self.sigs / "example.tag-run-0.3.0.feature.sig").write_bytes(
+            (self.d / "example.tag-run-0.3.0.feature.sig").read_bytes())
+        archive, sig_name = self.pack_archive(first)
+        other, _ = self.other_key()
+        self.oss("pack", "sign", archive, "--key", other, "-o", self.sigs / sig_name)
+        with self.assertRaisesRegex(build.PackError, rf"pack verify of features/{re.escape(sig_name)}: .*\[untrusted_key\]"):
+            self.run_build(self.d / "dist", [self.public])
+
+    def test_sign_takes_back_the_pack_signatures_when_the_catalogue_does_not_trust_its_key(self):
+        signed = self.d / "signed"
+        _, other_public = self.other_key()
+        with self.assertRaisesRegex(build.PackError, r"\[untrusted_key\]"):
+            build.sign_bundles(self.d / "unsigned", self.key, signed, oss_pack=OSS_PACK, signatures=self.sigs,
+                               **self.build_kw([other_public]))
+        self.assertEqual(list(self.sigs.glob("*.pack.sig")), [])
+        self.assertEqual(list(signed.glob("*.pack.sig")), [])
 
     def test_a_signature_from_a_key_not_trusted_stops_the_build(self):
         first = self.d / "unsigned"

@@ -5,6 +5,7 @@ lays it out and passes `check` unless told not to; tests/features-e2e puts real 
 oss-pack. Run: python3 -m unittest discover -s tests -v
 """
 
+import contextlib
 import hashlib
 import io
 import json
@@ -1246,3 +1247,41 @@ class PackSignatureBeside(unittest.TestCase):
             with self.assertRaisesRegex(build.PackError, r"different pack signatures for example\.hud-1\.0\.0\.pack\.sig"):
                 build.publish_pack_signature(files, self.feature("example.d", "pack-signature two\n"))
             self.assertEqual(sorted(p.name for p in files.iterdir()), ["example.hud-1.0.0.pack.sig"])
+
+
+class OssPackErrors(unittest.TestCase):
+    """website#562: an oss-pack failure is reported by its error line, the one ending with its [code]."""
+
+    def fake(self, d: Path, said: str) -> str:
+        tool = d / "oss-pack"
+        tool.write_text("#!/bin/sh\ncat >&2 <<'EOF'\n" + said + "EOF\nexit 1\n")
+        tool.chmod(0o755)
+        return str(tool)
+
+    def said(self, text: str) -> str:
+        with tempfile.TemporaryDirectory() as t:
+            with self.assertRaises(build.PackError) as e:
+                build.run_oss_pack(self.fake(Path(t), text), ["feature", "check", "x"], "x: oss-pack feature check")
+        return str(e.exception)
+
+    def test_the_coded_line_wins_over_a_hint_that_names_a_table(self):
+        self.assertEqual(self.said("error: feature.toml: store \"x\" is not allowed. [bad_uses]\n"
+                                   "  hint: see [uses] in the page; store takes [uses]\n"),
+                         'x: oss-pack feature check: error: feature.toml: store "x" is not allowed. [bad_uses]')
+
+    def test_without_a_coded_line_the_last_line(self):
+        self.assertEqual(self.said("error: something went wrong\n  try again with [uses]\n"),
+                         "x: oss-pack feature check: try again with [uses]")
+
+
+class SignNotice(unittest.TestCase):
+    """website#562: build.py --sign says the build it leaves is unsigned."""
+
+    def test_it_says_to_build_again_before_deploying(self):
+        out = io.StringIO()
+        with mock.patch.object(build, "sign_bundles", return_value=["a-1.0.0.feature.sig"]), \
+                contextlib.redirect_stdout(out):
+            code = build.main(["--out", "built", "--sign", "k.key", "--sign-to", "sigs"])
+        self.assertEqual(code, 0)
+        self.assertIn("built is an --unsigned build, for signing only: build the site again "
+                      "(python3 build.py) before deploying it", out.getvalue())

@@ -27,7 +27,10 @@ carries that pack and has no signature yet (`oss-pack feature build --pack-sig`,
   One by a key that is not in `[feature_catalogue] keys` stops it too (`untrusted_key`).
 - A bundle already signed without it keeps its bytes: its `.feature.sig` signs the bundle without
   the pack's signature, so it is published as it was signed, and the build says so. That is how an
-  older version sharing the pack stays as zones installed it. Its next version carries it.
+  older version sharing the pack stays as zones installed it. The pack's signature is still
+  published beside it, with its link and `pack_signature`, once it verifies against the pack in the
+  bundle with a key in `[feature_catalogue] keys`; only the bundle doesn't carry it. Its next
+  version does.
 
 The pack is signed before the bundle that carries it, because carrying the pack's signature changes
 the bundle. `build.py --sign` does both in that order (below).
@@ -79,7 +82,10 @@ only. The secret key never comes near this or any other repository, CI, or the s
    packs' signatures, then signs each of those bundles (`oss-pack feature sign`). Only oss-pack
    reads the key. Every `.pack.sig` and `.feature.sig` it writes goes in `--sign-to`, and the
    `.pack.sig` files also go here. It checks each new signature, and that each signed bundle with
-   a pack carries the pack's signature.
+   a pack carries the pack's signature. If the build after the packs are signed fails (say
+   `untrusted_key`: the key isn't in `[feature_catalogue] keys`), it removes the `.pack.sig` files
+   it wrote. The build it leaves in `--out` is unsigned, for signing only: build the site again
+   before deploying it.
 3. **Or sign by hand, in the same order.** Sign each pack's archive (the zip in the bundle's `pack/`)
    first with `oss-pack pack sign <pack zip> --key <key file> -o features/<pack id>-<version>.pack.sig`,
    build with `--unsigned` again, and only then sign each bundle, today Escort and the voice menu:
