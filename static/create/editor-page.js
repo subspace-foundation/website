@@ -372,7 +372,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         onclick: () => ed.select(e.id) },
         el("span", { class: "c2-lid", textContent: e.id }),
         el("span", { class: "c2-lkind", textContent: `${KINDS[e.kind]?.label ?? e.kind} · ${appears(e)}` }),
-        lookIssues.has(e.id) ? el("span", { class: "c2-lwarn", textContent: "Look setting missing: draws its default", title: lookIssues.get(e.id) }) : null),
+        lookIssues.has(e.id) ? el("span", { class: "c2-lwarn", textContent: "Can't take its look value: draws the default", title: lookIssues.get(e.id) }) : null),
       el("span", { class: "c2-lacts" },
         act(hidden ? "Show on the stage" : "Hide on the stage", hidden ? "Show" : "Hide", () => ed.toggleHidden(e.id),
           { "aria-pressed": hidden ? "true" : "false" }),

@@ -18,6 +18,8 @@
 --   design.fill(text, vars, n)   text with its {tokens} filled in, as an element's (n: a streak)
 --   design.test(cond, ev)        whether a rule's or a state's test passes
 --   design.streak()              my kills in a row now
+--   design.value(v, kind)        a design value as drawn: one from the look resolved (kind:
+--                                'color', 'number', 'anchor', 'string' or nil), else v itself
 --   design.on_draw_hud(ui) ...   the design's own hooks, to call from yours if you define one
 --
 -- On top of a pack that has its own hooks, install({ beside = true }) at the end of main.lua
@@ -284,9 +286,34 @@ function M.load(name)
     return nil
   end
 
-  local function fill(text, vars, streak)
+  -- A look text's own tokens (pack-format's text setting): {team}, {player} and {score}, from the
+  -- shown element's vars when it has them, else mine. nil for any other name.
+  local function lookToken(t, vars)
+    local me = meNow()
+    local v
+    if t == 'team' then v = vars and vars.team; if v == nil then v = me and me.freq end
+    elseif t == 'player' then v = vars and vars.player; if v == nil then v = me and me.name end
+    elseif t == 'score' then
+      v = vars and vars.score
+      if v == nil then
+        local s = oss.scores and oss.scores()
+        local freq = me and me.freq
+        v = s and s.teams and freq and s.teams[freq]
+      end
+    else return nil end
+    if v == nil then return '' end
+    return num(v)
+  end
+
+  -- `look`: the text came from the look, so its own tokens are filled in the same pass (a player
+  -- named '{me.kills}' is drawn as written, never filled again).
+  local function fill(text, vars, streak, look)
     if type(text) ~= 'string' or not string.find(text, '{', 1, true) then return text end
     return (string.gsub(text, '{([%w_%.%-]+):?([%a]*)}', function(path, fmt)
+      if look and fmt == '' then
+        local t = lookToken(path, vars)
+        if t ~= nil then return t end
+      end
       local v = lookup(path, vars, streak)
       if v == nil then return '' end
       if fmt == 'clock' then return clock(tonumber(v)) end
@@ -295,25 +322,10 @@ function M.load(name)
     end))
   end
 
-  -- A look text's own tokens (pack-format's text setting): {team}, {player} and {score}, from the
-  -- shown element's vars when it has them, else mine. Its other braces are left as they are.
+  -- A panel title from the look: its own tokens only (a title fills no others), in one pass.
   local function lookTokens(text, vars)
     if type(text) ~= 'string' or not string.find(text, '{', 1, true) then return text end
-    local me = meNow()
-    local function score()
-      local s = oss.scores and oss.scores()
-      local freq = me and me.freq
-      return s and s.teams and freq and s.teams[freq]
-    end
-    return (string.gsub(text, '{(%a+)}', function(t)
-      local v
-      if t == 'team' then v = vars and vars.team; if v == nil then v = me and me.freq end
-      elseif t == 'player' then v = vars and vars.player; if v == nil then v = me and me.name end
-      elseif t == 'score' then v = vars and vars.score; if v == nil then v = score() end
-      else return nil end
-      if v == nil then return '' end
-      return num(v)
-    end))
+    return (string.gsub(text, '{(%a+)}', function(t) return lookToken(t, vars) end))
   end
 
   -- Conditions and actions ---------------------------------------------------------------
@@ -738,8 +750,8 @@ function M.load(name)
           lh = ih and math.floor(ih / 6) * (opts.scale or 1) or 16
         elseif lh == 0 then lh = 16 end
         local raw = field(e, 'text') or ''
-        if isBinding(e.text) and not (over[e.id] and over[e.id].text ~= nil) then raw = lookTokens(raw, vars) end
-        local str, ty = fill(raw, vars, streak), y - fy * lh
+        local fromLook = isBinding(e.text) and not (over[e.id] and over[e.id].text ~= nil)
+        local str, ty = fill(raw, vars, streak, fromLook), y - fy * lh
         local sx, sy = shakeOffset(field(e, 'shake'))
         local scale = type(opts.scale) == 'number' and opts.scale or 1
         local copies = textCopies(field(e, 'outline'), field(e, 'shadow'), scale)

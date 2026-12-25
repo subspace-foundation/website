@@ -259,6 +259,20 @@ test("group and ungroup keep where things are", () => {
     { id: "c", kind: "text", parent: "g", visible: "shown" }] });
   assert.match(both.ungroup("g"), /each shown by a rule/);
   assert.equal(both.element("g").kind, "group");
+  // A group shown while a look setting has a value: its children take that, each their own copy.
+  const when = { look: "banners", equals: true, default: true };
+  const looked = new Editor({ ...blank(), elements: [{ id: "g", kind: "group", shown_if: when },
+    { id: "a", kind: "text", parent: "g" }, { id: "b", kind: "text", parent: "g" }] });
+  assert.equal(looked.ungroup("g"), null);
+  assert.deepEqual([looked.element("a").shown_if, looked.element("b").shown_if], [when, when]);
+  assert.notEqual(looked.element("a").shown_if, looked.element("b").shown_if, "a copy each");
+  assert.equal(looked.element("g"), null);
+  // A child with its own "Shown while": ungrouping would lose one, so it's refused.
+  const own = new Editor({ ...blank(), elements: [{ id: "g", kind: "group", shown_if: when },
+    { id: "a", kind: "text", parent: "g", shown_if: { look: "mode", equals: "big", default: "big" } }] });
+  assert.match(own.ungroup("g"), /each have their own "Shown while"/);
+  assert.equal(own.element("g").kind, "group");
+  assert.equal(own.element("a").shown_if.look, "mode");
   assert.deepEqual([ed.element("l").x, ed.element("l").x2, ed.element("l").layer], [5, 25, "world"]);
 });
 

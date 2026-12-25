@@ -441,6 +441,12 @@ class DesignerRuntime(unittest.TestCase):
         self.assertIn('text(522, 386, "oss-pack ON 7", {align="center",alpha=0.25,color="#2222BB",key="title",scale=1.5})', frame)
         self.assertFalse(any("MINE" in c for c in frame), frame)  # team 1's entry (the last): off
 
+    def test_a_look_texts_tokens_are_filled_once(self):
+        # A player whose name looks like a design token: drawn as written, never filled again.
+        frame = self.look_frame(self.run_pack("look", "--name", "{me.kills}", "--duration", "0.2"))
+        self.assertIn('text(522, 386, "{me.kills} ON 0", {align="center",alpha=0.25,color="#11AA11",key="title",scale=1.5})', frame)
+        self.assertTrue(any(c.startswith("panel(") and '"{me.kills} ON 0"' in c for c in frame), frame)
+
     def test_variant_path_raising_draws_the_written_default(self):
         text = self.run_pack("look_novariant", "--key", "1:F5", "--duration", "1.5")
         frame = self.look_frame(text)
@@ -464,7 +470,9 @@ class DesignerRuntime(unittest.TestCase):
         after = text.split("prints: look changes", 1)[1]
         frame = self.look_frame(after)
         # The new text and colours; size given as text is of the wrong kind: the written default.
-        self.assertIn('text(522, 386, "NEW 0", {align="center",alpha=0.25,color="#ABCDEF",key="title",scale=1})', frame)
+        self.assertIn('text(522, 386, "NEW 0 0", {align="center",alpha=0.25,color="#ABCDEF",key="title",scale=1})', frame)
+        # A text fills the design's tokens too; a panel title fills only the look's own.
+        self.assertTrue(any(c.startswith("panel(") and '"NEW 0 {me.deaths}"' in c for c in frame), frame)
         self.assertIn('text(516, 376, "PLACED", {align="center",color="#ffffff",key="placed"})', frame)  # mc, +4
         self.assertFalse(any("BANNER" in c for c in frame), frame)  # banners off
         self.assertIn('rect(512, 469, 20, 10, {alpha=0.5,color="#123456",fill=true,key="team1"})', frame)

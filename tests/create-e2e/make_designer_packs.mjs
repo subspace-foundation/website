@@ -813,7 +813,7 @@ function on_tick(dt)
   if t >= 0.5 and not told then
     told = true
     alt = real()
-    alt.title = 'NEW {team}'
+    alt.title = 'NEW {team} {me.deaths}'
     alt.team_colors = { '#ABCDEF', '#123456' }
     alt.size = 'big'
     alt.banners = false
