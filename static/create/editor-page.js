@@ -287,6 +287,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     onValid: (was) => {
       // The live client runs this design: it follows the new id when the next save reloads it.
       if (livePack === was) livePack = session.packId;
+      // The values tried on it move with it.
+      tryLook.moved(was, session.packId);
       showTitle();
       scheduleSave();
     },
@@ -1139,7 +1141,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   try { storage = globalThis.localStorage ?? null; } catch { /* storage blocked: tried values last until the page closes */ }
   const tryLook = createTryLook({
     host: $("e-try"), el, look: lookNow, packId: () => session?.packId, storage,
-    send: (values) => (live && session && livePack === session.packId ? live.setLook(values) : null),
+    send: (values) => (!live?.started || !session ? null : livePack === session.packId ? live.setLook(values) : "other"),
   });
   const lookView = createLookView({
     $, el, session: () => session,

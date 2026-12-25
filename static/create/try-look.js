@@ -80,9 +80,8 @@ export function checkTried(s, variants, v) {
 
 /**
  * What the stage gets for the tried values: { json, stale }. `json` maps each key the role may set
- * to its tried value's text form; `stale` lists the tried keys that aren't a value of their setting
- * now (the setting gone, retyped or narrowed), which stay tried but aren't sent. A key the role
- * may not set is neither.
+ * to its tried value's text form; `stale` lists every tried key that isn't a value of its setting
+ * now (the setting gone, retyped or narrowed), whoever may set it: it stays tried but isn't sent.
  */
 export function lookToTry(look, tried, role) {
   const json = {}, stale = [];
@@ -144,14 +143,36 @@ const ANCHORS = [["tl", "top left"], ["tc", "top centre"], ["tr", "top right"], 
 /**
  * The strip in `host`. `look()` is the look as look.js loads it now, `packId()` the pack's id,
  * `send(json)` puts the values on the stage and returns "sent", "unsupported" (a client without
- * set_look) or null (the stage isn't running). `storage` keeps the tried values (localStorage).
+ * set_look), "refused" (the client threw), "other" (the client runs another pack) or null (it
+ * isn't running). `storage` keeps the tried values (localStorage).
+ *
+ * A change updates its row where it is: the strip is rebuilt only when the rows it shows change
+ * (the role, Reset, a setting's default back, a show_if), never under a press (the change event
+ * of the box being left comes on the press, and a rebuild would lose the click), and the control
+ * that had the focus has it again after.
  */
 export function createTryLook({ host, el, look, packId, send, storage = null }) {
   let tried = { role: "owner", values: {} };
   let forPack = null;
-  let lastSent = null; // the JSON text the stage has, or null for none sent yet
+  let lastSent = null; // the JSON text the stage has, or null when unknown
   let dropped = null; // the keys the client dropped from the last values sent
-  let unsupported = false;
+  let how = null; // what the last send said
+  let rows = new Map(); // key -> { row, back }, the rows shown
+  let shown = ""; // the keys shown, in order, joined: a change to them rebuilds the strip
+  let reset = null;
+  let pressing = false;
+  let pending = null; // a rebuild waiting for the press to end: { focus }
+  globalThis.addEventListener?.("pointerdown", () => { pressing = true; }, true);
+  const release = () => {
+    pressing = false;
+    if (!pending) return;
+    const p = pending;
+    pending = null;
+    // After the click the press makes, which lands on what was pressed.
+    setTimeout(() => redraw(p), 0);
+  };
+  globalThis.addEventListener?.("pointerup", release, true);
+  globalThis.addEventListener?.("pointercancel", release, true);
 
   function load() {
     const id = packId();
@@ -171,8 +192,7 @@ export function createTryLook({ host, el, look, packId, send, storage = null }) 
     const { json } = lookToTry(look(), tried.values, tried.role);
     const text = JSON.stringify(json);
     if (!force && text === lastSent) return;
-    const how = send(json);
-    unsupported = how === "unsupported";
+    how = send(json);
     if (how === "sent") {
       if (text !== lastSent) dropped = null;
       lastSent = text;
@@ -180,12 +200,40 @@ export function createTryLook({ host, el, look, packId, send, storage = null }) 
     renderStatus();
   }
 
-  // `done`: false while a slider or colour picker is still moving, which rebuilding would stop.
-  function set(key, value, done = true) {
+  // The values a role sends, which are what its rows' show_if follow.
+  function sentValues(l) {
+    const allowed = new Set(settingsFor(l.settings, tried.role).map((x) => x.key));
+    return Object.fromEntries(Object.entries(tried.values).filter(([k]) => allowed.has(k)));
+  }
+
+  function visible(l) {
+    const values = sentValues(l);
+    return settingsFor(l.settings, tried.role).filter((x) => shows(x, l, values));
+  }
+
+  const find = (id) => (host.querySelector ? host.querySelector(`[id="${id}"]`) : host.all?.().find((e) => e.id === id)) ?? null;
+
+  /** Rebuilds the strip, after the press if one is on, and gives the focus back (or to `focus`). */
+  function redraw({ focus = null } = {}) {
+    if (pressing) { pending = { focus: focus ?? pending?.focus ?? null }; return; }
+    const had = globalThis.document?.activeElement?.id || null;
+    render();
+    const to = find(focus ?? had ?? "");
+    to?.focus?.();
+  }
+
+  function set(key, value) {
     tried.values = { ...tried.values, [key]: value };
     keep();
     apply();
-    if (done) render();
+    const r = rows.get(key);
+    if (r) {
+      r.row.className = "c2-tryrow c2-tried";
+      r.back.hidden = false;
+    }
+    if (reset) reset.disabled = false;
+    const l = look();
+    if (visible(l).map((x) => x.key).join(" ") !== shown) redraw();
   }
 
   function unset(key) {
@@ -193,10 +241,13 @@ export function createTryLook({ host, el, look, packId, send, storage = null }) 
     tried.values = rest;
     keep();
     apply();
-    render();
+    // The row's controls show the default again; the focus goes to its first.
+    const s = look().settings.find((x) => x.key === key);
+    redraw({ focus: s?.per_team ? `e-try-${key}-0` : `e-try-${key}` });
   }
 
-  // One control for a value of `s`; `put(v, done)` sets it, null being no value of it.
+  // One control for a value of `s`; `put(v)` sets it, null being no value of it. A slider or colour
+  // picker sends as it moves.
   function control(s, variants, v, put, label, id) {
     const t = s.type;
     if (t === "bool") {
@@ -218,7 +269,7 @@ export function createTryLook({ host, el, look, packId, send, storage = null }) 
       // A colour input takes #rrggbb; a default with alpha keeps its alpha.
       const alpha = String(v).length === 9 ? String(v).slice(7) : "";
       const pick = el("input", { type: "color", class: "c2-lkpick", id, value: String(v).slice(0, 7).toLowerCase(), "aria-label": label });
-      pick.addEventListener("input", () => put(`${pick.value}${alpha}`.toUpperCase(), false));
+      pick.addEventListener("input", () => put(`${pick.value}${alpha}`.toUpperCase()));
       pick.addEventListener("change", () => put(`${pick.value}${alpha}`.toUpperCase()));
       return pick;
     }
@@ -234,11 +285,16 @@ export function createTryLook({ host, el, look, packId, send, storage = null }) 
       const offset = (k, what) => {
         const box = el("input", { type: "number", class: "c2-in c2-num", id: `${id}-${k}`, min: -200, max: 200, step: 1, inputMode: "numeric", "aria-label": `${label}: ${what}` });
         box.value = String(v[k]);
-        box.addEventListener("change", () => { const n = roundFor({ type: "volume" }, box.value); put(n === null ? null : { anchor: a.value, dx: v.dx, dy: v.dy, [k]: n }); });
         return box;
       };
-      a.addEventListener("change", () => put({ ...v, anchor: a.value }));
-      return el("span", { class: "c2-seg" }, a, offset("dx", "across"), offset("dy", "down"));
+      const dx = offset("dx", "across"), dy = offset("dy", "down");
+      // The place and both offsets as the boxes have them now.
+      const take = () => {
+        const x = roundFor({ type: "volume" }, dx.value), y = roundFor({ type: "volume" }, dy.value);
+        put(x === null || y === null ? null : { anchor: a.value, dx: x, dy: y });
+      };
+      for (const c of [a, dx, dy]) c.addEventListener("change", take);
+      return el("span", { class: "c2-seg" }, a, dx, dy);
     }
     // int, number, scale, volume: a slider for a scale or volume, a number box otherwise.
     const slider = t === "scale" || t === "volume";
@@ -249,13 +305,17 @@ export function createTryLook({ host, el, look, packId, send, storage = null }) 
     // The value after the range: a browser fits a slider's value to the min and step it has then.
     box.value = String(num(v));
     const out = slider ? el("output", { class: "c2-tryout", htmlFor: id, textContent: textForm({ type: t }, num(v)) }) : null;
-    const take = (done) => () => {
+    const take = () => {
       const n = roundFor(s, box.value);
-      if (out && n !== null) out.textContent = textForm({ type: t }, n);
-      put(n, done);
+      if (n !== null) {
+        if (out) out.textContent = textForm({ type: t }, n);
+        // The box shows the rounded value that goes, a slider's once it is let go.
+        else box.value = String(n);
+      }
+      put(n);
     };
-    if (slider) box.addEventListener("input", take(false));
-    box.addEventListener("change", take(true));
+    if (slider) box.addEventListener("input", take);
+    box.addEventListener("change", take);
     const unit = s.unit ? el("span", { class: "c2-toollabel", textContent: s.unit }) : null;
     return out || unit ? el("span", { class: "c2-seg" }, box, out, unit) : box;
   }
@@ -264,23 +324,31 @@ export function createTryLook({ host, el, look, packId, send, storage = null }) 
     const v = valueNow(s, l.variants, tried.values);
     const isTried = Object.hasOwn(tried.values, s.key);
     const bad = el("span", { class: "c2-trybad", role: "status" });
-    let now = v; // the row's value as set so far, for the other teams of a per_team setting
-    const put = (team) => (x, done = true) => {
+    let now = v; // the row's value as set so far: the row stays as changes come
+    const put = (team) => (x) => {
       const one = x === null ? null : lookScalar(s, l.variants, x);
       if (one === null) { bad.textContent = "Not a value of this setting, so the stage keeps the last one."; return; }
       bad.textContent = "";
       now = s.per_team ? now.map((old, i) => (i === team ? one : old)) : one;
-      set(s.key, now, done);
+      set(s.key, now);
     };
     const id = `e-try-${s.key}`;
+    const help = s.help ? el("span", { class: "c2-tryhelp", id: `${id}-help`, textContent: s.help }) : null;
     const controls = s.per_team
       ? v.map((x, i) => el("label", { class: "c2-tryteam" }, `${i}`, control(s, l.variants, x, put(i), `${s.name}, team ${i}`, `${id}-${i}`)))
       : [control(s, l.variants, v, put(0), s.name, id)];
-    return el("div", { class: isTried ? "c2-tryrow c2-tried" : "c2-tryrow" },
-      el("span", { class: "c2-tryname", textContent: s.name, title: s.help ?? "" }),
+    if (help) for (const c of controls.flatMap((x) => x.all?.() ?? [...(x.querySelectorAll?.("input, select") ?? []), x])) {
+      if (/^(INPUT|SELECT)$/.test(c.tagName)) c.setAttribute("aria-describedby", help.id);
+    }
+    const back = el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Default", id: `${id}-default`,
+      "aria-label": `${s.name}: back to the default`, hidden: !isTried, onclick: () => unset(s.key) });
+    const r = el("div", { class: isTried ? "c2-tryrow c2-tried" : "c2-tryrow" },
+      el("span", { class: "c2-tryname" }, el("span", { textContent: s.name }), help),
       el("span", { class: "c2-tryctl" }, ...controls),
-      isTried ? el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Default", "aria-label": `${s.name}: back to the default`, onclick: () => unset(s.key) }) : el("span"),
+      el("span", { class: "c2-tryback" }, back),
       bad);
+    rows.set(s.key, { row: r, back });
+    return r;
   }
 
   const status = el("p", { class: "c2-msg", role: "status", id: "e-try-status" });
@@ -290,9 +358,12 @@ export function createTryLook({ host, el, look, packId, send, storage = null }) 
     const l = look();
     const { stale } = lookToTry(l, tried.values, tried.role);
     const lines = [];
-    if (unsupported) lines.push("This build of the client can't try looks: it has no set_look.");
+    if (how === "unsupported") lines.push("This build of the client can't try looks: it has no set_look.");
+    else if (how === "refused") lines.push("The client didn't take these values.");
+    else if (how === "other") lines.push("The stage runs another pack, so these values wait until it runs this one.");
     if (dropped?.length) lines.push(`The client dropped ${dropped.join(", ")}: ${dropped.length === 1 ? "it draws its" : "they draw their"} default.`);
-    if (stale.length) lines.push(`Not sent, as the look has changed: ${stale.join(", ")}. Reset or set ${stale.length === 1 ? "it" : "them"} again.`);
+    // A look with a problem has lost its settings for now: the problem is what to fix.
+    if (stale.length && !l.problems.length) lines.push(`Not sent, as the look has changed: ${stale.join(", ")}. Reset or set ${stale.length === 1 ? "it" : "them"} again.`);
     status.textContent = lines.join(" ");
     status.classList?.toggle?.("c2-warn", lines.length > 0);
   }
@@ -303,22 +374,25 @@ export function createTryLook({ host, el, look, packId, send, storage = null }) 
     const mine = settingsFor(l.settings, tried.role);
     const roles = el("span", { class: "c2-seg", role: "group", "aria-label": "Try it as" },
       ...ROLES.map((r) => el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: r.label, title: r.help,
-        "aria-pressed": tried.role === r.id ? "true" : "false",
-        onclick: () => { tried.role = r.id; keep(); apply(); render(); } })));
-    const reset = el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Reset to the defaults",
+        id: `e-try-as-${r.id}`, "aria-pressed": tried.role === r.id ? "true" : "false",
+        onclick: () => { tried.role = r.id; keep(); apply(); redraw({ focus: `e-try-as-${r.id}` }); } })));
+    reset = el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Reset to the defaults", id: "e-try-reset",
       disabled: !Object.keys(tried.values).length,
-      onclick: () => { tried.values = {}; keep(); apply({ force: true }); render(); } });
-    const empty = !l.settings.length ? "The pack has no look settings: add them in the Look tab."
-      : !mine.length ? "None of the pack's settings is a player's: mark one player in the Look tab to try it here."
-      : l.problems.length ? "The Look tab has a problem, so some settings may be missing here." : "";
-    const hasPlayer = l.settings.some((s) => s.player);
+      onclick: () => { tried.values = {}; keep(); apply({ force: true }); redraw({ focus: "e-try-as-owner" }); } });
+    const empty = l.problems.length ? "The Look tab has a problem, so the look's settings can't be tried until it is fixed."
+      : !l.settings.length ? "The pack has no look settings: add them in the Look tab."
+      : !mine.length ? "None of the pack's settings is a player's: mark one player in the Look tab to try it here." : "";
+    const hasPlayer = l.settings.some((x) => x.player);
+    rows = new Map();
+    const list = visible(l);
+    shown = list.map((x) => x.key).join(" ");
     host.replaceChildren(
       el("div", { class: "c2-tryhead" },
         el("h3", { class: "c2-sub c2-first", id: "e-try-title", textContent: "Try the look" }), roles, reset),
       el("p", { class: "c2-note", textContent: "Values tried here reach the stage as an arena's look does, so on_look runs. They stay in this browser, not in the pack."
-        + (hasPlayer && tried.role === "player" ? " A value set in the client's own Look page wins over one tried here." : "") }),
+        + (hasPlayer ? " For a player setting, a value set in the client's own Look page wins over one tried here." : "") }),
       ...(empty ? [el("p", { class: "c2-note", textContent: empty })] : []),
-      el("div", { class: "c2-trygrid" }, ...mine.filter((s) => shows(s, l, tried.values)).map((s) => row(s, l))),
+      el("div", { class: "c2-trygrid" }, ...list.map((x) => row(x, l))),
       status);
     renderStatus();
   }
@@ -331,8 +405,15 @@ export function createTryLook({ host, el, look, packId, send, storage = null }) 
       dropped = droppedFor(list, forPack);
       renderStatus();
     },
-    /** The stage was started again (a new client): the values go again. */
-    restarted() { lastSent = null; apply(); },
+    /** A newly started client, at the pack's defaults: the tried values go to it, if there are any. */
+    restarted() { load(); lastSent = "{}"; apply(); },
+    /** The pack's id changed (the Details panel): its tried values move with it. */
+    moved(from, to) {
+      if (from === to || forPack !== from) return;
+      writeTried(storage, from, { role: "owner", values: {} });
+      forPack = to;
+      keep();
+    },
     get tried() { load(); return tried; },
   };
 }

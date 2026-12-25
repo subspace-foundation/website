@@ -365,12 +365,12 @@ export function createLiveStage({ host, base = "/create/client/", onStats, onLoo
     /**
      * Tries look values on the running packs: `values` maps setting keys to text forms, and each
      * call replaces the last ({} is the defaults). "sent", "unsupported" for a build without
-     * set_look, or null while the client isn't running.
+     * set_look, "refused" if it threw, or null while the client isn't running.
      */
     setLook(values) {
       if (!started) return null;
       if (typeof game.set_look !== "function") return "unsupported";
-      game.set_look(JSON.stringify(values));
+      try { game.set_look(JSON.stringify(values)); } catch { return "refused"; }
       return "sent";
     },
     /**

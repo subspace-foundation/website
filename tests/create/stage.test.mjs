@@ -369,6 +369,9 @@ test("look values go to the running client as JSON, and its report of dropped ke
     const old = createLiveStage({ host: {}, game: { start_preview() {}, reload_pack() {} }, info: {} });
     await old.run("v1");
     assert.equal(old.setLook({ count: "6" }), "unsupported", "a build before set_look");
+    const throws = createLiveStage({ host: {}, game: { start_preview() {}, reload_pack() {}, set_look() { throw new Error("not an object"); } }, info: {} });
+    await throws.run("v1");
+    assert.equal(throws.setLook({ count: "6" }), "refused", "a throw is said, not passed on");
   } finally {
     Object.assign(globalThis, saved);
   }

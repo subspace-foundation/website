@@ -4,7 +4,7 @@
 
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { page, installDocument } from "./dom.mjs";
+import { El, page, installDocument } from "./dom.mjs";
 import { loadLook } from "../../static/create/look.js";
 import { TomlFloat } from "../../static/create/toml.js";
 import {
@@ -267,7 +267,7 @@ test("a slider shows a tried value off its min's whole steps, as its value is se
   assert.equal(byLabel(host, "Loud").value, "37");
 });
 
-test("a slider sends as it moves without rebuilding, rounded, and rebuilds once let go", async () => {
+test("a slider sends as it moves, rounded, and is never rebuilt under the hand", async () => {
   const { host, sent } = strip();
   const size = byLabel(host, "Size");
   size.value = "1.1500000000000001";
@@ -276,8 +276,9 @@ test("a slider sends as it moves without rebuilding, rounded, and rebuilds once 
   assert.equal(byLabel(host, "Size"), size, "not rebuilt mid-drag");
   assert.ok(host.textContent.includes("1.15"), "the slider's readout");
   await size.fire("change");
-  assert.notEqual(byLabel(host, "Size"), size, "rebuilt once let go");
+  assert.equal(byLabel(host, "Size"), size, "not rebuilt once let go either");
   assert.equal(sent.length, 1, "the same values aren't sent twice");
+  assert.equal(byLabel(host, "Size: back to the default").hidden, false, "its Default shows in place");
 });
 
 test("a value that isn't one of the setting is named and not sent", async () => {
@@ -297,7 +298,9 @@ test("a value that isn't one of the setting is named and not sent", async () => 
   title.value = "GO";
   await title.fire("change");
   assert.deepEqual(sent.at(-1), { title: "GO" });
-  assert.ok(!host.textContent.includes("Not a value of this setting"));
+  const titleRow = host.all().find((e) => e.className.startsWith("c2-tryrow") && e.contains(title));
+  assert.ok(!titleRow.textContent.includes("Not a value of this setting"), "the title's message goes once it is a value");
+  assert.ok(host.textContent.includes("Not a value of this setting"), "the speed box still holds no value");
 });
 
 test("an anchor's place and offsets send its text form", async () => {
@@ -396,7 +399,128 @@ test("the client's dropped keys are shown, and a client without set_look says so
   assert.equal(a.status(), "");
   const b = strip({ support: "unsupported" });
   b.view.restarted();
+  assert.equal(b.status(), "", "nothing tried: nothing sent, nothing to say");
+  const count = byLabel(b.host, "Count");
+  count.value = "6";
+  count.fire("change");
   assert.match(b.status(), /can't try looks: it has no set_look/);
+  const c = strip({ support: "refused" });
+  const cc = byLabel(c.host, "Count");
+  cc.value = "6";
+  cc.fire("change");
+  assert.match(c.status(), /didn't take these values/);
+  const d = strip({ support: "other" });
+  const dc = byLabel(d.host, "Count");
+  dc.value = "6";
+  dc.fire("change");
+  assert.match(d.status(), /runs another pack, so these values wait/);
+});
+
+test("a change updates its row in place: the control keeps its place and the focus", async () => {
+  const { host, sent, view } = strip();
+  view.restarted();
+  assert.deepEqual(sent, [], "a new client at the defaults gets nothing when nothing is tried");
+  const count = byLabel(host, "Count");
+  assert.equal(byLabel(host, "Count: back to the default").hidden, true);
+  count.value = "6";
+  await count.fire("change");
+  assert.equal(byLabel(host, "Count"), count, "the same box: a click that came with the change lands");
+  assert.equal(byLabel(host, "Count: back to the default").hidden, false, "Default shows in its row");
+  assert.equal(button(host, "Reset to the defaults").disabled, false);
+  assert.ok(host.all().some((e) => e.className === "c2-tryrow c2-tried" && e.contains(count)), "the row is marked tried");
+});
+
+test("a change that shows or hides rows rebuilds the strip, and the control pressed has the focus back", async () => {
+  const { host } = strip();
+  const show = byLabel(host, "Banner on");
+  globalThis.document.activeElement = show;
+  show.checked = true;
+  await show.fire("change");
+  assert.ok(byLabel(host, "Style"), "the row its show_if shows");
+  const again = byLabel(host, "Banner on");
+  assert.notEqual(again, show, "rebuilt");
+  assert.equal(again.checked, true);
+  assert.equal(El.focused, again, "the focus is on the new checkbox");
+});
+
+test("a rebuild waits for a press to end, so the click the press makes isn't lost", async () => {
+  const listeners = {};
+  const had = globalThis.addEventListener;
+  globalThis.addEventListener = (ev, f) => { (listeners[ev] ||= []).push(f); };
+  try {
+    const { host } = strip();
+    const show = byLabel(host, "Banner on");
+    for (const f of listeners.pointerdown) f();
+    show.checked = true;
+    await show.fire("change");
+    assert.equal(byLabel(host, "Banner on"), show, "not rebuilt under the press");
+    assert.equal(byLabel(host, "Style"), null);
+    for (const f of listeners.pointerup) f();
+    assert.equal(byLabel(host, "Banner on"), show, "nor before the click after it");
+    await new Promise((r) => setTimeout(r, 5));
+    assert.ok(byLabel(host, "Style"), "rebuilt once the press and its click are over");
+  } finally {
+    if (had) globalThis.addEventListener = had; else delete globalThis.addEventListener;
+  }
+});
+
+test("a setting's Default puts its default back and the focus on its control", async () => {
+  const { host, sent } = strip();
+  const t1 = byLabel(host, "Team colours, team 1");
+  t1.value = "#112233";
+  await t1.fire("change");
+  await byLabel(host, "Team colours: back to the default").fire("click");
+  assert.deepEqual(sent.at(-1), {});
+  const t0 = byLabel(host, "Team colours, team 0");
+  assert.equal(byLabel(host, "Team colours, team 1").value, "#4aa8f5");
+  assert.equal(El.focused, t0, "the row's first control");
+});
+
+test("a new pack id from Details takes the tried values with it", () => {
+  const storage = memoryStorage();
+  writeTried(storage, "me", { role: "owner", values: { count: 6 } });
+  const s2 = strip({ storage });
+  s2.view.restarted();
+  assert.deepEqual(s2.sent, [{ count: "6" }]);
+  s2.pack.id = "new";
+  s2.view.moved("me", "new");
+  assert.deepEqual(readTried(storage, "new").values, { count: 6 });
+  assert.equal(storage.getItem(TRIED_PREFIX + "me"), null, "not left under the old id");
+  s2.view.apply();
+  assert.equal(s2.sent.length, 1, "the client has them already: nothing sent, and not {}");
+  s2.view.moved("other", "elsewhere");
+  assert.deepEqual(readTried(storage, "elsewhere").values, {}, "another pack's move isn't this one's");
+});
+
+test("a look with a problem says so first, and doesn't call its settings stale", () => {
+  const broken = { settings: [], variants: [], problems: [{ code: "setting_default", where: "setting.1.default", message: "x" }] };
+  const storage = memoryStorage();
+  writeTried(storage, "me", { role: "owner", values: { count: 6 } });
+  const s = strip({ look: broken, storage });
+  assert.match(s.host.textContent, /The Look tab has a problem/);
+  assert.ok(!s.host.textContent.includes("no look settings"));
+  assert.equal(s.status(), "");
+});
+
+test("as a player, show_if follows what a player sends, not the owner's tried values", async () => {
+  const rows = [
+    { key: "show", type: "bool", name: "Banner on" },
+    { key: "size", type: "scale", name: "Size", player: true, show_if: { key: "show", equals: true } },
+  ];
+  const look = loadLook(rows, null, []);
+  assert.deepEqual(look.problems, []);
+  const storage = memoryStorage();
+  writeTried(storage, "me", { role: "owner", values: { show: true } });
+  const s = strip({ look, storage });
+  assert.ok(byLabel(s.host, "Size"), "the owner's banner shows it");
+  await button(s.host, "As a player").fire("click");
+  assert.equal(byLabel(s.host, "Size"), null, "a player doesn't send the banner, so the stage has it off");
+});
+
+test("the note on the client's own Look page shows whenever the pack has player settings", () => {
+  assert.match(strip().host.textContent, /For a player setting, a value set in the client's own Look page wins/);
+  const none = strip({ look: loadLook(ROWS.filter((r) => !r.player), VARIANTS, ["v/red/a.png", "v/blue/a.png"]) });
+  assert.ok(!none.host.textContent.includes("client's own Look page"));
 });
 
 test("with no look settings, or none a player's, the strip says where to add them", async () => {
