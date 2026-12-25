@@ -214,7 +214,8 @@ export function createLookView({ $, el, session, onChange }) {
 
   // A preview is a file of the pack, not a URL of the site, and the page's CSP (img-src 'self')
   // loads no other image: so it is decoded to an ImageBitmap, as the asset thumbnails are, and
-  // drawn into a canvas. Each file is decoded once.
+  // drawn into a canvas. Each file is decoded once per opened pack (keyed by path: open() clears
+  // them, and the tab never replaces a preview file in place).
   function bitmapOf(path) {
     if (!bitmaps.has(path)) {
       const f = (session()?.files ?? []).find((x) => x.path === path);

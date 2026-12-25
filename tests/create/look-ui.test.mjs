@@ -315,6 +315,10 @@ test("the creator page links a rule for every class the borrowed Look controls d
   const styled = [...used].filter((c) => ruleFor(c, site));
   assert.ok(styled.includes("hl-card") && styled.includes("lk-cards"), "the cards are among them");
   assert.deepEqual(styled.filter((c) => !ruleFor(c, css)), []);
+  // The Look cards' own size reaches them here too: no rule of theirs waits on a .lk ancestor,
+  // which this page doesn't draw around the default.
+  assert.match(css, /\.lk-cards\.hl-grid \{/);
+  assert.doesNotMatch(css, /\.lk\s+\.lk-cards/);
 });
 
 test("a preview that isn't 16:9 is cropped to fill its canvas", async () => {
