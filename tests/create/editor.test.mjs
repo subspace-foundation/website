@@ -29,7 +29,7 @@ test("one at a time is opt-in and survives a design round trip", () => {
 });
 
 test("a design moves to this runtime when it starts using what its own can't draw", () => {
-  assert.equal(RUNTIME_VERSION, "1.6.0");
+  assert.equal(RUNTIME_VERSION, "1.7.0");
   const ed = new Editor(blank());
   const t = ed.add("text");
   ed.addRule({ id: "r", when: "kill.mine", actions: [] });
@@ -44,6 +44,15 @@ test("a design moves to this runtime when it starts using what its own can't dra
   ed.addAction(0, { act: "burst", spec: { count: 4 } });
   ed.setAction(0, 1, "spec.at", "flag");
   assert.equal(ed.design.runtime, RUNTIME_VERSION, "a burst at the flag too");
+  // A value from the pack's look needs 1.7.0, whatever else the design has.
+  const bound = new Editor(blank());
+  bound.set(bound.add("text"), "opts.color", { look: "team_colors", default: "#FF0000" });
+  assert.equal(bound.design.runtime, "1.7.0");
+  bound.undo();
+  assert.equal(bound.design.runtime, "1.1.0");
+  bound.addRule({ id: "r", when: "kill.mine", actions: [] });
+  bound.addAction(0, { act: "sound", asset: { set: "hits", file: "hit.wav", default: "sounds/hits/default/hit.wav" } });
+  assert.equal(bound.design.runtime, "1.7.0", "a sound from a variant set too");
   // A design already on a newer runtime is never moved back.
   const newer = new Editor({ ...blank(), runtime: "9.0.0" });
   newer.set(newer.group(newer.add("text")), "one_at_a_time", true);
@@ -300,7 +309,7 @@ test("fields by kind, layer and grouping", () => {
   assert.ok(keys({ kind: "image" }, "world").includes("follow"));
   assert.ok(!keys({ kind: "image" }, "world").includes("anchor"));
   assert.ok(!keys({ kind: "text", parent: "g" }, "hud").includes("anchor"));
-  assert.deepEqual(keys({ kind: "group" }, "hud"), ["anchor", "x", "y", "visible", "life", "fade"]);
+  assert.deepEqual(keys({ kind: "group" }, "hud"), ["anchor", "x", "y", "visible", "shown_if", "life", "fade"]);
 });
 
 test("field values are checked against their ranges", () => {

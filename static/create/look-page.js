@@ -693,5 +693,11 @@ export function createLookView({ $, el, session, onChange, onVariants = () => {}
     return node;
   }
 
-  return { open, render };
+  /** The look as look.js loads it now: { settings, variants, problems }. */
+  function current() {
+    check();
+    return look;
+  }
+
+  return { open, render, current };
 }

@@ -188,6 +188,18 @@
 .c2-ik { flex: none; width: 74px; font-size: 13px; color: var(--muted); }
 .c2-ictl { display: flex; gap: 6px; align-items: center; min-width: 0; flex: 1; }
 .c2-ictl.c2-wrap { flex-wrap: wrap; }
+/* A value from the pack's look: the setting it reads, its default, and the picker under it. */
+.c2-bound {
+  font-size: 13px; line-height: 1.35; min-height: 32px; padding: 4px 8px;
+  border: 1px dashed var(--line-2); border-radius: var(--r); background: var(--ground);
+}
+.c2-btext { min-width: 0; overflow-wrap: anywhere; }
+.c2-btext b { font-weight: 600; color: var(--ink); }
+.c2-bswatch { flex: none; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line-2); }
+.c2-ilook { min-height: 30px; }
+.c2-ilook > .c2-ik { font-size: 12px; color: var(--faint); padding-left: 10px; width: 94px; }
+.c2-ilook > select { flex: 1; height: 28px; font-size: 13px; padding: 2px 6px; }
+.c2-lwarn { font-size: 12px; color: var(--warn); }
 .c2-small { font-size: 12px; }
 .c2-mono { font-family: var(--mono); font-size: 13px; }
 .c2-in {

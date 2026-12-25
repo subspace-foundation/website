@@ -4,6 +4,8 @@
 // draws nothing itself: no imitation renderer. Text without a grid font is measured roughly,
 // since only the client knows its own font; those boxes say `rough`. No DOM here.
 
+import { withDefaults } from "./bind.js";
+
 const ANCHOR = {
   "top-left": [0, 0], top: [0.5, 0], "top-right": [1, 0], left: [0, 0.5], center: [0.5, 0.5], right: [1, 0.5],
   "bottom-left": [0, 1], bottom: [0.5, 1], "bottom-right": [1, 1],
@@ -25,7 +27,8 @@ const ROUGH_CHAR = 8, ROUGH_LINE = 16;
  * middle of the screen, where your ship is. `images` maps an image path to { width, height }.
  */
 export function layoutBoxes(design, { width, height, images = {} }) {
-  const els = design.elements || [];
+  // A value from the look is laid out at its default (the setting's, written beside it).
+  const els = withDefaults(design).elements || [];
   const kids = new Map();
   for (const e of els) if (e.parent) (kids.get(e.parent) ?? kids.set(e.parent, []).get(e.parent)).push(e);
   const out = [];

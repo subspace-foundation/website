@@ -13,6 +13,9 @@ import { fieldByKey, PIVOTS, COMES_IN } from "../../static/create/help.js";
 import { sliceGrid } from "../../static/create/assets.js";
 import { BURSTS, newRule, newAction, ruleProblems } from "../../static/create/rules.js";
 import { png } from "../create/png.mjs";
+import { openPack, packBytes } from "../../static/create/open.js";
+import { loadLook } from "../../static/create/look.js";
+import { bindTo, bindShown, bindVariant, variantFiles } from "../../static/create/bind.js";
 
 const out = process.argv[2];
 if (!out) { console.error("usage: make_designer_packs.mjs <out-dir>"); process.exit(2); }
@@ -718,6 +721,99 @@ const FOLLOW = drivenCase(design({
 PACKS.turn_follow_before = FOLLOW.before;
 PACKS.turn_follow_after = FOLLOW.after;
 
+// A look (pack-format 0.5.0) and a design bound to it, made with the creator's own bind.js on the
+// look as look.js loads it. The manifest's defaults differ from the defaults written in design.lua
+// (made from an older look), so what is drawn shows which the runtime read: oss.look's values, or
+// the written defaults on a client without oss.look.
+const LOOK_SETTINGS = [
+  { key: "team_colors", type: "color", name: "Team colours", per_team: 2, default: ["#11AA11", "#2222BB"] },
+  { key: "title", type: "text", name: "Title", tokens: ["team", "player"], default: "{player} ON {team}" },
+  { key: "size", type: "scale", name: "Size", default: 1.5 },
+  { key: "fade", type: "number", name: "Opacity", min: 0, max: 1, default: 0.25 },
+  { key: "banners", type: "bool", name: "Banners", default: true },
+  { key: "place", type: "anchor", name: "Score place", default: { anchor: "br", dx: -16, dy: -8 } },
+  { key: "skin", type: "variant", name: "Skin", from: "skin" },
+  { key: "hits", type: "variant", name: "Hit sound", from: "hits" },
+];
+const LOOK_VARIANTS = [
+  { set: "skin", id: "red", name: "Red", dir: "assets/skin/red" },
+  { set: "skin", id: "blue", name: "Blue", dir: "assets/skin/blue" },
+  { set: "hits", id: "loud", name: "Loud", dir: "sounds/hits/loud" },
+  { set: "hits", id: "soft", name: "Soft", dir: "sounds/hits/soft" },
+];
+const LOOK_IMAGES = {
+  "assets/skin/red/flag.png": png(4, 2, () => [200, 40, 40, 255]),
+  "assets/skin/blue/flag.png": png(4, 2, () => [40, 40, 200, 255]),
+};
+const LOOK_SOUNDS = ["sounds/hits/loud/hit.wav", "sounds/hits/soft/hit.wav"];
+function lookDesign() {
+  const paths = [...Object.keys(LOOK_IMAGES), ...LOOK_SOUNDS];
+  // The look the design was bound to: the same settings with other defaults.
+  const older = LOOK_SETTINGS.map((x) => ({ ...x }));
+  older.find((x) => x.key === "team_colors").default = ["#FF0000", "#0000FF"];
+  older.find((x) => x.key === "title").default = "OLD TITLE";
+  older.find((x) => x.key === "size").default = 1;
+  older.find((x) => x.key === "fade").default = 0.75;
+  older.find((x) => x.key === "banners").default = false;
+  older.find((x) => x.key === "place").default = { anchor: "tl", dx: 0, dy: 0 };
+  const look = loadLook(older, LOOK_VARIANTS, paths);
+  if (look.problems.length) throw new Error(`the e2e look: ${JSON.stringify(look.problems)}`);
+  const s = (k) => look.settings.find((x) => x.key === k);
+  const ed = new Editor({ format: DESIGN_FORMAT, runtime: "1.1.0", elements: [], counters: [], rules: [] });
+  const add = (kind, fields) => {
+    const id = ed.add(kind, "hud");
+    for (const [k, v] of Object.entries(fields)) ed.set(id, k, v);
+    return id;
+  };
+  ed.rename(add("text", { x: 10, y: 10, text: bindTo(s("title")), "opts.color": bindTo(s("team_colors")),
+    "opts.scale": bindTo(s("size")), "opts.alpha": bindTo(s("fade")) }), "title");
+  ed.rename(add("text", { anchor: bindTo(s("place")), text: "PLACED" }), "placed");
+  ed.rename(add("text", { x: 10, y: 60, text: "BANNER", shown_if: bindShown(s("banners"), true) }), "banner");
+  ed.rename(add("rect", { x: 10, y: 90, w: 20, h: 10, "opts.color": bindTo(s("team_colors"), 1) }), "team1");
+  const flag = variantFiles("image", look, paths).find((f) => f.set === "skin" && f.file === "flag.png");
+  // Its written default is the other variant's file, so the drawn path shows variant_path picked it.
+  ed.rename(add("image", { x: 10, y: 120, asset: { ...bindVariant(flag.set, flag.file, look), default: "assets/skin/blue/flag.png" } }), "flag");
+  const hit = variantFiles("sound", look, paths).find((f) => f.set === "hits");
+  ed.addRule({ id: "hit", when: "key.F5", actions: [{ act: "sound", asset: bindVariant(hit.set, hit.file, look) }] });
+  ed.design.keys = ["F5"];
+  return ed.design;
+}
+const LOOK_SPY = drawSpy("on_draw_hud", 2);
+const lookPack = (main) => ({ design: lookDesign(), main, images: LOOK_IMAGES, sounds: LOOK_SOUNDS,
+  look: { setting: LOOK_SETTINGS, variant: LOOK_VARIANTS } });
+// The client's look: oss.look's values (the manifest's defaults here).
+PACKS.look = lookPack(MAIN_LUA_STUB + LOOK_SPY);
+// A client without oss.look (one that predates it): the defaults written in design.lua.
+PACKS.look_none = lookPack("oss.look = nil\noss.variant_path = nil\n" + MAIN_LUA_STUB + LOOK_SPY);
+// The look changing as the client tells a pack: oss.look gives other values from 0.5 s on, and
+// on_look is called with what changed. A value of the wrong kind (size as text) draws the default
+// written in design.lua; banners off hides the banner.
+PACKS.look_change = lookPack(`local real = oss.look
+local alt = nil
+oss.look = function()
+  if alt then return alt end
+  return real()
+end
+${MAIN_LUA_STUB}
+local t, told = 0, false
+local tick = on_tick
+function on_tick(dt)
+  tick(dt)
+  t = t + dt
+  if t >= 0.5 and not told then
+    told = true
+    alt = real()
+    alt.title = 'NEW {team}'
+    alt.team_colors = { '#ABCDEF', '#123456' }
+    alt.size = 'big'
+    alt.banners = false
+    alt.place = { anchor = 'mc', dx = 4, dy = 0 }
+    print('look changes')
+    on_look({ 'team_colors', 'title', 'size', 'banners', 'place' })
+  end
+end
+${drawSpy("on_draw_hud", 12)}`);
+
 // The smallest valid WAV: 1 sample of silence, 8 kHz mono 8-bit.
 function silence() {
   const b = Buffer.alloc(45);
@@ -736,7 +832,13 @@ for (const [name, p] of Object.entries(PACKS)) {
   for (const [path, data] of Object.entries(p.images || {})) files.push({ path, data });
   const r = await buildPack({ meta: meta(name), files });
   if (!r.ok) { console.error(name, JSON.stringify(r.problems)); process.exit(1); }
-  await writeFile(join(out, `${name}.zip`), r.zip);
+  let zip = r.zip;
+  if (p.look) {
+    // The look's tables, written as the creator's Look tab writes them.
+    const opened = await openPack(zip);
+    zip = await packBytes(opened, { set: p.look });
+  }
+  await writeFile(join(out, `${name}.zip`), zip);
   summary[name] = files.length;
 }
 console.log(JSON.stringify(summary));

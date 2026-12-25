@@ -3,13 +3,15 @@
 // (editor-page.js) draws it and writes the design back through design.js after each change.
 
 import { RUNTIME_VERSION } from "./design.js";
+import { hasBindings, BIND_RUNTIME } from "./bind.js";
 
 /**
  * The oldest runtime that draws everything `design` uses, or null when any does: a group shown one
  * at a time needs 1.3.0, a burst or sound at the nearest flag 1.4.0, a text's outline, shadow or
- * shake 1.5.1 (1.5.0 cut a long key inside a character).
+ * shake 1.5.1 (1.5.0 cut a long key inside a character), a value from the pack's look 1.7.0.
  */
 export function runtimeNeeded(design) {
+  if (hasBindings(design)) return BIND_RUNTIME;
   if ((design.elements || []).some((e) => e.outline || e.shadow || e.shake)) return "1.5.1";
   const actions = (design.rules || []).flatMap((r) => r.actions || []);
   if (actions.some((a) => a.place === "flag" || a.spec?.at === "flag")) return "1.4.0";
@@ -635,7 +637,8 @@ export class Editor {
   /** The rules (by number from 1) that play a pack sound, as a sound or as the music. */
   soundUses(path) {
     const rules = [];
-    this.rules.forEach((r, i) => { if ((r.actions || []).some((a) => (a.act === "sound" || a.act === "music") && a.asset === path)) rules.push(i + 1); });
+    // A sound bound to a variant set plays its default variant's file when the look has no other.
+    this.rules.forEach((r, i) => { if ((r.actions || []).some((a) => (a.act === "sound" || a.act === "music") && (a.asset === path || a.asset?.default === path))) rules.push(i + 1); });
     return rules;
   }
 

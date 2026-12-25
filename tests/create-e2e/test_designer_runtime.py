@@ -409,6 +409,52 @@ class DesignerRuntime(unittest.TestCase):
         self.assertLess(shown, 1000)
         self.assertGreater(shown, 900)
 
+    # Runtime 1.7.0: values from the pack's look. The manifest's defaults (what oss.look gives
+    # offline) differ from those written in design.lua, so each line shows which was read.
+    def look_frame(self, text):
+        frame = []
+        for line in text.splitlines():
+            if "prints: frame end" in line:
+                return frame
+            if "prints: call: " in line:
+                frame.append(line.split("prints: call: ", 1)[1])
+        return frame
+
+    def test_bound_values_come_from_oss_look(self):
+        text = self.run_pack("look", "--key", "1:F5", "--duration", "1.5")
+        frame = self.look_frame(text)
+        # A text setting with its {player} and {team} filled; my team's colour (freq 0) of a
+        # per_team setting; a scale and a number as size and opacity.
+        self.assertIn('text(522, 386, "oss-pack ON 0", {align="center",alpha=0.25,color="#11AA11",key="title",scale=1.5})', frame)
+        # An anchor setting: bottom-right, its dx and dy added.
+        self.assertIn('text(1008, 744, "PLACED", {align="right",color="#ffffff",key="placed"})', frame)
+        self.assertIn('text(522, 436, "BANNER", {align="center",color="#ffffff",key="banner"})', frame)  # shown_if: on
+        self.assertIn('rect(512, 469, 20, 10, {alpha=0.5,color="#2222BB",fill=true,key="team1"})', frame)  # team 1
+        # The image in the variant oss.variant_path picks (the set's default), not the written default.
+        self.assertIn('image("assets/skin/red/flag.png", 522, 504, nil, nil, {key="flag"})', frame)
+        self.assertIn("plays sounds/hits/loud/hit.wav", text)
+
+    def test_a_client_without_oss_look_draws_the_written_defaults(self):
+        text = self.run_pack("look_none", "--key", "1:F5", "--duration", "1.5")
+        frame = self.look_frame(text)
+        self.assertIn('text(522, 386, "OLD TITLE", {align="center",alpha=0.75,color="#FF0000",key="title",scale=1})', frame)
+        self.assertIn('text(0, 0, "PLACED", {align="left",color="#ffffff",key="placed"})', frame)
+        self.assertFalse(any("BANNER" in c for c in frame), frame)  # its default is off
+        self.assertIn('rect(512, 469, 20, 10, {alpha=0.5,color="#0000FF",fill=true,key="team1"})', frame)
+        self.assertIn('image("assets/skin/blue/flag.png", 522, 504, nil, nil, {key="flag"})', frame)
+        self.assertIn("plays sounds/hits/loud/hit.wav", text)
+
+    def test_on_look_redraws_with_the_new_values(self):
+        text = self.run_pack("look_change", "--duration", "1")
+        after = text.split("prints: look changes", 1)[1]
+        frame = self.look_frame(after)
+        # The new text and colours; size given as text is of the wrong kind: the written default.
+        self.assertIn('text(522, 386, "NEW 0", {align="center",alpha=0.25,color="#ABCDEF",key="title",scale=1})', frame)
+        self.assertIn('text(516, 376, "PLACED", {align="center",color="#ffffff",key="placed"})', frame)  # mc, +4
+        self.assertFalse(any("BANNER" in c for c in frame), frame)  # banners off
+        self.assertIn('rect(512, 469, 20, 10, {alpha=0.5,color="#123456",fill=true,key="team1"})', frame)
+        self.assertIn("oss-pack ON 0", self.look_frame(text)[0])  # before: the look as it loaded
+
 
 if __name__ == "__main__":
     unittest.main()

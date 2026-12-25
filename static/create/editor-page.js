@@ -18,6 +18,8 @@ import { createDetailsPanel, keepDesign } from "./details-panel.js";
 import { createFilesView, openDesign, withScripts, brokenBytes } from "./files-page.js";
 import { createLookView } from "./look-page.js";
 import { assetVariantWords } from "./variants-page.js";
+import { BIND, isBinding, plainValue, settingsFor, bindTo, bindShown, shownValues, variantFiles, bindVariant,
+  bindingProblem, bindingProblems, withLookDefaults, anchorName } from "./bind.js";
 
 const enc = new TextEncoder();
 
@@ -129,6 +131,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   let filter = "all";
   let openHelp = null;
   let lastProblem = null; // { key, message }
+  let lookIssues = new Map(); // element id -> why a value it takes from the look can't be read
   let fromInspector = false;
   let saveTimer = null;
   let lastZip = 0;
@@ -164,8 +167,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     // A design.lua that no longer reads opens in Files & Lua, with the line named (openDesign).
     const opened = openDesign(files, report.kind === "design" && files === report.files ? report.design : null);
     session.broken = opened.broken;
-    makeEditor(opened.design, opened.scripts);
+    // The look first: the editor's first render checks values bound to it against this pack's look.
     lookView.open();
+    makeEditor(opened.design, opened.scripts);
     bitmaps.clear();
     for (const img of imagesIn(session.files)) loadBitmap(img.path);
     showTitle();
@@ -216,7 +220,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   async function filesNow() {
     const own = withScripts(session.files, ed.scripts);
     if (session.broken) return [...own, { path: DESIGN_PATH, data: brokenBytes(session.broken) }];
-    return editorFiles(own, ed.design);
+    // Each value from the look is written with its setting's default as it is now.
+    return editorFiles(own, withLookDefaults(ed.design, lookNow()));
   }
 
   async function bytesNow() {
@@ -338,8 +343,16 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     return "always";
   }
 
+  // The look as the Look tab has it, and the pack's paths: what a value from the look is checked against.
+  function lookNow() {
+    return lookView.current();
+  }
+  const pathsNow = () => (session?.files ?? []).map((f) => f.path);
+
   function renderLayers() {
     const box = $("e-layers");
+    lookIssues = new Map();
+    for (const p of bindingProblems(ed.design, lookNow(), pathsNow())) if (p.id) lookIssues.set(p.id, p.message);
     box.replaceChildren(...GROUPS.map((g) => {
       const head = el("h3", { class: "c2-lgroup", textContent: g.label });
       if (g.later) return el("div", { class: "c2-lblock" }, head, el("p", { class: "c2-note", textContent: g.later }));
@@ -358,7 +371,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       el("button", { type: "button", class: "c2-lname", "aria-current": sel ? "true" : "false",
         onclick: () => ed.select(e.id) },
         el("span", { class: "c2-lid", textContent: e.id }),
-        el("span", { class: "c2-lkind", textContent: `${KINDS[e.kind]?.label ?? e.kind} · ${appears(e)}` })),
+        el("span", { class: "c2-lkind", textContent: `${KINDS[e.kind]?.label ?? e.kind} · ${appears(e)}` }),
+        lookIssues.has(e.id) ? el("span", { class: "c2-lwarn", textContent: "Look setting missing: draws its default", title: lookIssues.get(e.id) }) : null),
       el("span", { class: "c2-lacts" },
         act(hidden ? "Show on the stage" : "Hide on the stage", hidden ? "Show" : "Hide", () => ed.toggleHidden(e.id),
           { "aria-pressed": hidden ? "true" : "false" }),
@@ -401,9 +415,12 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   const hudSize = () => ({ width: screen.width / screen.scale, height: screen.height / screen.scale });
   const imageDims = () => Object.fromEntries(imagesIn(session.files).map((i) => [i.path, { width: i.width, height: i.height }]));
 
+  // The design as the stage shows it: each value from the look at its setting's default now.
+  const shownDesign = () => withLookDefaults(ed.design, lookNow());
+
   function visibleBoxes() {
     const { width, height } = hudSize();
-    return layoutBoxes(ed.design, { width, height, images: imageDims() }).filter((b) =>
+    return layoutBoxes(shownDesign(), { width, height, images: imageDims() }).filter((b) =>
       !ed.hidden.has(b.id) && !hiddenByParent(b.id) && (filter === "all" || b.layer === filter));
   }
 
@@ -444,6 +461,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     // Labels and outlines stay the same size on the page whatever the screen's units.
     const px = cv.clientWidth ? cv.width / cv.clientWidth : 1;
     g.font = `${Math.round(12 * px)}px system-ui, sans-serif`;
+    const texts = new Map(shownDesign().elements.map((x) => [x.id, x.text]));
     for (const b of visibleBoxes()) {
       const sel = b.id === ed.selected;
       const e = ed.element(b.id);
@@ -457,7 +475,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       }
       g.setLineDash([]);
       g.fillStyle = sel ? signal : muted;
-      const label = e?.kind === "text" ? `${b.id}: ${String(e.text ?? "").slice(0, 40)}` : b.id;
+      const label = e?.kind === "text" ? `${b.id}: ${String(plainValue(texts.get(b.id)) ?? "").slice(0, 40)}` : b.id;
       g.fillText(label, b.x + 3 * px, b.y > 16 * px ? b.y - 4 * px : b.y + b.h + 14 * px);
     }
     const selected = ed.selected && ed.element(ed.selected);
@@ -484,7 +502,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       ? "The SubSpace Foundation Client, running your pack offline: each edit reloads it. Select and move elements in Sketch."
       : `A sketch of where each element sits at ${screen.label} (${width} × ${height} HUD units). ` +
         "Dashed outlines are shown only by a rule, or text measured roughly. Click to select, drag to move. Live client shows the real thing.";
-    const off = offScreenAnywhere(ed.design, imageDims());
+    const off = offScreenAnywhere(shownDesign(), imageDims());
     const ids = Object.keys(off);
     $("e-offscreen").textContent = ids.length
       ? `Past the screen's edge: ${ids.map((id) => `${id} (${off[id].join(", ")})`).join("; ")}.` : "";
@@ -765,7 +783,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
           const n = ed.remove(e.id);
           if (n) $("e-saved").textContent = `Removed ${e.id} and ${n} rule action${n > 1 ? "s" : ""} that pointed at it. Undo brings them back.`;
         } })));
-    const off = offScreenAnywhere(ed.design, imageDims())[e.id];
+    const off = offScreenAnywhere(shownDesign(), imageDims())[e.id];
     const warn = off ? el("p", { class: "c2-msg err", textContent: `Past the screen's edge at ${off.join(", ")}.` }) : null;
 
     const sections = [];
@@ -778,13 +796,15 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     if (ed.element(e.parent)?.one_at_a_time) {
       for (const key of ["life", "fade"]) fields.push({ ...fieldByKey(key), needs: null });
     }
+    const look = lookNow();
     for (const f of fields) {
       if (f.needs && ed.get(e.id, f.needs) === undefined) continue;
+      if (f.key === "shown_if" && !e.shown_if && !settingsFor("shown_if", look).length) continue;
       if (!current || current.title !== f.section) {
         current = { title: f.section, rows: [] };
         sections.push(current);
       }
-      current.rows.push(fieldRow(e, f, layer));
+      current.rows.push(fieldRow(e, f, layer, look));
     }
     box.replaceChildren(head, ...(warn ? [warn] : []), ...sections.map((s) => el("section", { class: "c2-isec" },
       el("h2", { class: "c2-sub", textContent: s.title }), ...s.rows)));
@@ -801,21 +821,88 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     try { ed.set(e.id, f.key, v); } finally { fromInspector = false; }
   }
 
-  function fieldRow(e, f, layer) {
+  function fieldRow(e, f, layer, look = lookNow()) {
     const id = `e-f-${f.key.replace(/\./g, "-")}`;
     const value = ed.get(e.id, f.key);
-    const control = controlFor(e, f, value, id);
+    const bindable = !!BIND[f.key]?.types && f.input !== "shown-if";
+    const bound = bindable && isBinding(value) && value.look !== undefined;
+    const control = bound ? boundSummary(value, look, f.key) : controlFor(e, f, value, id, look);
+    const lookProblem = isBinding(value) ? bindingProblem(f.key, value, look, pathsNow()) : null;
     const helpOpen = openHelp === f.key;
     const info = el("button", { type: "button", class: "c2-info", textContent: "i", "aria-expanded": helpOpen ? "true" : "false",
       "aria-label": `About ${f.label}`, onclick: () => { openHelp = helpOpen ? null : f.key; renderInspector(); } });
     const row = el("div", { class: "c2-irow" },
-      el("label", { class: "c2-ik", htmlFor: id, textContent: f.label }), info, control);
+      el("label", { class: "c2-ik", htmlFor: bound ? `${id}-look` : id, textContent: f.label }), info, control);
     const msg = el("p", { class: "c2-msg", id: `e-msg-${f.key}`, role: "status",
-      textContent: lastProblem?.key === f.key ? lastProblem.message : "" });
-    if (lastProblem?.key === f.key) msg.classList.add("err");
-    const out = [row, msg];
+      textContent: lastProblem?.key === f.key ? lastProblem.message : lookProblem ?? "" });
+    if (lastProblem?.key === f.key || lookProblem) msg.classList.add("err");
+    const out = [row];
+    if (bindable && (bound || settingsFor(f.key, look).length)) out.push(lookRow(e, f, value, id, look));
+    out.push(msg);
     if (helpOpen) out.push(helpBox(f, layer, value));
     return el("div", { class: "c2-field" }, ...out);
+  }
+
+  // A value from the look, in words: the setting's name and the default it draws without one.
+  function boundSummary(b, look, key) {
+    const s = look.settings.find((x) => x.key === b.look);
+    const d = plainValue(bindingProblem(key, b, look, []) ? b : bindTo(s, b.team ?? null));
+    const shown = d && typeof d === "object" ? `${anchorName(d)}${d.dx || d.dy ? ` ${d.dx ?? 0}, ${d.dy ?? 0}` : ""}` : String(d);
+    const team = Array.isArray(b.default) ? (b.team !== undefined ? `team ${b.team}'s` : "my team's") : null;
+    // The swatch is coloured through the CSSOM: the page's CSP refuses style attributes.
+    let swatch = null;
+    if (/^#[0-9a-f]{6}/i.test(shown)) {
+      swatch = el("span", { class: "c2-bswatch", "aria-hidden": "true" });
+      swatch.style.backgroundColor = shown.slice(0, 7);
+    }
+    return el("span", { class: "c2-ictl c2-bound" }, swatch,
+      el("span", { class: "c2-btext" }, el("b", { textContent: s?.name ?? b.look }),
+        `${team ? ` (${team})` : ""}: ${shown}`, el("span", { class: "muted", textContent: " until the look says otherwise" })));
+  }
+
+  // "From the look": set the field here, or take it from one of the look's settings of its type
+  // (a per_team one for my team or a given team). Unbinding keeps the default it drew.
+  function lookRow(e, f, value, id, look) {
+    const choices = [["", "Set here"]];
+    for (const s of settingsFor(f.key, look)) {
+      if (s.per_team) {
+        choices.push([`${s.key}@`, `${s.name}: my team's`]);
+        for (let t = 0; t < s.per_team; t++) choices.push([`${s.key}@${t}`, `${s.name}: team ${t}'s`]);
+      } else choices.push([`${s.key}@`, s.name]);
+    }
+    const cur = isBinding(value) && value.look !== undefined ? `${value.look}@${value.team ?? ""}` : "";
+    if (cur && !choices.some(([v]) => v === cur)) choices.push([cur, `${value.look} (not in the look now)`, true]);
+    const s = select(`${id}-look`, choices, cur, (v) => {
+      if (!v) { commit(e, f, plainValue(value)); renderInspector(); return; }
+      const [key, team] = v.split("@");
+      commit(e, f, bindTo(look.settings.find((x) => x.key === key), team === "" ? null : Number(team)));
+      renderInspector();
+    });
+    s.setAttribute("aria-label", `${f.label}: from the look`);
+    return el("div", { class: "c2-irow c2-ilook" }, el("span", { class: "c2-ik", textContent: "From the look" }), s);
+  }
+
+  // "Shown while": a setting of the look (on/off, choice or variant) and the value it draws at.
+  function shownIfControl(e, f, value, id, look) {
+    const settings = settingsFor("shown_if", look);
+    const cur = value?.look ?? "";
+    const choices = [["", "whatever the look"], ...settings.map((s) => [s.key, s.name])];
+    if (cur && !settings.some((s) => s.key === cur)) choices.push([cur, `${cur} (not in the look now)`, true]);
+    const pick = select(id, choices, cur, (k) => {
+      const s = settings.find((x) => x.key === k);
+      commit(e, f, s ? bindShown(s, shownValues(s, look)[0]?.value) : undefined);
+      renderInspector();
+    });
+    const s = settings.find((x) => x.key === cur);
+    if (!s) return el("span", { class: "c2-ictl" }, pick);
+    const values = shownValues(s, look);
+    const key = (v) => JSON.stringify(v);
+    const equals = select(`${id}-equals`, values.map((v) => [key(v.value), v.name]), key(value.equals), (v) => {
+      commit(e, f, bindShown(s, JSON.parse(v)));
+      renderInspector();
+    });
+    equals.setAttribute("aria-label", `${f.label}: the value it shows at`);
+    return el("span", { class: "c2-ictl c2-wrap" }, pick, el("span", { class: "muted", textContent: "is" }), equals);
   }
 
   function helpBox(f, layer, value) {
@@ -851,8 +938,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     return s;
   }
 
-  function controlFor(e, f, value, id) {
+  function controlFor(e, f, value, id, look = lookNow()) {
     switch (f.input) {
+      case "shown-if": return shownIfControl(e, f, value, id, look);
       case "number": return numberInput(e, f, value, id);
       case "range": {
         const v = value ?? 1;
@@ -918,7 +1006,16 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       case "asset": {
         const imgs = imagesIn(session.files);
         const choices = [["", imgs.length ? "Pick an image" : "Add an image first"], ...imgs.map((i) => [i.path, i.path.slice(7)])];
-        return select(id, choices, value ?? "", (v) => commit(e, f, v));
+        // An image of a variant set: drawn from the variant the look picks.
+        const LOOK = "\u0000look:";
+        for (const v of variantFiles("image", look, pathsNow())) choices.push([`${LOOK}${v.set}/${v.file}`, `${v.file} from the ${v.set} variants (the look picks)`]);
+        const cur = isBinding(value) ? `${LOOK}${value.set}/${value.file}` : value ?? "";
+        if (isBinding(value) && !choices.some(([v]) => v === cur)) choices.push([cur, `${value.file} from the ${value.set} variants (not in the look now)`, true]);
+        return select(id, choices, cur, (v) => {
+          if (!v.startsWith(LOOK)) return commit(e, f, v);
+          const [set, file] = v.slice(LOOK.length).split(/\/(.*)/);
+          commit(e, f, bindVariant(set, file, look));
+        });
       }
       case "font": {
         const imgs = imagesIn(session.files).filter((i) => gridFont(i.width, i.height).ok);
@@ -955,7 +1052,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   }
 
   function frameControl(e, f, value, id) {
-    const asset = e.asset && imagesIn(session.files).find((i) => i.path === e.asset);
+    const asset = e.asset && imagesIn(session.files).find((i) => i.path === plainValue(e.asset));
     if (!asset) return el("span", { class: "muted c2-small", textContent: "Pick the image first." });
     const grid = slicers.get(asset.path) ?? { cols: 1, rows: 1 };
     const frames = sliceGrid(asset.width, asset.height, grid.cols, grid.rows);
@@ -1054,6 +1151,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     sounds: () => (session ? session.files.map((f) => f.path).filter((p) => isSound(p) || isOgg(p)) : []),
     soundSeconds: (path) => soundSeconds(session?.files ?? [], path),
     luaSounds: () => (session ? luaSoundCalls(withScripts(session.files, ed.scripts)) : []),
+    look: () => lookNow(),
+    paths: () => pathsNow(),
     addSounds: (files) => (session ? addSounds(files) : Promise.resolve([])),
     fire: (plan) => { if (plan) fire(plan); },
     timed: () => timedNow(),
