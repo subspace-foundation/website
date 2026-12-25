@@ -48,6 +48,20 @@ test("the room a look takes in the settings store, at worst", () => {
   const worst = room(`[[setting]]\nkey = "${"k".repeat(24)}"\ntype = "number"\nname = "N"\ndefault = 0\nper_team = 8`);
   assert.deepEqual(worst, { keys: 1, bytes: 29 + 135 });
   assert.equal(LOOK_ROOM.bytes, 32 * (29 + 135));
+  // Every other type at its widest text form, after "look.k" (6 bytes).
+  const V = [{ set: "sky", id: "a", name: "A", dir: "d" }, { set: "sky", id: "longer-id", name: "L", dir: "d" }, { set: "hud", id: "x".repeat(32), name: "X", dir: "d" }];
+  const one = (row) => lookRoom(loadLook([{ key: "k", name: "K", ...row }], V, ["d/f"]).settings, V).bytes - 6;
+  assert.equal(one({ type: "int", default: 0 }), "-2147483648".length);
+  assert.equal(one({ type: "int", default: 5, min: 0, max: 99 }), 2);
+  assert.equal(one({ type: "number", default: 0 }), 16);
+  assert.equal(one({ type: "scale" }), "0.50".length);
+  assert.equal(one({ type: "volume" }), "100".length);
+  assert.equal(one({ type: "choice", choices: [{ id: "a", name: "A" }, { id: "three", name: "T" }] }), 5);
+  assert.equal(one({ type: "variant", from: "sky" }), "longer-id".length, "the set's own ids only");
+  assert.equal(one({ type: "anchor", default: { anchor: "tl" } }), "tl,-200,-200".length);
+  assert.equal(one({ type: "color", default: "#FFFFFF" }), "#RRGGBBAA".length);
+  assert.equal(one({ type: "color", default: "#FFFFFF", palette: ["#FFFFFF", "#000000"] }), 7);
+  assert.equal(one({ type: "bool", per_team: 3 }), 3 * 1 + 2);
 });
 
 test("a value checked against its setting", () => {
