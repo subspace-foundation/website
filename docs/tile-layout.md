@@ -51,6 +51,25 @@ eight neighbours are wall too:
 - A set need not list every mask. A reader falls back to the closest piece it has (for the map editor:
   its role rules, as for version 1).
 
+A set may also list **`motifs`**: pictures drawn across several tiles, for a reader to lay on wall
+that is wall all round (mask `255`) in place of plain inside pieces.
+
+```jsonc
+"motifs": [ { "size": [2, 2], "tiles": [153, 154, 155, 19] } ]   // [w, h]; tiles row by row
+```
+
+- `size` is `[w, h]`, each 1–8, two tiles at least; `tiles` has `w × h` wall tiles, row by row.
+- A motif's tiles are its own: in none of the set's pieces, no other motif and no other set.
+- A motif's outermost pixels are the set's plain inside piece's, so it joins the rock round it with
+  no seam.
+- A reader that doesn't know `motifs` ignores it. One that does may leave a bad motif out and still
+  use the set.
+
+The map editor lays a set's first motif when its **Fill** is set to **with panels**. It uses an
+aligned grid of `w × h` blocks, and picks a block by a hash of its corner, so the same map always
+gets the same panels. It lays one only where every cell of the block is rock all round in that set.
+When a block stops being rock all round, its cells go back to plain pieces as they're retiled.
+
 `checkLayout` in `static/tiles/tilegen.js` checks these rules.
 
 ### Generated tilesets: the bands
@@ -90,11 +109,17 @@ every set, and the Tileset tool's **Show the key** names every slot and frames e
 Until the damage is drawn each damage slot holds the plain edge piece it goes on; no layout piece
 points at them.
 
+A sheet made with the Tileset tool's **Panels** option draws each set's 2 × 2 panel in four of
+that set's damage slots: its span start, middle and end, and its shot on a top edge, as the
+panel's top left, top right, bottom left and bottom right. It lists them as the set's motif. A 3 × 3
+would need nine slots, more than a set has free. The shot on a left edge and the two spares stay as
+above. The built-in themes have no panels.
+
 A generated layout file also carries **`slots`**, the key: one entry per wall tile, `{ "tile": 5,
 "set": "steel", "band": "edges", "label": "edge, inside SE" }`, with `set` null for the spares. It is
 optional; readers that don't know it ignore it (Auto tile does), and `checkLayout` checks it when it
 is there: each `tile` a wall tile, each `band` one of `fold`, `inside`, `turns`, `tees`, `double`,
-`edges`, `triple`, `damage`, `extra`, each `set` one of the file's sets.
+`edges`, `triple`, `damage`, `extra`, `motif` (a panel's tile), each `set` one of the file's sets.
 
 That is 47 drawn pieces a set, so the layout file points every mask at its own piece.
 

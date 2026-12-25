@@ -151,6 +151,11 @@ function applyChoice() {
     : "This tileset has no wall sets: tiles are drawn as you pick them. Choose Foundry to auto tile walls.";
   const tidy = tidyButton(); if (tidy) tidy.hidden = !wallLayout;
   $("dtTidySel").hidden = !wallLayout;
+  // fill with panels (website#217): offered when a wall set has a panel (the Tileset tool's Panels)
+  const panelsOpt = $("fillpiece").querySelector('option[value="panels"]');
+  if (panelsOpt) panelsOpt.hidden = panelsOpt.disabled = !sets.some((l) => l.motifs && l.motifs.length);
+  // a tileset with no panels can't be filled with them: the fill goes back to flat
+  if (panelsOpt && panelsOpt.disabled && fillNow === "panels") showFill("flat");
   if (!wallLayout && tool === "tidy") setTool("pencil");
   blank = choice === "own" ? Lvl.blankSlots(mapTileset) : new Map();
   noteTileset(); drawPalette(); draw();
@@ -794,15 +799,21 @@ function hollowOf(hollowGrid, solidGrid) {
   for (let i = 0; i < N * N; i++) if (!hollowGrid[i] && solidGrid[i] >= 1 && solidGrid[i] <= 161) out.add(i);
   return out;
 }
-const showFill = (m) => { fillNow = Autotile.setFill(m) === "details" ? "details" : m === "empty" ? "empty" : "flat"; $("fillpiece").value = fillNow; };
+const showFill = (m) => { const f = Autotile.setFill(m); fillNow = f === "details" || f === "panels" ? f : m === "empty" ? "empty" : "flat"; $("fillpiece").value = fillNow; };
 showFill("flat");
 const inLabel = (x, y) => labels.some((l) => x >= l.x && y >= l.y && x < l.x + (l.w || 1) && y < l.y + (l.h || 1));
 const insideOf = (i) => { const l = Autotile.owner(grid[i]), v = l && l.pieces && l.pieces["255"]; return (Array.isArray(v) ? v[0] : v) || grid[i]; };
-/** How the map's rock is filled, from its tiles: with details when one of a set's inside details is
-    drawn, empty when the choice is empty and no wall is walled in all round, else flat. */
+/** How the map's rock is filled, from its tiles: with panels when a set's panel is drawn, with
+    details when one of a set's inside details is, empty when the choice is empty and no wall is walled
+    in all round, else flat. */
 function fillOfMap() {
-  const details = new Set();
-  for (const l of setsOf()) { const v = l.pieces && l.pieces["255"]; if (Array.isArray(v)) for (const t of v.slice(1)) if (t !== v[0]) details.add(t); }
+  const details = new Set(), panelTiles = new Set();
+  for (const l of setsOf()) {
+    const v = l.pieces && l.pieces["255"];
+    if (Array.isArray(v)) for (const t of v.slice(1)) if (t !== v[0]) details.add(t);
+    for (const mo of l.motifs || []) for (const t of mo.tiles) panelTiles.add(t);
+  }
+  for (let i = 0; i < N * N; i++) if (panelTiles.has(grid[i])) return "panels";
   let inner = false;
   for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
     const i = y * N + x, t = grid[i];
@@ -812,7 +823,7 @@ function fillOfMap() {
   }
   return fillNow === "empty" && !inner ? "empty" : "flat";
 }
-const FILL_WORDS = { flat: "flat", details: "with the style's details", empty: "empty" };
+const FILL_WORDS = { flat: "flat", details: "with the style's details", panels: "with panels", empty: "empty" };
 $("fillpiece").addEventListener("change", (e) => {
   const was = fillNow, sets = setsOf();
   showFill(e.target.value);
