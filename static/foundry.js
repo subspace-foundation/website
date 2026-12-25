@@ -491,13 +491,26 @@ export function mount(doc = document, env = {}) {
     li.append(top);
     const badges = el("p", "fd-badges");
     if (item.mine) badges.append(el("span", "fd-badge", "Yours"));
-    if (item.kept) badges.append(el("span", "fd-badge", "In your Armory"));
+    const keptBadge = () => el("span", "fd-badge", "In your Armory");
+    if (item.kept) badges.append(keptBadge());
     if (badges.children.length) li.append(badges);
     const acts = el("div", "fd-acts");
     const extra = el("div", "fd-extra");
     const note = el("p", "formmsg fd-note");
     note.setAttribute("role", "status");
     li.append(acts, extra, note);
+    /** What a kept mode shows in place of its keep button: Add to an arena where the account has a
+        zone, else See My Armory. */
+    const keptParts = () => {
+      if (zone) {
+        const add = el("a", "btn btn-primary btn-sm", "Add to an arena");
+        add.href = modeHref(zone.zone_id, { id: item.kept, feature: item.feature });
+        return [add];
+      }
+      const a = el("a", "btn btn-primary btn-sm", "See My Armory");
+      a.href = "/armory/";
+      return [a];
+    };
 
     const see = button("See the settings");
     see.setAttribute("aria-expanded", "false");
@@ -518,16 +531,7 @@ export function mount(doc = document, env = {}) {
     });
 
     if (item.kept) {
-      if (zone) {
-        const add = el("a", "btn btn-primary btn-sm", "Add to an arena");
-        add.href = modeHref(zone.zone_id, { id: item.kept, feature: item.feature });
-        acts.append(add);
-      } else {
-        const a = el("a", "btn btn-primary btn-sm", "See My Armory");
-        a.href = "/armory/";
-        acts.append(a);
-      }
-      acts.append(see);
+      acts.append(...keptParts(), see);
     } else if (!item.mine) {
       const keep = button(keepWords("mode"), "btn btn-primary btn-sm");
       keep.addEventListener("click", async () => {
@@ -538,7 +542,17 @@ export function mount(doc = document, env = {}) {
         if (signedOutNow(r)) { signedIn = null; askSignIn(note, "Keeping a copy"); return; }
         if (!r.ok) { say(note, armoryMessage(r)); return; }
         item.kept = r.data && r.data.id ? r.data.id : true;
-        li.replaceChildren(...Array.from(card(item).children));
+        // only the keep button changes, so an open "See the settings" stays open (website#580)
+        // the badge row goes above the buttons; a card with no badge yet gets the row there, its own
+        // parts moved into place, not made again
+        const shown = Array.from(li.children).includes(badges);
+        badges.append(keptBadge());
+        if (!shown) li.replaceChildren(...Array.from(li.children).flatMap((c) => (c === acts ? [badges, c] : [c])));
+        const parts = keptParts();
+        acts.replaceChildren(...parts, ...Array.from(acts.children).filter((c) => c !== keep));
+        // the button that had focus is gone: focus goes to what took its place
+        parts[0].focus?.();
+        say(note, "");
         say(msg, `Kept a copy of ${item.name}: it's in your Armory now.`, "ok");
       });
       acts.append(keep, see);
