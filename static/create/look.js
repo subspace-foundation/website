@@ -320,7 +320,7 @@ export function loadLook(setting, variant, files) {
 // ---- writing [[setting]] ----------------------------------------------------------------------
 
 // The fields in the order the creator writes them; a field it doesn't know follows, as it came.
-const ORDER = ["key", "type", "name", "group", "help", "palette", "max", "tokens", "min", "step", "unit",
+const ORDER = ["key", "type", "name", "group", "help", "palette", "tokens", "min", "max", "step", "unit",
   "choices", "from", "default", "player", "per_team", "show_if"];
 const BARE = /^[A-Za-z0-9_-]+$/;
 const tomlKey = (k) => (BARE.test(k) ? k : tomlString(k));

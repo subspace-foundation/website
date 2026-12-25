@@ -320,6 +320,93 @@ button.c2-token:hover { border-color: var(--muted); }
   font: 13px/1.55 var(--mono); white-space: pre; overflow: auto; tab-size: 2; background: var(--ground); color: var(--ink); outline: none;
 }
 
+/* Look: the room and the table's problem across the top, the variants on the left, the settings as
+   cards on the right, each card's fields under small headings. */
+.c2-look {
+  background: var(--surface); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 var(--r-l) var(--r-l);
+}
+.c2-lkhead { padding: 4px 18px 10px; border-bottom: 1px solid var(--line); }
+.c2-lkhead .c2-note { margin: 2px 0 6px; max-width: 72ch; }
+.c2-lkroom { margin: 0; font: 12.5px var(--mono); color: var(--muted); }
+.c2-lkroom[data-kind="warn"] { color: var(--warn); }
+.c2-lkhead .c2-msg:empty { display: none; }
+.c2-lkgrid { display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+.c2-lkcol { padding: 4px 18px 18px; min-width: 0; }
+.c2-lkvariants { border-right: 1px solid var(--line); }
+.c2-lkgname { margin: 14px 0 6px; font: 600 12px/1.4 var(--text); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.c2-lkvlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.c2-lkvar { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: var(--r); background: var(--ground); }
+.c2-lkvpic { width: 56px; height: 32px; object-fit: cover; border-radius: var(--r-s); background: var(--raised); }
+.c2-lkvnone { display: block; background: repeating-linear-gradient(135deg, var(--raised) 0 6px, var(--surface) 6px 12px); }
+.c2-lkvtext { display: grid; min-width: 0; }
+.c2-lkvname { overflow-wrap: anywhere; }
+.c2-lkvdir { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; background: none; border: 0; padding: 0; }
+.c2-lktag {
+  font: 600 11px/1.6 var(--text); padding: 0 7px; border-radius: 999px; white-space: nowrap;
+  color: var(--signal); border: 1px solid color-mix(in srgb, var(--signal) 45%, transparent);
+}
+.c2-lkgroup + .c2-lkgroup { margin-top: 6px; }
+.c2-lkcard {
+  margin: 0 0 12px; padding: 10px 14px 12px; min-width: 0; max-width: 820px;
+  border: 1px solid var(--line-2); border-radius: var(--r-l); background: var(--ground);
+}
+.c2-lkcard:focus-within { border-color: color-mix(in srgb, var(--signal) 40%, var(--line-2)); }
+.c2-lkbar { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.c2-lklegend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; min-width: 0; font-size: 15px; }
+.c2-lkname { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.c2-lktype { font-size: 12px; font-weight: 400; color: var(--muted); }
+.c2-lkkey { font: 400 12px var(--mono); color: var(--signal); background: none; border: 0; padding: 0; overflow-wrap: anywhere; }
+.c2-lkacts { display: flex; gap: 4px; flex: none; }
+.c2-lkacts .btn, .c2-lkx, .c2-lkchoice .btn { min-width: 32px; }
+.c2-look .btn:disabled { opacity: .4; cursor: not-allowed; box-shadow: none; }
+.c2-lkcard > .c2-msg:empty { display: none; }
+.c2-lksub { margin: 12px 0 4px; padding-top: 8px; border-top: 1px solid var(--line); font: 600 11.5px/1.4 var(--text); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.c2-lkcard .c2-ik { width: 150px; }
+.c2-lkcard .c2-irow { align-items: flex-start; }
+.c2-lkcard .c2-irow > .c2-ik, .c2-lkcard .c2-irow > .c2-info { margin-top: 8px; }
+.c2-lkcard .c2-irow > :last-child { flex: 1; min-width: 0; }
+.c2-lkcard .c2-irow > input[type="checkbox"] { flex: none; width: 18px; height: 18px; margin-top: 8px; accent-color: var(--signal); }
+.c2-lkcard .c2-field > .c2-msg, .c2-lkcard .c2-help { margin-left: 180px; }
+.c2-lkpal, .c2-lktoks, .c2-lkchoices, .c2-lkshow { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding-top: 4px; }
+.c2-lkchoices { flex-direction: column; align-items: stretch; }
+.c2-lkchoices > .btn { align-self: flex-start; }
+.c2-lkchoices > .c2-note { margin: 0; font-size: 12.5px; }
+.c2-lkchoice { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto auto auto; gap: 6px; align-items: center; }
+.c2-lkcheck { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; color: var(--ink); }
+.c2-lkcheck input { width: 18px; height: 18px; accent-color: var(--signal); }
+.c2-lkswatch { display: inline-flex; gap: 4px; align-items: center; }
+.c2-lkpick { flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--ground); }
+.c2-lkhex { flex: none; width: 108px; }
+.c2-lkshow .c2-in { flex: 1 1 12em; }
+.c2-lkdefault { padding-top: 4px; min-width: 0; }
+/* The owner's Look editor's controls, in the creator's own inputs. */
+.c2-lkdefault .input {
+  height: 32px; padding: 5px 8px; font-size: 14px; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: none;
+}
+.c2-lkdefault .input:focus { border-color: var(--signal); outline: none; }
+.c2-lkdefault .lk-hex, .c2-lkdefault .lk-num { font-family: var(--mono); font-size: 13px; }
+.c2-lkdefault .lk-teams { margin: 0; }
+.c2-lkadd { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; max-width: 820px; padding: 10px 0 4px; }
+.c2-lkadd .c2-in { flex: 0 1 16em; }
+
+@media (max-width: 1100px) {
+  .c2-lkgrid { grid-template-columns: 1fr; }
+  .c2-lkvariants { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+
+@media (max-width: 640px) {
+  .c2-lkhead, .c2-lkcol { padding-left: 12px; padding-right: 12px; }
+  .c2-lkcard { padding: 8px 10px 12px; }
+  .c2-lkbar { flex-wrap: wrap; }
+  .c2-lkcard .c2-irow { flex-wrap: wrap; }
+  .c2-lkcard .c2-ik { width: auto; flex: 1 1 auto; }
+  .c2-lkcard .c2-irow > :last-child { flex-basis: 100%; }
+  .c2-lkcard .c2-field > .c2-msg, .c2-lkcard .c2-help { margin-left: 0; }
+  .c2-lkchoice { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .c2-lkchoice > .btn { justify-self: start; }
+}
+
 @media (max-width: 1100px) {
   .c2-files { grid-template-columns: 1fr; }
   .c2-files > .c2-ecol { border-right: 0; border-bottom: 1px solid var(--line); }

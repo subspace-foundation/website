@@ -1,0 +1,336 @@
+// The Look tab's wiring on the small DOM stand-in (dom.mjs): adding, editing, retyping, moving and
+// removing settings, problems on their fields, the room, and the defaults drawn with the owner's
+// Look editor's controls. Run with: node --test tests/create/
+
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { El, page, installDocument, tick } from "./dom.mjs";
+import { createLookView, newSetting, retype, freeKey, rangeValue, settingOf, defaultShown, cloneRows, TYPE_WORDS } from "../../static/create/look-page.js";
+import { loadLook, settingsToml, TYPES, PLAYER_TYPES, TEAM_TYPES } from "../../static/create/look.js";
+import { readToml, TomlFloat } from "../../static/create/toml.js";
+
+// layout-picker.js marks a card without a picture through classList.
+if (!Object.getOwnPropertyDescriptor(El.prototype, "classList")) {
+  Object.defineProperty(El.prototype, "classList", {
+    get() {
+      const e = this;
+      const list = () => e.className.split(/\s+/).filter(Boolean);
+      return {
+        add: (...c) => { e.className = [...new Set([...list(), ...c])].join(" "); },
+        remove: (...c) => { e.className = list().filter((x) => !c.includes(x)).join(" "); },
+        toggle: (c, on) => { const has = list().includes(c); if (on ?? !has) { if (!has) e.className = [...list(), c].join(" "); } else e.className = list().filter((x) => x !== c).join(" "); },
+        contains: (c) => list().includes(c),
+      };
+    },
+  });
+}
+
+let undo = () => {};
+after(() => undo());
+
+// Types into an input. (El's own type() is hidden on an input whose `type` is set, as lookControl's are.)
+const typeIn = async (e, text) => { e.value = text; await e.fire("input"); };
+
+const VARIANTS = [
+  { set: "sky", id: "blue", name: "Blue", dir: "assets/sky/blue" },
+  { set: "sky", id: "red", name: "Red", dir: "assets/sky/red" },
+];
+const FILES = [{ path: "assets/sky/blue/a.png", data: new Uint8Array([1]) }, { path: "assets/sky/red/a.png", data: new Uint8Array([1]) }];
+
+/** The Look tab on a pack whose manifest has `setting` (and the sky variants unless `variant` says otherwise). */
+function tab(setting = null, { variant = VARIANTS, files = FILES } = {}) {
+  undo();
+  const { $, el, body } = page(["l-view"]);
+  undo = installDocument(body);
+  const session = { report: { look: { setting, variant } }, files, look: null };
+  const changes = [];
+  const view = createLookView({ $, el, session: () => session, onChange: (rows) => { session.look = rows; changes.push(rows); } });
+  view.open();
+  view.render();
+  const rows = () => session.look ?? setting ?? [];
+  const id = (x) => $(x);
+  const hint = (i, f) => $(`l-${i}-${f}-hint`).textContent;
+  const add = async (type) => { $("l-addtype").value = type; await $("l-add").click(); };
+  const pick = async (x, v) => { const s = $(x); s.value = v; await s.fire("change"); };
+  return { $, body, session, view, changes, rows, id, hint, add, pick };
+}
+
+test("a setting of each type can be added, and each one starts valid", async () => {
+  const t = tab();
+  assert.match(t.$("l-view").textContent, /No settings yet/);
+  for (const type of TYPES) await t.add(type);
+  const rows = t.rows();
+  assert.equal(rows.length, TYPES.length);
+  assert.deepEqual(rows.map((r) => r.key), TYPES, "each keyed by its type");
+  assert.deepEqual(rows.map((r) => r.name), TYPES.map((x) => TYPE_WORDS[x]));
+  assert.deepEqual(loadLook(rows, VARIANTS, FILES.map((f) => f.path)).problems, []);
+  // And as the manifest will have them.
+  const back = readToml(settingsToml(rows), { floats: true }).value.setting;
+  assert.deepEqual(loadLook(back, VARIANTS, FILES.map((f) => f.path)).problems, []);
+  assert.equal(t.$("l-tablemsg").textContent, "");
+  assert.match(t.$("l-room").textContent, /^Room in the arena's settings: 10 settings of 32, \d+ of 5248 bytes at most\.$/);
+  assert.equal(t.changes.length, TYPES.length, "each add is saved");
+});
+
+test("a variant setting is offered only when the pack has variants", async () => {
+  const t = tab(null, { variant: null, files: [] });
+  const opt = t.$("l-addtype").children.find((o) => o.value === "variant");
+  assert.equal(opt.disabled, true);
+  assert.equal(opt.textContent, "Variant (the pack has no variants)");
+  assert.match(t.$("l-view").textContent, /This pack has no variants\./);
+  const t2 = tab();
+  assert.ok(!t2.$("l-addtype").children.find((o) => o.value === "variant").disabled);
+  assert.match(t2.$("l-view").textContent, /2 variants of 128, 1 set of 8/);
+});
+
+test("player and per_team are offered only where the spec allows, and a hand-written one can be cleared", async () => {
+  for (const type of TYPES) {
+    const t = tab([newSetting(type, [], ["sky"])]);
+    assert.equal(!!t.$("l-0-player"), PLAYER_TYPES.includes(type), `player on ${type}`);
+    assert.equal(!!t.$("l-0-per_team"), TEAM_TYPES.includes(type), `per_team on ${type}`);
+  }
+  const t = tab([{ key: "t", type: "text", name: "T", default: "", player: true }]);
+  assert.equal(t.hint(0, "player"), "setting 1 player may be true only on a color, bool, scale or volume setting.");
+  t.$("l-0-player").checked = false;
+  await t.$("l-0-player").fire("change");
+  assert.equal("player" in t.rows()[0], false);
+  assert.equal(t.hint(0, "player"), "");
+});
+
+test("one per team turns the default into a value per team, and back", async () => {
+  const t = tab([{ key: "c", type: "color", name: "C", default: "#FF0000" }]);
+  await t.pick("l-0-per_team", "3");
+  assert.deepEqual(t.rows()[0].default, ["#FF0000", "#FF0000", "#FF0000"]);
+  assert.equal(t.rows()[0].per_team, 3);
+  assert.equal(t.$("l-0-default-t2").value, "#FF0000", "a control per team");
+  await typeIn(t.$("l-0-default-t1"), "#00ff00");
+  assert.deepEqual(t.rows()[0].default, ["#FF0000", "#00ff00", "#FF0000"]);
+  await t.pick("l-0-per_team", "");
+  assert.equal(t.rows()[0].default, "#FF0000");
+  assert.equal("per_team" in t.rows()[0], false);
+  assert.deepEqual(loadLook(t.rows(), null, []).problems, []);
+});
+
+test("a problem shows on its field, and the tab says the game loads the pack without its settings", async () => {
+  const t = tab([{ key: "s", type: "scale", name: "S" }]);
+  await typeIn(t.$("l-0-max"), "3");
+  assert.equal(t.hint(0, "max"), "setting 1 max is not valid for a scale setting.");
+  assert.equal(t.$("l-0-max").getAttribute("aria-invalid"), "true");
+  assert.match(t.$("l-tablemsg").textContent, /the game loads the pack without its look settings/);
+  assert.match(t.$("l-room").textContent, /0 of 5248 bytes at most \(a setting with a problem in its range isn't counted\)\.$/);
+  assert.match(t.$("l-view").textContent, /Fix the setting's type or range first/);
+  await typeIn(t.$("l-0-max"), "1.5");
+  assert.equal(t.hint(0, "max"), "");
+  assert.ok(t.rows()[0].max instanceof TomlFloat, "a decimal is kept a float");
+  assert.equal(t.$("l-tablemsg").textContent, "");
+  await typeIn(t.$("l-0-max"), "");
+  assert.equal("max" in t.rows()[0], false, "an emptied field is unset");
+});
+
+test("typing a key carries it into the settings shown only while this one has a value", async () => {
+  const t = tab([
+    { key: "on", type: "bool", name: "On" },
+    { key: "size", type: "scale", name: "Size", show_if: { key: "on", equals: true } },
+  ]);
+  await typeIn(t.$("l-0-key"), "lit");
+  assert.deepEqual(t.rows()[1].show_if, { key: "lit", equals: true });
+  assert.deepEqual(loadLook(t.rows(), null, []).problems, []);
+  assert.equal(t.$("l-0-legend").textContent, "OnOn or offlook.lit");
+  await typeIn(t.$("l-0-key"), "Bad key");
+  assert.equal(t.hint(0, "key"), 'setting 1 key "Bad key" is not valid: use lowercase letters, digits or "_", starting with a letter (at most 24).');
+});
+
+test("show_if picks another setting and one of its values", async () => {
+  const t = tab([
+    { key: "mode", type: "choice", name: "Mode", choices: [{ id: "a", name: "A" }, { id: "b", name: "B" }] },
+    { key: "n", type: "volume", name: "N" },
+    { key: "teams", type: "bool", name: "Teams", per_team: 2 },
+  ]);
+  const keys = t.$("l-1-show_if").children.map((o) => o.value);
+  assert.deepEqual(keys, ["", "mode"], "not itself, nor a per_team setting, nor a volume");
+  await t.pick("l-1-show_if", "mode");
+  assert.deepEqual(t.rows()[1].show_if, { key: "mode", equals: "a" }, "the other's default first");
+  await t.pick("l-1-equals", JSON.stringify("b"));
+  assert.deepEqual(t.rows()[1].show_if, { key: "mode", equals: "b" });
+  assert.deepEqual(loadLook(t.rows(), null, []).problems, []);
+  await t.pick("l-1-show_if", "");
+  assert.equal("show_if" in t.rows()[1], false);
+});
+
+test("a new type drops the old type's range and default, keeps what the setting is", async () => {
+  const row = { key: "c", type: "color", name: "C", group: "G", help: "H", palette: ["#FF0000"], default: "#FF0000", player: true, per_team: 2, future: 1 };
+  assert.deepEqual(retype(row, "int"), { key: "c", type: "int", name: "C", group: "G", help: "H", per_team: 2, future: 1, default: [0, 0] });
+  assert.deepEqual(retype(row, "volume"), { key: "c", type: "volume", name: "C", group: "G", help: "H", player: true, future: 1 });
+  assert.deepEqual(retype(row, "variant", ["sky"]), { key: "c", type: "variant", name: "C", group: "G", help: "H", future: 1, from: "sky" });
+  const t = tab([row]);
+  await t.pick("l-0-type", "choice");
+  assert.deepEqual(t.rows()[0], { key: "c", type: "choice", name: "C", group: "G", help: "H", future: 1, choices: [{ id: "one", name: "One" }, { id: "two", name: "Two" }] });
+  assert.deepEqual(loadLook(t.rows(), null, []).problems, []);
+});
+
+test("choices are added, renamed, moved and removed; the first is the default", async () => {
+  const t = tab([newSetting("choice", [])]);
+  await t.$("l-view").labelled("Add a choice")?.click?.() ?? t.$("l-view").all().find((e) => e.textContent === "Add a choice").click();
+  assert.deepEqual(t.rows()[0].choices.map((c) => c.id), ["one", "two", "choice_3"]);
+  await typeIn(t.$("l-view").labelled("Choice 3 name"), "Third");
+  assert.equal(t.rows()[0].choices[2].name, "Third");
+  await t.$("l-0-choice-2-up").click();
+  assert.deepEqual(t.rows()[0].choices.map((c) => c.id), ["one", "choice_3", "two"]);
+  await t.$("l-view").labelled("Remove choice 1").click();
+  assert.deepEqual(t.rows()[0].choices.map((c) => c.id), ["choice_3", "two"]);
+  assert.equal(settingOf(t.rows()[0], null, []).default, "choice_3");
+  await typeIn(t.$("l-view").labelled("Choice 1 id"), "Bad Id");
+  assert.equal(t.hint(0, "choices"), "setting 1 choices is not valid for a choice setting.");
+});
+
+test("a palette limits the colour; the default picks from its swatches", async () => {
+  const t = tab([{ key: "c", type: "color", name: "C", default: "#00FF00" }]);
+  t.$("l-0-palette").checked = true;
+  await t.$("l-0-palette").fire("change");
+  assert.deepEqual(t.rows()[0].palette, ["#00FF00"]);
+  await t.$("l-view").all().find((e) => e.textContent === "Add a colour").click();
+  await typeIn(t.$("l-0-pal-1"), "#0000ff");
+  assert.deepEqual(t.rows()[0].palette, ["#00FF00", "#0000ff"]);
+  const swatches = t.$("l-view").all().filter((e) => e.className === "lk-swatch");
+  assert.deepEqual(swatches.map((s) => s.value), ["#00FF00", "#0000FF"], "the default's swatches follow the palette");
+  await typeIn(t.$("l-0-pal-1"), "#00FF00");
+  assert.equal(t.hint(0, "palette"), "setting 1 palette is not valid for a color setting.", "no repeats");
+  for (const n of [2, 1]) await t.$("l-view").labelled(`Remove colour ${n}`).click();
+  assert.equal("palette" in t.rows()[0], false, "no colours left: any colour");
+  assert.equal(t.$("l-0-palette").checked, false);
+});
+
+test("tokens and the text's room go into the default's control", async () => {
+  const t = tab([{ key: "b", type: "text", name: "B", default: "" }]);
+  t.$("l-0-tokens").checked = true;
+  await t.$("l-0-tokens").fire("change");
+  assert.deepEqual(t.rows()[0].tokens, ["team"]);
+  t.$("l-0-tokens-score").checked = true;
+  await t.$("l-0-tokens-score").fire("change");
+  assert.deepEqual(t.rows()[0].tokens, ["team", "score"], "in the spec's order, each kept");
+  t.$("l-0-tokens-score").checked = false;
+  await t.$("l-0-tokens-score").fire("change");
+  assert.ok(t.$("l-view").labelled("Add {team} to B"), "a token chip on the default");
+  await typeIn(t.$("l-0-max"), "4");
+  await typeIn(t.$("l-0-default"), "{team} wins");
+  assert.equal(t.hint(0, "default"), "setting 1 default is not a valid value for it.");
+  await typeIn(t.$("l-0-max"), "");
+  assert.equal(t.hint(0, "default"), "");
+});
+
+test("a default that isn't a number is held, and said", async () => {
+  const t = tab([{ key: "n", type: "int", name: "N", default: 5 }]);
+  await typeIn(t.$("l-0-default"), "five");
+  assert.equal(t.hint(0, "default"), "Type a number.");
+  assert.equal(t.rows()[0].default, 5, "the last good default stays");
+  await typeIn(t.$("l-0-default"), "7");
+  assert.equal(t.hint(0, "default"), "");
+  assert.equal(t.rows()[0].default, 7);
+});
+
+test("a variant setting's default is picked from the set's cards", async () => {
+  const t = tab([{ key: "sky", type: "variant", name: "Sky", from: "sky" }]);
+  const radios = t.$("l-view").all().filter((e) => e.tagName === "INPUT" && e.type === "radio");
+  assert.deepEqual(radios.map((r) => r.value), ["blue", "red"]);
+  assert.equal(radios[0].checked, true, "the set's first is the default");
+  radios[1].checked = true;
+  await radios[1].fire("change");
+  assert.equal(t.rows()[0].default, "red");
+});
+
+test("settings move within their group and can be removed and put back", async () => {
+  const t = tab([
+    { key: "a", type: "bool", name: "A", group: "One" },
+    { key: "b", type: "bool", name: "B", group: "Two" },
+    { key: "c", type: "bool", name: "C", group: "One" },
+  ]);
+  assert.deepEqual(t.$("l-view").all().filter((e) => e.className === "c2-lkgname" && e.parent?.className === "c2-lkgroup").map((e) => e.textContent), ["One", "Two"]);
+  assert.equal(t.$("l-0-down").disabled, false);
+  assert.equal(t.$("l-2-down").disabled, true, "last of its group");
+  await t.$("l-0-down").click();
+  assert.deepEqual(t.rows().map((r) => r.key), ["c", "b", "a"], "swapped with the next of its group");
+  await t.$("l-1-remove").click();
+  assert.deepEqual(t.rows().map((r) => r.key), ["c", "a"]);
+  assert.match(t.$("l-view").textContent, /Removed B\./);
+  await t.$("l-view").all().find((e) => e.textContent === "Put it back").click();
+  assert.deepEqual(t.rows().map((r) => r.key), ["c", "b", "a"]);
+});
+
+test("a group typed in regroups the cards once the field is left", async () => {
+  const t = tab([{ key: "a", type: "bool", name: "A" }, { key: "b", type: "bool", name: "B" }]);
+  await typeIn(t.$("l-1-group"), "Extra");
+  assert.equal(t.rows()[1].group, "Extra");
+  await t.$("l-1-group").fire("change");
+  await tick();
+  assert.deepEqual(t.$("l-view").all().filter((e) => e.className === "c2-lkgname" && e.parent?.className === "c2-lkgroup").map((e) => e.textContent), ["Extra", "Other"]);
+  await typeIn(t.$("l-1-group"), "");
+  assert.equal("group" in t.rows()[1], false);
+});
+
+test("a manifest whose setting isn't a list of tables is said, and can be started again", async () => {
+  const t = tab([1, 2]);
+  assert.match(t.$("l-view").textContent, /setting isn't a list of tables/);
+  assert.equal(t.$("l-add"), null);
+  await t.$("l-view").all().find((e) => e.textContent === "Start again with no settings").click();
+  assert.deepEqual(t.rows(), []);
+  assert.ok(t.$("l-add"));
+});
+
+test("a variant problem is said in the variants column", () => {
+  const t = tab(null, { files: [FILES[0]] });
+  assert.match(t.$("l-view").textContent, /variant 2 dir "assets\/sky\/red" is not a folder of the pack\. With this problem the game loads the pack without its variants\./);
+});
+
+test("the ⓘ opens a field's help, with how older clients draw it for the default", async () => {
+  const t = tab([{ key: "b", type: "bool", name: "B" }]);
+  await t.$("l-0-default-info").click();
+  assert.equal(t.$("l-0-default-info").getAttribute("aria-expanded"), "true");
+  assert.match(t.$("l-view").textContent, /Clients that don't read looks, and Continuum, always draw the pack with its defaults\./);
+  await t.$("l-0-default-info").click();
+  assert.doesNotMatch(t.$("l-view").textContent, /Continuum/);
+});
+
+test("helpers: free keys, range values, defaults per team, floats kept in copies", () => {
+  assert.equal(freeKey("color", [{ key: "color" }, { key: "color_2" }]), "color_3");
+  assert.equal(freeKey("9 Lives!", []), "lives_");
+  assert.equal(freeKey("k".repeat(30), [{ key: "k".repeat(24) }]), `${"k".repeat(22)}_2`);
+  assert.equal(rangeValue("", "int"), undefined);
+  assert.equal(rangeValue(" 4 ", "int"), 4);
+  assert.equal(rangeValue("1.0", "int"), "1.0", "left as typed, for the check to name");
+  assert.ok(rangeValue("1.0", "number") instanceof TomlFloat);
+  assert.equal(rangeValue("2", "scale"), 2);
+  assert.equal(rangeValue("x", "number"), "x");
+  const s = settingOf({ key: "c", type: "color", name: "C", per_team: 2, default: "#FF0000" }, null, []);
+  assert.deepEqual(defaultShown({ default: "#FF0000" }, s), ["#FF0000", "#FF0000"]);
+  assert.deepEqual(defaultShown({}, settingOf({ key: "v", type: "volume", name: "V" }, null, [])), 100);
+  assert.equal(settingOf({ key: "s", type: "scale", name: "S", max: 9 }, null, []), null);
+  const copy = cloneRows([{ min: new TomlFloat(1) }]);
+  assert.ok(copy[0].min instanceof TomlFloat);
+});
+
+test("a hand-written per_team out of range is shown as it is, and named", () => {
+  const t = tab([{ key: "c", type: "color", name: "C", per_team: 9, default: "#FF0000" }]);
+  assert.equal(t.$("l-0-per_team").value, "?");
+  assert.equal(t.$("l-0-per_team").children.at(-1).textContent, "9 (not 1 to 8)");
+  assert.equal(t.hint(0, "per_team"), "setting 1 per_team must be a whole number from 1 to 8, on a color, bool, int or number setting.");
+});
+
+test("a new choice takes an id no other choice has", async () => {
+  const t = tab([{ key: "c", type: "choice", name: "C", choices: [{ id: "choice_2", name: "Two" }] }]);
+  await t.$("l-view").all().find((e) => e.textContent === "Add a choice").click();
+  assert.deepEqual(t.rows()[0].choices.map((c) => c.id), ["choice_2", "choice_3"]);
+});
+
+test("at 32 settings no more can be added; past it the tab says why the game leaves them out", () => {
+  const many = (n) => Array.from({ length: n }, (_, i) => ({ key: `s${i}`, type: "bool", name: `S${i}` }));
+  const t = tab(many(32));
+  assert.equal(t.$("l-add").disabled, true);
+  assert.match(t.$("l-view").textContent, /A pack has at most 32 settings\./);
+  assert.equal(t.$("l-room").getAttribute("data-kind"), "warn");
+  assert.equal(t.$("l-tablemsg").textContent, "");
+  const over = tab(many(33));
+  assert.equal(over.$("l-tablemsg").textContent, "setting must list 1 to 32 settings. With this problem the game loads the pack without its look settings. The pack still saves.");
+  const t2 = tab(many(27));
+  assert.equal(t2.$("l-add").disabled, false);
+  assert.equal(t2.$("l-room").getAttribute("data-kind"), "");
+});

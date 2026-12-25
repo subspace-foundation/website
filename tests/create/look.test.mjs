@@ -124,6 +124,7 @@ test("rewriteManifest replaces the settings wherever they were written, and keep
     "",
     "[owner]",
     "settings.size = { min = 1.0 }",
+    "setting = \"a key of [owner], not the look's\"",
     "",
     "[files]",
     '"x" = "1"',
@@ -135,6 +136,7 @@ test("rewriteManifest replaces the settings wherever they were written, and keep
   assert.equal(back.help, "[[setting]] is not a header inside a string\n");
   assert.deepEqual(back.variant, [{ set: "sky", id: "blue", name: "Blue", dir: "assets/sky/blue" }]);
   assert.ok(back.owner.settings.size.min instanceof TomlFloat, "the owner's float stays a float");
+  assert.equal(back.owner.setting, "a key of [owner], not the look's", "a setting key inside another table stays");
   assert.deepEqual(back.files, { "scripts/main.lua": "f".repeat(64) });
   assert.match(out, /# the look\n\[owner\]/, "comments before a dropped table stay");
   assert.equal(rewriteProblem(text, { setting: rows }, HASH, out), "");
@@ -155,6 +157,40 @@ test("a rewrite that wouldn't read back as the manifest said is refused", async 
   assert.match(rewriteProblem(text, {}, HASH, "pack_id = \n"), /would not read as TOML \(line 1/);
   assert.equal(rewriteProblem(text, { setting: [{ key: "n", type: "number", name: "N", default: 0.5 }] }, HASH,
     rewriteManifest(text, { setting: [{ key: "n", type: "number", name: "N", default: 0.5 }] }, HASH)), "", "0.5 reads back as a float");
+  const files = '[files]\n"scripts/main.lua" = "' + "f".repeat(64) + '"\n';
+  // A float that would come back a whole number, or a whole number a float.
+  assert.equal(rewriteProblem('x = 2.0\n[files]\n', {}, HASH, `x = 2\n${files}`), 'its "x" would not read back as it was');
+  assert.equal(rewriteProblem('x = 2\n[files]\n', {}, HASH, `x = 2.0\n${files}`), 'its "x" would not read back as it was');
+  // A key more in a table.
+  assert.equal(rewriteProblem('[owner]\na = 1\n[files]\n', {}, HASH, `[owner]\na = 1\nb = 2\n${files}`), 'its "owner" would not read back as it was');
+  // No settings left: none expected.
+  const had = 'pack_id = "a.b"\n[[setting]]\nkey = "k"\ntype = "bool"\nname = "K"\n[files]\n';
+  assert.equal(rewriteProblem(had, { setting: [] }, HASH, rewriteManifest(had, { setting: [] }, HASH)), "");
+  // packBytes won't write a manifest that doesn't read back: here a quoted key the rewrite doesn't
+  // take for the one it sets, so it would be written twice.
+  const report = { manifestText: '"pack_id" = "a.b"\n', manifest: {}, files: [], bytes: new Uint8Array() };
+  await assert.rejects(packBytes(report, { files: [], set: { pack_id: "c.d" } }),
+    /^Error: manifest\.toml can't be rewritten safely: it would not read as TOML \(line 3: "pack_id" is set twice\), so the pack is left as it was$/);
+});
+
+test("checks the spec's vectors don't reach: a step past 1e9, a show_if on itself", () => {
+  const one = (row) => loadLook([row], null, []).problems.map((p) => p.message);
+  assert.deepEqual(one({ key: "n", type: "number", name: "N", default: 0, step: 2000000000 }), ["setting 1 step is not valid for a number setting."]);
+  assert.deepEqual(one({ key: "n", type: "number", name: "N", default: 0, step: 1000000000 }), []);
+  assert.deepEqual(one({ key: "b", type: "bool", name: "B", show_if: { key: "b", equals: true } }),
+    ["setting 1 show_if must name another setting that is a bool, choice or variant, and one of its values."]);
+  const onTeams = loadLook([{ key: "t", type: "bool", name: "T", per_team: 2 }, { key: "b", type: "bool", name: "B", show_if: { key: "t", equals: true } }], null, []);
+  assert.deepEqual(onTeams.problems.map((p) => p.message), ["setting 2 show_if must name another setting that is a bool, choice or variant, and one of its values."]);
+});
+
+test("tomlValue writes what TOML reads: nan and inf, and leaves unset fields of a table out", () => {
+  assert.equal(tomlValue(new TomlFloat(NaN)), "nan");
+  assert.equal(tomlValue(new TomlFloat(-Infinity)), "-inf");
+  assert.equal(tomlValue(Infinity), "inf");
+  assert.equal(tomlValue({ key: "a", equals: undefined }), '{ key = "a" }');
+  assert.equal(tomlValue({}), "{}");
+  assert.equal(tomlValue(new TomlFloat(1e21)), "1e+21");
+  assert.ok(readToml(`x = ${tomlValue(new TomlFloat(1e21))}`, { floats: true }).value.x instanceof TomlFloat);
 });
 
 // A pack whose manifest has `look` (TOML) before [files].

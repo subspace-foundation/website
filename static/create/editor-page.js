@@ -16,6 +16,7 @@ import { createWhenView } from "./when-page.js";
 import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
 import { createFilesView, openDesign, withScripts, brokenBytes } from "./files-page.js";
+import { createLookView } from "./look-page.js";
 
 const enc = new TextEncoder();
 
@@ -115,7 +116,7 @@ export function effectControl(el, f, value, id, commit, redraw) {
 export function createEditorPage({ $, el, store, onBack, onSaved }) {
   const code = (text) => el("code", { textContent: text });
   let ed = null;
-  let session = null; // { report, files, packId, name, version, meta, set, keptAs }
+  let session = null; // { report, files, packId, name, version, meta, set, look, keptAs }
   let options = [];
   let screen = SCREENS[0];
   let filter = "all";
@@ -131,7 +132,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   let liveProblem = null; // why the live stage can't run here, in words
   let overruns = new OverrunWindow();
   let lastStats = null; // when the last stats report came, in seconds (performance.now)
-  let tab = "design"; // the Design or When tab
+  let tab = "design"; // the Design, When, Look or Files & Lua tab
   const bitmaps = new Map(); // image path -> ImageBitmap, for the asset thumbnails
   const slicers = new Map(); // image path -> { cols, rows }, the sheet slicer's grid
 
@@ -148,6 +149,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       meta: { ...report.meta, pack_id: packId },
       files: files.filter((f) => f.path !== DESIGN_PATH),
       set: { pack_id: packId, ...(report.meta.api_version < 2 ? { api_version: 2 } : {}) },
+      look: null, // the [[setting]] rows once the Look tab has changed them (look-page.js)
       changed: files !== report.files || packId !== report.meta.pack_id,
       keptAs: packId, // the id this design is kept under here: a new pack id moves it
     };
@@ -155,6 +157,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     const opened = openDesign(files, report.kind === "design" && files === report.files ? report.design : null);
     session.broken = opened.broken;
     makeEditor(opened.design, opened.scripts);
+    lookView.open();
     bitmaps.clear();
     for (const img of imagesIn(session.files)) loadBitmap(img.path);
     showTitle();
@@ -210,7 +213,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   async function bytesNow() {
     filesView.flush();
-    return packBytes(session.report, { files: await filesNow(), set: session.set });
+    // The Look tab's settings, once changed, go into the manifest beside the Details' fields.
+    const set = session.look ? { ...session.set, setting: session.look } : session.set;
+    return packBytes(session.report, { files: await filesNow(), set });
   }
 
   async function save() {
@@ -285,18 +290,20 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     if (tab === "when") when.render();
     filesView.changed();
     if (tab === "files") filesView.render();
+    if (tab === "look") lookView.render();
   }
 
   // The Design and When tabs share the stage: When puts the selected rule over it, so a rule can
   // be tried on the live client, and swaps Layers and the inspector for the rules and catalogue.
-  // Files & Lua takes the whole width. While design.lua doesn't read, only Files & Lua opens.
+  // Look and Files & Lua take the whole width. While design.lua doesn't read, only Files & Lua opens.
   function setTab(t) {
     if (session?.broken) t = "files";
     tab = t;
     for (const id of ["e-left", "e-toolbar", "e-insp"]) $(id).hidden = t !== "design";
     for (const id of ["w-list", "w-rule", "w-cat"]) $(id).hidden = t !== "when";
-    document.querySelector(".c2-designer").hidden = t === "files";
+    document.querySelector(".c2-designer").hidden = t === "files" || t === "look";
     $("f-view").hidden = t !== "files";
+    $("l-view").hidden = t !== "look";
     for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) {
       b.setAttribute("aria-selected", String(b.dataset.tab === t));
       b.disabled = !!session?.broken && b.dataset.tab !== "files";
@@ -994,6 +1001,10 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       setTab("design");
     },
     onBrokenText: () => scheduleSave(),
+  });
+  const lookView = createLookView({
+    $, el, session: () => session,
+    onChange: (rows) => { session.look = rows; scheduleSave(); },
   });
   const when = createWhenView({
     $, el, ed: () => ed,
