@@ -89,24 +89,33 @@ export function newData(start, experience) {
 /** The modes kept in `storage`: [{ id, name, data }], or [] when none or unreadable. */
 export function loadModes(storage) { return readModes(storage).modes; }
 
-/** The modes kept in `storage`, and whether what is kept there could be read: { modes, readable }.
-    Nothing kept reads as no modes; a value that won't parse, isn't a list, or a storage that throws
-    is unreadable, and the editor then never writes over it (it may be another version's). */
+/** The modes kept in `storage`, whether what is kept there could be read, and the entries the editor
+    can't use: { modes, readable, other }. Nothing kept reads as no modes; a value that won't parse,
+    isn't a list, or a storage that throws is unreadable, and the editor then never writes over it (it
+    may be another version's). An entry that isn't a mode the editor can open, or one past the limit,
+    goes in `other` as it was kept, and saveModes writes it back unchanged. */
 export function readModes(storage) {
+  const unreadable = { modes: [], readable: false, other: [] };
   let raw;
-  try { raw = storage ? storage.getItem(STORE_KEY) : null; } catch { return { modes: [], readable: false }; }
-  if (raw === null || raw === undefined) return { modes: [], readable: true };
+  try { raw = storage ? storage.getItem(STORE_KEY) : null; } catch { return unreadable; }
+  if (raw === null || raw === undefined) return { modes: [], readable: true, other: [] };
   let list;
-  try { list = JSON.parse(raw); } catch { return { modes: [], readable: false }; }
-  if (!Array.isArray(list)) return { modes: [], readable: false };
-  const modes = list.filter((m) => m && typeof m.id === "string" && typeof m.name === "string" && m.data && typeof m.data === "object")
-    .slice(0, MAX_MODES).map((m) => ({ id: m.id, name: m.name.slice(0, NAME_CHARS), data: normalise(m.data) }));
-  return { modes, readable: true };
+  try { list = JSON.parse(raw); } catch { return unreadable; }
+  if (!Array.isArray(list)) return unreadable;
+  const usable = (m) => m && typeof m.id === "string" && typeof m.name === "string" && m.data && typeof m.data === "object";
+  const modes = [];
+  const other = [];
+  for (const m of list) {
+    if (usable(m) && modes.length < MAX_MODES) modes.push({ id: m.id, name: m.name.slice(0, NAME_CHARS), data: normalise(m.data) });
+    else other.push(m);
+  }
+  return { modes, readable: true, other };
 }
 
-/** Keeps `modes` in `storage`; false when the browser refuses (full, or private browsing). */
-export function saveModes(storage, modes) {
-  try { storage.setItem(STORE_KEY, JSON.stringify(modes.slice(0, MAX_MODES))); return true; } catch { return false; }
+/** Keeps `modes` in `storage`, then `other` (the entries readModes couldn't use) as they were; false
+    when the browser refuses (full, or private browsing). */
+export function saveModes(storage, modes, other = []) {
+  try { storage.setItem(STORE_KEY, JSON.stringify([...modes.slice(0, MAX_MODES), ...other])); return true; } catch { return false; }
 }
 
 /** A name as a mode keeps it, or "" for none. */
@@ -208,7 +217,7 @@ export function showGameModeEditor(box, ctx) {
   doc = box.ownerDocument || doc;
   const storage = ctx.storage || (typeof localStorage !== "undefined" ? localStorage : null);
   const read = readModes(storage);
-  const st = { modes: read.modes, readable: read.readable, id: null, data: null, open: null, tab: "objective", step: 0, making: null, asking: null, preview: null, map: null, mapAsked: false };
+  const st = { modes: read.modes, readable: read.readable, other: read.other,id: null, data: null, open: null, tab: "objective", step: 0, making: null, asking: null, preview: null, map: null, mapAsked: false };
   const settings = () => (typeof ctx.settings === "function" ? ctx.settings() : ctx.settings) || [];
   const all = ctx.all === true;
   const top = el("div", { class: "gm" });
@@ -231,7 +240,7 @@ export function showGameModeEditor(box, ctx) {
     const m = current();
     if (m) m.data = st.data;
     if (!st.readable) { say("Not kept: the game modes this browser keeps couldn't be read, so they aren't written over. Your changes are still here until you leave.", "err"); return; }
-    if (!saveModes(storage, st.modes)) say("Not kept: this browser won't keep it (full, or private browsing). Your changes are still here until you leave.", "err");
+    if (!saveModes(storage, st.modes, st.other)) say("Not kept: this browser won't keep it (full, or private browsing). Your changes are still here until you leave.", "err");
   }
   // an edit closes the apply preview (and stops its dry run): its plan is no longer the mode's
   function changed() { st.preview = null; keep(); renderBody(); }
@@ -843,11 +852,13 @@ export function showGameModeEditor(box, ctx) {
     cancel.addEventListener("click", () => { st.preview = null; renderBody(); });
     if (!sending.write.length) { box.append(el("div", { class: "gm-nav" }, cancel)); return; }
     const go = el("button", { type: "button", class: "btn btn-primary", text: `Apply ${sending.write.length} change${sending.write.length === 1 ? "" : "s"}` });
-    go.addEventListener("click", () => write(sending, go));
+    go.addEventListener("click", () => write(sending, go, refused.size));
     box.append(el("div", { class: "gm-nav" }, cancel, go));
   }
 
-  async function write(plan, go) {
+  /** Writes `plan` in batches; `left` is how many changes the dry run said the zone would refuse,
+      which were left out of it. */
+  async function write(plan, go, left = 0) {
     go.disabled = true;
     say("Applying…", "info");
     let done = 0;
@@ -868,7 +879,7 @@ export function showGameModeEditor(box, ctx) {
     }
     st.preview = null;
     const m = current();
-    say(`Applied ${m ? m.name : "the game mode"} to ${ctx.arena}: ${done} setting${done === 1 ? "" : "s"} changed.${plan.locked.length ? ` ${lockedWords(plan)}` : ""}`, "ok");
+    say(`Applied ${m ? m.name : "the game mode"} to ${ctx.arena}: ${done} setting${done === 1 ? "" : "s"} changed.${left ? ` ${left} the zone would refuse ${left === 1 ? "was" : "were"} left out.` : ""}${plan.locked.length ? ` ${lockedWords(plan)}` : ""}`, "ok");
     renderBody();
     if (ctx.onApplied) ctx.onApplied(written);
   }

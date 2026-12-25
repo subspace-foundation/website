@@ -212,7 +212,7 @@ test("pure parts: names, kept modes and steps", () => {
   assert.equal(E.cleanName("x".repeat(60)).length, E.NAME_CHARS);
   assert.deepEqual(E.loadModes(store()), []);
   assert.deepEqual(E.loadModes({ getItem: () => "not json" }), []);
-  assert.deepEqual(E.loadModes({ getItem: () => JSON.stringify([{ id: 1, name: "x", data: {} }]) }), [], "a bad entry is dropped");
+  assert.deepEqual(E.loadModes({ getItem: () => JSON.stringify([{ id: 1, name: "x", data: {} }]) }), [], "a bad entry is not opened");
   assert.ok(!E.steps(E.newData("blank", "first").game).includes("flags"), "a plain fight has no flags step");
   assert.ok(E.steps(E.newData("powerball", "first").game).includes("flags"));
 });
@@ -297,6 +297,7 @@ test("what the dry run says the zone would refuse is left out, and the rest can 
   await tick();
   const writes = calls.filter((c) => !c.args.dry_run);
   assert.deepEqual(writes.map((c) => c.args.changes.map((x) => x.key)), [["DesiredTeams"]], "MaxPerTeam never sent");
+  assert.match(box.querySelector(".gm-msg").textContent, /1 setting changed\. 1 the zone would refuse was left out\./, "the count left out is said again");
 });
 
 test("when every change would be refused, no Apply is offered", async () => {
@@ -346,14 +347,14 @@ test("kept modes that can't be read are never written over", async () => {
   for (const raw of ["{not json", JSON.stringify({ modes: [] }), JSON.stringify("x")]) {
     const s = store();
     s.map.set(E.STORE_KEY, raw);
-    assert.deepEqual(E.readModes(s), { modes: [], readable: false });
+    assert.deepEqual(E.readModes(s), { modes: [], readable: false, other: [] });
     const { box } = mount({ storage: s });
     await makeCtf(box);
     assert.equal(s.map.get(E.STORE_KEY), raw, "left as it was");
     assert.match(box.querySelector(".gm-msg").textContent, /couldn't be read, so they aren't written over/);
     assert.ok(box.button("Rename"), "the mode is still on the page");
   }
-  assert.deepEqual(E.readModes(store()), { modes: [], readable: true }, "nothing kept is fine");
+  assert.deepEqual(E.readModes(store()), { modes: [], readable: true, other: [] }, "nothing kept is fine");
   const throws = { getItem: () => { throw new Error("denied"); }, setItem: () => {} };
   assert.equal(E.readModes(throws).readable, false);
 });
@@ -405,4 +406,23 @@ test("the map check says what the objective lacks on the arena's map, as the Dar
   await box.button("Next: Time").click();
   await box.button("Next: Flags / ball").click();
   assert.match(box.textContent, /Capture the flag needs a base and a flag spot/, "on Flags too");
+});
+
+test("kept entries the editor can't open are written back as they were, not dropped on the next save", async () => {
+  const odd = [{ id: 7, name: "From a newer version", data: { v: 2 } }, "not a mode", null];
+  const good = { id: "g1", name: "Kept", data: E.newData("rabbit", "expert") };
+  const s = store();
+  s.map.set(E.STORE_KEY, JSON.stringify([odd[0], good, odd[1], odd[2]]));
+  const read = E.readModes(s);
+  assert.deepEqual(read.modes.map((m) => m.id), ["g1"]);
+  assert.deepEqual(read.other, odd, "kept as they were, in order");
+  const { box } = mount({ storage: s });
+  await box.button("Duplicate").click();
+  const kept = JSON.parse(s.map.get(E.STORE_KEY));
+  assert.deepEqual(kept.slice(0, 2).map((m) => m.name), ["Kept (copy)", "Kept"]);
+  assert.deepEqual(kept.slice(2), odd, "the entries it can't open are still there");
+  const many = Array.from({ length: E.MAX_MODES + 2 }, (_, i) => ({ id: `m${i}`, name: `M${i}`, data: E.newData("rabbit", "expert") }));
+  const over = E.readModes({ getItem: () => JSON.stringify(many) });
+  assert.equal(over.modes.length, E.MAX_MODES);
+  assert.deepEqual(over.other.map((m) => m.id), [`m${E.MAX_MODES}`, `m${E.MAX_MODES + 1}`], "past the limit: kept, not opened");
 });
