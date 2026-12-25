@@ -329,20 +329,28 @@ export function rewriteManifest(text, set, hashes) {
   // "[" is never taken for a header.
   const out = [];
   let dropping = false; // inside a table that goes
+  let lead = []; // comments and blank lines at the end of a table that goes: they may head the next
   let firstHeader = -1;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (/^\s*\[/.test(line)) {
       const first = unquote(HEADER.exec(line)?.[1] ?? "");
       dropping = /^\s*\[\s*files\s*\]\s*(#.*)?$/.test(line) || (settings && first === "setting");
-      if (!dropping && firstHeader < 0) firstHeader = out.length;
-      if (!dropping) out.push(line);
+      if (!dropping) {
+        if (firstHeader < 0) firstHeader = out.length;
+        out.push(...lead, line);
+      }
+      lead = [];
       continue;
     }
     const key = KEY_LINE.exec(line);
     const n = key ? valueLines(lines, i, lines.length) : 1;
     const topSetting = key && firstHeader < 0 && !dropping && settings && unquote(key[1]) === "setting";
-    if (!dropping && !topSetting) out.push(...lines.slice(i, i + n));
+    if (dropping) {
+      // A comment that a key of the dropped table follows is that table's; one a kept header follows, the next's.
+      if (!key && /^\s*(#.*)?$/.test(line)) lead.push(line);
+      else lead = [];
+    } else if (!topSetting) out.push(...lines.slice(i, i + n));
     i += n - 1;
   }
   let top = firstHeader < 0 ? out.length : firstHeader;
@@ -385,7 +393,7 @@ function sameToml(a, b) {
 export function rewriteProblem(text, set, hashes, written) {
   const was = readToml(text, { floats: true });
   const now = readToml(written, { floats: true });
-  if (!was.ok) return "";
+  if (!was.ok) return `it doesn't read as TOML now (line ${was.line}: ${was.message})`;
   if (!now.ok) return `it would not read as TOML (line ${now.line}: ${now.message})`;
   // A number that isn't whole is written as a float, so it reads back as one.
   const asWritten = (v) => (typeof v === "number" && !Number.isInteger(v) ? new TomlFloat(v)

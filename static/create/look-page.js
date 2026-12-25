@@ -152,6 +152,8 @@ const shownText = (v) => (v === undefined ? "" : typeof v === "string" ? v : typ
 export function rangeValue(text, type) {
   const t = text.trim();
   if (t === "") return undefined;
+  // A whole number past what a double holds exactly stays text, for look.js to name.
+  if (INTEGER.test(t) && !Number.isSafeInteger(Number(t))) return t;
   if (type === "int" || type === "text") return INTEGER.test(t) ? Number(t) : t;
   if (!DECIMAL.test(t)) return t;
   return t.includes(".") ? new TomlFloat(Number(t)) : Number(t);
@@ -170,6 +172,13 @@ export function createLookView({ $, el, session, onChange }) {
   let cards = []; // per row: { msgs: Map(field → p), drawDefault(), legend }
   let previews = new Map(); // a variant's preview path → an object URL
   let look = { variants: [], settings: [], problems: [] };
+  let keyWas = new WeakMap(); // row → its key before the edit being typed
+  // A press in progress: a redraw waits for its release, or the click it makes would be lost
+  // (the field's change event comes on the press, and the redraw would replace what was pressed).
+  let pressing = false;
+  globalThis.addEventListener?.("pointerdown", () => { pressing = true; }, true);
+  globalThis.addEventListener?.("pointerup", () => { pressing = false; }, true);
+  globalThis.addEventListener?.("pointercancel", () => { pressing = false; }, true);
 
   const btn = (text, onclick, extra = {}) => el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: text, onclick, ...extra });
   // look-editor.js's makers: el(tag, class, text) and button(text, class).
@@ -190,6 +199,7 @@ export function createLookView({ $, el, session, onChange }) {
     openHelp = null;
     removed = null;
     local.clear();
+    keyWas = new WeakMap();
     for (const url of previews.values()) URL.revokeObjectURL?.(url);
     previews = new Map();
   }
@@ -264,7 +274,14 @@ export function createLookView({ $, el, session, onChange }) {
 
   // Redraws once a change event's focus has moved on, keeping it where it went.
   function redrawSoon() {
-    setTimeout(() => render({ focus: document.activeElement?.id }), 0);
+    const go = () => setTimeout(() => render({ focus: document.activeElement?.id }), 0);
+    // After the release the click comes in the same task, so the redraw follows it.
+    if (!pressing) return go();
+    const done = () => {
+      for (const type of ["pointerup", "pointercancel"]) globalThis.removeEventListener(type, done, true);
+      go();
+    };
+    for (const type of ["pointerup", "pointercancel"]) globalThis.addEventListener(type, done, true);
   }
 
   // The problems, the room and each card's legend, after an edit that doesn't redraw the page.
@@ -415,13 +432,26 @@ export function createLookView({ $, el, session, onChange }) {
         acts),
       c.top);
 
-    // What it is. A new key is carried into the settings shown only while this one has a value.
-    const rekey = (v) => {
-      for (const other of rows) if (other !== row && isTable(other.show_if) && other.show_if.key === row.key) other.show_if.key = v;
-      row.key = v;
+    // What it is. A new key is carried into the settings shown only while this one has a value once
+    // the field is left, from the key it had then: never through a key it passes on the way, which
+    // may be another setting's.
+    const rekey = () => {
+      const was = keyWas.has(row) ? keyWas.get(row) : row.key;
+      keyWas.delete(row);
+      if (was === row.key || rows.some((r) => r !== row && r.key === was)) return;
+      let carried = false;
+      for (const other of rows) {
+        if (other !== row && isTable(other.show_if) && other.show_if.key === was) { other.show_if.key = row.key; carried = true; }
+      }
+      if (carried) changed();
     };
+    // The key before this edit, kept through a redraw while it's typed (a ⓘ opened, say).
+    const remember = () => { if (!keyWas.has(row)) keyWas.set(row, row.key); };
+    const keyInput = input(i, "key", typeof row.key === "string" ? row.key : String(row.key ?? ""), { mono: true,
+      onInput: typed((v) => { remember(); row.key = v; }), onChange: () => { rekey(); redrawSoon(); } });
+    keyInput.addEventListener("focus", remember);
     node.append(
-      field(i, "key", "Key", input(i, "key", typeof row.key === "string" ? row.key : String(row.key ?? ""), { mono: true, onInput: typed(rekey), onChange: redrawSoon })),
+      field(i, "key", "Key", keyInput),
       field(i, "name", "Name", input(i, "name", typeof row.name === "string" ? row.name : "", { onInput: typed((v) => { row.name = v; }) })),
       field(i, "type", "Type", typeSelect(i, row, (v) => restructure(() => { rows[i] = retype(row, v, sets()); }, `l-${i}-type`)())),
       field(i, "group", "Group", input(i, "group", typeof row.group === "string" ? row.group : "", { placeholder: "None", onInput: typed((v) => put(row, "group", v === "" ? undefined : v)), onChange: redrawSoon })),
@@ -519,7 +549,7 @@ export function createLookView({ $, el, session, onChange }) {
     if (!on) return box;
     row.palette.forEach((c, j) => {
       const hex = el("input", { class: "c2-in c2-mono c2-lkhex", id: `l-${i}-pal-${j}`, value: typeof c === "string" ? c : String(c), spellcheck: false, autocomplete: "off", "aria-label": `Colour ${j + 1}` });
-      const pick = el("input", { type: "color", class: "c2-lkpick", value: /^#[0-9A-Fa-f]{6}/.test(String(c)) ? String(c).slice(0, 7).toLowerCase() : "#ffffff", "aria-label": `Pick colour ${j + 1}` });
+      const pick = el("input", { type: "color", class: "c2-lkpick", id: `l-${i}-pal-${j}-pick`, value: /^#[0-9A-Fa-f]{6}/.test(String(c)) ? String(c).slice(0, 7).toLowerCase() : "#ffffff", "aria-label": `Pick colour ${j + 1}` });
       const set = typed((v) => { row.palette[j] = v; }, { redrawDefault: true });
       hex.addEventListener("input", () => { if (/^#[0-9A-Fa-f]{6}/.test(hex.value)) pick.value = hex.value.slice(0, 7).toLowerCase(); set(hex.value.trim()); });
       pick.addEventListener("input", () => { const alpha = hex.value.length === 9 ? hex.value.slice(7) : ""; hex.value = (pick.value + alpha).toUpperCase(); set(hex.value); });
@@ -556,6 +586,8 @@ export function createLookView({ $, el, session, onChange }) {
       if (j === 0) id.id = `l-${i}-choices`;
       const name = input(i, `choice-${j}-name`, typeof c.name === "string" ? c.name : "", { onInput: setChoice("name") });
       name.setAttribute("aria-label", `Choice ${j + 1} name`);
+      // Their problems show on the choices' field.
+      for (const box of [id, name]) box.setAttribute("aria-describedby", `l-${i}-choices-hint`);
       const swap = (to) => redraw(() => { [list[j], list[to]] = [list[to], list[j]]; }, `l-${i}-choice-${to}-${to < j ? "up" : "down"}`);
       box.append(el("div", { class: "c2-lkchoice" }, id, name,
         btn("↑", swap(j - 1), { id: `l-${i}-choice-${j}-up`, "aria-label": `Move choice ${j + 1} up`, disabled: j === 0 }),

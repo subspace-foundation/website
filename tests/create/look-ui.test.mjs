@@ -127,13 +127,17 @@ test("a problem shows on its field, and the tab says the game loads the pack wit
   assert.equal("max" in t.rows()[0], false, "an emptied field is unset");
 });
 
-test("typing a key carries it into the settings shown only while this one has a value", async () => {
+test("a new key is carried into the settings shown only while this one has a value, once the field is left", async () => {
   const t = tab([
     { key: "on", type: "bool", name: "On" },
     { key: "size", type: "scale", name: "Size", show_if: { key: "on", equals: true } },
   ]);
-  await typeIn(t.$("l-0-key"), "lit");
+  for (const k of ["o", "", "l", "li", "lit"]) await typeIn(t.$("l-0-key"), k);
+  assert.deepEqual(t.rows()[1].show_if, { key: "on", equals: true }, "not while it's typed");
+  const saves = t.changes.length;
+  await t.$("l-0-key").fire("change");
   assert.deepEqual(t.rows()[1].show_if, { key: "lit", equals: true });
+  assert.equal(t.changes.length, saves + 1, "and saved");
   assert.deepEqual(loadLook(t.rows(), null, []).problems, []);
   assert.equal(t.$("l-0-legend").textContent, "OnOn or offlook.lit");
   await typeIn(t.$("l-0-key"), "Bad key");
@@ -256,6 +260,58 @@ test("settings move within their group and can be removed and put back", async (
   assert.deepEqual(t.rows().map((r) => r.key), ["c", "b", "a"]);
 });
 
+test("a key typed through another setting's key leaves that setting's dependants alone", async () => {
+  const t = tab([
+    { key: "a", type: "bool", name: "A" },
+    { key: "show", type: "bool", name: "Show" },
+    { key: "c", type: "bool", name: "C", show_if: { key: "show", equals: true } },
+    { key: "d", type: "bool", name: "D", show_if: { key: "a", equals: true } },
+  ]);
+  for (const k of ["s", "sh", "sho", "show", "show_", "show_shadow"]) await typeIn(t.$("l-0-key"), k);
+  await t.$("l-0-key").fire("change");
+  assert.deepEqual(t.rows()[2].show_if, { key: "show", equals: true });
+  assert.deepEqual(t.rows()[3].show_if, { key: "show_shadow", equals: true });
+  // A key two settings shared before the edit isn't carried: which one was meant can't be told.
+  const twin = tab([
+    { key: "x", type: "bool", name: "X1" },
+    { key: "x", type: "bool", name: "X2" },
+    { key: "c", type: "bool", name: "C", show_if: { key: "x", equals: true } },
+  ]);
+  await typeIn(twin.$("l-0-key"), "y");
+  await twin.$("l-0-key").fire("change");
+  assert.deepEqual(twin.rows()[2].show_if, { key: "x", equals: true });
+});
+
+test("a redraw a field's change asks for waits for a press to end, so its click isn't lost", async () => {
+  const hub = new EventTarget();
+  const was = ["addEventListener", "removeEventListener"].map((k) => [k, globalThis[k]]);
+  globalThis.addEventListener = hub.addEventListener.bind(hub);
+  globalThis.removeEventListener = hub.removeEventListener.bind(hub);
+  try {
+    const t = tab([{ key: "a", type: "bool", name: "A" }, { key: "b", type: "bool", name: "B" }]);
+    const groups = () => t.$("l-view").all().filter((e) => e.className === "c2-lkgname" && e.parent?.className === "c2-lkgroup").map((e) => e.textContent);
+    await typeIn(t.$("l-1-group"), "Extra");
+    const add = t.$("l-add");
+    hub.dispatchEvent(new Event("pointerdown"));
+    await t.$("l-1-group").fire("change");
+    await tick();
+    assert.deepEqual(groups(), ["Look"], "not redrawn while pressed");
+    assert.equal(t.$("l-add"), add, "what was pressed is still there");
+    hub.dispatchEvent(new Event("pointerup"));
+    await tick();
+    assert.deepEqual(groups(), ["Extra", "Other"]);
+    // A press the browser cancels (a touch that turns into a scroll) lets it redraw too.
+    await typeIn(t.$("l-1-group"), "More");
+    hub.dispatchEvent(new Event("pointerdown"));
+    await t.$("l-1-group").fire("change");
+    hub.dispatchEvent(new Event("pointercancel"));
+    await tick();
+    assert.deepEqual(groups(), ["More", "Other"]);
+  } finally {
+    for (const [k, v] of was) { if (v === undefined) delete globalThis[k]; else globalThis[k] = v; }
+  }
+});
+
 test("a group typed in regroups the cards once the field is left", async () => {
   const t = tab([{ key: "a", type: "bool", name: "A" }, { key: "b", type: "bool", name: "B" }]);
   await typeIn(t.$("l-1-group"), "Extra");
@@ -300,6 +356,9 @@ test("helpers: free keys, range values, defaults per team, floats kept in copies
   assert.ok(rangeValue("1.0", "number") instanceof TomlFloat);
   assert.equal(rangeValue("2", "scale"), 2);
   assert.equal(rangeValue("x", "number"), "x");
+  assert.equal(rangeValue("9007199254740991", "int"), 9007199254740991);
+  assert.equal(rangeValue("1234567890123456789012", "int"), "1234567890123456789012", "past a double's whole numbers: kept as typed");
+  assert.equal(rangeValue("-9007199254740993", "number"), "-9007199254740993");
   const s = settingOf({ key: "c", type: "color", name: "C", per_team: 2, default: "#FF0000" }, null, []);
   assert.deepEqual(defaultShown({ default: "#FF0000" }, s), ["#FF0000", "#FF0000"]);
   assert.deepEqual(defaultShown({}, settingOf({ key: "v", type: "volume", name: "V" }, null, [])), 100);

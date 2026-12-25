@@ -152,12 +152,22 @@ test("rewriteManifest replaces the settings wherever they were written, and keep
   assert.ok(back.owner.settings.size.min instanceof TomlFloat, "the owner's float stays a float");
   assert.equal(back.owner.setting, "a key of [owner], not the look's", "a setting key inside another table stays");
   assert.deepEqual(back.files, { "scripts/main.lua": "f".repeat(64) });
-  assert.match(out, /# the look\n\[owner\]/, "comments before a dropped table stay");
+  assert.match(out, /# the look\n\n\[owner\]/, "comments before a dropped table stay, and the blank line heading the next");
   assert.equal(rewriteProblem(text, { setting: rows }, HASH, out), "");
   // None left: no [[setting]] at all.
   const none = exact(rewriteManifest(text, { setting: [] }, HASH));
   assert.equal(none.setting, undefined);
   assert.equal(exact(rewriteManifest(text, { setting: null }, HASH)).setting, undefined);
+  // Comments at the end of a dropped table that head the next one stay with it; one a dropped
+  // key follows goes with its table.
+  const mid = [
+    'pack_id = "a.b"', "", "[[setting]]", 'key = "a"', "# about b, in the dropped table", 'type = "bool"', 'name = "A"', "",
+    "# Owner limits: keep sizes small", "[owner]", "x = 1", "", "[files]",
+  ].join("\n");
+  const midOut = rewriteManifest(mid, { setting: [] }, HASH);
+  assert.match(midOut, /\n\n# Owner limits: keep sizes small\n\[owner\]\nx = 1\n/);
+  assert.doesNotMatch(midOut, /about b/);
+  assert.equal(rewriteProblem(mid, { setting: [] }, HASH, midOut), "");
   // Not given: the author's settings are kept as they were.
   const kept = rewriteManifest(text, { pack_id: "c.d" }, HASH);
   assert.equal(kept.includes('key = "older"'), true);
@@ -177,6 +187,8 @@ test("a rewrite that wouldn't read back as the manifest said is refused", async 
   assert.equal(rewriteProblem('x = 2\n[files]\n', {}, HASH, `x = 2.0\n${files}`), 'its "x" would not read back as it was');
   // A key more in a table.
   assert.equal(rewriteProblem('[owner]\na = 1\n[files]\n', {}, HASH, `[owner]\na = 1\nb = 2\n${files}`), 'its "owner" would not read back as it was');
+  // A manifest that doesn't read now: no rewrite can be said to keep it.
+  assert.match(rewriteProblem("pack_id = \n", {}, HASH, `pack_id = "a"\n${files}`), /^it doesn't read as TOML now \(line 1: /);
   // No settings left: none expected.
   const had = 'pack_id = "a.b"\n[[setting]]\nkey = "k"\ntype = "bool"\nname = "K"\n[files]\n';
   assert.equal(rewriteProblem(had, { setting: [] }, HASH, rewriteManifest(had, { setting: [] }, HASH)), "");
