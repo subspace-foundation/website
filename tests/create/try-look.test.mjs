@@ -9,7 +9,7 @@ import { loadLook } from "../../static/create/look.js";
 import { TomlFloat } from "../../static/create/toml.js";
 import {
   textForm, numberText, roundFor, settingsFor, checkTried, lookToTry, valueNow, shows, droppedFor,
-  readTried, writeTried, TRIED_PREFIX, createTryLook,
+  readTried, writeTried, TRIED_PREFIX, SETTING_ID, createTryLook,
 } from "../../static/create/try-look.js";
 
 const F = (n) => new TomlFloat(n);
@@ -476,7 +476,7 @@ test("a setting's Default puts its default back and the focus on its control", a
   assert.equal(El.focused, t0, "the row's first control");
 });
 
-test("a new pack id from Details takes the tried values with it", () => {
+test("a new pack id from Details takes the tried values with it", async () => {
   const storage = memoryStorage();
   writeTried(storage, "me", { role: "owner", values: { count: 6 } });
   const s2 = strip({ storage });
@@ -489,7 +489,57 @@ test("a new pack id from Details takes the tried values with it", () => {
   s2.view.apply();
   assert.equal(s2.sent.length, 1, "the client has them already: nothing sent, and not {}");
   s2.view.moved("other", "elsewhere");
-  assert.deepEqual(readTried(storage, "elsewhere").values, {}, "another pack's move isn't this one's");
+  assert.deepEqual(readTried(storage, "elsewhere").values, {}, "a pack with nothing tried moves nothing");
+  // A pack the strip hasn't shown (the stage in Sketch): its stored values move all the same.
+  writeTried(storage, "unseen", { role: "player", values: { size: 1.5 } });
+  s2.view.moved("unseen", "renamed");
+  assert.deepEqual(readTried(storage, "renamed"), { role: "player", values: { size: 1.5 } });
+  assert.equal(storage.getItem(TRIED_PREFIX + "unseen"), null);
+  assert.deepEqual(readTried(storage, "new").values, { count: 6 }, "the strip's own pack is left as it was");
+  const count = byLabel(s2.host, "Count");
+  count.value = "8";
+  await count.fire("change");
+  assert.deepEqual(readTried(storage, "new").values, { count: 8 }, "the strip still keeps its own pack's");
+  assert.deepEqual(readTried(storage, "renamed").values, { size: 1.5 }, "and not over the moved one");
+});
+
+test("a setting keyed title, status or reset doesn't share an id with the strip's own parts", async () => {
+  const rows = [
+    { key: "title", type: "text", name: "Title", default: "GO" },
+    { key: "status", type: "bool", name: "Status" },
+    { key: "reset", type: "int", name: "Reset", min: 0, max: 9, default: 1 },
+  ];
+  const s = strip({ look: loadLook(rows, null, []) });
+  const ids = s.host.all().map((e) => e.id).filter(Boolean);
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], "every id once");
+  assert.ok(ids.includes(SETTING_ID + "title") && ids.includes("e-try-title") && ids.includes("e-try-reset"));
+  const title = byLabel(s.host, "Title");
+  title.value = "TRIED";
+  await title.fire("change");
+  await byLabel(s.host, "Title: back to the default").fire("click");
+  assert.equal(El.focused, byLabel(s.host, "Title"), "the focus is on the Title box, not the heading");
+  assert.equal(button(s.host, "Reset to the defaults").id, "e-try-reset");
+});
+
+test("a choice made in a list's menu ends the press, so its rows change at once", async () => {
+  const listeners = {};
+  const had = globalThis.addEventListener;
+  globalThis.addEventListener = (ev, f) => { (listeners[ev] ||= []).push(f); };
+  try {
+    const rows = [
+      { key: "mode", type: "choice", name: "Mode", choices: [{ id: "a", name: "A" }, { id: "b", name: "B" }] },
+      { key: "extra", type: "bool", name: "Extra", show_if: { key: "mode", equals: "b" } },
+    ];
+    const { host } = strip({ look: loadLook(rows, null, []) });
+    for (const f of listeners.pointerdown) f(); // the menu opened; its release never reaches the page
+    const mode = byLabel(host, "Mode");
+    mode.value = "b";
+    for (const f of host.listeners.change ?? []) await f({ target: mode });
+    await mode.fire("change");
+    assert.ok(byLabel(host, "Extra"), "shown without waiting for a release");
+  } finally {
+    if (had) globalThis.addEventListener = had; else delete globalThis.addEventListener;
+  }
 });
 
 test("a look with a problem says so first, and doesn't call its settings stale", () => {

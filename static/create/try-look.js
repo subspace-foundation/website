@@ -137,6 +137,10 @@ export function writeTried(storage, packId, { role, values }) {
 
 // ---- the strip ----------------------------------------------------------------------------------
 
+// A setting's controls' ids: their own prefix, so a key such as "title" or "reset" can't take the
+// id of the strip's own heading, status line or buttons (e-try-title, e-try-status, e-try-reset).
+export const SETTING_ID = "e-try-s-";
+
 const ANCHORS = [["tl", "top left"], ["tc", "top centre"], ["tr", "top right"], ["ml", "middle left"],
   ["mc", "middle"], ["mr", "middle right"], ["bl", "bottom left"], ["bc", "bottom centre"], ["br", "bottom right"]];
 
@@ -173,6 +177,9 @@ export function createTryLook({ host, el, look, packId, send, storage = null }) 
   };
   globalThis.addEventListener?.("pointerup", release, true);
   globalThis.addEventListener?.("pointercancel", release, true);
+  // A list's menu may keep the release from the page; a choice made in it ends the press. This
+  // listens on the way down, so the choice's own rebuild isn't held up.
+  host.addEventListener?.("change", (e) => { if (e.target?.tagName === "SELECT") release(); }, true);
 
   function load() {
     const id = packId();
@@ -243,7 +250,7 @@ export function createTryLook({ host, el, look, packId, send, storage = null }) 
     apply();
     // The row's controls show the default again; the focus goes to its first.
     const s = look().settings.find((x) => x.key === key);
-    redraw({ focus: s?.per_team ? `e-try-${key}-0` : `e-try-${key}` });
+    redraw({ focus: s?.per_team ? `${SETTING_ID}${key}-0` : `${SETTING_ID}${key}` });
   }
 
   // One control for a value of `s`; `put(v)` sets it, null being no value of it. A slider or colour
@@ -332,7 +339,7 @@ export function createTryLook({ host, el, look, packId, send, storage = null }) 
       now = s.per_team ? now.map((old, i) => (i === team ? one : old)) : one;
       set(s.key, now);
     };
-    const id = `e-try-${s.key}`;
+    const id = `${SETTING_ID}${s.key}`;
     const help = s.help ? el("span", { class: "c2-tryhelp", id: `${id}-help`, textContent: s.help }) : null;
     const controls = s.per_team
       ? v.map((x, i) => el("label", { class: "c2-tryteam" }, `${i}`, control(s, l.variants, x, put(i), `${s.name}, team ${i}`, `${id}-${i}`)))
@@ -409,10 +416,12 @@ export function createTryLook({ host, el, look, packId, send, storage = null }) 
     restarted() { load(); lastSent = "{}"; apply(); },
     /** The pack's id changed (the Details panel): its tried values move with it. */
     moved(from, to) {
-      if (from === to || forPack !== from) return;
+      if (from === to) return;
+      // Kept under the old id even when the strip hasn't shown this pack yet (the stage in Sketch).
+      const values = forPack === from ? tried : readTried(storage, from);
       writeTried(storage, from, { role: "owner", values: {} });
-      forPack = to;
-      keep();
+      writeTried(storage, to, values);
+      if (forPack === from) forPack = to;
     },
     get tried() { load(); return tried; },
   };
