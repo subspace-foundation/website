@@ -7,8 +7,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
-  mount, parseArenaRoute, arenaHash, arenaRows, matchRows, roleOf, roleNote, stateWords, mayStart, TABS, PART_GUIDES, hasOwnTiles, STUDIOS, loadStudioWith,
+  mount, parseArenaRoute, arenaHash, arenaRows, matchRows, roleOf, roleNote, stateWords, mayStart, TABS, PART_GUIDES, hasOwnTiles, STUDIOS, loadStudioWith, zoneArenaKind, zoneSaysRecords,
 } from "../../static/my-arenas.js";
+import { SCRIPT_OPS as SCRIPT_OPS_FOR_TESTS } from "../../static/script.js";
 import { arenaLimit, fullWords, noRoomWords, policyLines } from "../../static/zone-arenas.js";
 import { Lvl } from "../../static/map/lvl.js";
 import { prefixWith, fromRegions, spawnSettings } from "../../static/map/labels.js";
@@ -627,7 +628,7 @@ function adoptSite({ records = ["duel-pit", "race"], refuse = "", adopts = true,
 test("arenaRows: idle configured arenas need no owner record, but still need edit permission", () => {
   const rows = arenaRows(ZID, { arenas: [rec("ctf", "nova")], per_player: null },
     { arenas: [{ name: "npcs", live: false, players: 0, may_edit: true }, { name: "private", may_edit: false }] });
-  assert.deepEqual(rows[1], { zone: ZID, arena: "npcs", role: "staff", state: "active", owner: "", live: false, players: 0 });
+  assert.deepEqual(rows[1], { zone: ZID, arena: "npcs", role: "staff", state: "active", owner: "", live: false, players: 0, record: null }, "a zone before 0.25.0 doesn't say whether it has a record");
   assert.equal(rows.length, 2);
 });
 
@@ -682,7 +683,9 @@ test("mount: no Give an owner on an arena with a record, for owners, or where th
   assert.deepEqual(ops(own.fetch, "arena_status"), [], "an owner's page doesn't ask");
   const old = await open(`#zone=${ZID}&arena=pub`, adoptSite({ adopts: false }));
   assert.equal(old.root.querySelector(".ma-adopt"), null);
-  assert.deepEqual(ops(old.fetch, "arena_status"), [], "a zone without adopt_arena isn't asked");
+  // asked once all the same: on a zone before 0.25.0 a zone arena is read-only (website#481)
+  assert.deepEqual(ops(old.fetch, "arena_status"), [{ name: "pub" }], "asked once, for the read-only line");
+  assert.match(old.root.querySelector(".ab-frozen").textContent, /older than zone-link 0\.25\.0, so its staff can't change an arena with no owner from here/);
 });
 
 test("mount: no Give an owner when arena_status fails with a code other than not_found", async () => {
@@ -761,7 +764,7 @@ test("mount: the side menu shows Staff desk to staff only, and the arena picker 
   const sw = staff.root.querySelector("#ma-arena").all().find((e) => e.tagName === "SELECT" && /ma-switch/.test(e.className));
   const groups = sw.children.map((g) => ({ label: g.label, arenas: g.children.map((o) => o.textContent) }));
   assert.equal(groups[0].label, "Yours");
-  assert.equal(groups[1].label, "Zone arenas (staff)");
+  assert.equal(groups[1].label, "Zone arenas");
   assert.match(groups[1].arenas.join(" "), /pub/);
 });
 
@@ -3384,8 +3387,9 @@ const deskSite = (more = {}, { arenas = null, status = null } = {}) => {
     myLimit: null, ops: DESK_OPS, ...more,
     scriptOp: (op, a) => {
       if (op === "arena_log") return { ok: { events: log.filter((e) => e.seq > (a.after || 0)) } };
-      // `arenas`: list_arenas' names instead of fakeSite's; `status(name)`: arena_status's answer, or undefined
-      if (op === "list_arenas" && arenas) return { ok: { arenas: arenas.map((name) => ({ name, live: false, players: 0, may_edit: false, map: null })) } };
+      // `arenas`: list_arenas' names (or entries, with `record`) instead of fakeSite's; `status(name)`:
+      // arena_status's answer, or undefined
+      if (op === "list_arenas" && arenas) return { ok: { arenas: arenas.map((x) => ({ live: false, players: 0, may_edit: false, map: null, ...(typeof x === "string" ? { name: x } : x) })) } };
       if (op === "arena_status" && status && status(a.name) !== undefined) return status(a.name);
       if (op === "arena_status") {
         if (a.name === "jackpot") return { refuse: [409, { error: { code: "zone_error", message: "", zone_code: "not_found" } }] };
@@ -3546,4 +3550,166 @@ test("website#564 review: Player-owned arenas has its own line for an action's o
   const msg = owned.all().find((e) => e.getAttribute && e.getAttribute("role") === "alert");
   assert.ok(msg, "a status line in Player-owned arenas");
   assert.notEqual(msg, deskPart(root, "requests").all().find((e) => e.getAttribute && e.getAttribute("role") === "alert"));
+});
+
+/* ------------------------------------------- zone arenas for staff (website#481) */
+
+const ZA_OPS = [...RIGHTS_OPS, "arena_status", "adopt_arena", "arena_content", "arena_controls", "set_arena_privacy", "restart_arena", "set_arena_messages",
+  "get_arena_timers", "set_arena_timers", ...SCRIPT_OPS_FOR_TESTS];
+const ZA_NOT_FOUND = { refuse: [409, { error: { code: "zone_error", message: "", zone_code: "not_found" } }] };
+/** A zone whose staff open its zone arenas: public `0` and `botlab` (from its configuration, no
+    owner), beside duel-pit (Nova's), race (Vega's, Nova helps) and jackpot (Lyra's). `newer`: it
+    speaks zone-link 0.25.0, so list_arenas says each arena's `record`; else it says nothing of
+    records (before 0.25.0). Without my_rights the sysop's arenas are listed may_edit (zonelink_zone),
+    with it the staff rows come from zonelink_arenas (website#471). */
+const zoneArenaSite = ({ newer = true, rights } = {}) => fakeSite({
+  rights, myLimit: null, ops: ZA_OPS,
+  scriptOp: (op, a) => {
+    const said = (record) => (newer ? { record } : {});
+    const edit = !rights;
+    if (op === "list_arenas") return { ok: { arenas: [
+      { name: "0", live: true, players: 9, may_edit: edit, map: null, ...said(false) },
+      { name: "botlab", live: false, players: 0, may_edit: edit, map: null, ...said(false) },
+      { name: "duel-pit", live: true, players: 2, may_edit: true, map: null, ...said(true) },
+      { name: "jackpot", live: true, players: 1, may_edit: edit, map: null, ...said(true) },
+      { name: "race", live: false, players: 0, may_edit: true, map: null, ...said(true) },
+    ] } };
+    const owners = { "duel-pit": "nova", race: "vega", jackpot: "lyra" };
+    if (op === "arena_status") return a.name === "botlab" ? ZA_NOT_FOUND : { ok: { arena: rec(a.name, owners[a.name] || "nova") } };
+    return undefined;
+  },
+});
+const zaOpen = async (arena, tab, site) => {
+  const { root } = await open(`#zone=${ZID}&arena=${arena}&tab=${tab}`, site);
+  for (let i = 0; i < 4; i++) await settle();
+  return root.querySelector("#ma-arena");
+};
+const WRITE_OPS = ["set_arena_settings", "set_arena_map", "add_arena_file", "set_arena_pack", "set_bots", "set_arena_timers", "set_arena_script", "set_arena_privacy", "restart_arena"];
+
+test("website#481: zoneArenaKind and zoneSaysRecords read list_arenas' record (zone-link 0.25.0)", () => {
+  assert.equal(zoneArenaKind({ arena: "0", record: null }), "public", "all digits, whatever the zone says");
+  assert.equal(zoneArenaKind({ arena: "botlab", record: false }), "none");
+  assert.equal(zoneArenaKind({ arena: "duel-pit", record: true }), "owned");
+  assert.equal(zoneArenaKind({ arena: "race", record: null }), "", "a zone before 0.25.0 doesn't say");
+  assert.equal(zoneArenaKind(null), "");
+  const rows = arenaRows(ZID, null, { arenas: [{ name: "botlab", live: false, players: 0, may_edit: false, record: false }] }, { staff: true });
+  assert.equal(rows[0].record, false);
+  assert.equal(zoneSaysRecords(rows, ZID), true);
+  assert.equal(zoneSaysRecords(rows, "zffffffffffffffff"), false, "another zone");
+  assert.equal(zoneSaysRecords(arenaRows(ZID, null, { arenas: [{ name: "botlab", may_edit: true }] }), ZID), false);
+});
+
+test("website#481: the picker lists Yours, then Zone arenas: public, owned, then no owner, each marked", async () => {
+  const view = await zaOpen("duel-pit", "overview", zoneArenaSite());
+  const sw = view.querySelector(".ma-switch");
+  const groups = sw.children;
+  assert.deepEqual(groups.map((g) => g.label), ["Yours", "Zone arenas"]);
+  assert.deepEqual(groups[0].children.map((o) => o.textContent), ["duel-pit · Test Zone", "race · Test Zone"]);
+  assert.deepEqual(groups[1].children.map((o) => o.textContent), ["0 · Test Zone · public", "jackpot · Test Zone", "botlab · Test Zone · no owner"], "public, owned, then no owner");
+  // a zone before 0.25.0 doesn't say: no marks but public
+  const old = await zaOpen("duel-pit", "overview", zoneArenaSite({ newer: false }));
+  assert.deepEqual(old.querySelector(".ma-switch").children[1].children.map((o) => o.textContent),
+    ["0 · Test Zone · public", "botlab · Test Zone", "jackpot · Test Zone"], "only public marked: the zone didn't say the rest");
+});
+
+test("website#481: on a zone that speaks 0.25.0, every part works on a zone arena with no record", async () => {
+  for (const arena of ["botlab", "0"]) {
+    for (const rights of [undefined, sysopRights()]) {
+      const site = () => zoneArenaSite({ rights });
+      const who = `${arena}, ${rights ? "rights from my_rights" : "no my_rights"}`;
+      const ov = await zaOpen(arena, "overview", site());
+      assert.equal(ov.querySelector(".ab-frozen"), null, who);
+      assert.ok(ov.querySelector("[data-control=restart]"), `a restart: ${who}`);
+      assert.ok((await zaOpen(arena, "settings", site())).querySelector("[data-part=settings]"), `Settings: ${who}`);
+      assert.ok((await zaOpen(arena, "map", site())).querySelector("[data-part=map]"), `the map: ${who}`);
+      assert.ok(partOf(await zaOpen(arena, "look", site()), "level files"), `level files: ${who}`);
+      assert.ok((await zaOpen(arena, "timers", site())).querySelector(".ma-timers"), `Timers: ${who}`);
+      const sc = await zaOpen(arena, "scripts", site());
+      assert.ok(sc.querySelector(".ma-scripts") && !sc.querySelector(".sc-ro"), `scripts, changeable: ${who}`);
+      const b = site();
+      await zaOpen(arena, "bots", b);
+      assert.deepEqual(ops(b, "list_bots").map((x) => x.name), [arena], `bots: ${who}`);
+      const crew = await zaOpen(arena, "crew", site());
+      assert.match(crew.querySelector(".ma-owner").textContent, arena === "0" ? /one of the zone's public arenas/ : /comes from the zone's own configuration and has no owner/, who);
+    }
+  }
+  // the list marks botlab a zone arena from list_arenas' record, asking no arena_status
+  const listSite = zoneArenaSite();
+  const { root } = await open("", listSite);
+  for (let i = 0; i < 4; i++) await settle();
+  const row = root.querySelector("#ma-list").querySelectorAll("tr").find((tr) => tr.textContent.includes("botlab"));
+  assert.match(row.textContent, /Zone arena/);
+  assert.deepEqual(ops(listSite, "arena_status"), [], "record said it");
+});
+
+test("website#481: on a zone before 0.25.0, a zone arena is read-only under one line, and a configured one offers Give it an owner", async () => {
+  for (const tab of ["overview", "map", "look", "settings", "timers", "scripts", "bots", "crew"]) {
+    const site = zoneArenaSite({ newer: false });
+    const view = await zaOpen("botlab", tab, site);
+    const lines = view.all().filter((e) => e.className === "notice ab-frozen");
+    assert.equal(lines.length, 1, `one line: ${tab}`);
+    assert.equal(lines[0].textContent, "Test Zone's link is older than zone-link 0.25.0, so its staff can't change an arena with no owner from here. Give it an owner, or ask the zone's operator to update the zone.");
+    assert.equal(view.querySelector(".ow-off"), null, `no other line on why: ${tab}`);
+    assert.equal(view.querySelector(".sc-ro"), null, `no owner's words: ${tab}`);
+    for (const sel of ["[data-part=settings]", "[data-part=map]", ".ma-timers", ".ma-scripts", ".ma-bots", "[data-control=privacy]", "[data-control=restart]"]) {
+      assert.equal(view.querySelector(sel), null, `${sel} on ${tab}`);
+    }
+    assert.ok(!partOf(view, "level files"), `no level files: ${tab}`);
+    for (const op of WRITE_OPS) assert.deepEqual(ops(site, op), [], `${op} not sent: ${tab}`);
+    assert.ok(ops(site, "arena_status").length <= 2, `arena_status asked once, and once by Crew: ${tab}`);
+    if (tab === "overview" || tab === "crew") assert.ok(view.querySelector(".ma-adopt"), `Give it an owner: ${tab}`);
+  }
+  const pub = await zaOpen("0", "settings", zoneArenaSite({ newer: false }));
+  assert.equal(pub.querySelector(".ab-frozen").textContent, "Test Zone's link is older than zone-link 0.25.0, so its staff can't change a public arena from here. Ask the zone's operator to update the zone.");
+  assert.equal(pub.querySelector("[data-part=settings]"), null);
+  const pubOv = await zaOpen("0", "overview", zoneArenaSite({ newer: false }));
+  assert.equal(pubOv.querySelector(".ma-adopt"), null, "a public arena can't be given an owner");
+  // an arena with an owner's record, and an owner's own, aren't read-only
+  for (const arena of ["race", "duel-pit"]) {
+    const v = await zaOpen(arena, "settings", zoneArenaSite({ newer: false }));
+    assert.equal(v.querySelector(".ab-frozen"), null, arena);
+    assert.ok(v.querySelector("[data-part=settings]"), arena);
+  }
+});
+
+test("website#481: the Staff desk's Zone arenas reads list_arenas' record on a 0.25.0 zone, asking no arena_status", async () => {
+  const site = deskSite({}, { arenas: [{ name: "cfg-a", record: false }, { name: "cfg-b", record: true }, { name: "0", record: false }, { name: "duel-pit", record: true }] });
+  const { root } = await open(`#zone=${ZID}&tab=staff`, site);
+  for (let i = 0; i < 6; i++) await settle();
+  const zone = deskPart(root, "zone");
+  assert.deepEqual(zone.all().filter((e) => e.className === "sd-zone-arena").map((e) => e.dataset.arena), ["cfg-a"], "no owner, and not public");
+  assert.deepEqual(ops(site, "arena_status").map((a) => a.name), ["sky-hall"], "only Arena requests' pitch");
+  assert.equal(zone.querySelector(".sd-zone-reading").hidden, true, "nothing to read");
+});
+
+test("website#481: on an older zone the desk shows Reading… while it asks, and a redraw asks only about what it hasn't", async () => {
+  const none = { refuse: [409, { error: { code: "zone_error", message: "", zone_code: "not_found" } }] };
+  const site = deskSite({}, { arenas: ["cfg-a", "cfg-c", "cfg-d"], status: (n) => (n === "cfg-d" ? { ok: { arena: rec(n, "vega") } } : n.startsWith("cfg-") ? none : undefined) });
+  const { root } = await open(`#zone=${ZID}&tab=staff`, site);
+  for (let i = 0; i < 8; i++) await settle();
+  const reading = deskPart(root, "zone").querySelector(".sd-zone-reading");
+  assert.equal(reading.textContent, "Reading which arenas have an owner: 3 of 3…", "counted as it asked");
+  assert.equal(reading.hidden, true, "and gone once done");
+  const asked = (n) => ops(site, "arena_status").filter((a) => a.name === n).length;
+  assert.deepEqual(["cfg-a", "cfg-c", "cfg-d"].map(asked), [1, 1, 1]);
+  // while it asks: the line shows, and each zone arena is drawn as its answer comes
+  let answer;
+  const held = new Promise((r) => { answer = r; });
+  const slow = deskSite({}, { arenas: ["cfg-a", "cfg-c", "cfg-d"], status: (n) => (n === "cfg-c" ? held : n.startsWith("cfg-") ? none : undefined) });
+  const s = await open(`#zone=${ZID}&tab=staff`, slow);
+  for (let i = 0; i < 6; i++) await settle();
+  const sz = deskPart(s.root, "zone");
+  assert.equal(sz.querySelector(".sd-zone-reading").hidden, false, "Reading… shows while the zone is asked");
+  assert.equal(sz.querySelector(".sd-zone-reading").textContent, "Reading which arenas have an owner: 2 of 3…");
+  assert.deepEqual(sz.all().filter((e) => e.className === "sd-zone-arena").map((e) => e.dataset.arena), ["cfg-a"], "cfg-a drawn before cfg-c answers");
+  answer(none);
+  for (let i = 0; i < 6; i++) await settle();
+  assert.deepEqual(sz.all().filter((e) => e.className === "sd-zone-arena").map((e) => e.dataset.arena), ["cfg-a", "cfg-c", "cfg-d"]);
+  // give cfg-a an owner: the page is drawn again, and only cfg-a, adopted, is asked about again
+  const zone = deskPart(root, "zone");
+  zone.all().find((e) => e.id === "ma-adopt-to-cfg-a").value = "Vega";
+  await zone.all().find((e) => e.dataset && e.dataset.arena === "cfg-a").querySelector("form").fire("submit");
+  for (let i = 0; i < 8; i++) await settle();
+  assert.deepEqual(ops(site, "adopt_arena"), [{ name: "cfg-a", to: "Vega" }]);
+  assert.deepEqual(["cfg-a", "cfg-c", "cfg-d"].map(asked), [2, 1, 1], "the others' answers are kept");
 });

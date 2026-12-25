@@ -204,12 +204,33 @@ export function arenaRows(zone, mine, listed, { staff = false } = {}) {
       owner: typeof rec.owner === "string" ? rec.owner : "",
       live: l ? !!l.live : false,
       players: l && Number.isInteger(l.players) ? l.players : null,
+      // list_arenas' `record` (zone-link 0.25.0): false for a zone arena; null when the zone doesn't say
+      record: l && typeof l.record === "boolean" ? l.record : null,
     });
   };
   for (const a of Array.isArray(mine && mine.arenas) ? mine.arenas : []) add(a, "owner");
   for (const a of Array.isArray(mine && mine.helping) ? mine.helping : []) add(a, "comod");
   for (const a of Array.isArray(listed && listed.arenas) ? listed.arenas : []) if (a && (a.may_edit || staff)) add(a, "staff");
   return rows;
+}
+
+/** What a row's arena is to the zone's staff (website#481): "public" (its name only digits),
+    "none" (a zone arena from the zone's own configuration, with no owner's record), "owned" (an
+    owner's record), or "" when the zone doesn't say, as a zone before zone-link 0.25.0 doesn't. */
+export function zoneArenaKind(row) {
+  if (!row || typeof row.arena !== "string") return "";
+  if (/^[0-9]+$/.test(row.arena)) return "public";
+  if (row.record === false) return "none";
+  if (row.record === true) return "owned";
+  return "";
+}
+
+/** Whether `zone` speaks zone-link 0.25.0 or later (Zone arenas: its staff change an arena with no
+    owner's record, public ones included, as an owner changes their own), as its list_arenas says:
+    an arena listed with a `record` member. The link carries no version number, so this is how a
+    site tells (spec zone-link, list_arenas). */
+export function zoneSaysRecords(rows, zone) {
+  return Array.isArray(rows) && rows.some((r) => r && r.zone === zone && typeof r.record === "boolean");
 }
 
 /** Whether the zone gives arenas from its configuration owners through the link: its zone_info
@@ -502,6 +523,7 @@ export function mount(doc = document, env = {}) {
     shown = k;
     shownHash = loc.hash;
     const mine = ++seq;
+    viewFailed.clear(); // a refusal is asked about again on the next view, never within one
     for (const u of urls) URL.revokeObjectURL(u);
     urls = [];
     if (!loaded) { if (loadError) say(state, loadError); return; }
@@ -624,6 +646,13 @@ export function mount(doc = document, env = {}) {
     };
   }
 
+  /** zoneArenaState's answers this page has had, by key(zone, arena) (website#564 review): a redraw
+      after making or adopting an arena asks only about the arenas it hasn't asked about, as the site
+      service relays a limited number of requests per account. A failure is kept for one view only (viewFailed); an adopted
+      arena is forgotten, as it has a record now. */
+  const knownStates = new Map();
+  /** The failures this view has had, by the same key: one view asks about an arena once. */
+  const viewFailed = new Map();
   // Reuse the status checks when the list is filtered.
   const zoneArenas = new WeakMap();
   // whether the player decides on arenas in a zone (website#501): from the rights asked once per
@@ -655,10 +684,16 @@ export function mount(doc = document, env = {}) {
       const acts = cell("", "", "ma-acts");
       acts.append(link(want.add ? "Add it here" : "Open", MY_ARENAS_PATH + arenaHash({ zone: r.zone, arena: r.arena, add: want.add, mode: want.mode })));
       const info = okOf(zoneInfo.get(r.zone));
-      if (r.role === "staff" && !r.owner && zoneOffers(info, "arena_status")) {
+      // a zone arena: as list_arenas' record says (zone-link 0.25.0, website#481), else, for a
+      // zone that doesn't say, arena_status, one row at a time
+      const kind = zoneArenaKind(r);
+      if (r.role === "staff" && !r.owner && (kind === "none" || (kind === "" && zoneOffers(info, "arena_status")))) {
         if (!zoneArenas.has(r)) {
-          pending = pending.then(() => isZoneArena(r.zone, r.arena));
-          zoneArenas.set(r, pending);
+          if (kind === "none") zoneArenas.set(r, Promise.resolve(true));
+          else {
+            pending = pending.then(() => isZoneArena(r.zone, r.arena));
+            zoneArenas.set(r, pending);
+          }
         }
         zoneArenas.get(r).then(async (configured) => {
           if (!configured) return;
@@ -817,7 +852,18 @@ export function mount(doc = document, env = {}) {
     const rights = role !== "read" && rightsAsk ? await rightsAsk : null;
     if (left()) return;
     arenaView.replaceChildren();
-    const ar = arenaRights(rights, arena);
+    // A zone arena (a public one, or one from the zone's configuration with no owner's record) on
+    // a zone before zone-link 0.25.0, whose staff may write only to arenas with a record
+    // (website#481): every part is read-only, under one line saying why; Give it an owner stays.
+    // Such a zone has no my_rights either (0.28.0: one that answers it is newer), so the parts go
+    // by these rights: none to write.
+    let frozen = "";
+    if (role === "staff" && !rights && !zoneSaysRecords(rows, zone) && !(row && row.owner)) {
+      if (/^[0-9]+$/.test(arena)) frozen = "public";
+      else if (zoneOffers(i, "arena_status") && (await zoneArenaState(zone, arena)).state === "none") frozen = "none";
+      if (left()) return;
+    }
+    const ar = frozen ? { group: "", level: "", from: "zone", record: null, caps: new Set(), bundles: new Set() } : arenaRights(rights, arena);
     // deciding on arenas (giving one an owner, suspending, closing, giving it away) is for the zone's
     // staff with zonelink_arenas, as the zone says; not known: as before (the zone decides)
     const decides = decidesArenas(rights);
@@ -859,11 +905,23 @@ export function mount(doc = document, env = {}) {
       const yours = el("optgroup");
       yours.label = "Yours";
       const zoned = el("optgroup");
-      zoned.label = "Zone arenas (staff)";
+      zoned.label = "Zone arenas";
+      // the zone's arenas for its staff (website#481): public ones, then owned, then those from
+      // the zone's configuration with no owner, each marked so
+      const order = { public: 0, owned: 1, "": 1, none: 2 };
+      const mark = { public: " · public", none: " · no owner" };
+      const staffRows = rows.filter((r) => r.role === "staff").map((r, i) => ({ r, i, k: zoneArenaKind(r) }))
+        .sort((a, b) => order[a.k] - order[b.k] || a.i - b.i);
       for (const r of rows) {
+        if (r.role === "staff") continue;
         const o = el("option", "", `${r.arena} · ${zoneWords(r.zone)}`);
         o.value = arenaHash({ zone: r.zone, arena: r.arena, tab });
-        (r.role === "staff" ? zoned : yours).append(o);
+        yours.append(o);
+      }
+      for (const { r, k } of staffRows) {
+        const o = el("option", "", `${r.arena} · ${zoneWords(r.zone)}${mark[k] || ""}`);
+        o.value = arenaHash({ zone: r.zone, arena: r.arena, tab });
+        zoned.append(o);
       }
       sw.replaceChildren();
       if (yours.children.length) sw.append(yours);
@@ -939,6 +997,11 @@ export function mount(doc = document, env = {}) {
     }
     bar.append(re);
     main.append(bar);
+    if (frozen) {
+      main.append(el("p", "notice ab-frozen", frozen === "public"
+        ? `${zoneWords(zone)}'s link is older than zone-link 0.25.0, so its staff can't change a public arena from here. Ask the zone's operator to update the zone.`
+        : `${zoneWords(zone)}'s link is older than zone-link 0.25.0, so its staff can't change an arena with no owner from here. Give it an owner, or ask the zone's operator to update the zone.`));
+    }
 
     const part = el("section", "ab-part");
     const [partKey, partWords] = TABS.find(([k]) => k === tab) || TABS[0];
@@ -984,14 +1047,14 @@ export function mount(doc = document, env = {}) {
       return showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, comod: asComod, rights: ar, packStaff, features: featuresOn, parts, head: false, ...more });
     };
     // a part the rights here don't include: for the player's own record that isn't open, that's why
-    const notYours = (what) => (ar && ar.record && ar.record !== "active" && (ar.from === "owner" || ar.from === "comod")
+    const notYours = (what) => frozen ? "" : (ar && ar.record && ar.record !== "active" && (ar.from === "owner" || ar.from === "comod")
       ? `${arena} is ${stateWords(ar.record).toLowerCase()} now, so ${what} can't be changed from here.`
       : notYoursWords(what));
     const offFor = (cap, what, operator) => off(ar && !ar.caps.has(cap) ? notYours(what) : operator);
     // co-moderators named here: the owner, or (as the zone says) whoever has arena_comods, for an
     // arena with an owner's record
     const comodsOk = ar ? ar.caps.has("arena_comods") && (role === "owner" || role === "comod" || !!(row && row.owner)) : role === "owner";
-    const off = (text) => part.append(el("p", "hint ow-off", text));
+    const off = (text) => { if (text) part.append(el("p", "hint ow-off", text)); };
     // the arena's controls, as zone-owner.js shows them, with only `only` of them: who may enter and
     // the restart on the Overview, the messages on Settings
     const controlsPart = async (title, only) => {
@@ -1022,7 +1085,7 @@ export function mount(doc = document, env = {}) {
       const mapCol = role === "read" ? part : el("div", "ma-mapcol");
       const side = role === "read" ? part : el("div", "ma-mapside");
       if (role !== "read") { split.append(mapCol, side); part.append(split); }
-      const sideOff = (text) => side.append(el("p", "hint ow-off", text));
+      const sideOff = (text) => { if (text) side.append(el("p", "hint ow-off", text)); };
       // Place it puts a map on the arena, so it is for a player who may: the owner's map writes
       const canPlace = role !== "read" && (ar ? true : !comod) && kinds.has("map");
       let builder = null, mapPart = null, random = null, hook = null;
@@ -1118,6 +1181,8 @@ export function mount(doc = document, env = {}) {
     } else if (tab === "scripts") {
       if (role === "read") return;
       if (!zoneHasScripts(i)) { off(NO_SCRIPT_OPS_NOTE); return; }
+      // such a zone doesn't let its staff read a zone arena's scripts either: the line says why
+      if (frozen) return;
       const box = el("div", "ma-part ma-scripts");
       part.append(box);
       let uid = 0;
@@ -1437,10 +1502,15 @@ export function mount(doc = document, env = {}) {
       the zone refused or didn't answer (r: the answer, or null), so a caller can say it doesn't know. */
   async function zoneArenaState(zone, arena) {
     if (/^[0-9]+$/.test(arena)) return { state: "record" };
+    const k = key(zone, arena);
+    if (knownStates.has(k)) return { state: knownStates.get(k) };
+    if (viewFailed.has(k)) return viewFailed.get(k);
     const st = await ask(zone, "arena_status", { name: arena });
-    if (st && st.ok) return { state: "record" };
-    if (st && st.data && st.data.error && st.data.error.zone_code === "not_found") return { state: "none" };
-    return { state: "failed", r: st || null };
+    if (st && st.ok) { knownStates.set(k, "record"); return { state: "record" }; }
+    if (st && st.data && st.data.error && st.data.error.zone_code === "not_found") { knownStates.set(k, "none"); return { state: "none" }; }
+    const failed = { state: "failed", r: st || null };
+    viewFailed.set(k, failed);
+    return failed;
   }
 
   async function adoptPart(z, arena, body, left, known = "", { heading = true } = {}) {
@@ -1494,6 +1564,7 @@ export function mount(doc = document, env = {}) {
       if (left() || !r) return;
       if (!r.ok) { say(msg, adoptRefusal(r, arena, to)); msg.focus?.(); return; }
       const rec = r.data && r.data.ok ? r.data.ok.arena : null;
+      knownStates.delete(key(z.zone_id, arena));
       const owner = (rec && rec.owner) || to;
       await load();
       say(state, `${arena} now belongs to ${owner}.`, "ok");
