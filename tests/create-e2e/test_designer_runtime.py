@@ -495,6 +495,27 @@ class DesignerRuntime(unittest.TestCase):
         self.assertNotIn("CLOCK", later)
         self.assertIn('text(300, 400, "FIRST", {align = "left"})', later)
 
+    def test_a_panel_groups_place_from_the_look_follows_on_look(self):
+        text = self.run_pack("panel_look", "--duration", "1")
+        asks = [line.split("prints: ", 1)[1] for line in text.splitlines() if "prints: hud_panel" in line]
+        self.assertEqual(asks, ["hud_panel clock 80x20 tr -8 100 box", "hud_panel clock 80x20 mc 4 0 box"], text)
+        frames = self.lines(text, "on_draw_hud")
+        # At the player's place either way: from its top-right point, then from its centre.
+        self.assertIn('text(176, 202, "CLOCK", {align = "right"})', frames[0])
+        moved = [f for f in frames if '"CLOCK", {align = "center"}' in f]
+        self.assertTrue(moved, "\n".join(frames))
+        self.assertIn('text(136, 204, "CLOCK", {align = "center"})', moved[0])
+
+    def test_a_panel_the_runtime_cant_read_is_released(self):
+        text = self.run_pack("panel_wrongid", "--duration", "1")
+        prints = [line.split("prints: ", 1)[1] for line in text.splitlines() if "prints: hud_" in line]
+        # Asked for once at load, released at the first draw, and not asked for again on on_look.
+        self.assertEqual(prints, ["hud_panel clock 80x20 tr -8 120 box", "hud_panel two_part 60x16 bl 10 -30 none",
+                                  "hud_release clock", "hud_release two_part"], text)
+        first = self.lines(text, "on_draw_hud")[0]
+        self.assertIn('text(1012, 122, "CLOCK", {align = "right"})', first)
+        self.assertIn('text(10, 722, "FIRST", {align = "left"})', first)
+
     def test_a_group_the_player_moves_falls_back_to_its_anchor(self):
         for name in ("panel_nopack", "panel_old"):
             text = self.run_pack(name, "--duration", "1")

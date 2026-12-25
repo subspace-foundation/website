@@ -40,7 +40,8 @@ export function panelProblems(design) {
   let n = 0;
   for (const e of (design.elements || []).filter(isPanelGroup)) {
     const name = panelName(e.id);
-    if (HUD_SLOTS.includes(name)) out[e.id] = `The client has a HUD part called ${name}: rename the group so it can be a panel.`;
+    if (!/^[a-z0-9_]{1,32}$/.test(name)) out[e.id] = `The client takes a panel name of 1 to 32 lower-case letters, digits and _: rename the group so it can be a panel.`;
+    else if (HUD_SLOTS.includes(name)) out[e.id] = `The client has a HUD part called ${name}: rename the group so it can be a panel.`;
     else if (seen.has(name)) out[e.id] = `Its panel would be called ${name}, like ${seen.get(name)}'s: rename one of them.`;
     else if (++n > MAX_PANELS) out[e.id] = `A pack has at most ${MAX_PANELS} panels: this group is past them, so it's drawn at its anchor.`;
     if (!seen.has(name)) seen.set(name, e.id);
@@ -429,6 +430,8 @@ export class Editor {
       if (el.x) g.x = el.x;
       if (el.y) g.y = el.y;
       if (el.visible) { g.visible = el.visible; delete el.visible; }
+      // A group the player moves stays movable: its panel goes to the group that now holds it.
+      if (el.panel && !el.parent) { g.panel = el.panel; delete el.panel; }
       el.parent = gid;
       // `follow` stays on the element: the runtime reads it on each shape, not on its group.
       for (const k of ["layer", "anchor", "x", "y"]) delete el[k];

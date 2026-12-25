@@ -79,15 +79,27 @@ test("what goes past a panel's edge, its nested groups included", () => {
   assert.deepEqual(panelBoxes(design(els), SCREEN), [{ id: "g", x: 10, y: 10, w: 20, h: 20, outside: ["wide", "deep"] }]);
 });
 
-test("a new panel's size holds what's in the group, with 4 units round it", () => {
+test("a new panel's size holds what's in the group, from its anchor point, with 4 units to spare", () => {
   const els = [
     group("g", { anchor: "top-left", x: 30, y: 30 }),
-    { id: "a", kind: "rect", layer: "hud", parent: "g", w: 40, h: 10 },
+    { id: "a", kind: "rect", layer: "hud", parent: "g", x: 10, w: 40, h: 10 },
     { id: "b", kind: "rect", layer: "hud", parent: "g", y: 20, w: 10, h: 10 },
+    group("corner", { anchor: "bottom-right", x: -8, y: -8 }),
+    { id: "c", kind: "rect", layer: "hud", parent: "corner", w: 40, h: 10 },
+    group("mid", { anchor: "center" }),
+    { id: "m", kind: "rect", layer: "hud", parent: "mid", x: 6, w: 20, h: 10 },
     group("empty"),
   ];
-  assert.deepEqual(panelSize(design(els), "g", SCREEN), { w: 48, h: 38 });
+  // From the top-left point: a reaches 10 + 40 across, b 20 + 10 down.
+  assert.deepEqual(panelSize(design(els), "g", SCREEN), { w: 54, h: 34 });
+  // From the bottom-right point: c hangs up and to the left of it.
+  assert.deepEqual(panelSize(design(els), "corner", SCREEN), { w: 44, h: 14 });
+  // From the centre: m reaches 16 past it to the right, so the panel is twice that and the spare.
+  assert.deepEqual(panelSize(design(els), "mid", SCREEN), { w: 40, h: 18 });
   assert.deepEqual(panelSize(design(els), "empty", SCREEN), { w: 96, h: 24 });
+  // Made at that size, nothing in it is past its edge.
+  const made = design(els.map((e) => (["g", "corner", "mid"].includes(e.id) ? { ...e, panel: panelSize(design(els), e.id, SCREEN) } : e)));
+  assert.deepEqual(panelBoxes(made, SCREEN).map((p) => [p.id, p.outside]), [["g", []], ["corner", []], ["mid", []]]);
 });
 
 test("the names the client won't make a panel of: its own HUD parts, a name taken, past 16", () => {
@@ -100,6 +112,10 @@ test("the names the client won't make a panel of: its own HUD parts, a name take
   assert.match(out.radar, /HUD part called radar/);
   assert.match(out.a_b, /a_b, like a-b's/);
   assert.match(out[`p${MAX_PANELS}`], /at most 16 panels/);
+  // A hand-written id the client can't take as a panel name: not counted either.
+  const odd = panelProblems(design([group("Clock", { panel }), group("x".repeat(33), { panel })]));
+  assert.deepEqual(Object.keys(odd), ["Clock", "x".repeat(33)]);
+  assert.match(odd.Clock, /1 to 32 lower-case letters, digits and _/);
 });
 
 test("the inspector's panel: whole sizes of 8 to 1000, and a box or nothing", () => {

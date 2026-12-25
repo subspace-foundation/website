@@ -842,7 +842,8 @@ const panelDesign = () => design({ elements: [
   { id: "plain", kind: "group", layer: "hud", anchor: "top-left", x: 20, y: 20 },
   { id: "plain-text", kind: "text", layer: "hud", parent: "plain", text: "PLAIN" },
 ] });
-const PANEL_STUB = `local t = 0
+const panelStub = (packId) => `local t = 0
+local OWN = '${packId}:'
 local placed = {}
 oss.hud_panel = function(name, spec)
   if name == 'radar' then error('oss.hud_panel: radar is a HUD slot') end
@@ -852,7 +853,7 @@ oss.hud_panel = function(name, spec)
 end
 local PLAYER = { clock = { 100, 200 }, two_part = { 300, 400 } }
 local function slot(full)
-  local name = string.match(full, '^e2e%.designer%-panel:(.+)$')
+  local name = string.sub(full, 1, #OWN) == OWN and string.sub(full, #OWN + 1) or nil
   local at, spec = name and PLAYER[name], name and placed[name]
   if not (at and spec) then return nil end
   return { x = at[1], y = at[2], w = spec.w, h = spec.h, shown = not (name == 'clock' and t >= 0.5), by = 'player', frame = spec.frame }
@@ -868,11 +869,40 @@ function on_draw_hud(ui)
   design.on_draw_hud(ui)
 end
 `;
+const PANEL_STUB = panelStub("e2e.designer-panel");
 PACKS.panel = { design: withPack(panelDesign(), "e2e.designer-panel"), main: `${MAIN_LUA_STUB}
 ${PANEL_STUB}` };
 // The same design, saved without the pack's id: the runtime can't read a panel, so it asks for none.
 PACKS.panel_nopack = { design: panelDesign(), main: `${MAIN_LUA_STUB}
 ${PANEL_STUB}` };
+// Saved with another pack's id (the pack's id changed since): the client makes the panels, the
+// runtime can't read them, so it releases them and draws the groups at their anchors.
+PACKS.panel_wrongid = { design: withPack(panelDesign(), "e2e.someone-else"),
+  main: `${MAIN_LUA_STUB}
+${PANEL_STUB}
+oss.hud_release = function(name) print('hud_release ' .. tostring(name)); return true end
+` };
+// A panel group whose anchor comes from the look: the look's place is its default place, and a new
+// place on on_look (at 0.3 s) asks for the panel again with it. "The player" has it at 100,200.
+PACKS.panel_look = {
+  design: withPack(design({ elements: [
+    { id: "clock", kind: "group", layer: "hud", anchor: { look: "place", default: { anchor: "br", dx: -16, dy: -8 } },
+      panel: { w: 80, h: 20, frame: "box" } },
+    { id: "clock-text", kind: "text", layer: "hud", parent: "clock", x: -4, y: 2, text: "CLOCK" },
+  ] }), "e2e.designer-panel_look"),
+  main: `local place = { anchor = 'tr', dx = -8, dy = 100 }
+oss.look = function() return { place = place } end
+${MAIN_LUA_STUB}
+${panelStub("e2e.designer-panel_look")}
+local was_tick = on_tick
+local n = 0
+function on_tick(dt)
+  n = n + dt
+  if place.anchor == 'tr' and n >= 0.25 then place = { anchor = 'mc', dx = 4, dy = 0 } end
+  was_tick(dt)
+end
+`,
+};
 // A client without panels: every group is drawn at its anchor.
 PACKS.panel_old = { design: withPack(panelDesign(), "e2e.designer-panel_old"),
   main: `${MAIN_LUA_STUB}

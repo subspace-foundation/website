@@ -143,8 +143,9 @@ export function panelBoxes(design, { width, height, images = {} }) {
 }
 
 /**
- * A new panel's size for the group `id`: what's in it, with 4 units round it (8 to 1000 each way),
- * or 96 × 24 when nothing in it has a box.
+ * A new panel's size for the group `id` (at the top of the HUD): big enough that what's in it, laid
+ * out from the group's anchor point as the panel's own point, sits inside with 4 units to spare
+ * (8 to 1000 each way), or 96 × 24 when nothing in it has a box.
  */
 export function panelSize(design, id, { width, height, images = {} }) {
   const inside = new Set([id]);
@@ -154,9 +155,16 @@ export function panelSize(design, id, { width, height, images = {} }) {
   }
   const bs = layoutBoxes(design, { width, height, images }).filter((b) => b.id !== id && inside.has(b.id));
   if (!bs.length) return { w: 96, h: 24 };
-  const span = (lo, hi) => Math.min(1000, Math.max(8, Math.ceil(hi - lo) + 8));
-  return { w: span(Math.min(...bs.map((b) => b.x)), Math.max(...bs.map((b) => b.x + b.w))),
-    h: span(Math.min(...bs.map((b) => b.y)), Math.max(...bs.map((b) => b.y + b.h))) };
+  const g = (withDefaults(design).elements || []).find((e) => e.id === id) || {};
+  const [fx, fy] = ANCHOR[g.anchor || "top-left"] || ANCHOR["top-left"];
+  // The panel spans its point less f of its size to its point plus the rest, so each side needs room
+  // for what's past the point that way.
+  const fit = (f, point, lo, hi) => {
+    const before = f > 0 ? (point - lo + 4) / f : 0, after = f < 1 ? (hi - point + 4) / (1 - f) : 0;
+    return Math.min(1000, Math.max(8, Math.ceil(Math.max(before, after))));
+  };
+  return { w: fit(fx, fx * width + (g.x || 0), Math.min(...bs.map((b) => b.x)), Math.max(...bs.map((b) => b.x + b.w))),
+    h: fit(fy, fy * height + (g.y || 0), Math.min(...bs.map((b) => b.y)), Math.max(...bs.map((b) => b.y + b.h))) };
 }
 
 /** HUD boxes that go past the screen's edge: [{ id, by }] with how far, in HUD units. */

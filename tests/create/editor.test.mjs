@@ -28,6 +28,20 @@ test("one at a time is opt-in and survives a design round trip", () => {
   assert.equal(saved.get(group, "one_at_a_time"), undefined);
 });
 
+test("a group the player moves, put in a group, hands its panel to the new group", () => {
+  const ed = new Editor(blank());
+  const inner = ed.group(ed.add("text"));
+  ed.set(inner, "panel", { w: 80, h: 24, frame: "box" });
+  const outer = ed.group(inner);
+  assert.deepEqual(ed.element(outer).panel, { w: 80, h: 24, frame: "box" });
+  assert.equal(ed.element(inner).panel, undefined);
+  // A group already inside a group isn't the top: a panel it has (written by hand) stays where it is.
+  ed.set(inner, "panel", { w: 40, h: 10 });
+  const again = ed.group(inner);
+  assert.equal(ed.element(again).panel, undefined);
+  assert.deepEqual(ed.element(inner).panel, { w: 40, h: 10 });
+});
+
 test("a design moves to this runtime when it starts using what its own can't draw", () => {
   assert.equal(RUNTIME_VERSION, "1.8.0");
   const ed = new Editor(blank());

@@ -82,7 +82,8 @@
 -- group is drawn where the player put the panel (its anchor's point of the panel's rect), and not
 -- at all while the player hides it. Reading the panel needs the pack's id, which the pack creator
 -- writes as the design's `pack`. On a client without panels, or when the panel can't be read, the
--- group is drawn at its anchor as before. The panel is placed at load and again on on_look.
+-- group is drawn at its anchor as before; a panel made but not readable (the pack's id changed
+-- since design.lua was written) is released. The panel is placed at load and again on on_look.
 
 local M = { version = '1.8.0' }
 
@@ -666,6 +667,7 @@ function M.load(name)
   -- HUD panels (1.8.0): group id -> the panel's slot name, '<pack id>:<name>', for each group the
   -- client made a panel of.
   local panels = {}
+  local unread = {}  -- group id -> true: its panel couldn't be read (a pack id that isn't this pack's)
   local CODE_OF = {}
   for code, name in pairs(ANCHOR_CODES) do CODE_OF[ANCHORS[name]] = code end
   local function isPanel(e)
@@ -677,7 +679,10 @@ function M.load(name)
     if type(oss.hud_panel) ~= 'function' or type(spec.pack) ~= 'string' then return end
     local used = {}  -- a second group with the same panel name is drawn at its anchor
     for _, e in ipairs(elements) do
-      if isPanel(e) and used[(string.gsub(e.id, '-', '_'))] then panels[e.id] = nil
+      -- One released as unreadable keeps its name taken, so a later group of that name stays as it was.
+      if isPanel(e) and (used[(string.gsub(e.id, '-', '_'))] or unread[e.id]) then
+        panels[e.id] = nil
+        used[(string.gsub(e.id, '-', '_'))] = true
       elseif isPanel(e) then
         local a, dx, dy = anchorOf(e)
         local p = e.panel
@@ -851,6 +856,12 @@ function M.load(name)
         if layer == 'hud' then
           local a, dx, dy = anchorOf(e)
           local slot = panels[e.id] and type(ctx.slot) == 'function' and ctx.slot(panels[e.id])
+          if panels[e.id] and type(ctx.slot) == 'function' and type(slot) ~= 'table' then
+            -- Made, but not readable by the id written in the design: take it away again, so the
+            -- player isn't left an empty panel, and draw the group at its anchor from now on.
+            if type(oss.hud_release) == 'function' then pcall(oss.hud_release, (string.gsub(e.id, '-', '_'))) end
+            panels[e.id], unread[e.id] = nil, true
+          end
           if type(slot) == 'table' then
             -- Where the player put the panel: its rect's point at the group's anchor. The group's
             -- own x and y are already in the panel's place, so they aren't added again.

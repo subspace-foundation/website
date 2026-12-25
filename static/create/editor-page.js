@@ -123,6 +123,40 @@ export function effectControl(el, f, value, id, commit, redraw) {
   return el("span", { class: "c2-ictl c2-effect" }, ...lines);
 }
 
+/**
+ * The inspector's "Player moves it" for a group: a switch, then its size and the client's box. Each
+ * change commits the whole table, kept here as it's typed (the inspector isn't redrawn while you
+ * type, so `value` would go stale); switching it on or off also calls `redraw`. `start()` is a new
+ * panel's table, and `notes()` what to say about it now, read again after each change.
+ */
+export function panelControl(el, f, value, id, commit, redraw, { start, notes }) {
+  const on = !!value && typeof value === "object";
+  const c = el("input", { id, type: "checkbox", class: "c2-check", checked: on, "aria-label": "The player can move it" });
+  c.addEventListener("change", () => { commit(c.checked ? start() : undefined); redraw(); });
+  if (!on) return el("span", { class: "c2-ictl" }, c, el("span", { class: "muted", textContent: "no: drawn at its anchor" }));
+  const cur = { ...value };
+  const note = el("span", { class: "c2-small c2-msg err", role: "status" });
+  const show = () => { const n = notes(); note.textContent = n.join(" "); note.hidden = !n.length; };
+  const size = (key, label) => {
+    const inp = el("input", { type: "number", class: "c2-in c2-num", min: "8", max: "1000", step: "1", value: String(cur[key] ?? ""),
+      "aria-label": `Panel ${label}`, title: `Panel ${label}, 8 to 1000 units` });
+    inp.addEventListener("input", () => { cur[key] = inp.value.trim() === "" ? undefined : Number(inp.value); commit({ ...cur }); show(); });
+    return inp;
+  };
+  const box = el("input", { type: "checkbox", class: "c2-check", checked: cur.frame === "box", "aria-label": "The client's box behind it" });
+  box.addEventListener("change", () => {
+    if (box.checked) cur.frame = "box"; else delete cur.frame;
+    commit({ ...cur });
+    show();
+  });
+  show();
+  return el("span", { class: "c2-ictl c2-effect" },
+    el("span", { class: "c2-effect-line" }, c, el("span", { class: "muted", textContent: "size" }), size("w", "width"),
+      el("span", { class: "muted", textContent: "×" }), size("h", "height"), el("span", { class: "muted", textContent: "units" })),
+    el("label", { class: "c2-effect-line" }, box, el("span", { class: "muted", textContent: "the client's box behind it" })),
+    note);
+}
+
 export function createEditorPage({ $, el, store, onBack, onSaved }) {
   const code = (text) => el("code", { textContent: text });
   let ed = null;
@@ -1031,7 +1065,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         return select(id, choices, name || "custom", (v) => commit(e, f, COMES_IN[v] ?? undefined));
       }
       case "pulse": return pulseControl(e, f, value, id);
-      case "panel": return panelControl(e, f, value, id);
+      case "panel": return panelControl(el, f, value, id, (v) => commit(e, f, v), renderInspector,
+        { start: () => panelStart(e), notes: () => panelNotes(e) });
       case "outline": case "shadow": case "shake":
         return effectControl(el, f, value, id, (v) => commit(e, f, v), renderInspector);
       case "asset": {
@@ -1061,28 +1096,20 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   }
 
   // A group the player can move: on or off, its size, and the client's box behind it or none.
-  function panelControl(e, f, value, id) {
-    const on = !!value && typeof value === "object";
-    const c = el("input", { id, type: "checkbox", class: "c2-check", checked: on, "aria-label": "The player can move it" });
-    c.addEventListener("change", () => { commit(e, f, c.checked ? panelStart(e) : undefined); renderInspector(); });
-    if (!on) return el("span", { class: "c2-ictl" }, c, el("span", { class: "muted", textContent: "no: drawn at its anchor" }));
-    const size = (key, label) => {
-      const inp = el("input", { type: "number", class: "c2-in c2-num", min: "8", max: "1000", step: "1", value: String(value[key] ?? ""),
-        "aria-label": `Panel ${label}`, title: `Panel ${label}, 8 to 1000 units` });
-      inp.addEventListener("input", () => commit(e, f, { ...value, [key]: inp.value.trim() === "" ? undefined : Number(inp.value) }));
-      return inp;
-    };
-    const box = el("input", { type: "checkbox", class: "c2-check", checked: value.frame === "box", "aria-label": "The client's box behind it" });
-    box.addEventListener("change", () => { commit(e, f, { ...value, frame: box.checked ? "box" : undefined }); renderInspector(); });
+  // A group the player can move: its notes are read again after each change, since the
+  // inspector isn't redrawn while you type.
+  function panelNotes(e) {
+    const g = ed.element(e.id);
+    if (!g?.panel) return [];
     const { width, height } = hudSize();
     const out = panelBoxes(shownDesign(), { width, height, images: imageDims() }).find((p) => p.id === e.id)?.outside ?? [];
-    const named = panelProblems(ed.design)[e.id];
-    return el("span", { class: "c2-ictl c2-effect" },
-      el("span", { class: "c2-effect-line" }, c, el("span", { class: "muted", textContent: "size" }), size("w", "width"),
-        el("span", { class: "muted", textContent: "×" }), size("h", "height"), el("span", { class: "muted", textContent: "units" })),
-      el("label", { class: "c2-effect-line" }, box, el("span", { class: "muted", textContent: "the client's box behind it" })),
-      named ? el("span", { class: "c2-small c2-msg err", textContent: named }) : null,
-      out.length ? el("span", { class: "c2-small c2-msg err", textContent: `Past the panel's edge: ${out.join(", ")}. Make the panel bigger or move them in.` }) : null);
+    const hidden = g.visible === "shown" || g.shown_if || g.one_at_a_time;
+    return [
+      panelProblems(ed.design)[e.id],
+      out.length ? `Past the panel's edge: ${out.join(", ")}. Make the panel bigger or move them in.` : null,
+      g.panel.frame === "box" && hidden
+        ? "The client draws its box whenever the panel is shown, even while the group is hidden: turn the box off, or put a background of your own in the group." : null,
+    ].filter(Boolean);
   }
 
   function panelStart(e) {
