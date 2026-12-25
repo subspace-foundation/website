@@ -774,7 +774,7 @@ export function mount(doc = document, env = {}) {
       staff: deskFor(rights, my, staffRowsOf(zone)),
       listHref: MY_ARENAS_PATH + arenaHash({ zone }),
       arenaHref: (arena) => MY_ARENAS_PATH + arenaHash({ zone, arena }),
-      isZoneArena: (arena) => isZoneArena(zone, arena),
+      arenaState: (arena) => zoneArenaState(zone, arena),
       adopt: (arena, into) => adoptPart(z, arena, into, left, "none", { heading: false }),
       onDone: async (_rec, done) => { await load(); if (done) say(state, done, "ok"); },
     });
@@ -839,7 +839,8 @@ export function mount(doc = document, env = {}) {
     }
     menu.append(el("hr"));
     // the zone's Staff desk (website#480), for its staff
-    if (deskFor(rights, myArenas.get(zone), staffRowsOf(zone))) menu.append(link("Staff desk", MY_ARENAS_PATH + arenaHash({ zone, tab: "staff" }), "ab-item"));
+    const desk = deskFor(rights, myArenas.get(zone), staffRowsOf(zone));
+    if (desk) menu.append(link("Staff desk", MY_ARENAS_PATH + arenaHash({ zone, tab: "staff" }), "ab-item"));
     menu.append(
       link("Guides", "/docs/arena-owners/", "ab-item"),
       link("My Armory", "/armory/", "ab-item"),
@@ -1010,7 +1011,7 @@ export function mount(doc = document, env = {}) {
     };
 
     if (tab === "overview") {
-      await overview(z, arena, row, role, part, left, { editors, featuresOn, featuresAdd: featuresOn && !asComod, policy, join, content, ctl, comodsOk, decides, controlsPart });
+      await overview(z, arena, row, role, part, left, { editors, featuresOn, featuresAdd: featuresOn && !asComod, policy, join, content, ctl, comodsOk, decides, desk, controlsPart });
     } else if (tab === "map") {
       // Map and modes (website#475, #476): the arena's map with its labels beside the game modes and
       // bundles, then the map's own part. Place it on a mode's checklist places the missing spot on
@@ -1238,7 +1239,7 @@ export function mount(doc = document, env = {}) {
     if (pickSec) pickSec.hidden = true;
   }
 
-  async function overview(z, arena, row, role, part, left, { editors, featuresOn, featuresAdd = featuresOn, policy, join, content, ctl, comodsOk, decides = true, controlsPart = null }) {
+  async function overview(z, arena, row, role, part, left, { editors, featuresOn, featuresAdd = featuresOn, policy, join, content, ctl, comodsOk, decides = true, desk = false, controlsPart = null }) {
     const split = el("div", "ab-split");
     const mapBox = el("div", "ma-ov-map");
     const info = el("div", "ma-ov-info");
@@ -1321,7 +1322,8 @@ export function mount(doc = document, env = {}) {
       }
       const requests = `${ZONES_PATH}#${new URLSearchParams({ zone: z.zone_id, tab: "requests" })}`;
       // staff without zonelink_arenas have no decisions on My zones: nothing to point them to
-      if (role !== "owner" && (role !== "staff" || decides)) {
+      // staff are pointed to the Staff desk only where they may use it (deskFor, as the menu)
+      if (role !== "owner" && (role !== "staff" || (decides && desk))) {
         const more = el("p", "hint ma-more");
         // staff: the zone's Staff desk (website#480), where its player-owned arenas are
         if (role === "staff") more.append("Suspending, closing and giving an arena to another player are on the ", link("Staff desk", MY_ARENAS_PATH + arenaHash({ zone: z.zone_id, tab: "staff" }), "link"), ".");
@@ -1427,9 +1429,18 @@ export function mount(doc = document, env = {}) {
       (arena_status says not_found): give it an owner with adopt_arena (zone-link 0.20.1). An arena
       with a record shows nothing here; giving it to another player is on Arena requests. */
   async function isZoneArena(zone, arena) {
-    if (/^[0-9]+$/.test(arena)) return false;
+    return (await zoneArenaState(zone, arena)).state === "none";
+  }
+
+  /** Whether an arena has an owner's record, as arena_status says: { state: "none" } (not_found:
+      one from the zone's own configuration), { state: "record" }, or { state: "failed", r } when
+      the zone refused or didn't answer (r: the answer, or null), so a caller can say it doesn't know. */
+  async function zoneArenaState(zone, arena) {
+    if (/^[0-9]+$/.test(arena)) return { state: "record" };
     const st = await ask(zone, "arena_status", { name: arena });
-    return !!(st && !st.ok && st.data && st.data.error && st.data.error.zone_code === "not_found");
+    if (st && st.ok) return { state: "record" };
+    if (st && st.data && st.data.error && st.data.error.zone_code === "not_found") return { state: "none" };
+    return { state: "failed", r: st || null };
   }
 
   async function adoptPart(z, arena, body, left, known = "", { heading = true } = {}) {

@@ -501,6 +501,11 @@ test("mount: an owner names co-moderators on the Overview; co-moderators are poi
   const sView = staff.root.querySelector("#ma-arena");
   assert.match(sView.textContent, /Suspending, closing and giving an arena to another player are on the Staff desk\./);
   assert.equal(sView.querySelector(".ma-more").link("Staff desk").href, `/my-arenas/#zone=${ZID}&tab=staff`, "the zone's Staff desk (website#480)");
+  // a staff row for a player list_my_arenas gives a limit of their own: no desk, so no pointer to it (website#564 review)
+  const limited = await open(`#zone=${ZID}&arena=pub`, fakeSite({ myLimit: 2 }));
+  const lView = limited.root.querySelector("#ma-arena");
+  assert.doesNotMatch(lView.textContent, /are on the Staff desk/);
+  assert.equal(lView.querySelector(".ab-menu").link("Staff desk"), null, "as the menu");
 });
 
 test("mount: signed out goes to sign in and back here", async () => {
@@ -3370,7 +3375,7 @@ test("website#549 review (folded into #480): a declined record of the player's o
 const DESK_OPS = ["zone_info", "list_arenas", "arena_log", "arena_status", "approve_arena", "suspend_arena", "create_arena", "list_arena_limits", "set_arena_limit", "adopt_arena"];
 /** The site, where the zone's log has a request (sky-hall, by lyra) and an owned arena (duel-pit),
     and jackpot is one of its configured arenas with no record. `more`: fakeSite's options. */
-const deskSite = (more = {}) => {
+const deskSite = (more = {}, { arenas = null, status = null } = {}) => {
   const log = [
     { seq: 1, at: 1800000000, arena: "duel-pit", kind: "created", owner: "nova", by: "nova", reason: null },
     { seq: 2, at: 1800000100, arena: "sky-hall", kind: "requested", owner: "lyra", by: "lyra", reason: null },
@@ -3379,6 +3384,9 @@ const deskSite = (more = {}) => {
     myLimit: null, ops: DESK_OPS, ...more,
     scriptOp: (op, a) => {
       if (op === "arena_log") return { ok: { events: log.filter((e) => e.seq > (a.after || 0)) } };
+      // `arenas`: list_arenas' names instead of fakeSite's; `status(name)`: arena_status's answer, or undefined
+      if (op === "list_arenas" && arenas) return { ok: { arenas: arenas.map((name) => ({ name, live: false, players: 0, may_edit: false, map: null })) } };
+      if (op === "arena_status" && status && status(a.name) !== undefined) return status(a.name);
       if (op === "arena_status") {
         if (a.name === "jackpot") return { refuse: [409, { error: { code: "zone_error", message: "", zone_code: "not_found" } }] };
         return { ok: { arena: rec(a.name, a.name === "sky-hall" ? "lyra" : "nova") } };
@@ -3469,4 +3477,73 @@ test("website#480: an offline zone, or none with that id, says so on the Staff d
   const none = await open("#zone=zffffffffffffffff&tab=staff", deskSite());
   await settle();
   assert.match(deskOf(none.root).textContent, /None of your zones has that id\./);
+});
+
+/** `site`, behind the site service's limit of 8 relayed requests in flight per zone (website#564
+    review): each op is held for a few turns, and one asked while 8 are out is answered zone_busy.
+    `peak()`: the most that were out at once. */
+const behindRelay = (site) => {
+  let out = 0, most = 0;
+  const f = async (path, init) => {
+    if (!/\/ops$/.test(path)) return site(path, init);
+    if (out >= 8) return { ok: false, status: 503, headers: { get: () => null }, json: async () => ({ error: { code: "zone_busy", message: "" } }) };
+    out++;
+    most = Math.max(most, out);
+    try {
+      for (let i = 0; i < 5; i++) await null;
+      return await site(path, init);
+    } finally { out--; }
+  };
+  f.calls = site.calls;
+  f.peak = () => most;
+  return f;
+};
+
+test("website#564 review: Zone arenas asks after the log, one arena at a time, and not about arenas the log shows", async () => {
+  const many = ["duel-pit", "sky-hall", ...Array.from({ length: 14 }, (_, k) => `cfg-${String.fromCharCode(97 + k)}`)];
+  const none = { refuse: [409, { error: { code: "zone_error", message: "", zone_code: "not_found" } }] };
+  const site = deskSite({}, { arenas: many, status: (n) => (n.startsWith("cfg-") ? none : undefined) });
+  const fetch = behindRelay(site);
+  const { root } = await open(`#zone=${ZID}&tab=staff`, fetch);
+  for (let i = 0; i < 30; i++) await settle();
+  assert.ok(fetch.peak() <= 8, `at most 8 out at once (was ${fetch.peak()})`);
+  const zone = deskPart(root, "zone");
+  const lines = zone.all().filter((e) => e.className === "sd-zone-arena").map((e) => e.dataset.arena);
+  assert.deepEqual(lines, many.slice(2).sort(), "every configured arena, none lost to zone_busy");
+  assert.equal(zone.querySelector(".sd-zone-gaps").hidden, true, "nothing missing");
+  const asked = ops(site, "arena_status").map((a) => a.name);
+  assert.ok(!asked.includes("duel-pit"), "the log shows duel-pit's record: not asked");
+  assert.equal(asked.filter((n) => n === "sky-hall").length, 1, "sky-hall only for its pitch, by Arena requests");
+  // after the log's read: no arena_status for a configured arena comes before arena_log
+  const order = site.calls.filter((c) => c.body && c.body.op).map((c) => (c.body.op === "arena_status" && /^cfg-/.test(c.body.args.name) ? "cfg" : c.body.op));
+  assert.ok(order.indexOf("arena_log") >= 0 && order.lastIndexOf("arena_log") < order.indexOf("cfg"), "Zone arenas asks after the log");
+});
+
+test("website#564 review: an arena_status the zone refuses is named, not read as an owner's record", async () => {
+  const busy = { refuse: [503, { error: { code: "zone_busy", message: "" } }] };
+  const site = deskSite({}, { arenas: ["cfg-a", "cfg-b", "cfg-c"], status: (n) => (n === "cfg-b" ? busy : n.startsWith("cfg-") ? { refuse: [409, { error: { code: "zone_error", message: "", zone_code: "not_found" } }] } : undefined) });
+  const { root } = await open(`#zone=${ZID}&tab=staff`, site);
+  for (let i = 0; i < 10; i++) await settle();
+  const zone = deskPart(root, "zone");
+  assert.deepEqual(zone.all().filter((e) => e.className === "sd-zone-arena").map((e) => e.dataset.arena), ["cfg-a", "cfg-c"]);
+  const gaps = zone.querySelector(".sd-zone-gaps");
+  assert.equal(gaps.hidden, false);
+  assert.match(gaps.textContent, /^This list may be incomplete: the zone didn't say whether cfg-b has an owner\. /);
+  // all refused: it doesn't claim every arena has a record
+  const all = deskSite({}, { arenas: ["cfg-a"], status: () => busy });
+  const r2 = await open(`#zone=${ZID}&tab=staff`, all);
+  for (let i = 0; i < 10; i++) await settle();
+  const z2 = deskPart(r2.root, "zone");
+  assert.doesNotMatch(z2.textContent, /Every arena the zone lists has an owner's record/);
+  assert.match(z2.textContent, /No arena the zone answered for is without an owner\./);
+});
+
+test("website#564 review: Player-owned arenas has its own line for an action's outcome", async () => {
+  const fetch = deskSite();
+  const { root } = await open(`#zone=${ZID}&tab=staff`, fetch);
+  for (let i = 0; i < 4; i++) await settle();
+  const owned = deskPart(root, "owned");
+  const msg = owned.all().find((e) => e.getAttribute && e.getAttribute("role") === "alert");
+  assert.ok(msg, "a status line in Player-owned arenas");
+  assert.notEqual(msg, deskPart(root, "requests").all().find((e) => e.getAttribute && e.getAttribute("role") === "alert"));
 });

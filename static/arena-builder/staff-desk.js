@@ -8,13 +8,15 @@
    - Player-owned arenas, with suspend, close and give (showStaffArenas);
    - Zone arenas: those from the zone's own configuration with no owner's record (arena_status
      says not_found), each with Open and, where the zone offers adopt_arena, Give it an owner
-     (my-arenas.js adoptPart, #471).
+     (my-arenas.js adoptPart, #471). Arenas the log already shows have a record and aren't asked
+     about; the rest are asked one at a time, after the log, since the site service relays only a
+     few requests at once per zone and a limited number per account.
    Who sees it: the zone's staff with zonelink_arenas, as the zone says (zone-rights.js); a zone
    that can't say, a player list_my_arenas gives no limit (null: the zone's staff). Anyone else is
    told it is for the zone's staff. Text from a zone is only ever set as textContent. */
 
 import { decidesArenas } from "../zone-rights.js";
-import { showStaffArenas, makeArenaForm, showArenaLimits, zoneOffers, arenaLimit } from "../zone-arenas.js";
+import { showStaffArenas, makeArenaForm, showArenaLimits, zoneOffers, arenaLimit, arenasFromLog } from "../zone-arenas.js";
 
 /** Whether the player may use the Staff desk of a zone: decidesArenas where the zone says the
     player's rights (`rights`, myRights); else whether list_my_arenas (`mine`) gives them no limit
@@ -39,7 +41,8 @@ export function deskSections(info) {
 
 /** Draws the desk into `box`. `ctx`: { el, say, ask, zoneMessage, left, zid, zoneName, fetchImpl,
     info (zone_info's ok), mine (list_my_arenas's ok, or null), staff (deskFor), listHref (the
-    list's address), arenaHref(arena), isZoneArena(arena) → Promise of whether it has no record,
+    list's address), arenaHref(arena), arenaState(arena) → Promise of { state: "none" | "record" |
+    "failed", r } (my-arenas.js zoneArenaState),
     adopt(arena, into) (Give it an owner, appended to `into`), onDone(rec, words) (after a make) }. */
 export async function showStaffDesk(box, ctx) {
   const { el, say, ask, zoneMessage, left, zid, info } = ctx;
@@ -83,28 +86,47 @@ export async function showStaffDesk(box, ctx) {
       showArenaLimits(s, formCtx);
     } else if (k === "zone") box.append(zoneSec);
   }
-  const drawn = staffPart.refresh();
-  if (zoneSec) await zoneArenas(zoneSec, ctx);
-  await drawn;
+  // the log first: Zone arenas skips the arenas it shows, and asks after it, never alongside
+  await staffPart.refresh();
+  if (left()) return;
+  if (zoneSec) await zoneArenas(zoneSec, ctx, new Set(arenasFromLog(staffPart.log.events).map((r) => r.name.toLowerCase())));
 }
 
 /** The Zone arenas section: the arenas list_arenas gives that have no owner's record, each with
     Open and, where the zone offers adopt_arena, Give it an owner. Public (numbered) arenas are
-    left out: they can't be given an owner. */
-async function zoneArenas(sec, ctx) {
+    left out: they can't be given an owner. So are those in `logged` (names the arena log shows a
+    record for). The rest are asked about one at a time; any the zone refused or didn't answer for
+    are named, as the list may be missing them. */
+async function zoneArenas(sec, ctx, logged = new Set()) {
   const { el, ask, zoneMessage, left, zid, info } = ctx;
   sec.append(el("p", "hint", "Arenas from the zone's own configuration, with no owner yet. Staff change them on their page; giving one an owner gives it the owner tools."));
+  const gaps = el("p", "formmsg sd-zone-gaps");
+  gaps.hidden = true;
   const body = el("div", "sd-zone-list");
-  sec.append(body);
+  sec.append(gaps, body);
   const r = await ask(zid, "list_arenas");
   if (left()) return;
   if (!r || !r.ok) { body.append(el("p", "formmsg", r ? zoneMessage(r) : "The zone did not answer.")); return; }
   const listed = r.data && r.data.ok && Array.isArray(r.data.ok.arenas) ? r.data.ok.arenas : [];
-  const names = [...new Set(listed.filter((a) => a && typeof a.name === "string" && !/^[0-9]+$/.test(a.name)).map((a) => a.name.toLowerCase()))].sort();
-  const none = await Promise.all(names.map((n) => ctx.isZoneArena(n)));
-  if (left()) return;
-  const zoneOnes = names.filter((_, k) => none[k]);
-  if (!zoneOnes.length) { body.append(el("p", "hint", "Every arena the zone lists has an owner's record.")); return; }
+  const names = [...new Set(listed.filter((a) => a && typeof a.name === "string" && !/^[0-9]+$/.test(a.name)).map((a) => a.name.toLowerCase()))]
+    .filter((n) => !logged.has(n)).sort();
+  const zoneOnes = [], failed = [];
+  let why = null;
+  for (const n of names) {
+    const s = await ctx.arenaState(n);
+    if (left()) return;
+    if (s.state === "none") zoneOnes.push(n);
+    else if (s.state === "failed") { failed.push(n); if (!why) why = s.r; }
+  }
+  if (failed.length) {
+    const words = why ? zoneMessage(why) : "The zone did not answer.";
+    gaps.textContent = `This list may be incomplete: the zone didn't say whether ${failed.join(", ")} ${failed.length === 1 ? "has" : "have"} an owner. ${words}`;
+    gaps.hidden = false;
+  }
+  if (!zoneOnes.length) {
+    body.append(el("p", "hint", failed.length ? "No arena the zone answered for is without an owner." : "Every arena the zone lists has an owner's record."));
+    return;
+  }
   const adopts = zoneOffers(info, "adopt_arena");
   for (const name of zoneOnes) {
     const row = el("div", "sd-zone-arena");

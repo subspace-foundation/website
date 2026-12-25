@@ -755,8 +755,6 @@ export async function showComods(box, ctx) {
 /** The address of an arena's page on My arenas. */
 const arenaHref = (zid, arena) => `/my-arenas/#${new URLSearchParams({ zone: zid, arena })}`;
 
-/** Fills `body` with the Arena requests tab. `ctx` comes from zones.js: { doc, el, say, ask,
-    zoneMessage, left, vstate, info } (info: zone_info's answer). */
 /** What a page has read of a zone's arena log, kept between refreshes: an action reads only the
     events after the newest one here, so staff stay well inside the site's limit on relayed
     requests. Pitches come from records (answers, arena_status, or an event's `record` when the
@@ -913,13 +911,15 @@ export function showStaffArenas(body, ctx) {
   const allBody = el("div");
   const staffMsg = status("alert");
   // `split` (the Staff desk, in Dare's order): two sections the page places, Arena requests and
-  // Player-owned arenas, the action's outcome under the requests; else one, appended to `body`
+  // Player-owned arenas, each with its own line for an action's outcome; else one, appended to `body`
   let staff, owned = null;
+  let ownedMsg = staffMsg;
   if (ctx.split) {
     staff = section("Arena requests");
     staff.append(el("p", "hint", "Requests waiting for a decision. The zone checks its staff list on each action."), staffMsg, queueBody);
     owned = section("Player-owned arenas");
-    owned.append(allBody);
+    ownedMsg = status("alert");
+    owned.append(ownedMsg, allBody);
   } else {
     staff = section("For the zone's staff");
     staff.append(el("p", "hint", "Deciding requests and looking after owned arenas. The zone checks its staff list on each action; for anyone else it refuses."));
@@ -962,7 +962,7 @@ export function showStaffArenas(body, ctx) {
       : el("p", "hint", "No requests are waiting."));
     const rest = recs.filter((r) => r.state && r.state !== "requested" && r.state !== "declined");
     allBody.replaceChildren(rest.length
-      ? recordRows(rest, (rec) => staffActions(rec.state), staffMsg)
+      ? recordRows(rest, (rec) => staffActions(rec.state), ownedMsg)
       : el("p", "hint", "No owned arenas yet."));
     return true;
   }
@@ -972,6 +972,8 @@ export function showStaffArenas(body, ctx) {
   return { section: staff, owned, log, draw, refresh };
 }
 
+/** Fills `body` with the Arena requests tab. `ctx` comes from zones.js: { doc, el, say, ask,
+    zoneMessage, left, vstate, info } (info: zone_info's answer). */
 export async function showArenas(z, body, ctx) {
   const { el, say, ask, zoneMessage, left, vstate, info } = ctx;
   const policy = info && info.ok && info.data && info.data.ok ? info.data.ok.arenas : null;
