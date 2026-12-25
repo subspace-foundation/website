@@ -225,6 +225,27 @@ const clampInt = (v, lo, hi, dflt) => {
 /** The clock text the runtime draws for `s` seconds: m:ss. */
 export const clockText = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
+/**
+ * The sounds a timer with these answers plays, by TIMER_SOUNDS id: the arena's timer none (it has no
+ * moments of its own), the tick only with the warning, the end only when the count has an end.
+ */
+export function timerSoundRoles(a) {
+  if (a.count === "arena") return [];
+  const ends = a.count === "down" || Number(a.seconds) > 0;
+  return TIMER_SOUNDS.map((s) => s.id).filter((id) => (id !== "tick" || (a.warn && ends)) && (id !== "end" || ends));
+}
+
+/**
+ * A file name of the recipe's own in `dir`: `stem`, else stem-2 and on, never one of the pack's
+ * files (`taken`) unless the recipe made it (`mine`), so a file of the author's is never written over.
+ */
+export function freeFile(dir, stem, ext, taken, mine = new Set()) {
+  for (let n = 1; ; n++) {
+    const path = `${dir}/${n === 1 ? stem : `${stem}-${n}`}.${ext}`;
+    if (!taken.has(path) || mine.has(path)) return path;
+  }
+}
+
 /** Why the answers can't make a timer yet, by step id: { [step]: message }. Empty when they can. */
 export function timerProblems(a) {
   const out = {};
@@ -240,6 +261,8 @@ export function timerProblems(a) {
     }
     const keys = ["start", "stop", "reset"].filter((r) => a[r].kind === "key").map((r) => a[r].key);
     if (new Set(keys).size !== keys.length) out.moments ??= "Each control needs a key of its own.";
+    const said = (r) => a[r].kind === "chat.arena" && String(a[r].text || "").trim().toLowerCase();
+    if (said("start") && said("start") === said("stop")) out.moments ??= "Start and stop need different arena messages: one message would start the clock and stop it at once.";
   }
   for (const k of ["color", "back", "warnColor"]) if (!HEX.test(a[k] || "")) out.look ??= "Colours are #rrggbb.";
   if (a.shape === "titled" && !String(a.title || "").trim()) out.look ??= "Give the box a title, or pick another shape.";
@@ -249,8 +272,9 @@ export function timerProblems(a) {
     else if (a.count === "up" && !(Number(a.seconds) > 0)) out.look ??= "A timer counting up warns before its end: give it a time to stop at, or turn the warning off.";
   }
   if (!ANCHORS.includes(a.anchor)) out.place = "Pick where the timer starts.";
-  for (const s of TIMER_SOUNDS) {
-    const v = a.sounds?.[s.id];
+  // Only the sounds the timer plays: a hidden row's answer never holds a step.
+  for (const role of timerSoundRoles(a)) {
+    const v = a.sounds?.[role];
     if (v?.kind === "tone" && !TONES[v.tone]) out.sounds ??= "Pick a tone.";
     if (v?.kind === "pack" && !String(v.path || "")) out.sounds ??= "Pick one of the pack's sounds, or add your own.";
   }
@@ -286,10 +310,11 @@ export const HUD_TIMER = {
   problems: timerProblems,
 
   /**
-   * The parts for `answers`. `before` is the last build's partIds, whose ids it takes again;
-   * `fonts` the pack's grid fonts as { [path]: { width, height } }, for their cells' size.
+   * The parts for `answers`. `before` is the last build's partIds, whose ids and files it takes
+   * again; `fonts` the pack's grid fonts as { [path]: { width, height } }, for their cells' size;
+   * `paths` the pack's file paths, which the files it makes keep clear of.
    */
-  async build(a, design, { before = null, fonts = {} } = {}) {
+  async build(a, design, { before = null, fonts = {}, paths = [] } = {}) {
     const mine = (k) => new Set(before?.[k] || []);
     const takenEl = new Set((design.elements || []).map((e) => e.id));
     const takenPanels = new Set((design.elements || []).filter((e) => isPanelGroup(e) && !mine("elements").has(e.id)).map(panelNameOf));
@@ -300,6 +325,8 @@ export const HUD_TIMER = {
     const counting = a.count !== "arena";
     const cid = counting ? freeId(gid, new Set((design.counters || []).map((c) => c.id)), mine("counters"), "_") : null;
     const secs = clampInt(a.seconds, 0, MAX_SECONDS, 120);
+    const takenFiles = new Set(paths);
+    const fileStem = gid.replace(/_/g, "-");
     const files = [];
     const made = [];
 
@@ -309,7 +336,7 @@ export const HUD_TIMER = {
     const style = String(a.style || "client");
     if (style.startsWith("digits:")) {
       const fmt = style.slice(7);
-      font = `assets/${gid.replace(/_/g, "-")}-digits-${fmt}.png`;
+      font = freeFile("assets", `${fileStem}-digits-${fmt}`, "png", takenFiles, mine("files"));
       files.push({ path: font, data: await pngBytes(digitFont(fmt)) });
       fontMade = { what: `The ${FORMAT_LABELS[fmt]} digits, a grid font`, where: `Assets: ${font.slice(7)}` };
     } else if (style.startsWith("font:")) font = style.slice(5);
@@ -329,7 +356,8 @@ export const HUD_TIMER = {
     const textH = size.h - 2 * pad;
     // In quarter steps, so a pixel font's pixels stay even.
     const scale = Math.max(0.25, Math.floor((textH / line) * 4) / 4);
-    const w = Math.ceil(chars * advance * scale + 2 * pad + (a.shape === "plain" ? 0 : 6));
+    // Just the numbers: room for the outline, a scaled unit round each glyph.
+    const w = Math.ceil(chars * advance * scale + 2 * pad + (a.shape === "plain" ? 2 * Math.ceil(scale) : 6));
     const h = size.h + titleH;
     const [fx, fy] = ANCHOR_FRACTION[a.anchor] || ANCHOR_FRACTION["top-left"];
     // Each text is centred in its room: the client scales a text about its pivot (by default the
@@ -382,7 +410,8 @@ export const HUD_TIMER = {
       const v = a.sounds?.[role];
       if (!v || v.kind === "none") return null;
       if (v.kind === "tone" && TONES[v.tone]) {
-        const f = toneSound(v.tone, `${gid.replace(/_/g, "-")}-${role}`);
+        const path = freeFile("sounds", `${fileStem}-${role}`, "wav", takenFiles, mine("files"));
+        const f = toneSound(v.tone, path.slice(7, -4));
         if (!files.some((x) => x.path === f.path)) files.push(f);
         made.push({ what: `The ${role} sound, a tone`, where: `Assets, sounds: ${f.path.slice(7)}` });
         return f.path;

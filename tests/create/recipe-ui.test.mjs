@@ -18,20 +18,21 @@ after(() => undo());
 Object.defineProperty(El.prototype, "style", { configurable: true, get() { return (this._style ??= {}); } });
 
 /** The HUD timer's panel on a fresh design, with everything the editor page gives it recorded. */
-function panel({ canFire = () => true, sounds = [], fonts = [], addSounds = async () => [], design = BLANK_DESIGN, packFonts = false } = {}) {
+function panel({ canFire = () => true, sounds = [], fonts = [], addSounds = async () => [], design = BLANK_DESIGN, packFonts = false,
+  files: had = {}, alive = () => true } = {}) {
   undo();
   const { el, body, $ } = page(["e-recipe"]);
   undo = installDocument(body);
   const ed = new Editor(structuredClone({ ...design }));
   const log = { put: [], dropped: [], fired: [], restarts: 0, tried: [], done: null, added: [] };
-  const files = new Map();
+  const files = new Map(Object.entries(had));
   const p = createRecipePanel({
     el, host: $("e-recipe"), recipe: HUD_TIMER, ed: () => ed,
     putFiles: (list) => { for (const f of list) files.set(f.path, f.data); log.put.push(list.map((f) => f.path)); },
     dropFiles: (paths) => { for (const x of paths) files.delete(x); log.dropped.push(paths); },
     // packFonts: the pack's grid fonts are what it holds now, the recipe's own font among them.
     fonts: () => (packFonts ? [...files.keys()].filter((x) => x.endsWith(".png")).map((path) => ({ path, width: 256, height: 144 })) : fonts),
-    fileBytes: (path) => files.get(path), sounds: () => sounds,
+    fileBytes: (path) => files.get(path), paths: () => [...files.keys()], sounds: () => sounds, alive: () => alive(),
     addSounds: async (list) => { log.added.push(list); return addSounds(list); },
     canFire, fire: (plan) => log.fired.push(plan), restart: () => { log.restarts++; },
     tryDesign: (d) => log.tried.push(d), onDone: (made, parts) => { log.done = { made, parts }; },
@@ -198,6 +199,168 @@ test("sounds: a tone becomes a pack sound the rules play; a file of your own is 
   // Back to none: the tone the recipe made goes.
   await t.pick("Each of the last seconds", "none");
   assert.ok(!t.files.has("sounds/timer-tick.wav"));
+});
+
+test("a sound of the author's own under the name a tone would take is never written over or dropped", async () => {
+  const mine = new Uint8Array([1, 2, 3]);
+  const t = panel({ addSounds: async () => { t.files.set("sounds/timer-end.wav", mine); return ["sounds/timer-end.wav"]; } });
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  const input = t.labelled("When it ends: your own sound");
+  input.click = () => {};
+  await t.pick("When it ends", "own");
+  assert.equal(t.labelled("When it ends").value, "none", "until a file is picked, the row shows the answer as it is");
+  input.files = [{ name: "timer-end.wav" }];
+  await input.fire("change");
+  await t.settle();
+  await t.pick("When it ends", "tone");
+  assert.equal(t.files.get("sounds/timer-end.wav"), mine, "the author's file is as it was");
+  assert.ok(t.files.has("sounds/timer-end-2.wav"));
+  assert.equal(t.ed.design.rules.find((r) => r.when === "counter.timer.end").actions[0].asset, "sounds/timer-end-2.wav");
+  await t.pick("When it ends", "none");
+  assert.equal(t.files.get("sounds/timer-end.wav"), mine, "and stays when the recipe stops using it");
+  assert.ok(!t.files.has("sounds/timer-end-2.wav"), "the tone the recipe made goes");
+});
+
+test("a pack file of the recipe's names left from before is kept: the recipe makes its own beside it", async () => {
+  const old = new Uint8Array([9, 9]);
+  const t = panel({ files: { "assets/timer-digits-segment.png": old } });
+  await t.settle();
+  assert.equal(t.ed.element("timer-text").opts.font, "assets/timer-digits-segment-2.png");
+  await t.button("Next").click();
+  await t.button("Next").click();
+  await t.host.all().find((x) => x.className === "c2-rstyle" && x.textContent === "Round").click();
+  await t.settle();
+  assert.equal(t.files.get("assets/timer-digits-segment.png"), old);
+  assert.ok(!t.files.has("assets/timer-digits-segment-2.png"));
+});
+
+test("a sound row that isn't shown holds nothing: Next and the rebuilds go on", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.pick("Each of the last seconds", "pack");
+  assert.match(t.msg(), /pack's sounds/);
+  assert.ok(t.button("Next").disabled);
+  // The warning off hides the tick row, and its answer with it.
+  await t.button("Back").click();
+  await t.button("Back").click();
+  const warn = t.labelled("Warn in the last seconds");
+  warn.checked = false;
+  await warn.fire("change");
+  await t.settle();
+  assert.equal(t.msg(), "");
+  assert.equal(t.ed.element("timer-text").states, undefined, "the rebuild ran");
+  await t.button("Next").click();
+  await t.button("Next").click();
+  assert.equal(t.title(), "5. Sounds");
+  assert.equal(t.labelled("Each of the last seconds"), null);
+  assert.ok(!t.button("Next").disabled);
+});
+
+test("parts changed by hand are the author's: the recipe neither takes their place nor their ids", async () => {
+  const t = panel();
+  await t.settle();
+  assert.deepEqual(t.ed.design.rules.map((r) => r.id), ["r1"]);
+  // The recipe's rule deleted in the When tab, and a rule of the author's given its id.
+  t.ed.removeRule(0);
+  t.ed.addRule({ id: "r1", when: "death", actions: [] });
+  // The recipe's box changed by hand.
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = 1; });
+  await t.button("Next").click();
+  await t.pick("Stop", "death");
+  const rules = t.ed.design.rules.map((r) => `${r.id}:${r.when}`);
+  assert.ok(rules.includes("r1:death"), "the author's rule stays");
+  assert.deepEqual(rules.filter((r) => r !== "r1:death").map((r) => r.split(":")[1]), ["load", "death"], "the recipe's rules take ids of their own");
+  assert.equal(new Set(t.ed.design.rules.map((r) => r.id)).size, t.ed.design.rules.length);
+  // The timer changed by hand is the author's now, with its counter: the recipe makes a new one.
+  assert.equal(t.ed.element("timer-box").opts.alpha, 1);
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-box", "timer-text", "timer_2", "timer_2-box", "timer_2-text"]);
+  assert.deepEqual(t.ed.design.counters.map((c) => c.id), ["timer", "timer_2"]);
+  assert.equal(t.ed.element("timer-text").text, "{counter.timer:clock}", "the author's timer still has its counter");
+  assert.match(t.host.textContent, /timer was changed by hand, so it's yours now/);
+  // From then on the new timer is the recipe's: another answer changes it in place.
+  await t.pick("Stop", "none");
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-box", "timer-text", "timer_2", "timer_2-box", "timer_2-text"]);
+});
+
+test("a file of the recipe's replaced by the author's makes the timer theirs too", async () => {
+  const t = panel();
+  await t.settle();
+  const theirs = new Uint8Array([7, 7, 7]);
+  t.files.set("assets/timer-digits-segment.png", theirs);
+  await t.button("Next").click();
+  await t.button("Next").click();
+  await t.host.all().find((x) => x.className === "c2-rstyle" && x.textContent === "Round").click();
+  await t.settle();
+  assert.equal(t.files.get("assets/timer-digits-segment.png"), theirs);
+  assert.ok(t.ed.element("timer_2"));
+  assert.equal(t.ed.element("timer-text").opts.font, "assets/timer-digits-segment.png", "their timer keeps their font");
+});
+
+test("a part of the recipe's deleted by hand is made again by the next answer", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.change((d) => { d.elements = d.elements.filter((e) => e.id !== "timer-box"); });
+  t.ed.removeRule(0);
+  await t.button("Next").click();
+  await t.pick("Stop", "death");
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-box", "timer-text"], "back in its place");
+  assert.deepEqual(t.ed.design.counters.map((c) => c.id), ["timer"]);
+  assert.deepEqual(t.ed.design.rules.map((r) => r.when), ["load", "death"]);
+  assert.doesNotMatch(t.host.textContent, /changed by hand/);
+});
+
+test("Finish after jumping to the last seconds puts the timer as designed back on the stage", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  await t.button("Jump to the last seconds").click();
+  assert.equal(t.log.restarts, 0);
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "Made");
+  assert.equal(t.log.restarts, 1);
+});
+
+test("Finish after an Undo makes the timer again: the Made list names what's in the design", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  t.ed.undo();
+  assert.deepEqual(t.ed.design.elements, []);
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "Made");
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-box", "timer-text"]);
+  assert.deepEqual(t.ed.design.rules.map((r) => r.id), ["r1"]);
+});
+
+test("a build that finishes after the editor moved to another pack is dropped", async () => {
+  let open = true;
+  const t = panel({ alive: () => open });
+  await t.settle();
+  const was = structuredClone(t.ed.design);
+  open = false;
+  await t.button("Box with a title")?.click();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  await t.button("Box with a title").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design, was);
+});
+
+test("the text fields keep to their lengths", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.pick("Start", "chat.arena");
+  assert.equal(t.labelled("Start: the arena message contains").maxLength, 120);
+  assert.equal(t.labelled("Start: the arena message contains").spellcheck, false);
+  await t.enter("Start: the arena message contains", "go");
+  await t.button("Next").click();
+  await t.button("Box with a title").click();
+  assert.equal(t.labelled("Title").maxLength, 24);
 });
 
 test("Try makes the moments happen, and the timer as designed comes back after the last seconds", async () => {

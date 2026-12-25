@@ -300,8 +300,11 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       scheduleSave();
       renderAssets();
     };
-    return createRecipePanel({
+    const mine = session;
+    const panel = createRecipePanel({
       el, host: $("e-recipe"), recipe: r, ed: () => ed, putFiles,
+      alive: () => recipe === panel && session === mine,
+      paths: () => session.files.map((f) => f.path),
       dropFiles: (paths) => {
         const gone = new Set(paths);
         session.files = session.files.filter((f) => !gone.has(f.path));
@@ -328,6 +331,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         if (group && ed.element(group.id)) ed.select(group.id);
       },
     });
+    return panel;
   }
 
   async function save() {

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
 import { RECIPES, recipeById, HUD_TIMER, applyRecipe, partIds, freeId, ruleIds, stepsFor, pngBytes, digitFont,
-  FONT_SIZE, timerProblems, timerStyles, lastSecondsParts, startOffset, clockText, TIMER_MOMENTS } from "../../static/create/recipes.js";
+  FONT_SIZE, timerProblems, timerStyles, lastSecondsParts, startOffset, clockText, TIMER_MOMENTS, timerSoundRoles, freeFile } from "../../static/create/recipes.js";
 import { ruleProblems, parseMoment, MOMENTS } from "../../static/create/rules.js";
 import { panelProblems, writeDesign, readDesign, withPack, DESIGN_FORMAT, RUNTIME_VERSION } from "../../static/create/design.js";
 import { runtimeNeeded, ANCHORS } from "../../static/create/editor.js";
@@ -131,9 +131,40 @@ test("what the timer's answers can't make, by step", () => {
   assert.match(p({ anchor: "middle" }).place, /Pick where/);
   assert.match(p({ sounds: { end: { kind: "tone", tone: "kazoo" } } }).sounds, /tone/);
   assert.match(p({ sounds: { end: { kind: "pack", path: "" } } }).sounds, /pack's sounds/);
+  assert.match(p({ start: { kind: "chat.arena", text: "Round" }, stop: { kind: "chat.arena", text: " round " } }).moments, /different arena messages/);
+  assert.deepEqual(p({ start: { kind: "chat.arena", text: "Round starts" }, stop: { kind: "chat.arena", text: "Round over" } }), {});
+  // A sound the timer doesn't play (its row isn't shown) never holds a step.
+  const unpicked = { tick: { kind: "pack", path: "" }, end: { kind: "pack", path: "" }, start: { kind: "tone", tone: "kazoo" } };
+  assert.deepEqual(Object.keys(p({ warn: false, sounds: unpicked })), ["sounds"], "the start and end sounds still count");
+  assert.deepEqual(p({ count: "up", seconds: 0, warn: false, sounds: { tick: unpicked.tick, end: unpicked.end } }), {});
+  assert.deepEqual(p({ count: "arena", sounds: unpicked }), {});
   // Each control's moment is one the When tab offers.
   const ids = new Set(MOMENTS.map((m) => m.id));
   for (const list of Object.values(TIMER_MOMENTS)) for (const m of list) if (m.id !== "none") assert.ok(ids.has(m.id), m.id);
+});
+
+test("the sounds a timer plays, as its Sounds step shows them", () => {
+  assert.deepEqual(timerSoundRoles(answers()), ["start", "tick", "end"]);
+  assert.deepEqual(timerSoundRoles(answers({ warn: false })), ["start", "end"]);
+  assert.deepEqual(timerSoundRoles(answers({ count: "up", seconds: 0 })), ["start"], "no end, so no last seconds either");
+  assert.deepEqual(timerSoundRoles(answers({ count: "up", seconds: 30 })), ["start", "tick", "end"]);
+  assert.deepEqual(timerSoundRoles(answers({ count: "arena" })), []);
+});
+
+test("the files a recipe makes keep clear of the pack's own, but take back the recipe's", async () => {
+  assert.equal(freeFile("sounds", "timer-end", "wav", new Set()), "sounds/timer-end.wav");
+  assert.equal(freeFile("sounds", "timer-end", "wav", new Set(["sounds/timer-end.wav"])), "sounds/timer-end-2.wav");
+  assert.equal(freeFile("sounds", "timer-end", "wav", new Set(["sounds/timer-end.wav", "sounds/timer-end-2.wav"])), "sounds/timer-end-3.wav");
+  assert.equal(freeFile("sounds", "timer-end", "wav", new Set(["sounds/timer-end.wav"]), new Set(["sounds/timer-end.wav"])), "sounds/timer-end.wav");
+  const a = answers({ sounds: { end: { kind: "tone", tone: "alarm" } } });
+  const paths = ["sounds/timer-end.wav", "assets/timer-digits-segment.png"];
+  const parts = await build(a, blank(), { paths });
+  assert.deepEqual(parts.files.map((x) => x.path), ["assets/timer-digits-segment-2.png", "sounds/timer-end-2.wav"]);
+  assert.equal(byId(parts, "timer-text").opts.font, "assets/timer-digits-segment-2.png");
+  assert.equal(parts.rules.find((r) => r.when === "counter.timer.end").actions[0].asset, "sounds/timer-end-2.wav");
+  // Built again over itself, it keeps its own names.
+  const again = await build(a, applyRecipe(blank(), parts), { paths: [...paths, ...parts.files.map((x) => x.path)], before: partIds(parts) });
+  assert.deepEqual(again.files.map((x) => x.path), ["assets/timer-digits-segment-2.png", "sounds/timer-end-2.wav"]);
 });
 
 test("the number styles: the client's font, the five digit styles, then the pack's grid fonts", () => {
@@ -245,7 +276,8 @@ test("shapes, sizes and number styles size the box to the longest time it shows"
   const pt = byId(plain, "timer-text");
   assert.deepEqual(pt.outline, { color: "#000000", width: 1 });
   assert.deepEqual(pt.opts, { color: "#ffffff", align: "center", scale: 1.25 });
-  assert.equal(byId(plain, "timer").panel.w, Math.ceil(4 * 8 * 1.25 + 4));
+  // Its padding (2 a side) and a scaled unit of outline a side.
+  assert.equal(byId(plain, "timer").panel.w, Math.ceil(4 * 8 * 1.25 + 4 + 2 * 2));
   assert.deepEqual(plain.files, [], "the client's font needs no file");
   // Ten minutes and more take five characters; up for ever allows 59:59. In a box at Small the
   // client's font has 18 of the 26 units: scale 1, in quarter steps.

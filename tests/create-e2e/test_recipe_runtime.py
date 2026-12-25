@@ -53,7 +53,7 @@ class RecipeRuntime(unittest.TestCase):
         # Each key half a second from the counter's seconds (which run from when F9 started it).
         text = self.run_pack("keys", "--key", "0.5:F9", "--key", "3:F10", "--key", "3.5:F11",
                              "--key", "4:F9", "--duration", "11")
-        self.assertIn("prints: hud_panel timer 44x26 tl 8 8 range 44-176 26-104", text)
+        self.assertIn("prints: hud_panel timer 48x26 tl 8 8 range 48-192 26-104", text)
         seen = [s for _, s, _, _ in self.clock(text)]
         # Waits at its time, counts from F9, holds at F10, goes back at F11, runs out from F9 again.
         self.assertEqual(seen, ["0:06", "0:05", "0:04", "0:06", "0:05", "0:04", "0:03", "0:02", "0:01", "0:00"], text)

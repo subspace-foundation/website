@@ -4,7 +4,7 @@
 // recipe made and where each part now lives. The design is a normal one throughout: the editor
 // saves it as it changes, and Undo takes back a change.
 
-import { applyRecipe, partIds, stepsFor, timerStyles, digitFont, lastSecondsParts, TIMER_COUNTS, TIMER_MOMENTS, TIMER_SHAPES, TIMER_SIZES, TIMER_SOUNDS, ANCHOR_WORDS } from "./recipes.js";
+import { applyRecipe, partIds, stepsFor, timerStyles, digitFont, lastSecondsParts, timerSoundRoles, TIMER_COUNTS, TIMER_MOMENTS, TIMER_SHAPES, TIMER_SIZES, TIMER_SOUNDS, ANCHOR_WORDS } from "./recipes.js";
 import { KEYS } from "./rules.js";
 import { ANCHORS } from "./editor.js";
 import { TONES, wavBytes, wavePlayer } from "./sounds.js";
@@ -20,13 +20,13 @@ const TONE_FOR = { start: "ding", tick: "blip", end: "alarm" };
  * pack's sounds, `addSounds(files)` adds the author's own (resolving to their paths), `canFire()`
  * says whether the live stage runs this pack, `fire(plan)` makes moments happen on it,
  * `restart()` saves and reloads the pack on it, `tryDesign(design)` runs a design on it without
- * keeping it, and `onDone(made)` closes the panel.
+ * keeping it, `onDone(made)` closes the panel, and `alive()` says whether the editor still shows
+ * the pack the panel was made for (a build that finishes after another pack opened is dropped).
  */
-export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, fonts, fileBytes, sounds, addSounds,
-  canFire, fire, restart, tryDesign, onDone }) {
+export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, fonts, fileBytes, paths = () => [], sounds, addSounds,
+  canFire, fire, restart, tryDesign, onDone, alive = () => true }) {
   let answers = recipe.start(ed().design);
-  let before = null; // partIds of the last build in the design
-  let parts = null;
+  let parts = null; // the last build, as put in the design
   let at = 0; // the step shown, an index into stepsFor(...)
   let finished = false;
   let trying = false; // the stage runs "Jump to the last seconds", not the design
@@ -36,8 +36,35 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   const fontPixels = new Map(); // style id -> { width, height, data } or null while loading
 
   const steps = () => stepsFor(recipe, answers);
+
+  /**
+   * The ids and files of the last build that are still the recipe's, as partIds. A part deleted
+   * since is simply made again. A part or file changed or replaced by hand (say a rule deleted in
+   * the When tab and a new one given its id) makes the whole last build the author's: the next
+   * build takes none of its places, ids or files, and makes a new timer beside it.
+   */
+  function ours() {
+    if (!parts) return null;
+    const d = ed().design;
+    let changed = false;
+    const kept = (list, mine) => mine.filter((x) => {
+      const now = (list || []).find((y) => y.id === x.id);
+      if (now && canon(now) !== canon(x)) changed = true;
+      return !!now;
+    }).map((x) => x.id);
+    const out = {
+      elements: kept(d.elements, parts.elements), counters: kept(d.counters, parts.counters), rules: kept(d.rules, parts.rules),
+      files: parts.files.filter((f) => {
+        const now = fileBytes(f.path);
+        if (now && !sameBytes(now, f.data)) changed = true;
+        return !!now;
+      }).map((f) => f.path),
+    };
+    return changed ? { elements: [], counters: [], rules: [], files: [], changed: true } : out;
+  }
+  let split = null; // the id of a last build left to the author, for the note
   // The pack's grid fonts, less the one this recipe made (offered as its number style already).
-  const packFonts = () => fonts().map((f) => f.path).filter((p) => !(before?.files || []).includes(p));
+  const packFonts = () => { const mine = ours()?.files || []; return fonts().map((f) => f.path).filter((p) => !mine.includes(p)); };
   const problems = () => recipe.problems(answers);
 
   /** Builds the parts for the answers and puts them in the design, in place of the last build's. */
@@ -45,8 +72,9 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const g = ++gen;
     busy = busy.then(async () => {
       if (g !== gen || Object.keys(problems()).length) return;
-      const p = await recipe.build(answers, ed().design, { before, fonts: Object.fromEntries(fonts().map((f) => [f.path, f])) });
-      if (g !== gen) return;
+      const before = ours();
+      const p = await recipe.build(answers, ed().design, { before, fonts: Object.fromEntries(fonts().map((f) => [f.path, f])), paths: paths() });
+      if (g !== gen || !alive()) return;
       if (p.files.length) putFiles(p.files);
       trying = false; // the change's save runs the design on the stage again
       ed().change((d) => {
@@ -58,9 +86,10 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       const used = JSON.stringify(ed().design);
       const gone = (before?.files || []).filter((path) => !p.files.some((f) => f.path === path) && !used.includes(path));
       if (gone.length) dropFiles(gone);
-      before = partIds(p);
+      const splitNow = before?.changed ? parts.elements[0]?.id ?? null : null;
       parts = p;
-      refresh();
+      // The note on a timer left to the author is new: draw the step again to show it.
+      if (splitNow) { split = splitNow; render(); } else refresh();
     }).catch((e) => say(`The recipe couldn't make that: ${e.message}`, true));
     return busy;
   }
@@ -104,7 +133,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   const field = (label, control, note) => el("div", { class: "c2-rfield" },
     el("span", { class: "c2-rlabel", textContent: label }), control, note ? el("p", { class: "c2-note", textContent: note }) : null);
   const input = (props, onInput) => {
-    const i = el("input", { class: "c2-in", autocomplete: "off", spellcheck: "false", ...props });
+    const i = el("input", { class: "c2-in", autocomplete: "off", spellcheck: false, ...props });
     i.addEventListener("input", () => onInput(i.value));
     return i;
   };
@@ -184,7 +213,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   function momentRow(role, label) {
     const m = answers[role];
     const extra = m.kind === "chat.arena"
-      ? input({ value: m.text, maxlength: 120, placeholder: "round starts", "aria-label": `${label}: the arena message contains` }, (v) => set(`${role}.text`, v))
+      ? input({ value: m.text, maxLength: 120, placeholder: "round starts", "aria-label": `${label}: the arena message contains` }, (v) => set(`${role}.text`, v))
       : m.kind === "key" ? select(`${label}: the key`, KEYS.map((k) => ({ id: k, label: k })), m.key, (v) => set(`${role}.key`, v)) : null;
     return field(label, el("div", { class: "c2-rinline" },
       select(label, TIMER_MOMENTS[role], m.kind, (v) => set(`${role}.kind`, v, { redraw: true })), extra));
@@ -195,7 +224,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const kinds = [{ id: "none", label: "None" }, { id: "tone", label: "A tone made here" },
       { id: "pack", label: "One of the pack's sounds" }, { id: "own", label: "A file of your own…" }];
     const pick = (kind) => {
-      if (kind === "own") { file.click(); return; }
+      // The file picker answers later, if at all: until then the row shows the answer as it is.
+      if (kind === "own") { kindSel.value = v.kind; file.click(); return; }
       const next = { kind };
       if (kind === "tone") next.tone = TONE_FOR[s.id];
       if (kind === "pack") next.path = sounds()[0] ?? "";
@@ -215,9 +245,10 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Play",
           onclick: () => player(wavBytes(TONES[answers.sounds[s.id].tone].make())) }))
       : v.kind === "pack"
-        ? select(`${s.label}: the sound`, sounds().map((p) => ({ id: p, label: p.slice(7) })), v.path, (p) => set(`sounds.${s.id}.path`, p))
+        ? select(`${s.label}: the sound`, sounds().map((p) => ({ id: p, label: p.replace(/^sounds\//, "") })), v.path, (p) => set(`sounds.${s.id}.path`, p))
         : null;
-    return field(s.label, el("div", { class: "c2-rinline" }, select(s.label, kinds, v.kind, pick), extra, file));
+    const kindSel = select(s.label, kinds, v.kind, pick);
+    return field(s.label, el("div", { class: "c2-rinline" }, kindSel, extra, file));
   }
 
   // ---- the steps -------------------------------------------------------------------------------
@@ -228,8 +259,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       const help = TIMER_COUNTS.find((c) => c.id === answers.count)?.help;
       const mins = Math.floor(Number(answers.seconds) / 60) || 0, secs = Number(answers.seconds) % 60 || 0;
       const time = () => set("seconds", Number(m.value || 0) * 60 + Number(s.value || 0));
-      const m = el("input", { class: "c2-in c2-num", type: "number", min: 0, max: 99, value: mins, inputmode: "numeric", "aria-label": "Minutes" });
-      const s = el("input", { class: "c2-in c2-num", type: "number", min: 0, max: 59, value: secs, inputmode: "numeric", "aria-label": "Seconds" });
+      const m = el("input", { class: "c2-in c2-num", type: "number", min: 0, max: 99, value: mins, inputMode: "numeric", "aria-label": "Minutes" });
+      const s = el("input", { class: "c2-in c2-num", type: "number", min: 0, max: 59, value: secs, inputMode: "numeric", "aria-label": "Seconds" });
       m.addEventListener("input", time);
       s.addEventListener("input", time);
       return [
@@ -250,7 +281,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       const styles = timerStyles(packFonts());
       return [
         field("Shape", seg("Shape", TIMER_SHAPES, answers.shape, (v) => set("shape", v, { redraw: true })), TIMER_SHAPES.find((s) => s.id === answers.shape)?.help),
-        answers.shape === "titled" ? field("Title", input({ value: answers.title, maxlength: 24, "aria-label": "Title" }, (v) => set("title", v))) : null,
+        answers.shape === "titled" ? field("Title", input({ value: answers.title, maxLength: 24, "aria-label": "Title" }, (v) => set("title", v))) : null,
         field("Number style", el("div", { class: "c2-rgallery", role: "group", "aria-label": "Number style" },
           ...styles.map((st) => el("button", {
             type: "button", class: "c2-rstyle", "aria-pressed": st.id === answers.style ? "true" : "false", title: st.label,
@@ -265,7 +296,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
             return c;
           })(), el("span", { textContent: "Turn" })),
           answers.warn ? colour("for the last", "warnColor") : null,
-          answers.warn ? input({ type: "number", class: "c2-in c2-num", min: 1, max: 60, value: answers.warnAt, inputmode: "numeric", "aria-label": "How many seconds" }, (v) => set("warnAt", Number(v))) : null,
+          answers.warn ? input({ type: "number", class: "c2-in c2-num", min: 1, max: 60, value: answers.warnAt, inputMode: "numeric", "aria-label": "How many seconds" }, (v) => set("warnAt", Number(v))) : null,
           answers.warn ? el("span", { textContent: "seconds" }) : null)) : null,
       ];
     },
@@ -282,8 +313,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     sounds: () => {
       const counting = answers.count !== "arena";
       if (!counting) return [el("p", { class: "c2-note", textContent: "The arena's timer starts and stops on its own, so this timer has no moments to play sounds at. Rules in the When tab can play sounds at other moments." })];
-      const hasEnd = answers.count === "down" || Number(answers.seconds) > 0;
-      return TIMER_SOUNDS.filter((s) => (s.id !== "tick" || answers.warn) && (s.id !== "end" || hasEnd)).map(soundRow);
+      const roles = timerSoundRoles(answers);
+      return TIMER_SOUNDS.filter((s) => roles.includes(s.id)).map(soundRow);
     },
     try: () => tryRows(),
   };
@@ -313,7 +344,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     moment("reset", "Reset");
     const last = parts && lastSecondsParts(parts, answers);
     if (last) {
-      act("Jump to the last seconds", () => { trying = true; tryDesign(applyRecipe(ed().design, last, before)); },
+      act("Jump to the last seconds", () => { trying = true; tryDesign(applyRecipe(ed().design, last, ours())); },
         "runs it from just before the warning; the timer as designed comes back when you leave this step");
     }
     return rows;
@@ -326,9 +357,24 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     restart();
   }
 
+  // A redraw replaces every control: the one that had focus gets it back, found by what it is.
+  const focusKey = (e) => e && `${e.tagName}|${e.getAttribute?.("aria-label") ?? ""}|${e.getAttribute?.("aria-label") ? "" : e.textContent}`;
+  function keepFocus(draw) {
+    const had = typeof document !== "undefined" && document.activeElement && host.contains(document.activeElement) ? focusKey(document.activeElement) : null;
+    draw();
+    if (!had || typeof host.querySelectorAll !== "function") return;
+    const again = [...host.querySelectorAll("button, select, input")].find((e) => focusKey(e) === had)
+      ?? host.querySelector("h2");
+    again?.focus?.();
+  }
+
   function render() {
-    if (steps()[at]?.id !== "try") untry();
-    if (finished) return renderMade();
+    if (finished || steps()[at]?.id !== "try") untry();
+    if (finished) return keepFocus(renderMade);
+    keepFocus(renderSteps);
+  }
+
+  function renderSteps() {
     const list = steps();
     at = Math.min(at, list.length - 1);
     const step = list[at];
@@ -340,7 +386,15 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     nextBtn = el("button", { type: "button", class: "btn btn-primary btn-sm", textContent: last ? "Finish" : "Next",
       onclick: async () => {
         if (problems()[step.id]) return;
-        if (last) { await busy; finished = true; render(); return; }
+        if (last) {
+          await busy;
+          // Parts undone or deleted since the last build are made again, so the Made list is true.
+          const o = ours();
+          if (o && (o.changed || ["elements", "counters", "rules", "files"].some((k) => o[k].length < (k === "files" ? parts.files : parts[k]).length))) await rebuild();
+          finished = true;
+          render();
+          return;
+        }
         at++;
         render();
       } });
@@ -350,11 +404,12 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         i === at ? { class: "c2-now", "aria-current": "step" } : { class: i < at ? "c2-done" : "" },
         el("button", { type: "button", class: "c2-rstep", textContent: s.title, disabled: i > at && Object.keys(problems()).length > 0,
         onclick: () => { at = i; render(); } })))),
-      el("h2", { class: "c2-sub c2-first", id: "r-step-title", textContent: `${at + 1}. ${step.title}` }),
+      el("h2", { class: "c2-sub c2-first", id: "r-step-title", tabindex: "-1", textContent: `${at + 1}. ${step.title}` }),
       el("p", { class: "c2-note", textContent: step.help }),
       el("div", { class: "c2-rbody", role: "group", "aria-labelledby": "r-step-title" }, ...body.filter(Boolean)),
       msg,
       el("p", { class: "c2-rnav" }, back, nextBtn),
+      ...(split ? [el("p", { class: "c2-note", textContent: `${split} was changed by hand, so it's yours now: these answers make a new timer beside it. Delete one in the Design tab if you don't want both.` })] : []),
       el("p", { class: "c2-note", textContent: "The timer's parts are rebuilt from these answers, so finish here before changing them by hand." }),
     );
     refresh();
@@ -364,7 +419,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const made = parts?.made ?? [];
     host.replaceChildren(
       el("p", { class: "c2-rkicker muted", textContent: `Recipe: ${recipe.title}` }),
-      el("h2", { class: "c2-sub c2-first", textContent: "Made" }),
+      el("h2", { class: "c2-sub c2-first", tabindex: "-1", textContent: "Made" }),
       el("p", { class: "c2-note", textContent: "Everything the recipe made is a normal part of the design now: change any of it in the editor." }),
       el("ul", { class: "c2-rmade" }, ...made.map((m) => el("li", {}, el("strong", { textContent: m.what }), el("span", { class: "muted", textContent: m.where })))),
       el("p", { class: "c2-rnav" },
@@ -382,4 +437,17 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     get answers() { return answers; },
     settled: () => busy,
   };
+}
+
+// Key-order-free JSON, to tell whether a part is still as the recipe built it.
+function canon(v) {
+  if (Array.isArray(v)) return `[${v.map(canon).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(",")}}`;
+  return JSON.stringify(v);
+}
+
+function sameBytes(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
