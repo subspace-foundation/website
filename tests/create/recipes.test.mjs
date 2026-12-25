@@ -131,7 +131,10 @@ test("what the timer's answers can't make, by step", () => {
   assert.match(p({ anchor: "middle" }).place, /Pick where/);
   assert.match(p({ sounds: { end: { kind: "tone", tone: "kazoo" } } }).sounds, /tone/);
   assert.match(p({ sounds: { end: { kind: "pack", path: "" } } }).sounds, /pack's sounds/);
-  assert.match(p({ start: { kind: "chat.arena", text: "Round" }, stop: { kind: "chat.arena", text: " round " } }).moments, /different arena messages/);
+  assert.match(p({ start: { kind: "chat.arena", text: "Round" }, stop: { kind: "chat.arena", text: " round " } }).moments, /messages apart/);
+  // Rules wait for a message containing their text: "Round over" would start a clock waiting for "Round".
+  assert.match(p({ start: { kind: "chat.arena", text: "Round" }, stop: { kind: "chat.arena", text: "Round over" } }).moments, /messages apart/);
+  assert.match(p({ start: { kind: "chat.arena", text: "the round starts now" }, stop: { kind: "chat.arena", text: "round" } }).moments, /messages apart/);
   assert.deepEqual(p({ start: { kind: "chat.arena", text: "Round starts" }, stop: { kind: "chat.arena", text: "Round over" } }), {});
   // A sound the timer doesn't play (its row isn't shown) never holds a step.
   const unpicked = { tick: { kind: "pack", path: "" }, end: { kind: "pack", path: "" }, start: { kind: "tone", tone: "kazoo" } };

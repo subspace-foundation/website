@@ -304,6 +304,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     const panel = createRecipePanel({
       el, host: $("e-recipe"), recipe: r, ed: () => ed, putFiles,
       alive: () => recipe === panel && session === mine,
+      packOpen: () => session === mine,
       paths: () => session.files.map((f) => f.path),
       dropFiles: (paths) => {
         const gone = new Set(paths);

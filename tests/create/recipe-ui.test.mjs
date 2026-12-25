@@ -14,12 +14,21 @@ import { BLANK_DESIGN } from "../../static/create/open.js";
 let undo = () => {};
 after(() => undo());
 
-// A style object, as a browser element has: this file's elements only (each test file runs alone).
+// What a browser element has and dom.mjs's doesn't, for this file only (each test file runs
+// alone): a style object, focus, and querySelectorAll for the simple selectors the panel uses
+// ("tag", ".class", "tag.class", comma lists).
 Object.defineProperty(El.prototype, "style", { configurable: true, get() { return (this._style ??= {}); } });
+const matches = (e, sel) => sel.split(",").map((x) => x.trim()).some((x) => {
+  const [tag, cls] = x.split(".");
+  return (!tag || e.tagName === tag.toUpperCase()) && (!cls || e.className.split(" ").includes(cls));
+});
+El.prototype.querySelectorAll = function (sel) { return this.all().filter((e) => matches(e, sel)); };
+El.prototype.querySelector = function (sel) { return this.querySelectorAll(sel)[0] ?? null; };
+El.prototype.focus = function () { if (!this.disabled) globalThis.document.activeElement = this; };
 
 /** The HUD timer's panel on a fresh design, with everything the editor page gives it recorded. */
 function panel({ canFire = () => true, sounds = [], fonts = [], addSounds = async () => [], design = BLANK_DESIGN, packFonts = false,
-  files: had = {}, alive = () => true } = {}) {
+  files: had = {}, alive = () => true, packOpen = () => true } = {}) {
   undo();
   const { el, body, $ } = page(["e-recipe"]);
   undo = installDocument(body);
@@ -32,7 +41,7 @@ function panel({ canFire = () => true, sounds = [], fonts = [], addSounds = asyn
     dropFiles: (paths) => { for (const x of paths) files.delete(x); log.dropped.push(paths); },
     // packFonts: the pack's grid fonts are what it holds now, the recipe's own font among them.
     fonts: () => (packFonts ? [...files.keys()].filter((x) => x.endsWith(".png")).map((path) => ({ path, width: 256, height: 144 })) : fonts),
-    fileBytes: (path) => files.get(path), paths: () => [...files.keys()], sounds: () => sounds, alive: () => alive(),
+    fileBytes: (path) => files.get(path), paths: () => [...files.keys()], sounds: () => sounds, alive: () => alive(), packOpen: () => packOpen(),
     addSounds: async (list) => { log.added.push(list); return addSounds(list); },
     canFire, fire: (plan) => log.fired.push(plan), restart: () => { log.restarts++; },
     tryDesign: (d) => log.tried.push(d), onDone: (made, parts) => { log.done = { made, parts }; },
@@ -361,6 +370,141 @@ test("the text fields keep to their lengths", async () => {
   await t.button("Next").click();
   await t.button("Box with a title").click();
   assert.equal(t.labelled("Title").maxLength, 24);
+});
+
+test("Undo and Redo between answers move between the recipe's own builds, with their files", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  t.ed.select("timer"); // any other editor action ends the recipe's undo step
+  await t.host.all().find((x) => x.className === "c2-rstyle" && x.textContent === "Round").click();
+  await t.settle();
+  assert.ok(!t.files.has("assets/timer-digits-segment.png"), "nothing uses the segment font now");
+  t.ed.undo();
+  assert.equal(t.ed.element("timer-text").opts.font, "assets/timer-digits-segment.png");
+  assert.ok(t.files.has("assets/timer-digits-segment.png"), "the font the undone design names is back");
+  assert.ok(!t.files.has("assets/timer-digits-round.png"));
+  t.ed.redo();
+  assert.ok(t.files.has("assets/timer-digits-round.png"));
+  assert.ok(!t.files.has("assets/timer-digits-segment.png"));
+  t.ed.undo();
+  // Still the recipe's: the next answer changes that timer in place, with no second one.
+  await t.button("Just the numbers").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-text"]);
+  assert.doesNotMatch(t.host.textContent, /changed by hand/);
+  // Finish on an undone build makes the answers' timer again: the Made list is what's there.
+  t.ed.select("timer");
+  t.ed.undo();
+  assert.ok(t.ed.element("timer-box"));
+  for (let i = 0; i < 3; i++) await t.button("Next").click();
+  await t.button("Finish").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-text"]);
+  assert.match(t.host.textContent, /The timer: layer group timer, with timer-text/);
+});
+
+test("a recipe file the author replaced stays, used or not", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.pick("Each of the last seconds", "tone");
+  const theirs = new Uint8Array([4, 4]);
+  t.files.set("sounds/timer-tick.wav", theirs);
+  t.ed.removeRule(t.ed.design.rules.findIndex((r) => r.when === "every.1"));
+  assert.equal(t.files.get("sounds/timer-tick.wav"), theirs);
+});
+
+test("Finish on an undone build drops what the answers no longer make", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.pick("Stop", "death");
+  t.ed.select("timer");
+  await t.pick("Stop", "none");
+  assert.deepEqual(t.ed.design.rules.map((r) => r.when), ["load"]);
+  t.ed.undo();
+  assert.deepEqual(t.ed.design.rules.map((r) => r.when), ["load", "death"], "the elements are as the last build's");
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.button("Finish").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.rules.map((r) => r.when), ["load"]);
+  assert.doesNotMatch(t.host.textContent, /stops it/);
+});
+
+test("once the editor shows another pack, the recipe's files stop following the design", async () => {
+  let here = true;
+  const t = panel({ packOpen: () => here });
+  await t.settle();
+  here = false;
+  t.ed.undo();
+  assert.ok(t.files.has("assets/timer-digits-segment.png"));
+  here = true;
+  t.ed.redo();
+  t.ed.undo();
+  assert.ok(t.files.has("assets/timer-digits-segment.png"), "and don't start again");
+});
+
+test("Undo past the recipe takes its files with it", async () => {
+  const t = panel();
+  await t.settle();
+  assert.ok(t.files.has("assets/timer-digits-segment.png"));
+  t.ed.undo();
+  assert.deepEqual(t.ed.design.elements, []);
+  assert.ok(!t.files.has("assets/timer-digits-segment.png"));
+  t.ed.redo();
+  assert.ok(t.files.has("assets/timer-digits-segment.png"));
+});
+
+test("a sound of your own named like one the recipe made gets a name of its own", async () => {
+  const added = [];
+  const t = panel({ addSounds: async (list) => { added.push(...list.map((x) => x.name)); return [`sounds/${list[0].name}`]; } });
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.pick("Each of the last seconds", "tone");
+  const tone = t.files.get("sounds/timer-tick.wav");
+  t.files.set("sounds/timer-tick-own.wav", new Uint8Array([5]));
+  const input = t.labelled("When it ends: your own sound");
+  input.click = () => {};
+  input.files = [new File([new Uint8Array([1, 2])], "timer-tick.wav", { type: "audio/wav" })];
+  await input.fire("change");
+  await t.settle();
+  assert.deepEqual(added, ["timer-tick-own-2.wav"], "clear of the recipe's tone and of the pack's files");
+  assert.deepEqual(t.files.get("sounds/timer-tick.wav"), tone, "the recipe's tone as it was");
+  assert.doesNotMatch(t.host.textContent, /changed by hand/);
+});
+
+test("a redraw gives focus back to the control that had it", async () => {
+  const t = panel();
+  await t.settle();
+  const up = t.button("Up from zero");
+  up.focus();
+  await up.click();
+  assert.equal(document.activeElement.textContent, "Up from zero");
+  assert.equal(document.activeElement.getAttribute("aria-pressed"), "true", "the redrawn button");
+  assert.notEqual(document.activeElement, up);
+  t.button("Next").focus();
+  await t.button("Next").click();
+  assert.equal(t.title(), "2. Start, stop and reset");
+  assert.equal(document.activeElement, t.button("Next"));
+  // Back to the first step: Back is disabled there, so the step's heading takes focus.
+  t.button("Back").focus();
+  await t.button("Back").click();
+  assert.equal(document.activeElement.tagName, "H2");
+  assert.equal(document.activeElement.textContent, "1. What it counts");
+  // A select keeps focus through the redraw its pick makes.
+  await t.button("Next").click();
+  const stop = t.labelled("Stop");
+  stop.focus();
+  await t.pick("Stop", "death");
+  assert.equal(document.activeElement, t.labelled("Stop"));
+  assert.notEqual(document.activeElement, stop);
+});
+
+test("the recipe column is a labelled region", async () => {
+  const html = (await import("node:fs")).readFileSync(new URL("../../templates/create2.html", import.meta.url), "utf8");
+  assert.match(html, /id="e-recipe" hidden role="region" aria-label="Recipe"/);
 });
 
 test("Try makes the moments happen, and the timer as designed comes back after the last seconds", async () => {

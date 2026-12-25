@@ -261,8 +261,11 @@ export function timerProblems(a) {
     }
     const keys = ["start", "stop", "reset"].filter((r) => a[r].kind === "key").map((r) => a[r].key);
     if (new Set(keys).size !== keys.length) out.moments ??= "Each control needs a key of its own.";
+    // A rule waits for a message that contains its text: if one text is in the other, the message
+    // that should stop the clock starts it too (or the other way round).
     const said = (r) => a[r].kind === "chat.arena" && String(a[r].text || "").trim().toLowerCase();
-    if (said("start") && said("start") === said("stop")) out.moments ??= "Start and stop need different arena messages: one message would start the clock and stop it at once.";
+    const [st, sp] = [said("start"), said("stop")];
+    if (st && sp && (st.includes(sp) || sp.includes(st))) out.moments ??= "Start and stop need arena messages apart: one text is in the other, so one message would start the clock and stop it.";
   }
   for (const k of ["color", "back", "warnColor"]) if (!HEX.test(a[k] || "")) out.look ??= "Colours are #rrggbb.";
   if (a.shape === "titled" && !String(a.title || "").trim()) out.look ??= "Give the box a title, or pick another shape.";

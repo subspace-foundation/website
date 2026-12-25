@@ -7,7 +7,7 @@
 import { applyRecipe, partIds, stepsFor, timerStyles, digitFont, lastSecondsParts, timerSoundRoles, TIMER_COUNTS, TIMER_MOMENTS, TIMER_SHAPES, TIMER_SIZES, TIMER_SOUNDS, ANCHOR_WORDS } from "./recipes.js";
 import { KEYS } from "./rules.js";
 import { ANCHORS } from "./editor.js";
-import { TONES, wavBytes, wavePlayer } from "./sounds.js";
+import { TONES, wavBytes, wavePlayer, soundPath, oggPath } from "./sounds.js";
 
 const SAMPLE = "1:23";
 // The tone each sound starts with: a bell to start, a blip a second, the alarm at the end.
@@ -20,13 +20,16 @@ const TONE_FOR = { start: "ding", tick: "blip", end: "alarm" };
  * pack's sounds, `addSounds(files)` adds the author's own (resolving to their paths), `canFire()`
  * says whether the live stage runs this pack, `fire(plan)` makes moments happen on it,
  * `restart()` saves and reloads the pack on it, `tryDesign(design)` runs a design on it without
- * keeping it, `onDone(made)` closes the panel, and `alive()` says whether the editor still shows
- * the pack the panel was made for (a build that finishes after another pack opened is dropped).
+ * keeping it, `onDone(made)` closes the panel, `alive()` says whether the panel is still open on
+ * the pack it was made for (a build that finishes after another pack opened is dropped), and
+ * `packOpen()` whether the editor still shows that pack (the recipe's files follow its design until
+ * it doesn't).
  */
 export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, fonts, fileBytes, paths = () => [], sounds, addSounds,
-  canFire, fire, restart, tryDesign, onDone, alive = () => true }) {
+  canFire, fire, restart, tryDesign, onDone, alive = () => true, packOpen = () => true }) {
   let answers = recipe.start(ed().design);
   let parts = null; // the last build, as put in the design
+  const builds = []; // every build put in the design, oldest first: Undo can bring any of them back
   let at = 0; // the step shown, an index into stepsFor(...)
   let finished = false;
   let trying = false; // the stage runs "Jump to the last seconds", not the design
@@ -37,31 +40,74 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
 
   const steps = () => stepsFor(recipe, answers);
 
+  // Each id and file path any build used, with every form a build gave it.
+  const made = (k) => {
+    const m = new Map();
+    for (const b of builds) for (const x of b[k]) {
+      const key = k === "files" ? x.path : x.id;
+      if (!m.has(key)) m.set(key, []);
+      m.get(key).push(k === "files" ? x.data : canon(x));
+    }
+    return m;
+  };
+  const isMadeFile = (path, now) => (made("files").get(path) || []).some((data) => sameBytes(now, data));
+
   /**
-   * The ids and files of the last build that are still the recipe's, as partIds. A part deleted
-   * since is simply made again. A part or file changed or replaced by hand (say a rule deleted in
-   * the When tab and a new one given its id) makes the whole last build the author's: the next
-   * build takes none of its places, ids or files, and makes a new timer beside it.
+   * The ids and files in the design that are still the recipe's, as partIds: those just as one of
+   * its builds made them (Undo and Redo move between builds). A part deleted since is simply made
+   * again. A part or file changed or replaced by hand (say a rule deleted in the When tab and a new
+   * one given its id) makes all of it the author's: the next build takes none of its places, ids or
+   * files, and makes a new timer beside it.
    */
   function ours() {
-    if (!parts) return null;
+    if (!builds.length) return null;
     const d = ed().design;
     let changed = false;
-    const kept = (list, mine) => mine.filter((x) => {
-      const now = (list || []).find((y) => y.id === x.id);
-      if (now && canon(now) !== canon(x)) changed = true;
-      return !!now;
-    }).map((x) => x.id);
-    const out = {
-      elements: kept(d.elements, parts.elements), counters: kept(d.counters, parts.counters), rules: kept(d.rules, parts.rules),
-      files: parts.files.filter((f) => {
-        const now = fileBytes(f.path);
-        if (now && !sameBytes(now, f.data)) changed = true;
-        return !!now;
-      }).map((f) => f.path),
+    const kept = (k) => {
+      const forms = made(k);
+      return (d[k] || []).filter((x) => {
+        if (!forms.has(x.id)) return false;
+        if (forms.get(x.id).includes(canon(x))) return true;
+        changed = true;
+        return false;
+      }).map((x) => x.id);
     };
+    const out = { elements: kept("elements"), counters: kept("counters"), rules: kept("rules"), files: [] };
+    for (const path of made("files").keys()) {
+      const now = fileBytes(path);
+      if (!now) continue;
+      if (isMadeFile(path, now)) out.files.push(path); else changed = true;
+    }
     return changed ? { elements: [], counters: [], rules: [], files: [], changed: true } : out;
   }
+
+  /** Whether the design holds the last build just as it was made, and nothing of an earlier one. */
+  function showsLastBuild() {
+    const o = ours();
+    if (!o || o.changed) return false;
+    const d = ed().design;
+    return ["elements", "counters", "rules"].every((k) => o[k].length === parts[k].length
+      && parts[k].every((x) => { const now = (d[k] || []).find((y) => y.id === x.id); return now && canon(now) === canon(x); }))
+      && parts.files.every((x) => sameBytes(fileBytes(x.path), x.data));
+  }
+
+  /**
+   * The recipe's files follow the design: one it names that has gone (after an Undo, say) comes
+   * back, and one nothing names any more goes. Only files still as the recipe made them.
+   */
+  function syncFiles() {
+    if (!packOpen()) { stopSync(); return; }
+    const used = JSON.stringify(ed().design);
+    const back = [], gone = [];
+    for (const [path, datas] of made("files")) {
+      const now = fileBytes(path);
+      if (used.includes(path)) { if (!now) back.push({ path, data: datas.at(-1) }); }
+      else if (now && isMadeFile(path, now)) gone.push(path);
+    }
+    if (back.length) putFiles(back);
+    if (gone.length) dropFiles(gone);
+  }
+  const stopSync = ed().onChange((kind) => { if (kind === "design") syncFiles(); });
   let split = null; // the id of a last build left to the author, for the note
   // The pack's grid fonts, less the one this recipe made (offered as its number style already).
   const packFonts = () => { const mine = ours()?.files || []; return fonts().map((f) => f.path).filter((p) => !mine.includes(p)); };
@@ -77,15 +123,14 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       if (g !== gen || !alive()) return;
       if (p.files.length) putFiles(p.files);
       trying = false; // the change's save runs the design on the stage again
+      // What was left to the author is theirs: only builds from here on are the recipe's.
+      if (before?.changed) builds.length = 0;
+      builds.push(p);
       ed().change((d) => {
         const next = applyRecipe(d, p, before);
         for (const k of Object.keys(d)) delete d[k];
         Object.assign(d, next);
-      }, { merge: `recipe:${recipe.id}` });
-      // Files the last build made that this one doesn't, and nothing else uses, go.
-      const used = JSON.stringify(ed().design);
-      const gone = (before?.files || []).filter((path) => !p.files.some((f) => f.path === path) && !used.includes(path));
-      if (gone.length) dropFiles(gone);
+      }, { merge: `recipe:${recipe.id}` }); // its change event brings the files into line (syncFiles)
       const splitNow = before?.changed ? parts.elements[0]?.id ?? null : null;
       parts = p;
       // The note on a timer left to the author is new: draw the step again to show it.
@@ -233,8 +278,20 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     };
     const file = el("input", { type: "file", class: "c2-file", accept: ".wav,.wa2,.ogg,audio/wav,audio/x-wav,audio/ogg", "aria-label": `${s.label}: your own sound` });
     file.addEventListener("change", async () => {
-      const f = file.files?.[0];
+      let f = file.files?.[0];
       if (!f) return;
+      // A file named like one the recipe made (timer-tick.wav) would take its place: it gets a
+      // name of its own.
+      const pathOf = (name) => (/\.ogg$/i.test(name) ? oggPath(name) : soundPath(name));
+      if (made("files").has(pathOf(f.name)) && typeof File === "function") {
+        const dot = f.name.lastIndexOf(".");
+        const [stem, ext] = dot > 0 ? [f.name.slice(0, dot), f.name.slice(dot)] : [f.name, ""];
+        const taken = new Set(paths());
+        const free = (name) => !taken.has(pathOf(name)) && !made("files").has(pathOf(name));
+        let name = `${stem}-own${ext}`;
+        for (let n = 2; !free(name); n++) name = `${stem}-own-${n}${ext}`;
+        f = new File([f], name, { type: f.type });
+      }
       const [path] = await addSounds([f]);
       if (path) set(`sounds.${s.id}`, { kind: "pack", path }, { redraw: true });
       else say("That sound couldn't be added: the assets column says why.", true);
@@ -363,7 +420,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const had = typeof document !== "undefined" && document.activeElement && host.contains(document.activeElement) ? focusKey(document.activeElement) : null;
     draw();
     if (!had || typeof host.querySelectorAll !== "function") return;
-    const again = [...host.querySelectorAll("button, select, input")].find((e) => focusKey(e) === had)
+    const again = [...host.querySelectorAll("button, select, input")].find((e) => !e.disabled && focusKey(e) === had)
       ?? host.querySelector("h2");
     again?.focus?.();
   }
@@ -388,9 +445,9 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         if (problems()[step.id]) return;
         if (last) {
           await busy;
-          // Parts undone or deleted since the last build are made again, so the Made list is true.
-          const o = ours();
-          if (o && (o.changed || ["elements", "counters", "rules", "files"].some((k) => o[k].length < (k === "files" ? parts.files : parts[k]).length))) await rebuild();
+          // Parts undone, deleted or changed since the last build are made again from the answers,
+          // so the Made list is true.
+          if (parts && !showsLastBuild()) await rebuild();
           finished = true;
           render();
           return;
@@ -416,15 +473,15 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   }
 
   function renderMade() {
-    const made = parts?.made ?? [];
+    const list = parts?.made ?? [];
     host.replaceChildren(
       el("p", { class: "c2-rkicker muted", textContent: `Recipe: ${recipe.title}` }),
       el("h2", { class: "c2-sub c2-first", tabindex: "-1", textContent: "Made" }),
       el("p", { class: "c2-note", textContent: "Everything the recipe made is a normal part of the design now: change any of it in the editor." }),
-      el("ul", { class: "c2-rmade" }, ...made.map((m) => el("li", {}, el("strong", { textContent: m.what }), el("span", { class: "muted", textContent: m.where })))),
+      el("ul", { class: "c2-rmade" }, ...list.map((m) => el("li", {}, el("strong", { textContent: m.what }), el("span", { class: "muted", textContent: m.where })))),
       el("p", { class: "c2-rnav" },
         el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Change the answers", onclick: () => { finished = false; render(); } }),
-        el("button", { type: "button", class: "btn btn-primary btn-sm", textContent: "Back to the editor", onclick: () => onDone(made, parts) })),
+        el("button", { type: "button", class: "btn btn-primary btn-sm", textContent: "Back to the editor", onclick: () => onDone(list, parts) })),
     );
   }
 
