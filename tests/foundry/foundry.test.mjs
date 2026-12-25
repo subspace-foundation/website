@@ -1019,3 +1019,24 @@ test("a refused keep doesn't take focus that was elsewhere", async () => {
   await settle();
   assert.equal(root.doc.activeElement, see);
 });
+
+test("focus the player moves while a keep is pending stays where they put it (website#588 review)", async () => {
+  const { doc, root } = page();
+  const base = site();
+  base.full = true;
+  let moveTo = null;
+  const fetch = async (path, init = {}) => {
+    if (/\/keep$/.test(path) && moveTo) moveTo.focus();
+    return base(path, init);
+  };
+  mount(doc, { fetch, location: { hash: "" }, window: {} });
+  await settle();
+  const li = root.querySelector("#fd-list").children.find((c) => c.querySelector("h3")._text === "Lava vs Ice");
+  const keep = li.button("Add to my game modes");
+  blurs(keep);
+  moveTo = li.button("Report");
+  keep.focus();
+  await keep.click();
+  await settle();
+  assert.equal(doc.activeElement, moveTo, "not pulled back to the keep button");
+});
