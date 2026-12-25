@@ -3,6 +3,8 @@
 // says what the spec says and can't drift from it. The one-line "what it does" and "how others see
 // it" are ours. No DOM here.
 
+import { isBinding } from "./bind.js";
+
 const SPEC = "https://github.com/subspace-foundation/subspace-extensions/blob/main/spec/lua-client-api.md";
 const TAU = Math.PI * 2;
 
@@ -124,6 +126,9 @@ export const FIELDS = [
     names: { "": "Always", shown: "When a rule shows it" },
     does: "Always there, or only once a rule in When shows it (on a kill, a key, a timer...).",
     range: "Always, or when shown." },
+  { key: "shown_if", section: "Motion", label: "Shown while", input: "shown-if",
+    does: "Draws it only while one of the look's settings has a value: an on/off, a choice or a variant. Whoever sets the look turns it on and off.",
+    range: "One of the look's on/off, choice or variant settings and one of its values; empty draws it whatever the look." },
   { key: "life", section: "Motion", label: "Stays", top: true, needs: "visible", input: "number", min: 0, step: 0.1, unit: "s",
     does: "How long it stays once shown, then it fades out. Empty stays until a rule hides it.", range: "0 or more seconds." },
   { key: "fade", section: "Motion", label: "Fades out", top: true, needs: "visible", input: "number", min: 0, max: 2, step: 0.05,
@@ -132,7 +137,7 @@ export const FIELDS = [
 
 /** The fields an element shows, by its kind, layer and whether it's in a group. */
 export function fieldsFor(e, layer) {
-  const groupKeys = ["anchor", "x", "y", "visible", "life", "fade"];
+  const groupKeys = ["anchor", "x", "y", "visible", "shown_if", "life", "fade"];
   return FIELDS.filter((f) => {
     if (e.kind === "group" ? !groupKeys.includes(f.key) : f.kinds && !f.kinds.includes(e.kind)) return false;
     if (f.layers && !f.layers.includes(layer)) return false;
@@ -200,6 +205,7 @@ function exampleOf(f) {
 /** Why a value can't go in a field, or null. Numbers come as numbers, colours as text. */
 export function fieldProblem(field, v) {
   if (v === undefined || v === null || v === "") return null;
+  if (isBinding(v)) return null; // a value from the look: checked against it (bind.js)
   if (field.input === "number" || field.input === "range") {
     if (typeof v !== "number" || !Number.isFinite(v)) return "That isn't a number.";
     const ui = field.toUi ? field.toUi(v) : v;

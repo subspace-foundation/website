@@ -3,13 +3,15 @@
 // (editor-page.js) draws it and writes the design back through design.js after each change.
 
 import { RUNTIME_VERSION } from "./design.js";
+import { hasBindings, BIND_RUNTIME } from "./bind.js";
 
 /**
  * The oldest runtime that draws everything `design` uses, or null when any does: a group shown one
  * at a time needs 1.3.0, a burst or sound at the nearest flag 1.4.0, a text's outline, shadow or
- * shake 1.5.1 (1.5.0 cut a long key inside a character).
+ * shake 1.5.1 (1.5.0 cut a long key inside a character), a value from the pack's look 1.7.0.
  */
 export function runtimeNeeded(design) {
+  if (hasBindings(design)) return BIND_RUNTIME;
   if ((design.elements || []).some((e) => e.outline || e.shadow || e.shake)) return "1.5.1";
   const actions = (design.rules || []).flatMap((r) => r.actions || []);
   if (actions.some((a) => a.place === "flag" || a.spec?.at === "flag")) return "1.4.0";
@@ -411,13 +413,16 @@ export class Editor {
   /**
    * Takes a group's children out to where they were, and removes the group. Returns a problem, or
    * null when done: a group shown by a rule can't be taken apart while a child is also shown by a
-   * rule of its own, since one element can't wait for both.
+   * rule of its own, since one element can't wait for both; nor a group shown while a look setting
+   * has a value, around a child with a "Shown while" of its own.
    */
   ungroup(gid) {
     const g = this.element(gid);
     if (!g || g.kind !== "group") return `${gid} isn't a group.`;
     if (g.visible && this.design.elements.some((c) => c.parent === gid && c.visible))
       return `${gid} and something in it are each shown by a rule; ungrouping would lose one of them.`;
+    if (g.shown_if && this.design.elements.some((c) => c.parent === gid && c.shown_if))
+      return `${gid} and something in it each have their own "Shown while"; ungrouping would lose one of them.`;
     this.change((d) => {
       const grp = d.elements.find((x) => x.id === gid);
       for (const c of d.elements) {
@@ -431,6 +436,7 @@ export class Editor {
         if (grp.y) c.y = (c.y || 0) + grp.y;
         if (c.kind === "line") { c.x2 = (c.x2 || 0) + (grp.x || 0); c.y2 = (c.y2 || 0) + (grp.y || 0); }
         if (grp.visible) c.visible = grp.visible;
+        if (grp.shown_if) c.shown_if = clone(grp.shown_if);
       }
       d.elements = d.elements.filter((x) => x.id !== gid);
     });
@@ -439,6 +445,15 @@ export class Editor {
 
   /** A field of an element: "x", "text", "opts.alpha", "opts.pulse.rate". */
   get(id, path) { const e = this.element(id); return e ? getPath(e, path) : undefined; }
+
+  /** Sets several fields of an element at once, { path: value }, in one undo step. */
+  setFields(id, fields) {
+    this.change((d) => {
+      const e = d.elements.find((x) => x.id === id);
+      if (!e) return;
+      for (const [path, value] of Object.entries(fields)) setPath(e, path, value === null || value === "" ? undefined : value);
+    });
+  }
 
   /** Sets a field (undefined, null or "" removes it). Typing in one field is one undo step. */
   set(id, path, value) {
@@ -635,7 +650,8 @@ export class Editor {
   /** The rules (by number from 1) that play a pack sound, as a sound or as the music. */
   soundUses(path) {
     const rules = [];
-    this.rules.forEach((r, i) => { if ((r.actions || []).some((a) => (a.act === "sound" || a.act === "music") && a.asset === path)) rules.push(i + 1); });
+    // A sound bound to a variant set plays its default variant's file when the look has no other.
+    this.rules.forEach((r, i) => { if ((r.actions || []).some((a) => (a.act === "sound" || a.act === "music") && (a.asset === path || a.asset?.default === path))) rules.push(i + 1); });
     return rules;
   }
 

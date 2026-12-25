@@ -490,6 +490,19 @@ test("an element only the pack's own Lua shows or changes stays in the design", 
     assert.deepEqual(why([T], [], { [MAIN_PATH]: `${MAIN_LUA_STUB}\n${call}\n` }), [`title: ${NAMED}`], call);
   assert.deepEqual(why([T], [], { "scripts/more.lua": "design.set('title', 'opts.color', '#ff0000')" }), [`title: ${NAMED}`], "any script");
   assert.equal(why([T], [], { [MAIN_PATH]: `${MAIN_LUA_STUB}\ndesign.show('titles')\n` }), null, "another id");
+  // A value from the pack's look: the runtime reads it as the look changes, plain Lua couldn't.
+  const LOOK = "It takes a value from the pack's look, which the runtime reads as the look changes: plain Lua would draw one value.";
+  const bound = [
+    { opts: { ...T.opts, color: { look: "team_colors", default: ["#FF0000", "#0000FF"] } } },
+    { text: { look: "title", default: "GO" } },
+    { anchor: { look: "place", default: { anchor: "br", dx: 0, dy: 0 } } },
+    { shown_if: { look: "banners", equals: true, default: true } },
+  ];
+  for (const b of bound) assert.deepEqual(why([{ ...T, ...b }]), [`title: ${LOOK}`], JSON.stringify(b));
+  assert.deepEqual(why([{ id: "flag", kind: "image", anchor: "top", x: 0, y: 0, asset: { set: "skin", file: "f.png", default: "assets/skin/a/f.png" } }]),
+    [`flag: ${LOOK}`]);
+  assert.deepEqual(why([g, { ...T, parent: "g", text: { look: "title", default: "GO" } }], [{ id: "x", when: "goal", actions: [{ act: "show", target: "title" }] }]),
+    [`title: ${LOOK}`], "inside a group too");
 });
 
 test("an id or a rule's name with a line break stays on its comment's line in the Lua", () => {

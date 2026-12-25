@@ -13,6 +13,7 @@ import { GROUPS, KINDS, groupOf } from "./editor.js";
 import { fieldByKey } from "./help.js";
 import { ACTIONS, actionKind, ruleTitle } from "./rules.js";
 import { ON_TOP_LINES } from "./open.js";
+import { bindingsOf } from "./bind.js";
 
 const dec = new TextDecoder();
 const keepBom = new TextDecoder("utf-8", { ignoreBOM: true }); // a script's BOM is the author's
@@ -404,6 +405,8 @@ export function turnLayer(design, groupId, main = undefined, scripts = {}) {
     const oneOfKid = !!els.find((p) => p.id === e.parent && p.kind === "group" && p.one_at_a_time);
     if (namedByLua(texts, e.id))
       blocked.push({ id: e.id, why: "The pack's own Lua shows, hides or sets it with design.show, hide or set, which wouldn't reach it as Lua." });
+    else if (bindingsOf({ elements: [e] }).length)
+      blocked.push({ id: e.id, why: "It takes a value from the pack's look, which the runtime reads as the look changes: plain Lua would draw one value." });
     else if ((e.visible === "shown" || oneOfKid) && !shownByRule.has(e.id))
       blocked.push({ id: e.id, why: "It waits to be shown, and no rule shows it: only the pack's own Lua could, and design.show wouldn't reach it as Lua." });
   }

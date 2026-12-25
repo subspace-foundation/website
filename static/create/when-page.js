@@ -9,6 +9,7 @@ import {
   SOUND_LIMITS, soundUse, UNKNOWN_SOUND_SECONDS, soundKey,
 } from "./rules.js";
 import { WARN_AT, tryPlan, clampTimed } from "./stage.js";
+import { isBinding, bindVariant, variantFiles } from "./bind.js";
 
 /** How rules run, said once under the list: order matters when two rules share a moment. */
 export const RULE_ORDER_HELP = "Every rule whose moment and test match runs, top to bottom; each action takes effect at once, so a later rule sees what an earlier one changed.";
@@ -21,6 +22,7 @@ export const RULE_ORDER_HELP = "Every rule whose moment and test match runs, top
  * timed-kill settings, { n, every }.
  */
 export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, luaSounds = () => [], addSounds = async () => [], fire, canFire,
+  look = () => ({ settings: [], variants: [] }), paths = () => [],
   timed = () => clampTimed() }) {
   let lastText = null; // the text field a catalogue token goes into
   let msg = "";
@@ -31,6 +33,7 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
   const btn = (text, onclick, extra = {}) => el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: text, onclick, ...extra });
   const ADD_SOUND = "\u0000add"; // the picker's "Add a sound…": no pack path can be this
   const STOP_MUSIC = "\u0000stop"; // the music picker's "stop the music": no pack path can be this
+  const LOOK_SOUND = "\u0000look:"; // a variant set's sound, then "<set>/<file>": no pack path starts so
   const opt = (choices, value) => {
     const s = el("select", { class: "c2-in" }, ...choices.map(([v, t]) => el("option", { value: String(v), textContent: t })));
     s.value = String(value ?? "");
@@ -354,8 +357,13 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
       const start = music
         ? [...(a.asset === "" ? [["", "pick a track"]] : []), [STOP_MUSIC, "stop the music"]]
         : [["", list.length ? "pick a sound" : "the pack has no sounds yet"]];
-      const tracks = start.concat(list.map((p) => [p, p.replace(/^sounds\//, "")]), [[ADD_SOUND, "Add a sound…"]]);
-      const shownAsset = music && a.asset === undefined ? STOP_MUSIC : a.asset;
+      // A sound can also be a file of a variant set, played from the variant the look picks.
+      const fromLook = music ? [] : variantFiles("sound", look(), paths()).map((f) => [`${LOOK_SOUND}${f.set}/${f.file}`,
+        `${f.file} from the ${f.set} variants (the look picks)`]);
+      const bound = isBinding(a.asset) ? `${LOOK_SOUND}${a.asset.set}/${a.asset.file}` : null;
+      if (bound && !fromLook.some(([v]) => v === bound)) fromLook.push([bound, `${a.asset.file} from the ${a.asset.set} variants (not in the look now)`]);
+      const tracks = start.concat(list.map((p) => [p, p.replace(/^sounds\//, "")]), fromLook, [[ADD_SOUND, "Add a sound…"]]);
+      const shownAsset = music && a.asset === undefined ? STOP_MUSIC : bound ?? a.asset;
       const s = opt(tracks, shownAsset);
       if (music) for (const o of s.children) if (o.value === "") o.disabled = true;
       s.setAttribute("aria-label", music ? "Music track" : "Sound");
@@ -373,6 +381,11 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
       s.addEventListener("change", () => {
         if (s.value === ADD_SOUND) { s.value = shownAsset ?? ""; pickSound(setAsset); return; }
         if (music && s.value === "") { s.value = shownAsset ?? ""; return; }
+        if (s.value.startsWith(LOOK_SOUND)) {
+          const [set, file] = s.value.slice(LOOK_SOUND.length).split(/\/(.*)/);
+          setAsset(bindVariant(set, file, look()));
+          return;
+        }
         setAsset(music && s.value === STOP_MUSIC ? undefined : s.value);
       });
       if (music && a.asset === undefined) {
@@ -460,7 +473,7 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
     // Redrawing replaces the controls: put the keyboard back on the one that had it.
     const had = document.activeElement;
     const label = had && $("editor").contains(had) ? had.getAttribute("aria-label") : null;
-    const problems = ruleProblems(e.design, { sounds: sounds() });
+    const problems = ruleProblems(e.design, { sounds: sounds(), look: look(), paths: paths() });
     renderList(problems);
     renderRule(problems);
     renderCatalogue();

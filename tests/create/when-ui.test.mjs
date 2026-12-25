@@ -9,6 +9,7 @@ import { createWhenView } from "../../static/create/when-page.js";
 import { Editor } from "../../static/create/editor.js";
 import { newRule, newAction, MOMENTS, soundKey, ruleProblems } from "../../static/create/rules.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
+import { loadLook } from "../../static/create/look.js";
 
 const IDS = ["editor", "w-list", "w-rule", "w-cat"];
 let undo = () => {};
@@ -20,7 +21,7 @@ after(() => undo());
  * to change what the pack holds.
  */
 function tab(build = () => {}, { addSounds, files = ["sounds/a.wav"], luaSounds = () => [], soundSeconds,
-  fire = () => {}, canFire = () => false, timed } = {}) {
+  fire = () => {}, canFire = () => false, timed, look, paths } = {}) {
   undo();
   const { $, el, body } = page(IDS);
   undo = installDocument(body);
@@ -29,6 +30,7 @@ function tab(build = () => {}, { addSounds, files = ["sounds/a.wav"], luaSounds 
   const calls = [];
   const view = createWhenView({
     $, el, ed: () => e, sounds: () => files, soundSeconds, luaSounds, fire, canFire, timed,
+    ...(look ? { look: () => look.value } : {}), ...(paths ? { paths: () => paths } : {}),
     addSounds: async (list) => { calls.push(list); return addSounds ? addSounds(list, files) : []; },
   });
   e.onChange(() => view.render());
@@ -426,3 +428,34 @@ test("Try it on the stage: a counter rule fires its moment as the stage's timed 
   await tryIt().fire("click");
   assert.deepEqual(plans.at(-1), { steps: [["death", ""]], every: 0.25, timed: false });
 });
+
+test("a sound can be a file of a variant set: the look picks the variant, and a set gone is a problem", async () => {
+  const paths = ["sounds/a.wav", "sounds/hits/loud/hit.wav", "sounds/hits/soft/hit.wav", "sounds/hits/loud/x.png"];
+  const variants = [{ set: "hits", id: "loud", name: "Loud", dir: "sounds/hits/loud" }, { set: "hits", id: "soft", name: "Soft", dir: "sounds/hits/soft" }];
+  const look = { value: loadLook([], variants, paths) };
+  const t = kindsTab(["sound", "music"], { files: paths.filter((p) => p.endsWith(".wav")), look, paths });
+  const act = () => t.e.rules[0].actions[0];
+  const options = (sel) => sel.all().filter((x) => x.tagName === "OPTION");
+  const fromSet = options(t.picker()).filter((o) => o.textContent.includes("variants"));
+  assert.deepEqual(fromSet.map((o) => o.textContent), ["hit.wav from the hits variants (the look picks)"]);
+  assert.ok(!options(t.labelled("Music track")).some((o) => o.textContent.includes("variants")), "music plays a file of its own");
+  t.picker().value = fromSet[0].value;
+  await t.picker().fire("change");
+  assert.deepEqual(act().asset, { set: "hits", file: "hit.wav", default: "sounds/hits/loud/hit.wav" });
+  assert.equal(t.e.design.runtime, "1.7.0");
+  assert.equal(t.picker().value, fromSet[0].value, "the picker shows it picked");
+  // Replacing its own voice: named after the set and file, whichever variant plays.
+  t.labelled("If it's still playing").value = "replace";
+  await t.labelled("If it's still playing").fire("change");
+  assert.equal(act().key, soundKey(act().asset));
+  // The set leaves the look: the rule says so, and the picker still shows what it plays.
+  look.value = loadLook(null, null, paths);
+  t.view.render();
+  assert.ok(options(t.picker()).some((o) => o.textContent === "hit.wav from the hits variants (not in the look now)"));
+  assert.ok($text(t).includes("The look has no variant set hits now, so this draws sounds/hits/loud/hit.wav."), $text(t));
+  // Back to a plain file.
+  t.picker().value = "sounds/a.wav";
+  await t.picker().fire("change");
+  assert.equal(act().asset, "sounds/a.wav");
+});
+const $text = (t) => t.$("w-rule").textContent + t.$("w-list").textContent;
