@@ -542,6 +542,8 @@ class Feature:
     pack_settings: dict = field(default_factory=dict)  # [pack_settings], key -> {"type", "from", "choices"} or {"type", "min", "max"}
     signature: str = ""  # the signature file's text; "" in an --unsigned build
     key: str = ""  # the publisher key that signed it
+    # The pack's own signature the bundle carries (feature-bundle 0.13.0), as text; "" for none.
+    pack_signature: str = ""
     source_url: str = ""
     source_name: str = ""
     look: dict | None = None
@@ -550,6 +552,10 @@ class Feature:
     @property
     def sig_name(self) -> str:
         return f"{self.feature_id}-{self.version}.feature.sig"
+
+    @property
+    def pack_sig_name(self) -> str:
+        return f"{self.pack['id']}-{self.pack['version']}.pack.sig"
 
     def to_json(self, origin: str) -> dict:
         """The entry in features.json: what tools and the site service read (site-service docs/api.md)."""
@@ -566,6 +572,9 @@ class Feature:
             "size": self.size,
             "signature": self.signature,
             "publisher_key": self.key or None,
+            # The pack's own signature, carried in the bundle and published beside it
+            # (/features/files/<pack id>-<version>.pack.sig); null when the bundle carries none.
+            "pack_signature": self.pack_signature or None,
             "module": {"id": self.module["id"], "api": self.module["api"]} if self.module else None,
             # The module's [[setting]] tables, for the Add form on My zones (spec lua-server-api,
             # "Settings schema"); the zone checks the values again before it installs.
@@ -618,6 +627,7 @@ def read_bundle(zip_path: Path) -> Feature:
             module = {"id": mt["id"], "version": mt["version"], "api": mt["api"],
                       "settings": [{k: s[k] for k in SETTING_KEYS if k in s} for s in mt.get("setting", [])]}
         pack = None
+        pack_signature = ""
         look, images = None, {}
         layouts: list[dict] = []
         if isinstance(ft.get("pack"), dict):
@@ -639,6 +649,12 @@ def read_bundle(zip_path: Path) -> Feature:
             pack = {"id": pt["id"], "version": pt["version"], "sha256": pt["sha256"],
                     "cosmetic": bool(pt.get("cosmetic", False)), "name": p.name, "size": len(body),
                     "api_version": p.api_version}
+            carried = f"pack/{pt['id']}-{pt['version']}.pack.sig"
+            if carried in names:
+                try:
+                    pack_signature = zf.read(carried).decode("utf-8")
+                except UnicodeDecodeError:
+                    raise PackError(f"{zip_path.name}: {carried} is not a pack signature file") from None
         texts = {}
         for name in ("README.md", "CHANGELOG.md"):
             try:
@@ -684,6 +700,7 @@ def read_bundle(zip_path: Path) -> Feature:
         migrate=migrate,
         owner=owner_table(ft.get("owner"), zip_path.name),
         look=look, variant_images=images,
+        pack_signature=pack_signature,
         pack_settings=pack_choices(ft.get("pack_settings"), layouts, zip_path.name),
     )
 
@@ -1115,8 +1132,10 @@ def have_oss_pack(given: str | None) -> bool:
 def run_oss_pack(oss_pack: str, args: list, what: str) -> None:
     r = subprocess.run([oss_pack, *map(str, args)], capture_output=True, text=True)
     if r.returncode != 0:
-        said = (r.stderr.strip() or r.stdout.strip() or f"exit {r.returncode}").splitlines()[-1]
-        raise PackError(f"{what}: {said}")
+        lines = (r.stderr.strip() or r.stdout.strip() or f"exit {r.returncode}").splitlines()
+        # the line with oss-pack's [code], when a hint follows it; else the last line
+        coded = [ln for ln in lines if re.search(r"\[[a-z_]+\]", ln)]
+        raise PackError(f"{what}: {(coded or lines)[-1].strip()}")
 
 
 REV40 = re.compile(r"[0-9a-f]{40}")
@@ -1216,12 +1235,12 @@ def check_assembled_entry(e: dict) -> None:
 
 
 def assemble_feature(e: dict, local: Path | None, cache: Path, staging: Path, tool: str,
-                     own: Path) -> tuple[Path, str]:
+                     signatures: Path) -> tuple[Path, str]:
     """Build an assembled entry: feature.toml, README.md and CHANGELOG.md from this repository's
     features/<folder>, module.toml, main.lua and scripts/ from the module's source, the pack from its
     own. Returns the bundle (in `staging`) and the address it is shown as built from."""
     what = f"feature {e['name']!r}"
-    mine = inside(own, e["folder"], what)
+    mine = inside(signatures.parent, e["folder"], what)
     no_links(mine, what)
     if not (mine / "feature.toml").is_file():
         raise PackError(f"{what}: no feature.toml in {e['folder']}")
@@ -1249,13 +1268,63 @@ def assemble_feature(e: dict, local: Path | None, cache: Path, staging: Path, to
             no_links(pack, f"{what} pack")
             shown = shown or pack_shown
             args += ["--pack", pack]
-        run_oss_pack(tool, args, f"{what}: oss-pack feature build")
-        built = list((t / "out").glob("*.feature.zip"))
+        built = build_bundle(tool, args, t / "out", what, signatures)
+        bundle = staging / built.name
+        shutil.copyfile(built, bundle)
+    return bundle, shown
+
+
+def built_pack(bundle: Path) -> tuple[str, str] | None:
+    """The (id, version) of the pack a bundle carries, from the `pack` table `feature build` filled in."""
+    with zipfile.ZipFile(bundle) as zf:
+        ft = tomllib.loads(zf.read("feature.toml").decode("utf-8"))
+    pk = ft.get("pack")
+    return (pk["id"], pk["version"]) if isinstance(pk, dict) else None
+
+
+def signs(tool: str, sig: Path, bundle: Path) -> bool:
+    """Whether a .feature.sig signs exactly these bytes, whoever's key it names (trust is checked later)."""
+    m = SIG_TEXT.match(sig.read_text("utf-8"))
+    if not m:
+        return False
+    r = subprocess.run([tool, "feature", "check", str(bundle), "--sig", str(sig), "--trust", m.group(1)],
+                       capture_output=True, text=True)
+    return r.returncode == 0
+
+
+def build_bundle(tool: str, args: list, out: Path, what: str, signatures: Path) -> Path:
+    """Run `oss-pack feature build` (args write into the empty folder `out`) and return its bundle.
+    When features/ has the pack's own signature, `<pack id>-<version>.pack.sig`, the bundle is built
+    again carrying it (`--pack-sig`, feature-bundle 0.13.0); oss-pack refuses one that does not verify
+    against that pack's archive (`bad_signature`, `bad_signature_file`). Without one the bundle is the
+    same, byte for byte, as before.
+
+    A bundle signed before its pack's signature was (its .feature.sig signs the bundle without it)
+    stays as it was signed: published versions keep their bytes, which zones pin, when a newer bundle
+    with the same pack brings the pack's signature. The build says so; a new version carries it."""
+    def one(at: Path) -> Path:
+        built = list(at.glob("*.feature.zip"))
         if len(built) != 1:
             raise PackError(f"{what}: oss-pack feature build wrote {len(built)} bundles")
-        bundle = staging / built[0].name
-        shutil.copyfile(built[0], bundle)
-    return bundle, shown
+        return built[0]
+    run_oss_pack(tool, args, f"{what}: oss-pack feature build")
+    plain = one(out)
+    pk = built_pack(plain)
+    sig = signatures / f"{pk[0]}-{pk[1]}.pack.sig" if pk else None
+    if sig is None or not sig.is_file():
+        return plain
+    carrying_out = out.parent / f"{out.name}-carrying"
+    carrying_out.mkdir()
+    o = args.index("-o")
+    carrying_args = [*args[:o + 1], carrying_out, *args[o + 2:], "--pack-sig", sig]
+    run_oss_pack(tool, carrying_args, f"{what}: oss-pack feature build with features/{sig.name}")
+    carrying = one(carrying_out)
+    own = signatures / (plain.name.removesuffix(".zip") + ".sig")
+    if own.is_file() and not signs(tool, own, carrying) and signs(tool, own, plain):
+        print(f"note: features/{own.name} signs {plain.name} without features/{sig.name}, so it is published "
+              f"as it was signed, without the pack's signature; its next version carries it", file=sys.stderr)
+        return plain
+    return carrying
 
 
 def fetch_half(e: dict, half: str, local: Path | None, cache: Path) -> tuple[Path, str]:
@@ -1299,12 +1368,12 @@ def collect_features(cat: dict, entries: list[dict], local: Path | None, cache: 
     seen: dict[str, str] = {}
     for e in entries:
         if "auto_pack" in e:
-            bundle, source_url = assemble_pack_only(e, staging, tool)
+            bundle, source_url = assemble_pack_only(e, staging, tool, signatures)
             found.append(check_built(e, bundle, source_url, tool, keys, unsigned, signatures, seen))
             continue
         check_feature_entry(e)
         if assembled(e):
-            bundle, source_url = assemble_feature(e, local, cache, staging, tool, signatures.parent)
+            bundle, source_url = assemble_feature(e, local, cache, staging, tool, signatures)
             found.append(check_built(e, bundle, source_url, tool, keys, unsigned, signatures, seen))
             continue
         if not re.fullmatch(r"[0-9a-f]{40}", e["rev"]):
@@ -1340,12 +1409,9 @@ def collect_features(cat: dict, entries: list[dict], local: Path | None, cache: 
                         raise PackError(f"{what}: no {e['pack']} at its rev")
                     no_links(inside(base, e["pack"], what), what)
                     args += ["--pack", base / e["pack"]]
-                run_oss_pack(tool, args, f"{what}: oss-pack feature build")
-                built = list((t / "out").glob("*.feature.zip"))
-                if len(built) != 1:
-                    raise PackError(f"{what}: oss-pack feature build wrote {len(built)} bundles")
-                bundle = staging / built[0].name
-                shutil.copyfile(built[0], bundle)
+                built = build_bundle(tool, args, t / "out", what, signatures)
+                bundle = staging / built.name
+                shutil.copyfile(built, bundle)
                 source_url = f"{e['repo']}/tree/{e['rev']}/{e['folder']}"
         found.append(check_built(e, bundle, source_url, tool, keys, unsigned, signatures, seen))
     return newest_with_history(found)
@@ -1376,6 +1442,13 @@ def check_built(e: dict, bundle: Path, source_url: str, tool: str, keys: list[st
             args += ["--trust", k]
         run_oss_pack(tool, args, f"{what}: oss-pack feature check")
     f = read_bundle(bundle)
+    if f.pack_signature and keys:
+        # oss-pack has checked it against the pack's archive with the key it names; a zone that runs
+        # only signed packs' scripts trusts the publisher's keys, so the site does too
+        args = ["pack", "verify", bundle]
+        for k in keys:
+            args += ["--trust", k]
+        run_oss_pack(tool, args, f"{what}: oss-pack pack verify of the pack signature it carries")
     f.signature, f.key = sig_text, key
     f.source_url, f.source_name = source_url, e["name"]
     check_feature_id(f.feature_id, bundle.name)
@@ -1455,7 +1528,7 @@ def pack_only_readme(p: Pack, zip_path: Path) -> bytes:
     return f"# {p.name}\n\n{' '.join(p.description.split())}\n".encode("utf-8")
 
 
-def assemble_pack_only(e: dict, staging: Path, tool: str) -> tuple[Path, str]:
+def assemble_pack_only(e: dict, staging: Path, tool: str, signatures: Path) -> tuple[Path, str]:
     """Build a pack-only candidate: the generated feature.toml and README.md, and the pack's zip."""
     p: Pack = e["auto_pack"]
     with tempfile.TemporaryDirectory() as t:
@@ -1465,13 +1538,10 @@ def assemble_pack_only(e: dict, staging: Path, tool: str) -> tuple[Path, str]:
         (work / "feature.toml").write_text(pack_only_toml(p), "utf-8")
         (work / "README.md").write_bytes(pack_only_readme(p, e["auto_zip"]))
         (t / "out").mkdir()
-        run_oss_pack(tool, ["feature", "build", work, "-o", t / "out", "--pack", e["auto_zip"]],
-                     f"pack {p.pack_id}: oss-pack feature build of its pack-only feature")
-        built = list((t / "out").glob("*.feature.zip"))
-        if len(built) != 1:
-            raise PackError(f"pack {p.pack_id}: oss-pack feature build wrote {len(built)} bundles")
-        bundle = staging / built[0].name
-        shutil.copyfile(built[0], bundle)
+        built = build_bundle(tool, ["feature", "build", work, "-o", t / "out", "--pack", e["auto_zip"]],
+                             t / "out", f"pack {p.pack_id}: its pack-only feature", signatures)
+        bundle = staging / built.name
+        shutil.copyfile(built, bundle)
     return bundle, p.source_url
 
 
@@ -1856,6 +1926,9 @@ def feature_page(f: Feature, ids: set[str], signers: dict[str, str] | None = Non
                      f'<div class="check-detail"><p>This site was built with <code>--unsigned</code>. Zones refuse '
                      f'unsigned bundles.</p></div></details>')
         sig_link = ""
+    if f.pack_signature:
+        sig_link += (f'<a class="arrow-link" href="/features/files/{esc(f.pack_sig_name)}" download>'
+                     f'Pack signature file <span aria-hidden="true">→</span></a>')
     if f.pack:
         players = (f"<p>Players who join get the pack <b>{esc(f.pack['name'])}</b> "
                    f"(<code>{esc(f.pack['id'])}</code> {esc(f.pack['version'])}), {esc(human_size(f.pack['size']))}, "
@@ -3827,11 +3900,70 @@ def build(out: Path, local: Path | None = None, sources_file: Path | None = None
         shutil.copyfile(z, out / "features" / "files" / f.zip_name)
         if f.signature:
             (out / "features" / "files" / f.sig_name).write_text(f.signature, "utf-8")
+        publish_pack_signature(out / "features" / "files", f)
     (out / "features" / "features.json").write_text(
         json.dumps({"format": 1, "features": [f.to_json(origin) for f in features]}, indent=2) + "\n", "utf-8")
     check_links(out)
     check_no_admin_text(out)
     return packs
+
+
+def publish_pack_signature(files: Path, f: Feature) -> None:
+    """The pack's signature a bundle carries, beside it in /features/files/. Bundles that carry the same
+    pack carry the same file (the build takes it from features/), so a second, different one stops."""
+    if not f.pack_signature:
+        return
+    at = files / f.pack_sig_name
+    if at.exists() and at.read_text("utf-8") != f.pack_signature:
+        raise PackError(f"two bundles carry different pack signatures for {f.pack_sig_name}")
+    at.write_text(f.pack_signature, "utf-8")
+
+
+def sign_bundles(out: Path, key: Path, sign_to: Path, oss_pack: str | None = None,
+                 signatures: Path = SIGNATURES, **build_kw) -> list[str]:
+    """The maintainer's signing, in the order that is done in one pass: an `--unsigned` build; then,
+    for each bundle with no .feature.sig in features/ whose pack has no .pack.sig there, the pack's
+    archive signed (`oss-pack pack sign`, into features/ and `sign_to`); the build again, so those
+    bundles carry their packs' signatures; then each of those bundles signed (`oss-pack feature
+    sign`, into `sign_to`). Signing the bundle last means the .feature.sig signs the bundle as it will
+    be built from then on. Only oss-pack reads the key. Returns the files written to `sign_to`."""
+    tool = find_oss_pack(oss_pack)
+    sign_to.mkdir(parents=True, exist_ok=True)
+    files = out / "features" / "files"
+
+    def pending() -> list[Path]:
+        build(out, oss_pack=tool, unsigned=True, signatures=signatures, **build_kw)
+        return [z for z in sorted(files.glob("*.feature.zip"))
+                if not (signatures / (z.name.removesuffix(".zip") + ".sig")).is_file()]
+
+    wrote: list[str] = []
+    todo = pending()
+    for z in todo:
+        pk = built_pack(z)
+        if not pk or (signatures / f"{pk[0]}-{pk[1]}.pack.sig").is_file():
+            continue
+        name = f"{pk[0]}-{pk[1]}"
+        with tempfile.TemporaryDirectory() as t:
+            archive = Path(t) / f"{name}.zip"
+            with zipfile.ZipFile(z) as zf:
+                archive.write_bytes(zf.read(f"pack/{name}.zip"))
+            run_oss_pack(tool, ["pack", "sign", archive, "--key", key, "-o", signatures / f"{name}.pack.sig"],
+                         f"pack {name}: oss-pack pack sign")
+        shutil.copyfile(signatures / f"{name}.pack.sig", sign_to / f"{name}.pack.sig")
+        wrote.append(f"{name}.pack.sig")
+    if wrote:
+        todo = pending()
+    for z in todo:
+        sig = sign_to / (z.name.removesuffix(".zip") + ".sig")
+        run_oss_pack(tool, ["feature", "sign", z, "--key", key, "-o", sig], f"{z.name}: oss-pack feature sign")
+        m = SIG_TEXT.match(sig.read_text("utf-8"))
+        run_oss_pack(tool, ["feature", "check", z, "--sig", sig, "--trust", m.group(1)],
+                     f"{z.name}: oss-pack feature check of its new signature")
+        f = read_bundle(z)
+        if f.pack and not f.pack_signature:
+            raise PackError(f"{z.name}: signed without its pack's signature; sign again")
+        wrote.append(sig.name)
+    return wrote
 
 
 def main(argv=None) -> int:
@@ -3844,6 +3976,11 @@ def main(argv=None) -> int:
     ap.add_argument("--unsigned", action="store_true",
                     help="build the feature bundles without their signatures, to try them or to sign them; "
                          "zones refuse unsigned bundles, so never deploy such a build")
+    ap.add_argument("--sign", type=Path, metavar="KEY",
+                    help="the maintainer's signing: sign each unsigned bundle's pack, build them carrying "
+                         "those signatures, then sign each bundle, with this secret key (read only by oss-pack); "
+                         "needs --sign-to (see features/README.md)")
+    ap.add_argument("--sign-to", type=Path, metavar="DIR", help="where --sign writes the .pack.sig and .feature.sig files")
     ap.add_argument("--require-oss-pack", action="store_true",
                     help="stop if oss-pack is missing, rather than leave the feature candidates unbuilt (CI)")
     ap.add_argument("--client-web", type=Path,
@@ -3855,8 +3992,18 @@ def main(argv=None) -> int:
                     help="stop if the build would have no Classic community tilesets, rather than skip them "
                          "(the Hub's deploy)")
     args = ap.parse_args(argv)
+    if bool(args.sign) != bool(args.sign_to):
+        ap.error("--sign and --sign-to go together")
     try:
         releases = load_releases(args.releases) if args.releases else None
+        if args.sign:
+            wrote = sign_bundles(args.out, args.sign, args.sign_to, oss_pack=args.oss_pack, local=args.source,
+                                 releases=releases, client_web=args.client_web,
+                                 classic_tilesets=args.classic_tilesets)
+            for name in wrote:
+                print(f"  wrote {name}")
+            print(f"signed: {plural(len(wrote), 'file')} in {args.sign_to}" if wrote else "nothing new to sign")
+            return 0
         packs = build(args.out, args.source, releases=releases, oss_pack=args.oss_pack, unsigned=args.unsigned,
                       require_oss_pack=args.require_oss_pack, client_web=args.client_web,
                       classic_tilesets=args.classic_tilesets,

@@ -329,38 +329,75 @@ export function mount(doc = document, env = {}) {
   // the player's rights in each zone (my_rights), asked once a load and shared by the list's staff
   // rows and its Adopt buttons; the arena page asks again each time it opens (website#501)
   let rightsAsked = new Map(); // zone id → Promise of the rights, or null where the zone gives none
+  // zones whose answer was null: the zone offline, a timeout, or a zone that gives none, which the
+  // site can't tell apart. Kept while one list or page is drawn, so its rows share the one answer,
+  // and asked again by the next (forgetFailedRights, website#547).
+  let rightsFailed = new Set();
   function rightsIn(zone, fresh = false) {
-    if (fresh || !rightsAsked.has(zone)) rightsAsked.set(zone, myRights(zone, fetchImpl));
+    if (fresh || !rightsAsked.has(zone)) {
+      const p = myRights(zone, fetchImpl);
+      rightsAsked.set(zone, p);
+      rightsFailed.delete(zone);
+      const was = rightsFailed;
+      void p.then((r) => { if (!r && rightsAsked.get(zone) === p && was === rightsFailed) rightsFailed.add(zone); });
+    }
     return rightsAsked.get(zone);
+  }
+  /** Forgets each answer that came back null, so the list or page drawn next asks those zones again. */
+  function forgetFailedRights() {
+    for (const zone of rightsFailed) rightsAsked.delete(zone);
+    rightsFailed.clear();
   }
 
   // website#471: list_arenas gives `may_edit` only for its read ops, which the zone-wide
   // `zonelink_arenas` doesn't give, though the zone lets such staff change any arena. So in a zone
-  // that lists arenas without may_edit, the player's rights are asked, once a load and only when
-  // the list is shown or an arena opened, and with zonelink_arenas zone-wide (as the zone says:
-  // unknown rights add nothing) each of those arenas becomes a staff row too.
+  // that lists arenas without may_edit, the player's rights are asked, once a load (again after an
+  // answer that failed) and only when the list is shown or an arena opened, and with
+  // zonelink_arenas zone-wide (as the zone says: unknown rights add nothing) each of those arenas
+  // becomes a staff row too.
   let staffLists = new Map(); // zone id → { mine, listed } of a zone listing arenas without may_edit
-  let staffAsked = null; // the asking, once a load: → how many rows it added
-  let staffDone = false; // whether that asking has answered
-  function staffRows() {
-    if (!staffAsked) {
+  // Each zone is asked on its own (website#547), so an arena page waits only on its own zone's.
+  let staffAsks = new Map(); // zone id → the asking under way: → how many rows it added
+  let staffSettled = new Set(); // zones whose rights answered this load: their staff rows are in
+  const staffAnswered = new WeakSet(); // the staff asks that have answered
+  /** One zone's staff rows: → how many it added. A null answer settles nothing, so the next list
+      or page asks again. `fresh`, the arena page's own rights ask, takes the place of an older ask
+      still under way, so a stale answer can't leave its arena read-only. */
+  function staffRowsIn(zone, fresh = null) {
+    const l = staffLists.get(zone);
+    if (!l || staffSettled.has(zone)) return Promise.resolve(0);
+    if (fresh || !staffAsks.has(zone)) {
       const gen = loadGen;
-      staffAsked = Promise.all([...staffLists].map(async ([zone, { mine, listed }]) => {
-        const rights = await rightsIn(zone);
-        if (gen !== loadGen || !rights || !decidesArenas(rights)) return 0;
+      // an older ask still under way that `fresh` takes the place of: should `fresh` come back null
+      // and the older one then succeed, the older one stands for the zone again, so a page that
+      // waits on the zone's rows (eachStaffRows) gets them when it answers
+      const older = fresh && staffAsks.has(zone) && !staffAnswered.has(staffAsks.get(zone)) ? staffAsks.get(zone) : null;
+      const p = (fresh || rightsIn(zone)).then((rights) => {
+        staffAnswered.add(p);
+        if (gen !== loadGen) return 0;
+        if (staffAsks.get(zone) === p) staffAsks.delete(zone);
+        if (!rights) {
+          if (older && !staffAnswered.has(older) && !staffAsks.has(zone)) staffAsks.set(zone, older);
+          return 0;
+        }
+        staffSettled.add(zone);
+        if (!decidesArenas(rights)) return 0;
         const have = new Set(rows.filter((r) => r.zone === zone).map((r) => r.arena));
-        const more = arenaRows(zone, mine, listed, { staff: true }).filter((r) => !have.has(r.arena));
+        const more = arenaRows(zone, l.mine, l.listed, { staff: true }).filter((r) => !have.has(r.arena));
         rows.push(...more);
         return more.length;
-      })).then((n) => {
-        if (gen === loadGen) staffDone = true;
-        return n.reduce((a, b) => a + b, 0);
       });
+      staffAsks.set(zone, p);
     }
-    return staffAsked;
+    return staffAsks.get(zone);
+  }
+  /** Each zone's staff rows still to come, `then(n)` called for each zone as it answers, so a fast
+      zone's rows don't wait for the slowest. */
+  function eachStaffRows(then) {
+    for (const zone of staffLists.keys()) if (!staffSettled.has(zone)) staffRowsIn(zone).then(then);
   }
   let listRefresh = null; // the list on show: draws its rows again, keeping its search and Start form
-  /** Whether `arena` is one a zone lists without may_edit, so staffRows() may make it a staff row. */
+  /** Whether `arena` is one a zone lists without may_edit, so staffRowsIn() may make it a staff row. */
   const listedOnly = (zone, arena) => {
     const l = staffLists.get(zone);
     return Boolean(l) && l.listed.arenas.some((a) => a && !a.may_edit && typeof a.name === "string" && a.name.toLowerCase() === arena);
@@ -392,9 +429,10 @@ export function mount(doc = document, env = {}) {
     loadGen++;
     rows = per.flat();
     staffLists = lists;
-    staffAsked = null;
-    staffDone = false;
+    staffAsks = new Map();
+    staffSettled = new Set();
     rightsAsked = new Map();
+    rightsFailed = new Set();
     // Join links, from the public directory (open arenas whose zone reported a play address).
     const dir = await call("/api/arenas?limit=100");
     for (const a of dir && dir.ok && dir.data && Array.isArray(dir.data.arenas) ? dir.data.arenas : []) {
@@ -421,7 +459,7 @@ export function mount(doc = document, env = {}) {
     const [mine, listed] = await Promise.all([ask(z.zone_id, "list_my_arenas"), ask(z.zone_id, "list_arenas")]);
     myArenas.set(z.zone_id, okOf(mine));
     const l = okOf(listed);
-    // an arena listed without may_edit may still be the zone's staff's (website#471): staffRows()
+    // an arena listed without may_edit may still be the zone's staff's (website#471): staffRowsIn()
     if (l && Array.isArray(l.arenas) && l.arenas.some((a) => a && !a.may_edit)) lists.set(z.zone_id, { mine: okOf(mine), listed: l });
     return arenaRows(z.zone_id, okOf(mine), l);
   }
@@ -492,8 +530,10 @@ export function mount(doc = document, env = {}) {
   // --- the list
 
   function showList(zone, note, want) {
-    // the zone's staff rows (website#471): drawn when the rights answer, by whichever list is shown then
-    if (staffLists.size && !staffDone) staffRows().then((n) => { if (n && root.dataset.view === "list" && listRefresh) listRefresh(); });
+    // the zone's staff rows (website#471): drawn when the rights answer, by whichever list is shown
+    // then; a zone whose answer failed is asked again (website#547)
+    forgetFailedRights();
+    eachStaffRows((n) => { if (n && root.dataset.view === "list" && listRefresh) listRefresh(); });
     root.dataset.view = "list";
     arenaView.hidden = true;
     listView.hidden = false;
@@ -514,7 +554,10 @@ export function mount(doc = document, env = {}) {
     let only = zone;
     let pick = null;
     const box = el("div", "ma-rows");
-    if (all.length >= SEARCH_FROM || zone) {
+    // the search bar's place, filled now or once late rows take the list to SEARCH_FROM (website#547)
+    const barSlot = el("div", "ma-barslot");
+    const wantsBar = () => all.length >= SEARCH_FROM || zone;
+    function makeBar() {
       const bar = el("div", "ma-bar");
       const search = el("input", "input ma-search");
       search.type = "search";
@@ -534,9 +577,12 @@ export function mount(doc = document, env = {}) {
       search.addEventListener("input", () => { q = search.value; draw(); });
       pick.addEventListener("change", () => { only = pick.value; draw(); });
       bar.append(search, pick);
-      listView.append(bar);
+      barSlot.append(bar);
     }
-    listView.append(box);
+    if (wantsBar()) makeBar();
+    listView.append(barSlot, box);
+    // each zone's staff section the player folded stays folded when the rows are drawn again (website#547)
+    const folded = new Set();
 
     function draw() {
       const keep = matchRows(all, q, only, zoneNames);
@@ -546,7 +592,8 @@ export function mount(doc = document, env = {}) {
       for (const id of [...new Set(keep.filter((r) => r.role === "staff").map((r) => r.zone))]) {
         const staff = keep.filter((r) => r.role === "staff" && r.zone === id);
         const d = el("details", "ma-staff");
-        d.open = true;
+        d.open = !folded.has(id);
+        d.addEventListener("toggle", () => { if (d.open) folded.delete(id); else folded.add(id); });
         d.append(el("summary", "", `As ${zoneWords(id)}'s staff (${staff.length} ${staff.length === 1 ? "arena" : "arenas"})`), table(staff, want));
         box.append(d);
       }
@@ -558,7 +605,8 @@ export function mount(doc = document, env = {}) {
     // and a Start form being filled in kept as they are
     listRefresh = () => {
       if (all.length) none.remove?.();
-      if (pick) {
+      if (!pick && wantsBar()) makeBar(); // late rows that take the list to SEARCH_FROM (website#547)
+      else if (pick) {
         const have = new Set(Array.from(pick.querySelectorAll("option"), (o) => o.value));
         for (const id of [...new Set(all.map((r) => r.zone))]) {
           if (have.has(id)) continue;
@@ -715,11 +763,16 @@ export function mount(doc = document, env = {}) {
     // staff's, and the arena switcher lists those arenas too.
     const asks = roleOf(rows, zone, arena) !== "read" || listedOnly(zone, arena);
     if (asks) arenaView.append(el("p", "hint ma-reading", `Reading your rights in ${arena}…`));
+    forgetFailedRights(); // another zone's failed answer is asked again (website#547)
     const rightsAsk = asks ? rightsIn(zone, true) : null;
-    if (asks && staffLists.size && !staffDone) {
-      await staffRows();
+    // the page waits on its own zone's staff rows alone; another zone's join the switcher when
+    // they come (website#547)
+    if (asks && staffLists.has(zone) && !staffSettled.has(zone)) {
+      await staffRowsIn(zone, rightsAsk);
       if (left()) return;
     }
+    let refillSwitch = null; // set once the bar is drawn
+    eachStaffRows((n) => { if (n && !left() && refillSwitch) refillSwitch(); });
     const role = roleOf(rows, zone, arena);
     const row = rows.find((x) => x.zone === zone && x.arena === arena);
     const info = zoneInfo.get(zone);
@@ -763,9 +816,12 @@ export function mount(doc = document, env = {}) {
     // the Editing arena bar: the arena picker, its status, players, role, Enter and Restart
     const bar = el("div", "ab-bar");
     bar.append(el("span", "label", "Editing arena"));
-    if (rows.length > 1) {
-      const sw = el("select", "select ma-switch");
-      sw.setAttribute("aria-label", "Arena");
+    // the arena picker once there is more than one arena to pick, else the arena's name; another
+    // zone's staff rows may come after the page is drawn and make it a picker then (website#547)
+    const pickSlot = el("span", "ab-arena");
+    let sw = null;
+    let was = "";
+    const fill = () => {
       const yours = el("optgroup");
       yours.label = "Yours";
       const zoned = el("optgroup");
@@ -775,16 +831,25 @@ export function mount(doc = document, env = {}) {
         o.value = arenaHash({ zone: r.zone, arena: r.arena, tab });
         (r.role === "staff" ? zoned : yours).append(o);
       }
+      sw.replaceChildren();
       if (yours.children.length) sw.append(yours);
       if (zoned.children.length) sw.append(zoned);
+    };
+    const drawPick = () => {
+      if (rows.length <= 1) { pickSlot.replaceChildren(el("span", "ab-arena-name", arena)); return; }
+      if (sw) { fill(); sw.value = was; return; } // the arena shown stays picked
+      sw = el("select", "select ma-switch");
+      sw.setAttribute("aria-label", "Arena");
+      fill();
       if (row) sw.value = arenaHash({ zone, arena, tab });
-      const was = sw.value;
+      was = sw.value;
       resetSwitch = () => { sw.value = was; }; // a leave the player declined: the arena shown again
       sw.addEventListener("change", () => { loc.hash = sw.value; });
-      bar.append(sw);
-    } else {
-      bar.append(el("span", "ab-arena-name", arena));
-    }
+      pickSlot.replaceChildren(sw);
+    };
+    drawPick();
+    refillSwitch = drawPick;
+    bar.append(pickSlot);
     const stateW = stateWords(row ? row.state : "active");
     bar.append(el("span", stateW === "Open" ? "badge badge-ok" : "badge badge-warn", stateW));
     bar.append(roleBadge(role));
@@ -864,13 +929,25 @@ export function mount(doc = document, env = {}) {
     // settings, bots and controls; an smod's (an owner's) uploads, bundles, privacy, co-mods, scripts
     const kinds = ar ? rightKinds(ownerKinds(policy), ar) : comod ? comodKinds(policy) : ownerKinds(policy);
     // bundles: the caps the zone's bundle ops take (zonelink_arenas doesn't cover them)
-    const featuresOn = zoneHasOwnerFeatures(i) && (!ar || ar.bundles.has("arena_features") || ar.bundles.has("arena_settings"));
+    // set_arena_zone_pack (website#549) also takes the zone-wide zonelink_arenas, as every owner op
+    // does, in an arena with an owner's record; on a zone arena it takes zonelink_features alone.
+    // A staff row doesn't say whether the arena has one: arena_status does, where the zone offers it
+    // (without it, the site offers less, and the zone decides)
+    let packStaff = Boolean(rights && decidesArenas(rights) && row && row.owner);
+    if (!packStaff && rights && decidesArenas(rights) && ar && !ar.bundles.has("arena_settings")
+      && zoneHasOwnerFeatures(i) && zoneOffers(i, "arena_status") && !/^[0-9]+$/.test(arena)) {
+      const st = await ask(zone, "arena_status", { name: arena });
+      if (left()) return;
+      const rec = st && st.ok && st.data && st.data.ok && st.data.ok.arena && typeof st.data.ok.arena === "object" ? st.data.ok.arena : null;
+      packStaff = Boolean(rec && typeof rec.owner === "string" && rec.owner && rec.state !== "declined");
+    }
+    const featuresOn = zoneHasOwnerFeatures(i) && (!ar || ar.bundles.has("arena_features") || ar.bundles.has("arena_settings") || packStaff);
     // a co-mod's way with the bundles (their settings, no adding or removing), for anyone without
     // arena_features here
     const asComod = ar ? !ar.bundles.has("arena_features") : comod;
     const editors = (parts, box = el("div", "ma-part"), again = false, more = {}) => {
       if (!again) part.append(box); // shown again in place
-      return showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, comod: asComod, rights: ar, features: featuresOn, parts, head: false, ...more });
+      return showOwnerEditors(arena, box, { el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, comod: asComod, rights: ar, packStaff, features: featuresOn, parts, head: false, ...more });
     };
     // a part the rights here don't include: for the player's own record that isn't open, that's why
     const notYours = (what) => (ar && ar.record && ar.record !== "active" && (ar.from === "owner" || ar.from === "comod")

@@ -21,6 +21,9 @@
    map's labels say and the Add box; then Bundles running here, the arena's other bundles and the
    ones list_features says the zone runs across the whole zone, read-only — their operator, not the
    arena's owner, changes them. A zone that does not answer list_features sees only the arena's own.
+   Then Zone packs (website#549, zone-link 0.41.0): the zone's own packs with a look, from
+   arena_zone_packs, each with a Look editor for this arena alone, checked with set_arena_zone_pack's
+   dry run and written by it; a zone or site that doesn't answer arena_zone_packs shows none.
    Text from a zone or the catalogue is only ever set as textContent. */
 
 import { api } from "./account.js";
@@ -342,6 +345,42 @@ export function stateWords(entry) {
   }
 }
 
+/** The zone's own packs with a look from an arena_zone_packs answer (zone-link 0.41.0): [{pack_id,
+    version, required, feature, zone, arena, look}], each look as the Look editor takes it and each
+    values map `{key: text}`. None for a refusal (packsUnknown says which ones hide the part) or a
+    pack whose look the editor can't read. */
+export function zonePacksOf(r) {
+  const ok = r && r.ok && r.data && r.data.ok && typeof r.data.ok === "object" ? r.data.ok : null;
+  const texts = (m) => (m && typeof m === "object" && !Array.isArray(m)
+    ? Object.fromEntries(Object.entries(m).filter(([k, v]) => typeof k === "string" && typeof v === "string")) : {});
+  return (ok && Array.isArray(ok.packs) ? ok.packs : []).flatMap((p) => {
+    if (!p || typeof p.pack_id !== "string" || !p.pack_id) return [];
+    const look = lookOf(null, null, p.look);
+    if (!look) return [];
+    return [{
+      pack_id: p.pack_id, version: typeof p.version === "string" ? p.version : "",
+      required: p.required === true, feature: p.feature === true, zone: texts(p.zone), arena: texts(p.arena), look,
+    }];
+  });
+}
+
+/** Whether an arena_zone_packs refusal says the op isn't known: the site doesn't relay it
+    (unknown_op), or the zone is older than 0.41.0 (zone_error unknown_op). Only these hide the Zone
+    packs part; any other refusal (busy, a timeout, forbidden, no answer) is shown in it in words. */
+export function packsUnknown(r) {
+  if (!r || r.ok || !r.error) return false;
+  if (r.error.code === "unknown_op") return true;
+  return r.error.code === "zone_error" && Boolean(r.data && r.data.error && r.data.error.zone_code === "unknown_op");
+}
+
+/** The sentence for a refused arena_zone_packs or set_arena_zone_pack: forbidden in a zone pack's
+    words (OwnerWrites without `look`), the rest as featureRefusal says them. */
+export function zonePackRefusal(r, zoneMessage, labels = {}) {
+  const zcode = r && r.error && r.error.code === "zone_error" && r.data && r.data.error ? r.data.error.zone_code : "";
+  if (zcode === "forbidden") return "The zone doesn't let you change zone pack looks here. Its operator decides whether owners may.";
+  return featureRefusal(r, zoneMessage, labels);
+}
+
 /** The sentence for a refused owner feature op: each of the zone's refusals in plain words, the
     rest as `zoneMessage` says them. `labels` maps a setting key to its label, for bad_settings. */
 export function featureRefusal(r, zoneMessage, labels = {}) {
@@ -379,6 +418,8 @@ export function featureRefusal(r, zoneMessage, labels = {}) {
     case "start_failed": case "load_failed": return `The bundle did not start, so the zone put the arena back as it was.${err.message ? ` It said: ${err.message}` : ""}`;
     case "scope_denied": return "This zone does not take arena changes through the site.";
     case "not_found": return "The zone has no such arena.";
+    case "name_refused": return "Zone pack looks can't be set in a numbered arena.";
+    case "no_such_pack": return "The zone no longer has that pack. Open the arena again to see its packs now.";
     default: return zoneMessage(r);
   }
 }
@@ -428,9 +469,13 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   sec.append(loading);
   // The zone's own bundles are read with the catalogue: a zone that does not answer list_features, or
   // a player it will not ask, simply sees the arena's own, and is told nothing of the asking.
-  const [cat, zoneR] = await Promise.all([
+  // The zone's own packs with a look, and this arena's values for them (zone-link 0.41.0,
+  // website#549): a zone that doesn't answer arena_zone_packs (older, or a site that doesn't relay
+  // it yet) shows no Zone packs part, and is told nothing of the asking.
+  const [cat, zoneR, packsR] = await Promise.all([
     api(`/api/me/zones/${encodeURIComponent(zid)}/catalogue`, {}, fetchImpl),
     ask(zid, "list_features"),
+    ask(zid, "arena_zone_packs", { name }),
   ]);
   if (left()) return;
   loading.remove();
@@ -470,6 +515,16 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     : `The other bundles for your arena${zoneWide.length ? ", and the ones the zone's operator runs across the whole zone" : ""}.`),
   count, otherKit.ul, zoneBox, otherKit.editor, otherKit.msg);
   sec.append(modes, here);
+  // the Zone packs part: hidden only where the op isn't known; any other refusal is said in it
+  if (packsR && packsR.ok) {
+    const packs = zonePacksOf(packsR);
+    if (packs.length) sec.append(zonePacksPart(packs));
+  } else if (!packsUnknown(packsR)) {
+    const zp = part("Zone packs");
+    const why = el("p", "hint of-packs-refused", packsR ? zonePackRefusal(packsR, zoneMessage) : "The zone did not answer.");
+    zp.append(el("p", "hint", "Packs the zone's operator gives every arena, such as a HUD."), why);
+    sec.append(zp);
+  }
   /** Which part a bundle is drawn in: the game modes (arena-builder/modes.js isGameMode), with or
       without a checklist, and every other bundle running here. */
   const kitOf = (f) => (isGameMode(f.id) ? modeKit : otherKit);
@@ -528,6 +583,77 @@ export async function showOwnerFeatures(name, box, content, ctx) {
         features = features.map((x) => (x.id === f.id ? feature : x));
         Object.assign(f, feature);
         after();
+      },
+      onClose: () => editor.replaceChildren(),
+    });
+  }
+
+  /** The Zone packs part (website#549): the zone's own packs with a look, each with Look when the
+      owner may set it here. One that a bundle running here also carries shows its look comes from
+      that bundle, as the zone keeps these values without writing them there. */
+  function zonePacksPart(list) {
+    const zp = part("Zone packs");
+    // set_arena_zone_pack is allowed only when OwnerWrites names `look`; where the zone says the
+    // player's rights, it takes arena_settings (as set_arena_feature_settings, website#501), or the
+    // zone-wide zonelink_arenas in an arena with an owner's record (`ctx.packStaff`, my-arenas.js)
+    const writes = Array.isArray(policy && policy.owner_writes) && policy.owner_writes.includes("look");
+    const ul = el("ul", "ow-list of-list of-packs");
+    const editor = el("div", "of-editor");
+    const msg = status();
+    zp.append(el("p", "hint", "Packs the zone's operator gives every arena, such as a HUD. You can change how they look in this arena."), ul, editor, msg);
+    for (const pack of list) {
+      const li = el("li", "ow-row");
+      li.dataset.packId = pack.pack_id;
+      li.append(el("span", "grow", `${pack.pack_id} ${pack.version}`), el("span", "faint", pack.required ? "Required" : "Optional"));
+      if (pack.feature) li.append(el("span", "hint", "A bundle running here carries this pack: its look comes from that bundle's Look."));
+      else if (!writes) li.append(el("span", "hint", "The zone's operator doesn't let owners change looks."));
+      else if (!setsOk && !ctx.packStaff) li.append(el("span", "hint", "Your rights in this arena don't include its looks."));
+      else {
+        const b = button("Look", "btn btn-text btn-sm");
+        b.setAttribute("aria-label", `Look of ${pack.pack_id}`);
+        b.addEventListener("click", () => openPackLook(pack, { editor, msg }));
+        li.append(b);
+      }
+      ul.append(li);
+    }
+    return zp;
+  }
+
+  /** The Look editor for zone pack `pack`, this arena only: every look setting, the zone's
+      OwnerLookText locking text unless the player's global group has zonelink_arenas or
+      zonelink_features, checked with set_arena_zone_pack's dry_run and written by it. Unset values
+      fall back to the zone's. */
+  function openPackLook(pack, { editor }) {
+    const look = pack.look;
+    const textOff = lower(policy && policy.owner_look_text ? policy.owner_look_text : "on") === "off";
+    const caps = ctx.rights && ctx.rights.caps instanceof Set ? ctx.rights.caps : null;
+    const staffText = Boolean(caps && (caps.has("zonelink_arenas") || caps.has("zonelink_features")));
+    const rows = lookRows(look, { staff: true }).map((r) => (textOff && !staffText && r.s.type === "text"
+      ? { ...r, locked: true, reason: "The zone's operator doesn't let owners change text." }
+      : r));
+    const labels = Object.fromEntries(look.settings.map((s) => [lower(`look.${s.key}`), s.name || s.key]));
+    let ownChecks = false;
+    showLookEditor(editor, {
+      el, say, label: pack.pack_id, look, rows, own: pack.arena, fallback: pack.zone, baseKnown: true, unset: "the zone's value",
+      button: (text, cls) => button(text, cls),
+      check: async (settings, current = () => true) => {
+        if (ownChecks) return { own: true };
+        if (!(await paceDryRuns(() => !left() && current()))) return null;
+        const a = dryRunAnswer(await ask(zid, "set_arena_zone_pack", { name, pack_id: pack.pack_id, settings, dry_run: true }));
+        if (!a || left()) return null;
+        if (a.own) ownChecks = true;
+        return a;
+      },
+      save: async (settings) => {
+        const r = await ask(zid, "set_arena_zone_pack", { name, pack_id: pack.pack_id, settings });
+        return !r || left() ? null : r;
+      },
+      refused: (r) => zonePackRefusal(r, zoneMessage, labels),
+      settingsAfter: (ok, guess) => (ok.pack && ok.pack.pack_id === pack.pack_id && ok.pack.arena && typeof ok.pack.arena === "object" ? ok.pack.arena : guess),
+      onSaved: (settings, ok) => {
+        const fresh = ok.pack && ok.pack.pack_id === pack.pack_id ? zonePacksOf({ ok: true, data: { ok: { packs: [ok.pack] } } })[0] : null;
+        if (fresh) Object.assign(pack, fresh);
+        else pack.arena = settings;
       },
       onClose: () => editor.replaceChildren(),
     });

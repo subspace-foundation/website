@@ -1226,3 +1226,23 @@ class BundleWord(unittest.TestCase):
         found = [t for t in self.js_text(src) if self.WORD.search(t)]
         self.assertEqual(found, ["Add a feature to  "])
 
+
+
+class PackSignatureBeside(unittest.TestCase):
+    """website#519: the pack's signature a bundle carries is published beside it, once per pack."""
+
+    def feature(self, fid, text):
+        f = FeaturesList.feature(self, fid, pack_id="example.hud")
+        f.pack_signature = text
+        return f
+
+    def test_written_once_and_a_different_second_one_stops(self):
+        with tempfile.TemporaryDirectory() as t:
+            files = Path(t)
+            build.publish_pack_signature(files, self.feature("example.a", "pack-signature one\n"))
+            self.assertEqual((files / "example.hud-1.0.0.pack.sig").read_text(), "pack-signature one\n")
+            build.publish_pack_signature(files, self.feature("example.b", "pack-signature one\n"))
+            build.publish_pack_signature(files, self.feature("example.c", ""))
+            with self.assertRaisesRegex(build.PackError, r"different pack signatures for example\.hud-1\.0\.0\.pack\.sig"):
+                build.publish_pack_signature(files, self.feature("example.d", "pack-signature two\n"))
+            self.assertEqual(sorted(p.name for p in files.iterdir()), ["example.hud-1.0.0.pack.sig"])

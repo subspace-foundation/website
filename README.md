@@ -355,7 +355,11 @@ the build.
 Signatures live in `features/<id>-<version>.feature.sig`, because the signing key never reaches
 the build. Bundles are byte-for-byte repeatable, so the maintainer builds with `--unsigned`, signs
 the bundle in `dist/features/files/` with `oss-pack feature sign`, and commits the `.sig` (see
-`features/README.md`).
+`features/README.md`). A pack's own signature, `features/<pack id>-<version>.pack.sig`, goes into
+each bundle that carries the pack and isn't signed yet (`feature build --pack-sig`). The site
+publishes it beside the bundle's `.feature.sig`. One that doesn't verify against the pack's archive
+with a key in `[feature_catalogue] keys` stops the build. The pack is signed before the bundle
+(`build.py --sign` does it in that order), since carrying its signature changes the bundle.
 
 Each bundle gets `/bundles/<id>/`: what it is, what players download (pack size, cosmetic or
 not), what it may do in plain words from `[uses]`, what it needs, the checks and the download.
