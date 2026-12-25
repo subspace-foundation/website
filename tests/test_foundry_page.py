@@ -70,6 +70,22 @@ class FoundryPageTest(unittest.TestCase):
         self.assertNotIn("innerHTML", js)
 
 
+    def test_category_and_kind_menus_and_the_zoom_view(self):
+        # website#573: Dare's two menus (the Kind one hidden until a graphic category needs it) and
+        # the dialog that shows a graphic's whole sheet; sprites.js is loaded only by foundry.js.
+        self.assertIn('<label for="fd-kind">Category</label>', self.html)
+        self.assertRegex(self.html, r'id="fd-sheet-field" hidden')
+        self.assertIn('<label for="fd-sheet">Kind</label>', self.html)
+        self.assertRegex(self.html, r'<dialog[^>]*id="fd-zoom"')
+        self.assertIn('id="fd-zoom-close"', self.html)
+        self.assertNotIn("sprites.js", self.html)
+        js = (build.ROOT / "static/foundry.js").read_text()
+        self.assertIn('from "./sprites.js"', js)
+        sprites = (build.ROOT / "static/sprites.js").read_text()
+        self.assertNotIn("innerHTML", sprites)
+        self.assertNotRegex(sprites, r"fetch\(")
+        self.assertTrue((self.out / "static/sprites.js").exists())
+
     def test_staff_tools_load_only_from_the_page_module_for_an_admin(self):
         # website#144: the hook is empty and hidden; foundry-staff.js is imported only by
         # foundry.js, after /api/me says admin, so no page links or loads it otherwise.
