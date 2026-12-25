@@ -191,11 +191,11 @@ function page() {
 }
 
 /** Mounts the page on a stub service whose graphics are `items` (one page), at address `search`. */
-async function open(items, { search = "", signedIn = false } = {}) {
+async function open(items, { search = "", signedIn = false, reduce = true, keep = 201, file = 200, decodePng: decode } = {}) {
   const { doc, root, draws, zoom } = page();
   const calls = [];
-  const fetch = async (path) => {
-    calls.push(path);
+  const fetch = async (path, init = {}) => {
+    calls.push(init.method === "POST" ? `POST ${path}` : path);
     const answer = (status, data, bytes) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => data, arrayBuffer: async () => (bytes || new Uint8Array(0)).buffer });
     if (path === "/features/features.json") return answer(200, { features: [] });
     if (path === "/api/me") return signedIn ? answer(200, { id: 1, names: [{ name: "Nova" }] }) : answer(401, { error: { code: "not_signed_in", message: "" } });
@@ -204,14 +204,20 @@ async function open(items, { search = "", signedIn = false } = {}) {
       const q = new URLSearchParams(path.split("?")[1]);
       return answer(200, { items: q.get("kind") === "graphic" ? items : [], page: 1, next: null });
     }
-    if (/^\/api\/foundry\/[^/]+\/file$/.test(path)) return answer(200, null, PNG);
+    if (/^\/api\/foundry\/[^/]+\/file$/.test(path)) return file === 200 ? answer(200, null, PNG) : answer(file, { error: { code: "not_found", message: "" } });
+    const kept = /^\/api\/foundry\/([^/]+)\/keep$/.exec(path);
+    if (kept && init.method === "POST") {
+      if (!signedIn) return answer(401, { error: { code: "not_signed_in", message: "" } });
+      if (keep === 201) return { ...answer(200, { id: `K-${kept[1]}`, kind: "graphic", kept_from: kept[1] }), status: 201 };
+      return answer(keep, { error: { code: "armory_full", message: "" } });
+    }
     return answer(404, { error: { code: "not_found", message: "" } });
   };
   const replaced = [];
   const location = { pathname: "/foundry/", search, hash: "" };
   const history = { replaceState: (_s, _t, url) => { replaced.push(url); const u = new URL(url, "https://x"); location.search = u.search; } };
-  const decodePng = async () => ({ width: 160, height: 208, rgba: new Uint8ClampedArray(160 * 208 * 4) });
-  mount(doc, { fetch, location, history, window: {}, decodePng, reduce: true });
+  const decodePng = decode || (async () => ({ width: 160, height: 208, rgba: new Uint8ClampedArray(160 * 208 * 4) }));
+  mount(doc, { fetch, location, history, window: {}, decodePng, reduce });
   await settle();
   const names = () => root.querySelector("#fd-list").children.map((c) => c.querySelector("h3")._text);
   const sheetOptions = () => root.querySelector("#fd-sheet").all().filter((o) => o.tagName === "OPTION").map((o) => o.value);
@@ -310,4 +316,99 @@ test("a kept file says ✓ In your Armory in place of its keep button; others ke
   assert.equal(kept.querySelector(".fd-badges"), null, "no badge besides it");
   assert.ok(other.all().some((e) => e.tagName === "BUTTON" && e._text === "Add to my Armory"));
   assert.equal(other.querySelector(".fd-have"), null);
+});
+
+/* ------------------------------------------------------------------ review fold-ins */
+
+const button = (card, words) => card.all().find((e) => e.tagName === "BUTTON" && e._text === words) || null;
+
+test("keep a graphic: the note takes the button's place, and the same card still plays its picture", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const p = await open([GFX("b1", "bombs")], { search: "?group=weapons", signedIn: true, reduce: false });
+    const card = p.root.querySelector("#fd-list").children[0];
+    await button(card, "Add to my Armory").click();
+    await settle();
+    assert.ok(p.calls.includes("POST /api/foundry/b1/keep"));
+    assert.equal(p.root.querySelector("#fd-list").children[0], card, "the same card");
+    assert.equal(button(card, "Add to my Armory"), null);
+    assert.equal(card.querySelector(".fd-have")._text, "✓ In your Armory");
+    assert.ok(button(card, "Download"), "the other actions stay");
+    assert.match(p.root.querySelector("#fd-msg").textContent, /Kept a copy of G b1/);
+    const icon = card.querySelector(".fd-zoomer").children[0];
+    const n = p.draws.filter((d) => d.canvas === icon).length;
+    await card.fire("pointerenter");
+    mock.timers.tick(70 * 3);
+    const after = p.draws.filter((d) => d.canvas === icon);
+    assert.equal(after.length, n + 3, "frames advance");
+    assert.deepEqual(after.at(-1).a.slice(1, 3), [48, 0]);
+    await card.fire("pointerleave");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("keep refused: a full Armory says so and the button stays", async () => {
+  const p = await open([GFX("b1", "bombs")], { search: "?group=weapons", signedIn: true, keep: 409 });
+  const card = p.root.querySelector("#fd-list").children[0];
+  await button(card, "Add to my Armory").click();
+  await settle();
+  assert.match(card.querySelector(".fd-note").textContent, /full/i);
+  assert.ok(button(card, "Add to my Armory"));
+  assert.equal(button(card, "Add to my Armory").disabled, false);
+  assert.equal(card.querySelector(".fd-have"), null);
+});
+
+test("keep signed out: it asks you to sign in and keeps nothing", async () => {
+  const p = await open([GFX("b1", "bombs")], { search: "?group=weapons" });
+  const card = p.root.querySelector("#fd-list").children[0];
+  await button(card, "Add to my Armory").click();
+  await settle();
+  assert.match(card.querySelector(".fd-note").textContent, /needs an account/);
+  assert.ok(!p.calls.some((c) => c.startsWith("POST")));
+  assert.ok(button(card, "Add to my Armory"));
+});
+
+test("a graphic that can't be read or drawn says so, and its zoom is off", async () => {
+  for (const opts of [{ file: 404 }, { decodePng: async () => { throw new Error("bad"); } }]) {
+    const p = await open([GFX("b1", "bombs")], { search: "?group=weapons", ...opts });
+    const card = p.root.querySelector("#fd-list").children[0];
+    const zoom = card.querySelector(".fd-zoomer");
+    assert.equal(zoom.disabled, true, JSON.stringify(Object.keys(opts)));
+    assert.equal(zoom.textContent, "Can't preview this file.");
+    assert.equal(zoom.getAttribute("aria-label"), "Bombs: G b1 (couldn't be drawn)");
+    await zoom.click();
+    assert.equal(p.zoom.open, false);
+  }
+});
+
+test("the picture's button says what the picture is", async () => {
+  const p = await open([GFX("b1", "bombs")], { search: "?group=weapons" });
+  const zoom = p.root.querySelector("#fd-list").children[0].querySelector(".fd-zoomer");
+  assert.equal(zoom.getAttribute("aria-label"), "Bombs: G b1. Show it bigger");
+  assert.equal(zoom.children[0].getAttribute("aria-hidden"), "true");
+});
+
+test("the zoom closes on a click on its backdrop, not on its own padding", async () => {
+  const p = await open([GFX("b1", "bombs")], { search: "?group=weapons" });
+  p.zoom.getBoundingClientRect = () => ({ left: 100, right: 700, top: 50, bottom: 550 });
+  await p.root.querySelector("#fd-list").children[0].querySelector(".fd-zoomer").click();
+  assert.equal(p.zoom.open, true);
+  await p.zoom.fire("click", { target: p.zoom, clientX: 105, clientY: 60 });
+  assert.equal(p.zoom.open, true, "padding: still open");
+  await p.zoom.fire("click", { target: p.root.querySelector("#fd-zoom-art"), clientX: 10, clientY: 10 });
+  assert.equal(p.zoom.open, true, "a click inside the art is not the backdrop");
+  await p.zoom.fire("click", { target: p.zoom, clientX: 20, clientY: 300 });
+  assert.equal(p.zoom.open, false, "backdrop: closed");
+});
+
+test("the address keeps its other parts when the filters change", async () => {
+  assert.equal(searchOf("graphic:weapons", "mines", "?x=1&group=ships&kind=ship1"), "?x=1&group=weapons&kind=mines");
+  assert.equal(searchOf("mode", "", "?x=1&group=ships"), "?x=1");
+  const p = await open([GFX("m1", "mines")], { search: "?ref=news&group=weapons" });
+  const sheet = p.root.querySelector("#fd-sheet");
+  sheet.value = "mines";
+  await sheet.fire("change");
+  await settle();
+  assert.equal(p.location.search, "?ref=news&group=weapons&kind=mines");
 });

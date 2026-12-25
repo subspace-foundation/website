@@ -160,9 +160,13 @@ export function filtersOf(search) {
   const value = valueOfGroup(q.get("group"));
   return { value, sheet: sheetOf(viewOf(value), q.get("kind")) };
 }
-/** The address's query for the filters: "" for game modes with no kind. */
-export function searchOf(value, sheet) {
-  const q = new URLSearchParams();
+/** The address's query for the filters, keeping any other part of `base` (the address's query):
+    "" for game modes with no kind and nothing else. */
+export function searchOf(value, sheet, base = "") {
+  let q;
+  try { q = new URLSearchParams(String(base || "")); } catch { q = new URLSearchParams(); }
+  q.delete("group");
+  q.delete("kind");
   if (value && value !== "mode") q.set("group", groupParam(value));
   if (sheet) q.set("kind", sheet);
   const s = q.toString();
@@ -422,15 +426,24 @@ export function mount(doc = document, env = {}) {
   function graphicArt(item, li) {
     const label = `${sheetLabel(item.sheet)}: ${item.name}`;
     const c = iconCanvas(doc, 104, label, host.devicePixelRatio);
+    // the button is what a screen reader reads, so it carries the picture's words
+    c.setAttribute("aria-hidden", "true");
     const zoom = button("", "fd-zoomer");
     zoom.setAttribute("title", "Show it bigger");
-    zoom.setAttribute("aria-label", `Show ${item.name} bigger`);
+    zoom.setAttribute("aria-label", `${label}. Show it bigger`);
     zoom.append(c);
     let sheetPic = null;
+    const undrawable = () => {
+      zoom.disabled = true;
+      zoom.removeAttribute?.("title");
+      zoom.setAttribute("aria-label", `${label} (couldn't be drawn)`);
+      zoom.replaceChildren(el("span", "fd-nopreview", "Can't preview this file."));
+    };
     queue(async () => {
       const r = await client.fileBytes(item.fid);
-      if (!r || !r.ok) { c.setAttribute("aria-label", `${label} (couldn't be drawn)`); return; }
+      if (!r || !r.ok) { undrawable(); return; }
       sheetPic = await iconFrom(doc, c, r.bytes, item.sheet, { target: li, still: reduce, decodePng: env.decodePng });
+      if (!sheetPic) undrawable();
     });
     zoom.addEventListener("click", () => showZoom(item, sheetPic));
     return zoom;
@@ -577,13 +590,18 @@ export function mount(doc = document, env = {}) {
     note.setAttribute("role", "status");
     li.append(acts, extra, note);
     const k = kindOf(item.kind);
-    if (item.kept) {
-      acts.append(haveNote());
+    /** What a kept file shows in place of its keep button: the note, and for a map the editor. */
+    const keptParts = () => {
+      const parts = [haveNote()];
       if (item.kind === "map" && typeof item.kept === "string") {
         const ed = el("a", "btn btn-primary btn-sm", "Open in the map editor");
         ed.href = editorHref(item.kept);
-        acts.append(ed);
+        parts.push(ed);
       }
+      return parts;
+    };
+    if (item.kept) {
+      acts.append(...keptParts());
     } else if (!item.mine) {
       const keep = button(keepWords(item.kind), "btn btn-primary btn-sm");
       keep.addEventListener("click", async () => {
@@ -594,7 +612,9 @@ export function mount(doc = document, env = {}) {
         if (signedOutNow(r)) { signedIn = null; askSignIn(note, "Keeping a copy"); return; }
         if (!r.ok) { say(note, armoryMessage({ ...r, file: true })); return; }
         item.kept = r.data && r.data.id ? r.data.id : true;
-        li.replaceChildren(...Array.from(fileCard(item).children));
+        // only the keep button changes, so the card (and its picture's play) stays as it is
+        acts.replaceChildren(...keptParts(), ...Array.from(acts.children).filter((c) => c !== keep));
+        say(note, "");
         say(msg, `Kept a copy of ${item.name}: it's in your Armory's ${k.many.toLowerCase()} now.`, "ok");
       });
       acts.append(keep);
@@ -804,11 +824,11 @@ export function mount(doc = document, env = {}) {
     if (sheetField) sheetField.hidden = v.kind !== "graphic" || (!!v.group && v.group.sheets.length < 2);
   }
 
-  /** Puts the filters in the address (?group= and ?kind=), keeping its #item=. */
+  /** Puts the filters in the address (?group= and ?kind=), keeping its other parts and #item=. */
   function writeAddress() {
     const h = env.history || globalThis.history;
     if (!h || !h.replaceState || typeof loc.pathname !== "string") return;
-    const want = loc.pathname + searchOf(kindValue, sheet) + (loc.hash || "");
+    const want = loc.pathname + searchOf(kindValue, sheet, loc.search) + (loc.hash || "");
     if (want !== loc.pathname + (loc.search || "") + (loc.hash || "")) h.replaceState(null, "", want);
   }
   /** A page turn: ignored while the last one is still being read. */
@@ -819,7 +839,12 @@ export function mount(doc = document, env = {}) {
 
   if (zoomBox) {
     $("#fd-zoom-close")?.addEventListener("click", () => zoomBox.close?.());
-    zoomBox.addEventListener("click", (e) => { if (e && e.target === zoomBox) zoomBox.close?.(); });
+    // a click on the backdrop closes it; one on the dialog's own padding (also the dialog) doesn't
+    zoomBox.addEventListener("click", (e) => {
+      if (!e || e.target !== zoomBox || !zoomBox.getBoundingClientRect) return;
+      const r = zoomBox.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) zoomBox.close?.();
+    });
   }
 
   // the view the address asks for (?group= and ?kind=)

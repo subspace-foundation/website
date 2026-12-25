@@ -65,6 +65,8 @@
 .sp-icon { display: block; image-rendering: pixelated; }
 .fd-zoomer { display: grid; place-items: center; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .fd-zoomer:hover .sp-icon { outline: 1px solid var(--line-2); }
+.fd-zoomer:disabled { cursor: default; }
+.fd-nopreview { color: var(--muted); font-size: 14px; }
 .fd-zoomer:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
 .fd-have { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 10px; border-radius: var(--r); border: 1px solid var(--signal); color: var(--signal); font-size: 14px; font-weight: 600; text-decoration: none; }
 .fd-have:hover { background: var(--signal-dim); }
