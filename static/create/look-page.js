@@ -259,6 +259,7 @@ export function createLookView({ $, el, session, onChange, onVariants = () => {}
     look: () => look,
     files: () => session()?.files ?? [],
     redraw: (focus) => render({ focus }),
+    redrawSoon: () => redrawSoon(),
     edit: {
       changed: (list) => { vunreadable = false; vrows = list; onVariants(vrows); },
       settingsChanged: () => changed(),

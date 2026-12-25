@@ -2,14 +2,15 @@
 // parts, and the panel on the DOM stand-in, drawn by the Look tab. Run: node --test 'tests/create/*.test.mjs'
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { El, page, installDocument, tick } from "./dom.mjs";
 import { createLookView } from "../../static/create/look-page.js";
 import {
   variantFolder, filesUnder, foldersOf, setRows, setsOf, freeId, variantFiles, changesText, newVariant,
-  newSet, renameSet, renameId, moveInSet, variantOf, limitsText, assetVariantWords,
+  newSet, renameSet, renameId, moveInSet, variantOf, limitsText, assetVariantWords, ownFiles, lostFallbacks,
 } from "../../static/create/variants-page.js";
 import { loadLook, LIMITS } from "../../static/create/look.js";
+import { savedSet } from "../../static/create/editor-page.js";
+import { stageFrame } from "../../static/create/stage.js";
 
 // layout-picker.js and the panel mark elements through classList.
 if (!Object.getOwnPropertyDescriptor(El.prototype, "classList")) {
@@ -176,14 +177,47 @@ test("the Assets list says whose file each is, from whatever the manifest's vari
   assert.equal(assetVariantWords("assets/sky/red/stars.png", [null, 3, { set: "sky", dir: 7 }, SKY[2]]), " · the default of set sky", "only readable rows count");
 });
 
-test("the editor page saves the panel's variants and fills Use the stage from the live client", async () => {
-  const src = await readFile(new URL("../../static/create/editor-page.js", import.meta.url), "utf8");
-  assert.match(src, /const set = \{ \.\.\.session\.set, \.\.\.\(session\.variant \? \{ variant: session\.variant \} : \{\}\)/, "the variants go into the saved pack");
-  assert.match(src, /onVariants: \(rows\) => \{ session\.variant = rows; scheduleSave\(\); renderAssets\(\); \}/);
-  assert.match(src, /if \(mode !== "live" \|\| !live\?\.started\) return \{ problem:/, "no frame outside the live stage");
-  assert.match(src, /if \(livePack !== session\?\.packId\) return \{ problem:/, "nor another pack's");
-  assert.match(src, /const png = await live\.frame\(\);/);
-  assert.match(src, /variant: null/, "a new session starts with the manifest's variants");
+test("a save writes the panel's variants and the tab's settings only once changed", () => {
+  const set = { name: "A" };
+  assert.deepEqual(savedSet({ set, variant: null, look: null }), { name: "A" }, "the manifest's own are kept as written");
+  assert.deepEqual(savedSet({ set, variant: [SKY[0]], look: null }), { name: "A", variant: [SKY[0]] });
+  assert.deepEqual(savedSet({ set, variant: [], look: [] }), { name: "A", variant: [], setting: [] }, "none left: written as none");
+  assert.deepEqual(savedSet({ set, variant: null, look: [{ key: "k" }] }), { name: "A", setting: [{ key: "k" }] });
+});
+
+test("Use the stage takes the live client's frame only when it runs this pack", async () => {
+  const live = { started: true, frame: async () => new Uint8Array([1]) };
+  const at = { mode: "live", livePack: "a.b", packId: "a.b" };
+  assert.deepEqual(await stageFrame(live, at), { png: new Uint8Array([1]) });
+  assert.match((await stageFrame(live, { ...at, mode: "sketch" })).problem, /^Switch the stage to the live client first/);
+  assert.match((await stageFrame({ ...live, started: false }, at)).problem, /^Switch the stage/);
+  assert.match((await stageFrame(null, at)).problem, /^Switch the stage/);
+  assert.equal((await stageFrame(live, { ...at, livePack: "c.d" })).problem, "The client is running c.d, not this pack: reload the page to run this one.");
+  assert.match((await stageFrame({ ...live, frame: async () => null }, at)).problem, /^The client showed no frame to save yet/);
+});
+
+test("a variant's own files leave out another variant's folder inside its own", () => {
+  const rows = [{ set: "sky", id: "a", dir: "assets/sky" }, { set: "sky", id: "red", dir: "assets/sky/red" }];
+  const files = [f("assets/sky/stars.png", 1), f("assets/sky/red/stars.png", 2), f("assets/sky/red/x/deep.png", 3)];
+  assert.deepEqual(ownFiles(rows[0], rows, files).map((x) => x.path), ["assets/sky/stars.png"]);
+  assert.deepEqual(ownFiles(rows[1], rows, files).map((x) => x.path), ["assets/sky/red/stars.png", "assets/sky/red/x/deep.png"]);
+  assert.deepEqual(ownFiles({ dir: 3 }, rows, files), []);
+  assert.deepEqual(variantFiles(rows[0], null, files, rows).map((x) => x.name), ["stars.png"]);
+  assert.deepEqual(variantFiles(rows[1], rows[0], files, rows).map((x) => [x.name, x.status]), [["stars.png", "changed"], ["x/deep.png", "only"]]);
+  const made = newVariant(rows, "sky", files);
+  assert.deepEqual(made.copies.map((x) => x.path), ["assets/sky/new/stars.png"], "red's folder isn't copied into the new one");
+});
+
+test("a new default warns of the files the others took from the old one", () => {
+  const rows = [
+    { set: "sky", id: "blue", name: "Blue", dir: "assets/sky/blue" },
+    { set: "sky", id: "red", name: "Red", dir: "assets/sky/red" },
+    { set: "sky", id: "green", name: "Green", dir: "assets/sky/green" },
+  ];
+  const files = [f("assets/sky/blue/a.png"), f("assets/sky/blue/b.png"), f("assets/sky/red/a.png"), f("assets/sky/green/a.png")];
+  assert.deepEqual(lostFallbacks(rows[0], rows[1], rows, rows, files), [{ name: "b.png", by: ["Green"] }]);
+  assert.deepEqual(lostFallbacks(rows[0], rows[1], rows, rows, [...files, f("assets/sky/red/b.png")]), []);
+  assert.deepEqual(lostFallbacks(rows[0], null, rows, rows, files), [{ name: "b.png", by: ["Red", "Green"] }]);
 });
 
 test("the limits line warns as a limit nears", () => {
@@ -220,14 +254,15 @@ function panel({ variant = SKY, files = FILES, setting = null, stage = { problem
       session.files = [...session.files.filter((x) => !paths.has(x.path)), ...list];
     },
     dropFiles: (paths) => { calls.drop.push(paths); session.files = session.files.filter((x) => !paths.includes(x.path)); },
-    captureStage: async () => stage,
+    captureStage: async () => (typeof stage === "function" ? stage() : stage),
   });
   view.open();
   view.render();
   const rows = () => session.variant ?? variant;
   const button = (text) => $("l-view").all().find((e) => e.tagName === "BUTTON" && e.textContent === text);
   const buttons = (text) => $("l-view").all().filter((e) => e.tagName === "BUTTON" && e.textContent === text);
-  const change = async (id, v) => { const e = $(id); e.value = v; await e.fire("change"); };
+  // A field's change redraws once focus has moved on (look-page's redrawSoon), so after a tick.
+  const change = async (id, v) => { const e = $(id); e.value = v; await e.fire("change"); await tick(); };
   const pickFiles = async (id, list) => {
     const e = $(id);
     e.files = list.map((x) => ({ name: x.name, arrayBuffer: async () => x.data.buffer.slice(x.data.byteOffset, x.data.byteOffset + x.data.length) }));
@@ -240,8 +275,8 @@ function panel({ variant = SKY, files = FILES, setting = null, stage = { problem
 test("the panel lists each set's variants, its default first, with what each changes", () => {
   const p = panel();
   const t = p.text();
-  assert.match(t, /SKY|sky/);
-  assert.match(t, /BlueDefault|Blue.*The default: 3 files/s);
+  assert.deepEqual(p.$("l-view").all().filter((e) => e.tagName === "H3").map((e) => e.textContent), ["sky", "hud"]);
+  assert.match(t, /Blueassets\/sky\/blueThe default: 3 filesDefault/);
   assert.match(t, /Red.*Changes 2 files; 1 copy of the default's/s);
   assert.match(t, /3 variants of 128, 2 sets of 8; at most 16 in a set\./);
   assert.match(t, /Once a variant is changed here, manifest\.toml's \[\[variant\]\] tables are written afresh/);
@@ -295,8 +330,14 @@ test("a variant's fields are edited in place, and look.js's problem shows on its
   const p = panel();
   await p.$("l-2-vedit").click();
   assert.equal(p.$("l-2-vedit").getAttribute("aria-expanded"), "true");
-  await p.change("l-2-vname", "Red giant");
-  assert.equal(p.rows()[2].name, "Red giant");
+  // Not redrawn at once: Tab or a click goes where it was going, and the redraw follows.
+  const field = p.$("l-2-vname");
+  field.value = "Red giant";
+  await field.fire("change");
+  assert.equal(p.$("l-2-vname"), field, "the same field until focus has moved on");
+  assert.equal(p.rows()[2].name, "Red giant", "but the edit is in");
+  await tick();
+  assert.notEqual(p.$("l-2-vname"), field, "then drawn again");
   await p.change("l-2-vdescription", "Warm.");
   assert.equal(p.rows()[2].description, "Warm.");
   await p.change("l-2-vdescription", "");
@@ -350,8 +391,7 @@ test("a file is replaced under its name, and files are added to a folder under s
   await p.pickFiles("l-2-vrep-1", [{ name: "My Moon.png", data: bytes(8) }]);
   assert.deepEqual(p.calls.put[0].map((x) => [x.path, [...x.data]]), [["assets/sky/red/moon.png", [8]]]);
   assert.match(p.$("l-vdone").textContent, /Replaced moon\.png in Red with My Moon\.png\./);
-  await p.$("l-2-vedit").click(); // closed after the redraw? reopen if so
-  if (!p.$("l-2-vaddf")) await p.$("l-2-vedit").click();
+  assert.equal(p.$("l-2-vedit").getAttribute("aria-expanded"), "true", "its editor stays open");
   await p.pickFiles("l-2-vaddf", [{ name: "Tail Fin.PNG", data: bytes(1) }]);
   assert.deepEqual(p.calls.put[1].map((x) => x.path), ["assets/sky/red/tail-fin.png"]);
   assert.match(p.$("l-vdone").textContent, /Added 1 file to assets\/sky\/red: the other variants of the set fall back to the default's, not these\./);
@@ -431,6 +471,68 @@ test("renaming a set renames it in the settings too; a bad name is said", async 
   assert.equal(p.calls.settings.length, 1);
   assert.match(p.$("l-vdone").textContent, /Renamed set sky to night, and the settings that pick from it\. Its folders keep their names\./);
   assert.equal(El.focused?.id, "l-vren-0");
+});
+
+test("renaming a set no setting picks from leaves the settings as written, readable or not", async () => {
+  for (const setting of [[{ key: "k", type: "bool", name: "K" }], "x", null]) {
+    const p = panel({ setting });
+    await p.$("l-vren-0").click();
+    p.$("l-vset-0").value = "night";
+    await p.$("l-vrenok-0").click();
+    assert.equal(p.rows()[0].set, "night");
+    assert.equal(p.session.look, null, `settings ${JSON.stringify(setting)} untouched`);
+    assert.equal(p.$("l-vdone").textContent, "Renamed set sky to night. Its folders keep their names.");
+  }
+});
+
+test("moving or removing a default whose folder the others needed is warned of", async () => {
+  const variant = [
+    { set: "sky", id: "blue", name: "Blue", dir: "assets/sky/blue" },
+    { set: "sky", id: "red", name: "Red", dir: "assets/sky/red" },
+    { set: "sky", id: "green", name: "Green", dir: "assets/sky/green" },
+  ];
+  const files = [f("assets/sky/blue/a.png", 1), f("assets/sky/blue/b.png", 2), f("assets/sky/red/a.png", 3), f("assets/sky/green/a.png", 4)];
+  let p = panel({ variant, files });
+  await p.$("l-1-vup").click();
+  assert.deepEqual(p.rows().map((r) => r.id), ["red", "blue", "green"]);
+  assert.equal(p.$("l-vdone").textContent, "Red is the set's default now, but its folder lacks what the others took from Blue: b.png (Green). Add those files to Red, or put the default back.");
+  assert.match(p.$("l-vdone").className, /err/);
+  p = panel({ variant, files });
+  await p.$("l-0-vremove").click();
+  assert.match(p.$("l-vdone").textContent, /lacks what the others took from Blue: b\.png \(Green\)/);
+  // A new default with every file: said, not warned.
+  p = panel({ variant, files: [...files, f("assets/sky/red/b.png", 5)] });
+  await p.$("l-0-vdown").click();
+  assert.equal(p.$("l-vdone").textContent, "Red is the set's default now: the others fall back to its files.");
+  assert.doesNotMatch(p.$("l-vdone").className, /err/);
+});
+
+test("a preview isn't saved in a folder that can't hold a PNG", async () => {
+  const p = panel({ variant: [{ set: "sky", id: "a", name: "A", dir: "sounds/sky" }], files: [f("sounds/sky/x.wav", 1)], stage: { png: bytes(1) } });
+  await p.$("l-0-vedit").click();
+  await p.$("l-0-vshot").click();
+  await tick();
+  assert.match(p.$("l-vdone").textContent, /^A preview can't go in sounds\/sky: sounds\/sky\/preview\.png has a file type packs may not contain\./);
+  assert.equal(p.calls.put.length, 0);
+  assert.equal("preview" in p.rows()[0], false);
+});
+
+test("a capture that throws is said, not lost", async () => {
+  const q = panel({ stage: () => { throw new Error("no canvas"); } });
+  await q.$("l-2-vedit").click();
+  await q.$("l-2-vshot").click();
+  await tick();
+  assert.equal(q.$("l-vdone").textContent, "The stage's frame couldn't be read: try again while it runs.");
+  assert.equal(q.calls.put.length, 0);
+});
+
+test("an id renamed onto one the set has leaves the settings naming the old one", async () => {
+  const setting = [{ key: "sky", type: "variant", name: "Sky", from: "sky", default: "red" }];
+  const p = panel({ setting });
+  await p.$("l-2-vedit").click();
+  await p.change("l-2-vid", "blue");
+  assert.equal(p.calls.settings.length, 0);
+  assert.match(p.$("l-2-vid-hint").textContent, /blue/, "look.js says it's taken");
 });
 
 test("a new set is added from the author's files, and is refused without them", async () => {

@@ -24,6 +24,13 @@ export function filesUnder(dir, files) {
   return files.filter((f) => f.path.startsWith(`${dir}/`));
 }
 
+/** Variant `v`'s own files: those under its folder, less those in another variant's folder inside it. */
+export function ownFiles(v, rows, files) {
+  if (typeof v?.dir !== "string") return [];
+  const deeper = rows.filter((r) => r !== v && typeof r?.dir === "string" && r.dir.startsWith(`${v.dir}/`)).map((r) => r.dir);
+  return filesUnder(v.dir, files).filter((f) => !deeper.some((d) => f.path.startsWith(`${d}/`)));
+}
+
 /** The folders the pack has: every path's parents, sorted. */
 export function foldersOf(files) {
   const out = new Set();
@@ -56,12 +63,13 @@ export function freeId(base, rows, set) {
  * How variant `v` differs from its set's default `def`, file by file, by its name in the folder:
  * [{ name, status, path, defPath }]. status is "changed" (its own, unlike the default's), "same"
  * (its own, the very bytes of the default's), "only" (its own, the default has none) or "default"
- * (it has none, so the default's is used). The default's own list is all "own".
+ * (it has none, so the default's is used). The default's own list is all "own". A folder of
+ * another of `rows` inside one isn't its files.
  */
-export function variantFiles(v, def, files) {
-  const own = new Map(filesUnder(v.dir, files).map((f) => [f.path.slice(v.dir.length + 1), f]));
+export function variantFiles(v, def, files, rows = []) {
+  const own = new Map(ownFiles(v, rows, files).map((f) => [f.path.slice(v.dir.length + 1), f]));
   if (!def || def === v) return [...own].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, f]) => ({ name, status: "own", path: f.path }));
-  const base = new Map(filesUnder(def.dir, files).map((f) => [f.path.slice(def.dir.length + 1), f]));
+  const base = new Map(ownFiles(def, rows, files).map((f) => [f.path.slice(def.dir.length + 1), f]));
   const names = [...new Set([...base.keys(), ...own.keys()])].sort();
   return names.map((name) => {
     const f = own.get(name), d = base.get(name);
@@ -84,7 +92,7 @@ export function changesText(list) {
  */
 export function newVariant(rows, set, files) {
   const def = setRows(rows, set)[0]?.row;
-  const src = def ? filesUnder(def.dir, files) : [];
+  const src = def ? ownFiles(def, rows, files) : [];
   if (!src.length) return null;
   let id = freeId("new", rows, set);
   // The folder must be a new one, not another variant's or a file's.
@@ -119,10 +127,12 @@ export function newSet(rows, set, picked, files) {
   return { row: { set, id: "default", name: "Default", dir }, files: out };
 }
 
-/** Renames set `from` to `to` in the variants and in the settings that pick from it. */
+/** Renames set `from` to `to` in the variants and in the settings that pick from it: true when a setting changed. */
 export function renameSet(vrows, srows, from, to) {
   for (const r of vrows) if (r?.set === from) r.set = to;
-  for (const s of srows) if (s && s.type === "variant" && s.from === from) s.from = to;
+  let changed = false;
+  for (const s of srows) if (s && s.type === "variant" && s.from === from) { s.from = to; changed = true; }
+  return changed;
 }
 
 /**
@@ -143,6 +153,27 @@ export function renameId(srows, set, from, to) {
   }
   return changed;
 }
+
+/**
+ * What a set's other variants lose when `next` becomes its default in place of `prev` (moved or
+ * removed): the files they took from `prev` that `next`'s folder hasn't, so none is found now.
+ * [{ name, by: [variant names] }], sorted by name.
+ */
+export function lostFallbacks(prev, next, others, rows, files) {
+  const names = (v) => new Set(v ? ownFiles(v, rows, files).map((f) => f.path.slice(v.dir.length + 1)) : []);
+  const had = names(prev), has = names(next);
+  const out = new Map();
+  // next's own lack is the warning's subject, not a loss of another's; prev loses nothing, having every file it had.
+  for (const o of others) {
+    if (o === next) continue;
+    const mine = names(o);
+    for (const n of had) if (!mine.has(n) && !has.has(n)) out.set(n, [...(out.get(n) ?? []), o.name || o.id]);
+  }
+  return [...out].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, by]) => ({ name, by }));
+}
+
+/** "b.png (Blue, Green)", the files a new default lacks, for the panel's warning. */
+const lostText = (lost) => lost.map((x) => `${x.name} (${x.by.join(", ")})`).join("; ");
 
 /** Swaps row `i` with the row of its set before (-1) or after (+1) it; false when there is none. */
 export function moveInSet(rows, i, by) {
@@ -202,7 +233,7 @@ export const VARIANT_HELP = {
  * settingsChanged()), putFiles(list) and dropFiles(paths) for files, and captureStage() → a promise
  * of { png } or { problem }. `picture(v)` draws a preview, `redraw(focus)` draws the tab again.
  */
-export function createVariantsPanel({ el, btn, rows, settings, look, files, edit, picture, redraw }) {
+export function createVariantsPanel({ el, btn, rows, settings, look, files, edit, picture, redraw, redrawSoon = redraw }) {
   let opened = null; // the row (object) whose editor is open
   let renaming = null; // the set whose name is being edited
   let removed = null; // { row, at }: the last variant removed, to put back
@@ -214,6 +245,8 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
   const say = (text, ok = true, set = null) => { msg = { text, ok, set }; };
   const said = () => el("p", { class: `c2-msg${msg.ok ? "" : " err"}`, role: "status", id: "l-vdone", textContent: msg.text });
   const commit = (focus) => { edit.changed(rows()); redraw(focus); };
+  // A field's change: redrawn once focus has gone where Tab or a click sent it (look-page's redrawSoon).
+  const commitSoon = () => { edit.changed(rows()); redrawSoon(); };
   // A file picker as the page has them: a button-like label around a hidden input (its focus shows on the label).
   const chooser = (id, text, cls, label, multiple, onPick, accept = "") => {
     const input = el("input", { type: "file", id, class: "c2-file", multiple, ...(accept ? { accept } : {}), "aria-label": label });
@@ -280,10 +313,11 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
             : setsOf(all).includes(to) ? `The pack already has a set called ${to}.` : "";
           if (problem) { local.set(`${n}:set`, problem); redraw(`l-vset-${n}`); return; }
           local.delete(`${n}:set`);
-          renameSet(all, settings(), set, to);
+          // The settings are written afresh only when one picks from the set.
+          const picked = renameSet(all, settings(), set, to);
           renaming = null;
-          say(`Renamed set ${set} to ${to}, and the settings that pick from it. Its folders keep their names.`, true, to);
-          edit.settingsChanged();
+          say(`Renamed set ${set} to ${to}${picked ? ", and the settings that pick from it" : ""}. Its folders keep their names.`, true, to);
+          if (picked) edit.settingsChanged();
           commit(`l-vren-${n}`);
         }, { id: `l-vrenok-${n}`, class: "btn btn-primary btn-sm" }),
         btn("Cancel", () => { renaming = null; local.delete(`${n}:set`); redraw(`l-vren-${n}`); }, { id: `l-vrenno-${n}` })),
@@ -296,7 +330,7 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
     const def = list[0].row;
     section.append(el("ul", { class: "c2-lkvlist" }, ...list.map(({ row, i }, k) => variantItem(row, i, k, list, def, problem))));
     const full = list.length >= LIMITS.perSet || all.length >= LIMITS.variants;
-    const canCopy = filesUnder(def.dir, files()).length > 0;
+    const canCopy = ownFiles(def, all, files()).length > 0;
     section.append(el("div", { class: "c2-lkadd" },
       btn("Add a variant", () => {
         const made = newVariant(rows(), set, files());
@@ -319,7 +353,7 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
     const id = `l-${i}-v`;
     const mine = problem && new RegExp(`^variant\\.${i + 1}\\.`).test(problem.where) ? problem : null;
     const isOpen = opened === row;
-    const fl = variantFiles(row, k === 0 ? null : def, files());
+    const fl = variantFiles(row, k === 0 ? null : def, files(), rows());
     const summary = k === 0 ? `The default: ${plural(fl.length, "file")}` : changesText(fl);
     const li = el("li", { class: `c2-lkvar${mine ? " c2-bad" : ""}${isOpen ? " c2-open" : ""}` },
       picture(row, "c2-lkvpic") ?? el("span", { class: "c2-lkvpic c2-lkvnone", "aria-hidden": "true" }),
@@ -331,20 +365,37 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
       el("span", { class: "c2-lkvacts" },
         btn(isOpen ? "Done" : "Edit", () => { opened = isOpen ? null : row; redraw(isOpen ? `${id}edit` : `l-${i}-vname`); },
           { id: `${id}edit`, class: "c2-lact", "aria-expanded": isOpen ? "true" : "false", "aria-label": `${isOpen ? "Close" : "Edit"} ${row.name || row.id}` }),
-        btn("↑", () => { if (moveInSet(rows(), i, -1)) commit(list[k - 1] ? `l-${list[k - 1].i}-vup` : null); },
-          { id: `${id}up`, class: "c2-lact", disabled: k === 0, "aria-label": k === 1 ? `Make ${row.name || row.id} the default` : `Move ${row.name || row.id} up` }),
-        btn("↓", () => { if (moveInSet(rows(), i, 1)) commit(`l-${list[k + 1].i}-vdown`); },
-          { id: `${id}down`, class: "c2-lact", disabled: k === list.length - 1, "aria-label": `Move ${row.name || row.id} down` }),
+        btn("↑", () => {
+          if (!moveInSet(rows(), i, -1)) return;
+          if (k === 1) newDefault(def, row, list);
+          commit(list[k - 1] ? `l-${list[k - 1].i}-vup` : null);
+        }, { id: `${id}up`, class: "c2-lact", disabled: k === 0, "aria-label": k === 1 ? `Make ${row.name || row.id} the default` : `Move ${row.name || row.id} up` }),
+        btn("↓", () => {
+          if (!moveInSet(rows(), i, 1)) return;
+          if (k === 0) newDefault(row, list[1].row, list);
+          commit(`l-${list[k + 1].i}-vdown`);
+        }, { id: `${id}down`, class: "c2-lact", disabled: k === list.length - 1, "aria-label": `Move ${row.name || row.id} down` }),
         btn("Remove", () => {
           const all = rows();
           removed = { row, at: i };
           all.splice(i, 1);
           if (opened === row) opened = null;
+          if (k === 0 && list[1]) newDefault(row, list[1].row, list, true);
           commit("l-vputback");
         }, { id: `${id}remove`, class: "c2-lact", "aria-label": `Remove ${row.name || row.id}` })));
     if (mine) li.append(el("p", { class: "c2-msg err", role: "status", textContent: mine.message }));
     if (isOpen) li.append(editor(row, i, k, fl, mine));
     return li;
+  }
+
+  // A set's default changed: say so, and warn of the files the others took from the old one that
+  // the new one's folder hasn't (they now find none). The move or removal still stands; ↑/↓ or
+  // Put it back undoes it.
+  function newDefault(prev, next, list, gone = false) {
+    const lost = lostFallbacks(prev, next, list.map((x) => x.row).filter((r) => !gone || r !== prev), rows(), files());
+    const who = next.name || next.id;
+    if (lost.length) say(`${who} is the set's default now, but its folder lacks what the others took from ${prev.name || prev.id}: ${lostText(lost)}. Add those files to ${who}, or put the default back.`, false, next.set);
+    else if (!removed || removed.row !== prev) say(`${who} is the set's default now: the others fall back to its files.`, true, next.set);
   }
 
   function vfield(i, f, label, control, problem) {
@@ -366,20 +417,22 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
           const was = row.id;
           row.id = v.trim();
           // The settings that name it follow, unless another variant of the set still has the old id.
+          // ...and not onto an id the set already has (look.js then says it's taken).
           const kept = rows().some((r) => r !== row && r?.set === row.set && r.id === was);
-          if (typeof was === "string" && was !== row.id && !kept && renameId(settings(), row.set, was, row.id)) {
+          const taken = rows().some((r) => r !== row && r?.set === row.set && r.id === row.id);
+          if (typeof was === "string" && was !== row.id && !kept && !taken && renameId(settings(), row.set, was, row.id)) {
             say(`The settings that named ${was} now name ${row.id}.`, true, row.set);
             edit.settingsChanged();
           }
         } else row[f] = v;
-        commit(`l-${i}-v${f}`);
+        commitSoon();
       });
       return input;
     };
     const folders = foldersOf(files());
     const dir = el("select", { class: "c2-in", id: `l-${i}-vdir` },
       ...[...new Set([row.dir, ...folders])].filter((d) => typeof d === "string").map((d) => el("option", { value: d, textContent: d, selected: d === row.dir })));
-    dir.addEventListener("change", () => { row.dir = dir.value; commit(`l-${i}-vdir`); });
+    dir.addEventListener("change", () => { row.dir = dir.value; commitSoon(); });
     const pngs = files().map((f) => f.path).filter((p) => p.endsWith(".png"));
     const mineFirst = [...pngs.filter((p) => p.startsWith(`${row.dir}/`)), ...pngs.filter((p) => !p.startsWith(`${row.dir}/`))];
     const preview = el("select", { class: "c2-in", id: `l-${i}-vpreview` },
@@ -387,10 +440,15 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
       ...[...new Set([...(typeof row.preview === "string" && row.preview ? [row.preview] : []), ...mineFirst])].map((p) => el("option", { value: p, textContent: p, selected: p === row.preview })));
     preview.addEventListener("change", () => {
       if (preview.value) row.preview = preview.value; else delete row.preview;
-      commit(`l-${i}-vpreview`);
+      commitSoon();
     });
     const shotPath = `${row.dir}/preview.png`;
+    // The preview goes in the variant's folder, so that folder must take a PNG (assets/, not scripts/ or sounds/).
+    const shotBad = typeof row.dir !== "string" || !row.dir ? "Choose the variant's folder first: the preview is saved in it."
+      : pathProblem(shotPath) ? `A preview can't go in ${row.dir}: ${pathProblem(shotPath).message}`
+        : "";
     const putPreview = (data, how) => {
+      if (shotBad) { say(shotBad, false, row.set); redraw(`l-${i}-vpreview`); return; }
       edit.putFiles([{ path: shotPath, data }]);
       row.preview = shotPath;
       say(`${how} as ${shotPath}.`, true, row.set);
@@ -401,7 +459,8 @@ export function createVariantsPanel({ el, btn, rows, settings, look, files, edit
       putPreview(f.data, `Saved ${f.name}`);
     }, "image/png");
     const shot = btn("Use the stage", async () => {
-      const r = await edit.captureStage();
+      let r;
+      try { r = await edit.captureStage(); } catch { r = { problem: "The stage's frame couldn't be read: try again while it runs." }; }
       if (r.png) putPreview(r.png, "Saved the stage's frame");
       else { say(r.problem, false, row.set); redraw(`l-${i}-vshot`); }
     }, { id: `l-${i}-vshot`, class: "btn btn-secondary btn-sm" });

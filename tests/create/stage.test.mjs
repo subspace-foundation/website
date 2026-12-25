@@ -236,12 +236,17 @@ test("the line under the stage after a reload says whether the chat says it too"
 test("the live stage's frame is the client canvas's pixels as a PNG, or none before the client runs", async () => {
   const saved = { document: globalThis.document, HTMLCanvasElement: globalThis.HTMLCanvasElement, MutationObserver: globalThis.MutationObserver };
   const drawn = [];
+  const src = { blank: false };
   const made = (w, h) => ({ width: w, height: h });
   const fake = {
     body: { children: [] },
     createElement: () => ({
       width: 0, height: 0,
-      getContext: () => ({ drawImage: (src, x, y) => drawn.push([src, x, y]) }),
+      getContext: () => ({
+        drawImage: (src, x, y) => drawn.push([src, x, y]),
+        // What was drawn: the canvas's own pixels, or a cleared buffer (all zero, alpha too).
+        getImageData: () => ({ data: src.blank ? new Uint8ClampedArray(8) : Uint8ClampedArray.from([0, 0, 0, 255, 0, 9, 0, 255]) }),
+      }),
       toBlob(cb, type) { cb(type === "image/png" ? { arrayBuffer: async () => new Uint8Array([137, 80, this.width / 10]).buffer } : null); },
     }),
   };
@@ -254,6 +259,9 @@ test("the live stage's frame is the client canvas's pixels as a PNG, or none bef
     await s.run("v1");
     assert.deepEqual([...(await s.frame())], [137, 80, 128]);
     assert.deepEqual(drawn, [[canvas, 0, 0]]);
+    src.blank = true;
+    assert.equal(await s.frame(), null, "a cleared buffer, all black, is no frame");
+    src.blank = false;
     canvas = made(0, 0);
     assert.equal(await s.frame(), null, "an empty canvas has no frame");
     canvas = null;

@@ -260,6 +260,18 @@ export function stepTimes({ steps, every = GAP }) {
  * build.json, or throws with a sentence to show. `game`, for tests: the client's exports, already
  * loaded, with `info` as its build.json.
  */
+/**
+ * The Look tab's "Use the stage": { png } from the live client when it runs this pack, or
+ * { problem } saying what to do. `mode` is the stage's mode, `livePack` the pack id the client
+ * runs and `packId` the open pack's.
+ */
+export async function stageFrame(live, { mode, livePack, packId }) {
+  if (mode !== "live" || !live?.started) return { problem: "Switch the stage to the live client first: the preview is the frame it shows." };
+  if (livePack !== packId) return { problem: `The client is running ${livePack}, not this pack: reload the page to run this one.` };
+  const png = await live.frame();
+  return png ? { png } : { problem: "The client showed no frame to save yet: try again while the stage runs." };
+}
+
 export function createLiveStage({ host, base = "/create/client/", onStats, game: loaded = null, info: loadedInfo = null }) {
   let game = loaded;
   let info = loadedInfo;
@@ -327,7 +339,10 @@ export function createLiveStage({ host, base = "/create/client/", onStats, game:
     },
     /**
      * The frame the client shows now, as PNG bytes at its canvas's size, or null when it isn't
-     * running. Read from its canvas with drawImage (the browser keeps the last frame shown).
+     * running or gave a blank one. A WebGL canvas made without preserveDrawingBuffer may read as
+     * cleared once its frame is shown, so it is copied in an animation frame: the client's own
+     * callback, registered during the frame before, has drawn it just then. A copy all black (a
+     * cleared buffer) counts as none.
      */
     async frame() {
       const c = started ? host.querySelector("canvas") : null;
@@ -335,7 +350,10 @@ export function createLiveStage({ host, base = "/create/client/", onStats, game:
       const out = document.createElement("canvas");
       out.width = c.width;
       out.height = c.height;
-      out.getContext("2d").drawImage(c, 0, 0);
+      const g = out.getContext("2d");
+      await new Promise((resolve) => (globalThis.requestAnimationFrame ?? setTimeout)(() => { g.drawImage(c, 0, 0); resolve(); }));
+      const px = g.getImageData?.(0, 0, out.width, out.height).data;
+      if (px && !px.some((v, n) => n % 4 !== 3 && v !== 0)) return null;
       const blob = await new Promise((resolve) => out.toBlob(resolve, "image/png"));
       return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
     },

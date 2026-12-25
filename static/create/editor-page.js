@@ -11,7 +11,7 @@ import { layoutBoxes, offScreenAnywhere, SCREENS } from "./layout.js";
 import { writeDesign, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
 import { createLiveStage, detect, missingText, meterRows, soundRow, healthText, OverrunWindow, EVENTS, SCENES,
-  GAP, createPlanRunner, createStageEvents, wireTimed } from "./stage.js";
+  GAP, createPlanRunner, createStageEvents, wireTimed, stageFrame } from "./stage.js";
 import { createWhenView } from "./when-page.js";
 import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
@@ -56,6 +56,12 @@ export function soundSeconds(files, path) {
 }
 
 /** The line under the assets about the pack's size: { text, warn }, `warn` past the 2.5 MiB advice. */
+/** The manifest fields a save writes afresh: the Details' fields, and the Look tab's variants and
+ *  settings once it changed them (null until then: the manifest's own are kept as written). */
+export function savedSet(session) {
+  return { ...session.set, ...(session.variant ? { variant: session.variant } : {}), ...(session.look ? { setting: session.look } : {}) };
+}
+
 export function packSizeNote(bytes) {
   return {
     text: `The pack is ${kib(bytes)} of 4 MiB. A pack an arena requires should be at most 2.5 MiB, so it downloads in a few seconds. Images are PNG or BMP; a grid font is an image of 16 × 6 cells. Sounds are WAV, WA2 or Ogg Vorbis.`,
@@ -215,9 +221,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   async function bytesNow() {
     filesView.flush();
-    // The Look tab's variants and settings, once changed, go into the manifest beside the Details' fields.
-    const set = { ...session.set, ...(session.variant ? { variant: session.variant } : {}), ...(session.look ? { setting: session.look } : {}) };
-    return packBytes(session.report, { files: await filesNow(), set });
+    return packBytes(session.report, { files: await filesNow(), set: savedSet(session) });
   }
 
   async function save() {
@@ -1026,12 +1030,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       scheduleSave();
       renderAssets();
     },
-    captureStage: async () => {
-      if (mode !== "live" || !live?.started) return { problem: "Switch the stage to the live client first: the preview is the frame it shows." };
-      if (livePack !== session?.packId) return { problem: `The client is running ${livePack}, not this pack: reload the page to run this one.` };
-      const png = await live.frame();
-      return png ? { png } : { problem: "The client showed no frame to save yet." };
-    },
+    captureStage: () => stageFrame(live, { mode, livePack, packId: session?.packId }),
   });
   const when = createWhenView({
     $, el, ed: () => ed,
