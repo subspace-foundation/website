@@ -862,6 +862,102 @@ test("the Made list isn't drawn again for every change once the panel is done", 
   assert.equal(t.host.all().find((x) => x.tagName === "LI"), first);
 });
 
+test("Finish keeps a timer changed by hand as it is, makes no second one, and says so", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  t.ed.select("timer");
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer").x = 40; }); // dragged on the stage in Try it
+  const started = t.p.buildsStarted;
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "Made");
+  assert.equal(t.p.buildsStarted, started, "nothing made");
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-box", "timer-text"]);
+  assert.deepEqual(t.ed.design.counters.map((c) => c.id), ["timer"]);
+  assert.equal(t.ed.element("timer").x, 40);
+  assert.match(t.host.textContent, /timer was changed by hand, so it's kept as you left it, and no second timer was made/);
+  assert.equal(t.host.all().filter((x) => x.tagName === "LI").length, 4, "its parts are listed");
+  await t.button("Back to the editor").click();
+  assert.equal(t.log.done.parts.elements[0].id, "timer");
+});
+
+test("Finish keeps the build the design shows, an undone one included", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  t.ed.select("timer");
+  const numbers = t.labelled("Numbers");
+  numbers.value = "#ff0000";
+  await numbers.fire("input");
+  await t.settle();
+  t.ed.undo();
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer").x = 40; });
+  for (let i = 0; i < 3; i++) await t.button("Next").click();
+  await t.button("Finish").click();
+  await t.settle();
+  assert.match(t.host.textContent, /kept as you left it/);
+  await t.button("Back to the editor").click();
+  assert.equal(t.log.done.parts.elements.find((e) => e.id === "timer-text").opts.color, "#ffffff", "the build the design shows, not the last one made");
+});
+
+test("Change the answers after keeping a hand-changed timer makes a new one beside it from them", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  t.ed.select("timer");
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer").x = 40; });
+  await t.button("Finish").click();
+  await t.settle();
+  await t.button("Change the answers").click();
+  assert.doesNotMatch(t.host.textContent, /kept as you left it/);
+  await t.button("Finish").click();
+  await t.settle();
+  assert.match(t.host.textContent, /kept as you left it/, "still no answer changed: still kept");
+  assert.ok(!t.ed.element("timer_2"));
+  await t.button("Change the answers").click();
+  await t.button("Back").click();
+  await t.pick("When it starts", "tone");
+  assert.match(t.host.textContent, /timer was changed by hand, so it's yours now/);
+  await t.button("Next").click();
+  await t.button("Finish").click();
+  await t.settle();
+  assert.ok(t.ed.element("timer_2"));
+  assert.equal(t.ed.element("timer").x, 40);
+  assert.doesNotMatch(t.host.textContent, /kept as you left it/);
+});
+
+test("an answer that takes away a part the author's own rules or layers name says so", async () => {
+  const t = panel();
+  await t.settle();
+  assert.match(t.host.textContent, /A part of it you delete comes back with the next answer/);
+  t.ed.addRule({ id: "r7", when: "counter.timer.end", actions: [] });
+  t.ed.change((d) => { d.elements.push({ id: "mine", type: "text", text: "{counter.timer:clock}", x: 0, y: 0, opts: {} }); });
+  await t.button("The arena's timer").click();
+  await t.settle();
+  assert.match(t.msg(), /Rule r7 still names counter timer; Layer mine still names counter timer: these answers no longer make them/);
+  await t.button("Down to zero").click();
+  await t.settle();
+  assert.equal(t.msg(), "", "the counter is back");
+});
+
+test("taking away a layer the author's rule names says so, and nothing when none does", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  await t.button("Box with a title").click();
+  await t.settle();
+  t.ed.addRule({ id: "r7", when: "load", actions: [{ act: "hide", element: "timer-title" }] });
+  await t.button("In a box").click();
+  await t.settle();
+  assert.match(t.msg(), /Rule r7 still names layer timer-title: these answers no longer make it/);
+  await t.button("Just the numbers").click();
+  await t.settle();
+  assert.equal(t.msg(), "", "timer-title was gone already; nothing of the author's names timer-box");
+});
+
 test("after Undo to a timer left to the author, the note names it", async () => {
   const t = panel();
   await t.settle();

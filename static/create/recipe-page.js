@@ -32,6 +32,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   const builds = []; // the builds a kept state shows or whose files are in the pack, each once, oldest first
   let at = 0; // the step shown, an index into stepsFor(...)
   let finished = false;
+  let kept = null; // the build Finish left as the author changed it, for the Made list
+  let dangling = ""; // the author's parts still naming one the last answers took away
   let trying = false; // the stage runs "Jump to the last seconds", not the design
   let gen = 0;
   let busy = Promise.resolve();
@@ -170,6 +172,35 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   const packFonts = () => { const mine = ours()?.files || []; return fonts().map((f) => f.path).filter((p) => !mine.includes(p)); };
   const problems = () => recipe.problems(answers);
 
+  /**
+   * When these answers took away a counter or layer the last build had (the arena's timer needs no
+   * counter; just the numbers need no box or title), the author's own rules and layers that still
+   * name it, said as one line; "" when none does.
+   */
+  function stillNamed(before, p) {
+    // By kind: the timer's layer group and its counter may share an id.
+    const now = Object.fromEntries(KINDS.map((k) => [k, new Set(p[k].map((x) => x.id))]));
+    const counters = before.counters.filter((id) => !now.counters.has(id));
+    const elements = before.elements.filter((id) => !now.elements.has(id));
+    if (!counters.length && !elements.length) return "";
+    const d = ed().design;
+    const esc = (id) => id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const names = (json, id, kind) => kind === "counter"
+      ? new RegExp(`counter\\.${esc(id)}(?![\\w])|"counter":"${esc(id)}"`).test(json)
+      : json.includes(JSON.stringify(id));
+    const hits = [];
+    for (const [k, label] of [["rules", "Rule"], ["elements", "Layer"]]) {
+      for (const x of d[k] || []) {
+        if (now[k].has(x.id)) continue;
+        const json = JSON.stringify({ ...x, id: undefined });
+        const gone = [...counters.filter((id) => names(json, id, "counter")).map((id) => `counter ${id}`),
+          ...elements.filter((id) => names(json, id, "element")).map((id) => `layer ${id}`)];
+        if (gone.length) hits.push(`${label} ${x.id} still names ${gone.join(" and ")}`);
+      }
+    }
+    return hits.length ? `${hits.slice(0, 3).join("; ")}${hits.length > 3 ? `, and ${hits.length - 3} more` : ""}: these answers no longer make ${hits.length === 1 ? "it" : "them"}.` : "";
+  }
+
   // Builds made again in a row because the design or a file changed while one was being made.
   const MAX_TRIES = 5;
   /** Builds the parts for the answers and puts them in the design, in place of the last build's. */
@@ -205,6 +236,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         }, { merge: `recipe:${recipe.id}` });
       } finally { applying = false; }
       remember(p); // also when the design held it already (no change)
+      dangling = before ? stillNamed(before, p) : ""; // a changed before has no ids
       syncFiles();
       const splitNow = before?.changed ? owner?.elements[0]?.id ?? null : null;
       parts = p;
@@ -241,7 +273,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const mine = p[step.id];
     // A later step can't be reached past a problem in this one; one in another step is shown too.
     const other = Object.entries(p).find(([k]) => k !== step.id);
-    say(mine || (other ? `${steps().find((s) => s.id === other[0])?.title ?? "Another step"}: ${other[1]}` : ""), !!(mine || other));
+    const problem = mine || (other ? `${steps().find((s) => s.id === other[0])?.title ?? "Another step"}: ${other[1]}` : "");
+    say(problem || dangling, !!problem);
     nextBtn.disabled = !!mine;
   }
 
@@ -522,9 +555,11 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         if (problems()[step.id]) return;
         if (last) {
           await idle();
-          // Parts undone, deleted or changed since the last build are made again from the answers,
-          // so the Made list is true.
-          if (parts && !showsLastBuild()) { await rebuild(); await idle(); }
+          // A timer changed by hand stays as the author left it: Finish makes no second one beside
+          // it. Parts undone or deleted since the last build are made again from the answers, so
+          // the Made list is true.
+          kept = parts && ours()?.changed ? cur : null;
+          if (!kept && parts && !showsLastBuild()) { await rebuild(); await idle(); }
           finished = true;
           render();
           return;
@@ -544,21 +579,23 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       msg,
       el("p", { class: "c2-rnav" }, back, nextBtn),
       ...((splitShown = splitOn()) ? [el("p", { class: "c2-note", textContent: `${split} was changed by hand, so it's yours now: these answers make a new timer beside it. Delete one in the Design tab if you don't want both.` })] : []),
-      el("p", { class: "c2-note", textContent: "The timer's parts are rebuilt from these answers, so finish here before changing them by hand." }),
+      el("p", { class: "c2-note", textContent: "The timer's parts are rebuilt from these answers, so finish here before changing them by hand. A part of it you delete comes back with the next answer." }),
     );
     refresh();
   }
 
   function renderMade() {
-    const list = parts?.made ?? [];
+    const shown = kept ?? parts;
+    const list = shown?.made ?? [];
     host.replaceChildren(
       el("p", { class: "c2-rkicker muted", textContent: `Recipe: ${recipe.title}` }),
       el("h2", { class: "c2-sub c2-first", tabindex: "-1", textContent: "Made" }),
+      ...(kept ? [el("p", { class: "c2-note", textContent: `${kept.elements[0]?.id ?? "The timer"} was changed by hand, so it's kept as you left it, and no second timer was made: answers given after the change aren't in it. To have them, change the answers: the next answer makes a new timer beside it.` })] : []),
       el("p", { class: "c2-note", textContent: "Everything the recipe made is a normal part of the design now: change any of it in the editor." }),
       el("ul", { class: "c2-rmade" }, ...list.map((m) => el("li", {}, el("strong", { textContent: m.what }), el("span", { class: "muted", textContent: m.where })))),
       el("p", { class: "c2-rnav" },
         el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Change the answers", onclick: () => { finished = false; render(); } }),
-        el("button", { type: "button", class: "btn btn-primary btn-sm", textContent: "Back to the editor", onclick: () => { stopSync(); onDone(list, parts); } })),
+        el("button", { type: "button", class: "btn btn-primary btn-sm", textContent: "Back to the editor", onclick: () => { stopSync(); onDone(list, shown); } })),
     );
   }
 
