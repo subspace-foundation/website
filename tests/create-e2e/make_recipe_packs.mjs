@@ -1,5 +1,5 @@
-// Makes packs from what the HUD timer recipe builds (recipes.js), with the shipped runtime, for
-// oss-pack to check and run headless:
+// Makes packs from what the HUD timer and streak banner recipes build (recipes.js), with the
+// shipped runtime, for oss-pack to check and run headless:
 //   node tests/create-e2e/make_recipe_packs.mjs <out-dir>
 // writes <out-dir>/<name>.zip for each pack below and prints {name: file count} as JSON.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
 import { designerFiles, withPack, MAIN_LUA_STUB } from "../../static/create/design.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
-import { HUD_TIMER, applyRecipe } from "../../static/create/recipes.js";
+import { HUD_TIMER, STREAK_BANNER, applyRecipe } from "../../static/create/recipes.js";
 
 const out = process.argv[2];
 if (!out) { console.error("usage: make_recipe_packs.mjs <out-dir>"); process.exit(2); }
@@ -16,7 +16,7 @@ const runtime = await readFile(new URL("../../static/create/designer/runtime.lua
 
 const meta = (id) => ({
   pack_id: `e2e.recipe-${id}`, version: "1.0.0", name: `Recipe ${id}`, api_version: 2,
-  description: `A HUD timer recipe test pack (${id}).`, authors: ["Open SubSpace contributors"], license: "MIT", homepage: "",
+  description: `A recipe test pack (${id}).`, authors: ["Open SubSpace contributors"], license: "MIT", homepage: "",
 });
 
 // oss-pack has no HUD panels, so the pack's own Lua stands in for the client: oss.hud_panel prints
@@ -50,6 +50,45 @@ function on_draw_hud(ui)
 end
 `;
 
+// The banner's packs: the same panels, and each frame's texts with the alpha the runtime gave them
+// (`banner "TRIPLE KILL"@1 "3 IN A ROW"@0.85`, or `banner -` when none), printed when they change.
+// Kills come from the pack's own Lua at the times given: "k" a kill of mine, "d" my death.
+const bannerStub = (packId, plan) => panelStub(packId, 1).replace(/function on_draw_hud\(ui\)[\s\S]*$/, `function on_draw_hud(ui)
+  local seen = {}
+  local text = ui.text
+  ui.text = function(x, y, s, o)
+    if s ~= '' then seen[#seen + 1] = string.format('%q@%s', s, tostring(o and o.alpha or 1)) end
+    return text(x, y, s, o)
+  end
+  ui.slot = function(full)
+    local name = string.sub(full, 1, #OWN) == OWN and string.sub(full, #OWN + 1) or nil
+    local spec = name and placed[name]
+    if not spec then return nil end
+    return { x = 100, y = 200, w = spec.w, h = spec.h, shown = true, by = 'player' }
+  end
+  design.on_draw_hud(ui)
+  local line = 'banner ' .. (#seen > 0 and table.concat(seen, ' ') or '-')
+  if line ~= shown then shown = line; print(line) end
+end
+local t = 0
+local plan = { ${plan.map(([at, what]) => `{ ${at}, '${what}' }`).join(", ")} }
+local next = 1
+function on_tick(dt)
+  design.on_tick(dt)
+  t = t + dt
+  while plan[next] and t >= plan[next][1] do
+    local mine = plan[next][2] == 'k'
+    design.fire('kill', { killer = { pid = mine and 0 or 1 }, killed = { pid = mine and 1 or 0 } })
+    next = next + 1
+  end
+end
+`);
+
+const bannerAnswers = (change) => {
+  const a = STREAK_BANNER.start(BLANK_DESIGN);
+  return { ...a, ...change, titles: { ...a.titles, ...(change.titles || {}) }, sounds: { ...a.sounds, ...(change.sounds || {}) } };
+};
+
 const answers = (change) => {
   const a = HUD_TIMER.start(BLANK_DESIGN);
   return { ...a, ...change, sounds: { ...a.sounds, ...(change.sounds || {}) } };
@@ -75,17 +114,32 @@ const PACKS = {
   },
   // The arena's timer: no counter and no rules, only the {scores.timer} token.
   arena: { answers: answers({ count: "arena", style: "client", anchor: "right" }) },
+  // The banner from a streak of 3, a rising tone with each and sparks at my ship; the end of a
+  // streak shows STREAK OVER with a falling tone. Kills at 0.5, 1, 1.5 and 2 s; my death at 3 s;
+  // a kill at 4 s (a streak of 1: no banner), then nothing past the banner's 2 s and its fade.
+  "banner-streak": {
+    recipe: STREAK_BANNER,
+    answers: bannerAnswers({ ended: true, sounds: { kill: { kind: "tone", tone: "up" }, ended: { kind: "tone", tone: "down" } } }),
+    plan: [[0.5, "k"], [1, "k"], [1.5, "k"], [2, "k"], [3, "d"], [4, "k"]],
+  },
+  // From a streak of 6 only, just the words: eight kills, the last three each GODLIKE with the streak's count.
+  "banner-six": {
+    recipe: STREAK_BANNER,
+    answers: bannerAnswers({ from: 6, shape: "text", burst: "none", anchor: "bottom-right", seconds: 1 }),
+    plan: [[0.3, "k"], [0.6, "k"], [0.9, "k"], [1.2, "k"], [1.5, "k"], [1.8, "k"], [2.4, "k"], [3, "k"]],
+  },
 };
 
 await mkdir(out, { recursive: true });
 const summary = {};
 for (const [name, p] of Object.entries(PACKS)) {
-  const problems = HUD_TIMER.problems(p.answers);
+  const recipe = p.recipe ?? HUD_TIMER;
+  const problems = recipe.problems(p.answers);
   if (Object.keys(problems).length) { console.error(name, JSON.stringify(problems)); process.exit(1); }
-  const parts = await HUD_TIMER.build(p.answers, BLANK_DESIGN);
+  const parts = await recipe.build(p.answers, BLANK_DESIGN);
   const packId = meta(name).pack_id;
   const design = withPack(applyRecipe(BLANK_DESIGN, parts), packId);
-  const main = `${MAIN_LUA_STUB}\n${panelStub(packId, p.grow ?? 1)}`;
+  const main = `${MAIN_LUA_STUB}\n${p.plan ? bannerStub(packId, p.plan) : panelStub(packId, p.grow ?? 1)}`;
   const files = designerFiles(design, runtime, main);
   files.push({ path: "scripts/main.lua", data: enc.encode(main) });
   files.push(...parts.files);

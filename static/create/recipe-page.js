@@ -4,20 +4,21 @@
 // recipe made and where each part now lives. The design is a normal one throughout: the editor
 // saves it as it changes, and Undo takes back a change.
 
-import { applyRecipe, partIds, stepsFor, timerStyles, digitFont, lastSecondsParts, timerSoundRoles, TIMER_COUNTS, TIMER_MOMENTS, TIMER_SHAPES, TIMER_SIZES, TIMER_SOUNDS, ANCHOR_WORDS } from "./recipes.js";
+import { applyRecipe, partIds, stepsFor, digitFont, lastSecondsParts, timerSoundRoles, TIMER_COUNTS, TIMER_MOMENTS, TIMER_SHAPES, TIMER_SIZES, TIMER_SOUNDS, ANCHOR_WORDS,
+  STREAK_TIERS, UNDER_ENERGY, BANNER_SHAPES, BANNER_SIZES, BANNER_SOUNDS, BANNER_BURSTS, bannerSoundRoles, bannerTiers } from "./recipes.js";
 import { KEYS } from "./rules.js";
 import { ANCHORS } from "./editor.js";
 import { TONES, wavBytes, wavePlayer, soundPath, oggPath } from "./sounds.js";
 
-const SAMPLE = "1:23";
-// The tone each sound starts with: a bell to start, a blip a second, the alarm at the end.
-const TONE_FOR = { start: "ding", tick: "blip", end: "alarm" };
+// The tone each sound starts with: a bell to start, a blip a second, the alarm at the end; a rising
+// tone with a banner, a falling one when the streak ends.
+const TONE_FOR = { start: "ding", tick: "blip", end: "alarm", kill: "up", ended: "down" };
 
 /**
  * The recipe panel. `host` is the column it draws in; `ed()` the editor. The rest come from the
  * editor page: `putFiles(list)` and `dropFiles(paths)` change the pack's files, `fonts()` lists the
- * pack's grid fonts ({ path, width, height }), `fileBytes(path)` reads one, `sounds()` lists the
- * pack's sounds, `addSounds(files)` adds the author's own (resolving to their paths), `canFire()`
+ * pack's grid fonts ({ path, width, height }), `fileBytes(path)` reads one, `paths()` lists every
+ * file of the pack (the files the recipe makes keep clear of them), `sounds()` lists the pack's sounds, `addSounds(files)` adds the author's own (resolving to their paths), `canFire()`
  * says whether the live stage runs this pack, `fire(plan)` makes moments happen on it,
  * `restart()` saves and reloads the pack on it, `tryDesign(design)` runs a design on it without
  * keeping it, `onDone(made)` closes the panel, `alive()` says whether the panel is still open on
@@ -33,7 +34,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   let at = 0; // the step shown, an index into stepsFor(...)
   let finished = false;
   let kept = null; // the build Finish left as the author changed it, for the Made list
-  let dangling = ""; // the author's parts still naming one the last answers took away
+  let behind = false; // the last answers' build gave up: the design holds an earlier one
+  const gone = { counters: new Set(), elements: new Set() }; // ids the answers took away and haven't made again
   let trying = false; // the stage runs "Jump to the last seconds", not the design
   let gen = 0;
   let busy = Promise.resolve();
@@ -60,8 +62,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
 
   /*
    * Which build the design shows is followed, not guessed. Each design state seen while the panel is
-   * open that Undo or Redo can still reach is kept with the build it shows (forget). A build puts its state there. Undo and Redo come back to a
-   * state seen before, and show its build. Any other change is a hand edit to the state before it,
+   * open is kept with the build it shows, while Undo or Redo can still reach it (see forget). A
+   * build puts its state there. Undo and Redo come back to a state seen before, and show its build. Any other change is a hand edit to the state before it,
    * and shows the same build. Of that build, a part there in another form (changed, or deleted and a
    * new part given its id) is a hand change; a part deleted is simply made again; and a part with
    * an id the build doesn't have is someone else's, whatever other build had it.
@@ -109,7 +111,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   /**
    * The ids and files in the design that are still the recipe's, as partIds: those of the build the
    * design shows. A part or a used file of it changed by hand makes all of it the author's: the next
-   * build takes none of its places, ids or files, and makes a new timer beside it.
+   * build takes none of its places, ids or files, and makes a new one beside it.
    */
   function ours() {
     if (!cur) return null;
@@ -162,10 +164,11 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     track();
     syncFiles();
     if (split && !finished && splitShown !== splitOn()) render(); // Undo past the split, or back
+    else refresh(); // the warning, as the design now is
   });
   let split = null; // the id of a last build left to the author, for the note
   let splitShown = false;
-  // The note shows while the design holds that timer and the build it shows isn't it (Undo past the
+  // The note shows while the design holds that part and the build it shows isn't it (Undo past the
   // split gives it back to the recipe).
   const splitOn = () => !!split && (ed().design.elements || []).some((e) => e.id === split) && cur?.elements[0]?.id !== split;
   // The pack's grid fonts, less the one this recipe made (offered as its number style already).
@@ -173,32 +176,31 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   const problems = () => recipe.problems(answers);
 
   /**
-   * When these answers took away a counter or layer the last build had (the arena's timer needs no
-   * counter; just the numbers need no box or title), the author's own rules and layers that still
-   * name it, said as one line; "" when none does.
+   * When the answers took away a counter or layer an earlier build had (the arena's timer needs no
+   * counter; just the numbers need no box or title) and the design has none by that id now, the
+   * author's own rules and layers that still name it, said as one line; "" when none does. Worked
+   * out from the design as it is, so it goes once the author mends the rule or Undo brings the part
+   * back, and stays while a rule still names it.
    */
-  function stillNamed(before, p) {
-    // By kind: the timer's layer group and its counter may share an id.
-    const now = Object.fromEntries(KINDS.map((k) => [k, new Set(p[k].map((x) => x.id))]));
-    const counters = before.counters.filter((id) => !now.counters.has(id));
-    const elements = before.elements.filter((id) => !now.elements.has(id));
-    if (!counters.length && !elements.length) return "";
+  function stillNamed() {
+    if (!gone.counters.size && !gone.elements.size) return "";
     const d = ed().design;
-    const esc = (id) => id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const names = (json, id, kind) => kind === "counter"
-      ? new RegExp(`counter\\.${esc(id)}(?![\\w])|"counter":"${esc(id)}"`).test(json)
-      : json.includes(JSON.stringify(id));
+    // By kind: a timer's layer group and its counter may share an id.
+    const missing = (k) => { const ids = new Set((d[k] || []).map((x) => x.id)); return [...gone[k]].filter((id) => !ids.has(id)); };
+    const counters = missing("counters"), elements = missing("elements");
+    if (!counters.length && !elements.length) return "";
+    const mine = ours();
     const hits = [];
     for (const [k, label] of [["rules", "Rule"], ["elements", "Layer"]]) {
       for (const x of d[k] || []) {
-        if (now[k].has(x.id)) continue;
-        const json = JSON.stringify({ ...x, id: undefined });
-        const gone = [...counters.filter((id) => names(json, id, "counter")).map((id) => `counter ${id}`),
-          ...elements.filter((id) => names(json, id, "element")).map((id) => `layer ${id}`)];
-        if (gone.length) hits.push(`${label} ${x.id} still names ${gone.join(" and ")}`);
+        if (mine?.[k].includes(x.id)) continue;
+        const r = refsOf(x);
+        const names = [...counters.filter((id) => r.counters.has(id)).map((id) => `counter ${id}`),
+          ...elements.filter((id) => r.elements.has(id)).map((id) => `layer ${id}`)];
+        if (names.length) hits.push(`${label} ${x.id} still names ${names.join(" and ")}`);
       }
     }
-    return hits.length ? `${hits.slice(0, 3).join("; ")}${hits.length > 3 ? `, and ${hits.length - 3} more` : ""}: these answers no longer make ${hits.length === 1 ? "it" : "them"}.` : "";
+    return hits.length ? `${hits.slice(0, 3).join("; ")}${hits.length > 3 ? `, and ${hits.length - 3} more` : ""}: the answers no longer make ${hits.length === 1 ? "it" : "them"}.` : "";
   }
 
   // Builds made again in a row because the design or a file changed while one was being made.
@@ -207,6 +209,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   function rebuild(tries = 0) {
     const again = () => {
       if (tries < MAX_TRIES) return rebuild(tries + 1);
+      behind = true;
       say("The recipe couldn't make that while the pack kept changing: change an answer to try again.", true);
     };
     const g = ++gen;
@@ -236,11 +239,16 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         }, { merge: `recipe:${recipe.id}` });
       } finally { applying = false; }
       remember(p); // also when the design held it already (no change)
-      dangling = before ? stillNamed(before, p) : ""; // a changed before has no ids
+      // What these answers took away (a changed before has no ids: the author's parts are theirs).
+      for (const k of ["counters", "elements"]) {
+        for (const id of before?.[k] ?? []) gone[k].add(id);
+        for (const x of p[k]) gone[k].delete(x.id);
+      }
       syncFiles();
       const splitNow = before?.changed ? owner?.elements[0]?.id ?? null : null;
       parts = p;
-      // The note on a timer left to the author is new: draw the step again to show it.
+      behind = false;
+      // The note on a part left to the author is new: draw the step again to show it.
       if (splitNow) { split = splitNow; render(); } else refresh();
     }).catch((e) => say(`The recipe couldn't make that: ${e.message}`, true));
     return busy;
@@ -274,7 +282,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     // A later step can't be reached past a problem in this one; one in another step is shown too.
     const other = Object.entries(p).find(([k]) => k !== step.id);
     const problem = mine || (other ? `${steps().find((s) => s.id === other[0])?.title ?? "Another step"}: ${other[1]}` : "");
-    say(problem || dangling, !!problem);
+    say(problem || stillNamed(), !!problem);
     nextBtn.disabled = !!mine;
   }
 
@@ -302,7 +310,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     return el("label", { class: "c2-rinline" }, i, el("span", { textContent: label }));
   };
 
-  // A clock sample in a number style, tinted with the timer's colour as the client tints a grid font.
+  // The recipe's sample in a lettering style, tinted with its colour as the client tints a grid font.
+  const SAMPLE = recipe.sample;
   function sample(style) {
     if (style.id === "client") {
       // Through the style property: the site's CSP refuses style attributes.
@@ -356,7 +365,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
 
   function drawGallery() {
     if (typeof host.querySelectorAll !== "function") return;
-    const styles = timerStyles(packFonts());
+    const styles = recipe.styles(packFonts());
     for (const c of host.querySelectorAll("canvas.c2-rsample")) {
       const style = styles.find((s) => s.id === c.getAttribute("data-style"));
       if (style && fontPixels.get(style.id)) paint(c, style);
@@ -418,9 +427,37 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     return field(s.label, el("div", { class: "c2-rinline" }, kindSel, extra, file));
   }
 
+  // The lettering styles as buttons, each showing the recipe's sample in it.
+  function gallery(label) {
+    const styles = recipe.styles(packFonts());
+    return field(label, el("div", { class: "c2-rgallery", role: "group", "aria-label": label },
+      ...styles.map((st) => el("button", {
+        type: "button", class: "c2-rstyle", "aria-pressed": st.id === answers.style ? "true" : "false", title: st.label,
+        onclick: () => set("style", st.id, { redraw: true }),
+      }, sample(st), el("span", { textContent: st.label })))),
+    styles.length > 6 ? null : "The pack's own grid fonts show here too.");
+  }
+
+  const placeRows = (thing, sizes, where = `8 units in from the edges`) => [
+    field("Starts at", el("div", { class: "c2-rgrid", role: "group", "aria-label": "Where it starts" },
+      ...ANCHORS.map((a) => el("button", {
+        type: "button", class: "btn btn-secondary btn-sm", "aria-label": ANCHOR_WORDS[a], title: ANCHOR_WORDS[a],
+        "aria-pressed": a === answers.anchor ? "true" : "false", onclick: () => set("anchor", a, { redraw: true }),
+      }, el("span", { class: "c2-rdot", "aria-hidden": "true" })))),
+    `The ${ANCHOR_WORDS[answers.anchor]} of the screen, ${where}. Where a part of the client's own HUD is there, the client moves ${thing} to the nearest free place along that edge.`),
+    field("Size", seg("Size", sizes, answers.size, (v) => set("size", v, { redraw: true })),
+      "Players can make it up to four times bigger, or smaller, in the client's layout editor."),
+  ];
+
+  const check = (label, key, text) => el("label", { class: "c2-rinline" }, (() => {
+    const c = el("input", { type: "checkbox", class: "c2-check", checked: !!answers[key], "aria-label": label });
+    c.addEventListener("change", () => set(key, c.checked, { redraw: true }));
+    return c;
+  })(), el("span", { textContent: text }));
+
   // ---- the steps -------------------------------------------------------------------------------
 
-  const QUESTIONS = {
+  const TIMER_QUESTIONS = {
     count: () => {
       const counting = answers.count !== "arena";
       const help = TIMER_COUNTS.find((c) => c.id === answers.count)?.help;
@@ -445,48 +482,88 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     ],
     look: () => {
       const counting = answers.count !== "arena";
-      const styles = timerStyles(packFonts());
       return [
         field("Shape", seg("Shape", TIMER_SHAPES, answers.shape, (v) => set("shape", v, { redraw: true })), TIMER_SHAPES.find((s) => s.id === answers.shape)?.help),
         answers.shape === "titled" ? field("Title", input({ value: answers.title, maxLength: 24, "aria-label": "Title" }, (v) => set("title", v))) : null,
-        field("Number style", el("div", { class: "c2-rgallery", role: "group", "aria-label": "Number style" },
-          ...styles.map((st) => el("button", {
-            type: "button", class: "c2-rstyle", "aria-pressed": st.id === answers.style ? "true" : "false", title: st.label,
-            onclick: () => set("style", st.id, { redraw: true }),
-          }, sample(st), el("span", { textContent: st.label })))),
-        styles.length > 6 ? null : "The pack's own grid fonts show here too."),
+        gallery("Number style"),
         field("Colours", el("div", { class: "c2-rinline" }, colour("Numbers", "color"), answers.shape === "plain" ? null : colour("Box", "back"))),
         counting ? field("Last seconds", el("div", { class: "c2-rinline" },
-          el("label", { class: "c2-rinline" }, (() => {
-            const c = el("input", { type: "checkbox", class: "c2-check", checked: !!answers.warn, "aria-label": "Warn in the last seconds" });
-            c.addEventListener("change", () => set("warn", c.checked, { redraw: true }));
-            return c;
-          })(), el("span", { textContent: "Turn" })),
+          check("Warn in the last seconds", "warn", "Turn"),
           answers.warn ? colour("for the last", "warnColor") : null,
           answers.warn ? input({ type: "number", class: "c2-in c2-num", min: 1, max: 60, value: answers.warnAt, inputMode: "numeric", "aria-label": "How many seconds" }, (v) => set("warnAt", Number(v))) : null,
           answers.warn ? el("span", { textContent: "seconds" }) : null)) : null,
       ];
     },
-    place: () => [
-      field("Starts at", el("div", { class: "c2-rgrid", role: "group", "aria-label": "Where it starts" },
-        ...ANCHORS.map((a) => el("button", {
-          type: "button", class: "btn btn-secondary btn-sm", "aria-label": ANCHOR_WORDS[a], title: ANCHOR_WORDS[a],
-          "aria-pressed": a === answers.anchor ? "true" : "false", onclick: () => set("anchor", a, { redraw: true }),
-        }, el("span", { class: "c2-rdot", "aria-hidden": "true" })))),
-      `The ${ANCHOR_WORDS[answers.anchor]} of the screen, 8 units in from the edges. Where a part of the client's own HUD is there, the client moves the box to the nearest free place along that edge.`),
-      field("Size", seg("Size", TIMER_SIZES, answers.size, (v) => set("size", v, { redraw: true })),
-        "Players can make it up to four times bigger, or smaller, in the client's layout editor."),
-    ],
+    place: () => placeRows("the box", TIMER_SIZES),
     sounds: () => {
       const counting = answers.count !== "arena";
       if (!counting) return [el("p", { class: "c2-note", textContent: "The arena's timer starts and stops on its own, so this timer has no moments to play sounds at. Rules in the When tab can play sounds at other moments." })];
       const roles = timerSoundRoles(answers);
       return TIMER_SOUNDS.filter((s) => roles.includes(s.id)).map(soundRow);
     },
-    try: () => tryRows(),
+    try: () => timerTry(),
   };
 
-  function tryRows() {
+  const BANNER_QUESTIONS = {
+    when: () => [
+      field("First at a streak of", seg("First at a streak of", STREAK_TIERS.map((t) => ({ id: t, label: String(t) })), answers.from,
+        (v) => set("from", v, { redraw: true })),
+      `The first banner shows at your ${ordinal(answers.from)} kill without dying, and each kill after it shows one.`),
+      field("When it ends", check("Show a banner when my streak ends", "ended", "Show one when I die after a streak like that")),
+    ],
+    words: () => {
+      const tiers = bannerTiers(answers.from);
+      return [
+        ...tiers.map((t, i) => {
+          const label = `Streak of ${t}${i === tiers.length - 1 ? " and up" : ""}`;
+          return field(label, input({ value: answers.titles[t], maxLength: 24, "aria-label": label }, (v) => set(`titles.${t}`, v)));
+        }),
+        answers.ended ? field("When it ends", input({ value: answers.endedText, maxLength: 24, "aria-label": "When it ends" }, (v) => set("endedText", v))) : null,
+        field("Count", check("Show the count under the title", "count", "Show the count under it, like 3 IN A ROW")),
+      ];
+    },
+    look: () => [
+      field("Shape", seg("Shape", BANNER_SHAPES, answers.shape, (v) => set("shape", v, { redraw: true })), BANNER_SHAPES.find((x) => x.id === answers.shape)?.help),
+      gallery("Lettering"),
+      field("Colours", el("div", { class: "c2-rinline" }, colour("Words", "color"), answers.shape === "ribbon" ? colour("Ribbon", "back") : null)),
+      field("Stays", el("div", { class: "c2-rinline" },
+        input({ type: "number", class: "c2-in c2-num", min: 1, max: 5, step: 0.5, value: answers.seconds, inputMode: "decimal", "aria-label": "Seconds it stays" }, (v) => set("seconds", Number(v))),
+        el("span", { textContent: "seconds, then it fades" })), "A kill while it shows puts up the next title at once."),
+    ],
+    place: () => placeRows("the banner", BANNER_SIZES,
+      answers.anchor === "top" ? `just under the energy bar (${UNDER_ENERGY} units down)` : "8 units in from the edges"),
+    effects: () => [
+      field("Burst at my ship", select("Burst at my ship", BANNER_BURSTS, answers.burst, (v) => set("burst", v))),
+      ...BANNER_SOUNDS.filter((x) => bannerSoundRoles(answers).includes(x.id)).map(soundRow),
+    ],
+    try: () => bannerTry(),
+  };
+  const QUESTIONS = { "hud-timer": TIMER_QUESTIONS, "streak-banner": BANNER_QUESTIONS }[recipe.id] ?? {};
+
+  function bannerTry() {
+    if (!canFire()) {
+      return [el("p", { class: "c2-msg", textContent: "Turn on the live client to try it here: set the stage to Live client. The design is saved either way." })];
+    }
+    const rows = [];
+    const kills = (n) => Array.from({ length: n }, () => ["kill.mine", ""]);
+    // Each starts from no streak: I die first (which shows the end banner after a streak long enough).
+    for (const t of bannerTiers(answers.from)) {
+      rows.push(el("p", { class: "c2-rinline" }, el("button", {
+        type: "button", class: "btn btn-secondary btn-sm", textContent: `Streak of ${t}`,
+        onclick: () => fire({ steps: [["death", ""], ...kills(t)], every: 0.6 }),
+      }), el("span", { class: "muted", textContent: answers.titles[t] })));
+    }
+    if (answers.ended) {
+      rows.push(el("p", { class: "c2-rinline" }, el("button", {
+        type: "button", class: "btn btn-secondary btn-sm", textContent: "End my streak",
+        onclick: () => fire({ steps: [["death", ""], ...kills(answers.from), ["death", ""]], every: 0.6 }),
+      }), el("span", { class: "muted", textContent: answers.endedText })));
+    }
+    rows.push(el("p", { class: "c2-note", textContent: "Each button starts with my death, so the streak counts from nothing; then the kills come a little apart." }));
+    return rows;
+  }
+
+  function timerTry() {
     if (!canFire()) {
       return [el("p", { class: "c2-msg", textContent: "Turn on the live client to try it here: set the stage to Live client. The design is saved either way." })];
     }
@@ -555,11 +632,18 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         if (problems()[step.id]) return;
         if (last) {
           await idle();
-          // A timer changed by hand stays as the author left it: Finish makes no second one beside
+          // A part changed by hand stays as the author left it: Finish makes no second one beside
           // it. Parts undone or deleted since the last build are made again from the answers, so
           // the Made list is true.
           kept = parts && ours()?.changed ? cur : null;
-          if (!kept && parts && !showsLastBuild()) { await rebuild(); await idle(); }
+          // A file the kept part names that was deleted in Assets comes back, as in the steps.
+          if (kept) syncFiles();
+          if (!kept && parts && (behind || !showsLastBuild())) {
+            await rebuild();
+            await idle();
+            // It couldn't be made (the pack kept changing, or a step has a problem): the step says why.
+            if (behind || !showsLastBuild()) return;
+          }
           finished = true;
           render();
           return;
@@ -578,19 +662,45 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       el("div", { class: "c2-rbody", role: "group", "aria-labelledby": "r-step-title" }, ...body.filter(Boolean)),
       msg,
       el("p", { class: "c2-rnav" }, back, nextBtn),
-      ...((splitShown = splitOn()) ? [el("p", { class: "c2-note", textContent: `${split} was changed by hand, so it's yours now: these answers make a new timer beside it. Delete one in the Design tab if you don't want both.` })] : []),
-      el("p", { class: "c2-note", textContent: "The timer's parts are rebuilt from these answers, so finish here before changing them by hand. A part of it you delete comes back with the next answer." }),
+      ...((splitShown = splitOn()) ? [el("p", { class: "c2-note", textContent: `${split} was changed by hand, so it's yours now: these answers make a new ${recipe.noun} beside it. Delete one in the Design tab if you don't want both.` })] : []),
+      el("p", { class: "c2-note", textContent: `The ${recipe.noun}'s parts are rebuilt from these answers, so finish here before changing them by hand. A part of it you delete comes back with the next answer.` }),
     );
     refresh();
   }
 
+  /**
+   * The Made list of `b` as the design is now: an entry whose parts are all gone goes, one with
+   * some gone says which, and a file no longer as the recipe made it (deleted, or the author's own
+   * put in its place) goes.
+   */
+  function madeNow(b) {
+    const d = ed().design;
+    const has = Object.fromEntries(KINDS.map((k) => [k, new Set((d[k] || []).map((x) => x.id))]));
+    const out = [];
+    for (const m of b?.made ?? []) {
+      if (m.file) {
+        const bytes = fileBytes(m.file);
+        if (!bytes || !anyBuild(m.file, bytes)) continue;
+      }
+      if (m.ids) {
+        const lost = m.ids.filter(([k, id]) => !has[k].has(id)).map(([, id]) => id);
+        if (lost.length === m.ids.length) continue;
+        if (lost.length) { out.push({ ...m, what: `${m.what} (since deleted: ${lost.join(", ")})` }); continue; }
+      }
+      out.push(m);
+    }
+    return out;
+  }
+
   function renderMade() {
     const shown = kept ?? parts;
-    const list = shown?.made ?? [];
+    const list = madeNow(shown);
+    const named = stillNamed();
     host.replaceChildren(
       el("p", { class: "c2-rkicker muted", textContent: `Recipe: ${recipe.title}` }),
       el("h2", { class: "c2-sub c2-first", tabindex: "-1", textContent: "Made" }),
-      ...(kept ? [el("p", { class: "c2-note", textContent: `${kept.elements[0]?.id ?? "The timer"} was changed by hand, so it's kept as you left it, and no second timer was made: answers given after the change aren't in it. To have them, change the answers: the next answer makes a new timer beside it.` })] : []),
+      ...(kept ? [el("p", { class: "c2-note", textContent: `${kept.elements[0]?.id ?? `The ${recipe.noun}`} was changed by hand, so it's kept as you left it, and no second ${recipe.noun} was made: answers given after the change aren't in it. To have them, change the answers: the next answer makes a new ${recipe.noun} beside it.` })] : []),
+      ...(named ? [el("p", { class: "c2-msg", role: "status", textContent: named })] : []),
       el("p", { class: "c2-note", textContent: "Everything the recipe made is a normal part of the design now: change any of it in the editor." }),
       el("ul", { class: "c2-rmade" }, ...list.map((m) => el("li", {}, el("strong", { textContent: m.what }), el("span", { class: "muted", textContent: m.where })))),
       el("p", { class: "c2-rnav" },
@@ -615,6 +725,31 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     settled: idle,
   };
 }
+
+/**
+ * The counters and layers a rule or layer names, by the fields that name them: a counter by
+ * `counter`, a `counter.<id>.end` moment or a {counter.<id>} token; a layer by `target`,
+ * `parent` or an "element:<id>" place. Other text that only looks like an id names nothing.
+ */
+export function refsOf(x) {
+  const out = { counters: new Set(), elements: new Set() };
+  const walk = (v, key) => {
+    if (typeof v === "string") {
+      if (key === "counter") out.counters.add(v);
+      if (key === "target" || key === "parent") out.elements.add(v);
+      const at = /^element:(.+)$/.exec(v);
+      if (at) out.elements.add(at[1]);
+      const end = key === "when" && /^counter\.(.+)\.end$/.exec(v);
+      if (end) out.counters.add(end[1]);
+      for (const m of v.matchAll(/\{counter\.([^}:]+)/g)) out.counters.add(m[1]);
+    } else if (Array.isArray(v)) v.forEach((y) => walk(y, key));
+    else if (v && typeof v === "object") for (const [k, y] of Object.entries(v)) if (k !== "id") walk(y, k);
+  };
+  walk(x, null);
+  return out;
+}
+
+const ordinal = (n) => ({ 2: "second", 3: "third", 4: "fourth", 5: "fifth", 6: "sixth" })[n] ?? `${n}th`;
 
 // Key-order-free JSON, to tell whether a part is still as the recipe built it.
 function canon(v) {

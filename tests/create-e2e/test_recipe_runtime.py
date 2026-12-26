@@ -1,4 +1,4 @@
-"""The HUD timer recipe's design data, run by the shipped runtime in oss-pack's sandbox.
+"""The HUD timer and streak banner recipes' design data, run by the shipped runtime in oss-pack's sandbox.
 
 make_recipe_packs.mjs builds packs from what recipes.js makes (with oss-pack checking each, the
 grid font it draws included); these run them headless and read what they draw, play and print.
@@ -100,6 +100,52 @@ class RecipeRuntime(unittest.TestCase):
         self.assertIn("prints: hud_panel timer 54x26 mr -8 0 range 54-216 26-104", text)
         self.assertIn('text(127, 205, "", {align = "center"})', text)
         self.assertEqual(self.plays(text), [])
+
+    def banners(self, text):
+        """The banner as it changed: [(seconds, [(text, alpha)])], each text once (an outline draws copies)."""
+        out = []
+        for t, rest in re.findall(r"\[\s*([\d.]+)s\] prints: banner (.*)", text):
+            seen = []
+            for s, a in re.findall(r'"([^"]*)"@(\S+)', rest):
+                if (s, float(a)) not in seen:
+                    seen.append((s, float(a)))
+            out.append((float(t), seen))
+        return out
+
+    def test_a_streak_shows_each_title_with_a_sound_and_a_burst_and_its_end_says_so(self):
+        text = self.run_pack("banner-streak", "--duration", "7")
+        self.assertIn("prints: hud_panel streak 160x50 tc 0 36 range 160-640 50-200", text)
+        seen = self.banners(text)
+        self.assertEqual([b for _, b in seen], [
+            [],
+            [("TRIPLE KILL", 1.0), ("3 IN A ROW", 0.85)],
+            [("RAMPAGE", 1.0), ("4 IN A ROW", 0.85)],
+            [("STREAK OVER", 1.0)],
+            [("STREAK OVER", 0.0)],  # fading: the client eases it to nothing
+            [],
+        ], text)
+        # The third kill (1.5 s) is the first banner; the kill after my death (4 s) shows none.
+        times = [t for t, _ in seen]
+        self.assertTrue(1.5 <= times[1] < 1.7 and 2.0 <= times[2] < 2.2 and 3.0 <= times[3] < 3.2, times)
+        self.assertTrue(5.0 <= times[4] < 5.2, times)  # 2 s after STREAK OVER
+        self.assertTrue(5.4 <= times[5] < 5.6, times)  # and its 0.4 s fade
+        self.assertEqual([s for _, s in self.plays(text)], ["streak-kill", "streak-kill", "streak-ended"], text)
+        self.assertEqual(len(re.findall(r"bursts 24 squares at \(8192, 8192\)", text)), 2, text)
+
+    def test_from_a_streak_of_six_every_kill_after_shows_the_last_title_with_its_count(self):
+        text = self.run_pack("banner-six", "--duration", "5")
+        self.assertIn("prints: hud_panel streak 120x50 br -8 -8 range 120-480 50-200", text)
+        seen = [b for _, b in self.banners(text)]
+        self.assertEqual(seen, [
+            [],
+            [("GODLIKE", 1.0), ("6 IN A ROW", 0.85)],
+            [("GODLIKE", 1.0), ("7 IN A ROW", 0.85)],
+            [("GODLIKE", 1.0), ("8 IN A ROW", 0.85)],
+            [("GODLIKE", 0.0), ("8 IN A ROW", 0.0)],
+            [],
+        ], text)
+        self.assertEqual(self.plays(text), [])
+        self.assertNotIn("bursts", text)
 
 
 if __name__ == "__main__":

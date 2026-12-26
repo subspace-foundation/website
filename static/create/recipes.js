@@ -4,17 +4,22 @@
 // every part is something static/create/designer/runtime.lua already draws or runs. No DOM, so
 // it's tested in node; recipe-page.js shows the steps over the live stage.
 //
-// A recipe is { id, title, blurb, steps, start(design, ctx), build(answers, design, ctx) }:
+// A recipe is { id, title, noun, blurb, steps, start(design, ctx), problems(answers), build(answers, design, ctx),
+// styles(packFonts), sample }:
+//   noun         what it makes, in the page's notes ("timer")
 //   steps        [{ id, title, help, skip?(answers) }], in order; the page draws each one's questions
+//   problems     why the answers can't be built yet, by step id
+//   styles       the lettering it offers ({ id, label, format?, path? }); sample the text the page shows in each
 //   start        the first answers, filled in from the design
 //   build        async: the parts { elements, counters, rules, files, made } for `answers`.
 //                `files` are [{ path, data }] the recipe made (a font, a tone); `made` says where
-//                each part lives once it's in the design.
+//                each part lives once it's in the design: [{ what, where, ids?, file? }], `ids` the
+//                [kind, id] of the parts an entry is about, `file` the path of the file it is.
 // applyRecipe puts a build into a design, taking out what the recipe's last build made there, so
 // going back and changing an answer changes the parts instead of adding more.
 
 import { ANCHORS } from "./editor.js";
-import { momentId, KEYS } from "./rules.js";
+import { momentId, KEYS, BURSTS } from "./rules.js";
 import { TONES, toneSound, isSound, isOgg } from "./sounds.js";
 import { panelNameOf, isPanelGroup } from "./design.js";
 import { crc32 } from "./zip.js";
@@ -287,6 +292,9 @@ export function timerProblems(a) {
 export const HUD_TIMER = {
   id: "hud-timer",
   title: "HUD timer",
+  noun: "timer",
+  styles: timerStyles,
+  sample: "1:23",
   blurb: "A clock on the HUD that counts down, counts up or shows the arena's timer, in a box the player can move and resize.",
   steps: [
     { id: "count", title: "What it counts", help: "A counter of the design counts the seconds; or the timer shows the arena's own." },
@@ -341,7 +349,7 @@ export const HUD_TIMER = {
       const fmt = style.slice(7);
       font = freeFile("assets", `${fileStem}-digits-${fmt}`, "png", takenFiles, mine("files"));
       files.push({ path: font, data: await pngBytes(digitFont(fmt)) });
-      fontMade = { what: `The ${FORMAT_LABELS[fmt]} digits, a grid font`, where: `Assets: ${font.slice(7)}` };
+      fontMade = { what: `The ${FORMAT_LABELS[fmt]} digits, a grid font`, where: `Assets: ${font.slice(7)}`, file: font };
     } else if (style.startsWith("font:")) font = style.slice(5);
 
     // Sizes: the box's height sets the text's; its width fits the longest time it shows.
@@ -402,6 +410,7 @@ export const HUD_TIMER = {
     made.push({
       what: `The timer: layer group ${gid}, with ${kids.map((k) => k.id).join(", ")}`,
       where: `Design tab, Layers, HUD. Players move and resize it (panel ${gid}); it starts at the ${ANCHOR_WORDS[a.anchor]}.`,
+      ids: elements.map((e) => ["elements", e.id]),
     });
     if (fontMade) made.push(fontMade);
 
@@ -416,7 +425,7 @@ export const HUD_TIMER = {
         const path = freeFile("sounds", `${fileStem}-${role}`, "wav", takenFiles, mine("files"));
         const f = toneSound(v.tone, path.slice(7, -4));
         if (!files.some((x) => x.path === f.path)) files.push(f);
-        made.push({ what: `The ${role} sound, a tone`, where: `Assets, sounds: ${f.path.slice(7)}` });
+        made.push({ what: `The ${role} sound, a tone`, where: `Assets, sounds: ${f.path.slice(7)}`, file: f.path });
         return f.path;
       }
       if (v.kind === "pack" && (isSound(v.path) || isOgg(v.path))) return v.path;
@@ -433,7 +442,7 @@ export const HUD_TIMER = {
       if (a.count === "down") c.stop_at = 0;
       else if (secs > 0) c.stop_at = secs;
       counters.push(c);
-      made.push({ what: `The counter ${cid}, counting ${a.count === "down" ? `down from ${clockText(secs)}` : secs ? `up to ${clockText(secs)}` : "up"}`, where: "When tab, Counters" });
+      made.push({ what: `The counter ${cid}, counting ${a.count === "down" ? `down from ${clockText(secs)}` : secs ? `up to ${clockText(secs)}` : "up"}`, where: "When tab, Counters", ids: [["counters", cid]] });
       const startSound = sound("start");
       want.push({ ...momentRule(a.start), actions: [{ act: "reset", counter: cid }, { act: "start", counter: cid },
         ...(startSound ? [{ act: "sound", asset: startSound, volume: 0.8 }] : [])], label: "starts it" });
@@ -450,7 +459,7 @@ export const HUD_TIMER = {
     const ids = ruleIds(design, want.length, before?.rules || []);
     want.forEach(({ label, ...r }, i) => {
       rules.push({ id: ids[i], ...r });
-      made.push({ what: `Rule ${ids[i]}: ${label}`, where: "When tab, Rules" });
+      made.push({ what: `Rule ${ids[i]}: ${label}`, where: "When tab, Rules", ids: [["rules", ids[i]]] });
     });
     return { elements, counters, rules, files, made };
   },
@@ -493,8 +502,226 @@ export function lastSecondsParts(parts, a) {
   return out;
 }
 
+// ---- the streak banner -------------------------------------------------------------------------
+
+/** The streaks a banner has a title for: the last also stands for every streak above it. */
+export const STREAK_TIERS = [2, 3, 4, 5, 6];
+export const STREAK_TITLES = { 2: "DOUBLE KILL", 3: "TRIPLE KILL", 4: "RAMPAGE", 5: "UNSTOPPABLE", 6: "GODLIKE" };
+const TITLE_MAX = 24;
+
+export const BANNER_SHAPES = [
+  { id: "text", label: "Just the words", help: "The title alone, with a dark outline so it reads on any background." },
+  { id: "ribbon", label: "On a ribbon", help: "The title on a see-through band across the banner." },
+];
+
+export const BANNER_SIZES = [
+  { id: "s", label: "Small", h: 24 },
+  { id: "m", label: "Medium", h: 36 },
+  { id: "l", label: "Large", h: 52 },
+];
+
+/** The lettering: the client's font or one of the pack's grid fonts (the digit styles have no letters). */
+export function bannerStyles(packFonts = []) {
+  return [
+    { id: "client", label: "The client's font" },
+    ...packFonts.map((p) => ({ id: `font:${p}`, label: p.replace(/^assets\//, ""), path: p })),
+  ];
+}
+
+export const BANNER_BURSTS = [{ id: "none", label: "None" }, ...Object.entries(BURSTS).map(([id, b]) => ({ id, label: b.label }))];
+
+export const BANNER_SOUNDS = [
+  { id: "kill", label: "With each banner" },
+  { id: "ended", label: "When my streak ends" },
+];
+
+/** The sounds a banner with these answers plays, by BANNER_SOUNDS id. */
+export const bannerSoundRoles = (a) => (a.ended ? ["kill", "ended"] : ["kill"]);
+
+/**
+ * Where a banner starts from its anchor: at the top centre just under the energy bar (whose foot
+ * the client API puts at y 28, the energy_below point), so the client keeps it there rather than
+ * moving it along the top edge; elsewhere 8 units in from each edge it touches, as the timer.
+ */
+export const UNDER_ENERGY = 36;
+export const bannerOffset = (anchor) => (anchor === "top" ? [0, UNDER_ENERGY] : startOffset(anchor));
+
+/** The tiers a banner from streak `from` shows: from it up to the last, which stands for every streak above. */
+export const bannerTiers = (from) => STREAK_TIERS.filter((t) => t >= Math.min(Math.max(from, 2), 6));
+
+/** Why the answers can't make a banner yet, by step id. Empty when they can. */
+export function bannerProblems(a) {
+  const out = {};
+  const from = Number(a.from);
+  if (!Number.isInteger(from) || from < 2 || from > 6) out.when = "A banner starts at a streak of 2 to 6.";
+  else {
+    for (const t of bannerTiers(from)) {
+      if (!String(a.titles?.[t] ?? "").trim()) out.words ??= `Give the streak of ${t}${t === 6 ? " and up" : ""} a title.`;
+    }
+  }
+  if (a.ended && !String(a.endedText ?? "").trim()) out.words ??= "Say what the banner shows when your streak ends, or turn it off.";
+  for (const k of ["color", "back"]) if (!HEX.test(a[k] || "")) out.look ??= "Colours are #rrggbb.";
+  const secs = Number(a.seconds);
+  if (!(secs >= 1 && secs <= 5)) out.look ??= "The banner stays 1 to 5 seconds.";
+  if (!ANCHORS.includes(a.anchor)) out.place = "Pick where the banner starts.";
+  if (a.burst !== "none" && !BURSTS[a.burst]) out.effects ??= "Pick a burst.";
+  for (const role of bannerSoundRoles(a)) {
+    const v = a.sounds?.[role];
+    if (v?.kind === "tone" && !TONES[v.tone]) out.effects ??= "Pick a tone.";
+    if (v?.kind === "pack" && !String(v.path || "")) out.effects ??= "Pick one of the pack's sounds, or add your own.";
+  }
+  return out;
+}
+
+/** The title shown for streak `t` (and the banner's widest line), trimmed as the build trims it. */
+const titleOf = (a, t) => String(a.titles?.[t] ?? "").trim().slice(0, TITLE_MAX);
+
+export const STREAK_BANNER = {
+  id: "streak-banner",
+  title: "Streak banner",
+  noun: "banner",
+  styles: bannerStyles,
+  sample: "STREAK",
+  blurb: "A banner with the streak's title (DOUBLE KILL, RAMPAGE…) as your kills add up, with a sound and a burst. The player can move and resize it.",
+  steps: [
+    { id: "when", title: "When it shows", help: "Your streak is your kills since you last died, counted by the pack from the kill line." },
+    { id: "words", title: "What it says", help: "A title for each streak. The last one also stands for every streak above it." },
+    { id: "look", title: "How it looks", help: "Its shape, lettering and colours, and how long it stays. A grid font is an image of 16 × 6 characters." },
+    { id: "place", title: "Where it starts", help: "Where the banner starts on the screen. Players move and resize it in the client's layout editor, like every HUD part; this is only where it starts." },
+    { id: "effects", title: "Sound and burst", help: "A sound with the banner (your own file, one of the pack's, or a tone made here) and a burst of particles at your ship." },
+    { id: "try", title: "Try it", help: "Make kills on the live stage and watch the banner. The design is saved as you go." },
+  ],
+
+  start() {
+    return {
+      from: 3, titles: { ...STREAK_TITLES }, count: true, ended: false, endedText: "STREAK OVER",
+      shape: "ribbon", style: "client", color: "#ffd060", back: "#201008", size: "m", seconds: 2,
+      anchor: "top", burst: "sparks",
+      sounds: { kill: { kind: "none" }, ended: { kind: "none" } },
+    };
+  },
+
+  problems: bannerProblems,
+
+  /** The parts for `answers`; `before`, `fonts` and `paths` as for the HUD timer. */
+  async build(a, design, { before = null, fonts = {}, paths = [] } = {}) {
+    const mine = (k) => new Set(before?.[k] || []);
+    const takenEl = new Set((design.elements || []).map((e) => e.id));
+    const takenPanels = new Set((design.elements || []).filter((e) => isPanelGroup(e) && !mine("elements").has(e.id)).map(panelNameOf));
+    let gid = "streak";
+    for (let n = 2; (takenEl.has(gid) && !mine("elements").has(gid)) || takenPanels.has(gid); n++) gid = `streak_${n}`;
+    const id = (part) => freeId(`${gid}-${part}`, takenEl, mine("elements"));
+    const takenFiles = new Set(paths);
+    const fileStem = gid.replace(/_/g, "-");
+    const files = [];
+    const made = [];
+    const from = clampInt(a.from, 2, 6, 3);
+    const tiers = bannerTiers(from);
+
+    // The lettering: one of the pack's grid fonts, or the client's own (about 8 x 16).
+    const style = String(a.style || "client");
+    const font = style.startsWith("font:") ? style.slice(5) : null;
+    const sheet = font && fonts[font];
+    const line = !font ? 16 : sheet ? Math.max(1, Math.floor(sheet.height / 6)) : 16;
+    const advance = !font ? 8 : sheet ? Math.max(1, Math.floor(sheet.width / 16)) : 8;
+
+    // Sizes: the title's height sets its scale; the banner's width fits its longest title.
+    const size = BANNER_SIZES.find((x) => x.id === a.size) || BANNER_SIZES[1];
+    const ribbon = a.shape === "ribbon";
+    const pad = ribbon ? 6 : 2;
+    const subH = a.count ? Math.round(size.h * 0.4) : 0;
+    const scale = Math.max(0.5, Math.floor(((size.h - 2 * pad) / line) * 4) / 4);
+    const subScale = Math.max(0.5, Math.floor(((subH - 2) / 16) * 4) / 4);
+    const words = [...tiers.map((t) => titleOf(a, t)), ...(a.ended ? [String(a.endedText).trim().slice(0, TITLE_MAX)] : [])];
+    const longest = Math.max(4, ...words.map((x) => [...x].length));
+    const subLongest = a.count ? `${tiers.at(-1)} IN A ROW`.length + 1 : 0;
+    const w = Math.ceil(Math.max(longest * advance * scale, subLongest * 8 * subScale) + 2 * pad + (ribbon ? 16 : 2 * Math.ceil(scale)));
+    const h = size.h + subH;
+    const [fx, fy] = ANCHOR_FRACTION[a.anchor] || ANCHOR_FRACTION.top;
+    const left = -fx * w, top = -fy * h;
+    const [bx, by] = bannerOffset(a.anchor);
+    const life = Math.min(5, Math.max(1, Number(a.seconds) || 2));
+
+    // A panel group shown by the rules: it stays `life` seconds, then fades out. Each show is new to
+    // the client (the runtime keys it by the show), so each part comes in from its `from` again;
+    // each fades with its own `fade`, the time the client eases it to nothing.
+    const FADE = 0.4;
+    const group = {
+      id: gid, kind: "group", anchor: a.anchor, x: bx, y: by, visible: "shown", life, fade: FADE,
+      panel: { w, h, name: gid },
+    };
+    const kids = [];
+    if (ribbon) {
+      kids.push({ id: id("ribbon"), kind: "rect", parent: gid, x: 0, y: 0, w, h, fade: FADE,
+        opts: { color: a.back, fill: true, alpha: 0.7, ease: 0.15, from: { alpha: 0 } } });
+    }
+    const title = {
+      id: id("title"), kind: "text", parent: gid, fade: FADE,
+      x: left + w / 2, y: top + pad + (size.h - 2 * pad) / 2 - line / 2 + fy * (font ? line * scale : 16),
+      text: "{vars.title}",
+      opts: { color: a.color, align: "center", scale, ease: 0.2, from: { scale: Math.min(16, scale * 1.6), alpha: 0 }, ...(font ? { font } : {}) },
+    };
+    if (!ribbon) title.outline = { color: "#000000", width: 1 };
+    kids.push(title);
+    if (a.count) {
+      const sub = {
+        id: id("count"), kind: "text", parent: gid, fade: FADE, x: left + w / 2, y: top + size.h + subH / 2 - 8 + fy * 16,
+        text: "{vars.count}", opts: { color: a.color, align: "center", scale: subScale, alpha: 0.85, ease: 0.2, from: { alpha: 0 } },
+      };
+      if (!ribbon) sub.outline = { color: "#000000", width: 1 };
+      kids.push(sub);
+    }
+    const elements = [group, ...kids];
+    made.push({
+      what: `The banner: layer group ${gid}, with ${kids.map((k) => k.id).join(", ")}`,
+      where: `Design tab, Layers, HUD. It shows for ${life} s when a rule shows it; players move and resize it (panel ${gid}); it starts at the ${ANCHOR_WORDS[a.anchor]}${a.anchor === "top" ? ", under the energy bar" : ""}.`,
+      ids: elements.map((e) => ["elements", e.id]),
+    });
+
+    const sound = (role) => {
+      const v = a.sounds?.[role];
+      if (!v || v.kind === "none") return null;
+      if (v.kind === "tone" && TONES[v.tone]) {
+        const path = freeFile("sounds", `${fileStem}-${role}`, "wav", takenFiles, mine("files"));
+        const t = toneSound(v.tone, path.slice(7, -4));
+        if (!files.some((x) => x.path === t.path)) files.push(t);
+        made.push({ what: `The ${role === "kill" ? "banner's" : "streak's end"} sound, a tone`, where: `Assets, sounds: ${t.path.slice(7)}`, file: t.path });
+        return t.path;
+      }
+      if (v.kind === "pack" && (isSound(v.path) || isOgg(v.path))) return v.path;
+      return null;
+    };
+    const killSound = sound("kill");
+    const burst = BURSTS[a.burst] ? [{ act: "burst", spec: { ...JSON.parse(JSON.stringify(BURSTS[a.burst].spec)), at: "me" } }] : [];
+    const want = tiers.map((t, i) => {
+      const last = i === tiers.length - 1;
+      const vars = { title: titleOf(a, t), ...(a.count ? { count: last ? "{me.streak} IN A ROW" : `${t} IN A ROW` } : {}) };
+      return {
+        when: "kill.mine", cond: last ? { streak_at_least: t } : { streak_is: t },
+        actions: [{ act: "show", target: gid, vars }, ...(killSound ? [{ act: "sound", asset: killSound, volume: 0.9 }] : []), ...burst],
+        label: `shows ${vars.title} at a streak of ${t}${last ? " and up" : ""}`,
+      };
+    });
+    if (a.ended) {
+      const endSound = sound("ended");
+      const vars = { title: String(a.endedText).trim().slice(0, TITLE_MAX), ...(a.count ? { count: "" } : {}) };
+      want.push({
+        when: "death", cond: { streak_at_least: from },
+        actions: [{ act: "show", target: gid, vars }, ...(endSound ? [{ act: "sound", asset: endSound, volume: 0.9 }] : [])],
+        label: `shows ${vars.title} when a streak of ${from} or more ends`,
+      });
+    }
+    const ids = ruleIds(design, want.length, before?.rules || []);
+    const rules = want.map(({ label, ...r }, i) => {
+      made.push({ what: `Rule ${ids[i]}: ${label}`, where: "When tab, Rules", ids: [["rules", ids[i]]] });
+      return { id: ids[i], ...r };
+    });
+    return { elements, counters: [], rules, files, made };
+  },
+};
+
 /** Every recipe, in the order the start page lists them. */
-export const RECIPES = [HUD_TIMER];
+export const RECIPES = [HUD_TIMER, STREAK_BANNER];
 export const recipeById = (id) => RECIPES.find((r) => r.id === id) || null;
 
 /** The steps a recipe shows for these answers: those it doesn't skip. */
