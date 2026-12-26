@@ -28,7 +28,7 @@ El.prototype.focus = function () { if (!this.disabled) globalThis.document.activ
 
 /** The HUD timer's panel on a fresh design, with everything the editor page gives it recorded. */
 function panel({ canFire = () => true, sounds = [], fonts = [], addSounds = async () => [], design = BLANK_DESIGN, packFonts = false,
-  files: had = {}, alive = () => true, packOpen = () => true } = {}) {
+  files: had = {}, alive = () => true, packOpen = () => true, paths = null } = {}) {
   undo();
   const { el, body, $ } = page(["e-recipe"]);
   undo = installDocument(body);
@@ -41,7 +41,7 @@ function panel({ canFire = () => true, sounds = [], fonts = [], addSounds = asyn
     dropFiles: (paths) => { for (const x of paths) files.delete(x); log.dropped.push(paths); },
     // packFonts: the pack's grid fonts are what it holds now, the recipe's own font among them.
     fonts: () => (packFonts ? [...files.keys()].filter((x) => x.endsWith(".png")).map((path) => ({ path, width: 256, height: 144 })) : fonts),
-    fileBytes: (path) => files.get(path), paths: () => [...files.keys()], sounds: () => sounds, alive: () => alive(), packOpen: () => packOpen(),
+    fileBytes: (path) => files.get(path), paths: paths ?? (() => [...files.keys()]), sounds: () => sounds, alive: () => alive(), packOpen: () => packOpen(),
     addSounds: async (list) => { log.added.push(list); return addSounds(list); },
     canFire, fire: (plan) => log.fired.push(plan), restart: () => { log.restarts++; },
     tryDesign: (d) => log.tried.push(d), onDone: (made, parts) => { log.done = { made, parts }; },
@@ -815,6 +815,51 @@ test("Finish waits for a build made again because the design changed meanwhile",
   const items = t.host.all().filter((x) => x.tagName === "LI").map((x) => x.textContent);
   assert.ok(items.some((x) => /^Rule r3/.test(x)), items.join(" / "));
   assert.ok(!items.some((x) => /^Rule r2/.test(x)));
+});
+
+test("builds nothing can bring back any more are let go", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  for (const style of ["Round", "Square", "Pixel"]) {
+    t.ed.select("timer");
+    await t.host.all().find((x) => x.className === "c2-rstyle" && x.textContent === style).click();
+    await t.settle();
+  }
+  assert.equal(t.p.buildsKept, 4);
+  t.ed.change((d) => { d.elements.push({ id: "mine", type: "text", text: "hi", x: 0, y: 0, opts: {} }); });
+  for (let i = 1; i <= 260; i++) t.ed.change((d) => { d.elements.find((e) => e.id === "mine").x = i; });
+  assert.equal(t.p.buildsKept, 1, "only the build the design shows");
+});
+
+test("a pack whose files keep clashing with the recipe's gives up after a few tries, and says so", async () => {
+  const theirs = new Uint8Array([8, 8]);
+  const t = panel({ paths: () => [] }); // a page that can't list the pack's files
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  t.files.set("sounds/timer-tick.wav", theirs);
+  await t.pick("Each of the last seconds", "tone");
+  assert.equal(t.files.get("sounds/timer-tick.wav"), theirs);
+  assert.match(t.msg(), /kept changing/);
+});
+
+test("the Made list isn't drawn again for every change once the panel is done", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.select("timer");
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = 1; });
+  await t.button("Next").click();
+  await t.pick("Stop", "death");
+  assert.match(t.host.textContent, /timer was changed by hand/);
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "Made");
+  t.ed.change((d) => { d.elements = d.elements.filter((e) => !/^timer($|-)/.test(e.id)); });
+  const first = t.host.all().find((x) => x.tagName === "LI");
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer_2").x = 5; });
+  assert.equal(t.host.all().find((x) => x.tagName === "LI"), first);
 });
 
 test("after Undo to a timer left to the author, the note names it", async () => {

@@ -29,7 +29,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   canFire, fire, restart, tryDesign, onDone, alive = () => true, packOpen = () => true }) {
   let answers = recipe.start(ed().design);
   let parts = null; // the last build, as put in the design
-  const builds = []; // every build put in the design, each once, oldest first: Undo can bring any back
+  const builds = []; // the builds a kept state shows or whose files are in the pack, each once, oldest first
   let at = 0; // the step shown, an index into stepsFor(...)
   let finished = false;
   let trying = false; // the stage runs "Jump to the last seconds", not the design
@@ -58,7 +58,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
 
   /*
    * Which build the design shows is followed, not guessed. Each design state seen while the panel is
-   * open is kept with the build it shows. A build puts its state there. Undo and Redo come back to a
+   * open that Undo or Redo can still reach is kept with the build it shows (forget). A build puts its state there. Undo and Redo come back to a
    * state seen before, and show its build. Any other change is a hand edit to the state before it,
    * and shows the same build. Of that build, a part there in another form (changed, or deleted and a
    * new part given its id) is a hand change; a part deleted is simply made again; and a part with
@@ -159,7 +159,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     if (applying) return; // the rebuild records its state and brings its own files in
     track();
     syncFiles();
-    if (split && splitShown !== splitOn()) render(); // Undo past the split, or back
+    if (split && !finished && splitShown !== splitOn()) render(); // Undo past the split, or back
   });
   let split = null; // the id of a last build left to the author, for the note
   let splitShown = false;
@@ -170,21 +170,27 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   const packFonts = () => { const mine = ours()?.files || []; return fonts().map((f) => f.path).filter((p) => !mine.includes(p)); };
   const problems = () => recipe.problems(answers);
 
+  // Builds made again in a row because the design or a file changed while one was being made.
+  const MAX_TRIES = 5;
   /** Builds the parts for the answers and puts them in the design, in place of the last build's. */
-  function rebuild() {
+  function rebuild(tries = 0) {
+    const again = () => {
+      if (tries < MAX_TRIES) return rebuild(tries + 1);
+      say("The recipe couldn't make that while the pack kept changing: change an answer to try again.", true);
+    };
     const g = ++gen;
     busy = busy.then(async () => {
       if (g !== gen || Object.keys(problems()).length) return;
       const before = ours();
-      const owner = cur; // the build before is of: left to the author when it was changed
+      const owner = cur; // the build `before` comes from: the author's, if it was changed by hand
       const from = ed().snapshot();
       started++;
       const made = await recipe.build(answers, ed().design, { before, fonts: Object.fromEntries(fonts().map((f) => [f.path, f])), paths: paths() });
       if (g !== gen || !alive()) return;
       // The design changed while it was being made (an edit, Undo): make it again from the design now.
-      if (ed().snapshot() !== from) { rebuild(); return; }
+      if (ed().snapshot() !== from) { again(); return; }
       // A file the author put at one of its paths meanwhile is theirs: make it again around it.
-      if (made.files.some((x) => { const bytes = fileBytes(x.path); return bytes && !anyBuild(x.path, bytes) && !sameBytes(bytes, x.data); })) { rebuild(); return; }
+      if (made.files.some((x) => { const bytes = fileBytes(x.path); return bytes && !anyBuild(x.path, bytes) && !sameBytes(bytes, x.data); })) { again(); return; }
       // Answers that made a build before make the same one: it is kept once.
       const p = builds.find((b) => sameBuild(b, made)) ?? made;
       if (p === made) builds.push(p);
