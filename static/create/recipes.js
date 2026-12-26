@@ -659,7 +659,7 @@ export const STREAK_BANNER = {
       id: id("title"), kind: "text", parent: gid, fade: FADE,
       x: left + w / 2, y: top + pad + (size.h - 2 * pad) / 2 - line / 2 + fy * (font ? line * scale : 16),
       text: "{vars.title}",
-      opts: { color: a.color, align: "center", scale, ease: 0.2, from: { scale: Math.min(16, scale * 1.6), alpha: 0 }, ...(font ? { font } : {}) },
+      opts: { color: a.color, align: "center", scale, ease: 0.2, from: { scale: Math.min(16, Math.round(scale * 1.6 * 4) / 4), alpha: 0 }, ...(font ? { font } : {}) },
     };
     if (!ribbon) title.outline = { color: "#000000", width: 1 };
     kids.push(title);

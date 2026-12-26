@@ -1334,6 +1334,11 @@ test("the banner's look and place change its parts in place", async () => {
   await t.settle();
   assert.equal(t.ed.element("streak").anchor, "bottom-left");
   assert.match(t.host.textContent, /bottom left of the screen, 8 units in from the edges.*the client moves the banner to the nearest free place/);
+  await t.host.all().find((x) => x.getAttribute?.("aria-label") === "top centre").click();
+  await t.settle();
+  assert.match(t.host.textContent, /top centre of the screen, just under the energy bar \(36 units down\)\. That's clear of the client's own HUD/);
+  await t.host.all().find((x) => x.getAttribute?.("aria-label") === "bottom left").click();
+  await t.settle();
   // One undo step for all of it.
   t.ed.undo();
   assert.deepEqual(t.ed.design.elements, []);
@@ -1385,4 +1390,89 @@ test("a banner changed by hand is kept at Finish, and the notes call it a banner
   await t.button("Finish").click();
   await t.settle();
   assert.match(t.host.textContent, /streak was changed by hand, so it's kept as you left it, and no second banner was made/);
+});
+
+test("the first build giving up holds Finish on the step too", async () => {
+  const theirs = new Uint8Array([8, 8]);
+  // The defaults make a digit font: a file of the author's at its path, on a page that can't list files.
+  const t = panel({ paths: () => [], files: { "assets/timer-digits-segment.png": theirs } });
+  await t.settle();
+  assert.match(t.msg(), /kept changing/);
+  assert.equal(t.p.parts, null);
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "6. Try it", "no empty Made list");
+  assert.match(t.msg(), /kept changing/);
+});
+
+test("the recipe's error stays through design edits until the next answer", async () => {
+  const theirs = new Uint8Array([8, 8]);
+  const t = panel({ paths: () => [] });
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  t.files.set("sounds/timer-tick.wav", theirs);
+  await t.pick("Each of the last seconds", "tone");
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer").x = 30; });
+  assert.match(t.msg(), /kept changing/, "a drag doesn't clear it");
+  t.files.delete("sounds/timer-tick.wav");
+  await t.pick("When it starts", "tone");
+  assert.equal(t.msg(), "");
+});
+
+test("a build that throws leaves Finish on the step", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 2; i++) await t.button("Next").click();
+  const build = HUD_TIMER.build;
+  HUD_TIMER.build = async () => { throw new Error("no font"); };
+  try {
+    await t.button("Box with a title").click();
+    await t.settle();
+    assert.match(t.msg(), /couldn't make that: no font/);
+    for (let i = 0; i < 3; i++) await t.button("Next").click();
+    await t.button("Finish").click();
+    await t.settle();
+    assert.equal(t.title(), "6. Try it");
+  } finally { HUD_TIMER.build = build; }
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "Made");
+  assert.ok(t.ed.element("timer-title"), "made from the answers once it can");
+});
+
+test("the still-names warning follows Undo to an answer that took the part away", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  t.ed.addRule({ id: "r7", when: "load", actions: [{ act: "hide", target: "timer-box" }] });
+  await t.button("Just the numbers").click();
+  await t.settle();
+  assert.match(t.msg(), /Rule r7 still names layer timer-box/);
+  // An edit of the author's between the answers, so each answer is an undo step of its own.
+  t.ed.change((d) => { d.elements.push({ id: "mine", kind: "text", text: "hi", x: 0, y: 0, opts: {} }); });
+  await t.button("In a box").click();
+  await t.settle();
+  assert.equal(t.msg(), "");
+  t.ed.undo(); // back to just the numbers
+  assert.ok(!t.ed.element("timer-box"));
+  assert.match(t.msg(), /Rule r7 still names layer timer-box/);
+});
+
+test("the Made list's warning follows the design while it's open", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.addRule({ id: "r7", when: "counter.timer.end", actions: [] });
+  await t.button("The arena's timer").click();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.button("Finish").click();
+  await t.settle();
+  const warn = () => t.host.all().find((x) => x.tagName === "P" && x.className === "c2-msg");
+  assert.match(warn().textContent, /Rule r7 still names counter timer/);
+  assert.ok(!warn().hidden);
+  t.ed.change((d) => { d.rules = d.rules.filter((r) => r.id !== "r7"); });
+  assert.equal(warn().textContent, "");
+  assert.ok(warn().hidden);
 });
