@@ -544,7 +544,9 @@ export function mount(doc = document, env = {}) {
         keep.disabled = true;
         const r = await client.keep(item.fid);
         keep.disabled = false;
-        if (hadFocus && focusLost(keep)) keep.focus?.();
+        // focus the player moved while the keep was pending stays where they put it (website#590)
+        const ours = focusLost(keep);
+        if (hadFocus && ours) keep.focus?.();
         if (signedOutNow(r)) { signedIn = null; askSignIn(note, "Keeping a copy"); return; }
         if (!r.ok) { say(note, armoryMessage(r)); return; }
         item.kept = r.data && r.data.id ? r.data.id : true;
@@ -556,8 +558,8 @@ export function mount(doc = document, env = {}) {
         if (!shown) li.replaceChildren(...Array.from(li.children).flatMap((c) => (c === acts ? [badges, c] : [c])));
         const parts = keptParts();
         acts.replaceChildren(...parts, ...Array.from(acts.children).filter((c) => c !== keep));
-        // the button that had focus is gone: focus goes to what took its place
-        parts[0].focus?.();
+        // the button that had focus is gone: focus goes to what took its place, unless it was moved
+        if (ours) parts[0].focus?.();
         say(note, "");
         say(msg, `Kept a copy of ${item.name}: it's in your Armory now.`, "ok");
       });
@@ -631,15 +633,18 @@ export function mount(doc = document, env = {}) {
         keep.disabled = true;
         const r = await client.keep(item.fid);
         keep.disabled = false;
-        if (hadFocus && focusLost(keep)) keep.focus?.();
+        // focus the player moved while the keep was pending stays where they put it (website#590)
+        const ours = focusLost(keep);
+        if (hadFocus && ours) keep.focus?.();
         if (signedOutNow(r)) { signedIn = null; askSignIn(note, "Keeping a copy"); return; }
         if (!r.ok) { say(note, armoryMessage({ ...r, file: true })); return; }
         item.kept = r.data && r.data.id ? r.data.id : true;
         // only the keep button changes, so the card (and its picture's play) stays as it is
         const parts = keptParts();
         acts.replaceChildren(...parts, ...Array.from(acts.children).filter((c) => c !== keep));
-        // the button that had focus is gone: focus goes to the note in its place (website#574)
-        parts[0].focus?.();
+        // the button that had focus is gone: focus goes to the note in its place (website#574),
+        // unless the player moved it while the keep was pending (website#590)
+        if (ours) parts[0].focus?.();
         say(note, "");
         say(msg, `Kept a copy of ${item.name}: it's in your Armory's ${k.many.toLowerCase()} now.`, "ok");
       });

@@ -59,6 +59,7 @@ function page() {
     ]),
   ]);
   const body = mk("body", {}, [root]);
+  doc.body = body; // a page has a body: focus a browser drops lands there (website#590)
   doc.querySelector = (s) => body.querySelector(s);
   return { doc, root };
 }
@@ -978,11 +979,12 @@ test("a refused keep, and a signed-out keep, leave the button and focus where th
 
 // A browser may drop focus from a button while it is disabled; a refused or signed-out keep gives it
 // back (website#588). `blurs` makes the fake button do what such a browser does.
-const blurs = (btn) => {
+// `to`: where the dropped focus lands (a browser puts it on the page's body; null is none at all)
+const blurs = (btn, to = null) => {
   let off = false;
   Object.defineProperty(btn, "disabled", {
     get: () => off,
-    set: (v) => { off = v; if (v && btn.doc.activeElement === btn) btn.doc.activeElement = null; },
+    set: (v) => { off = v; if (v && btn.doc.activeElement === btn) btn.doc.activeElement = to; },
   });
 };
 
@@ -1039,4 +1041,28 @@ test("focus the player moves while a keep is pending stays where they put it (we
   await keep.click();
   await settle();
   assert.equal(doc.activeElement, moveTo, "not pulled back to the keep button");
+});
+
+test("a successful keep moves focus on only from where the keep left it (website#590)", async () => {
+  for (const how of ["moved", "dropped to the page", "kept"]) {
+    const { doc, root } = page();
+    const base = site();
+    let moveTo = null;
+    const fetch = async (path, init = {}) => {
+      if (/\/keep$/.test(path) && moveTo) moveTo.focus();
+      return base(path, init);
+    };
+    mount(doc, { fetch, location: { hash: "" }, window: {} });
+    await settle();
+    const li = root.querySelector("#fd-list").children.find((c) => c.querySelector("h3")._text === "Lava vs Ice");
+    const keep = li.button("Add to my game modes");
+    if (how === "moved") moveTo = li.button("Report");
+    if (how === "dropped to the page") blurs(keep, doc.body);
+    keep.focus();
+    await keep.click();
+    await settle();
+    assert.equal(li.button("Add to my game modes"), null, `${how}: kept`);
+    const want = how === "moved" ? moveTo : li.link("Add to an arena");
+    assert.equal(doc.activeElement, want, how);
+  }
 });
