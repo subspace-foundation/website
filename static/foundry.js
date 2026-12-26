@@ -555,9 +555,11 @@ export function mount(doc = document, env = {}) {
         // parts moved into place, not made again
         const shown = Array.from(li.children).includes(badges);
         badges.append(keptBadge());
-        if (!shown) li.replaceChildren(...Array.from(li.children).flatMap((c) => (c === acts ? [badges, c] : [c])));
+        // nothing that stays is moved: a browser drops focus from a node taken out, even if it goes
+        // straight back, so focus the player put on Report or the report form stays there (website#590)
+        if (!shown) li.insertBefore(badges, acts);
         const parts = keptParts();
-        acts.replaceChildren(...parts, ...Array.from(acts.children).filter((c) => c !== keep));
+        keep.replaceWith(...parts);
         // the button that had focus is gone: focus goes to what took its place, unless it was moved
         if (ours) parts[0].focus?.();
         say(note, "");
@@ -641,7 +643,8 @@ export function mount(doc = document, env = {}) {
         item.kept = r.data && r.data.id ? r.data.id : true;
         // only the keep button changes, so the card (and its picture's play) stays as it is
         const parts = keptParts();
-        acts.replaceChildren(...parts, ...Array.from(acts.children).filter((c) => c !== keep));
+        // only the keep button is swapped: Download and Report aren't moved, so focus on them stays
+        keep.replaceWith(...parts);
         // the button that had focus is gone: focus goes to the note in its place (website#574),
         // unless the player moved it while the keep was pending (website#590)
         if (ours) parts[0].focus?.();

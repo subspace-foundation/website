@@ -1043,8 +1043,10 @@ test("focus the player moves while a keep is pending stays where they put it (we
   assert.equal(doc.activeElement, moveTo, "not pulled back to the keep button");
 });
 
+// The card has no badge row before the keep, so the row is added too: nothing the player can have
+// focused is moved while the card changes (the fake drops focus from a moved node, as a browser does).
 test("a successful keep moves focus on only from where the keep left it (website#590)", async () => {
-  for (const how of ["moved", "dropped to the page", "kept"]) {
+  for (const how of ["Report", "See the settings", "a report field", "dropped to the page", "kept"]) {
     const { doc, root } = page();
     const base = site();
     let moveTo = null;
@@ -1055,14 +1057,22 @@ test("a successful keep moves focus on only from where the keep left it (website
     mount(doc, { fetch, location: { hash: "" }, window: {} });
     await settle();
     const li = root.querySelector("#fd-list").children.find((c) => c.querySelector("h3")._text === "Lava vs Ice");
+    assert.equal(li.querySelector(".fd-badges"), null, "no badge row before");
     const keep = li.button("Add to my game modes");
-    if (how === "moved") moveTo = li.button("Report");
+    if (how === "Report" || how === "See the settings") moveTo = li.button(how);
+    if (how === "a report field") {
+      await li.button("Report").click();
+      await settle();
+      moveTo = li.querySelector("textarea");
+      assert.ok(moveTo, "the report form is open");
+    }
     if (how === "dropped to the page") blurs(keep, doc.body);
     keep.focus();
     await keep.click();
     await settle();
     assert.equal(li.button("Add to my game modes"), null, `${how}: kept`);
-    const want = how === "moved" ? moveTo : li.link("Add to an arena");
+    assert.ok(li.querySelector(".fd-badges"), `${how}: the badge row is added`);
+    const want = moveTo || li.link("Add to an arena");
     assert.equal(doc.activeElement, want, how);
   }
 });
