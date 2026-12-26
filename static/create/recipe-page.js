@@ -64,24 +64,39 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
    * new part given its id) is a hand change; a part deleted is simply made again; and a part with
    * an id the build doesn't have is someone else's, whatever other build had it.
    */
-  const seen = new Map(); // ed().snapshot() -> the build it shows, oldest first
-  const SEEN_MAX = 500;
+  const seen = new Map(); // ed().snapshot() -> the build it shows
   let cur = null; // the build the design shows; null before the first build
   let applying = false; // a rebuild is putting its build in the design
-  function remember(build) {
-    const key = ed().snapshot();
-    seen.delete(key);
+  function remember(build, key = ed().snapshot()) {
     seen.set(key, build);
-    if (seen.size > SEEN_MAX) seen.delete(seen.keys().next().value);
     cur = build;
+    forget();
+  }
+  /**
+   * Keeps only the states Undo and Redo can still reach (the editor's own history), and the builds
+   * those states show or whose files are in the pack as they made them. A drag or typing makes a
+   * state for every step but one undo step, so the states in between go.
+   */
+  function forget() {
+    const e = ed();
+    const past = e.past ?? [], future = e.future ?? [];
+    if (seen.size <= past.length + future.length + 1 + 32) return;
+    const reach = new Set([...past, ...future, e.snapshot()]);
+    for (const key of [...seen.keys()]) if (!reach.has(key)) seen.delete(key);
+    const keep = new Set([...seen.values(), cur, parts]);
+    for (let i = builds.length - 1; i >= 0; i--) {
+      const b = builds[i];
+      if (!keep.has(b) && !b.files.some((x) => sameBytes(fileBytes(x.path), x.data))) builds.splice(i, 1);
+    }
   }
   function partsEdited(b) {
     const d = ed().design, f = formsOf(b);
     return KINDS.some((k) => (d[k] || []).some((x) => f[k].has(x.id) && f[k].get(x.id) !== canon(x)));
   }
   function track() {
-    const known = seen.get(ed().snapshot());
-    if (known || cur) remember(known ?? cur);
+    const key = ed().snapshot();
+    const known = seen.get(key);
+    if (known || cur) remember(known ?? cur, key);
   }
   // A file of the build that the design or the pack's scripts still name, holding bytes no build wrote.
   const filesEdited = (b, used = usedText()) => b.files.some((x) => {
@@ -144,11 +159,13 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     if (applying) return; // the rebuild records its state and brings its own files in
     track();
     syncFiles();
-    if (split && splitShown !== (cur === splitBuild)) render(); // Undo past the split
+    if (split && splitShown !== splitOn()) render(); // Undo past the split, or back
   });
   let split = null; // the id of a last build left to the author, for the note
-  let splitBuild = null; // the build made beside it; the note shows while the design shows that build
   let splitShown = false;
+  // The note shows while the design holds that timer and the build it shows isn't it (Undo past the
+  // split gives it back to the recipe).
+  const splitOn = () => !!split && (ed().design.elements || []).some((e) => e.id === split) && cur?.elements[0]?.id !== split;
   // The pack's grid fonts, less the one this recipe made (offered as its number style already).
   const packFonts = () => { const mine = ours()?.files || []; return fonts().map((f) => f.path).filter((p) => !mine.includes(p)); };
   const problems = () => recipe.problems(answers);
@@ -159,12 +176,15 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     busy = busy.then(async () => {
       if (g !== gen || Object.keys(problems()).length) return;
       const before = ours();
+      const owner = cur; // the build before is of: left to the author when it was changed
       const from = ed().snapshot();
       started++;
       const made = await recipe.build(answers, ed().design, { before, fonts: Object.fromEntries(fonts().map((f) => [f.path, f])), paths: paths() });
       if (g !== gen || !alive()) return;
       // The design changed while it was being made (an edit, Undo): make it again from the design now.
       if (ed().snapshot() !== from) { rebuild(); return; }
+      // A file the author put at one of its paths meanwhile is theirs: make it again around it.
+      if (made.files.some((x) => { const bytes = fileBytes(x.path); return bytes && !anyBuild(x.path, bytes) && !sameBytes(bytes, x.data); })) { rebuild(); return; }
       // Answers that made a build before make the same one: it is kept once.
       const p = builds.find((b) => sameBuild(b, made)) ?? made;
       if (p === made) builds.push(p);
@@ -180,10 +200,10 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       } finally { applying = false; }
       remember(p); // also when the design held it already (no change)
       syncFiles();
-      const splitNow = before?.changed ? parts.elements[0]?.id ?? null : null;
+      const splitNow = before?.changed ? owner?.elements[0]?.id ?? null : null;
       parts = p;
       // The note on a timer left to the author is new: draw the step again to show it.
-      if (splitNow) { split = splitNow; splitBuild = p; render(); } else refresh();
+      if (splitNow) { split = splitNow; render(); } else refresh();
     }).catch((e) => say(`The recipe couldn't make that: ${e.message}`, true));
     return busy;
   }
@@ -498,7 +518,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
           await idle();
           // Parts undone, deleted or changed since the last build are made again from the answers,
           // so the Made list is true.
-          if (parts && !showsLastBuild()) await rebuild();
+          if (parts && !showsLastBuild()) { await rebuild(); await idle(); }
           finished = true;
           render();
           return;
@@ -517,7 +537,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       el("div", { class: "c2-rbody", role: "group", "aria-labelledby": "r-step-title" }, ...body.filter(Boolean)),
       msg,
       el("p", { class: "c2-rnav" }, back, nextBtn),
-      ...((splitShown = !!split && cur === splitBuild) ? [el("p", { class: "c2-note", textContent: `${split} was changed by hand, so it's yours now: these answers make a new timer beside it. Delete one in the Design tab if you don't want both.` })] : []),
+      ...((splitShown = splitOn()) ? [el("p", { class: "c2-note", textContent: `${split} was changed by hand, so it's yours now: these answers make a new timer beside it. Delete one in the Design tab if you don't want both.` })] : []),
       el("p", { class: "c2-note", textContent: "The timer's parts are rebuilt from these answers, so finish here before changing them by hand." }),
     );
     refresh();
@@ -547,7 +567,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     get buildsKept() { return builds.length; },
     /** How many builds have been started (for tests). */
     get buildsStarted() { return started; },
-    /** How many design states the panel keeps (for tests). */
+    /** How many design states the panel keeps (for tests); builds kept is buildsKept. */
     get statesKept() { return seen.size; },
     settled: idle,
   };

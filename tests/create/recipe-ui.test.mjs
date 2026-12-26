@@ -759,12 +759,112 @@ test("Finish puts back a file of the recipe's deleted in the Assets column", asy
   assert.ok(t.files.has("sounds/timer-tick.wav"));
 });
 
-test("the panel keeps at most 500 design states", async () => {
+test("a long drag keeps the states Undo can reach, and only those", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  t.ed.select("timer");
+  await t.host.all().find((x) => x.className === "c2-rstyle" && x.textContent === "Round").click();
+  await t.settle();
+  assert.ok(!t.files.has("assets/timer-digits-segment.png"));
+  t.ed.change((d) => { d.elements.push({ id: "mine", type: "text", text: "hi", x: 0, y: 0, opts: {} }); });
+  for (let i = 0; i < 600; i++) t.ed.change((d) => { d.elements.find((e) => e.id === "mine").x = i; }, { merge: "drag:mine" });
+  assert.ok(t.p.statesKept < 50, `kept ${t.p.statesKept}`);
+  t.ed.undo(); // the drag
+  t.ed.undo(); // the element added
+  t.ed.undo(); // Round
+  assert.equal(t.ed.element("timer-text").opts.font, "assets/timer-digits-segment.png");
+  assert.ok(t.files.has("assets/timer-digits-segment.png"), "the undone build's font is back");
+  await t.button("Back").click();
+  await t.pick("Stop", "death");
+  assert.doesNotMatch(t.host.textContent, /changed by hand/);
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-box", "timer-text"]);
+});
+
+test("a recipe file the pack's Lua kept goes once the Lua lets it go, however long ago its build was", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.pick("Each of the last seconds", "tone");
+  t.ed.setScript("scripts/main.lua", 'audio.play("sounds/timer-tick.wav")');
+  await t.pick("Each of the last seconds", "none");
+  assert.ok(t.files.has("sounds/timer-tick.wav"));
+  t.ed.change((d) => { d.elements.push({ id: "mine", type: "text", text: "hi", x: 0, y: 0, opts: {} }); });
+  for (let i = 1; i <= 260; i++) t.ed.change((d) => { d.elements.find((e) => e.id === "mine").x = i; }); // past the editor's 200 undo steps
+  t.ed.setScript("scripts/main.lua", "");
+  t.ed.change((d) => { d.elements.find((e) => e.id === "mine").x = 0; });
+  assert.ok(!t.files.has("sounds/timer-tick.wav"));
+});
+
+test("Finish waits for a build made again because the design changed meanwhile", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  t.ed.select("timer");
+  await t.pick("Each of the last seconds", "tone");
+  t.ed.undo();
+  assert.deepEqual(t.ed.design.rules.map((r) => r.id), ["r1"]);
+  await t.button("Next").click();
+  const was = t.p.buildsStarted;
+  t.button("Finish").click();
+  while (t.p.buildsStarted === was) await Promise.resolve();
+  t.ed.addRule({ id: "r2", when: "kill.mine", actions: [] });
+  await t.settle();
+  assert.equal(t.title(), "Made");
+  const items = t.host.all().filter((x) => x.tagName === "LI").map((x) => x.textContent);
+  assert.ok(items.some((x) => /^Rule r3/.test(x)), items.join(" / "));
+  assert.ok(!items.some((x) => /^Rule r2/.test(x)));
+});
+
+test("after Undo to a timer left to the author, the note names it", async () => {
   const t = panel();
   await t.settle();
   t.ed.select("timer");
-  for (let i = 0; i < 520; i++) t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = i / 1000; });
-  assert.equal(t.p.statesKept, 500);
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = 1; });
+  await t.button("Next").click();
+  await t.pick("Stop", "death");
+  assert.ok(t.ed.element("timer_2"));
+  t.ed.undo();
+  assert.ok(!t.ed.element("timer_2"));
+  await t.pick("Reset", "death");
+  assert.match(t.host.textContent, /timer was changed by hand/);
+  assert.doesNotMatch(t.host.textContent, /timer_2 was changed by hand/);
+});
+
+test("the note stays while the author's timer is beside the recipe's, and goes with it", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.select("timer");
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = 1; });
+  await t.button("Next").click();
+  await t.pick("Stop", "death");
+  assert.match(t.host.textContent, /timer was changed by hand/);
+  const title = t.labelled("Reset");
+  title.value = "death";
+  await title.fire("change"); // an answer that doesn't draw the step again
+  await t.settle();
+  assert.match(t.host.textContent, /timer was changed by hand/, "still beside it");
+  t.ed.change((d) => { d.elements = d.elements.filter((e) => !/^timer($|-)/.test(e.id)); }); // the author deletes theirs
+  assert.doesNotMatch(t.host.textContent, /changed by hand/);
+  t.ed.undo();
+  assert.match(t.host.textContent, /timer was changed by hand/);
+});
+
+test("a file the author adds while a build is being made is never written over", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  const was = t.p.buildsStarted;
+  const s = t.labelled("Each of the last seconds");
+  s.value = "tone";
+  s.fire("change");
+  while (t.p.buildsStarted === was) await Promise.resolve();
+  const theirs = new Uint8Array([6, 6]);
+  t.files.set("sounds/timer-tick.wav", theirs);
+  await t.settle();
+  assert.equal(t.files.get("sounds/timer-tick.wav"), theirs);
+  assert.equal(t.ed.design.rules.find((r) => r.when === "every.1").actions[0].asset, "sounds/timer-tick-2.wav");
 });
 
 test("Undo past the recipe takes its files with it", async () => {
@@ -878,8 +978,10 @@ test("Finish shows what was made and where it lives; Back to the editor closes t
   ]);
   await t.button("Change the answers").click();
   assert.equal(t.title(), "6. Try it");
+  const started = t.p.buildsStarted;
   await t.button("Finish").click();
   await t.settle();
+  assert.equal(t.p.buildsStarted, started, "nothing changed, so Finish makes nothing again");
   await t.button("Back to the editor").click();
   assert.equal(t.log.done.made.length, 4);
   assert.equal(t.log.done.parts.elements[0].id, "timer");
