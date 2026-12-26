@@ -647,6 +647,126 @@ test("going back and forth between answers keeps one copy of each build", async 
   assert.equal(t.p.buildsKept, 2);
 });
 
+test("after Undo, a hand edit to a part only the build Undo brought back has makes the timer the author's", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.pick("Each of the last seconds", "tone");
+  t.ed.select("timer");
+  await t.pick("Each of the last seconds", "none");
+  assert.ok(!t.ed.design.rules.some((r) => r.when === "every.1"));
+  t.ed.undo();
+  const tick = t.ed.design.rules.findIndex((r) => r.when === "every.1");
+  assert.ok(tick >= 0, "Undo brings the tick rule back");
+  t.ed.change((d) => { d.rules[tick].actions[0].volume = 0.3; });
+  await t.pick("When it starts", "tone");
+  assert.match(t.host.textContent, /timer was changed by hand/);
+  assert.deepEqual(t.ed.design.rules.filter((r) => r.when === "every.1").map((r) => [r.cond.counter, r.actions[0].volume]), [["timer", 0.3]]);
+  assert.ok(t.ed.element("timer_2"));
+});
+
+test("after Undo, a rule the author adds under an id only a later build had is theirs", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  t.ed.select("timer");
+  await t.pick("Each of the last seconds", "tone");
+  t.ed.undo();
+  assert.deepEqual(t.ed.design.rules.map((r) => r.id), ["r1"]);
+  t.ed.addRule({ id: "r2", when: "kill.mine", actions: [] });
+  await t.pick("When it starts", "tone");
+  assert.doesNotMatch(t.host.textContent, /changed by hand/);
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-box", "timer-text"]);
+  assert.ok(t.ed.design.rules.some((r) => r.id === "r2" && r.when === "kill.mine"));
+});
+
+test("after Undo, a part deleted by hand is made again, with no split", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  t.ed.select("timer");
+  const numbers = t.labelled("Numbers");
+  numbers.value = "#ff0000";
+  await numbers.fire("input");
+  await t.settle();
+  t.ed.undo();
+  assert.equal(t.ed.element("timer-text").opts.color, "#ffffff");
+  t.ed.change((d) => { d.elements = d.elements.filter((e) => e.id !== "timer-box"); });
+  await t.host.all().find((x) => x.className === "c2-rstyle" && x.textContent === "Round").click();
+  await t.settle();
+  assert.doesNotMatch(t.host.textContent, /changed by hand/);
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id).sort(), ["timer", "timer-box", "timer-text"]);
+});
+
+test("Undo past a split gives the timer back to the recipe, and the note goes", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.select("timer");
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = 1; });
+  await t.button("Next").click();
+  await t.pick("Stop", "death");
+  assert.ok(t.ed.element("timer_2"));
+  assert.match(t.host.textContent, /timer was changed by hand/);
+  t.ed.undo();
+  t.ed.undo();
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-box", "timer-text"]);
+  assert.doesNotMatch(t.host.textContent, /changed by hand/);
+  await t.pick("Reset", "death");
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-box", "timer-text"], "made again in place");
+});
+
+test("a hand edit while a build is being made is kept: the build is made again from it", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  const was = t.p.buildsStarted;
+  t.host.all().find((x) => x.className === "c2-rstyle" && x.textContent === "Round").click();
+  while (t.p.buildsStarted === was) await Promise.resolve(); // the build has begun: its font is being drawn
+  t.ed.select("timer");
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = 1; });
+  await t.settle();
+  assert.equal(t.ed.element("timer-box").opts.alpha, 1, "the author's edit stays");
+  assert.match(t.host.textContent, /timer was changed by hand/);
+  assert.ok(t.ed.element("timer_2"));
+  assert.equal(t.p.buildsStarted, was + 2, "made again from the edited design");
+});
+
+test("a file of the recipe's the author replaced and nothing uses stays theirs", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.pick("Each of the last seconds", "tone");
+  const theirs = new Uint8Array([4, 4]);
+  t.files.set("sounds/timer-tick.wav", theirs);
+  t.ed.change((d) => { d.rules = d.rules.filter((r) => r.when !== "every.1"); d.rules.push({ id: "r9", when: "kill.mine", actions: [] }); });
+  await t.pick("When it starts", "tone");
+  assert.doesNotMatch(t.host.textContent, /changed by hand/);
+  assert.equal(t.files.get("sounds/timer-tick.wav"), theirs);
+  assert.equal(t.ed.design.rules.find((r) => r.when === "every.1").actions[0].asset, "sounds/timer-tick-2.wav");
+});
+
+test("Finish puts back a file of the recipe's deleted in the Assets column", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.pick("Each of the last seconds", "tone");
+  t.files.delete("sounds/timer-tick.wav");
+  await t.button("Next").click();
+  await t.button("Finish").click();
+  await t.settle();
+  assert.ok(t.files.has("sounds/timer-tick.wav"));
+});
+
+test("the panel keeps at most 500 design states", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.select("timer");
+  for (let i = 0; i < 520; i++) t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = i / 1000; });
+  assert.equal(t.p.statesKept, 500);
+});
+
 test("Undo past the recipe takes its files with it", async () => {
   const t = panel();
   await t.settle();
@@ -759,6 +879,7 @@ test("Finish shows what was made and where it lives; Back to the editor closes t
   await t.button("Change the answers").click();
   assert.equal(t.title(), "6. Try it");
   await t.button("Finish").click();
+  await t.settle();
   await t.button("Back to the editor").click();
   assert.equal(t.log.done.made.length, 4);
   assert.equal(t.log.done.parts.elements[0].id, "timer");
