@@ -7,7 +7,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { page, installDocument, tick, El } from "./dom.mjs";
 import { createRecipePanel } from "../../static/create/recipe-page.js";
-import { HUD_TIMER } from "../../static/create/recipes.js";
+import { HUD_TIMER, STREAK_BANNER } from "../../static/create/recipes.js";
 import { Editor } from "../../static/create/editor.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
 
@@ -26,8 +26,8 @@ El.prototype.querySelectorAll = function (sel) { return this.all().filter((e) =>
 El.prototype.querySelector = function (sel) { return this.querySelectorAll(sel)[0] ?? null; };
 El.prototype.focus = function () { if (!this.disabled) globalThis.document.activeElement = this; };
 
-/** The HUD timer's panel on a fresh design, with everything the editor page gives it recorded. */
-function panel({ canFire = () => true, sounds = [], fonts = [], addSounds = async () => [], design = BLANK_DESIGN, packFonts = false,
+/** A recipe's panel (the HUD timer's unless `recipe` says) on a fresh design, with everything the editor page gives it recorded. */
+function panel({ recipe = HUD_TIMER, canFire = () => true, sounds = [], fonts = [], addSounds = async () => [], design = BLANK_DESIGN, packFonts = false,
   files: had = {}, alive = () => true, packOpen = () => true, paths = null } = {}) {
   undo();
   const { el, body, $ } = page(["e-recipe"]);
@@ -36,7 +36,7 @@ function panel({ canFire = () => true, sounds = [], fonts = [], addSounds = asyn
   const log = { put: [], dropped: [], fired: [], restarts: 0, tried: [], done: null, added: [] };
   const files = new Map(Object.entries(had));
   const p = createRecipePanel({
-    el, host: $("e-recipe"), recipe: HUD_TIMER, ed: () => ed,
+    el, host: $("e-recipe"), recipe, ed: () => ed,
     putFiles: (list) => { for (const f of list) files.set(f.path, f.data); log.put.push(list.map((f) => f.path)); },
     dropFiles: (paths) => { for (const x of paths) files.delete(x); log.dropped.push(paths); },
     // packFonts: the pack's grid fonts are what it holds now, the recipe's own font among them.
@@ -839,9 +839,78 @@ test("a pack whose files keep clashing with the recipe's gives up after a few tr
   await t.settle();
   for (let i = 0; i < 4; i++) await t.button("Next").click();
   t.files.set("sounds/timer-tick.wav", theirs);
+  const started = t.p.buildsStarted;
   await t.pick("Each of the last seconds", "tone");
   assert.equal(t.files.get("sounds/timer-tick.wav"), theirs);
   assert.match(t.msg(), /kept changing/);
+  assert.equal(t.p.buildsStarted - started, 6, "the build and five more tries");
+});
+
+test("Finish after the recipe gave up tries again, and stays on the step while it still can't", async () => {
+  const theirs = new Uint8Array([8, 8]);
+  const t = panel({ paths: () => [] });
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  t.files.set("sounds/timer-tick.wav", theirs);
+  await t.pick("Each of the last seconds", "tone");
+  assert.match(t.msg(), /kept changing/);
+  await t.button("Next").click();
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "6. Try it", "no Made list of the build before");
+  assert.match(t.msg(), /kept changing/);
+  t.files.delete("sounds/timer-tick.wav");
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "Made");
+  assert.match(t.host.textContent, /The tick sound, a tone/);
+});
+
+test("Finish with a kept timer puts back a file of it deleted in Assets", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.pick("Each of the last seconds", "tone");
+  await t.button("Next").click();
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer").x = 40; });
+  t.files.delete("sounds/timer-tick.wav");
+  await t.button("Finish").click();
+  await t.settle();
+  assert.match(t.host.textContent, /kept as you left it/);
+  assert.ok(t.files.has("sounds/timer-tick.wav"));
+  assert.match(t.host.textContent, /The tick sound, a tone/);
+});
+
+test("a kept timer's Made list leaves out what the author deleted, and says which of a group's parts went", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  t.ed.change((d) => {
+    d.elements.find((e) => e.id === "timer").x = 40;
+    d.elements = d.elements.filter((e) => e.id !== "timer-box");
+    d.rules = [];
+  });
+  await t.button("Finish").click();
+  await t.settle();
+  assert.match(t.host.textContent, /kept as you left it/);
+  const items = t.host.all().filter((x) => x.tagName === "LI").map((x) => x.textContent);
+  assert.match(items[0], /layer group timer, with timer-box, timer-text \(since deleted: timer-box\)/);
+  assert.ok(!items.some((x) => /^Rule /.test(x)), items.join(" | "));
+  assert.ok(items.some((x) => /The counter timer/.test(x)));
+});
+
+test("Finish after only a file of the timer's was changed keeps it, and doesn't call the file the recipe's", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  t.files.set("assets/timer-digits-segment.png", new Uint8Array([1, 2, 3])); // the author's own font in its place
+  const started = t.p.buildsStarted;
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.p.buildsStarted, started, "nothing made");
+  assert.match(t.host.textContent, /kept as you left it/);
+  assert.doesNotMatch(t.host.textContent, /digits, a grid font/);
+  assert.deepEqual([...t.files.get("assets/timer-digits-segment.png")], [1, 2, 3]);
 });
 
 test("the Made list isn't drawn again for every change once the panel is done", async () => {
@@ -936,10 +1005,60 @@ test("an answer that takes away a part the author's own rules or layers name say
   t.ed.change((d) => { d.elements.push({ id: "mine", type: "text", text: "{counter.timer:clock}", x: 0, y: 0, opts: {} }); });
   await t.button("The arena's timer").click();
   await t.settle();
-  assert.match(t.msg(), /Rule r7 still names counter timer; Layer mine still names counter timer: these answers no longer make them/);
+  assert.match(t.msg(), /Rule r7 still names counter timer; Layer mine still names counter timer: the answers no longer make them/);
   await t.button("Down to zero").click();
   await t.settle();
   assert.equal(t.msg(), "", "the counter is back");
+});
+
+test("the still-names warning follows the design: it stays while a rule names the part, and goes when it's mended or back", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.addRule({ id: "r7", when: "load", actions: [{ act: "start", counter: "timer" }] });
+  await t.button("The arena's timer").click();
+  await t.settle();
+  assert.match(t.msg(), /Rule r7 still names counter timer/);
+  // An answer that takes nothing away keeps it: the rule still names the counter.
+  await t.button("Next").click();
+  await t.button("Just the numbers").click();
+  await t.settle();
+  assert.match(t.msg(), /Rule r7 still names counter timer/);
+  // Mending the rule by hand takes it away, with no answer.
+  t.ed.change((d) => { d.rules.find((r) => r.id === "r7").actions = [{ act: "sound", asset: "sounds/x.wav" }]; });
+  assert.equal(t.msg(), "");
+  // Undo brings the rule back as it was, and the warning with it; Undo past the answer brings the counter back.
+  t.ed.undo();
+  assert.match(t.msg(), /Rule r7 still names counter timer/);
+  while (!t.ed.design.counters.length && t.ed.past.length) t.ed.undo();
+  assert.ok(t.ed.design.counters.some((c) => c.id === "timer"));
+  assert.equal(t.msg(), "", "the counter is there again");
+});
+
+test("text that only looks like a removed id names nothing", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  await t.button("Box with a title").click();
+  await t.settle();
+  t.ed.addRule({ id: "r7", when: "chat.arena", cond: { contains: "timer-title" }, actions: [{ act: "show", target: "x", vars: { v: "timer-title" } }] });
+  t.ed.change((d) => { d.elements.push({ id: "words", kind: "text", text: "timer-title {counter.timerx}", x: 0, y: 0, opts: {} }); });
+  await t.button("In a box").click();
+  await t.settle();
+  assert.equal(t.msg(), "");
+});
+
+test("the Made list says when a rule still names a part the answers took away", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.addRule({ id: "r7", when: "counter.timer.end", actions: [] });
+  await t.button("The arena's timer").click();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "Made");
+  assert.match(t.host.textContent, /Rule r7 still names counter timer/);
 });
 
 test("taking away a layer the author's rule names says so, and nothing when none does", async () => {
@@ -949,13 +1068,16 @@ test("taking away a layer the author's rule names says so, and nothing when none
   await t.button("Next").click();
   await t.button("Box with a title").click();
   await t.settle();
-  t.ed.addRule({ id: "r7", when: "load", actions: [{ act: "hide", element: "timer-title" }] });
+  t.ed.addRule({ id: "r7", when: "load", actions: [{ act: "hide", target: "timer-title" }] });
+  t.ed.change((d) => { d.elements.push({ id: "mine", kind: "text", parent: "timer-box", text: "", x: 0, y: 0, opts: {} }); });
   await t.button("In a box").click();
   await t.settle();
-  assert.match(t.msg(), /Rule r7 still names layer timer-title: these answers no longer make it/);
+  assert.match(t.msg(), /Rule r7 still names layer timer-title: the answers no longer make it/);
   await t.button("Just the numbers").click();
   await t.settle();
-  assert.equal(t.msg(), "", "timer-title was gone already; nothing of the author's names timer-box");
+  assert.match(t.msg(), /Rule r7 still names layer timer-title; Layer mine still names layer timer-box: the answers no longer make them/);
+  t.ed.change((d) => { d.rules = d.rules.filter((r) => r.id !== "r7"); d.elements = d.elements.filter((e) => e.id !== "mine"); });
+  assert.equal(t.msg(), "", "nothing of the author's names them now");
 });
 
 test("after Undo to a timer left to the author, the note names it", async () => {
@@ -1136,4 +1258,221 @@ test("a recipe run on a design with parts of its own keeps them", async () => {
   assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer_2", "timer_2-box", "timer_2-text"]);
   assert.deepEqual(t.ed.design.rules.map((r) => r.id), ["r1", "r2"]);
   assert.equal(t.ed.element("timer").text, "mine");
+});
+
+// ---- the streak banner -----------------------------------------------------------------------------
+
+const banner = (opts = {}) => panel({ recipe: STREAK_BANNER, ...opts });
+const showOf = (r) => r.actions.find((x) => x.act === "show");
+
+test("the streak banner is made at once, and Next walks its steps", async () => {
+  const t = banner();
+  await t.settle();
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["streak", "streak-ribbon", "streak-title", "streak-count"]);
+  assert.equal(t.ed.design.rules.length, 4);
+  assert.equal(t.title(), "1. When it shows");
+  assert.match(t.host.textContent, /The banner's parts are rebuilt from these answers/);
+  assert.doesNotMatch(t.host.textContent, /timer/i);
+  const titles = [];
+  for (let i = 0; i < 5; i++) { await t.button("Next").click(); titles.push(t.title()); }
+  assert.deepEqual(titles, ["2. What it says", "3. How it looks", "4. Where it starts", "5. Sound and burst", "6. Try it"]);
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "Made");
+  assert.equal(t.host.all().filter((x) => x.tagName === "LI").length, 5);
+});
+
+test("the banner's first streak sets its titles, and the end of a streak adds a title and a sound", async () => {
+  const t = banner();
+  await t.settle();
+  await t.button("5").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.rules.map((r) => r.cond), [{ streak_is: 5 }, { streak_at_least: 6 }]);
+  const ended = t.labelled("Show a banner when my streak ends");
+  ended.checked = true;
+  await ended.fire("change");
+  await t.settle();
+  assert.deepEqual(t.ed.design.rules.at(-1).cond, { streak_at_least: 5 });
+  await t.button("Next").click();
+  assert.ok(!t.labelled("Streak of 4"), "a title it doesn't show isn't asked");
+  await t.labelled("Streak of 6 and up").type("LEGENDARY");
+  await t.settle();
+  assert.equal(showOf(t.ed.design.rules[1]).vars.title, "LEGENDARY");
+  await t.labelled("When it ends").type("");
+  await t.settle();
+  assert.match(t.msg(), /when your streak ends/);
+  assert.ok(t.button("Next").disabled);
+  await t.labelled("When it ends").type("DOWN YOU GO");
+  await t.settle();
+  assert.equal(showOf(t.ed.design.rules.at(-1)).vars.title, "DOWN YOU GO");
+  for (let i = 0; i < 3; i++) await t.button("Next").click();
+  assert.equal(t.title(), "5. Sound and burst");
+  assert.ok(t.labelled("When my streak ends"), "the end's sound row");
+  await t.pick("When my streak ends", "tone");
+  assert.deepEqual(t.ed.design.rules.at(-1).actions.find((x) => x.act === "sound").asset, "sounds/streak-ended.wav");
+  assert.ok(t.files.has("sounds/streak-ended.wav"));
+  await t.pick("Burst at my ship", "none");
+  assert.ok(t.ed.design.rules.every((r) => !r.actions.some((x) => x.act === "burst")));
+});
+
+test("the banner's look and place change its parts in place", async () => {
+  const t = banner();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  await t.button("Just the words").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["streak", "streak-title", "streak-count"]);
+  await t.enter("Seconds it stays", "3.5");
+  assert.equal(t.ed.element("streak").life, 3.5);
+  await t.enter("Seconds it stays", "8");
+  assert.match(t.msg(), /1 to 5 seconds/);
+  assert.equal(t.ed.element("streak").life, 3.5, "the last good banner stays");
+  await t.enter("Seconds it stays", "2");
+  await t.button("Next").click();
+  await t.host.all().find((x) => x.getAttribute?.("aria-label") === "bottom left").click();
+  await t.settle();
+  assert.equal(t.ed.element("streak").anchor, "bottom-left");
+  assert.match(t.host.textContent, /bottom left of the screen, 8 units in from the edges.*the client moves the banner to the nearest free place/);
+  await t.host.all().find((x) => x.getAttribute?.("aria-label") === "top centre").click();
+  await t.settle();
+  assert.match(t.host.textContent, /top centre of the screen, just under the energy bar \(36 units down\)\. That's clear of the client's own HUD/);
+  await t.host.all().find((x) => x.getAttribute?.("aria-label") === "bottom left").click();
+  await t.settle();
+  // One undo step for all of it.
+  t.ed.undo();
+  assert.deepEqual(t.ed.design.elements, []);
+});
+
+test("the banner's lettering offers the pack's grid fonts and no digit styles", async () => {
+  const t = banner({ fonts: [{ path: "assets/big.png", width: 512, height: 192 }] });
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  const styles = t.host.all().filter((x) => x.className === "c2-rstyle").map((x) => x.textContent);
+  assert.deepEqual(styles, ["STREAKThe client's font", "big.png"]);
+  await t.host.all().find((x) => x.className === "c2-rstyle" && x.textContent === "big.png").click();
+  await t.settle();
+  assert.equal(t.ed.element("streak-title").opts.font, "assets/big.png");
+});
+
+test("Try it makes each streak on the stage from nothing, and the end of one", async () => {
+  const t = banner();
+  await t.settle();
+  const ended = t.labelled("Show a banner when my streak ends");
+  ended.checked = true;
+  await ended.fire("change");
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  assert.equal(t.title(), "6. Try it");
+  assert.deepEqual(t.host.all().filter((x) => x.tagName === "BUTTON" && /^Streak of|^End my/.test(x.textContent)).map((x) => x.textContent),
+    ["Streak of 3", "Streak of 4", "Streak of 5", "Streak of 6", "End my streak"]);
+  await t.button("Streak of 4").click();
+  const k = ["kill.mine", ""];
+  assert.deepEqual(t.log.fired, [{ steps: [["death", ""], k, k, k, k], every: 0.6 }]);
+  await t.button("End my streak").click();
+  assert.deepEqual(t.log.fired[1], { steps: [["death", ""], k, k, k, ["death", ""]], every: 0.6 });
+});
+
+test("without the live client, the banner's Try it says how to turn it on", async () => {
+  const t = banner({ canFire: () => false });
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  assert.match(t.host.textContent, /Turn on the live client to try it here/);
+  assert.ok(!t.button("Streak of 3"));
+});
+
+test("a banner changed by hand is kept at Finish, and the notes call it a banner", async () => {
+  const t = banner();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  t.ed.change((d) => { d.elements.find((e) => e.id === "streak").x = 40; });
+  await t.button("Finish").click();
+  await t.settle();
+  assert.match(t.host.textContent, /streak was changed by hand, so it's kept as you left it, and no second banner was made/);
+});
+
+test("the first build giving up holds Finish on the step too", async () => {
+  const theirs = new Uint8Array([8, 8]);
+  // The defaults make a digit font: a file of the author's at its path, on a page that can't list files.
+  const t = panel({ paths: () => [], files: { "assets/timer-digits-segment.png": theirs } });
+  await t.settle();
+  assert.match(t.msg(), /kept changing/);
+  assert.equal(t.p.parts, null);
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "6. Try it", "no empty Made list");
+  assert.match(t.msg(), /kept changing/);
+});
+
+test("the recipe's error stays through design edits until the next answer", async () => {
+  const theirs = new Uint8Array([8, 8]);
+  const t = panel({ paths: () => [] });
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  t.files.set("sounds/timer-tick.wav", theirs);
+  await t.pick("Each of the last seconds", "tone");
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer").x = 30; });
+  assert.match(t.msg(), /kept changing/, "a drag doesn't clear it");
+  t.files.delete("sounds/timer-tick.wav");
+  await t.pick("When it starts", "tone");
+  assert.equal(t.msg(), "");
+});
+
+test("a build that throws leaves Finish on the step", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 2; i++) await t.button("Next").click();
+  const build = HUD_TIMER.build;
+  HUD_TIMER.build = async () => { throw new Error("no font"); };
+  try {
+    await t.button("Box with a title").click();
+    await t.settle();
+    assert.match(t.msg(), /couldn't make that: no font/);
+    for (let i = 0; i < 3; i++) await t.button("Next").click();
+    await t.button("Finish").click();
+    await t.settle();
+    assert.equal(t.title(), "6. Try it");
+  } finally { HUD_TIMER.build = build; }
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "Made");
+  assert.ok(t.ed.element("timer-title"), "made from the answers once it can");
+});
+
+test("the still-names warning follows Undo to an answer that took the part away", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  t.ed.addRule({ id: "r7", when: "load", actions: [{ act: "hide", target: "timer-box" }] });
+  await t.button("Just the numbers").click();
+  await t.settle();
+  assert.match(t.msg(), /Rule r7 still names layer timer-box/);
+  // An edit of the author's between the answers, so each answer is an undo step of its own.
+  t.ed.change((d) => { d.elements.push({ id: "mine", kind: "text", text: "hi", x: 0, y: 0, opts: {} }); });
+  await t.button("In a box").click();
+  await t.settle();
+  assert.equal(t.msg(), "");
+  t.ed.undo(); // back to just the numbers
+  assert.ok(!t.ed.element("timer-box"));
+  assert.match(t.msg(), /Rule r7 still names layer timer-box/);
+});
+
+test("the Made list's warning follows the design while it's open", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.addRule({ id: "r7", when: "counter.timer.end", actions: [] });
+  await t.button("The arena's timer").click();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.button("Finish").click();
+  await t.settle();
+  const warn = () => t.host.all().find((x) => x.tagName === "P" && x.className === "c2-msg");
+  assert.match(warn().textContent, /Rule r7 still names counter timer/);
+  assert.ok(!warn().hidden);
+  t.ed.change((d) => { d.rules = d.rules.filter((r) => r.id !== "r7"); });
+  assert.equal(warn().textContent, "");
+  assert.ok(warn().hidden);
 });
