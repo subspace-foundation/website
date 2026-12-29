@@ -318,7 +318,7 @@ export class Editor {
     if (kind === "panel" && g.layer !== "hud") throw new Error("panels draw on the HUD only");
     if (kind === "feed" && g.layer !== "hud") throw new Error("a feed draws on the HUD only");
     // A feed isn't one of a one-at-a-time group's turns: it goes beside the group.
-    if (kind === "feed") parent = null;
+    while (kind === "feed" && parent && this.element(parent)?.one_at_a_time) parent = this.element(parent).parent ?? null;
     const id = this.freshId(kind === "rect" ? "shape" : kind);
     const e = { id, kind, layer: g.layer === "hud" ? undefined : g.layer, ...clone(KINDS[kind].start) };
     if (g.layer === "hud") e.anchor = "center";

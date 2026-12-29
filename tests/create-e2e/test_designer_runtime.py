@@ -658,6 +658,15 @@ class DesignerRuntime(unittest.TestCase):
         _, counts = self.feed_counts("feed_crowded", 10)
         self.assertEqual([counts[f] for f in range(7, 11)], [(118 + 16 * 8, 118 + 16 * 8)] * 4)
 
+    def test_a_feed_isnt_a_turn_and_draws_on_the_hud_only(self):
+        text, counts = self.feed_counts("feed_places", 5)
+        at5 = self.snaps(text)[5]
+        # "a" took the one-at-a-time group's turn after the kill: the feed's line stays.
+        self.assertTrue([t for t in at5 if t.startswith('"A"@') and t.endswith("alpha=nil}")], at5)
+        self.assertTrue([t for t in at5 if t.startswith('"Rival"@') and "key=kills#1~p1," in t and t.endswith("alpha=nil}")], at5)
+        # The feed in the map's group draws nothing, on the map or the HUD.
+        self.assertNotIn("FAR", text)
+
     def test_a_feed_in_a_panel_grows_with_it(self):
         text = self.run_pack("feed_panel", "--duration", "0.5")
         # The panel "foot" is at 50,600 and twice its 60x20; its group's point is the bottom-left

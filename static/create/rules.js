@@ -170,7 +170,10 @@ export function elementProblems(design) {
     const texts = e.kind === "feed" ? feedTexts(e) : typeof e.text === "string" ? [e.text] : [];
     const rules = showers.get(e.id) || [];
     if (e.kind === "feed") {
-      if ((e.layer || "hud") !== "hud") add(e.id, "A feed draws on the HUD only: on the map it draws nothing.");
+      // On the layer of the group it's in, as the runtime draws it.
+      let top = e;
+      for (let n = 0; n < 64 && top.parent; n++) top = (design.elements || []).find((p) => p.id === top.parent) ?? { layer: top.layer };
+      if ((top.layer || "hud") !== "hud") add(e.id, "A feed draws on the HUD only: on the map it draws nothing.");
       if ((design.elements || []).find((p) => p.id === e.parent)?.one_at_a_time)
         add(e.id, `A feed isn't one of ${e.parent}'s turns: it stays drawn, and showing it hides none of the others. Move it out of the group.`);
       if (!rules.length) add(e.id, "No rule shows it, so it never gets a line: in When, add a Show of it to a kill rule.");

@@ -81,6 +81,11 @@ test("a feed is added to the HUD only, with lines a kill fills", () => {
   const one = ed.add("group");
   ed.set(one, "one_at_a_time", true);
   assert.equal(ed.element(ed.add("feed", "hud", one)).parent, undefined);
+  // Beside it in the group it's in.
+  const outer = ed.add("group");
+  const inner = ed.add("group", "hud", outer);
+  ed.set(inner, "one_at_a_time", true);
+  assert.equal(ed.element(ed.add("feed", "hud", inner)).parent, outer);
 });
 
 test("the inspector's line parts edit the list, and empty ones at the end go", () => {
@@ -194,6 +199,8 @@ test("the inspector's checks say what a feed or a kill's token won't do", () => 
   assert.deepEqual(p([g, kid], [showOn("kill", "g")]), {});
   assert.match(p([g, kid], [showOn("load", "g")]).kid.join(" "), /shows g, and isn't a kill/);
   assert.match(p([{ ...g, visible: undefined }, kid]).kid.join(" "), /or put it in a group that is/);
+  // In a group on the map, it's on the map.
+  assert.match(p([{ id: "w", kind: "group", layer: "world" }, feed({ parent: "w", anchor: undefined })], [showOn("kill", "kills")]).kills.join(" "), /HUD only/);
   // A feed in a one-at-a-time group isn't one of its turns.
   assert.match(p([{ id: "one", kind: "group", layer: "hud", one_at_a_time: true }, feed({ parent: "one" })], [showOn("kill", "kills")]).kills.join(" "), /isn't one of one's turns/);
   // A one-at-a-time group's child is shown itself.

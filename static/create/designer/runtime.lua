@@ -493,7 +493,8 @@ function M.load(name)
     local parent = exclusiveParent(byId[id])
     if parent then
       for _, child in ipairs(children[parent.id]) do
-        if child.id ~= id then hide(child.id) end
+        -- A feed isn't one of the turns: its lines stay.
+        if child.id ~= id and child.kind ~= 'feed' then hide(child.id) end
       end
     end
     gens[id] = (gens[id] or 0) + 1

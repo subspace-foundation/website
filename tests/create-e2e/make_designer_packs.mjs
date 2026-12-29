@@ -1081,6 +1081,25 @@ const fullFeed = (texts) => design({
 });
 // Seven kills in the first seven frames; the feed keeps the last six.
 const SEVEN = Array.from({ length: 7 }, (_, i) => `  [${i + 1}] = function() kill({ pid = 1, name = 'Rival${i}', freq = 1 }, { pid = 2, name = 'Dee', freq = 0 }) end,`).join("\n");
+// Where a feed isn't drawn as the others: in a one-at-a-time group ("pop"), whose turn passing to
+// "a" (a key at frame 3) leaves the feed's line; and in a group on the map ("far"), drawn nowhere.
+PACKS.feed_places = {
+  design: design({
+    elements: [
+      { id: "pop", kind: "group", layer: "hud", anchor: "top-left", x: 100, y: 100, one_at_a_time: true },
+      { id: "a", kind: "text", parent: "pop", text: "A" },
+      { id: "kills", kind: "feed", parent: "pop", feed: killFeed([{ text: "{event.killer.name}", color: "feed" }], { life: 10 }) },
+      { id: "w", kind: "group", layer: "world", follow: "me" },
+      { id: "far", kind: "feed", parent: "w", feed: killFeed([{ text: "FAR {event.killer.name}", color: "feed" }], { life: 10 }) },
+    ],
+    rules: [
+      { id: "feed", when: "kill", actions: [{ act: "show", target: "kills" }, { act: "show", target: "far" }] },
+      { id: "turn", when: "key.F5", actions: [{ act: "show", target: "a" }] },
+    ],
+  }),
+  main: feedMain(`  [2] = function() kill({ pid = 1, name = 'Rival', freq = 1 }, { pid = 0, name = 'Me', freq = 0 }) end,
+  [3] = function() design.fire('key.F5', {}) end,`, [5]),
+};
 PACKS.feed_full = { design: fullFeed(0), main: feedMain(SEVEN, [9]) };
 PACKS.feed_keys = { design: fullFeed(10), main: feedMain(SEVEN, []) };
 PACKS.feed_crowded = { design: fullFeed(100), main: feedMain(SEVEN, []) };
