@@ -58,13 +58,13 @@ export const FIELDS = [
     does: "Which of the pack's images it draws.", range: "A PNG or BMP in assets/, at most 4096 pixels a side." },
   { key: "opts.src", section: "Content", label: "Frame", kinds: ["image"], input: "frame", spec: "src",
     does: "Draws only part of the image: one frame of a sheet." },
-  { key: "opts.font", section: "Content", label: "Font", kinds: ["text"], input: "font", spec: "font",
+  { key: "opts.font", section: "Content", label: "Font", kinds: ["text", "feed"], input: "font", spec: "font",
     does: "Draws the text with a grid font from the pack's images, instead of the game's own." },
-  { key: "opts.scale", dflt: "1", section: "Content", label: "Size", kinds: ["text", "image", "rect", "panel"], input: "number",
+  { key: "opts.scale", dflt: "1", section: "Content", label: "Size", kinds: ["text", "image", "rect", "panel", "feed"], input: "number",
     min: 0, max: 16, step: 0.1, unit: "×", spec: "scale", does: "Makes it bigger or smaller about its pivot." },
-  { key: "opts.font_advance", dflt: "cell", section: "Content", label: "Advance", kinds: ["text"], input: "number", min: 1, max: 256,
+  { key: "opts.font_advance", dflt: "cell", section: "Content", label: "Advance", kinds: ["text", "feed"], input: "number", min: 1, max: 256,
     step: 1, spec: "font_advance", needs: "opts.font", does: "How far each character moves the next one along." },
-  { key: "opts.color", section: "Content", label: "Colour", kinds: ["text", "rect", "line"], input: "colour", spec: "color",
+  { key: "opts.color", section: "Content", label: "Colour", kinds: ["text", "rect", "line", "feed"], input: "colour", spec: "color",
     does: "Its colour: one of the game's text colours, or your own hex colour." },
   { key: "opts.tint", section: "Content", label: "Tint", kinds: ["image"], input: "colour", spec: "tint", hexOnly: true,
     does: "A colour multiplied into the image's pixels: white leaves it as drawn." },
@@ -77,14 +77,39 @@ export const FIELDS = [
   { key: "opts.blend", section: "Content", label: "Blend", input: "choice", choices: ["normal", "add"],
     names: { normal: "Normal", add: "Add (glow)" }, spec: "blend",
     does: "Add makes it glow: its colour is added to what's beneath, so dark parts vanish and bright parts shine." },
-  { key: "outline", section: "Content", label: "Outline", kinds: ["text"], input: "outline",
+  { key: "outline", section: "Content", label: "Outline", kinds: ["text", "feed"], input: "outline",
     does: "A border round each letter: the text drawn 8 more times in this colour, just off each side and corner, beneath it. " +
       FONT_COPIES,
     range: "A hex colour (#rrggbb or #rrggbbaa) and a width of 1 to 3 units. Costs 8 draw calls. " + PAST_KEYS },
-  { key: "shadow", section: "Content", label: "Shadow", kinds: ["text"], input: "shadow",
+  { key: "shadow", section: "Content", label: "Shadow", kinds: ["text", "feed"], input: "shadow",
     does: "The text drawn once more beneath it, offset, in this colour. A see-through dark colour looks like a drop shadow. " +
       FONT_COPIES,
     range: "A hex colour (#rrggbb or #rrggbbaa) and an offset of −16 to 16 units across and down. Costs 1 draw call. " + PAST_KEYS },
+  // A feed's lines (runtime 1.9.0)
+  ...[0, 1, 2].flatMap((i) => [
+    { key: `feed.line.${i}.text`, section: "Lines", label: ["First part", "Second part", "Third part"][i], kinds: ["feed"], input: "text", max: 40,
+      does: "Part of each line, side by side with the others. Tokens fill in from the kill that added the line: {event.killer.name}, {event.killed.name}, {event.bounty}.",
+      range: "Up to 40 characters; empty for none. The When tab lists the kill's tokens." },
+    { key: `feed.line.${i}.color`, section: "Lines", label: "Its colour", kinds: ["feed"], input: "choice", choices: ["killer", "killed", "feed"],
+      names: { killer: "The killer's team", killed: "The killed player's team", feed: "The feed's colour" },
+      does: "The part's colour: the team colour of the killer or the killed player (your team's or the other teams'), or the feed's own colour.",
+      range: "A team's colour, or the feed's." },
+  ]),
+  { key: "feed.mine", section: "Lines", label: "My team", kinds: ["feed"], input: "colour", hexOnly: true,
+    does: "The colour of a player on your own team (your frequency), you included.", range: "A hex colour, #rrggbb or #rrggbbaa." },
+  { key: "feed.enemy", section: "Lines", label: "Other teams", kinds: ["feed"], input: "colour", hexOnly: true,
+    does: "The colour of a player on any other team.", range: "A hex colour, #rrggbb or #rrggbbaa." },
+  { key: "feed.max", section: "Lines", label: "Lines", kinds: ["feed"], input: "number", min: 1, max: 6, step: 1,
+    does: "How many lines it keeps. A new line past them takes the oldest away.", range: "1 to 6 lines." },
+  { key: "feed.newest", section: "Lines", label: "Newest", kinds: ["feed"], input: "choice", choices: ["top", "bottom"],
+    names: { top: "On top", bottom: "At the bottom" }, does: "Where a new line comes in: the others move along to make room.",
+    range: "On top or at the bottom." },
+  { key: "feed.gap", section: "Lines", label: "Line height", kinds: ["feed"], input: "number", min: 8, max: 64, step: 1,
+    does: "How far apart the lines are. The feed's box is this times its lines tall.", range: "8 to 64 units." },
+  { key: "feed.life", section: "Lines", label: "Each line stays", kinds: ["feed"], input: "number", min: 0.5, max: 60, step: 0.5, unit: "s",
+    does: "How long each line stays, then it fades out.", range: "0.5 to 60 seconds." },
+  { key: "feed.fade", section: "Lines", label: "Fades out", kinds: ["feed"], input: "number", min: 0, max: 2, step: 0.05, unit: "s",
+    does: "How long a line takes to fade.", range: "0 to 2 seconds." },
   // Place
   { key: "anchor", section: "Place", label: "Anchor", layers: ["hud"], top: true, input: "anchor",
     does: "The corner, edge or centre of the screen it holds to, so it stays put on any screen size and UI scale.",
@@ -154,6 +179,8 @@ export function fieldsFor(e, layer) {
   const groupKeys = ["anchor", "x", "y", "visible", "shown_if", "life", "fade"];
   return FIELDS.filter((f) => {
     if (e.kind === "group" ? !groupKeys.includes(f.key) : f.kinds && !f.kinds.includes(e.kind)) return false;
+    // A feed is always there; each of its lines comes and goes on its own.
+    if (e.kind === "feed" && ["visible", "life", "fade"].includes(f.key)) return false;
     if (f.layers && !f.layers.includes(layer)) return false;
     return !(f.top && e.parent);
   });

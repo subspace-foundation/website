@@ -29,7 +29,7 @@ test("every built-in moment is one the runtime fires", () => {
 });
 
 test("the catalogue's tokens are ones the runtime fills", () => {
-  const heads = new Set(["me", "streak", "arena", "scores", "counter", "vars", "chain"]);
+  const heads = new Set(["me", "streak", "arena", "scores", "counter", "vars", "chain", "event"]);
   for (const h of heads) assert.ok(runtime.includes(`head == '${h}'`), `the runtime fills {${h}}`);
   for (const c of CATALOGUE.filter((x) => x.token)) {
     const head = c.token.slice(1).split(/[.:}]/)[0];

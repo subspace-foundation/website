@@ -3,7 +3,7 @@
 // already runs (static/create/designer/runtime.lua, at the version RUNTIME_VERSION in design.js
 // names); nothing here adds to the runtime. No DOM, so it's tested in node.
 
-import { ID } from "./editor.js";
+import { ID, EVENT_TOKENS, eventTokensIn, feedTexts } from "./editor.js";
 import { isBinding, bindingProblem, plainValue } from "./bind.js";
 
 /**
@@ -133,6 +133,10 @@ export const CATALOGUE = [
   { group: "Arena", token: "{arena}", where: "The arena's name." },
   { group: "Arena", token: "{scores.timer:clock}", where: "The arena's timer, when the client's scoreboard shows one." },
   { group: "Arena", token: "{scores.teams.0}", where: "A team's score (team 0 here), when the scoreboard shows it." },
+  { group: "The kill", token: "{event.killer.name}", where: "The killer's name, as the kill line shows it. In an element a kill rule shows (a kill, my kill, my streak, my death), or a line of a feed." },
+  { group: "The kill", token: "{event.killed.name}", where: "The killed player's name, as the kill line shows it." },
+  { group: "The kill", token: "{event.killer.freq}", where: "The killer's team (frequency), as the stat box shows it; {event.killed.freq} for the killed player's." },
+  { group: "The kill", token: "{event.bounty}", where: "The bounty the kill was worth, as the kill line shows it." },
   { group: "Your pack", token: "{counter.<id>}", where: "One of your counters; add :clock for 1:05 or :int for a whole number." },
   { group: "Your pack", token: "{vars.<name>}", where: "A value the rule that showed the element gave it." },
   { group: "Your pack", token: "{chain}", where: "How many in a row the rule that showed the element counted (a rule with “within”)." },
@@ -141,6 +145,47 @@ export const CATALOGUE = [
   { group: "main.lua only", lua: "oss.visible_players()", where: "Ships drawn on screen or on the radar; never ones out of sight." },
   { group: "main.lua only", lua: "oss.flags(), oss.balls()", where: "Flags and balls drawn on screen or on the radar." },
 ];
+
+/** The moments whose event is a kill, so {event.killer.name} and the rest have a value. */
+export const KILL_MOMENTS = ["kill", "kill.mine", "streak", "death"];
+
+// An {event.…} token's name that isn't the kill's, said as a message; null when they all are.
+function unknownEvent(texts) {
+  const bad = texts.flatMap(eventTokensIn).find((t) => !EVENT_TOKENS.includes(t));
+  return bad === undefined ? null : `{event.${bad}} isn't one of the kill's: ${EVENT_TOKENS.map((t) => `{event.${t}}`).join(", ")}.`;
+}
+
+/**
+ * What a feed or a token naming the kill (runtime 1.9.0) won't do as it stands, by element id:
+ * { [id]: [message, ...] }. A feed that no rule shows gets no line; a part past the third isn't
+ * drawn; an {event.…} token is one of EVENT_TOKENS, and has a value only in an element a kill rule
+ * shows (KILL_MOMENTS). Like ruleProblems, these say what won't happen: the design still saves.
+ */
+export function elementProblems(design) {
+  const out = {};
+  const add = (id, m) => (out[id] ??= []).push(m);
+  const showers = new Map();
+  for (const r of design.rules || []) for (const a of r.actions || []) if (a.act === "show" && a.target) (showers.get(a.target) ?? showers.set(a.target, []).get(a.target)).push(r);
+  for (const e of design.elements || []) {
+    const texts = e.kind === "feed" ? feedTexts(e) : typeof e.text === "string" ? [e.text] : [];
+    const rules = showers.get(e.id) || [];
+    if (e.kind === "feed") {
+      if ((e.layer || "hud") !== "hud") add(e.id, "A feed draws on the HUD only: on the map it draws nothing.");
+      if (!rules.length) add(e.id, "No rule shows it, so it never gets a line: in When, add a Show of it to a kill rule.");
+      const n = Array.isArray(e.feed?.line) ? e.feed.line.length : 0;
+      if (n > 3) add(e.id, `A line has at most 3 parts: the ${n - 3 === 1 ? "last is" : `last ${n - 3} are`} left out.`);
+      if (!feedTexts(e).some((t) => t.trim())) add(e.id, "Its lines have nothing in them: give a part some text.");
+    }
+    const bad = unknownEvent(texts);
+    if (bad) add(e.id, bad);
+    else if (texts.some((t) => eventTokensIn(t).length)) {
+      const notKill = rules.filter((r) => !KILL_MOMENTS.includes(r.when));
+      if (e.kind !== "feed" && e.visible !== "shown") add(e.id, "It names the kill ({event.…}), which only an element a rule shows has: set Shown to When a rule shows it, and show it from a kill rule.");
+      else if (notKill.length) add(e.id, `${ruleTitle(notKill[0])} shows it, and isn't a kill: there its {event.…} tokens are empty.`);
+    }
+  }
+  return out;
+}
 
 /** A rule's moment, split into the MOMENTS entry and its parameter: key.F9 → { kind: "key", param: "F9" }. */
 export function parseMoment(when) {
@@ -266,6 +311,15 @@ export function ruleProblems(design, { sounds = null, look = null, paths = [] } 
       if (["show", "hide", "set"].includes(kind) && !elements.has(a.target))
         out.push({ ...aat, field: "target", message: a.target ? `There's no element called ${a.target}.` : "Pick an element." });
       if (kind === "set" && !SET_FIELDS.some((f) => f.id === a.field)) out.push({ ...aat, field: "field", message: "Pick what to change." });
+      const target = (design.elements || []).find((e) => e.id === a.target);
+      if (kind === "set" && target?.kind === "feed") out.push({ ...aat, field: "target", message: `${a.target} is a feed: its lines come from Show, so a Set changes none of them.` });
+      if (kind === "show" && a.vars && typeof a.vars === "object") {
+        const vars = Object.values(a.vars).filter((v) => typeof v === "string");
+        const bad = unknownEvent(vars);
+        if (bad) out.push({ ...aat, field: "vars", message: bad });
+        else if (vars.some((v) => eventTokensIn(v).length) && !KILL_MOMENTS.includes(r.when))
+          out.push({ ...aat, field: "vars", message: "This moment isn't a kill: its {event.…} tokens are empty here. A kill, my kill, my streak or my death has them." });
+      }
       if (["start", "stop", "reset", "add", "setcounter"].includes(kind) && !counters.has(a.counter))
         out.push({ ...aat, field: "counter", message: a.counter ? `There's no counter called ${a.counter}.` : "Pick a counter." });
       if (["add", "setcounter"].includes(kind) && !isNum(a.value)) out.push({ ...aat, field: "value", message: "This must be a number." });
@@ -368,7 +422,7 @@ export function soundUse(design, { seconds = () => null } = {}) {
 export function neverShown(design) {
   const shown = new Set();
   for (const r of design.rules || []) for (const a of r.actions || []) if (a.act === "show") shown.add(a.target);
-  return (design.elements || []).filter((e) => e.visible === "shown" && !shown.has(e.id)).map((e) => e.id);
+  return (design.elements || []).filter((e) => (e.visible === "shown" || e.kind === "feed") && !shown.has(e.id)).map((e) => e.id);
 }
 
 /** A new rule's starting point for a moment kind. */

@@ -13,6 +13,7 @@ import { hasBindings, BIND_RUNTIME } from "./bind.js";
  * group the player can move 1.8.0.
  */
 export function runtimeNeeded(design) {
+  if (usesFeedOrEvent(design)) return "1.9.0";
   if ((design.elements || []).some(isPanelGroup)) return "1.8.0";
   if (hasBindings(design)) return BIND_RUNTIME;
   if ((design.elements || []).some((e) => e.outline || e.shadow || e.shake)) return "1.5.1";
@@ -20,6 +21,21 @@ export function runtimeNeeded(design) {
   if (actions.some((a) => a.place === "flag" || a.spec?.at === "flag")) return "1.4.0";
   if ((design.elements || []).some((e) => e.one_at_a_time)) return "1.3.0";
   return null;
+}
+
+/** The tokens that name the kill that showed an element (runtime 1.9.0), as {event.<name>}. */
+export const EVENT_TOKENS = ["killer.name", "killer.freq", "killer.ship", "killed.name", "killed.freq", "killed.ship", "bounty", "flags"];
+/** Every {event.…} token in a text, by its name: "killer.name". */
+export const eventTokensIn = (text) => (typeof text === "string" ? [...text.matchAll(/\{event\.([\w.-]*)(?::[a-z]*)?\}/g)].map((m) => m[1]) : []);
+/** The texts of a feed's line parts. */
+export const feedTexts = (e) => (Array.isArray(e?.feed?.line) ? e.feed.line : []).map((p) => p?.text).filter((t) => typeof t === "string");
+// A feed (runtime 1.9.0), or a text or a show's vars naming the kill that showed it.
+function usesFeedOrEvent(design) {
+  const els = design.elements || [];
+  if (els.some((e) => e.kind === "feed" || eventTokensIn(e.text).length)) return true;
+  // A show's vars, or a Set's new text (filled, as the element's own, from the kill that showed it).
+  return (design.rules || []).some((r) => (r.actions || []).some((a) => eventTokensIn(a.value).length
+    || (a.act === "show" && a.vars && typeof a.vars === "object" && Object.values(a.vars).some((v) => eventTokensIn(v).length))));
 }
 
 const older = (a, b) => String(a ?? "0").localeCompare(b, "en", { numeric: true }) < 0;
@@ -42,6 +58,11 @@ export const KINDS = {
   line: { label: "Line", start: { x2: 120, y2: 0, opts: { color: "#ffffff" } } },
   panel: { label: "Panel", start: { w: 240, h: 120, title: "Panel" } },
   group: { label: "Group", start: {} },
+  // A kill feed (runtime 1.9.0): a rule's Show adds a line, from the kill that ran it.
+  feed: { label: "Feed", start: {
+    feed: { max: 5, newest: "top", gap: 18, life: 4, fade: 0.5, mine: "#60e070", enemy: "#ff6060",
+      line: [{ text: "{event.killer.name}", color: "killer" }, { text: " killed ", color: "feed" }, { text: "{event.killed.name}", color: "killed" }] },
+    opts: { color: "#ffffff" }, outline: { color: "#000000", width: 1 } } },
 };
 
 export const ANCHORS = ["top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right"];
@@ -67,6 +88,18 @@ function getPath(obj, path) {
     o = o[p];
   }
   return o;
+}
+
+// Sets a feed's line part i's text or colour (the line is a list: setPath would make it a table).
+// Parts after the last with text or a colour go, so the design keeps no empty ones at the end.
+function setLinePart(e, i, key, value) {
+  const feed = e.feed && typeof e.feed === "object" && !Array.isArray(e.feed) ? e.feed : (e.feed = {});
+  const line = Array.isArray(feed.line) ? feed.line.map((p) => (p && typeof p === "object" ? { ...p } : {})) : [];
+  while (line.length <= i) line.push({ text: "" });
+  if (value === undefined) delete line[i][key]; else line[i][key] = value;
+  if (key === "text" && value === undefined) line[i].text = "";
+  while (line.length && !line.at(-1).text && !line.at(-1).color) line.pop();
+  if (line.length) feed.line = line; else delete feed.line;
 }
 
 // Sets obj.a.b.c, making tables on the way; undefined (or "" / null) removes it, and a table left
@@ -276,6 +309,7 @@ export class Editor {
     if (!g || g.later) throw new Error(`elements can't be added to ${g ? g.label : groupId} here`);
     if (groupId === "panels" && kind !== "panel") kind = "panel";
     if (kind === "panel" && g.layer !== "hud") throw new Error("panels draw on the HUD only");
+    if (kind === "feed" && g.layer !== "hud") throw new Error("a feed draws on the HUD only");
     const id = this.freshId(kind === "rect" ? "shape" : kind);
     const e = { id, kind, layer: g.layer === "hud" ? undefined : g.layer, ...clone(KINDS[kind].start) };
     if (g.layer === "hud") e.anchor = "center";
@@ -476,7 +510,9 @@ export class Editor {
     this.change((d) => {
       const e = d.elements.find((x) => x.id === id);
       if (!e) return;
-      setPath(e, path, value);
+      const part = /^feed\.line\.([0-2])\.(text|color)$/.exec(path);
+      if (part) setLinePart(e, Number(part[1]), part[2], value);
+      else setPath(e, path, value);
     }, { merge: `${id}:${path}` });
   }
 

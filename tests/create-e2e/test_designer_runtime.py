@@ -346,18 +346,26 @@ class DesignerRuntime(unittest.TestCase):
         self.assertIn('"Design"', first[-1])
         self.assertEqual(before, self.drawn("turn_beside_after"))
 
-    def stepped(self, name):
+    def stepped(self, name, frames=25, duration="6"):
         """A pack whose spied hook moves the design's clock 0.1 s a frame and fires that frame's
-        moments: its draw calls and sounds, the same run to run."""
+        moments: its draw calls and sounds, the same run to run. The spy's lines are paced under
+        the client's prints-a-second cap (drawSpy), and every one of them must be here: `spy done
+        <n>` says how many it printed. After the spied frames nothing changes, so the trace's
+        draws and plays end with them however many frames the run's wall clock fits."""
+        text = self.run_pack(name, "--duration", duration)
+        done = re.findall(r"prints: spy done (\d+)$", text, re.M)
+        self.assertEqual(len(done), 1, f"{name}: the spy's lines didn't all come out in {duration} s\n{text}")
         out = []
-        for line in self.run_pack(name, "--duration", "3").splitlines():
+        for line in text.splitlines():
             if "prints: call: " in line or "prints: frame end" in line or " draws " in line or " plays " in line:
                 out.append(re.sub(r"^\[\s*[\d.]+s\]\s*", "", line))
+        spied = [line for line in out if line.startswith("prints: ")]
+        self.assertEqual(len(spied), int(done[0]), f"{name}: a spy line was dropped\n{text}")
+        self.assertEqual(spied.count("prints: frame end"), frames, text)
         return out
 
     def test_a_layer_rules_drive_turned_into_lua_draws_the_same(self):
         before, after = self.stepped("turn_driven_before"), self.stepped("turn_driven_after")
-        self.assertGreater(before.count("prints: frame end"), 15, before)
         seen = "\n".join(before)
         # A kill chain shows the banner with its vars and titles, again on each kill in the chain
         # (a new key); its life ends in a fade, and a death cuts the third short.
@@ -389,8 +397,10 @@ class DesignerRuntime(unittest.TestCase):
         self.assertEqual(before, after)
 
     def test_a_layer_of_more_shown_elements_than_a_function_has_locals_for_turned_into_lua_draws_the_same(self):
-        before, after = self.stepped("turn_many_before"), self.stepped("turn_many_after")
-        # The client keeps the first 99 prints of a frame: enough to see the turned hook loads and runs.
+        # 3 frames of 210 texts each, every one compared: the kill at frame 2 shows them all.
+        before = self.stepped("turn_many_before", frames=3, duration="10")
+        after = self.stepped("turn_many_after", frames=3, duration="10")
+        self.assertIn('text(2090, 10, "m209", {align="left",key="m209#1"})', "\n".join(after))
         self.assertIn('text(980, 10, "m98", {align="left",key="m98#1"})', "\n".join(after))
         self.assertEqual(before, after)
 
@@ -561,6 +571,91 @@ class DesignerRuntime(unittest.TestCase):
             first = self.lines(text, "on_draw_hud")[0]
             self.assertIn('text(1012, 122, "CLOCK", {align = "right"})', first, name)  # top-right, -8 -4, 120 + 2
             self.assertIn('text(10, 722, "FIRST", {align = "left"})', first, name)     # bottom-left, 10, -30, lifted 16
+
+    def snaps(self, text):
+        """The feed packs' snapshots: {time: [the `fd: ...` texts drawn in that frame]}."""
+        out, cur = {}, None
+        for line in text.splitlines():
+            m = re.search(r"prints: snap ([\d.]+)$", line)
+            if m:
+                cur = out.setdefault(float(m.group(1)), [])
+            elif cur is not None and "prints: fd: " in line:
+                cur.append(line.split("prints: fd: ", 1)[1])
+            elif "prints: count:" in line:
+                cur = None
+        return out
+
+    def test_a_kill_feed_and_the_kills_tokens(self):
+        # Runtime 1.9.0, offline: four kills from several players (I'm pid 0 on frequency 0).
+        text = self.run_pack("feed", "--duration", "2.1")
+        snaps = self.snaps(text)
+        self.assertEqual(sorted(snaps), [0.25, 0.55, 1.4, 2.0], text)
+        first, full, fading, gone = (snaps[t] for t in (0.25, 0.55, 1.4, 2.0))
+        # The first kill's line, right-aligned at the top-right corner (1014): the killer on an
+        # enemy team in red, my teammate in green, and the "{me.name}" in a name drawn as typed.
+        self.assertIn('"Rival"@878,59{color=#ff0000,key=kills#1~p1,alpha=nil}', first)
+        self.assertIn('" > "@918,59{color=#ffffff,key=kills#1~p2,alpha=nil}', first)
+        self.assertIn('"{me.name}"@942,59{color=#00ff00,key=kills#1~p3,alpha=nil}', first)
+        # The second, mine, came in on top and moved the first down a line.
+        self.assertIn('"Me"@910,41{color=#00ff00,key=kills#2~p1,alpha=nil}', first)
+        self.assertIn('"Br{ace}s"@950,41{color=#ff0000,key=kills#2~p3,alpha=nil}', first)
+        # "low": newest at the bottom of its two lines, in its own colour.
+        self.assertIn('"{me.name}"@10,720{color=#ffcc00,key=low#1~p1,alpha=nil}', first)
+        self.assertIn('"Br{ace}s"@10,740{color=#ffcc00,key=low#2~p1,alpha=nil}', first)
+        # A text the kill showed has the kill's names, bounty, frequencies and ship (none given: empty).
+        self.assertIn('"Me > Br{ace}s $20 f0/1 s1"@10,10{color=nil,key=who#2,alpha=nil}', first)
+        # A rule on load has no kill: its tokens, in the text and in its show's vars, are empty.
+        self.assertIn('"[|x]"@10,50{color=nil,key=onload#1,alpha=nil}', first)
+        # Four kills in a feed of three: the first went. My own death is the middle line.
+        self.assertFalse([t for t in full if "kills#1~" in t], full)
+        self.assertIn('"Me"@910,77{color=#00ff00,key=kills#2~p1,alpha=nil}', full)
+        self.assertIn('"Cat{event.bounty}"@838,59{color=#ff0000,key=kills#3~p1,alpha=nil}', full)
+        self.assertIn('"Me"@998,59{color=#00ff00,key=kills#3~p3,alpha=nil}', full)
+        self.assertIn('"Rival"@926,41{color=#ff0000,key=kills#4~p1,alpha=nil}', full)
+        self.assertIn('"Dee"@990,41{color=#ff0000,key=kills#4~p3,alpha=nil}', full)
+        self.assertIn('"Me"@10,720{color=#ffcc00,key=low#3~p1,alpha=nil}', full)
+        self.assertIn('"Dee"@10,740{color=#ffcc00,key=low#4~p1,alpha=nil}', full)
+        self.assertIn('"Killed by Cat{event.bounty}"@10,30{color=nil,key=dead#1,alpha=nil}', full)
+        self.assertIn('"Rival > Dee $5 f1/1 s"@10,10{color=nil,key=who#4,alpha=nil}', full)
+        # Each line stays its second, then fades: the second and third are going, the fourth stays.
+        for key in ("kills#2~p1", "kills#3~p1", "low#3~p1"):
+            self.assertTrue([t for t in fading if f"key={key}," in t and t.endswith("alpha=0}")], (key, fading))
+        self.assertTrue([t for t in fading if "key=kills#4~p1," in t and t.endswith("alpha=nil}")], fading)
+        # All gone once faded; the texts the kill showed stay their own 3 s.
+        self.assertFalse([t for t in gone if "key=kills#" in t or "key=low#" in t], gone)
+        self.assertIn('"Rival > Dee $5 f1/1 s"@10,10{color=nil,key=who#4,alpha=nil}', gone)
+        # A full feed's frame: 3 lines of 3 parts, each with its 8 outline copies (81), and 5 more.
+        self.assertIn("prints: count: 86 keyed 86", text)
+
+    def feed_counts(self, name):
+        text = self.run_pack(name, "--duration", "0.5")
+        counts = [tuple(map(int, c)) for c in re.findall(r"prints: count: (\d+) keyed (\d+)", text)]
+        self.assertTrue(counts, text)
+        for n, keyed in counts:
+            self.assertLessEqual(n, 990)
+            self.assertLessEqual(keyed, 250)
+        return text, counts[-1]
+
+    def test_a_full_feed_keeps_to_the_clients_caps(self):
+        # 6 lines of 3 parts, each with an outline of 8: 162 texts, every one keyed.
+        text, last = self.feed_counts("feed_full")
+        self.assertEqual(last, (162, 162))
+        self.assertEqual(len([t for s in self.snaps(text).values() for t in s if "key=kills#" in t]), 18)
+        # 10 outlined texts first (90 keys): the feed's 18 parts and 144 copies would need 252, so
+        # the feed draws its lines without outlines, never some lines without theirs.
+        _, last = self.feed_counts("feed_keys")
+        self.assertEqual(last, (90 + 18, 90 + 18))
+        # 100 outlined texts first: the 118 texts take their keys, and 16 outlines of 8 fit in the
+        # rest (118 + 8m <= 250). Every line of the feed is still drawn, keyed.
+        _, last = self.feed_counts("feed_crowded")
+        self.assertEqual(last, (118 + 16 * 8, 118 + 16 * 8))
+
+    def test_a_feed_in_a_panel_grows_with_it(self):
+        text = self.run_pack("feed_panel", "--duration", "0.5")
+        # The panel "foot" is at 50,600 and twice its 60x20; its group's point is the bottom-left
+        # (50,640). The feed's two lines of 18 are 72 tall at twice the size, above that point; the
+        # newest line, at scale 2 (32 tall), sits in the middle of its 36.
+        self.assertIn("feed_text Rival@50,570 scale 2", text)
 
 
 if __name__ == "__main__":

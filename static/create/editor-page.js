@@ -16,6 +16,7 @@ import { recipeById } from "./recipes.js";
 import { createLiveStage, detect, missingText, meterRows, soundRow, healthText, OverrunWindow, EVENTS, SCENES,
   GAP, createPlanRunner, createStageEvents, wireTimed, stageFrame, stageShower } from "./stage.js";
 import { createWhenView } from "./when-page.js";
+import { elementProblems } from "./rules.js";
 import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
 import { createFilesView, openDesign, withScripts, brokenBytes } from "./files-page.js";
@@ -78,7 +79,7 @@ const ANCHOR_NAMES = {
   "top-left": "top left", top: "top centre", "top-right": "top right", left: "middle left", center: "centre",
   right: "middle right", "bottom-left": "bottom left", bottom: "bottom centre", "bottom-right": "bottom right",
 };
-const TOOLS = ["text", "image", "rect", "line", "panel"];
+const TOOLS = ["text", "image", "rect", "line", "panel", "feed"];
 const FILTERS = [["all", "All"], ["hud", "HUD"], ["world", "World"], ["under", "Under"]];
 
 /**
@@ -454,6 +455,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   }
 
   function appears(e) {
+    if (e.kind === "feed") return `a line a rule shows, ${e.feed?.life ?? 4} s each`;
     if (e.visible === "shown" || ed.element(e.parent)?.one_at_a_time) return e.life ? `shown by a rule, ${e.life} s` : "shown by a rule";
     if (e.follow === "me") return "follows me";
     return "always";
@@ -512,7 +514,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     const parent = sel?.kind === "group" && sel.one_at_a_time ? sel.id : null;
     const label = parent || GROUPS.find((x) => x.id === g).label;
     $("e-tools").replaceChildren(el("span", { class: "c2-toollabel", textContent: `Add to ${label}:` }),
-      ...TOOLS.filter((k) => k !== "panel" || g === "hud").map((k) => el("button", {
+      ...TOOLS.filter((k) => (k !== "panel" && k !== "feed") || g === "hud").map((k) => el("button", {
         type: "button", class: "btn btn-secondary btn-sm", textContent: KINDS[k].label,
         onclick: () => {
           const id = ed.add(k, k === "panel" ? "panels" : g, parent);
@@ -920,6 +922,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         } })));
     const off = offScreenAnywhere(shownDesign(), imageDims())[e.id];
     const warn = off ? el("p", { class: "c2-msg err", textContent: `Past the screen's edge at ${off.join(", ")}.` }) : null;
+    const notes = (elementProblems(ed.design)[e.id] || []).map((m) => el("p", { class: "c2-msg err", textContent: m }));
 
     const sections = [];
     let current = null;
@@ -943,7 +946,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       }
       current.rows.push(fieldRow(e, f, layer, look));
     }
-    box.replaceChildren(head, ...(warn ? [warn] : []), ...sections.map((s) => el("section", { class: "c2-isec" },
+    box.replaceChildren(head, ...(warn ? [warn] : []), ...notes, ...sections.map((s) => el("section", { class: "c2-isec" },
       el("h2", { class: "c2-sub", textContent: s.title }), ...s.rows)));
   }
 
