@@ -1812,8 +1812,71 @@ test("with the board's layer group deleted by hand, Try says why there's nothing
   assert.ok(t.button("Show sample scores"));
   t.ed.change((d) => { d.elements = d.elements.filter((e) => e.id !== "scoreboard"); });
   await t.settle();
-  await t.button("Show sample scores").click();
   assert.equal(t.log.tried.length, 0, "nothing tried");
-  assert.match(t.msg(), /no board to run: its layer group scoreboard isn't in the design\. Undo brings it back/);
+  assert.match(t.msg(), /no board to run: its layer group scoreboard isn't in the design\. Undo, or change an answer, brings it back/);
   assert.ok(!t.host.all().some((x) => x.tagName === "BUTTON" && x.textContent === "Show sample scores"));
+});
+
+test("Undo past a split onto an earlier build of the same ids gives them back too", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.addRule({ id: "mine", when: "death", actions: [{ act: "reset", counter: "timer" }] });
+  await t.button("Next").click();
+  await t.button("Next").click();
+  const colour = t.labelled("Numbers");
+  colour.value = "#00ff80";
+  await colour.fire("input");
+  await t.settle();
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = 1; });
+  await t.button("Back").click();
+  await t.pick("Stop", "death");
+  assert.ok(t.ed.element("timer_2"));
+  t.ed.undo(); // the split
+  t.ed.undo(); // the hand edit
+  t.ed.undo(); // the colour: the first build
+  await t.settle();
+  assert.equal(t.ed.element("timer-text").opts.color, "#ffffff");
+  assert.ok(t.ed.design.rules.some((r) => r.id === "mine"));
+  await t.button("Back").click();
+  await t.button("The arena's timer").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.counters, [], "the answers took the counter away");
+  assert.match(t.msg(), /Rule mine still names counter timer: the answers no longer make it/);
+});
+
+test("ids the recipe makes again after a split are its own: taking them away is the answers' doing", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = 1; });
+  await t.button("Next").click();
+  await t.pick("Stop", "death");
+  assert.ok(t.ed.element("timer_2"));
+  // The author deletes both timers; their rule naming counter timer stays.
+  t.ed.change((d) => {
+    d.counters = [];
+    d.elements = d.elements.filter((e) => !/^timer(_2)?(-|$)/.test(e.id));
+  });
+  t.ed.addRule({ id: "mine", when: "death", actions: [{ act: "reset", counter: "timer" }] });
+  await t.settle();
+  await t.pick("Stop", "none"); // the recipe makes its timer again, by the free id timer
+  assert.deepEqual(t.ed.design.counters.map((c) => c.id), ["timer"]);
+  await t.button("Back").click();
+  await t.button("The arena's timer").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.counters, []);
+  assert.match(t.msg(), /Rule mine still names counter timer: the answers no longer make (it|them)/);
+});
+
+test("the Try step comes back when Undo brings back the board's layer group", async () => {
+  const t = scoreboard();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  t.ed.change((d) => { d.elements = d.elements.filter((e) => e.id !== "scoreboard"); });
+  await t.settle();
+  assert.match(t.msg(), /no board to run/, "the step says so at once");
+  assert.ok(!t.host.all().some((x) => x.tagName === "BUTTON" && x.textContent === "Show sample scores"));
+  t.ed.undo();
+  await t.settle();
+  assert.ok(t.button("Show sample scores"), "the board is back, and so is its button");
+  assert.doesNotMatch(t.msg(), /no board to run/);
 });

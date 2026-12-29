@@ -40,12 +40,24 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   let note = ""; // an error that stays until the next answer or build: the recipe gave up, a sound wasn't added
   let madeWarn = null; // the warning line of the Made list
   let trying = false; // the stage runs a stand-in ("Jump to the last seconds", sample scores), not the design
+  let tryBoard = null; // on the scoreboard's Try step, not trying: whether the board it offers has its group
   let tryTeams = []; // the teams whose scores the sample board runs ({ freq, name }), in its goal rules' order
-  // The ids of the parts left to the author at each split, by kind, under the build they came from:
-  // what the author no longer has of them isn't the answers' doing, whichever earlier build made the
-  // same ids. Kept when that build is forgotten, as the author still holds its parts.
-  const handed = new Map();
-  const handedIds = (k) => new Set([...handed.values()].flatMap((h) => [...h[k]]));
+  // The parts left to the author at each split: their ids by kind, and `pre`, the design's state
+  // just before the split (the hand-edited one), which the split put in the editor's history. While
+  // the split is done (`pre` in the past, or fallen off its far end) what the author no longer has of
+  // those ids isn't the answers' doing, whichever build made them. Undo past the split (`pre` now, or
+  // ahead in Redo) gives them back; a change after that, which drops Redo, ends the split for good.
+  let handed = [];
+  const handedIds = (k) => new Set(handed.filter((h) => !h.undone).flatMap((h) => [...h[k]]));
+  function followSplits() {
+    const e = ed();
+    const now = e.snapshot(), past = e.past ?? [], future = e.future ?? [];
+    handed = handed.filter((h) => {
+      if (h.pre === now || future.includes(h.pre)) { h.undone = true; return true; }
+      if (past.includes(h.pre)) { h.undone = false; return true; }
+      return !h.undone; // undone, then a change took Redo away: gone; else it fell off the past
+    });
+  }
   let gen = 0;
   let busy = Promise.resolve();
   let started = 0;
@@ -107,6 +119,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     return KINDS.some((k) => (d[k] || []).some((x) => f[k].has(x.id) && f[k].get(x.id) !== canon(x)));
   }
   function track() {
+    followSplits();
     const key = ed().snapshot();
     const known = seen.get(key);
     if (known || cur) remember(known ?? cur, key);
@@ -179,6 +192,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     track();
     syncFiles();
     if (split && !finished && splitShown !== splitOn()) render(); // Undo past the split, or back
+    else if (!finished && tryBoard !== null && tryBoard !== hasBoard()) render(); // the board's group came back, or went
     else if (finished && madeWarn) { madeWarn.textContent = stillNamed(); madeWarn.hidden = !madeWarn.textContent; }
     else refresh(); // the warning, as the design now is
   });
@@ -251,12 +265,12 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       const p = builds.find((b) => sameBuild(b, made)) ?? made;
       if (p === made) builds.push(p);
       (p.answers ??= new Set()).add(asked);
-      // A build changed by hand is the author's now, its ids with it; one that wasn't (Undo took the
-      // change back) is the recipe's again.
-      if (owner) {
-        if (before?.changed) handed.set(owner, { counters: new Set(owner.counters.map((x) => x.id)), elements: new Set(owner.elements.map((x) => x.id)) });
-        else handed.delete(owner);
+      // A build changed by hand is the author's now, its ids with it.
+      if (owner && before?.changed) {
+        handed.push({ pre: from, undone: false, counters: new Set(owner.counters.map((x) => x.id)), elements: new Set(owner.elements.map((x) => x.id)) });
       }
+      // The ids this build puts in the design are the recipe's again (the author deleted theirs).
+      for (const h of handed) for (const k of ["counters", "elements"]) for (const x of p[k]) h[k].delete(x.id);
       if (p.files.length) putFiles(p.files);
       trying = false; // the change's save runs the design on the stage again
       applying = true;
@@ -268,6 +282,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         }, { merge: `recipe:${recipe.id}` });
       } finally { applying = false; }
       remember(p); // also when the design held it already (no change)
+      followSplits();
       syncFiles();
       const splitNow = before?.changed ? owner?.elements[0]?.id ?? null : null;
       parts = p;
@@ -641,6 +656,11 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     try: () => scoreTry(),
   };
 
+  // The design holds the board's layer group (the build the design shows has one, by its id).
+  const hasBoard = () => {
+    const id = cur?.elements.find((e) => e.kind === "group")?.id;
+    return !!id && (ed().design.elements || []).some((e) => e.id === id && e.kind === "group");
+  };
   function scoreTry() {
     if (!canFire()) {
       return [el("p", { class: "c2-msg", textContent: "Turn on the live client to try it here: set the stage to Live client. The design is saved either way." })];
@@ -657,10 +677,11 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         rules: (d.rules || []).filter((r) => rls.has(r.id)), files: [] };
     };
     const group = cur?.elements.find((e) => e.kind === "group")?.id;
+    tryBoard = trying ? null : hasBoard();
     if (!trying) {
       const b = board();
-      if (!b.elements.some((e) => e.kind === "group")) {
-        rows.push(el("p", { class: "c2-msg", textContent: `There's no board to run: its layer group${group ? ` ${group}` : ""} isn't in the design. Undo brings it back.` }));
+      if (!tryBoard) {
+        rows.push(el("p", { class: "c2-msg", textContent: `There's no board to run: its layer group${group ? ` ${group}` : ""} isn't in the design. Undo, or change an answer, brings it back.` }));
         return rows;
       }
       const shows = boardShows(b);
@@ -763,6 +784,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
 
   function render() {
     if (finished || steps()[at]?.id !== "try") untry();
+    tryBoard = null; // the scoreboard's Try step sets it again
     if (finished) return keepFocus(renderMade);
     keepFocus(renderSteps);
   }
