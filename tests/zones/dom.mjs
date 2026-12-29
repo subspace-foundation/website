@@ -25,17 +25,47 @@ export class El {
   get lastChild() { return this.children.at(-1) || null; }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
-  append(...cs) {
-    for (const c of cs) {
-      const e = typeof c === "string" ? Object.assign(new El("#text", this.doc), { _text: c }) : c;
-      e.parent = this;
-      this.children.push(e);
+  // A string becomes a text node; a node that is already somewhere is taken out of there first.
+  _adopt(c) {
+    const e = typeof c === "string" ? Object.assign(new El("#text", this.doc), { _text: c }) : c;
+    e._detach();
+    e.parent = this;
+    return e;
+  }
+  /** Takes the node out of its parent. As in a browser, focus on it or inside it drops to the
+      page's body, even when the node is put straight back (a move): website#590. */
+  _detach() {
+    this._dropFocus();
+    // in place: a caller may be holding the parent's children array
+    const at = this.parent ? this.parent.children.indexOf(this) : -1;
+    if (at >= 0) this.parent.children.splice(at, 1);
+    this.parent = null;
+  }
+  _dropFocus() {
+    for (let n = this.doc && this.doc.activeElement; n; n = n.parent) {
+      if (n === this) { this.doc.activeElement = this.doc.body || null; break; }
     }
+  }
+  append(...cs) { for (const c of cs) { const e = this._adopt(c); this.children.push(e); } }
+  insertBefore(node, ref) {
+    const e = this._adopt(node);
+    const at = ref ? this.children.indexOf(ref) : -1;
+    if (at < 0) this.children.push(e); else this.children.splice(at, 0, e);
+    return e;
+  }
+  replaceWith(...cs) {
+    const parent = this.parent;
+    if (!parent) return;
+    const next = parent.children[parent.children.indexOf(this) + 1] || null;
+    this._detach();
+    for (const c of cs) parent.insertBefore(c, next);
   }
   focus() { this.doc.focused = this; this.doc.activeElement = this; }
   get ownerDocument() { return this.doc; }
-  remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
-  replaceChildren(...cs) { this.children = []; this._text = ""; this.append(...cs); }
+  remove() { this._detach(); }
+  // Focus inside a replaced child drops to the body; the old children keep their `parent`, as this
+  // fake always has (some tests reach a host through a panel it replaced).
+  replaceChildren(...cs) { for (const c of this.children) c._dropFocus(); this.children = []; this._text = ""; this.append(...cs); }
   addEventListener(ev, f) { (this.listeners[ev] ||= []).push(f); }
   async fire(ev, e = {}) { for (const f of this.listeners[ev] || []) await f({ preventDefault() {}, ...e }); }
   async click() { await this.fire("click"); }

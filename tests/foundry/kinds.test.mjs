@@ -186,6 +186,7 @@ function page() {
     zoom,
   ]);
   const body = mk("body", {}, [root]);
+  doc.body = body; // a page has a body: focus a browser drops lands there (website#590)
   doc.querySelector = (s) => body.querySelector(s);
   return { doc, root, draws, zoom };
 }
@@ -207,7 +208,8 @@ async function open(items, { search = "", signedIn = false, reduce = true, keep 
     if (/^\/api\/foundry\/[^/]+\/file$/.test(path)) return file === 200 ? answer(200, null, PNG) : answer(file, { error: { code: "not_found", message: "" } });
     const kept = /^\/api\/foundry\/([^/]+)\/keep$/.exec(path);
     if (kept && init.method === "POST") {
-      if (!signedIn) return answer(401, { error: { code: "not_signed_in", message: "" } });
+      // keep: 401 is an account that signed out after the page loaded
+      if (!signedIn || keep === 401) return answer(401, { error: { code: "not_signed_in", message: "" } });
       if (keep === 201) return { ...answer(200, { id: `K-${kept[1]}`, kind: "graphic", kept_from: kept[1] }), status: 201 };
       return answer(keep, { error: { code: "armory_full", message: "" } });
     }
@@ -428,4 +430,44 @@ test("keep refused: focus goes back to the file card's keep button, even where a
   await settle();
   assert.equal(button(card, "Add to my Armory"), keep);
   assert.equal(p.root.doc.activeElement, keep);
+});
+
+/** Makes `keep`, as it is disabled for the keep, lose focus to `to`: the page's body, where a
+    browser drops it, or another button, as a player who moves focus while the keep is pending. */
+const losesFocus = (keep, to) => {
+  let off = false;
+  Object.defineProperty(keep, "disabled", {
+    get: () => off,
+    set: (v) => { off = v; if (v && keep.doc.activeElement === keep) to.focus ? to.focus() : (keep.doc.activeElement = to); },
+  });
+};
+
+test("a file card keep that finds the account signed out asks to sign in and gives focus back to its keep button (website#590)", async () => {
+  const p = await open([GFX("b1", "bombs")], { search: "?group=weapons", signedIn: true, keep: 401 });
+  const card = p.root.querySelector("#fd-list").children[0];
+  const keep = button(card, "Add to my Armory");
+  losesFocus(keep, p.root.doc.body);
+  keep.focus();
+  await keep.click();
+  await settle();
+  assert.match(card.querySelector(".fd-note").textContent, /needs an account/);
+  assert.equal(button(card, "Add to my Armory"), keep);
+  assert.equal(keep.disabled, false);
+  assert.equal(p.root.doc.activeElement, keep);
+});
+
+test("a file card's successful keep moves focus to its note only from where the keep left it (website#590)", async () => {
+  for (const how of ["moved", "dropped to the page"]) {
+    const p = await open([GFX("b1", "bombs")], { search: "?group=weapons", signedIn: true });
+    const card = p.root.querySelector("#fd-list").children[0];
+    const keep = button(card, "Add to my Armory");
+    const download = button(card, "Download");
+    losesFocus(keep, how === "moved" ? download : p.root.doc.body);
+    keep.focus();
+    await keep.click();
+    await settle();
+    assert.equal(button(card, "Add to my Armory"), null, `${how}: kept`);
+    const want = how === "moved" ? download : card.querySelector(".fd-have");
+    assert.equal(p.root.doc.activeElement, want, how);
+  }
 });
