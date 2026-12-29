@@ -581,16 +581,17 @@ class DesignerRuntime(unittest.TestCase):
                 cur = out.setdefault(int(m.group(1)), [])
             elif cur is not None and "prints: fd: " in line:
                 cur.append(line.split("prints: fd: ", 1)[1])
-            elif "prints: count:" in line:
+            elif "prints: count " in line:
                 cur = None
         return out
 
-    def feed_counts(self, name, duration="1.2"):
-        """Every frame's (text calls, keyed ones), frame 1 first; all within the client's caps."""
+    def feed_counts(self, name, upto, duration="2.5"):
+        """{frame: (text calls, keyed ones)} for the frames the run drew, frames 1 to `upto` among
+        them (oss-pack draws 10 a second on the wall clock); every one within the client's caps."""
         text = self.run_pack(name, "--duration", duration)
-        counts = [tuple(map(int, c)) for c in re.findall(r"prints: count: (\d+) keyed (\d+)", text)]
-        self.assertTrue(counts, text)
-        for n, keyed in counts:
+        counts = {int(f): (int(n), int(k)) for f, n, k in re.findall(r"prints: count (\d+): (\d+) keyed (\d+)", text)}
+        self.assertEqual([f for f in range(1, upto + 1) if f not in counts], [], f"{name}: frames missing\n{text}")
+        for n, keyed in counts.values():
             self.assertLessEqual(n, 990)
             self.assertLessEqual(keyed, 250)
         return text, counts
@@ -598,7 +599,7 @@ class DesignerRuntime(unittest.TestCase):
     def test_a_kill_feed_and_the_kills_tokens(self):
         # Runtime 1.9.0, offline: four kills from several players (I'm pid 0 on frequency 0), on a
         # design clock the draw hook moves 0.1 s a frame (make_designer_packs.mjs: feedMain).
-        text, counts = self.feed_counts("feed", "2.6")
+        text, counts = self.feed_counts("feed", 20, "3.5")
         snaps = self.snaps(text)
         self.assertEqual(sorted(snaps), [3, 6, 15, 20], text)
         first, full, fading, gone = (snaps[f] for f in (3, 6, 15, 20))
@@ -640,22 +641,22 @@ class DesignerRuntime(unittest.TestCase):
         self.assertFalse([t for t in gone if "key=kills#" in t or "key=low#" in t], gone)
         self.assertIn('"Rival > Dee $5 f/1 s"@10,10{color=nil,key=who#4,alpha=nil}', gone)
         # The full feed's frame: 3 lines of 3 parts, each with its 8 outline copies (81), and 5 more.
-        self.assertEqual(counts[5], (86, 86), counts)
+        self.assertEqual(counts[6], (86, 86), counts)
 
     def test_a_full_feed_keeps_to_the_clients_caps(self):
         # Seven kills in frames 1-7; from frame 7 on, 6 lines of 3 parts, each with an outline of
         # 8: 162 texts, every one keyed.
-        text, counts = self.feed_counts("feed_full")
-        self.assertEqual(counts[6:10], [(162, 162)] * 4)
+        text, counts = self.feed_counts("feed_full", 10)
+        self.assertEqual([counts[f] for f in range(7, 11)], [(162, 162)] * 4)
         self.assertEqual(len([t for t in self.snaps(text)[9] if "key=kills#" in t]), 18)
         # 10 outlined texts first (90 keys): the feed's 18 parts and 144 copies would need 252, so
         # the feed draws its lines without outlines, never some lines without theirs.
-        _, counts = self.feed_counts("feed_keys")
-        self.assertEqual(counts[6:10], [(90 + 18, 90 + 18)] * 4)
+        _, counts = self.feed_counts("feed_keys", 10)
+        self.assertEqual([counts[f] for f in range(7, 11)], [(90 + 18, 90 + 18)] * 4)
         # 100 outlined texts first: the 118 texts take their keys, and 16 outlines of 8 fit in the
         # rest (118 + 8m <= 250). Every line of the feed is still drawn, keyed.
-        _, counts = self.feed_counts("feed_crowded")
-        self.assertEqual(counts[6:10], [(118 + 16 * 8, 118 + 16 * 8)] * 4)
+        _, counts = self.feed_counts("feed_crowded", 10)
+        self.assertEqual([counts[f] for f in range(7, 11)], [(118 + 16 * 8, 118 + 16 * 8)] * 4)
 
     def test_a_feed_in_a_panel_grows_with_it(self):
         text = self.run_pack("feed_panel", "--duration", "0.5")

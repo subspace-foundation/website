@@ -106,7 +106,7 @@
 -- then fades over `fade`; a new line fades in (opts.from, { alpha = 0 } by default), and lines move
 -- to their new places over opts.ease (0.15 s by default). The
 -- feed's outline and shadow are drawn for every line or, where the caps leave no room for all,
--- for none.
+-- for none. A feed draws on the HUD only, and isn't one of a one-at-a-time group's turns.
 
 local M = { version = '1.9.0' }
 
@@ -708,7 +708,15 @@ function M.load(name)
 
   local function visibleState(e)
     if e.shown_if and not lookShows(e.shown_if) then return false end
-    if e.kind == 'feed' then return true, nil, nil end
+    if e.kind == 'feed' then
+      -- Always there (its lines come and go), on the HUD only; never one of a group's turns.
+      local top = e
+      for _ = 1, 64 do
+        if not (top.parent and byId[top.parent]) then break end
+        top = byId[top.parent]
+      end
+      return (top.layer or 'hud') == 'hud', nil, nil
+    end
     if e.visible ~= 'shown' and not exclusiveParent(e) then return true, nil, nil end
     local s = shown[e.id]
     if not s then return false end

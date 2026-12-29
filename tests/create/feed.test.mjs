@@ -77,6 +77,10 @@ test("a feed is added to the HUD only, with lines a kill fills", () => {
   assert.deepEqual(e.feed.line.map((p) => p.color), ["killer", "feed", "killed"]);
   assert.equal(e.feed.max, 5);
   assert.throws(() => ed.add("feed", "world"), /HUD only/);
+  // Added with a one-at-a-time group selected, it goes beside the group.
+  const one = ed.add("group");
+  ed.set(one, "one_at_a_time", true);
+  assert.equal(ed.element(ed.add("feed", "hud", one)).parent, undefined);
 });
 
 test("the inspector's line parts edit the list, and empty ones at the end go", () => {
@@ -153,7 +157,17 @@ test("the rule checks know the kill's tokens and the feed", () => {
   const t = { id: "t", kind: "text", layer: "hud", text: "x" };
   const setText = ruleProblems(design([t], [{ id: "s", when: "kill", actions: [{ act: "set", target: "t", field: "text", value: "{event.killer.hp}" }] }]));
   assert.ok(setText.some((p) => p.field === "value" && /isn't one of the kill's/.test(p.message)), JSON.stringify(setText));
-  assert.deepEqual(ruleProblems(design([t], [{ id: "s", when: "kill", actions: [{ act: "set", target: "t", field: "text", value: "{event.killer.name}" }] }])), []);
+  // A Set's text naming the kill is filled from the kill that showed the element: always drawn,
+  // or shown by a rule that isn't a kill, it's empty.
+  const setKill = (els, rules) => ruleProblems(design(els, [...rules, { id: "s", when: "kill", actions: [{ act: "set", target: "t", field: "text", value: "{event.killer.name}" }] }]))
+    .filter((p) => p.rule === rules.length);
+  assert.match(setKill([t], []).map((p) => p.message).join(" "), /no rule shows it/);
+  const shownT = { ...t, visible: "shown" };
+  assert.deepEqual(setKill([shownT], [showOn("kill", "t")]), []);
+  assert.match(setKill([shownT], [showOn("load", "t")]).map((p) => p.message).join(" "), /isn't a kill/);
+  // In a group a kill rule shows, it's the group's show.
+  const sg = { id: "sg", kind: "group", layer: "hud", visible: "shown" };
+  assert.deepEqual(setKill([sg, { ...t, parent: "sg", layer: undefined }], [showOn("kill", "sg")]), []);
   // A feed no rule shows is never shown: the When tab lists it.
   assert.deepEqual(neverShown(design([f])), ["kills"]);
   assert.deepEqual(neverShown(design([f], [showOn("kill", "kills")])), []);
@@ -180,6 +194,8 @@ test("the inspector's checks say what a feed or a kill's token won't do", () => 
   assert.deepEqual(p([g, kid], [showOn("kill", "g")]), {});
   assert.match(p([g, kid], [showOn("load", "g")]).kid.join(" "), /shows g, and isn't a kill/);
   assert.match(p([{ ...g, visible: undefined }, kid]).kid.join(" "), /or put it in a group that is/);
+  // A feed in a one-at-a-time group isn't one of its turns.
+  assert.match(p([{ id: "one", kind: "group", layer: "hud", one_at_a_time: true }, feed({ parent: "one" })], [showOn("kill", "kills")]).kills.join(" "), /isn't one of one's turns/);
   // A one-at-a-time group's child is shown itself.
   const one = { id: "one", kind: "group", layer: "hud", one_at_a_time: true };
   assert.deepEqual(p([one, { ...kid, parent: "one" }], [showOn("kill.mine", "kid")]), {});

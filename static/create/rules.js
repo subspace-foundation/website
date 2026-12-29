@@ -171,6 +171,8 @@ export function elementProblems(design) {
     const rules = showers.get(e.id) || [];
     if (e.kind === "feed") {
       if ((e.layer || "hud") !== "hud") add(e.id, "A feed draws on the HUD only: on the map it draws nothing.");
+      if ((design.elements || []).find((p) => p.id === e.parent)?.one_at_a_time)
+        add(e.id, `A feed isn't one of ${e.parent}'s turns: it stays drawn, and showing it hides none of the others. Move it out of the group.`);
       if (!rules.length) add(e.id, "No rule shows it, so it never gets a line: in When, add a Show of it to a kill rule.");
       const n = Array.isArray(e.feed?.line) ? e.feed.line.length : 0;
       if (n > 3) add(e.id, `A line has at most 3 parts: the ${n - 3 === 1 ? "last is" : `last ${n - 3} are`} left out.`);
@@ -328,8 +330,15 @@ export function ruleProblems(design, { sounds = null, look = null, paths = [] } 
       const target = (design.elements || []).find((e) => e.id === a.target);
       if (kind === "set" && target?.kind === "feed" && a.field === "text") out.push({ ...aat, field: "field", message: `${a.target} is a feed: its lines come from Show, so a Set of its text changes nothing. Its colour and opacity can be set.` });
       if (kind === "set" && typeof a.value === "string") {
+        // A Set's text is drawn with the element's own show: the kill that showed it, not this rule's.
         const bad = unknownEvent([a.value]);
         if (bad) out.push({ ...aat, field: "value", message: bad });
+        else if (eventTokensIn(a.value).length && target && target.kind !== "feed") {
+          const by = shownAt(design, target);
+          const notKill = by ? (design.rules || []).filter((x) => (x.actions || []).some((y) => y.act === "show" && y.target === by.id) && !KILL_MOMENTS.includes(x.when)) : [];
+          if (!by) out.push({ ...aat, field: "value", message: `Its {event.…} tokens are filled from the kill that showed ${a.target}, and no rule shows it (it's always drawn): they're empty. Set its Shown to When a rule shows it, and show it from a kill rule.` });
+          else if (notKill.length) out.push({ ...aat, field: "value", message: `Its {event.…} tokens are filled from the kill that showed ${by.id}, and ${ruleTitle(notKill[0])} shows it, which isn't a kill: there they're empty.` });
+        }
       }
       if (kind === "show" && a.vars && typeof a.vars === "object") {
         const vars = Object.values(a.vars).filter((v) => typeof v === "string");

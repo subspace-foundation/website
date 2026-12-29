@@ -1008,7 +1008,7 @@ oss.hud_panel = nil
 // instead, 0.1 s a frame, and fire each frame's kills (KILLS[frame]): what's drawn is the same run
 // to run. Each frame in `snaps` prints every text drawn but black outlines (oss-pack keeps 100
 // prints a second), `fd: "Text"@x,y{color=...,key=...,alpha=...}`; every frame prints
-// `count: <calls> keyed <n>` after them.
+// `count <frame>: <calls> keyed <n>` after them.
 const killFeed = (line, extra = {}) => ({ max: 3, newest: "top", gap: 18, life: 1.05, fade: 0.3, mine: "#00ff00", enemy: "#ff0000", line, ...extra });
 const FEED_PARTS = [{ text: "{event.killer.name}", color: "killer" }, { text: " > ", color: "feed" }, { text: "{event.killed.name}", color: "killed" }];
 const feedMain = (kills, snaps) => `${MAIN_LUA_STUB}
@@ -1037,7 +1037,7 @@ function on_draw_hud(ui)
     print('snap ' .. frames)
     for _, l in ipairs(seen) do print(l) end
   end
-  print('count: ' .. n .. ' keyed ' .. keyed)
+  print('count ' .. frames .. ': ' .. n .. ' keyed ' .. keyed)
 end
 `;
 // Frame f's clock is 0.1 f: kills at 0.2, 0.3, 0.4 and 0.5 s.
