@@ -227,6 +227,34 @@ const clampInt = (v, lo, hi, dflt) => {
   const n = Math.round(Number(v));
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
 };
+/** The widest a HUD panel can be (lua-client-api "Pack panels"): 8 to 1000 each way. */
+export const PANEL_MAX = 1000;
+
+/**
+ * The scale that fits a font's line (`line` units) in `room` units: in quarter steps, so a pixel
+ * font's pixels stay even, and in sixteenths below a quarter (a tall font in a small room), at
+ * least a sixteenth.
+ */
+export function fitScale(room, line) {
+  const q = Math.floor((room / line) * 4) / 4;
+  if (q >= 0.25) return q;
+  return Math.max(1 / 16, Math.floor((room / line) * 16) / 16);
+}
+
+/**
+ * `scale`, made smaller (a quarter at a time, then a sixteenth below a quarter) until
+ * `widthAt(scale)` fits in `max` units, or it is a sixteenth.
+ */
+export function fitWidth(scale, widthAt, max = PANEL_MAX) {
+  let s = scale;
+  while (widthAt(s) > max && s > 0.25) s = Math.max(0.25, s - 0.25);
+  while (widthAt(s) > max && s > 1 / 16) s = Math.max(1 / 16, s - 1 / 16);
+  return s;
+}
+
+/** The scale a text comes in from, a little bigger than its own: in the same steps, at most 16. */
+export const popScale = (scale) => Math.min(16, scale >= 0.25 ? Math.round(scale * 1.6 * 4) / 4 : Math.round(scale * 1.6 * 16) / 16);
+
 /** The clock text the runtime draws for `s` seconds: m:ss. */
 export const clockText = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
@@ -365,10 +393,11 @@ export const HUD_TIMER = {
     const line = !font ? 16 : sheet ? Math.max(1, Math.floor(sheet.height / 6)) : CH;
     const advance = !font ? 8 : sheet ? Math.max(1, Math.floor(sheet.width / 16)) : CW;
     const textH = size.h - 2 * pad;
-    // In quarter steps, so a pixel font's pixels stay even.
-    const scale = Math.max(0.25, Math.floor((textH / line) * 4) / 4);
-    // Just the numbers: room for the outline, a scaled unit round each glyph.
-    const w = Math.ceil(chars * advance * scale + 2 * pad + (a.shape === "plain" ? 2 * Math.ceil(scale) : 6));
+    // Just the numbers: room for the outline, a scaled unit round each glyph. A wide font is made
+    // smaller until the box fits a panel.
+    const widthAt = (k) => Math.ceil(chars * advance * k + 2 * pad + (a.shape === "plain" ? 2 * Math.ceil(k) : 6));
+    const scale = fitWidth(fitScale(textH, line), widthAt);
+    const w = Math.min(PANEL_MAX, widthAt(scale));
     const h = size.h + titleH;
     const [fx, fy] = ANCHOR_FRACTION[a.anchor] || ANCHOR_FRACTION["top-left"];
     // Each text is centred in its room: the client scales a text about its pivot (by default the
@@ -539,9 +568,10 @@ export const BANNER_SOUNDS = [
 export const bannerSoundRoles = (a) => (a.ended ? ["kill", "ended"] : ["kill"]);
 
 /**
- * Where a banner starts from its anchor: at the top centre just under the energy bar (whose foot
- * the client API puts at y 28, the energy_below point), so the client keeps it there rather than
- * moving it along the top edge; elsewhere 8 units in from each edge it touches, as the timer.
+ * Where a banner or a scoreboard starts from its anchor: at the top centre just under the energy
+ * bar (whose foot the client API puts at y 28, the energy_below point), which is clear of the
+ * client's own HUD on most screens; elsewhere 8 units in from each edge it touches, as the timer.
+ * Wherever it starts, a HUD part or another panel in the way has the client move it along the edge.
  */
 export const UNDER_ENERGY = 36;
 export const bannerOffset = (anchor) => (anchor === "top" ? [0, UNDER_ENERGY] : startOffset(anchor));
@@ -630,13 +660,19 @@ export const STREAK_BANNER = {
     const ribbon = a.shape === "ribbon";
     const pad = ribbon ? 6 : 2;
     const subH = a.count ? Math.round(size.h * 0.4) : 0;
-    const scale = Math.max(0.5, Math.floor(((size.h - 2 * pad) / line) * 4) / 4);
     const subScale = Math.max(0.5, Math.floor(((subH - 2) / 16) * 4) / 4);
     const words = [...tiers.map((t) => titleOf(a, t)), ...(a.ended ? [String(a.endedText).trim().slice(0, TITLE_MAX)] : [])];
     const longest = Math.max(4, ...words.map((x) => [...x].length));
     const subLongest = a.count ? `${tiers.at(-1)} IN A ROW`.length + 1 : 0;
-    const w = Math.ceil(Math.max(longest * advance * scale, subLongest * 8 * subScale) + 2 * pad + (ribbon ? 16 : 2 * Math.ceil(scale)));
+    // The title fits its room (a tall grid font is made small enough), and the banner a panel (a
+    // wide one is made smaller still).
+    const widthAt = (k) => Math.ceil(Math.max(longest * advance * k, subLongest * 8 * subScale) + 2 * pad + (ribbon ? 16 : 2 * Math.ceil(k)));
+    const scale = fitWidth(fitScale(size.h - 2 * pad, line), widthAt);
+    const w = Math.min(PANEL_MAX, widthAt(scale));
     const h = size.h + subH;
+    // With a count line, the end of a streak shows its words in a line of their own, in the middle
+    // of the whole banner: the title and count show and hide with the kills, the end line with a death.
+    const endLine = a.ended && a.count;
     const [fx, fy] = ANCHOR_FRACTION[a.anchor] || ANCHOR_FRACTION.top;
     const left = -fx * w, top = -fy * h;
     const [bx, by] = bannerOffset(a.anchor);
@@ -659,17 +695,31 @@ export const STREAK_BANNER = {
       id: id("title"), kind: "text", parent: gid, fade: FADE,
       x: left + w / 2, y: top + pad + (size.h - 2 * pad) / 2 - line / 2 + fy * (font ? line * scale : 16),
       text: "{vars.title}",
-      opts: { color: a.color, align: "center", scale, ease: 0.2, from: { scale: Math.min(16, Math.round(scale * 1.6 * 4) / 4), alpha: 0 }, ...(font ? { font } : {}) },
+      opts: { color: a.color, align: "center", scale, ease: 0.2, from: { scale: popScale(scale), alpha: 0 }, ...(font ? { font } : {}) },
     };
+    if (endLine) title.visible = "shown";
     if (!ribbon) title.outline = { color: "#000000", width: 1 };
     kids.push(title);
+    let sub = null;
     if (a.count) {
-      const sub = {
+      sub = {
         id: id("count"), kind: "text", parent: gid, fade: FADE, x: left + w / 2, y: top + size.h + subH / 2 - 8 + fy * 16,
         text: "{vars.count}", opts: { color: a.color, align: "center", scale: subScale, alpha: 0.85, ease: 0.2, from: { alpha: 0 } },
       };
+      if (endLine) sub.visible = "shown";
       if (!ribbon) sub.outline = { color: "#000000", width: 1 };
       kids.push(sub);
+    }
+    let end = null;
+    if (endLine) {
+      end = {
+        id: id("ended"), kind: "text", parent: gid, fade: FADE, visible: "shown",
+        x: left + w / 2, y: top + h / 2 - line / 2 + fy * (font ? line * scale : 16),
+        text: String(a.endedText).trim().slice(0, TITLE_MAX),
+        opts: { color: a.color, align: "center", scale, ease: 0.2, from: { scale: popScale(scale), alpha: 0 }, ...(font ? { font } : {}) },
+      };
+      if (!ribbon) end.outline = { color: "#000000", width: 1 };
+      kids.push(end);
     }
     const elements = [group, ...kids];
     made.push({
@@ -696,18 +746,25 @@ export const STREAK_BANNER = {
     const want = tiers.map((t, i) => {
       const last = i === tiers.length - 1;
       const vars = { title: titleOf(a, t), ...(a.count ? { count: last ? "{me.streak} IN A ROW" : `${t} IN A ROW` } : {}) };
+      const shows = endLine
+        ? [{ act: "show", target: gid }, { act: "show", target: title.id, vars: { title: vars.title } },
+          { act: "show", target: sub.id, vars: { count: vars.count } }, { act: "hide", target: end.id }]
+        : [{ act: "show", target: gid, vars }];
       return {
         when: "kill.mine", cond: last ? { streak_at_least: t } : { streak_is: t },
-        actions: [{ act: "show", target: gid, vars }, ...(killSound ? [{ act: "sound", asset: killSound, volume: 0.9 }] : []), ...burst],
+        actions: [...shows, ...(killSound ? [{ act: "sound", asset: killSound, volume: 0.9 }] : []), ...burst],
         label: `shows ${vars.title} at a streak of ${t}${last ? " and up" : ""}`,
       };
     });
     if (a.ended) {
       const endSound = sound("ended");
-      const vars = { title: String(a.endedText).trim().slice(0, TITLE_MAX), ...(a.count ? { count: "" } : {}) };
+      const vars = { title: String(a.endedText).trim().slice(0, TITLE_MAX) };
+      const shows = endLine
+        ? [{ act: "show", target: gid }, { act: "show", target: end.id }, { act: "hide", target: title.id }, { act: "hide", target: sub.id }]
+        : [{ act: "show", target: gid, vars }];
       want.push({
         when: "death", cond: { streak_at_least: from },
-        actions: [{ act: "show", target: gid, vars }, ...(endSound ? [{ act: "sound", asset: endSound, volume: 0.9 }] : [])],
+        actions: [...shows, ...(endSound ? [{ act: "sound", asset: endSound, volume: 0.9 }] : [])],
         label: `shows ${vars.title} when a streak of ${from} or more ends`,
       });
     }
@@ -720,8 +777,276 @@ export const STREAK_BANNER = {
   },
 };
 
+// ---- the team scoreboard -----------------------------------------------------------------------
+
+export const MAX_TEAMS = 4;
+export const NAME_MAX = 12;
+export const FREQ_MAX = 9999;
+/** The digits a score has room for; a longer one reaches into the gap beside it. */
+const SCORE_DIGITS = 3;
+/** The colours new teams get, in turn. */
+export const TEAM_COLORS = ["#ff6060", "#60a8ff", "#60e070", "#ffd040"];
+
+export const SCORE_LAYOUTS = [
+  { id: "versus", label: "Side by side", help: "Two teams on one line, their names at the ends: RED 3 : 2 BLUE." },
+  { id: "list", label: "A list", help: "A line for each team, its name on the left and its score on the right." },
+];
+
+export const SCORE_SHAPES = [
+  { id: "box", label: "In a box", help: "On a see-through box." },
+  { id: "plain", label: "Just the text", help: "The names and numbers alone, with a dark outline so they read on any background." },
+];
+
+/** A line's height for each size. */
+export const SCORE_SIZES = [
+  { id: "s", label: "Small", h: 20 },
+  { id: "m", label: "Medium", h: 28 },
+  { id: "l", label: "Large", h: 40 },
+];
+
+export const SCORE_SOUNDS = [{ id: "goal", label: "When a goal is scored" }];
+export const scoreSoundRoles = () => ["goal"];
+
+/** The scores the stage shows while the author tries the board: the stage's arena keeps none. */
+export const SAMPLE_SCORES = [3, 2, 1, 0];
+/** The arena message the stage's "Goal for" button sends for team `i`, which the sample board counts. */
+export const sampleGoalText = (i) => `sample goal #${i + 1}`;
+
+/** Why the answers can't make a scoreboard yet, by step id. Empty when they can. */
+export function scoreProblems(a) {
+  const out = {};
+  const teams = Array.isArray(a.teams) ? a.teams : [];
+  if (teams.length < 1 || teams.length > MAX_TEAMS) out.teams = `A scoreboard shows 1 to ${MAX_TEAMS} teams.`;
+  const freqs = new Set();
+  for (const t of teams) {
+    const f = Number(t.freq);
+    if (!Number.isInteger(f) || f < 0 || f > FREQ_MAX) out.teams ??= `A team's frequency is a whole number from 0 to ${FREQ_MAX}.`;
+    else if (freqs.has(f)) out.teams ??= `Two teams have frequency ${f}: each needs its own.`;
+    freqs.add(f);
+    if (!String(t.name ?? "").trim()) out.teams ??= "Give each team a name.";
+    if (!HEX.test(t.color || "")) out.teams ??= "Colours are #rrggbb.";
+  }
+  if (a.layout === "versus" && teams.length !== 2) out.layout = "Side by side fits two teams: pick a list for more or fewer.";
+  else if (!SCORE_LAYOUTS.some((l) => l.id === a.layout)) out.layout = "Pick a layout.";
+  for (const k of ["color", "back"]) if (!HEX.test(a[k] || "")) out.look ??= "Colours are #rrggbb.";
+  if (!ANCHORS.includes(a.anchor)) out.place = "Pick where the scoreboard starts.";
+  if (!HEX.test(a.goalColor || "")) out.goal ??= "Colours are #rrggbb.";
+  const v = a.sounds?.goal;
+  if (v?.kind === "tone" && !TONES[v.tone]) out.goal ??= "Pick a tone.";
+  if (v?.kind === "pack" && !String(v.path || "")) out.goal ??= "Pick one of the pack's sounds, or add your own.";
+  return out;
+}
+
+/** A team as the build draws it: its frequency, name and colour held to their ranges. */
+const teamOf = (t) => ({
+  freq: clampInt(t.freq, 0, FREQ_MAX, 0),
+  name: String(t.name ?? "").trim().slice(0, NAME_MAX),
+  color: HEX.test(t.color || "") ? t.color : "#ffffff",
+});
+
+/**
+ * The scoreboard's parts for the stage's "Show sample scores": each team's score a counter at a
+ * sample score (and the arena's timer one counting down from 10:00), and a rule for each team that
+ * adds a goal when the stage sends sampleGoalText(i) as an arena message. Only the stage runs
+ * these; the design keeps `parts`. `design` is the design with `parts` in it, whose rule ids the
+ * sample's keep clear of.
+ */
+export function sampleScoreParts(parts, a, design) {
+  const out = JSON.parse(JSON.stringify(parts));
+  const group = out.elements.find((e) => e.kind === "group");
+  if (!group) return null;
+  const stem = `${group.id.replace(/-/g, "_")}_try`;
+  const teams = (a.teams || []).slice(0, MAX_TEAMS).map(teamOf);
+  const ids = teams.map((_, i) => `${stem}_${i + 1}`);
+  const timer = `${stem}_timer`;
+  const swap = (text) => {
+    let s = text;
+    teams.forEach((t, i) => { s = s.split(`{scores.teams.${t.freq}}`).join(`{counter.${ids[i]}}`); });
+    return s.split("{scores.timer:clock}").join(`{counter.${timer}:clock}`);
+  };
+  for (const e of out.elements) if (typeof e.text === "string") e.text = swap(e.text);
+  out.counters.push(...teams.map((_, i) => ({ id: ids[i], from: SAMPLE_SCORES[i] ?? 0, step: 1, every: 1 })));
+  const want = teams.map((_, i) => ({ when: "chat.arena", cond: { contains: sampleGoalText(i) }, actions: [{ act: "add", counter: ids[i], value: 1 }] }));
+  if (a.timer) {
+    out.counters.push({ id: timer, from: 600, step: -1, every: 1, stop_at: 0 });
+    want.push({ when: "load", actions: [{ act: "start", counter: timer }] });
+  }
+  const rids = ruleIds(design, want.length);
+  out.rules.push(...want.map((r, i) => ({ id: rids[i], ...r })));
+  return out;
+}
+
+export const TEAM_SCOREBOARD = {
+  id: "team-scoreboard",
+  title: "Team scoreboard",
+  noun: "scoreboard",
+  styles: timerStyles,
+  sample: "3:2",
+  blurb: "The teams' scores on the HUD, side by side or as a list, with the arena's timer if you like and a flash when a goal is scored. The player can move and resize it.",
+  steps: [
+    { id: "teams", title: "The teams", help: "Each team is a frequency (freq) of the arena, with a name and a colour. The board shows the score the client's scoreboard shows for it, as ball and flag games keep them." },
+    { id: "layout", title: "How it's laid out", help: "Side by side or as a list, and whether the arena's timer shows with the scores." },
+    { id: "look", title: "How it looks", help: "Its shape, the number style and the colours. The names are in the client's font; a grid font is an image of 16 × 6 characters, and the digit styles are made for you." },
+    { id: "place", title: "Where it starts", help: "Where the board starts on the screen. Players move and resize it in the client's layout editor, like every HUD part; this is only where it starts." },
+    { id: "goal", title: "When a goal is scored", help: "A flash over the board, a word over it for a moment, and a sound (your own file, one of the pack's, or a tone made here). The client tells a pack about goals in ball games." },
+    { id: "try", title: "Try it", help: "The stage's arena keeps no scores, so it shows the board with sample scores, and you score the goals. The design is saved as you go." },
+  ],
+
+  start() {
+    return {
+      teams: [{ freq: 0, name: "RED", color: TEAM_COLORS[0] }, { freq: 1, name: "BLUE", color: TEAM_COLORS[1] }],
+      layout: "versus", timer: false,
+      shape: "box", style: "digits:segment", color: "#ffffff", back: "#101820", teamNumbers: true,
+      size: "m", anchor: "top",
+      flash: true, goalText: "GOAL!", goalColor: "#ffd060",
+      sounds: { goal: { kind: "none" } },
+    };
+  },
+
+  problems: scoreProblems,
+
+  /** The parts for `answers`; `before`, `fonts` and `paths` as for the HUD timer. */
+  async build(a, design, { before = null, fonts = {}, paths = [] } = {}) {
+    const mine = (k) => new Set(before?.[k] || []);
+    const takenEl = new Set((design.elements || []).map((e) => e.id));
+    const takenPanels = new Set((design.elements || []).filter((e) => isPanelGroup(e) && !mine("elements").has(e.id)).map(panelNameOf));
+    let gid = "scoreboard";
+    for (let n = 2; (takenEl.has(gid) && !mine("elements").has(gid)) || takenPanels.has(gid); n++) gid = `scoreboard_${n}`;
+    const id = (part) => freeId(`${gid}-${part}`, takenEl, mine("elements"));
+    const takenFiles = new Set(paths);
+    const fileStem = gid.replace(/_/g, "-");
+    const files = [];
+    const made = [];
+    const teams = (a.teams || []).slice(0, MAX_TEAMS).map(teamOf);
+    const versus = a.layout === "versus" && teams.length === 2;
+
+    // The number style, as the timer's: a font made here, one of the pack's, or the client's.
+    let font = null;
+    let fontMade = null;
+    const style = String(a.style || "client");
+    if (style.startsWith("digits:") && FORMATS.includes(style.slice(7))) {
+      const fmt = style.slice(7);
+      font = freeFile("assets", `${fileStem}-digits-${fmt}`, "png", takenFiles, mine("files"));
+      files.push({ path: font, data: await pngBytes(digitFont(fmt)) });
+      fontMade = { what: `The ${FORMAT_LABELS[fmt]} digits, a grid font`, where: `Assets: ${font.slice(7)}`, file: font };
+    } else if (style.startsWith("font:")) font = style.slice(5);
+    const sheet = font && fonts[font];
+    const line = !font ? 16 : sheet ? Math.max(1, Math.floor(sheet.height / 6)) : CH;
+    const advance = !font ? 8 : sheet ? Math.max(1, Math.floor(sheet.width / 16)) : CW;
+
+    // Sizes: each line's height sets its texts' scales; the names in the client's font (8 x 16).
+    const size = SCORE_SIZES.find((x) => x.id === a.size) || SCORE_SIZES[1];
+    const box = a.shape !== "plain";
+    const pad = box ? 4 : 2;
+    const textH = size.h - 2 * pad;
+    const nameScale = fitScale(textH, 16);
+    const nameW = Math.max(3, ...teams.map((t) => [...t.name].length)) * 8 * nameScale;
+    const gap = Math.max(6, Math.round(size.h / 3));
+    const timerH = a.timer ? Math.round(size.h * 0.8) : 0;
+    const rowsH = versus ? size.h : teams.length * size.h;
+    const h = rowsH + timerH;
+    // The width for a number scale `k`: the names, the scores (and between them a colon, side by
+    // side), room for outlines, and the timer's 5 characters; a wide font is made smaller to fit.
+    const timerScaleAt = (k) => Math.min(k, fitScale(Math.max(4, timerH - pad), line));
+    const widthAt = (k) => {
+      const outl = box ? 0 : 2 * Math.ceil(Math.max(k, nameScale));
+      const numW = SCORE_DIGITS * advance * k;
+      const rows = versus ? 2 * (nameW + numW + gap) + gap + advance * k : nameW + 2 * gap + numW;
+      return Math.ceil(Math.max(rows, a.timer ? 5 * advance * timerScaleAt(k) : 0) + 2 * pad + outl);
+    };
+    const num = fitWidth(fitScale(textH, line), widthAt);
+    const timerScale = timerScaleAt(num);
+    const w = Math.min(PANEL_MAX, widthAt(num));
+    const [fx, fy] = ANCHOR_FRACTION[a.anchor] || ANCHOR_FRACTION.top;
+    const left = -fx * w, top = -fy * h;
+    const [bx, by] = bannerOffset(a.anchor);
+    // A text's y, its line's room starting at `rowTop` and `room` tall: centred in it, as the timer's.
+    const yName = (rowTop, room = size.h) => top + rowTop + room / 2 - 8 + fy * 16;
+    const yNum = (rowTop, k, room = size.h) => top + rowTop + room / 2 - line / 2 + fy * (font ? line * k : 16);
+    const outline = box ? {} : { outline: { color: "#000000", width: 1 } };
+    // A text that grows from its edge (the client scales about the pivot): left or right aligned.
+    const edge = (align) => ({ align, pivot: [align === "left" ? 0 : align === "right" ? 1 : 0.5, 0.5] });
+    const numOpts = (color, align) => ({ color, ...edge(align), scale: num, ...(font ? { font } : {}) });
+    const numColor = (t) => (a.teamNumbers ? t.color : a.color);
+
+    const group = { id: gid, kind: "group", anchor: a.anchor, x: bx, y: by, panel: { w, h, name: gid } };
+    const kids = [];
+    if (box) kids.push({ id: id("box"), kind: "rect", parent: gid, x: 0, y: 0, w, h, opts: { color: a.back, fill: true, alpha: 0.6 } });
+    const FLASH = 0.3;
+    const flash = a.flash ? { id: id("flash") } : null;
+    if (flash) {
+      kids.push({ id: flash.id, kind: "rect", parent: gid, x: 0, y: 0, w, h, visible: "shown", life: 0.35, fade: FLASH,
+        opts: { color: "#ffffff", fill: true, alpha: 0.4 } });
+    }
+    const texts = [];
+    if (versus) {
+      const [t0, t1] = teams;
+      const c = left + w / 2, half = (advance * num) / 2 + gap / 2;
+      texts.push(
+        { part: "name-1", x: left + pad, y: yName(0), text: t0.name, opts: { color: t0.color, ...edge("left"), scale: nameScale } },
+        { part: "score-1", x: c - half, y: yNum(0, num), text: `{scores.teams.${t0.freq}}`, opts: numOpts(numColor(t0), "right") },
+        { part: "colon", x: c, y: yNum(0, num), text: ":", opts: { ...numOpts(a.color, "center"), alpha: 0.7 } },
+        { part: "score-2", x: c + half, y: yNum(0, num), text: `{scores.teams.${t1.freq}}`, opts: numOpts(numColor(t1), "left") },
+        { part: "name-2", x: left + w - pad, y: yName(0), text: t1.name, opts: { color: t1.color, ...edge("right"), scale: nameScale } },
+      );
+    } else {
+      teams.forEach((t, i) => texts.push(
+        { part: `name-${i + 1}`, x: left + pad, y: yName(i * size.h), text: t.name, opts: { color: t.color, ...edge("left"), scale: nameScale } },
+        { part: `score-${i + 1}`, x: left + w - pad, y: yNum(i * size.h, num), text: `{scores.teams.${t.freq}}`, opts: numOpts(numColor(t), "right") },
+      ));
+    }
+    if (a.timer) {
+      texts.push({ part: "timer", x: left + w / 2, y: yNum(rowsH, timerScale, timerH), text: "{scores.timer:clock}",
+        opts: { ...numOpts(a.color, "center"), scale: timerScale, alpha: 0.85 } });
+    }
+    for (const { part, ...t } of texts) kids.push({ id: id(part), kind: "text", parent: gid, ...t, ...outline });
+
+    // The goal's word, over the middle of the board, as big as fits it.
+    const goalWord = String(a.goalText ?? "").trim().slice(0, NAME_MAX);
+    let goal = null;
+    if (goalWord) {
+      const gs = Math.min(3, fitScale(h - 2, 16), fitScale(w - 2 * pad - 2, [...goalWord].length * 8));
+      goal = { id: id("goal"), kind: "text", parent: gid, visible: "shown", life: 1.2, fade: 0.4,
+        x: left + w / 2, y: top + h / 2 - 8 + fy * 16, text: goalWord, outline: { color: "#000000", width: 1 },
+        opts: { color: HEX.test(a.goalColor || "") ? a.goalColor : "#ffd060", align: "center", scale: gs, ease: 0.2, from: { scale: popScale(gs), alpha: 0 } } };
+      kids.push(goal);
+    }
+    const elements = [group, ...kids];
+    made.push({
+      what: `The scoreboard: layer group ${gid}, with ${kids.map((k) => k.id).join(", ")}`,
+      where: `Design tab, Layers, HUD. Players move and resize it (panel ${gid}); it starts at the ${ANCHOR_WORDS[a.anchor]}${a.anchor === "top" ? ", under the energy bar" : ""}.`,
+      ids: elements.map((e) => ["elements", e.id]),
+    });
+    if (fontMade) made.push(fontMade);
+
+    // The goal: the flash, the word and the sound.
+    let goalSound = null;
+    const v = a.sounds?.goal;
+    if (v?.kind === "tone" && TONES[v.tone]) {
+      const path = freeFile("sounds", `${fileStem}-goal`, "wav", takenFiles, mine("files"));
+      const t = toneSound(v.tone, path.slice(7, -4));
+      files.push(t);
+      made.push({ what: "The goal sound, a tone", where: `Assets, sounds: ${t.path.slice(7)}`, file: t.path });
+      goalSound = t.path;
+    } else if (v?.kind === "pack" && (isSound(v.path) || isOgg(v.path))) goalSound = v.path;
+    const actions = [
+      ...(flash ? [{ act: "show", target: flash.id }] : []),
+      ...(goal ? [{ act: "show", target: goal.id }] : []),
+      ...(goalSound ? [{ act: "sound", asset: goalSound, volume: 0.9 }] : []),
+    ];
+    const rules = [];
+    if (actions.length) {
+      const [rid] = ruleIds(design, 1, before?.rules || []);
+      rules.push({ id: rid, when: "goal", actions });
+      const what = [a.flash && "flashes the board", goal && `shows ${goalWord}`, goalSound && "plays the goal sound"].filter(Boolean);
+      made.push({ what: `Rule ${rid}: ${what.join(", ").replace(/, ([^,]*)$/, " and $1")} when a goal is scored`, where: "When tab, Rules", ids: [["rules", rid]] });
+    }
+    return { elements, counters: [], rules, files, made };
+  },
+};
+
 /** Every recipe, in the order the start page lists them. */
-export const RECIPES = [HUD_TIMER, STREAK_BANNER];
+export const RECIPES = [HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD];
 export const recipeById = (id) => RECIPES.find((r) => r.id === id) || null;
 
 /** The steps a recipe shows for these answers: those it doesn't skip. */

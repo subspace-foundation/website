@@ -5,14 +5,16 @@
 // saves it as it changes, and Undo takes back a change.
 
 import { applyRecipe, partIds, stepsFor, digitFont, lastSecondsParts, timerSoundRoles, TIMER_COUNTS, TIMER_MOMENTS, TIMER_SHAPES, TIMER_SIZES, TIMER_SOUNDS, ANCHOR_WORDS,
-  STREAK_TIERS, UNDER_ENERGY, BANNER_SHAPES, BANNER_SIZES, BANNER_SOUNDS, BANNER_BURSTS, bannerSoundRoles, bannerTiers } from "./recipes.js";
+  STREAK_TIERS, UNDER_ENERGY, BANNER_SHAPES, BANNER_SIZES, BANNER_SOUNDS, BANNER_BURSTS, bannerSoundRoles, bannerTiers,
+  SCORE_LAYOUTS, SCORE_SHAPES, SCORE_SIZES, SCORE_SOUNDS, SAMPLE_SCORES, MAX_TEAMS, NAME_MAX, FREQ_MAX, TEAM_COLORS,
+  sampleScoreParts, sampleGoalText } from "./recipes.js";
 import { KEYS } from "./rules.js";
 import { ANCHORS } from "./editor.js";
 import { TONES, wavBytes, wavePlayer, soundPath, oggPath } from "./sounds.js";
 
 // The tone each sound starts with: a bell to start, a blip a second, the alarm at the end; a rising
-// tone with a banner, a falling one when the streak ends.
-const TONE_FOR = { start: "ding", tick: "blip", end: "alarm", kill: "up", ended: "down" };
+// tone with a banner, a falling one when the streak ends, a chime for a goal.
+const TONE_FOR = { start: "ding", tick: "blip", end: "alarm", kill: "up", ended: "down", goal: "chime" };
 
 /**
  * The recipe panel. `host` is the column it draws in; `ed()` the editor. The rest come from the
@@ -37,7 +39,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   let behind = false; // the last answers' build gave up: the design holds an earlier one
   let note = ""; // an error that stays until the next answer or build: the recipe gave up, a sound wasn't added
   let madeWarn = null; // the warning line of the Made list
-  let trying = false; // the stage runs "Jump to the last seconds", not the design
+  let trying = false; // the stage runs a stand-in ("Jump to the last seconds", sample scores), not the design
+  const handed = new Set(); // builds left to the author at a split: what they no longer have isn't the answers' doing
   let gen = 0;
   let busy = Promise.resolve();
   let started = 0;
@@ -91,7 +94,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const keep = new Set([...seen.values(), cur, parts]);
     for (let i = builds.length - 1; i >= 0; i--) {
       const b = builds[i];
-      if (!keep.has(b) && !b.files.some((x) => sameBytes(fileBytes(x.path), x.data))) builds.splice(i, 1);
+      if (!keep.has(b) && !b.files.some((x) => sameBytes(fileBytes(x.path), x.data))) { builds.splice(i, 1); handed.delete(b); }
     }
   }
   function partsEdited(b) {
@@ -102,6 +105,12 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const key = ed().snapshot();
     const known = seen.get(key);
     if (known || cur) remember(known ?? cur, key);
+    // Undo or Redo back to a build of the answers as they are: the build the recipe gave up on is there.
+    if (behind && known?.answers?.has(JSON.stringify(answers))) {
+      behind = false;
+      note = "";
+      parts = known;
+    }
   }
   // A file of the build that the design or the pack's scripts still name, holding bytes no build wrote.
   const filesEdited = (b, used = usedText()) => b.files.some((x) => {
@@ -192,7 +201,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const missing = (k) => {
       const now = new Set(cur[k].map((x) => x.id));
       const ids = new Set((d[k] || []).map((x) => x.id));
-      return [...new Set(builds.flatMap((b) => b[k].map((x) => x.id)))].filter((id) => !now.has(id) && !ids.has(id));
+      return [...new Set(builds.filter((b) => !handed.has(b)).flatMap((b) => b[k].map((x) => x.id)))].filter((id) => !now.has(id) && !ids.has(id));
     };
     const counters = missing("counters"), elements = missing("elements");
     if (!counters.length && !elements.length) return "";
@@ -224,6 +233,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       const before = ours();
       const owner = cur; // the build `before` comes from: the author's, if it was changed by hand
       const from = ed().snapshot();
+      const asked = JSON.stringify(answers);
       started++;
       const made = await recipe.build(answers, ed().design, { before, fonts: Object.fromEntries(fonts().map((f) => [f.path, f])), paths: paths() });
       if (g !== gen || !alive()) return;
@@ -234,6 +244,10 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       // Answers that made a build before make the same one: it is kept once.
       const p = builds.find((b) => sameBuild(b, made)) ?? made;
       if (p === made) builds.push(p);
+      (p.answers ??= new Set()).add(asked);
+      // A build changed by hand is the author's now; one that wasn't (Undo took the change back) is
+      // the recipe's again.
+      if (owner) { if (before?.changed) handed.add(owner); else handed.delete(owner); }
       if (p.files.length) putFiles(p.files);
       trying = false; // the change's save runs the design on the stage again
       applying = true;
@@ -447,16 +461,20 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     styles.length > 6 ? null : "The pack's own grid fonts show here too.");
   }
 
-  const placeRows = (thing, sizes, where = "8 units in from the edges", clear = true) => [
+  const placeRows = (thing, sizes, where = "8 units in from the edges") => [
     field("Starts at", el("div", { class: "c2-rgrid", role: "group", "aria-label": "Where it starts" },
       ...ANCHORS.map((a) => el("button", {
         type: "button", class: "btn btn-secondary btn-sm", "aria-label": ANCHOR_WORDS[a], title: ANCHOR_WORDS[a],
         "aria-pressed": a === answers.anchor ? "true" : "false", onclick: () => set("anchor", a, { redraw: true }),
       }, el("span", { class: "c2-rdot", "aria-hidden": "true" })))),
-    `The ${ANCHOR_WORDS[answers.anchor]} of the screen, ${where}. ${clear ? `Where a part of the client's own HUD is there, the client moves ${thing} to the nearest free place along that edge.` : "That's clear of the client's own HUD, so the client keeps it there."}`),
+    `The ${ANCHOR_WORDS[answers.anchor]} of the screen, ${where}. Where a part of the client's own HUD or another panel is in the way, the client moves ${thing} to the nearest free place along that edge.`),
     field("Size", seg("Size", sizes, answers.size, (v) => set("size", v, { redraw: true })),
       "Players can make it up to four times bigger in the client's layout editor."),
   ];
+
+  // Where a banner or a scoreboard starts: under the energy bar at the top centre.
+  const underEnergy = () => (answers.anchor === "top"
+    ? `just under the energy bar (${UNDER_ENERGY} units down), clear of the client's own HUD on most screens` : "8 units in from the edges");
 
   const check = (label, key, text) => el("label", { class: "c2-rinline" }, (() => {
     const c = el("input", { type: "checkbox", class: "c2-check", checked: !!answers[key], "aria-label": label });
@@ -539,15 +557,96 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         input({ type: "number", class: "c2-in c2-num", min: 1, max: 5, step: 0.5, value: answers.seconds, inputMode: "decimal", "aria-label": "Seconds it stays" }, (v) => set("seconds", Number(v))),
         el("span", { textContent: "seconds, then it fades" })), "A kill while it shows puts up the next title at once."),
     ],
-    place: () => placeRows("the banner", BANNER_SIZES,
-      answers.anchor === "top" ? `just under the energy bar (${UNDER_ENERGY} units down)` : "8 units in from the edges", answers.anchor !== "top"),
+    place: () => placeRows("the banner", BANNER_SIZES, underEnergy()),
     effects: () => [
       field("Burst at my ship", select("Burst at my ship", BANNER_BURSTS, answers.burst, (v) => set("burst", v))),
       ...BANNER_SOUNDS.filter((x) => bannerSoundRoles(answers).includes(x.id)).map(soundRow),
     ],
     try: () => bannerTry(),
   };
-  const QUESTIONS = { "hud-timer": TIMER_QUESTIONS, "streak-banner": BANNER_QUESTIONS }[recipe.id] ?? {};
+  // A team's row: its frequency, name and colour, and a button to take it off.
+  function teamRow(t, i) {
+    const label = `Team ${i + 1}`;
+    const c = el("input", { type: "color", class: "c2-rcolour", value: t.color, "aria-label": `${label}: colour` });
+    c.addEventListener("input", () => set(`teams.${i}.color`, c.value));
+    return field(label, el("div", { class: "c2-rinline" },
+      el("span", { class: "muted", textContent: "freq" }),
+      input({ type: "number", class: "c2-in c2-num", min: 0, max: FREQ_MAX, value: t.freq, inputMode: "numeric", "aria-label": `${label}: frequency` },
+        (v) => set(`teams.${i}.freq`, v === "" ? NaN : Number(v))),
+      input({ value: t.name, maxLength: NAME_MAX, "aria-label": `${label}: name` }, (v) => set(`teams.${i}.name`, v)),
+      el("label", { class: "c2-rinline" }, c, el("span", { textContent: "Colour" })),
+      answers.teams.length > 1 ? el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Remove", "aria-label": `Remove ${label}`,
+        onclick: () => setTeams(answers.teams.filter((_, j) => j !== i)) }) : null));
+  }
+  // Side by side fits two teams: with more or fewer, the board becomes a list.
+  function setTeams(list) {
+    if (list.length !== 2 && answers.layout === "versus") answers.layout = "list";
+    set("teams", list, { redraw: true });
+  }
+  function addTeam() {
+    const used = new Set(answers.teams.map((t) => Number(t.freq)));
+    let freq = 0;
+    while (used.has(freq)) freq++;
+    const n = answers.teams.length;
+    setTeams([...answers.teams, { freq, name: `TEAM ${n + 1}`, color: TEAM_COLORS[n % TEAM_COLORS.length] }]);
+  }
+
+  const SCORE_QUESTIONS = {
+    teams: () => [
+      ...answers.teams.map(teamRow),
+      answers.teams.length < MAX_TEAMS ? el("p", {}, el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Add a team", onclick: addTeam })) : null,
+      el("p", { class: "c2-note", textContent: "In most arenas the teams are frequencies 0 and 1. Where the client's scoreboard shows no score for a team, its number stays empty." }),
+    ],
+    layout: () => [
+      field("Layout", seg("Layout", SCORE_LAYOUTS, answers.layout, (v) => set("layout", v, { redraw: true })), SCORE_LAYOUTS.find((x) => x.id === answers.layout)?.help),
+      field("Timer", check("Show the arena's timer", "timer", "Show the arena's timer under the scores"),
+        answers.timer ? "In an arena with no timer its line stays empty." : null),
+    ],
+    look: () => [
+      field("Shape", seg("Shape", SCORE_SHAPES, answers.shape, (v) => set("shape", v, { redraw: true })), SCORE_SHAPES.find((x) => x.id === answers.shape)?.help),
+      gallery("Number style"),
+      field("Colours", el("div", { class: "c2-rinline" },
+        check("Numbers in each team's colour", "teamNumbers", "Numbers in each team's colour"),
+        colour(answers.teamNumbers ? (answers.timer || answers.layout === "versus" ? "Colon and timer" : "Timer") : "Numbers", "color"),
+        answers.shape === "box" ? colour("Box", "back") : null), "The names are in each team's colour."),
+    ],
+    place: () => placeRows("the scoreboard", SCORE_SIZES, underEnergy()),
+    goal: () => [
+      field("Flash", check("Flash the board", "flash", "Flash the board")),
+      field("Word", el("div", { class: "c2-rinline" },
+        input({ value: answers.goalText, maxLength: NAME_MAX, placeholder: "none", "aria-label": "Word over the board" }, (v) => set("goalText", v)),
+        colour("Word colour", "goalColor")), "Shown over the board for a moment; leave it empty for none."),
+      ...SCORE_SOUNDS.map(soundRow),
+      el("p", { class: "c2-note", textContent: "The client doesn't say which team scored, so a goal looks the same for every team." }),
+    ],
+    try: () => scoreTry(),
+  };
+
+  function scoreTry() {
+    if (!canFire()) {
+      return [el("p", { class: "c2-msg", textContent: "Turn on the live client to try it here: set the stage to Live client. The design is saved either way." })];
+    }
+    const rows = [];
+    const act = (label, onclick, note) => rows.push(el("p", { class: "c2-rinline" },
+      el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: label, onclick }), note ? el("span", { class: "muted", textContent: note }) : null));
+    if (!trying) {
+      const scores = SAMPLE_SCORES.slice(0, answers.teams.length).join(", ");
+      act("Show sample scores", () => {
+        const sample = parts && sampleScoreParts(parts, answers, ed().design);
+        if (!sample) return;
+        trying = true;
+        tryDesign(applyRecipe(ed().design, sample, ours()));
+        render();
+      }, `runs the board with scores of ${scores}${answers.timer ? " and a timer" : ""}, and a button for each team's goals`);
+      act("A goal", () => fire({ steps: [["goal", String(answers.teams[0]?.freq ?? 0)]], every: 0.25 }), "with the board as designed: its numbers stay empty here");
+      return rows;
+    }
+    answers.teams.forEach((t, i) => act(`Goal for ${t.name}`, () => fire({ steps: [["arena", sampleGoalText(i)], ["goal", String(t.freq)]], every: 0.25 })));
+    act("Show the board as designed", () => { untry(); render(); }, "the sample goes too when you leave this step");
+    return rows;
+  }
+
+  const QUESTIONS = { "hud-timer": TIMER_QUESTIONS, "streak-banner": BANNER_QUESTIONS, "team-scoreboard": SCORE_QUESTIONS }[recipe.id] ?? {};
 
   function bannerTry() {
     if (!canFire()) {

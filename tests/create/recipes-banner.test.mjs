@@ -89,7 +89,30 @@ test("a streak's end: a banner on my death after a streak as long as the first",
   const end = parts.rules.at(-1);
   assert.equal(end.when, "death");
   assert.deepEqual(end.cond, { streak_at_least: 4 }, "the runtime tests the streak that ended");
-  assert.deepEqual(show(end).vars, { title: "STREAK OVER", count: "" });
+  // With the count line, the end's words are a line of their own in the middle of the banner: the
+  // death shows it and hides the title and count, and each kill hides it again.
+  assert.deepEqual(end.actions.filter((x) => x.act !== "sound"), [
+    { act: "show", target: "streak" }, { act: "show", target: "streak-ended" },
+    { act: "hide", target: "streak-title" }, { act: "hide", target: "streak-count" }]);
+  const line = byId(parts, "streak-ended"), title = byId(parts, "streak-title"), group = byId(parts, "streak");
+  assert.equal(line.text, "STREAK OVER");
+  assert.equal(line.visible, "shown");
+  assert.equal(title.visible, "shown");
+  assert.equal(byId(parts, "streak-count").visible, "shown");
+  assert.deepEqual(line.opts, title.opts, "the same lettering as the titles");
+  // Centred in the whole banner (the client's font: a 16-unit line), where the title sits higher.
+  assert.equal(line.y, group.panel.h / 2 - 8);
+  assert.ok(title.y < line.y);
+  for (const r of parts.rules.slice(0, -1)) {
+    assert.deepEqual(r.actions.filter((x) => x.act === "show" || x.act === "hide").map((x) => [x.act, x.target]),
+      [["show", "streak"], ["show", "streak-title"], ["show", "streak-count"], ["hide", "streak-ended"]]);
+  }
+  assert.deepEqual(parts.rules[0].actions[1].vars, { title: "RAMPAGE" });
+  assert.deepEqual(parts.rules[0].actions[2].vars, { count: "4 IN A ROW" });
+  // Without the count line the title is in the middle already: the end shows the group with its words.
+  const bare = await build(answers({ from: 4, ended: true, count: false }));
+  assert.ok(!byId(bare, "streak-ended"));
+  assert.deepEqual(show(bare.rules.at(-1)).vars, { title: "STREAK OVER" });
   assert.deepEqual(end.actions.find((x) => x.act === "sound"), { act: "sound", asset: "sounds/streak-ended.wav", volume: 0.9 });
   assert.ok(!end.actions.some((x) => x.act === "burst"), "no burst for the end");
   assert.deepEqual(parts.files.map((f) => f.path), ["sounds/streak-ended.wav"]);

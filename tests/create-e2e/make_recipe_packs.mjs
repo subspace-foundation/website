@@ -1,4 +1,4 @@
-// Makes packs from what the HUD timer and streak banner recipes build (recipes.js), with the
+// Makes packs from what the HUD timer, streak banner and team scoreboard recipes build (recipes.js), with the
 // shipped runtime, for oss-pack to check and run headless:
 //   node tests/create-e2e/make_recipe_packs.mjs <out-dir>
 // writes <out-dir>/<name>.zip for each pack below and prints {name: file count} as JSON.
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
 import { designerFiles, withPack, MAIN_LUA_STUB } from "../../static/create/design.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
-import { HUD_TIMER, STREAK_BANNER, applyRecipe } from "../../static/create/recipes.js";
+import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, applyRecipe } from "../../static/create/recipes.js";
 
 const out = process.argv[2];
 if (!out) { console.error("usage: make_recipe_packs.mjs <out-dir>"); process.exit(2); }
@@ -84,6 +84,57 @@ function on_tick(dt)
 end
 `);
 
+// The scoreboard's packs: oss-pack keeps no scores, so the pack's own Lua gives oss.scores() (team
+// 0 and 1 at nothing, the arena's timer from 95 s down) and scores the goals at the times given,
+// "<freq>" a goal for that frequency (design.fire('goal')). Each frame's texts print as
+// `board "RED"#ff6060@1 ... | #101820@0.6` (text, colour, alpha; then each rect's colour and alpha)
+// when they change.
+const scoreStub = (packId, plan) => panelStub(packId, 1).replace(/function on_draw_hud\(ui\)[\s\S]*$/, `local goals = { [0] = 0, [1] = 0 }
+local t = 0
+oss.scores = function()
+  return { teams = { [0] = goals[0], [1] = goals[1] }, timer = math.max(0, math.floor(95 - t)) }
+end
+function on_draw_hud(ui)
+  local seen, boxes = {}, {}
+  local text, rect = ui.text, ui.rect
+  ui.text = function(x, y, s, o)
+    local one = string.format('%q%s@%s', s, tostring(o and o.color), tostring(o and o.alpha or 1))
+    if seen[#seen] ~= one and not (o and o.color == '#000000') then seen[#seen + 1] = one end
+    return text(x, y, s, o)
+  end
+  ui.rect = function(x, y, w, h, o)
+    boxes[#boxes + 1] = string.format('%s@%s', tostring(o and o.color), tostring(o and o.alpha or 1))
+    return rect(x, y, w, h, o)
+  end
+  ui.slot = function(full)
+    local name = string.sub(full, 1, #OWN) == OWN and string.sub(full, #OWN + 1) or nil
+    local spec = name and placed[name]
+    if not spec then return nil end
+    return { x = 100, y = 200, w = spec.w, h = spec.h, shown = true, by = 'player' }
+  end
+  design.on_draw_hud(ui)
+  local line = 'board ' .. table.concat(seen, ' ') .. ' | ' .. table.concat(boxes, ' ')
+  if line ~= shown then shown = line; print(line) end
+end
+local plan = { ${plan.map(([at, freq]) => `{ ${at}, ${freq} }`).join(", ")} }
+local next = 1
+function on_tick(dt)
+  design.on_tick(dt)
+  t = t + dt
+  while plan[next] and t >= plan[next][1] do
+    local freq = plan[next][2]
+    goals[freq] = goals[freq] + 1
+    design.fire('goal', { freq = freq })
+    next = next + 1
+  end
+end
+`);
+
+const scoreAnswers = (change) => {
+  const a = TEAM_SCOREBOARD.start(BLANK_DESIGN);
+  return { ...a, ...change, sounds: { ...a.sounds, ...(change.sounds || {}) } };
+};
+
 const bannerAnswers = (change) => {
   const a = STREAK_BANNER.start(BLANK_DESIGN);
   return { ...a, ...change, titles: { ...a.titles, ...(change.titles || {}) }, sounds: { ...a.sounds, ...(change.sounds || {}) } };
@@ -128,6 +179,19 @@ const PACKS = {
     answers: bannerAnswers({ from: 6, shape: "text", burst: "none", anchor: "bottom-right", seconds: 1 }),
     plan: [[0.3, "k"], [0.6, "k"], [0.9, "k"], [1.2, "k"], [1.5, "k"], [1.8, "k"], [2.4, "k"], [3, "k"]],
   },
+  // The scoreboard's defaults (RED and BLUE side by side, in the LCD digits, under the energy bar)
+  // with the arena's timer and a chime: goals for 0 at 0.5 s, for 1 at 2 s and for 0 at 3.5 s.
+  "score-versus": {
+    recipe: TEAM_SCOREBOARD,
+    answers: scoreAnswers({ timer: true, sounds: { goal: { kind: "tone", tone: "chime" } } }),
+    scores: [[0.5, 0], [2, 1], [3.5, 0]],
+  },
+  // A list in the client's font, just the text, numbers in one colour, no flash or word: one goal.
+  "score-list": {
+    recipe: TEAM_SCOREBOARD,
+    answers: scoreAnswers({ layout: "list", style: "client", shape: "plain", teamNumbers: false, flash: false, goalText: "", anchor: "top-left" }),
+    scores: [[0.5, 1]],
+  },
 };
 
 await mkdir(out, { recursive: true });
@@ -139,7 +203,8 @@ for (const [name, p] of Object.entries(PACKS)) {
   const parts = await recipe.build(p.answers, BLANK_DESIGN);
   const packId = meta(name).pack_id;
   const design = withPack(applyRecipe(BLANK_DESIGN, parts), packId);
-  const main = `${MAIN_LUA_STUB}\n${p.plan ? bannerStub(packId, p.plan) : panelStub(packId, p.grow ?? 1)}`;
+  const stub = p.scores ? scoreStub(packId, p.scores) : p.plan ? bannerStub(packId, p.plan) : panelStub(packId, p.grow ?? 1);
+  const main = `${MAIN_LUA_STUB}\n${stub}`;
   const files = designerFiles(design, runtime, main);
   files.push({ path: "scripts/main.lua", data: enc.encode(main) });
   files.push(...parts.files);
