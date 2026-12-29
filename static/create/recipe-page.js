@@ -43,19 +43,26 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   let tryBoard = null; // on the scoreboard's Try step, not trying: whether the board it offers has its group
   let tryTeams = []; // the teams whose scores the sample board runs ({ freq, name }), in its goal rules' order
   // The parts left to the author at each split: their ids by kind, and `pre`, the design's state
-  // just before the split (the hand-edited one), which the split put in the editor's history. While
-  // the split is done (`pre` in the past, or fallen off its far end) what the author no longer has of
-  // those ids isn't the answers' doing, whichever build made them. Undo past the split (`pre` now, or
-  // ahead in Redo) gives them back; a change after that, which drops Redo, ends the split for good.
+  // where the split's undo step starts. While the split is done (`pre` in the past, or fallen off
+  // its far end) what the author no longer has of those ids isn't the answers' doing, whichever build
+  // made them. Undo past the split (`pre` now, or ahead in Redo) gives them back. Undone, it is done
+  // again only by Redo, to `redo`, the state Redo went to from `pre`: any other change from `pre`
+  // (which takes Redo away, and puts `pre` in the past too) ends the split for good. Run on every
+  // change of the design, so each step of Undo and Redo is seen.
   let handed = [];
   const handedIds = (k) => new Set(handed.filter((h) => !h.undone).flatMap((h) => [...h[k]]));
   function followSplits() {
     const e = ed();
     const now = e.snapshot(), past = e.past ?? [], future = e.future ?? [];
     handed = handed.filter((h) => {
-      if (h.pre === now || future.includes(h.pre)) { h.undone = true; return true; }
-      if (past.includes(h.pre)) { h.undone = false; return true; }
-      return !h.undone; // undone, then a change took Redo away: gone; else it fell off the past
+      if (h.pre === now) { h.undone = true; h.redo = future.at(-1); return true; }
+      if (future.includes(h.pre)) { h.undone = true; return true; }
+      if (past.includes(h.pre)) {
+        if (h.undone && !(past.at(-1) === h.pre && now === h.redo)) return false; // not Redo: a change
+        h.undone = false;
+        return true;
+      }
+      return !h.undone; // undone, then Redo went: gone; done, it fell off the past
     });
   }
   let gen = 0;
@@ -265,12 +272,9 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       const p = builds.find((b) => sameBuild(b, made)) ?? made;
       if (p === made) builds.push(p);
       (p.answers ??= new Set()).add(asked);
-      // A build changed by hand is the author's now, its ids with it.
-      if (owner && before?.changed) {
-        handed.push({ pre: from, undone: false, counters: new Set(owner.counters.map((x) => x.id)), elements: new Set(owner.elements.map((x) => x.id)) });
-      }
-      // The ids this build puts in the design are the recipe's again (the author deleted theirs).
-      for (const h of handed) for (const k of ["counters", "elements"]) for (const x of p[k]) h[k].delete(x.id);
+      // The ids this build puts in the design are the recipe's again (the author deleted theirs). Not
+      // a split's that Undo took back: Redo may bring it back as it was.
+      for (const h of handed) if (!h.undone) for (const k of ["counters", "elements"]) for (const x of p[k]) h[k].delete(x.id);
       if (p.files.length) putFiles(p.files);
       trying = false; // the change's save runs the design on the stage again
       applying = true;
@@ -281,6 +285,14 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
           Object.assign(d, next);
         }, { merge: `recipe:${recipe.id}` });
       } finally { applying = false; }
+      // A build changed by hand is the author's now, its ids with it. The split's undo step starts at
+      // the editor's last past state: `from`, or where the step it joined starts (a file edited by
+      // hand changes no design, so the split can join the last answer's step).
+      if (owner && before?.changed) {
+        const e = ed();
+        const pre = e.snapshot() !== from ? (e.past ?? []).at(-1) ?? from : from;
+        handed.push({ pre, undone: false, counters: new Set(owner.counters.map((x) => x.id)), elements: new Set(owner.elements.map((x) => x.id)) });
+      }
       remember(p); // also when the design held it already (no change)
       followSplits();
       syncFiles();

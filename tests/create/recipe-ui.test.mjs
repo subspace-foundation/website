@@ -1880,3 +1880,60 @@ test("the Try step comes back when Undo brings back the board's layer group", as
   assert.ok(t.button("Show sample scores"), "the board is back, and so is its button");
   assert.doesNotMatch(t.msg(), /no board to run/);
 });
+
+test("a build that changes nothing while a split is undone leaves the split as it was for Redo", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  const colour = t.labelled("Numbers");
+  colour.value = "#00ff80";
+  await colour.fire("input");
+  await t.settle();
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = 1; });
+  await t.button("Back").click();
+  await t.pick("Stop", "death");
+  t.ed.undo(); // the split
+  t.ed.undo(); // the hand edit: the colour's build
+  await t.settle();
+  await t.pick("Stop", "none"); // the answers as they were: the same build, no change, Redo kept
+  assert.ok(t.ed.canRedo);
+  t.ed.redo();
+  t.ed.redo();
+  await t.settle();
+  assert.ok(t.ed.element("timer_2"), "the split is back");
+  t.ed.change((d) => {
+    d.counters = d.counters.filter((c) => c.id !== "timer");
+    d.elements = d.elements.filter((e) => e.id !== "timer" && !e.id.startsWith("timer-"));
+  });
+  await t.settle();
+  assert.ok(t.ed.design.rules.some((r) => r.actions.some((x) => x.counter === "timer")), "their rule still names it");
+  assert.doesNotMatch(t.msg(), /answers no longer make/, "the split's ids are still the author's");
+});
+
+test("a split made by a file edited by hand joins the last answer's undo step, and Undo past it gives its ids back", async () => {
+  const t = panel();
+  await t.settle();
+  const ours = t.files.get("assets/timer-digits-segment.png");
+  t.ed.addRule({ id: "mine", when: "death", actions: [{ act: "reset", counter: "timer" }] });
+  await t.button("Next").click();
+  await t.button("Next").click();
+  const colour = t.labelled("Numbers");
+  colour.value = "#00ff80";
+  await colour.fire("input");
+  await t.settle();
+  t.files.set("assets/timer-digits-segment.png", new Uint8Array([9, 9])); // the author's font
+  await t.button("Back").click();
+  await t.pick("Stop", "death");
+  assert.ok(t.ed.element("timer_2"), "a split");
+  t.ed.undo(); // the colour and the split, one step
+  await t.settle();
+  assert.ok(!t.ed.element("timer_2"));
+  assert.equal(t.ed.element("timer-text").opts.color, "#ffffff");
+  t.files.set("assets/timer-digits-segment.png", ours); // the recipe's font again
+  await t.button("Back").click();
+  await t.button("The arena's timer").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.counters, [], "the answers took the counter away");
+  assert.match(t.msg(), /Rule mine still names counter timer: the answers no longer make it/);
+});
