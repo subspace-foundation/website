@@ -403,8 +403,10 @@ export function turnLayer(design, groupId, main = undefined, scripts = {}) {
   const texts = { ...scripts };
   if (typeof main === "string") texts[MAIN_PATH] = main;
   // A show of the element whose vars name the kill (runtime 1.9.0).
-  const eventVars = (id) => (design.rules || []).some((r) => (r.actions || []).some((a) => a.act === "show" && a.target === id
-    && a.vars && typeof a.vars === "object" && Object.values(a.vars).some((v) => eventTokensIn(v).length)));
+  // A Set of its text naming the kill fills from it too.
+  const eventVars = (id) => (design.rules || []).some((r) => (r.actions || []).some((a) => a.target === id
+    && ((a.act === "show" && a.vars && typeof a.vars === "object" && Object.values(a.vars).some((v) => eventTokensIn(v).length))
+      || (a.act === "set" && eventTokensIn(a.value).length))));
   const shownByRule = new Set((design.rules || []).flatMap((r) => (r.actions || []).filter((a) => a.act === "show").map((a) => a.target)));
   for (const e of all) {
     const oneOfKid = !!els.find((p) => p.id === e.parent && p.kind === "group" && p.one_at_a_time);

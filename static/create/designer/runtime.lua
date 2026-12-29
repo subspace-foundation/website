@@ -89,15 +89,16 @@
 --
 -- 1.9.0: a shown element can name the kill that showed it: {event.killer.name}, {event.killer.freq},
 -- {event.killer.ship}, the same of {event.killed...}, {event.bounty} and {event.flags}. They are
--- read when the element is shown (in its text and its show's vars) and stay as they were then;
--- for a moment that isn't a kill (kill, kill.mine, streak, death) they are empty. Tokens fill in
+-- read when the element is shown (in its text and its show's vars) and stay as they were then.
+-- Only a kill's moments (kill, kill.mine, streak, death) have them: shown by any other, they're empty. Tokens fill in
 -- one pass, so braces in a player's name are drawn as typed. And a `feed` element keeps the last
 -- few lines a rule showed, each from its own kill:
 --   { kind = 'feed', feed = { max = 5, newest = 'top', gap = 18, life = 4, fade = 0.5,
 --       line = { { text = '{event.killer.name}', color = 'killer' }, { text = ' killed ' },
 --                { text = '{event.killed.name}', color = 'killed' } },
 --       mine = '#60e070', enemy = '#ff6060' }, opts = { color = '#ffffff', scale = 1 } }
--- A show of it adds a line, its parts filled then; a hide fades them all out. `max` is 1 to 6
+-- A show of it adds a line, its parts filled then; a hide fades them all out. A part's colour is
+-- fixed when its line comes for a team's; 'feed' follows the feed's colour as it is drawn. `max` is 1 to 6
 -- lines, newest on top or at the bottom of the feed's box (max lines of `gap` units), the oldest
 -- going when a line comes past it. A line has 1 to 3 parts side by side, aligned as a text is;
 -- a part's colour is a hex colour, 'feed' (the feed's own, opts.color) or the team of 'killer' or
@@ -450,10 +451,10 @@ function M.load(name)
   end
 
   -- A line for a feed, from its parts filled with the show's vars and the kill (once: what's
-  -- drawn later is plain text), each in its colour.
+  -- drawn later is plain text), each in its colour: a team's, or a hex colour, as it was then;
+  -- nil for the feed's own colour (opts.color, set or from the look), read when it's drawn.
   local function addLine(e, filled, event)
     local fs = feedOf(e)
-    local own = hexOr(e.opts and e.opts.color, '#ffffff')
     local me = meNow()
     local myFreq = me and me.freq
     local parts = {}
@@ -462,9 +463,9 @@ function M.load(name)
       if color == 'killer' or color == 'killed' then
         local who = event and event[color]
         if who and who.freq ~= nil and myFreq ~= nil then color = who.freq == myFreq and fs.mine or fs.enemy
-        else color = own end
+        else color = nil end
       else
-        color = hexOr(color, own)
+        color = hexOr(color, nil)
       end
       local text = tostring(fill(type(p.text) == 'string' and p.text or '', filled, stats.streak))
       if text ~= '' then parts[#parts + 1] = { text = text, color = color } end
@@ -938,7 +939,7 @@ function M.load(name)
         for j, p in ipairs(l.parts) do
           if calls >= MAX_CALLS then return end
           local o = copy(base)
-          o.align, o.pivot, o.scale, o.color = 'left', { 0, 0 }, s, p.color
+          o.align, o.pivot, o.scale, o.color = 'left', { 0, 0 }, s, p.color or base.color
           o.ease = type(o.ease) == 'number' and o.ease or 0.15
           o.from = type(o.from) == 'table' and o.from or { alpha = 0 }  -- a new line fades in
           if hiding then o.alpha, o.ease, o.from = 0, fs.fade, nil end

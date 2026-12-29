@@ -65,6 +65,7 @@ test("the tokens in a text are found with or without a format", () => {
   assert.deepEqual(eventTokensIn("{event.nope}"), ["nope"]);
   assert.deepEqual(eventTokensIn(undefined), []);
   assert.deepEqual(eventTokensIn("{events.x}"), []);
+  assert.deepEqual(eventTokensIn("{event.bounty:Int}"), ["bounty"], "a format in any case, as the runtime reads it");
 });
 
 test("a feed is added to the HUD only, with lines a kill fills", () => {
@@ -98,6 +99,11 @@ test("the inspector's line parts edit the list, and empty ones at the end go", (
   // Undo is one step per field.
   ed.undo();
   assert.equal(ed.get(id, "feed.line.0.text"), "{event.killer.name}");
+  // Several fields at once go the same way.
+  ed.setFields(id, { "feed.line.1.text": " got ", "feed.max": 3 });
+  assert.ok(Array.isArray(ed.element(id).feed.line));
+  assert.equal(ed.get(id, "feed.line.1.text"), " got ");
+  assert.equal(ed.get(id, "feed.max"), 3);
 });
 
 test("the inspector shows a feed its own fields, and no Shown, life or fade", () => {
@@ -137,9 +143,17 @@ test("the rule checks know the kill's tokens and the feed", () => {
   // A token that isn't the kill's.
   const bad = ruleProblems(design([f], [showOn("kill", "kills", { x: "{event.killer.health}" })]));
   assert.ok(bad.some((p) => /isn't one of the kill's/.test(p.message)), JSON.stringify(bad));
-  // A Set can't change a feed's lines.
-  const set = ruleProblems(design([f], [{ id: "s", when: "kill", actions: [{ act: "set", target: "kills", field: "text", value: "x" }] }]));
-  assert.ok(set.some((p) => /is a feed/.test(p.message)), JSON.stringify(set));
+  // A Set can't change a feed's lines; its colour and opacity it can.
+  const setOn = (field, value) => ruleProblems(design([f], [{ id: "s", when: "kill", actions: [{ act: "set", target: "kills", field, value }] }]));
+  const set = setOn("text", "x");
+  assert.ok(set.some((p) => p.field === "field" && /is a feed/.test(p.message)), JSON.stringify(set));
+  assert.deepEqual(setOn("opts.color", "#ff0000"), []);
+  assert.deepEqual(setOn("opts.alpha", 0.5), []);
+  // A Set's new text naming something that isn't the kill's.
+  const t = { id: "t", kind: "text", layer: "hud", text: "x" };
+  const setText = ruleProblems(design([t], [{ id: "s", when: "kill", actions: [{ act: "set", target: "t", field: "text", value: "{event.killer.hp}" }] }]));
+  assert.ok(setText.some((p) => p.field === "value" && /isn't one of the kill's/.test(p.message)), JSON.stringify(setText));
+  assert.deepEqual(ruleProblems(design([t], [{ id: "s", when: "kill", actions: [{ act: "set", target: "t", field: "text", value: "{event.killer.name}" }] }])), []);
   // A feed no rule shows is never shown: the When tab lists it.
   assert.deepEqual(neverShown(design([f])), ["kills"]);
   assert.deepEqual(neverShown(design([f], [showOn("kill", "kills")])), []);
@@ -159,6 +173,16 @@ test("the inspector's checks say what a feed or a kill's token won't do", () => 
   assert.match(p([t]).t.join(" "), /When a rule shows it/);
   assert.deepEqual(p([{ ...t, visible: "shown" }], [showOn("kill.mine", "t")]), {});
   assert.match(p([{ ...t, visible: "shown" }], [showOn("every.1", "t")]).t.join(" "), /isn't a kill/);
+  // In a group a kill rule shows, it's filled from the group's show: nothing to say. From a rule
+  // that isn't a kill, the group is named.
+  const g = { id: "g", kind: "group", layer: "hud", visible: "shown" };
+  const kid = { id: "kid", kind: "text", parent: "g", text: "{event.killed.name}" };
+  assert.deepEqual(p([g, kid], [showOn("kill", "g")]), {});
+  assert.match(p([g, kid], [showOn("load", "g")]).kid.join(" "), /shows g, and isn't a kill/);
+  assert.match(p([{ ...g, visible: undefined }, kid]).kid.join(" "), /or put it in a group that is/);
+  // A one-at-a-time group's child is shown itself.
+  const one = { id: "one", kind: "group", layer: "hud", one_at_a_time: true };
+  assert.deepEqual(p([one, { ...kid, parent: "one" }], [showOn("kill.mine", "kid")]), {});
 });
 
 test("the When tab's catalogue lists the kill's tokens", () => {
@@ -183,6 +207,10 @@ test("Turn into Lua refuses a feed and an element filled from the kill, saying w
   const t = { id: "t", kind: "text", layer: "hud", visible: "shown", text: "{event.killer.name}" };
   const rt = turnLayer(design([t], [showOn("kill", "t")]), "hud", null);
   assert.ok(rt.blocked?.some((b) => b.id === "t" && /kill that showed it/.test(b.why)), JSON.stringify(rt));
+  // A Set of its text naming the kill fills from its show as well.
+  const m = { id: "m", kind: "text", layer: "hud", visible: "shown", text: "x" };
+  const rm = turnLayer(design([m], [showOn("kill", "m"), { id: "s", when: "kill", actions: [{ act: "set", target: "m", field: "text", value: "{event.killer.name} died" }] }]), "hud", null);
+  assert.ok(rm.blocked?.some((b) => b.id === "m" && /kill that showed it/.test(b.why)), JSON.stringify(rm));
   const v = { id: "v", kind: "text", layer: "hud", visible: "shown", text: "{vars.who}" };
   const rv = turnLayer(design([v], [showOn("kill", "v", { who: "{event.killed.name}" })]), "hud", null);
   assert.ok(rv.blocked?.some((b) => b.id === "v" && /kill that showed it/.test(b.why)), JSON.stringify(rv));

@@ -179,12 +179,26 @@ export function elementProblems(design) {
     const bad = unknownEvent(texts);
     if (bad) add(e.id, bad);
     else if (texts.some((t) => eventTokensIn(t).length)) {
-      const notKill = rules.filter((r) => !KILL_MOMENTS.includes(r.when));
-      if (e.kind !== "feed" && e.visible !== "shown") add(e.id, "It names the kill ({event.…}), which only an element a rule shows has: set Shown to When a rule shows it, and show it from a kill rule.");
-      else if (notKill.length) add(e.id, `${ruleTitle(notKill[0])} shows it, and isn't a kill: there its {event.…} tokens are empty.`);
+      // What a rule shows: the element, or the group it's in that a rule shows (its children are
+      // filled from the group's show), or the one-at-a-time group's child it is.
+      const by = e.kind === "feed" ? e : shownAt(design, e);
+      const notKill = by ? (showers.get(by.id) || []).filter((r) => !KILL_MOMENTS.includes(r.when)) : [];
+      if (!by) add(e.id, "It names the kill ({event.…}), which only an element a rule shows has: set Shown to When a rule shows it (or put it in a group that is), and show it from a kill rule.");
+      else if (notKill.length) add(e.id, `${ruleTitle(notKill[0])} shows ${by === e ? "it" : by.id}, and isn't a kill: there its {event.…} tokens are empty.`);
     }
   }
   return out;
+}
+
+// The element a rule shows that `e` is drawn with: itself, or the nearest group above it that's
+// shown by a rule; a one-at-a-time group's child is shown itself. null when it's always drawn.
+function shownAt(design, e) {
+  const els = design.elements || [];
+  for (let x = e, n = 0; x && n < 64; x = els.find((p) => p.id === x.parent), n++) {
+    const parent = els.find((p) => p.id === x.parent);
+    if (x.visible === "shown" || parent?.one_at_a_time) return x;
+  }
+  return null;
 }
 
 /** A rule's moment, split into the MOMENTS entry and its parameter: key.F9 → { kind: "key", param: "F9" }. */
@@ -312,7 +326,11 @@ export function ruleProblems(design, { sounds = null, look = null, paths = [] } 
         out.push({ ...aat, field: "target", message: a.target ? `There's no element called ${a.target}.` : "Pick an element." });
       if (kind === "set" && !SET_FIELDS.some((f) => f.id === a.field)) out.push({ ...aat, field: "field", message: "Pick what to change." });
       const target = (design.elements || []).find((e) => e.id === a.target);
-      if (kind === "set" && target?.kind === "feed") out.push({ ...aat, field: "target", message: `${a.target} is a feed: its lines come from Show, so a Set changes none of them.` });
+      if (kind === "set" && target?.kind === "feed" && a.field === "text") out.push({ ...aat, field: "field", message: `${a.target} is a feed: its lines come from Show, so a Set of its text changes nothing. Its colour and opacity can be set.` });
+      if (kind === "set" && typeof a.value === "string") {
+        const bad = unknownEvent([a.value]);
+        if (bad) out.push({ ...aat, field: "value", message: bad });
+      }
       if (kind === "show" && a.vars && typeof a.vars === "object") {
         const vars = Object.values(a.vars).filter((v) => typeof v === "string");
         const bad = unknownEvent(vars);

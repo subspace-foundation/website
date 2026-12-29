@@ -1000,46 +1000,56 @@ oss.hud_panel = nil
 ` };
 
 // Runtime 1.9.0: kills from several players, read into a feed and into texts with the kill's
-// tokens. Names with braces are drawn as typed; the third kill is my own death. "kills" keeps 3
-// lines, newest on top, coloured by team (I'm on frequency 0); "low" keeps 2, newest at the bottom,
-// in a colour of its own. Each frame named in `snaps` prints every text drawn but black outlines,
-// `fd: "Text"@x,y{color=...,key=...,alpha=...}`; every frame prints `count: <calls> keyed <n>`.
-const killFeed = (line, extra = {}) => ({ max: 3, newest: "top", gap: 18, life: 1, fade: 0.25, mine: "#00ff00", enemy: "#ff0000", line, ...extra });
+// tokens. Names with braces are drawn as typed; the third kill is my own death; the fourth's
+// killer has no frequency, so his part takes the feed's colour. "kills" keeps 3 lines, newest on
+// top, coloured by team (I'm on frequency 0) and the feed's colour a name ("yellow"); "low" keeps
+// 2, newest at the bottom, in a hex colour of its own.
+// oss-pack draws on the wall clock, so these packs move the design's clock from the draw hook
+// instead, 0.1 s a frame, and fire each frame's kills (KILLS[frame]): what's drawn is the same run
+// to run. Each frame in `snaps` prints every text drawn but black outlines (oss-pack keeps 100
+// prints a second), `fd: "Text"@x,y{color=...,key=...,alpha=...}`; every frame prints
+// `count: <calls> keyed <n>` after them.
+const killFeed = (line, extra = {}) => ({ max: 3, newest: "top", gap: 18, life: 1.05, fade: 0.3, mine: "#00ff00", enemy: "#ff0000", line, ...extra });
 const FEED_PARTS = [{ text: "{event.killer.name}", color: "killer" }, { text: " > ", color: "feed" }, { text: "{event.killed.name}", color: "killed" }];
-const feedPrinter = (snaps) => `
-local SNAP, snapped = { ${snaps.join(", ")} }, {}
-local now = 0
-local was_tick = on_tick
-function on_tick(dt) now = now + dt; was_tick(dt) end
+const feedMain = (kills, snaps) => `${MAIN_LUA_STUB}
+function on_tick() end
+local function kill(killer, killed, bounty) design.fire('kill', { killer = killer, killed = killed, bounty = bounty }) end
+local KILLS = {
+${kills}
+}
+local SNAP = { ${snaps.map((f) => `[${f}] = true`).join(", ")} }
+local frames = 0
 function on_draw_hud(ui)
-  local due
-  for _, s in ipairs(SNAP) do if now >= s and not snapped[s] then snapped[s] = true; due = s end end
+  frames = frames + 1
+  design.on_tick(0.1)
+  if KILLS[frames] then KILLS[frames]() end
+  local due = SNAP[frames]
   local seen, n, keyed = {}, 0, 0
   local spy = setmetatable({ text = function(x, y, s, o)
     n = n + 1
     if o and o.key then keyed = keyed + 1 end
-    -- Its black outlines are counted, not printed: oss-pack cuts a frame's long prints.
     if due and not (o and o.color == '#000000') then seen[#seen + 1] = string.format('fd: %q@%s,%s{color=%s,key=%s,alpha=%s}', s, tostring(x), tostring(y),
       tostring(o and o.color), tostring(o and o.key), tostring(o and o.alpha)) end
     return ui.text(x, y, s, o)
   end }, { __index = ui })
   design.on_draw_hud(spy)
   if due then
-    print('snap ' .. due)
+    print('snap ' .. frames)
     for _, l in ipairs(seen) do print(l) end
   end
   print('count: ' .. n .. ' keyed ' .. keyed)
 end
 `;
-const KILLS = `  at(0.2, function() design.fire('kill', { killer = { pid = 1, name = 'Rival', freq = 1, ship = 2 }, killed = { pid = 2, name = '{me.name}', freq = 0 }, bounty = 50 }) end)
-  at(0.3, function() design.fire('kill', { killer = { pid = 0, name = 'Me', freq = 0, ship = 1 }, killed = { pid = 3, name = 'Br{ace}s', freq = 1 }, bounty = 20 }) end)
-  at(0.4, function() design.fire('kill', { killer = { pid = 4, name = 'Cat{event.bounty}', freq = 2 }, killed = { pid = 0, name = 'Me', freq = 0 }, bounty = 0 }) end)
-  at(0.5, function() design.fire('kill', { killer = { pid = 1, name = 'Rival', freq = 1 }, killed = { pid = 5, name = 'Dee', freq = 1 }, bounty = 5 }) end)`;
+// Frame f's clock is 0.1 f: kills at 0.2, 0.3, 0.4 and 0.5 s.
+const KILLS = `  [2] = function() kill({ pid = 1, name = 'Rival', freq = 1, ship = 2 }, { pid = 2, name = '{me.name}', freq = 0 }, 50) end,
+  [3] = function() kill({ pid = 0, name = 'Me', freq = 0, ship = 1 }, { pid = 3, name = 'Br{ace}s', freq = 1 }, 20) end,
+  [4] = function() kill({ pid = 4, name = 'Cat{event.bounty}', freq = 2 }, { pid = 0, name = 'Me', freq = 0 }, 0) end,
+  [5] = function() kill({ pid = 1, name = 'Rival' }, { pid = 5, name = 'Dee', freq = 1 }, 5) end,`;
 PACKS.feed = {
   design: design({
     elements: [
       { id: "kills", kind: "feed", layer: "hud", anchor: "top-right", x: -10, y: 40, feed: killFeed(FEED_PARTS),
-        opts: { color: "#ffffff" }, outline: { color: "#000000", width: 1 } },
+        opts: { color: "yellow" }, outline: { color: "#000000", width: 1 } },
       { id: "low", kind: "feed", layer: "hud", anchor: "bottom-left", x: 10, y: -10,
         feed: killFeed([{ text: "{event.killed.name}", color: "#ffcc00" }], { max: 2, newest: "bottom", gap: 20 }) },
       { id: "who", kind: "text", layer: "hud", anchor: "top-left", x: 10, y: 10, visible: "shown", life: 3,
@@ -1053,7 +1063,9 @@ PACKS.feed = {
       { id: "start", when: "load", actions: [{ act: "show", target: "onload", vars: { k: "{event.bounty}x" } }] },
     ],
   }),
-  main: authorMain(KILLS) + feedPrinter([0.25, 0.55, 1.4, 2.0]),
+  // At 0.3 s (2 kills), 0.6 s (all 4), 1.5 s (the second and third fading: they went at 1.35 and
+  // 1.45; the fourth goes at 1.55) and 2.0 s (all gone at 1.85).
+  main: feedMain(KILLS, [3, 6, 15, 20]),
 };
 // A full feed of 6 lines of 3 parts with an outline: 18 texts and 144 copies, all keyed. Before it,
 // outlined texts take keys first: where the keys or calls can't take all the feed's copies it draws
@@ -1067,10 +1079,11 @@ const fullFeed = (texts) => design({
   ],
   rules: [{ id: "feed", when: "kill", actions: [{ act: "show", target: "kills" }] }],
 });
-const SEVEN = Array.from({ length: 7 }, (_, i) => `  at(${(0.1 + i * 0.02).toFixed(2)}, function() design.fire('kill', { killer = { pid = 1, name = 'Rival${i}', freq = 1 }, killed = { pid = 2, name = 'Dee', freq = 0 } }) end)`).join("\n");
-PACKS.feed_full = { design: fullFeed(0), main: authorMain(SEVEN) + feedPrinter([0.4]) };
-PACKS.feed_keys = { design: fullFeed(10), main: authorMain(SEVEN) + feedPrinter([0.4]) };
-PACKS.feed_crowded = { design: fullFeed(100), main: authorMain(SEVEN) + feedPrinter([0.4]) };
+// Seven kills in the first seven frames; the feed keeps the last six.
+const SEVEN = Array.from({ length: 7 }, (_, i) => `  [${i + 1}] = function() kill({ pid = 1, name = 'Rival${i}', freq = 1 }, { pid = 2, name = 'Dee', freq = 0 }) end,`).join("\n");
+PACKS.feed_full = { design: fullFeed(0), main: feedMain(SEVEN, [9]) };
+PACKS.feed_keys = { design: fullFeed(10), main: feedMain(SEVEN, []) };
+PACKS.feed_crowded = { design: fullFeed(100), main: feedMain(SEVEN, []) };
 // In a panel the player made twice as big: the feed's lines grow with it.
 PACKS.feed_panel = {
   design: withPack(design({

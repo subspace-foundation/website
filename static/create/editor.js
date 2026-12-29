@@ -26,7 +26,7 @@ export function runtimeNeeded(design) {
 /** The tokens that name the kill that showed an element (runtime 1.9.0), as {event.<name>}. */
 export const EVENT_TOKENS = ["killer.name", "killer.freq", "killer.ship", "killed.name", "killed.freq", "killed.ship", "bounty", "flags"];
 /** Every {event.…} token in a text, by its name: "killer.name". */
-export const eventTokensIn = (text) => (typeof text === "string" ? [...text.matchAll(/\{event\.([\w.-]*)(?::[a-z]*)?\}/g)].map((m) => m[1]) : []);
+export const eventTokensIn = (text) => (typeof text === "string" ? [...text.matchAll(/\{event\.([\w.-]*)(?::[A-Za-z]*)?\}/g)].map((m) => m[1]) : []);
 /** The texts of a feed's line parts. */
 export const feedTexts = (e) => (Array.isArray(e?.feed?.line) ? e.feed.line : []).map((p) => p?.text).filter((t) => typeof t === "string");
 // A feed (runtime 1.9.0), or a text or a show's vars naming the kill that showed it.
@@ -88,6 +88,13 @@ function getPath(obj, path) {
     o = o[p];
   }
   return o;
+}
+
+// Sets an element's field: a feed's line part through setLinePart, anything else through setPath.
+function setField(e, path, value) {
+  const part = /^feed\.line\.([0-2])\.(text|color)$/.exec(path);
+  if (part) setLinePart(e, Number(part[1]), part[2], value);
+  else setPath(e, path, value);
 }
 
 // Sets a feed's line part i's text or colour (the line is a list: setPath would make it a table).
@@ -500,7 +507,7 @@ export class Editor {
     this.change((d) => {
       const e = d.elements.find((x) => x.id === id);
       if (!e) return;
-      for (const [path, value] of Object.entries(fields)) setPath(e, path, value === null || value === "" ? undefined : value);
+      for (const [path, value] of Object.entries(fields)) setField(e, path, value === null || value === "" ? undefined : value);
     });
   }
 
@@ -510,9 +517,7 @@ export class Editor {
     this.change((d) => {
       const e = d.elements.find((x) => x.id === id);
       if (!e) return;
-      const part = /^feed\.line\.([0-2])\.(text|color)$/.exec(path);
-      if (part) setLinePart(e, Number(part[1]), part[2], value);
-      else setPath(e, path, value);
+      setField(e, path, value);
     }, { merge: `${id}:${path}` });
   }
 
