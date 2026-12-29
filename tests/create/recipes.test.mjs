@@ -25,7 +25,7 @@ const byId = (parts, id) => parts.elements.find((e) => e.id === id);
 // ---- the framework -------------------------------------------------------------------------------
 
 test("the recipes are listed by id", () => {
-  assert.deepEqual(RECIPES.map((r) => r.id), ["hud-timer", "streak-banner"]);
+  assert.deepEqual(RECIPES.map((r) => r.id), ["hud-timer", "streak-banner", "team-scoreboard"]);
   assert.equal(recipeById("hud-timer"), HUD_TIMER);
   assert.equal(recipeById("nope"), null);
 });

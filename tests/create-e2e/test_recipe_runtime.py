@@ -1,4 +1,4 @@
-"""The HUD timer and streak banner recipes' design data, run by the shipped runtime in oss-pack's sandbox.
+"""The HUD timer, streak banner and team scoreboard recipes' design data, run by the shipped runtime in oss-pack's sandbox.
 
 make_recipe_packs.mjs builds packs from what recipes.js makes (with oss-pack checking each, the
 grid font it draws included); these run them headless and read what they draw, play and print.
@@ -120,6 +120,8 @@ class RecipeRuntime(unittest.TestCase):
             [],
             [("TRIPLE KILL", 1.0), ("3 IN A ROW", 0.85)],
             [("RAMPAGE", 1.0), ("4 IN A ROW", 0.85)],
+            # The end's words in a line of their own, in the middle: the title and count fade out.
+            [("RAMPAGE", 0.0), ("4 IN A ROW", 0.0), ("STREAK OVER", 1.0)],
             [("STREAK OVER", 1.0)],
             [("STREAK OVER", 0.0)],  # fading: the client eases it to nothing
             [],
@@ -127,8 +129,9 @@ class RecipeRuntime(unittest.TestCase):
         # The third kill (1.5 s) is the first banner; the kill after my death (4 s) shows none.
         times = [t for t, _ in seen]
         self.assertTrue(1.5 <= times[1] < 1.7 and 2.0 <= times[2] < 2.2 and 3.0 <= times[3] < 3.2, times)
-        self.assertTrue(5.0 <= times[4] < 5.2, times)  # 2 s after STREAK OVER
-        self.assertTrue(5.4 <= times[5] < 5.6, times)  # and its 0.4 s fade
+        self.assertTrue(3.4 <= times[4] < 3.6, times)  # the title's 0.4 s fade
+        self.assertTrue(5.0 <= times[5] < 5.2, times)  # 2 s after STREAK OVER
+        self.assertTrue(5.4 <= times[6] < 5.6, times)  # and its 0.4 s fade
         self.assertEqual([s for _, s in self.plays(text)], ["streak-kill", "streak-kill", "streak-ended"], text)
         self.assertEqual(len(re.findall(r"bursts 24 squares at \(8192, 8192\)", text)), 2, text)
 
@@ -146,6 +149,60 @@ class RecipeRuntime(unittest.TestCase):
         ], text)
         self.assertEqual(self.plays(text), [])
         self.assertNotIn("bursts", text)
+
+    def boards(self, text):
+        """The scoreboard as it changed: [(seconds, [(text, colour, alpha)], [(rect colour, alpha)])]."""
+        out = []
+        for t, texts, rects in re.findall(r"\[\s*([\d.]+)s\] prints: board (.*) \| ?(.*)", text):
+            out.append((float(t), [(s, c, float(a)) for s, c, a in re.findall(r'"([^"]*)"(#[0-9a-f]{6})@(\S+)', texts)],
+                        [(c, float(a)) for c, a in re.findall(r"(#[0-9a-f]{6})@(\S+)", rects)]))
+        return out
+
+    def test_side_by_side_scores_follow_the_client_and_a_goal_flashes_and_chimes(self):
+        text = self.run_pack("score-versus", "--duration", "5")
+        self.assertIn("prints: hud_panel scoreboard 199x50 tc 0 36 range 199-796 50-200", text)
+        seen = self.boards(text)
+        first = seen[0]
+        self.assertEqual(first[1], [("RED", "#ff6060", 1.0), ("0", "#ff6060", 1.0), (":", "#ffffff", 0.7), ("0", "#60a8ff", 1.0),
+                                    ("BLUE", "#60a8ff", 1.0), ("1:34", "#ffffff", 0.85)], text)
+        self.assertEqual(first[2], [("#101820", 0.6)], "the box alone: no flash yet")
+        # The scores as the client gives them, after each goal: 1-0, 1-1, 2-1.
+        scores = []
+        for _, texts, _ in seen:
+            pair = (texts[1][0], texts[3][0])
+            if not scores or scores[-1] != pair:
+                scores.append(pair)
+        self.assertEqual(scores, [("0", "0"), ("1", "0"), ("1", "1"), ("2", "1")], text)
+        # The timer counts down with the arena's.
+        clocks = []
+        for _, texts, _ in seen:
+            if texts[5][0] not in clocks:
+                clocks.append(texts[5][0])
+        self.assertEqual(clocks, ["1:34", "1:33", "1:32", "1:31", "1:30"], text)
+        # Each goal: the flash (white, see-through) and GOAL! over the board, and the chime.
+        flashes = [t for t, _, rects in seen if ("#ffffff", 0.4) in rects]
+        self.assertEqual(len(flashes), 3, text)
+        for at, goal in zip(flashes, [0.5, 2.0, 3.5]):
+            self.assertTrue(goal <= at < goal + 0.2, flashes)  # at the next draw (10 a second)
+        words = [t for t, texts, _ in seen if ("GOAL!", "#ffd060", 1.0) in texts]
+        self.assertTrue(words and 0.5 <= words[0] < 0.7, words)
+        self.assertEqual([s for _, s in self.plays(text)], ["scoreboard-goal"] * 3, text)
+
+    def test_a_list_in_the_clients_font_shows_each_team_on_its_own_line(self):
+        text = self.run_pack("score-list", "--duration", "2")
+        self.assertIn("prints: hud_panel scoreboard 96x56 tl 8 8 range 96-384 56-224", text)
+        seen = self.boards(text)
+        self.assertEqual([texts for _, texts, _ in seen], [
+            [("RED", "#ff6060", 1.0), ("0", "#ffffff", 1.0), ("BLUE", "#60a8ff", 1.0), ("0", "#ffffff", 1.0)],
+            [("RED", "#ff6060", 1.0), ("0", "#ffffff", 1.0), ("BLUE", "#60a8ff", 1.0), ("1", "#ffffff", 1.0)],
+        ], text)
+        self.assertEqual([rects for _, _, rects in seen], [[], []], "just the text: no box, no flash")
+        self.assertEqual(self.plays(text), [])
+        # Just the text: each name over its outline's 8 dark copies, all inside the panel (at x 100).
+        first = next(line for line in text.splitlines() if "on_draw_hud draws" in line)
+        xs = [float(x) for x in re.findall(r'text\(([\d.]+), [\d.]+, "RED"', first)]
+        self.assertEqual(len(xs), 8, first)
+        self.assertGreaterEqual(min(xs), 100, first)
 
 
 if __name__ == "__main__":
