@@ -85,14 +85,15 @@ end
 `);
 
 // The scoreboard's packs: oss-pack keeps no scores, so the pack's own Lua gives oss.scores() (team
-// 0 and 1 at nothing, the arena's timer from 95 s down) and scores the goals at the times given,
+// 0 and 1 at nothing, the arena's timer at 94 s, ticking down at 0.5 s, 1.5 s and so on, so no
+// second turns over at the run's first draw or its end) and scores the goals at the times given,
 // "<freq>" a goal for that frequency (design.fire('goal')). Each frame's texts print as
 // `board "RED"#ff6060@1 ... | #101820@0.6` (text, colour, alpha; then each rect's colour and alpha)
 // when they change.
 const scoreStub = (packId, plan) => panelStub(packId, 1).replace(/function on_draw_hud\(ui\)[\s\S]*$/, `local goals = { [0] = 0, [1] = 0 }
 local t = 0
 oss.scores = function()
-  return { teams = { [0] = goals[0], [1] = goals[1] }, timer = math.max(0, math.floor(95 - t)) }
+  return { teams = { [0] = goals[0], [1] = goals[1] }, timer = math.max(0, math.floor(94.5 - t)) }
 end
 function on_draw_hud(ui)
   local seen, boxes = {}, {}

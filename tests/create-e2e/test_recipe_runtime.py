@@ -159,7 +159,7 @@ class RecipeRuntime(unittest.TestCase):
         return out
 
     def test_side_by_side_scores_follow_the_client_and_a_goal_flashes_and_chimes(self):
-        text = self.run_pack("score-versus", "--duration", "5")
+        text = self.run_pack("score-versus", "--duration", "4")
         self.assertIn("prints: hud_panel scoreboard 199x50 tc 0 36 range 199-796 50-200", text)
         seen = self.boards(text)
         first = seen[0]
@@ -173,7 +173,8 @@ class RecipeRuntime(unittest.TestCase):
             if not scores or scores[-1] != pair:
                 scores.append(pair)
         self.assertEqual(scores, [("0", "0"), ("1", "0"), ("1", "1"), ("2", "1")], text)
-        # The timer counts down with the arena's.
+        # The timer counts down with the arena's: 94 s until 0.5 s, then a second a second, to 1:30
+        # at 3.5 s (the run ends at 4).
         clocks = []
         for _, texts, _ in seen:
             if texts[5][0] not in clocks:
