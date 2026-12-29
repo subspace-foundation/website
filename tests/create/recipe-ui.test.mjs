@@ -1719,3 +1719,101 @@ test("Try it's sample is the board the design holds: an older build after Undo, 
   assert.equal(new Set(ids).size, ids.length, "no element twice");
   assert.equal(tried.elements.filter((e) => e.panel).length, 1, "one panel");
 });
+
+test("after a split, an earlier build with the same ids isn't blamed either (an answer changed before the hand edit)", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  // A second build with the same ids (timer, timer-*): the numbers' colour.
+  const colour = t.labelled("Numbers");
+  colour.value = "#00ff80";
+  await colour.fire("input");
+  await t.settle();
+  assert.equal(t.ed.element("timer-text").opts.color, "#00ff80");
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = 1; });
+  await t.button("Back").click();
+  await t.pick("Stop", "death");
+  assert.deepEqual(t.ed.design.counters.map((c) => c.id), ["timer", "timer_2"], "a new timer beside the author's");
+  t.ed.change((d) => {
+    d.counters = d.counters.filter((c) => c.id !== "timer");
+    d.elements = d.elements.filter((e) => e.id !== "timer" && !e.id.startsWith("timer-"));
+  });
+  await t.settle();
+  assert.ok(t.ed.design.rules.some((r) => r.actions.some((x) => x.counter === "timer")), "their rule still names it");
+  assert.doesNotMatch(t.msg(), /answers no longer make/, "neither build of those ids is the answers' doing");
+});
+
+test("Undo past a split gives back the ids of every build that made them (an answer changed before the hand edit)", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.addRule({ id: "mine", when: "death", actions: [{ act: "reset", counter: "timer" }] });
+  await t.button("Next").click();
+  await t.button("Next").click();
+  const colour = t.labelled("Numbers");
+  colour.value = "#00ff80";
+  await colour.fire("input");
+  await t.settle();
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = 1; });
+  await t.button("Back").click();
+  await t.pick("Stop", "death");
+  assert.ok(t.ed.element("timer_2"));
+  t.ed.undo();
+  t.ed.undo(); // the hand edit too: the timer is the recipe's again
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["timer", "timer-box", "timer-text"]);
+  assert.equal(t.ed.element("timer-text").opts.color, "#00ff80");
+  await t.button("Back").click();
+  await t.button("The arena's timer").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.counters, [], "the answers took the counter away");
+  assert.match(t.msg(), /Rule mine still names counter timer: the answers no longer make it/);
+});
+
+test("after Undo of a frequency or timer change, the sample runs the board the design holds, scores and timer", async () => {
+  const t = scoreboard();
+  await t.settle();
+  // An edit of the author's between the answers, so each answer is an undo step of its own.
+  const mine = (id) => t.ed.change((d) => { d.elements.push({ id, kind: "text", text: "hi", x: 0, y: 0, opts: {} }); });
+  mine("mine1");
+  await t.button("Next").click();
+  const timer = t.labelled("Show the arena's timer");
+  timer.checked = true;
+  await timer.fire("change");
+  await t.settle();
+  mine("mine2");
+  await t.button("Back").click();
+  await t.enter("Team 2: frequency", "7");
+  await t.settle();
+  assert.equal(t.ed.element("scoreboard-score-2").text, "{scores.teams.7}");
+  t.ed.undo(); // the frequency
+  t.ed.undo(); // mine2
+  t.ed.undo(); // the timer
+  await t.settle();
+  assert.equal(t.ed.element("scoreboard-score-2").text, "{scores.teams.1}", "the board as it was: freq 1");
+  assert.ok(!t.ed.element("scoreboard-timer"), "and no timer");
+  // The answers still say freq 7 and a timer; the sample follows the board.
+  t.ed.redo(); // the timer back: the board has one, the answers too
+  await t.settle();
+  assert.ok(t.ed.element("scoreboard-timer"));
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  await t.button("Show sample scores").click();
+  const tried = t.log.tried.at(-1);
+  assert.equal(tried.elements.find((e) => e.id === "scoreboard-score-2").text, "{counter.scoreboard_try_2}", "freq 1's score is the sample's");
+  assert.equal(tried.elements.find((e) => e.id === "scoreboard-timer").text, "{counter.scoreboard_try_timer:clock}");
+  assert.ok(tried.counters.some((c) => c.id === "scoreboard_try_timer"));
+  await t.button("Goal for BLUE").click();
+  assert.deepEqual(t.log.fired.at(-1).steps, [["arena", "sample goal #2"], ["goal", "1"]], "the board's frequency, not the answers'");
+});
+
+test("with the board's layer group deleted by hand, Try says why there's nothing to run", async () => {
+  const t = scoreboard();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  assert.ok(t.button("Show sample scores"));
+  t.ed.change((d) => { d.elements = d.elements.filter((e) => e.id !== "scoreboard"); });
+  await t.settle();
+  await t.button("Show sample scores").click();
+  assert.equal(t.log.tried.length, 0, "nothing tried");
+  assert.match(t.msg(), /no board to run: its layer group scoreboard isn't in the design\. Undo brings it back/);
+  assert.ok(!t.host.all().some((x) => x.tagName === "BUTTON" && x.textContent === "Show sample scores"));
+});

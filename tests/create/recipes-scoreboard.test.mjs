@@ -5,7 +5,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TEAM_SCOREBOARD, STREAK_BANNER, HUD_TIMER, scoreProblems, sampleScoreParts, sampleGoalText, SAMPLE_SCORES, SCORE_SIZES, MAX_TEAMS,
+import { TEAM_SCOREBOARD, STREAK_BANNER, HUD_TIMER, scoreProblems, sampleScoreParts, sampleGoalText, boardShows, SAMPLE_SCORES, SCORE_SIZES, MAX_TEAMS,
   fitScale, fitWidth, popScale, PANEL_MAX, applyRecipe, partIds, stepsFor, recipeById, RECIPES } from "../../static/create/recipes.js";
 import { ruleProblems, parseMoment, MOMENTS } from "../../static/create/rules.js";
 import { panelProblems, writeDesign, readDesign, withPack, RUNTIME_VERSION } from "../../static/create/design.js";
@@ -220,7 +220,7 @@ test("the sample the stage runs: each score a counter at a sample score, a goal 
   const parts = await build(a);
   const design = applyRecipe({ ...blank(), rules: [{ id: "r2", when: "load", actions: [{ act: "show", target: "scoreboard-goal" }] }] }, parts);
   const kept = structuredClone(parts);
-  const s = sampleScoreParts(parts, a, design);
+  const s = sampleScoreParts(parts, design);
   assert.deepEqual(parts, kept, "the build isn't changed");
   assert.deepEqual(s.counters, [
     { id: "scoreboard_try_1", from: SAMPLE_SCORES[0], step: 1, every: 1 }, { id: "scoreboard_try_2", from: SAMPLE_SCORES[1], step: 1, every: 1 },
@@ -238,7 +238,7 @@ test("the sample the stage runs: each score a counter at a sample score, a goal 
   const tried = applyRecipe(design, s, partIds(parts));
   assert.deepEqual(ruleProblems(tried, { sounds: [], paths: parts.files.map((f) => f.path) }), []);
   assert.deepEqual(panelProblems(tried), {});
-  const noTimer = sampleScoreParts(await build(answers()), answers(), blank());
+  const noTimer = sampleScoreParts(await build(answers()), blank());
   assert.ok(!noTimer.counters.some((c) => c.id.endsWith("timer")));
   assert.deepEqual(noTimer.rules.slice(1).map((r) => r.when), ["chat.arena", "chat.arena"]);
 });
@@ -287,7 +287,7 @@ test("a wide grid font keeps the timer and the scoreboard a panel's width too", 
 test("the sample's counters keep clear of the design's own", async () => {
   const parts = await build(answers({ timer: true }));
   const design = { ...applyRecipe(blank(), parts), counters: [{ id: "scoreboard_try_1", from: 0, step: 1, every: 1 }, { id: "scoreboard_try_timer", from: 0, step: 1, every: 1 }] };
-  const s = sampleScoreParts(parts, answers({ timer: true }), design);
+  const s = sampleScoreParts(parts, design);
   assert.deepEqual(s.counters.map((c) => c.id), ["scoreboard_try_1_2", "scoreboard_try_2", "scoreboard_try_timer_2"]);
   assert.equal(s.elements.find((e) => e.id === "scoreboard-score-1").text, "{counter.scoreboard_try_1_2}");
   assert.equal(s.rules.find((r) => r.cond?.contains === sampleGoalText(0)).actions[0].counter, "scoreboard_try_1_2");
@@ -306,4 +306,14 @@ test("just the text: each text with its outline fits its line and stays inside t
       if (e.id !== "scoreboard-timer") assert.ok(16 * k + 2 * k <= room, `${layout} ${size}: ${e.id} with its outline fits its line`);
     }
   }
+});
+
+test("boardShows reads the board's own tokens, not the answers", async () => {
+  const parts = await build(answers({ timer: true, teams: [{ freq: 5, name: "A", color: "#ff0000" }, { freq: 2, name: "B", color: "#0000ff" }] }));
+  assert.deepEqual(boardShows(parts), { freqs: [5, 2], names: ["A", "B"], timer: true });
+  assert.deepEqual(boardShows(await build(answers({ layout: "list" }))), { freqs: [0, 1], names: ["RED", "BLUE"], timer: false });
+  assert.deepEqual(boardShows({ elements: [{ id: "x", kind: "text", text: "{scores.teams.3} {scores.teams.3}" }] }), { freqs: [3], names: [""], timer: false });
+  const s = sampleScoreParts(parts, blank());
+  assert.deepEqual(s.counters.map((c) => [c.id, c.from]), [["scoreboard_try_1", 3], ["scoreboard_try_2", 2], ["scoreboard_try_timer", 600]]);
+  assert.equal(sampleScoreParts({ elements: [], counters: [], rules: [], files: [] }, blank()), null, "no group, no sample");
 });

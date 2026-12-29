@@ -845,18 +845,44 @@ const teamOf = (t) => ({
 });
 
 /**
- * The scoreboard's parts for the stage's "Show sample scores": each team's score a counter at a
- * sample score (and the arena's timer one counting down from 10:00), and a rule for each team that
- * adds a goal when the stage sends sampleGoalText(i) as an arena message. Only the stage runs
- * these; the design keeps `parts`. `design` is the design with `parts` in it, whose rule ids the
- * sample's keep clear of.
+ * What a board shows, read from its texts' tokens (not from the answers, which Undo may have left
+ * behind): the frequencies whose scores it shows, in the order they first appear; the name beside
+ * each (its `-name-N` text, for a `-score-N` one; "" when there's none); and whether it shows the
+ * arena's timer.
  */
-export function sampleScoreParts(parts, a, design) {
+export function boardShows(parts) {
+  const els = parts.elements || [];
+  const freqs = [], names = [];
+  let timer = false;
+  for (const e of els) {
+    if (typeof e.text !== "string") continue;
+    for (const m of e.text.matchAll(/\{scores\.teams\.(\d+)\}/g)) {
+      const f = Number(m[1]);
+      if (freqs.includes(f) || freqs.length >= MAX_TEAMS) continue;
+      freqs.push(f);
+      const beside = /-score-(\d+)$/.test(e.id) ? els.find((x) => x.id === e.id.replace(/-score-(\d+)$/, "-name-$1")) : null;
+      names.push(typeof beside?.text === "string" ? beside.text : "");
+    }
+    if (e.text.includes("{scores.timer:clock}")) timer = true;
+  }
+  return { freqs, names, timer };
+}
+
+/**
+ * The scoreboard's parts for the stage's "Show sample scores": each score the board shows a counter
+ * at a sample score (and the arena's timer one counting down from 10:00), and a rule for each that
+ * adds a goal when the stage sends sampleGoalText(i) as an arena message, i its place in
+ * boardShows(parts).freqs. Only the stage runs these; the design keeps `parts`. `design` is the
+ * design with `parts` in it, whose counter and rule ids the sample's keep clear of. null when
+ * `parts` has no layer group.
+ */
+export function sampleScoreParts(parts, design) {
   const out = JSON.parse(JSON.stringify(parts));
   const group = out.elements.find((e) => e.kind === "group");
   if (!group) return null;
   const stem = `${group.id.replace(/-/g, "_")}_try`;
-  const teams = (a.teams || []).slice(0, MAX_TEAMS).map(teamOf);
+  const shows = boardShows(out);
+  const teams = shows.freqs.map((freq) => ({ freq }));
   const taken = new Set((design.counters || []).map((c) => c.id));
   const ids = teams.map((_, i) => freeId(`${stem}_${i + 1}`, taken, new Set(), "_"));
   const timer = freeId(`${stem}_timer`, taken, new Set(), "_");
@@ -868,7 +894,7 @@ export function sampleScoreParts(parts, a, design) {
   for (const e of out.elements) if (typeof e.text === "string") e.text = swap(e.text);
   out.counters.push(...teams.map((_, i) => ({ id: ids[i], from: SAMPLE_SCORES[i] ?? 0, step: 1, every: 1 })));
   const want = teams.map((_, i) => ({ when: "chat.arena", cond: { contains: sampleGoalText(i) }, actions: [{ act: "add", counter: ids[i], value: 1 }] }));
-  if (a.timer) {
+  if (shows.timer) {
     out.counters.push({ id: timer, from: 600, step: -1, every: 1, stop_at: 0 });
     want.push({ when: "load", actions: [{ act: "start", counter: timer }] });
   }

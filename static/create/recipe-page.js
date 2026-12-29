@@ -7,7 +7,7 @@
 import { applyRecipe, partIds, stepsFor, digitFont, lastSecondsParts, timerSoundRoles, TIMER_COUNTS, TIMER_MOMENTS, TIMER_SHAPES, TIMER_SIZES, TIMER_SOUNDS, ANCHOR_WORDS,
   STREAK_TIERS, UNDER_ENERGY, BANNER_SHAPES, BANNER_SIZES, BANNER_SOUNDS, BANNER_BURSTS, bannerSoundRoles, bannerTiers,
   SCORE_LAYOUTS, SCORE_SHAPES, SCORE_SIZES, SCORE_SOUNDS, SAMPLE_SCORES, MAX_TEAMS, NAME_MAX, FREQ_MAX, TEAM_COLORS,
-  sampleScoreParts, sampleGoalText } from "./recipes.js";
+  sampleScoreParts, sampleGoalText, boardShows } from "./recipes.js";
 import { KEYS } from "./rules.js";
 import { ANCHORS } from "./editor.js";
 import { TONES, wavBytes, wavePlayer, soundPath, oggPath } from "./sounds.js";
@@ -40,7 +40,12 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   let note = ""; // an error that stays until the next answer or build: the recipe gave up, a sound wasn't added
   let madeWarn = null; // the warning line of the Made list
   let trying = false; // the stage runs a stand-in ("Jump to the last seconds", sample scores), not the design
-  const handed = new Set(); // builds left to the author at a split: what they no longer have isn't the answers' doing
+  let tryTeams = []; // the teams whose scores the sample board runs ({ freq, name }), in its goal rules' order
+  // The ids of the parts left to the author at each split, by kind, under the build they came from:
+  // what the author no longer has of them isn't the answers' doing, whichever earlier build made the
+  // same ids. Kept when that build is forgotten, as the author still holds its parts.
+  const handed = new Map();
+  const handedIds = (k) => new Set([...handed.values()].flatMap((h) => [...h[k]]));
   let gen = 0;
   let busy = Promise.resolve();
   let started = 0;
@@ -94,7 +99,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const keep = new Set([...seen.values(), cur, parts]);
     for (let i = builds.length - 1; i >= 0; i--) {
       const b = builds[i];
-      if (!keep.has(b) && !b.files.some((x) => sameBytes(fileBytes(x.path), x.data))) { builds.splice(i, 1); handed.delete(b); }
+      if (!keep.has(b) && !b.files.some((x) => sameBytes(fileBytes(x.path), x.data))) builds.splice(i, 1);
     }
   }
   function partsEdited(b) {
@@ -201,7 +206,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const missing = (k) => {
       const now = new Set(cur[k].map((x) => x.id));
       const ids = new Set((d[k] || []).map((x) => x.id));
-      return [...new Set(builds.filter((b) => !handed.has(b)).flatMap((b) => b[k].map((x) => x.id)))].filter((id) => !now.has(id) && !ids.has(id));
+      const theirs = handedIds(k);
+      return [...new Set(builds.flatMap((b) => b[k].map((x) => x.id)))].filter((id) => !now.has(id) && !ids.has(id) && !theirs.has(id));
     };
     const counters = missing("counters"), elements = missing("elements");
     if (!counters.length && !elements.length) return "";
@@ -245,9 +251,12 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       const p = builds.find((b) => sameBuild(b, made)) ?? made;
       if (p === made) builds.push(p);
       (p.answers ??= new Set()).add(asked);
-      // A build changed by hand is the author's now; one that wasn't (Undo took the change back) is
-      // the recipe's again.
-      if (owner) { if (before?.changed) handed.add(owner); else handed.delete(owner); }
+      // A build changed by hand is the author's now, its ids with it; one that wasn't (Undo took the
+      // change back) is the recipe's again.
+      if (owner) {
+        if (before?.changed) handed.set(owner, { counters: new Set(owner.counters.map((x) => x.id)), elements: new Set(owner.elements.map((x) => x.id)) });
+        else handed.delete(owner);
+      }
       if (p.files.length) putFiles(p.files);
       trying = false; // the change's save runs the design on the stage again
       applying = true;
@@ -639,24 +648,41 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const rows = [];
     const act = (label, onclick, note) => rows.push(el("p", { class: "c2-rinline" },
       el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: label, onclick }), note ? el("span", { class: "muted", textContent: note }) : null));
+    // The board as the design holds it: the build's parts in the forms the design has them now.
+    const board = () => {
+      const d = ed().design;
+      const mineIds = (k) => new Set(cur?.[k].map((x) => x.id) ?? []);
+      const els = mineIds("elements"), rls = mineIds("rules");
+      return { elements: (d.elements || []).filter((e) => els.has(e.id)), counters: [],
+        rules: (d.rules || []).filter((r) => rls.has(r.id)), files: [] };
+    };
+    const group = cur?.elements.find((e) => e.kind === "group")?.id;
     if (!trying) {
-      const scores = SAMPLE_SCORES.slice(0, answers.teams.length).join(", ");
+      const b = board();
+      if (!b.elements.some((e) => e.kind === "group")) {
+        rows.push(el("p", { class: "c2-msg", textContent: `There's no board to run: its layer group${group ? ` ${group}` : ""} isn't in the design. Undo brings it back.` }));
+        return rows;
+      }
+      const shows = boardShows(b);
+      const scores = SAMPLE_SCORES.slice(0, shows.freqs.length).join(", ");
       act("Show sample scores", () => {
         const d = ed().design;
-        const mineIds = (k) => new Set(cur?.[k].map((x) => x.id) ?? []);
-        const els = mineIds("elements"), rls = mineIds("rules");
-        const board = { elements: (d.elements || []).filter((e) => els.has(e.id)), counters: [],
-          rules: (d.rules || []).filter((r) => rls.has(r.id)), files: [] };
-        const sample = sampleScoreParts(board, answers, d);
-        if (!sample) return;
+        const now = board();
+        const sample = sampleScoreParts(now, d);
+        if (!sample) { render(); return; } // the group went meanwhile: say so
         trying = true;
-        tryDesign(applyRecipe(d, sample, partIds(board)));
+        const shown = boardShows(now);
+        // Each goal button names the team as the board does, else by its frequency.
+        tryTeams = shown.freqs.map((freq, i) => ({ freq, name: shown.names[i] || `freq ${freq}` }));
+        tryDesign(applyRecipe(d, sample, partIds(now)));
         render();
-      }, `runs the board with scores of ${scores}${answers.timer ? " and a timer" : ""}, and a button for each team's goals`);
-      act("A goal", () => fire({ steps: [["goal", String(answers.teams[0]?.freq ?? 0)]], every: 0.25 }), "with the board as designed: its numbers stay empty here");
+      }, shows.freqs.length
+        ? `runs the board with scores of ${scores}${shows.timer ? " and a timer" : ""}, and a button for each team's goals`
+        : "runs the board; it shows no team's score, so there are no goals to try");
+      act("A goal", () => fire({ steps: [["goal", String(shows.freqs[0] ?? answers.teams[0]?.freq ?? 0)]], every: 0.25 }), "with the board as designed: its numbers stay empty here");
       return rows;
     }
-    answers.teams.forEach((t, i) => act(`Goal for ${t.name}`, () => fire({ steps: [["arena", sampleGoalText(i)], ["goal", String(t.freq)]], every: 0.25 })));
+    tryTeams.forEach(({ freq, name }, i) => act(`Goal for ${name}`, () => fire({ steps: [["arena", sampleGoalText(i)], ["goal", String(freq)]], every: 0.25 })));
     act("Show the board as designed", () => { untry(); render(); }, "the sample goes too when you leave this step");
     return rows;
   }
