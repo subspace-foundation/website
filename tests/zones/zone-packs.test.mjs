@@ -1,0 +1,233 @@
+// Unit tests for the staff's Zone packs in My zones' Bundles tab (static/zone-features.js,
+// website#360): the zone's own packs from list_zone_packs, each with a Look for the zone or one
+// arena, previewed and written with configure_zone_pack. Run: node --test tests/zones/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { page, tick } from "./dom.mjs";
+import { mount } from "../../static/zones.js";
+import { zonePacksOf, zonePacksUnknown, packOverlap } from "../../static/zone-features.js";
+
+const ZONE = { zone_id: "z0011223344556677", owner: true, online: true, software: "oss-server 0.6.0", ops: [], scopes: ["read", "features"], linked_at: 1800000000, seen_at: 1800000100, bindings: [{ binding: "b1", name: "Nova", bound_at: 1800000000 }] };
+
+// The shop's HUD look, as an example pack declares it: where its credits line sits, whether trade
+// messages show, and (only while they do) how long they stay.
+const SHOP_LOOK = {
+  variants: [],
+  settings: [
+    { key: "credits", type: "choice", name: "Credits line", group: "HUD", help: null, player: false, per_team: null, choices: [{ id: "radar", name: "Above the radar" }, { id: "top-right", name: "Top right" }, { id: "energy", name: "Under the energy bar" }, { id: "hidden", name: "Hidden" }], default: "radar", show_if: null },
+    { key: "notices", type: "bool", name: "Trade messages", group: "HUD", help: null, player: false, per_team: null, default: true, show_if: null },
+    { key: "notice_secs", type: "int", name: "Message time", group: "HUD", help: null, player: false, per_team: null, min: 1, max: 30, step: 1, default: 5, show_if: { key: "notices", equals: true } },
+  ],
+};
+const SHOP = {
+  pack_id: "example.shop", version: "0.2.3", sha256: "b".repeat(64), required: true,
+  settings: { zone: { "look.credits": "energy" }, duel: { "look.notices": "0" } }, look: SHOP_LOOK,
+};
+const PLAIN = { pack_id: "example.sounds", version: "1.0.0", sha256: "c".repeat(64), required: false, settings: {} };
+const TEAMS = {
+  id: "example.teams", version: "0.2.0", name: "Teams", module: "teams", pack: null, scope: "arena", arenas: ["duel"],
+  status: [{ arena: "duel", state: "running", error: null }],
+};
+
+/** A site whose zone answers each op from `ops` (`[status, body]`, or a function of the op's args);
+    an op it doesn't list is the site's unknown_op. */
+function site(over = {}) {
+  const ops = {
+    list_features: [200, { ok: { features: [TEAMS], blocked: false } }],
+    list_arenas: [200, { ok: { arenas: [{ name: "0", live: true, players: 1, map: null }, { name: "duel", live: true, players: 0, map: null }] } }],
+    list_zone_packs: [200, { ok: { packs: [PLAIN, SHOP] } }],
+    ...over,
+  };
+  const calls = [];
+  const answer = (status, body) => ({ ok: status >= 200 && status < 300, status, headers: { get: () => null }, json: async () => body });
+  const fetch = async (path, init) => {
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.push({ path, method: init.method, body });
+    if (path === "/api/me/zones") return answer(200, { zones: [ZONE] });
+    if (path === `/api/me/zones/${ZONE.zone_id}/catalogue`) return answer(200, { features: [], blocked: false, installed_known: true });
+    if (path.startsWith("/api/arenas?")) return answer(200, { arenas: [], next: null });
+    if (path === `/api/me/zones/${ZONE.zone_id}/ops` && body) {
+      if (body.op === "zone_info") return answer(200, { ok: { zone: { name: "Z" } } });
+      let r = ops[body.op];
+      if (typeof r === "function") r = r(body.args || {});
+      return r ? answer(...r) : answer(400, { error: { code: "unknown_op", message: "" } });
+    }
+    return answer(404, { error: { code: "not_found", message: "" } });
+  };
+  fetch.calls = calls;
+  fetch.args = (op) => calls.filter((c) => c.body && c.body.op === op).map((c) => c.body.args);
+  return fetch;
+}
+
+async function settle(n = 25) { for (let i = 0; i < n; i++) await tick(); }
+
+async function openTab(fetch) {
+  const { doc, root } = page();
+  mount(doc, { fetch, location: { hash: `#zone=${ZONE.zone_id}&tab=features` }, window: {} });
+  await settle();
+  return { doc, root, body: root.querySelector("#zone-body") };
+}
+
+const zoneError = (code, detail = {}) => [409, { error: { code: "zone_error", message: "", zone_code: code, detail } }];
+
+/* ------------------------------------------------------------ reading the answers */
+
+test("zonePacksOf: each pack with its values per target and its look; none for a refusal", () => {
+  const packs = zonePacksOf({ ok: true, data: { ok: { packs: [PLAIN, SHOP, { pack_id: "" }, null] } } });
+  assert.deepEqual(packs.map((p) => [p.pack_id, p.version, p.required, Boolean(p.look)]),
+    [["example.sounds", "1.0.0", false, false], ["example.shop", "0.2.3", true, true]]);
+  assert.deepEqual(packs[1].settings, { zone: { "look.credits": "energy" }, duel: { "look.notices": "0" } });
+  assert.deepEqual(zonePacksOf({ ok: false, data: { error: { code: "unknown_op" } } }), []);
+  assert.deepEqual(zonePacksOf({ ok: true, data: { ok: {} } }), []);
+});
+
+test("zonePacksUnknown: only the site's unknown_op and an older zone's hide the part", () => {
+  assert.equal(zonePacksUnknown({ ok: false, error: { code: "unknown_op" } }), true);
+  assert.equal(zonePacksUnknown({ ok: false, error: { code: "zone_error" }, data: { error: { zone_code: "unknown_op" } } }), true);
+  assert.equal(zonePacksUnknown({ ok: false, error: { code: "zone_error" }, data: { error: { zone_code: "forbidden" } } }), false);
+  assert.equal(zonePacksUnknown({ ok: false, error: { code: "zone_timeout" } }), false);
+  assert.equal(zonePacksUnknown({ ok: true, data: { ok: { packs: [] } } }), false);
+});
+
+test("packOverlap: where a bundle carries the same pack, its look applies there", () => {
+  const inDuel = { id: "example.shop-hud", name: "Shop HUD", pack: { id: "example.shop" }, scope: "arena", arenas: ["duel"] };
+  const everywhere = { id: "example.all", name: "All", pack: { id: "example.shop" }, scope: "zone", arenas: [] };
+  const other = { id: "example.x", pack: { id: "example.other" }, scope: "zone", arenas: [] };
+  assert.equal(packOverlap("example.shop", [other], "zone"), "");
+  assert.equal(packOverlap("example.shop", [inDuel], "0"), "", "not in this arena");
+  assert.match(packOverlap("example.shop", [inDuel], "duel"), /^The bundle Shop HUD carries this pack in duel, so its look there comes from that bundle: the zone keeps these values but doesn't write them there\.$/);
+  assert.match(packOverlap("example.shop", [inDuel], "zone"), /in duel, so its look there comes from that bundle\. These values apply in the zone's other arenas\./);
+  assert.match(packOverlap("example.shop", [everywhere, inDuel], "0"), /^The bundle All carries this pack in every arena.*writes them nowhere\.$/);
+});
+
+/* ------------------------------------------------------------ the part */
+
+test("staff see the zone's own packs under the installed bundles, with Look only where a pack has one", async () => {
+  const fetch = site();
+  const { body } = await openTab(fetch);
+  const sec = body.querySelector(".fx-zonepacks");
+  assert.ok(sec && !sec.hidden, "a Zone packs part");
+  assert.match(sec.textContent, /Zone packs/);
+  assert.match(sec.textContent, /example\.sounds1\.0\.0Optional/);
+  assert.match(sec.textContent, /example\.shop.*0\.2\.3Required/);
+  const looks = sec.all().filter((e) => e.tagName === "BUTTON" && e.textContent === "Look");
+  assert.deepEqual(looks.map((b) => b.getAttribute("aria-label")), ["Look of example.shop"]);
+  assert.equal(fetch.calls.filter((c) => c.body && c.body.op === "list_zone_packs").length, 1);
+});
+
+test("no Zone packs part when the zone has none, or the site or the zone doesn't know the op", async () => {
+  for (const [why, over] of [
+    ["no packs", { list_zone_packs: [200, { ok: { packs: [] } }] }],
+    ["the site's unknown_op", { list_zone_packs: undefined }],
+    ["an older zone's unknown_op", { list_zone_packs: zoneError("unknown_op") }],
+  ]) {
+    const { body } = await openTab(site(over));
+    const sec = body.querySelector(".fx-zonepacks");
+    assert.ok(!sec || sec.hidden, why);
+    assert.doesNotMatch(body.textContent, /Zone packs/, why);
+    assert.match(body.textContent, /Teams/, `${why}: the installed bundles still show`);
+  }
+});
+
+test("any other refusal of list_zone_packs is said in the part", async () => {
+  const { body } = await openTab(site({ list_zone_packs: [504, { error: { code: "zone_timeout", message: "" } }] }));
+  const sec = body.querySelector(".fx-zonepacks");
+  assert.ok(sec && !sec.hidden);
+  assert.ok(sec.querySelector(".formmsg"), "the refusal in words");
+  assert.ok(!sec.all().some((e) => e.tagName === "BUTTON"), "and no Look");
+});
+
+test("a zone pack's Look: the zone's and each arena's values, previewed and written with configure_zone_pack", async () => {
+  const written = { ...SHOP, settings: { zone: { "look.credits": "energy" }, duel: { "look.notices": "0", "look.credits": "hidden" } } };
+  const fetch = site({
+    configure_zone_pack: (a) => [200, { ok: a.preview
+      ? { changes: [{ key: "look.credits", old: null, new: "hidden" }] }
+      : { changes: [{ key: "look.credits", old: null, new: "hidden" }], pack: written } }],
+  });
+  const { body } = await openTab(fetch);
+  await body.querySelector(".fx-zonepacks").all().find((e) => e.tagName === "BUTTON" && e.textContent === "Look").click();
+  await settle();
+  assert.match(body.textContent, /Look of example\.shop/);
+  const pick = body.querySelector("#fx-zonepack-target");
+  assert.ok(pick, "a target picker");
+  assert.deepEqual(pick.all().filter((e) => e.tagName === "OPTION").map((o) => o.value), ["zone", "0", "duel"], "the zone, then each arena");
+  const box = () => body.querySelector(".lk");
+  const row = (k) => box().all().find((e) => e.dataset.key === k);
+  const value = () => { const c = row("credits").all().find((e) => e.type === "radio" && e.checked); return c ? c.value : ""; };
+  assert.equal(value(), "energy", "the zone's own value");
+  assert.ok(box().all().some((e) => /^H\d$/.test(e.tagName) && e.textContent === "HUD"), "the shop's settings under HUD");
+  assert.equal(row("notice_secs").hidden, false, "the zone's trade messages are on (the default): notice_secs shows");
+  pick.value = "duel";
+  await pick.fire("change");
+  await settle();
+  assert.equal(value(), "energy", "duel falls back to the zone's value");
+  assert.equal(row("notice_secs").hidden, true, "notice_secs hidden while duel's trade messages are off (show_if)");
+  // set duel's credits line to hidden
+  const hidden = row("credits").all().find((e) => e.type === "radio" && e.value === "hidden");
+  hidden.checked = true;
+  await hidden.fire("change");
+  await settle();
+  await box().button("Save…").click();
+  await settle();
+  assert.deepEqual(fetch.args("configure_zone_pack"), [{ pack_id: "example.shop", target: "duel", settings: { "look.credits": "hidden" }, preview: true }]);
+  await box().querySelector(".lk-review").button("Apply").click();
+  await settle();
+  assert.deepEqual(fetch.args("configure_zone_pack")[1], { pack_id: "example.shop", target: "duel", settings: { "look.credits": "hidden" } });
+  assert.equal(fetch.calls.filter((c) => c.body && c.body.op === "list_zone_packs").length, 1, "the write's pack entry, not another read");
+  // the panel took the written entry: the zone's own values are as it said
+  pick.value = "zone";
+  await pick.fire("change");
+  await settle();
+  assert.equal(value(), "energy");
+  pick.value = "duel";
+  await pick.fire("change");
+  await settle();
+  assert.equal(value(), "hidden", "duel's own value, from the write's entry");
+});
+
+test("a zone pack's Look: a refused value lands on its control, and a pack the zone dropped is said so", async () => {
+  const fetch = site({
+    configure_zone_pack: (a) => (a.pack_id === "example.shop" && a.settings["look.credits"] === "hidden"
+      ? zoneError("no_such_pack")
+      : zoneError("bad_settings", { settings: [{ key: "look.credits", problem: "invalid", arena: null }] })),
+  });
+  const { body } = await openTab(fetch);
+  await body.querySelector(".fx-zonepacks").all().find((e) => e.tagName === "BUTTON" && e.textContent === "Look").click();
+  await settle();
+  const box = () => body.querySelector(".lk");
+  const row = (k) => box().all().find((e) => e.dataset.key === k);
+  const setCredits = async (v) => {
+    const r = row("credits").all().find((e) => e.type === "radio" && e.value === v);
+    r.checked = true;
+    await r.fire("change");
+    await settle();
+  };
+  await setCredits("top-right");
+  await box().button("Save…").click();
+  await settle();
+  assert.match(row("credits").textContent, /zone/i, "the zone's refusal on the control it names");
+  await setCredits("hidden");
+  await box().button("Save…").click();
+  await settle();
+  assert.match(body.textContent, /The zone no longer lists this pack\./);
+});
+
+test("a zone pack's Look says where an installed bundle carrying the same pack gives the look instead", async () => {
+  const shopHud = { id: "example.shop-hud", version: "1.0.0", name: "Shop HUD", module: null, pack: { id: "example.shop", version: "0.2.3", sha256: "b".repeat(64), required: true },
+    scope: "arena", arenas: ["duel"], status: [{ arena: "duel", state: "running", error: null }] };
+  const { body } = await openTab(site({ list_features: [200, { ok: { features: [TEAMS, shopHud], blocked: false } }] }));
+  await body.querySelector(".fx-zonepacks").all().find((e) => e.tagName === "BUTTON" && e.textContent === "Look").click();
+  await settle();
+  const note = () => body.querySelector(".fx-zonepack-note");
+  assert.ok(note() && !note().hidden);
+  assert.match(note().textContent, /Shop HUD carries this pack in duel.*These values apply in the zone's other arenas\./);
+  const pick = body.querySelector("#fx-zonepack-target");
+  pick.value = "0";
+  await pick.fire("change");
+  await settle();
+  assert.ok(note().hidden, "no note for an arena the bundle doesn't run in");
+  pick.value = "duel";
+  await pick.fire("change");
+  await settle();
+  assert.match(note().textContent, /doesn't write them there\./);
+});
