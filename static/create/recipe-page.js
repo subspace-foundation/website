@@ -55,7 +55,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const e = ed();
     const now = e.snapshot(), past = e.past ?? [], future = e.future ?? [];
     handed = handed.filter((h) => {
-      if (h.pre === now) { h.undone = true; h.redo = future.at(-1); return true; }
+      // Undo or Redo to `pre` leaves Redo there; a hand change back to that same state leaves none.
+      if (h.pre === now && future.length) { h.undone = true; h.redo = future.at(-1); return true; }
       if (future.includes(h.pre)) { h.undone = true; return true; }
       if (past.includes(h.pre)) {
         if (h.undone && !(past.at(-1) === h.pre && now === h.redo)) return false; // not Redo: a change

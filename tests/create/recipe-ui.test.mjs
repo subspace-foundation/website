@@ -1937,3 +1937,26 @@ test("a split made by a file edited by hand joins the last answer's undo step, a
   assert.deepEqual(t.ed.design.counters, [], "the answers took the counter away");
   assert.match(t.msg(), /Rule mine still names counter timer: the answers no longer make it/);
 });
+
+test("deleting all of the new build by hand, back to the state before the split, isn't Undo: the split stays", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer-box").opts.alpha = 1; });
+  await t.button("Next").click();
+  await t.pick("Stop", "death");
+  assert.ok(t.ed.element("timer_2"));
+  // Everything the split added, in one change: the design is as it was just before the split.
+  const before = t.ed.past.at(-1);
+  t.ed.change((d) => { Object.assign(d, JSON.parse(before).design); });
+  assert.equal(t.ed.snapshot(), before);
+  await t.settle();
+  t.ed.change((d) => { d.elements.push({ id: "mine", kind: "text", text: "hi", x: 0, y: 0, opts: {} }); });
+  await t.settle();
+  t.ed.change((d) => {
+    d.counters = d.counters.filter((c) => c.id !== "timer");
+    d.elements = d.elements.filter((e) => e.id !== "timer" && !e.id.startsWith("timer-"));
+  });
+  await t.settle();
+  assert.ok(t.ed.design.rules.some((r) => r.actions.some((x) => x.counter === "timer")), "their rule still names it");
+  assert.doesNotMatch(t.msg(), /answers no longer make/, "the split's ids are still the author's");
+});
