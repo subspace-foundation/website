@@ -15,6 +15,10 @@
    a look (pack-format "Look") has Look beside Configure: the Look panel (look-editor.js
    showLookPanel), every look setting unlocked, previewed with configure_feature's `preview` and
    applied by it.
+   Under the installed bundles, Zone packs (website#360, zone-link 0.23.0): the packs the zone's own
+   configuration offers every player (list_zone_packs), each with Look when its pack has one, for
+   the zone or one arena, previewed and written with configure_zone_pack. A zone or site that
+   doesn't know the op shows no such part.
    Text from a zone or a bundle (names, summaries, labels, help, errors) is only ever set as
    textContent. */
 
@@ -846,6 +850,56 @@ export function removeArgs(id, { typed = "", deleteData = false, sure = false } 
   return { args: deleteData ? { id, delete_data: true, confirm: id } : { id, delete_data: false } };
 }
 
+/** The zone's own packs from a list_zone_packs answer (zone-link 0.23.0): [{pack_id, version,
+    required, settings, look}], `settings` as `{target: {key: text}}` and `look` as the Look editor
+    takes it, or null when the pack has none (or none the editor can read). None for a refusal. */
+export function zonePacksOf(r) {
+  const ok = r && r.ok && r.data && r.data.ok && typeof r.data.ok === "object" ? r.data.ok : null;
+  const texts = (m) => (m && typeof m === "object" && !Array.isArray(m)
+    ? Object.fromEntries(Object.entries(m).filter(([k, v]) => typeof k === "string" && typeof v === "string")) : {});
+  const targets = (m) => (m && typeof m === "object" && !Array.isArray(m)
+    ? Object.fromEntries(Object.entries(m).filter(([, v]) => v && typeof v === "object").map(([t, v]) => [t, texts(v)])) : {});
+  return (ok && Array.isArray(ok.packs) ? ok.packs : []).flatMap((p) => {
+    if (!p || typeof p.pack_id !== "string" || !p.pack_id) return [];
+    return [{
+      pack_id: p.pack_id, version: typeof p.version === "string" ? p.version : "", required: p.required === true,
+      settings: targets(p.settings), look: lookOf(null, null, p.look),
+    }];
+  });
+}
+
+/** Whether a list_zone_packs refusal says the op isn't known: the site doesn't relay it
+    (unknown_op), or the zone is older than zone-link 0.23.0 (zone_error unknown_op). Only these
+    hide the Zone packs part; any other refusal is said in it. */
+export function zonePacksUnknown(r) {
+  if (!r || r.ok || !r.error) return false;
+  if (r.error.code === "unknown_op") return true;
+  return r.error.code === "zone_error" && Boolean(r.data && r.data.error && r.data.error.zone_code === "unknown_op");
+}
+
+/** What a zone pack's Look for `target` ("zone" or an arena) is told of the installed bundles that
+    carry the same pack (list_features' `pack.id`, at any version): in each arena such a bundle runs
+    in, the pack's look is the bundle's, and the zone keeps these values there without writing them
+    (zone-link "Zone packs"). "" when none does. */
+export function packOverlap(packId, feats, target) {
+  const carrying = (Array.isArray(feats) ? feats : []).filter((f) => f && f.pack && f.pack.id === packId);
+  if (!carrying.length) return "";
+  const named = (list) => list.map((f) => f.name || f.id).join(", ");
+  const bundles = (list) => (list.length === 1 ? `The bundle ${named(list)} carries` : `The bundles ${named(list)} carry`);
+  const everywhere = carrying.filter((f) => f.scope === "zone");
+  if (everywhere.length) {
+    return `${bundles(everywhere)} this pack in every arena, so its look comes from ${everywhere.length === 1 ? "that bundle" : "those bundles"}: the zone keeps these values but writes them nowhere.`;
+  }
+  if (target !== "zone") {
+    const here = carrying.filter((f) => targetsOf(f).includes(target));
+    return here.length
+      ? `${bundles(here)} this pack in ${target}, so its look there comes from ${here.length === 1 ? "that bundle" : "those bundles"}: the zone keeps these values but doesn't write them there.`
+      : "";
+  }
+  const arenas = [...new Set(carrying.flatMap((f) => targetsOf(f)))].sort();
+  return `${bundles(carrying)} this pack in ${arenas.join(", ")}, so its look there comes from ${carrying.length === 1 ? "that bundle" : "those bundles"}. These values apply in the zone's other arenas.`;
+}
+
 /** What removing a feature does, in lines. */
 export function removeLines(f) {
   const lines = [];
@@ -867,8 +921,9 @@ export async function showFeatures(z, body, ctx) {
   const zid = encodeURIComponent(z.zone_id);
 
   let cat = await call(`/api/me/zones/${zid}/catalogue`);
-  const installed = await ask(z.zone_id, "list_features");
-  const arenasR = await ask(z.zone_id, "list_arenas");
+  // asked together, so a slow answer to one doesn't hold up the others
+  const [installed, arenasR, packsR] = await Promise.all([
+    ask(z.zone_id, "list_features"), ask(z.zone_id, "list_arenas"), ask(z.zone_id, "list_zone_packs")]);
   if (left() || !installed || !arenasR || (cat && ctx.common(cat))) return;
   say(vstate, "");
   const arenas = arenasR.ok ? ((arenasR.data.ok && arenasR.data.ok.arenas) || []) : [];
@@ -876,10 +931,13 @@ export async function showFeatures(z, body, ctx) {
   const inst = el("section", "set-sec fx-installed");
   const list = el("div");
   inst.append(heading("Installed", "fx-installed-h"), list);
+  const zpSec = el("section", "set-sec fx-zonepacks");
+  zpSec.hidden = true;
   const manage = el("section", "set-sec fx-manage");
   manage.hidden = true;
   const add = el("section", "set-sec fx-catalogue");
-  body.append(inst, manage, add);
+  body.append(inst, zpSec, manage, add);
+  let zonePacks = zonePacksOf(packsR);
   let feats = []; // the installed features, as list_features last said
   let busy = ""; // the id being updated, so its row says the old version still runs
 
@@ -917,7 +975,14 @@ export async function showFeatures(z, body, ctx) {
     return h;
   }
 
+  /** The installed bundles, and the zone packs after them, whose Look buttons go off while the
+      zone is blocked: each time list_features is read again. */
   function renderInstalled(r) {
+    renderBundles(r);
+    renderZonePacks();
+  }
+
+  function renderBundles(r) {
     list.replaceChildren();
     if (!r.ok) {
       list.append(el("p", "formmsg", zoneMessage(r)));
@@ -1246,6 +1311,103 @@ export async function showFeatures(z, body, ctx) {
       const box = panel.querySelector(".fx-panel") || panel;
       box.append(note);
     }
+  }
+
+  /** Zone packs (website#360): the zone's own packs, each with Look when it has one. None when the
+      zone has none, or when the site or the zone doesn't know list_zone_packs; any other refusal
+      is said here. */
+  function renderZonePacks() {
+    zpSec.replaceChildren();
+    zpSec.hidden = true;
+    if (!packsR || zonePacksUnknown(packsR)) return;
+    if (!packsR.ok) {
+      zpSec.hidden = false;
+      zpSec.append(heading("Zone packs", "fx-zonepacks-h"), el("p", "formmsg", zoneMessage(packsR)));
+      return;
+    }
+    if (!zonePacks.length) return;
+    zpSec.hidden = false;
+    zpSec.append(heading("Zone packs", "fx-zonepacks-h"),
+      el("p", "hint", "Packs the zone's own configuration offers every player, such as a HUD. Where a pack has a look, you can set it for the whole zone or one arena."));
+    const table = el("table", "mz-table fx-table fx-zonepack-table");
+    const tr = el("tr");
+    ["Pack", "Version", "Players"].forEach((t) => tr.append(el("th", "", t)));
+    const thead = el("thead");
+    thead.append(tr);
+    const tbody = el("tbody");
+    for (const p of zonePacks) {
+      const row = el("tr");
+      row.dataset.packId = p.pack_id;
+      const name = el("td");
+      name.append(el("span", "fx-name", p.pack_id));
+      if (p.look) {
+        const box = el("div", "fx-rowacts");
+        const b = el("button", "btn btn-text btn-sm", "Look");
+        b.type = "button";
+        b.disabled = blocked || Boolean(busy);
+        b.setAttribute("aria-label", `Look of ${p.pack_id}`);
+        // the pack as zonePacks holds it now: a write's entry replaces the one first listed
+        b.addEventListener("click", () => zonePackLook(zonePacks.find((x) => x.pack_id === p.pack_id) || p));
+        box.append(b);
+        name.append(box);
+      }
+      row.append(name, el("td", "num", p.version), el("td", "", p.required ? "Required" : "Optional"));
+      tbody.append(row);
+    }
+    table.append(thead, tbody);
+    zpSec.append(table);
+  }
+
+  /** A zone pack's Look: the shared Look panel for the zone and each arena that exists, every look
+      setting the staff's to set. Save… asks the zone (configure_zone_pack with `preview`) before
+      Apply writes, and the panel then takes the values from the write's `pack` entry. A target
+      where an installed bundle carries the same pack says that bundle's look applies there. */
+  function zonePackLook(p) {
+    if (!p.look) return;
+    const panel = openManage(`Look of ${p.pack_id}`);
+    const note = el("p", "notice fx-zonepack-note");
+    note.hidden = true;
+    panel.append(note);
+    const targets = ["zone", ...arenas.map((a) => a && a.name).filter((n) => typeof n === "string" && n)];
+    let fresh = null; // the pack entry the last write gave back
+    const op = async (target, settings, more = {}) => {
+      const r = await ask(z.zone_id, "configure_zone_pack", { pack_id: p.pack_id, target, settings, ...more });
+      if (left()) return null;
+      if (r && r.ok && !more.preview) {
+        const entry = r.data && r.data.ok && r.data.ok.pack;
+        fresh = entry && entry.pack_id === p.pack_id ? zonePacksOf({ ok: true, data: { ok: { packs: [entry] } } })[0] || null : null;
+      }
+      return r;
+    };
+    const { head } = showLookPanel(panel, {
+      el, say, label: p.pack_id, look: p.look, rows: lookRows(p.look, { staff: true }),
+      targets, values: p.settings, pickId: "fx-zonepack-target",
+      check: (target, settings) => op(target, settings, { preview: true }),
+      save: (target, settings) => op(target, settings),
+      reread: async () => {
+        if (!fresh) return null;
+        const at = zonePacks.findIndex((x) => x.pack_id === p.pack_id);
+        if (at >= 0) zonePacks[at] = fresh;
+        p = fresh;
+        fresh = null;
+        return p.settings;
+      },
+      refused: (r) => {
+        const code = zoneProblem(r && r.data && r.data.error)?.code;
+        if (code === "no_such_pack") return "The zone no longer lists this pack. Open the Bundles tab again to see its packs now.";
+        if (code === "forbidden") return "The zone does not let your player change this pack's look. Its staff list decides who may.";
+        return installMessage(r, zoneMessage);
+      },
+      onClose: closeManage,
+    });
+    const pick = head.querySelector("#fx-zonepack-target");
+    const showNote = () => {
+      const words = packOverlap(p.pack_id, feats, pick ? pick.value : targets[0]);
+      note.textContent = words;
+      note.hidden = !words;
+    };
+    if (pick) pick.addEventListener("change", showNote);
+    showNote();
   }
 
   async function reread() {

@@ -449,7 +449,7 @@ test("the Bundles tab: installed bundles with each arena's state, and the catalo
   const tabs = body.querySelector(".mz-tabs");
   assert.equal(tabs.children[1].getAttribute("aria-current"), "page");
   const ops = fetch.calls.filter((c) => c.body).map((c) => c.body.op);
-  assert.deepEqual(ops, ["zone_info", "list_features", "list_arenas"]);
+  assert.deepEqual(ops, ["zone_info", "list_features", "list_arenas", "list_zone_packs"]);
   assert.ok(fetch.calls.some((c) => c.path === `/api/me/zones/${ZONE.zone_id}/catalogue` && c.method === "GET"));
 });
 

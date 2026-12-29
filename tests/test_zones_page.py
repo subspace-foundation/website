@@ -60,10 +60,11 @@ ARENA_OPS = {"request_arena", "arena_status", "list_my_arenas", "arena_log", "ap
              "create_arena", "list_arena_limits", "set_arena_limit"}
 # The zone link's ops the pages ask for (spec zone-link: Operations, Feature operations). The Features
 # tab installs, configures, updates and removes; it does not read a feature's log (feature_log).
-# An arena's own views (its settings, map and files) are on My arenas.
+# An arena's own views (its settings, map and files) are on My arenas. Its Zone packs part reads the
+# zone's own packs and sets their look (zone-link 0.23.0, website#360).
 OPS = {"zone_info", "list_arenas",
        "list_features", "check_feature", "install_feature", "configure_feature", "update_feature",
-       "remove_feature"}
+       "remove_feature", "list_zone_packs", "configure_zone_pack"}
 
 
 class ZonesPage(unittest.TestCase):
