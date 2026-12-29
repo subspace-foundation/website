@@ -921,9 +921,9 @@ export async function showFeatures(z, body, ctx) {
   const zid = encodeURIComponent(z.zone_id);
 
   let cat = await call(`/api/me/zones/${zid}/catalogue`);
-  const installed = await ask(z.zone_id, "list_features");
-  const arenasR = await ask(z.zone_id, "list_arenas");
-  const packsR = await ask(z.zone_id, "list_zone_packs");
+  // asked together, so a slow answer to one doesn't hold up the others
+  const [installed, arenasR, packsR] = await Promise.all([
+    ask(z.zone_id, "list_features"), ask(z.zone_id, "list_arenas"), ask(z.zone_id, "list_zone_packs")]);
   if (left() || !installed || !arenasR || (cat && ctx.common(cat))) return;
   say(vstate, "");
   const arenas = arenasR.ok ? ((arenasR.data.ok && arenasR.data.ok.arenas) || []) : [];
@@ -946,7 +946,6 @@ export async function showFeatures(z, body, ctx) {
   const catFeatures = () => (cat && cat.ok && cat.data && Array.isArray(cat.data.features) ? cat.data.features : []);
   const maps = new Map(); // arena → { tiles, regions } | null, read once per visit
   renderInstalled(installed);
-  renderZonePacks();
   renderCatalogue();
   openAsked(ctx.open || {});
 
@@ -976,7 +975,14 @@ export async function showFeatures(z, body, ctx) {
     return h;
   }
 
+  /** The installed bundles, and the zone packs after them, whose Look buttons go off while the
+      zone is blocked: each time list_features is read again. */
   function renderInstalled(r) {
+    renderBundles(r);
+    renderZonePacks();
+  }
+
+  function renderBundles(r) {
     list.replaceChildren();
     if (!r.ok) {
       list.append(el("p", "formmsg", zoneMessage(r)));
@@ -1340,7 +1346,8 @@ export async function showFeatures(z, body, ctx) {
         b.type = "button";
         b.disabled = blocked || Boolean(busy);
         b.setAttribute("aria-label", `Look of ${p.pack_id}`);
-        b.addEventListener("click", () => zonePackLook(p));
+        // the pack as zonePacks holds it now: a write's entry replaces the one first listed
+        b.addEventListener("click", () => zonePackLook(zonePacks.find((x) => x.pack_id === p.pack_id) || p));
         box.append(b);
         name.append(box);
       }
@@ -1385,9 +1392,12 @@ export async function showFeatures(z, body, ctx) {
         fresh = null;
         return p.settings;
       },
-      refused: (r) => (zoneProblem(r && r.data && r.data.error)?.code === "no_such_pack"
-        ? "The zone no longer lists this pack. Open the Bundles tab again to see its packs now."
-        : installMessage(r, zoneMessage)),
+      refused: (r) => {
+        const code = zoneProblem(r && r.data && r.data.error)?.code;
+        if (code === "no_such_pack") return "The zone no longer lists this pack. Open the Bundles tab again to see its packs now.";
+        if (code === "forbidden") return "The zone does not let your player change this pack's look. Its staff list decides who may.";
+        return installMessage(r, zoneMessage);
+      },
       onClose: closeManage,
     });
     const pick = head.querySelector("#fx-zonepack-target");

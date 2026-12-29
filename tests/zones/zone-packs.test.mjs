@@ -183,6 +183,81 @@ test("a zone pack's Look: the zone's and each arena's values, previewed and writ
   await pick.fire("change");
   await settle();
   assert.equal(value(), "hidden", "duel's own value, from the write's entry");
+  // closed and opened again, the Look starts from the written values, and a change back is sent
+  await box().button("Close").click();
+  await settle();
+  await body.querySelector(".fx-zonepacks").all().find((e) => e.tagName === "BUTTON" && e.textContent === "Look").click();
+  await settle();
+  const pick2 = body.querySelector("#fx-zonepack-target");
+  pick2.value = "duel";
+  await pick2.fire("change");
+  await settle();
+  assert.equal(value(), "hidden", "reopened: duel's written value, not the first listing's");
+  const energy = row("credits").all().find((e) => e.type === "radio" && e.value === "energy");
+  energy.checked = true;
+  await energy.fire("change");
+  await settle();
+  await box().button("Save…").click();
+  await settle();
+  assert.deepEqual(fetch.args("configure_zone_pack")[2], { pack_id: "example.shop", target: "duel", settings: { "look.credits": "energy" }, preview: true },
+    "the change back to energy is sent");
+});
+
+test("the Bundles tab asks list_features, list_arenas and list_zone_packs together", async () => {
+  let release;
+  const slow = new Promise((r) => { release = r; });
+  const fetch = site({});
+  const inner = fetch;
+  const asked = [];
+  const gated = async (path, init) => {
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    if (body && body.op === "list_features") { asked.push("list_features"); await slow; }
+    else if (body && body.op) asked.push(body.op);
+    return inner(path, init);
+  };
+  gated.calls = inner.calls;
+  const opened = openTab(gated);
+  await settle();
+  assert.ok(asked.includes("list_features") && asked.includes("list_arenas") && asked.includes("list_zone_packs"),
+    `all three asked before list_features answers: ${asked}`);
+  release();
+  const { body } = await opened;
+  await settle();
+  assert.ok(body.querySelector(".fx-zonepack-table"));
+});
+
+test("a zone pack's Look: a zone that refuses the change as forbidden says the player may not change it", async () => {
+  const fetch = site({ configure_zone_pack: () => zoneError("forbidden") });
+  const { body } = await openTab(fetch);
+  await body.querySelector(".fx-zonepacks").all().find((e) => e.tagName === "BUTTON" && e.textContent === "Look").click();
+  await settle();
+  const box = body.querySelector(".lk");
+  const r = box.all().find((e) => e.type === "radio" && e.value === "hidden");
+  r.checked = true;
+  await r.fire("change");
+  await settle();
+  await box.button("Save…").click();
+  await settle();
+  assert.match(body.textContent, /does not let your player change this pack's look/);
+  assert.doesNotMatch(body.textContent, /does not let your player see this/);
+});
+
+test("the zone packs' Look buttons go off when a later list_features says the zone is blocked", async () => {
+  const st = { blocked: false };
+  const fetch = site({
+    list_features: () => [200, { ok: { features: [TEAMS], blocked: st.blocked } }],
+    remove_feature: () => { st.blocked = true; return zoneError("blocked", { stage: null, rolled_back: false }); },
+  });
+  const { body } = await openTab(fetch);
+  const look = () => body.querySelector(".fx-zonepacks").all().find((e) => e.tagName === "BUTTON" && e.textContent === "Look");
+  assert.equal(look().disabled, false);
+  await body.button("Remove").click();
+  await settle();
+  await body.querySelector("#fx-remove-id").type_("example.teams");
+  await body.querySelector(".fx-danger").click();
+  await settle();
+  assert.match(body.textContent, /This zone is blocked/);
+  assert.equal(look().disabled, true, "Look is off once the zone is blocked");
 });
 
 test("a zone pack's Look: a refused value lands on its control, and a pack the zone dropped is said so", async () => {
