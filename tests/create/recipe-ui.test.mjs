@@ -1617,7 +1617,7 @@ test("the scoreboard's look, place and goal steps", async () => {
   own.checked = false;
   await own.fire("change");
   await t.settle();
-  assert.ok(t.labelled("Numbers"), "one colour for every number");
+  assert.ok(t.labelled("Numbers, colon and timer"), "one colour for every number, and the colon and timer");
   await t.button("Next").click();
   assert.match(t.host.textContent, /top centre of the screen, just under the energy bar \(36 units down\), clear of the client's own HUD on most screens\. Where a part of the client's own HUD or another panel is in the way, the client moves the scoreboard/);
   await t.labelled("bottom left").click();
@@ -1669,4 +1669,53 @@ test("without the live client, the scoreboard's Try it says how to turn it on", 
   for (let i = 0; i < 5; i++) await t.button("Next").click();
   assert.match(t.host.textContent, /Turn on the live client/);
   assert.equal(t.button("Show sample scores"), null);
+});
+
+test("the scoreboard's shared colour says what it colours, and goes when there's nothing", async () => {
+  const label = async (change) => {
+    const t = scoreboard();
+    await t.settle();
+    Object.assign(t.p.answers, change);
+    await t.button("Next").click();
+    await t.button("Next").click(); // How it looks
+    return ["Numbers", "Colon", "Timer", "Colon and timer", "Numbers and colon", "Numbers and timer", "Numbers, colon and timer"]
+      .filter((l) => t.labelled(l));
+  };
+  assert.deepEqual(await label({}), ["Colon"], "side by side, numbers in team colours, no timer");
+  assert.deepEqual(await label({ timer: true }), ["Colon and timer"]);
+  assert.deepEqual(await label({ layout: "list", timer: true }), ["Timer"], "a list has no colon");
+  assert.deepEqual(await label({ layout: "list" }), [], "nothing left to colour");
+  assert.deepEqual(await label({ layout: "list", teamNumbers: false }), ["Numbers"]);
+  assert.deepEqual(await label({ teamNumbers: false }), ["Numbers and colon"]);
+});
+
+test("Try it's sample is the board the design holds: an older build after Undo, or one changed by hand", async () => {
+  const t = scoreboard();
+  await t.settle();
+  await t.button("Next").click();
+  const timer = t.labelled("Show the arena's timer");
+  // An edit of the author's between the answers, so the timer is an undo step of its own.
+  t.ed.change((d) => { d.elements.push({ id: "mine", kind: "text", text: "hi", x: 0, y: 0, opts: {} }); });
+  timer.checked = true;
+  await timer.fire("change");
+  await t.settle();
+  assert.ok(t.ed.element("scoreboard-timer"));
+  t.ed.undo();
+  await t.settle();
+  assert.ok(!t.ed.element("scoreboard-timer"));
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  await t.button("Show sample scores").click();
+  let tried = t.log.tried.at(-1);
+  assert.ok(!tried.elements.some((e) => e.id === "scoreboard-timer"), "the board as the design holds it, no timer");
+  assert.equal(tried.elements.find((e) => e.id === "scoreboard-score-1").text, "{counter.scoreboard_try_1}");
+  await t.button("Show the board as designed").click();
+  // A hand change: the sample keeps it, and nothing is there twice.
+  t.ed.change((d) => { d.elements.find((e) => e.id === "scoreboard-name-1").text = "OURS"; });
+  await t.settle();
+  await t.button("Show sample scores").click();
+  tried = t.log.tried.at(-1);
+  assert.equal(tried.elements.find((e) => e.id === "scoreboard-name-1").text, "OURS");
+  const ids = tried.elements.map((e) => e.id);
+  assert.equal(new Set(ids).size, ids.length, "no element twice");
+  assert.equal(tried.elements.filter((e) => e.panel).length, 1, "one panel");
 });

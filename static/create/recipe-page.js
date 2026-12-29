@@ -591,6 +591,16 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     setTeams([...answers.teams, { freq, name: `TEAM ${n + 1}`, color: TEAM_COLORS[n % TEAM_COLORS.length] }]);
   }
 
+  // The one colour of what isn't a team's: the numbers (unless each has its team's), the colon and
+  // the timer. With none of them on the board there is nothing to colour.
+  function sharedColour() {
+    const colon = answers.layout === "versus" && answers.teams.length === 2;
+    const parts = [!answers.teamNumbers && "Numbers", colon && "Colon", answers.timer && "Timer"].filter(Boolean);
+    if (!parts.length) return null;
+    const label = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1).toLowerCase()}`;
+    return colour(label.replace(/, (\w)/g, (m, c) => `, ${c.toLowerCase()}`), "color");
+  }
+
   const SCORE_QUESTIONS = {
     teams: () => [
       ...answers.teams.map(teamRow),
@@ -607,7 +617,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       gallery("Number style"),
       field("Colours", el("div", { class: "c2-rinline" },
         check("Numbers in each team's colour", "teamNumbers", "Numbers in each team's colour"),
-        colour(answers.teamNumbers ? (answers.timer || answers.layout === "versus" ? "Colon and timer" : "Timer") : "Numbers", "color"),
+        sharedColour(),
         answers.shape === "box" ? colour("Box", "back") : null), "The names are in each team's colour."),
     ],
     place: () => placeRows("the scoreboard", SCORE_SIZES, underEnergy()),
@@ -617,7 +627,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         input({ value: answers.goalText, maxLength: NAME_MAX, placeholder: "none", "aria-label": "Word over the board" }, (v) => set("goalText", v)),
         colour("Word colour", "goalColor")), "Shown over the board for a moment; leave it empty for none."),
       ...SCORE_SOUNDS.map(soundRow),
-      el("p", { class: "c2-note", textContent: "The client doesn't say which team scored, so a goal looks the same for every team." }),
+      el("p", { class: "c2-note", textContent: "A goal rule can't tell which team scored, so a goal looks the same for every team." }),
     ],
     try: () => scoreTry(),
   };
@@ -632,10 +642,15 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     if (!trying) {
       const scores = SAMPLE_SCORES.slice(0, answers.teams.length).join(", ");
       act("Show sample scores", () => {
-        const sample = parts && sampleScoreParts(parts, answers, ed().design);
+        const d = ed().design;
+        const mineIds = (k) => new Set(cur?.[k].map((x) => x.id) ?? []);
+        const els = mineIds("elements"), rls = mineIds("rules");
+        const board = { elements: (d.elements || []).filter((e) => els.has(e.id)), counters: [],
+          rules: (d.rules || []).filter((r) => rls.has(r.id)), files: [] };
+        const sample = sampleScoreParts(board, answers, d);
         if (!sample) return;
         trying = true;
-        tryDesign(applyRecipe(ed().design, sample, ours()));
+        tryDesign(applyRecipe(d, sample, partIds(board)));
         render();
       }, `runs the board with scores of ${scores}${answers.timer ? " and a timer" : ""}, and a button for each team's goals`);
       act("A goal", () => fire({ steps: [["goal", String(answers.teams[0]?.freq ?? 0)]], every: 0.25 }), "with the board as designed: its numbers stay empty here");

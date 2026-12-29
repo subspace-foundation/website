@@ -857,8 +857,9 @@ export function sampleScoreParts(parts, a, design) {
   if (!group) return null;
   const stem = `${group.id.replace(/-/g, "_")}_try`;
   const teams = (a.teams || []).slice(0, MAX_TEAMS).map(teamOf);
-  const ids = teams.map((_, i) => `${stem}_${i + 1}`);
-  const timer = `${stem}_timer`;
+  const taken = new Set((design.counters || []).map((c) => c.id));
+  const ids = teams.map((_, i) => freeId(`${stem}_${i + 1}`, taken, new Set(), "_"));
+  const timer = freeId(`${stem}_timer`, taken, new Set(), "_");
   const swap = (text) => {
     let s = text;
     teams.forEach((t, i) => { s = s.split(`{scores.teams.${t.freq}}`).join(`{counter.${ids[i]}}`); });
@@ -939,7 +940,9 @@ export const TEAM_SCOREBOARD = {
     const box = a.shape !== "plain";
     const pad = box ? 4 : 2;
     const textH = size.h - 2 * pad;
-    const nameScale = fitScale(textH, 16);
+    // Just the text: each text's outline reaches a scaled unit round it, so it fits with it.
+    const ring = box ? 0 : 2;
+    const nameScale = fitScale(textH, 16 + ring);
     const nameW = Math.max(3, ...teams.map((t) => [...t.name].length)) * 8 * nameScale;
     const gap = Math.max(6, Math.round(size.h / 3));
     const timerH = a.timer ? Math.round(size.h * 0.8) : 0;
@@ -947,14 +950,16 @@ export const TEAM_SCOREBOARD = {
     const h = rowsH + timerH;
     // The width for a number scale `k`: the names, the scores (and between them a colon, side by
     // side), room for outlines, and the timer's 5 characters; a wide font is made smaller to fit.
-    const timerScaleAt = (k) => Math.min(k, fitScale(Math.max(4, timerH - pad), line));
+    const timerScaleAt = (k) => Math.min(k, fitScale(Math.max(4, timerH - pad), line + ring));
     const widthAt = (k) => {
       const outl = box ? 0 : 2 * Math.ceil(Math.max(k, nameScale));
       const numW = SCORE_DIGITS * advance * k;
       const rows = versus ? 2 * (nameW + numW + gap) + gap + advance * k : nameW + 2 * gap + numW;
       return Math.ceil(Math.max(rows, a.timer ? 5 * advance * timerScaleAt(k) : 0) + 2 * pad + outl);
     };
-    const num = fitWidth(fitScale(textH, line), widthAt);
+    const num = fitWidth(fitScale(textH, line + ring), widthAt);
+    // The outline's room at the board's ends (widthAt counts it).
+    const inset = pad + (box ? 0 : Math.ceil(Math.max(num, nameScale)));
     const timerScale = timerScaleAt(num);
     const w = Math.min(PANEL_MAX, widthAt(num));
     const [fx, fy] = ANCHOR_FRACTION[a.anchor] || ANCHOR_FRACTION.top;
@@ -983,16 +988,16 @@ export const TEAM_SCOREBOARD = {
       const [t0, t1] = teams;
       const c = left + w / 2, half = (advance * num) / 2 + gap / 2;
       texts.push(
-        { part: "name-1", x: left + pad, y: yName(0), text: t0.name, opts: { color: t0.color, ...edge("left"), scale: nameScale } },
+        { part: "name-1", x: left + inset, y: yName(0), text: t0.name, opts: { color: t0.color, ...edge("left"), scale: nameScale } },
         { part: "score-1", x: c - half, y: yNum(0, num), text: `{scores.teams.${t0.freq}}`, opts: numOpts(numColor(t0), "right") },
         { part: "colon", x: c, y: yNum(0, num), text: ":", opts: { ...numOpts(a.color, "center"), alpha: 0.7 } },
         { part: "score-2", x: c + half, y: yNum(0, num), text: `{scores.teams.${t1.freq}}`, opts: numOpts(numColor(t1), "left") },
-        { part: "name-2", x: left + w - pad, y: yName(0), text: t1.name, opts: { color: t1.color, ...edge("right"), scale: nameScale } },
+        { part: "name-2", x: left + w - inset, y: yName(0), text: t1.name, opts: { color: t1.color, ...edge("right"), scale: nameScale } },
       );
     } else {
       teams.forEach((t, i) => texts.push(
-        { part: `name-${i + 1}`, x: left + pad, y: yName(i * size.h), text: t.name, opts: { color: t.color, ...edge("left"), scale: nameScale } },
-        { part: `score-${i + 1}`, x: left + w - pad, y: yNum(i * size.h, num), text: `{scores.teams.${t.freq}}`, opts: numOpts(numColor(t), "right") },
+        { part: `name-${i + 1}`, x: left + inset, y: yName(i * size.h), text: t.name, opts: { color: t.color, ...edge("left"), scale: nameScale } },
+        { part: `score-${i + 1}`, x: left + w - inset, y: yNum(i * size.h, num), text: `{scores.teams.${t.freq}}`, opts: numOpts(numColor(t), "right") },
       ));
     }
     if (a.timer) {
@@ -1005,7 +1010,7 @@ export const TEAM_SCOREBOARD = {
     const goalWord = String(a.goalText ?? "").trim().slice(0, NAME_MAX);
     let goal = null;
     if (goalWord) {
-      const gs = Math.min(3, fitScale(h - 2, 16), fitScale(w - 2 * pad - 2, [...goalWord].length * 8));
+      const gs = Math.min(3, fitScale(h - 2, 18), fitScale(w - 2 * pad, [...goalWord].length * 8 + 2));
       goal = { id: id("goal"), kind: "text", parent: gid, visible: "shown", life: 1.2, fade: 0.4,
         x: left + w / 2, y: top + h / 2 - 8 + fy * 16, text: goalWord, outline: { color: "#000000", width: 1 },
         opts: { color: HEX.test(a.goalColor || "") ? a.goalColor : "#ffd060", align: "center", scale: gs, ease: 0.2, from: { scale: popScale(gs), alpha: 0 } } };

@@ -283,3 +283,27 @@ test("a wide grid font keeps the timer and the scoreboard a panel's width too", 
   assert.ok(board.elements[0].panel.w <= PANEL_MAX);
   assert.deepEqual(panelProblems(applyRecipe(blank(), board)), {});
 });
+
+test("the sample's counters keep clear of the design's own", async () => {
+  const parts = await build(answers({ timer: true }));
+  const design = { ...applyRecipe(blank(), parts), counters: [{ id: "scoreboard_try_1", from: 0, step: 1, every: 1 }, { id: "scoreboard_try_timer", from: 0, step: 1, every: 1 }] };
+  const s = sampleScoreParts(parts, answers({ timer: true }), design);
+  assert.deepEqual(s.counters.map((c) => c.id), ["scoreboard_try_1_2", "scoreboard_try_2", "scoreboard_try_timer_2"]);
+  assert.equal(s.elements.find((e) => e.id === "scoreboard-score-1").text, "{counter.scoreboard_try_1_2}");
+  assert.equal(s.rules.find((r) => r.cond?.contains === sampleGoalText(0)).actions[0].counter, "scoreboard_try_1_2");
+});
+
+test("just the text: each text with its outline fits its line and stays inside the panel", async () => {
+  for (const [layout, size] of [["versus", "l"], ["list", "l"], ["list", "s"], ["versus", "m"]]) {
+    const parts = await build(answers({ layout, size, shape: "plain", style: "client", timer: true }));
+    const g = byId(parts, "scoreboard");
+    const left = -0.5 * g.panel.w, right = left + g.panel.w;
+    const room = SCORE_SIZES.find((x) => x.id === size).h - 4;
+    for (const e of parts.elements.filter((x) => x.kind === "text" && x.id !== "scoreboard-goal")) {
+      const k = e.opts.scale;
+      const [a, b] = across(e, 8);
+      assert.ok(a - k >= left - 0.001 && b + k <= right + 0.001, `${layout} ${size}: ${e.id}'s outline inside the panel`);
+      if (e.id !== "scoreboard-timer") assert.ok(16 * k + 2 * k <= room, `${layout} ${size}: ${e.id} with its outline fits its line`);
+    }
+  }
+});

@@ -190,7 +190,7 @@ class RecipeRuntime(unittest.TestCase):
 
     def test_a_list_in_the_clients_font_shows_each_team_on_its_own_line(self):
         text = self.run_pack("score-list", "--duration", "2")
-        self.assertIn("prints: hud_panel scoreboard 110x56 tl 8 8 range 110-440 56-224", text)
+        self.assertIn("prints: hud_panel scoreboard 96x56 tl 8 8 range 96-384 56-224", text)
         seen = self.boards(text)
         self.assertEqual([texts for _, texts, _ in seen], [
             [("RED", "#ff6060", 1.0), ("0", "#ffffff", 1.0), ("BLUE", "#60a8ff", 1.0), ("0", "#ffffff", 1.0)],
@@ -198,9 +198,11 @@ class RecipeRuntime(unittest.TestCase):
         ], text)
         self.assertEqual([rects for _, _, rects in seen], [[], []], "just the text: no box, no flash")
         self.assertEqual(self.plays(text), [])
-        # Just the text: each name and score over its outline's 8 dark copies.
+        # Just the text: each name over its outline's 8 dark copies, all inside the panel (at x 100).
         first = next(line for line in text.splitlines() if "on_draw_hud draws" in line)
-        self.assertIn('"RED"', first)
+        xs = [float(x) for x in re.findall(r'text\(([\d.]+), [\d.]+, "RED"', first)]
+        self.assertEqual(len(xs), 8, first)
+        self.assertGreaterEqual(min(xs), 100, first)
 
 
 if __name__ == "__main__":

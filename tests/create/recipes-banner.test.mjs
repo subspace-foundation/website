@@ -37,7 +37,7 @@ test("the first answers make a banner from a streak of 3: a title for each strea
   assert.equal(group.fade, 0.4);
   assert.equal(group.panel.name, "streak", "a panel the player moves and resizes");
   assert.equal(group.anchor, "top");
-  assert.deepEqual([group.x, group.y], [0, 36], "just under the energy bar, so the client keeps it there");
+  assert.deepEqual([group.x, group.y], [0, 36], "just under the energy bar");
   assert.deepEqual(parts.rules.map((r) => [r.when, r.cond]), [
     ["kill.mine", { streak_is: 3 }], ["kill.mine", { streak_is: 4 }], ["kill.mine", { streak_is: 5 }], ["kill.mine", { streak_at_least: 6 }]]);
   assert.deepEqual(parts.rules.map((r) => show(r).vars), [
