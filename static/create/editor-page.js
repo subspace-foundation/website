@@ -513,15 +513,20 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     const sel = ed.element(ed.selected);
     const parent = sel?.kind === "group" && sel.one_at_a_time ? sel.id : null;
     const label = parent || GROUPS.find((x) => x.id === g).label;
+    const tool = (k) => el("button", {
+      type: "button", class: "btn btn-secondary btn-sm", textContent: KINDS[k].label,
+      onclick: () => {
+        const id = ed.add(k, k === "panel" ? "panels" : g, parent);
+        const first = imagesIn(session.files)[0];
+        if (k === "image" && first) ed.set(id, "asset", first.path);
+      },
+    });
+    const tools = TOOLS.filter((k) => (k !== "panel" && k !== "feed") || g === "hud");
+    // A feed isn't one of a one-at-a-time group's turns: add() puts it beside the group.
+    const beside = parent ? tools.filter((k) => k === "feed") : [];
     $("e-tools").replaceChildren(el("span", { class: "c2-toollabel", textContent: `Add to ${label}:` }),
-      ...TOOLS.filter((k) => (k !== "panel" && k !== "feed") || g === "hud").map((k) => el("button", {
-        type: "button", class: "btn btn-secondary btn-sm", textContent: KINDS[k].label,
-        onclick: () => {
-          const id = ed.add(k, k === "panel" ? "panels" : g, parent);
-          const first = imagesIn(session.files)[0];
-          if (k === "image" && first) ed.set(id, "asset", first.path);
-        },
-      })));
+      ...tools.filter((k) => !beside.includes(k)).map(tool),
+      ...(beside.length ? [el("span", { class: "c2-toollabel", textContent: `Beside ${parent}:` }), ...beside.map(tool)] : []));
     $("e-filter").replaceChildren(el("span", { class: "c2-toollabel", textContent: "Show:" }), ...FILTERS.map(([id, text]) => el("button", {
       type: "button", class: "btn btn-secondary btn-sm", textContent: text, "aria-pressed": filter === id ? "true" : "false",
       onclick: () => { filter = id; renderAll(false); },
@@ -933,7 +938,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       key: "one_at_a_time", section: "Motion", label: "Shows one at a time", input: "switch",
       does: "Select this group to add children. They start hidden. Showing one fades out the others.",
     });
-    if (ed.element(e.parent)?.one_at_a_time) {
+    if (ed.element(e.parent)?.one_at_a_time && e.kind !== "feed") {
       for (const key of ["life", "fade"]) fields.push({ ...fieldByKey(key), needs: null });
     }
     const look = lookNow();
