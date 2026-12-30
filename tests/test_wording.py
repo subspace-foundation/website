@@ -7,6 +7,7 @@ Where test_features.BundleWord checks a few pages and scripts, this reads all of
 template, every string in every script under static/, and every page a build writes."""
 
 import re
+import tomllib
 import unittest
 
 import build
@@ -20,8 +21,40 @@ EVERYDAY = (
     "gets their new features when you join",
 )
 
-# A bundle's own README, shown on its page: the signed bundle's text, kept as it was signed.
+# A bundle's own README, shown on its page: the signed bundle's text, kept as it was signed. Skipped
+# only while a published bundle's newest version still says "feature" in it (website#368):
+# Readmes.test_the_readme_skip_is_still_needed fails once none does, to take this skip away.
 BUNDLE_README = re.compile(r'<div class="prose about">.*?</div>', re.S)
+
+# The READMEs, as each was signed, that still say "feature". Each changes only in its bundle's next
+# version, which says "bundle". Exact: Readmes fails if one stops being listed in sources.toml or
+# stops saying it, and if any other listed README says it.
+SIGNED_SAYING_FEATURE = frozenset({
+    "features/ctf-0.1.0",
+    "features/ctf-0.2.0",
+    "features/ctf-0.2.1",
+    "features/ctf-0.2.2",
+    "features/escort-0.1.0",
+    "features/escort-0.2.0",
+    "features/escort-0.3.0",
+    "features/escort-0.4.0",
+    "features/hold-base-0.1.0",
+    "features/hold-base-0.2.1",
+    "features/time-trial-1.0.0",
+    "features/voice-menu-1.0.0",
+})
+
+
+def listed_bundles():
+    """(folder, version, published) for each bundle sources.toml lists with its own files here:
+    [[features]] are published, [[feature_candidates]] wait for the maintainer's signature."""
+    src = tomllib.loads((build.ROOT / "sources.toml").read_text("utf-8"))
+    for table, published in (("features", True), ("feature_candidates", False)):
+        for entry in src.get(table, []):
+            folder = entry.get("folder")
+            if folder:
+                toml = tomllib.loads((build.ROOT / folder / "feature.toml").read_text("utf-8"))
+                yield folder, tuple(int(n) for n in toml["version"].split(".")), published
 
 
 def visible(page: str) -> str:
@@ -68,6 +101,31 @@ class Pages(Fixture):
         self.assertEqual(hit(visible('<p><code>install_feature</code> and features.json</p>')), "")
         self.assertEqual(hit(visible('<div class="prose about"><p>comes with the feature</p></div>')), "")
         self.assertEqual(hit(visible('<p>it gets their new features when you join</p>')), "")
+
+
+class Readmes(unittest.TestCase):
+    """website#368: every bundle README sources.toml lists says "bundle", but for the signed ones it
+    can't change."""
+
+    def test_every_listed_readme_says_bundle_but_the_signed_ones(self):
+        listed = [folder for folder, _, _ in listed_bundles()]
+        self.assertGreater(len(listed), 15, "sources.toml's bundles were read")
+        saying = {f for f in listed if WORD.search((build.ROOT / f / "README.md").read_text("utf-8"))}
+        self.assertEqual(saying - SIGNED_SAYING_FEATURE, set(), "a README that isn't signed yet says feature")
+        self.assertEqual(SIGNED_SAYING_FEATURE - saying, set(),
+                         "no longer listed, or no longer says feature: take it off SIGNED_SAYING_FEATURE")
+
+    def test_the_readme_skip_is_still_needed(self):
+        # The newest published version of each bundle, by its folder without the version.
+        newest = {}
+        for folder, version, published in listed_bundles():
+            name = re.sub(r"-\d+\.\d+\.\d+$", "", folder)
+            if published and version > newest.get(name, ((), ""))[0]:
+                newest[name] = (version, folder)
+        self.assertIn("features/ctf", newest, "bundles grouped by name")
+        still = sorted(f for _, f in newest.values() if f in SIGNED_SAYING_FEATURE)
+        self.assertTrue(still, "no published bundle's newest README says feature any more: take "
+                        "BUNDLE_README out of visible() and this test away (website#368)")
 
 
 class Sources(unittest.TestCase):
