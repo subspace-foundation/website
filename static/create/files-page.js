@@ -9,7 +9,7 @@
 
 import { designLines, luaValue, readDesign, withPack, isPanelGroup, DESIGN_PATH, RUNTIME_PATH, MAIN_PATH, MAIN_LUA_STUB, DESIGN_FORMAT, RUNTIME_VERSION } from "./design.js";
 import { initScripts, splitLines, mainEnding } from "./scripts.js";
-import { GROUPS, KINDS, groupOf } from "./editor.js";
+import { GROUPS, KINDS, groupOf, eventTokensIn } from "./editor.js";
 import { fieldByKey } from "./help.js";
 import { ACTIONS, actionKind, ruleTitle } from "./rules.js";
 import { ON_TOP_LINES } from "./open.js";
@@ -402,6 +402,11 @@ export function turnLayer(design, groupId, main = undefined, scripts = {}) {
   const { turned, problems: blocked } = rulesOn(design, new Set(all.map((e) => e.id)));
   const texts = { ...scripts };
   if (typeof main === "string") texts[MAIN_PATH] = main;
+  // A show of the element whose vars name the kill (runtime 1.9.0).
+  // A Set of its text naming the kill fills from it too.
+  const eventVars = (id) => (design.rules || []).some((r) => (r.actions || []).some((a) => a.target === id
+    && ((a.act === "show" && a.vars && typeof a.vars === "object" && Object.values(a.vars).some((v) => eventTokensIn(v).length))
+      || (a.act === "set" && eventTokensIn(a.value).length))));
   const shownByRule = new Set((design.rules || []).flatMap((r) => (r.actions || []).filter((a) => a.act === "show").map((a) => a.target)));
   for (const e of all) {
     const oneOfKid = !!els.find((p) => p.id === e.parent && p.kind === "group" && p.one_at_a_time);
@@ -409,6 +414,10 @@ export function turnLayer(design, groupId, main = undefined, scripts = {}) {
       blocked.push({ id: e.id, why: "The pack's own Lua shows, hides or sets it with design.show, hide or set, which wouldn't reach it as Lua." });
     else if (isPanelGroup(e))
       blocked.push({ id: e.id, why: "The player can move it: the runtime draws it where the player put its panel, and plain Lua would draw it at its anchor." });
+    else if (e.kind === "feed")
+      blocked.push({ id: e.id, why: "It's a feed: the runtime keeps its lines, each from the kill that added it, and plain Lua beside the design can't." });
+    else if (eventTokensIn(e.text).length || eventVars(e.id))
+      blocked.push({ id: e.id, why: "It's filled from the kill that showed it ({event.…}), which the runtime keeps with the show and plain Lua beside the design can't read." });
     else if (bindingsOf({ elements: [e] }).length)
       blocked.push({ id: e.id, why: "It takes a value from the pack's look, which the runtime reads as the look changes: plain Lua would draw one value." });
     else if ((e.visible === "shown" || oneOfKid) && !shownByRule.has(e.id))

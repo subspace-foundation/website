@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.8.0. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.9.0. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -86,8 +86,29 @@
 -- writes as the design's `pack`. On a client without panels, or when the panel can't be read, the
 -- group is drawn at its anchor as before; a panel made but not readable (the pack's id changed
 -- since design.lua was written) is released. The panel is placed at load and again on on_look.
+--
+-- 1.9.0: a shown element can name the kill that showed it: {event.killer.name}, {event.killer.freq},
+-- {event.killer.ship}, the same of {event.killed...}, {event.bounty} and {event.flags}. They are
+-- read when the element is shown (in its text and its show's vars) and stay as they were then.
+-- Only a kill's moments (kill, kill.mine, streak, death) have them: shown by any other, they're empty. Tokens fill in
+-- one pass, so braces in a player's name are drawn as typed. And a `feed` element keeps the last
+-- few lines a rule showed, each from its own kill:
+--   { kind = 'feed', feed = { max = 5, newest = 'top', gap = 18, life = 4, fade = 0.5,
+--       line = { { text = '{event.killer.name}', color = 'killer' }, { text = ' killed ' },
+--                { text = '{event.killed.name}', color = 'killed' } },
+--       mine = '#60e070', enemy = '#ff6060' }, opts = { color = '#ffffff', scale = 1 } }
+-- A show of it adds a line, its parts filled then; a hide fades them all out. A part's colour is
+-- fixed when its line comes for a team's; 'feed' follows the feed's colour as it is drawn. `max` is 1 to 6
+-- lines, newest on top or at the bottom of the feed's box (max lines of `gap` units), the oldest
+-- going when a line comes past it. A line has 1 to 3 parts side by side, aligned as a text is;
+-- a part's colour is a hex colour, 'feed' (the feed's own, opts.color) or the team of 'killer' or
+-- 'killed': `mine` for my own frequency, `enemy` for another. Each line stays `life` seconds,
+-- then fades over `fade`; a new line fades in (opts.from, { alpha = 0 } by default), and lines move
+-- to their new places over opts.ease (0.15 s by default). The
+-- feed's outline and shadow are drawn for every line or, where the caps leave no room for all,
+-- for none. A feed draws on the HUD only, and isn't one of a one-at-a-time group's turns.
 
-local M = { version = '1.8.0' }
+local M = { version = '1.9.0' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -106,6 +127,8 @@ local LOOK_OPTS = { color = 'color', tint = 'color', alpha = 'number', scale = '
 local STREAK_TITLES = { [2] = 'DOUBLE KILL', [3] = 'TRIPLE KILL', [4] = 'RAMPAGE', [5] = 'UNSTOPPABLE' }
 local MAX_CALLS = 990
 local MAX_KEYED = 250
+local MAX_FEED_LINES, MAX_FEED_PARTS = 6, 3
+local EVENT_PLAYER = { name = true, freq = true, ship = true }
 local OUTLINE_DIRS = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } }
 
 local function copy(t)
@@ -182,6 +205,7 @@ function M.load(name)
   local counters = {}   -- id -> { value, running, acc }
   local boxes = {}      -- id -> { x, y } centre last drawn on the HUD, for bursts at an element
   local waiting = {}    -- id -> { { spec, at }, ... } bursts at an element not drawn yet (8 at most, 1 s old at most)
+  local feeds = {}      -- feed id -> { n, lines = { { born, hiding, n, parts = { { text, color }, ... } }, ... } }, oldest first
   local handlers = {}   -- moment -> { fn, ... } from design.on
   local chains = {}     -- 'moment|secs' -> { last, n }: that moment in a row, each within secs
   local lastChain = 0   -- the chain the last chain rule saw, for {chain} outside a shown element
@@ -288,6 +312,16 @@ function M.load(name)
       return titles[n] or (n >= 6 and (titles[6] or 'GODLIKE')) or ''
     elseif head == 'arena' then
       return oss.arena_name and oss.arena_name() or ''
+    elseif head == 'event' then
+      -- The kill that showed the element, as it was then (1.9.0).
+      local ev = vars and vars._event
+      if not ev then return nil end
+      if rest == 'bounty' or rest == 'flags' then return ev[rest] end
+      local who, what = string.match(rest, '^(%a+)%.(%a+)$')
+      if (who == 'killer' or who == 'killed') and EVENT_PLAYER[what] then
+        local p = ev[who]
+        return p and p[what]
+      end
     elseif head == 'scores' then
       local s = oss.scores and oss.scores()
       if not s then return nil end
@@ -373,6 +407,8 @@ function M.load(name)
     waiting[id] = nil
     local s = shown[id]
     if s and not s.hiding then s.hiding = now end
+    local f = feeds[id]
+    if f then for _, l in ipairs(f.lines) do l.hiding = l.hiding or now end end
   end
 
   local function exclusiveParent(e)
@@ -380,21 +416,92 @@ function M.load(name)
     if p and p.kind == 'group' and p.one_at_a_time then return p end
   end
 
-  local function show(id, vars, mode, chain)
+  -- The kill an event is, as plain values: who killed whom (name, frequency, ship), the bounty and
+  -- the flags. nil for an event that isn't a kill.
+  local function eventOf(ev)
+    if type(ev) ~= 'table' or (type(ev.killer) ~= 'table' and type(ev.killed) ~= 'table') then return nil end
+    local function player(p)
+      if type(p) ~= 'table' then return nil end
+      return { name = type(p.name) == 'string' and p.name or nil, freq = tonumber(p.freq), ship = tonumber(p.ship) }
+    end
+    return { killer = player(ev.killer), killed = player(ev.killed), bounty = tonumber(ev.bounty), flags = tonumber(ev.flags) }
+  end
+
+  local function hexOr(v, dflt)
+    if type(v) == 'string' and (string.match(v, '^#%x%x%x%x%x%x$') or string.match(v, '^#%x%x%x%x%x%x%x%x$')) then return v end
+    return dflt
+  end
+  -- A feed's settings, held to their ranges.
+  local function feedOf(e)
+    local f = type(e.feed) == 'table' and e.feed or {}
+    local function within(v, lo, hi, dflt)
+      if type(v) ~= 'number' or v ~= v then return dflt end
+      return math.max(lo, math.min(hi, v))
+    end
+    local parts = {}
+    for _, p in ipairs(type(f.line) == 'table' and f.line or {}) do
+      if #parts >= MAX_FEED_PARTS then break end
+      if type(p) == 'table' then parts[#parts + 1] = p end
+    end
+    return {
+      max = math.floor(within(f.max, 1, MAX_FEED_LINES, 5)), newest = f.newest == 'bottom' and 'bottom' or 'top',
+      gap = within(f.gap, 8, 64, 18), life = within(f.life, 0.5, 60, 4), fade = within(f.fade, 0, 2, 0.5),
+      parts = parts, mine = hexOr(f.mine, '#60e070'), enemy = hexOr(f.enemy, '#ff6060'),
+    }
+  end
+
+  -- A line for a feed, from its parts filled with the show's vars and the kill (once: what's
+  -- drawn later is plain text), each in its colour: a team's, or a hex colour, as it was then;
+  -- nil for the feed's own colour (opts.color, set or from the look), read when it's drawn.
+  local function addLine(e, filled, event)
+    local fs = feedOf(e)
+    local me = meNow()
+    local myFreq = me and me.freq
+    local parts = {}
+    for _, p in ipairs(fs.parts) do
+      local color = p.color
+      if color == 'killer' or color == 'killed' then
+        local who = event and event[color]
+        if who and who.freq ~= nil and myFreq ~= nil then color = who.freq == myFreq and fs.mine or fs.enemy
+        else color = nil end
+      else
+        color = hexOr(color, nil)
+      end
+      local text = tostring(fill(type(p.text) == 'string' and p.text or '', filled, stats.streak))
+      if text ~= '' then parts[#parts + 1] = { text = text, color = color } end
+    end
+    if #parts == 0 then return end
+    local f = feeds[e.id] or { n = 0, lines = {} }
+    feeds[e.id] = f
+    f.n = f.n + 1
+    table.insert(f.lines, { born = now, n = f.n, parts = parts })
+    while #f.lines > fs.max do table.remove(f.lines, 1) end
+  end
+
+  local function show(id, vars, mode, chain, ev)
     if not byId[id] then return end
+    local event = eventOf(ev)
+    if byId[id].kind == 'feed' then
+      local from = { _chain = chain, _event = event }
+      local filled = { _chain = chain, _event = event }
+      for k, v in pairs(vars or {}) do filled[k] = fill(v, from) end
+      addLine(byId[id], filled, event)
+      return
+    end
     local s = shown[id]
     if s and not s.hiding and mode == 'keep' then return end
     local parent = exclusiveParent(byId[id])
     if parent then
       for _, child in ipairs(children[parent.id]) do
-        if child.id ~= id then hide(child.id) end
+        -- A feed isn't one of the turns: its lines stay.
+        if child.id ~= id and child.kind ~= 'feed' then hide(child.id) end
       end
     end
     gens[id] = (gens[id] or 0) + 1
     -- Each var is filled from the event alone (its chain): never from the show's other vars,
     -- whose order pairs() doesn't fix.
-    local from = { _chain = chain }
-    local filled = { _chain = chain }
+    local from = { _chain = chain, _event = event }
+    local filled = { _chain = chain, _event = event }
     for k, v in pairs(vars or {}) do filled[k] = fill(v, from) end
     shown[id] = { born = now, vars = filled, gen = gens[id], streak = stats.streak }
   end
@@ -456,7 +563,7 @@ function M.load(name)
 
   local function run(a, ev)
     local act = a.act
-    if act == 'show' then show(a.target, a.vars, a.mode, ev and ev.chain)
+    if act == 'show' then show(a.target, a.vars, a.mode, ev and ev.chain, ev)
     elseif act == 'hide' then hide(a.target)
     elseif act == 'set' and a.counter == nil then D.set(a.target, a.field, a.value)
     elseif act == 'start' or act == 'stop' or act == 'reset' or act == 'add' or act == 'set' then
@@ -579,6 +686,14 @@ function M.load(name)
       if not s.hiding and e.life and now - s.born >= e.life then s.hiding = now end
       if s.hiding and now - s.hiding >= (e.fade or 0) then shown[id] = nil end
     end
+    for id, f in pairs(feeds) do
+      local fs = feedOf(byId[id] or {})
+      for i = #f.lines, 1, -1 do
+        local l = f.lines[i]
+        if not l.hiding and now - l.born >= fs.life then l.hiding = now end
+        if l.hiding and now - l.hiding >= fs.fade then table.remove(f.lines, i) end
+      end
+    end
     for _, er in ipairs(everyRules) do
       er.acc = er.acc + dt
       if er.acc >= er.every then
@@ -594,6 +709,15 @@ function M.load(name)
 
   local function visibleState(e)
     if e.shown_if and not lookShows(e.shown_if) then return false end
+    if e.kind == 'feed' then
+      -- Always there (its lines come and go), on the HUD only; never one of a group's turns.
+      local top = e
+      for _ = 1, 64 do
+        if not (top.parent and byId[top.parent]) then break end
+        top = byId[top.parent]
+      end
+      return (top.layer or 'hud') == 'hud', nil, nil
+    end
     if e.visible ~= 'shown' and not exclusiveParent(e) then return true, nil, nil end
     local s = shown[e.id]
     if not s then return false end
@@ -749,6 +873,12 @@ function M.load(name)
   -- group takes a key and draws nothing itself. Hidden ones take none.
   local function needs(e)
     if not visibleState(e) then return 0, 0 end
+    if e.kind == 'feed' then
+      -- A text for each part of each line, each keyed.
+      local n = 0
+      for _, l in ipairs(feeds[e.id] and feeds[e.id].lines or {}) do n = n + #l.parts end
+      return n, n
+    end
     if e.kind ~= 'group' then return 1, 1 end
     local c, k = 0, 1
     for _, ch in ipairs(children[e.id] or {}) do
@@ -769,6 +899,79 @@ function M.load(name)
       end
     end
     local me
+    -- A feed's lines (1.9.0): each part a text at its own key, in slot order in the feed's box.
+    local function drawFeed(e, x, y, fx, fy, hidingParent, k)
+      local f = feeds[e.id]
+      if not f or #f.lines == 0 then return end
+      k = k or 1
+      local fs = feedOf(e)
+      local base = optsFor(e, nil, false)
+      local s = type(base.scale) == 'number' and base.scale or 1
+      if k ~= 1 then s = s * (s > 0 and math.min(k, 16 / s) or k) end
+      local line = 16
+      if base.font and ctx.image_size then
+        local _, ih = ctx.image_size(base.font)
+        if ih then line = math.floor(ih / 6) end
+      end
+      local lh, gap = line * s, fs.gap * k
+      local align = base.align or ALIGN[fx] or 'left'
+      local af = ({ left = 0, center = 0.5, right = 1 })[align] or 0
+      local top = y - fy * fs.max * gap
+      local function width(str)
+        if type(ctx.text_width) == 'function' then
+          local ok, n = pcall(ctx.text_width, str, { font = base.font, font_advance = base.font_advance, scale = s })
+          if ok and tonumber(n) then return tonumber(n) end
+        end
+        local _, chars = string.gsub(str, '[^\128-\191]', '')
+        return chars * (base.font_advance or 8) * s
+      end
+      -- The copies beneath each part (its outline and shadow): for every part of every line, or
+      -- for none where the caps leave no room for them all and every element after the feed.
+      local copies = textCopies(field(e, 'outline'), field(e, 'shadow'), s)
+      local parts = 0
+      for _, l in ipairs(f.lines) do parts = parts + #l.parts end
+      local useKeys = keyed + parts <= MAX_KEYED
+      if #copies > 0 and not (calls + parts * #copies + callsLeft <= MAX_CALLS
+          and (not useKeys or keyed + parts * (#copies + 1) + keysLeft - parts <= MAX_KEYED)) then
+        copies = {}
+      end
+      local n, widest = #f.lines, 0
+      for i, l in ipairs(f.lines) do
+        local age = n - i  -- 0: the newest
+        local slot = fs.newest == 'bottom' and (fs.max - 1 - age) or age
+        local ty = math.floor(top + slot * gap + (gap - lh) / 2 + 0.5)
+        local hiding = l.hiding or hidingParent
+        local widths, total = {}, 0
+        for j, p in ipairs(l.parts) do widths[j] = width(p.text); total = total + widths[j] end
+        widest = math.max(widest, total)
+        local px = x - af * total
+        for j, p in ipairs(l.parts) do
+          if calls >= MAX_CALLS then return end
+          local o = copy(base)
+          o.align, o.pivot, o.scale, o.color = 'left', { 0, 0 }, s, p.color or base.color
+          o.ease = type(o.ease) == 'number' and o.ease or 0.15
+          o.from = type(o.from) == 'table' and o.from or { alpha = 0 }  -- a new line fades in
+          if hiding then o.alpha, o.ease, o.from = 0, fs.fade, nil end
+          local rawKey = e.id .. '#' .. l.n .. '~p' .. j
+          local keyName
+          if useKeys and keyed < MAX_KEYED then keyName = fitKey(rawKey); keyed = keyed + 1 end
+          o.key = keyName
+          keysLeft = keysLeft - 1
+          callsLeft = callsLeft - 1
+          for _, c in ipairs(copies) do
+            local oc = copy(o)
+            oc.color, oc.blend = c.color, nil
+            if keyName then oc.key = fitKey(rawKey .. c.suffix); keyed = keyed + 1 end
+            ctx.text(px + c.dx, ty + c.dy, p.text, oc)
+            calls = calls + 1
+          end
+          ctx.text(px, ty, p.text, o)
+          calls = calls + 1
+          px = px + widths[j]
+        end
+      end
+      boxes[e.id] = { x = x + (0.5 - af) * widest, y = top + fs.max * gap / 2, layer = layer }
+    end
     -- `k`: how much a panel the player resized grows what's in it (nil: 1).
     local function one(e, baseX, baseY, fx, fy, vars, hidingParent, genParent, streakParent, k)
       if calls >= MAX_CALLS then return end
@@ -792,6 +995,13 @@ function M.load(name)
       local kind = e.kind
       if kind == 'group' then
         for _, c in ipairs(children[e.id] or {}) do one(c, x, y, fx, fy, vars, hiding, gen, streak, k) end
+        return
+      end
+      if kind == 'feed' then
+        -- Its parts take the keys (needs counted one each), not the feed itself.
+        if keyName then keyed = keyed - 1 end
+        keysLeft = keysLeft + 1
+        drawFeed(e, x, y, fx, fy, hiding, k)
         return
       end
       callsLeft = callsLeft - 1
@@ -988,6 +1198,7 @@ function M.load(name)
   end
   function D.on_arena_leave()
     waiting = {}
+    feeds = {}
     fire('arena_leave', {})
   end
   function D.on_tick(dt) tick(dt) end

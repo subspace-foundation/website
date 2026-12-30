@@ -326,7 +326,7 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
       how.addEventListener("change", () => set("mode")(how.value === "replace" ? undefined : how.value));
       parts.push(how);
       const target = e.element(a.target);
-      if (target && target.visible !== "shown") parts.push(el("span", { class: "c2-msg err", textContent: "It's always shown: set its Shown to “When a rule shows it”." }));
+      if (target && target.visible !== "shown" && target.kind !== "feed") parts.push(el("span", { class: "c2-msg err", textContent: "It's always shown: set its Shown to “When a rule shows it”." }));
     } else if (act === "hide") {
       parts.push(elementPick(a.target, "target", "Element to hide"));
     } else if (act === "set") {

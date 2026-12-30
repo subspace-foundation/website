@@ -473,9 +473,12 @@ function editorDesign() {
 // Prints every draw call of `hook` (on_draw_hud by default) with all its arguments, tables written
 // out in key order, then "frame end": `call: text(512, 40, "Title", {align="center",key="title",...})`.
 // It is defined last, so it wraps whatever draws in that hook: the design, or the Lua a layer was
-// turned into. The first `upTo` frames only (3 unless asked): oss-pack prints a limited number of
-// lines a frame.
-const drawSpy = (hook = "on_draw_hud", upTo = 3, step = "") => `
+// turned into. The first `upTo` frames only (3 unless asked): the client's sandbox keeps at most 100
+// prints a second of host time and drops the rest. With `pace`, the lines wait in a queue and each
+// call of the hook prints at most `pace` of them (the hook runs 10 times a second, so 8 stay under
+// the cap however the frames fall in a second), and once they're all out, `spy done <count>`: a
+// reader checks it has them all.
+const drawSpy = (hook = "on_draw_hud", upTo = 3, step = "", pace = 0) => `
 local function ser(v)
   if type(v) == 'string' then return string.format('%q', v) end
   if type(v) ~= 'table' then return tostring(v) end
@@ -488,8 +491,24 @@ local function ser(v)
 end
 local spied = ${hook}
 local frames = 0
+local queue, sent, told = {}, 0, false
+local function say(line)
+  ${pace ? "queue[#queue + 1] = line" : "print(line)"}
+end
+local function flush()
+  ${pace ? `for _ = 1, ${pace} do
+    if sent >= #queue then break end
+    sent = sent + 1
+    print(queue[sent])
+  end
+  if frames > ${upTo} and sent >= #queue and not told then
+    told = true
+    print('spy done ' .. #queue)
+  end` : ""}
+end
 function ${hook}(ui)
   frames = frames + 1
+  flush()
   if frames > ${upTo} then return spied(ui) end${step}
   local spy = setmetatable({}, { __index = function(_, name)
     local f = ui[name]
@@ -497,12 +516,12 @@ function ${hook}(ui)
     return function(...)
       local parts = {}
       for i = 1, select('#', ...) do parts[i] = ser((select(i, ...))) end
-      print('call: ' .. name .. '(' .. table.concat(parts, ', ') .. ')')
+      say('call: ' .. name .. '(' .. table.concat(parts, ', ') .. ')')
       return f(...)
     end
   end })
   spied(spy)
-  print('frame end')
+  say('frame end')
 end
 `;
 const DRAW_SPY = drawSpy();
@@ -611,15 +630,17 @@ PACKS.turn_beside_after = BESIDE.after;
 
 /**
  * `d` (a whole design, rules and all) drawn as it is and after `layer` is turned into Lua, with
- * the author's `events` (authorMain's body) driving it and the spy on `hook` for 25 frames.
+ * the author's `events` (authorMain's body) driving it and the spy on `hook` for `frames` frames.
  */
-function drivenCase(d, layer, events, hook = "on_draw_hud") {
+function drivenCase(d, layer, events, hook = "on_draw_hud", frames = 25) {
   // oss-pack ticks on the wall clock, so a shake or a fade would land differently run to run. Here
-  // the design's clock moves only with the spied frames, 0.1 s each, with each frame's moments.
-  const spy = drawSpy(hook, 25, `
+  // the design's clock moves only with the spied frames, 0.1 s each, with each frame's moments;
+  // after them it stands still, so nothing drawn changes. The spy's lines are paced (drawSpy), so
+  // none is dropped however the frames fall against the client's prints-a-second cap.
+  const spy = drawSpy(hook, frames, `
   design.on_tick(0.1)
   local at = MOMENTS[frames]
-  if at then at() end`);
+  if at then at() end`, 8);
   const main = `${MAIN_LUA_STUB}
 function on_tick() end
 local function kill(k) design.fire('kill', { killer = { pid = 0 }, killed = { pid = k } }) end
@@ -704,7 +725,7 @@ const MANY_CASE = drivenCase(design({
   runtime: "1.5.1",
   elements: MANY,
   rules: [{ id: "all", when: "kill.mine", actions: MANY.map((e) => ({ act: "show", target: e.id })) }],
-}), "hud", "  [2] = function() kill(1) end,");
+}), "hud", "  [2] = function() kill(1) end,", "on_draw_hud", 3);
 PACKS.turn_many_before = MANY_CASE.before;
 PACKS.turn_many_after = MANY_CASE.after;
 // The World layer, following my ship and fading in on a key: drawn on the map, keyed to my pid.
@@ -977,6 +998,145 @@ PACKS.panel_old = { design: withPack(panelDesign(), "e2e.designer-panel_old"),
 ${PANEL_STUB}
 oss.hud_panel = nil
 ` };
+
+// Runtime 1.9.0: kills from several players, read into a feed and into texts with the kill's
+// tokens. Names with braces are drawn as typed; the third kill is my own death; the fourth's
+// killer has no frequency, so his part takes the feed's colour. "kills" keeps 3 lines, newest on
+// top, coloured by team (I'm on frequency 0) and the feed's colour a name ("yellow"); "low" keeps
+// 2, newest at the bottom, in a hex colour of its own.
+// oss-pack draws on the wall clock, so these packs move the design's clock from the draw hook
+// instead, 0.1 s a frame, and fire each frame's kills (KILLS[frame]): what's drawn is the same run
+// to run. Each frame in `snaps` prints every text drawn but black outlines (oss-pack keeps 100
+// prints a second), `fd: "Text"@x,y{color=...,key=...,alpha=...}`; every frame prints
+// `count <frame>: <calls> keyed <n>` after them.
+const killFeed = (line, extra = {}) => ({ max: 3, newest: "top", gap: 18, life: 1.05, fade: 0.3, mine: "#00ff00", enemy: "#ff0000", line, ...extra });
+const FEED_PARTS = [{ text: "{event.killer.name}", color: "killer" }, { text: " > ", color: "feed" }, { text: "{event.killed.name}", color: "killed" }];
+const feedMain = (kills, snaps) => `${MAIN_LUA_STUB}
+function on_tick() end
+local function kill(killer, killed, bounty) design.fire('kill', { killer = killer, killed = killed, bounty = bounty }) end
+local KILLS = {
+${kills}
+}
+local SNAP = { ${snaps.map((f) => `[${f}] = true`).join(", ")} }
+local frames = 0
+function on_draw_hud(ui)
+  frames = frames + 1
+  design.on_tick(0.1)
+  if KILLS[frames] then KILLS[frames]() end
+  local due = SNAP[frames]
+  local seen, n, keyed = {}, 0, 0
+  local spy = setmetatable({ text = function(x, y, s, o)
+    n = n + 1
+    if o and o.key then keyed = keyed + 1 end
+    if due and not (o and o.color == '#000000') then seen[#seen + 1] = string.format('fd: %q@%s,%s{color=%s,key=%s,alpha=%s}', s, tostring(x), tostring(y),
+      tostring(o and o.color), tostring(o and o.key), tostring(o and o.alpha)) end
+    return ui.text(x, y, s, o)
+  end }, { __index = ui })
+  design.on_draw_hud(spy)
+  if due then
+    print('snap ' .. frames)
+    for _, l in ipairs(seen) do print(l) end
+  end
+  print('count ' .. frames .. ': ' .. n .. ' keyed ' .. keyed)
+end
+`;
+// Frame f's clock is 0.1 f: kills at 0.2, 0.3, 0.4 and 0.5 s.
+const KILLS = `  [2] = function() kill({ pid = 1, name = 'Rival', freq = 1, ship = 2 }, { pid = 2, name = '{me.name}', freq = 0 }, 50) end,
+  [3] = function() kill({ pid = 0, name = 'Me', freq = 0, ship = 1 }, { pid = 3, name = 'Br{ace}s', freq = 1 }, 20) end,
+  [4] = function() kill({ pid = 4, name = 'Cat{event.bounty}', freq = 2 }, { pid = 0, name = 'Me', freq = 0 }, 0) end,
+  [5] = function() kill({ pid = 1, name = 'Rival' }, { pid = 5, name = 'Dee', freq = 1 }, 5) end,`;
+PACKS.feed = {
+  design: design({
+    elements: [
+      { id: "kills", kind: "feed", layer: "hud", anchor: "top-right", x: -10, y: 40, feed: killFeed(FEED_PARTS),
+        opts: { color: "yellow" }, outline: { color: "#000000", width: 1 } },
+      { id: "low", kind: "feed", layer: "hud", anchor: "bottom-left", x: 10, y: -10,
+        feed: killFeed([{ text: "{event.killed.name}", color: "#ffcc00" }], { max: 2, newest: "bottom", gap: 20 }) },
+      { id: "who", kind: "text", layer: "hud", anchor: "top-left", x: 10, y: 10, visible: "shown", life: 3,
+        text: "{event.killer.name} > {event.killed.name} ${event.bounty} f{event.killer.freq}/{event.killed.freq} s{event.killer.ship}" },
+      { id: "dead", kind: "text", layer: "hud", anchor: "top-left", x: 10, y: 30, visible: "shown", life: 3, text: "Killed by {event.killer.name}" },
+      { id: "onload", kind: "text", layer: "hud", anchor: "top-left", x: 10, y: 50, visible: "shown", life: 5, text: "[{event.killer.name}|{vars.k}]" },
+    ],
+    rules: [
+      { id: "feed", when: "kill", actions: [{ act: "show", target: "kills" }, { act: "show", target: "low" }, { act: "show", target: "who" }] },
+      { id: "died", when: "death", actions: [{ act: "show", target: "dead" }] },
+      { id: "start", when: "load", actions: [{ act: "show", target: "onload", vars: { k: "{event.bounty}x" } }] },
+    ],
+  }),
+  // At 0.3 s (2 kills), 0.6 s (all 4), 1.5 s (the second and third fading: they went at 1.35 and
+  // 1.45; the fourth goes at 1.55) and 2.0 s (all gone at 1.85).
+  main: feedMain(KILLS, [3, 6, 15, 20]),
+};
+// A full feed of 6 lines of 3 parts with an outline: 18 texts and 144 copies, all keyed. Before it,
+// outlined texts take keys first: where the keys or calls can't take all the feed's copies it draws
+// none, and never fewer than its lines.
+const fullFeed = (texts) => design({
+  elements: [
+    ...Array.from({ length: texts }, (_, i) => ({ id: `t${i}`, kind: "text", layer: "hud", anchor: "top-left", x: i % 1000, y: 300,
+      text: "x", outline: { color: "#000000", width: 1 } })),
+    { id: "kills", kind: "feed", layer: "hud", anchor: "top-right", x: -10, y: 40, feed: killFeed(FEED_PARTS, { max: 6, life: 10 }),
+      opts: { color: "#ffffff" }, outline: { color: "#000000", width: 1 } },
+  ],
+  rules: [{ id: "feed", when: "kill", actions: [{ act: "show", target: "kills" }] }],
+});
+// Seven kills in the first seven frames; the feed keeps the last six.
+const SEVEN = Array.from({ length: 7 }, (_, i) => `  [${i + 1}] = function() kill({ pid = 1, name = 'Rival${i}', freq = 1 }, { pid = 2, name = 'Dee', freq = 0 }) end,`).join("\n");
+// Where a feed isn't drawn as the others: in a one-at-a-time group ("pop"), whose turn passing to
+// "a" (a key at frame 3) leaves the feed's line; and in a group on the map ("far"), drawn nowhere.
+PACKS.feed_places = {
+  design: design({
+    elements: [
+      { id: "pop", kind: "group", layer: "hud", anchor: "top-left", x: 100, y: 100, one_at_a_time: true },
+      { id: "a", kind: "text", parent: "pop", text: "A" },
+      { id: "kills", kind: "feed", parent: "pop", feed: killFeed([{ text: "{event.killer.name}", color: "feed" }], { life: 10 }) },
+      { id: "w", kind: "group", layer: "world", follow: "me" },
+      { id: "far", kind: "feed", parent: "w", feed: killFeed([{ text: "FAR {event.killer.name}", color: "feed" }], { life: 10 }) },
+    ],
+    rules: [
+      { id: "feed", when: "kill", actions: [{ act: "show", target: "kills" }, { act: "show", target: "far" }] },
+      { id: "turn", when: "key.F5", actions: [{ act: "show", target: "a" }] },
+    ],
+  }),
+  main: feedMain(`  [2] = function() kill({ pid = 1, name = 'Rival', freq = 1 }, { pid = 0, name = 'Me', freq = 0 }) end,
+  [3] = function() design.fire('key.F5', {}) end,`, [5]),
+};
+PACKS.feed_full = { design: fullFeed(0), main: feedMain(SEVEN, [9]) };
+PACKS.feed_keys = { design: fullFeed(10), main: feedMain(SEVEN, []) };
+PACKS.feed_crowded = { design: fullFeed(100), main: feedMain(SEVEN, []) };
+// In a panel the player made twice as big: the feed's lines grow with it.
+PACKS.feed_panel = {
+  design: withPack(design({
+    elements: [
+      { id: "foot", kind: "group", layer: "hud", anchor: "bottom-left", x: 10, y: -10, panel: { w: 60, h: 20, name: "foot" } },
+      { id: "kills", kind: "feed", layer: "hud", parent: "foot", feed: killFeed([{ text: "{event.killer.name}", color: "killer" }], { max: 2 }),
+        opts: { color: "#ffffff" } },
+    ],
+    rules: [{ id: "feed", when: "kill", actions: [{ act: "show", target: "kills" }] }],
+  }), "e2e.designer-feed_panel"),
+  main: `${MAIN_LUA_STUB}
+${panelStub("e2e.designer-feed_panel", 2)}
+local was_tick2 = on_tick
+local fired = false
+function on_tick(dt)
+  was_tick2(dt)
+  if not fired and t >= 0.2 then fired = true; design.fire('kill', { killer = { pid = 1, name = 'Rival', freq = 1 }, killed = { pid = 0, name = 'Me', freq = 0 } }) end
+end
+local was_draw = on_draw_hud
+local told = false
+function on_draw_hud(ui)
+  local text = ui.text
+  ui.text = function(x, y, s, o)
+    if not told and s == 'Rival' then
+      told = true
+      print(string.format('feed_text %s@%s,%s scale %g', s, tostring(x), tostring(y), o.scale))
+    end
+    return text(x, y, s, o)
+  end
+  was_draw(ui)
+  ui.text = text
+end
+`,
+};
 
 // The smallest valid WAV: 1 sample of silence, 8 kHz mono 8-bit.
 function silence() {

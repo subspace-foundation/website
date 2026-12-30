@@ -5,7 +5,7 @@
 // anything else is refused with its line, never run. No DOM here.
 
 export const DESIGN_FORMAT = 1;
-export const RUNTIME_VERSION = "1.8.0";
+export const RUNTIME_VERSION = "1.9.0";
 export const DESIGN_PATH = "scripts/designer/design.lua";
 export const RUNTIME_PATH = "scripts/designer/runtime.lua";
 export const MAIN_PATH = "scripts/main.lua";
@@ -30,7 +30,7 @@ const HEADER = `-- Made by the Foundation pack creator. Plain values only, so th
 
 // Keys are written in this order, then any others alphabetically, so the same design is the same text.
 const KEY_ORDER = [
-  "format", "runtime", "pack", "id", "kind", "layer", "parent", "anchor", "follow", "x", "y", "x2", "y2", "w", "h", "panel",
+  "format", "runtime", "pack", "id", "kind", "layer", "parent", "anchor", "follow", "x", "y", "x2", "y2", "w", "h", "panel", "feed",
   "text", "asset", "title", "visible", "shown_if", "life", "fade", "opts", "outline", "shadow", "shake", "states", "test", "when", "within", "cond", "actions",
   "act", "target", "mode", "vars", "field", "value", "counter", "spec", "volume", "pitch", "key", "place",
   "loop", "crossfade", "from", "step", "every", "stop_at", "remember", "elements", "counters", "rules", "keys",

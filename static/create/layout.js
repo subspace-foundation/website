@@ -78,6 +78,18 @@ export function layoutBoxes(design, { width, height, images = {} }) {
       const align = o.align || (fx === 0.5 ? "center" : fx === 1 ? "right" : "left");
       left = x - (align === "center" ? w / 2 : align === "right" ? w : 0);
       top = y - fy * lh;
+    } else if (e.kind === "feed") {
+      // Its box: its lines' height, and as wide as a line of sample names, roughly.
+      const f = e.feed || {};
+      const lines = Math.min(6, Math.max(1, Math.floor(f.max ?? 5)));
+      const gap = Math.min(64, Math.max(8, f.gap ?? 18));
+      const sample = (Array.isArray(f.line) ? f.line : []).slice(0, 3).map((p) => String(p?.text ?? "").replace(/\{event\.[^}]*name\}/g, "Pilot").replace(/\{[^}]*\}/g, "00")).join("");
+      w = [...sample].length * (o.font_advance || ROUGH_CHAR) * s;
+      h = lines * gap;
+      rough = true;
+      const align = o.align || (fx === 0.5 ? "center" : fx === 1 ? "right" : "left");
+      left = x - (align === "center" ? w / 2 : align === "right" ? w : 0);
+      top = y - fy * h;
     } else if (e.kind === "line") {
       const x2 = baseX + (e.x2 || 0), y2 = baseY + (e.y2 || 0);
       out.push({ id: e.id, layer, kind: e.kind, x: Math.min(x, x2), y: Math.min(y, y2), w: Math.abs(x2 - x), h: Math.abs(y2 - y),
