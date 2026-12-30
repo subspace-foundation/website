@@ -80,6 +80,8 @@ test("an element state's look test needs 1.10.0, and a save writes its setting's
   assert.deepEqual(bindingProblems(stateTest({ look: "flags", equals: true, default: [true, false] }), look, []),
     [{ id: "t", key: "states", state: 0, message: "flags has a value for each team now, so it can't say whether this state applies: pick another setting." }]);
   assert.deepEqual(bindingProblems(stateTest({ look: "" }), look, []).map((p) => p.message), ["Pick a look setting and the value it must have."]);
+  assert.deepEqual(bindingProblems(stateTest({ look: "accent", equals: "#FF0000", default: "#FF0000" }), look, []).map((p) => p.message),
+    ["accent is a colour setting now, and a state tests an on/off, choice or variant one: it tests the default written with it."]);
   assert.deepEqual(bindingProblems(stateTest(bindShown(s("sounds"), "off")), look, []), []);
   assert.deepEqual(bindingProblems({ ...blank(), elements: [{ id: "t", kind: "text", states: [{ test: { counter: "c", below: 1 } }] }] }, look, []), [],
     "a state without a look test");

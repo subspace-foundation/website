@@ -94,6 +94,27 @@ export function toolbarFor(g, sel) {
   return { label: parent || GROUPS.find((x) => x.id === g).label, parent, add: tools.filter((k) => !beside.includes(k)), beside };
 }
 
+/**
+ * The Layers list's look badges from bindingProblems: element id -> { text, title }. `title` has
+ * every problem of the element; `text` says what they are: a field drawn from its default, a
+ * state's look test, or both.
+ */
+export function lookIssuesOf(problems) {
+  const by = new Map();
+  for (const p of problems) {
+    if (!p.id) continue;
+    const at = by.get(p.id) ?? { fields: false, states: false, messages: [] };
+    at[p.key === "states" ? "states" : "fields"] = true;
+    at.messages.push(p.message);
+    by.set(p.id, at);
+  }
+  return new Map([...by].map(([id, at]) => [id, {
+    text: at.fields && at.states ? "Its look values and a state's look test have problems"
+      : at.states ? "A state's look test can't be read as written" : "Can't take its look value: draws the default",
+    title: at.messages.join("\n"),
+  }]));
+}
+
 /** Whether element `e` in group `parent` has a turn's own Life and Fade: a one-at-a-time group's
  *  child does, except a feed, whose lines have their own (feed.life and feed.fade). */
 export const hasTurnTiming = (e, parent) => !!parent?.one_at_a_time && e.kind !== "feed";
@@ -193,7 +214,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   let filter = "all";
   let openHelp = null;
   let lastProblem = null; // { key, message }
-  let lookIssues = new Map(); // element id -> why a value it takes from the look can't be read
+  let lookIssues = new Map(); // element id -> its look badge, { text, title } (lookIssuesOf)
   let fromInspector = false;
   let saveTimer = null;
   let lastZip = 0;
@@ -486,8 +507,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   function renderLayers() {
     const box = $("e-layers");
-    lookIssues = new Map();
-    for (const p of bindingProblems(ed.design, lookNow(), pathsNow())) if (p.id) lookIssues.set(p.id, p.message);
+    lookIssues = lookIssuesOf(bindingProblems(ed.design, lookNow(), pathsNow()));
     box.replaceChildren(...GROUPS.map((g) => {
       const head = el("h3", { class: "c2-lgroup", textContent: g.label });
       if (g.later) return el("div", { class: "c2-lblock" }, head, el("p", { class: "c2-note", textContent: g.later }));
@@ -507,7 +527,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         onclick: () => ed.select(e.id) },
         el("span", { class: "c2-lid", textContent: e.id }),
         el("span", { class: "c2-lkind", textContent: `${KINDS[e.kind]?.label ?? e.kind} · ${appears(e)}` }),
-        lookIssues.has(e.id) ? el("span", { class: "c2-lwarn", textContent: "Can't take its look value: draws the default", title: lookIssues.get(e.id) }) : null),
+        lookIssues.has(e.id) ? el("span", { class: "c2-lwarn", textContent: lookIssues.get(e.id).text, title: lookIssues.get(e.id).title }) : null),
       el("span", { class: "c2-lacts" },
         act(hidden ? "Show on the stage" : "Hide on the stage", hidden ? "Show" : "Hide", () => ed.toggleHidden(e.id),
           { "aria-pressed": hidden ? "true" : "false" }),

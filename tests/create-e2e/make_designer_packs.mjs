@@ -864,8 +864,8 @@ function lookRulesDesign() {
   rule("voice", "sounds/voice.wav", "voice");
   rule("tones", "sounds/tone.wav", "tones");
   rule("always", "sounds/always.wav", null);
-  // Written by hand (the When tab makes none of these): a test naming no setting, or an empty one,
-  // or no value never passes.
+  // Written by hand (the When tab makes none of these): a test that isn't a table, names no
+  // setting or an empty one, or has no value never passes.
   ed.design.rules.push({ id: "no-key", when: "key.F5", cond: { look: { equals: "voice" } }, actions: [{ act: "sound", asset: "sounds/bad.wav" }] },
     { id: "not-table", when: "key.F5", cond: { look: "sounds" }, actions: [{ act: "sound", asset: "sounds/bad.wav" }] },
     { id: "empty-key", when: "key.F5", cond: { look: { look: "", equals: "voice", default: "voice" } }, actions: [{ act: "sound", asset: "sounds/bad.wav" }] },

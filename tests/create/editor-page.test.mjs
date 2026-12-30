@@ -1,7 +1,7 @@
 // The design editor page's own helpers, which need no DOM: the pack-size line and sound lengths.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { packSizeNote, soundSeconds, effectControl, panelControl, toolbarFor, hasTurnTiming } from "../../static/create/editor-page.js";
+import { packSizeNote, soundSeconds, effectControl, panelControl, toolbarFor, hasTurnTiming, lookIssuesOf } from "../../static/create/editor-page.js";
 import { wavBytes, soundPath, TONES, TONE_RATE } from "../../static/create/sounds.js";
 import { fieldByKey, fieldProblem, EFFECTS } from "../../static/create/help.js";
 import { ogg } from "./ogg.mjs";
@@ -181,4 +181,13 @@ test("a one-at-a-time group's child has a turn's Life and Fade, except a feed", 
   assert.equal(hasTurnTiming({ kind: "feed" }, turns), false, "its lines have feed.life and feed.fade");
   assert.equal(hasTurnTiming({ kind: "text" }, { id: "g", kind: "group" }), false);
   assert.equal(hasTurnTiming({ kind: "text" }, undefined), false);
+});
+
+test("the Layers list's look badge keeps every problem of an element, and says what they are", () => {
+  const field = { id: "a", key: "opts.color", message: "The look has no setting x now, so this draws its default." };
+  const state = { id: "a", key: "states", state: 0, message: "Pick a look setting and the value it must have." };
+  assert.deepEqual([...lookIssuesOf([field])], [["a", { text: "Can't take its look value: draws the default", title: field.message }]]);
+  assert.deepEqual([...lookIssuesOf([{ ...state, id: "b" }])], [["b", { text: "A state's look test can't be read as written", title: state.message }]]);
+  assert.deepEqual(lookIssuesOf([field, state]).get("a"), { text: "Its look values and a state's look test have problems", title: `${field.message}\n${state.message}` });
+  assert.equal(lookIssuesOf([{ rule: 0, action: 0, key: "asset", message: "m" }]).size, 0, "a rule's sound isn't an element's");
 });

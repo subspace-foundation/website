@@ -183,7 +183,8 @@ export const isLookTest = (b) => !!b && typeof b === "object" && !Array.isArray(
   && typeof b.look === "string" && b.look !== "" && b.equals !== undefined && b.equals !== null;
 
 /**
- * Why a rule's look test (its cond.look, shaped as a shown_if) won't test what it says now, or
+ * Why a look test (a rule's cond.look, or with `what` "state" a state's test.look, shaped as a
+ * shown_if) won't test what it says now, or
  * null: not a test of one setting's value, its setting removed, retyped or given a value for each
  * team, or its value no longer one of the setting's. The runtime then tests the default written.
  */
