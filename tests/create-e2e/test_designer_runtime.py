@@ -672,12 +672,15 @@ class DesignerRuntime(unittest.TestCase):
     def test_a_feeds_burst_flags_and_ship_and_leaving_the_arena(self):
         text, counts = self.feed_counts("feed_more", 6)
         snaps = self.snaps(text)
-        # The client's own hooks: a kill with flags and the killed player's ship.
+        # Through the design's own on_kill hook: a kill with flags and the killed player's ship.
         self.assertEqual(snaps[3], ['"Rival 3 s4"@934,41{color=#ffffff,key=kills#1~p1,alpha=nil}'], text)
         # The burst the same rule aimed at the feed waited for its first draw (frame 2, the kill's),
-        # then went at its middle: 80 wide from 934, and 3 lines of 18 from 40.
-        self.assertEqual(re.findall(r"\[\s*([\d.]+)s\] bursts 5 squares at \(974, 67\) in the HUD", text), ["0.10"], text)
+        # then went at its middle: 80 wide from 934, and 3 lines of 18 from 40. Placed by frame, not
+        # by the clock: after frame 1's count and before frame 2's.
         self.assertEqual(len(re.findall(r"bursts ", text)), 1, text)
+        burst = text.index("bursts 5 squares at (974, 67) in the HUD")
+        self.assertLess(text.index("prints: count 1: "), burst, text)
+        self.assertLess(burst, text.index("prints: count 2: "), text)
         # Leaving the arena clears the feed's lines at once (no fade).
         self.assertEqual(snaps[5], [], text)
         self.assertEqual(counts[5], (0, 0))
