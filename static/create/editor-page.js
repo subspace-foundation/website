@@ -80,6 +80,23 @@ const ANCHOR_NAMES = {
   right: "middle right", "bottom-left": "bottom left", bottom: "bottom centre", "bottom-right": "bottom right",
 };
 const TOOLS = ["text", "image", "rect", "line", "panel", "feed"];
+
+/**
+ * The toolbar for adding to Layers group `g` with element `sel` selected: { label, parent, add,
+ * beside }. A selected one-at-a-time group is the parent new elements go in (`label`, else the
+ * Layers group's). Panels and feeds are HUD only. A feed is never one of such a group's turns, as
+ * add() puts it beside the group, so with one selected it is offered `beside` it, apart.
+ */
+export function toolbarFor(g, sel) {
+  const parent = sel?.kind === "group" && sel.one_at_a_time ? sel.id : null;
+  const tools = TOOLS.filter((k) => (k !== "panel" && k !== "feed") || g === "hud");
+  const beside = parent ? tools.filter((k) => k === "feed") : [];
+  return { label: parent || GROUPS.find((x) => x.id === g).label, parent, add: tools.filter((k) => !beside.includes(k)), beside };
+}
+
+/** Whether element `e` in group `parent` has a turn's own Life and Fade: a one-at-a-time group's
+ *  child does, except a feed, whose lines have their own (feed.life and feed.fade). */
+export const hasTurnTiming = (e, parent) => !!parent?.one_at_a_time && e.kind !== "feed";
 const FILTERS = [["all", "All"], ["hud", "HUD"], ["world", "World"], ["under", "Under"]];
 
 /**
@@ -510,9 +527,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   function renderTools() {
     const g = targetGroup();
-    const sel = ed.element(ed.selected);
-    const parent = sel?.kind === "group" && sel.one_at_a_time ? sel.id : null;
-    const label = parent || GROUPS.find((x) => x.id === g).label;
+    const { label, parent, add, beside } = toolbarFor(g, ed.element(ed.selected));
     const tool = (k) => el("button", {
       type: "button", class: "btn btn-secondary btn-sm", textContent: KINDS[k].label,
       onclick: () => {
@@ -521,11 +536,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         if (k === "image" && first) ed.set(id, "asset", first.path);
       },
     });
-    const tools = TOOLS.filter((k) => (k !== "panel" && k !== "feed") || g === "hud");
-    // A feed isn't one of a one-at-a-time group's turns: add() puts it beside the group.
-    const beside = parent ? tools.filter((k) => k === "feed") : [];
     $("e-tools").replaceChildren(el("span", { class: "c2-toollabel", textContent: `Add to ${label}:` }),
-      ...tools.filter((k) => !beside.includes(k)).map(tool),
+      ...add.map(tool),
       ...(beside.length ? [el("span", { class: "c2-toollabel", textContent: `Beside ${parent}:` }), ...beside.map(tool)] : []));
     $("e-filter").replaceChildren(el("span", { class: "c2-toollabel", textContent: "Show:" }), ...FILTERS.map(([id, text]) => el("button", {
       type: "button", class: "btn btn-secondary btn-sm", textContent: text, "aria-pressed": filter === id ? "true" : "false",
@@ -938,7 +950,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       key: "one_at_a_time", section: "Motion", label: "Shows one at a time", input: "switch",
       does: "Select this group to add children. They start hidden. Showing one fades out the others.",
     });
-    if (ed.element(e.parent)?.one_at_a_time && e.kind !== "feed") {
+    if (hasTurnTiming(e, ed.element(e.parent))) {
       for (const key of ["life", "fade"]) fields.push({ ...fieldByKey(key), needs: null });
     }
     const look = lookNow();

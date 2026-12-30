@@ -4,6 +4,7 @@
 //   { look = "<setting key>", default = <the setting's default> }   colour, text, opacity, size, anchor
 //   { look = "<key>", team = 1, default = {...} }                    a per_team setting's team 1 (else mine)
 //   shown_if = { look = "<key>", equals = <value>, default = <the setting's default> }
+//   a rule's cond.look, the same: the rule runs only while equal (runtime 1.10.0)
 //   { set = "<variant set>", file = "flag.png", default = "<the default variant's path>" }
 //
 // The setting's default is written beside each binding, so design.lua stays plain data and the
@@ -176,6 +177,24 @@ export function bindingProblem(key, b, look, paths) {
   return null;
 }
 
+/**
+ * Why a rule's look test (its cond.look, shaped as a shown_if) won't test what it says now, or
+ * null: not a test of one setting's value, its setting removed, retyped or given a value for each
+ * team, or its value no longer one of the setting's. The runtime then tests the default written.
+ */
+export function lookTestProblem(b, look) {
+  if (!b || typeof b !== "object" || Array.isArray(b) || typeof b.look !== "string" || b.equals === undefined)
+    return "Pick a look setting and the value it must have.";
+  if (!look || look.problems?.length) return null;
+  const s = look.settings.find((x) => x.key === b.look);
+  if (!s) return `The look has no setting ${b.look} now, so this tests the default written with it.`;
+  if (!BIND.shown_if.types.includes(s.type))
+    return `${b.look} is ${a(TYPE_WORDS[s.type])} setting now, and a rule tests an on/off, choice or variant one: it tests the default written with it.`;
+  if (s.per_team) return `${b.look} has a value for each team now, so it can't say whether this rule runs: pick another setting.`;
+  if (!shownValues(s, look).some((v) => v.value === b.equals)) return `${b.look} can't be ${JSON.stringify(b.equals)} now: pick the value again.`;
+  return null;
+}
+
 /** The values a shown_if can be equal to for setting `s`: [{ value, name }]. */
 export function shownValues(s, look) {
   if (s.type === "bool") return [{ value: true, name: "on" }, { value: false, name: "off" }];
@@ -222,8 +241,9 @@ export function withLookDefaults(design, look) {
       else e[key] = fresh(key, b);
     }
   }
-  for (const r of d.rules || []) for (const a of r.actions || []) {
-    if (a.act === "sound" && isBinding(a.asset)) a.asset = fresh("asset", a.asset);
+  for (const r of d.rules || []) {
+    for (const a of r.actions || []) if (a.act === "sound" && isBinding(a.asset)) a.asset = fresh("asset", a.asset);
+    if (isBinding(r.cond?.look) && r.cond.look.set === undefined) r.cond.look = fresh("shown_if", r.cond.look);
   }
   return d;
 }

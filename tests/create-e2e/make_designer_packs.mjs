@@ -845,6 +845,63 @@ function on_tick(dt)
 end
 ${drawSpy("on_draw_hud", 12)}`);
 
+// Rules that test the look (runtime 1.10.0), as website#212's Multi Kill "Sounds" setting: a choice
+// of voice, tones or off, and one rule for each that plays its sound on F5, made with the When
+// tab's own operations. The manifest's default (voice) differs from the one written in design.lua
+// (tones, from an older look), so which rule runs shows which value the runtime tested.
+const RULE_SETTINGS = [{ key: "sounds", type: "choice", name: "Sounds", default: "voice",
+  choices: [{ id: "voice", name: "Voice" }, { id: "tones", name: "Tones" }, { id: "off", name: "Off" }] }];
+const RULE_SOUNDS = ["sounds/voice.wav", "sounds/tone.wav", "sounds/always.wav"];
+function lookRulesDesign() {
+  const older = loadLook(RULE_SETTINGS.map((x) => ({ ...x, default: "tones" })), undefined, RULE_SOUNDS);
+  if (older.problems.length) throw new Error(`the e2e look: ${JSON.stringify(older.problems)}`);
+  const sounds = older.settings[0];
+  const ed = new Editor({ format: DESIGN_FORMAT, runtime: "1.1.0", elements: [], counters: [], rules: [] });
+  const rule = (id, asset, equals) => {
+    ed.addRule({ id, when: "key.F5", actions: [{ act: "sound", asset }] });
+    if (equals) ed.setCond(ed.design.rules.length - 1, { look: bindShown(sounds, equals) });
+  };
+  rule("voice", "sounds/voice.wav", "voice");
+  rule("tones", "sounds/tone.wav", "tones");
+  rule("always", "sounds/always.wav", null);
+  ed.design.keys = ["F5"];
+  if (ed.design.runtime !== "1.10.0") throw new Error(`a look test moves the design to 1.10.0, not ${ed.design.runtime}`);
+  return ed.design;
+}
+const lookRulesPack = (main) => ({ design: lookRulesDesign(), main, sounds: RULE_SOUNDS, look: { setting: RULE_SETTINGS } });
+// oss.look gives the manifest's default: voice.
+PACKS.look_rules = lookRulesPack(MAIN_LUA_STUB);
+// A client without oss.look: the default written in design.lua, tones.
+PACKS.look_rules_none = lookRulesPack("oss.look = nil\n" + MAIN_LUA_STUB);
+// The zone turns the sounds off at 0.5 s, then to a value of the wrong kind at 1 s: off runs
+// neither rule, and a number tests the written default (tones).
+PACKS.look_rules_change = lookRulesPack(`local real = oss.look
+local alt = nil
+oss.look = function()
+  if alt then return alt end
+  return real()
+end
+${MAIN_LUA_STUB}
+local t, step = 0, 0
+local tick = on_tick
+function on_tick(dt)
+  tick(dt)
+  t = t + dt
+  if t >= 0.5 and step == 0 then
+    step = 1
+    alt = real()
+    alt.sounds = 'off'
+    print('sounds off')
+    on_look({ 'sounds' })
+  elseif t >= 1 and step == 1 then
+    step = 2
+    alt.sounds = 5
+    print('sounds 5')
+    on_look({ 'sounds' })
+  end
+end
+`);
+
 // Groups the player can move (runtime 1.8.0). oss-pack has no HUD panels, so the pack's own Lua
 // stands in for the client: oss.hud_panel prints what it was asked and refuses the radar's name, as
 // the client does, and ui.slot gives the panels where "the player" put them, for this pack's id

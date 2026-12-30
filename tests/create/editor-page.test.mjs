@@ -1,7 +1,7 @@
 // The design editor page's own helpers, which need no DOM: the pack-size line and sound lengths.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { packSizeNote, soundSeconds, effectControl, panelControl } from "../../static/create/editor-page.js";
+import { packSizeNote, soundSeconds, effectControl, panelControl, toolbarFor, hasTurnTiming } from "../../static/create/editor-page.js";
 import { wavBytes, soundPath, TONES, TONE_RATE } from "../../static/create/sounds.js";
 import { fieldByKey, fieldProblem, EFFECTS } from "../../static/create/help.js";
 import { ogg } from "./ogg.mjs";
@@ -164,4 +164,21 @@ test("the page tells the stage when a pack opens, Back is pressed, the mode chan
   const back = src.split("\n").find((l) => l.includes('$("e-back").addEventListener("click"'));
   assert.ok(back, "the page wires Back");
   assert.match(back, /stageEvents\.back\(\);.*onBack\(\);/, "Back, before leaving");
+});
+
+test("the toolbar: a one-at-a-time group takes new elements, and a feed goes beside it", () => {
+  assert.deepEqual(toolbarFor("hud", null), { label: "HUD", parent: null, add: ["text", "image", "rect", "line", "panel", "feed"], beside: [] });
+  assert.deepEqual(toolbarFor("world", null), { label: "World", parent: null, add: ["text", "image", "rect", "line"], beside: [] }, "panels and feeds are HUD only");
+  const turns = { id: "timer", kind: "group", one_at_a_time: true };
+  assert.deepEqual(toolbarFor("hud", turns), { label: "timer", parent: "timer", add: ["text", "image", "rect", "line", "panel"], beside: ["feed"] });
+  assert.deepEqual(toolbarFor("world", turns).beside, [], "no feed on the map, so none beside");
+  assert.equal(toolbarFor("hud", { id: "g", kind: "group" }).parent, null, "a plain group isn't a parent here");
+});
+
+test("a one-at-a-time group's child has a turn's Life and Fade, except a feed", () => {
+  const turns = { id: "timer", kind: "group", one_at_a_time: true };
+  assert.equal(hasTurnTiming({ kind: "text" }, turns), true);
+  assert.equal(hasTurnTiming({ kind: "feed" }, turns), false, "its lines have feed.life and feed.fade");
+  assert.equal(hasTurnTiming({ kind: "text" }, { id: "g", kind: "group" }), false);
+  assert.equal(hasTurnTiming({ kind: "text" }, undefined), false);
 });
