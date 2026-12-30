@@ -495,4 +495,22 @@ test("Only: a rule can test a look setting's value (runtime 1.10.0), and a setti
   t.labelled("Look condition").value = "";
   await t.labelled("Look condition").fire("change");
   assert.equal(rule().cond, undefined, "no look test removes it");
+  // Beside a counter test, joined by "and"; a value no longer the setting's is shown as it is.
+  look.value = loadLook(settings, undefined, []);
+  t.e.addCounter();
+  const ctr = t.e.counters[0].id;
+  t.e.setCond(0, { counter: ctr, below: 3, look: { look: "sounds", equals: "loud", default: "voice" } });
+  const only = t.labelled("Look condition").parent;
+  assert.deepEqual(only.children.filter((x) => x.tagName === "SPAN").map((x) => x.textContent), ["and", "is"]);
+  assert.deepEqual(options(t.labelled("Value of sounds")), ["loud", "Voice", "Tones", "Off"]);
+  assert.equal(t.labelled("Value of sounds").value, "");
+  assert.ok($text(t).includes('sounds can\'t be "loud" now: pick the value again.'), $text(t));
+  // A test naming no setting (written by hand) shows, so it can be cleared.
+  t.e.setCond(0, { look: "sounds" });
+  assert.equal(options(t.labelled("Look condition")).at(-1), "a test to fix");
+  assert.equal(t.labelled("Look condition").value, "\u0000broken");
+  assert.ok($text(t).includes("Pick a look setting and the value it must have."));
+  t.labelled("Look condition").value = "";
+  await t.labelled("Look condition").fire("change");
+  assert.equal(rule().cond, undefined);
 });

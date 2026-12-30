@@ -274,7 +274,9 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
       const key = typeof c.look?.look === "string" ? c.look.look : "";
       const choices = [["", "no look test"], ...testable.map((x) => [x.key, `while ${x.name || x.key}`])];
       if (key && !testable.some((x) => x.key === key)) choices.push([key, `while ${key}`]);
-      const which = opt(choices, key);
+      const BROKEN = "\u0000broken"; // a test naming no setting (written by hand): no key is this
+      if (!key && c.look !== undefined) choices.push([BROKEN, "a test to fix"]);
+      const which = opt(choices, key || (c.look !== undefined ? BROKEN : ""));
       which.setAttribute("aria-label", "Look condition");
       which.addEventListener("change", () => {
         const x = testable.find((t) => t.key === which.value);

@@ -551,6 +551,7 @@ class DesignerRuntime(unittest.TestCase):
         self.assertIn("plays sounds/voice.wav", text)  # oss.look: voice
         self.assertNotIn("plays sounds/tone.wav", text)
         self.assertIn("plays sounds/always.wav", text)  # a rule without a look test always runs
+        self.assertNotIn("plays sounds/bad.wav", text)  # a look test naming no setting never passes
 
     def test_a_look_test_on_a_client_without_oss_look_tests_the_written_default(self):
         text = self.run_pack("look_rules_none", "--key", "0.2:F5", "--duration", "0.5")

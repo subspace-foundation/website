@@ -29,7 +29,7 @@ const s = (k) => look.settings.find((x) => x.key === k);
 const soundRule = (cond) => ({ id: "r", when: "kill.mine", ...(cond ? { cond } : {}), actions: [{ act: "sound", asset: "sounds/a.wav" }] });
 
 test("the runtime tests a rule's look as it tests an element's shown_if", () => {
-  assert.match(runtime, /if cond\.look ~= nil and not \(type\(cond\.look\) == 'table' and lookShows\(cond\.look\)\) then return false end/);
+  assert.match(runtime, /if cond\.look ~= nil and not \(type\(cond\.look\) == 'table' and type\(cond\.look\.look\) == 'string' and lookShows\(cond\.look\)\) then return false end/);
   assert.ok(runtime.indexOf("local function lookShows") < runtime.indexOf("local function passes"), "lookShows is in scope");
 });
 

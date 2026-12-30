@@ -851,7 +851,7 @@ ${drawSpy("on_draw_hud", 12)}`);
 // (tones, from an older look), so which rule runs shows which value the runtime tested.
 const RULE_SETTINGS = [{ key: "sounds", type: "choice", name: "Sounds", default: "voice",
   choices: [{ id: "voice", name: "Voice" }, { id: "tones", name: "Tones" }, { id: "off", name: "Off" }] }];
-const RULE_SOUNDS = ["sounds/voice.wav", "sounds/tone.wav", "sounds/always.wav"];
+const RULE_SOUNDS = ["sounds/voice.wav", "sounds/tone.wav", "sounds/always.wav", "sounds/bad.wav"];
 function lookRulesDesign() {
   const older = loadLook(RULE_SETTINGS.map((x) => ({ ...x, default: "tones" })), undefined, RULE_SOUNDS);
   if (older.problems.length) throw new Error(`the e2e look: ${JSON.stringify(older.problems)}`);
@@ -864,6 +864,9 @@ function lookRulesDesign() {
   rule("voice", "sounds/voice.wav", "voice");
   rule("tones", "sounds/tone.wav", "tones");
   rule("always", "sounds/always.wav", null);
+  // Written by hand (the When tab makes neither): a test naming no setting never passes.
+  ed.design.rules.push({ id: "no-key", when: "key.F5", cond: { look: { equals: "voice" } }, actions: [{ act: "sound", asset: "sounds/bad.wav" }] },
+    { id: "not-table", when: "key.F5", cond: { look: "sounds" }, actions: [{ act: "sound", asset: "sounds/bad.wav" }] });
   ed.design.keys = ["F5"];
   if (ed.design.runtime !== "1.10.0") throw new Error(`a look test moves the design to 1.10.0, not ${ed.design.runtime}`);
   return ed.design;
