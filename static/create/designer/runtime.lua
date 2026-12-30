@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.9.0. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.10.0. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -107,8 +107,14 @@
 -- to their new places over opts.ease (0.15 s by default). The
 -- feed's outline and shadow are drawn for every line or, where the caps leave no room for all,
 -- for none. A feed draws on the HUD only, and isn't one of a one-at-a-time group's turns.
+--
+-- 1.10.0: a rule's test (and a state's) can name a look setting, as an element's shown_if does:
+--   cond = { look = { look = 'mode', equals = 'hill', default = 'deathmatch' } }
+-- passes only while the setting's value, or on a client without oss.look its default, equals
+-- `equals`; one that names no setting, or no value, never passes. And a burst at a feed that a rule fires before the feed's first draw waits for it, as
+-- at any other element (1.9.0 lost it).
 
-local M = { version = '1.9.0' }
+local M = { version = '1.10.0' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -387,6 +393,10 @@ function M.load(name)
       if type(text) ~= 'string' or not string.find(string.lower(text), string.lower(cond.contains), 1, true) then return false end
     end
     if cond.mine ~= nil and (ev and ev.mine) ~= cond.mine then return false end
+    if cond.look ~= nil then
+      local t = cond.look
+      if type(t) ~= 'table' or type(t.look) ~= 'string' or t.look == '' or t.equals == nil or not lookShows(t) then return false end
+    end
     if cond.chain_is or cond.chain_at_least then
       local n = ev and ev.chain
       if not n then return false end

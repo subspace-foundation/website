@@ -679,6 +679,9 @@ export function turnLayer(design, groupId, main = undefined, scripts = {}) {
     const left = (r.actions || []).filter((a) => !mine.has(a));
     return left.length ? [{ ...r, actions: left }] : [];
   });
+  // The Lua's design.test calls that test the look (a rule's cond, or a state's test).
+  const testsLook = turned.some((t) => t.r.cond?.look !== undefined)
+    || all.some((e) => Array.isArray(e.states) && e.states.some((st) => st?.test?.look !== undefined));
   let keys;
   for (const t of turned) {
     const k = /^key\.(.+)$/.exec(t.r.when)?.[1];
@@ -687,8 +690,8 @@ export function turnLayer(design, groupId, main = undefined, scripts = {}) {
   return {
     ok: true, ids, lua: lines.join("\n"), blocked: [], before,
     rules: turned.length ? rules : undefined, keys,
-    // design.now, fill, test and streak: runtime 1.6.0.
-    runtime: need.shown || need.lively ? "1.6.0" : null,
+    // design.now, fill, test and streak: runtime 1.6.0; design.test of the look: 1.10.0.
+    runtime: testsLook ? "1.10.0" : need.shown || need.lively ? "1.6.0" : null,
   };
 
   // What goes before the hook: the shown elements' state and the runtime's helpers the frames use,

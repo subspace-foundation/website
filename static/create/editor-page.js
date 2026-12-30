@@ -80,6 +80,44 @@ const ANCHOR_NAMES = {
   right: "middle right", "bottom-left": "bottom left", bottom: "bottom centre", "bottom-right": "bottom right",
 };
 const TOOLS = ["text", "image", "rect", "line", "panel", "feed"];
+
+/**
+ * The toolbar for adding to Layers group `g` with element `sel` selected: { label, parent, add,
+ * beside }. A selected one-at-a-time group is the parent new elements go in (`label`, else the
+ * Layers group's). Panels and feeds are HUD only. A feed is never one of such a group's turns, as
+ * add() puts it beside the group, so with one selected it is offered `beside` it, apart.
+ */
+export function toolbarFor(g, sel) {
+  const parent = sel?.kind === "group" && sel.one_at_a_time ? sel.id : null;
+  const tools = TOOLS.filter((k) => (k !== "panel" && k !== "feed") || g === "hud");
+  const beside = parent ? tools.filter((k) => k === "feed") : [];
+  return { label: parent || GROUPS.find((x) => x.id === g).label, parent, add: tools.filter((k) => !beside.includes(k)), beside };
+}
+
+/**
+ * The Layers list's look badges from bindingProblems: element id -> { text, title }. `title` has
+ * every problem of the element; `text` says what they are: a field drawn from its default, a
+ * state's look test, or both.
+ */
+export function lookIssuesOf(problems) {
+  const by = new Map();
+  for (const p of problems) {
+    if (!p.id) continue;
+    const at = by.get(p.id) ?? { fields: false, states: false, messages: [] };
+    at[p.key === "states" ? "states" : "fields"] = true;
+    at.messages.push(p.message);
+    by.set(p.id, at);
+  }
+  return new Map([...by].map(([id, at]) => [id, {
+    text: at.fields && at.states ? "Its look values and a state's look test have problems"
+      : at.states ? "A state's look test won't test what it says" : "Can't take its look value: draws the default",
+    title: at.messages.join("\n"),
+  }]));
+}
+
+/** Whether element `e` in group `parent` has a turn's own Life and Fade: a one-at-a-time group's
+ *  child does, except a feed, whose lines have their own (feed.life and feed.fade). */
+export const hasTurnTiming = (e, parent) => !!parent?.one_at_a_time && e.kind !== "feed";
 const FILTERS = [["all", "All"], ["hud", "HUD"], ["world", "World"], ["under", "Under"]];
 
 /**
@@ -176,7 +214,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   let filter = "all";
   let openHelp = null;
   let lastProblem = null; // { key, message }
-  let lookIssues = new Map(); // element id -> why a value it takes from the look can't be read
+  let lookIssues = new Map(); // element id -> its look badge, { text, title } (lookIssuesOf)
   let fromInspector = false;
   let saveTimer = null;
   let lastZip = 0;
@@ -469,8 +507,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   function renderLayers() {
     const box = $("e-layers");
-    lookIssues = new Map();
-    for (const p of bindingProblems(ed.design, lookNow(), pathsNow())) if (p.id) lookIssues.set(p.id, p.message);
+    lookIssues = lookIssuesOf(bindingProblems(ed.design, lookNow(), pathsNow()));
     box.replaceChildren(...GROUPS.map((g) => {
       const head = el("h3", { class: "c2-lgroup", textContent: g.label });
       if (g.later) return el("div", { class: "c2-lblock" }, head, el("p", { class: "c2-note", textContent: g.later }));
@@ -490,7 +527,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         onclick: () => ed.select(e.id) },
         el("span", { class: "c2-lid", textContent: e.id }),
         el("span", { class: "c2-lkind", textContent: `${KINDS[e.kind]?.label ?? e.kind} · ${appears(e)}` }),
-        lookIssues.has(e.id) ? el("span", { class: "c2-lwarn", textContent: "Can't take its look value: draws the default", title: lookIssues.get(e.id) }) : null),
+        lookIssues.has(e.id) ? el("span", { class: "c2-lwarn", textContent: lookIssues.get(e.id).text, title: lookIssues.get(e.id).title }) : null),
       el("span", { class: "c2-lacts" },
         act(hidden ? "Show on the stage" : "Hide on the stage", hidden ? "Show" : "Hide", () => ed.toggleHidden(e.id),
           { "aria-pressed": hidden ? "true" : "false" }),
@@ -510,9 +547,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   function renderTools() {
     const g = targetGroup();
-    const sel = ed.element(ed.selected);
-    const parent = sel?.kind === "group" && sel.one_at_a_time ? sel.id : null;
-    const label = parent || GROUPS.find((x) => x.id === g).label;
+    const { label, parent, add, beside } = toolbarFor(g, ed.element(ed.selected));
     const tool = (k) => el("button", {
       type: "button", class: "btn btn-secondary btn-sm", textContent: KINDS[k].label,
       onclick: () => {
@@ -521,11 +556,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         if (k === "image" && first) ed.set(id, "asset", first.path);
       },
     });
-    const tools = TOOLS.filter((k) => (k !== "panel" && k !== "feed") || g === "hud");
-    // A feed isn't one of a one-at-a-time group's turns: add() puts it beside the group.
-    const beside = parent ? tools.filter((k) => k === "feed") : [];
     $("e-tools").replaceChildren(el("span", { class: "c2-toollabel", textContent: `Add to ${label}:` }),
-      ...tools.filter((k) => !beside.includes(k)).map(tool),
+      ...add.map(tool),
       ...(beside.length ? [el("span", { class: "c2-toollabel", textContent: `Beside ${parent}:` }), ...beside.map(tool)] : []));
     $("e-filter").replaceChildren(el("span", { class: "c2-toollabel", textContent: "Show:" }), ...FILTERS.map(([id, text]) => el("button", {
       type: "button", class: "btn btn-secondary btn-sm", textContent: text, "aria-pressed": filter === id ? "true" : "false",
@@ -938,7 +970,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       key: "one_at_a_time", section: "Motion", label: "Shows one at a time", input: "switch",
       does: "Select this group to add children. They start hidden. Showing one fades out the others.",
     });
-    if (ed.element(e.parent)?.one_at_a_time && e.kind !== "feed") {
+    if (hasTurnTiming(e, ed.element(e.parent))) {
       for (const key of ["life", "fade"]) fields.push({ ...fieldByKey(key), needs: null });
     }
     const look = lookNow();

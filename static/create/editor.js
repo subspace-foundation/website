@@ -10,9 +10,12 @@ import { hasBindings, BIND_RUNTIME } from "./bind.js";
  * The oldest runtime that draws everything `design` uses, or null when any does: a group shown one
  * at a time needs 1.3.0, a burst or sound at the nearest flag 1.4.0, a text's outline, shadow or
  * shake 1.5.1 (1.5.0 cut a long key inside a character), a value from the pack's look 1.7.0, a
- * group the player can move 1.8.0.
+ * group the player can move 1.8.0, a feed or a token naming the kill 1.9.0, and a rule or a state
+ * that tests the look or a burst at a feed 1.10.0 (1.9.0 lost a burst fired before the feed's first
+ * draw).
  */
 export function runtimeNeeded(design) {
+  if (usesLookTest(design) || burstsAtFeed(design)) return "1.10.0";
   if (usesFeedOrEvent(design)) return "1.9.0";
   if ((design.elements || []).some(isPanelGroup)) return "1.8.0";
   if (hasBindings(design)) return BIND_RUNTIME;
@@ -36,6 +39,15 @@ function usesFeedOrEvent(design) {
   // A show's vars, or a Set's new text (filled, as the element's own, from the kill that showed it).
   return (design.rules || []).some((r) => (r.actions || []).some((a) => eventTokensIn(a.value).length
     || (a.act === "show" && a.vars && typeof a.vars === "object" && Object.values(a.vars).some((v) => eventTokensIn(v).length))));
+}
+
+// A rule's or an element state's test that names a look setting (runtime 1.10.0).
+const usesLookTest = (design) => (design.rules || []).some((r) => r.cond && r.cond.look !== undefined)
+  || (design.elements || []).some((e) => Array.isArray(e.states) && e.states.some((st) => st?.test?.look !== undefined));
+// A burst a rule aims at a feed (runtime 1.10.0 keeps it until the feed is first drawn).
+function burstsAtFeed(design) {
+  const feeds = new Set((design.elements || []).filter((e) => e.kind === "feed").map((e) => `element:${e.id}`));
+  return feeds.size > 0 && (design.rules || []).some((r) => (r.actions || []).some((a) => a.act === "burst" && feeds.has(a.spec?.at)));
 }
 
 const older = (a, b) => String(a ?? "0").localeCompare(b, "en", { numeric: true }) < 0;

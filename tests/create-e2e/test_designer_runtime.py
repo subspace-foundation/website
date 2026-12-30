@@ -545,6 +545,38 @@ class DesignerRuntime(unittest.TestCase):
         # whose centre is 98,648 (the client's pivot): drawn at 86,640.
         self.assertIn('text(86, 640, "LOW", {align = "left"})', first)
 
+    # Runtime 1.10.0: rules that run only while a look setting has a value.
+    def test_a_rule_runs_only_while_the_look_has_its_value(self):
+        text = self.run_pack("look_rules", "--key", "0.2:F5", "--duration", "0.5")
+        self.assertIn("plays sounds/voice.wav", text)  # oss.look: voice
+        self.assertNotIn("plays sounds/tone.wav", text)
+        self.assertIn("plays sounds/always.wav", text)  # a rule without a look test always runs
+        self.assertNotIn("plays sounds/bad.wav", text)  # one naming no setting (or empty), or no value, never passes
+        # A state's look test: green while sounds is voice.
+        self.assertIn('text(10, 10, "STATE", {align="left",color="#00ff00",key="state"})', self.look_frame(text))
+
+    def test_a_look_test_on_a_client_without_oss_look_tests_the_written_default(self):
+        text = self.run_pack("look_rules_none", "--key", "0.2:F5", "--duration", "0.5")
+        self.assertIn("plays sounds/tone.wav", text)
+        self.assertNotIn("plays sounds/voice.wav", text)
+        self.assertIn("plays sounds/always.wav", text)
+        self.assertNotIn("plays sounds/bad.wav", text)
+        self.assertIn('text(10, 10, "STATE", {align="left",color="#ffffff",key="state"})', self.look_frame(text))
+
+    def test_a_look_test_follows_on_look(self):
+        text = self.run_pack("look_rules_change", "--key", "0.2:F5", "--key", "0.7:F5", "--key", "1.2:F5", "--duration", "1.5")
+        before, rest = text.split("prints: sounds off", 1)
+        off, wrong = rest.split("prints: sounds 5", 1)
+        self.assertIn("plays sounds/voice.wav", before)
+        self.assertNotIn("plays sounds/tone.wav", before)
+        # Off: neither tested rule runs; the other still does.
+        self.assertNotIn("plays sounds/voice.wav", off)
+        self.assertNotIn("plays sounds/tone.wav", off)
+        self.assertIn("plays sounds/always.wav", off)
+        # A value of the wrong kind: the default written with the test (tones).
+        self.assertIn("plays sounds/tone.wav", wrong)
+        self.assertNotIn("plays sounds/voice.wav", wrong)
+
     def test_a_panel_groups_place_from_the_look_follows_on_look(self):
         text = self.run_pack("panel_look", "--duration", "1")
         asks = [line.split("prints: ", 1)[1] for line in text.splitlines() if "prints: hud_panel" in line]

@@ -9,7 +9,7 @@ import {
   SOUND_LIMITS, soundUse, UNKNOWN_SOUND_SECONDS, soundKey,
 } from "./rules.js";
 import { WARN_AT, tryPlan, clampTimed } from "./stage.js";
-import { isBinding, bindVariant, variantFiles } from "./bind.js";
+import { isBinding, bindVariant, variantFiles, settingsFor, bindShown, shownValues } from "./bind.js";
 
 /** How rules run, said once under the list: order matters when two rules share a moment. */
 export const RULE_ORDER_HELP = "Every rule whose moment and test match runs, top to bottom; each action takes effect at once, so a later rule sees what an earlier one changed.";
@@ -265,12 +265,44 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
       }
     }
 
+    // A look test (runtime 1.10.0): the rule runs only while an on/off, choice or variant setting
+    // of the pack's look has a value, which the zone, an arena's owner or the Try the look strip sets.
+    const lk = look();
+    const testable = settingsFor("shown_if", lk);
+    const lookBits = [];
+    if (testable.length || c.look !== undefined) {
+      const key = typeof c.look?.look === "string" ? c.look.look : "";
+      const choices = [["", "no look test"], ...testable.map((x) => [x.key, `while ${x.name || x.key}`])];
+      if (key && !testable.some((x) => x.key === key)) choices.push([key, `while ${key}`]);
+      const BROKEN = "\u0000broken"; // a test naming no setting (written by hand): no key is this
+      if (!key && c.look !== undefined) choices.push([BROKEN, "a test to fix"]);
+      const which = opt(choices, key || (c.look !== undefined ? BROKEN : ""));
+      which.setAttribute("aria-label", "Look condition");
+      which.addEventListener("change", () => {
+        const x = testable.find((t) => t.key === which.value);
+        const first = x && shownValues(x, lk)[0];
+        setCond({ look: first ? bindShown(x, first.value) : undefined });
+      });
+      if (c.counter) lookBits.push(el("span", { textContent: "and" }));
+      lookBits.push(which);
+      const set = testable.find((t) => t.key === key);
+      if (set) {
+        const vals = shownValues(set, lk);
+        const at = vals.findIndex((v) => v.value === c.look.equals);
+        const none = c.look.equals === undefined || c.look.equals === null;
+        const is = opt([...(at < 0 ? [["", none ? "pick a value" : String(c.look.equals)]] : []), ...vals.map((v, n) => [n, v.name])], at < 0 ? "" : at);
+        is.setAttribute("aria-label", `Value of ${key}`);
+        is.addEventListener("change", () => { const v = vals[Number(is.value)]; if (is.value !== "" && v) setCond({ look: bindShown(set, v.value) }); });
+        lookBits.push(el("span", { textContent: "is" }), is);
+      }
+    }
+
     const rows = [
       el("div", { class: "c2-wrow" }, el("span", { class: "c2-wk", textContent: "When" }), el("span", { class: "c2-wv" }, ...when, ...(conds.length ? [el("span", { textContent: "and" }), ...conds] : []))),
       ...fieldMsg("when", undefined), ...fieldMsg("within", undefined), ...fieldMsg("contains", undefined), ...fieldMsg("streak_at_least", undefined), ...fieldMsg("streak_is", undefined),
       ...fieldMsg("chain_is", undefined), ...fieldMsg("chain_at_least", undefined),
-      el("div", { class: "c2-wrow" }, el("span", { class: "c2-wk", textContent: "Only" }), el("span", { class: "c2-wv" }, ...ctrBits)),
-      ...fieldMsg("counter", undefined),
+      el("div", { class: "c2-wrow" }, el("span", { class: "c2-wk", textContent: "Only" }), el("span", { class: "c2-wv" }, ...ctrBits, ...lookBits)),
+      ...fieldMsg("counter", undefined), ...fieldMsg("look", undefined),
       el("p", { class: "c2-note", textContent: m.help }),
       ...(r.within !== undefined && m.chainHelp ? [el("p", { class: "c2-note", textContent: m.chainHelp })] : []),
       ...(r.actions || []).map((a, j) => actionRow(i, j, a, mine)),

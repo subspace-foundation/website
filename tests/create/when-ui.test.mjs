@@ -460,3 +460,64 @@ test("a sound can be a file of a variant set: the look picks the variant, and a 
   assert.equal(act().asset, "sounds/a.wav");
 });
 const $text = (t) => t.$("w-rule").textContent + t.$("w-list").textContent;
+
+test("Only: a rule can test a look setting's value (runtime 1.10.0), and a setting gone is a problem", async () => {
+  const settings = [
+    { key: "sounds", type: "choice", name: "Sounds", default: "voice",
+      choices: [{ id: "voice", name: "Voice" }, { id: "tones", name: "Tones" }, { id: "off", name: "Off" }] },
+    { key: "accent", type: "color", name: "Accent", default: "#FF0000" },
+    { key: "flags", type: "bool", name: "Flags", per_team: 2, default: [true, false] },
+  ];
+  const options = (sel) => sel.all().filter((x) => x.tagName === "OPTION").map((o) => o.textContent);
+  // No setting a rule can test: no look control at all.
+  assert.equal(kindsTab(["sound"], { look: { value: loadLook(settings.slice(1), undefined, []) } }).labelled("Look condition"), null);
+  const look = { value: loadLook(settings, undefined, []) };
+  const t = kindsTab(["sound"], { look });
+  const rule = () => t.e.rules[0];
+  // On/off, choice and variant settings with one value for every team: not a colour, nor per team.
+  assert.deepEqual(options(t.labelled("Look condition")), ["no look test", "while Sounds"]);
+  assert.equal(t.labelled("Value of sounds"), null, "no value until a setting is picked");
+  t.labelled("Look condition").value = "sounds";
+  await t.labelled("Look condition").fire("change");
+  assert.deepEqual(rule().cond, { look: { look: "sounds", equals: "voice", default: "voice" } }, "its first value to start");
+  assert.equal(t.e.design.runtime, RUNTIME_VERSION);
+  assert.deepEqual(options(t.labelled("Value of sounds")), ["Voice", "Tones", "Off"]);
+  t.labelled("Value of sounds").value = "1";
+  await t.labelled("Value of sounds").fire("change");
+  assert.deepEqual(rule().cond.look, { look: "sounds", equals: "tones", default: "voice" });
+  assert.equal(t.labelled("Value of sounds").value, "1");
+  assert.ok($text(t).includes("while sounds is tones"), "the rule's name says so");
+  // The setting leaves the look: the test stays, shown by its key, and the rule says what it tests.
+  look.value = loadLook(settings.slice(1), undefined, []);
+  t.view.render();
+  assert.deepEqual(options(t.labelled("Look condition")), ["no look test", "while sounds"]);
+  assert.ok($text(t).includes("The look has no setting sounds now, so this tests the default written with it."), $text(t));
+  t.labelled("Look condition").value = "";
+  await t.labelled("Look condition").fire("change");
+  assert.equal(rule().cond, undefined, "no look test removes it");
+  // Beside a counter test, joined by "and"; a value no longer the setting's is shown as it is.
+  look.value = loadLook(settings, undefined, []);
+  t.e.addCounter();
+  const ctr = t.e.counters[0].id;
+  t.e.setCond(0, { counter: ctr, below: 3, look: { look: "sounds", equals: "loud", default: "voice" } });
+  const only = t.labelled("Look condition").parent;
+  assert.deepEqual(only.children.filter((x) => x.tagName === "SPAN").map((x) => x.textContent), ["and", "is"]);
+  assert.deepEqual(options(t.labelled("Value of sounds")), ["loud", "Voice", "Tones", "Off"]);
+  assert.equal(t.labelled("Value of sounds").value, "");
+  assert.ok($text(t).includes('sounds can\'t be "loud" now: pick the value again.'), $text(t));
+  // A test with no value (written by hand): "pick a value", never "undefined".
+  t.e.setCond(0, { look: { look: "sounds", default: "voice" } });
+  assert.deepEqual(options(t.labelled("Value of sounds")), ["pick a value", "Voice", "Tones", "Off"]);
+  assert.ok($text(t).includes("Pick a look setting and the value it must have."));
+  // An empty key is no setting.
+  t.e.setCond(0, { look: { look: "", equals: "voice" } });
+  assert.equal(t.labelled("Look condition").value, "\u0000broken");
+  // A test naming no setting (written by hand) shows, so it can be cleared.
+  t.e.setCond(0, { look: "sounds" });
+  assert.equal(options(t.labelled("Look condition")).at(-1), "a test to fix");
+  assert.equal(t.labelled("Look condition").value, "\u0000broken");
+  assert.ok($text(t).includes("Pick a look setting and the value it must have."));
+  t.labelled("Look condition").value = "";
+  await t.labelled("Look condition").fire("change");
+  assert.equal(rule().cond, undefined);
+});

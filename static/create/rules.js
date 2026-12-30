@@ -4,7 +4,7 @@
 // names); nothing here adds to the runtime. No DOM, so it's tested in node.
 
 import { ID, EVENT_TOKENS, eventTokensIn, feedTexts } from "./editor.js";
-import { isBinding, bindingProblem, plainValue } from "./bind.js";
+import { isBinding, bindingProblem, lookTestProblem, isLookTest, plainValue } from "./bind.js";
 
 /**
  * Keys a pack can bind and actually get: the client refuses keys that fire, steer, thrust or
@@ -265,6 +265,8 @@ export function ruleTitle(rule) {
     else if (c.below !== undefined) s += `, ${c.counter} below ${c.below}`;
     else if (c.above !== undefined) s += `, ${c.counter} above ${c.above}`;
   }
+  if (isLookTest(c.look))
+    s += `, while ${c.look.look} is ${c.look.equals === true ? "on" : c.look.equals === false ? "off" : c.look.equals}`;
   return s;
 }
 
@@ -321,6 +323,10 @@ export function ruleProblems(design, { sounds = null, look = null, paths = [] } 
       if (c[f] === undefined) continue;
       if (!(Number.isInteger(c[f]) && c[f] >= 1)) out.push({ ...at, field: f, message: "A count in a row is a whole number from 1." });
       else if (r.within === undefined) out.push({ ...at, field: f, message: "Say “within how many seconds” on the moment: a count in a row needs it." });
+    }
+    if (c.look !== undefined) {
+      const m = lookTestProblem(c.look, look);
+      if (m) out.push({ ...at, field: "look", message: m });
     }
     if (!(r.actions || []).length) out.push({ ...at, field: "actions", message: "This rule does nothing yet: add what happens." });
     (r.actions || []).forEach((a, j) => {

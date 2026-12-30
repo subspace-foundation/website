@@ -4,6 +4,8 @@
 //   { look = "<setting key>", default = <the setting's default> }   colour, text, opacity, size, anchor
 //   { look = "<key>", team = 1, default = {...} }                    a per_team setting's team 1 (else mine)
 //   shown_if = { look = "<key>", equals = <value>, default = <the setting's default> }
+//   a rule's cond.look, or an element state's test.look, the same: the rule runs, or the state
+//   applies, only while equal (runtime 1.10.0)
 //   { set = "<variant set>", file = "flag.png", default = "<the default variant's path>" }
 //
 // The setting's default is written beside each binding, so design.lua stays plain data and the
@@ -176,6 +178,30 @@ export function bindingProblem(key, b, look, paths) {
   return null;
 }
 
+/** Whether `b` is a look test the runtime can pass: it names a setting and a value. */
+export const isLookTest = (b) => !!b && typeof b === "object" && !Array.isArray(b)
+  && typeof b.look === "string" && b.look !== "" && b.equals !== undefined && b.equals !== null;
+
+/**
+ * Why a look test (a rule's cond.look, or with `what` "state" a state's test.look, shaped as a
+ * shown_if) won't test what it says now, or null: not a test of one setting's value, its setting
+ * removed, retyped or given a value for each team, or its value no longer one of the setting's.
+ * The runtime then tests the default written, or for a test of no setting or value never passes.
+ */
+export function lookTestProblem(b, look, what = "rule") {
+  const runs = what === "state" ? "this state applies" : "this rule runs";
+  if (!isLookTest(b))
+    return "Pick a look setting and the value it must have.";
+  if (!look || look.problems?.length) return null;
+  const s = look.settings.find((x) => x.key === b.look);
+  if (!s) return `The look has no setting ${b.look} now, so this tests the default written with it.`;
+  if (!BIND.shown_if.types.includes(s.type))
+    return `${b.look} is ${a(TYPE_WORDS[s.type])} setting now, and a ${what} tests an on/off, choice or variant one: it tests the default written with it.`;
+  if (s.per_team) return `${b.look} has a value for each team now, so it can't say whether ${runs}: pick another setting.`;
+  if (!shownValues(s, look).some((v) => v.value === b.equals)) return `${b.look} can't be ${JSON.stringify(b.equals)} now: pick the value again.`;
+  return null;
+}
+
 /** The values a shown_if can be equal to for setting `s`: [{ value, name }]. */
 export function shownValues(s, look) {
   if (s.type === "bool") return [{ value: true, name: "on" }, { value: false, name: "off" }];
@@ -184,20 +210,26 @@ export function shownValues(s, look) {
   return [];
 }
 
-/** Every binding's problem: [{ id | rule, action, key, message }]. */
+/**
+ * Every binding's problem: [{ id | rule, action, key, message }], and each element state's look
+ * test's ({ id, key: "states", state, message }).
+ */
 export function bindingProblems(design, look, paths) {
   const out = [];
   for (const { b, ...at } of bindingsOf(design)) {
     const message = bindingProblem(at.key, b, look, paths);
     if (message) out.push({ ...at, message });
   }
+  for (const e of design.elements || []) {
+    (Array.isArray(e.states) ? e.states : []).forEach((st, state) => {
+      if (st?.test?.look === undefined) return;
+      const message = lookTestProblem(st.test.look, look, "state");
+      if (message) out.push({ id: e.id, key: "states", state, message });
+    });
+  }
   return out;
 }
 
-/**
- * `design` with each binding's default set to its setting's (or variant's) default now, as it is
- * written: a binding whose setting is gone or retyped keeps the default it has. A copy.
- */
 /**
  * Binding `b` of field `key` with its setting's (or variant set's) default now; one whose setting
  * is gone or of another type keeps the default it has.
@@ -211,6 +243,11 @@ export function freshBinding(key, b, look) {
   return s && (BIND[key]?.types ?? []).includes(s.type) ? { ...b, default: plain(s.default) } : b;
 }
 
+/**
+ * `design` with each binding's default set to its setting's (or variant's) default now, as it is
+ * written: a binding whose setting is gone or retyped keeps the default it has, and so does a look
+ * test of no setting or value. A copy.
+ */
 export function withLookDefaults(design, look) {
   const d = structuredClone(design);
   const fresh = (key, b) => freshBinding(key, b, look);
@@ -221,9 +258,14 @@ export function withLookDefaults(design, look) {
       if (opt(key)) e.opts[opt(key)] = fresh(key, b);
       else e[key] = fresh(key, b);
     }
+    // A state's test can test the look as a rule's does.
+    for (const st of Array.isArray(e.states) ? e.states : []) {
+      if (isLookTest(st?.test?.look)) st.test.look = fresh("shown_if", st.test.look);
+    }
   }
-  for (const r of d.rules || []) for (const a of r.actions || []) {
-    if (a.act === "sound" && isBinding(a.asset)) a.asset = fresh("asset", a.asset);
+  for (const r of d.rules || []) {
+    for (const a of r.actions || []) if (a.act === "sound" && isBinding(a.asset)) a.asset = fresh("asset", a.asset);
+    if (isLookTest(r.cond?.look)) r.cond.look = fresh("shown_if", r.cond.look);
   }
   return d;
 }

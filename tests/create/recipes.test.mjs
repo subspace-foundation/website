@@ -221,7 +221,7 @@ test("every timer is design data the creator accepts and the runtime it names dr
     const paths = [...parts.files.map((f) => f.path), "sounds/mine.wav"];
     assert.deepEqual(ruleProblems(design, { sounds: paths.filter((p) => p.startsWith("sounds/")), paths }), [], JSON.stringify(a));
     assert.deepEqual(panelProblems(design), {});
-    assert.ok(!runtimeNeeded(design) || runtimeNeeded(design) <= RUNTIME_VERSION);
+    assert.ok(((v) => !v || v.localeCompare(RUNTIME_VERSION, "en", { numeric: true }) <= 0)(runtimeNeeded(design)), "it needs no runtime newer than the page's");
     const read = readDesign(writeDesign(withPack(design, "my.timer")));
     assert.ok(read.ok, read.message);
     assert.deepEqual(read.design, design, "it reads back as written");

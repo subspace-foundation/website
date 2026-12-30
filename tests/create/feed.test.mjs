@@ -19,10 +19,10 @@ const design = (elements, rules = []) => ({ ...blank(RUNTIME_VERSION), elements,
 const feed = (fields = {}) => ({ id: "kills", kind: "feed", anchor: "top-right", x: -10, y: 40, ...structuredClone(KINDS.feed.start), ...fields });
 const showOn = (when, target, vars) => ({ id: `r-${when}`, when, actions: [{ act: "show", target, ...(vars ? { vars } : {}) }] });
 
-test("the runtime and the page agree on 1.9.0", () => {
-  assert.equal(RUNTIME_VERSION, "1.9.0");
-  assert.match(runtime, /local M = \{ version = '1\.9\.0' \}/);
-  assert.match(runtime, /^-- Foundation pack designer runtime 1\.9\.0\./);
+test("the runtime and the page agree on their version, and on the kill's tokens", () => {
+  assert.equal(RUNTIME_VERSION, "1.10.0");
+  assert.match(runtime, /local M = \{ version = '1\.10\.0' \}/);
+  assert.match(runtime, /^-- Foundation pack designer runtime 1\.10\.0\./);
   // Every token the page offers is one the runtime reads and keeps from the kill, and no more:
   // the players' fields from EVENT_PLAYER and eventOf's copy, the rest from lookup's own names.
   const players = EVENT_TOKENS.filter((t) => t.includes("."));
@@ -40,13 +40,14 @@ test("the runtime and the page agree on 1.9.0", () => {
   for (const p of plain) assert.match(event, new RegExp(`\\b${p} = tonumber\\(ev\\.${p}\\)`), p);
 });
 
-test("a feed, or a token naming the kill, moves a design to 1.9.0 and nothing else does", () => {
+// A design that starts needing 1.9.0 moves to the page's runtime (RUNTIME_VERSION), which draws it.
+test("a feed, or a token naming the kill, needs 1.9.0 and moves a design to the page's runtime", () => {
   const ed = new Editor(blank("1.1.0"));
   const t = ed.add("text");
   assert.equal(ed.design.runtime, "1.1.0");
   ed.set(t, "text", "{event.killer.name}");
   assert.equal(runtimeNeeded(ed.design), "1.9.0");
-  assert.equal(ed.design.runtime, "1.9.0");
+  assert.equal(ed.design.runtime, RUNTIME_VERSION);
   ed.undo();
   assert.equal(ed.design.runtime, "1.1.0", "undo takes it back");
   ed.set(t, "text", "{vars.event}");
@@ -57,15 +58,16 @@ test("a feed, or a token naming the kill, moves a design to 1.9.0 and nothing el
   ed.addAction(0, { act: "show", target: t, vars: { who: "{counter.c}" } });
   assert.equal(ed.design.runtime, "1.1.0");
   ed.setAction(0, 0, "vars.who", "{event.killed.name:upper}");
-  assert.equal(ed.design.runtime, "1.9.0", "a show's vars naming the kill");
+  assert.equal(ed.design.runtime, RUNTIME_VERSION, "a show's vars naming the kill");
   ed.undo();
   assert.equal(ed.design.runtime, "1.1.0");
   ed.addAction(0, { act: "set", target: t, field: "text", value: "by {event.killer.name}" });
-  assert.equal(ed.design.runtime, "1.9.0", "a Set's text naming the kill");
+  assert.equal(ed.design.runtime, RUNTIME_VERSION, "a Set's text naming the kill");
   // A feed.
   const other = new Editor(blank("1.5.1"));
   other.add("feed");
-  assert.equal(other.design.runtime, "1.9.0");
+  assert.equal(runtimeNeeded(other.design), "1.9.0");
+  assert.equal(other.design.runtime, RUNTIME_VERSION);
   other.undo();
   assert.equal(other.design.runtime, "1.5.1");
 });
