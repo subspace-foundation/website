@@ -111,7 +111,7 @@
 -- 1.10.0: a rule's test (and a state's) can name a look setting, as an element's shown_if does:
 --   cond = { look = { look = 'mode', equals = 'hill', default = 'deathmatch' } }
 -- passes only while the setting's value, or on a client without oss.look its default, equals
--- `equals`; one that names no setting never passes. And a burst at a feed that a rule fires before the feed's first draw waits for it, as
+-- `equals`; one that names no setting, or no value, never passes. And a burst at a feed that a rule fires before the feed's first draw waits for it, as
 -- at any other element (1.9.0 lost it).
 
 local M = { version = '1.10.0' }
@@ -393,7 +393,10 @@ function M.load(name)
       if type(text) ~= 'string' or not string.find(string.lower(text), string.lower(cond.contains), 1, true) then return false end
     end
     if cond.mine ~= nil and (ev and ev.mine) ~= cond.mine then return false end
-    if cond.look ~= nil and not (type(cond.look) == 'table' and type(cond.look.look) == 'string' and lookShows(cond.look)) then return false end
+    if cond.look ~= nil then
+      local t = cond.look
+      if type(t) ~= 'table' or type(t.look) ~= 'string' or t.look == '' or t.equals == nil or not lookShows(t) then return false end
+    end
     if cond.chain_is or cond.chain_at_least then
       local n = ev and ev.chain
       if not n then return false end

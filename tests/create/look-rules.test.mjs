@@ -9,8 +9,9 @@ import { readFile } from "node:fs/promises";
 import { writeDesign, readDesign, DESIGN_FORMAT, RUNTIME_VERSION } from "../../static/create/design.js";
 import { Editor, KINDS, runtimeNeeded } from "../../static/create/editor.js";
 import { ruleProblems, ruleTitle } from "../../static/create/rules.js";
-import { bindShown, lookTestProblem, withLookDefaults } from "../../static/create/bind.js";
+import { bindShown, lookTestProblem, withLookDefaults, isLookTest } from "../../static/create/bind.js";
 import { loadLook } from "../../static/create/look.js";
+import { turnLayer } from "../../static/create/files-page.js";
 
 const runtime = await readFile(new URL("../../static/create/designer/runtime.lua", import.meta.url), "utf8");
 const blank = (rt = "1.1.0") => ({ format: DESIGN_FORMAT, runtime: rt, elements: [], counters: [], rules: [] });
@@ -29,7 +30,8 @@ const s = (k) => look.settings.find((x) => x.key === k);
 const soundRule = (cond) => ({ id: "r", when: "kill.mine", ...(cond ? { cond } : {}), actions: [{ act: "sound", asset: "sounds/a.wav" }] });
 
 test("the runtime tests a rule's look as it tests an element's shown_if", () => {
-  assert.match(runtime, /if cond\.look ~= nil and not \(type\(cond\.look\) == 'table' and type\(cond\.look\.look\) == 'string' and lookShows\(cond\.look\)\) then return false end/);
+  // It passes only a table that names a setting and a value (the e2e tests run each case).
+  assert.match(runtime, /if type\(t\) ~= 'table' or type\(t\.look\) ~= 'string' or t\.look == '' or t\.equals == nil or not lookShows\(t\) then return false end/);
   assert.ok(runtime.indexOf("local function lookShows") < runtime.indexOf("local function passes"), "lookShows is in scope");
 });
 
@@ -65,10 +67,47 @@ test("a burst at a feed needs 1.10.0; one at another element, or a feed alone, d
   assert.equal(ed.design.runtime, RUNTIME_VERSION);
 });
 
+test("an element state's look test needs 1.10.0, and a save writes its setting's default now", () => {
+  const stateTest = (lk) => ({ ...blank(), elements: [{ id: "t", kind: "text", text: "T", states: [{ test: { look: lk }, opts: { color: "#00ff00" } }] }] });
+  assert.equal(runtimeNeeded(stateTest({ look: "sounds", equals: "tones", default: "tones" })), "1.10.0");
+  assert.equal(runtimeNeeded({ ...blank(), elements: [{ id: "t", kind: "text", text: "T", states: [{ test: { counter: "c", below: 2 }, opts: {} }] }] }), null,
+    "a counter state needs nothing newer");
+  const fresh = withLookDefaults(stateTest({ look: "sounds", equals: "tones", default: "tones" }), look);
+  assert.deepEqual(fresh.elements[0].states[0].test.look, { look: "sounds", equals: "tones", default: "voice" });
+  // One naming no setting is left as written.
+  assert.deepEqual(withLookDefaults(stateTest({ look: "" }), look).elements[0].states[0].test.look, { look: "" });
+  // A 1.9.0 design that gains one moves to the page's runtime.
+  const ed = new Editor({ ...blank("1.9.0"), elements: [{ id: "t", kind: "text", text: "T" }] });
+  ed.change((d) => { d.elements[0].states = [{ test: { look: bindShown(s("banners"), true) }, opts: { color: "#00ff00" } }]; });
+  assert.equal(ed.design.runtime, RUNTIME_VERSION);
+});
+
+test("Lua turned from a layer that tests the look asks for 1.10.0", () => {
+  const text = { id: "t", kind: "text", layer: "hud", text: "T", visible: "shown" };
+  const byRule = { ...blank(RUNTIME_VERSION), elements: [text],
+    rules: [{ id: "r", when: "kill.mine", cond: { look: bindShown(s("banners"), true) }, actions: [{ act: "show", target: "t" }] }] };
+  const t = turnLayer(byRule, "hud", null);
+  assert.ok(t.ok, JSON.stringify(t.blocked));
+  assert.equal(t.runtime, "1.10.0");
+  assert.match(t.lua, /design\.test\(/);
+  assert.deepEqual(t.rules, [], "the rule went with its layer, so the design alone no longer says it needs 1.10.0");
+  const byState = { ...blank(RUNTIME_VERSION), elements: [{ id: "s", kind: "rect", layer: "hud", w: 4, h: 4,
+    states: [{ test: { look: bindShown(s("banners"), true) }, opts: { color: "#00ff00" } }] }] };
+  const u = turnLayer(byState, "hud", null);
+  assert.ok(u.ok, JSON.stringify(u.blocked));
+  assert.equal(u.runtime, "1.10.0");
+  const plain = turnLayer({ ...blank(RUNTIME_VERSION), elements: [{ id: "s", kind: "rect", layer: "hud", w: 4, h: 4 }] }, "hud", null);
+  assert.notEqual(plain.runtime, "1.10.0");
+});
+
 test("a look test's problems: its shape, its setting gone, retyped or per team, its value gone", () => {
   const pick = "Pick a look setting and the value it must have.";
-  for (const bad of [null, "sounds", [], { look: "sounds" }, { equals: "voice" }, { set: "skin", file: "a.png" }])
+  for (const bad of [null, "sounds", [], { look: "sounds" }, { equals: "voice" }, { set: "skin", file: "a.png" },
+    { look: "", equals: "voice", default: "voice" }, { look: "sounds", equals: null, default: "voice" }]) {
     assert.equal(lookTestProblem(bad, look), pick, JSON.stringify(bad));
+    assert.equal(isLookTest(bad), false, JSON.stringify(bad));
+  }
+  assert.equal(isLookTest({ look: "banners", equals: false }), true, "false is a value");
   assert.equal(lookTestProblem(bindShown(s("sounds"), "tones"), look), null);
   assert.equal(lookTestProblem(bindShown(s("banners"), false), look), null);
   assert.equal(lookTestProblem(bindShown(s("skin"), "blue"), look), null);
@@ -96,6 +135,9 @@ test("a rule's name says the look value it runs for", () => {
   assert.equal(ruleTitle(soundRule({ look: bindShown(s("sounds"), "tones") })), "I make a kill, while sounds is tones");
   assert.equal(ruleTitle(soundRule({ look: bindShown(s("banners"), true) })), "I make a kill, while banners is on");
   assert.equal(ruleTitle(soundRule({ look: bindShown(s("banners"), false), counter: "c", below: 3 })), "I make a kill, c below 3, while banners is off");
+  // A test naming no setting or no value names nothing.
+  assert.equal(ruleTitle(soundRule({ look: { look: "", equals: "voice" } })), "I make a kill");
+  assert.equal(ruleTitle(soundRule({ look: { look: "sounds" } })), "I make a kill");
 });
 
 test("design.lua keeps a look test, and a save writes the setting's default now beside it", () => {

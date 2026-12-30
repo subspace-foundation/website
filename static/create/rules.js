@@ -4,7 +4,7 @@
 // names); nothing here adds to the runtime. No DOM, so it's tested in node.
 
 import { ID, EVENT_TOKENS, eventTokensIn, feedTexts } from "./editor.js";
-import { isBinding, bindingProblem, lookTestProblem, plainValue } from "./bind.js";
+import { isBinding, bindingProblem, lookTestProblem, isLookTest, plainValue } from "./bind.js";
 
 /**
  * Keys a pack can bind and actually get: the client refuses keys that fire, steer, thrust or
@@ -265,7 +265,7 @@ export function ruleTitle(rule) {
     else if (c.below !== undefined) s += `, ${c.counter} below ${c.below}`;
     else if (c.above !== undefined) s += `, ${c.counter} above ${c.above}`;
   }
-  if (c.look && typeof c.look.look === "string" && c.look.equals !== undefined)
+  if (isLookTest(c.look))
     s += `, while ${c.look.look} is ${c.look.equals === true ? "on" : c.look.equals === false ? "off" : c.look.equals}`;
   return s;
 }

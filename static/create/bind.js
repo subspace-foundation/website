@@ -177,13 +177,17 @@ export function bindingProblem(key, b, look, paths) {
   return null;
 }
 
+/** Whether `b` is a look test the runtime can pass: it names a setting and a value. */
+export const isLookTest = (b) => !!b && typeof b === "object" && !Array.isArray(b)
+  && typeof b.look === "string" && b.look !== "" && b.equals !== undefined && b.equals !== null;
+
 /**
  * Why a rule's look test (its cond.look, shaped as a shown_if) won't test what it says now, or
  * null: not a test of one setting's value, its setting removed, retyped or given a value for each
  * team, or its value no longer one of the setting's. The runtime then tests the default written.
  */
 export function lookTestProblem(b, look) {
-  if (!b || typeof b !== "object" || Array.isArray(b) || typeof b.look !== "string" || b.equals === undefined)
+  if (!isLookTest(b))
     return "Pick a look setting and the value it must have.";
   if (!look || look.problems?.length) return null;
   const s = look.settings.find((x) => x.key === b.look);
@@ -240,10 +244,14 @@ export function withLookDefaults(design, look) {
       if (opt(key)) e.opts[opt(key)] = fresh(key, b);
       else e[key] = fresh(key, b);
     }
+    // A state's test can test the look as a rule's does.
+    for (const st of Array.isArray(e.states) ? e.states : []) {
+      if (isLookTest(st?.test?.look)) st.test.look = fresh("shown_if", st.test.look);
+    }
   }
   for (const r of d.rules || []) {
     for (const a of r.actions || []) if (a.act === "sound" && isBinding(a.asset)) a.asset = fresh("asset", a.asset);
-    if (isBinding(r.cond?.look) && r.cond.look.set === undefined) r.cond.look = fresh("shown_if", r.cond.look);
+    if (isLookTest(r.cond?.look)) r.cond.look = fresh("shown_if", r.cond.look);
   }
   return d;
 }

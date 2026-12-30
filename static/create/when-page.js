@@ -289,7 +289,8 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
       if (set) {
         const vals = shownValues(set, lk);
         const at = vals.findIndex((v) => v.value === c.look.equals);
-        const is = opt([...(at < 0 ? [["", String(c.look.equals)]] : []), ...vals.map((v, n) => [n, v.name])], at < 0 ? "" : at);
+        const none = c.look.equals === undefined || c.look.equals === null;
+        const is = opt([...(at < 0 ? [["", none ? "pick a value" : String(c.look.equals)]] : []), ...vals.map((v, n) => [n, v.name])], at < 0 ? "" : at);
         is.setAttribute("aria-label", `Value of ${key}`);
         is.addEventListener("change", () => { const v = vals[Number(is.value)]; if (is.value !== "" && v) setCond({ look: bindShown(set, v.value) }); });
         lookBits.push(el("span", { textContent: "is" }), is);

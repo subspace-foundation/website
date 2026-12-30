@@ -551,13 +551,17 @@ class DesignerRuntime(unittest.TestCase):
         self.assertIn("plays sounds/voice.wav", text)  # oss.look: voice
         self.assertNotIn("plays sounds/tone.wav", text)
         self.assertIn("plays sounds/always.wav", text)  # a rule without a look test always runs
-        self.assertNotIn("plays sounds/bad.wav", text)  # a look test naming no setting never passes
+        self.assertNotIn("plays sounds/bad.wav", text)  # one naming no setting (or empty), or no value, never passes
+        # A state's look test: green while sounds is voice.
+        self.assertIn('text(10, 10, "STATE", {align="left",color="#00ff00",key="state"})', self.look_frame(text))
 
     def test_a_look_test_on_a_client_without_oss_look_tests_the_written_default(self):
         text = self.run_pack("look_rules_none", "--key", "0.2:F5", "--duration", "0.5")
         self.assertIn("plays sounds/tone.wav", text)
         self.assertNotIn("plays sounds/voice.wav", text)
         self.assertIn("plays sounds/always.wav", text)
+        self.assertNotIn("plays sounds/bad.wav", text)
+        self.assertIn('text(10, 10, "STATE", {align="left",color="#ffffff",key="state"})', self.look_frame(text))
 
     def test_a_look_test_follows_on_look(self):
         text = self.run_pack("look_rules_change", "--key", "0.2:F5", "--key", "0.7:F5", "--key", "1.2:F5", "--duration", "1.5")

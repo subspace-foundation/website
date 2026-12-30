@@ -866,12 +866,17 @@ function lookRulesDesign() {
   rule("always", "sounds/always.wav", null);
   // Written by hand (the When tab makes neither): a test naming no setting never passes.
   ed.design.rules.push({ id: "no-key", when: "key.F5", cond: { look: { equals: "voice" } }, actions: [{ act: "sound", asset: "sounds/bad.wav" }] },
-    { id: "not-table", when: "key.F5", cond: { look: "sounds" }, actions: [{ act: "sound", asset: "sounds/bad.wav" }] });
+    { id: "not-table", when: "key.F5", cond: { look: "sounds" }, actions: [{ act: "sound", asset: "sounds/bad.wav" }] },
+    { id: "empty-key", when: "key.F5", cond: { look: { look: "", equals: "voice", default: "voice" } }, actions: [{ act: "sound", asset: "sounds/bad.wav" }] },
+    { id: "no-value", when: "key.F5", cond: { look: { look: "sounds" } }, actions: [{ act: "sound", asset: "sounds/bad.wav" }] });
+  // A state that tests the look: green while sounds is voice (its written default, tones, isn't).
+  ed.design.elements.push({ id: "state", kind: "text", layer: "hud", x: 10, y: 10, text: "STATE", opts: { color: "#ffffff" },
+    states: [{ test: { look: bindShown(sounds, "voice") }, opts: { color: "#00ff00" } }] });
   ed.design.keys = ["F5"];
   if (ed.design.runtime !== "1.10.0") throw new Error(`a look test moves the design to 1.10.0, not ${ed.design.runtime}`);
   return ed.design;
 }
-const lookRulesPack = (main) => ({ design: lookRulesDesign(), main, sounds: RULE_SOUNDS, look: { setting: RULE_SETTINGS } });
+const lookRulesPack = (main) => ({ design: lookRulesDesign(), main: main + drawSpy("on_draw_hud", 1), sounds: RULE_SOUNDS, look: { setting: RULE_SETTINGS } });
 // oss.look gives the manifest's default: voice.
 PACKS.look_rules = lookRulesPack(MAIN_LUA_STUB);
 // A client without oss.look: the default written in design.lua, tones.
