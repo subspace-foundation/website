@@ -9,7 +9,7 @@ import { readFile } from "node:fs/promises";
 import { writeDesign, readDesign, DESIGN_FORMAT, RUNTIME_VERSION } from "../../static/create/design.js";
 import { Editor, KINDS, runtimeNeeded } from "../../static/create/editor.js";
 import { ruleProblems, ruleTitle } from "../../static/create/rules.js";
-import { bindShown, lookTestProblem, withLookDefaults, isLookTest } from "../../static/create/bind.js";
+import { bindShown, lookTestProblem, withLookDefaults, isLookTest, bindingProblems } from "../../static/create/bind.js";
 import { loadLook } from "../../static/create/look.js";
 import { turnLayer } from "../../static/create/files-page.js";
 
@@ -74,8 +74,15 @@ test("an element state's look test needs 1.10.0, and a save writes its setting's
     "a counter state needs nothing newer");
   const fresh = withLookDefaults(stateTest({ look: "sounds", equals: "tones", default: "tones" }), look);
   assert.deepEqual(fresh.elements[0].states[0].test.look, { look: "sounds", equals: "tones", default: "voice" });
-  // One naming no setting is left as written.
-  assert.deepEqual(withLookDefaults(stateTest({ look: "" }), look).elements[0].states[0].test.look, { look: "" });
+  // One naming no value is left as written (a refresh would give it the setting's default).
+  assert.deepEqual(withLookDefaults(stateTest({ look: "sounds", default: "tones" }), look).elements[0].states[0].test.look, { look: "sounds", default: "tones" });
+  // Its problems are the element's, worded for a state.
+  assert.deepEqual(bindingProblems(stateTest({ look: "flags", equals: true, default: [true, false] }), look, []),
+    [{ id: "t", key: "states", state: 0, message: "flags has a value for each team now, so it can't say whether this state applies: pick another setting." }]);
+  assert.deepEqual(bindingProblems(stateTest({ look: "" }), look, []).map((p) => p.message), ["Pick a look setting and the value it must have."]);
+  assert.deepEqual(bindingProblems(stateTest(bindShown(s("sounds"), "off")), look, []), []);
+  assert.deepEqual(bindingProblems({ ...blank(), elements: [{ id: "t", kind: "text", states: [{ test: { counter: "c", below: 1 } }] }] }, look, []), [],
+    "a state without a look test");
   // A 1.9.0 design that gains one moves to the page's runtime.
   const ed = new Editor({ ...blank("1.9.0"), elements: [{ id: "t", kind: "text", text: "T" }] });
   ed.change((d) => { d.elements[0].states = [{ test: { look: bindShown(s("banners"), true) }, opts: { color: "#00ff00" } }]; });
@@ -146,6 +153,9 @@ test("design.lua keeps a look test, and a save writes the setting's default now 
   const fresh = withLookDefaults(d, look);
   assert.deepEqual(fresh.rules[0].cond.look, { look: "sounds", equals: "tones", default: "voice" });
   assert.equal(d.rules[0].cond.look.default, "tones", "a copy");
+  // A test with no value is left as written.
+  const noValue = withLookDefaults({ ...d, rules: [soundRule({ look: { look: "sounds", default: "tones" } })] }, look);
+  assert.deepEqual(noValue.rules[0].cond.look, { look: "sounds", default: "tones" });
   // A setting gone keeps the default it has.
   const gone = withLookDefaults({ ...d, rules: [soundRule({ look: { look: "gone", equals: 1, default: 2 } })] }, look);
   assert.deepEqual(gone.rules[0].cond.look, { look: "gone", equals: 1, default: 2 });

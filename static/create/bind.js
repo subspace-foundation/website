@@ -4,7 +4,8 @@
 //   { look = "<setting key>", default = <the setting's default> }   colour, text, opacity, size, anchor
 //   { look = "<key>", team = 1, default = {...} }                    a per_team setting's team 1 (else mine)
 //   shown_if = { look = "<key>", equals = <value>, default = <the setting's default> }
-//   a rule's cond.look, the same: the rule runs only while equal (runtime 1.10.0)
+//   a rule's cond.look, or an element state's test.look, the same: the rule runs, or the state
+//   applies, only while equal (runtime 1.10.0)
 //   { set = "<variant set>", file = "flag.png", default = "<the default variant's path>" }
 //
 // The setting's default is written beside each binding, so design.lua stays plain data and the
@@ -186,15 +187,16 @@ export const isLookTest = (b) => !!b && typeof b === "object" && !Array.isArray(
  * null: not a test of one setting's value, its setting removed, retyped or given a value for each
  * team, or its value no longer one of the setting's. The runtime then tests the default written.
  */
-export function lookTestProblem(b, look) {
+export function lookTestProblem(b, look, what = "rule") {
+  const runs = what === "state" ? "this state applies" : "this rule runs";
   if (!isLookTest(b))
     return "Pick a look setting and the value it must have.";
   if (!look || look.problems?.length) return null;
   const s = look.settings.find((x) => x.key === b.look);
   if (!s) return `The look has no setting ${b.look} now, so this tests the default written with it.`;
   if (!BIND.shown_if.types.includes(s.type))
-    return `${b.look} is ${a(TYPE_WORDS[s.type])} setting now, and a rule tests an on/off, choice or variant one: it tests the default written with it.`;
-  if (s.per_team) return `${b.look} has a value for each team now, so it can't say whether this rule runs: pick another setting.`;
+    return `${b.look} is ${a(TYPE_WORDS[s.type])} setting now, and a ${what} tests an on/off, choice or variant one: it tests the default written with it.`;
+  if (s.per_team) return `${b.look} has a value for each team now, so it can't say whether ${runs}: pick another setting.`;
   if (!shownValues(s, look).some((v) => v.value === b.equals)) return `${b.look} can't be ${JSON.stringify(b.equals)} now: pick the value again.`;
   return null;
 }
@@ -207,12 +209,22 @@ export function shownValues(s, look) {
   return [];
 }
 
-/** Every binding's problem: [{ id | rule, action, key, message }]. */
+/**
+ * Every binding's problem: [{ id | rule, action, key, message }], and each element state's look
+ * test's ({ id, key: "states", state, message }).
+ */
 export function bindingProblems(design, look, paths) {
   const out = [];
   for (const { b, ...at } of bindingsOf(design)) {
     const message = bindingProblem(at.key, b, look, paths);
     if (message) out.push({ ...at, message });
+  }
+  for (const e of design.elements || []) {
+    (Array.isArray(e.states) ? e.states : []).forEach((st, state) => {
+      if (st?.test?.look === undefined) return;
+      const message = lookTestProblem(st.test.look, look, "state");
+      if (message) out.push({ id: e.id, key: "states", state, message });
+    });
   }
   return out;
 }
