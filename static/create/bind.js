@@ -184,9 +184,9 @@ export const isLookTest = (b) => !!b && typeof b === "object" && !Array.isArray(
 
 /**
  * Why a look test (a rule's cond.look, or with `what` "state" a state's test.look, shaped as a
- * shown_if) won't test what it says now, or
- * null: not a test of one setting's value, its setting removed, retyped or given a value for each
- * team, or its value no longer one of the setting's. The runtime then tests the default written.
+ * shown_if) won't test what it says now, or null: not a test of one setting's value, its setting
+ * removed, retyped or given a value for each team, or its value no longer one of the setting's.
+ * The runtime then tests the default written, or for a test of no setting or value never passes.
  */
 export function lookTestProblem(b, look, what = "rule") {
   const runs = what === "state" ? "this state applies" : "this rule runs";
@@ -231,10 +231,6 @@ export function bindingProblems(design, look, paths) {
 }
 
 /**
- * `design` with each binding's default set to its setting's (or variant's) default now, as it is
- * written: a binding whose setting is gone or retyped keeps the default it has. A copy.
- */
-/**
  * Binding `b` of field `key` with its setting's (or variant set's) default now; one whose setting
  * is gone or of another type keeps the default it has.
  */
@@ -247,6 +243,11 @@ export function freshBinding(key, b, look) {
   return s && (BIND[key]?.types ?? []).includes(s.type) ? { ...b, default: plain(s.default) } : b;
 }
 
+/**
+ * `design` with each binding's default set to its setting's (or variant's) default now, as it is
+ * written: a binding whose setting is gone or retyped keeps the default it has, and so does a look
+ * test of no setting or value. A copy.
+ */
 export function withLookDefaults(design, look) {
   const d = structuredClone(design);
   const fresh = (key, b) => freshBinding(key, b, look);

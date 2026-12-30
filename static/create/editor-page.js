@@ -110,7 +110,7 @@ export function lookIssuesOf(problems) {
   }
   return new Map([...by].map(([id, at]) => [id, {
     text: at.fields && at.states ? "Its look values and a state's look test have problems"
-      : at.states ? "A state's look test can't be read as written" : "Can't take its look value: draws the default",
+      : at.states ? "A state's look test won't test what it says" : "Can't take its look value: draws the default",
     title: at.messages.join("\n"),
   }]));
 }

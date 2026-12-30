@@ -187,7 +187,7 @@ test("the Layers list's look badge keeps every problem of an element, and says w
   const field = { id: "a", key: "opts.color", message: "The look has no setting x now, so this draws its default." };
   const state = { id: "a", key: "states", state: 0, message: "Pick a look setting and the value it must have." };
   assert.deepEqual([...lookIssuesOf([field])], [["a", { text: "Can't take its look value: draws the default", title: field.message }]]);
-  assert.deepEqual([...lookIssuesOf([{ ...state, id: "b" }])], [["b", { text: "A state's look test can't be read as written", title: state.message }]]);
+  assert.deepEqual([...lookIssuesOf([{ ...state, id: "b" }])], [["b", { text: "A state's look test won't test what it says", title: state.message }]]);
   assert.deepEqual(lookIssuesOf([field, state]).get("a"), { text: "Its look values and a state's look test have problems", title: `${field.message}\n${state.message}` });
   assert.equal(lookIssuesOf([{ rule: 0, action: 0, key: "asset", message: "m" }]).size, 0, "a rule's sound isn't an element's");
 });
