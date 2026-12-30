@@ -972,6 +972,21 @@ function M.load(name)
       end
       boxes[e.id] = { x = x + (0.5 - af) * widest, y = top + fs.max * gap / 2, layer = layer }
     end
+    -- Bursts the rules aimed at element `id` before it had a place: sent now it has one, if they
+    -- waited a second at most.
+    local function flushBursts(id)
+      local queued = waiting[id]
+      if not (queued and boxes[id]) then return end
+      waiting[id] = nil
+      local b = boxes[id]
+      for _, w in ipairs(queued) do
+        if now - w.at <= 1 and oss.burst and allow('burst', 8) then
+          local sp = w.spec
+          sp.layer, sp.x, sp.y = sp.layer or b.layer, b.x, b.y
+          oss.burst(sp)
+        end
+      end
+    end
     -- `k`: how much a panel the player resized grows what's in it (nil: 1).
     local function one(e, baseX, baseY, fx, fy, vars, hidingParent, genParent, streakParent, k)
       if calls >= MAX_CALLS then return end
@@ -1002,6 +1017,7 @@ function M.load(name)
         if keyName then keyed = keyed - 1 end
         keysLeft = keysLeft + 1
         drawFeed(e, x, y, fx, fy, hiding, k)
+        flushBursts(e.id)
         return
       end
       callsLeft = callsLeft - 1
@@ -1098,18 +1114,7 @@ function M.load(name)
         ctx.line(x, y, baseX + sc(field(e, 'x2') or 0), baseY + sc(field(e, 'y2') or 0), opts)
       end
       calls = calls + 1
-      local queued = waiting[e.id]
-      if queued and boxes[e.id] then
-        waiting[e.id] = nil
-        local b = boxes[e.id]
-        for _, w in ipairs(queued) do
-          if now - w.at <= 1 and oss.burst and allow('burst', 8) then
-            local sp = w.spec
-            sp.layer, sp.x, sp.y = sp.layer or b.layer, b.x, b.y
-            oss.burst(sp)
-          end
-        end
-      end
+      flushBursts(e.id)
     end
     for _, e in ipairs(elements) do
       if (e.layer or 'hud') == layer then

@@ -23,11 +23,21 @@ test("the runtime and the page agree on 1.9.0", () => {
   assert.equal(RUNTIME_VERSION, "1.9.0");
   assert.match(runtime, /local M = \{ version = '1\.9\.0' \}/);
   assert.match(runtime, /^-- Foundation pack designer runtime 1\.9\.0\./);
-  // Every token the page offers is one the runtime reads.
-  for (const t of EVENT_TOKENS) {
-    const [head, what] = t.split(".");
-    assert.ok(runtime.includes(what ? `${what} = true` : `rest == '${head}'`) || runtime.includes(`'${head}'`), t);
-  }
+  // Every token the page offers is one the runtime reads and keeps from the kill, and no more:
+  // the players' fields from EVENT_PLAYER and eventOf's copy, the rest from lookup's own names.
+  const players = EVENT_TOKENS.filter((t) => t.includes("."));
+  const keys = (src) => [...src.matchAll(/(\w+) = /g)].map((m) => m[1]).sort();
+  const playerTable = runtime.match(/local EVENT_PLAYER = \{([^}]*)\}/)[1];
+  const whats = [...new Set(players.map((t) => t.split(".")[1]))].sort();
+  assert.deepEqual(keys(playerTable), whats, "EVENT_PLAYER");
+  const kept = runtime.match(/local function player\(p\)[\s\S]*?return \{([^\n]*)\}/)[1];
+  assert.deepEqual(keys(kept), whats, "eventOf's copy of a player");
+  for (const who of new Set(players.map((t) => t.split(".")[0]))) assert.match(runtime, new RegExp(`who == '${who}'`), who);
+  const plain = EVENT_TOKENS.filter((t) => !t.includes("."));
+  const read = runtime.match(/if (rest == '\w+'(?: or rest == '\w+')*) then return ev\[rest\] end/)[1];
+  assert.deepEqual([...read.matchAll(/rest == '(\w+)'/g)].map((m) => m[1]).sort(), [...plain].sort(), "lookup's plain names");
+  const event = runtime.match(/return \{ killer = player\(ev\.killer\), killed = player\(ev\.killed\),([^\n]*)\}/)[1];
+  for (const p of plain) assert.match(event, new RegExp(`\\b${p} = tonumber\\(ev\\.${p}\\)`), p);
 });
 
 test("a feed, or a token naming the kill, moves a design to 1.9.0 and nothing else does", () => {

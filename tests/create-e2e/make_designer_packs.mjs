@@ -1100,6 +1100,19 @@ PACKS.feed_places = {
   main: feedMain(`  [2] = function() kill({ pid = 1, name = 'Rival', freq = 1 }, { pid = 0, name = 'Me', freq = 0 }) end,
   [3] = function() design.fire('key.F5', {}) end,`, [5]),
 };
+// Through the client's own hooks: a kill with flags and the killed player's ship, a burst the
+// same rule aims at the feed before its first draw, and leaving the arena at frame 4.
+PACKS.feed_more = {
+  design: design({
+    elements: [
+      { id: "kills", kind: "feed", layer: "hud", anchor: "top-right", x: -10, y: 40, opts: { color: "#ffffff" },
+        feed: killFeed([{ text: "{event.killer.name} {event.flags} s{event.killed.ship}", color: "feed" }], { life: 10, align: "right" }) },
+    ],
+    rules: [{ id: "feed", when: "kill", actions: [{ act: "show", target: "kills" }, { act: "burst", spec: { count: 5, at: "element:kills" } }] }],
+  }),
+  main: feedMain(`  [2] = function() on_kill({ killer = { pid = 1, name = 'Rival', freq = 1, ship = 2 }, killed = { pid = 5, name = 'Dee', freq = 0, ship = 4 }, bounty = 9, flags = 3 }) end,
+  [4] = function() on_arena_leave() end,`, [3, 5]),
+};
 PACKS.feed_full = { design: fullFeed(0), main: feedMain(SEVEN, [9]) };
 PACKS.feed_keys = { design: fullFeed(10), main: feedMain(SEVEN, []) };
 PACKS.feed_crowded = { design: fullFeed(100), main: feedMain(SEVEN, []) };

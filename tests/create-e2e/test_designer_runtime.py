@@ -397,9 +397,11 @@ class DesignerRuntime(unittest.TestCase):
         self.assertEqual(before, after)
 
     def test_a_layer_of_more_shown_elements_than_a_function_has_locals_for_turned_into_lua_draws_the_same(self):
-        # 3 frames of 210 texts each, every one compared: the kill at frame 2 shows them all.
-        before = self.stepped("turn_many_before", frames=3, duration="10")
-        after = self.stepped("turn_many_after", frames=3, duration="10")
+        # 3 frames of 210 texts each, every one compared: the kill at frame 2 shows them all. The
+        # spy prints 8 lines a draw (10 draws a second), so the 633 lines take about 8 s: 16 s
+        # leaves a loaded machine half the run spare.
+        before = self.stepped("turn_many_before", frames=3, duration="16")
+        after = self.stepped("turn_many_after", frames=3, duration="16")
         self.assertIn('text(2090, 10, "m209", {align="left",key="m209#1"})', "\n".join(after))
         self.assertIn('text(980, 10, "m98", {align="left",key="m98#1"})', "\n".join(after))
         self.assertEqual(before, after)
@@ -666,6 +668,22 @@ class DesignerRuntime(unittest.TestCase):
         self.assertTrue([t for t in at5 if t.startswith('"Rival"@') and "key=kills#1~p1," in t and t.endswith("alpha=nil}")], at5)
         # The feed in the map's group draws nothing, on the map or the HUD.
         self.assertNotIn("FAR", text)
+
+    def test_a_feeds_burst_flags_and_ship_and_leaving_the_arena(self):
+        text, counts = self.feed_counts("feed_more", 6)
+        snaps = self.snaps(text)
+        # Through the design's own on_kill hook: a kill with flags and the killed player's ship.
+        self.assertEqual(snaps[3], ['"Rival 3 s4"@934,41{color=#ffffff,key=kills#1~p1,alpha=nil}'], text)
+        # The burst the same rule aimed at the feed waited for its first draw (frame 2, the kill's),
+        # then went at its middle: 80 wide from 934, and 3 lines of 18 from 40. Placed by frame, not
+        # by the clock: after frame 1's count and before frame 2's.
+        self.assertEqual(len(re.findall(r"bursts ", text)), 1, text)
+        burst = text.index("bursts 5 squares at (974, 67) in the HUD")
+        self.assertLess(text.index("prints: count 1: "), burst, text)
+        self.assertLess(burst, text.index("prints: count 2: "), text)
+        # Leaving the arena clears the feed's lines at once (no fade).
+        self.assertEqual(snaps[5], [], text)
+        self.assertEqual(counts[5], (0, 0))
 
     def test_a_feed_in_a_panel_grows_with_it(self):
         text = self.run_pack("feed_panel", "--duration", "0.5")
