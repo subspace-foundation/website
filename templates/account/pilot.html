@@ -1,0 +1,93 @@
+<link rel="stylesheet" href="/static/pilot.css">
+<div class="wrap acct pp" data-pilot>
+  <header class="acct-head pp-top">
+    $nojs
+    <p class="acct-state acct-live" id="pp-state" role="status">Loading…</p>
+  </header>
+
+  <div class="acct-live pp-missing" id="pp-missing" hidden>
+    <h2 class="h1">No pilot by that name</h2>
+    <p class="lead" id="pp-missing-why">Check the spelling, or the name may have been released.</p>
+    <div class="acts"><a class="btn btn-secondary" href="/arenas/">Browse arenas</a></div>
+  </div>
+
+  <div class="acct-live pp-page" id="pp-page" hidden>
+    <div class="pp-side">
+      <section class="pp-head" aria-labelledby="pp-name">
+        <canvas class="pp-avatar" id="pp-avatar" width="96" height="96" aria-hidden="true"></canvas>
+        <div class="pp-who">
+          <h1 class="h1 pp-name" id="pp-name" dir="auto"></h1>
+          <p class="pp-since" id="pp-since"></p>
+        </div>
+        <p class="pp-bio" id="pp-bio" dir="auto" hidden></p>
+        <p class="notice pp-hidden" id="pp-hidden" hidden>The site's staff have hidden this profile. Only you and the staff can see it.</p>
+        <div class="acts"><button class="btn btn-secondary btn-sm" type="button" id="pp-edit-open" hidden>Edit profile</button></div>
+      </section>
+
+      <section class="set-sec pp-mod" id="pp-mod" aria-labelledby="pp-mod-h" hidden>
+        <div class="sec-head"><h2 class="h2" id="pp-mod-h">Staff</h2></div>
+        <p class="hint">Moderate this profile. A hidden profile comes back with Show profile.</p>
+        <div class="acts">
+          <button class="btn btn-secondary btn-sm" type="button" id="pp-mod-clear">Clear bio</button>
+          <button class="btn btn-secondary btn-sm" type="button" id="pp-mod-hide">Hide profile</button>
+        </div>
+        <p class="formmsg" id="pp-mod-msg" role="status"></p>
+      </section>
+
+      <section class="set-sec" id="pp-contribs" aria-labelledby="pp-contribs-h" hidden>
+        <div class="sec-head"><h2 class="h2" id="pp-contribs-h">Foundry contributions</h2></div>
+        <ul class="pp-tiles" id="pp-contrib-list"></ul>
+        <p class="hint" id="pp-contrib-none" hidden>Nothing shared yet.</p>
+        <div class="acts"><button class="btn btn-secondary btn-sm" type="button" id="pp-contrib-more" hidden>Show more</button></div>
+      </section>
+
+      <section class="set-sec" id="pp-arenas" aria-labelledby="pp-arenas-h" hidden>
+        <div class="sec-head"><h2 class="h2" id="pp-arenas-h">Arenas</h2></div>
+        <ul class="pp-chips" id="pp-arena-list"></ul>
+        <p class="hint" id="pp-arena-none" hidden>No public arenas.</p>
+        <p class="hint" id="pp-arena-fail" hidden>The arenas could not be read. Try again in a minute.</p>
+      </section>
+    </div>
+
+    <div class="pp-main">
+      <form class="acct-form pp-edit" id="pp-edit" novalidate hidden>
+        <h2 class="h2">Edit your profile</h2>
+        <div class="field">
+          <div class="label-row"><label for="pp-bio-field">Bio</label><span class="hint num" id="pp-bio-count"></span></div>
+          <textarea id="pp-bio-field" name="bio" rows="3" maxlength="280" dir="auto" placeholder="A line or two about how you fly."></textarea>
+        </div>
+        <div class="field">
+          <label for="pp-avatar-field">Avatar</label>
+          <span class="select-wrap"><select class="select" id="pp-avatar-field" name="avatar"><option value="">None</option></select></span>
+          <p class="hint">One of the ship graphics in your <a class="link" href="/armory/">Armory</a>.</p>
+        </div>
+        <fieldset class="field pp-show">
+          <legend>Show on your profile</legend>
+          <label class="pp-check"><input type="checkbox" id="pp-show-contribs"> Foundry contributions</label>
+          <label class="pp-check"><input type="checkbox" id="pp-show-arenas"> Arenas you own (public ones only)</label>
+        </fieldset>
+        <p class="hint">Your name and the month you took it are always shown. Your email, sign-ins and other pilot names never are.</p>
+        <p class="formmsg" id="pp-edit-msg" role="status"></p>
+        <div class="acts"><button class="btn btn-primary" type="submit" id="pp-edit-save">Save</button><button class="btn btn-secondary" type="button" id="pp-edit-cancel">Cancel</button></div>
+      </form>
+
+      <section class="pp-wall" id="pp-wall" aria-labelledby="pp-wall-h" hidden>
+        <div class="sec-head"><h2 class="h2" id="pp-wall-h">Wall</h2></div>
+        <form class="acct-form pp-wall-form" id="pp-wall-form" novalidate hidden>
+          <label class="sr-only" for="pp-wall-text">Your message</label>
+          <textarea id="pp-wall-text" rows="2" maxlength="300" dir="auto"></textarea>
+          <div class="pp-wall-row">
+            <span class="pp-as" id="pp-as-wrap" hidden><label for="pp-as">Post as</label> <span class="select-wrap"><select class="select" id="pp-as"></select></span></span>
+            <span class="hint num" id="pp-wall-left"></span>
+            <button class="btn btn-primary btn-sm" type="submit" id="pp-wall-post">Post</button>
+          </div>
+        </form>
+        <p class="formmsg pp-wall-msg" id="pp-wall-msg" role="status"></p>
+        <p class="hint pp-wall-note" id="pp-wall-note" hidden></p>
+        <ol class="pp-posts" id="pp-posts"></ol>
+        <p class="hint" id="pp-wall-none" hidden>No messages yet.</p>
+        <div class="acts"><button class="btn btn-secondary btn-sm" type="button" id="pp-wall-more" hidden>Older messages</button></div>
+      </section>
+    </div>
+  </div>
+</div>

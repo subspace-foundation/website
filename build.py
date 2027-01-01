@@ -3133,6 +3133,9 @@ ACCOUNT_PAGES = (
     # Public (no sign-in): the arena directory of every linked zone, from /api/arenas, and with
     # ?zone=<id> a linked zone's owned arenas and arena log, from /api/zones/<id>/.
     ("arenas", "arenas.html", "Arenas"),
+    # Public (no sign-in): a pilot's profile and wall, /pilot/?name=<name>, from /api/profiles/<name>
+    # (static/profile.js); its owner edits it there and signed-in pilots write on the wall.
+    ("pilot", "pilot.html", "Pilot"),
 )
 # What an account page says when scripts are off (or its module failed to load): the forms talk
 # to the account service from the browser, so without a script there is nothing they can do.
@@ -3142,7 +3145,10 @@ ACCOUNT_NOJS = ('<p class="acct-nojs notice">This page needs JavaScript: it talk
 # The public arena page reads a zone's arenas in the browser; it has nothing to do with accounts.
 PAGE_NOJS = {"arenas": ('<p class="acct-nojs notice">This page needs JavaScript: it reads the open '
                         'arenas, and a zone\'s arena log, from the site in your browser. Turn JavaScript on '
-                        'for this site and reload the page.</p>')}
+                        'for this site and reload the page.</p>'),
+             "pilot": ('<p class="acct-nojs notice">This page needs JavaScript: it reads the pilot\'s '
+                       'profile and wall from the site in your browser. Turn JavaScript on for this '
+                       'site and reload the page.</p>')}
 
 
 # The admin pages: (page, title). Their text is in admin-pages/<page>.html, which the site service

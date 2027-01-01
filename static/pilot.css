@@ -1,0 +1,102 @@
+/* A pilot's profile and wall (/pilot/?name=<name>, static/profile.js): the Dare profile's two
+   columns (who the pilot is and what they made; the wall) in the Foundation site's look. */
+
+.pp-page {
+  display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+  gap: 40px 72px; align-items: start;
+}
+@media (max-width: 880px) { .pp-page { grid-template-columns: minmax(0, 1fr); } }
+.pp-top .acct-state:empty + * { margin-top: 0; }
+.pp-missing .lead { margin: 16px 0 24px; color: var(--muted); max-width: 48ch; }
+
+/* who the pilot is */
+.pp-head { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px 20px; align-items: center; }
+.pp-avatar {
+  width: 96px; height: 96px; image-rendering: pixelated;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-l);
+}
+.pp-name { margin: 0; font-size: clamp(28px, 3.4vw, 40px); overflow-wrap: anywhere; }
+.pp-since { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
+.pp-head .pp-bio, .pp-head .pp-hidden, .pp-head .acts { grid-column: 1 / -1; margin: 0; }
+.pp-bio { font-size: 16px; line-height: 1.55; color: #c9d0dc; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pp-head .acts:has(> [hidden]:only-child) { display: none; }
+.pp-side .set-sec { margin-top: 32px; padding-top: 28px; }
+.pp-side .set-sec .sec-head .h2 { font-size: 20px; }
+.pp-mod .acts { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
+
+/* Foundry work: small cards, the picture drawn from the file */
+.pp-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+.pp-tile-link {
+  display: grid; justify-items: center; gap: 4px; padding: 10px 8px; height: 100%;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l);
+  color: var(--ink); text-decoration: none; text-align: center;
+}
+.pp-tile-link:hover, .pp-tile-link:focus-visible { border-color: var(--line-2); background: var(--raised); }
+.pp-tile .sp-icon { width: 60px; height: 60px; image-rendering: pixelated; }
+.pp-tile-name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.pp-tile-kind { font-size: 12px; color: var(--faint); }
+.pp-side .acts { margin-top: 12px; }
+
+/* arenas: chips to the zone's arena page */
+.pp-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.pp-chip-link {
+  display: inline-block; padding: 6px 12px; font-size: 14px; color: var(--ink); text-decoration: none;
+  border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface);
+}
+.pp-chip-link:hover, .pp-chip-link:focus-visible { border-color: var(--signal); }
+.pp-chip-zone { color: var(--faint); }
+
+/* the owner's editing */
+.pp-edit { max-width: 560px; margin-bottom: 48px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); }
+.pp-edit .h2 { font-size: 22px; margin: 0 0 20px; }
+.pp-main textarea {
+  display: block; width: 100%; padding: 10px 14px; resize: vertical;
+  background: var(--ground); color: var(--ink);
+  border: 1px solid var(--line-2); border-radius: var(--r);
+  font: 400 16px/1.5 var(--text);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .35);
+}
+.pp-main textarea:focus { outline: none; border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-dim); }
+.pp-show { border: 0; padding: 0; margin: 20px 0 0; }
+.pp-show legend { font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+.acct-form label.pp-check { display: flex; align-items: center; gap: 10px; font-weight: 400; font-size: 15px; margin: 6px 0; }
+.acct-form .pp-check input[type="checkbox"] { display: inline-block; flex: none; width: 18px; height: 18px; margin: 0; padding: 0; border: 0; box-shadow: none; accent-color: var(--signal); }
+.pp-edit .acts { gap: 12px; }
+
+/* the wall */
+.pp-wall .sec-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 16px; }
+.pp-wall .sec-head .h2 { font-size: 24px; }
+.pp-wall-form { max-width: none; margin-bottom: 24px; }
+.pp-wall-row { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+.pp-wall-row .hint { margin: 0 auto 0 0; }
+.pp-as { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); margin-right: auto; }
+.acct-form .pp-as label { margin: 0; font-weight: 400; color: var(--muted); }
+.pp-wall-msg { margin: -12px 0 20px; }
+.pp-wall-note { margin: 0 0 24px; }
+.pp-posts, .pp-replies { list-style: none; margin: 0; padding: 0; }
+.pp-post { padding: 16px 0; border-top: 1px solid var(--line); scroll-margin-top: 96px; }
+.pp-post:first-child { border-top: 0; }
+.pp-replies { margin: 10px 0 0 20px; padding-left: 16px; border-left: 2px solid var(--line); }
+.pp-reply { padding: 10px 0; border-top: 0; }
+.pp-linked { background: var(--signal-dim); box-shadow: -12px 0 0 var(--signal-dim), 12px 0 0 var(--signal-dim); border-radius: var(--r-s); }
+.pp-post-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.pp-author { font-weight: 600; color: var(--ink); text-decoration: none; }
+a.pp-author:hover { color: var(--signal); }
+.pp-when { font-size: 13px; color: var(--faint); }
+.pp-tools { margin-left: auto; display: inline-flex; gap: 14px; }
+.pp-tools .btn-text { font-size: 13px; }
+.pp-text { margin: 6px 0 0; font-size: 15px; line-height: 1.55; color: #c9d0dc; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pp-text .mention { color: var(--signal); text-decoration: none; }
+.pp-text .mention:hover { text-decoration: underline; }
+.pp-reply-form { margin: 12px 0 0 20px; }
+.pp-reply-form .formmsg { margin-top: 8px; }
+.pp-wall > .acts { margin-top: 16px; }
+
+/* @name suggestions (static/mentions.js) */
+.mentionpop {
+  list-style: none; margin: 4px 0 0; padding: 4px; max-width: 280px;
+  background: var(--raised); border: 1px solid var(--line-2); border-radius: var(--r);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+}
+.mentionpop li { padding: 6px 10px; border-radius: var(--r-s); font-size: 14px; cursor: pointer; }
+.mentionpop li[aria-selected="true"], .mentionpop li:hover { background: var(--signal-dim); }

@@ -175,6 +175,11 @@
     import("/static/arenas.js").then((m) => m.mount(document))
       .catch(() => document.documentElement.classList.add("acct-off"));
   }
+  // A pilot's profile and wall (/pilot/?name=<name>): its own module.
+  if ($("[data-pilot]")) {
+    import("/static/profile.js").then((m) => m.mount(document))
+      .catch(() => document.documentElement.classList.add("acct-off"));
+  }
   // A featured zone's page (/zones/wormhole/): its open arenas, from the arena directory.
   if ($("[data-zone-page]")) {
     import("/static/zone-page.js").then((m) => m.mount(document)).catch(() => {});
