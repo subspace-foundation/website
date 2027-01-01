@@ -7,6 +7,7 @@
    note instead. Changes are set_arena_privacy, restart_arena, cancel_restart and
    set_arena_messages, relayed by the site; each answers the arena's controls afterwards. A
    co-moderator sees the privacy but may not change it (the spec keeps that to the owner).
+   The owner's Discard and Reopen (zone-link 0.40.0) are here too; My arenas shows them apart.
    Text from a zone (names, messages) is only ever set as textContent. */
 
 /* ------------------------------------------------------------ pure parts */
@@ -110,6 +111,157 @@ export function controlRefusal(r, policy, fallback) {
       return fallback(r);
     default: return fallback(r);
   }
+}
+
+/* ------------------------------------------------------------ discard and reopen */
+
+/* An owner's discard (spec zone-link 0.40.0, archive_arena, "Discard"): the owner of an active
+   record closes their own arena where the zone's OwnerControls has `discard`. It is not a
+   deletion: the arena keeps its files, configuration and name, still counts towards the owner's
+   arenas, and its owner may reopen it (revive_arena, which an owner of an archived record could
+   always do). A co-moderator never may; the zone's staff close and reopen arenas on the Staff
+   desk, whatever OwnerControls holds. Kept apart from CONTROL_KINDS: it is the owner's alone,
+   not a control a co-moderator's rights may allow. */
+
+/** Whether the zone lets arena owners discard their arenas: zone_info's `arenas.owner_controls`
+    lists `discard` (compared without regard to case). False for a zone before 0.40.0. */
+export function zoneOffersDiscard(policy) {
+  return !!(policy && Array.isArray(policy.owner_controls)
+    && policy.owner_controls.some((k) => typeof k === "string" && k.toLowerCase() === "discard"));
+}
+
+const lists = (info, op) => !!(info && Array.isArray(info.ops) && info.ops.includes(op));
+
+/** Whether the player owns the arena's record in `state`: by the zone's rights answer (`ar`, as
+    zone-rights.js arenaRights gives my_rights' entry: `from` "owner" and its `record`) where the
+    zone gave one, else by the arena's row on My arenas (`row`: `owner`, `state`). */
+function ownsIn(ar, row, state) {
+  if (ar) return ar.from === "owner" && ar.record === state;
+  return !!row && row.owner === true && row.state === state;
+}
+
+/** Whether a player may discard an arena: the zone lists archive_arena (zone_info's `ops`,
+    `info`) and offers owners the discard (`policy`), and the player owns the arena's record,
+    which is active ([ownsIn]). */
+export function mayDiscard(policy, info, ar, row) {
+  return zoneOffersDiscard(policy) && lists(info, "archive_arena") && ownsIn(ar, row, "active");
+}
+
+/** Whether a player may reopen an arena: the zone lists revive_arena, and the player owns the
+    arena's record, which is archived ([ownsIn]): my_rights says a site offers an owner
+    revive_arena on an archived record by its entry's `record`. Not from the discard offer: an
+    owner reopens whether or not the zone lets owners discard. */
+export function mayReopen(info, ar, row) {
+  return lists(info, "revive_arena") && ownsIn(ar, row, "archived");
+}
+
+const playersWords = (n) => `${n} ${n === 1 ? "player is" : "players are"}`;
+
+/** What the confirm says before a discard, line by line: the question naming the arena, then
+    what happens. `players`: how many are in it now, or null when that isn't known. */
+export function discardLines(name, players) {
+  const who = Number.isInteger(players) && players > 0
+    ? `${playersWords(players)} in it now: they are moved to the zone's main arena.`
+    : Number.isInteger(players)
+      ? "No one is in it now. Anyone who enters before it closes is moved to the zone's main arena."
+      : "Anyone in it is moved to the zone's main arena.";
+  return [
+    `Discard ${name}?`,
+    `${name} closes now, and no one can enter it until you reopen it.`,
+    who,
+    "Nothing is deleted: its map, files and settings are kept, and you can reopen it here.",
+    "While it is closed it keeps its name, and it still counts towards the arenas you may have.",
+  ];
+}
+
+/** A refusal of archive_arena or revive_arena in plain words; `fallback(r)` for the rest. */
+export function discardRefusal(r, name, reopen, fallback) {
+  const err = r && r.data && r.data.error ? r.data.error : {};
+  const zcode = r && r.error && r.error.code === "zone_error" ? err.zone_code : "";
+  switch (zcode) {
+    case "forbidden": return reopen
+      ? `The zone doesn't let you reopen ${name}: only its owner may, while it is closed.`
+      : `The zone doesn't let you discard ${name}: only its owner may, and only where the zone allows it.`;
+    case "wrong_state": return reopen
+      ? `${name} isn't closed now, so there is nothing to reopen. Reload the page to see its state.`
+      : `${name} isn't open now, so it can't be discarded. Reload the page to see its state.`;
+    case "limit_reached": return `${name} has had as many changes in the last minute as the zone allows. Try again in a minute.`;
+    case "occupied": return `Players are in ${name}, and the zone didn't move them. Try again once it is empty.`;
+    case "not_found": return `The zone has no arena called ${name} any more.`;
+    default: return fallback(r);
+  }
+}
+
+/** Fills `sec` with the owner's Discard for arena `name`: a button, then a confirm that names the
+    arena and says what happens ([discardLines]), then archive_arena with `move_players`, as the
+    confirm says. ctx: { el, button, status, say, ask(op, args) → the site's answer or null if the
+    page moved on, players (number or null), refused(r), onDone(record) }. */
+export function showDiscard(sec, name, ctx) {
+  const { el, button, status, say, ask } = ctx;
+  const box = el("div", "ac-part ac-discard");
+  box.dataset.control = "discard";
+  box.append(el("h5", "ac-h", `Discard ${name}`), el("p", "hint", "Close this arena for now. Nothing is deleted, and you can reopen it."));
+  const msg = status();
+  const go = button(`Discard ${name}…`, "btn fx-danger btn-sm");
+  const confirmBox = el("div", "ac-confirm");
+  const acts = el("div", "acts");
+  acts.append(go);
+  go.addEventListener("click", () => {
+    if (confirmBox.children.length) return;
+    const [question, ...what] = discardLines(name, ctx.players ?? null);
+    const yes = button(`Discard ${name}`, "btn fx-danger btn-sm");
+    const no = button("Keep it", "btn btn-text btn-sm");
+    const row = el("div", "acts");
+    row.append(yes, no);
+    const q = el("p", "ac-question");
+    q.append(el("strong", "", question));
+    const list = el("ul", "ac-what");
+    for (const line of what) list.append(el("li", "", line));
+    confirmBox.setAttribute("role", "group");
+    confirmBox.setAttribute("aria-label", question);
+    confirmBox.replaceChildren(q, list, row);
+    no.focus?.();
+    no.addEventListener("click", () => { confirmBox.replaceChildren(); go.focus?.(); });
+    yes.addEventListener("click", async () => {
+      yes.disabled = no.disabled = true;
+      say(msg, "Asking the zone…", "info");
+      const r = await ask("archive_arena", { name, move_players: true });
+      if (!r) return;
+      confirmBox.replaceChildren();
+      if (!r.ok) { say(msg, discardRefusal(r, name, false, ctx.refused)); msg.focus?.(); return; }
+      go.disabled = true;
+      say(msg, `${name} is closed. Nothing was deleted: you can reopen it here.`, "ok");
+      await ctx.onDone?.(r.data && r.data.ok ? r.data.ok.arena : null);
+    });
+  });
+  box.append(acts, confirmBox, msg);
+  sec.append(box);
+  return box;
+}
+
+/** Fills `sec` with the owner's Reopen for their closed arena `name` (revive_arena). ctx as
+    [showDiscard]'s, without `players`. */
+export function showReopen(sec, name, ctx) {
+  const { el, button, status, say, ask } = ctx;
+  const box = el("div", "ac-part ac-reopen");
+  box.dataset.control = "reopen";
+  box.append(el("h5", "ac-h", `${name} is closed`), el("p", "hint", "No one can enter it. Its map, files and settings are kept: reopen it to let players in again."));
+  const msg = status();
+  const go = button(`Reopen ${name}`, "btn btn-primary btn-sm");
+  go.addEventListener("click", async () => {
+    go.disabled = true;
+    say(msg, "Asking the zone…", "info");
+    const r = await ask("revive_arena", { name });
+    if (!r) return;
+    if (!r.ok) { go.disabled = false; say(msg, discardRefusal(r, name, true, ctx.refused)); msg.focus?.(); return; }
+    say(msg, `${name} is open again.`, "ok");
+    await ctx.onDone?.(r.data && r.data.ok ? r.data.ok.arena : null);
+  });
+  const acts = el("div", "acts");
+  acts.append(go);
+  box.append(acts, msg);
+  sec.append(box);
+  return box;
 }
 
 /* ------------------------------------------------------------ the part */

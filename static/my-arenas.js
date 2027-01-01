@@ -27,7 +27,7 @@ import { api, forgetPilot, PATHS } from "./account.js";
 import { zoneMessage, fromBase64, groupSettings, ZONES_PATH } from "./zones.js";
 import { showOwnerEditors, openOwnerPart, ownerKinds, comodKinds, ownerRefusal, sha256Hex, sameUpload, zoneFileName } from "./zone-owner.js";
 import { zoneHasOwnerFeatures, showArenaLooks } from "./zone-owner-features.js";
-import { controlKinds, controlRefusal, showControls } from "./arena-controls.js";
+import { controlKinds, controlRefusal, showControls, mayDiscard, mayReopen, showDiscard, showReopen } from "./arena-controls.js";
 import { showBots, zoneHasBots, ownersMayBots } from "./zone-bots.js";
 import { showScripts } from "./script-editor.js";
 import { zoneHasScripts, NO_SCRIPT_OPS_NOTE } from "./script.js";
@@ -1088,7 +1088,7 @@ export function mount(doc = document, env = {}) {
     };
 
     if (tab === "overview") {
-      await overview(z, arena, row, role, part, left, { editors, featuresOn, featuresAdd: featuresOn && !asComod, policy, join, content, ctl, comodsOk, decides, desk, controlsPart, frozen });
+      await overview(z, arena, row, role, part, left, { editors, featuresOn, featuresAdd: featuresOn && !asComod, policy, join, content, ctl, comodsOk, decides, desk, controlsPart, frozen, rightsHere: ar });
     } else if (tab === "map") {
       // Map and modes (website#475, #476): the arena's map with its labels beside the game modes and
       // bundles, then the map's own part. Place it on a mode's checklist places the missing spot on
@@ -1350,7 +1350,7 @@ export function mount(doc = document, env = {}) {
     if (pickSec) pickSec.hidden = true;
   }
 
-  async function overview(z, arena, row, role, part, left, { editors, featuresOn, featuresAdd = featuresOn, policy, join, content, ctl, comodsOk, decides = true, desk = false, controlsPart = null, frozen = "" }) {
+  async function overview(z, arena, row, role, part, left, { editors, featuresOn, featuresAdd = featuresOn, policy, join, content, ctl, comodsOk, decides = true, desk = false, controlsPart = null, frozen = "", rightsHere = null }) {
     const split = el("div", "ab-split");
     const mapBox = el("div", "ma-ov-map");
     const info = el("div", "ma-ov-info");
@@ -1419,6 +1419,34 @@ export function mount(doc = document, env = {}) {
         if (controlsPart) await controlsPart("Controls", ["privacy", "restart"]);
         else await editors(["controls"]);
         if (left()) return;
+      }
+      // the owner's Discard of their open arena, where the zone lets owners discard, and Reopen of
+      // their closed one (zone-link 0.40.0, archive_arena and revive_arena); the zone's staff close
+      // and reopen arenas on the Staff desk
+      const zi = okOf(zoneInfo.get(z.zone_id)) || {};
+      if (role === "owner" && row && !frozen) {
+        const mine = { owner: true, state: row.state };
+        const discard = mayDiscard(policy, zi, rightsHere, mine);
+        const reopen = !discard && mayReopen(zi, rightsHere, mine);
+        if (discard || reopen) {
+          const box = el("div", "ma-part ma-discard");
+          part.append(box);
+          const done = (words) => async () => { await load(); say(state, words, "ok"); };
+          const kit = {
+            el, say,
+            button: (words, cls = "btn btn-secondary btn-sm") => { const b = el("button", cls, words); b.type = "button"; return b; },
+            status: () => { const m = el("p", "formmsg"); m.setAttribute("role", "status"); m.setAttribute("tabindex", "-1"); return m; },
+            refused: (x) => ownerRefusal(x, zoneMessage),
+            ask: async (op, args) => { const r = await ask(z.zone_id, op, args); return !r || left() ? null : r; },
+          };
+          if (discard) {
+            // how many are in it, as list_arenas said: none while it isn't running
+            const players = row.live === false ? 0 : row.live && Number.isInteger(row.players) ? row.players : null;
+            showDiscard(box, arena, { ...kit, players, onDone: done(`${arena} is closed. Nothing was deleted: you can reopen it from its page here.`) });
+          } else {
+            showReopen(box, arena, { ...kit, onDone: done(`${arena} is open again.`) });
+          }
+        }
       }
       const i = okOf(zoneInfo.get(z.zone_id)) || {};
       if (comodsOk && zoneHasComods(i)) {
