@@ -111,6 +111,14 @@ test("the page opens the Skins tab with each design it opens: a pack, and design
   assert.equal(src.split("makeEditor(").length - 1, 2, "made only there (and defined): nothing makes an editor without the tab");
 });
 
+test("a nil or a number in the skins list is no skin, and nothing reading the list trips on it", () => {
+  const design = { skins: [null, skin({ id: 1 }), 7] };
+  assert.deepEqual(skinList(design).map((s) => s.id), [1]);
+  assert.deepEqual(writtenSkins(design).map((s) => s.id), [1]);
+  assert.deepEqual(sheetsToWrite(design, []).map((r) => r.id), [1]);
+  assert.deepEqual(leftOut(design, [], [{ path: "assets/skins/skin1.png" }, { path: "assets/skins/skin4.png" }]), ["assets/skins/skin4.png: not a skin here"]);
+});
+
 test("a keyed table for skins is no list: no skins written, none left out, and the pack's files as they are", () => {
   const design = { skins: { a: skin({ id: 1 }) } };
   assert.deepEqual(skinList(design), []);

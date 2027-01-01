@@ -1230,7 +1230,7 @@ PACKS.name_effects = {
   design: design({
     name_effects: [
       { id: 1, glow: { color: "#ff6a20", alpha: 0.5, pulse: 1.5, image: "assets/name-effects/glow.png" },
-        emitters: [{ from: "above", rate: 20, life: [0.6, 1], speed: [10, 30], angle: [-110, -70], scale: [1, 0],
+        emitters: [{ from: "above", rate: 20, life: [1, 0.6], speed: [10, 30], angle: [-110, -70], scale: [1, 0],
           alpha: [1, 0], color: "#ffb040", blend: "add", gravity: -20, image: "assets/name-effects/dot.png" }] },
       { id: 2, emitters: [{ from: "sides", rate: 6, life: [0.3, 0.5], speed: [40, 80], angle: [0, 360], color: "#9feeff", blend: "add" },
         { from: "around", rate: 99, life: 9, speed: 5000, angle: 45, scale: 99, alpha: 2, color: "bad", drag: 99, gravity: 9999 }] },
@@ -1285,6 +1285,15 @@ function on_tick(dt)
     print('wears ' .. table.concat(w, ' '))
   end
 end
+`,
+};
+
+// A design with an empty name_effects list (a cosmetic start's): the runtime installs no on_ext, so
+// the zone's DATA is never read, and says no one wears an effect.
+PACKS.no_name_effects = {
+  design: design({ name_effects: [] }),
+  main: `${MAIN_LUA_STUB}
+print('on_ext ' .. type(on_ext) .. ', pid 1 wears ' .. tostring(design.name_effect(1)))
 `,
 };
 

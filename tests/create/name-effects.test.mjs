@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   particleCount, emitterCount, nfxProblems, newEffect, STARTS, PER_NAME, nameEffectsConfig, nfxGrantLines,
-  nfxSave, nfxImagesUsed, GLOW_PATH, DOT_PATH, isNfxFile, glowImage, dotImage, packImages, stepPreview, emitAt, pairOf, nfxList,
+  nfxSave, nfxImagesUsed, forTheZone, GLOW_PATH, DOT_PATH, isNfxFile, glowImage, dotImage, packImages, stepPreview, emitAt, pairOf, nfxList,
 } from "../../static/create/name-effects-page.js";
 import { decodePng } from "../../static/create/skin-art.js";
 import { writeDesign, readDesign, RUNTIME_VERSION } from "../../static/create/design.js";
@@ -46,6 +46,8 @@ test("an effect's checks: its name for the settings, its id, its squad and the b
   const a = fx(), b = fx({ name: "Other" });
   assert.deepEqual(fields(a, [a, b]), ["id"]);
   assert.match(nfxProblems(a, [a, b])[0].message, /Effect id 1 is used twice/);
+  assert.deepEqual(fields(fx({ access: undefined })), ["access"], "by hand, with no one to wear it");
+  assert.deepEqual(fields(fx({ access: "everyone" })), ["access"]);
   assert.deepEqual(fields(fx({ access: "squad" })), ["squad"]);
   assert.deepEqual(fields(fx({ access: "squad", squad: "A=B" })), ["squad"]);
   assert.deepEqual(fields(fx({ access: "squad", squad: "Vanguard" })), []);
@@ -77,6 +79,7 @@ test("a new effect takes the next free id and a name not taken; none past 255", 
   const full = { name_effects: Array.from({ length: 255 }, (_, i) => fx({ id: i + 1 })) };
   assert.equal(newEffect(full), null);
   assert.deepEqual(nfxList({ name_effects: { 1: fx() } }), [], "a keyed table by hand is no list");
+  assert.deepEqual(nfxList({ name_effects: [null, fx(), 3, "x", [1]] }).map((x) => x.id), [1], "a nil or a number in the list is no effect");
 });
 
 test("the zone's settings: [NameEffects] and [NameEffectSquads] as oss-server reads them, and the grant lines", () => {
@@ -107,6 +110,9 @@ test("the zone's settings: [NameEffects] and [NameEffectSquads] as oss-server re
   ].join("\n"));
   assert.deepEqual(nfxGrantLines(list), ["?grant name-effect <player>:7"]);
   assert.doesNotMatch(nameEffectsConfig("a.b", "1.0.0", [fx({ access: "earned" })]), /Free|Staff|Squads/, "an earned effect is named, and given by grants alone");
+  const mixed = [fx({ id: 1 }), fx({ id: 2, name: "Bad;Name" }), fx({ id: 3, name: "Open", access: undefined }), fx({ id: 4, name: "Busy", emitters: [{ rate: 40, life: 1 }] }), fx({ id: 0, name: "Zero" })];
+  assert.deepEqual(forTheZone(mixed).listed.map((x) => x.id), [1, 4], "too many particles doesn't hold one back");
+  assert.deepEqual(forTheZone(mixed).held, ["Bad;Name", "Open", "Zero"]);
 });
 
 test("a save writes the page's glow and dot only while an effect uses them, white so the game tints them", async () => {
@@ -129,7 +135,7 @@ test("a save writes the page's glow and dot only while an effect uses them, whit
   assert.deepEqual(packImages([{ path: "b.png" }, { path: "a.bmp" }, { path: "s.wav" }, { path: GLOW_PATH }, { path: "assets/skins/skin1.png" }]), ["a.bmp", "b.png"]);
 });
 
-test("the preview starts particles as they build up, never more than 24 alive, from the label's sides", () => {
+test("the preview starts particles as they build up, never more than 24 alive, from the label's sides", async () => {
   const box = { x: 10, y: 20, w: 40, h: 12 };
   let seed = 1;
   const rnd = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
@@ -143,6 +149,15 @@ test("the preview starts particles as they build up, never more than 24 alive, f
   assert.equal(one.parts.length, 5, "half a second at 10 a second");
   for (let i = 0; i < 5; i++) stepPreview(one, fx({ emitters: [] }), box, 0.1, rnd);
   assert.equal(one.parts.length, 0, "each lives its life, then goes");
+  // Drag slows a particle as the client does, by e^(-drag × dt): at drag 20 over a tenth of a
+  // second, to e^-2 of its speed, not to nothing.
+  const slow = { parts: [], acc: [], t: 0 };
+  stepPreview(slow, fx({ emitters: [{ rate: 10, life: 5, speed: 100, angle: 0, drag: 20 }] }), box, 0.1, rnd);
+  const p = slow.parts[0];
+  stepPreview(slow, fx({ emitters: [] }), box, 0.1, rnd);
+  assert.ok(Math.abs(p.vx - 100 * Math.exp(-2)) < 1e-9, `${p.vx}`);
+  const src = await readFile(new URL("../../static/create/name-effects-page.js", import.meta.url), "utf8");
+  assert.match(src, /const side = \(p\.dot \? 6 : 4\) \* s;/, "drawn at the client's size, in HUD units like the label");
   for (let i = 0; i < 50; i++) {
     const [ax, ay] = emitAt("above", box, rnd);
     assert.ok(ay === 20 && ax >= 10 && ax <= 50);

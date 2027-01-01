@@ -144,6 +144,27 @@ test("the glow turns off and on, particles are added up to four and removed, and
   assert.equal(ed.design.name_effects[0].emitters[0].blend, "normal");
 });
 
+test("an effect written by hand: nils in the list are skipped, a missing 'who may wear it' is asked for, and the settings hold back what they'd misread", async () => {
+  const bare = { id: 2, name: "Bare", glow: { color: "#ffffff" } };
+  const { $, ed } = setup({ design: { ...structuredClone(BLANK_DESIGN), name_effects: [null, effect(), bare, effect({ id: 3, name: "x;y" })] } });
+  assert.ok($("n-row-1") && $("n-row-2") && $("n-row-3"), "the tab opens, with the effects");
+  $("n-row-2").click();
+  assert.equal($("n-access").children[0].textContent, "Pick who may wear it");
+  assert.equal($("n-access").children[0].selected, true, "not shown as Anyone");
+  assert.match($("n-access-msg").textContent, /Pick who may wear it/);
+  assert.match($("n-held").textContent, /^Left out until fixed: Bare, x;y\./);
+  assert.doesNotMatch($("n-config").value, /Effect2|Effect3/);
+  $("n-access").value = "staff";
+  await $("n-access").fire("change");
+  assert.equal(ed.design.name_effects.find((x) => x?.id === 2).access, "staff");
+  assert.match($("n-config").value, /Effect2 = Bare\nFree = 1\nStaff = 2\n/);
+  assert.match($("n-held").textContent, /^Left out until fixed: x;y\.$/);
+  const past = ed.canUndo && JSON.stringify(ed.design);
+  await setValue($("n-id"), 2);
+  assert.equal(JSON.stringify(ed.design), past, "its own id again changes nothing");
+  assert.equal($("n-msg").textContent, "");
+});
+
 test("removing an effect selects the next; a name_effects that isn't a list says so", async () => {
   const { $, ed, view } = setup({ design: { ...structuredClone(BLANK_DESIGN), name_effects: [effect(), effect({ id: 4, name: "Frost" })] } });
   $("n-remove").click();

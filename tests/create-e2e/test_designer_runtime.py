@@ -768,6 +768,14 @@ class DesignerRuntime(unittest.TestCase):
         self.assertIn(9, [p for t, p in owners if t > 3.0])
         self.assertNotIn(10, [p for t, p in owners], "pid 10 stays a glow alone")
         self.assertNotIn(1, [p for t, p in owners if t > 3.1], "pid 1 went plain")
+        # At most 24 alive on a name: the particles a name started within its longest life add up
+        # to 24 at most. Recipe 1's life is written { 1, 0.6 } (longest first), recipe 2's longest
+        # is 5 s (its life 9, held to 5).
+        counts = [int(re.search(r"bursts (\d+) ", line).group(1)) for line in bursts]
+        for (t, p), n in zip(owners, counts):
+            life = 1.0 if p % 2 else 5.0
+            alive = sum(m for (u, q), m in zip(owners, counts) if q == p and t - life < u <= t)
+            self.assertLessEqual(alive, 24, f"pid {p} at {t}s")
         self.assertRegex(text, r"bursts \d+ assets/name-effects/dot\.png at")
 
         glows = [line.split("prints: glow ", 1)[1] for line in text.splitlines() if "prints: glow " in line]
@@ -784,6 +792,10 @@ class DesignerRuntime(unittest.TestCase):
     def test_a_design_without_name_effects_sends_and_reads_no_data(self):
         text = self.run_pack("hud", "--arena", "0", "--ext", "1:1101050001", "--duration", "2")
         self.assertNotIn("sends the zone DATA", text)
+        # An empty list (a cosmetic start's): no hook reads DATA, and no one wears an effect.
+        text = self.run_pack("no_name_effects", "--arena", "0", "--ext", "1:1101050001", "--duration", "2")
+        self.assertNotIn("sends the zone DATA", text)
+        self.assertIn("prints: on_ext nil, pid 1 wears nil", text)
 
 if __name__ == "__main__":
     unittest.main()

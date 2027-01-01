@@ -81,8 +81,11 @@ export function sheetsToWrite(design, manifestSheets, rollOk = () => false) {
 /** The skins a save writes: those with at least one ship (a skin for none isn't a valid sheet). */
 export const writtenSkins = (design) => skinList(design).filter((s) => shipsOf(s).length > 0);
 
-/** The design's skins: its list, or none when design.lua has no list there (a keyed table by hand, say). */
-export const skinList = (design) => (Array.isArray(design?.skins) ? design.skins : []);
+/**
+ * The design's skins: the tables in its list (a nil or a number written there by hand is no skin),
+ * or none when design.lua has no list there (a keyed table by hand, say).
+ */
+export const skinList = (design) => (Array.isArray(design?.skins) ? design.skins.filter((s) => s && typeof s === "object" && !Array.isArray(s)) : []);
 
 /** A skin's ships as written: each of 0 (Warbird) to 7 (Shark) once, in order (design.lua may have others by hand). */
 export const shipsOf = (skin) => (Array.isArray(skin?.ships) ? [...new Set(skin.ships)].filter((n) => Number.isInteger(n) && n >= 0 && n < SHIPS.length).sort((a, b) => a - b) : []);
@@ -105,7 +108,7 @@ export function otherSheetsOf(design, manifestSheets) {
 export function leftOut(design, manifestSheets, packFiles) {
   if (!Array.isArray(design.skins)) return [];
   const written = new Set(writtenSkins(design).map((s) => s.id));
-  const mine = new Set(design.skins.map((s) => s.id));
+  const mine = new Set(skinList(design).map((s) => s.id));
   const idOf = (path) => Number(/skin(\d+)(?:-roll)?\.png$/.exec(path)?.[1]);
   const why = (id) => (mine.has(id) ? ": its skin has no ship (0 to 7) picked (its art is kept)" : ": not a skin here");
   const rows = (Array.isArray(manifestSheets) ? manifestSheets : []).filter((x) => !written.has(x?.id) && isSkinFile(String(x?.asset ?? "")));

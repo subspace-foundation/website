@@ -45,8 +45,11 @@ export const PER_NAME = 24;
 export const MAX_EMITTERS = 4;
 export const FROMS = Object.freeze([["above", "Above the name"], ["below", "Below it"], ["sides", "Its sides"], ["around", "All round it"], ["inside", "Over it"]]);
 
-/** The design's effects: its list, or none when design.lua has no list there. */
-export const nfxList = (design) => (Array.isArray(design?.name_effects) ? design.name_effects : []);
+/**
+ * The design's effects: the tables in its list (a nil or a number written there by hand is no
+ * effect, as the runtime skips it), or none when design.lua has no list there.
+ */
+export const nfxList = (design) => (Array.isArray(design?.name_effects) ? design.name_effects.filter((x) => x && typeof x === "object" && !Array.isArray(x)) : []);
 
 const num = (v, lo, hi, d) => { const x = Number(v); return Number.isFinite(x) && v !== null && v !== "" ? Math.max(lo, Math.min(hi, x)) : d; };
 /** A pair as the runtime holds it: [a, b], one number meaning both, or the defaults. */
@@ -83,6 +86,8 @@ export function nfxProblems(fx, all = [fx]) {
     out.push({ field: "name", message: NOT_ASCII });
   else if (/^\d+$/.test(name) || name.toLowerCase() === "off")
     out.push({ field: "name", message: 'Players type ?nameeffect <name or id>, so a name isn\'t a number or "off".' });
+  if (!ACCESS.some(([v]) => v === fx.access))
+    out.push({ field: "access", message: "Pick who may wear it: the zone's settings name it only once that's chosen." });
   if (fx.access === "squad") {
     const sq = typeof fx.squad === "string" ? fx.squad.trim() : "";
     if (!sq) out.push({ field: "squad", message: "Name the squad whose members may wear it." });
@@ -162,6 +167,17 @@ export function nameEffectsConfig(packId, version, list) {
   return lines.join("\n") + "\n";
 }
 
+/**
+ * The effects the zone's settings can name: { listed, held }, `held` the names of those left out
+ * until a problem with their name, id or who may wear them is fixed (a setting the server would
+ * misread, or an effect no one could wear). Too many particles doesn't hold one back: the game
+ * draws 24.
+ */
+export function forTheZone(list) {
+  const held = new Set(list.filter((x) => nfxProblems(x, list).some((p) => p.field !== "particles")));
+  return { listed: list.filter((x) => !held.has(x)), held: [...held].map((x) => (typeof x.name === "string" && x.name.trim() ? x.name : `effect ${x.id}`)) };
+}
+
 /** The staff command that gives an earned effect to a player, one line per earned effect. */
 export const nfxGrantLines = (list) => list.filter((x) => x.access === "earned").map((x) => `?grant name-effect <player>:${x.id}`);
 
@@ -238,7 +254,7 @@ export function stepPreview(state, fx, box, dt, rnd = Math.random) {
   state.t += dt;
   for (const p of state.parts) {
     p.age += dt;
-    const k = Math.max(0, 1 - p.drag * dt);
+    const k = Math.exp(-p.drag * dt); // as the client slows a particle
     p.vx *= k; p.vy = p.vy * k + p.gravity * dt;
     p.x += p.vx * dt; p.y += p.vy * dt;
   }
@@ -274,7 +290,7 @@ export function createNameEffectsView({ host, el, ed, session, look = () => null
   let selected = null;
   let message = "";
   let msgEl = null;
-  let canvas = null, countEl = null, timer = null, last = 0;
+  let canvas = null, timer = null, last = 0;
   let sim = { parts: [], acc: [], t: 0 };
   let simFor = null;
 
@@ -378,7 +394,7 @@ export function createNameEffectsView({ host, el, ed, session, look = () => null
     for (const p of sim.parts) {
       const t = p.age / p.life;
       const s = p.scale[0] + (p.scale[1] - p.scale[0]) * t, a = p.alpha[0] + (p.alpha[1] - p.alpha[0]) * t;
-      const side = (p.dot ? 6 : 4) * s / SCALE;
+      const side = (p.dot ? 6 : 4) * s; // as the client draws one: its image's size, or 4, times its scale
       g.globalCompositeOperation = p.add ? "lighter" : "source-over";
       g.globalAlpha = Math.max(0, Math.min(1, a));
       g.fillStyle = p.color;
@@ -541,7 +557,7 @@ export function createNameEffectsView({ host, el, ed, session, look = () => null
     const msg = (field) => problems.filter((p) => p.field === field).map((p) => p.message).join(" ");
     const n = particleCount(fx);
     canvas = el("canvas", { class: "c2-nfxview", id: "n-preview", width: 360, height: 150, role: "img", "aria-label": `${fx.name || "The effect"} round a player's name, as the game draws it` });
-    countEl = el("p", { class: `c2-lkroom${n > PER_NAME ? " c2-over" : ""}`, id: "n-count", "aria-live": "polite",
+    const countEl = el("p", { class: `c2-lkroom${n > PER_NAME ? " c2-over" : ""}`, id: "n-count", "aria-live": "polite",
       textContent: `${countWords(n)} of ${PER_NAME} particles alive on a name (a second's particles times their longest life).` });
     const field = (label, input, m, mid) => el("div", { class: "c2-skinfield" }, el("label", { htmlFor: input.id, textContent: label }), input,
       el("p", { class: "c2-msg err", id: mid, textContent: m }));
@@ -551,13 +567,15 @@ export function createNameEffectsView({ host, el, ed, session, look = () => null
     const idIn = el("input", { class: "c2-in c2-num", id: "n-id", type: "number", min: "1", max: "255", step: "1", value: String(fx.id), "aria-describedby": "n-id-msg",
       onchange: (ev) => {
         const v = Number(ev.target.value);
-        if (!Number.isInteger(v) || v < 1 || v > 255 || (v !== id && fxOf(v))) { message = `Not changed: the id is a whole number from 1 to 255 that no other effect has.`; render(); return; }
+        if (v === id) return;
+        if (!Number.isInteger(v) || v < 1 || v > 255 || fxOf(v)) { message = `Not changed: the id is a whole number from 1 to 255 that no other effect has.`; render(); return; }
         message = "";
         ed().change((d) => { const x = nfxList(d).find((f) => f.id === id); if (x) x.id = v; });
         selected = v;
         render();
       } });
     const access = el("select", { class: "c2-in", id: "n-access", onchange: (ev) => change(id, (x) => { x.access = ev.target.value; if (x.access !== "squad") delete x.squad; }) },
+      ...(ACCESS.some(([v]) => v === fx.access) ? [] : [el("option", { value: "", textContent: "Pick who may wear it", selected: true, disabled: true })]),
       ...ACCESS.map(([v, label]) => el("option", { value: v, textContent: label, selected: fx.access === v })));
     const squad = fx.access === "squad" ? field("Squad", el("input", { class: "c2-in", id: "n-squad", value: fx.squad ?? "", autocomplete: "off", "aria-describedby": "n-squad-msg",
       oninput: (ev) => change(id, (x) => { x.squad = ev.target.value; }, `nfx:${id}:squad`) }), msg("squad"), "n-squad-msg") : null;
@@ -568,19 +586,21 @@ export function createNameEffectsView({ host, el, ed, session, look = () => null
       el("h3", { class: "c2-lkgname", textContent: "This effect" }),
       field("Name", nameIn, msg("name"), "n-name-msg"),
       field("Effect id (1 to 255)", idIn, msg("id"), "n-id-msg"),
-      field("Who may wear it", access, "", "n-access-msg"), squad,
+      field("Who may wear it", access, msg("access"), "n-access-msg"), squad,
       el("p", {}, btn("Remove this effect", () => remove(id), { id: "n-remove" })));
   }
 
   function configBlock(list) {
     if (!list.length) return el("div");
     const meta = session()?.report?.manifest ?? {};
-    const text = nameEffectsConfig(session()?.packId ?? meta.pack_id ?? "", session()?.version ?? meta.version ?? "", list);
-    const grants = nfxGrantLines(list);
+    const { listed, held } = forTheZone(list);
+    const text = nameEffectsConfig(session()?.packId ?? meta.pack_id ?? "", session()?.version ?? meta.version ?? "", listed);
+    const grants = nfxGrantLines(listed);
     const box = el("textarea", { class: "c2-skinconf", id: "n-config", readOnly: true, rows: String(text.split("\n").length), value: text, "aria-label": "The zone's settings for these name effects" });
     return el("div", { class: "c2-lkcol c2-skinzone" },
       el("h3", { class: "c2-lkgname", textContent: "For the zone" }),
       el("p", { class: "c2-note", textContent: "Add these to the zone's global.conf (Open SubSpace server, with the nameeffects module loaded). Players type ?nameeffect to see and wear the effects they may." }),
+      held.length ? el("p", { class: "c2-note c2-lwarn", id: "n-held", textContent: `Left out until fixed: ${held.join(", ")}.` }) : null,
       box,
       el("p", {}, btn("Copy", async (ev) => {
         const b = ev?.target;

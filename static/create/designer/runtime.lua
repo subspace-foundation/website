@@ -1221,11 +1221,14 @@ function M.load(name)
     return { msg = all and 'all' or 'set', entries = out }
   end
 
+  local helloAt = nil    -- when HELLO was last tried: one that fails is tried again a second later
   local function nfxHello()
-    if hasNfx and oss.send then asked = oss.send(string.char(NFX_HELLO)) ~= false end
+    if not (hasNfx and oss.send) then return end
+    helloAt = now
+    asked = oss.send(string.char(NFX_HELLO)) ~= false
   end
   local function nfxReset()
-    worn, labels, seen, asked = {}, {}, {}, false
+    worn, labels, seen, asked, helloAt = {}, {}, {}, false, nil
   end
 
   -- A number held to lo..hi, or the default; a pair { a, b } (or one number meaning both) likewise.
@@ -1258,6 +1261,19 @@ function M.load(name)
     return b.x + b.w * rnd(), b.y -- above
   end
 
+  -- The longest a particle of emitter `em` lives: either end of its life range, whichever is longer.
+  local function longest(em)
+    local life = heldPair(em.life, 0.05, 5, 0.5, 1)
+    return math.max(life[1], life[2])
+  end
+
+  -- The bursts started in the last second (the window allow() keeps).
+  local function burstsNow()
+    local r = rate.burst
+    while r[1] and now - r[1] >= 1 do table.remove(r, 1) end
+    return #r
+  end
+
   local function liveOf(s)
     local n, keep = 0, {}
     for _, l in ipairs(s.live) do
@@ -1284,16 +1300,22 @@ function M.load(name)
       image = type(em.image) == 'string' and em.image or nil,
     }
     if not allow('burst', NFX_BURSTS) then return false end
-    if not oss.burst(burst) then return false end
+    if not oss.burst(burst) then
+      -- Refused (an image the pack no longer has, say): the slot is given back, and the emitter
+      -- starts building up again rather than trying at every tick.
+      table.remove(rate.burst)
+      s.acc[k] = 0
+      return false
+    end
     s.acc[k] = (s.acc[k] or 0) - n
-    table.insert(s.live, { till = now + life[2], n = n })
+    table.insert(s.live, { till = now + longest(em), n = n })
     return true
   end
 
   -- Each tick: fades, each name's emitters building up their rate, and bursts round them in turn.
   if hasNfx then
     nfxStep = function(dt)
-      if not asked and oss.arena_name and oss.arena_name() then nfxHello() end
+      if not asked and (not helloAt or now - helloAt >= 1) and oss.arena_name and oss.arena_name() then nfxHello() end
       for pid, s in pairs(seen) do
         if not labels[pid] or not nfx[worn[pid] or -1] then
           s.fade = s.fade - dt / NFX_FADE
@@ -1329,14 +1351,15 @@ function M.load(name)
       -- most what it keeps alive), so the few bursts a second carry many particles, not one each.
       local ready = {}
       for _, st in ipairs(streams) do
-        local keeps = st[4] * heldPair(st[2].life, 0.05, 5, 0.5, 1)[2]
+        local keeps = st[4] * longest(st[2])
         local need = math.max(1, math.min(NFX_PER_NAME, keeps, st[4] * #streams / NFX_BURSTS))
         if st[1].acc[st[3]] >= need then ready[#ready + 1] = st end
       end
+      local start = turn
       for i = 1, #ready do
-        local r = ready[(turn + i - 1) % #ready + 1]
-        if nfxBurst(r[1], r[2], r[3]) then turn = turn + i end
-        if #rate.burst >= NFX_BURSTS then break end
+        if burstsNow() >= NFX_BURSTS then break end
+        local r = ready[(start + i - 1) % #ready + 1]
+        if nfxBurst(r[1], r[2], r[3]) then turn = start + i end
       end
     end
   end

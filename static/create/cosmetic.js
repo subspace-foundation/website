@@ -6,8 +6,6 @@
 //
 // The functions down to the DOM section are pure, for node tests.
 
-import { DESIGN_PATH, RUNTIME_PATH } from "./design.js";
-
 /** Whether the pack is written cosmetic: the author's choice, else the manifest's as written. */
 export const isCosmetic = (design, manifest) => (typeof design.cosmetic === "boolean" ? design.cosmetic : manifest?.cosmetic === true);
 
@@ -111,7 +109,7 @@ export function namedGameState(src) {
 /** Where the pack's own scripts ({ path: text }, the designer's own left out) name API 2 game state, in words. */
 export function scriptGameState(scripts) {
   return Object.entries(scripts ?? {})
-    .filter(([path]) => path !== DESIGN_PATH && path !== RUNTIME_PATH && !path.startsWith("scripts/designer/"))
+    .filter(([path]) => !path.startsWith("scripts/designer/"))
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([path, text]) => [path, namedGameState(text)])
     .filter(([, names]) => names.length)

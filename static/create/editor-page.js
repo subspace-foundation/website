@@ -116,6 +116,16 @@ export function sizeRefusal(bytes) {
   if (bytes <= PACK_LIMIT) return null;
   return `the pack would be ${kib(bytes)}, past the 4 MiB (4194304 bytes) a pack may be, so the game would refuse it. Remove or shrink an image or a sound; the last save is kept.`;
 }
+/**
+ * A pack's bytes on their way out (a save or a download): past the limit, `refuse(reason)` and
+ * nothing else (sizeRefusal); else `use(bytes)`, awaited. Returns whether they went out.
+ */
+export async function ifItFits(bytes, use, refuse) {
+  const refused = sizeRefusal(bytes.length);
+  if (refused) { refuse(refused); return false; }
+  await use(bytes);
+  return true;
+}
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ANCHOR_NAMES = {
   "top-left": "top left", top: "top centre", "top-right": "top right", left: "middle left", center: "centre",
@@ -446,23 +456,24 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     try {
       const bytes = await bytesNow();
       lastZip = bytes.length;
-      const refused = sizeRefusal(bytes.length);
-      if (refused) { $("e-saved").textContent = `Not saved: ${refused}`; renderSize(); return; }
-      if (live?.started && livePack === session.packId) {
-        live.run(bytes).then((how) => {
-          stageEvents.reloaded(how);
-          // The client keeps tried values over a reload; a changed look may change what is sent.
-          tryLook.apply();
-        }, (e) => setHealth("over", `The client didn't take the new version: ${e.message}`));
-      }
-      if (!store.available) {
-        $("e-saved").textContent = "This browser isn't keeping packs: download what you make.";
-      } else {
-        // A new pack id from the Details panel moves the kept design to it (keepDesign).
-        await keepDesign(store, session, bytes);
-        $("e-saved").textContent = "Saved in this browser";
-        onSaved?.();
-      }
+      // Past the limit, nothing goes to the live client or the store: the last save is kept.
+      await ifItFits(bytes, async () => {
+        if (live?.started && livePack === session.packId) {
+          live.run(bytes).then((how) => {
+            stageEvents.reloaded(how);
+            // The client keeps tried values over a reload; a changed look may change what is sent.
+            tryLook.apply();
+          }, (e) => setHealth("over", `The client didn't take the new version: ${e.message}`));
+        }
+        if (!store.available) {
+          $("e-saved").textContent = "This browser isn't keeping packs: download what you make.";
+        } else {
+          // A new pack id from the Details panel moves the kept design to it (keepDesign).
+          await keepDesign(store, session, bytes);
+          $("e-saved").textContent = "Saved in this browser";
+          onSaved?.();
+        }
+      }, (why) => { $("e-saved").textContent = `Not saved: ${why}`; });
     } catch (e) {
       $("e-saved").textContent = `Not saved: ${e.message}`;
     }
@@ -473,15 +484,23 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     if (details.bad) { details.show(true); throw new Error("fix the details first."); }
     clearTimeout(saveTimer);
     const bytes = await bytesNow();
-    const refused = sizeRefusal(bytes.length);
-    if (refused) { lastZip = bytes.length; renderSize(); throw new Error(refused); }
-    const name = `${session.packId}-${session.version}.zip`;
-    const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
-    const a = el("a", { href: url, download: name });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    let refused = null;
+    await ifItFits(bytes, () => {
+      const name = `${session.packId}-${session.version}.zip`;
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+      const a = el("a", { href: url, download: name });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }, (why) => { refused = why; });
+    if (refused) {
+      // The save this cancelled isn't made either: the status says so, not "Saving...".
+      lastZip = bytes.length;
+      $("e-saved").textContent = `Not saved: ${refused}`;
+      renderSize();
+      throw new Error(refused);
+    }
     save();
   }
 
