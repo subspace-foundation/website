@@ -167,7 +167,7 @@ export const FIELDS = [
 export const PANEL_FIELD = {
   key: "panel", section: "Place", label: "Player moves it", input: "panel",
   does: "Makes the group a HUD panel: the player can move it, resize it, hide it and put it back from the client's HUD menu, like the game's own HUD parts. " +
-    "Its anchor and offset are where it asks to start; if the client's own HUD is there, the client moves it along that edge to the nearest free place. " +
+    "Its anchor and offset are where it asks to start; where a part of the client's own HUD or another panel is in the way, the client slides it to the nearest free place beside where it starts (or, in newer clients, the nearest free place anywhere); when it finds none, it stacks it in a corner: the bottom one for an anchor on the bottom row, the left one for an anchor in the left column, else the top right. " +
     "The player can make it up to 4 times bigger (at most 1000 units), and what's in the group grows with it, from the group's anchor. " +
     "The panel keeps its name when you rename the group, so players keep their place for it. " +
     "The sketch's dotted box is where it asks, at its own size. Clients without panels draw it at its anchor.",

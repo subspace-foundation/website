@@ -247,11 +247,11 @@ const PACKS = {
     answers: feedAnswers({ lines: 3, life: 1.5, sounds: { kill: { kind: "tone", tone: "up" } } }),
     kills: [[0.5, "Rival/1/1", "Bystander/2/1"], [1, "Me/0/0", "Rival/1/1"], [1.5, "Rival/1/1", "Me/0/0"], [2, "Bystander/2/1", "Rival/1/1"]],
   },
-  // Only kills I'm in, with the bounty, newest at the bottom, at the bottom left, "shot" between
+  // Only kills I'm in, with the bounty, newest at the bottom, at the bottom left, "shot {me.name}" (drawn as typed) between
   // the names, no sound: the others' kill (0.5 s) shows nothing.
   "feed-mine": {
     recipe: KILL_FEED,
-    answers: feedAnswers({ kills: "mine", word: "shot", bounty: true, newest: "bottom", anchor: "bottom-left", lines: 2, life: 5 }),
+    answers: feedAnswers({ kills: "mine", word: "shot {me.name}", bounty: true, newest: "bottom", anchor: "bottom-left", lines: 2, life: 5 }),
     kills: [[0.5, "Rival/1/1", "Bystander/2/1"], [1, "Me/0/0", "Rival/1/1", 20], [1.5, "Rival/1/1", "Me/0/0", 35]],
   },
 };

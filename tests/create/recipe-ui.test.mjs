@@ -10,6 +10,7 @@ import { createRecipePanel } from "../../static/create/recipe-page.js";
 import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED } from "../../static/create/recipes.js";
 import { Editor } from "../../static/create/editor.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
+import { PANEL_FIELD } from "../../static/create/help.js";
 
 let undo = () => {};
 after(() => undo());
@@ -2034,7 +2035,7 @@ test("the feed's look and place change it in place", async () => {
   await t.enter("Seconds it fades", "1");
   assert.deepEqual([feedOf(t).feed.life, feedOf(t).feed.fade], [6.5, 1]);
   await t.button("Next").click();
-  assert.match(t.host.textContent, /top right of the screen, under the energy number and status lines and left of the timed effects \(158 units in, 81 down\), clear of the client.s own HUD on most screens\..*the client slides the feed to the nearest free place beside where it starts \(or, in newer clients, the nearest free place anywhere\); on a screen with no free place, it stacks the feed in the top right corner\./);
+  assert.match(t.host.textContent, /top right of the screen, under the energy number and status lines and left of the timed effects \(158 units in, 81 down\), clear of the client.s own HUD on most screens\..*the client slides the feed to the nearest free place beside where it starts \(or, in newer clients, the nearest free place anywhere\); when it finds none, it stacks the feed in the top right corner\./);
   await t.host.all().find((x) => x.getAttribute?.("aria-label") === "bottom left").click();
   await t.settle();
   assert.equal(t.ed.element("killfeed").anchor, "bottom-left");
@@ -2070,7 +2071,7 @@ test("Try it adds lines on the stage: a kill, mine, my death, and enough to push
   assert.deepEqual(t.log.fired, [
     { steps: [k], every: 0.6 }, { steps: [m], every: 0.6 }, { steps: [d], every: 0.6 },
     { steps: [k, m, d, k, m, d], every: 0.6 }]);
-  assert.match(t.host.textContent, /6 kills a little apart: one more than it keeps/);
+  assert.match(t.host.textContent, /6 kills within one line.s life: one more than it keeps/);
   assert.match(t.host.textContent, /two other pilots/);
   assert.match(t.host.textContent, /your name in My team.s colour \(empty offline\), the victim.s in Other teams./);
   assert.match(t.host.textContent, /Offline, the stage.s ship has no name, so your side of a line is empty here; in a zone it shows your name\./);
@@ -2094,4 +2095,38 @@ test("without the live client, the feed's Try it says how to turn it on", async 
   for (let i = 0; i < 5; i++) await t.button("Next").click();
   assert.match(t.host.textContent, /Turn on the live client to try it here/);
   assert.ok(!t.button("Fill it"));
+});
+
+test("Fill it brings every kill within one line's life, so a short life still fills the feed", async () => {
+  const t = killFeed();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  assert.equal(t.title(), "3. How it looks");
+  await t.enter("Seconds each line stays", "0.5");
+  await t.enter("Lines it keeps", "6");
+  for (let i = 0; i < 3; i++) await t.button("Next").click();
+  await t.button("Fill it").click();
+  const k = ["kill", ""], m = ["kill.mine", ""], d = ["death", ""];
+  // 7 kills in 80% of half a second: the first line is still shown when the seventh comes.
+  assert.deepEqual(t.log.fired, [{ steps: [k, m, d, k, m, d, k], every: 0.066 }]);
+  assert.ok(6 * 0.066 < 0.5);
+  assert.match(t.host.textContent, /7 kills within one line.s life: one more than it keeps, so the oldest goes/);
+  // A long life keeps them 0.6 s apart, easy to follow.
+  for (let i = 0; i < 3; i++) await t.button("Back").click();
+  await t.enter("Seconds each line stays", "30");
+  for (let i = 0; i < 3; i++) await t.button("Next").click();
+  await t.button("Fill it").click();
+  assert.equal(t.log.fired.at(-1).every, 0.6);
+});
+
+test("the Player moves it help and a recipe's place note say the same of where the client moves a panel", async () => {
+  const slide = (thing) => `the client slides ${thing} to the nearest free place beside where it starts (or, in newer clients, the nearest free place anywhere); when it finds none, it stacks ${thing} in`;
+  assert.ok(PANEL_FIELD.does.includes(slide("it")), PANEL_FIELD.does);
+  assert.match(PANEL_FIELD.does, /stacks it in a corner: the bottom one for an anchor on the bottom row, the left one for an anchor in the left column, else the top right\./);
+  const t = killFeed();
+  await t.settle();
+  for (let i = 0; i < 3; i++) await t.button("Next").click();
+  assert.equal(t.title(), "4. Where it starts");
+  assert.ok(t.host.textContent.includes(slide("the feed")), t.host.textContent);
 });

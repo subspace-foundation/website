@@ -261,18 +261,18 @@ class RecipeRuntime(unittest.TestCase):
         self.assertEqual([s for _, s in plays], ["killfeed-kill"], text)
         self.assertTrue(1.0 <= plays[0][0] < 1.1, plays)
 
-    def test_a_feed_of_my_kills_shows_the_bounty_newest_at_the_bottom(self):
+    def test_a_feed_of_my_kills_shows_the_bounty_newest_at_the_bottom_and_braces_as_typed(self):
         text = self.run_pack("feed-mine", "--duration", "2")
-        self.assertIn("prints: hud_panel killfeed 338x36 bl 8 -8 range 338-1000 36-144", text)
+        self.assertIn("prints: hud_panel killfeed 418x36 bl 8 -8 range 418-1000 36-144", text)
         seen = [(t, lines) for t, lines in self.feeds(text) if lines]
         # The others' kill (0.5 s) shows nothing: the first line is mine, at 1 s.
         self.assertTrue(1.0 <= seen[0][0] < 1.15, seen)
         self.assertEqual([[line for _, line, _, _ in lines] for _, lines in seen], [
-            ["Me shot Rival (20)"],
-            ["Me shot Rival (20)", "Rival shot Me (35)"],  # the newest at the bottom
+            ["Me shot {me.name} Rival (20)"],
+            ["Me shot {me.name} Rival (20)", "Rival shot {me.name} Me (35)"],  # the newest at the bottom; the braces as typed
         ], text)
         self.assertEqual([y for y, _, _, _ in seen[0][1]], [219], "the first line in the bottom slot")
-        self.assertEqual(seen[1][1][1][2], [("Rival", "#ff6060"), (" shot ", "#ffffff"), ("Me (35)", "#60e070")])
+        self.assertEqual(seen[1][1][1][2], [("Rival", "#ff6060"), (" shot {me.name} ", "#ffffff"), ("Me (35)", "#60e070")])
         self.assertEqual(self.plays(text), [])
 
 

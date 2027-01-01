@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { KILL_FEED, TEAM_SCOREBOARD, FEED_SIZES, FEED_WORD_MAX, FEED_TOP_RIGHT, feedOffset, stackCorner, ANCHOR_WORDS, feedProblems, feedLine, feedWord, applyRecipe, partIds, stepsFor, recipeById, RECIPES, PANEL_MAX }
+import { KILL_FEED, TEAM_SCOREBOARD, FEED_SIZES, FEED_WORD_MAX, FEED_TOP_RIGHT, feedOffset, FEED_BRACE, stackCorner, ANCHOR_WORDS, feedProblems, feedLine, feedWord, applyRecipe, partIds, stepsFor, recipeById, RECIPES, PANEL_MAX }
   from "../../static/create/recipes.js";
 import { ruleProblems, elementProblems, parseMoment, MOMENTS, KILL_MOMENTS } from "../../static/create/rules.js";
 import { panelProblems, writeDesign, readDesign, withPack, RUNTIME_VERSION } from "../../static/create/design.js";
@@ -195,4 +195,21 @@ test("the problems say which step to mend", () => {
   assert.deepEqual(feedProblems(answers({ anchor: "nowhere" })), { place: "Pick where the feed starts." });
   assert.deepEqual(feedProblems(answers({ sounds: { kill: { kind: "tone", tone: "nope" } } })), { sound: "Pick a tone." });
   assert.deepEqual(feedProblems(answers({ sounds: { kill: { kind: "pack", path: "" } } })), { sound: "Pick one of the pack's sounds, or add your own." });
+});
+
+test("braces in the author's words draw as typed: each { is the show's own brace, never a token", async () => {
+  assert.equal(feedWord({ word: "{me.name}" }), ` ${FEED_BRACE.token}me.name} `);
+  assert.equal(feedWord({ word: "a}b" }), " a}b ", "a } alone starts no token");
+  assert.equal(feedWord({ word: `${"{".repeat(30)}` }), ` ${FEED_BRACE.token.repeat(FEED_WORD_MAX)} `, "cut to 24 characters, then escaped");
+  for (const kills of ["all", "mine"]) {
+    const parts = await build(answers({ kills, word: "shot {me.name}" }));
+    const shows = parts.rules.flatMap((r) => r.actions).filter((x) => x.act === "show");
+    assert.equal(shows.length, kills === "all" ? 1 : 2);
+    for (const s of shows) assert.deepEqual(s.vars, { [FEED_BRACE.name]: "{" }, kills);
+  }
+  const plain = await build(answers({ word: "killed" }));
+  assert.ok(plain.rules.flatMap((r) => r.actions).every((x) => x.vars === undefined), "no braces: no vars");
+  assert.deepEqual(feedProblems(answers({ word: "{me.name}" })), {}, "braces are fine words");
+  const w = async (word) => byId(await build(answers({ word })), "killfeed").panel.w;
+  assert.equal(await w("{me.name}"), await w("abcdefghi"), "the box is as wide as the words drawn, not the escape");
 });

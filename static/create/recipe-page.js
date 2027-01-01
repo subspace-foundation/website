@@ -504,7 +504,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         type: "button", class: "btn btn-secondary btn-sm", "aria-label": ANCHOR_WORDS[a], title: ANCHOR_WORDS[a],
         "aria-pressed": a === answers.anchor ? "true" : "false", onclick: () => set("anchor", a, { redraw: true }),
       }, el("span", { class: "c2-rdot", "aria-hidden": "true" })))),
-    `The ${ANCHOR_WORDS[answers.anchor]} of the screen, ${where}. Where a part of the client's own HUD or another panel is in the way, the client slides ${thing} to the nearest free place beside where it starts (or, in newer clients, the nearest free place anywhere); on a screen with no free place, it stacks ${thing} in the ${ANCHOR_WORDS[stackCorner(answers.anchor)]} corner.`),
+    `The ${ANCHOR_WORDS[answers.anchor]} of the screen, ${where}. Where a part of the client's own HUD or another panel is in the way, the client slides ${thing} to the nearest free place beside where it starts (or, in newer clients, the nearest free place anywhere); when it finds none, it stacks ${thing} in the ${ANCHOR_WORDS[stackCorner(answers.anchor)]} corner.`),
     field("Size", seg("Size", sizes, answers.size, (v) => set("size", v, { redraw: true })),
       "Players can make it up to four times bigger in the client's layout editor."),
   ];
@@ -758,20 +758,24 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       return [el("p", { class: "c2-msg", textContent: "Turn on the live client to try it here: set the stage to Live client. The design is saved either way." })];
     }
     const rows = [];
-    const act = (label, steps, note) => rows.push(el("p", { class: "c2-rinline" },
-      el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: label, onclick: () => fire({ steps, every: 0.6 }) }),
+    const act = (label, steps, note, every = 0.6) => rows.push(el("p", { class: "c2-rinline" },
+      el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: label, onclick: () => fire({ steps, every }) }),
       note ? el("span", { class: "muted", textContent: note }) : null));
     const all = answers.kills === "all";
     act("A kill in the arena", [["kill", ""]], all ? "two other pilots" : "not yours, so the feed leaves it out");
     act("I make a kill", [["kill.mine", ""]], "your name in My team's colour (empty offline), the victim's in Other teams'");
     act("I'm killed", [["death", ""]]);
+    // Every kill comes while the first line is still shown (within 80% of a line's life, as a
+    // chain's steps keep within its window), so the feed fills and the last pushes the oldest out.
     const n = clampLines(answers.lines) + 1;
+    const every = Math.min(0.6, Math.floor(clampLife(answers.life) * 0.8 / (n - 1) * 1000) / 1000);
     act("Fill it", Array.from({ length: n }, (_, i) => [all ? ["kill", "kill.mine", "death"][i % 3] : ["kill.mine", "death"][i % 2], ""]),
-      `${n} kills a little apart: one more than it keeps, so the oldest goes`);
+      `${n} kills within one line's life: one more than it keeps, so the oldest goes`, every);
     rows.push(el("p", { class: "c2-note", textContent: "Offline, the stage's ship has no name, so your side of a line is empty here; in a zone it shows your name." }));
     return rows;
   }
   const clampLines = (v) => Math.min(6, Math.max(1, Math.floor(Number(v)) || 5));
+  const clampLife = (v) => (Number.isFinite(Number(v)) && v !== "" ? Math.min(60, Math.max(0.5, Number(v))) : 4);
 
   const QUESTIONS = { "hud-timer": TIMER_QUESTIONS, "streak-banner": BANNER_QUESTIONS, "team-scoreboard": SCORE_QUESTIONS, "kill-feed": FEED_QUESTIONS }[recipe.id] ?? {};
 

@@ -1121,8 +1121,16 @@ const FEED_NAME_CHARS = 14;
 export const FEED_TOP_RIGHT = [-158, 81];
 export const feedOffset = (anchor) => (anchor === "top-right" ? FEED_TOP_RIGHT : startOffset(anchor));
 
-/** The text between the two names, with a space each side, as a line shows it. */
-export const feedWord = (a) => ` ${[...String(a.word ?? "").trim()].slice(0, FEED_WORD_MAX).join("")} `;
+/**
+ * The runtime has no escape for a brace, and fills a line's tokens in one pass, its show's vars
+ * first: so each { the author types is the token {vars.brace}, which the show gives as "{", and
+ * their words draw as typed ("{me.name}" too). A } alone starts no token.
+ */
+export const FEED_BRACE = { name: "brace", token: "{vars.brace}" };
+
+/** The text between the two names, with a space each side, as a line shows it (its braces escaped). */
+export const feedWord = (a) =>
+  ` ${[...String(a.word ?? "").trim()].slice(0, FEED_WORD_MAX).join("").replaceAll("{", FEED_BRACE.token)} `;
 
 /** The three parts of each line: the killer, the word, the killed player (and the bounty). */
 export const feedLine = (a) => [
@@ -1207,7 +1215,7 @@ export const KILL_FEED = {
     const lines = clampInt(a.lines, 1, 6, 5);
     const pad = 4;
     const parts = feedLine(a);
-    const chars = 2 * FEED_NAME_CHARS + [...parts[1].text].length + (a.bounty ? " (1000)".length : 0);
+    const chars = 2 * FEED_NAME_CHARS + [...parts[1].text.replaceAll(FEED_BRACE.token, "{")].length + (a.bounty ? " (1000)".length : 0);
     const widthAt = (k) => Math.ceil(chars * advance * k + 2 * pad + 2 * Math.ceil(k));
     const scale = fitWidth(fitScale(size.gap - 2, line), widthAt);
     const w = Math.min(PANEL_MAX, widthAt(scale));
@@ -1245,7 +1253,8 @@ export const KILL_FEED = {
       made.push({ what: "The kill sound, a tone", where: `Assets, sounds: ${t.path.slice(7)}`, file: t.path });
       sound = t.path;
     } else if (v?.kind === "pack" && (isSound(v.path) || isOgg(v.path))) sound = v.path;
-    const show = { act: "show", target: feed.id };
+    const show = { act: "show", target: feed.id,
+      ...(parts.some((p) => p.text.includes(FEED_BRACE.token)) ? { vars: { [FEED_BRACE.name]: "{" } } : {}) };
     const play = sound ? [{ act: "sound", asset: sound, volume: 0.9 }] : [];
     const want = a.kills === "mine"
       ? [{ when: "kill.mine", actions: [show, ...play], label: `adds a line for each kill I make${sound ? ", with the kill sound" : ""}` },
