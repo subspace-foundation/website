@@ -494,11 +494,11 @@ function openLookEditor(editor, f, look, env) {
     in arena `name` whose pack has a look, while the zone's operator lists it for owners, with a Look
     button that opens its Look editor in the part, as the Look button on Map and modes does (the same
     writes, refusals and reread). `ctx`: { el, say, ask, zoneMessage, left, policy, fetchImpl, zid,
-    rights, comod, part(title, key), button, status, onChanged }; without arena_settings in
+    rights, packStaff, part(title, key), button, onChanged }; without arena_settings in
     `rights.bundles` (where the zone says the player's rights) the part says why instead. Answers
     the part. */
 export async function showArenaLooks(name, box, ctx) {
-  const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, part, button, status } = ctx;
+  const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, part, button } = ctx;
   const sec = part("Looks", "looks");
   box.append(sec);
   const lead = el("p", "hint", "How the bundles running here look in this arena, where their publisher lets owners change it. A row left on the zone's look follows the zone.");
@@ -506,7 +506,10 @@ export async function showArenaLooks(name, box, ctx) {
   // a look is the bundle's settings too: set_arena_feature_settings takes arena_settings here
   const setsOk = !ctx.rights || !ctx.rights.bundles || ctx.rights.bundles.has("arena_settings");
   if (!setsOk) {
-    sec.append(el("p", "hint lp-off", "Your rights in this arena don't include its bundles' settings, so their looks aren't changed from here. The zone's staff list decides that."));
+    // zone-wide staff here only for the zone packs (my-arenas.js packStaff): those looks are theirs on Map and modes
+    sec.append(el("p", "hint lp-off", ctx.packStaff
+      ? "As the zone's staff you can change this arena's zone packs' looks on Map and modes (Zone packs), not its bundles' looks."
+      : "Your rights in this arena don't include its bundles' settings, so their looks aren't changed from here. The zone's staff list decides that."));
     return sec;
   }
   const loading = el("p", "hint", "Reading the arena's bundles…");
@@ -529,8 +532,7 @@ export async function showArenaLooks(name, box, ctx) {
   let features = featuresIn(read.data && read.data.ok);
   const ul = el("ul", "ow-list of-list lp-list");
   const editor = el("div", "of-editor");
-  const msg = status();
-  sec.append(ul, editor, msg);
+  sec.append(ul, editor);
   const labelsOf = (fields) => Object.fromEntries((fields || []).map((f) => [lower(f.key), f.label || f.key]));
   const lookFor = (f) => (listed.has(f.id) ? lookOf(byId.get(f.id), f.version, f.look) : null);
 

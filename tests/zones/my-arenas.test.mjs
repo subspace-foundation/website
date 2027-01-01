@@ -3979,6 +3979,14 @@ test("website#522: without arena_settings here, the Looks part says why and offe
   assert.equal(lookOfHud(looks), undefined);
 });
 
+test("website#522: an arena the player may only read, opened on Look by its link, shows no Looks part and asks nothing of it", async () => {
+  const fetch = lookSite();
+  const { root } = await open(`#zone=${ZID}&arena=jackpot&tab=look`, fetch);
+  for (let i = 0; i < 3; i++) await settle();
+  assert.equal(partOf(root.querySelector("#ma-arena"), "looks"), undefined);
+  assert.equal(fetch.calls.filter((c) => c.key.endsWith("/catalogue")).length, 0, "the catalogue isn't read for it");
+});
+
 test("website#522: a zone without owner bundles shows no Looks part", async () => {
   const fetch = lookSite({ ops: ["zone_info", "list_arenas"] });
   const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=look`, fetch);

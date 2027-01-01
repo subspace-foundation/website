@@ -1168,12 +1168,12 @@ export function mount(doc = document, env = {}) {
       if (frozen) { off(frozenNote("level files and pack")); return; }
       // the bundles' looks (website#522), above the level files: each running bundle with a look
       // and its Look editor, as the Look button on Map and modes opens it
-      if (featuresOn) {
+      if (featuresOn && role !== "read") {
         const looks = el("div", "ma-part ma-looks");
         part.append(looks);
         let uid = 0;
         await showArenaLooks(arena, looks, {
-          el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, rights: ar, comod: asComod,
+          el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, rights: ar, packStaff,
           part: (title, key = "") => {
             const s = el("div", "ow-part");
             s.dataset.part = key || String(title).toLowerCase();
@@ -1185,7 +1185,6 @@ export function mount(doc = document, env = {}) {
             return s;
           },
           button: (words, cls = "btn btn-secondary btn-sm") => { const b = el("button", cls, words); b.type = "button"; return b; },
-          status: () => { const m = el("p", "formmsg"); m.setAttribute("role", "status"); m.setAttribute("tabindex", "-1"); return m; },
         });
         if (left()) return;
       }

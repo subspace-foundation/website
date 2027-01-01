@@ -57,7 +57,7 @@ function fakeSite({ installed = [running(HUD), running(ROUND)], catalogue = [HUD
 const sent = (fetch, op) => fetch.calls.filter((c) => c.body && c.body.op === op).map((c) => c.body.args);
 
 /** The Looks part of duel-pit for a player, against `fetch`. `rights`: arenaRights' shape, or none. */
-async function openLooks(fetch, { rights, ownerList = ["example.ctf-hud", "example.round-mode"], changed } = {}) {
+async function openLooks(fetch, { rights, packStaff, ownerList = ["example.ctf-hud", "example.round-mode"], changed } = {}) {
   const doc = { createElement: (t) => new El(t, doc) };
   const el = (tag, cls, text) => {
     const e = doc.createElement(tag);
@@ -81,7 +81,7 @@ async function openLooks(fetch, { rights, ownerList = ["example.ctf-hud", "examp
   doc.querySelector = (s) => top.querySelector(s);
   const policy = { owner_writes: ["settings"], owner_may: "listed", owner_list: ownerList };
   const sec = await showArenaLooks("duel-pit", box, {
-    el, say, ask, zoneMessage, left: () => false, policy, fetchImpl: fetch, zid: ZID, rights, part, button, status,
+    el, say, ask, zoneMessage, left: () => false, policy, fetchImpl: fetch, zid: ZID, rights, packStaff, part, button, status,
     onChanged: changed,
   });
   await settle();
@@ -141,6 +141,15 @@ test("without arena_settings in the player's rights here, the part says why and 
   const fetch = fakeSite();
   const sec = await openLooks(fetch, { rights: { bundles: new Set(["arena_features"]) } });
   assert.match(sec.textContent, /Your rights in this arena don't include its bundles' settings/);
+  assert.equal(lookOf(sec, "CTF HUD"), undefined);
+  assert.deepEqual(fetch.calls, [], "nothing asked");
+});
+
+test("zone-wide staff here only for the zone packs are pointed to Zone packs on Map and modes", async () => {
+  const fetch = fakeSite();
+  const sec = await openLooks(fetch, { rights: { bundles: new Set() }, packStaff: true });
+  assert.match(sec.textContent, /As the zone's staff you can change this arena's zone packs' looks on Map and modes \(Zone packs\), not its bundles' looks\./);
+  assert.doesNotMatch(sec.textContent, /The zone's staff list decides that/);
   assert.equal(lookOf(sec, "CTF HUD"), undefined);
   assert.deepEqual(fetch.calls, [], "nothing asked");
 });
