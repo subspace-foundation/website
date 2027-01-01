@@ -545,3 +545,64 @@ button.c2-token:hover { border-color: var(--muted); }
   .c2-cols, .c2-report-cols { grid-template-columns: 1fr; }
   .c2-col + .c2-col, .c2-report-cols > section + section { border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* Skins: the skins on the left, the art and its tools in the middle, the turning preview, checks and
+   the skin's fields on the right; the zone's settings across the bottom. */
+.c2-skingrid { display: grid; grid-template-columns: minmax(200px, 240px) minmax(0, 1fr) minmax(280px, 340px); }
+.c2-skinside, .c2-skinedit { border-right: 1px solid var(--line); }
+.c2-skinlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.c2-skinrow {
+  width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
+  padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--ground); color: var(--ink); cursor: pointer;
+}
+.c2-skinrow.sel { background: var(--raised); box-shadow: inset 2px 0 0 var(--signal); }
+.c2-skinrow:focus-visible, .c2-swatch:focus-visible, .c2-skinart:focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; }
+.c2-skinname { overflow-wrap: anywhere; }
+.c2-skintools, .c2-skinstarts, .c2-skinplay { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+.c2-skintools [aria-pressed="true"] { border-color: var(--signal); color: var(--signal); }
+.c2-skincolour { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.c2-skincolour input[type="color"] { width: 34px; height: 26px; padding: 0; border: 1px solid var(--line-2); border-radius: var(--r-s); background: none; }
+.c2-skinart {
+  display: block; width: 100%; max-width: 432px; aspect-ratio: 1; height: auto; cursor: crosshair; touch-action: none;
+  border: 1px solid var(--line-2); border-radius: var(--r);
+  background: repeating-conic-gradient(var(--raised) 0 25%, var(--surface) 0 50%) 0 0 / 24px 24px;
+}
+.c2-skinedit > .c2-note { margin: 6px 0 8px; font-size: 13px; }
+.c2-skinrecolour { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 2px; }
+.c2-skinrecolour label { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; color: var(--muted); }
+.c2-swatches { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.c2-swatch { padding: 2px; line-height: 0; border: 1px solid var(--line-2); border-radius: var(--r-s); background: var(--ground); cursor: pointer; }
+.c2-swatch[aria-pressed="true"] { border-color: var(--signal); box-shadow: 0 0 0 1px var(--signal); }
+.c2-swatchfill { display: block; width: 18px; height: 18px; border-radius: 2px; }
+.c2-skinviewer { display: grid; justify-items: start; gap: 4px; }
+.c2-skinview {
+  width: 144px; height: 144px; border: 1px solid var(--line-2); border-radius: var(--r);
+  background: #0b0d12; image-rendering: pixelated;
+}
+.c2-skinplay input[type="range"] { flex: 1 1 8em; min-width: 0; }
+.c2-skinchecks li { gap: 8px; padding: 4px 0; font-size: 13px; }
+.c2-skinchecks .c2-verdict { width: 1.2em; }
+.c2-skinroll, .c2-skinships { border: 0; margin: 10px 0 0; padding: 0; min-width: 0; }
+.c2-skinroll legend, .c2-skinships legend, .c2-skinfield label { font-size: 13px; color: var(--muted); padding: 0; margin-bottom: 4px; }
+.c2-skinroll label { display: block; font-size: 14px; margin: 2px 0; }
+.c2-skinships { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; }
+.c2-skinships legend, .c2-skinships .c2-msg { grid-column: 1 / -1; }
+.c2-skinships label { font-size: 14px; }
+.c2-skinfield { display: grid; gap: 2px; margin-top: 10px; }
+.c2-skinfield .c2-msg:empty, .c2-skinships .c2-msg:empty { display: none; }
+.c2-skinzone { border-top: 1px solid var(--line); }
+.c2-skinconf {
+  display: block; width: 100%; max-width: 720px; margin: 6px 0; padding: 8px 10px; resize: vertical;
+  font: 12.5px/1.5 var(--mono); white-space: pre; overflow: auto;
+  background: var(--ground); color: var(--ink); border: 1px solid var(--line-2); border-radius: var(--r);
+}
+.c2-hidden { display: none; }
+@media (max-width: 1100px) {
+  .c2-skingrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .c2-skinside { grid-column: 1 / -1; border-right: 0; border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 700px) {
+  .c2-skingrid { grid-template-columns: 1fr; }
+  .c2-skinedit { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+.c2-skincosmetic { display: block; margin: 14px 0 2px; font-size: 14px; }

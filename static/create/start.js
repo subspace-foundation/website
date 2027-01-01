@@ -5,7 +5,7 @@
 import { openPack, ownPackId, addDesignOnTop, packBytes, BLANK_DESIGN } from "./open.js";
 import { packStore, idbBackend, savedWhen } from "./store.js";
 import { fieldProblems } from "./manifest.js";
-import { createNewDesignForm } from "./new-design.js";
+import { createNewDesignForm, startingDesign } from "./new-design.js";
 import { buildPack } from "./core.js";
 import { designerFiles } from "./design.js";
 import { createEditorPage } from "./editor-page.js";
@@ -61,19 +61,22 @@ async function openEditor(args) {
 
 // The recipe the new-design form is making a design for, or null for a blank design.
 let pendingRecipe = null;
+// "cosmetic" while the form is making a cosmetic pack (a design with a first skin), else null.
+let pendingKind = null;
 
 /** A new pack with an empty design, under the name and pack id the form asked for. */
 async function newDesign(fields) {
-  const recipe = pendingRecipe;
+  const recipe = pendingRecipe, kind = pendingKind;
   const meta = { ...fields, api_version: 2 };
   const packId = meta.pack_id;
-  const built = await buildPack({ meta, files: designerFiles(BLANK_DESIGN, await runtime()) });
+  const built = await buildPack({ meta, files: designerFiles(startingDesign(kind), await runtime()) });
   if (!built.ok) throw new Error(built.problems[0].message);
   const report = await openPack(built.zip);
   let kept = store.available;
   await store.keep({ pack_id: packId, name: meta.name, version: meta.version, bytes: built.zip, mine: true })
     .catch(() => { kept = false; });
-  await openEditor({ report, files: report.files, packId, recipe });
+  // A cosmetic pack is saved at once, so its first skin's sheet and cosmetic = true are in it.
+  await openEditor({ report, files: kind === "cosmetic" ? [...report.files] : report.files, packId, recipe, ...(kind === "cosmetic" ? { tab: "skins" } : {}) });
   if (!kept) $("e-saved").textContent = "This browser isn't keeping packs: download what you make.";
 }
 
@@ -291,13 +294,22 @@ const designForm = createNewDesignForm({ $, store, make: newDesign });
 
 // "Make something": each recipe asks for the new design's name and id with the same form, then
 // opens the editor with its steps beside the stage.
-function useForm(recipe) {
+function useForm(recipe, kind = null) {
   pendingRecipe = recipe?.id ?? null;
-  $("nd-recipe").hidden = !recipe;
-  $("nd-recipe").textContent = recipe ? `Recipe: ${recipe.title}. This makes a new design, then asks the recipe's questions beside the stage.` : "";
-  $("nd-create").textContent = recipe ? `Make the design and start` : "Make the design";
+  pendingKind = kind;
+  $("nd-recipe").hidden = !recipe && !kind;
+  $("nd-recipe").textContent = recipe ? `Recipe: ${recipe.title}. This makes a new design, then asks the recipe's questions beside the stage.`
+    : kind === "cosmetic" ? "A cosmetic pack changes only how players look, and players can turn it off. It opens on the Skins tab, with a first skin to draw." : "";
+  $("nd-create").textContent = recipe ? `Make the design and start` : kind === "cosmetic" ? "Make the pack" : "Make the design";
+  $("new-cosmetic").setAttribute("aria-expanded", String(kind === "cosmetic" && !$("nd-form").hidden));
 }
-$("new-design").addEventListener("click", () => useForm(null));
+$("new-design").addEventListener("click", () => useForm(null)); // after new-design.js's own: switched, or closed
+$("new-cosmetic").addEventListener("click", async () => {
+  if (!$("nd-form").hidden && pendingKind === "cosmetic") { designForm.close(); useForm(null); return; }
+  await designForm.ask();
+  $("new-design").setAttribute("aria-expanded", "false");
+  useForm(null, "cosmetic");
+});
 $("nd-cancel").addEventListener("click", () => useForm(null));
 $("recipes").replaceChildren(...RECIPES.map((r) => el("li", {},
   el("span", { class: "c2-row-main" }, el("strong", { textContent: r.title }), " ", el("span", { class: "muted", textContent: r.blurb })),

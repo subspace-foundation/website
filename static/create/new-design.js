@@ -3,8 +3,18 @@
 // types an id of their own. Pure checks are exported for the tests.
 
 import { fieldProblems, idFromName, freeId } from "./manifest.js";
+import { BLANK_DESIGN } from "./open.js";
+import { newSkin } from "./skins-page.js";
 
 export const BLANK_DESCRIPTION = "Made in the Foundation pack creator.";
+
+/**
+ * The design a new pack starts with: blank, or for a cosmetic pack (how players look only, opening
+ * on the Skins tab) blank with one skin for the Warbird.
+ */
+export function startingDesign(kind) {
+  return kind === "cosmetic" ? { ...BLANK_DESIGN, cosmetic: true, skins: [newSkin(BLANK_DESIGN)] } : BLANK_DESIGN;
+}
 
 /**
  * The manifest a blank design starts with, and the first problem in reading order (or null):
@@ -41,6 +51,7 @@ export function createNewDesignForm({ $, store, make }) {
   function close() {
     $("nd-form").hidden = true;
     $("new-design").setAttribute("aria-expanded", "false");
+    $("new-cosmetic")?.setAttribute("aria-expanded", "false");
   }
 
   async function submit(ev) {
@@ -59,13 +70,23 @@ export function createNewDesignForm({ $, store, make }) {
     }
   }
 
-  $("new-design").addEventListener("click", () => ($("nd-form").hidden ? ask() : close()));
+  // The form is shared with the cosmetic start: from that one, this button switches it, not closes it.
+  $("new-design").addEventListener("click", () => {
+    if ($("nd-form").hidden) return ask();
+    if ($("new-design").getAttribute("aria-expanded") === "true") close();
+    else { $("new-design").setAttribute("aria-expanded", "true"); $("nd-name").focus(); }
+    return undefined;
+  });
   $("nd-name").addEventListener("input", () => {
     if (!idTyped) $("nd-id").value = $("nd-name").value.trim() ? freeId(idFromName($("nd-name").value), taken) : "";
     $("nd-msg").textContent = "";
   });
   $("nd-id").addEventListener("input", () => { idTyped = $("nd-id").value.trim() !== ""; $("nd-msg").textContent = ""; });
-  $("nd-cancel").addEventListener("click", () => { close(); $("new-design").focus(); });
+  $("nd-cancel").addEventListener("click", () => {
+    const opener = $("new-cosmetic")?.getAttribute("aria-expanded") === "true" ? $("new-cosmetic") : $("new-design");
+    close();
+    opener.focus();
+  });
   $("nd-form").addEventListener("submit", submit);
 
   return { ask, close, submit };

@@ -29,14 +29,25 @@ export function skinProblem({ width, height, data }) {
     return `A skin is the stock ship's size: 360×144, frames of 36×36. This sheet is ${width}×${height}.`;
   for (let f = 0; f < FRAMES; f++) {
     const { x: ox, y: oy } = frameAt(f, SKIN_FRAME, SKIN_FRAME);
-    let n = 0, sx = 0, sy = 0;
-    for (let y = 0; y < SKIN_FRAME; y++)
-      for (let x = 0; x < SKIN_FRAME; x++)
-        if (data[((oy + y) * width + ox + x) * 4 + 3] >= 128) { n++; sx += x + 0.5; sy += y + 0.5; }
-    if (n < SKIN_MIN_OPAQUE) return `Frame ${f} has ${n} solid pixels; a skin needs at least ${SKIN_MIN_OPAQUE} in every frame.`;
-    const off = Math.hypot(sx / n - SKIN_FRAME / 2, sy / n - SKIN_FRAME / 2);
-    if (off > SKIN_MAX_OFFSET) return `Frame ${f}'s ship is ${off.toFixed(1)} pixels off centre; a skin's must be within ${SKIN_MAX_OFFSET}.`;
+    const problem = skinFrameProblem(data, width, ox, oy, `Frame ${f}`);
+    if (problem) return problem;
   }
+  return null;
+}
+
+/**
+ * Why the 36×36 frame at (ox, oy) of an RGBA image `width` wide breaks a skin's pixel rules, or
+ * null: at least 200 opaque pixels (alpha 128 or more), centred within 5 pixels of the frame's
+ * centre. `label` names the frame in the message.
+ */
+export function skinFrameProblem(data, width, ox, oy, label) {
+  let n = 0, sx = 0, sy = 0;
+  for (let y = 0; y < SKIN_FRAME; y++)
+    for (let x = 0; x < SKIN_FRAME; x++)
+      if (data[((oy + y) * width + ox + x) * 4 + 3] >= 128) { n++; sx += x + 0.5; sy += y + 0.5; }
+  if (n < SKIN_MIN_OPAQUE) return `${label} has ${n} solid pixels; a skin needs at least ${SKIN_MIN_OPAQUE} in every frame.`;
+  const off = Math.hypot(sx / n - SKIN_FRAME / 2, sy / n - SKIN_FRAME / 2);
+  if (off > SKIN_MAX_OFFSET) return `${label}'s ship is ${off.toFixed(1)} pixels off centre; a skin's must be within ${SKIN_MAX_OFFSET}.`;
   return null;
 }
 
