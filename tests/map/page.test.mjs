@@ -1412,10 +1412,12 @@ test("website#611: the rail's Auto tile tool pieces the walls in the box dragged
   assert.ok(raw > 0, "a wall was drawn");
   assert.deepEqual([await tileAt(120, 100), await tileAt(140, 100)], [raw, raw], "all the same tile");
   await ed.$("tTidy").click();
-  await drag([90, 92], [150, 108]);
+  // a box over all but the bar's right end: the wall just outside it is re-joined too
+  await drag([90, 92], [125, 108]);
   const end = await tileAt(100, 100), mid = await tileAt(120, 100);
   assert.notDeepEqual([end, mid], [raw, raw], "the bar's tiles are pieced");
   assert.notEqual(end, mid, "an end piece and a bar piece");
+  assert.notEqual(await tileAt(132, 100), raw, "the wall next to the box is re-joined");
   assert.match(ed.$("msg").textContent, /^Auto tiled \d+ wall pieces\. Undo puts them back\.$/);
   await ed.$("undo").click();
   await ed.settle(4);

@@ -649,12 +649,15 @@ export const DrawTools = (() => {
       }
       ed.draw();
     }
-    /** Auto tile (the rail's tool): the plain walls in the dragged box get the wall set's piece that
-        fits, and the walls next to the box are re-joined, as drawing with Auto tile on does. */
+    /** Auto tile (the rail's tool): the plain walls in the dragged box (and its mirror copies, as
+        the box is drawn) get the wall set's piece that fits, and the walls next to them are
+        re-joined, as drawing with Auto tile on does. Only the walls are passed, so a box over open
+        space costs nothing. */
     function tidyBox(cells) {
       const layout = ed.layout();
       if (!layout) { ed.say("This tileset has no wall sets to auto tile with.", false); return; }
-      const changes = Autotile.tidyCells(ed.grid, layout, [...cells]);
+      const walls = [...mirror(cells, opt.mirror)].filter((i) => ed.grid[i] >= 1 && ed.grid[i] <= 161);
+      const changes = walls.length ? Autotile.tidyCells(ed.grid, layout, walls) : [];
       ed.commit(changes);
       ed.say(changes.length ? `Auto tiled ${changes.length.toLocaleString()} wall pieces. Undo puts them back.` : "The walls there are already auto tiled.", true);
     }
