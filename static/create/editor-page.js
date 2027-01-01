@@ -4,7 +4,7 @@
 // browser. The stage shows a still sketch of where things sit until the live client is wired to
 // it. Pack text only ever goes into textContent.
 
-import { Editor, GROUPS, KINDS, ANCHORS, groupOf, panelProblems, panelName } from "./editor.js";
+import { Editor, GROUPS, KINDS, ANCHORS, ID, groupOf, panelProblems, panelName } from "./editor.js";
 import { fieldsFor, fieldByKey, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES, EFFECTS, PANEL_FIELD } from "./help.js";
 import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf, PACK_LIMIT } from "./assets.js";
 import { layoutBoxes, panelBoxes, panelSize, offScreenAnywhere, SCREENS } from "./layout.js";
@@ -172,16 +172,18 @@ export function lookIssuesOf(problems) {
 
 /**
  * An element's look badge in its Layers row, for `issue` from lookIssuesOf: { badge, reasons, id }.
- * `badge` is the short text shown beside the row's select button (and its tooltip); `reasons` is
- * every problem as text in the page, for a screen reader, which the select button names with
- * aria-describedby="`id`". So the reasons don't need a mouse, and aren't part of the button's name.
+ * `badge` is the short text shown under the row's select button (and its tooltip); `reasons` is
+ * every problem as text in the page, hidden, which the select button names with
+ * aria-describedby="`id`": a screen reader reads them once, with the element, and they aren't part
+ * of the button's name. (The inspector lists them, visible, once the element is selected.) `id` is
+ * null for an element id that can't name an element in the page (a hand-edited design's).
  */
 export function lookBadge(el, elementId, issue) {
-  const id = `e-lreasons-${elementId}`;
+  const id = ID.test(elementId) ? `e-lreasons-${elementId}` : null;
   return {
     id,
     badge: el("span", { class: "c2-lwarn", textContent: issue.text, title: issue.title, "aria-hidden": "true" }),
-    reasons: el("span", { class: "sr-only", id, textContent: `${issue.text}. ${issue.messages.join(" ")}` }),
+    reasons: id ? el("span", { id, hidden: true, textContent: `${issue.text}. ${issue.messages.join(" ")}` }) : null,
   };
 }
 
@@ -292,7 +294,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   let filter = "all";
   let openHelp = null;
   let lastProblem = null; // { key, message }
-  let lookIssues = new Map(); // element id -> its look badge, { text, title } (lookIssuesOf)
+  let lookIssues = new Map(); // element id -> its look badge, { text, messages, title } (lookIssuesOf)
   let fromInspector = false;
   let saveTimer = null;
   let lastZip = 0;
@@ -646,10 +648,10 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     const look = lookIssues.has(e.id) ? lookBadge(el, e.id, lookIssues.get(e.id)) : null;
     return el("li", { class: `c2-lrow${sel ? " sel" : ""}${depth ? " c2-child" : ""}${hidden ? " c2-off" : ""}` },
       el("button", { type: "button", class: "c2-lname", "aria-current": sel ? "true" : "false",
-        ...(look ? { "aria-describedby": look.id } : {}), onclick: () => ed.select(e.id) },
+        ...(look?.id ? { "aria-describedby": look.id } : {}), onclick: () => ed.select(e.id) },
         el("span", { class: "c2-lid", textContent: e.id }),
         el("span", { class: "c2-lkind", textContent: `${KINDS[e.kind]?.label ?? e.kind} · ${appears(e)}` })),
-      ...(look ? [look.badge, look.reasons] : []),
+      ...(look ? [look.badge, look.reasons].filter(Boolean) : []),
       el("span", { class: "c2-lacts" },
         act(hidden ? "Show on the stage" : "Hide on the stage", hidden ? "Show" : "Hide", () => ed.toggleHidden(e.id),
           { "aria-pressed": hidden ? "true" : "false" }),

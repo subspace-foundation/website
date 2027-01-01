@@ -238,8 +238,13 @@ test("a Layers row's look reasons are in the page for a screen reader, and the i
   assert.equal(look.badge.title, issue.title, "and a mouse still gets every reason");
   assert.equal(look.badge.getAttribute("aria-hidden"), "true", "read once, from the reasons, not twice");
   assert.equal(look.reasons.id, look.id, "the select button's aria-describedby points here");
-  assert.equal(look.reasons.className, "sr-only");
+  assert.equal(look.reasons.hidden, true, "hidden, so a screen reader reads it once, as the button's description");
   assert.equal(look.reasons.textContent, `${issue.text}. Colour: ${field.message} State 1: ${state.message}`, "every reason, with what to fix");
+
+  const odd = lookBadge(el, "two words", issue);
+  assert.equal(odd.id, null, "an id that can't be one in the page describes nothing");
+  assert.equal(odd.reasons, null);
+  assert.equal(odd.badge.textContent, issue.text, "but the badge still shows");
 
   assert.equal(lookReasons(el, undefined), null, "nothing for an element without look problems");
   const box = lookReasons(el, issue);
@@ -255,8 +260,8 @@ test("the page wires the look reasons: the row's select button is described by t
   const src = await readFile(new URL("../../static/create/editor-page.js", import.meta.url), "utf8");
   const row = src.slice(src.indexOf("\n  function layerRow("), src.indexOf("\n  function targetGroup("));
   assert.match(row, /const look = lookIssues\.has\(e\.id\) \? lookBadge\(el, e\.id, lookIssues\.get\(e\.id\)\) : null;/);
-  assert.match(row, /\.\.\.\(look \? \{ "aria-describedby": look\.id \} : \{\}\), onclick: \(\) => ed\.select\(e\.id\)/, "on the select button");
-  assert.match(row, /\.\.\.\(look \? \[look\.badge, look\.reasons\] : \[\]\),\n\s*el\("span", \{ class: "c2-lacts" \}/, "beside it in the row, not inside its name");
+  assert.match(row, /\.\.\.\(look\?\.id \? \{ "aria-describedby": look\.id \} : \{\}\), onclick: \(\) => ed\.select\(e\.id\)/, "on the select button");
+  assert.match(row, /\.\.\.\(look \? \[look\.badge, look\.reasons\]\.filter\(Boolean\) : \[\]\),\n\s*el\("span", \{ class: "c2-lacts" \}/, "beside it in the row, not inside its name");
   assert.doesNotMatch(row, /class: "c2-lwarn"/, "the row builds no badge of its own");
   const insp = src.slice(src.indexOf("\n  function renderInspector("));
   assert.match(insp, /const lookBox = lookReasons\(el, lookIssues\.get\(e\.id\)\);/);
