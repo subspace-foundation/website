@@ -67,6 +67,7 @@ class FriendsPage(unittest.TestCase):
         self.assertRegex(self.text, r'id="fr-name"[^>]*dir="auto"')
         js = FRIENDS_JS.read_text()
         self.assertIn('a.append(el("bdi", "", name))', js)
+        self.assertIn('s.append(el("bdi", "", f.as))', js)
         self.assertNotRegex(js, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write")
 
     def test_talks_only_to_the_friends_routes_and_the_account(self):
@@ -76,8 +77,11 @@ class FriendsPage(unittest.TestCase):
         self.assertEqual(found, {"/api/me/friends", "/api/me/friends/{}", "/api/me"})
 
     def test_copy_is_plain(self):
-        self.assertNotIn("!", re.sub(r"<[^>]+>", " ", self.text).replace("<!doctype", ""))
-        for s in re.findall(r'"([A-Z][^"]{12,})"', FRIENDS_JS.read_text()):
+        self.assertNotIn("!", re.sub(r"<[^>]+>", " ", self.text))
+        js = FRIENDS_JS.read_text()
+        words = re.findall(r'"([A-Z][^"]{12,})"', js) + re.findall(r"`([^`]*)`", js)
+        self.assertGreater(len(words), 10)
+        for s in words:
             self.assertNotIn("!", s, s)
 
 

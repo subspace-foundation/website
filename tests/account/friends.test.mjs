@@ -268,3 +268,136 @@ test("names are text, never markup", async () => {
   assert.equal(a.children[0].tagName, "BDI");
   assert.equal(a.href, "/pilot/?name=%3Cb%3Ex%3C%2Fb%3E");
 });
+
+test("a refresh that cannot read the account keeps its names, and asking still says which", async () => {
+  let meOk = true;
+  const f = routes({
+    "GET /api/me/friends": [200, EMPTY],
+    "GET /api/me": [200, ME2],
+    "POST /api/me/friends": [200, { message: "Asked.", state: "asked", list: EMPTY }],
+  });
+  const flaky = async (path, init) => {
+    if (path === "/api/me" && !meOk) return { ok: false, status: 429, headers: { get: () => null }, json: async () => ({ error: { code: "rate_limited", message: "" } }) };
+    return f(path, init);
+  };
+  const p = await openFriends(mount, flaky);
+  p.$("#fr-as").value = "Star";
+  meOk = false;
+  p.timers[0].fn();
+  await settle();
+  assert.equal(p.$("#fr-as-wrap").hidden, false);
+  assert.equal(p.$("#fr-as").value, "Star");
+  p.$("#fr-name").value = "Comet";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  assert.deepEqual(f.calls.at(-1).body, { name: "Comet", as: "Star" });
+});
+
+test("the as note keeps its own direction", async () => {
+  const list = { ...EMPTY, friends: [friend("Vega", "Star")] };
+  const f = routes({ "GET /api/me/friends": [200, list], "GET /api/me": [200, ME2] });
+  const p = await openFriends(mount, f);
+  const note = p.$("#fr-friends").children[0].querySelector(".fr-as");
+  assert.equal(note.textContent, "as Star");
+  assert.equal(note.children.find((c) => c.tagName === "BDI").textContent, "Star");
+});
+
+test("where a friend is flying keeps each name's own direction", async () => {
+  const list = { ...EMPTY, friends: [friend("Vega", "Nova", { online: true, arena: "Duel", zone: { id: "w", name: "Wormhole" } })] };
+  const f = routes({ "GET /api/me/friends": [200, list], "GET /api/me": [200, ME] });
+  const p = await openFriends(mount, f);
+  const where = p.$("#fr-friends").children[0].querySelector(".fr-dim");
+  assert.equal(where.textContent, "in Duel on Wormhole");
+  assert.deepEqual(where.children.filter((c) => c.tagName === "BDI").map((c) => c.textContent), ["Duel", "Wormhole"]);
+});
+
+test("no refresh while a change is on its way", async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const base = routes({ "GET /api/me/friends": [200, LIST], "GET /api/me": [200, ME] });
+  const f = async (path, init = {}) => {
+    if ((init.method || "GET") === "DELETE") { await gate; return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ message: "Done.", list: EMPTY }) }; }
+    return base(path, init);
+  };
+  const p = await openFriends(mount, f);
+  const reads = () => base.calls.filter((c) => c.key === "GET /api/me/friends").length;
+  buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").click();
+  await settle(5);
+  const n = reads();
+  p.timers[0].fn();
+  await settle(5);
+  assert.equal(reads(), n, "not while busy");
+  release();
+  await settle();
+});
+
+test("a slow read that a change overtook does not put the old list back", async () => {
+  let slow = false, release;
+  const gate = new Promise((r) => { release = r; });
+  const base = routes({
+    "GET /api/me/friends": [200, LIST], "GET /api/me": [200, ME],
+    "DELETE /api/me/friends/Rigel?as=Nova": [200, { message: "Your request to Rigel is withdrawn.", list: { ...LIST, outgoing: [] } }],
+  });
+  const f = async (path, init = {}) => {
+    if (slow && path === "/api/me/friends" && (init.method || "GET") === "GET") await gate;
+    return base(path, init);
+  };
+  const p = await openFriends(mount, f);
+  slow = true;
+  p.timers[0].fn(); // a refresh starts and waits
+  await settle(5);
+  slow = false;
+  await buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").click();
+  await settle();
+  assert.equal(p.$("#fr-outgoing-sec").hidden, true);
+  release(); // the old read answers now, with Rigel still waiting
+  await settle();
+  assert.equal(p.$("#fr-outgoing-sec").hidden, true, "the stale read is dropped");
+});
+
+test("an ask whose answer has no list reads the list again", async () => {
+  const f = routes({
+    "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, ME],
+    "POST /api/me/friends": [200, { message: "Asked Comet to be friends.", state: "asked" }],
+  });
+  const p = await openFriends(mount, f);
+  const reads = () => f.calls.filter((c) => c.key === "GET /api/me/friends").length;
+  const n = reads();
+  p.$("#fr-name").value = "Comet";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  assert.equal(reads(), n + 1);
+});
+
+test("a failed first read is tried again on the timer; signed out is not", async () => {
+  let fail = true;
+  const f = routes({ "GET /api/me/friends": [200, LIST], "GET /api/me": [200, ME] });
+  const flaky = async (path, init) => (fail && path === "/api/me/friends"
+    ? { ok: false, status: 500, headers: { get: () => null }, json: async () => ({ error: { code: "internal", message: "" } }) }
+    : f(path, init));
+  const p = await openFriends(mount, flaky);
+  assert.equal(p.$("#fr-page").hidden, true);
+  fail = false;
+  p.timers[0].fn();
+  await settle();
+  assert.equal(p.$("#fr-page").hidden, false);
+  assert.equal(p.$("#fr-state").textContent, "");
+
+  const out = routes({ "GET /api/me/friends": [401, {}], "GET /api/me": [401, {}] });
+  const q = await openFriends(mount, out);
+  const n = out.calls.length;
+  q.timers[0].fn();
+  await settle();
+  assert.equal(out.calls.length, n, "nothing read while signed out");
+});
+
+test("after a change, keyboard focus moves to the answer", async () => {
+  const f = routes({
+    "GET /api/me/friends": [200, LIST], "GET /api/me": [200, ME],
+    "DELETE /api/me/friends/Rigel?as=Nova": [200, { message: "Your request to Rigel is withdrawn.", list: EMPTY }],
+  });
+  const p = await openFriends(mount, f);
+  await buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").click();
+  await settle();
+  assert.equal(p.doc.activeElement, p.$("#fr-msg"));
+});

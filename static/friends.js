@@ -34,12 +34,6 @@ export function headWords(friends) {
   return `Friends (${on} of ${friends.length} online)`;
 }
 
-/** What went wrong with an answer, in words. */
-export function failWords(r) {
-  if (r.error && r.error.code === "not_signed_in") return "You are signed out. Sign in again to go on.";
-  return messageFor(r);
-}
-
 export function mount(doc = document, env = {}) {
   const root = doc.querySelector("[data-friends]");
   if (!root) return null;
@@ -74,7 +68,21 @@ export function mount(doc = document, env = {}) {
     a.append(el("bdi", "", name));
     return a;
   };
-  const asNote = (f) => (myNames.length > 1 ? el("span", "fr-as", `as ${f.as}`) : null);
+  // Names and places pilots chose keep their own direction.
+  const asNote = (f) => {
+    if (myNames.length < 2) return null;
+    const s = el("span", "fr-as", "as ");
+    s.append(el("bdi", "", f.as));
+    return s;
+  };
+  const whereNote = (f) => {
+    if (f.online !== true) return null;
+    const zone = f.zone && typeof f.zone === "object" ? f.zone.name : f.zone;
+    const s = el("span", "fr-dim");
+    if (f.arena) s.append("in ", el("bdi", "", f.arena)); else s.append("in a private arena");
+    if (zone) s.append(" on ", el("bdi", "", zone));
+    return s;
+  };
   const button = (text, cls, onClick) => {
     const b = el("button", `btn btn-sm ${cls}`, text);
     b.type = "button";
@@ -106,7 +114,7 @@ export function mount(doc = document, env = {}) {
       const p = presenceWords(f);
       const badge = el("span", "fr-badge", p.label);
       badge.dataset.kind = p.kind;
-      const li = line(badge, pilot(f.name), p.where ? el("span", "fr-dim", p.where) : null, asNote(f), el("span", "fr-acts"));
+      const li = line(badge, pilot(f.name), whereNote(f), asNote(f), el("span", "fr-acts"));
       li.lastChild.append(button("Remove", "btn-secondary", () => {
         if (ask(`Remove ${f.name} from your friends?`)) act("DELETE", f, `Removing ${f.name}…`);
       }));
@@ -128,6 +136,12 @@ export function mount(doc = document, env = {}) {
       : "";
   };
 
+  // After a change the lists are rebuilt: keyboard focus moves to the answer, not the page.
+  const done = (text, kind) => {
+    say($("#fr-msg"), text, kind);
+    if (text) $("#fr-msg").focus();
+  };
+
   const setBusy = (on) => {
     busy = on;
     root.querySelectorAll("button").forEach((b) => { b.disabled = on; });
@@ -144,11 +158,11 @@ export function mount(doc = document, env = {}) {
     setBusy(false);
     if (r.status === 401) return signedOut();
     if (!r.ok) {
-      say($("#fr-msg"), failWords(r));
+      done(messageFor(r));
       return load();
     }
     ticket += 1;
-    say($("#fr-msg"), r.data && r.data.message, "ok");
+    done(r.data && r.data.message, "ok");
     if (r.data && r.data.list) show(r.data.list);
     else await load();
   }
@@ -170,7 +184,7 @@ export function mount(doc = document, env = {}) {
     setBusy(false);
     if (r.status === 401) return signedOut();
     if (!r.ok) {
-      say($("#fr-msg"), failWords(r));
+      say($("#fr-msg"), messageFor(r));
       $("#fr-name").focus();
       return;
     }
@@ -178,6 +192,7 @@ export function mount(doc = document, env = {}) {
     $("#fr-name").value = "";
     say($("#fr-msg"), r.data && r.data.message, "ok");
     if (r.data && r.data.list) show(r.data.list);
+    else await load();
   });
 
   // The list, and the account's own names for "As". A read that an action overtook is dropped.
@@ -187,11 +202,14 @@ export function mount(doc = document, env = {}) {
     if (mine !== ticket) return;
     if (r.status === 401) return signedOut();
     if (!r.ok) {
-      if ($("#fr-page").hidden) say($("#fr-state"), `Your friends could not be read. ${failWords(r)}`);
+      if ($("#fr-page").hidden) say($("#fr-state"), `Your friends could not be read. ${messageFor(r)}`);
       return;
     }
-    const names = me.ok && me.data && Array.isArray(me.data.names) ? me.data.names.map((n) => (typeof n === "string" ? n : n.name)).filter(Boolean) : [];
-    if (names.join("\n") !== myNames.join("\n")) {
+    // A failed read of the account keeps the names it had: asking must never fall back to
+    // whichever name the service would pick.
+    const names = me.ok && me.data && Array.isArray(me.data.names)
+      ? me.data.names.map((n) => (typeof n === "string" ? n : n && n.name)).filter(Boolean) : null;
+    if (names && names.join("\n") !== myNames.join("\n")) {
       const was = $("#fr-as").value;
       myNames = names;
       $("#fr-as").replaceChildren(...myNames.map((n) => { const o = el("option", "", n); o.value = n; return o; }));
@@ -205,6 +223,7 @@ export function mount(doc = document, env = {}) {
   }
 
   const every = env.setInterval || ((fn, ms) => win.setInterval(fn, ms));
-  every(() => { if (!doc.hidden && !busy && !$("#fr-page").hidden) load(); }, REFRESH_MS);
+  // Read again while the page is in view, including after a failed first read; not signed out.
+  every(() => { if (!doc.hidden && !busy && $("#fr-signin").hidden) load().catch(() => {}); }, REFRESH_MS);
   return load().catch(() => say($("#fr-state"), "Your friends could not be read. Try again in a minute."));
 }
