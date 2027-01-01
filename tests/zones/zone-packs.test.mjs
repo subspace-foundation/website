@@ -30,8 +30,8 @@ const TEAMS = {
 };
 
 /** A site whose zone answers each op from `ops` (`[status, body]`, or a function of the op's args);
-    an op it doesn't list is the site's unknown_op. */
-function site(over = {}) {
+    an op it doesn't list is the site's unknown_op. `catalogue`: the bundles the Add part offers. */
+function site(over = {}, catalogue = []) {
   const ops = {
     list_features: [200, { ok: { features: [TEAMS], blocked: false } }],
     list_arenas: [200, { ok: { arenas: [{ name: "0", live: true, players: 1, map: null }, { name: "duel", live: true, players: 0, map: null }] } }],
@@ -44,7 +44,7 @@ function site(over = {}) {
     const body = init.body ? JSON.parse(init.body) : undefined;
     calls.push({ path, method: init.method, body });
     if (path === "/api/me/zones") return answer(200, { zones: [ZONE] });
-    if (path === `/api/me/zones/${ZONE.zone_id}/catalogue`) return answer(200, { features: [], blocked: false, installed_known: true });
+    if (path === `/api/me/zones/${ZONE.zone_id}/catalogue`) return answer(200, { features: catalogue, blocked: false, installed_known: true });
     if (path.startsWith("/api/arenas?")) return answer(200, { arenas: [], next: null });
     if (path === `/api/me/zones/${ZONE.zone_id}/ops` && body) {
       if (body.op === "zone_info") return answer(200, { ok: { zone: { name: "Z" } } });
@@ -305,4 +305,89 @@ test("a zone pack's Look says where an installed bundle carrying the same pack g
   await pick.fire("change");
   await settle();
   assert.match(note().textContent, /doesn't write them there\./);
+});
+
+test("a slow list_zone_packs doesn't hold up the installed bundles: the Zone packs part joins when it answers", async () => {
+  let letGo;
+  const slow = new Promise((r) => { letGo = r; });
+  const inner = site();
+  const gated = async (path, init) => {
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    if (body && body.op === "list_zone_packs") await slow;
+    return inner(path, init);
+  };
+  const { body } = await openTab(gated);
+  assert.match(body.textContent, /Teams/, "the installed bundles show before list_zone_packs answers");
+  const sec = () => body.querySelector(".fx-zonepacks");
+  assert.ok(!sec() || sec().hidden, "no Zone packs part yet");
+  letGo();
+  await settle();
+  assert.ok(sec() && !sec().hidden, "the part joins once the answer comes");
+  assert.ok(body.querySelector(".fx-zonepack-table"));
+  assert.match(body.textContent, /Teams/, "and the bundles are still there");
+});
+
+// A bundle in the Add part with nothing to set, carrying the shop's pack; and that bundle installed.
+const HUD_ENTRY = {
+  id: "example.shop-hud", version: "1.0.0", name: "Shop HUD", summary: "", uses: { ledger: null, store: null, scope: ["zone", "arena"] },
+  pack: { id: "example.shop", version: "0.2.3", sha256: "b".repeat(64), cosmetic: true, size: 100 },
+  settings: [], installed: null, runnable: true, unmet: [], reason: null,
+};
+const HUD_INSTALLED = {
+  id: "example.shop-hud", version: "1.0.0", name: "Shop HUD", module: null,
+  pack: { id: "example.shop", version: "0.2.3", sha256: "b".repeat(64), required: false },
+  scope: "zone", arenas: [], status: [{ arena: "0", state: "running", error: null }],
+};
+
+/** Opens the shop's Look (then `seen(body)`), walks the Add part to Install and presses it, so the
+    installed list is read again while the Look stays open. */
+async function lookThenInstall(fetch, seen = () => {}) {
+  const t = await openTab(fetch);
+  const { body } = t;
+  await body.querySelector(".fx-zonepacks").all().find((e) => e.tagName === "BUTTON" && e.textContent === "Look").click();
+  await settle();
+  assert.match(body.textContent, /Look of example\.shop/);
+  seen(body);
+  const adding = () => body.querySelector(".fx-catalogue");
+  await adding().all().find((e) => e.tagName === "BUTTON" && e.textContent === "Add").click();
+  await settle();
+  for (let i = 0; i < 3; i++) { await adding().button("Next").click(); await settle(); }
+  await adding().button("Install").click();
+  await settle();
+  return t;
+}
+
+test("a zone pack's Look keeps Close when the zone turns blocked under it", async () => {
+  const st = { blocked: false };
+  const fetch = site({
+    list_features: () => [200, { ok: { features: [TEAMS], blocked: st.blocked } }],
+    check_feature: [200, { ok: { installable: true, problem: null } }],
+    install_feature: () => { st.blocked = true; return zoneError("blocked", { stage: "installing", rolled_back: false }); },
+  }, [HUD_ENTRY]);
+  const { body } = await lookThenInstall(fetch);
+  assert.match(body.textContent, /This zone is blocked/);
+  const look = body.querySelector(".fx-manage");
+  assert.ok(look.querySelector(".fx-locked"), "the Look says the zone is now blocked");
+  assert.equal(look.querySelector(".lk").button("Save…").disabled, true, "its Save… goes off");
+  const close = look.querySelector(".lk").button("Close");
+  assert.equal(close.disabled, false, "Close stays on");
+  await close.click();
+  await settle();
+  assert.equal(body.querySelector(".fx-manage").hidden, true, "and closes the Look");
+});
+
+test("a zone pack's Look says the bundle overlap again when the installed list is read again", async () => {
+  const st = { features: [TEAMS] };
+  const fetch = site({
+    list_features: () => [200, { ok: { features: st.features, blocked: false } }],
+    check_feature: [200, { ok: { installable: true, problem: null } }],
+    install_feature: () => { st.features = [TEAMS, HUD_INSTALLED]; return [200, { ok: { feature: HUD_INSTALLED } }]; },
+  }, [HUD_ENTRY]);
+  const { body } = await lookThenInstall(fetch, (b) => {
+    assert.ok(b.querySelector(".fx-zonepack-note").hidden, "no bundle carries the shop's pack yet");
+  });
+  assert.match(body.textContent, /Shop HUD is installed\./);
+  const note = body.querySelector(".fx-zonepack-note");
+  assert.ok(note && !note.hidden, "the note shows once list_features lists the bundle");
+  assert.match(note.textContent, /^The bundle Shop HUD carries this pack in every arena/);
 });
