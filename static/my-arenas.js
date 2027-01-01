@@ -26,7 +26,7 @@
 import { api, forgetPilot, PATHS } from "./account.js";
 import { zoneMessage, fromBase64, groupSettings, ZONES_PATH } from "./zones.js";
 import { showOwnerEditors, openOwnerPart, ownerKinds, comodKinds, ownerRefusal, sha256Hex, sameUpload, zoneFileName } from "./zone-owner.js";
-import { zoneHasOwnerFeatures } from "./zone-owner-features.js";
+import { zoneHasOwnerFeatures, showArenaLooks } from "./zone-owner-features.js";
 import { controlKinds, controlRefusal, showControls } from "./arena-controls.js";
 import { showBots, zoneHasBots, ownersMayBots } from "./zone-bots.js";
 import { showScripts } from "./script-editor.js";
@@ -1166,6 +1166,32 @@ export function mount(doc = document, env = {}) {
       pickBotsArena(box, arena);
     } else if (tab === "look") {
       if (frozen) { off(frozenNote("level files and pack")); return; }
+      // the bundles' looks (website#522), above the level files: each running bundle with a look
+      // and its Look editor, as the Look button on Map and modes opens it
+      // It draws beside Level files, not before them: its catalogue read doesn't hold up the tab.
+      // A player whose rights here include neither bundle cap is told why, as Map and modes does.
+      let looksDrawn = null;
+      if (featuresOn && role !== "read") {
+        const looks = el("div", "ma-part ma-looks");
+        part.append(looks);
+        let uid = 0;
+        looksDrawn = showArenaLooks(arena, looks, {
+          el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, rights: ar, packStaff, content,
+          part: (title, key = "") => {
+            const s = el("div", "ow-part");
+            s.dataset.part = key || String(title).toLowerCase();
+            const h = el("h4", "h3", title);
+            h.id = `ma-looks-h-${++uid}`;
+            s.setAttribute("role", "group");
+            s.setAttribute("aria-labelledby", h.id);
+            s.append(h);
+            return s;
+          },
+          button: (words, cls = "btn btn-secondary btn-sm") => { const b = el("button", cls, words); b.type = "button"; return b; },
+        });
+      } else if (zoneHasOwnerFeatures(i) && role !== "read") {
+        off(notYours("its bundles' looks"));
+      }
       const look = el("div", "ma-part");
       if (kinds.has("files") || kinds.has("pack")) await editors(["files", "pack", "armory"], look);
       else if (ar && !ar.caps.has("arena_upload")) off(notYours("its level files and pack"));
@@ -1186,6 +1212,8 @@ export function mount(doc = document, env = {}) {
       const foundry = el("p", "hint ma-foundry");
       foundry.append("Or find art others made: ", link("Foundry graphics", "/foundry/", "link"), ", by what they draw (Ships, Weapons, Items, Effects, Map art, Screen and HUD).");
       part.append(more, foundry);
+      // the Looks part finishes on its own time: nothing above waited for its catalogue read
+      if (looksDrawn) await looksDrawn;
     } else if (tab === "settings") {
       // a frozen arena's settings may still be read (get_settings): shown as a player who may only read sees them
       if (role === "read" || frozen) { await readSettings(z, arena, part, left); return; }

@@ -24,6 +24,8 @@
    Then Zone packs (website#549, zone-link 0.41.0): the zone's own packs with a look, from
    arena_zone_packs, each with a Look editor for this arena alone, checked with set_arena_zone_pack's
    dry run and written by it; a zone or site that doesn't answer arena_zone_packs shows none.
+   showArenaLooks draws the Looks part of My arenas' Look part (website#522): the running bundles
+   with a look, each opening the same Look editor (openLookEditor) as the Look button here.
    Text from a zone or the catalogue is only ever set as textContent. */
 
 import { api } from "./account.js";
@@ -439,6 +441,154 @@ export const SPOTS_NOTE = "Where the site can read a mode's spots from the map, 
 export const DRY_RUN_GAP = 2000;
 const dryRunPacers = new Map(); // zone id and arena → pacer
 
+/** The dry-run pacer of arena `name` in zone `zid`, shared by every Look editor of it on the page
+    (the Bundles part's and the Look part's), so a redraw or a second part doesn't start it afresh. */
+function pacerFor(zid, name) {
+  const key = `${zid}\n${name}`;
+  if (!dryRunPacers.has(key)) dryRunPacers.set(key, pacer(DRY_RUN_GAP));
+  return dryRunPacers.get(key);
+}
+
+/** The Look editor of installed bundle `f` (with look `look`) in `editor`: the look settings its
+    `[owner]` names, the zone's OwnerLookText (zone_info, when the zone says it) locking text,
+    checked with set_arena_feature_settings' dry run and written by it with `look.<key>` values.
+    `env`: { el, say, ask, zid, name, policy, left, button, paceDryRuns, entry (its catalogue entry),
+    refused(r, fields) → words, reread(r) after a refusal, onSaved(feature) }. The Bundles part's
+    Look button and the Look part (showArenaLooks) both open it. */
+function openLookEditor(editor, f, look, env) {
+  const { el, say, ask, zid, name, policy, left, button, paceDryRuns } = env;
+  const label = f.name || f.id;
+  const rows = lookRows(look, { owner: ownerOf(env.entry, f.version), ownerLookText: policy && policy.owner_look_text ? policy.owner_look_text : "on" });
+  // a zone that answered bad_request to a dry run is older than 0.30.0: it isn't asked again here
+  let ownChecks = false;
+  showLookEditor(editor, {
+    el, say, label, look, rows, own: f.settings || {}, unset: "the zone's look",
+    button: (text, cls) => button(text, cls),
+    check: async (settings, current = () => true) => {
+      if (ownChecks) return { own: true };
+      // overtaken before its turn or while it waited: not sent, and its slot isn't taken
+      if (!(await paceDryRuns(() => !left() && current()))) return null;
+      const a = dryRunAnswer(await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings, dry_run: true }));
+      if (!a || left()) return null;
+      if (a.own) ownChecks = true;
+      return a;
+    },
+    save: async (settings) => {
+      const r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings });
+      if (!r || left()) return null;
+      if (!r.ok) await env.reread(r);
+      return r;
+    },
+    refused: (r) => env.refused(r, look.settings.map((s) => ({ key: `look.${s.key}`, label: s.name || s.key }))),
+    settingsAfter: (ok, guess) => (ok.feature && ok.feature.id === f.id && ok.feature.settings ? ok.feature.settings : guess),
+    onSaved: (settings, ok) => {
+      const feature = ok.feature && ok.feature.id === f.id ? ok.feature : { ...f, settings };
+      Object.assign(f, feature);
+      env.onSaved(feature);
+    },
+    onClose: () => editor.replaceChildren(),
+  });
+}
+
+/** Appends the arena's Looks part to `box` (My arenas' Look part, website#522): each bundle running
+    in arena `name` whose pack has a look, while the zone's operator lists it for owners, with a Look
+    button that opens its Look editor in the part, as the Look button on Map and modes does (the same
+    writes, refusals and reread). `ctx`: { el, say, ask, zoneMessage, left, policy, fetchImpl, zid,
+    rights, packStaff, content, part(title, key), button, onChanged }; `content`, when given, is
+    the page's arena_content answer (or a promise of it), used instead of asking again. Without
+    arena_settings in `rights.bundles` (where the zone says the player's rights) the part says why
+    instead. The part is in `box` before the first wait, so a caller may go on drawing the parts
+    below it meanwhile. Answers the part. */
+export async function showArenaLooks(name, box, ctx) {
+  const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, part, button } = ctx;
+  const sec = part("Looks", "looks");
+  box.append(sec);
+  const lead = el("p", "hint", "How the bundles running here look in this arena, where their publisher lets owners change it. A row left on the zone's look follows the zone.");
+  sec.append(lead);
+  // a look is the bundle's settings too: set_arena_feature_settings takes arena_settings here
+  const setsOk = !ctx.rights || !ctx.rights.bundles || ctx.rights.bundles.has("arena_settings");
+  if (!setsOk) {
+    const why = el("p", "hint lp-off", "Your rights in this arena don't include its bundles' settings, so their looks aren't changed from here. The zone's staff list decides that.");
+    sec.append(why);
+    // zone-wide staff here only for the zone packs (my-arenas.js packStaff): where the arena has a
+    // zone pack with a look of the zone's own (not a bundle's) and owners may change looks, those
+    // looks are theirs on Map and modes, as its Zone packs part offers them
+    const writes = Array.isArray(policy && policy.owner_writes) && policy.owner_writes.includes("look");
+    if (ctx.packStaff && writes) {
+      const r = await ask(zid, "arena_zone_packs", { name });
+      if (left()) return sec;
+      if (zonePacksOf(r).some((p) => !p.feature)) {
+        why.textContent = "As the zone's staff you can change this arena's zone packs' looks on Map and modes (Zone packs), not its bundles' looks.";
+      }
+    }
+    return sec;
+  }
+  const loading = el("p", "hint", "Reading the arena's bundles…");
+  sec.append(loading);
+  const [cat, read] = await Promise.all([
+    api(`/api/me/zones/${encodeURIComponent(zid)}/catalogue`, {}, fetchImpl),
+    ctx.content ? ctx.content : ask(zid, "arena_content", { name }),
+  ]);
+  if (left()) return sec;
+  if (!read || !read.ok) {
+    loading.className = "formmsg";
+    loading.textContent = read ? featureRefusal(read, zoneMessage) : "The zone did not answer.";
+    return sec;
+  }
+  loading.remove();
+  const entries = cat && cat.ok && cat.data && Array.isArray(cat.data.features) ? cat.data.features : [];
+  const byId = new Map(entries.filter((e) => e && typeof e.id === "string").map((e) => [e.id, e]));
+  const listed = ownerList(policy);
+  const featuresIn = (c) => (Array.isArray(c && c.features) ? c.features.filter((f) => f && typeof f.id === "string") : []);
+  let features = featuresIn(read.data && read.data.ok);
+  const ul = el("ul", "ow-list of-list lp-list");
+  const editor = el("div", "of-editor");
+  sec.append(ul, editor);
+  const labelsOf = (fields) => Object.fromEntries((fields || []).map((f) => [lower(f.key), f.label || f.key]));
+  const lookFor = (f) => (listed.has(f.id) ? lookOf(byId.get(f.id), f.version, f.look) : null);
+
+  function showList() {
+    ul.replaceChildren();
+    const withLook = features.map((f) => [f, lookFor(f)]).filter(([, look]) => look);
+    if (!withLook.length) {
+      ul.append(el("li", "hint lp-none", "None of the bundles running here has a look owners can change."));
+      return;
+    }
+    for (const [f, look] of withLook) {
+      const li = el("li", "ow-row");
+      li.dataset.featureId = f.id;
+      const b = button("Look");
+      b.setAttribute("aria-label", `Look of ${f.name || f.id}`);
+      b.addEventListener("click", () => openLookEditor(editor, f, look, {
+        el, say, ask, zid, name, policy, left, button, paceDryRuns: pacerFor(zid, name), entry: byId.get(f.id),
+        refused: (r, fields) => featureRefusal(r, zoneMessage, labelsOf(fields)),
+        reread,
+        onSaved: (feature) => {
+          features = features.map((x) => (x.id === f.id ? feature : x));
+          if (ctx.onChanged) ctx.onChanged();
+        },
+      }));
+      const acts = el("span", "of-acts");
+      acts.append(b);
+      li.append(el("span", "grow", `${f.name || f.id} ${f.version || ""}`.trim()), acts);
+      ul.append(li);
+    }
+  }
+
+  /** After a refusal that says the arena is not as this page thought, reads it again. */
+  async function reread(r) {
+    const code = r && r.data && r.data.error ? r.data.error.zone_code : "";
+    if (!["not_installed", "already_installed", "wrong_state"].includes(code)) return;
+    const again = await ask(zid, "arena_content", { name });
+    if (!again || left() || !again.ok) return;
+    features = featuresIn(again.data && again.data.ok);
+    showList();
+  }
+
+  showList();
+  return sec;
+}
+
 /** Appends the arena's Bundles part to `box`: its game modes, then the other bundles running here.
     `content` is the arena's arena_content; `ctx` as showOwnerEditors's, with `part`, `button` and
     `status` from it. */
@@ -450,9 +600,7 @@ export async function showOwnerFeatures(name, box, content, ctx) {
   const setsOk = !ctx.rights || !ctx.rights.bundles || ctx.rights.bundles.has("arena_settings");
   // The Look editors' dry runs, spaced out (website#508): the link limits them only by `busy`. One
   // pacer per zone and arena for the page's life, so a redraw of the part doesn't start it afresh.
-  const paceKey = `${zid}\n${name}`;
-  if (!dryRunPacers.has(paceKey)) dryRunPacers.set(paceKey, pacer(DRY_RUN_GAP));
-  const paceDryRuns = dryRunPacers.get(paceKey);
+  const paceDryRuns = pacerFor(zid, name);
   // The builder's map (arena-builder/place.js builderMap, website#476): { place(id, row) → whether it
   // places the spot, labels() → its draft of the map's labels or null, watch(fn), usable() → whether
   // the checklists read the arena's own map (Use it), settles(fn): fn(labels) is called after a Put
@@ -562,38 +710,14 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       OwnerLookText (zone_info, when the zone says it) locking text, written by
       set_arena_feature_settings with `look.<key>` values. */
   function openLook(f, look, kit) {
-    const { editor } = kit;
-    const label = f.name || f.id;
-    const rows = lookRows(look, { owner: ownerOf(byId.get(f.id), f.version), ownerLookText: policy && policy.owner_look_text ? policy.owner_look_text : "on" });
-    // a zone that answered bad_request to a dry run is older than 0.30.0: it isn't asked again here
-    let ownChecks = false;
-    showLookEditor(editor, {
-      el, say, label, look, rows, own: f.settings || {}, unset: "the zone's look",
-      button: (text, cls) => button(text, cls),
-      check: async (settings, current = () => true) => {
-        if (ownChecks) return { own: true };
-        // overtaken before its turn or while it waited: not sent, and its slot isn't taken
-        if (!(await paceDryRuns(() => !left() && current()))) return null;
-        const a = dryRunAnswer(await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings, dry_run: true }));
-        if (!a || left()) return null;
-        if (a.own) ownChecks = true;
-        return a;
-      },
-      save: async (settings) => {
-        const r = await ask(zid, "set_arena_feature_settings", { name, id: f.id, settings });
-        if (!r || left()) return null;
-        if (!r.ok) await reread(r);
-        return r;
-      },
-      refused: (r) => refused(r, look.settings.map((s) => ({ key: `look.${s.key}`, label: s.name || s.key }))),
-      settingsAfter: (ok, guess) => (ok.feature && ok.feature.id === f.id && ok.feature.settings ? ok.feature.settings : guess),
-      onSaved: (settings, ok) => {
-        const feature = ok.feature && ok.feature.id === f.id ? ok.feature : { ...f, settings };
+    openLookEditor(kit.editor, f, look, {
+      el, say, ask, zid, name, policy, left, button, paceDryRuns, entry: byId.get(f.id),
+      refused: (r, fields) => refused(r, fields),
+      reread,
+      onSaved: (feature) => {
         features = features.map((x) => (x.id === f.id ? feature : x));
-        Object.assign(f, feature);
         after();
       },
-      onClose: () => editor.replaceChildren(),
     });
   }
 
