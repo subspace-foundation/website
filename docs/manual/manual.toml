@@ -3,9 +3,15 @@
 # the search index. The Reference chapter is generated at build time from the spec pages and LuaLS
 # stubs that sources.toml's [manual_reference] pins, so it is not listed here.
 #
-# Chapters still to come (pack creator 2's design): Making things, Your first Lua, Task guides and For
-# zone owners. Each lands with the creator pieces it describes.
+# Chapters still to come (pack creator 2's design): Making things (website#628, once pack creator 2
+# replaces /create/, website#629), Your first Lua and Task guides. Each lands with the creator pieces
+# it describes.
 
 [[chapter]]
 title = "Start here"
 pages = ["what-a-pack-is", "what-packs-can-do", "how-packs-reach-players", "first-pack"]
+
+[[chapter]]
+title = "For zone owners"
+pages = ["packs-on-your-zone", "find-packs-and-bundles", "set-an-arenas-look", "cosmetics-on-your-zone",
+         "an-arenas-own-art", "what-packs-cant-do"]

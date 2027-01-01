@@ -191,6 +191,36 @@ class ManualPages(unittest.TestCase):
                 self.assertIn(f'href="/docs/manual/{slug}/" aria-current="page"', text)
                 self.assertIn('<p class="lede">', text)
 
+    def test_chapter_two_is_for_zone_owners_with_one_task_a_page(self):
+        # website#631: packs on a zone or an arena, for people who run one and have never written code.
+        self.assertEqual(CHAPTERS[1]["title"], "For zone owners")
+        titles = {"packs-on-your-zone": "Put a pack on your zone", "find-packs-and-bundles": "Find packs and bundles",
+                  "set-an-arenas-look": "Set an arena's look", "cosmetics-on-your-zone": "Skins and name effects on your zone",
+                  "an-arenas-own-art": "Give an arena its own art", "what-packs-cant-do": "What packs can't do to your players"}
+        self.assertEqual(CHAPTERS[1]["pages"], list(titles))
+        for i, (slug, title) in enumerate(titles.items(), 1):
+            with self.subTest(slug):
+                text = self.page(slug)
+                self.assertEqual(text.count("<h1"), 1)
+                self.assertIn(f"<title>{build.esc(title)} · Docs · Foundation</title>", text)
+                self.assertIn(f"For zone owners · {i} of {len(titles)}", text)
+                self.assertIn('<p class="lede">', text)
+                # No pictures made by hand that would go stale.
+                self.assertNotIn("<img", main_of(text))
+        for slug, href in (("find-packs-and-bundles", "/bundles/"), ("find-packs-and-bundles", "/zones/"),
+                           ("set-an-arenas-look", "/my-arenas/"), ("an-arenas-own-art", "/my-arenas/")):
+            self.assertIn(f'href="{href}"', main_of(self.page(slug)))
+
+    def test_for_zone_owners_names_only_controls_the_site_has(self):
+        # Every control the chapter names in bold is text in the site's pages or scripts (My zones, My
+        # arenas, the bundle pages), so a renamed button fails here until the chapter follows it.
+        src = "".join(p.read_text("utf-8") for p in sorted((ROOT / "static").rglob("*.js")))
+        src += "".join(p.read_text("utf-8") for p in sorted((ROOT / "templates").rglob("*.html")))
+        for slug in CHAPTERS[1]["pages"]:
+            for words in re.findall(r"\*\*([^*]+)\*\*", (MANUAL / f"{slug}.md").read_text("utf-8")):
+                with self.subTest(slug, words=words):
+                    self.assertTrue(words in src, f"the site has no {words!r}")
+
     def test_pages_lead_to_each_other_in_order(self):
         order = PAGES + ["reference"]
         for i, slug in enumerate(order):
