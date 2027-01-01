@@ -20,7 +20,7 @@
 
 import { ANCHORS } from "./editor.js";
 import { momentId, KEYS, BURSTS, soundKey, SOUND_LIMITS } from "./rules.js";
-import { TONES, toneSound, isSound, isOgg } from "./sounds.js";
+import { TONES, toneSound, risingSound, isSound, isOgg } from "./sounds.js";
 import { panelNameOf, isPanelGroup } from "./design.js";
 import { crc32 } from "./zip.js";
 import { shape as digitShape, FORMATS, FORMAT_LABELS, CW, CH } from "./lab/digits.js";
@@ -614,6 +614,109 @@ export function bannerProblems(a) {
 /** The title shown for streak `t` (and the banner's widest line), trimmed as the build trims it. */
 const titleOf = (a, t) => String(a.titles?.[t] ?? "").trim().slice(0, TITLE_MAX);
 
+/**
+ * A banner's group id, free in `design` and among every other panel's names (a banner made before,
+ * in `before`, keeps its own), and a function naming its parts: `stem`, then `stem_2`, and so on.
+ */
+function bannerIds(design, before, stem) {
+  const mine = new Set(before?.elements || []);
+  const takenEl = new Set((design.elements || []).map((e) => e.id));
+  const takenPanels = new Set((design.elements || []).filter((e) => isPanelGroup(e) && !mine.has(e.id)).map(panelNameOf));
+  let gid = stem;
+  for (let n = 2; (takenEl.has(gid) && !mine.has(gid)) || takenPanels.has(gid); n++) gid = `${stem}_${n}`;
+  return { gid, id: (part) => freeId(`${gid}-${part}`, takenEl, mine) };
+}
+
+/**
+ * A banner's elements, shared by the streak banner and Multi Kill: a HUD panel group `gid` that
+ * players move and resize, starting under the energy bar at the top centre (or 8 units in from
+ * the edges it touches), with a title (`{vars.title}`), a count line under it when `a.count`
+ * (`{vars.count}`), and an end line when `endText` isn't null. `titles` are every title the rules
+ * show and `countWidest` the widest count line: the banner fits them. Its entry goes on `made`.
+ */
+function bannerGroup(a, { gid, id, made, fonts = {}, titles, countWidest, endText = null }) {
+  // The lettering: one of the pack's grid fonts, or the client's own (about 8 x 16).
+  const style = String(a.style || "client");
+  const font = style.startsWith("font:") ? style.slice(5) : null;
+  const sheet = font && fonts[font];
+  const line = !font ? 16 : sheet ? Math.max(1, Math.floor(sheet.height / 6)) : 16;
+  const advance = !font ? 8 : sheet ? Math.max(1, Math.floor(sheet.width / 16)) : 8;
+
+  // Sizes: the title's height sets its scale; the banner's width fits its longest title.
+  const size = BANNER_SIZES.find((x) => x.id === a.size) || BANNER_SIZES[1];
+  const ribbon = a.shape === "ribbon";
+  const pad = ribbon ? 6 : 2;
+  const subH = a.count ? Math.round(size.h * 0.4) : 0;
+  const subScale = Math.max(0.5, Math.floor(((subH - 2) / 16) * 4) / 4);
+  const words = [...titles, ...(endText !== null ? [endText] : [])];
+  const longest = Math.max(4, ...words.map((x) => [...x].length));
+  const subLongest = a.count ? countWidest.length + 1 : 0;
+  // The title fits its room (a tall grid font is made small enough), and the banner a panel (a
+  // wide one is made smaller still).
+  const widthAt = (k) => Math.ceil(Math.max(longest * advance * k, subLongest * 8 * subScale) + 2 * pad + (ribbon ? 16 : 2 * Math.ceil(k)));
+  const scale = fitWidth(fitScale(size.h - 2 * pad, line), widthAt);
+  const w = Math.min(PANEL_MAX, widthAt(scale));
+  const h = size.h + subH;
+  // With a count line, the end of a streak shows its words in a line of their own, in the middle
+  // of the whole banner: the title and count show and hide with the kills, the end line with a death.
+  const endLine = endText !== null && !!a.count;
+  const [fx, fy] = ANCHOR_FRACTION[a.anchor] || ANCHOR_FRACTION.top;
+  const left = -fx * w, top = -fy * h;
+  const [bx, by] = bannerOffset(a.anchor);
+  const life = Math.min(5, Math.max(1, Number(a.seconds) || 2));
+
+  // A panel group shown by the rules: it stays `life` seconds, then fades out. Each show is new to
+  // the client (the runtime keys it by the show), so each part comes in from its `from` again;
+  // each fades with its own `fade`, the time the client eases it to nothing.
+  const FADE = 0.4;
+  const group = {
+    id: gid, kind: "group", anchor: a.anchor, x: bx, y: by, visible: "shown", life, fade: FADE,
+    panel: { w, h, name: gid },
+  };
+  const kids = [];
+  if (ribbon) {
+    kids.push({ id: id("ribbon"), kind: "rect", parent: gid, x: 0, y: 0, w, h, fade: FADE,
+      opts: { color: a.back, fill: true, alpha: 0.7, ease: 0.15, from: { alpha: 0 } } });
+  }
+  const title = {
+    id: id("title"), kind: "text", parent: gid, fade: FADE,
+    x: left + w / 2, y: top + pad + (size.h - 2 * pad) / 2 - line / 2 + fy * (font ? line * scale : 16),
+    text: "{vars.title}",
+    opts: { color: a.color, align: "center", scale, ease: 0.2, from: { scale: popScale(scale), alpha: 0 }, ...(font ? { font } : {}) },
+  };
+  if (endLine) title.visible = "shown";
+  if (!ribbon) title.outline = { color: "#000000", width: 1 };
+  kids.push(title);
+  let sub = null;
+  if (a.count) {
+    sub = {
+      id: id("count"), kind: "text", parent: gid, fade: FADE, x: left + w / 2, y: top + size.h + subH / 2 - 8 + fy * 16,
+      text: "{vars.count}", opts: { color: a.color, align: "center", scale: subScale, alpha: 0.85, ease: 0.2, from: { alpha: 0 } },
+    };
+    if (endLine) sub.visible = "shown";
+    if (!ribbon) sub.outline = { color: "#000000", width: 1 };
+    kids.push(sub);
+  }
+  let end = null;
+  if (endLine) {
+    end = {
+      id: id("ended"), kind: "text", parent: gid, fade: FADE, visible: "shown",
+      x: left + w / 2, y: top + h / 2 - line / 2 + fy * (font ? line * scale : 16),
+      text: endText,
+      opts: { color: a.color, align: "center", scale, ease: 0.2, from: { scale: popScale(scale), alpha: 0 }, ...(font ? { font } : {}) },
+    };
+    if (!ribbon) end.outline = { color: "#000000", width: 1 };
+    kids.push(end);
+  }
+  const elements = [group, ...kids];
+  made.push({
+    what: `The banner: layer group ${gid}, with ${kids.map((k) => k.id).join(", ")}`,
+    where: `Design tab, Layers, HUD. It shows for ${life} s when a rule shows it; players move and resize it (panel ${gid}); it starts at the ${ANCHOR_WORDS[a.anchor]}${a.anchor === "top" ? ", under the energy bar" : ""}.`,
+    ids: elements.map((e) => ["elements", e.id]),
+  });
+  return { elements, title, sub, end, endLine };
+}
+
 export const STREAK_BANNER = {
   id: "streak-banner",
   title: "Streak banner",
@@ -644,11 +747,7 @@ export const STREAK_BANNER = {
   /** The parts for `answers`; `before`, `fonts` and `paths` as for the HUD timer. */
   async build(a, design, { before = null, fonts = {}, paths = [] } = {}) {
     const mine = (k) => new Set(before?.[k] || []);
-    const takenEl = new Set((design.elements || []).map((e) => e.id));
-    const takenPanels = new Set((design.elements || []).filter((e) => isPanelGroup(e) && !mine("elements").has(e.id)).map(panelNameOf));
-    let gid = "streak";
-    for (let n = 2; (takenEl.has(gid) && !mine("elements").has(gid)) || takenPanels.has(gid); n++) gid = `streak_${n}`;
-    const id = (part) => freeId(`${gid}-${part}`, takenEl, mine("elements"));
+    const { gid, id } = bannerIds(design, before, "streak");
     const takenFiles = new Set(paths);
     const fileStem = gid.replace(/_/g, "-");
     const files = [];
@@ -656,84 +755,9 @@ export const STREAK_BANNER = {
     const from = clampInt(a.from, 2, 6, 3);
     const tiers = bannerTiers(from);
 
-    // The lettering: one of the pack's grid fonts, or the client's own (about 8 x 16).
-    const style = String(a.style || "client");
-    const font = style.startsWith("font:") ? style.slice(5) : null;
-    const sheet = font && fonts[font];
-    const line = !font ? 16 : sheet ? Math.max(1, Math.floor(sheet.height / 6)) : 16;
-    const advance = !font ? 8 : sheet ? Math.max(1, Math.floor(sheet.width / 16)) : 8;
-
-    // Sizes: the title's height sets its scale; the banner's width fits its longest title.
-    const size = BANNER_SIZES.find((x) => x.id === a.size) || BANNER_SIZES[1];
-    const ribbon = a.shape === "ribbon";
-    const pad = ribbon ? 6 : 2;
-    const subH = a.count ? Math.round(size.h * 0.4) : 0;
-    const subScale = Math.max(0.5, Math.floor(((subH - 2) / 16) * 4) / 4);
-    const words = [...tiers.map((t) => titleOf(a, t)), ...(a.ended ? [String(a.endedText).trim().slice(0, TITLE_MAX)] : [])];
-    const longest = Math.max(4, ...words.map((x) => [...x].length));
-    const subLongest = a.count ? `${tiers.at(-1)} IN A ROW`.length + 1 : 0;
-    // The title fits its room (a tall grid font is made small enough), and the banner a panel (a
-    // wide one is made smaller still).
-    const widthAt = (k) => Math.ceil(Math.max(longest * advance * k, subLongest * 8 * subScale) + 2 * pad + (ribbon ? 16 : 2 * Math.ceil(k)));
-    const scale = fitWidth(fitScale(size.h - 2 * pad, line), widthAt);
-    const w = Math.min(PANEL_MAX, widthAt(scale));
-    const h = size.h + subH;
-    // With a count line, the end of a streak shows its words in a line of their own, in the middle
-    // of the whole banner: the title and count show and hide with the kills, the end line with a death.
-    const endLine = a.ended && a.count;
-    const [fx, fy] = ANCHOR_FRACTION[a.anchor] || ANCHOR_FRACTION.top;
-    const left = -fx * w, top = -fy * h;
-    const [bx, by] = bannerOffset(a.anchor);
-    const life = Math.min(5, Math.max(1, Number(a.seconds) || 2));
-
-    // A panel group shown by the rules: it stays `life` seconds, then fades out. Each show is new to
-    // the client (the runtime keys it by the show), so each part comes in from its `from` again;
-    // each fades with its own `fade`, the time the client eases it to nothing.
-    const FADE = 0.4;
-    const group = {
-      id: gid, kind: "group", anchor: a.anchor, x: bx, y: by, visible: "shown", life, fade: FADE,
-      panel: { w, h, name: gid },
-    };
-    const kids = [];
-    if (ribbon) {
-      kids.push({ id: id("ribbon"), kind: "rect", parent: gid, x: 0, y: 0, w, h, fade: FADE,
-        opts: { color: a.back, fill: true, alpha: 0.7, ease: 0.15, from: { alpha: 0 } } });
-    }
-    const title = {
-      id: id("title"), kind: "text", parent: gid, fade: FADE,
-      x: left + w / 2, y: top + pad + (size.h - 2 * pad) / 2 - line / 2 + fy * (font ? line * scale : 16),
-      text: "{vars.title}",
-      opts: { color: a.color, align: "center", scale, ease: 0.2, from: { scale: popScale(scale), alpha: 0 }, ...(font ? { font } : {}) },
-    };
-    if (endLine) title.visible = "shown";
-    if (!ribbon) title.outline = { color: "#000000", width: 1 };
-    kids.push(title);
-    let sub = null;
-    if (a.count) {
-      sub = {
-        id: id("count"), kind: "text", parent: gid, fade: FADE, x: left + w / 2, y: top + size.h + subH / 2 - 8 + fy * 16,
-        text: "{vars.count}", opts: { color: a.color, align: "center", scale: subScale, alpha: 0.85, ease: 0.2, from: { alpha: 0 } },
-      };
-      if (endLine) sub.visible = "shown";
-      if (!ribbon) sub.outline = { color: "#000000", width: 1 };
-      kids.push(sub);
-    }
-    let end = null;
-    if (endLine) {
-      end = {
-        id: id("ended"), kind: "text", parent: gid, fade: FADE, visible: "shown",
-        x: left + w / 2, y: top + h / 2 - line / 2 + fy * (font ? line * scale : 16),
-        text: String(a.endedText).trim().slice(0, TITLE_MAX),
-        opts: { color: a.color, align: "center", scale, ease: 0.2, from: { scale: popScale(scale), alpha: 0 }, ...(font ? { font } : {}) },
-      };
-      if (!ribbon) end.outline = { color: "#000000", width: 1 };
-      kids.push(end);
-    }
-    const elements = [group, ...kids];
-    made.push({
-      what: `The banner: layer group ${gid}, with ${kids.map((k) => k.id).join(", ")}`,
-      where: `Design tab, Layers, HUD. It shows for ${life} s when a rule shows it; players move and resize it (panel ${gid}); it starts at the ${ANCHOR_WORDS[a.anchor]}${a.anchor === "top" ? ", under the energy bar" : ""}.`,
-      ids: elements.map((e) => ["elements", e.id]),
+    const endText = a.ended ? String(a.endedText).trim().slice(0, TITLE_MAX) : null;
+    const { elements, title, sub, end, endLine } = bannerGroup(a, {
+      gid, id, made, fonts, titles: tiers.map((t) => titleOf(a, t)), countWidest: `${tiers.at(-1)} IN A ROW`, endText,
     });
 
     const sound = (role) => {
@@ -1562,8 +1586,165 @@ export const SHIP_AURA = {
   },
 };
 
+// ---- Multi Kill ------------------------------------------------------------------------------
+
+/** The counts in a row Multi Kill has a title for: the top one stands for every count above it. */
+export const MULTI_TIERS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
+export const MULTI_TITLES = {
+  2: "DOUBLE KILL", 3: "TRIPLE KILL", 4: "QUAD KILL", 5: "PENTA KILL", 6: "HEXA KILL",
+  7: "HEPTA KILL", 8: "OCTA KILL", 9: "NONA KILL", 10: "DECA KILL",
+};
+/** How far apart kills in a row may be, in seconds. */
+export const MULTI_WITHIN = { min: 1, max: 10 };
+/** Where the titles can top out. */
+export const MULTI_TOP = { min: 3, max: 10 };
+/** The most particles a tier's burst has (the runtime's limit). */
+const MULTI_BURST_MAX = 64;
+
+export const MULTI_SOUNDS = [{ id: "kill", label: "With each title" }];
+
+/** The tiers for these answers: 2 in a row up to the top, which stands for every count above it. */
+export const multiTiers = (a) => MULTI_TIERS.filter((t) => t <= clampInt(a.top, MULTI_TOP.min, MULTI_TOP.max, 10));
+/** The title shown at `t` in a row, trimmed as the build trims it. */
+const multiTitle = (a, t) => String(a.titles?.[t] ?? "").trim().slice(0, TITLE_MAX);
+/** How many particles the burst at `t` in a row has: 8 more at each tier, at most 64. */
+export const multiBurstCount = (t) => Math.min(MULTI_BURST_MAX, 8 * (t - 1));
+
+/**
+ * The burst's size in words, from `from` in a row to the top: the same at every count (when the
+ * start's burst is already the top's), growing at each count, or growing until it reaches 64 (at 9
+ * in a row) and staying there. A start above the top counts as the top, as the build has it.
+ */
+export function multiBurstWords(from, top) {
+  from = Math.min(from, top);
+  const first = multiBurstCount(from), last = multiBurstCount(top);
+  if (first === last) return `${first} particles at ${from} in a row and up.`;
+  let full = from;
+  while (multiBurstCount(full) < last) full++;
+  return full === top
+    ? `It grows at each count: ${first} particles at ${from} in a row, up to ${last} at ${top}.`
+    : `It grows with the count: ${first} particles at ${from} in a row, up to ${last} from ${full} in a row.`;
+}
+
+/** Why the answers can't make a Multi Kill yet, by step id. Empty when they can. */
+export function multiProblems(a) {
+  const out = {};
+  const within = Number(a.within);
+  if (!(Number.isFinite(within) && within >= MULTI_WITHIN.min && within <= MULTI_WITHIN.max)) out.when = "Kills count in a row within 1 to 10 seconds of the last.";
+  const top = Number(a.top);
+  if (!Number.isInteger(top) || top < MULTI_TOP.min || top > MULTI_TOP.max) out.when ??= "The titles top out at 3 to 10 in a row.";
+  else {
+    for (const t of multiTiers(a)) if (!multiTitle(a, t)) out.words ??= `Give ${t} in a row${t === top ? " and up" : ""} a title.`;
+  }
+  for (const k of ["color", "back"]) if (!HEX.test(a[k] || "")) out.look ??= "Colours are #rrggbb.";
+  const secs = Number(a.seconds);
+  if (!(secs >= 1 && secs <= 5)) out.look ??= "The banner stays 1 to 5 seconds.";
+  if (!ANCHORS.includes(a.anchor)) out.place = "Pick where the banner starts.";
+  if (a.burst !== "none" && !BURSTS[a.burst]) out.effects ??= "Pick a burst.";
+  const from = Number(a.burstFrom);
+  // Past the top, the burst starts at the top: lowering the top leaves it a good answer.
+  if (a.burst !== "none" && !(Number.isInteger(from) && from >= 2 && from <= MULTI_TOP.max)) out.effects ??= "The burst starts at 2 to 10 in a row.";
+  const v = a.sounds?.kill;
+  if (v?.kind === "tone" && !TONES[v.tone]) out.effects ??= "Pick a tone.";
+  if (v?.kind === "pack" && !String(v.path || "")) out.effects ??= "Pick one of the pack's sounds, or add your own.";
+  return out;
+}
+
+export const MULTI_KILL = {
+  id: "multi-kill",
+  title: "Multi Kill",
+  noun: "banner",
+  styles: bannerStyles,
+  sample: "TRIPLE",
+  blurb: "A banner for kills close together: DOUBLE KILL, TRIPLE KILL and on to DECA KILL, with a sound and, from a count you pick, a burst. The player can move and resize it.",
+  steps: [
+    { id: "when", title: "Kills in a row", help: "Your kills count in a row while each comes within a few seconds of the last. Each count shows its own title." },
+    { id: "words", title: "What it says", help: "A title for each count. The top one also stands for every count above it." },
+    { id: "look", title: "How it looks", help: "Its shape, lettering and colours, and how long it stays. A grid font is an image of 16 × 6 characters." },
+    { id: "place", title: "Where it starts", help: "Where the banner starts on the screen. Players move and resize it in the client's layout editor, like every HUD part; this is only where it starts." },
+    { id: "effects", title: "Sound and burst", help: "A sound with each title (a note that rises at each count, your own file, one of the pack's, or a tone made here) and a burst of particles at your ship that grows with the count." },
+    { id: "try", title: "Try it", help: "Make kills on the live stage and watch the banner. The design is saved as you go." },
+  ],
+
+  start() {
+    return {
+      within: 3, top: 10, titles: { ...MULTI_TITLES }, count: true,
+      shape: "ribbon", style: "client", color: "#ff9040", back: "#200c04", size: "m", seconds: 2,
+      anchor: "top", burst: "sparks", burstFrom: 4,
+      sounds: { kill: { kind: "rising" } },
+    };
+  },
+
+  problems: multiProblems,
+
+  /**
+   * The parts for `answers`: the banner (a HUD panel group, as the streak banner's), a rule for each
+   * count, "I make a kill, in a row within S s, count is N" (the top one "at least N"), showing the
+   * banner with that count's title, its sound and its burst, and a rule that hides the banner when I
+   * enter an arena. `before`, `fonts` and `paths` as for the HUD timer.
+   */
+  async build(a, design, { before = null, fonts = {}, paths = [] } = {}) {
+    const mine = (k) => new Set(before?.[k] || []);
+    const { gid, id } = bannerIds(design, before, "multikill");
+    const takenFiles = new Set(paths);
+    const fileStem = gid.replace(/_/g, "-");
+    const files = [];
+    const made = [];
+    const tiers = multiTiers(a);
+    const top = tiers.at(-1);
+    const within = Math.min(MULTI_WITHIN.max, Math.max(MULTI_WITHIN.min, Number(a.within) || 3));
+    const { elements } = bannerGroup(a, { gid, id, made, fonts, titles: tiers.map((t) => multiTitle(a, t)), countWidest: `${top} IN A ROW` });
+
+    // The sound for each count: a note a step higher at each (a file each), or one sound for all.
+    const v = a.sounds?.kill;
+    const soundFor = new Map();
+    if (v?.kind === "rising") {
+      tiers.forEach((t, i) => {
+        const path = freeFile("sounds", `${fileStem}-${t}`, "wav", takenFiles, mine("files"));
+        const f = risingSound(i, path.slice(7, -4));
+        files.push(f);
+        soundFor.set(t, f.path);
+        made.push({ what: `The sound for ${multiTitle(a, t)}, a rising note (${i + 1} of ${tiers.length})`, where: `Assets, sounds: ${f.path.slice(7)}`, file: f.path });
+      });
+    } else if (v?.kind === "tone" && TONES[v.tone]) {
+      const path = freeFile("sounds", `${fileStem}-kill`, "wav", takenFiles, mine("files"));
+      const f = toneSound(v.tone, path.slice(7, -4));
+      files.push(f);
+      made.push({ what: "The banner's sound, a tone", where: `Assets, sounds: ${f.path.slice(7)}`, file: f.path });
+      for (const t of tiers) soundFor.set(t, f.path);
+    } else if (v?.kind === "pack" && (isSound(v.path) || isOgg(v.path))) {
+      for (const t of tiers) soundFor.set(t, v.path);
+    }
+    const look = BURSTS[a.burst];
+    const from = clampInt(a.burstFrom, 2, top, Math.min(4, top));
+
+    const want = tiers.map((t) => {
+      const last = t === top;
+      const title = multiTitle(a, t);
+      const vars = { title, ...(a.count ? { count: last ? "{chain} IN A ROW" : `${t} IN A ROW` } : {}) };
+      const sound = soundFor.get(t);
+      const burst = look && t >= from
+        ? [{ act: "burst", spec: { ...JSON.parse(JSON.stringify(look.spec)), count: multiBurstCount(t), at: "me" } }] : [];
+      return {
+        when: "kill.mine", within, cond: last ? { chain_at_least: t } : { chain_is: t },
+        actions: [{ act: "show", target: gid, vars }, ...(sound ? [{ act: "sound", asset: sound, volume: 0.9 }] : []), ...burst],
+        label: `shows ${title} at ${t} kills in a row${last ? " and up" : ""}`,
+      };
+    });
+    // A kill in the next arena can still count on (the runtime ends a chain only on a gap or my
+    // death), but the banner from the last arena goes as I enter it.
+    want.push({ when: "arena_enter", actions: [{ act: "hide", target: gid }], label: "hides the banner when I enter an arena" });
+    const ids = ruleIds(design, want.length, before?.rules || []);
+    const rules = want.map(({ label, ...r }, i) => {
+      made.push({ what: `Rule ${ids[i]}: ${label}`, where: "When tab, Rules", ids: [["rules", ids[i]]] });
+      return { id: ids[i], ...r };
+    });
+    return { elements, counters: [], rules, files, made };
+  },
+};
+
 /** Every recipe, in the order the start page lists them. */
-export const RECIPES = [HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, SHIP_AURA];
+export const RECIPES = [HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, SHIP_AURA, MULTI_KILL];
 export const recipeById = (id) => RECIPES.find((r) => r.id === id) || null;
 
 /** The steps a recipe shows for these answers: those it doesn't skip. */

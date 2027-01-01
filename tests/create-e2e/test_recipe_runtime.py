@@ -369,5 +369,49 @@ class RecipeRuntime(unittest.TestCase):
         self.assertTrue(0.25 <= t[3] - t[2] < 0.55, t)  # its 0.4 s fade
 
 
+    def test_multi_kill_shows_each_count_with_its_note_and_a_growing_burst(self):
+        text = self.run_pack("multi-kill", "--duration", "8")
+        self.assertIn("prints: hud_panel multikill ", text)
+        seen = self.banners(text)
+        self.assertEqual([b for _, b in seen], [
+            [],
+            [("DOUBLE KILL", 1.0), ("2 IN A ROW", 0.85)],
+            [("TRIPLE KILL", 1.0), ("3 IN A ROW", 0.85)],
+            [("QUAD KILL", 1.0), ("4 IN A ROW", 0.85)],
+            [("QUAD KILL", 1.0), ("5 IN A ROW", 0.85)],  # the top stands for every count above it
+            [("QUAD KILL", 0.0), ("5 IN A ROW", 0.0)],
+            [],
+            # After the gap the count starts again: the kill at 5 s is 1, the one at 5.5 s DOUBLE.
+            [("DOUBLE KILL", 1.0), ("2 IN A ROW", 0.85)],
+            # My death at 5.8 s ends the chain: the kill at 6.2 s counts 1, so no TRIPLE.
+            [("DOUBLE KILL", 0.0), ("2 IN A ROW", 0.0)],
+            [],
+        ], text)
+        t = [t for t, _ in seen]
+        self.assertTrue(1.0 <= t[1] < 1.2 and 1.5 <= t[2] < 1.7 and 2.0 <= t[3] < 2.2 and 2.5 <= t[4] < 2.7, t)
+        self.assertTrue(3.5 <= t[5] < 3.7, t)  # 1 s after the last kill, it fades
+        self.assertTrue(5.5 <= t[7] < 5.7, t)
+        self.assertTrue(6.5 <= t[8] < 6.7, t)
+        self.assertEqual([s for _, s in self.plays(text)], ["multikill-2", "multikill-3", "multikill-4", "multikill-4", "multikill-2"], text)
+        self.assertEqual(len(re.findall(r"bursts 16 squares at \(8192, 8192\)", text)), 1, text)  # from 3 in a row
+        self.assertEqual(len(re.findall(r"bursts 24 squares at \(8192, 8192\)", text)), 2, text)  # 4, and 5 in a row
+        self.assertEqual(len(re.findall(r"bursts \d+ squares", text)), 3, text)
+
+    def test_multi_kill_goes_when_i_change_arenas_and_a_kill_there_counts_on(self):
+        text = self.run_pack("multi-arena", "--duration", "4")
+        seen = self.banners(text)
+        self.assertEqual([b for _, b in seen], [
+            [],
+            [("DOUBLE KILL", 1.0), ("2 IN A ROW", 0.85)],
+            [("DOUBLE KILL", 0.0), ("2 IN A ROW", 0.0)],  # hidden as I enter, long before its 3 s
+            [],
+            [("TRIPLE KILL", 1.0), ("3 IN A ROW", 0.85)],
+        ], text)
+        t = [t for t, _ in seen]
+        change = float(re.search(r"\[\s*([\d.]+)s\] prints: arena change", text).group(1))
+        self.assertTrue(change <= t[2] < change + 0.15, (change, t))
+        self.assertTrue(2.5 <= t[4] < 2.7, t)
+        self.assertEqual(self.plays(text), [])
+
 if __name__ == "__main__":
     unittest.main()

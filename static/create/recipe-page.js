@@ -9,10 +9,11 @@ import { applyRecipe, partIds, stepsFor, digitFont, lastSecondsParts, timerSound
   SCORE_LAYOUTS, SCORE_SHAPES, SCORE_SIZES, SCORE_SOUNDS, SAMPLE_SCORES, MAX_TEAMS, NAME_MAX, FREQ_MAX, TEAM_COLORS,
   sampleScoreParts, sampleGoalText, boardShows, FEED_KILLS, FEED_NEWEST, FEED_SIZES, FEED_SOUNDS, FEED_WORD_MAX, FEED_TOP_RIGHT,
   EVENT_MOMENTS, EVENT_STREAK, EVENT_VOLUME, EVENT_TEXT_MAX, EVENT_MAX, eventsOn, eventRule, eventName,
-  AURA_SHAPES, AURA_WHEN, AURA_PULSES, AURA_SPINS, AURA_SIZE, AURA_OPACITY, AURA_SECONDS, AURA_STREAK, auraPicture } from "./recipes.js";
+  AURA_SHAPES, AURA_WHEN, AURA_PULSES, AURA_SPINS, AURA_SIZE, AURA_OPACITY, AURA_SECONDS, AURA_STREAK, auraPicture,
+  MULTI_TIERS, MULTI_TOP, MULTI_WITHIN, MULTI_SOUNDS, multiTiers, multiBurstWords } from "./recipes.js";
 import { KEYS, trySteps } from "./rules.js";
 import { ANCHORS } from "./editor.js";
-import { TONES, wavBytes, wavePlayer, soundPath, oggPath } from "./sounds.js";
+import { TONES, wavBytes, wavePlayer, soundPath, oggPath, risingNote } from "./sounds.js";
 
 // The tone each sound starts with: a bell to start, a blip a second, the alarm at the end; a rising
 // tone with a banner, a falling one when the streak ends, a chime for a goal.
@@ -469,7 +470,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   // A sound's row: what plays (none, a tone, a pack sound, a file of your own); `s.more`, if given, ends the row.
   function soundRow(s) {
     const v = answers.sounds[s.id];
-    const kinds = [{ id: "none", label: "None" }, { id: "tone", label: "A tone made here" },
+    const kinds = [...(s.kinds ?? []), { id: "none", label: "None" }, { id: "tone", label: "A tone made here" },
       { id: "pack", label: "One of the pack's sounds" }, { id: "own", label: "A file of your own…" }];
     const pick = (kind) => {
       // The file picker answers later, if at all: until then the row shows the answer as it is.
@@ -500,14 +501,14 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       if (path) set(`sounds.${s.id}`, { kind: "pack", path }, { redraw: true });
       else fail("That sound couldn't be added: the assets column says why.", false);
     });
-    const extra = v.kind === "tone"
+    const extra = s.extra?.(v) ?? (v.kind === "tone"
       ? el("span", { class: "c2-rinline" },
         select(`${s.label}: the tone`, Object.entries(TONES).map(([id, t]) => ({ id, label: t.label })), v.tone, (t) => set(`sounds.${s.id}.tone`, t)),
         el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Play",
           onclick: () => player(wavBytes(TONES[answers.sounds[s.id].tone].make())) }))
       : v.kind === "pack"
         ? select(`${s.label}: the sound`, sounds().map((p) => ({ id: p, label: p.replace(/^sounds\//, "") })), v.path, (p) => set(`sounds.${s.id}.path`, p))
-        : null;
+        : null);
     const kindSel = select(s.label, kinds, v.kind, pick);
     return field(s.label, el("div", { class: "c2-rinline" }, kindSel, extra, file, s.more ?? null));
   }
@@ -980,8 +981,92 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     return rows;
   }
 
+  // ---- Multi Kill --------------------------------------------------------------------------------
+
+  const MULTI_QUESTIONS = {
+    when: () => {
+      const tiers = multiTiers(answers);
+      const top = tiers.at(-1);
+      return [
+        field("Each within", el("div", { class: "c2-rinline" },
+          input({ type: "number", class: "c2-in c2-num", min: MULTI_WITHIN.min, max: MULTI_WITHIN.max, step: 0.5, value: answers.within, inputMode: "decimal",
+            "aria-label": "Seconds between kills" }, (v) => set("within", v === "" ? NaN : Number(v))),
+          el("span", { textContent: "seconds of the last kill" })),
+        "Only your own kills count. A longer gap, or your death, starts the count again."),
+        field("Tops out at", seg("Tops out at", MULTI_TIERS.filter((t) => t >= MULTI_TOP.min).map((t) => ({ id: t, label: String(t) })), answers.top,
+          (v) => {
+            // The burst's start comes down with the top, so raising the top again doesn't bring back a start you no longer see.
+            if (Number(answers.burstFrom) > v) answers.burstFrom = v;
+            set("top", v, { redraw: true });
+          }),
+        `${String(answers.titles[top] ?? "").trim() || `${top} in a row`} also shows for every count above ${top}.`),
+        el("p", { class: "c2-note", textContent: "Entering another arena hides the banner. A kill there within the seconds still counts on from the last arena's." }),
+      ];
+    },
+    words: () => {
+      const tiers = multiTiers(answers);
+      return [
+        ...tiers.map((t, i) => {
+          const label = `${t} in a row${i === tiers.length - 1 ? " and up" : ""}`;
+          return field(label, input({ value: answers.titles[t], maxLength: 24, "aria-label": label }, (v) => set(`titles.${t}`, v)));
+        }),
+        field("Count", check("Show the count under the title", "count", "Show the count under it, like 3 IN A ROW")),
+      ];
+    },
+    // The streak banner's: the same banner, looked and placed the same way.
+    look: () => BANNER_QUESTIONS.look(),
+    place: () => BANNER_QUESTIONS.place(),
+    effects: () => {
+      const tiers = multiTiers(answers);
+      const from = Math.min(tiers.at(-1), Math.max(2, Number(answers.burstFrom) || 4));
+      return [
+        field("Burst at my ship", el("div", { class: "c2-rinline" },
+          select("Burst at my ship", BANNER_BURSTS, answers.burst, (v) => set("burst", v, { redraw: true })),
+          answers.burst === "none" ? null : el("span", { textContent: "from" }),
+          answers.burst === "none" ? null : select("The burst starts at", tiers.map((t) => ({ id: String(t), label: `${t} in a row` })), String(from),
+            (v) => set("burstFrom", Number(v), { redraw: true }))),
+        answers.burst === "none" ? null : multiBurstWords(from, tiers.at(-1))),
+        ...MULTI_SOUNDS.map((x) => soundRow({
+          ...x,
+          kinds: [{ id: "rising", label: "A note that rises with the count" }],
+          extra: (v) => (v.kind === "rising" ? el("span", { class: "c2-rinline" },
+            el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Play the first",
+              onclick: () => player(wavBytes(risingNote(0))) }),
+            el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Play the top",
+              onclick: () => player(wavBytes(risingNote(tiers.length - 1))) })) : null),
+        })),
+      ];
+    },
+    try: () => multiTry(),
+  };
+
+  function multiTry() {
+    if (!canFire()) {
+      return [el("p", { class: "c2-msg", textContent: "Turn on the live client to try it here: set the stage to Live client. The design is saved either way." })];
+    }
+    const rows = [];
+    const within = Math.min(MULTI_WITHIN.max, Math.max(MULTI_WITHIN.min, Number(answers.within) || 3));
+    const kills = (n) => Array.from({ length: n }, () => ["kill.mine", ""]);
+    // Each starts from no count: I die first, which ends my kills in a row.
+    for (const t of multiTiers(answers)) {
+      rows.push(el("p", { class: "c2-rinline" }, el("button", {
+        type: "button", class: "btn btn-secondary btn-sm", textContent: `${t} in a row`,
+        onclick: () => fire({ steps: [["death", ""], ...kills(t)], every: 0.5 }),
+      }), el("span", { class: "muted", textContent: answers.titles[t] })));
+    }
+    rows.push(el("p", { class: "c2-rinline" }, el("button", {
+      type: "button", class: "btn btn-secondary btn-sm", textContent: "Kills too far apart",
+      onclick: () => fire({ steps: [["death", ""], ...kills(3)], every: within + 0.5 }),
+    }), el("span", { class: "muted", textContent: `3 kills ${within + 0.5} s apart: no banner` })));
+    rows.push(el("p", { class: "c2-rinline" }, el("button", {
+      type: "button", class: "btn btn-secondary btn-sm", textContent: "I enter an arena: restart the pack", onclick: () => restart(),
+    }), el("span", { class: "muted", textContent: "the banner goes" })));
+    rows.push(el("p", { class: "c2-note", textContent: "Each kill button starts with my death, so the count starts from nothing; then the kills come half a second apart (but for Kills too far apart)." }));
+    return rows;
+  }
+
   const QUESTIONS = { "hud-timer": TIMER_QUESTIONS, "streak-banner": BANNER_QUESTIONS, "team-scoreboard": SCORE_QUESTIONS, "kill-feed": FEED_QUESTIONS,
-    "event-sounds": EVENT_QUESTIONS, "ship-aura": AURA_QUESTIONS }[recipe.id] ?? {};
+    "event-sounds": EVENT_QUESTIONS, "ship-aura": AURA_QUESTIONS, "multi-kill": MULTI_QUESTIONS }[recipe.id] ?? {};
 
   function bannerTry() {
     if (!canFire()) {

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
 import { designerFiles, withPack, MAIN_LUA_STUB } from "../../static/create/design.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
-import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, SHIP_AURA, applyRecipe } from "../../static/create/recipes.js";
+import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, SHIP_AURA, MULTI_KILL, applyRecipe } from "../../static/create/recipes.js";
 
 const out = process.argv[2];
 if (!out) { console.error("usage: make_recipe_packs.mjs <out-dir>"); process.exit(2); }
@@ -52,7 +52,8 @@ end
 
 // The banner's packs: the same panels, and each frame's texts with the alpha the runtime gave them
 // (`banner "TRIPLE KILL"@1 "3 IN A ROW"@0.85`, or `banner -` when none), printed when they change.
-// Kills come from the pack's own Lua at the times given: "k" a kill of mine, "d" my death.
+// Moments come from the pack's own Lua at the times given: "k" a kill of mine, "d" my death, "a" I
+// leave the arena and enter another.
 const bannerStub = (packId, plan) => panelStub(packId, 1).replace(/function on_draw_hud\(ui\)[\s\S]*$/, `function on_draw_hud(ui)
   local seen = {}
   local text = ui.text
@@ -77,8 +78,15 @@ function on_tick(dt)
   design.on_tick(dt)
   t = t + dt
   while plan[next] and t >= plan[next][1] do
-    local mine = plan[next][2] == 'k'
-    design.fire('kill', { killer = { pid = mine and 0 or 1 }, killed = { pid = mine and 1 or 0 } })
+    local w = plan[next][2]
+    if w == 'a' then
+      print('arena change')
+      design.on_arena_leave()
+      design.on_arena_enter('Next')
+    else
+      local mine = w == 'k'
+      design.fire('kill', { killer = { pid = mine and 0 or 1 }, killed = { pid = mine and 1 or 0 } })
+    end
     next = next + 1
   end
 end
@@ -382,6 +390,22 @@ const PACKS = {
     recipe: SHIP_AURA,
     answers: auraAnswers({ when: "streak", streak: 2, pulse: "none" }),
     aura: [[0.5, "k"], [1, "k"], [2, "a"], [3, "k"], [3.5, "k"]],
+  },
+  // Multi Kill up to QUAD KILL, kills within 1 s, the banner 1 s, a rising note with each and
+  // sparks from 3. Kills at 0.5 to 2.5 s (DOUBLE, TRIPLE, QUAD, then QUAD with 5 IN A ROW); after a
+  // gap, a kill at 5 s (1: none) and 5.5 s (DOUBLE); my death at 5.8 s, then a kill at 6.2 s that
+  // counts 1 again (no TRIPLE).
+  "multi-kill": {
+    recipe: MULTI_KILL,
+    answers: { ...MULTI_KILL.start(BLANK_DESIGN), top: 4, within: 1, seconds: 1, burstFrom: 3 },
+    plan: [[0.5, "k"], [1, "k"], [1.5, "k"], [2, "k"], [2.5, "k"], [5, "k"], [5.5, "k"], [5.8, "d"], [6.2, "k"]],
+  },
+  // Up to TRIPLE, within 3 s, the banner 3 s: DOUBLE at 1 s, an arena change at 1.5 s hides it, and
+  // a kill in the new arena at 2.5 s still counts on (TRIPLE), as the recipe's help says.
+  "multi-arena": {
+    recipe: MULTI_KILL,
+    answers: { ...MULTI_KILL.start(BLANK_DESIGN), top: 3, within: 3, seconds: 3, burst: "none", sounds: { kill: { kind: "none" } } },
+    plan: [[0.5, "k"], [1, "k"], [1.5, "a"], [2.5, "k"]],
   },
 };
 
