@@ -1,5 +1,5 @@
 // The live stage's meters, overrun window and browser checks (no DOM, no client).
-import { test } from "node:test";
+import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 
 import { meterRows, OverrunWindow, healthText, detect, missingText, EVENTS, SCENES, soundRow, SOUND_VOICES,
@@ -8,6 +8,10 @@ import { meterRows, OverrunWindow, healthText, detect, missingText, EVENTS, SCEN
   createStageEvents, stageShower } from "../../static/create/stage.js";
 import { page } from "./dom.mjs";
 import { trySteps } from "../../static/create/rules.js";
+
+// A live stage's run() sets the client's two report hooks on globalThis; none is left behind.
+const HOOKS = ["ossPreviewStats", "ossPreviewLook"].filter((k) => !(k in globalThis));
+afterEach(() => { for (const k of HOOKS) delete globalThis[k]; });
 
 test("the sound meter counts the last second's sounds, and names the last one where the client says", () => {
   assert.equal(soundRow({ draws: 3 }), null, "a client that doesn't count sounds: no meter");
@@ -372,7 +376,7 @@ test("the stage is shown over the page while its frame is taken, and put back af
     prepend(n) { this.insertBefore(n, this.kids[0] ?? null); },
     remove() { this.parentNode?.kids.splice(this.parentNode.kids.indexOf(this), 1); this.parentNode = null; },
   });
-  const saved = globalThis.document;
+  const saved = globalThis.document, had = "document" in globalThis;
   const body = node("body"), home = node("designer"), host = node("e-live"), after = node("meters");
   globalThis.document = { body };
   body.append(home); home.append(host); home.append(after);
@@ -395,6 +399,7 @@ test("the stage is shown over the page while its frame is taken, and put back af
     assert.equal(await show(host, async () => "again"), "again", "a failed one doesn't block the next");
   } finally {
     globalThis.document = saved;
+    if (!had) delete globalThis.document;
   }
 });
 
