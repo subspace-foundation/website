@@ -1640,7 +1640,7 @@ export const MULTI_KILL = {
   noun: "banner",
   styles: bannerStyles,
   sample: "TRIPLE",
-  blurb: "A banner for kills close together: DOUBLE KILL, TRIPLE KILL and on to DECA KILL, each with its own sound and a burst. The player can move and resize it.",
+  blurb: "A banner for kills close together: DOUBLE KILL, TRIPLE KILL and on to DECA KILL, with a sound and, from a count you pick, a burst. The player can move and resize it.",
   steps: [
     { id: "when", title: "Kills in a row", help: "Your kills count in a row while each comes within a few seconds of the last. Each count shows its own title." },
     { id: "words", title: "What it says", help: "A title for each count. The top one also stands for every count above it." },

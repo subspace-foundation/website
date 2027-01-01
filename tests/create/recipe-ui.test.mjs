@@ -2477,10 +2477,30 @@ test("Multi Kill's gap and top change the rules; a gap out of range holds Next",
   assert.deepEqual(killRules(t).map((r) => r.cond), [{ chain_is: 2 }, { chain_is: 3 }, { chain_is: 4 }, { chain_at_least: 5 }]);
   assert.match(t.host.textContent, /PENTA KILL also shows for every count above 5\./);
   assert.equal([...t.files.keys()].length, 4, "a note a count: the ones above the top go");
+  // The burst's start (4) stays; lowered below it, the top brings it down, and raising the top keeps it there.
+  await t.button("3").click();
+  await t.settle();
+  await t.button("10").click();
+  await t.settle();
+  assert.deepEqual(killRules(t).map((r) => r.actions.some((x) => x.act === "burst")), [false, true, true, true, true, true, true, true, true],
+    "the burst starts at 3, where the lower top put it");
+  await t.button("5").click();
+  await t.settle();
   await t.enter("Seconds between kills", "12");
   assert.match(t.msg(), /within 1 to 10 seconds/);
   assert.ok(t.button("Next").disabled);
   assert.ok(killRules(t).every((r) => r.within === 1.5), "the last good design stays");
+});
+
+test("Multi Kill's top note shows the title as the banner will", async () => {
+  const t = multiKill();
+  await t.settle();
+  await t.button("Next").click();
+  await t.labelled("10 in a row and up").type("  DECA!  ");
+  await t.button("Back").click();
+  await t.settle();
+  assert.match(t.host.textContent, /DECA! also shows for every count above 10\./);
+  assert.doesNotMatch(t.host.textContent, / {2}DECA!/);
 });
 
 test("Multi Kill's words: a title a count, the top one and up, and the count line", async () => {
@@ -2537,6 +2557,10 @@ test("Multi Kill's sound and burst: the rising note, one tone for all, no sound,
   await t.pick("The burst starts at", "2");
   assert.equal(killRules(t)[0].actions.find((x) => x.act === "burst").spec.count, 8);
   assert.match(t.host.textContent, /It grows at each count: 8 particles at 2 in a row, up to 64 at 10\./);
+  await t.pick("The burst starts at", "10");
+  assert.match(t.host.textContent, /64 particles at 10 in a row and up\./);
+  assert.doesNotMatch(t.host.textContent, /up to 64 at 10/, "no “up to” from the top");
+  await t.pick("The burst starts at", "9");
   await t.pick("With each title", "tone");
   assert.deepEqual([...t.files.keys()], ["sounds/multikill-kill.wav"]);
   assert.ok(killRules(t).every((r) => r.actions.find((x) => x.act === "sound").asset === "sounds/multikill-kill.wav"));
@@ -2567,6 +2591,7 @@ test("Multi Kill's Try it fires each count from a death, kills too far apart, an
   assert.deepEqual(t.log.fired, [{ steps: [["death", ""], k, k, k], every: 0.5 }, { steps: [["death", ""], k, k, k], every: 3.5 }]);
   assert.equal(t.log.restarts, 1);
   assert.match(t.host.textContent, /3 kills 3\.5 s apart: no banner/);
+  assert.match(t.host.textContent, /the kills come half a second apart \(but for Kills too far apart\)\./);
 });
 
 test("Multi Kill's Try it without the live client says how to turn it on", async () => {

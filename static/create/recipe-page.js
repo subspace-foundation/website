@@ -994,8 +994,12 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
           el("span", { textContent: "seconds of the last kill" })),
         "Only your own kills count. A longer gap, or your death, starts the count again."),
         field("Tops out at", seg("Tops out at", MULTI_TIERS.filter((t) => t >= MULTI_TOP.min).map((t) => ({ id: t, label: String(t) })), answers.top,
-          (v) => set("top", v, { redraw: true })),
-        `${answers.titles[top] || `${top} in a row`} also shows for every count above ${top}.`),
+          (v) => {
+            // The burst's start comes down with the top, so raising the top again doesn't bring back a start you no longer see.
+            if (Number(answers.burstFrom) > v) answers.burstFrom = v;
+            set("top", v, { redraw: true });
+          }),
+        `${String(answers.titles[top] ?? "").trim() || `${top} in a row`} also shows for every count above ${top}.`),
         el("p", { class: "c2-note", textContent: "Entering another arena hides the banner. A kill there within the seconds still counts on from the last arena's." }),
       ];
     },
@@ -1021,7 +1025,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
           answers.burst === "none" ? null : el("span", { textContent: "from" }),
           answers.burst === "none" ? null : select("The burst starts at", tiers.map((t) => ({ id: String(t), label: `${t} in a row` })), String(from),
             (v) => set("burstFrom", Number(v), { redraw: true }))),
-        answers.burst === "none" ? null : `It grows at each count: ${multiBurstCount(from)} particles at ${from} in a row, up to ${multiBurstCount(tiers.at(-1))} at ${tiers.at(-1)}.`),
+        answers.burst === "none" ? null : from === tiers.at(-1) ? `${multiBurstCount(from)} particles at ${from} in a row and up.`
+          : `It grows at each count: ${multiBurstCount(from)} particles at ${from} in a row, up to ${multiBurstCount(tiers.at(-1))} at ${tiers.at(-1)}.`),
         ...MULTI_SOUNDS.map((x) => soundRow({
           ...x,
           kinds: [{ id: "rising", label: "A note that rises with the count" }],
@@ -1057,7 +1062,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     rows.push(el("p", { class: "c2-rinline" }, el("button", {
       type: "button", class: "btn btn-secondary btn-sm", textContent: "I enter an arena: restart the pack", onclick: () => restart(),
     }), el("span", { class: "muted", textContent: "the banner goes" })));
-    rows.push(el("p", { class: "c2-note", textContent: "Each button starts with my death, so the count starts from nothing; then the kills come half a second apart." }));
+    rows.push(el("p", { class: "c2-note", textContent: "Each button starts with my death, so the count starts from nothing; then the kills come half a second apart (but for Kills too far apart)." }));
     return rows;
   }
 
