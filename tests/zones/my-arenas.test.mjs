@@ -3378,10 +3378,12 @@ test("website#549 review (folded into #480): a declined record of the player's o
 const DESK_OPS = ["zone_info", "list_arenas", "arena_log", "arena_status", "approve_arena", "suspend_arena", "create_arena", "list_arena_limits", "set_arena_limit", "adopt_arena"];
 /** The site, where the zone's log has a request (sky-hall, by lyra) and an owned arena (duel-pit),
     and jackpot is one of its configured arenas with no record. `more`: fakeSite's options. */
-const deskSite = (more = {}, { arenas = null, status = null } = {}) => {
+const deskSite = (more = {}, { arenas = null, status = null, events = [] } = {}) => {
+  // `events`: more arena_log events, after these two
   const log = [
     { seq: 1, at: 1800000000, arena: "duel-pit", kind: "created", owner: "nova", by: "nova", reason: null },
     { seq: 2, at: 1800000100, arena: "sky-hall", kind: "requested", owner: "lyra", by: "lyra", reason: null },
+    ...events.map((e, k) => ({ seq: 3 + k, at: 1800000110 + k, by: e.owner, reason: null, ...e })),
   ];
   return fakeSite({
     myLimit: null, ops: DESK_OPS, ...more,
@@ -3728,14 +3730,50 @@ test("website#600: on a zone before 0.25.0, an arena whose arena_status record w
   const adopt = ov.querySelector(".ma-adopt");
   assert.ok(adopt, "Give it an owner");
   assert.match(adopt.textContent, /jackpot was declined and has no owner/);
-  // an arena with an active record is as before: not frozen
-  const race = await zaOpen("race", "settings", site());
-  assert.equal(race.querySelector(".ab-frozen"), null);
+  // a staff arena with an active record is as before: not frozen (jackpot, lyra's: the staff
+  // path, as race is the player's own and never frozen)
+  const active = await zaOpen("jackpot", "settings", zoneArenaSite({ newer: false }));
+  assert.equal(active.querySelector(".ab-frozen"), null);
+  assert.ok(active.querySelector("[data-part=settings]"), "changeable");
   // the list marks it a zone arena, as it does one with no record
   const { root } = await open("", site());
   for (let i = 0; i < 4; i++) await settle();
   const row = root.querySelector("#ma-list").querySelectorAll("tr").find((tr) => tr.textContent.includes("jackpot"));
   assert.match(row.textContent, /Zone arena/);
+});
+
+test("website#607: on a zone that speaks 0.25.0, a staff Overview offers Give it an owner for a declined record too, and doesn't freeze it", async () => {
+  const declined = (n) => (n === "botlab" ? ZA_NOT_FOUND : { ok: { arena: rec(n, n === "jackpot" ? "lyra" : "nova", n === "jackpot" ? "declined" : "active") } });
+  const v = await zaOpen("jackpot", "overview", zoneArenaSite({ status: declined }));
+  assert.equal(v.querySelector(".ab-frozen"), null, "a newer zone freezes nothing");
+  const adopt = v.querySelector(".ma-adopt");
+  assert.ok(adopt, "Give it an owner");
+  assert.match(adopt.textContent, /jackpot was declined and has no owner/);
+  // an active record: no Give it an owner
+  assert.equal((await zaOpen("jackpot", "overview", zoneArenaSite())).querySelector(".ma-adopt"), null);
+});
+
+test("website#607: on a zone before 0.25.0, the Staff desk's Zone arenas lists an arena whose record was declined", async () => {
+  const none = { refuse: [409, { error: { code: "zone_error", message: "", zone_code: "not_found" } }] };
+  const site = deskSite({}, {
+    arenas: ["duel-pit", "sky-hall", "cfg-a", "lost-one"],
+    events: [
+      { arena: "lost-one", kind: "requested", owner: "vega" },
+      { arena: "lost-one", kind: "declined", owner: "vega", by: "nova", reason: "Too close to duel-pit." },
+    ],
+    status: (n) => (n === "cfg-a" ? none : n === "lost-one" ? { ok: { arena: rec(n, "vega", "declined") } } : undefined),
+  });
+  const { root } = await open(`#zone=${ZID}&tab=staff`, site);
+  for (let i = 0; i < 10; i++) await settle();
+  const zone = deskPart(root, "zone");
+  const rows = zone.all().filter((e) => e.className === "sd-zone-arena");
+  assert.deepEqual(rows.map((e) => e.dataset.arena), ["cfg-a", "lost-one"]);
+  assert.match(rows[0].textContent, /cfg-a comes from the zone's own configuration and has no owner yet/);
+  assert.match(rows[1].textContent, /lost-one was declined and has no owner\. Giving it one replaces the declined request/);
+  const asked = ops(site, "arena_status").map((a) => a.name);
+  assert.ok(asked.includes("lost-one"), "the log's declined record is asked about");
+  assert.ok(!asked.includes("duel-pit"), "the log's owned one isn't");
+  assert.match(zone.textContent, /Arenas with no owner: from the zone's own configuration, or asked for and declined\./);
 });
 
 test("website#481: the Staff desk's Zone arenas reads list_arenas' record on a 0.25.0 zone, asking no arena_status", async () => {

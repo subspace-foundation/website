@@ -810,7 +810,7 @@ export function mount(doc = document, env = {}) {
       listHref: MY_ARENAS_PATH + arenaHash({ zone }),
       arenaHref: (arena) => MY_ARENAS_PATH + arenaHash({ zone, arena }),
       arenaState: (arena) => zoneArenaState(zone, arena),
-      adopt: (arena, into) => adoptPart(z, arena, into, left, "none", { heading: false }),
+      adopt: (arena, into, known = "none") => adoptPart(z, arena, into, left, known, { heading: false }),
       onDone: async (_rec, done) => { await load(); if (done) say(state, done, "ok"); },
     });
   }
