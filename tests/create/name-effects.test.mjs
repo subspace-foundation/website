@@ -15,6 +15,7 @@ import { writeDesign, readDesign, RUNTIME_VERSION } from "../../static/create/de
 import { Editor, runtimeNeeded } from "../../static/create/editor.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
 import { startingDesign } from "../../static/create/new-design.js";
+import { withScripts } from "../../static/create/files-page.js";
 
 const fx = (over = {}) => ({ id: 1, name: "Embers", access: "free", ...structuredClone(STARTS.embers), ...over });
 
@@ -160,6 +161,12 @@ test("a save writes the page's glow and dot only while an effect uses them, whit
   assert.deepEqual(await nfxSave({ name_effects: [] }, [long, dotFile]), [long], "nor in a long comment");
   const dashes = { path: "scripts/main.lua", data: enc(`local s = "-- " .. "${DOT_PATH}"`) };
   assert.deepEqual(await nfxSave({ name_effects: [] }, [dashes, dotFile]), [dashes, dotFile], "-- inside a string starts no comment");
+  // What the page gives nfxSave: the pack's files with the scripts as they are in the editor.
+  const edited = await nfxSave({ name_effects: [] }, withScripts([dotFile], { "scripts/main.lua": `g.image("${DOT_PATH}", 0, 0)` }));
+  assert.ok(edited.includes(dotFile), "a script written in the editor keeps the dot");
+  const opened = { path: "scripts/main.lua", data: enc(`g.image("${DOT_PATH}", 0, 0)`) };
+  const since = await nfxSave({ name_effects: [] }, withScripts([opened, dotFile], { "scripts/main.lua": "-- no image now" }));
+  assert.ok(!since.includes(dotFile), "and one that no longer names it lets it go, whatever the pack had when opened");
   const designer = { path: "scripts/designer/extra.lua", data: enc(`"${DOT_PATH}"`) };
   assert.deepEqual(await nfxSave({ name_effects: [] }, [designer, dotFile]), [designer], "the designer's own scripts don't count");
   const keptToo = await nfxSave({ name_effects: [fx()], elements: [{ id: "g", kind: "image", asset: GLOW_PATH }] }, [other, stale]);
