@@ -2553,13 +2553,15 @@ test("Multi Kill's sound and burst: the rising note, one tone for all, no sound,
   assert.equal(t.title(), "5. Sound and burst");
   assert.equal(t.labelled("With each title").children.find((o) => o.selected)?.value, "rising", "a rising note to start with");
   assert.ok(t.button("Play the first") && t.button("Play the top"));
-  assert.match(t.host.textContent, /It grows at each count: 24 particles at 4 in a row, up to 64 at 10\./);
+  assert.match(t.host.textContent, /It grows with the count: 24 particles at 4 in a row, up to 64 from 9 in a row\./);
   await t.pick("The burst starts at", "2");
   assert.equal(killRules(t)[0].actions.find((x) => x.act === "burst").spec.count, 8);
-  assert.match(t.host.textContent, /It grows at each count: 8 particles at 2 in a row, up to 64 at 10\./);
+  assert.match(t.host.textContent, /It grows with the count: 8 particles at 2 in a row, up to 64 from 9 in a row\./);
   await t.pick("The burst starts at", "10");
   assert.match(t.host.textContent, /64 particles at 10 in a row and up\./);
-  assert.doesNotMatch(t.host.textContent, /up to 64 at 10/, "no “up to” from the top");
+  assert.doesNotMatch(t.host.textContent, /up to 64/, "no “up to” from the top");
+  await t.pick("The burst starts at", "9");
+  assert.match(t.host.textContent, /64 particles at 9 in a row and up\./, "9 and 10 are both 64: no growing");
   await t.pick("The burst starts at", "9");
   await t.pick("With each title", "tone");
   assert.deepEqual([...t.files.keys()], ["sounds/multikill-kill.wav"]);

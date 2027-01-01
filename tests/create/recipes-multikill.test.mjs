@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MULTI_KILL, SHIP_AURA, STREAK_BANNER, MULTI_TIERS, MULTI_TITLES, BANNER_SHAPES, BANNER_SIZES, multiProblems, multiTiers,
-  multiBurstCount, bannerStyles, applyRecipe, partIds, stepsFor, recipeById, RECIPES } from "../../static/create/recipes.js";
+  multiBurstCount, multiBurstWords, bannerStyles, applyRecipe, partIds, stepsFor, recipeById, RECIPES } from "../../static/create/recipes.js";
 import { ruleProblems, elementProblems, trySteps, BURSTS } from "../../static/create/rules.js";
 import { writeDesign, readDesign, withPack } from "../../static/create/design.js";
 import { runtimeNeeded, ANCHORS } from "../../static/create/editor.js";
@@ -130,6 +130,16 @@ test("every answer makes a design the editor, design.lua and the runtime take as
     assert.ok(read.ok, read.message);
     assert.deepEqual(read.design, design, "it reads back as written");
   }
+});
+
+test("the burst's words: the same at every count, growing at each, or growing to 64 and staying", () => {
+  assert.equal(multiBurstWords(10, 10), "64 particles at 10 in a row and up.");
+  assert.equal(multiBurstWords(9, 10), "64 particles at 9 in a row and up.", "9 and 10 are both 64");
+  assert.equal(multiBurstWords(3, 3), "16 particles at 3 in a row and up.");
+  assert.equal(multiBurstWords(2, 5), "It grows at each count: 8 particles at 2 in a row, up to 32 at 5.");
+  assert.equal(multiBurstWords(4, 9), "It grows at each count: 24 particles at 4 in a row, up to 64 at 9.");
+  assert.equal(multiBurstWords(4, 10), "It grows with the count: 24 particles at 4 in a row, up to 64 from 9 in a row.");
+  assert.equal(multiBurstWords(8, 10), "It grows with the count: 56 particles at 8 in a row, up to 64 from 9 in a row.");
 });
 
 test("the problems say what to fix, on the step that has it", () => {

@@ -10,7 +10,7 @@ import { applyRecipe, partIds, stepsFor, digitFont, lastSecondsParts, timerSound
   sampleScoreParts, sampleGoalText, boardShows, FEED_KILLS, FEED_NEWEST, FEED_SIZES, FEED_SOUNDS, FEED_WORD_MAX, FEED_TOP_RIGHT,
   EVENT_MOMENTS, EVENT_STREAK, EVENT_VOLUME, EVENT_TEXT_MAX, EVENT_MAX, eventsOn, eventRule, eventName,
   AURA_SHAPES, AURA_WHEN, AURA_PULSES, AURA_SPINS, AURA_SIZE, AURA_OPACITY, AURA_SECONDS, AURA_STREAK, auraPicture,
-  MULTI_TIERS, MULTI_TOP, MULTI_WITHIN, MULTI_SOUNDS, multiTiers, multiBurstCount } from "./recipes.js";
+  MULTI_TIERS, MULTI_TOP, MULTI_WITHIN, MULTI_SOUNDS, multiTiers, multiBurstWords } from "./recipes.js";
 import { KEYS, trySteps } from "./rules.js";
 import { ANCHORS } from "./editor.js";
 import { TONES, wavBytes, wavePlayer, soundPath, oggPath, risingNote } from "./sounds.js";
@@ -1025,8 +1025,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
           answers.burst === "none" ? null : el("span", { textContent: "from" }),
           answers.burst === "none" ? null : select("The burst starts at", tiers.map((t) => ({ id: String(t), label: `${t} in a row` })), String(from),
             (v) => set("burstFrom", Number(v), { redraw: true }))),
-        answers.burst === "none" ? null : from === tiers.at(-1) ? `${multiBurstCount(from)} particles at ${from} in a row and up.`
-          : `It grows at each count: ${multiBurstCount(from)} particles at ${from} in a row, up to ${multiBurstCount(tiers.at(-1))} at ${tiers.at(-1)}.`),
+        answers.burst === "none" ? null : multiBurstWords(from, tiers.at(-1))),
         ...MULTI_SOUNDS.map((x) => soundRow({
           ...x,
           kinds: [{ id: "rising", label: "A note that rises with the count" }],

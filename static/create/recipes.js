@@ -1610,6 +1610,21 @@ const multiTitle = (a, t) => String(a.titles?.[t] ?? "").trim().slice(0, TITLE_M
 /** How many particles the burst at `t` in a row has: 8 more at each tier, at most 64. */
 export const multiBurstCount = (t) => Math.min(MULTI_BURST_MAX, 8 * (t - 1));
 
+/**
+ * The burst's size in words, from `from` in a row to the top: the same at every count (when the
+ * start's burst is already the top's), growing at each count, or growing until it reaches 64 (at 9
+ * in a row) and staying there.
+ */
+export function multiBurstWords(from, top) {
+  const first = multiBurstCount(from), last = multiBurstCount(top);
+  if (first === last) return `${first} particles at ${from} in a row and up.`;
+  let full = from;
+  while (multiBurstCount(full) < last) full++;
+  return full === top
+    ? `It grows at each count: ${first} particles at ${from} in a row, up to ${last} at ${top}.`
+    : `It grows with the count: ${first} particles at ${from} in a row, up to ${last} from ${full} in a row.`;
+}
+
 /** Why the answers can't make a Multi Kill yet, by step id. Empty when they can. */
 export function multiProblems(a) {
   const out = {};
