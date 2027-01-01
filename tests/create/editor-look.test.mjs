@@ -98,8 +98,9 @@ test("a row with look problems is described by them, and its element's inspector
   assert.deepEqual(listText($), ["Colour: The look has no setting color now, so this draws its default."]);
 });
 
-test("the inspector's list follows an Image pick, which doesn't redraw the inspector", async () => {
+test("the inspector's list follows an Image pick, which doesn't redraw the inspector", async (t) => {
   const { $, page: ed } = mount();
+  t.after(() => settled($)); // the pick's save, even when an assertion fails first
   await open(ed, { elements: [{ id: "pic", kind: "image", layer: "hud", x: 0, y: 0, asset: { set: "skin", file: "flag.png", default: "assets/skin/red/flag.png" } }] },
     [{ path: "assets/a.png", data: IMG }, { path: "assets/skin/red/other.png", data: IMG }], SKIN);
   rowOf($, "pic").all().find((e) => e.className === "c2-lname").click();
@@ -110,11 +111,11 @@ test("the inspector's list follows an Image pick, which doesn't redraw the inspe
   assert.equal(badgeOf($, "pic"), null, "a plain image mends it");
   assert.equal($("e-look-reasons"), null, "and the list goes with the badge");
   assert.equal($("e-f-asset"), pick, "the inspector wasn't redrawn: its select is the same one");
-  await settled($);
 });
 
-test("a pick that mends one of two look problems leaves the other listed", async () => {
+test("a pick that mends one of two look problems leaves the other listed", async (t) => {
   const { $, page: ed } = mount();
+  t.after(() => settled($));
   await open(ed, { elements: [{ id: "pic", kind: "image", layer: "hud", x: 0, y: 0,
     asset: { set: "skin", file: "flag.png", default: "assets/skin/red/flag.png" }, opts: { tint: { look: "glow", default: "#FFFFFF" } } }] },
     [{ path: "assets/a.png", data: IMG }, { path: "assets/skin/red/other.png", data: IMG }], SKIN);
@@ -127,7 +128,6 @@ test("a pick that mends one of two look problems leaves the other listed", async
   assert.equal($("e-f-asset"), pick, "no redraw");
   assert.ok(badgeOf($, "pic"), "still a problem");
   assert.deepEqual(listText($), [TINT], "only the one left");
-  await settled($);
 });
 
 test("a click or tap on a row's badge selects its element, as it did inside the button", async () => {
