@@ -443,7 +443,10 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       session.files = [...session.files.filter((f) => !paths.has(f.path)), ...list];
       for (const f of list) if (/\.(png|bmp)$/.test(f.path)) loadBitmap(f.path);
       scheduleSave();
+      // A look binding may name one of the files, and the recipe puts and drops them after the page
+      // has drawn the change (from its own listener): Layers is drawn again, so its badges follow.
       renderAssets();
+      renderLayers();
     };
     const mine = session;
     const panel = createRecipePanel({
@@ -457,6 +460,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         for (const p of paths) bitmaps.delete(p);
         scheduleSave();
         renderAssets();
+        renderLayers();
       },
       fonts: () => imagesIn(session.files).filter((i) => gridFont(i.width, i.height).ok),
       fileBytes: (path) => session.files.find((f) => f.path === path)?.data,

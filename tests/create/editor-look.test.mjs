@@ -63,11 +63,11 @@ function mount() {
   return { $, page: createEditorPage({ $, el, store, onBack() {}, onSaved() {} }) };
 }
 
-/** Opens `design` with `files` beside it and the look's `[[variant]]` rows. */
-async function open(editor, design, files = [], variant = undefined) {
+/** Opens `design` with `files` beside it and the look's `[[variant]]` rows, and `recipe`'s steps if one is named. */
+async function open(editor, design, files = [], variant = undefined, recipe = null) {
   const all = [{ path: DESIGN_PATH, data: new TextEncoder().encode(writeDesign({ ...BLANK_DESIGN, ...design })) }, ...files];
   const report = { meta: { name: "T", version: "0.1.0", api_version: 2, pack_id: "t" }, files: all, ...(variant ? { look: { variant } } : {}) };
-  await editor.open({ report, files: all, packId: "t" });
+  await editor.open({ report, files: all, packId: "t", recipe });
 }
 
 /** Until the page's save after an edit (500 ms later) has run, so none outlives its test. */
@@ -143,4 +143,36 @@ test("a click or tap on a row's badge selects its element, as it did inside the 
   assert.equal($("e-id").value, "hp", "selected");
   assert.match(rowOf($, "hp").className, /\bsel\b/);
   assert.ok(listText($), "and its problems listed");
+});
+
+// A recipe's files follow the design from the recipe's own listener, after the page has drawn the
+// change (an Undo takes its file away, a Redo puts it back): Layers is drawn again with them, so a
+// badge that depends on one of them is right at once, not at the next change.
+test("a Layers badge follows the files a recipe takes away and puts back", async (t) => {
+  const { $, page: ed } = mount();
+  t.after(() => settled($));
+  // A variant set whose default variant is the pack's assets folder itself, and an image of it
+  // that takes the HUD timer recipe's round digits from it (drawing a.png while there are none).
+  await open(ed, { elements: [{ id: "pic", kind: "image", layer: "hud", x: 0, y: 0,
+    asset: { set: "base", file: "timer-digits-round.png", default: "assets/a.png" } }] },
+    [{ path: "assets/a.png", data: IMG }], [{ set: "base", id: "plain", name: "Plain", dir: "assets" }], "hud-timer");
+  const host = $("e-recipe");
+  const button = (text) => host.all().find((x) => x.tagName === "BUTTON" && x.textContent.trim() === text);
+  const style = (text) => host.all().find((x) => x.className === "c2-rstyle" && x.textContent === text);
+  const assets = () => $("e-assets").all().filter((e) => e.tagName === "LI").map((e) => e.textContent.split(".png")[0]);
+  await settled($);
+  assert.match(badgeOf($, "pic")?.textContent ?? "", /look value/, "no round digits yet");
+  await button("Next").click();
+  await button("Next").click();
+  await style("Round").click();
+  await settled($);
+  assert.equal(badgeOf($, "pic"), null, "the recipe made them");
+  $("e-undo").fire("click");
+  await settled($);
+  assert.ok(!assets().includes("timer-digits-round"), "Undo took the recipe back, and its digits went");
+  assert.match(badgeOf($, "pic")?.textContent ?? "", /look value/, "so the badge is back");
+  $("e-redo").fire("click");
+  await settled($);
+  assert.ok(assets().includes("timer-digits-round"), "Redo brought the digits back");
+  assert.equal(badgeOf($, "pic"), null, "and the badge went");
 });
