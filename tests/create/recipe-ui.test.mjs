@@ -2206,8 +2206,15 @@ test("sounds: a row and a volume for each moment that's on; a pack sound is used
   const t = eventSounds({ sounds: ["sounds/boom.ogg"] });
   await t.settle();
   await turn(t, "A goal is scored");
+  await turn(t, "My streak reaches…");
+  await turn(t, "My streak reaches…", false);
+  await turn(t, "I press a key");
   await t.button("Next").click();
   assert.equal(t.title(), "2. Sounds");
+  assert.ok(t.labelled("I press F8") && t.labelled("I press F8: volume"), "a row is named with its setting");
+  await t.button("Back").click();
+  await turn(t, "I press a key", false);
+  await t.button("Next").click();
   assert.ok(t.labelled("I make a kill") && t.labelled("I die") && t.labelled("A goal is scored"));
   assert.equal(t.labelled("A kill that isn't mine"), null, "a moment that's off has no row");
   await t.pick("I make a kill", "pack");
