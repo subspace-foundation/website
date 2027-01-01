@@ -1393,3 +1393,31 @@ test("picking None after an arena with game modes takes its checklist away; so d
   assert.equal(ed.$("arenamodes").hidden, true, "None: just a map");
   assert.equal(lines(ed).length, 0);
 });
+
+test("website#611: the rail's Auto tile tool pieces the walls in the box dragged, as one undo step", async () => {
+  const ed = await openEditor(site().fetch);
+  await ed.settle(30);
+  const view = ed.$("view");
+  const at = (x, y) => ({ offsetX: x, offsetY: y, clientX: x, clientY: y, button: 0, pointerId: 1 });
+  const drag = async (a, b) => { await view.fire("pointerdown", at(...a)); await view.fire("pointermove", at(...b)); await view.fire("pointerup", at(...b)); await ed.settle(4); };
+  /** The tile under a point, as the status line says it. */
+  const tileAt = async (x, y) => { await view.fire("pointermove", at(x, y)); return +/tile (\d+)/.exec(ed.$("status").textContent)[1]; };
+  assert.equal(ed.$("tTidy").hidden, false, "the default tileset has wall sets, so Auto tile shows");
+  // a bar of walls drawn with Auto tile off: every tile is the one picked, not the piece that fits
+  const auto = ed.$("dtAuto");
+  auto.checked = false;
+  await auto.fire("change");
+  await drag([100, 100], [140, 100]);
+  const raw = await tileAt(100, 100);
+  assert.ok(raw > 0, "a wall was drawn");
+  assert.deepEqual([await tileAt(120, 100), await tileAt(140, 100)], [raw, raw], "all the same tile");
+  await ed.$("tTidy").click();
+  await drag([90, 92], [150, 108]);
+  const end = await tileAt(100, 100), mid = await tileAt(120, 100);
+  assert.notDeepEqual([end, mid], [raw, raw], "the bar's tiles are pieced");
+  assert.notEqual(end, mid, "an end piece and a bar piece");
+  assert.match(ed.$("msg").textContent, /^Auto tiled \d+ wall pieces\. Undo puts them back\.$/);
+  await ed.$("undo").click();
+  await ed.settle(4);
+  assert.deepEqual([await tileAt(100, 100), await tileAt(120, 100)], [raw, raw], "one Undo puts the drawn tiles back");
+});
