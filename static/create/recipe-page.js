@@ -8,7 +8,8 @@ import { applyRecipe, partIds, stepsFor, digitFont, lastSecondsParts, timerSound
   STREAK_TIERS, UNDER_ENERGY, BANNER_SHAPES, BANNER_SIZES, BANNER_SOUNDS, BANNER_BURSTS, bannerSoundRoles, bannerTiers,
   SCORE_LAYOUTS, SCORE_SHAPES, SCORE_SIZES, SCORE_SOUNDS, SAMPLE_SCORES, MAX_TEAMS, NAME_MAX, FREQ_MAX, TEAM_COLORS,
   sampleScoreParts, sampleGoalText, boardShows, FEED_KILLS, FEED_NEWEST, FEED_SIZES, FEED_SOUNDS, FEED_WORD_MAX, FEED_TOP_RIGHT,
-  EVENT_MOMENTS, EVENT_STREAK, EVENT_VOLUME, EVENT_TEXT_MAX, EVENT_MAX, eventsOn, eventRule, eventName } from "./recipes.js";
+  EVENT_MOMENTS, EVENT_STREAK, EVENT_VOLUME, EVENT_TEXT_MAX, EVENT_MAX, eventsOn, eventRule, eventName,
+  AURA_SHAPES, AURA_WHEN, AURA_PULSES, AURA_SPINS, AURA_SIZE, AURA_OPACITY, AURA_SECONDS, AURA_STREAK, auraPicture } from "./recipes.js";
 import { KEYS, trySteps } from "./rules.js";
 import { ANCHORS } from "./editor.js";
 import { TONES, wavBytes, wavePlayer, soundPath, oggPath } from "./sounds.js";
@@ -821,7 +822,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   const EVENT_QUESTIONS = {
     moments: () => [
       field("Moments", el("div", { class: "c2-rmoments", role: "group", "aria-label": "Moments" }, ...EVENT_MOMENTS.map(eventMoment)),
-        `Pick up to ${EVENT_MAX}. Each plays once when its moment comes. A streak's sound plays on the kill that reaches it; a kill that isn't mine, on every kill you don't make (your own death too); an arena message's, on each message that contains your text. The When tab's sound meter counts the design's other sounds too.`),
+        `Pick up to ${EVENT_MAX}. Each plays once when its moment comes. A streak's sound plays on the kill that reaches it; a kill that isn't mine, on every kill you don't make (your own death too); an arena message's, on each message that contains your text. The When tab's sound meter counts the design's other sounds too. The 8 starts a second are shared by every moment: in a busy arena, a frequent one like “a kill that isn't mine” can crowd out the others.`),
     ],
     sounds: () => [
       ...eventsOn(answers).map((m) => {
@@ -864,8 +865,123 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     return rows;
   }
 
+  // ---- ship aura ----
+  // A still of the aura around a ship marker, as the game draws it: tinted, at its size and opacity,
+  // under or over the ship. Painted again as the look's answers change.
+  const AURA_VIEW = 176;
+  const auraPictures = new Map();
+  let auraCanvas = null;
+  function paintAura() {
+    const c = auraCanvas, g = c?.getContext?.("2d");
+    if (!g || typeof g.createImageData !== "function") return;
+    const shape = AURA_SHAPES.some((x) => x.id === answers.shape) ? answers.shape : "glow";
+    if (!auraPictures.has(shape)) auraPictures.set(shape, auraPicture(shape));
+    const pic = auraPictures.get(shape);
+    const size = Math.min(AURA_SIZE.max, Math.max(AURA_SIZE.min, Number(answers.size) || 64));
+    const alpha = Math.min(AURA_OPACITY.max, Math.max(AURA_OPACITY.min, Number(answers.opacity) || 70)) / 100;
+    const hex = /^#[0-9a-f]{6}$/i.test(String(answers.color)) ? answers.color : "#ffffff";
+    const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    // The picture, tinted (multiplied by the colour, as the game tints it), on a canvas of its own.
+    const tinted = g.createImageData(pic.width, pic.height);
+    for (let i = 0; i < pic.data.length; i += 4) tinted.data.set([rgb[0], rgb[1], rgb[2], pic.data[i + 3]], i);
+    const off = el("canvas", { width: pic.width, height: pic.height });
+    const og = off.getContext?.("2d");
+    if (!og) return;
+    og.putImageData(tinted, 0, 0);
+    const mid = AURA_VIEW / 2;
+    const ship = () => {
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = "source-over";
+      g.fillStyle = "#c9d1d9";
+      // A ship's size in the game, about 32 pixels: the preview is drawn at the game's scale.
+      g.beginPath();
+      g.moveTo(mid, mid - 15);
+      g.lineTo(mid + 12, mid + 14);
+      g.lineTo(mid, mid + 7);
+      g.lineTo(mid - 12, mid + 14);
+      g.closePath();
+      g.fill();
+    };
+    const aura = () => {
+      g.globalCompositeOperation = "lighter"; // the aura's additive blend
+      g.globalAlpha = alpha;
+      g.drawImage(off, mid - size / 2, mid - size / 2, size, size);
+    };
+    g.globalCompositeOperation = "source-over";
+    g.globalAlpha = 1;
+    g.fillStyle = "#070a0e";
+    g.fillRect(0, 0, AURA_VIEW, AURA_VIEW);
+    // Under the ship: the aura first, the ship over it. Over: the aura adds its light on the ship.
+    if (answers.under !== false) { aura(); ship(); } else { ship(); aura(); }
+  }
+  const auraNumber = (label, key, r, unit) => el("span", { class: "c2-rinline" },
+    input({ type: "number", class: "c2-in c2-num", min: r.min, max: r.max, step: 1, value: answers[key], inputMode: "numeric", "aria-label": label },
+      (v) => { set(key, v === "" ? NaN : Number(v)); paintAura(); }),
+    el("span", { textContent: unit }));
+
+  const AURA_QUESTIONS = {
+    look: () => {
+      auraCanvas = el("canvas", { class: "c2-raura", width: AURA_VIEW, height: AURA_VIEW, role: "img",
+        "aria-label": "How the aura looks around your ship" });
+      const tint = el("input", { type: "color", class: "c2-rcolour", value: answers.color, "aria-label": "Colour" });
+      tint.addEventListener("input", () => { set("color", tint.value); paintAura(); });
+      const shape = AURA_SHAPES.find((x) => x.id === answers.shape);
+      const rows = [
+        field("Shape", seg("Shape", AURA_SHAPES, answers.shape, (v) => set("shape", v, { redraw: true })), shape?.help),
+        field("Colour", el("label", { class: "c2-rinline" }, tint, el("span", { textContent: "Tinted in the game, so any colour works" }))),
+        field("Size", auraNumber("Size", "size", AURA_SIZE, "pixels across"), `${AURA_SIZE.min} to ${AURA_SIZE.max}; a ship is about 32 pixels across.`),
+        field("Opacity", auraNumber("Opacity", "opacity", AURA_OPACITY, "%")),
+        field("Drawn", seg("Drawn", [{ id: "under", label: "Under my ship" }, { id: "over", label: "Over my ship" }], answers.under === false ? "over" : "under",
+          (v) => set("under", v === "under", { redraw: true }))),
+        field("Pulse", seg("Pulse", AURA_PULSES, answers.pulse, (v) => set("pulse", v, { redraw: true })), "Swings its size in and out; the game runs it, so it costs the pack nothing."),
+        field("Spin", seg("Spin", AURA_SPINS, answers.spin, (v) => set("spin", v, { redraw: true })), answers.shape !== "sparks" && answers.spin !== "none" ? "A glow or a ring looks the same as it turns: spin shows on sparks." : null),
+        field("Preview", auraCanvas, "A still at the game's size, on a dark map: the game adds the pulse and spin."),
+      ];
+      queueMicrotask(paintAura);
+      return rows;
+    },
+    when: () => {
+      const w = AURA_WHEN.find((x) => x.id === answers.when) ?? AURA_WHEN[0];
+      return [
+        field("Shows", seg("Shows", AURA_WHEN, w.id, (v) => set("when", v, { redraw: true })), w.help),
+        w.id === "kill" ? field("Stays", el("span", { class: "c2-rinline" },
+          input({ type: "number", class: "c2-in c2-num", min: AURA_SECONDS.min, max: AURA_SECONDS.max, step: 0.5, value: answers.seconds, inputMode: "decimal", "aria-label": "Seconds it stays" },
+            (v) => set("seconds", v === "" ? NaN : Number(v))),
+          el("span", { textContent: "seconds, then it fades" })), "Another kill while it shows starts its time again; when you die or change arenas it fades at once.") : null,
+        w.id === "streak" ? field("From a streak of", el("span", { class: "c2-rinline" },
+          input({ type: "number", class: "c2-in c2-num", min: AURA_STREAK.min, max: AURA_STREAK.max, step: 1, value: answers.streak, inputMode: "numeric", "aria-label": "The streak" },
+            (v) => set("streak", v === "" ? NaN : Number(v))),
+          el("span", { textContent: "kills in a row" })), "It shows on the kill that reaches it and stays until you die or change arenas, which starts your streak again.") : null,
+      ];
+    },
+    try: () => auraTry(),
+  };
+  function auraTry() {
+    if (!canFire()) {
+      return [el("p", { class: "c2-msg", textContent: "Turn on the live client to try it here: set the stage to Live client. The design is saved either way." })];
+    }
+    const rows = [];
+    const act = (label, onclick, note) => rows.push(el("p", { class: "c2-rinline" },
+      el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: label, onclick }), note ? el("span", { class: "muted", textContent: note }) : null));
+    const when = AURA_WHEN.some((x) => x.id === answers.when) ? answers.when : "always";
+    if (when === "always") {
+      rows.push(el("p", { class: "c2-note", textContent: "It's on your ship on the stage now. Restart the pack to see it come in with you." }));
+      act("Restart the pack", () => restart(), "the pack starts again in the arena");
+      return rows;
+    }
+    if (when === "kill") act("I make a kill", () => fire({ steps: [["kill.mine", ""]], every: 0.25 }), `it shows for ${Number(answers.seconds)} s`);
+    else {
+      const n = Math.min(AURA_STREAK.max, Math.max(AURA_STREAK.min, Math.round(Number(answers.streak)) || 5));
+      act(`My streak reaches ${n}`, () => fire({ steps: [["death", ""], ...Array.from({ length: n }, () => ["kill.mine", ""])], every: 0.25 }), `a death, then ${n} kills`);
+    }
+    act("I die", () => fire({ steps: [["death", ""]], every: 0.25 }), "it goes");
+    // The stage can't change arenas; a restart enters the arena again, which hides it too.
+    act("I enter an arena: restart the pack", () => restart(), "it goes, and your streak starts again");
+    return rows;
+  }
+
   const QUESTIONS = { "hud-timer": TIMER_QUESTIONS, "streak-banner": BANNER_QUESTIONS, "team-scoreboard": SCORE_QUESTIONS, "kill-feed": FEED_QUESTIONS,
-    "event-sounds": EVENT_QUESTIONS }[recipe.id] ?? {};
+    "event-sounds": EVENT_QUESTIONS, "ship-aura": AURA_QUESTIONS }[recipe.id] ?? {};
 
   function bannerTry() {
     if (!canFire()) {

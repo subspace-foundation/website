@@ -304,6 +304,7 @@ select.c2-in { padding-right: 4px; }
 .c2-rstyle[aria-pressed="true"] { border-color: var(--signal); color: var(--ink); box-shadow: inset 0 0 0 1px var(--signal-dim); }
 .c2-rstyle:focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; }
 .c2-rsample { height: 24px; width: auto; image-rendering: pixelated; }
+.c2-raura { width: 176px; height: 176px; border: 1px solid var(--line); border-radius: var(--r); display: block; }
 .c2-rclient { font: 700 18px/24px var(--mono); }
 .c2-rgrid { display: grid; grid-template-columns: repeat(3, 36px); gap: 4px; padding: 6px; width: max-content;
   background: var(--ground); border: 1px solid var(--line); border-radius: var(--r); }

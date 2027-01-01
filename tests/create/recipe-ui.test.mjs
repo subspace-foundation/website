@@ -7,7 +7,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { page, installDocument, tick, El } from "./dom.mjs";
 import { createRecipePanel } from "../../static/create/recipe-page.js";
-import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS } from "../../static/create/recipes.js";
+import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, SHIP_AURA } from "../../static/create/recipes.js";
 import { Editor } from "../../static/create/editor.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
 import { PANEL_FIELD } from "../../static/create/help.js";
@@ -2145,6 +2145,7 @@ test("event sounds are made at once, with nothing on the HUD, and Next walks the
   assert.equal(t.title(), "1. Which moments");
   assert.match(t.host.textContent, /The sound set's parts are rebuilt from these answers/);
   assert.match(t.host.textContent, /Pick up to 7\./);
+  assert.match(t.host.textContent, /The 8 starts a second are shared by every moment: in a busy arena, a frequent one like “a kill that isn't mine” can crowd out the others\./);
   const titles = [];
   for (let i = 0; i < 2; i++) { await t.button("Next").click(); titles.push(t.title()); }
   assert.deepEqual(titles, ["2. Sounds", "3. Try it"]);
@@ -2311,4 +2312,136 @@ test("without the live client, event sounds' Try it says how to turn it on", asy
   await t.button("Next").click();
   assert.match(t.host.textContent, /Turn on the live client to try it here/);
   assert.equal(t.button("I make a kill"), null);
+});
+
+// ---- ship aura ----
+
+const shipAura = (opts = {}) => panel({ recipe: SHIP_AURA, ...opts });
+const pressed = (t, group) => t.host.labelled(group).all().filter((b) => b.tagName === "BUTTON" && b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+
+test("the ship aura is made at once: a glow following my ship, under it, and its picture", async () => {
+  const t = shipAura();
+  await t.settle();
+  assert.deepEqual(t.ed.design.elements.map((e) => [e.id, e.kind, e.layer, e.follow, e.asset]), [["aura", "image", "under", "me", "assets/aura-glow.png"]]);
+  assert.deepEqual(t.ed.design.rules, []);
+  assert.deepEqual([...t.files.keys()], ["assets/aura-glow.png"]);
+  assert.equal(t.title(), "1. Look");
+  for (const [group, on] of [["Shape", "Glow"], ["Drawn", "Under my ship"], ["Pulse", "Gentle"], ["Spin", "Off"]]) assert.deepEqual(pressed(t, group), [on], group);
+  assert.ok(t.labelled("How the aura looks around your ship"), "a preview of it");
+  assert.match(t.host.textContent, /A still at the game's size, on a dark map: the game adds the pulse and spin\./);
+});
+
+test("the look's answers change the image: shape, colour, size, opacity, over the ship, pulse and spin", async () => {
+  const t = shipAura();
+  await t.settle();
+  await t.button("Sparks").click();
+  await t.settle();
+  assert.deepEqual(pressed(t, "Shape"), ["Sparks"]);
+  assert.match(t.host.textContent, /Eight soft dots in a ring: a spin shows only on this one\./);
+  const c = t.labelled("Colour");
+  c.value = "#ff8800";
+  await c.fire("input");
+  await t.settle();
+  await t.enter("Size", "96");
+  await t.enter("Opacity", "50");
+  await t.button("Over my ship").click();
+  await t.settle();
+  await t.button("Strong").click();
+  await t.settle();
+  await t.button("Fast").click();
+  await t.settle();
+  const [e] = t.ed.design.elements;
+  assert.deepEqual([e.layer, e.asset, e.x, e.y, e.w, e.h], ["world", "assets/aura-sparks.png", -48, -48, 96, 96]);
+  assert.deepEqual(e.opts, { tint: "#ff8800", alpha: 0.5, blend: "add", pulse: { rate: 1.2, scale: 0.72 }, spin: 6.2832 });
+  assert.deepEqual([...t.files.keys()], ["assets/aura-sparks.png"], "the glow's picture goes with the glow");
+});
+
+test("a spinning glow or ring says the spin shows on sparks; a size out of range holds Next", async () => {
+  const t = shipAura();
+  await t.settle();
+  const note = /A glow or a ring looks the same as it turns: spin shows on sparks\./;
+  assert.doesNotMatch(t.host.textContent, note, "no spin: no note");
+  await t.button("Slow").click();
+  await t.settle();
+  assert.match(t.host.textContent, note);
+  await t.button("Ring").click();
+  await t.settle();
+  assert.match(t.host.textContent, note, "a ring is round too");
+  await t.button("Sparks").click();
+  await t.settle();
+  assert.doesNotMatch(t.host.textContent, note);
+  await t.enter("Size", "300");
+  assert.match(t.host.textContent, /The aura is 24 to 160 pixels across\./);
+  assert.equal(t.button("Next").disabled, true);
+  assert.equal(t.ed.design.elements[0].w, 64, "the last good build stays");
+});
+
+test("When: after a kill asks its seconds, on a streak its kills, and each makes its rules", async () => {
+  const t = shipAura();
+  await t.settle();
+  await t.button("Next").click();
+  await t.settle();
+  assert.equal(t.title(), "2. When");
+  assert.deepEqual(pressed(t, "Shows"), ["Always"]);
+  assert.equal(t.labelled("Seconds it stays"), null);
+  await t.button("After a kill").click();
+  await t.settle();
+  await t.enter("Seconds it stays", "4");
+  assert.deepEqual(t.ed.design.rules.map((r) => [r.when, r.actions[0].act]), [["kill.mine", "show"], ["death", "hide"], ["arena_enter", "hide"]]);
+  assert.deepEqual([t.ed.design.elements[0].visible, t.ed.design.elements[0].life], ["shown", 4]);
+  assert.match(t.host.textContent, /Another kill while it shows starts its time again; when you die or change arenas it fades at once\./);
+  await t.button("On a streak").click();
+  await t.settle();
+  assert.equal(t.labelled("Seconds it stays"), null);
+  await t.enter("The streak", "6");
+  assert.deepEqual(t.ed.design.rules.map((r) => [r.when, r.cond?.streak_is ?? null]), [["streak", 6], ["death", null], ["arena_enter", null]]);
+  await t.enter("The streak", "1");
+  assert.match(t.host.textContent, /The streak is 2 to 10 kills\./);
+  await t.button("Always").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.rules, [], "always: its rules go");
+  assert.equal(t.ed.design.elements[0].visible, undefined);
+});
+
+test("Try it fires a kill, a streak from a death, and a death; entering an arena and always restart the pack", async () => {
+  const t = shipAura();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  await t.settle();
+  assert.equal(t.title(), "3. Try it");
+  await t.button("Restart the pack").click();
+  assert.equal(t.log.restarts, 1);
+  await t.button("Back").click();
+  await t.settle();
+  await t.button("On a streak").click();
+  await t.settle();
+  await t.enter("The streak", "3");
+  await t.button("Next").click();
+  await t.settle();
+  await t.button("My streak reaches 3").click();
+  await t.button("I die").click();
+  await t.button("I enter an arena: restart the pack").click();
+  assert.equal(t.log.restarts, 2, "entering an arena: the stage restarts the pack");
+  const k = ["kill.mine", ""];
+  assert.deepEqual(t.log.fired, [{ steps: [["death", ""], k, k, k], every: 0.25 }, { steps: [["death", ""]], every: 0.25 }]);
+  await t.button("Back").click();
+  await t.settle();
+  await t.button("After a kill").click();
+  await t.settle();
+  await t.button("Next").click();
+  await t.settle();
+  await t.button("I make a kill").click();
+  assert.deepEqual(t.log.fired.at(-1), { steps: [k], every: 0.25 });
+  assert.match(t.host.textContent, /it shows for 3 s/);
+});
+
+test("the ship aura's Try it without the live client says how to turn it on", async () => {
+  const t = shipAura({ canFire: () => false });
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  await t.settle();
+  assert.match(t.host.textContent, /Turn on the live client to try it here/);
+  assert.equal(t.button("Restart the pack"), null);
 });
