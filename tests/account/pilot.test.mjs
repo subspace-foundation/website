@@ -74,7 +74,7 @@ test("keeps the name's stored casing in the address", async () => {
 });
 
 test("says so when no pilot has the name, or none is asked for", async () => {
-  const f = routes({ "GET /api/me": signedOut });
+  const f = routes({ "GET /api/profiles/Ghost": [404, { error: { code: "no_such_pilot", message: "" } }], "GET /api/me": signedOut });
   const { $ } = await openPilot(mount, f, "?name=Ghost");
   assert.equal($("#pp-missing").hidden, false);
   assert.equal($("#pp-page").hidden, true);
@@ -446,4 +446,56 @@ test("names in labels and the placeholder have their direction isolated", async 
   assert.equal(li.button("Remove").getAttribute("aria-label"), "Remove \u2068Vega\u2069's message");
   assert.equal($("#pp-wall-text").getAttribute("placeholder"), "Leave \u2068Nova\u2069 a message (type @ to mention a pilot)");
   assert.equal($("#pp-avatar").getAttribute("aria-label"), "\u2068Nova\u2069's ship");
+});
+
+test("only the service's no_such_pilot means no such pilot; another 404 says the profile couldn't be read", async () => {
+  const f = routes({ "GET /api/profiles/Nova": [404, { error: { code: "not_found", message: "" } }], "GET /api/me": signedOut });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-missing").hidden, true);
+  assert.equal($("#pp-page").hidden, true);
+  assert.match($("#pp-state").textContent, /^The profile could not be read\. /);
+});
+
+test("a failed arena read says so, not that there are none", async () => {
+  const f = site(profile(), { more: { "GET /api/arenas?owner=Nova&limit=100": [500, null] } });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-arenas").hidden, false);
+  assert.equal($("#pp-arena-none").hidden, true);
+  assert.equal($("#pp-arena-fail").hidden, false);
+  assert.match($("#pp-arena-fail").textContent, /could not be read/);
+});
+
+test("arenas are read without the viewer's session, so only public ones are listed, to the owner too", async () => {
+  const seen = [];
+  const base = site(profile({ mine: true, avatar_id: null, choices: [] }), { names: ["Nova"] });
+  const f = async (path, init) => { seen.push([path.split("?")[0], init.credentials]); return base(path, init); };
+  await openPilot(mount, f, "?name=Nova");
+  assert.deepEqual(seen.filter(([p]) => p === "/api/arenas"), [["/api/arenas", "omit"]]);
+  assert.ok(seen.some(([p, c]) => p === "/api/profiles/Nova" && c === "same-origin"), "the profile is read with the session");
+});
+
+test("Ctrl/Cmd+Enter doesn't send while a message is being sent", async () => {
+  const f = site(profile(), { posts: [post(12, "Orion", "Hi.")] });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  const form = $("#pp-wall-form");
+  let sent = 0;
+  form.requestSubmit = () => { sent++; };
+  $("#pp-wall-post").disabled = true;
+  await $("#pp-wall-text").fire("keydown", { key: "Enter", metaKey: true });
+  assert.equal(sent, 0);
+  $("#pp-wall-post").disabled = false;
+  await $("#pp-wall-text").fire("keydown", { key: "Enter", ctrlKey: true });
+  assert.equal(sent, 1);
+  // a reply box, the same
+  const thread = $("#pp-posts").children[0];
+  await thread.button("Reply").click();
+  const rf = thread.querySelector(".pp-reply-form");
+  let replies = 0;
+  rf.requestSubmit = () => { replies++; };
+  rf.button("Reply").disabled = true;
+  await rf.querySelector("textarea").fire("keydown", { key: "Enter", metaKey: true });
+  assert.equal(replies, 0);
+  rf.button("Reply").disabled = false;
+  await rf.querySelector("textarea").fire("keydown", { key: "Enter", metaKey: true });
+  assert.equal(replies, 1);
 });

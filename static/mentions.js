@@ -10,20 +10,38 @@
 /** A pilot's profile page. */
 export const pilotHref = (name) => `/pilot/?name=${encodeURIComponent(name)}`;
 
+const WORDY = /[\p{Alphabetic}\p{N}]/u;
+/** The first 10 "@" signs count, and at most 5 names, as the service counts them. */
+export const MENTION_SIGNS = 10;
+export const MAX_MENTIONS = 5;
+/** Whether the character (a whole code point, as the service reads text) before or at `i` is a
+    letter or digit. */
+const wordyBefore = (s, i) => WORDY.test([...s.slice(Math.max(0, i - 2), i)].at(-1) || "");
+const wordyAt = (s, i) => i < s.length && WORDY.test(String.fromCodePoint(s.codePointAt(i)));
+/** A name compared as the service compares names: ASCII letters in either case. */
+const key = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
 /** The pieces of `text` with its mentions of `names` found: [{ text }, { text, name }...], in order.
-    Each "@Name" (any case) is a mention, the longest name first where two start at the same "@". */
+    Only what the service counts is a mention (site-service docs/api.md, "The wall"): an "@" (the
+    ASCII sign) that doesn't follow a letter or digit, among the message's first 10 such signs,
+    then a listed name (ASCII case aside) that ends where a word does; the longest name first
+    where two fit. */
 export function mentionParts(text, names) {
   const s = String(text ?? "");
   const found = [...new Set((names ?? []).filter((n) => typeof n === "string" && n))]
     .sort((a, b) => b.length - a.length);
   // compared at each "@" in the text itself, so the cuts are where the text has them
-  const same = (i, n) => s.slice(i + 1, i + 1 + n.length).toLowerCase() === n.toLowerCase();
+  const same = (i, n) => key(s.slice(i + 1, i + 1 + n.length)) === key(n) && !wordyAt(s, i + 1 + n.length);
   const parts = [];
-  let at = 0, from = 0;
+  let at = 0, from = 0, signs = 0;
+  const named = new Set();
   for (let i = s.indexOf("@"); i >= 0; i = s.indexOf("@", i + 1)) {
+    if (i > 0 && wordyBefore(s, i)) continue; // an address, not a mention
+    if (++signs > MENTION_SIGNS || named.size >= MAX_MENTIONS) break;
     if (i < from) continue;
     const who = found.find((n) => same(i, n));
     if (!who) continue;
+    named.add(key(who));
     if (i > at) parts.push({ text: s.slice(at, i) });
     parts.push({ text: s.slice(i, i + who.length + 1), name: who });
     at = from = i + who.length + 1;
@@ -65,7 +83,8 @@ export function attachMentions(doc, field, env = {}) {
   pop.hidden = true;
   field.insertAdjacentElement?.("afterend", pop);
   let start = -1, items = [], pick = 0, ticket = 0, chosen = false;
-  const close = () => { pop.hidden = true; items = []; };
+  // closing drops any answer still on its way, so a late one can't open the list again
+  const close = () => { ticket++; pop.hidden = true; items = []; };
   function render() {
     pop.replaceChildren(...items.map((n, i) => {
       const li = doc.createElement("li");
@@ -88,7 +107,7 @@ export function attachMentions(doc, field, env = {}) {
     field.focus();
   }
   field.addEventListener("input", async () => {
-    if (chosen) { chosen = false; ticket++; return close(); }
+    if (chosen) { chosen = false; return close(); }
     const t = typedMention(field.value, field.selectionStart ?? field.value.length);
     if (!t) return close();
     start = t.start;

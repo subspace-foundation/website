@@ -154,9 +154,14 @@ export function mount(doc = document, env = {}) {
     $("#pp-arenas").hidden = !show;
     if (!show) return;
     $("#pp-arenas-h").textContent = p.show.arenas ? "Arenas" : "Arenas (hidden from others)";
-    const r = await call(`/api/arenas?owner=${encodeURIComponent(p.name)}&limit=100`);
+    // read without the viewer's session: signed in, the directory adds the hidden and invite-only
+    // arenas the viewer owns or helps with, and the profile lists public ones only, to everyone
+    const publicFetch = (path, init) => fetchImpl(path, { ...init, credentials: "omit" });
+    const r = await api(`/api/arenas?owner=${encodeURIComponent(p.name)}&limit=100`, {}, publicFetch);
     const list = $("#pp-arena-list");
-    if (!r.ok || !r.data || !Array.isArray(r.data.arenas)) { list.replaceChildren(); $("#pp-arena-none").hidden = false; return; }
+    const failed = !r.ok || !r.data || !Array.isArray(r.data.arenas);
+    $("#pp-arena-fail").hidden = !failed;
+    if (failed) { list.replaceChildren(); $("#pp-arena-none").hidden = true; return; }
     const fit = (a) => a && typeof a.arena === "string" && a.zone && typeof a.zone.id === "string" && ZONE_ID.test(a.zone.id);
     list.replaceChildren(...r.data.arenas.filter(fit).map((a) => {
       const li = el("li", "pp-chip");
@@ -358,7 +363,9 @@ export function mount(doc = document, env = {}) {
       list.append(wallItem(r.data.post, thread));
       form.remove();
     });
-    ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) form.requestSubmit?.(); });
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !send.disabled) form.requestSubmit?.();
+    });
     thread.append(form);
     attachMentions(doc, ta, { fetch: fetchImpl });
     ta.focus();
@@ -455,9 +462,9 @@ export function mount(doc = document, env = {}) {
     if (!asked) return missing("No pilot name in the address. Open a pilot's page from a link to it.");
     const [r, me] = await Promise.all([call(`/api/profiles/${encodeURIComponent(asked)}`), call("/api/me")]);
     if (!r.ok || !r.data) {
-      if (r.status === 404) return missing("");
-      // not an answer about the pilot: say what went wrong, and no more
-      return say($("#pp-state"), failWords(r));
+      if (r.error && r.error.code === "no_such_pilot") return missing("");
+      // not an answer about the pilot: say the profile couldn't be read, and why
+      return say($("#pp-state"), `The profile could not be read. ${messageFor(r)}`);
     }
     profile = r.data;
     myNames = me.ok && me.data && Array.isArray(me.data.names)
@@ -489,7 +496,9 @@ export function mount(doc = document, env = {}) {
   $("#pp-contrib-more").addEventListener("click", () => loadContribs(true));
   $("#pp-wall-form").addEventListener("submit", postWall);
   $("#pp-wall-text").addEventListener("input", wallLeft);
-  $("#pp-wall-text").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("#pp-wall-form").requestSubmit?.(); });
+  $("#pp-wall-text").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !$("#pp-wall-post").disabled) $("#pp-wall-form").requestSubmit?.();
+  });
   $("#pp-wall-more").addEventListener("click", () => loadWall(true));
   attachMentions(doc, $("#pp-wall-text"), { fetch: fetchImpl });
   win.addEventListener?.("hashchange", showLinkedPost);

@@ -72,3 +72,27 @@ test("without the name lookup, no list opens and typing goes on", async () => {
   await f.fire("keydown", { key: "Enter", preventDefault() { stopped = true; } });
   assert.equal(stopped, false, "Enter is left alone");
 });
+
+test("links only what the service counts as a mention", () => {
+  const linked = (t, n) => mentionParts(t, n).filter((p) => p.name).map((p) => p.text);
+  assert.deepEqual(linked("Hi @nova, x@Nova @Novastar \uFF20Nova @Nova.", ["Nova"]), ["@nova", "@Nova"],
+    "not after a letter, not inside a longer word, not the full-width sign");
+  assert.deepEqual(linked("\u{1D400}@Nova and \u{1D400} @Nova", ["Nova"]), ["@Nova"], "a letter outside the BMP is a letter");
+  assert.deepEqual(linked(`${"@a ".repeat(10)}@Nova`, ["Nova"]), [], "only the first 10 signs");
+  assert.deepEqual(linked("@A @B @C @D @E @F @A", ["A", "B", "C", "D", "E", "F"]), ["@A", "@B", "@C", "@D", "@E"], "5 names at most");
+  assert.deepEqual(linked("@\u212Aova", ["Kova"]), [], "ASCII case only, as the service compares names");
+});
+
+test("a closed list stays closed when a late answer comes", async () => {
+  const doc = { createElement: (t) => new El(t, doc) };
+  const f = new El("textarea", doc);
+  let answer;
+  const fetch = () => new Promise((r) => { answer = r; });
+  const pop = attachMentions(doc, f, { fetch });
+  const typing = f.type_("Hi @No");
+  await f.fire("keydown", { key: "Escape" }); // nothing open yet: no effect
+  await f.type_("Hi ");                       // the "@" is gone: the list closes
+  answer({ ok: true, status: 200, json: async () => ({ names: ["Nova"] }) });
+  await typing;
+  assert.equal(pop.hidden, true);
+});
