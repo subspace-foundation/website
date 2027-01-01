@@ -7,14 +7,16 @@
 import { applyRecipe, partIds, stepsFor, digitFont, lastSecondsParts, timerSoundRoles, TIMER_COUNTS, TIMER_MOMENTS, TIMER_SHAPES, TIMER_SIZES, TIMER_SOUNDS, ANCHOR_WORDS, stackCorner,
   STREAK_TIERS, UNDER_ENERGY, BANNER_SHAPES, BANNER_SIZES, BANNER_SOUNDS, BANNER_BURSTS, bannerSoundRoles, bannerTiers,
   SCORE_LAYOUTS, SCORE_SHAPES, SCORE_SIZES, SCORE_SOUNDS, SAMPLE_SCORES, MAX_TEAMS, NAME_MAX, FREQ_MAX, TEAM_COLORS,
-  sampleScoreParts, sampleGoalText, boardShows, FEED_KILLS, FEED_NEWEST, FEED_SIZES, FEED_SOUNDS, FEED_WORD_MAX, FEED_TOP_RIGHT } from "./recipes.js";
-import { KEYS } from "./rules.js";
+  sampleScoreParts, sampleGoalText, boardShows, FEED_KILLS, FEED_NEWEST, FEED_SIZES, FEED_SOUNDS, FEED_WORD_MAX, FEED_TOP_RIGHT,
+  EVENT_MOMENTS, EVENT_STREAK, EVENT_VOLUME, eventsOn, eventRule } from "./recipes.js";
+import { KEYS, trySteps } from "./rules.js";
 import { ANCHORS } from "./editor.js";
 import { TONES, wavBytes, wavePlayer, soundPath, oggPath } from "./sounds.js";
 
 // The tone each sound starts with: a bell to start, a blip a second, the alarm at the end; a rising
 // tone with a banner, a falling one when the streak ends, a chime for a goal.
-const TONE_FOR = { start: "ding", tick: "blip", end: "alarm", kill: "up", ended: "down", goal: "chime" };
+const TONE_FOR = { start: "ding", tick: "blip", end: "alarm", kill: "up", ended: "down", goal: "chime",
+  mykill: "up", mydeath: "down", streak: "chime", otherkill: "blip", flag: "chime", enter: "ding", message: "ding", key: "blip" };
 
 /**
  * The recipe panel. `host` is the column it draws in; `ed()` the editor. The rest come from the
@@ -777,7 +779,67 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   const clampLines = (v) => Math.min(6, Math.max(1, Math.floor(Number(v)) || 5));
   const clampLife = (v) => Math.min(60, Math.max(0.5, Number(v) || 4)); // as the build holds it
 
-  const QUESTIONS = { "hud-timer": TIMER_QUESTIONS, "streak-banner": BANNER_QUESTIONS, "team-scoreboard": SCORE_QUESTIONS, "kill-feed": FEED_QUESTIONS }[recipe.id] ?? {};
+  // A moment's switch, and the setting it needs beside it (the streak, the message's text, the key).
+  function eventMoment(m) {
+    const on = answers.on[m.id] === true;
+    const box = el("input", { type: "checkbox", class: "c2-check", checked: on, "aria-label": m.label });
+    box.addEventListener("change", () => set(`on.${m.id}`, box.checked, { redraw: true }));
+    const param = !on ? null
+      : m.param === "streak"
+        ? el("span", { class: "c2-rinline" }, input({ type: "number", class: "c2-in c2-num", min: EVENT_STREAK.min, max: EVENT_STREAK.max, step: 1,
+          value: answers.streak, inputMode: "numeric", "aria-label": "The streak" }, (v) => set("streak", Number(v))), el("span", { textContent: "kills in a row" }))
+        : m.param === "text"
+          ? input({ value: answers.text, maxLength: 64, placeholder: "Round over", "aria-label": "The arena message contains" }, (v) => set("text", v))
+          : m.param === "key"
+            ? select("The key", KEYS.map((k) => ({ id: k, label: k })), answers.key, (k) => set("key", k))
+            : null;
+    return el("div", { class: "c2-rinline" }, el("label", { class: "c2-rinline" }, box, el("span", { textContent: m.label })), param);
+  }
+
+  const EVENT_QUESTIONS = {
+    moments: () => [
+      field("Moments", el("div", { class: "c2-rfield", role: "group", "aria-label": "Moments" }, ...EVENT_MOMENTS.map(eventMoment)),
+        "Pick up to 8. Each plays once when its moment comes: My streak on the kill that reaches it, A kill that isn't mine on every other kill (your own death too), an arena message on each message that contains your text."),
+    ],
+    sounds: () => [
+      ...eventsOn(answers).flatMap((m) => [
+        soundRow({ id: m.id, label: m.label.replace(/…$/, "") }),
+        field(`${m.label.replace(/…$/, "")}: volume`, el("span", { class: "c2-rinline" },
+          input({ type: "number", class: "c2-in c2-num", min: EVENT_VOLUME.min, max: EVENT_VOLUME.max, step: 10, value: answers.volume[m.id],
+            inputMode: "numeric", "aria-label": `${m.label.replace(/…$/, "")}: volume` }, (v) => set(`volume.${m.id}`, Number(v))),
+          el("span", { textContent: "%" }))),
+      ]),
+      el("p", { class: "c2-note", textContent: "Each plays through the player's own volume and mute, and the client's Packs volume; a player can mute the pack in the Packs menu. A sound that comes again while it's still playing starts over rather than playing twice, and no more than 8 start in a second." }),
+    ],
+    try: () => eventTry(),
+  };
+
+  function eventTry() {
+    if (!canFire()) {
+      return [el("p", { class: "c2-msg", textContent: "Turn on the live client to try it here: set the stage to Live client. The design is saved either way." })];
+    }
+    const rows = [];
+    for (const m of eventsOn(answers)) {
+      const name = m.label.replace(/…$/, "");
+      let steps = trySteps(eventRule(m, answers));
+      let note = null;
+      // A streak counts from my last death: the stage's streak starts again first (the death's own sound plays, if it has one).
+      if (m.id === "streak" && steps) { steps = [["death", ""], ...steps]; note = `a death, then ${steps.length - 1} kills`; }
+      if (!steps) {
+        rows.push(el("p", { class: "c2-note", textContent: m.id === "key"
+          ? `${name}: click the stage, then press ${answers.key}.`
+          : `${name}: the stage can't make this one happen; in a zone it plays each time you enter an arena.` }));
+        continue;
+      }
+      rows.push(el("p", { class: "c2-rinline" },
+        el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: name, onclick: () => fire({ steps, every: 0.25 }) }),
+        note ? el("span", { class: "muted", textContent: note }) : null));
+    }
+    return rows;
+  }
+
+  const QUESTIONS = { "hud-timer": TIMER_QUESTIONS, "streak-banner": BANNER_QUESTIONS, "team-scoreboard": SCORE_QUESTIONS, "kill-feed": FEED_QUESTIONS,
+    "event-sounds": EVENT_QUESTIONS }[recipe.id] ?? {};
 
   function bannerTry() {
     if (!canFire()) {

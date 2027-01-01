@@ -275,6 +275,42 @@ class RecipeRuntime(unittest.TestCase):
         self.assertEqual(seen[1][1][1][2], [("Rival", "#ff6060"), (" shot {me.name} ", "#ffffff"), ("Me (35)", "#60e070")])
         self.assertEqual(self.plays(text), [])
 
+    def test_a_feed_whose_words_are_the_escape_itself_draws_them_as_typed(self):
+        text = self.run_pack("feed-brace", "--duration", "1")
+        seen = [lines for _, lines in self.feeds(text) if lines]
+        self.assertEqual([[line for _, line, _, _ in lines] for lines in seen], [["Me {vars.brace} Rival"]], text)
+
+    def sounds(self, text):
+        """Each sound the design asked the client for: [(seconds, file, volume, key)]."""
+        return [(float(t), f, float(v), k) for t, f, v, k in
+                re.findall(r"\[\s*([\d.]+)s\] prints: sound sounds/(\S+)\.wav (\S+) (\S+)", text)]
+
+    def test_event_sounds_play_on_their_moments_within_the_runtimes_limits(self):
+        text = self.run_pack("events", "--arena", "0", "--key", "4.5:F8", "--duration", "8")
+        asked = self.sounds(text)
+        # Every one the design asked for played, and each under its file's key (so a sound that
+        # comes again while it's still playing starts over rather than playing twice).
+        self.assertEqual([(round(t, 1), f) for t, f, _, _ in asked], [(round(t, 1), f) for t, f in self.plays(text)], text)
+        keys = {f: k for _, f, _, k in asked}
+        self.assertEqual(len(set(keys.values())), len(keys), keys)
+        for k in keys.values():
+            self.assertRegex(k, r"^sound:[0-9a-f]{8}$")
+        volumes = {f: v for _, f, v, _ in asked}
+        self.assertEqual(volumes.pop("events-mydeath"), 0.5)
+        self.assertEqual(set(volumes.values()), {1.0})
+        # Up to the burst, each moment at its time: the arena's entry at the start, my kills, the
+        # streak on the third, my death (a kill that isn't mine too), another's kill, the goal, the
+        # message that holds the text (the one without plays nothing), the key.
+        early = [f.removeprefix("events-") for t, f, _, _ in asked if t < 6]
+        self.assertEqual(early, ["enter", "mykill", "mykill", "mykill", "streak", "otherkill", "mydeath", "otherkill", "goal", "message", "key"], text)
+        at = {(f, round(t * 2) / 2) for t, f, _, _ in asked}
+        for f, t in [("events-enter", 0), ("events-streak", 1.5), ("events-mydeath", 2), ("events-goal", 3), ("events-message", 3.5), ("events-key", 4.5)]:
+            self.assertIn((f, t), at)
+        # Twelve kills at once start 8 sounds, no more; a kill within that second starts none, and
+        # one after it starts its sound again.
+        late = [(round(t * 2) / 2, f) for t, f, _, _ in asked if t >= 6]
+        self.assertEqual(late, [(6.0, "events-otherkill")] * 8 + [(7.5, "events-mykill")], text)
+
 
 if __name__ == "__main__":
     unittest.main()

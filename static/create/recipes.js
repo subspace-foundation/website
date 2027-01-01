@@ -19,7 +19,7 @@
 // going back and changing an answer changes the parts instead of adding more.
 
 import { ANCHORS } from "./editor.js";
-import { momentId, KEYS, BURSTS } from "./rules.js";
+import { momentId, KEYS, BURSTS, soundKey, SOUND_LIMITS } from "./rules.js";
 import { TONES, toneSound, isSound, isOgg } from "./sounds.js";
 import { panelNameOf, isPanelGroup } from "./design.js";
 import { crc32 } from "./zip.js";
@@ -1279,8 +1279,140 @@ export const KILL_FEED = {
   },
 };
 
+// ---- event sounds ------------------------------------------------------------------------------
+
+/**
+ * The moments the event sounds recipe can give a sound, each a rule's moment (rules.js MOMENTS):
+ * `when` and `cond` for the rule, `param` the answer it needs besides its sound.
+ */
+export const EVENT_MOMENTS = [
+  { id: "mykill", label: "I make a kill", when: "kill.mine" },
+  { id: "mydeath", label: "I die", when: "death" },
+  { id: "streak", label: "My streak reaches…", when: "streak", param: "streak" },
+  { id: "otherkill", label: "A kill that isn't mine", when: "kill", cond: { mine: false } },
+  { id: "goal", label: "A goal is scored", when: "goal" },
+  { id: "flag", label: "A flag game is won", when: "flag_victory" },
+  { id: "enter", label: "I enter an arena", when: "arena_enter" },
+  { id: "message", label: "An arena message says…", when: "chat.arena", param: "text" },
+  { id: "key", label: "I press a key", when: "key", param: "key" },
+];
+export const EVENT_STREAK = { min: 2, max: 10 };
+export const EVENT_VOLUME = { min: 10, max: 100 };
+export const EVENT_TEXT_MAX = 64;
+
+/** The moments that are on, in EVENT_MOMENTS's order. */
+export const eventsOn = (a) => EVENT_MOMENTS.filter((m) => a.on?.[m.id] === true);
+
+/** A moment as the Made list says it, with its setting: "My streak reaches 5". */
+export function eventName(m, a) {
+  if (m.id === "streak") return `My streak reaches ${clampInt(a.streak, EVENT_STREAK.min, EVENT_STREAK.max, 5)}`;
+  if (m.id === "message") return `An arena message says “${String(a.text ?? "").trim()}”`;
+  if (m.id === "key") return `I press ${a.key}`;
+  return m.label;
+}
+
+/** A moment's rule without its actions: its moment and test. */
+export function eventRule(m, a) {
+  if (m.id === "streak") return { when: "streak", cond: { streak_is: clampInt(a.streak, EVENT_STREAK.min, EVENT_STREAK.max, 5) } };
+  if (m.id === "message") return { when: "chat.arena", cond: { contains: String(a.text ?? "").trim() } };
+  if (m.id === "key") return { when: momentId("key", a.key) };
+  return { when: m.when, ...(m.cond ? { cond: { ...m.cond } } : {}) };
+}
+
+/** Why the answers can't make the sounds yet, by step id. Empty when they can. */
+export function eventProblems(a) {
+  const out = {};
+  const on = eventsOn(a);
+  if (!on.length) out.moments = "Pick at least one moment.";
+  // The When tab counts each moment's sound as once a second at the busiest: past the client's
+  // starts a second, it would show the set over the limit.
+  if (on.length > SOUND_LIMITS.starts) out.moments = `At most ${SOUND_LIMITS.starts} moments: the client starts at most ${SOUND_LIMITS.starts} of a pack's sounds a second.`;
+  for (const m of on) {
+    if (m.id === "streak" && !(Number.isInteger(Number(a.streak)) && a.streak >= EVENT_STREAK.min && a.streak <= EVENT_STREAK.max))
+      out.moments ??= `The streak is ${EVENT_STREAK.min} to ${EVENT_STREAK.max} kills.`;
+    if (m.id === "message") {
+      const text = String(a.text ?? "").trim();
+      if (!text) out.moments ??= "Say what the arena message contains.";
+      else if ([...text].length > EVENT_TEXT_MAX) out.moments ??= `The arena message's text is at most ${EVENT_TEXT_MAX} characters.`;
+    }
+    if (m.id === "key" && !KEYS.includes(a.key)) out.moments ??= "Pick a key.";
+  }
+  for (const m of on) {
+    const v = a.sounds?.[m.id];
+    const name = m.label.replace(/…$/, "");
+    if (!v || v.kind === "none") out.sounds ??= `Give “${name}” a sound, or turn it off in Moments.`;
+    else if (v.kind === "tone" && !TONES[v.tone]) out.sounds ??= `Pick a tone for “${name}”.`;
+    else if (v.kind === "pack" && !(isSound(v.path) || isOgg(v.path))) out.sounds ??= `Pick one of the pack's sounds for “${name}”, or add your own.`;
+    const vol = Number(a.volume?.[m.id] ?? 100);
+    if (!(vol >= EVENT_VOLUME.min && vol <= EVENT_VOLUME.max)) out.sounds ??= `A volume is ${EVENT_VOLUME.min} to ${EVENT_VOLUME.max}%.`;
+  }
+  return out;
+}
+
+export const EVENT_SOUNDS = {
+  id: "event-sounds",
+  title: "Event sounds",
+  noun: "sound set",
+  styles: () => [],
+  sample: "",
+  blurb: "Sounds on the game's moments: your kills and deaths, a streak, a goal, entering an arena, an arena message or a key. Nothing on the HUD.",
+  steps: [
+    { id: "moments", title: "Which moments", help: "Each moment you pick plays its own sound. The player's volume settings and the Packs menu's mute apply to every one." },
+    { id: "sounds", title: "Sounds", help: "A sound for each moment: your own file (WAV, WA2 or Ogg Vorbis, at most 10 seconds), one of the pack's, or a tone made here." },
+    { id: "try", title: "Try it", help: "Make the moments happen on the live stage and hear their sounds. The design is saved as you go." },
+  ],
+
+  start() {
+    const tone = { mykill: "up", mydeath: "down", streak: "chime", otherkill: "blip", goal: "chime", flag: "chime", enter: "ding", message: "ding", key: "blip" };
+    return {
+      on: Object.fromEntries(EVENT_MOMENTS.map((m) => [m.id, m.id === "mykill" || m.id === "mydeath"])),
+      streak: 5, text: "", key: "F8",
+      sounds: Object.fromEntries(EVENT_MOMENTS.map((m) => [m.id, { kind: "tone", tone: tone[m.id] }])),
+      volume: Object.fromEntries(EVENT_MOMENTS.map((m) => [m.id, 100])),
+    };
+  },
+
+  problems: eventProblems,
+
+  /**
+   * The parts for `answers`: a rule for each moment that's on, playing its sound through the
+   * runtime's sound action (so the player's volume, mute and the Packs menu apply, and the runtime
+   * and client keep to 8 starts a second). A sound replaces itself while still playing (its key is
+   * the file's), so a moment that comes in bursts holds one voice. `before` and `paths` as for the
+   * HUD timer.
+   */
+  async build(a, design, { before = null, paths = [] } = {}) {
+    const mine = (k) => new Set(before?.[k] || []);
+    const takenFiles = new Set(paths);
+    const files = [];
+    const made = [];
+    const want = [];
+    for (const m of eventsOn(a)) {
+      const v = a.sounds?.[m.id];
+      let asset = null;
+      if (v?.kind === "tone" && TONES[v.tone]) {
+        const path = freeFile("sounds", `events-${m.id}`, "wav", takenFiles, mine("files"));
+        takenFiles.add(path);
+        const t = toneSound(v.tone, path.slice(7, -4));
+        files.push(t);
+        made.push({ what: `The sound for “${eventName(m, a)}”, a tone`, where: `Assets, sounds: ${t.path.slice(7)}`, file: t.path });
+        asset = t.path;
+      } else if (v?.kind === "pack" && (isSound(v.path) || isOgg(v.path))) asset = v.path;
+      if (!asset) continue;
+      const volume = Math.min(EVENT_VOLUME.max, Math.max(EVENT_VOLUME.min, Number(a.volume?.[m.id] ?? 100) || 100)) / 100;
+      want.push({ ...eventRule(m, a), actions: [{ act: "sound", asset, volume, key: soundKey(asset) }], label: eventName(m, a) });
+    }
+    const ids = ruleIds(design, want.length, before?.rules || []);
+    const rules = want.map(({ label, ...r }, i) => {
+      made.push({ what: `Rule ${ids[i]}: plays its sound when “${label}”`, where: "When tab, Rules", ids: [["rules", ids[i]]] });
+      return { id: ids[i], ...r };
+    });
+    return { elements: [], counters: [], rules, files, made };
+  },
+};
+
 /** Every recipe, in the order the start page lists them. */
-export const RECIPES = [HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED];
+export const RECIPES = [HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS];
 export const recipeById = (id) => RECIPES.find((r) => r.id === id) || null;
 
 /** The steps a recipe shows for these answers: those it doesn't skip. */

@@ -21,6 +21,10 @@ export const SCREENS = [
 ];
 
 const ROUGH_CHAR = 8, ROUGH_LINE = 16;
+// A token as the runtime's fill takes it ({name} or {name:format}, the name ASCII letters, digits
+// and _ . -), so a { that starts none, and the } after it, are drawn as typed.
+const TOKEN = /\{[A-Za-z0-9_.-]+:?[A-Za-z]*\}/g;
+const NAME_TOKEN = /\{event\.[A-Za-z0-9_.-]*name:?[A-Za-z]*\}/g;
 
 const whole = (v, lo, hi, dflt) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.floor(v))) : dflt);
 
@@ -63,7 +67,7 @@ export function layoutBoxes(design, { width, height, images = {} }) {
     let w = e.w || 0, h = e.h || 0, rough = false;
     let left, top;
     if (e.kind === "text") {
-      const text = String(e.text ?? "").replace(/\{[^}]*\}/g, "00");
+      const text = String(e.text ?? "").replace(TOKEN, "00");
       const font = o.font && images[o.font];
       let lh = ROUGH_LINE; // as the runtime lifts text: a font's line height at its scale, else 16
       if (font) {
@@ -83,7 +87,7 @@ export function layoutBoxes(design, { width, height, images = {} }) {
       const f = e.feed || {};
       const lines = Math.min(6, Math.max(1, Math.floor(f.max ?? 5)));
       const gap = Math.min(64, Math.max(8, f.gap ?? 18));
-      const sample = (Array.isArray(f.line) ? f.line : []).slice(0, 3).map((p) => String(p?.text ?? "").replace(/\{event\.[^}]*name\}/g, "Pilot").replace(/\{[^}]*\}/g, "00")).join("");
+      const sample = (Array.isArray(f.line) ? f.line : []).slice(0, 3).map((p) => String(p?.text ?? "").replace(NAME_TOKEN, "Pilot").replace(TOKEN, "00")).join("");
       w = [...sample].length * (o.font_advance || ROUGH_CHAR) * s;
       h = lines * gap;
       rough = true;
