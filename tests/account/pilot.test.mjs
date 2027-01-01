@@ -1,0 +1,289 @@
+// Unit tests for a pilot's profile and wall page: static/profile.js on templates/account/pilot.html,
+// against a stubbed site service (site-service docs/api.md, "Pilot profiles"). Run: node --test tests/account/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mount, nameFrom, sinceWords, postOf, kindWords, failWords } from "../../static/profile.js";
+import { openPilot, routes, settle } from "./pilot-dom.mjs";
+
+const SINCE = Date.UTC(2026, 4, 9) / 1000;
+const profile = (extra = {}) => ({
+  name: "Nova", since: SINCE, bio: "Flies fast.", avatar: false,
+  show: { contribs: true, arenas: true }, hidden: false, mine: false, staff: false, max: { bio: 280 },
+  ...extra,
+});
+const post = (id, author, text, extra = {}) => ({
+  id, author, author_linked: true, text, created_at: SINCE + id * 60, parent_id: null,
+  mentions: [], replies: [], can_remove: false, ...extra,
+});
+const wall = (posts, extra = {}) => ({ posts, more: false, can_post: true, max: 300, ...extra });
+const me = (...names) => [200, { names: names.map((name) => ({ name })) }];
+const signedOut = [401, { error: { code: "not_signed_in", message: "" } }];
+
+/** The routes of a page for `p`, signed in as `names` (none: signed out). */
+function site(p, { names = ["Vega"], posts = [], wallExtra = {}, more = {} } = {}) {
+  const base = `/api/profiles/${encodeURIComponent(p.name)}`;
+  return routes({
+    [`GET /api/profiles/${encodeURIComponent(p.name)}`]: [200, p],
+    "GET /api/me": names.length ? me(...names) : signedOut,
+    [`GET ${base}/wall`]: [200, wall(posts, { can_post: names.length > 0, ...wallExtra })],
+    [`GET /api/foundry?made_by=${encodeURIComponent(p.name)}&page=1`]: [200, { items: [], page: 1, next: null }],
+    [`GET /api/arenas?owner=${encodeURIComponent(p.name)}&limit=100`]: [200, { arenas: [], next: null }],
+    ...more,
+  });
+}
+const texts = (nodes) => nodes.map((n) => n.textContent);
+
+test("reads the name from the address", () => {
+  assert.equal(nameFrom("?name=Nova"), "Nova");
+  assert.equal(nameFrom("?name=%20Vega%20Prime%20"), "Vega Prime");
+  assert.equal(nameFrom(""), "");
+  assert.equal(nameFrom("?name="), "");
+  assert.equal(nameFrom("?name=a%0Ab"), "", "one line");
+  assert.equal(nameFrom(`?name=${"x".repeat(65)}`), "");
+});
+
+test("words for dates, links and kinds", () => {
+  assert.equal(sinceWords(SINCE), "Pilot since May 2026");
+  assert.equal(postOf("#post-12"), 12);
+  assert.equal(postOf("#post-x"), 0);
+  assert.equal(postOf("#item=1"), 0);
+  assert.equal(kindWords({ kind: "graphic", sheet: "ship2" }), "Graphic · ship2");
+  assert.equal(kindWords({ kind: "mode" }), "Game mode");
+  assert.equal(failWords({ error: { code: "no_such_pilot", message: "" } }), "No pilot by that name.");
+});
+
+test("shows who the pilot is, as text, with the bio's direction isolated", async () => {
+  const f = site(profile({ bio: "<b>Hi</b> \u202Eevil" }));
+  const { $, doc } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-page").hidden, false);
+  assert.equal($("#pp-name").textContent, "Nova");
+  assert.equal($("#pp-since").textContent, "Pilot since May 2026");
+  assert.equal($("#pp-bio").textContent, "<b>Hi</b> \u202Eevil", "kept as text");
+  assert.equal($("#pp-bio").children.length, 0, "no markup made from it");
+  assert.equal($("#pp-bio").getAttribute("dir"), "auto");
+  assert.equal($("#pp-edit-open").hidden, true, "not the owner");
+  assert.equal($("#pp-mod").hidden, true, "not staff");
+  assert.equal($("#pp-hidden").hidden, true);
+  assert.equal(doc.title, "Nova · Foundation");
+});
+
+test("keeps the name's stored casing in the address", async () => {
+  const f = site(profile({ name: "NoVa" }), { more: { "GET /api/profiles/nova": [200, profile({ name: "NoVa" })] } });
+  const { hist } = await openPilot(mount, f, "?name=nova", { hash: "#post-3" });
+  assert.equal(hist.url, "/pilot/?name=NoVa#post-3");
+});
+
+test("says so when no pilot has the name, or none is asked for", async () => {
+  const f = routes({ "GET /api/me": signedOut });
+  const { $ } = await openPilot(mount, f, "?name=Ghost");
+  assert.equal($("#pp-missing").hidden, false);
+  assert.equal($("#pp-page").hidden, true);
+  const g = routes({});
+  const none = await openPilot(mount, g, "");
+  assert.equal(none.$("#pp-missing").hidden, false);
+  assert.match(none.$("#pp-missing-why").textContent, /No pilot name in the address/);
+  assert.equal(g.calls.length, 0, "asks the service nothing");
+});
+
+test("the wall: authors, text as text, mentions, replies and who may remove", async () => {
+  const posts = [
+    post(12, "Vega", "Hi @nova, <img src=x>", {
+      mentions: ["Nova"], can_remove: true,
+      replies: [post(13, "Nova", "Thanks.", { parent_id: 12 })],
+    }),
+    post(10, "Orion", "An old name.", { author_linked: false }),
+  ];
+  const { $ } = await openPilot(mount, site(profile(), { posts }), "?name=Nova");
+  const items = $("#pp-posts").children;
+  assert.equal(items.length, 2);
+  const [first, second] = items;
+  assert.equal(first.id, "post-12");
+  const author = first.querySelector(".pp-author");
+  assert.equal(author.tagName, "A");
+  assert.equal(author.href, "/pilot/?name=Vega");
+  assert.equal(author.children[0].tagName, "BDI", "the name's direction is isolated");
+  const text = first.querySelector(".pp-text");
+  assert.equal(text.getAttribute("dir"), "auto");
+  assert.equal(text.textContent, "Hi @nova, <img src=x>");
+  const mention = text.querySelector(".mention");
+  assert.equal(mention.textContent, "@nova");
+  assert.equal(mention.href, "/pilot/?name=Nova");
+  assert.equal(text.querySelectorAll("img").length, 0);
+  assert.ok(first.button("Remove"), "can_remove");
+  assert.deepEqual(texts(first.querySelector(".pp-replies").children.map((r) => r.querySelector(".pp-text"))), ["Thanks."]);
+  // a name that changed hands: no link to whoever holds it now
+  const gone = second.querySelector(".pp-author");
+  assert.equal(gone.tagName, "SPAN");
+  assert.equal(gone.href, undefined);
+  assert.equal(second.button("Remove"), null);
+  assert.equal($("#pp-wall-none").hidden, true);
+});
+
+test("signed out: the wall is read-only, with a way to sign in", async () => {
+  const { $ } = await openPilot(mount, site(profile(), { names: [], posts: [post(1, "Vega", "Hi.")] }), "?name=Nova");
+  assert.equal($("#pp-wall-form").hidden, true);
+  const note = $("#pp-wall-note");
+  assert.equal(note.hidden, false);
+  assert.match(note.textContent, /Sign in to leave Nova a message/);
+  assert.match(note.link("Sign in").href, /^\/sign-in\/\?return=/);
+  assert.equal($("#pp-posts").children[0].button("Reply"), null);
+});
+
+test("posting puts the new message first; a second name can be picked", async () => {
+  const f = site(profile(), {
+    names: ["Vega", "Rigel"],
+    posts: [post(1, "Orion", "Old.")],
+    more: { "POST /api/profiles/Nova/wall": [200, (b) => ({ message: "Posted.", post: post(2, b.as || "Vega", b.text) })] },
+  });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-as-wrap").hidden, false);
+  $("#pp-as").value = "Rigel";
+  $("#pp-wall-text").value = "  Good flying.  ";
+  await $("#pp-wall-form").fire("submit");
+  await settle();
+  const sent = f.calls.find((c) => c.key === "POST /api/profiles/Nova/wall");
+  assert.deepEqual(sent.body, { text: "Good flying.", as: "Rigel" });
+  assert.equal($("#pp-posts").children[0].querySelector(".pp-text").textContent, "Good flying.");
+  assert.equal($("#pp-wall-text").value, "");
+});
+
+test("a refused post says why and keeps the text", async () => {
+  const f = site(profile(), {
+    more: { "POST /api/profiles/Nova/wall": [429, { error: { code: "wall_limit", message: "Wait a little before writing again." } }] },
+  });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  $("#pp-wall-text").value = "Hello";
+  await $("#pp-wall-form").fire("submit");
+  await settle();
+  assert.equal($("#pp-wall-msg").textContent, "Wait a little before writing again.");
+  assert.equal($("#pp-wall-msg").dataset.kind, "err");
+  assert.equal($("#pp-wall-text").value, "Hello");
+});
+
+test("a reply starts with the author's name, goes under the thread, and is sent with reply_to", async () => {
+  const f = site(profile(), {
+    posts: [post(12, "Orion", "Hi.", { replies: [post(13, "Vega", "Mine.", { parent_id: 12 })] })],
+    more: { "POST /api/profiles/Nova/wall": [200, (b) => ({ message: "Posted.", post: post(14, "Vega", b.text, { parent_id: 12 }) })] },
+  });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  const thread = $("#pp-posts").children[0];
+  await thread.button("Reply").click();
+  const form = thread.querySelector(".pp-reply-form");
+  const box = form.querySelector("textarea");
+  assert.equal(box.value, "@Orion ");
+  assert.equal(box.getAttribute("dir"), "auto");
+  // replying to one's own reply starts empty, in the same thread
+  await thread.querySelector(".pp-replies").children[0].button("Reply").click();
+  assert.equal(thread.querySelectorAll(".pp-reply-form").length, 1);
+  const box2 = thread.querySelector(".pp-reply-form").querySelector("textarea");
+  assert.equal(box2.value, "");
+  box2.value = "Later.";
+  await thread.querySelector(".pp-reply-form").fire("submit");
+  await settle();
+  const sent = f.calls.find((c) => c.key === "POST /api/profiles/Nova/wall");
+  assert.deepEqual(sent.body, { text: "Later.", reply_to: 13 });
+  assert.deepEqual(texts(thread.querySelector(".pp-replies").children.map((r) => r.querySelector(".pp-text"))), ["Mine.", "Later."]);
+});
+
+test("removing a message deletes it and takes it off the page", async () => {
+  const f = site(profile({ mine: true }), {
+    names: ["Nova"], posts: [post(5, "Vega", "Bye.", { can_remove: true })],
+    more: { "DELETE /api/profiles/Nova/wall/5": [204, null] },
+  });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  await $("#pp-posts").children[0].button("Remove").click();
+  await settle();
+  assert.ok(f.calls.some((c) => c.key === "DELETE /api/profiles/Nova/wall/5"));
+  assert.equal($("#pp-posts").children.length, 0);
+  assert.equal($("#pp-wall-none").hidden, false);
+});
+
+test("older messages are read with before= the last thread's id", async () => {
+  const f = site(profile(), {
+    posts: [post(30, "Vega", "New.")], wallExtra: { more: true },
+    more: { "GET /api/profiles/Nova/wall?before=30": [200, wall([post(20, "Orion", "Old.")])] },
+  });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-wall-more").hidden, false);
+  await $("#pp-wall-more").click();
+  await settle();
+  assert.deepEqual($("#pp-posts").children.map((c) => c.id), ["post-30", "post-20"]);
+  assert.equal($("#pp-wall-more").hidden, true);
+});
+
+test("a linked message is marked", async () => {
+  const { $ } = await openPilot(mount, site(profile(), { posts: [post(7, "Vega", "Here.")] }), "?name=Nova", { hash: "#post-7" });
+  assert.match($("#post-7").className, /pp-linked/);
+});
+
+test("the owner edits bio, avatar and what shows", async () => {
+  const mine = profile({ mine: true, avatar_id: null, show: { contribs: false, arenas: true },
+    choices: [{ id: "k3v9q2", name: "Red", sheet: "ship2" }] });
+  const f = site(mine, {
+    names: ["Nova"],
+    more: { "POST /api/me/profile": [200, (b) => ({ ...mine, bio: b.bio, avatar: true, avatar_id: b.avatar,
+      show: { contribs: b.show_contribs, arenas: b.show_arenas } })] },
+  });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-contribs-h").textContent, "Foundry contributions (hidden from others)");
+  assert.equal($("#pp-edit-open").hidden, false);
+  await $("#pp-edit-open").click();
+  assert.equal($("#pp-edit").hidden, false);
+  assert.deepEqual($("#pp-avatar-field").children.map((o) => o.value), ["", "k3v9q2"]);
+  $("#pp-bio-field").value = "Nose up.";
+  $("#pp-avatar-field").value = "k3v9q2";
+  $("#pp-show-contribs").checked = true;
+  await $("#pp-edit").fire("submit");
+  await settle();
+  const sent = f.calls.find((c) => c.key === "POST /api/me/profile");
+  assert.deepEqual(sent.body, { name: "Nova", bio: "Nose up.", avatar: "k3v9q2", show_contribs: true, show_arenas: true });
+  assert.equal($("#pp-edit").hidden, true);
+  assert.equal($("#pp-bio").textContent, "Nose up.");
+  assert.equal($("#pp-contribs-h").textContent, "Foundry contributions");
+});
+
+test("staff clear a bio and hide a profile", async () => {
+  const p = profile({ staff: true });
+  const f = site(p, {
+    more: { "POST /api/admin/profiles/Nova": [200, (b) => ({ ...p, bio: b.clear_bio ? "" : p.bio, hidden: Boolean(b.hidden) })] },
+  });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-mod").hidden, false);
+  await $("#pp-mod-hide").click();
+  await settle();
+  assert.deepEqual(f.calls.at(-1).body, { hidden: true });
+  assert.equal($("#pp-hidden").hidden, false);
+  assert.equal($("#pp-mod-hide").textContent, "Show profile");
+  await $("#pp-mod-clear").click();
+  await settle();
+  assert.equal($("#pp-bio").hidden, true);
+  assert.equal($("#pp-mod-msg").textContent, "Bio cleared.");
+});
+
+test("Foundry work and arenas, from the public listings, as the pilot chose", async () => {
+  const f = site(profile(), {
+    more: {
+      "GET /api/foundry?made_by=Nova&page=1": [200, { items: [{ fid: "f1", kind: "map", name: "Pit" }], page: 1, next: 2 }],
+      "GET /api/foundry?made_by=Nova&page=2": [200, { items: [{ fid: "f2", kind: "mode", name: "Duel" }], page: 2, next: null }],
+      "GET /api/arenas?owner=Nova&limit=100": [200, { arenas: [{ zone: { id: "z1", name: "Vega Station" }, arena: "duel-pit", owner: "nova" }], next: null }],
+    },
+  });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  const tiles = $("#pp-contrib-list").children;
+  assert.equal(tiles[0].querySelector("a").href, "/foundry/#item=f1");
+  await $("#pp-contrib-more").click();
+  await settle();
+  assert.equal($("#pp-contrib-list").children.length, 2);
+  assert.equal($("#pp-contrib-more").hidden, true);
+  const chip = $("#pp-arena-list").children[0].querySelector("a");
+  assert.equal(chip.href, "/arenas/?zone=z1");
+  assert.equal(chip.textContent, "duel-pit · Vega Station");
+});
+
+test("sections the pilot turned off are neither shown nor read", async () => {
+  const f = site(profile({ show: { contribs: false, arenas: false } }));
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-contribs").hidden, true);
+  assert.equal($("#pp-arenas").hidden, true);
+  assert.ok(!f.calls.some((c) => c.key.includes("/api/foundry") || c.key.includes("/api/arenas")));
+});
