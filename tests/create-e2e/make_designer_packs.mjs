@@ -5,7 +5,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
-import { designerFiles, withPack, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB } from "../../static/create/design.js";
+import { designerFiles, withPack, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB, DESIGN_PATH } from "../../static/create/design.js";
 import { addDesignOnTop, ON_TOP_LINES } from "../../static/create/open.js";
 import { Editor } from "../../static/create/editor.js";
 import { turnIntoLua } from "../../static/create/files-page.js";
@@ -1343,8 +1343,26 @@ ${LABELS_LUA}
 `,
 };
 
-// Eight names whose effects ask for more bursts than the client allows (each keeps 4 alive, so it
-// bursts twice a second: 16 a second against 6): the bursts go round them all, not to the first six.
+// A design.lua with keys written by hand past the list ([1e9] and [1/0], which the page never
+// writes): they cost the loader nothing, and the effect at [1] is still worn.
+PACKS.nfx_huge_keys = {
+  design: design({ name_effects: [{ id: 1, glow: { color: "#ffffff", alpha: 0.5 } }] }),
+  editDesign: (text) => {
+    const at = text.indexOf("name_effects = {");
+    if (at < 0) throw new Error("nfx_huge_keys: no name_effects list to change");
+    const open = at + "name_effects = {".length;
+    return text.slice(0, open) + " [1e9] = { id = 7 }, [1/0] = { id = 8 }," + text.slice(open);
+  },
+  main: `${MAIN_LUA_STUB}
+print('on_ext ' .. type(on_ext))
+${WEARS_AT}
+`,
+};
+
+// Eight names whose effects ask for more bursts than the client allows: each keeps 4 alive (rate
+// 8 for 0.5 s), which is less than its share of the bursts (8 x 8 names / 6 = 10.7), so it asks
+// for a burst of 4 twice a second: 16 a second against 6. The bursts go round them all, not to
+// the first six.
 PACKS.nfx_crowd = {
   design: design({ name_effects: [{ id: 1, emitters: [{ from: "below", rate: 8, life: 0.5, color: "#ffffff" }] }] }),
   main: `${MAIN_LUA_STUB}
@@ -1402,6 +1420,11 @@ const summary = {};
 for (const [name, p] of Object.entries(PACKS)) {
   const files = p.files ?? designerFiles(p.design, runtime, p.main ?? null);
   if (p.main) files.push({ path: "scripts/main.lua", data: enc.encode(p.main) });
+  if (p.editDesign) {
+    // design.lua as written by hand: what the page writes, then changed as a person might.
+    const f = files.find((x) => x.path === DESIGN_PATH);
+    f.data = enc.encode(p.editDesign(new TextDecoder().decode(f.data)));
+  }
   for (const s of p.sounds || []) files.push({ path: s, data: silence() });
   for (const [path, data] of Object.entries(p.images || {})) files.push({ path, data });
   const r = await buildPack({ meta: meta(name), files });

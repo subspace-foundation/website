@@ -760,7 +760,7 @@ class DesignerRuntime(unittest.TestCase):
         def whose(line):
             t = float(re.search(r"\[\s*([\d.]+)s\]", line).group(1))
             y = float(re.search(r"at \([-\d.]+, ([-\d.]+)\)", line).group(1))
-            pids = [i for i in range(1, 11) if 8204 + 30 * i <= y <= 8216 + 30 * i]
+            pids = [i for i in range(1, 11) if 8203.5 + 30 * i <= y <= 8216.5 + 30 * i]
             self.assertEqual(len(pids), 1, line)
             return t, pids[0]
         owners = [whose(line) for line in bursts]
@@ -802,6 +802,12 @@ class DesignerRuntime(unittest.TestCase):
 
     def test_a_nil_first_in_the_list_hides_no_effect(self):
         text = self.run_pack("nfx_nil_first", "--arena", "0", "--ext", "1:1101010001", "--duration", "2")
+        self.assertIn("sends the zone DATA 01", text)
+        self.assertIn("prints: at 1.5 pid 1 wears 1", text)
+
+    def test_huge_keys_by_hand_cost_the_loader_nothing(self):
+        text = self.run_pack("nfx_huge_keys", "--arena", "0", "--ext", "1:1101010001", "--duration", "2")
+        self.assertIn("prints: on_ext function", text)
         self.assertIn("sends the zone DATA 01", text)
         self.assertIn("prints: at 1.5 pid 1 wears 1", text)
 
@@ -849,7 +855,7 @@ class DesignerRuntime(unittest.TestCase):
         for line in text.splitlines():
             if "bursts " in line and "under layer" in line:
                 y = float(re.search(r"at \([-\d.]+, ([-\d.]+)\)", line).group(1))
-                owners |= {i for i in range(1, 9) if 8204 + 30 * i <= y <= 8216 + 30 * i}
+                owners |= {i for i in range(1, 9) if 8203.5 + 30 * i <= y <= 8216.5 + 30 * i}
         self.assertEqual(owners, set(range(1, 9)), text)
 
     def test_of_two_with_one_id_the_first_is_the_effect(self):
@@ -863,7 +869,7 @@ class DesignerRuntime(unittest.TestCase):
         for line in text.splitlines():
             if "bursts " in line and "under layer" in line:
                 y = float(re.search(r"at \([-\d.]+, ([-\d.]+)\)", line).group(1))
-                owners |= {i for i in range(1, 4) if 8204 + 30 * i <= y <= 8216 + 30 * i}
+                owners |= {i for i in range(1, 4) if 8203.5 + 30 * i <= y <= 8216.5 + 30 * i}
         self.assertEqual(owners, {3}, text)
 
 if __name__ == "__main__":

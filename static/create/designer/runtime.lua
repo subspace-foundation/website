@@ -1188,12 +1188,15 @@ function M.load(name)
   -- Every table in the list, in order and past a nil written there too (ipairs would stop at it),
   -- as the page's tab lists them. An id is a whole number from 1 to 255; of two with one id, the
   -- first is the effect, as the tab edits the first.
+  -- The keys are sorted, not counted up to the last: a huge key written by hand ([1e9]) costs
+  -- one entry, not a billion steps.
   local list = type(spec.name_effects) == 'table' and spec.name_effects or {}
-  local last = 0
+  local keys = {}
   for k in pairs(list) do
-    if type(k) == 'number' and k == math.floor(k) and k > last then last = k end
+    if type(k) == 'number' and k >= 1 and k < math.huge and k == math.floor(k) then keys[#keys + 1] = k end
   end
-  for k = 1, last do
+  table.sort(keys)
+  for _, k in ipairs(keys) do
     local r = list[k]
     local id = type(r) == 'table' and type(r.id) == 'number' and r.id
     if id and id == math.floor(id) and id >= 1 and id <= 255 and not nfx[id] then nfx[id] = r end
