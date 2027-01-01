@@ -4,7 +4,7 @@
 // browser. The stage shows a still sketch of where things sit until the live client is wired to
 // it. Pack text only ever goes into textContent.
 
-import { Editor, GROUPS, KINDS, ANCHORS, groupOf, panelProblems, panelName } from "./editor.js";
+import { Editor, GROUPS, KINDS, ANCHORS, ID, groupOf, panelProblems, panelName } from "./editor.js";
 import { fieldsFor, fieldByKey, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES, EFFECTS, PANEL_FIELD } from "./help.js";
 import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf, PACK_LIMIT } from "./assets.js";
 import { layoutBoxes, panelBoxes, panelSize, offScreenAnywhere, SCREENS } from "./layout.js";
@@ -147,9 +147,10 @@ export function toolbarFor(g, sel) {
 }
 
 /**
- * The Layers list's look badges from bindingProblems: element id -> { text, title }. `title` has
- * every problem of the element; `text` says what they are: a field drawn from its default, a
- * state's look test, or both.
+ * The Layers list's look badges from bindingProblems: element id -> { text, messages, title }.
+ * `messages` are every problem of the element, each after where it is ("Colour: …", "State 2: …")
+ * and saying what to fix (`title` is them one to a line, for a mouse's tooltip); `text` says what
+ * they are: a field drawn from its default, a state's look test, or both.
  */
 export function lookIssuesOf(problems) {
   const by = new Map();
@@ -157,14 +158,41 @@ export function lookIssuesOf(problems) {
     if (!p.id) continue;
     const at = by.get(p.id) ?? { fields: false, states: false, messages: [] };
     at[p.key === "states" ? "states" : "fields"] = true;
-    at.messages.push(p.message);
+    const where = p.key === "states" ? `State ${p.state + 1}` : fieldByKey(p.key)?.label;
+    at.messages.push(where ? `${where}: ${p.message}` : p.message);
     by.set(p.id, at);
   }
   return new Map([...by].map(([id, at]) => [id, {
     text: at.fields && at.states ? "Its look values and a state's look test have problems"
       : at.states ? "A state's look test won't test what it says" : "Can't take its look value: draws the default",
+    messages: at.messages,
     title: at.messages.join("\n"),
   }]));
+}
+
+/**
+ * An element's look badge in its Layers row, for `issue` from lookIssuesOf: { badge, reasons, id }.
+ * `badge` is the short text shown under the row's select button (and its tooltip); `reasons` is
+ * every problem as text in the page, hidden, which describes the select button
+ * (aria-describedby="`id`"): a screen reader reads them once, with the element, and they aren't part
+ * of the button's name. (The inspector lists them, visible, once the element is selected.) `id` is
+ * null for an element id the editor wouldn't take (editor.js ID; only a hand-edited design has one).
+ */
+export function lookBadge(el, elementId, issue) {
+  const id = ID.test(elementId) ? `e-lreasons-${elementId}` : null;
+  return {
+    id,
+    badge: el("span", { class: "c2-lwarn", textContent: issue.text, title: issue.title, "aria-hidden": "true" }),
+    reasons: id ? el("span", { id, hidden: true, textContent: `${issue.text}. ${issue.messages.join(" ")}` }) : null,
+  };
+}
+
+/** The selected element's look problems in the inspector, each with what to fix, or null. */
+export function lookReasons(el, issue) {
+  if (!issue) return null;
+  return el("section", { class: "c2-isec", id: "e-look-reasons", role: "note", "aria-labelledby": "e-look-reasons-h" },
+    el("h3", { class: "c2-sub", id: "e-look-reasons-h", textContent: issue.text }),
+    el("ul", { class: "c2-lreasons" }, ...issue.messages.map((m) => el("li", { class: "c2-msg err", textContent: m }))));
 }
 
 /** Whether element `e` in group `parent` has a turn's own Life and Fade: a one-at-a-time group's
@@ -266,7 +294,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   let filter = "all";
   let openHelp = null;
   let lastProblem = null; // { key, message }
-  let lookIssues = new Map(); // element id -> its look badge, { text, title } (lookIssuesOf)
+  let lookIssues = new Map(); // element id -> its look badge, { text, messages, title } (lookIssuesOf)
   let fromInspector = false;
   let saveTimer = null;
   let lastZip = 0;
@@ -611,18 +639,32 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         rows.length ? el("ul", { class: "c2-lrows" }, ...rows.map((r) => layerRow(r)))
           : el("p", { class: "c2-note", textContent: g.note }));
     }));
+    showLookReasons();
+  }
+
+  // The selected element's look problems in the inspector's slot for them (renderInspector), drawn
+  // again on every change (renderLayers): an edit in the inspector doesn't redraw the inspector, so
+  // it keeps the focus, but can make or mend a look problem.
+  function showLookReasons() {
+    const slot = $("e-look-slot");
+    if (!slot) return;
+    const box = lookReasons(el, ed?.selected ? lookIssues.get(ed.selected) : undefined);
+    slot.replaceChildren(...(box ? [box] : []));
   }
 
   function layerRow({ element: e, depth, hidden }) {
     const sel = ed.selected === e.id;
     const act = (label, text, fn, opts = {}) => el("button", { type: "button", class: "c2-lact", textContent: text,
       "aria-label": `${label} ${e.id}`, title: label, onclick: fn, ...opts });
+    const look = lookIssues.has(e.id) ? lookBadge(el, e.id, lookIssues.get(e.id)) : null;
+    // The badge is out of the select button, but a click or tap on it still selects the element.
+    look?.badge.addEventListener("click", () => ed.select(e.id));
     return el("li", { class: `c2-lrow${sel ? " sel" : ""}${depth ? " c2-child" : ""}${hidden ? " c2-off" : ""}` },
       el("button", { type: "button", class: "c2-lname", "aria-current": sel ? "true" : "false",
-        onclick: () => ed.select(e.id) },
+        ...(look?.id ? { "aria-describedby": look.id } : {}), onclick: () => ed.select(e.id) },
         el("span", { class: "c2-lid", textContent: e.id }),
-        el("span", { class: "c2-lkind", textContent: `${KINDS[e.kind]?.label ?? e.kind} · ${appears(e)}` }),
-        lookIssues.has(e.id) ? el("span", { class: "c2-lwarn", textContent: lookIssues.get(e.id).text, title: lookIssues.get(e.id).title }) : null),
+        el("span", { class: "c2-lkind", textContent: `${KINDS[e.kind]?.label ?? e.kind} · ${appears(e)}` })),
+      ...(look ? [look.badge, look.reasons].filter(Boolean) : []),
       el("span", { class: "c2-lacts" },
         act(hidden ? "Show on the stage" : "Hide on the stage", hidden ? "Show" : "Hide", () => ed.toggleHidden(e.id),
           { "aria-pressed": hidden ? "true" : "false" }),
@@ -1056,6 +1098,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     const off = offScreenAnywhere(shownDesign(), imageDims())[e.id];
     const warn = off ? el("p", { class: "c2-msg err", textContent: `Past the screen's edge at ${off.join(", ")}.` }) : null;
     const notes = (elementProblems(ed.design)[e.id] || []).map((m) => el("p", { class: "c2-msg err", textContent: m }));
+    const lookSlot = el("div", { id: "e-look-slot" });
 
     const sections = [];
     let current = null;
@@ -1079,8 +1122,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       }
       current.rows.push(fieldRow(e, f, layer, look));
     }
-    box.replaceChildren(head, ...(warn ? [warn] : []), ...notes, ...sections.map((s) => el("section", { class: "c2-isec" },
+    box.replaceChildren(head, ...(warn ? [warn] : []), ...notes, lookSlot, ...sections.map((s) => el("section", { class: "c2-isec" },
       el("h2", { class: "c2-sub", textContent: s.title }), ...s.rows)));
+    showLookReasons();
   }
 
   function commit(e, f, value) {
