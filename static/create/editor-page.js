@@ -173,10 +173,10 @@ export function lookIssuesOf(problems) {
 /**
  * An element's look badge in its Layers row, for `issue` from lookIssuesOf: { badge, reasons, id }.
  * `badge` is the short text shown under the row's select button (and its tooltip); `reasons` is
- * every problem as text in the page, hidden, which the select button names with
- * aria-describedby="`id`": a screen reader reads them once, with the element, and they aren't part
+ * every problem as text in the page, hidden, which describes the select button
+ * (aria-describedby="`id`"): a screen reader reads them once, with the element, and they aren't part
  * of the button's name. (The inspector lists them, visible, once the element is selected.) `id` is
- * null for an element id that can't name an element in the page (a hand-edited design's).
+ * null for an element id the editor wouldn't take (editor.js ID; only a hand-edited design has one).
  */
 export function lookBadge(el, elementId, issue) {
   const id = ID.test(elementId) ? `e-lreasons-${elementId}` : null;
