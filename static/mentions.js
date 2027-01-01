@@ -25,7 +25,8 @@ const key = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
     Only what the service counts is a mention (site-service docs/api.md, "The wall"): an "@" (the
     ASCII sign) that doesn't follow a letter or digit, among the message's first 10 such signs,
     then a listed name (ASCII case aside) that ends where a word does; the longest name first
-    where two fit. */
+    where two fit. The page knows only the names still listed (a name that has since changed hands
+    is dropped from `mentions`), so where such a name was counted the page can't know it. */
 export function mentionParts(text, names) {
   const s = String(text ?? "");
   const found = [...new Set((names ?? []).filter((n) => typeof n === "string" && n))]
@@ -124,6 +125,8 @@ export function attachMentions(doc, field, env = {}) {
   });
   field.addEventListener("keydown", (e) => {
     if (pop.hidden || !items.length) return;
+    // Ctrl/Cmd+Enter sends the message as typed: the list closes and picks nothing
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) return close();
     if (e.key === "ArrowDown") { e.preventDefault(); pick = (pick + 1) % items.length; render(); }
     else if (e.key === "ArrowUp") { e.preventDefault(); pick = (pick - 1 + items.length) % items.length; render(); }
     else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); e.stopPropagation?.(); choose(items[pick]); }

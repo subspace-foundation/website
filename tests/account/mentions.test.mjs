@@ -96,3 +96,14 @@ test("a closed list stays closed when a late answer comes", async () => {
   await typing;
   assert.equal(pop.hidden, true);
 });
+
+test("Ctrl/Cmd+Enter with the list open picks nothing and closes it", async () => {
+  const { f, pop } = field(200, ["Nova"]);
+  await f.type_("Hi @No");
+  assert.equal(pop.hidden, false);
+  let stopped = false;
+  await f.fire("keydown", { key: "Enter", metaKey: true, preventDefault() { stopped = true; } });
+  assert.equal(f.value, "Hi @No");
+  assert.equal(pop.hidden, true);
+  assert.equal(stopped, false, "left to the box's own send");
+});
