@@ -22,6 +22,7 @@ import { createDetailsPanel, keepDesign } from "./details-panel.js";
 import { createFilesView, openDesign, withScripts, brokenBytes } from "./files-page.js";
 import { createLookView } from "./look-page.js";
 import { createSkinsView, sheetsToWrite, isSkinFile, rollPath } from "./skins-page.js";
+import { createNameEffectsView, nfxSave } from "./name-effects-page.js";
 import { assetVariantWords } from "./variants-page.js";
 import { BIND, isBinding, plainValue, settingsFor, bindTo, bindShown, shownValues, variantFiles, bindVariant,
   bindingProblem, bindingProblems, withLookDefaults, freshBinding, anchorName, unbound } from "./bind.js";
@@ -322,11 +323,12 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   }
 
   // The editor for a design and the scripts, and the Skins tab reading that design's skins (their
-  // sheets and roll images from the pack's files, where the design has no art): on opening a pack,
-  // and when design.lua reads again after a fix.
+  // sheets and roll images from the pack's files, where the design has no art), and the Name
+  // effects tab its effects: on opening a pack, and when design.lua reads again after a fix.
   function openDesignIn(design, scripts) {
     makeEditor(design, scripts);
     skinsReady = skinsView.open();
+    nfxView.open();
   }
 
   // The editor for a design and the pack's own scripts, drawing the page on every change.
@@ -358,7 +360,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   // The pack's files as a save writes them: its own scripts from the editor, the design, and the
   // runtime it needs. A design.lua that doesn't read is kept as it is, as the author left it.
   async function filesNow(design = ed.design) {
-    const own = [...withScripts(await skinFilesWith(design), ed.scripts)];
+    const own = [...withScripts(await tabFilesWith(design), ed.scripts)];
     if (session.broken) return [...own, { path: DESIGN_PATH, data: brokenBytes(session.broken) }];
     // Each value from the look is written with its setting's default as it is now.
     return editorFiles(own, withPack(withLookDefaults(design, lookNow()), session.packId));
@@ -371,6 +373,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     await skinsReady;
     return skinsSave(design, session.files, await skinsView.files(design), session.report.manifest).files;
   }
+  // The pack's files with what the Skins and Name effects tabs write for `design` now.
+  const tabFilesWith = async (design) => nfxSave(design, await skinFilesWith(design));
   // The skins' manifest keys for `design`, naming the roll images in `files` (what the save writes).
   const skinsNow = (design, files) => skinsSetFor(design, files, session.report.manifest);
 
@@ -385,7 +389,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   // The pack as a save writes it, with `design` in place of the editor's: for the stage only (a
   // recipe's "Jump to the last seconds"), never kept.
   async function bytesWith(design) {
-    const own = withScripts(await skinFilesWith(design), ed.scripts);
+    const own = withScripts(await tabFilesWith(design), ed.scripts);
     const files = await editorFiles(own, withPack(withLookDefaults(design, lookNow()), session.packId));
     return packBytes(session.report, { files, set: savedSet(session, skinsNow(design, files)) });
   }
@@ -521,6 +525,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     if (tab === "files") filesView.render();
     if (tab === "look") lookView.render();
     if (tab === "skins") skinsView.render();
+    if (tab === "nfx") nfxView.render();
   }
 
   // The Look tab's "Use the stage". The tab hides the stage, and a hidden canvas isn't drawn the
@@ -548,10 +553,11 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     $("e-insp").hidden = t !== "design" || !!recipe;
     $("e-recipe").hidden = t !== "design" || !recipe;
     for (const id of ["w-list", "w-rule", "w-cat"]) $(id).hidden = t !== "when";
-    document.querySelector(".c2-designer").hidden = t === "files" || t === "look" || t === "skins";
+    document.querySelector(".c2-designer").hidden = t === "files" || t === "look" || t === "skins" || t === "nfx";
     $("f-view").hidden = t !== "files";
     $("l-view").hidden = t !== "look";
     $("s-view").hidden = t !== "skins";
+    $("n-view").hidden = t !== "nfx";
     for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) {
       b.setAttribute("aria-selected", String(b.dataset.tab === t));
       b.disabled = !!session?.broken && b.dataset.tab !== "files";
@@ -1404,8 +1410,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   let skinsReady = Promise.resolve();
   const skinsView = createSkinsView({
     host: $("s-view"), el, ed: () => ed, session: () => session,
-    onArt: () => scheduleSave(),
+    onArt: () => scheduleSave(), look: () => lookNow(),
   });
+  const nfxView = createNameEffectsView({ host: $("n-view"), el, ed: () => ed, session: () => session, look: () => lookNow() });
   const lookView = createLookView({
     $, el, session: () => session,
     onChange: (rows) => { session.look = rows; scheduleSave(); },

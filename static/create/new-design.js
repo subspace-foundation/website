@@ -12,10 +12,11 @@ export const BLANK_DESCRIPTION = "Made in the Foundation pack creator.";
 
 /**
  * The design a new pack starts with: blank, or for a cosmetic pack (how players look only, opening
- * on the Skins tab) blank with one skin for the Warbird.
+ * on the Skins tab, with Name effects beside it) blank with one skin for the Warbird and a list for
+ * name effects, empty until the author adds one.
  */
 export function startingDesign(kind) {
-  return kind === "cosmetic" ? { ...BLANK_DESIGN, cosmetic: true, skins: [newSkin(BLANK_DESIGN)] } : BLANK_DESIGN;
+  return kind === "cosmetic" ? { ...BLANK_DESIGN, cosmetic: true, skins: [newSkin(BLANK_DESIGN)], name_effects: [] } : BLANK_DESIGN;
 }
 
 /**

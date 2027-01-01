@@ -13,6 +13,8 @@ import { fieldByKey, PIVOTS, COMES_IN } from "../../static/create/help.js";
 import { sliceGrid } from "../../static/create/assets.js";
 import { BURSTS, newRule, newAction, ruleProblems } from "../../static/create/rules.js";
 import { png } from "../create/png.mjs";
+import { glowImage, dotImage, GLOW_PATH, DOT_PATH } from "../../static/create/name-effects-page.js";
+import { encodePng } from "../../static/create/skin-art.js";
 import { openPack, packBytes } from "../../static/create/open.js";
 import { loadLook } from "../../static/create/look.js";
 import { bindTo, bindShown, bindVariant, variantFiles } from "../../static/create/bind.js";
@@ -1223,7 +1225,7 @@ end
 // HUD units, centred under it, placed with the HUD's own from_world (kept from the HUD hook, which
 // measures the labels). Everything else is the real runtime.
 // A spy prints each glow the under hook draws (its key, follow and alpha), and the effect each
-// player wears, twice a second.
+// player wears, twice a second. The glow and the dot are the Name effects tab's own.
 PACKS.name_effects = {
   design: design({
     name_effects: [
@@ -1235,8 +1237,8 @@ PACKS.name_effects = {
     ],
   }),
   images: {
-    "assets/name-effects/glow.png": png(32, 16, () => [255, 255, 255, 128]),
-    "assets/name-effects/dot.png": png(8, 8, () => [255, 255, 255, 255]),
+    [GLOW_PATH]: await encodePng(glowImage()),
+    [DOT_PATH]: await encodePng(dotImage()),
   },
   main: `${MAIN_LUA_STUB}
 local real, from_world = oss.visible_players, nil

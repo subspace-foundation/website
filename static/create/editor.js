@@ -53,14 +53,14 @@ function burstsAtFeed(design) {
 
 const older = (a, b) => String(a ?? "0").localeCompare(b, "en", { numeric: true }) < 0;
 
-/** Where elements draw, as the Layers column groups them. Ships and Names are made in Ships & names. */
+/** Where elements draw, as the Layers column groups them. Ships and Names are made on their own tabs. */
 export const GROUPS = [
   { id: "hud", label: "HUD", layer: "hud", note: "Your own screen. Anchored, so it holds on any screen size." },
   { id: "panels", label: "Panels", layer: "hud", note: "Boxes with a title, on your own screen." },
   { id: "world", label: "World", layer: "world", note: "On the map, above ships, in map pixels." },
   { id: "under", label: "Under ships and names", layer: "under", note: "On the map, beneath ships and their names." },
-  { id: "ships", label: "Ships", later: "Ship skins are made in Ships & names." },
-  { id: "names", label: "Names", later: "Name effects are made in Ships & names." },
+  { id: "ships", label: "Ships", later: "Ship skins are made on the Skins tab." },
+  { id: "names", label: "Names", later: "Name effects are made on the Name effects tab." },
 ];
 
 /** What the tools add, with the values a new element starts with. */

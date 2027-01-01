@@ -291,7 +291,7 @@ function useForm(recipe, kind = null) {
   pendingKind = kind;
   $("nd-recipe").hidden = !recipe && !kind;
   $("nd-recipe").textContent = recipe ? `Recipe: ${recipe.title}. This makes a new design, then asks the recipe's questions beside the stage.`
-    : kind === "cosmetic" ? "A cosmetic pack changes only how players look, and players can turn it off. It opens on the Skins tab, with a first skin to draw." : "";
+    : kind === "cosmetic" ? "A cosmetic pack changes only how players look, and players can turn it off. It opens on the Skins tab, with a first skin to draw, and the Name effects tab beside it." : "";
   $("nd-create").textContent = recipe ? `Make the design and start` : kind === "cosmetic" ? "Make the pack" : "Make the design";
   $("new-cosmetic").setAttribute("aria-expanded", String(kind === "cosmetic" && !$("nd-form").hidden));
 }

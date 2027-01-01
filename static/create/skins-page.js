@@ -38,6 +38,7 @@ import {
   ART, ROLL_STEPS, blank, copyArt, turned, banked, sheetOf, rollOf, frameOf, rollWords, rollProblem, outsideCircle,
   artColours, pickedCount, recoloured, fitPicture, filled, hex, fromHex, encodePng, decodePng, artRows, artFromRows,
 } from "./skin-art.js";
+import { cosmeticPanel } from "./cosmetic.js";
 
 export const SKIN_DIR = "assets/skins";
 export const sheetPath = (id) => `${SKIN_DIR}/skin${id}.png`;
@@ -113,15 +114,9 @@ export function leftOut(design, manifestSheets, packFiles) {
   return [...rows.map((x) => `sheet ${x.id} (${x.asset})${why(x.id)}`), ...loose.map((p) => `${p}${why(idOf(p))}`)];
 }
 
-/** Whether the pack is written cosmetic: the author's choice, else the manifest's as written. */
-export const isCosmetic = (design, manifest) => (typeof design.cosmetic === "boolean" ? design.cosmetic : manifest?.cosmetic === true);
-
-/** What a cosmetic design also has that players who turn cosmetics off won't get, in words, or "". */
-export function notCosmetic(design) {
-  const n = (k) => (Array.isArray(design[k]) ? design[k].length : 0);
-  const parts = [[n("elements"), "element"], [n("rules"), "rule"], [n("counters"), "counter"]].filter(([k]) => k).map(([k, w]) => `${k} ${w}${k === 1 ? "" : "s"}`);
-  return parts.join(", ");
-}
+// Whether the pack is cosmetic, and what a cosmetic design also does (cosmetic.js, shared with the
+// Name effects tab).
+export { isCosmetic, notCosmetic } from "./cosmetic.js";
 
 // What the zone's settings can't hold: a comment starts at ";", a line ends a value. The server
 // reads global.conf as Latin-1, so a letter beyond plain ASCII, saved as UTF-8, comes out garbled.
@@ -273,7 +268,7 @@ async function readPicture(bytes) {
  * writes changes outside the design (an imported roll image). Returns { open, render, files,
  * rollOk, art, apply, ... }.
  */
-export function createSkinsView({ host, el, ed, session, onArt = () => {}, check = skinChecks }) {
+export function createSkinsView({ host, el, ed, session, onArt = () => {}, check = skinChecks, look = () => null }) {
   const arts = new Map(); // skin id → its art (RGBA): the design's, or the stroke being drawn
   const synced = new Map(); // skin id → the design's art rows (joined) that `arts` holds
   const base = new Map(); // skin id → the art read from its sheet, for a design with no art rows (an undo back to it)
@@ -626,20 +621,8 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {}, check
     return msgEl;
   }
 
-  // Whether the pack is cosmetic, the author's to choose, with what that means.
-  function cosmeticBlock() {
-    const design = ed()?.design ?? {};
-    const on = isCosmetic(design, session()?.report?.manifest);
-    const extra = on ? notCosmetic(design) : "";
-    return [
-      el("label", { class: "c2-skincosmetic" }, el("input", { type: "checkbox", id: "s-cosmetic", checked: on, "aria-describedby": "s-cosmetic-msg",
-        onchange: (ev) => ed().change((d) => { d.cosmetic = ev.target.checked; }) }), " A cosmetic pack"),
-      el("p", { class: `c2-note${extra ? " c2-lwarn" : ""}`, id: "s-cosmetic-msg", textContent: extra
-        ? `A cosmetic pack only changes how players look, but this design also has ${extra} on the Design and When tabs: players who turn cosmetics off won't get them, and a zone can't require the pack. Untick this if the zone needs them.`
-        : on ? "Players can turn it off, and a zone can't require it: it only changes how players look."
-        : "Not cosmetic: the pack is part of how the zone plays, and a zone can require it. Tick this for a pack of skins only." }),
-    ];
-  }
+  // Whether the pack is cosmetic, the author's to choose, with what that means (cosmetic.js).
+  const cosmeticBlock = () => cosmeticPanel({ el, ed, manifest: () => session()?.report?.manifest, look, prefix: "s" });
 
   function otherSheets() {
     const design = ed()?.design ?? {};
@@ -743,7 +726,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {}, check
     viewCanvas = el("canvas", { class: "c2-skinview", width: 144, height: 144, role: "img", "aria-label": "The skin turning, as the game draws it" });
     const frameIn = el("input", { type: "range", min: "0", max: "39", step: "1", value: String(frame), id: "s-frame", "aria-label": "Frame",
       oninput: (ev) => { frame = Number(ev.target.value); playing = false; if (playBtn) playBtn.textContent = "Play"; drawView(); } });
-    const rollSel = el("select", { id: "s-rollview", "aria-label": "Roll shown",
+    const rollSel = el("select", { class: "c2-in", id: "s-rollview", "aria-label": "Roll shown",
       onchange: (ev) => { block = Number(ev.target.value); drawView(); } },
       el("option", { value: "-1", textContent: "Level", selected: block < 0 }),
       ...ROLL_STEPS.map((r, b) => el("option", { value: String(b), textContent: `Rolled ${rollWords(b)}`, selected: block === b, disabled: s.roll === "none" })));
@@ -770,15 +753,15 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {}, check
       el("p", {}, btn("Import a roll image…", () => rollFile.click(), { id: "s-rollimport", title: "360×1440: 10 blocks of 40 frames, left 45° at the top to right 45° at the bottom" }), rollFile));
     const field = (label, input, m, mid) => el("div", { class: "c2-skinfield" }, el("label", { htmlFor: input.id, textContent: label }), input,
       el("p", { class: "c2-msg err", id: mid, textContent: m }));
-    const nameIn = el("input", { id: "s-name", value: s.name, maxLength: 40, autocomplete: "off", "aria-describedby": "s-name-msg",
+    const nameIn = el("input", { class: "c2-in", id: "s-name", value: s.name, maxLength: 40, autocomplete: "off", "aria-describedby": "s-name-msg",
       oninput: (ev) => change(id, (x) => { x.name = ev.target.value; }, `skin:${id}:name`) });
     const ships = el("fieldset", { class: "c2-skinships", "aria-describedby": "s-ships-msg" }, el("legend", { textContent: "Ships that may wear it" }),
       ...SHIPS.map((name, n) => el("label", {}, el("input", { type: "checkbox", id: `s-ship-${n}`, value: String(n), checked: (s.ships ?? []).includes(n),
         onchange: (ev) => change(id, (x) => { x.ships = ev.target.checked ? [...new Set([...(x.ships ?? []), n])].sort((a, b) => a - b) : (x.ships ?? []).filter((v) => v !== n); }) }), ` ${name}`)),
       el("p", { class: "c2-msg err", id: "s-ships-msg", textContent: msg("ships") }));
-    const access = el("select", { id: "s-access", onchange: (ev) => change(id, (x) => { x.access = ev.target.value; if (x.access !== "squad") delete x.squad; }) },
+    const access = el("select", { class: "c2-in", id: "s-access", onchange: (ev) => change(id, (x) => { x.access = ev.target.value; if (x.access !== "squad") delete x.squad; }) },
       ...ACCESS.map(([v, label]) => el("option", { value: v, textContent: label, selected: s.access === v })));
-    const squad = s.access === "squad" ? field("Squad", el("input", { id: "s-squad", value: s.squad ?? "", autocomplete: "off", "aria-describedby": "s-squad-msg",
+    const squad = s.access === "squad" ? field("Squad", el("input", { class: "c2-in", id: "s-squad", value: s.squad ?? "", autocomplete: "off", "aria-describedby": "s-squad-msg",
       oninput: (ev) => change(id, (x) => { x.squad = ev.target.value; }, `skin:${id}:squad`) }), msg("squad"), "s-squad-msg") : null;
     return el("div", { class: "c2-lkcol c2-skinmeta" },
       el("h3", { class: "c2-lkgname", textContent: "In the game" }), viewer, checksList, rollChoice,

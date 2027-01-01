@@ -607,3 +607,13 @@ button.c2-token:hover { border-color: var(--muted); }
   .c2-skinedit { border-right: 0; border-bottom: 1px solid var(--line); }
 }
 .c2-skincosmetic { display: block; margin: 14px 0 2px; font-size: 14px; }
+/* The Name effects tab (name-effects-page.js): the skins' grid, with the recipe's fields. */
+.c2-nfxset { border: 1px solid var(--line); border-radius: var(--r-s); margin: 0 0 10px; padding: 6px 10px 8px; min-width: 0; display: grid; gap: 6px; }
+.c2-nfxset legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
+.c2-nfxset .c2-skincosmetic { margin: 2px 0; }
+.c2-nfxnum, .c2-nfxpair { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.c2-nfxnum > span:first-child, .c2-nfxpair > span:first-child { flex: 1 1 11em; min-width: 0; }
+.c2-nfxnum .c2-num, .c2-nfxpair .c2-num { width: 6.5em; }
+.c2-nfxnum select { max-width: 14em; }
+.c2-nfxview { width: 100%; max-width: 360px; height: auto; aspect-ratio: 12 / 5; border: 1px solid var(--line-2); border-radius: var(--r-s); background: #070a10; image-rendering: auto; }
+.c2-nfxgrid .c2-skinstarts select { max-width: 9em; }
