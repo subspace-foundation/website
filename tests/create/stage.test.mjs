@@ -235,6 +235,7 @@ test("the line under the stage after a reload says whether the chat says it too"
 
 test("the live stage's frame is the client canvas's pixels as a PNG, or none before the client runs", async () => {
   const saved = { document: globalThis.document, HTMLCanvasElement: globalThis.HTMLCanvasElement, MutationObserver: globalThis.MutationObserver };
+  const had = new Set(Object.keys(saved).filter((k) => k in globalThis));
   const drawn = [];
   const src = { blank: false };
   const made = (w, h) => ({ width: w, height: h });
@@ -274,6 +275,7 @@ test("the live stage's frame is the client canvas's pixels as a PNG, or none bef
     assert.equal(await s.frame(), null);
   } finally {
     Object.assign(globalThis, saved);
+    for (const k of Object.keys(saved)) if (!had.has(k)) delete globalThis[k];
   }
 });
 
@@ -314,7 +316,9 @@ test("the client's canvas is moved to the stage, and the page scrolled back to w
     // A canvas taken at once (no scroll since the start) leaves the page alone.
     scrolls.length = 0;
     const quiet = createLiveStage({ host, game: { start_preview() {}, reload_pack() {} }, info: {} });
-    body.children.push(new Canvas());
+    const early = new Canvas();
+    body.children.push(early);
+    document.activeElement = early; // focused, but the page hasn't moved
     await quiet.run("v1");
     assert.equal(host.kids.length, 2);
     assert.deepEqual(scrolls, [], "nothing to put back");
@@ -323,6 +327,7 @@ test("the client's canvas is moved to the stage, and the page scrolled back to w
     document.activeElement = null;
     await mine.run("v1");
     observer.cb([]);
+    assert.equal(host.kids.length, 3, "still moved to the stage");
     assert.deepEqual(scrolls, [], "not the canvas's focus: left as it is");
     // A start that throws after the canvas came and took the focus still puts the page back.
     const broken = createLiveStage({ host, game: {
@@ -330,6 +335,7 @@ test("the client's canvas is moved to the stage, and the page scrolled back to w
       reload_pack() {} }, info: {} });
     await assert.rejects(broken.run("v1"), /no GPU/);
     observer.cb([]);
+    assert.equal(host.kids.length, 4);
     assert.deepEqual(scrolls, [[30, 500]]);
   } finally {
     Object.assign(globalThis, saved);
@@ -339,6 +345,7 @@ test("the client's canvas is moved to the stage, and the page scrolled back to w
 
 test("a frame copy that throws rejects, so whoever waits on it hears, not waits for good", async () => {
   const saved = { document: globalThis.document, HTMLCanvasElement: globalThis.HTMLCanvasElement, MutationObserver: globalThis.MutationObserver };
+  const had = new Set(Object.keys(saved).filter((k) => k in globalThis));
   const fake = {
     body: { children: [] },
     createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage() {}, getImageData: () => { throw new RangeError("IndexSizeError"); } }) }),
@@ -351,6 +358,7 @@ test("a frame copy that throws rejects, so whoever waits on it hears, not waits 
     await assert.rejects(s.frame(), /IndexSizeError/);
   } finally {
     Object.assign(globalThis, saved);
+    for (const k of Object.keys(saved)) if (!had.has(k)) delete globalThis[k];
   }
 });
 
@@ -392,6 +400,7 @@ test("the stage is shown over the page while its frame is taken, and put back af
 
 test("the stage reloads quietly where the client can, and says how it reloaded", async () => {
   const saved = { document: globalThis.document, HTMLCanvasElement: globalThis.HTMLCanvasElement, MutationObserver: globalThis.MutationObserver };
+  const had = new Set(Object.keys(saved).filter((k) => k in globalThis));
   Object.assign(globalThis, { document: { body: { children: [] } }, HTMLCanvasElement: class {}, MutationObserver: class { observe() {} disconnect() {} } });
   try {
     const calls = [];
@@ -406,11 +415,13 @@ test("the stage reloads quietly where the client can, and says how it reloaded",
     assert.deepEqual(calls, [["start", "v1"], ["reload", "v2"], ["start", "v1"], ["quiet", "v2"]]);
   } finally {
     Object.assign(globalThis, saved);
+    for (const k of Object.keys(saved)) if (!had.has(k)) delete globalThis[k];
   }
 });
 
 test("look values go to the running client as JSON, and its report of dropped keys comes back parsed", async () => {
   const saved = { document: globalThis.document, HTMLCanvasElement: globalThis.HTMLCanvasElement, MutationObserver: globalThis.MutationObserver, ossPreviewLook: globalThis.ossPreviewLook };
+  const had = new Set(Object.keys(saved).filter((k) => k in globalThis));
   Object.assign(globalThis, { document: { body: { children: [] } }, HTMLCanvasElement: class {}, MutationObserver: class { observe() {} disconnect() {} } });
   try {
     const calls = [];
@@ -434,6 +445,7 @@ test("look values go to the running client as JSON, and its report of dropped ke
     assert.equal(throws.setLook({ count: "6" }), "refused", "a throw is said, not passed on");
   } finally {
     Object.assign(globalThis, saved);
+    for (const k of Object.keys(saved)) if (!had.has(k)) delete globalThis[k];
   }
 });
 
