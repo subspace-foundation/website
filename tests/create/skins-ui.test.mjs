@@ -5,8 +5,9 @@
 
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { page, installDocument, tick } from "./dom.mjs";
+import { page, installDocument, tick, El } from "./dom.mjs";
 import { createSkinsView, newSkin, sheetPath, rollPath, starterArt, skinChecks } from "../../static/create/skins-page.js";
+import { createTrySkin, NO_HOOK, cantRun } from "../../static/create/try-skin.js";
 import { Editor } from "../../static/create/editor.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
 import { artRows, artFromRows, blank, decodePng, encodePng, frameOf, rollOf, sheetOf, turned, ART } from "../../static/create/skin-art.js";
@@ -552,4 +553,126 @@ test("reopened, the imported roll image is read from the pack", async () => {
   const out = await view.files();
   assert.deepEqual((await decodePng(out[1].data)).data, roll.data);
   assert.deepEqual(frameOf(await decodePng(out[0].data), 0).data, starterArt().data);
+});
+
+// "Try on the stage" (website#606), with the tried skins (try-skin.js) and a stand-in send.
+function withStage({ design, how = "sent" } = {}) {
+  const sent = [];
+  const { $, el, body } = page(["s-view"]);
+  undo = installDocument(body);
+  const ed = new Editor(structuredClone(design));
+  const session = { packId: "myzone.skins", version: "0.2.0", files: [], report: { manifest: {} } };
+  let why = null; // the page's blocked(): why no skin can be tried
+  const t = createTrySkin({ packId: () => session.packId, skins: () => ed.design.skins, blocked: () => why,
+    send: (json) => { sent.push(JSON.stringify(json)); return how; } });
+  const stage = {
+    parts: t.parts,
+    get tried() { return t.tried; },
+    get usable() { return t.usable; },
+    text: () => t.text(),
+    tryOn: (part, skin, ship) => t.tryOn(part, skin, ship),
+    takeOff: () => t.takeOff(),
+  };
+  const view = createSkinsView({ host: $("s-view"), el, ed: () => ed, session: () => session, stage });
+  ed.onChange(() => view.render());
+  return { $, ed, view, sent, t, block: (w) => { why = w; view.stageChanged(); } };
+}
+
+test("try on the stage: your ship or the other one, as a ship the skin lists; Take skins off", async () => {
+  const skin = { ...newSkin(BLANK_DESIGN), ships: [1, 5] };
+  const { $, ed, view, sent } = withStage({ design: { ...BLANK_DESIGN, skins: [skin] } });
+  await view.open();
+  const opts = (id) => $(id).children.map((o) => [o.value, o.textContent]);
+  assert.deepEqual(opts("s-try-part"), [["me", "Your ship"], ["other", "The other ship"]]);
+  assert.deepEqual(opts("s-try-ship"), [["1", "Javelin"], ["5", "Weasel"]], "only the ships it lists");
+  assert.equal($("s-try-off").disabled, true, "nothing tried yet");
+  assert.equal($("s-try-status").textContent, "");
+  await $("s-try").fire("click");
+  await tick();
+  assert.deepEqual(sent, [`{"me":{"ship":1,"sheet":${skin.id}}}`], "your ship, as the first ship it lists");
+  assert.equal($("s-try-status").textContent, `Your ship: ${skin.name} on the Javelin.`);
+  assert.equal($("s-try-off").disabled, false);
+  $("s-try-part").value = "other";
+  await $("s-try-part").fire("change");
+  $("s-try-ship").value = "5";
+  await $("s-try-ship").fire("change");
+  await $("s-try").fire("click");
+  await tick();
+  assert.equal(sent.at(-1), `{"me":{"ship":1,"sheet":${skin.id}},"other":{"ship":5,"sheet":${skin.id}}}`);
+  $("s-try-ship").value = "1";
+  await $("s-try-ship").fire("change");
+  // The Javelin unticked: the ship list and choice follow, and the tried Javelin is said to be drawn stock.
+  ed.change((d) => { d.skins[0].ships = [5]; });
+  assert.deepEqual(opts("s-try-ship"), [["5", "Weasel"]]);
+  assert.match($("s-try-status").textContent, /on the Javelin, which it no longer lists, so the Javelin is drawn stock/);
+  $("s-try-part").value = "me";
+  await $("s-try-part").fire("change");
+  await $("s-try").fire("click");
+  await tick();
+  assert.equal(sent.at(-1), `{"me":{"ship":5,"sheet":${skin.id}},"other":{"ship":5,"sheet":${skin.id}}}`, "a try sends a ship it lists now");
+  await $("s-try-off").fire("click");
+  await tick();
+  assert.equal(sent.at(-1), "{}");
+  assert.equal($("s-try-off").disabled, true);
+  assert.equal($("s-try-status").textContent, "");
+});
+
+test("try on the stage: a skin with no ship can't be tried; a client without try_skin is said; no stage, no block", async () => {
+  const skin = { ...newSkin(BLANK_DESIGN), ships: [] };
+  const { $, view, sent } = withStage({ design: { ...BLANK_DESIGN, skins: [skin] }, how: "unsupported" });
+  await view.open();
+  assert.equal($("s-try").disabled, true);
+  assert.equal($("s-try-ship").children.length, 0);
+  assert.match($("s-try-status").textContent, /^To try this skin, pick a ship that may wear it/);
+  assert.deepEqual(sent, []);
+  const other = withStage({ design: { ...BLANK_DESIGN, skins: [newSkin(BLANK_DESIGN)] }, how: "unsupported" });
+  await other.view.open();
+  await other.$("s-try").fire("click");
+  await tick();
+  assert.match(other.$("s-try-status").textContent, /can't try skins: it has no try_skin/);
+  other.view.stageChanged();
+  assert.match(other.$("s-try-status").textContent, /no try_skin/, "the line is kept as the stage has it");
+  const { $: $none, view: plain } = setup();
+  await plain.open();
+  assert.equal($none("s-try"), null, "without a stage, the tab has no try block");
+});
+
+test("try on the stage with a client that has no try_skin: the controls are off and the note shows at once; a click records nothing", async () => {
+  const skin = { ...newSkin(BLANK_DESIGN), ships: [0, 1] };
+  const { $, view, sent, t, block } = withStage({ design: { ...BLANK_DESIGN, skins: [skin] } });
+  await view.open();
+  assert.equal($("s-try").disabled, false, "before the client loads, trying is on");
+  block(NO_HOOK); // the client loaded without try_skin: the page calls stageChanged
+  for (const id of ["s-try", "s-try-off", "s-try-part", "s-try-ship"]) assert.equal($(id).disabled, true, id);
+  assert.equal($("s-try-status").textContent, NO_HOOK, "said before any click");
+  await $("s-try").fire("click"); // a click that gets through anyway
+  await tick();
+  assert.deepEqual(t.tried, { me: null, other: null }, "nothing recorded");
+  assert.deepEqual(sent, [], "nothing sent");
+  assert.equal($("s-try-off").disabled, true);
+  view.render();
+  assert.equal($("s-try").disabled, true, "still off after the tab is drawn again");
+  assert.equal($("s-try-status").textContent, NO_HOOK);
+  block(cantRun("This browser has no WebAssembly."));
+  assert.match($("s-try-status").textContent, /^The live client can't run here, so skins can't be tried on it\. This browser has no WebAssembly\./, "why the client can't run, not a button to press");
+  block(null);
+  assert.equal($("s-try").disabled, false, "a client with the hook turns them on");
+});
+
+test("try on the stage: one status element for the tab's life, and Take skins off hands the focus to Try", async () => {
+  const skin = { ...newSkin(BLANK_DESIGN), ships: [0] };
+  const { $, view } = withStage({ design: { ...BLANK_DESIGN, skins: [skin] } });
+  await view.open();
+  const status = $("s-try-status");
+  await $("s-try").fire("click");
+  await tick();
+  assert.equal($("s-try-status"), status, "the same element, its text changed");
+  assert.match(status.textContent, /^Your ship: /);
+  view.render();
+  assert.equal($("s-try-status"), status);
+  $("s-try-off").focus();
+  await $("s-try-off").fire("click");
+  await tick();
+  assert.equal($("s-try-off").disabled, true);
+  assert.equal(El.focused, $("s-try"), "the focus goes to Try, not to the button that turned itself off");
 });

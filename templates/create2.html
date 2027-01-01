@@ -148,7 +148,8 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
       <div class="c2-stage c2-live" id="e-live" hidden></div>
       <div class="c2-stage" id="e-stage"><canvas id="e-canvas" width="1280" height="720" tabindex="0" aria-label="Stage: a sketch of where each element sits. Click to select, drag to move, arrow keys to nudge."></canvas></div>
       <div class="c2-scene" id="e-scene" hidden>
-        <label class="c2-screen">Scene <select id="e-scenes"></select></label>
+        <label class="c2-screen">Scene <select id="e-scenes" aria-describedby="e-scene-note"></select></label>
+        <span class="c2-note c2-scenenote" id="e-scene-note" role="status"></span>
         <span class="c2-toollabel">Make it happen:</span>
         <span class="c2-seg" id="e-events"></span>
         <span class="c2-seg"><input id="e-arena" class="c2-in" value="gg" maxlength="200" aria-label="Arena message text">

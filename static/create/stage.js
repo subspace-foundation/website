@@ -1,7 +1,7 @@
 // The pack creator's live stage: the SubSpace Foundation Client's browser build, run offline on the
 // pack being made (oss-client's preview export: start_preview, reload_pack, fire and the
-// ossPreviewStats callback; reload_pack_quiet, the stats' music and last_sound, and set_look with
-// its ossPreviewLook report where the build has them). The build puts the client at /create/client/ when it has it. Nothing
+// ossPreviewStats callback; reload_pack_quiet, the stats' music and last_sound, set_look with
+// its ossPreviewLook report, and try_skin with the "pair" scene, where the build has them). The build puts the client at /create/client/ when it has it. Nothing
 // goes over the network but fetching the client itself. The meters and the support checks are
 // plain functions, tested in node.
 
@@ -142,7 +142,59 @@ export const EVENTS = [
   { id: "flag", label: "Flag win", fire: [["flag_victory", "0 1000"]] },
   { id: "goal", label: "Goal", fire: [["goal", "0"]] },
 ];
-export const SCENES = [{ id: "solo", label: "Solo: the built-in map, your ship alone" }];
+// "pair" first, so the stage starts in it: a client without try_skin refuses it, and the page
+// starts that one in "solo" instead (try-skin.js sceneFor).
+export const SCENES = [
+  { id: "pair", name: "Pair", label: "Pair: the built-in map, your ship and a second one parked near it" },
+  { id: "solo", name: "Solo", label: "Solo: the built-in map, your ship alone" },
+];
+/** Where the Scene choice is kept in this browser. */
+export const SCENE_KEY = "foundation-pack-creator:scene";
+
+/**
+ * The stage's Scene select. The client takes its scene once, as it starts (start_preview), so:
+ * - before it starts, the choice is the scene it starts in;
+ * - once it runs (`started(scene, canPair)`), a different choice is kept for the next start, and
+ *   `note` says it applies after a reload of the page;
+ * - a client without try_skin has no "pair" (it refuses it): the option goes, and the note says so.
+ * The choice is kept in `storage` (this browser); one it doesn't hold is the first scene.
+ */
+export function createScenePicker({ select, note, el, storage = null }) {
+  let running = null, canPair = true;
+  let saved = null;
+  try { saved = storage?.getItem(SCENE_KEY) ?? null; } catch { /* storage blocked: the default */ }
+  select.replaceChildren(...SCENES.map((x) => el("option", { value: x.id, textContent: x.label })));
+  let choice = SCENES.some((x) => x.id === saved) ? saved : SCENES[0].id;
+  select.value = choice;
+  const name = (id) => SCENES.find((x) => x.id === id)?.name ?? id;
+  function say() {
+    const lines = [];
+    if (running && !canPair) lines.push("This build of the client has no Pair scene (it has no try_skin), so the stage runs Solo.");
+    else if (running && choice !== running) lines.push(`The client runs ${name(running)}: ${name(choice)} starts when you reload the page.`);
+    note.textContent = lines.join(" ");
+  }
+  select.addEventListener("change", () => {
+    choice = select.value;
+    try { storage?.setItem(SCENE_KEY, choice); } catch { /* kept for this visit only */ }
+    say();
+  });
+  return {
+    /** The scene chosen, for the client to start in. */
+    chosen: () => choice,
+    /** The client started in `scene`; `pair` says whether it has the "pair" scene. */
+    started(scene, pair) {
+      running = scene;
+      canPair = pair;
+      if (!pair) {
+        for (const o of [...select.children]) if (o.value === "pair") o.remove();
+        select.value = scene;
+        select.disabled = true;
+      }
+      say();
+    },
+    get running() { return running; },
+  };
+}
 
 /** The stage's timed kills: "I kill ×N, every T s". Seconds between kills for events fired one by one. */
 export const TIMED = { n: { min: 2, max: 10, value: 3 }, every: { min: 0.2, max: 5, step: 0.1, value: 1 } };
@@ -377,6 +429,20 @@ export function createLiveStage({ host, base = "/create/client/", onStats, onLoo
       if (!started) return null;
       if (typeof game.set_look !== "function") return "unsupported";
       try { game.set_look(JSON.stringify(values)); } catch { return "refused"; }
+      return "sent";
+    },
+    /** Whether the loaded build has the preview export `name` (a function), such as "try_skin". */
+    has(name) { return typeof game?.[name] === "function"; },
+    /**
+     * Tries skins from the pack on the stage's ships: `values` is { me, other }, each
+     * { ship, sheet } (try-skin.js skinsToSend), and each call replaces the last ({} takes them
+     * off). "sent", "unsupported" for a build without try_skin, "refused" if it threw, or null
+     * while the client isn't running.
+     */
+    trySkin(values) {
+      if (!started) return null;
+      if (typeof game.try_skin !== "function") return "unsupported";
+      try { game.try_skin(JSON.stringify(values)); } catch { return "refused"; }
       return "sent";
     },
     /**
