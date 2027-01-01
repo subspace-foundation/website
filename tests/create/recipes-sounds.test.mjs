@@ -44,6 +44,16 @@ test("the first answers: a rising tone when I make a kill and a falling one when
   assert.deepEqual(parts.made.map((m) => m.where), ["Assets, sounds: events-mykill.wav", "Assets, sounds: events-mydeath.wav", "When tab, Rules", "When tab, Rules"]);
 });
 
+test("the Made list names a moment with its setting", async () => {
+  const parts = await build(answers({ on: { mykill: false, mydeath: false, streak: true, message: true, key: true }, streak: 4, text: " Round over ", key: "F11" }));
+  assert.deepEqual(parts.made.filter((m) => m.what.startsWith("Rule")).map((m) => m.what), [
+    "Rule r1: plays its sound when “My streak reaches 4”",
+    "Rule r2: plays its sound when “An arena message says ‘Round over’”",
+    "Rule r3: plays its sound when “I press F11”",
+  ]);
+  assert.equal(parts.made[0].what, "The sound for “My streak reaches 4”, a tone");
+});
+
 test("each moment's rule: its moment and its test", () => {
   const a = answers({ streak: 7, text: "  Round over ", key: "F11" });
   const rule = (id) => eventRule(EVENT_MOMENTS.find((m) => m.id === id), a);

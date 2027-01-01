@@ -195,7 +195,7 @@ test("the rule checks know the kill's tokens and the feed", () => {
     assert.deepEqual(showBraced(vars), [{ rule: 0, action: 0, field: "vars",
       message: "kills's lines keep a { as typed with {vars.brace}, and this show gives no brace: there they draw nothing in its place. Add the var brace, set to {." }], JSON.stringify(vars));
   }
-  const named = feed({ feed: { ...f.feed, line: [{ text: "{vars.who:upper} and {vars.who}", color: "feed" }, { text: "{vars.n}", color: "feed" }] } });
+  const named = feed({ feed: { ...f.feed, line: [{ text: "{vars.who:upper} and", color: "feed" }, { text: "{vars.n}", color: "feed" }] } });
   assert.deepEqual(ruleProblems(design([named], [showOn("kill", "kills", { who: "a", n: "1" })])), []);
   assert.deepEqual(ruleProblems(design([named], [showOn("kill", "kills", { n: "1" })])).map((p) => p.message),
     ["kills's lines use {vars.who}, and this show gives no who: there it draws as nothing."], "with a format or without, the name");

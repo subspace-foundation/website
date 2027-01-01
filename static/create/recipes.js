@@ -1306,7 +1306,7 @@ export const eventsOn = (a) => EVENT_MOMENTS.filter((m) => a.on?.[m.id] === true
 /** A moment as the Made list says it, with its setting: "My streak reaches 5". */
 export function eventName(m, a) {
   if (m.id === "streak") return `My streak reaches ${clampInt(a.streak, EVENT_STREAK.min, EVENT_STREAK.max, 5)}`;
-  if (m.id === "message") return `An arena message says “${String(a.text ?? "").trim()}”`;
+  if (m.id === "message") return `An arena message says ‘${String(a.text ?? "").trim()}’`;
   if (m.id === "key") return `I press ${a.key}`;
   return m.label;
 }
