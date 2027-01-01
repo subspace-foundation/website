@@ -921,9 +921,12 @@ export async function showFeatures(z, body, ctx) {
   const zid = encodeURIComponent(z.zone_id);
 
   let cat = await call(`/api/me/zones/${zid}/catalogue`);
-  // asked together, so a slow answer to one doesn't hold up the others
-  const [installed, arenasR, packsR] = await Promise.all([
-    ask(z.zone_id, "list_features"), ask(z.zone_id, "list_arenas"), ask(z.zone_id, "list_zone_packs")]);
+  // asked together; the bundles show once list_features and list_arenas answer, and the zone packs
+  // part joins when list_zone_packs does, so a slow answer to it doesn't hold up the bundles
+  const featsAsked = ask(z.zone_id, "list_features");
+  const arenasAsked = ask(z.zone_id, "list_arenas");
+  const packsAsked = ask(z.zone_id, "list_zone_packs");
+  const [installed, arenasR] = await Promise.all([featsAsked, arenasAsked]);
   if (left() || !installed || !arenasR || (cat && ctx.common(cat))) return;
   say(vstate, "");
   const arenas = arenasR.ok ? ((arenasR.data.ok && arenasR.data.ok.arenas) || []) : [];
@@ -937,8 +940,10 @@ export async function showFeatures(z, body, ctx) {
   manage.hidden = true;
   const add = el("section", "set-sec fx-catalogue");
   body.append(inst, zpSec, manage, add);
-  let zonePacks = zonePacksOf(packsR);
+  let packsR = null; // list_zone_packs' answer, once it comes
+  let zonePacks = [];
   let feats = []; // the installed features, as list_features last said
+  let refreshLook = null; // an open zone pack Look's bundle-overlap note, said again on each redraw
   let busy = ""; // the id being updated, so its row says the old version still runs
 
   let blocked = Boolean(cat && cat.ok && cat.data && cat.data.blocked);
@@ -948,6 +953,12 @@ export async function showFeatures(z, body, ctx) {
   renderInstalled(installed);
   renderCatalogue();
   openAsked(ctx.open || {});
+  packsAsked.then((r) => {
+    if (left()) return;
+    packsR = r;
+    zonePacks = zonePacksOf(r);
+    renderZonePacks();
+  });
 
   /** "&add=<id>" or "&update=<id>" (the Add to my zone button on a feature's page): that feature's
       Add or Update opens at once, when the catalogue says it can. Otherwise the catalogue's own row
@@ -976,10 +987,12 @@ export async function showFeatures(z, body, ctx) {
   }
 
   /** The installed bundles, and the zone packs after them, whose Look buttons go off while the
-      zone is blocked: each time list_features is read again. */
+      zone is blocked: each time list_features is read again. An open zone pack Look's note of the
+      bundles carrying its pack is said again too. */
   function renderInstalled(r) {
     renderBundles(r);
     renderZonePacks();
+    if (refreshLook) refreshLook();
   }
 
   function renderBundles(r) {
@@ -1286,6 +1299,7 @@ export async function showFeatures(z, body, ctx) {
   }
 
   function openManage(title) {
+    refreshLook = null;
     manage.hidden = false;
     manage.replaceChildren(heading(title, "fx-manage-h"));
     const panel = el("div", "fx-add fx-panel");
@@ -1296,16 +1310,17 @@ export async function showFeatures(z, body, ctx) {
   }
 
   function closeManage() {
+    refreshLook = null;
     manage.hidden = true;
     manage.replaceChildren();
   }
 
-  /** When the zone turns out to be blocked, an open Configure, Update, Remove or Add panel can do
-      nothing more: its controls go off (Cancel, Done and Back stay) and it says why. */
+  /** When the zone turns out to be blocked, an open Configure, Update, Remove, Look or Add panel can
+      do nothing more: its controls go off (Cancel, Done, Back and Close stay) and it says why. */
   function lockPanels() {
     for (const panel of [manage.hidden ? null : manage, add.querySelector(".fx-add")]) {
       if (!panel || panel.querySelector(".fx-locked")) continue;
-      for (const b of panel.querySelectorAll("button")) if (!["Cancel", "Done", "Back"].includes(b.textContent)) b.disabled = true;
+      for (const b of panel.querySelectorAll("button")) if (!["Cancel", "Done", "Back", "Close"].includes(b.textContent)) b.disabled = true;
       for (const i of [...panel.querySelectorAll("input"), ...panel.querySelectorAll("select"), ...panel.querySelectorAll("textarea")]) i.disabled = true;
       const note = el("p", "notice fx-blocked fx-locked", "The zone is now blocked, so this cannot go on. Its operator has to repair the zone on the server first.");
       const box = panel.querySelector(".fx-panel") || panel;
@@ -1408,6 +1423,7 @@ export async function showFeatures(z, body, ctx) {
     };
     if (pick) pick.addEventListener("change", showNote);
     showNote();
+    refreshLook = showNote; // list_features read again: the bundles carrying this pack may differ
   }
 
   async function reread() {
