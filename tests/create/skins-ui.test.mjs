@@ -6,7 +6,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { page, installDocument, tick } from "./dom.mjs";
-import { createSkinsView, newSkin, sheetPath, rollPath, starterArt } from "../../static/create/skins-page.js";
+import { createSkinsView, newSkin, sheetPath, rollPath, starterArt, skinChecks } from "../../static/create/skins-page.js";
 import { Editor } from "../../static/create/editor.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
 import { artRows, artFromRows, blank, decodePng, encodePng, frameOf, rollOf, sheetOf, turned, ART } from "../../static/create/skin-art.js";
@@ -51,6 +51,26 @@ test("a stroke is one undo step in the design editor's undo; mirror draws both h
   view.setTool("pen", "#00ff00");
   view.apply(0, 0);
   assert.deepEqual(pixel(view.art(), 35, 0), [0, 255, 0, 255], "mirrored to the other side");
+});
+
+test("a stroke doesn't check the sheet and roll frames at each pixel, only once it ends", async () => {
+  const { $, ed, view } = setup();
+  await view.open();
+  // What one check costs here (the sheet and all 400 roll frames), to measure the stroke against.
+  let t = performance.now();
+  skinChecks(starterArt());
+  const one = performance.now() - t;
+  view.setTool("erase");
+  view.beginStroke();
+  t = performance.now();
+  view.strokeTo(0, 18);
+  view.strokeTo(35, 18); // 36 pixels, through the hull
+  const stroke = performance.now() - t;
+  assert.ok(stroke < one * 8, `36 pixels took ${stroke.toFixed(1)} ms; one check takes ${one.toFixed(1)} ms`);
+  assert.equal(pixel(artFromRows(ed.design.skins[0].art), 18, 18)[3], 255, "the design is untouched until the stroke ends");
+  view.endStroke();
+  assert.equal(pixel(view.art(), 18, 18)[3], 0);
+  assert.equal(pixel(artFromRows(ed.design.skins[0].art), 18, 18)[3], 0, "the design has the stroke once it ends");
 });
 
 test("fill floods a colour, pick takes one and goes back to the pen, and changes reach the checks", async () => {
@@ -247,7 +267,7 @@ test("with no roll image to show, the viewer draws the frame level and says so",
 test("a sheet at a skin's path that isn't a skin here is named, with what a save does to it", async () => {
   const { $, view } = setup({ manifest: { ship_sheet: [{ id: 4, asset: "assets/skins/skin4.png", skin_ships: [0] }, { id: 9, asset: "assets/hull.png" }] } });
   await view.open();
-  assert.match($("s-dropped").textContent, /^Sheet 4 \(assets\/skins\/skin4\.png\) isn't a skin here, so a save leaves it and its file out/);
+  assert.match($("s-dropped").textContent, /^Not skins here, so a save leaves it out: sheet 4 \(assets\/skins\/skin4\.png\)\. The files under assets\/skins\/ belong to this tab\./);
   assert.match($("s-view").textContent, /Also in manifest\.toml: sheet 9\./);
 });
 

@@ -19,13 +19,14 @@
 //
 // The files at assets/skins/skin<id>.png and skin<id>-roll.png belong to this tab: a save writes
 // them for the design's skins only, and drops a [[ship_sheet]] row that names one for a sheet id
-// no skin has (a skin removed). The pack's other sheets are kept as written.
+// no skin has (a skin removed). The pack's other sheets are kept as written, less a roll_asset at
+// one of these paths. The tab names what a save leaves out.
 //
 // The art is in the design, so the editor's undo takes back a stroke as it takes back a name. A
 // save writes the sheet (assets/skins/skin<id>.png, frame 0 the art) and the roll image
 // (assets/skins/skin<id>-roll.png) afresh from it, with the manifest's [[ship_sheet]] tables (the
-// pack's other sheets kept as written) and cosmetic = true. A skin with no art in its design (written
-// by hand) takes its art from its sheet's frame 0.
+// pack's other sheets kept as written). A skin with no art in its design (written by hand) takes
+// its art from its sheet's frame 0.
 //
 // The stock ships' art is never loaded here: a skin is drawn, imported or recoloured from the
 // author's own pictures.
@@ -62,7 +63,7 @@ export function skinRow(skin, { roll = false } = {}) {
   return {
     id: skin.id, ...(named ? { name: skin.name } : {}), asset: sheetPath(skin.id),
     ...(roll ? { roll_asset: rollPath(skin.id) } : {}),
-    skin_ships: [...skin.ships].sort((a, b) => a - b),
+    skin_ships: [...new Set(skin.ships)].filter((n) => Number.isInteger(n) && n >= 0 && n < SHIPS.length).sort((a, b) => a - b),
   };
 }
 
@@ -82,7 +83,24 @@ export const writtenSkins = (design) => (design.skins ?? []).filter((s) => Array
 /** The manifest's sheets a save keeps as written: not a skin's id, and not at a skin's path. */
 export function otherSheetsOf(design, manifestSheets) {
   const mine = new Set((design.skins ?? []).map((s) => s.id));
-  return (Array.isArray(manifestSheets) ? manifestSheets : []).filter((s) => !mine.has(s?.id) && !isSkinFile(String(s?.asset ?? "")));
+  return (Array.isArray(manifestSheets) ? manifestSheets : [])
+    .filter((s) => !mine.has(s?.id) && !isSkinFile(String(s?.asset ?? "")))
+    .map((s) => (isSkinFile(String(s?.roll_asset ?? "")) ? Object.fromEntries(Object.entries(s).filter(([k]) => k !== "roll_asset")) : s));
+}
+
+/**
+ * What a save leaves out under assets/skins/ (that path is the tab's): the manifest's sheets there
+ * that no skin has, and the pack's files there for no skin written. [] for a design without a skins
+ * list, whose save leaves the pack's sheets and files as they are.
+ */
+export function leftOut(design, manifestSheets, packFiles) {
+  if (!Array.isArray(design.skins)) return [];
+  const written = new Set(writtenSkins(design).map((s) => s.id));
+  const idOf = (path) => Number(/skin(\d+)(?:-roll)?\.png$/.exec(path)?.[1]);
+  const rows = (Array.isArray(manifestSheets) ? manifestSheets : []).filter((x) => !written.has(x?.id) && isSkinFile(String(x?.asset ?? "")));
+  const named = new Set(rows.map((x) => x.asset));
+  const loose = (packFiles ?? []).map((f) => f.path).filter((p) => isSkinFile(p) && !written.has(idOf(p)) && !named.has(p));
+  return [...rows.map((x) => `sheet ${x.id} (${x.asset})`), ...loose];
 }
 
 /** Whether the pack is written cosmetic: the author's choice, else the manifest's as written. */
@@ -95,8 +113,11 @@ export function notCosmetic(design) {
   return parts.join(", ");
 }
 
-// What the zone's settings can't hold: a comment starts at ";", a line ends a value.
+// What the zone's settings can't hold: a comment starts at ";", a line ends a value. The server
+// reads global.conf as Latin-1, so a letter beyond plain ASCII, saved as UTF-8, comes out garbled.
 const CONFIG_BAD = /[;\n\r]/;
+const ASCII = /^[\x20-\x7e]*$/;
+const NOT_ASCII = "Use plain letters, digits and punctuation (ASCII) for the zone's settings: the server reads global.conf as Latin-1, so other letters come out garbled.";
 
 /** A skin's problems, [{ field, message }]: its name, ships, squad and id (`all` is every skin). */
 export function skinProblems(skin, all = [skin]) {
@@ -108,12 +129,17 @@ export function skinProblems(skin, all = [skin]) {
     out.push({ field: "name", message: "A skin's name doesn't start or end with a space: the zone's settings would drop it." });
   else if (CONFIG_BAD.test(name))
     out.push({ field: "name", message: 'A skin\'s name has no ";": in the zone\'s settings, it starts a comment.' });
+  else if (!ASCII.test(name))
+    out.push({ field: "name", message: NOT_ASCII });
   if (!Array.isArray(skin.ships) || !skin.ships.length)
     out.push({ field: "ships", message: "Pick at least one ship that may wear it." });
+  else if (skin.ships.some((n) => !Number.isInteger(n) || n < 0 || n >= SHIPS.length) || new Set(skin.ships).size !== skin.ships.length)
+    out.push({ field: "ships", message: "Each ship is 0 (Warbird) to 7 (Shark), named once: design.lua has others." });
   if (skin.access === "squad") {
     const sq = typeof skin.squad === "string" ? skin.squad.trim() : "";
     if (!sq) out.push({ field: "squad", message: "Name the squad whose members may wear it." });
     else if (/[;=:\[\]\n\r]/.test(sq)) out.push({ field: "squad", message: 'A squad name for the settings has no ";", "=", ":", "[" or "]".' });
+    else if (!ASCII.test(sq)) out.push({ field: "squad", message: NOT_ASCII });
   }
   if (!Number.isInteger(skin.id) || skin.id < 1 || skin.id > 65535)
     out.push({ field: "id", message: "A skin's sheet id is a whole number from 1 to 65535." });
@@ -399,7 +425,9 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
       for (const px of mirror ? [x, ART - 1 - x] : [x]) next.data.set(rgba, (y * ART + px) * 4);
     }
     if (next.data.every((v, i) => v === art.data[i])) return;
-    if (stroke) { arts.set(id, next); touched(id); drawArt(); return; }
+    // In a stroke, only the art and the preview are drawn: the checks (the sheet and all 400 roll
+    // frames, tens of milliseconds) are made once, when it ends.
+    if (stroke) { arts.set(id, next); drawArt(); return; }
     setArt(id, next);
   }
 
@@ -484,9 +512,11 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
     drawView();
   }
   function drawView() {
-    const art = arts.get(selected), c = checkOf(selected);
+    const art = arts.get(selected), c = stroke ? checks.get(selected)?.c : checkOf(selected);
     if (!viewCanvas || !art) return;
-    const img = rolledShown() && c?.rollImg ? frameOf(c.rollImg, frame, block)
+    // Made roll frames are drawn from the art as it is (in a stroke, too); an imported roll image as imported.
+    const made = skinOf(selected)?.roll === "made";
+    const img = rolledShown() && !made && c?.rollImg ? frameOf(c.rollImg, frame, block)
       : rolledShown() ? turned(banked(art, ROLL_STEPS[block]), frame * 9)
       : turned(art, frame * 9);
     paint(viewCanvas, img);
@@ -495,7 +525,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
   }
   // A bank is drawn from the roll image in use, or made from the art (failing frames and all, so the
   // author sees them); with no roll image to show, the frame is drawn level and says so.
-  const rolledShown = () => block >= 0 && (skinOf(selected)?.roll === "made" || !!checkOf(selected)?.rollImg);
+  const rolledShown = () => block >= 0 && (skinOf(selected)?.roll === "made" || !!(stroke ? checks.get(selected)?.c : checkOf(selected))?.rollImg);
   const frameLabel = () => `Frame ${frame} (${frame * 9}°)${rolledShown() ? `, rolled ${rollWords(block)}` : block >= 0 ? ", level: no roll image to show" : ", level"}`;
 
   function tick() {
@@ -579,9 +609,8 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
     const design = ed()?.design ?? {};
     const sheets = session()?.report?.manifest?.ship_sheet;
     const others = otherSheetsOf(design, sheets);
-    const mine = new Set((design.skins ?? []).map((x) => x.id));
-    const dropped = (Array.isArray(sheets) ? sheets : []).filter((x) => !mine.has(x?.id) && isSkinFile(String(x?.asset ?? "")));
-    const out = dropped.length ? [el("p", { class: "c2-note c2-lwarn", id: "s-dropped", textContent: `${dropped.map((x) => `Sheet ${x?.id} (${x?.asset})`).join(", ")} ${dropped.length === 1 ? "isn't a skin" : "aren't skins"} here, so a save leaves ${dropped.length === 1 ? "it and its file" : "them and their files"} out: the files under ${SKIN_DIR}/ belong to this tab. To keep one, undo its removal, or move its file and row elsewhere.` })] : [];
+    const dropped = leftOut(design, sheets, session()?.files);
+    const out = dropped.length ? [el("p", { class: "c2-note c2-lwarn", id: "s-dropped", textContent: `Not skins here, so a save leaves ${dropped.length === 1 ? "it" : "them"} out: ${dropped.join(", ")}. The files under ${SKIN_DIR}/ belong to this tab. To keep one, undo its removal, or move it (and its row) elsewhere.` })] : [];
     if (!others.length) return out;
     return [...out, el("p", { class: "c2-note", textContent: `Also in manifest.toml: ${others.map((x) => `sheet ${x?.id}${x?.name ? ` (${x.name})` : ""}`).join(", ")}. They're kept as written; once a skin is saved, manifest.toml's [[ship_sheet]] tables are written afresh, so comments inside them aren't kept.` })];
   }
