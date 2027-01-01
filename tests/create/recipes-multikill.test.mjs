@@ -98,6 +98,10 @@ test("each answer changes the rules, sounds and banner as it says", async () => 
   // A burst from past the top starts at the top.
   const b = await build(answers({ top: 4, burstFrom: 9 }));
   assert.deepEqual(tierRules(b).map((r) => r.actions.some((x) => x.act === "burst")), [false, false, true]);
+  // The banner fits its widest count line: with one-letter titles, 10 IN A ROW is wider than 9 IN A ROW.
+  const short = Object.fromEntries(MULTI_TIERS.map((t) => [t, "X"]));
+  const widthTo = async (top) => (await build(answers({ top, titles: short }))).elements[0].panel.w;
+  assert.ok(await widthTo(10) > await widthTo(9), `${await widthTo(10)} > ${await widthTo(9)}`);
   // The look and place are the streak banner's.
   for (const shape of BANNER_SHAPES) for (const size of BANNER_SIZES) for (const anchor of ["top", "bottom-left"]) {
     const look = { shape: shape.id, size: size.id, anchor, color: "#102030", back: "#405060", seconds: 3.5 };

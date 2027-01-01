@@ -1685,7 +1685,6 @@ export const MULTI_KILL = {
     if (v?.kind === "rising") {
       tiers.forEach((t, i) => {
         const path = freeFile("sounds", `${fileStem}-${t}`, "wav", takenFiles, mine("files"));
-        takenFiles.add(path);
         const f = risingSound(i, path.slice(7, -4));
         files.push(f);
         soundFor.set(t, f.path);
