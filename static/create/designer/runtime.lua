@@ -1188,8 +1188,10 @@ function M.load(name)
   -- Every table in the list, in order and past a nil written there too (ipairs would stop at it),
   -- as the page's tab lists them. An id is a whole number from 1 to 255; of two with one id, the
   -- first is the effect, as the tab edits the first.
-  -- The keys are sorted, not counted up to the last: a huge key written by hand ([1e9]) costs
-  -- one entry, not a billion steps.
+  -- A key counts when it is a whole number from 1 up (not zero, negative, fractional or infinite);
+  -- one written by hand past the list ([1e9]) is read like the rest, in its place. The keys are
+  -- sorted, not counted up to the last, so a huge one costs one entry, not a billion steps; and
+  -- sorted, not left to pairs, whose order for keys written out of order Lua doesn't promise.
   local list = type(spec.name_effects) == 'table' and spec.name_effects or {}
   local keys = {}
   for k in pairs(list) do
