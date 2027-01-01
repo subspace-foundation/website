@@ -141,6 +141,36 @@ class OssPackAcceptsCreatorPacks(unittest.TestCase):
         self.assertNotIn("assets/skins/skin2-roll.png", names)
         self.assertEqual(build.read_pack(path).sha256, self.summary["skins"]["sha256"])
 
+    def test_a_cosmetic_start_is_a_pack_the_client_takes(self):
+        # "Start a cosmetic pack": the pack "Make the pack" makes passes as it is, at script API 2
+        # with the designer's files; the editor's first save, on the Skins tab, adds the first
+        # skin's sheet and made roll image, which oss-pack draws, and the pack is cosmetic.
+        made = self.out / "good" / "cosmetic-made.zip"
+        res = self.validate(made)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn(self.summary["cosmetic-made"]["sha256"], res.stdout)
+        with zipfile.ZipFile(made) as z:
+            names = set(z.namelist())
+            manifest = tomllib.loads(z.read("manifest.toml").decode("utf-8"))
+        self.assertEqual(manifest["api_version"], 2)
+        self.assertTrue({"scripts/designer/design.lua", "scripts/designer/runtime.lua", "scripts/main.lua"} <= names)
+
+        path = self.out / "good" / "cosmetic-start.zip"
+        res = self.validate(path)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn(self.summary["cosmetic-start"]["sha256"], res.stdout)
+        sid, name = self.summary["cosmetic-start"]["id"], self.summary["cosmetic-start"]["skin"]
+        self.assertIn(f'ship sheet id {sid} "{name}": assets/skins/skin{sid}.png, 40 frames of 36x36, a skin for Warbird,'
+                      f" roll image assets/skins/skin{sid}-roll.png\n", res.stdout)
+        self.assertNotIn("won't be drawn", res.stdout + res.stderr)
+        with zipfile.ZipFile(path) as z:
+            manifest = tomllib.loads(z.read("manifest.toml").decode("utf-8"))
+            design = z.read("scripts/designer/design.lua").decode("utf-8")
+        self.assertIs(manifest["cosmetic"], True)
+        self.assertEqual([s["id"] for s in manifest["ship_sheet"]], [sid])
+        self.assertIn("skins = {", design)
+        self.assertEqual(build.read_pack(path).sha256, self.summary["cosmetic-start"]["sha256"])
+
     def test_a_skin_removed_after_reopening_goes_with_its_sheet(self):
         # The skins pack opened again and its first skin removed: its row and its sheet go
         # together, so every sheet left is drawn and the creator reads its own pack back.

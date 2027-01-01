@@ -6,7 +6,7 @@
 
 import { Editor, GROUPS, KINDS, ANCHORS, groupOf, panelProblems, panelName } from "./editor.js";
 import { fieldsFor, fieldByKey, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES, EFFECTS, PANEL_FIELD } from "./help.js";
-import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf } from "./assets.js";
+import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf, PACK_LIMIT } from "./assets.js";
 import { layoutBoxes, panelBoxes, panelSize, offScreenAnywhere, SCREENS } from "./layout.js";
 import { writeDesign, withPack, isPanelGroup, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
@@ -94,12 +94,26 @@ export function skinsSet(design, manifest, rollOk) {
   return { ...(sheets ? { ship_sheet: sheets } : {}), ...cosmetic };
 }
 
-/** The line under the assets about the pack's size: { text, warn }, `warn` past the 2.5 MiB advice. */
+/**
+ * The line under the assets about the pack's size: { text, warn, over }, `warn` past the 2.5 MiB
+ * advice, `over` past the 4 MiB limit (a save is refused then: sizeRefusal).
+ */
 export function packSizeNote(bytes) {
+  const over = bytes > PACK_LIMIT;
   return {
-    text: `The pack is ${kib(bytes)} of 4 MiB. A pack an arena requires should be at most 2.5 MiB, so it downloads in a few seconds. Images are PNG or BMP; a grid font is an image of 16 × 6 cells. Sounds are WAV, WA2 or Ogg Vorbis.`,
+    text: `${over ? "Too big to save: " : ""}The pack is ${kib(bytes)} of 4 MiB. A pack an arena requires should be at most 2.5 MiB, so it downloads in a few seconds. Images are PNG or BMP; a grid font is an image of 16 × 6 cells. Sounds are WAV, WA2 or Ogg Vorbis.`,
     warn: bytes > PACK_AIM,
+    over,
   };
+}
+
+/**
+ * Why a pack of `bytes` isn't saved or downloaded, or null: past 4 MiB the client refuses it
+ * (pack-format, too_large), so the page keeps the last save instead of one that can't be used.
+ */
+export function sizeRefusal(bytes) {
+  if (bytes <= PACK_LIMIT) return null;
+  return `the pack would be ${kib(bytes)}, past the 4 MiB (4194304 bytes) a pack may be, so the game would refuse it. Remove or shrink an image or a sound; the last save is kept.`;
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ANCHOR_NAMES = {
@@ -280,8 +294,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     session.broken = opened.broken;
     // The look first: the editor's first render checks values bound to it against this pack's look.
     lookView.open();
-    makeEditor(opened.design, opened.scripts);
-    skinsReady = skinsView.open();
+    openDesignIn(opened.design, opened.scripts);
     if (startTab && !session.broken) tab = startTab;
     bitmaps.clear();
     for (const img of imagesIn(session.files)) loadBitmap(img.path);
@@ -306,6 +319,14 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     setMode(liveProblem ? "sketch" : mode);
     setTab(session.broken ? "files" : tab === "files" ? "files" : tab);
     if (session.changed) scheduleSave(0);
+  }
+
+  // The editor for a design and the scripts, and the Skins tab reading that design's skins (their
+  // sheets and roll images from the pack's files, where the design has no art): on opening a pack,
+  // and when design.lua reads again after a fix.
+  function openDesignIn(design, scripts) {
+    makeEditor(design, scripts);
+    skinsReady = skinsView.open();
   }
 
   // The editor for a design and the pack's own scripts, drawing the page on every change.
@@ -421,6 +442,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     try {
       const bytes = await bytesNow();
       lastZip = bytes.length;
+      const refused = sizeRefusal(bytes.length);
+      if (refused) { $("e-saved").textContent = `Not saved: ${refused}`; renderSize(); return; }
       if (live?.started && livePack === session.packId) {
         live.run(bytes).then((how) => {
           stageEvents.reloaded(how);
@@ -446,6 +469,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     if (details.bad) { details.show(true); throw new Error("fix the details first."); }
     clearTimeout(saveTimer);
     const bytes = await bytesNow();
+    const refused = sizeRefusal(bytes.length);
+    if (refused) { lastZip = bytes.length; renderSize(); throw new Error(refused); }
     const name = `${session.packId}-${session.version}.zip`;
     const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
     const a = el("a", { href: url, download: name });
@@ -948,7 +973,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   function renderSize() {
     const note = packSizeNote(lastZip);
     $("e-size").textContent = note.text;
-    $("e-size").classList.toggle("c2-warn", note.warn);
+    $("e-size").classList.toggle("c2-warn", note.warn && !note.over);
+    $("e-size").classList.toggle("c2-over", note.over);
   }
 
   async function addImages(fileList) {
@@ -1362,7 +1388,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     // design.lua reads again: the design opens, with the scripts as they are now.
     onFixed: (design) => {
       session.broken = null;
-      makeEditor(design, ed.scripts);
+      openDesignIn(design, ed.scripts);
       scheduleSave(0);
       setTab("design");
     },

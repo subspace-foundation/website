@@ -5,12 +5,13 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import {
   newSkin, skinRow, sheetsToWrite, otherSheetsOf, leftOut, isCosmetic, notCosmetic, skinProblems, shipsWords, skinsConfig, grantLines, starterArt, skinChecks,
-  sheetPath, rollPath, isSkinFile, NAME_MAX,
+  sheetPath, rollPath, isSkinFile, NAME_MAX, skinList, writtenSkins,
 } from "../../static/create/skins-page.js";
 import { skinsSet, skinsSave, savedSet } from "../../static/create/editor-page.js";
-import { startingDesign } from "../../static/create/new-design.js";
+import { startingDesign, makeNewPack } from "../../static/create/new-design.js";
 import { rewriteManifest, rewriteProblem, BLANK_DESIGN } from "../../static/create/open.js";
 import { writeDesign, readDesign } from "../../static/create/design.js";
 import { readToml } from "../../static/create/toml.js";
@@ -61,7 +62,7 @@ test("a save writes the manifest's other sheets as they are, then each skin's; n
   assert.deepEqual(savedSet({ set: { name: "A" } }, { cosmetic: true }), { name: "A", cosmetic: true });
 });
 
-test("a sheet at a skin's path that no skin has (a skin removed, the pack reopened) isn't kept, nor a skin for no ship", () => {
+test("a sheet at a skin's path that no skin has (a skin removed, the pack reopened) isn't kept; a skin for no ship keeps its files but no row", () => {
   // The pack as last saved: skins 1 and 2 written by the tab, and a sheet of the author's own.
   const manifest = [
     { id: 1, name: "Old", asset: "assets/skins/skin1.png", skin_ships: [0] },
@@ -77,7 +78,6 @@ test("a sheet at a skin's path that no skin has (a skin removed, the pack reopen
   const pack = ["assets/skins/skin1.png", "assets/skins/skin2.png", "assets/skins/skin3.png", "assets/skins/skin9-roll.png", "assets/hull.png"].map((path) => ({ path }));
   assert.deepEqual(leftOut(design, manifest, pack), [
     "sheet 1 (assets/skins/skin1.png): not a skin here",
-    "assets/skins/skin3.png: its skin has no ship (0 to 7) picked",
     "assets/skins/skin9-roll.png: not a skin here",
   ]);
   assert.deepEqual(leftOut(BLANK_DESIGN, manifest, pack), [], "no skins list: the save leaves them as they are");
@@ -95,6 +95,32 @@ test("a save's files and rows together: the tab's old files replaced, rows namin
   const none = skinsSave(BLANK_DESIGN, pack, [], {});
   assert.equal(none.files, pack, "no skins list: the pack's files as they are");
   assert.deepEqual(none.set, {});
+});
+
+test("the page opens the Skins tab with each design it opens: a pack, and design.lua once it reads again", async () => {
+  const src = await readFile(new URL("../../static/create/editor-page.js", import.meta.url), "utf8");
+  const body = (name) => {
+    const at = src.indexOf(`function ${name}(`);
+    assert.ok(at >= 0, name);
+    return src.slice(at, src.indexOf("\n  }\n", at));
+  };
+  assert.match(body("openDesignIn"), /makeEditor\(design, scripts\);\s*skinsReady = skinsView\.open\(\);/);
+  assert.match(body("open"), /openDesignIn\(opened\.design, opened\.scripts\)/);
+  const fixed = src.slice(src.indexOf("onFixed:"), src.indexOf("onBrokenText:"));
+  assert.match(fixed, /openDesignIn\(design, ed\.scripts\)/);
+  assert.equal(src.split("makeEditor(").length - 1, 2, "made only there (and defined): nothing makes an editor without the tab");
+});
+
+test("a keyed table for skins is no list: no skins written, none left out, and the pack's files as they are", () => {
+  const design = { skins: { a: skin({ id: 1 }) } };
+  assert.deepEqual(skinList(design), []);
+  assert.deepEqual(writtenSkins(design), []);
+  assert.equal(sheetsToWrite(design, []), null);
+  assert.deepEqual(otherSheetsOf(design, [{ id: 1, asset: "assets/hull.png" }]), [{ id: 1, asset: "assets/hull.png" }]);
+  assert.deepEqual(leftOut(design, [], [{ path: "assets/skins/skin1.png" }]), []);
+  assert.equal(newSkin(design).id, 1);
+  const pack = [{ path: "assets/skins/skin1.png", data: new Uint8Array([1]) }];
+  assert.equal(skinsSave(design, pack, [], {}).files, pack);
 });
 
 test("cosmetic is the author's choice: a skin never makes a pack cosmetic by itself", () => {
@@ -176,6 +202,37 @@ test("a cosmetic pack starts with one skin for the Warbird; a blank design with 
   assert.deepEqual(d.skins[0].ships, [0]);
   assert.equal(startingDesign(null), BLANK_DESIGN);
   assert.equal(BLANK_DESIGN.skins, undefined, "the blank design isn't changed");
+});
+
+test("Make the pack: a cosmetic start opens on the Skins tab with its files copied, so it saves at once", async () => {
+  const runtimeText = await readFile(new URL("../../static/create/designer/runtime.lua", import.meta.url), "utf8");
+  const fields = { pack_id: "me.looks", version: "0.1.0", name: "Looks", description: "Made.", authors: [] };
+  const made = await makeNewPack({ fields, kind: "cosmetic", runtimeText });
+  assert.equal(made.report.ok, true);
+  assert.equal(made.report.manifest.api_version, 2);
+  assert.deepEqual(Object.keys(made.editor).sort(), ["files", "packId", "recipe", "report", "tab"]);
+  assert.equal(made.editor.tab, "skins");
+  assert.equal(made.editor.packId, "me.looks");
+  assert.notEqual(made.editor.files, made.report.files, "a copy: the editor counts the pack changed and saves it");
+  assert.deepEqual(made.editor.files, made.report.files);
+  const design = readDesign(new TextDecoder().decode(made.report.files.find((f) => f.path === "scripts/designer/design.lua").data)).design;
+  assert.equal(design.cosmetic, true);
+  assert.deepEqual(design.skins.map((s) => [s.id, s.ships]), [[1, [0]]]);
+  // A blank design: the files as opened (nothing to save yet) and no tab; a recipe is passed on.
+  const blank = await makeNewPack({ fields, runtimeText, recipe: "timer" });
+  assert.equal(blank.editor.files, blank.report.files);
+  assert.equal("tab" in blank.editor, false);
+  assert.equal(blank.editor.recipe, "timer");
+  await assert.rejects(makeNewPack({ fields: { ...fields, version: "1" }, runtimeText }), /version/i);
+});
+
+test("the start page makes a new pack with makeNewPack, passing the form's kind and recipe", async () => {
+  const src = await readFile(new URL("../../static/create/start.js", import.meta.url), "utf8");
+  const fn = src.slice(src.indexOf("async function newDesign("), src.indexOf("\n}\n", src.indexOf("async function newDesign(")));
+  assert.match(fn, /makeNewPack\(\{ fields, kind: pendingKind, recipe: pendingRecipe, runtimeText: await runtime\(\) \}\)/);
+  assert.match(fn, /bytes: made\.zip/);
+  assert.match(fn, /openEditor\(made\.editor\)/);
+  assert.match(src, /useForm\(null, "cosmetic"\)/, "the cosmetic button sets the kind");
 });
 
 test("the skins, their art included, go through design.lua and back", () => {

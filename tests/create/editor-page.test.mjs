@@ -1,7 +1,7 @@
 // The design editor page's own helpers, which need no DOM: the pack-size line and sound lengths.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { packSizeNote, soundSeconds, effectControl, panelControl, toolbarFor, hasTurnTiming, lookIssuesOf } from "../../static/create/editor-page.js";
+import { packSizeNote, sizeRefusal, soundSeconds, effectControl, panelControl, toolbarFor, hasTurnTiming, lookIssuesOf } from "../../static/create/editor-page.js";
 import { wavBytes, soundPath, TONES, TONE_RATE } from "../../static/create/sounds.js";
 import { fieldByKey, fieldProblem, EFFECTS } from "../../static/create/help.js";
 import { ogg } from "./ogg.mjs";
@@ -128,6 +128,25 @@ test("the pack-size line gives the 2.5 MiB advice as a SHOULD, and warns only pa
   assert.equal(packSizeNote(2621440).warn, false, "2.5 MiB exactly is within the advice");
   assert.equal(packSizeNote(2621441).warn, true);
   assert.match(packSizeNote(3 * 1048576).text, /^The pack is 3\.00 MiB of 4 MiB\./);
+  assert.equal(packSizeNote(4194304).over, false, "4 MiB exactly may be saved");
+  const over = packSizeNote(4194305);
+  assert.equal(over.over, true);
+  assert.match(over.text, /^Too big to save: The pack is 4\.00 MiB of 4 MiB\./);
+});
+
+test("a save or a download past the 4 MiB limit is refused, and the last save kept", async () => {
+  assert.equal(sizeRefusal(4194304), null);
+  assert.equal(sizeRefusal(5 * 1048576), "the pack would be 5.00 MiB, past the 4 MiB (4194304 bytes) a pack may be, so the game would refuse it. Remove or shrink an image or a sound; the last save is kept.");
+  // The page checks it before the pack goes to the browser's store, the live client or a download.
+  const src = await readFile(new URL("../../static/create/editor-page.js", import.meta.url), "utf8");
+  const fn = (name) => src.slice(src.indexOf(`async function ${name}() {`), src.indexOf("\n  }\n", src.indexOf(`async function ${name}() {`)));
+  const save = fn("save");
+  assert.ok(save.indexOf("sizeRefusal(bytes.length)") > 0);
+  assert.ok(save.indexOf("sizeRefusal(bytes.length)") < save.indexOf("live.run(bytes)"), "before the live client");
+  assert.ok(save.indexOf("sizeRefusal(bytes.length)") < save.indexOf("keepDesign(store"), "before the store");
+  assert.ok(save.includes("if (refused) { $(\"e-saved\").textContent = `Not saved: ${refused}`; renderSize(); return; }"), "and stops there");
+  const download = fn("download");
+  assert.ok(download.indexOf("throw new Error(refused)") > 0 && download.indexOf("throw new Error(refused)") < download.indexOf("createObjectURL"));
 });
 
 test("soundSeconds: a pack sound's length for the When tab's meters", () => {

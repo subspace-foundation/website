@@ -3,8 +3,10 @@
 // types an id of their own. Pure checks are exported for the tests.
 
 import { fieldProblems, idFromName, freeId } from "./manifest.js";
-import { BLANK_DESIGN } from "./open.js";
+import { BLANK_DESIGN, openPack } from "./open.js";
 import { newSkin } from "./skins-page.js";
+import { buildPack } from "./core.js";
+import { designerFiles } from "./design.js";
 
 export const BLANK_DESCRIPTION = "Made in the Foundation pack creator.";
 
@@ -14,6 +16,25 @@ export const BLANK_DESCRIPTION = "Made in the Foundation pack creator.";
  */
 export function startingDesign(kind) {
   return kind === "cosmetic" ? { ...BLANK_DESIGN, cosmetic: true, skins: [newSkin(BLANK_DESIGN)] } : BLANK_DESIGN;
+}
+
+/**
+ * What the form's button makes: the new pack, built with the starting design for `kind` (null, or
+ * "cosmetic") and the designer's runtime, at script API 2, opened as the start page opens a pack.
+ * Returns { zip, report, editor }: `editor` is what the design editor opens with. A cosmetic pack
+ * opens on the Skins tab, with its files as a copy, so the editor saves it at once: its first
+ * skin's sheet and `cosmetic = true` are then in the pack. Throws the first build problem.
+ */
+export async function makeNewPack({ fields, kind = null, recipe = null, runtimeText }) {
+  const meta = { ...fields, api_version: 2 };
+  const built = await buildPack({ meta, files: designerFiles(startingDesign(kind), runtimeText) });
+  if (!built.ok) throw new Error(built.problems[0].message);
+  const report = await openPack(built.zip);
+  const cosmetic = kind === "cosmetic";
+  return {
+    zip: built.zip, report,
+    editor: { report, files: cosmetic ? [...report.files] : report.files, packId: meta.pack_id, recipe, ...(cosmetic ? { tab: "skins" } : {}) },
+  };
 }
 
 /**

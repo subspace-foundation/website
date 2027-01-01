@@ -146,6 +146,7 @@
 .c2-assets li { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
 .c2-thumb { flex: none; width: 40px; height: 40px; background: var(--ground); border: 1px solid var(--line); border-radius: var(--r-s); }
 .c2-warn { color: var(--warn); }
+.c2-over { color: var(--err); font-weight: 600; }
 
 .c2-stagewrap { min-width: 0; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .c2-tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }

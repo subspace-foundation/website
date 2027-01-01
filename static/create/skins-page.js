@@ -49,7 +49,7 @@ export const NAME_MAX = 32;
 
 /** A new skin for `design`: the next free sheet id among the design's skins and the manifest's sheets. */
 export function newSkin(design, manifestSheets = []) {
-  const id = nextSheetId([...(design.skins ?? []), ...manifestSheets.filter((s) => Number.isInteger(s?.id))]);
+  const id = nextSheetId([...skinList(design), ...manifestSheets.filter((s) => Number.isInteger(s?.id))]);
   return { id, name: `Skin ${id}`, ships: [0], roll: "made", access: "free", art: artRows(starterArt()) };
 }
 
@@ -78,14 +78,17 @@ export function sheetsToWrite(design, manifestSheets, rollOk = () => false) {
 }
 
 /** The skins a save writes: those with at least one ship (a skin for none isn't a valid sheet). */
-export const writtenSkins = (design) => (design.skins ?? []).filter((s) => shipsOf(s).length > 0);
+export const writtenSkins = (design) => skinList(design).filter((s) => shipsOf(s).length > 0);
+
+/** The design's skins: its list, or none when design.lua has no list there (a keyed table by hand, say). */
+export const skinList = (design) => (Array.isArray(design?.skins) ? design.skins : []);
 
 /** A skin's ships as written: each of 0 (Warbird) to 7 (Shark) once, in order (design.lua may have others by hand). */
 export const shipsOf = (skin) => (Array.isArray(skin?.ships) ? [...new Set(skin.ships)].filter((n) => Number.isInteger(n) && n >= 0 && n < SHIPS.length).sort((a, b) => a - b) : []);
 
 /** The manifest's sheets a save keeps as written: not a skin's id, and not at a skin's path. */
 export function otherSheetsOf(design, manifestSheets) {
-  const mine = new Set((design.skins ?? []).map((s) => s.id));
+  const mine = new Set(skinList(design).map((s) => s.id));
   return (Array.isArray(manifestSheets) ? manifestSheets : [])
     .filter((s) => !mine.has(s?.id) && !isSkinFile(String(s?.asset ?? "")))
     .map((s) => (isSkinFile(String(s?.roll_asset ?? "")) ? Object.fromEntries(Object.entries(s).filter(([k]) => k !== "roll_asset")) : s));
@@ -93,18 +96,20 @@ export function otherSheetsOf(design, manifestSheets) {
 
 /**
  * What a save leaves out under assets/skins/ (that path is the tab's): the manifest's sheets there
- * that no skin has, and the pack's files there for no skin written. [] for a design without a skins
- * list, whose save leaves the pack's sheets and files as they are.
+ * that no skin written has, and the pack's files there for no skin in the design. A skin with no
+ * ship keeps its files (its art and roll image come back when a ship is picked); only its
+ * [[ship_sheet]] row goes. [] for a design without a skins list, whose save leaves the pack's
+ * sheets and files as they are.
  */
 export function leftOut(design, manifestSheets, packFiles) {
   if (!Array.isArray(design.skins)) return [];
   const written = new Set(writtenSkins(design).map((s) => s.id));
+  const mine = new Set(design.skins.map((s) => s.id));
   const idOf = (path) => Number(/skin(\d+)(?:-roll)?\.png$/.exec(path)?.[1]);
-  const shipless = new Set(design.skins.map((s) => s.id).filter((id) => !written.has(id)));
-  const why = (id) => (shipless.has(id) ? ": its skin has no ship (0 to 7) picked" : ": not a skin here");
+  const why = (id) => (mine.has(id) ? ": its skin has no ship (0 to 7) picked (its art is kept)" : ": not a skin here");
   const rows = (Array.isArray(manifestSheets) ? manifestSheets : []).filter((x) => !written.has(x?.id) && isSkinFile(String(x?.asset ?? "")));
   const named = new Set(rows.map((x) => x.asset));
-  const loose = (packFiles ?? []).map((f) => f.path).filter((p) => isSkinFile(p) && !written.has(idOf(p)) && !named.has(p));
+  const loose = (packFiles ?? []).map((f) => f.path).filter((p) => isSkinFile(p) && !mine.has(idOf(p)) && !named.has(p));
   return [...rows.map((x) => `sheet ${x.id} (${x.asset})${why(x.id)}`), ...loose.map((p) => `${p}${why(idOf(p))}`)];
 }
 
@@ -268,7 +273,7 @@ async function readPicture(bytes) {
  * writes changes outside the design (an imported roll image). Returns { open, render, files,
  * rollOk, art, apply, ... }.
  */
-export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
+export function createSkinsView({ host, el, ed, session, onArt = () => {}, check = skinChecks }) {
   const arts = new Map(); // skin id → its art (RGBA): the design's, or the stroke being drawn
   const synced = new Map(); // skin id → the design's art rows (joined) that `arts` holds
   const base = new Map(); // skin id → the art read from its sheet, for a design with no art rows (an undo back to it)
@@ -292,7 +297,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
   let stroke = null; // the art before the stroke being drawn
   let last = null; // the stroke's last pixel, [x, y]: the next one is joined to it
 
-  const skins = () => ed()?.design?.skins ?? [];
+  const skins = () => skinList(ed()?.design);
   const skinOf = (id) => skins().find((s) => s.id === id) ?? null;
   const btn = (text, onclick, extra = {}) => el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: text, onclick, ...extra });
   // A swatch: a small canvas filled with the colour (the page's CSP allows no style attributes).
@@ -311,7 +316,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
     const key = `${s.roll}|${rollVersion.get(id) ?? 0}`;
     const had = checks.get(id);
     if (had?.key === key) return had.c;
-    const c = skinChecks(art, { roll: s.roll, imported: rolls.get(id) ?? null });
+    const c = check(art, { roll: s.roll, imported: rolls.get(id) ?? null });
     checks.set(id, { key, c });
     return c;
   }
@@ -366,13 +371,14 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
 
   /**
    * The files a save writes for the skins of `design` (the editor's now, unless given): each one's
-   * sheet and, when usable, its roll image. What to write is settled from `design` before the first
+   * sheet and, when usable, its roll image; a skin with no ship too, so nothing of it is lost while
+   * no ship is picked (the manifest names only the skins written). What to write is settled from `design` before the first
    * PNG is encoded, so an edit made meanwhile can't mix into it; a save names in the manifest
    * exactly the roll images this returns.
    */
   async function files(design = ed()?.design ?? {}) {
     const jobs = [];
-    for (const s of writtenSkins(design)) {
+    for (const s of skinList(design)) {
       const art = artFromRows(s.art) ?? base.get(s.id) ?? null;
       if (!art) {
         const kept = raw.get(s.id);
@@ -383,7 +389,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
       const key = `${Array.isArray(s.art) ? s.art.join("") : `sheet${s.id}`}|${s.roll}|${rollVersion.get(s.id) ?? 0}`;
       let e = encoded.get(s.id);
       if (e?.key !== key) {
-        const c = skinChecks(art, { roll: s.roll, imported: rolls.get(s.id) ?? null });
+        const c = check(art, { roll: s.roll, imported: rolls.get(s.id) ?? null });
         e = { key, sheet: encodePng(sheetOf(art)), roll: c.rollImg ? encodePng(c.rollImg) : null };
         encoded.set(s.id, e);
       }
@@ -409,7 +415,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
     const rows = artRows(art);
     synced.set(id, rows.join(""));
     touched(id);
-    ed().change((d) => { const s = d.skins?.find((x) => x.id === id); if (s) s.art = rows; });
+    ed().change((d) => { const s = skinList(d).find((x) => x.id === id); if (s) s.art = rows; });
     render();
   }
 
@@ -500,21 +506,21 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
   // `merge` makes a run of typing one undo step.
   // The checks follow a change of roll mode by themselves (checkOf), so none are cleared here.
   function change(id, fn, merge = null) {
-    ed().change((d) => { const s = d.skins?.find((x) => x.id === id); if (s) fn(s); }, { merge });
+    ed().change((d) => { const s = skinList(d).find((x) => x.id === id); if (s) fn(s); }, { merge });
   }
 
   function add() {
     const s = newSkin(ed().design, session()?.report?.manifest?.ship_sheet ?? []);
     arts.set(s.id, starterArt());
     synced.set(s.id, s.art.join(""));
-    ed().change((d) => { d.skins = [...(d.skins ?? []), s]; });
+    ed().change((d) => { d.skins = [...skinList(d), s]; });
     selected = s.id;
     touched(s.id);
     render();
   }
 
   function remove(id) {
-    ed().change((d) => { d.skins = (d.skins ?? []).filter((s) => s.id !== id); });
+    ed().change((d) => { d.skins = skinList(d).filter((s) => s.id !== id); });
     selected = skins()[0]?.id ?? null;
     render();
   }
@@ -604,11 +610,15 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
       ...cosmeticBlock(),
       ...otherSheets());
     host.replaceChildren(head, s ? el("div", { class: "c2-skingrid" }, left, editorCol(s), sideCol(s, list)) : el("div", { class: "c2-skingrid" }, left,
-      el("div", { class: "c2-lkcol" }, el("p", { class: "c2-note", textContent: "No skins yet. Add one to draw it, or import a picture of your own ship." }))),
+      el("div", { class: "c2-lkcol" }, el("p", { class: "c2-note", id: "s-none", textContent: notAList()
+        ? "design.lua's skins isn't a list, so the tab shows no skins and a save leaves the pack's sheets as they are. Adding a skin here makes it a list of the skins you add."
+        : "No skins yet. Add one to draw it, or import a picture of your own ship." }))),
     configBlock(list));
     drawArt();
     play();
   }
+
+  const notAList = () => { const v = ed()?.design?.skins; return v !== undefined && v !== null && !Array.isArray(v); };
 
   function msgNode() {
     msgEl ??= el("p", { class: "c2-msg err", id: "s-msg", role: "status" });
@@ -636,7 +646,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
     const sheets = session()?.report?.manifest?.ship_sheet;
     const others = otherSheetsOf(design, sheets);
     const dropped = leftOut(design, sheets, session()?.files);
-    const out = dropped.length ? [el("p", { class: "c2-note c2-lwarn", id: "s-dropped", textContent: `A save leaves out, under ${SKIN_DIR}/ (which belongs to this tab): ${dropped.join("; ")}. To keep one, ${dropped.some((d) => d.endsWith("picked")) ? "pick a ship for its skin, " : ""}undo its removal, or move it (and its row) elsewhere.` })] : [];
+    const out = dropped.length ? [el("p", { class: "c2-note c2-lwarn", id: "s-dropped", textContent: `A save leaves out, under ${SKIN_DIR}/ (which belongs to this tab): ${dropped.join("; ")}. To keep one, ${dropped.some((d) => d.includes("has no ship")) ? "pick a ship for its skin, " : ""}undo its removal, or move it (and its row) elsewhere.` })] : [];
     if (!others.length) return out;
     return [...out, el("p", { class: "c2-note", textContent: `Also in manifest.toml: ${others.map((x) => `sheet ${x?.id}${x?.name ? ` (${x.name})` : ""}`).join(", ")}. They're kept as written; once a skin is saved, manifest.toml's [[ship_sheet]] tables are written afresh, so comments inside them aren't kept.` })];
   }
