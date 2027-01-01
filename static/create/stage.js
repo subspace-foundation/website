@@ -316,13 +316,14 @@ export function createLiveStage({ host, base = "/create/client/", onStats, onLoo
   }
 
   // The game appends its canvas to the page's body; it belongs on the stage. The game also focuses
-  // it as it appends it, without preventScroll, which scrolls the page to the body's end: the page
-  // goes back to where it was when the client started (`at`, [x, y]) before it's drawn again.
+  // it as it appends it, without preventScroll, which scrolls the page to the body's end: while
+  // that focus is still on it, the page goes back to where it was when the client started (`at`,
+  // [x, y]) before it's drawn again. A scroll of the author's own, with the focus elsewhere, stays.
   function adoptCanvas(at) {
     const take = () => {
       const c = [...document.body.children].find((x) => x instanceof HTMLCanvasElement && !x.dataset.c2);
       if (!c) return false;
-      if (at && (globalThis.scrollX !== at[0] || globalThis.scrollY !== at[1])) globalThis.scrollTo?.(at[0], at[1]);
+      if (at && document.activeElement === c && (globalThis.scrollX !== at[0] || globalThis.scrollY !== at[1])) globalThis.scrollTo?.(at[0], at[1]);
       c.dataset.c2 = "client";
       c.classList.add("c2-client");
       c.tabIndex = 0;

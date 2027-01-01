@@ -282,12 +282,13 @@ test("the client's canvas is moved to the stage, and the page scrolled back to w
   // end (issue #608); the page puts the scroll back as it adopts the canvas.
   const keys = ["document", "HTMLCanvasElement", "MutationObserver", "scrollX", "scrollY", "scrollTo"];
   const saved = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
+  const had = new Set(keys.filter((k) => k in globalThis));
   class Canvas { constructor() { this.dataset = {}; this.classList = { add: (c) => { this.cls = c; } }; } setAttribute(k, v) { this[k] = v; } }
   const body = { children: [] };
   const scrolls = [];
   let observer = null;
   Object.assign(globalThis, {
-    document: { body }, HTMLCanvasElement: Canvas, scrollX: 0, scrollY: 120,
+    document: { body, activeElement: null }, HTMLCanvasElement: Canvas, scrollX: 30, scrollY: 120,
     scrollTo: (x, y) => { scrolls.push([x, y]); globalThis.scrollX = x; globalThis.scrollY = y; },
     MutationObserver: class { constructor(cb) { this.cb = cb; observer = this; } observe() {} disconnect() { observer = null; } },
   });
@@ -297,7 +298,8 @@ test("the client's canvas is moved to the stage, and the page scrolled back to w
       start_preview() {
         const c = new Canvas();
         body.children.push(c);
-        globalThis.scrollY = 2038; // its focus() scrolled the page to the end of the body
+        document.activeElement = c;
+        Object.assign(globalThis, { scrollX: 0, scrollY: 2038 }); // its focus() scrolled the page to the end of the body
       },
       reload_pack() {},
     };
@@ -306,7 +308,7 @@ test("the client's canvas is moved to the stage, and the page scrolled back to w
     observer.cb([]);
     assert.equal(host.kids.length, 1, "on the stage");
     assert.equal(host.kids[0].cls, "c2-client");
-    assert.deepEqual(scrolls, [[0, 120]], "back where the page was");
+    assert.deepEqual(scrolls, [[30, 120]], "back where the page was");
     assert.equal(globalThis.scrollY, 120);
     assert.equal(observer, null, "and done watching");
     // A canvas taken at once (no scroll since the start) leaves the page alone.
@@ -316,8 +318,22 @@ test("the client's canvas is moved to the stage, and the page scrolled back to w
     await quiet.run("v1");
     assert.equal(host.kids.length, 2);
     assert.deepEqual(scrolls, [], "nothing to put back");
+    // A scroll of the author's own while the canvas comes, the focus not on it, stays.
+    const mine = createLiveStage({ host, game: { start_preview() { body.children.push(new Canvas()); globalThis.scrollY = 500; }, reload_pack() {} }, info: {} });
+    document.activeElement = null;
+    await mine.run("v1");
+    observer.cb([]);
+    assert.deepEqual(scrolls, [], "not the canvas's focus: left as it is");
+    // A start that throws after the canvas came and took the focus still puts the page back.
+    const broken = createLiveStage({ host, game: {
+      start_preview() { const c = new Canvas(); body.children.push(c); document.activeElement = c; globalThis.scrollY = 1900; throw new Error("no GPU"); },
+      reload_pack() {} }, info: {} });
+    await assert.rejects(broken.run("v1"), /no GPU/);
+    observer.cb([]);
+    assert.deepEqual(scrolls, [[30, 500]]);
   } finally {
     Object.assign(globalThis, saved);
+    for (const k of keys) if (!had.has(k)) delete globalThis[k];
   }
 });
 
