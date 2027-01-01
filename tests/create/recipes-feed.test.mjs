@@ -208,6 +208,19 @@ test("braces in the author's words draw as typed: each { that would start a toke
   assert.deepEqual(feedProblems(answers({ word: "{a}{b}{c}" })),
     { line: "Each {…} in the words is kept as typed, which takes room in the design: use fewer of them." },
     "escaped, they'd be past the editor's 40 characters for a part");
+  // The part, spaces and escapes, is at most 40: exactly 40 is fine, 41 isn't.
+  assert.equal(feedWord({ word: "{a}{b}abcdefghij" }).length, 40);
+  assert.deepEqual(feedProblems(answers({ word: "{a}{b}abcdefghij" })), {});
+  assert.equal(feedWord({ word: "{a}{b}abcdefghijk" }).length, 41);
+  assert.match(feedProblems(answers({ word: "{a}{b}abcdefghijk" })).line, /use fewer of them/);
+  assert.deepEqual(feedProblems(answers({ word: "😀".repeat(24) })), { line: "The words take too much room in the design: shorten them." },
+    "no braces: the words themselves");
+  // What the runtime's pattern ({name} or {name:letters}) wouldn't take as a token stays as typed.
+  assert.equal(feedWord({ word: "{ab{cd}" }), ` {ab${FEED_BRACE.token}cd} `);
+  assert.equal(feedWord({ word: "{a:" }), " {a: ");
+  assert.equal(feedWord({ word: "{a:b:c}" }), " {a:b:c} ");
+  assert.equal(feedWord({ word: "{a b}" }), " {a b} ");
+  assert.equal(feedWord({ word: "{é}" }), " {é} ", "the runtime's names are ASCII");
   for (const kills of ["all", "mine"]) {
     const parts = await build(answers({ kills, word: "shot {me.name}" }));
     const shows = parts.rules.flatMap((r) => r.actions).filter((x) => x.act === "show");

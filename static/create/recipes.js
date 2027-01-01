@@ -1152,7 +1152,9 @@ export function feedProblems(a) {
   if (!word) out.line = "Say what goes between the two names, like killed.";
   else if ([...word].length > FEED_WORD_MAX) out.line = `The words between the names are at most ${FEED_WORD_MAX} characters.`;
   else if (feedWord(a).length > FEED_PART_MAX)
-    out.line = "Each {…} in the words is kept as typed, which takes room in the design: use fewer of them.";
+    out.line = feedWord(a).includes(FEED_BRACE.token)
+      ? "Each {…} in the words is kept as typed, which takes room in the design: use fewer of them."
+      : "The words take too much room in the design: shorten them.";
   for (const k of ["color", "mine", "enemy"]) if (!HEX.test(a[k] || "")) out.look ??= "Colours are #rrggbb.";
   const lines = Number(a.lines);
   if (!(Number.isInteger(lines) && lines >= 1 && lines <= 6)) out.look ??= "It keeps 1 to 6 lines.";
