@@ -513,6 +513,14 @@ export const ANCHOR_WORDS = {
   "top-left": "top left", top: "top centre", "top-right": "top right", left: "middle left", center: "centre",
   right: "middle right", "bottom-left": "bottom left", bottom: "bottom centre", "bottom-right": "bottom right",
 };
+/**
+ * The corner the client stacks a panel in when it finds no free place for it: the bottom one for
+ * an anchor on the bottom row, the left one for one in the left column, else the top and right.
+ */
+export const stackCorner = (anchor) => {
+  const [fx, fy] = ANCHOR_FRACTION[anchor] ?? [0, 0];
+  return `${fy === 1 ? "bottom" : "top"}-${fx === 0 ? "left" : "right"}`;
+};
 
 /**
  * The timer's parts for "Jump to the last seconds" on the live stage: its counter a few seconds

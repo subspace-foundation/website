@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { KILL_FEED, TEAM_SCOREBOARD, FEED_SIZES, FEED_WORD_MAX, FEED_TOP_RIGHT, feedOffset, feedProblems, feedLine, feedWord, applyRecipe, partIds, stepsFor, recipeById, RECIPES, PANEL_MAX }
+import { KILL_FEED, TEAM_SCOREBOARD, FEED_SIZES, FEED_WORD_MAX, FEED_TOP_RIGHT, feedOffset, stackCorner, ANCHOR_WORDS, feedProblems, feedLine, feedWord, applyRecipe, partIds, stepsFor, recipeById, RECIPES, PANEL_MAX }
   from "../../static/create/recipes.js";
 import { ruleProblems, elementProblems, parseMoment, MOMENTS, KILL_MOMENTS } from "../../static/create/rules.js";
 import { panelProblems, writeDesign, readDesign, withPack, RUNTIME_VERSION } from "../../static/create/design.js";
@@ -158,6 +158,13 @@ test("where it starts: the lines keep to the side of the box the screen's edge i
   assert.deepEqual(await at("bottom"), [0, -8, 0, 0], "centred: no pad");
   assert.deepEqual(await at("left"), [8, 0, 4, 0]);
   assert.deepEqual(await at("center"), [0, 0, 0, 0]);
+});
+
+test("the corner the client stacks a panel in when no place is free, for each anchor", () => {
+  assert.deepEqual(Object.fromEntries(Object.keys(ANCHOR_WORDS).map((a) => [a, stackCorner(a)])), {
+    "top-left": "top-left", top: "top-right", "top-right": "top-right", left: "top-left", center: "top-right",
+    right: "top-right", "bottom-left": "bottom-left", bottom: "bottom-right", "bottom-right": "bottom-right",
+  });
 });
 
 test("beside a design's own parts the feed takes ids, a panel name and rules of its own, and its last build's again", async () => {
