@@ -197,10 +197,17 @@ test("the problems say which step to mend", () => {
   assert.deepEqual(feedProblems(answers({ sounds: { kill: { kind: "pack", path: "" } } })), { sound: "Pick one of the pack's sounds, or add your own." });
 });
 
-test("braces in the author's words draw as typed: each { is the show's own brace, never a token", async () => {
+test("braces in the author's words draw as typed: each { that would start a token is the show's own brace", async () => {
   assert.equal(feedWord({ word: "{me.name}" }), ` ${FEED_BRACE.token}me.name} `);
   assert.equal(feedWord({ word: "a}b" }), " a}b ", "a } alone starts no token");
-  assert.equal(feedWord({ word: `${"{".repeat(30)}` }), ` ${FEED_BRACE.token.repeat(FEED_WORD_MAX)} `, "cut to 24 characters, then escaped");
+  assert.equal(feedWord({ word: "{".repeat(30) }), ` ${"{".repeat(FEED_WORD_MAX)} `, "a { that starts no token stays as it is");
+  assert.equal(feedWord({ word: "{{x}" }), ` {${FEED_BRACE.token}x} `, "only the { that would start one");
+  assert.equal(feedWord({ word: "{a:int} {b-c.d}" }), ` ${FEED_BRACE.token}a:int} ${FEED_BRACE.token}b-c.d} `, "a format, and the runtime's name characters");
+  assert.equal(feedWord({ word: `${"x".repeat(22)}{a}` }), ` ${"x".repeat(22)}{a `, "cut to 24 characters first: a cut token is no token");
+  assert.deepEqual(feedProblems(answers({ word: "{a}{b}" })), {});
+  assert.deepEqual(feedProblems(answers({ word: "{a}{b}{c}" })),
+    { line: "Each {…} in the words is kept as typed, which takes room in the design: use fewer of them." },
+    "escaped, they'd be past the editor's 40 characters for a part");
   for (const kills of ["all", "mine"]) {
     const parts = await build(answers({ kills, word: "shot {me.name}" }));
     const shows = parts.rules.flatMap((r) => r.actions).filter((x) => x.act === "show");

@@ -2123,7 +2123,7 @@ test("Fill it brings every kill within one line's life, so a short life still fi
 test("the Player moves it help and a recipe's place note say the same of where the client moves a panel", async () => {
   const slide = (thing) => `the client slides ${thing} to the nearest free place beside where it starts (or, in newer clients, the nearest free place anywhere); when it finds none, it stacks ${thing} in`;
   assert.ok(PANEL_FIELD.does.includes(slide("it")), PANEL_FIELD.does);
-  assert.match(PANEL_FIELD.does, /stacks it in a corner: the bottom one for an anchor on the bottom row, the left one for an anchor in the left column, else the top right\./);
+  assert.match(PANEL_FIELD.does, /stacks it in a corner: a bottom one if its anchor is on the bottom row \(else a top one\), on the left if its anchor is in the left column \(else on the right\)\./);
   const t = killFeed();
   await t.settle();
   for (let i = 0; i < 3; i++) await t.button("Next").click();

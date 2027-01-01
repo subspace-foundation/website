@@ -775,7 +775,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     return rows;
   }
   const clampLines = (v) => Math.min(6, Math.max(1, Math.floor(Number(v)) || 5));
-  const clampLife = (v) => (Number.isFinite(Number(v)) && v !== "" ? Math.min(60, Math.max(0.5, Number(v))) : 4);
+  const clampLife = (v) => Math.min(60, Math.max(0.5, Number(v) || 4)); // as the build holds it
 
   const QUESTIONS = { "hud-timer": TIMER_QUESTIONS, "streak-banner": BANNER_QUESTIONS, "team-scoreboard": SCORE_QUESTIONS, "kill-feed": FEED_QUESTIONS }[recipe.id] ?? {};
 

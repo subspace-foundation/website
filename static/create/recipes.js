@@ -1123,14 +1123,19 @@ export const feedOffset = (anchor) => (anchor === "top-right" ? FEED_TOP_RIGHT :
 
 /**
  * The runtime has no escape for a brace, and fills a line's tokens in one pass, its show's vars
- * first: so each { the author types is the token {vars.brace}, which the show gives as "{", and
- * their words draw as typed ("{me.name}" too). A } alone starts no token.
+ * first: so each { the author types that would start a token (the runtime's {name} or
+ * {name:format}) is the token {vars.brace}, which the show gives as "{", and their words draw as
+ * typed ("{me.name}" too). Any other { or } starts no token and stays as it is; and no escape
+ * makes a new one, since a token's name stops at the { each escape starts with.
  */
 export const FEED_BRACE = { name: "brace", token: "{vars.brace}" };
+const TOKEN_START = /\{(?=[A-Za-z0-9_.-]+:?[A-Za-z]*\})/g;
+/** The longest a line's part is in the editor (help.js): the words with their spaces and escapes. */
+const FEED_PART_MAX = 40;
 
 /** The text between the two names, with a space each side, as a line shows it (its braces escaped). */
 export const feedWord = (a) =>
-  ` ${[...String(a.word ?? "").trim()].slice(0, FEED_WORD_MAX).join("").replaceAll("{", FEED_BRACE.token)} `;
+  ` ${[...String(a.word ?? "").trim()].slice(0, FEED_WORD_MAX).join("").replace(TOKEN_START, FEED_BRACE.token)} `;
 
 /** The three parts of each line: the killer, the word, the killed player (and the bounty). */
 export const feedLine = (a) => [
@@ -1146,6 +1151,8 @@ export function feedProblems(a) {
   const word = String(a.word ?? "").trim();
   if (!word) out.line = "Say what goes between the two names, like killed.";
   else if ([...word].length > FEED_WORD_MAX) out.line = `The words between the names are at most ${FEED_WORD_MAX} characters.`;
+  else if (feedWord(a).length > FEED_PART_MAX)
+    out.line = "Each {…} in the words is kept as typed, which takes room in the design: use fewer of them.";
   for (const k of ["color", "mine", "enemy"]) if (!HEX.test(a[k] || "")) out.look ??= "Colours are #rrggbb.";
   const lines = Number(a.lines);
   if (!(Number.isInteger(lines) && lines >= 1 && lines <= 6)) out.look ??= "It keeps 1 to 6 lines.";
