@@ -63,9 +63,12 @@ async function settle(n = 25) { for (let i = 0; i < n; i++) await tick(); }
 
 async function openTab(fetch) {
   const { doc, root } = page();
-  mount(doc, { fetch, location: { hash: `#zone=${ZONE.zone_id}&tab=features` }, window: {} });
+  const location = { hash: `#zone=${ZONE.zone_id}&tab=features` };
+  const view = mount(doc, { fetch, location, window: {} });
   await settle();
-  return { doc, root, body: root.querySelector("#zone-body") };
+  /** Follows a link to `hash`, as the browser's hashchange would. */
+  const go = async (hash) => { location.hash = hash; view.route(); await settle(); };
+  return { doc, root, body: root.querySelector("#zone-body"), go };
 }
 
 const zoneError = (code, detail = {}) => [409, { error: { code: "zone_error", message: "", zone_code: code, detail } }];
@@ -339,15 +342,15 @@ const HUD_INSTALLED = {
   scope: "zone", arenas: [], status: [{ arena: "0", state: "running", error: null }],
 };
 
-/** Opens the shop's Look (then `seen(body)`), walks the Add part to Install and presses it, so the
-    installed list is read again while the Look stays open. */
-async function lookThenInstall(fetch, seen = () => {}) {
+/** Opens the shop's Look (then `await seen(body)`), walks the Add part to Install and presses it,
+    so the installed list is read again while the Look stays open (unless `seen` closed it). */
+async function lookThenInstall(fetch, seen = async () => {}) {
   const t = await openTab(fetch);
   const { body } = t;
   await body.querySelector(".fx-zonepacks").all().find((e) => e.tagName === "BUTTON" && e.textContent === "Look").click();
   await settle();
   assert.match(body.textContent, /Look of example\.shop/);
-  seen(body);
+  await seen(body);
   const adding = () => body.querySelector(".fx-catalogue");
   await adding().all().find((e) => e.tagName === "BUTTON" && e.textContent === "Add").click();
   await settle();
@@ -391,3 +394,53 @@ test("a zone pack's Look says the bundle overlap again when the installed list i
   assert.ok(note && !note.hidden, "the note shows once list_features lists the bundle");
   assert.match(note.textContent, /^The bundle Shop HUD carries this pack in every arena/);
 });
+
+// website#613: after the player leaves, or the Look closes, nothing is written to what they left. These
+// views are off the page by then, so each test keeps hold of the old element and checks it is untouched.
+
+test("leaving the Bundles tab before list_zone_packs answers: the answer draws nothing into the tab left", async () => {
+  let answer;
+  const slow = new Promise((r) => { answer = r; });
+  const inner = site();
+  const gated = async (path, init) => {
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    if (body && body.op === "list_zone_packs") await slow;
+    return inner(path, init);
+  };
+  const { body, go } = await openTab(gated);
+  const old = body.querySelector(".fx-zonepacks");
+  assert.ok(old && old.hidden, "the Zone packs part waits, hidden");
+  await go(`#zone=${ZONE.zone_id}`); // the zone's Arenas tab
+  assert.doesNotMatch(body.textContent, /Installed/, "the Bundles tab is gone");
+  answer();
+  await settle();
+  assert.ok(old.hidden, "the old part stays hidden");
+  assert.equal(old.children.length, 0, "and nothing was drawn into it");
+  assert.equal(body.querySelector(".fx-zonepacks"), null, "the tab now shown has no Zone packs part");
+  assert.doesNotMatch(body.textContent, /Zone packs/);
+});
+
+for (const [how, leave] of [
+  ["closed", async (b) => { await b.querySelector(".lk").button("Close").click(); await settle(); }],
+  ["replaced by a bundle's Configure", async (b) => { await b.button("Configure").click(); await settle(); }],
+]) {
+  test(`a zone pack's Look ${how}: a later read of the installed list writes no note into it`, async () => {
+    const st = { features: [TEAMS] };
+    const fetch = site({
+      list_features: () => [200, { ok: { features: st.features, blocked: false } }],
+      check_feature: [200, { ok: { installable: true, problem: null } }],
+      install_feature: () => { st.features = [TEAMS, HUD_INSTALLED]; return [200, { ok: { feature: HUD_INSTALLED } }]; },
+    }, [HUD_ENTRY]);
+    let old = null;
+    const { body } = await lookThenInstall(fetch, async (b) => {
+      old = b.querySelector(".fx-zonepack-note");
+      assert.ok(old.hidden, "no bundle carries the shop's pack yet");
+      await leave(b);
+      assert.doesNotMatch(b.textContent, /Look of example\.shop/, "the Look is gone");
+    });
+    assert.match(body.textContent, /Shop HUD is installed\./, "list_features was read again, with the bundle");
+    assert.ok(old.hidden, "the old Look's note stays hidden");
+    assert.equal(old.textContent, "", "and gets no words");
+    assert.equal(body.querySelector(".fx-zonepack-note"), null, "no zone pack note is on the page");
+  });
+}
