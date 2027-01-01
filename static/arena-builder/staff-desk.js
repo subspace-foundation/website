@@ -41,9 +41,9 @@ export function deskSections(info) {
 
 /** Draws the desk into `box`. `ctx`: { el, say, ask, zoneMessage, left, zid, zoneName, fetchImpl,
     info (zone_info's ok), mine (list_my_arenas's ok, or null), staff (deskFor), listHref (the
-    list's address), arenaHref(arena), arenaState(arena) → Promise of { state: "none" | "record" |
-    "failed", r } (my-arenas.js zoneArenaState),
-    adopt(arena, into) (Give it an owner, appended to `into`), onDone(rec, words) (after a make) }. */
+    list's address), arenaHref(arena), arenaState(arena) → Promise of { state: "none" | "declined" |
+    "record" | "failed", r } (my-arenas.js zoneArenaState),
+    adopt(arena, into, known) (Give it an owner, appended to `into`; `known`: "none" or "declined"), onDone(rec, words) (after a make) }. */
 export async function showStaffDesk(box, ctx) {
   const { el, say, ask, zoneMessage, left, zid, info } = ctx;
   const head = el("header", "sd-head");
@@ -86,10 +86,14 @@ export async function showStaffDesk(box, ctx) {
       showArenaLimits(s, formCtx);
     } else if (k === "zone") box.append(zoneSec);
   }
-  // the log first: Zone arenas skips the arenas it shows, and asks after it, never alongside
+  // the log first: Zone arenas skips the arenas it shows with an owner's record, and asks after
+  // it, never alongside. A declined one has no owner: Zone arenas asks about it (website#607)
   await staffPart.refresh();
   if (left()) return;
-  if (zoneSec) await zoneArenas(zoneSec, ctx, new Set(arenasFromLog(staffPart.log.events).map((r) => r.name.toLowerCase())));
+  if (zoneSec) {
+    const logged = arenasFromLog(staffPart.log.events).filter((r) => r.state !== "declined");
+    await zoneArenas(zoneSec, ctx, new Set(logged.map((r) => r.name.toLowerCase())));
+  }
 }
 
 /** The Zone arenas section: the arenas list_arenas gives that have no owner's record, each with
@@ -97,12 +101,13 @@ export async function showStaffDesk(box, ctx) {
     left out: they can't be given an owner. A zone that speaks zone-link 0.25.0 says which with each
     arena's `record` (false: a zone arena), so nothing more is asked (website#481). An older zone is
     asked arena_status one arena at a time, after the log, skipping `logged` (names the arena log
-    shows a record for); a "Reading…" line shows meanwhile and each zone arena is drawn as its
+    shows a record for, not a declined one); an arena whose record was declined has no owner and is
+    drawn too, its Give it an owner saying so (website#607); a "Reading…" line shows meanwhile and each zone arena is drawn as its
     answer comes. Any the zone refused or didn't answer for are named, as the list may be missing
     them. */
 async function zoneArenas(sec, ctx, logged = new Set()) {
   const { el, ask, zoneMessage, left, zid, info } = ctx;
-  sec.append(el("p", "hint", "Arenas from the zone's own configuration, with no owner yet. Staff change them on their page; giving one an owner gives it the owner tools."));
+  sec.append(el("p", "hint", "Arenas with no owner: from the zone's own configuration, or asked for and declined. Staff change them on their page; giving one an owner gives it the owner tools."));
   const gaps = el("p", "formmsg sd-zone-gaps");
   gaps.hidden = true;
   const reading = el("p", "hint sd-zone-reading");
@@ -117,7 +122,7 @@ async function zoneArenas(sec, ctx, logged = new Set()) {
   const named = (a) => !/^[0-9]+$/.test(a.name);
   const adopts = zoneOffers(info, "adopt_arena");
   let shown = 0;
-  const draw = async (name) => {
+  const draw = async (name, known = "none") => {
     shown++;
     const row = el("div", "sd-zone-arena");
     row.dataset.arena = name;
@@ -128,7 +133,7 @@ async function zoneArenas(sec, ctx, logged = new Set()) {
     line.append(open);
     row.append(line);
     body.append(row);
-    if (adopts) await ctx.adopt(name, row);
+    if (adopts) await ctx.adopt(name, row, known);
   };
   const failed = [];
   let why = null;
@@ -145,7 +150,7 @@ async function zoneArenas(sec, ctx, logged = new Set()) {
       reading.hidden = false;
       const s = await ctx.arenaState(n);
       if (left()) return;
-      if (s.state === "none") await draw(n);
+      if (s.state === "none" || s.state === "declined") await draw(n, s.state);
       else if (s.state === "failed") { failed.push(n); if (!why) why = s.r; }
       if (left()) return;
     }

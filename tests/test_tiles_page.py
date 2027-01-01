@@ -145,6 +145,14 @@ class AutoTileWording(unittest.TestCase):
             for old in ("Fit pieces", "fit pieces", "Join walls up as you draw"):
                 self.assertNotIn(old, text, f)
 
+    def test_auto_tile_shows_the_mirror_control(self):
+        # the Auto tile tool applies Mirror to its box (website#611), so the control shows with it
+        html = (ROOT / "templates" / "map.html").read_text("utf-8")
+        tools = re.search(r'<label class="opt" data-tools="([^"]*)">Mirror\s*<select id="dtMirror"', html)
+        self.assertIsNotNone(tools)
+        self.assertIn("tidy", tools.group(1).split())
+        self.assertIn('el.hidden = !el.dataset.tools.split(" ").includes(t);', (ROOT / "static" / "map" / "drawtools.js").read_text("utf-8"))
+
     def test_auto_tile_names(self):
         html = (ROOT / "templates" / "map.html").read_text("utf-8")
         self.assertIn('<input type="checkbox" id="dtAuto" checked> Auto tile as you draw</label>', html)
