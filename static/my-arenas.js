@@ -1196,7 +1196,6 @@ export function mount(doc = document, env = {}) {
       if (kinds.has("files") || kinds.has("pack")) await editors(["files", "pack", "armory"], look);
       else if (ar && !ar.caps.has("arena_upload")) off(notYours("its level files and pack"));
       else if (!comod) off("This zone's operator has not turned on level files or packs from the site.");
-      if (looksDrawn) await looksDrawn;
       if (left()) return;
       if (kinds.has("files")) {
         // the zone's restart, offered after a Publish when its operator lets this player restart
@@ -1213,6 +1212,8 @@ export function mount(doc = document, env = {}) {
       const foundry = el("p", "hint ma-foundry");
       foundry.append("Or find art others made: ", link("Foundry graphics", "/foundry/", "link"), ", by what they draw (Ships, Weapons, Items, Effects, Map art, Screen and HUD).");
       part.append(more, foundry);
+      // the Looks part finishes on its own time: nothing above waited for its catalogue read
+      if (looksDrawn) await looksDrawn;
     } else if (tab === "settings") {
       // a frozen arena's settings may still be read (get_settings): shown as a player who may only read sees them
       if (role === "read" || frozen) { await readSettings(z, arena, part, left); return; }

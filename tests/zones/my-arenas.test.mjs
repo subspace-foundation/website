@@ -3993,6 +3993,17 @@ test("website#522 review: with neither bundle cap here (only arena_upload), the 
   assert.equal(lookOfHud(view), undefined);
 });
 
+test("website#522 review: the owner's own arena that isn't open says so on Look, not that their rights don't include its bundles' looks", async () => {
+  const rights = rightsFor();
+  rights.arenas = rights.arenas.map((a) => (a.arena === "duel-pit" ? { ...a, record: "suspended", capabilities: [] } : a));
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=look`, lookSite({ rights, ops: RIGHTS_OPS }));
+  for (let i = 0; i < 3; i++) await settle();
+  const view = root.querySelector("#ma-arena");
+  assert.match(view.textContent, /duel-pit is suspended now, so its bundles' looks can't be changed from here\./);
+  assert.doesNotMatch(view.textContent, /Your rights in this arena don't include its bundles' looks/);
+  assert.equal(partOf(view, "looks"), undefined);
+});
+
 test("website#522 review: Level files draw while the Looks part still waits for the catalogue, and the page's arena_content is used, not asked again", async () => {
   const inner = lookSite();
   let release;
@@ -4009,6 +4020,8 @@ test("website#522 review: Level files draw while the Looks part still waits for 
   assert.ok(looks, "the Looks part is there");
   assert.match(looks.textContent, /Reading the arena's bundles/, "still reading");
   assert.ok(partOf(view, "level files"), "Level files are drawn meanwhile");
+  assert.ok(studioPart(view, "LVZ studio"), "and the LVZ studio");
+  assert.ok(view.querySelector(".ma-more"), "and the Make art links");
   release();
   for (let i = 0; i < 3; i++) await settle();
   assert.ok(lookOfHud(looks), "then the Look buttons");
