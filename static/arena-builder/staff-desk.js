@@ -91,21 +91,24 @@ export async function showStaffDesk(box, ctx) {
   await staffPart.refresh();
   if (left()) return;
   if (zoneSec) {
-    const logged = arenasFromLog(staffPart.log.events).filter((r) => r.state !== "declined");
-    await zoneArenas(zoneSec, ctx, new Set(logged.map((r) => r.name.toLowerCase())));
+    const fromLog = arenasFromLog(staffPart.log.events);
+    const names = (rs) => new Set(rs.map((r) => r.name.toLowerCase()));
+    await zoneArenas(zoneSec, ctx, names(fromLog.filter((r) => r.state !== "declined")),
+      names(fromLog.filter((r) => r.state === "declined")));
   }
 }
 
 /** The Zone arenas section: the arenas list_arenas gives that have no owner's record, each with
     Open and, where the zone offers adopt_arena, Give it an owner. Public (numbered) arenas are
     left out: they can't be given an owner. A zone that speaks zone-link 0.25.0 says which with each
-    arena's `record` (false: a zone arena), so nothing more is asked (website#481). An older zone is
+    arena's `record` (false: a zone arena), so nothing more is asked (website#481); `declined`, the names the log
+    shows as declined, are drawn as declined ones, as `record` is false for them too (website#616). An older zone is
     asked arena_status one arena at a time, after the log, skipping `logged` (names the arena log
     shows a record for, not a declined one); an arena whose record was declined has no owner and is
     drawn too, its Give it an owner saying so (website#607); a "Reading…" line shows meanwhile and each zone arena is drawn as its
     answer comes. Any the zone refused or didn't answer for are named, as the list may be missing
     them. */
-async function zoneArenas(sec, ctx, logged = new Set()) {
+async function zoneArenas(sec, ctx, logged = new Set(), declined = new Set()) {
   const { el, ask, zoneMessage, left, zid, info } = ctx;
   sec.append(el("p", "hint", "Arenas with no owner: from the zone's own configuration, or asked for and declined. Staff change them on their page; giving one an owner gives it the owner tools."));
   const gaps = el("p", "formmsg sd-zone-gaps");
@@ -140,7 +143,9 @@ async function zoneArenas(sec, ctx, logged = new Set()) {
   if (says) {
     const zoneOnes = [...new Set(listed.filter((a) => named(a) && a.record === false).map((a) => a.name.toLowerCase()))].sort();
     for (const name of zoneOnes) {
-      await draw(name);
+      // `record` is false for a declined record too (the zone counts only those not declined):
+      // the log says which were declined, so their Give it an owner says so (website#616)
+      await draw(name, declined.has(name) ? "declined" : "none");
       if (left()) return;
     }
   } else {
