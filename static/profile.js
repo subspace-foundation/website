@@ -10,8 +10,8 @@
    Everything pilots wrote is set as text, never as markup; bios, messages and names have their
    text direction isolated (dir="auto", <bdi>), so right-to-left text can't reorder what is around it.
 
-   Dare's ratings and recent matches wait for the leaderboard port, and its Message and Add friend
-   buttons for the inbox and friends pages (website#636, website#635). */
+   Dare's ratings and recent matches are left out (they are per zone); its Message and Add friend
+   buttons come with the inbox and friends pages (website#636, website#635). */
 
 import { api, messageFor, signInHref } from "./account.js";
 import { iconCanvas, iconFrom } from "./sprites.js";
@@ -253,7 +253,7 @@ export function mount(doc = document, env = {}) {
     btn.disabled = false;
     if (!r.ok || !r.data) { say($("#pp-edit-msg"), failWords(r)); return; }
     const before = profile.show;
-    profile = { ...r.data, show: r.data.show || {}, mine: profile.mine, staff: profile.staff };
+    profile = { ...r.data, show: r.data.show || before, mine: profile.mine, staff: profile.staff };
     closeEdit();
     renderHead();
     say($("#pp-state"), "Profile saved.", "ok");
@@ -325,7 +325,7 @@ export function mount(doc = document, env = {}) {
     return li;
   }
 
-  /** The reply box under a thread, starting "@Author " unless the author is one of the viewer's names. */
+  /** The reply box under a thread, starting "@Author " unless the name is the viewer's or has changed hands. */
   function replyBox(thread, m) {
     for (const f of thread.children || []) if ((f.className || "").includes("pp-reply-form")) f.remove();
     const form = el("form", "pp-reply-form");

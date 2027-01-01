@@ -434,4 +434,16 @@ test("a Show more answer that comes after a reload is dropped", async () => {
   release();
   await settle();
   assert.deepEqual($("#pp-contrib-list").children.map((li) => li.querySelector(".pp-tile-name").textContent), ["One"]);
+  assert.equal($("#pp-contrib-more").disabled, false, "Show more still works");
+  assert.equal($("#pp-contrib-more").hidden, false);
+});
+
+test("names in labels and the placeholder have their direction isolated", async () => {
+  const f = site(profile({ avatar: true }), { posts: [post(4, "Vega", "Hi.", { can_remove: true })] });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  const li = $("#pp-posts").children[0];
+  assert.equal(li.button("Reply").getAttribute("aria-label"), "Reply to \u2068Vega\u2069");
+  assert.equal(li.button("Remove").getAttribute("aria-label"), "Remove \u2068Vega\u2069's message");
+  assert.equal($("#pp-wall-text").getAttribute("placeholder"), "Leave \u2068Nova\u2069 a message (type @ to mention a pilot)");
+  assert.equal($("#pp-avatar").getAttribute("aria-label"), "\u2068Nova\u2069's ship");
 });
