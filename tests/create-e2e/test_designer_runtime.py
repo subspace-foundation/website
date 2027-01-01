@@ -724,6 +724,66 @@ class DesignerRuntime(unittest.TestCase):
         # newest line, at scale 2 (32 tall), sits in the middle of its 36.
         self.assertIn("feed_text Rival@50,570 scale 2", text)
 
+    def test_name_effects_from_the_zones_data(self):
+        # Ten players in view, the nearest 8 with the full effect and 2 with a glow alone. ALL at
+        # 1 s puts effects on them; a message that breaks the spec's rules is ignored; SET at 3 s
+        # takes pid 1's off, and its glow fades out over half a second.
+        players = []
+        for i in range(10):
+            players += ["--player", f"P{i + 1},{8192 + 40 * (i + 1)},{8192 + 30 * (i + 1)},1,1"]
+        entries = "".join(f"{pid:02x}00{1 if pid % 2 else 2:02x}" for pid in range(1, 11))
+        text = self.run_pack("name_effects", *players, "--arena", "0",
+                             "--ext", f"1:110a{entries}",
+                             "--ext", "2:1197",             # 151 entries promised: malformed, ignored
+                             "--ext", "2.2:1201ffff01",      # pid 0xFFFF: malformed, ignored
+                             "--ext", "3:1201010000",        # pid 1 takes its effect off
+                             "--duration", "5")
+        self.assertIn("sends the zone DATA 01", text)          # HELLO, on entering the arena
+        wears = [line.split("wears ", 1)[1] for line in text.splitlines() if "prints: wears " in line]
+        self.assertEqual(wears[0], "- - - - - - - - - -")
+        self.assertIn("1 2 1 2 1 2 1 2 1 2", wears)
+        self.assertEqual(wears[-1], "- 2 1 2 1 2 1 2 1 2")
+        self.assertEqual(wears.count("1 2 1 2 1 2 1 2 1 2"), 4, wears)  # 1.5 s to 3 s: the bad messages changed nothing
+
+        bursts = [line for line in text.splitlines() if "bursts " in line and "under layer" in line]
+        self.assertTrue(bursts, text)
+        per_second = {}
+        for line in bursts:
+            secs = float(re.search(r"\[\s*([\d.]+)s\]", line).group(1))
+            per_second[int(secs)] = per_second.get(int(secs), 0) + 1
+            n = int(re.search(r"bursts (\d+) ", line).group(1))
+            self.assertLessEqual(n, 24, line)
+        self.assertLessEqual(max(per_second.values()), 6, per_second)   # 6 of the client's 8 a second
+        # Only round the 8 nearest labels. Player i's label is 12 high, its top 12 below the ship
+        # at y 8192 + 30 i, so a burst's y says whose it is. While all 10 wear one, none at pids
+        # 9 and 10; once pid 1 goes plain, pid 9 is among the 8 nearest; pid 10 never is.
+        def whose(line):
+            t = float(re.search(r"\[\s*([\d.]+)s\]", line).group(1))
+            y = float(re.search(r"at \([-\d.]+, ([-\d.]+)\)", line).group(1))
+            pids = [i for i in range(1, 11) if 8204 + 30 * i <= y <= 8216 + 30 * i]
+            self.assertEqual(len(pids), 1, line)
+            return t, pids[0]
+        owners = [whose(line) for line in bursts]
+        self.assertFalse([p for t, p in owners if t < 3.0 and p > 8], owners)
+        self.assertIn(9, [p for t, p in owners if t > 3.0])
+        self.assertNotIn(10, [p for t, p in owners], "pid 10 stays a glow alone")
+        self.assertNotIn(1, [p for t, p in owners if t > 3.1], "pid 1 went plain")
+        self.assertRegex(text, r"bursts \d+ assets/name-effects/dot\.png at")
+
+        glows = [line.split("prints: glow ", 1)[1] for line in text.splitlines() if "prints: glow " in line]
+        self.assertTrue(any(g.startswith("image nfx:1 follow 1 ") and g.endswith(" pulse") for g in glows), glows)
+        self.assertTrue(any(g.startswith("rect nfx:10 follow 10 alpha 0.250") for g in glows), glows)  # glow alone, no glow of its own
+        self.assertFalse(any(g.startswith("rect nfx:2 ") for g in glows), "a recipe without a glow has none where the full effect is drawn")
+        # pid 1's glow after SET: falling to nothing within half a second, then gone.
+        after = [line for line in text.splitlines() if "prints: glow image nfx:1 " in line
+                 and float(re.search(r"\[\s*([\d.]+)s\]", line).group(1)) >= 3.0]
+        alphas = [float(re.search(r"alpha ([\d.]+)", line).group(1)) for line in after]
+        self.assertTrue(alphas and alphas == sorted(alphas, reverse=True), alphas)
+        self.assertTrue(all(float(re.search(r"\[\s*([\d.]+)s\]", line).group(1)) < 3.7 for line in after), after)
+
+    def test_a_design_without_name_effects_sends_and_reads_no_data(self):
+        text = self.run_pack("hud", "--arena", "0", "--ext", "1:1101050001", "--duration", "2")
+        self.assertNotIn("sends the zone DATA", text)
 
 if __name__ == "__main__":
     unittest.main()

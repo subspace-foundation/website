@@ -1384,7 +1384,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   const timedNow = wireTimed({ n: $("e-timed-n"), every: $("e-timed-t"), go: $("e-timed") }, fire);
   for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) b.addEventListener("click", () => setTab(b.dataset.tab));
   const filesView = createFilesView({
-    $, el, ed: () => ed, session: () => session, files: () => filesNow(),
+    $, el, ed: () => ed, session: () => session, files: () => filesNow(), look: () => lookNow(),
     // design.lua reads again: the design opens, with the scripts as they are now.
     onFixed: (design) => {
       session.broken = null;

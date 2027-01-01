@@ -12,9 +12,10 @@ import { hasBindings, BIND_RUNTIME } from "./bind.js";
  * shake 1.5.1 (1.5.0 cut a long key inside a character), a value from the pack's look 1.7.0, a
  * group the player can move 1.8.0, a feed or a token naming the kill 1.9.0, and a rule or a state
  * that tests the look or a burst at a feed 1.10.0 (1.9.0 lost a burst fired before the feed's first
- * draw).
+ * draw), and name effects 1.11.0.
  */
 export function runtimeNeeded(design) {
+  if (Array.isArray(design.name_effects) && design.name_effects.length) return "1.11.0";
   if (usesLookTest(design) || burstsAtFeed(design)) return "1.10.0";
   if (usesFeedOrEvent(design)) return "1.9.0";
   if ((design.elements || []).some(isPanelGroup)) return "1.8.0";

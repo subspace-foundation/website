@@ -11,7 +11,7 @@ import { Editor, KINDS, runtimeNeeded } from "../../static/create/editor.js";
 import { ruleProblems, ruleTitle } from "../../static/create/rules.js";
 import { bindShown, lookTestProblem, withLookDefaults, isLookTest, bindingProblems } from "../../static/create/bind.js";
 import { loadLook } from "../../static/create/look.js";
-import { turnLayer } from "../../static/create/files-page.js";
+import { turnLayer, turnIntoLua } from "../../static/create/files-page.js";
 
 const runtime = await readFile(new URL("../../static/create/designer/runtime.lua", import.meta.url), "utf8");
 const blank = (rt = "1.1.0") => ({ format: DESIGN_FORMAT, runtime: rt, elements: [], counters: [], rules: [] });
@@ -36,7 +36,7 @@ test("the runtime tests a rule's look as it tests an element's shown_if", () => 
 });
 
 test("a rule that tests the look needs 1.10.0 and moves the design to the page's runtime", () => {
-  assert.equal(RUNTIME_VERSION, "1.10.0");
+  assert.equal(RUNTIME_VERSION, "1.11.0");
   const ed = new Editor(blank());
   ed.addRule(soundRule());
   assert.equal(ed.design.runtime, "1.1.0", "a sound needs nothing newer");
@@ -107,6 +107,32 @@ test("Lua turned from a layer that tests the look asks for 1.10.0", () => {
   assert.equal(u.runtime, "1.10.0");
   const plain = turnLayer({ ...blank(RUNTIME_VERSION), elements: [{ id: "s", kind: "rect", layer: "hud", w: 4, h: 4 }] }, "hud", null);
   assert.notEqual(plain.runtime, "1.10.0");
+});
+
+test("Turn into Lua writes a look test with its setting's default now, not the one it was picked with", () => {
+  // Picked while banners defaulted to true; the setting now defaults to false.
+  const picked = bindShown(s("banners"), true);
+  assert.equal(picked.default, true);
+  const now = loadLook([{ ...SETTINGS[1], default: false }], [], []);
+  const design = { ...blank(RUNTIME_VERSION), elements: [{ id: "t", kind: "text", layer: "hud", text: "T", visible: "shown" },
+    { id: "s", kind: "rect", layer: "hud", w: 4, h: 4, states: [{ test: { look: picked }, opts: { color: "#00ff00" } }] }],
+  rules: [{ id: "r", when: "kill.mine", cond: { look: picked }, actions: [{ act: "show", target: "t" }] }] };
+  const ed = new Editor(structuredClone(design), { scripts: {} });
+  const t = turnIntoLua(ed, "hud", null, now);
+  assert.ok(t.ok, JSON.stringify(t.blocked));
+  assert.doesNotMatch(t.lua, /default = true/);
+  assert.equal(t.lua.match(/look = 'banners', equals = true, default = false/g)?.length, 2, "the rule's test and the state's");
+  // Without a look, as the design has them (the old behaviour, for callers with none).
+  const ed2 = new Editor(structuredClone(design), { scripts: {} });
+  assert.match(turnIntoLua(ed2, "hud", null).lua, /look = 'banners', equals = true, default = true/);
+  assert.equal(ed.design.rules[0]?.cond?.look?.default ?? null, null, "the design itself isn't rewritten: the rule went with its layer");
+});
+
+test("the Files tab turns a layer with the page's look", async () => {
+  const src = await readFile(new URL("../../static/create/files-page.js", import.meta.url), "utf8");
+  assert.match(src, /turnIntoLua\(ed\(\), g\.id, mainState\(last, ed\(\)\.scripts\), look\(\)\)/);
+  const page = await readFile(new URL("../../static/create/editor-page.js", import.meta.url), "utf8");
+  assert.match(page, /createFilesView\(\{[^}]*look: \(\) => lookNow\(\)/);
 });
 
 test("a look test's problems: its shape, its setting gone, retyped or per team, its value gone", () => {

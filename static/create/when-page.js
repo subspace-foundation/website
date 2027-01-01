@@ -172,8 +172,10 @@ export function createWhenView({ $, el, ed, sounds, soundSeconds = () => null, l
     const moment = opt(MOMENTS.map((x) => [x.id, x.label]), kind);
     moment.setAttribute("aria-label", "Moment");
     moment.addEventListener("change", () => {
+      // What tests the moment goes with it; a look test doesn't depend on the moment, so it stays.
       const fresh = newRule(moment.value, e.design);
-      e.setMoment(i, fresh.when, fresh.cond);
+      const look = r.cond?.look;
+      e.setMoment(i, fresh.when, look !== undefined ? { ...fresh.cond, look } : fresh.cond);
     });
     const when = [moment];
     if (kind === "key") {

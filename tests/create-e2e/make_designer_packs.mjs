@@ -874,7 +874,7 @@ function lookRulesDesign() {
   ed.design.elements.push({ id: "state", kind: "text", layer: "hud", x: 10, y: 10, text: "STATE", opts: { color: "#ffffff" },
     states: [{ test: { look: bindShown(sounds, "voice") }, opts: { color: "#00ff00" } }] });
   ed.design.keys = ["F5"];
-  if (ed.design.runtime !== "1.10.0") throw new Error(`a look test moves the design to 1.10.0, not ${ed.design.runtime}`);
+  if (ed.design.runtime !== RUNTIME_VERSION) throw new Error(`a look test moves the design to the page's runtime, not ${ed.design.runtime}`);
   return ed.design;
 }
 const lookRulesPack = (main) => ({ design: lookRulesDesign(), main: main + drawSpy("on_draw_hud", 1), sounds: RULE_SOUNDS, look: { setting: RULE_SETTINGS } });
@@ -1213,6 +1213,75 @@ function on_draw_hud(ui)
   end
   was_draw(ui)
   ui.text = text
+end
+`,
+};
+
+// Name effects (runtime 1.11.0): two recipes, and the zone's DATA handed in by oss-pack's --ext.
+// oss-pack runs offline with no name labels (visible_players() has no on_screen or label there),
+// so main.lua gives each other player in view the label the client draws under a ship: 40 x 12
+// HUD units, centred under it, placed with the HUD's own from_world (kept from the HUD hook, which
+// measures the labels). Everything else is the real runtime.
+// A spy prints each glow the under hook draws (its key, follow and alpha), and the effect each
+// player wears, twice a second.
+PACKS.name_effects = {
+  design: design({
+    name_effects: [
+      { id: 1, glow: { color: "#ff6a20", alpha: 0.5, pulse: 1.5, image: "assets/name-effects/glow.png" },
+        emitters: [{ from: "above", rate: 20, life: [0.6, 1], speed: [10, 30], angle: [-110, -70], scale: [1, 0],
+          alpha: [1, 0], color: "#ffb040", blend: "add", gravity: -20, image: "assets/name-effects/dot.png" }] },
+      { id: 2, emitters: [{ from: "sides", rate: 6, life: [0.3, 0.5], speed: [40, 80], angle: [0, 360], color: "#9feeff", blend: "add" },
+        { from: "around", rate: 99, life: 9, speed: 5000, angle: 45, scale: 99, alpha: 2, color: "bad", drag: 99, gravity: 9999 }] },
+    ],
+  }),
+  images: {
+    "assets/name-effects/glow.png": png(32, 16, () => [255, 255, 255, 128]),
+    "assets/name-effects/dot.png": png(8, 8, () => [255, 255, 255, 255]),
+  },
+  main: `${MAIN_LUA_STUB}
+local real, from_world = oss.visible_players, nil
+oss.visible_players = function()
+  local list = {}
+  for _, p in ipairs(real()) do
+    local q = {}
+    for k, v in pairs(p) do q[k] = v end
+    if p.pid ~= 0 and from_world then
+      local hx, hy = from_world(p.x, p.y)
+      q.on_screen = true
+      q.label = { x = hx - 20, y = hy + 12, w = 40, h = 12 }
+    end
+    list[#list + 1] = q
+  end
+  return list
+end
+local was_hud = on_draw_hud
+function on_draw_hud(ui)
+  from_world = ui.from_world
+  was_hud(ui)
+end
+local was_under = on_draw_under
+function on_draw_under(g)
+  local spy = setmetatable({}, { __index = g })
+  local function note(kind, o)
+    if o and o.key and string.sub(o.key, 1, 4) == 'nfx:' then
+      print(string.format('glow %s %s follow %s alpha %.3f%s', kind, o.key, tostring(o.follow), o.alpha, o.pulse and ' pulse' or ''))
+    end
+  end
+  spy.image = function(path, x, y, w, h, o) note('image', o); return g.image(path, x, y, w, h, o) end
+  spy.rect = function(x, y, w, h, o) note('rect', o); return g.rect(x, y, w, h, o) end
+  was_under(spy)
+end
+local t, next_say = 0, 0.5
+local was_tick = on_tick
+function on_tick(dt)
+  was_tick(dt)
+  t = t + dt
+  if t >= next_say then
+    next_say = next_say + 0.5
+    local w = {}
+    for pid = 1, 10 do w[#w + 1] = tostring(design.name_effect(pid) or '-') end
+    print('wears ' .. table.concat(w, ' '))
+  end
 end
 `,
 };

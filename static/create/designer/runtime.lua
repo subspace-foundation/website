@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.10.0. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.11.0. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -113,8 +113,26 @@
 -- passes only while the setting's value, or on a client without oss.look its default, equals
 -- `equals`; one that names no setting, or no value, never passes. And a burst at a feed that a rule fires before the feed's first draw waits for it, as
 -- at any other element (1.9.0 lost it).
+--
+-- 1.11.0: name effects (spec page name-effects): the design's `name_effects` are recipes keyed by
+-- effect id 1 to 255, and the zone says who wears which in DATA on this pack (ALL and SET; the
+-- runtime sends HELLO when it starts in an arena, and on entering one):
+--   name_effects = { { id = 1, glow = { color = '#ff6a20', alpha = 0.4, pulse = 1.2 },
+--       emitters = { { from = 'above', rate = 8, life = { 0.6, 1 }, speed = { 10, 30 },
+--         angle = { -110, -70 }, scale = { 1, 0 }, alpha = { 1, 0 }, color = '#ffb040',
+--         blend = 'add', drag = 0, gravity = -20, image = 'assets/name-effects/dot.png' } } } }
+-- Drawn round the name labels the client draws (visible_players() `label`) and only on the under
+-- layer, beneath ships and names: the full effect on the 8 labels nearest my ship, the glow alone
+-- on the next 16, nothing on the rest; at most 24 live particles a name; an effect fades out over
+-- half a second when its label goes. An emitter starts `rate` particles a second `from` a side of
+-- the label ('above', 'below', 'sides', 'around' or 'inside'), `angle` in degrees (0 right, 90
+-- down), the rest as oss.burst takes them; values out of range are held to it. Name effects take at
+-- most 6 of the client's 8 bursts a second, so the design's own rules keep 2. A glow is its image
+-- (or a filled box) behind the label, following the ship; a recipe without one glows faintly in its
+-- first emitter's colour where only a glow is drawn. design.name_effect(pid) is the effect a player
+-- wears, or nil. A design with no name effects neither sends nor reads DATA.
 
-local M = { version = '1.10.0' }
+local M = { version = '1.11.0' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -216,6 +234,7 @@ function M.load(name)
   local chains = {}     -- 'moment|secs' -> { last, n }: that moment in a row, each within secs
   local lastChain = 0   -- the chain the last chain rule saw, for {chain} outside a shown element
   local fire           -- fire(moment, ev), below; counters fire their end through it
+  local nfxStep        -- the name effects' step (1.11.0), below; nil without name effects
   local rate = { burst = {}, sound = {}, music = {} }
 
   -- At most `cap` starts in any one second (a sliding window, as the client counts).
@@ -713,6 +732,7 @@ function M.load(name)
         end
       end
     end
+    if nfxStep then nfxStep(dt) end
   end
 
   -- Drawing -------------------------------------------------------------------------------
@@ -898,8 +918,8 @@ function M.load(name)
     return c, k
   end
 
-  local function drawLayer(ctx, layer)
-    local calls, keyed = 0, 0
+  local function drawLayer(ctx, layer, usedCalls, usedKeys)
+    local calls, keyed = usedCalls or 0, usedKeys or 0
     -- What the elements not drawn yet will take, so a text's copies never use up their room.
     local callsLeft, keysLeft = 0, 0
     for _, e in ipairs(elements) do
@@ -1159,6 +1179,229 @@ function M.load(name)
     end
   end
 
+  -- Name effects (1.11.0) ----------------------------------------------------------------
+
+  local NFX_HELLO, NFX_ALL, NFX_SET, NFX_MAX = 0x01, 0x11, 0x12, 150
+  local NFX_FULL, NFX_GLOWS, NFX_PER_NAME, NFX_FADE, NFX_BURSTS = 8, 16, 24, 0.5, 6
+  local DEG = 3.141592653589793 / 180 -- radians a degree (the sandbox's math has no rad)
+  local nfx = {}         -- effect id -> recipe
+  for _, r in ipairs(type(spec.name_effects) == 'table' and spec.name_effects or {}) do
+    local id = type(r) == 'table' and tonumber(r.id)
+    if id and id == math.floor(id) and id >= 1 and id <= 255 then nfx[id] = r end
+  end
+  local hasNfx = next(nfx) ~= nil
+  local worn = {}        -- pid -> effect id, from the zone
+  local labels = {}      -- pid -> { dx, dy, w, h, x, y, tier }: the labels the HUD measured last
+  local seen = {}        -- pid -> { fx, dx, dy, w, h, x, y, tier, fade, live, acc }
+  local asked = false    -- HELLO sent in this arena
+  local turn = 0         -- round robin over the emitters that have particles to start
+  local seed = 20261231  -- a fixed sequence (Park-Miller), so a run is the same each time
+  local function rnd()
+    seed = seed * 48271 % 2147483647
+    return seed / 2147483647
+  end
+
+  -- A message by the spec's rules, checked in its order: { msg = 'hello' }, or { msg = 'all' or
+  -- 'set', entries = { { pid, effect }, ... } }; nil for one that breaks them.
+  local function nfxDecode(p)
+    local kind = type(p) == 'string' and string.byte(p, 1)
+    if kind == NFX_HELLO then return { msg = 'hello' } end
+    if kind ~= NFX_ALL and kind ~= NFX_SET then return nil end
+    local all = kind == NFX_ALL
+    local count = string.byte(p, 2)
+    if not count or count > NFX_MAX or (not all and count == 0) or #p < 2 + 3 * count then return nil end
+    local out, dup = {}, {}
+    for i = 0, count - 1 do
+      local lo, hi, effect = string.byte(p, 3 + 3 * i, 5 + 3 * i)
+      local pid = lo + hi * 256
+      if pid == 0xFFFF or dup[pid] or (all and effect == 0) then return nil end
+      dup[pid] = true
+      out[#out + 1] = { pid = pid, effect = effect }
+    end
+    return { msg = all and 'all' or 'set', entries = out }
+  end
+
+  local function nfxHello()
+    if hasNfx and oss.send then asked = oss.send(string.char(NFX_HELLO)) ~= false end
+  end
+  local function nfxReset()
+    worn, labels, seen, asked = {}, {}, {}, false
+  end
+
+  -- A number held to lo..hi, or the default; a pair { a, b } (or one number meaning both) likewise.
+  local function held(v, lo, hi, d)
+    v = tonumber(v)
+    if not v or v ~= v then return d end
+    return math.max(lo, math.min(hi, v))
+  end
+  local function heldPair(v, lo, hi, d1, d2)
+    if type(v) == 'table' then return { held(v[1], lo, hi, d1), held(v[2], lo, hi, d2) } end
+    if tonumber(v) then local x = held(v, lo, hi, d1); return { x, x } end
+    return { d1, d2 }
+  end
+  local function colorOf(v, d) return isColor(v) and v or d end
+
+  -- Where on label box b an emitter's particles start.
+  local function emitAt(from, b)
+    if from == 'below' then return b.x + b.w * rnd(), b.y + b.h end
+    if from == 'sides' then return (rnd() < 0.5) and b.x or b.x + b.w, b.y + b.h * rnd() end
+    if from == 'inside' then return b.x + b.w * rnd(), b.y + b.h * rnd() end
+    if from == 'around' then
+      local t = rnd() * 2 * (b.w + b.h)
+      if t < b.w then return b.x + t, b.y end
+      t = t - b.w
+      if t < b.h then return b.x + b.w, b.y + t end
+      t = t - b.h
+      if t < b.w then return b.x + b.w - t, b.y + b.h end
+      return b.x, b.y + b.h - (t - b.w)
+    end
+    return b.x + b.w * rnd(), b.y -- above
+  end
+
+  local function liveOf(s)
+    local n, keep = 0, {}
+    for _, l in ipairs(s.live) do
+      if l.till > now then n = n + l.n; keep[#keep + 1] = l end
+    end
+    s.live = keep
+    return n
+  end
+
+  -- One burst from emitter `em` of name `s`, as many particles as it has built up and the name has
+  -- room for. Whether it started.
+  local function nfxBurst(s, em, k)
+    local n = math.min(math.floor(s.acc[k] or 0), 64, NFX_PER_NAME - liveOf(s))
+    if n < 1 or not oss.burst then return false end
+    local life = heldPair(em.life, 0.05, 5, 0.5, 1)
+    local ang = heldPair(em.angle, -3600, 3600, 0, 360)
+    local x, y = emitAt(em.from, { x = s.x + s.dx, y = s.y + s.dy, w = s.w, h = s.h })
+    local burst = {
+      layer = 'under', x = x, y = y, count = n,
+      speed = heldPair(em.speed, 0, 2000, 10, 30), angle = { ang[1] * DEG, ang[2] * DEG },
+      life = life, scale = heldPair(em.scale, 0, 16, 1, 1), alpha = heldPair(em.alpha, 0, 1, 1, 0),
+      color = colorOf(em.color, '#ffffff'), blend = em.blend == 'add' and 'add' or 'normal',
+      drag = held(em.drag, 0, 20, 0), gravity = held(em.gravity, -2000, 2000, 0),
+      image = type(em.image) == 'string' and em.image or nil,
+    }
+    if not allow('burst', NFX_BURSTS) then return false end
+    if not oss.burst(burst) then return false end
+    s.acc[k] = (s.acc[k] or 0) - n
+    table.insert(s.live, { till = now + life[2], n = n })
+    return true
+  end
+
+  -- Each tick: fades, each name's emitters building up their rate, and bursts round them in turn.
+  if hasNfx then
+    nfxStep = function(dt)
+      if not asked and oss.arena_name and oss.arena_name() then nfxHello() end
+      for pid, s in pairs(seen) do
+        if not labels[pid] or not nfx[worn[pid] or -1] then
+          s.fade = s.fade - dt / NFX_FADE
+          if s.fade <= 0 then seen[pid] = nil end
+        end
+      end
+      for pid, l in pairs(labels) do
+        local fx = worn[pid]
+        if nfx[fx or -1] then
+          local s = seen[pid]
+          if not s then s = { fade = 0, live = {}, acc = {} }; seen[pid] = s end
+          if s.fx ~= fx then s.fx, s.acc = fx, {} end
+          s.fade = math.min(1, s.fade + dt / NFX_FADE)
+          s.dx, s.dy, s.w, s.h, s.x, s.y, s.tier = l.dx, l.dy, l.w, l.h, l.x, l.y, l.tier
+        end
+      end
+      local streams, pids = {}, {}
+      for pid, s in pairs(seen) do
+        if s.tier == 2 and labels[pid] then pids[#pids + 1] = pid end
+      end
+      table.sort(pids)
+      for _, pid in ipairs(pids) do
+        local s = seen[pid]
+        for k, em in ipairs(type(nfx[s.fx].emitters) == 'table' and nfx[s.fx].emitters or {}) do
+          local per = type(em) == 'table' and held(em.rate, 0, 64, 0) or 0
+          if per > 0 then
+            s.acc[k] = math.min((s.acc[k] or 0) + per * dt, NFX_PER_NAME)
+            streams[#streams + 1] = { s, em, k, per }
+          end
+        end
+      end
+      -- Each emitter waits for its share of the bursts: what it builds up between its turns (at
+      -- most what it keeps alive), so the few bursts a second carry many particles, not one each.
+      local ready = {}
+      for _, st in ipairs(streams) do
+        local keeps = st[4] * heldPair(st[2].life, 0.05, 5, 0.5, 1)[2]
+        local need = math.max(1, math.min(NFX_PER_NAME, keeps, st[4] * #streams / NFX_BURSTS))
+        if st[1].acc[st[3]] >= need then ready[#ready + 1] = st end
+      end
+      for i = 1, #ready do
+        local r = ready[(turn + i - 1) % #ready + 1]
+        if nfxBurst(r[1], r[2], r[3]) then turn = turn + i end
+        if #rate.burst >= NFX_BURSTS then break end
+      end
+    end
+  end
+
+  -- The labels of the players wearing an effect, measured on the HUD (where a world pixel is drawn
+  -- is known only there) relative to each one's ship in world pixels, and ranked by how near my
+  -- ship they are.
+  local function nfxMeasure(ui)
+    labels = {}
+    if not hasNfx or next(worn) == nil or not oss.visible_players or type(ui.from_world) ~= 'function' then return end
+    local cx, cy = (ui.width or 0) / 2, (ui.height or 0) / 2
+    local me = meNow()
+    if me and me.x then cx, cy = ui.from_world(me.x, me.y) end
+    local ranked = {}
+    for _, p in ipairs(oss.visible_players()) do
+      local l = p.label
+      if type(l) == 'table' and p.on_screen and p.pid and nfx[worn[p.pid] or -1] then
+        local hx, hy = ui.from_world(p.x, p.y)
+        local zoom = (ui.from_world(p.x + 64, p.y) - hx) / 64
+        if zoom > 0 then
+          local mx, my = l.x + l.w / 2 - cx, l.y + l.h / 2 - cy
+          ranked[#ranked + 1] = { pid = p.pid, d = mx * mx + my * my, x = p.x, y = p.y,
+            dx = (l.x - hx) / zoom, dy = (l.y - hy) / zoom, w = l.w / zoom, h = l.h / zoom }
+        end
+      end
+    end
+    table.sort(ranked, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.pid < b.pid end)
+    for i, r in ipairs(ranked) do
+      if i > NFX_FULL + NFX_GLOWS then break end
+      r.tier = i <= NFX_FULL and 2 or 1
+      labels[r.pid] = r
+    end
+  end
+
+  -- The glows, beneath everything else on the under layer: calls and keyed shapes drawn.
+  local function nfxDraw(g)
+    local calls = 0
+    for pid, s in pairs(seen) do
+      local r = nfx[s.fx]
+      local glow = r and type(r.glow) == 'table' and r.glow or nil
+      local first = r and type(r.emitters) == 'table' and type(r.emitters[1]) == 'table' and r.emitters[1] or {}
+      local a
+      if glow then a = held(glow.alpha, 0, 1, 0.4)
+      elseif s.tier == 1 then a = 0.25 end
+      if a and a > 0 and calls < NFX_FULL + NFX_GLOWS then
+        a = a * math.max(0, s.fade)
+        local pad = 8
+        local o = { key = 'nfx:' .. pid, follow = pid, blend = 'add', alpha = a, ease = 0.1 }
+        local rateHz = glow and tonumber(glow.pulse)
+        if rateHz and rateHz > 0 then o.pulse = { rate = held(rateHz, 0.05, 20, 1), alpha = a * 0.5 } end
+        local colour = colorOf(glow and glow.color, colorOf(first.color, '#ffffff'))
+        local x, y, w, h = s.dx - pad, s.dy - pad * 0.6, s.w + pad * 2, s.h + pad * 1.2
+        if glow and type(glow.image) == 'string' then
+          o.tint = colour
+          g.image(glow.image, x, y, w, h, o)
+        else
+          o.color, o.fill = colour, true
+          g.rect(x, y, w, h, o)
+        end
+        calls = calls + 1
+      end
+    end
+    return calls
+  end
+
   -- Public API ----------------------------------------------------------------------------
 
   function D.on(moment, fn)
@@ -1194,6 +1437,7 @@ function M.load(name)
   function D.test(cond, ev) return passes(cond, ev) end
   function D.streak() return stats.streak end
   function D.value(v, kind) return bound(v, kind) end
+  function D.name_effect(pid) return worn[pid] end
 
   function D.on_load()
     readLook()
@@ -1209,12 +1453,23 @@ function M.load(name)
   end
   function D.on_arena_enter(name)
     stats.kills, stats.deaths, stats.streak = 0, 0, 0
+    nfxReset()
+    nfxHello()
     fire('arena_enter', { name = name })
   end
   function D.on_arena_leave()
     waiting = {}
     feeds = {}
+    nfxReset()
     fire('arena_leave', {})
+  end
+  -- The zone's name effects: ALL replaces the table, SET changes it; anything else is ignored.
+  function D.on_ext(payload)
+    if not hasNfx then return end
+    local m = nfxDecode(payload)
+    if not m or m.msg == 'hello' then return end
+    if m.msg == 'all' then worn = {} end
+    for _, e in ipairs(m.entries) do worn[e.pid] = e.effect ~= 0 and e.effect or nil end
   end
   function D.on_tick(dt) tick(dt) end
   function D.on_kill(ev)
@@ -1233,12 +1488,20 @@ function M.load(name)
     readLook()
     placePanels()
   end
-  function D.on_draw_hud(ui) drawLayer(ui, 'hud') end
+  function D.on_draw_hud(ui)
+    nfxMeasure(ui)
+    drawLayer(ui, 'hud')
+  end
   function D.on_draw_world(g) drawLayer(g, 'world') end
-  function D.on_draw_under(g) drawLayer(g, 'under') end
+  function D.on_draw_under(g)
+    local n = nfxDraw(g)
+    drawLayer(g, 'under', n, n)
+  end
 
   local HOOKS = { 'on_load', 'on_arena_enter', 'on_arena_leave', 'on_tick', 'on_kill', 'on_chat', 'on_goal',
     'on_flag_victory', 'on_ui_event', 'on_look', 'on_draw_hud', 'on_draw_world', 'on_draw_under' }
+  -- DATA is read only by a design with name effects, so a pack's own protocol is left alone.
+  if hasNfx then table.insert(HOOKS, 'on_ext') end
   -- install() makes the design's hooks the pack's. install({ beside = true }) keeps hooks the
   -- pack's own Lua already defined and runs the design's after each: a design on top of a pack.
   function D.install(opts)
