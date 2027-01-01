@@ -77,7 +77,7 @@ test("a sheet at a skin's path that no skin has (a skin removed, the pack reopen
   const pack = ["assets/skins/skin1.png", "assets/skins/skin2.png", "assets/skins/skin3.png", "assets/skins/skin9-roll.png", "assets/hull.png"].map((path) => ({ path }));
   assert.deepEqual(leftOut(design, manifest, pack), [
     "sheet 1 (assets/skins/skin1.png): not a skin here",
-    "assets/skins/skin3.png: its skin has no ship picked",
+    "assets/skins/skin3.png: its skin has no ship (0 to 7) picked",
     "assets/skins/skin9-roll.png: not a skin here",
   ]);
   assert.deepEqual(leftOut(BLANK_DESIGN, manifest, pack), [], "no skins list: the save leaves them as they are");

@@ -101,7 +101,7 @@ export function leftOut(design, manifestSheets, packFiles) {
   const written = new Set(writtenSkins(design).map((s) => s.id));
   const idOf = (path) => Number(/skin(\d+)(?:-roll)?\.png$/.exec(path)?.[1]);
   const shipless = new Set(design.skins.map((s) => s.id).filter((id) => !written.has(id)));
-  const why = (id) => (shipless.has(id) ? ": its skin has no ship picked" : ": not a skin here");
+  const why = (id) => (shipless.has(id) ? ": its skin has no ship (0 to 7) picked" : ": not a skin here");
   const rows = (Array.isArray(manifestSheets) ? manifestSheets : []).filter((x) => !written.has(x?.id) && isSkinFile(String(x?.asset ?? "")));
   const named = new Set(rows.map((x) => x.asset));
   const loose = (packFiles ?? []).map((f) => f.path).filter((p) => isSkinFile(p) && !written.has(idOf(p)) && !named.has(p));
@@ -322,7 +322,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
   function sync() {
     for (const s of skins()) {
       const key = rowsKey(s);
-      if (synced.get(s.id) === key || (stroke && s.id === selected)) continue;
+      if (synced.get(s.id) === key) continue;
       const art = artFromRows(s.art) ?? base.get(s.id) ?? null;
       if (art) arts.set(s.id, art);
       if (artFromRows(s.art)) raw.delete(s.id);
@@ -337,6 +337,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
    * the pack has no sheet for); and any imported roll image.
    */
   async function open() {
+    dropStroke();
     arts.clear(); synced.clear(); base.clear(); rolls.clear(); raw.clear(); checks.clear(); encoded.clear();
     message = "";
     const files = session()?.files ?? [];
@@ -469,21 +470,25 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
     if (id !== null) synced.delete(id); // the art is read again from the design
   }
 
+  // An import goes to the skin it was chosen for: another may be picked, or this one removed, while it reads.
   async function importPicture(file) {
+    const id = selected;
     const img = await readPicture(new Uint8Array(await file.arrayBuffer()));
+    if (!skinOf(id)) return;
     if (!img) { message = `${file.name} isn't a picture this browser can read.`; render(); return; }
     const fit = fitPicture(img);
     if (fit.problem) { message = fit.problem; render(); return; }
     message = "";
-    setArt(selected, fit.art);
+    setArt(id, fit.art);
   }
 
   async function importRoll(file) {
+    const id = selected;
     const img = await readPicture(new Uint8Array(await file.arrayBuffer()));
+    if (!skinOf(id)) return;
     if (!img) { message = `${file.name} isn't a picture this browser can read.`; render(); return; }
     message = "";
-    rolls.set(selected, img);
-    const id = selected;
+    rolls.set(id, img);
     rollVersion.set(id, (rollVersion.get(id) ?? 0) + 1);
     touched(id);
     if (skinOf(id).roll !== "imported") change(id, (s) => { s.roll = "imported"; });
@@ -631,7 +636,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
     const sheets = session()?.report?.manifest?.ship_sheet;
     const others = otherSheetsOf(design, sheets);
     const dropped = leftOut(design, sheets, session()?.files);
-    const out = dropped.length ? [el("p", { class: "c2-note c2-lwarn", id: "s-dropped", textContent: `A save leaves out, under ${SKIN_DIR}/ (which belongs to this tab): ${dropped.join("; ")}. To keep one, pick a ship for its skin, undo its removal, or move it (and its row) elsewhere.` })] : [];
+    const out = dropped.length ? [el("p", { class: "c2-note c2-lwarn", id: "s-dropped", textContent: `A save leaves out, under ${SKIN_DIR}/ (which belongs to this tab): ${dropped.join("; ")}. To keep one, ${dropped.some((d) => d.endsWith("picked")) ? "pick a ship for its skin, " : ""}undo its removal, or move it (and its row) elsewhere.` })] : [];
     if (!others.length) return out;
     return [...out, el("p", { class: "c2-note", textContent: `Also in manifest.toml: ${others.map((x) => `sheet ${x?.id}${x?.name ? ` (${x.name})` : ""}`).join(", ")}. They're kept as written; once a skin is saved, manifest.toml's [[ship_sheet]] tables are written afresh, so comments inside them aren't kept.` })];
   }

@@ -185,6 +185,51 @@ test("importing a picture fits it into the art; one that isn't a picture is said
   assert.equal($("s-msg").textContent, "notes.txt isn't a picture this browser can read.");
 });
 
+test("an import goes to the skin it was chosen for, even if another is picked while it reads", async () => {
+  const two = { ...BLANK_DESIGN, skins: [newSkin(BLANK_DESIGN), { ...newSkin(BLANK_DESIGN), id: 2, name: "Skin 2" }] };
+  const { ed, view } = setup({ design: two });
+  await view.open();
+  view.select(1);
+  const picture = png(100, 50, (x, y) => (x > 40 && x < 60 ? [255, 255, 0, 255] : [0, 0, 0, 0]));
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const reading = view.importPicture({ name: "ship.png", arrayBuffer: async () => { await gate; return picture.buffer.slice(picture.byteOffset, picture.byteOffset + picture.byteLength); } });
+  view.select(2);
+  release();
+  await reading;
+  assert.deepEqual(pixel(artFromRows(ed.design.skins[0].art), 18, 18), [255, 255, 0, 255], "skin 1 has it");
+  assert.deepEqual(ed.design.skins[1].art, artRows(starterArt()), "skin 2 as it was");
+  // A roll image for a skin removed while it reads is dropped, without an error.
+  let release2;
+  const gate2 = new Promise((r) => { release2 = r; });
+  const good = await encodePng(rollOf(starterArt()));
+  const rolling = view.importRoll({ name: "roll.png", arrayBuffer: async () => { await gate2; return good.buffer.slice(good.byteOffset, good.byteOffset + good.byteLength); } });
+  view.remove(2);
+  release2();
+  await rolling;
+  assert.deepEqual(ed.design.skins.map((x) => [x.id, x.roll]), [[1, "made"]]);
+});
+
+test("opening a pack while a stroke is open drops the stroke", async () => {
+  const { ed, view, session } = setup();
+  await view.open();
+  view.setTool("pen", "#ff0000");
+  view.beginStroke();
+  view.strokeTo(2, 2);
+  // Another pack in place of this one (as opening a pack does): its skin 1 has no art in its design, so
+  // its sheet is read, and the pointer lifts while it is.
+  const other = blank();
+  for (let y = 2; y < 34; y++) for (let x = 6; x < 30; x++) other.data.set([0, 200, 0, 255], (y * ART + x) * 4);
+  delete ed.design.skins[0].art;
+  session.files = [{ path: sheetPath(1), data: await encodePng(sheetOf(other)) }];
+  const opening = view.open();
+  assert.doesNotThrow(() => view.endStroke());
+  await opening;
+  assert.deepEqual(pixel(view.art(), 18, 18), [0, 200, 0, 255], "the new pack's art");
+  assert.equal(ed.design.skins[0].art, undefined);
+  assert.equal(ed.canUndo, false, "nothing written");
+});
+
 test("the skin's name, ships and who may wear it change the design (typing is one undo step) and the zone's settings", async () => {
   const { $, ed, view } = setup();
   await view.open();
@@ -319,7 +364,7 @@ test("with no roll image to show, the viewer draws the frame level and says so",
 test("a sheet at a skin's path that isn't a skin here is named, with what a save does to it", async () => {
   const { $, view } = setup({ manifest: { ship_sheet: [{ id: 4, asset: "assets/skins/skin4.png", skin_ships: [0] }, { id: 9, asset: "assets/hull.png" }] } });
   await view.open();
-  assert.equal($("s-dropped").textContent, "A save leaves out, under assets/skins/ (which belongs to this tab): sheet 4 (assets/skins/skin4.png): not a skin here. To keep one, pick a ship for its skin, undo its removal, or move it (and its row) elsewhere.");
+  assert.equal($("s-dropped").textContent, "A save leaves out, under assets/skins/ (which belongs to this tab): sheet 4 (assets/skins/skin4.png): not a skin here. To keep one, undo its removal, or move it (and its row) elsewhere.");
   assert.match($("s-view").textContent, /Also in manifest\.toml: sheet 9\./);
 });
 
