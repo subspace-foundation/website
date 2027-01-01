@@ -3700,6 +3700,44 @@ test("website#481: on a zone before 0.25.0, a zone arena is read-only under one 
   }
 });
 
+test("website#600: a frozen arena's Overview has no Who may enter row; others keep it", async () => {
+  const frozen = await zaOpen("botlab", "overview", zoneArenaSite({ newer: false }));
+  assert.ok(frozen.querySelector(".ab-frozen"), "frozen");
+  const dts = (v) => v.all().filter((e) => e.tagName === "dt" || e.tagName === "DT").map((e) => e.textContent);
+  assert.ok(!dts(frozen).includes("Who may enter"), "no empty row");
+  assert.ok(dts(frozen).includes("Game mode and bundles"), "the other facts stay");
+  for (const [arena, site] of [["jackpot", zoneArenaSite({ newer: false })], ["botlab", zoneArenaSite()]]) {
+    const v = await zaOpen(arena, "overview", site);
+    assert.equal(v.querySelector(".ab-frozen"), null, arena);
+    assert.ok(dts(v).includes("Who may enter"), `kept: ${arena}`);
+  }
+});
+
+test("website#600: on a zone before 0.25.0, an arena whose arena_status record was declined counts as having no owner", async () => {
+  const declined = (n) => (n === "botlab" ? ZA_NOT_FOUND : { ok: { arena: rec(n, n === "jackpot" ? "lyra" : "nova", n === "jackpot" ? "declined" : "active") } });
+  const site = () => zoneArenaSite({ newer: false, status: declined });
+  for (const tab of ["overview", "settings"]) {
+    const s = site();
+    const v = await zaOpen("jackpot", tab, s);
+    assert.equal(v.querySelector(".ab-frozen") && v.querySelector(".ab-frozen").textContent,
+      "Test Zone's link is older than zone-link 0.25.0, so its staff can't change an arena with no owner from here. Give it an owner, or ask the zone's operator to update the zone.", tab);
+    assert.equal(v.querySelector("[data-part=settings]"), null, tab);
+    for (const op of WRITE_OPS) assert.deepEqual(ops(s, op), [], `${op}: ${tab}`);
+  }
+  const ov = await zaOpen("jackpot", "overview", site());
+  const adopt = ov.querySelector(".ma-adopt");
+  assert.ok(adopt, "Give it an owner");
+  assert.match(adopt.textContent, /jackpot was declined and has no owner/);
+  // an arena with an active record is as before: not frozen
+  const race = await zaOpen("race", "settings", site());
+  assert.equal(race.querySelector(".ab-frozen"), null);
+  // the list marks it a zone arena, as it does one with no record
+  const { root } = await open("", site());
+  for (let i = 0; i < 4; i++) await settle();
+  const row = root.querySelector("#ma-list").querySelectorAll("tr").find((tr) => tr.textContent.includes("jackpot"));
+  assert.match(row.textContent, /Zone arena/);
+});
+
 test("website#481: the Staff desk's Zone arenas reads list_arenas' record on a 0.25.0 zone, asking no arena_status", async () => {
   const site = deskSite({}, { arenas: [{ name: "cfg-a", record: false }, { name: "cfg-b", record: true }, { name: "0", record: false }, { name: "duel-pit", record: true }] });
   const { root } = await open(`#zone=${ZID}&tab=staff`, site);

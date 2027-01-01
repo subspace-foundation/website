@@ -865,7 +865,7 @@ export function mount(doc = document, env = {}) {
       if (/^[0-9]+$/.test(arena)) frozen = "public";
       else if (zoneOffers(i, "arena_status")) {
         const st = (await zoneArenaState(zone, arena)).state;
-        if (st === "none") frozen = "none";
+        if (st === "none" || st === "declined") frozen = "none"; // a declined record has no owner (website#600)
         else if (st === "failed") frozen = "unknown";
       }
       if (left()) return;
@@ -1088,7 +1088,7 @@ export function mount(doc = document, env = {}) {
     };
 
     if (tab === "overview") {
-      await overview(z, arena, row, role, part, left, { editors, featuresOn, featuresAdd: featuresOn && !asComod, policy, join, content, ctl, comodsOk, decides, desk, controlsPart });
+      await overview(z, arena, row, role, part, left, { editors, featuresOn, featuresAdd: featuresOn && !asComod, policy, join, content, ctl, comodsOk, decides, desk, controlsPart, frozen });
     } else if (tab === "map") {
       // Map and modes (website#475, #476): the arena's map with its labels beside the game modes and
       // bundles, then the map's own part. Place it on a mode's checklist places the missing spot on
@@ -1322,7 +1322,7 @@ export function mount(doc = document, env = {}) {
     if (pickSec) pickSec.hidden = true;
   }
 
-  async function overview(z, arena, row, role, part, left, { editors, featuresOn, featuresAdd = featuresOn, policy, join, content, ctl, comodsOk, decides = true, desk = false, controlsPart = null }) {
+  async function overview(z, arena, row, role, part, left, { editors, featuresOn, featuresAdd = featuresOn, policy, join, content, ctl, comodsOk, decides = true, desk = false, controlsPart = null, frozen = "" }) {
     const split = el("div", "ab-split");
     const mapBox = el("div", "ma-ov-map");
     const info = el("div", "ma-ov-info");
@@ -1355,7 +1355,8 @@ export function mount(doc = document, env = {}) {
       change.addEventListener("click", () => part.querySelector("[data-control=privacy]")?.scrollIntoView?.({ block: "start" }));
       who.append(change);
     }
-    dl.append(el("dt", "", "Who may enter"), who);
+    // a frozen arena's privacy can't be read from here (website#600): no empty row
+    if (!frozen) dl.append(el("dt", "", "Who may enter"), who);
     info.append(dl);
 
     const go = el("p", "faint ma-go");
@@ -1509,14 +1510,16 @@ export function mount(doc = document, env = {}) {
   }
 
   /** For staff, on an arena from the zone's own configuration, which has no owner's record
-      (arena_status says not_found): give it an owner with adopt_arena (zone-link 0.20.1). An arena
-      with a record shows nothing here; giving it to another player is on Arena requests. */
+      (arena_status says not_found), or one whose record was declined: give it an owner with
+      adopt_arena (zone-link 0.20.1). An arena with an owner's record shows nothing here; giving it
+      to another player is on Arena requests. */
   async function isZoneArena(zone, arena) {
-    return (await zoneArenaState(zone, arena)).state === "none";
+    return ["none", "declined"].includes((await zoneArenaState(zone, arena)).state);
   }
 
   /** Whether an arena has an owner's record, as arena_status says: { state: "none" } (not_found:
-      one from the zone's own configuration), { state: "record" }, or { state: "failed", r } when
+      one from the zone's own configuration), { state: "declined" } (a record whose request was
+      declined: it has no owner, website#600), { state: "record" }, or { state: "failed", r } when
       the zone refused or didn't answer (r: the answer, or null), so a caller can say it doesn't know. */
   async function zoneArenaState(zone, arena) {
     if (/^[0-9]+$/.test(arena)) return { state: "record" };
@@ -1524,7 +1527,12 @@ export function mount(doc = document, env = {}) {
     if (knownStates.has(k)) return { state: knownStates.get(k) };
     if (viewFailed.has(k)) return viewFailed.get(k);
     const st = await ask(zone, "arena_status", { name: arena });
-    if (st && st.ok) { knownStates.set(k, "record"); return { state: "record" }; }
+    if (st && st.ok) {
+      const rec = st.data && st.data.ok && st.data.ok.arena;
+      const state = rec && typeof rec === "object" && rec.state === "declined" ? "declined" : "record";
+      knownStates.set(k, state);
+      return { state };
+    }
     if (st && st.data && st.data.error && st.data.error.zone_code === "not_found") { knownStates.set(k, "none"); return { state: "none" }; }
     const failed = { state: "failed", r: st || null };
     viewFailed.set(k, failed);
@@ -1535,7 +1543,11 @@ export function mount(doc = document, env = {}) {
     // `known`: "none" (arena_status said not_found) or "declined" (its record was declined), as Crew
     // already asked; otherwise ask here. `heading`: false on the Staff desk, whose line names the
     // arena; there several of these share the page, so each input's id names its arena
-    if (!known && (!await isZoneArena(z.zone_id, arena) || left())) return;
+    if (!known) {
+      const st = (await zoneArenaState(z.zone_id, arena)).state;
+      if (left() || !["none", "declined"].includes(st)) return;
+      known = st;
+    }
     const box = el("div", "ma-part ma-adopt");
     if (heading) box.append(el("h3", "h3", "Give this arena an owner"));
     const problem = nameProblem(arena);
