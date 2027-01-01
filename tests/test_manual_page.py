@@ -191,6 +191,36 @@ class ManualPages(unittest.TestCase):
                 self.assertIn(f'href="/docs/manual/{slug}/" aria-current="page"', text)
                 self.assertIn('<p class="lede">', text)
 
+    def test_chapter_two_is_making_things_with_one_task_a_page(self):
+        # website#628: the design editor, for people who have never written code.
+        self.assertEqual(CHAPTERS[1]["title"], "Making things")
+        titles = {"start-a-design": "Start a design", "put-things-on-screen": "Put things on the screen",
+                  "make-things-happen": "Make things happen with rules", "sounds-and-music": "Add sounds and music",
+                  "let-zones-change-the-look": "Let zones and players change the look",
+                  "skins-and-name-effects": "Ship skins and name effects", "try-it-on-the-stage": "Try it on the stage"}
+        self.assertEqual(CHAPTERS[1]["pages"], list(titles))
+        for i, (slug, title) in enumerate(titles.items(), 1):
+            with self.subTest(slug):
+                text = self.page(slug)
+                self.assertEqual(text.count("<h1"), 1)
+                self.assertIn(f"<title>{build.esc(title)} · Docs · Foundation</title>", text)
+                self.assertIn(f"Making things · {i} of {len(titles)}", text)
+                self.assertIn('<p class="lede">', text)
+                # No code to copy, and no pictures made by hand that would go stale.
+                self.assertNotIn("<pre", main_of(text))
+                self.assertNotIn("<img", main_of(text))
+        self.assertIn('href="/create/2/"', main_of(self.page("start-a-design")))
+
+    def test_making_things_names_only_controls_the_creator_has(self):
+        # Every control the chapter names in bold is text the pack creator's page or scripts hold, so a
+        # renamed button fails here until the chapter follows it.
+        src = "".join(p.read_text("utf-8") for p in sorted((ROOT / "static/create").glob("*.js")))
+        src += (ROOT / "templates/create2.html").read_text("utf-8")
+        for slug in CHAPTERS[1]["pages"]:
+            for words in re.findall(r"\*\*([^*]+)\*\*", (MANUAL / f"{slug}.md").read_text("utf-8")):
+                with self.subTest(slug, words=words):
+                    self.assertTrue(words in src, f"the pack creator has no {words!r}")
+
     def test_pages_lead_to_each_other_in_order(self):
         order = PAGES + ["reference"]
         for i, slug in enumerate(order):
