@@ -110,6 +110,7 @@ test("the kill sound: with my kill's line, or a rule of its own beside the line 
 test("what a line says: the author's words with a space each side, and the bounty after the killed name", async () => {
   assert.equal(feedWord({ word: "  fragged  " }), " fragged ");
   assert.equal(feedWord({ word: "x".repeat(30) }), ` ${"x".repeat(FEED_WORD_MAX)} `);
+  assert.equal(feedWord({ word: "🚀".repeat(30) }), ` ${"🚀".repeat(FEED_WORD_MAX)} `, "cut by characters: no half of an emoji");
   const parts = await build(answers({ word: "->", bounty: true }));
   assert.deepEqual(byId(parts, "killfeed-lines").feed.line, feedLine({ word: "->", bounty: true }));
   assert.deepEqual(feedLine({ word: "->", bounty: true }).map((p) => p.text), ["{event.killer.name}", " -> ", "{event.killed.name} ({event.bounty})"]);

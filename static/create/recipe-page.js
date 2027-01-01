@@ -504,7 +504,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         type: "button", class: "btn btn-secondary btn-sm", "aria-label": ANCHOR_WORDS[a], title: ANCHOR_WORDS[a],
         "aria-pressed": a === answers.anchor ? "true" : "false", onclick: () => set("anchor", a, { redraw: true }),
       }, el("span", { class: "c2-rdot", "aria-hidden": "true" })))),
-    `The ${ANCHOR_WORDS[answers.anchor]} of the screen, ${where}. Where a part of the client's own HUD or another panel is in the way, the client moves ${thing} to the nearest free place along that edge.`),
+    `The ${ANCHOR_WORDS[answers.anchor]} of the screen, ${where}. Where a part of the client's own HUD or another panel is in the way, the client moves ${thing} to the nearest free place along that edge (or, in newer clients, the nearest free place anywhere); on a screen with no free place, it puts ${thing} in the corner.`),
     field("Size", seg("Size", sizes, answers.size, (v) => set("size", v, { redraw: true })),
       "Players can make it up to four times bigger in the client's layout editor."),
   ];
@@ -763,7 +763,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       note ? el("span", { class: "muted", textContent: note }) : null));
     const all = answers.kills === "all";
     act("A kill in the arena", [["kill", ""]], all ? "two other pilots" : "not yours, so the feed leaves it out");
-    act("I make a kill", [["kill.mine", ""]], "in My team's colour, then Other teams'");
+    act("I make a kill", [["kill.mine", ""]], "your name in My team's colour (empty offline), the victim's in Other teams'");
     act("I'm killed", [["death", ""]]);
     const n = clampLines(answers.lines) + 1;
     act("Fill it", Array.from({ length: n }, (_, i) => [all ? ["kill", "kill.mine", "death"][i % 3] : ["kill.mine", "death"][i % 2], ""]),

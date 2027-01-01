@@ -2034,7 +2034,7 @@ test("the feed's look and place change it in place", async () => {
   await t.enter("Seconds it fades", "1");
   assert.deepEqual([feedOf(t).feed.life, feedOf(t).feed.fade], [6.5, 1]);
   await t.button("Next").click();
-  assert.match(t.host.textContent, /top right of the screen, under the energy number and status lines and left of the timed effects \(158 units in, 81 down\), clear of the client.s own HUD on most screens\..*the client moves the feed to the nearest free place/);
+  assert.match(t.host.textContent, /top right of the screen, under the energy number and status lines and left of the timed effects \(158 units in, 81 down\), clear of the client.s own HUD on most screens\..*the client moves the feed to the nearest free place along that edge \(or, in newer clients, the nearest free place anywhere\); on a screen with no free place, it puts the feed in the corner\./);
   await t.host.all().find((x) => x.getAttribute?.("aria-label") === "bottom left").click();
   await t.settle();
   assert.equal(t.ed.element("killfeed").anchor, "bottom-left");
@@ -2072,6 +2072,7 @@ test("Try it adds lines on the stage: a kill, mine, my death, and enough to push
     { steps: [k, m, d, k, m, d], every: 0.6 }]);
   assert.match(t.host.textContent, /6 kills a little apart: one more than it keeps/);
   assert.match(t.host.textContent, /two other pilots/);
+  assert.match(t.host.textContent, /your name in My team.s colour \(empty offline\), the victim.s in Other teams./);
   assert.match(t.host.textContent, /Offline, the stage.s ship has no name, so your side of a line is empty here; in a zone it shows your name\./);
 });
 

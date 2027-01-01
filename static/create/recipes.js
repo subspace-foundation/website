@@ -1113,7 +1113,7 @@ export const FEED_TOP_RIGHT = [-158, 81];
 export const feedOffset = (anchor) => (anchor === "top-right" ? FEED_TOP_RIGHT : startOffset(anchor));
 
 /** The text between the two names, with a space each side, as a line shows it. */
-export const feedWord = (a) => ` ${String(a.word ?? "").trim().slice(0, FEED_WORD_MAX)} `;
+export const feedWord = (a) => ` ${[...String(a.word ?? "").trim()].slice(0, FEED_WORD_MAX).join("")} `;
 
 /** The three parts of each line: the killer, the word, the killed player (and the bounty). */
 export const feedLine = (a) => [
