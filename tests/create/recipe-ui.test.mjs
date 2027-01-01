@@ -2403,7 +2403,7 @@ test("When: after a kill asks its seconds, on a streak its kills, and each makes
   assert.equal(t.ed.design.elements[0].visible, undefined);
 });
 
-test("Try it fires a kill, a streak from a death, and a death; always restarts the pack", async () => {
+test("Try it fires a kill, a streak from a death, and a death; entering an arena and always restart the pack", async () => {
   const t = shipAura();
   await t.settle();
   await t.button("Next").click();

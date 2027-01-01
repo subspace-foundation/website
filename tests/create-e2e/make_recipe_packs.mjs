@@ -362,7 +362,7 @@ const PACKS = {
     answers: auraAnswers({ shape: "sparks", color: "#ff8800", size: 96, opacity: 50, under: false, pulse: "strong", spin: "fast" }),
     aura: [],
   },
-  // The first answers shown for 1.5 s after each kill: a kill at 0.5 s, one at 3 s and my death at 3.5 s.
+  // The first answers shown for 1.5 s after each kill.
   "aura-kill": {
     recipe: SHIP_AURA,
     answers: auraAnswers({ when: "kill", seconds: 1.5 }),
