@@ -7,14 +7,16 @@
 import { applyRecipe, partIds, stepsFor, digitFont, lastSecondsParts, timerSoundRoles, TIMER_COUNTS, TIMER_MOMENTS, TIMER_SHAPES, TIMER_SIZES, TIMER_SOUNDS, ANCHOR_WORDS, stackCorner,
   STREAK_TIERS, UNDER_ENERGY, BANNER_SHAPES, BANNER_SIZES, BANNER_SOUNDS, BANNER_BURSTS, bannerSoundRoles, bannerTiers,
   SCORE_LAYOUTS, SCORE_SHAPES, SCORE_SIZES, SCORE_SOUNDS, SAMPLE_SCORES, MAX_TEAMS, NAME_MAX, FREQ_MAX, TEAM_COLORS,
-  sampleScoreParts, sampleGoalText, boardShows, FEED_KILLS, FEED_NEWEST, FEED_SIZES, FEED_SOUNDS, FEED_WORD_MAX, FEED_TOP_RIGHT } from "./recipes.js";
-import { KEYS } from "./rules.js";
+  sampleScoreParts, sampleGoalText, boardShows, FEED_KILLS, FEED_NEWEST, FEED_SIZES, FEED_SOUNDS, FEED_WORD_MAX, FEED_TOP_RIGHT,
+  EVENT_MOMENTS, EVENT_STREAK, EVENT_VOLUME, EVENT_TEXT_MAX, EVENT_MAX, eventsOn, eventRule, eventName } from "./recipes.js";
+import { KEYS, trySteps } from "./rules.js";
 import { ANCHORS } from "./editor.js";
 import { TONES, wavBytes, wavePlayer, soundPath, oggPath } from "./sounds.js";
 
 // The tone each sound starts with: a bell to start, a blip a second, the alarm at the end; a rising
 // tone with a banner, a falling one when the streak ends, a chime for a goal.
-const TONE_FOR = { start: "ding", tick: "blip", end: "alarm", kill: "up", ended: "down", goal: "chime" };
+const TONE_FOR = { start: "ding", tick: "blip", end: "alarm", kill: "up", ended: "down", goal: "chime",
+  mykill: "up", mydeath: "down", streak: "chime", otherkill: "blip", flag: "chime", enter: "ding", message: "ding", key: "blip" };
 
 /**
  * The recipe panel. `host` is the column it draws in; `ed()` the editor. The rest come from the
@@ -199,16 +201,36 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     if (applying) return; // the rebuild records its state and brings its own files in
     track();
     syncFiles();
-    if (split && !finished && splitShown !== splitOn()) render(); // Undo past the split, or back
+    if (split && !finished && (splitShown !== splitOn() || (splitShown && splitRules && splitSaid !== splitNote()))) render(); // Undo past the split, or back; one of its rules deleted
     else if (!finished && tryBoard !== null && tryBoard !== hasBoard()) render(); // the board's group came back, or went
     else if (finished && madeWarn) { madeWarn.textContent = stillNamed(); madeWarn.hidden = !madeWarn.textContent; }
     else refresh(); // the warning, as the design now is
   });
-  let split = null; // the id of a last build left to the author, for the note
+  let split = null; // the id of a last build left to the author, for the note: its first part, or its first rule when it has no parts
+  let splitRules = null; // a build with no parts: the ids of all its rules, any of which the author may have changed
   let splitShown = false;
-  // The note shows while the design holds that part and the build it shows isn't it (Undo past the
-  // split gives it back to the recipe).
-  const splitOn = () => !!split && (ed().design.elements || []).some((e) => e.id === split) && cur?.elements[0]?.id !== split;
+  // The note shows while the design holds that part (one of those rules) and the build it shows
+  // isn't it (Undo past the split gives it back to the recipe).
+  const firstOf = (b) => (b?.elements.length ? b.elements[0].id : b?.rules[0]?.id ?? null);
+  const splitOn = () => {
+    if (!split) return false;
+    if (!splitRules) return (ed().design.elements || []).some((e) => e.id === split) && firstOf(cur) !== split;
+    return splitLeft().length > 0;
+  };
+  // Those of the split set's rules still in the design and not the build's it shows (a new build
+  // may take the id of one the author deleted).
+  const splitLeft = () => {
+    const mine = new Set((cur?.rules || []).map((r) => r.id));
+    const there = new Set((ed().design.rules || []).map((r) => r.id));
+    return (splitRules || []).filter((id) => there.has(id) && !mine.has(id));
+  };
+  // The note for a split set of rules: "rule r2 is", "rules r1 and r2 are", "rules r1, r2 and r3 are".
+  const splitNote = () => {
+    const left = splitLeft();
+    const list = left.length > 1 ? `rules ${left.slice(0, -1).join(", ")} and ${left.at(-1)} are` : `rule ${left[0]} is`;
+    return `The ${recipe.noun}'s rules were changed by hand, so ${list} yours now: these answers make new rules beside ${left.length > 1 ? "them" : "it"}. Delete one set in the When tab if you don't want both.`;
+  };
+  let splitSaid = ""; // the note as drawn, so a rule deleted or brought back redraws it
   // The pack's grid fonts, less the one this recipe made (offered as its number style already).
   const packFonts = () => { const mine = ours()?.files || []; return fonts().map((f) => f.path).filter((p) => !mine.includes(p)); };
   const problems = () => recipe.problems(answers);
@@ -297,12 +319,13 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       remember(p); // also when the design held it already (no change)
       followSplits();
       syncFiles();
-      const splitNow = before?.changed ? owner?.elements[0]?.id ?? null : null;
+      const splitNow = before?.changed ? firstOf(owner) : null;
+      const splitNowRules = splitNow && !owner.elements.length ? owner.rules.map((r) => r.id) : null;
       parts = p;
       behind = false;
       note = "";
       // The note on a part left to the author is new: draw the step again to show it.
-      if (splitNow) { split = splitNow; render(); } else refresh();
+      if (splitNow) { split = splitNow; splitRules = splitNowRules; render(); } else refresh();
     }).catch((e) => fail(`The recipe couldn't make that: ${e.message}`));
     return busy;
   }
@@ -442,6 +465,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       select(label, TIMER_MOMENTS[role], m.kind, (v) => set(`${role}.kind`, v, { redraw: true })), extra));
   }
 
+  // A sound's row: what plays (none, a tone, a pack sound, a file of your own); `s.more`, if given, ends the row.
   function soundRow(s) {
     const v = answers.sounds[s.id];
     const kinds = [{ id: "none", label: "None" }, { id: "tone", label: "A tone made here" },
@@ -484,7 +508,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         ? select(`${s.label}: the sound`, sounds().map((p) => ({ id: p, label: p.replace(/^sounds\//, "") })), v.path, (p) => set(`sounds.${s.id}.path`, p))
         : null;
     const kindSel = select(s.label, kinds, v.kind, pick);
-    return field(s.label, el("div", { class: "c2-rinline" }, kindSel, extra, file));
+    return field(s.label, el("div", { class: "c2-rinline" }, kindSel, extra, file, s.more ?? null));
   }
 
   // The lettering styles as buttons, each showing the recipe's sample in it.
@@ -777,7 +801,71 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   const clampLines = (v) => Math.min(6, Math.max(1, Math.floor(Number(v)) || 5));
   const clampLife = (v) => Math.min(60, Math.max(0.5, Number(v) || 4)); // as the build holds it
 
-  const QUESTIONS = { "hud-timer": TIMER_QUESTIONS, "streak-banner": BANNER_QUESTIONS, "team-scoreboard": SCORE_QUESTIONS, "kill-feed": FEED_QUESTIONS }[recipe.id] ?? {};
+  // A moment's switch, and the setting it needs beside it (the streak, the message's text, the key).
+  function eventMoment(m) {
+    const on = answers.on[m.id] === true;
+    const box = el("input", { type: "checkbox", class: "c2-check", checked: on, "aria-label": m.label });
+    box.addEventListener("change", () => set(`on.${m.id}`, box.checked, { redraw: true }));
+    const param = !on ? el("span")
+      : m.param === "streak"
+        ? el("span", { class: "c2-rinline" }, input({ type: "number", class: "c2-in c2-num", min: EVENT_STREAK.min, max: EVENT_STREAK.max, step: 1,
+          value: answers.streak, inputMode: "numeric", "aria-label": "The streak" }, (v) => set("streak", Number(v))), el("span", { textContent: "kills in a row" }))
+        : m.param === "text"
+          ? input({ value: answers.text, maxLength: EVENT_TEXT_MAX, placeholder: "Round over", "aria-label": "The arena message contains" }, (v) => set("text", v))
+          : m.param === "key"
+            ? select("The key", KEYS.map((k) => ({ id: k, label: k })), answers.key, (k) => set("key", k))
+            : el("span");
+    return el("div", { class: "c2-rmoment" }, el("label", { class: "c2-rinline" }, box, el("span", { textContent: m.label })), param);
+  }
+
+  const EVENT_QUESTIONS = {
+    moments: () => [
+      field("Moments", el("div", { class: "c2-rmoments", role: "group", "aria-label": "Moments" }, ...EVENT_MOMENTS.map(eventMoment)),
+        `Pick up to ${EVENT_MAX}. Each plays once when its moment comes. A streak's sound plays on the kill that reaches it; a kill that isn't mine, on every kill you don't make (your own death too); an arena message's, on each message that contains your text. The When tab's sound meter counts the design's other sounds too.`),
+    ],
+    sounds: () => [
+      ...eventsOn(answers).map((m) => {
+        const name = eventName(m, answers);
+        // Its volume ends the row, once there's a sound to play.
+        const volume = answers.sounds[m.id]?.kind === "none" ? null : el("span", { class: "c2-rinline" },
+          el("span", { textContent: "at" }),
+          input({ type: "number", class: "c2-in c2-num", min: EVENT_VOLUME.min, max: EVENT_VOLUME.max, step: 10, value: answers.volume[m.id],
+            inputMode: "numeric", "aria-label": `${name}: volume` }, (v) => set(`volume.${m.id}`, Number(v))),
+          el("span", { textContent: "%" }));
+        return soundRow({ id: m.id, label: name, more: volume });
+      }),
+      el("p", { class: "c2-note", textContent: "Each plays through the player's own volume and mute, and the client's Packs volume; a player can mute the pack in the Packs menu. A sound that comes again while it's still playing starts over rather than playing twice, and no more than 8 start in a second." }),
+    ],
+    try: () => eventTry(),
+  };
+
+  function eventTry() {
+    if (!canFire()) {
+      return [el("p", { class: "c2-msg", textContent: "Turn on the live client to try it here: set the stage to Live client. The design is saved either way." })];
+    }
+    const rows = [];
+    const act = (label, onclick, note) => rows.push(el("p", { class: "c2-rinline" },
+      el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: label, onclick }), note ? el("span", { class: "muted", textContent: note }) : null));
+    for (const m of eventsOn(answers)) {
+      const name = eventName(m, answers);
+      if (m.id === "key") { rows.push(el("p", { class: "c2-note", textContent: `${name}: click the stage, then press it.` })); continue; }
+      if (m.id === "enter") { act(`${name}: restart the pack`, () => restart(), "the pack starts again in the arena"); continue; }
+      let steps = trySteps(eventRule(m, answers));
+      let note = null;
+      // A streak counts from my last death: the stage's streak starts again first (the death's own
+      // sound plays, if it has one), then as many kills as the streak (trySteps stops at 8).
+      if (m.id === "streak") {
+        const n = eventRule(m, answers).cond.streak_is;
+        steps = [["death", ""], ...Array.from({ length: n }, () => ["kill.mine", ""])];
+        note = `a death, then ${n} kills`;
+      }
+      act(name, () => fire({ steps, every: 0.25 }), note);
+    }
+    return rows;
+  }
+
+  const QUESTIONS = { "hud-timer": TIMER_QUESTIONS, "streak-banner": BANNER_QUESTIONS, "team-scoreboard": SCORE_QUESTIONS, "kill-feed": FEED_QUESTIONS,
+    "event-sounds": EVENT_QUESTIONS }[recipe.id] ?? {};
 
   function bannerTry() {
     if (!canFire()) {
@@ -902,7 +990,9 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       el("div", { class: "c2-rbody", role: "group", "aria-labelledby": "r-step-title" }, ...body.filter(Boolean)),
       msg,
       el("p", { class: "c2-rnav" }, back, nextBtn),
-      ...((splitShown = splitOn()) ? [el("p", { class: "c2-note", textContent: `${split} was changed by hand, so it's yours now: these answers make a new ${recipe.noun} beside it. Delete one in the Design tab if you don't want both.` })] : []),
+      ...((splitShown = splitOn()) ? [el("p", { class: "c2-note", textContent: splitRules
+        ? (splitSaid = splitNote())
+        : `${split} was changed by hand, so it's yours now: these answers make a new ${recipe.noun} beside it. Delete one in the Design tab if you don't want both.` })] : []),
       el("p", { class: "c2-note", textContent: `The ${recipe.noun}'s parts are rebuilt from these answers, so finish here before changing them by hand. A part of it you delete comes back with the next answer.` }),
     );
     refresh();

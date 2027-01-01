@@ -185,6 +185,25 @@ test("the rule checks know the kill's tokens and the feed", () => {
   // In a group a kill rule shows, it's the group's show.
   const sg = { id: "sg", kind: "group", layer: "hud", visible: "shown" };
   assert.deepEqual(setKill([sg, { ...t, parent: "sg", layer: undefined }], [showOn("kill", "sg")]), []);
+  // A line's {vars.…} come only from the show that adds it: a show without them draws nothing in
+  // their place, the feed recipe's escaped brace ({vars.brace}, a { kept as typed) among them.
+  const braced = feed({ feed: { ...f.feed, line: [{ text: "{event.killer.name}", color: "killer" }, { text: " shot {vars.brace}me.name} ", color: "feed" }] } });
+  const showBraced = (vars) => ruleProblems(design([braced], [showOn("kill", "kills", vars)]));
+  assert.deepEqual(showBraced({ brace: "{" }), [], "the recipe's own show gives it");
+  assert.deepEqual(showBraced({ brace: "{", other: "x" }), []);
+  for (const vars of [undefined, {}, { x: "{" }]) {
+    assert.deepEqual(showBraced(vars), [{ rule: 0, action: 0, field: "vars",
+      message: "kills's lines keep a { as typed with {vars.brace}, and this show gives no brace: there they draw nothing in its place. Add the var brace, set to {." }], JSON.stringify(vars));
+  }
+  const named = feed({ feed: { ...f.feed, line: [{ text: "{vars.who:upper} and", color: "feed" }, { text: "{vars.n}", color: "feed" }] } });
+  assert.deepEqual(ruleProblems(design([named], [showOn("kill", "kills", { who: "a", n: "1" })])), []);
+  assert.deepEqual(ruleProblems(design([named], [showOn("kill", "kills", { n: "1" })])).map((p) => p.message),
+    ["kills's lines use {vars.who}, and this show gives no who: there it draws as nothing."], "with a format or without, the name");
+  assert.deepEqual(ruleProblems(design([f], [showOn("kill", "kills")])), [], "a feed with no {vars.…} needs none");
+  const chained = feed({ feed: { ...f.feed, line: [{ text: "x{vars._chain}", color: "feed" }] } });
+  assert.deepEqual(ruleProblems(design([chained], [showOn("kill", "kills")])), [], "the runtime fills _chain itself");
+  const t2 = { id: "t2", kind: "text", layer: "hud", text: "{vars.who}", visible: "shown" };
+  assert.deepEqual(ruleProblems(design([t2], [showOn("kill", "t2")])), [], "only a feed's lines are checked");
   // A feed no rule shows is never shown: the When tab lists it.
   assert.deepEqual(neverShown(design([f])), ["kills"]);
   assert.deepEqual(neverShown(design([f], [showOn("kill", "kills")])), []);
@@ -232,6 +251,24 @@ test("the stage gives a feed a box its lines tall", () => {
   assert.equal(b.h, 5 * 18);
   assert.equal(b.y, 40);
   assert.ok(b.x + b.w <= 1014 + 0.5 && b.w > 0, JSON.stringify(b));
+});
+
+test("the stage's rough width counts a { that starts no token, and what follows it, as typed", () => {
+  // A feed's box: its first three parts with a name as "Pilot" and any other token as "00".
+  const width = (...texts) => layoutBoxes(design([feed({ feed: { ...KINDS.feed.start.feed, line: texts.map((text) => ({ text, color: "feed" })) } })]),
+    { width: 1024, height: 768 }).find((x) => x.id === "kills").w;
+  const chars = (n) => width("x".repeat(n));
+  assert.equal(width("{event.killer.name}"), chars(5));
+  assert.equal(width("{event.killed.name:upper}"), chars(5), "a format too");
+  assert.equal(width("{event.bounty}"), chars(2));
+  assert.equal(width("a { b }"), chars(7), "a { before a space starts no token: all of it is drawn");
+  assert.equal(width("{ab{cd}"), chars(5), "only the { that starts one: {ab and 00");
+  assert.equal(width("{a:b:c}"), chars(7));
+  assert.equal(width(" shot {vars.brace}me.name} "), chars(17), "the feed recipe's escape: 00 for the brace, then me.name} as typed");
+  // A text's box the same way.
+  const text = (t) => layoutBoxes(design([{ id: "t", kind: "text", layer: "hud", anchor: "top-left", x: 0, y: 0, text: t }]), { width: 1024, height: 768 })[0].w;
+  assert.equal(text("a { b }"), text("x".repeat(7)));
+  assert.equal(text("{x {team}"), text("x".repeat(5)), "{x and 00: the old pattern took all of it as one token");
 });
 
 test("Turn into Lua refuses a feed and an element filled from the kill, saying why", () => {

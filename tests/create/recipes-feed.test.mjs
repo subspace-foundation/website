@@ -21,8 +21,7 @@ const byId = (parts, id) => parts.elements.find((e) => e.id === id);
 
 test("the kill feed is listed after the scoreboard, with six steps", () => {
   assert.equal(recipeById("kill-feed"), KILL_FEED);
-  assert.equal(RECIPES.at(-1), KILL_FEED);
-  assert.equal(RECIPES.at(-2), TEAM_SCOREBOARD);
+  assert.equal(RECIPES.at(RECIPES.indexOf(TEAM_SCOREBOARD) + 1), KILL_FEED);
   assert.deepEqual(stepsFor(KILL_FEED, answers()).map((s) => s.id), ["kills", "line", "look", "place", "sound", "try"]);
   assert.equal(KILL_FEED.noun, "feed");
 });

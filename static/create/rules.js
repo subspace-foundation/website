@@ -271,6 +271,8 @@ export function ruleTitle(rule) {
 }
 
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
+/** A {vars.name} token (with or without a format), as the runtime's fill reads it: its name. */
+const VARS_TOKEN = /\{vars\.([A-Za-z0-9_.-]+)(?::[A-Za-z]*)?\}/g;
 
 /**
  * What's wrong with the design's rules and counters, each as { rule (index) or counter (id),
@@ -355,6 +357,13 @@ export function ruleProblems(design, { sounds = null, look = null, paths = [] } 
         if (bad) out.push({ ...aat, field: "vars", message: bad });
         else if (vars.some((v) => eventTokensIn(v).length) && !KILL_MOMENTS.includes(r.when))
           out.push({ ...aat, field: "vars", message: "This moment isn't a kill: its {event.…} tokens are empty here. A kill, my kill, my streak or my death has them." });
+      }
+      if (kind === "show" && target?.kind === "feed") {
+        // A feed's line fills its {vars.…} from the show that adds it, and from nothing else.
+        const given = a.vars && typeof a.vars === "object" ? a.vars : {};
+        const missing = [...new Set(feedTexts(target).flatMap((t) => [...t.matchAll(VARS_TOKEN)].map((m) => m[1])))].filter((n) => given[n] === undefined && !n.startsWith("_")); // _chain and the like the runtime fills itself
+        if (missing.includes("brace")) out.push({ ...aat, field: "vars", message: `${a.target}'s lines keep a { as typed with {vars.brace}, and this show gives no brace: there they draw nothing in its place. Add the var brace, set to {.` });
+        else if (missing.length) out.push({ ...aat, field: "vars", message: `${a.target}'s lines use {vars.${missing[0]}}, and this show gives no ${missing[0]}: there it draws as nothing.` });
       }
       if (["start", "stop", "reset", "add", "setcounter"].includes(kind) && !counters.has(a.counter))
         out.push({ ...aat, field: "counter", message: a.counter ? `There's no counter called ${a.counter}.` : "Pick a counter." });

@@ -1,4 +1,4 @@
-// Makes packs from what the HUD timer, streak banner, team scoreboard and kill feed recipes build (recipes.js), with the
+// Makes packs from what the HUD timer, streak banner, team scoreboard, kill feed and event sounds recipes build (recipes.js), with the
 // shipped runtime, for oss-pack to check and run headless:
 //   node tests/create-e2e/make_recipe_packs.mjs <out-dir>
 // writes <out-dir>/<name>.zip for each pack below and prints {name: file count} as JSON.
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
 import { designerFiles, withPack, MAIN_LUA_STUB } from "../../static/create/design.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
-import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, applyRecipe } from "../../static/create/recipes.js";
+import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, applyRecipe } from "../../static/create/recipes.js";
 
 const out = process.argv[2];
 if (!out) { console.error("usage: make_recipe_packs.mjs <out-dir>"); process.exit(2); }
@@ -172,6 +172,39 @@ function on_tick(dt)
 end
 `);
 
+// The event sounds' packs: the game's moments from the pack's own Lua at the times given, "k" a
+// kill of mine, "d" my death, "o" a kill between two others, "g" a goal, "c:<text>" an arena
+// message (a key comes from oss-pack's --key, entering the arena from its start). oss-pack logs
+// what plays but not how, so each oss.sound call also prints `sound <asset> <volume> <key>`.
+const eventStub = (plan) => `local sound = oss.sound
+oss.sound = function(asset, o)
+  print(string.format('sound %s %s %s', asset, tostring(o and o.volume), tostring(o and o.key)))
+  return sound(asset, o)
+end
+local t = 0
+local plan = { ${plan.map(([at, what]) => `{ ${at}, ${JSON.stringify(what)} }`).join(", ")} }
+local next = 1
+function on_tick(dt)
+  design.on_tick(dt)
+  t = t + dt
+  while plan[next] and t >= plan[next][1] do
+    local w = plan[next][2]
+    if w == 'k' then design.fire('kill', { killer = { pid = 0, freq = 0 }, killed = { pid = 1, freq = 1 } })
+    elseif w == 'd' then design.fire('kill', { killer = { pid = 1, freq = 1 }, killed = { pid = 0, freq = 0 } })
+    elseif w == 'o' then design.fire('kill', { killer = { pid = 1, freq = 1 }, killed = { pid = 2, freq = 2 } })
+    elseif w == 'g' then design.fire('goal', { freq = 1 })
+    elseif string.sub(w, 1, 2) == 'c:' then design.on_chat({ kind = 'arena', text = string.sub(w, 3) })
+    end
+    next = next + 1
+  end
+end
+`;
+
+const eventAnswers = (change) => {
+  const a = EVENT_SOUNDS.start(BLANK_DESIGN);
+  return { ...a, ...change, on: { ...a.on, ...(change.on || {}) }, sounds: { ...a.sounds, ...(change.sounds || {}) }, volume: { ...a.volume, ...(change.volume || {}) } };
+};
+
 const feedAnswers = (change) => {
   const a = KILL_FEED.start(BLANK_DESIGN);
   return { ...a, ...change, sounds: { ...a.sounds, ...(change.sounds || {}) } };
@@ -254,6 +287,26 @@ const PACKS = {
     answers: feedAnswers({ kills: "mine", word: "shot {me.name}", bounty: true, newest: "bottom", anchor: "bottom-left", lines: 2, life: 5 }),
     kills: [[0.5, "Rival/1/1", "Bystander/2/1"], [1, "Me/0/0", "Rival/1/1", 20], [1.5, "Rival/1/1", "Me/0/0", 35]],
   },
+  // The words are the escape itself, "{vars.brace}": it draws as typed too.
+  "feed-brace": {
+    recipe: KILL_FEED,
+    answers: feedAnswers({ kills: "mine", word: "{vars.brace}" }),
+    kills: [[0.5, "Me/0/0", "Rival/1/1"]],
+  },
+  // Seven moments, each with its tone (the streak at 3, the arena message "Round over", the key F8),
+  // my death's at 50%, and no goal: entering the arena (the start), three kills of mine (the third
+  // my streak), my death, another's kill, a goal (no sound), an arena message with the text and one
+  // without. Then twelve others' kills at once (only 8 sounds start in a second), a kill of mine
+  // within that second (skipped), and one after it.
+  events: {
+    recipe: EVENT_SOUNDS,
+    answers: eventAnswers({
+      on: { streak: true, otherkill: true, enter: true, message: true, key: true },
+      streak: 3, text: "Round over", key: "F8", volume: { mydeath: 50 },
+    }),
+    events: [[0.5, "k"], [1, "k"], [1.5, "k"], [2, "d"], [2.5, "o"], [3, "g"], [3.5, "c:Round over!"], [4, "c:Round two"],
+      ...Array(12).fill([6, "o"]), [6.5, "k"], [7.5, "k"]],
+  },
 };
 
 await mkdir(out, { recursive: true });
@@ -265,7 +318,7 @@ for (const [name, p] of Object.entries(PACKS)) {
   const parts = await recipe.build(p.answers, BLANK_DESIGN);
   const packId = meta(name).pack_id;
   const design = withPack(applyRecipe(BLANK_DESIGN, parts), packId);
-  const stub = p.kills ? feedStub(packId, p.kills) : p.scores ? scoreStub(packId, p.scores)
+  const stub = p.events ? eventStub(p.events) : p.kills ? feedStub(packId, p.kills) : p.scores ? scoreStub(packId, p.scores)
     : p.plan ? bannerStub(packId, p.plan) : panelStub(packId, p.grow ?? 1);
   const main = `${MAIN_LUA_STUB}\n${stub}`;
   const files = designerFiles(design, runtime, main);

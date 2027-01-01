@@ -7,7 +7,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { page, installDocument, tick, El } from "./dom.mjs";
 import { createRecipePanel } from "../../static/create/recipe-page.js";
-import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED } from "../../static/create/recipes.js";
+import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS } from "../../static/create/recipes.js";
 import { Editor } from "../../static/create/editor.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
 import { PANEL_FIELD } from "../../static/create/help.js";
@@ -2129,4 +2129,186 @@ test("the Player moves it help and a recipe's place note say the same of where t
   for (let i = 0; i < 3; i++) await t.button("Next").click();
   assert.equal(t.title(), "4. Where it starts");
   assert.ok(t.host.textContent.includes(slide("the feed")), t.host.textContent);
+});
+
+// ---- event sounds -------------------------------------------------------------------------------
+
+const eventSounds = (opts = {}) => panel({ recipe: EVENT_SOUNDS, ...opts });
+const turn = async (t, label, on = true) => { const c = t.labelled(label); c.checked = on; await c.fire("change"); await t.settle(); };
+
+test("event sounds are made at once, with nothing on the HUD, and Next walks their steps", async () => {
+  const t = eventSounds();
+  await t.settle();
+  assert.deepEqual(t.ed.design.elements, []);
+  assert.deepEqual(t.ed.design.rules.map((r) => [r.when, r.actions[0].asset]), [["kill.mine", "sounds/events-mykill.wav"], ["death", "sounds/events-mydeath.wav"]]);
+  assert.deepEqual([...t.files.keys()], ["sounds/events-mykill.wav", "sounds/events-mydeath.wav"]);
+  assert.equal(t.title(), "1. Which moments");
+  assert.match(t.host.textContent, /The sound set's parts are rebuilt from these answers/);
+  assert.match(t.host.textContent, /Pick up to 7\./);
+  const titles = [];
+  for (let i = 0; i < 2; i++) { await t.button("Next").click(); titles.push(t.title()); }
+  assert.deepEqual(titles, ["2. Sounds", "3. Try it"]);
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "Made");
+  assert.equal(t.host.all().filter((x) => x.tagName === "LI").length, 4);
+});
+
+test("a moment's setting is asked for only while it's on, and its rule follows the answers", async () => {
+  const t = eventSounds();
+  await t.settle();
+  assert.equal(t.labelled("The streak"), null);
+  // Each moment is a row of the grid: its switch, and its setting's cell (empty while it's off or has none).
+  const rows = () => t.host.all().filter((x) => x.className === "c2-rmoment");
+  assert.equal(rows().length, 9);
+  for (const r of rows()) assert.deepEqual(r.children.map((c) => c.tagName), ["LABEL", "SPAN"]);
+  await turn(t, "My streak reaches…");
+  assert.deepEqual(rows().map((r) => r.children.length), Array(9).fill(2));
+  await t.enter("The streak", "3");
+  assert.deepEqual(t.ed.design.rules.at(-1), { id: "r3", when: "streak", cond: { streak_is: 3 }, actions: t.ed.design.rules.at(-1).actions });
+  await t.enter("The streak", "12");
+  assert.match(t.msg(), /The streak is 2 to 10 kills\./);
+  assert.ok(t.button("Next").disabled);
+  assert.deepEqual(t.ed.design.rules.at(-1).cond, { streak_is: 3 }, "the last good rules stay");
+  await t.enter("The streak", "4");
+  await turn(t, "An arena message says…");
+  assert.match(t.msg(), /Say what the arena message contains\./);
+  await t.labelled("The arena message contains").type("Round over");
+  await t.settle();
+  assert.deepEqual(t.ed.design.rules.at(-1).cond, { contains: "Round over" });
+  assert.equal(t.labelled("The arena message contains").maxLength, 64);
+  await turn(t, "I press a key");
+  await t.pick("The key", "F3");
+  assert.equal(t.ed.design.rules.at(-1).when, "key.F3");
+  assert.deepEqual(t.ed.design.rules.map((r) => r.when), ["kill.mine", "death", "streak", "chat.arena", "key.F3"]);
+  await turn(t, "I die", false);
+  assert.deepEqual(t.ed.design.rules.map((r) => r.when), ["kill.mine", "streak", "chat.arena", "key.F3"]);
+  assert.ok(!t.files.has("sounds/events-mydeath.wav"), "its tone goes with it");
+  await turn(t, "My streak reaches…", false);
+  assert.equal(t.labelled("The streak"), null);
+});
+
+test("an eighth moment holds Next and says why", async () => {
+  const t = eventSounds();
+  await t.settle();
+  for (const l of ["My streak reaches…", "A kill that isn't mine", "A goal is scored", "A flag game is won", "I enter an arena"]) await turn(t, l);
+  assert.equal(t.ed.design.rules.length, 7);
+  await turn(t, "I press a key");
+  assert.match(t.msg(), /At most 7 moments: the client starts at most 8 of a pack's sounds a second, and this leaves room for one more\./);
+  assert.ok(t.button("Next").disabled);
+  assert.equal(t.ed.design.rules.length, 7, "the last good set stays");
+  await turn(t, "A flag game is won", false);
+  assert.ok(!t.button("Next").disabled);
+  assert.deepEqual(t.ed.design.rules.map((r) => r.when).at(-1), "key.F8");
+});
+
+test("sounds: a row and a volume for each moment that's on; a pack sound is used where it is", async () => {
+  const t = eventSounds({ sounds: ["sounds/boom.ogg"] });
+  await t.settle();
+  await turn(t, "A goal is scored");
+  await turn(t, "My streak reaches…");
+  await turn(t, "My streak reaches…", false);
+  await turn(t, "I press a key");
+  await t.button("Next").click();
+  assert.equal(t.title(), "2. Sounds");
+  assert.ok(t.labelled("I press F8") && t.labelled("I press F8: volume"), "a row is named with its setting");
+  await t.button("Back").click();
+  await turn(t, "I press a key", false);
+  await t.button("Next").click();
+  assert.ok(t.labelled("I make a kill") && t.labelled("I die") && t.labelled("A goal is scored"));
+  assert.equal(t.labelled("A kill that isn't mine"), null, "a moment that's off has no row");
+  await t.pick("I make a kill", "pack");
+  assert.deepEqual(t.ed.design.rules[0].actions, [{ act: "sound", asset: "sounds/boom.ogg", volume: 1, key: t.ed.design.rules[0].actions[0].key }]);
+  assert.ok(!t.files.has("sounds/events-mykill.wav"), "the tone it replaced goes");
+  await t.enter("A goal is scored: volume", "40");
+  assert.equal(t.ed.design.rules[2].actions[0].volume, 0.4);
+  await t.enter("A goal is scored: volume", "0");
+  assert.match(t.msg(), /A volume is 10 to 100%\./);
+  await t.enter("A goal is scored: volume", "60");
+  assert.ok(t.labelled("I die: volume"));
+  await t.pick("I die", "none");
+  assert.equal(t.labelled("I die: volume"), null, "no volume without a sound");
+  assert.match(t.msg(), /Give “I die” a sound, or turn it off in Moments\./);
+  assert.ok(t.button("Next").disabled);
+  assert.match(t.host.textContent, /the player's own volume and mute, and the client's Packs volume; a player can mute the pack in the Packs menu/);
+  assert.match(t.host.textContent, /no more than 8 start in a second/);
+});
+
+test("Try it reaches the longest streak: a death, then all ten kills", async () => {
+  const t = eventSounds();
+  await t.settle();
+  await turn(t, "My streak reaches…");
+  await t.enter("The streak", "10");
+  await t.button("Next").click();
+  await t.button("Next").click();
+  await t.button("My streak reaches 10").click();
+  assert.deepEqual(t.log.fired, [{ steps: [["death", ""], ...Array(10).fill(["kill.mine", ""])], every: 0.25 }]);
+  assert.match(t.host.textContent, /a death, then 10 kills/);
+});
+
+test("a hand edit to one of the sound set's rules makes it the author's, and the next answer says so", async () => {
+  const t = eventSounds();
+  await t.settle();
+  t.ed.change((d) => { d.rules[0].actions[0].volume = 0.5; });
+  await t.settle();
+  await turn(t, "A goal is scored");
+  const said = /The sound set's rules were changed by hand, so rules r1 and r2 are yours now: these answers make new rules beside them\. Delete one set in the When tab if you don't want both\./;
+  assert.match(t.host.textContent, said);
+  assert.equal(t.ed.design.rules.find((r) => r.id === "r1").actions[0].volume, 0.5, "the author's rule is kept as they left it");
+  assert.deepEqual(t.ed.design.rules.map((r) => r.when), ["kill.mine", "death", "kill.mine", "death", "goal"], "and the answers' own beside it");
+  // Undo past the new set gives the old one back to the recipe, and the note goes; Redo brings it back.
+  t.ed.undo();
+  await t.settle();
+  assert.doesNotMatch(t.host.textContent, said);
+  t.ed.redo();
+  await t.settle();
+  assert.match(t.host.textContent, said);
+  // The author deletes one of their two: the note names the one left, at once.
+  t.ed.change((d) => { d.rules.splice(d.rules.findIndex((r) => r.id === "r2"), 1); });
+  await t.settle();
+  assert.match(t.host.textContent, /so rule r1 is yours now: these answers make new rules beside it\./);
+  assert.doesNotMatch(t.host.textContent, /r1 and r2/);
+});
+
+test("the split note stays while any of the sound set's rules is left: its first deleted, another changed", async () => {
+  const t = eventSounds();
+  await t.settle();
+  t.ed.change((d) => { d.rules.shift(); d.rules[0].actions[0].volume = 0.3; });
+  await t.settle();
+  await turn(t, "A goal is scored");
+  assert.match(t.host.textContent, /The sound set's rules were changed by hand, so rule r2 is yours now: these answers make new rules beside it\./,
+    "r1 is the new set's now: it took the deleted rule's id");
+  assert.deepEqual(t.ed.design.rules.map((r) => [r.id, r.when]), [["r2", "death"], ["r1", "kill.mine"], ["r3", "death"], ["r4", "goal"]]);
+  assert.equal(t.ed.design.rules.find((r) => r.id === "r2").actions[0].volume, 0.3);
+});
+
+test("Try it makes each moment happen on the stage; a streak starts from a death; a key says how, and entering an arena restarts the pack", async () => {
+  const t = eventSounds();
+  await t.settle();
+  await turn(t, "My streak reaches…");
+  await t.enter("The streak", "3");
+  for (const l of ["A kill that isn't mine", "A goal is scored", "I enter an arena", "I press a key"]) await turn(t, l);
+  await t.button("Next").click();
+  await t.button("Next").click();
+  assert.equal(t.title(), "3. Try it");
+  for (const b of ["I make a kill", "I die", "My streak reaches 3", "A kill that isn't mine", "A goal is scored"]) await t.button(b).click();
+  const m = ["kill.mine", ""];
+  assert.deepEqual(t.log.fired, [
+    { steps: [m], every: 0.25 }, { steps: [["death", ""]], every: 0.25 }, { steps: [["death", ""], m, m, m], every: 0.25 },
+    { steps: [["kill", ""]], every: 0.25 }, { steps: [["goal", "0"]], every: 0.25 }]);
+  assert.match(t.host.textContent, /a death, then 3 kills/);
+  assert.match(t.host.textContent, /I press F8: click the stage, then press it\./);
+  assert.equal(t.button("I press a key"), null);
+  await t.button("I enter an arena: restart the pack").click();
+  assert.equal(t.log.restarts, 1);
+  assert.match(t.host.textContent, /the pack starts again in the arena/);
+});
+
+test("without the live client, event sounds' Try it says how to turn it on", async () => {
+  const t = eventSounds({ canFire: () => false });
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  assert.match(t.host.textContent, /Turn on the live client to try it here/);
+  assert.equal(t.button("I make a kill"), null);
 });
