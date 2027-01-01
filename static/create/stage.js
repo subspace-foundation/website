@@ -319,8 +319,8 @@ export function createLiveStage({ host, base = "/create/client/", onStats, onLoo
   // it as it appends it, without preventScroll, which scrolls the page to the body's end: while
   // that focus is still on it, the page goes back to where it was when the client started (`at`,
   // [x, y]) before it's drawn again. A scroll of the author's own, with the focus elsewhere, stays.
-  // This counts on the client focusing the canvas in the same task that appends it (seen in its
-  // browser build), so the focus is still on it when take() runs.
+  // This counts on the client focusing the canvas in the same run of script that appends it, before
+  // any microtask (seen in its browser build), so the focus is still on it when take() runs.
   function adoptCanvas(at) {
     const take = () => {
       const c = [...document.body.children].find((x) => x instanceof HTMLCanvasElement && !x.dataset.c2);

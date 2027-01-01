@@ -377,12 +377,12 @@ test("the stage is shown over the page while its frame is taken, and put back af
     remove() { this.parentNode?.kids.splice(this.parentNode.kids.indexOf(this), 1); this.parentNode = null; },
   });
   const saved = globalThis.document, had = "document" in globalThis;
-  const body = node("body"), home = node("designer"), host = node("e-live"), after = node("meters");
-  globalThis.document = { body };
-  body.append(home); home.append(host); home.append(after);
-  const made = [];
-  const show = stageShower(() => { const o = node(`shot${made.length}`); o.append(node("note")); made.push(o); return o; });
   try {
+    const body = node("body"), home = node("designer"), host = node("e-live"), after = node("meters");
+    globalThis.document = { body };
+    body.append(home); home.append(host); home.append(after);
+    const made = [];
+    const show = stageShower(() => { const o = node(`shot${made.length}`); o.append(node("note")); made.push(o); return o; });
     let release;
     const first = show(host, () => { assert.equal(host.parentNode, made[0], "shown in the overlay"); assert.equal(made[0].kids[0], host, "before the note"); assert.equal(made[0].parentNode, body); return new Promise((r) => { release = r; }); });
     await Promise.resolve();
