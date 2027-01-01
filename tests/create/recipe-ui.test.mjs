@@ -7,9 +7,10 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { page, installDocument, tick, El } from "./dom.mjs";
 import { createRecipePanel } from "../../static/create/recipe-page.js";
-import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD } from "../../static/create/recipes.js";
+import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED } from "../../static/create/recipes.js";
 import { Editor } from "../../static/create/editor.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
+import { PANEL_FIELD } from "../../static/create/help.js";
 
 let undo = () => {};
 after(() => undo());
@@ -1336,10 +1337,10 @@ test("the banner's look and place change its parts in place", async () => {
   await t.host.all().find((x) => x.getAttribute?.("aria-label") === "bottom left").click();
   await t.settle();
   assert.equal(t.ed.element("streak").anchor, "bottom-left");
-  assert.match(t.host.textContent, /bottom left of the screen, 8 units in from the edges.*the client moves the banner to the nearest free place/);
+  assert.match(t.host.textContent, /bottom left of the screen, 8 units in from the edges.*the client slides the banner to the nearest free place beside where it starts/);
   await t.host.all().find((x) => x.getAttribute?.("aria-label") === "top centre").click();
   await t.settle();
-  assert.match(t.host.textContent, /top centre of the screen, just under the energy bar \(36 units down\), clear of the client's own HUD on most screens\. Where a part of the client's own HUD or another panel is in the way, the client moves the banner/);
+  assert.match(t.host.textContent, /top centre of the screen, just under the energy bar \(36 units down\), clear of the client's own HUD on most screens\. Where a part of the client's own HUD or another panel is in the way, the client slides the banner/);
   assert.doesNotMatch(t.host.textContent, /keeps it there/, "it promises no more than the client does");
   await t.host.all().find((x) => x.getAttribute?.("aria-label") === "bottom left").click();
   await t.settle();
@@ -1619,7 +1620,7 @@ test("the scoreboard's look, place and goal steps", async () => {
   await t.settle();
   assert.ok(t.labelled("Numbers, colon and timer"), "one colour for every number, and the colon and timer");
   await t.button("Next").click();
-  assert.match(t.host.textContent, /top centre of the screen, just under the energy bar \(36 units down\), clear of the client's own HUD on most screens\. Where a part of the client's own HUD or another panel is in the way, the client moves the scoreboard/);
+  assert.match(t.host.textContent, /top centre of the screen, just under the energy bar \(36 units down\), clear of the client's own HUD on most screens\. Where a part of the client's own HUD or another panel is in the way, the client slides the scoreboard/);
   await t.labelled("bottom left").click();
   await t.settle();
   assert.match(t.host.textContent, /bottom left of the screen, 8 units in from the edges/);
@@ -1959,4 +1960,173 @@ test("deleting all of the new build by hand, back to the state before the split,
   await t.settle();
   assert.ok(t.ed.design.rules.some((r) => r.actions.some((x) => x.counter === "timer")), "their rule still names it");
   assert.doesNotMatch(t.msg(), /answers no longer make/, "the split's ids are still the author's");
+});
+
+// ---- the kill feed -------------------------------------------------------------------------------
+
+const killFeed = (opts = {}) => panel({ recipe: KILL_FEED, ...opts });
+const feedOf = (t) => t.ed.element("killfeed-lines");
+
+test("the kill feed is made at once, and Next walks its steps", async () => {
+  const t = killFeed();
+  await t.settle();
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["killfeed", "killfeed-lines"]);
+  assert.deepEqual(t.ed.design.rules.map((r) => r.when), ["kill"]);
+  assert.equal(t.title(), "1. Which kills");
+  assert.match(t.host.textContent, /The feed's parts are rebuilt from these answers/);
+  assert.doesNotMatch(t.host.textContent, /timer|banner/i);
+  const titles = [];
+  for (let i = 0; i < 5; i++) { await t.button("Next").click(); titles.push(t.title()); }
+  assert.deepEqual(titles, ["2. What a line says", "3. How it looks", "4. Where it starts", "5. Sound", "6. Try it"]);
+  await t.button("Finish").click();
+  await t.settle();
+  assert.equal(t.title(), "Made");
+  assert.equal(t.host.all().filter((x) => x.tagName === "LI").length, 2);
+});
+
+test("the feed's kills and words change its rules and lines in place, one undo step for all of it", async () => {
+  const t = killFeed();
+  await t.settle();
+  await t.button("Only kills I'm in").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.rules.map((r) => r.when), ["kill.mine", "death"]);
+  assert.match(t.host.textContent, /The kills you make and the times you're killed/);
+  await t.button("Next").click();
+  await t.labelled("Between the names").type("fragged");
+  await t.settle();
+  assert.equal(feedOf(t).feed.line[1].text, " fragged ");
+  await t.labelled("Between the names").type(" ");
+  await t.settle();
+  assert.match(t.msg(), /Say what goes between the two names/);
+  assert.ok(t.button("Next").disabled);
+  assert.equal(feedOf(t).feed.line[1].text, " fragged ", "the last good feed stays");
+  await t.labelled("Between the names").type("->");
+  const bounty = t.labelled("Show the bounty");
+  bounty.checked = true;
+  await bounty.fire("change");
+  await t.settle();
+  assert.deepEqual(feedOf(t).feed.line.map((p) => p.text), ["{event.killer.name}", " -> ", "{event.killed.name} ({event.bounty})"]);
+  t.ed.undo();
+  assert.deepEqual(t.ed.design.elements, []);
+});
+
+test("the feed's look and place change it in place", async () => {
+  const t = killFeed({ fonts: [{ path: "assets/big.png", width: 512, height: 192 }] });
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  assert.equal(t.title(), "3. How it looks");
+  const styles = t.host.all().filter((x) => x.className === "c2-rstyle").map((x) => x.textContent);
+  assert.deepEqual(styles, ["KillThe client's font", "big.png"]);
+  await t.host.all().find((x) => x.className === "c2-rstyle" && x.textContent === "big.png").click();
+  await t.settle();
+  assert.equal(feedOf(t).opts.font, "assets/big.png");
+  await t.enter("Lines it keeps", "3");
+  assert.equal(feedOf(t).feed.max, 3);
+  assert.equal(t.ed.element("killfeed").panel.h, 3 * 18);
+  await t.enter("Lines it keeps", "9");
+  assert.match(t.msg(), /1 to 6 lines/);
+  assert.equal(feedOf(t).feed.max, 3, "the last good feed stays");
+  await t.enter("Lines it keeps", "4");
+  await t.button("At the bottom").click();
+  await t.settle();
+  assert.equal(feedOf(t).feed.newest, "bottom");
+  await t.enter("Seconds each line stays", "6.5");
+  await t.enter("Seconds it fades", "1");
+  assert.deepEqual([feedOf(t).feed.life, feedOf(t).feed.fade], [6.5, 1]);
+  await t.button("Next").click();
+  assert.match(t.host.textContent, /top right of the screen, under the energy number and status lines and left of the timed effects \(158 units in, 81 down\), clear of the client.s own HUD on most screens\..*the client slides the feed to the nearest free place beside where it starts \(or, in newer clients, the nearest free place anywhere\); when it finds none, it stacks the feed in the top right corner\./);
+  await t.host.all().find((x) => x.getAttribute?.("aria-label") === "bottom left").click();
+  await t.settle();
+  assert.equal(t.ed.element("killfeed").anchor, "bottom-left");
+  assert.deepEqual([feedOf(t).x, feedOf(t).y], [4, 0]);
+  await t.button("Large").click();
+  await t.settle();
+  assert.equal(feedOf(t).feed.gap, 26);
+});
+
+test("the feed's kill sound: a tone with its own rule beside the line for every kill, gone with its answer", async () => {
+  const t = killFeed();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  assert.equal(t.title(), "5. Sound");
+  await t.pick("When I make a kill", "tone");
+  assert.ok(t.files.has("sounds/killfeed-kill.wav"));
+  assert.deepEqual(t.ed.design.rules.map((r) => [r.when, r.actions.map((x) => x.act)]), [["kill", ["show"]], ["kill.mine", ["sound"]]]);
+  await t.pick("When I make a kill", "none");
+  assert.ok(!t.files.has("sounds/killfeed-kill.wav"), "the tone goes with its answer");
+  assert.deepEqual(t.ed.design.rules.map((r) => r.when), ["kill"]);
+});
+
+test("Try it adds lines on the stage: a kill, mine, my death, and enough to push the oldest out", async () => {
+  const t = killFeed();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  assert.equal(t.title(), "6. Try it");
+  await t.button("A kill in the arena").click();
+  await t.button("I make a kill").click();
+  await t.button("I'm killed").click();
+  await t.button("Fill it").click();
+  const k = ["kill", ""], m = ["kill.mine", ""], d = ["death", ""];
+  assert.deepEqual(t.log.fired, [
+    { steps: [k], every: 0.6 }, { steps: [m], every: 0.6 }, { steps: [d], every: 0.6 },
+    { steps: [k, m, d, k, m, d], every: 0.6 }]);
+  assert.match(t.host.textContent, /6 kills within one line.s life: one more than it keeps/);
+  assert.match(t.host.textContent, /two other pilots/);
+  assert.match(t.host.textContent, /your name in My team.s colour \(empty offline\), the victim.s in Other teams./);
+  assert.match(t.host.textContent, /Offline, the stage.s ship has no name, so your side of a line is empty here; in a zone it shows your name\./);
+});
+
+test("Try it for only my kills says another's kill is left out, and fills with mine", async () => {
+  const t = killFeed();
+  await t.settle();
+  await t.button("Only kills I'm in").click();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  assert.match(t.host.textContent, /not yours, so the feed leaves it out/);
+  await t.button("Fill it").click();
+  const m = ["kill.mine", ""], d = ["death", ""];
+  assert.deepEqual(t.log.fired, [{ steps: [m, d, m, d, m, d], every: 0.6 }]);
+});
+
+test("without the live client, the feed's Try it says how to turn it on", async () => {
+  const t = killFeed({ canFire: () => false });
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  assert.match(t.host.textContent, /Turn on the live client to try it here/);
+  assert.ok(!t.button("Fill it"));
+});
+
+test("Fill it brings every kill within one line's life, so a short life still fills the feed", async () => {
+  const t = killFeed();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  assert.equal(t.title(), "3. How it looks");
+  await t.enter("Seconds each line stays", "0.5");
+  await t.enter("Lines it keeps", "6");
+  for (let i = 0; i < 3; i++) await t.button("Next").click();
+  await t.button("Fill it").click();
+  const k = ["kill", ""], m = ["kill.mine", ""], d = ["death", ""];
+  // 7 kills in 80% of half a second: the first line is still shown when the seventh comes.
+  assert.deepEqual(t.log.fired, [{ steps: [k, m, d, k, m, d, k], every: 0.066 }]);
+  assert.ok(6 * 0.066 < 0.5);
+  assert.match(t.host.textContent, /7 kills within one line.s life: one more than it keeps, so the oldest goes/);
+  // A long life keeps them 0.6 s apart, easy to follow.
+  for (let i = 0; i < 3; i++) await t.button("Back").click();
+  await t.enter("Seconds each line stays", "30");
+  for (let i = 0; i < 3; i++) await t.button("Next").click();
+  await t.button("Fill it").click();
+  assert.equal(t.log.fired.at(-1).every, 0.6);
+});
+
+test("the Player moves it help and a recipe's place note say the same of where the client moves a panel", async () => {
+  const slide = (thing) => `the client slides ${thing} to the nearest free place beside where it starts (or, in newer clients, the nearest free place anywhere); when it finds none, it stacks ${thing} in`;
+  assert.ok(PANEL_FIELD.does.includes(slide("it")), PANEL_FIELD.does);
+  assert.match(PANEL_FIELD.does, /stacks it in a corner: a bottom one if its anchor is on the bottom row \(else a top one\), on the left if its anchor is in the left column \(else on the right\)\./);
+  const t = killFeed();
+  await t.settle();
+  for (let i = 0; i < 3; i++) await t.button("Next").click();
+  assert.equal(t.title(), "4. Where it starts");
+  assert.ok(t.host.textContent.includes(slide("the feed")), t.host.textContent);
 });

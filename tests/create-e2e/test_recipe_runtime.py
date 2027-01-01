@@ -1,4 +1,4 @@
-"""The HUD timer, streak banner and team scoreboard recipes' design data, run by the shipped runtime in oss-pack's sandbox.
+"""The HUD timer, streak banner, team scoreboard and kill feed recipes' design data, run by the shipped runtime in oss-pack's sandbox.
 
 make_recipe_packs.mjs builds packs from what recipes.js makes (with oss-pack checking each, the
 grid font it draws included); these run them headless and read what they draw, play and print.
@@ -204,6 +204,76 @@ class RecipeRuntime(unittest.TestCase):
         xs = [float(x) for x in re.findall(r'text\(([\d.]+), [\d.]+, "RED"', first)]
         self.assertEqual(len(xs), 8, first)
         self.assertGreaterEqual(min(xs), 100, first)
+
+    def feeds(self, text):
+        """The feed as it changed: [(seconds, [(y, line, [(part, colour)], alpha)])], its lines top to bottom."""
+        out = []
+        for t, rest in re.findall(r"\[\s*([\d.]+)s\] prints: feed (.*)", text):
+            lines = {}
+            for s, c, a, y in re.findall(r'"([^"]*)"(#[0-9a-f]{6})@(\S+?):(-?\d+)', rest):
+                parts, alphas = lines.setdefault(int(y), ([], set()))
+                parts.append((s, c))
+                alphas.add(float(a))
+            seen = []
+            for y in sorted(lines):
+                parts, alphas = lines[y]
+                self.assertEqual(len(alphas), 1, rest)  # a line's parts come and go together
+                seen.append((y, "".join(s for s, _ in parts), parts, alphas.pop()))
+            out.append((float(t), seen))
+        return out
+
+    def test_a_feed_of_every_kill_keeps_its_last_lines_in_team_colours(self):
+        text = self.run_pack("feed-all", "--duration", "4.5")
+        # At the top right, under the energy number: 3 lines of 18 units.
+        self.assertIn("prints: hud_panel killfeed 298x54 tr -158 81 range 298-1000 54-216", text)
+        seen = self.feeds(text)
+        shown = [[line for _, line, _, a in lines if a == 1.0] for _, lines in seen]
+        self.assertEqual(shown[:5], [
+            [],
+            ["Rival killed Bystander"],
+            ["Me killed Rival", "Rival killed Bystander"],  # the newest on top
+            ["Rival killed Me", "Me killed Rival", "Rival killed Bystander"],
+            ["Bystander killed Rival", "Rival killed Me", "Me killed Rival"],  # the oldest pushed out
+        ], text)
+        # Each kill's line at the next draw (10 a second).
+        times = [t for t, _ in seen]
+        for at, kill in zip(times[1:5], [0.5, 1.0, 1.5, 2.0]):
+            self.assertTrue(kill <= at < kill + 0.15, times)
+        # Names in their team's colour, mine or an enemy's; the word between them in the feed's.
+        _, lines = seen[4]
+        self.assertEqual([parts for _, _, parts, _ in lines], [
+            [("Bystander", "#ff6060"), (" killed ", "#ffffff"), ("Rival", "#ff6060")],
+            [("Rival", "#ff6060"), (" killed ", "#ffffff"), ("Me", "#60e070")],
+            [("Me", "#60e070"), (" killed ", "#ffffff"), ("Rival", "#ff6060")],
+        ])
+        self.assertEqual([y for y, _, _, _ in lines], [201, 219, 237], "in the panel (y 200), a line every 18 units")
+        # Each line fades 1.5 s after it came, the oldest first, and the feed is empty by 4.1 s.
+        fades = [(t, line) for t, lines in seen for _, line, _, a in lines if a == 0.0]
+        first = {}
+        for t, line in fades:
+            first.setdefault(line, t)
+        self.assertEqual(list(first), ["Me killed Rival", "Rival killed Me", "Bystander killed Rival"], fades)
+        for line, kill in zip(first, [1.0, 1.5, 2.0]):
+            self.assertTrue(kill + 1.5 <= first[line] < kill + 1.65, first)
+        self.assertEqual(seen[-1][1], [], text)
+        # The tone for my kill alone.
+        plays = self.plays(text)
+        self.assertEqual([s for _, s in plays], ["killfeed-kill"], text)
+        self.assertTrue(1.0 <= plays[0][0] < 1.1, plays)
+
+    def test_a_feed_of_my_kills_shows_the_bounty_newest_at_the_bottom_and_braces_as_typed(self):
+        text = self.run_pack("feed-mine", "--duration", "2")
+        self.assertIn("prints: hud_panel killfeed 418x36 bl 8 -8 range 418-1000 36-144", text)
+        seen = [(t, lines) for t, lines in self.feeds(text) if lines]
+        # The others' kill (0.5 s) shows nothing: the first line is mine, at 1 s.
+        self.assertTrue(1.0 <= seen[0][0] < 1.15, seen)
+        self.assertEqual([[line for _, line, _, _ in lines] for _, lines in seen], [
+            ["Me shot {me.name} Rival (20)"],
+            ["Me shot {me.name} Rival (20)", "Rival shot {me.name} Me (35)"],  # the newest at the bottom; the braces as typed
+        ], text)
+        self.assertEqual([y for y, _, _, _ in seen[0][1]], [219], "the first line in the bottom slot")
+        self.assertEqual(seen[1][1][1][2], [("Rival", "#ff6060"), (" shot {me.name} ", "#ffffff"), ("Me (35)", "#60e070")])
+        self.assertEqual(self.plays(text), [])
 
 
 if __name__ == "__main__":
