@@ -2591,7 +2591,7 @@ test("Multi Kill's Try it fires each count from a death, kills too far apart, an
   assert.deepEqual(t.log.fired, [{ steps: [["death", ""], k, k, k], every: 0.5 }, { steps: [["death", ""], k, k, k], every: 3.5 }]);
   assert.equal(t.log.restarts, 1);
   assert.match(t.host.textContent, /3 kills 3\.5 s apart: no banner/);
-  assert.match(t.host.textContent, /the kills come half a second apart \(but for Kills too far apart\)\./);
+  assert.match(t.host.textContent, /Each kill button starts with my death, so the count starts from nothing; then the kills come half a second apart \(but for Kills too far apart\)\./);
 });
 
 test("Multi Kill's Try it without the live client says how to turn it on", async () => {

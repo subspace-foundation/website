@@ -1062,7 +1062,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     rows.push(el("p", { class: "c2-rinline" }, el("button", {
       type: "button", class: "btn btn-secondary btn-sm", textContent: "I enter an arena: restart the pack", onclick: () => restart(),
     }), el("span", { class: "muted", textContent: "the banner goes" })));
-    rows.push(el("p", { class: "c2-note", textContent: "Each button starts with my death, so the count starts from nothing; then the kills come half a second apart (but for Kills too far apart)." }));
+    rows.push(el("p", { class: "c2-note", textContent: "Each kill button starts with my death, so the count starts from nothing; then the kills come half a second apart (but for Kills too far apart)." }));
     return rows;
   }
 
