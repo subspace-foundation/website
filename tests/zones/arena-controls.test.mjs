@@ -3,12 +3,13 @@
 // stub zone that keeps an arena's controls as the spec says. Run: node --test tests/zones/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tick } from "./dom.mjs";
+import { El, tick } from "./dom.mjs";
 import { ownerEditors } from "./editors.mjs";
 import { eventWords } from "../../static/zone-arenas.js";
 import {
   controlKinds, controlLimits, everyWords, messageProblem, localToUnix, unixToLocal, controlRefusal,
-  privacyBadge, CONTROLS_OFF_NOTE,
+  privacyBadge, CONTROLS_OFF_NOTE, CONTROL_KINDS, zoneOffersDiscard, mayDiscard, mayReopen, discardLines,
+  discardRefusal, showDiscard, showReopen,
 } from "../../static/arena-controls.js";
 
 const settle = async (n = 60) => { for (let i = 0; i < n; i++) await tick(); };
@@ -453,4 +454,162 @@ test("an empty message is caught before asking", async () => {
   await box.button("Save the messages").click();
   assert.match(note(box)._text, /Message 1: Write the message, or remove it\./);
   assert.equal(ops(fetch, "set_arena_messages").length, 0);
+});
+
+/* ------------------------------------------------------------ the owner's discard and reopen */
+
+// spec zone-link 0.40.0, archive_arena "Discard", as its vectors (arena-discard.json) have it: the
+// owner of an active record, where OwnerControls has discard (any case); never a co-moderator, nor
+// the player of a suspended, requested, archived or declined record; staff close arenas on the
+// Staff desk, so the owner's part isn't theirs.
+
+test("who may discard: the owner of an active record, where the zone lists discard and archive_arena", () => {
+  const on = { owner_controls: ["privacy", "discard"] };
+  const info = { ops: ["zone_info", "archive_arena", "revive_arena"] };
+  const mine = (state) => ({ owner: true, state });
+  const rights = (from, record) => ({ from, record, caps: new Set() });
+  assert.equal(zoneOffersDiscard(on), true);
+  assert.equal(zoneOffersDiscard({ owner_controls: ["DISCARD"] }), true, "compared without regard to case");
+  assert.equal(zoneOffersDiscard({ owner_controls: ["privacy", "restart", "messages"] }), false);
+  assert.equal(zoneOffersDiscard({ owner_controls: [] }), false);
+  assert.equal(zoneOffersDiscard({}), false, "a zone before 0.16.0");
+  assert.equal(zoneOffersDiscard(null), false);
+  // by the row, where the zone gave no rights answer
+  assert.equal(mayDiscard(on, info, null, mine("active")), true);
+  assert.equal(mayDiscard({ owner_controls: [] }, info, null, mine("active")), false, "without discard");
+  assert.equal(mayDiscard(on, { ops: ["zone_info"] }, null, mine("active")), false, "a zone that doesn't list archive_arena");
+  assert.equal(mayDiscard(on, info, null, { owner: false, state: "active" }), false, "a co-moderator or another player");
+  for (const state of ["suspended", "requested", "archived", "declined", ""]) {
+    assert.equal(mayDiscard(on, info, null, mine(state)), false, state);
+  }
+  // ownership is the row's (list_my_arenas); the rights answer gives the record's state
+  assert.equal(mayDiscard(on, info, rights("owner", "active"), mine("active")), true);
+  assert.equal(mayDiscard(on, info, rights("comod", "active"), mine("active")), false, "a co-moderator never");
+  assert.equal(mayDiscard(on, info, rights("owner", "suspended"), mine("active")), false, "the zone's record, not the row");
+  // an owner whose zone-wide group outranks the record's: from "zone" or "staff", still the owner
+  assert.equal(mayDiscard(on, info, rights("zone", "active"), mine("active")), true, "a zone-wide smod who owns it");
+  assert.equal(mayDiscard(on, info, rights("staff", "active"), mine("active")), true, "a staff-list group that outranks it");
+  assert.equal(mayDiscard(on, info, rights("zone", "suspended"), mine("active")), false);
+  assert.equal(mayDiscard(on, info, rights("zone", null), mine("active")), true, "no record in the answer: the row's state");
+  assert.equal(mayDiscard(on, info, rights("zone", "active"), { owner: false, state: "active" }), false, "staff who don't own it");
+  // discard stays out of the controls a co-moderator's rights may allow
+  assert.equal(CONTROL_KINDS.includes("discard"), false);
+  assert.deepEqual([...controlKinds(on)], ["privacy"]);
+});
+
+test("who may reopen: the owner of an archived record, where the zone lists revive_arena, discard or not", () => {
+  const info = { ops: ["archive_arena", "revive_arena"] };
+  const rights = (from, record) => ({ from, record, caps: new Set() });
+  assert.equal(mayReopen(info, null, { owner: true, state: "archived" }), true);
+  assert.equal(mayReopen(info, rights("owner", "archived"), { owner: true, state: "archived" }), true);
+  // a zone that offers discard but doesn't list revive_arena: no Reopen
+  assert.equal(mayReopen({ ops: ["archive_arena"] }, rights("owner", "archived"), { owner: true, state: "archived" }), false);
+  assert.equal(mayReopen({}, null, { owner: true, state: "archived" }), false, "a zone that lists no ops");
+  assert.equal(mayReopen(info, rights("comod", "archived"), { owner: true, state: "archived" }), false);
+  assert.equal(mayReopen(info, rights("zone", "archived"), { owner: true, state: "archived" }), true, "a zone-wide sysop who owns it");
+  assert.equal(mayReopen(info, rights("staff", "archived"), { owner: true, state: "archived" }), true);
+  assert.equal(mayReopen(info, rights("zone", "archived"), { owner: false, state: "archived" }), false, "staff who don't own it reopen on the Staff desk");
+  assert.equal(mayReopen(info, rights("owner", "suspended"), { owner: true, state: "archived" }), false, "staff suspended it: not the owner's to reopen");
+  assert.equal(mayReopen(info, null, { owner: false, state: "archived" }), false);
+  for (const state of ["active", "suspended", "requested", "declined"]) assert.equal(mayReopen(info, null, { owner: true, state }), false, state);
+});
+
+test("the confirm names the arena and says what happens, with how many players are in it", () => {
+  const three = discardLines("skyhall", 3);
+  assert.equal(three[0], "Discard skyhall?");
+  assert.match(three[1], /^skyhall closes now, and no one can enter it until you reopen it\.$/);
+  assert.equal(three[2], "3 players are in it now: they are moved to the zone's main arena.");
+  assert.match(three[3], /Nothing is deleted: its map, files and settings are kept, and you can reopen it here\./);
+  assert.match(three[4], /keeps its name, and it still counts towards the arenas you may have/);
+  assert.equal(discardLines("skyhall", 1)[2], "1 player is in it now: they are moved to the zone's main arena.");
+  assert.match(discardLines("skyhall", 0)[2], /^No one is in it now\./);
+  assert.equal(discardLines("skyhall", null)[2], "Anyone in it is moved to the zone's main arena.");
+});
+
+test("each refusal of a discard or a reopen in words", () => {
+  const zerr = (zone_code, extra = {}) => ({ ok: false, error: { code: "zone_error" }, data: { error: { zone_code, ...extra } } });
+  const fb = () => "FALLBACK";
+  assert.match(discardRefusal(zerr("forbidden"), "skyhall", false, fb), /doesn't let you discard skyhall: only its owner may/);
+  assert.match(discardRefusal(zerr("forbidden"), "skyhall", true, fb), /doesn't let you reopen skyhall/);
+  assert.match(discardRefusal(zerr("wrong_state"), "skyhall", false, fb), /skyhall isn't open now, so it can't be discarded/);
+  assert.match(discardRefusal(zerr("wrong_state"), "skyhall", true, fb), /skyhall isn't closed now/);
+  assert.match(discardRefusal(zerr("limit_reached", { limit: "per_minute" }), "skyhall", false, fb), /in the last minute.*Try again in a minute/);
+  assert.match(discardRefusal(zerr("occupied"), "skyhall", false, fb), /Players are in skyhall/);
+  assert.match(discardRefusal(zerr("limit_reached", { limit: "per_minute" }), "skyhall", true, fb), /Try again in a minute/);
+  assert.match(discardRefusal(zerr("not_found"), "skyhall", true, fb), /no arena called skyhall/);
+  assert.equal(discardRefusal({ ok: false, error: { code: "offline" } }, "skyhall", false, fb), "FALLBACK");
+});
+
+/** The parts' kit on the DOM stand-in, with a zone that answers `answers[op]` (a site answer). */
+function discardKit(answers) {
+  const doc = { createElement: (tag) => new El(tag, doc) };
+  const el = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const calls = [];
+  const done = [];
+  const kit = {
+    el,
+    say: (node, text, kind = "err") => { node.textContent = text || ""; node.dataset.kind = text ? kind : ""; },
+    button: (words, cls = "btn") => { const b = el("button", cls, words); b.type = "button"; return b; },
+    status: () => el("p", "formmsg"),
+    refused: () => "FALLBACK",
+    ask: async (op, args) => { calls.push({ op, args }); return answers[op]; },
+    onDone: async (record) => { done.push(record); },
+  };
+  return { sec: el("div"), kit, calls, done };
+}
+const archived = { ok: true, data: { ok: { arena: { name: "skyhall", owner: "nova pilot", state: "archived" } } } };
+const revived = { ok: true, data: { ok: { arena: { name: "skyhall", owner: "nova pilot", state: "active" } } } };
+
+test("Discard asks first, names the arena and its players, and sends nothing until confirmed", async () => {
+  const { sec, kit, calls, done } = discardKit({ archive_arena: archived });
+  const box = showDiscard(sec, "skyhall", { ...kit, players: 2 });
+  assert.equal(box.dataset.control, "discard");
+  await box.button("Discard skyhall…").click();
+  const text = box.textContent;
+  assert.match(text, /Discard skyhall\?/);
+  assert.match(text, /skyhall closes now, and no one can enter it until you reopen it\./);
+  assert.match(text, /2 players are in it now: they are moved to the zone's main arena\./);
+  assert.match(text, /Nothing is deleted/);
+  assert.equal(calls.length, 0, "nothing until confirmed");
+  // Keep it: the confirm goes, nothing is sent
+  await box.button("Keep it").click();
+  assert.equal(box.button("Discard skyhall"), null);
+  assert.equal(calls.length, 0);
+  // asked again and confirmed: archive_arena, moving the players as the confirm said
+  await box.button("Discard skyhall…").click();
+  await box.button("Discard skyhall").click();
+  assert.deepEqual(calls, [{ op: "archive_arena", args: { name: "skyhall", move_players: true } }]);
+  assert.match(box.textContent, /skyhall is closed\. Nothing was deleted: you can reopen it here\./);
+  assert.deepEqual(done, [archived.data.ok.arena]);
+  assert.equal(box.button("Discard skyhall…").disabled, true, "not offered twice");
+});
+
+test("a refused discard says why, and the arena stays as it was", async () => {
+  const limit = { ok: false, error: { code: "zone_error" }, data: { error: { zone_code: "limit_reached", limit: "per_minute" } } };
+  const { sec, kit, done } = discardKit({ archive_arena: limit });
+  const box = showDiscard(sec, "skyhall", { ...kit, players: null });
+  await box.button("Discard skyhall…").click();
+  assert.match(box.textContent, /Anyone in it is moved to the zone's main arena\./);
+  await box.button("Discard skyhall").click();
+  assert.match(box.textContent, /Try again in a minute/);
+  assert.deepEqual(done, []);
+  assert.equal(box.button("Discard skyhall…").disabled, false, "it can be tried again");
+});
+
+test("Reopen sends revive_arena and says so; a refusal says why", async () => {
+  const { sec, kit, calls, done } = discardKit({ revive_arena: revived });
+  const box = showReopen(sec, "skyhall", kit);
+  assert.equal(box.dataset.control, "reopen");
+  assert.match(box.textContent, /skyhall is closed/);
+  await box.button("Reopen skyhall").click();
+  assert.deepEqual(calls, [{ op: "revive_arena", args: { name: "skyhall" } }]);
+  assert.match(box.textContent, /skyhall is open again\./);
+  assert.deepEqual(done, [revived.data.ok.arena]);
+  const no = { ok: false, error: { code: "zone_error" }, data: { error: { zone_code: "wrong_state" } } };
+  const k2 = discardKit({ revive_arena: no });
+  const b2 = showReopen(k2.sec, "skyhall", k2.kit);
+  await b2.button("Reopen skyhall").click();
+  assert.match(b2.textContent, /skyhall isn't closed now/);
+  assert.deepEqual(k2.done, []);
+  assert.equal(b2.button("Reopen skyhall").disabled, false);
 });

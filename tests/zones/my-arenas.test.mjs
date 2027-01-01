@@ -4044,3 +4044,116 @@ test("website#522: a zone without owner bundles shows no Looks part", async () =
   for (let i = 0; i < 3; i++) await settle();
   assert.equal(partOf(root.querySelector("#ma-arena"), "looks"), undefined);
 });
+
+/* ------------------------------------------------------------ the owner's discard and reopen */
+
+// website#487 (spec zone-link 0.40.0, archive_arena "Discard", and revive_arena): the owner of an
+// active record discards it from the Overview where the zone offers owners the discard and lists
+// archive_arena; the owner of an archived one reopens it where the zone lists revive_arena. The
+// zone's staff close and reopen arenas on the Staff desk, and a co-moderator never may.
+const DISCARD_OPS = ["zone_info", "list_arenas", "archive_arena", "revive_arena"];
+/** fakeSite where Nova's duel-pit is in `state`, with archive_arena and revive_arena kept as the
+    spec says; `refuse[op]`: the zone's refusal of it. */
+function discardSite({ state = "active", controls = ["privacy", "restart", "messages", "discard"], ops = DISCARD_OPS, rights, refuse = {} } = {}) {
+  const mine = [rec("duel-pit", "nova", state)];
+  const scriptOp = (op, a) => {
+    if (op !== "archive_arena" && op !== "revive_arena") return undefined;
+    if (refuse[op]) return { refuse: [409, { error: { code: "zone_error", message: "No.", zone_code: refuse[op] } }] };
+    mine[0] = { ...mine[0], state: op === "archive_arena" ? "archived" : "active" };
+    return { ok: { arena: mine[0] } };
+  };
+  return fakeSite({ controls, ops, rights, mineRecs: mine, scriptOp });
+}
+const discardPart = (root) => root.querySelector("[data-control=discard]");
+const reopenPart = (root) => root.querySelector("[data-control=reopen]");
+
+test("discard: the owner discards their open arena from the Overview, after a confirm naming it and its players", async () => {
+  const { root, fetch } = await open(`#zone=${ZID}&arena=duel-pit`, discardSite());
+  const box = discardPart(root);
+  assert.ok(box, "the owner's Discard");
+  await box.button("Discard duel-pit…").click();
+  const text = box.textContent;
+  assert.match(text, /Discard duel-pit\?/);
+  assert.match(text, /duel-pit closes now, and no one can enter it until you reopen it\./);
+  assert.match(text, /2 players are in it now: they are moved to the zone's main arena\./, "as list_arenas says");
+  assert.match(text, /Nothing is deleted: its map, files and settings are kept/);
+  assert.equal(ops(fetch, "archive_arena").length, 0, "nothing until confirmed");
+  await box.button("Discard duel-pit").click();
+  await settle();
+  assert.deepEqual(ops(fetch, "archive_arena"), [{ name: "duel-pit", move_players: true }]);
+  assert.match(root.querySelector("#ma-state").textContent, /duel-pit is closed\. Nothing was deleted/);
+});
+
+test("discard: not offered where the zone doesn't offer it, to a co-moderator, or to staff", async () => {
+  for (const [what, hash, site] of [
+    ["a zone without discard", "duel-pit", discardSite({ controls: ["privacy", "restart", "messages"] })],
+    ["a zone that doesn't list archive_arena", "duel-pit", discardSite({ ops: ["zone_info", "list_arenas", "revive_arena"] })],
+    ["a co-moderator", "race", discardSite()],
+    ["the zone's staff", "pub", discardSite()],
+  ]) {
+    const { root, fetch } = await open(`#zone=${ZID}&arena=${hash}`, site);
+    assert.ok(root.querySelector("#ma-arena").textContent.length, `${what}: the page`);
+    assert.equal(discardPart(root), null, what);
+    assert.equal(reopenPart(root), null, what);
+    assert.equal(ops(fetch, "archive_arena").length, 0, what);
+  }
+});
+
+test("discard: by the zone's rights answer where it gives one: the owner's active record only", async () => {
+  const rights = (record, from = "owner") => ({
+    zone: { group: "default", level: "default", capabilities: [] },
+    arenas: [{ arena: "duel-pit", group: "arenaowner", level: "smod", from, record, capabilities: record === "active" ? SMOD_CAPS : [] }],
+  });
+  const yes = await open(`#zone=${ZID}&arena=duel-pit`, discardSite({ rights: rights("active") }));
+  assert.ok(discardPart(yes.root), "the owner's active record");
+  const no = await open(`#zone=${ZID}&arena=duel-pit`, discardSite({ rights: rights("suspended") }));
+  assert.equal(discardPart(no.root), null, "the zone's record is suspended, whatever the row says");
+  assert.equal(reopenPart(no.root), null, "and a suspended record isn't the owner's to reopen");
+});
+
+test("discard and reopen: an owner whose zone-wide or staff-list group outranks the record's still owns it", async () => {
+  const rights = (from, record, level) => ({
+    zone: { group: from === "zone" ? "zonesysop" : "default", level: from === "zone" ? level : "default", capabilities: [] },
+    arenas: [{ arena: "duel-pit", group: from === "zone" ? "zonesysop" : "duelstaff", level, from, record, capabilities: SMOD_CAPS }],
+  });
+  for (const [from, level] of [["zone", "sysop"], ["zone", "smod"], ["staff", "smod"]]) {
+    const open1 = await open(`#zone=${ZID}&arena=duel-pit`, discardSite({ rights: rights(from, "active", level) }));
+    assert.ok(discardPart(open1.root), `${from} ${level}, active: Discard`);
+    const shut = await open(`#zone=${ZID}&arena=duel-pit`, discardSite({ state: "archived", rights: rights(from, "archived", level) }));
+    assert.ok(reopenPart(shut.root), `${from} ${level}, archived: Reopen`);
+    assert.equal(discardPart(shut.root), null);
+  }
+});
+
+test("discard: a refusal says why, and the arena stays open", async () => {
+  const { root, fetch } = await open(`#zone=${ZID}&arena=duel-pit`, discardSite({ refuse: { archive_arena: "limit_reached" } }));
+  const box = discardPart(root);
+  await box.button("Discard duel-pit…").click();
+  await box.button("Discard duel-pit").click();
+  await settle();
+  assert.equal(ops(fetch, "archive_arena").length, 1);
+  assert.match(box.textContent, /as many changes in the last minute as the zone allows/);
+  assert.equal(box.button("Discard duel-pit…").disabled, false);
+});
+
+test("reopen: the owner of a closed arena reopens it where the zone lists revive_arena", async () => {
+  const { root, fetch } = await open(`#zone=${ZID}&arena=duel-pit`, discardSite({ state: "archived" }));
+  assert.equal(discardPart(root), null);
+  const box = reopenPart(root);
+  assert.ok(box, "Reopen");
+  await box.button("Reopen duel-pit").click();
+  await settle();
+  assert.deepEqual(ops(fetch, "revive_arena"), [{ name: "duel-pit" }]);
+  assert.match(root.querySelector("#ma-state").textContent, /duel-pit is open again\./);
+});
+
+test("reopen: not shown where the zone offers discard but doesn't list revive_arena; a refusal says why", async () => {
+  const none = await open(`#zone=${ZID}&arena=duel-pit`, discardSite({ state: "archived", ops: ["zone_info", "list_arenas", "archive_arena"] }));
+  assert.equal(reopenPart(none.root), null, "discard offered, revive_arena not listed: no Reopen");
+  const refused = await open(`#zone=${ZID}&arena=duel-pit`, discardSite({ state: "archived", refuse: { revive_arena: "forbidden" } }));
+  const box = reopenPart(refused.root);
+  await box.button("Reopen duel-pit").click();
+  await settle();
+  assert.match(box.textContent, /The zone doesn't let you reopen duel-pit: only its owner may, while it is closed\./);
+  assert.equal(box.button("Reopen duel-pit").disabled, false);
+});

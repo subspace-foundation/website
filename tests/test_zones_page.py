@@ -31,7 +31,10 @@ MAP_PLACE_JS = build.ROOT / "static" / "map-place.js"
 CONTROLS_JS = build.ROOT / "static" / "arena-controls.js"
 LAYOUTS_JS = build.ROOT / "static" / "layout-picker.js"
 # The arena controls of zone-link 0.16.0 (website#148), and list_arenas to see whether the arena runs.
-CONTROL_OPS = {"arena_controls", "set_arena_privacy", "restart_arena", "cancel_restart", "set_arena_messages", "list_arenas"}
+# archive_arena and revive_arena: the owner's Discard and Reopen of their own arena (zone-link 0.40.0,
+# website#487).
+CONTROL_OPS = {"arena_controls", "set_arena_privacy", "restart_arena", "cancel_restart", "set_arena_messages", "list_arenas",
+               "archive_arena", "revive_arena"}
 # The owner feature ops of zone-link 0.5.0 the Features part asks for, and arena_content to read the
 # arena again (site-service docs/api.md, "Owner features").
 # list_features (read only): the zone-wide bundles shown under "Bundles running here" (website#475).
