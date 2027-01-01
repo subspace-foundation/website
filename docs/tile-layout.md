@@ -69,6 +69,11 @@ The map editor lays a set's first motif when its **Fill** is set to **with panel
 aligned grid of `w × h` blocks, and picks a block by a hash of its corner, so the same map always
 gets the same panels. It lays one only where every cell of the block is rock all round in that set.
 When a block stops being rock all round, its cells go back to plain pieces as they're retiled.
+Motif tiles placed by hand stay only as a whole panel on that grid. Each time the editor retiles
+cells (Auto tile, drawing with Auto tile on, or a change of tileset, wall set or Fill), it looks at
+the motif tiles near the changed cells: where one's block isn't a whole panel (a tile missing or
+out of place, or a cell that isn't rock all round), that block's motif tiles go back to plain
+pieces, whatever the Fill. `unbreak` in `static/map/autotile.js` does this.
 
 `checkLayout` in `static/tiles/tilegen.js` checks these rules.
 
