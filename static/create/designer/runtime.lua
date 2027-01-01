@@ -1185,8 +1185,10 @@ function M.load(name)
   local NFX_FULL, NFX_GLOWS, NFX_PER_NAME, NFX_FADE, NFX_BURSTS = 8, 16, 24, 0.5, 6
   local DEG = 3.141592653589793 / 180 -- radians a degree (the sandbox's math has no rad)
   local nfx = {}         -- effect id -> recipe
-  for _, r in ipairs(type(spec.name_effects) == 'table' and spec.name_effects or {}) do
-    local id = type(r) == 'table' and tonumber(r.id)
+  -- Every table in the list, past a nil written there too (ipairs would stop at it), as the
+  -- page's tab lists them.
+  for k, r in pairs(type(spec.name_effects) == 'table' and spec.name_effects or {}) do
+    local id = type(k) == 'number' and type(r) == 'table' and tonumber(r.id)
     if id and id == math.floor(id) and id >= 1 and id <= 255 then nfx[id] = r end
   end
   local hasNfx = next(nfx) ~= nil

@@ -495,9 +495,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       setTimeout(() => URL.revokeObjectURL(url), 10000);
     }, (why) => { refused = why; });
     if (refused) {
-      // The save this cancelled isn't made either: the status says so, not "Saving...".
+      // The Download button's handler says "Not downloaded: …" in the status, in place of the
+      // "Saving..." of the save this cancelled.
       lastZip = bytes.length;
-      $("e-saved").textContent = `Not saved: ${refused}`;
       renderSize();
       throw new Error(refused);
     }

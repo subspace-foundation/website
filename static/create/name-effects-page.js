@@ -46,8 +46,9 @@ export const MAX_EMITTERS = 4;
 export const FROMS = Object.freeze([["above", "Above the name"], ["below", "Below it"], ["sides", "Its sides"], ["around", "All round it"], ["inside", "Over it"]]);
 
 /**
- * The design's effects: the tables in its list (a nil or a number written there by hand is no
- * effect, as the runtime skips it), or none when design.lua has no list there.
+ * The design's effects: the tables in its list, or none when design.lua has no list there. A nil or
+ * a number written there by hand is no effect, and the runtime (1.11.0) reads every table past it
+ * as the tab does; adding or removing an effect here writes the list without them.
  */
 export const nfxList = (design) => (Array.isArray(design?.name_effects) ? design.name_effects.filter((x) => x && typeof x === "object" && !Array.isArray(x)) : []);
 

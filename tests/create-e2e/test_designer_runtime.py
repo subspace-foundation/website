@@ -774,7 +774,8 @@ class DesignerRuntime(unittest.TestCase):
         counts = [int(re.search(r"bursts (\d+) ", line).group(1)) for line in bursts]
         for (t, p), n in zip(owners, counts):
             life = 1.0 if p % 2 else 5.0
-            alive = sum(m for (u, q), m in zip(owners, counts) if q == p and t - life < u <= t)
+            # Times print to 0.01 s: a burst its life before (to a tick) has just died.
+            alive = sum(m for (u, q), m in zip(owners, counts) if q == p and t - life + 0.015 < u <= t)
             self.assertLessEqual(alive, 24, f"pid {p} at {t}s")
         self.assertRegex(text, r"bursts \d+ assets/name-effects/dot\.png at")
 
@@ -792,10 +793,46 @@ class DesignerRuntime(unittest.TestCase):
     def test_a_design_without_name_effects_sends_and_reads_no_data(self):
         text = self.run_pack("hud", "--arena", "0", "--ext", "1:1101050001", "--duration", "2")
         self.assertNotIn("sends the zone DATA", text)
-        # An empty list (a cosmetic start's): no hook reads DATA, and no one wears an effect.
-        text = self.run_pack("no_name_effects", "--arena", "0", "--ext", "1:1101050001", "--duration", "2")
+        # An empty list (a cosmetic start's): no hook reads DATA, so after ALL names pid 1's
+        # effect 5, no one wears one.
+        text = self.run_pack("no_name_effects", "--arena", "0", "--ext", "1:1101010005", "--duration", "2")
         self.assertNotIn("sends the zone DATA", text)
-        self.assertIn("prints: on_ext nil, pid 1 wears nil", text)
+        self.assertIn("prints: on_ext nil", text)
+        self.assertIn("prints: at 1.5 pid 1 wears nil", text)
+
+    def test_a_nil_first_in_the_list_hides_no_effect(self):
+        text = self.run_pack("nfx_nil_first", "--arena", "0", "--ext", "1:1101010001", "--duration", "2")
+        self.assertIn("sends the zone DATA 01", text)
+        self.assertIn("prints: at 1.5 pid 1 wears 1", text)
+
+    def test_a_hello_not_sent_is_tried_again_a_second_later(self):
+        text = self.run_pack("nfx_hello_retry", "--arena", "0", "--duration", "4")
+        tries = [(float(m.group(1)), int(m.group(2))) for m in re.finditer(r"\[\s*([\d.]+)s\] prints: send try (\d+)", text)]
+        self.assertEqual([n for _, n in tries], [1, 2, 3], text)   # the third goes out, and that's all
+        self.assertLess(tries[0][0], 0.1)
+        self.assertAlmostEqual(tries[1][0] - tries[0][0], 1.0, delta=0.1)
+        self.assertAlmostEqual(tries[2][0] - tries[1][0], 1.0, delta=0.1)
+        self.assertIn("sends the zone DATA 01", text)
+
+    def test_a_name_past_its_budget_keeps_24_alive(self):
+        text = self.run_pack("nfx_capped", "--player", "P1,8232,8222,1,1", "--arena", "0",
+                             "--ext", "0.5:1101010001", "--duration", "5")
+        bursts = [(float(m.group(1)), int(m.group(2))) for m in
+                  re.finditer(r"\[\s*([\d.]+)s\] .*bursts (\d+) .* in the under layer", text)]
+        self.assertGreaterEqual(sum(n for _, n in bursts), 80, bursts)   # it keeps drawing
+        for t, _ in bursts:
+            # Times print to 0.01 s: a burst a second before (to a tick) has just died.
+            alive = sum(n for u, n in bursts if t - 1 + 0.015 < u <= t)
+            self.assertLessEqual(alive, 24, f"at {t}s: {bursts}")
+
+    def test_a_refused_burst_leaves_the_others_their_share(self):
+        text = self.run_pack("nfx_refused", "--player", "P1,8232,8222,1,1", "--arena", "0",
+                             "--ext", "0.5:1101010001", "--duration", "4")
+        bursts = [line for line in text.splitlines() if "bursts " in line and "under layer" in line]
+        self.assertFalse([b for b in bursts if "missing.png" in b], bursts)
+        late = [b for b in bursts if float(re.search(r"\[\s*([\d.]+)s\]", b).group(1)) >= 1.5]
+        # 12 a second in bursts of 4 is 3 a second; the refused set must not take their slots.
+        self.assertGreaterEqual(len(late), 6, bursts)
 
 if __name__ == "__main__":
     unittest.main()

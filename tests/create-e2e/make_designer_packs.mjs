@@ -1219,6 +1219,38 @@ end
 `,
 };
 
+// What oss-pack offline lacks for name effects, in a pack's main.lua: each other player in view with
+// the label the client draws under a ship (40 x 12 HUD units, centred under it), placed with the
+// HUD's own from_world, kept from the HUD hook, which measures the labels.
+const LABELS_LUA = `local real, from_world = oss.visible_players, nil
+oss.visible_players = function()
+  local list = {}
+  for _, p in ipairs(real()) do
+    local q = {}
+    for k, v in pairs(p) do q[k] = v end
+    if p.pid ~= 0 and from_world then
+      local hx, hy = from_world(p.x, p.y)
+      q.on_screen = true
+      q.label = { x = hx - 20, y = hy + 12, w = 40, h = 12 }
+    end
+    list[#list + 1] = q
+  end
+  return list
+end
+local was_hud = on_draw_hud
+function on_draw_hud(ui)
+  from_world = ui.from_world
+  was_hud(ui)
+end`;
+// Prints what pid 1 wears once, at 1.5 s (after the zone's DATA at 1 s).
+const WEARS_AT = `local t, said = 0, false
+local was_tick = on_tick
+function on_tick(dt)
+  was_tick(dt)
+  t = t + dt
+  if t >= 1.5 and not said then said = true; print('at 1.5 pid 1 wears ' .. tostring(design.name_effect(1))) end
+end`;
+
 // Name effects (runtime 1.11.0): two recipes, and the zone's DATA handed in by oss-pack's --ext.
 // oss-pack runs offline with no name labels (visible_players() has no on_screen or label there),
 // so main.lua gives each other player in view the label the client draws under a ship: 40 x 12
@@ -1241,26 +1273,7 @@ PACKS.name_effects = {
     [DOT_PATH]: await encodePng(dotImage()),
   },
   main: `${MAIN_LUA_STUB}
-local real, from_world = oss.visible_players, nil
-oss.visible_players = function()
-  local list = {}
-  for _, p in ipairs(real()) do
-    local q = {}
-    for k, v in pairs(p) do q[k] = v end
-    if p.pid ~= 0 and from_world then
-      local hx, hy = from_world(p.x, p.y)
-      q.on_screen = true
-      q.label = { x = hx - 20, y = hy + 12, w = 40, h = 12 }
-    end
-    list[#list + 1] = q
-  end
-  return list
-end
-local was_hud = on_draw_hud
-function on_draw_hud(ui)
-  from_world = ui.from_world
-  was_hud(ui)
-end
+${LABELS_LUA}
 local was_under = on_draw_under
 function on_draw_under(g)
   local spy = setmetatable({}, { __index = g })
@@ -1293,7 +1306,52 @@ end
 PACKS.no_name_effects = {
   design: design({ name_effects: [] }),
   main: `${MAIN_LUA_STUB}
-print('on_ext ' .. type(on_ext) .. ', pid 1 wears ' .. tostring(design.name_effect(1)))
+print('on_ext ' .. type(on_ext))
+${WEARS_AT}
+`,
+};
+
+// A nil written first in the list (by hand): the runtime reads the effect after it, as the tab lists it.
+PACKS.nfx_nil_first = {
+  design: design({ name_effects: [null, { id: 1, glow: { color: "#ffffff", alpha: 0.5 } }] }),
+  main: `${MAIN_LUA_STUB}
+${WEARS_AT}
+`,
+};
+
+// A HELLO the client doesn't send (oss.send false, twice) is tried again a second later, not at
+// every tick; each try is printed.
+PACKS.nfx_hello_retry = {
+  design: design({ name_effects: [{ id: 1, glow: { color: "#ffffff", alpha: 0.5 } }] }),
+  main: `${MAIN_LUA_STUB}
+local real_send, tries = oss.send, 0
+oss.send = function(p)
+  tries = tries + 1
+  print('send try ' .. tries)
+  if tries <= 2 then return false end
+  return real_send(p)
+end
+`,
+};
+
+// More particles than a name may keep (40 a second for up to a second), their life written longest
+// first: the runtime holds a name at 24 alive, counting each burst for its longest life.
+PACKS.nfx_capped = {
+  design: design({ name_effects: [{ id: 1, emitters: [{ from: "below", rate: 40, life: [1, 0.3], color: "#ffffff" }] }] }),
+  main: `${MAIN_LUA_STUB}
+${LABELS_LUA}
+`,
+};
+
+// Two sets of particles on one name, the first with an image the pack hasn't got: its bursts are
+// refused, and the second still gets its share of the bursts.
+PACKS.nfx_refused = {
+  design: design({ name_effects: [{ id: 1, emitters: [
+    { from: "above", rate: 12, life: 1, image: "assets/name-effects/missing.png" },
+    { from: "below", rate: 12, life: 1, color: "#9feeff" },
+  ] }] }),
+  main: `${MAIN_LUA_STUB}
+${LABELS_LUA}
 `,
 };
 

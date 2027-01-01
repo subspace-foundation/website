@@ -159,9 +159,12 @@ test("an effect written by hand: nils in the list are skipped, a missing 'who ma
   assert.equal(ed.design.name_effects.find((x) => x?.id === 2).access, "staff");
   assert.match($("n-config").value, /Effect2 = Bare\nFree = 1\nStaff = 2\n/);
   assert.match($("n-held").textContent, /^Left out until fixed: x;y\.$/);
-  const past = ed.canUndo && JSON.stringify(ed.design);
+  const past = JSON.stringify(ed.design), steps = ed.past.length;
   await setValue($("n-id"), 2);
   assert.equal(JSON.stringify(ed.design), past, "its own id again changes nothing");
+  assert.equal(ed.past.length, steps, "and adds no undo step");
+  ed.undo();
+  assert.equal(ed.design.name_effects.find((x) => x?.id === 2).access, undefined, "the undo takes back the last real change");
   assert.equal($("n-msg").textContent, "");
 });
 

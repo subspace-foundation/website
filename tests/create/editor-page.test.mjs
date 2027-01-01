@@ -155,7 +155,8 @@ test("a save or a download past the 4 MiB limit is refused, and the last save ke
     for (const o of out) assert.ok(body.indexOf(o) > gate, `${name}: ${o} inside the gate`);
     assert.doesNotMatch(body, /sizeRefusal/, `${name}: no second check beside it`);
   }
-  assert.match(fn("download"), /\$\("e-saved"\)\.textContent = `Not saved: \$\{refused\}`;/, "a refused download says so, not Saving...");
+  assert.ok(fn("download").includes("throw new Error(refused)"), "a refused download throws its reason");
+  assert.ok(src.includes('download().catch((e) => { $("e-saved").textContent = `Not downloaded: ${e.message}`; })'), "which the button shows in the status");
 });
 
 test("soundSeconds: a pack sound's length for the When tab's meters", () => {
