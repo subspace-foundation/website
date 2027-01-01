@@ -504,7 +504,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         type: "button", class: "btn btn-secondary btn-sm", "aria-label": ANCHOR_WORDS[a], title: ANCHOR_WORDS[a],
         "aria-pressed": a === answers.anchor ? "true" : "false", onclick: () => set("anchor", a, { redraw: true }),
       }, el("span", { class: "c2-rdot", "aria-hidden": "true" })))),
-    `The ${ANCHOR_WORDS[answers.anchor]} of the screen, ${where}. Where a part of the client's own HUD or another panel is in the way, the client moves ${thing} to the nearest free place along that edge (or, in newer clients, the nearest free place anywhere); on a screen with no free place, it puts ${thing} in the corner.`),
+    `The ${ANCHOR_WORDS[answers.anchor]} of the screen, ${where}. Where a part of the client's own HUD or another panel is in the way, the client moves ${thing} to the nearest free place along that edge (or, in newer clients, the nearest free place anywhere); on a screen with no free place, it stacks ${thing} in a corner on its side of the screen.`),
     field("Size", seg("Size", sizes, answers.size, (v) => set("size", v, { redraw: true })),
       "Players can make it up to four times bigger in the client's layout editor."),
   ];

@@ -1105,8 +1105,9 @@ const FEED_NAME_CHARS = 14;
  * Where a feed starts from its anchor. At the top right it starts under the client's energy
  * number and status lines (whose classic rects end at y 24 and 73) and left of its timed-effects
  * column (154 wide at the screen's right edge, from y 77), so it is clear of the client's own HUD
- * there without the client having to move it: a client that finds no free place along the side
- * (as on a short screen, where the weapon column starts high) puts it in the corner, over them.
+ * there without the client having to move it: a client that finds no free place (along the side,
+ * or from client API 0.23.0 over both axes; as on a short screen, where the weapon column starts
+ * high) stacks it in the top-right corner, over them.
  * Elsewhere it starts 8 units in from each edge it touches, as the timer.
  */
 export const FEED_TOP_RIGHT = [-158, 81];
