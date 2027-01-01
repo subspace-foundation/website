@@ -1,7 +1,7 @@
 // The design editor page's own helpers, which need no DOM: the pack-size line and sound lengths.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { packSizeNote, sizeRefusal, ifItFits, soundSeconds, effectControl, panelControl, toolbarFor, hasTurnTiming, lookIssuesOf } from "../../static/create/editor-page.js";
+import { packSizeNote, sizeRefusal, ifItFits, soundSeconds, effectControl, panelControl, toolbarFor, hasTurnTiming, lookIssuesOf, lookBadge, lookReasons } from "../../static/create/editor-page.js";
 import { wavBytes, soundPath, TONES, TONE_RATE } from "../../static/create/sounds.js";
 import { fieldByKey, fieldProblem, EFFECTS } from "../../static/create/help.js";
 import { ogg } from "./ogg.mjs";
@@ -215,8 +215,56 @@ test("a one-at-a-time group's child has a turn's Life and Fade, except a feed", 
 test("the Layers list's look badge keeps every problem of an element, and says what they are", () => {
   const field = { id: "a", key: "opts.color", message: "The look has no setting x now, so this draws its default." };
   const state = { id: "a", key: "states", state: 0, message: "Pick a look setting and the value it must have." };
-  assert.deepEqual([...lookIssuesOf([field])], [["a", { text: "Can't take its look value: draws the default", title: field.message }]]);
-  assert.deepEqual([...lookIssuesOf([{ ...state, id: "b" }])], [["b", { text: "A state's look test won't test what it says", title: state.message }]]);
-  assert.deepEqual(lookIssuesOf([field, state]).get("a"), { text: "Its look values and a state's look test have problems", title: `${field.message}\n${state.message}` });
+  const onField = `Colour: ${field.message}`, onState = `State 1: ${state.message}`;
+  assert.deepEqual([...lookIssuesOf([field])], [["a", { text: "Can't take its look value: draws the default", messages: [onField], title: onField }]]);
+  assert.deepEqual([...lookIssuesOf([{ ...state, id: "b" }])], [["b", { text: "A state's look test won't test what it says", messages: [onState], title: onState }]]);
+  assert.deepEqual(lookIssuesOf([field, state]).get("a"), { text: "Its look values and a state's look test have problems",
+    messages: [onField, onState], title: `${onField}\n${onState}` }, "each after where it is, so it's found");
+  assert.deepEqual(lookIssuesOf([{ ...state, state: 2 }, { ...field, key: "nope" }]).get("a").messages, [`State 3: ${state.message}`, field.message],
+    "a key the inspector has no field for keeps its message alone");
   assert.equal(lookIssuesOf([{ rule: 0, action: 0, key: "asset", message: "m" }]).size, 0, "a rule's sound isn't an element's");
+});
+
+// #604: the reasons are text in the page, not only a mouse's tooltip.
+test("a Layers row's look reasons are in the page for a screen reader, and the inspector lists them", () => {
+  const { el } = page([]);
+  const field = { id: "hp", key: "opts.color", message: "The look has no setting x now, so this draws its default." };
+  const state = { id: "hp", key: "states", state: 0, message: "Pick a look setting and the value it must have." };
+  const issue = lookIssuesOf([field, state]).get("hp");
+  const look = lookBadge(el, "hp", issue);
+  assert.equal(look.id, "e-lreasons-hp");
+  assert.equal(look.badge.className, "c2-lwarn");
+  assert.equal(look.badge.textContent, issue.text, "the short badge is still shown");
+  assert.equal(look.badge.title, issue.title, "and a mouse still gets every reason");
+  assert.equal(look.badge.getAttribute("aria-hidden"), "true", "read once, from the reasons, not twice");
+  assert.equal(look.reasons.id, look.id, "the select button's aria-describedby points here");
+  assert.equal(look.reasons.hidden, true, "hidden, so a screen reader reads it once, as the button's description");
+  assert.equal(look.reasons.textContent, `${issue.text}. Colour: ${field.message} State 1: ${state.message}`, "every reason, with what to fix");
+
+  const odd = lookBadge(el, "two words", issue);
+  assert.equal(odd.id, null, "an id that can't be one in the page describes nothing");
+  assert.equal(odd.reasons, null);
+  assert.equal(odd.badge.textContent, issue.text, "but the badge still shows");
+
+  assert.equal(lookReasons(el, undefined), null, "nothing for an element without look problems");
+  const box = lookReasons(el, issue);
+  assert.equal(box.id, "e-look-reasons");
+  assert.equal(box.getAttribute("aria-labelledby"), "e-look-reasons-h");
+  const [head, list] = box.kids ?? box.children;
+  assert.equal(head.textContent, issue.text);
+  assert.equal(head.id, "e-look-reasons-h");
+  assert.deepEqual((list.kids ?? list.children).map((li) => li.textContent), [`Colour: ${field.message}`, `State 1: ${state.message}`], "each reason its own line, visible");
+});
+
+test("the page wires the look reasons: the row's select button is described by them, and the inspector shows them", async () => {
+  const src = await readFile(new URL("../../static/create/editor-page.js", import.meta.url), "utf8");
+  const row = src.slice(src.indexOf("\n  function layerRow("), src.indexOf("\n  function targetGroup("));
+  assert.match(row, /const look = lookIssues\.has\(e\.id\) \? lookBadge\(el, e\.id, lookIssues\.get\(e\.id\)\) : null;/);
+  assert.match(row, /\.\.\.\(look\?\.id \? \{ "aria-describedby": look\.id \} : \{\}\), onclick: \(\) => ed\.select\(e\.id\)/, "on the select button");
+  assert.match(row, /\.\.\.\(look \? \[look\.badge, look\.reasons\]\.filter\(Boolean\) : \[\]\),\n\s*el\("span", \{ class: "c2-lacts" \}/, "beside it in the row, not inside its name");
+  assert.doesNotMatch(row, /class: "c2-lwarn"/, "the row builds no badge of its own");
+  // Where the inspector's list goes; editor-look.test.mjs checks it's drawn, and kept in step.
+  const insp = src.slice(src.indexOf("\n  function renderInspector("));
+  assert.match(insp, /const lookSlot = el\("div", \{ id: "e-look-slot" \}\);/);
+  assert.match(insp, /\.\.\.notes, lookSlot, \.\.\.sections/, "under the element's other problems");
 });
