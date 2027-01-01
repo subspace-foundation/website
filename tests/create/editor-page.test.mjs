@@ -263,7 +263,8 @@ test("the page wires the look reasons: the row's select button is described by t
   assert.match(row, /\.\.\.\(look\?\.id \? \{ "aria-describedby": look\.id \} : \{\}\), onclick: \(\) => ed\.select\(e\.id\)/, "on the select button");
   assert.match(row, /\.\.\.\(look \? \[look\.badge, look\.reasons\]\.filter\(Boolean\) : \[\]\),\n\s*el\("span", \{ class: "c2-lacts" \}/, "beside it in the row, not inside its name");
   assert.doesNotMatch(row, /class: "c2-lwarn"/, "the row builds no badge of its own");
+  // Where the inspector's list goes; editor-look.test.mjs checks it's drawn, and kept in step.
   const insp = src.slice(src.indexOf("\n  function renderInspector("));
-  assert.match(insp, /const lookBox = lookReasons\(el, lookIssues\.get\(e\.id\)\);/);
-  assert.match(insp, /\.\.\.notes, \.\.\.\(lookBox \? \[lookBox\] : \[\]\), \.\.\.sections/, "under the element's other problems");
+  assert.match(insp, /const lookSlot = el\("div", \{ id: "e-look-slot" \}\);/);
+  assert.match(insp, /\.\.\.notes, lookSlot, \.\.\.sections/, "under the element's other problems");
 });

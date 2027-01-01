@@ -639,6 +639,17 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         rows.length ? el("ul", { class: "c2-lrows" }, ...rows.map((r) => layerRow(r)))
           : el("p", { class: "c2-note", textContent: g.note }));
     }));
+    showLookReasons();
+  }
+
+  // The selected element's look problems in the inspector's slot for them (renderInspector), drawn
+  // again on every change (renderLayers): an edit in the inspector doesn't redraw the inspector, so
+  // it keeps the focus, but can make or mend a look problem.
+  function showLookReasons() {
+    const slot = $("e-look-slot");
+    if (!slot) return;
+    const box = lookReasons(el, ed?.selected ? lookIssues.get(ed.selected) : undefined);
+    slot.replaceChildren(...(box ? [box] : []));
   }
 
   function layerRow({ element: e, depth, hidden }) {
@@ -646,6 +657,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     const act = (label, text, fn, opts = {}) => el("button", { type: "button", class: "c2-lact", textContent: text,
       "aria-label": `${label} ${e.id}`, title: label, onclick: fn, ...opts });
     const look = lookIssues.has(e.id) ? lookBadge(el, e.id, lookIssues.get(e.id)) : null;
+    // The badge is out of the select button, but a click or tap on it still selects the element.
+    look?.badge.addEventListener("click", () => ed.select(e.id));
     return el("li", { class: `c2-lrow${sel ? " sel" : ""}${depth ? " c2-child" : ""}${hidden ? " c2-off" : ""}` },
       el("button", { type: "button", class: "c2-lname", "aria-current": sel ? "true" : "false",
         ...(look?.id ? { "aria-describedby": look.id } : {}), onclick: () => ed.select(e.id) },
@@ -1085,7 +1098,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     const off = offScreenAnywhere(shownDesign(), imageDims())[e.id];
     const warn = off ? el("p", { class: "c2-msg err", textContent: `Past the screen's edge at ${off.join(", ")}.` }) : null;
     const notes = (elementProblems(ed.design)[e.id] || []).map((m) => el("p", { class: "c2-msg err", textContent: m }));
-    const lookBox = lookReasons(el, lookIssues.get(e.id));
+    const lookSlot = el("div", { id: "e-look-slot" });
 
     const sections = [];
     let current = null;
@@ -1109,8 +1122,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       }
       current.rows.push(fieldRow(e, f, layer, look));
     }
-    box.replaceChildren(head, ...(warn ? [warn] : []), ...notes, ...(lookBox ? [lookBox] : []), ...sections.map((s) => el("section", { class: "c2-isec" },
+    box.replaceChildren(head, ...(warn ? [warn] : []), ...notes, lookSlot, ...sections.map((s) => el("section", { class: "c2-isec" },
       el("h2", { class: "c2-sub", textContent: s.title }), ...s.rows)));
+    showLookReasons();
   }
 
   function commit(e, f, value) {
