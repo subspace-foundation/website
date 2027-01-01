@@ -151,7 +151,9 @@ class AutoTileWording(unittest.TestCase):
         tools = re.search(r'<label class="opt" data-tools="([^"]*)">Mirror\s*<select id="dtMirror"', html)
         self.assertIsNotNone(tools)
         self.assertIn("tidy", tools.group(1).split())
-        self.assertIn('el.hidden = !el.dataset.tools.split(" ").includes(t);', (ROOT / "static" / "map" / "drawtools.js").read_text("utf-8"))
+        # and drawtools.js shows an option by the words in its data-tools (spacing and quotes may vary)
+        js = (ROOT / "static" / "map" / "drawtools.js").read_text("utf-8")
+        self.assertRegex(js, r"""\.hidden\s*=\s*!\s*\w+\.dataset\.tools\.split\(\s*(["'`])\s\1\s*\)\.includes\(\s*\w+\s*\)""")
 
     def test_auto_tile_names(self):
         html = (ROOT / "templates" / "map.html").read_text("utf-8")
