@@ -76,7 +76,7 @@ export function sendText(how) {
   switch (how) {
     case "unsupported": return NO_HOOK;
     case "refused": return "The client didn't take these skins.";
-    case "other": return "The stage runs another pack, so the skins wait until it runs this one.";
+    case "other": return "The stage runs another pack (the client runs one a page), so these skins aren't on it. Tried skins are forgotten when the page reloads or another pack opens.";
     case null: return "The live client isn't running this pack yet: set the stage to Live client in the Design tab, and the skins go to it once it runs.";
     default: return "";
   }
@@ -143,7 +143,9 @@ export function createTrySkin({ send, packId, skins, scene = () => null, blocked
       load();
       if (!anything()) return undefined;
       tried = none();
-      return apply();
+      const sent = apply();
+      how = undefined; // nothing tried now, so nothing to say about the last send
+      return sent;
     },
     /** The pack's id changed (the Details panel): its tried skins move with it. */
     moved(from, to) { if (forPack === from) forPack = to; },

@@ -43,7 +43,7 @@ test("what the Skins tab says is tried, and what a send said", () => {
   assert.match(triedText({ me: { skin: 3, ship: 0 } }, []), /^Your ship: sheet 3 isn't a skin the pack writes now/);
   assert.equal(sendText("sent"), "");
   assert.match(sendText("unsupported"), /can't try skins: it has no try_skin/);
-  assert.match(sendText("other"), /another pack/);
+  assert.match(sendText("other"), /another pack \(the client runs one a page\), so these skins aren.t on it\. Tried skins are forgotten when the page reloads or another pack opens\./);
   assert.match(sendText(null), /set the stage to Live client/);
 });
 
@@ -176,6 +176,7 @@ test("closing a pack takes its skins off the client, while it is still the open 
   t.tryOn("me", 3, 0);
   assert.equal(t.closing(), "sent");
   assert.equal(sent.at(-1), "{}");
+  assert.equal(t.how, undefined, "nothing tried: no last send to speak of");
   assert.deepEqual(t.tried, { me: null, other: null });
   open("other.pack");
   assert.equal(t.text(), "");
@@ -221,7 +222,7 @@ test("the page sends the tried skins after a reload and a start, picks the scene
   assert.match(src, /trySkin\.moved\(was, session\.packId\);/, "a new pack id keeps them");
   assert.match(src, /send: \(values\) => \(!live\?\.started \|\| !session \? null : livePack === session\.packId \? live\.trySkin\(values\) : "other"\)/,
     "only a client running this pack gets them");
-  assert.match(src, /const tryOnStage = \(sendNow\) => tryThenShow\(sendNow, \{[^]*?show: \(\) => \{ setTab\("design"\); \$\("e-tab-design"\)\.focus\(\); \}/,
-    "a try shows the stage, with the focus on its tab");
+  assert.match(src, /const tryOnStage = \(sendNow\) => tryThenShow\(sendNow, \{[^]*?show: \(\) => \{ if \(mode !== "live" && !liveProblem\) setMode\("live"\); setTab\("design"\); \$\("e-tab-design"\)\.focus\(\); \}/,
+    "a try shows the live stage (from Sketch too), with the focus on its tab");
   assert.match(src, /createSkinsView\(\{[^]*?stage: \{[^]*?get usable\(\) \{ return trySkin\.usable; \}[^]*?tryOn: \(part, skin, ship\) => tryOnStage\(/, "the Skins tab tries through the stage");
 });

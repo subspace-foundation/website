@@ -1508,7 +1508,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   // the focus on its tab.
   const tryOnStage = (sendNow) => tryThenShow(sendNow, {
     save: () => { clearTimeout(saveTimer); return save(); },
-    show: () => { setTab("design"); $("e-tab-design").focus(); },
+    show: () => { if (mode !== "live" && !liveProblem) setMode("live"); setTab("design"); $("e-tab-design").focus(); },
   });
   let skinsReady = Promise.resolve();
   const skinsView = createSkinsView({

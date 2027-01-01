@@ -173,7 +173,7 @@
 .c2-scene .c2-screen { margin-left: 0; }
 .c2-scene .c2-in { flex: 0 1 140px; }
 .c2-scene .c2-scenenote { flex: 1 1 100%; margin: 0; }
-.c2-scene .c2-scenenote:empty { display: none; }
+.c2-scene .c2-scenenote:empty { margin: 0; }
 .c2-scene .c2-timed { align-items: center; gap: 6px; }
 .c2-scene .c2-timed label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .c2-scene .c2-timed .c2-num { flex: none; width: 56px; }
@@ -604,7 +604,7 @@ button.c2-token:hover { border-color: var(--muted); }
 .c2-skinfield .c2-msg:empty, .c2-skinships .c2-msg:empty { display: none; }
 .c2-skintry { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
 .c2-skintry select { flex: 1 1 8em; min-width: 0; }
-#s-try-status:empty { display: none; }
+#s-try-status:empty { margin: 0; }
 .c2-skinzone { border-top: 1px solid var(--line); }
 .c2-skinconf {
   display: block; width: 100%; max-width: 720px; margin: 6px 0; padding: 8px 10px; resize: vertical;
