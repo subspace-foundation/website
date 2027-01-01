@@ -1413,8 +1413,154 @@ export const EVENT_SOUNDS = {
   },
 };
 
+// ---- ship aura ----------------------------------------------------------------------------
+
+/** The aura's shapes: each a white picture the game tints with the aura's colour. */
+export const AURA_SHAPES = [
+  { id: "glow", label: "Glow", help: "A soft disc of light around the ship." },
+  { id: "ring", label: "Ring", help: "A soft ring around the ship, clear in the middle." },
+  { id: "sparks", label: "Sparks", help: "Eight soft dots in a ring: a spin shows on this one best." },
+];
+export const AURA_WHEN = [
+  { id: "always", label: "Always", help: "Whenever the game draws your ship." },
+  { id: "kill", label: "After a kill", help: "For a few seconds after each kill you make." },
+  { id: "streak", label: "On a streak", help: "From a streak of kills until you die." },
+];
+export const AURA_PULSES = [
+  { id: "none", label: "Off" },
+  { id: "gentle", label: "Gentle", rate: 0.6, scale: 0.88 },
+  { id: "strong", label: "Strong", rate: 1.2, scale: 0.72 },
+];
+export const AURA_SPINS = [
+  { id: "none", label: "Off", turns: 0 },
+  { id: "slow", label: "Slow", turns: 0.25 },
+  { id: "fast", label: "Fast", turns: 1 },
+];
+export const AURA_SIZE = { min: 24, max: 160 };
+export const AURA_OPACITY = { min: 10, max: 100 };
+export const AURA_SECONDS = { min: 1, max: 10 };
+export const AURA_STREAK = { min: 2, max: 10 };
+const AURA_FADE = 0.4;
+const AURA_PICTURE = 128; // its side: the element stretches it to the aura's size
+
+/**
+ * The aura's picture for a shape: white, its alpha the shape, `AURA_PICTURE` square. The game
+ * multiplies it by the tint, so one picture serves every colour.
+ */
+export function auraPicture(shape) {
+  const s = AURA_PICTURE, data = new Uint8Array(s * s * 4);
+  const R = 0.72; // the ring's and the sparks' radius, as a fraction of the half side
+  const dots = Array.from({ length: 8 }, (_, i) => [R * Math.cos((i * Math.PI) / 4), R * Math.sin((i * Math.PI) / 4)]);
+  for (let y = 0; y < s; y++)
+    for (let x = 0; x < s; x++) {
+      const dx = (x + 0.5 - s / 2) / (s / 2), dy = (y + 0.5 - s / 2) / (s / 2);
+      const d = Math.hypot(dx, dy);
+      let a;
+      if (shape === "ring") a = Math.exp(-(((d - R) / 0.11) ** 2));
+      else if (shape === "sparks") a = Math.max(...dots.map(([px, py]) => Math.max(0, 1 - Math.hypot(dx - px, dy - py) / 0.2) ** 0.9));
+      else a = Math.max(0, 1 - d) ** 1.2;
+      a *= Math.min(1, Math.max(0, (1 - d) / 0.12)); // to nothing at the picture's edge, so stretched it shows no square
+      data.set([255, 255, 255, Math.round(255 * a)], (y * s + x) * 4);
+    }
+  return { width: s, height: s, data };
+}
+
+const auraWhen = (a) => (AURA_WHEN.some((w) => w.id === a.when) ? a.when : "always");
+
+/** Why the answers can't make an aura yet, by step id: { [step]: message }. Empty when they can. */
+export function auraProblems(a) {
+  const out = {};
+  const inRange = (v, r) => Number.isFinite(Number(v)) && v !== "" && Number(v) >= r.min && Number(v) <= r.max;
+  if (!AURA_SHAPES.some((x) => x.id === a.shape)) out.look = "Pick a shape.";
+  else if (!/^#[0-9a-f]{6}$/i.test(String(a.color))) out.look = "Pick a colour.";
+  else if (!inRange(a.size, AURA_SIZE)) out.look = `The aura is ${AURA_SIZE.min} to ${AURA_SIZE.max} pixels across.`;
+  else if (!inRange(a.opacity, AURA_OPACITY)) out.look = `Its opacity is ${AURA_OPACITY.min} to ${AURA_OPACITY.max}%.`;
+  const when = auraWhen(a);
+  if (when === "kill" && !inRange(a.seconds, AURA_SECONDS)) out.when = `It stays ${AURA_SECONDS.min} to ${AURA_SECONDS.max} seconds after a kill.`;
+  if (when === "streak" && !(inRange(a.streak, AURA_STREAK) && Number.isInteger(Number(a.streak))))
+    out.when = `The streak is ${AURA_STREAK.min} to ${AURA_STREAK.max} kills.`;
+  return out;
+}
+
+/** When the aura shows, as words: "always shown", "shown for 3 s after each kill I make", "shown from a streak of 5 until I die". */
+export function auraWhenWords(a) {
+  const when = auraWhen(a);
+  if (when === "kill") return `shown for ${Number(a.seconds)} s after each kill I make`;
+  if (when === "streak") return `shown from a streak of ${Number(a.streak)} until I die`;
+  return "always shown";
+}
+
+export const SHIP_AURA = {
+  id: "ship-aura",
+  title: "Ship aura",
+  noun: "aura",
+  styles: () => [],
+  sample: "",
+  blurb: "A glow that follows your ship on the map: always, after each kill or on a streak. Nothing on the HUD.",
+  steps: [
+    { id: "look", title: "Look", help: "How the aura looks around your ship. Other players see it only if they have your pack too." },
+    { id: "when", title: "When", help: "When the aura shows. The game draws it only where it draws your ship, so it's gone while you're dead or watching someone else." },
+    { id: "try", title: "Try it", help: "Make the moments happen on the live stage and watch your ship. The design is saved as you go." },
+  ],
+
+  start() {
+    return { shape: "glow", color: "#4fc3ff", size: 64, opacity: 70, under: true, pulse: "gentle", spin: "none", when: "always", seconds: 3, streak: 5 };
+  },
+
+  problems: auraProblems,
+
+  /**
+   * The parts for `answers`: one image on the map that follows my ship (the under layer or the
+   * world's), its picture (white, tinted by the colour), and for "after a kill" or "on a streak"
+   * a rule that shows it and one that hides it when I die. `before` and `paths` as for the HUD timer.
+   */
+  async build(a, design, { before = null, paths = [] } = {}) {
+    const mine = (k) => new Set(before?.[k] || []);
+    const takenEl = new Set((design.elements || []).map((e) => e.id));
+    const id = freeId("aura", takenEl, mine("elements"));
+    const shape = AURA_SHAPES.some((x) => x.id === a.shape) ? a.shape : "glow";
+    const path = freeFile("assets", `${id}-${shape}`, "png", new Set(paths), mine("files"));
+    const files = [{ path, data: await pngBytes(auraPicture(shape)) }];
+    const size = clampInt(a.size, AURA_SIZE.min, AURA_SIZE.max, 64);
+    const alpha = clampInt(a.opacity, AURA_OPACITY.min, AURA_OPACITY.max, 70) / 100;
+    const pulse = AURA_PULSES.find((p) => p.id === a.pulse && p.rate);
+    const turns = AURA_SPINS.find((p) => p.id === a.spin)?.turns || 0;
+    const when = auraWhen(a);
+    const layer = a.under === false ? "world" : "under";
+    const element = {
+      id, kind: "image", layer, follow: "me", asset: path,
+      x: -Math.round(size / 2), y: -Math.round(size / 2), w: size, h: size,
+      opts: {
+        tint: String(a.color).toLowerCase(), alpha, blend: "add",
+        // Its size only: a pulse of its opacity would swing back up while a hidden aura fades out.
+        ...(pulse ? { pulse: { rate: pulse.rate, scale: pulse.scale } } : {}),
+        ...(turns ? { spin: Math.round(turns * 2 * Math.PI * 10000) / 10000 } : {}),
+      },
+      ...(when === "always" ? {} : { visible: "shown", ...(when === "kill" ? { life: Number(a.seconds) } : {}), fade: AURA_FADE }),
+    };
+    const made = [
+      { what: `The aura: image ${id}, following my ship, ${auraWhenWords(a)}`,
+        where: `Design tab, Layers, ${layer === "under" ? "Under ships and names" : "World"}`, ids: [["elements", id]] },
+      { what: `The aura's picture, ${AURA_SHAPES.find((x) => x.id === shape).label.toLowerCase()}, white so the colour tints it`, where: `Assets: ${path.slice(7)}`, file: path },
+    ];
+    const want = when === "always" ? [] : [
+      when === "kill"
+        ? { when: "kill.mine", actions: [{ act: "show", target: id }], label: "shows the aura when I make a kill" }
+        : { when: "streak", cond: { streak_is: clampInt(a.streak, AURA_STREAK.min, AURA_STREAK.max, 5) }, actions: [{ act: "show", target: id }],
+          label: `shows the aura when my streak reaches ${clampInt(a.streak, AURA_STREAK.min, AURA_STREAK.max, 5)}` },
+      { when: "death", actions: [{ act: "hide", target: id }], label: "hides the aura when I die" },
+    ];
+    const ids = ruleIds(design, want.length, before?.rules || []);
+    const rules = want.map(({ label, ...r }, i) => {
+      made.push({ what: `Rule ${ids[i]}: ${label}`, where: "When tab, Rules", ids: [["rules", ids[i]]] });
+      return { id: ids[i], ...r };
+    });
+    return { elements: [element], counters: [], rules, files, made };
+  },
+};
+
 /** Every recipe, in the order the start page lists them. */
-export const RECIPES = [HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS];
+export const RECIPES = [HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, SHIP_AURA];
 export const recipeById = (id) => RECIPES.find((r) => r.id === id) || null;
 
 /** The steps a recipe shows for these answers: those it doesn't skip. */

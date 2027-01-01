@@ -22,8 +22,7 @@ const sound = (asset, volume = 1) => ({ act: "sound", asset, volume, key: soundK
 
 test("event sounds are listed after the kill feed, with three steps", () => {
   assert.equal(recipeById("event-sounds"), EVENT_SOUNDS);
-  assert.equal(RECIPES.at(-1), EVENT_SOUNDS);
-  assert.equal(RECIPES.at(-2), KILL_FEED);
+  assert.equal(RECIPES[RECIPES.indexOf(KILL_FEED) + 1], EVENT_SOUNDS);
   assert.deepEqual(stepsFor(EVENT_SOUNDS, answers()).map((s) => s.id), ["moments", "sounds", "try"]);
   assert.equal(EVENT_SOUNDS.noun, "sound set");
   assert.equal(EVENT_SOUNDS.title, "Sound set", "the start page's button is named “Make a Sound set”");

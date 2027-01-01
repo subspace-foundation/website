@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
 import { designerFiles, withPack, MAIN_LUA_STUB } from "../../static/create/design.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
-import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, applyRecipe } from "../../static/create/recipes.js";
+import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, SHIP_AURA, applyRecipe } from "../../static/create/recipes.js";
 
 const out = process.argv[2];
 if (!out) { console.error("usage: make_recipe_packs.mjs <out-dir>"); process.exit(2); }
@@ -200,6 +200,46 @@ function on_tick(dt)
 end
 `;
 
+// The aura's packs: each image the runtime draws on the under and world layers, with the options
+// the client is given (`aura under assets/aura-glow.png -32 -32 64 64 follow 0 alpha 0.7 tint
+// #4fc3ff add pulse 0.6/0.88 spin 0`), or `aura under -` when none, printed when it changes.
+// Kills come from the pack's own Lua at the times given: "k" a kill of mine, "d" my death.
+const auraStub = (plan) => `local shown = {}
+local function wrap(layer, hook)
+  return function(g)
+    local seen = {}
+    local image = g.image
+    g.image = function(asset, x, y, w, h, o)
+      o = o or {}
+      local p = o.pulse
+      seen[#seen + 1] = string.format('%s %d %d %d %d follow %s alpha %s tint %s %s pulse %s spin %s', asset, x, y, w or -1, h or -1,
+        tostring(o.follow), tostring(o.alpha), tostring(o.tint), tostring(o.blend),
+        p and string.format('%s/%s', tostring(p.rate), tostring(p.scale)) .. (p.alpha and ('/' .. tostring(p.alpha)) or '') or '-', tostring(o.spin or 0))
+      return image(asset, x, y, w, h, o)
+    end
+    hook(g)
+    local line = 'aura ' .. layer .. ' ' .. (#seen > 0 and table.concat(seen, ' | ') or '-')
+    if line ~= shown[layer] then shown[layer] = line; print(line) end
+  end
+end
+on_draw_under = wrap('under', design.on_draw_under)
+on_draw_world = wrap('world', design.on_draw_world)
+local t = 0
+local plan = { ${plan.map(([at, what]) => `{ ${at}, '${what}' }`).join(", ")} }
+local next = 1
+function on_tick(dt)
+  design.on_tick(dt)
+  t = t + dt
+  while plan[next] and t >= plan[next][1] do
+    local mine = plan[next][2] == 'k'
+    design.fire('kill', { killer = { pid = mine and 0 or 1 }, killed = { pid = mine and 1 or 0 } })
+    next = next + 1
+  end
+end
+`;
+
+const auraAnswers = (change) => ({ ...SHIP_AURA.start(BLANK_DESIGN), ...change });
+
 const eventAnswers = (change) => {
   const a = EVENT_SOUNDS.start(BLANK_DESIGN);
   return { ...a, ...change, on: { ...a.on, ...(change.on || {}) }, sounds: { ...a.sounds, ...(change.sounds || {}) }, volume: { ...a.volume, ...(change.volume || {}) } };
@@ -307,6 +347,24 @@ const PACKS = {
     events: [[0.5, "k"], [1, "k"], [1.5, "k"], [2, "d"], [2.5, "o"], [3, "g"], [3.5, "c:Round over!"], [4, "c:Round two"],
       ...Array(12).fill([6, "o"]), [6.5, "k"], [7.5, "k"]],
   },
+  // An aura always shown: orange sparks over my ship, pulsing strongly and spinning fast.
+  "aura-always": {
+    recipe: SHIP_AURA,
+    answers: auraAnswers({ shape: "sparks", color: "#ff8800", size: 96, opacity: 50, under: false, pulse: "strong", spin: "fast" }),
+    aura: [],
+  },
+  // The first answers shown for 1.5 s after each kill: a kill at 0.5 s, one at 3 s and my death at 3.5 s.
+  "aura-kill": {
+    recipe: SHIP_AURA,
+    answers: auraAnswers({ when: "kill", seconds: 1.5 }),
+    aura: [[0.5, "k"], [3, "k"], [3.5, "d"]],
+  },
+  // From a streak of 3 until I die: kills at 0.5, 1 and 1.5 s, my death at 2.5 s, two kills after.
+  "aura-streak": {
+    recipe: SHIP_AURA,
+    answers: auraAnswers({ when: "streak", streak: 3, pulse: "none" }),
+    aura: [[0.5, "k"], [1, "k"], [1.5, "k"], [2.5, "d"], [3, "k"], [3.5, "k"]],
+  },
 };
 
 await mkdir(out, { recursive: true });
@@ -318,7 +376,7 @@ for (const [name, p] of Object.entries(PACKS)) {
   const parts = await recipe.build(p.answers, BLANK_DESIGN);
   const packId = meta(name).pack_id;
   const design = withPack(applyRecipe(BLANK_DESIGN, parts), packId);
-  const stub = p.events ? eventStub(p.events) : p.kills ? feedStub(packId, p.kills) : p.scores ? scoreStub(packId, p.scores)
+  const stub = p.aura ? auraStub(p.aura) : p.events ? eventStub(p.events) : p.kills ? feedStub(packId, p.kills) : p.scores ? scoreStub(packId, p.scores)
     : p.plan ? bannerStub(packId, p.plan) : panelStub(packId, p.grow ?? 1);
   const main = `${MAIN_LUA_STUB}\n${stub}`;
   const files = designerFiles(design, runtime, main);

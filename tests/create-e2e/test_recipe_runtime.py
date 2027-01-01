@@ -312,6 +312,42 @@ class RecipeRuntime(unittest.TestCase):
         late = [(round(t * 2) / 2, f) for t, f, _, _ in asked if t >= 6]
         self.assertEqual(late, [(6.0, "events-otherkill")] * 8 + [(7.5, "events-mykill")], text)
 
+    def auras(self, text, layer):
+        """The aura on a layer as it changed: [(seconds, image line or None)]."""
+        return [(float(t), None if s == "-" else s) for t, s in re.findall(rf"\[\s*([\d.]+)s\] prints: aura {layer} (.*)", text)]
+
+    def test_an_aura_always_shown_follows_my_ship_over_it_pulsing_and_spinning(self):
+        text = self.run_pack("aura-always", "--duration", "3")
+        # Drawn from the first frame and never changed: the client moves it with the ship, pulses and spins it.
+        self.assertEqual([s for _, s in self.auras(text, "world")],
+                         ["assets/aura-sparks.png -48 -48 96 96 follow 0 alpha 0.5 tint #ff8800 add pulse 1.2/0.72 spin 6.2832"], text)
+        self.assertLess(self.auras(text, "world")[0][0], 0.05)
+        self.assertEqual([s for _, s in self.auras(text, "under")], [None], "over my ship: nothing under it")
+
+    def test_an_aura_after_each_kill_shows_for_its_seconds_and_goes_when_i_die(self):
+        text = self.run_pack("aura-kill", "--duration", "5")
+        glow = "assets/aura-glow.png -32 -32 64 64 follow 0 alpha {} tint #4fc3ff add pulse 0.6/0.88 spin 0"
+        seen = self.auras(text, "under")
+        self.assertEqual([s for _, s in seen], [None, glow.format(0.7), glow.format(0), None, glow.format(0.7), glow.format(0), None], text)
+        t = [t for t, _ in seen]
+        self.assertTrue(0.5 <= t[1] < 0.7, t)  # the kill at 0.5 s shows it
+        self.assertTrue(1.4 <= t[2] - t[1] < 1.7, t)  # its 1.5 s are up: it fades
+        self.assertTrue(0.25 <= t[3] - t[2] < 0.55, t)  # over 0.4 s, then it's gone
+        self.assertTrue(3.0 <= t[4] < 3.2, t)  # the kill at 3 s shows it again
+        self.assertTrue(3.5 <= t[5] < 3.7, t)  # my death at 3.5 s hides it before its time is up
+        self.assertTrue(0.25 <= t[6] - t[5] < 0.55, t)
+        self.assertEqual([s for _, s in self.auras(text, "world")], [None])
+
+    def test_an_aura_on_a_streak_shows_on_the_kill_that_reaches_it_until_i_die(self):
+        text = self.run_pack("aura-streak", "--duration", "5")
+        glow = "assets/aura-glow.png -32 -32 64 64 follow 0 alpha {} tint #4fc3ff add pulse - spin 0"
+        seen = self.auras(text, "under")
+        self.assertEqual([s for _, s in seen], [None, glow.format(0.7), glow.format(0), None], text)
+        t = [t for t, _ in seen]
+        self.assertTrue(1.5 <= t[1] < 1.7, t)  # the third kill, at 1.5 s
+        self.assertTrue(2.5 <= t[2] < 2.7, t)  # my death at 2.5 s; the two kills after are no streak of 3
+        self.assertTrue(0.25 <= t[3] - t[2] < 0.55, t)  # its 0.4 s fade
+
 
 if __name__ == "__main__":
     unittest.main()
