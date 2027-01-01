@@ -80,8 +80,8 @@ rev = "ebda4bf2612688a6fe0d9b90f1dd090bf157bcb8"
 # stops the build: raise both revisions together. `pages`: the spec pages the Reference lists first.
 # Apart from the pack sources above so the Reference follows the spec without changing any pack.
 [manual_reference]
-spec = { repo = "https://github.com/subspace-foundation/subspace-extensions", rev = "34e659d50bcfb38920e587d90e5aaa96fa074fa3", path = "spec" }
-luals = { repo = "https://github.com/subspace-foundation/oss-client", rev = "103661d4ed9b370401650c19f4157b8ab3790609", path = "crates/oss-pack/luals" }
+spec = { repo = "https://github.com/subspace-foundation/subspace-extensions", rev = "96ecacf9be87b745fe5f24450ba61b1fe1df198d", path = "spec" }
+luals = { repo = "https://github.com/subspace-foundation/oss-client", rev = "79825b2a98f685d1df24be02023af9b22eda68a4", path = "crates/oss-pack/luals" }
 pages = ["pack-format", "lua-client-api", "lua-sandbox", "pack-settings", "ship-visual", "name-effects"]
 
 # The Features list (/features/): official feature bundles, built and checked when the site is
