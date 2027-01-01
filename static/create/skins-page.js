@@ -63,7 +63,7 @@ export function skinRow(skin, { roll = false } = {}) {
   return {
     id: skin.id, ...(named ? { name: skin.name } : {}), asset: sheetPath(skin.id),
     ...(roll ? { roll_asset: rollPath(skin.id) } : {}),
-    skin_ships: [...new Set(skin.ships)].filter((n) => Number.isInteger(n) && n >= 0 && n < SHIPS.length).sort((a, b) => a - b),
+    skin_ships: shipsOf(skin),
   };
 }
 
@@ -78,7 +78,10 @@ export function sheetsToWrite(design, manifestSheets, rollOk = () => false) {
 }
 
 /** The skins a save writes: those with at least one ship (a skin for none isn't a valid sheet). */
-export const writtenSkins = (design) => (design.skins ?? []).filter((s) => Array.isArray(s.ships) && s.ships.length > 0);
+export const writtenSkins = (design) => (design.skins ?? []).filter((s) => shipsOf(s).length > 0);
+
+/** A skin's ships as written: each of 0 (Warbird) to 7 (Shark) once, in order (design.lua may have others by hand). */
+export const shipsOf = (skin) => (Array.isArray(skin?.ships) ? [...new Set(skin.ships)].filter((n) => Number.isInteger(n) && n >= 0 && n < SHIPS.length).sort((a, b) => a - b) : []);
 
 /** The manifest's sheets a save keeps as written: not a skin's id, and not at a skin's path. */
 export function otherSheetsOf(design, manifestSheets) {
@@ -97,10 +100,12 @@ export function leftOut(design, manifestSheets, packFiles) {
   if (!Array.isArray(design.skins)) return [];
   const written = new Set(writtenSkins(design).map((s) => s.id));
   const idOf = (path) => Number(/skin(\d+)(?:-roll)?\.png$/.exec(path)?.[1]);
+  const shipless = new Set(design.skins.map((s) => s.id).filter((id) => !written.has(id)));
+  const why = (id) => (shipless.has(id) ? ": its skin has no ship picked" : ": not a skin here");
   const rows = (Array.isArray(manifestSheets) ? manifestSheets : []).filter((x) => !written.has(x?.id) && isSkinFile(String(x?.asset ?? "")));
   const named = new Set(rows.map((x) => x.asset));
   const loose = (packFiles ?? []).map((f) => f.path).filter((p) => isSkinFile(p) && !written.has(idOf(p)) && !named.has(p));
-  return [...rows.map((x) => `sheet ${x.id} (${x.asset})`), ...loose];
+  return [...rows.map((x) => `sheet ${x.id} (${x.asset})${why(x.id)}`), ...loose.map((p) => `${p}${why(idOf(p))}`)];
 }
 
 /** Whether the pack is written cosmetic: the author's choice, else the manifest's as written. */
@@ -159,13 +164,13 @@ export function shipsWords(ships) {
  * text to copy. `packId` and `version` name the pack, which the zone must also offer in [Packs].
  */
 export function skinsConfig(packId, version, skins) {
-  const listed = skins.filter((s) => s.ships?.length); // a skin for no ship isn't written
+  const listed = skins.filter((s) => shipsOf(s).length); // a skin for no ship isn't written
   const ids = (access) => listed.filter((s) => s.access === access).map((s) => s.id).join(" ");
   const lines = [
     `; The pack must be offered too: in [Packs], Optional = ${packId} ${version}`,
     "[Skins]",
     `Pack = ${packId}`,
-    ...skins.filter((s) => s.ships?.length).map((s) => `Skin${s.id} = ${shipsWords(s.ships)}, ${s.name}`),
+    ...listed.map((s) => `Skin${s.id} = ${shipsWords(shipsOf(s))}, ${s.name}`),
   ];
   if (ids("free")) lines.push(`Free = ${ids("free")}`);
   if (ids("staff")) lines.push(`Staff = ${ids("staff")}`);
@@ -180,7 +185,7 @@ export function skinsConfig(packId, version, skins) {
 
 /** The staff command that gives an earned skin to a player, one line per earned skin. */
 export function grantLines(skins) {
-  return skins.filter((s) => s.access === "earned" && s.ships?.length).map((s) => `?grant skin <player>:${s.id}`);
+  return skins.filter((s) => s.access === "earned" && shipsOf(s).length).map((s) => `?grant skin <player>:${s.id}`);
 }
 
 /** A simple hull to start from: the page's own drawing, two colours, the nose up. */
@@ -275,6 +280,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
   let tool = "pen", colour = "#d23c3c", mirror = false;
   // The frame viewer; block −1 is level. It plays unless the browser asks for reduced motion.
   let frame = 0, block = -1, timer = null;
+  let pointer = null; // the pointer drawing the open stroke; another is ignored until it lifts
   let playing = !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   let playBtn = null;
   let cursor = [18, 18], keyed = false; // the keyboard's pixel on the art, shown while the art has focus
@@ -439,14 +445,28 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
     last = [x, y];
   }
 
-  function beginStroke() { stroke = arts.get(selected) ? copyArt(arts.get(selected)) : null; last = null; }
+  let strokeId = null; // the skin a stroke draws on
+  function beginStroke() { stroke = arts.get(selected) ? copyArt(arts.get(selected)) : null; strokeId = selected; last = null; }
   function endStroke() {
     last = null;
     if (!stroke) return;
-    const id = selected, was = stroke;
+    const id = strokeId, was = stroke;
     stroke = null;
-    if (arts.get(id).data.every((v, i) => v === was.data[i])) return;
-    setArt(id, arts.get(id));
+    strokeId = null;
+    // The skin and its art are there: a change to the design while the stroke was open dropped it (dropStroke).
+    const art = arts.get(id);
+    if (art.data.every((v, i) => v === was.data[i])) return;
+    setArt(id, art);
+  }
+  /** A stroke still open when the design changes under it (an undo mid-drag) is dropped, not written over it. */
+  function dropStroke() {
+    if (!stroke) return;
+    const id = strokeId;
+    stroke = null;
+    strokeId = null;
+    last = null;
+    pointer = null;
+    if (id !== null) synced.delete(id); // the art is read again from the design
   }
 
   async function importPicture(file) {
@@ -554,6 +574,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
   }
 
   function build() {
+    dropStroke();
     sync();
     const list = skins();
     if (selected !== null && !skinOf(selected)) selected = list[0]?.id ?? null;
@@ -569,7 +590,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
         el("button", { type: "button", id: `s-row-${x.id}`, class: `c2-skinrow${x.id === selected ? " sel" : ""}`, "aria-current": x.id === selected ? "true" : "false",
           onclick: () => { selected = x.id; frame = 0; render(); } },
           el("span", { class: "c2-skinname", textContent: x.name || `Skin ${x.id}` }),
-          el("span", { class: "c2-lkind", textContent: `${shipsWords(x.ships ?? []) || "no ships"} · sheet ${x.id}` }),
+          el("span", { class: "c2-lkind", textContent: `${shipsWords(shipsOf(x)) || "no ships"} · sheet ${x.id}` }),
           bad ? el("span", { class: "c2-lwarn", textContent: "Needs a fix" }) : null));
     }));
     const left = el("div", { class: "c2-lkcol c2-skinside" },
@@ -610,7 +631,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
     const sheets = session()?.report?.manifest?.ship_sheet;
     const others = otherSheetsOf(design, sheets);
     const dropped = leftOut(design, sheets, session()?.files);
-    const out = dropped.length ? [el("p", { class: "c2-note c2-lwarn", id: "s-dropped", textContent: `Not skins here, so a save leaves ${dropped.length === 1 ? "it" : "them"} out: ${dropped.join(", ")}. The files under ${SKIN_DIR}/ belong to this tab. To keep one, undo its removal, or move it (and its row) elsewhere.` })] : [];
+    const out = dropped.length ? [el("p", { class: "c2-note c2-lwarn", id: "s-dropped", textContent: `A save leaves out, under ${SKIN_DIR}/ (which belongs to this tab): ${dropped.join("; ")}. To keep one, pick a ship for its skin, undo its removal, or move it (and its row) elsewhere.` })] : [];
     if (!others.length) return out;
     return [...out, el("p", { class: "c2-note", textContent: `Also in manifest.toml: ${others.map((x) => `sheet ${x?.id}${x?.name ? ` (${x.name})` : ""}`).join(", ")}. They're kept as written; once a skin is saved, manifest.toml's [[ship_sheet]] tables are written afresh, so comments inside them aren't kept.` })];
   }
@@ -656,13 +677,15 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {} }) {
       return [Math.floor(((ev.clientX - r.left) / r.width) * ART), Math.floor(((ev.clientY - r.top) / r.height) * ART)];
     };
     artCanvas.addEventListener("pointerdown", (ev) => {
+      if (stroke) return; // one pointer draws at a time
       const p = at(ev);
       if (!p) return;
-      if (tool === "pen" || tool === "erase") { beginStroke(); artCanvas.setPointerCapture?.(ev.pointerId); strokeTo(...p); }
+      if (tool === "pen" || tool === "erase") { beginStroke(); pointer = ev.pointerId; artCanvas.setPointerCapture?.(ev.pointerId); strokeTo(...p); }
       else apply(...p);
     });
-    artCanvas.addEventListener("pointermove", (ev) => { if (stroke) { const p = at(ev); if (p) strokeTo(...p); } });
-    for (const e of ["pointerup", "pointercancel", "lostpointercapture"]) artCanvas.addEventListener(e, endStroke);
+    const mine = (ev) => stroke && ev.pointerId === pointer;
+    artCanvas.addEventListener("pointermove", (ev) => { if (mine(ev)) { const p = at(ev); if (p) strokeTo(...p); } });
+    for (const e of ["pointerup", "pointercancel", "lostpointercapture"]) artCanvas.addEventListener(e, (ev) => { if (mine(ev)) { pointer = null; endStroke(); } });
     const file = el("input", { type: "file", accept: "image/png,image/bmp,image/gif,image/jpeg,image/webp", class: "c2-hidden", id: "s-import",
       onchange: (ev) => { const f = ev.target.files?.[0]; ev.target.value = ""; if (f) importPicture(f); } });
     const starts = el("p", { class: "c2-skinstarts" },

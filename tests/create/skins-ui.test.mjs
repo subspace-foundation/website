@@ -73,6 +73,58 @@ test("a stroke doesn't check the sheet and roll frames at each pixel, only once 
   assert.equal(pixel(artFromRows(ed.design.skins[0].art), 18, 18)[3], 0, "the design has the stroke once it ends");
 });
 
+// The art's pointer handlers, as a browser calls them, with the canvas 36 pixels across at (0, 0).
+function pointer($, type, pointerId, x, y) {
+  const c = $("s-art");
+  c.getBoundingClientRect = () => ({ left: 0, top: 0, width: 36, height: 36 });
+  for (const f of c.listeners[type] ?? []) f({ type, pointerId, clientX: x + 0.5, clientY: y + 0.5 });
+}
+
+test("one pointer draws at a time: a second finger or a palm neither draws nor ends the stroke", async () => {
+  const { $, ed, view } = setup();
+  await view.open();
+  view.setTool("pen", "#ff0000");
+  pointer($, "pointerdown", 1, 2, 2);
+  pointer($, "pointerdown", 2, 30, 30);
+  pointer($, "pointermove", 2, 30, 31);
+  pointer($, "pointermove", 1, 5, 2);
+  pointer($, "pointerup", 2, 30, 31);
+  assert.equal(pixel(artFromRows(ed.design.skins[0].art), 3, 2)[3], 0, "still open: the other pointer lifting doesn't end it");
+  pointer($, "pointerup", 1, 5, 2);
+  const art = artFromRows(ed.design.skins[0].art);
+  for (let x = 2; x <= 5; x++) assert.deepEqual(pixel(art, x, 2), [255, 0, 0, 255], `pixel ${x}`);
+  assert.equal(pixel(art, 30, 30)[3], 0);
+  // A line joined from the other pointer's (30, 31) to (5, 2) would cross (10, 8), outside the hull.
+  assert.equal(pixel(art, 10, 8)[3], 0, "no line joined across to the other pointer");
+  ed.undo();
+  assert.equal(pixel(view.art(), 3, 2)[3], 0, "one undo step");
+});
+
+test("an undo in the middle of a drag drops the stroke, and nothing is written over the undo", async () => {
+  const { $, ed, view } = setup();
+  await view.open();
+  await $("s-name").type("Ember");
+  view.setTool("pen", "#ff0000");
+  pointer($, "pointerdown", 1, 2, 2);
+  pointer($, "pointermove", 1, 6, 2);
+  ed.undo(); // Ctrl+Z with the button held
+  assert.equal(ed.design.skins[0].name, "Skin 1");
+  assert.equal(pixel(view.art(), 4, 2)[3], 0, "the art as the design has it");
+  pointer($, "pointerup", 1, 6, 2); // on the new canvas: no stroke to end
+  assert.equal(ed.design.skins[0].name, "Skin 1");
+  assert.equal(pixel(artFromRows(ed.design.skins[0].art), 4, 2)[3], 0);
+  assert.equal(ed.canRedo, true, "the undo stands");
+  // And an undo that takes away the last skin mid-drag doesn't throw.
+  const two = setup({ design: { ...BLANK_DESIGN, skins: [] } });
+  await two.view.open();
+  two.$("s-add").click();
+  two.view.setTool("pen", "#ff0000");
+  pointer(two.$, "pointerdown", 1, 2, 2);
+  two.ed.undo();
+  assert.deepEqual(two.ed.design.skins, []);
+  assert.doesNotThrow(() => two.view.endStroke());
+});
+
 test("fill floods a colour, pick takes one and goes back to the pen, and changes reach the checks", async () => {
   const { $, ed, view } = setup();
   await view.open();
@@ -267,7 +319,7 @@ test("with no roll image to show, the viewer draws the frame level and says so",
 test("a sheet at a skin's path that isn't a skin here is named, with what a save does to it", async () => {
   const { $, view } = setup({ manifest: { ship_sheet: [{ id: 4, asset: "assets/skins/skin4.png", skin_ships: [0] }, { id: 9, asset: "assets/hull.png" }] } });
   await view.open();
-  assert.match($("s-dropped").textContent, /^Not skins here, so a save leaves it out: sheet 4 \(assets\/skins\/skin4\.png\)\. The files under assets\/skins\/ belong to this tab\./);
+  assert.equal($("s-dropped").textContent, "A save leaves out, under assets/skins/ (which belongs to this tab): sheet 4 (assets/skins/skin4.png): not a skin here. To keep one, pick a ship for its skin, undo its removal, or move it (and its row) elsewhere.");
   assert.match($("s-view").textContent, /Also in manifest\.toml: sheet 9\./);
 });
 

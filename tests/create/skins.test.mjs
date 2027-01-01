@@ -75,7 +75,11 @@ test("a sheet at a skin's path that no skin has (a skin removed, the pack reopen
   assert.deepEqual(otherSheetsOf(design, [{ id: 9, asset: "assets/hull.png", roll_asset: "assets/skins/skin9-roll.png" }]), [{ id: 9, asset: "assets/hull.png" }]);
   // What a save leaves out, named: the rows at the tab's paths for no skin, and loose files there.
   const pack = ["assets/skins/skin1.png", "assets/skins/skin2.png", "assets/skins/skin3.png", "assets/skins/skin9-roll.png", "assets/hull.png"].map((path) => ({ path }));
-  assert.deepEqual(leftOut(design, manifest, pack), ["sheet 1 (assets/skins/skin1.png)", "assets/skins/skin3.png", "assets/skins/skin9-roll.png"]);
+  assert.deepEqual(leftOut(design, manifest, pack), [
+    "sheet 1 (assets/skins/skin1.png): not a skin here",
+    "assets/skins/skin3.png: its skin has no ship picked",
+    "assets/skins/skin9-roll.png: not a skin here",
+  ]);
   assert.deepEqual(leftOut(BLANK_DESIGN, manifest, pack), [], "no skins list: the save leaves them as they are");
   assert.equal(skinsConfig("p", "1.0.0", design.skins).includes("Skin3"), false, "nor in the zone's settings");
   assert.deepEqual(grantLines([skin({ access: "earned", ships: [] })]), []);
@@ -121,6 +125,10 @@ test("a skin's problems: its name, ships, squad and sheet id", () => {
   assert.deepEqual(f({ ships: [0, 0] }), ["ships: Each ship is 0 (Warbird) to 7 (Shark), named once: design.lua has others."]);
   assert.deepEqual(f({ ships: [8] }), ["ships: Each ship is 0 (Warbird) to 7 (Shark), named once: design.lua has others."]);
   assert.deepEqual(skinRow(skin({ ships: [3, 0, 3, 9, 1.5] })).skin_ships, [0, 3]);
+  // The settings and what's written use the same ships: 8 distinct but one out of range isn't "all".
+  assert.equal(skinsConfig("p", "1.0.0", [skin({ ships: [0, 1, 2, 3, 4, 5, 6, 9] })]).split("\n")[3], "Skin1 = Warbird Javelin Spider Leviathan Terrier Weasel Lancaster, Ember");
+  assert.equal(skinsConfig("p", "1.0.0", [skin({ ships: [8] })]).includes("Skin1"), false, "none valid: not written");
+  assert.deepEqual(sheetsToWrite({ skins: [skin({ ships: [8] })] }, []), []);
   assert.deepEqual(f({ name: " Ember" }), ["name: A skin's name doesn't start or end with a space: the zone's settings would drop it."]);
   assert.deepEqual(f({ name: "Em;ber" }), ['name: A skin\'s name has no ";": in the zone\'s settings, it starts a comment.']);
   assert.deepEqual(f({ name: "Ember, the gold" }), [], "a comma is fine: the settings split at the first one");
