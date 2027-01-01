@@ -368,6 +368,13 @@ test("a sheet at a skin's path that isn't a skin here is named, with what a save
   assert.match($("s-view").textContent, /Also in manifest\.toml: sheet 9\./);
 });
 
+test("a skin with no ship picked: its sheet is named as left out, with picking a ship as the way to keep it", async () => {
+  const design = { ...BLANK_DESIGN, skins: [{ ...newSkin(BLANK_DESIGN), ships: [] }] };
+  const { $, view } = setup({ design, manifest: { ship_sheet: [{ id: 1, asset: "assets/skins/skin1.png", skin_ships: [0] }] } });
+  await view.open();
+  assert.equal($("s-dropped").textContent, "A save leaves out, under assets/skins/ (which belongs to this tab): sheet 1 (assets/skins/skin1.png): its skin has no ship (0 to 7) picked. To keep one, pick a ship for its skin, undo its removal, or move it (and its row) elsewhere.");
+});
+
 test("Copy says it copied", async () => {
   const { $, view } = setup();
   await view.open();
