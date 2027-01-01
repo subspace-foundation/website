@@ -822,7 +822,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   const EVENT_QUESTIONS = {
     moments: () => [
       field("Moments", el("div", { class: "c2-rmoments", role: "group", "aria-label": "Moments" }, ...EVENT_MOMENTS.map(eventMoment)),
-        `Pick up to ${EVENT_MAX}. Each plays once when its moment comes. A streak's sound plays on the kill that reaches it; a kill that isn't mine, on every kill you don't make (your own death too); an arena message's, on each message that contains your text. The When tab's sound meter counts the design's other sounds too. The 8 starts a second are shared by every moment: in a busy arena, a frequent one like ‘a kill that isn't mine’ can crowd out the others.`),
+        `Pick up to ${EVENT_MAX}. Each plays once when its moment comes. A streak's sound plays on the kill that reaches it; a kill that isn't mine, on every kill you don't make (your own death too); an arena message's, on each message that contains your text. The When tab's sound meter counts the design's other sounds too. The 8 starts a second are shared by every moment: in a busy arena, a frequent one like “a kill that isn't mine” can crowd out the others.`),
     ],
     sounds: () => [
       ...eventsOn(answers).map((m) => {
@@ -934,7 +934,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         field("Drawn", seg("Drawn", [{ id: "under", label: "Under my ship" }, { id: "over", label: "Over my ship" }], answers.under === false ? "over" : "under",
           (v) => set("under", v === "under", { redraw: true }))),
         field("Pulse", seg("Pulse", AURA_PULSES, answers.pulse, (v) => set("pulse", v, { redraw: true })), "Swings its size in and out; the game runs it, so it costs the pack nothing."),
-        field("Spin", seg("Spin", AURA_SPINS, answers.spin, (v) => set("spin", v, { redraw: true })), answers.shape === "glow" && answers.spin !== "none" ? "A glow looks the same as it turns: spin shows on sparks." : null),
+        field("Spin", seg("Spin", AURA_SPINS, answers.spin, (v) => set("spin", v, { redraw: true })), answers.shape !== "sparks" && answers.spin !== "none" ? "A glow or a ring looks the same as it turns: spin shows on sparks." : null),
         field("Preview", auraCanvas, "A still at the game's size, on a dark map: the game adds the pulse and spin."),
       ];
       queueMicrotask(paintAura);
@@ -947,7 +947,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         w.id === "kill" ? field("Stays", el("span", { class: "c2-rinline" },
           input({ type: "number", class: "c2-in c2-num", min: AURA_SECONDS.min, max: AURA_SECONDS.max, step: 0.5, value: answers.seconds, inputMode: "decimal", "aria-label": "Seconds it stays" },
             (v) => set("seconds", v === "" ? NaN : Number(v))),
-          el("span", { textContent: "seconds, then it fades" })), "Another kill while it shows starts its time again; it goes at once when you die.") : null,
+          el("span", { textContent: "seconds, then it fades" })), "Another kill while it shows starts its time again; when you die it fades at once.") : null,
         w.id === "streak" ? field("From a streak of", el("span", { class: "c2-rinline" },
           input({ type: "number", class: "c2-in c2-num", min: AURA_STREAK.min, max: AURA_STREAK.max, step: 1, value: answers.streak, inputMode: "numeric", "aria-label": "The streak" },
             (v) => set("streak", v === "" ? NaN : Number(v))),

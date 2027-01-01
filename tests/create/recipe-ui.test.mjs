@@ -2145,7 +2145,7 @@ test("event sounds are made at once, with nothing on the HUD, and Next walks the
   assert.equal(t.title(), "1. Which moments");
   assert.match(t.host.textContent, /The sound set's parts are rebuilt from these answers/);
   assert.match(t.host.textContent, /Pick up to 7\./);
-  assert.match(t.host.textContent, /The 8 starts a second are shared by every moment: in a busy arena, a frequent one like ‘a kill that isn't mine’ can crowd out the others\./);
+  assert.match(t.host.textContent, /The 8 starts a second are shared by every moment: in a busy arena, a frequent one like “a kill that isn't mine” can crowd out the others\./);
   const titles = [];
   for (let i = 0; i < 2; i++) { await t.button("Next").click(); titles.push(t.title()); }
   assert.deepEqual(titles, ["2. Sounds", "3. Try it"]);
@@ -2337,7 +2337,7 @@ test("the look's answers change the image: shape, colour, size, opacity, over th
   await t.button("Sparks").click();
   await t.settle();
   assert.deepEqual(pressed(t, "Shape"), ["Sparks"]);
-  assert.match(t.host.textContent, /Eight soft dots in a ring/);
+  assert.match(t.host.textContent, /Eight soft dots in a ring: a spin shows only on this one\./);
   const c = t.labelled("Colour");
   c.value = "#ff8800";
   await c.fire("input");
@@ -2356,12 +2356,20 @@ test("the look's answers change the image: shape, colour, size, opacity, over th
   assert.deepEqual([...t.files.keys()], ["assets/aura-sparks.png"], "the glow's picture goes with the glow");
 });
 
-test("a spinning glow says the spin shows on sparks; a size out of range holds Next", async () => {
+test("a spinning glow or ring says the spin shows on sparks; a size out of range holds Next", async () => {
   const t = shipAura();
   await t.settle();
+  const note = /A glow or a ring looks the same as it turns: spin shows on sparks\./;
+  assert.doesNotMatch(t.host.textContent, note, "no spin: no note");
   await t.button("Slow").click();
   await t.settle();
-  assert.match(t.host.textContent, /A glow looks the same as it turns: spin shows on sparks\./);
+  assert.match(t.host.textContent, note);
+  await t.button("Ring").click();
+  await t.settle();
+  assert.match(t.host.textContent, note, "a ring is round too");
+  await t.button("Sparks").click();
+  await t.settle();
+  assert.doesNotMatch(t.host.textContent, note);
   await t.enter("Size", "300");
   assert.match(t.host.textContent, /The aura is 24 to 160 pixels across\./);
   assert.equal(t.button("Next").disabled, true);
@@ -2381,7 +2389,7 @@ test("When: after a kill asks its seconds, on a streak its kills, and each makes
   await t.enter("Seconds it stays", "4");
   assert.deepEqual(t.ed.design.rules.map((r) => [r.when, r.actions[0].act]), [["kill.mine", "show"], ["death", "hide"]]);
   assert.deepEqual([t.ed.design.elements[0].visible, t.ed.design.elements[0].life], ["shown", 4]);
-  assert.match(t.host.textContent, /Another kill while it shows starts its time again; it goes at once when you die\./);
+  assert.match(t.host.textContent, /Another kill while it shows starts its time again; when you die it fades at once\./);
   await t.button("On a streak").click();
   await t.settle();
   assert.equal(t.labelled("Seconds it stays"), null);

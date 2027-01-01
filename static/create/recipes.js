@@ -1419,7 +1419,7 @@ export const EVENT_SOUNDS = {
 export const AURA_SHAPES = [
   { id: "glow", label: "Glow", help: "A soft disc of light around the ship." },
   { id: "ring", label: "Ring", help: "A soft ring around the ship, clear in the middle." },
-  { id: "sparks", label: "Sparks", help: "Eight soft dots in a ring: a spin shows on this one best." },
+  { id: "sparks", label: "Sparks", help: "Eight soft dots in a ring: a spin shows only on this one." },
 ];
 export const AURA_WHEN = [
   { id: "always", label: "Always", help: "Whenever the game draws your ship." },
