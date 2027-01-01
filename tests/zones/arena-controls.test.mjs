@@ -482,11 +482,16 @@ test("who may discard: the owner of an active record, where the zone lists disca
   for (const state of ["suspended", "requested", "archived", "declined", ""]) {
     assert.equal(mayDiscard(on, info, null, mine(state)), false, state);
   }
-  // by the rights answer, where the zone gave one: its entry's `from` and `record` decide
+  // ownership is the row's (list_my_arenas); the rights answer gives the record's state
   assert.equal(mayDiscard(on, info, rights("owner", "active"), mine("active")), true);
   assert.equal(mayDiscard(on, info, rights("comod", "active"), mine("active")), false, "a co-moderator never");
   assert.equal(mayDiscard(on, info, rights("owner", "suspended"), mine("active")), false, "the zone's record, not the row");
-  assert.equal(mayDiscard(on, info, rights("zone", null), mine("active")), false, "no entry for the arena");
+  // an owner whose zone-wide group outranks the record's: from "zone" or "staff", still the owner
+  assert.equal(mayDiscard(on, info, rights("zone", "active"), mine("active")), true, "a zone-wide smod who owns it");
+  assert.equal(mayDiscard(on, info, rights("staff", "active"), mine("active")), true, "a staff-list group that outranks it");
+  assert.equal(mayDiscard(on, info, rights("zone", "suspended"), mine("active")), false);
+  assert.equal(mayDiscard(on, info, rights("zone", null), mine("active")), true, "no record in the answer: the row's state");
+  assert.equal(mayDiscard(on, info, rights("zone", "active"), { owner: false, state: "active" }), false, "staff who don't own it");
   // discard stays out of the controls a co-moderator's rights may allow
   assert.equal(CONTROL_KINDS.includes("discard"), false);
   assert.deepEqual([...controlKinds(on)], ["privacy"]);
@@ -501,6 +506,9 @@ test("who may reopen: the owner of an archived record, where the zone lists revi
   assert.equal(mayReopen({ ops: ["archive_arena"] }, rights("owner", "archived"), { owner: true, state: "archived" }), false);
   assert.equal(mayReopen({}, null, { owner: true, state: "archived" }), false, "a zone that lists no ops");
   assert.equal(mayReopen(info, rights("comod", "archived"), { owner: true, state: "archived" }), false);
+  assert.equal(mayReopen(info, rights("zone", "archived"), { owner: true, state: "archived" }), true, "a zone-wide sysop who owns it");
+  assert.equal(mayReopen(info, rights("staff", "archived"), { owner: true, state: "archived" }), true);
+  assert.equal(mayReopen(info, rights("zone", "archived"), { owner: false, state: "archived" }), false, "staff who don't own it reopen on the Staff desk");
   assert.equal(mayReopen(info, rights("owner", "suspended"), { owner: true, state: "archived" }), false, "staff suspended it: not the owner's to reopen");
   assert.equal(mayReopen(info, null, { owner: false, state: "archived" }), false);
   for (const state of ["active", "suspended", "requested", "declined"]) assert.equal(mayReopen(info, null, { owner: true, state }), false, state);

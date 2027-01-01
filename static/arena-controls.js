@@ -132,12 +132,17 @@ export function zoneOffersDiscard(policy) {
 
 const lists = (info, op) => !!(info && Array.isArray(info.ops) && info.ops.includes(op));
 
-/** Whether the player owns the arena's record in `state`: by the zone's rights answer (`ar`, as
-    zone-rights.js arenaRights gives my_rights' entry: `from` "owner" and its `record`) where the
-    zone gave one, else by the arena's row on My arenas (`row`: `owner`, `state`). */
+/** Whether the player owns the arena's record in `state`. Ownership is the arena's row on My
+    arenas (`row.owner`, from list_my_arenas' own records), never my_rights' `from`: an owner whose
+    zone-wide group outranks the record's (a zone-wide smod or sysop) has `from` "zone" or "staff"
+    there. The record's state is my_rights' entry's `record` (`ar`, as zone-rights.js arenaRights
+    gives it) where the zone gave one, else the row's. An entry that says the player is the
+    record's co-moderator never owns it. */
 function ownsIn(ar, row, state) {
-  if (ar) return ar.from === "owner" && ar.record === state;
-  return !!row && row.owner === true && row.state === state;
+  if (!row || row.owner !== true) return false;
+  if (ar && ar.from === "comod") return false;
+  const record = ar && typeof ar.record === "string" ? ar.record : row.state;
+  return record === state;
 }
 
 /** Whether a player may discard an arena: the zone lists archive_arena (zone_info's `ops`,

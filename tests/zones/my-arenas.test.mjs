@@ -4111,6 +4111,20 @@ test("discard: by the zone's rights answer where it gives one: the owner's activ
   assert.equal(reopenPart(no.root), null, "and a suspended record isn't the owner's to reopen");
 });
 
+test("discard and reopen: an owner whose zone-wide or staff-list group outranks the record's still owns it", async () => {
+  const rights = (from, record, level) => ({
+    zone: { group: from === "zone" ? "zonesysop" : "default", level: from === "zone" ? level : "default", capabilities: [] },
+    arenas: [{ arena: "duel-pit", group: from === "zone" ? "zonesysop" : "duelstaff", level, from, record, capabilities: SMOD_CAPS }],
+  });
+  for (const [from, level] of [["zone", "sysop"], ["zone", "smod"], ["staff", "smod"]]) {
+    const open1 = await open(`#zone=${ZID}&arena=duel-pit`, discardSite({ rights: rights(from, "active", level) }));
+    assert.ok(discardPart(open1.root), `${from} ${level}, active: Discard`);
+    const shut = await open(`#zone=${ZID}&arena=duel-pit`, discardSite({ state: "archived", rights: rights(from, "archived", level) }));
+    assert.ok(reopenPart(shut.root), `${from} ${level}, archived: Reopen`);
+    assert.equal(discardPart(shut.root), null);
+  }
+});
+
 test("discard: a refusal says why, and the arena stays open", async () => {
   const { root, fetch } = await open(`#zone=${ZID}&arena=duel-pit`, discardSite({ refuse: { archive_arena: "limit_reached" } }));
   const box = discardPart(root);
