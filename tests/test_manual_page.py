@@ -6,6 +6,7 @@ real ones (sources.toml's [manual_reference]). The search index is queried with 
 script (static/manual-search.js) under node.
 """
 
+import html
 import json
 import os
 import re
@@ -148,6 +149,152 @@ def main_of(page: str) -> str:
     return page[page.index("<main"):page.index("</main>")]
 
 
+# After these, a "/" starts a regular expression, not a division.
+REGEX_AFTER_WORDS = {"return", "typeof", "case", "do", "else", "in", "of", "void", "yield", "await", "delete", "new"}
+REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
+
+
+def js_strings(js: str) -> tuple[list[str], str]:
+    """The strings in a script (each fixed part of a template string on its own, nested templates
+    included), and the script with its comments taken out. Comments, regular expressions and
+    template expressions are read as such, so a quote or a "//" in one doesn't shift what follows."""
+    out, code, i, n = [], [], 0, len(js)
+    depth: list[int] = []  # open braces in each template expression we are inside
+    prev = ""  # the last thing read: "" at the start, "a" for a value, else the punctuation
+
+    def unescape(s: str, j: int) -> tuple[str, int]:
+        nxt = s[j + 1:j + 2]
+        return (nxt if nxt in "'\"`\\$" else "\\" + nxt), j + 2
+
+    def template(j: int) -> tuple[int, str]:
+        """Reads a template's text up to its end or its next `${`; returns where it stopped and the
+        `prev` to go on with: an expression opens as after "{", so a "/" there starts a regex."""
+        buf, then = [], "a"
+        while j < n:
+            if js[j] == "\\":
+                ch, j = unescape(js, j)
+                buf.append(ch)
+            elif js[j] == "`":
+                j += 1
+                break
+            elif js.startswith("${", j):
+                depth.append(0)
+                j += 2
+                then = "{"
+                break
+            else:
+                buf.append(js[j])
+                j += 1
+        out.append("".join(buf))
+        return j, then
+
+    while i < n:
+        c, start = js[i], i
+        if js.startswith("//", i):
+            end = js.find("\n", i)
+            i = n if end < 0 else end
+            continue
+        if js.startswith("/*", i):
+            end = js.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+            continue
+        if c in " \t\r\n":
+            i += 1
+        elif c in "\"'":
+            j, buf = i + 1, []
+            while j < n and js[j] not in (c, "\n"):
+                if js[j] == "\\":
+                    ch, j = unescape(js, j)
+                    buf.append(ch)
+                else:
+                    buf.append(js[j])
+                    j += 1
+            out.append("".join(buf))
+            i, prev = j + 1, "a"
+        elif c == "`":
+            i, prev = template(i + 1)
+        elif c == "}" and depth and depth[-1] == 0:
+            depth.pop()
+            i, prev = template(i + 1)
+        elif c == "/" and (prev == "" or prev in REGEX_AFTER):
+            j, in_class = i + 1, False
+            while j < n and js[j] != "\n":
+                if js[j] == "\\":
+                    j += 2
+                    continue
+                if js[j] == "[":
+                    in_class = True
+                elif js[j] == "]":
+                    in_class = False
+                elif js[j] == "/" and not in_class:
+                    break
+                j += 1
+            i, prev = j + 1, "a"
+        elif c.isalnum() or c in "_$":
+            j = i
+            while j < n and (js[j].isalnum() or js[j] in "_$"):
+                j += 1
+            prev = "(" if js[i:j] in REGEX_AFTER_WORDS else "a"
+            i = j
+        else:
+            if depth and c == "{":
+                depth[-1] += 1
+            elif depth and c == "}":
+                depth[-1] -= 1
+            prev = c if c not in ")]" else "a"
+            i += 1
+        code.append(js[start:i])
+    return [s.strip() for s in out], "".join(code)
+
+
+def site_labels(out: Path, skip: tuple[str, ...]) -> set[str]:
+    """Every whole label the built site's pages and the scripts they load hold, leaving out the pages
+    under `skip` and any script only they load. A label is a whole string in a script (each fixed
+    part of a template string on its own) or the whole text of an element, in a page or in a script's
+    HTML. Comments don't count."""
+    def element_texts(s: str) -> set[str]:
+        return {html.unescape(x).strip() for x in re.findall(r">([^<>]+)<", s)}
+
+    pages = [p for p in out.rglob("*.html") if not p.parent.relative_to(out).as_posix().startswith(skip)]
+    labels, todo, seen = set(), [], set()
+    for p in pages:
+        t = re.sub(r"<!--.*?-->", "", p.read_text("utf-8"), flags=re.S)
+        labels |= element_texts(t)
+        todo += [ROOT / src.lstrip("/") for src in re.findall(r'<script[^>]*\bsrc="(/static/[^"]+\.m?js)"', t)]
+    while todo:
+        f = todo.pop().resolve()
+        if f in seen or not f.is_file():
+            continue
+        seen.add(f)
+        found, code = js_strings(f.read_text("utf-8"))
+        labels.update(found)
+        for s in found:
+            labels |= element_texts(s)
+        for d in re.findall(r'(?:from|import)\s*\(?\s*["\']((?:\.{1,2}|/static)/[^"\']+\.m?js)["\']', code):
+            todo.append(ROOT / d.lstrip("/") if d.startswith("/") else f.parent / d)
+    return labels
+
+
+class ScriptStrings(unittest.TestCase):
+    def test_comments_regexes_and_nested_templates_keep_the_strings_in_step(self):
+        js = (
+            "// don't read \"Commented\" as a label\n"
+            "/* nor \"Blocked\" */ const url = \"https://example.org/x\";\n"
+            "const re = /['\"]/g, half = a / 2;\n"
+            "const t = `Save ${n === 1 ? `one` : \"many\"} now`;\n"
+            "const cls = /[/\"]/, u = `Go ${/[\"}]/.test(s) ? \"on\" : \"off\"} ${{ a: 1 }.a} \"done\"`;\n"
+            "el.textContent = \"Installed\"; import(\"/static/x.js\");\n"
+        )
+        found, code = js_strings(js)
+        self.assertEqual(found, [
+            "https://example.org/x", "Save", "one", "many", "now",
+            "Go", "on", "off", "", '"done"', "Installed", "/static/x.js",
+        ])
+        self.assertNotIn("Commented", code)
+        self.assertNotIn("Blocked", code)
+        self.assertIn('import("/static/x.js")', code)
+
+
 class ManualPages(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -190,6 +337,39 @@ class ManualPages(unittest.TestCase):
                 self.assertIn(f"Start here · {i} of 4", text)
                 self.assertIn(f'href="/docs/manual/{slug}/" aria-current="page"', text)
                 self.assertIn('<p class="lede">', text)
+
+    def test_chapter_two_is_for_zone_owners_with_one_task_a_page(self):
+        # website#631: packs on a zone or an arena, for people who run one and have never written code.
+        self.assertEqual(CHAPTERS[1]["title"], "For zone owners")
+        titles = {"packs-on-your-zone": "Put a pack on your zone", "find-packs-and-bundles": "Find packs and bundles",
+                  "set-an-arenas-look": "Set an arena's look", "cosmetics-on-your-zone": "Skins and name effects on your zone",
+                  "an-arenas-own-art": "Give an arena its own art", "what-packs-cant-do": "What packs can't do to your players"}
+        self.assertEqual(CHAPTERS[1]["pages"], list(titles))
+        for i, (slug, title) in enumerate(titles.items(), 1):
+            with self.subTest(slug):
+                text = self.page(slug)
+                self.assertEqual(text.count("<h1"), 1)
+                self.assertIn(f"<title>{build.esc(title)} · Docs · Foundation</title>", text)
+                self.assertIn(f"For zone owners · {i} of {len(titles)}", text)
+                self.assertIn('<p class="lede">', text)
+                # No pictures made by hand that would go stale.
+                self.assertNotIn("<img", main_of(text))
+        for slug, href in (("find-packs-and-bundles", "/bundles/"), ("find-packs-and-bundles", "/zones/"),
+                           ("set-an-arenas-look", "/my-arenas/"), ("an-arenas-own-art", "/my-arenas/")):
+            self.assertIn(f'href="{href}"', main_of(self.page(slug)))
+
+    def test_for_zone_owners_names_only_controls_the_site_has(self):
+        # Every control the chapter names in bold is a whole label on a page the site links (My zones, My
+        # arenas, the bundle pages) or in a script such a page loads, so a renamed button fails here until
+        # the chapter follows it. Pack creator 2 (/create/2/) isn't linked yet (website#629), so its labels
+        # don't count, and nor do the manual's own pages, which hold the chapter's words.
+        labels = site_labels(self.out, skip=("create/2", "docs/manual"))
+        self.assertNotIn("For the zone", labels, "only pack creator 2 has it")
+        self.assertNotIn("Reset to", labels, "part of a label is not a label")
+        for slug in CHAPTERS[1]["pages"]:
+            for words in re.findall(r"\*\*([^*]+)\*\*", (MANUAL / f"{slug}.md").read_text("utf-8")):
+                with self.subTest(slug, words=words):
+                    self.assertIn(words, labels, f"the site has no label {words!r}")
 
     def test_pages_lead_to_each_other_in_order(self):
         order = PAGES + ["reference"]
