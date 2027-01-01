@@ -147,9 +147,10 @@ export function toolbarFor(g, sel) {
 }
 
 /**
- * The Layers list's look badges from bindingProblems: element id -> { text, title }. `title` has
- * every problem of the element; `text` says what they are: a field drawn from its default, a
- * state's look test, or both.
+ * The Layers list's look badges from bindingProblems: element id -> { text, messages, title }.
+ * `messages` are every problem of the element, each after where it is ("Colour: …", "State 2: …")
+ * and saying what to fix (`title` is them one to a line, for a mouse's tooltip); `text` says what
+ * they are: a field drawn from its default, a state's look test, or both.
  */
 export function lookIssuesOf(problems) {
   const by = new Map();
@@ -157,14 +158,39 @@ export function lookIssuesOf(problems) {
     if (!p.id) continue;
     const at = by.get(p.id) ?? { fields: false, states: false, messages: [] };
     at[p.key === "states" ? "states" : "fields"] = true;
-    at.messages.push(p.message);
+    const where = p.key === "states" ? `State ${p.state + 1}` : fieldByKey(p.key)?.label;
+    at.messages.push(where ? `${where}: ${p.message}` : p.message);
     by.set(p.id, at);
   }
   return new Map([...by].map(([id, at]) => [id, {
     text: at.fields && at.states ? "Its look values and a state's look test have problems"
       : at.states ? "A state's look test won't test what it says" : "Can't take its look value: draws the default",
+    messages: at.messages,
     title: at.messages.join("\n"),
   }]));
+}
+
+/**
+ * An element's look badge in its Layers row, for `issue` from lookIssuesOf: { badge, reasons, id }.
+ * `badge` is the short text shown beside the row's select button (and its tooltip); `reasons` is
+ * every problem as text in the page, for a screen reader, which the select button names with
+ * aria-describedby="`id`". So the reasons don't need a mouse, and aren't part of the button's name.
+ */
+export function lookBadge(el, elementId, issue) {
+  const id = `e-lreasons-${elementId}`;
+  return {
+    id,
+    badge: el("span", { class: "c2-lwarn", textContent: issue.text, title: issue.title, "aria-hidden": "true" }),
+    reasons: el("span", { class: "sr-only", id, textContent: `${issue.text}. ${issue.messages.join(" ")}` }),
+  };
+}
+
+/** The selected element's look problems in the inspector, each with what to fix, or null. */
+export function lookReasons(el, issue) {
+  if (!issue) return null;
+  return el("section", { class: "c2-isec", id: "e-look-reasons", role: "note", "aria-labelledby": "e-look-reasons-h" },
+    el("h3", { class: "c2-sub", id: "e-look-reasons-h", textContent: issue.text }),
+    el("ul", { class: "c2-lreasons" }, ...issue.messages.map((m) => el("li", { class: "c2-msg err", textContent: m }))));
 }
 
 /** Whether element `e` in group `parent` has a turn's own Life and Fade: a one-at-a-time group's
@@ -617,12 +643,13 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     const sel = ed.selected === e.id;
     const act = (label, text, fn, opts = {}) => el("button", { type: "button", class: "c2-lact", textContent: text,
       "aria-label": `${label} ${e.id}`, title: label, onclick: fn, ...opts });
+    const look = lookIssues.has(e.id) ? lookBadge(el, e.id, lookIssues.get(e.id)) : null;
     return el("li", { class: `c2-lrow${sel ? " sel" : ""}${depth ? " c2-child" : ""}${hidden ? " c2-off" : ""}` },
       el("button", { type: "button", class: "c2-lname", "aria-current": sel ? "true" : "false",
-        onclick: () => ed.select(e.id) },
+        ...(look ? { "aria-describedby": look.id } : {}), onclick: () => ed.select(e.id) },
         el("span", { class: "c2-lid", textContent: e.id }),
-        el("span", { class: "c2-lkind", textContent: `${KINDS[e.kind]?.label ?? e.kind} · ${appears(e)}` }),
-        lookIssues.has(e.id) ? el("span", { class: "c2-lwarn", textContent: lookIssues.get(e.id).text, title: lookIssues.get(e.id).title }) : null),
+        el("span", { class: "c2-lkind", textContent: `${KINDS[e.kind]?.label ?? e.kind} · ${appears(e)}` })),
+      ...(look ? [look.badge, look.reasons] : []),
       el("span", { class: "c2-lacts" },
         act(hidden ? "Show on the stage" : "Hide on the stage", hidden ? "Show" : "Hide", () => ed.toggleHidden(e.id),
           { "aria-pressed": hidden ? "true" : "false" }),
@@ -1056,6 +1083,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     const off = offScreenAnywhere(shownDesign(), imageDims())[e.id];
     const warn = off ? el("p", { class: "c2-msg err", textContent: `Past the screen's edge at ${off.join(", ")}.` }) : null;
     const notes = (elementProblems(ed.design)[e.id] || []).map((m) => el("p", { class: "c2-msg err", textContent: m }));
+    const lookBox = lookReasons(el, lookIssues.get(e.id));
 
     const sections = [];
     let current = null;
@@ -1079,7 +1107,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       }
       current.rows.push(fieldRow(e, f, layer, look));
     }
-    box.replaceChildren(head, ...(warn ? [warn] : []), ...notes, ...sections.map((s) => el("section", { class: "c2-isec" },
+    box.replaceChildren(head, ...(warn ? [warn] : []), ...notes, ...(lookBox ? [lookBox] : []), ...sections.map((s) => el("section", { class: "c2-isec" },
       el("h2", { class: "c2-sub", textContent: s.title }), ...s.rows)));
   }
 
