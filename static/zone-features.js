@@ -987,7 +987,8 @@ export async function showFeatures(z, body, ctx) {
   }
 
   /** The installed bundles, and the zone packs after them, whose Look buttons go off while the
-      zone is blocked: each time list_features is read again. */
+      zone is blocked: each time list_features is read again. An open zone pack Look's note of the
+      bundles carrying its pack is said again too. */
   function renderInstalled(r) {
     renderBundles(r);
     renderZonePacks();
