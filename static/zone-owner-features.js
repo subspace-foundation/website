@@ -494,9 +494,11 @@ function openLookEditor(editor, f, look, env) {
     in arena `name` whose pack has a look, while the zone's operator lists it for owners, with a Look
     button that opens its Look editor in the part, as the Look button on Map and modes does (the same
     writes, refusals and reread). `ctx`: { el, say, ask, zoneMessage, left, policy, fetchImpl, zid,
-    rights, packStaff, part(title, key), button, onChanged }; without arena_settings in
-    `rights.bundles` (where the zone says the player's rights) the part says why instead. Answers
-    the part. */
+    rights, packStaff, content, part(title, key), button, onChanged }; `content`, when given, is
+    the page's arena_content answer (or a promise of it), used instead of asking again. Without
+    arena_settings in `rights.bundles` (where the zone says the player's rights) the part says why
+    instead. The part is in `box` before the first wait, so a caller may go on drawing the parts
+    below it meanwhile. Answers the part. */
 export async function showArenaLooks(name, box, ctx) {
   const { el, say, ask, zoneMessage, left, policy, fetchImpl, zid, part, button } = ctx;
   const sec = part("Looks", "looks");
@@ -506,17 +508,26 @@ export async function showArenaLooks(name, box, ctx) {
   // a look is the bundle's settings too: set_arena_feature_settings takes arena_settings here
   const setsOk = !ctx.rights || !ctx.rights.bundles || ctx.rights.bundles.has("arena_settings");
   if (!setsOk) {
-    // zone-wide staff here only for the zone packs (my-arenas.js packStaff): those looks are theirs on Map and modes
-    sec.append(el("p", "hint lp-off", ctx.packStaff
-      ? "As the zone's staff you can change this arena's zone packs' looks on Map and modes (Zone packs), not its bundles' looks."
-      : "Your rights in this arena don't include its bundles' settings, so their looks aren't changed from here. The zone's staff list decides that."));
+    const why = el("p", "hint lp-off", "Your rights in this arena don't include its bundles' settings, so their looks aren't changed from here. The zone's staff list decides that.");
+    sec.append(why);
+    // zone-wide staff here only for the zone packs (my-arenas.js packStaff): where the arena has a
+    // zone pack with a look of the zone's own (not a bundle's) and owners may change looks, those
+    // looks are theirs on Map and modes, as its Zone packs part offers them
+    const writes = Array.isArray(policy && policy.owner_writes) && policy.owner_writes.includes("look");
+    if (ctx.packStaff && writes) {
+      const r = await ask(zid, "arena_zone_packs", { name });
+      if (left()) return sec;
+      if (zonePacksOf(r).some((p) => !p.feature)) {
+        why.textContent = "As the zone's staff you can change this arena's zone packs' looks on Map and modes (Zone packs), not its bundles' looks.";
+      }
+    }
     return sec;
   }
   const loading = el("p", "hint", "Reading the arena's bundles…");
   sec.append(loading);
   const [cat, read] = await Promise.all([
     api(`/api/me/zones/${encodeURIComponent(zid)}/catalogue`, {}, fetchImpl),
-    ask(zid, "arena_content", { name }),
+    ctx.content ? ctx.content : ask(zid, "arena_content", { name }),
   ]);
   if (left()) return sec;
   if (!read || !read.ok) {

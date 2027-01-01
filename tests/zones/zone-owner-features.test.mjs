@@ -21,7 +21,7 @@ const running = (f, settings = {}) => ({ id: f.id, version: f.version, name: f.n
 
 /** The site: arena duel-pit runs `installed`; `refuse` maps an op to a zone_code it refuses with;
     `after` is what arena_content lists once a write was refused (the arena changed meanwhile). */
-function fakeSite({ installed = [running(HUD), running(ROUND)], catalogue = [HUD, ROUND], refuse = {}, after = null } = {}) {
+function fakeSite({ installed = [running(HUD), running(ROUND)], catalogue = [HUD, ROUND], refuse = {}, after = null, zonePacks = [] } = {}) {
   const calls = [];
   let features = structuredClone(installed);
   const answer = (op, a) => {
@@ -30,6 +30,7 @@ function fakeSite({ installed = [running(HUD), running(ROUND)], catalogue = [HUD
       return [409, { error: { code: "zone_error", message: "The zone said no.", zone_code: refuse[op], detail: {} } }];
     }
     switch (op) {
+      case "arena_zone_packs": return [200, { ok: { arena: a.name, packs: structuredClone(zonePacks) } }];
       case "arena_content": return [200, { ok: { arena: a.name, settings: [], map: null, pending_map: null, files: [], pack: null, features: structuredClone(features) } }];
       case "set_arena_feature_settings": {
         const f = features.find((x) => x.id === a.id);
@@ -57,7 +58,7 @@ function fakeSite({ installed = [running(HUD), running(ROUND)], catalogue = [HUD
 const sent = (fetch, op) => fetch.calls.filter((c) => c.body && c.body.op === op).map((c) => c.body.args);
 
 /** The Looks part of duel-pit for a player, against `fetch`. `rights`: arenaRights' shape, or none. */
-async function openLooks(fetch, { rights, packStaff, ownerList = ["example.ctf-hud", "example.round-mode"], changed } = {}) {
+async function openLooks(fetch, { rights, packStaff, content, writes = ["settings"], ownerList = ["example.ctf-hud", "example.round-mode"], changed } = {}) {
   const doc = { createElement: (t) => new El(t, doc) };
   const el = (tag, cls, text) => {
     const e = doc.createElement(tag);
@@ -79,9 +80,9 @@ async function openLooks(fetch, { rights, packStaff, ownerList = ["example.ctf-h
   const top = el("body");
   top.append(box);
   doc.querySelector = (s) => top.querySelector(s);
-  const policy = { owner_writes: ["settings"], owner_may: "listed", owner_list: ownerList };
+  const policy = { owner_writes: writes, owner_may: "listed", owner_list: ownerList };
   const sec = await showArenaLooks("duel-pit", box, {
-    el, say, ask, zoneMessage, left: () => false, policy, fetchImpl: fetch, zid: ZID, rights, packStaff, part, button, status,
+    el, say, ask, zoneMessage, left: () => false, policy, fetchImpl: fetch, zid: ZID, rights, packStaff, content, part, button, status,
     onChanged: changed,
   });
   await settle();
@@ -145,11 +146,36 @@ test("without arena_settings in the player's rights here, the part says why and 
   assert.deepEqual(fetch.calls, [], "nothing asked");
 });
 
-test("zone-wide staff here only for the zone packs are pointed to Zone packs on Map and modes", async () => {
-  const fetch = fakeSite();
-  const sec = await openLooks(fetch, { rights: { bundles: new Set() }, packStaff: true });
-  assert.match(sec.textContent, /As the zone's staff you can change this arena's zone packs' looks on Map and modes \(Zone packs\), not its bundles' looks\./);
+/** A zone pack of the zone's own with a look, as arena_zone_packs lists it; `feature`: a bundle here carries it. */
+const zonePack = (feature = false) => ({ pack_id: "example.zone-hud", version: "1.0.0", sha256: "b".repeat(64), required: true, feature, zone: {}, arena: {}, look: HUD_LOOK });
+const STAFF_LINE = /As the zone's staff you can change this arena's zone packs' looks on Map and modes \(Zone packs\), not its bundles' looks\./;
+
+test("zone-wide staff here only for the zone packs are pointed to Zone packs when the arena has one with a look owners may change", async () => {
+  const fetch = fakeSite({ zonePacks: [zonePack()] });
+  const sec = await openLooks(fetch, { rights: { bundles: new Set() }, packStaff: true, writes: ["settings", "look"] });
+  assert.match(sec.textContent, STAFF_LINE);
   assert.doesNotMatch(sec.textContent, /The zone's staff list decides that/);
   assert.equal(lookOf(sec, "CTF HUD"), undefined);
-  assert.deepEqual(fetch.calls, [], "nothing asked");
+  assert.deepEqual(fetch.calls.map((c) => c.body && c.body.op), ["arena_zone_packs"], "only the zone packs asked, no catalogue");
+});
+
+test("zone pack staff get the plain line when there's no such zone pack, or owners may not change looks", async () => {
+  for (const [why, packs, writes] of [
+    ["no zone pack", [], ["settings", "look"]],
+    ["only one a bundle carries", [zonePack(true)], ["settings", "look"]],
+    ["looks not written by owners", [zonePack()], ["settings"]],
+  ]) {
+    const fetch = fakeSite({ zonePacks: packs });
+    const sec = await openLooks(fetch, { rights: { bundles: new Set() }, packStaff: true, writes });
+    assert.doesNotMatch(sec.textContent, STAFF_LINE, why);
+    assert.match(sec.textContent, /Your rights in this arena don't include its bundles' settings/, why);
+  }
+});
+
+test("the page's arena_content, when given, is used and not asked again", async () => {
+  const fetch = fakeSite();
+  const content = Promise.resolve({ ok: true, status: 200, data: { ok: { arena: "duel-pit", features: [running(HUD)] } } });
+  const sec = await openLooks(fetch, { content });
+  assert.ok(lookOf(sec, "CTF HUD"));
+  assert.deepEqual(sent(fetch, "arena_content"), [], "not asked");
 });

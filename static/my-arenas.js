@@ -1168,12 +1168,15 @@ export function mount(doc = document, env = {}) {
       if (frozen) { off(frozenNote("level files and pack")); return; }
       // the bundles' looks (website#522), above the level files: each running bundle with a look
       // and its Look editor, as the Look button on Map and modes opens it
+      // It draws beside Level files, not before them: its catalogue read doesn't hold up the tab.
+      // A player whose rights here include neither bundle cap is told why, as Map and modes does.
+      let looksDrawn = null;
       if (featuresOn && role !== "read") {
         const looks = el("div", "ma-part ma-looks");
         part.append(looks);
         let uid = 0;
-        await showArenaLooks(arena, looks, {
-          el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, rights: ar, packStaff,
+        looksDrawn = showArenaLooks(arena, looks, {
+          el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, rights: ar, packStaff, content,
           part: (title, key = "") => {
             const s = el("div", "ow-part");
             s.dataset.part = key || String(title).toLowerCase();
@@ -1186,12 +1189,14 @@ export function mount(doc = document, env = {}) {
           },
           button: (words, cls = "btn btn-secondary btn-sm") => { const b = el("button", cls, words); b.type = "button"; return b; },
         });
-        if (left()) return;
+      } else if (zoneHasOwnerFeatures(i) && role !== "read") {
+        off(notYours("its bundles' looks"));
       }
       const look = el("div", "ma-part");
       if (kinds.has("files") || kinds.has("pack")) await editors(["files", "pack", "armory"], look);
       else if (ar && !ar.caps.has("arena_upload")) off(notYours("its level files and pack"));
       else if (!comod) off("This zone's operator has not turned on level files or packs from the site.");
+      if (looksDrawn) await looksDrawn;
       if (left()) return;
       if (kinds.has("files")) {
         // the zone's restart, offered after a Publish when its operator lets this player restart

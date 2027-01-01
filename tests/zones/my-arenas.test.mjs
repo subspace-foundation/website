@@ -3979,6 +3979,44 @@ test("website#522: without arena_settings here, the Looks part says why and offe
   assert.equal(lookOfHud(looks), undefined);
 });
 
+test("website#522 review: with neither bundle cap here (only arena_upload), the Look tab still says why there are no looks, above Level files", async () => {
+  const fetch = lookSite({ rights: rightsFor({ caps: ["arena_upload"] }), ops: RIGHTS_OPS });
+  const { root } = await open(`#zone=${ZID}&arena=pub&tab=look`, fetch);
+  for (let i = 0; i < 3; i++) await settle();
+  const view = root.querySelector("#ma-arena");
+  const why = view.all().find((e) => /ow-off/.test(e.className) && /bundles' looks/.test(e.textContent));
+  assert.ok(why, "the line saying why");
+  assert.equal(why.textContent, "Your rights in this arena don't include its bundles' looks. The zone's staff list decides that.");
+  const files = partOf(view, "level files");
+  assert.ok(files, "Level files, which arena_upload gives");
+  assert.ok(view.all().indexOf(why) < view.all().indexOf(files), "the line comes first");
+  assert.equal(lookOfHud(view), undefined);
+});
+
+test("website#522 review: Level files draw while the Looks part still waits for the catalogue, and the page's arena_content is used, not asked again", async () => {
+  const inner = lookSite();
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const fetch = async (path, init) => {
+    if (path.endsWith("/catalogue")) await held;
+    return inner(path, init);
+  };
+  fetch.calls = inner.calls;
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=look`, fetch);
+  for (let i = 0; i < 3; i++) await settle();
+  const view = root.querySelector("#ma-arena");
+  const looks = partOf(view, "looks");
+  assert.ok(looks, "the Looks part is there");
+  assert.match(looks.textContent, /Reading the arena's bundles/, "still reading");
+  assert.ok(partOf(view, "level files"), "Level files are drawn meanwhile");
+  release();
+  for (let i = 0; i < 3; i++) await settle();
+  assert.ok(lookOfHud(looks), "then the Look buttons");
+  // the list's read of the player's own arenas, the page's read, then Level files' own
+  // (zone-owner.js); none for the Looks part, which takes the page's
+  assert.equal(ops(fetch, "arena_content").filter((a) => a.name === "duel-pit").length, 3);
+});
+
 test("website#522: an arena the player may only read, opened on Look by its link, shows no Looks part and asks nothing of it", async () => {
   const fetch = lookSite();
   const { root } = await open(`#zone=${ZID}&arena=jackpot&tab=look`, fetch);
