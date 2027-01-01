@@ -28,7 +28,7 @@ Each arena's `arena.conf` lists the packs it uses, from the catalog, under its o
 - `Optional = myzone.round-hud 1.2.0` offers it. Players without it still play.
 - `Required = myzone.round-hud 1.2.0` makes it a condition of entering that arena.
 
-The server checks every pack it lists. A required pack that fails its checks, or that `global.conf` doesn't list, can't be given to anyone, so every arena that requires it turns everyone away; the log says why. An optional one is left out, with a warning. The pack format has [the rules for listing packs](spec:pack-format#zone-declaration).
+The server checks every pack it lists. A required pack that fails its checks, or that `global.conf` doesn't list, can't be given to anyone, so every arena that requires it turns everyone away; the log says why. An optional one is left out, with a warning. The zone doesn't try a failed pack again: if you fix its zip under the same name, restart the zone. The pack format has [the rules for listing packs](spec:pack-format#zone-declaration).
 
 These lists need no restart. The zone checks for changed settings files every 15 seconds or so, and a sysop can make it look at once by typing `?reloadconf` in the game.
 

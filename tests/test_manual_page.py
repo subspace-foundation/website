@@ -166,8 +166,10 @@ def js_strings(js: str) -> tuple[list[str], str]:
         nxt = s[j + 1:j + 2]
         return (nxt if nxt in "'\"`\\$" else "\\" + nxt), j + 2
 
-    def template(j: int) -> int:
-        buf = []
+    def template(j: int) -> tuple[int, str]:
+        """Reads a template's text up to its end or its next `${`; returns where it stopped and the
+        `prev` to go on with: an expression opens as after "{", so a "/" there starts a regex."""
+        buf, then = [], "a"
         while j < n:
             if js[j] == "\\":
                 ch, j = unescape(js, j)
@@ -178,12 +180,13 @@ def js_strings(js: str) -> tuple[list[str], str]:
             elif js.startswith("${", j):
                 depth.append(0)
                 j += 2
+                then = "{"
                 break
             else:
                 buf.append(js[j])
                 j += 1
         out.append("".join(buf))
-        return j
+        return j, then
 
     while i < n:
         c, start = js[i], i
@@ -209,10 +212,10 @@ def js_strings(js: str) -> tuple[list[str], str]:
             out.append("".join(buf))
             i, prev = j + 1, "a"
         elif c == "`":
-            i, prev = template(i + 1), "a"
+            i, prev = template(i + 1)
         elif c == "}" and depth and depth[-1] == 0:
             depth.pop()
-            i, prev = template(i + 1), "a"
+            i, prev = template(i + 1)
         elif c == "/" and (prev == "" or prev in REGEX_AFTER):
             j, in_class = i + 1, False
             while j < n and js[j] != "\n":
@@ -279,10 +282,14 @@ class ScriptStrings(unittest.TestCase):
             "/* nor \"Blocked\" */ const url = \"https://example.org/x\";\n"
             "const re = /['\"]/g, half = a / 2;\n"
             "const t = `Save ${n === 1 ? `one` : \"many\"} now`;\n"
+            "const cls = /[/\"]/, u = `Go ${/[\"}]/.test(s) ? \"on\" : \"off\"} ${{ a: 1 }.a} \"done\"`;\n"
             "el.textContent = \"Installed\"; import(\"/static/x.js\");\n"
         )
         found, code = js_strings(js)
-        self.assertEqual(found, ["https://example.org/x", "Save", "one", "many", "now", "Installed", "/static/x.js"])
+        self.assertEqual(found, [
+            "https://example.org/x", "Save", "one", "many", "now",
+            "Go", "on", "off", "", '"done"', "Installed", "/static/x.js",
+        ])
         self.assertNotIn("Commented", code)
         self.assertNotIn("Blocked", code)
         self.assertIn('import("/static/x.js")', code)
