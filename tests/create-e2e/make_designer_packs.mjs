@@ -1343,6 +1343,39 @@ ${LABELS_LUA}
 `,
 };
 
+// Eight names whose effects ask for more bursts than the client allows (each keeps 4 alive, so it
+// bursts twice a second: 16 a second against 6): the bursts go round them all, not to the first six.
+PACKS.nfx_crowd = {
+  design: design({ name_effects: [{ id: 1, emitters: [{ from: "below", rate: 8, life: 0.5, color: "#ffffff" }] }] }),
+  main: `${MAIN_LUA_STUB}
+${LABELS_LUA}
+`,
+};
+
+// Two with one id (a glow alone, then particles), one whose id is text, and id 3 with particles:
+// the first id 1 is the effect and the text id is none, so only pid 3's name gets particles.
+PACKS.nfx_duplicates = {
+  design: design({ name_effects: [
+    { id: 1, glow: { color: "#ff0000", alpha: 0.5 } },
+    { id: 1, emitters: [{ from: "below", rate: 12, life: 1, color: "#ffffff" }] },
+    { id: "2", emitters: [{ from: "below", rate: 12, life: 1, color: "#ffffff" }] },
+    { id: 3, emitters: [{ from: "below", rate: 12, life: 1, color: "#ffffff" }] },
+  ] }),
+  main: `${MAIN_LUA_STUB}
+${LABELS_LUA}
+local t, said = 0, false
+local was_tick = on_tick
+function on_tick(dt)
+  was_tick(dt)
+  t = t + dt
+  if t >= 1.5 and not said then
+    said = true
+    print('at 1.5 pid 1 wears ' .. tostring(design.name_effect(1)) .. ', pid 2 wears ' .. tostring(design.name_effect(2)))
+  end
+end
+`,
+};
+
 // Two sets of particles on one name, the first with an image the pack hasn't got: its bursts are
 // refused, and the second still gets its share of the bursts.
 PACKS.nfx_refused = {
