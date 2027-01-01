@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { meterRows, OverrunWindow, healthText, detect, missingText, EVENTS, SCENES, soundRow, SOUND_VOICES,
   musicMax, MUSIC_PER_SECOND,
   TIMED, GAP, clampTimed, timedKills, stepTimes, tryPlan, createLiveStage, createPlanRunner, reloadedText, wireTimed,
-  createStageEvents, stageShower } from "../../static/create/stage.js";
+  createStageEvents, stageShower, createScenePicker, SCENE_KEY } from "../../static/create/stage.js";
 import { page } from "./dom.mjs";
 import { trySteps } from "../../static/create/rules.js";
 
@@ -519,4 +519,60 @@ test("the event keys use only the client's preview events", () => {
   for (const e of EVENTS) for (const [k] of e.fire) assert.ok(kinds.has(k), k);
   assert.deepEqual(EVENTS.find((e) => e.id === "streak").fire.length, 3);
   assert.deepEqual(SCENES.map((s) => s.id), ["pair", "solo"], "the client's scenes, pair first so the stage starts in it");
+});
+
+// The Scene select (createScenePicker), on the DOM stand-in, with a stand-in storage.
+function memory(initial = {}, { broken = false } = {}) {
+  const m = new Map(Object.entries(initial));
+  return {
+    getItem: (k) => { if (broken) throw new Error("blocked"); return m.has(k) ? m.get(k) : null; },
+    setItem: (k, v) => { if (broken) throw new Error("blocked"); m.set(k, String(v)); },
+    map: m,
+  };
+}
+
+test("the Scene select: Pair first, a choice kept in this browser, and after the client starts a new one waits for a reload", async () => {
+  const { $, el } = page(["e-scenes", "e-scene-note"]);
+  const storage = memory();
+  const s = createScenePicker({ select: $("e-scenes"), note: $("e-scene-note"), el, storage });
+  assert.deepEqual($("e-scenes").children.map((o) => o.value), ["pair", "solo"]);
+  assert.equal(s.chosen(), "pair", "the first scene by default");
+  $("e-scenes").value = "solo";
+  await $("e-scenes").fire("change");
+  assert.equal(s.chosen(), "solo", "before it starts, the choice is what the client starts in");
+  assert.equal(storage.map.get(SCENE_KEY), "solo", "kept in this browser");
+  assert.equal($("e-scene-note").textContent, "", "nothing to say before the client starts");
+  s.started("solo", true);
+  assert.equal(s.running, "solo");
+  assert.equal($("e-scenes").disabled, false, "a choice can still be made");
+  $("e-scenes").value = "pair";
+  await $("e-scenes").fire("change");
+  assert.equal($("e-scene-note").textContent, "The client runs Solo: Pair starts when you reload the page.");
+  assert.equal(storage.map.get(SCENE_KEY), "pair");
+  $("e-scenes").value = "solo";
+  await $("e-scenes").fire("change");
+  assert.equal($("e-scene-note").textContent, "", "back to what runs: nothing to say");
+  // The next visit starts in the kept choice; one it doesn't know is the default.
+  const again = page(["e-scenes", "e-scene-note"]);
+  assert.equal(createScenePicker({ select: again.$("e-scenes"), note: again.$("e-scene-note"), el: again.el, storage }).chosen(), "solo");
+  const odd = page(["e-scenes", "e-scene-note"]);
+  assert.equal(createScenePicker({ select: odd.$("e-scenes"), note: odd.$("e-scene-note"), el: odd.el, storage: memory({ [SCENE_KEY]: "arena" }) }).chosen(), "pair");
+  const blocked = page(["e-scenes", "e-scene-note"]);
+  const b = createScenePicker({ select: blocked.$("e-scenes"), note: blocked.$("e-scene-note"), el: blocked.el, storage: memory({}, { broken: true }) });
+  blocked.$("e-scenes").value = "solo";
+  await blocked.$("e-scenes").fire("change");
+  assert.equal(b.chosen(), "solo", "storage blocked: the choice lasts for the visit");
+});
+
+test("the Scene select on a client without try_skin: no Pair to choose, the select off, and the note says why", () => {
+  const { $, el } = page(["e-scenes", "e-scene-note"]);
+  const storage = memory({ [SCENE_KEY]: "pair" });
+  const s = createScenePicker({ select: $("e-scenes"), note: $("e-scene-note"), el, storage });
+  const scene = "solo"; // sceneFor("pair", false)
+  s.started(scene, false);
+  assert.deepEqual($("e-scenes").children.map((o) => o.value), ["solo"], "Pair is gone");
+  assert.equal($("e-scenes").value, "solo");
+  assert.equal($("e-scenes").disabled, true);
+  assert.match($("e-scene-note").textContent, /has no Pair scene \(it has no try_skin\), so the stage runs Solo/);
+  assert.equal(storage.map.get(SCENE_KEY), "pair", "the author's choice is kept for a client that has it");
 });

@@ -779,40 +779,51 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {}, check
 
   /**
    * "Try on the stage" (try-skin.js, through `stage`): the skin on your ship or the other one, as
-   * one of the ships it lists; and taking the tried skins off. None without a stage.
+   * one of the ships it lists; and taking the tried skins off. None without a stage. While no skin
+   * can be tried (`stage.usable` false: a client without try_skin, or none that can run here), the
+   * controls are off and the line says why.
    */
   function tryBlock(s) {
     if (!stage) return [];
     const ships = shipsOf(s);
     if (!ships.includes(tryShip)) tryShip = ships[0] ?? null;
-    const part = el("select", { class: "c2-in", id: "s-try-part", "aria-label": "Which ship",
+    tryPartSel = el("select", { class: "c2-in", id: "s-try-part", "aria-label": "Which ship",
       onchange: (ev) => { tryPart = ev.target.value; render(); } },
       ...stage.parts.map((p) => el("option", { value: p.id, textContent: p.label, selected: p.id === tryPart })));
-    const ship = el("select", { class: "c2-in", id: "s-try-ship", "aria-label": "As the ship", disabled: !ships.length,
+    tryShipSel = el("select", { class: "c2-in", id: "s-try-ship", "aria-label": "As the ship",
       onchange: (ev) => { tryShip = Number(ev.target.value); } },
       ...ships.map((n) => el("option", { value: String(n), textContent: SHIPS[n], selected: n === tryShip })));
-    const after = (p) => Promise.resolve(p).then(() => render(), () => render());
-    tryOff = btn("Take skins off", () => after(stage.takeOff()), { id: "s-try-off" });
-    tryStatus = el("p", { class: "c2-msg", id: "s-try-status", role: "status" });
+    const after = (p, then = () => {}) => Promise.resolve(p).then(() => { render(); then(); }, () => render());
+    tryBtn = btn("Try on the stage", () => after(stage.tryOn(tryPart, s.id, tryShip)), { id: "s-try" });
+    // Take skins off turns itself off: the focus goes to Try (or the ship choice) rather than nowhere.
+    tryOff = btn("Take skins off", () => after(stage.takeOff(), () => (tryBtn.disabled ? tryPartSel : tryBtn).focus?.()), { id: "s-try-off" });
+    // One status element for the tab's life, so a screen reader hears each change to its text.
+    tryStatus ??= el("p", { class: "c2-msg", id: "s-try-status", role: "status" });
     tryNoShip = !ships.length;
     stageChanged();
     return [
       el("h3", { class: "c2-lkgname", textContent: "Try on the stage" }),
       el("p", { class: "c2-note", textContent: "Puts the skin on a ship of the live stage, drawn as a zone has the game draw it, from the pack as saved. It stays in this browser, not in the pack." }),
-      el("div", { class: "c2-skintry" }, part, ship),
-      el("p", { class: "c2-skintry" },
-        btn("Try on the stage", () => after(stage.tryOn(tryPart, s.id, tryShip)), { id: "s-try", disabled: tryShip === null }), tryOff),
+      el("div", { class: "c2-skintry" }, tryPartSel, tryShipSel),
+      el("p", { class: "c2-skintry" }, tryBtn, tryOff),
       tryStatus,
     ];
   }
 
-  let tryOff = null, tryStatus = null, tryNoShip = false; // the try block's button and line, as last built
-  /** The try block's line and Take skins off, as the stage has them now, without building the tab again. */
+  // The try block's controls and line, as last built.
+  let tryPartSel = null, tryShipSel = null, tryBtn = null, tryOff = null, tryStatus = null, tryNoShip = false;
+  /** The try block's controls and line, as the stage has them now, without building the tab again. */
   function stageChanged() {
-    if (!stage || !tryStatus) return;
-    tryOff.disabled = !(stage.tried?.me || stage.tried?.other);
-    tryStatus.textContent = [tryNoShip ? "To try this skin, pick a ship that may wear it (This skin, below)." : "", stage.text()].filter(Boolean).join(" ");
+    if (!stage || !tryBtn) return;
+    const usable = stage.usable !== false;
+    tryPartSel.disabled = !usable;
+    tryShipSel.disabled = !usable || tryNoShip;
+    tryBtn.disabled = !usable || tryShip === null;
+    tryOff.disabled = !usable || !(stage.tried?.me || stage.tried?.other);
+    const text = [usable && tryNoShip ? "To try this skin, pick a ship that may wear it (This skin, below)." : "", stage.text()].filter(Boolean).join(" ");
+    if (tryStatus.textContent !== text) tryStatus.textContent = text;
   }
+
 
   function configBlock(list) {
     if (!list.length) return el("div");

@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { PARTS, SOLO, sceneFor, skinsToSend, triedText, sendText, createTrySkin } from "../../static/create/try-skin.js";
+import { PARTS, SOLO, NO_HOOK, cantRun, sceneFor, skinsToSend, triedText, sendText, createTrySkin, tryThenShow } from "../../static/create/try-skin.js";
 import { createLiveStage } from "../../static/create/stage.js";
 
 const ember = { id: 3, name: "Ember", ships: [0, 1], roll: "made", access: "free" };
@@ -148,9 +148,59 @@ test("through the stage: the client's try_skin gets the JSON, in the scene the p
   });
 });
 
+test("blocked (a client without try_skin, or none that can run): nothing is recorded or sent, and the line says why at once", () => {
+  let why = null;
+  const sent = [];
+  const t = createTrySkin({ packId: () => "me.skins", skins: () => [ember], blocked: () => why,
+    send: (json) => { sent.push(JSON.stringify(json)); return "sent"; } });
+  assert.equal(t.usable, true, "not known yet: the controls are on");
+  assert.equal(t.tryOn("me", 3, 0), "sent", "tried before the client loaded");
+  why = NO_HOOK;
+  assert.equal(t.usable, false);
+  assert.equal(t.text(), NO_HOOK, "said before any click");
+  assert.deepEqual(t.tried, { me: null, other: null }, "what was tried before it loaded is dropped");
+  const n = sent.length;
+  assert.equal(t.tryOn("other", 3, 1), "blocked");
+  assert.equal(t.takeOff(), "blocked");
+  assert.equal(t.again(), undefined);
+  assert.deepEqual(t.tried, { me: null, other: null }, "a click records nothing");
+  assert.equal(sent.length, n, "and sends nothing");
+  why = cantRun("This browser has no WebAssembly.");
+  assert.equal(t.text(), "The live client can't run here, so skins can't be tried on it. This browser has no WebAssembly.");
+});
+
+test("closing a pack takes its skins off the client, while it is still the open one", () => {
+  const { t, sent, open } = harness();
+  assert.equal(t.closing(), undefined, "nothing tried: nothing sent");
+  assert.deepEqual(sent, []);
+  t.tryOn("me", 3, 0);
+  assert.equal(t.closing(), "sent");
+  assert.equal(sent.at(-1), "{}");
+  assert.deepEqual(t.tried, { me: null, other: null });
+  open("other.pack");
+  assert.equal(t.text(), "");
+});
+
+test("tryThenShow: sends, saves, and shows the stage only when the skin went; waits for the save", async () => {
+  for (const [how, shown] of [["sent", true], ["unsupported", false], ["other", false], [null, false], ["blocked", false]]) {
+    const steps = [];
+    let done;
+    const saving = new Promise((r) => { done = r; });
+    const p = tryThenShow(() => { steps.push("send"); return how; }, { save: () => { steps.push("save"); return saving; }, show: () => steps.push("show") });
+    let settled = false;
+    p.then(() => { settled = true; });
+    await Promise.resolve();
+    assert.deepEqual(steps, shown ? ["send", "save", "show"] : ["send", "save"], String(how));
+    assert.equal(settled, false, "not before the save is done");
+    done();
+    assert.equal(await p, how);
+  }
+});
+
 // The page itself needs most of the creator to build, so this checks its source: the tried skins
-// go again where a reload or a new client happens, and the stage starts in the scene sceneFor
-// gives. A guard against a call being dropped, not a test of the behaviour.
+// go again where a reload or a new client happens, the stage starts in the scene sceneFor gives,
+// and the Skins tab hears when the client's hook is known. A guard against a call being dropped;
+// the behaviour is tested above and in stage.test.mjs (createScenePicker) and skins-ui.test.mjs.
 test("the page sends the tried skins after a reload and a start, picks the scene by the hook, and gives the Skins tab the stage", async () => {
   const src = await readFile(new URL("../../static/create/editor-page.js", import.meta.url), "utf8");
   const body = (head) => {
@@ -161,10 +211,17 @@ test("the page sends the tried skins after a reload and a start, picks the scene
   assert.match(body("async function save("), /live\.run\(bytes\)\.then\(\(how\) => \{[^]*?tryLook\.apply\(\);\n(?:\s*\/\/.*\n)*\s*trySkin\.again\(\);/,
     "a reload after a save sends the tried skins again");
   const start = body("async function startLive(");
-  assert.match(start, /liveScene = sceneFor\(\$\("e-scenes"\)\.value, live\.has\("try_skin"\)\);/, "the scene by the hook");
+  assert.match(start, /await live\.load\(\);[^]*?skinHook = live\.has\("try_skin"\);\n\s*skinsView\.stageChanged\(\);\n\s*if \(!session \|\| mode !== "live"\) return;/,
+    "the Skins tab follows the hook as soon as the client loads");
+  assert.match(start, /liveScene = sceneFor\(scenes\.chosen\(\), skinHook\);\n\s*scenes\.started\(liveScene, skinHook\);/, "the scene by the hook");
   assert.match(start, /await live\.run\(await bytesNow\(\), liveScene\);[^]*?trySkin\.again\(\);/, "a started client gets the tried skins");
+  assert.match(body("function unavailable("), /skinsView\.stageChanged\(\);/, "no client here: the Skins tab says why");
+  assert.match(body("async function open("), /if \(session\) trySkin\.closing\(\);\n\s*session = \{/, "the last pack's skins come off before another opens");
+  assert.match(src, /blocked: \(\) => \(liveProblem \? cantRun\(liveProblem\) : skinHook === false \? NO_HOOK : null\)/);
   assert.match(src, /trySkin\.moved\(was, session\.packId\);/, "a new pack id keeps them");
   assert.match(src, /send: \(values\) => \(!live\?\.started \|\| !session \? null : livePack === session\.packId \? live\.trySkin\(values\) : "other"\)/,
     "only a client running this pack gets them");
-  assert.match(src, /createSkinsView\(\{[^]*?stage: \{[^]*?tryOn: \(part, skin, ship\) => tryOnStage\(/, "the Skins tab tries through the stage");
+  assert.match(src, /const tryOnStage = \(sendNow\) => tryThenShow\(sendNow, \{[^]*?show: \(\) => \{ setTab\("design"\); \$\("e-tab-design"\)\.focus\(\); \}/,
+    "a try shows the stage, with the focus on its tab");
+  assert.match(src, /createSkinsView\(\{[^]*?stage: \{[^]*?get usable\(\) \{ return trySkin\.usable; \}[^]*?tryOn: \(part, skin, ship\) => tryOnStage\(/, "the Skins tab tries through the stage");
 });
