@@ -207,12 +207,23 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     else refresh(); // the warning, as the design now is
   });
   let split = null; // the id of a last build left to the author, for the note: its first part, or its first rule when it has no parts
-  let splitRule = false;
+  let splitRules = null; // a build with no parts: the ids of all its rules, any of which the author may have changed
   let splitShown = false;
-  // The note shows while the design holds that part and the build it shows isn't it (Undo past the
-  // split gives it back to the recipe).
+  // The note shows while the design holds that part (one of those rules) and the build it shows
+  // isn't it (Undo past the split gives it back to the recipe).
   const firstOf = (b) => (b?.elements.length ? b.elements[0].id : b?.rules[0]?.id ?? null);
-  const splitOn = () => !!split && (ed().design[splitRule ? "rules" : "elements"] || []).some((e) => e.id === split) && firstOf(cur) !== split;
+  const splitOn = () => {
+    if (!split) return false;
+    if (!splitRules) return (ed().design.elements || []).some((e) => e.id === split) && firstOf(cur) !== split;
+    return splitLeft().length > 0;
+  };
+  // Those of the split set's rules still in the design and not the build's it shows (a new build
+  // may take the id of one the author deleted).
+  const splitLeft = () => {
+    const mine = new Set((cur?.rules || []).map((r) => r.id));
+    const there = new Set((ed().design.rules || []).map((r) => r.id));
+    return (splitRules || []).filter((id) => there.has(id) && !mine.has(id));
+  };
   // The pack's grid fonts, less the one this recipe made (offered as its number style already).
   const packFonts = () => { const mine = ours()?.files || []; return fonts().map((f) => f.path).filter((p) => !mine.includes(p)); };
   const problems = () => recipe.problems(answers);
@@ -302,12 +313,12 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       followSplits();
       syncFiles();
       const splitNow = before?.changed ? firstOf(owner) : null;
-      const splitNowRule = !!splitNow && !owner.elements.length;
+      const splitNowRules = splitNow && !owner.elements.length ? owner.rules.map((r) => r.id) : null;
       parts = p;
       behind = false;
       note = "";
       // The note on a part left to the author is new: draw the step again to show it.
-      if (splitNow) { split = splitNow; splitRule = splitNowRule; render(); } else refresh();
+      if (splitNow) { split = splitNow; splitRules = splitNowRules; render(); } else refresh();
     }).catch((e) => fail(`The recipe couldn't make that: ${e.message}`));
     return busy;
   }
@@ -972,8 +983,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       el("div", { class: "c2-rbody", role: "group", "aria-labelledby": "r-step-title" }, ...body.filter(Boolean)),
       msg,
       el("p", { class: "c2-rnav" }, back, nextBtn),
-      ...((splitShown = splitOn()) ? [el("p", { class: "c2-note", textContent: splitRule
-        ? `The ${recipe.noun} of rule ${split} was changed by hand, so it's yours now: these answers make new rules beside its own. Delete one set in the When tab if you don't want both.`
+      ...((splitShown = splitOn()) ? [el("p", { class: "c2-note", textContent: splitRules
+        ? `The ${recipe.noun}'s rules were changed by hand, so ${splitLeft().join(", ")} ${splitLeft().length > 1 ? "are" : "is"} yours now: these answers make new rules beside them. Delete one set in the When tab if you don't want both.`
         : `${split} was changed by hand, so it's yours now: these answers make a new ${recipe.noun} beside it. Delete one in the Design tab if you don't want both.` })] : []),
       el("p", { class: "c2-note", textContent: `The ${recipe.noun}'s parts are rebuilt from these answers, so finish here before changing them by hand. A part of it you delete comes back with the next answer.` }),
     );

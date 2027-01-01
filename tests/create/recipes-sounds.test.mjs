@@ -138,7 +138,7 @@ test("beside the design's own rules the sounds take free rule ids, and a second 
   assert.deepEqual(applyRecipe(applyRecipe(after, again, partIds(first)), off, partIds(again)).rules.map((r) => r.id), ["r1", "r2"]);
 });
 
-test("the stage can make most moments happen for Try it; a key and entering an arena it can't", () => {
+test("the stage can fire most moments for Try it; a key and entering an arena have no steps (the page restarts the pack for the arena)", () => {
   const a = answers({ streak: 3, text: "Round over" });
   const steps = (id) => trySteps(eventRule(EVENT_MOMENTS.find((m) => m.id === id), a));
   assert.deepEqual(steps("mykill"), [["kill.mine", ""]]);
