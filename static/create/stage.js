@@ -315,11 +315,14 @@ export function createLiveStage({ host, base = "/create/client/", onStats, onLoo
     try { return await loading; } catch (e) { loading = null; throw e; }
   }
 
-  // The game appends its canvas to the page's body; it belongs on the stage.
-  function adoptCanvas() {
+  // The game appends its canvas to the page's body; it belongs on the stage. The game also focuses
+  // it as it appends it, without preventScroll, which scrolls the page to the body's end: the page
+  // goes back to where it was when the client started (`at`, [x, y]) before it's drawn again.
+  function adoptCanvas(at) {
     const take = () => {
       const c = [...document.body.children].find((x) => x instanceof HTMLCanvasElement && !x.dataset.c2);
       if (!c) return false;
+      if (at && (globalThis.scrollX !== at[0] || globalThis.scrollY !== at[1])) globalThis.scrollTo?.(at[0], at[1]);
       c.dataset.c2 = "client";
       c.classList.add("c2-client");
       c.tabIndex = 0;
@@ -347,7 +350,7 @@ export function createLiveStage({ host, base = "/create/client/", onStats, onLoo
       globalThis.ossPreviewLook = (json) => { try { onLook?.(JSON.parse(json)); } catch { /* a bad report is skipped */ } };
       if (!started) {
         started = true;
-        adoptCanvas();
+        adoptCanvas([globalThis.scrollX ?? 0, globalThis.scrollY ?? 0]);
         game.start_preview(bytes, scene);
         return "started";
       }
