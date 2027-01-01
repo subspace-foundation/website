@@ -155,6 +155,9 @@ test("where it starts: the lines keep to the side of the box the screen's edge i
   assert.deepEqual(await at("top"), [0, 8, 0, 0]);
   assert.deepEqual(await at("right"), [-8, 0, -4, 0]);
   assert.deepEqual(await at("bottom-left"), [8, -8, 4, 0]);
+  assert.deepEqual(await at("bottom"), [0, -8, 0, 0], "centred: no pad");
+  assert.deepEqual(await at("left"), [8, 0, 4, 0]);
+  assert.deepEqual(await at("center"), [0, 0, 0, 0]);
 });
 
 test("beside a design's own parts the feed takes ids, a panel name and rules of its own, and its last build's again", async () => {

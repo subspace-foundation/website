@@ -1,4 +1,4 @@
-// Makes packs from what the HUD timer, streak banner and team scoreboard recipes build (recipes.js), with the
+// Makes packs from what the HUD timer, streak banner, team scoreboard and kill feed recipes build (recipes.js), with the
 // shipped runtime, for oss-pack to check and run headless:
 //   node tests/create-e2e/make_recipe_packs.mjs <out-dir>
 // writes <out-dir>/<name>.zip for each pack below and prints {name: file count} as JSON.
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
 import { designerFiles, withPack, MAIN_LUA_STUB } from "../../static/create/design.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
-import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, applyRecipe } from "../../static/create/recipes.js";
+import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, applyRecipe } from "../../static/create/recipes.js";
 
 const out = process.argv[2];
 if (!out) { console.error("usage: make_recipe_packs.mjs <out-dir>"); process.exit(2); }
@@ -131,6 +131,52 @@ function on_tick(dt)
 end
 `);
 
+// The kill feed's packs: kills from the pack's own Lua at the times given, each [at, killer,
+// killed, bounty] with a player as "name/pid/freq" (pid 0 is me, --me's, on frequency 0). Each
+// frame's texts print as `feed "Me"#60e070@1:87 " killed "#ffffff@1:87 ...` (text, colour, alpha
+// and y, the outline's black copies left out), in the order drawn, when they change.
+const feedStub = (packId, kills) => panelStub(packId, 1).replace(/function on_draw_hud\(ui\)[\s\S]*$/, `function on_draw_hud(ui)
+  local seen = {}
+  local text = ui.text
+  ui.text = function(x, y, s, o)
+    if not (o and o.color == '#000000') then
+      seen[#seen + 1] = string.format('%q%s@%s:%d', s, tostring(o and o.color), tostring(o and o.alpha or 1), y)
+    end
+    return text(x, y, s, o)
+  end
+  ui.slot = function(full)
+    local name = string.sub(full, 1, #OWN) == OWN and string.sub(full, #OWN + 1) or nil
+    local spec = name and placed[name]
+    if not spec then return nil end
+    return { x = 100, y = 200, w = spec.w, h = spec.h, shown = true, by = 'player' }
+  end
+  design.on_draw_hud(ui)
+  local line = 'feed ' .. (#seen > 0 and table.concat(seen, ' ') or '-')
+  if line ~= shown then shown = line; print(line) end
+end
+local function who(s)
+  local name, pid, freq = string.match(s .. '/', '^(.-)/(%d+)/(%d+)/')
+  return { name = name, pid = tonumber(pid), freq = tonumber(freq), ship = 1 }
+end
+local t = 0
+local kills = { ${kills.map(([at, killer, killed, bounty]) => `{ ${at}, '${killer}', '${killed}', ${bounty ?? 0} }`).join(", ")} }
+local next = 1
+function on_tick(dt)
+  design.on_tick(dt)
+  t = t + dt
+  while kills[next] and t >= kills[next][1] do
+    local k = kills[next]
+    design.fire('kill', { killer = who(k[2]), killed = who(k[3]), bounty = k[4] })
+    next = next + 1
+  end
+end
+`);
+
+const feedAnswers = (change) => {
+  const a = KILL_FEED.start(BLANK_DESIGN);
+  return { ...a, ...change, sounds: { ...a.sounds, ...(change.sounds || {}) } };
+};
+
 const scoreAnswers = (change) => {
   const a = TEAM_SCOREBOARD.start(BLANK_DESIGN);
   return { ...a, ...change, sounds: { ...a.sounds, ...(change.sounds || {}) } };
@@ -193,6 +239,21 @@ const PACKS = {
     answers: scoreAnswers({ layout: "list", style: "client", shape: "plain", teamNumbers: false, flash: false, goalText: "", anchor: "top-left" }),
     scores: [[0.5, 1]],
   },
+  // Every kill, 3 lines at most, newest on top, under the energy number, and a rising tone for
+  // mine: a kill between two others (0.5 s), mine (1 s), my death (1.5 s), and another's kill of
+  // the same rival (2 s), which pushes the first line out. Each line stays 1.5 s and fades over 0.5.
+  "feed-all": {
+    recipe: KILL_FEED,
+    answers: feedAnswers({ lines: 3, life: 1.5, sounds: { kill: { kind: "tone", tone: "up" } } }),
+    kills: [[0.5, "Rival/1/1", "Bystander/2/1"], [1, "Me/0/0", "Rival/1/1"], [1.5, "Rival/1/1", "Me/0/0"], [2, "Bystander/2/1", "Rival/1/1"]],
+  },
+  // Only kills I'm in, with the bounty, newest at the bottom, at the bottom left, "shot" between
+  // the names, no sound: the others' kill (0.5 s) shows nothing.
+  "feed-mine": {
+    recipe: KILL_FEED,
+    answers: feedAnswers({ kills: "mine", word: "shot", bounty: true, newest: "bottom", anchor: "bottom-left", lines: 2, life: 5 }),
+    kills: [[0.5, "Rival/1/1", "Bystander/2/1"], [1, "Me/0/0", "Rival/1/1", 20], [1.5, "Rival/1/1", "Me/0/0", 35]],
+  },
 };
 
 await mkdir(out, { recursive: true });
@@ -204,7 +265,8 @@ for (const [name, p] of Object.entries(PACKS)) {
   const parts = await recipe.build(p.answers, BLANK_DESIGN);
   const packId = meta(name).pack_id;
   const design = withPack(applyRecipe(BLANK_DESIGN, parts), packId);
-  const stub = p.scores ? scoreStub(packId, p.scores) : p.plan ? bannerStub(packId, p.plan) : panelStub(packId, p.grow ?? 1);
+  const stub = p.kills ? feedStub(packId, p.kills) : p.scores ? scoreStub(packId, p.scores)
+    : p.plan ? bannerStub(packId, p.plan) : panelStub(packId, p.grow ?? 1);
   const main = `${MAIN_LUA_STUB}\n${stub}`;
   const files = designerFiles(design, runtime, main);
   files.push({ path: "scripts/main.lua", data: enc.encode(main) });
