@@ -383,3 +383,55 @@ test("a second linked message replaces the first one's mark", async () => {
   assert.doesNotMatch(p.$("#post-7").className, /pp-linked/);
   assert.match(p.$("#post-6").className, /pp-linked/);
 });
+
+test("a reply to a name that has changed hands starts empty", async () => {
+  const { $ } = await openPilot(mount, site(profile(), { posts: [post(9, "Orion", "Old.", { author_linked: false })] }), "?name=Nova");
+  const thread = $("#pp-posts").children[0];
+  await thread.button("Reply").click();
+  assert.equal(thread.querySelector(".pp-reply-form").querySelector("textarea").value, "");
+});
+
+test("the owner keeps Edit profile whatever the save answer says of the viewer", async () => {
+  const mine = profile({ mine: true, avatar_id: null, choices: [] });
+  const f = site(mine, { names: ["Nova"], more: { "POST /api/me/profile": [200, (b) => {
+    const { mine: _m, staff: _s, show: _w, ...rest } = { ...mine, bio: b.bio };
+    return rest;
+  }] } });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  await $("#pp-edit-open").click();
+  $("#pp-bio-field").value = "Saved.";
+  await $("#pp-edit").fire("submit");
+  await settle();
+  assert.equal($("#pp-edit-open").hidden, false);
+  assert.equal($("#pp-bio").textContent, "Saved.");
+});
+
+test("a Show more answer that comes after a reload is dropped", async () => {
+  const mine = profile({ mine: true, avatar_id: null, choices: [], show: { contribs: false, arenas: true } });
+  let release;
+  const slow = new Promise((r) => { release = r; });
+  const base = site(mine, {
+    names: ["Nova"],
+    more: {
+      "GET /api/foundry?made_by=Nova&page=1": [200, { items: [{ fid: "f1", kind: "map", name: "One" }], page: 1, next: 2 }],
+      "POST /api/me/profile": [200, (b) => ({ ...mine, show: { contribs: b.show_contribs, arenas: b.show_arenas } })],
+    },
+  });
+  const f = async (path, init) => {
+    if (path === "/api/foundry?made_by=Nova&page=2") {
+      await slow;
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ items: [{ fid: "f2", kind: "map", name: "Two" }], next: null }) };
+    }
+    return base(path, init);
+  };
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  void $("#pp-contrib-more").click(); // page 2, answered late
+  await settle(5);
+  await $("#pp-edit-open").click();
+  $("#pp-show-contribs").checked = true;
+  await $("#pp-edit").fire("submit");
+  await settle();
+  release();
+  await settle();
+  assert.deepEqual($("#pp-contrib-list").children.map((li) => li.querySelector(".pp-tile-name").textContent), ["One"]);
+});

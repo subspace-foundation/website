@@ -99,6 +99,7 @@ export function mount(doc = document, env = {}) {
   let wallNext = 0;
   let wallShown = 0;
   let contribPage = 1;
+  let contribTicket = 0; // the latest contributions read: an older answer is dropped
   let avatarWas = ""; // the avatar choice the edit form opened with
   const profilePath = () => `/api/profiles/${encodeURIComponent(profile.name)}`;
   const isMe = (name) => myNames.some((n) => n.toLowerCase() === String(name).toLowerCase());
@@ -117,7 +118,7 @@ export function mount(doc = document, env = {}) {
 
   async function drawAvatar() {
     const old = $("#pp-avatar");
-    const canvas = iconCanvas(doc, 96, profile.avatar ? `${profile.name}'s ship` : "");
+    const canvas = iconCanvas(doc, 96, profile.avatar ? `${isolate(profile.name)}'s ship` : "");
     canvas.id = "pp-avatar";
     canvas.className = "pp-avatar";
     if (!profile.avatar) canvas.setAttribute("aria-hidden", "true");
@@ -173,10 +174,12 @@ export function mount(doc = document, env = {}) {
   async function loadContribs(more) {
     const p = profile;
     if (!p.show.contribs && !p.mine) { $("#pp-contribs").hidden = true; return; }
+    const mine = ++contribTicket;
     if (!more) { contribPage = 1; $("#pp-contrib-list").replaceChildren(); }
     const moreTiles = $("#pp-contrib-more");
     moreTiles.disabled = true;
     const r = await call(`/api/foundry?made_by=${encodeURIComponent(p.name)}&page=${contribPage}`);
+    if (mine !== contribTicket) return;
     moreTiles.disabled = false;
     if (!r.ok || !r.data || !Array.isArray(r.data.items)) return;
     $("#pp-contribs").hidden = false;
@@ -250,7 +253,7 @@ export function mount(doc = document, env = {}) {
     btn.disabled = false;
     if (!r.ok || !r.data) { say($("#pp-edit-msg"), failWords(r)); return; }
     const before = profile.show;
-    profile = r.data;
+    profile = { ...r.data, show: r.data.show || {}, mine: profile.mine, staff: profile.staff };
     closeEdit();
     renderHead();
     say($("#pp-state"), "Profile saved.", "ok");
@@ -292,14 +295,14 @@ export function mount(doc = document, env = {}) {
     if (canPost) {
       const b = el("button", "btn-text pp-reply-btn", "Reply");
       b.type = "button";
-      b.setAttribute("aria-label", `Reply to ${m.author}`);
+      b.setAttribute("aria-label", `Reply to ${isolate(m.author)}`);
       b.addEventListener("click", () => replyBox(thread || li, m));
       tools.append(b);
     }
     if (m.can_remove) {
       const x = el("button", "btn-text pp-remove-btn", "Remove");
       x.type = "button";
-      x.setAttribute("aria-label", `Remove ${m.author}'s message`);
+      x.setAttribute("aria-label", `Remove ${isolate(m.author)}'s message`);
       x.addEventListener("click", async () => {
         x.disabled = true;
         const r = await call(`${profilePath()}/wall/${m.id}`, { method: "DELETE" });
@@ -330,8 +333,9 @@ export function mount(doc = document, env = {}) {
     ta.rows = 2;
     ta.maxLength = wallMax;
     ta.setAttribute("dir", "auto");
-    ta.setAttribute("aria-label", `Reply to ${m.author}`);
-    ta.value = isMe(m.author) ? "" : `@${m.author} `;
+    ta.setAttribute("aria-label", `Reply to ${isolate(m.author)}`);
+    // not one of the viewer's names, nor a name that has changed hands (it would mention its new holder)
+    ta.value = isMe(m.author) || !m.author_linked ? "" : `@${m.author} `;
     const row = el("div", "pp-wall-row");
     const note = el("p", "formmsg");
     note.setAttribute("role", "status");
@@ -406,7 +410,7 @@ export function mount(doc = document, env = {}) {
     }
     $("#pp-wall-text").maxLength = wallMax;
     $("#pp-wall-text").setAttribute("placeholder", profile.mine
-      ? "Write on your wall (type @ to mention a pilot)" : `Leave ${profile.name} a message (type @ to mention a pilot)`);
+      ? "Write on your wall (type @ to mention a pilot)" : `Leave ${isolate(profile.name)} a message (type @ to mention a pilot)`);
     wallLeft();
     if (!more) showLinkedPost();
   }
