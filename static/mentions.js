@@ -16,20 +16,19 @@ export function mentionParts(text, names) {
   const s = String(text ?? "");
   const found = [...new Set((names ?? []).filter((n) => typeof n === "string" && n))]
     .sort((a, b) => b.length - a.length);
-  const lower = s.toLowerCase();
+  // compared at each "@" in the text itself, so the cuts are where the text has them
+  const same = (i, n) => s.slice(i + 1, i + 1 + n.length).toLowerCase() === n.toLowerCase();
   const parts = [];
-  let at = 0;
-  while (at < s.length) {
-    let best = -1, who = null;
-    for (const n of found) {
-      const i = lower.indexOf("@" + n.toLowerCase(), at);
-      if (i >= 0 && (best < 0 || i < best)) { best = i; who = n; }
-    }
-    if (best < 0) { parts.push({ text: s.slice(at) }); break; }
-    if (best > at) parts.push({ text: s.slice(at, best) });
-    parts.push({ text: s.slice(best, best + who.length + 1), name: who });
-    at = best + who.length + 1;
+  let at = 0, from = 0;
+  for (let i = s.indexOf("@"); i >= 0; i = s.indexOf("@", i + 1)) {
+    if (i < from) continue;
+    const who = found.find((n) => same(i, n));
+    if (!who) continue;
+    if (i > at) parts.push({ text: s.slice(at, i) });
+    parts.push({ text: s.slice(i, i + who.length + 1), name: who });
+    at = from = i + who.length + 1;
   }
+  if (at < s.length) parts.push({ text: s.slice(at) });
   return parts;
 }
 
@@ -65,7 +64,7 @@ export function attachMentions(doc, field, env = {}) {
   pop.setAttribute("role", "listbox");
   pop.hidden = true;
   field.insertAdjacentElement?.("afterend", pop);
-  let start = -1, items = [], pick = 0, ticket = 0;
+  let start = -1, items = [], pick = 0, ticket = 0, chosen = false;
   const close = () => { pop.hidden = true; items = []; };
   function render() {
     pop.replaceChildren(...items.map((n, i) => {
@@ -84,10 +83,12 @@ export function attachMentions(doc, field, env = {}) {
     const pos = start + n.length + 2;
     field.setSelectionRange?.(pos, pos);
     close();
+    chosen = true; // the name is in: no list for it
     field.dispatchEvent(new Event("input", { bubbles: true }));
     field.focus();
   }
   field.addEventListener("input", async () => {
+    if (chosen) { chosen = false; ticket++; return close(); }
     const t = typedMention(field.value, field.selectionStart ?? field.value.length);
     if (!t) return close();
     start = t.start;

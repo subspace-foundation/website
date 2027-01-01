@@ -71,7 +71,7 @@
 .pp-wall-row .hint { margin: 0 auto 0 0; }
 .pp-as { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); margin-right: auto; }
 .acct-form .pp-as label { margin: 0; font-weight: 400; color: var(--muted); }
-.pp-wall-form .formmsg { margin-top: 10px; }
+.pp-wall-msg { margin: -12px 0 20px; }
 .pp-wall-note { margin: 0 0 24px; }
 .pp-posts, .pp-replies { list-style: none; margin: 0; padding: 0; }
 .pp-post { padding: 16px 0; border-top: 1px solid var(--line); scroll-margin-top: 96px; }

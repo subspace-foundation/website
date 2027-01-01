@@ -16,7 +16,7 @@
       <section class="pp-head" aria-labelledby="pp-name">
         <canvas class="pp-avatar" id="pp-avatar" width="96" height="96" aria-hidden="true"></canvas>
         <div class="pp-who">
-          <h1 class="h1 pp-name" id="pp-name"></h1>
+          <h1 class="h1 pp-name" id="pp-name" dir="auto"></h1>
           <p class="pp-since" id="pp-since"></p>
         </div>
         <p class="pp-bio" id="pp-bio" dir="auto" hidden></p>
@@ -80,8 +80,8 @@
             <span class="hint num" id="pp-wall-left"></span>
             <button class="btn btn-primary btn-sm" type="submit" id="pp-wall-post">Post</button>
           </div>
-          <p class="formmsg" id="pp-wall-msg" role="status"></p>
         </form>
+        <p class="formmsg pp-wall-msg" id="pp-wall-msg" role="status"></p>
         <p class="hint pp-wall-note" id="pp-wall-note" hidden></p>
         <ol class="pp-posts" id="pp-posts"></ol>
         <p class="hint" id="pp-wall-none" hidden>No messages yet.</p>

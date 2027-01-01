@@ -287,3 +287,99 @@ test("sections the pilot turned off are neither shown nor read", async () => {
   assert.equal($("#pp-arenas").hidden, true);
   assert.ok(!f.calls.some((c) => c.key.includes("/api/foundry") || c.key.includes("/api/arenas")));
 });
+
+test("a failed wall read says so, signed out too", async () => {
+  const f = site(profile(), { names: [], more: { "GET /api/profiles/Nova/wall": [500, null] } });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-wall").hidden, false);
+  assert.equal($("#pp-wall-form").hidden, true);
+  assert.match($("#pp-wall-msg").textContent, /went wrong on our side/);
+  let up = $("#pp-wall-msg");
+  while (up && up !== $("#pp-wall-form")) up = up.parent || null;
+  assert.equal(up, null, "the message is not inside the hidden form");
+});
+
+test("staff keep their box after moderating, whatever the answer says of the viewer", async () => {
+  const p = profile({ staff: true });
+  const f = site(p, {
+    more: { "POST /api/admin/profiles/Nova": [200, (b) => {
+      const { mine, staff, ...rest } = { ...p, hidden: Boolean(b.hidden) };
+      return rest;
+    }] },
+  });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  await $("#pp-mod-hide").click();
+  await settle();
+  assert.equal($("#pp-mod").hidden, false);
+  assert.equal($("#pp-mod-msg").textContent, "Profile hidden.");
+  assert.equal($("#pp-mod-hide").textContent, "Show profile");
+});
+
+test("a failed profile read says what went wrong, not that there is no such pilot", async () => {
+  const f = routes({ "GET /api/profiles/Nova": [503, null], "GET /api/me": signedOut });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-missing").hidden, true);
+  assert.equal($("#pp-page").hidden, true);
+  assert.match($("#pp-state").textContent, /went wrong on our side/);
+});
+
+test("a message with a broken date still shows, with the rest of the page", async () => {
+  const posts = [post(3, "Vega", "Hi.", { created_at: null }), post(2, "Orion", "Yo.", { created_at: "x" })];
+  const { $ } = await openPilot(mount, site(profile(), { posts }), "?name=Nova");
+  assert.equal($("#pp-posts").children.length, 2);
+  assert.equal($("#pp-page").hidden, false);
+  assert.equal($("#pp-state").textContent, "");
+});
+
+test("a refused removal keeps the message and says why", async () => {
+  const f = site(profile(), {
+    posts: [post(5, "Vega", "Bye.", { can_remove: true })],
+    more: { "DELETE /api/profiles/Nova/wall/5": [404, { error: { code: "no_such_post", message: "That message is gone." } }] },
+  });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  await $("#pp-posts").children[0].button("Remove").click();
+  await settle();
+  assert.equal($("#pp-posts").children.length, 1);
+  assert.equal($("#pp-wall-msg").textContent, "That message is gone.");
+  assert.equal($("#pp-posts").children[0].button("Remove").disabled, false);
+});
+
+test("the owner of a hidden profile is told so", async () => {
+  const { $ } = await openPilot(mount, site(profile({ mine: true, hidden: true }), { names: ["Nova"] }), "?name=Nova");
+  assert.equal($("#pp-hidden").hidden, false);
+  assert.equal($("#pp-mod").hidden, true, "not staff");
+});
+
+test("saving without touching the avatar leaves it as it is", async () => {
+  const mine = profile({ mine: true, avatar: true, avatar_id: "gone1", max: { bio: 500 },
+    choices: [{ id: "k3v9q2", name: "Red", sheet: "ship2" }] });
+  const f = site(mine, { names: ["Nova"], more: { "POST /api/me/profile": [200, (b) => ({ ...mine, bio: b.bio })] } });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  await $("#pp-edit-open").click();
+  assert.equal($("#pp-bio-field").maxLength, 500, "the service's limit");
+  assert.equal($("#pp-avatar-field").children[1].textContent, "\u2068Red\u2069 (ship2)", "the name is isolated");
+  $("#pp-bio-field").value = "New bio.";
+  await $("#pp-edit").fire("submit");
+  await settle();
+  const sent = f.calls.find((c) => c.key === "POST /api/me/profile");
+  assert.equal("avatar" in sent.body, false);
+});
+
+test("arenas without a zone id are left out", async () => {
+  const f = site(profile(), { more: { "GET /api/arenas?owner=Nova&limit=100": [200, { arenas: [
+    { zone: { id: "z1", name: "W" }, arena: "a" }, { zone: null, arena: "b" }, { zone: { id: "bad id" }, arena: "c" }] }] } });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-arena-list").children.length, 1);
+});
+
+test("a second linked message replaces the first one's mark", async () => {
+  const win = { on: {}, addEventListener(ev, f) { this.on[ev] = f; } };
+  const p = (await import("./pilot-dom.mjs")).pilotPage();
+  const loc = { search: "?name=Nova", hash: "#post-7", pathname: "/pilot/", href: "https://subspacefoundation.com/pilot/?name=Nova#post-7" };
+  await mount(p.doc, { fetch: site(profile(), { posts: [post(7, "Vega", "A."), post(6, "Orion", "B.")] }), location: loc, window: win, history: { replaceState() {} } });
+  await settle();
+  loc.hash = "#post-6";
+  win.on.hashchange();
+  assert.doesNotMatch(p.$("#post-7").className, /pp-linked/);
+  assert.match(p.$("#post-6").className, /pp-linked/);
+});

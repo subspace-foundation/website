@@ -18,6 +18,10 @@ import { iconCanvas, iconFrom } from "./sprites.js";
 import { mentionText, attachMentions, pilotHref } from "./mentions.js";
 import { zoneWords } from "./arena-directory.js";
 
+const ZONE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** A name kept apart from the text around it where no element can be (an option's label). */
+const isolate = (s) => `\u2068${s}\u2069`;
+
 export const BIO_MAX = 280;
 export const WALL_MAX = 300;
 const FOUNDRY_PAGE = "/foundry/";
@@ -95,6 +99,7 @@ export function mount(doc = document, env = {}) {
   let wallNext = 0;
   let wallShown = 0;
   let contribPage = 1;
+  let avatarWas = ""; // the avatar choice the edit form opened with
   const profilePath = () => `/api/profiles/${encodeURIComponent(profile.name)}`;
   const isMe = (name) => myNames.some((n) => n.toLowerCase() === String(name).toLowerCase());
 
@@ -119,7 +124,7 @@ export function mount(doc = document, env = {}) {
     old.replaceWith(canvas);
     if (!profile.avatar) { drawInitial(canvas, profile.name); return; }
     try {
-      const r = await fetchImpl(`${profilePath()}/avatar`, { method: "GET", credentials: "same-origin" });
+      const r = await fetchImpl(`${profilePath()}/avatar`, { method: "GET", credentials: "same-origin", cache: "no-store" });
       if (!r.ok) throw new Error("no avatar");
       // a ship sheet: 10 by 4 frames, the first nose-up; it turns while the pointer is on it
       const drawn = await iconFrom(doc, canvas, new Uint8Array(await r.arrayBuffer()), "ship1", { target: canvas, still });
@@ -151,12 +156,13 @@ export function mount(doc = document, env = {}) {
     const r = await call(`/api/arenas?owner=${encodeURIComponent(p.name)}&limit=100`);
     const list = $("#pp-arena-list");
     if (!r.ok || !r.data || !Array.isArray(r.data.arenas)) { list.replaceChildren(); $("#pp-arena-none").hidden = false; return; }
-    list.replaceChildren(...r.data.arenas.filter((a) => a && typeof a.arena === "string").map((a) => {
+    const fit = (a) => a && typeof a.arena === "string" && a.zone && typeof a.zone.id === "string" && ZONE_ID.test(a.zone.id);
+    list.replaceChildren(...r.data.arenas.filter(fit).map((a) => {
       const li = el("li", "pp-chip");
       // to the zone's arena page, which has the arena's pitch, players and Join
       const link = el("a", "pp-chip-link");
-      link.href = `/arenas/?zone=${encodeURIComponent(a.zone && a.zone.id || "")}`;
-      const zone = el("bdi", "", zoneWords(a.zone || {}));
+      link.href = `/arenas/?zone=${encodeURIComponent(a.zone.id)}`;
+      const zone = el("bdi", "", zoneWords(a.zone));
       link.append(el("bdi", "", a.arena), el("span", "pp-chip-zone", " · "), zone);
       li.append(link);
       return li;
@@ -168,7 +174,10 @@ export function mount(doc = document, env = {}) {
     const p = profile;
     if (!p.show.contribs && !p.mine) { $("#pp-contribs").hidden = true; return; }
     if (!more) { contribPage = 1; $("#pp-contrib-list").replaceChildren(); }
+    const moreTiles = $("#pp-contrib-more");
+    moreTiles.disabled = true;
     const r = await call(`/api/foundry?made_by=${encodeURIComponent(p.name)}&page=${contribPage}`);
+    moreTiles.disabled = false;
     if (!r.ok || !r.data || !Array.isArray(r.data.items)) return;
     $("#pp-contribs").hidden = false;
     $("#pp-contribs-h").textContent = p.show.contribs ? "Foundry contributions" : "Foundry contributions (hidden from others)";
@@ -202,16 +211,18 @@ export function mount(doc = document, env = {}) {
   function openEdit() {
     const p = profile;
     $("#pp-bio-field").value = p.bio || "";
+    $("#pp-bio-field").maxLength = p.max?.bio || BIO_MAX;
     countBio();
     const sel = $("#pp-avatar-field");
     const none = el("option", "", "None");
     none.value = "";
     sel.replaceChildren(none, ...(p.choices || []).map((c) => {
-      const o = el("option", "", `${c.name} (${c.sheet})`);
+      const o = el("option", "", `${isolate(c.name)} (${c.sheet})`);
       o.value = c.id;
       return o;
     }));
     sel.value = p.avatar_id || "";
+    avatarWas = sel.value;
     $("#pp-show-contribs").checked = Boolean(p.show.contribs);
     $("#pp-show-arenas").checked = Boolean(p.show.arenas);
     say($("#pp-edit-msg"), "");
@@ -226,13 +237,16 @@ export function mount(doc = document, env = {}) {
     e.preventDefault();
     const btn = $("#pp-edit-save");
     btn.disabled = true;
-    const r = await call("/api/me/profile", { method: "POST", body: {
+    const body = {
       name: profile.name,
       bio: $("#pp-bio-field").value,
-      avatar: $("#pp-avatar-field").value || null,
       show_contribs: $("#pp-show-contribs").checked,
       show_arenas: $("#pp-show-arenas").checked,
-    } });
+    };
+    // the avatar only when it was changed: one whose Armory item is gone isn't in the list
+    const avatar = $("#pp-avatar-field").value;
+    if (avatar !== avatarWas) body.avatar = avatar || null;
+    const r = await call("/api/me/profile", { method: "POST", body });
     btn.disabled = false;
     if (!r.ok || !r.data) { say($("#pp-edit-msg"), failWords(r)); return; }
     const before = profile.show;
@@ -247,7 +261,8 @@ export function mount(doc = document, env = {}) {
   async function moderate(change) {
     const r = await call(`/api/admin/profiles/${encodeURIComponent(profile.name)}`, { method: "POST", body: change });
     if (!r.ok || !r.data) { say($("#pp-mod-msg"), failWords(r)); return; }
-    profile = { ...r.data, mine: profile.mine };
+    // the viewer is the same: keep what the page knows of them
+    profile = { ...r.data, mine: profile.mine, staff: profile.staff };
     say($("#pp-mod-msg"), change.clear_bio ? "Bio cleared." : profile.hidden ? "Profile hidden." : "Profile shown.", "ok");
     renderHead();
   }
@@ -270,7 +285,8 @@ export function mount(doc = document, env = {}) {
     li.dataset.id = String(m.id);
     const head = el("div", "pp-post-head");
     const when = el("time", "pp-when", stampWords(m.created_at));
-    when.setAttribute("datetime", new Date(m.created_at * 1000).toISOString());
+    const at = new Date(m.created_at * 1000);
+    if (!Number.isNaN(at.getTime())) when.setAttribute("datetime", at.toISOString());
     head.append(authorNode(m), when);
     const tools = el("span", "pp-tools");
     if (canPost) {
@@ -364,8 +380,12 @@ export function mount(doc = document, env = {}) {
   async function loadWall(more) {
     let path = `${profilePath()}/wall`;
     if (more && wallNext) path += `?before=${wallNext}`;
+    const moreBtn = $("#pp-wall-more");
+    moreBtn.disabled = true;
     const r = await call(path);
+    moreBtn.disabled = false;
     if (!r.ok || !r.data || !Array.isArray(r.data.posts)) { say($("#pp-wall-msg"), failWords(r)); $("#pp-wall").hidden = false; return; }
+    say($("#pp-wall-msg"), "");
     $("#pp-wall").hidden = false;
     canPost = Boolean(r.data.can_post);
     wallMax = r.data.max || WALL_MAX;
@@ -382,7 +402,7 @@ export function mount(doc = document, env = {}) {
     if (!canPost) {
       const a = el("a", "link", "Sign in");
       a.href = signInHref(loc.href);
-      note.replaceChildren(a, ` to leave ${profile.name} a message.`);
+      note.replaceChildren(a, " to leave ", el("bdi", "", profile.name), " a message.");
     }
     $("#pp-wall-text").maxLength = wallMax;
     $("#pp-wall-text").setAttribute("placeholder", profile.mine
@@ -393,6 +413,7 @@ export function mount(doc = document, env = {}) {
 
   /** /pilot/?name=<name>#post-<id> (from a notification): that message, brought into view. */
   function showLinkedPost() {
+    for (const old of root.querySelectorAll(".pp-linked")) old.className = old.className.replace(/\s*pp-linked/g, "");
     const id = postOf(loc.hash);
     const li = id && root.querySelector(`#post-${id}`);
     if (!li) return;
@@ -431,7 +452,8 @@ export function mount(doc = document, env = {}) {
     const [r, me] = await Promise.all([call(`/api/profiles/${encodeURIComponent(asked)}`), call("/api/me")]);
     if (!r.ok || !r.data) {
       if (r.status === 404) return missing("");
-      return missing(failWords(r));
+      // not an answer about the pilot: say what went wrong, and no more
+      return say($("#pp-state"), failWords(r));
     }
     profile = r.data;
     myNames = me.ok && me.data && Array.isArray(me.data.names)
@@ -467,5 +489,6 @@ export function mount(doc = document, env = {}) {
   $("#pp-wall-more").addEventListener("click", () => loadWall(true));
   attachMentions(doc, $("#pp-wall-text"), { fetch: fetchImpl });
   win.addEventListener?.("hashchange", showLinkedPost);
-  return load();
+  // a fault drawing the page is said on it; what is already drawn stays
+  return load().catch(() => say($("#pp-state"), "This page could not be shown. Try again in a minute."));
 }
