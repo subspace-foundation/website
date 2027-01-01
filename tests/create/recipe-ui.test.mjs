@@ -2252,7 +2252,7 @@ test("a hand edit to one of the sound set's rules makes it the author's, and the
   t.ed.change((d) => { d.rules[0].actions[0].volume = 0.5; });
   await t.settle();
   await turn(t, "A goal is scored");
-  const said = /The sound set's rules were changed by hand, so r1, r2 are yours now: these answers make new rules beside them\. Delete one set in the When tab if you don't want both\./;
+  const said = /The sound set's rules were changed by hand, so rules r1 and r2 are yours now: these answers make new rules beside them\. Delete one set in the When tab if you don't want both\./;
   assert.match(t.host.textContent, said);
   assert.equal(t.ed.design.rules.find((r) => r.id === "r1").actions[0].volume, 0.5, "the author's rule is kept as they left it");
   assert.deepEqual(t.ed.design.rules.map((r) => r.when), ["kill.mine", "death", "kill.mine", "death", "goal"], "and the answers' own beside it");
@@ -2263,6 +2263,11 @@ test("a hand edit to one of the sound set's rules makes it the author's, and the
   t.ed.redo();
   await t.settle();
   assert.match(t.host.textContent, said);
+  // The author deletes one of their two: the note names the one left, at once.
+  t.ed.change((d) => { d.rules.splice(d.rules.findIndex((r) => r.id === "r2"), 1); });
+  await t.settle();
+  assert.match(t.host.textContent, /so rule r1 is yours now: these answers make new rules beside it\./);
+  assert.doesNotMatch(t.host.textContent, /r1 and r2/);
 });
 
 test("the split note stays while any of the sound set's rules is left: its first deleted, another changed", async () => {
@@ -2271,7 +2276,7 @@ test("the split note stays while any of the sound set's rules is left: its first
   t.ed.change((d) => { d.rules.shift(); d.rules[0].actions[0].volume = 0.3; });
   await t.settle();
   await turn(t, "A goal is scored");
-  assert.match(t.host.textContent, /The sound set's rules were changed by hand, so r2 is yours now: these answers make new rules beside them\./,
+  assert.match(t.host.textContent, /The sound set's rules were changed by hand, so rule r2 is yours now: these answers make new rules beside it\./,
     "r1 is the new set's now: it took the deleted rule's id");
   assert.deepEqual(t.ed.design.rules.map((r) => [r.id, r.when]), [["r2", "death"], ["r1", "kill.mine"], ["r3", "death"], ["r4", "goal"]]);
   assert.equal(t.ed.design.rules.find((r) => r.id === "r2").actions[0].volume, 0.3);

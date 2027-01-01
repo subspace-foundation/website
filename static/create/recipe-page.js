@@ -201,7 +201,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     if (applying) return; // the rebuild records its state and brings its own files in
     track();
     syncFiles();
-    if (split && !finished && splitShown !== splitOn()) render(); // Undo past the split, or back
+    if (split && !finished && (splitShown !== splitOn() || (splitShown && splitRules && splitSaid !== splitNote()))) render(); // Undo past the split, or back; one of its rules deleted
     else if (!finished && tryBoard !== null && tryBoard !== hasBoard()) render(); // the board's group came back, or went
     else if (finished && madeWarn) { madeWarn.textContent = stillNamed(); madeWarn.hidden = !madeWarn.textContent; }
     else refresh(); // the warning, as the design now is
@@ -224,6 +224,13 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const there = new Set((ed().design.rules || []).map((r) => r.id));
     return (splitRules || []).filter((id) => there.has(id) && !mine.has(id));
   };
+  // The note for a split set of rules: "rule r2 is", "rules r1 and r2 are", "rules r1, r2 and r3 are".
+  const splitNote = () => {
+    const left = splitLeft();
+    const list = left.length > 1 ? `rules ${left.slice(0, -1).join(", ")} and ${left.at(-1)} are` : `rule ${left[0]} is`;
+    return `The ${recipe.noun}'s rules were changed by hand, so ${list} yours now: these answers make new rules beside ${left.length > 1 ? "them" : "it"}. Delete one set in the When tab if you don't want both.`;
+  };
+  let splitSaid = ""; // the note as drawn, so a rule deleted or brought back redraws it
   // The pack's grid fonts, less the one this recipe made (offered as its number style already).
   const packFonts = () => { const mine = ours()?.files || []; return fonts().map((f) => f.path).filter((p) => !mine.includes(p)); };
   const problems = () => recipe.problems(answers);
@@ -984,7 +991,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       msg,
       el("p", { class: "c2-rnav" }, back, nextBtn),
       ...((splitShown = splitOn()) ? [el("p", { class: "c2-note", textContent: splitRules
-        ? `The ${recipe.noun}'s rules were changed by hand, so ${splitLeft().join(", ")} ${splitLeft().length > 1 ? "are" : "is"} yours now: these answers make new rules beside them. Delete one set in the When tab if you don't want both.`
+        ? (splitSaid = splitNote())
         : `${split} was changed by hand, so it's yours now: these answers make a new ${recipe.noun} beside it. Delete one in the Design tab if you don't want both.` })] : []),
       el("p", { class: "c2-note", textContent: `The ${recipe.noun}'s parts are rebuilt from these answers, so finish here before changing them by hand. A part of it you delete comes back with the next answer.` }),
     );
