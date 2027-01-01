@@ -110,10 +110,23 @@ test("the inspector's list follows an Image pick, which doesn't redraw the inspe
   assert.equal(badgeOf($, "pic"), null, "a plain image mends it");
   assert.equal($("e-look-reasons"), null, "and the list goes with the badge");
   assert.equal($("e-f-asset"), pick, "the inspector wasn't redrawn: its select is the same one");
-  pick.value = "\u0000look:skin/flag.png";
+  await settled($);
+});
+
+test("a pick that mends one of two look problems leaves the other listed", async () => {
+  const { $, page: ed } = mount();
+  await open(ed, { elements: [{ id: "pic", kind: "image", layer: "hud", x: 0, y: 0,
+    asset: { set: "skin", file: "flag.png", default: "assets/skin/red/flag.png" }, opts: { tint: { look: "glow", default: "#FFFFFF" } } }] },
+    [{ path: "assets/a.png", data: IMG }, { path: "assets/skin/red/other.png", data: IMG }], SKIN);
+  rowOf($, "pic").all().find((e) => e.className === "c2-lname").click();
+  const TINT = "Tint: The look has no setting glow now, so this draws its default.";
+  assert.deepEqual(listText($), [TINT, BROKEN]);
+  const pick = $("e-f-asset");
+  pick.value = "assets/a.png";
   await pick.fire("change");
-  assert.ok(badgeOf($, "pic"), "the broken variant is back");
-  assert.deepEqual(listText($), [BROKEN], "and so is the list, without a redraw");
+  assert.equal($("e-f-asset"), pick, "no redraw");
+  assert.ok(badgeOf($, "pic"), "still a problem");
+  assert.deepEqual(listText($), [TINT], "only the one left");
   await settled($);
 });
 
