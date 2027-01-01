@@ -206,11 +206,13 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     else if (finished && madeWarn) { madeWarn.textContent = stillNamed(); madeWarn.hidden = !madeWarn.textContent; }
     else refresh(); // the warning, as the design now is
   });
-  let split = null; // the id of a last build left to the author, for the note
+  let split = null; // the id of a last build left to the author, for the note: its first part, or its first rule when it has no parts
+  let splitRule = false;
   let splitShown = false;
   // The note shows while the design holds that part and the build it shows isn't it (Undo past the
   // split gives it back to the recipe).
-  const splitOn = () => !!split && (ed().design.elements || []).some((e) => e.id === split) && cur?.elements[0]?.id !== split;
+  const firstOf = (b) => (b?.elements.length ? b.elements[0].id : b?.rules[0]?.id ?? null);
+  const splitOn = () => !!split && (ed().design[splitRule ? "rules" : "elements"] || []).some((e) => e.id === split) && firstOf(cur) !== split;
   // The pack's grid fonts, less the one this recipe made (offered as its number style already).
   const packFonts = () => { const mine = ours()?.files || []; return fonts().map((f) => f.path).filter((p) => !mine.includes(p)); };
   const problems = () => recipe.problems(answers);
@@ -299,12 +301,13 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       remember(p); // also when the design held it already (no change)
       followSplits();
       syncFiles();
-      const splitNow = before?.changed ? owner?.elements[0]?.id ?? null : null;
+      const splitNow = before?.changed ? firstOf(owner) : null;
+      const splitNowRule = !!splitNow && !owner.elements.length;
       parts = p;
       behind = false;
       note = "";
       // The note on a part left to the author is new: draw the step again to show it.
-      if (splitNow) { split = splitNow; render(); } else refresh();
+      if (splitNow) { split = splitNow; splitRule = splitNowRule; render(); } else refresh();
     }).catch((e) => fail(`The recipe couldn't make that: ${e.message}`));
     return busy;
   }
@@ -800,7 +803,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   const EVENT_QUESTIONS = {
     moments: () => [
       field("Moments", el("div", { class: "c2-rmoments", role: "group", "aria-label": "Moments" }, ...EVENT_MOMENTS.map(eventMoment)),
-        `Pick up to ${EVENT_MAX}. Each plays once when its moment comes: My streak on the kill that reaches it, A kill that isn't mine on every other kill (your own death too), an arena message on each message that contains your text.`),
+        `Pick up to ${EVENT_MAX}. Each plays once when its moment comes. A streak's sound plays on the kill that reaches it; a kill that isn't mine, on every kill you don't make (your own death too); an arena message's, on each message that contains your text. The When tab's sound meter counts the design's other sounds too.`),
     ],
     sounds: () => [
       ...eventsOn(answers).map((m) => {
@@ -823,21 +826,22 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       return [el("p", { class: "c2-msg", textContent: "Turn on the live client to try it here: set the stage to Live client. The design is saved either way." })];
     }
     const rows = [];
+    const act = (label, onclick, note) => rows.push(el("p", { class: "c2-rinline" },
+      el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: label, onclick }), note ? el("span", { class: "muted", textContent: note }) : null));
     for (const m of eventsOn(answers)) {
       const name = eventName(m, answers);
+      if (m.id === "key") { rows.push(el("p", { class: "c2-note", textContent: `${name}: click the stage, then press it.` })); continue; }
+      if (m.id === "enter") { act(`${name}: restart the pack`, () => restart(), "the pack starts again in the arena"); continue; }
       let steps = trySteps(eventRule(m, answers));
       let note = null;
-      // A streak counts from my last death: the stage's streak starts again first (the death's own sound plays, if it has one).
-      if (m.id === "streak" && steps) { steps = [["death", ""], ...steps]; note = `a death, then ${steps.length - 1} kills`; }
-      if (!steps) {
-        rows.push(el("p", { class: "c2-note", textContent: m.id === "key"
-          ? `${name}: click the stage, then press it.`
-          : `${name}: the stage can't make this one happen; in a zone it plays each time you enter an arena.` }));
-        continue;
+      // A streak counts from my last death: the stage's streak starts again first (the death's own
+      // sound plays, if it has one), then as many kills as the streak (trySteps stops at 8).
+      if (m.id === "streak") {
+        const n = eventRule(m, answers).cond.streak_is;
+        steps = [["death", ""], ...Array.from({ length: n }, () => ["kill.mine", ""])];
+        note = `a death, then ${n} kills`;
       }
-      rows.push(el("p", { class: "c2-rinline" },
-        el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: name, onclick: () => fire({ steps, every: 0.25 }) }),
-        note ? el("span", { class: "muted", textContent: note }) : null));
+      act(name, () => fire({ steps, every: 0.25 }), note);
     }
     return rows;
   }
@@ -968,7 +972,9 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       el("div", { class: "c2-rbody", role: "group", "aria-labelledby": "r-step-title" }, ...body.filter(Boolean)),
       msg,
       el("p", { class: "c2-rnav" }, back, nextBtn),
-      ...((splitShown = splitOn()) ? [el("p", { class: "c2-note", textContent: `${split} was changed by hand, so it's yours now: these answers make a new ${recipe.noun} beside it. Delete one in the Design tab if you don't want both.` })] : []),
+      ...((splitShown = splitOn()) ? [el("p", { class: "c2-note", textContent: splitRule
+        ? `The ${recipe.noun} of rule ${split} was changed by hand, so it's yours now: these answers make new rules beside its own. Delete one set in the When tab if you don't want both.`
+        : `${split} was changed by hand, so it's yours now: these answers make a new ${recipe.noun} beside it. Delete one in the Design tab if you don't want both.` })] : []),
       el("p", { class: "c2-note", textContent: `The ${recipe.noun}'s parts are rebuilt from these answers, so finish here before changing them by hand. A part of it you delete comes back with the next answer.` }),
     );
     refresh();

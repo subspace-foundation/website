@@ -361,7 +361,7 @@ export function ruleProblems(design, { sounds = null, look = null, paths = [] } 
       if (kind === "show" && target?.kind === "feed") {
         // A feed's line fills its {vars.…} from the show that adds it, and from nothing else.
         const given = a.vars && typeof a.vars === "object" ? a.vars : {};
-        const missing = [...new Set(feedTexts(target).flatMap((t) => [...t.matchAll(VARS_TOKEN)].map((m) => m[1])))].filter((n) => given[n] === undefined);
+        const missing = [...new Set(feedTexts(target).flatMap((t) => [...t.matchAll(VARS_TOKEN)].map((m) => m[1])))].filter((n) => given[n] === undefined && !n.startsWith("_")); // _chain and the like the runtime fills itself
         if (missing.includes("brace")) out.push({ ...aat, field: "vars", message: `${a.target}'s lines keep a { as typed with {vars.brace}, and this show gives no brace: there they draw nothing in its place. Add the var brace, set to {.` });
         else if (missing.length) out.push({ ...aat, field: "vars", message: `${a.target}'s lines use {vars.${missing[0]}}, and this show gives no ${missing[0]}: there it draws as nothing.` });
       }

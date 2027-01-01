@@ -26,7 +26,7 @@ test("event sounds are listed after the kill feed, with three steps", () => {
   assert.equal(RECIPES.at(-2), KILL_FEED);
   assert.deepEqual(stepsFor(EVENT_SOUNDS, answers()).map((s) => s.id), ["moments", "sounds", "try"]);
   assert.equal(EVENT_SOUNDS.noun, "sound set");
-  assert.equal(EVENT_SOUNDS.title, "Sound set", "the start page says “Make a Sound set”");
+  assert.equal(EVENT_SOUNDS.title, "Sound set", "the start page's button is named “Make a Sound set”");
 });
 
 test("the first answers: a rising tone when I make a kill and a falling one when I die, nothing on the HUD", async () => {

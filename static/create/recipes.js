@@ -1357,7 +1357,7 @@ export const EVENT_SOUNDS = {
   noun: "sound set",
   styles: () => [],
   sample: "",
-  blurb: "Sounds on the game's moments: your kills and deaths, a streak, a goal, entering an arena, an arena message or a key. Nothing on the HUD.",
+  blurb: "Sounds on the game's moments: your kills and deaths, a streak, others' kills, a goal, a flag win, entering an arena, an arena message or a key. Nothing on the HUD.",
   steps: [
     { id: "moments", title: "Which moments", help: "Each moment you pick plays its own sound. The player's volume settings and the Packs menu's mute apply to every one." },
     { id: "sounds", title: "Sounds", help: "A sound for each moment: your own file (WAV, WA2 or Ogg Vorbis, at most 10 seconds), one of the pack's, or a tone made here." },

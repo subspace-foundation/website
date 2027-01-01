@@ -2234,7 +2234,30 @@ test("sounds: a row and a volume for each moment that's on; a pack sound is used
   assert.match(t.host.textContent, /no more than 8 start in a second/);
 });
 
-test("Try it makes each moment happen on the stage; a streak starts from a death; a key and an arena's entry say how", async () => {
+test("Try it reaches the longest streak: a death, then all ten kills", async () => {
+  const t = eventSounds();
+  await t.settle();
+  await turn(t, "My streak reaches…");
+  await t.enter("The streak", "10");
+  await t.button("Next").click();
+  await t.button("Next").click();
+  await t.button("My streak reaches 10").click();
+  assert.deepEqual(t.log.fired, [{ steps: [["death", ""], ...Array(10).fill(["kill.mine", ""])], every: 0.25 }]);
+  assert.match(t.host.textContent, /a death, then 10 kills/);
+});
+
+test("a hand edit to one of the sound set's rules makes it the author's, and the next answer says so", async () => {
+  const t = eventSounds();
+  await t.settle();
+  t.ed.change((d) => { d.rules[0].actions[0].volume = 0.5; });
+  await t.settle();
+  await turn(t, "A goal is scored");
+  assert.match(t.host.textContent, /The sound set of rule r1 was changed by hand, so it's yours now: these answers make new rules beside its own\. Delete one set in the When tab if you don't want both\./);
+  assert.equal(t.ed.design.rules.find((r) => r.id === "r1").actions[0].volume, 0.5, "the author's rule is kept as they left it");
+  assert.deepEqual(t.ed.design.rules.map((r) => r.when), ["kill.mine", "death", "kill.mine", "death", "goal"], "and the answers' own beside it");
+});
+
+test("Try it makes each moment happen on the stage; a streak starts from a death; a key says how, and entering an arena restarts the pack", async () => {
   const t = eventSounds();
   await t.settle();
   await turn(t, "My streak reaches…");
@@ -2250,8 +2273,10 @@ test("Try it makes each moment happen on the stage; a streak starts from a death
     { steps: [["kill", ""]], every: 0.25 }, { steps: [["goal", "0"]], every: 0.25 }]);
   assert.match(t.host.textContent, /a death, then 3 kills/);
   assert.match(t.host.textContent, /I press F8: click the stage, then press it\./);
-  assert.match(t.host.textContent, /I enter an arena: the stage can't make this one happen; in a zone it plays each time you enter an arena\./);
   assert.equal(t.button("I press a key"), null);
+  await t.button("I enter an arena: restart the pack").click();
+  assert.equal(t.log.restarts, 1);
+  assert.match(t.host.textContent, /the pack starts again in the arena/);
 });
 
 test("without the live client, event sounds' Try it says how to turn it on", async () => {

@@ -200,6 +200,8 @@ test("the rule checks know the kill's tokens and the feed", () => {
   assert.deepEqual(ruleProblems(design([named], [showOn("kill", "kills", { n: "1" })])).map((p) => p.message),
     ["kills's lines use {vars.who}, and this show gives no who: there it draws as nothing."], "with a format or without, the name");
   assert.deepEqual(ruleProblems(design([f], [showOn("kill", "kills")])), [], "a feed with no {vars.…} needs none");
+  const chained = feed({ feed: { ...f.feed, line: [{ text: "x{vars._chain}", color: "feed" }] } });
+  assert.deepEqual(ruleProblems(design([chained], [showOn("kill", "kills")])), [], "the runtime fills _chain itself");
   const t2 = { id: "t2", kind: "text", layer: "hud", text: "{vars.who}", visible: "shown" };
   assert.deepEqual(ruleProblems(design([t2], [showOn("kill", "t2")])), [], "only a feed's lines are checked");
   // A feed no rule shows is never shown: the When tab lists it.
@@ -266,7 +268,7 @@ test("the stage's rough width counts a { that starts no token, and what follows 
   // A text's box the same way.
   const text = (t) => layoutBoxes(design([{ id: "t", kind: "text", layer: "hud", anchor: "top-left", x: 0, y: 0, text: t }]), { width: 1024, height: 768 })[0].w;
   assert.equal(text("a { b }"), text("x".repeat(7)));
-  assert.equal(text("{team} {x"), text("x".repeat(5)));
+  assert.equal(text("{x {team}"), text("x".repeat(5)), "{x and 00: the old pattern took all of it as one token");
 });
 
 test("Turn into Lua refuses a feed and an element filled from the kill, saying why", () => {
