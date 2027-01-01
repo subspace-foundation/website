@@ -20,7 +20,7 @@ The armory is a level file, `armory.lvz`, so every player sees it, classic playe
 
 Under **Graphics**, an arena can have one pack of its own: art and sounds, and no scripts. It must be a cosmetic pack (its manifest says `cosmetic = true`), so players can turn it off. Choose the zip under **A pack (.zip)**, and press **Use this pack**.
 
-Make one in the pack creator, or find art others made on the [Foundry](/foundry/).
+For art others made, to put in one, try the [Foundry](/foundry/).
 
 ## Which to use
 

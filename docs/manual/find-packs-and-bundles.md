@@ -4,8 +4,8 @@ You don't have to make everything yourself. This site lists packs and bundles re
 
 ## Packs and bundles
 
-- A **pack** is what players download and see: a HUD, sounds, ship art. The [Packs](/packs/) page lists the packs on this site, with their size and what's inside. Each one's page has the zip, to put on your zone as [Put a pack on your zone](packs-on-your-zone) explains.
-- A **bundle** is a server module and its pack together, signed, for anything that changes how the game plays: a game mode, kill streaks, a shop. The [Bundles](/bundles/) page lists them. A bundle's page says what it adds, what players get (a pack to download, or nothing), and who signed it.
+- A pack is what players download and see: a HUD, sounds, ship art. The [Packs](/packs/) page lists the packs on this site, with their size and what's inside. Each one's page has the zip, to put on your zone as [Put a pack on your zone](packs-on-your-zone) explains.
+- A bundle is a server module and its pack together, signed, for anything that changes how the game plays: a game mode, kill streaks, a shop. The [Bundles](/bundles/) page lists them. A bundle's page says what it adds, what players get (a pack to download, or nothing), and who signed it.
 
 ## Add a bundle from its page
 
@@ -25,4 +25,6 @@ The zone fetches the bundle itself, checks it again, and installs only bundles s
 
 ## Linking your zone
 
-To manage a zone from this site, link it: on [My zones](/zones/), **Link a zone** gives a code to type in the zone. Your zone stays in charge. It checks its own staff list on every request, and either side can unlink. The [arena owners' guide](/docs/arena-owners/) covers accounts and owning arenas.
+To manage a zone from this site, link it: on [My zones](/zones/), **Link a zone** gives a code to type in the zone. The zone needs the `zonelink` module: add it to `modules.conf`, and set `Site` under `[ZoneLink]` in `global.conf`. The zone's own `global.conf` explains each setting.
+
+To add bundles from this site, the zone also needs the `features` module (remove the `;` in front of it in `modules.conf`), and `features` in `[ZoneLink]`'s `Scopes`. Without it, the site can only read: `Scopes` is `read` unless you change it. Your zone stays in charge. It checks its own staff list on every request, and either side can unlink. The [arena owners' guide](/docs/arena-owners/) covers accounts and owning arenas.

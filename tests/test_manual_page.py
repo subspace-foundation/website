@@ -6,6 +6,7 @@ real ones (sources.toml's [manual_reference]). The search index is queried with 
 script (static/manual-search.js) under node.
 """
 
+import html
 import json
 import os
 import re
@@ -148,6 +149,32 @@ def main_of(page: str) -> str:
     return page[page.index("<main"):page.index("</main>")]
 
 
+def site_labels(out: Path, skip: tuple[str, ...]) -> set[str]:
+    """Every whole label the built site's pages and the scripts they load hold, leaving out the pages
+    under `skip` and any script only they load. A label is a whole string in a script (each fixed
+    part of a template string on its own) or the whole text of an element."""
+    pages = [p for p in out.rglob("*.html") if not p.parent.relative_to(out).as_posix().startswith(skip)]
+    texts = [p.read_text("utf-8") for p in pages]
+    todo = [ROOT / src.lstrip("/") for t in texts for src in re.findall(r'<script[^>]*\bsrc="(/static/[^"]+\.m?js)"', t)]
+    seen = set()
+    while todo:
+        f = todo.pop().resolve()
+        if f in seen or not f.is_file():
+            continue
+        seen.add(f)
+        t = f.read_text("utf-8")
+        texts.append(t)
+        for d in re.findall(r'(?:from|import)\s*\(?\s*["\']((?:\.{1,2}|/static)/[^"\']+\.m?js)["\']', t):
+            todo.append(ROOT / d.lstrip("/") if d.startswith("/") else f.parent / d)
+    labels = set()
+    for t in texts:
+        for q, body in re.findall(r'(["\'`])((?:\\.|(?!\1).)*)\1', t):
+            for piece in (re.split(r"\$\{[^}]*\}", body) if q == "`" else [body]):
+                labels.add(piece.replace("\\'", "'").replace('\\"', '"').strip())
+        labels.update(html.unescape(x).strip() for x in re.findall(r">([^<>]+)<", t))
+    return labels
+
+
 class ManualPages(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -212,14 +239,17 @@ class ManualPages(unittest.TestCase):
             self.assertIn(f'href="{href}"', main_of(self.page(slug)))
 
     def test_for_zone_owners_names_only_controls_the_site_has(self):
-        # Every control the chapter names in bold is text in the site's pages or scripts (My zones, My
-        # arenas, the bundle pages), so a renamed button fails here until the chapter follows it.
-        src = "".join(p.read_text("utf-8") for p in sorted((ROOT / "static").rglob("*.js")))
-        src += "".join(p.read_text("utf-8") for p in sorted((ROOT / "templates").rglob("*.html")))
+        # Every control the chapter names in bold is a whole label on a page the site links (My zones, My
+        # arenas, the bundle pages) or in a script such a page loads, so a renamed button fails here until
+        # the chapter follows it. Pack creator 2 (/create/2/) isn't linked yet (website#629), so its labels
+        # don't count, and nor do the manual's own pages, which hold the chapter's words.
+        labels = site_labels(self.out, skip=("create/2", "docs/manual"))
+        self.assertNotIn("For the zone", labels, "only pack creator 2 has it")
+        self.assertNotIn("Reset to", labels, "part of a label is not a label")
         for slug in CHAPTERS[1]["pages"]:
             for words in re.findall(r"\*\*([^*]+)\*\*", (MANUAL / f"{slug}.md").read_text("utf-8")):
                 with self.subTest(slug, words=words):
-                    self.assertTrue(words in src, f"the site has no {words!r}")
+                    self.assertIn(words, labels, f"the site has no label {words!r}")
 
     def test_pages_lead_to_each_other_in_order(self):
         order = PAGES + ["reference"]
