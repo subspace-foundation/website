@@ -448,6 +448,22 @@ test("look values go to the running client as JSON, and its report of dropped ke
     const throws = createLiveStage({ host: {}, game: { start_preview() {}, reload_pack() {}, set_look() { throw new Error("not an object"); } }, info: {} });
     await throws.run("v1");
     assert.equal(throws.setLook({ count: "6" }), "refused", "a throw is said, not passed on");
+    // try_skin, the same way: the JSON the client gets, and what each build says.
+    const skins = [];
+    const skinGame = { start_preview() {}, reload_pack() {}, try_skin: (json) => skins.push(json) };
+    const k = createLiveStage({ host: {}, game: skinGame, info: {} });
+    assert.equal(k.has("try_skin"), true);
+    assert.equal(k.has("set_look"), false);
+    assert.equal(k.trySkin({ me: { ship: 1, sheet: 3 } }), null, "not running yet: nothing is sent");
+    await k.run("v1", "pair");
+    assert.equal(k.trySkin({ me: { ship: 1, sheet: 3 }, other: { ship: 5, sheet: 7 } }), "sent");
+    assert.equal(k.trySkin({}), "sent");
+    assert.deepEqual(skins, ['{"me":{"ship":1,"sheet":3},"other":{"ship":5,"sheet":7}}', "{}"]);
+    assert.equal(old.has("try_skin"), false);
+    assert.equal(old.trySkin({}), "unsupported", "a build before try_skin");
+    const badSkin = createLiveStage({ host: {}, game: { start_preview() {}, reload_pack() {}, try_skin() { throw new Error("no ship"); } }, info: {} });
+    await badSkin.run("v1");
+    assert.equal(badSkin.trySkin({ me: { ship: 9, sheet: 1 } }), "refused", "a throw is said, not passed on");
   } finally {
     Object.assign(globalThis, saved);
     for (const k of Object.keys(saved)) if (!had.has(k)) delete globalThis[k];
@@ -502,5 +518,5 @@ test("the event keys use only the client's preview events", () => {
   const kinds = new Set(["kill", "kill.mine", "death", "goal", "flag_victory", "arena"]);
   for (const e of EVENTS) for (const [k] of e.fire) assert.ok(kinds.has(k), k);
   assert.deepEqual(EVENTS.find((e) => e.id === "streak").fire.length, 3);
-  assert.deepEqual(SCENES.map((s) => s.id), ["solo"]);
+  assert.deepEqual(SCENES.map((s) => s.id), ["pair", "solo"], "the client's scenes, pair first so the stage starts in it");
 });

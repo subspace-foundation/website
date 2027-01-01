@@ -11,6 +11,7 @@ import { layoutBoxes, panelBoxes, panelSize, offScreenAnywhere, SCREENS } from "
 import { writeDesign, withPack, isPanelGroup, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
 import { createTryLook } from "./try-look.js";
+import { createTrySkin, sceneFor } from "./try-skin.js";
 import { createRecipePanel } from "./recipe-page.js";
 import { recipeById } from "./recipes.js";
 import { createLiveStage, detect, missingText, meterRows, soundRow, healthText, OverrunWindow, EVENTS, SCENES,
@@ -21,7 +22,7 @@ import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, w
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
 import { createFilesView, openDesign, withScripts, brokenBytes } from "./files-page.js";
 import { createLookView } from "./look-page.js";
-import { createSkinsView, sheetsToWrite, isSkinFile, rollPath } from "./skins-page.js";
+import { createSkinsView, sheetsToWrite, isSkinFile, rollPath, skinList } from "./skins-page.js";
 import { createNameEffectsView, nfxSave } from "./name-effects-page.js";
 import { assetVariantWords } from "./variants-page.js";
 import { BIND, isBinding, plainValue, settingsFor, bindTo, bindShown, shownValues, variantFiles, bindVariant,
@@ -302,6 +303,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   let mode = "live";
   let live = null;
   let livePack = null; // the pack id the client was started on
+  let liveScene = null; // the scene it was started in
   let liveProblem = null; // why the live stage can't run here, in words
   let overruns = new OverrunWindow();
   let lastStats = null; // when the last stats report came, in seconds (performance.now)
@@ -496,6 +498,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
             stageEvents.reloaded(how);
             // The client keeps tried values over a reload; a changed look may change what is sent.
             tryLook.apply();
+            // And the tried skins, drawn from the new sheets; a changed design may drop one.
+            trySkin.again();
+            skinsView.stageChanged();
           }, (e) => setHealth("over", `The client didn't take the new version: ${e.message}`));
         }
         if (!store.available) {
@@ -554,8 +559,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     onValid: (was) => {
       // The live client runs this design: it follows the new id when the next save reloads it.
       if (livePack === was) livePack = session.packId;
-      // The values tried on it move with it.
+      // The values and skins tried on it move with it.
       tryLook.moved(was, session.packId);
+      trySkin.moved(was, session.packId);
       showTitle();
       scheduleSave();
     },
@@ -915,9 +921,15 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       clientNote(info);
       if (!session || mode !== "live") return;
       livePack = session.packId;
-      await live.run(await bytesNow(), $("e-scenes").value);
+      // A client without try_skin refuses the "pair" scene, so it starts in "solo".
+      liveScene = sceneFor($("e-scenes").value, live.has("try_skin"));
+      $("e-scenes").value = liveScene;
+      await live.run(await bytesNow(), liveScene);
       // Values tried before (kept in this browser) go to the new client at once.
       tryLook.restarted();
+      // So do skins tried before it started.
+      trySkin.again();
+      skinsView.stageChanged();
       setHealth("ok", "Running your pack. The meters come once a second.");
     } catch (e) {
       unavailable(e.message);
@@ -1475,10 +1487,32 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     host: $("e-try"), el, look: lookNow, packId: () => session?.packId, storage,
     send: (values) => (!live?.started || !session ? null : livePack === session.packId ? live.setLook(values) : "other"),
   });
+  // The Skins tab's "Try on the stage": tried skins go only to a client running this pack, and last
+  // until another pack opens.
+  const trySkin = createTrySkin({
+    packId: () => session?.packId, skins: () => skinList(ed?.design), scene: () => liveScene,
+    send: (values) => (!live?.started || !session ? null : livePack === session.packId ? live.trySkin(values) : "other"),
+  });
+  // A skin is tried from its sheet as saved, so a try saves first (the save's reload sends the
+  // tried skins again, drawn from the art as it is now); the Design tab then shows the stage.
+  async function tryOnStage(sendNow) {
+    const how = sendNow();
+    clearTimeout(saveTimer);
+    const saved = save();
+    if (how === "sent") setTab("design");
+    await saved;
+  }
   let skinsReady = Promise.resolve();
   const skinsView = createSkinsView({
     host: $("s-view"), el, ed: () => ed, session: () => session,
     onArt: () => scheduleSave(), look: () => lookNow(),
+    stage: {
+      parts: trySkin.parts,
+      get tried() { return trySkin.tried; },
+      text: () => trySkin.text(),
+      tryOn: (part, skin, ship) => tryOnStage(() => trySkin.tryOn(part, skin, ship)),
+      takeOff: () => trySkin.takeOff(),
+    },
   });
   const nfxView = createNameEffectsView({ host: $("n-view"), el, ed: () => ed, session: () => session, look: () => lookNow() });
   const lookView = createLookView({

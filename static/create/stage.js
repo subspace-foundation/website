@@ -1,7 +1,7 @@
 // The pack creator's live stage: the SubSpace Foundation Client's browser build, run offline on the
 // pack being made (oss-client's preview export: start_preview, reload_pack, fire and the
-// ossPreviewStats callback; reload_pack_quiet, the stats' music and last_sound, and set_look with
-// its ossPreviewLook report where the build has them). The build puts the client at /create/client/ when it has it. Nothing
+// ossPreviewStats callback; reload_pack_quiet, the stats' music and last_sound, set_look with
+// its ossPreviewLook report, and try_skin with the "pair" scene, where the build has them). The build puts the client at /create/client/ when it has it. Nothing
 // goes over the network but fetching the client itself. The meters and the support checks are
 // plain functions, tested in node.
 
@@ -142,7 +142,12 @@ export const EVENTS = [
   { id: "flag", label: "Flag win", fire: [["flag_victory", "0 1000"]] },
   { id: "goal", label: "Goal", fire: [["goal", "0"]] },
 ];
-export const SCENES = [{ id: "solo", label: "Solo: the built-in map, your ship alone" }];
+// "pair" first, so the stage starts in it: a client without try_skin refuses it, and the page
+// starts that one in "solo" instead (try-skin.js sceneFor).
+export const SCENES = [
+  { id: "pair", label: "Pair: the built-in map, your ship and a second one parked near it" },
+  { id: "solo", label: "Solo: the built-in map, your ship alone" },
+];
 
 /** The stage's timed kills: "I kill ×N, every T s". Seconds between kills for events fired one by one. */
 export const TIMED = { n: { min: 2, max: 10, value: 3 }, every: { min: 0.2, max: 5, step: 0.1, value: 1 } };
@@ -377,6 +382,20 @@ export function createLiveStage({ host, base = "/create/client/", onStats, onLoo
       if (!started) return null;
       if (typeof game.set_look !== "function") return "unsupported";
       try { game.set_look(JSON.stringify(values)); } catch { return "refused"; }
+      return "sent";
+    },
+    /** Whether the loaded build has the preview export `name` (a function), such as "try_skin". */
+    has(name) { return typeof game?.[name] === "function"; },
+    /**
+     * Tries skins from the pack on the stage's ships: `values` is { me, other }, each
+     * { ship, sheet } (try-skin.js skinsToSend), and each call replaces the last ({} takes them
+     * off). "sent", "unsupported" for a build without try_skin, "refused" if it threw, or null
+     * while the client isn't running.
+     */
+    trySkin(values) {
+      if (!started) return null;
+      if (typeof game.try_skin !== "function") return "unsupported";
+      try { game.try_skin(JSON.stringify(values)); } catch { return "refused"; }
       return "sent";
     },
     /**

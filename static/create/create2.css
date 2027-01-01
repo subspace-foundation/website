@@ -600,6 +600,9 @@ button.c2-token:hover { border-color: var(--muted); }
 .c2-skinships label { font-size: 14px; }
 .c2-skinfield { display: grid; gap: 2px; margin-top: 10px; }
 .c2-skinfield .c2-msg:empty, .c2-skinships .c2-msg:empty { display: none; }
+.c2-skintry { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
+.c2-skintry select { flex: 1 1 8em; min-width: 0; }
+#s-try-status:empty { display: none; }
 .c2-skinzone { border-top: 1px solid var(--line); }
 .c2-skinconf {
   display: block; width: 100%; max-width: 720px; margin: 6px 0; padding: 8px 10px; resize: vertical;

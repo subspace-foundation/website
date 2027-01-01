@@ -271,7 +271,7 @@ async function readPicture(bytes) {
  * writes changes outside the design (an imported roll image). Returns { open, render, files,
  * rollOk, art, apply, ... }.
  */
-export function createSkinsView({ host, el, ed, session, onArt = () => {}, check = skinChecks, look = () => null }) {
+export function createSkinsView({ host, el, ed, session, onArt = () => {}, check = skinChecks, look = () => null, stage = null }) {
   const arts = new Map(); // skin id → its art (RGBA): the design's, or the stroke being drawn
   const synced = new Map(); // skin id → the design's art rows (joined) that `arts` holds
   const base = new Map(); // skin id → the art read from its sheet, for a design with no art rows (an undo back to it)
@@ -294,6 +294,7 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {}, check
   let message = "";
   let stroke = null; // the art before the stroke being drawn
   let last = null; // the stroke's last pixel, [x, y]: the next one is joined to it
+  let tryPart = "me", tryShip = null; // "Try on the stage": the ship chosen, and its type
 
   const skins = () => skinList(ed()?.design);
   const skinOf = (id) => skins().find((s) => s.id === id) ?? null;
@@ -768,11 +769,49 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {}, check
       oninput: (ev) => change(id, (x) => { x.squad = ev.target.value; }, `skin:${id}:squad`) }), msg("squad"), "s-squad-msg") : null;
     return el("div", { class: "c2-lkcol c2-skinmeta" },
       el("h3", { class: "c2-lkgname", textContent: "In the game" }), viewer, checksList, rollChoice,
+      ...tryBlock(s),
       el("h3", { class: "c2-lkgname", textContent: "This skin" }),
       field("Name", nameIn, msg("name"), "s-name-msg"), ships,
       field("Who may wear it", access, "", "s-access-msg"), squad,
       el("p", { class: "c2-note", textContent: `Sheet id ${id}. ${msg("id")}` }),
       el("p", {}, btn("Remove this skin", () => remove(id), { id: "s-remove" })));
+  }
+
+  /**
+   * "Try on the stage" (try-skin.js, through `stage`): the skin on your ship or the other one, as
+   * one of the ships it lists; and taking the tried skins off. None without a stage.
+   */
+  function tryBlock(s) {
+    if (!stage) return [];
+    const ships = shipsOf(s);
+    if (!ships.includes(tryShip)) tryShip = ships[0] ?? null;
+    const part = el("select", { class: "c2-in", id: "s-try-part", "aria-label": "Which ship",
+      onchange: (ev) => { tryPart = ev.target.value; render(); } },
+      ...stage.parts.map((p) => el("option", { value: p.id, textContent: p.label, selected: p.id === tryPart })));
+    const ship = el("select", { class: "c2-in", id: "s-try-ship", "aria-label": "As the ship", disabled: !ships.length,
+      onchange: (ev) => { tryShip = Number(ev.target.value); } },
+      ...ships.map((n) => el("option", { value: String(n), textContent: SHIPS[n], selected: n === tryShip })));
+    const after = (p) => Promise.resolve(p).then(() => render(), () => render());
+    tryOff = btn("Take skins off", () => after(stage.takeOff()), { id: "s-try-off" });
+    tryStatus = el("p", { class: "c2-msg", id: "s-try-status", role: "status" });
+    tryNoShip = !ships.length;
+    stageChanged();
+    return [
+      el("h3", { class: "c2-lkgname", textContent: "Try on the stage" }),
+      el("p", { class: "c2-note", textContent: "Puts the skin on a ship of the live stage, drawn as a zone has the game draw it, from the pack as saved. It stays in this browser, not in the pack." }),
+      el("div", { class: "c2-skintry" }, part, ship),
+      el("p", { class: "c2-skintry" },
+        btn("Try on the stage", () => after(stage.tryOn(tryPart, s.id, tryShip)), { id: "s-try", disabled: tryShip === null }), tryOff),
+      tryStatus,
+    ];
+  }
+
+  let tryOff = null, tryStatus = null, tryNoShip = false; // the try block's button and line, as last built
+  /** The try block's line and Take skins off, as the stage has them now, without building the tab again. */
+  function stageChanged() {
+    if (!stage || !tryStatus) return;
+    tryOff.disabled = !(stage.tried?.me || stage.tried?.other);
+    tryStatus.textContent = [tryNoShip ? "To try this skin, pick a ship that may wear it (This skin, below)." : "", stage.text()].filter(Boolean).join(" ");
   }
 
   function configBlock(list) {
@@ -805,5 +844,6 @@ export function createSkinsView({ host, el, ed, session, onArt = () => {}, check
     setTool: (t, c) => { tool = t; if (c) colour = c; },
     setMirror: (m) => { mirror = m; },
     selected: () => selected,
+    stageChanged,
   };
 }
