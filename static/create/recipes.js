@@ -518,7 +518,7 @@ export const ANCHOR_WORDS = {
  * an anchor on the bottom row, the left one for one in the left column, else the top and right.
  */
 export const stackCorner = (anchor) => {
-  const [fx, fy] = ANCHOR_FRACTION[anchor] ?? [0, 0];
+  const [fx, fy] = ANCHOR_FRACTION[anchor] ?? [1, 0];
   return `${fy === 1 ? "bottom" : "top"}-${fx === 0 ? "left" : "right"}`;
 };
 

@@ -165,6 +165,7 @@ test("the corner the client stacks a panel in when no place is free, for each an
     "top-left": "top-left", top: "top-right", "top-right": "top-right", left: "top-left", center: "top-right",
     right: "top-right", "bottom-left": "bottom-left", bottom: "bottom-right", "bottom-right": "bottom-right",
   });
+  assert.equal(stackCorner("nowhere"), "top-right", "an anchor it doesn't know: the top right, as the client's default");
 });
 
 test("beside a design's own parts the feed takes ids, a panel name and rules of its own, and its last build's again", async () => {
