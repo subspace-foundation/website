@@ -8,7 +8,7 @@ import { applyRecipe, partIds, stepsFor, digitFont, lastSecondsParts, timerSound
   STREAK_TIERS, UNDER_ENERGY, BANNER_SHAPES, BANNER_SIZES, BANNER_SOUNDS, BANNER_BURSTS, bannerSoundRoles, bannerTiers,
   SCORE_LAYOUTS, SCORE_SHAPES, SCORE_SIZES, SCORE_SOUNDS, SAMPLE_SCORES, MAX_TEAMS, NAME_MAX, FREQ_MAX, TEAM_COLORS,
   sampleScoreParts, sampleGoalText, boardShows, FEED_KILLS, FEED_NEWEST, FEED_SIZES, FEED_SOUNDS, FEED_WORD_MAX, FEED_TOP_RIGHT,
-  EVENT_MOMENTS, EVENT_STREAK, EVENT_VOLUME, eventsOn, eventRule } from "./recipes.js";
+  EVENT_MOMENTS, EVENT_STREAK, EVENT_VOLUME, EVENT_TEXT_MAX, EVENT_MAX, eventsOn, eventRule, eventName } from "./recipes.js";
 import { KEYS, trySteps } from "./rules.js";
 import { ANCHORS } from "./editor.js";
 import { TONES, wavBytes, wavePlayer, soundPath, oggPath } from "./sounds.js";
@@ -444,6 +444,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       select(label, TIMER_MOMENTS[role], m.kind, (v) => set(`${role}.kind`, v, { redraw: true })), extra));
   }
 
+  // A sound's row: what plays (none, a tone, a pack sound, a file of your own); `s.more`, if given, ends the row.
   function soundRow(s) {
     const v = answers.sounds[s.id];
     const kinds = [{ id: "none", label: "None" }, { id: "tone", label: "A tone made here" },
@@ -486,7 +487,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         ? select(`${s.label}: the sound`, sounds().map((p) => ({ id: p, label: p.replace(/^sounds\//, "") })), v.path, (p) => set(`sounds.${s.id}.path`, p))
         : null;
     const kindSel = select(s.label, kinds, v.kind, pick);
-    return field(s.label, el("div", { class: "c2-rinline" }, kindSel, extra, file));
+    return field(s.label, el("div", { class: "c2-rinline" }, kindSel, extra, file, s.more ?? null));
   }
 
   // The lettering styles as buttons, each showing the recipe's sample in it.
@@ -784,31 +785,34 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const on = answers.on[m.id] === true;
     const box = el("input", { type: "checkbox", class: "c2-check", checked: on, "aria-label": m.label });
     box.addEventListener("change", () => set(`on.${m.id}`, box.checked, { redraw: true }));
-    const param = !on ? null
+    const param = !on ? el("span")
       : m.param === "streak"
         ? el("span", { class: "c2-rinline" }, input({ type: "number", class: "c2-in c2-num", min: EVENT_STREAK.min, max: EVENT_STREAK.max, step: 1,
           value: answers.streak, inputMode: "numeric", "aria-label": "The streak" }, (v) => set("streak", Number(v))), el("span", { textContent: "kills in a row" }))
         : m.param === "text"
-          ? input({ value: answers.text, maxLength: 64, placeholder: "Round over", "aria-label": "The arena message contains" }, (v) => set("text", v))
+          ? input({ value: answers.text, maxLength: EVENT_TEXT_MAX, placeholder: "Round over", "aria-label": "The arena message contains" }, (v) => set("text", v))
           : m.param === "key"
             ? select("The key", KEYS.map((k) => ({ id: k, label: k })), answers.key, (k) => set("key", k))
-            : null;
-    return el("div", { class: "c2-rinline" }, el("label", { class: "c2-rinline" }, box, el("span", { textContent: m.label })), param);
+            : el("span");
+    return el("div", { class: "c2-rmoment" }, el("label", { class: "c2-rinline" }, box, el("span", { textContent: m.label })), param);
   }
 
   const EVENT_QUESTIONS = {
     moments: () => [
-      field("Moments", el("div", { class: "c2-rfield", role: "group", "aria-label": "Moments" }, ...EVENT_MOMENTS.map(eventMoment)),
-        "Pick up to 8. Each plays once when its moment comes: My streak on the kill that reaches it, A kill that isn't mine on every other kill (your own death too), an arena message on each message that contains your text."),
+      field("Moments", el("div", { class: "c2-rmoments", role: "group", "aria-label": "Moments" }, ...EVENT_MOMENTS.map(eventMoment)),
+        `Pick up to ${EVENT_MAX}. Each plays once when its moment comes: My streak on the kill that reaches it, A kill that isn't mine on every other kill (your own death too), an arena message on each message that contains your text.`),
     ],
     sounds: () => [
-      ...eventsOn(answers).flatMap((m) => [
-        soundRow({ id: m.id, label: m.label.replace(/…$/, "") }),
-        field(`${m.label.replace(/…$/, "")}: volume`, el("span", { class: "c2-rinline" },
+      ...eventsOn(answers).map((m) => {
+        const name = eventName(m, answers);
+        // Its volume ends the row, once there's a sound to play.
+        const volume = answers.sounds[m.id]?.kind === "none" ? null : el("span", { class: "c2-rinline" },
+          el("span", { textContent: "at" }),
           input({ type: "number", class: "c2-in c2-num", min: EVENT_VOLUME.min, max: EVENT_VOLUME.max, step: 10, value: answers.volume[m.id],
-            inputMode: "numeric", "aria-label": `${m.label.replace(/…$/, "")}: volume` }, (v) => set(`volume.${m.id}`, Number(v))),
-          el("span", { textContent: "%" }))),
-      ]),
+            inputMode: "numeric", "aria-label": `${name}: volume` }, (v) => set(`volume.${m.id}`, Number(v))),
+          el("span", { textContent: "%" }));
+        return soundRow({ id: m.id, label: name, more: volume });
+      }),
       el("p", { class: "c2-note", textContent: "Each plays through the player's own volume and mute, and the client's Packs volume; a player can mute the pack in the Packs menu. A sound that comes again while it's still playing starts over rather than playing twice, and no more than 8 start in a second." }),
     ],
     try: () => eventTry(),
@@ -820,14 +824,14 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     }
     const rows = [];
     for (const m of eventsOn(answers)) {
-      const name = m.label.replace(/…$/, "");
+      const name = eventName(m, answers);
       let steps = trySteps(eventRule(m, answers));
       let note = null;
       // A streak counts from my last death: the stage's streak starts again first (the death's own sound plays, if it has one).
       if (m.id === "streak" && steps) { steps = [["death", ""], ...steps]; note = `a death, then ${steps.length - 1} kills`; }
       if (!steps) {
         rows.push(el("p", { class: "c2-note", textContent: m.id === "key"
-          ? `${name}: click the stage, then press ${answers.key}.`
+          ? `${name}: click the stage, then press it.`
           : `${name}: the stage can't make this one happen; in a zone it plays each time you enter an arena.` }));
         continue;
       }

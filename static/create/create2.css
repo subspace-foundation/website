@@ -291,6 +291,10 @@ select.c2-in { padding-right: 4px; }
 .c2-rinline { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
 .c2-rinline .c2-in { flex: 1 1 8rem; }
 .c2-rinline .c2-num { flex: 0 0 64px; }
+/* The sound set's moments: each switch, with its setting (if it has one) in a column beside it. */
+.c2-rmoments { display: grid; grid-template-columns: max-content minmax(0, 18rem); grid-auto-rows: minmax(34px, auto); gap: 4px 12px; align-items: center; }
+.c2-rmoment { display: contents; }
+.c2-rmoments > .c2-rmoment > .c2-in { width: 100%; min-width: 0; }
 .c2-rcolour { width: 32px; height: 28px; padding: 0; border: 1px solid var(--line-2); border-radius: var(--r-s); background: var(--ground); cursor: pointer; }
 .c2-rgallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
 .c2-rstyle {

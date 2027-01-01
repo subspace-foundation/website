@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EVENT_SOUNDS, KILL_FEED, EVENT_MOMENTS, eventProblems, eventRule, eventsOn, applyRecipe, partIds, stepsFor, recipeById, RECIPES }
+import { EVENT_SOUNDS, KILL_FEED, EVENT_MOMENTS, EVENT_MAX, eventProblems, eventRule, eventsOn, applyRecipe, partIds, stepsFor, recipeById, RECIPES }
   from "../../static/create/recipes.js";
 import { ruleProblems, elementProblems, parseMoment, MOMENTS, soundKey, soundUse, SOUND_LIMITS, trySteps } from "../../static/create/rules.js";
 import { writeDesign, readDesign, withPack } from "../../static/create/design.js";
@@ -26,6 +26,7 @@ test("event sounds are listed after the kill feed, with three steps", () => {
   assert.equal(RECIPES.at(-2), KILL_FEED);
   assert.deepEqual(stepsFor(EVENT_SOUNDS, answers()).map((s) => s.id), ["moments", "sounds", "try"]);
   assert.equal(EVENT_SOUNDS.noun, "sound set");
+  assert.equal(EVENT_SOUNDS.title, "Sound set", "the start page says “Make a Sound set”");
 });
 
 test("the first answers: a rising tone when I make a kill and a falling one when I die, nothing on the HUD", async () => {
@@ -72,9 +73,9 @@ test("each moment's rule: its moment and its test", () => {
 test("every set of sounds the answers make is a design the editor, design.lua and the runtime take", async () => {
   const cases = [
     answers(),
-    answers({ on: { ...ALL, enter: false }, text: "Round over", key: "F12", streak: 2 }),
+    answers({ on: { ...ALL, enter: false, flag: false }, text: "Round over", key: "F12", streak: 2 }),
     answers({ on: { mykill: false, mydeath: false, goal: true, flag: true }, sounds: { goal: { kind: "pack", path: "sounds/goal.ogg" }, flag: { kind: "pack", path: "sounds/win.wav" } }, volume: { goal: 10, flag: 55 } }),
-    answers({ on: { ...ALL, key: false }, streak: 10, text: "x".repeat(64), sounds: Object.fromEntries(EVENT_MOMENTS.map((m) => [m.id, { kind: "pack", path: "sounds/win.wav" }])) }),
+    answers({ on: { ...ALL, key: false, flag: false }, streak: 10, text: "x".repeat(64), sounds: Object.fromEntries(EVENT_MOMENTS.map((m) => [m.id, { kind: "pack", path: "sounds/win.wav" }])) }),
   ];
   for (const a of cases) {
     assert.deepEqual(eventProblems(a), {}, JSON.stringify(a));
@@ -85,7 +86,7 @@ test("every set of sounds the answers make is a design the editor, design.lua an
     assert.deepEqual(elementProblems(design), {});
     assert.equal(runtimeNeeded(design), null, "sound rules need no newer runtime: every client plays them");
     const use = soundUse(design);
-    assert.ok(use.starts <= SOUND_LIMITS.starts && use.voices <= SOUND_LIMITS.voices, `the When tab's meters stay within the client's limits: ${JSON.stringify(use)}`);
+    assert.ok(use.starts / SOUND_LIMITS.starts < 0.9 && use.voices / SOUND_LIMITS.voices < 0.9, `the When tab's meters stay out of the red (90%): ${JSON.stringify(use)}`);
     const read = readDesign(writeDesign(withPack(design, "my.sounds")));
     assert.ok(read.ok, read.message);
     assert.deepEqual(read.design, design, "it reads back as written");
@@ -95,7 +96,7 @@ test("every set of sounds the answers make is a design the editor, design.lua an
 });
 
 test("each sound plays through the runtime's sound action only, replacing itself while it still plays", async () => {
-  const parts = await build(answers({ on: { ...ALL, key: false }, text: "Round over", sounds: { goal: { kind: "pack", path: "sounds/win.wav" }, flag: { kind: "pack", path: "sounds/win.wav" } } }),
+  const parts = await build(answers({ on: { ...ALL, key: false, enter: false }, text: "Round over", sounds: { goal: { kind: "pack", path: "sounds/win.wav" }, flag: { kind: "pack", path: "sounds/win.wav" } } }),
     blank(), { paths: ["sounds/win.wav"] });
   assert.deepEqual(Object.keys(parts).sort(), ["counters", "elements", "files", "made", "rules"], "no script: nothing plays another way");
   for (const r of parts.rules) {
@@ -108,7 +109,7 @@ test("each sound plays through the runtime's sound action only, replacing itself
   }
   // One voice per file at most: the two moments on the same pack sound share it.
   const keys = new Set(parts.rules.map((r) => r.actions[0].key));
-  assert.equal(keys.size, 7, "eight moments, two of them on one file");
+  assert.equal(keys.size, 6, "seven moments, two of them on one file");
   assert.ok(keys.size <= SOUND_LIMITS.voices, "under the client's voices");
   assert.equal(parts.rules.find((r) => r.when === "goal").actions[0].key, parts.rules.find((r) => r.when === "flag_victory").actions[0].key);
 });
@@ -155,8 +156,11 @@ test("each problem names its step", () => {
   const p = (change) => eventProblems(answers(change));
   assert.deepEqual(p({}), {});
   assert.deepEqual(p({ on: { mykill: false, mydeath: false } }), { moments: "Pick at least one moment." });
-  assert.deepEqual(p({ on: ALL, text: "Round over" }), { moments: "At most 8 moments: the client starts at most 8 of a pack's sounds a second." });
-  assert.deepEqual(p({ on: { ...ALL, goal: false }, text: "Round over" }), {}, "eight is fine");
+  const most = { moments: "At most 7 moments: the client starts at most 8 of a pack's sounds a second, and this leaves room for one more." };
+  assert.equal(EVENT_MAX, 7);
+  assert.deepEqual(p({ on: ALL, text: "Round over" }), most);
+  assert.deepEqual(p({ on: { ...ALL, goal: false }, text: "Round over" }), most, "eight is too many: the When tab would show 8 of 8 as over");
+  assert.deepEqual(p({ on: { ...ALL, goal: false, flag: false }, text: "Round over" }), {}, "seven is fine");
   assert.deepEqual(p({ on: { streak: true }, streak: 1 }), { moments: "The streak is 2 to 10 kills." });
   assert.deepEqual(p({ on: { streak: true }, streak: 11 }), { moments: "The streak is 2 to 10 kills." });
   assert.deepEqual(p({ on: { streak: true }, streak: 2.5 }), { moments: "The streak is 2 to 10 kills." });
@@ -169,7 +173,10 @@ test("each problem names its step", () => {
   assert.deepEqual(p({ volume: { mykill: 5 } }), { sounds: "A volume is 10 to 100%." });
   assert.deepEqual(p({ volume: { mykill: 101 } }), { sounds: "A volume is 10 to 100%." });
   assert.deepEqual(p({ on: { streak: true }, streak: 1, sounds: { streak: { kind: "none" } } }),
-    { moments: "The streak is 2 to 10 kills.", sounds: "Give “My streak reaches” a sound, or turn it off in Moments." });
+    { moments: "The streak is 2 to 10 kills.", sounds: "Give “My streak reaches” a sound, or turn it off in Moments." }, "a setting that isn't good yet isn't named");
+  assert.deepEqual(p({ on: { streak: true, key: true }, streak: 4, key: "F2", sounds: { streak: { kind: "none" } } }),
+    { sounds: "Give “My streak reaches 4” a sound, or turn it off in Moments." }, "a good one is, as the Sounds step's row says it");
+  assert.deepEqual(p({ on: { key: true }, key: "F2", sounds: { key: { kind: "tone", tone: "nope" } } }), { sounds: "Pick a tone for “I press F2”." });
   // A moment that's off isn't checked.
   assert.deepEqual(p({ streak: 0, text: "", key: "nope", sounds: { goal: { kind: "none" } }, volume: { goal: 0 } }), {});
 });

@@ -1299,6 +1299,8 @@ export const EVENT_MOMENTS = [
 export const EVENT_STREAK = { min: 2, max: 10 };
 export const EVENT_VOLUME = { min: 10, max: 100 };
 export const EVENT_TEXT_MAX = 64;
+/** The most moments a set has: one under the client's sound starts a second. */
+export const EVENT_MAX = SOUND_LIMITS.starts - 1;
 
 /** The moments that are on, in EVENT_MOMENTS's order. */
 export const eventsOn = (a) => EVENT_MOMENTS.filter((m) => a.on?.[m.id] === true);
@@ -1324,9 +1326,9 @@ export function eventProblems(a) {
   const out = {};
   const on = eventsOn(a);
   if (!on.length) out.moments = "Pick at least one moment.";
-  // The When tab counts each moment's sound as once a second at the busiest: past the client's
-  // starts a second, it would show the set over the limit.
-  if (on.length > SOUND_LIMITS.starts) out.moments = `At most ${SOUND_LIMITS.starts} moments: the client starts at most ${SOUND_LIMITS.starts} of a pack's sounds a second.`;
+  // The When tab counts each moment's sound as once a second at the busiest, and shows 90% of the
+  // client's starts a second as over: one fewer keeps the set clear of it, with room for a sound more.
+  if (on.length > EVENT_MAX) out.moments = `At most ${EVENT_MAX} moments: the client starts at most ${SOUND_LIMITS.starts} of a pack's sounds a second, and this leaves room for one more.`;
   for (const m of on) {
     if (m.id === "streak" && !(Number.isInteger(Number(a.streak)) && a.streak >= EVENT_STREAK.min && a.streak <= EVENT_STREAK.max))
       out.moments ??= `The streak is ${EVENT_STREAK.min} to ${EVENT_STREAK.max} kills.`;
@@ -1339,7 +1341,7 @@ export function eventProblems(a) {
   }
   for (const m of on) {
     const v = a.sounds?.[m.id];
-    const name = m.label.replace(/…$/, "");
+    const name = out.moments ? m.label.replace(/…$/, "") : eventName(m, a); // its setting as named, once it's a good one
     if (!v || v.kind === "none") out.sounds ??= `Give “${name}” a sound, or turn it off in Moments.`;
     else if (v.kind === "tone" && !TONES[v.tone]) out.sounds ??= `Pick a tone for “${name}”.`;
     else if (v.kind === "pack" && !(isSound(v.path) || isOgg(v.path))) out.sounds ??= `Pick one of the pack's sounds for “${name}”, or add your own.`;
@@ -1351,7 +1353,7 @@ export function eventProblems(a) {
 
 export const EVENT_SOUNDS = {
   id: "event-sounds",
-  title: "Event sounds",
+  title: "Sound set",
   noun: "sound set",
   styles: () => [],
   sample: "",

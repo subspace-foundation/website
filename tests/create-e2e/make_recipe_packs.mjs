@@ -293,15 +293,15 @@ const PACKS = {
     answers: feedAnswers({ kills: "mine", word: "{vars.brace}" }),
     kills: [[0.5, "Me/0/0", "Rival/1/1"]],
   },
-  // Eight moments, each with its tone (the streak at 3, the arena message "Round over", the key F8),
-  // my death's at 50%: entering the arena (the start), three kills of mine (the third my streak), my
-  // death, another's kill, a goal, an arena message with the text and one without. Then twelve
-  // others' kills at once (only 8 sounds start in a second), a kill of mine within that second
-  // (skipped), and one after it.
+  // Seven moments, each with its tone (the streak at 3, the arena message "Round over", the key F8),
+  // my death's at 50%, and no goal: entering the arena (the start), three kills of mine (the third
+  // my streak), my death, another's kill, a goal (no sound), an arena message with the text and one
+  // without. Then twelve others' kills at once (only 8 sounds start in a second), a kill of mine
+  // within that second (skipped), and one after it.
   events: {
     recipe: EVENT_SOUNDS,
     answers: eventAnswers({
-      on: { streak: true, otherkill: true, goal: true, enter: true, message: true, key: true },
+      on: { streak: true, otherkill: true, enter: true, message: true, key: true },
       streak: 3, text: "Round over", key: "F8", volume: { mydeath: 50 },
     }),
     events: [[0.5, "k"], [1, "k"], [1.5, "k"], [2, "d"], [2.5, "o"], [3, "g"], [3.5, "c:Round over!"], [4, "c:Round two"],

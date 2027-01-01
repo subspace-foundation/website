@@ -299,12 +299,13 @@ class RecipeRuntime(unittest.TestCase):
         self.assertEqual(volumes.pop("events-mydeath"), 0.5)
         self.assertEqual(set(volumes.values()), {1.0})
         # Up to the burst, each moment at its time: the arena's entry at the start, my kills, the
-        # streak on the third, my death (a kill that isn't mine too), another's kill, the goal, the
-        # message that holds the text (the one without plays nothing), the key.
+        # streak on the third, my death (a kill that isn't mine too), another's kill, the message
+        # that holds the text, the key. The goal (a moment that's off) and the message without the
+        # text play nothing.
         early = [f.removeprefix("events-") for t, f, _, _ in asked if t < 6]
-        self.assertEqual(early, ["enter", "mykill", "mykill", "mykill", "streak", "otherkill", "mydeath", "otherkill", "goal", "message", "key"], text)
+        self.assertEqual(early, ["enter", "mykill", "mykill", "mykill", "streak", "otherkill", "mydeath", "otherkill", "message", "key"], text)
         at = {(f, round(t * 2) / 2) for t, f, _, _ in asked}
-        for f, t in [("events-enter", 0), ("events-streak", 1.5), ("events-mydeath", 2), ("events-goal", 3), ("events-message", 3.5), ("events-key", 4.5)]:
+        for f, t in [("events-enter", 0), ("events-streak", 1.5), ("events-mydeath", 2), ("events-message", 3.5), ("events-key", 4.5)]:
             self.assertIn((f, t), at)
         # Twelve kills at once start 8 sounds, no more; a kill within that second starts none, and
         # one after it starts its sound again.

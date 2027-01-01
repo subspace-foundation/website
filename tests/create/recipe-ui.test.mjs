@@ -2144,7 +2144,7 @@ test("event sounds are made at once, with nothing on the HUD, and Next walks the
   assert.deepEqual([...t.files.keys()], ["sounds/events-mykill.wav", "sounds/events-mydeath.wav"]);
   assert.equal(t.title(), "1. Which moments");
   assert.match(t.host.textContent, /The sound set's parts are rebuilt from these answers/);
-  assert.match(t.host.textContent, /Pick up to 8\./);
+  assert.match(t.host.textContent, /Pick up to 7\./);
   const titles = [];
   for (let i = 0; i < 2; i++) { await t.button("Next").click(); titles.push(t.title()); }
   assert.deepEqual(titles, ["2. Sounds", "3. Try it"]);
@@ -2158,7 +2158,12 @@ test("a moment's setting is asked for only while it's on, and its rule follows t
   const t = eventSounds();
   await t.settle();
   assert.equal(t.labelled("The streak"), null);
+  // Each moment is a row of the grid: its switch, and its setting's cell (empty while it's off or has none).
+  const rows = () => t.host.all().filter((x) => x.className === "c2-rmoment");
+  assert.equal(rows().length, 9);
+  for (const r of rows()) assert.deepEqual(r.children.map((c) => c.tagName), ["LABEL", "SPAN"]);
   await turn(t, "My streak reaches…");
+  assert.deepEqual(rows().map((r) => r.children.length), Array(9).fill(2));
   await t.enter("The streak", "3");
   assert.deepEqual(t.ed.design.rules.at(-1), { id: "r3", when: "streak", cond: { streak_is: 3 }, actions: t.ed.design.rules.at(-1).actions });
   await t.enter("The streak", "12");
@@ -2183,17 +2188,18 @@ test("a moment's setting is asked for only while it's on, and its rule follows t
   assert.equal(t.labelled("The streak"), null);
 });
 
-test("a ninth moment holds Next and says why", async () => {
+test("an eighth moment holds Next and says why", async () => {
   const t = eventSounds();
   await t.settle();
-  for (const l of ["My streak reaches…", "A kill that isn't mine", "A goal is scored", "A flag game is won", "I enter an arena", "I press a key"]) await turn(t, l);
-  assert.equal(t.ed.design.rules.length, 8);
-  await turn(t, "An arena message says…");
-  await t.labelled("The arena message contains").type("Round over");
-  await t.settle();
-  assert.match(t.msg(), /At most 8 moments: the client starts at most 8 of a pack's sounds a second\./);
+  for (const l of ["My streak reaches…", "A kill that isn't mine", "A goal is scored", "A flag game is won", "I enter an arena"]) await turn(t, l);
+  assert.equal(t.ed.design.rules.length, 7);
+  await turn(t, "I press a key");
+  assert.match(t.msg(), /At most 7 moments: the client starts at most 8 of a pack's sounds a second, and this leaves room for one more\./);
   assert.ok(t.button("Next").disabled);
-  assert.equal(t.ed.design.rules.length, 8, "the last good set stays");
+  assert.equal(t.ed.design.rules.length, 7, "the last good set stays");
+  await turn(t, "A flag game is won", false);
+  assert.ok(!t.button("Next").disabled);
+  assert.deepEqual(t.ed.design.rules.map((r) => r.when).at(-1), "key.F8");
 });
 
 test("sounds: a row and a volume for each moment that's on; a pack sound is used where it is", async () => {
@@ -2212,7 +2218,9 @@ test("sounds: a row and a volume for each moment that's on; a pack sound is used
   await t.enter("A goal is scored: volume", "0");
   assert.match(t.msg(), /A volume is 10 to 100%\./);
   await t.enter("A goal is scored: volume", "60");
+  assert.ok(t.labelled("I die: volume"));
   await t.pick("I die", "none");
+  assert.equal(t.labelled("I die: volume"), null, "no volume without a sound");
   assert.match(t.msg(), /Give “I die” a sound, or turn it off in Moments\./);
   assert.ok(t.button("Next").disabled);
   assert.match(t.host.textContent, /the player's own volume and mute, and the client's Packs volume; a player can mute the pack in the Packs menu/);
@@ -2228,13 +2236,13 @@ test("Try it makes each moment happen on the stage; a streak starts from a death
   await t.button("Next").click();
   await t.button("Next").click();
   assert.equal(t.title(), "3. Try it");
-  for (const b of ["I make a kill", "I die", "My streak reaches", "A kill that isn't mine", "A goal is scored"]) await t.button(b).click();
+  for (const b of ["I make a kill", "I die", "My streak reaches 3", "A kill that isn't mine", "A goal is scored"]) await t.button(b).click();
   const m = ["kill.mine", ""];
   assert.deepEqual(t.log.fired, [
     { steps: [m], every: 0.25 }, { steps: [["death", ""]], every: 0.25 }, { steps: [["death", ""], m, m, m], every: 0.25 },
     { steps: [["kill", ""]], every: 0.25 }, { steps: [["goal", "0"]], every: 0.25 }]);
   assert.match(t.host.textContent, /a death, then 3 kills/);
-  assert.match(t.host.textContent, /I press a key: click the stage, then press F8\./);
+  assert.match(t.host.textContent, /I press F8: click the stage, then press it\./);
   assert.match(t.host.textContent, /I enter an arena: the stage can't make this one happen; in a zone it plays each time you enter an arena\./);
   assert.equal(t.button("I press a key"), null);
 });
