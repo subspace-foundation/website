@@ -724,6 +724,166 @@ class DesignerRuntime(unittest.TestCase):
         # newest line, at scale 2 (32 tall), sits in the middle of its 36.
         self.assertIn("feed_text Rival@50,570 scale 2", text)
 
+    def test_name_effects_from_the_zones_data(self):
+        # Ten players in view, the nearest 8 with the full effect and 2 with a glow alone. ALL at
+        # 1 s puts effects on them; a message that breaks the spec's rules is ignored; SET at 3 s
+        # takes pid 1's off, and its glow fades out over half a second.
+        players = []
+        for i in range(10):
+            players += ["--player", f"P{i + 1},{8192 + 40 * (i + 1)},{8192 + 30 * (i + 1)},1,1"]
+        entries = "".join(f"{pid:02x}00{1 if pid % 2 else 2:02x}" for pid in range(1, 11))
+        text = self.run_pack("name_effects", *players, "--arena", "0",
+                             "--ext", f"1:110a{entries}",
+                             "--ext", "2:1197",             # 151 entries promised: malformed, ignored
+                             "--ext", "2.2:1201ffff01",      # pid 0xFFFF: malformed, ignored
+                             "--ext", "3:1201010000",        # pid 1 takes its effect off
+                             "--duration", "5")
+        self.assertIn("sends the zone DATA 01", text)          # HELLO, on entering the arena
+        wears = [line.split("wears ", 1)[1] for line in text.splitlines() if "prints: wears " in line]
+        self.assertEqual(wears[0], "- - - - - - - - - -")
+        self.assertIn("1 2 1 2 1 2 1 2 1 2", wears)
+        self.assertEqual(wears[-1], "- 2 1 2 1 2 1 2 1 2")
+        self.assertEqual(wears.count("1 2 1 2 1 2 1 2 1 2"), 4, wears)  # 1.5 s to 3 s: the bad messages changed nothing
+
+        bursts = [line for line in text.splitlines() if "bursts " in line and "under layer" in line]
+        self.assertTrue(bursts, text)
+        per_second = {}
+        for line in bursts:
+            secs = float(re.search(r"\[\s*([\d.]+)s\]", line).group(1))
+            per_second[int(secs)] = per_second.get(int(secs), 0) + 1
+            n = int(re.search(r"bursts (\d+) ", line).group(1))
+            self.assertLessEqual(n, 24, line)
+        self.assertLessEqual(max(per_second.values()), 6, per_second)   # 6 of the client's 8 a second
+        # Only round the 8 nearest labels. Player i's label is 12 high, its top 12 below the ship
+        # at y 8192 + 30 i, so a burst's y says whose it is. While all 10 wear one, none at pids
+        # 9 and 10; once pid 1 goes plain, pid 9 is among the 8 nearest; pid 10 never is.
+        def whose(line):
+            t = float(re.search(r"\[\s*([\d.]+)s\]", line).group(1))
+            y = float(re.search(r"at \([-\d.]+, ([-\d.]+)\)", line).group(1))
+            pids = [i for i in range(1, 11) if 8203.5 + 30 * i <= y <= 8216.5 + 30 * i]
+            self.assertEqual(len(pids), 1, line)
+            return t, pids[0]
+        owners = [whose(line) for line in bursts]
+        self.assertFalse([p for t, p in owners if t < 3.0 and p > 8], owners)
+        self.assertIn(9, [p for t, p in owners if t > 3.0])
+        self.assertNotIn(10, [p for t, p in owners], "pid 10 stays a glow alone")
+        self.assertNotIn(1, [p for t, p in owners if t > 3.1], "pid 1 went plain")
+        # At most 24 alive on a name: the particles a name started within its longest life add up
+        # to 24 at most. Recipe 1's life is written { 1, 0.6 } (longest first), recipe 2's longest
+        # is 5 s (its life 9, held to 5).
+        counts = [int(re.search(r"bursts (\d+) ", line).group(1)) for line in bursts]
+        for (t, p), n in zip(owners, counts):
+            life = 1.0 if p % 2 else 5.0
+            # Times print to 0.01 s: a burst its life before (to a tick) has just died.
+            alive = sum(m for (u, q), m in zip(owners, counts) if q == p and t - life + 0.015 < u <= t)
+            self.assertLessEqual(alive, 24, f"pid {p} at {t}s")
+        self.assertRegex(text, r"bursts \d+ assets/name-effects/dot\.png at")
+
+        glows = [line.split("prints: glow ", 1)[1] for line in text.splitlines() if "prints: glow " in line]
+        self.assertTrue(any(g.startswith("image nfx:1 follow 1 ") and g.endswith(" pulse") for g in glows), glows)
+        self.assertTrue(any(g.startswith("rect nfx:10 follow 10 alpha 0.250") for g in glows), glows)  # glow alone, no glow of its own
+        self.assertFalse(any(g.startswith("rect nfx:2 ") for g in glows), "a recipe without a glow has none where the full effect is drawn")
+        # pid 1's glow after SET: falling to nothing within half a second, then gone.
+        after = [line for line in text.splitlines() if "prints: glow image nfx:1 " in line
+                 and float(re.search(r"\[\s*([\d.]+)s\]", line).group(1)) >= 3.0]
+        alphas = [float(re.search(r"alpha ([\d.]+)", line).group(1)) for line in after]
+        self.assertTrue(alphas and alphas == sorted(alphas, reverse=True), alphas)
+        self.assertTrue(all(float(re.search(r"\[\s*([\d.]+)s\]", line).group(1)) < 3.7 for line in after), after)
+
+    def test_a_design_without_name_effects_sends_and_reads_no_data(self):
+        text = self.run_pack("hud", "--arena", "0", "--ext", "1:1101050001", "--duration", "2")
+        self.assertNotIn("sends the zone DATA", text)
+        # An empty list (a cosmetic start's): no hook reads DATA, so after ALL names pid 1's
+        # effect 5, no one wears one.
+        text = self.run_pack("no_name_effects", "--arena", "0", "--ext", "1:1101010005", "--duration", "2")
+        self.assertNotIn("sends the zone DATA", text)
+        self.assertIn("prints: on_ext nil", text)
+        self.assertIn("prints: at 1.5 pid 1 wears nil", text)
+
+    def test_a_nil_first_in_the_list_hides_no_effect(self):
+        text = self.run_pack("nfx_nil_first", "--arena", "0", "--ext", "1:1101010001", "--duration", "2")
+        self.assertIn("sends the zone DATA 01", text)
+        self.assertIn("prints: at 1.5 pid 1 wears 1", text)
+
+    def test_huge_keys_by_hand_cost_the_loader_nothing(self):
+        text = self.run_pack("nfx_huge_keys", "--arena", "0", "--ext", "1:1101010001", "--duration", "2")
+        self.assertIn("prints: on_ext function", text)
+        self.assertIn("sends the zone DATA 01", text)
+        self.assertIn("prints: at 1.5 pid 1 wears 1", text)
+
+    def test_a_hello_not_sent_is_tried_again_a_second_later(self):
+        text = self.run_pack("nfx_hello_retry", "--arena", "0", "--duration", "4")
+        tries = [(float(m.group(1)), int(m.group(2))) for m in re.finditer(r"\[\s*([\d.]+)s\] prints: send try (\d+)", text)]
+        self.assertEqual([n for _, n in tries], [1, 2, 3], text)   # the third goes out, and that's all
+        self.assertLess(tries[0][0], 0.1)
+        # A second apart: never sooner (an every-tick retry is a tick later); later only if the
+        # machine stalls a tick.
+        for (a, _), (b, _) in zip(tries, tries[1:]):
+            self.assertGreaterEqual(b - a, 0.98, tries)
+            self.assertLess(b - a, 1.5, tries)
+        self.assertIn("sends the zone DATA 01", text)
+
+    def test_a_name_past_its_budget_keeps_24_alive(self):
+        text = self.run_pack("nfx_capped", "--player", "P1,8232,8222,1,1", "--arena", "0",
+                             "--ext", "0.5:1101010001", "--duration", "5")
+        bursts = [(float(m.group(1)), int(m.group(2))) for m in
+                  re.finditer(r"\[\s*([\d.]+)s\] .*bursts (\d+) .* in the under layer", text)]
+        self.assertGreaterEqual(sum(n for _, n in bursts), 80, bursts)   # it keeps drawing
+        for t, _ in bursts:
+            # Times print to 0.01 s: a burst a second before (to a tick) has just died.
+            alive = sum(n for u, n in bursts if t - 1 + 0.015 < u <= t)
+            self.assertLessEqual(alive, 24, f"at {t}s: {bursts}")
+
+    def test_a_label_that_comes_back_counts_the_particles_still_alive(self):
+        text = self.run_pack("nfx_returns", "--player", "P1,8232,8222,1,1", "--arena", "0",
+                             "--ext", "0.5:1101010001", "--duration", "7")
+        bursts = [(float(m.group(1)), int(m.group(2))) for m in
+                  re.finditer(r"\[\s*([\d.]+)s\] .*bursts (\d+) .* in the under layer", text)]
+        self.assertGreaterEqual(sum(n for t, n in bursts if t < 2), 20, bursts)   # it drew before
+        self.assertFalse([b for b in bursts if 2 <= b[0] < 2.8], bursts)          # none while gone
+        for t, _ in bursts:
+            # Times print to 0.01 s: a burst its life before (to a tick) has just died.
+            alive = sum(n for u, n in bursts if t - 5 + 0.015 < u <= t)
+            self.assertLessEqual(alive, 24, f"at {t}s: {bursts}")
+        self.assertTrue([b for b in bursts if b[0] > 5.5], bursts)               # and again once they die
+
+    def test_a_refused_burst_leaves_the_others_their_share(self):
+        text = self.run_pack("nfx_refused", "--player", "P1,8232,8222,1,1", "--arena", "0",
+                             "--ext", "0.5:1101010001", "--duration", "6")
+        bursts = [line for line in text.splitlines() if "bursts " in line and "under layer" in line]
+        self.assertFalse([b for b in bursts if "missing.png" in b], bursts)
+        late = [b for b in bursts if float(re.search(r"\[\s*([\d.]+)s\]", b).group(1)) >= 1.5]
+        # 12 a second in bursts of 4 is 3 a second, about 13 over 4.5 s; with the refused set
+        # taking half the slots, about 7.
+        self.assertGreaterEqual(len(late), 10, bursts)
+
+    def test_bursts_go_round_every_name_when_they_ask_for_more_than_the_client_allows(self):
+        players = []
+        for i in range(8):
+            players += ["--player", f"P{i + 1},{8192 + 40 * (i + 1)},{8192 + 30 * (i + 1)},1,1"]
+        entries = "".join(f"{pid:02x}0001" for pid in range(1, 9))
+        text = self.run_pack("nfx_crowd", *players, "--arena", "0", "--ext", f"0.5:1108{entries}",
+                             "--duration", "4")
+        owners = set()
+        for line in text.splitlines():
+            if "bursts " in line and "under layer" in line:
+                y = float(re.search(r"at \([-\d.]+, ([-\d.]+)\)", line).group(1))
+                owners |= {i for i in range(1, 9) if 8203.5 + 30 * i <= y <= 8216.5 + 30 * i}
+        self.assertEqual(owners, set(range(1, 9)), text)
+
+    def test_of_two_with_one_id_the_first_is_the_effect(self):
+        players = []
+        for i in range(3):
+            players += ["--player", f"P{i + 1},{8192 + 40 * (i + 1)},{8192 + 30 * (i + 1)},1,1"]
+        text = self.run_pack("nfx_duplicates", *players, "--arena", "0",
+                             "--ext", "1:1103010001020002030003", "--duration", "3")
+        self.assertIn("prints: at 1.5 pid 1 wears 1, pid 2 wears 2", text)   # as the zone says; drawn below
+        owners = set()
+        for line in text.splitlines():
+            if "bursts " in line and "under layer" in line:
+                y = float(re.search(r"at \([-\d.]+, ([-\d.]+)\)", line).group(1))
+                owners |= {i for i in range(1, 4) if 8203.5 + 30 * i <= y <= 8216.5 + 30 * i}
+        self.assertEqual(owners, {3}, text)
 
 if __name__ == "__main__":
     unittest.main()

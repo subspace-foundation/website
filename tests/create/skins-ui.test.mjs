@@ -23,10 +23,12 @@ function setup({ design = { ...BLANK_DESIGN, skins: [newSkin(BLANK_DESIGN)] }, f
   undo = installDocument(body);
   const ed = new Editor(structuredClone(design));
   const session = { packId: "myzone.skins", version: "0.2.0", files, report: { manifest } };
-  let arts = 0;
-  const view = createSkinsView({ host: $("s-view"), el, ed: () => ed, session: () => session, onArt: () => { arts++; } });
+  let arts = 0, checked = 0;
+  // The real checks, counted.
+  const check = (...a) => { checked++; return skinChecks(...a); };
+  const view = createSkinsView({ host: $("s-view"), el, ed: () => ed, session: () => session, onArt: () => { arts++; }, check });
   ed.onChange(() => view.render());
-  return { $, body, ed, view, session, arts: () => arts };
+  return { $, body, ed, view, session, arts: () => arts, checked: () => checked };
 }
 
 test("a stroke is one undo step in the design editor's undo; mirror draws both halves", async () => {
@@ -54,21 +56,18 @@ test("a stroke is one undo step in the design editor's undo; mirror draws both h
 });
 
 test("a stroke doesn't check the sheet and roll frames at each pixel, only once it ends", async () => {
-  const { $, ed, view } = setup();
+  const { ed, view, checked } = setup();
   await view.open();
-  // What one check costs here (the sheet and all 400 roll frames), to measure the stroke against.
-  let t = performance.now();
-  skinChecks(starterArt());
-  const one = performance.now() - t;
   view.setTool("erase");
   view.beginStroke();
-  t = performance.now();
+  const before = checked();
   view.strokeTo(0, 18);
   view.strokeTo(35, 18); // 36 pixels, through the hull
-  const stroke = performance.now() - t;
-  assert.ok(stroke < one * 8, `36 pixels took ${stroke.toFixed(1)} ms; one check takes ${one.toFixed(1)} ms`);
+  assert.equal(checked(), before, "no check while the stroke is drawn");
+  assert.equal(pixel(view.art(), 18, 18)[3], 0, "the art shows the stroke as it's drawn");
   assert.equal(pixel(artFromRows(ed.design.skins[0].art), 18, 18)[3], 255, "the design is untouched until the stroke ends");
   view.endStroke();
+  assert.equal(checked(), before + 1, "one check, once it ends");
   assert.equal(pixel(view.art(), 18, 18)[3], 0);
   assert.equal(pixel(artFromRows(ed.design.skins[0].art), 18, 18)[3], 0, "the design has the stroke once it ends");
 });
@@ -368,11 +367,73 @@ test("a sheet at a skin's path that isn't a skin here is named, with what a save
   assert.match($("s-view").textContent, /Also in manifest\.toml: sheet 9\./);
 });
 
-test("a skin with no ship picked: its sheet is named as left out, with picking a ship as the way to keep it", async () => {
+test("a skin with no ship picked: its row is named as left out, with picking a ship as the way to keep it", async () => {
   const design = { ...BLANK_DESIGN, skins: [{ ...newSkin(BLANK_DESIGN), ships: [] }] };
   const { $, view } = setup({ design, manifest: { ship_sheet: [{ id: 1, asset: "assets/skins/skin1.png", skin_ships: [0] }] } });
   await view.open();
-  assert.equal($("s-dropped").textContent, "A save leaves out, under assets/skins/ (which belongs to this tab): sheet 1 (assets/skins/skin1.png): its skin has no ship (0 to 7) picked. To keep one, pick a ship for its skin, undo its removal, or move it (and its row) elsewhere.");
+  assert.equal($("s-dropped").textContent, "A save leaves out, under assets/skins/ (which belongs to this tab): sheet 1 (assets/skins/skin1.png): its skin has no ship (0 to 7) picked (its art is kept). To keep one, pick a ship for its skin, undo its removal, or move it (and its row) elsewhere.");
+});
+
+test("a skin with every ship unticked keeps its imported roll image: written, and read back when the pack reopens", async () => {
+  const { $, ed, view, session } = setup();
+  await view.open();
+  const good = await encodePng(rollOf(starterArt()));
+  await view.importRoll({ name: "roll.png", arrayBuffer: async () => good.buffer.slice(good.byteOffset, good.byteOffset + good.byteLength) });
+  $("s-ship-0").checked = false;
+  await $("s-ship-0").fire("change");
+  assert.deepEqual(ed.design.skins[0].ships, []);
+  const files = await view.files();
+  assert.deepEqual(files.map((f) => f.path), [sheetPath(1), rollPath(1)], "the sheet and the imported roll image are still written");
+  assert.deepEqual((await decodePng(files[1].data)).data, rollOf(starterArt()).data);
+  // Reopened from what the save wrote, with a ship picked again: the roll image is there.
+  session.files = files;
+  await view.open();
+  $("s-ship-0").checked = true;
+  await $("s-ship-0").fire("change");
+  assert.equal(view.rollOk(1), true, "the imported roll image came back");
+  assert.deepEqual((await decodePng((await view.files())[1].data)).data, rollOf(starterArt()).data);
+});
+
+test("a sheet kept as it was (it didn't read) is kept for a skin with no ship too", async () => {
+  const junk = new Uint8Array([1, 2, 3]);
+  const design = { ...BLANK_DESIGN, skins: [{ ...newSkin(BLANK_DESIGN), art: undefined, ships: [] }] };
+  const { view } = setup({ design, files: [{ path: sheetPath(1), data: junk }] });
+  await view.open();
+  assert.deepEqual((await view.files()).map((f) => [f.path, f.data]), [[sheetPath(1), junk]]);
+});
+
+test("design.lua's skins as a keyed table is no list: the tab shows no skins and says why; adding one makes a list", async () => {
+  const design = { ...BLANK_DESIGN, skins: { a: { id: 1, name: "Hand", ships: [0] } } };
+  const { $, ed, view } = setup({ design });
+  await view.open();
+  assert.equal(view.selected(), null);
+  assert.deepEqual(await view.files(), []);
+  assert.match($("s-none").textContent, /design\.lua's skins isn't a list/);
+  await $("s-add").fire("click");
+  assert.equal(Array.isArray(ed.design.skins), true);
+  assert.deepEqual(ed.design.skins.map((s) => s.id), [1]);
+  assert.equal($("s-none"), null);
+});
+
+test("design.lua repaired: the tab reads the design that opens, so the save keeps its sheets and roll images", async () => {
+  // The pack as saved: skin 1's art only in its sheet, and an imported roll image.
+  const art = turned(starterArt(), 0);
+  const sheet = await encodePng(sheetOf(art)), roll = await encodePng(rollOf(art));
+  const files = [{ path: sheetPath(1), data: sheet }, { path: rollPath(1), data: roll }];
+  const skin = { ...newSkin(BLANK_DESIGN), art: undefined, roll: "imported" };
+  const { el, body, $ } = page(["s-view"]);
+  undo();
+  undo = installDocument(body);
+  const session = { packId: "p", version: "1.0.0", files, report: { manifest: {} } };
+  // design.lua didn't read: the editor holds a blank design while Files & Lua shows the text.
+  let ed = new Editor(structuredClone(BLANK_DESIGN));
+  const view = createSkinsView({ host: $("s-view"), el, ed: () => ed, session: () => session });
+  await view.open();
+  // Fixed: the design opens with the skin. Without reading it again, the save has no art for it.
+  ed = new Editor(structuredClone({ ...BLANK_DESIGN, skins: [skin] }));
+  assert.deepEqual((await view.files()).map((f) => f.path), [], "read before the fix, the tab has nothing of skin 1");
+  await view.open();
+  assert.deepEqual((await view.files()).map((f) => f.path), [sheetPath(1), rollPath(1)], "read again, both are written");
 });
 
 test("Copy says it copied", async () => {

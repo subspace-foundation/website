@@ -12,9 +12,10 @@ import { hasBindings, BIND_RUNTIME } from "./bind.js";
  * shake 1.5.1 (1.5.0 cut a long key inside a character), a value from the pack's look 1.7.0, a
  * group the player can move 1.8.0, a feed or a token naming the kill 1.9.0, and a rule or a state
  * that tests the look or a burst at a feed 1.10.0 (1.9.0 lost a burst fired before the feed's first
- * draw).
+ * draw), and name effects 1.11.0.
  */
 export function runtimeNeeded(design) {
+  if (Array.isArray(design.name_effects) && design.name_effects.length) return "1.11.0";
   if (usesLookTest(design) || burstsAtFeed(design)) return "1.10.0";
   if (usesFeedOrEvent(design)) return "1.9.0";
   if ((design.elements || []).some(isPanelGroup)) return "1.8.0";
@@ -52,14 +53,14 @@ function burstsAtFeed(design) {
 
 const older = (a, b) => String(a ?? "0").localeCompare(b, "en", { numeric: true }) < 0;
 
-/** Where elements draw, as the Layers column groups them. Ships and Names are made in Ships & names. */
+/** Where elements draw, as the Layers column groups them. Ships and Names are made on their own tabs. */
 export const GROUPS = [
   { id: "hud", label: "HUD", layer: "hud", note: "Your own screen. Anchored, so it holds on any screen size." },
   { id: "panels", label: "Panels", layer: "hud", note: "Boxes with a title, on your own screen." },
   { id: "world", label: "World", layer: "world", note: "On the map, above ships, in map pixels." },
   { id: "under", label: "Under ships and names", layer: "under", note: "On the map, beneath ships and their names." },
-  { id: "ships", label: "Ships", later: "Ship skins are made in Ships & names." },
-  { id: "names", label: "Names", later: "Name effects are made in Ships & names." },
+  { id: "ships", label: "Ships", later: "Ship skins are made on the Skins tab." },
+  { id: "names", label: "Names", later: "Name effects are made on the Name effects tab." },
 ];
 
 /** What the tools add, with the values a new element starts with. */

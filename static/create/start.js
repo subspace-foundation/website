@@ -5,9 +5,7 @@
 import { openPack, ownPackId, addDesignOnTop, packBytes, BLANK_DESIGN } from "./open.js";
 import { packStore, idbBackend, savedWhen } from "./store.js";
 import { fieldProblems } from "./manifest.js";
-import { createNewDesignForm, startingDesign } from "./new-design.js";
-import { buildPack } from "./core.js";
-import { designerFiles } from "./design.js";
+import { createNewDesignForm, makeNewPack } from "./new-design.js";
 import { createEditorPage } from "./editor-page.js";
 import { RECIPES } from "./recipes.js";
 
@@ -66,17 +64,11 @@ let pendingKind = null;
 
 /** A new pack with an empty design, under the name and pack id the form asked for. */
 async function newDesign(fields) {
-  const recipe = pendingRecipe, kind = pendingKind;
-  const meta = { ...fields, api_version: 2 };
-  const packId = meta.pack_id;
-  const built = await buildPack({ meta, files: designerFiles(startingDesign(kind), await runtime()) });
-  if (!built.ok) throw new Error(built.problems[0].message);
-  const report = await openPack(built.zip);
+  const made = await makeNewPack({ fields, kind: pendingKind, recipe: pendingRecipe, runtimeText: await runtime() });
   let kept = store.available;
-  await store.keep({ pack_id: packId, name: meta.name, version: meta.version, bytes: built.zip, mine: true })
+  await store.keep({ pack_id: fields.pack_id, name: fields.name, version: fields.version, bytes: made.zip, mine: true })
     .catch(() => { kept = false; });
-  // A cosmetic pack is saved at once, so its first skin's sheet and cosmetic = true are in it.
-  await openEditor({ report, files: kind === "cosmetic" ? [...report.files] : report.files, packId, recipe, ...(kind === "cosmetic" ? { tab: "skins" } : {}) });
+  await openEditor(made.editor);
   if (!kept) $("e-saved").textContent = "This browser isn't keeping packs: download what you make.";
 }
 
@@ -299,7 +291,7 @@ function useForm(recipe, kind = null) {
   pendingKind = kind;
   $("nd-recipe").hidden = !recipe && !kind;
   $("nd-recipe").textContent = recipe ? `Recipe: ${recipe.title}. This makes a new design, then asks the recipe's questions beside the stage.`
-    : kind === "cosmetic" ? "A cosmetic pack changes only how players look, and players can turn it off. It opens on the Skins tab, with a first skin to draw." : "";
+    : kind === "cosmetic" ? "A cosmetic pack changes only how players look, and players can turn it off. It opens on the Skins tab, with a first skin to draw, and the Name effects tab beside it." : "";
   $("nd-create").textContent = recipe ? `Make the design and start` : kind === "cosmetic" ? "Make the pack" : "Make the design";
   $("new-cosmetic").setAttribute("aria-expanded", String(kind === "cosmetic" && !$("nd-form").hidden));
 }

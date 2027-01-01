@@ -86,6 +86,18 @@ export function imagesIn(files) {
 }
 
 /** Elements that use an image, as its asset (or a variant set's default, for one bound), font or nothing. */
-export function usesOf(design, path) {
+export function elementUsesOf(design, path) {
   return (design.elements || []).filter((e) => e.asset === path || e.asset?.default === path || e.opts?.font === path).map((e) => e.id);
+}
+
+/**
+ * What uses an image: the elements (their ids), then the name effects whose glow or particles draw
+ * it ("name effect <name>"). An image in use isn't removed from the pack.
+ */
+export function usesOf(design, path) {
+  const effects = (Array.isArray(design.name_effects) ? design.name_effects : [])
+    .filter((x) => x && typeof x === "object" && !Array.isArray(x))
+    .filter((x) => x.glow?.image === path || (Array.isArray(x.emitters) && x.emitters.some((e) => e?.image === path)))
+    .map((x) => `name effect ${typeof x.name === "string" && x.name.trim() ? x.name : x.id}`);
+  return [...elementUsesOf(design, path), ...effects];
 }

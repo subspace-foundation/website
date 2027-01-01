@@ -5,7 +5,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
-import { designerFiles, withPack, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB } from "../../static/create/design.js";
+import { designerFiles, withPack, DESIGN_FORMAT, RUNTIME_VERSION, MAIN_LUA_STUB, DESIGN_PATH } from "../../static/create/design.js";
 import { addDesignOnTop, ON_TOP_LINES } from "../../static/create/open.js";
 import { Editor } from "../../static/create/editor.js";
 import { turnIntoLua } from "../../static/create/files-page.js";
@@ -13,6 +13,8 @@ import { fieldByKey, PIVOTS, COMES_IN } from "../../static/create/help.js";
 import { sliceGrid } from "../../static/create/assets.js";
 import { BURSTS, newRule, newAction, ruleProblems } from "../../static/create/rules.js";
 import { png } from "../create/png.mjs";
+import { glowImage, dotImage, GLOW_PATH, DOT_PATH } from "../../static/create/name-effects-page.js";
+import { encodePng } from "../../static/create/skin-art.js";
 import { openPack, packBytes } from "../../static/create/open.js";
 import { loadLook } from "../../static/create/look.js";
 import { bindTo, bindShown, bindVariant, variantFiles } from "../../static/create/bind.js";
@@ -874,7 +876,7 @@ function lookRulesDesign() {
   ed.design.elements.push({ id: "state", kind: "text", layer: "hud", x: 10, y: 10, text: "STATE", opts: { color: "#ffffff" },
     states: [{ test: { look: bindShown(sounds, "voice") }, opts: { color: "#00ff00" } }] });
   ed.design.keys = ["F5"];
-  if (ed.design.runtime !== "1.10.0") throw new Error(`a look test moves the design to 1.10.0, not ${ed.design.runtime}`);
+  if (ed.design.runtime !== RUNTIME_VERSION) throw new Error(`a look test moves the design to the page's runtime, not ${ed.design.runtime}`);
   return ed.design;
 }
 const lookRulesPack = (main) => ({ design: lookRulesDesign(), main: main + drawSpy("on_draw_hud", 1), sounds: RULE_SOUNDS, look: { setting: RULE_SETTINGS } });
@@ -1217,6 +1219,213 @@ end
 `,
 };
 
+// What oss-pack offline lacks for name effects, in a pack's main.lua: each other player in view with
+// the label the client draws under a ship (40 x 12 HUD units, centred under it), placed with the
+// HUD's own from_world, kept from the HUD hook, which measures the labels.
+const LABELS_LUA = `local real, from_world = oss.visible_players, nil
+oss.visible_players = function()
+  local list = {}
+  for _, p in ipairs(real()) do
+    local q = {}
+    for k, v in pairs(p) do q[k] = v end
+    if p.pid ~= 0 and from_world then
+      local hx, hy = from_world(p.x, p.y)
+      q.on_screen = true
+      q.label = { x = hx - 20, y = hy + 12, w = 40, h = 12 }
+    end
+    list[#list + 1] = q
+  end
+  return list
+end
+local was_hud = on_draw_hud
+function on_draw_hud(ui)
+  from_world = ui.from_world
+  was_hud(ui)
+end`;
+// Prints what pid 1 wears once, at 1.5 s (after the zone's DATA at 1 s).
+const WEARS_AT = `local t, said = 0, false
+local was_tick = on_tick
+function on_tick(dt)
+  was_tick(dt)
+  t = t + dt
+  if t >= 1.5 and not said then said = true; print('at 1.5 pid 1 wears ' .. tostring(design.name_effect(1))) end
+end`;
+
+// Name effects (runtime 1.11.0): two recipes, and the zone's DATA handed in by oss-pack's --ext.
+// oss-pack runs offline with no name labels (visible_players() has no on_screen or label there),
+// so main.lua gives each other player in view the label the client draws under a ship: 40 x 12
+// HUD units, centred under it, placed with the HUD's own from_world (kept from the HUD hook, which
+// measures the labels). Everything else is the real runtime.
+// A spy prints each glow the under hook draws (its key, follow and alpha), and the effect each
+// player wears, twice a second. The glow and the dot are the Name effects tab's own.
+PACKS.name_effects = {
+  design: design({
+    name_effects: [
+      { id: 1, glow: { color: "#ff6a20", alpha: 0.5, pulse: 1.5, image: "assets/name-effects/glow.png" },
+        emitters: [{ from: "above", rate: 20, life: [1, 0.6], speed: [10, 30], angle: [-110, -70], scale: [1, 0],
+          alpha: [1, 0], color: "#ffb040", blend: "add", gravity: -20, image: "assets/name-effects/dot.png" }] },
+      { id: 2, emitters: [{ from: "sides", rate: 6, life: [0.3, 0.5], speed: [40, 80], angle: [0, 360], color: "#9feeff", blend: "add" },
+        { from: "around", rate: 99, life: 9, speed: 5000, angle: 45, scale: 99, alpha: 2, color: "bad", drag: 99, gravity: 9999 }] },
+    ],
+  }),
+  images: {
+    [GLOW_PATH]: await encodePng(glowImage()),
+    [DOT_PATH]: await encodePng(dotImage()),
+  },
+  main: `${MAIN_LUA_STUB}
+${LABELS_LUA}
+local was_under = on_draw_under
+function on_draw_under(g)
+  local spy = setmetatable({}, { __index = g })
+  local function note(kind, o)
+    if o and o.key and string.sub(o.key, 1, 4) == 'nfx:' then
+      print(string.format('glow %s %s follow %s alpha %.3f%s', kind, o.key, tostring(o.follow), o.alpha, o.pulse and ' pulse' or ''))
+    end
+  end
+  spy.image = function(path, x, y, w, h, o) note('image', o); return g.image(path, x, y, w, h, o) end
+  spy.rect = function(x, y, w, h, o) note('rect', o); return g.rect(x, y, w, h, o) end
+  was_under(spy)
+end
+local t, next_say = 0, 0.5
+local was_tick = on_tick
+function on_tick(dt)
+  was_tick(dt)
+  t = t + dt
+  if t >= next_say then
+    next_say = next_say + 0.5
+    local w = {}
+    for pid = 1, 10 do w[#w + 1] = tostring(design.name_effect(pid) or '-') end
+    print('wears ' .. table.concat(w, ' '))
+  end
+end
+`,
+};
+
+// A design with an empty name_effects list (a cosmetic start's): the runtime installs no on_ext, so
+// the zone's DATA is never read, and says no one wears an effect.
+PACKS.no_name_effects = {
+  design: design({ name_effects: [] }),
+  main: `${MAIN_LUA_STUB}
+print('on_ext ' .. type(on_ext))
+${WEARS_AT}
+`,
+};
+
+// A nil written first in the list (by hand): the runtime reads the effect after it, as the tab lists it.
+PACKS.nfx_nil_first = {
+  design: design({ name_effects: [null, { id: 1, glow: { color: "#ffffff", alpha: 0.5 } }] }),
+  main: `${MAIN_LUA_STUB}
+${WEARS_AT}
+`,
+};
+
+// A HELLO the client doesn't send (oss.send false, twice) is tried again a second later, not at
+// every tick; each try is printed.
+PACKS.nfx_hello_retry = {
+  design: design({ name_effects: [{ id: 1, glow: { color: "#ffffff", alpha: 0.5 } }] }),
+  main: `${MAIN_LUA_STUB}
+local real_send, tries = oss.send, 0
+oss.send = function(p)
+  tries = tries + 1
+  print('send try ' .. tries)
+  if tries <= 2 then return false end
+  return real_send(p)
+end
+`,
+};
+
+// More particles than a name may keep (40 a second for up to a second), their life written longest
+// first: the runtime holds a name at 24 alive, counting each burst for its longest life.
+PACKS.nfx_capped = {
+  design: design({ name_effects: [{ id: 1, emitters: [{ from: "below", rate: 40, life: [1, 0.3], color: "#ffffff" }] }] }),
+  main: `${MAIN_LUA_STUB}
+${LABELS_LUA}
+`,
+};
+
+// A design.lua with keys written by hand past the list ([1e9] and [1/0], which the page never
+// writes): they cost the loader nothing, and the effect at [1] is still worn.
+PACKS.nfx_huge_keys = {
+  design: design({ name_effects: [{ id: 1, glow: { color: "#ffffff", alpha: 0.5 } }] }),
+  editDesign: (text) => {
+    const at = text.indexOf("name_effects = {");
+    if (at < 0) throw new Error("nfx_huge_keys: no name_effects list to change");
+    const open = at + "name_effects = {".length;
+    return text.slice(0, open) + " [1e9] = { id = 7 }, [1/0] = { id = 8 }," + text.slice(open);
+  },
+  main: `${MAIN_LUA_STUB}
+print('on_ext ' .. type(on_ext))
+${WEARS_AT}
+`,
+};
+
+// Eight names whose effects ask for more bursts than the client allows: each keeps 4 alive (rate
+// 8 for 0.5 s), which is less than its share of the bursts (8 x 8 names / 6 = 10.7), so it asks
+// for a burst of 4 twice a second: 16 a second against 6. The bursts go round them all, not to
+// the first six.
+PACKS.nfx_crowd = {
+  design: design({ name_effects: [{ id: 1, emitters: [{ from: "below", rate: 8, life: 0.5, color: "#ffffff" }] }] }),
+  main: `${MAIN_LUA_STUB}
+${LABELS_LUA}
+`,
+};
+
+// A name whose particles live 5 s, its label off screen from 2 s to 2.8 s (longer than the 0.5 s
+// fade): when it comes back, the particles started before still count toward its 24.
+PACKS.nfx_returns = {
+  design: design({ name_effects: [{ id: 1, emitters: [{ from: "below", rate: 64, life: 5, color: "#ffffff" }] }] }),
+  main: `${MAIN_LUA_STUB}
+${LABELS_LUA}
+local t = 0
+local was_tick = on_tick
+function on_tick(dt) was_tick(dt); t = t + dt end
+local shown = oss.visible_players
+oss.visible_players = function()
+  local list = shown()
+  if t >= 2 and t < 2.8 then
+    for _, p in ipairs(list) do p.on_screen = false end
+  end
+  return list
+end
+`,
+};
+
+// Two with one id (a glow alone, then particles), one whose id is text, and id 3 with particles:
+// the first id 1 is the effect and the text id is none, so only pid 3's name gets particles.
+PACKS.nfx_duplicates = {
+  design: design({ name_effects: [
+    { id: 1, glow: { color: "#ff0000", alpha: 0.5 } },
+    { id: 1, emitters: [{ from: "below", rate: 12, life: 1, color: "#ffffff" }] },
+    { id: "2", emitters: [{ from: "below", rate: 12, life: 1, color: "#ffffff" }] },
+    { id: 3, emitters: [{ from: "below", rate: 12, life: 1, color: "#ffffff" }] },
+  ] }),
+  main: `${MAIN_LUA_STUB}
+${LABELS_LUA}
+local t, said = 0, false
+local was_tick = on_tick
+function on_tick(dt)
+  was_tick(dt)
+  t = t + dt
+  if t >= 1.5 and not said then
+    said = true
+    print('at 1.5 pid 1 wears ' .. tostring(design.name_effect(1)) .. ', pid 2 wears ' .. tostring(design.name_effect(2)))
+  end
+end
+`,
+};
+
+// Two sets of particles on one name, the first with an image the pack hasn't got: its bursts are
+// refused, and the second still gets its share of the bursts.
+PACKS.nfx_refused = {
+  design: design({ name_effects: [{ id: 1, emitters: [
+    { from: "above", rate: 12, life: 1, image: "assets/name-effects/missing.png" },
+    { from: "below", rate: 12, life: 1, color: "#9feeff" },
+  ] }] }),
+  main: `${MAIN_LUA_STUB}
+${LABELS_LUA}
+`,
+};
+
 // The smallest valid WAV: 1 sample of silence, 8 kHz mono 8-bit.
 function silence() {
   const b = Buffer.alloc(45);
@@ -1231,6 +1440,11 @@ const summary = {};
 for (const [name, p] of Object.entries(PACKS)) {
   const files = p.files ?? designerFiles(p.design, runtime, p.main ?? null);
   if (p.main) files.push({ path: "scripts/main.lua", data: enc.encode(p.main) });
+  if (p.editDesign) {
+    // design.lua as written by hand: what the page writes, then changed as a person might.
+    const f = files.find((x) => x.path === DESIGN_PATH);
+    f.data = enc.encode(p.editDesign(new TextDecoder().decode(f.data)));
+  }
   for (const s of p.sounds || []) files.push({ path: s, data: silence() });
   for (const [path, data] of Object.entries(p.images || {})) files.push({ path, data });
   const r = await buildPack({ meta: meta(name), files });

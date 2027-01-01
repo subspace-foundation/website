@@ -461,6 +461,25 @@ test("a sound can be a file of a variant set: the look picks the variant, and a 
 });
 const $text = (t) => t.$("w-rule").textContent + t.$("w-list").textContent;
 
+test("another moment keeps a rule's look test, and drops the tests that belong to the moment", async () => {
+  const t = kindsTab(["sound"]);
+  const look = { look: "sounds", equals: "tones", default: "voice" };
+  t.e.setMoment(0, "streak", { streak_at_least: 3, look });
+  assert.deepEqual(t.e.rules[0].cond, { streak_at_least: 3, look });
+  t.labelled("Moment").value = "chat";
+  await t.labelled("Moment").fire("change");
+  assert.equal(t.e.rules[0].when, "chat");
+  assert.deepEqual(t.e.rules[0].cond, { look }, "the streak test went with its moment; the look test stayed");
+  // One step to undo, as before.
+  t.e.undo();
+  assert.deepEqual(t.e.rules[0].cond, { streak_at_least: 3, look });
+  // With no look test, the new moment's own conditions, as before.
+  t.e.setMoment(0, "streak", { streak_at_least: 3 });
+  t.labelled("Moment").value = "kill.mine";
+  await t.labelled("Moment").fire("change");
+  assert.equal(t.e.rules[0].cond?.look, undefined);
+});
+
 test("Only: a rule can test a look setting's value (runtime 1.10.0), and a setting gone is a problem", async () => {
   const settings = [
     { key: "sounds", type: "choice", name: "Sounds", default: "voice",

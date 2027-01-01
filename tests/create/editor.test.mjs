@@ -43,7 +43,7 @@ test("a group the player moves, put in a group, hands its panel to the new group
 });
 
 test("a design moves to this runtime when it starts using what its own can't draw", () => {
-  assert.equal(RUNTIME_VERSION, "1.10.0");
+  assert.equal(RUNTIME_VERSION, "1.11.0");
   const ed = new Editor(blank());
   const t = ed.add("text");
   ed.addRule({ id: "r", when: "kill.mine", actions: [] });
@@ -406,6 +406,12 @@ test("images: size from the header, checks, paths and uses", () => {
   assert.deepEqual(imagesIn(files).map((i) => i.path), ["assets/a.bmp", "assets/b.png"]);
   const d = { elements: [{ id: "i", kind: "image", asset: "assets/b.png" }, { id: "t", kind: "text", opts: { font: "assets/b.png" } }] };
   assert.deepEqual(usesOf(d, "assets/b.png"), ["i", "t"]);
+  // Name effects that draw an image use it too, so it isn't removed from under them.
+  d.name_effects = [null, { id: 1, name: "Sparks", emitters: [{ image: "assets/b.png" }] }, { id: 2, name: "Halo", glow: { image: "assets/b.png" } },
+    { id: 3, name: "Other", glow: { image: "assets/c.png" }, emitters: [{}] }];
+  assert.deepEqual(usesOf(d, "assets/b.png"), ["i", "t", "name effect Sparks", "name effect Halo"]);
+  assert.deepEqual(usesOf({ name_effects: [{ id: 4, emitters: [{ image: "assets/c.png" }] }] }, "assets/c.png"), ["name effect 4"]);
+  assert.deepEqual(usesOf({ name_effects: { 1: {} } }, "assets/c.png"), [], "a keyed table is no list");
 });
 
 test("grid fonts are 16 × 6 cells, rounded down; the slicer cuts a sheet into frames", () => {

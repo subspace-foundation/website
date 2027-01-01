@@ -3,7 +3,7 @@
 // writes <out-dir>/good/*.zip (packs the creator builds) and <out-dir>/bad/*.zip (broken packs,
 // written past the creator's checks), and prints a JSON summary. Every bad pack is also put to
 // the creator's own checks here, and the script fails if those would have let it through.
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildPack, sha256Hex } from "../../static/create/core.js";
 import { writeManifest, LIMITS } from "../../static/create/manifest.js";
@@ -20,7 +20,10 @@ import { newSet, newVariant } from "../../static/create/variants-page.js";
 import { createSkinsView, skinChecks, sheetPath } from "../../static/create/skins-page.js";
 import { Editor } from "../../static/create/editor.js";
 import { page, installDocument } from "../create/dom.mjs";
-import { skinsSave } from "../../static/create/editor-page.js";
+import { skinsSave, skinsSetFor, savedSet, editorFiles } from "../../static/create/editor-page.js";
+import { makeNewPack, newDesignFields } from "../../static/create/new-design.js";
+import { openDesign } from "../../static/create/files-page.js";
+import { withPack, DESIGN_PATH } from "../../static/create/design.js";
 import { blank, encodePng, sheetOf, artRows } from "../../static/create/skin-art.js";
 
 const enc = new TextEncoder();
@@ -252,6 +255,42 @@ for (const [name, bad] of Object.entries(BAD)) {
   const back = await openPack(removed);
   if (!back.ok) { console.error(`the pack with a skin removed doesn't open: ${back.message}`); process.exit(1); }
   summary["skins-removed"] = { sha256: await sha256Hex(removed), ids: back.manifest.ship_sheet.map((s) => s.id) };
+  restore();
+}
+
+// "Start a cosmetic pack" on the start page: the pack "Make the pack" makes (makeNewPack, as
+// start.js calls it, with the designer's runtime from the site), then its first save as the editor
+// makes it when it opens on the Skins tab: design.lua and the skin's sheet and made roll image,
+// with the [[ship_sheet]] row and cosmetic = true in the manifest.
+{
+  const { $, el, body } = page(["s-view"]);
+  const restore = installDocument(body);
+  const runtimeText = await readFile(new URL("../../static/create/designer/runtime.lua", import.meta.url), "utf8");
+  const { meta: fields, problem } = newDesignFields("E2E cosmetic", "e2e.cosmetic", new Set());
+  if (problem) { console.error(`the new-pack form refuses its fields: ${problem}`); process.exit(1); }
+  const made = await makeNewPack({ fields, kind: "cosmetic", runtimeText });
+  if (!made.report.ok) { console.error(`the creator could not open the cosmetic pack it made: ${made.report.message}`); process.exit(1); }
+  if (made.editor.tab !== "skins" || made.editor.files === made.report.files) { console.error("the cosmetic start doesn't open on the Skins tab to save at once"); process.exit(1); }
+  await writeFile(join(out, "good", "cosmetic-made.zip"), made.zip);
+  // The editor's first save (editor-page.js open, then filesNow and savedSet).
+  const { report, packId } = made.editor;
+  const session = {
+    packId, version: report.manifest.version, report,
+    files: made.editor.files.filter((f) => f.path !== DESIGN_PATH),
+    set: { pack_id: packId },
+  };
+  const { design } = openDesign(made.editor.files);
+  const ed = new Editor(design);
+  const view = createSkinsView({ host: $("s-view"), el, ed: () => ed, session: () => session });
+  await view.open();
+  const skins = skinsSave(design, session.files, await view.files(design), report.manifest);
+  const files = await editorFiles(skins.files, withPack(design, packId));
+  const saved = await packBytes(report, { files, set: savedSet(session, skinsSetFor(design, files, report.manifest)) });
+  await writeFile(join(out, "good", "cosmetic-start.zip"), saved);
+  const back = await openPack(saved);
+  if (!back.ok) { console.error(`the saved cosmetic pack doesn't open: ${back.message}`); process.exit(1); }
+  summary["cosmetic-made"] = { sha256: await sha256Hex(made.zip) };
+  summary["cosmetic-start"] = { sha256: await sha256Hex(saved), skin: design.skins[0].name, id: design.skins[0].id };
   restore();
 }
 

@@ -13,7 +13,7 @@ import { GROUPS, KINDS, groupOf, eventTokensIn } from "./editor.js";
 import { fieldByKey } from "./help.js";
 import { ACTIONS, actionKind, ruleTitle } from "./rules.js";
 import { ON_TOP_LINES } from "./open.js";
-import { bindingsOf } from "./bind.js";
+import { bindingsOf, withLookDefaults } from "./bind.js";
 
 const dec = new TextDecoder();
 const keepBom = new TextDecoder("utf-8", { ignoreBOM: true }); // a script's BOM is the author's
@@ -871,8 +871,10 @@ export function insertAfterLoad(main, lua) {
  * is as turnLayer takes it (the view passes false for a main.lua that isn't text). Returns
  * turnLayer's result.
  */
-export function turnIntoLua(ed, groupId, main = ed.scripts[MAIN_PATH] ?? null) {
-  const t = turnLayer(ed.design, groupId, main, ed.scripts);
+export function turnIntoLua(ed, groupId, main = ed.scripts[MAIN_PATH] ?? null, look = null) {
+  // Each look value and look test is written with its setting's default as it is now, as a save
+  // writes design.lua (withLookDefaults); with no look given, as the design has them.
+  const t = turnLayer(look ? withLookDefaults(ed.design, look) : ed.design, groupId, main, ed.scripts);
   if (!t.ok) return t;
   const gone = new Set(t.ids);
   ed.change((d, scripts) => {
@@ -935,7 +937,7 @@ const kib = (n) => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${Math.round(n / 10
  * The pack's own scripts open in the script editor (scripts.js), whose edits go into the editor's
  * history (`ed().setScript`). Call `changed()` after every change, `render()` to draw.
  */
-export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenText }) {
+export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenText, look = () => null }) {
   let selected = null;
   let msg = { text: "", ok: true };
   let last = []; // the files as last drawn
@@ -1070,7 +1072,7 @@ export function createFilesView({ $, el, ed, session, files, onFixed, onBrokenTe
       b.addEventListener("click", () => {
         // main.lua as it is now, with anything typed in the script editor saved into it first.
         flush();
-        const r = turnIntoLua(ed(), g.id, mainState(last, ed().scripts));
+        const r = turnIntoLua(ed(), g.id, mainState(last, ed().scripts), look());
         msg = r.ok
           ? { text: `The ${g.label} layer is Lua now, in ${MAIN_PATH} after the line that loads the design (${r.ids.length} element${r.ids.length === 1 ? "" : "s"}). Undo puts it back.`, ok: true }
           : { text: r.why, ok: false };

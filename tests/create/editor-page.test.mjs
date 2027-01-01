@@ -1,7 +1,7 @@
 // The design editor page's own helpers, which need no DOM: the pack-size line and sound lengths.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { packSizeNote, soundSeconds, effectControl, panelControl, toolbarFor, hasTurnTiming, lookIssuesOf } from "../../static/create/editor-page.js";
+import { packSizeNote, sizeRefusal, ifItFits, soundSeconds, effectControl, panelControl, toolbarFor, hasTurnTiming, lookIssuesOf } from "../../static/create/editor-page.js";
 import { wavBytes, soundPath, TONES, TONE_RATE } from "../../static/create/sounds.js";
 import { fieldByKey, fieldProblem, EFFECTS } from "../../static/create/help.js";
 import { ogg } from "./ogg.mjs";
@@ -128,6 +128,35 @@ test("the pack-size line gives the 2.5 MiB advice as a SHOULD, and warns only pa
   assert.equal(packSizeNote(2621440).warn, false, "2.5 MiB exactly is within the advice");
   assert.equal(packSizeNote(2621441).warn, true);
   assert.match(packSizeNote(3 * 1048576).text, /^The pack is 3\.00 MiB of 4 MiB\./);
+  assert.equal(packSizeNote(4194304).over, false, "4 MiB exactly may be saved");
+  const over = packSizeNote(4194305);
+  assert.equal(over.over, true);
+  assert.match(over.text, /^Too big to save: The pack is 4\.00 MiB of 4 MiB\./);
+});
+
+test("a save or a download past the 4 MiB limit is refused, and the last save kept", async () => {
+  assert.equal(sizeRefusal(4194304), null);
+  assert.equal(sizeRefusal(5 * 1048576), "the pack would be 5.00 MiB, past the 4 MiB (4194304 bytes) a pack may be, so the game would refuse it. Remove or shrink an image or a sound; the last save is kept.");
+  // The gate: past the limit, the reason and nothing else; within it, the bytes go out.
+  const used = [], refusals = [];
+  const use = async (b) => { await Promise.resolve(); used.push(b.length); };
+  assert.equal(await ifItFits(new Uint8Array(5 * 1048576), use, (why) => refusals.push(why)), false);
+  assert.deepEqual(used, [], "nothing kept, run or downloaded");
+  assert.match(refusals[0], /^the pack would be 5\.00 MiB/);
+  assert.equal(await ifItFits(new Uint8Array(4194304), use, (why) => refusals.push(why)), true);
+  assert.deepEqual(used, [4194304], "used, and awaited");
+  assert.equal(refusals.length, 1);
+  // The save and the download put everything that sends the pack out behind it.
+  const src = await readFile(new URL("../../static/create/editor-page.js", import.meta.url), "utf8");
+  const fn = (name) => src.slice(src.indexOf(`async function ${name}() {`), src.indexOf("\n  }\n", src.indexOf(`async function ${name}() {`)));
+  for (const [name, out] of [["save", ["live.run(bytes)", "keepDesign(store"]], ["download", ["createObjectURL"]]]) {
+    const body = fn(name), gate = body.indexOf("await ifItFits(bytes, ");
+    assert.ok(gate > 0, name);
+    for (const o of out) assert.ok(body.indexOf(o) > gate, `${name}: ${o} inside the gate`);
+    assert.doesNotMatch(body, /sizeRefusal/, `${name}: no second check beside it`);
+  }
+  assert.ok(fn("download").includes("throw new Error(refused)"), "a refused download throws its reason");
+  assert.ok(src.includes('download().catch((e) => { $("e-saved").textContent = `Not downloaded: ${e.message}`; })'), "which the button shows in the status");
 });
 
 test("soundSeconds: a pack sound's length for the When tab's meters", () => {

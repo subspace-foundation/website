@@ -6,7 +6,7 @@
 
 import { Editor, GROUPS, KINDS, ANCHORS, groupOf, panelProblems, panelName } from "./editor.js";
 import { fieldsFor, fieldByKey, helpFor, fieldProblem, PIVOTS, COMES_IN, COLOUR_NAMES, EFFECTS, PANEL_FIELD } from "./help.js";
-import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf } from "./assets.js";
+import { assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf, PACK_LIMIT } from "./assets.js";
 import { layoutBoxes, panelBoxes, panelSize, offScreenAnywhere, SCREENS } from "./layout.js";
 import { writeDesign, withPack, isPanelGroup, DESIGN_PATH, RUNTIME_PATH, RUNTIME_VERSION } from "./design.js";
 import { packBytes } from "./open.js";
@@ -22,6 +22,7 @@ import { createDetailsPanel, keepDesign } from "./details-panel.js";
 import { createFilesView, openDesign, withScripts, brokenBytes } from "./files-page.js";
 import { createLookView } from "./look-page.js";
 import { createSkinsView, sheetsToWrite, isSkinFile, rollPath } from "./skins-page.js";
+import { createNameEffectsView, nfxSave } from "./name-effects-page.js";
 import { assetVariantWords } from "./variants-page.js";
 import { BIND, isBinding, plainValue, settingsFor, bindTo, bindShown, shownValues, variantFiles, bindVariant,
   bindingProblem, bindingProblems, withLookDefaults, freshBinding, anchorName, unbound } from "./bind.js";
@@ -94,12 +95,36 @@ export function skinsSet(design, manifest, rollOk) {
   return { ...(sheets ? { ship_sheet: sheets } : {}), ...cosmetic };
 }
 
-/** The line under the assets about the pack's size: { text, warn }, `warn` past the 2.5 MiB advice. */
+/**
+ * The line under the assets about the pack's size: { text, warn, over }, `warn` past the 2.5 MiB
+ * advice, `over` past the 4 MiB limit (a save is refused then: sizeRefusal).
+ */
 export function packSizeNote(bytes) {
+  const over = bytes > PACK_LIMIT;
   return {
-    text: `The pack is ${kib(bytes)} of 4 MiB. A pack an arena requires should be at most 2.5 MiB, so it downloads in a few seconds. Images are PNG or BMP; a grid font is an image of 16 × 6 cells. Sounds are WAV, WA2 or Ogg Vorbis.`,
+    text: `${over ? "Too big to save: " : ""}The pack is ${kib(bytes)} of 4 MiB. A pack an arena requires should be at most 2.5 MiB, so it downloads in a few seconds. Images are PNG or BMP; a grid font is an image of 16 × 6 cells. Sounds are WAV, WA2 or Ogg Vorbis.`,
     warn: bytes > PACK_AIM,
+    over,
   };
+}
+
+/**
+ * Why a pack of `bytes` isn't saved or downloaded, or null: past 4 MiB the client refuses it
+ * (pack-format, too_large), so the page keeps the last save instead of one that can't be used.
+ */
+export function sizeRefusal(bytes) {
+  if (bytes <= PACK_LIMIT) return null;
+  return `the pack would be ${kib(bytes)}, past the 4 MiB (4194304 bytes) a pack may be, so the game would refuse it. Remove or shrink an image or a sound; the last save is kept.`;
+}
+/**
+ * A pack's bytes on their way out (a save or a download): past the limit, `refuse(reason)` and
+ * nothing else (sizeRefusal); else `use(bytes)`, awaited. Returns whether they went out.
+ */
+export async function ifItFits(bytes, use, refuse) {
+  const refused = sizeRefusal(bytes.length);
+  if (refused) { refuse(refused); return false; }
+  await use(bytes);
+  return true;
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ANCHOR_NAMES = {
@@ -280,8 +305,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     session.broken = opened.broken;
     // The look first: the editor's first render checks values bound to it against this pack's look.
     lookView.open();
-    makeEditor(opened.design, opened.scripts);
-    skinsReady = skinsView.open();
+    openDesignIn(opened.design, opened.scripts);
     if (startTab && !session.broken) tab = startTab;
     bitmaps.clear();
     for (const img of imagesIn(session.files)) loadBitmap(img.path);
@@ -306,6 +330,15 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     setMode(liveProblem ? "sketch" : mode);
     setTab(session.broken ? "files" : tab === "files" ? "files" : tab);
     if (session.changed) scheduleSave(0);
+  }
+
+  // The editor for a design and the scripts, and the Skins tab reading that design's skins (their
+  // sheets and roll images from the pack's files, where the design has no art), and the Name
+  // effects tab its effects: on opening a pack, and when design.lua reads again after a fix.
+  function openDesignIn(design, scripts) {
+    makeEditor(design, scripts);
+    skinsReady = skinsView.open();
+    nfxView.open();
   }
 
   // The editor for a design and the pack's own scripts, drawing the page on every change.
@@ -337,7 +370,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   // The pack's files as a save writes them: its own scripts from the editor, the design, and the
   // runtime it needs. A design.lua that doesn't read is kept as it is, as the author left it.
   async function filesNow(design = ed.design) {
-    const own = [...withScripts(await skinFilesWith(design), ed.scripts)];
+    const own = [...withScripts(await tabFilesWith(design), ed.scripts)];
     if (session.broken) return [...own, { path: DESIGN_PATH, data: brokenBytes(session.broken) }];
     // Each value from the look is written with its setting's default as it is now.
     return editorFiles(own, withPack(withLookDefaults(design, lookNow()), session.packId));
@@ -350,6 +383,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     await skinsReady;
     return skinsSave(design, session.files, await skinsView.files(design), session.report.manifest).files;
   }
+  // The pack's files with what the Skins and Name effects tabs write for `design` now. The Name
+  // effects tab reads the scripts as they are in the editor (a script may use its images).
+  const tabFilesWith = async (design) => nfxSave(design, [...withScripts(await skinFilesWith(design), ed.scripts)]);
   // The skins' manifest keys for `design`, naming the roll images in `files` (what the save writes).
   const skinsNow = (design, files) => skinsSetFor(design, files, session.report.manifest);
 
@@ -364,7 +400,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   // The pack as a save writes it, with `design` in place of the editor's: for the stage only (a
   // recipe's "Jump to the last seconds"), never kept.
   async function bytesWith(design) {
-    const own = withScripts(await skinFilesWith(design), ed.scripts);
+    const own = withScripts(await tabFilesWith(design), ed.scripts);
     const files = await editorFiles(own, withPack(withLookDefaults(design, lookNow()), session.packId));
     return packBytes(session.report, { files, set: savedSet(session, skinsNow(design, files)) });
   }
@@ -421,21 +457,24 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     try {
       const bytes = await bytesNow();
       lastZip = bytes.length;
-      if (live?.started && livePack === session.packId) {
-        live.run(bytes).then((how) => {
-          stageEvents.reloaded(how);
-          // The client keeps tried values over a reload; a changed look may change what is sent.
-          tryLook.apply();
-        }, (e) => setHealth("over", `The client didn't take the new version: ${e.message}`));
-      }
-      if (!store.available) {
-        $("e-saved").textContent = "This browser isn't keeping packs: download what you make.";
-      } else {
-        // A new pack id from the Details panel moves the kept design to it (keepDesign).
-        await keepDesign(store, session, bytes);
-        $("e-saved").textContent = "Saved in this browser";
-        onSaved?.();
-      }
+      // Past the limit, nothing goes to the live client or the store: the last save is kept.
+      await ifItFits(bytes, async () => {
+        if (live?.started && livePack === session.packId) {
+          live.run(bytes).then((how) => {
+            stageEvents.reloaded(how);
+            // The client keeps tried values over a reload; a changed look may change what is sent.
+            tryLook.apply();
+          }, (e) => setHealth("over", `The client didn't take the new version: ${e.message}`));
+        }
+        if (!store.available) {
+          $("e-saved").textContent = "This browser isn't keeping packs: download what you make.";
+        } else {
+          // A new pack id from the Details panel moves the kept design to it (keepDesign).
+          await keepDesign(store, session, bytes);
+          $("e-saved").textContent = "Saved in this browser";
+          onSaved?.();
+        }
+      }, (why) => { $("e-saved").textContent = `Not saved: ${why}`; });
     } catch (e) {
       $("e-saved").textContent = `Not saved: ${e.message}`;
     }
@@ -446,13 +485,23 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     if (details.bad) { details.show(true); throw new Error("fix the details first."); }
     clearTimeout(saveTimer);
     const bytes = await bytesNow();
-    const name = `${session.packId}-${session.version}.zip`;
-    const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
-    const a = el("a", { href: url, download: name });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    let refused = null;
+    await ifItFits(bytes, () => {
+      const name = `${session.packId}-${session.version}.zip`;
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+      const a = el("a", { href: url, download: name });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }, (why) => { refused = why; });
+    if (refused) {
+      // The Download button's handler says "Not downloaded: …" in the status, in place of the
+      // "Saving..." of the save this cancelled.
+      lastZip = bytes.length;
+      renderSize();
+      throw new Error(refused);
+    }
     save();
   }
 
@@ -496,6 +545,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     if (tab === "files") filesView.render();
     if (tab === "look") lookView.render();
     if (tab === "skins") skinsView.render();
+    if (tab === "nfx") nfxView.render();
   }
 
   // The Look tab's "Use the stage". The tab hides the stage, and a hidden canvas isn't drawn the
@@ -523,10 +573,11 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     $("e-insp").hidden = t !== "design" || !!recipe;
     $("e-recipe").hidden = t !== "design" || !recipe;
     for (const id of ["w-list", "w-rule", "w-cat"]) $(id).hidden = t !== "when";
-    document.querySelector(".c2-designer").hidden = t === "files" || t === "look" || t === "skins";
+    document.querySelector(".c2-designer").hidden = t === "files" || t === "look" || t === "skins" || t === "nfx";
     $("f-view").hidden = t !== "files";
     $("l-view").hidden = t !== "look";
     $("s-view").hidden = t !== "skins";
+    $("n-view").hidden = t !== "nfx";
     for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) {
       b.setAttribute("aria-selected", String(b.dataset.tab === t));
       b.disabled = !!session?.broken && b.dataset.tab !== "files";
@@ -885,7 +936,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         el("span", { class: "c2-row-main" }, code(i.path.slice(7)), el("br"),
           el("span", { class: "muted", textContent: `${i.width} × ${i.height} · ${kib(i.bytes)}${variantWords(i.path)}${used.length ? ` · used by ${used.join(", ")}` : ""}` })),
         el("button", { type: "button", class: "c2-lact", textContent: "Remove", "aria-label": `Remove ${i.path}`,
-          disabled: used.length > 0, title: used.length ? "In use: change the elements that use it first" : "Remove from the pack",
+          disabled: used.length > 0, title: used.length ? "In use: change the elements or name effects that use it first" : "Remove from the pack",
           onclick: () => {
             session.files = session.files.filter((f) => f.path !== i.path);
             bitmaps.delete(i.path);
@@ -948,7 +999,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   function renderSize() {
     const note = packSizeNote(lastZip);
     $("e-size").textContent = note.text;
-    $("e-size").classList.toggle("c2-warn", note.warn);
+    $("e-size").classList.toggle("c2-warn", note.warn && !note.over);
+    $("e-size").classList.toggle("c2-over", note.over);
   }
 
   async function addImages(fileList) {
@@ -1358,11 +1410,11 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   const timedNow = wireTimed({ n: $("e-timed-n"), every: $("e-timed-t"), go: $("e-timed") }, fire);
   for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) b.addEventListener("click", () => setTab(b.dataset.tab));
   const filesView = createFilesView({
-    $, el, ed: () => ed, session: () => session, files: () => filesNow(),
+    $, el, ed: () => ed, session: () => session, files: () => filesNow(), look: () => lookNow(),
     // design.lua reads again: the design opens, with the scripts as they are now.
     onFixed: (design) => {
       session.broken = null;
-      makeEditor(design, ed.scripts);
+      openDesignIn(design, ed.scripts);
       scheduleSave(0);
       setTab("design");
     },
@@ -1378,8 +1430,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   let skinsReady = Promise.resolve();
   const skinsView = createSkinsView({
     host: $("s-view"), el, ed: () => ed, session: () => session,
-    onArt: () => scheduleSave(),
+    onArt: () => scheduleSave(), look: () => lookNow(),
   });
+  const nfxView = createNameEffectsView({ host: $("n-view"), el, ed: () => ed, session: () => session, look: () => lookNow() });
   const lookView = createLookView({
     $, el, session: () => session,
     onChange: (rows) => { session.look = rows; scheduleSave(); },
