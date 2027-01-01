@@ -26,7 +26,7 @@
 import { api, forgetPilot, PATHS } from "./account.js";
 import { zoneMessage, fromBase64, groupSettings, ZONES_PATH } from "./zones.js";
 import { showOwnerEditors, openOwnerPart, ownerKinds, comodKinds, ownerRefusal, sha256Hex, sameUpload, zoneFileName } from "./zone-owner.js";
-import { zoneHasOwnerFeatures } from "./zone-owner-features.js";
+import { zoneHasOwnerFeatures, showArenaLooks } from "./zone-owner-features.js";
 import { controlKinds, controlRefusal, showControls } from "./arena-controls.js";
 import { showBots, zoneHasBots, ownersMayBots } from "./zone-bots.js";
 import { showScripts } from "./script-editor.js";
@@ -1166,6 +1166,29 @@ export function mount(doc = document, env = {}) {
       pickBotsArena(box, arena);
     } else if (tab === "look") {
       if (frozen) { off(frozenNote("level files and pack")); return; }
+      // the bundles' looks (website#522), above the level files: each running bundle with a look
+      // and its Look editor, as the Look button on Map and modes opens it
+      if (featuresOn) {
+        const looks = el("div", "ma-part ma-looks");
+        part.append(looks);
+        let uid = 0;
+        await showArenaLooks(arena, looks, {
+          el, say, ask, zoneMessage, left, policy, fetchImpl, zid: zone, rights: ar, comod: asComod,
+          part: (title, key = "") => {
+            const s = el("div", "ow-part");
+            s.dataset.part = key || String(title).toLowerCase();
+            const h = el("h4", "h3", title);
+            h.id = `ma-looks-h-${++uid}`;
+            s.setAttribute("role", "group");
+            s.setAttribute("aria-labelledby", h.id);
+            s.append(h);
+            return s;
+          },
+          button: (words, cls = "btn btn-secondary btn-sm") => { const b = el("button", cls, words); b.type = "button"; return b; },
+          status: () => { const m = el("p", "formmsg"); m.setAttribute("role", "status"); m.setAttribute("tabindex", "-1"); return m; },
+        });
+        if (left()) return;
+      }
       const look = el("div", "ma-part");
       if (kinds.has("files") || kinds.has("pack")) await editors(["files", "pack", "armory"], look);
       else if (ar && !ar.caps.has("arena_upload")) off(notYours("its level files and pack"));

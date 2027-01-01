@@ -3898,3 +3898,90 @@ test("website#471: staff see the zone's configured arenas, running or not, as zo
     assert.deepEqual(asked, newer ? [] : [...WORMHOLE_ARENAS].sort(), `arena_status: ${why}`);
   }
 });
+
+/* ------------------------------------------- the Look part's Look editor (website#522) */
+
+/** An invented HUD bundle without a module: its pack's look has a text setting its [owner] names. */
+const HUD_LOOK = { variants: [], settings: [{ key: "capture_text", type: "text", name: "Capture text", group: "Banners", help: null, player: false, per_team: null, max: 32, tokens: ["team"], default: "{team} CAPTURES!", show_if: null }] };
+const HUD = { id: "example.ctf-hud", version: "2.0.0", name: "CTF HUD", summary: "A HUD.", settings: [], owner: { settings: { "look.capture_text": {} } }, pack_settings: {}, look: HUD_LOOK, versions: {} };
+/** The site where duel-pit runs CTF HUD, which the zone lists for owners; the look writes are
+    answered as a zone of 0.30.0 or later does (a dry run, then the write). */
+const lookSite = (more = {}) => {
+  const settings = {};
+  return fakeSite({
+    catalogue: [HUD], ownerList: ["example.ctf-hud"],
+    scriptOp: (op, a) => {
+      if (op === "arena_content") return { ok: { arena: a.name, settings: [], map: null, pending_map: null, files: [], pack: null, features: [{ id: HUD.id, version: HUD.version, name: HUD.name, state: "running", settings: { ...settings } }] } };
+      if (op !== "set_arena_feature_settings") return undefined;
+      const changes = Object.entries(a.settings).map(([key, v]) => ({ key, old: settings[key] ?? null, new: v }));
+      if (a.dry_run) return { ok: { arena: a.name, id: a.id, dry_run: true, changes, refused: [] } };
+      for (const [k, v] of Object.entries(a.settings)) { if (v === null) delete settings[k]; else settings[k] = v; }
+      return { ok: { arena: a.name, changes, feature: { id: HUD.id, version: HUD.version, name: HUD.name, state: "running", settings: { ...settings } } } };
+    },
+    ...more,
+  });
+};
+const lookOfHud = (node) => node.all().find((e) => e.tagName === "BUTTON" && e.getAttribute("aria-label") === "Look of CTF HUD");
+const lookWrites = (fetch) => ops(fetch, "set_arena_feature_settings").filter((a) => a.dry_run === undefined);
+
+test("website#522: the Look part shows the bundles' looks above Level files, and a Look saves through the zone", async () => {
+  const fetch = lookSite();
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=look`, fetch);
+  for (let i = 0; i < 3; i++) await settle();
+  const view = root.querySelector("#ma-arena");
+  const looks = partOf(view, "looks");
+  assert.ok(looks, "the Looks part");
+  const files = partOf(view, "level files");
+  assert.ok(files, "and Level files");
+  const all = view.all();
+  assert.ok(all.indexOf(looks) < all.indexOf(files), "the Looks part comes first");
+  await lookOfHud(looks).click();
+  await settle();
+  const box = looks.all().find((e) => e.className === "lk");
+  assert.ok(box, "its Look editor opens in the part");
+  await box.all().find((e) => e.dataset.key === "capture_text").querySelector("input").type_("{team} SCORES");
+  await box.button("Save…").click();
+  await settle();
+  assert.deepEqual(ops(fetch, "set_arena_feature_settings").filter((a) => a.dry_run), [{ name: "duel-pit", id: HUD.id, settings: { "look.capture_text": "{team} SCORES" }, dry_run: true }], "the zone checks first");
+  assert.deepEqual(lookWrites(fetch), [], "Save… only reviews");
+  await box.querySelector(".lk-review").button("Apply").click();
+  await settle();
+  assert.deepEqual(lookWrites(fetch), [{ name: "duel-pit", id: HUD.id, settings: { "look.capture_text": "{team} SCORES" } }]);
+  assert.match(box.textContent, /Applied\./);
+});
+
+test("website#522: the Look button on Map and modes still opens the same editor", async () => {
+  const fetch = lookSite();
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=map`, fetch);
+  for (let i = 0; i < 3; i++) await settle();
+  const bundles = partOf(root.querySelector("#ma-arena"), "features");
+  assert.ok(lookOfHud(bundles), "the bundle's Look button");
+  await lookOfHud(bundles).click();
+  await settle();
+  const box = bundles.all().find((e) => e.className === "lk");
+  assert.ok(box);
+  await box.all().find((e) => e.dataset.key === "capture_text").querySelector("input").type_("{team} WINS");
+  await box.button("Save…").click();
+  await settle();
+  await box.querySelector(".lk-review").button("Apply").click();
+  await settle();
+  assert.deepEqual(lookWrites(fetch), [{ name: "duel-pit", id: HUD.id, settings: { "look.capture_text": "{team} WINS" } }]);
+});
+
+test("website#522: without arena_settings here, the Looks part says why and offers no Look", async () => {
+  // staff in pub whose caps add and remove bundles but don't set their settings
+  const fetch = lookSite({ rights: rightsFor({ caps: ["arena_features", "arena_upload"] }), ops: RIGHTS_OPS });
+  const { root } = await open(`#zone=${ZID}&arena=pub&tab=look`, fetch);
+  for (let i = 0; i < 3; i++) await settle();
+  const looks = partOf(root.querySelector("#ma-arena"), "looks");
+  assert.ok(looks, "the Looks part");
+  assert.match(looks.textContent, /Your rights in this arena don't include its bundles' settings/);
+  assert.equal(lookOfHud(looks), undefined);
+});
+
+test("website#522: a zone without owner bundles shows no Looks part", async () => {
+  const fetch = lookSite({ ops: ["zone_info", "list_arenas"] });
+  const { root } = await open(`#zone=${ZID}&arena=duel-pit&tab=look`, fetch);
+  for (let i = 0; i < 3; i++) await settle();
+  assert.equal(partOf(root.querySelector("#ma-arena"), "looks"), undefined);
+});
