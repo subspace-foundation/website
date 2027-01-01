@@ -3776,6 +3776,25 @@ test("website#607: on a zone before 0.25.0, the Staff desk's Zone arenas lists a
   assert.match(zone.textContent, /Arenas with no owner: from the zone's own configuration, or asked for and declined\./);
 });
 
+test("website#616: on a 0.25.0 zone, the Staff desk's Zone arenas says a declined arena was declined, asking no arena_status", async () => {
+  const site = deskSite({}, {
+    arenas: [{ name: "cfg-a", record: false }, { name: "lost-one", record: false }, { name: "duel-pit", record: true }],
+    events: [
+      { arena: "lost-one", kind: "requested", owner: "vega" },
+      { arena: "lost-one", kind: "declined", owner: "vega", by: "nova", reason: "Too close to duel-pit." },
+    ],
+  });
+  const { root } = await open(`#zone=${ZID}&tab=staff`, site);
+  for (let i = 0; i < 10; i++) await settle();
+  const zone = deskPart(root, "zone");
+  const rows = zone.all().filter((e) => e.className === "sd-zone-arena");
+  assert.deepEqual(rows.map((e) => e.dataset.arena), ["cfg-a", "lost-one"]);
+  assert.match(rows[0].textContent, /cfg-a comes from the zone's own configuration and has no owner yet/);
+  assert.match(rows[1].textContent, /lost-one was declined and has no owner\. Giving it one replaces the declined request/);
+  assert.doesNotMatch(rows[1].textContent, /own configuration/);
+  assert.deepEqual(ops(site, "arena_status").filter((a) => ["cfg-a", "lost-one"].includes(a.name)), [], "record said it: nothing asked");
+});
+
 test("website#481: the Staff desk's Zone arenas reads list_arenas' record on a 0.25.0 zone, asking no arena_status", async () => {
   const site = deskSite({}, { arenas: [{ name: "cfg-a", record: false }, { name: "cfg-b", record: true }, { name: "0", record: false }, { name: "duel-pit", record: true }] });
   const { root } = await open(`#zone=${ZID}&tab=staff`, site);
