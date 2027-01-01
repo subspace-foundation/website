@@ -1470,7 +1470,7 @@ const auraWhen = (a) => (AURA_WHEN.some((w) => w.id === a.when) ? a.when : "alwa
 /** Why the answers can't make an aura yet, by step id: { [step]: message }. Empty when they can. */
 export function auraProblems(a) {
   const out = {};
-  const inRange = (v, r) => Number.isFinite(Number(v)) && v !== "" && Number(v) >= r.min && Number(v) <= r.max;
+  const inRange = (v, r) => Number.isFinite(Number(v)) && Number(v) >= r.min && Number(v) <= r.max; // "" is 0: below every range
   if (!AURA_SHAPES.some((x) => x.id === a.shape)) out.look = "Pick a shape.";
   else if (!/^#[0-9a-f]{6}$/i.test(String(a.color))) out.look = "Pick a colour.";
   else if (!inRange(a.size, AURA_SIZE)) out.look = `The aura is ${AURA_SIZE.min} to ${AURA_SIZE.max} pixels across.`;
