@@ -7,7 +7,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { page, installDocument, tick, El } from "./dom.mjs";
 import { createRecipePanel } from "../../static/create/recipe-page.js";
-import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, SHIP_AURA } from "../../static/create/recipes.js";
+import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, SHIP_AURA, MULTI_KILL } from "../../static/create/recipes.js";
 import { Editor } from "../../static/create/editor.js";
 import { BLANK_DESIGN } from "../../static/create/open.js";
 import { PANEL_FIELD } from "../../static/create/help.js";
@@ -2444,4 +2444,135 @@ test("the ship aura's Try it without the live client says how to turn it on", as
   await t.settle();
   assert.match(t.host.textContent, /Turn on the live client to try it here/);
   assert.equal(t.button("Restart the pack"), null);
+});
+
+// ---- Multi Kill ----
+
+const multiKill = (opts = {}) => panel({ recipe: MULTI_KILL, ...opts });
+const killRules = (t) => t.ed.design.rules.filter((r) => r.when === "kill.mine");
+
+test("Multi Kill is made at once: the banner, a rule a count up to DECA, the arena rule and the rising notes", async () => {
+  const t = multiKill();
+  await t.settle();
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["multikill", "multikill-ribbon", "multikill-title", "multikill-count"]);
+  assert.equal(killRules(t).length, 9);
+  assert.deepEqual(t.ed.design.rules.at(-1).when, "arena_enter");
+  assert.equal([...t.files.keys()].length, 9);
+  assert.equal(t.title(), "1. Kills in a row");
+  assert.match(t.host.textContent, /Only your own kills count\. A longer gap, or your death, starts the count again\./);
+  assert.match(t.host.textContent, /DECA KILL also shows for every count above 10\./);
+  assert.match(t.host.textContent, /Entering another arena hides the banner\. A kill there within the seconds still counts on from the last arena's\./);
+  const titles = [];
+  for (let i = 0; i < 5; i++) { await t.button("Next").click(); titles.push(t.title()); }
+  assert.deepEqual(titles, ["2. What it says", "3. How it looks", "4. Where it starts", "5. Sound and burst", "6. Try it"]);
+});
+
+test("Multi Kill's gap and top change the rules; a gap out of range holds Next", async () => {
+  const t = multiKill();
+  await t.settle();
+  await t.enter("Seconds between kills", "1.5");
+  assert.ok(killRules(t).every((r) => r.within === 1.5));
+  await t.button("5").click();
+  await t.settle();
+  assert.deepEqual(killRules(t).map((r) => r.cond), [{ chain_is: 2 }, { chain_is: 3 }, { chain_is: 4 }, { chain_at_least: 5 }]);
+  assert.match(t.host.textContent, /PENTA KILL also shows for every count above 5\./);
+  assert.equal([...t.files.keys()].length, 4, "a note a count: the ones above the top go");
+  await t.enter("Seconds between kills", "12");
+  assert.match(t.msg(), /within 1 to 10 seconds/);
+  assert.ok(t.button("Next").disabled);
+  assert.ok(killRules(t).every((r) => r.within === 1.5), "the last good design stays");
+});
+
+test("Multi Kill's words: a title a count, the top one and up, and the count line", async () => {
+  const t = multiKill();
+  await t.settle();
+  await t.button("4").click();
+  await t.settle();
+  await t.button("Next").click();
+  assert.ok(t.labelled("2 in a row") && t.labelled("3 in a row") && t.labelled("4 in a row and up"));
+  assert.ok(!t.labelled("5 in a row"), "a title it doesn't show isn't asked");
+  await t.labelled("4 in a row and up").type("MEGA KILL");
+  await t.settle();
+  assert.deepEqual(killRules(t).at(-1).actions[0].vars, { title: "MEGA KILL", count: "{chain} IN A ROW" });
+  await t.labelled("3 in a row").type("");
+  await t.settle();
+  assert.match(t.msg(), /Give 3 in a row a title\./);
+  await t.labelled("3 in a row").type("TRIPLE");
+  const count = t.labelled("Show the count under the title");
+  count.checked = false;
+  await count.fire("change");
+  await t.settle();
+  assert.deepEqual(killRules(t).map((r) => r.actions[0].vars), [{ title: "DOUBLE KILL" }, { title: "TRIPLE" }, { title: "MEGA KILL" }]);
+  assert.ok(!t.ed.element("multikill-count"));
+});
+
+test("Multi Kill's look and place are the streak banner's, and the banner starts at the top under the energy bar", async () => {
+  const t = multiKill();
+  await t.settle();
+  await t.button("Next").click();
+  await t.button("Next").click();
+  assert.equal(t.title(), "3. How it looks");
+  await t.button("Just the words").click();
+  await t.settle();
+  assert.deepEqual(t.ed.design.elements.map((e) => e.id), ["multikill", "multikill-title", "multikill-count"]);
+  await t.enter("Seconds it stays", "3.5");
+  assert.equal(t.ed.element("multikill").life, 3.5);
+  await t.button("Next").click();
+  assert.match(t.host.textContent, /top centre of the screen, just under the energy bar/);
+  assert.match(t.host.textContent, /Players can make it up to four times bigger in the client's layout editor\./);
+  await t.host.all().find((x) => x.getAttribute?.("aria-label") === "bottom left").click();
+  await t.settle();
+  assert.equal(t.ed.element("multikill").anchor, "bottom-left");
+  assert.equal(t.ed.element("multikill").panel.name, "multikill", "a panel players move and resize");
+});
+
+test("Multi Kill's sound and burst: the rising note, one tone for all, no sound, and where the burst starts", async () => {
+  const t = multiKill();
+  await t.settle();
+  for (let i = 0; i < 4; i++) await t.button("Next").click();
+  assert.equal(t.title(), "5. Sound and burst");
+  assert.equal(t.labelled("With each title").children.find((o) => o.selected)?.value, "rising", "a rising note to start with");
+  assert.ok(t.button("Play the first") && t.button("Play the top"));
+  assert.match(t.host.textContent, /It grows at each count: 24 particles at 4 in a row, up to 64 at 10\./);
+  await t.pick("The burst starts at", "2");
+  assert.equal(killRules(t)[0].actions.find((x) => x.act === "burst").spec.count, 8);
+  assert.match(t.host.textContent, /It grows at each count: 8 particles at 2 in a row, up to 64 at 10\./);
+  await t.pick("With each title", "tone");
+  assert.deepEqual([...t.files.keys()], ["sounds/multikill-kill.wav"]);
+  assert.ok(killRules(t).every((r) => r.actions.find((x) => x.act === "sound").asset === "sounds/multikill-kill.wav"));
+  assert.equal(t.button("Play the first"), null, "the rising note's buttons go with it");
+  await t.pick("With each title", "none");
+  assert.deepEqual([...t.files.keys()], []);
+  assert.ok(killRules(t).every((r) => !r.actions.some((x) => x.act === "sound")));
+  await t.pick("With each title", "rising");
+  assert.equal([...t.files.keys()].length, 9);
+  await t.pick("Burst at my ship", "none");
+  assert.ok(killRules(t).every((r) => !r.actions.some((x) => x.act === "burst")));
+  assert.equal(t.labelled("The burst starts at"), null);
+});
+
+test("Multi Kill's Try it fires each count from a death, kills too far apart, and restarts for an arena", async () => {
+  const t = multiKill();
+  await t.settle();
+  await t.button("3").click();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  assert.equal(t.title(), "6. Try it");
+  assert.deepEqual(["2 in a row", "3 in a row"].map((x) => !!t.button(x)), [true, true]);
+  assert.equal(t.button("4 in a row"), null);
+  await t.button("3 in a row").click();
+  await t.button("Kills too far apart").click();
+  await t.button("I enter an arena: restart the pack").click();
+  const k = ["kill.mine", ""];
+  assert.deepEqual(t.log.fired, [{ steps: [["death", ""], k, k, k], every: 0.5 }, { steps: [["death", ""], k, k, k], every: 3.5 }]);
+  assert.equal(t.log.restarts, 1);
+  assert.match(t.host.textContent, /3 kills 3\.5 s apart: no banner/);
+});
+
+test("Multi Kill's Try it without the live client says how to turn it on", async () => {
+  const t = multiKill({ canFire: () => false });
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  assert.match(t.host.textContent, /Turn on the live client to try it here/);
+  assert.equal(t.button("2 in a row"), null);
 });

@@ -388,6 +388,26 @@ export function toneSound(kind, name = "") {
   return { path: soundPath(name.trim() || kind), data: wavBytes(TONES[kind].make()) };
 }
 
+/** A rising run's steps, in semitones above C5: a major scale, so each note sounds a step higher. */
+const RISING_STEPS = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16];
+/** The highest step a rising run has. */
+export const RISING_TOP = RISING_STEPS.length - 1;
+
+/**
+ * Note `step` of a rising run (0 the lowest, clamped to 0..RISING_TOP): a short grace note a fourth
+ * below, then a bell note, so each tier of a combo sounds one step higher than the last.
+ */
+export function risingNote(step) {
+  const k = Math.min(RISING_TOP, Math.max(0, Math.round(Number(step)) || 0));
+  const f = 523.25 * 2 ** (RISING_STEPS[k] / 12);
+  return join(note(f * 0.75, 0.05, 0.35, 30), note(f, 0.3, 0.5, 8));
+}
+
+/** Note `step` of a rising run as a pack sound named `name`. */
+export function risingSound(step, name) {
+  return { path: soundPath(name), data: wavBytes(risingNote(step)) };
+}
+
 /** Plays WAV bytes in the browser, stopping the one before; returns the player to reuse. */
 export function wavePlayer() {
   let ctx = null, playing = null;
