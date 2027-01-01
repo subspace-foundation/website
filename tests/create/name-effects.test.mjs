@@ -91,6 +91,8 @@ test("a new effect takes the next free id and a name not taken; none past 255", 
   assert.equal(newEffect(d, "smoke").glow, undefined, "smoke has no glow");
   assert.equal(newEffect(d, "nonsense").name, "Embers 2", "an unknown start is embers");
   assert.equal(newEffect({}, "embers").id, 1);
+  assert.equal(newEffect({ name_effects: [fx({ id: 1, name: "embers" })] }, "embers").name, "Embers 2", "taken in any case");
+  assert.equal(newEffect({ name_effects: [fx({ id: 1 }), fx({ id: 3, name: "embers 2" })] }, "embers").name, "Embers 3", "and its number too");
   const full = { name_effects: Array.from({ length: 255 }, (_, i) => fx({ id: i + 1 })) };
   assert.equal(newEffect(full), null);
   assert.deepEqual(nfxList({ name_effects: { 1: fx() } }), [], "a keyed table by hand is no list");
@@ -154,6 +156,10 @@ test("a save writes the page's glow and dot only while an effect uses them, whit
   assert.deepEqual(await nfxSave({ name_effects: [] }, [script, dotFile]), [script, dotFile], "the pack's script names the dot");
   const commented = { path: "scripts/main.lua", data: enc(`-- g.image("${DOT_PATH}")`) };
   assert.deepEqual(await nfxSave({ name_effects: [] }, [commented, dotFile]), [commented], "in a comment it isn't used");
+  const long = { path: "scripts/main.lua", data: enc(`--[[ g.image("${DOT_PATH}") ]] local x = 1`) };
+  assert.deepEqual(await nfxSave({ name_effects: [] }, [long, dotFile]), [long], "nor in a long comment");
+  const dashes = { path: "scripts/main.lua", data: enc(`local s = "-- " .. "${DOT_PATH}"`) };
+  assert.deepEqual(await nfxSave({ name_effects: [] }, [dashes, dotFile]), [dashes, dotFile], "-- inside a string starts no comment");
   const designer = { path: "scripts/designer/extra.lua", data: enc(`"${DOT_PATH}"`) };
   assert.deepEqual(await nfxSave({ name_effects: [] }, [designer, dotFile]), [designer], "the designer's own scripts don't count");
   const keptToo = await nfxSave({ name_effects: [fx()], elements: [{ id: "g", kind: "image", asset: GLOW_PATH }] }, [other, stale]);
@@ -220,9 +226,9 @@ test("a cosmetic start has a list for name effects, and the page wires the tab",
   assert.match(html, /<section class="[^"]*" id="n-view" hidden aria-labelledby="n-title">/);
   assert.ok(html.indexOf('id="e-tab-skins"') < html.indexOf('id="e-tab-nfx"'), "beside Skins");
   const src = await readFile(new URL("../../static/create/editor-page.js", import.meta.url), "utf8");
-  assert.match(src, /const tabFilesWith = async \(design\) => nfxSave\(design, await skinFilesWith\(design\)\);/);
+  assert.match(src, /const tabFilesWith = async \(design\) => nfxSave\(design, \[\.\.\.withScripts\(await skinFilesWith\(design\), ed\.scripts\)\]\);/);
   assert.equal(src.split("await tabFilesWith(design)").length - 1, 2, "a save and the stage's pack both write the tab's images");
-  assert.doesNotMatch(src, /withScripts\(await skinFilesWith/);
+  assert.equal(src.split("withScripts(await skinFilesWith").length - 1, 1, "nothing writes the skins' files past the Name effects tab");
   assert.match(src, /\$\("n-view"\)\.hidden = t !== "nfx";/);
   assert.match(src, /skinsReady = skinsView\.open\(\);\n    nfxView\.open\(\);/, "a repaired design.lua opens the tab again too");
 });

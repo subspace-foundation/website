@@ -1343,10 +1343,13 @@ function M.load(name)
         end
       end
       for pid, l in pairs(lives) do
-        local keep = {}
-        for _, b in ipairs(l) do if b.till > now then keep[#keep + 1] = b end end
-        if #keep > 0 or seen[pid] then lives[pid] = keep else lives[pid] = nil end
-        if seen[pid] then seen[pid].live = lives[pid] end
+        -- Pruned in place: seen[pid].live is this same list.
+        local j = 0
+        for i = 1, #l do
+          if l[i].till > now then j = j + 1; l[j] = l[i] end
+        end
+        for i = #l, j + 1, -1 do l[i] = nil end
+        if j == 0 and not seen[pid] then lives[pid] = nil end
       end
       for pid, l in pairs(labels) do
         local fx = worn[pid]

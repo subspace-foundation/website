@@ -836,7 +836,7 @@ class DesignerRuntime(unittest.TestCase):
 
     def test_a_label_that_comes_back_counts_the_particles_still_alive(self):
         text = self.run_pack("nfx_returns", "--player", "P1,8232,8222,1,1", "--arena", "0",
-                             "--ext", "0.5:1101010001", "--duration", "6")
+                             "--ext", "0.5:1101010001", "--duration", "7")
         bursts = [(float(m.group(1)), int(m.group(2))) for m in
                   re.finditer(r"\[\s*([\d.]+)s\] .*bursts (\d+) .* in the under layer", text)]
         self.assertGreaterEqual(sum(n for t, n in bursts if t < 2), 20, bursts)   # it drew before

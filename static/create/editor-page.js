@@ -383,8 +383,9 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     await skinsReady;
     return skinsSave(design, session.files, await skinsView.files(design), session.report.manifest).files;
   }
-  // The pack's files with what the Skins and Name effects tabs write for `design` now.
-  const tabFilesWith = async (design) => nfxSave(design, await skinFilesWith(design));
+  // The pack's files with what the Skins and Name effects tabs write for `design` now. The Name
+  // effects tab reads the scripts as they are in the editor (a script may use its images).
+  const tabFilesWith = async (design) => nfxSave(design, [...withScripts(await skinFilesWith(design), ed.scripts)]);
   // The skins' manifest keys for `design`, naming the roll images in `files` (what the save writes).
   const skinsNow = (design, files) => skinsSetFor(design, files, session.report.manifest);
 

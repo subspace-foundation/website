@@ -145,8 +145,10 @@ export function newEffect(design, start = "embers") {
   while (used.has(id) && id <= 255) id++;
   if (id > 255) return null;
   const s = structuredClone(STARTS[start] ?? STARTS.embers);
-  const taken = new Set(nfxList(design).map((x) => x.name));
-  const name = taken.has(s.name) ? `${s.name} ${id}` : s.name;
+  // A name no other effect has in any case (?nameeffect reads names whatever their case).
+  const taken = new Set(nfxList(design).map((x) => (typeof x.name === "string" ? x.name.toLowerCase() : "")));
+  let name = s.name;
+  for (let n = id; taken.has(name.toLowerCase()); n++) name = `${s.name} ${n}`;
   return { id, name, access: "free", ...(s.glow ? { glow: s.glow } : {}), emitters: s.emitters };
 }
 
