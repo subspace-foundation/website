@@ -1336,10 +1336,10 @@ test("the banner's look and place change its parts in place", async () => {
   await t.host.all().find((x) => x.getAttribute?.("aria-label") === "bottom left").click();
   await t.settle();
   assert.equal(t.ed.element("streak").anchor, "bottom-left");
-  assert.match(t.host.textContent, /bottom left of the screen, 8 units in from the edges.*the client moves the banner to the nearest free place/);
+  assert.match(t.host.textContent, /bottom left of the screen, 8 units in from the edges.*the client slides the banner to the nearest free place beside where it starts/);
   await t.host.all().find((x) => x.getAttribute?.("aria-label") === "top centre").click();
   await t.settle();
-  assert.match(t.host.textContent, /top centre of the screen, just under the energy bar \(36 units down\), clear of the client's own HUD on most screens\. Where a part of the client's own HUD or another panel is in the way, the client moves the banner/);
+  assert.match(t.host.textContent, /top centre of the screen, just under the energy bar \(36 units down\), clear of the client's own HUD on most screens\. Where a part of the client's own HUD or another panel is in the way, the client slides the banner/);
   assert.doesNotMatch(t.host.textContent, /keeps it there/, "it promises no more than the client does");
   await t.host.all().find((x) => x.getAttribute?.("aria-label") === "bottom left").click();
   await t.settle();
@@ -1619,7 +1619,7 @@ test("the scoreboard's look, place and goal steps", async () => {
   await t.settle();
   assert.ok(t.labelled("Numbers, colon and timer"), "one colour for every number, and the colon and timer");
   await t.button("Next").click();
-  assert.match(t.host.textContent, /top centre of the screen, just under the energy bar \(36 units down\), clear of the client's own HUD on most screens\. Where a part of the client's own HUD or another panel is in the way, the client moves the scoreboard/);
+  assert.match(t.host.textContent, /top centre of the screen, just under the energy bar \(36 units down\), clear of the client's own HUD on most screens\. Where a part of the client's own HUD or another panel is in the way, the client slides the scoreboard/);
   await t.labelled("bottom left").click();
   await t.settle();
   assert.match(t.host.textContent, /bottom left of the screen, 8 units in from the edges/);
