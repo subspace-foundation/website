@@ -35,7 +35,7 @@ function across(e, advance) {
 
 test("the team scoreboard is listed after the banner, with six steps", () => {
   assert.equal(recipeById("team-scoreboard"), TEAM_SCOREBOARD);
-  assert.equal(RECIPES.at(-1), TEAM_SCOREBOARD);
+  assert.equal(RECIPES[RECIPES.indexOf(STREAK_BANNER) + 1], TEAM_SCOREBOARD);
   assert.deepEqual(stepsFor(TEAM_SCOREBOARD, answers()).map((s) => s.id), ["teams", "layout", "look", "place", "goal", "try"]);
   assert.equal(TEAM_SCOREBOARD.noun, "scoreboard");
 });

@@ -1076,8 +1076,184 @@ export const TEAM_SCOREBOARD = {
   },
 };
 
+// ---- the kill feed -----------------------------------------------------------------------------
+
+export const FEED_KILLS = [
+  { id: "all", label: "Every kill", help: "Every kill the kill line shows, yours and everyone else's." },
+  { id: "mine", label: "Only kills I'm in", help: "The kills you make and the times you're killed." },
+];
+
+export const FEED_NEWEST = [
+  { id: "top", label: "On top", help: "A new line comes in at the top and the others move down." },
+  { id: "bottom", label: "At the bottom", help: "A new line comes in at the bottom and the others move up." },
+];
+
+/** A line's height sets its text's: the gap between lines, in units. */
+export const FEED_SIZES = [
+  { id: "s", label: "Small", gap: 14 },
+  { id: "m", label: "Medium", gap: 18 },
+  { id: "l", label: "Large", gap: 26 },
+];
+
+export const FEED_SOUNDS = [{ id: "kill", label: "When I make a kill" }];
+export const FEED_WORD_MAX = 24;
+// The names a line's width is made for: 14 characters each, longer than most. A longer line runs
+// past the box (nothing is cut), and players can make the box wider.
+const FEED_NAME_CHARS = 14;
+
+/**
+ * Where a feed starts from its anchor. At the top right it starts under the client's energy
+ * number and status lines (whose classic rects end at y 24 and 73) and left of its timed-effects
+ * column (154 wide at the screen's right edge, from y 77), so it is clear of the client's own HUD
+ * there without the client having to move it: a client that finds no free place along the side
+ * (as on a short screen, where the weapon column starts high) puts it in the corner, over them.
+ * Elsewhere it starts 8 units in from each edge it touches, as the timer.
+ */
+export const FEED_TOP_RIGHT = [-158, 81];
+export const feedOffset = (anchor) => (anchor === "top-right" ? FEED_TOP_RIGHT : startOffset(anchor));
+
+/** The text between the two names, with a space each side, as a line shows it. */
+export const feedWord = (a) => ` ${String(a.word ?? "").trim().slice(0, FEED_WORD_MAX)} `;
+
+/** The three parts of each line: the killer, the word, the killed player (and the bounty). */
+export const feedLine = (a) => [
+  { text: "{event.killer.name}", color: "killer" },
+  { text: feedWord(a), color: "feed" },
+  { text: a.bounty ? "{event.killed.name} ({event.bounty})" : "{event.killed.name}", color: "killed" },
+];
+
+/** Why the answers can't make a feed yet, by step id. Empty when they can. */
+export function feedProblems(a) {
+  const out = {};
+  if (!FEED_KILLS.some((k) => k.id === a.kills)) out.kills = "Pick which kills it shows.";
+  const word = String(a.word ?? "").trim();
+  if (!word) out.line = "Say what goes between the two names, like killed.";
+  else if ([...word].length > FEED_WORD_MAX) out.line = `The words between the names are at most ${FEED_WORD_MAX} characters.`;
+  for (const k of ["color", "mine", "enemy"]) if (!HEX.test(a[k] || "")) out.look ??= "Colours are #rrggbb.";
+  const lines = Number(a.lines);
+  if (!(Number.isInteger(lines) && lines >= 1 && lines <= 6)) out.look ??= "It keeps 1 to 6 lines.";
+  if (!FEED_NEWEST.some((n) => n.id === a.newest)) out.look ??= "Pick where a new line comes in.";
+  const life = Number(a.life);
+  if (!(life >= 0.5 && life <= 60)) out.look ??= "Each line stays 0.5 to 60 seconds.";
+  const fade = Number(a.fade);
+  if (!(fade >= 0 && fade <= 2)) out.look ??= "A line fades out over 0 to 2 seconds.";
+  if (!ANCHORS.includes(a.anchor)) out.place = "Pick where the feed starts.";
+  const v = a.sounds?.kill;
+  if (v?.kind === "tone" && !TONES[v.tone]) out.sound = "Pick a tone.";
+  if (v?.kind === "pack" && !String(v.path || "")) out.sound = "Pick one of the pack's sounds, or add your own.";
+  return out;
+}
+
+export const KILL_FEED = {
+  id: "kill-feed",
+  title: "Kill feed",
+  noun: "feed",
+  styles: bannerStyles,
+  sample: "Kill",
+  blurb: "The last few kills as lines on the HUD (who killed whom, in their team's colours) that stay a few seconds and fade. The player can move and resize it.",
+  steps: [
+    { id: "kills", title: "Which kills", help: "Each kill the feed shows adds a line. The pack reads the kills from the kill line." },
+    { id: "line", title: "What a line says", help: "The killer's name, your words, then the killed player's name. Each name takes its team's colour." },
+    { id: "look", title: "How it looks", help: "Its lettering and colours, how many lines it keeps and how long each stays. A grid font is an image of 16 × 6 characters." },
+    { id: "place", title: "Where it starts", help: "Where the feed starts on the screen. Players move and resize it in the client's layout editor, like every HUD part; this is only where it starts." },
+    { id: "sound", title: "Sound", help: "A sound when you make a kill: your own file (WAV, WA2 or Ogg Vorbis, at most 10 seconds), one of the pack's, or a tone made here." },
+    { id: "try", title: "Try it", help: "Make kills on the live stage and watch the lines come in and fade. The design is saved as you go." },
+  ],
+
+  start() {
+    return {
+      kills: "all", word: "killed", bounty: false,
+      style: "client", color: "#ffffff", mine: "#60e070", enemy: "#ff6060",
+      lines: 5, newest: "top", life: 4, fade: 0.5,
+      anchor: "top-right", size: "m",
+      sounds: { kill: { kind: "none" } },
+    };
+  },
+
+  problems: feedProblems,
+
+  /** The parts for `answers`; `before`, `fonts` and `paths` as for the HUD timer. */
+  async build(a, design, { before = null, fonts = {}, paths = [] } = {}) {
+    const mine = (k) => new Set(before?.[k] || []);
+    const takenEl = new Set((design.elements || []).map((e) => e.id));
+    const takenPanels = new Set((design.elements || []).filter((e) => isPanelGroup(e) && !mine("elements").has(e.id)).map(panelNameOf));
+    let gid = "killfeed";
+    for (let n = 2; (takenEl.has(gid) && !mine("elements").has(gid)) || takenPanels.has(gid); n++) gid = `killfeed_${n}`;
+    const id = (part) => freeId(`${gid}-${part}`, takenEl, mine("elements"));
+    const takenFiles = new Set(paths);
+    const fileStem = gid.replace(/_/g, "-");
+    const files = [];
+    const made = [];
+
+    // The lettering: one of the pack's grid fonts, or the client's own (about 8 x 16).
+    const style = String(a.style || "client");
+    const font = style.startsWith("font:") ? style.slice(5) : null;
+    const sheet = font && fonts[font];
+    const line = sheet ? Math.max(1, Math.floor(sheet.height / 6)) : 16;
+    const advance = sheet ? Math.max(1, Math.floor(sheet.width / 16)) : 8;
+
+    // Sizes: a line's height sets the text's scale; the box is as wide as a line of long names
+    // (a wide font is made smaller until it fits a panel) and as tall as its lines.
+    const size = FEED_SIZES.find((x) => x.id === a.size) || FEED_SIZES[1];
+    const lines = clampInt(a.lines, 1, 6, 5);
+    const pad = 4;
+    const parts = feedLine(a);
+    const chars = 2 * FEED_NAME_CHARS + [...parts[1].text].length + (a.bounty ? " (1000)".length : 0);
+    const widthAt = (k) => Math.ceil(chars * advance * k + 2 * pad + 2 * Math.ceil(k));
+    const scale = fitWidth(fitScale(size.gap - 2, line), widthAt);
+    const w = Math.min(PANEL_MAX, widthAt(scale));
+    const h = lines * size.gap;
+    // The feed's lines line up with the side of the screen the feed is on (to the right at the
+    // right, centred in the middle), so they sit at that side of the box, `pad` in.
+    const [fx, fy] = ANCHOR_FRACTION[a.anchor] || ANCHOR_FRACTION["top-right"];
+    const [dx, dy] = feedOffset(a.anchor);
+    const life = Math.min(60, Math.max(0.5, Number(a.life) || 4));
+    const fade = Math.min(2, Math.max(0, Number.isFinite(Number(a.fade)) ? Number(a.fade) : 0.5));
+
+    const group = { id: gid, kind: "group", anchor: a.anchor, x: dx, y: dy, panel: { w, h, name: gid } };
+    const feed = {
+      id: id("lines"), kind: "feed", parent: gid,
+      // The box runs from -fx * w to (1 - fx) * w about the group's point and the lines from its
+      // top (the runtime puts a feed's top at y less fy of its lines' height, which is the box's).
+      x: fx === 0 ? pad : fx === 1 ? -pad : 0, y: 0,
+      feed: { max: lines, newest: a.newest === "bottom" ? "bottom" : "top", gap: size.gap, life, fade, mine: a.mine, enemy: a.enemy, line: parts },
+      opts: { color: a.color, scale, ...(font ? { font } : {}) },
+      outline: { color: "#000000", width: 1 },
+    };
+    const elements = [group, feed];
+    made.push({
+      what: `The feed: layer group ${gid}, with ${feed.id}`,
+      where: `Design tab, Layers, HUD. It keeps ${lines} line${lines === 1 ? "" : "s"}, each for ${life} s; players move and resize it (panel ${gid}); it starts at the ${ANCHOR_WORDS[a.anchor]}${a.anchor === "top-right" ? ", under the energy number" : ""}.`,
+      ids: elements.map((e) => ["elements", e.id]),
+    });
+
+    let sound = null;
+    const v = a.sounds?.kill;
+    if (v?.kind === "tone" && TONES[v.tone]) {
+      const path = freeFile("sounds", `${fileStem}-kill`, "wav", takenFiles, mine("files"));
+      const t = toneSound(v.tone, path.slice(7, -4));
+      files.push(t);
+      made.push({ what: "The kill sound, a tone", where: `Assets, sounds: ${t.path.slice(7)}`, file: t.path });
+      sound = t.path;
+    } else if (v?.kind === "pack" && (isSound(v.path) || isOgg(v.path))) sound = v.path;
+    const show = { act: "show", target: feed.id };
+    const play = sound ? [{ act: "sound", asset: sound, volume: 0.9 }] : [];
+    const want = a.kills === "mine"
+      ? [{ when: "kill.mine", actions: [show, ...play], label: `adds a line for each kill I make${sound ? ", with the kill sound" : ""}` },
+        { when: "death", actions: [{ ...show }], label: "adds a line when I'm killed" }]
+      : [{ when: "kill", actions: [show], label: "adds a line for every kill" },
+        ...(sound ? [{ when: "kill.mine", actions: play, label: "plays the kill sound when I make a kill" }] : [])];
+    const ids = ruleIds(design, want.length, before?.rules || []);
+    const rules = want.map(({ label, ...r }, i) => {
+      made.push({ what: `Rule ${ids[i]}: ${label}`, where: "When tab, Rules", ids: [["rules", ids[i]]] });
+      return { id: ids[i], ...r };
+    });
+    return { elements, counters: [], rules, files, made };
+  },
+};
+
 /** Every recipe, in the order the start page lists them. */
-export const RECIPES = [HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD];
+export const RECIPES = [HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED];
 export const recipeById = (id) => RECIPES.find((r) => r.id === id) || null;
 
 /** The steps a recipe shows for these answers: those it doesn't skip. */

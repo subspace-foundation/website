@@ -7,7 +7,7 @@
 import { applyRecipe, partIds, stepsFor, digitFont, lastSecondsParts, timerSoundRoles, TIMER_COUNTS, TIMER_MOMENTS, TIMER_SHAPES, TIMER_SIZES, TIMER_SOUNDS, ANCHOR_WORDS,
   STREAK_TIERS, UNDER_ENERGY, BANNER_SHAPES, BANNER_SIZES, BANNER_SOUNDS, BANNER_BURSTS, bannerSoundRoles, bannerTiers,
   SCORE_LAYOUTS, SCORE_SHAPES, SCORE_SIZES, SCORE_SOUNDS, SAMPLE_SCORES, MAX_TEAMS, NAME_MAX, FREQ_MAX, TEAM_COLORS,
-  sampleScoreParts, sampleGoalText, boardShows } from "./recipes.js";
+  sampleScoreParts, sampleGoalText, boardShows, FEED_KILLS, FEED_NEWEST, FEED_SIZES, FEED_SOUNDS, FEED_WORD_MAX, FEED_TOP_RIGHT } from "./recipes.js";
 import { KEYS } from "./rules.js";
 import { ANCHORS } from "./editor.js";
 import { TONES, wavBytes, wavePlayer, soundPath, oggPath } from "./sounds.js";
@@ -721,7 +721,59 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     return rows;
   }
 
-  const QUESTIONS = { "hud-timer": TIMER_QUESTIONS, "streak-banner": BANNER_QUESTIONS, "team-scoreboard": SCORE_QUESTIONS }[recipe.id] ?? {};
+  const FEED_QUESTIONS = {
+    kills: () => [
+      field("It shows", seg("It shows", FEED_KILLS, answers.kills, (v) => set("kills", v, { redraw: true })),
+        FEED_KILLS.find((k) => k.id === answers.kills)?.help),
+    ],
+    line: () => [
+      field("Between the names", input({ value: answers.word, maxLength: FEED_WORD_MAX, "aria-label": "Between the names" }, (v) => set("word", v)),
+        "A line reads like “Killer killed Victim”: each name in its team's colour, your words in the feed's colour, a space each side."),
+      field("Bounty", check("Show the bounty", "bounty", "Show the killed player's bounty after their name, like Victim (120)")),
+    ],
+    look: () => [
+      gallery("Lettering"),
+      field("Colours", el("div", { class: "c2-rinline" }, colour("Words", "color"), colour("My team", "mine"), colour("Other teams", "enemy")),
+        "A name on your own team (you included) takes My team; every other name takes Other teams."),
+      field("Lines", el("div", { class: "c2-rinline" },
+        input({ type: "number", class: "c2-in c2-num", min: 1, max: 6, step: 1, value: answers.lines, inputMode: "numeric", "aria-label": "Lines it keeps" },
+          (v) => set("lines", Number(v))),
+        el("span", { textContent: "lines at most" })), "A new line past them takes the oldest away."),
+      field("Newest", seg("Newest", FEED_NEWEST, answers.newest, (v) => set("newest", v, { redraw: true })), FEED_NEWEST.find((n) => n.id === answers.newest)?.help),
+      field("Each line stays", el("div", { class: "c2-rinline" },
+        input({ type: "number", class: "c2-in c2-num", min: 0.5, max: 60, step: 0.5, value: answers.life, inputMode: "decimal", "aria-label": "Seconds each line stays" }, (v) => set("life", Number(v))),
+        el("span", { textContent: "seconds, then fades over" }),
+        input({ type: "number", class: "c2-in c2-num", min: 0, max: 2, step: 0.05, value: answers.fade, inputMode: "decimal", "aria-label": "Seconds it fades" }, (v) => set("fade", Number(v))),
+        el("span", { textContent: "seconds" }))),
+    ],
+    place: () => placeRows("the feed", FEED_SIZES, answers.anchor === "top-right"
+      ? `under the energy number and status lines and left of the timed effects (${-FEED_TOP_RIGHT[0]} units in, ${FEED_TOP_RIGHT[1]} down), clear of the client's own HUD on most screens`
+      : "8 units in from the edges"),
+    sound: () => FEED_SOUNDS.map(soundRow),
+    try: () => feedTry(),
+  };
+
+  function feedTry() {
+    if (!canFire()) {
+      return [el("p", { class: "c2-msg", textContent: "Turn on the live client to try it here: set the stage to Live client. The design is saved either way." })];
+    }
+    const rows = [];
+    const act = (label, steps, note) => rows.push(el("p", { class: "c2-rinline" },
+      el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: label, onclick: () => fire({ steps, every: 0.6 }) }),
+      note ? el("span", { class: "muted", textContent: note }) : null));
+    const all = answers.kills === "all";
+    act("A kill in the arena", [["kill", ""]], all ? "two other pilots" : "not yours, so the feed leaves it out");
+    act("I make a kill", [["kill.mine", ""]], "in My team's colour, then Other teams'");
+    act("I'm killed", [["death", ""]]);
+    const n = clampLines(answers.lines) + 1;
+    act("Fill it", Array.from({ length: n }, (_, i) => [all ? ["kill", "kill.mine", "death"][i % 3] : ["kill.mine", "death"][i % 2], ""]),
+      `${n} kills a little apart: one more than it keeps, so the oldest goes`);
+    rows.push(el("p", { class: "c2-note", textContent: "Offline, the stage's ship has no name, so your side of a line is empty here; in a zone it shows your name." }));
+    return rows;
+  }
+  const clampLines = (v) => Math.min(6, Math.max(1, Math.floor(Number(v)) || 5));
+
+  const QUESTIONS = { "hud-timer": TIMER_QUESTIONS, "streak-banner": BANNER_QUESTIONS, "team-scoreboard": SCORE_QUESTIONS, "kill-feed": FEED_QUESTIONS }[recipe.id] ?? {};
 
   function bannerTry() {
     if (!canFire()) {
