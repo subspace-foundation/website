@@ -369,7 +369,7 @@ export const DrawTools = (() => {
   const Shapes = { linePts, path, brush, line, rect, roundRect, ellipse, polygon, curve, spray, flood, mirror, mirrorPoint, text, copy, transform, stamp, apply, fill };
 
   // ---- the tools in the editor ------------------------------------------------------------------------
-  // [id, name, key, what it does, group]; the editor itself handles pan and tidy (Auto tile)
+  // [id, name, key, what it does, group]; the editor itself handles pan
   const TOOLS = [
     ["pencil", "Pencil", "b", "Draw walls freehand", "draw"],
     ["line", "Line", "l", "Drag a straight wall; Shift keeps it level, upright or at 45°", "draw"],
@@ -388,9 +388,9 @@ export const DrawTools = (() => {
     ["lasso", "Lasso", "f", "Draw round what to select", "select"],
     ["wand", "Magic wand", "w", "Click a wall to select it and every wall joined to it (or an open area); Shift adds", "select"],
     ["pan", "Pan", "space", "Drag the map (or hold Space, or right-drag, with any tool)", "view"],
-    ["tidy", "Auto tile", "t", "Auto tile: drag over walls to give each the piece that fits (end, bar, corner, edge, inside corner or junction)", "view"],
+    ["tidy", "Auto tile", "t", "Auto tile: drag a box over walls to give each the piece that fits (end, bar, corner, edge, inside corner or junction)", "view"],
   ];
-  const OWN = new Set(TOOLS.map((t) => t[0]).filter((t) => t !== "pan" && t !== "tidy"));
+  const OWN = new Set(TOOLS.map((t) => t[0]).filter((t) => t !== "pan"));
   const GROUPS = { draw: "Draw", shapes: "Shapes", fill: "Fill and pick", text: "Text", select: "Select", view: "View" };
   // icons: 24px, drawn with the button's own colour (currentColor), one line weight
   const ICONS = {
@@ -601,6 +601,8 @@ export const DrawTools = (() => {
           floating = { clip, x: clip.x, y: clip.y, dx: x - clip.x, dy: y - clip.y, moving: true, undo: changes };
           drag = { tool: "move", x0: x, y0: y, x, y };
         } else { sel = null; drag = { tool, x0: x, y0: y, x, y }; preview = rect(x, y, x, y, 1, true); }
+      } else if (tool === "tidy") {
+        drag = { tool, x0: x, y0: y, x, y }; preview = rect(x, y, x, y, 1, true);
       } else if (tool === "lasso") {
         sel = null; drag = { tool, x0: x, y0: y, x, y, pts: [[x, y]] };
       } else if (tool === "wand") {
@@ -624,7 +626,7 @@ export const DrawTools = (() => {
       else if (tool === "spray") liveAdd(spray(x, y, Math.max(2, opt.thick * 2), Math.max(2, opt.thick)), false);
       else if (tool === "curve") preview = line(drag.x0, drag.y0, x, y, thick());
       else if (SHAPES.has(tool)) preview = shapeCells(tool, drag.x0, drag.y0, x, y, e);
-      else if (tool === "select") preview = rect(drag.x0, drag.y0, x, y, 1, true);
+      else if (tool === "select" || tool === "tidy") preview = rect(drag.x0, drag.y0, x, y, 1, true);
       else if (tool === "lasso") { drag.pts.push([x, y]); preview = path(drag.pts, 1); }
       else if (tool === "move") { floating.x = x - floating.dx; floating.y = y - floating.dy; }
       ed.draw();
@@ -639,12 +641,25 @@ export const DrawTools = (() => {
         else { bend = { a: [d.x0, d.y0], b: [x, y] }; ed.say("Now move to bend the curve, and click.", true); }
       } else if (SHAPES.has(d.tool)) { commitCells(shapeCells(d.tool, d.x0, d.y0, x, y, e)); preview = null; }
       else if (d.tool === "select") { sel = rect(d.x0, d.y0, x, y, 1, true); preview = null; ed.say(`Selected ${sel.size.toLocaleString()} tiles: Cmd/Ctrl-C copy, X cut, Delete, H/V flip, ] turn.`, true); }
+      else if (d.tool === "tidy") { preview = null; tidyBox(rect(d.x0, d.y0, x, y, 1, true)); }
       else if (d.tool === "lasso") { sel = d.pts.length > 2 ? polygon(d.pts, 1, true) : null; preview = null; }
       else if (d.tool === "move" && floating) {
         const fl = floating; floating = null;
         ed.commit(mergeChanges(fl.undo, place(fl)));
       }
       ed.draw();
+    }
+    /** Auto tile (the rail's tool): the plain walls in the dragged box (and its mirror copies, as
+        the box is drawn) get the wall set's piece that fits, and the walls next to them are
+        re-joined, as drawing with Auto tile on does. Only the walls are passed, so a box over open
+        space costs nothing. */
+    function tidyBox(cells) {
+      const layout = ed.layout();
+      if (!layout) { ed.say("This tileset has no wall sets to auto tile with.", false); return; }
+      const walls = [...mirror(cells, opt.mirror)].filter((i) => ed.grid[i] >= 1 && ed.grid[i] <= 161);
+      const changes = walls.length ? Autotile.tidyCells(ed.grid, layout, walls) : [];
+      ed.commit(changes);
+      ed.say(!walls.length ? "No walls there." : changes.length ? `Auto tiled ${changes.length.toLocaleString()} wall pieces. Undo puts them back.` : "The walls there are already auto tiled.", true);
     }
     function finishPolygon() {
       if (poly && poly.length >= 2) commitCells(polygon(poly, thick(), opt.filled));

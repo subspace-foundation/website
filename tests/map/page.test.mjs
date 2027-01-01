@@ -1393,3 +1393,66 @@ test("picking None after an arena with game modes takes its checklist away; so d
   assert.equal(ed.$("arenamodes").hidden, true, "None: just a map");
   assert.equal(lines(ed).length, 0);
 });
+
+test("website#611: the rail's Auto tile tool pieces the walls in the box dragged, as one undo step", async () => {
+  const ed = await openEditor(site().fetch);
+  await ed.settle(30);
+  const view = ed.$("view");
+  const at = (x, y) => ({ offsetX: x, offsetY: y, clientX: x, clientY: y, button: 0, pointerId: 1 });
+  const drag = async (a, b) => { await view.fire("pointerdown", at(...a)); await view.fire("pointermove", at(...b)); await view.fire("pointerup", at(...b)); await ed.settle(4); };
+  /** The tile under a point, as the status line says it. */
+  const tileAt = async (x, y) => { await view.fire("pointermove", at(x, y)); return +/tile (\d+)/.exec(ed.$("status").textContent)[1]; };
+  assert.equal(ed.$("tTidy").hidden, false, "the default tileset has wall sets, so Auto tile shows");
+  // a bar of walls drawn with Auto tile off: every tile is the one picked, not the piece that fits
+  const auto = ed.$("dtAuto");
+  auto.checked = false;
+  await auto.fire("change");
+  await drag([100, 100], [140, 100]);
+  const raw = await tileAt(100, 100);
+  assert.ok(raw > 0, "a wall was drawn");
+  assert.deepEqual([await tileAt(120, 100), await tileAt(140, 100)], [raw, raw], "all the same tile");
+  await ed.$("tTidy").click();
+  // a box over all but the bar's right end: the wall just outside it is re-joined too
+  await drag([90, 92], [125, 108]);
+  const end = await tileAt(100, 100), mid = await tileAt(120, 100);
+  assert.notDeepEqual([end, mid], [raw, raw], "the bar's tiles are pieced");
+  assert.notEqual(end, mid, "an end piece and a bar piece");
+  assert.notEqual(await tileAt(132, 100), raw, "the wall next to the box is re-joined");
+  assert.match(ed.$("msg").textContent, /^Auto tiled \d+ wall pieces\. Undo puts them back\.$/);
+  await ed.$("undo").click();
+  await ed.settle(4);
+  assert.deepEqual([await tileAt(100, 100), await tileAt(120, 100)], [raw, raw], "one Undo puts the drawn tiles back");
+});
+
+// (that the Mirror control shows with Auto tile is checked in tests/test_tiles_page.py: this page stand-in
+// builds only the elements with an id)
+test("website#611: a mirrored Auto tile box auto tiles the far copy too; a box with no walls says so", async () => {
+  const ed = await openEditor(site().fetch);
+  await ed.settle(30);
+  const view = ed.$("view");
+  const at = (x, y) => ({ offsetX: x, offsetY: y, clientX: x, clientY: y, button: 0, pointerId: 1 });
+  const drag = async (a, b) => { await view.fire("pointerdown", at(...a)); await view.fire("pointermove", at(...b)); await view.fire("pointerup", at(...b)); await ed.settle(4); };
+  const status = async (x, y) => { await view.fire("pointermove", at(x, y)); const [, tx, , t] = /x (\d+) · y (\d+) · tile (\d+)/.exec(ed.$("status").textContent); return { x: +tx, t: +t }; };
+  await ed.$("tTidy").click();
+  await drag([200, 200], [230, 220]);
+  assert.equal(ed.$("msg").textContent, "No walls there.");
+  // a bar and its ⟷ mirror copy, drawn with Auto tile off
+  const mirror = ed.$("dtMirror");
+  mirror.value = "h";
+  await mirror.fire("change");
+  const auto = ed.$("dtAuto");
+  auto.checked = false;
+  await auto.fire("change");
+  ed.$("drawtools").all().find((b) => b.dataset && b.dataset.tool === "pencil").click();
+  await drag([100, 100], [140, 100]);
+  const near = await status(100, 100), step = (await status(108, 100)).x - near.x;
+  // the far copy of the bar's left end: x is mirrored, so it is the far bar's right end
+  const farPx = 100 + ((1023 - near.x) - near.x) / step * 8;
+  const far = await status(farPx, 100);
+  assert.equal(far.x, 1023 - near.x);
+  assert.equal(far.t, near.t, "the far copy is drawn raw too");
+  await ed.$("tTidy").click();
+  await drag([90, 92], [150, 108]);
+  assert.notEqual((await status(100, 100)).t, near.t, "the near bar is pieced");
+  assert.notEqual((await status(farPx, 100)).t, far.t, "and so is its mirror copy");
+});
