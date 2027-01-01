@@ -149,30 +149,143 @@ def main_of(page: str) -> str:
     return page[page.index("<main"):page.index("</main>")]
 
 
+# After these, a "/" starts a regular expression, not a division.
+REGEX_AFTER_WORDS = {"return", "typeof", "case", "do", "else", "in", "of", "void", "yield", "await", "delete", "new"}
+REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
+
+
+def js_strings(js: str) -> tuple[list[str], str]:
+    """The strings in a script (each fixed part of a template string on its own, nested templates
+    included), and the script with its comments taken out. Comments, regular expressions and
+    template expressions are read as such, so a quote or a "//" in one doesn't shift what follows."""
+    out, code, i, n = [], [], 0, len(js)
+    depth: list[int] = []  # open braces in each template expression we are inside
+    prev = ""  # the last thing read: "" at the start, "a" for a value, else the punctuation
+
+    def unescape(s: str, j: int) -> tuple[str, int]:
+        nxt = s[j + 1:j + 2]
+        return (nxt if nxt in "'\"`\\$" else "\\" + nxt), j + 2
+
+    def template(j: int) -> int:
+        buf = []
+        while j < n:
+            if js[j] == "\\":
+                ch, j = unescape(js, j)
+                buf.append(ch)
+            elif js[j] == "`":
+                j += 1
+                break
+            elif js.startswith("${", j):
+                depth.append(0)
+                j += 2
+                break
+            else:
+                buf.append(js[j])
+                j += 1
+        out.append("".join(buf))
+        return j
+
+    while i < n:
+        c, start = js[i], i
+        if js.startswith("//", i):
+            end = js.find("\n", i)
+            i = n if end < 0 else end
+            continue
+        if js.startswith("/*", i):
+            end = js.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+            continue
+        if c in " \t\r\n":
+            i += 1
+        elif c in "\"'":
+            j, buf = i + 1, []
+            while j < n and js[j] not in (c, "\n"):
+                if js[j] == "\\":
+                    ch, j = unescape(js, j)
+                    buf.append(ch)
+                else:
+                    buf.append(js[j])
+                    j += 1
+            out.append("".join(buf))
+            i, prev = j + 1, "a"
+        elif c == "`":
+            i, prev = template(i + 1), "a"
+        elif c == "}" and depth and depth[-1] == 0:
+            depth.pop()
+            i, prev = template(i + 1), "a"
+        elif c == "/" and (prev == "" or prev in REGEX_AFTER):
+            j, in_class = i + 1, False
+            while j < n and js[j] != "\n":
+                if js[j] == "\\":
+                    j += 2
+                    continue
+                if js[j] == "[":
+                    in_class = True
+                elif js[j] == "]":
+                    in_class = False
+                elif js[j] == "/" and not in_class:
+                    break
+                j += 1
+            i, prev = j + 1, "a"
+        elif c.isalnum() or c in "_$":
+            j = i
+            while j < n and (js[j].isalnum() or js[j] in "_$"):
+                j += 1
+            prev = "(" if js[i:j] in REGEX_AFTER_WORDS else "a"
+            i = j
+        else:
+            if depth and c == "{":
+                depth[-1] += 1
+            elif depth and c == "}":
+                depth[-1] -= 1
+            prev = c if c not in ")]" else "a"
+            i += 1
+        code.append(js[start:i])
+    return [s.strip() for s in out], "".join(code)
+
+
 def site_labels(out: Path, skip: tuple[str, ...]) -> set[str]:
     """Every whole label the built site's pages and the scripts they load hold, leaving out the pages
     under `skip` and any script only they load. A label is a whole string in a script (each fixed
-    part of a template string on its own) or the whole text of an element."""
+    part of a template string on its own) or the whole text of an element, in a page or in a script's
+    HTML. Comments don't count."""
+    def element_texts(s: str) -> set[str]:
+        return {html.unescape(x).strip() for x in re.findall(r">([^<>]+)<", s)}
+
     pages = [p for p in out.rglob("*.html") if not p.parent.relative_to(out).as_posix().startswith(skip)]
-    texts = [p.read_text("utf-8") for p in pages]
-    todo = [ROOT / src.lstrip("/") for t in texts for src in re.findall(r'<script[^>]*\bsrc="(/static/[^"]+\.m?js)"', t)]
-    seen = set()
+    labels, todo, seen = set(), [], set()
+    for p in pages:
+        t = re.sub(r"<!--.*?-->", "", p.read_text("utf-8"), flags=re.S)
+        labels |= element_texts(t)
+        todo += [ROOT / src.lstrip("/") for src in re.findall(r'<script[^>]*\bsrc="(/static/[^"]+\.m?js)"', t)]
     while todo:
         f = todo.pop().resolve()
         if f in seen or not f.is_file():
             continue
         seen.add(f)
-        t = f.read_text("utf-8")
-        texts.append(t)
-        for d in re.findall(r'(?:from|import)\s*\(?\s*["\']((?:\.{1,2}|/static)/[^"\']+\.m?js)["\']', t):
+        found, code = js_strings(f.read_text("utf-8"))
+        labels.update(found)
+        for s in found:
+            labels |= element_texts(s)
+        for d in re.findall(r'(?:from|import)\s*\(?\s*["\']((?:\.{1,2}|/static)/[^"\']+\.m?js)["\']', code):
             todo.append(ROOT / d.lstrip("/") if d.startswith("/") else f.parent / d)
-    labels = set()
-    for t in texts:
-        for q, body in re.findall(r'(["\'`])((?:\\.|(?!\1).)*)\1', t):
-            for piece in (re.split(r"\$\{[^}]*\}", body) if q == "`" else [body]):
-                labels.add(piece.replace("\\'", "'").replace('\\"', '"').strip())
-        labels.update(html.unescape(x).strip() for x in re.findall(r">([^<>]+)<", t))
     return labels
+
+
+class ScriptStrings(unittest.TestCase):
+    def test_comments_regexes_and_nested_templates_keep_the_strings_in_step(self):
+        js = (
+            "// don't read \"Commented\" as a label\n"
+            "/* nor \"Blocked\" */ const url = \"https://example.org/x\";\n"
+            "const re = /['\"]/g, half = a / 2;\n"
+            "const t = `Save ${n === 1 ? `one` : \"many\"} now`;\n"
+            "el.textContent = \"Installed\"; import(\"/static/x.js\");\n"
+        )
+        found, code = js_strings(js)
+        self.assertEqual(found, ["https://example.org/x", "Save", "one", "many", "now", "Installed", "/static/x.js"])
+        self.assertNotIn("Commented", code)
+        self.assertNotIn("Blocked", code)
+        self.assertIn('import("/static/x.js")', code)
 
 
 class ManualPages(unittest.TestCase):

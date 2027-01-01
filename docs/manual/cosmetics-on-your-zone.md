@@ -11,7 +11,7 @@ Everyone holding the pack sees skins on ships and effects round names. Classic p
 - Name effects: the Name Effects pack (`foundation.name-fx`) on the [Packs](/packs/) page draws six: flames, sparkles, smoke, electric arcs, frost, and stars in orbit.
 - Skins: a skins pack holds ship art, one sheet for each skin. The [Ship Lab](/create/lab/) makes one, as [your first pack](first-pack) shows.
 
-Put each pack on your zone as [Put a pack on your zone](packs-on-your-zone) explains: in the packs folder, in `global.conf`'s `[Packs]`, and in the `[Packs]` of each arena that should have it. `Optional` is enough, since a cosmetic pack is always optional anyway.
+Put each pack on your zone as [Put a pack on your zone](packs-on-your-zone) explains: in the packs folder, in `global.conf`'s `[Packs]`, and in the `[Packs]` of each arena that should have it. List each as `Optional`. The Ship Lab's pack isn't marked cosmetic, so as `Required` it would turn away every player without it.
 
 ## 2. Turn on the modules
 
@@ -41,6 +41,10 @@ Staff = 1
 
 The zone's own `global.conf` has both sections, with each setting explained and commented out.
 
+## 4. Restart the zone
+
+The zone reads these settings only when it starts, so `?reloadconf` doesn't apply them. Restart the zone after changing `modules.conf`, `[Skins]` or `[NameEffects]`.
+
 ## Who may wear what
 
 Each skin or effect is for some of:
@@ -49,6 +53,8 @@ Each skin or effect is for some of:
 - staff, players in one of the zone's staff groups: list it in `Staff`;
 - a squad: name the squad and its ids in `[SkinSquads]` or `[NameEffectSquads]`, like `Vanguard = 1`;
 - players the staff give it to. In the game, `?grant skin <name>:<skin>` gives one and `?revoke skin <name>:<skin>` takes it back (`name-effect` instead of `skin` for effects). `?grants <name>` lists what a player has.
+
+A grant takes effect straight away. A change to `Free`, `Staff`, `[SkinSquads]` or `[NameEffectSquads]` needs a restart, like the rest of these settings.
 
 ## What players type
 

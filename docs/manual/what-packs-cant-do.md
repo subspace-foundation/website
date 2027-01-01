@@ -25,4 +25,6 @@ Players can add packs of their own to their own game, such as a HUD they prefer.
 - `hud_style`: only HUD styles, which restyle the player's own HUD and nothing else;
 - `all`: every personal pack that passes the game's checks.
 
+The zone reads `PersonalPacks` only when it starts, so `?reloadconf` doesn't apply it: restart the zone after changing it.
+
 A personal pack never talks to your zone, and your zone never learns which ones a player has. The [personal packs](spec:pack-format#personal-packs) section has the rules.
