@@ -1,0 +1,48 @@
+<link rel="stylesheet" href="/static/friends.css">
+<div class="wrap acct fr" data-friends>
+  <header class="acct-head">
+    <p class="eyebrow">Your friends</p>
+    <h1 class="h1">Friends</h1>
+    <p class="lead">Each friendship joins one of your pilot names and one of theirs. Your other names stay unlinked: a friend sees only the name you are friends as.</p>
+    $nojs
+    <p class="acct-state acct-live" id="fr-state" role="status">Loading…</p>
+  </header>
+
+  <div class="acct-live fr-signin" id="fr-signin" hidden>
+    <p class="lead">Sign in to see your friends and the requests waiting for you.</p>
+    <div class="acts"><a class="btn btn-primary" id="fr-signin-link" href="/sign-in/">Sign in</a></div>
+  </div>
+
+  <div class="acct-live fr-page" id="fr-page" hidden>
+    <form class="acct-form fr-add" id="fr-add" novalidate>
+      <div class="field">
+        <label for="fr-name">Add a friend</label>
+        <input id="fr-name" name="name" autocomplete="off" spellcheck="false" maxlength="19" placeholder="Pilot name" dir="auto">
+      </div>
+      <div class="field" id="fr-as-wrap" hidden>
+        <label for="fr-as">As</label>
+        <span class="select-wrap"><select class="select" id="fr-as" name="as"></select></span>
+      </div>
+      <div class="acts"><button class="btn btn-primary" type="submit" id="fr-ask">Ask</button></div>
+    </form>
+    <p class="formmsg fr-msg" id="fr-msg" role="status"></p>
+    <p class="hint" id="fr-limits"></p>
+
+    <section class="set-sec" id="fr-incoming-sec" aria-labelledby="fr-incoming-h" hidden>
+      <div class="sec-head"><h2 class="h2" id="fr-incoming-h">Requests</h2></div>
+      <ul class="fr-list" id="fr-incoming"></ul>
+    </section>
+
+    <section class="set-sec" aria-labelledby="fr-friends-h">
+      <div class="sec-head"><h2 class="h2" id="fr-friends-h">Friends</h2></div>
+      <ul class="fr-list" id="fr-friends"></ul>
+      <p class="hint" id="fr-none" hidden>No friends yet. Ask someone above, or from their pilot page.</p>
+      <p class="hint" id="fr-presence">Where friends are flying shows here once the zones share it; until then everyone reads as offline or unknown.</p>
+    </section>
+
+    <section class="set-sec" id="fr-outgoing-sec" aria-labelledby="fr-outgoing-h" hidden>
+      <div class="sec-head"><h2 class="h2" id="fr-outgoing-h">Waiting for an answer</h2></div>
+      <ul class="fr-list" id="fr-outgoing"></ul>
+    </section>
+  </div>
+</div>

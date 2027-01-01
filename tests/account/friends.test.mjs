@@ -1,0 +1,270 @@
+// The friends page (/friends/, static/friends.js) against a stand-in site service: the lists,
+// asking, answering, removing and withdrawing, each as the line's own pilot name, and what the
+// page says signed out, on errors, and about where friends are flying.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mount, presenceWords, headWords, REFRESH_MS } from "../../static/friends.js";
+import { routes, openFriends, settle } from "./friends-dom.mjs";
+
+const ME = { names: [{ name: "Nova", created_at: 1 }] };
+const ME2 = { names: [{ name: "Nova", created_at: 1 }, { name: "Star", created_at: 2 }] };
+const MAX = { friends: 200, waiting: 25 };
+const friend = (name, as = "Nova", extra = {}) => ({ name, as, since: 1800000000, online: null, zone: null, arena: null, ...extra });
+const LIST = {
+  friends: [friend("Vega")],
+  incoming: [{ name: "Lyra", as: "Nova", since: 1800000100 }],
+  outgoing: [{ name: "Rigel", as: "Nova", since: 1800000200 }],
+  max: MAX,
+};
+const EMPTY = { friends: [], incoming: [], outgoing: [], max: MAX };
+
+const texts = (ul) => ul.children.map((li) => li.textContent);
+const buttonIn = (li, label) => li.querySelectorAll("button").find((b) => b.textContent === label);
+
+test("presence in words: online where, a private arena, offline, and not known", () => {
+  assert.deepEqual(presenceWords(friend("V", "N", { online: true, arena: "Duel", zone: { id: "z", name: "Wormhole" } })),
+    { label: "Online", kind: "on", where: "in Duel on Wormhole" });
+  assert.deepEqual(presenceWords(friend("V", "N", { online: true })), { label: "Online", kind: "on", where: "in a private arena" });
+  assert.deepEqual(presenceWords(friend("V", "N", { online: false })), { label: "Offline", kind: "off", where: "" });
+  assert.deepEqual(presenceWords(friend("V")), { label: "Offline or unknown", kind: "unknown", where: "" });
+});
+
+test("the heading counts friends, and who is online once that is known", () => {
+  assert.equal(headWords([]), "Friends");
+  assert.equal(headWords([friend("A"), friend("B")]), "Friends (2)");
+  assert.equal(headWords([friend("A", "N", { online: true }), friend("B", "N", { online: false })]), "Friends (1 of 2 online)");
+});
+
+test("signed out, the page asks to sign in and comes back here", async () => {
+  const f = routes({ "GET /api/me/friends": [401, { error: { code: "not_signed_in", message: "" } }], "GET /api/me": [401, {}] });
+  const p = await openFriends(mount, f);
+  assert.equal(p.$("#fr-signin").hidden, false);
+  assert.equal(p.$("#fr-page").hidden, true);
+  assert.match(p.$("#fr-signin-link").getAttribute("href") ?? p.$("#fr-signin-link").href, /^\/sign-in\/\?return=https%3A%2F%2Fsubspacefoundation\.com%2Ffriends%2F$/);
+  assert.equal(p.$("#fr-state").textContent, "");
+});
+
+test("the lists: requests, friends and waiting, each linked to the pilot's page", async () => {
+  const f = routes({ "GET /api/me/friends": [200, LIST], "GET /api/me": [200, ME] });
+  const p = await openFriends(mount, f);
+  assert.equal(p.$("#fr-page").hidden, false);
+  assert.equal(p.$("#fr-state").textContent, "");
+  assert.deepEqual(texts(p.$("#fr-incoming")), ["Lyrawants to be friendsAcceptDecline"]);
+  assert.equal(p.$("#fr-incoming-sec").hidden, false);
+  assert.equal(p.$("#fr-friends-h").textContent, "Friends (1)");
+  assert.deepEqual(texts(p.$("#fr-friends")), ["Offline or unknownVegaRemove"]);
+  assert.equal(p.$("#fr-friends").children[0].querySelector(".fr-badge").dataset.kind, "unknown");
+  assert.equal(p.$("#fr-presence").hidden, false, "says why everyone reads as unknown");
+  assert.equal(p.$("#fr-none").hidden, true);
+  assert.deepEqual(texts(p.$("#fr-outgoing")), ["RigelWithdraw"]);
+  assert.equal(p.$("#fr-outgoing-sec").hidden, false);
+  const links = p.root.querySelectorAll(".fr-name").map((a) => a.href);
+  assert.deepEqual(links, ["/pilot/?name=Lyra", "/pilot/?name=Vega", "/pilot/?name=Rigel"]);
+  assert.equal(p.$("#fr-limits").textContent, "Up to 200 friends, and 25 requests waiting for an answer, over all your names.");
+  assert.equal(p.$("#fr-as-wrap").hidden, true, "one name: nothing to choose");
+});
+
+test("no friends: the empty note, no presence note, and the empty sections hidden", async () => {
+  const f = routes({ "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, ME] });
+  const p = await openFriends(mount, f);
+  assert.equal(p.$("#fr-none").hidden, false);
+  assert.equal(p.$("#fr-presence").hidden, true);
+  assert.equal(p.$("#fr-incoming-sec").hidden, true);
+  assert.equal(p.$("#fr-outgoing-sec").hidden, true);
+  assert.equal(p.$("#fr-friends-h").textContent, "Friends");
+});
+
+test("once the service says where friends are, the page shows it", async () => {
+  const list = { ...EMPTY, friends: [friend("Vega", "Nova", { online: true, arena: "Duel", zone: { id: "w", name: "Wormhole" } }), friend("Lyra", "Nova", { online: false })] };
+  const f = routes({ "GET /api/me/friends": [200, list], "GET /api/me": [200, ME] });
+  const p = await openFriends(mount, f);
+  assert.equal(p.$("#fr-friends-h").textContent, "Friends (1 of 2 online)");
+  assert.deepEqual(texts(p.$("#fr-friends")), ["OnlineVegain Duel on WormholeRemove", "OfflineLyraRemove"]);
+  assert.equal(p.$("#fr-presence").hidden, true);
+});
+
+test("with two names, each line says which, and asking sends the name chosen", async () => {
+  const list = { ...LIST, friends: [friend("Vega", "Star")] };
+  const f = routes({
+    "GET /api/me/friends": [200, list], "GET /api/me": [200, ME2],
+    "POST /api/me/friends": [200, (b) => ({ message: `Asked ${b.name} to be friends.`, state: "asked", name: b.name, as: b.as, list })],
+  });
+  const p = await openFriends(mount, f);
+  assert.equal(p.$("#fr-as-wrap").hidden, false);
+  assert.deepEqual(p.$("#fr-as").children.map((o) => o.value), ["Nova", "Star"]);
+  assert.deepEqual(texts(p.$("#fr-friends")), ["Offline or unknownVegaas StarRemove"]);
+  assert.deepEqual(texts(p.$("#fr-incoming")), ["Lyrawants to be friendsas NovaAcceptDecline"]);
+  p.$("#fr-as").value = "Star";
+  p.$("#fr-name").value = " Comet ";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  assert.deepEqual(f.calls.at(-1), { key: "POST /api/me/friends", body: { name: "Comet", as: "Star" } });
+  assert.equal(p.$("#fr-msg").textContent, "Asked Comet to be friends.");
+  assert.equal(p.$("#fr-msg").dataset.kind, "ok");
+  assert.equal(p.$("#fr-name").value, "");
+});
+
+test("asking with one name sends no as; a refusal keeps the name and says why", async () => {
+  const f = routes({
+    "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, ME],
+    "POST /api/me/friends": [404, { error: { code: "no_such_pilot", message: "No pilot by that name." } }],
+  });
+  const p = await openFriends(mount, f);
+  p.$("#fr-name").value = "Nobody";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  assert.deepEqual(f.calls.at(-1).body, { name: "Nobody" });
+  assert.equal(p.$("#fr-msg").textContent, "No pilot by that name.");
+  assert.equal(p.$("#fr-msg").dataset.kind, "err");
+  assert.equal(p.$("#fr-name").value, "Nobody");
+});
+
+test("an empty name asks nothing", async () => {
+  const f = routes({ "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, ME] });
+  const p = await openFriends(mount, f);
+  const before = f.calls.length;
+  p.$("#fr-name").value = "   ";
+  await p.$("#fr-add").fire("submit");
+  assert.equal(f.calls.length, before);
+  assert.equal(p.$("#fr-msg").textContent, "Type a pilot name first.");
+});
+
+test("accepting and declining answer as the name that was asked", async () => {
+  const after = { ...EMPTY, friends: [friend("Lyra", "Star")] };
+  const f = routes({
+    "GET /api/me/friends": [200, { ...EMPTY, incoming: [{ name: "Lyra", as: "Star", since: 1 }] }], "GET /api/me": [200, ME2],
+    "POST /api/me/friends": [200, { message: "You and Lyra are now friends.", state: "friends", list: after }],
+    "DELETE /api/me/friends/Lyra?as=Star": [200, { message: "You turned down Lyra's request.", list: EMPTY }],
+  });
+  const p = await openFriends(mount, f);
+  await buttonIn(p.$("#fr-incoming").children[0], "Accept").click();
+  await settle();
+  assert.deepEqual(f.calls.at(-1), { key: "POST /api/me/friends", body: { name: "Lyra", as: "Star" } });
+  assert.equal(p.$("#fr-msg").textContent, "You and Lyra are now friends.");
+  assert.deepEqual(texts(p.$("#fr-friends")), ["Offline or unknownLyraas StarRemove"]);
+
+  const q = await openFriends(mount, f);
+  await buttonIn(q.$("#fr-incoming").children[0], "Decline").click();
+  await settle();
+  assert.equal(f.calls.at(-1).key, "DELETE /api/me/friends/Lyra?as=Star");
+  assert.equal(q.$("#fr-msg").textContent, "You turned down Lyra's request.");
+  assert.equal(q.$("#fr-incoming-sec").hidden, true);
+});
+
+test("removing a friend asks first, and sends nothing when the answer is no", async () => {
+  const f = routes({
+    "GET /api/me/friends": [200, LIST], "GET /api/me": [200, ME],
+    "DELETE /api/me/friends/Vega?as=Nova": [200, { message: "You and Vega are no longer friends.", list: { ...LIST, friends: [] } }],
+  });
+  const no = await openFriends(mount, f, { confirm: () => false });
+  const before = f.calls.length;
+  await buttonIn(no.$("#fr-friends").children[0], "Remove").click();
+  await settle();
+  assert.deepEqual(no.asked, ["Remove Vega from your friends?"]);
+  assert.equal(f.calls.length, before);
+
+  const yes = await openFriends(mount, f);
+  await buttonIn(yes.$("#fr-friends").children[0], "Remove").click();
+  await settle();
+  assert.equal(f.calls.at(-1).key, "DELETE /api/me/friends/Vega?as=Nova");
+  assert.equal(yes.$("#fr-msg").textContent, "You and Vega are no longer friends.");
+  assert.equal(yes.$("#fr-none").hidden, false);
+});
+
+test("withdrawing a request, with a name that needs escaping in the path", async () => {
+  const list = { ...EMPTY, outgoing: [{ name: "Ri gel", as: "Nova", since: 1 }] };
+  const f = routes({
+    "GET /api/me/friends": [200, list], "GET /api/me": [200, ME],
+    "DELETE /api/me/friends/Ri%20gel?as=Nova": [200, { message: "Your request to Ri gel is withdrawn.", list: EMPTY }],
+  });
+  const p = await openFriends(mount, f);
+  await buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").click();
+  await settle();
+  assert.equal(f.calls.at(-1).key, "DELETE /api/me/friends/Ri%20gel?as=Nova");
+  assert.equal(p.$("#fr-outgoing-sec").hidden, true);
+});
+
+test("a refused change says why and reads the list again", async () => {
+  const f = routes({
+    "GET /api/me/friends": [200, LIST], "GET /api/me": [200, ME],
+    "POST /api/me/friends": [409, { error: { code: "friend_limit", message: "You have 200 friends, the most there can be; remove some first." } }],
+  });
+  const p = await openFriends(mount, f);
+  const reads = f.calls.filter((c) => c.key === "GET /api/me/friends").length;
+  await buttonIn(p.$("#fr-incoming").children[0], "Accept").click();
+  await settle();
+  assert.equal(p.$("#fr-msg").textContent, "You have 200 friends, the most there can be; remove some first.");
+  assert.equal(f.calls.filter((c) => c.key === "GET /api/me/friends").length, reads + 1);
+});
+
+test("signed out during a change: the sign-in panel", async () => {
+  const f = routes({
+    "GET /api/me/friends": [200, LIST], "GET /api/me": [200, ME],
+    "DELETE /api/me/friends/Rigel?as=Nova": [401, { error: { code: "not_signed_in", message: "" } }],
+  });
+  const p = await openFriends(mount, f);
+  await buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").click();
+  await settle();
+  assert.equal(p.$("#fr-signin").hidden, false);
+  assert.equal(p.$("#fr-page").hidden, true);
+});
+
+test("a failed first read says so, and the page stays hidden", async () => {
+  const f = routes({ "GET /api/me/friends": [500, { error: { code: "internal", message: "" } }], "GET /api/me": [200, ME] });
+  const p = await openFriends(mount, f);
+  assert.equal(p.$("#fr-page").hidden, true);
+  assert.equal(p.$("#fr-state").textContent, "Your friends could not be read. Something went wrong on our side. Try again in a minute.");
+});
+
+test("the list is read again every 30 seconds while the page is in view, and not while busy or hidden", async () => {
+  const f = routes({ "GET /api/me/friends": [200, LIST], "GET /api/me": [200, ME] });
+  const p = await openFriends(mount, f);
+  assert.equal(p.timers.length, 1);
+  assert.equal(p.timers[0].ms, REFRESH_MS);
+  assert.equal(REFRESH_MS, 30000);
+  const reads = () => f.calls.filter((c) => c.key === "GET /api/me/friends").length;
+  const n = reads();
+  p.timers[0].fn();
+  await settle();
+  assert.equal(reads(), n + 1);
+  p.doc.hidden = true;
+  p.timers[0].fn();
+  await settle();
+  assert.equal(reads(), n + 1, "not while the tab is hidden");
+});
+
+test("buttons wait while a change is on its way, and a second click sends nothing", async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const base = routes({ "GET /api/me/friends": [200, LIST], "GET /api/me": [200, ME] });
+  const f = async (path, init = {}) => {
+    if ((init.method || "GET") === "DELETE") {
+      base.calls.push({ key: `DELETE ${path}` });
+      await gate;
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ message: "Done.", list: EMPTY }) };
+    }
+    return base(path, init);
+  };
+  const p = await openFriends(mount, f);
+  const w = buttonIn(p.$("#fr-outgoing").children[0], "Withdraw");
+  w.click();
+  await settle(5);
+  assert.equal(w.disabled, true);
+  assert.equal(p.$("#fr-ask").disabled, true);
+  w.click(); // not awaited: a second change would wait on the first
+  await settle(5);
+  assert.equal(base.calls.filter((c) => c.key.startsWith("DELETE")).length, 1);
+  release();
+  await settle();
+  assert.equal(p.$("#fr-ask").disabled, false);
+});
+
+test("names are text, never markup", async () => {
+  const list = { ...EMPTY, friends: [friend("<b>x</b>")] };
+  const f = routes({ "GET /api/me/friends": [200, list], "GET /api/me": [200, ME] });
+  const p = await openFriends(mount, f);
+  const a = p.$("#fr-friends").children[0].querySelector(".fr-name");
+  assert.equal(a.textContent, "<b>x</b>");
+  assert.equal(a.children[0].tagName, "BDI");
+  assert.equal(a.href, "/pilot/?name=%3Cb%3Ex%3C%2Fb%3E");
+});

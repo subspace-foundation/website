@@ -180,6 +180,11 @@
     import("/static/profile.js").then((m) => m.mount(document))
       .catch(() => document.documentElement.classList.add("acct-off"));
   }
+  // Your friends (/friends/): friends and requests, from /api/me/friends.
+  if ($("[data-friends]")) {
+    import("/static/friends.js").then((m) => m.mount(document))
+      .catch(() => document.documentElement.classList.add("acct-off"));
+  }
   // A featured zone's page (/zones/wormhole/): its open arenas, from the arena directory.
   if ($("[data-zone-page]")) {
     import("/static/zone-page.js").then((m) => m.mount(document)).catch(() => {});

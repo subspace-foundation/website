@@ -1,0 +1,40 @@
+/* Your friends (/friends/, static/friends.js): the Dare friends page's lists (requests, friends,
+   waiting for an answer) in the Foundation site's look. */
+
+.fr .acct-head .lead { max-width: 60ch; color: var(--muted); }
+.fr-signin .lead { margin: 16px 0 24px; color: var(--muted); max-width: 48ch; }
+.fr-page { max-width: 760px; margin-top: 32px; }
+
+/* asking: the name, which of your names, and the button on one row where it fits */
+.fr-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; max-width: none; }
+.fr-add .field { margin: 0; flex: 1 1 220px; }
+.fr-add #fr-as-wrap { flex: 0 1 200px; }
+.fr-add .select-wrap { display: flex; }
+.fr-add .select { height: 44px; width: 100%; }
+.fr-add .acts { margin: 0; }
+.fr-msg { margin: 12px 0 0; }
+.fr-msg:empty { display: none; }
+.fr-page > .hint { margin: 8px 0 0; }
+.fr-page > .hint:empty { display: none; }
+.fr-page .set-sec { margin-top: 32px; padding-top: 28px; }
+.fr-page .set-sec .sec-head .h2 { font-size: 20px; }
+
+/* one line per friend or request */
+.fr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fr-line {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+  padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l);
+}
+.fr-name { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.fr-name:hover, .fr-name:focus-visible { color: var(--signal); }
+.fr-dim, .fr-as { font-size: 14px; color: var(--muted); }
+.fr-as { color: var(--faint); }
+.fr-acts { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* presence: online, offline, or not known yet */
+.fr-badge {
+  font-size: 12px; font-weight: 600; letter-spacing: .02em; padding: 2px 8px;
+  border-radius: 999px; border: 1px solid var(--line-2); color: var(--muted);
+}
+.fr-badge[data-kind="on"] { color: var(--signal); border-color: var(--signal); }
+.fr-badge[data-kind="unknown"] { color: var(--faint); border-style: dashed; }

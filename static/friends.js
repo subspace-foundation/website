@@ -1,0 +1,210 @@
+// Your friends (/friends/): friends, requests to answer, requests waiting for an answer, and
+// asking someone new. Ported from the Dare zone's friends page, on the site service's
+// /api/me/friends routes (site-service docs/api.md "Friends").
+//
+// A friendship joins one of the account's pilot names and one of theirs: every line says the
+// other name and, when the account holds more than one, which of its names ("as"). Answering,
+// removing and withdrawing send that line's own name, so the service never has to guess.
+// Where a friend is flying is "offline or unknown" until linked zones share it; the page shows it
+// as soon as the service sends it. Everything is set as text.
+
+import { api, messageFor, signInHref } from "./account.js";
+import { pilotHref } from "./mentions.js";
+
+/** How often the list is read again while the page is in view (as Dare's page does). */
+export const REFRESH_MS = 30000;
+
+/** A friend's presence, in words: { label, kind, where }. `online` is true, false, or null
+    (not known: the zones don't share it yet). */
+export function presenceWords(f) {
+  if (f.online === true) {
+    const zone = f.zone && typeof f.zone === "object" ? f.zone.name : f.zone;
+    const where = f.arena ? `in ${f.arena}` : "in a private arena";
+    return { label: "Online", kind: "on", where: zone ? `${where} on ${zone}` : where };
+  }
+  if (f.online === false) return { label: "Offline", kind: "off", where: "" };
+  return { label: "Offline or unknown", kind: "unknown", where: "" };
+}
+
+/** The friends heading: "Friends", "Friends (3)", or "Friends (1 of 3 online)" once presence is known. */
+export function headWords(friends) {
+  if (!friends.length) return "Friends";
+  if (!friends.some((f) => typeof f.online === "boolean")) return `Friends (${friends.length})`;
+  const on = friends.filter((f) => f.online === true).length;
+  return `Friends (${on} of ${friends.length} online)`;
+}
+
+/** What went wrong with an answer, in words. */
+export function failWords(r) {
+  if (r.error && r.error.code === "not_signed_in") return "You are signed out. Sign in again to go on.";
+  return messageFor(r);
+}
+
+export function mount(doc = document, env = {}) {
+  const root = doc.querySelector("[data-friends]");
+  if (!root) return null;
+  const fetchImpl = env.fetch || globalThis.fetch.bind(globalThis);
+  const loc = env.location || globalThis.location;
+  const win = env.window || globalThis;
+  const ask = env.confirm || ((q) => win.confirm(q));
+  const call = (path, init) => api(path, init, fetchImpl);
+  const $ = (s) => root.querySelector(s);
+  const el = (tag, cls, text) => {
+    const e = doc.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const say = (node, text, kind = "err") => { node.textContent = text || ""; node.dataset.kind = text ? kind : ""; };
+
+  let myNames = [];
+  let busy = false;
+  let ticket = 0;
+
+  const signedOut = () => {
+    $("#fr-page").hidden = true;
+    $("#fr-signin-link").href = signInHref(loc.href);
+    $("#fr-signin").hidden = false;
+    say($("#fr-state"), "");
+  };
+
+  const pilot = (name) => {
+    const a = el("a", "fr-name");
+    a.href = pilotHref(name);
+    a.append(el("bdi", "", name));
+    return a;
+  };
+  const asNote = (f) => (myNames.length > 1 ? el("span", "fr-as", `as ${f.as}`) : null);
+  const button = (text, cls, onClick) => {
+    const b = el("button", `btn btn-sm ${cls}`, text);
+    b.type = "button";
+    b.addEventListener("click", onClick);
+    return b;
+  };
+  const line = (...parts) => {
+    const li = el("li", "fr-line");
+    li.append(...parts.filter(Boolean));
+    return li;
+  };
+
+  // Every change answers with the whole list; show it, and the service's words.
+  const show = (data) => {
+    const friends = Array.isArray(data.friends) ? data.friends : [];
+    const incoming = Array.isArray(data.incoming) ? data.incoming : [];
+    const outgoing = Array.isArray(data.outgoing) ? data.outgoing : [];
+    $("#fr-incoming").replaceChildren(...incoming.map((f) => {
+      const li = line(pilot(f.name), el("span", "fr-dim", "wants to be friends"), asNote(f), el("span", "fr-acts"));
+      li.lastChild.append(
+        button("Accept", "btn-primary", () => act("POST", f, `Accepting ${f.name}…`)),
+        button("Decline", "btn-secondary", () => act("DELETE", f, `Turning down ${f.name}…`)));
+      return li;
+    }));
+    $("#fr-incoming-sec").hidden = incoming.length === 0;
+
+    $("#fr-friends-h").textContent = headWords(friends);
+    $("#fr-friends").replaceChildren(...friends.map((f) => {
+      const p = presenceWords(f);
+      const badge = el("span", "fr-badge", p.label);
+      badge.dataset.kind = p.kind;
+      const li = line(badge, pilot(f.name), p.where ? el("span", "fr-dim", p.where) : null, asNote(f), el("span", "fr-acts"));
+      li.lastChild.append(button("Remove", "btn-secondary", () => {
+        if (ask(`Remove ${f.name} from your friends?`)) act("DELETE", f, `Removing ${f.name}…`);
+      }));
+      return li;
+    }));
+    $("#fr-none").hidden = friends.length > 0;
+    $("#fr-presence").hidden = friends.length === 0 || friends.some((f) => typeof f.online === "boolean");
+
+    $("#fr-outgoing").replaceChildren(...outgoing.map((f) => {
+      const li = line(pilot(f.name), asNote(f), el("span", "fr-acts"));
+      li.lastChild.append(button("Withdraw", "btn-secondary", () => act("DELETE", f, `Withdrawing your request to ${f.name}…`)));
+      return li;
+    }));
+    $("#fr-outgoing-sec").hidden = outgoing.length === 0;
+
+    const max = data.max || {};
+    $("#fr-limits").textContent = max.friends && max.waiting
+      ? `Up to ${max.friends} friends, and ${max.waiting} requests waiting for an answer, over all your names.`
+      : "";
+  };
+
+  const setBusy = (on) => {
+    busy = on;
+    root.querySelectorAll("button").forEach((b) => { b.disabled = on; });
+  };
+
+  // Accept (POST) or decline, remove, withdraw (DELETE) one line, as its own name.
+  async function act(method, f, doing) {
+    if (busy) return;
+    setBusy(true);
+    say($("#fr-msg"), doing, "info");
+    const r = method === "POST"
+      ? await call("/api/me/friends", { method, body: { name: f.name, as: f.as } })
+      : await call(`/api/me/friends/${encodeURIComponent(f.name)}?as=${encodeURIComponent(f.as)}`, { method });
+    setBusy(false);
+    if (r.status === 401) return signedOut();
+    if (!r.ok) {
+      say($("#fr-msg"), failWords(r));
+      return load();
+    }
+    ticket += 1;
+    say($("#fr-msg"), r.data && r.data.message, "ok");
+    if (r.data && r.data.list) show(r.data.list);
+    else await load();
+  }
+
+  $("#fr-add").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    const name = $("#fr-name").value.trim();
+    if (!name) {
+      say($("#fr-msg"), "Type a pilot name first.");
+      $("#fr-name").focus();
+      return;
+    }
+    const body = { name };
+    if (myNames.length > 1) body.as = $("#fr-as").value;
+    setBusy(true);
+    say($("#fr-msg"), `Asking ${name}…`, "info");
+    const r = await call("/api/me/friends", { method: "POST", body });
+    setBusy(false);
+    if (r.status === 401) return signedOut();
+    if (!r.ok) {
+      say($("#fr-msg"), failWords(r));
+      $("#fr-name").focus();
+      return;
+    }
+    ticket += 1;
+    $("#fr-name").value = "";
+    say($("#fr-msg"), r.data && r.data.message, "ok");
+    if (r.data && r.data.list) show(r.data.list);
+  });
+
+  // The list, and the account's own names for "As". A read that an action overtook is dropped.
+  async function load() {
+    const mine = ++ticket;
+    const [r, me] = await Promise.all([call("/api/me/friends"), call("/api/me")]);
+    if (mine !== ticket) return;
+    if (r.status === 401) return signedOut();
+    if (!r.ok) {
+      if ($("#fr-page").hidden) say($("#fr-state"), `Your friends could not be read. ${failWords(r)}`);
+      return;
+    }
+    const names = me.ok && me.data && Array.isArray(me.data.names) ? me.data.names.map((n) => (typeof n === "string" ? n : n.name)).filter(Boolean) : [];
+    if (names.join("\n") !== myNames.join("\n")) {
+      const was = $("#fr-as").value;
+      myNames = names;
+      $("#fr-as").replaceChildren(...myNames.map((n) => { const o = el("option", "", n); o.value = n; return o; }));
+      if (myNames.includes(was)) $("#fr-as").value = was;
+    }
+    $("#fr-as-wrap").hidden = myNames.length < 2;
+    say($("#fr-state"), "");
+    $("#fr-signin").hidden = true;
+    $("#fr-page").hidden = false;
+    show(r.data || {});
+  }
+
+  const every = env.setInterval || ((fn, ms) => win.setInterval(fn, ms));
+  every(() => { if (!doc.hidden && !busy && !$("#fr-page").hidden) load(); }, REFRESH_MS);
+  return load().catch(() => say($("#fr-state"), "Your friends could not be read. Try again in a minute."));
+}
