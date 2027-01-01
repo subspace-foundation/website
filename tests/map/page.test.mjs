@@ -1423,3 +1423,36 @@ test("website#611: the rail's Auto tile tool pieces the walls in the box dragged
   await ed.settle(4);
   assert.deepEqual([await tileAt(100, 100), await tileAt(120, 100)], [raw, raw], "one Undo puts the drawn tiles back");
 });
+
+// (that the Mirror control shows with Auto tile is checked in tests/test_tiles_page.py: this page stand-in
+// builds only the elements with an id)
+test("website#611: a mirrored Auto tile box auto tiles the far copy too; a box with no walls says so", async () => {
+  const ed = await openEditor(site().fetch);
+  await ed.settle(30);
+  const view = ed.$("view");
+  const at = (x, y) => ({ offsetX: x, offsetY: y, clientX: x, clientY: y, button: 0, pointerId: 1 });
+  const drag = async (a, b) => { await view.fire("pointerdown", at(...a)); await view.fire("pointermove", at(...b)); await view.fire("pointerup", at(...b)); await ed.settle(4); };
+  const status = async (x, y) => { await view.fire("pointermove", at(x, y)); const [, tx, , t] = /x (\d+) · y (\d+) · tile (\d+)/.exec(ed.$("status").textContent); return { x: +tx, t: +t }; };
+  await ed.$("tTidy").click();
+  await drag([200, 200], [230, 220]);
+  assert.equal(ed.$("msg").textContent, "No walls there.");
+  // a bar and its ⟷ mirror copy, drawn with Auto tile off
+  const mirror = ed.$("dtMirror");
+  mirror.value = "h";
+  await mirror.fire("change");
+  const auto = ed.$("dtAuto");
+  auto.checked = false;
+  await auto.fire("change");
+  ed.$("drawtools").all().find((b) => b.dataset && b.dataset.tool === "pencil").click();
+  await drag([100, 100], [140, 100]);
+  const near = await status(100, 100), step = (await status(108, 100)).x - near.x;
+  // the far copy of the bar's left end: x is mirrored, so it is the far bar's right end
+  const farPx = 100 + ((1023 - near.x) - near.x) / step * 8;
+  const far = await status(farPx, 100);
+  assert.equal(far.x, 1023 - near.x);
+  assert.equal(far.t, near.t, "the far copy is drawn raw too");
+  await ed.$("tTidy").click();
+  await drag([90, 92], [150, 108]);
+  assert.notEqual((await status(100, 100)).t, near.t, "the near bar is pieced");
+  assert.notEqual((await status(farPx, 100)).t, far.t, "and so is its mirror copy");
+});

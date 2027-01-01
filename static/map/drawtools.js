@@ -659,7 +659,7 @@ export const DrawTools = (() => {
       const walls = [...mirror(cells, opt.mirror)].filter((i) => ed.grid[i] >= 1 && ed.grid[i] <= 161);
       const changes = walls.length ? Autotile.tidyCells(ed.grid, layout, walls) : [];
       ed.commit(changes);
-      ed.say(changes.length ? `Auto tiled ${changes.length.toLocaleString()} wall pieces. Undo puts them back.` : "The walls there are already auto tiled.", true);
+      ed.say(!walls.length ? "No walls there." : changes.length ? `Auto tiled ${changes.length.toLocaleString()} wall pieces. Undo puts them back.` : "The walls there are already auto tiled.", true);
     }
     function finishPolygon() {
       if (poly && poly.length >= 2) commitCells(polygon(poly, thick(), opt.filled));
