@@ -2562,7 +2562,6 @@ test("Multi Kill's sound and burst: the rising note, one tone for all, no sound,
   assert.doesNotMatch(t.host.textContent, /up to 64/, "no “up to” from the top");
   await t.pick("The burst starts at", "9");
   assert.match(t.host.textContent, /64 particles at 9 in a row and up\./, "9 and 10 are both 64: no growing");
-  await t.pick("The burst starts at", "9");
   await t.pick("With each title", "tone");
   assert.deepEqual([...t.files.keys()], ["sounds/multikill-kill.wav"]);
   assert.ok(killRules(t).every((r) => r.actions.find((x) => x.act === "sound").asset === "sounds/multikill-kill.wav"));

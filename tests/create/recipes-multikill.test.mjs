@@ -136,6 +136,7 @@ test("the burst's words: the same at every count, growing at each, or growing to
   assert.equal(multiBurstWords(10, 10), "64 particles at 10 in a row and up.");
   assert.equal(multiBurstWords(9, 10), "64 particles at 9 in a row and up.", "9 and 10 are both 64");
   assert.equal(multiBurstWords(3, 3), "16 particles at 3 in a row and up.");
+  assert.equal(multiBurstWords(5, 3), "16 particles at 3 in a row and up.", "a start above the top is the top");
   assert.equal(multiBurstWords(2, 5), "It grows at each count: 8 particles at 2 in a row, up to 32 at 5.");
   assert.equal(multiBurstWords(4, 9), "It grows at each count: 24 particles at 4 in a row, up to 64 at 9.");
   assert.equal(multiBurstWords(4, 10), "It grows with the count: 24 particles at 4 in a row, up to 64 from 9 in a row.");

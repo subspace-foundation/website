@@ -1613,9 +1613,10 @@ export const multiBurstCount = (t) => Math.min(MULTI_BURST_MAX, 8 * (t - 1));
 /**
  * The burst's size in words, from `from` in a row to the top: the same at every count (when the
  * start's burst is already the top's), growing at each count, or growing until it reaches 64 (at 9
- * in a row) and staying there.
+ * in a row) and staying there. A start above the top counts as the top, as the build has it.
  */
 export function multiBurstWords(from, top) {
+  from = Math.min(from, top);
   const first = multiBurstCount(from), last = multiBurstCount(top);
   if (first === last) return `${first} particles at ${from} in a row and up.`;
   let full = from;
