@@ -117,6 +117,55 @@ class OssPackAcceptsCreatorPacks(unittest.TestCase):
         self.assertIn("assets/banner/default/edge.png", names)
         self.assertEqual(manifest["variant"][-1]["preview"], self.summary["variants"]["preview"])
 
+    def test_skins_made_in_the_creator_are_drawn(self):
+        # The Skins tab's sheets and roll image (spec page ship-visual, "Skins", "Roll images"):
+        # oss-pack reads both skins with their names and ships, draws the hull's roll image made
+        # from its art, keeps the pack's own sheet, and the pack is cosmetic. The thin skin's made
+        # roll frames fail the rules, so the creator writes it without one.
+        path = self.out / "good" / "skins.zip"
+        res = self.validate(path)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn(self.summary["skins"]["sha256"], res.stdout)
+        self.assertIn("ship sheet id 7: assets/ship-7.png, 40 frames of 32x32", res.stdout)
+        self.assertIn('ship sheet id 1 "Ember": assets/skins/skin1.png, 40 frames of 36x36, a skin for Warbird, Javelin,'
+                      " roll image assets/skins/skin1-roll.png\n", res.stdout)
+        self.assertIn('ship sheet id 2 "Thin, the second": assets/skins/skin2.png, 40 frames of 36x36, a skin for Shark\n',
+                      res.stdout)
+        self.assertNotIn("won't be drawn", res.stdout + res.stderr)
+        self.assertIn("off centre", self.summary["skins"]["second_roll"])
+        with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+            manifest = tomllib.loads(z.read("manifest.toml").decode("utf-8"))
+        self.assertIs(manifest["cosmetic"], True)
+        self.assertEqual([s["id"] for s in manifest["ship_sheet"]], [7, *self.summary["skins"]["ids"]])
+        self.assertNotIn("assets/skins/skin2-roll.png", names)
+        self.assertEqual(build.read_pack(path).sha256, self.summary["skins"]["sha256"])
+
+    def test_a_skin_removed_after_reopening_goes_with_its_sheet(self):
+        # The skins pack opened again and its first skin removed: its row and its sheet go
+        # together, so every sheet left is drawn and the creator reads its own pack back.
+        path = self.out / "good" / "skins-removed.zip"
+        res = self.validate(path)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn(self.summary["skins-removed"]["sha256"], res.stdout)
+        self.assertNotIn("won't be drawn", res.stdout + res.stderr)
+        first, second = self.summary["skins"]["ids"]
+        self.assertEqual(self.summary["skins-removed"]["ids"], [7, second])
+        with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+        self.assertNotIn(f"assets/skins/skin{first}.png", names)
+        self.assertNotIn(f"assets/skins/skin{first}-roll.png", names)
+        self.assertIn(f"assets/skins/skin{second}.png", names)
+
+    def test_a_skin_the_creator_refuses_is_not_drawn(self):
+        # 144 solid pixels a frame: the Skins tab says why, and oss-pack won't draw it.
+        res = self.validate(self.out / "good" / "thin-skin.zip")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("ship sheet 1 is invalid and won't be drawn", res.stdout)
+        self.assertIn("at least 200 opaque pixels", res.stdout)
+        self.assertEqual(self.summary["thin-skin"]["message"],
+                         "Frame 0 has 144 solid pixels; a skin needs at least 200 in every frame.")
+
     def test_bad_hash_fails_everywhere(self):
         # The creator hashes what it zips, so it can't write this pack; the site's own reader
         # (what the Packs page uses) and oss-pack both refuse it.

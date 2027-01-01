@@ -4,7 +4,7 @@
 
 import { centralDirectory, readEntry } from "./unzip.js";
 import { readToml, TomlFloat } from "./toml.js";
-import { loadLook, lookToml, LOOK_TABLES } from "./look.js";
+import { loadLook, lookToml, TABLES } from "./look.js";
 import { writeZip, byteOrder } from "./zip.js";
 import { sha256Hex } from "./core.js";
 import { fieldProblems, pathProblem, sheetProblems, tomlString, LIMITS } from "./manifest.js";
@@ -315,16 +315,16 @@ const unquote = (k) => k.replace(/^(["'])(.*)\1$/, "$2");
 /**
  * manifest.toml with top-level keys set (values are written as TOML: strings quoted, arrays of
  * strings on one line, numbers as they are; null removes the key) and [files] written afresh
- * from `hashes` ([[path, sha256], ...] in byte order). `set.variant` and `set.setting`, when
- * given, are the pack's [[variant]] and [[setting]] rows (look.js): the old tables of each one given
- * go, wherever and however they were written, and these are written before [files], variants
- * first; null or [] leaves none. Comments inside the old tables go with them (the Look tab says so).
+ * from `hashes` ([[path, sha256], ...] in byte order). `set.variant`, `set.setting` and
+ * `set.ship_sheet`, when given, are the pack's [[variant]], [[setting]] and [[ship_sheet]] rows
+ * (look.js TABLES): the old tables of each one given go, wherever and however they were written,
+ * and these are written before [files], in that order; null or [] leaves none. Comments inside the old tables go with them (the Look tab says so).
  * Every other line of the author's manifest is kept as it was.
  */
 export function rewriteManifest(text, set, hashes) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const topSet = Object.fromEntries(Object.entries(set).filter(([k]) => !LOOK_TABLES.includes(k)));
-  const looks = LOOK_TABLES.filter((t) => t in set); // the look tables written afresh
+  const topSet = Object.fromEntries(Object.entries(set).filter(([k]) => !TABLES.includes(k)));
+  const looks = TABLES.filter((t) => t in set); // the tables written afresh
   const goes = (k) => k === "files" || looks.includes(k);
   // Drop the old [files] table and, for each look table set, the old one: each key's
   // value is followed to its end (valueLines), so a line of a multi-line value that starts with
@@ -406,7 +406,7 @@ export function rewriteProblem(text, set, hashes, written) {
     : v);
   const want = { ...was.value, files: Object.fromEntries(hashes) };
   for (const [k, v] of Object.entries(set)) {
-    if (v === null || (LOOK_TABLES.includes(k) && !v.length)) delete want[k];
+    if (v === null || (TABLES.includes(k) && !v.length)) delete want[k];
     else want[k] = asWritten(v);
   }
   const keys = new Set([...Object.keys(want), ...Object.keys(now.value)]);

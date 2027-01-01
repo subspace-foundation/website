@@ -21,6 +21,7 @@ import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, w
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
 import { createFilesView, openDesign, withScripts, brokenBytes } from "./files-page.js";
 import { createLookView } from "./look-page.js";
+import { createSkinsView, sheetsToWrite, isSkinFile, rollPath } from "./skins-page.js";
 import { assetVariantWords } from "./variants-page.js";
 import { BIND, isBinding, plainValue, settingsFor, bindTo, bindShown, shownValues, variantFiles, bindVariant,
   bindingProblem, bindingProblems, withLookDefaults, freshBinding, anchorName, unbound } from "./bind.js";
@@ -62,9 +63,35 @@ export function soundSeconds(files, path) {
 }
 
 /** The manifest fields a save writes afresh: the Details' fields, and the Look tab's variants and
- *  settings once it changed them (null until then: the manifest's own are kept as written). */
-export function savedSet(session) {
-  return { ...session.set, ...(session.variant ? { variant: session.variant } : {}), ...(session.look ? { setting: session.look } : {}) };
+ *  settings once it changed them (null until then: the manifest's own are kept as written), and
+ *  `skins`: what the Skins tab writes (skinsSet). */
+export function savedSet(session, skins = {}) {
+  return { ...session.set, ...(session.variant ? { variant: session.variant } : {}), ...(session.look ? { setting: session.look } : {}), ...skins };
+}
+
+/**
+ * What a save writes for the skins: the pack's files with those the Skins tab wrote before replaced
+ * by `skinFiles` (what it writes for `design` now), and the manifest's keys, whose rows name the
+ * roll images among those files. A design without a skins list changes neither.
+ */
+export function skinsSave(design, packFiles, skinFiles, manifest) {
+  const files = Array.isArray(design.skins) ? [...packFiles.filter((f) => !isSkinFile(f.path)), ...skinFiles] : packFiles;
+  return { files, set: skinsSetFor(design, files, manifest) };
+}
+
+/** The manifest's keys for the skins of `design`, whose rows name the roll images among `files`. */
+export const skinsSetFor = (design, files, manifest) => skinsSet(design, manifest, (id) => files.some((f) => f.path === rollPath(id)));
+
+/**
+ * What a design writes in the manifest for its skins: its [[ship_sheet]] tables (the manifest's
+ * other sheets kept as written; none for a design without a skins list), and `cosmetic` when the
+ * author has chosen (pack-format, "Cosmetic packs"). `rollOk(id)` says whether a skin's roll
+ * image is written.
+ */
+export function skinsSet(design, manifest, rollOk) {
+  const sheets = sheetsToWrite(design, manifest?.ship_sheet, rollOk);
+  const cosmetic = typeof design.cosmetic === "boolean" ? { cosmetic: design.cosmetic } : {};
+  return { ...(sheets ? { ship_sheet: sheets } : {}), ...cosmetic };
 }
 
 /** The line under the assets about the pack's size: { text, warn }, `warn` past the 2.5 MiB advice. */
@@ -235,7 +262,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   // ---- opening --------------------------------------------------------------------------------
 
-  async function open({ report, files, packId, recipe: recipeId = null }) {
+  async function open({ report, files, packId, recipe: recipeId = null, tab: startTab = null }) {
     const design = files.find((f) => f.path === DESIGN_PATH);
     if (!design) throw new Error("This pack has no design to edit.");
     session = {
@@ -254,6 +281,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     // The look first: the editor's first render checks values bound to it against this pack's look.
     lookView.open();
     makeEditor(opened.design, opened.scripts);
+    skinsReady = skinsView.open();
+    if (startTab && !session.broken) tab = startTab;
     bitmaps.clear();
     for (const img of imagesIn(session.files)) loadBitmap(img.path);
     showTitle();
@@ -307,24 +336,37 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
 
   // The pack's files as a save writes them: its own scripts from the editor, the design, and the
   // runtime it needs. A design.lua that doesn't read is kept as it is, as the author left it.
-  async function filesNow() {
-    const own = withScripts(session.files, ed.scripts);
+  async function filesNow(design = ed.design) {
+    const own = [...withScripts(await skinFilesWith(design), ed.scripts)];
     if (session.broken) return [...own, { path: DESIGN_PATH, data: brokenBytes(session.broken) }];
     // Each value from the look is written with its setting's default as it is now.
-    return editorFiles(own, withPack(withLookDefaults(ed.design, lookNow()), session.packId));
+    return editorFiles(own, withPack(withLookDefaults(design, lookNow()), session.packId));
   }
 
+  // The pack's files with the skins' sheets and roll images as the Skins tab makes them now, in place
+  // of the ones it wrote before. A design without a skins list leaves the pack's files as they are.
+  async function skinFilesWith(design) {
+    if (!Array.isArray(design.skins)) return session.files;
+    await skinsReady;
+    return skinsSave(design, session.files, await skinsView.files(design), session.report.manifest).files;
+  }
+  // The skins' manifest keys for `design`, naming the roll images in `files` (what the save writes).
+  const skinsNow = (design, files) => skinsSetFor(design, files, session.report.manifest);
+
+  // A save: the design taken once, so its files and its manifest agree.
   async function bytesNow() {
     filesView.flush();
-    return packBytes(session.report, { files: await filesNow(), set: savedSet(session) });
+    const design = ed.design;
+    const files = await filesNow(design);
+    return packBytes(session.report, { files, set: savedSet(session, skinsNow(design, files)) });
   }
 
   // The pack as a save writes it, with `design` in place of the editor's: for the stage only (a
   // recipe's "Jump to the last seconds"), never kept.
   async function bytesWith(design) {
-    const own = withScripts(session.files, ed.scripts);
+    const own = withScripts(await skinFilesWith(design), ed.scripts);
     const files = await editorFiles(own, withPack(withLookDefaults(design, lookNow()), session.packId));
-    return packBytes(session.report, { files, set: savedSet(session) });
+    return packBytes(session.report, { files, set: savedSet(session, skinsNow(design, files)) });
   }
 
   // ---- recipes ----------------------------------------------------------------------------------
@@ -453,6 +495,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     filesView.changed();
     if (tab === "files") filesView.render();
     if (tab === "look") lookView.render();
+    if (tab === "skins") skinsView.render();
   }
 
   // The Look tab's "Use the stage". The tab hides the stage, and a hidden canvas isn't drawn the
@@ -480,9 +523,10 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     $("e-insp").hidden = t !== "design" || !!recipe;
     $("e-recipe").hidden = t !== "design" || !recipe;
     for (const id of ["w-list", "w-rule", "w-cat"]) $(id).hidden = t !== "when";
-    document.querySelector(".c2-designer").hidden = t === "files" || t === "look";
+    document.querySelector(".c2-designer").hidden = t === "files" || t === "look" || t === "skins";
     $("f-view").hidden = t !== "files";
     $("l-view").hidden = t !== "look";
+    $("s-view").hidden = t !== "skins";
     for (const b of document.querySelectorAll(".c2-tabs [role=tab]")) {
       b.setAttribute("aria-selected", String(b.dataset.tab === t));
       b.disabled = !!session?.broken && b.dataset.tab !== "files";
@@ -1330,6 +1374,11 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   const tryLook = createTryLook({
     host: $("e-try"), el, look: lookNow, packId: () => session?.packId, storage,
     send: (values) => (!live?.started || !session ? null : livePack === session.packId ? live.setLook(values) : "other"),
+  });
+  let skinsReady = Promise.resolve();
+  const skinsView = createSkinsView({
+    host: $("s-view"), el, ed: () => ed, session: () => session,
+    onArt: () => scheduleSave(),
   });
   const lookView = createLookView({
     $, el, session: () => session,

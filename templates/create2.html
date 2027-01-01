@@ -20,7 +20,8 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
       <h2 id="h-make">Make something</h2>
       <p class="muted">Each recipe asks a few questions, shows the result running, and leaves you a normal
       design you can change.</p>
-      <p><button type="button" id="new-design" class="btn btn-secondary" aria-expanded="false" aria-controls="nd-form">Start a blank design</button></p>
+      <p><button type="button" id="new-design" class="btn btn-secondary" aria-expanded="false" aria-controls="nd-form">Start a blank design</button>
+        <button type="button" id="new-cosmetic" class="btn btn-secondary" aria-expanded="false" aria-controls="nd-form">Start a cosmetic pack</button></p>
       <form id="nd-form" class="c2-own c2-newdesign" hidden novalidate>
         <label for="nd-name">Name</label>
         <input id="nd-name" maxlength="64" autocomplete="off" placeholder="Kill Counter">
@@ -100,6 +101,7 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
       <button type="button" role="tab" id="e-tab-design" class="btn btn-secondary btn-sm" data-tab="design" aria-selected="true" aria-controls="editor">Design</button>
       <button type="button" role="tab" id="e-tab-when" class="btn btn-secondary btn-sm" data-tab="when" aria-selected="false" aria-controls="editor">When</button>
       <button type="button" role="tab" id="e-tab-look" class="btn btn-secondary btn-sm" data-tab="look" aria-selected="false" aria-controls="l-view">Look</button>
+      <button type="button" role="tab" id="e-tab-skins" class="btn btn-secondary btn-sm" data-tab="skins" aria-selected="false" aria-controls="s-view">Skins</button>
       <button type="button" role="tab" id="e-tab-files" class="btn btn-secondary btn-sm" data-tab="files" aria-selected="false" aria-controls="f-view">Files &amp; Lua</button>
     </span>
     <button type="button" id="e-undo" class="btn btn-secondary btn-sm" aria-keyshortcuts="Control+Z Meta+Z">Undo</button>
@@ -169,6 +171,7 @@ download packs from <a class="link" href="/packs/">Packs</a>.</p></noscript>
     <div class="c2-ecol c2-insp" id="w-cat" hidden aria-label="What you can show"></div>
   </div>
   <section class="c2-look" id="l-view" hidden aria-labelledby="l-title"></section>
+  <section class="c2-look c2-skins" id="s-view" hidden aria-labelledby="s-title"></section>
   <div class="c2-files" id="f-view" hidden>
     <div class="c2-ecol" id="f-left">
       <h2 class="c2-sub c2-first">Files</h2>

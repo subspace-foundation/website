@@ -17,6 +17,11 @@ import { openPack, packBytes } from "../../static/create/open.js";
 import { TYPES } from "../../static/create/look.js";
 import { newSetting } from "../../static/create/look-page.js";
 import { newSet, newVariant } from "../../static/create/variants-page.js";
+import { createSkinsView, skinChecks, sheetPath } from "../../static/create/skins-page.js";
+import { Editor } from "../../static/create/editor.js";
+import { page, installDocument } from "../create/dom.mjs";
+import { skinsSave } from "../../static/create/editor-page.js";
+import { blank, encodePng, sheetOf, artRows } from "../../static/create/skin-art.js";
 
 const enc = new TextEncoder();
 const out = process.argv[2];
@@ -180,5 +185,86 @@ for (const [name, bad] of Object.entries(BAD)) {
     sha256: await sha256Hex(vzip), variants: vrows.map((v) => `${v.set}/${v.id}`), settings: vsettings.map((s) => s.key),
     copy: copy.row.dir, preview: copy.row.preview,
   };
+}
+
+// A pack with a ship sheet of its own, opened in the creator and given two skins by the Skins tab
+// itself (on the tests' small DOM, with the design editor), saved as the editor saves: the files
+// the tab writes for the design, and the manifest rows naming the roll images among them (spec
+// page ship-visual, "Skins"). The simple hull gets its roll image made from the art; a thin ship
+// passes level but its made roll frames don't, so it's written with none. The pack's own sheet is
+// kept as written, and the author made it cosmetic. Then the saved pack is opened again and its
+// first skin removed: the sheet and its row go together.
+{
+  const { $, el, body } = page(["s-view"]);
+  const restore = installDocument(body);
+  // As the editor saves (editor-page.js skinsSave): the design taken once, the tab's files for it.
+  const save = async (opened, ed, view) => {
+    const design = ed.design;
+    const { files, set } = skinsSave(design, opened.files, await view.files(design), opened.manifest);
+    return packBytes(opened, { files, set });
+  };
+  const tab = (opened, design) => {
+    const ed = new Editor(design);
+    const session = { packId: opened.manifest.pack_id, version: opened.manifest.version, files: opened.files, report: opened };
+    const view = createSkinsView({ host: $("s-view"), el, ed: () => ed, session: () => session });
+    ed.onChange(() => view.render());
+    return { ed, view };
+  };
+  const m = meta("skins", { api_version: 2 });
+  const hashes = [[sheet.path, await sha256Hex(sheet.data)]];
+  const text = writeManifest(m, hashes, [{ id: 7, asset: sheet.path }]);
+  const opened = await openPack(await writeZip([{ path: "manifest.toml", data: enc.encode(text) }, sheet]));
+  if (!opened.ok) { console.error(`the creator could not open the skins pack: ${opened.message}`); process.exit(1); }
+  const thin = blank();
+  for (let y = 4; y < 32; y++) for (let x = 7; x < 29; x++) if (y < 14 || Math.abs(x - 18) < 3) thin.data.set([255, 255, 255, 255], (y * 36 + x) * 4);
+  const { ed, view } = tab(opened, { cosmetic: true, skins: [] });
+  await view.open();
+  $("s-add").click();
+  await $("s-name").type("Ember");
+  $("s-ship-1").checked = true;
+  await $("s-ship-1").fire("change");
+  $("s-add").click();
+  await $("s-name").type("Thin, the second");
+  $("s-ship-0").checked = false;
+  await $("s-ship-0").fire("change");
+  $("s-ship-7").checked = true;
+  await $("s-ship-7").fire("change");
+  ed.change((d) => { d.skins[1].art = artRows(thin); });
+  const [first, second] = ed.design.skins;
+  if (skinChecks(thin).sheet || !skinChecks(thin).roll) { console.error("the thin skin's checks aren't as expected"); process.exit(1); }
+  const zip = await save(opened, ed, view);
+  await writeFile(join(out, "good", "skins.zip"), zip);
+  summary.skins = {
+    sha256: await sha256Hex(zip), ids: [first.id, second.id], names: [first.name, second.name],
+    second_roll: skinChecks(thin).roll.message,
+  };
+
+  // Opened again, as the kept pack is: its design.lua isn't in these files, so the tab starts from
+  // the skins as the design held them, and the first is removed.
+  const again = await openPack(zip);
+  if (!again.ok) { console.error(`the creator could not open its own skins pack: ${again.message}`); process.exit(1); }
+  const reopened = tab(again, structuredClone(ed.design));
+  await reopened.view.open();
+  reopened.view.select(first.id);
+  $("s-remove").click();
+  const removed = await save(again, reopened.ed, reopened.view);
+  await writeFile(join(out, "good", "skins-removed.zip"), removed);
+  const back = await openPack(removed);
+  if (!back.ok) { console.error(`the pack with a skin removed doesn't open: ${back.message}`); process.exit(1); }
+  summary["skins-removed"] = { sha256: await sha256Hex(removed), ids: back.manifest.ship_sheet.map((s) => s.id) };
+  restore();
+}
+
+// A skin the Skins tab refuses (too few solid pixels in a frame), written past its checks: oss-pack
+// won't draw it either, and the reason the tab gives is the one oss-pack gives.
+{
+  const art = blank();
+  for (let y = 12; y < 24; y++) for (let x = 12; x < 24; x++) art.data.set([255, 255, 255, 255], (y * 36 + x) * 4);
+  const c = skinChecks(art);
+  if (!c.sheet) { console.error("the Skins tab let a 144-pixel skin through"); process.exit(1); }
+  const data = await encodePng(sheetOf(art));
+  const zip = await rawPack(meta("thin-skin"), [{ path: sheetPath(1), data }], [{ id: 1, asset: sheetPath(1), skin_ships: [0] }]);
+  await writeFile(join(out, "good", "thin-skin.zip"), zip);
+  summary["thin-skin"] = { message: c.sheet };
 }
 console.log(JSON.stringify(summary, null, 2));

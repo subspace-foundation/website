@@ -317,16 +317,20 @@ export function loadLook(setting, variant, files) {
   return { variants, settings, problems };
 }
 
-// ---- writing [[variant]] and [[setting]] -------------------------------------------------------
+// ---- writing [[variant]], [[setting]] and [[ship_sheet]] -----------------------------------------
 
 // Each table's fields in the order the creator writes them; a field it doesn't know follows, as it came.
 const ORDER = {
   variant: ["set", "id", "name", "description", "dir", "preview"],
   setting: ["key", "type", "name", "group", "help", "palette", "tokens", "min", "max", "step", "unit",
     "choices", "from", "default", "player", "per_team", "show_if"],
+  // The Skins tab's (skins-page.js): ship-visual's "Ship sheets".
+  ship_sheet: ["id", "name", "asset", "frame_width", "frame_height", "roll_asset", "skin_ships"],
 };
 /** The look's tables, in the order the spec checks them and the creator writes them. */
-export const LOOK_TABLES = Object.keys(ORDER);
+export const LOOK_TABLES = ["variant", "setting"];
+/** Every array of tables a save may write afresh (open.js rewriteManifest): the look's, then the ship sheets. */
+export const TABLES = Object.keys(ORDER);
 const BARE = /^[A-Za-z0-9_-]+$/;
 const tomlKey = (k) => (BARE.test(k) ? k : tomlString(k));
 

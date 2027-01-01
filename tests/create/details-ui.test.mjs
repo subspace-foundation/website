@@ -154,6 +154,31 @@ test("the blank-design form refuses a taken id, shows a failed make, and cancels
   assert.equal($("new-design").getAttribute("aria-expanded"), "false");
 });
 
+test("the blank start switches a form the cosmetic start opened, and Cancel returns focus to the button that opened it", async () => {
+  const { $ } = page([...FORM_IDS, "new-cosmetic"]);
+  createNewDesignForm({ $, store: packStore(memoryBackend()), make: async () => {} });
+  $("nd-form").hidden = true;
+  // As start.js's cosmetic button does: the form opened for it.
+  await $("new-design").fire("click");
+  $("new-design").setAttribute("aria-expanded", "false");
+  $("new-cosmetic").setAttribute("aria-expanded", "true");
+  await $("new-design").fire("click");
+  assert.equal($("nd-form").hidden, false, "switched, not closed");
+  assert.equal($("new-design").getAttribute("aria-expanded"), "true");
+  await $("new-design").fire("click");
+  assert.equal($("nd-form").hidden, true, "then closed");
+  // Opened for the cosmetic start and cancelled: focus goes back to it.
+  await $("new-design").fire("click");
+  $("new-design").setAttribute("aria-expanded", "false");
+  $("new-cosmetic").setAttribute("aria-expanded", "true");
+  let focused = null;
+  $("new-cosmetic").focus = () => { focused = "new-cosmetic"; };
+  $("new-design").focus = () => { focused = "new-design"; };
+  await $("nd-cancel").fire("click");
+  assert.equal(focused, "new-cosmetic");
+  assert.equal($("nd-form").hidden, true);
+});
+
 test("newDesignFields gives the first problem in reading order", () => {
   const taken = new Set(["kill-counter"]);
   assert.equal(newDesignFields("", "Bad Id", taken).problem, "Give the design a name.");

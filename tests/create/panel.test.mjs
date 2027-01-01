@@ -199,7 +199,9 @@ test("the Files tab notes the pack's id and a group's panel", () => {
 
 test("the page writes the pack's id at each save, and the Files tab shows it as the save writes it", async () => {
   const page = await readFile(new URL("../../static/create/editor-page.js", import.meta.url), "utf8");
-  assert.match(page, /return editorFiles\(own, withPack\(withLookDefaults\(ed\.design, lookNow\(\)\), session\.packId\)\);/);
+  // A save's design, the editor's unless a save took it first (so its files and manifest agree).
+  assert.match(page, /async function filesNow\(design = ed\.design\) \{/);
+  assert.match(page, /return editorFiles\(own, withPack\(withLookDefaults\(design, lookNow\(\)\), session\.packId\)\);/);
   const files = await readFile(new URL("../../static/create/files-page.js", import.meta.url), "utf8");
   assert.match(files, /lineNotes\(withPack\(ed\(\)\.design, session\(\)\?\.packId\)\)/);
 });
