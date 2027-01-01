@@ -2387,14 +2387,14 @@ test("When: after a kill asks its seconds, on a streak its kills, and each makes
   await t.button("After a kill").click();
   await t.settle();
   await t.enter("Seconds it stays", "4");
-  assert.deepEqual(t.ed.design.rules.map((r) => [r.when, r.actions[0].act]), [["kill.mine", "show"], ["death", "hide"]]);
+  assert.deepEqual(t.ed.design.rules.map((r) => [r.when, r.actions[0].act]), [["kill.mine", "show"], ["death", "hide"], ["arena_enter", "hide"]]);
   assert.deepEqual([t.ed.design.elements[0].visible, t.ed.design.elements[0].life], ["shown", 4]);
-  assert.match(t.host.textContent, /Another kill while it shows starts its time again; when you die it fades at once\./);
+  assert.match(t.host.textContent, /Another kill while it shows starts its time again; when you die or change arenas it fades at once\./);
   await t.button("On a streak").click();
   await t.settle();
   assert.equal(t.labelled("Seconds it stays"), null);
   await t.enter("The streak", "6");
-  assert.deepEqual(t.ed.design.rules.map((r) => [r.when, r.cond?.streak_is ?? null]), [["streak", 6], ["death", null]]);
+  assert.deepEqual(t.ed.design.rules.map((r) => [r.when, r.cond?.streak_is ?? null]), [["streak", 6], ["death", null], ["arena_enter", null]]);
   await t.enter("The streak", "1");
   assert.match(t.host.textContent, /The streak is 2 to 10 kills\./);
   await t.button("Always").click();
@@ -2421,6 +2421,8 @@ test("Try it fires a kill, a streak from a death, and a death; always restarts t
   await t.settle();
   await t.button("My streak reaches 3").click();
   await t.button("I die").click();
+  await t.button("I enter an arena: restart the pack").click();
+  assert.equal(t.log.restarts, 2, "entering an arena: the stage restarts the pack");
   const k = ["kill.mine", ""];
   assert.deepEqual(t.log.fired, [{ steps: [["death", ""], k, k, k], every: 0.25 }, { steps: [["death", ""]], every: 0.25 }]);
   await t.button("Back").click();

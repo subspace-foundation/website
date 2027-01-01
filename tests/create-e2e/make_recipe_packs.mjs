@@ -203,7 +203,8 @@ end
 // The aura's packs: each image the runtime draws on the under and world layers, with the options
 // the client is given (`aura under assets/aura-glow.png -32 -32 64 64 follow 0 alpha 0.7 tint
 // #4fc3ff add pulse 0.6/0.88 spin 0`), or `aura under -` when none, printed when it changes.
-// Kills come from the pack's own Lua at the times given: "k" a kill of mine, "d" my death.
+// Moments come from the pack's own Lua at the times given: "k" a kill of mine, "d" my death, "a" I
+// leave the arena and enter another.
 const auraStub = (plan) => `local shown = {}
 local function wrap(layer, hook)
   return function(g)
@@ -231,8 +232,16 @@ function on_tick(dt)
   design.on_tick(dt)
   t = t + dt
   while plan[next] and t >= plan[next][1] do
-    local mine = plan[next][2] == 'k'
-    design.fire('kill', { killer = { pid = mine and 0 or 1 }, killed = { pid = mine and 1 or 0 } })
+    local w = plan[next][2]
+    if w == 'a' then
+      -- I leave the arena and enter another, as the client calls the hooks.
+      print('arena change')
+      design.on_arena_leave()
+      design.on_arena_enter('Next')
+    else
+      local mine = w == 'k'
+      design.fire('kill', { killer = { pid = mine and 0 or 1 }, killed = { pid = mine and 1 or 0 } })
+    end
     next = next + 1
   end
 end
@@ -357,13 +366,22 @@ const PACKS = {
   "aura-kill": {
     recipe: SHIP_AURA,
     answers: auraAnswers({ when: "kill", seconds: 1.5 }),
-    aura: [[0.5, "k"], [3, "k"], [3.5, "d"]],
+    // A second kill inside the 1.5 s (at 1.5 s) starts its time again; the one at 4 s is cut short
+    // by my death at 4.5 s, and the one at 6 s by an arena change at 6.5 s.
+    aura: [[0.5, "k"], [1.5, "k"], [4, "k"], [4.5, "d"], [6, "k"], [6.5, "a"]],
   },
   // From a streak of 3 until I die: kills at 0.5, 1 and 1.5 s, my death at 2.5 s, two kills after.
   "aura-streak": {
     recipe: SHIP_AURA,
     answers: auraAnswers({ when: "streak", streak: 3, pulse: "none" }),
     aura: [[0.5, "k"], [1, "k"], [1.5, "k"], [2.5, "d"], [3, "k"], [3.5, "k"]],
+  },
+  // From a streak of 2: shown on the second kill (1 s), hidden by an arena change at 2 s with no
+  // death; the new arena's streak starts again, so the kill at 3 s shows nothing and 3.5 s shows it.
+  "aura-arena": {
+    recipe: SHIP_AURA,
+    answers: auraAnswers({ when: "streak", streak: 2, pulse: "none" }),
+    aura: [[0.5, "k"], [1, "k"], [2, "a"], [3, "k"], [3.5, "k"]],
   },
 };
 

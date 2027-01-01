@@ -1424,7 +1424,7 @@ export const AURA_SHAPES = [
 export const AURA_WHEN = [
   { id: "always", label: "Always", help: "Whenever the game draws your ship." },
   { id: "kill", label: "After a kill", help: "For a few seconds after each kill you make." },
-  { id: "streak", label: "On a streak", help: "From a streak of kills until you die." },
+  { id: "streak", label: "On a streak", help: "From a streak of kills until you die or change arenas." },
 ];
 export const AURA_PULSES = [
   { id: "none", label: "Off" },
@@ -1482,11 +1482,11 @@ export function auraProblems(a) {
   return out;
 }
 
-/** When the aura shows, as words: "always shown", "shown for 3 s after each kill I make", "shown from a streak of 5 until I die". */
+/** When the aura shows, as words: "always shown", "shown for 3 s after each kill I make", "shown from a streak of 5 until I die or change arenas". */
 export function auraWhenWords(a) {
   const when = auraWhen(a);
   if (when === "kill") return `shown for ${Number(a.seconds)} s after each kill I make`;
-  if (when === "streak") return `shown from a streak of ${Number(a.streak)} until I die`;
+  if (when === "streak") return `shown from a streak of ${Number(a.streak)} until I die or change arenas`;
   return "always shown";
 }
 
@@ -1512,7 +1512,8 @@ export const SHIP_AURA = {
   /**
    * The parts for `answers`: one image on the map that follows my ship (the under layer or the
    * world's), its picture (white, tinted by the colour), and for "after a kill" or "on a streak"
-   * a rule that shows it and one that hides it when I die. `before` and `paths` as for the HUD timer.
+   * a rule that shows it and two that hide it: when I die, and when I enter an arena (which starts my
+   * streak again). `before` and `paths` as for the HUD timer.
    */
   async build(a, design, { before = null, paths = [] } = {}) {
     const mine = (k) => new Set(before?.[k] || []);
@@ -1549,6 +1550,8 @@ export const SHIP_AURA = {
         : { when: "streak", cond: { streak_is: clampInt(a.streak, AURA_STREAK.min, AURA_STREAK.max, 5) }, actions: [{ act: "show", target: id }],
           label: `shows the aura when my streak reaches ${clampInt(a.streak, AURA_STREAK.min, AURA_STREAK.max, 5)}` },
       { when: "death", actions: [{ act: "hide", target: id }], label: "hides the aura when I die" },
+      // A new arena starts my streak again, and a shown element stays shown across it: hide it there too.
+      { when: "arena_enter", actions: [{ act: "hide", target: id }], label: "hides the aura when I enter an arena" },
     ];
     const ids = ruleIds(design, want.length, before?.rules || []);
     const rules = want.map(({ label, ...r }, i) => {

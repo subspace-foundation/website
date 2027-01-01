@@ -53,7 +53,7 @@ test("each look answer goes to the image: shape, colour, size, opacity, layer, p
   assert.deepEqual(slow, { tint: "#4fc3ff", alpha: 0.7, blend: "add", spin: 1.5708 }, "a quarter turn a second, in radians; no pulse");
 });
 
-test("after a kill: shown for its seconds by a kill rule, hidden by a death", async () => {
+test("after a kill: shown for its seconds by a kill rule, hidden by a death or a new arena", async () => {
   const p = await build(answers({ when: "kill", seconds: 2.5 }));
   const [e] = p.elements;
   assert.equal(e.visible, "shown");
@@ -62,12 +62,14 @@ test("after a kill: shown for its seconds by a kill rule, hidden by a death", as
   assert.deepEqual(p.rules, [
     { id: "r1", when: "kill.mine", actions: [{ act: "show", target: "aura" }] },
     { id: "r2", when: "death", actions: [{ act: "hide", target: "aura" }] },
+    { id: "r3", when: "arena_enter", actions: [{ act: "hide", target: "aura" }] },
   ]);
-  assert.deepEqual(p.made.slice(2).map((m) => m.what), ["Rule r1: shows the aura when I make a kill", "Rule r2: hides the aura when I die"]);
+  assert.deepEqual(p.made.slice(2).map((m) => m.what),
+    ["Rule r1: shows the aura when I make a kill", "Rule r2: hides the aura when I die", "Rule r3: hides the aura when I enter an arena"]);
   assert.equal(p.made[0].what, "The aura: image aura, following my ship, shown for 2.5 s after each kill I make");
 });
 
-test("on a streak: shown from the kill that reaches it until I die, with no life", async () => {
+test("on a streak: shown from the kill that reaches it until I die or enter an arena, with no life", async () => {
   const p = await build(answers({ when: "streak", streak: 7 }));
   const [e] = p.elements;
   assert.equal(e.visible, "shown");
@@ -75,9 +77,10 @@ test("on a streak: shown from the kill that reaches it until I die, with no life
   assert.deepEqual(p.rules, [
     { id: "r1", when: "streak", cond: { streak_is: 7 }, actions: [{ act: "show", target: "aura" }] },
     { id: "r2", when: "death", actions: [{ act: "hide", target: "aura" }] },
+    { id: "r3", when: "arena_enter", actions: [{ act: "hide", target: "aura" }] },
   ]);
   assert.equal(p.made[2].what, "Rule r1: shows the aura when my streak reaches 7");
-  assert.equal(auraWhenWords(answers({ when: "streak", streak: 7 })), "shown from a streak of 7 until I die");
+  assert.equal(auraWhenWords(answers({ when: "streak", streak: 7 })), "shown from a streak of 7 until I die or change arenas");
 });
 
 test("every answer makes a design the editor, design.lua and the runtime take as it is", async () => {
@@ -134,19 +137,22 @@ test("a second build takes its own ids and file again, and keeps clear of the au
   const design = applyRecipe(blank(), first);
   const again = await build(answers({ when: "streak" }), design, { before: partIds(first), paths: first.files.map((f) => f.path) });
   assert.equal(again.elements[0].id, "aura");
-  assert.deepEqual(again.rules.map((r) => r.id), ["r1", "r2"]);
+  assert.deepEqual(again.rules.map((r) => r.id), ["r1", "r2", "r3"]);
   assert.equal(again.files[0].path, "assets/aura-glow.png");
   const theirs = { ...blank(), elements: [{ id: "aura", kind: "rect", layer: "world", x: 0, y: 0, w: 4, h: 4 }], rules: [{ id: "r1", when: "death", actions: [] }] };
   const beside = await build(answers({ when: "kill" }), theirs, { paths: ["assets/aura-glow.png"] });
   assert.equal(beside.elements[0].id, "aura-2");
   assert.equal(beside.files[0].path, "assets/aura-2-glow.png");
-  assert.deepEqual(beside.rules.map((r) => r.id), ["r2", "r3"]);
-  assert.deepEqual(beside.rules.map((r) => r.actions[0].target), ["aura-2", "aura-2"]);
+  assert.deepEqual(beside.rules.map((r) => r.id), ["r2", "r3", "r4"]);
+  assert.deepEqual(beside.rules.map((r) => r.actions[0].target), ["aura-2", "aura-2", "aura-2"]);
 });
 
-test("the stage can fire each rule's moment for Try it", async () => {
+test("the stage can fire each rule's moment for Try it but entering an arena, which Try does by restarting the pack", async () => {
   for (const when of ["kill", "streak"]) {
     const p = await build(answers({ when, streak: 3 }));
-    for (const r of p.rules) assert.ok(trySteps(r), `${when}: ${r.when}`);
+    for (const r of p.rules) {
+      if (r.when === "arena_enter") assert.equal(trySteps(r), null);
+      else assert.ok(trySteps(r), `${when}: ${r.when}`);
+    }
   }
 });

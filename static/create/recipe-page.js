@@ -947,11 +947,11 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         w.id === "kill" ? field("Stays", el("span", { class: "c2-rinline" },
           input({ type: "number", class: "c2-in c2-num", min: AURA_SECONDS.min, max: AURA_SECONDS.max, step: 0.5, value: answers.seconds, inputMode: "decimal", "aria-label": "Seconds it stays" },
             (v) => set("seconds", v === "" ? NaN : Number(v))),
-          el("span", { textContent: "seconds, then it fades" })), "Another kill while it shows starts its time again; when you die it fades at once.") : null,
+          el("span", { textContent: "seconds, then it fades" })), "Another kill while it shows starts its time again; when you die or change arenas it fades at once.") : null,
         w.id === "streak" ? field("From a streak of", el("span", { class: "c2-rinline" },
           input({ type: "number", class: "c2-in c2-num", min: AURA_STREAK.min, max: AURA_STREAK.max, step: 1, value: answers.streak, inputMode: "numeric", "aria-label": "The streak" },
             (v) => set("streak", v === "" ? NaN : Number(v))),
-          el("span", { textContent: "kills in a row" })), "It shows on the kill that reaches it and stays until you die.") : null,
+          el("span", { textContent: "kills in a row" })), "It shows on the kill that reaches it and stays until you die or change arenas, which starts your streak again.") : null,
       ];
     },
     try: () => auraTry(),
@@ -975,6 +975,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       act(`My streak reaches ${n}`, () => fire({ steps: [["death", ""], ...Array.from({ length: n }, () => ["kill.mine", ""])], every: 0.25 }), `a death, then ${n} kills`);
     }
     act("I die", () => fire({ steps: [["death", ""]], every: 0.25 }), "it goes");
+    // The stage can't change arenas; a restart enters the arena again, which hides it too.
+    act("I enter an arena: restart the pack", () => restart(), "it goes, and your streak starts again");
     return rows;
   }
 
