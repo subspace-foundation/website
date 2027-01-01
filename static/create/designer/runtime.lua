@@ -1207,6 +1207,10 @@ function M.load(name)
   local worn = {}        -- pid -> effect id, from the zone
   local labels = {}      -- pid -> { dx, dy, w, h, x, y, tier }: the labels the HUD measured last
   local seen = {}        -- pid -> { fx, dx, dy, w, h, x, y, tier, fade, live, acc }
+  -- pid -> the bursts started on that name and still alive ({ till, n }, up to 5 s): kept when its
+  -- label goes, so a label or effect that comes back counts them toward its 24. The client keeps
+  -- drawing a started particle to the end of its life, and a pack can't stop or fade it.
+  local lives = {}
   local asked = false    -- HELLO sent in this arena
   local turn = 0         -- round robin over the emitters that have particles to start
   local seed = 20261231  -- a fixed sequence (Park-Miller), so a run is the same each time
@@ -1293,7 +1297,9 @@ function M.load(name)
     for _, l in ipairs(s.live) do
       if l.till > now then n = n + l.n; keep[#keep + 1] = l end
     end
-    s.live = keep
+    -- The same list as lives[pid], so the tally outlasts the name's entry in seen.
+    for i = #s.live, 1, -1 do s.live[i] = nil end
+    for i, l in ipairs(keep) do s.live[i] = l end
     return n
   end
 
@@ -1336,11 +1342,21 @@ function M.load(name)
           if s.fade <= 0 then seen[pid] = nil end
         end
       end
+      for pid, l in pairs(lives) do
+        local keep = {}
+        for _, b in ipairs(l) do if b.till > now then keep[#keep + 1] = b end end
+        if #keep > 0 or seen[pid] then lives[pid] = keep else lives[pid] = nil end
+        if seen[pid] then seen[pid].live = lives[pid] end
+      end
       for pid, l in pairs(labels) do
         local fx = worn[pid]
         if nfx[fx or -1] then
           local s = seen[pid]
-          if not s then s = { fade = 0, live = {}, acc = {} }; seen[pid] = s end
+          if not s then
+            lives[pid] = lives[pid] or {}
+            s = { fade = 0, live = lives[pid], acc = {} }
+            seen[pid] = s
+          end
           if s.fx ~= fx then s.fx, s.acc = fx, {} end
           s.fade = math.min(1, s.fade + dt / NFX_FADE)
           s.dx, s.dy, s.w, s.h, s.x, s.y, s.tier = l.dx, l.dy, l.w, l.h, l.x, l.y, l.tier

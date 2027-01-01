@@ -935,7 +935,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         el("span", { class: "c2-row-main" }, code(i.path.slice(7)), el("br"),
           el("span", { class: "muted", textContent: `${i.width} × ${i.height} · ${kib(i.bytes)}${variantWords(i.path)}${used.length ? ` · used by ${used.join(", ")}` : ""}` })),
         el("button", { type: "button", class: "c2-lact", textContent: "Remove", "aria-label": `Remove ${i.path}`,
-          disabled: used.length > 0, title: used.length ? "In use: change the elements that use it first" : "Remove from the pack",
+          disabled: used.length > 0, title: used.length ? "In use: change the elements or name effects that use it first" : "Remove from the pack",
           onclick: () => {
             session.files = session.files.filter((f) => f.path !== i.path);
             bitmaps.delete(i.path);

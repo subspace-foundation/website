@@ -834,6 +834,19 @@ class DesignerRuntime(unittest.TestCase):
             alive = sum(n for u, n in bursts if t - 1 + 0.015 < u <= t)
             self.assertLessEqual(alive, 24, f"at {t}s: {bursts}")
 
+    def test_a_label_that_comes_back_counts_the_particles_still_alive(self):
+        text = self.run_pack("nfx_returns", "--player", "P1,8232,8222,1,1", "--arena", "0",
+                             "--ext", "0.5:1101010001", "--duration", "6")
+        bursts = [(float(m.group(1)), int(m.group(2))) for m in
+                  re.finditer(r"\[\s*([\d.]+)s\] .*bursts (\d+) .* in the under layer", text)]
+        self.assertGreaterEqual(sum(n for t, n in bursts if t < 2), 20, bursts)   # it drew before
+        self.assertFalse([b for b in bursts if 2 <= b[0] < 2.8], bursts)          # none while gone
+        for t, _ in bursts:
+            # Times print to 0.01 s: a burst its life before (to a tick) has just died.
+            alive = sum(n for u, n in bursts if t - 5 + 0.015 < u <= t)
+            self.assertLessEqual(alive, 24, f"at {t}s: {bursts}")
+        self.assertTrue([b for b in bursts if b[0] > 5.5], bursts)               # and again once they die
+
     def test_a_refused_burst_leaves_the_others_their_share(self):
         text = self.run_pack("nfx_refused", "--player", "P1,8232,8222,1,1", "--arena", "0",
                              "--ext", "0.5:1101010001", "--duration", "6")

@@ -33,7 +33,8 @@
 
 import { ACCESS, NAME_MAX } from "./skins-page.js";
 import { encodePng } from "./skin-art.js";
-import { cosmeticPanel } from "./cosmetic.js";
+import { cosmeticPanel, withoutLuaComments } from "./cosmetic.js";
+import { elementUsesOf } from "./assets.js";
 
 export const NFX_DIR = "assets/name-effects";
 export const GLOW_PATH = `${NFX_DIR}/glow.png`;
@@ -87,6 +88,8 @@ export function nfxProblems(fx, all = [fx]) {
     out.push({ field: "name", message: NOT_ASCII });
   else if (/^\d+$/.test(name) || name.toLowerCase() === "off")
     out.push({ field: "name", message: 'Players type ?nameeffect <name or id>, so a name isn\'t a number or "off".' });
+  else if (all.filter((x) => typeof x?.name === "string" && x.name.toLowerCase() === name.toLowerCase()).length > 1)
+    out.push({ field: "name", message: `Another effect is called ${name}: ?nameeffect reads a name whatever its case, so each needs its own.` });
   if (!ACCESS.some(([v]) => v === fx.access))
     out.push({ field: "access", message: "Pick who may wear it: the zone's settings name it only once that's chosen." });
   if (fx.access === "squad") {
@@ -94,6 +97,12 @@ export function nfxProblems(fx, all = [fx]) {
     if (!sq) out.push({ field: "squad", message: "Name the squad whose members may wear it." });
     else if (/[;=:\[\]\n\r]/.test(sq)) out.push({ field: "squad", message: 'A squad name for the settings has no ";", "=", ":", "[" or "]".' });
     else if (!ASCII.test(sq)) out.push({ field: "squad", message: NOT_ASCII });
+    else if (/^[#/]/.test(sq)) out.push({ field: "squad", message: 'A squad name doesn\'t start with "#" or "/": the zone\'s settings read such a line as a directive or a comment.' });
+    else {
+      // The first effect to name the squad sets how it's written; a later one written otherwise is told.
+      const other = all.find((x) => x?.access === "squad" && typeof x.squad === "string" && x.squad.trim().toLowerCase() === sq.toLowerCase());
+      if (other && other.squad.trim() !== sq) out.push({ field: "squad", message: `Write the squad as ${other.squad.trim()}, as another effect does: the zone reads squad names whatever their case.` });
+    }
   }
   if (!Number.isInteger(fx.id) || fx.id < 1 || fx.id > 255)
     out.push({ field: "id", message: "An effect's id is a whole number from 1 to 255." });
@@ -215,13 +224,27 @@ export function nfxImagesUsed(design) {
 }
 
 /**
+ * Whether something besides the name effects uses one of the tab's images: a design element, or
+ * the pack's own scripts (not scripts/designer/) naming its path outside a comment.
+ */
+export function usedOutsideTheTab(design, packFiles, path) {
+  if (elementUsesOf(design, path).length) return true;
+  const dec = new TextDecoder();
+  return (packFiles ?? []).some((f) => /^scripts\/.+\.lua$/.test(f.path) && !f.path.startsWith("scripts/designer/")
+    && withoutLuaComments(dec.decode(f.data)).includes(path));
+}
+
+/**
  * What a save writes for the name effects: the pack's files less the tab's images, then those the
- * design's effects use, drawn afresh. A design without a name_effects list leaves the files as they are.
+ * design's effects use, drawn afresh. A tab image something else uses (usedOutsideTheTab) stays as
+ * it is. A design without a name_effects list leaves the files as they are.
  */
 export async function nfxSave(design, packFiles) {
   if (!Array.isArray(design?.name_effects)) return packFiles;
-  const made = await Promise.all(nfxImagesUsed(design).map(async (path) => ({ path, data: await encodePng(path === GLOW_PATH ? glowImage() : dotImage()) })));
-  return [...packFiles.filter((f) => !isNfxFile(f.path)), ...made];
+  const kept = new Set(packFiles.filter((f) => isNfxFile(f.path) && usedOutsideTheTab(design, packFiles, f.path)).map((f) => f.path));
+  const made = await Promise.all(nfxImagesUsed(design).filter((path) => !kept.has(path))
+    .map(async (path) => ({ path, data: await encodePng(path === GLOW_PATH ? glowImage() : dotImage()) })));
+  return [...packFiles.filter((f) => !isNfxFile(f.path) || kept.has(f.path)), ...made];
 }
 
 /** The images an effect may use: the tab's, then the pack's own (not the skins'). */

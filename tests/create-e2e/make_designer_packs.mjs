@@ -1370,6 +1370,26 @@ ${LABELS_LUA}
 `,
 };
 
+// A name whose particles live 5 s, its label off screen from 2 s to 2.8 s (longer than the 0.5 s
+// fade): when it comes back, the particles started before still count toward its 24.
+PACKS.nfx_returns = {
+  design: design({ name_effects: [{ id: 1, emitters: [{ from: "below", rate: 64, life: 5, color: "#ffffff" }] }] }),
+  main: `${MAIN_LUA_STUB}
+${LABELS_LUA}
+local t = 0
+local was_tick = on_tick
+function on_tick(dt) was_tick(dt); t = t + dt end
+local shown = oss.visible_players
+oss.visible_players = function()
+  local list = shown()
+  if t >= 2 and t < 2.8 then
+    for _, p in ipairs(list) do p.on_screen = false end
+  end
+  return list
+end
+`,
+};
+
 // Two with one id (a glow alone, then particles), one whose id is text, and id 3 with particles:
 // the first id 1 is the effect and the text id is none, so only pid 3's name gets particles.
 PACKS.nfx_duplicates = {
