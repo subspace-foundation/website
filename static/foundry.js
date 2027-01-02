@@ -378,8 +378,8 @@ export function mount(doc = document, env = {}) {
   const sortPick = $("#fd-sort");
   const pilotPick = $("#fd-pilot");
   let finding = false;
-  /** The pilots list's failed read (not a 404: the service has it), read again with the next
-      search, order or pilot; null once read. */
+  /** The pilots list's failed read (not a 404), read again with the next change; null once read,
+      or once a read answers 404 (website#665). */
   let pilotsLost = null;
   let pilotsReading = false;
   const queue = previewQueue(3);
@@ -996,14 +996,26 @@ export function mount(doc = document, env = {}) {
   /** What a failed pilots read says. */
   const pilotsWords = (r) => `The Pilot menu couldn't be filled. ${armoryMessage(r)} It is tried again with your next search or pick.`;
   /** Reads the pilots list again after a failed read (website#334), with any filter change or page
-      turn. Only the page's first read can say the service has no pilots list (a 404): once that read
-      failed otherwise, the service has one, so a 404 now is a failed read like any other, and the
-      row keeps its search and order (website#665). Its words go once the list is read. */
+      turn. Its words go once the list is read. A 404 says the service has no pilots list after all
+      (the first read failed otherwise, for an older service behind a proxy that was restarting, say):
+      the row goes, with its words and the words in the box, and a search or order being shown goes
+      too, so the list and the address match what the row no longer offers (website#665). */
   async function retryPilots() {
     if (!pilotsLost || pilotsReading) return;
     pilotsReading = true;
     const r = await client.pilots();
     pilotsReading = false;
+    if (!r.ok && r.status === 404) {
+      const words = pilotsWords(pilotsLost);
+      pilotsLost = null;
+      finding = false;
+      if (searchBox) searchBox.value = "";
+      if (msg.textContent === words) say(msg, "");
+      const v = latestView();
+      if (v.search || sortOf(v.sort) !== "new") showPage(1, { ...v, search: "", sort: "new", starts: [1] });
+      else fillFind(v);
+      return;
+    }
     if (r.ok && r.data && Array.isArray(r.data.pilots)) {
       const words = pilotsWords(pilotsLost);
       pilotsLost = null;
@@ -1040,6 +1052,7 @@ export function mount(doc = document, env = {}) {
   searchBox?.addEventListener("input", () => {
     if (String(searchBox.value || "").trim() || !latestView().search) return;
     showPage(1, { ...latestView(), search: "", starts: [1] });
+    retryPilots();
   });
   sortPick?.addEventListener("change", () => {
     showPage(1, { ...latestView(), sort: sortOf(sortPick.value), starts: [1] });

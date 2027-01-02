@@ -931,24 +931,49 @@ test("a Category changed while a search is read builds on that search: both are 
 const pilotReads = (p) => p.calls.filter((c) => c === "/api/foundry/pilots").length;
 const WORDS = /^The Pilot menu couldn't be filled\. .* It is tried again with your next search or pick\.$/;
 
-test("a 404 from a pilots list read again (its first read failed otherwise) keeps the row, the search and the order", async () => {
+test("a 404 from a pilots list read again (its first read failed otherwise): the row goes, and the search and order shown with it", async () => {
   const p = await open(SHARED(), { search: "?group=graphics&q=ice&sort=kept", pilots: PILOTS, pilotsSeq: [503, 404] });
-  p.root.querySelector("#fd-q").value = "fire";
+  assert.equal(p.root.querySelector("#fd-find").hidden, false, "shown after a failed first read");
+  const box = p.root.querySelector("#fd-q");
+  box.value = "fire";
   await p.root.querySelector("#fd-search").fire("submit");
   await settle();
   assert.equal(pilotReads(p), 2);
-  assert.equal(p.root.querySelector("#fd-find").hidden, false);
-  assert.equal(p.location.search, "?group=graphics&q=fire&sort=kept");
-  assert.ok(p.calls.includes("/api/foundry?kind=graphic&q=fire&sort=kept"));
-  assert.match(p.root.querySelector("#fd-msg")._text, WORDS);
-  // and it is read again with the next change
-  const sort = p.root.querySelector("#fd-sort");
-  sort.value = "new";
-  await sort.fire("change");
+  assert.equal(p.root.querySelector("#fd-find").hidden, true);
+  assert.equal(box.value, "");
+  assert.equal(p.root.querySelector("#fd-msg")._text, "");
+  assert.ok(p.calls.includes("/api/foundry?kind=graphic"), "read again without the search and order");
+  assert.deepEqual(p.names(), ["Ice duel", "Fire", "Ice ship"]);
+  assert.equal(p.location.search, "?group=graphics");
+  // and it isn't read again
+  const kind = p.root.querySelector("#fd-kind");
+  kind.value = "map";
+  await kind.fire("change");
   await settle();
-  assert.equal(pilotReads(p), 3);
+  assert.equal(pilotReads(p), 2);
+  assert.equal(p.root.querySelector("#fd-find").hidden, true);
+});
+
+test("a retried pilots read's 404 with no search or order shown hides the row without another read", async () => {
+  const p = await open(SHARED(), { search: "?group=graphics", pilots: PILOTS, pilotsSeq: [503, 404] });
+  const listings = () => p.calls.filter((c) => c.startsWith("/api/foundry?")).length;
+  const before = listings();
+  const kind = p.root.querySelector("#fd-kind");
+  kind.value = "graphic:weapons";
+  await kind.fire("change");
+  await settle();
+  assert.equal(listings() - before, 1, "the change's own read only: no second one for the 404");
+  assert.equal(p.root.querySelector("#fd-find").hidden, true);
+  assert.equal(p.root.querySelector("#fd-msg")._text, "");
+  assert.equal(p.location.search, "?group=weapons");
+});
+
+test("emptying the search box reads the pilots list again too", async () => {
+  const p = await open(SHARED(), { search: "?group=graphics&q=ice", pilots: PILOTS, pilotsFail: 1 });
+  await p.root.querySelector("#fd-q").type_("");
+  await settle();
+  assert.equal(pilotReads(p), 2);
   assert.equal(options(p.root.querySelector("#fd-pilot")).length, 3);
-  assert.equal(p.root.querySelector("#fd-msg")._text, "", "its words go once it is read");
 });
 
 test("Show everyone's and Everyone both go back to the Category and the Kind a pilot pick left", async () => {
