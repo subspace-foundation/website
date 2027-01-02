@@ -193,7 +193,7 @@ function page() {
 }
 
 /** Mounts the page on a stub service whose graphics are `items` (one page), at address `search`. */
-async function open(items, { search = "", signedIn = false, reduce = true, keep = 201, file = 200, decodePng: decode } = {}) {
+async function open(items, { search = "", hash = "", next = null, listFails = null, signedIn = false, reduce = true, keep = 201, file = 200, decodePng: decode } = {}) {
   const { doc, root, draws, zoom } = page();
   const calls = [];
   const fetch = async (path, init = {}) => {
@@ -206,8 +206,13 @@ async function open(items, { search = "", signedIn = false, reduce = true, keep 
       // graphics for ?kind=graphic, or for every kind (none given); ?made_by= keeps one pilot's
       const q = new URLSearchParams(path.split("?")[1] || "");
       const mine = (x) => !q.has("made_by") || x.made_by === q.get("made_by");
-      return answer(200, { items: q.get("kind") === "graphic" || !q.has("kind") ? items.filter(mine) : [], page: 1, next: null });
+      // listFails(q): that listing answers 503, a read that fails
+      if (listFails && listFails(q)) return answer(503, { error: { code: "unavailable", message: "" } });
+      return answer(200, { items: q.get("kind") === "graphic" || !q.has("kind") ? items.filter(mine) : [], page: 1, next });
     }
+    // #item= reads the one item
+    const one = /^\/api\/foundry\/([^/]+)$/.exec(path);
+    if (one) { const it = items.find((x) => x.fid === one[1]); return it ? answer(200, it) : answer(404, { error: { code: "not_found", message: "" } }); }
     if (/^\/api\/foundry\/[^/]+\/file$/.test(path)) return file === 200 ? answer(200, null, PNG) : answer(file, { error: { code: "not_found", message: "" } });
     const kept = /^\/api\/foundry\/([^/]+)\/keep$/.exec(path);
     if (kept && init.method === "POST") {
@@ -219,7 +224,7 @@ async function open(items, { search = "", signedIn = false, reduce = true, keep 
     return answer(404, { error: { code: "not_found", message: "" } });
   };
   const replaced = [];
-  const location = { pathname: "/foundry/", search, hash: "" };
+  const location = { pathname: "/foundry/", search, hash };
   const history = { replaceState: (_s, _t, url) => { replaced.push(url); const u = new URL(url, "https://x"); location.search = u.search; } };
   const decodePng = decode || (async () => ({ width: 160, height: 208, rgba: new Uint8ClampedArray(160 * 208 * 4) }));
   mount(doc, { fetch, location, history, window: {}, decodePng, reduce });
@@ -566,4 +571,45 @@ test("Everything leaves out kinds the Foundry has no card for (map objects, leve
   assert.equal(p.root.querySelector("#fd-list").button("Add to my game modes"), null, "nothing drawn as a game mode");
   assert.ok(hasCard({ kind: "mode" }) && hasCard({ kind: "map" }) && hasCard({}));
   assert.ok(!hasCard({ kind: "mapobject" }) && !hasCard({ kind: "lvz" }));
+});
+
+test("a page of Everything made only of kinds the Foundry has no card for says Older reads on, not that nothing is shared", async () => {
+  const objects = [{ ...GFX("o1", ""), kind: "mapobject", name: "Rock" }, { ...GFX("l1", ""), kind: "lvz", name: "Lights" }];
+  const p = await open(objects, { search: "?by=Lyra", next: 2 });
+  assert.deepEqual(p.names(), []);
+  assert.equal(p.root.querySelector("#fd-empty")._text, "Nothing to show on this page: Older reads on.");
+  assert.equal(p.root.querySelector("#fd-older").hidden, false);
+  const last = await open(objects, { search: "?by=Lyra" });
+  assert.equal(last.root.querySelector("#fd-empty")._text, "Nothing shared by Lyra here yet.", "with no page after it");
+});
+
+test("#item= naming a map object or a level file says so, rather than drawing a game mode card", async () => {
+  const p = await open([{ ...GFX("o1", ""), kind: "mapobject", name: "Rock" }], { hash: "#item=o1" });
+  assert.equal(p.root.querySelector("#fd-one").hidden, true);
+  assert.equal(p.root.querySelector("#fd-item").children.length, 0);
+  assert.equal(p.root.querySelector("#fd-msg")._text, "Rock is a kind of file the Foundry has no card for yet.");
+  const g = await open([GFX("b1", "bombs")], { hash: "#item=b1" });
+  assert.equal(g.root.querySelector("#fd-one").hidden, false, "a graphic still opens");
+});
+
+test("Show everyone's that fails to read keeps focus on the line's new button, to try again", async () => {
+  const p = await open([GFX("b1", "bombs")], { search: "?by=Lyra&group=graphics", listFails: (q) => !q.has("made_by") });
+  await p.root.querySelector("#fd-byline").button("Show everyone's").click();
+  await settle();
+  const line = p.root.querySelector("#fd-byline");
+  assert.equal(line.hidden, false, "still Lyra's");
+  assert.equal(p.root.doc.activeElement, line.button("Show everyone's"));
+  assert.equal(p.location.search, "?by=Lyra&group=graphics");
+});
+
+test("Show everyone's leaves focus where a pilot moved it during the read (website#590)", async () => {
+  for (const listFails of [null, (q) => !q.has("made_by")]) {
+    const p = await open([GFX("b1", "bombs")], { search: "?by=Lyra&group=graphics", listFails });
+    const elsewhere = p.root.querySelector("#fd-sheet");
+    const clicked = p.root.querySelector("#fd-byline").button("Show everyone's").click();
+    elsewhere.focus(); // the pilot moves on while the list is read
+    await clicked;
+    await settle();
+    assert.equal(p.root.doc.activeElement, elsewhere, listFails ? "after a failed read" : "after a read");
+  }
 });
