@@ -146,19 +146,23 @@ export function armoryProblem(mode, limits = LIMITS) {
   return p ? p.replace(/^./, (c) => c.toLowerCase()) : "";
 }
 
-/** Writes mode `m`'s link to the Armory (armory, saved, maker) into the mode kept in `storage`
-    with its id, and nothing else: every other kept entry, and that mode's other parts, are written
-    back as they were (website#661). A mode not kept there, or a list that can't be read, writes
-    nothing. False when nothing was written. */
-export function keepLink(storage, m) {
+/** A late Armory answer's link (website#661): writes mode `m`'s `fields` of its link (armory,
+    saved, maker) into the mode kept in `storage` with its id, and nothing else: every other kept
+    entry, and that mode's other parts, are written back as they were. Only while the kept link is as
+    it was when the request was made (`asked`: those parts of it, a missing one as undefined): a
+    link a newer editor wrote meanwhile stays. A mode not kept there, or a list that can't be read,
+    writes nothing. False when nothing was written. */
+export function keepLink(storage, m, { asked = {}, fields = ["armory", "saved", "maker"] } = {}) {
   let list;
   try { list = JSON.parse(storage.getItem(STORE_KEY)); } catch { return false; }
   if (!Array.isArray(list) || !m) return false;
   const kept = list.find((x) => x && typeof x === "object" && x.id === m.id);
   if (!kept) return false;
+  const was = linkOf(kept);
+  for (const k of Object.keys(asked)) if (was[k] !== (asked[k] || undefined)) return false;
   const link = linkOf(m);
   let changed = false;
-  for (const k of ["armory", "saved", "maker"]) {
+  for (const k of fields) {
     if (link[k] !== undefined ? kept[k] !== link[k] : k in kept) { changed = true; if (link[k] !== undefined) kept[k] = link[k]; else delete kept[k]; }
   }
   if (!changed) return false;
@@ -297,14 +301,31 @@ export function showGameModeEditor(box, ctx) {
   }
 
   // ---- keeping the modes (this browser) ---------------------------------------------------------
-  /** Keeps the modes in this browser. `learned`: a mode whose Armory answer this is; an editor a
-      newer one replaced keeps only that mode's link (website#661), for the newer one to read. */
-  function keep(learned = null) {
+  /** Keeps the modes in this browser. `learned`: a mode whose Armory answer this is, and `how`
+      keepLink takes it; an editor a newer one replaced keeps only that mode's link (website#661),
+      and the newer one takes it up (adoptLinks) before it writes. */
+  function keep(learned = null, how = {}) {
     const m = current();
     if (m) m.data = st.data;
-    if (me !== shown) { if (learned && st.readable) keepLink(storage, learned); return; } // a newer editor keeps them now
+    if (me !== shown) { if (learned && st.readable) keepLink(storage, learned, how); return; } // a newer editor keeps them now
+    adoptLinks();
     if (!st.readable) { say("Not kept: the game modes this browser keeps couldn't be read, so they aren't written over. Your changes are still here until you leave.", "err"); return; }
     if (!saveModes(storage, st.modes, st.other)) say("Not kept: this browser won't keep it (full, or private browsing). Your changes are still here until you leave.", "err");
+  }
+  /** The links a replaced editor's late Armory answer kept (keepLink) for modes this editor has no
+      link for: taken up before this editor writes the modes, or saves one to the Armory, so neither
+      drops the link nor makes a second Armory item. */
+  function adoptLinks() {
+    if (!st.readable || !storage) return;
+    let list;
+    try { list = JSON.parse(storage.getItem(STORE_KEY)); } catch { return; }
+    if (!Array.isArray(list)) return;
+    for (const x of list) {
+      if (!x || typeof x !== "object") continue;
+      const link = linkOf(x);
+      const m = st.modes.find((y) => y.id === x.id);
+      if (m && !m.armory) Object.assign(m, link);
+    }
   }
   // an edit closes the apply preview (and stops its dry run): its plan is no longer the mode's. The
   // top's note says when it changed since saved to the Armory (an edit has changed st.data, which
@@ -357,6 +378,9 @@ export function showGameModeEditor(box, ctx) {
   /** Saves mode `m` to the Armory: a new item, or the one it is linked to. Returns whether it did. */
   async function saveArmory(m, { quiet = false } = {}) {
     if (!st.armory || !m) return false;
+    if (me === shown) adoptLinks();
+    // the link the request is made against: a late answer fills it in only while it is still so
+    const asked = { armory: m.armory, saved: m.saved };
     if (m.id === st.id && st.data) m.data = st.data;
     const mode = toArmory(m.name, m.data, makerOf(m));
     const problem = armoryProblem(mode);
@@ -381,7 +405,7 @@ export function showGameModeEditor(box, ctx) {
     m.armory = r.data.id;
     m.saved = sent;
     st.armory.items = [r.data, ...st.armory.items.filter((x) => x.id !== r.data.id)];
-    keep(m);
+    keep(m, { asked });
     if (anew) say(anew, "info");
     else if (!quiet) say(`Saved ${mode.name} to your Armory.`, "ok");
     return true;
@@ -462,7 +486,9 @@ export function showGameModeEditor(box, ctx) {
       }
       Object.assign(have, { name, data: answers, saved: signature(name, answers) });
       if (maker) have.maker = maker;
-      open(have.id); keep(have); redraw();
+      // a replaced editor keeps only who made it, while the copy is still linked to this item: not
+      // `saved`, which would say the copy (not updated there) holds what the Armory holds
+      open(have.id); keep(have, { asked: { armory: id }, fields: ["maker"] }); redraw();
       say(`Opened ${name} from your Armory.`, "ok");
       return;
     }

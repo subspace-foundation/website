@@ -1022,3 +1022,128 @@ test("a replaced editor's late Armory read of a linked copy records its link (th
   const { maker: _n, ...was } = before[0];
   assert.deepEqual(rest, was, "nothing else written");
 });
+
+// ---- website#661, after review: the newer editor keeps the link; a late answer never overwrites ----
+
+/** Two editors on one browser: the first's save of "First" held, the second shown meanwhile. */
+async function lateSave({ againArmory = armoryOf() } = {}) {
+  const storage = store(null);
+  const armory = armoryOf();
+  const first = mount({ storage, extra: { armory } });
+  await first.ed.ready;
+  await makeCtf(first.box, "First");
+  const saves = hold(armory, "save");
+  const saving = first.box.button("Save to my Armory").click();
+  await tick();
+  const again = mount({ storage, extra: { armory: againArmory } });
+  await again.ed.ready;
+  const answer = async () => { saves.release(); await saving; await ticks(); };
+  return { storage, first, again, answer };
+}
+
+test("the newer editor keeps the link a late save recorded through its own next edit", async () => {
+  const { storage, again, answer } = await lateSave();
+  await answer();
+  assert.equal(JSON.parse(storage.map.get(E.STORE_KEY))[0].armory, "a1");
+  await again.box.button("Rename").click();
+  again.box.querySelector(".gm-name").value = "Renamed";
+  await again.box.querySelector(".gm-ask").button("Rename").click();
+  const kept = JSON.parse(storage.map.get(E.STORE_KEY))[0];
+  assert.equal(kept.name, "Renamed");
+  assert.equal(kept.armory, "a1", "the link stays");
+  assert.equal(hint(again.box), "Kept in this browser. Changed since saved to your Armory.");
+});
+
+test("the newer editor's Save after a late save replaces that Armory item, with no second one", async () => {
+  const mine = armoryOf();
+  const { again, answer } = await lateSave({ againArmory: mine });
+  await answer();
+  await again.box.button("Save to my Armory").click();
+  await ticks();
+  assert.equal(mine.calls.filter((c) => c[0] === "save" || c[0] === "replace")[0][0], "replace");
+  assert.equal(mine.calls.find((c) => c[0] === "replace")[1], "a1");
+});
+
+test("a late save doesn't overwrite a link the newer editor made meanwhile", async () => {
+  const mine = armoryOf();
+  mine.save = async (mode) => { mine.calls.push(["save", mode]); return { ok: true, status: 201, data: { id: "b7", kind: "mode", name: mode.name, made_by: mode.made_by, feature: mode.feature, mode } }; };
+  const { storage, again, answer } = await lateSave({ againArmory: mine });
+  await again.box.button("Save to my Armory").click();
+  await ticks();
+  const mid = JSON.parse(storage.map.get(E.STORE_KEY))[0];
+  assert.equal(mid.armory, "b7");
+  await answer();
+  const kept = JSON.parse(storage.map.get(E.STORE_KEY))[0];
+  assert.equal(kept.armory, "b7", "the newer link stays");
+  assert.equal(kept.saved, mid.saved);
+});
+
+test("a replaced editor's late open of a linked copy, when the Armory item changed elsewhere: only who made it is recorded", async () => {
+  const d = E.newData("rabbit", "expert");
+  const linked = { id: "m1", name: "Bunny hop", data: d, armory: "k1", saved: E.signature("Bunny hop", d), maker: "Nova" };
+  const other = E.newData("ctf", "expert");
+  const item = { id: "k1", kind: "mode", name: "Bunny hop 2", made_by: "Ace", feature: { id: "classic.custom", version: "1.0.0" }, mode: A.toArmory("Bunny hop 2", other, "Ace") };
+  const storage = store([linked]);
+  const armory = armoryOf({ items: [item] });
+  const first = mount({ storage, extra: { armory } });
+  await first.ed.ready;
+  const reads = hold(armory, "load");
+  const opening = first.ed.openArmory("k1");
+  const again = mount({ storage, extra: { armory: armoryOf() } });
+  await again.ed.ready;
+  const before = JSON.parse(storage.map.get(E.STORE_KEY))[0];
+  reads.restore(); // later reads answer at once
+  reads.release(); await opening; await ticks();
+  const kept = JSON.parse(storage.map.get(E.STORE_KEY))[0];
+  assert.equal(kept.maker, "Ace");
+  assert.equal(kept.saved, before.saved, "saved untouched: the copy wasn't updated here");
+  assert.equal(kept.name, "Bunny hop");
+  // the copy still reads as saved, so the next open takes the Armory's answers
+  const third = mount({ storage, extra: { armory } });
+  await third.ed.ready;
+  assert.equal(hint(third.box), "Kept in this browser and your Armory.");
+  await third.ed.openArmory("k1"); await ticks();
+  assert.equal(third.ed.modes()[0].name, "Bunny hop 2");
+});
+
+test("keepLink fills in a link only while it is as it was when the request was made", () => {
+  const at = (link) => store([{ id: "m1", name: "A", data: {}, ...link }]);
+  const late = { id: "m1", armory: "a1", saved: "s1" };
+  let st = at({ armory: "b7", saved: "s9" });
+  assert.equal(E.keepLink(st, late, { asked: { armory: undefined, saved: undefined } }), false, "linked meanwhile");
+  assert.equal(JSON.parse(st.map.get(E.STORE_KEY))[0].armory, "b7");
+  st = at({ armory: "a1", saved: "s2" });
+  assert.equal(E.keepLink(st, { ...late, saved: "s1b" }, { asked: { armory: "a1", saved: "s1" } }), false, "saved again meanwhile");
+  st = at({ armory: "a0", saved: "s0" });
+  assert.equal(E.keepLink(st, late, { asked: { armory: "a0", saved: "s0" } }), true, "as asked: a re-save anew replaces it");
+  assert.equal(JSON.parse(st.map.get(E.STORE_KEY))[0].armory, "a1");
+  st = at({});
+  assert.equal(E.keepLink(st, late, { asked: { armory: undefined, saved: undefined } }), true, "none yet");
+  st = at({ armory: "k1", saved: "s0", maker: "Nova" });
+  assert.equal(E.keepLink(st, { id: "m1", armory: "k1", saved: "sX", maker: "Ace" }, { asked: { armory: "k1" }, fields: ["maker"] }), true);
+  assert.deepEqual(JSON.parse(st.map.get(E.STORE_KEY))[0], { id: "m1", name: "A", data: {}, armory: "k1", saved: "s0", maker: "Ace" }, "only the maker");
+  st = at({ armory: "k2", saved: "s0", maker: "Nova" });
+  assert.equal(E.keepLink(st, { id: "m1", armory: "k1", maker: "Ace" }, { asked: { armory: "k1" }, fields: ["maker"] }), false, "linked elsewhere now");
+});
+
+test("a replaced editor's late open doesn't record a maker once the newer editor linked the copy to another item", async () => {
+  const d = E.newData("rabbit", "expert");
+  const linked = { id: "m1", name: "Bunny hop", data: d, armory: "k1", saved: E.signature("Bunny hop", d), maker: "Nova" };
+  const item = { id: "k1", kind: "mode", name: "Bunny hop", made_by: "Ace", feature: { id: "classic.custom", version: "1.0.0" }, mode: A.toArmory("Bunny hop", d, "Ace") };
+  const storage = store([linked]);
+  const armory = armoryOf({ items: [item] });
+  const first = mount({ storage, extra: { armory } });
+  await first.ed.ready;
+  const reads = hold(armory, "load");
+  const opening = first.ed.openArmory("k1");
+  // the newer editor's Armory has no k1: its Save keeps the mode there anew, as a1, made by Nova
+  const again = mount({ storage, extra: { armory: armoryOf() } });
+  await again.ed.ready;
+  await again.box.button("Save to my Armory").click();
+  await ticks();
+  const mid = JSON.parse(storage.map.get(E.STORE_KEY))[0];
+  assert.equal(mid.armory, "a1");
+  assert.equal(mid.maker, undefined);
+  reads.release(); await opening; await ticks();
+  assert.deepEqual(JSON.parse(storage.map.get(E.STORE_KEY))[0], mid, "nothing written over the newer link");
+});
