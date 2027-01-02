@@ -1878,3 +1878,34 @@ test("a send refused after the pilot cleared the box and left puts its text back
   await settle();
   assert.equal($("#ib-text").value, "to Rigel");
 });
+
+test("a send that goes while news comes in and the pilot leaves doesn't come back as a draft", async () => {
+  let answer, sent = false;
+  const upTo35 = [msg(), theirs({ id: 31, text: "See you" }), theirs({ id: 35, text: "news" })];
+  const f = routes(base({
+    "GET /api/me/inbox": inbox({ conversations: [conv(), conv({ id: 50, with: "Vega" })] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "GET /api/me/messages?with=Rigel&as=Nova": thread({ messages: upTo35 }),
+    // opened first with 30 and 31; after the send, with the news and the message sent
+    "GET /api/me/messages?message=31": () => thread({ messages: sent ? [...upTo35, msg({ id: 36, text: "hello" })] : upTo35.slice(0, 2) }),
+    "POST /api/me/messages": () => new Promise((r) => { answer = (v) => { sent = true; r(v); }; }),
+  }));
+  const { $, win } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "hello";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await win.send("foundation:inbox", { messages: 0, latest: 12 });
+  await win.send("foundation:inbox", { messages: 1, latest: 12 });
+  await settle(); // Rigel's 35 merged in
+  await line(1).click();
+  await settle();
+  answer([200, { message: 36, sent: msg({ id: 36, text: "hello" }) }]);
+  await going;
+  await settle();
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-text").value, "");
+});

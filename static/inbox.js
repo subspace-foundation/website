@@ -159,7 +159,7 @@ export function mount(doc = document, env = {}) {
     // was (it may be the same holder's, further back than the page read). One that takes no
     // messages has an empty box and opens with no draft.
     if (!open || (!open.kept && !$("#ib-text").value)) return;
-    drafts.set(pairOf(open), { text: $("#ib-text").value, ...mark() });
+    drafts.set(pairOf(open), { text: $("#ib-text").value, ...mark(), from: open });
   }
   /** Where a draft or failure is written: `upto` the newest message shown, and `after` the newest
       conversation the list knew (with nothing shown, a holder who writes after it and lets the
@@ -459,10 +459,11 @@ export function mount(doc = document, env = {}) {
     const box = () => (here ? $("#ib-text").value : textOf(drafts, k));
     const where = { upto: went.upto, after: went.after };
     // kept for its own conversation: never over a draft written in another of the two names
-    // (a next holder's, opened meanwhile)
+    // (a next holder's, opened meanwhile); the draft kept on leaving it (news may have come
+    // in meanwhile, so its `upto` is later) is its own
     const setBox = (v) => {
       if (here) $("#ib-text").value = v;
-      else if (!drafts.has(k) || drafts.get(k).upto === went.upto) drafts.set(k, { text: v, ...where });
+      else if (!drafts.has(k) || drafts.get(k).upto === went.upto || drafts.get(k).from === to) drafts.set(k, { text: v, ...where, from: to });
     };
     if (!r.ok || !r.data || !r.data.sent) {
       // under its own conversation, with its text kept there: put back in front of what the
