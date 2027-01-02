@@ -41,6 +41,10 @@ export function mount(doc = document, env = {}) {
   const key = doc.querySelector(".inbox-key");
   if (!key) return null;
   const badge = key.querySelector(".inbox-badge");
+  // the account menu's Inbox, shown with the key once the service answers
+  const menuLink = doc.querySelector(".acct-inbox");
+  const shown = (on) => { key.hidden = !on; if (menuLink) menuLink.hidden = !on; };
+  const clock = env.now || (() => Date.now());
   const fetchImpl = env.fetch || globalThis.fetch.bind(globalThis);
   const loc = env.location || globalThis.location;
   const win = env.window || globalThis;
@@ -77,14 +81,12 @@ export function mount(doc = document, env = {}) {
     try { store && store.setItem(STORE_KEY, JSON.stringify({ who, seen, msgs: seenMsgs })); } catch { /* private mode */ }
   };
 
-  let host = null;
+  // the pop-ups' live region, there from the start so the first is announced
+  const host = el("div", "toasts");
+  host.setAttribute("role", "status");
+  host.setAttribute("aria-live", "polite");
+  doc.body.append(host);
   function toast(title, text, href) {
-    if (!host) {
-      host = el("div", "toasts");
-      host.setAttribute("role", "status");
-      host.setAttribute("aria-live", "polite");
-      doc.body.append(host);
-    }
     const t = el("div", "toast");
     const a = el("a", "toast-link");
     a.href = href;
@@ -102,27 +104,44 @@ export function mount(doc = document, env = {}) {
     x.addEventListener("click", () => t.remove());
     t.append(a, x);
     host.append(t);
-    later(() => t.classList.add("gone"), TOAST_MS);
-    later(() => t.remove(), TOAST_MS + FADE_MS);
+    // it stays while the pointer is on it or it has the focus, and goes a while after
+    let held = 0, due = false;
+    const go = () => {
+      if (held) { due = true; return; }
+      t.classList.add("gone");
+      later(() => t.remove(), FADE_MS);
+    };
+    const hold = () => { held++; };
+    const free = () => {
+      held = Math.max(0, held - 1);
+      if (!held && due) { due = false; later(go, TOAST_MS); }
+    };
+    t.addEventListener("pointerenter", hold);
+    t.addEventListener("pointerleave", free);
+    t.addEventListener("focusin", hold);
+    t.addEventListener("focusout", free);
+    later(go, TOAST_MS);
     return t;
   }
   const named = (name) => { const b = el("bdi", "", name); return b; };
 
-  let running = false;
+  // stopped: signed out, or a service without the inbox; quietUntil: what a 429 asked
+  let running = false, stopped = false, quietUntil = 0;
   async function check() {
-    if (doc.hidden || running) return null;
+    if (doc.hidden || running || stopped || clock() < quietUntil) return null;
     running = true;
     recall();
     // the first check in this browser only learns where things stand
     const after = seen === null ? "" : `?after=${seen}`;
     const r = await api("/api/me/inbox/count" + after, {}, fetchImpl);
     running = false;
-    if (r.status === 401) { key.hidden = true; return null; }
+    if (r.status === 401 || r.status === 404) { stopped = true; shown(false); return null; }
+    if (r.status === 429) { quietUntil = clock() + (r.retryAfter ?? CHECK_MS / 1000) * 1000; return null; }
     if (!r.ok || !r.data) return null;
     const b = r.data;
     const notes = Number(b.notes) || 0, msgs = Number(b.messages) || 0;
     const unread = notes + msgs;
-    key.hidden = false;
+    shown(true);
     if (badge) { badge.textContent = badgeWords(unread); badge.hidden = unread === 0; }
     key.setAttribute("aria-label", unread ? `Inbox, ${unread} unread` : "Inbox");
     const onInbox = String(loc.pathname || "").startsWith("/inbox/");

@@ -49,8 +49,8 @@ export function routes(table) {
     let hit = table[key] || [404, { error: { code: "not_found", message: "" } }];
     if (typeof hit === "function") hit = hit(body, key);
     if (hit instanceof Promise) hit = await hit;
-    const [status, out] = hit;
-    return { ok: status >= 200 && status < 300, status, headers: { get: () => null }, json: async () => out };
+    const [status, out, headers = {}] = hit;
+    return { ok: status >= 200 && status < 300, status, headers: { get: (n) => headers[n] ?? null }, json: async () => out };
   };
   f.calls = calls;
   return f;

@@ -40,13 +40,13 @@ const at0 = (answer) => ({ [FIRST]: answer, "GET /api/me/inbox/count?after=0": a
 const count = (o = {}) => [200, { notes: 0, messages: 0, latest: 0, fresh: [], ...o }];
 const fresh = (o) => ({ id: 12, kind: "mention", to: "Nova", actor: "Vega", actor_linked: true, wall: "Lyra", thread: 9, text: "hi @Nova", created_at: 1, read: false, ...o });
 
-async function start(table, { path = "/", store = memStore(), who = "Nova" } = {}) {
+async function start(table, { path = "/", store = memStore(), who = "Nova", now } = {}) {
   const h = header();
   const f = routes(table);
   const timers = [], intervals = [];
   const w = win();
   const k = mount(h.doc, {
-    fetch: f, location: { pathname: path }, window: w, store, who,
+    fetch: f, location: { pathname: path }, window: w, store, who, now,
     setTimeout: (fn, ms) => timers.push({ fn, ms }), setInterval: (fn, ms) => intervals.push({ fn, ms }),
   });
   await k.first;
@@ -150,9 +150,10 @@ test("a pop-up fades, goes, and can be dismissed", async () => {
   const s = await start(at0(() => (n++ ? count({ messages: 1 }) : count())));
   await s.k.check();
   const [t] = s.toasts();
-  assert.deepEqual(s.timers.map((x) => x.ms), [TOAST_MS, TOAST_MS + FADE_MS]);
+  assert.deepEqual(s.timers.map((x) => x.ms), [TOAST_MS]);
   s.timers[0].fn();
   assert.match(t.className, /gone/);
+  assert.deepEqual(s.timers.map((x) => x.ms), [TOAST_MS, FADE_MS]);
   s.timers[1].fn();
   assert.equal(s.toasts().length, 0);
 });
@@ -291,4 +292,79 @@ test("a pilot reader that fails at once still mounts the key", async () => {
   const s = await start(at0(count({ messages: 1 })), { who: () => { throw new Error("storage"); } });
   assert.equal(s.key.hidden, false);
   assert.equal(s.badge.textContent, "1");
+});
+
+test("the pop-ups' live region is there before the first pop-up", async () => {
+  const s = await start(at0(count()));
+  const host = s.body.querySelector(".toasts");
+  assert.ok(host);
+  assert.equal(host.getAttribute("aria-live"), "polite");
+  assert.equal(host.getAttribute("role"), "status");
+  assert.equal(host.children.length, 0);
+});
+
+test("a pop-up stays while the pointer is on it or it has the focus", async () => {
+  let n = 0;
+  const s = await start(at0(() => (n++ ? count({ messages: 1 }) : count())));
+  await s.k.check();
+  const [t] = s.toasts();
+  await t.fire("pointerenter");
+  await t.fire("focusin");
+  s.timers[0].fn();
+  assert.doesNotMatch(t.className, /gone/, "held");
+  await t.fire("pointerleave");
+  assert.equal(s.timers.length, 1, "still focused");
+  await t.fire("focusout");
+  assert.deepEqual(s.timers.map((x) => x.ms), [TOAST_MS, TOAST_MS], "goes a while after");
+  s.timers[1].fn();
+  assert.match(t.className, /gone/);
+});
+
+for (const status of [401, 404]) {
+  test(`a ${status} hides the key and the menu's Inbox, and stops asking`, async () => {
+    const h = header();
+    const link = new El("a", h.doc);
+    link.className = "acct-inbox";
+    link.hidden = true;
+    h.body.append(link);
+    let n = 0;
+    const f = routes(at0(() => (n++ ? [status, {}] : count())));
+    const intervals = [];
+    const k = mount(h.doc, { fetch: f, location: { pathname: "/" }, window: win(), store: memStore(), who: "Nova",
+      setTimeout() {}, setInterval: (fn) => intervals.push(fn) });
+    await k.first;
+    assert.equal(h.key.hidden, false);
+    assert.equal(link.hidden, false, "shown once the service answers");
+    await k.check();
+    assert.equal(h.key.hidden, true);
+    assert.equal(link.hidden, true);
+    intervals[0]();
+    await k.check();
+    h.doc.listeners.visibilitychange[0]();
+    await settle(4);
+    assert.equal(f.calls.length, 2, "no more checks");
+  });
+}
+
+test("a 429 waits as long as Retry-After says, or one round without it", async () => {
+  let t = 1000;
+  let n = 0;
+  const answers = [[429, {}, { "Retry-After": "120" }], count({ messages: 1 }), [429, {}], count()];
+  const s = await start(at0(() => answers[Math.min(n++, 3)]), { now: () => t });
+  await s.k.check();
+  assert.equal(s.f.calls.length, 1, "the first check was refused");
+  t += 119_000;
+  assert.equal(await s.k.check(), null);
+  assert.equal(s.f.calls.length, 1, "still waiting");
+  t += 1000;
+  await s.k.check();
+  assert.equal(s.f.calls.length, 2);
+  await s.k.check();
+  assert.equal(s.f.calls.length, 3, "refused without Retry-After");
+  t += CHECK_MS - 1;
+  await s.k.check();
+  assert.equal(s.f.calls.length, 3);
+  t += 1;
+  await s.k.check();
+  assert.equal(s.f.calls.length, 4);
 });

@@ -1,10 +1,12 @@
 // Unit tests for the inbox page (static/inbox.js). Run: node --test tests/account/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mount, agoWords, threadPath, noteHref, SAID } from "../../static/inbox.js";
+import { mount, agoWords, stampWords, threadPath, noteHref, SAID } from "../../static/inbox.js";
 import { openInbox, routes, settle } from "./inbox-dom.mjs";
 
 const NOW = 1_800_000_600; // the tests' clock, in seconds
+/** When the tests' messages were written, as a message says it. */
+const AT = stampWords(NOW - 7300, NOW * 1000);
 
 const me = (...names) => [200, { names: names.map((name) => ({ name, created_at: 1 })) }];
 const note = (o) => ({ id: 12, kind: "mention", to: "Nova", actor: "Vega", actor_linked: true, wall: "Lyra",
@@ -35,6 +37,16 @@ test("words and paths", () => {
   assert.equal(noteHref(note()), "/pilot/?name=Lyra#post-12");
   assert.equal(noteHref(note({ wall: "Iron Kite", id: 7 })), "/pilot/?name=Iron%20Kite#post-7");
   assert.deepEqual(Object.keys(SAID), ["reply", "mention", "wall"]);
+  // a message: how long ago within the hour, then its date and time of day, with the year when older
+  assert.equal(stampWords(NOW - 10, NOW * 1000), "just now");
+  assert.equal(stampWords(NOW - 300, NOW * 1000), "5 min ago");
+  const day = Date.UTC(2027, 0, 5, 15, 4) / 1000, now = Date.UTC(2027, 0, 9) ;
+  const local = (o) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", ...o }).format(new Date(day * 1000));
+  assert.equal(stampWords(day, now, "en-US"), local({}));
+  assert.match(stampWords(day, now, "en-US"), /^Jan \d+, \d+:04\s[AP]M$/, "the date and the time of day");
+  assert.equal(stampWords(day, Date.UTC(2028, 1, 1), "en-US"), local({ year: "numeric" }));
+  assert.match(stampWords(day, Date.UTC(2028, 1, 1), "en-US"), /2027/);
+  assert.match(stampWords(NOW - 7300, NOW * 1000, "en-US"), /:\d\d\s[AP]M$/, "two hours ago has its time too");
 });
 
 test("signed out, it asks to sign in and comes back here", async () => {
@@ -138,7 +150,7 @@ test("opening a conversation shows it, says who it's with and reads the inbox ag
   assert.equal($("#ib-profile").href, "/pilot/?name=Rigel");
   assert.equal($("#ib-compose").hidden, false);
   assert.equal($("#ib-as-note").hidden, true, "one name: nothing to say");
-  assert.deepEqual(texts($("#ib-msglist")), ["Around tonight?2 h ago", "See you2 h ago"]);
+  assert.deepEqual(texts($("#ib-msglist")), ["Around tonight?" + AT, "See you" + AT]);
   assert.deepEqual(Array.from($("#ib-msglist").children).map((li) => li.className), ["ib-dm mine", "ib-dm"]);
   assert.ok(doc.activeElement === $("#ib-text"));
   assert.equal(keys(f).filter((k) => k === "GET /api/me/inbox").length, 2, "read again: it is read now");
@@ -180,7 +192,7 @@ test("sending: the conversation's own names, the message added, the box emptied"
   const post = f.calls.find((c) => c.key === "POST /api/me/messages");
   assert.deepEqual(post.body, { to: "Rigel", as: "Nova", text: "On my way" });
   assert.equal($("#ib-text").value, "");
-  assert.equal(texts($("#ib-msglist")).at(-1), "On my way2 h ago");
+  assert.equal(texts($("#ib-msglist")).at(-1), "On my way" + AT);
   assert.equal($("#ib-msg").textContent, "");
 });
 
@@ -253,7 +265,7 @@ test("a refused message says why in the service's words and keeps the text", asy
   $("#ib-text").value = "again";
   await $("#ib-compose").fire("submit");
   await settle();
-  assert.equal($("#ib-msg").textContent, "Slow down a little: one message every 2 seconds.");
+  assert.equal($("#ib-msg").textContent, "Not sent to Rigel. Slow down a little: one message every 2 seconds.");
   assert.equal($("#ib-text").value, "again");
   assert.ok(doc.activeElement === $("#ib-msg"));
   assert.equal($("#ib-send").disabled, false);
@@ -370,7 +382,7 @@ test("a conversation answered late gives way to the one opened after it", async 
   await first;
   await settle();
   assert.equal($("#ib-with").textContent, "Vega");
-  assert.deepEqual(texts($("#ib-msglist")), ["from Vega2 h ago"]);
+  assert.deepEqual(texts($("#ib-msglist")), ["from Vega" + AT]);
 });
 
 test("when the header hears of a new message, the open conversation is read again", async () => {
@@ -390,7 +402,7 @@ test("when the header hears of a new message, the open conversation is read agai
   await settle();
   assert.ok(keys(f).includes("GET /api/me/messages?with=Rigel&as=Nova"));
   // what is new is added; what was shown stays, and a screen reader hears of it
-  assert.deepEqual(texts($("#ib-msglist")), ["Around tonight?2 h ago", "See you2 h ago", "new2 h ago"]);
+  assert.deepEqual(texts($("#ib-msglist")), ["Around tonight?" + AT, "See you" + AT, "new" + AT]);
   assert.equal($("#ib-live").textContent, "New message from Rigel.");
 });
 
@@ -426,7 +438,7 @@ test("the header's news never overrides a conversation the pilot just opened", a
   await opening;
   await settle();
   assert.equal($("#ib-with").textContent, "Vega");
-  assert.deepEqual(texts($("#ib-msglist")), ["from Vega2 h ago"]);
+  assert.deepEqual(texts($("#ib-msglist")), ["from Vega" + AT]);
 });
 
 test("a message that goes after the pilot opened another conversation shows only in its own", async () => {
@@ -448,7 +460,7 @@ test("a message that goes after the pilot opened another conversation shows only
   await going;
   await settle();
   assert.equal(f.calls.find((c) => c.key === "POST /api/me/messages").body.to, "Rigel");
-  assert.deepEqual(texts($("#ib-msglist")), ["from Vega2 h ago"]);
+  assert.deepEqual(texts($("#ib-msglist")), ["from Vega" + AT]);
   assert.equal($("#ib-text").value, "", "sent: not left to go again to Vega");
 });
 
@@ -734,7 +746,7 @@ test("news for a conversation the pilot has left is not shown in the one they op
   quiet(thread({ messages: [theirs({ id: 80, text: "new" })] }));
   await settle();
   assert.equal($("#ib-with").textContent, "Vega");
-  assert.deepEqual(texts($("#ib-msglist")), ["from Vega2 h ago"]);
+  assert.deepEqual(texts($("#ib-msglist")), ["from Vega" + AT]);
 });
 
 test("an older page leaves out messages a late merge already shows", async () => {
@@ -784,4 +796,84 @@ test("a news read that is dropped or fails still brings the lists up to date", a
   quiet([503, { error: { code: "internal", message: "" } }]);
   await settle();
   assert.equal(reads(), was + 1);
+});
+
+const two = () => base({
+  "GET /api/me/inbox": inbox({ conversations: [conv(), conv({ id: 50, with: "Vega" })] }),
+  "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+});
+
+test("each conversation keeps what was typed in it, so Enter sends to the pilot it was written for", async () => {
+  const f = routes({ ...two(), "POST /api/me/messages": [200, { message: 70, sent: msg({ id: 70, to: "Vega", text: "for Vega" }) }] });
+  const { $ } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "for Rigel";
+  await line(1).click();
+  await settle();
+  assert.equal($("#ib-text").value, "", "Vega's box starts empty");
+  $("#ib-text").value = "for Vega";
+  await $("#ib-text").fire("keydown", { key: "Enter", preventDefault() {} });
+  await settle();
+  assert.deepEqual(f.calls.filter((c) => c.key === "POST /api/me/messages").map((c) => [c.body.to, c.body.text]), [["Vega", "for Vega"]]);
+  assert.equal($("#ib-text").value, "");
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-text").value, "for Rigel", "back to Rigel's draft");
+  await $("#ib-new").click();
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-text").value, "for Rigel", "kept across New message");
+});
+
+test("a send that fails after the pilot went elsewhere says so under its own conversation, with its text", async () => {
+  let answer;
+  const f = routes({ ...two(), "POST /api/me/messages": () => new Promise((r) => { answer = r; }) });
+  const { $ } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "to Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await line(1).click();
+  await settle();
+  answer([429, { error: { code: "message_limit", message: "" } }]);
+  await going;
+  await settle();
+  assert.equal($("#ib-with").textContent, "Vega");
+  assert.equal($("#ib-msg").textContent, "", "nothing under Vega");
+  assert.equal($("#ib-text").value, "");
+  assert.match($("#ib-live").textContent, /^Not sent to Rigel\. /);
+  await line(0).click();
+  await settle();
+  assert.match($("#ib-msg").textContent, /^Not sent to Rigel\. ./);
+  assert.equal($("#ib-text").value, "to Rigel");
+  await line(1).click();
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-msg").textContent, "", "said once");
+});
+
+test("a send that goes after the pilot went elsewhere takes its text out of that conversation's draft", async () => {
+  let answer;
+  const f = routes({ ...two(), "POST /api/me/messages": () => new Promise((r) => { answer = r; }) });
+  const { $ } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "to Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await line(1).click();
+  await settle();
+  $("#ib-text").value = "to Rigel";
+  answer([200, { message: 70, sent: msg({ id: 70, text: "to Rigel" }) }]);
+  await going;
+  await settle();
+  assert.equal($("#ib-text").value, "to Rigel", "Vega's own box is not touched");
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-text").value, "", "sent, so not left to go again");
 });

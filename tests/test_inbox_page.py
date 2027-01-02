@@ -64,7 +64,8 @@ class InboxPage(unittest.TestCase):
     def test_in_the_account_menu_and_the_key_is_its_current_page(self):
         home = (self.out / "index.html").read_text("utf-8")
         menu = home[home.index('<div class="acct-menu"'):]
-        self.assertIn('<a href="/inbox/">Inbox</a>', menu[:menu.index("</div>")])
+        # hidden, as the key is, until the service answers for the inbox
+        self.assertIn('<a href="/inbox/" class="acct-inbox" hidden>Inbox</a>', menu[:menu.index("</div>")])
         self.assertRegex(self.text, r'<a class="inbox-key" href="/inbox/"[^>]* aria-current="page" hidden>')
         self.assertNotRegex(self.text, r'acct-key" href="/sign-in/" aria-current')
         # every page has the key, hidden until a pilot is signed in

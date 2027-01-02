@@ -30,6 +30,18 @@ export function agoWords(unix, now = Date.now()) {
   return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
+const STAMP = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+/** When a message was written: how long ago within the hour, else its date and time of day in
+    the pilot's own locale (with the year when it is not this year's). */
+export function stampWords(unix, now = Date.now(), locale = undefined) {
+  const s = Math.max(0, now / 1000 - unix);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  const d = new Date(unix * 1000);
+  const year = d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" };
+  return new Intl.DateTimeFormat(locale, { ...STAMP, ...year }).format(d);
+}
+
 /** The link a note opens: the message on the wall it was left on. */
 export const noteHref = (n) => `${pilotHref(n.wall)}#post-${n.id}`;
 
@@ -89,6 +101,13 @@ export function mount(doc = document, env = {}) {
   let merges = 0;
   let loadTicket = 0;
   let sending = false;
+  // what is typed in each conversation, and the words of a send that failed there after the
+  // pilot had gone elsewhere, by pilot pair
+  const drafts = new Map(), failed = new Map();
+  /** Leaves the open conversation: what its box holds is kept for it. */
+  function keepDraft() {
+    if (open) drafts.set(pairKey(open), $("#ib-text").value);
+  }
   let reading = false;
 
   const signedOut = () => {
@@ -241,7 +260,7 @@ export function mount(doc = document, env = {}) {
     li.dataset.id = String(m.id);
     const p = el("p", "ib-dm-text", m.text);
     p.setAttribute("dir", "auto");
-    const t = el("time", "ib-time", agoWords(m.created_at, now()));
+    const t = el("time", "ib-time", stampWords(m.created_at, now()));
     t.setAttribute("datetime", new Date(m.created_at * 1000).toISOString());
     li.append(p, t);
     return li;
@@ -300,7 +319,10 @@ export function mount(doc = document, env = {}) {
       // each in its place, leaving out any a merge already shows
       place(t.messages || []);
     } else {
+      keepDraft();
       open = { with: t.with, as: t.as, linked: t.linked, oldest: null };
+      const k = pairKey(open);
+      $("#ib-text").value = drafts.get(k) || "";
       list.replaceChildren(...items);
       $("#ib-to").hidden = true;
       $("#ib-with").replaceChildren(bdi(t.with));
@@ -316,7 +338,8 @@ export function mount(doc = document, env = {}) {
       gone.replaceChildren(bdi(t.with), " takes no new messages: the name was let go, or the profile is hidden. The conversation stays here.");
       $("#ib-empty").hidden = items.length > 0;
       $("#ib-empty").replaceChildren("No messages with ", bdi(t.with), " yet. Say hello.");
-      say("");
+      say(failed.get(k) || "");
+      failed.delete(k);
       if (t.linked) $("#ib-text").focus(); else $("#ib-with").focus();
     }
     if (t.messages && t.messages.length) open.oldest = t.messages[0].id;
@@ -338,17 +361,27 @@ export function mount(doc = document, env = {}) {
     if (!text) { say("Write something first."); $("#ib-text").focus(); return; }
     sending = true;
     $("#ib-send").disabled = true;
-    const to = open;
+    const to = open, k = pairKey(to);
     const r = await call("/api/me/messages", { method: "POST", body: { to: to.with, as: to.as, text } });
     sending = false;
     $("#ib-send").disabled = false;
     if (r.status === 401) return signedOut();
-    if (!r.ok || !r.data || !r.data.sent) { say(messageFor(r)); $("#ib-msg").focus(); return; }
+    const here = sameConv(open, to);
+    if (!r.ok || !r.data || !r.data.sent) {
+      // under its own conversation, with its text kept there
+      const words = `Not sent to ${to.with}. ${messageFor(r)}`;
+      if (here) { say(words); $("#ib-msg").focus(); return; }
+      failed.set(k, words);
+      if (!(drafts.get(k) || "").trim()) drafts.set(k, text);
+      live(words);
+      return;
+    }
     // what was typed while it went stays in the box
-    if ($("#ib-text").value.trim() === text) $("#ib-text").value = "";
-    say("");
+    if (here && $("#ib-text").value.trim() === text) $("#ib-text").value = "";
+    if (!here && (drafts.get(k) || "").trim() === text) drafts.delete(k);
+    if (here) say("");
     // shown only in its own conversation: the pilot may have opened another meanwhile
-    if (sameConv(open, to)) {
+    if (here) {
       addNew([r.data.sent]);
       $("#ib-msglist").scrollTop = $("#ib-msglist").scrollHeight || 0;
       $("#ib-text").focus();
@@ -376,6 +409,7 @@ export function mount(doc = document, env = {}) {
 
   function newMessage(to = "") {
     ++openTicket;
+    keepDraft();
     open = null;
     $("#ib-msglist").replaceChildren();
     $("#ib-compose").hidden = true;

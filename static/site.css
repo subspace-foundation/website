@@ -1643,7 +1643,9 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
 .toasts {
   position: fixed; right: 16px; bottom: 16px; z-index: 80;
   display: grid; gap: 8px; width: min(340px, calc(100vw - 32px));
+  pointer-events: none; /* there on every page, empty until a pop-up */
 }
+.toast { pointer-events: auto; }
 .toast {
   position: relative;
   background: var(--raised); border: 1px solid var(--line-2); border-left: 3px solid var(--signal);

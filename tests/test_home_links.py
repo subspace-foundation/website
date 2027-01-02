@@ -82,7 +82,7 @@ class AccountMenu(unittest.TestCase):
         menu = page[page.index('<div class="acct-menu" id="acct-menu" hidden>'):]
         self.assertGreater(page.index('id="acct-menu"'), key)
         menu = menu[:menu.index("</div>")]
-        links = re.findall(r'<a href="([^"]+)">([^<]+)</a>', menu)
+        links = re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>', menu)
         self.assertEqual(links, [("/my-arenas/", "My arenas"), ("/zones/", "My zones"),
                                  ("/armory/", "My Armory"), ("/inbox/", "Inbox"), ("/friends/", "Friends"),
                                  ("/settings/", "Account")])
