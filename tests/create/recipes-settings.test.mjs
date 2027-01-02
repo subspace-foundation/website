@@ -574,6 +574,20 @@ test("unticking the last box leaves the design as it was, runtime too, and no em
   assert.equal(t.ed.past.length, 1);
 });
 
+test("on an old design with no counters or rules, ticking then unticking leaves it exactly as it was", async () => {
+  const old = { ...structuredClone(DESIGN), runtime: "1.0.0" };
+  delete old.counters;
+  delete old.rules;
+  const t = panel([], { design: old });
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  assert.notEqual(t.ed.design.runtime, "1.0.0");
+  await t.untick("timer: Players can hide it");
+  assert.deepEqual(t.ed.design, old, "no empty lists left, runtime as it was");
+  assert.equal(t.ed.past.length, 0, "no do-nothing Undo step");
+  assert.equal(t.ed.future.length, 0);
+});
+
 test("with a problem in the answers, it says Back to the editor keeps the last build that worked", async () => {
   const t = panel();
   await t.settle();

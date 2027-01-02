@@ -192,9 +192,15 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   /** Whether the design holds the last build whole, just as it was made, its files included. */
   // A build that puts nothing in the design (answers that ask for nothing).
   const isEmptyBuild = (b) => KINDS.every((k) => !b[k].length) && !b.files.length && !b.patch?.length && !b.settings?.length;
-  // Whether two editor snapshots differ at most in the design's runtime.
+  // Whether two editor snapshots differ at most in the design's runtime (and in an empty list a
+  // build adds where the design had none: the editor drops the key with its last entry).
   function sameButRuntime(a, b) {
-    const strip = (s) => { const o = JSON.parse(s); delete o.design.runtime; return JSON.stringify(o); };
+    const strip = (s) => {
+      const o = JSON.parse(s);
+      delete o.design.runtime;
+      for (const k of ["elements", "counters", "rules"]) if (Array.isArray(o.design[k]) && !o.design[k].length) delete o.design[k];
+      return JSON.stringify(o);
+    };
     return strip(a) === strip(b);
   }
 
